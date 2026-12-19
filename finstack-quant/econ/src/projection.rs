@@ -28,7 +28,7 @@ use finstack_quant_core::{
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 /// One dated observation. Use the same sampling frequency and measurement units throughout.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -218,7 +218,12 @@ fn validate(
         ),
     )?;
     if opt.horizons.is_empty()
-        || opt.horizons.iter().collect::<BTreeSet<_>>().len() != opt.horizons.len()
+        || {
+            let mut sorted_h = opt.horizons.clone();
+            sorted_h.sort_unstable();
+            sorted_h.dedup();
+            sorted_h.len() != opt.horizons.len()
+        }
         || opt
             .identification
             .as_ref()
@@ -348,10 +353,29 @@ fn common_support(
     for &state in states {
         let mut family = responses.iter().filter(|r| r.state == state);
         let Some(first) = family.next() else { continue };
-        let mut common: BTreeSet<_> = first.rows.iter().copied().collect();
+        let mut common: Vec<usize> = first.rows.clone();
+        common.sort_unstable();
+        common.dedup();
+        let mut scratch = Vec::new();
         for r in family {
-            let support: BTreeSet<_> = r.rows.iter().copied().collect();
-            common.retain(|i| support.contains(i));
+            scratch.clear();
+            scratch.extend_from_slice(&r.rows);
+            scratch.sort_unstable();
+            scratch.dedup();
+            let (mut i, mut j, mut write) = (0, 0, 0);
+            while i < common.len() && j < scratch.len() {
+                match common[i].cmp(&scratch[j]) {
+                    std::cmp::Ordering::Less => i += 1,
+                    std::cmp::Ordering::Greater => j += 1,
+                    std::cmp::Ordering::Equal => {
+                        common[write] = common[i];
+                        write += 1;
+                        i += 1;
+                        j += 1;
+                    }
+                }
+            }
+            common.truncate(write);
         }
         // All horizons have the same controls and instruments at each origin.
         // Exact intersections with a fitted member were already checked.
@@ -394,12 +418,12 @@ impl Sample {
         opt: &ProjectionOptions,
         calendar: &Calendar,
         response: &mut ProjectionResponse,
-        retained: Option<&BTreeSet<usize>>,
+        retained: Option<&[usize]>,
     ) -> Result<Self> {
         let mut sample = Self::default();
         let horizon = i64::from(response.horizon);
         'origins: for (&(issuer, date), &index) in calendar {
-            if retained.is_some_and(|set| !set.contains(&index)) {
+            if retained.is_some_and(|set| set.binary_search(&index).is_err()) {
                 continue;
             }
             let at = |delta: i64| {
@@ -528,7 +552,9 @@ impl Sample {
         if !panel && width == 0 {
             return self.scalar_support();
         }
-        let dates: BTreeSet<_> = self.dates.iter().copied().collect();
+        let mut dates = self.dates.clone();
+        dates.sort_unstable();
+        dates.dedup();
         let work = dates
             .len()
             .saturating_mul(self.y.len())
@@ -618,7 +644,12 @@ impl Sample {
         } else {
             1
         };
-        response.dates = self.dates.iter().collect::<BTreeSet<_>>().len();
+        response.dates = {
+            let mut sorted = self.dates.clone();
+            sorted.sort_unstable();
+            sorted.dedup();
+            sorted.len()
+        };
         let n = self.y.len();
         if n <= width + absorbed + 1 {
             return Err(Error::Validation("No residual degrees of freedom".into()));
@@ -636,8 +667,7 @@ impl Sample {
         }
         let reduced = LeastSquares::fit(&x, width + 1, &self.y, !panel, None)?;
         let last_term = reduced.coefficients().len() - 1;
-        let weights = reduced.coefficient_weights()?;
-        let derivative = &weights[n * last_term..];
+        let derivative = reduced.coefficient_weight_column(last_term)?;
         let slope = reduced.coefficients()[last_term];
         let stages = if iv_design {
             let (first, _) = iv::first_stage(&x, width + 1, width, &self.shock, !panel)?;
@@ -660,7 +690,7 @@ impl Sample {
             let hac = |y: &[f64], errors: &[f64]| {
                 date_scores(
                     &self.dates,
-                    derivative,
+                    &derivative,
                     errors,
                     y,
                     response.bandwidth,
@@ -724,18 +754,28 @@ fn date_scores(
     let mut terms = weights.to_vec();
     let multipliers: Vec<_> = residuals.iter().map(|&e| (e, tolerance)).collect();
     let errors = covariance::score_bounds(&mut terms, &multipliers, false);
-    let mut by_date = BTreeMap::<i32, (NeumaierAccumulator, f64)>::new();
-    for ((&date, score), error) in dates.iter().zip(terms).zip(errors) {
-        let (sum, bound) = by_date.entry(date).or_default();
-        sum.add(score)?;
-        *bound += error + 8. * f64::EPSILON * dates.len() as f64 * score.abs();
+    let mut order: Vec<usize> = (0..dates.len()).collect();
+    order.sort_unstable_by_key(|&i| dates[i]);
+    let mut times = Vec::new();
+    let mut bounds = Vec::new();
+    let mut scores = Scores::new();
+    let mut idx = 0;
+    let scale_err = 8. * f64::EPSILON * dates.len() as f64;
+    while idx < order.len() {
+        let date = dates[order[idx]];
+        let mut sum = NeumaierAccumulator::new();
+        let mut bound = 0.0_f64;
+        while idx < order.len() && dates[order[idx]] == date {
+            let k = order[idx];
+            let score = terms[k];
+            sum.add(score)?;
+            bound += errors[k] + scale_err * score.abs();
+            idx += 1;
+        }
+        times.push(i64::from(date));
+        bounds.push(bound);
+        scores.insert(date, sum.get_total()?);
     }
-    let times: Vec<_> = by_date.keys().copied().map(i64::from).collect();
-    let bounds: Vec<_> = by_date.values().map(|(_, bound)| *bound).collect();
-    let scores = by_date
-        .into_iter()
-        .map(|(t, (sum, _))| Ok((t, sum.get_total()?)))
-        .collect::<Result<Scores>>()?;
     let values: Vec<_> = scores.values().copied().collect();
     let covariance = long_run_sum(&times, &[&values], bandwidth, HacKernel::Bartlett, false)?;
     let variance = covariance[0][0];
@@ -761,6 +801,45 @@ fn bounds(point: f64, se: f64, critical: f64) -> Result<ProjectionBand> {
     Ok(ProjectionBand { lower, upper })
 }
 
+// Addition-only disjoint-chunk suffix/prefix decomposition computes every
+// circular block sum of length `len` in O(n * width) work and O(width) scratch
+// with no subtractions (avoiding catastrophic cancellation).
+fn circular_block_sums(data: &[f64], n: usize, width: usize, len: usize) -> Vec<f64> {
+    let mut out = vec![0.0_f64; n * width];
+    let mut acc = vec![0.0_f64; width];
+    let num_chunks = n.div_ceil(len);
+    for c in 0..num_chunks {
+        let c_start = c * len;
+        let c_end = (c + 1) * len;
+        acc.fill(0.0);
+        for pos in (c_start..c_end).rev() {
+            let src_row = pos % n;
+            let src = &data[src_row * width..(src_row + 1) * width];
+            for (total, &val) in acc.iter_mut().zip(src) {
+                *total += val;
+            }
+            if pos < n {
+                out[pos * width..(pos + 1) * width].copy_from_slice(&acc);
+            }
+        }
+        acc.fill(0.0);
+        for offset in 1..len {
+            let start = c_start + offset;
+            if start >= n {
+                break;
+            }
+            let add_row = (c_end + offset - 1) % n;
+            let src = &data[add_row * width..(add_row + 1) * width];
+            let dst = &mut out[start * width..(start + 1) * width];
+            for (total, (&val, out_slot)) in acc.iter_mut().zip(src.iter().zip(dst.iter_mut())) {
+                *total += val;
+                *out_slot += *total;
+            }
+        }
+    }
+    out
+}
+
 // Each series already contains the standardized influence of the original
 // dates. Resample the same calendar blocks across the entire family, including
 // zero influence where a date was missing. No pseudo lags cross a block join.
@@ -778,7 +857,8 @@ fn simultaneous(
     let cells = n.saturating_mul(width);
     check_workspace(cells.saturating_add(boot.replications))?;
     metric::check_blocks(n, boot.block_length, boot.replications, fit.options.level)?;
-    if cells.saturating_mul(boot.replications) > 1_000_000_000 {
+    let baseline_work = cells.saturating_mul(boot.replications);
+    if baseline_work > 1_000_000_000 {
         return Err(Error::Validation(
             "Excessive joint projection bootstrap work".into(),
         ));
@@ -789,17 +869,80 @@ fn simultaneous(
             data[(i64::from(date) - i64::from(first)) as usize * width + j] = weight;
         }
     }
+    let block_len = boot.block_length.min(n);
+    let full_blocks = n / block_len;
+    let tail_len = n % block_len;
+    let has_tail = tail_len > 0;
+    let extra_buffers = 1 + usize::from(has_tail);
+    let total_workspace = cells
+        .saturating_mul(1 + extra_buffers)
+        .saturating_add(boot.replications)
+        .saturating_add(width);
+    let precompute_work = cells.saturating_mul(4 * extra_buffers);
+    let resample_work = boot
+        .replications
+        .saturating_mul(full_blocks.saturating_add(usize::from(has_tail)))
+        .saturating_mul(width);
+    let block_sum_work = precompute_work.saturating_add(resample_work);
+    let use_block_sums = block_len > 1
+        && boot.replications > 4
+        && check_workspace(total_workspace).is_ok()
+        && block_sum_work <= baseline_work
+        && block_sum_work <= 1_000_000_000;
+    let sampler = Pcg64Rng::index_sampler(n);
     let mut rng = Pcg64Rng::new(boot.seed.into(), 0);
     let mut sums = vec![0_f64; width];
     let mut maxima = Vec::with_capacity(boot.replications);
-    for _ in 0..boot.replications {
-        sums.fill(0.);
-        metric::draw_rows(&mut rng, n, boot.block_length, |i| {
-            for (total, &score) in sums.iter_mut().zip(&data[i * width..(i + 1) * width]) {
-                *total += score;
+    if use_block_sums {
+        let full_sums = circular_block_sums(&data, n, width, block_len);
+        let tail_sums = if has_tail {
+            circular_block_sums(&data, n, width, tail_len)
+        } else {
+            Vec::new()
+        };
+        for _ in 0..boot.replications {
+            sums.fill(0.);
+            for _ in 0..full_blocks {
+                let start = sampler.sample(&mut rng);
+                let src = &full_sums[start * width..(start + 1) * width];
+                for (total, &score) in sums.iter_mut().zip(src) {
+                    *total += score;
+                }
             }
-        });
-        maxima.push(sums.iter().fold(0_f64, |s, x| s.max(x.abs())));
+            if has_tail {
+                let start = sampler.sample(&mut rng);
+                let src = &tail_sums[start * width..(start + 1) * width];
+                for (total, &score) in sums.iter_mut().zip(src) {
+                    *total += score;
+                }
+            }
+            maxima.push(sums.iter().fold(0_f64, |s, x| s.max(x.abs())));
+        }
+    } else {
+        for _ in 0..boot.replications {
+            sums.fill(0.);
+            for _ in 0..full_blocks {
+                let start = sampler.sample(&mut rng);
+                for offset in 0..block_len {
+                    let row = (start + offset) % n;
+                    let src = &data[row * width..(row + 1) * width];
+                    for (total, &score) in sums.iter_mut().zip(src) {
+                        *total += score;
+                    }
+                }
+            }
+            if has_tail {
+                let start = sampler.sample(&mut rng);
+                for offset in 0..tail_len {
+                    let row = (start + offset) % n;
+                    let src = &data[row * width..(row + 1) * width];
+                    for (total, &score) in sums.iter_mut().zip(src) {
+                        *total += score;
+                    }
+                }
+            }
+            maxima.push(sums.iter().fold(0_f64, |s, x| s.max(x.abs())));
+        }
     }
     let critical = metric::critical_value(&mut maxima, fit.options.level);
     if critical <= 0. || !critical.is_finite() {
@@ -1252,5 +1395,57 @@ mod tests {
         assert!(panel_projection(&spec).is_err());
         spec.entities.pop();
         assert!(panel_projection(&spec).is_err());
+    }
+
+    #[test]
+    fn circular_block_sums_matches_fixed_references() {
+        const WIDTH: usize = 2;
+        let cases: &[(usize, usize, &[f64], &[f64])] = &[
+            (
+                5,
+                3,
+                &[-11.0, 6.0, -6.0, 11.0, -1.0, -13.0, 4.0, -8.0, 9.0, -3.0],
+                &[-18.0, 4.0, -3.0, -10.0, 12.0, -24.0, 2.0, -5.0, -8.0, 14.0],
+            ),
+            (
+                7,
+                1,
+                &[
+                    -11.0, 6.0, -6.0, 11.0, -1.0, -13.0, 4.0, -8.0, 9.0, -3.0, 14.0, 2.0, -10.0,
+                    7.0,
+                ],
+                &[
+                    -11.0, 6.0, -6.0, 11.0, -1.0, -13.0, 4.0, -8.0, 9.0, -3.0, 14.0, 2.0, -10.0,
+                    7.0,
+                ],
+            ),
+            (
+                7,
+                7,
+                &[
+                    -11.0, 6.0, -6.0, 11.0, -1.0, -13.0, 4.0, -8.0, 9.0, -3.0, 14.0, 2.0, -10.0,
+                    7.0,
+                ],
+                &[
+                    -1.0, 2.0, -1.0, 2.0, -1.0, 2.0, -1.0, 2.0, -1.0, 2.0, -1.0, 2.0, -1.0, 2.0,
+                ],
+            ),
+            (
+                11,
+                4,
+                &[
+                    -11.0, 6.0, -6.0, 11.0, -1.0, -13.0, 4.0, -8.0, 9.0, -3.0, 14.0, 2.0, -10.0,
+                    7.0, -5.0, 12.0, 0.0, -12.0, 5.0, -7.0, 10.0, -2.0,
+                ],
+                &[
+                    -14.0, -4.0, 6.0, -13.0, 26.0, -22.0, 17.0, -2.0, 8.0, 18.0, -1.0, 9.0, -10.0,
+                    0.0, 10.0, -9.0, 4.0, -15.0, -2.0, 8.0, -8.0, 2.0,
+                ],
+            ),
+        ];
+        for &(n, len, data, expected) in cases {
+            let got = circular_block_sums(data, n, WIDTH, len);
+            assert_eq!(got.as_slice(), expected, "mismatch for n={n}, len={len}");
+        }
     }
 }

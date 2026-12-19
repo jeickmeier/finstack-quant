@@ -201,17 +201,24 @@ impl ConditionalDefault {
         self.residual != 0.0
     }
 
+    /// Reject a prepared marginal whose copula family or degrees of freedom do not match this law.
+    #[inline]
+    pub(crate) fn validate_marginal(&self, marginal: PreparedMarginal) -> CoreResult<()> {
+        if marginal.student_df != self.student_df {
+            return Err(CoreError::Validation(
+                "prepared marginal belongs to another copula law".into(),
+            ));
+        }
+        Ok(())
+    }
+
     /// Evaluate a previously inverted marginal under this factor realization.
     ///
     /// # Arguments
     /// * `marginal` - Validated period probability with a normal or matching Student-t quantile.
     #[inline]
     pub fn probability(&self, marginal: PreparedMarginal) -> CoreResult<f64> {
-        if marginal.student_df != self.student_df {
-            return Err(CoreError::Validation(
-                "prepared marginal belongs to another copula law".into(),
-            ));
-        }
+        self.validate_marginal(marginal)?;
         if self.independent {
             return Ok(marginal.pd);
         }
@@ -236,6 +243,22 @@ impl ConditionalDefault {
             return Err(CoreError::Validation("invalid copula event inputs".into()));
         }
         Ok(self.residual.mul_add(residual, self.offset) <= threshold * self.scale)
+    }
+
+    /// Precompute the scaled default barrier `threshold * scale` once for repeated events.
+    pub(crate) fn event_barrier(&self, threshold: f64) -> CoreResult<f64> {
+        if threshold.is_nan() {
+            return Err(CoreError::Validation("invalid copula event inputs".into()));
+        }
+        Ok(threshold * self.scale)
+    }
+
+    #[inline]
+    pub(crate) fn event_with_barrier(&self, barrier: f64, residual: f64) -> CoreResult<bool> {
+        if !residual.is_finite() {
+            return Err(CoreError::Validation("invalid copula event inputs".into()));
+        }
+        Ok(self.residual.mul_add(residual, self.offset) <= barrier)
     }
 }
 

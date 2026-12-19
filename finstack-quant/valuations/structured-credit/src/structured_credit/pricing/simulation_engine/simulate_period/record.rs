@@ -29,13 +29,13 @@ pub(super) fn record_tranche_flows(
     state: &mut SimulationState,
     inputs: &PeriodInputs<'_>,
     waterfall_result: &WaterfallDistribution,
+    distributions: &std::collections::BTreeMap<RecipientType, Money>,
     afc_carryover: bool,
 ) -> Result<f64> {
     let (context, claim_caps, period_start) =
         (inputs.context, inputs.claim_caps, inputs.period_start);
     let (pay_date, as_of) = (inputs.period.payment, inputs.period.valuation);
     let mut debt_interest_due = 0.0_f64;
-    let distributions = waterfall_result.distributions()?;
     let principal_distributions = waterfall_result.principal_distributions()?;
     for (idx, tranche) in state.tranches.tranches.iter().enumerate() {
         let recipient_key = &state.tranche_recipient_keys[idx];
@@ -89,20 +89,25 @@ pub(super) fn record_tranche_flows(
         debt_interest_due += current_interest_due.amount();
         // Carryover repaid this period sits outside the capped claim; it is
         // recorded as interest and taken off the carryover balance below.
-        let carryover_paid = Money::from_model_value(
-            waterfall_result
-                .payment_records
-                .iter()
-                .filter(|record| {
-                    matches!(
-                        &record.recipient,
-                        RecipientType::Tranche(id) if id == tranche_id_str
-                    ) && record.recipient_id == format!("net_wac_carryover_{tranche_id_str}")
-                })
-                .map(|record| record.paid_amount.amount())
-                .sum::<f64>(),
-            state.currency,
-        )?;
+        let carryover_paid = if afc_carryover {
+            Money::from_model_value(
+                waterfall_result
+                    .payment_records
+                    .iter()
+                    .filter(|record| {
+                        matches!(
+                            &record.recipient,
+                            RecipientType::Tranche(id) if id == tranche_id_str
+                        ) && record.recipient_id.strip_prefix("net_wac_carryover_")
+                            == Some(tranche_id_str)
+                    })
+                    .map(|record| record.paid_amount.amount())
+                    .sum::<f64>(),
+                state.currency,
+            )?
+        } else {
+            Money::from((0_i64, state.currency))
+        };
         let payment_received = distributions
             .get(recipient_key)
             .copied()

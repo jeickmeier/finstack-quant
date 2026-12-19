@@ -265,6 +265,18 @@ impl DiscountCurveTarget {
         context: &MarketContext,
         global_config: &CalibrationConfig,
     ) -> Result<(DiscountCurve, CalibrationReport)> {
+        Self::solve_with_seed(params, quotes, context, global_config, None)
+    }
+
+    /// Execute the full calibration for a discount curve step, optionally warm-starting
+    /// non-local global polish from a verified nearby `initial_curve`.
+    pub(crate) fn solve_with_seed(
+        params: &DiscountCurveParams,
+        quotes: &[MarketQuote],
+        context: &MarketContext,
+        global_config: &CalibrationConfig,
+        initial_curve: Option<&DiscountCurve>,
+    ) -> Result<(DiscountCurve, CalibrationReport)> {
         // Retain the caller's numerical and acceptance policy.
         let config = global_config.clone();
 
@@ -427,27 +439,44 @@ impl DiscountCurveTarget {
 
         let (mut curve, mut report) = match params.method {
             CalibrationMethod::Bootstrap => {
-                let (seed_curve, seed_report) = bootstrap::bootstrap(
-                    &target,
-                    &prepared_quotes,
-                    vec![(0.0, 1.0)],
-                    &config,
-                    success_tolerance,
-                )?;
-                if matches!(
+                let is_local = matches!(
                     params.interpolation,
                     InterpStyle::Linear | InterpStyle::LogLinear
-                ) {
-                    (seed_curve, seed_report)
+                );
+                let warm_result = if !is_local
+                    && let Some(seed) = initial_curve
+                    && seed.knots().len() == prepared_quotes.len() + 1
+                {
+                    target.initial_curve = Some(seed.clone());
+                    global::optimize(&target, &prepared_quotes, &config, success_tolerance, true)
+                        .ok()
+                        .filter(|(_, rep)| rep.success && rep.max_residual <= success_tolerance)
                 } else {
-                    // Non-local interpolation lets later knots move earlier
-                    // quote residuals, so a single causal bootstrap sweep is
-                    // only a seed. Polish all knots simultaneously to preserve
-                    // the caller's requested final interpolation while meeting
-                    // the same fit tolerance.
-                    target.initial_curve = Some(seed_curve);
+                    None
+                };
+                if let Some(warm) = warm_result {
+                    warm
+                } else {
+                    let (seed_curve, seed_report) = bootstrap::bootstrap(
+                        &target,
+                        &prepared_quotes,
+                        vec![(0.0, 1.0)],
+                        &config,
+                        success_tolerance,
+                    )?;
+                    if is_local {
+                        (seed_curve, seed_report)
+                    } else {
+                        target.initial_curve = Some(seed_curve);
 
-                    global::optimize(&target, &prepared_quotes, &config, success_tolerance, true)?
+                        global::optimize(
+                            &target,
+                            &prepared_quotes,
+                            &config,
+                            success_tolerance,
+                            true,
+                        )?
+                    }
                 }
             }
             CalibrationMethod::GlobalSolve { .. } => global::optimize(

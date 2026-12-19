@@ -4,12 +4,12 @@ use super::capture::SelectedScenario;
 use super::collector::{PathScenarioOutput, PathTrancheMetrics};
 use super::{PreparedRun, StochasticPricer};
 use crate::structured_credit::pricing::simulation_engine::{
-    InstrumentPathFlowSource, PathShocks, PerNameDefaultEngine, PeriodPoolShock,
-    StochasticPathFlowSource, simulate_prepared,
+    InstrumentPathFlowSource, PathShocks, PerNameDefaultEngine, PeriodPoolShock, SimulationRun,
+    StochasticPathFlowSource, simulate_prepared_with_mode,
 };
-use crate::structured_credit::types::{StructuredCredit, TrancheCashflows};
+use crate::structured_credit::types::StructuredCredit;
+use finstack_quant_core::Result;
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::{FxHashMap, Result};
 use finstack_quant_models::correlation::CopulaSpec;
 use finstack_quant_models::credit::pool::{
     PerNameCopulaDefault, PoolGranularity, StochasticDefaultSpec,
@@ -104,13 +104,25 @@ impl StochasticPricer {
                 &pair.to_string(),
                 "pool_path",
             );
-        PerNameDefaultEngine::new(
+        let engine = PerNameDefaultEngine::new(
             Arc::clone(simulator),
             *granularity,
             key,
             antithetic && path_index % 2 == 1,
             prepared.recovery_model,
-        )
+        );
+        if let (Some(default_ids), Some(recovery_ids)) = (
+            prepared.default_stream_ids.as_ref(),
+            prepared.recovery_stream_ids.as_ref(),
+        ) {
+            engine.with_stream_ids(
+                Arc::clone(default_ids),
+                Arc::clone(recovery_ids),
+                prepared.mixing_stream_id,
+            )
+        } else {
+            engine
+        }
     }
 
     /// Path-local stream for the instrument-collateral process draws.
@@ -136,11 +148,12 @@ impl StochasticPricer {
         per_name_engine: Option<PerNameDefaultEngine>,
         (path_index, antithetic, mut selected): (usize, bool, Option<SelectedScenario<'_>>),
     ) -> Result<PathScenarioOutput> {
+        let collect_diagnostics = selected.is_some();
         let observations = selected.as_mut().map(|scenario| &mut scenario.observations);
-        // Counterfactual tranche cashflows of the same path with revolver
-        // draws accruing at their fair spread; `None` without stochastic
-        // revolvers.
-        let mut counterfactual: Option<FxHashMap<String, TrancheCashflows>> = None;
+        // Counterfactual run of the same path with revolver draws accruing at
+        // their fair spread; retains its own tranche draws so cleanup-call
+        // divergence cannot mix draws across runs.
+        let mut counterfactual: Option<SimulationRun> = None;
         let run = match prepared.instrument_schedules.as_ref() {
             Some(schedules) => {
                 let (rng, negate) = self.instrument_path_rng(path_index, antithetic);
@@ -155,12 +168,13 @@ impl StochasticPricer {
                     rng,
                     negate,
                 );
-                let run = simulate_prepared(
+                let run = simulate_prepared_with_mode(
                     instrument,
                     context,
                     &prepared.sim,
                     &mut source,
                     observations,
+                    collect_diagnostics,
                 )?;
                 if let Some((shocks, per_name_engine, rng)) = replay {
                     // Same streams, same shocks: only the draw interest differs.
@@ -173,10 +187,14 @@ impl StochasticPricer {
                         negate,
                     )
                     .with_counterfactual(source.take_draw_records());
-                    counterfactual = Some(
-                        simulate_prepared(instrument, context, &prepared.sim, &mut replayed, None)?
-                            .tranches,
-                    );
+                    counterfactual = Some(simulate_prepared_with_mode(
+                        instrument,
+                        context,
+                        &prepared.sim,
+                        &mut replayed,
+                        None,
+                        false,
+                    )?);
                 }
                 run
             }
@@ -185,12 +203,13 @@ impl StochasticPricer {
                     Some(engine) => StochasticPathFlowSource::with_per_name(shocks, engine),
                     None => StochasticPathFlowSource::new(shocks),
                 };
-                simulate_prepared(
+                simulate_prepared_with_mode(
                     instrument,
                     context,
                     &prepared.sim,
                     &mut source,
                     observations,
+                    collect_diagnostics,
                 )?
             }
         };
@@ -213,21 +232,25 @@ impl StochasticPricer {
                     tranche.id
                 ))
             })?;
-            let mut metrics = PathTrancheMetrics::from_cashflows(
+            let draw_slice =
+                (!collect_diagnostics).then_some(run.diagnostics.tranche_draws.as_slice());
+            let mut metrics = PathTrancheMetrics::from_cashflows_and_draws(
                 tranche_result,
                 self.config.valuation_date,
                 &self.config.discount_curve,
                 selected.as_mut().filter(|s| s.request.cashflows),
+                draw_slice,
             )?;
-            let matched_pv = if let Some(fair) = counterfactual
+            let matched_pv = if let Some((cf, fair)) = counterfactual
                 .as_ref()
-                .and_then(|results| results.get(tranche.id.as_str()))
+                .and_then(|cf| cf.tranches.get(tranche.id.as_str()).map(|t| (cf, t)))
             {
-                let fair_pv = PathTrancheMetrics::from_cashflows(
+                let fair_pv = PathTrancheMetrics::from_cashflows_and_draws(
                     fair,
                     self.config.valuation_date,
                     &self.config.discount_curve,
                     None,
+                    Some(cf.diagnostics.tranche_draws.as_slice()),
                 )?
                 .pv;
                 metrics.option_cost = metrics.pv - fair_pv;

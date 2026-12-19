@@ -10,6 +10,7 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_models::credit::pool::{PerNameCopulaDefault, PoolGranularity};
 use finstack_quant_models::monte_carlo::rng::philox::PhiloxRng;
 use finstack_quant_models::monte_carlo::seed::derive_stream_id;
+#[cfg(test)]
 use finstack_quant_models::monte_carlo::traits::RandomStream;
 use std::sync::Arc;
 
@@ -232,7 +233,7 @@ pub(super) fn base_period_rates(request: &PoolFlowRequest<'_, '_>) -> Result<Bas
     let first_month_seasoning = request
         .seasoning_months
         .saturating_sub(request.months_per_period.round().max(1.0) as u32 - 1);
-    let catch_up = request.state.period_diagnostics.is_empty();
+    let catch_up = !request.state.has_simulated_period;
     let mdr = period_averaged_monthly_rate(
         request.seasoning_months,
         request.months_per_period,
@@ -556,6 +557,9 @@ pub(crate) struct PerNameDefaultEngine {
     path_key: u64,
     antithetic: bool,
     recovery_model: RecoveryModel,
+    default_stream_ids: Option<Arc<[u64]>>,
+    recovery_stream_ids: Option<Arc<[u64]>>,
+    mixing_stream_id: u64,
 }
 
 impl PerNameDefaultEngine {
@@ -572,19 +576,86 @@ impl PerNameDefaultEngine {
             path_key,
             antithetic,
             recovery_model,
+            default_stream_ids: None,
+            recovery_stream_ids: None,
+            mixing_stream_id: derive_stream_id("", "mixing"),
         }
     }
 
+    pub(crate) fn with_stream_ids(
+        mut self,
+        default_stream_ids: Arc<[u64]>,
+        recovery_stream_ids: Arc<[u64]>,
+        mixing_stream_id: u64,
+    ) -> Self {
+        self.default_stream_ids = Some(default_stream_ids);
+        self.recovery_stream_ids = Some(recovery_stream_ids);
+        self.mixing_stream_id = mixing_stream_id;
+        self
+    }
+
+    #[inline]
+    fn period_seed(&self, period: usize) -> u64 {
+        self.path_key.wrapping_add(period as u64)
+    }
+
+    #[inline]
     fn stream(&self, period: usize, id: &str, role: &str) -> PhiloxRng {
-        PhiloxRng::with_stream(
-            self.path_key.wrapping_add(period as u64),
-            derive_stream_id(id, role),
-        )
+        PhiloxRng::with_stream(self.period_seed(period), derive_stream_id(id, role))
+    }
+
+    #[inline]
+    fn mixing_stream(&self, period: usize) -> PhiloxRng {
+        PhiloxRng::with_stream(self.period_seed(period), self.mixing_stream_id)
+    }
+
+    #[inline]
+    fn normal_from_stream_id(&self, period: usize, stream_id: u64) -> Result<f64> {
+        let draw = PhiloxRng::first_std_normal(self.period_seed(period), stream_id)?;
+        Ok(if self.antithetic { -draw } else { draw })
     }
 
     fn normal(&self, period: usize, id: &str, role: &str) -> Result<f64> {
-        let draw = self.stream(period, id, role).next_std_normal()?;
-        Ok(if self.antithetic { -draw } else { draw })
+        self.normal_from_stream_id(period, derive_stream_id(id, role))
+    }
+
+    #[inline]
+    fn default_normal_at(&self, period: usize, asset_idx: usize, id: &str) -> Result<f64> {
+        if let Some(stream_id) = self
+            .default_stream_ids
+            .as_deref()
+            .and_then(|ids| ids.get(asset_idx).copied())
+        {
+            self.normal_from_stream_id(period, stream_id)
+        } else {
+            self.normal(period, id, "default")
+        }
+    }
+
+    #[inline]
+    fn sample_recovery_at(
+        &self,
+        period: usize,
+        asset_idx: usize,
+        id: &str,
+        recovery_factor: f64,
+    ) -> Result<f64> {
+        let eps = if self.recovery_model.has_idiosyncratic_dispersion() {
+            if let Some(stream_id) = self
+                .recovery_stream_ids
+                .as_deref()
+                .and_then(|ids| ids.get(asset_idx).copied())
+            {
+                self.normal_from_stream_id(period, stream_id)?
+            } else {
+                self.normal(period, id, "recovery")?
+            }
+        } else {
+            0.0
+        };
+        self.recovery_model
+            .sample_recovery(recovery_factor, eps)
+            .map_err(Into::into)
     }
 }
 
@@ -677,10 +748,10 @@ pub(crate) struct StochasticPathFlowSource {
     /// `default_scratch`. Entry `k` is the recovery the `k`-th performing
     /// asset realizes if it defaults this period.
     recovery_scratch: Vec<f64>,
-    /// Scratch buffer holding one marginal-PD entry per still-performing asset,
-    /// reused each period to avoid allocating a fresh vector for the per-name
-    /// copula simulation.
-    marginal_scratch: Vec<f64>,
+    /// Scratch buffer of asset indices for still-performing names.
+    live_indices_scratch: Vec<usize>,
+    /// Cached prepared marginal `(pd_bits, marginal)` reused across periods.
+    cached_marginal: Option<(u64, finstack_quant_models::correlation::PreparedMarginal)>,
 }
 
 impl StochasticPathFlowSource {
@@ -692,7 +763,8 @@ impl StochasticPathFlowSource {
             per_name: None,
             default_scratch: Vec::new(),
             recovery_scratch: Vec::new(),
-            marginal_scratch: Vec::new(),
+            live_indices_scratch: Vec::new(),
+            cached_marginal: None,
         }
     }
 
@@ -707,7 +779,8 @@ impl StochasticPathFlowSource {
             per_name: Some(per_name),
             default_scratch: Vec::new(),
             recovery_scratch: Vec::new(),
-            marginal_scratch: Vec::new(),
+            live_indices_scratch: Vec::new(),
+            cached_marginal: None,
         }
     }
 }
@@ -731,32 +804,66 @@ impl PoolFlowSource for StochasticPathFlowSource {
         let copula_outcome = match (self.per_name.as_ref(), shock.per_name) {
             (Some(engine), Some(plan)) => match engine.granularity {
                 PoolGranularity::PerName => {
-                    let ids: Vec<_> = request
+                    self.live_indices_scratch.clear();
+                    for (i, (defaulted, balance)) in request
                         .state
                         .pool_state
                         .defaulted
                         .iter()
                         .zip(&request.state.pool_state.balances)
                         .enumerate()
-                        .filter(|(_, (defaulted, balance))| !**defaulted && **balance > 0.0)
-                        .map(|(i, _)| request.state.pool.assets[i].id.as_str())
-                        .collect();
-                    self.marginal_scratch.clear();
-                    self.marginal_scratch.resize(ids.len(), plan.marginal_pd);
-                    engine.realize(
-                        self.next_period - 1,
+                    {
+                        if !*defaulted && *balance > 0.0 {
+                            self.live_indices_scratch.push(i);
+                        }
+                    }
+                    let period = self.next_period - 1;
+                    let pd_bits = plan.marginal_pd.to_bits();
+                    let marginal = match self.cached_marginal {
+                        Some((bits, m)) if bits == pd_bits => m,
+                        _ => {
+                            let m = engine.simulator.prepare_marginal(plan.marginal_pd)?;
+                            self.cached_marginal = Some((pd_bits, m));
+                            m
+                        }
+                    };
+                    let assets = &request.state.pool.assets;
+                    let live = &self.live_indices_scratch;
+                    engine.simulator.simulate_homogeneous_period(
                         plan.systematic_z,
-                        &self.marginal_scratch,
-                        &ids,
+                        marginal,
+                        live.len(),
+                        &mut engine.mixing_stream(period),
+                        |k| {
+                            let asset_idx = live[k];
+                            engine.default_normal_at(
+                                period,
+                                asset_idx,
+                                assets[asset_idx].id.as_str(),
+                            )
+                        },
                         &mut self.default_scratch,
                     )?;
+                    let has_pool_wide_charge_off =
+                        request.instrument.credit_model.delinquency.is_some()
+                            || request.instrument.credit_model.card.is_some();
                     self.recovery_scratch.clear();
-                    for id in ids {
-                        self.recovery_scratch.push(engine.sample_recovery(
-                            self.next_period - 1,
-                            id,
-                            shock.recovery_factor,
-                        )?);
+                    self.recovery_scratch.reserve(live.len());
+                    for (k, &asset_idx) in live.iter().enumerate() {
+                        let needs_recovery = self.default_scratch[k]
+                            || has_pool_wide_charge_off
+                            || request.state.pool_state.mdr_overrides[asset_idx].is_some();
+                        let recovery = if needs_recovery {
+                            engine.sample_recovery_at(
+                                period,
+                                asset_idx,
+                                assets[asset_idx].id.as_str(),
+                                shock.recovery_factor,
+                            )?
+                        } else {
+                            0.0
+                        };
+                        self.recovery_scratch.push(recovery);
                     }
 
                     Some(PeriodDefaultOutcome::PerName {

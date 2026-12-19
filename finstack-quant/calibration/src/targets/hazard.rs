@@ -629,6 +629,10 @@ impl BootstrapTarget for HazardCurveTarget {
         Ok(hazard_scan_grid(&self.config.hazard_curve, initial_guess))
     }
 
+    fn supports_nearest_first_bracketing(&self) -> bool {
+        true
+    }
+
     fn validate_knot(&self, time: f64, value: f64) -> Result<()> {
         let hazard_min = self.config.hazard_curve.hazard_hard_min;
         let hazard_max = self.config.hazard_curve.hazard_hard_max;

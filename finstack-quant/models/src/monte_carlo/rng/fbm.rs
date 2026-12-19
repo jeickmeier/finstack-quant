@@ -40,18 +40,21 @@ use finstack_quant_core::{Error, Result};
 #[inline]
 pub(crate) fn dot_product(a: &[f64], b: &[f64]) -> f64 {
     debug_assert_eq!(a.len(), b.len());
-    let mut acc0 = [0.0_f64; 4];
-    let mut acc1 = [0.0_f64; 4];
+    let (mut s0, mut s1, mut s2, mut s3) = (0.0_f64, 0.0_f64, 0.0_f64, 0.0_f64);
+    let (mut s4, mut s5, mut s6, mut s7) = (0.0_f64, 0.0_f64, 0.0_f64, 0.0_f64);
     let (a_chunks, a_rem) = a.as_chunks::<8>();
     let (b_chunks, b_rem) = b.as_chunks::<8>();
     for (ac, bc) in a_chunks.iter().zip(b_chunks) {
-        for lane in 0..4 {
-            acc0[lane] += ac[lane] * bc[lane];
-            acc1[lane] += ac[lane + 4] * bc[lane + 4];
-        }
+        s0 += ac[0] * bc[0];
+        s1 += ac[1] * bc[1];
+        s2 += ac[2] * bc[2];
+        s3 += ac[3] * bc[3];
+        s4 += ac[4] * bc[4];
+        s5 += ac[5] * bc[5];
+        s6 += ac[6] * bc[6];
+        s7 += ac[7] * bc[7];
     }
-    let mut sum =
-        ((acc0[0] + acc1[0]) + (acc0[1] + acc1[1])) + ((acc0[2] + acc1[2]) + (acc0[3] + acc1[3]));
+    let mut sum = ((s0 + s4) + (s1 + s5)) + ((s2 + s6) + (s3 + s7));
     for (&x, &y) in a_rem.iter().zip(b_rem.iter()) {
         sum += x * y;
     }

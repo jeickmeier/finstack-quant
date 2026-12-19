@@ -17,7 +17,7 @@ use finstack_quant_core::money::Money;
 use finstack_quant_models::capture::{PathRecorder, path_request, publish};
 use finstack_quant_models::monte_carlo::engine::FractionalCapture;
 use finstack_quant_models::monte_carlo::results::RunMetadata;
-use finstack_quant_models::monte_carlo::traits::ProcessMetadata;
+use finstack_quant_models::monte_carlo::traits::{Discretization, ProcessMetadata};
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::pricer::PricingError;
 use finstack_quant_valuations_core::pricer::expect_inst;
@@ -204,10 +204,11 @@ struct RBergomiModel<'a> {
     num_steps: usize,
     discount_factor: f64,
     settlement_date: Date,
+    seed: u64,
 }
 
 /// Run the fractional MC simulation loop for a concrete payoff type.
-fn simulate_rbergomi<F: finstack_quant_models::monte_carlo::traits::Payoff>(
+fn simulate_rbergomi<F: finstack_quant_models::monte_carlo::traits::Payoff + Sync>(
     model: &RBergomiModel<'_>,
     num_paths: usize,
     rng: &mut finstack_quant_models::monte_carlo::rng::philox::PhiloxRng,
@@ -238,66 +239,91 @@ fn simulate_rbergomi<F: finstack_quant_models::monte_carlo::traits::Payoff>(
         num_steps,
         discount_factor,
         settlement_date,
+        seed,
     } = model;
-    let num_factors = process.num_factors();
-    let work_size = disc.work_size(process);
-    let mut state = vec![0.0; process.dim()];
-    let mut z = vec![0.0; num_factors];
-    let mut work = vec![0.0; work_size];
-    // The RL Volterra hybrid scheme draws `normals_per_step` (= 2) i.i.d.
-    // normals per time step; size the input buffer accordingly.
-    let mut fbm_normals = vec![0.0; num_steps * fbm_gen.normals_per_step()];
-    let mut fbm_increments = vec![0.0; num_steps];
-    // Per-step unit-variance driving Brownian normals for the spot–vol
-    // correlation (injected into z[2]).
-    let mut driving_normals = vec![0.0; num_steps];
-    // z[1] = Volterra increment ΔỸ; z[2] = driving Brownian normal Z̃.
-    let fbm_z_index = 1;
-    let drive_z_index = 2;
 
     let mut stats = OnlineStats::new();
 
-    for path_id in 0..num_paths {
-        // Generate Riemann-Liouville Volterra increments for this path, plus
-        // the driving Brownian normals that the spot leg correlates against.
-        rng.fill_std_normals(&mut fbm_normals)
-            .map_err(|e| PricingError::from_core(e, err_ctx.clone()))?;
-        fbm_gen.generate(&fbm_normals, &mut fbm_increments);
-        fbm_gen.driving_normals_into(&fbm_normals, &mut driving_normals);
-
-        let mut payoff = payoff_template.clone();
-        payoff.reset();
-
-        let pv = finstack_quant_models::monte_carlo::engine::simulate_path_fractional(
-            rng,
-            &finstack_quant_models::monte_carlo::engine::FractionalPath {
-                time_grid,
-                process,
-                disc,
-                initial_state,
-                currency: ccy,
-                fbm_increments: &fbm_increments,
-                fbm_z_index,
-                aux: Some((drive_z_index, &driving_normals)),
-            },
-            &mut payoff,
-            &mut state,
-            &mut z,
-            &mut work,
-            recorder.as_deref_mut().map(|recorder| FractionalCapture {
-                recorder,
-                path_id,
-                discount_factor,
-                settlement_date: Some(settlement_date),
-            }),
+    if recorder.is_none() {
+        let batch = finstack_quant_models::monte_carlo::engine::FractionalBatch {
+            time_grid,
+            process,
+            disc,
+            fbm_gen,
+            initial_state,
+            currency: ccy,
+            seed,
+            num_paths,
+        };
+        let pvs = finstack_quant_models::monte_carlo::engine::simulate_fractional_batch_philox(
+            &batch,
+            payoff_template,
         )
-        .map_err(|e| {
-            finstack_quant_valuations_core::pricer::PricingError::from_core(e, err_ctx.clone())
-        })?;
+        .map_err(|e| PricingError::from_core(e, err_ctx.clone()))?;
+        for pv in pvs {
+            stats
+                .update(pv)
+                .map_err(|e| PricingError::from_core(e, err_ctx.clone()))?;
+        }
+    } else {
+        let num_factors = process.num_factors();
+        let work_size = disc.work_size(process);
+        let mut state = vec![0.0; process.dim()];
+        let mut z = vec![0.0; num_factors];
+        let mut work = vec![0.0; work_size];
+        // The RL Volterra hybrid scheme draws `normals_per_step` (= 2) i.i.d.
+        // normals per time step; size the input buffer accordingly.
+        let mut fbm_normals = vec![0.0; num_steps * fbm_gen.normals_per_step()];
+        let mut fbm_increments = vec![0.0; num_steps];
+        // Per-step unit-variance driving Brownian normals for the spot–vol
+        // correlation (injected into z[2]).
+        let mut driving_normals = vec![0.0; num_steps];
+        // z[1] = Volterra increment ΔỸ; z[2] = driving Brownian normal Z̃.
+        let fbm_z_index = 1;
+        let drive_z_index = 2;
 
-        stats.update(pv).map_err(|e| {
-            finstack_quant_valuations_core::pricer::PricingError::from_core(e, err_ctx.clone())
-        })?;
+        for path_id in 0..num_paths {
+            // Generate Riemann-Liouville Volterra increments for this path, plus
+            // the driving Brownian normals that the spot leg correlates against.
+            rng.fill_std_normals(&mut fbm_normals)
+                .map_err(|e| PricingError::from_core(e, err_ctx.clone()))?;
+            fbm_gen.generate(&fbm_normals, &mut fbm_increments);
+            fbm_gen.driving_normals_into(&fbm_normals, &mut driving_normals);
+
+            let mut payoff = payoff_template.clone();
+            payoff.reset();
+
+            let pv = finstack_quant_models::monte_carlo::engine::simulate_path_fractional(
+                rng,
+                &finstack_quant_models::monte_carlo::engine::FractionalPath {
+                    time_grid,
+                    process,
+                    disc,
+                    initial_state,
+                    currency: ccy,
+                    fbm_increments: &fbm_increments,
+                    fbm_z_index,
+                    aux: Some((drive_z_index, &driving_normals)),
+                },
+                &mut payoff,
+                &mut state,
+                &mut z,
+                &mut work,
+                recorder.as_deref_mut().map(|recorder| FractionalCapture {
+                    recorder,
+                    path_id,
+                    discount_factor,
+                    settlement_date: Some(settlement_date),
+                }),
+            )
+            .map_err(|e| {
+                finstack_quant_valuations_core::pricer::PricingError::from_core(e, err_ctx.clone())
+            })?;
+
+            stats.update(pv).map_err(|e| {
+                finstack_quant_valuations_core::pricer::PricingError::from_core(e, err_ctx.clone())
+            })?;
+        }
     }
 
     let mean = match stats.get_mean().map_err(|e| {
@@ -435,8 +461,9 @@ impl finstack_quant_valuations_core::pricer::Pricer for EquityOptionRoughBergomi
         // rBergomi requires the RL Volterra process Ỹ_t = √(2H)∫₀ᵗ(t−s)^{H−½}dW_s
         // (Bayer-Friz-Gatheral 2016) — not true fBM — so the noise driver is the
         // Bennedsen-Lunde-Pakkanen hybrid-scheme generator.
-        let disc =
+        let mut disc =
             finstack_quant_models::monte_carlo::discretization::rough_bergomi::RoughBergomiEuler::new();
+        disc.prepare(&process, &time_grid);
         let fbm_gen =
             finstack_quant_models::monte_carlo::rng::volterra::RiemannLiouvilleVolterra::new(
                 t,
@@ -525,6 +552,7 @@ impl finstack_quant_valuations_core::pricer::Pricer for EquityOptionRoughBergomi
             num_steps: self.num_steps,
             discount_factor: df,
             settlement_date: equity_option.expiry,
+            seed: seed_val,
         };
         let (mean_pv, stderr_undisc) = simulate_rbergomi(
             &model,

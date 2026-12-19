@@ -84,11 +84,89 @@ impl PerNameCopulaDefault {
             marginals.push(marginal);
         }
         let law = self.period(z, rng)?;
-        let mut batch = Vec::with_capacity(pds.len());
+        out.clear();
+        out.reserve(pds.len());
         for (i, marginal) in marginals.into_iter().enumerate() {
-            batch.push(evaluate(&law, i, marginal)?);
+            match evaluate(&law, i, marginal) {
+                Ok(value) => out.push(value),
+                Err(err) => {
+                    out.clear();
+                    return Err(err);
+                }
+            }
         }
-        *out = batch;
+        Ok(())
+    }
+
+    /// Prepare a marginal default probability once for repeated homogeneous draws.
+    ///
+    /// # Arguments
+    ///
+    /// * `marginal_pd` - Unconditional decimal period probability in `[0, 1]`.
+    pub fn prepare_marginal(&self, marginal_pd: f64) -> Result<PreparedMarginal> {
+        self.copula.spec().prepare_marginal(marginal_pd)
+    }
+
+    /// Realize one finite-pool period when every live name shares `marginal`.
+    ///
+    /// # Arguments
+    ///
+    /// * `systematic` - Finite common standard normal shock, signed for this path.
+    /// * `marginal` - Pre-prepared unconditional period default marginal.
+    /// * `count` - Number of live names to simulate.
+    /// * `mixing_rng` - Dedicated period stream for a single shared Student-t or random loading draw.
+    /// * `residual` - Maps a request index to its original name's signed independent standard normal draw.
+    /// * `out` - Reused buffer receiving all indicators in request order; cleared on error.
+    pub fn simulate_homogeneous_period(
+        &self,
+        systematic: f64,
+        marginal: PreparedMarginal,
+        count: usize,
+        mixing_rng: &mut PhiloxRng,
+        mut residual: impl FnMut(usize) -> Result<f64>,
+        out: &mut Vec<bool>,
+    ) -> Result<()> {
+        out.clear();
+        if !systematic.is_finite() {
+            return Err(Error::Validation(
+                "pool systematic shock must be finite".into(),
+            ));
+        }
+        let law = self.period(systematic, mixing_rng)?;
+        law.validate_marginal(marginal)?;
+        if count == 0 {
+            return Ok(());
+        }
+        let pd = marginal.get_probability();
+        if pd == 0.0 || pd >= 1.0 {
+            out.resize(count, pd >= 1.0);
+            return Ok(());
+        }
+        let threshold = marginal.get_threshold();
+        let barrier = law.event_barrier(threshold)?;
+        let needs_residual = law.needs_residual();
+        out.reserve(count);
+        if needs_residual {
+            for i in 0..count {
+                let shock = match residual(i) {
+                    Ok(s) => s,
+                    Err(err) => {
+                        out.clear();
+                        return Err(err);
+                    }
+                };
+                match law.event_with_barrier(barrier, shock) {
+                    Ok(defaulted) => out.push(defaulted),
+                    Err(err) => {
+                        out.clear();
+                        return Err(err);
+                    }
+                }
+            }
+        } else {
+            let defaulted = law.event_with_barrier(barrier, 0.0)?;
+            out.resize(count, defaulted);
+        }
         Ok(())
     }
 
@@ -658,4 +736,84 @@ fn mixed_marginal_endpoints_remain_exact_and_bad_inputs_fail() {
             );
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn homogeneous_period_validates_marginal_law_and_clears_out_on_error() {
+    let gaussian = PerNameCopulaDefault::new(&CopulaSpec::Gaussian, 0.3).unwrap();
+    let student_t5 = PerNameCopulaDefault::new(
+        &CopulaSpec::StudentT {
+            degrees_of_freedom: 5.0,
+        },
+        0.3,
+    )
+    .unwrap();
+    let student_t8 = PerNameCopulaDefault::new(
+        &CopulaSpec::StudentT {
+            degrees_of_freedom: 8.0,
+        },
+        0.3,
+    )
+    .unwrap();
+    let mut rng = PhiloxRng::new(7);
+    let m_gauss = gaussian.prepare_marginal(0.05).unwrap();
+    let m_t5 = student_t5.prepare_marginal(0.05).unwrap();
+    let m_t5_zero = student_t5.prepare_marginal(0.0).unwrap();
+
+    // Mismatched copula family and Student-t degrees of freedom are rejected
+    // even for count == 0 and endpoint PDs.
+    let mut out = vec![true, false];
+    assert!(
+        gaussian
+            .simulate_homogeneous_period(0.0, m_t5, 2, &mut rng, |_| Ok(0.0), &mut out)
+            .is_err()
+    );
+    assert!(out.is_empty());
+
+    out = vec![true];
+    assert!(
+        gaussian
+            .simulate_homogeneous_period(0.0, m_t5_zero, 2, &mut rng, |_| Ok(0.0), &mut out)
+            .is_err()
+    );
+    assert!(out.is_empty());
+
+    out = vec![true];
+    assert!(
+        student_t8
+            .simulate_homogeneous_period(0.0, m_t5, 0, &mut rng, |_| Ok(0.0), &mut out)
+            .is_err()
+    );
+    assert!(out.is_empty());
+
+    // Non-finite systematic shock clears prior buffer.
+    out = vec![true, true];
+    assert!(
+        gaussian
+            .simulate_homogeneous_period(f64::NAN, m_gauss, 2, &mut rng, |_| Ok(0.0), &mut out)
+            .is_err()
+    );
+    assert!(out.is_empty());
+
+    // Mid-loop residual callback error clears partial writes.
+    assert!(
+        gaussian
+            .simulate_homogeneous_period(
+                0.0,
+                m_gauss,
+                3,
+                &mut rng,
+                |i| {
+                    if i == 1 {
+                        Err(Error::Validation("boom".into()))
+                    } else {
+                        Ok(0.0)
+                    }
+                },
+                &mut out,
+            )
+            .is_err()
+    );
+    assert!(out.is_empty());
 }

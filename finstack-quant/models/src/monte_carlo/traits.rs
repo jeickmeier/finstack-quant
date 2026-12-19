@@ -433,6 +433,11 @@ pub trait StochasticProcess: Send + Sync {
         false
     }
 
+    /// Hurst exponent for fractional / rough-volatility processes, if applicable.
+    fn hurst_exponent(&self) -> Option<f64> {
+        None
+    }
+
     /// Identifier of the dedicated discretization this process requires, if
     /// any.
     ///

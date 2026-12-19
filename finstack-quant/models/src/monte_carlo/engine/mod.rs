@@ -52,7 +52,10 @@ mod simulation;
 mod tests;
 
 pub use config::{MAX_CAPTURED_PATHS, MAX_NUM_PATHS, McEngineConfig};
-pub use fractional::{FractionalCapture, FractionalPath, simulate_path_fractional};
+pub use fractional::{
+    FractionalBatch, FractionalCapture, FractionalPath, simulate_fractional_batch_philox,
+    simulate_path_fractional,
+};
 pub use pricing::{McEngine, McPricingInputs};
 
 pub(crate) use pricing::{

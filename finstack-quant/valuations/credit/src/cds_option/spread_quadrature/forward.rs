@@ -46,7 +46,7 @@ pub(super) fn front_end(
     ))
 }
 
-pub(in crate::cds_option) fn prepare(
+pub(crate) fn prepare(
     option: &CdsOption,
     cds: &CreditDefaultSwap,
     disc: &DiscountCurve,

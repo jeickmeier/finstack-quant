@@ -104,17 +104,25 @@ pub struct RiemannLiouvilleVolterra {
     num_steps: usize,
     /// Uniform time step Δt.
     dt: f64,
-    /// Normalisation constant √(2H).
-    sqrt_two_h: f64,
     /// Lower-triangular Cholesky factor of the 2×2 near-field covariance
     /// matrix of `(ΔW, I)`: `[[l00, 0], [l10, l11]]`.
+    #[cfg(test)]
     l00: f64,
+    #[cfg(test)]
     l10: f64,
+    #[cfg(test)]
     l11: f64,
     /// Far-field power-law weights stored in reverse lag order so the
     /// convolution at step `k` is a contiguous forward dot product.
     /// Lag `m ∈ 2..=n` lives at index `n - m` (length `n.saturating_sub(1)`).
+    #[cfg(test)]
     far_weight_rev: Vec<f64>,
+    /// Pre-scaled `sqrt_two_h * l10` for the hot generation loop.
+    scaled_l10: f64,
+    /// Pre-scaled `sqrt_two_h * l11` for the hot generation loop.
+    scaled_l11: f64,
+    /// Pre-scaled `sqrt_two_h * l00 * far_weight_rev[i]` for the hot loop.
+    scaled_far_weight_rev: Vec<f64>,
 }
 
 impl RiemannLiouvilleVolterra {
@@ -197,15 +205,26 @@ impl RiemannLiouvilleVolterra {
             prev_pow = curr_pow;
         }
 
+        let scaled_l10 = sqrt_two_h * l10;
+        let scaled_l11 = sqrt_two_h * l11;
+        let far_scale = sqrt_two_h * l00;
+        let scaled_far_weight_rev = far_weight_rev.iter().map(|&w| far_scale * w).collect();
+
         Ok(Self {
             hurst_val: h_val,
             num_steps,
             dt,
-            sqrt_two_h,
+            #[cfg(test)]
             l00,
+            #[cfg(test)]
             l10,
+            #[cfg(test)]
             l11,
+            #[cfg(test)]
             far_weight_rev,
+            scaled_l10,
+            scaled_l11,
+            scaled_far_weight_rev,
         })
     }
 
@@ -244,29 +263,92 @@ impl FractionalNoiseGenerator for RiemannLiouvilleVolterra {
         // and handle n == 1 without underflow.
         let z_a0 = normals[0];
         let z_b0 = normals[1];
-        let mut prev_level = self.sqrt_two_h * (self.l10 * z_a0 + self.l11 * z_b0);
+        let mut prev_level = self.scaled_l10 * z_a0 + self.scaled_l11 * z_b0;
         out[0] = prev_level;
         if n == 1 {
             return;
         }
 
-        // Only `dw[0..n - 1]` is ever read by far-field convolutions; stack-allocate
-        // up to 512 steps and spill cleanly for larger grids.
-        let mut dw: smallvec::SmallVec<[f64; 512]> = smallvec::SmallVec::with_capacity(n - 1);
-        dw.push(self.l00 * z_a0);
+        // Stack-allocate driving normals for grids up to 513 steps; spill for larger grids.
+        let mut stack_dw = [0.0_f64; 512];
+        let mut heap_dw;
+        let dw: &mut [f64] = if n - 1 <= stack_dw.len() {
+            &mut stack_dw[..n - 1]
+        } else {
+            heap_dw = vec![0.0_f64; n - 1];
+            &mut heap_dw
+        };
+        for (j, slot) in dw.iter_mut().enumerate() {
+            *slot = normals[2 * j];
+        }
 
-        for k in 2..=n {
+        let w = &self.scaled_far_weight_rev;
+        let mut k = 2;
+        // Process 4 consecutive rows together so each `dw[j]` load feeds 4 FMAs.
+        while k + 3 <= n {
+            let len = k - 1;
+            let w0 = &w[n - k..];
+            let w1 = &w[n - (k + 1)..];
+            let w2 = &w[n - (k + 2)..];
+            let w3 = &w[n - (k + 3)..];
+            let mut s0 = 0.0_f64;
+            let mut s1 = 0.0_f64;
+            let mut s2 = 0.0_f64;
+            let mut s3 = 0.0_f64;
+            let mut j = 0;
+            while j + 4 <= len {
+                let d0 = dw[j];
+                let d1 = dw[j + 1];
+                let d2 = dw[j + 2];
+                let d3 = dw[j + 3];
+                s0 += d0 * w0[j] + d1 * w0[j + 1] + d2 * w0[j + 2] + d3 * w0[j + 3];
+                s1 += d0 * w1[j] + d1 * w1[j + 1] + d2 * w1[j + 2] + d3 * w1[j + 3];
+                s2 += d0 * w2[j] + d1 * w2[j + 1] + d2 * w2[j + 2] + d3 * w2[j + 3];
+                s3 += d0 * w3[j] + d1 * w3[j + 1] + d2 * w3[j + 2] + d3 * w3[j + 3];
+                j += 4;
+            }
+            while j < len {
+                let d = dw[j];
+                s0 += d * w0[j];
+                s1 += d * w1[j];
+                s2 += d * w2[j];
+                s3 += d * w3[j];
+                j += 1;
+            }
+            // Corner entries where rows k+1, k+2, k+3 extend beyond `len`.
+            let d_k = dw[len];
+            let d_k1 = dw[len + 1];
+            let d_k2 = dw[len + 2];
+            s1 += d_k * w1[len];
+            s2 += d_k * w2[len] + d_k1 * w2[len + 1];
+            s3 += d_k * w3[len] + d_k1 * w3[len + 1] + d_k2 * w3[len + 2];
+
+            let l0 = self.scaled_l10 * normals[2 * (k - 1)]
+                + self.scaled_l11 * normals[2 * (k - 1) + 1]
+                + s0;
+            let l1 = self.scaled_l10 * normals[2 * k] + self.scaled_l11 * normals[2 * k + 1] + s1;
+            let l2 = self.scaled_l10 * normals[2 * (k + 1)]
+                + self.scaled_l11 * normals[2 * (k + 1) + 1]
+                + s2;
+            let l3 = self.scaled_l10 * normals[2 * (k + 2)]
+                + self.scaled_l11 * normals[2 * (k + 2) + 1]
+                + s3;
+            out[k - 1] = l0 - prev_level;
+            out[k] = l1 - l0;
+            out[k + 1] = l2 - l1;
+            out[k + 2] = l3 - l2;
+            prev_level = l3;
+            k += 4;
+        }
+        while k <= n {
             let z_a = normals[2 * (k - 1)];
             let z_b = normals[2 * (k - 1) + 1];
-            let near_k = self.l10 * z_a + self.l11 * z_b;
-            // Lag m = k - j for j = 0..k-1 lives at far_weight_rev[n - k .. n - 1].
-            let far_sum = super::fbm::dot_product(&dw, &self.far_weight_rev[n - k..n - 1]);
-            let level = self.sqrt_two_h * (near_k + far_sum);
+            let near_k = self.scaled_l10 * z_a + self.scaled_l11 * z_b;
+            let far_sum = super::fbm::dot_product(&dw[..k - 1], &w[n - k..n - 1]);
+            let level = near_k + far_sum;
             out[k - 1] = level - prev_level;
             prev_level = level;
-            if k < n {
-                dw.push(self.l00 * z_a);
-            }
+            k += 1;
         }
     }
 
