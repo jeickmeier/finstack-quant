@@ -58,6 +58,12 @@ threads-required = "num-cpus"
 filter = 'test(/bermudan_lsmc_grid_and_seed_acceptance$/)'
 slow-timeout = { period = "60s", terminate-after = 15 }
 
+[[profile.slow.overrides]]
+# The Bloomberg swaption risk ticket recalibrates the curve for each quoted
+# DV01 bucket. Bound this shard separately from the other pricing fixtures.
+filter = 'package(finstack-quant-valuations) & test(=golden::pricing::golden_pricing_fixtures_swaption_bloomberg)'
+slow-timeout = { period = "60s", terminate-after = 15 }
+
 [profile.slow.junit]
 path = "junit.xml"
 store-success-output = false
