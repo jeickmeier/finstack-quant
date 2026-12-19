@@ -31,7 +31,7 @@ fn ir_future_defaults_dates_from_last_trading_date_and_contract_specs() {
     let irf = InterestRateFuture::builder()
         .id(InstrumentId::new("IRF-DEFAULT-DATES"))
         .terms(listed_terms(
-            1_000_000.0,
+            1.0,
             date!(2025 - 03 - 17),
             95.50,
             Position::Long,
@@ -58,7 +58,7 @@ fn ir_future_respects_explicit_date_overrides() {
     let irf = InterestRateFuture::builder()
         .id(InstrumentId::new("IRF-EXPLICIT-DATES"))
         .terms(listed_terms(
-            1_000_000.0,
+            1.0,
             date!(2025 - 03 - 17),
             95.50,
             Position::Long,
@@ -101,7 +101,8 @@ fn in_arrears_future_uses_official_settlement_after_last_trading_date() {
         .mark_price(&MarketContext::new(), date!(2025 - 03 - 18))
         .expect("official settlement mark");
     assert_eq!(mark, 96.0);
-    let expected = (96.0 - 95.50) * future.terms.multiplier;
+    // Official settlement gains half a point at USD 2,500 per point.
+    let expected = 1_250.0;
     let value = future
         .npv_raw(&MarketContext::new(), date!(2025 - 03 - 18))
         .expect("post-expiry in-arrears value");
@@ -136,7 +137,7 @@ fn ir_future_rejects_pre_curve_or_straddling_projection_period() {
     let future = InterestRateFuture::builder()
         .id(InstrumentId::new("IRF-PRE-BASE"))
         .terms(listed_terms(
-            1_000_000.0,
+            1.0,
             date!(2025 - 01 - 15),
             95.0,
             Position::Long,

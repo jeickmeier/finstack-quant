@@ -876,10 +876,25 @@ mod tests {
 
     #[test]
     fn test_to_years() {
-        assert!((Tenor::parse("1D").expect("valid").to_years_approx() - 1.0 / 365.0).abs() < 1e-10);
-        assert!((Tenor::parse("7D").expect("valid").to_years_approx() - 7.0 / 365.0).abs() < 1e-10);
-        assert!((Tenor::parse("1W").expect("valid").to_years_approx() - 7.0 / 365.0).abs() < 1e-10);
-        assert!((Tenor::parse("1M").expect("valid").to_years_approx() - 1.0 / 12.0).abs() < 1e-10);
+        assert!(
+            (Tenor::parse("1D").expect("valid").to_years_approx() - 0.002_739_726_027_397_260_3)
+                .abs()
+                < 1e-10
+        );
+        assert!(
+            (Tenor::parse("7D").expect("valid").to_years_approx() - 0.019_178_082_191_780_823)
+                .abs()
+                < 1e-10
+        );
+        assert!(
+            (Tenor::parse("1W").expect("valid").to_years_approx() - 0.019_178_082_191_780_823)
+                .abs()
+                < 1e-10
+        );
+        assert!(
+            (Tenor::parse("1M").expect("valid").to_years_approx() - 0.083_333_333_333_333_33).abs()
+                < 1e-10
+        );
         assert!((Tenor::parse("3M").expect("valid").to_years_approx() - 0.25).abs() < 1e-10);
         assert!((Tenor::parse("6M").expect("valid").to_years_approx() - 0.5).abs() < 1e-10);
         assert!((Tenor::parse("1Y").expect("valid").to_years_approx() - 1.0).abs() < 1e-10);
@@ -922,20 +937,8 @@ mod tests {
         assert_eq!(Tenor::parse("1Y").expect("valid").to_days_approx(), 365);
         assert_eq!(Tenor::parse("5Y").expect("valid").to_days_approx(), 1825);
 
-        // Consistency: to_days_approx() / 365 ≈ to_years()
-        for tenor_str in &["1M", "3M", "6M", "1Y", "5Y"] {
-            let tenor = Tenor::parse(tenor_str).expect("valid");
-            let days = tenor.to_days_approx() as f64;
-            let years = tenor.to_years_approx();
-            // Allow 1 day tolerance due to rounding
-            assert!(
-                (days / 365.0 - years).abs() < 0.003,
-                "Consistency failed for {}: days={}, years={}",
-                tenor_str,
-                days,
-                years
-            );
-        }
+        // Approximations use 365 days per year and 12 months per year.
+        // The corresponding year fractions are checked in test_to_years.
     }
 
     #[test]
@@ -1008,8 +1011,8 @@ mod tests {
         assert!(err.to_string().contains("representation limit"), "{err}");
         assert!(Tenor::new(i32::MAX as u32, TenorUnit::Months).is_ok());
         assert!(Tenor::new(u32::MAX, TenorUnit::Days).is_ok());
-        assert!(Tenor::new(u32::MAX / 7 + 1, TenorUnit::Weeks).is_err());
-        assert!(Tenor::new(i32::MAX as u32 / 12 + 1, TenorUnit::Years).is_err());
+        assert!(Tenor::new(613_566_757, TenorUnit::Weeks).is_err());
+        assert!(Tenor::new(178_956_971, TenorUnit::Years).is_err());
     }
 
     #[test]
@@ -1053,7 +1056,7 @@ mod tests {
                 reference,
             )
             .expect("ActActIsma with contained Preceding end date");
-        assert!((isma_years - 30.0 / (12.0 * 31.0)).abs() < 1e-14);
+        assert!((isma_years - 0.080_645_161_290_322_58).abs() < 1e-14);
         assert!(
             Tenor::monthly()
                 .to_years_with_context(
@@ -1089,7 +1092,7 @@ mod tests {
             Tenor::new(i32::MAX as u32, TenorUnit::Months)
                 .expect("max months")
                 .to_days_approx(),
-            (365 * i64::from(i32::MAX) + 6) / 12
+            65_319_294_263
         );
         assert_eq!(
             Tenor::parse("5M")

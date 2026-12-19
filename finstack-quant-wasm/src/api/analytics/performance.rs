@@ -110,7 +110,7 @@ fn lookback_to_js(result: &finstack_quant_analytics::LookbackReturns) -> Result<
 /// import init, { analytics } from "finstack-quant-wasm";
 /// await init();
 /// const p = new analytics.Performance({ dates: ["2025-01-01", "2025-01-02"], series: [[0.01]], kind: "returns", ticker_names: ["A"] });
-/// console.log(p.meanReturn(false)[0]); // 0.01
+/// if (!(Math.abs(p.meanReturn(false)[0] - (0.01)) < 1e-12)) throw new Error("unexpected estimate"); // 0.01
 /// p.free();
 /// ```
 #[wasm_bindgen(js_name = Performance)]

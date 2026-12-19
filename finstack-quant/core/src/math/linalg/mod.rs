@@ -72,7 +72,9 @@ mod cholesky;
 mod errors;
 mod factor;
 mod nearest_correlation;
+mod quad;
 mod shrinkage;
+mod svd;
 #[cfg(test)]
 mod tests;
 
@@ -86,7 +88,20 @@ use errors::square_len;
 pub use errors::{CholeskyError, CorrelationError};
 pub use factor::{
     CorrelationFactor, PivotedCholesky, cholesky_correlation, cholesky_pivoted,
+    covariance_pair_correlation, covariance_to_correlation, pearson_correlation_matrix,
     validate_covariance_matrix,
 };
 pub use nearest_correlation::{NearestCorrelationOpts, nearest_correlation};
-pub use shrinkage::{LedoitWolfResult, ledoit_wolf_shrinkage};
+pub use quad::{
+    SymmetricQuadraticForm, combine_risk_with_residual, combine_scaled_variances,
+    implied_scaled_variance, symmetric_quadratic_form, symmetric_quadratic_form_excluding,
+};
+pub use shrinkage::{
+    LedoitWolfResult, ledoit_wolf_shrinkage, sample_and_ledoit_wolf_covariance,
+    sample_covariance_matrix,
+};
+pub use svd::{
+    BoundedSvd, ColumnScaledDesign, RankCutoff, ScaledFloat, SvdConditioning, SvdOptions,
+    common_exponent_values, condition_svd, condition_weighted_matrix, scaled_float_dot,
+    scaled_float_sum, whitened_derivative_solve,
+};

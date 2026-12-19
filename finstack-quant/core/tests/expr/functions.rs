@@ -172,7 +172,7 @@ mod elementwise_math {
     #[test]
     fn decimal_quantization_restores_once_with_signed_zero_and_overflow_checks() {
         use finstack_quant_core::math::round_half_away;
-        let integer = 7.0 * 2.0_f64.powi(50) + 1.0;
+        let integer = 7_881_299_347_898_369.0;
         for (x, digits, expected) in [
             (2.675, 2, 2.67),
             (-0.125, 2, -0.13),
@@ -287,7 +287,9 @@ mod elementwise_math {
             .expect("elementwise expression compiles");
         let result = expr.eval(&ctx, &cols, cols[0].len()).unwrap();
 
-        assert!((result[0] - 1.0 / 1.05_f64.powi(3)).abs() < 1e-12);
-        assert!((result[1] - 1.0 / 1.10_f64.powi(3)).abs() < 1e-12);
+        // Three annual periods, independently evaluated with 60-digit Decimal.
+        // Allow binary64 power and division rounding.
+        assert!((result[0] - 0.863_837_598_531_476_1).abs() < 1e-12);
+        assert!((result[1] - 0.751_314_800_901_577_8).abs() < 1e-12);
     }
 }

@@ -59,8 +59,11 @@ fn bench_covariance_lookups(c: &mut Criterion) {
         let ids = factor_ids(n);
         let data = psd_matrix(n);
         let matrix = FactorCovarianceMatrix::new(ids.clone(), data).unwrap();
+        assert!((matrix.covariance_at(0, 1) - 0.15).abs() < 1e-12);
+        assert!((matrix.correlation(&ids[0], &ids[1]) - 0.15).abs() < 1e-12);
         let id_a = &ids[0];
         let id_b = &ids[n / 2];
+        assert!((matrix.correlation(id_a, id_b) - 0.011538461538461539).abs() < 1e-12);
 
         group.bench_with_input(BenchmarkId::new("variance", n), &n, |b, _| {
             b.iter(|| black_box(matrix.variance(black_box(id_a))))
@@ -86,6 +89,8 @@ fn bench_covariance_batch_lookups(c: &mut Criterion) {
         let ids = factor_ids(n);
         let data = psd_matrix(n);
         let matrix = FactorCovarianceMatrix::new(ids.clone(), data).unwrap();
+        assert!((matrix.covariance_at(0, 1) - 0.15).abs() < 1e-12);
+        assert!((matrix.correlation(&ids[0], &ids[1]) - 0.15).abs() < 1e-12);
 
         group.bench_with_input(BenchmarkId::new("all_variances", n), &n, |b, _| {
             b.iter(|| {
@@ -123,16 +128,40 @@ fn bench_mapping_table_matcher(c: &mut Criterion) {
             id: finstack_quant_core::types::CurveId::new("CURVE-0"),
             curve_type: CurveType::Discount,
         };
+        assert_eq!(
+            matcher.match_factor(&first_dep, &attrs).unwrap().unwrap()[0]
+                .factor_id
+                .as_str(),
+            "Factor-0"
+        );
         group.bench_with_input(BenchmarkId::new("hit_first", n), &n, |b, _| {
-            b.iter(|| black_box(matcher.match_factor(black_box(&first_dep), &attrs)))
+            b.iter(|| {
+                black_box(
+                    matcher
+                        .match_factor(black_box(&first_dep), &attrs)
+                        .expect("matching"),
+                )
+            })
         });
 
         let last_dep = MarketDependency::Curve {
             id: finstack_quant_core::types::CurveId::new(format!("CURVE-{}", n - 1)),
             curve_type: CurveType::Discount,
         };
+        assert_eq!(
+            matcher.match_factor(&last_dep, &attrs).unwrap().unwrap()[0]
+                .factor_id
+                .as_str(),
+            "Factor-49"
+        );
         group.bench_with_input(BenchmarkId::new("hit_last", n), &n, |b, _| {
-            b.iter(|| black_box(matcher.match_factor(black_box(&last_dep), &attrs)))
+            b.iter(|| {
+                black_box(
+                    matcher
+                        .match_factor(black_box(&last_dep), &attrs)
+                        .expect("matching"),
+                )
+            })
         });
 
         let miss_dep = MarketDependency::Curve {
@@ -140,7 +169,13 @@ fn bench_mapping_table_matcher(c: &mut Criterion) {
             curve_type: CurveType::Discount,
         };
         group.bench_with_input(BenchmarkId::new("miss", n), &n, |b, _| {
-            b.iter(|| black_box(matcher.match_factor(black_box(&miss_dep), &attrs)))
+            b.iter(|| {
+                black_box(
+                    matcher
+                        .match_factor(black_box(&miss_dep), &attrs)
+                        .expect("matching"),
+                )
+            })
         });
     }
 
@@ -202,13 +237,21 @@ fn bench_hierarchical_matcher(c: &mut Criterion) {
         let attrs_hit = Attributes::default().with_tag("sector-0");
 
         bench_iter(&mut group, format!("{name}_hit"), || {
-            let _ = black_box(matcher.match_factor(black_box(&dep), &attrs_hit));
+            let _ = black_box(
+                matcher
+                    .match_factor(black_box(&dep), &attrs_hit)
+                    .expect("matching"),
+            );
         });
 
         let attrs_miss = Attributes::default().with_tag("nonexistent");
 
         bench_iter(&mut group, format!("{name}_fallback"), || {
-            let _ = black_box(matcher.match_factor(black_box(&dep), &attrs_miss));
+            let _ = black_box(
+                matcher
+                    .match_factor(black_box(&dep), &attrs_miss)
+                    .expect("matching"),
+            );
         });
     }
 
@@ -248,22 +291,49 @@ fn bench_cascade_matcher(c: &mut Criterion) {
     let exact_dep = MarketDependency::CreditCurve {
         id: finstack_quant_core::types::CurveId::new("ACME-HAZARD"),
     };
+    assert_eq!(
+        cascade.match_factor(&exact_dep, &attrs).unwrap().unwrap()[0]
+            .factor_id
+            .as_str(),
+        "ACME-Specific"
+    );
     bench_iter(&mut group, "hit_first_stage", || {
-        let _ = black_box(cascade.match_factor(black_box(&exact_dep), &attrs));
+        let _ = black_box(
+            cascade
+                .match_factor(black_box(&exact_dep), &attrs)
+                .expect("matching"),
+        );
     });
 
     let fallback_dep = MarketDependency::CreditCurve {
         id: finstack_quant_core::types::CurveId::new("OTHER-HAZARD"),
     };
+    assert_eq!(
+        cascade
+            .match_factor(&fallback_dep, &attrs)
+            .unwrap()
+            .unwrap()[0]
+            .factor_id
+            .as_str(),
+        "Generic-Credit"
+    );
     bench_iter(&mut group, "hit_second_stage", || {
-        let _ = black_box(cascade.match_factor(black_box(&fallback_dep), &attrs));
+        let _ = black_box(
+            cascade
+                .match_factor(black_box(&fallback_dep), &attrs)
+                .expect("matching"),
+        );
     });
 
     let miss_dep = MarketDependency::Spot {
         id: "EQUITY".into(),
     };
     bench_iter(&mut group, "miss_all_stages", || {
-        let _ = black_box(cascade.match_factor(black_box(&miss_dep), &attrs));
+        let _ = black_box(
+            cascade
+                .match_factor(black_box(&miss_dep), &attrs)
+                .expect("matching"),
+        );
     });
 
     group.finish();
@@ -274,6 +344,7 @@ fn bench_credit_calibration(c: &mut Criterion) {
     group.sample_size(10);
 
     let book = CreditBook::representative();
+    book.check_calibration(1.);
     group.bench_function("globally_off_full_sample/50x36x3", |b| {
         b.iter_batched(
             || book.inputs.clone(),
@@ -291,6 +362,7 @@ fn bench_credit_calibration(c: &mut Criterion) {
     });
 
     let diagonal = book.clone().with_strategy(CovarianceStrategy::Diagonal);
+    diagonal.check_calibration(1.);
     group.bench_function("globally_off_diagonal/50x36x3", |b| {
         b.iter_batched(
             || diagonal.inputs.clone(),
@@ -308,6 +380,7 @@ fn bench_credit_calibration(c: &mut Criterion) {
     });
 
     let ledoit = book.clone().with_strategy(CovarianceStrategy::LedoitWolf);
+    ledoit.check_calibration(1.);
     group.bench_function("globally_off_ledoit_wolf/50x36x3", |b| {
         b.iter_batched(
             || ledoit.inputs.clone(),
@@ -325,6 +398,7 @@ fn bench_credit_calibration(c: &mut Criterion) {
     });
 
     let dts = book.clone().with_dts();
+    dts.check_calibration(1.);
     group.bench_function("globally_off_dts/50x36x3", |b| {
         b.iter_batched(
             || dts.inputs.clone(),
@@ -342,6 +416,7 @@ fn bench_credit_calibration(c: &mut Criterion) {
     });
 
     let issuer_beta = book.clone().with_issuer_beta();
+    issuer_beta.check_calibration(0.4115509978124241);
     group.bench_function("issuer_beta_full_sample/50x36x3", |b| {
         b.iter_batched(
             || issuer_beta.inputs.clone(),
@@ -366,6 +441,7 @@ fn bench_credit_decomposition(c: &mut Criterion) {
     group.sample_size(20);
 
     let book = CreditBook::representative();
+    book.check_calibration(1.);
     let model = book.calibrate();
     let as_of = book.inputs.as_of;
     let generic = *book.inputs.generic_factor.values.last().unwrap();
@@ -378,13 +454,14 @@ fn bench_credit_decomposition(c: &mut Criterion) {
     });
 
     let t0 = decompose_levels(&model, spreads, generic, as_of, None).unwrap();
-    let mut spreads_t1 = spreads.clone();
-    for value in spreads_t1.values_mut() {
-        *value += 0.0005;
-    }
+    assert!((t0.generic - 95.60152120014166).abs() < 1e-10);
+    assert!((t0.by_level[0].values["IG"] - 68.45140744818073).abs() < 1e-10);
+    let spreads_t1 = serde_json::from_str(include_str!("support/credit_t1.json")).unwrap();
     let t1_date = as_of.next_day().expect("next day");
-    let t1 = decompose_levels(&model, &spreads_t1, generic + 0.0002, t1_date, None).unwrap();
-
+    let t1 = decompose_levels(&model, &spreads_t1, 0.009760152120014166, t1_date, None).unwrap();
+    let check = decompose_period(&t0, &t1).unwrap();
+    assert!((check.d_generic - 2.).abs() < 1e-10);
+    assert!((check.by_level[0].deltas["IG"] - 3.).abs() < 1e-10);
     group.bench_function("decompose_period/50", |b| {
         b.iter(|| black_box(decompose_period(black_box(&t0), black_box(&t1)).unwrap()))
     });
@@ -399,6 +476,12 @@ fn bench_credit_hierarchical_matcher(c: &mut Criterion) {
         MatchingConfig::CreditHierarchical(credit_hierarchical_config(200)).build_matcher();
     let known_dep = credit_dependency("ISSUER-0000-HAZARD");
     let known_attrs = known_issuer_attrs(0);
+    let hits = matcher
+        .match_factor(&known_dep, &known_attrs)
+        .unwrap()
+        .expect("credit hit");
+    assert_eq!(hits[0].factor_id.as_str(), "credit::generic");
+    assert_eq!(hits[0].beta, 0.9);
     group.bench_function("known_issuer/200", |b| {
         b.iter(|| {
             black_box(
@@ -411,6 +494,12 @@ fn bench_credit_hierarchical_matcher(c: &mut Criterion) {
 
     let last_dep = credit_dependency("ISSUER-0199-HAZARD");
     let last_attrs = known_issuer_attrs(199);
+    let hits = matcher
+        .match_factor(&last_dep, &last_attrs)
+        .unwrap()
+        .expect("credit hit");
+    assert_eq!(hits[0].factor_id.as_str(), "credit::generic");
+    assert_eq!(hits[0].beta, 0.9);
     group.bench_function("known_issuer_last/200", |b| {
         b.iter(|| {
             black_box(
@@ -423,6 +512,12 @@ fn bench_credit_hierarchical_matcher(c: &mut Criterion) {
 
     let unknown_dep = credit_dependency("NEWCO-HAZARD");
     let unknown_attrs = unknown_issuer_attrs();
+    let hits = matcher
+        .match_factor(&unknown_dep, &unknown_attrs)
+        .unwrap()
+        .expect("credit hit");
+    assert_eq!(hits[0].factor_id.as_str(), "credit::generic");
+    assert_eq!(hits[0].beta, 1.0);
     group.bench_function("unknown_bucket_only/200", |b| {
         b.iter(|| {
             black_box(
@@ -467,6 +562,9 @@ fn bench_sensitivity_matrix(c: &mut Criterion) {
     });
 
     let mut matrix = zero_sensitivity_matrix(n_pos, n_fac);
+    matrix.set_delta(999, 49, 10.48);
+    assert_eq!(matrix.position_deltas(999).unwrap()[49], 10.48);
+    assert_eq!(matrix.factor_deltas(49).unwrap()[999], 10.48);
     group.bench_function("fill_set_delta/1000x50", |b| {
         b.iter(|| {
             for p in 0..n_pos {
@@ -480,13 +578,9 @@ fn bench_sensitivity_matrix(c: &mut Criterion) {
 
     group.bench_function("all_position_deltas/1000x50", |b| {
         b.iter(|| {
-            let mut acc = 0.0;
             for p in 0..n_pos {
-                acc += black_box(matrix.position_deltas(p).unwrap())
-                    .iter()
-                    .sum::<f64>();
+                black_box(matrix.position_deltas(p).unwrap());
             }
-            black_box(acc);
         })
     });
 

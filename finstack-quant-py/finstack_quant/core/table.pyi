@@ -444,7 +444,7 @@ class LabeledSeries:
     def __init__(
         self,
         index: Sequence[str],
-        values: Sequence[float | int | None] | npt.NDArray[Any] | pd.Series[Any] | pl.Series,
+        values: Sequence[float | int | None] | npt.NDArray[Any] | pd.Series | pl.Series,
         *,
         name: str = "value",
         index_name: str = "label",
@@ -604,7 +604,7 @@ class LabeledSeries:
         """
         ...
 
-    def to_pandas(self) -> pd.Series[Any]:
+    def to_pandas(self) -> pd.Series:
         """
         Convert to a labeled ``pandas.Series`` (lazily imports ``pandas``).
 

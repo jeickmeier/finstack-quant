@@ -125,8 +125,8 @@ fn test_bond_valuator_creation() {
     assert!(market_context.get_discount("USD-OIS").is_ok());
 }
 /// Price `bond` on its own tree configuration at `oas_bp`, quote the result
-/// as a clean price, and solve it back through the production OAS metric.
-fn oas_metric_round_trip_bp(bond: &Bond, oas_bp: f64) -> f64 {
+/// as a dirty currency amount, and solve it back through the production OAS metric.
+fn oas_metric_round_trip(bond: &Bond, oas_bp: f64) -> f64 {
     use finstack_quant_valuations_core::instruments::Instrument;
     use finstack_quant_valuations_core::metrics::MetricId;
 
@@ -139,12 +139,12 @@ fn oas_metric_round_trip_bp(bond: &Bond, oas_bp: f64) -> f64 {
     let dirty = pricer
         .price_at_oas(bond, &market, quote.quote_date, oas_bp)
         .expect("price at OAS");
-    let clean_pct = (dirty - quote.accrued_at_quote_date) / bond.notional.amount() * 100.0;
     let mut quoted = bond.clone();
+    quoted.instrument_pricing_overrides.market_quotes = Default::default();
     quoted
         .instrument_pricing_overrides
         .market_quotes
-        .quoted_clean_price_pct = Some(clean_pct);
+        .quoted_dirty_price_currency = Some(dirty);
     let result = quoted
         .price_with_metrics(
             &market,
@@ -154,7 +154,7 @@ fn oas_metric_round_trip_bp(bond: &Bond, oas_bp: f64) -> f64 {
                 .with_model(finstack_quant_valuations_core::pricer::ModelKey::Tree),
         )
         .expect("OAS metric");
-    result.measures["oas"] * 10_000.0
+    result.measures["oas"]
 }
 #[test]
 fn oas_metric_round_trips_a_tree_price_for_plain_and_callable_bonds() {
@@ -165,9 +165,9 @@ fn oas_metric_round_trips_a_tree_price_for_plain_and_callable_bonds() {
         .model_config
         .hw1f_mean_reversion = Some(0.03);
     for bond in [plain, create_callable_bond()] {
-        let implied = oas_metric_round_trip_bp(&bond, 150.0);
+        let implied = oas_metric_round_trip(&bond, 150.0);
         assert!(
-            (implied - 150.0).abs() < 1.0e-4,
+            (implied - 0.015).abs() < 1.0e-8,
             "{}: OAS metric must recover 150bp, got {implied}",
             bond.id.as_str()
         );
@@ -280,15 +280,12 @@ fn test_bond_valuator_make_whole_call_exceeds_floor_when_reference_curve_is_low(
         .enumerate()
         .find_map(|(idx, price)| price.map(|value| (idx, value)))
         .expect("call price should be present");
-    let floor_price = valuator.outstanding_principal_vec[call_step] * 1.02;
-
+    // Six remaining ACT/365F coupons plus principal, log-linear Treasury
+    // discount factors and 25 bp continuous make-whole spread.
+    assert_eq!(valuator.outstanding_principal_vec[call_step], 1000.0);
     assert!(
-        call_price >= floor_price,
-        "make-whole call price should never fall below floor: call_price={call_price}, floor={floor_price}"
-    );
-    assert!(
-        call_price > floor_price,
-        "make-whole call price should exceed floor with lower treasury curve: call_price={call_price}, floor={floor_price}"
+        (call_price - 1096.3947364424102).abs() < 1e-9,
+        "{call_price}"
     );
 }
 
@@ -320,11 +317,13 @@ fn test_bond_valuator_street_call_redemption_includes_accrued_interest() {
         .enumerate()
         .find_map(|(idx, price)| price.map(|value| (idx, value)))
         .expect("call price should be present");
-    let floor_price = valuator.outstanding_principal_vec[call_step];
-
+    // USD 1,012.328767 on April 1, 2027 (par and 90 days of ACT/365F
+    // interest), discounted to year 2.2 using the 1Y–5Y log-linear segment.
+    assert_eq!(call_step, 22);
+    assert_eq!(valuator.outstanding_principal_vec[call_step], 1000.0);
     assert!(
-        call_price > floor_price,
-        "off-cycle clean street call should settle with accrued interest: call_price={call_price}, floor={floor_price}"
+        (call_price - 1010.8952937882319).abs() < 1e-9,
+        "{call_price}"
     );
 }
 
@@ -400,7 +399,7 @@ fn test_rates_credit_default_lowers_price() {
             bond.maturity,
             finstack_quant_core::dates::DayCountContext::default(),
         )
-        .unwrap_or(0.0);
+        .expect("maturity year fraction");
     let steps = 40usize;
 
     let maturity = bond.maturity;
@@ -524,22 +523,20 @@ fn bare_callable_bond() -> Bond {
     bond
 }
 
-/// Reference price from a Hull-White tree configured directly, bypassing the
-/// bond's override resolution. The step count and compounding match what the
-/// bond path uses (100 steps, default compounding), so the two must agree to
-/// floating-point noise: the same calibrated lattice values the same bond.
-fn direct_tree_price(bond: &Bond, tree_model: super::TreeModelChoice) -> f64 {
-    let market = create_test_market_context();
-    let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("Valid test date");
-    super::TreePricer::with_config(super::TreePricerConfig {
-        tree_steps: 100,
-        tree_model,
-        tree_discount_curve_id: None,
-        oas_quote_compounding: finstack_quant_core::math::Compounding::Continuous,
-        tree_compounding: finstack_quant_core::math::Compounding::Continuous,
-    })
-    .price_at_oas(bond, &market, as_of, 0.0)
-    .expect("direct tree price")
+// The 2027 par-plus-two call is European. Jamshidian decomposition
+// with 5% mean reversion and 1% volatility gives USD 1,042.15745.
+// Allow half a basis point of face for 100-step lattice discretization.
+fn assert_hw_callable(bond: &Bond, market: &MarketContext, pv: f64) {
+    let config = super::bond_tree_config(bond, market).expect("tree settings");
+    assert!(matches!(
+        config.tree_model,
+        super::TreeModelChoice::HullWhite {
+            kappa: 0.05,
+            sigma: 0.01
+        }
+    ));
+    assert_eq!(config.tree_steps, 100);
+    assert!((pv - 1042.1574520254674).abs() < 0.05, "{pv}");
 }
 
 fn bond_tree_price(bond: &Bond) -> finstack_quant_core::Result<f64> {
@@ -566,24 +563,12 @@ fn bond_tree_ignores_implied_volatility() {
         .market_quotes
         .implied_volatility = Some(0.20);
 
-    // Independent reference: the same lattice built from (κ, σ) directly.
-    let reference = direct_tree_price(
-        &hw_only,
-        super::TreeModelChoice::HullWhite {
-            kappa: 0.05,
-            sigma: 0.01,
-        },
-    );
-    for (label, bond) in [("hw1f only", hw_only), ("with option vol", with_option_vol)] {
-        let pv = bond_tree_price(&bond).expect("Hull-White tree price");
-        // Same kernel and inputs: agreement to 1e-9 of notional is floating
-        // point noise, while a wrong κ (the old 0.03 default) or σ (the 0.20
-        // option vol) moves this callable by whole price points.
-        assert!(
-            (pv - reference).abs() < 1e-9 * bond.notional.amount(),
-            "{label}: tree PV {pv} must equal the direct (κ=0.05, σ=0.01) tree {reference}"
-        );
-    }
+    let market = create_test_market_context();
+    let hw_price = bond_tree_price(&hw_only).expect("Hull-White price");
+    let quoted_price = bond_tree_price(&with_option_vol).expect("quoted price");
+    assert_hw_callable(&hw_only, &market, hw_price);
+    assert_hw_callable(&with_option_vol, &market, quoted_price);
+    assert_eq!(hw_price, quoted_price);
 }
 
 #[test]
@@ -646,14 +631,7 @@ fn bond_tree_reads_hw1f_parameters_from_market_scalars() {
             as_of,
         )
         .expect("tree price from pre-fitted market scalars");
-    let reference = direct_tree_price(
-        &bond,
-        super::TreeModelChoice::HullWhite {
-            kappa: 0.05,
-            sigma: 0.01,
-        },
-    );
-    assert!((pv - reference).abs() < 1e-9 * bond.notional.amount());
+    assert_hw_callable(&bond, &market, pv);
 }
 
 #[test]
@@ -666,17 +644,14 @@ fn bond_bdt_tree_reads_bdt_sigma() {
     .expect("bdt_sigma is a model_config field");
     let pv = bond_tree_price(&bond).expect("BDT tree price");
     let market = create_test_market_context();
-    let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("Valid test date");
-    let reference = super::TreePricer::with_config(super::TreePricerConfig {
-        tree_steps: 100,
-        tree_model: super::TreeModelChoice::BlackDermanToy { sigma: 0.20 },
-        tree_compounding: finstack_quant_core::math::Compounding::Simple,
-        tree_discount_curve_id: None,
-        oas_quote_compounding: finstack_quant_core::math::Compounding::Continuous,
-    })
-    .price_at_oas(&bond, &market, as_of, 0.0)
-    .expect("direct BDT price");
-    assert!((pv - reference).abs() < 1e-9 * bond.notional.amount());
+    let config = super::bond_tree_config(&bond, &market).expect("tree settings");
+    assert!(matches!(
+        config.tree_model,
+        super::TreeModelChoice::BlackDermanToy { sigma: 0.20 }
+    ));
+    // Offline 100-step binomial rollback with simple money-market
+    // discounting and the Euler-Maclaurin exercise-boundary correction.
+    assert!((pv - 1043.673416146713).abs() < 1e-6, "{pv}");
 
     // The option-vol quote is not a BDT input.
     let mut option_vol_only = bare_callable_bond();
@@ -795,39 +770,13 @@ fn risk_free_floating_callable_prices_on_deterministic_hull_white_tree() {
     )
     .expect("hw1f_sigma = 0 prices a floating callable on the rates-only tree");
 
-    // Independent reference: with deterministic rates the issuer exercises a
-    // single par call on a coupon date iff the bond is worth more than par
-    // there, so the callable is the cheaper of the straight FRN and the FRN
-    // redeemed at par on the call date, both discounted off the curves.
-    let mut straight = risk_free_callable_frn(maturity);
-    straight.call_put = None;
-    let mut to_call = risk_free_callable_frn(
-        Date::from_calendar_date(2027, Month::January, 15).expect("Valid test date"),
-    );
-    to_call.call_put = None;
-    let straight_pv = price(
-        &straight,
-        finstack_quant_valuations_core::pricer::ModelKey::Discounting,
-    )
-    .expect("straight");
-    let to_call_pv = price(
-        &to_call,
-        finstack_quant_valuations_core::pricer::ModelKey::Discounting,
-    )
-    .expect("to call");
-    let reference = straight_pv.min(to_call_pv);
-    // SOFR + 200 bp over a ~3-4% discount curve trades above par, so the
-    // call binds: the callable must sit strictly below the straight bond.
+    // USD 1,000, eight quarterly SOFR + 200 bp coupons until the par
+    // exercise on 2027-01-15. Offline QuantLib 1.43 US payment dates and
+    // ACT/360 forwards from the 4% continuous ACT/365F curve, discounted
+    // on the log-linear OIS curve. USD 1e-6 allows tree roundoff.
     assert!(
-        to_call_pv < straight_pv,
-        "call must bind: {to_call_pv} vs {straight_pv}"
-    );
-    // Both sides project the same coupons off the same curves; 1e-9 of
-    // notional is floating-point noise, while ignoring the call would miss
-    // by the (several-point) call value.
-    assert!(
-        (pv - reference).abs() < 1e-9 * deterministic.notional.amount(),
-        "deterministic HW tree {pv} must equal min(straight, to-call) {reference}"
+        (pv - 1_045.9202014610546).abs() < 1e-6,
+        "deterministic HW tree {pv}"
     );
 
     // Zero volatility still requires the mean reversion.

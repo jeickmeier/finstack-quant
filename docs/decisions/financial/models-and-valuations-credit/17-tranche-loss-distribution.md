@@ -107,6 +107,12 @@
    Otherwise select exact conditional subsets when their count is
    at most 200,000 and their state-visit preflight passes, or bounded
    grid convolution when the exact paths do not fit per-node limits.
+   Added 2026-12-17: after the equal-increment and exact-subset
+   paths and before the 0.001 grid, a pool whose names fall into at
+   most 17 distinct exact increments takes the exact product of one
+   Poisson-binomial count law per increment group. It applies when
+   the joint count states number at most 200,000 and their visits
+   stay within the grid's own per-node work limit.
    Select the path before quadrature from the admitted geometry.
    Strip only established deterministic events or exact zero
    contributions from the calculation, preserving the roster and

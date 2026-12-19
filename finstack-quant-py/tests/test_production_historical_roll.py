@@ -86,7 +86,7 @@ def test_frn_time_roll_preserves_raw_index_excluding_coupon_spread() -> None:
         "day_count": "act_360",
         "index_tenor": {"count": 3, "unit": "months"},
         # Projection factors that reprice every 90/360 window at a 3% simple rate.
-        "knot_points": [[t, (1.0 + 0.03 * 0.25) ** (-4.0 * t)] for t in (0.0, 1.0, 2.0)],
+        "knot_points": [[0.0, 1.0], [1.0, 0.9705541719280729], [2.0, 0.9419754006469873]],
         "interp_style": "log_linear",
         "extrapolation": "extend",
         "rate_calibration": None,

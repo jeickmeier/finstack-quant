@@ -1,7 +1,7 @@
 //! Point-in-time portfolio membership, characteristics and realized outcomes.
 
 use crate::{check_names, check_workspace};
-use finstack_quant_core::{Error, Result, math::summation::NeumaierAccumulator};
+use finstack_quant_core::{Error, Result, math::growth};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -219,7 +219,7 @@ pub(crate) fn holding_return(
     if end > as_of {
         return Ok((None, Some("Holding period has not matured".into())));
     }
-    let mut logs = NeumaierAccumulator::new();
+    let mut window = Vec::with_capacity(horizon);
     let start = end_period(period, delay, 1)?;
     if cash_after.is_some_and(|(exit, _)| exit < start) {
         return Ok((None, Some("Security exited before entry".into())));
@@ -240,17 +240,13 @@ pub(crate) fn holding_return(
                 Some(format!("{label} missing or unreleased at period {t}")),
             ));
         };
+        window.push(x);
         if x == -1.0 {
             return Ok((Some(-1.0), None));
         }
-        logs.add(x.ln_1p())?;
     }
-    let value = logs.get_total()?.exp_m1();
-    if !value.is_finite() {
-        return Err(Error::Internal(
-            "Compounded forward return overflowed".into(),
-        ));
-    }
+    let value = growth::compound_total(&window)?
+        .ok_or_else(|| Error::Internal("Empty holding window after matured horizon".into()))?;
     Ok((Some(value), None))
 }
 

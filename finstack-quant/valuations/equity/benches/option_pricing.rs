@@ -94,9 +94,92 @@ fn create_market() -> MarketContext {
         )
 }
 
+// USD for 100 shares. QuantLib analytic Europeans on the specified dated
+// discount factors and 2% continuous dividend yield. American via an offline
+// NumPy 201-step Leisen-Reimer rollback with Peizer-Pratt inversion, ±1
+// spot delta, ±3.511234 gamma, ±1 vol point vega, next-day theta and ±100 bp
+// rate shocks for rho per bp. The bound covers tree and FD roundoff.
+struct Reference {
+    pv: f64,
+    greeks: [f64; 5],
+}
+
+const GREEKS: [MetricId; 5] = [
+    MetricId::Delta,
+    MetricId::Gamma,
+    MetricId::Vega,
+    MetricId::Theta,
+    MetricId::Rho,
+];
+
+const EUROPEANS: [(i64, Reference); 4] = [
+    (
+        3,
+        Reference {
+            pv: 516.3875446967681,
+            greeks: [
+                53.80371520922754,
+                3.1811627414154158,
+                19.609907310095032,
+                -2.964468800063865,
+                0.11993385146858573,
+            ],
+        },
+    ),
+    (
+        6,
+        Reference {
+            pv: 739.8455210437121,
+            greeks: [
+                55.220422419459695,
+                2.2265169064693153,
+                27.450208435923077,
+                -2.133001140174429,
+                0.2358343588390157,
+            ],
+        },
+    ),
+    (
+        12,
+        Reference {
+            pv: 1061.6795263355516,
+            greeks: [
+                57.05545504660565,
+                1.5420939090717805,
+                38.02423337437268,
+                -1.5268810819103726,
+                0.45802513758822033,
+            ],
+        },
+    ),
+    (
+        24,
+        Reference {
+            pv: 1522.3854308103475,
+            greeks: [
+                59.30114915763056,
+                1.0450224324340451,
+                51.53535283236387,
+                -1.0729346811220757,
+                0.8694699257988906,
+            ],
+        },
+    ),
+];
+const AMERICAN_24M: Reference = Reference {
+    pv: 1522.6601306533485,
+    greeks: [
+        59.32414931748292,
+        1.0467793831539614,
+        51.615243266523066,
+        -1.0752352940583023,
+        0.8596228764183479,
+    ],
+};
+
 fn bench_option_pv(c: &mut Criterion) {
     let mut group = c.benchmark_group("option_pv");
-    for months in [3, 6, 12, 24].iter() {
+    for (months, reference) in &EUROPEANS {
         group.bench_with_input(
             BenchmarkId::from_parameter(format!("{}M", months)),
             months,
@@ -116,7 +199,7 @@ fn bench_option_pv(c: &mut Criterion) {
                     },
                     |value| {
                         assert_eq!(value.currency(), Currency::USD);
-                        assert!(value.amount().is_finite());
+                        assert!((value.amount() - reference.pv).abs() < 1e-8);
                     },
                 );
             },
@@ -127,7 +210,7 @@ fn bench_option_pv(c: &mut Criterion) {
 
 fn bench_option_greeks(c: &mut Criterion) {
     let mut group = c.benchmark_group("option_greeks");
-    for months in [3, 6, 12].iter() {
+    for (months, reference) in &EUROPEANS[..3] {
         group.bench_with_input(
             BenchmarkId::from_parameter(format!("{}M", months)),
             months,
@@ -135,13 +218,6 @@ fn bench_option_greeks(c: &mut Criterion) {
                 let market = create_market();
                 let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
                 let option = create_call_option(*months);
-                let greeks = [
-                    MetricId::Delta,
-                    MetricId::Gamma,
-                    MetricId::Vega,
-                    MetricId::Theta,
-                    MetricId::Rho,
-                ];
                 assert_eq!(option.exercise_style, ExerciseStyle::European);
                 assert_eq!(option.default_model(), ModelKey::Black76);
                 assert!(option.expiry > as_of);
@@ -152,21 +228,18 @@ fn bench_option_greeks(c: &mut Criterion) {
                             .price_with_metrics(
                                 black_box(&market),
                                 black_box(as_of),
-                                black_box(&greeks),
+                                black_box(&GREEKS),
                                 PricingOptions::default(),
                             )
                             .expect("equity option Greeks")
                     },
                     |result| {
                         assert_eq!(result.value.currency(), Currency::USD);
-                        assert!(result.value.amount().is_finite());
-                        for metric in &greeks {
+                        assert!((result.value.amount() - reference.pv).abs() < 1e-8);
+                        for (metric, expected) in GREEKS.iter().zip(reference.greeks) {
                             assert!(
-                                result
-                                    .measures
-                                    .get(metric)
-                                    .expect("requested Greek")
-                                    .is_finite()
+                                (result.measures[metric] - expected).abs() < 1e-8,
+                                "{metric}"
                             );
                         }
                     },
@@ -181,7 +254,10 @@ fn bench_greek_menus(c: &mut Criterion) {
     let market = create_market();
     let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let mut group = c.benchmark_group("option_greek_menus");
-    for style in [ExerciseStyle::American, ExerciseStyle::European] {
+    for (style, reference) in [
+        (ExerciseStyle::American, &AMERICAN_24M),
+        (ExerciseStyle::European, &EUROPEANS[3].1),
+    ] {
         let mut option = create_call_option(24);
         option.exercise_style = style;
         let price = |ids: &[MetricId]| {
@@ -189,18 +265,13 @@ fn bench_greek_menus(c: &mut Criterion) {
                 .price_with_metrics(&market, as_of, ids, PricingOptions::default())
                 .expect("live equity option")
         };
-        let bundle = [
-            MetricId::Delta,
-            MetricId::Gamma,
-            MetricId::Vega,
-            MetricId::Theta,
-            MetricId::Rho,
-        ];
-        let reference = price(&bundle);
-        assert!(reference.value.amount() > 0.0);
-        for id in &bundle {
-            let value = reference.metric(id.clone()).expect("reference Greek");
-            assert!(value.is_finite() && value != 0.0);
+        let bundle = price(&GREEKS);
+        assert!((bundle.value.amount() - reference.pv).abs() < 1e-8);
+        for (metric, expected) in GREEKS.iter().zip(reference.greeks) {
+            assert!(
+                (bundle.measures[metric] - expected).abs() < 1e-8,
+                "{metric}"
+            );
         }
         for (name, ids) in [
             ("pv", &[][..]),
@@ -211,16 +282,16 @@ fn bench_greek_menus(c: &mut Criterion) {
             ("theta", &[MetricId::Theta][..]),
             ("delta_theta", &[MetricId::Delta, MetricId::Theta][..]),
             ("theta_delta", &[MetricId::Theta, MetricId::Delta][..]),
-            ("bundle", &bundle[..]),
+            ("bundle", &GREEKS[..]),
         ] {
             group.bench_function(BenchmarkId::new(format!("{style:?}"), name), |b| {
                 support::bench(
                     b,
                     || price(black_box(ids)),
                     |result| {
-                        assert_eq!(result.value, reference.value);
+                        assert_eq!(result.value, bundle.value);
                         for id in ids {
-                            assert_eq!(result.metric(id.clone()), reference.metric(id.clone()));
+                            assert_eq!(result.metric(id.clone()), bundle.metric(id.clone()));
                         }
                     },
                 );
@@ -255,21 +326,37 @@ fn bench_option_bucketed_vega(c: &mut Criterion) {
             },
             |result| {
                 assert_eq!(result.value.currency(), Currency::USD);
-                assert!(result.value.amount().is_finite());
-                let total = result
-                    .measures
-                    .get(&MetricId::BucketedVega)
-                    .expect("requested bucketed vega");
-                assert!(total.is_finite());
-                let buckets: Vec<_> = result
-                    .measures
-                    .iter()
-                    .filter(|(key, _)| key.decode_components(&MetricId::BucketedVega).is_some())
-                    .collect();
-                assert_eq!(buckets.len(), 20, "one bucket per source surface node");
-                assert!(buckets.iter().all(|(_, value)| value.is_finite()));
-                let bucket_sum: f64 = buckets.iter().map(|(_, value)| **value).sum();
-                assert!((bucket_sum - total).abs() < 1e-8);
+                // QuantLib Black formula, 360/365 to expiry and USD per vol point
+                // from separate ±0.01 shifts at each source node (linear vol).
+                assert!((result.value.amount() - EUROPEANS[2].1.pv).abs() < 1e-8);
+                assert!(
+                    (result.measures[&MetricId::BucketedVega] - 38.023_898_724_167_34).abs() < 1e-8
+                );
+                let nodes = [
+                    ("0.25y", [0.0; 5]),
+                    ("0.5y", [0.0, 0.0, 1.041_759_811_002_18, 0.0, 0.0]),
+                    ("1y", [0.0, 0.0, 36.982_138_913_165_16, 0.0, 0.0]),
+                    ("2y", [0.0; 5]),
+                ];
+                assert_eq!(
+                    result
+                        .measures
+                        .keys()
+                        .filter(|id| id.decode_components(&MetricId::BucketedVega).is_some())
+                        .count(),
+                    20,
+                    "one bucket per source surface node",
+                );
+                for (expiry, row) in nodes {
+                    for (strike, expected) in ["80", "90", "100", "110", "120"].into_iter().zip(row)
+                    {
+                        let id = MetricId::composite(
+                            &MetricId::BucketedVega,
+                            &["EQUITY-VOL", expiry, strike],
+                        );
+                        assert!((result.measures[&id] - expected).abs() < 1e-8, "{id}");
+                    }
+                }
             },
         );
     });

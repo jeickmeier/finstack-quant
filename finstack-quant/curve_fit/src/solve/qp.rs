@@ -421,8 +421,6 @@ mod tests {
     use super::*;
     use crate::solve::fixtures::Sequence;
     use crate::solve::system::{Block, Solve, System};
-    use crate::terms::NaturalCubic;
-    use nalgebra::{DMatrix, DVector};
 
     /// The feasibility tolerance every case is solved at.
     const TOLERANCE: f64 = 1e-9;
@@ -432,10 +430,6 @@ mod tests {
     struct Case {
         name: String,
         solution: Solution,
-        /// The penalized matrix `G`, row-major, in original units.
-        gram: Vec<f64>,
-        /// The right-hand side `b`.
-        rhs: Vec<f64>,
         rows: Vec<Row>,
     }
 
@@ -456,21 +450,9 @@ mod tests {
         let Solve::Solved(solution) = system.solve(None).expect("a finite matrix") else {
             panic!("{name} is not identified")
         };
-        let mut gram = penalty.to_vec();
-        let mut rhs = vec![0.0; width];
-        for (row, target) in design.chunks(width).zip(response) {
-            for (left, value) in row.iter().enumerate() {
-                rhs[left] += value * target;
-                for (right, other) in row.iter().enumerate() {
-                    gram[left * width + right] += value * other;
-                }
-            }
-        }
         Case {
-            name: name.to_string(),
+            name: name.to_owned(),
             solution,
-            gram,
-            rhs,
             rows,
         }
     }
@@ -510,65 +492,29 @@ mod tests {
     /// number of rows.
     type Order = fn(usize, usize) -> usize;
 
-    /// The rows of a grid on a spline.
-    type RowsOf = fn(&NaturalCubic, &[f64]) -> Vec<Row>;
-
-    /// A natural cubic spline on five knots fitted to a hump, with the rows of
-    /// `rows_of` on a grid of thirty points, in the order `order` gives.
-    fn spline_case(name: &str, rows_of: RowsOf, order: Order) -> Case {
-        let knots = [1.0, 3.0, 5.0, 7.0, 10.0];
-        let basis = NaturalCubic::new(&knots).expect("five increasing knots");
-        let width = basis.width();
-        let mut sequence = Sequence(99);
-        let mut design = Vec::new();
-        let mut response = Vec::new();
-        let mut row = vec![0.0; width];
-        for index in 0..25 {
-            let x = 0.75 + 0.4 * index as f64;
-            basis.row(x, &mut row);
-            design.extend_from_slice(&row);
-            response.push(100.0 + 30.0 * x - 2.6 * x * x + 3.0 * sequence.next());
-        }
-        let penalty: Vec<f64> = basis.penalty().iter().map(|value| 0.5 * value).collect();
-        let grid: Vec<f64> = (0..30).map(|index| 0.5 + 0.4 * index as f64).collect();
-        let natural = rows_of(&basis, &grid);
-        let count = natural.len();
-        let rows = (0..count)
-            .map(|position| natural[order(position, count)].clone())
-            .collect();
-        case(name, &design, &response, &penalty, rows)
+    // Frozen natural spline rows and integrated curvature matrix from
+    // SciPy CubicSpline and two-node Gauss integration on every knot span.
+    // Independent constrained solutions via nonnegative least squares
+    // (monotone) or an exhaustive KKT solve (cap). The monotone grid has
+    // dependent binding rows, so only the signs of its duals are unique.
+    #[derive(serde::Deserialize)]
+    struct Grid {
+        kind: String,
+        rows: Vec<Vec<f64>>,
+        bound: f64,
+        point: Vec<f64>,
+        slacks: Vec<f64>,
+        dual: Option<Vec<f64>>,
     }
-
-    /// The spline does not decrease between neighbouring grid points.
-    fn monotone(basis: &NaturalCubic, grid: &[f64]) -> Vec<Row> {
-        let width = basis.width();
-        let (mut left, mut right) = (vec![0.0; width], vec![0.0; width]);
-        grid.windows(2)
-            .map(|pair| {
-                basis.row(pair[0], &mut left);
-                basis.row(pair[1], &mut right);
-                Row {
-                    coefficients: right.iter().zip(&left).map(|(a, b)| a - b).collect(),
-                    bound: 0.0,
-                    equality: false,
-                }
-            })
-            .collect()
+    #[derive(serde::Deserialize)]
+    struct SplineInputs {
+        design: Vec<f64>,
+        response: Vec<f64>,
+        penalty: Vec<f64>,
+        grids: Vec<Grid>,
     }
-
-    /// The spline stays at or below 170 at every grid point.
-    fn capped(basis: &NaturalCubic, grid: &[f64]) -> Vec<Row> {
-        let mut row = vec![0.0; basis.width()];
-        grid.iter()
-            .map(|x| {
-                basis.row(*x, &mut row);
-                Row {
-                    coefficients: row.iter().map(|value| -value).collect(),
-                    bound: -170.0,
-                    equality: false,
-                }
-            })
-            .collect()
+    fn panels() -> SplineInputs {
+        serde_json::from_str(include_str!("../../tests/data/checks/spline_qp.json")).unwrap()
     }
 
     /// The orders a grid's rows are given in: as built, reversed, and a fixed
@@ -582,15 +528,24 @@ mod tests {
 
     /// The two grids, each in the three orders.
     fn spline_cases() -> Vec<Case> {
-        let kinds: [(&str, RowsOf); 2] = [("monotone", monotone), ("capped", capped)];
-        kinds
-            .iter()
-            .flat_map(|(kind, rows_of)| {
-                ORDERS.iter().map(move |(order_name, order)| {
-                    spline_case(&format!("spline/{kind}/{order_name}"), *rows_of, *order)
-                })
-            })
-            .collect()
+        let inputs = panels();
+        let mut cases = Vec::new();
+        for grid in &inputs.grids {
+            for (label, order) in ORDERS {
+                let count = grid.rows.len();
+                let rows = (0..count)
+                    .map(|i| at_least(&grid.rows[order(i, count)], grid.bound))
+                    .collect();
+                cases.push(case(
+                    &format!("spline/{}/{label}", grid.kind),
+                    &inputs.design,
+                    &inputs.response,
+                    &inputs.penalty,
+                    rows,
+                ));
+            }
+        }
+        cases
     }
 
     /// A problem close to the pivot threshold, with responses the size of a
@@ -637,6 +592,7 @@ mod tests {
     }
 
     fn largest(values: &[f64]) -> f64 {
+        assert!(values.iter().all(|v| v.is_finite()));
         values.iter().fold(0.0, |most, value| most.max(value.abs()))
     }
 
@@ -648,141 +604,31 @@ mod tests {
         largest(&difference) / largest(left).max(1.0)
     }
 
-    /// The rows within `tolerance` of zero.
-    fn binding(constrained: &Constrained, tolerance: f64) -> Vec<usize> {
-        (0..constrained.slacks.len())
-            .filter(|row| constrained.slacks[*row].abs() <= tolerance)
-            .collect()
-    }
-
-    /// What the conditions of Karush, Kuhn and Tucker leave over at a
-    /// solution: stationarity, the worst multiplier sign and the worst
-    /// product of a multiplier and its slack, each over the size of the
-    /// right-hand side; and the worst violation of a row, in fitting units.
-    fn residuals(case: &Case, constrained: &Constrained) -> [f64; 4] {
-        let width = case.rhs.len();
-        let mut gradient: Vec<f64> = case.rhs.iter().map(|value| -value).collect();
-        for (row, out) in gradient.iter_mut().enumerate() {
-            *out += dot(
-                &case.gram[row * width..(row + 1) * width],
-                &constrained.coefficients,
-            );
-        }
-        for (row, multiplier) in case.rows.iter().zip(&constrained.multipliers) {
-            for (out, value) in gradient.iter_mut().zip(&row.coefficients) {
-                *out -= multiplier * value;
-            }
-        }
-        let scale = largest(&case.rhs).max(1.0);
-        let mut sign: f64 = 0.0;
-        let mut product: f64 = 0.0;
-        let mut violation: f64 = 0.0;
-        for ((row, multiplier), slack_of) in case
-            .rows
-            .iter()
-            .zip(&constrained.multipliers)
-            .zip(&constrained.slacks)
-        {
-            assert_eq!(*slack_of, slack(row, &constrained.coefficients));
-            if row.equality {
-                violation = violation.max(slack_of.abs());
-            } else {
-                violation = violation.max(-slack_of);
-                sign = sign.max(-multiplier);
-                product = product.max((multiplier * slack_of).abs());
-            }
-        }
-        [
-            largest(&gradient) / scale,
-            sign / scale,
-            product / scale,
-            violation,
-        ]
-    }
-
-    /// The minimizer by enumeration: every set of inequalities is held at
-    /// equality in turn, with the equalities that do not depend on those
-    /// before them, and the one point that satisfies every row with no
-    /// negative multiplier is the answer. `None` when no set gives one.
-    fn enumerated(case: &Case) -> Option<Vec<f64>> {
-        let width = case.rhs.len();
-        let gram = DMatrix::from_row_slice(width, width, &case.gram);
-        let stack = |members: &[usize]| {
-            DMatrix::from_fn(members.len(), width, |row, column| {
-                case.rows[members[row]].coefficients[column]
-            })
-        };
-        let mut equalities: Vec<usize> = Vec::new();
-        for (row, _) in case.rows.iter().enumerate().filter(|(_, row)| row.equality) {
-            equalities.push(row);
-            if stack(&equalities).rank(1e-9) < equalities.len() {
-                equalities.pop();
-            }
-        }
-        let inequalities: Vec<usize> = (0..case.rows.len())
-            .filter(|row| !case.rows[*row].equality)
-            .collect();
-        let mut found: Vec<Vec<f64>> = Vec::new();
-        for mask in 0..1_u32 << inequalities.len() {
-            let mut members = equalities.clone();
-            members.extend(
-                inequalities
-                    .iter()
-                    .enumerate()
-                    .filter(|(bit, _)| mask >> bit & 1 == 1)
-                    .map(|(_, row)| *row),
-            );
-            let held = stack(&members);
-            if members.len() > width || (!members.is_empty() && held.rank(1e-9) < members.len()) {
-                continue;
-            }
-            let size = width + members.len();
-            let mut system = DMatrix::zeros(size, size);
-            system.view_mut((0, 0), (width, width)).copy_from(&gram);
-            system
-                .view_mut((0, width), (width, members.len()))
-                .copy_from(&held.transpose());
-            system
-                .view_mut((width, 0), (members.len(), width))
-                .copy_from(&held);
-            let mut right = DVector::zeros(size);
-            right.rows_mut(0, width).copy_from_slice(&case.rhs);
-            for (position, row) in members.iter().enumerate() {
-                right[width + position] = case.rows[*row].bound;
-            }
-            let Some(answer) = system.lu().solve(&right) else {
-                continue;
-            };
-            let point: Vec<f64> = answer.iter().take(width).copied().collect();
-            let feasible = case.rows.iter().all(|row| {
-                let slack_of = slack(row, &point);
-                if row.equality {
-                    slack_of.abs() <= 1e-8
-                } else {
-                    slack_of >= -1e-8
-                }
-            });
-            // `G theta + A' mu = b`, so a row's multiplier is `-mu`.
-            let signed = members.iter().enumerate().all(|(position, row)| {
-                case.rows[*row].equality || answer[width + position] <= 1e-8
-            });
-            if feasible && signed {
-                found.push(point);
-            }
-        }
-        for other in &found {
+    fn close(actual: &[f64], expected: &[f64], tolerance: f64) {
+        assert_eq!(actual.len(), expected.len());
+        for (value, reference) in actual.iter().zip(expected) {
             assert!(
-                distance(&found[0], other) < 1e-7,
-                "{}: two minimizers",
-                case.name
+                (value - reference).abs() <= tolerance,
+                "{value} vs {reference}, tolerance {tolerance}"
             );
         }
-        found.into_iter().next()
     }
-
-    /// The identity problem in two coefficients whose minimizer is the
-    /// origin: the constrained minimizer is the point of the rows nearest
-    /// the origin.
+    // Independent offline enumeration with NumPy linear solves on the
+    // original designs. A null solution denotes an infeasible polyhedron.
+    // Each solution records primal coefficients, signed slacks and duals.
+    #[derive(serde::Deserialize)]
+    struct Reference {
+        name: String,
+        solution: Option<(Vec<f64>, Vec<f64>, Vec<f64>)>,
+        free: Vec<f64>,
+        bounds: Vec<f64>,
+    }
+    fn references() -> Vec<Reference> {
+        let fixtures: Vec<Reference> =
+            serde_json::from_str(include_str!("../../tests/data/checks/small_qp.json")).unwrap();
+        assert_eq!(fixtures.len(), 24);
+        fixtures
+    }
     fn plane(rows: Vec<Row>) -> Case {
         case("plane", &[1.0, 0.0, 0.0, 1.0], &[0.0, 0.0], &[0.0; 4], rows)
     }
@@ -804,26 +650,59 @@ mod tests {
     }
 
     #[test]
-    fn the_conditions_of_optimality_hold_at_every_solution() {
-        let mut worst = [0.0_f64; 4];
-        let mut solved_cases = 0;
-        for case in small_cases().iter().chain(&spline_cases()) {
-            let program = constrain(&case.solution, &case.rows, TOLERANCE)
-                .unwrap_or_else(|error| panic!("{}: {error}", case.name));
-            if let Program::Solved(constrained) = program {
-                solved_cases += 1;
-                let left = residuals(case, &constrained);
-                for (most, value) in worst.iter_mut().zip(left) {
-                    *most = most.max(value);
+    fn constrained_splines_match_independent_solutions() {
+        let panels = panels();
+        let cases = spline_cases();
+        assert_eq!(cases.len(), 6);
+        for (grid, group) in panels.grids.iter().zip(cases.chunks(3)) {
+            for (problem, (_, order)) in group.iter().zip(ORDERS) {
+                let fit = solved(constrain(&problem.solution, &problem.rows, TOLERANCE).unwrap());
+                close(&fit.coefficients, &grid.point, 1e-9);
+                assert_eq!(fit.slacks.len(), grid.slacks.len());
+                assert_eq!(fit.multipliers.len(), grid.slacks.len());
+                let mut dual_gradient = vec![0.0; fit.coefficients.len()];
+                for (j, slack) in fit.slacks.iter().enumerate() {
+                    let i = order(j, grid.slacks.len());
+                    assert!((slack - grid.slacks[i]).abs() <= TOLERANCE);
+                    if grid.kind == "capped" {
+                        let dual = grid.dual.as_ref().expect("full rank cap");
+                        assert!((fit.multipliers[j] - dual[i]).abs() < 1e-9);
+                    } else {
+                        assert!(fit.multipliers[j].is_finite() && fit.multipliers[j] >= 0.);
+                        if grid.slacks[i] > TOLERANCE {
+                            assert!(
+                                fit.multipliers[j].abs() <= TOLERANCE,
+                                "positive slack {} must have zero multiplier, got {}",
+                                grid.slacks[i],
+                                fit.multipliers[j]
+                            );
+                        }
+                    }
+                    for (acc, &coeff) in dual_gradient.iter_mut().zip(&problem.rows[j].coefficients)
+                    {
+                        *acc += fit.multipliers[j] * coeff;
+                    }
                 }
+                let expected_dual_gradient = match grid.kind.as_str() {
+                    "monotone" => [
+                        0.2230513019447926,
+                        -1.3383078116684146,
+                        -74.67870980561281,
+                        -32.72190511957979,
+                        108.51587143491588,
+                    ],
+                    "capped" => [
+                        0.31995950951790064,
+                        -5.091891307278388,
+                        -80.07472053998288,
+                        -85.83154465070265,
+                        4.728113411138452,
+                    ],
+                    other => panic!("unexpected spline QP grid kind: {other}"),
+                };
+                close(&dual_gradient, &expected_dual_gradient, 1e-6);
             }
         }
-        // Measured: 2.2e-14, 0, 9.4e-13 and 7.2e-16.
-        assert_eq!(solved_cases, 26);
-        assert!(worst[0] <= 1e-11, "stationarity {:e}", worst[0]);
-        assert!(worst[1] <= 1e-11, "multiplier sign {:e}", worst[1]);
-        assert!(worst[2] <= 1e-10, "complementarity {:e}", worst[2]);
-        assert!(worst[3] <= TOLERANCE, "violation {:e}", worst[3]);
     }
 
     #[test]
@@ -831,26 +710,38 @@ mod tests {
         let case = hard_case();
         assert!(case.solution.min_pivot > 1e-10 && case.solution.min_pivot < 1e-9);
         let constrained = solved(constrain(&case.solution, &case.rows, TOLERANCE).unwrap());
-        // Two columns that nearly repeat one another give coefficients of
-        // ten million behind fitted values of a few hundred, so a slack is
-        // known to about `1e7 * f64::EPSILON`, which is the size of the
-        // tolerance. A row that holds a multiplier has a slack of that size
-        // and of either sign: no row is violated beyond the tolerance, and
-        // whether such a slack falls inside it is not resolved.
-        let size = largest(&constrained.coefficients);
-        assert!(size > 1e6);
-        let left = residuals(&case, &constrained);
-        assert!(left[0] <= 1e-9, "stationarity {:e}", left[0]);
-        assert!(left[3] <= TOLERANCE, "violation {:e}", left[3]);
-        let held: Vec<usize> = (0..case.rows.len())
-            .filter(|row| constrained.multipliers[*row] > 1.0)
-            .collect();
-        assert_eq!(held, [2, 4]);
-        // Measured: slacks of -3.6e-10 and 1.2e-9 on the rows that hold a
-        // multiplier, against 2.6e-9 for the size of a coefficient times
-        // the rounding unit, and above 200 on the others.
-        assert_eq!(binding(&constrained, size * f64::EPSILON), held);
-
+        // Offline KKT solve using the difference of the nearly collinear
+        // columns scaled to unit order. The original normal equations lose
+        // about six digits at a pivot near 1e-10. Use 1e-5 relative for the
+        // ill-conditioned coordinates, retaining primal feasibility and
+        // the active slacks' 2.59e-9 bp rounding scale at 11.67 million.
+        let expected = [
+            -11671510.105654124,
+            11671319.874471597,
+            -609.0372325545488,
+            322.6223657351815,
+        ];
+        assert!(distance(&expected, &constrained.coefficients) <= 1e-5);
+        close(
+            &constrained.slacks,
+            &[
+                349.8487493139479,
+                237.940298155589,
+                0.0,
+                400.91522751417546,
+                0.0,
+            ],
+            0.005,
+        );
+        close(
+            &constrained.multipliers,
+            &[0.0, 0.0, 1552.5249107511431, 0.0, 3295.768154589646],
+            0.04,
+        );
+        assert!(constrained.slacks.iter().all(|value| *value >= -TOLERANCE));
+        for i in [2, 4] {
+            assert!(constrained.slacks[i].abs() <= 2.5915958502884804e-09);
+        }
         // Three orders of magnitude below what the arithmetic resolves, the
         // verdict hangs on the sign of a rounding error: a held row is left
         // outside the tolerance, which is a failed solve, or inside it. No
@@ -868,17 +759,14 @@ mod tests {
 
     #[test]
     fn rows_the_unconstrained_minimizer_satisfies_return_it_to_the_bit() {
-        for mut case in small_cases() {
-            let start = case.solution.coefficients.clone();
-            for (position, row) in case.rows.iter_mut().enumerate() {
-                // Clear of the bound, on it, and inside the tolerance on the
-                // wrong side of it.
-                let margin = [1.0, 0.0, -0.5 * TOLERANCE][position % 3];
-                row.bound = dot(&row.coefficients, &start) - margin;
-                if row.equality {
-                    row.bound = dot(&row.coefficients, &start) + 0.5 * TOLERANCE;
-                }
+        for (mut case, reference) in small_cases().into_iter().zip(references()) {
+            assert_eq!(case.name, reference.name);
+            assert_eq!(case.rows.len(), reference.bounds.len());
+            for (row, bound) in case.rows.iter_mut().zip(reference.bounds) {
+                row.bound = bound;
             }
+            close(&case.solution.coefficients, &reference.free, 1e-12);
+            let start = case.solution.coefficients.clone();
             let constrained = solved(constrain(&case.solution, &case.rows, TOLERANCE).unwrap());
             assert_eq!(constrained.coefficients, start, "{}", case.name);
             assert_eq!(constrained.iterations, None);
@@ -887,26 +775,22 @@ mod tests {
     }
 
     #[test]
-    fn small_problems_equal_the_enumeration_of_active_sets() {
-        let (mut solved_cases, mut refused) = (0, 0);
-        let mut worst: f64 = 0.0;
-        for case in small_cases() {
-            let program = constrain(&case.solution, &case.rows, TOLERANCE)
-                .unwrap_or_else(|error| panic!("{}: {error}", case.name));
-            match (enumerated(&case), program) {
-                (Some(reference), Program::Solved(constrained)) => {
-                    solved_cases += 1;
-                    worst = worst.max(distance(&reference, &constrained.coefficients));
+    fn small_programs_match_independent_primal_and_dual_solutions() {
+        let cases = small_cases();
+        assert_eq!(cases.len(), 24);
+        for (problem, reference) in cases.into_iter().zip(references()) {
+            assert_eq!(problem.name, reference.name);
+            let program = constrain(&problem.solution, &problem.rows, TOLERANCE).expect("solver");
+            match (reference.solution, program) {
+                (Some((x, s, u)), Program::Solved(fit)) => {
+                    close(&fit.coefficients, &x, 1e-9);
+                    close(&fit.slacks, &s, TOLERANCE);
+                    close(&fit.multipliers, &u, 1e-9);
                 }
-                (None, Program::Infeasible { .. }) => refused += 1,
-                (reference, program) => {
-                    panic!("{}: {reference:?} against {program:?}", case.name)
-                }
+                (None, Program::Infeasible { .. }) => {}
+                (_, actual) => panic!("{}: {actual:?}", problem.name),
             }
         }
-        // Measured: 4.6e-12.
-        assert_eq!((solved_cases, refused), (20, 4));
-        assert!(worst <= 1e-9, "{worst:e}");
     }
 
     #[test]
@@ -932,21 +816,34 @@ mod tests {
     #[test]
     fn the_rows_that_bind_are_the_same_at_every_tolerance() {
         let cases = spline_cases();
-        for (case, rows) in [(&cases[0], 17), (&cases[ORDERS.len()], 3)] {
-            let reference = solved(constrain(&case.solution, &case.rows, TOLERANCE).unwrap());
-            let bound = binding(&reference, TOLERANCE);
-            // The first grid holds the spline level over a stretch, where
-            // more rows bind than the spline has coefficients.
-            assert_eq!(bound.len(), rows, "{}", case.name);
-            for tolerance in [1e-6, 1e-8, 1e-10, 1e-11] {
-                let constrained = solved(constrain(&case.solution, &case.rows, tolerance).unwrap());
-                assert_eq!(
-                    binding(&constrained, tolerance),
-                    bound,
-                    "{} {tolerance:e}",
-                    case.name
-                );
-                assert!(distance(&reference.coefficients, &constrained.coefficients) <= 1e-7);
+        // Independent KKT active sets, including 17 dependent monotone
+        // rows. The cap has three independent active constraints.
+        let active: [&[usize]; 2] = [
+            &[
+                12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28,
+            ],
+            &[9, 14, 15],
+        ];
+        let inputs = panels();
+        assert_eq!(inputs.grids.len(), active.len());
+        for ((grid, indices), case) in inputs
+            .grids
+            .iter()
+            .zip(active)
+            .zip([&cases[0], &cases[ORDERS.len()]])
+        {
+            for tolerance in [1e-6, 1e-8, 1e-9, 1e-10, 1e-11] {
+                let fit = solved(constrain(&case.solution, &case.rows, tolerance).unwrap());
+                assert_eq!(fit.slacks.len(), grid.slacks.len());
+                for (i, slack) in fit.slacks.iter().enumerate() {
+                    assert_eq!(
+                        slack.abs() <= tolerance,
+                        indices.contains(&i),
+                        "{} {tolerance:e}, row {i}",
+                        case.name
+                    );
+                }
+                assert!(distance(&grid.point, &fit.coefficients) <= 1e-7);
             }
         }
     }
@@ -955,7 +852,7 @@ mod tests {
     fn equalities_that_repeat_one_another_are_accepted() {
         let first = [1.0, 2.0, 0.0, -1.0];
         let second = [0.5, -1.0, 1.0, 0.0];
-        let sum: Vec<f64> = first.iter().zip(&second).map(|(a, b)| a + b).collect();
+        let sum = [1.5, 1., 1., -1.];
         let free = at_least(&[0.0, 0.0, 1.0, 1.0], 2.0);
         let design: Vec<f64> = (0..24)
             .map(|index| ((index * 7) % 11) as f64 - 5.0)
@@ -993,11 +890,31 @@ mod tests {
                 .all(|slack| slack.abs() <= TOLERANCE)
         );
         assert_eq!((with.multipliers[1], with.multipliers[3]), (0.0, 0.0));
-        let left = residuals(&repeated, &with);
-        assert!(left[0] <= 1e-11, "stationarity {:e}", left[0]);
-        assert_eq!(
-            enumerated(&repeated).map(|point| distance(&point, &with.coefficients) < 1e-9),
-            Some(true)
+        close(
+            &with.coefficients,
+            &[
+                0.04286559457860349,
+                1.1595224009035647,
+                0.6380896036142628,
+                1.3619103963857369,
+            ],
+            1e-11,
+        );
+        close(
+            &without.multipliers,
+            &[-12.466885386973606, -26.161189695046573, 36.13897165599958],
+            1e-10,
+        );
+        close(
+            &with.multipliers,
+            &[
+                -12.466885386973606,
+                0.0,
+                -26.161189695046573,
+                0.0,
+                36.13897165599958,
+            ],
+            1e-10,
         );
     }
 
@@ -1038,7 +955,7 @@ mod tests {
         let without = solved(constrain(&plane(held.to_vec()).solution, &held, TOLERANCE).unwrap());
         // Satisfied, at its bound, and inside the tolerance on the wrong
         // side of it: the library solves the program without the row.
-        for bound in [-0.5, 0.0, 0.5 * TOLERANCE] {
+        for (bound, expected_slack) in [(-0.5, 0.5), (0., 0.), (5e-10, -5e-10)] {
             let rows = vec![
                 held[0].clone(),
                 at_least(&[0.0, 0.0], bound),
@@ -1046,13 +963,14 @@ mod tests {
             ];
             let with = solved(constrain(&plane(rows.clone()).solution, &rows, TOLERANCE).unwrap());
             assert_eq!(with.coefficients, without.coefficients, "bound {bound:e}");
-            assert_eq!(with.slacks[1], -bound);
+            assert_eq!(with.slacks[1], expected_slack);
+            close(&with.coefficients, &[0.4, 1.2], 1e-11);
             assert_eq!(with.multipliers[1], 0.0);
             assert_eq!(with.multipliers[2], without.multipliers[1]);
         }
         // Outside the tolerance by any margin, it is the row reported, ahead
         // of an equality that contradicts another.
-        for bound in [2.0 * TOLERANCE, 0.25] {
+        for bound in [2e-9, 0.25] {
             let rows = vec![
                 equal_to(&[1.0, 2.0], 1.0),
                 equal_to(&[1.0, 2.0], 3.0),

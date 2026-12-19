@@ -2,7 +2,22 @@ use super::*;
 use crate::monte_carlo::traits::state_keys;
 
 fn create_state(step: usize, spot: f64) -> PathState {
-    let mut state = PathState::new(step, step as f64 * 0.1);
+    let mut state = PathState::new(
+        step,
+        [
+            0.,
+            0.1,
+            0.2,
+            0.30000000000000004,
+            0.4,
+            0.5,
+            0.6000000000000001,
+            0.7000000000000001,
+            0.8,
+            0.9,
+            1.,
+        ][step],
+    );
     state.set(state_keys::SPOT, spot);
     state
 }
@@ -29,7 +44,7 @@ fn observed_levels_qualify_the_target_and_control_separately() {
         Asian::with_history(OptionType::Call, 0.0, 1.0, method, vec![], history)
     };
     let signed = observed(AveragingMethod::Arithmetic, &[1e16, 1., -1e16]).unwrap();
-    assert_eq!(signed.settlement().unwrap(), 1. / 3.);
+    assert_eq!(signed.settlement().unwrap(), 0.3333333333333333);
     assert!(AsianPair::new(&signed).is_err());
     let zero = observed(AveragingMethod::Arithmetic, &[0., 100.]).unwrap();
     assert!(AsianPair::new(&zero).is_err());
@@ -93,7 +108,7 @@ fn observed_correction_survives_cancellation_with_a_future_fixing() {
     for _ in 0..2 {
         call.reset();
         call.on_event(&mut create_state(1, 1e16)).unwrap();
-        assert_eq!(call.settlement().unwrap(), 1. / 3.);
+        assert_eq!(call.settlement().unwrap(), 0.3333333333333333);
     }
 }
 
@@ -172,89 +187,115 @@ fn representable_arithmetic_averages_survive_oversized_sums_and_products() {
 
 #[test]
 fn asian_pair_matches_separate_payoffs_with_history_and_repeated_fixings() {
-    for option_type in [OptionType::Call, OptionType::Put] {
-        for notional in [1.0, 250.0] {
-            let history = &[90.0, 103.0];
-            let fixing_steps = vec![0, 2, 2, 4];
-            let multipliers = [0.95, 1.0, 1.08, 1.03];
-            let mut arithmetic = Asian::with_history(
-                option_type,
-                100.0,
-                notional,
-                AveragingMethod::Arithmetic,
-                fixing_steps.clone(),
-                history,
-            )
-            .expect("arithmetic contract")
-            .with_fixing_multipliers(&multipliers)
-            .expect("arithmetic multipliers");
-            let mut geometric = Asian::with_history(
-                option_type,
-                100.0,
-                notional,
-                AveragingMethod::Geometric,
-                fixing_steps,
-                history,
-            )
-            .expect("geometric contract")
-            .with_fixing_multipliers(&multipliers)
-            .expect("geometric multipliers");
-            let mut pair = AsianPair::new(&arithmetic).expect("arithmetic target");
-            assert_eq!(pair.max_event_step(), Some(4));
+    // Independent arithmetic and geometric means for each six-row
+    // schedule. Each row checks both complete paths, including reset.
+    for (option_type, notional, expected) in [
+        (
+            OptionType::Call,
+            1.,
+            [(17.13333333333334, 14.925642267531856), (0., 0.)],
+        ),
+        (
+            OptionType::Call,
+            250.,
+            [(4283.333333333335, 3731.410566882964), (0., 0.)],
+        ),
+        (OptionType::Put, 1., [(0., 0.), (22.35, 23.688063470444348)]),
+        (
+            OptionType::Put,
+            250.,
+            [(0., 0.), (5587.5, 5922.015867611087)],
+        ),
+    ] {
+        let history = &[90.0, 103.0];
+        let fixing_steps = vec![0, 2, 2, 4];
+        let multipliers = [0.95, 1.0, 1.08, 1.03];
+        let mut arithmetic = Asian::with_history(
+            option_type,
+            100.0,
+            notional,
+            AveragingMethod::Arithmetic,
+            fixing_steps.clone(),
+            history,
+        )
+        .expect("arithmetic contract")
+        .with_fixing_multipliers(&multipliers)
+        .expect("arithmetic multipliers");
+        let mut geometric = Asian::with_history(
+            option_type,
+            100.0,
+            notional,
+            AveragingMethod::Geometric,
+            fixing_steps,
+            history,
+        )
+        .expect("geometric contract")
+        .with_fixing_multipliers(&multipliers)
+        .expect("geometric multipliers");
+        let mut pair = AsianPair::new(&arithmetic).expect("arithmetic target");
+        assert_eq!(pair.max_event_step(), Some(4));
 
-            // Different paths after each reset expose leakage in either
-            // accumulator while keeping historical fixings intact.
-            for spots in [
-                [100.0, 1_000.0, 140.0, 1_000.0, 120.0],
-                [80.0, 1_000.0, 60.0, 1_000.0, 70.0],
-            ] {
-                pair.reset();
-                arithmetic.reset();
-                geometric.reset();
-                for (step, spot) in spots.into_iter().enumerate() {
-                    let mut paired_state = create_state(step, spot);
-                    let mut arithmetic_state = paired_state.clone();
-                    let mut geometric_state = paired_state.clone();
-                    pair.on_event(&mut paired_state).expect("paired event");
-                    arithmetic
-                        .on_event(&mut arithmetic_state)
-                        .expect("arithmetic event");
-                    geometric
-                        .on_event(&mut geometric_state)
-                        .expect("geometric event");
-                    assert_eq!(paired_state.step, step);
-                    assert_eq!(paired_state.time.to_bits(), (step as f64 * 0.1).to_bits());
-                    assert_eq!(paired_state.spot(), Some(spot));
-                    if step < 4 {
-                        assert!(pair.value(Currency::USD).is_err());
-                        assert!(pair.control_value(Currency::USD).is_err());
-                        assert_eq!(arithmetic.snapshot(Currency::USD).unwrap(), None);
-                        continue;
-                    }
-                    for (actual, expected) in [
-                        (
-                            pair.value(Currency::USD).expect("paired target"),
-                            arithmetic.value(Currency::USD).expect("separate target"),
-                        ),
-                        (
-                            pair.control_value(Currency::USD).expect("paired control"),
-                            geometric.value(Currency::USD).expect("separate control"),
-                        ),
-                    ] {
-                        assert_eq!(actual.currency(), expected.currency());
-                        assert_eq!(actual.amount().to_bits(), expected.amount().to_bits());
-                    }
+        // Different paths after each reset expose leakage in either
+        // accumulator while keeping historical fixings intact.
+        for (spots, (target, control)) in [
+            [100.0, 1_000.0, 140.0, 1_000.0, 120.0],
+            [80.0, 1_000.0, 60.0, 1_000.0, 70.0],
+        ]
+        .into_iter()
+        .zip(expected)
+        {
+            pair.reset();
+            arithmetic.reset();
+            geometric.reset();
+            for (step, spot) in spots.into_iter().enumerate() {
+                let mut paired_state = create_state(step, spot);
+                let mut arithmetic_state = paired_state.clone();
+                let mut geometric_state = paired_state.clone();
+                pair.on_event(&mut paired_state).expect("paired event");
+                arithmetic
+                    .on_event(&mut arithmetic_state)
+                    .expect("arithmetic event");
+                geometric
+                    .on_event(&mut geometric_state)
+                    .expect("geometric event");
+                assert_eq!(paired_state.step, step);
+                assert_eq!(paired_state.time.to_bits(), arithmetic_state.time.to_bits());
+                assert_eq!(paired_state.spot(), Some(spot));
+                if step < 4 {
+                    assert!(pair.value(Currency::USD).is_err());
+                    assert!(pair.control_value(Currency::USD).is_err());
+                    assert_eq!(arithmetic.snapshot(Currency::USD).unwrap(), None);
+                    continue;
                 }
-                assert_eq!(pair.arithmetic.totals.count, 6);
-                assert_eq!(pair.geometric.totals.count, 6);
+                for (actual, expected) in [
+                    (
+                        pair.value(Currency::USD).expect("paired target"),
+                        arithmetic.value(Currency::USD).expect("separate target"),
+                    ),
+                    (
+                        pair.control_value(Currency::USD).expect("paired control"),
+                        geometric.value(Currency::USD).expect("separate control"),
+                    ),
+                ] {
+                    assert_eq!(actual.currency(), expected.currency());
+                    assert_eq!(actual.amount().to_bits(), expected.amount().to_bits());
+                }
             }
+            assert_eq!(pair.arithmetic.totals.count, 6);
+            assert_eq!(pair.geometric.totals.count, 6);
+            assert!((pair.value(Currency::USD).unwrap().amount() - target).abs() < 1e-10);
+            assert!((pair.control_value(Currency::USD).unwrap().amount() - control).abs() < 1e-10);
         }
     }
 }
 
 #[test]
 fn asian_pair_preserves_fully_observed_payoffs_on_reset() {
-    for option_type in [OptionType::Call, OptionType::Put] {
+    // Arithmetic mean 102, geometric mean 94.65727652959386.
+    for (option_type, target, control) in [
+        (OptionType::Call, 2., 0.),
+        (OptionType::Put, 0., 5.34272347040614),
+    ] {
         let observed = |averaging| {
             Asian::with_history(
                 option_type,
@@ -275,6 +316,8 @@ fn asian_pair_preserves_fully_observed_payoffs_on_reset() {
             // No future fixing needs a spot, even when events occur.
             pair.on_event(&mut PathState::new(0, 0.0))
                 .expect("no fixing at event");
+            assert!((pair.value(Currency::USD).unwrap().amount() - target).abs() < 1e-12);
+            assert!((pair.control_value(Currency::USD).unwrap().amount() - control).abs() < 1e-12);
             assert_eq!(
                 pair.value(Currency::USD).expect("paired target"),
                 arithmetic.value(Currency::USD).expect("separate target")
@@ -432,9 +475,7 @@ fn test_geometric_asian_call() {
     asian.on_event(&mut s6).expect("valid payoff event");
 
     let value = asian.value(Currency::USD).expect("valid payoff");
-    let expected_avg = (80.0 * 100.0 * 125.0_f64).powf(1.0 / 3.0);
-    let expected_payoff = (expected_avg - 100.0).max(0.0);
-    assert!((value.amount() - expected_payoff).abs() < 0.01);
+    assert!(value.amount().abs() < 1e-12);
 }
 
 #[test]
@@ -504,26 +545,22 @@ fn reset_discards_a_partially_observed_path() {
 
 #[test]
 fn repeated_asian_fixings_allow_distinct_forward_multipliers() {
-    for averaging in [AveragingMethod::Arithmetic, AveragingMethod::Geometric] {
+    // The three equally weighted levels are 90, 100 and 110. The
+    // geometric mean is the cube root of 990000.
+    for (averaging, payoff) in [
+        (AveragingMethod::Arithmetic, 5.),
+        (AveragingMethod::Geometric, 4.665549341259606),
+    ] {
         let mut call =
             Asian::with_history(OptionType::Call, 95.0, 1.0, averaging, vec![2, 2], &[90.0])
                 .expect("call")
                 .with_fixing_multipliers(&[1.0, 1.1])
                 .expect("scales");
-        let average = match averaging {
-            AveragingMethod::Arithmetic => 100.0,
-            AveragingMethod::Geometric => {
-                ((90.0_f64.ln() + 100.0_f64.ln() + 110.0_f64.ln()) / 3.0).exp()
-            }
-        };
         for _ in 0..2 {
             call.reset();
             call.on_event(&mut create_state(2, 100.0)).expect("fixings");
             assert_eq!(call.totals.count, 3);
-            assert!(
-                (call.value(Currency::USD).expect("payoff").amount() - (average - 95.0)).abs()
-                    < 1e-12
-            );
+            assert!((call.value(Currency::USD).expect("payoff").amount() - payoff).abs() < 1e-12);
         }
     }
 }

@@ -39,6 +39,7 @@ fn rate(matrix: &FxMatrix, from: Currency, to: Currency) -> FxRateResult {
         .expect("valid benchmark FX lookup must succeed")
 }
 
+// USD/EUR and EUR/GBP quoted to binary64 by an offline 40-digit Decimal worksheet.
 fn check_rate(result: &FxRateResult, expected: f64, triangulated: bool) {
     assert!(result.rate.is_finite() && result.rate > 0.0);
     assert!((result.rate - expected).abs() <= 1e-14);
@@ -64,7 +65,7 @@ fn bench_fx_matrix_rate(c: &mut Criterion) {
         let matrix = seeded_matrix();
         check_rate(
             &rate(&matrix, Currency::USD, Currency::EUR),
-            1.0 / 1.10,
+            0.9090909090909091,
             false,
         );
         b.iter(|| {
@@ -83,8 +84,8 @@ fn bench_fx_matrix_rate(c: &mut Criterion) {
             let matrix = seeded_matrix();
             let first = rate(&matrix, Currency::EUR, Currency::GBP);
             let warm = rate(&matrix, Currency::EUR, Currency::GBP);
-            check_rate(&first, 1.10 / 1.27, true);
-            check_rate(&warm, 1.10 / 1.27, true);
+            check_rate(&first, 0.8661417322834646, true);
+            check_rate(&warm, 0.8661417322834646, true);
             assert_eq!(first.rate.to_bits(), warm.rate.to_bits());
             b.iter(|| {
                 black_box(rate(
@@ -107,7 +108,7 @@ fn bench_fx_matrix_rate(c: &mut Criterion) {
             assert!(state.provider_quotes.is_empty());
             check_rate(
                 &rate(&matrix, Currency::EUR, Currency::GBP),
-                1.10 / 1.27,
+                0.8661417322834646,
                 true,
             );
             // Setup and matrix destruction are outside the measured lookup.

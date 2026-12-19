@@ -1,13 +1,5 @@
-//! Equity BucketedDv01 smoke tests
-//!
-//! Note: While equity spot positions don't have direct interest rate cashflows,
-//! they do have rate sensitivity through:
-//! 1. Discounting of the position value
-//! 2. Forward pricing adjustments
-//! 3. Portfolio-level aggregation where equities mix with fixed income
-//!
-//! These tests validate that the generic DV01 calculator properly handles
-//! equity instruments in multi-asset portfolios.
+//! Spot equities have no dated payments. Every USD rate bucket should
+//! be present and zero for both contract and market spot quotes.
 
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount};
@@ -20,31 +12,14 @@ use finstack_quant_valuations_core::metrics::MetricId;
 use finstack_quant_valuations_equity::spot::Equity;
 use time::Month;
 
-fn build_flat_curve(rate: f64, base_date: Date, curve_id: &str) -> DiscountCurve {
-    DiscountCurve::builder(curve_id)
-        .base_date(base_date)
-        .day_count(DayCount::Act365F)
-        .knots([
-            (0.0, 1.0),
-            (0.5, (-rate * 0.5).exp()),
-            (1.0, (-rate).exp()),
-            (2.0, (-rate * 2.0).exp()),
-            (5.0, (-rate * 5.0).exp()),
-            (10.0, (-rate * 10.0).exp()),
-        ])
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .expect("Failed to build discount curve")
-}
-
-fn sum_bucketed_dv01(result: &finstack_quant_valuations_core::results::ValuationResult) -> f64 {
-    result
-        .measures
-        .iter()
-        .filter(|(id, _)| id.as_str().starts_with("bucketed_dv01::"))
-        .map(|(_, v)| *v)
-        .sum()
+fn assert_zero_buckets(result: &finstack_quant_valuations_core::results::ValuationResult) {
+    assert_eq!(result.metric(MetricId::BucketedDv01), Some(0.0));
+    for tenor in [
+        "3m", "6m", "1y", "2y", "3y", "5y", "7y", "10y", "15y", "20y", "30y",
+    ] {
+        let key = MetricId::composite(&MetricId::BucketedDv01, &["USD", tenor]);
+        assert_eq!(result.metric(key), Some(0.0), "USD {tenor}");
+    }
 }
 
 #[test]
@@ -54,7 +29,8 @@ fn test_equity_bucketed_dv01_computed() {
         .with_quantity(100.0)
         .with_quoted_spot(150.0);
 
-    let usd_curve = build_flat_curve(0.05, as_of, "USD");
+    let usd_curve =
+        DiscountCurve::flat("USD", as_of, 0.05, DayCount::Act365F).expect("discount curve");
     let market = MarketContext::new()
         .insert(usd_curve)
         .expect("insert market curve")
@@ -72,26 +48,9 @@ fn test_equity_bucketed_dv01_computed() {
         )
         .unwrap();
 
-    // BucketedDv01 should be present
-    assert!(
-        result.measures.contains_key("bucketed_dv01"),
-        "BucketedDv01 should be computed"
-    );
-
-    let bucketed_dv01 = *result.measures.get("bucketed_dv01").unwrap();
-    assert!(bucketed_dv01.is_finite(), "BucketedDv01 should be finite");
-
-    let dv01 = *result.measures.get("dv01").unwrap();
-    let bucket_sum = sum_bucketed_dv01(&result);
-    let diff = (bucket_sum - dv01).abs();
-    let tol = 1e-6_f64.max(1e-3 * dv01.abs());
-    assert!(
-        diff < tol,
-        "Sum of bucketed DV01 should match parallel DV01: bucket_sum={}, dv01={}, diff={}",
-        bucket_sum,
-        dv01,
-        diff
-    );
+    assert_eq!(result.value.amount(), 15_000.0);
+    assert_eq!(result.metric(MetricId::Dv01), Some(0.0));
+    assert_zero_buckets(&result);
 }
 
 #[test]
@@ -101,7 +60,8 @@ fn test_equity_bucketed_dv01_with_market_price() {
         .with_quantity(200.0)
         .with_spot_id("MSFT");
 
-    let usd_curve = build_flat_curve(0.03, as_of, "USD");
+    let usd_curve =
+        DiscountCurve::flat("USD", as_of, 0.03, DayCount::Act365F).expect("discount curve");
     let market = MarketContext::new()
         .insert(usd_curve)
         .expect("insert market curve")
@@ -119,6 +79,6 @@ fn test_equity_bucketed_dv01_with_market_price() {
         )
         .unwrap();
 
-    let bucketed_dv01 = *result.measures.get("bucketed_dv01").unwrap();
-    assert!(bucketed_dv01.is_finite());
+    assert_eq!(result.value.amount(), 70_000.0);
+    assert_zero_buckets(&result);
 }

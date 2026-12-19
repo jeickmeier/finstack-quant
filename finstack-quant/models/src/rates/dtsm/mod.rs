@@ -21,40 +21,37 @@
 //!
 //! ```rust
 //! use finstack_quant_models::rates::dtsm::{DieboldLi, YieldPca, YieldPanel};
-//! use nalgebra::DMatrix;
 //!
-//! // Build a yield panel with time-varying NS-shaped curves.
-//! // Years-convention lambda (12 × Diebold-Li's 0.0609 months value, matching
-//! // the builder default) so the curvature peak sits at ≈2.45 years given the
-//! // year-denominated tenors below.
-//! let lambda = 0.7308_f64;
-//! let tenors = vec![0.25, 0.5, 1.0, 2.0, 3.0, 5.0, 7.0, 10.0, 20.0, 30.0];
-//! let n = tenors.len();
-//! let t = 50;
-//! let yields = DMatrix::from_fn(t, n, |i, j| {
-//!     let tau = tenors[j];
-//!     let lt = lambda * tau;
-//!     let slope = (1.0 - (-lt).exp()) / lt;
-//!     let b0 = 0.06 + 0.002 * ((i as f64) * 0.3).sin();
-//!     let b1 = -0.02 + 0.001 * ((i as f64) * 0.5).cos();
-//!     let b2 = 0.01 + 0.001 * ((i as f64) * 0.7).sin();
-//!     b0 + b1 * slope + b2 * (slope - (-lt).exp())
-//! });
-//! let panel = YieldPanel::new(yields, tenors, None).unwrap();
+//! // Eight observations of decimal yields at half, two, five and ten years.
+//! let tenors = vec![0.5, 2.0, 5.0, 10.0];
+//! let rows = vec![
+//!     vec![0.035_521_87, 0.042_951_45, 0.047_341_83, 0.048_762_6],
+//!     vec![0.037_376_08, 0.045_008_49, 0.049_414_04, 0.050_775_02],
+//!     vec![0.035_732_31, 0.043_290_28, 0.047_941_77, 0.049_561_5],
+//!     vec![0.032_888_2, 0.040_79, 0.045_569_17, 0.047_183_57],
+//!     vec![0.032_250_88, 0.040_414_8, 0.045_262_85, 0.046_846_39],
+//!     vec![0.034_203_57, 0.042_105_65, 0.047_044_09, 0.048_808_33],
+//!     vec![0.036_275_46, 0.044_175_22, 0.048_949_73, 0.050_560_47],
+//!     vec![0.035_600_21, 0.043_410_51, 0.047_966_74, 0.049_404_64],
+//! ];
+//! let panel = YieldPanel::from_rows(tenors, rows, None).unwrap();
 //!
 //! // Diebold-Li: extract factors, fit VAR, forecast
-//! let model = DieboldLi::new(Some(lambda))
+//! let model = DieboldLi::new(Some(0.7308))
 //!     .unwrap()
 //!     .extract_factors(&panel)
 //!     .unwrap()
 //!     .fit_var()
 //!     .unwrap();
 //!
-//! let _forecast = model.forecast(12).unwrap();
+//! let forecast = model.forecast(12).unwrap();
+//! // NumPy least squares and SVD controls, allowing for solver rounding.
+//! assert!((forecast.yields[0] - 0.034_881_147_833_018_565).abs() < 1e-10);
 //!
 //! // PCA: decompose yield changes
 //! let pca = YieldPca::fit(&panel).unwrap();
-//! let _scenario_shock = pca.scenario(&[2.0, -1.0]).unwrap();
+//! let scenario_shock = pca.scenario(&[2.0, -1.0]).unwrap();
+//! assert!((scenario_shock[0] - 0.004_060_816_890_560_404).abs() < 1e-10);
 //! ```
 //!
 //! # References
@@ -75,3 +72,8 @@ mod var;
 pub use diebold_li::{DieboldLi, nelson_siegel_yields};
 pub use pca::{YieldPca, YieldPcaView};
 pub use types::{FactorTimeSeries, YieldForecast, YieldPanel};
+
+#[cfg(test)]
+mod test_data;
+#[cfg(test)]
+use test_data::{fixture_rows, panel_inputs};

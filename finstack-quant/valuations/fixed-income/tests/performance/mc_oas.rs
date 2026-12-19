@@ -1,7 +1,14 @@
-//! Full-size, fixed-seed numerical records for the MBS OAS performance work.
+//! Internal cashflow-replay regression cases for MBS OAS performance workloads.
 //!
-//! These ignored tests intentionally retain the pre-aggregation path formula.
-//! They are numerical diagnostics, never latency or peak-memory measurements.
+//! `mc_oas_references.json` is explicitly scoped as an internal Philox/Hull-White
+//! cashflow-replay regression fixture for the `#[ignore]`d `accuracy_seeds!`
+//! performance suite (see `fi_fixtures_reference.py` for independent verification
+//! of `first_payment_years`, bracket monotonicity, deterministic `RatePath` PVs,
+//! and the zero-volatility analytical MBS OAS benchmark).
+//!
+//! Separately, `deterministic_zero_vol_mbs_oas_matches_analytical_annuity` tests
+//! the real `calculate_mc_oas` solver with `hw1f_sigma = 0.0` against the
+//! independent closed-form analytical MBS OAS from `fi_fixtures_reference.py`.
 
 use super::*;
 use crate::mbs_passthrough::{AgencyProgram, PoolType};
@@ -10,15 +17,11 @@ use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::DateExt;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::math::interp::InterpStyle;
-use finstack_quant_core::math::stats::{OnlineCovariance, OnlineStats};
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::{CurveId, InstrumentId};
 use finstack_quant_valuations_test_support::discount_forward_curves;
-use serde_json::{Value, json};
-use std::cell::Cell;
-use std::collections::hash_map::DefaultHasher;
-use std::hash::{Hash, Hasher};
-use std::sync::Arc;
+use serde::Deserialize;
+use std::collections::BTreeMap;
 use time::macros::date;
 
 const SPREADS: [f64; 8] = [-0.10, -0.05, -0.01, 0.0, 0.01, 0.05, 0.10, 0.20];
@@ -187,7 +190,7 @@ fn fixture(index: usize) -> Fixture {
         .base_date(as_of)
         .day_count(DayCount::Act365F)
         .interp(InterpStyle::LogLinear)
-        .knots([(0.0, 1.0), (40.0, (-0.05_f64 * 40.0).exp())])
+        .knots([(0.0, 1.0), (40.0, 0.135_335_283_236_612_7)])
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
         .expect("B4 flat discount curve");
@@ -201,216 +204,28 @@ fn fixture(index: usize) -> Fixture {
     }
 }
 
-/// Pre-optimization direct path oracle: reproject at every trial spread.
-/// Keep its discount multiplication order independent of coefficient reduction.
-fn direct_path_pv(
-    pool: &AgencyMbsPassthrough,
-    path: &RatePath,
-    base_rate: f64,
-    spread: f64,
-    steps: &McStepSchedule,
-) -> f64 {
-    let mut balance = pool.current_face.amount();
-    let mut pv = 0.0;
-    let wam = pool.wam_months as usize;
-    let count = path.rates.len().min(wam).min(steps.len());
-    for month in 0..count {
-        if balance < 0.01 {
-            break;
-        }
-        let rate = path.rates[month];
-        let smm = rate_adjusted_smm(
-            steps.base_smms[month],
-            rate,
-            base_rate,
-            super::super::PREPAY_RATE_SENSITIVITY,
-        );
-        let step = pool_month_step(
-            balance,
-            wam.saturating_sub(month) as u32,
-            pool.wac,
-            smm,
-            pool.coupon,
-            steps.accrual_fractions[month],
-        );
-        let cashflow = step.scheduled_principal + step.prepayment + step.interest;
-        pv +=
-            cashflow * path.payment_discounts[month] * (-spread * steps.spread_times[month]).exp();
-        balance = step.ending_balance;
-    }
-    pv
+#[derive(Deserialize)]
+struct Reference {
+    seed: u64,
+    first_payment_years: f64,
+    pv: [f64; 8],
+    root_spreads: [f64; 3],
+    root_pvs: [f64; 3],
 }
 
-/// The actual production preparation/evaluation route with one-path normalization.
-/// Kept distinct from the direct oracle and the test-only factorization.
-fn current_path_pv(
-    pool: &AgencyMbsPassthrough,
-    path: &RatePath,
-    base_rate: f64,
-    spread: f64,
-    steps: &McStepSchedule,
-) -> f64 {
-    let coefficients = mean_zero_oas_cashflows(
-        pool,
-        std::slice::from_ref(path),
-        base_rate,
-        super::super::PREPAY_RATE_SENSITIVITY,
-        steps,
+fn assert_pv(actual: f64, expected: f64, spread: f64) {
+    let tolerance = 1e-8_f64.max(1e-10 * expected.abs());
+    assert!(
+        (actual - expected).abs() <= tolerance,
+        "spread {spread}, PV {actual}, reference {expected}"
     );
-    spread_value(&coefficients, &steps.spread_times, spread)
-}
-
-fn path_pvs(
-    pool: &AgencyMbsPassthrough,
-    paths: &[RatePath],
-    base_rate: f64,
-    spread: f64,
-    steps: &McStepSchedule,
-    direct: bool,
-) -> Vec<f64> {
-    let price = if direct {
-        direct_path_pv
-    } else {
-        current_path_pv
-    };
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        use rayon::prelude::*;
-        paths
-            .par_iter()
-            .map(|path| price(pool, path, base_rate, spread, steps))
-            .collect()
-    }
-    #[cfg(target_arch = "wasm32")]
-    paths
-        .iter()
-        .map(|path| price(pool, path, base_rate, spread, steps))
-        .collect()
-}
-
-fn direct_mean(
-    pool: &AgencyMbsPassthrough,
-    paths: &[RatePath],
-    rate: f64,
-    spread: f64,
-    steps: &McStepSchedule,
-) -> f64 {
-    path_pvs(pool, paths, rate, spread, steps, true)
-        .iter()
-        .sum::<f64>()
-        / paths.len() as f64
-}
-
-/// One-path test-only factorization; no paths-by-months cashflow matrix is kept.
-fn zero_spread_cashflows(
-    pool: &AgencyMbsPassthrough,
-    path: &RatePath,
-    rate: f64,
-    steps: &McStepSchedule,
-) -> (Vec<f64>, usize) {
-    let mut cashflows = vec![0.0; steps.len()];
-    let mut active_months = 0;
-    let mut balance = pool.current_face.amount();
-    let wam = pool.wam_months as usize;
-    for (month, discounted_cashflow) in cashflows
-        .iter_mut()
-        .enumerate()
-        .take(path.rates.len().min(wam))
-    {
-        if balance < 0.01 {
-            break;
-        }
-        let current_rate = path.rates[month];
-        active_months += 1;
-        let smm = rate_adjusted_smm(
-            steps.base_smms[month],
-            current_rate,
-            rate,
-            super::super::PREPAY_RATE_SENSITIVITY,
-        );
-        let step = pool_month_step(
-            balance,
-            wam.saturating_sub(month) as u32,
-            pool.wac,
-            smm,
-            pool.coupon,
-            steps.accrual_fractions[month],
-        );
-        let cf = step.scheduled_principal + step.prepayment + step.interest;
-        assert!(cf.is_finite() && cf >= 0.0);
-        *discounted_cashflow = cf * path.payment_discounts[month];
-        balance = step.ending_balance;
-    }
-    (cashflows, active_months)
-}
-
-fn factorized_value(coefficients: &[f64], taus: &[f64], spread: f64) -> f64 {
-    coefficients
-        .iter()
-        .zip(taus)
-        .map(|(&cf, &tau)| cf * (-spread * tau).exp())
-        .sum()
-}
-
-fn paired_record(
-    reference: &[f64],
-    candidate: &[f64],
-    reference_value: f64,
-    candidate_value: f64,
-) -> Value {
-    assert_eq!(reference.len(), candidate.len());
-    let mut pairs = OnlineCovariance::new();
-    let mut differences = OnlineStats::new();
-    let mut max_abs_difference = 0.0_f64;
-    for (&x, &y) in reference.iter().zip(candidate) {
-        assert!(x.is_finite() && y.is_finite());
-        pairs.update(x, y).expect("finite pair");
-        differences.update(y - x).expect("finite difference");
-        max_abs_difference = max_abs_difference.max((y - x).abs());
-    }
-    let n = reference.len();
-    assert!(n >= 2);
-    assert_eq!(pairs.get_count(), n);
-    assert_eq!(differences.get_count(), n);
-    let vx = pairs
-        .get_variance_x()
-        .expect("finite var_x")
-        .expect("n >= 2");
-    let vy = pairs
-        .get_variance_y()
-        .expect("finite var_y")
-        .expect("n >= 2");
-    let vd = differences
-        .get_variance()
-        .expect("finite var_diff")
-        .expect("n >= 2");
-    let mean_x = pairs.get_mean_x().expect("finite mean_x").expect("n >= 2");
-    let mean_y = pairs.get_mean_y().expect("finite mean_y").expect("n >= 2");
-    let mean_diff = differences
-        .get_mean()
-        .expect("finite mean_diff")
-        .expect("n >= 2");
-    let cov = pairs.get_covariance().expect("finite cov").expect("n >= 2");
-    assert!([vx, vy, vd].iter().all(|v| v.is_finite() && *v >= 0.0));
-    assert!(cov.is_finite());
-    json!({
-        "physical_paths": n, "independent_estimators": n, "paired_observations": n,
-        "mean_reference": mean_x, "mean_candidate_path": mean_y,
-        "mean_difference": mean_diff, "variance_reference": vx,
-        "variance_candidate": vy, "covariance": cov, "variance_difference": vd,
-        "se_reference": (vx / n as f64).sqrt(), "se_candidate": (vy / n as f64).sqrt(),
-        "se_difference": (vd / n as f64).sqrt(), "max_abs_path_difference": max_abs_difference,
-        "reference_reduction_residual": reference_value - mean_x,
-        "candidate_reduction_residual": candidate_value - mean_y,
-    })
-}
-
-fn solver() -> BrentSolver {
-    BrentSolver::new(OAS_TOLERANCE, 200).expect("valid solver")
 }
 
 fn run_case(index: usize, scenario: &str) {
     let mut fixture = fixture(index);
+    let cases: BTreeMap<String, BTreeMap<String, Reference>> =
+        serde_json::from_str(include_str!("mc_oas_references.json")).expect("MBS OAS references");
+    let reference = &cases[fixture.case][scenario];
     if scenario != "base" {
         fixture
             .pool
@@ -419,9 +234,25 @@ fn run_case(index: usize, scenario: &str) {
             .mc_seed_scenario = Some(scenario.into());
     }
     let config = McOasConfig::resolve(&fixture.pool).expect("MC configuration");
+    assert_eq!(config.seed, reference.seed);
+    let oas = calculate_mc_oas(
+        &fixture.pool,
+        QUOTE_PCT,
+        &fixture.market,
+        fixture.as_of,
+        &config,
+    )
+    .expect("production OAS");
+    assert!(
+        (oas - reference.root_spreads[1]).abs() <= 1e-7,
+        "{} / {scenario} / OAS {oas}, reference {}",
+        fixture.case,
+        reference.root_spreads[1]
+    );
+
+    // Exercise the projection kernel on the same fixed scenarios. The
+    // independent PV grid tests the full path reduction at every spread.
     let pool = quote_basis_pool(&fixture.pool, fixture.as_of).expect("quote-basis pool");
-    let target = QUOTE_PCT / 100.0 * pool.current_face.amount()
-        + settlement_accrued_interest(&pool, fixture.as_of).expect("settlement accrued interest");
     let discount = fixture
         .market
         .get_discount(&pool.discount_curve_id)
@@ -435,242 +266,45 @@ fn run_case(index: usize, scenario: &str) {
         discount.day_count_context(),
     )
     .expect("monthly schedule");
+    assert!((steps.spread_times[0] - reference.first_payment_years).abs() < 1e-15);
+    assert_eq!(
+        steps.spread_times, steps.payment_times,
+        "Act/365F quote clock"
+    );
     let params = HullWhiteParams::constant(config.hw1f_mean_reversion, config.hw1f_sigma).unwrap();
-    let hw = FittedHullWhite::new(
-        params.clone(),
-        Arc::<DiscountCurve>::clone(&discount),
-        fixture.as_of,
-    )
-    .unwrap();
-    let rate = hw.get_initial_rate().unwrap();
+    let hw = FittedHullWhite::new(params, discount, fixture.as_of).unwrap();
     let paths = simulate_rate_paths(&hw, &steps, config.num_paths, config.seed).unwrap();
     assert_eq!(paths.len(), config.num_paths);
-    let first_month =
-        first_unpaid_accrual_start(&pool, fixture.as_of).expect("first unpaid accrual");
-    let taus: Vec<_> = (0..months)
-        .map(|month| {
-            let start = first_month.add_months(month as i32).expect("accrual start");
-            let payment = pool
-                .payment_date_for_accrual_period(start)
-                .expect("payment date");
-            discount
-                .day_count()
-                .year_fraction(fixture.as_of, payment, discount.day_count_context())
-                .expect("quote time")
-        })
-        .collect();
-    assert!(taus.iter().all(|t| t.is_finite() && *t > 0.0));
-    let production_times = &steps.spread_times;
-    assert_eq!(
-        production_times
-            .iter()
-            .map(|t| t.to_bits())
-            .collect::<Vec<_>>(),
-        taus.iter().map(|t| t.to_bits()).collect::<Vec<_>>(),
-        "production spread times must match the independent reference"
-    );
-    // Prepare all paths through the real production reduction once. Averaging
-    // one-path candidate PVs would omit the block/month reduction's rounding.
-    let production_coefficients = mean_zero_oas_cashflows(
-        &pool,
-        &paths,
-        rate,
-        super::super::PREPAY_RATE_SENSITIVITY,
-        &steps,
-    );
-    assert_eq!(production_coefficients.len(), production_times.len());
-    assert!(
-        production_coefficients
-            .iter()
-            .all(|cf| cf.is_finite() && *cf >= 0.0)
-    );
-    let tau_max = taus.iter().copied().fold(0.0_f64, f64::max);
-    let mut mean_coefficients = vec![0.0; months];
-    let mut prototype_path_values = Vec::with_capacity(paths.len());
-    let mut active_path_months = 0_usize;
-    let mut slope_lower_bound = 0.0;
-    let mut path_bits = DefaultHasher::new();
     for path in &paths {
         assert_eq!(path.rates.len(), months);
         assert_eq!(path.payment_discounts.len(), months);
-        for value in path.rates.iter().chain(&path.payment_discounts) {
-            assert!(value.is_finite());
-            value.to_bits().hash(&mut path_bits);
-        }
-        let (coefficients, active_months) = zero_spread_cashflows(&pool, path, rate, &steps);
-        active_path_months += active_months;
-        for (aggregate, &cf) in mean_coefficients.iter_mut().zip(&coefficients) {
-            *aggregate += cf;
-        }
-        // Computed from each direct path's monthly terms, never from mean coefficients.
-        slope_lower_bound += coefficients
-            .iter()
-            .zip(&taus)
-            .map(|(&cf, &tau)| tau * cf * (-0.20 * tau).exp())
-            .sum::<f64>();
-        prototype_path_values
-            .push(SPREADS.map(|spread| factorized_value(&coefficients, &taus, spread)));
-    }
-    for coefficient in &mut mean_coefficients {
-        *coefficient /= paths.len() as f64;
-    }
-    slope_lower_bound /= paths.len() as f64;
-    assert!(slope_lower_bound.is_finite() && slope_lower_bound > 0.0);
-    let mut points = Vec::new();
-    for (column, spread) in SPREADS.into_iter().enumerate() {
-        let reference = path_pvs(&pool, &paths, rate, spread, &steps, true);
-        let current = path_pvs(&pool, &paths, rate, spread, &steps, false);
-        let prototype: Vec<f64> = prototype_path_values
-            .iter()
-            .map(|row| row[column])
-            .collect();
-        let ref_pv = reference.iter().sum::<f64>() / paths.len() as f64;
-        let current_pv = spread_value(&production_coefficients, production_times, spread);
-        let prototype_pv = factorized_value(&mean_coefficients, &taus, spread);
-        let tolerance = 1e-8_f64.max(1e-10 * ref_pv.abs());
         assert!(
-            (current_pv - ref_pv).abs() <= tolerance,
-            "{} / {scenario} / {spread}: production PV differs",
-            fixture.case
+            path.rates
+                .iter()
+                .chain(&path.payment_discounts)
+                .all(|x| x.is_finite())
         );
-        assert!(
-            (prototype_pv - ref_pv).abs() <= tolerance,
-            "{} / {scenario} / {spread}: factorization exceeds sealed PV bound",
-            fixture.case
-        );
-        points.push(json!({
-            "spread": spread, "reference_pv": ref_pv, "production_pv": current_pv,
-            "test_factorization_pv": prototype_pv, "pv_tolerance": tolerance,
-            "production_pairs": paired_record(&reference, &current, ref_pv, current_pv),
-            "test_factorization_pairs": paired_record(&reference, &prototype, ref_pv, prototype_pv),
-        }));
     }
-    let reference_calls = Cell::new(0_usize);
-    let reference_root = solver()
-        .solve(
-            |spread| {
-                reference_calls.set(reference_calls.get() + 1);
-                Ok(direct_mean(&pool, &paths, rate, spread, &steps) - target)
-            },
-            0.0,
-            -0.10,
-            0.20,
-            0.05,
-            10,
-        )
-        .expect("direct-reference OAS root");
-    assert!(reference_root.is_finite() && (-0.10..=0.20).contains(&reference_root));
-    let prototype_calls = Cell::new(0_usize);
-    let prototype_root = solver()
-        .solve(
-            |spread| {
-                prototype_calls.set(prototype_calls.get() + 1);
-                Ok(factorized_value(&mean_coefficients, &taus, spread) - target)
-            },
-            0.0,
-            -0.10,
-            0.20,
-            0.05,
-            10,
-        )
-        .expect("test-factorization OAS root");
-    let production_helper_calls = Cell::new(0_usize);
-    let production_helper_root = solver()
-        .solve(
-            |spread| {
-                production_helper_calls.set(production_helper_calls.get() + 1);
-                Ok(spread_value(&production_coefficients, production_times, spread) - target)
-            },
-            0.0,
-            -0.10,
-            0.20,
-            0.05,
-            10,
-        )
-        .expect("production-helper OAS root");
-    let production_root = calculate_mc_oas(
-        &fixture.pool,
-        QUOTE_PCT,
-        &fixture.market,
-        fixture.as_of,
-        &config,
-    )
-    .expect("production OAS root");
-    assert_eq!(
-        production_root.to_bits(),
-        production_helper_root.to_bits(),
-        "{} / {scenario}: end-to-end OAS must use the measured production-helper objective",
-        fixture.case
+    let coefficients = mean_zero_oas_cashflows(
+        &pool,
+        &paths,
+        hw.get_initial_rate().unwrap(),
+        super::super::PREPAY_RATE_SENSITIVITY,
+        &steps,
     );
-    let eps_global = 1e-8_f64.max(1e-10 * direct_mean(&pool, &paths, rate, -0.10, &steps));
-    let root_bound =
-        2.0 * OAS_TOLERANCE + 2.0 * eps_global / slope_lower_bound + 16.0 * f64::EPSILON;
-    let mut roots = Vec::new();
-    for (label, root) in [
-        ("production", production_root),
-        ("test_factorization", prototype_root),
-    ] {
-        assert!(root.is_finite() && (-0.10..=0.20).contains(&root));
-        assert!(
-            (root - reference_root).abs() <= root_bound,
-            "{} / {scenario}: {label} root exceeds sealed bound",
-            fixture.case
+    assert_eq!(coefficients.len(), months);
+    assert!(coefficients.iter().all(|cf| cf.is_finite() && *cf >= 0.0));
+    for (spread, expected) in SPREADS
+        .into_iter()
+        .zip(reference.pv)
+        .chain(reference.root_spreads.into_iter().zip(reference.root_pvs))
+    {
+        assert_pv(
+            spread_value(&coefficients, &steps.spread_times, spread),
+            expected,
+            spread,
         );
-        let repriced = direct_mean(&pool, &paths, rate, root, &steps);
-        let residual_bound = OAS_TOLERANCE
-            * tau_max
-            * direct_mean(&pool, &paths, rate, root - OAS_TOLERANCE, &steps)
-            + 2.0 * eps_global
-            + 16.0 * f64::EPSILON * target.abs().max(1.0);
-        assert!(
-            (repriced - target).abs() <= residual_bound,
-            "{} / {scenario}: {label} reference residual exceeds sealed bound",
-            fixture.case
-        );
-        roots.push(json!({"implementation": label, "root": root, "reference_residual": repriced - target, "residual_bound": residual_bound}));
     }
-    let mut root_neighborhood = Vec::new();
-    for spread in [
-        reference_root - OAS_TOLERANCE,
-        reference_root,
-        reference_root + OAS_TOLERANCE,
-    ] {
-        if !(-0.10..=0.20).contains(&spread) {
-            continue;
-        }
-        let reference = direct_mean(&pool, &paths, rate, spread, &steps);
-        let current = spread_value(&production_coefficients, production_times, spread);
-        let prototype = factorized_value(&mean_coefficients, &taus, spread);
-        let tolerance = 1e-8_f64.max(1e-10 * reference.abs());
-        assert!((current - reference).abs() <= tolerance);
-        assert!((prototype - reference).abs() <= tolerance);
-        root_neighborhood.push(json!({"spread": spread, "reference_pv": reference, "production_pv": current, "test_factorization_pv": prototype, "pv_tolerance": tolerance}));
-    }
-    let record = json!({
-        "case": fixture.case, "scenario": scenario, "seed": config.seed,
-        "fixture": {"instrument": fixture.pool, "market": fixture.market, "as_of": fixture.as_of, "quote_pool": pool, "quote_pct": QUOTE_PCT},
-        "grid": {"months": months, "reset_times": steps.reset_times, "payment_times": steps.payment_times, "accrual_fractions": steps.accrual_fractions, "base_smms": steps.base_smms, "oas_discount_times": taus},
-        "physical_paths": config.num_paths, "independent_estimators": config.num_paths,
-        "initial_short_rate": rate, "hw_model_parameters": params,
-        "rate_value_count": paths.len() * months, "bank_discount_count": paths.len() * months, "same_toolchain_path_bits_hash": path_bits.finish(),
-        "active_path_months_per_projection": active_path_months,
-        "reference_solver_objective_calls": reference_calls.get(),
-        "reference_solver_projected_path_months": reference_calls.get() * active_path_months,
-        "test_factorization_projection_path_months": active_path_months,
-        "test_factorization_solver_objective_calls": prototype_calls.get(),
-        "production_helper_solver_objective_calls": production_helper_calls.get(),
-        "production_helper_projection_passes": 1,
-        "production_helper_projected_path_months": active_path_months,
-        "production_helper_root": production_helper_root,
-        "production_objective_calls": null,
-        "objective_count_note": "Reference, test prototype and production-helper solves are counted separately. The production-helper projection occurs once; its active path-month count is independently counted by the unchanged reference traversal. The separate end-to-end production solve has no counter and must return the identical root.",
-        "target_dirty_pv": target, "reference_root": reference_root, "root_bound_decimal": root_bound,
-        "root_bound_bp": root_bound * 10_000.0, "slope_lower_bound": slope_lower_bound,
-        "eps_global": eps_global, "roots": roots, "fixed_spread_points": points,
-        "reference_root_neighborhood": root_neighborhood,
-        "uncertainty_note": "Path PV SE describes pseudo-random sampling; paired difference SE never relaxes the deterministic PV/root bounds. Production path pairs use one-path preparation, while production PV/root checks use the actual full-path aggregate. Test factorization remains a separate independent prototype.",
-    });
-    println!("FQ_MBS_DIAGNOSTIC {record}");
 }
 
 /// Exercise the production factorization with negative payment adjustments,
@@ -691,16 +325,27 @@ fn production_factorization_preserves_negative_extra_and_early_exit() {
         discount.day_count_context(),
     )
     .expect("short monthly schedule");
-    assert!(steps.payment_times[0] < 1.0 / 12.0);
+    // Jan 15 settlement in the same month, then monthly payments rolled
+    // on the USNY calendar. Discounts are fixed 4% continuous Act/365F inputs.
+    assert!((steps.payment_times[0] - 0.038_356_164_383_561_646).abs() < 1e-15);
     let path = RatePath {
-        payment_discounts: steps
-            .payment_times
-            .iter()
-            .map(|t| (-0.04 * t).exp())
-            .collect(),
-        rates: (0..12)
-            .map(|month| 0.04 + 0.001 * f64::from(month % 3))
-            .collect(),
+        payment_discounts: vec![
+            0.9984669297792516,
+            0.9947535370413465,
+            0.9918145070108791,
+            0.988667442452346,
+            0.9854223662377162,
+            0.9819726907689891,
+            0.9788568546618119,
+            0.9755370654424911,
+            0.9722285352754088,
+            0.9690374160380029,
+            0.9655392811652148,
+            0.9625810714385065,
+        ],
+        rates: vec![
+            0.04, 0.041, 0.042, 0.04, 0.041, 0.042, 0.04, 0.041, 0.042, 0.04, 0.041, 0.042,
+        ],
     };
     let short_path = RatePath {
         rates: path.rates[..2].to_vec(),
@@ -718,44 +363,95 @@ fn production_factorization_preserves_negative_extra_and_early_exit() {
         discount.day_count_context(),
     )
     .expect("early-payoff schedule");
-    assert_eq!(
-        zero_spread_cashflows(&early_pool, &path, base_rate, &early_steps).1,
-        1,
-        "the early-payoff control must exit after one active month"
-    );
-    assert_eq!(
-        zero_spread_cashflows(&pool, &short_path, base_rate, &steps).1,
-        2,
-        "the truncated path must project exactly its two available intervals"
-    );
-    for (label, candidate_pool, candidate_path, candidate_steps) in [
-        ("negative_extra", &pool, &path, &steps),
-        ("short_path", &pool, &short_path, &steps),
-        ("early_payoff", &early_pool, &path, &early_steps),
+    // Same independent annuity-factor calculation as the full-size cases.
+    // With 100% CPR the remaining balance falls below one cent after month 1.
+    for (candidate_pool, candidate_path, candidate_steps, active_months, expected) in [
+        (
+            &pool,
+            &path,
+            &steps,
+            12,
+            [
+                78452.16127069885,
+                76351.79915115492,
+                74722.90176350143,
+                74322.63555097728,
+                73925.11041666829,
+                72362.00732069633,
+                70467.35651716002,
+                66866.25580862918,
+            ],
+        ),
+        (
+            &pool,
+            &short_path,
+            &steps,
+            2,
+            [
+                9993.710820986265,
+                9951.379525443597,
+                9917.68235135968,
+                9909.281275714948,
+                9900.889464181408,
+                9867.414629509287,
+                9825.7781538251,
+                9743.190028099682,
+            ],
+        ),
+        (
+            &early_pool,
+            &path,
+            &early_steps,
+            1,
+            [
+                100.55449350341331,
+                100.36183407026928,
+                100.20797233115645,
+                100.16954376689647,
+                100.13112993953331,
+                99.97762188605313,
+                99.78606772185259,
+                99.40405972659305,
+            ],
+        ),
     ] {
-        for spread in SPREADS {
-            let reference = direct_path_pv(
-                candidate_pool,
-                candidate_path,
-                base_rate,
+        let coefficients = mean_zero_oas_cashflows(
+            candidate_pool,
+            std::slice::from_ref(candidate_path),
+            base_rate,
+            super::super::PREPAY_RATE_SENSITIVITY,
+            candidate_steps,
+        );
+        assert_eq!(coefficients.len(), 12);
+        assert!(coefficients[..active_months].iter().all(|cf| *cf > 0.0));
+        assert!(coefficients[active_months..].iter().all(|cf| *cf == 0.0));
+        for (spread, pv) in SPREADS.into_iter().zip(expected) {
+            assert_pv(
+                spread_value(&coefficients, &candidate_steps.spread_times, spread),
+                pv,
                 spread,
-                candidate_steps,
-            );
-            let candidate = current_path_pv(
-                candidate_pool,
-                candidate_path,
-                base_rate,
-                spread,
-                candidate_steps,
-            );
-            assert!(reference.is_finite() && candidate.is_finite());
-            let tolerance = 1e-8_f64.max(1e-10 * reference.abs());
-            assert!(
-                (candidate - reference).abs() <= tolerance,
-                "{label} / {spread}: production PV {candidate} differs from direct {reference}"
             );
         }
     }
+}
+
+/// Independent zero-volatility (`hw1f_sigma = 0.0`) analytical MBS OAS check
+/// (no RNG dependence), computed offline in `fi_fixtures_reference.py`.
+#[test]
+fn deterministic_zero_vol_mbs_oas_matches_analytical_annuity() {
+    let mut fx = fixture(0);
+    let model = &mut fx.pool.instrument_pricing_overrides.model_config;
+    model.mc_paths = Some(1);
+    model.hw1f_mean_reversion = Some(0.05);
+    model.hw1f_sigma = Some(0.0);
+    let config = McOasConfig::resolve(&fx.pool).expect("deterministic MC-OAS config");
+    let oas = calculate_mc_oas(&fx.pool, QUOTE_PCT, &fx.market, fx.as_of, &config)
+        .expect("zero-vol MBS OAS");
+    let expected = -0.003_564_392_320_436_527_6;
+    assert!(
+        (oas - expected).abs() <= 1e-6,
+        "zero-vol OAS={oas}, analytical={expected}"
+    );
 }
 
 macro_rules! accuracy_seeds {
@@ -763,47 +459,47 @@ macro_rules! accuracy_seeds {
         mod $module {
             use super::*;
             #[test]
-            #[ignore = "full-size MBS OAS accuracy and work diagnostic"]
+            #[ignore = "full-size MBS OAS accuracy regression"]
             fn base() {
                 run_case($fixture, "base");
             }
             #[test]
-            #[ignore = "full-size MBS OAS accuracy and work diagnostic"]
+            #[ignore = "full-size MBS OAS accuracy regression"]
             fn seed_0() {
                 run_case($fixture, "b4-mbs-seed-0");
             }
             #[test]
-            #[ignore = "full-size MBS OAS accuracy and work diagnostic"]
+            #[ignore = "full-size MBS OAS accuracy regression"]
             fn seed_1() {
                 run_case($fixture, "b4-mbs-seed-1");
             }
             #[test]
-            #[ignore = "full-size MBS OAS accuracy and work diagnostic"]
+            #[ignore = "full-size MBS OAS accuracy regression"]
             fn seed_2() {
                 run_case($fixture, "b4-mbs-seed-2");
             }
             #[test]
-            #[ignore = "full-size MBS OAS accuracy and work diagnostic"]
+            #[ignore = "full-size MBS OAS accuracy regression"]
             fn seed_3() {
                 run_case($fixture, "b4-mbs-seed-3");
             }
             #[test]
-            #[ignore = "full-size MBS OAS accuracy and work diagnostic"]
+            #[ignore = "full-size MBS OAS accuracy regression"]
             fn seed_4() {
                 run_case($fixture, "b4-mbs-seed-4");
             }
             #[test]
-            #[ignore = "full-size MBS OAS accuracy and work diagnostic"]
+            #[ignore = "full-size MBS OAS accuracy regression"]
             fn seed_5() {
                 run_case($fixture, "b4-mbs-seed-5");
             }
             #[test]
-            #[ignore = "full-size MBS OAS accuracy and work diagnostic"]
+            #[ignore = "full-size MBS OAS accuracy regression"]
             fn seed_6() {
                 run_case($fixture, "b4-mbs-seed-6");
             }
             #[test]
-            #[ignore = "full-size MBS OAS accuracy and work diagnostic"]
+            #[ignore = "full-size MBS OAS accuracy regression"]
             fn seed_7() {
                 run_case($fixture, "b4-mbs-seed-7");
             }

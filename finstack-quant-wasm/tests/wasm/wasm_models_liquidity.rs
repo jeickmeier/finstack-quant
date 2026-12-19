@@ -61,21 +61,19 @@ fn lvar_bangia_returns_the_python_dict_shape() {
     let lvar = get_f64(&result, "lvar");
     let ratio = get_f64(&result, "lvar_ratio");
     assert!((var - -100_000.0).abs() < 1e-9);
-    assert!(spread_cost >= 0.0);
-    assert!(lvar <= var);
-    assert!((ratio - lvar / var).abs() < 1e-12);
+    // The USD 1m position incurs a 10 bp half-spread cost.
+    assert!((spread_cost - 1_000.0).abs() < 1e-9);
+    assert!((lvar - -101_000.0).abs() < 1e-9);
+    assert!((ratio - 1.01).abs() < 1e-12);
     assert!(as_json(&result).is_object());
 }
 
 #[wasm_bindgen_test]
 fn almgren_chriss_model_preserves_fields_and_price_scaling() {
-    let estimate = |mid: f64| {
-        let model = JsAlmgrenChrissModel::new(
-            JsValue::from(0.0),
-            JsValue::from(1e-5 * mid),
-            JsValue::from(0.5),
-        )
-        .expect("scaled model");
+    let estimate = |mid: f64, eta: f64| {
+        let model =
+            JsAlmgrenChrissModel::new(JsValue::from(0.0), JsValue::from(eta), JsValue::from(0.5))
+                .expect("scaled model");
         let trade = serde_json::json!({
             "quantity": 10_000,
             "horizon_days": 1,
@@ -86,8 +84,10 @@ fn almgren_chriss_model_preserves_fields_and_price_scaling() {
             .estimate_cost(JsValue::from_str(&trade.to_string()))
             .expect("estimate")
     };
-    let unit = estimate(1.0);
-    let priced = estimate(100.0);
+    // One-day square-root impact on 10,000 shares. Both independently
+    // specified price and temporary-impact pairs imply 10 bp.
+    let unit = estimate(1.0, 1e-5);
+    let priced = estimate(100.0, 0.001);
 
     let object = as_json(&priced);
     assert_eq!(object.as_object().expect("impact object").len(), 5);
@@ -101,12 +101,10 @@ fn almgren_chriss_model_preserves_fields_and_price_scaling() {
         assert!(object.get(key).is_some(), "missing key {key}");
     }
 
-    let unit_bp = get_f64(&unit, "cost_bp");
-    let priced_bp = get_f64(&priced, "cost_bp");
-    assert!((priced_bp - unit_bp).abs() < 1e-12 * unit_bp.abs().max(1.0));
-    let unit_cost = get_f64(&unit, "total_cost");
-    let priced_cost = get_f64(&priced, "total_cost");
-    assert!((priced_cost - 100.0 * unit_cost).abs() < 1e-9 * priced_cost.abs().max(1.0));
+    assert!((get_f64(&unit, "cost_bp") - 10.0).abs() < 1e-12);
+    assert!((get_f64(&priced, "cost_bp") - 10.0).abs() < 1e-12);
+    assert!((get_f64(&unit, "total_cost") - 10.0).abs() < 1e-9);
+    assert!((get_f64(&priced, "total_cost") - 1_000.0).abs() < 1e-9);
 }
 
 #[wasm_bindgen_test]

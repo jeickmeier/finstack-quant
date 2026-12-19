@@ -490,7 +490,7 @@ mod tests {
 
         let eur_curve = DiscountCurve::builder("EUR-OIS")
             .base_date(as_of)
-            .knots([(0.0, 1.0), (5.0, (-0.04_f64 * 5.0).exp())])
+            .knots([(0.0, 1.0), (5.0, 0.818_730_753_077_981_8)])
             .day_count(DayCount::Act365F)
             .interp(InterpStyle::MonotoneConvex)
             .extrapolation(ExtrapolationPolicy::Extend)
@@ -585,7 +585,7 @@ mod tests {
 
         let disc = DiscountCurve::builder("USD-OIS")
             .base_date(as_of)
-            .knots([(0.0, 1.0), (5.0, (-0.04_f64 * 5.0).exp())])
+            .knots([(0.0, 1.0), (5.0, 0.818_730_753_077_981_8)])
             .day_count(DayCount::Act365F)
             .interp(InterpStyle::MonotoneConvex)
             .extrapolation(ExtrapolationPolicy::Extend)

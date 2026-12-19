@@ -346,7 +346,7 @@ mod tests {
 
         let model = PreparedHullWhiteModel::prepare(
             HullWhiteCalibrationParams::new(0.03, 0.01).expect("valid HW params"),
-            30,
+            crate::swaption::BermudanSwaptionPricerConfig::DEFAULT_TREE_STEPS,
             &curve,
             as_of,
             ttm,

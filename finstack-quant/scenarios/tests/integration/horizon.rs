@@ -23,6 +23,10 @@ use time::macros::date;
 
 /// Build a simple 2-year fixed-rate bond for testing.
 fn test_bond(base_date: Date) -> Result<Arc<dyn Instrument>> {
+    Ok(Arc::new(fixed_bond(base_date)?))
+}
+
+fn fixed_bond(base_date: Date) -> Result<Bond> {
     let bond = Bond::builder()
         .id("TEST-BOND".into())
         .notional(Money::from((100_i64, Currency::USD)))
@@ -44,10 +48,10 @@ fn test_bond(base_date: Date) -> Result<Arc<dyn Instrument>> {
         .instrument_pricing_overrides(InstrumentPricingOverrides::default())
         .attributes(Attributes::new())
         .build()?;
-    Ok(Arc::new(bond))
+    Ok(bond)
 }
 
-/// Build a market with a flat discount curve.
+/// Build a market with explicit USD discount factors.
 fn test_market(base_date: Date) -> Result<MarketContext> {
     let curve = DiscountCurve::builder("USD-OIS")
         .base_date(base_date)
@@ -59,6 +63,56 @@ fn test_market(base_date: Date) -> Result<MarketContext> {
     Ok(MarketContext::new()
         .insert(curve)
         .expect("insert market curve"))
+}
+
+// Offline Hagan-West discounts for USD 5 and 105 due on the 1Y and 2Y
+// knots. Modified Following moves 15 February to 17 February (day 33).
+// The 50bp shock shifts continuous zeros for the remaining maturity.
+// Allow sub-cent repricing roundoff and floating-point annualization.
+fn check_bond_horizon(
+    result: &HorizonResult,
+    terminal: f64,
+    carry: f64,
+    rates: f64,
+    pnl: f64,
+    total_return: f64,
+    annual: Option<f64>,
+) {
+    assert!((result.initial_value.amount() - 104.65).abs() < 1e-10);
+    assert!((result.terminal_value.amount() - terminal).abs() < 1e-10);
+    let a = &result.attribution;
+    assert!(
+        (a.carry.amount() - carry).abs() < 1e-10,
+        "carry {}",
+        a.carry.amount()
+    );
+    assert!(
+        (a.rates_curves_pnl.amount() - rates).abs() < 1e-10,
+        "rates {}",
+        a.rates_curves_pnl.amount()
+    );
+    for inactive in [
+        a.credit_curves_pnl,
+        a.inflation_curves_pnl,
+        a.correlations_pnl,
+        a.fx_pnl,
+        a.vol_pnl,
+        a.cross_factor_pnl,
+        a.model_params_pnl,
+        a.market_scalars_pnl,
+        a.residual,
+    ] {
+        assert!(inactive.amount().abs() < 1e-10, "{inactive:?}");
+    }
+    assert!((a.total_pnl.amount() - pnl).abs() < 1e-10);
+    assert!((result.total_return() - total_return).abs() < 1e-12);
+    if let Some(target) = annual {
+        assert_eq!(result.horizon_days, Some(33));
+        assert!((result.annualized_return().unwrap() - target).abs() < 1e-11);
+    } else {
+        assert_eq!(result.horizon_days, None);
+        assert_eq!(result.annualized_return(), None);
+    }
 }
 
 #[test]
@@ -77,15 +131,7 @@ fn no_op_scenario_returns_zero_pnl() -> Result<()> {
     };
 
     let result = compute_horizon_return(&instrument, &market, as_of, &scenario, None, None, None)?;
-
-    assert!(
-        result.attribution.total_pnl.amount().abs() < 1e-10,
-        "no-op scenario should produce zero P&L, got {}",
-        result.attribution.total_pnl.amount()
-    );
-    assert!(result.horizon_days.is_none());
-    assert!(result.annualized_return().is_none());
-    assert!((result.total_return()).abs() < 1e-10);
+    check_bond_horizon(&result, 104.65, 0., 0., 0., 0., None);
     Ok(())
 }
 
@@ -109,34 +155,14 @@ fn time_roll_only_has_horizon_days_and_carry() -> Result<()> {
     };
 
     let result = compute_horizon_return(&instrument, &market, as_of, &scenario, None, None, None)?;
-
-    assert!(matches!(result.horizon_days, Some(days) if days > 0));
-    assert!(result.annualized_return().is_some());
-
-    // Carry should be non-zero since the bond accrues over the holding period.
-    let carry = result.attribution.carry.amount();
-    assert!(
-        carry.abs() > 1e-6,
-        "time-roll only: carry should be non-zero, got {carry}"
-    );
-
-    // Factor decomposition should be coherent
-    let a = &result.attribution;
-    let sum_of_factors = a.carry.amount()
-        + a.rates_curves_pnl.amount()
-        + a.credit_curves_pnl.amount()
-        + a.inflation_curves_pnl.amount()
-        + a.correlations_pnl.amount()
-        + a.fx_pnl.amount()
-        + a.vol_pnl.amount()
-        + a.cross_factor_pnl.amount()
-        + a.model_params_pnl.amount()
-        + a.market_scalars_pnl.amount()
-        + a.residual.amount();
-    assert!(
-        (a.total_pnl.amount() - sum_of_factors).abs() < 1e-8,
-        "factors + residual ({sum_of_factors}) should equal total ({})",
-        a.total_pnl.amount()
+    check_bond_horizon(
+        &result,
+        104.81573573342462,
+        0.16573573342461145,
+        0.,
+        0.16573573342461145,
+        0.0015837146051085327,
+        Some(0.017657062037254923),
     );
     Ok(())
 }
@@ -169,37 +195,14 @@ fn combined_time_roll_and_shock() -> Result<()> {
     };
 
     let result = compute_horizon_return(&instrument, &market, as_of, &scenario, None, None, None)?;
-
-    // Horizon present
-    assert!(result.horizon_days.is_some());
-
-    // Both carry and rates should be non-zero
-    assert!(
-        result.attribution.carry.amount().abs() > 1e-6,
-        "combined: carry should be non-zero"
-    );
-    assert!(
-        result.attribution.rates_curves_pnl.amount().abs() > 1e-6,
-        "combined: rates P&L should be non-zero"
-    );
-
-    // Factor decomposition should be coherent: sum of factors + residual = total
-    let a = &result.attribution;
-    let sum_of_factors = a.carry.amount()
-        + a.rates_curves_pnl.amount()
-        + a.credit_curves_pnl.amount()
-        + a.inflation_curves_pnl.amount()
-        + a.correlations_pnl.amount()
-        + a.fx_pnl.amount()
-        + a.vol_pnl.amount()
-        + a.cross_factor_pnl.amount()
-        + a.model_params_pnl.amount()
-        + a.market_scalars_pnl.amount()
-        + a.residual.amount();
-    assert!(
-        (a.total_pnl.amount() - sum_of_factors).abs() < 1e-8,
-        "factors + residual ({sum_of_factors}) should equal total ({})",
-        a.total_pnl.amount()
+    check_bond_horizon(
+        &result,
+        103.84408982080714,
+        0.16573573342461145,
+        -0.9716459126174706,
+        -0.805910179192864,
+        -0.007701005056787946,
+        Some(-0.08195370017622283),
     );
     Ok(())
 }
@@ -225,25 +228,14 @@ fn shock_only_has_no_horizon_and_zero_carry() -> Result<()> {
     };
 
     let result = compute_horizon_return(&instrument, &market, as_of, &scenario, None, None, None)?;
-
-    assert!(result.horizon_days.is_none());
-    assert!(result.annualized_return().is_none());
-
-    assert!(
-        result.attribution.carry.amount().abs() < 1e-10,
-        "shock-only: carry should be zero, got {}",
-        result.attribution.carry.amount()
-    );
-
-    assert!(
-        result.attribution.rates_curves_pnl.amount().abs() > 1e-6,
-        "shock-only: rates P&L should be non-zero"
-    );
-
-    let expected_pct = result.attribution.total_pnl.amount() / result.initial_value.amount();
-    assert!(
-        (result.total_return() - expected_pct).abs() < 1e-12,
-        "total_return() should match manual calculation"
+    check_bond_horizon(
+        &result,
+        103.63303206452366,
+        0.,
+        -1.0169679354763446,
+        -1.0169679354763446,
+        -0.009717801581235919,
+        None,
     );
     Ok(())
 }
@@ -295,20 +287,21 @@ fn synthetic_result(
     initial_amount: f64,
     pnl_currency: Currency,
     pnl_amount: f64,
+    terminal_amount: f64,
     days: i64,
+    horizon: Date,
 ) -> HorizonResult {
     let attribution = PnlAttribution::new(
         Money::new(pnl_amount, pnl_currency).expect("valid money fixture"),
         "TEST",
         date!(2025 - 01 - 15),
-        date!(2025 - 01 - 15) + time::Duration::days(days),
+        horizon,
         AttributionMethod::Parallel,
     );
     HorizonResult {
         attribution,
         initial_value: Money::new(initial_amount, initial_currency).expect("valid money fixture"),
-        terminal_value: Money::new(initial_amount + pnl_amount, initial_currency)
-            .expect("valid money fixture"),
+        terminal_value: Money::new(terminal_amount, initial_currency).expect("valid money fixture"),
         horizon_days: Some(days),
         scenario_report: empty_report(),
     }
@@ -318,7 +311,15 @@ fn synthetic_result(
 /// NaN rather than a silently wrong ratio.
 #[test]
 fn total_return_currency_mismatch_returns_nan() {
-    let result = synthetic_result(Currency::USD, 100.0, Currency::EUR, 10.0, 30);
+    let result = synthetic_result(
+        Currency::USD,
+        100.0,
+        Currency::EUR,
+        10.0,
+        110.0,
+        30,
+        date!(2025 - 02 - 14),
+    );
 
     assert!(result.total_return().is_nan());
     assert!(result.annualized_return().is_none());
@@ -346,7 +347,15 @@ fn total_return_currency_mismatch_returns_nan() {
 #[test]
 fn negative_initial_value_returns_nan_rather_than_inverted_sign() {
     // +$5 of P&L against a -$100 mark.
-    let gain_on_liability = synthetic_result(Currency::USD, -100.0, Currency::USD, 5.0, 30);
+    let gain_on_liability = synthetic_result(
+        Currency::USD,
+        -100.0,
+        Currency::USD,
+        5.0,
+        -95.0,
+        30,
+        date!(2025 - 02 - 14),
+    );
 
     assert!(
         gain_on_liability.total_return().is_nan(),
@@ -366,7 +375,15 @@ fn negative_initial_value_returns_nan_rather_than_inverted_sign() {
 #[test]
 fn zero_initial_value_has_undefined_return_even_with_pnl() {
     for pnl in [0.0, 5.0, -5.0] {
-        let result = synthetic_result(Currency::USD, 0.0, Currency::USD, pnl, 30);
+        let result = synthetic_result(
+            Currency::USD,
+            0.0,
+            Currency::USD,
+            pnl,
+            pnl,
+            30,
+            date!(2025 - 02 - 14),
+        );
         assert!(result.total_return().is_nan());
         assert!(
             result
@@ -379,8 +396,23 @@ fn zero_initial_value_has_undefined_return_even_with_pnl() {
 
 #[test]
 fn summary_reports_the_accessor_values_with_nan_as_none() {
-    let result = synthetic_result(Currency::USD, 100.0, Currency::USD, 5.0, 30);
+    let result = synthetic_result(
+        Currency::USD,
+        100.0,
+        Currency::USD,
+        5.0,
+        105.0,
+        30,
+        date!(2025 - 02 - 14),
+    );
     let summary = result.summary();
+    // 5% over 30 calendar days, annualized on a 365-day basis.
+    assert_eq!(summary.total_return, Some(0.05));
+    assert!((summary.annualized_return.unwrap() - 0.8105192164554333).abs() < 1e-12);
+    assert_eq!(
+        summary.factor_contributions[&AttributionFactor::Carry],
+        Some(0.)
+    );
     assert_eq!(summary.total_return, Some(result.total_return()));
     assert_eq!(summary.annualized_return, result.annualized_return());
     assert_eq!(summary.currency, Currency::USD);
@@ -390,7 +422,16 @@ fn summary_reports_the_accessor_values_with_nan_as_none() {
         Some(result.factor_contribution(&AttributionFactor::Carry))
     );
 
-    let mismatch = synthetic_result(Currency::USD, 100.0, Currency::EUR, 10.0, 30).summary();
+    let mismatch = synthetic_result(
+        Currency::USD,
+        100.0,
+        Currency::EUR,
+        10.0,
+        110.0,
+        30,
+        date!(2025 - 02 - 14),
+    )
+    .summary();
     assert_eq!(mismatch.total_return, None);
     assert_eq!(mismatch.annualized_return, None);
 
@@ -490,19 +531,43 @@ fn named_calendar_adjusts_horizon_past_a_holiday() -> Result<()> {
 /// capital have no compounded annualized return.
 #[test]
 fn annualized_return_total_loss_returns_minus_one() {
-    let total_loss = synthetic_result(Currency::USD, 100.0, Currency::USD, -100.0, 30);
+    let total_loss = synthetic_result(
+        Currency::USD,
+        100.0,
+        Currency::USD,
+        -100.0,
+        0.0,
+        30,
+        date!(2025 - 02 - 14),
+    );
     assert_eq!(total_loss.total_return(), -1.0);
     assert_eq!(total_loss.annualized_return(), Some(-1.0));
 
     // A loss beyond initial capital has a negative accumulation factor
     // and cannot be annualized as a compounded capital return.
-    let blown_up = synthetic_result(Currency::USD, 100.0, Currency::USD, -120.0, 30);
+    let blown_up = synthetic_result(
+        Currency::USD,
+        100.0,
+        Currency::USD,
+        -120.0,
+        -20.0,
+        30,
+        date!(2025 - 02 - 14),
+    );
     assert!(blown_up.annualized_return().is_none());
 }
 
 #[test]
 fn json_view_contains_canonical_returns_and_null_undefined_values() -> serde_json::Result<()> {
-    let result = synthetic_result(Currency::USD, 100.0, Currency::USD, 10.0, 365);
+    let result = synthetic_result(
+        Currency::USD,
+        100.0,
+        Currency::USD,
+        10.0,
+        110.0,
+        365,
+        date!(2026 - 01 - 15),
+    );
     let json = serde_json::to_value(result.report())?;
     assert_eq!(
         json["initial_value"],
@@ -525,16 +590,48 @@ fn json_view_contains_canonical_returns_and_null_undefined_values() -> serde_jso
     assert_eq!(factors["model_parameters"], 0.0);
 
     for result in [
-        synthetic_result(Currency::USD, 0.0, Currency::USD, 10.0, 365),
-        synthetic_result(Currency::USD, -100.0, Currency::USD, 10.0, 365),
-        synthetic_result(Currency::USD, 100.0, Currency::EUR, 10.0, 365),
+        synthetic_result(
+            Currency::USD,
+            0.0,
+            Currency::USD,
+            10.0,
+            10.0,
+            365,
+            date!(2026 - 01 - 15),
+        ),
+        synthetic_result(
+            Currency::USD,
+            -100.0,
+            Currency::USD,
+            10.0,
+            -90.0,
+            365,
+            date!(2026 - 01 - 15),
+        ),
+        synthetic_result(
+            Currency::USD,
+            100.0,
+            Currency::EUR,
+            10.0,
+            110.0,
+            365,
+            date!(2026 - 01 - 15),
+        ),
     ] {
         let json = serde_json::to_value(result.report())?;
         assert!(json["summary"]["total_return"].is_null());
         assert!(json["summary"]["annualized_return"].is_null());
         assert!(json["summary"]["factor_contributions"]["carry"].is_null());
     }
-    let leveraged_loss = synthetic_result(Currency::USD, 100.0, Currency::USD, -220.0, 365);
+    let leveraged_loss = synthetic_result(
+        Currency::USD,
+        100.0,
+        Currency::USD,
+        -220.0,
+        -120.0,
+        365,
+        date!(2026 - 01 - 15),
+    );
     let json = serde_json::to_value(leveraged_loss.report())?;
     assert_eq!(json["summary"]["total_return"], -2.2);
     assert!(json["summary"]["annualized_return"].is_null());
@@ -548,12 +645,54 @@ fn floating_horizon_materializes_crossed_fixing_for_all_methods() -> Result<()> 
 
     let origin = date!(2025 - 01 - 02);
     let horizon = date!(2025 - 01 - 06);
-    for (issue_date, after_release) in [
-        (origin, false),
-        (date!(2025 - 01 - 03), false),
-        (origin, true),
-        (horizon, false),
-        (horizon, true),
+    // Offline ACT/360 simple forwards from 3% continuously compounded
+    // growth, 150 bp spread, quarterly cashflows, ModifiedFollowing payment dates
+    // and Hagan-West USD discounts. Jan 2 issues have a one-day stub
+    // paid Jan 3 using the full 91-day reset. Include the USD 125.31677245
+    // projected or USD 250 published coupon in the return, excluding it
+    // from the closing mark. Jan 6 starts use a 90-day reset on 87 days
+    // of accrual. Allow microdollars for interpolation and rate roundoff.
+    for (issue_date, after_release, fixing, opening, closing, ret) in [
+        (
+            origin,
+            false,
+            Some(0.030114038080667944),
+            994014.0807485278,
+            994440.0648004062,
+            0.0005546207392852498,
+        ),
+        (
+            date!(2025 - 01 - 03),
+            false,
+            Some(0.030112781778135755),
+            993888.7813474961,
+            994440.0648004061,
+            0.0005546731820059403,
+        ),
+        (
+            origin,
+            true,
+            Some(0.075),
+            994138.7466924888,
+            994440.0648004061,
+            0.0005545685748107321,
+        ),
+        (
+            horizon,
+            false,
+            None,
+            993517.5582920077,
+            994068.6358374443,
+            0.0005546731820060824,
+        ),
+        (
+            horizon,
+            true,
+            Some(0.030112781778135755),
+            993517.5582920077,
+            994068.6358374443,
+            0.0005546731820060824,
+        ),
     ] {
         let mut bond = Bond::floating(
             finstack_quant_valuations::instruments::fixed_income::bond::FloatingBondParams {
@@ -607,7 +746,6 @@ fn floating_horizon_materializes_crossed_fixing_for_all_methods() -> Result<()> 
                 )?,
             )?;
         }
-        let expected_opening = instrument.value(&market, origin)?;
         let scenario = ScenarioSpec {
             id: "crossed-reset".into(),
             operations: vec![OperationSpec::TimeRollForward {
@@ -617,29 +755,30 @@ fn floating_horizon_materializes_crossed_fixing_for_all_methods() -> Result<()> 
             }],
             ..Default::default()
         };
-        let mut expected_market = market.clone();
+        let mut fixing_market = market.clone();
         let mut inventory = vec![instrument.clone_box()];
         let mut ctx = ExecutionContext {
-            market: &mut expected_market,
+            market: &mut fixing_market,
             as_of: origin,
             model: None,
             instruments: Some(&mut inventory),
             calendar: None,
         };
         ScenarioEngine::default().apply(&scenario, &mut ctx)?;
-        let expected_value = instrument.value(&expected_market, horizon)?;
-        let closing_fixing = expected_market
-            .get_series("FIXING:USD-SOFR-3M")
-            .ok()
-            .and_then(|s| s.get_value_exact(issue_date).ok());
-        assert_eq!(
-            closing_fixing.is_some(),
-            issue_date < horizon || after_release
-        );
-        if after_release && issue_date == origin {
-            assert_eq!(closing_fixing, Some(0.075));
-        } else if let Some(projected) = closing_fixing {
-            assert!((0.029..0.031).contains(&projected));
+        assert_eq!(ctx.as_of, horizon);
+        match fixing {
+            Some(expected) => {
+                let actual = fixing_market
+                    .get_series("FIXING:USD-SOFR-3M")?
+                    .get_value_exact(issue_date)?;
+                assert!(
+                    (actual - expected).abs() < 1e-12,
+                    "{issue_date}: {actual} vs {expected}"
+                );
+            }
+            None => assert!(matches!(fixing_market.get_series("FIXING:USD-SOFR-3M"),
+                Err(finstack_quant_core::Error::Input(finstack_quant_core::InputError::NotFound { id }))
+                if id == "FIXING:USD-SOFR-3M")),
         }
 
         for method in [
@@ -658,9 +797,23 @@ fn floating_horizon_materializes_crossed_fixing_for_all_methods() -> Result<()> 
                 None,
             )?;
             assert_eq!(result.horizon_days, Some(4), "{method}");
-            assert_eq!(result.initial_value, expected_opening, "{method}");
-            assert_eq!(result.terminal_value, expected_value, "{method}");
-            assert!(result.total_return().is_finite(), "{method}");
+            assert_eq!(result.initial_value.currency(), Currency::USD);
+            assert_eq!(result.terminal_value.currency(), Currency::USD);
+            assert!(
+                (result.initial_value.amount() - opening).abs() < 1e-6,
+                "{method} {issue_date}: opening {:?}",
+                result.initial_value
+            );
+            assert!(
+                (result.terminal_value.amount() - closing).abs() < 1e-6,
+                "{method} {issue_date}: closing {:?}",
+                result.terminal_value
+            );
+            assert!(
+                (result.total_return() - ret).abs() < 1e-12,
+                "{method} {issue_date}: {}",
+                result.total_return()
+            );
             assert!(
                 result
                     .attribution
@@ -687,7 +840,7 @@ fn floating_horizon_materializes_crossed_fixing_for_all_methods() -> Result<()> 
 
 #[derive(Clone)]
 struct CountingEndpoints {
-    attributes: Attributes,
+    bond: Bond,
     origin: Date,
     initial_prices: Arc<std::sync::atomic::AtomicUsize>,
     all_prices: Arc<std::sync::atomic::AtomicUsize>,
@@ -696,27 +849,22 @@ struct CountingEndpoints {
 impl finstack_quant_cashflows::CashflowScheduleSource for CountingEndpoints {
     fn raw_cashflow_schedule(
         &self,
-        _: &MarketContext,
-        _: Date,
+        market: &MarketContext,
+        as_of: Date,
     ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
-        finstack_quant_cashflows::builder::CashFlowSchedule::from_flows(
-            Vec::new(),
-            finstack_quant_cashflows::builder::Notional::par(100.0, Currency::USD)?,
-            DayCount::Act365F,
-            Default::default(),
-        )
+        self.bond.raw_cashflow_schedule(market, as_of)
     }
 }
 
 impl Instrument for CountingEndpoints {
     fn includes_valuation_date_cashflows(&self) -> bool {
-        true
+        self.bond.includes_valuation_date_cashflows()
     }
     fn id(&self) -> &str {
-        "COUNT-ENDPOINTS"
+        self.bond.id()
     }
     fn key(&self) -> finstack_quant_valuations::pricer::InstrumentType {
-        finstack_quant_valuations::pricer::InstrumentType::Bond
+        self.bond.key()
     }
     fn as_any(&self) -> &dyn std::any::Any {
         self
@@ -725,10 +873,10 @@ impl Instrument for CountingEndpoints {
         self
     }
     fn attributes(&self) -> &Attributes {
-        &self.attributes
+        self.bond.attributes()
     }
     fn attributes_mut(&mut self) -> &mut Attributes {
-        &mut self.attributes
+        self.bond.attributes_mut()
     }
     fn clone_box(&self) -> Box<dyn Instrument> {
         Box::new(self.clone())
@@ -739,18 +887,17 @@ impl Instrument for CountingEndpoints {
         as_of: Date,
     ) -> finstack_quant_core::Result<Money> {
         use std::sync::atomic::Ordering;
-        market.get_discount("USD-OIS")?;
         if as_of == self.origin {
             self.initial_prices.fetch_add(1, Ordering::Relaxed);
         }
         self.all_prices.fetch_add(1, Ordering::Relaxed);
-        Money::new(100.0, Currency::USD)
+        self.bond.base_value(market, as_of)
     }
     fn market_dependencies(
         &self,
     ) -> finstack_quant_core::Result<finstack_quant_valuations::instruments::MarketDependencies>
     {
-        Ok(Default::default())
+        self.bond.market_dependencies()
     }
 }
 
@@ -761,7 +908,7 @@ fn horizon_prices_each_endpoint_once() -> Result<()> {
     let initial_prices = Arc::new(AtomicUsize::new(0));
     let all_prices = Arc::new(AtomicUsize::new(0));
     let instrument: Arc<dyn Instrument> = Arc::new(CountingEndpoints {
-        attributes: Attributes::new(),
+        bond: fixed_bond(origin)?,
         origin,
         initial_prices: Arc::clone(&initial_prices),
         all_prices: Arc::clone(&all_prices),
@@ -784,15 +931,63 @@ fn horizon_prices_each_endpoint_once() -> Result<()> {
         None,
         None,
     )?;
-    assert_eq!(result.initial_value, result.terminal_value);
-    // Each endpoint is priced once and the horizon adds no pricing of its
-    // own. The opening endpoint is the only T0 call. At T1 there are three:
-    // the closing endpoint, carry (the opening curves conditioned to T1)
-    // and the rates-family restore (the mock declares nothing, so every
-    // family counts, and only rates has data). Carry and the closing endpoint both price on T1-based
-    // curves, so they cannot be told apart by curve date; the total pins
-    // that no extra endpoint valuation happens.
+    // The observer counts calls and delegates pricing and cashflows to
+    // the standard bond. Condition the USD 5 and 105 cashflows on the
+    // 31-day Hagan-West discount, with rounding error only.
+    assert!((result.initial_value.amount() - 104.65).abs() < 1e-10);
+    assert!((result.terminal_value.amount() - 104.80566039703997).abs() < 1e-10);
+    // One opening endpoint, then the closing endpoint, carry, and rates
+    // restore at T1. Horizon analysis should reuse both endpoint prices.
     assert_eq!(initial_prices.load(Ordering::Relaxed), 1);
     assert_eq!(all_prices.load(Ordering::Relaxed), 4);
     Ok(())
+}
+
+#[test]
+fn annualized_return_preserves_tiny_moves_and_near_wipeout_in_decimal() {
+    // Tiny positive PnL preserves precision rather than collapsing 1 + tr to 1.0.
+    let mut tiny = synthetic_result(
+        Currency::USD,
+        100.0,
+        Currency::USD,
+        0.0,
+        100.0,
+        365,
+        date!(2026 - 01 - 15),
+    );
+    tiny.attribution.total_pnl =
+        Money::from_decimal_str("0.0000000000000001", Currency::USD).expect("decimal pnl");
+    let tiny_ann = tiny.annualized_return().expect("finite tiny return");
+    assert!(
+        (tiny_ann - 1e-18).abs() <= 1e-30,
+        "expected ~1e-18 annualized return, got {tiny_ann}"
+    );
+
+    // Near-wipeout distinguishable in exact Decimal must not falsely report -100%
+    // over 1 year (where binary64 rounds 1e-18 - 1 to -1.0 -> None), and over
+    // 20 years produces the finite positive-ending annualized return ~10^-0.9 - 1.
+    let mut near_wipe = synthetic_result(
+        Currency::USD,
+        1.0,
+        Currency::USD,
+        0.0,
+        1.0,
+        365,
+        date!(2026 - 01 - 15),
+    );
+    near_wipe.initial_value =
+        Money::from_decimal_str("10000000000000000", Currency::USD).expect("decimal iv");
+    near_wipe.attribution.total_pnl =
+        Money::from_decimal_str("-9999999999999999.99", Currency::USD).expect("decimal pnl");
+    assert_eq!(near_wipe.annualized_return(), None);
+
+    near_wipe.horizon_days = Some(7300);
+    let expected = 1e-18_f64.powf(0.05) - 1.0;
+    let near_ann = near_wipe
+        .annualized_return()
+        .expect("20-year annualized near-wipeout is representable");
+    assert!(
+        (near_ann - expected).abs() <= 1e-12,
+        "expected {expected}, got {near_ann}"
+    );
 }

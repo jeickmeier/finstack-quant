@@ -3,6 +3,7 @@
 mod interval;
 mod statistics;
 
+pub(crate) use interval::half_life_interval_with_fit;
 pub use interval::{HalfLifeInterval, HalfLifeSpec, half_life_interval};
 pub use statistics::{
     KpssBound, KpssRegression, KpssSpec, KpssTest, OuFit, VarianceRatio, VarianceRatioTest, kpss,

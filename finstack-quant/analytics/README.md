@@ -5,6 +5,8 @@ Portfolio performance and risk analytics over numeric return series and actual
 all calculations; Python and WASM convert types and expose the same contracts.
 No DataFrame or Polars dependency is required by the Rust crate.
 
+Shared statistical calculation ownership is indexed in [`ARCHITECTURE.md`](../../ARCHITECTURE.md#calculation-index).
+
 ## Entry point
 
 Construct [`Performance`](src/performance/mod.rs) from a
@@ -34,6 +36,8 @@ let perf = Performance::new(&PerformancePanel {
 assert_eq!(perf.get_ticker_names(), &["SPY"]);
 let sharpe = perf.sharpe(0.0).unwrap();
 assert_eq!(sharpe.len(), 1);
+// Nine daily returns, sample standard deviation and 252 sessions.
+assert!((sharpe[0] - 602.4119175227527).abs() < 1e-10);
 ```
 
 Ticker labels must be unique and nonblank. Each column has a contiguous

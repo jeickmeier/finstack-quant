@@ -20,8 +20,7 @@ use pyo3::prelude::*;
 #[pyclass(
     name = "PikMode",
     module = "finstack_quant.valuations.instruments",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone, Copy)]
 pub(crate) struct PyPikMode {
@@ -103,8 +102,7 @@ crate::bindings::macros::wire_methods!(
 #[pyclass(
     name = "PikSchedule",
     module = "finstack_quant.valuations.instruments",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub(crate) struct PyPikSchedule {
@@ -171,8 +169,7 @@ crate::bindings::macros::wire_methods!(
     module = "finstack_quant.valuations.instruments",
     frozen,
     eq,
-    hash,
-    skip_from_py_object
+    hash
 )]
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct PyBarrierCrossing {
@@ -203,8 +200,7 @@ crate::bindings::macros::wire_methods!(
 #[pyclass(
     name = "PathStatistics",
     module = "finstack_quant.valuations.instruments",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub(crate) struct PyPathStatistics {
@@ -241,8 +237,7 @@ crate::bindings::macros::py_getters!(PyPathStatistics("PathStatistics", module =
 #[pyclass(
     name = "MertonMcResult",
     module = "finstack_quant.valuations.instruments",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub(crate) struct PyMertonMcResult {
@@ -312,8 +307,7 @@ crate::bindings::macros::py_getters!(PyMertonMcResult("MertonMcResult", module =
 #[pyclass(
     name = "MertonMcCalibrationSpec",
     module = "finstack_quant.valuations.instruments",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub(crate) struct PyMertonMcCalibrationSpec {
@@ -388,8 +382,7 @@ crate::bindings::macros::py_getters!(PyMertonMcCalibrationSpec("MertonMcCalibrat
 #[pyclass(
     name = "MertonMcConfig",
     module = "finstack_quant.valuations.instruments",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub(crate) struct PyMertonMcConfig {

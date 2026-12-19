@@ -8,58 +8,6 @@ use finstack_quant_core::{Error, Result};
 use super::*;
 
 impl RatesCreditTree {
-    /// Joint movement probabilities from a calibrated node.
-    ///
-    /// # Arguments
-    ///
-    /// * `step` - interval start step in `0..config.steps`
-    /// * `rate_node` - rate-factor node index in `0..=step`
-    /// * `hazard_node` - hazard-factor node index in `0..=step`
-    ///
-    /// # Errors
-    ///
-    /// Returns an error when the tree is uncalibrated or any index is outside
-    /// the calibrated lattice.
-    #[cfg(test)]
-    pub(crate) fn transition_probabilities(
-        &self,
-        step: usize,
-        rate_node: usize,
-        hazard_node: usize,
-    ) -> Result<RatesCreditTransition> {
-        if step >= self.config.steps || rate_node > step || hazard_node > step {
-            return Err(Error::Validation(format!(
-                "rates-credit transition requires step < {} and node indices <= step; \
-                 got step={step}, rate_node={rate_node}, hazard_node={hazard_node}",
-                self.config.steps
-            )));
-        }
-        let dt = self.calibrated_dt()?;
-        let rate = self.rate_at_node(step, rate_node)?;
-        let hazard = self.hazard_at_node(step, hazard_node)?;
-        let p_rate_up = Self::mean_reverting_up_prob(
-            rate,
-            self.rate_ref,
-            self.config.rate_mean_reversion,
-            self.config.rate_vol,
-            dt,
-        );
-        let p_hazard_up = Self::mean_reverting_up_prob(
-            hazard,
-            self.hazard_ref,
-            self.config.hazard_mean_reversion,
-            self.config.hazard_vol,
-            dt,
-        );
-        let (up_up, up_down, down_up, down_down) = self.joint_probabilities(p_rate_up, p_hazard_up);
-        Ok(RatesCreditTransition {
-            up_up,
-            up_down,
-            down_up,
-            down_down,
-        })
-    }
-
     /// Sample one deterministic joint factor path into caller-owned storage,
     /// drawing from a dedicated Philox substream.
     ///
@@ -346,15 +294,9 @@ impl RatesCreditTree {
         let up_up_cutoff = probabilities.up_up;
         let up_down_cutoff = up_up_cutoff + probabilities.up_down;
         let down_up_cutoff = up_down_cutoff + probabilities.down_up;
-        if draw < up_up_cutoff {
-            (true, true)
-        } else if draw < up_down_cutoff {
-            (true, false)
-        } else if draw < down_up_cutoff {
-            (false, true)
-        } else {
-            (false, false)
-        }
+        let both_up = draw < up_up_cutoff;
+        let rate_up = draw < up_down_cutoff;
+        (rate_up, both_up | (!rate_up & (draw < down_up_cutoff)))
     }
 
     /// Couple the two marginal up-probabilities into joint cell probabilities.

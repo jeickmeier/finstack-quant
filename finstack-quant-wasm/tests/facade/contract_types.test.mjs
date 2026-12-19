@@ -544,32 +544,54 @@ test('namespace results match their published result types', () => {
   ]);
 
   // portfolio: attribution results and a Monte Carlo valuation.
+  const brinsonCfg = (start, end) => ({
+    start,
+    end,
+    currency: 'USD',
+    basis: {
+      portfolio_series_id: 'PORT',
+      benchmark_series_id: 'BENCH',
+      return_policy: 'total_return',
+      valuation: 'dirty settlement',
+      fx: 'native USD',
+      fees: 'net of fees',
+    },
+  });
   const sectors = JSON.stringify([
     {
       sector: 'A',
-      portfolio_weight: 0.6,
-      benchmark_weight: 0.4,
+      portfolio_weight: '0.6',
+      benchmark_weight: '0.4',
       portfolio_return: 0.05,
       benchmark_return: 0.06,
     },
     {
       sector: 'B',
-      portfolio_weight: 0.4,
-      benchmark_weight: 0.6,
+      portfolio_weight: '0.4',
+      benchmark_weight: '0.6',
       portfolio_return: 0.01,
       benchmark_return: 0.03,
     },
   ]);
-  declarations.push(['brinson', 'fq.BrinsonPeriodResult', portfolio.brinsonFachler(sectors)]);
+  const brinsonCfg1 = brinsonCfg('2025-01-01', '2025-04-01');
+  const brinsonCfg2 = brinsonCfg('2025-04-01', '2025-07-01');
+  declarations.push([
+    'brinson',
+    'fq.BrinsonPeriodResult',
+    portfolio.brinsonFachler(sectors, brinsonCfg1),
+  ]);
   declarations.push([
     'brinsonLinked',
     'fq.CarinoLinkedAttribution',
-    portfolio.brinsonLinked([JSON.parse(sectors), JSON.parse(sectors)]),
+    portfolio.brinsonLinked([
+      { config: brinsonCfg1, sectors: JSON.parse(sectors) },
+      { config: brinsonCfg2, sectors: JSON.parse(sectors) },
+    ]),
   ]);
   declarations.push([
     'twrr',
     'fq.LinkedReturn',
-    portfolio.twrrLinked(JSON.stringify([0.05, 0.03]), 1.0),
+    portfolio.twrrLinked(JSON.stringify([0.05, 0.03]), ['2024-01-01', '2024-07-01', '2025-01-01']),
   ]);
   const golden = JSON.parse(readFileSync(BARRIER, 'utf8'));
   const barrier = structuredClone(golden.instrument);

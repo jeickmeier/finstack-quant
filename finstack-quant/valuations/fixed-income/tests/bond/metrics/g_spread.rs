@@ -4,7 +4,6 @@ use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::StubKind;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
-use finstack_quant_core::math::interp::InterpStyle;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::Rate;
 use finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides;
@@ -14,14 +13,13 @@ use finstack_quant_valuations_fixed_income::bond::{Bond, CallPut, CallPutSchedul
 use time::macros::date;
 
 fn flat_curve(id: &str, zero_rate: f64) -> DiscountCurve {
-    DiscountCurve::builder(id)
-        .base_date(date!(2025 - 01 - 01))
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .knots([(0.0, 1.0), (10.0, (-zero_rate * 10.0).exp())])
-        .interp(InterpStyle::LogLinear)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .expect("flat curve")
+    DiscountCurve::flat(
+        id,
+        date!(2025 - 01 - 01),
+        zero_rate,
+        finstack_quant_core::dates::DayCount::Act365F,
+    )
+    .expect("flat curve")
 }
 
 /// Five-year 5% semi-annual 30/360 bullet, settling on the valuation date.
@@ -105,31 +103,17 @@ fn the_callable_case_is_measured_to_the_workout_date() {
         &[MetricId::GSpread, MetricId::Ytm, MetricId::Ytw],
     );
     assert!(callable[2] < callable[1], "worst exit is the call");
-    let par_to_workout = callable[2] - callable[0];
-    let two_year_par = flat_par_rate(0.04, 2);
-    assert!((par_to_workout - two_year_par).abs() < 1e-12);
-}
-
-/// Par rate of a semi-annual 30/360 leg of `years` from 2025-01-01 on a flat
-/// continuous zero curve with Act/365F times: `(1 − DF(T)) / Σ 0.5 DF(tᵢ)`.
-fn flat_par_rate(zero_rate: f64, years: i32) -> f64 {
-    let start = date!(2025 - 01 - 01);
-    let df = |date: time::Date| (-zero_rate * (date - start).whole_days() as f64 / 365.0).exp();
-    let mut annuity = 0.0;
-    let mut last = start;
-    for half_year in 1..=(2 * years) {
-        let (year, month) = (
-            2025 + half_year / 2,
-            if half_year % 2 == 0 {
-                time::Month::January
-            } else {
-                time::Month::July
-            },
-        );
-        last = time::Date::from_calendar_date(year, month, 1).expect("date");
-        annuity += 0.5 * df(last);
-    }
-    (1.0 - df(last)) / annuity
+    // Four semiannual coupons through the January 2027 call. The January
+    // 2026 payment rolls one day. The 4% continuous curve implies 4.03993261%
+    // per annum for the government swap to the contractual workout date.
+    assert!(
+        (callable[2] - 0.024004506034512697).abs() < 1e-12,
+        "{callable:?}"
+    );
+    assert!(
+        (callable[0] - (-0.016394820046964156)).abs() < 1e-12,
+        "{callable:?}"
+    );
 }
 
 #[test]
@@ -142,14 +126,17 @@ fn a_curve_50bp_lower_widens_the_spread_by_its_par_rate_difference() {
         .expect("insert market curve")
         .insert(flat_curve("UST", 0.035))
         .expect("insert market curve");
-    let values = metrics(
-        &named(bullet(), "UST"),
-        &market,
-        &[MetricId::GSpread, MetricId::ISpread],
+    let mut bond = named(bullet(), "UST");
+    bond.instrument_pricing_overrides = bond.instrument_pricing_overrides.with_quoted_ytm(0.05);
+    let values = metrics(&bond, &market, &[MetricId::GSpread, MetricId::ISpread]);
+    assert!(
+        (values[0] - 0.014675531778536803).abs() < 1e-12,
+        "{values:?}"
     );
-    let widening = values[0] - values[1];
-    assert!((widening - (flat_par_rate(0.04, 5) - flat_par_rate(0.035, 5))).abs() < 1e-12);
-    assert!((widening - 0.005_096_519_727).abs() < 1e-11, "{widening}");
+    assert!(
+        (values[1] - 0.009579012051496437).abs() < 1e-12,
+        "{values:?}"
+    );
 }
 
 #[test]

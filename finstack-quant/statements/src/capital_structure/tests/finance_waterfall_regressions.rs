@@ -1,13 +1,15 @@
 //! Regression coverage for priority allocation, paid-cash ECF and liabilities.
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
-use crate::capital_structure::waterfall::execute_waterfall_same_period;
+use crate::capital_structure::waterfall::{
+    WaterfallRuntimeMeta, execute_waterfall, march_claim, q1_2025, run_waterfall,
+};
 use finstack_quant_cashflows::builder::{CashFlowMeta, CashFlowSchedule, Notional};
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::{
     cashflow::CashFlowParams,
     currency::Currency,
-    dates::{Date, DayCount, Period, PeriodId, PeriodKind},
+    dates::{DayCount, Period, build_periods},
     money::Money,
 };
 use finstack_quant_statements::capital_structure::{
@@ -19,31 +21,27 @@ use indexmap::IndexMap;
 use std::sync::Arc;
 use time::macros::date;
 
-fn quarter() -> PeriodId {
-    PeriodId::quarter(2025, 1).expect("valid period")
-}
-
 fn usd(amount: i64) -> Money {
     Money::from((amount, Currency::USD))
 }
 
 fn context(values: &[(&str, f64)]) -> EvaluationContext {
-    context_for(quarter(), values)
+    context_for(&q1_2025(), values)
 }
 
-fn context_for(period: PeriodId, values: &[(&str, f64)]) -> EvaluationContext {
+fn context_for(period: &Period, values: &[(&str, f64)]) -> EvaluationContext {
     let columns = values
         .iter()
         .enumerate()
         .map(|(index, (name, _))| (NodeId::new(*name), index))
         .collect();
     let mut context = EvaluationContext::new(
-        period,
+        period.id,
         &finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            Vec::new(),
+            vec![period.clone()],
         )
-        .expect("empty plan"),
+        .expect("dated period"),
         Arc::new(columns),
         Arc::new(IndexMap::new()),
     );
@@ -53,13 +51,27 @@ fn context_for(period: PeriodId, values: &[(&str, f64)]) -> EvaluationContext {
     context
 }
 
-fn dated_period(start: Date, end: Date) -> Period {
-    Period {
-        id: PeriodId::from_date(start, PeriodKind::Daily, None).expect("daily period"),
-        start,
-        end,
-        is_actual: false,
+// 2025 daily observations for March 28, March 31 and April 1–3
+// have Gregorian ordinals 87, 90 and 91–93.
+fn reporting_period(range: &str) -> Period {
+    let mut periods = build_periods(range, None)
+        .expect("valid Gregorian dates")
+        .into_periods();
+    assert_eq!(periods.len(), 1);
+    periods.remove(0)
+}
+
+fn interest_only_q1(
+    ids: &[&str],
+    balance: i64,
+) -> (CapitalStructureState, IndexMap<String, CashflowBreakdown>) {
+    let (mut state, flows) = loans(ids, balance);
+    for id in ids {
+        state
+            .set_period_principal_flows(*id, &q1_2025(), Vec::new())
+            .expect("no principal due");
     }
+    (state, flows)
 }
 
 fn loans(
@@ -70,10 +82,9 @@ fn loans(
     let mut flows = IndexMap::new();
     for id in ids {
         state.opening_balances.insert((*id).into(), usd(balance));
-        flows.insert(
-            (*id).into(),
-            CashflowBreakdown::with_currency(Currency::USD),
-        );
+        let mut flow = CashflowBreakdown::with_currency(Currency::USD);
+        flow.debt_balance = usd(balance);
+        flows.insert((*id).into(), flow);
     }
     (state, flows)
 }
@@ -128,21 +139,23 @@ fn payment_classes() -> Vec<PaymentClassSpec> {
 
 #[test]
 fn prepayment_rungs_follow_configured_order_and_class_rank() {
-    for (first, second, target, paid_id) in [
+    for (first, second, target, senior_paid, junior_paid) in [
         (
             PaymentPriority::MandatoryPrepayment,
             PaymentPriority::Sweep,
             "senior",
-            "senior",
+            100.0,
+            0.0,
         ),
         (
             PaymentPriority::Sweep,
             PaymentPriority::MandatoryPrepayment,
             "junior",
-            "junior",
+            0.0,
+            100.0,
         ),
     ] {
-        let (mut state, flows) = loans(&["senior", "junior"], 100);
+        let (mut state, flows) = interest_only_q1(&["senior", "junior"], 100);
         let spec = WaterfallSpec {
             priority_of_payments: vec![
                 PaymentPriority::Fees,
@@ -160,7 +173,7 @@ fn prepayment_rungs_follow_configured_order_and_class_rank() {
             payment_classes: payment_classes(),
             ..Default::default()
         };
-        let result = execute_waterfall_same_period(
+        let result = run_waterfall(
             &context(&[("cash", 100.0), ("ebitda", 100.0), ("mandatory", 100.0)]),
             &spec,
             &mut state,
@@ -168,10 +181,14 @@ fn prepayment_rungs_follow_configured_order_and_class_rank() {
         )
         .expect("ordered waterfall");
 
-        for id in ["senior", "junior"] {
-            let expected = if id == paid_id { 100.0 } else { 0.0 };
-            assert_eq!(result.flows[id].principal_payment.amount(), expected);
-        }
+        assert_eq!(
+            result.flows["senior"].principal_payment.amount(),
+            senior_paid
+        );
+        assert_eq!(
+            result.flows["junior"].principal_payment.amount(),
+            junior_paid
+        );
         assert_eq!(result.equity_distribution.expect("residual").amount(), 0.0);
     }
 }
@@ -184,6 +201,13 @@ fn prepayment_rungs_follow_configured_order_and_class_rank() {
 fn a_sweep_ahead_of_amortization_cannot_prepay_scheduled_principal() {
     let (mut state, mut flows) = loans(&["senior", "junior"], 100);
     flows.get_mut("senior").expect("senior").principal_payment = usd(100);
+    flows.get_mut("senior").expect("senior").debt_balance = usd(0);
+    state
+        .set_period_principal_flows("senior", &q1_2025(), vec![march_claim(100)])
+        .expect("Q1 claim");
+    state
+        .set_period_principal_flows("junior", &q1_2025(), Vec::new())
+        .expect("no junior claim");
     let spec = WaterfallSpec {
         priority_of_payments: vec![
             PaymentPriority::Fees,
@@ -196,7 +220,7 @@ fn a_sweep_ahead_of_amortization_cannot_prepay_scheduled_principal() {
         payment_classes: payment_classes(),
         ..Default::default()
     };
-    let result = execute_waterfall_same_period(
+    let result = run_waterfall(
         &context(&[("cash", 100.0), ("ebitda", 100.0)]),
         &spec,
         &mut state,
@@ -225,6 +249,10 @@ fn ecf_deducts_cash_interest_fees_and_scheduled_arrears_actually_paid() {
     loan.interest_expense_cash = usd(10);
     loan.fees = usd(5);
     loan.principal_payment = usd(10);
+    loan.debt_balance = usd(990);
+    state
+        .set_period_principal_flows("loan", &q1_2025(), vec![march_claim(10)])
+        .expect("Q1 claim");
     state.interest_shortfall.insert("loan".into(), usd(90));
     state.fee_shortfall.insert("loan".into(), usd(15));
     state.principal_shortfall.insert(
@@ -236,7 +264,7 @@ fn ecf_deducts_cash_interest_fees_and_scheduled_arrears_actually_paid() {
         )],
     );
     let spec = waterfall_with_sweep(0.5);
-    let result = execute_waterfall_same_period(
+    let result = run_waterfall(
         &context(&[("cash", 300.0), ("ebitda", 300.0)]),
         &spec,
         &mut state,
@@ -258,7 +286,7 @@ fn ecf_deducts_cash_interest_fees_and_scheduled_arrears_actually_paid() {
 
 #[test]
 fn ecf_does_not_reserve_cash_for_a_later_interest_priority() {
-    let (mut state, mut flows) = loans(&["loan"], 1_000);
+    let (mut state, mut flows) = interest_only_q1(&["loan"], 1_000);
     flows.get_mut("loan").expect("loan").interest_expense_cash = usd(100);
     let spec = WaterfallSpec {
         priority_of_payments: vec![
@@ -271,7 +299,7 @@ fn ecf_does_not_reserve_cash_for_a_later_interest_priority() {
         ecf_sweep: Some(sweep(0.5, None)),
         ..Default::default()
     };
-    let result = execute_waterfall_same_period(
+    let result = run_waterfall(
         &context(&[("cash", 200.0), ("ebitda", 200.0)]),
         &spec,
         &mut state,
@@ -285,10 +313,10 @@ fn ecf_does_not_reserve_cash_for_a_later_interest_priority() {
 
 #[test]
 fn full_principal_repayment_preserves_earned_unpaid_interest() {
-    let (mut state, mut flows) = loans(&["loan"], 1_000);
+    let (mut state, mut flows) = interest_only_q1(&["loan"], 1_000);
     flows.get_mut("loan").expect("loan").accrued_interest = usd(25);
     let spec = waterfall_with_sweep(1.0);
-    let result = execute_waterfall_same_period(
+    let result = run_waterfall(
         &context(&[("cash", 1_000.0), ("ebitda", 1_000.0)]),
         &spec,
         &mut state,
@@ -309,7 +337,7 @@ fn full_principal_repayment_preserves_earned_unpaid_interest() {
 #[test]
 fn a_pik_request_leaves_the_current_coupon_and_its_arrears_in_cash() {
     for due_coupon in [0, 50] {
-        let (mut state, mut flows) = loans(&["loan"], 1_000);
+        let (mut state, mut flows) = interest_only_q1(&["loan"], 1_000);
         let loan = flows.get_mut("loan").expect("loan");
         loan.accrued_interest = usd(25);
         loan.interest_expense_cash = usd(due_coupon);
@@ -327,9 +355,8 @@ fn a_pik_request_leaves_the_current_coupon_and_its_arrears_in_cash() {
             }),
             ..Default::default()
         };
-        let result =
-            execute_waterfall_same_period(&context(&[("cash", 0.0)]), &spec, &mut state, &flows)
-                .expect("waterfall with a PIK request");
+        let result = run_waterfall(&context(&[("cash", 0.0)]), &spec, &mut state, &flows)
+            .expect("waterfall with a PIK request");
         let loan = &result.flows["loan"];
         assert_eq!(loan.debt_balance, usd(1_000));
         assert_eq!(loan.interest_expense_pik.amount(), 0.0);
@@ -350,6 +377,15 @@ fn shortfall_categories_cannot_collide_with_instrument_ids() {
         let a = flows.get_mut("A").expect("A");
         a.fees = usd(10);
         a.principal_payment = usd(30);
+        a.debt_balance = usd(970);
+        state
+            .set_period_principal_flows("A", &q1_2025(), vec![march_claim(30)])
+            .expect("Q1 claim");
+        for id in ["fees::A", "principal::A"] {
+            state
+                .set_period_principal_flows(id, &q1_2025(), Vec::new())
+                .expect("interest only");
+        }
         flows
             .get_mut("fees::A")
             .expect("namespaced id")
@@ -358,7 +394,7 @@ fn shortfall_categories_cannot_collide_with_instrument_ids() {
             .get_mut("principal::A")
             .expect("namespaced id")
             .interest_expense_cash = usd(40);
-        let result = execute_waterfall_same_period(
+        let result = run_waterfall(
             &context(&[("cash", 0.0)]),
             &WaterfallSpec::default(),
             &mut state,
@@ -367,13 +403,7 @@ fn shortfall_categories_cannot_collide_with_instrument_ids() {
         .expect("unrestricted instrument ids");
 
         assert_eq!(state.fee_shortfall["A"].amount(), 10.0);
-        assert_eq!(
-            state.principal_shortfall["A"]
-                .iter()
-                .map(|claim| claim.amount.amount())
-                .sum::<f64>(),
-            30.0
-        );
+        assert_eq!(state.principal_shortfall["A"], [march_claim(30)]);
         assert_eq!(state.interest_shortfall["fees::A"].amount(), 20.0);
         assert_eq!(state.interest_shortfall["principal::A"].amount(), 40.0);
         let arrears = |id: &str| result.flows[id].interest_arrears.map(|a| a.amount());
@@ -386,13 +416,13 @@ fn shortfall_categories_cannot_collide_with_instrument_ids() {
 #[test]
 fn delayed_principal_settlement_does_not_reduce_economic_balance_twice() {
     let (mut state, mut flows) = loans(&["loan"], 100);
-    let economic_period = dated_period(date!(2025 - 03 - 31), date!(2025 - 04 - 01));
+    let economic_period = reporting_period("2025D090..2025D090");
     flows.get_mut("loan").expect("loan").debt_balance = usd(90);
     state
         .set_period_principal_flows("loan", &economic_period, Vec::new())
         .expect("economic movement without cash");
-    let first = execute_waterfall_same_period(
-        &context_for(economic_period.id, &[("cash", 0.0)]),
+    let first = run_waterfall(
+        &context_for(&economic_period, &[("cash", 0.0)]),
         &WaterfallSpec::default(),
         &mut state,
         &flows,
@@ -402,7 +432,7 @@ fn delayed_principal_settlement_does_not_reduce_economic_balance_twice() {
     assert_eq!(first.flows["loan"].principal_payment.amount(), 0.0);
 
     state.advance_period();
-    let cash_period = dated_period(date!(2025 - 04 - 01), date!(2025 - 04 - 02));
+    let cash_period = reporting_period("2025D091..2025D091");
     flows.get_mut("loan").expect("loan").principal_payment = usd(10);
     state
         .set_period_principal_flows(
@@ -415,8 +445,8 @@ fn delayed_principal_settlement_does_not_reduce_economic_balance_twice() {
             )],
         )
         .expect("delayed cash claim");
-    let second = execute_waterfall_same_period(
-        &context_for(cash_period.id, &[("cash", 10.0)]),
+    let second = run_waterfall(
+        &context_for(&cash_period, &[("cash", 10.0)]),
         &WaterfallSpec::default(),
         &mut state,
         &flows,
@@ -429,7 +459,7 @@ fn delayed_principal_settlement_does_not_reduce_economic_balance_twice() {
 #[test]
 fn delayed_settlement_remains_payable_after_economic_principal_is_swept() {
     let (mut state, mut flows) = loans(&["loan"], 90);
-    let period = dated_period(date!(2025 - 04 - 01), date!(2025 - 04 - 02));
+    let period = reporting_period("2025D091..2025D091");
     let loan = flows.get_mut("loan").expect("loan");
     loan.debt_balance = usd(90);
     loan.principal_payment = usd(10);
@@ -455,8 +485,8 @@ fn delayed_settlement_remains_payable_after_economic_principal_is_swept() {
         ecf_sweep: Some(sweep(1.0, None)),
         ..Default::default()
     };
-    let result = execute_waterfall_same_period(
-        &context_for(period.id, &[("cash", 100.0), ("ebitda", 100.0)]),
+    let result = run_waterfall(
+        &context_for(&period, &[("cash", 100.0), ("ebitda", 100.0)]),
         &spec,
         &mut state,
         &flows,
@@ -471,7 +501,7 @@ fn delayed_settlement_remains_payable_after_economic_principal_is_swept() {
 #[test]
 fn early_unpaid_principal_is_carried_without_creating_debt_before_its_economic_date() {
     let (mut state, mut flows) = loans(&["loan"], 100);
-    let cash_period = dated_period(date!(2025 - 03 - 28), date!(2025 - 04 - 01));
+    let cash_period = reporting_period("2025D087..2025D087");
     let loan = flows.get_mut("loan").expect("loan");
     loan.debt_balance = usd(100);
     loan.principal_payment = usd(10);
@@ -486,8 +516,8 @@ fn early_unpaid_principal_is_carried_without_creating_debt_before_its_economic_d
             )],
         )
         .expect("early cash claim");
-    let first = execute_waterfall_same_period(
-        &context_for(cash_period.id, &[("cash", 0.0)]),
+    let first = run_waterfall(
+        &context_for(&cash_period, &[("cash", 0.0)]),
         &WaterfallSpec::default(),
         &mut state,
         &flows,
@@ -497,15 +527,15 @@ fn early_unpaid_principal_is_carried_without_creating_debt_before_its_economic_d
     assert_eq!(state.principal_shortfall["loan"][0].amount, usd(10));
 
     state.advance_period();
-    let economic_period = dated_period(date!(2025 - 04 - 01), date!(2025 - 04 - 03));
+    let economic_period = reporting_period("2025D092..2025D092");
     let loan = flows.get_mut("loan").expect("loan");
     loan.debt_balance = usd(90);
     loan.principal_payment = usd(0);
     state
         .set_period_principal_flows("loan", &economic_period, Vec::new())
         .expect("economic date of carried claim");
-    let second = execute_waterfall_same_period(
-        &context_for(economic_period.id, &[("cash", 10.0)]),
+    let second = run_waterfall(
+        &context_for(&economic_period, &[("cash", 10.0)]),
         &WaterfallSpec::default(),
         &mut state,
         &flows,
@@ -519,13 +549,13 @@ fn early_unpaid_principal_is_carried_without_creating_debt_before_its_economic_d
 #[test]
 fn contractual_pik_follows_its_economic_date_without_double_capitalization() {
     let (mut state, mut flows) = loans(&["loan"], 100);
-    let economic_period = dated_period(date!(2025 - 03 - 31), date!(2025 - 04 - 01));
+    let economic_period = reporting_period("2025D090..2025D090");
     flows.get_mut("loan").expect("loan").debt_balance = usd(110);
     state
         .set_period_principal_flows("loan", &economic_period, Vec::new())
         .expect("PIK economic date");
-    let first = execute_waterfall_same_period(
-        &context_for(economic_period.id, &[("cash", 0.0)]),
+    let first = run_waterfall(
+        &context_for(&economic_period, &[("cash", 0.0)]),
         &WaterfallSpec::default(),
         &mut state,
         &flows,
@@ -534,13 +564,13 @@ fn contractual_pik_follows_its_economic_date_without_double_capitalization() {
     assert_eq!(first.flows["loan"].debt_balance.amount(), 110.0);
 
     state.advance_period();
-    let payment_period = dated_period(date!(2025 - 04 - 01), date!(2025 - 04 - 02));
+    let payment_period = reporting_period("2025D091..2025D091");
     flows.get_mut("loan").expect("loan").interest_expense_pik = usd(10);
     state
         .set_period_principal_flows("loan", &payment_period, Vec::new())
         .expect("later PIK reporting date");
-    let second = execute_waterfall_same_period(
-        &context_for(payment_period.id, &[("cash", 0.0)]),
+    let second = run_waterfall(
+        &context_for(&payment_period, &[("cash", 0.0)]),
         &WaterfallSpec::default(),
         &mut state,
         &flows,
@@ -552,9 +582,9 @@ fn contractual_pik_follows_its_economic_date_without_double_capitalization() {
 
 #[test]
 fn advance_principal_cannot_be_repaid_again_before_its_economic_date() {
-    for initial_cash in [5, 10] {
+    for (initial_cash, later_payment) in [(5, 95), (10, 90)] {
         let (mut state, mut flows) = loans(&["loan"], 100);
-        let first_period = dated_period(date!(2025 - 03 - 28), date!(2025 - 04 - 01));
+        let first_period = reporting_period("2025D087..2025D087");
         let loan = flows.get_mut("loan").expect("loan");
         loan.debt_balance = usd(100);
         loan.principal_payment = usd(10);
@@ -569,8 +599,8 @@ fn advance_principal_cannot_be_repaid_again_before_its_economic_date() {
                 )],
             )
             .expect("advance settlement");
-        let first = execute_waterfall_same_period(
-            &context_for(first_period.id, &[("cash", initial_cash as f64)]),
+        let first = run_waterfall(
+            &context_for(&first_period, &[("cash", initial_cash as f64)]),
             &WaterfallSpec::default(),
             &mut state,
             &flows,
@@ -580,23 +610,20 @@ fn advance_principal_cannot_be_repaid_again_before_its_economic_date() {
         assert_eq!(first.flows["loan"].principal_payment, usd(initial_cash));
 
         state.advance_period();
-        let middle_period = dated_period(date!(2025 - 04 - 01), date!(2025 - 04 - 02));
+        let middle_period = reporting_period("2025D091..2025D091");
         flows.get_mut("loan").expect("loan").principal_payment = usd(0);
         state
             .set_period_principal_flows("loan", &middle_period, Vec::new())
             .expect("economic date still in the future");
         let spec = waterfall_with_sweep(1.0);
-        let middle = execute_waterfall_same_period(
-            &context_for(middle_period.id, &[("cash", 100.0), ("ebitda", 100.0)]),
+        let middle = run_waterfall(
+            &context_for(&middle_period, &[("cash", 100.0), ("ebitda", 100.0)]),
             &spec,
             &mut state,
             &flows,
         )
         .expect("sweep only principal not already settled in cash");
-        assert_eq!(
-            middle.flows["loan"].principal_payment,
-            usd(100 - initial_cash)
-        );
+        assert_eq!(middle.flows["loan"].principal_payment, usd(later_payment));
         assert_eq!(middle.flows["loan"].debt_balance.amount(), 10.0);
         assert_eq!(
             middle.equity_distribution.expect("residual"),
@@ -605,13 +632,13 @@ fn advance_principal_cannot_be_repaid_again_before_its_economic_date() {
         assert!(state.principal_shortfall.is_empty());
 
         state.advance_period();
-        let final_period = dated_period(date!(2025 - 04 - 02), date!(2025 - 04 - 03));
+        let final_period = reporting_period("2025D092..2025D092");
         flows.get_mut("loan").expect("loan").debt_balance = usd(0);
         state
             .set_period_principal_flows("loan", &final_period, Vec::new())
             .expect("economic date of already settled principal");
-        let last = execute_waterfall_same_period(
-            &context_for(final_period.id, &[("cash", 100.0), ("ebitda", 100.0)]),
+        let last = run_waterfall(
+            &context_for(&final_period, &[("cash", 100.0), ("ebitda", 100.0)]),
             &spec,
             &mut state,
             &flows,
@@ -625,7 +652,9 @@ fn advance_principal_cannot_be_repaid_again_before_its_economic_date() {
 
 #[test]
 fn residual_rebuild_reserves_due_principal_ahead_of_future_installments() {
-    for (initial_cash, sweep_first) in [(100, false), (75, true)] {
+    for (initial_cash, sweep_first, ebitda, later_payment) in
+        [(100, false, 100.0, 0), (75, true, 50.0, 25)]
+    {
         let (mut state, mut flows) = loans(&["loan"], 100);
         let schedule = CashFlowSchedule::from_flows(
             vec![
@@ -667,7 +696,7 @@ fn residual_rebuild_reserves_due_principal_ahead_of_future_installments() {
         )
         .expect("valid schedule fixture");
         state.residual_schedules.insert("loan".into(), schedule);
-        let first_period = dated_period(date!(2025 - 03 - 31), date!(2025 - 04 - 01));
+        let first_period = reporting_period("2025D090..2025D090");
         let loan = flows.get_mut("loan").expect("loan");
         loan.debt_balance = usd(100);
         loan.principal_payment = usd(50);
@@ -692,10 +721,10 @@ fn residual_rebuild_reserves_due_principal_ahead_of_future_installments() {
                 PaymentPriority::Equity,
             ];
         }
-        let ebitda = if sweep_first { 50.0 } else { 100.0 };
-        let first = execute_waterfall_same_period(
+
+        let first = run_waterfall(
             &context_for(
-                first_period.id,
+                &first_period,
                 &[("cash", initial_cash as f64), ("ebitda", ebitda)],
             ),
             &spec,
@@ -710,15 +739,15 @@ fn residual_rebuild_reserves_due_principal_ahead_of_future_installments() {
         let balance_before_advance = usd(50);
 
         state.advance_period();
-        let middle_period = dated_period(date!(2025 - 04 - 02), date!(2025 - 04 - 03));
+        let middle_period = reporting_period("2025D092..2025D092");
         let loan = flows.get_mut("loan").expect("loan");
         loan.debt_balance = balance_before_advance;
         loan.principal_payment = usd(0);
         state
             .set_period_principal_flows("loan", &middle_period, Vec::new())
             .expect("no cash due before the retained advance date");
-        let middle = execute_waterfall_same_period(
-            &context_for(middle_period.id, &[("cash", 0.0)]),
+        let middle = run_waterfall(
+            &context_for(&middle_period, &[("cash", 0.0)]),
             &WaterfallSpec::default(),
             &mut state,
             &flows,
@@ -731,23 +760,20 @@ fn residual_rebuild_reserves_due_principal_ahead_of_future_installments() {
         }
 
         state.advance_period();
-        let last_period = dated_period(date!(2025 - 04 - 03), date!(2025 - 04 - 04));
+        let last_period = reporting_period("2025D093..2025D093");
         flows.get_mut("loan").expect("loan").debt_balance = usd(0);
         state
             .set_period_principal_flows("loan", &last_period, Vec::new())
             .expect("protected installment becomes economically effective");
-        let last = execute_waterfall_same_period(
-            &context_for(last_period.id, &[("cash", 25.0)]),
+        let last = run_waterfall(
+            &context_for(&last_period, &[("cash", 25.0)]),
             &WaterfallSpec::default(),
             &mut state,
             &flows,
         )
         .expect("settle any carried arrears without duplicating principal");
         assert_eq!(last.flows["loan"].debt_balance.amount(), 0.0);
-        assert_eq!(
-            last.flows["loan"].principal_payment,
-            usd(100 - initial_cash)
-        );
+        assert_eq!(last.flows["loan"].principal_payment, usd(later_payment));
         assert!(state.principal_shortfall.is_empty());
         assert!(state.principal_advance_payments.is_empty());
     }
@@ -775,7 +801,7 @@ fn amortize_then_sweep() -> WaterfallSpec {
 #[test]
 fn a_reduction_takes_effect_on_its_date_and_missed_cash_is_arrears() {
     let (mut state, mut flows) = loans(&["loan"], 80);
-    let april = dated_period(date!(2025 - 04 - 01), date!(2025 - 05 - 01));
+    let april = reporting_period("2025M04..2025M04");
     let loan = flows.get_mut("loan").expect("loan");
     loan.debt_balance = usd(80);
     loan.principal_payment = usd(20);
@@ -786,8 +812,8 @@ fn a_reduction_takes_effect_on_its_date_and_missed_cash_is_arrears() {
         .expect("claim due in April");
 
     // April has 5 of cash: a partial payment on the due date.
-    let paid = execute_waterfall_same_period(
-        &context_for(april.id, &[("cash", 5.0)]),
+    let paid = run_waterfall(
+        &context_for(&april, &[("cash", 5.0)]),
         &WaterfallSpec::default(),
         &mut state,
         &flows,
@@ -807,14 +833,14 @@ fn a_reduction_takes_effect_on_its_date_and_missed_cash_is_arrears() {
     // May pays the arrears late. The claim keeps its identity and dates, and
     // settling it does not reduce the 80 again.
     state.advance_period();
-    let may = dated_period(date!(2025 - 05 - 01), date!(2025 - 06 - 01));
+    let may = reporting_period("2025M05..2025M05");
     let loan = flows.get_mut("loan").expect("loan");
     loan.principal_payment = usd(0);
     state
         .set_period_principal_flows("loan", &may, Vec::new())
         .expect("nothing new due");
-    let settled = execute_waterfall_same_period(
-        &context_for(may.id, &[("cash", 100.0)]),
+    let settled = run_waterfall(
+        &context_for(&may, &[("cash", 100.0)]),
         &WaterfallSpec::default(),
         &mut state,
         &flows,
@@ -837,7 +863,7 @@ fn a_reduction_takes_effect_on_its_date_and_missed_cash_is_arrears() {
 #[test]
 fn principal_paid_ahead_is_reserved_until_its_effective_date() {
     let (mut state, mut flows) = loans(&["loan"], 100);
-    let march = dated_period(date!(2025 - 03 - 01), date!(2025 - 04 - 01));
+    let march = reporting_period("2025M03..2025M03");
     let loan = flows.get_mut("loan").expect("loan");
     loan.debt_balance = usd(100);
     loan.principal_payment = usd(10);
@@ -852,8 +878,8 @@ fn principal_paid_ahead_is_reserved_until_its_effective_date() {
             )],
         )
         .expect("early cash claim");
-    let first = execute_waterfall_same_period(
-        &context_for(march.id, &[("cash", 500.0), ("ebitda", 500.0)]),
+    let first = run_waterfall(
+        &context_for(&march, &[("cash", 500.0), ("ebitda", 500.0)]),
         &amortize_then_sweep(),
         &mut state,
         &flows,
@@ -870,15 +896,15 @@ fn principal_paid_ahead_is_reserved_until_its_effective_date() {
     // On 10 April the reduction takes effect: the schedule closes at zero
     // and the reserve is released without any further cash.
     state.advance_period();
-    let april = dated_period(date!(2025 - 04 - 01), date!(2025 - 05 - 01));
+    let april = reporting_period("2025M04..2025M04");
     let loan = flows.get_mut("loan").expect("loan");
     loan.debt_balance = usd(0);
     loan.principal_payment = usd(0);
     state
         .set_period_principal_flows("loan", &april, Vec::new())
         .expect("nothing due");
-    let second = execute_waterfall_same_period(
-        &context_for(april.id, &[("cash", 500.0), ("ebitda", 500.0)]),
+    let second = run_waterfall(
+        &context_for(&april, &[("cash", 500.0), ("ebitda", 500.0)]),
         &amortize_then_sweep(),
         &mut state,
         &flows,
@@ -896,20 +922,22 @@ fn principal_paid_ahead_is_reserved_until_its_effective_date() {
 /// contractual cash by a cent is rejected.
 #[test]
 fn scheduled_principal_needs_dated_claims_that_reconcile_exactly() {
-    use crate::capital_structure::waterfall::execute_waterfall_staged;
     let (mut state, mut flows) = loans(&["loan"], 80);
-    let april = dated_period(date!(2025 - 04 - 01), date!(2025 - 05 - 01));
+    let april = reporting_period("2025M04..2025M04");
     let loan = flows.get_mut("loan").expect("loan");
     loan.debt_balance = usd(80);
     loan.principal_payment = usd(20);
-    let context = context_for(april.id, &[("cash", 100.0)]);
+    let context = context_for(&april, &[("cash", 100.0)]);
 
-    let error = execute_waterfall_staged(
+    let error = execute_waterfall(
         &context,
         &WaterfallSpec::default(),
         &mut state,
         &flows,
-        None,
+        &WaterfallRuntimeMeta {
+            pool_currency: None,
+            ..Default::default()
+        },
     )
     .expect_err("no dated claims")
     .to_string();
@@ -927,12 +955,15 @@ fn scheduled_principal_needs_dated_claims_that_reconcile_exactly() {
             )],
         )
         .expect("claim");
-    let error = execute_waterfall_staged(
+    let error = execute_waterfall(
         &context,
         &WaterfallSpec::default(),
         &mut state,
         &flows,
-        None,
+        &WaterfallRuntimeMeta {
+            pool_currency: None,
+            ..Default::default()
+        },
     )
     .expect_err("claims a cent short")
     .to_string();
@@ -963,11 +994,11 @@ fn no_equity() -> WaterfallSpec {
 #[test]
 fn five_cents_across_three_claims_are_paid_in_whole_cents_by_stable_id() {
     for order in [["a", "b", "c"], ["c", "a", "b"]] {
-        let (mut state, mut flows) = loans(&order, 100);
+        let (mut state, mut flows) = interest_only_q1(&order, 100);
         for flow in flows.values_mut() {
             flow.interest_expense_cash = cents(2);
         }
-        let result = execute_waterfall_same_period(
+        let result = run_waterfall(
             &context(&[("cash", 0.05)]),
             &WaterfallSpec::default(),
             &mut state,
@@ -989,10 +1020,10 @@ fn five_cents_across_three_claims_are_paid_in_whole_cents_by_stable_id() {
 /// that goes unpaid is not noise.
 #[test]
 fn a_subcent_claim_that_goes_unpaid_is_carried_exactly() {
-    let (mut state, mut flows) = loans(&["loan"], 100);
+    let (mut state, mut flows) = interest_only_q1(&["loan"], 100);
     let tenth_of_a_cent = Money::from_decimal(rust_decimal::Decimal::new(1, 3), Currency::USD);
     flows.get_mut("loan").expect("loan").interest_expense_cash = tenth_of_a_cent;
-    let result = execute_waterfall_same_period(
+    let result = run_waterfall(
         &context(&[("cash", 0.0)]),
         &WaterfallSpec::default(),
         &mut state,
@@ -1009,11 +1040,10 @@ fn a_subcent_claim_that_goes_unpaid_is_carried_exactly() {
 #[test]
 fn the_residual_goes_to_equity_only_when_equity_is_the_terminal_priority() {
     for (spec, equity, retained) in [(WaterfallSpec::default(), 15, 0), (no_equity(), 0, 15)] {
-        let (mut state, mut flows) = loans(&["loan"], 100);
+        let (mut state, mut flows) = interest_only_q1(&["loan"], 100);
         flows.get_mut("loan").expect("loan").interest_expense_cash = usd(5);
-        let result =
-            execute_waterfall_same_period(&context(&[("cash", 20.0)]), &spec, &mut state, &flows)
-                .expect("residual");
+        let result = run_waterfall(&context(&[("cash", 20.0)]), &spec, &mut state, &flows)
+            .expect("residual");
         assert_eq!(result.equity_distribution, Some(usd(equity)));
         assert_eq!(result.retained_cash, Some(usd(retained)));
         assert_eq!(result.available_cash, Some(usd(20)));
@@ -1024,11 +1054,11 @@ fn the_residual_goes_to_equity_only_when_equity_is_the_terminal_priority() {
 /// claim is carried.
 #[test]
 fn a_negative_pool_allocates_nothing_and_reports_the_shortfall() {
-    let (mut state, mut flows) = loans(&["loan"], 100);
+    let (mut state, mut flows) = interest_only_q1(&["loan"], 100);
     let loan = flows.get_mut("loan").expect("loan");
     loan.interest_expense_cash = usd(5);
     loan.fees = usd(2);
-    let result = execute_waterfall_same_period(
+    let result = run_waterfall(
         &context(&[("cash", -10.0)]),
         &WaterfallSpec::default(),
         &mut state,
@@ -1048,48 +1078,55 @@ fn a_negative_pool_allocates_nothing_and_reports_the_shortfall() {
 /// residual. Only a structure with no currency at all has nothing to run.
 #[test]
 fn a_debt_free_period_still_evaluates_the_pool() {
-    use crate::capital_structure::waterfall::execute_waterfall_staged;
     let empty = IndexMap::new();
     let context = context(&[("cash", 40.0)]);
     let mut state = CapitalStructureState::new();
 
-    let with_equity = execute_waterfall_staged(
+    let with_equity = execute_waterfall(
         &context,
         &WaterfallSpec::default(),
         &mut state,
         &empty,
-        Some(Currency::USD),
+        &WaterfallRuntimeMeta {
+            pool_currency: Some(Currency::USD),
+            ..Default::default()
+        },
     )
     .expect("debt-free");
     assert_eq!(with_equity.available_cash, Some(usd(40)));
     assert_eq!(with_equity.equity_distribution, Some(usd(40)));
     assert_eq!(with_equity.retained_cash, Some(usd(0)));
 
-    let retained = execute_waterfall_staged(
+    let retained = execute_waterfall(
         &context,
         &no_equity(),
         &mut state,
         &empty,
-        Some(Currency::USD),
+        &WaterfallRuntimeMeta {
+            pool_currency: Some(Currency::USD),
+            ..Default::default()
+        },
     )
     .expect("debt-free, no equity");
     assert_eq!(retained.retained_cash, Some(usd(40)));
 
-    let nothing = execute_waterfall_staged(
+    let nothing = execute_waterfall(
         &context,
         &WaterfallSpec::default(),
         &mut state,
         &empty,
-        None,
+        &WaterfallRuntimeMeta {
+            pool_currency: None,
+            ..Default::default()
+        },
     )
     .expect("no currency");
     assert!(nothing.available_cash.is_none() && nothing.equity_distribution.is_none());
 
     // Zero claims on existing instruments run the same way.
-    let (mut state, flows) = loans(&["loan"], 100);
+    let (mut state, flows) = interest_only_q1(&["loan"], 100);
     let result =
-        execute_waterfall_same_period(&context, &WaterfallSpec::default(), &mut state, &flows)
-            .expect("no claims");
+        run_waterfall(&context, &WaterfallSpec::default(), &mut state, &flows).expect("no claims");
     assert_eq!(result.equity_distribution, Some(usd(40)));
 }
 
@@ -1098,36 +1135,36 @@ fn a_debt_free_period_still_evaluates_the_pool() {
 #[test]
 fn allocation_is_exact_and_independent_of_row_order() {
     let claims = [
-        ("alpha", 94_892_500_i64),
-        ("beta", 14_753_112),
-        ("gamma", 333),
+        ("alpha", 94_892_500_i64, 13_556_071, 72_813_815),
+        ("beta", 14_753_112, 2_107_587, 11_320_498),
+        ("gamma", 333, 47, 256),
     ];
     let mut by_order = Vec::new();
     for order in [[0, 1, 2], [2, 1, 0], [1, 2, 0]] {
         let ids: Vec<&str> = order.iter().map(|index| claims[*index].0).collect();
-        let (mut state, mut flows) = loans(&ids, 1_000_000_000);
-        for (id, amount) in claims {
+        let (mut state, mut flows) = interest_only_q1(&ids, 1_000_000_000);
+        for (id, amount, fee, _) in claims {
             let flow = flows.get_mut(id).expect("loan");
             flow.interest_expense_cash = cents(amount);
-            flow.fees = cents(amount / 7);
+            flow.fees = cents(fee);
         }
-        let result = execute_waterfall_same_period(
+        let result = run_waterfall(
             &context(&[("cash", 997_982.74)]),
             &WaterfallSpec::default(),
             &mut state,
             &flows,
         )
         .expect("short cash");
-        let mut uses = result.equity_distribution.expect("equity");
-        for flow in result.flows.values() {
-            uses = uses
-                .checked_add(flow.fees)
-                .and_then(|sum| sum.checked_add(flow.interest_expense_cash))
-                .and_then(|sum| sum.checked_add(flow.principal_payment))
-                .expect("sum");
+        // Exact rational quotas on 84,134,569 cents after fees, largest remainders first.
+        assert_eq!(result.available_cash, Some(cents(99_798_274)));
+        assert_eq!(result.equity_distribution, Some(usd(0)));
+        for (id, _, fee, paid) in claims {
+            let flow = &result.flows[id];
+            assert_eq!(flow.fees, cents(fee));
+            assert_eq!(flow.interest_expense_cash, cents(paid));
+            assert_eq!(flow.principal_payment, usd(0));
         }
-        assert_eq!(Some(uses), result.available_cash);
-        by_order.push(claims.map(|(id, _)| {
+        by_order.push(claims.map(|(id, ..)| {
             (
                 result.flows[id].fees,
                 result.flows[id].interest_expense_cash,
@@ -1177,7 +1214,7 @@ fn the_sweep_pays_the_least_of_its_request_the_cash_and_eligible_principal() {
     // 28 outstanding, of which 10 was paid ahead of its reduction and is
     // reserved: 18 is eligible.
     let (mut state, mut flows) = loans(&["loan"], 28);
-    let march = dated_period(date!(2025 - 03 - 01), date!(2025 - 04 - 01));
+    let march = reporting_period("2025M03..2025M03");
     flows.get_mut("loan").expect("loan").debt_balance = usd(28);
     state.principal_advance_payments.insert(
         "loan".into(),
@@ -1190,9 +1227,9 @@ fn the_sweep_pays_the_least_of_its_request_the_cash_and_eligible_principal() {
     state
         .set_period_principal_flows("loan", &march, Vec::new())
         .expect("nothing due");
-    let result = execute_waterfall_same_period(
+    let result = run_waterfall(
         &context_for(
-            march.id,
+            &march,
             &[
                 ("cash", 22.0),
                 ("measure", 95.0),
@@ -1234,12 +1271,16 @@ fn deductions_and_credits_are_only_the_elected_terms() {
         loan.interest_expense_cash = usd(10);
         loan.fees = usd(2);
         loan.principal_payment = usd(8);
+        loan.debt_balance = usd(992);
+        state
+            .set_period_principal_flows("loan", &q1_2025(), vec![march_claim(8)])
+            .expect("Q1 claim");
         let mut spec = elected_sweep(FacilitySelection::AllEligible);
         let sweep = spec.ecf_sweep.as_mut().expect("sweep");
         sweep.deductions = deductions;
         sweep.credits = credits;
         sweep.sweep_fraction = 1.0;
-        let result = execute_waterfall_same_period(
+        let result = run_waterfall(
             &context(&[("cash", 500.0), ("measure", 100.0), ("refund", 5.0)]),
             &spec,
             &mut state,
@@ -1288,8 +1329,8 @@ fn a_prepayment_repays_only_its_elected_facilities() {
         ..Default::default()
     };
     let run = |facilities: FacilitySelection, request: f64| {
-        let (mut state, flows) = loans(&["term_loan", "revolver"], 100);
-        execute_waterfall_same_period(
+        let (mut state, flows) = interest_only_q1(&["term_loan", "revolver"], 100);
+        run_waterfall(
             &context(&[("cash", 500.0), ("request", request)]),
             &mandatory(facilities),
             &mut state,

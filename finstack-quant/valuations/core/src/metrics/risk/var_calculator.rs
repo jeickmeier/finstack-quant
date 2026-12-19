@@ -47,12 +47,12 @@ pub enum VarMethod {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct VarConfig {
-    /// Confidence level (e.g., 0.95 for 95% VaR, 0.99 for 99% VaR)
+    /// Confidence level strictly in `(0.5, 1)` (e.g., 0.95 for 95% VaR, 0.99 for 99% VaR)
     #[serde(
-        serialize_with = "finstack_quant_core::wire::serialize_open_unit_interval_f64",
-        deserialize_with = "finstack_quant_core::wire::deserialize_open_unit_interval_f64"
+        serialize_with = "finstack_quant_core::wire::serialize_tail_confidence_f64",
+        deserialize_with = "finstack_quant_core::wire::deserialize_tail_confidence_f64"
     )]
-    #[schemars(with = "finstack_quant_core::wire::OpenUnitIntervalF64Wire")]
+    #[schemars(with = "finstack_quant_core::wire::TailConfidenceF64Wire")]
     pub confidence_level: f64,
 
     /// VaR calculation method
@@ -112,9 +112,9 @@ impl VarConfig {
     /// # Errors
     ///
     /// Returns an error when `confidence_level` is not finite or is outside
-    /// the open interval `(0, 1)`.
+    /// the open interval `(0.5, 1)`.
     pub fn validate(&self) -> Result<()> {
-        finstack_quant_core::validation::validate_f64_open_unit_interval(
+        finstack_quant_core::validation::validate_tail_confidence(
             self.confidence_level,
             "VaR confidence level",
         )
@@ -128,7 +128,7 @@ mod tests {
 
     #[test]
     fn var_config_wire_contract_is_strict_and_bounded() {
-        for confidence_level in [0.0, 1.0, -0.01, 1.01] {
+        for confidence_level in [0.0, 0.25, 0.5, 1.0, -0.01, 1.01] {
             let value = serde_json::json!({ "confidence_level": confidence_level });
             assert!(
                 serde_json::from_value::<VarConfig>(value).is_err(),
@@ -147,11 +147,11 @@ mod tests {
             serde_json::to_value(schemars::schema_for!(VarConfig)).expect("VaR config schema");
         assert_eq!(schema["additionalProperties"], false);
         assert_eq!(
-            schema["$defs"]["OpenUnitIntervalF64Wire"]["exclusiveMinimum"],
-            0.0
+            schema["$defs"]["TailConfidenceF64Wire"]["exclusiveMinimum"],
+            0.5
         );
         assert_eq!(
-            schema["$defs"]["OpenUnitIntervalF64Wire"]["exclusiveMaximum"],
+            schema["$defs"]["TailConfidenceF64Wire"]["exclusiveMaximum"],
             1.0
         );
     }

@@ -41,7 +41,7 @@ mod tests {
         let rho = f64::from_bits(1);
         // Each common loading is sqrt(rho) / sqrt(2), though rho/2
         // cannot be represented. Scale the shock to give a unit shift.
-        let z = std::f64::consts::SQRT_2 / rho.sqrt();
+        let z = 6.362424904190393e161;
         for factors in [[z, 0.0], [0.0, z]] {
             let pd = copula.conditional_default_prob(0.5, &factors, rho).unwrap();
             assert!((pd - 0.158_655_253_931_457_05).abs() < 1e-15);
@@ -50,9 +50,9 @@ mod tests {
 
     #[test]
     fn deterministic_split_is_inclusive_and_validates_both_factors() {
-        for share in [0.0, 0.4, 1.0] {
+        for (share, barrier) in [(0.0, -0.5), (0.4, -0.22918445161232273), (1.0, 0.25)] {
             let copula = TwoFactorGaussianCopula::new(share).unwrap();
-            let barrier = (1.0 - share).sqrt() * (-0.5) + share.sqrt() * 0.25;
+
             let conditional = |t| {
                 copula
                     .spec()
@@ -73,21 +73,20 @@ mod tests {
     }
 
     #[test]
-    fn test_integration_recovers_unconditional() {
+    fn split_factor_probabilities_match_gaussian_reference() {
         let copula = TwoFactorGaussianCopula::new(0.4).unwrap();
-        let pd = 0.05;
-        let correlation = 0.30;
-
-        let integrated_prob = super::super::oracle::normals(2, 10, &|factors| {
-            copula.conditional_default_prob(pd, factors, correlation)
-        })
-        .unwrap();
-
-        assert!(
-            (integrated_prob - pd).abs() < 0.01,
-            "Integrated probability {} should be close to unconditional {}",
-            integrated_prob,
-            pd
-        );
+        // NormalDist worksheet with 40% sector share and 30% common variance.
+        for (factors, expected) in [
+            ([-2.0, -1.0], 0.2953742504049503),
+            ([-1.0, 2.0], 0.011099013844354706),
+            ([0.0, 0.0], 0.02465068496566722),
+            ([2.0, -1.0], 0.005142134188714074),
+            ([2.0, 2.0], 6.997973167630223e-5),
+        ] {
+            let actual = copula
+                .conditional_default_prob(0.05, &factors, 0.30)
+                .unwrap();
+            assert!((actual - expected).abs() < 1e-12);
+        }
     }
 }

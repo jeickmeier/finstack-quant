@@ -6,10 +6,7 @@ use super::{
     PredictSurvivalSpec, append, check_causes, invalid,
 };
 use crate::{LogitSpec, check_names, check_workspace, logit, optimize, scale::Standardized};
-use finstack_quant_core::{
-    Result,
-    math::{stats::LeastSquares, summation::neumaier_sum},
-};
+use finstack_quant_core::{Result, math::summation::neumaier_sum};
 
 fn labels(names: &[String], duration: bool, ridge: f64) -> Result<Vec<String>> {
     if !ridge.is_finite() || ridge < 0. {
@@ -243,13 +240,11 @@ impl Multinomial<'_> {
         let n = self.rows.len() * self.causes;
         let mut margins = vec![0.; n * beta.len()];
         self.likelihood(beta, 0., Some(&mut margins));
-        let projected = LeastSquares::fit(&margins, beta.len(), &vec![1.; n], false, None)?;
-        if projected.residuals().iter().any(|r| *r <= 0.5) {
-            return Err(invalid(
-                "multinomial outcome overlap unresolved, check for separation",
-            ));
-        }
-        Ok(())
+        crate::regression::require_score_overlap(
+            &margins,
+            beta.len(),
+            "multinomial outcome overlap unresolved, check for separation",
+        )
     }
 }
 

@@ -3,13 +3,11 @@
 The WASM twin is ``finstack-quant-wasm/tests/facade/tornado_full_grid_parity.test.mjs``.
 Both read the same pinned full-grid result: Python gets ``None``, JavaScript ``null``.
 
-Regenerate with ``UPDATE_TORNADO_FULL_GRID=1 uv run --no-sync pytest <this file>``.
+Revenue 110 at plus/minus ten percent gives 99 and 121. Profit is half of each.
 """
 
 from __future__ import annotations
 
-import json
-import os
 from pathlib import Path
 
 import pytest
@@ -26,7 +24,7 @@ from finstack_quant.statements_analytics import (
 FIXTURE = Path(__file__).parent / "fixtures" / "tornado_full_grid.json"
 
 
-def _result(mode: str) -> object:
+def _result(mode: str) -> SensitivityResult:
     builder = ModelBuilder("m")
     builder.periods("2025Q1..Q2", "2025Q1")
     builder.value("revenue", {"2025Q1": 100.0, "2025Q2": 110.0})
@@ -41,8 +39,12 @@ def _result(mode: str) -> object:
 
 def test_full_grid_pinned_for_both_hosts_has_no_tornado() -> None:
     result = _result("full_grid")
-    if os.environ.get("UPDATE_TORNADO_FULL_GRID"):
-        FIXTURE.write_text(json.dumps(json.loads(result.to_json()), indent=2) + "\n")
+    assert result.get_value(0, "profit", "2025Q2") == pytest.approx(49.5, abs=1e-12)
+    assert result.get_value(1, "profit", "2025Q2") == pytest.approx(60.5, abs=1e-12)
+    assert generate_tornado_entries(result, "profit", "2025Q2") is None
+
+
+def test_deserialized_full_grid_has_no_tornado() -> None:
     assert generate_tornado_entries(SensitivityResult.from_json(FIXTURE.read_text()), "profit", "2025Q2") is None
 
 

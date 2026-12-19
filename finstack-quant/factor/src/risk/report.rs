@@ -25,7 +25,8 @@
 //!     },
 //!     budget: None,
 //! })?;
-//! assert!(report.decomposition.portfolio_var < 0.0);
+//! // Signed 99% Gaussian quantile at variance 0.0336, allowing floating-point roundoff.
+//! assert!((report.decomposition.portfolio_var - (-0.4264266090236699)).abs() < 1e-12);
 //! assert!(report.stress.is_none());
 //! # Ok::<(), finstack_quant_core::Error>(())
 //! ```
@@ -386,7 +387,7 @@ pub fn position_risk_report(
             let (flat, n_scenarios) = flatten_position_pnls(pnls, ids.len())?;
             let prepared =
                 PreparedHistoricalScenarios::prepare(ids, &flat, n_scenarios, request.confidence)?;
-            let decomposition = historical_var_decomposition_prepared(&prepared);
+            let decomposition = historical_var_decomposition_prepared(&prepared)?;
             let stress = build_stress_attribution_prepared(&prepared);
             (decomposition, Some(stress))
         }
@@ -411,7 +412,6 @@ pub fn position_risk_report(
 
 #[cfg(test)]
 mod tests {
-    use super::super::build_stress_attribution;
     use super::*;
 
     fn ids() -> Vec<String> {
@@ -419,7 +419,8 @@ mod tests {
     }
 
     #[test]
-    fn parametric_report_matches_the_kernel_and_has_no_stress() -> finstack_quant_core::Result<()> {
+    fn parametric_report_matches_gaussian_reference_and_has_no_stress()
+    -> finstack_quant_core::Result<()> {
         let report = position_risk_report(&PositionRiskRequest {
             position_ids: ids(),
             confidence: 0.99,
@@ -433,16 +434,19 @@ mod tests {
                 utilization_threshold: 1.2,
             }),
         })?;
-        let direct = parametric_var_decomposition(
-            &ids(),
-            &[0.6, 0.4],
-            &[0.04, 0.01, 0.01, 0.09],
-            0.99,
-            true,
-        )?;
-        assert_eq!(report.decomposition, direct);
+        // SciPy Gaussian 99% quantile and analytic normal tail integral.
+        let risk = report.decomposition;
+        assert!((risk.portfolio_var - (-0.4264266090236699)).abs() < 1e-12);
+        assert!((risk.portfolio_es - (-0.4885418363202948)).abs() < 1e-12);
         assert!(report.stress.is_none());
-        assert_eq!(report.budget.map(|b| b.positions.len()), Some(2));
+        let budget = report.budget.expect("requested budget");
+        assert_eq!(budget.positions.len(), 2);
+        for row in budget.positions {
+            assert!((row.target_component_var - 0.21321330451183496).abs() < 1e-12);
+            assert!((row.actual_component_var + 0.21321330451183496).abs() < 1e-12);
+            assert!((row.utilization - 1.).abs() < 1e-12);
+            assert!(!row.breach);
+        }
         Ok(())
     }
 
@@ -455,15 +459,15 @@ mod tests {
         let report = position_risk_report(&PositionRiskRequest {
             position_ids: ids(),
             confidence: 0.8,
-            source: PositionRiskSource::Historical { pnls: pnls.clone() },
+            source: PositionRiskSource::Historical { pnls },
             budget: None,
         })?;
-        let (flat, n) = flatten_position_pnls(&pnls, 2)?;
-        let stress = build_stress_attribution(&ids(), &flat, n, 0.8)?;
-        assert_eq!(
-            report.stress.map(|s| s.var_threshold),
-            Some(stress.var_threshold)
-        );
+        // Worst two rows are -6 and -1, the second tied at the boundary.
+        assert_eq!(report.decomposition.portfolio_var, -1.);
+        assert_eq!(report.decomposition.portfolio_es, -3.5);
+        let stress = report.stress.expect("historical stress");
+        assert_eq!(stress.var_threshold, -1.);
+        assert_eq!(stress.tail_mass, 2.);
         assert!(report.budget.is_none());
         Ok(())
     }

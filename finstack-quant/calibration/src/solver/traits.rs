@@ -106,6 +106,14 @@ pub(crate) trait BootstrapTarget {
         Ok(())
     }
 
+    /// Optional inclusive domain bounds `(lower, upper)` for the solved knot value.
+    ///
+    /// Used by diagnostic sensitivity estimation to pre-qualify one-sided boundary
+    /// finite differences before any pricing probe is evaluated.
+    fn knot_bounds(&self, _quote: &Self::Quote, _time: f64) -> (Option<f64>, Option<f64>) {
+        (None, None)
+    }
+
     /// Whether this target may accept a best-effort knot when the solver finds
     /// no sign-change bracket. The accepted knot's residual is still validated
     /// against the target tolerance, and the report flags it via the

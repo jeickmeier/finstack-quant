@@ -358,6 +358,28 @@ fn cumulative_mode_stacks_shocks_down_tree() {
                 curve_id: "OXY-5Y".into(),
             })
     );
+    // Five-year continuous zero shifts on 0.90 JPM and 0.85 OXY.
+    assert!(
+        (market.get_discount("JPM-5Y").unwrap().df(5.).unwrap() - 0.8777789208254994).abs() < 1e-12
+    );
+    assert!(
+        (market.get_discount("OXY-5Y").unwrap().df(5.).unwrap() - 0.7885819633792699).abs() < 1e-12
+    );
+    for (id, bp) in [("JPM-5Y", 50.), ("OXY-5Y", 50.), ("OXY-5Y", 100.)] {
+        use finstack_quant_scenarios::{AppliedShockTarget, ShockMagnitude, ShockUnit};
+        assert!(report.applied_shocks.iter().any(|entry| entry.applies_to
+            == AppliedShockTarget::Market {
+                target: finstack_quant_scenarios::ScenarioMarketTarget::Curve {
+                    curve_id: id.into(),
+                    curve_kind: CurveKind::Discount
+                }
+            }
+            && entry.shock
+                == ShockMagnitude::Uniform {
+                    unit: ShockUnit::Bp,
+                    value: bp
+                }));
+    }
 }
 
 /// MostSpecificWins keeps only the deepest matching shock per curve.
@@ -474,6 +496,28 @@ fn most_specific_wins_keeps_only_deepest_shock() {
         "Expected 2 operations (one per curve, deepest match wins), got {}. Warnings: {:?}",
         report.operations_applied, report.warnings
     );
+    // Five-year continuous zero shifts on 0.90 JPM and 0.85 OXY.
+    assert!(
+        (market.get_discount("JPM-5Y").unwrap().df(5.).unwrap() - 0.8777789208254994).abs() < 1e-12
+    );
+    assert!(
+        (market.get_discount("OXY-5Y").unwrap().df(5.).unwrap() - 0.8085450108256069).abs() < 1e-12
+    );
+    for (id, bp) in [("JPM-5Y", 50.), ("OXY-5Y", 100.)] {
+        use finstack_quant_scenarios::{AppliedShockTarget, ShockMagnitude, ShockUnit};
+        assert!(report.applied_shocks.iter().any(|entry| entry.applies_to
+            == AppliedShockTarget::Market {
+                target: finstack_quant_scenarios::ScenarioMarketTarget::Curve {
+                    curve_id: id.into(),
+                    curve_kind: CurveKind::Discount
+                }
+            }
+            && entry.shock
+                == ShockMagnitude::Uniform {
+                    unit: ShockUnit::Bp,
+                    value: bp
+                }));
+    }
 }
 
 /// Engine smoke test: adding `resolution_mode` to `ScenarioSpec` does not break
@@ -863,6 +907,7 @@ fn most_specific_wins_uses_matched_node_depth_not_target_path_depth() {
         .unwrap()
         .df(5.0)
         .unwrap();
+    assert!((hierarchy_df - 0.8561064820506427).abs() < 1e-12);
     assert!(
         (hierarchy_df - direct_df).abs() < 1e-12,
         "hierarchy-targeted MostSpecificWins should match the direct +100bp outcome; got hierarchy_df={hierarchy_df}, direct_df={direct_df}"
@@ -1018,6 +1063,8 @@ fn most_specific_wins_deduplicates_per_operation_family_not_raw_identifier() {
         finstack_quant_models::volatility::get_surface_vol_clamped(&direct_surface, 1.0, 100.0)
             .expect("valid volatility lookup");
 
+    assert!((hierarchy_spot - 95.).abs() < 1e-12);
+    assert!((hierarchy_vol - 0.22).abs() < 1e-12);
     assert!((hierarchy_spot - direct_spot).abs() < 1e-12);
     assert!((hierarchy_vol - direct_vol).abs() < 1e-12);
 }
@@ -1055,8 +1102,6 @@ fn mixed_family_subtree_projects_declared_family_and_errors_on_zero_compatible_t
         finstack_quant_core::dates::DayCount::Act365F,
     )
     .unwrap();
-    let orig_ois_df = ois.df(5.0).unwrap();
-    let orig_sofr = sofr.df(2.0).unwrap();
 
     let mut market = MarketContext::new()
         .insert(ois)
@@ -1085,8 +1130,14 @@ fn mixed_family_subtree_projects_declared_family_and_errors_on_zero_compatible_t
     };
     let report = ScenarioEngine::default().apply(&ok_spec, &mut ctx).unwrap();
     assert_eq!(report.expanded_operations, 1);
-    assert!(market.get_discount("USD-OIS").unwrap().df(5.0).unwrap() < orig_ois_df);
-    assert!((market.get_forward("USD-SOFR").unwrap().df(2.0).unwrap() - orig_sofr).abs() < 1e-12);
+    assert!(
+        (market.get_discount("USD-OIS").unwrap().df(5.0).unwrap() - 0.8394411304197992).abs()
+            < 1e-12
+    );
+    assert!(
+        (market.get_forward("USD-SOFR").unwrap().df(2.0).unwrap() - 0.9417645335842487).abs()
+            < 1e-12
+    );
 
     // Zero-sized shock targeting a family absent from the subtree still fails explicitly.
     let zero_mismatch_spec = ScenarioSpec {
@@ -1283,5 +1334,5 @@ fn most_specific_wins_ties_at_equal_depth_stack() {
         .unwrap()
         .zero_rate(1.0, Compounding::Continuous)
         .unwrap();
-    assert!((zero - (-(0.96_f64).ln() + 0.0050)).abs() < 1e-12, "{zero}");
+    assert!((zero - 0.04582199452025517).abs() < 1e-12, "{zero}");
 }

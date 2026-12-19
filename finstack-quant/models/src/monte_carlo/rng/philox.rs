@@ -396,18 +396,10 @@ mod tests {
         a.fill_std_normals(&mut za).unwrap();
         b.fill_std_normals(&mut zb).unwrap();
 
-        let mean = |v: &[f64]| v.iter().sum::<f64>() / v.len() as f64;
-        let (ma, mb) = (mean(&za), mean(&zb));
-        let mut cov = 0.0;
-        let mut va = 0.0;
-        let mut vb = 0.0;
-        for (x, y) in za.iter().zip(&zb) {
-            cov += (x - ma) * (y - mb);
-            va += (x - ma) * (x - ma);
-            vb += (y - mb) * (y - mb);
-        }
-        let corr = cov / (va.sqrt() * vb.sqrt());
-        let bound = 4.0 / (n as f64).sqrt();
+        let corr = finstack_quant_core::math::stats::correlation(&za, &zb)
+            .unwrap()
+            .unwrap();
+        let bound = 0.0282842712474619; // Four standard errors under independence.
         assert!(
             corr.abs() < bound,
             "adjacent streams correlated: |{corr}| >= {bound}"
@@ -452,9 +444,8 @@ mod tests {
         let mut normals = vec![0.0; 1000];
         rng.fill_std_normals(&mut normals).unwrap();
 
-        let mean: f64 = normals.iter().sum::<f64>() / normals.len() as f64;
-        let variance: f64 =
-            normals.iter().map(|&x| (x - mean).powi(2)).sum::<f64>() / (normals.len() - 1) as f64;
+        let (mean, variance) = finstack_quant_core::math::stats::mean_var(&normals).unwrap();
+        let (mean, variance) = (mean.unwrap(), variance.unwrap());
 
         assert!(mean.abs() < 0.1);
         assert!((variance - 1.0).abs() < 0.1);

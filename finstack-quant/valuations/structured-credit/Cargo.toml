@@ -29,7 +29,7 @@ schemars = { workspace = true }
 finstack-quant-valuations-test-support = { path = "../test-support", version = "0.11.0" }
 time = { workspace = true, features = ["macros"] }
 rust_decimal_macros = { workspace = true }
-rayon = "1.11"
+rayon = "1.12"
 criterion = { workspace = true }
 
 [lints]

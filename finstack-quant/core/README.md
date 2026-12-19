@@ -8,6 +8,8 @@ schema / canonicalization plumbing that keeps wire formats stable.
 Directory: `finstack-quant/core`. Package / import name: `finstack-quant-core` /
 `finstack_quant_core`.
 
+Shared numerical and statistical calculation ownership is indexed in [`ARCHITECTURE.md`](../../ARCHITECTURE.md#calculation-index).
+
 ## Position in the workspace
 
 `finstack-quant-core` depends on **no** other workspace crate. Domain crates consume it, as do `finstack-quant-arrow`,

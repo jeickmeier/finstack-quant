@@ -57,11 +57,15 @@ impl FactorContribution {
                 ),
                 TableColumn::new(
                     "relative_risk",
-                    TableColumnData::Float64(rows.iter().map(|c| c.relative_risk).collect()),
+                    TableColumnData::NullableFloat64(
+                        rows.iter().map(|c| c.relative_risk).collect(),
+                    ),
                 ),
                 TableColumn::new(
                     "marginal_risk",
-                    TableColumnData::Float64(rows.iter().map(|c| c.marginal_risk).collect()),
+                    TableColumnData::NullableFloat64(
+                        rows.iter().map(|c| c.marginal_risk).collect(),
+                    ),
                 ),
             ],
             Default::default(),
@@ -224,7 +228,7 @@ impl PositionVarContribution {
                 ),
                 TableColumn::new(
                     "relative_var",
-                    TableColumnData::Float64(vec![self.relative_var]),
+                    TableColumnData::NullableFloat64(vec![self.relative_var]),
                 ),
                 TableColumn::new(
                     "marginal_var",
@@ -261,7 +265,7 @@ impl PositionEsContribution {
                 ),
                 TableColumn::new(
                     "relative_es",
-                    TableColumnData::Float64(vec![self.relative_es]),
+                    TableColumnData::NullableFloat64(vec![self.relative_es]),
                 ),
                 TableColumn::new(
                     "marginal_es",

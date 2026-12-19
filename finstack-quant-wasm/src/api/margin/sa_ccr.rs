@@ -122,11 +122,13 @@ pub fn sa_ccr_netting_set_config_validate(
 /// await init();
 /// const config = margin.saCcrNettingSetConfigUnmargined(
 ///   { kind: "bilateral", counterparty_id: "CPTY", csa_id: "CSA" }, 0, "2025-01-15");
-/// new margin.SaCcrEngine().calculateEad([{
+/// const result = new margin.SaCcrEngine().calculateEad([{
 ///   trade_id: "t1", asset_class: "interest_rate", notional: 1_000_000,
 ///   start_date: "2025-01-15", end_date: "2030-01-15", underlier: "USD",
 ///   hedging_set: "USD", direction: 1, supervisory_delta: 1, mtm: 0, is_option: false,
-/// }], config).ead;
+/// }], config);
+/// // CRE52, ACT/365F over 1826 days, 0.5% IR factor, zero RC and alpha 1.4.
+/// if (!(Math.abs(result.ead - 30982.82525247158) < 1e-6)) throw new Error("Unexpected EAD");
 /// ```
 #[wasm_bindgen(js_name = SaCcrEngine)]
 pub struct JsSaCcrEngine {

@@ -258,10 +258,10 @@ jobs:
       CARGO_BUILD_JOBS: 4
       CARGO_INCREMENTAL: 0
       CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C debuginfo=0 -C strip=symbols"
-      # Must include the getrandom cfg: this env replaces crate `.cargo/config.toml`
-      # rustflags rather than appending. `debuginfo=0` avoids the rust-lld
-      # SIGBUS on huge wasm-bindgen describe-export lists (LLVM #195482).
-      CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS: "--cfg getrandom_backend=\"wasm_js\" -C debuginfo=0"
+      # This env replaces crate `.cargo/config.toml` rustflags rather than
+      # appending. `debuginfo=0` avoids the rust-lld SIGBUS on huge
+      # wasm-bindgen describe-export lists (LLVM #195482).
+      CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS: "-C debuginfo=0"
       PYO3_PYTHON: python3
 
     steps:

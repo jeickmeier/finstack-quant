@@ -1,13 +1,10 @@
 use super::*;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::DateExt;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::surfaces::{
     VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
 };
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
-use finstack_quant_core::market_data::traits::Discounting;
-use finstack_quant_core::types::CurveId;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_test_support::date::date;
 
@@ -15,17 +12,8 @@ use finstack_quant_valuations_test_support::date::date;
 mod cap_floor_market;
 use cap_floor_market::test_market_context;
 
-/// Test cap-floor parity: Cap(K) - Floor(K) = Forward Swap PV
-///
-/// This verifies the fundamental no-arbitrage relationship:
-/// Cap(K) - Floor(K) = sum_i [ DF(T_i) * tau_i * (F_i - K) ]
-///
-/// where F_i is the forward rate for period i.
-///
-/// # References
-///
-/// - Hull, J.C. "Options, Futures, and Other Derivatives", Chapter 28 `docs/REFERENCES.md#hull-options-futures`
-/// - This parity holds for European-style options under Black model
+/// The 4.5% cap and floor independently reproduce the two Black premiums
+/// whose difference is the USD -1,578.600510159 forward swap value.
 #[test]
 fn cap_floor_parity_holds() {
     let base_date = date(2024, 1, 1);
@@ -76,71 +64,21 @@ fn cap_floor_parity_holds() {
         .value(&ctx, base_date)
         .expect("floor pricing should succeed");
 
-    // Calculate expected forward swap value: sum of DF * tau * (F - K)
-    let disc = ctx.get_discount(CurveId::new("TEST-DISC")).expect("disc");
-    let fwd = ctx.get_forward(CurveId::new("USD-SOFR-3M")).expect("fwd");
-
-    // Use the instrument's resolved market calendar and stub so the parity
-    // reference shares exactly the priced schedule.
-    let periods = finstack_quant_cashflows::builder::build_periods(
-        finstack_quant_cashflows::builder::BuildPeriodsParams {
-            start: start_date,
-            end: end_date,
-            frequency: Tenor::quarterly(),
-            stub: cap.stub,
-            business_day_convention: BusinessDayConvention::ModifiedFollowing,
-            calendar_id: cap
-                .resolved_schedule_calendar_id()
-                .expect("resolved calendar"),
-            end_of_month: false,
-            day_count: DayCount::Act360,
-            payment_lag_days: 0,
-            reset_lag_days: None,
-            adjust_accrual_dates: false,
-            roll_rule: finstack_quant_cashflows::builder::RollRule::None,
-        },
-    )
-    .expect("periods");
-
-    let mut expected_swap_pv = 0.0;
-    // T-2 fixes, two-business-day spot and a three-month quoted SOFR tenor.
-    // The coupon clock retains its contractual unadjusted boundaries.
-    let quoted_intervals = [
-        (date(2024, 3, 1), date(2024, 6, 3)),
-        (date(2024, 6, 3), date(2024, 9, 3)),
-        (date(2024, 9, 3), date(2024, 12, 3)),
-        (date(2024, 12, 2), date(2025, 3, 3)),
-    ];
-    assert_eq!(periods.len(), quoted_intervals.len());
-    for (p, (start, end)) in periods.into_iter().zip(quoted_intervals) {
-        let tau = p.accrual_year_fraction;
-        let index_alpha = DayCount::Act360
-            .year_fraction(start, end, DayCountContext::default())
-            .expect("index year fraction");
-        let forward = fwd
-            .rate_between_dates(start, end, index_alpha)
-            .expect("forward");
-        let df = disc
-            .df_between_dates(base_date, p.payment_date)
-            .expect("df");
-        expected_swap_pv += df * tau * notional.amount() * (forward - strike);
-    }
-
-    // Cap - Floor should equal the forward swap PV
-    let cap_minus_floor = cap_pv.amount() - floor_pv.amount();
-    let parity_error = (cap_minus_floor - expected_swap_pv).abs();
-
-    // Allow for small numerical tolerance (< 0.05 currency units on 1MM notional).
-    // The tolerance accounts for day count fraction differences between the cap/floor
-    // schedule and the analytical calculation, which can cause ~0.01 divergence.
+    // QuantLib 1.43 Black-76, 20% volatility, ACT/365F to Feb 28, May 30,
+    // Aug 29 and Nov 27, 2024. ACT/360 accruals span 92, 92, 91 and 90 days.
+    // Log-linear 3M SOFR projection and Hagan-West TEST-DISC discounting
+    // on Jun 3, Sep 3, Dec 2 and Mar 3. Splitting the original USD 0.05
+    // parity budget between the two prices also detects common pricing errors.
+    const PREMIUM_TOLERANCE_USD: f64 = 0.025;
+    assert_eq!(cap_pv.currency(), Currency::USD);
+    assert_eq!(floor_pv.currency(), Currency::USD);
     assert!(
-        parity_error < 0.05,
-        "Cap-floor parity violated: Cap({:.2}) - Floor({:.2}) = {:.4}, expected {:.4}, error = {:.6}",
-        cap_pv.amount(),
-        floor_pv.amount(),
-        cap_minus_floor,
-        expected_swap_pv,
-        parity_error
+        (cap_pv.amount() - 1_839.080_033_513_832_2).abs() < PREMIUM_TOLERANCE_USD,
+        "cap premium {cap_pv}"
+    );
+    assert!(
+        (floor_pv.amount() - 3_417.680_543_672_914_6).abs() < PREMIUM_TOLERANCE_USD,
+        "floor premium {floor_pv}"
     );
 }
 
@@ -204,14 +142,8 @@ fn expiry_is_last_term_fixing_not_maturity() {
         vol_surface_id: "TEST-VOL".into(),
     })
     .expect("valid cap");
-    let expected = cap
-        .pricing_periods()
-        .expect("periods")
-        .last()
-        .and_then(|period| period.reset_date)
-        .expect("last reset date");
-    assert_eq!(cap.expiry(), Some(expected));
-    assert!(expected < cap.maturity);
+    // T−2 USNY business days from the adjusted Dec 2 reset.
+    assert_eq!(cap.expiry(), Some(date(2024, 11, 27)));
 }
 
 #[test]
@@ -238,19 +170,8 @@ fn overnight_expiry_respects_rate_cutoff() {
         payment_calendar_id: Some("usny".into()),
         spread_compounding: OvernightSpreadCompounding::Exclude,
     });
-    let last_period = cap
-        .pricing_periods()
-        .expect("periods")
-        .into_iter()
-        .last()
-        .expect("last period");
-    let calendar =
-        finstack_quant_core::dates::calendar_by_id_strict("usny").expect("USNY calendar");
-    let expected = last_period
-        .accrual_end
-        .add_business_days(-3, calendar)
-        .expect("cutoff reference date");
-    assert_eq!(cap.expiry(), Some(expected));
+    // Last observation before the two-day cutoff, Mar 3 end.
+    assert_eq!(cap.expiry(), Some(date(2025, 2, 26)));
     let deps = finstack_quant_valuations_core::instruments::Instrument::market_dependencies(&cap)
         .expect("dependencies");
     assert!(
@@ -261,34 +182,69 @@ fn overnight_expiry_respects_rate_cutoff() {
 
 #[test]
 fn act365l_overnight_cap_uses_each_adjusted_full_coupon() {
-    for (start, end, frequency, stub, denominator) in [
+    // Offline 2026-12-16. The endpoint DFs encode the original
+    // 5% simple weekday fixings compounded over each adjusted window.
+    // Log-linear interpolation preserves the entire compound factor
+    // at zero spread. The final columns pin ACT/365L and USD PV.
+    for (
+        start,
+        end,
+        frequency,
+        stub,
+        adjusted_start,
+        adjusted_end,
+        payment,
+        terminal_df,
+        accrual,
+        expected,
+    ) in [
         (
             date(2023, 3, 1),
             date(2024, 3, 2),
             Tenor::annual(),
             StubKind::LongFront,
-            366.0,
+            date(2023, 3, 1),
+            date(2024, 3, 4),
+            date(2024, 3, 7),
+            0.9508457504812603,
+            1.0081967213114753,
+            11367.423989582758,
         ),
         (
             date(2024, 3, 2),
             date(2025, 1, 1),
             Tenor::annual(),
             StubKind::ShortFront,
-            365.0,
+            date(2024, 3, 4),
+            date(2025, 1, 1),
+            date(2025, 1, 6),
+            0.9593478130405002,
+            0.8301369863013699,
+            9169.336445694697,
         ),
         (
             date(2023, 12, 2),
             date(2025, 1, 1),
             Tenor::annual(),
             StubKind::LongFront,
-            365.0,
+            date(2023, 12, 4),
+            date(2025, 1, 1),
+            date(2025, 1, 6),
+            0.9474645519518224,
+            1.0794520547945206,
+            12270.375420645962,
         ),
         (
             date(2023, 12, 2),
             date(2024, 3, 2),
             Tenor::quarterly(),
             StubKind::ShortFront,
-            366.0,
+            date(2023, 12, 4),
+            date(2024, 3, 4),
+            date(2024, 3, 7),
+            0.9876468174877107,
+            0.24863387978142076,
+            2562.3371270481216,
         ),
     ] {
         let as_of = start.previous_day().expect("valuation day");
@@ -324,30 +280,20 @@ fn act365l_overnight_cap_uses_each_adjusted_full_coupon() {
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
             .build()
             .expect("flat discount curve");
-        let forward = {
-            let mut pts = vec![(as_of, 1.0), (start, 1.0)];
-            let mut day = start;
-            let mut fac = 1.0;
-            // Extend beyond `end` so weekend-rolled coupon end dates are covered on exact weekday pillars.
-            let horizon = end + time::Duration::days(7);
-            while day < horizon {
-                let next = <finstack_quant_core::dates::Date as finstack_quant_core::dates::DateExt>::add_weekdays(day, 1)
-                    .expect("next overnight interval");
-                fac /= 1.0 + 0.05 * (next - day).whole_days() as f64 / denominator;
-                pts.push((next, fac));
-                day = next;
-            }
-            ForwardCurve::from_dates(
-                "USD-SOFR-OIS",
-                as_of,
-                &pts,
-                DayCount::Act365F,
-                finstack_quant_core::math::interp::InterpStyle::LogLinear,
-                finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
-                None,
-            )
-            .expect("flat overnight curve")
-        };
+        let forward = ForwardCurve::from_dates(
+            "USD-SOFR-OIS",
+            as_of,
+            &[
+                (as_of, 1.),
+                (adjusted_start, 1.),
+                (adjusted_end, terminal_df),
+            ],
+            DayCount::Act365F,
+            finstack_quant_core::math::interp::InterpStyle::LogLinear,
+            finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+            None,
+        )
+        .expect("overnight curve");
         let vol = VolSurface::builder("TEST-VOL")
             .secondary_axis(VolSurfaceAxis::Strike)
             .quote_type(VolQuoteType::BlackLognormal)
@@ -367,28 +313,10 @@ fn act365l_overnight_cap_uses_each_adjusted_full_coupon() {
         let periods = cap.pricing_periods().expect("adjusted overnight periods");
         assert_eq!(periods.len(), 1);
         let period = periods[0];
-        let accrual = (period.accrual_end - period.accrual_start).whole_days() as f64 / denominator;
+        assert_eq!(period.accrual_start, adjusted_start);
+        assert_eq!(period.accrual_end, adjusted_end);
+        assert_eq!(period.payment_date, payment);
         assert!((period.accrual_year_fraction - accrual).abs() < 1e-14);
-        let calendar = finstack_quant_core::dates::calendar_by_id_strict("weekends_only")
-            .expect("weekend calendar");
-        assert_eq!(
-            period.payment_date,
-            period
-                .accrual_end
-                .add_business_days(3, calendar)
-                .expect("payment delay")
-        );
-        let mut factor = 1.0;
-        let mut day = period.accrual_start;
-        while day < period.accrual_end {
-            let next = day
-                .add_business_days(1, calendar)
-                .expect("next weekday")
-                .min(period.accrual_end);
-            factor *= 1.0 + 0.05 * (next - day).whole_days() as f64 / denominator;
-            day = next;
-        }
-        let expected = 1_000_000.0 * (factor - 1.0 - 0.04 * accrual).max(0.0);
         let value = cap.value(&market, as_of).expect("ACT/365L cap price");
         assert!((value.amount() - expected).abs() < 1e-7, "{start} -> {end}");
     }

@@ -218,8 +218,10 @@ class MarginUtilization:
 
         Examples
         --------
-        >>> MarginUtilization(0.0, 100.0, "USD").shortfall().amount >= 0
-        True
+        >>> import numpy as np
+        >>> np.testing.assert_allclose(
+        ...     MarginUtilization(0.0, 100.0, "USD").shortfall().amount, 100.0, atol=1e-10, rtol=0
+        ... )
         """
         ...
 
@@ -466,8 +468,8 @@ class ExcessCollateral:
 
         Examples
         --------
-        >>> ExcessCollateral(10.0, 5.0, "USD").excess.amount > 0
-        True
+        >>> import numpy as np
+        >>> np.testing.assert_allclose(ExcessCollateral(10.0, 5.0, "USD").excess.amount, 5.0, atol=1e-10, rtol=0)
         """
         ...
 
@@ -803,8 +805,10 @@ class MarginFundingCost:
 
         Examples
         --------
-        >>> MarginFundingCost(1e6, 0.05, 0.0, "USD").annual_cost.amount > 0
-        True
+        >>> import numpy as np
+        >>> np.testing.assert_allclose(
+        ...     MarginFundingCost(1e6, 0.05, 0.0, "USD").annual_cost.amount, 50_000.0, atol=1e-10, rtol=0
+        ... )
         """
         ...
 
@@ -823,8 +827,10 @@ class MarginFundingCost:
 
         Examples
         --------
-        >>> round(MarginFundingCost(0.0, 0.05, 0.02, "USD").spread_rate(), 2)
-        0.03
+        >>> import numpy as np
+        >>> np.testing.assert_allclose(
+        ...     MarginFundingCost(0.0, 0.05, 0.02, "USD").spread_rate(), 0.03, atol=1e-10, rtol=0
+        ... )
         """
         ...
 
@@ -843,8 +849,8 @@ class MarginFundingCost:
 
         Examples
         --------
-        >>> round(MarginFundingCost(0.0, 0.05, 0.02, "USD").spread_bp(), 2)
-        300.0
+        >>> import numpy as np
+        >>> np.testing.assert_allclose(MarginFundingCost(0.0, 0.05, 0.02, "USD").spread_bp(), 300.0, atol=1e-10, rtol=0)
         """
         ...
 
@@ -870,8 +876,10 @@ class MarginFundingCost:
 
         Examples
         --------
-        >>> MarginFundingCost(1e6, 0.04, 0.0, "USD").cost_for_period(0.5).amount >= 0
-        True
+        >>> import numpy as np
+        >>> np.testing.assert_allclose(
+        ...     MarginFundingCost(1e6, 0.04, 0.0, "USD").cost_for_period(0.5).amount, 20_000.0, atol=1e-10, rtol=0
+        ... )
         """
         ...
 

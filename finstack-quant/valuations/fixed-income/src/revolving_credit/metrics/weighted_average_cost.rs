@@ -157,21 +157,21 @@ mod tests {
             .recovery_rate(0.0)
             .build()
             .expect("facility");
-        // The curve is based inside the first coupon: annualization must
-        // retain its full contractual dates even when the start is historical.
-        // Construct identical discount factors across clocks so both periods
-        // project a 4% simple ACT/360 rate regardless of curve day count.
+        // Offline 48-digit Decimal factors for 4% simple ACT/360 on the
+        // 90- and 91-day quarters. February 3 leaves 58 days of the first
+        // log-linear segment. Both curve clocks use these same dated quotes.
         let as_of = date!(2025 - 02 - 03);
         let q1_end = date!(2025 - 04 - 02);
         let q2_end = date!(2025 - 07 - 02);
-        let f1_full = 1.0_f64 + 0.04 * 90.0 / 360.0;
-        let df_q1_end = f1_full.powf(-(58.0 / 90.0));
-        let df_q2_end = df_q1_end / (1.0 + 0.04 * 91.0 / 360.0);
         for day_count in [DayCount::Act360, DayCount::Act365F] {
             let curve = ForwardCurve::from_dates(
                 "TERM",
                 as_of,
-                &[(as_of, 1.0), (q1_end, df_q1_end), (q2_end, df_q2_end)],
+                &[
+                    (as_of, 1.0),
+                    (q1_end, 0.993_608_080_349_939_5),
+                    (q2_end, 0.983_662_162_924_810_9),
+                ],
                 day_count,
                 finstack_quant_core::math::interp::InterpStyle::LogLinear,
                 finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,

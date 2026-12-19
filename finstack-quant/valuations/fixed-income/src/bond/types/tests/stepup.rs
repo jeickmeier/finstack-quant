@@ -304,7 +304,6 @@ fn bond_price_merton_mc_api() {
     use crate::MertonMcConfig;
     use finstack_quant_models::credit::MertonModel;
 
-    // Use Corporate convention (30/360) to avoid ActActIsma frequency requirement
     let bond = Bond::with_convention(
         "CORP-TEST",
         finstack_quant_core::money::Money::from((
@@ -320,14 +319,18 @@ fn bond_price_merton_mc_api() {
     .expect("valid corporate bond");
     let merton = MertonModel::new(200.0, 0.25, 100.0, 0.04, None, None, None).expect("valid");
     let config = MertonMcConfig::new(merton, 0.40).expect("0.40 recovery should be valid");
-    let mut bond = bond;
-    bond.instrument_pricing_overrides.model_config.mc_paths = Some(500);
     let result = bond
         .price_merton_mc(&config, 0.04, time::macros::date!(2024 - 01 - 15), None)
         .expect("ok");
+    // Offline Merton terminal probability 0.1618396725 at the USNY payment
+    // on 2034-01-17. The first 19 coupons are certain and default pays 40
+    // in place of the final 102.50. Five standard errors for 5,000 antithetic
+    // pairs at 0.13853 price points per standard error.
+    assert_eq!(result.num_paths, 5_000);
+    assert_eq!(result.num_simulated_paths, 10_000);
     assert!(
-        result.clean_price_pct > 0.0 && result.clean_price_pct < 200.0,
-        "Price should be reasonable: got {}",
+        (result.clean_price_pct - 101.011_144_397_923_25).abs() < 0.693,
+        "clean price per 100 was {}",
         result.clean_price_pct
     );
 }
@@ -707,7 +710,7 @@ fn bond_stepup_merton_mc_uses_stepped_coupon_rates() {
     let step_date = Date::from_calendar_date(2026, Month::January, 1).expect("valid");
     let maturity = Date::from_calendar_date(2030, Month::January, 1).expect("valid");
 
-    let mut const_bond = Bond::builder()
+    let const_bond = Bond::builder()
         .id("CONST-3PCT".into())
         .notional(Money::from((1_000_000_i64, Currency::USD)))
         .issue_date(issue)
@@ -724,7 +727,7 @@ fn bond_stepup_merton_mc_uses_stepped_coupon_rates() {
         .build()
         .expect("const bond builds");
 
-    let mut stepup_bond = Bond::builder()
+    let stepup_bond = Bond::builder()
         .id("STEPUP-3TO8PCT".into())
         .notional(Money::from((1_000_000_i64, Currency::USD)))
         .issue_date(issue)
@@ -747,15 +750,6 @@ fn bond_stepup_merton_mc_uses_stepped_coupon_rates() {
         .build()
         .expect("stepup bond builds");
 
-    const_bond
-        .instrument_pricing_overrides
-        .model_config
-        .mc_paths = Some(32);
-    stepup_bond
-        .instrument_pricing_overrides
-        .model_config
-        .mc_paths = Some(32);
-
     let merton = MertonModel::new(500.0, 0.05, 100.0, 0.04, None, None, None).expect("valid");
     let config = MertonMcConfig::new(merton, 0.40).expect("valid recovery");
     let const_res = const_bond
@@ -764,11 +758,19 @@ fn bond_stepup_merton_mc_uses_stepped_coupon_rates() {
     let step_res = stepup_bond
         .price_merton_mc(&config, 0.04, issue, None)
         .expect("stepup merton mc");
+    // Offline ACT/365F discounting at 4% on QuantLib weekends-only payment
+    // dates, including January 3, 2028. The stepped coupons per 100 are
+    // 3, 8, 8, 8, 8. Terminal default probability is below 9e-59, so the
+    // tolerance only needs to cover floating-point rounding.
     assert!(
-        step_res.clean_price_pct > const_res.clean_price_pct + 10.0,
-        "step-up bond clean price ({}) must exceed constant 3% bond ({}) when stepping to 8%",
-        step_res.clean_price_pct,
+        (const_res.clean_price_pct - 95.188_073_285_331_44).abs() < 1e-9,
+        "constant coupon price was {}",
         const_res.clean_price_pct
+    );
+    assert!(
+        (step_res.clean_price_pct - 112.590_742_552_449_6).abs() < 1e-9,
+        "step-up price was {}",
+        step_res.clean_price_pct
     );
 }
 

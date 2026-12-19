@@ -1,0 +1,372 @@
+{
+  "source": {
+    "dates": "Gregorian date arithmetic and third-weekday calendar rolls, QuantLib 1.43 IMM and TARGET dates, quarterly CDS twentieths with March and September semiannual rolls and June and December maturities. SIFMA class A March and April 2027 and class B January 2026 taken from core/data/sifma_settlements.csv.",
+    "schedule": "QuantLib 1.43 NYSE calendar with two-business-day payment lag. Calendar quarters and US fiscal quarters beginning in October use exclusive end dates. Weekly annualization convention is 52 with variable year length.",
+    "day_counts": "QuantLib Thirty360 US, ISDA, European and Italian results from January 31 to March 31. February 28 uses 30E/360 ISDA with and without a termination date.",
+    "statistics": "NumPy sample moments and linear quantiles, Decimal log returns, NormalDist, 128-point Gauss-Legendre Student-t quadrature and bisection. Diagonal eigenvalues and exact centered Ledoit-Wolf shrinkage of 17/18 toward 2.5 times the identity.",
+    "rates": "Offline 60-digit Decimal semiannual zero quotes and Hagan-West last strip. Continuous, annual, semiannual and quarterly two-year zero rates, two-year and 1Y to 2Y discount factors, then simple 1Y to 15M forward. Dated nodes use ACT/365F, with a leap day in the five-year interval.",
+    "market": "Geometric CPI interpolation at 2.5 years and day 911, linear WTI interpolation at half a year and day 181, equal-weighted vol, base correlation and SOFR midpoints. Published inflation observations, direct EUR/USD and reciprocal of GBP/USD.",
+    "units": "ISO 4217 currency codes and minor units. Moody’s Baa3 is BBB-, BBB to BB spans three downgrades. Config scales, constructor fields, quoted rates and spread signs follow the explicit case inputs.",
+    "tolerance": "Use absolute 1e-12 for unit-scale outputs and relative 1e-12 above one for floating-point evaluation and host math library differences. Dates, labels and booleans are exact."
+  },
+  "expected": {
+    "tolerance_config_new": [
+      {
+        "generic_epsilon": 1e-10
+      },
+      {
+        "generic_epsilon": 1e-08
+      }
+    ],
+    "rating_level_try_new": {
+      "name": "AAA",
+      "score": 95,
+      "min_score": 90
+    },
+    "scorecard_scale_try_new": {
+      "scale_name": "custom",
+      "ratings": [
+        {
+          "name": "A",
+          "score": 90,
+          "min_score": 85
+        },
+        {
+          "name": "B",
+          "score": 70,
+          "min_score": 0
+        }
+      ],
+      "description": "fixture"
+    },
+    "sabr_parameter_data_new": [
+      {
+        "alpha": 0.2,
+        "beta": 1,
+        "nu": 0,
+        "rho": -0.5
+      },
+      {
+        "alpha": 0.2,
+        "beta": 0.5,
+        "nu": 0.4,
+        "rho": -0.3,
+        "shift": -0.01
+      }
+    ],
+    "third_wednesday": "2025-03-19",
+    "third_friday": "2025-03-21",
+    "next_imm": "2025-06-18",
+    "is_imm_date": [
+      true,
+      false
+    ],
+    "is_cds_date": [
+      true,
+      false
+    ],
+    "next_cds_date": "2025-06-20",
+    "prev_cds_date": "2024-12-20",
+    "prev_cds_semiannual_roll": "2023-09-20",
+    "next_semiannual_cds_maturity": "2028-12-20",
+    "next_third_friday": "2025-04-18",
+    "sifma_settlement_date": "2027-03-11",
+    "sifma_settlement_date_class_b": "2026-01-20",
+    "next_sifma_settlement": "2027-04-13",
+    "add_business_days": "2025-07-02",
+    "add_weekdays": "2025-06-24",
+    "add_months": "2024-02-29",
+    "end_of_month": "2024-02-29",
+    "is_weekend": [
+      true,
+      false
+    ],
+    "quarter": 3,
+    "fiscal_year": [
+      2025,
+      2024
+    ],
+    "months_until": 25,
+    "days_since_epoch": 20090,
+    "thirty_360_day_counts": [
+      0.16666666666666666,
+      0.16666666666666666,
+      0.16666666666666666,
+      0.16666666666666666,
+      0.08333333333333333,
+      0.07777777777777778
+    ],
+    "period_id": [
+      "2026M01",
+      "2024Q4",
+      "FY2026Q1",
+      52,
+      null
+    ],
+    "build_periods": {
+      "calendar": "gregorian",
+      "periods": [
+        {
+          "id": "2025Q1",
+          "start": "2025-01-01",
+          "end": "2025-04-01",
+          "is_actual": true
+        },
+        {
+          "id": "2025Q2",
+          "start": "2025-04-01",
+          "end": "2025-07-01",
+          "is_actual": true
+        },
+        {
+          "id": "2025Q3",
+          "start": "2025-07-01",
+          "end": "2025-10-01",
+          "is_actual": false
+        },
+        {
+          "id": "2025Q4",
+          "start": "2025-10-01",
+          "end": "2026-01-01",
+          "is_actual": false
+        }
+      ]
+    },
+    "build_fiscal_periods": {
+      "calendar": {
+        "fiscal": {
+          "start_month": 10,
+          "start_day": 1
+        }
+      },
+      "periods": [
+        {
+          "id": "FY2025Q1",
+          "start": "2024-10-01",
+          "end": "2025-01-01",
+          "is_actual": false
+        },
+        {
+          "id": "FY2025Q2",
+          "start": "2025-01-01",
+          "end": "2025-04-01",
+          "is_actual": false
+        }
+      ]
+    },
+    "schedule_dates": [
+      "2025-04-17",
+      "2025-07-17",
+      "2025-10-17",
+      "2026-01-20"
+    ],
+    "schedule_cds_imm": [
+      "2025-03-20",
+      "2025-06-20",
+      "2025-09-20",
+      "2025-12-20",
+      "2026-03-20"
+    ],
+    "symmetric_eigen": [
+      2,
+      5
+    ],
+    "ledoit_wolf_shrinkage": {
+      "covariance": [
+        2.5,
+        -0.08333333333333333,
+        -0.08333333333333333,
+        2.5
+      ],
+      "shrinkage": 0.9444444444444444
+    },
+    "mean_var": [
+      101.3,
+      1.98125
+    ],
+    "stats_summary": [
+      101.3,
+      1.98125,
+      1.4075688260259247,
+      101.5,
+      100.3,
+      99.75,
+      103
+    ],
+    "stats_missing_is_none": [
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "finite_count": 2,
+    "log_returns": [
+      0.014888612493750656,
+      -0.017391742711869187,
+      0.02475373915293829,
+      0.007308193306724644
+    ],
+    "norm_with_params": [
+      0.5987063256829237,
+      0.19333405840142465
+    ],
+    "student_t": [
+      0.8580544716469486,
+      2.5705818356362986
+    ],
+    "finstack_config_scales": [
+      2,
+      2,
+      null,
+      "midpoint_away_from_zero",
+      [
+        "core.example.v1"
+      ]
+    ],
+    "credit_rating": [
+      "BBB-",
+      3,
+      "Aa1",
+      false,
+      false,
+      true,
+      "\"BBB-\""
+    ],
+    "rate_zero": [
+      0,
+      0
+    ],
+    "money": [
+      {
+        "amount": "0",
+        "currency": "USD"
+      },
+      [
+        12.5,
+        "EUR"
+      ]
+    ],
+    "currency": [
+      "USD",
+      0,
+      949
+    ],
+    "discount_curve_queries": [
+      0.042901313294745495,
+      0.04383487714260216,
+      0.043364751719674896,
+      0.04313220334895791,
+      0.9177753577972274,
+      0.9567266617574995,
+      0.04409578408262902,
+      "act_365f",
+      "monotone_convex",
+      "extend",
+      [
+        0,
+        0.5,
+        1,
+        5
+      ],
+      [
+        1,
+        0.9803921568627451,
+        0.9592869044866807,
+        0.8005101321504569
+      ]
+    ],
+    "discount_curve_from_dates": {
+      "id": "USD-OIS",
+      "base": "2025-01-02",
+      "day_count": "act_365f",
+      "extrapolation": "extend",
+      "interp_style": "monotone_convex",
+      "fx_policy": null,
+      "rate_calibration": null,
+      "knot_points": [
+        [
+          0,
+          1
+        ],
+        [
+          1,
+          0.96
+        ],
+        [
+          5.002739726027397,
+          0.8
+        ]
+      ]
+    },
+    "inflation_curve_queries": [
+      315.2142128775287,
+      315.1885805407586,
+      0.019985069629570616
+    ],
+    "price_curve_queries": [
+      71.25,
+      71.25616438356164,
+      "price"
+    ],
+    "vol_surface_queries": [
+      0.205,
+      [
+        90,
+        100,
+        110
+      ],
+      [
+        2,
+        3
+      ],
+      "strike",
+      "black_lognormal",
+      "vol",
+      null
+    ],
+    "base_correlation": 0.35,
+    "scalar_time_series_queries": [
+      0.0432,
+      0.0433,
+      "2025-01-02",
+      "2025-01-06"
+    ],
+    "inflation_index_queries": [
+      315.664,
+      315.493,
+      [
+        "2024-10-01",
+        "2024-12-01"
+      ],
+      "2025-01-15"
+    ],
+    "fx_matrix": [
+      1.1,
+      0.7874015748031495
+    ],
+    "schedule": {
+      "dates": [
+        "2025-01-15",
+        "2025-04-15",
+        "2025-07-15",
+        "2025-10-15",
+        "2026-01-15"
+      ],
+      "payment_dates": [
+        "2025-04-17",
+        "2025-07-17",
+        "2025-10-17",
+        "2026-01-20"
+      ],
+      "fixing_dates": []
+    },
+    "holiday_calendar": {
+      "code": "gblo+nyse",
+      "count_business_days": 20,
+      "is_business_day": true,
+      "is_holiday": true,
+      "metadata_id": "nyse"
+    }
+  }
+}

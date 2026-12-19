@@ -18,8 +18,9 @@ enum Reference {
 }
 
 fn create_test_curve(num_points: usize) -> (Box<[f64]>, Box<[f64]>) {
-    let knots: Vec<f64> = (0..num_points).map(|i| (i as f64) * 0.5).collect();
-    let dfs: Vec<f64> = knots.iter().map(|&t| (-0.04 * t).exp()).collect();
+    let pillars: Vec<(f64, f64)> =
+        serde_json::from_str(include_str!("data/discount_inputs.json")).unwrap();
+    let (knots, dfs): (Vec<f64>, Vec<f64>) = pillars[..num_points].iter().copied().unzip();
     (knots.into_boxed_slice(), dfs.into_boxed_slice())
 }
 
@@ -39,47 +40,15 @@ fn assert_close(actual: f64, expected: f64) {
     );
 }
 
-// Closed-form reference for this uniform exponential fixture, independent of
-// the production segment search and strategy objects. Hermite slopes are the
-// uniform-grid monotone harmonic means, with one-sided endpoint estimates.
-fn expected_df(time: f64, num_points: usize, reference: Reference) -> f64 {
-    let time = time.clamp(0.0, (num_points - 1) as f64 * 0.5);
-    if matches!(reference, Reference::FlatForward) {
-        return (-0.04 * time).exp();
-    }
-    let segment = ((time / 0.5).floor() as usize).min(num_points - 2);
-    let value = |index: usize| (-0.02 * index as f64).exp();
-    let fraction = (time - segment as f64 * 0.5) / 0.5;
-    let left = value(segment);
-    let right = value(segment + 1);
-    if matches!(reference, Reference::Linear) {
-        return left + fraction * (right - left);
-    }
-    let slope = |index: usize| {
-        let delta = |i: usize| (value(i + 1) - value(i)) / 0.5;
-        if index == 0 {
-            (3.0 * delta(0) - delta(1)) / 2.0
-        } else if index == num_points - 1 {
-            (3.0 * delta(index - 1) - delta(index - 2)) / 2.0
-        } else {
-            2.0 / (1.0 / delta(index - 1) + 1.0 / delta(index))
-        }
-    };
-    let t2 = fraction * fraction;
-    let t3 = t2 * fraction;
-    (2.0 * t3 - 3.0 * t2 + 1.0) * left
-        + (t3 - 2.0 * t2 + fraction) * 0.5 * slope(segment)
-        + (-2.0 * t3 + 3.0 * t2) * right
-        + (t3 - t2) * 0.5 * slope(segment + 1)
-}
-
+// Independent linear, exponential and cubic Bernstein evaluations on each query grid.
 macro_rules! check_queries {
-    ($interp:expr, $times:expr, $num_points:expr, $reference:expr) => {{
-        assert!(!$times.is_empty());
-        for &time in $times {
+    ($interp:expr,$times:expr,$source:literal,$reference:expr) => {{
+        let rows: Vec<[f64; 3]> = serde_json::from_str(include_str!($source)).unwrap();
+        assert_eq!(rows.len(), $times.len());
+        for (&time, reference) in $times.iter().zip(rows) {
             assert_close(
                 $interp.interp(time).expect("valid query"),
-                expected_df(time, $num_points, $reference),
+                reference[$reference as usize],
             );
         }
     }};
@@ -89,7 +58,7 @@ macro_rules! bench_strategy {
     ($c:expr, $strategy:ty, $name:expr, $reference:expr) => {{
         $c.bench_function(&format!("interp_{}_single", $name), |b| {
             let interp = create_interp!($strategy, 20);
-            check_queries!(&interp, &[2.5], 20, $reference);
+            assert_close(interp.interp(2.5).expect("single"), 0.904_837_418_035_959_5);
             b.iter(|| black_box(black_box(&interp).interp(black_box(2.5))));
         });
 
@@ -98,7 +67,7 @@ macro_rules! bench_strategy {
         group.bench_with_input(BenchmarkId::from_parameter(size), &size, |b, &size| {
             let interp = create_interp!($strategy, 20);
             let times: Vec<f64> = (0..size).map(|i| i as f64 * 0.1).collect();
-            check_queries!(&interp, &times, 20, $reference);
+            check_queries!(interp, times, "data/interp20.json", $reference);
             b.iter(|| {
                 let values: Vec<_> = black_box(&times)
                     .iter()
@@ -128,7 +97,7 @@ macro_rules! bench_comparison {
         $group.bench_function($name, |b| {
             let interp = create_interp!($strategy, 50);
             let times: Vec<f64> = (0..100).map(|i| i as f64 * 0.05).collect();
-            check_queries!(&interp, &times, 50, $reference);
+            check_queries!(interp, times, "data/interp50.json", $reference);
             b.iter(|| {
                 let values: Vec<_> = black_box(&times)
                     .iter()
@@ -195,14 +164,12 @@ fn bench_interp_extrapolation(c: &mut Criterion) {
     ] {
         c.bench_function(name, |b| {
             let (knots, dfs) = create_test_curve(10);
-            let boundary = if time < 0.0 { 0 } else { knots.len() - 1 };
-            let expected = if matches!(policy, ExtrapolationPolicy::Flat) {
-                dfs[boundary]
-            } else {
-                let (left, right) = if time < 0.0 { (0, 1) } else { (8, 9) };
-                dfs[boundary]
-                    + (dfs[right] - dfs[left]) / (knots[right] - knots[left])
-                        * (time - knots[boundary])
+            let expected = match name {
+                "interp_extrap_flat_zero_left" => 1.0,
+                "interp_extrap_flat_zero_right" => 0.835270211411272,
+                "interp_extrap_flat_fwd_left" => 1.0396026533864895,
+                "interp_extrap_flat_fwd_right" => -2.387583101582143,
+                _ => unreachable!(),
             };
             let interp = Interpolator::<LinearStrategy>::new(knots, dfs, policy)
                 .expect("valid extrapolation fixture");

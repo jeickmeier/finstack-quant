@@ -49,8 +49,9 @@
 //! # Determinism note on OLS
 //!
 //! The OLS slope `β = Cov(y, x) / Var(x)` is delegated to
-//! `finstack_quant_analytics::beta`, which implements the same math
-//! and is deterministic for the same input slice.
+//! `finstack_quant_core::math::stats::SimpleLinearFit`, which implements scaled
+//! centered estimation with exact rational cancellation recovery and is
+//! deterministic for the same input slice.
 
 mod assemble;
 mod calibrator;
@@ -64,8 +65,8 @@ mod validation;
 
 pub use calibrator::CreditCalibrator;
 pub use config::{
-    BetaShrinkage, BucketSizeThresholds, BucketWeighting, CovarianceStrategy,
-    CreditCalibrationConfig, PanelFrequency, PanelSpace, VolModelChoice,
+    BetaShrinkage, BucketSizeThresholds, BucketWeighting, CorrelationRepairConfig,
+    CovarianceStrategy, CreditCalibrationConfig, PanelFrequency, PanelSpace, VolModelChoice,
 };
 pub use inputs::{CreditCalibrationInputs, GenericFactorSeries, HistoryPanel, IssuerTagPanel};
 

@@ -19,7 +19,10 @@ use time::Month;
 #[test]
 fn test_curve_parallel_shock() {
     let base_date = Date::from_calendar_date(2025, Month::January, 1).unwrap();
-    for (case_id, bp) in [("up", 50.0_f64), ("down", -50.0_f64)] {
+    for (case_id, bp, expected_df_1y, expected_df_5y) in [
+        ("up", 50.0_f64, 0.9751122296088287, 0.8777789208254994),
+        ("down", -50.0_f64, 0.984912270442213, 0.922783608471986),
+    ] {
         let curve = DiscountCurve::builder("USD-OIS")
             .base_date(base_date)
             .knots(vec![(0.0, 1.0), (1.0, 0.98), (5.0, 0.90)])
@@ -69,18 +72,16 @@ fn test_curve_parallel_shock() {
         // requested size: DF_bumped(t) = DF(t) * exp(-bp/10_000 * t).
         let bumped_curve = market.get_discount("USD-OIS").unwrap();
         let df_1y = bumped_curve.df(1.0).unwrap();
-        let expected_df_1y = 0.98 * (-bp / 10_000.0).exp();
         assert!(
             (df_1y - expected_df_1y).abs() < 1e-12,
             "{case_id} shock: expected DF(1Y) ~= {expected_df_1y:.6}, got {df_1y:.6}"
         );
 
         let df_5y = bumped_curve.df(5.0).unwrap();
-        if bp > 0.0 {
-            assert!(df_5y < 0.90, "positive shock should decrease DF(5Y)");
-        } else {
-            assert!(df_5y > 0.90, "negative shock should increase DF(5Y)");
-        }
+        assert!(
+            (df_5y - expected_df_5y).abs() < 1e-12,
+            "{case_id} 5y {df_5y}"
+        );
     }
 }
 
@@ -132,7 +133,7 @@ fn test_equity_price_shock() {
     // Verify shocked price
     let shocked = market.get_price("SPY").unwrap();
     let money = shocked.get_price().expect("Expected Price scalar");
-    let expected = 450.0 * 0.9; // -10%
+    let expected = 405.0; // -10%
     assert!((money.amount() - expected).abs() < 1e-6);
 }
 
@@ -230,7 +231,7 @@ fn test_vol_surface_parallel_shock() {
     let shocked_surface = market.get_surface("SPX").unwrap();
     let val = finstack_quant_models::volatility::get_surface_vol(&shocked_surface, 1.0, 100.0)
         .expect("grid point lookup should succeed");
-    let expected = 0.20 * 1.15;
+    let expected = 0.23;
     assert!((val - expected).abs() < 1e-6, "Vol should be shocked");
 }
 
@@ -280,7 +281,11 @@ fn test_base_correlation_parallel_shock() {
     let report = engine.apply(&scenario, &mut ctx).unwrap();
     assert_eq!(report.operations_applied, 1);
 
-    // Verify shocked curve exists (actual shock value testing is covered in bucket_filtering_test.rs)
+    // All three detachment knots receive the same additive shift.
     let shocked_curve = market.get_base_correlation("CDX_IG").unwrap();
     assert_eq!(shocked_curve.id().as_str(), "CDX_IG");
+    assert_eq!(shocked_curve.detachment_points(), &[3.0, 7.0, 10.0]);
+    for (seen, expected) in shocked_curve.correlations().iter().zip([0.35, 0.55, 0.70]) {
+        assert!((seen - expected).abs() < 1e-14);
+    }
 }

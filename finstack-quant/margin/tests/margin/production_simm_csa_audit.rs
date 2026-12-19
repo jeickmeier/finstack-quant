@@ -20,17 +20,17 @@ fn close(actual: f64, expected: f64) {
 fn official_ir_weights_and_currency_concentration() {
     let calculator = SimmCalculator::new(SimmVersion::V2_6).expect("embedded registry");
     // USD regular, JPY low-volatility and BRL high-volatility; section D.1.
-    for (currency, weight) in [
-        (Currency::USD, 60.0),
-        (Currency::JPY, 23.0),
-        (Currency::BRL, 97.0),
+    for (currency, expected) in [
+        (Currency::USD, 6000.0),
+        (Currency::JPY, 2300.0),
+        (Currency::BRL, 9700.0),
     ] {
         close(
             ir_delta(
                 &calculator,
                 &FxHashMap::from_iter([((currency, "5Y".to_owned()), 100.0)]),
             ),
-            weight * 100.0,
+            expected,
         );
     }
     // USD threshold 330 USD million per bp; raw DV01 is four times threshold.
@@ -39,7 +39,7 @@ fn official_ir_weights_and_currency_concentration() {
             &calculator,
             &FxHashMap::from_iter([((Currency::USD, "5Y".to_owned()), 1_320_000_000.0)]),
         ),
-        1_320_000_000.0 * 60.0 * 2.0,
+        158_400_000_000.0,
     );
 }
 
@@ -100,7 +100,7 @@ fn girr_vega_uses_one_percent_decay_for_both_maturities() {
     sensitivities
         .girr_vega
         .insert((Currency::USD, "5Y".into(), "5Y".into()), 100.0);
-    let expected = (20_000.0 + 20_000.0 * (-0.01_f64 * 4.0).exp()).sqrt();
+    let expected = 198.02976741653376; // MAR21.89, same 5Y expiry, 1Y versus 5Y underlier
     close(
         vega_charge(
             FrtbRiskClass::Girr,
@@ -127,8 +127,8 @@ fn curvature_scales_expiries_before_factor_netting_and_ir_uses_hvr() {
             volatility_weighted_vega: vega,
         })
         .collect();
-    let z2 = 2.5758293035489004_f64.powi(2);
-    let expected = (500.0 - 7000.0 / 365.0) * z2;
+    // ISDA B.11, 2W and 1Y factors, z(99.5%) squared. IR includes 47% HVR.
+    let expected = 3190.2037081622548;
     close(curvature(&calc, &inputs).expect("curvature"), expected);
     inputs.reverse();
     close(curvature(&calc, &inputs).expect("permuted"), expected);
@@ -140,36 +140,22 @@ fn curvature_scales_expiries_before_factor_netting_and_ir_uses_hvr() {
     }
     close(
         curvature(&calc, &inputs).expect("IR curvature"),
-        expected / 0.47_f64.powi(2),
+        14441.845668457468,
     );
     inputs[0].expiry_tenor = "7Y".into();
     assert!(curvature(&calc, &inputs).is_err());
 }
 
-fn component_charge(
-    class: FrtbRiskClass,
-    sens: &FrtbSensitivities,
-    scenario: CorrelationScenario,
-    component: &str,
-) -> f64 {
-    let result =
-        finstack_quant_margin::regulatory::frtb::FrtbSbaEngine::new(vec![scenario], vec![class])
-            .expect("selection")
-            .calculate(sens)
-            .expect("validated sensitivity fixture");
-    let charges = match component {
-        "delta" => result.delta_by_risk_class,
-        "vega" => result.vega_by_risk_class,
-        _ => result.curvature_by_risk_class,
-    };
-    charges.get(&class).copied().unwrap_or(0.0)
-}
 fn vega_charge(
     class: FrtbRiskClass,
     sens: &FrtbSensitivities,
     scenario: CorrelationScenario,
 ) -> f64 {
-    component_charge(class, sens, scenario, "vega")
+    finstack_quant_margin::regulatory::frtb::FrtbSbaEngine::new(vec![scenario], vec![class])
+        .expect("selection")
+        .calculate(sens)
+        .expect("validated sensitivity fixture")
+        .vega_by_risk_class[&class]
 }
 
 fn simm_test_date() -> finstack_quant_core::dates::Date {

@@ -28,6 +28,7 @@ export type {
   CorrelationStructure,
   CorrelationWire,
   CouponType,
+  CovarianceCalibrationDiagnostics,
   CreditCalibrationDiagnostics,
   CreditFactorModel,
   CreditFactorModelSchema,
@@ -154,6 +155,7 @@ export type {
   UnmodelledReason,
   UnmodelledRisk,
   VolModel,
+  VolModelChoice,
   VolState,
 } from '../_common.js';
 
@@ -203,32 +205,6 @@ export type CovarianceStrategy =
     }
   | "full_sample_repaired"
   | "ledoit_wolf";
-/**
- * Volatility model selector for the per-factor variance forecast.
- *
- * `Sample` is the plain (unbiased) sample variance. `Ewma` is the RiskMetrics
- * finite-window exponentially weighted variance estimator (Longerstaey &
- * Spencer, 1996, §5.2): both are fully supported by the calibrator.
- *
- * The two differ in centering: `Sample` demeans the series before squaring
- * (the usual `Var(x) = E[(x − x̄)²]`), while `Ewma` does not — it recurses
- * directly on squared observations (`σ²_t = λσ²_{t−1} + (1−λ)r²_{t−1}`),
- * matching the RiskMetrics convention of treating financial return series as
- * zero-mean. Both estimators always operate on factor and adder *moves*:
- * under [`PanelSpace::Levels`] the calibrator first-differences the peeled
- * level series before estimating variance, so the zero-mean convention is
- * sound in either panel space.
- */
-export type VolModelChoice =
-  | "sample"
-  | {
-      ewma: {
-        /**
-         * Smoothing parameter λ ∈ (0, 1) (RiskMetrics daily default 0.94).
-         */
-        lambda: number;
-      };
-    };
 /**
  * Zone classification across all scoring models.
  *
@@ -1124,6 +1100,24 @@ export interface CollateralPiece {
   haircut: number;
 }
 /**
+ * Controls for nearest-correlation PSD projection under
+ * [`CovarianceStrategy::FullSampleRepaired`] and [`CovarianceStrategy::Ridge`].
+ */
+export interface CorrelationRepairConfig {
+  /**
+   * Maximum allowed Frobenius distance `||rho_repaired - rho_raw||_F`.
+   */
+  max_distance?: number;
+  /**
+   * Maximum Higham alternating-projection iterations (must be `>= 1`).
+   */
+  max_iter?: number;
+  /**
+   * Frobenius convergence tolerance in `(0, 1)`.
+   */
+  tol?: number;
+}
+/**
  * COS method configuration.
  */
 export interface CosConfig {
@@ -1155,6 +1149,10 @@ export interface CreditCalibrationConfig {
    */
   bucket_weighting?: _common.BucketWeighting;
   /**
+   * Nearest-correlation PSD projection limits and maximum distance cap.
+   */
+  correlation_repair?: CorrelationRepairConfig;
+  /**
    * Covariance assembly strategy.
    */
   covariance_strategy?: CovarianceStrategy;
@@ -1185,7 +1183,7 @@ export interface CreditCalibrationConfig {
   /**
    * Vol-model choice for the per-factor variance forecast (sample or EWMA).
    */
-  vol_model?: VolModelChoice;
+  vol_model?: _common.VolModelChoice;
 }
 /**
  * Typed issuer histories, tags, generic factor series, anchor date, and overrides for one credit calibration run.
@@ -2999,9 +2997,10 @@ export interface PositionEsContribution {
    */
   position_id: string;
   /**
-   * Component ES as a fraction of total portfolio ES.
+   * Component ES as a fraction of total portfolio ES, or `None` when
+   * `portfolio_es` is zero.
    */
-  relative_es: number;
+  relative_es?: number | null;
 }
 /**
  * Target shares of portfolio VaR checked against the decomposition.
@@ -3051,20 +3050,39 @@ export interface PositionRiskDecomposition {
    */
   n_positions: number;
   /**
-   * Total portfolio Expected Shortfall.
+   * Total portfolio Expected Shortfall (loss-clipped at zero for historical tails).
    *
    * Same loss convention as [`Self::portfolio_var`]; ES lies at or
    * beyond VaR in the loss tail (`portfolio_es <= portfolio_var`).
    */
   portfolio_es: number;
   /**
-   * Total portfolio VaR.
+   * Total portfolio VaR (loss-clipped at zero for historical tails).
    *
    * Loss convention (workspace-wide): VaR follows the P&L sign, so
    * losses are reported as **negative** numbers, matching the
    * factor-level engines and `analytics::value_at_risk`.
    */
   portfolio_var: number;
+  /**
+   * Unclipped signed tail mean ES P&L before loss clamping (`min(raw, 0)`).
+   *
+   * Equals [`Self::portfolio_es`] in parametric mode. Preserves positive
+   * signed gain tails in historical mode when [`Self::portfolio_es`] is `0.0`.
+   */
+  raw_portfolio_es: number;
+  /**
+   * Unclipped signed boundary VaR P&L before loss clamping (`min(raw, 0)`).
+   *
+   * Equals [`Self::portfolio_var`] in parametric mode. Preserves positive
+   * signed gain tails in historical mode when [`Self::portfolio_var`] is `0.0`.
+   */
+  raw_portfolio_var: number;
+  /**
+   * Empirical tail mass `(1 - confidence) * n_scenarios` in observation
+   * equivalents (`None` in parametric mode).
+   */
+  tail_mass?: number | null;
   /**
    * Per-position VaR decomposition.
    */
@@ -3121,12 +3139,13 @@ export interface PositionVarContribution {
    */
   position_id: string;
   /**
-   * Component VaR as a fraction of total portfolio VaR.
+   * Component VaR as a fraction of total portfolio VaR, or `None` when
+   * `portfolio_var` is zero.
    *
-   * `relative_var = component_var / portfolio_var`. Sums to 1.0.
+   * `relative_var = component_var / portfolio_var`. Sums to 1.0 when defined.
    * A negative value indicates the position is a diversifier.
    */
-  relative_var: number;
+  relative_var?: number | null;
 }
 /**
  * Position VaR/ES decomposition with its optional risk budget and tail stress attribution.
@@ -3770,12 +3789,19 @@ export interface YieldPca {
    */
   loadings: [number[], number, number];
   /**
-   * Mean yield change vector (length N), subtracted before PCA.
+   * Centered offsets relative to `mean_origin` in decimal yield units (length N).
    *
    * @minItems 3
    * @maxItems 3
    */
-  mean_change: [number[], number, null];
+  mean_offset: [number[], number, null];
+  /**
+   * Shifted centering origins in decimal yield units (length N).
+   *
+   * @minItems 3
+   * @maxItems 3
+   */
+  mean_origin: [number[], number, null];
   /**
    * Scores matrix: (T-1) dates x K components.
    *
@@ -3813,6 +3839,14 @@ export interface YieldPcaView {
    * Column means subtracted from the yield changes before PCA (one per tenor).
    */
   mean_change: number[];
+  /**
+   * Centered offsets relative to `mean_origin` in decimal yield units (one per tenor).
+   */
+  mean_offset: number[];
+  /**
+   * Shifted centering origins in decimal yield units (one per tenor).
+   */
+  mean_origin: number[];
   /**
    * Row-major scores `scores[t][k]` (one row per yield-change observation).
    */

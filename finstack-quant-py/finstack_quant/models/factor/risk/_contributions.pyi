@@ -119,14 +119,14 @@ class FactorContribution(_FactoryOnly):
         ...
 
     @property
-    def relative_risk(self) -> float:
+    def relative_risk(self) -> float | None:
         """
-        Share of total portfolio risk.
+        Share of total portfolio risk, or ``None`` at verified zero total risk.
 
         Returns
         -------
-        float
-            Share of total portfolio risk.
+        float | None
+            Share of total portfolio risk, or ``None`` when total portfolio risk is zero.
 
         Notes
         -----
@@ -135,14 +135,16 @@ class FactorContribution(_FactoryOnly):
         ...
 
     @property
-    def marginal_risk(self) -> float:
+    def marginal_risk(self) -> float | None:
         """
-        Marginal risk contribution.
+        Marginal risk sensitivity to the factor, or ``None`` for transformed measures at zero risk.
+
+        For ``variance``, ``2 * (Sigma * b)_j`` stays defined even at zero total variance.
 
         Returns
         -------
-        float
-            Marginal risk contribution.
+        float | None
+            Marginal risk sensitivity, or ``None`` when undefined at zero total risk.
 
         Notes
         -----
@@ -1114,14 +1116,14 @@ class PositionVarContribution(_FactoryOnly):
         ...
 
     @property
-    def relative_var(self) -> float:
+    def relative_var(self) -> float | None:
         """
-        Share of total portfolio VaR.
+        Share of total portfolio VaR, or ``None`` when total VaR is zero.
 
         Returns
         -------
-        float
-            Share of total portfolio VaR.
+        float | None
+            Share of total portfolio VaR, or ``None`` when ``portfolio_var == 0``.
 
         Notes
         -----
@@ -1362,14 +1364,14 @@ class PositionEsContribution(_FactoryOnly):
         ...
 
     @property
-    def relative_es(self) -> float:
+    def relative_es(self) -> float | None:
         """
-        Share of total portfolio expected shortfall.
+        Share of total portfolio expected shortfall, or ``None`` when total ES is zero.
 
         Returns
         -------
-        float
-            Share of total portfolio expected shortfall.
+        float | None
+            Share of total portfolio expected shortfall, or ``None`` when ``portfolio_es == 0``.
 
         Notes
         -----
@@ -1480,7 +1482,7 @@ class PositionRiskDecomposition(_FactoryOnly):
     Examples
     --------
     >>> from finstack_quant.models.factor.risk import PositionRiskDecomposition
-    >>> doc = '{"portfolio_var":-1.0,"portfolio_es":-1.2,"confidence":0.95,"method":"parametric","var_contributions":[],"es_contributions":[],"n_positions":0,"euler_residual":0.0}'
+    >>> doc = '{"raw_portfolio_var":-1.0,"raw_portfolio_es":-1.2,"portfolio_var":-1.0,"portfolio_es":-1.2,"confidence":0.95,"tail_mass":null,"method":"parametric","var_contributions":[],"es_contributions":[],"n_positions":0,"euler_residual":0.0}'
     >>> result = PositionRiskDecomposition.from_json(doc)
     >>> (result.portfolio_var, result.method)
     (-1.0, 'parametric')
@@ -1511,7 +1513,7 @@ class PositionRiskDecomposition(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.models.factor.risk import PositionRiskDecomposition
-        >>> doc = '{"portfolio_var":-1.0,"portfolio_es":-1.2,"confidence":0.95,"method":"parametric","var_contributions":[],"es_contributions":[],"n_positions":0,"euler_residual":0.0}'
+        >>> doc = '{"raw_portfolio_var":-1.0,"raw_portfolio_es":-1.2,"portfolio_var":-1.0,"portfolio_es":-1.2,"confidence":0.95,"tail_mass":null,"method":"parametric","var_contributions":[],"es_contributions":[],"n_positions":0,"euler_residual":0.0}'
         >>> PositionRiskDecomposition.from_json(doc).confidence
         0.95
         """
@@ -1544,6 +1546,40 @@ class PositionRiskDecomposition(_FactoryOnly):
         ------
         ValueError
             If the value cannot be serialized to JSON.
+        """
+        ...
+
+    @property
+    def raw_portfolio_var(self) -> float:
+        """
+        Unclipped signed portfolio boundary VaR P&L before loss clamping.
+
+        Returns
+        -------
+        float
+            Signed portfolio P&L at the boundary without zero clipping (equals
+            :attr:`portfolio_var` in parametric mode).
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def raw_portfolio_es(self) -> float:
+        """
+        Unclipped signed portfolio expected shortfall P&L before loss clamping.
+
+        Returns
+        -------
+        float
+            Signed empirical tail mean without zero clipping (equals
+            :attr:`portfolio_es` in parametric mode).
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
         """
         ...
 
@@ -1588,6 +1624,23 @@ class PositionRiskDecomposition(_FactoryOnly):
         -------
         float
             Confidence level used for VaR/ES.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def tail_mass(self) -> float | None:
+        """
+        Selected historical tail mass ``(1 - confidence) * n_scenarios``, if historical.
+
+        Returns
+        -------
+        float | None
+            Observation-equivalent tail mass for historical decompositions,
+            or ``None`` in parametric mode.
 
         Notes
         -----

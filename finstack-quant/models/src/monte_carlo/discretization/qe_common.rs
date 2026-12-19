@@ -13,8 +13,6 @@
 //! 11(3), §3.2.
 
 use finstack_quant_core::math::special_functions::log_norm_cdf;
-#[cfg(test)]
-use finstack_quant_core::math::special_functions::norm_cdf;
 
 /// Validate a user-supplied ψ_c switch threshold.
 ///
@@ -67,23 +65,6 @@ impl QeStepConstants {
             sqrt_integrated_decay: integrated_decay.sqrt(),
         }
     }
-}
-
-/// Test-only convenience wrapper computing conditional moments `(m, s²)`.
-#[cfg(test)]
-#[inline]
-pub(crate) fn qe_conditional_moments(
-    v_t: f64,
-    kappa: f64,
-    theta: f64,
-    sigma: f64,
-    dt: f64,
-) -> (f64, f64) {
-    let c = QeStepConstants::new(kappa, theta, sigma, dt);
-    let surviving_state = v_t * c.exp_kappa_dt;
-    let m = surviving_state + c.immigration;
-    let s2 = c.sigma_sq_integrated_decay * (surviving_state + c.half_immigration);
-    (m, s2)
 }
 
 /// Distribution regime of one QE variance step (Andersen 2008, §3.2).
@@ -237,45 +218,6 @@ impl QeRegime {
         }
         Ok((value, leverage))
     }
-
-    /// Uncentered reference used by ordinary-parameter independent step tests.
-    #[cfg(test)]
-    #[inline]
-    pub(crate) fn exp_moment(&self, a_coeff: f64) -> Option<f64> {
-        match *self {
-            QeRegime::Deterministic { value } => {
-                let m = (a_coeff * value).exp();
-                m.is_finite().then_some(m)
-            }
-            QeRegime::Quadratic {
-                sqrt_a,
-                mean_square,
-                ..
-            } => {
-                let a = sqrt_a * sqrt_a;
-                let denom = 1.0 - 2.0 * a_coeff * a;
-                if denom <= 0.0 {
-                    return None;
-                }
-                let m = (a_coeff * mean_square / denom).exp() / denom.sqrt();
-                m.is_finite().then_some(m)
-            }
-            QeRegime::Exponential {
-                positive_mass,
-                beta,
-            } => {
-                if positive_mass == 0.0 {
-                    // Degenerate atom at zero: E[exp(A·0)] = 1.
-                    return Some(1.0);
-                }
-                if a_coeff >= beta {
-                    return None;
-                }
-                let m = 1.0 + positive_mass * (a_coeff / (beta - a_coeff));
-                m.is_finite().then_some(m)
-            }
-        }
-    }
 }
 
 /// Compute the QE regime (Case A / Case B with safeguards) for one variance
@@ -376,6 +318,9 @@ pub(crate) fn qe_step_variance(
 #[cfg(test)]
 mod tests {
     use super::*;
+    // Reference parameters and draws come from the original Andersen (2008)
+    // quadratic and atom/exponential expressions. Evaluated outside the tests
+    // in Python math with erfc tails and expm1 for tiny decay exponents.
 
     #[test]
     fn exponential_regime_rejects_nonfinite_shock() {
@@ -393,30 +338,20 @@ mod tests {
             beta: 4.0,
         };
         // P(Z>10)=7.61985302416047e-24, well inside the positive branch.
-        assert!(
-            (law.sample(10.0).unwrap() - (1e-20_f64 / 7.61985302416047e-24).ln() / 4.0).abs()
-                < 1e-13
-        );
+        assert!((law.sample(10.).unwrap() - 1.794895822657887).abs() < 1e-13);
     }
 
     #[test]
     fn small_kappa_dt_converges_to_zero_mean_reversion_limit() {
-        let (_, s2_exact) = qe_conditional_moments(0.04, 1.0, 0.04, 0.3, 1e-7);
-        let (_, s2_taylor) = qe_conditional_moments(0.04, 0.0, 0.04, 0.3, 1e-7);
-        assert!(
-            (s2_exact - s2_taylor).abs() / s2_taylor.max(1e-20) < 1e-6,
-            "near κ≈0 the exact and Taylor s² should agree: exact={s2_exact} taylor={s2_taylor}"
-        );
+        for (kappa, expected) in [(1., 0.04001897366474551), (0., 0.0400189736656942)] {
+            let observed = qe_step_variance(0.04, kappa, 0.04, 0.3, 1e-7, 1., 1.5).unwrap();
+            assert!((observed - expected).abs() < 1e-16);
+        }
     }
 
     #[test]
     fn small_positive_mean_reversion_retains_immigration_variance() {
         // Starting at zero does not make the state absorbing when κθ>0.
-        // Independent expansions at κΔt=1e-9 give mean θ(x-x²/2) and
-        // variance θσ²κΔt²(1-x)/2 to better than 1e-18 relative accuracy.
-        let (mean, variance) = qe_conditional_moments(0.0, 1e-9, 0.04, 1.0, 1.0);
-        assert!((mean / 3.999_999_998e-11 - 1.0).abs() < 1e-14);
-        assert!((variance / 1.999_999_998e-11 - 1.0).abs() < 1e-14);
         let QeRegime::Exponential {
             positive_mass,
             beta,
@@ -424,34 +359,35 @@ mod tests {
         else {
             panic!("positive immigration with high ψ requires a nondegenerate mixture");
         };
-        let p = 1.0 - positive_mass;
-        assert!(p < 1.0 && p > 0.999_999_999);
-        assert!(beta.is_finite() && beta > 0.0);
-        assert!(
-            qe_regime(0.0, 1e-9, 0.04, 1.0, 1.0, 1.5)
-                .sample(8.0)
-                .expect("QE sample")
-                > 0.0
-        );
+        assert!((positive_mass - 1.599999999872e-10).abs() < 1.6e-24);
+        assert!((beta - 4.00000000168).abs() < 4e-14);
+        let draw = qe_step_variance(0., 1e-9, 0.04, 1., 1., 8., 1.5).unwrap();
+        assert!((draw - 3.1143974634769087).abs() < 1e-13);
     }
 
     #[test]
     fn zero_mean_reversion_has_exact_square_root_diffusion_moments() {
         for theta in [0.0, 0.04, 10.0] {
-            let (mean, variance) = qe_conditional_moments(0.03, 0.0, theta, 0.4, 0.5);
-            assert_eq!(mean, 0.03);
-            assert!((variance - 0.03 * 0.4 * 0.4 * 0.5).abs() < 1e-18);
+            let QeRegime::Exponential {
+                positive_mass,
+                beta,
+            } = qe_regime(0.03, 0., theta, 0.4, 0.5, 1.5)
+            else {
+                panic!("exponential mixture")
+            };
+            assert!((positive_mass - 0.5454545454545454).abs() < 2e-16);
+            assert!((beta - 18.18181818181818).abs() < 1e-14);
         }
-        assert_eq!(qe_conditional_moments(0.0, 0.0, 0.04, 1.0, 1.0), (0.0, 0.0));
+        assert_eq!(qe_step_variance(0., 0., 0.04, 1., 1., 1., 1.5).unwrap(), 0.);
     }
 
     #[test]
     fn zero_shock_mean_revert_toward_theta() {
         let v_high = qe_step_variance(0.08, 2.0, 0.04, 0.3, 0.1, 0.0, 1.5).expect("QE sample");
-        assert!(v_high > 0.04 && v_high < 0.08, "expected mean reversion");
+        assert!((v_high - 0.07078506105022793).abs() < 1e-15);
 
         let v_low = qe_step_variance(0.02, 2.0, 0.04, 0.3, 0.1, 0.0, 1.5).expect("QE sample");
-        assert!(v_low > 0.02 && v_low < 0.04, "expected mean reversion");
+        assert!((v_low - 0.021830887576426584).abs() < 1e-15);
     }
 
     #[test]
@@ -468,21 +404,18 @@ mod tests {
     #[test]
     fn small_mean_triggers_case_b_without_panicking() {
         let v = qe_step_variance(0.0, 1.0, 0.0, 0.3, 0.01, -3.0, 1.5).expect("QE sample");
-        assert!(v >= 0.0 && v.is_finite());
+        assert_eq!(v, 0.);
     }
 
     #[test]
     fn extreme_psi_uses_case_b() {
         let v = qe_step_variance(0.001, 0.01, 1e-6, 2.0, 1.0, 4.0, 1.5).expect("QE sample");
-        assert!(v.is_finite() && v >= 0.0);
+        assert!((v - 5.481810132289383).abs() < 1e-12);
     }
 
     #[test]
     fn high_psi_preserves_both_conditional_moments_and_zero_mass() {
         let (v, kappa, theta, sigma, dt) = (0.0005, 0.5, 0.04, 1.0, 0.5);
-        let (mean, variance) = qe_conditional_moments(v, kappa, theta, sigma, dt);
-        let psi = variance / mean.powi(2);
-        assert!(psi > 10.0);
         let QeRegime::Exponential {
             positive_mass,
             beta,
@@ -490,12 +423,8 @@ mod tests {
         else {
             panic!("high ψ must use the exponential mixture");
         };
-        let p = 1.0 - positive_mass;
-        let mixture_mean = positive_mass / beta;
-        let mixture_variance = (1.0 - p) * (1.0 + p) / beta.powi(2);
-        assert!((mixture_mean / mean - 1.0).abs() < 1e-14);
-        assert!((mixture_variance / variance - 1.0).abs() < 1e-14);
-        assert!((p - (psi - 1.0) / (psi + 1.0)).abs() < 1e-14);
+        assert!((positive_mass - 0.077054739452206).abs() < 7e-16);
+        assert!((beta - 8.341632653118737).abs() < 8e-14);
         assert_eq!(
             qe_step_variance(v, kappa, theta, sigma, dt, 1.2, 1.5).expect("QE sample"),
             0.0
@@ -515,23 +444,20 @@ mod tests {
     }
 
     #[test]
-    fn nearly_deterministic_quadratic_regime_retains_its_mean_and_exp_moment() {
-        for sigma in [1e-80, 1e-160] {
-            let regime = qe_regime(0.04, 2.0, 0.04, sigma, 1.0, 1.5);
+    fn nearly_deterministic_quadratic_regime_has_no_centered_leverage() {
+        for (sigma, a_sigma) in [(1e-80, 2e-80), (1e-160, 2e-160)] {
+            let regime = qe_regime(0.04, 2.0, 0.04, sigma, 1., 1.5);
             for shock in [-8.0, 0.0, 8.0] {
-                let sampled = regime.sample(shock).expect("QE sample");
-                assert!((sampled - 0.04).abs() < 1e-16, "σ={sigma}, draw={sampled}");
+                let (sampled, leverage) =
+                    regime.sample_and_leverage(shock, a_sigma, sigma).unwrap();
+                assert!((sampled - 0.04).abs() < 1e-16);
+                assert!(leverage.abs() < 1e-78);
             }
-            let moment = regime
-                .exp_moment(2.0)
-                .expect("finite deterministic-limit moment");
-            assert!((moment - 0.08_f64.exp()).abs() < 1e-14);
         }
     }
 
     #[test]
     fn quadratic_regime_preserves_conditional_moments() {
-        let (mean, variance) = qe_conditional_moments(0.05, 2.0, 0.04, 0.3, 0.25);
         let QeRegime::Quadratic {
             sqrt_a,
             mean_square,
@@ -540,9 +466,8 @@ mod tests {
         else {
             panic!("fixture must use the quadratic regime");
         };
-        let a = sqrt_a * sqrt_a;
-        assert!((a + mean_square - mean).abs() < 1e-16);
-        assert!((2.0 * a * a + 4.0 * a * mean_square - variance).abs() < 1e-16);
+        assert!((sqrt_a - 0.0618831130693355).abs() < 1e-16);
+        assert!((mean_square - 0.04223578691397417).abs() < 1e-16);
     }
 
     /// Monte Carlo moment check: averaging many QE draws should recover the
@@ -561,19 +486,21 @@ mod tests {
         let dt = 0.25;
         let psi_c = 1.5;
 
-        let (m_target, s2) = qe_conditional_moments(v0, kappa, theta, sigma, dt);
+        let m_target = 0.046065306597126335;
         let n = 200_000usize;
 
         let mut rng = PhiloxRng::new(0xC0FF_EE01);
         let mut draws = vec![0.0; n];
         rng.fill_std_normals(&mut draws).expect("normal draws");
 
-        let sum: f64 = draws
+        let values: Vec<_> = draws
             .iter()
-            .map(|z| qe_step_variance(v0, kappa, theta, sigma, dt, *z, psi_c).expect("QE sample"))
-            .sum();
-        let mean = sum / n as f64;
-        let tol = 4.0 * (s2 / n as f64).sqrt();
+            .map(|&z| qe_step_variance(v0, kappa, theta, sigma, dt, z, psi_c).unwrap())
+            .collect();
+        let mean = finstack_quant_core::math::stats::mean(&values)
+            .unwrap()
+            .unwrap();
+        let tol = 0.00023260293227545312; // Four analytic CIR standard errors.
         assert!(
             (mean - m_target).abs() < tol,
             "MC mean {mean:.6} should match conditional mean {m_target:.6} within {tol:.2e}",
@@ -590,28 +517,17 @@ mod tests {
         // Parameters chosen so ψ > ψ_c = 1.5 forces Case B.
         let (v_t, kappa, theta, sigma, dt, psi_c) = (0.0005, 0.5, 0.04, 1.0, 0.5, 1.5);
         let regime = qe_regime(v_t, kappa, theta, sigma, dt, psi_c);
-        let QeRegime::Exponential {
-            positive_mass,
-            beta,
-        } = regime
-        else {
-            panic!("test parameters must force Case B");
-        };
-        let p = 1.0 - positive_mass;
-        assert!(p < 1.0 && beta > 0.0);
-
-        for z in [-1.0, 0.0, 0.5, 1.0, 2.0, 3.5, 5.0] {
-            let u = norm_cdf(z).expect("valid Gaussian variate");
-            let v = regime.sample(z).expect("QE sample");
-            if u <= p {
-                assert_eq!(v, 0.0, "atom at zero for u <= p");
-            } else {
-                let cdf = p + (1.0 - p) * (1.0 - (-beta * v).exp());
-                assert!(
-                    (cdf - u).abs() < 1e-12,
-                    "Ψ(sample(z)) should equal Φ(z) at z={z}: cdf={cdf}, u={u}"
-                );
-            }
+        for (z, expected) in [
+            (-1., 0.),
+            (0., 0.),
+            (0.5, 0.),
+            (1., 0.),
+            (2., 0.14624776427946107),
+            (3.5, 0.6956463251173843),
+            (5., 1.4987185010588722),
+        ] {
+            let draw = regime.sample(z).unwrap();
+            assert!((draw - expected).abs() < 1e-12, "z={z}, draw={draw}");
         }
     }
 

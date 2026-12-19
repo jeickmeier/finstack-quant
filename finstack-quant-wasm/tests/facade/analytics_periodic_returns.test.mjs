@@ -46,6 +46,12 @@ test('periodicReturns exposes ticker-major dated points that reconcile', () => {
   assert.equal(panel.length, 2);
 
   const cumulative = perf.cumulativeReturns();
+  // January, February and full-period decimal returns, from monthly gross products.
+  const expected = [
+    [0.0302, -0.01, 0.019898],
+    [0.00299, 0.015, 0.01803485],
+  ];
+  assert.equal(cumulative.length, 2);
   for (const [tickerIdx, points] of panel.entries()) {
     assert.deepEqual(
       points.map(({ date }) => date),
@@ -55,8 +61,11 @@ test('periodicReturns exposes ticker-major dated points that reconcile', () => {
       points.every(({ date, value }) => typeof date === 'string' && typeof value === 'number')
     );
 
-    const chained = points.reduce((wealth, { value }) => wealth * (1 + value), 1) - 1;
-    assert.ok(Math.abs(chained - cumulative[tickerIdx].at(-1)) < 1e-12);
+    const [jan, feb, total] = expected[tickerIdx];
+    assert.ok(Math.abs(points[0].value - jan) < 1e-12);
+    assert.ok(Math.abs(points[1].value - feb) < 1e-12);
+    assert.equal(cumulative[tickerIdx].length, 3);
+    assert.ok(Math.abs(cumulative[tickerIdx].at(-1) - total) < 1e-12);
   }
 });
 

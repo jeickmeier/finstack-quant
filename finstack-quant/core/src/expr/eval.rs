@@ -1396,9 +1396,13 @@ mod tests {
     #[test]
     fn large_slot_heap_arena_fallback() {
         let ctx = SimpleContext::new(["x", "y"]).unwrap();
+        // Explicit x, y and difference-of-squares values for all 2,000 rows.
+        // Offline exact rational arithmetic on half and quarter increments.
+        let rows: Vec<[f64; 3]> = serde_json::from_str(include_str!("arena_rows.json")).unwrap();
         let n = 2_000;
-        let x: Vec<f64> = (0..n).map(|i| (i as f64) * 0.5 + 1.0).collect();
-        let y: Vec<f64> = (0..n).map(|i| (i as f64) * 0.25 + 2.0).collect();
+        assert_eq!(rows.len(), n);
+        let x: Vec<_> = rows.iter().map(|row| row[0]).collect();
+        let y: Vec<_> = rows.iter().map(|row| row[1]).collect();
 
         // Uses >= 2 slots -> >= 4,000 arena entries (> 1,024 stack threshold).
         let sum = Expr::bin_op(BinOp::Add, Expr::column("x"), Expr::column("y"));
@@ -1407,9 +1411,8 @@ mod tests {
         let compiled = CompiledExpr::new(prod).unwrap();
         let out = compiled.eval(&ctx, &[&x, &y], n).unwrap();
         assert_eq!(out.len(), n);
-        for i in 0..n {
-            let expected = (x[i] + y[i]) * (x[i] - y[i]);
-            assert!((out[i] - expected).abs() < 1e-9);
+        for (actual, [_, _, expected]) in out.iter().zip(rows) {
+            assert_eq!(*actual, expected);
         }
     }
 }

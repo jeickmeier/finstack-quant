@@ -904,29 +904,29 @@ mod triangular_weight_tests {
 
     #[test]
     fn full_bucket_set_partitions_unity_across_curve() {
-        let bucket_times = [0.25_f64, 1.0, 5.0];
-        let last = bucket_times.len() - 1;
-        for &t in &[
-            0.0_f64, 1e-9, 0.01, 0.10, 0.25, 0.50, 1.00, 2.00, 4.00, 5.00, 10.00, 1e6,
+        // Piecewise-linear partition at 3m, 1y and 5y with flat end wings.
+        for (t, expected) in [
+            (0., [1., 0., 0.]),
+            (1e-9, [1., 0., 0.]),
+            (0.01, [1., 0., 0.]),
+            (0.10, [1., 0., 0.]),
+            (0.25, [1., 0., 0.]),
+            (0.5, [0.6666666666666666, 0.3333333333333333, 0.]),
+            (1., [0., 1., 0.]),
+            (2., [0., 0.75, 0.25]),
+            (4., [0., 0.25, 0.75]),
+            (5., [0., 0., 1.]),
+            (10., [0., 0., 1.]),
+            (1e6, [0., 0., 1.]),
         ] {
-            let mut sum = 0.0_f64;
-            for (i, &target) in bucket_times.iter().enumerate() {
-                let prev = if i == 0 {
-                    None
-                } else {
-                    Some(bucket_times[i - 1])
-                };
-                let next = if i == last {
-                    None
-                } else {
-                    Some(bucket_times[i + 1])
-                };
-                sum += triangular_weight(t, prev, target, next);
+            let weights = [
+                triangular_weight(t, None, 0.25, Some(1.)),
+                triangular_weight(t, Some(0.25), 1., Some(5.)),
+                triangular_weight(t, Some(1.), 5., None),
+            ];
+            for (w, e) in weights.into_iter().zip(expected) {
+                assert!((w - e).abs() < 1e-12, "weight at {t}");
             }
-            assert!(
-                (sum - 1.0).abs() < 1e-12,
-                "bucket weights at t={t} must sum to 1.0, got {sum}"
-            );
         }
     }
 }
@@ -1055,7 +1055,7 @@ mod tests {
             .base_date(base)
             .day_count(DayCount::Act360)
             .index_tenor(Tenor::quarterly())
-            .knots([(0.0, 1.0), (1.0, (-0.04_f64).exp())])
+            .knots([(0.0, 1.0), (1.0, 0.9607894391523232)])
             .interp(InterpStyle::LogLinear)
             .extrapolation(ExtrapolationPolicy::Extend)
             .build()?;
@@ -1063,12 +1063,12 @@ mod tests {
         // 1. Additive RateBp shifts continuous zero rate: P_b(1) = P(1) * exp(-0.001)
         let spec = BumpSpec::parallel_bp(10.0);
         let bumped = fc.apply_bump(spec)?;
-        assert!((bumped.df(1.0)? - (-0.0410_f64).exp()).abs() < 1e-12);
+        assert!((bumped.df(1.0)? - 0.9598291299477989).abs() < 1e-12);
 
         // 2. Additive Percent (+0.5% = +0.005)
         let spec_pct = BumpSpec::inflation_shift_pct(0.5);
         let bumped_pct = fc.apply_bump(spec_pct)?;
-        assert!((bumped_pct.df(1.0)? - (-0.045_f64).exp()).abs() < 1e-12);
+        assert!((bumped_pct.df(1.0)? - 0.9559974818331).abs() < 1e-12);
 
         // 3. Multiplicative Factor is rejected on rate factor curves
         let spec_mul = BumpSpec::multiplier(1.10);
@@ -1100,7 +1100,7 @@ mod tests {
         // Additive RateBp directly bumps hazard intensity
         let spec = BumpSpec::parallel_bp(10.0);
         let bumped = hc.apply_bump(spec)?;
-        let expected_lambda = 0.02 + 0.0010;
+        let expected_lambda = 0.021;
         assert!((bumped.hazard_rate(1.0)? - expected_lambda).abs() < 1e-10);
 
         // Verify Multiplicative raises error

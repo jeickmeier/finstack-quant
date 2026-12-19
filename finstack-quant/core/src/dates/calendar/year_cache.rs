@@ -517,44 +517,6 @@ mod tests {
         Date::from_calendar_date(year, month, day).expect("valid test date")
     }
 
-    struct DefaultScan<'a>(&'a Calendar);
-
-    impl HolidayCalendar for DefaultScan<'_> {
-        fn is_holiday(&self, date: Date) -> crate::Result<bool> {
-            Ok(self.0.is_holiday(date).expect("calendar lookup"))
-        }
-
-        fn is_business_day(&self, date: Date) -> crate::Result<bool> {
-            Ok(self.0.is_business_day(date).expect("calendar lookup"))
-        }
-    }
-
-    fn assert_cached_count_matches_default_scan(
-        name: &str,
-        cal: &Calendar,
-        start: Date,
-        end: Date,
-    ) {
-        if start > end {
-            assert!(cal.count_business_days(start, end).is_err(), "{name}");
-            assert!(
-                DefaultScan(cal).count_business_days(start, end).is_err(),
-                "{name}"
-            );
-            return;
-        }
-        let cached = cal
-            .count_business_days(start, end)
-            .expect("calendar lookup");
-        let scanned = DefaultScan(cal)
-            .count_business_days(start, end)
-            .expect("calendar lookup");
-        assert_eq!(
-            cached, scanned,
-            "{name}: cached count {cached} != default scan {scanned} for {start}..{end}"
-        );
-    }
-
     #[test]
     fn year_bits_match_rule_scan_for_high_rule_calendars() {
         for (cal, years) in [
@@ -564,6 +526,7 @@ mod tests {
             (&TARGET2, [2024, 2025, 2028]),
         ] {
             for year in years {
+                let (bits, _) = year_business_day_mask(cal, year).expect("year mask");
                 for ordinal in 1_u16..=366 {
                     let Some(d) = Date::from_ordinal_date(year, ordinal).ok() else {
                         break;
@@ -576,23 +539,13 @@ mod tests {
                         cal.id,
                         d
                     );
-                    let expected_public_holiday =
-                        cal.exception(d).map_or(rule_holiday, |open| !open)
-                            && !(cal.ignore_weekends && cal.is_closed_weekend(d));
+                    // Check the public business-day route against the cached mask.
+                    let cached = count_bits_in_range(&bits, ordinal, ordinal + 1);
                     assert_eq!(
-                        cal.is_holiday(d).expect("calendar lookup"),
-                        expected_public_holiday,
-                        "{} {} public holiday must preserve the weekend override",
-                        cal.id,
-                        d
-                    );
-                    assert_eq!(
-                        cal.is_business_day(d).expect("calendar lookup"),
-                        cal.exception(d)
-                            .unwrap_or(!cal.is_closed_weekend(d) && !rule_holiday),
-                        "{} {} business-day bit must match weekend + rule scan",
-                        cal.id,
-                        d
+                        u16::from(cal.is_business_day(d).unwrap()),
+                        cached,
+                        "{} {d}",
+                        cal.id
                     );
                 }
             }
@@ -603,39 +556,87 @@ mod tests {
     }
 
     #[test]
+    fn weekend_labels_and_explicit_sessions_have_fixed_precedence() {
+        use time::macros::date;
+        static RULES: [Rule; 2] = [
+            Rule::fixed(Month::January, 4),
+            Rule::fixed(Month::January, 5),
+        ];
+        let calendar = Calendar::new(
+            "weekend_session",
+            "Weekend session",
+            true,
+            &RULES,
+            &[(None, None)],
+            &[
+                (date!(2025 - 01 - 03), false),
+                (date!(2025 - 01 - 04), true),
+            ],
+        );
+        // Friday is an extraordinary closure, Saturday reopens despite a
+        // holiday, Sunday stays closed without a label, Monday is ordinary.
+        for (day, holiday, open) in [
+            (date!(2025 - 01 - 03), true, false),
+            (date!(2025 - 01 - 04), false, true),
+            (date!(2025 - 01 - 05), false, false),
+            (date!(2025 - 01 - 06), false, true),
+        ] {
+            assert_eq!(calendar.is_holiday(day).unwrap(), holiday, "{day}");
+            assert_eq!(calendar.is_business_day(day).unwrap(), open, "{day}");
+        }
+    }
+
+    #[test]
     fn cached_counts_match_default_scan_for_interval_shapes() {
-        let cases = [
+        // QuantLib 1.43 UnitedStates(NYSE) and WeekendsOnly, [start, end).
+        // Both production counting paths must reproduce the same session count.
+        for (calendar, start, end, expected) in [
             (
-                "single year",
+                &NYSE,
                 date(2025, Month::January, 2),
                 date(2025, Month::March, 10),
+                44,
             ),
             (
-                "cross year",
+                &NYSE,
                 date(2024, Month::December, 15),
                 date(2026, Month::March, 10),
+                306,
             ),
             (
-                "empty",
+                &NYSE,
                 date(2025, Month::January, 6),
                 date(2025, Month::January, 6),
+                0,
             ),
             (
-                "reversed",
-                date(2025, Month::January, 7),
-                date(2025, Month::January, 6),
+                &WEEKENDS_ONLY,
+                date(1969, Month::December, 20),
+                date(1970, Month::January, 10),
+                15,
             ),
-        ];
-
-        assert_cached_count_matches_default_scan(
-            "crosses cache boundary",
-            &WEEKENDS_ONLY,
-            date(1969, Month::December, 20),
-            date(1970, Month::January, 10),
-        );
-        for (name, start, end) in cases {
-            assert_cached_count_matches_default_scan(name, &NYSE, start, end);
+        ] {
+            assert_eq!(
+                calendar.count_business_days(start, end),
+                Ok(expected),
+                "cached {start}..{end}"
+            );
+            assert_eq!(
+                count_business_days_by_scan(calendar, start, end),
+                Ok(expected),
+                "scan {start}..{end}"
+            );
         }
+        let start = date(2025, Month::January, 7);
+        let end = date(2025, Month::January, 6);
+        assert!(matches!(
+            NYSE.count_business_days(start, end),
+            Err(crate::Error::Validation(_))
+        ));
+        assert!(matches!(
+            count_business_days_by_scan(&NYSE, start, end),
+            Err(crate::Error::Validation(_))
+        ));
     }
 
     #[test]

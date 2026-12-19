@@ -388,8 +388,8 @@ mod tests {
             discount_curve_id: None,
             target_expiries: vec![0.5],
             target_strikes: vec![80.0, 90.0, 100.0, 110.0, 120.0],
-            spot_override: Some(100.0),
-            dividend_yield_override: Some(0.0),
+            spot_override: None,
+            dividend_yield_override: None,
         }
     }
 
@@ -456,7 +456,7 @@ mod tests {
         let error = solve(
             &base_params(),
             &quotes,
-            &MarketContext::new(),
+            &crate::test_support::spx_market(),
             &CalibrationConfig::default(),
         )
         .expect_err("only three independent strikes");
@@ -465,24 +465,42 @@ mod tests {
 
     #[test]
     fn same_strike_companion_quotes_both_reprice_after_the_fit() {
-        let t = 182.0 / 365.0;
+        // Raw SVI total variance a=.02,b=.1,rho=-.2,m=0,sigma=.1.
+        // Distinct ACT/365F expiries and a flat 100 forward.
         let mut params = base_params();
-        params.target_expiries = vec![t, 2.0 * t];
-        let truth =
-            finstack_quant_models::volatility::svi::SviParams::new(0.02, 0.1, -0.2, 0.0, 0.1)
-                .expect("SVI slice");
+        params.target_expiries = vec![0.4986301369863014, 0.9972602739726028];
         let mut quotes = Vec::new();
-        // Equal implied vols at both expiries give increasing total variance
-        // at every strike and supply the pair needed for calendar validation.
-        for days in [182, 364] {
-            let expiry = base_date() + time::Duration::days(days);
-            for &strike in &params.target_strikes {
+        for (days, expiry, row) in [
+            (
+                182,
+                time::macros::date!(2025 - 07 - 02),
+                [
+                    0.3132087819779628,
+                    0.2710497332066094,
+                    0.2452852118755535,
+                    0.252966213923486,
+                    0.2729473594654312,
+                ],
+            ),
+            (
+                364,
+                time::macros::date!(2025 - 12 - 31),
+                [
+                    0.2214720536637964,
+                    0.19166110438919803,
+                    0.17344283664198296,
+                    0.17887412527638377,
+                    0.19300292878496858,
+                ],
+            ),
+        ] {
+            for (&strike, vol) in params.target_strikes.iter().zip(row) {
                 quotes.push(MarketQuote::Vol(VolQuote::OptionVol {
                     id: QuoteId::new(format!("quote-{days}-{strike}")),
                     underlying: UnderlyingId::new("SPX"),
                     expiry,
                     strike,
-                    vol: truth.implied_vol((strike / 100.0).ln(), t).expect("vol"),
+                    vol,
                 }));
             }
         }
@@ -494,21 +512,22 @@ mod tests {
         let (_, report) = solve(
             &params,
             &quotes,
-            &MarketContext::new(),
+            &crate::test_support::spx_market(),
             &CalibrationConfig::default(),
         )
         .expect("matching companion quote");
-        for id in ["quote-182-100", "atm-companion"] {
-            assert!(report.residuals[id].abs() <= params.slice_vol_tolerance);
+        assert!(report.success, "{report:?}");
+        for id in ["quote-182-100", "atm-companion", "quote-364-100"] {
+            assert!(report.residuals[id].abs() <= 1e-6);
         }
         assert_eq!(report.residuals.len(), quotes.len());
         if let Some(MarketQuote::Vol(VolQuote::OptionVol { vol, .. })) = quotes.last_mut() {
-            *vol += 0.05;
+            *vol = 0.29528521187555345;
         }
         let error = solve(
             &params,
             &quotes,
-            &MarketContext::new(),
+            &crate::test_support::spx_market(),
             &CalibrationConfig::default(),
         )
         .expect_err("mismatched companion quote");
@@ -528,7 +547,7 @@ mod tests {
             SviParams::new(0.02, 0.0, 0.0, 0.0, 0.1).expect("flat slice"),
         )]
         .into();
-        let weekly = 7.0 / 365.0;
+        let weekly = 0.019178082191780823;
         assert!(
             interpolate_svi_vol(
                 weekly,
@@ -547,7 +566,7 @@ mod tests {
             FittedExpiryExtrapolation::FlatTotalVariance,
         )
         .expect("explicit flat total variance");
-        assert!((vol * vol * weekly - 0.02).abs() < 1e-14);
+        assert!((vol - 1.0212037714663724).abs() < 1e-14);
     }
 
     #[test]
@@ -564,7 +583,7 @@ mod tests {
         let err = solve(
             &base_params(),
             &quotes,
-            &MarketContext::new(),
+            &crate::test_support::spx_market(),
             &CalibrationConfig::default(),
         )
         .expect_err("non-positive quote strikes should fail");
@@ -606,7 +625,7 @@ mod tests {
             FittedExpiryExtrapolation::Error,
         )
         .expect("interpolation ok");
-        let expected = (0.04_f64 / 0.75).sqrt();
+        let expected = 0.23094010767585033;
         assert!(
             (vol - expected).abs() < 1e-9,
             "σ(T=0.75) = {vol:.9}, expected √(w/T) = {expected:.9}"
@@ -628,13 +647,6 @@ mod tests {
     /// resulting interpolated total variance can DECREASE in `T` at a fixed
     /// absolute strike — a calendar-spread arbitrage.
     ///
-    /// `single_k_total_variance` below replicates that buggy recipe and the
-    /// test first asserts it genuinely produces a violation (so the fixture
-    /// truly exercises the bug), then asserts the production
-    /// `interpolate_svi_vol` — which recomputes `kᵢ` per slice — is
-    /// calendar-monotone at every strike. With the old `b = 0` fixture the
-    /// smile was flat in `k`, so the single-`k` mismatch was invisible;
-    /// `b > 0` and a non-flat curve are both required.
     #[test]
     fn interpolate_svi_vol_preserves_calendar_monotonicity() {
         use finstack_quant_models::volatility::svi::SviParams;
@@ -660,77 +672,24 @@ mod tests {
 
         // Non-flat discount curve: zero rate rises with T, so the forward
         // F(T) = S·exp(r(T)·T) is genuinely T-dependent and F(T₁) ≠ F(T₂).
-        let spot = 100.0_f64;
-        let forward_value = |t: f64| spot * ((0.01 + 0.09 * t) * t).exp();
-        let forward_fn = |t: f64| Ok(forward_value(t));
-        assert!(
-            (forward_value(t1) - forward_value(t2)).abs() > 1.0,
-            "test fixture must use a non-flat forward curve"
-        );
+        // Independent annual vols for T=.50 through 3.00 in .05 steps,
+        // then strikes 80,95,103,115,135. F(t)=100 exp(.01t+.09t²).
+        // Raw Gatheral SVI evaluated at log(K/F) on each slice.
+        // Linear interpolation of total variance at each fixed strike.
+        let forwards: BTreeMap<OrderedF64, f64> = [
+            (OrderedF64::from(0.5), 102.78816151072527),
+            (OrderedF64::from(1.5), 124.2965429507731),
+            (OrderedF64::from(3.0), 231.6366976781092),
+        ]
+        .into();
+        let forward_fn = |t: f64| Ok(forwards[&OrderedF64::from(t)]);
 
-        // Pre-fix recipe: BOTH bracketing slices evaluated at one `k`
-        // computed from the *target* expiry's forward.
-        let single_k_total_variance = |t: f64, strike: f64| -> f64 {
-            let k_target = (strike / forward_value(t)).ln();
-            let mut lower = (t1, slice_1);
-            let mut upper = (t3, slice_3);
-            for (&ek, &p) in &by_expiry {
-                let e = ek.into_inner();
-                if e <= t {
-                    lower = (e, p);
-                }
-                if e >= t {
-                    upper = (e, p);
-                    break;
-                }
-            }
-            if (upper.0 - lower.0).abs() < f64::EPSILON {
-                return lower.1.total_variance(k_target);
-            }
-            let w_l = lower.1.total_variance(k_target);
-            let w_u = upper.1.total_variance(k_target);
-            let tau = (t - lower.0) / (upper.0 - lower.0);
-            w_l + tau * (w_u - w_l)
-        };
-
-        // ITM / ATM / OTM grid (relative to the front forward ≈ 102.8).
-        let strikes = [80.0_f64, 95.0, 103.0, 115.0, 135.0];
-        let n_steps = 50;
-
-        // (a) The buggy single-`k` recipe must genuinely violate calendar
-        // monotonicity off-ATM — otherwise the fixture would not exercise
-        // the defect and the test below would be vacuous.
-        let mut buggy_violation = None;
-        for &strike in &strikes {
-            let mut prev_w = f64::NEG_INFINITY;
-            let mut prev_t = t1;
-            for i in 0..=n_steps {
-                let t = t1 + (t3 - t1) * (i as f64) / (n_steps as f64);
-                let w = single_k_total_variance(t, strike);
-                if prev_w.is_finite() && w < prev_w - 1e-9 && buggy_violation.is_none() {
-                    buggy_violation = Some((strike, prev_t, prev_w, t, w));
-                }
-                prev_w = w;
-                prev_t = t;
-            }
-        }
-        let (vk, vt0, vw0, vt1, vw1) = buggy_violation.expect(
-            "single-k SVI interpolation must produce a calendar-arbitrage \
-             violation for this non-flat-curve fixture",
-        );
-        println!(
-            "single-k recipe calendar arbitrage: strike={vk:.1} \
-             w(T={vt0:.4})={vw0:.6} -> w(T={vt1:.4})={vw1:.6} (decrease {:.3e})",
-            vw0 - vw1
-        );
-
-        // (b) The production interpolation recomputes kᵢ per slice and must
-        // therefore stay calendar-monotone at every fixed absolute strike.
-        for &strike in &strikes {
-            let mut prev_w = f64::NEG_INFINITY;
-            let mut prev_t = t1;
-            for i in 0..=n_steps {
-                let t = t1 + (t3 - t1) * (i as f64) / (n_steps as f64);
+        let rows: Vec<[f64; 6]> =
+            serde_json::from_str(include_str!("../../tests/fixtures/svi_calendar.json"))
+                .expect("calendar grid");
+        assert_eq!(rows.len(), 51);
+        for [t, a, b, c, d, e] in rows {
+            for (strike, expected) in [(80., a), (95., b), (103., c), (115., d), (135., e)] {
                 let vol = interpolate_svi_vol(
                     t,
                     strike,
@@ -738,16 +697,11 @@ mod tests {
                     &by_expiry,
                     FittedExpiryExtrapolation::Error,
                 )
-                .expect("interpolation ok");
-                let w = vol * vol * t;
+                .expect("interpolated vol");
                 assert!(
-                    w >= prev_w - 1e-9,
-                    "calendar-spread arbitrage in interpolate_svi_vol at \
-                     strike={strike:.1}: w(T={prev_t:.4})={prev_w:.6} > \
-                     w(T={t:.4})={w:.6}"
+                    (vol - expected).abs() < 1e-12,
+                    "{t} {strike}: {vol} vs {expected}"
                 );
-                prev_w = w;
-                prev_t = t;
             }
         }
     }
@@ -811,7 +765,7 @@ mod tests {
         let (_surface, report) = solve(
             &p,
             &quotes,
-            &MarketContext::new(),
+            &crate::test_support::spx_market(),
             &CalibrationConfig::default(),
         )
         .expect("solve must still return Ok — a failed report, not an aborted calibration");

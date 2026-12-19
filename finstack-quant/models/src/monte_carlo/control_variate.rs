@@ -150,46 +150,13 @@ mod tests {
 
     #[test]
     fn test_control_variate_adjustment() {
-        // Simulate some correlated samples
-        let mc_samples: Vec<f64> = vec![10.0, 12.0, 11.0, 13.0, 10.5];
-        let control_samples: Vec<f64> = vec![9.8, 12.2, 10.9, 13.1, 10.4];
-        let control_analytical = 11.0;
-
-        let mc_mean = mc_samples.iter().sum::<f64>() / mc_samples.len() as f64;
-        let control_mean = control_samples.iter().sum::<f64>() / control_samples.len() as f64;
-
-        let mc_var = mc_samples
-            .iter()
-            .map(|&x| (x - mc_mean).powi(2))
-            .sum::<f64>()
-            / (mc_samples.len() - 1) as f64;
-
-        let control_var = control_samples
-            .iter()
-            .map(|&x| (x - control_mean).powi(2))
-            .sum::<f64>()
-            / (control_samples.len() - 1) as f64;
-
-        let cov = finstack_quant_core::math::stats::covariance(&mc_samples, &control_samples)
-            .expect("finite aligned samples")
-            .expect("at least 2 samples");
-
-        let result = apply_control_variate(
-            mc_mean,
-            mc_var,
-            control_mean,
-            control_var,
-            cov,
-            control_analytical,
-            mc_samples.len(),
-        )
-        .expect("valid sample moments");
-
-        // Adjusted mean should be different from raw MC mean
-        assert!((result.mean - mc_mean).abs() > 0.0);
-
-        // Should have valid stderr
-        assert!(result.stderr > 0.0);
+        // Sample moments of [10, 12, 11, 13, 10.5] and
+        // [9.8, 12.2, 10.9, 13.1, 10.4], using n-1 in NumPy.
+        // The residual variance subtracts two nearly equal quantities.
+        let result = apply_control_variate(11.3, 1.45, 11.28, 1.817, 1.62, 11.0, 5)
+            .expect("valid sample moments");
+        assert!((result.mean - 11.050357732526143).abs() < 1e-14);
+        assert!((result.stderr - 0.03358918504040447).abs() < 1e-14);
     }
 
     #[test]
@@ -237,12 +204,17 @@ mod tests {
 
     #[test]
     fn control_variate_preserves_small_units_and_constant_controls() {
-        for scale in [1e-100, 1.0, 1e100] {
-            let v = scale * scale;
+        // Unit control coefficient in three systems of units. Absolute
+        // tolerances retain 14 digits relative to each input scale.
+        for (mean, variance, control, cov, adjusted_mean, se, tol) in [
+            (3e-100, 2e-200, 1e-100, 1e-200, 2e-100, 1e-101, 1e-114),
+            (3., 2., 1., 1., 2., 0.1, 1e-14),
+            (3e100, 2e200, 1e100, 1e200, 2e100, 1e99, 1e86),
+        ] {
             let adjusted =
-                apply_control_variate(3.0 * scale, 2.0 * v, scale, v, v, 0.0, 100).unwrap();
-            assert!((adjusted.mean / scale - 2.0).abs() < 1e-14);
-            assert!((adjusted.stderr / scale - 0.1).abs() < 1e-14);
+                apply_control_variate(mean, variance, control, cov, cov, 0.0, 100).unwrap();
+            assert!((adjusted.mean - adjusted_mean).abs() < tol);
+            assert!((adjusted.stderr - se).abs() < tol);
         }
         let fixed = apply_control_variate(1.0, 0.0, 2.0, 0.0, 0.0, 3.0, 100).unwrap();
         assert_eq!(fixed.mean, 1.0);

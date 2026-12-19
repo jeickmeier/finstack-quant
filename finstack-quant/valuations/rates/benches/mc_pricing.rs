@@ -8,14 +8,15 @@ use criterion::{Bencher, BenchmarkId, Criterion, Throughput, criterion_group, cr
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::market_data::scalars::MarketScalar;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::math::interp::InterpStyle;
-use finstack_quant_core::math::time_grid::TimeGrid;
 use finstack_quant_core::money::Money;
-use finstack_quant_models::rates::clock::ModelDiscountCurve;
-use finstack_quant_models::rates::hull_white::HullWhiteCalibrationParams;
-use finstack_quant_models::rates::hw1f::{Hw1fMcConfig, build_event_aligned_grid};
-use finstack_quant_models::trees::hull_white_tree::{HullWhiteTree, HullWhiteTreeConfig};
+use finstack_quant_models::rates::hull_white::hw1f_scalar_keys;
+use finstack_quant_models::rates::hw1f::Hw1fMcConfig;
+use finstack_quant_valuations_core::instruments::pricing::hw1f_params::{
+    Hw1fParamFamily, resolve_hw1f_params,
+};
 use finstack_quant_valuations_core::pricer::{ModelKey, Pricer};
 use finstack_quant_valuations_rates::swaption::BermudanSwaptionLmmPricer;
 use finstack_quant_valuations_rates::swaption::{
@@ -40,35 +41,24 @@ fn build_swaption(as_of: Date) -> BermudanSwaption {
     let swap_end = Date::from_calendar_date(2030, Month::January, 1).expect("Valid date");
     let first_exercise = Date::from_calendar_date(2026, Month::January, 1).expect("Valid date");
 
-    let mut swaption = BermudanSwaption::new(
-        finstack_quant_valuations_rates::swaption::BermudanSwaptionParams {
-            id: "BERM-LSMC-BENCH".into(),
-            option_type: OptionType::Call,
-            notional: Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"),
-            strike: 0.03,
-            underlying_start_date: swap_start,
-            underlying_maturity: swap_end,
-            exercise_schedule: BermudanSchedule::co_terminal(
-                first_exercise,
-                swap_end,
-                Tenor::semi_annual(),
-            )
-            .expect("valid Bermudan schedule"),
-            discount_curve_id: "USD-OIS".into(),
-            forward_curve_id: "USD-OIS".into(),
-            vol_surface_id: "USD-VOL".into(),
-        },
-    )
-    .expect("valid Bermudan swaption");
-    swaption
-        .instrument_pricing_overrides
-        .model_config
-        .hw1f_mean_reversion = Some(0.03);
-    swaption
-        .instrument_pricing_overrides
-        .model_config
-        .hw1f_sigma = Some(0.01);
-    swaption
+    BermudanSwaption::new(BermudanSwaptionParams {
+        id: "BERM-LSMC-BENCH".into(),
+        option_type: OptionType::Call,
+        notional: Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"),
+        strike: 0.03,
+        underlying_start_date: swap_start,
+        underlying_maturity: swap_end,
+        exercise_schedule: BermudanSchedule::co_terminal(
+            first_exercise,
+            swap_end,
+            Tenor::semi_annual(),
+        )
+        .expect("valid Bermudan schedule"),
+        discount_curve_id: "USD-OIS".into(),
+        forward_curve_id: "USD-OIS".into(),
+        vol_surface_id: "USD-VOL".into(),
+    })
+    .expect("valid Bermudan swaption")
 }
 
 fn build_market(as_of: Date) -> MarketContext {
@@ -88,9 +78,12 @@ fn build_market(as_of: Date) -> MarketContext {
         .build()
         .expect("Valid curve");
 
+    let (kappa, sigma) = hw1f_scalar_keys("USD-OIS");
     MarketContext::new()
         .insert(curve)
         .expect("insert market curve")
+        .insert_price(kappa, MarketScalar::unitless(0.03).expect("HW1F kappa"))
+        .insert_price(sigma, MarketScalar::unitless(0.01).expect("HW1F sigma"))
 }
 
 fn capture_result(
@@ -130,104 +123,29 @@ fn capture_result(
                         .is_finite()
                 );
             }
-            let expected_estimators = if config.mc.oos_lsmc {
-                config.mc.num_paths / 2
-            } else {
-                config.mc.num_paths
-            };
+            assert!(!config.mc.oos_lsmc);
             assert_eq!(
                 result.measures["lsmc_num_paths"],
-                expected_estimators as f64
+                config.mc.num_paths as f64
             );
             assert_eq!(result.measures["lsmc_seed"], config.mc.seed as f64);
             assert!(result.measures["mc_stderr"] >= 0.0);
             assert!(result.measures["lsmc_ci95_low"] <= result.value.amount());
             assert!(result.measures["lsmc_ci95_high"] >= result.value.amount());
         }
-        let horizon = swaption.time_to_maturity(as_of).expect("capture horizon");
-        let exercise_times = swaption
-            .exercise_times(as_of)
-            .expect("capture exercise times");
-        let overrides = &swaption.instrument_pricing_overrides.model_config;
-        let parameters = HullWhiteCalibrationParams::new(
-            overrides
-                .hw1f_mean_reversion
-                .expect("fixture mean reversion"),
-            overrides.hw1f_sigma.expect("fixture short-rate volatility"),
-        )
-        .expect("capture Hull-White parameters");
-        let times = if model == ModelKey::MonteCarloHullWhite1F {
-            let grid = match config.mc_base_steps {
-                Some(base_steps) => {
-                    TimeGrid::uniform_with_required_times(horizon, base_steps, &exercise_times)
-                        .expect("capture base grid")
-                }
-                None => {
-                    build_event_aligned_grid(&exercise_times, horizon, &[])
-                        .expect("capture event grid")
-                        .0
-                }
-            };
-            grid.times().to_vec()
-        } else {
-            let curve = market
-                .get_discount("USD-OIS")
-                .expect("capture discount curve");
-            let model_curve = ModelDiscountCurve::new(curve.as_ref(), as_of)
-                .expect("capture model discount clock");
-            HullWhiteTree::calibrate(
-                HullWhiteTreeConfig::new(parameters.kappa, parameters.sigma, config.tree_steps),
-                &model_curve,
-                horizon,
-                &exercise_times,
-            )
-            .expect("capture calibrated tree")
-            .time_grid()
-            .to_vec()
-        };
-        let exercise_indices: Vec<_> = exercise_times
-            .iter()
-            .map(|event| {
-                times
-                    .iter()
-                    .position(|node| node.to_bits() == event.to_bits())
-                    .expect("capture contractual exercise node")
-            })
-            .collect();
         serde_json::json!({
             "fixture": {
                 "instrument": swaption,
                 "market": market,
                 "as_of": as_of,
                 "model": model,
-                "model_parameters": parameters,
                 "config": {
                     "tree_steps": config.tree_steps,
                     "mc": config.mc,
                     "mc_base_steps": config.mc_base_steps,
                     "prepared_model": config.prepared_model.is_some(),
                 },
-                "prepared_model_recipe": config.prepared_model.as_ref().map(|_| serde_json::json!({
-                    "parameters": parameters,
-                    "steps": config.tree_steps,
-                    "discount_curve_id": "USD-OIS",
-                    "as_of": as_of,
-                    "horizon": horizon,
-                    "mandatory_times": exercise_times,
-                })),
-                "seed": is_mc.then_some(config.mc.seed),
-                "independent_estimators": is_mc.then_some(if config.mc.oos_lsmc {
-                    config.mc.num_paths / 2
-                } else {
-                    config.mc.num_paths
-                }),
-                "configured_streams": is_mc.then_some(config.mc.num_paths),
-                "physical_paths": is_mc.then_some(config.mc.simulated_path_count()),
-                "base_steps": if is_mc { config.mc_base_steps } else { Some(config.tree_steps) },
-                "actual_steps": times.len() - 1,
-                "grid_time_bits": times.iter().map(|time| time.to_bits()).collect::<Vec<_>>(),
-                "exercise_times": exercise_times,
-                "exercise_indices": exercise_indices,
+                "exercise_times": swaption.exercise_times(as_of).expect("exercise times"),
             },
             "output": {
                 "value": result.value,
@@ -339,7 +257,14 @@ fn bench_bermudan_hw_tree(c: &mut Criterion) {
     group.bench_function("pre_calibrated_100_steps", |b| {
         let swaption = build_swaption(as_of);
         let market = build_market(as_of);
-        let hw_params = HullWhiteCalibrationParams::default();
+        let hw_params = resolve_hw1f_params(
+            Hw1fParamFamily::Swaption(swaption.get_discount_curve_id().as_str()),
+            &swaption.instrument_pricing_overrides.model_config,
+            None,
+            "Bermudan tree",
+            &market,
+        )
+        .expect("fitted HW1F parameters");
         let ttm = swaption.time_to_maturity(as_of).expect("ttm");
         let disc = market.get_discount("USD-OIS").expect("USD-OIS");
         let cached = PreparedHullWhiteModel::prepare(
@@ -420,7 +345,7 @@ fn bench_lmm_consumer(c: &mut Criterion) {
             let curve = DiscountCurve::builder("D")
                 .base_date(as_of)
                 .day_count(DayCount::Act365F)
-                .knots([0.0_f64, 1.0, 3.0, 7.0, 12.0].map(|t| (t, (-0.03 * t).exp())))
+                .knots([0.0_f64, 1.0, 3.0, 7.0, 12.0].map(|t| (t, finstack_quant_core::math::Compounding::Continuous.df_from_rate(0.03, t).expect("continuous zero rate"))))
                 .interp(InterpStyle::LogLinear)
                 .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
                 .build().expect("single-curve LMM market");

@@ -62,12 +62,7 @@ fn position_from_py(
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._container", "Position")]
-#[pyclass(
-    name = "Position",
-    module = "finstack_quant.portfolio",
-    frozen,
-    skip_from_py_object
-)]
+#[pyclass(name = "Position", module = "finstack_quant.portfolio", frozen)]
 pub struct PyPosition {
     inner: Position,
 }
@@ -142,12 +137,7 @@ fn held_instrument_to_py(py: Python<'_>, position: &Position) -> PyResult<Py<PyA
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._container", "Portfolio")]
-#[pyclass(
-    name = "Portfolio",
-    module = "finstack_quant.portfolio",
-    frozen,
-    skip_from_py_object
-)]
+#[pyclass(name = "Portfolio", module = "finstack_quant.portfolio", frozen)]
 #[derive(Clone)]
 pub struct PyPortfolio {
     pub(crate) inner: Arc<finstack_quant_portfolio::Portfolio>,
@@ -287,11 +277,7 @@ pub(crate) fn extract_position_unit(
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._container", "PortfolioBuilder")]
-#[pyclass(
-    name = "PortfolioBuilder",
-    module = "finstack_quant.portfolio",
-    skip_from_py_object
-)]
+#[pyclass(name = "PortfolioBuilder", module = "finstack_quant.portfolio")]
 pub struct PyPortfolioBuilder {
     inner: Option<PortfolioBuilder>,
 }

@@ -113,13 +113,19 @@ builder_class!(
     /// updated.free();
     /// initial.free();
     /// ```
-    JsFxBarrierOptionBuilder, "FxBarrierOptionBuilder", FxBarrierOptionBuilder, JsFxBarrierOption, |b| b.build()
+    JsFxBarrierOptionBuilder,
+    "FxBarrierOptionBuilder",
+    FxBarrierOptionBuilder,
+    JsFxBarrierOption,
+    |b| b.build()
 );
 
 to_builder_method!(
     /// Seed an independent builder from the complete contract.
     /// @returns Builder carrying contractual terms, settlement state and market identifiers.
-    JsFxBarrierOption, "FxBarrierOption", JsFxBarrierOptionBuilder
+    JsFxBarrierOption,
+    "FxBarrierOption",
+    JsFxBarrierOptionBuilder
 );
 
 setters!(JsFxBarrierOptionBuilder, "FxBarrierOptionBuilder", {

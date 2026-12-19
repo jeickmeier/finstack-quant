@@ -60,7 +60,8 @@
 //! A European equity or FX option priced with Black holds its opening
 //! effective volatility as an implied-volatility quote, so the roll reads no
 //! new point of the surface (a delta-quoted FX surface prices only on its own
-//! clock date).
+//! clock date). A Black quanto option holds both opening effective
+//! volatilities, including the FX quote at the opening ATM forward.
 //!
 //! A European swaption backed by a dated SABR cube holds the admitted opening
 //! quote at its contractual expiry and tenor, preserving the cube's original

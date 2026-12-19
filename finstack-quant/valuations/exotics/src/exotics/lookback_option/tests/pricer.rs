@@ -37,10 +37,6 @@ use finstack_quant_core::market_data::surfaces::{
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::{CurveId, InstrumentId, PriceId};
-use finstack_quant_models::closed_form::{
-    fixed_strike_lookback_call, fixed_strike_lookback_put, floating_strike_lookback_call,
-    floating_strike_lookback_put,
-};
 use finstack_quant_models::types::OptionType;
 use time::Month;
 
@@ -50,14 +46,16 @@ fn date(year: i32, month: u8, day: u8) -> Date {
 }
 
 fn market(as_of: Date, spot: f64, vol: f64, rate: f64, div_yield: f64) -> MarketContext {
-    let curve = DiscountCurve::builder("USD-OIS")
-        .base_date(as_of)
-        .day_count(DayCount::Act365F)
-        .knots([(0.0, 1.0), (10.0, (-rate * 10.0).exp())])
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .expect("discount curve");
+    let curve = DiscountCurve::from_zero_rates(
+        "USD-OIS",
+        as_of,
+        &[(10.0, rate)],
+        finstack_quant_core::math::Compounding::Continuous,
+        DayCount::Act365F,
+        finstack_quant_core::math::interp::InterpStyle::MonotoneConvex,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+    )
+    .expect("discount curve");
     let surface = VolSurface::builder("SPX-VOL")
         .secondary_axis(VolSurfaceAxis::Strike)
         .quote_type(VolQuoteType::BlackLognormal)
@@ -184,19 +182,8 @@ fn analytical_pricer_matches_fixed_strike_lookback_call_benchmark() {
     let market = market(as_of, spot, vol, rate, div_yield);
     let pv = option.value(&market, as_of).expect("lookback pv").amount();
 
-    let t = option
-        .day_count
-        .year_fraction(as_of, expiry, DayCountContext::default())
-        .expect("year fraction");
-    let expected = fixed_strike_lookback_call(
-        spot,
-        strike,
-        t,
-        rate,
-        div_yield,
-        vol,
-        observed_max.max(spot),
-    );
+    // QuantLib 1.43 AnalyticContinuousFixedLookbackEngine, ACT/365F, USD.
+    let expected = 25.104_386_272_644_177;
 
     assert!((pv - expected).abs() < 1e-12);
 }
@@ -215,12 +202,8 @@ fn analytical_pricer_matches_floating_strike_lookback_put_benchmark() {
     let market = market(as_of, spot, vol, rate, div_yield);
     let pv = option.value(&market, as_of).expect("lookback pv").amount();
 
-    let t = option
-        .day_count
-        .year_fraction(as_of, expiry, DayCountContext::default())
-        .expect("year fraction");
-    let expected =
-        floating_strike_lookback_put(spot, t, rate, div_yield, vol, observed_max.max(spot));
+    // QuantLib 1.43 AnalyticContinuousFloatingLookbackEngine, ACT/365F, USD.
+    let expected = 32.160_950_341_476_64;
 
     assert!((pv - expected).abs() < 1e-12);
 }
@@ -240,19 +223,8 @@ fn analytical_pricer_matches_fixed_strike_lookback_put_benchmark() {
     let market = market(as_of, spot, vol, rate, div_yield);
     let pv = option.value(&market, as_of).expect("lookback pv").amount();
 
-    let t = option
-        .day_count
-        .year_fraction(as_of, expiry, DayCountContext::default())
-        .expect("year fraction");
-    let expected = fixed_strike_lookback_put(
-        spot,
-        strike,
-        t,
-        rate,
-        div_yield,
-        vol,
-        observed_min.min(spot),
-    );
+    // QuantLib 1.43 AnalyticContinuousFixedLookbackEngine, ACT/365F, USD.
+    let expected = 22.021_294_563_843_39;
 
     assert!((pv - expected).abs() < 1e-12);
 }
@@ -271,12 +243,8 @@ fn analytical_pricer_matches_floating_strike_lookback_call_benchmark() {
     let market = market(as_of, spot, vol, rate, div_yield);
     let pv = option.value(&market, as_of).expect("lookback pv").amount();
 
-    let t = option
-        .day_count
-        .year_fraction(as_of, expiry, DayCountContext::default())
-        .expect("year fraction");
-    let expected =
-        floating_strike_lookback_call(spot, t, rate, div_yield, vol, observed_min.min(spot));
+    // QuantLib 1.43 AnalyticContinuousFloatingLookbackEngine, ACT/365F, USD.
+    let expected = 20.592_215_442_455_686;
 
     assert!((pv - expected).abs() < 1e-12);
 }
@@ -309,25 +277,6 @@ fn expired_lookback_payoff_requires_strike_for_fixed_strike_options() {
     assert!(err.to_string().contains("requires a strike"));
 }
 
-/// Verify that the lookback MC pricer includes the terminal step in the running extremum.
-///
-/// A fixed-strike lookback call tracks S_max over the whole path; with a 2-step grid
-/// (`steps_per_year=2`, `min_steps=2`, T=1yr) the engine fires `on_event` at steps
-/// {0, 1, 2}.  The payoff struct gates on `step <= maturity_step`:
-///
-/// - **Pre-fix** (`maturity_step = num_steps - 1 = 1`): extremum tracked only at steps
-///   {0, 1}; terminal spot S_T (step 2) is excluded from the running maximum.
-///   Measured pre-fix MC price (200k paths, seed 20240101): ≈ 6.72.
-/// - **Post-fix** (`maturity_step = num_steps = 2`): all three steps {0, 1, 2} included.
-///   Measured post-fix MC price (200k paths, seed 20240101): ≈ 12.21.
-///
-/// Gap ≈ 5.5 price units; 5-σ MC noise ≈ 12/sqrt(200_000) * 5 ≈ 0.13.
-/// The sentinel floor at 9.0 (midpoint) is 24 σ above the pre-fix result
-/// and 12 σ below the post-fix result — a clean, noise-immune pass/fail boundary.
-///
-/// Note: the 2-step MC (discrete monitoring at 3 points) is naturally below the
-/// analytical continuous-monitoring price (≈ 17.24); both the floor and ceiling
-/// are calibrated to the discrete-monitoring regime, not the continuous formula.
 /// `model_config.mc_antithetic` must reach the lookback Monte Carlo
 /// engine through the shared `merged_path_config`; toggling it changes the
 /// simulated streams and therefore the PV.
@@ -367,16 +316,6 @@ fn lookback_mc_includes_terminal_step_in_extremum() {
     let rate = 0.05_f64;
     let q = 0.0_f64;
 
-    // Analytical continuous-monitoring reference for context only (Goldman-Sosin-Gatto).
-    // The 2-step MC price is below this because discrete monitoring observes fewer highs.
-    let t_analytical = DayCount::Act365F
-        .year_fraction(as_of, expiry, DayCountContext::default())
-        .expect("year fraction");
-    let analytical_ref = fixed_strike_lookback_call(spot, strike, t_analytical, rate, q, vol, spot);
-
-    // 2-step grid: num_steps = max(round(t * 2.0), 2) = 2.
-    // Pre-fix (maturity_step=1): S_T at step 2 excluded from max. MC price ≈ 6.72.
-    // Post-fix (maturity_step=2): S_T included. MC price ≈ 12.21.
     let mc_pricer = LookbackOptionMcPricer {
         config: PathDependentPricerConfig {
             num_paths: 200_000,
@@ -398,79 +337,50 @@ fn lookback_mc_includes_terminal_step_in_extremum() {
         .expect("mc price")
         .amount();
 
-    // Floor at 9.0: midpoint of [6.72, 12.21]; fails on pre-fix, passes on post-fix.
-    // Ceiling at 16.0: sanity bound well above post-fix (≈ 12.21).
-    let floor = 9.0_f64;
-    let ceil = 16.0_f64;
-
-    println!("Analytical (continuous) ref:    {analytical_ref:.6}");
-    println!("MC price (2-step, 200k paths):  {mc_pv:.6}");
-    println!("Floor (pre-fix ≈ 6.72 fails):   {floor:.6}");
-    println!("Ceil  (sanity, pre-fix passes):  {ceil:.6}");
-
+    // Independent conditional lognormal integration. Condition on the
+    // day-183 spot and integrate the terminal payoff for day 366, then
+    // use 128-point Gauss-Legendre quadrature on each side of strike.
+    // USD 0.165 is five MC standard errors (0.03293332 at 200k paths).
     assert!(
-        mc_pv > floor,
-        "MC fixed-strike lookback call {mc_pv:.6} is at or below floor {floor:.6}. \
-         Likely cause: maturity_step set one step too early (pre-fix ≈ 6.72), \
-         so terminal spot S_T is excluded from the running maximum. \
-         Analytical continuous-monitoring ref: {analytical_ref:.6}",
-    );
-    assert!(
-        mc_pv < ceil,
-        "MC fixed-strike lookback call {mc_pv:.6} exceeds ceiling {ceil:.6}; \
-         possible model error. Analytical ref: {analytical_ref:.6}"
+        (mc_pv - 12.20113560020579).abs() < 0.165,
+        "lookback {mc_pv}"
     );
 }
 
 #[test]
 fn expired_discrete_lookback_only_observes_scheduled_expiry() {
     let expiry = date(2025, 1, 31);
-    for include_expiry in [false, true] {
-        for option_type in [OptionType::Call, OptionType::Put] {
-            let mut option = fixed_strike_call(expiry, 110.0, Some(100.0));
-            option.option_type = option_type;
-            option.observed_min = Some(100.0);
-            option.monitoring = finstack_quant_valuations_core::instruments::Monitoring::Discrete {
-                observation_dates: if include_expiry {
-                    vec![date(2025, 1, 30), expiry]
-                } else {
-                    vec![date(2025, 1, 30)]
-                },
-            };
-            for terminal in [50.0, 150.0] {
-                let extremum = if option_type == OptionType::Call {
-                    if include_expiry {
-                        100.0_f64.max(terminal)
-                    } else {
-                        100.0
-                    }
-                } else if include_expiry {
-                    100.0_f64.min(terminal)
-                } else {
-                    100.0
-                };
-                let expected = if option_type == OptionType::Call {
-                    (extremum - 110.0).max(0.0)
-                } else {
-                    (110.0 - extremum).max(0.0)
-                };
-                assert_eq!(
-                    expired_lookback_payoff(&option, terminal).expect("payoff"),
-                    expected
-                );
-                option.lookback_type = LookbackType::FloatingStrike;
-                let floating = if option_type == OptionType::Call {
-                    (terminal - 100.0).max(0.0)
-                } else {
-                    (100.0 - terminal).max(0.0)
-                };
-                assert_eq!(
-                    expired_lookback_payoff(&option, terminal).expect("floating payoff"),
-                    floating
-                );
-                option.lookback_type = LookbackType::FixedStrike;
-            }
-        }
+    // Fixed strike 110, historical minimum and maximum both 100.
+    // Rows give the contractual USD payoff for a fixed and floating strike.
+    for (include_expiry, side, terminal, fixed, floating) in [
+        (false, OptionType::Call, 50.0, 0.0, 0.0),
+        (false, OptionType::Call, 150.0, 0.0, 50.0),
+        (false, OptionType::Put, 50.0, 10.0, 50.0),
+        (false, OptionType::Put, 150.0, 10.0, 0.0),
+        (true, OptionType::Call, 50.0, 0.0, 0.0),
+        (true, OptionType::Call, 150.0, 40.0, 50.0),
+        (true, OptionType::Put, 50.0, 60.0, 50.0),
+        (true, OptionType::Put, 150.0, 10.0, 0.0),
+    ] {
+        let mut option = fixed_strike_call(expiry, 110.0, Some(100.0));
+        option.option_type = side;
+        option.observed_min = Some(100.0);
+        option.monitoring = finstack_quant_valuations_core::instruments::Monitoring::Discrete {
+            observation_dates: if include_expiry {
+                vec![date(2025, 1, 30), expiry]
+            } else {
+                vec![date(2025, 1, 30)]
+            },
+        };
+        assert_eq!(
+            expired_lookback_payoff(&option, terminal).expect("fixed payoff"),
+            fixed
+        );
+        option.lookback_type = LookbackType::FloatingStrike;
+        assert_eq!(
+            expired_lookback_payoff(&option, terminal).expect("floating payoff"),
+            floating
+        );
     }
 }
 
@@ -478,7 +388,7 @@ fn expired_discrete_lookback_only_observes_scheduled_expiry() {
 fn discrete_lookback_live_to_expiry_preserves_monitoring_payoff() {
     let as_of = date(2025, 1, 30);
     let expiry = date(2025, 1, 31);
-    for include_expiry in [false, true] {
+    for (include_expiry, expected) in [(false, 0.0), (true, 40.0)] {
         for option_type in [OptionType::Call, OptionType::Put] {
             let (spot, strike) = if option_type == OptionType::Call {
                 (150.0, 110.0)
@@ -497,7 +407,6 @@ fn discrete_lookback_live_to_expiry_preserves_monitoring_payoff() {
                     vec![date(2025, 1, 29)]
                 },
             };
-            option.instrument_pricing_overrides.model_config.mc_paths = Some(16);
             let curves = market(as_of, spot, 0.0, 0.0, 0.0);
             let live = option
                 .value(&curves, as_of)
@@ -508,7 +417,6 @@ fn discrete_lookback_live_to_expiry_preserves_monitoring_payoff() {
                 .value(&curves, expiry)
                 .expect("expiry payoff")
                 .amount();
-            let expected = if include_expiry { 40.0 } else { 0.0 };
             assert!(
                 (live - expected).abs() < 1e-10,
                 "{option_type:?}: live={live}, expected={expected}"
@@ -568,7 +476,6 @@ fn foreign_currency_spot_price_is_rejected_on_every_path() {
     discrete.monitoring = finstack_quant_valuations_core::instruments::Monitoring::Discrete {
         observation_dates: vec![date(2025, 7, 1), expiry],
     };
-    discrete.instrument_pricing_overrides.model_config.mc_paths = Some(16);
     let err = discrete.value(&curves, as_of).expect_err("mc");
     assert!(
         matches!(
@@ -585,30 +492,24 @@ fn foreign_currency_spot_price_is_rejected_on_every_path() {
 #[test]
 fn rho_reprices_with_the_requested_model() {
     use finstack_quant_valuations_core::instruments::PricingOptions;
-    use finstack_quant_valuations_core::metrics::{MetricId, bump_discount_curve_parallel};
+    use finstack_quant_valuations_core::metrics::MetricId;
 
     let as_of = date(2025, 1, 2);
     let curves = market(as_of, 100.0, 0.25, 0.03, 0.0);
     let mut option = fixed_strike_call(date(2026, 1, 2), 100.0, None);
     option.instrument_pricing_overrides.model_config.mc_paths = Some(2_000);
-    let mc = || PricingOptions::default().with_model(ModelKey::MonteCarloGBM);
+    let mc = PricingOptions::default().with_model(ModelKey::MonteCarloGBM);
 
     let rho = option
-        .price_with_metrics(&curves, as_of, &[MetricId::Rho], mc())
+        .price_with_metrics(&curves, as_of, &[MetricId::Rho], mc)
         .expect("mc rho")
         .metric(MetricId::Rho)
         .expect("rho present");
 
-    let mc_pv = |bp: f64| {
-        let bumped = bump_discount_curve_parallel(&curves, &option.discount_curve_id, bp)
-            .expect("bumped market");
-        option
-            .price_with_metrics(&bumped, as_of, &[], mc())
-            .expect("mc pv")
-            .value
-            .amount()
-    };
-    let expected = (mc_pv(1.0) - mc_pv(-1.0)) / 2.0;
+    // USD per 1 bp. Offline central difference from the 2,000 seeded
+    // bridge maxima at 2.99% and 3.01%. Independent discounted call
+    // expectations are 22.663582020895742 and 22.67155582575044.
+    let expected = 0.003_986_902_427_348_227;
     assert!(
         (rho - expected).abs() <= 1e-9 * expected.abs().max(1e-12),
         "MC rho {rho} must match the same-model central bump {expected}"

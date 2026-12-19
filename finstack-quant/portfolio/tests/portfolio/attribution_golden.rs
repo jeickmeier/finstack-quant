@@ -13,22 +13,18 @@ use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
 use std::sync::Arc;
 use time::Duration;
 
-/// The native value of the portfolio's only position, priced on its own and
-/// scaled to the position size.
-fn bond_value(
-    portfolio: &Portfolio,
-    market: &finstack_quant_core::market_data::context::MarketContext,
-    as_of: finstack_quant_core::dates::Date,
-) -> f64 {
-    let position = portfolio.positions().first().expect("one position");
-    position
-        .instrument
-        .value(market, as_of)
-        .expect("bond prices")
-        .amount()
-        * position.scale_factor()
+// Independent cashflow worksheet. US corporate 30/360, semiannual,
+// USNY modified following (QuantLib Settlement schedule), continuous
+// ACT/365F discount. Allow a microdollar for PV subtraction.
+fn check_fx(a: &finstack_quant_portfolio::attribution::PortfolioAttribution) {
+    // EUR 1,029,916.666667 for a 359/360 year, spot 1.10 to 1.12.
+    assert!(
+        (a.total_pnl.amount() - 20598.33333333333).abs() <= 1e-6,
+        "{a:?}"
+    );
+    assert!((a.fx_translation_pnl.amount() - 20598.33333333333).abs() <= 1e-6);
+    assert!(a.residual.amount().abs() <= 1e-6);
 }
-
 #[test]
 fn test_attribution_parallel_rates_shift() {
     let as_of_t0 = base_date();
@@ -70,7 +66,7 @@ fn test_attribution_parallel_rates_shift() {
     // Create market contexts: T0 with flat 0%, T1 with +100bp
     // Using 100bp for clearer signal (10bp may be too small to detect reliably)
     let market_t0 = market_with_usd_at_rate(0.0); // 0% flat
-    let market_t1 = market_with_usd_at_rate(100.0); // 1% flat (+100bp)
+    let market_t1 = market_with_usd_at_rate(0.01); // 1% flat (+100bp)
 
     let config = FinstackConfig::default();
 
@@ -89,20 +85,13 @@ fn test_attribution_parallel_rates_shift() {
     assert!(attribution.total_pnl.currency() == Currency::USD);
     assert!(attribution.rates_curves_pnl.currency() == Currency::USD);
 
-    // With a positive rate shock, bond value decreases, so rates P&L should be negative
-    let rates_pnl = attribution.rates_curves_pnl.amount();
+    // USD 1,249,861.111111 at 0%, USD 1,194,402.795646 after one day and +100bp.
     assert!(
-        rates_pnl < 0.0,
-        "Positive rate shock should produce negative rates P&L for long bond, got: {}",
-        rates_pnl
+        (attribution.total_pnl.amount() + 55458.31546539).abs() < 1e-6,
+        "{attribution:?}"
     );
-    // For a 5Y bond with ~4.5 duration and 1M notional, 100bp shock ≈ -45,000
-    // Allow wide tolerance as exact DV01 depends on coupon/curve details
-    assert!(
-        rates_pnl.abs() < 100_000.0,
-        "Rates P&L magnitude should be reasonable, got: {}",
-        rates_pnl
-    );
+    assert!((attribution.rates_curves_pnl.amount() + 55458.31546539).abs() < 1e-6);
+    assert!(attribution.residual.amount().abs() < 1e-6);
 }
 
 #[test]
@@ -139,7 +128,7 @@ fn test_attribution_metrics_based_rates_shift() {
     let attribution = attribute_portfolio_pnl(
         &portfolio,
         &market_with_usd_at_rate(0.0),
-        &market_with_usd_at_rate(100.0),
+        &market_with_usd_at_rate(0.01),
         as_of_t0,
         as_of_t1,
         &FinstackConfig::default(),
@@ -148,8 +137,18 @@ fn test_attribution_metrics_based_rates_shift() {
     .expect("metrics-based attribution should consume prepared endpoints");
 
     assert_eq!(attribution.by_position.len(), 1);
-    assert!(attribution.total_pnl.amount().is_finite());
-    assert!(attribution.rates_curves_pnl.amount().is_finite());
+    assert!(
+        (attribution.total_pnl.amount() + 55458.31546539).abs() < 1e-6,
+        "{attribution:?}"
+    );
+    // Independent ACT/365F repricing with triangular 1bp zero shocks
+    // at 3m, 6m, 1y, 2y, 3y and 5y gives -56,837.67720910 for 100bp.
+    // Street convexity on the 30/360 quote-date clock adds 1,507.66212299.
+    assert!(
+        (attribution.rates_curves_pnl.amount() + 55330.0150861176).abs() < 1e-6,
+        "{attribution:?}"
+    );
+    assert!((attribution.residual.amount() + 128.300379272383).abs() < 1e-6);
     assert!(attribution.reconciliation_check(1.0e-8).is_reconciled);
 }
 
@@ -196,7 +195,7 @@ fn test_attribution_metrics_based_fx_translation() {
     .expect("metrics-based attribution should preserve FX translation");
 
     assert_eq!(attribution.fx_translation_pnl.currency(), Currency::USD);
-    assert!(attribution.fx_translation_pnl.amount() > 0.0);
+    check_fx(&attribution);
     assert!(attribution.reconciliation_check(1.0e-8).is_reconciled);
 }
 
@@ -255,25 +254,7 @@ fn test_attribution_fx_translation() {
     )
     .unwrap();
 
-    // Two-currency golden. The bond priced on its own, in EUR, is V0 at T0 and
-    // V1 at T1 (the EUR curve does not move). EUR/USD goes 1.10 -> 1.12, so in
-    // USD the book makes V1·1.12 − V0·1.10, and translating the opening value
-    // at the new rate is worth V0·(1.12 − 1.10).
-    assert_eq!(attribution.fx_translation_pnl.currency(), Currency::USD);
-    let v0 = bond_value(&portfolio, &market_t0, as_of_t0);
-    let v1 = bond_value(&portfolio, &market_t1, as_of_t1);
-    let total = v1 * 1.12 - v0 * 1.10;
-    let translation = v0 * (1.12 - 1.10);
-    assert!(
-        (attribution.total_pnl.amount() - total).abs() <= 1e-6,
-        "total {} vs V1·FX1 − V0·FX0 = {total}",
-        attribution.total_pnl.amount()
-    );
-    assert!(
-        (attribution.fx_translation_pnl.amount() - translation).abs() <= 1e-6,
-        "translation {} vs V0·(FX1 − FX0) = {translation}",
-        attribution.fx_translation_pnl.amount()
-    );
+    check_fx(&attribution);
 
     // Reconciliation via the library's own check, which covers ALL factor
     // buckets. The previous hand-rolled sum omitted `cross_factor_pnl`, so it
@@ -337,7 +318,7 @@ fn test_attribution_carry_theta() {
 
     // Use a non-zero rate curve so that theta (time value) is non-zero
     // With a 0% flat curve, theta would be zero since there's no time value of money
-    let market = market_with_usd_at_rate(500.0); // 5% flat rate
+    let market = market_with_usd_at_rate(0.05); // 5% flat rate
     let config = FinstackConfig::default();
 
     let attribution = attribute_portfolio_pnl(
@@ -354,22 +335,14 @@ fn test_attribution_carry_theta() {
     // Same market at both dates, so the whole P&L is the time roll: carry is
     // V(T1) − V(T0) for the bond priced on its own, and every other bucket is 0.
     assert_eq!(attribution.carry.currency(), Currency::USD);
-    let roll =
-        bond_value(&portfolio, &market, as_of_t1) - bond_value(&portfolio, &market, as_of_t0);
+    // 5% ACT/365F: dirty marks USD 999269.07640339 and 999405.97195444.
     assert!(
-        roll.abs() > 1.0,
-        "a one-day roll of a 5% bond is not zero: {roll}"
+        (attribution.carry.amount() - 136.89555104321).abs() < 1e-6,
+        "{attribution:?}"
     );
-    assert!(
-        (attribution.carry.amount() - roll).abs() <= 1e-6,
-        "carry {} vs V(T1) − V(T0) = {roll}",
-        attribution.carry.amount()
-    );
-    assert!(
-        (attribution.total_pnl.amount() - roll).abs() <= 1e-6,
-        "total {} vs roll {roll}",
-        attribution.total_pnl.amount()
-    );
+    assert!((attribution.total_pnl.amount() - 136.89555104321).abs() < 1e-6);
+    assert!(attribution.rates_curves_pnl.amount().abs() < 1e-6);
+    assert!(attribution.residual.amount().abs() < 1e-6);
 }
 
 #[test]
@@ -417,8 +390,8 @@ fn test_parallel_portfolio_attribution_closes_with_serial_inner_policy() {
         .build()
         .unwrap();
 
-    let market_t0 = market_with_usd_at_rate(100.0);
-    let market_t1 = market_with_usd_at_rate(125.0);
+    let market_t0 = market_with_usd_at_rate(0.01);
+    let market_t1 = market_with_usd_at_rate(0.0125);
     let config = FinstackConfig::default();
 
     let attribution = attribute_portfolio_pnl(

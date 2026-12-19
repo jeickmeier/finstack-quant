@@ -3,8 +3,7 @@
 Examples
 --------
 >>> from finstack_quant.core.math import special_functions
->>> round(special_functions.norm_cdf(0.0), 10)
-0.5
+>>> assert abs(special_functions.norm_cdf(0.0) - 0.5) < 1e-12
 """
 
 from __future__ import annotations
@@ -51,8 +50,7 @@ def norm_cdf_with_params(x: float, mean: float, std_dev: float) -> float:
     Examples
     --------
     >>> from finstack_quant.core.math import special_functions
-    >>> round(special_functions.norm_cdf_with_params(1.0, 1.0, 2.0), 10)
-    0.5
+    >>> assert abs(special_functions.norm_cdf_with_params(1.0, 1.0, 2.0) - 0.5) < 1e-12
 
     """
     ...
@@ -88,8 +86,7 @@ def norm_pdf_with_params(x: float, mean: float, std_dev: float) -> float:
     Examples
     --------
     >>> from finstack_quant.core.math import special_functions
-    >>> round(special_functions.norm_pdf_with_params(0.0, 0.0, 1.0), 10)
-    0.3989422804
+    >>> assert abs(special_functions.norm_pdf_with_params(0.0, 0.0, 1.0) - 0.3989422804014327) < 1e-12
 
     """
     ...
@@ -122,8 +119,7 @@ def norm_cdf(x: float) -> float:
     Examples
     --------
     >>> from finstack_quant.core.math import special_functions
-    >>> round(special_functions.norm_cdf(0.0), 10)
-    0.5
+    >>> assert abs(special_functions.norm_cdf(0.0) - 0.5) < 1e-12
     """
     ...
 
@@ -153,8 +149,7 @@ def log_norm_cdf(x: float) -> float:
     Examples
     --------
     >>> from finstack_quant.core.math import special_functions
-    >>> round(special_functions.log_norm_cdf(-40.0), 6)
-    -804.608442
+    >>> assert abs(special_functions.log_norm_cdf(-40.0) + 804.6084420137538) < 1e-10
     """
     ...
 
@@ -183,8 +178,7 @@ def norm_pdf(x: float) -> float:
     Examples
     --------
     >>> from finstack_quant.core.math import special_functions
-    >>> round(special_functions.norm_pdf(0.0), 10)
-    0.3989422804
+    >>> assert abs(special_functions.norm_pdf(0.0) - 0.3989422804014327) < 1e-12
     """
     ...
 
@@ -216,8 +210,7 @@ def standard_normal_inv_cdf(p: float) -> float:
     Examples
     --------
     >>> from finstack_quant.core.math import special_functions
-    >>> round(special_functions.standard_normal_inv_cdf(0.5), 10)
-    0.0
+    >>> assert abs(special_functions.standard_normal_inv_cdf(0.5) - 0.0) < 1e-12
     """
     ...
 
@@ -244,8 +237,7 @@ def erf(x: float) -> float:
     Examples
     --------
     >>> from finstack_quant.core.math import special_functions
-    >>> round(special_functions.erf(1.0), 10)
-    0.8427007929
+    >>> assert abs(special_functions.erf(1.0) - 0.8427007929497148) < 1e-12
     """
     ...
 
@@ -274,8 +266,7 @@ def ln_gamma(x: float) -> float:
     Examples
     --------
     >>> from finstack_quant.core.math import special_functions
-    >>> round(special_functions.ln_gamma(1.0), 10)
-    0.0
+    >>> assert abs(special_functions.ln_gamma(1.0) - 0.0) < 1e-12
     """
     ...
 
@@ -308,8 +299,7 @@ def student_t_cdf(x: float, df: float) -> float:
     Examples
     --------
     >>> from finstack_quant.core.math import special_functions
-    >>> round(special_functions.student_t_cdf(0.0, 10.0), 10)
-    0.5
+    >>> assert abs(special_functions.student_t_cdf(0.0, 10.0) - 0.5) < 1e-12
     """
     ...
 
@@ -343,7 +333,6 @@ def student_t_inv_cdf(p: float, df: float) -> float:
     Examples
     --------
     >>> from finstack_quant.core.math import special_functions
-    >>> round(special_functions.student_t_inv_cdf(0.5, 10.0), 10)
-    0.0
+    >>> assert abs(special_functions.student_t_inv_cdf(0.5, 10.0) - 0.0) < 1e-12
     """
     ...

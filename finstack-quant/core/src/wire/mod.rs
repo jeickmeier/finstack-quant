@@ -14,9 +14,10 @@ mod tests;
 
 pub use bounded_f64::{
     ClosedUnitIntervalF64Wire, CorrelationWire, NonNegativeF64Wire, OpenUnitIntervalF64Wire,
-    PercentageQuantityWire, PositiveF64Wire, deserialize_correlation,
-    deserialize_open_unit_interval_f64, deserialize_positive_f64, serialize_correlation,
-    serialize_open_unit_interval_f64, serialize_positive_f64,
+    PercentageQuantityWire, PositiveF64Wire, TailConfidenceF64Wire, deserialize_correlation,
+    deserialize_open_unit_interval_f64, deserialize_positive_f64, deserialize_tail_confidence_f64,
+    serialize_correlation, serialize_open_unit_interval_f64, serialize_positive_f64,
+    serialize_tail_confidence_f64,
 };
 pub use codec::{
     SchemaVersion, default_true, merge_json, parse_json, serde_label, serde_parse,

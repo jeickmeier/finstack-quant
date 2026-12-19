@@ -38,10 +38,12 @@ fn fx_matrix_rate_returns_structured_result() {
 
 #[wasm_bindgen_test]
 fn forward_curve_rate_between_and_index_tenor() {
-    let t_3m = 91.0 / 360.0;
-    let t_6m = 183.0 / 360.0;
-    let p_3m = 1.0 / (1.0 + 0.04 * t_3m);
-    let p_6m = p_3m / (1.0 + 0.045 * (t_6m - t_3m));
+    // Offline 60-digit Decimal. ACT/360 simple deposits over 91 and 92 days,
+    // 4% then 4.5%. Allow for binary64 rounding in the factor ratios.
+    let t_3m = 0.252_777_777_777_777_77;
+    let t_6m = 0.508_333_333_333_333_3;
+    let p_3m = 0.989_990_100_098_999;
+    let p_6m = 0.978_734_651_605_535_3;
     let options = js_sys::JSON::parse(
         &serde_json::json!({
             "id": "USD-SOFR-3M",
@@ -56,14 +58,18 @@ fn forward_curve_rate_between_and_index_tenor() {
     )
     .expect("valid options");
     let curve = JsForwardCurve::new(options).expect("forward curve");
-    let rate = |t1: f64, t2: f64| {
-        curve.rate_between(JsValue::from(t1), JsValue::from(t2), JsValue::from(t2 - t1))
+    let rate = |t1: f64, t2: f64, accrual: f64| {
+        curve.rate_between(JsValue::from(t1), JsValue::from(t2), JsValue::from(accrual))
     };
 
-    assert!((rate(0.0, t_3m).expect("first period") - 0.04).abs() < 1e-14);
-    assert!((rate(t_3m, t_6m).expect("second period") - 0.045).abs() < 1e-14);
-    assert!(rate(t_3m, t_3m).is_err());
-    assert!(rate(t_6m, t_3m).is_err());
+    assert!(
+        (rate(0.0, t_3m, 0.252_777_777_777_777_77).expect("first period") - 0.04).abs() < 1e-14
+    );
+    assert!(
+        (rate(t_3m, t_6m, 0.255_555_555_555_555_54).expect("second period") - 0.045).abs() < 1e-14
+    );
+    assert!(rate(t_3m, t_3m, 0.0).is_err());
+    assert!(rate(t_6m, t_3m, -0.255_555_555_555_555_54).is_err());
 
     assert_eq!(curve.knots().len(), 3);
     assert_eq!(curve.factors()[0], 1.0);
@@ -184,7 +190,8 @@ fn fx_delta_vol_surface_basic_accessors_and_implied_vol() {
     // ATM-DNS strike at expiry 1.0 should recover the 0.09 ATM vol.
     let forward: f64 = 1.20;
     let atm_vol: f64 = 0.09;
-    let k_atm = forward * (0.5 * atm_vol * atm_vol * 1.0_f64).exp();
+    // Unadjusted forward delta-neutral strike, independently evaluated in Decimal.
+    let k_atm = 1.204_869_854_799_488;
     let vol = get_fx_delta_vol(
         &surface,
         JsValue::from(1.0),
@@ -337,7 +344,7 @@ fn day_count_exposes_act365l_and_signed_fraction() {
         JsDayCount::act365l()
             .year_fraction(JsValue::from(start), JsValue::from(end), &ctx)
             .unwrap(),
-        366.0 / 365.0,
+        1.002_739_726_027_397_4,
         "the whole of 2024 in a period ending in common year 2025"
     );
     assert!(
@@ -374,7 +381,7 @@ fn act365l_partial_fraction_uses_enclosing_coupon_year() {
     let accrued = JsDayCount::act365l()
         .year_fraction(JsValue::from(start), JsValue::from(query), &ctx)
         .unwrap();
-    assert!((accrued - 61.0 / 366.0).abs() < 1e-14);
+    assert!((accrued - 0.166_666_666_666_666_66).abs() < 1e-14);
 }
 
 #[wasm_bindgen_test]
@@ -414,8 +421,15 @@ fn discount_curve_flat_uses_continuous_compounding() {
     )
     .expect("flat discount curve");
 
-    for t in [0.0_f64, 0.25, 1.0, 5.0, 30.0] {
-        assert!((curve.df(JsValue::from(t)).unwrap() - (-0.04 * t).exp()).abs() < 1e-12);
+    // Offline 60-digit Decimal continuous discount factors for flat 4%.
+    for (t, expected) in [
+        (0.0, 1.0),
+        (0.25, 0.990_049_833_749_168_1),
+        (1.0, 0.960_789_439_152_323_2),
+        (5.0, 0.818_730_753_077_981_8),
+        (30.0, 0.301_194_211_912_202_1),
+    ] {
+        assert!((curve.df(JsValue::from(t)).unwrap() - expected).abs() < 1e-12);
     }
     assert!(
         (curve
@@ -464,5 +478,5 @@ fn fx_pair_convention_keeps_order_and_explicit_pip_size() {
         .is_err()
     );
     let inverted = invert_fx_rate(JsValue::from(1.10)).expect("positive rate");
-    assert!((inverted - 1.0 / 1.10).abs() < 1e-12);
+    assert!((inverted - 0.909_090_909_090_909_1).abs() < 1e-12);
 }

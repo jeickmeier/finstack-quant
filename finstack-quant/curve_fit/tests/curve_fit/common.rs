@@ -109,6 +109,8 @@ pub(crate) fn spread(count: usize, low: f64, high: f64) -> Vec<f64> {
 /// Largest absolute difference between two equally long slices.
 pub(crate) fn max_abs_diff(left: &[f64], right: &[f64]) -> f64 {
     assert_eq!(left.len(), right.len());
+    assert!(!left.is_empty());
+    assert!(left.iter().chain(right).all(|v| v.is_finite()));
     left.iter()
         .zip(right)
         .map(|(left, right)| (left - right).abs())

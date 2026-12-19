@@ -34,8 +34,7 @@ use std::collections::BTreeMap;
 #[pyclass(
     name = "CreditFactorModel",
     module = "finstack_quant.models.factor.credit",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub(crate) struct PyCreditFactorModel {
@@ -134,7 +133,6 @@ tabular_methods!(
 #[pyclass(
     name = "CreditCalibrator",
     module = "finstack_quant.models.factor.credit",
-    skip_from_py_object,
     frozen
 )]
 #[derive(Clone)]
@@ -462,8 +460,7 @@ serde_getters!(
 #[pyclass(
     name = "LevelsAtDate",
     module = "finstack_quant.models.factor.credit",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub(crate) struct PyLevelsAtDate {
@@ -548,8 +545,7 @@ tabular_methods!(
 #[pyclass(
     name = "PeriodDecomposition",
     module = "finstack_quant.models.factor.credit",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub(crate) struct PyPeriodDecomposition {
@@ -687,7 +683,6 @@ fn decompose_period(
 #[pyclass(
     name = "FactorCovarianceForecast",
     module = "finstack_quant.models.factor.credit",
-    skip_from_py_object,
     frozen
 )]
 #[derive(Clone)]

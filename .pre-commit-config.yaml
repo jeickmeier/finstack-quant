@@ -16,7 +16,7 @@ repos:
   # General file hygiene
   # ============================================
   - repo: https://github.com/pre-commit/pre-commit-hooks
-    rev: v5.0.0
+    rev: v6.0.0
     hooks:
       - id: trailing-whitespace
         stages: [manual]
@@ -137,6 +137,13 @@ repos:
         files: ^(finstack-quant/|finstack-quant-py/|finstack-quant-wasm/|scripts/check_docs_boundary\.py$)
         pass_filenames: false
 
+      - id: fixture-origins
+        name: Ledgered test data files record their origin (check_fixture_origins.py)
+        entry: uv run --no-sync python scripts/check_fixture_origins.py
+        language: system
+        files: (?i:\.(csv|in|json|jsonl|tsv|txt|yaml|yml)$)|^scripts/check_fixture_origins\.py$|^scripts/golden/reference/
+        pass_filenames: false
+
       - id: schema-residue
         name: JSON/Serde contract residue (check_schema_residue.py)
         entry: uv run --no-sync python scripts/check_schema_residue.py
@@ -169,13 +176,13 @@ repos:
   # Security
   # ============================================
   - repo: https://github.com/gitleaks/gitleaks
-    rev: v8.24.2
+    rev: v8.30.0
     hooks:
       - id: gitleaks
         name: Detect secrets (gitleaks)
 
   - repo: https://github.com/PyCQA/bandit
-    rev: 1.8.6
+    rev: 1.9.4
     hooks:
       - id: bandit
         name: Python security checks (bandit)

@@ -6,6 +6,8 @@ Nothing here re-implements evaluation: every workflow builds or evaluates a
 `FinancialModelSpec` through the statements crate and then interprets the
 resulting `StatementResult`.
 
+Shared calculation ownership is indexed in [`ARCHITECTURE.md`](../../ARCHITECTURE.md#calculation-index).
+
 ## Where it sits
 
 Depends on [`finstack-quant-statements`](../statements/README.md) (models and
@@ -103,8 +105,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let valuation = analysis.equity.expect("requested DCF valuation");
     assert_eq!(valuation.periods.len(), 4);
     assert_eq!(valuation.net_debt, Money::new(20_000_000.0, Currency::USD)?);
-    println!("Enterprise value: {}", valuation.enterprise_value);
-    println!("Equity value after net debt: {}", valuation.equity_value);
+    // Quarter-end ACT/365.25 schedule and 6.45m annual FCFF at 2% perpetual growth.
+    assert!((valuation.enterprise_value.amount() - 80_859_691.98580113).abs() < 0.01);
+    assert!((valuation.equity_value.amount() - 60_859_691.98580113).abs() < 0.01);
 
     Ok(())
 }

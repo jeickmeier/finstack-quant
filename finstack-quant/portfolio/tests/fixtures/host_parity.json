@@ -224,32 +224,39 @@
     ],
     "allocation_spec": {
       "scheme": "inverse_volatility",
-      "total_capital": 1000000.0,
+      "total_capital": "1000000",
+      "capital_decimal_places": 2,
       "strategies": [
         {
           "id": "S1",
-          "fixed_weight": null,
           "returns": [
             0.01,
             -0.02,
             0.015,
             0.005
-          ],
-          "risk_budget": null
+          ]
         },
         {
           "id": "S2",
-          "fixed_weight": null,
           "returns": [
             0.002,
             -0.001,
             0.003,
             0.001
-          ],
-          "risk_budget": null
+          ]
         }
       ],
-      "covariance": null
+      "sample": {
+        "dates": [
+          "2025-01-01",
+          "2025-01-02",
+          "2025-01-03",
+          "2025-01-04",
+          "2025-01-05"
+        ],
+        "return_basis": "daily_simple_total_return",
+        "currency": "USD"
+      }
     },
     "credit_model": {
       "schema": "finstack_quant.credit_factor_model/1",
@@ -306,75 +313,118 @@
       }
     },
     "brinson_periods": [
-      [
-        {
-          "sector": "Tech",
-          "portfolio_weight": 0.7,
-          "benchmark_weight": 0.5,
-          "portfolio_return": 0.1,
-          "benchmark_return": 0.06
+      {
+        "config": {
+          "start": "2025-01-01",
+          "end": "2025-02-01",
+          "currency": "USD",
+          "basis": {
+            "portfolio_series_id": "PORT",
+            "benchmark_series_id": "BENCH",
+            "return_policy": "total_return",
+            "valuation": "dirty settlement",
+            "fx": "native USD",
+            "fees": "net of fees"
+          }
         },
-        {
-          "sector": "Energy",
-          "portfolio_weight": 0.3,
-          "benchmark_weight": 0.4,
-          "portfolio_return": 0.04,
-          "benchmark_return": 0.05
+        "sectors": [
+          {
+            "sector": "Tech",
+            "portfolio_weight": "0.7",
+            "benchmark_weight": "0.5",
+            "portfolio_return": 0.1,
+            "benchmark_return": 0.06
+          },
+          {
+            "sector": "Energy",
+            "portfolio_weight": "0.3",
+            "benchmark_weight": "0.4",
+            "portfolio_return": 0.04,
+            "benchmark_return": 0.05
+          },
+          {
+            "sector": "Cash",
+            "portfolio_weight": "0.0",
+            "benchmark_weight": "0.1",
+            "benchmark_return": 0.01
+          }
+        ]
+      },
+      {
+        "config": {
+          "start": "2025-02-01",
+          "end": "2025-03-01",
+          "currency": "USD",
+          "basis": {
+            "portfolio_series_id": "PORT",
+            "benchmark_series_id": "BENCH",
+            "return_policy": "total_return",
+            "valuation": "dirty settlement",
+            "fx": "native USD",
+            "fees": "net of fees"
+          }
         },
-        {
-          "sector": "Cash",
-          "portfolio_weight": 0.0,
-          "benchmark_weight": 0.1,
-          "portfolio_return": 0.0,
-          "benchmark_return": 0.01
-        }
-      ],
-      [
-        {
-          "sector": "Tech",
-          "portfolio_weight": 0.6,
-          "benchmark_weight": 0.5,
-          "portfolio_return": 0.02,
-          "benchmark_return": 0.03
+        "sectors": [
+          {
+            "sector": "Tech",
+            "portfolio_weight": "0.6",
+            "benchmark_weight": "0.5",
+            "portfolio_return": 0.02,
+            "benchmark_return": 0.03
+          },
+          {
+            "sector": "Energy",
+            "portfolio_weight": "0.4",
+            "benchmark_weight": "0.4",
+            "portfolio_return": -0.01,
+            "benchmark_return": 0.0
+          },
+          {
+            "sector": "Cash",
+            "portfolio_weight": "0.0",
+            "benchmark_weight": "0.1",
+            "benchmark_return": 0.01
+          }
+        ]
+      },
+      {
+        "config": {
+          "start": "2025-03-01",
+          "end": "2025-04-01",
+          "currency": "USD",
+          "basis": {
+            "portfolio_series_id": "PORT",
+            "benchmark_series_id": "BENCH",
+            "return_policy": "total_return",
+            "valuation": "dirty settlement",
+            "fx": "native USD",
+            "fees": "net of fees"
+          }
         },
-        {
-          "sector": "Energy",
-          "portfolio_weight": 0.4,
-          "benchmark_weight": 0.4,
-          "portfolio_return": -0.01,
-          "benchmark_return": 0.0
-        },
-        {
-          "sector": "Cash",
-          "portfolio_weight": 0.0,
-          "benchmark_weight": 0.1,
-          "portfolio_return": 0.0,
-          "benchmark_return": 0.01
-        }
-      ],
-      [
-        {
-          "sector": "Tech",
-          "portfolio_weight": 0.4,
-          "benchmark_weight": 0.5,
-          "portfolio_return": -0.03,
-          "benchmark_return": -0.02
-        },
-        {
-          "sector": "Energy",
-          "portfolio_weight": 0.5,
-          "benchmark_weight": 0.4,
-          "portfolio_return": 0.05,
-          "benchmark_return": 0.01
-        },
-        {
-          "sector": "Cash",
-          "portfolio_weight": 0.1,
-          "benchmark_weight": 0.1,
-          "portfolio_return": 0.01,
-          "benchmark_return": 0.01
-        }
-      ]
+        "sectors": [
+          {
+            "sector": "Tech",
+            "portfolio_weight": "0.4",
+            "benchmark_weight": "0.5",
+            "portfolio_return": -0.03,
+            "benchmark_return": -0.02
+          },
+          {
+            "sector": "Energy",
+            "portfolio_weight": "0.5",
+            "benchmark_weight": "0.4",
+            "portfolio_return": 0.05,
+            "benchmark_return": 0.01
+          },
+          {
+            "sector": "Cash",
+            "portfolio_weight": "0.1",
+            "benchmark_weight": "0.1",
+            "portfolio_return": 0.01,
+            "benchmark_return": 0.01
+          }
+        ]
+      }
     ],
     "credit_decomposition": {
       "total_risk": 1.0,
@@ -419,9 +469,19 @@
       0.03,
       -0.02
     ],
-    "twrr_horizons": [
-      2.0,
-      0.5
+    "twrr_date_grids": [
+      [
+        "2021-01-01",
+        "2021-09-01",
+        "2022-05-01",
+        "2023-01-01"
+      ],
+      [
+        "2023-03-01",
+        "2023-07-01",
+        "2023-11-01",
+        "2024-02-29"
+      ]
     ]
   },
   "expected": {
@@ -431,19 +491,32 @@
         {
           "id": "S1",
           "weight": 0.09898451882774165,
-          "capital": 98984.5188277417,
+          "capital": "98984.52",
+          "capital_f64": 98984.52,
           "volatility": 0.015545631755148025
         },
         {
           "id": "S2",
           "weight": 0.9010154811722583,
-          "capital": 901015.4811722583,
+          "capital": "901015.48",
+          "capital_f64": 901015.48,
           "volatility": 0.0017078251276599332
         }
       ],
       "diagnostics": {
+        "requested_total_capital": "1000000",
+        "rounded_total_capital": "1000000",
+        "capital_decimal_places": 2,
+        "rounding_rule": "half_to_even_largest_remainder_input_order",
         "weights_sum": 0.9999999999999999,
-        "leverage": 0.9999999999999999
+        "leverage": 0.9999999999999999,
+        "sample": {
+          "start_date": "2025-01-01",
+          "end_date": "2025-01-05",
+          "observation_count": 4,
+          "return_basis": "daily_simple_total_return",
+          "currency": "USD"
+        }
       }
     },
     "scenario_pnl": [
@@ -1172,81 +1245,195 @@
     "brinson_linked": {
       "periods": [
         {
+          "source": {
+            "config": {
+              "start": "2025-01-01",
+              "end": "2025-02-01",
+              "currency": "USD",
+              "basis": {
+                "portfolio_series_id": "PORT",
+                "benchmark_series_id": "BENCH",
+                "return_policy": "total_return",
+                "valuation": "dirty settlement",
+                "fx": "native USD",
+                "fees": "net of fees"
+              }
+            },
+            "sectors": [
+              {
+                "sector": "Tech",
+                "portfolio_weight": "0.7",
+                "benchmark_weight": "0.5",
+                "portfolio_return": 0.1,
+                "benchmark_return": 0.06
+              },
+              {
+                "sector": "Energy",
+                "portfolio_weight": "0.3",
+                "benchmark_weight": "0.4",
+                "portfolio_return": 0.04,
+                "benchmark_return": 0.05
+              },
+              {
+                "sector": "Cash",
+                "portfolio_weight": "0",
+                "benchmark_weight": "0.1",
+                "portfolio_return": null,
+                "benchmark_return": 0.01
+              }
+            ]
+          },
           "sectors": [
             {
               "sector": "Tech",
-              "allocation": 0.0017999999999999984,
+              "allocation": 0.0017999999999999995,
               "selection": 0.020000000000000004,
-              "interaction": 0.008,
+              "interaction": 0.008000000000000002,
               "total": 0.029800000000000004
             },
             {
               "sector": "Energy",
-              "allocation": 0.00010000000000000013,
+              "allocation": 9.999999999999972e-05,
               "selection": -0.004000000000000001,
-              "interaction": 0.0010000000000000005,
-              "total": -0.0029000000000000002
+              "interaction": 0.0010000000000000002,
+              "total": -0.0029000000000000007
             },
             {
               "sector": "Cash",
               "allocation": 0.0041,
               "selection": 0.0,
-              "interaction": -0.0,
+              "interaction": 0.0,
               "total": 0.0041
             }
           ],
           "total_allocation": 0.005999999999999999,
           "total_selection": 0.016000000000000004,
           "total_interaction": 0.009000000000000001,
-          "portfolio_return": 0.08199999999999999,
-          "benchmark_return": 0.051000000000000004,
-          "total_excess_return": 0.030999999999999986
+          "portfolio_return": 0.082,
+          "benchmark_return": 0.051,
+          "total_excess_return": 0.031000000000000003
         },
         {
+          "source": {
+            "config": {
+              "start": "2025-02-01",
+              "end": "2025-03-01",
+              "currency": "USD",
+              "basis": {
+                "portfolio_series_id": "PORT",
+                "benchmark_series_id": "BENCH",
+                "return_policy": "total_return",
+                "valuation": "dirty settlement",
+                "fx": "native USD",
+                "fees": "net of fees"
+              }
+            },
+            "sectors": [
+              {
+                "sector": "Tech",
+                "portfolio_weight": "0.6",
+                "benchmark_weight": "0.5",
+                "portfolio_return": 0.02,
+                "benchmark_return": 0.03
+              },
+              {
+                "sector": "Energy",
+                "portfolio_weight": "0.4",
+                "benchmark_weight": "0.4",
+                "portfolio_return": -0.01,
+                "benchmark_return": 0.0
+              },
+              {
+                "sector": "Cash",
+                "portfolio_weight": "0",
+                "benchmark_weight": "0.1",
+                "portfolio_return": null,
+                "benchmark_return": 0.01
+              }
+            ]
+          },
           "sectors": [
             {
               "sector": "Tech",
-              "allocation": 0.0013999999999999996,
+              "allocation": 0.0014,
               "selection": -0.004999999999999999,
-              "interaction": -0.0009999999999999996,
-              "total": -0.0046
+              "interaction": -0.0009999999999999998,
+              "total": -0.004599999999999999
             },
             {
               "sector": "Energy",
-              "allocation": -0.0,
+              "allocation": 0.0,
               "selection": -0.004,
-              "interaction": -0.0,
+              "interaction": 0.0,
               "total": -0.004
             },
             {
               "sector": "Cash",
-              "allocation": 0.0006000000000000001,
+              "allocation": 0.0006,
               "selection": 0.0,
-              "interaction": -0.0,
-              "total": 0.0006000000000000001
+              "interaction": 0.0,
+              "total": 0.0006
             }
           ],
-          "total_allocation": 0.0019999999999999996,
+          "total_allocation": 0.002,
           "total_selection": -0.009,
-          "total_interaction": -0.0009999999999999996,
+          "total_interaction": -0.0009999999999999998,
           "portfolio_return": 0.008,
           "benchmark_return": 0.016,
           "total_excess_return": -0.008
         },
         {
+          "source": {
+            "config": {
+              "start": "2025-03-01",
+              "end": "2025-04-01",
+              "currency": "USD",
+              "basis": {
+                "portfolio_series_id": "PORT",
+                "benchmark_series_id": "BENCH",
+                "return_policy": "total_return",
+                "valuation": "dirty settlement",
+                "fx": "native USD",
+                "fees": "net of fees"
+              }
+            },
+            "sectors": [
+              {
+                "sector": "Tech",
+                "portfolio_weight": "0.4",
+                "benchmark_weight": "0.5",
+                "portfolio_return": -0.03,
+                "benchmark_return": -0.02
+              },
+              {
+                "sector": "Energy",
+                "portfolio_weight": "0.5",
+                "benchmark_weight": "0.4",
+                "portfolio_return": 0.05,
+                "benchmark_return": 0.01
+              },
+              {
+                "sector": "Cash",
+                "portfolio_weight": "0.1",
+                "benchmark_weight": "0.1",
+                "portfolio_return": 0.01,
+                "benchmark_return": 0.01
+              }
+            ]
+          },
           "sectors": [
             {
               "sector": "Tech",
-              "allocation": 0.0014999999999999996,
+              "allocation": 0.0015,
               "selection": -0.004999999999999999,
-              "interaction": 0.0009999999999999996,
-              "total": -0.0025
+              "interaction": 0.0009999999999999998,
+              "total": -0.002499999999999999
             },
             {
               "sector": "Energy",
-              "allocation": 0.0014999999999999996,
+              "allocation": 0.0015,
               "selection": 0.016,
-              "interaction": 0.003999999999999999,
+              "interaction": 0.004,
               "total": 0.021500000000000002
             },
             {
@@ -1257,54 +1444,61 @@
               "total": 0.0
             }
           ],
-          "total_allocation": 0.002999999999999999,
+          "total_allocation": 0.003,
           "total_selection": 0.011000000000000001,
-          "total_interaction": 0.004999999999999999,
+          "total_interaction": 0.005,
           "portfolio_return": 0.014000000000000002,
           "benchmark_return": -0.005,
           "total_excess_return": 0.019000000000000003
         }
       ],
-      "portfolio_return_compounded": 0.10592518400000017,
-      "benchmark_return_compounded": 0.062476919999999936,
+      "portfolio_return_compounded": 0.105925184,
+      "benchmark_return_compounded": 0.06247692,
+      "active_return_compounded": 0.04344826400000001,
       "linked_sectors": [
         {
           "sector": "Tech",
-          "allocation": 0.0049482966390457924,
-          "selection": 0.009578462743438322,
-          "interaction": 0.008140287360013921,
-          "total": 0.022667046742498035
+          "allocation": 0.004948296639045795,
+          "selection": 0.009578462743438314,
+          "interaction": 0.00814028736001392,
+          "total": 0.022667046742498028
         },
         {
           "sector": "Energy",
-          "allocation": 0.0017205008649860245,
-          "selection": 0.00891674775266147,
-          "interaction": 0.005333459724528143,
-          "total": 0.015970708342175635
+          "allocation": 0.0017205008649860249,
+          "selection": 0.008916747752661474,
+          "interaction": 0.005333459724528144,
+          "total": 0.015970708342175642
         },
         {
           "sector": "Cash",
-          "allocation": 0.004810508915326334,
+          "allocation": 0.004810508915326333,
           "selection": 0.0,
           "interaction": 0.0,
-          "total": 0.004810508915326334
+          "total": 0.004810508915326333
         }
       ],
-      "linked_allocation": 0.01147930641935815,
-      "linked_selection": 0.01849521049609979,
+      "linked_allocation": 0.011479306419358152,
+      "linked_selection": 0.018495210496099788,
       "linked_interaction": 0.013473747084542064
     },
     "twrr_linked": [
       {
-        "cumulative": 0.05987000000000009,
+        "start": "2021-01-01",
+        "end": "2023-01-01",
+        "cumulative": 0.05987,
         "annualised": 0.029499878581828787,
         "is_annualised": true,
+        "terminal_loss": false,
         "num_periods": 3
       },
       {
-        "cumulative": 0.05987000000000009,
-        "annualised": 0.05987000000000009,
+        "start": "2023-03-01",
+        "end": "2024-02-29",
+        "cumulative": 0.05987,
+        "annualised": null,
         "is_annualised": false,
+        "terminal_loss": false,
         "num_periods": 3
       }
     ]

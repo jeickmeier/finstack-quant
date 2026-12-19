@@ -18,8 +18,7 @@ use pyo3::types::PyDict;
 #[pyclass(
     name = "ReconciliationReport",
     module = "finstack_quant.portfolio",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub(crate) struct PyReconciliationReport {
@@ -56,8 +55,7 @@ tabular_methods!(
 #[pyclass(
     name = "PortfolioAttribution",
     module = "finstack_quant.portfolio",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub(crate) struct PyPortfolioAttribution {

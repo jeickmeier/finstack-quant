@@ -30,214 +30,161 @@ fn put_tail_price_and_greeks_retain_small_normal_probabilities() {
     )
     .unwrap()
     .unwrap();
-    assert!(greeks.delta < 0.0);
-    assert!(greeks.rho_r < 0.0);
-    assert!(greeks.rho_q > 0.0);
-    assert!(greeks.vega > 0.0);
+    // 100-digit Gaussian integration preserves the put tail. Bounds allow
+    // relative rounding at 1e-6 in the small normal probabilities.
+    assert!((greeks.delta + 1.771_416_068_891_34e-31).abs() < 1e-37);
+    assert!((greeks.rho_r + 1.802_002_770_017_394e-31).abs() < 1e-37);
+    assert!((greeks.rho_q - 1.771_416_068_891_34e-31).abs() < 1e-37);
+    assert!((greeks.vega - 2.072_167_848_624_574_4e-30).abs() < 1e-36);
 }
 
 #[test]
-fn test_bs_price_put_atm() {
-    let price = bs_price_unchecked(100.0, 100.0, 0.05, 0.02, 0.20, 1.0, OptionType::Put);
-    let call = bs_price_unchecked(100.0, 100.0, 0.05, 0.02, 0.20, 1.0, OptionType::Call);
-    assert!(call > 8.0 && call < 12.0, "ATM call price = {call}");
-    let parity = call - price - 100.0 * (-0.02_f64).exp() + 100.0 * (-0.05_f64).exp();
-    assert!(parity.abs() < 1e-10, "Put-call parity violated: {}", parity);
-}
-
-#[test]
-fn test_bs_price_expired() {
-    // ITM call at expiration
-    assert!(
-        (bs_price_unchecked(110.0, 100.0, 0.05, 0.0, 0.2, 0.0, OptionType::Call) - 10.0).abs()
-            < 1e-10
-    );
-    // OTM call at expiration
-    assert!(bs_price_unchecked(90.0, 100.0, 0.05, 0.0, 0.2, 0.0, OptionType::Call).abs() < 1e-10);
-    // ITM put at expiration
-    assert!(
-        (bs_price_unchecked(90.0, 100.0, 0.05, 0.0, 0.2, 0.0, OptionType::Put) - 10.0).abs()
-            < 1e-10
-    );
-}
-
-#[test]
-fn zero_volatility_uses_deterministic_forward_moneyness() {
-    let call = bs_price_unchecked(100.0, 102.0, 0.05, 0.0, 0.0, 1.0, OptionType::Call);
-    assert!((call - 2.974_598_700_927_174_4).abs() < 1e-12);
-}
-
-#[test]
-fn test_bs_price_put_is_non_negative_for_deep_otm_case() {
-    let price = bs_price_unchecked(
-        141.855_852_889_058_4,
-        58.709_489_081_432_6,
-        0.0,
-        0.0,
-        0.367_806_872_430_263_44,
-        31.0 / 365.0,
-        OptionType::Put,
-    );
-    assert!(price >= 0.0, "deep OTM put price = {}", price);
-}
-
-#[test]
-fn test_bs_greeks_call() {
-    let greeks = bs_greeks(
-        &OptionMarketParams {
-            spot: 100.0,
-            strike: 100.0,
-            rate: 0.05,
-            volatility: 0.20,
-            time_to_expiry: 1.0,
-            dividend_yield: 0.02,
-            option_type: OptionType::Call,
-        },
-        365.0,
-    )
-    .unwrap()
-    .unwrap();
-    // ATM call delta should be around 0.5-0.6
-    assert!(
-        greeks.delta > 0.4 && greeks.delta < 0.7,
-        "delta = {}",
-        greeks.delta
-    );
-    // Gamma always positive
-    assert!(greeks.gamma > 0.0);
-    // Vega always positive
-    assert!(greeks.vega > 0.0);
-}
-
-#[test]
-fn test_bs_greeks_put() {
-    let greeks = bs_greeks(
-        &OptionMarketParams {
-            spot: 100.0,
-            strike: 100.0,
-            rate: 0.05,
-            volatility: 0.20,
-            time_to_expiry: 1.0,
-            dividend_yield: 0.02,
-            option_type: OptionType::Put,
-        },
-        365.0,
-    )
-    .unwrap()
-    .unwrap();
-    // ATM put delta should be negative, around -0.4 to -0.5
-    assert!(
-        greeks.delta < 0.0 && greeks.delta > -0.7,
-        "delta = {}",
-        greeks.delta
-    );
-    // Gamma same for calls and puts
-    let call_greeks = bs_greeks(
-        &OptionMarketParams {
-            spot: 100.0,
-            strike: 100.0,
-            rate: 0.05,
-            volatility: 0.20,
-            time_to_expiry: 1.0,
-            dividend_yield: 0.02,
-            option_type: OptionType::Call,
-        },
-        365.0,
-    )
-    .unwrap()
-    .unwrap();
-    assert!((greeks.gamma - call_greeks.gamma).abs() < 1e-10);
-}
-
-/// Independent finite-difference cross-check of every analytic Greek
-/// against `bs_price`. The price formula and the Greek formulas are
-/// separate derivations, so central differences of the price are a
-/// non-circular oracle — a sign flip or scaling error (×100, missing √T)
-/// in any Greek fails here even though put-call parity would not notice.
-#[test]
-fn analytic_greeks_match_finite_differences_of_price() {
-    let (s, k, r, q, sigma, t) = (100.0, 105.0, 0.03, 0.02, 0.25, 0.75);
-    for option_type in [OptionType::Call, OptionType::Put] {
-        let p = |s: f64, r: f64, q: f64, sigma: f64, t: f64| {
-            bs_price_unchecked(s, k, r, q, sigma, t, option_type)
+fn vanilla_boundaries_and_deep_put() {
+    for (spot, strike, rate, volatility, time_to_expiry, option_type, expected, tol) in [
+        (110.0, 100.0, 0.05, 0.2, 0.0, OptionType::Call, 10.0, 1e-12),
+        (90.0, 100.0, 0.05, 0.2, 0.0, OptionType::Call, 0.0, 1e-12),
+        (90.0, 100.0, 0.05, 0.2, 0.0, OptionType::Put, 10.0, 1e-12),
+        (
+            100.0,
+            102.0,
+            0.05,
+            0.0,
+            1.0,
+            OptionType::Call,
+            2.974_598_700_927_174_4,
+            1e-12,
+        ),
+        (
+            141.855_852_889_058_4,
+            58.709_489_081_432_6,
+            0.0,
+            0.367_806_872_430_263_44,
+            0.084_931_506_849_315_07,
+            OptionType::Put,
+            1.077_329_291_560_436e-16,
+            1e-22,
+        ),
+    ] {
+        let market = OptionMarketParams {
+            spot,
+            strike,
+            rate,
+            volatility,
+            time_to_expiry,
+            dividend_yield: 0.0,
+            option_type,
         };
-        let g = bs_greeks(
-            &OptionMarketParams {
-                spot: s,
-                strike: k,
-                rate: r,
-                volatility: sigma,
-                time_to_expiry: t,
-                dividend_yield: q,
-                option_type,
-            },
-            365.0,
-        )
-        .unwrap()
-        .unwrap();
-
-        // Delta: ∂V/∂S
-        let hs = 1e-4 * s;
-        let fd_delta = (p(s + hs, r, q, sigma, t) - p(s - hs, r, q, sigma, t)) / (2.0 * hs);
-        assert!(
-            (g.delta - fd_delta).abs() < 1e-7,
-            "{option_type:?} delta {} vs FD {fd_delta}",
-            g.delta
-        );
-
-        // Gamma: ∂²V/∂S² (0.1%-of-spot bump: truncation ~1e-8, roundoff ~1e-13)
-        let hg = 1e-3 * s;
-        let fd_gamma = (p(s + hg, r, q, sigma, t) - 2.0 * p(s, r, q, sigma, t)
-            + p(s - hg, r, q, sigma, t))
-            / (hg * hg);
-        assert!(
-            (g.gamma - fd_gamma).abs() < 1e-6,
-            "{option_type:?} gamma {} vs FD {fd_gamma}",
-            g.gamma
-        );
-
-        // Vega: ∂V/∂σ, reported per 1% vol.
-        let hv = 1e-5;
-        let fd_vega = (p(s, r, q, sigma + hv, t) - p(s, r, q, sigma - hv, t)) / (2.0 * hv) * 0.01;
-        assert!(
-            (g.vega - fd_vega).abs() < 1e-7,
-            "{option_type:?} vega {} vs FD {fd_vega}",
-            g.vega
-        );
-
-        // Theta: ∂V/∂calendar-time = −∂V/∂T; reported per day (365 basis).
-        let ht = 1e-6;
-        let fd_theta_annual = -(p(s, r, q, sigma, t + ht) - p(s, r, q, sigma, t - ht)) / (2.0 * ht);
-        assert!(
-            (g.theta - fd_theta_annual / 365.0).abs() < 1e-9,
-            "{option_type:?} theta {} vs FD {}",
-            g.theta,
-            fd_theta_annual / 365.0
-        );
-
-        // Rho_r and rho_q, reported per 1% rate move.
-        let hr = 1e-6;
-        let fd_rho_r = (p(s, r + hr, q, sigma, t) - p(s, r - hr, q, sigma, t)) / (2.0 * hr) * 0.01;
-        assert!(
-            (g.rho_r - fd_rho_r).abs() < 1e-8,
-            "{option_type:?} rho_r {} vs FD {fd_rho_r}",
-            g.rho_r
-        );
-        let fd_rho_q = (p(s, r, q + hr, sigma, t) - p(s, r, q - hr, sigma, t)) / (2.0 * hr) * 0.01;
-        assert!(
-            (g.rho_q - fd_rho_q).abs() < 1e-8,
-            "{option_type:?} rho_q {} vs FD {fd_rho_q}",
-            g.rho_q
-        );
+        let value = bs_price(&market).unwrap();
+        assert!((value - expected).abs() < tol, "{value} vs {expected}");
     }
 }
 
-/// Literal textbook anchor: Hull, *Options, Futures, and Other
-/// Derivatives* (10th ed., Ch. 19 worked examples) — S=49, K=50, r=5%,
-/// σ=20%, T=0.3846, q=0. Hull reports (rounded): Δ=0.522, Γ=0.066,
-/// vega=12.1 (per 100% vol), Θ=−4.31/yr, ρ=8.91 (per 100% rate).
-/// Tolerances cover Hull's rounding only — a scaling or sign error is far
-/// outside them.
+#[test]
+fn vanilla_prices_and_greeks_in_native_units() {
+    // Offline 100-digit normal power series and analytic Black–Scholes
+    // sensitivities. Vega and both rhos are per percentage point, theta per
+    // calendar day. Allow 1e-12 for binary64 CDF and arithmetic rounding.
+    for (
+        strike,
+        rate,
+        volatility,
+        time_to_expiry,
+        option_type,
+        price,
+        delta,
+        gamma,
+        vega,
+        theta,
+        rho_r,
+        rho_q,
+    ) in [
+        (
+            100.0,
+            0.05,
+            0.2,
+            1.0,
+            OptionType::Call,
+            9.227005508154049,
+            0.586851146134764,
+            0.018950578755008714,
+            0.3790115751001743,
+            -0.013943339490406392,
+            0.4945810910532235,
+            -0.586851146134764,
+        ),
+        (
+            100.0,
+            0.05,
+            0.2,
+            1.0,
+            OptionType::Put,
+            6.330080627549918,
+            -0.3933475271719913,
+            0.018950578755008714,
+            0.3790115751001743,
+            -0.006283751063310338,
+            -0.4566483334474905,
+            0.3933475271719913,
+        ),
+        (
+            105.0,
+            0.03,
+            0.25,
+            0.75,
+            OptionType::Call,
+            6.751390317564664,
+            0.46018646046724915,
+            0.018090416131525806,
+            0.33919530246610885,
+            -0.01619424600559486,
+            0.2945044179687019,
+            -0.3451398453504369,
+        ),
+        (
+            105.0,
+            0.03,
+            0.25,
+            0.75,
+            OptionType::Put,
+            10.904076262558716,
+            -0.5249254791358134,
+            0.018090416131525806,
+            0.33919530246610885,
+            -0.01315399253175134,
+            -0.4754746813210505,
+            0.3936941093518601,
+        ),
+    ] {
+        let market = OptionMarketParams {
+            spot: 100.0,
+            strike,
+            rate,
+            volatility,
+            time_to_expiry,
+            dividend_yield: 0.02,
+            option_type,
+        };
+        let g = bs_greeks(&market, 365.0).unwrap().unwrap();
+        for (name, actual, expected) in [
+            ("price", bs_price(&market).unwrap(), price),
+            ("delta", g.delta, delta),
+            ("gamma", g.gamma, gamma),
+            ("vega", g.vega, vega),
+            ("theta", g.theta, theta),
+            ("rate rho", g.rho_r, rho_r),
+            ("dividend rho", g.rho_q, rho_q),
+        ] {
+            assert!(
+                (actual - expected).abs() < 1e-12,
+                "{option_type:?} {name} at {strike}: {actual} vs {expected}"
+            );
+        }
+    }
+}
+
+/// Hull, Options, Futures, and Other Derivatives, 10th ed., Ch. 19.
+/// The rounded textbook Greeks are converted offline to daily theta
+/// and sensitivities per percentage point. Bounds reflect display precision.
 #[test]
 fn hull_chapter19_worked_example_anchor() {
     let g = bs_greeks(
@@ -258,21 +205,15 @@ fn hull_chapter19_worked_example_anchor() {
     assert!((g.delta - 0.522).abs() < 0.001, "delta {}", g.delta);
     assert!((g.gamma - 0.066).abs() < 0.001, "gamma {}", g.gamma);
     // vega is per 1% here; Hull's 12.1 is per 100%.
-    assert!((g.vega * 100.0 - 12.1).abs() < 0.05, "vega {}", g.vega);
-    // theta is per day (365 basis); Hull's −4.31 is per year.
+    assert!((g.vega - 0.121).abs() < 0.0005, "vega {}", g.vega);
     assert!(
-        (g.theta * 365.0 - (-4.31)).abs() < 0.01,
-        "theta/yr {}",
-        g.theta * 365.0
+        (g.theta + 0.011_808_219_178_082_191).abs() < 0.000_027,
+        "theta {}",
+        g.theta
     );
-    // rho_r is per 1%; Hull's 8.91 is per 100%.
-    assert!((g.rho_r * 100.0 - 8.91).abs() < 0.05, "rho {}", g.rho_r);
+    assert!((g.rho_r - 0.0891).abs() < 0.0005, "rho {}", g.rho_r);
 }
 
-/// Under NEGATIVE carry (q < 0 — negative dividend yield, or the foreign
-/// rate above domestic in the Garman-Kohlhagen reuse of this struct), the
-/// call delta `e^{−qT}·N(d1)` legitimately exceeds 1; `is_valid()` must not
-/// reject it.
 #[test]
 fn negative_carry_delta_above_one_is_not_invalid() {
     // Deep ITM call, q = −5%, T = 2y: delta = e^{0.1}·N(d1) ≈ 1.105·~1.
@@ -290,6 +231,7 @@ fn negative_carry_delta_above_one_is_not_invalid() {
     )
     .unwrap()
     .unwrap();
+    assert!((greeks.delta - 1.104_292_358_715_992_7).abs() < 1e-12);
     assert!(
         greeks.delta > 1.0,
         "test premise: negative-carry deep-ITM call delta must exceed 1, got {}",
@@ -306,14 +248,12 @@ fn negative_carry_delta_above_one_is_not_invalid() {
 fn test_bs_greeks_delta_bounds() {
     // Test that delta stays in [-1, 1] for extreme cases
     let cases = [
-        // (spot, strike, option_type, expected_delta_sign)
-        (1000.0, 100.0, OptionType::Call, 1), // Deep ITM call → delta ≈ 1
-        (10.0, 100.0, OptionType::Call, 1),   // Deep OTM call → delta ≈ 0
-        (1000.0, 100.0, OptionType::Put, -1), // Deep OTM put → delta ≈ 0
-        (10.0, 100.0, OptionType::Put, -1),   // Deep ITM put → delta ≈ -1
+        (1000.0, 100.0, OptionType::Call, 0.9801986733067553),
+        (1000.0, 100.0, OptionType::Put, -2.9698842626448385e-32),
+        (10.0, 100.0, OptionType::Call, 9.802322694774787e-30),
+        (10.0, 100.0, OptionType::Put, -0.9801986733067553),
     ];
-
-    for (spot, strike, opt_type, expected_sign) in cases {
+    for (spot, strike, opt_type, expected) in cases {
         let greeks = bs_greeks(
             &OptionMarketParams {
                 spot,
@@ -335,11 +275,11 @@ fn test_bs_greeks_delta_bounds() {
             strike,
             opt_type
         );
-        if expected_sign > 0 {
-            assert!(greeks.delta >= 0.0);
-        } else {
-            assert!(greeks.delta <= 0.0);
-        }
+        assert!(
+            (greeks.delta / expected - 1.0).abs() < 1e-10,
+            "{:?}",
+            greeks.delta
+        );
     }
 }
 

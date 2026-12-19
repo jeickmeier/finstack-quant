@@ -671,6 +671,13 @@ impl BootstrapTarget for HazardCurveTarget {
         }
         Ok(())
     }
+
+    fn knot_bounds(&self, _quote: &Self::Quote, _time: f64) -> (Option<f64>, Option<f64>) {
+        (
+            Some(self.config.hazard_curve.hazard_hard_min),
+            Some(self.config.hazard_curve.hazard_hard_max),
+        )
+    }
 }
 
 impl GlobalSolveTarget for HazardCurveTarget {
@@ -856,7 +863,16 @@ mod tests {
         let bumped = crate::recalibration::CachedRecalibrationProvider::default()
             .rebuild_hazard_curve(&request)
             .expect("accepted par spread shock");
-        assert!(bumped.sp(5.0).expect("bumped survival") < hazard.sp(5.0).expect("base survival"));
+        // Independently integrate discounted default density and accrued
+        // coupon over each ACT/360 day with four-point Gauss-Legendre,
+        // NYSE quarterly rolls and 60% LGD. Invert 100bp and 101bp.
+        for (curve, expected) in [
+            (hazard.as_ref(), 0.920337521891567),
+            (bumped.as_ref(), 0.9195738033859153),
+        ] {
+            let actual = curve.sp(5.).expect("5Y survival");
+            assert!((actual - expected).abs() < 1e-8, "{actual} vs {expected}");
+        }
     }
 
     #[test]
@@ -925,7 +941,7 @@ mod tests {
         let grid = hazard_scan_grid(hcfg, guess);
 
         // Upper edge of the primary +2-decade window.
-        let primary_upper = 10f64.powf(guess.log10() + 2.0);
+        let primary_upper = 2.0;
         assert!(
             primary_upper < max_h,
             "test fixture invalid: primary window must not already reach hazard_max \

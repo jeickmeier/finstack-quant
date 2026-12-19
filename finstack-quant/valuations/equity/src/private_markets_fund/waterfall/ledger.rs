@@ -114,6 +114,24 @@ pub struct AllocationLedger {
 }
 
 impl AllocationLedger {
+    /// Realized LP distributions in fund currency through the valuation date.
+    pub(in crate::private_markets_fund) fn realized_lp_to_date(&self, as_of: Date) -> f64 {
+        self.rows
+            .iter()
+            .filter(|row| row.date <= as_of)
+            .map(|row| row.to_lp.amount())
+            .sum()
+    }
+
+    /// GP carry paid in fund currency through the valuation date, net of clawbacks.
+    pub(in crate::private_markets_fund) fn realized_gp_to_date(&self, as_of: Date) -> f64 {
+        self.rows
+            .iter()
+            .filter(|row| row.date <= as_of)
+            .map(|row| row.to_gp.amount())
+            .sum()
+    }
+
     /// Extract LP-only cashflows for NPV calculation.
     pub fn lp_cashflows(&self) -> finstack_quant_core::Result<Vec<(Date, Money)>> {
         let mut by_date: IndexMap<Date, f64> = IndexMap::new();

@@ -186,8 +186,8 @@ def predict_mixed(spec: PredictMixedSpec) -> PredictMixedFit:
     >>> import json
     >>> from finstack_quant import econ
     >>> spec = json.loads(econ.schema.get("predict_mixed_spec.schema.json"))["examples"][0]
-    >>> round(econ.predict_mixed(spec)["mean"], 4)
-    2.25
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(econ.predict_mixed(spec)["mean"], 2.25, atol=1e-10, rtol=0)
     >>> spec["issuer"] = "new"
     >>> econ.predict_mixed(spec)["offset"] is None
     True

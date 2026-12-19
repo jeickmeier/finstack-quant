@@ -14,7 +14,6 @@ use finstack_quant_core::types::{CurveId, InstrumentId, PriceId};
 use finstack_quant_models::types::{ExerciseStyle, OptionType};
 use finstack_quant_valuations::instruments::SettlementType;
 use finstack_quant_valuations::instruments::equity::equity_option::EquityOption;
-use finstack_quant_valuations::instruments::pricing_overrides::MetricPricingOverrides;
 use time::{Duration, Month};
 
 /// Valuation date for the fixed 365-day ACT/365F contract.
@@ -22,7 +21,7 @@ pub fn as_of() -> Date {
     Date::from_calendar_date(2025, Month::January, 1).expect("valid CCM date")
 }
 
-/// Construct a surface-backed European call with explicit FD bump conventions.
+/// Construct a surface-backed European call using the standard risk configuration.
 pub fn option() -> EquityOption {
     EquityOption::builder()
         .id(InstrumentId::new("CCM-CONTEXT-CALL"))
@@ -39,12 +38,6 @@ pub fn option() -> EquityOption {
         .spot_id("SPX-SPOT".into())
         .vol_surface_id(CurveId::new("CCM-EQ-VOL"))
         .div_yield_id_opt(Some(PriceId::new("CCM-DIV")))
-        .metric_pricing_overrides(
-            MetricPricingOverrides::default()
-                .with_spot_bump_decimal(0.01)
-                .with_vol_bump_decimal(0.01)
-                .with_rate_bump_bp(1.0),
-        )
         .attributes(Default::default())
         .build()
         .expect("valid CCM surface-backed call")
@@ -57,21 +50,18 @@ pub fn option() -> EquityOption {
 /// * `unrelated_curves` - Number of unused discount curves; the total is one
 ///   larger because the option reads `CCM-USD-OIS`. Target-store sizes stay fixed.
 pub fn market(unrelated_curves: usize) -> MarketContext {
-    let knots: Vec<_> = (0..40)
-        .map(|i| {
-            let time = i as f64 * 0.5;
-            (time, (-0.05 * time).exp())
-        })
-        .collect();
+    let points: Vec<_> = (0..40).map(|i| (f64::from(i) * 0.5, 0.05)).collect();
     let make_curve = |id: String| {
-        DiscountCurve::builder(id)
-            .base_date(as_of())
-            .knots(knots.clone())
-            .interp(InterpStyle::LogLinear)
-            .day_count(finstack_quant_core::dates::DayCount::Act365F)
-            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-            .build()
-            .expect("valid CCM curve")
+        DiscountCurve::from_zero_rates(
+            id,
+            as_of(),
+            &points,
+            finstack_quant_core::math::Compounding::Continuous,
+            DayCount::Act365F,
+            InterpStyle::LogLinear,
+            finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+        )
+        .expect("valid CCM curve")
     };
     let mut market = MarketContext::new()
         .insert(make_curve("CCM-USD-OIS".into()))
@@ -112,23 +102,8 @@ pub fn market(unrelated_curves: usize) -> MarketContext {
     market
 }
 
-/// Independent closed-form endpoint value for the fixed one-year contract.
-///
-/// # Arguments
-///
-/// * `spot` - Positive spot in USD per share at the FD endpoint.
-/// * `volatility` - Annualized lognormal decimal volatility at the FD endpoint.
-pub fn reference_price(spot: f64, volatility: f64) -> f64 {
-    finstack_quant_models::closed_form::bs_price(
-        &finstack_quant_models::types::OptionMarketParams {
-            spot,
-            strike: 100.0,
-            rate: 0.05,
-            dividend_yield: 0.02,
-            volatility,
-            time_to_expiry: 1.0,
-            option_type: OptionType::Call,
-        },
-    )
-    .expect("valid analytic CCM endpoint")
-}
+/// Fixed (delta, vanna) in USD per spot unit and per spot unit per vol point.
+/// Offline Black–Scholes finite differences use spot 99/101, volatility
+/// 19/20/21%, 5%/2% continuous carry and one year. QuantLib 1.43 agrees to
+/// 14 decimal places with the original four-corner Vanna reference.
+pub const REFERENCE_GREEKS: (f64, f64) = (0.586_780_115_041_140_2, -0.000_948_656_513_001_466_8);

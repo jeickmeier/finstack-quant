@@ -3,16 +3,14 @@ use crate::api::schema::{SurfaceExtrapolationPolicy, SwaptionVolConvention, Swap
 use crate::config::CalibrationConfig;
 use crate::quotes::{MarketQuote, QuoteId, VolQuote};
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{
-    BusinessDayConvention, Date, DateExt, DayCount, DayCountContext, StubKind,
-};
+use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::surfaces::VolQuoteType;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::types::CurveId;
 use finstack_quant_models::volatility::sabr::SabrParameters;
 use finstack_quant_valuations_core::market::conventions::ids::SwaptionConventionId;
-use finstack_quant_valuations_rates::swaption::contractual_swap_tenor_years;
+
 use std::collections::BTreeMap;
 use time::Month;
 
@@ -27,7 +25,7 @@ fn published_cube_fit_rejects_discarded_interior_smile() {
     let discount = DiscountCurve::builder("USD-OIS")
         .base_date(base)
         .day_count(DayCount::Act365F)
-        .knots([(0.0, 1.0), (30.0, (-0.03_f64 * 30.0).exp())])
+        .knots([(0.0, 1.0), (30.0, 0.40656965974059917)])
         .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
@@ -40,14 +38,17 @@ fn published_cube_fit_rejects_discarded_interior_smile() {
     p.sabr_beta = 0.0;
     p.target_expiries = vec![1.0];
     p.target_tenors = vec![1.0, 5.0];
-    p.vol_tolerance = Some(1e-5);
     let mut quotes = Vec::new();
-    for (tenor, vol) in [(1, 0.005), (3, 0.04), (5, 0.02)] {
+    for (tenor, maturity, vol) in [
+        (1, date(2027, Month::January, 5), 0.005),
+        (3, date(2029, Month::January, 5), 0.04),
+        (5, date(2031, Month::January, 5), 0.02),
+    ] {
         for strike in [0.02, 0.025, 0.03, 0.035, 0.04] {
             quotes.push(MarketQuote::Vol(VolQuote::SwaptionVol {
                 id: QuoteId::new(format!("tenor-{tenor}-strike-{strike}")),
                 expiry,
-                maturity: date(2026 + tenor, Month::January, 5),
+                maturity,
                 strike,
                 vol,
                 quote_type: VolQuoteType::Normal,
@@ -69,7 +70,21 @@ fn published_cube_fit_rejects_discarded_interior_smile() {
     assert!(!report.success);
     assert!((report.max_residual - 0.0275).abs() < 1e-7);
     assert_eq!(report.residuals.len(), quotes.len());
-    assert!((report.residuals["tenor-3-strike-0.03"] - (fitted - 0.04)).abs() < 1e-12);
+    // The omitted 3Y smile is midway between 50 and 200 normal bp.
+    // The published 125 bp is 275 bp below the 400 bp input.
+    // An exactly flat normal smile requires nu = 0. The production
+    // ATM-pinned fit bounds nu below at 0.001, so apply the same 0.001
+    // normal bp fitting allowance as for the cube and maximum error.
+    assert_eq!(report.success_tolerance, Some(0.0015));
+    for strike in ["0.02", "0.025", "0.03", "0.035", "0.04"] {
+        let residual = report.residuals[&format!("tenor-3-strike-{strike}")];
+        assert!((residual + 0.0275).abs() < 1e-7);
+    }
+    // Separately verify that reporting retains the exact signed worst quote.
+    let worst = report.worst_quote_id.as_ref().expect("worst quote");
+    assert!(worst.starts_with("tenor-3-strike-"));
+    assert_eq!(report.worst_quote_residual, Some(report.residuals[worst]));
+    assert_eq!(report.max_residual, report.residuals[worst].abs());
 }
 
 #[test]
@@ -136,23 +151,34 @@ fn date_offset_rejects_invalid_swaption_horizon() {
     }
 }
 
-fn settled_swap_dates(
-    params: &SwaptionVolParams,
-    expiry_years: f64,
-    tenor_years: f64,
-) -> (Date, Date, Date) {
-    let conventions = default_leg_conventions(params).expect("leg conventions");
-    let expiry = params
-        .base_date
-        .add_months((expiry_years * 12.0).round() as i32)
-        .expect("valid date shift");
-    let start = adjusted_swap_start(expiry, &conventions).expect("adjusted start");
-    let maturity = start
-        .add_months((tenor_years * 12.0).round() as i32)
-        .expect("valid date shift");
-    (expiry, start, maturity)
-}
-
+// Jan 2 2025 expiry, T+2 USD settlement Jan 6, Jan 6 2030 maturity.
+// USD-Annual quote, ACT/365F fixed vs annual SOFR, NYSE rolls, T+2
+// payments. Discount factors 0.2^(t/30). Black rows from QuantLib
+// sabrVolatility(alpha=.02,beta=.5,nu=.3,rho=-.2), shift 0 or 2%.
+// Normal row from beta-zero Hagan z/x(z), alpha=.005, nu=.6, rho=-.2.
+const EXPIRY: f64 = 1.0027397260273974;
+const FORWARD: f64 = 0.055114667869424656;
+const NORMAL: [(f64, f64); 5] = [
+    (0.045114667869424654, 0.006481314430392279),
+    (0.05011466786942466, 0.005683543279644616),
+    (0.055114667869424656, 0.0051413863013698635),
+    (0.060114667869424654, 0.005137830197873415),
+    (0.06511466786942466, 0.005615869788898464),
+];
+const BLACK: [(f64, f64); 5] = [
+    (0.045114667869424654, 0.10111379068651637),
+    (0.05011466786942466, 0.09199462439642818),
+    (0.055114667869424656, 0.08574564889892893),
+    (0.060114667869424654, 0.08262890809626011),
+    (0.06511466786942466, 0.08226020561341645),
+];
+const SHIFTED: [(f64, f64); 5] = [
+    (0.045114667869424654, 0.08355013026620242),
+    (0.05011466786942466, 0.07763658356998969),
+    (0.055114667869424656, 0.0734537967686431),
+    (0.060114667869424654, 0.07119270181053439),
+    (0.06511466786942466, 0.07072057069720794),
+];
 #[test]
 fn adjusted_swap_start_applies_settlement_and_business_day_conventions() {
     let base_date = date(2024, Month::January, 2);
@@ -226,42 +252,16 @@ fn calibrate_normal_decimal_quotes_preserves_atm_vol_in_model_units() {
         .insert(disc)
         .expect("insert market curve");
 
-    let expiry_years: f64 = 1.0;
-    let tenor_years: f64 = 5.0;
     let mut p = params(base_date);
     p.vol_convention = SwaptionVolConvention::Normal;
     p.sabr_beta = 0.0;
-    p.vol_tolerance = Some(0.0020);
-    let (expiry_date, swap_start, maturity_date) =
-        settled_swap_dates(&p, expiry_years, tenor_years);
-    let t_exp = DayCount::Act365F
-        .year_fraction(base_date, expiry_date, DayCountContext::default())
-        .expect("t_exp");
-    let t_ten = contractual_swap_tenor_years(swap_start, maturity_date).expect("contractual tenor");
-
-    p.target_expiries = vec![t_exp];
-    p.target_tenors = vec![t_ten];
-
-    let leg = default_leg_conventions(&p).expect("leg conventions");
-    let fwd = calculate_forward_swap_rate_years(&p, expiry_years, tenor_years, &leg, &ctx)
-        .expect("forward");
-
-    let true_alpha = 0.0050;
-    let sabr_true = SabrParameters {
-        alpha: true_alpha,
-        beta: 0.0,
-        nu: 0.60,
-        rho: -0.20,
-        shift: None,
-    };
-
-    let strikes = vec![fwd - 0.005, fwd, fwd + 0.005, fwd + 0.010, fwd - 0.010];
-
+    let expiry_date = time::macros::date!(2025 - 01 - 02);
+    let maturity_date = time::macros::date!(2030 - 01 - 06);
+    p.target_expiries = vec![EXPIRY];
+    p.target_tenors = vec![5.0];
+    let panel = NORMAL;
     let mut quotes = Vec::new();
-    for &k in &strikes {
-        let vol_dec = sabr_true
-            .implied_vol(fwd, k, t_exp, VolQuoteType::Normal)
-            .expect("true vol");
+    for (k, vol_dec) in panel {
         quotes.push(MarketQuote::Vol(VolQuote::SwaptionVol {
             id: QuoteId::new(format!("USD-SWPTN-VOL-1Yx5Y-{k}")),
             expiry: expiry_date,
@@ -289,7 +289,28 @@ fn calibrate_normal_decimal_quotes_preserves_atm_vol_in_model_units() {
 
     // VolCube stores SABR params; verify calibrated alpha matches ground truth.
     // For beta=0 (normal SABR), alpha IS the ATM normal vol.
+    assert!(report.success, "{report:?}");
+    assert!(
+        (cube.forwards()[0] - FORWARD).abs() < 1e-12,
+        "{:?}",
+        cube.forwards()
+    );
+    for (k, expected) in panel {
+        let vol = finstack_quant_models::volatility::get_cube_vol(
+            &cube,
+            EXPIRY,
+            5.,
+            k,
+            finstack_quant_models::volatility::VolatilityConvention::Normal,
+        )
+        .expect("normal");
+        assert!((vol - expected).abs() < 1e-6);
+    }
+    let true_alpha = 0.005;
     let calibrated = cube.params_at(0, 0).expect("node (0, 0)");
+    assert!((calibrated.beta()).abs() < 1e-12);
+    assert!((calibrated.nu() - 0.6).abs() < 0.001);
+    assert!((calibrated.rho() + 0.2).abs() < 0.001);
     assert!(
         (calibrated.alpha() - true_alpha).abs() <= 0.0005,
         "alpha mismatch: calibrated={} true={}",
@@ -322,8 +343,6 @@ fn calibrate_black_quotes_with_shift(shift: Option<f64>) {
         .insert(disc)
         .expect("insert market curve");
 
-    let expiry_years: f64 = 1.0;
-    let tenor_years: f64 = 5.0;
     let mut p = params(base_date);
     p.vol_convention = match shift {
         Some(shift) => SwaptionVolConvention::ShiftedLognormal { shift },
@@ -335,78 +354,50 @@ fn calibrate_black_quotes_with_shift(shift: Option<f64>) {
         VolQuoteType::BlackLognormal
     };
     p.sabr_beta = 0.5;
-    p.vol_tolerance = Some(0.0020);
-    let (expiry_date, swap_start, maturity_date) =
-        settled_swap_dates(&p, expiry_years, tenor_years);
-    let t_exp = DayCount::Act365F
-        .year_fraction(base_date, expiry_date, DayCountContext::default())
-        .expect("t_exp");
-    let t_ten = contractual_swap_tenor_years(swap_start, maturity_date).expect("contractual tenor");
-
-    p.target_expiries = vec![t_exp];
-    p.target_tenors = vec![t_ten];
-
-    let leg = default_leg_conventions(&p).expect("leg conventions");
-    let fwd = calculate_forward_swap_rate_years(&p, expiry_years, tenor_years, &leg, &ctx)
-        .expect("forward");
-
-    let sabr_true = SabrParameters {
-        alpha: 0.020,
-        beta: p.sabr_beta,
-        nu: 0.30,
-        rho: -0.20,
-        shift,
-    };
-
-    let strikes = vec![fwd - 0.010, fwd - 0.005, fwd, fwd + 0.005, fwd + 0.010];
-
+    let expiry_date = time::macros::date!(2025 - 01 - 02);
+    let maturity_date = time::macros::date!(2030 - 01 - 06);
+    p.target_expiries = vec![EXPIRY];
+    p.target_tenors = vec![5.0];
+    let panel = if shift.is_some() { SHIFTED } else { BLACK };
     let mut quotes = Vec::new();
-    for &k in &strikes {
-        let vol_dec = sabr_true
-            .implied_vol(fwd, k, t_exp, quote_type)
-            .expect("true vol");
+    for (k, vol_dec) in panel {
         quotes.push(MarketQuote::Vol(VolQuote::SwaptionVol {
             id: QuoteId::new(format!("USD-SWPTN-VOL-LN-1Yx5Y-{k}")),
             expiry: expiry_date,
             maturity: maturity_date,
             strike: k,
             vol: vol_dec,
-            quote_type: if shift.is_some() {
-                VolQuoteType::ShiftedBlackLognormal
-            } else {
-                VolQuoteType::BlackLognormal
-            },
+            quote_type,
             convention: SwaptionConventionId::new("USD-Annual"),
         }));
     }
 
     let config = CalibrationConfig {
-        solver: crate::solver::SolverConfig::default().with_max_iterations(500),
         ..CalibrationConfig::default()
     };
-    let (cube, _report) = solve(&p, &quotes, &ctx, &config).expect("solve");
-
-    let fitted_atm = finstack_quant_models::volatility::get_cube_vol(
-        &cube,
-        t_exp,
-        t_ten,
-        fwd,
-        finstack_quant_models::volatility::VolatilityConvention::Lognormal,
-    )
-    .expect("cube vol");
-    let true_atm = sabr_true
-        .implied_vol(fwd, fwd, t_exp, quote_type)
-        .expect("true atm");
-
-    assert!(
-        (fitted_atm - true_atm).abs() <= 0.0005,
-        "atm mismatch: fitted={} true={}",
-        fitted_atm,
-        true_atm
-    );
+    let (cube, report) = solve(&p, &quotes, &ctx, &config).expect("solve");
+    assert!(report.success, "{report:?}");
+    assert!((cube.forwards()[0] - FORWARD).abs() < 1e-12);
+    let calibrated = cube.params_at(0, 0).expect("calibrated SABR");
+    assert!((calibrated.alpha() - 0.02).abs() < 1e-5);
+    assert!((calibrated.beta() - 0.5).abs() < 1e-12);
+    assert!((calibrated.nu() - 0.3).abs() < 0.001);
+    assert!((calibrated.rho() + 0.2).abs() < 0.001);
+    for (k, expected) in panel {
+        let vol = finstack_quant_models::volatility::get_cube_vol(
+            &cube,
+            EXPIRY,
+            5.,
+            k,
+            finstack_quant_models::volatility::VolatilityConvention::Lognormal,
+        )
+        .expect("Black");
+        assert!((vol - expected).abs() < 1e-6, "{k}: {vol} vs {expected}");
+    }
+    let strikes = panel.map(|(strike, _)| strike);
     let surface = finstack_quant_models::volatility::materialize_cube_tenor_slice(
         &cube,
-        t_ten,
+        5.,
         &strikes,
         finstack_quant_models::volatility::VolatilityConvention::Lognormal,
         finstack_quant_core::market_data::surfaces::VolInterpolationMode::Vol,
@@ -449,54 +440,15 @@ fn item3_failed_sabr_bucket_fails_surface_report() {
         .expect("insert market curve");
 
     // --- Good bucket: 1Y x 5Y, five strikes. ---
-    let good_expiry_years = 1.0_f64;
-    let tenor_years = 5.0_f64;
     let mut p = params(base_date);
-    p.vol_convention = SwaptionVolConvention::Lognormal;
-    p.sabr_beta = 0.5;
-    p.vol_tolerance = Some(0.0020);
-    let (good_expiry_date, good_swap_start, good_maturity_date) =
-        settled_swap_dates(&p, good_expiry_years, tenor_years);
-    let good_t_exp = DayCount::Act365F
-        .year_fraction(base_date, good_expiry_date, DayCountContext::default())
-        .expect("t_exp");
-    let good_t_ten = contractual_swap_tenor_years(good_swap_start, good_maturity_date)
-        .expect("contractual tenor");
-
-    // Materialize both quote expiries. Extending the good slice into the
-    // failed bucket permits strict replay while preserving the fit failure.
-    let (bad_expiry_date, _, bad_maturity_date) = settled_swap_dates(&p, 2.0, tenor_years);
-    let bad_t_exp = DayCount::Act365F
-        .year_fraction(base_date, bad_expiry_date, DayCountContext::default())
-        .expect("bad bucket expiry");
-    p.sabr_extrapolation = SurfaceExtrapolationPolicy::Clamp;
-    p.allow_sabr_missing_bucket_fallback = true;
-    p.target_expiries = vec![good_t_exp, bad_t_exp];
-    p.target_tenors = vec![good_t_ten];
-
-    let leg = default_leg_conventions(&p).expect("leg conventions");
-    let good_fwd =
-        calculate_forward_swap_rate_years(&p, good_expiry_years, tenor_years, &leg, &ctx)
-            .expect("forward");
-    let sabr_true = SabrParameters {
-        alpha: 0.020,
-        beta: p.sabr_beta,
-        nu: 0.30,
-        rho: -0.20,
-        shift: None,
-    };
-
+    let good_expiry_date = time::macros::date!(2025 - 01 - 02);
+    let good_maturity_date = time::macros::date!(2030 - 01 - 06);
+    let bad_expiry_date = time::macros::date!(2026 - 01 - 02);
+    let bad_maturity_date = time::macros::date!(2031 - 01 - 06);
+    p.target_expiries = vec![EXPIRY, 2.0027397260273974];
+    p.target_tenors = vec![5.];
     let mut quotes = Vec::new();
-    for &k in &[
-        good_fwd - 0.010,
-        good_fwd - 0.005,
-        good_fwd,
-        good_fwd + 0.005,
-        good_fwd + 0.010,
-    ] {
-        let vol_dec = sabr_true
-            .implied_vol(good_fwd, k, good_t_exp, VolQuoteType::BlackLognormal)
-            .expect("true vol");
+    for (k, vol_dec) in BLACK {
         quotes.push(MarketQuote::Vol(VolQuote::SwaptionVol {
             id: QuoteId::new(format!("GOOD-1Yx5Y-{k}")),
             expiry: good_expiry_date,
@@ -509,10 +461,7 @@ fn item3_failed_sabr_bucket_fails_surface_report() {
     }
 
     // Three authored quotes, but only two distinct strikes for this bucket.
-    for (i, k) in [good_fwd, good_fwd + 0.005, good_fwd]
-        .into_iter()
-        .enumerate()
-    {
+    for (i, k) in [0.05, 0.055, 0.05].into_iter().enumerate() {
         quotes.push(MarketQuote::Vol(VolQuote::SwaptionVol {
             id: QuoteId::new(format!("BAD-2Yx5Y-{i}")),
             expiry: bad_expiry_date,
@@ -525,11 +474,14 @@ fn item3_failed_sabr_bucket_fails_surface_report() {
     }
 
     let config = CalibrationConfig {
-        solver: crate::solver::SolverConfig::default().with_max_iterations(500),
         ..CalibrationConfig::default()
     };
 
-    let (_cube, report) = solve(&p, &quotes, &ctx, &config).expect("solve builds the cube");
+    assert!(solve(&p, &quotes, &ctx, &config).is_err());
+    // Explicit diagnostic fallback must still report a failed calibration.
+    p.sabr_extrapolation = SurfaceExtrapolationPolicy::Clamp;
+    p.allow_sabr_missing_bucket_fallback = true;
+    let (_cube, report) = solve(&p, &quotes, &ctx, &config).expect("diagnostic cube");
 
     assert!(
         !report.success,
@@ -587,22 +539,16 @@ fn shifted_lognormal_uses_explicit_shift_and_does_not_auto_shift() {
     p.forward_id = Some("USD-FWD".to_string());
     p.vol_convention = SwaptionVolConvention::ShiftedLognormal { shift: 1e-6 };
     p.sabr_beta = 0.5;
-    let (expiry_date, swap_start, maturity_date) =
-        settled_swap_dates(&p, expiry_years, tenor_years);
-    let t_exp = DayCount::Act365F
-        .year_fraction(base_date, expiry_date, DayCountContext::default())
-        .expect("t_exp");
-    let t_ten = contractual_swap_tenor_years(swap_start, maturity_date).expect("contractual tenor");
-
-    p.target_expiries = vec![t_exp];
-    p.target_tenors = vec![t_ten];
-
+    let expiry_date = time::macros::date!(2025 - 01 - 02);
+    let maturity_date = time::macros::date!(2030 - 01 - 06);
+    p.target_expiries = vec![EXPIRY];
+    p.target_tenors = vec![5.];
     let leg = default_leg_conventions(&p).expect("leg conventions");
     let fwd = calculate_forward_swap_rate_years(&p, expiry_years, tenor_years, &leg, &ctx)
         .expect("forward");
     assert!(fwd < 0.0, "expected negative forward for test; got {}", fwd);
 
-    let strikes = vec![fwd - 0.002, fwd, fwd + 0.002, fwd + 0.005, fwd - 0.005];
+    let strikes = [-0.015, -0.012, -0.010, -0.008, -0.005];
     let mut quotes = Vec::new();
     for &k in &strikes {
         // Explicitly displaced Black quote; exact vol does not matter here.
@@ -638,6 +584,40 @@ fn shifted_lognormal_uses_explicit_shift_and_does_not_auto_shift() {
 }
 
 #[test]
+fn forward_swap_rate_single_curve_discounts_adjusted_float_payments() {
+    let base_date = date(2024, Month::January, 2);
+    let disc = DiscountCurve::builder("USD-OIS")
+        .base_date(base_date)
+        .day_count(DayCount::Act365F)
+        .knots([(0.0, 1.0), (30.0, 0.20)])
+        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .build()
+        .expect("discount curve");
+    let ctx = MarketContext::new()
+        .insert(disc)
+        .expect("insert market curve");
+
+    let p = params(base_date);
+    let leg = default_leg_conventions(&p).expect("leg conventions");
+    let disc = ctx.get_discount("USD-OIS").unwrap();
+    let pv01 = calculate_pv01_proper(
+        time::macros::date!(2025 - 01 - 06),
+        time::macros::date!(2030 - 01 - 06),
+        &leg,
+        disc.as_ref(),
+    )
+    .expect("annuity");
+    let actual = calculate_forward_swap_rate_years(&p, 1., 5., &leg, &ctx).expect("forward");
+    assert!((pv01 - 4.099658181905262).abs() < 1e-12, "{pv01}");
+    // Index-based semiannual vs quarterly SOFR-3M.
+    assert!((actual - 0.05437432041005937).abs() < 1e-12, "{actual}");
+}
+
+/// Single-curve telescoping: with unadjusted float payments the float leg
+/// collapses to `DF(start) - DF(end)`, so the forward times the fixed
+/// annuity equals that difference of the curve's own discount factors.
+#[test]
 fn forward_swap_rate_single_curve_telescopes_when_float_payments_are_unadjusted() {
     let base_date = date(2024, Month::January, 2);
     let disc = DiscountCurve::builder("USD-OIS")
@@ -656,38 +636,22 @@ fn forward_swap_rate_single_curve_telescopes_when_float_payments_are_unadjusted(
     let mut leg = default_leg_conventions(&p).expect("leg conventions");
     leg.float_business_day_convention = BusinessDayConvention::Unadjusted;
 
-    let expiry_years: f64 = 1.0;
-    let tenor_years: f64 = 5.0;
-    let (_, swap_start, maturity_date) = settled_swap_dates(&p, expiry_years, tenor_years);
-
-    let disc_ref = ctx
-        .get_discount(p.discount_curve_id.as_ref())
-        .expect("disc");
+    // One-year expiry settles T+2 on 2025-01-06; the five-year swap
+    // matures 2030-01-06.
+    let swap_start = time::macros::date!(2025 - 01 - 06);
+    let maturity_date = time::macros::date!(2030 - 01 - 06);
+    let disc_ref = ctx.get_discount("USD-OIS").expect("disc");
     let pv01 =
         calculate_pv01_proper(swap_start, maturity_date, &leg, disc_ref.as_ref()).expect("pv01");
-    let t_start = disc_ref
-        .day_count()
-        .year_fraction(disc_ref.base_date(), swap_start, DayCountContext::default())
-        .expect("t_start");
-    let t_end = disc_ref
-        .day_count()
-        .year_fraction(
-            disc_ref.base_date(),
-            maturity_date,
-            DayCountContext::default(),
-        )
-        .expect("t_end");
-    let expected =
-        (disc_ref.df(t_start).expect("valid") - disc_ref.df(t_end).expect("valid")) / pv01;
+    let df_start = disc_ref.df_on_date(swap_start).expect("start DF");
+    let df_end = disc_ref.df_on_date(maturity_date).expect("end DF");
+    let expected = (df_start - df_end) / pv01;
 
-    let actual = calculate_forward_swap_rate_years(&p, expiry_years, tenor_years, &leg, &ctx)
-        .expect("forward");
+    let actual = calculate_forward_swap_rate_years(&p, 1., 5., &leg, &ctx).expect("forward");
 
     assert!(
         (actual - expected).abs() < 1e-12,
-        "forward mismatch: actual={} expected={}",
-        actual,
-        expected
+        "forward mismatch: actual={actual} expected={expected}"
     );
 }
 
@@ -723,85 +687,20 @@ fn forward_swap_rate_multi_curve_uses_df_implied_period_rates() {
     let leg = default_leg_conventions(&p).expect("leg conventions");
     let expiry_years = 1.0;
     let tenor_years = 1.0;
-    let (_, swap_start, swap_end) = settled_swap_dates(&p, expiry_years, tenor_years);
+    // 4 quarterly DF-ratio coupons on log-linear zero factors, paid
+    // Apr 7, Jul 7, Oct 6, Jan 6, discounted at .75^(t/5).
     let disc = ctx.get_discount("USD-OIS").expect("discount curve");
-    let fwd = ctx.get_forward("USD-FWD").expect("forward curve");
-    let pv01 = calculate_pv01_proper(swap_start, swap_end, &leg, disc.as_ref()).expect("pv01");
-    let schedule = finstack_quant_cashflows::builder::build_periods(
-        finstack_quant_cashflows::builder::BuildPeriodsParams {
-            start: swap_start,
-            end: swap_end,
-            frequency: leg.float_frequency,
-            stub: StubKind::ShortBack,
-            business_day_convention: leg.float_business_day_convention,
-            calendar_id: leg.calendar_id,
-            end_of_month: false,
-            day_count: leg.float_day_count,
-            payment_lag_days: leg.float_payment_lag_days,
-            reset_lag_days: Some(leg.float_reset_lag_days),
-            adjust_accrual_dates: false,
-            roll_rule: finstack_quant_cashflows::builder::RollRule::None,
-        },
+    let pv01 = calculate_pv01_proper(
+        time::macros::date!(2025 - 01 - 06),
+        time::macros::date!(2026 - 01 - 06),
+        &leg,
+        disc.as_ref(),
     )
-    .expect("floating schedule");
-    let mut expected_float_pv = 0.0;
-    let mut legacy_float_pv = 0.0;
-    for period in schedule {
-        let accrual = leg
-            .float_day_count
-            .year_fraction(
-                period.accrual_start,
-                period.accrual_end,
-                DayCountContext::default(),
-            )
-            .expect("accrual");
-        let t_start = fwd
-            .day_count()
-            .year_fraction(
-                fwd.base_date(),
-                period.accrual_start,
-                DayCountContext::default(),
-            )
-            .expect("forward start");
-        let t_end = fwd
-            .day_count()
-            .year_fraction(
-                fwd.base_date(),
-                period.accrual_end,
-                DayCountContext::default(),
-            )
-            .expect("forward end");
-        let t_pay = disc
-            .day_count()
-            .year_fraction(
-                disc.base_date(),
-                period.payment_date,
-                DayCountContext::default(),
-            )
-            .expect("payment time");
-        let discount = disc.df(t_pay).expect("valid");
-        expected_float_pv += (fwd.df(t_start).expect("projection start DF")
-            / fwd.df(t_end).expect("projection end DF")
-            - 1.0)
-            * discount;
-        let continuous_rate = (fwd.df(t_start).expect("start factor").ln()
-            - fwd.df(t_end).expect("end factor").ln())
-            / (t_end - t_start);
-        legacy_float_pv += continuous_rate * accrual * discount;
-    }
-    let expected = expected_float_pv / pv01;
-    let legacy = legacy_float_pv / pv01;
-    assert!(
-        (expected - legacy).abs() > 1e-8,
-        "test curve must distinguish simple and continuously compounded rates"
-    );
-
+    .expect("annuity");
     let actual = calculate_forward_swap_rate_years(&p, expiry_years, tenor_years, &leg, &ctx)
-        .expect("multi-curve forward swap rate");
-    assert!(
-        (actual - expected).abs() < 1e-12,
-        "multi-curve forward mismatch: actual={actual}, expected={expected}, legacy={legacy}"
-    );
+        .expect("forward");
+    assert!((pv01 - 0.9035245295058041).abs() < 1e-12, "{pv01}");
+    assert!((actual - 0.12988859421343768).abs() < 1e-12, "{actual}");
 }
 
 #[test]
@@ -851,9 +750,10 @@ fn sabr_param_bilinear_interpolation_interpolates_in_log_space_for_positive_para
     )
     .expect("interpolated params");
 
-    assert!(mid.alpha.is_finite() && mid.alpha > 0.0);
-    assert!(mid.nu.is_finite() && mid.nu > 0.0);
-    assert!(mid.rho > -1.0 && mid.rho < 1.0);
+    // Geometric means for alpha and nu, arithmetic mean for rho.
+    assert!((mid.alpha - 0.02).abs() < 1e-12);
+    assert!((mid.nu - 0.4).abs() < 1e-12);
+    assert!((mid.rho + 0.1).abs() < 1e-12);
     assert!((mid.beta - 0.5).abs() < 1e-12);
 }
 
@@ -864,7 +764,7 @@ fn published_cube_must_cover_quotes_even_when_the_boundary_smile_is_identical() 
     let discount = DiscountCurve::builder("USD-OIS")
         .base_date(base)
         .day_count(DayCount::Act365F)
-        .knots([(0.0, 1.0), (10.0, (-0.3_f64).exp())])
+        .knots([(0.0, 1.0), (10.0, 0.7408182206817179)])
         .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Error)
         .build()

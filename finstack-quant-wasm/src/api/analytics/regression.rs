@@ -28,7 +28,7 @@ use crate::utils::to_js_err;
 /// ```typescript
 /// import init, { analytics } from "finstack-quant-wasm";
 /// await init();
-/// console.log(analytics.constrainedLeastSquares([1, 2], 1, [0.01, 0.02], [0.5, 0.5])[0]); // 0.01
+/// if (!(Math.abs(analytics.constrainedLeastSquares([1, 2], 1, [0.01, 0.02], [0.5, 0.5])[0] - (0.01)) < 1e-12)) throw new Error("unexpected estimate"); // 0.01
 /// ```
 #[wasm_bindgen(js_name = constrainedLeastSquares)]
 pub fn constrained_least_squares(
@@ -65,7 +65,7 @@ pub fn constrained_least_squares(
 /// import init, { analytics } from "finstack-quant-wasm";
 /// await init();
 /// const result = analytics.multiFactorGreeks([0.03, 0.01, 0.05], [[0.01, 0, 0.02]], 12, "excess");
-/// console.log(result.betas[0]); // 2
+/// if (!(Math.abs(result.betas[0] - (2)) < 1e-12)) throw new Error("unexpected estimate"); // 2
 /// ```
 #[wasm_bindgen(js_name = multiFactorGreeks, unchecked_return_type = "MultiFactorResult")]
 pub fn multi_factor_greeks(

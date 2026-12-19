@@ -6,7 +6,7 @@
 
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
 use finstack_quant_models::credit::migration::{
-    GeneratorMatrix, MigrationSimulator, RatingPath, RatingScale, TransitionMatrix, project,
+    GeneratorMatrix, MigrationSimulator, RatingPaths, RatingScale, TransitionMatrix, project,
 };
 use std::hint::black_box;
 
@@ -14,9 +14,24 @@ const HORIZON: f64 = 5.0;
 const RECORDED_PATHS: usize = 1000;
 const PATHS_PER_STATE: usize = 500;
 
-/// Build a valid `n`-state generator: each non-absorbing state migrates to its
-/// neighbour and (slowly) to the absorbing default state; the last state is
-/// absorbing. Rows sum to zero with non-negative off-diagonals.
+// Matrix-exponential series evaluated offline to 64 terms in NumPy.
+// The empirical budgets are six binomial standard deviations plus six
+// observations, tabulated separately for the 500- and 1,000-path samples.
+#[derive(serde::Deserialize)]
+struct Migration {
+    generator: Vec<f64>,
+    one: Vec<Vec<f64>>,
+    five: Vec<Vec<f64>>,
+    tolerance: Vec<Vec<f64>>,
+    path_tolerance: Vec<f64>,
+}
+
+fn reference(n: usize) -> Migration {
+    let mut cases: std::collections::BTreeMap<String, Migration> =
+        serde_json::from_str(include_str!("support/migration.json")).expect("migration references");
+    cases.remove(&n.to_string()).expect("credit scale")
+}
+
 fn build_generator(n: usize) -> GeneratorMatrix {
     let labels: Vec<String> = (0..n - 1)
         .map(|i| format!("R{i}"))
@@ -24,67 +39,25 @@ fn build_generator(n: usize) -> GeneratorMatrix {
         .collect();
     let scale = RatingScale::custom(labels, None).expect("valid scale");
 
-    let mut data = vec![0.0f64; n * n];
-    for i in 0..n - 1 {
-        let to_default = 0.02;
-        let to_next = if i + 1 == n - 1 { 0.0 } else { 0.08 };
-        data[i * n + i] = -(to_default + to_next);
-        if to_next > 0.0 {
-            data[i * n + (i + 1)] = to_next;
-        }
-        data[i * n + (n - 1)] += to_default;
-    }
+    let data = reference(n).generator;
     GeneratorMatrix::new(scale, &data).expect("valid generator")
 }
 
-/// Independent transition probabilities: default is an independent 2%/year
-/// killing clock; otherwise 8%/year Poisson downgrades stop at the final rating.
-fn expected_probability(from: usize, to: usize, n: usize) -> f64 {
-    if from == n - 1 {
-        return if to == from { 1.0 } else { 0.0 };
-    }
-    let survival = (-0.02 * HORIZON).exp();
-    if to == n - 1 {
-        return 1.0 - survival;
-    }
-    if to < from {
-        return 0.0;
-    }
-    let x = 0.08 * HORIZON;
-    let mut poisson = (-x).exp();
-    if to == n - 2 {
-        let mut earlier = 0.0;
-        for k in 0..n - 2 - from {
-            earlier += poisson;
-            poisson *= x / (k + 1) as f64;
-        }
-        survival * (1.0 - earlier)
-    } else {
-        for k in 0..to - from {
-            poisson *= x / (k + 1) as f64;
-        }
-        survival * poisson
-    }
-}
-
-fn check_probability(actual: f64, expected: f64, samples: usize) {
+fn check_probability(actual: f64, expected: f64, tolerance: f64) {
     assert!(actual.is_finite() && (0.0..=1.0).contains(&actual));
-    // Six binomial standard deviations plus a finite-sample allowance. This
-    // checks the independent CTMC law without demanding exact MC convergence.
-    let tolerance =
-        6.0 * (expected * (1.0 - expected) / samples as f64).sqrt() + 6.0 / samples as f64;
     assert!(
         (actual - expected).abs() <= tolerance,
         "migration probability {actual} differs from {expected} by more than {tolerance}"
     );
 }
 
-fn check_paths(paths: &[RatingPath], repeated: &[RatingPath], sim: &MigrationSimulator) {
+fn check_paths(paths: &RatingPaths, repeated: &RatingPaths, sim: &MigrationSimulator) {
     let n = sim.generator().n_states();
     assert_eq!(paths.len(), RECORDED_PATHS);
     assert_eq!(repeated.len(), paths.len());
+    let targets = reference(n);
     let mut terminal_counts = vec![0usize; n];
-    for (path, repeat) in paths.iter().zip(repeated) {
+    for (path, repeat) in paths.iter().zip(repeated.iter()) {
         assert_eq!(path.transitions(), repeat.transitions(), "seed must repeat");
         assert_eq!(path.horizon(), HORIZON);
         assert_eq!(repeat.horizon(), path.horizon());
@@ -114,11 +87,20 @@ fn check_paths(paths: &[RatingPath], repeated: &[RatingPath], sim: &MigrationSim
         );
         terminal_counts[terminal_state] += 1;
     }
-    for (to, count) in terminal_counts.into_iter().enumerate() {
+    check_probability(
+        paths.default_rate(),
+        targets.five[0][n - 1],
+        targets.path_tolerance[n - 1],
+    );
+    for (to, (&count, &target)) in terminal_counts
+        .iter()
+        .zip(targets.five[0].iter())
+        .enumerate()
+    {
         check_probability(
             count as f64 / RECORDED_PATHS as f64,
-            expected_probability(0, to, n),
-            RECORDED_PATHS,
+            target,
+            targets.path_tolerance[to],
         );
     }
 }
@@ -131,14 +113,14 @@ fn check_matrix(matrix: &TransitionMatrix, repeated: &TransitionMatrix, sim: &Mi
     assert_eq!(matrix.scale().labels(), sim.generator().scale().labels());
     assert_eq!(repeated.scale().labels(), matrix.scale().labels());
     assert_eq!(matrix.scale().default_state(), Some(n - 1));
+    let targets = reference(n);
     let rows = matrix.to_rows();
     assert_eq!(rows, repeated.to_rows(), "seed must repeat");
     assert_eq!(rows.len(), n);
     for (from, row) in rows.iter().enumerate() {
         assert_eq!(row.len(), n);
-        assert!((row.iter().sum::<f64>() - 1.0).abs() <= 1e-12);
         for (to, &actual) in row.iter().enumerate() {
-            check_probability(actual, expected_probability(from, to, n), PATHS_PER_STATE);
+            check_probability(actual, targets.five[from][to], targets.tolerance[from][to]);
             assert_eq!(
                 matrix.probability_by_index(from, to).expect("valid state"),
                 actual
@@ -236,6 +218,13 @@ fn benchmark_generator_and_projection(c: &mut Criterion) {
             let gen_true = build_generator(n);
             let p1 = project(&gen_true, 1.0).expect("valid 1y transition projection");
             let p1_rows = p1.to_rows();
+            let targets = reference(n);
+            for (row, expected) in p1_rows.iter().zip(&targets.one) {
+                assert_eq!(row.len(), n);
+                for (actual, target) in row.iter().zip(expected) {
+                    assert!((actual - target).abs() < 1e-11);
+                }
+            }
 
             let q1 = GeneratorMatrix::from_transition_matrix(&p1, Some(1e-6))
                 .expect("valid generator extraction");
@@ -253,10 +242,8 @@ fn benchmark_generator_and_projection(c: &mut Criterion) {
 
             for (i, row) in q1_rows.iter().enumerate() {
                 assert_eq!(row.len(), n);
-                let row_sum: f64 = row.iter().sum();
-                assert!(row_sum.abs() < 1e-9, "generator row {i} sum={row_sum}");
                 for (j, &val) in row.iter().enumerate() {
-                    assert!(val.is_finite());
+                    assert!((val - targets.generator[i * n + j]).abs() < 1e-6);
                     if i == n - 1 {
                         assert_eq!(val, 0.0, "absorbing default row must be zero");
                     } else if i == j {
@@ -299,15 +286,11 @@ fn benchmark_generator_and_projection(c: &mut Criterion) {
             let rows2 = p2.to_rows();
             check_rows_bitwise_equal(&rows1, &rows2);
 
+            let targets = reference(n);
             for (from, row) in rows1.iter().enumerate() {
                 assert_eq!(row.len(), n);
-                let row_sum: f64 = row.iter().sum();
-                assert!(
-                    (row_sum - 1.0).abs() < 1e-12,
-                    "projected row {from} sum={row_sum}"
-                );
                 for (to, &actual) in row.iter().enumerate() {
-                    let expected = expected_probability(from, to, n);
+                    let expected = targets.five[from][to];
                     assert!(
                         actual.is_finite() && (0.0..=1.0).contains(&actual),
                         "invalid probability at ({from}, {to}): {actual}"

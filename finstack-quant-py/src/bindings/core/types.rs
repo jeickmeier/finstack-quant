@@ -23,8 +23,7 @@ fn canonical_f64_bits(value: f64) -> u64 {
     frozen,
     eq,
     ord,
-    hash,
-    skip_from_py_object
+    hash
 )]
 #[derive(Clone, Debug, PartialEq, PartialOrd)]
 pub struct PyRate {
@@ -184,8 +183,7 @@ fn extract_rate_or_basis_points(obj: &Bound<'_, PyAny>) -> PyResult<Rate> {
     frozen,
     eq,
     ord,
-    hash,
-    skip_from_py_object
+    hash
 )]
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub struct PyBps {
@@ -306,12 +304,7 @@ py_getters!(PyBps("Bps", module = "finstack_quant.core.types") |s| {
 wire_methods!(PyBps, Bps, "Bps", module = "finstack_quant.core.types");
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.types", "CreditRating")]
-#[pyclass(
-    module = "finstack_quant.core.types",
-    name = "CreditRating",
-    frozen,
-    skip_from_py_object
-)]
+#[pyclass(module = "finstack_quant.core.types", name = "CreditRating", frozen)]
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
 pub struct PyCreditRating {
     /// Underlying Rust credit rating.
@@ -429,12 +422,7 @@ typed_or_label!(
 );
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.types", "Attributes")]
-#[pyclass(
-    module = "finstack_quant.core.types",
-    name = "Attributes",
-    eq,
-    skip_from_py_object
-)]
+#[pyclass(module = "finstack_quant.core.types", name = "Attributes", eq)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PyAttributes {
     /// Underlying Rust attribute bag.

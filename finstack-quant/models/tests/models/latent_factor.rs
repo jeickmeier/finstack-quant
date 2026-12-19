@@ -110,7 +110,7 @@ fn test_diagonal_factor_contribution_two_factor_credit_uses_diagonal_loading() {
     );
 
     let z = 2.0;
-    let expected = z * credit_vol * (1.0 - rho * rho).sqrt();
+    let expected = 0.572_363_520_850_167_4;
     let factor = kind.diagonal_factor_contribution(1, z);
     assert!(
         (factor - expected).abs() < 1e-10,
@@ -157,11 +157,11 @@ fn test_factor_spec_build() {
 fn test_standard_calibrations() {
     let rmbs = LatentTwoFactor::rmbs_standard().expect("valid model inputs");
     assert_eq!(LatentFactorKind::Two(rmbs.clone()).num_factors(), 2);
-    assert!(rmbs.correlation() < 0.0); // Negative correlation
+    assert_eq!(rmbs.correlation(), -0.30);
 
     let clo = LatentTwoFactor::clo_standard().expect("valid model inputs");
     assert_eq!(LatentFactorKind::Two(clo.clone()).num_factors(), 2);
-    assert!(clo.correlation() < 0.0);
+    assert_eq!(clo.correlation(), -0.20);
 }
 
 #[test]
@@ -304,47 +304,38 @@ fn test_cholesky_2x2() {
     let corr = vec![1.0, 0.6, 0.6, 1.0];
     let f = cholesky_correlation(&corr, 2, 0.0).expect("2x2 correlation matrix should decompose");
 
-    // Verify L * L^T = original (pivoting may produce different but valid factor).
-    let l = f.factor_matrix();
-    let n = 2;
-    for i in 0..n {
-        for j in 0..n {
-            let mut sum = 0.0;
-            for k in 0..n {
-                sum += l[i * n + k] * l[j * n + k];
-            }
-            assert!(
-                (sum - corr[i * n + j]).abs() < 1e-10,
-                "LLᵀ[{i},{j}] = {sum} but expected {}",
-                corr[i * n + j]
-            );
-        }
+    // Exact 3-4-5 triangle, with variable 0 winning the diagonal tie.
+    assert_eq!(f.factor_matrix().len(), 4);
+    for (&factor, expected) in f.factor_matrix().iter().zip([1.0, 0.0, 0.6, 0.8]) {
+        assert!((factor - expected).abs() < 1e-12);
     }
 }
 
 #[test]
-fn test_cholesky_reconstructs_original() {
+fn test_cholesky_pivoted_factor_in_original_order() {
     let corr = vec![1.0, 0.5, 0.3, 0.5, 1.0, 0.4, 0.3, 0.4, 1.0];
     let f = cholesky_correlation(&corr, 3, 0.0).expect("3x3 correlation matrix should decompose");
     let l = f.factor_matrix();
 
-    // Verify L * L^T = original
-    let n = 3;
-    for i in 0..n {
-        for j in 0..n {
-            let mut sum = 0.0;
-            for k in 0..n {
-                sum += l[i * n + k] * l[j * n + k];
-            }
-            assert!(
-                (sum - corr[i * n + j]).abs() < 1e-10,
-                "LLᵀ[{},{}] = {} but expected {}",
-                i,
-                j,
-                sum,
-                corr[i * n + j]
-            );
-        }
+    // Independent NumPy Cholesky on pivot order [0,2,1], then restore
+    // original row and column order. Entry (1,2) must be nonzero.
+    let expected = [
+        1.0,
+        0.0,
+        0.0,
+        0.5,
+        0.825420305855557,
+        0.26207120918047955,
+        0.3,
+        0.0,
+        0.9539392014169457,
+    ];
+    assert_eq!(l.len(), expected.len());
+    for (&actual, reference) in l.iter().zip(expected) {
+        assert!(
+            (actual - reference).abs() < 1e-12,
+            "{actual} vs {reference}"
+        );
     }
 }
 
@@ -394,8 +385,15 @@ fn multi_factor_generates_rank_deficient_draws() {
     let draws = model
         .generate_correlated_factors(&[1.0, -0.5, 2.0])
         .unwrap();
-    assert!(draws.iter().sum::<f64>().abs() < 1e-12);
-    assert!(draws.iter().any(|shock| shock.abs() > 0.1));
+    // The two active directions form a 120-degree basis. Decimal(60)
+    // projection gives these signed samples, with no third shock loading.
+    assert_eq!(draws.len(), 3);
+    for (&actual, reference) in draws
+        .iter()
+        .zip([1.0, -0.9330127018922193, -0.06698729810778067])
+    {
+        assert!((actual - reference).abs() < 1e-12);
+    }
 }
 
 #[test]
@@ -439,36 +437,34 @@ fn test_multi_factor_uncorrelated() {
 
     assert_eq!(model.num_factors(), 3);
 
-    let corr = model.correlation_matrix();
-    for i in 0..3 {
-        for j in 0..3 {
-            let expected = if i == j { 1.0 } else { 0.0 };
-            assert!((corr[i * 3 + j] - expected).abs() < 1e-10);
-        }
-    }
+    assert_eq!(
+        model.correlation_matrix(),
+        [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+    );
 }
 
 #[test]
 fn test_generate_correlated_factors() {
     let corr = vec![1.0, 0.6, 0.6, 1.0];
     let vols = vec![1.0, 1.0]; // Unit volatilities for easy verification
-    let model = LatentMultiFactor::new(2, vols, corr.clone())
-        .expect("correlated model should create successfully");
+    let model =
+        LatentMultiFactor::new(2, vols, corr).expect("correlated model should create successfully");
 
-    // Verify L * L^T = correlation matrix (covariance structure is preserved).
-    // The pivoted factor may produce different but equivalent L entries.
-    let l = model.cholesky_factor().factor_matrix();
-    let n = 2;
-    for i in 0..n {
-        for j in 0..n {
-            let mut sum = 0.0;
-            for k in 0..n {
-                sum += l[i * n + k] * l[j * n + k];
-            }
-            assert!(
-                (sum - corr[i * n + j]).abs() < 1e-10,
-                "correlation reconstruction mismatch at [{i},{j}]"
-            );
+    let factors = model.cholesky_factor().factor_matrix();
+    assert_eq!(factors.len(), 4);
+    for (&actual, expected) in factors.iter().zip([1.0, 0.0, 0.6, 0.8]) {
+        assert!((actual - expected).abs() < 1e-12);
+    }
+    // The basis draws exercise each column through the actual transform.
+    for (input, expected) in [
+        ([1.0, 0.0], [1.0, 0.6]),
+        ([0.0, 1.0], [0.0, 0.8]),
+        ([1.0, -0.5], [1.0, 0.2]),
+    ] {
+        let draws = model.generate_correlated_factors(&input).unwrap();
+        assert_eq!(draws.len(), 2);
+        for (&value, reference) in draws.iter().zip(expected) {
+            assert!((value - reference).abs() < 1e-12);
         }
     }
 
@@ -518,8 +514,8 @@ fn test_diagonal_factor_contribution_multi_factor_uses_cholesky_diagonal() {
     let model = LatentMultiFactor::new(2, vec![0.2, 0.3], corr)
         .expect("correlated model should create successfully");
 
-    let l_entry = model.cholesky_factor().factor_matrix()[3];
+    assert!((model.cholesky_factor().factor_matrix()[3] - 0.8).abs() < 1e-12);
     let factor = LatentFactorKind::Multi(model).diagonal_factor_contribution(1, 2.0);
-    let expected = 2.0 * l_entry * 0.3;
+    let expected = 0.48;
     assert!((factor - expected).abs() < 1e-10);
 }

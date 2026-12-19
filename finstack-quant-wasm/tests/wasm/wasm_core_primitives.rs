@@ -60,8 +60,8 @@ fn thirty_e_360_isda_uses_termination_context() {
         .year_fraction(JsValue::from(start), JsValue::from(end), &terminal_ctx)
         .expect("terminal period");
 
-    assert!((regular - 30.0 / 360.0).abs() < 1e-12);
-    assert!((terminal - 28.0 / 360.0).abs() < 1e-12);
+    assert!((regular - 0.083_333_333_333_333_33).abs() < 1e-12);
+    assert!((terminal - 0.077_777_777_777_777_78).abs() < 1e-12);
 }
 
 #[wasm_bindgen_test]
@@ -195,7 +195,7 @@ fn rate_from_bp() {
     assert!((r.as_decimal() - 0.025).abs() < 1e-10);
     assert!((r.as_bp().expect("bp view") - 250.0).abs() < 1e-9);
     let fractional = JsRate::from_bp(JsValue::from(62.5)).expect("fractional bp");
-    assert_eq!(fractional.as_decimal(), 62.5 / 10_000.0);
+    assert_eq!(fractional.as_decimal(), 0.00625);
 }
 
 #[wasm_bindgen_test]

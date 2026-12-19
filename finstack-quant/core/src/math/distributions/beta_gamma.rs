@@ -210,9 +210,7 @@ fn gamma_ratio(x: GammaDraw, y: GammaDraw) -> Result<f64> {
         log_ratio(x.base, y.base)
     };
     let delta = neumaier_sum([log_ratio(x.d, y.d), 3.0 * local, boost])?;
-    let t = (-delta.abs()).exp();
-    let small = t / (1.0 + t);
-    Ok(if delta < 0.0 { small } else { 1.0 - small })
+    crate::math::special_functions::logistic(delta)
 }
 
 /// Difference of log(U)/shape terms, expressed over the smaller shape.
@@ -246,21 +244,7 @@ fn boost_difference(a: Boost, b: Boost) -> Result<f64> {
 mod tests {
     use super::*;
 
-    // Restore a standalone unit-scale Gamma only for these bulk moment checks.
-    fn sample_gamma(rng: &mut Pcg64Rng, shape: f64) -> Result<f64> {
-        validate_shape(shape)?;
-        let g = draw_gamma(
-            &mut |kind| match kind {
-                DrawKind::Uniform => Ok(rng.uniform()),
-                DrawKind::StandardNormal => rng.normal(0.0, 1.0),
-            },
-            shape,
-            GAMMA_MAX_ATTEMPTS,
-        )?;
-        let boost = g.boost.map_or(0.0, |b| b.uniform.ln() / b.shape);
-        Ok((g.d.ln() + 3.0 * g.base.ln() + boost).exp())
-    }
-
+    use crate::math::stats::{mean, mean_var, quantile};
     #[derive(Clone, Copy)]
     enum Draw {
         Normal(f64),
@@ -319,7 +303,13 @@ mod tests {
                 Normal(0.0),
                 Uniform(0.0),
             ];
-            assert_eq!(scripted(0.5, 0.5, &draws).ok(), expected);
+            let result = scripted(0.5, 0.5, &draws);
+            match expected {
+                Some(value) => assert_eq!(result.unwrap(), value),
+                None => assert!(
+                    matches!(result, Err(Error::Internal(message)) if message.contains("two exact-zero Gamma draws"))
+                ),
+            }
         }
     }
 
@@ -328,13 +318,14 @@ mod tests {
         use Draw::{Normal, Uniform};
         let draws = [Normal(0.0), Uniform(0.5), Normal(0.0), Uniform(0.5)];
         assert_eq!(scripted(1e308, 1e308, &draws).unwrap(), 0.5);
-        assert!((scripted(1e308, 5e307, &draws).unwrap() - 2.0 / 3.0).abs() < f64::EPSILON);
+        assert!(
+            (scripted(1e308, 5e307, &draws).unwrap() - 0.6666666666666666).abs() < f64::EPSILON
+        );
 
         // Choose the first accepted cubic proposal twice the second. Even
         // identical unrepresentably large log-boosts must cancel exactly.
-        let d = 1.0_f64 - 1.0 / 3.0;
-        let x = 3.0 * d.sqrt() * (2.0_f64.cbrt() - 1.0);
-        for shape in [2.0_f64.powi(-1000), f64::from_bits(1)] {
+        let x = 0.6366739456509265;
+        for shape in [9.332636185032189e-302, f64::from_bits(1)] {
             let draws = [
                 Uniform(0.5),
                 Normal(x),
@@ -343,7 +334,7 @@ mod tests {
                 Normal(0.0),
                 Uniform(0.0),
             ];
-            assert!((scripted(shape, shape, &draws).unwrap() - 2.0 / 3.0).abs() < 3e-16);
+            assert!((scripted(shape, shape, &draws).unwrap() - 0.6666666666666666).abs() < 3e-16);
         }
     }
 
@@ -355,37 +346,42 @@ mod tests {
             base: 1.0,
             boost: None,
         };
-        for magnitude in [37.0, 710.0, 745.0, 746.0] {
+        // Offline logistic tails for log boosts −37, −710, −745, −746.
+        for (shape, low, high, tol) in [
+            (
+                0.02702702702702703,
+                8.533047625744066e-17,
+                0.9999999999999999,
+                8.533047625744066e-31,
+            ),
+            (0.0014084507042253522, 4.47628622567513e-309, 1.0, 8.9e-322),
+            (0.0013422818791946308, f64::from_bits(1), 1.0, 0.0),
+            (0.0013404825737265416, 0.0, 1.0, 0.0),
+        ] {
             let boosted = GammaDraw {
                 boost: Some(Boost {
-                    uniform: (-1.0_f64).exp(),
-                    shape: 1.0 / magnitude,
+                    uniform: 0.36787944117144233,
+                    shape,
                 }),
                 ..base
             };
             let small = gamma_ratio(boosted, base).unwrap();
             let large = gamma_ratio(base, boosted).unwrap();
-            assert_eq!(large, 1.0 - small);
-            match magnitude as u32 {
-                37 => assert!(large < 1.0 && (small / 8.533047625744066e-17 - 1.0).abs() < 1e-14),
-                710 => assert!((small / 4.47628622567513e-309 - 1.0).abs() < 2e-13),
-                745 => assert_eq!(small.to_bits(), 1),
-                _ => assert_eq!(small.to_bits(), 0),
-            }
+            assert!((small - low).abs() <= tol);
+            assert_eq!(large, high);
         }
     }
 
     #[test]
     fn positive_fused_base_survives_rounded_minus_one() {
         use Draw::{Normal, Uniform};
-        let d = 1.0_f64 - 1.0 / 3.0;
-        let c = (1.0 / d.sqrt()) / 3.0;
-        let x = -1.0 / c;
-        assert_eq!(c * x, -1.0);
-        assert!(c.mul_add(x, 1.0) > 0.0);
+        // Binary64 normal just inside the positive proposal region.
+        // The ordinary product rounds to -1. Decimal fusion retains the residue.
+        let x = -2.4494897427831783;
         let mut script = Script([Normal(x), Uniform(0.0)].into());
         let draw = draw_gamma(&mut |kind| script.next(kind), 1.0, 1).unwrap();
-        assert_eq!(draw.base, c.mul_add(x, 1.0));
+        assert_eq!(draw.t, -1.0);
+        assert_eq!(draw.base, 4.1092801686417236e-17);
         assert!(script.0.is_empty());
     }
 
@@ -394,15 +390,21 @@ mod tests {
         use Draw::{Normal, Uniform};
         let x = 1e16;
         let d = 1e64_f64;
-        let t = (1.0 / d.sqrt()) / 3.0 * x;
-        assert!((log_acceptance(d, t, 1.0 + t).unwrap() + 0.00925925925925926).abs() < 1e-16);
+        let t = 3.3333333333333335e-17;
+        assert!((log_acceptance(d, t, 1.0).unwrap() + 0.00925925925925926).abs() < 1e-16);
         let mut script = Script([Normal(x), Uniform(0.999), Normal(0.0), Uniform(0.1)].into());
         let g = draw_gamma(&mut |kind| script.next(kind), d, 2).unwrap();
         assert_eq!(g.t, 0.0);
         assert!(script.0.is_empty());
-        for t in [-0.5000000001_f64, -0.5, 0.5, 0.5000000001] {
-            let expected = 3.0 * t.ln_1p() + t * (-3.0 + t * (1.5 - t));
-            assert!((log_acceptance(1.0, t, 1.0 + t).unwrap() - expected).abs() < 5e-16);
+        // Independent 50-digit Marsaglia-Tsang log thresholds on
+        // both sides of the small-displacement expansion boundary.
+        for (t, base, expected) in [
+            (-0.5000000001, 0.4999999999, -0.07944154175483593),
+            (-0.5, 0.5, -0.07944154167983593),
+            (0.5, 1.5, -0.03360467567550685),
+            (0.5000000001, 1.5000000001, -0.033604675700506854),
+        ] {
+            assert!((log_acceptance(1.0, t, base).unwrap() - expected).abs() < 5e-16);
         }
     }
 
@@ -412,16 +414,24 @@ mod tests {
         const N: usize = 8192;
         for seed in [41, 735, 2019] {
             let mut rng = Pcg64Rng::new(seed, 0);
-            let draws: Vec<_> = (0..N)
+            let mut draws: Vec<_> = (0..N)
                 .map(|_| sample_beta(&mut rng, 2.0, 1.0).unwrap())
                 .collect();
-            for x in [0.1_f64, 0.45, 0.9] {
-                let p = x * x; // analytic CDF of Beta(2,1)
-                let empirical = draws.iter().filter(|&&v| v <= x).count() as f64 / N as f64;
-                let se = (p * (1.0 - p) / N as f64).sqrt();
+            // Offline Beta(2,1) binomial count limits at six standard
+            // errors. Interior R-7 ranks bracket each x without computing
+            // either the CDF or sampling error during the test.
+            for (x, lower, upper) in [
+                (0.1, 0.0033573434257111465, 0.016420461482114516),
+                (0.45, 0.17586375289952386, 0.2290929068489806),
+                (0.9, 0.7840922964229032, 0.8359785130020755),
+            ] {
                 assert!(
-                    (empirical - p).abs() <= 6.0 * se,
-                    "seed={seed}, x={x}, CDF={empirical}"
+                    quantile(&mut draws, lower).unwrap().expect("nonempty") <= x,
+                    "seed={seed}, x={x}"
+                );
+                assert!(
+                    quantile(&mut draws, upper).unwrap().expect("nonempty") > x,
+                    "seed={seed}, x={x}"
                 );
             }
         }
@@ -472,20 +482,17 @@ mod tests {
         // Test Beta(4, 2) - expected mean = 4/(4+2) = 0.6667
         let alpha: f64 = 4.0;
         let beta_param: f64 = 2.0;
-        let expected_mean = alpha / (alpha + beta_param);
-        let expected_var =
-            (alpha * beta_param) / ((alpha + beta_param).powi(2) * (alpha + beta_param + 1.0));
+        // Beta(4,2) moments are 2/3 and 2/63.
+        let expected_mean = 0.6666666666666666;
+        let expected_var = 0.031746031746031744;
 
         let samples: Vec<f64> = (0..n_samples)
             .map(|_| sample_beta(&mut rng, alpha, beta_param).expect("Beta(4,2) should succeed"))
             .collect();
 
-        let sample_mean = samples.iter().sum::<f64>() / n_samples as f64;
-        let sample_var = samples
-            .iter()
-            .map(|x| (x - sample_mean).powi(2))
-            .sum::<f64>()
-            / (n_samples - 1) as f64;
+        let (sample_mean, sample_var) = mean_var(&samples).unwrap();
+        let sample_mean = sample_mean.expect("nonempty sample");
+        let sample_var = sample_var.expect("at least two draws");
 
         // Allow 5% relative error for mean (statistical tolerance)
         assert!(
@@ -524,7 +531,7 @@ mod tests {
         }
 
         // Beta(0.5, 0.5) is the arcsine distribution with mean = 0.5
-        let sample_mean = samples.iter().sum::<f64>() / samples.len() as f64;
+        let sample_mean = mean(&samples).unwrap().expect("nonempty sample");
         assert!(
             (sample_mean - 0.5).abs() < 0.1,
             "Beta(0.5, 0.5) mean: expected ~0.5, got {:.4}",
@@ -547,73 +554,66 @@ mod tests {
         assert!(sample_beta(&mut rng, 1.0, -1.0).is_err());
     }
 
-    // Gamma Distribution Tests
-
+    // Production retains accepted proposal components to avoid overflow.
+    // Check those fields directly for the standard and augmented cases.
     #[test]
-    fn test_sample_gamma_basic() {
-        use crate::math::random::Pcg64Rng;
-
-        let mut rng = Pcg64Rng::new(42, 0);
-
-        // All samples should be non-negative
-        for _ in 0..100 {
-            let x = sample_gamma(&mut rng, 2.0).expect("Gamma(2.0) should succeed");
-            assert!(x >= 0.0, "Gamma sample should be non-negative, got {}", x);
+    fn gamma_proposals_preserve_scale_and_boost() {
+        for (shape, scale, boosted) in [
+            (2.0, 1.6666666666666667, false),
+            (0.5, 1.1666666666666667, true),
+        ] {
+            let mut rng = Pcg64Rng::new(42, 0);
+            for _ in 0..100 {
+                let draw = draw_gamma(
+                    &mut |kind| match kind {
+                        DrawKind::Uniform => Ok(rng.uniform()),
+                        DrawKind::StandardNormal => rng.normal(0.0, 1.0),
+                    },
+                    shape,
+                    GAMMA_MAX_ATTEMPTS,
+                )
+                .unwrap();
+                assert_eq!(draw.d, scale);
+                assert!(draw.base.is_finite() && draw.base > 0.0);
+                assert_eq!(draw.boost.is_some(), boosted);
+                if boosted {
+                    let boost = draw.boost.unwrap();
+                    assert_eq!(boost.shape, 0.5);
+                    assert!((0.0..1.0).contains(&boost.uniform));
+                }
+            }
         }
     }
 
     #[test]
-    fn test_sample_gamma_small_shape() {
-        use crate::math::random::Pcg64Rng;
-
-        // Test with shape < 1 (uses shape augmentation)
-        let mut rng = Pcg64Rng::new(42, 0);
-
-        for _ in 0..100 {
-            let x = sample_gamma(&mut rng, 0.5).expect("Gamma(0.5) should succeed");
-            assert!(
-                x >= 0.0,
-                "Gamma(0.5) sample should be non-negative, got {}",
-                x
-            );
-        }
-    }
-
-    #[test]
-    fn test_sample_gamma_statistics() {
-        use crate::math::random::Pcg64Rng;
-
+    fn accepted_gamma_base_matches_its_population_mean() {
+        // The proposal's base is the cube root of a Gamma(3,1)
+        // divided by the cube root of 8/3. The independent gamma-function
+        // moment is 1.001699468664276. A 1% band is about five standard errors.
         let mut rng = Pcg64Rng::new(12345, 0);
-        let shape = 3.0; // Mean = shape, Variance = shape (for rate=1)
-        let n_samples = 10_000;
-
-        let samples: Vec<f64> = (0..n_samples)
-            .map(|_| sample_gamma(&mut rng, shape).expect("Gamma(3.0) should succeed"))
+        let samples: Vec<_> = (0..10_000)
+            .map(|_| {
+                draw_gamma(
+                    &mut |kind| match kind {
+                        DrawKind::Uniform => Ok(rng.uniform()),
+                        DrawKind::StandardNormal => rng.normal(0.0, 1.0),
+                    },
+                    3.0,
+                    GAMMA_MAX_ATTEMPTS,
+                )
+                .unwrap()
+                .base
+            })
             .collect();
-
-        let sample_mean = samples.iter().sum::<f64>() / n_samples as f64;
-
-        // Allow 5% relative error
-        assert!(
-            (sample_mean - shape).abs() < 0.05 * shape,
-            "Gamma({}) mean: expected {:.4}, got {:.4}",
-            shape,
-            shape,
-            sample_mean
-        );
+        let actual = mean(&samples).unwrap().expect("nonempty proposals");
+        assert!((actual - 1.001699468664276).abs() < 0.01);
     }
 
     #[test]
-    fn test_sample_gamma_validation() {
-        use crate::math::random::Pcg64Rng;
-
+    fn invalid_gamma_shapes_fail_before_sampling() {
         let mut rng = Pcg64Rng::new(42, 0);
-
-        // Invalid shape
-        assert!(sample_gamma(&mut rng, 0.0).is_err());
-        assert!(sample_gamma(&mut rng, -1.0).is_err());
-        for invalid in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
-            assert!(sample_gamma(&mut rng, invalid).is_err());
+        for invalid in [0.0, -1.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            assert!(validate_shape(invalid).is_err());
             assert!(sample_beta(&mut rng, invalid, 1.0).is_err());
             assert!(sample_beta(&mut rng, 1.0, invalid).is_err());
         }

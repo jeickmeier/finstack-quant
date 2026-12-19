@@ -96,13 +96,33 @@ def test_scaled_statistics_and_exact_fit_neutralization() -> None:
             -1 / 3,
             1 / 6,
         ])
-    assert f.neutralize_and_zscore([3.0, 5.0, 7.0], ["d"] * 3, [[1.0, 2.0, 3.0]]) == [0.0] * 3
-    with pytest.raises(TypeError):
-        f.neutralize_and_zscore([1.0, 0.0, 0.0], ["d"] * 3, [[1.0, 2.0, 3.0]], params={"fit_intercept": False})
+    assert f.neutralize([3.0, 5.0, 7.0], ["d"] * 3, [[1.0, 2.0, 3.0]], {"output": "zscore"}) == [0.0] * 3
+    with pytest.raises(ValueError, match="fit_intercept"):
+        f.neutralize(
+            [1.0, 0.0, 0.0],
+            ["d"] * 3,
+            [[1.0, 2.0, 3.0]],
+            {"fit_intercept": False, "output": "zscore"},
+        )
 
 
 def test_risk_weights_and_caps_enforce_their_economic_constraints() -> None:
-    assert f.rank_to_weights([-0.0, 0.0], ["d"] * 2) == [0.0, 0.0]
+    rank_weights = f.transform_panel(
+        f.PanelTransformSpec(
+            [-0.0, 0.0],
+            [
+                {"name": "rank", "family": "cross_sectional", "op": "rank"},
+                {
+                    "name": "weights",
+                    "family": "cross_sectional",
+                    "op": "long_short_weights",
+                    "input": "rank",
+                },
+            ],
+            time_key=["d"] * 2,
+        )
+    )
+    assert rank_weights.get_column("weights") == [0.0, 0.0]
     with pytest.raises(ValueError, match="negative"):
         f.risk_scaled_weights([1.0, 2.0], ["d"] * 2, [1.0, -1.0])
     capped = f.transform_cross_sectional([-10.0, -1.0, 1.0, 10.0], ["d"] * 4, "cap_weights", {"max_abs": 0.3})

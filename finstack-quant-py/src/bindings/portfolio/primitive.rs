@@ -17,8 +17,7 @@ use crate::bindings::portfolio::container::PyPortfolio;
 #[pyclass(
     name = "PortfolioPrimitiveExposureReport",
     module = "finstack_quant.portfolio",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub(crate) struct PyPortfolioPrimitiveExposureReport {

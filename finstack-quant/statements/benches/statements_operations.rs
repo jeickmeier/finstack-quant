@@ -146,6 +146,7 @@ fn bench_model_building(c: &mut Criterion) {
 // Model Evaluation Benchmarks
 
 fn bench_model_evaluation(c: &mut Criterion) {
+    let q4 = PeriodId::quarter(2025, 4).unwrap();
     let mut group = c.benchmark_group("model_evaluation");
 
     // Simple value-only model
@@ -176,6 +177,14 @@ fn bench_model_evaluation(c: &mut Criterion) {
         model_builder.build().unwrap()
     };
 
+    // The final reported quarter is the fourth input.
+    assert_eq!(
+        Evaluator::new()
+            .evaluate(&simple_model)
+            .unwrap()
+            .get("revenue", &q4),
+        Some(130_000.0)
+    );
     group.bench_function("evaluate_value_only", |b| {
         b.iter(|| {
             let mut evaluator = Evaluator::new();
@@ -219,6 +228,14 @@ fn bench_model_evaluation(c: &mut Criterion) {
         model_builder.build().unwrap()
     };
 
+    // The two expense margins leave 20% of Q4 sales.
+    assert_eq!(
+        Evaluator::new()
+            .evaluate(&calc_model)
+            .unwrap()
+            .get("ebitda", &q4),
+        Some(26_000.0)
+    );
     group.bench_function("evaluate_with_calculations", |b| {
         b.iter(|| {
             let mut evaluator = Evaluator::new();
@@ -274,6 +291,14 @@ fn bench_model_evaluation(c: &mut Criterion) {
         model_builder.build().unwrap()
     };
 
+    // The four reported quarters range from 100k to 130k.
+    assert_eq!(
+        Evaluator::new()
+            .evaluate(&ts_model)
+            .unwrap()
+            .get("revenue_ttm", &q4),
+        Some(460_000.0)
+    );
     group.bench_function("evaluate_with_timeseries", |b| {
         b.iter(|| {
             let mut evaluator = Evaluator::new();
@@ -319,6 +344,14 @@ fn bench_model_evaluation(c: &mut Criterion) {
     }
     let large_model = large_builder.build().unwrap();
 
+    // The last metric represents 49% of Q4 sales.
+    assert_eq!(
+        Evaluator::new()
+            .evaluate(&large_model)
+            .unwrap()
+            .get("metric_49", &q4),
+        Some(63_700.0)
+    );
     group.bench_function("evaluate_50_nodes", |b| {
         b.iter(|| {
             let mut evaluator = Evaluator::new();
@@ -350,6 +383,14 @@ fn bench_model_evaluation(c: &mut Criterion) {
         model_builder.build().unwrap()
     };
 
+    // The last twelve monthly amounts run from 113k through 124k.
+    assert_eq!(
+        Evaluator::new()
+            .evaluate(&monthly_model)
+            .unwrap()
+            .get("revenue_ttm", &PeriodId::month(2026, 12).unwrap()),
+        Some(1_422_000.0)
+    );
     group.bench_function("evaluate_24_periods", |b| {
         b.iter(|| {
             let mut evaluator = Evaluator::new();
@@ -415,6 +456,7 @@ fn bench_dsl_operations(c: &mut Criterion) {
 // Forecast Method Benchmarks
 
 fn bench_forecast_methods(c: &mut Criterion) {
+    let q4 = PeriodId::quarter(2025, 4).unwrap();
     let mut group = c.benchmark_group("forecast_methods");
 
     // Forward fill
@@ -432,6 +474,14 @@ fn bench_forecast_methods(c: &mut Criterion) {
         model_builder.build().unwrap()
     };
 
+    // A constant series retains the only observation.
+    assert_eq!(
+        Evaluator::new()
+            .evaluate(&ff_model)
+            .unwrap()
+            .get("revenue", &q4),
+        Some(100_000.0)
+    );
     group.bench_function("forecast_forward_fill", |b| {
         b.iter(|| {
             let mut evaluator = Evaluator::new();
@@ -454,6 +504,18 @@ fn bench_forecast_methods(c: &mut Criterion) {
         model_builder.build().unwrap()
     };
 
+    // Three quarters of 5% compound growth from 100k.
+    // One micro-dollar allows binary64 rounding in the forecast checks.
+    assert!(
+        (Evaluator::new()
+            .evaluate(&growth_model)
+            .unwrap()
+            .get("revenue", &q4)
+            .unwrap()
+            - 115_762.5)
+            .abs()
+            < 1e-6
+    );
     group.bench_function("forecast_growth_rate", |b| {
         b.iter(|| {
             let mut evaluator = Evaluator::new();
@@ -489,6 +551,18 @@ fn bench_forecast_methods(c: &mut Criterion) {
         model_builder.build().unwrap()
     };
 
+    // Offline worksheet with centered quarterly trend rising 1,250 per quarter
+    // to 116,875 and the third of four mean-one seasonal ratios.
+    assert!(
+        (Evaluator::new()
+            .evaluate(&seasonal_model)
+            .unwrap()
+            .get("revenue", &q4)
+            .unwrap()
+            - 126_609.260_128_691_17)
+            .abs()
+            < 1e-6
+    );
     group.bench_function("forecast_seasonal", |b| {
         b.iter(|| {
             let mut evaluator = Evaluator::new();
@@ -511,6 +585,18 @@ fn bench_forecast_methods(c: &mut Criterion) {
         model_builder.build().unwrap()
     };
 
+    // Independent Python V1 c1/SHA-256, PCG XSL-RR 128/64, Box-Muller
+    // worksheet, revenue stream 42 with three log increments at drift .045.
+    assert!(
+        (Evaluator::new()
+            .evaluate(&lognormal_model)
+            .unwrap()
+            .get("revenue", &q4)
+            .unwrap()
+            - 110_162.893_356_593_17)
+            .abs()
+            < 1e-6
+    );
     group.bench_function("forecast_lognormal", |b| {
         b.iter(|| {
             let mut evaluator = Evaluator::new();
@@ -594,6 +680,11 @@ fn bench_results_export(c: &mut Criterion) {
 
     let mut evaluator = Evaluator::new();
     let small_results = evaluator.evaluate(&small_model).unwrap();
+    // 40% margin on Q4 sales.
+    assert_eq!(
+        small_results.get("gross_profit", &PeriodId::quarter(2025, 4).unwrap()),
+        Some(52_000.0)
+    );
 
     group.bench_function("export_to_long_table", |b| {
         b.iter(|| black_box(small_results.to_table_long().unwrap()))
@@ -633,6 +724,11 @@ fn bench_results_export(c: &mut Criterion) {
     let large_model = large_builder.build().unwrap();
     let mut evaluator = Evaluator::new();
     let large_results = evaluator.evaluate(&large_model).unwrap();
+    // The final metric is 100% of December revenue.
+    assert_eq!(
+        large_results.get("metric_20", &PeriodId::month(2026, 12).unwrap()),
+        Some(124_000.0)
+    );
 
     group.bench_function("export_large_to_long_table", |b| {
         b.iter(|| black_box(large_results.to_table_long().unwrap()))
@@ -701,114 +797,127 @@ fn bench_serialization(c: &mut Criterion) {
 // Full End-to-End Benchmarks
 
 fn bench_end_to_end(c: &mut Criterion) {
+    let q4 = PeriodId::quarter(2025, 4).unwrap();
     let mut group = c.benchmark_group("end_to_end");
 
     // Simple P&L model
-    group.bench_function("simple_pl_model", |b| {
-        b.iter(|| {
-            let model = {
-                let mut model_builder = ModelBuilder::new("pl");
-                model_builder.periods("2025Q1..Q4", Some("2025Q2")).unwrap();
-                model_builder.value(
-                    "revenue",
-                    &[
-                        (
-                            PeriodId::quarter(2025, 1).expect("valid period fixture"),
-                            AmountOrScalar::scalar(1_000_000.0),
-                        ),
-                        (
-                            PeriodId::quarter(2025, 2).expect("valid period fixture"),
-                            AmountOrScalar::scalar(1_100_000.0),
-                        ),
-                    ],
-                );
-                model_builder.forecast("revenue", ForecastSpec::growth(0.05));
-                model_builder.compute("cogs", "revenue * 0.6").unwrap();
-                model_builder
-                    .compute("gross_profit", "revenue - cogs")
-                    .unwrap();
-                model_builder.compute("opex", "revenue * 0.15").unwrap();
-                model_builder
-                    .compute("ebitda", "gross_profit - opex")
-                    .unwrap();
-                model_builder.compute("margin", "ebitda / revenue").unwrap();
-                model_builder.build().unwrap()
-            };
+    let simple_pl_model = || {
+        let model = {
+            let mut model_builder = ModelBuilder::new("pl");
+            model_builder.periods("2025Q1..Q4", Some("2025Q2")).unwrap();
+            model_builder.value(
+                "revenue",
+                &[
+                    (
+                        PeriodId::quarter(2025, 1).expect("valid period fixture"),
+                        AmountOrScalar::scalar(1_000_000.0),
+                    ),
+                    (
+                        PeriodId::quarter(2025, 2).expect("valid period fixture"),
+                        AmountOrScalar::scalar(1_100_000.0),
+                    ),
+                ],
+            );
+            model_builder.forecast("revenue", ForecastSpec::growth(0.05));
+            model_builder.compute("cogs", "revenue * 0.6").unwrap();
+            model_builder
+                .compute("gross_profit", "revenue - cogs")
+                .unwrap();
+            model_builder.compute("opex", "revenue * 0.15").unwrap();
+            model_builder
+                .compute("ebitda", "gross_profit - opex")
+                .unwrap();
+            model_builder.compute("margin", "ebitda / revenue").unwrap();
+            model_builder.build().unwrap()
+        };
 
-            let mut evaluator = Evaluator::new();
-            black_box(evaluator.evaluate(&model).unwrap())
-        })
+        let mut evaluator = Evaluator::new();
+        evaluator.evaluate(&model).unwrap()
+    };
+    // Q2 sales grown twice at 5% with a 25% EBITDA margin.
+    // A micro-dollar absorbs only floating-point rounding.
+    assert!((simple_pl_model().get("ebitda", &q4).unwrap() - 303_187.50).abs() < 1e-6);
+    group.bench_function("simple_pl_model", |b| {
+        b.iter(|| black_box(simple_pl_model()))
     });
 
     // Complex financial model
-    group.bench_function("complex_financial_model", |b| {
-        b.iter(|| {
-            let mut seasonal_params = IndexMap::new();
-            seasonal_params.insert(
-                "historical".into(),
-                serde_json::json!([
-                    1_000_000.0,
-                    1_100_000.0,
-                    1_200_000.0,
-                    1_150_000.0,
-                    1_050_000.0,
-                    1_150_000.0,
-                    1_250_000.0,
-                    1_200_000.0
-                ]),
+    let complex_financial_model = || {
+        let mut seasonal_params = IndexMap::new();
+        seasonal_params.insert(
+            "historical".into(),
+            serde_json::json!([
+                1_000_000.0,
+                1_100_000.0,
+                1_200_000.0,
+                1_150_000.0,
+                1_050_000.0,
+                1_150_000.0,
+                1_250_000.0,
+                1_200_000.0
+            ]),
+        );
+        seasonal_params.insert("season_length".into(), serde_json::json!(4));
+        seasonal_params.insert("mode".into(), serde_json::json!("multiplicative"));
+
+        let model = {
+            let mut model_builder = ModelBuilder::new("complex");
+            model_builder.periods("2025Q1..Q4", Some("2025Q1")).unwrap();
+            model_builder.value(
+                "revenue",
+                &[(
+                    PeriodId::quarter(2025, 1).expect("valid period fixture"),
+                    AmountOrScalar::scalar(1_000_000.0),
+                )],
             );
-            seasonal_params.insert("season_length".into(), serde_json::json!(4));
-            seasonal_params.insert("mode".into(), serde_json::json!("multiplicative"));
+            model_builder.forecast(
+                "revenue",
+                ForecastSpec::from_params(ForecastMethod::Seasonal, seasonal_params).unwrap(),
+            );
+            model_builder.compute("cogs", "revenue * 0.6").unwrap();
+            model_builder
+                .compute("gross_profit", "revenue - cogs")
+                .unwrap();
+            model_builder.compute("opex", "revenue * 0.15").unwrap();
+            model_builder.compute("depreciation", "10000").unwrap();
+            model_builder
+                .compute("ebitda", "gross_profit - opex")
+                .unwrap();
+            model_builder
+                .compute("ebit", "ebitda - depreciation")
+                .unwrap();
+            model_builder.compute("interest_expense", "50000").unwrap();
+            model_builder
+                .compute("ebt", "ebit - interest_expense")
+                .unwrap();
+            model_builder.compute("tax_expense", "ebt * 0.21").unwrap();
+            model_builder
+                .compute("net_income", "ebt - tax_expense")
+                .unwrap();
+            model_builder
+                .compute("revenue_growth", "pct_change(revenue)")
+                .unwrap();
+            model_builder
+                .compute("revenue_ttm", "rolling_sum(revenue, 4)")
+                .unwrap();
+            model_builder
+                .compute("ebitda_margin", "ebitda / revenue")
+                .unwrap();
+            model_builder.build().unwrap()
+        };
 
-            let model = {
-                let mut model_builder = ModelBuilder::new("complex");
-                model_builder.periods("2025Q1..Q4", Some("2025Q1")).unwrap();
-                model_builder.value(
-                    "revenue",
-                    &[(
-                        PeriodId::quarter(2025, 1).expect("valid period fixture"),
-                        AmountOrScalar::scalar(1_000_000.0),
-                    )],
-                );
-                model_builder.forecast(
-                    "revenue",
-                    ForecastSpec::from_params(ForecastMethod::Seasonal, seasonal_params).unwrap(),
-                );
-                model_builder.compute("cogs", "revenue * 0.6").unwrap();
-                model_builder
-                    .compute("gross_profit", "revenue - cogs")
-                    .unwrap();
-                model_builder.compute("opex", "revenue * 0.15").unwrap();
-                model_builder.compute("depreciation", "10000").unwrap();
-                model_builder
-                    .compute("ebitda", "gross_profit - opex")
-                    .unwrap();
-                model_builder
-                    .compute("ebit", "ebitda - depreciation")
-                    .unwrap();
-                model_builder.compute("interest_expense", "50000").unwrap();
-                model_builder
-                    .compute("ebt", "ebit - interest_expense")
-                    .unwrap();
-                model_builder.compute("tax_expense", "ebt * 0.21").unwrap();
-                model_builder
-                    .compute("net_income", "ebt - tax_expense")
-                    .unwrap();
-                model_builder
-                    .compute("revenue_growth", "pct_change(revenue)")
-                    .unwrap();
-                model_builder
-                    .compute("revenue_ttm", "rolling_sum(revenue, 4)")
-                    .unwrap();
-                model_builder
-                    .compute("ebitda_margin", "ebitda / revenue")
-                    .unwrap();
-                model_builder.build().unwrap()
-            };
-
-            let mut evaluator = Evaluator::new();
-            black_box(evaluator.evaluate(&model).unwrap())
-        })
+        let mut evaluator = Evaluator::new();
+        evaluator.evaluate(&model).unwrap()
+    };
+    // Offline seasonal worksheet gives Q4 sales of 1,265,859.856241.
+    // Apply a 25% EBITDA margin, 60k in costs and 21% tax.
+    // A micro-dollar absorbs only floating-point rounding.
+    assert!(
+        (complex_financial_model().get("net_income", &q4).unwrap() - 202_607.321_607_597_96).abs()
+            < 1e-6
+    );
+    group.bench_function("complex_financial_model", |b| {
+        b.iter(|| black_box(complex_financial_model()))
     });
 
     group.finish();

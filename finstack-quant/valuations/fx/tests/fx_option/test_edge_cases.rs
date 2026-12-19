@@ -4,7 +4,7 @@
 //! to ensure robustness.
 
 use super::helpers::*;
-use finstack_quant_core::dates::DayCountContext;
+
 use finstack_quant_valuations_core::instruments::Instrument;
 use time::macros::date;
 
@@ -19,7 +19,7 @@ fn test_zero_volatility_call_becomes_forward() {
     let call = build_call_option(as_of, expiry, strike, 1_000_000.0);
     let params = MarketParams {
         spot,
-        vol: 1e-10,
+        vol: 0.0,
         ..Default::default()
     };
     let market = build_market_context(as_of, params);
@@ -27,22 +27,10 @@ fn test_zero_volatility_call_becomes_forward() {
     // Act
     let pv = call.value(&market, as_of).unwrap();
 
-    // Assert: At zero vol, ATM option ~ forward value
-    // Forward = S * exp(-r_f * T) - K * exp(-r_d * T)
-    let t = call
-        .day_count
-        .year_fraction(as_of, call.expiry, DayCountContext::default())
-        .unwrap();
-    let forward_value = 1_000_000.0
-        * (spot * (-params.r_foreign * t).exp() - strike * (-params.r_domestic * t).exp());
-
-    // At zero vol, option converges to max(forward, 0)
-    assert_approx_eq(
-        pv.amount(),
-        forward_value.max(0.0),
-        1e-2,
-        100.0,
-        "Zero vol option",
+    // Analytical zero-volatility limit, USD for EUR 1m, 366 ACT/365F days.
+    assert!(
+        (pv.amount() - 23_588.322_345_616_187).abs() < 1e-8,
+        "{pv:?}"
     );
 }
 
@@ -196,7 +184,7 @@ fn test_at_expiry_boundary() {
     let pv = call.value(&market, as_of).unwrap();
 
     // Assert: Should equal intrinsic
-    let intrinsic = (spot - strike).max(0.0) * 1_000_000.0;
+    let intrinsic = 50_000.0;
     assert_approx_eq(
         pv.amount(),
         intrinsic,
@@ -337,11 +325,7 @@ fn test_strike_zero_edge_case() {
     let pv = call.value(&market, as_of).unwrap();
 
     // Assert: Call with K=0 is worth discounted forward spot
-    let t = call
-        .day_count
-        .year_fraction(as_of, call.expiry, DayCountContext::default())
-        .unwrap();
-    let expected = 1_000_000.0 * params.spot * (-params.r_foreign * t).exp();
+    let expected = 1_188_027.251_361_307; // EUR 1m at 1% continuous for 366 days, in USD
     assert_approx_eq(
         pv.amount(),
         expected,
@@ -393,32 +377,38 @@ fn physical_exercise_outcome_is_required_only_until_delivery() {
     let expiry = date!(2026 - 12 - 07);
     let delivery = date!(2026 - 12 - 09);
     let settled = date!(2026 - 12 - 10);
-    let mut option = build_call_option(expiry, expiry, 1.1, 1_000_000.0);
+    let option = build_call_option(expiry, expiry, 1.1, 1_000_000.0);
     let empty = MarketContext::new();
-    for exercised in [None, Some(false), Some(true)] {
-        option.delivery = FxOptionDelivery::Physical {
+    use finstack_quant_valuations_core::pricer::PricingError;
+    let price = |exercised, date| {
+        let mut contract = option.clone();
+        contract.delivery = FxOptionDelivery::Physical {
             date: delivery,
             position: FxOptionPosition::Long,
             exercised,
         };
-        for date in [expiry, delivery, settled] {
-            if date <= delivery && exercised == Some(true) {
-                continue;
-            }
-            let result =
-                option.price_with_metrics(&empty, date, &[MetricId::Delta], Default::default());
-            if date <= delivery && exercised.is_none() {
-                assert!(
-                    result
-                        .unwrap_err()
-                        .to_string()
-                        .contains("confirmed exercise")
-                );
-            } else {
-                let result = result.unwrap();
-                assert_eq!(result.value.amount(), 0.0);
-                assert_eq!(result.metric(MetricId::Delta), Some(0.0));
-            }
-        }
+        contract.price_with_metrics(&empty, date, &[MetricId::Delta], Default::default())
+    };
+    for date in [expiry, delivery] {
+        let missing_status = price(None, date).expect_err("exercise confirmation required");
+        assert!(missing_status.to_string().contains("confirmed exercise"));
+        let error =
+            price(Some(true), date).expect_err("unsettled exchange requires USD discounting");
+        assert!(
+            matches!(error, PricingError::MissingMarketData { ref missing_id, .. }
+            if missing_id == DOMESTIC_ID),
+            "{error}"
+        );
+    }
+    for (status, date) in [
+        (Some(false), expiry),
+        (Some(false), delivery),
+        (None, settled),
+        (Some(false), settled),
+        (Some(true), settled),
+    ] {
+        let result = price(status, date).expect("closed contract");
+        assert_eq!(result.value.amount(), 0.0);
+        assert_eq!(result.metric(MetricId::Delta), Some(0.0));
     }
 }

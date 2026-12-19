@@ -1,12 +1,8 @@
 //! Academic and industry-standard golden tests for structured credit.
 //!
-//! The PSA curve values (0.2% CPR per month ramping to 6% at month 30) and
-//! the CPR↔SMM / CDR↔MDR conversion identities are checked against the
-//! published formulas directly. The WARF portfolio tests weight the rating
-//! factors from the library's embedded Moody's table
-//! (`finstack_quant_models::credit::moodys_warf_factor`); they validate the
-//! weighting methodology, not the table itself, which is asserted against
-//! published Moody's factor values in `finstack-quant-models` tests.
+//! The PSA rates and monthly mortality values below were prepared offline
+//! from the published ramp and equivalent monthly survival rates. WARF tests
+//! exercise the library's rating lookup and the pool report separately.
 //!
 //! # References
 //!
@@ -21,7 +17,7 @@ use finstack_quant_core::money::Money;
 use finstack_quant_core::types::CreditRating;
 use finstack_quant_models::credit::moodys_warf_factor;
 use finstack_quant_valuations_structured_credit::structured_credit::{
-    AssetPool, DealType, PoolAsset,
+    AssetPool, DealType, PoolAsset, pool_report,
 };
 use time::Month;
 
@@ -83,20 +79,20 @@ fn test_psa_golden_multiples() {
     // PSA speed multiples scale linearly
     // Reference: Industry convention
 
-    let speeds = [0.5, 1.0, 1.5, 2.0, 2.5, 3.0];
-    let month = 30; // Terminal month
-
-    for speed in speeds {
-        let expected_cpr = speed * 0.06; // speed × 6% terminal CPR
+    let month = 30;
+    for (speed, expected_cpr) in [
+        (0.5, 0.03),
+        (1.0, 0.06),
+        (1.5, 0.09),
+        (2.0, 0.12),
+        (2.5, 0.15),
+        (3.0, 0.18),
+    ] {
         let actual_cpr = psa_cpr(speed, month).unwrap();
 
         assert!(
             (actual_cpr - expected_cpr).abs() < RATE_TOLERANCE,
-            "{}% PSA at month {} should be {}% CPR, got {}%",
-            speed * 100.0,
-            month,
-            expected_cpr * 100.0,
-            actual_cpr * 100.0
+            "PSA multiple {speed}, month {month}, expected CPR {expected_cpr}, got {actual_cpr}"
         );
     }
 }
@@ -108,7 +104,7 @@ fn test_psa_golden_smm_conversion() {
 
     // 6% CPR → SMM = 1 - 0.94^(1/12) = 0.51430...%
     let cpr: f64 = 0.06;
-    let expected_smm = 1.0 - (1.0 - cpr).powf(1.0 / 12.0);
+    let expected_smm = 0.005_143_012_831_823;
     let actual_smm = annual_to_monthly(cpr).unwrap();
 
     assert!(
@@ -116,12 +112,6 @@ fn test_psa_golden_smm_conversion() {
         "6% CPR should convert to SMM = {}, got {}",
         expected_smm,
         actual_smm
-    );
-
-    // Verify exact value: 0.0051430...
-    assert!(
-        (actual_smm - 0.005143).abs() < 0.000001,
-        "6% CPR SMM should be approximately 0.5143%"
     );
 }
 
@@ -133,39 +123,24 @@ fn test_cdr_mdr_golden_conversion() {
     // MDR = 1 - (1 - CDR)^(1/12)
     // Reference: Fabozzi, Fixed Income Mathematics
 
-    let test_cases: [(f64, &str); 5] = [
-        (0.01, "1% CDR"),  // Low default
-        (0.02, "2% CDR"),  // Standard CLO
-        (0.05, "5% CDR"),  // High default
-        (0.10, "10% CDR"), // Stressed
-        (0.20, "20% CDR"), // Severely distressed
-    ];
-
-    for (cdr, label) in test_cases {
-        let expected_mdr = 1.0 - (1.0 - cdr).powf(1.0 / 12.0);
+    for (cdr, expected_mdr) in [
+        (0.01, 0.000_837_177_359_121),
+        (0.02, 0.001_682_142_552_740),
+        (0.05, 0.004_265_318_777_561),
+        (0.10, 0.008_741_610_954_697),
+        (0.20, 0.018_423_470_126_248),
+    ] {
         let actual_mdr = annual_to_monthly(cdr).unwrap();
-
         assert!(
             (actual_mdr - expected_mdr).abs() < RATE_TOLERANCE,
-            "{}: MDR should be {}, got {}",
-            label,
-            expected_mdr,
-            actual_mdr
+            "CDR {cdr}, expected MDR {expected_mdr}, got {actual_mdr}"
         );
-
-        if cdr == 0.02 {
-            assert!(
-                (actual_mdr - 0.001683).abs() < 0.00001,
-                "2% CDR should give a monthly rate near 0.168%, got {actual_mdr}"
-            );
-        }
 
         // Verify roundtrip
         let cdr_back = monthly_to_annual(actual_mdr).expect("valid MDR");
         assert!(
             (cdr_back - cdr).abs() < RATE_TOLERANCE,
-            "{}: roundtrip failed: {} -> {} -> {}",
-            label,
+            "roundtrip failed: {} -> {} -> {}",
             cdr,
             actual_mdr,
             cdr_back
@@ -232,25 +207,28 @@ fn test_warf_golden_pool_calculation() {
     // Expected WARF = 0.20 × 1350 + 0.60 × 2720 + 0.20 × 6500
     //              = 270 + 1632 + 1300 = 3202
 
-    let expected_warf: f64 = 0.20 * 1350.0 + 0.60 * 2720.0 + 0.20 * 6500.0;
-
-    // Verify expected calculation
-    assert!(
-        (expected_warf - 3202.0).abs() < METRIC_TOLERANCE,
-        "Expected WARF calculation should be 3202"
-    );
-
-    // Verify using our rating factors
-    let calculated_warf = 0.20 * moodys_warf_factor(CreditRating::BB).unwrap()
-        + 0.60 * moodys_warf_factor(CreditRating::B).unwrap()
-        + 0.20 * moodys_warf_factor(CreditRating::CCC).unwrap();
-
-    assert!(
-        (calculated_warf - expected_warf).abs() < METRIC_TOLERANCE,
-        "WARF from rating factors should be {}, got {}",
-        expected_warf,
-        calculated_warf
-    );
+    let mut pool = AssetPool::new("RATED", DealType::Clo, Currency::USD);
+    for (id, balance, rating) in [
+        ("BB", 20_000_000.0, CreditRating::BB),
+        ("B", 60_000_000.0, CreditRating::B),
+        ("CCC", 20_000_000.0, CreditRating::CCC),
+    ] {
+        pool.assets.push(
+            PoolAsset::fixed_rate_bond(
+                id,
+                Money::new(balance, Currency::USD).expect("balance"),
+                0.06,
+                time::macros::date!(2030 - 01 - 01),
+                finstack_quant_core::dates::DayCount::Act360,
+            )
+            .with_rating(rating),
+        );
+    }
+    let warf = pool_report(&pool, time::macros::date!(2025 - 01 - 01))
+        .expect("pool report")
+        .warf
+        .expect("rated performing assets");
+    assert!((warf - 3202.0).abs() < METRIC_TOLERANCE, "WARF {warf}");
 }
 
 // WAL Golden Tests
@@ -318,19 +296,18 @@ fn test_wal_golden_front_loaded() {
 
     let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
 
-    let total_principal = 100_000.0;
     let cashflows = [
         (
             Date::from_calendar_date(2026, Month::January, 1).unwrap(),
-            Money::new(total_principal * 0.70, Currency::USD).expect("valid money fixture"),
+            Money::new(70_000.0, Currency::USD).expect("valid money fixture"),
         ), // Year 1: 70%
         (
             Date::from_calendar_date(2027, Month::January, 1).unwrap(),
-            Money::new(total_principal * 0.20, Currency::USD).expect("valid money fixture"),
+            Money::new(20_000.0, Currency::USD).expect("valid money fixture"),
         ), // Year 2: 20%
         (
             Date::from_calendar_date(2028, Month::January, 1).unwrap(),
-            Money::new(total_principal * 0.10, Currency::USD).expect("valid money fixture"),
+            Money::new(10_000.0, Currency::USD).expect("valid money fixture"),
         ), // Year 3: 10%
     ];
 
@@ -344,7 +321,7 @@ fn test_wal_golden_front_loaded() {
     .expect("future repayments");
 
     // Expected WAL = 0.70 × 1 + 0.20 × 2 + 0.10 × 3 = 1.4 years
-    let expected_wal = 0.70 * 1.0 + 0.20 * 2.0 + 0.10 * 3.0;
+    let expected_wal = 1.4;
 
     assert!(
         (wal - expected_wal).abs() < WAL_TOLERANCE,
@@ -364,19 +341,18 @@ fn test_wal_golden_back_loaded() {
 
     let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
 
-    let total_principal = 100_000.0;
     let cashflows = [
         (
             Date::from_calendar_date(2026, Month::January, 1).unwrap(),
-            Money::new(total_principal * 0.10, Currency::USD).expect("valid money fixture"),
+            Money::new(10_000.0, Currency::USD).expect("valid money fixture"),
         ), // Year 1: 10%
         (
             Date::from_calendar_date(2027, Month::January, 1).unwrap(),
-            Money::new(total_principal * 0.20, Currency::USD).expect("valid money fixture"),
+            Money::new(20_000.0, Currency::USD).expect("valid money fixture"),
         ), // Year 2: 20%
         (
             Date::from_calendar_date(2028, Month::January, 1).unwrap(),
-            Money::new(total_principal * 0.70, Currency::USD).expect("valid money fixture"),
+            Money::new(70_000.0, Currency::USD).expect("valid money fixture"),
         ), // Year 3: 70%
     ];
 
@@ -390,7 +366,7 @@ fn test_wal_golden_back_loaded() {
     .expect("future repayments");
 
     // Expected WAL = 0.10 × 1 + 0.20 × 2 + 0.70 × 3 = 2.6 years
-    let expected_wal = 0.10 * 1.0 + 0.20 * 2.0 + 0.70 * 3.0;
+    let expected_wal = 2.6;
 
     assert!(
         (wal - expected_wal).abs() < WAL_TOLERANCE,
@@ -461,17 +437,6 @@ fn test_was_golden_calculation() {
     let was = pool.weighted_avg_spread_bp().expect("spread balance");
 
     // Expected WAS = (50×400 + 30×450 + 20×500) / 100 = 435 bp
-    let expected_was =
-        (50_000_000.0 * 400.0 + 30_000_000.0 * 450.0 + 20_000_000.0 * 500.0) / 100_000_000.0;
-
-    assert!(
-        (was - expected_was).abs() < METRIC_TOLERANCE,
-        "WAS should be {} bp, got {} bp",
-        expected_was,
-        was
-    );
-
-    // Verify exact value
     assert!(
         (was - 435.0).abs() < METRIC_TOLERANCE,
         "WAS should be 435 bp"

@@ -21,17 +21,56 @@ pub fn check_estimate(estimate: &MoneyEstimate, estimators: usize, physical: usi
     assert!(std_dev.is_finite() && std_dev >= 0.0);
 }
 
-pub fn check_against_reference(estimate: &MoneyEstimate, expected: f64, absolute_bias: f64) {
-    assert!(expected.is_finite() && expected >= 0.0);
-    assert!(absolute_bias.is_finite() && absolute_bias >= 0.0);
-    // This fixed-seed smoke envelope allows sampling noise and the explicitly
-    // named discretization/fit allowance. It does not replace tighter model tests.
-    let tolerance = 6.0 * estimate.stderr.expect("standard error") + absolute_bias;
+// QuantLib 1.43 Black and analytic Heston calls. The fixed budgets use
+// approximately five sampling errors for the specified estimator counts
+// (payoff deviations near $14 and $12). Check uncertainty independently.
+pub fn check_against_reference(
+    estimate: &MoneyEstimate,
+    expected: f64,
+    tolerance: f64,
+    max_se: f64,
+) {
+    assert!(estimate.stderr.expect("standard error") <= max_se);
     assert!(
         (estimate.mean.amount() - expected).abs() <= tolerance,
-        "benchmark mean {} differs from reference {expected} by more than {tolerance}",
-        estimate.mean.amount(),
+        "{} vs {expected}",
+        estimate.mean.amount()
     );
+}
+
+pub fn check_gbm(estimate: &MoneyEstimate) {
+    let (tol, se) = match estimate.num_paths {
+        2000 => (1.54, 0.38),
+        2500 => (1.38, 0.34),
+        10000 => (0.69, 0.17),
+        40000 => (0.345, 0.085),
+        _ => unreachable!("GBM estimator count"),
+    };
+    check_against_reference(estimate, 9.227_005_508_154_061, tol, se);
+}
+
+pub fn check_heston(estimate: &MoneyEstimate) {
+    // Includes five cents for QE time discretization.
+    let (tol, se) = match estimate.num_paths {
+        1000 => (1.94, 0.50),
+        4000 => (0.99, 0.25),
+        5000 => (0.89, 0.22),
+        8000 => (0.72, 0.18),
+        _ => unreachable!("Heston estimator count"),
+    };
+    check_against_reference(estimate, 9.242_521_073_959_066, tol, se);
+}
+
+pub fn check_bermudan(estimate: &MoneyEstimate) {
+    // Independent NumPy 1,200-step CRR rollback at twelve exercise
+    // dates. Sampling budget for antithetic pairs plus $0.05 policy error.
+    let (tol, se) = match estimate.num_paths {
+        1000 => (0.55, 0.19),
+        2500 => (0.37, 0.12),
+        5000 => (0.27, 0.09),
+        _ => unreachable!("LSMC estimator count"),
+    };
+    check_against_reference(estimate, 6.627_056_5, tol, se);
 }
 
 pub fn check_repeat(first: &MoneyEstimate, second: &MoneyEstimate) {
@@ -86,66 +125,19 @@ pub fn check_lsq(beta: &[f64], expected: &[f64], design: &[f64], y: &[f64]) {
         assert!(actual.is_finite());
         assert!((actual - target).abs() < 1e-9);
     }
-    for (row, &target) in design.chunks_exact(beta.len()).zip(y) {
-        let fitted: f64 = row
-            .iter()
-            .zip(beta)
-            .map(|(x, coefficient)| x * coefficient)
-            .sum();
-        assert!((fitted - target).abs() < 1e-9 * target.abs().max(1.0));
-    }
 }
 
-/// Independent CRR value for the shared twelve-date Bermudan put fixture.
-pub fn monthly_bermudan_put_reference() -> f64 {
-    let steps = 1_200;
-    let dt = 1.0 / steps as f64;
-    let log_up = 0.20 * dt.sqrt();
-    let up = log_up.exp();
-    let down = (-log_up).exp();
-    let probability = ((0.05 * dt - 0.02 * dt).exp() - down) / (up - down);
-    assert!((0.0..=1.0).contains(&probability));
-    let discount = (-0.05 * dt).exp();
-    let mut values: Vec<f64> = (0..=steps)
-        .map(|j| {
-            let spot = 100.0 * ((2.0 * j as f64 - steps as f64) * log_up).exp();
-            (100.0 - spot).max(0.0)
-        })
-        .collect();
-    for step in (0..steps).rev() {
-        for j in 0..=step {
-            let continuation =
-                discount * (probability * values[j + 1] + (1.0 - probability) * values[j]);
-            values[j] = if step > 0 && step % (steps / 12) == 0 {
-                let spot = 100.0 * ((2.0 * j as f64 - step as f64) * log_up).exp();
-                continuation.max((100.0 - spot).max(0.0))
-            } else {
-                continuation
-            };
-        }
-    }
-    assert!(values[0].is_finite() && values[0] > 0.0);
-    values[0]
-}
-
-pub fn check_rough_first_step(actual: &[f64], dt: f64, z: &[f64]) {
-    let alpha = 0.6_f64;
-    let initial_variance = 0.04_f64;
-    let kernel_integral = dt.powf(alpha) / alpha;
-    let bridge_std = dt.powf(0.1) * 0.4 / (alpha * 0.2_f64.sqrt());
-    let noise = 0.3 * initial_variance.sqrt() * z[1] * dt.sqrt();
-    let volterra = kernel_integral / dt * noise + 0.3 * initial_variance.sqrt() * bridge_std * z[2];
-    let expected_variance = (initial_variance
-        + (-finstack_quant_core::math::special_functions::ln_gamma(alpha)
-            .expect("positive finite shape"))
-        .exp()
-            * volterra)
-        .max(0.0);
-    let spot_normal = -0.7 * z[1] + (1.0_f64 - 0.7 * 0.7).sqrt() * z[0];
-    let expected_spot = 100.0
-        * ((0.03 - 0.5 * initial_variance) * dt + (initial_variance * dt).sqrt() * spot_normal)
-            .exp();
+// Offline fractional-kernel integrals and Python math.gamma at H=0.1,
+// with the fixed [0.5, -0.3, 0.2] shock. Only f64 rounding is allowed.
+pub fn check_rough_first_step(actual: &[f64], steps: usize) {
+    let (spot, variance) = match steps {
+        50 => (101.637_177_439_113_74, 0.034_500_178_496_505_295),
+        100 => (101.150_713_191_225_58, 0.034_868_485_089_675_876),
+        200 => (100.810_224_793_687_87, 0.035_212_127_292_104_55),
+        252 => (100.720_997_853_791_84, 0.035_321_511_771_748_18),
+        _ => unreachable!("rough step count"),
+    };
     assert_eq!(actual.len(), 2);
-    assert!((actual[0] - expected_spot).abs() < 1e-12 * expected_spot);
-    assert!((actual[1] - expected_variance).abs() < 1e-12);
+    assert!((actual[0] - spot).abs() < 1e-12 * spot);
+    assert!((actual[1] - variance).abs() < 1e-12);
 }

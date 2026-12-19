@@ -266,34 +266,55 @@ fn test_cds_conventions_consistency() {
     }
 }
 
-/// Test that the registry's primary CDS family per currency (with the
-/// North American fallback) returns the expected conventions.
+/// Each supported currency must have its primary family registered.
 #[test]
 fn test_cds_convention_currency_detection() {
     use finstack_quant_core::currency::Currency;
     use finstack_quant_valuations_core::market::conventions::ConventionRegistry;
 
     let registry = ConventionRegistry::try_global().expect("CDS registry");
-    let detect = |ccy| {
-        registry
-            .primary_cds_family(ccy)
-            .unwrap_or(CdsConvention::IsdaNa)
-    };
 
     // North American currencies
-    assert_eq!(detect(Currency::USD), CdsConvention::IsdaNa);
-    assert_eq!(detect(Currency::CAD), CdsConvention::IsdaNa);
+    assert_eq!(
+        registry.primary_cds_family(Currency::USD),
+        Some(CdsConvention::IsdaNa)
+    );
+    assert_eq!(
+        registry.primary_cds_family(Currency::CAD),
+        Some(CdsConvention::IsdaNa)
+    );
 
     // European currencies
-    assert_eq!(detect(Currency::EUR), CdsConvention::IsdaEu);
-    assert_eq!(detect(Currency::GBP), CdsConvention::IsdaEu);
-    assert_eq!(detect(Currency::CHF), CdsConvention::IsdaEu);
+    assert_eq!(
+        registry.primary_cds_family(Currency::EUR),
+        Some(CdsConvention::IsdaEu)
+    );
+    assert_eq!(
+        registry.primary_cds_family(Currency::GBP),
+        Some(CdsConvention::IsdaEu)
+    );
+    assert_eq!(
+        registry.primary_cds_family(Currency::CHF),
+        Some(CdsConvention::IsdaEu)
+    );
 
     // Asian currencies
-    assert_eq!(detect(Currency::JPY), CdsConvention::IsdaAs);
-    assert_eq!(detect(Currency::AUD), CdsConvention::IsdaAs);
-    assert_eq!(detect(Currency::HKD), CdsConvention::IsdaAs);
-    assert_eq!(detect(Currency::SGD), CdsConvention::IsdaAs);
+    assert_eq!(
+        registry.primary_cds_family(Currency::JPY),
+        Some(CdsConvention::IsdaAs)
+    );
+    assert_eq!(
+        registry.primary_cds_family(Currency::AUD),
+        Some(CdsConvention::IsdaAs)
+    );
+    assert_eq!(
+        registry.primary_cds_family(Currency::HKD),
+        Some(CdsConvention::IsdaAs)
+    );
+    assert_eq!(
+        registry.primary_cds_family(Currency::SGD),
+        Some(CdsConvention::IsdaAs)
+    );
 }
 
 /// Standard CDS use the trade currency within the selected regional family.

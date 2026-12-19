@@ -19,12 +19,7 @@ use crate::bindings::core::market_data::curves::{PyDiscountCurve, PyHazardCurve}
 use crate::bindings::margin::im::{PySimmCalculator, PySimmSensitivities};
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "FundingConfig")]
-#[pyclass(
-    name = "FundingConfig",
-    module = "finstack_quant.margin",
-    skip_from_py_object,
-    frozen
-)]
+#[pyclass(name = "FundingConfig", module = "finstack_quant.margin", frozen)]
 #[derive(Clone)]
 pub struct PyFundingConfig {
     pub(super) inner: xva::FundingConfig,
@@ -84,12 +79,7 @@ impl PyFundingConfig {
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "ExposureDiagnostics")]
-#[pyclass(
-    name = "ExposureDiagnostics",
-    module = "finstack_quant.margin",
-    skip_from_py_object,
-    frozen
-)]
+#[pyclass(name = "ExposureDiagnostics", module = "finstack_quant.margin", frozen)]
 #[derive(Clone)]
 pub struct PyExposureDiagnostics {
     pub(super) inner: xva::ExposureDiagnostics,
@@ -129,12 +119,7 @@ impl PyExposureDiagnostics {
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "ExposureProfile")]
-#[pyclass(
-    name = "ExposureProfile",
-    module = "finstack_quant.margin",
-    skip_from_py_object,
-    frozen
-)]
+#[pyclass(name = "ExposureProfile", module = "finstack_quant.margin", frozen)]
 #[derive(Clone)]
 pub struct PyExposureProfile {
     pub(super) inner: xva::ExposureProfile,
@@ -353,12 +338,7 @@ tabular_methods!(
 );
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "XvaResult")]
-#[pyclass(
-    name = "XvaResult",
-    module = "finstack_quant.margin",
-    skip_from_py_object,
-    frozen
-)]
+#[pyclass(name = "XvaResult", module = "finstack_quant.margin", frozen)]
 #[derive(Clone)]
 pub struct PyXvaResult {
     pub(super) inner: xva::XvaResult,
@@ -420,12 +400,7 @@ tabular_methods!(
 );
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "ImDecayProfile")]
-#[pyclass(
-    name = "ImDecayProfile",
-    module = "finstack_quant.margin",
-    skip_from_py_object,
-    frozen
-)]
+#[pyclass(name = "ImDecayProfile", module = "finstack_quant.margin", frozen)]
 #[derive(Clone)]
 pub struct PyImDecayProfile {
     pub(super) inner: mva::ImDecayProfile,
@@ -472,12 +447,7 @@ impl PyImDecayProfile {
 crate::bindings::macros::serde_repr!(PyImDecayProfile, "ImDecayProfile", enum_fields);
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "ImProjectionSpec")]
-#[pyclass(
-    name = "ImProjectionSpec",
-    module = "finstack_quant.margin",
-    frozen,
-    skip_from_py_object
-)]
+#[pyclass(name = "ImProjectionSpec", module = "finstack_quant.margin", frozen)]
 struct PyImProjectionSpec {
     inner: mva::ImProjectionSpec,
 }
@@ -517,12 +487,7 @@ impl PyImProjectionSpec {
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "MarginFundingSpread")]
-#[pyclass(
-    name = "MarginFundingSpread",
-    module = "finstack_quant.margin",
-    frozen,
-    skip_from_py_object
-)]
+#[pyclass(name = "MarginFundingSpread", module = "finstack_quant.margin", frozen)]
 #[derive(Clone)]
 struct PyMarginFundingSpread {
     inner: mva::MarginFundingSpread,
@@ -557,12 +522,7 @@ impl PyMarginFundingSpread {
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "ImProfile")]
-#[pyclass(
-    name = "ImProfile",
-    module = "finstack_quant.margin",
-    skip_from_py_object,
-    frozen
-)]
+#[pyclass(name = "ImProfile", module = "finstack_quant.margin", frozen)]
 #[derive(Clone)]
 pub struct PyImProfile {
     pub(super) inner: mva::ImProfile,
@@ -643,12 +603,7 @@ tabular_methods!(
 );
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._xva", "MvaResult")]
-#[pyclass(
-    name = "MvaResult",
-    module = "finstack_quant.margin",
-    frozen,
-    skip_from_py_object
-)]
+#[pyclass(name = "MvaResult", module = "finstack_quant.margin", frozen)]
 #[derive(Clone)]
 pub struct PyMvaResult {
     pub(super) inner: mva::MvaResult,

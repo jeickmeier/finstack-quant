@@ -1283,39 +1283,100 @@ mod tests {
             .model(NelsonSiegelModel::ns(0.04, -0.02, 0.015, 2.0).expect("ns"))
             .build()
             .expect("combined ns");
-        for x in [0.5_f64, 1.5, 700.0] {
-            for ratio in [x.next_down(), x, x.next_up()] {
-                let t = 2.0 * ratio;
-                let df = curve.df(t).expect("discount");
-                let fwd = curve.instantaneous_forward(t).expect("forward");
-                assert_eq!(df.to_bits(), combined.df(t).unwrap().to_bits());
-                assert_eq!(
-                    fwd.to_bits(),
-                    combined.instantaneous_forward(t).unwrap().to_bits()
-                );
-
-                let decay = (-ratio).exp();
-                let k = 0.04 * t - 0.01 * (1.0 - decay) - 0.015 * t * decay;
-                assert!((df / (-k).exp() - 1.0).abs() < 1e-14);
-                assert!((fwd - (0.04 + (-0.02 + 0.015 * ratio) * decay)).abs() < 1e-15);
-            }
+        // Decimal integration of the Nelson–Siegel basis at each adjacent binary64
+        // expiry. Relative discount and integrated-rate errors include exp rounding.
+        for (t, discount, k, forward) in [
+            (
+                0.9999999999999999,
+                0.973393025498489,
+                0.02696734670143683,
+                0.03241836675359208,
+            ),
+            (
+                1.0,
+                0.973393025498489,
+                0.026967346701436832,
+                0.03241836675359208,
+            ),
+            (
+                1.0000000000000002,
+                0.973393025498489,
+                0.02696734670143684,
+                0.03241836675359208,
+            ),
+            (
+                2.9999999999999996,
+                0.9028575911273986,
+                0.10219044439480494,
+                0.040557825400371075,
+            ),
+            (
+                3.0,
+                0.9028575911273986,
+                0.10219044439480496,
+                0.040557825400371075,
+            ),
+            (
+                3.0000000000000004,
+                0.9028575911273986,
+                0.10219044439480497,
+                0.040557825400371075,
+            ),
+            (
+                1399.9999999999998,
+                4.828941656180067e-25,
+                55.989999999999995,
+                0.04,
+            ),
+            (1400.0, 4.8289416561800225e-25, 55.99, 0.04),
+            (
+                1400.0000000000002,
+                4.828941656179978e-25,
+                55.99000000000001,
+                0.04,
+            ),
+        ] {
+            let df = curve.df(t).expect("discount");
+            let fwd = curve.instantaneous_forward(t).expect("forward");
+            assert_eq!(df.to_bits(), combined.df(t).unwrap().to_bits());
+            assert_eq!(
+                fwd.to_bits(),
+                combined.instantaneous_forward(t).unwrap().to_bits()
+            );
+            assert!((df - discount).abs() < 1e-14 * discount);
+            assert!((eval_source_k(curve.params(), t).unwrap() - k).abs() < 1e-14);
+            assert!((fwd - forward).abs() < 1e-15);
         }
     }
 
     #[test]
     fn small_decay_preserves_weighted_terms_across_the_scaling_boundary() {
-        // With beta2 == tau the first Taylor terms are t and t²/2.
-        // The remaining terms are below half an ulp in each of these cases.
-        for (tau, t) in [
-            (ldexp(1.0, 64), 4.0_f64.next_down()),
-            (ldexp(1.0, 64), 4.0),
-            (ldexp(1.0, 64), 4.0_f64.next_up()),
-            // t / tau underflows to zero, but the weighted term is representable.
-            (ldexp(1.0, 1000), ldexp(1.0, -130)),
+        // Decimal integration with 900 digits resolves even the final
+        // subnormal decay ratio. Compare the correctly rounded limits exactly.
+        for (tau, t, k, forward) in [
+            (
+                1.8446744073709552e+19,
+                3.9999999999999996,
+                7.999999999999998,
+                3.9999999999999996,
+            ),
+            (1.8446744073709552e+19, 4.0, 8.0, 4.0),
+            (
+                1.8446744073709552e+19,
+                4.000000000000001,
+                8.000000000000004,
+                4.000000000000001,
+            ),
+            (
+                1.0715086071862673e+301,
+                7.346839692639297e-40,
+                2.698802673467014e-79,
+                7.346839692639297e-40,
+            ),
         ] {
-            let model = NelsonSiegelModel::ns(0.0, 0.0, tau, tau).expect("valid decay");
-            assert_eq!(eval_source_f(&model, t).unwrap(), t);
-            assert_eq!(eval_source_k(&model, t).unwrap(), (t / 2.0) * t);
+            let model = NelsonSiegelModel::ns(0., 0., tau, tau).expect("valid decay");
+            assert_eq!(eval_source_f(&model, t).unwrap(), forward);
+            assert_eq!(eval_source_k(&model, t).unwrap(), k);
         }
     }
 
@@ -1336,9 +1397,23 @@ mod tests {
 
     #[test]
     fn ns_and_nss_rolls_realize_discount_factors_and_survive_serde() {
-        for model in [
-            NelsonSiegelModel::ns(0.05, -0.03, 0.01, 1.2).expect("ns"),
-            NelsonSiegelModel::nss(0.05, -0.03, 0.01, 0.004, 1.2, 5.0).expect("nss"),
+        // Decimal Nelson–Siegel integrals over 0–1, 0–1.5 and 1–1.5 years
+        // and the analytic forward at 1.5 years. Allow binary rounding only.
+        for (model, one_year, eighteen_months, six_months, forward) in [
+            (
+                NelsonSiegelModel::ns(0.05, -0.03, 0.01, 1.2).unwrap(),
+                0.9684248678620514,
+                0.9478314923884373,
+                0.9787351851888344,
+                0.04498616605494668,
+            ),
+            (
+                NelsonSiegelModel::nss(0.05, -0.03, 0.01, 0.004, 1.2, 5.0).unwrap(),
+                0.9680855312832986,
+                0.947131562932764,
+                0.9783552509841172,
+                0.04587514791976474,
+            ),
         ] {
             let source = ParametricCurve::builder("NS-ROLL")
                 .base_date(base_date())
@@ -1349,23 +1424,15 @@ mod tests {
             let rolled = source
                 .condition(source.base_date() + time::Duration::days(365))
                 .expect("condition");
-            assert!(
-                (rolled.df(0.5).expect("rolled df")
-                    - source.df(1.5).expect("df1.5") / source.df(1.0).expect("df1"))
-                .abs()
-                    < 1e-14
-            );
-            assert!(
-                (rolled.instantaneous_forward(0.5).expect("fwd")
-                    - source.instantaneous_forward(1.5).expect("src fwd"))
-                .abs()
-                    < 1e-14
-            );
-
+            assert!((source.df(1.).unwrap() - one_year).abs() < 1e-14);
+            assert!((source.df(1.5).unwrap() - eighteen_months).abs() < 1e-14);
+            assert!((source.instantaneous_forward(1.5).unwrap() - forward).abs() < 1e-14);
+            assert!((rolled.df(0.5).unwrap() - six_months).abs() < 1e-14);
+            assert!((rolled.instantaneous_forward(0.5).unwrap() - forward).abs() < 1e-14);
             let wire = serde_json::to_value(&rolled).expect("json");
             assert!(wire.get("time_offset").is_none());
             let restored: ParametricCurve = serde_json::from_value(wire).expect("restore");
-            assert!((restored.df(0.5).expect("df") - rolled.df(0.5).expect("df")).abs() < 1e-14);
+            assert!((restored.df(0.5).expect("df") - six_months).abs() < 1e-14);
         }
     }
 
@@ -1405,15 +1472,18 @@ mod tests {
             .apply_bump(BumpSpec::parallel_bp(25.0))
             .expect("parallel bump");
         assert_eq!(bumped.params().beta0(), 0.03);
-        for t in [0.25, 1.0, 5.0, 10.0] {
+        // Decimal zero yields before and after a 25 bp parallel shift.
+        for (t, base, parallel) in [
+            (0.25, 0.021210407293235364, 0.023710407293235362),
+            (1.0, 0.023958773760645695, 0.026458773760645697),
+            (5.0, 0.028903623258598847, 0.03140362325859885),
+            (10.0, 0.029838585456634467, 0.03233858545663447),
+        ] {
+            assert!((curve.zero_rate(t, Compounding::Continuous).unwrap() - base).abs() < 1e-14);
             assert!(
-                (bumped.zero_rate(t, Compounding::Continuous).expect("zr")
-                    - (curve.zero_rate(t, Compounding::Continuous).expect("zr") + 0.0025))
-                    .abs()
-                    < 1e-14
+                (bumped.zero_rate(t, Compounding::Continuous).unwrap() - parallel).abs() < 1e-14
             );
         }
-
         let kr_bumped = curve
             .apply_bump(BumpSpec::triangular_key_rate_bucket_bp(
                 Some(0.5),
@@ -1422,6 +1492,6 @@ mod tests {
                 10.0,
             ))
             .expect("key-rate bump");
-        assert!(kr_bumped.df(1.0).expect("df") < curve.df(1.0).expect("df"));
+        assert!((kr_bumped.df(1.0).expect("df") - 0.9753501212170417).abs() < 1e-14);
     }
 }

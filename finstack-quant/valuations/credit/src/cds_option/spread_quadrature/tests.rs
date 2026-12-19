@@ -73,43 +73,173 @@ fn spread_state_support_accepts_only_the_attainable_endpoint() {
     let mut contract = option(as_of, OptionType::Put, 100, 0.30);
     contract.knockout = true;
     let mut ctx = context_for(&contract, &market(as_of), as_of);
+    // Negative cases for the calibration boundary itself. Neither an
+    // out-of-support nor a nonfinite trial forward may reach the solver.
     for invalid in [-1.0, 1.0, f64::NAN, f64::INFINITY] {
         ctx.forward_par_spread = invalid;
-        assert!(calibrate_lognormal_mean(&ctx).is_err(), "spread {invalid}");
+        let error = calibrate_lognormal_mean(&ctx).expect_err("invalid spread");
+        assert!(
+            matches!(error, finstack_quant_core::Error::Validation(reason)
+                if reason.contains("outside CDS spread-state support")),
+            "spread {invalid}"
+        );
     }
 
-    let mut ctx = context_for(&contract, &flat_market(as_of, 0.03, 0.0), as_of);
+    let curves = flat_market(as_of, 0.03, 0.0);
+    let mut ctx = context_for(&contract, &curves, as_of);
     assert_eq!(calibrate_lognormal_mean(&ctx).expect("lower endpoint"), 0.0);
     let pv = ctx.price_per_n().expect("lower endpoint");
-    ctx.sigma = 0.0;
-    assert!(pv > 0.0);
-    assert_eq!(pv, ctx.price_per_n().expect("deterministic price"));
+    // Risk-free discounted 100 bp annuity, including step-in rebate.
+    assert!((pv - 0.036_969_184_431_675_406).abs() < 1e-12);
+    let mut zero = option(as_of, OptionType::Put, 100, 0.0);
+    zero.knockout = true;
+    let deterministic = context_for(&zero, &curves, as_of)
+        .price_per_n()
+        .expect("deterministic price");
+    assert!((deterministic - 0.036_969_184_431_675_406).abs() < 1e-12);
 
     // With positive rates, even immediate default cannot pay undiscounted LGD.
-    ctx.sigma = 0.30;
     ctx.coupon = 0.0;
-    ctx.forward_par_spread = ctx.lgd;
-    assert!(ctx.price_per_n().is_err());
+    ctx.forward_par_spread = 0.6;
+    let error = ctx.price_per_n().expect_err("unattainable upper endpoint");
+    assert!(
+        matches!(error, finstack_quant_core::Error::Validation(reason)
+            if reason.contains("outside CDS spread-state support"))
+    );
 }
 
 #[test]
 fn dated_state_reprices_the_delivered_legs_at_their_par_quote() {
     let as_of = date!(2025 - 01 - 01);
     let contract = option(as_of, OptionType::Call, 100, 0.30);
-    for rate in [-0.02, 0.0, 0.05] {
+    // Independent daily survival-weighted cashflows on a QuantLib 1.43
+    // Federal Reserve calendar. Continuous discount and hazard rates, ACT/365F,
+    // ACT/360 premium, three business days to settle defaults. Values per unit
+    // notional. Tolerances cover the inversion of the par-spread equation.
+    for (rate, safe) in [
+        (-0.02, 4.235984748815038),
+        (0., 4.058333333333333),
+        (0.05, 3.654572071905901),
+    ] {
         let ctx = context_for(&contract, &flat_market(as_of, rate, 0.02), as_of);
-        let safe = ctx.state_annuity(0.0).expect("risk-free annuity");
-        assert!((ctx.state_annuity(1e-18).expect("near zero") - safe).abs() < 1e-12);
-        assert_eq!(ctx.swap_value_per_n(ctx.coupon).expect("par mark"), 0.0);
-        for intensity in [1e-6, 0.02, 0.4, 5.0, 1000.0] {
-            let curves = flat_market(as_of, rate, intensity);
-            let reference = context_for(&contract, &curves, as_of);
-            let spread = reference.forward_par_spread;
-            let annuity = ctx.state_annuity(spread).expect("fit par state");
-            let value = ctx.swap_value_per_n(spread).expect("dated mark");
-            assert!((annuity - reference.bootstrapped_l_at_expiry).abs() < 1e-11);
-            assert!((value - reference.forward_value()).abs() < 1e-11);
+        for spread in [0.0, 1e-18] {
+            assert!((ctx.state_annuity(spread).expect("risk-free limit") - safe).abs() < 1e-12);
         }
+        assert_eq!(ctx.swap_value_per_n(0.01).expect("par mark"), 0.0);
+    }
+    for (rate, intensity, spread, annuity, value) in [
+        (
+            -0.02,
+            1e-6,
+            5.904242147162215e-7,
+            4.235976157898908,
+            -0.0423572605560925,
+        ),
+        (
+            -0.02,
+            0.02,
+            0.011808487055883266,
+            4.068690317999784,
+            0.007358173774500182,
+        ),
+        (
+            -0.02,
+            0.4,
+            0.23617104694540858,
+            2.090493635996926,
+            0.4728091342861387,
+        ),
+        (
+            -0.02,
+            5.0,
+            2.9525354708255485,
+            0.20408291596877218,
+            0.6005212192276219,
+        ),
+        (
+            -0.02,
+            1000.0,
+            585.9755415007519,
+            0.001024270229289543,
+            0.6001870595487463,
+        ),
+        (
+            0.,
+            1e-6,
+            5.91780821917808e-7,
+            4.058325211118143,
+            -0.04058085047215239,
+        ),
+        (
+            0.,
+            0.02,
+            0.011835616438356164,
+            3.9001382486107965,
+            0.007159157881011596,
+        ),
+        (
+            0.,
+            0.4,
+            0.2367123287671233,
+            2.0235311479445657,
+            0.4587594588833228,
+        ),
+        (
+            0.,
+            5.0,
+            2.958904109589041,
+            0.202777777365508,
+            0.5979722210064782,
+        ),
+        (
+            0.,
+            1000.0,
+            591.7808219178092,
+            0.001013888888888887,
+            0.5999898611111111,
+        ),
+        (
+            0.05,
+            1e-6,
+            5.951984208498579e-7,
+            3.654565001698733,
+            -0.03654347482566943,
+        ),
+        (
+            0.05,
+            0.02,
+            0.011903960774014065,
+            3.516805011000142,
+            0.0066958587908003755,
+        ),
+        (
+            0.05,
+            0.4,
+            0.23807568185268163,
+            1.8691549649857844,
+            0.426308793127458,
+        ),
+        (
+            0.05,
+            5.0,
+            2.9749281926656828,
+            0.1995624018771892,
+            0.5916881915217573,
+        ),
+        (
+            0.05,
+            1000.0,
+            606.8189131227916,
+            0.0009879504661470008,
+            0.5994971485818169,
+        ),
+    ] {
+        let ctx = context_for(&contract, &flat_market(as_of, rate, 0.02), as_of);
+        let projected = context_for(&contract, &flat_market(as_of, rate, intensity), as_of);
+        assert!((projected.bootstrapped_l_at_expiry - annuity).abs() < 1e-11);
+        assert!((projected.forward_value() - value).abs() < 1e-11);
+        assert!((ctx.state_annuity(spread).expect("par state") - annuity).abs() < 1e-11);
+        assert!((ctx.swap_value_per_n(spread).expect("dated mark") - value).abs() < 1e-11);
     }
 }
 
@@ -121,7 +251,10 @@ fn negative_rate_iv_round_trip_does_not_require_extreme_spreads() {
     let curves = flat_market(as_of, -0.02, 0.02);
     let ctx = context_for(&contract, &curves, as_of);
     assert!(ctx.state_annuity(1e10).is_err());
-    let target = contract.value(&curves, as_of).expect("price").amount();
+    // Independent 58-point spread quadrature at -2% discount and 30% vol.
+    let target = 218_656.599_048_781_85;
+    let price = contract.value(&curves, as_of).expect("price").amount();
+    assert!((price - target).abs() < 1e-6);
     for guess in [None, Some(4.0)] {
         let iv = contract
             .implied_vol(&curves, as_of, target, guess)
@@ -138,7 +271,9 @@ fn negative_rates_can_give_a_payer_two_exercise_crossings() {
     let curves = flat_market(as_of, -0.02, 0.02);
     let ctx = context_for(&contract, &curves, as_of);
     // The exercise region is inside the tails. Both tails alone are worthless.
-    let boundary = -ctx.signed_strike_adjustment_per_n();
+    // A 39.97 price strike represents 60.03 points paid by the payer.
+    let boundary = 0.6003;
+    assert!((ctx.signed_strike_adjustment_per_n() - (-0.6003)).abs() < 1e-14);
     assert!(ctx.swap_value_per_n(0.05).expect("low spread") < boundary);
     assert!(ctx.swap_value_per_n(3.0).expect("interior spread") > boundary);
     assert!(ctx.swap_value_per_n(100.0).expect("high spread") < boundary);
@@ -158,13 +293,15 @@ fn zero_variance_index_can_pay_the_entire_front_end_loss() {
     contract.spread_model = Some(CdsOptionSpreadModel::Dated);
     let delayed = context_for(&contract, &curves, as_of);
     let at_settlement = delayed.price_per_n().expect("settlement-date loss");
-    assert!(at_settlement > 0.0 && at_settlement < at_default);
-    assert!(at_default < immediate.lgd);
+    // Flat intensity 100, 60% LGD. Integrate immediate default payment
+    // at 3% discount or pay the same default loss at the one-year expiry.
+    assert!((at_settlement - 0.582_267_320_129_104_9).abs() < 1e-13);
+    assert!((at_default - 0.599_820_053_983_804_9).abs() < 1e-13);
     let undiscounted = flat_market(as_of, 0.0, 100.0);
     for model in [None, Some(CdsOptionSpreadModel::Dated)] {
         contract.spread_model = model;
         let ctx = context_for(&contract, &undiscounted, as_of);
-        assert!((ctx.price_per_n().expect("undiscounted loss") - ctx.lgd).abs() < 1e-13);
+        assert!((ctx.price_per_n().expect("undiscounted loss") - 0.6).abs() < 1e-13);
     }
 }
 
@@ -180,7 +317,8 @@ fn index_front_end_protection_is_recomputed_on_bumped_curve() {
         .expect("bumped hazard");
     let bumped_market = market.insert(bumped_hazard).expect("insert market curve");
     let bumped_ctx = context_for(&option, &bumped_market, as_of);
-    assert!(bumped_ctx.front_end_protection > base_ctx.front_end_protection);
+    assert!((base_ctx.front_end_protection - 0.012061406555222772).abs() < 1e-13);
+    assert!((bumped_ctx.front_end_protection - 0.012121112572773304).abs() < 1e-13);
 }
 
 #[test]
@@ -191,20 +329,55 @@ fn zero_vol_limit_matches_deterministic_payoff() {
     let small = option(as_of, OptionType::Call, 100, 1e-6);
     let base = zero.value(&curves, as_of).expect("deterministic");
     let actual = small.value(&curves, as_of).expect("low volatility");
-    assert!((actual.amount() - base.amount()).abs() < 1e-3);
+    assert!((base.amount() - 180_698.566_564_799_8).abs() < 1e-6);
+    assert!((actual.amount() - 180_698.566_564_799_8).abs() < 1e-6);
 }
 
 #[test]
 fn intrinsic_lower_bound_holds() {
     let as_of = date!(2025 - 01 - 01);
     let curves = market(as_of);
-    for side in [OptionType::Call, OptionType::Put] {
-        for strike in [50, 100, 200, 400] {
-            let live = option(as_of, side, strike, 0.3);
-            let zero = option(as_of, side, strike, 0.0);
-            let price = live.value(&curves, as_of).expect("live price");
-            let intrinsic = zero.value(&curves, as_of).expect("zero volatility");
-            assert!(price.amount() + 1e-3 >= intrinsic.amount());
+    // Independent 58-node spread quadrature and deterministic exercise, USD.
+    for (strike, call, put, call_zero, put_zero) in [
+        (
+            50,
+            355006.16837040836,
+            45.0159715024638,
+            354961.1523989059,
+            0.0,
+        ),
+        (
+            100,
+            200582.27566043288,
+            19883.709095633043,
+            180698.5665647998,
+            0.0,
+        ),
+        (
+            200,
+            117933.46732375988,
+            285760.0724271722,
+            115296.65428676529,
+            283123.2593901776,
+        ),
+        (
+            400,
+            115297.88969101052,
+            980174.8381308471,
+            115296.65428676529,
+            980173.6027266019,
+        ),
+    ] {
+        for (side, live, zero) in [
+            (OptionType::Call, call, call_zero),
+            (OptionType::Put, put, put_zero),
+        ] {
+            for (sigma, expected) in [(0.3, live), (0.0, zero)] {
+                let price = option(as_of, side, strike, sigma)
+                    .value(&curves, as_of)
+                    .expect("CDS option");
+                assert!((price.amount() - expected).abs() < 1e-6);
+            }
         }
     }
 }
@@ -219,57 +392,111 @@ fn calibration_mean_is_option_type_invariant() {
     let put_ctx = context_for(&put, &market, as_of);
     let call_m = calibrate_lognormal_mean(&call_ctx).expect("call calibration");
     let put_m = calibrate_lognormal_mean(&put_ctx).expect("put calibration");
-    assert!((call_m - put_m).abs() < 1e-12);
+    assert!((call_m - 0.011936344542505382).abs() < 1e-12);
+    assert!((put_m - 0.011936344542505382).abs() < 1e-12);
 }
 
 #[test]
 fn distressed_calibration_reproduces_the_forward_cash_target() {
     let as_of = date!(2025 - 01 - 01);
     let curves = flat_market(as_of, 0.0, 0.25);
-    let mut contract = option(as_of, OptionType::Call, 100, 0.30);
-    contract.knockout = true;
-    let ctx = context_for(&contract, &curves, as_of);
-    assert!(ctx.forward_par_spread > 0.10);
-    let mean = calibrate_lognormal_mean(&ctx).expect("interior cash target");
-    let value = price_with_calibrated_mean(&ctx, mean, ctx.t_expiry).expect("payer");
-    let mut receiver = ctx.clone();
-    receiver.option_type = OptionType::Put;
-    let put = receiver.price_per_n().expect("receiver");
-    assert!((value - put - ctx.clean_forward_pv_per_n()).abs() < 1e-10);
+    for (side, expected) in [
+        (OptionType::Call, 0.2755220001505086),
+        (OptionType::Put, 0.0),
+    ] {
+        let mut contract = option(as_of, side, 100, 0.30);
+        contract.knockout = true;
+        let ctx = context_for(&contract, &curves, as_of);
+        assert!((ctx.forward_par_spread - 0.14794520547945203).abs() < 1e-12);
+        assert!((ctx.clean_forward_pv_per_n() - 0.2755220001505087).abs() < 1e-12);
+        let mean = calibrate_lognormal_mean(&ctx).expect("interior cash target");
+        assert!((mean - 0.15477084394872795).abs() < 1e-12);
+        let calibrated =
+            price_with_calibrated_mean(&ctx, mean, ctx.t_expiry).expect("calibrated price");
+        assert!((calibrated - expected).abs() < 1e-10);
+        assert!((ctx.price_per_n().expect("price") - expected).abs() < 1e-10);
+    }
 }
 
 #[test]
 fn put_call_parity_holds_with_distinct_coupon_and_strike() {
     let as_of = date!(2025 - 01 - 01);
     let curves = market(as_of);
-    for strike in [50, 75, 100, 125, 200, 400] {
-        let mut payer = option(as_of, OptionType::Call, strike, 0.30);
-        payer.coupon_bp = Some(Decimal::from(100));
-        let mut receiver = payer.clone();
-        receiver.option_type = OptionType::Put;
-        let call = context_for(&payer, &curves, as_of);
-        let put = context_for(&receiver, &curves, as_of);
-        assert_eq!(call.forward_value(), put.forward_value());
-        assert_eq!(
-            call.signed_strike_adjustment_per_n(),
-            -put.signed_strike_adjustment_per_n()
-        );
-        let live = payer.value(&curves, as_of).expect("call");
-        let live_put = receiver.value(&curves, as_of).expect("put");
-        payer
-            .instrument_pricing_overrides
-            .market_quotes
-            .implied_volatility = Some(0.0);
-        receiver
-            .instrument_pricing_overrides
-            .market_quotes
-            .implied_volatility = Some(0.0);
-        let zero = payer.value(&curves, as_of).expect("zero volatility call");
-        let zero_put = receiver.value(&curves, as_of).expect("zero volatility put");
-        assert!(
-            ((live.amount() - live_put.amount()) - (zero.amount() - zero_put.amount())).abs()
-                < 1e-3
-        );
+    // Strike conversion uses the dated annuity at the strike spread.
+    // Each side and volatility has its own offline quadrature reference.
+    for (strike, payer_adjustment, receiver_adjustment, call, put, call_zero, put_zero) in [
+        (
+            50,
+            0.018736447788577696,
+            -0.018736447788577696,
+            358970.9354437125,
+            45.76440774832736,
+            358925.17103596416,
+            0.0,
+        ),
+        (
+            75,
+            0.009291737544399282,
+            -0.009291737544399282,
+            271751.5247838581,
+            2667.2166493521654,
+            269084.3081345059,
+            0.0,
+        ),
+        (
+            100,
+            0.0,
+            0.0,
+            200582.27566043288,
+            19883.709095633043,
+            180698.5665647998,
+            0.0,
+        ),
+        (
+            125,
+            -0.009141281059971338,
+            0.009141281059971338,
+            155390.74572178454,
+            61646.73437574283,
+            115296.65428676529,
+            21552.642940723603,
+        ),
+        (
+            200,
+            -0.03568692688962123,
+            0.03568692688962123,
+            117848.7524650508,
+            276614.7351743856,
+            115296.65428676529,
+            274062.6369961001,
+        ),
+        (
+            400,
+            -0.10044454229639882,
+            0.10044454229639882,
+            115297.77404781817,
+            890057.2491114292,
+            115296.65428676529,
+            890056.1293503763,
+        ),
+    ] {
+        for (side, adjustment, live, zero) in [
+            (OptionType::Call, payer_adjustment, call, call_zero),
+            (OptionType::Put, receiver_adjustment, put, put_zero),
+        ] {
+            for (sigma, expected) in [(0.3, live), (0.0, zero)] {
+                let mut contract = option(as_of, side, strike, sigma);
+                contract.coupon_bp = Some(Decimal::from(100));
+                let ctx = context_for(&contract, &curves, as_of);
+                assert!((ctx.forward_value() - 0.00687551400256179).abs() < 1e-12);
+                assert!((ctx.signed_strike_adjustment_per_n() - adjustment).abs() < 1e-12);
+                let price = contract.value(&curves, as_of).expect("CDS option");
+                assert!(
+                    (price.amount() - expected).abs() < 1e-6,
+                    "{strike}: {side:?} {sigma} got {price:?}"
+                );
+            }
+        }
     }
 }
 
@@ -277,23 +504,39 @@ fn put_call_parity_holds_with_distinct_coupon_and_strike() {
 fn non_knockout_single_name_pays_front_end_protection_only_to_payer() {
     let as_of = date!(2025 - 01 - 01);
     let curves = market(as_of);
-    for side in [OptionType::Call, OptionType::Put] {
+    for (side, knockout, loss, expected) in [
+        (OptionType::Call, true, 0.0, 85285.62137366757),
+        (
+            OptionType::Call,
+            false,
+            0.011880796015946849,
+            200582.27566043288,
+        ),
+        (OptionType::Put, true, 0.0, 19883.709095633043),
+        (
+            OptionType::Put,
+            false,
+            0.011880796015946849,
+            19883.709095633043,
+        ),
+    ] {
         let mut contract = option(as_of, side, 100, 0.30);
-        contract.knockout = true;
-        let ko = context_for(&contract, &curves, as_of);
-        let knockout = contract.value(&curves, as_of).expect("knockout");
-        contract.knockout = false;
-        let nko = context_for(&contract, &curves, as_of);
-        let protected = contract.value(&curves, as_of).expect("non-knockout");
-        assert_eq!(ko.front_end_protection, 0.0);
-        assert!(nko.front_end_protection > 0.0);
-        assert_eq!(ko.forward_value(), nko.forward_value());
-        match side {
-            OptionType::Call => assert!(protected.amount() > knockout.amount()),
-            OptionType::Put => assert_eq!(protected, knockout),
-        }
+        contract.knockout = knockout;
+        let ctx = context_for(&contract, &curves, as_of);
+        assert!((ctx.front_end_protection - loss).abs() < 1e-13);
+        assert!((ctx.forward_value() - 0.00687551400256179).abs() < 1e-12);
+        let price = contract.value(&curves, as_of).expect("CDS option");
+        assert!((price.amount() - expected).abs() < 1e-6);
     }
 }
+
+// Independent NumPy 58-node Gauss-Legendre integration of the single-name
+// spread distribution, fitting cash value separately at each variance.
+// 3% continuous discount, 2% flat hazard, 40% recovery, 30% volatility.
+// QuantLib 1.43 Federal Reserve calendar for quarterly payments and T+3
+// default settlement. USD tolerance allows for integration and fit error.
+const DIFFUSION_THETA: f64 = -51.966_704_902_006_31;
+const THETA_TOLERANCE: f64 = 1e-6;
 
 #[test]
 fn daily_theta_uses_the_instrument_diffusion_clock_through_the_last_day() {
@@ -301,8 +544,11 @@ fn daily_theta_uses_the_instrument_diffusion_clock_through_the_last_day() {
     let curves = market(as_of);
     // Keep the last-day option close enough to par for observable time decay.
     let mut contract = option(as_of, OptionType::Call, 118, 0.3);
-    for days in [365, 1] {
-        contract.expiry = as_of + time::Duration::days(days);
+    for (expiry, expected) in [
+        (date!(2026 - 01 - 01), -66.549_906_190_950_42),
+        (date!(2025 - 01 - 02), -1_879.213_110_076_707_4),
+    ] {
+        contract.expiry = expiry;
         let actual = contract
             .price_with_metrics(
                 &curves,
@@ -311,9 +557,11 @@ fn daily_theta_uses_the_instrument_diffusion_clock_through_the_last_day() {
                 PricingOptions::default(),
             )
             .expect("registered daily theta");
-        let expected = pricer::theta(&contract, &curves, as_of).expect("daily theta");
-        assert!(expected < 0.0);
-        assert_eq!(actual.metric(MetricId::Theta), Some(expected));
+        let daily = pricer::theta(&contract, &curves, as_of).expect("daily theta");
+        assert!((daily - expected).abs() < THETA_TOLERANCE);
+        assert!(
+            (actual.metric(MetricId::Theta).expect("theta") - expected).abs() < THETA_TOLERANCE
+        );
     }
 }
 
@@ -322,21 +570,19 @@ fn theta_components_retain_the_diffusion_clock_alone_and_with_calendar_carry() {
     let as_of = date!(2025 - 01 - 01);
     let market = market(as_of);
     let option = option(as_of, OptionType::Call, 100, 0.30);
-    let expected = crate::cds_option::pricer::theta(&option, &market, as_of).expect("CDSO theta");
-    assert!(expected.abs() > 1e-6);
     let price = |ids: &[MetricId]| {
         option
             .price_with_metrics(&market, as_of, ids, PricingOptions::default())
             .expect("CDSO metrics")
     };
     let components = [
-        (MetricId::ThetaPeriodDays, 1.0),
-        (MetricId::ThetaRollDown, expected),
-        (MetricId::ThetaCarry, 0.0),
-        (MetricId::Theta, expected),
+        (MetricId::ThetaPeriodDays, 1.0, 0.0),
+        (MetricId::ThetaRollDown, DIFFUSION_THETA, THETA_TOLERANCE),
+        (MetricId::ThetaCarry, 0.0, 0.0),
+        (MetricId::Theta, DIFFUSION_THETA, THETA_TOLERANCE),
     ];
     let mut ids = vec![MetricId::CarryTotal];
-    ids.extend(components.iter().map(|(id, _)| id.clone()));
+    ids.extend(components.iter().map(|(id, _, _)| id.clone()));
     let carry_first = price(&ids);
     ids.reverse();
     let theta_first = price(&ids);
@@ -348,10 +594,11 @@ fn theta_components_retain_the_diffusion_clock_alone_and_with_calendar_carry() {
         );
         horizons.reverse();
     }
-    for (id, value) in components {
+    for (id, value, tolerance) in components {
         let direct = price(std::slice::from_ref(&id));
         for result in [&direct, &carry_first, &theta_first] {
-            assert_eq!(result.metric(id.clone()), Some(value), "{id}");
+            let actual = result.metric(id.clone()).expect("theta component");
+            assert!((actual - value).abs() <= tolerance, "{id}: {actual}");
         }
     }
 }
@@ -377,8 +624,9 @@ fn theta_components_stop_at_cash_expiry() {
         .price_with_metrics(&market, as_of, &ids, PricingOptions::default())
         .expect("cash option at expiry needs no volatility quote");
     let exercised = option.value(&market, as_of).expect("cash exercise");
-    assert!(exercised.amount() > 0.0);
-    assert_eq!(result.value, exercised);
+    // Deterministic exercise, including the January 6 accrued-premium rebate.
+    assert!((exercised.amount() - 83_889.954_998_452_45).abs() < THETA_TOLERANCE);
+    assert!((result.value.amount() - 83_889.954_998_452_45).abs() < THETA_TOLERANCE);
     for id in ids {
         assert_eq!(result.metric(id), Some(0.0));
     }
@@ -400,11 +648,14 @@ fn theta_components_use_the_calendar_roll_for_a_weekly_request() {
     let result = option
         .price_with_metrics(&market, as_of, &ids, PricingOptions::default())
         .expect("weekly theta");
-    let expected = calendar_theta(&option, &market, as_of);
+    let expected = -2_407.813_299_199_479;
     assert_eq!(result.metric(MetricId::ThetaPeriodDays), Some(7.0));
     assert_eq!(result.metric(MetricId::ThetaCarry), Some(0.0));
-    assert_eq!(result.metric(MetricId::ThetaRollDown), Some(expected));
-    assert_eq!(result.metric(MetricId::Theta), Some(expected));
+    assert!((calendar_theta(&option, &market, as_of) - expected).abs() < THETA_TOLERANCE);
+    assert!(
+        (result.metric(MetricId::ThetaRollDown).expect("roll") - expected).abs() < THETA_TOLERANCE
+    );
+    assert!((result.metric(MetricId::Theta).expect("theta") - expected).abs() < THETA_TOLERANCE);
 }
 
 fn calendar_theta(option: &CdsOption, market: &MarketContext, as_of: Date) -> f64 {
@@ -432,25 +683,35 @@ fn theta_does_not_advance_curves_with_as_of_shift() {
     let option = option(as_of, OptionType::Call, 100, 0.30);
     let diffusion = pricer::theta(&option, &market, as_of).expect("daily theta");
     let calendar = calendar_theta(&option, &market, as_of);
-    assert!((diffusion - calendar).abs() > 0.01 * diffusion.abs().max(calendar.abs()));
+    assert!((diffusion - DIFFUSION_THETA).abs() < THETA_TOLERANCE);
+    assert!((calendar - (-343.580_470_755_463_47)).abs() < THETA_TOLERANCE);
 }
 
+// The CDX references use independent 96-node NumPy quadrature with
+// a separate root solve for the spread location and each exercise boundary.
+// Cash calculations use the same contractual dates as the dated reference
+// above. CDX spreads use a 360-day clock and default payments at default.
+// Allow 1e-6 USD per $10m, or 1e-12 in unit-notional price and discount.
 #[test]
 fn index_spread_and_price_strikes_agree_at_par() {
     let as_of = date!(2025 - 01 - 01);
-    for rate in [0.03, 0.04] {
+    for (rate, side, expected) in [
+        (0.03, OptionType::Call, 8.969_109_909_404_224),
+        (0.03, OptionType::Put, 1_066_044.058_115_796_2),
+        (0.04, OptionType::Call, 9.978_586_599_080_806),
+        (0.04, OptionType::Put, 1_028_685.172_109_787),
+    ] {
         let curves = flat_market(as_of, rate, 0.02);
-        for side in [OptionType::Call, OptionType::Put] {
-            let mut clean = price_strike_option(as_of, side, 100.0, 0.3);
-            clean.strike_index_factor = Some(0.99);
-            clean.index_factor = 0.96;
-            clean.realized_loss = 0.01;
-            let mut spread = clean.clone();
-            spread.strike = CdsOptionStrike::Spread(Decimal::new(500, 4));
-            let spread_pv = spread.value(&curves, as_of).expect("coupon strike");
-            let clean_pv = clean.value(&curves, as_of).expect("par price");
-            assert_eq!(spread_pv, clean_pv);
-        }
+        let mut clean = price_strike_option(as_of, side, 100.0, 0.3);
+        clean.strike_index_factor = Some(0.99);
+        clean.index_factor = 0.96;
+        clean.realized_loss = 0.01;
+        let mut spread = clean.clone();
+        spread.strike = CdsOptionStrike::Spread(Decimal::new(500, 4));
+        let spread_pv = spread.value(&curves, as_of).expect("coupon strike");
+        let clean_pv = clean.value(&curves, as_of).expect("par price");
+        assert!((spread_pv.amount() - expected).abs() < 1e-6);
+        assert!((clean_pv.amount() - expected).abs() < 1e-6);
     }
 }
 
@@ -462,52 +723,79 @@ fn clean_strike_and_confirmed_loss_use_the_model_payment_date() {
     deal.index_factor = 0.99;
     deal.realized_loss = 0.004;
     let immediate = context_for(&deal, &curves, as_of);
-    deal.exercise_settlement_date = Some(deal.expiry + time::Duration::days(5));
+    deal.exercise_settlement_date = Some(date!(2027 - 12 - 21));
     let market = context_for(&deal, &curves, as_of);
     deal.spread_model = Some(CdsOptionSpreadModel::Dated);
     let dated = context_for(&deal, &curves, as_of);
 
     // CDX carries expiry cash to the later settlement. Dated contracts
     // already specify settlement cash and leave both amounts unchanged.
-    assert!(market.df_to_settlement < immediate.df_to_settlement);
-    assert_eq!(market.df_to_settlement, dated.df_to_settlement);
-    assert!(market.signed_strike_adjustment_per_n() > immediate.signed_strike_adjustment_per_n());
-    assert!(market.signed_loss_settlement_per_n() > immediate.signed_loss_settlement_per_n());
-    assert_eq!(
-        dated.signed_strike_adjustment_per_n(),
-        immediate.signed_strike_adjustment_per_n()
-    );
-    assert_eq!(
-        dated.signed_loss_settlement_per_n(),
-        immediate.signed_loss_settlement_per_n()
-    );
+    for (ctx, discount, strike, loss) in [
+        (
+            immediate,
+            0.9704455335485082,
+            0.030303030303030304,
+            0.00404040404040404,
+        ),
+        (
+            market,
+            0.970046802252243,
+            0.03031548616240269,
+            0.004042064821653692,
+        ),
+        (
+            dated,
+            0.970046802252243,
+            0.030303030303030304,
+            0.00404040404040404,
+        ),
+    ] {
+        assert!((ctx.df_to_settlement - discount).abs() < 1e-12);
+        assert!((ctx.signed_strike_adjustment_per_n() - strike).abs() < 1e-12);
+        assert!((ctx.signed_loss_settlement_per_n() - loss).abs() < 1e-12);
+    }
 }
 
 #[test]
 fn price_strike_matches_the_adjusted_strike_in_the_sp_primer() {
     // The S&P CDS Indices Primer quotes the adjusted strike to four decimals.
+    // Independently price the published and original terms and the adverse
+    // case of applying realized loss to an already adjusted strike.
     let as_of = date!(2025 - 01 - 01);
     let curves = market(as_of);
-    for side in [OptionType::Call, OptionType::Put] {
-        let mut direct = price_strike_option(as_of, side, 107.0, 0.35);
-        direct.index_factor = 0.99;
-        direct.realized_loss = 0.009075;
-        let mut adjusted = price_strike_option(as_of, side, 107.9874, 0.35);
-        adjusted.index_factor = 0.99;
-        adjusted.strike_index_factor = Some(0.99);
-        let direct_value = context_for(&direct, &curves, as_of)
-            .price_per_n()
-            .expect("original strike");
-        let adjusted_value = context_for(&adjusted, &curves, as_of)
-            .price_per_n()
-            .expect("adjusted strike");
-        assert!((direct_value - adjusted_value).abs() < 5e-7);
-
-        direct.strike = adjusted.strike;
-        let double_counted = context_for(&direct, &curves, as_of)
-            .price_per_n()
-            .expect("loss counted twice");
-        assert!((direct_value - double_counted).abs() > 1e-4);
+    for (strike, factor, loss, call, put) in [
+        (
+            107.0,
+            1.0,
+            0.009075,
+            0.0006597879085109154,
+            0.04386439546161252,
+        ),
+        (
+            107.9874,
+            0.99,
+            0.0,
+            0.0006597985319313827,
+            0.04386415376919434,
+        ),
+        (
+            107.9874,
+            1.0,
+            0.009075,
+            0.0012078651898514681,
+            0.03483029354469514,
+        ),
+    ] {
+        for (side, expected) in [(OptionType::Call, call), (OptionType::Put, put)] {
+            let mut option = price_strike_option(as_of, side, strike, 0.35);
+            option.index_factor = 0.99;
+            option.strike_index_factor = Some(factor);
+            option.realized_loss = loss;
+            let price = context_for(&option, &curves, as_of)
+                .price_per_n()
+                .expect("price strike");
+            assert!((price - expected).abs() < 1e-12);
+        }
     }
 }
 
@@ -515,57 +803,50 @@ fn price_strike_matches_the_adjusted_strike_in_the_sp_primer() {
 fn pre_default_price_strike_adjustment_reverses_for_the_receiver() {
     let as_of = date!(2025 - 01 - 01);
     let curves = market(as_of);
-    let payer = price_strike_option(as_of, OptionType::Call, 107.0, 0.35);
-    let receiver = price_strike_option(as_of, OptionType::Put, 107.0, 0.35);
-    let call = context_for(&payer, &curves, as_of);
-    let put = context_for(&receiver, &curves, as_of);
-    assert!(call.signed_strike_adjustment_per_n() > 0.0);
-    assert_eq!(
-        call.signed_strike_adjustment_per_n(),
-        -put.signed_strike_adjustment_per_n()
-    );
-    assert_eq!(call.signed_loss_settlement_per_n(), 0.0);
-    assert_eq!(put.signed_loss_settlement_per_n(), 0.0);
+    for (side, expected) in [(OptionType::Call, 0.07), (OptionType::Put, -0.07)] {
+        let option = price_strike_option(as_of, side, 107.0, 0.35);
+        let ctx = context_for(&option, &curves, as_of);
+        assert!((ctx.signed_strike_adjustment_per_n() - expected).abs() < 1e-14);
+        assert_eq!(ctx.signed_loss_settlement_per_n(), 0.0);
+    }
 }
 
 #[test]
 fn price_strike_monotonicity_in_strike_and_spread() {
     let as_of = date!(2025 - 01 - 01);
-    let curves = market(as_of);
-    let wider = flat_market(as_of, 0.03, 0.03);
-    let price = |side, strike, market: &MarketContext| {
-        price_strike_option(as_of, side, strike, 0.4)
-            .value(market, as_of)
-            .expect("price-struck index")
-            .amount()
-    };
-    let payer = price(OptionType::Call, 103.0, &curves);
-    let receiver = price(OptionType::Put, 107.0, &curves);
-    assert!(price(OptionType::Call, 107.0, &curves) > payer);
-    assert!(price(OptionType::Put, 103.0, &curves) > receiver);
-    assert!(price(OptionType::Call, 103.0, &wider) > payer);
-    assert!(price(OptionType::Put, 107.0, &wider) < receiver);
+    for (hazard, strike, call, put) in [
+        (0.02, 103.0, 951.2262556642729, 921358.86031688),
+        (0.02, 107.0, 7211.351428763308, 539440.772070575),
+        (0.03, 103.0, 15612.7046073849, 638982.5767484496),
+        (0.03, 107.0, 63780.92299789108, 298972.58171955094),
+    ] {
+        let curves = flat_market(as_of, 0.03, hazard);
+        for (side, expected) in [(OptionType::Call, call), (OptionType::Put, put)] {
+            let price = price_strike_option(as_of, side, strike, 0.4)
+                .value(&curves, as_of)
+                .expect("price-struck index");
+            assert!((price.amount() - expected).abs() < 1e-6);
+        }
+    }
 }
 
 #[test]
 fn price_strike_small_vol_limit_matches_deterministic_payoff() {
     let as_of = date!(2025 - 01 - 01);
     let curves = market(as_of);
-    for side in [OptionType::Call, OptionType::Put] {
-        let mut option = price_strike_option(as_of, side, 105.0, 1e-4);
-        option.index_factor = 0.99;
-        option.realized_loss = 0.004;
-        let small = context_for(&option, &curves, as_of)
-            .price_per_n()
-            .expect("low volatility");
-        option
-            .instrument_pricing_overrides
-            .market_quotes
-            .implied_volatility = Some(0.0);
-        let zero = context_for(&option, &curves, as_of)
-            .price_per_n()
-            .expect("deterministic");
-        assert!((small - zero).abs() < 1e-6);
+    for (side, expected) in [
+        (OptionType::Call, 0.0),
+        (OptionType::Put, 0.06753852930682917),
+    ] {
+        for sigma in [0.0, 1e-4] {
+            let mut option = price_strike_option(as_of, side, 105.0, sigma);
+            option.index_factor = 0.99;
+            option.realized_loss = 0.004;
+            let price = context_for(&option, &curves, as_of)
+                .price_per_n()
+                .expect("small volatility");
+            assert!((price - expected).abs() < 1e-12);
+        }
     }
 }
 
@@ -573,17 +854,31 @@ fn price_strike_small_vol_limit_matches_deterministic_payoff() {
 fn exercise_payment_date_changes_the_rebate_and_strike() {
     let as_of = date!(2025 - 01 - 01);
     let curves = market(as_of);
-    let mut payer = option(as_of, OptionType::Call, 125, 0.3);
-    payer.coupon_bp = Some(Decimal::from(100));
-    payer.knockout = true;
-    payer.underlying_start_date = Some(date!(2025 - 12 - 23));
-    let immediate = context_for(&payer, &curves, as_of);
-    payer.exercise_settlement_date = Some(payer.expiry + time::Duration::days(5));
-    let delayed = context_for(&payer, &curves, as_of);
-    assert_eq!(delayed.survival_to_expiry, immediate.survival_to_expiry);
-    assert!(delayed.df_to_settlement < immediate.df_to_settlement);
-    assert!(delayed.clean_forward_pv_per_n() < immediate.clean_forward_pv_per_n());
-    assert!(delayed.signed_strike_adjustment_per_n() < immediate.signed_strike_adjustment_per_n());
+    for (settlement, discount, clean, strike) in [
+        (
+            None,
+            0.9704455335485082,
+            0.006540022690313298,
+            -0.009141323547871956,
+        ),
+        (
+            Some(date!(2026 - 01 - 06)),
+            0.970046802252243,
+            0.006539914124788965,
+            -0.00914510841127764,
+        ),
+    ] {
+        let mut payer = option(as_of, OptionType::Call, 125, 0.3);
+        payer.coupon_bp = Some(Decimal::from(100));
+        payer.knockout = true;
+        payer.underlying_start_date = Some(date!(2025 - 12 - 23));
+        payer.exercise_settlement_date = settlement;
+        let ctx = context_for(&payer, &curves, as_of);
+        assert!((ctx.survival_to_expiry - 0.9801986733067553).abs() < 1e-12);
+        assert!((ctx.df_to_settlement - discount).abs() < 1e-12);
+        assert!((ctx.clean_forward_pv_per_n() - clean).abs() < 1e-12);
+        assert!((ctx.signed_strike_adjustment_per_n() - strike).abs() < 1e-12);
+    }
 }
 
 #[test]
@@ -591,13 +886,13 @@ fn valuation_clock_ignores_exercise_settlement_date() {
     let initial = date!(2025 - 01 - 01);
     let later = date!(2025 - 07 - 01);
     let mut option = option(initial, OptionType::Call, 100, 0.3);
-    let time = option.time_to_expiry(later).expect("time to expiry");
-    option.exercise_settlement_date = Some(option.expiry + time::Duration::days(5));
-    assert_eq!(
-        option.time_to_expiry(later).expect("delayed settlement"),
-        time
-    );
-    assert_eq!(option.time_to_expiry(option.expiry).expect("expiry"), 0.0);
+    for settlement in [None, Some(date!(2026 - 01 - 06))] {
+        option.exercise_settlement_date = settlement;
+        let time = option.time_to_expiry(later).expect("time to expiry");
+        // 184 ACT/365F days to expiry.
+        assert!((time - 0.5041095890410959).abs() < 1e-14);
+        assert_eq!(option.time_to_expiry(option.expiry).expect("expiry"), 0.0);
+    }
 }
 
 #[test]
@@ -606,13 +901,21 @@ fn front_end_protection_window_advances_with_valuation_date() {
     let later = date!(2025 - 07 - 01);
     let mut option = price_strike_option(initial, OptionType::Call, 100.0, 0.3);
     let curves = market(initial);
-    for model in [None, Some(CdsOptionSpreadModel::Dated)] {
+    for (model, expected_open, expected_later) in [
+        (None, 0.012061406555222772, 0.006064742429356867),
+        (
+            Some(CdsOptionSpreadModel::Dated),
+            0.011880796015946849,
+            0.006018922119435932,
+        ),
+    ] {
         option.spread_model = model;
         let base = context_for(&option, &curves, initial);
         let rolled = context_for(&option, &curves, later);
-        assert!(rolled.front_end_protection > 0.0);
-        assert!(rolled.front_end_protection < base.front_end_protection);
-        assert!(rolled.survival_to_expiry > base.survival_to_expiry);
+        assert!((base.front_end_protection - expected_open).abs() < 1e-12);
+        assert!((rolled.front_end_protection - expected_later).abs() < 1e-12);
+        assert!((base.survival_to_expiry - 0.9801986733067553).abs() < 1e-12);
+        assert!((rolled.survival_to_expiry - 0.9899684631342734).abs() < 1e-12);
     }
 }
 
@@ -624,26 +927,23 @@ fn index_forward_includes_front_end_protection_until_knockout() {
     payer.underlying_is_index = true;
     payer.strike_index_factor = Some(1.0);
     let live = context_for(&payer, &curves, as_of);
-    assert!(live.front_end_protection > 0.0);
+    assert!((live.front_end_protection - 0.012061406555222772).abs() < 1e-12);
     assert_eq!(live.exercise_survival_multiplier(), 1.0);
     let market_spread = pricer::forward_spread_bp(&payer, &curves, as_of).expect("market forward");
+    assert!((market_spread - 152.39043788488252).abs() < 1e-9);
 
     payer.knockout = true;
     let knockout = context_for(&payer, &curves, as_of);
     let clean_spread = pricer::forward_spread_bp(&payer, &curves, as_of).expect("clean forward");
     assert_eq!(knockout.front_end_protection, 0.0);
-    assert_eq!(
-        knockout.exercise_survival_multiplier(),
-        knockout.survival_to_expiry
-    );
-    assert!(market_spread > clean_spread);
+    assert!((knockout.exercise_survival_multiplier() - 0.9801986733067553).abs() < 1e-12);
+    assert!((clean_spread - 118.76533392552078).abs() < 1e-9);
 
     payer.underlying_is_index = false;
     payer.strike_index_factor = None;
     let single_name = context_for(&payer, &curves, as_of);
-    assert_eq!(knockout.forward_value(), single_name.forward_value());
-    assert_eq!(
-        knockout.clean_forward_pv_per_n(),
-        single_name.clean_forward_pv_per_n()
-    );
+    for ctx in [knockout, single_name] {
+        assert!((ctx.forward_value() - 0.00687551400256179).abs() < 1e-12);
+        assert!((ctx.clean_forward_pv_per_n() - 0.006540191227803453).abs() < 1e-12);
+    }
 }

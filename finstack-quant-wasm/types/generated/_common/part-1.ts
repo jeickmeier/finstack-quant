@@ -1,6 +1,28 @@
 // Generated from the finstack-quant crates' shared JSON schemas by scripts/generate-contract-types.mjs. Do not edit.
-import type { AdderVolSource, AfcSpec, AllocationMode, AmountOrScalar, AssetPool, AttributeFilter, Attributes, AttributionFactor, AttributionMeta, AveragingMethod, BarrierDirection, BarrierType, BaseVolatility, Bond, BorrowingBaseRules, BoundsType, BucketWeighting, BuiltinCheckSpec, BusinessDayConvention, CallScope, CapFloorHullWhiteVolatility, CapFloorVolType, CardPortfolioSpec, CashFlowSchedule, CatchUpMode, CdsConvention, CdsDateRegime, CdsDocClause, CdsOptionSpreadModel, CdsOptionStrike, CdsValuationConvention, CheckCategory, CheckOutcome, CheckSeverity, CliquetPayoffType, CollateralType, CommodityConvention, CommodityFutureFixing, CorrelationStructure, CorrelationWire, CovenantConsequence, CovenantScope, CovenantStatementUnit, CovenantType, CoveragePlacement, CoverageTestAction, CoverageTestType, CreditFactorModelSchema, CreditRating, Currency, CurveState, CurveType, DateWire, DayCount, DayCountContextState, DealFees, DealType, DecimalWire, DefaultModelSpec, DefaultedValuation, DelinquencyModel, DependencyType, DigitalPayoutType, DownturnMethod, DrcSector, DrcSeniority, ErrorKind, ExerciseStyle, ExprNode, FactorType, FbmSpec, FloatingLegCompounding, ForecastBootstrapMode, ForecastFadeShape, ForecastTiming, ForecastTrendMethod, FormulaCheckMode, FundEventKind, FundingLeg, FundingSource, FutureOptionModel, FutureOptionPremiumStyle, FutureOptionSettlement, FxConversionPolicy, FxOptionDelivery, FxSpotBasis, HierarchyDimension, Id, IndexPricing, InstrumentJson, InstrumentPricingOverrides, InstrumentSchema, InterestRateSwap, Interpolation, IssuerBetaMode, IssuerBetaPolicy, ListedFutureSettlement, LoadPhase, LocalVolGridKind, LookbackType, LossAllocationPolicy, LossRecognition, MarketDataTarget, MarketMapping, MarketScalar, MatchingConfig, MetricAggregation, MetricDenominator, MetricId, MetricNormalization, MetricPricingOverrides, MetricUnit, Money, Monitoring, MoveUnit, NdfFixingSource, NdfQuoteConvention, NodeSelection, NonNegativeF64Wire, ObservationCutoff, OptionType, OtcMarginSpec, OvernightSpreadCompounding, PanelFrequency, PanelSpace, PathMode, PayReceive, PaymentCalculation, PaymentType, PayoutTiming, PeFundWaterfallTranche, PeriodCalendar, PeriodId, PeriodScope, PiecewiseConstantCurve, Position, PositiveF64Wire, PrepaymentModelSpec, ProcessSpec, ProtectionStartConvention, RateCalibrationCurveRole, RateCalibrationMethod, RateCalibrationOisCompounding, RateCalibrationQuote, RateOptionType, RateSpec, RealEstateFinancing, RealEstatePropertyType, RealEstateValuationMethod, RealizedVarMethod, RebalanceRule, RecipientType, RecoveryModelSpec, RecoverySpec, RepoDayCountWire, ReserveTarget, ResidualContributionSource, ResultsMeta, RiskMeasure, RollRule, Sampling, ScenarioPricingOverrides, SchemaVersion, SchemeSpec, SeasonalMode, SeedWire, SeriesExtrapolation, SeriesInterpolation, SettlementType, Severity, ShiftMode, ShockBasis, SignConventionPolicy, SimmCreditSector, SimmRiskClass, SnowballVariant, SobolConstruction, StepDownTrigger, StochasticDefaultSpec, StochasticPrepaySpec, StubKind, SwapNotional, SwapPriority, TableColumnData, TableColumnRole, Tenor, TerminalValueSpec, ThresholdSchedule, ThresholdTest, TimeGridSpec, TouchType, TraceEntry, TrancheCopula, TrancheSeniority, TriggerConsequence, TrsDividendSettlement, UnmatchedPolicy, UnmodelledReason, VolInterpolationMode, VolModel, VolQuoteType, VolSurfaceAxis, WaterfallStyle, WeightingMethod } from './part-0.js';
+import type { AdderVolSource, AfcSpec, AllocationMode, AmountOrScalar, AssetPool, AttributeFilter, Attributes, AttributionFactor, AttributionMeta, AveragingMethod, BarrierDirection, BarrierType, BaseVolatility, Bond, BorrowingBaseRules, BoundsType, BucketWeighting, BuiltinCheckSpec, BusinessDayConvention, CallScope, CapFloorHullWhiteVolatility, CapFloorVolType, CardPortfolioSpec, CashFlowSchedule, CatchUpMode, CdsConvention, CdsDateRegime, CdsDocClause, CdsOptionSpreadModel, CdsOptionStrike, CdsValuationConvention, CheckCategory, CheckOutcome, CheckSeverity, CliquetPayoffType, CollateralType, CommodityConvention, CommodityFutureFixing, CorrelationStructure, CorrelationWire, CovenantConsequence, CovenantScope, CovenantStatementUnit, CovenantType, CoveragePlacement, CoverageTestAction, CoverageTestType, CreditFactorModelSchema, CreditRating, Currency, CurveState, CurveType, DateWire, DayCount, DayCountContextState, DealFees, DealType, DecimalWire, DefaultModelSpec, DefaultedValuation, DelinquencyModel, DependencyType, DigitalPayoutType, DownturnMethod, DrcSector, DrcSeniority, ErrorKind, ExerciseStyle, ExprNode, FactorType, FbmSpec, FloatingLegCompounding, ForecastBootstrapMode, ForecastFadeShape, ForecastTiming, ForecastTrendMethod, FormulaCheckMode, FundEventKind, FundingLeg, FundingSource, FutureOptionModel, FutureOptionPremiumStyle, FutureOptionSettlement, FxConversionPolicy, FxOptionDelivery, FxSpotBasis, HierarchyDimension, Id, IndexPricing, InstrumentJson, InstrumentPricingOverrides, InstrumentSchema, InterestRateSwap, Interpolation, IssuerBetaMode, IssuerBetaPolicy, ListedFutureSettlement, LoadPhase, LocalVolGridKind, LookbackType, LossAllocationPolicy, LossRecognition, MarketDataTarget, MarketMapping, MarketScalar, MatchingConfig, MetricAggregation, MetricDenominator, MetricId, MetricNormalization, MetricPricingOverrides, MetricUnit, Money, Monitoring, MoveUnit, NdfFixingSource, NdfQuoteConvention, NodeSelection, NonNegativeF64Wire, ObservationCutoff, OptionType, OtcMarginSpec, OvernightSpreadCompounding, PanelFrequency, PanelSpace, PathMode, PayReceive, PaymentCalculation, PaymentType, PayoutTiming, PeFundWaterfallTranche, PeriodCalendar, PeriodId, PeriodScope, PiecewiseConstantCurve, Position, PositiveF64Wire, PrepaymentModelSpec, ProcessSpec, ProtectionStartConvention, RateCalibrationCurveRole, RateCalibrationMethod, RateCalibrationOisCompounding, RateCalibrationQuote, RateOptionType, RateSpec, RealEstateFinancing, RealEstatePropertyType, RealEstateValuationMethod, RealizedVarMethod, RebalanceRule, RecipientType, RecoveryModelSpec, RecoverySpec, RepoDayCountWire, ReserveTarget, ResidualContributionSource, ResultsMeta, RiskMeasure, RollRule, Sampling, ScenarioPricingOverrides, SchemaVersion, SchemeSpec, SeasonalMode, SeedWire, SeriesExtrapolation, SeriesInterpolation, SettlementType, Severity, ShiftMode, ShockBasis, SignConventionPolicy, SimmCreditSector, SimmRiskClass, SnowballVariant, SobolConstruction, StepDownTrigger, StochasticDefaultSpec, StochasticPrepaySpec, StubKind, SwapNotional, SwapPriority, TableColumnData, TableColumnRole, Tenor, TerminalValueSpec, ThresholdSchedule, ThresholdTest, TimeGridSpec, TouchType, TraceEntry, TrancheCopula, TrancheSeniority, TriggerConsequence, TrsDividendSettlement, UnmatchedPolicy, UnmodelledReason, VolInterpolationMode, VolModel, VolModelChoice, VolQuoteType, VolSurfaceAxis, WaterfallStyle, WeightingMethod } from './part-0.js';
 
+/**
+ * Bermudan exercise schedule specification.
+ *
+ * Defines the exercise dates and constraints for a Bermudan swaption.
+ * Exercise dates are typically aligned with swap coupon dates.
+ *
+ * Each exercise date is the notification (decision) date on which the holder
+ * elects to exercise, as in QuantLib's `BermudanExercise`; any contractual
+ * notice period is already reflected in where the dates sit, so the schedule
+ * carries no separate notice lag.
+ */
+export interface BermudanSchedule {
+  /**
+   * Exercise notification (decision) dates, sorted; typically one notice
+   * period before the swap coupon dates they enter on.
+   */
+  exercise_dates: DateWire[];
+  /**
+   * Lockout period end (no exercise before this date)
+   */
+  lockout_end?: DateWire | null;
+}
 /**
  * Interest Rate Future instrument.
  *
@@ -8270,6 +8292,89 @@ export interface CirParams {
   theta: number;
 }
 /**
+ * Provenance, PSD repair metrics, and pre-regularization diagnostics for covariance estimation.
+ */
+export interface CovarianceCalibrationDiagnostics {
+  /**
+   * Annualization multiplier applied once (`252.0`, `12.0`, or `4.0`).
+   */
+  annualization_factor: number;
+  /**
+   * Configured maximum allowed Frobenius projection distance for repair strategies.
+   */
+  max_repair_distance?: number | null;
+  /**
+   * Number of aligned bp-change observations used to estimate covariance and variances.
+   */
+  observation_count: number;
+  /**
+   * Date span `(first_move_date, last_move_date)` of the aligned bp-change panel.
+   */
+  observation_span?: DateRange | null;
+  /**
+   * Sample (or repaired) Pearson correlation before diagonal ridge addition.
+   */
+  pre_ridge_correlation?: FactorCorrelationMatrix | null;
+  /**
+   * Whether nearest-correlation PSD projection ran on the sample correlation matrix.
+   */
+  repair_applied: boolean;
+  /**
+   * Actual Frobenius projection distance `||rho_repaired - rho_raw||_F` when projection ran.
+   */
+  repair_distance?: number | null;
+  /**
+   * Estimated Ledoit–Wolf shrinkage intensity `delta*` in `[0, 1]`, when `strategy == "ledoit_wolf"`.
+   */
+  shrinkage_intensity?: number | null;
+  /**
+   * Standalone annualized marginal factor variances (`Sample` or `Ewma`) for diagnostics.
+   */
+  standalone_factor_variances?: {
+    [k: string]: number;
+  };
+  /**
+   * Elected covariance strategy (`"diagonal"`, `"full_sample_repaired"`, `"ridge"`, or `"ledoit_wolf"`).
+   */
+  strategy: string;
+  /**
+   * Marginal variance estimator selected on the panel.
+   */
+  vol_model: VolModelChoice;
+}
+/**
+ * A closed calendar-date interval `[start, end]`.
+ *
+ * Used to record the history window consumed by calibration.
+ */
+export interface DateRange {
+  /**
+   * Last date of the window (inclusive).
+   */
+  end: DateWire;
+  /**
+   * First date of the window (inclusive).
+   */
+  start: DateWire;
+}
+/**
+ * Static factor correlation matrix `ρ` derived from the calibrated covariance matrix.
+ *
+ * `factor_ids` defines the row/column ordering; `data[i][j]` is
+ * `Some(ρ_{i, j})` when both axes have strictly positive variance, and `None`
+ * when either axis has zero variance (undefined Pearson correlation).
+ */
+export interface FactorCorrelationMatrix {
+  /**
+   * Row-major correlation entries (`None` when either axis has zero variance).
+   */
+  data: (number | null)[][];
+  /**
+   * Factor IDs in row/column order.
+   */
+  factor_ids: Id[];
+}
+/**
  * Financial covenant specification with test frequency and consequences.
  */
 export interface Covenant {
@@ -8499,6 +8604,10 @@ export interface CreditCalibrationDiagnostics {
   bucket_sizes_per_level: {
     [k: string]: number;
   }[];
+  /**
+   * Covariance assembly diagnostics, repair distance, and estimator metadata.
+   */
+  covariance?: CovarianceCalibrationDiagnostics | null;
   /**
    * Log of all fold-up events triggered by insufficient bucket coverage.
    *
@@ -8858,13 +8967,13 @@ export interface CreditFactorModel {
    */
   schema: CreditFactorModelSchema;
   /**
-   * Correlation estimate retained from covariance calibration.
+   * Correlation estimate derived from the authoritative covariance matrix.
    *
-   * `config.covariance` is authoritative for both point-in-time risk and
-   * horizon forecasts. Under ridge this correlation precedes the diagonal
-   * ridge addition; under Ledoit-Wolf it is derived from the shrunk
-   * covariance. Combining it with the unregularized `vol_state.factors`
-   * does not generally reconstruct the selected covariance estimator.
+   * Both `static_correlation` and `vol_state.factors` reflect the final
+   * `config.covariance` (including after ridge or Ledoit-Wolf shrinkage).
+   * Zero-variance axes map to `None`. Diagnostic `pre_ridge_correlation`
+   * and `standalone_factor_variances` are preserved separately in
+   * `diagnostics.covariance`.
    */
   static_correlation: FactorCorrelationMatrix;
   /**
@@ -8872,7 +8981,12 @@ export interface CreditFactorModel {
    */
   use_returns_or_levels: PanelSpace;
   /**
-   * EWMA or sample vol state at the anchor date.
+   * Factor variances derived from `config.covariance` and issuer residual
+   * variances at the anchor date.
+   *
+   * `vol_state.factors` mirrors the diagonal of `config.covariance`;
+   * standalone pre-regularization Sample/EWMA factor variances are recorded
+   * in `diagnostics.covariance.standalone_factor_variances`.
    */
   vol_state: VolState;
 }
@@ -8911,21 +9025,6 @@ export interface LevelAnchor {
   values: {
     [k: string]: number;
   };
-}
-/**
- * A closed calendar-date interval `[start, end]`.
- *
- * Used to record the history window consumed by calibration.
- */
-export interface DateRange {
-  /**
-   * Last date of the window (inclusive).
-   */
-  end: DateWire;
-  /**
-   * First date of the window (inclusive).
-   */
-  start: DateWire;
 }
 /**
  * Serializable configuration bundle for constructing a factor-model workflow.
@@ -9308,24 +9407,6 @@ export interface GenericFactorSpec {
    * Caller's time-series identifier, used to look up the input data.
    */
   series_id: string;
-}
-/**
- * Static factor correlation matrix `ρ` for the covariance decomposition
- * `Σ(t) = D(t) · ρ · D(t)` where `D(t)` is the diagonal vol matrix.
- *
- * `factor_ids` defines the row/column ordering; `data[i][j]` is
- * `ρ_{factor_ids[i], factor_ids[j]}`. The matrix must be square, symmetric,
- * and have unit diagonal.
- */
-export interface FactorCorrelationMatrix {
-  /**
-   * Row-major correlation data. `data[i]` is row `i`.
-   */
-  data: number[][];
-  /**
-   * Factor IDs in row/column order.
-   */
-  factor_ids: Id[];
 }
 /**
  * Complete vol state for all factors and all issuers at the calibration date.
@@ -10044,16 +10125,18 @@ export interface FactorContribution {
    */
   factor_id: Id;
   /**
-   * Marginal sensitivity of portfolio risk to the factor. Same sign
-   * convention as `absolute_risk`.
+   * Marginal sensitivity of portfolio risk to the factor, or `None` for
+   * transformed measures (`Volatility`, `VaR`, `ExpectedShortfall`) when total
+   * portfolio risk is verified zero. For `Variance`, `2 * (Σ b)_j` remains
+   * defined (`Some`) even at zero portfolio variance.
    */
-  marginal_risk: number;
+  marginal_risk?: number | null;
   /**
-   * Contribution expressed as a share of total portfolio risk. Dimensionless,
-   * non-negative for standard long-risk portfolios (signs of numerator and
-   * denominator cancel).
+   * Contribution expressed as a share of total portfolio risk, or `None`
+   * when total portfolio risk is verified zero. Dimensionless, non-negative
+   * for standard long-risk portfolios (signs of numerator and denominator cancel).
    */
-  relative_risk: number;
+  relative_risk?: number | null;
 }
 /**
  * Coordinate in the exact order reported by the process.

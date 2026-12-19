@@ -447,35 +447,8 @@ mod tests {
         assert!(cal.is_business_day(result).expect("calendar lookup"));
     }
 
-    #[test]
-    fn test_add_business_days_error_on_all_holidays() {
-        // Every day closed: the uncapped search fails only at the end of the
-        // supported date range.
-        struct AllHolidaysCal;
-        impl crate::dates::HolidayCalendar for AllHolidaysCal {
-            fn is_holiday(&self, _date: Date) -> crate::Result<bool> {
-                Ok(true)
-            }
-
-            fn is_business_day(&self, _date: Date) -> crate::Result<bool> {
-                Ok(false)
-            }
-        }
-
-        let cal = AllHolidaysCal;
-        let start = make_date(2025, 1, 1);
-        let err = start
-            .add_business_days(1, &cal)
-            .expect_err("Should fail with AllHolidaysCal");
-        match err {
-            crate::Error::Input(crate::InputError::AdjustmentFailed { date, convention }) => {
-                assert_eq!(date, start);
-                assert_eq!(convention, BusinessDayConvention::Following);
-            }
-            other => panic!("Expected AdjustmentFailed error, got {:?}", other),
-        }
-    }
-
+    // The calendar closure suite also exercises add_business_days through
+    // long shutdowns and exhaustion of the supported date range.
     #[test]
     fn add_business_days_i32_min_is_a_range_error() {
         use crate::dates::calendar::TARGET2;
@@ -484,25 +457,6 @@ mod tests {
             .add_business_days(i32::MIN, &TARGET2)
             .expect_err("i32::MIN business days cannot fit in the date range");
         assert!(matches!(err, crate::Error::Validation(_)), "{err:?}");
-    }
-
-    #[test]
-    fn add_business_days_crosses_a_closure_longer_than_100_days() {
-        struct ClosedUntilMay;
-        impl crate::dates::HolidayCalendar for ClosedUntilMay {
-            fn is_holiday(&self, date: Date) -> crate::Result<bool> {
-                Ok(date < make_date(2025, 5, 1))
-            }
-
-            fn is_business_day(&self, date: Date) -> crate::Result<bool> {
-                Ok(!self.is_holiday(date)?)
-            }
-        }
-
-        let next = make_date(2025, 1, 1)
-            .add_business_days(1, &ClosedUntilMay)
-            .expect("a 120-day closure is searched through");
-        assert_eq!(next, make_date(2025, 5, 1));
     }
 
     #[test]

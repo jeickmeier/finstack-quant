@@ -6,6 +6,10 @@
 //! - Combined call/put schedules
 //! - Multiple calls/puts
 //! - Option impact on pricing
+//!
+//! Independent NumPy references use 200 CRR steps, the 25% market
+//! volatility, linear USD-OIS factors and ACT/365F coupons. At each exercise
+//! boundary they include accrued interest and the zero-mean kink correction.
 
 use super::fixtures::*;
 use finstack_quant_core::dates::Date;
@@ -20,29 +24,18 @@ fn test_callable_caps_upside() {
     let bond_plain = create_standard_convertible();
     let market = create_market_context();
 
-    let price_callable = price_convertible_bond(
-        &with_tree_steps(&bond_callable, 50),
-        &market,
-        dates::base_date(),
-    )
-    .unwrap();
+    let price_callable =
+        price_convertible_bond(&bond_callable, &market, dates::base_date()).unwrap();
 
-    let price_plain = price_convertible_bond(
-        &with_tree_steps(&bond_plain, 50),
-        &market,
-        dates::base_date(),
-    )
-    .unwrap();
-
+    let price_plain = price_convertible_bond(&bond_plain, &market, dates::base_date()).unwrap();
     assert!(
-        price_callable.amount() > 0.0 && price_callable.amount().is_finite(),
-        "expected a positive finite callable price, got {price_callable:?}"
+        (price_callable.amount() - 1583.7423190675272).abs() < 1e-8,
+        "{:?}",
+        price_callable.amount()
     );
-    // Callable should be worth less than non-callable (issuer option)
     assert!(
-        price_callable.amount() <= price_plain.amount() * 1.05,
-        "Callable {} should be <= plain vanilla {} (issuer option value)",
-        price_callable.amount(),
+        (price_plain.amount() - 1664.7215143197268).abs() < 1e-8,
+        "{:?}",
         price_plain.amount()
     );
 }
@@ -53,13 +46,10 @@ fn test_puttable_convertible_bond() {
     let bond = create_puttable_convertible(put_date, 98.0);
     let market = create_market_context();
 
-    let price =
-        price_convertible_bond(&with_tree_steps(&bond, 50), &market, dates::base_date()).unwrap();
-
-    // Should price successfully with put feature
+    let price = price_convertible_bond(&bond, &market, dates::base_date()).unwrap();
     assert!(
-        price.amount() > 0.0 && price.amount().is_finite(),
-        "Puttable convertible should price: {}",
+        (price.amount() - 1664.7215143197268).abs() < 1e-8,
+        "{:?}",
         price.amount()
     );
 }
@@ -71,39 +61,42 @@ fn test_puttable_increases_value() {
     let bond_puttable = create_puttable_convertible(put_date, put_price_pct);
     let bond_plain = create_standard_convertible();
 
-    // Test with OTM scenario where put is valuable
+    // At this spot the 98 put is inactive. The 108 put is active.
     let market = create_market_context_with_params(
         market_params::SPOT_LOW,
         market_params::VOL_STANDARD,
         market_params::DIV_YIELD,
     );
 
-    let price_puttable = price_convertible_bond(
-        &with_tree_steps(&bond_puttable, 50),
-        &market,
-        dates::base_date(),
-    )
-    .unwrap();
+    let price_puttable =
+        price_convertible_bond(&bond_puttable, &market, dates::base_date()).unwrap();
 
-    let price_plain = price_convertible_bond(
-        &with_tree_steps(&bond_plain, 50),
-        &market,
-        dates::base_date(),
-    )
-    .unwrap();
-
-    let put_floor = bond_params::NOTIONAL * (put_price_pct / 100.0);
+    let price_plain = price_convertible_bond(&bond_plain, &market, dates::base_date()).unwrap();
     assert!(
-        price_puttable.amount() >= put_floor * 0.85,
-        "expected at least 85% of the put floor {put_floor}, got {price_puttable:?}"
+        (price_puttable.amount() - 1123.0841900606677).abs() < 1e-8,
+        "{:?}",
+        price_puttable.amount()
     );
-    // Puttable should be worth more than non-puttable (holder option)
     assert!(
-        price_puttable.amount() >= price_plain.amount() * 0.95,
-        "Puttable {} should be >= plain vanilla {} (holder option value)",
-        price_puttable.amount(),
+        (price_plain.amount() - 1123.0841900606677).abs() < 1e-8,
+        "{:?}",
         price_plain.amount()
     );
+    // Friday settlement in 2027 versus Monday settlement after the Sunday
+    // grid date in 2028. Each ACT/365F coupon enters the CRR strip once.
+    for (year, expected) in [
+        (2027, 1_133.158_044_354_458_5),
+        (2028, 1_151.159_067_661_874_6),
+    ] {
+        let exercise = Date::from_calendar_date(year, Month::January, 1).unwrap();
+        let active = create_puttable_convertible(exercise, 108.0);
+        let price =
+            price_convertible_bond(&active, &market, dates::base_date()).expect("active put");
+        assert!(
+            (price.amount() - expected).abs() < 1e-8,
+            "{year}: {price:?}"
+        );
+    }
 }
 
 #[test]
@@ -114,19 +107,11 @@ fn test_combined_call_put_bounded() {
     let bond = create_callable_puttable_convertible(call_date, 103.0, put_date, 97.0);
     let market = create_market_context();
 
-    let price =
-        price_convertible_bond(&with_tree_steps(&bond, 60), &market, dates::base_date()).unwrap();
-
+    let price = price_convertible_bond(&bond, &market, dates::base_date()).unwrap();
     assert!(
-        price.amount() > 0.0 && price.amount().is_finite(),
-        "expected a positive finite callable/puttable price, got {price:?}"
-    );
-    let put_floor = bond_params::NOTIONAL * 0.97;
-    assert!(
-        price.amount() >= put_floor * 0.80, // Discounted
-        "Should respect put floor: {} vs {}",
-        price.amount(),
-        put_floor
+        (price.amount() - 1604.8009872168404).abs() < 1e-8,
+        "{:?}",
+        price.amount()
     );
 }
 
@@ -153,20 +138,14 @@ fn test_multiple_call_dates() {
         price_pct_of_par: 101.0,
         make_whole: None,
     });
-    bond.instrument_pricing_overrides
-        .market_quotes
-        .implied_volatility = Some(0.01);
 
     bond.call_put = Some(call_put);
 
     let market = create_market_context();
-    let price =
-        price_convertible_bond(&with_tree_steps(&bond, 60), &market, dates::base_date()).unwrap();
-
-    // Should handle multiple call dates
+    let price = price_convertible_bond(&bond, &market, dates::base_date()).unwrap();
     assert!(
-        price.amount() > 0.0 && price.amount().is_finite(),
-        "Multiple calls should price: {}",
+        (price.amount() - 1570.2684386665935).abs() < 1e-8,
+        "{:?}",
         price.amount()
     );
 }
@@ -194,10 +173,6 @@ fn test_overlapping_call_windows_order_invariant() {
         price_pct_of_par: 101.0,
         make_whole: None,
     });
-    bond_a
-        .instrument_pricing_overrides
-        .market_quotes
-        .implied_volatility = Some(0.01);
     bond_a.call_put = Some(schedule_a);
 
     let mut schedule_b = CallPutSchedule::default();
@@ -214,10 +189,6 @@ fn test_overlapping_call_windows_order_invariant() {
         price_pct_of_par: 105.0,
         make_whole: None,
     });
-    bond_b
-        .instrument_pricing_overrides
-        .market_quotes
-        .implied_volatility = Some(0.01);
     bond_b.call_put = Some(schedule_b);
 
     // Use low spot so conversion is out-of-the-money and call price level matters.
@@ -227,15 +198,16 @@ fn test_overlapping_call_windows_order_invariant() {
         market_params::DIV_YIELD,
     );
 
-    let price_a =
-        price_convertible_bond(&with_tree_steps(&bond_a, 80), &market, dates::base_date()).unwrap();
-    let price_b =
-        price_convertible_bond(&with_tree_steps(&bond_b, 80), &market, dates::base_date()).unwrap();
-
+    let price_a = price_convertible_bond(&bond_a, &market, dates::base_date()).unwrap();
+    let price_b = price_convertible_bond(&bond_b, &market, dates::base_date()).unwrap();
     assert!(
-        (price_a.amount() - price_b.amount()).abs() < 1e-9,
-        "Overlapping call windows must be order invariant: {} vs {}",
-        price_a.amount(),
+        (price_a.amount() - 1077.9404878736736).abs() < 1e-8,
+        "{:?}",
+        price_a.amount()
+    );
+    assert!(
+        (price_b.amount() - 1077.9404878736736).abs() < 1e-8,
+        "{:?}",
         price_b.amount()
     );
 }
@@ -263,20 +235,14 @@ fn test_multiple_put_dates() {
         price_pct_of_par: 100.0,
         make_whole: None,
     });
-    bond.instrument_pricing_overrides
-        .market_quotes
-        .implied_volatility = Some(0.01);
 
     bond.call_put = Some(call_put);
 
     let market = create_market_context();
-    let price =
-        price_convertible_bond(&with_tree_steps(&bond, 60), &market, dates::base_date()).unwrap();
-
-    // Should handle multiple put dates
+    let price = price_convertible_bond(&bond, &market, dates::base_date()).unwrap();
     assert!(
-        price.amount() > 0.0 && price.amount().is_finite(),
-        "Multiple puts should price: {}",
+        (price.amount() - 1664.7215143197268).abs() < 1e-8,
+        "{:?}",
         price.amount()
     );
 }
@@ -287,12 +253,10 @@ fn test_call_price_at_par() {
     let bond = create_callable_convertible(call_date, 100.0); // At par
     let market = create_market_context();
 
-    let price =
-        price_convertible_bond(&with_tree_steps(&bond, 50), &market, dates::base_date()).unwrap();
-
+    let price = price_convertible_bond(&bond, &market, dates::base_date()).unwrap();
     assert!(
-        price.amount() > 0.0,
-        "Callable at par should price: {}",
+        (price.amount() - 1579.9890056488675).abs() < 1e-8,
+        "{:?}",
         price.amount()
     );
 }
@@ -303,12 +267,10 @@ fn test_call_price_at_premium() {
     let bond = create_callable_convertible(call_date, 110.0); // At premium
     let market = create_market_context();
 
-    let price =
-        price_convertible_bond(&with_tree_steps(&bond, 50), &market, dates::base_date()).unwrap();
-
+    let price = price_convertible_bond(&bond, &market, dates::base_date()).unwrap();
     assert!(
-        price.amount() > 0.0,
-        "Callable at premium should price: {}",
+        (price.amount() - 1599.9808135503702).abs() < 1e-8,
+        "{:?}",
         price.amount()
     );
 }
@@ -319,12 +281,10 @@ fn test_put_price_at_discount() {
     let bond = create_puttable_convertible(put_date, 95.0); // At discount
     let market = create_market_context();
 
-    let price =
-        price_convertible_bond(&with_tree_steps(&bond, 50), &market, dates::base_date()).unwrap();
-
+    let price = price_convertible_bond(&bond, &market, dates::base_date()).unwrap();
     assert!(
-        price.amount() > 0.0,
-        "Puttable at discount should price: {}",
+        (price.amount() - 1664.7215143197268).abs() < 1e-8,
+        "{:?}",
         price.amount()
     );
 }
@@ -349,19 +309,13 @@ fn test_call_before_conversion_window() {
         price_pct_of_par: 102.0,
         make_whole: None,
     });
-    bond.instrument_pricing_overrides
-        .market_quotes
-        .implied_volatility = Some(0.01);
     bond.call_put = Some(call_put);
 
     let market = create_market_context();
-    let price =
-        price_convertible_bond(&with_tree_steps(&bond, 50), &market, dates::base_date()).unwrap();
-
-    // Call before conversion window should work
+    let price = price_convertible_bond(&bond, &market, dates::base_date()).unwrap();
     assert!(
-        price.amount() > 0.0,
-        "Call before window should price: {}",
+        (price.amount() - 1042.6107281291052).abs() < 1e-8,
+        "{:?}",
         price.amount()
     );
 }
@@ -386,19 +340,13 @@ fn test_call_during_conversion_window() {
         price_pct_of_par: 102.0,
         make_whole: None,
     });
-    bond.instrument_pricing_overrides
-        .market_quotes
-        .implied_volatility = Some(0.01);
     bond.call_put = Some(call_put);
 
     let market = create_market_context();
-    let price =
-        price_convertible_bond(&with_tree_steps(&bond, 50), &market, dates::base_date()).unwrap();
-
-    // Call during conversion window should work
+    let price = price_convertible_bond(&bond, &market, dates::base_date()).unwrap();
     assert!(
-        price.amount() > 0.0,
-        "Call during window should price: {}",
+        (price.amount() - 1602.3291121674258).abs() < 1e-8,
+        "{:?}",
         price.amount()
     );
 }
@@ -409,22 +357,19 @@ fn test_early_call_date() {
     let bond = create_callable_convertible(call_date, 102.0);
     let market = create_market_context();
 
-    let price =
-        price_convertible_bond(&with_tree_steps(&bond, 50), &market, dates::base_date()).unwrap();
+    let price = price_convertible_bond(&bond, &market, dates::base_date()).unwrap();
 
     // Early call should have more impact
     let bond_plain = create_standard_convertible();
-    let price_plain = price_convertible_bond(
-        &with_tree_steps(&bond_plain, 50),
-        &market,
-        dates::base_date(),
-    )
-    .unwrap();
-
+    let price_plain = price_convertible_bond(&bond_plain, &market, dates::base_date()).unwrap();
     assert!(
-        price.amount() < price_plain.amount() * 1.05,
-        "Early call should impact value: {} vs {}",
-        price.amount(),
+        (price.amount() - 1526.6795149822178).abs() < 1e-8,
+        "{:?}",
+        price.amount()
+    );
+    assert!(
+        (price_plain.amount() - 1664.7215143197268).abs() < 1e-8,
+        "{:?}",
         price_plain.amount()
     );
 }
@@ -435,13 +380,10 @@ fn test_late_put_date() {
     let bond = create_puttable_convertible(put_date, 98.0);
     let market = create_market_context();
 
-    let price =
-        price_convertible_bond(&with_tree_steps(&bond, 50), &market, dates::base_date()).unwrap();
-
-    // Late put should still provide some value
+    let price = price_convertible_bond(&bond, &market, dates::base_date()).unwrap();
     assert!(
-        price.amount() > bond_params::NOTIONAL * 0.90,
-        "Late put should still support value: {}",
+        (price.amount() - 1664.7215143197268).abs() < 1e-8,
+        "{:?}",
         price.amount()
     );
 }

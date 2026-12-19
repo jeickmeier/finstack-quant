@@ -841,22 +841,9 @@ mod tests {
         assert!((params.initial - 0.03).abs() < 1e-12);
     }
 
-    /// Behavioral baseline for the market-anchored CIR parameters.
-    ///
-    /// Every field is re-derived here from the documented mapping rather
-    /// than copied from a prior run, so the test states the contract the
-    /// shared `models::credit::market_anchored` extraction must preserve:
-    ///
-    /// ```text
-    /// avg_lambda = -ln(sp(t_a + T) / sp(t_a)) / T
-    /// s_ref      = (1 - R) * lambda_ref            (credit triangle)
-    /// a          = (1 - exp(-k T)) / (k T)
-    /// theta      = (s_bar - a * s0) / (1 - a)      (mean-anchored CIR)
-    /// sigma_CIR  = sigma_fractional * sqrt(s_bar)
-    /// ```
-    ///
-    /// If the extraction changes any produced parameter this fails with the
-    /// offending field named.
+    /// The simulation anchor and all remaining dates lie in the
+    /// constant 5% intensity segment. Offline CIR parameters use
+    /// 40% recovery and 20% relative volatility.
     #[test]
     fn market_anchored_parameters_match_documented_mapping() {
         let mut facility = RevolvingCredit::example().expect("facility");
@@ -869,7 +856,7 @@ mod tests {
             .build()
             .expect("hazard curve");
         let market = MarketContext::new()
-            .insert(hazard.clone())
+            .insert(hazard)
             .expect("insert market curve");
         let (kappa, implied_vol) = (0.5_f64, 0.2_f64);
         let config = McConfig {
@@ -888,56 +875,23 @@ mod tests {
         let params =
             build_credit_spread_params(&config, &facility, &market, as_of).expect("parameters");
 
-        // Independent re-derivation of the documented mapping.
-        let day_count = hazard.day_count();
-        let t_anchor = day_count
-            .signed_year_fraction(hazard.base_date(), as_of, DayCountContext::default())
-            .expect("anchor year fraction");
-        let horizon = day_count
-            .year_fraction(as_of, facility.maturity, DayCountContext::default())
-            .expect("remaining horizon");
-        let sp_0 = hazard.sp(t_anchor).expect("sp");
-        let sp_t = hazard.sp(t_anchor + horizon).expect("sp");
-        let avg_lambda = -(sp_t / sp_0).ln() / horizon;
-        let lambda0 = hazard.hazard_rate(t_anchor).expect("hazard_rate");
-        let one_minus_r = 1.0 - facility.recovery_rate;
-        let s0 = one_minus_r * lambda0;
-        let s_bar = one_minus_r * avg_lambda;
-        let a = (1.0 - (-kappa * horizon).exp()) / (kappa * horizon);
-        let theta = (s_bar - a * s0) / (1.0 - a);
-        let sigma = implied_vol * s_bar.sqrt();
-
         for (label, actual, expected) in [
-            ("initial (s0)", params.initial, s0),
-            ("kappa", params.cir.kappa, kappa),
-            ("theta", params.cir.theta, theta),
-            ("sigma", params.cir.sigma, sigma),
+            ("initial", params.initial, 0.03),
+            ("kappa", params.cir.kappa, 0.5),
+            ("theta", params.cir.theta, 0.03),
+            ("sigma", params.cir.sigma, 0.034_641_016_151_377_55),
         ] {
             assert!(
                 (actual - expected).abs() < 1e-12,
-                "market-anchored {label} drifted: actual={actual}, \
-                 documented mapping={expected}"
+                "CIR {label} was {actual}"
             );
         }
-
-        // Recovery cancels out of the hazard-vol mapping under the same
-        // triangle approximation: sigma_lambda = sigma_fractional * lambda_ref
-        // equals sigma_s_abs / (1 - R). Pinning it here fixes the identity the
-        // extracted helper must reproduce.
-        let sigma_s_abs = implied_vol * s_bar;
-        let sigma_lambda = implied_vol * avg_lambda;
-        assert!(
-            (sigma_lambda - sigma_s_abs / one_minus_r).abs() < 1e-15,
-            "recovery must cancel: sigma_lambda={sigma_lambda}, \
-             sigma_s_abs/(1-R)={}",
-            sigma_s_abs / one_minus_r
-        );
     }
 
     #[test]
     fn stochastic_hull_white_ignores_legacy_constant_seed_and_fits_curve() {
-        use finstack_quant_core::market_data::traits::Discounting;
-        use finstack_quant_core::math::stats::{OnlineCovariance, OnlineStats};
+        use crate::revolving_credit::DrawRepaySpec;
+        use finstack_quant_core::math::stats::OnlineCovariance;
         let mut facility = RevolvingCredit::example().expect("facility");
         facility.payment_lag_days = 5;
         let as_of = date!(2024 - 01 - 01);
@@ -948,8 +902,8 @@ mod tests {
                     .day_count(DayCount::Act365F)
                     .knots([
                         (0.0, 1.0),
-                        (1.0, (-0.03_f64).exp()),
-                        (5.0, (-0.15_f64).exp()),
+                        (1.0, 0.970_445_533_548_508_2),
+                        (5.0, 0.860_707_976_425_057_8),
                     ])
                     .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
                     .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -982,8 +936,9 @@ mod tests {
             seed: 7,
             antithetic: true,
         };
+        facility.draw_repay_spec = DrawRepaySpec::Stochastic(Box::new(stochastic.clone()));
         let dates =
-            crate::revolving_credit::schedule_projection::build_accrual_boundary_dates(&facility)
+            crate::revolving_credit::schedule_projection::build_observation_dates(&facility)
                 .expect("dates");
 
         let mut paths = Vec::new();
@@ -1005,58 +960,49 @@ mod tests {
         )
         .expect("paths");
 
+        assert_eq!(paths.len(), 2_048);
         let initial_rate = paths[0].short_rate_path[0];
         assert!(
             (initial_rate - 0.03).abs() < 5e-4,
             "initial rate: {initial_rate}"
         );
-        assert!((initial_rate - 0.99).abs() > 0.5);
         let final_cash_date =
             crate::revolving_credit::schedule_projection::build_payment_periods(&facility)
                 .expect("periods")
                 .last()
                 .expect("last period")
                 .payment_date;
-        assert!(final_cash_date > facility.maturity);
-        let target = market
-            .get_discount(&facility.discount_curve_id)
-            .unwrap()
-            .df_between_dates(as_of, final_cash_date)
-            .unwrap();
-        let mut prices = OnlineStats::new();
-        let mut covariance = OnlineStats::new();
+        assert_eq!(final_cash_date, date!(2027 - 01 - 11));
+        let mut rate_and_discount = OnlineCovariance::new();
         let mut utilization_and_rate = OnlineCovariance::new();
-        for pair in paths.chunks_exact(2) {
+        for path in paths {
             utilization_and_rate
-                .update(
-                    pair[0].utilization_path[1] - pair[1].utilization_path[1],
-                    pair[0].short_rate_path[1] - pair[1].short_rate_path[1],
-                )
+                .update(path.utilization_path[1], path.short_rate_path[1])
                 .unwrap();
-            let discounts = [&pair[0], &pair[1]].map(|p| {
-                let points = p.bank_discounts.as_ref().expect("dated bank factors");
-                let i = points
-                    .binary_search_by_key(&final_cash_date, |v| v.0)
-                    .unwrap();
-                points[i].1
-            });
-            prices.update(0.5 * (discounts[0] + discounts[1])).unwrap();
-            let rate_diff =
-                pair[0].short_rate_path.last().unwrap() - pair[1].short_rate_path.last().unwrap();
-            covariance
-                .update(0.25 * rate_diff * (discounts[0].ln() - discounts[1].ln()))
+            let points = path.bank_discounts.as_ref().expect("dated bank factors");
+            let i = points
+                .binary_search_by_key(&final_cash_date, |v| v.0)
+                .unwrap();
+            rate_and_discount
+                .update(*path.short_rate_path.last().unwrap(), points[i].1)
                 .unwrap();
         }
-        let mean = prices.get_mean().unwrap().unwrap();
-        let stderr = prices.get_stderr().unwrap().unwrap();
+        // Offline Gaussian Hull–White moments on the flat 3% curve. Use
+        // the Jan 1 short rate and the Jan 11 bank discount, with five
+        // standard errors for 1,024 independent antithetic pairs (SEs
+        // 0.0000150 for the discount and 0.0000152 for the covariance).
+        let mean = rate_and_discount.get_mean_y().unwrap().unwrap();
+        let covariance = rate_and_discount.get_covariance().unwrap().unwrap();
+        assert!((mean - 0.913_105_264_740_496_5).abs() < 0.000_076, "{mean}");
         assert!(
-            (mean - target).abs() < 5.0 * stderr,
-            "mean={mean} expected={target} se={stderr}"
+            (covariance - (-0.000_312_810_203_818_434_4)).abs() < 0.000_077,
+            "{covariance}"
         );
-        assert!(covariance.get_mean().unwrap().unwrap() < 0.0);
+        // First-quarter OU state correlation with annual reversion speeds
+        // 1 and 0.1, innovation correlation 0.7 and sampling SE about 0.016.
         let correlation = utilization_and_rate.get_correlation().unwrap().unwrap();
         assert!(
-            (correlation - 0.7).abs() < 0.08,
+            (correlation - 0.698_539_154_201_042_3).abs() < 0.08,
             "utilization/rate correlation={correlation}"
         );
     }

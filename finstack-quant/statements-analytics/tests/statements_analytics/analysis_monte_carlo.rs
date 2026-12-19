@@ -120,10 +120,12 @@ fn evaluate_monte_carlo_correlated_normals_constant_spread() {
         .get(&q3)
         .copied()
         .expect("b q3");
-    assert!(
-        (b - a - 100.0).abs() < 1e-9,
-        "expected b = a + 100, got a={a} b={b}"
-    );
+    // Independent forecast-stream v1 worksheet: SHA256 canonical key,
+    // PCG XSL-RR 128/64 and Box-Muller. Run 1, node a, method seed 42,
+    // paths 0..3 have central innovations 1.0996670140 and 1.1064189645.
+    // R-7 median, 110k opening level, 10 sigma, drifts 100/200.
+    assert!((a - 110111.03042989268).abs() < 1e-9);
+    assert!((b - 110211.03042989268).abs() < 1e-9);
 }
 
 #[test]
@@ -192,10 +194,11 @@ fn evaluate_monte_carlo_correlated_lognormals_preserve_ratio() {
         .get(&q3)
         .copied()
         .expect("b q3");
-    assert!(
-        (b.ln() - a.ln() - 1.0).abs() < 1e-9,
-        "expected ln(b) = ln(a) + 1, got a={a} b={b}"
-    );
+    // Same four streams. R-7 midpoint of the two central lognormal
+    // levels, 110k opening, log drifts 2.98/3.98, volatility 0.2.
+    // A few ulps at the reported million-unit scale.
+    assert!((a - 2700221.786022931).abs() < 1e-7);
+    assert!((b - 7339963.81375536).abs() < 1e-7);
 }
 
 #[test]

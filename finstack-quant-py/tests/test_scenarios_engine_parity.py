@@ -7,6 +7,7 @@ binding maps scenario errors to, and the report / horizon result surfaces.
 
 from __future__ import annotations
 
+from cProfile import Profile
 from datetime import date, datetime
 import json
 import math
@@ -17,7 +18,6 @@ import pytest
 
 from finstack_quant.attribution import default_waterfall_order
 from finstack_quant.core.config import FinstackConfig
-from finstack_quant.core.dates import DayCount, Tenor
 from finstack_quant.core.market_data import DiscountCurve, MarketContext, ScalarTimeSeries
 from finstack_quant.core.math import Compounding
 from finstack_quant.core.money import Money
@@ -324,7 +324,11 @@ def test_application_result_preserves_statement_node_order_and_contract() -> Non
 
 
 def _assert_wasm_horizon_summary(result: HorizonResult) -> None:
-    # The Node facade pins these same summary values in scenarios.test.mjs.
+    # Offline 50-digit decimal discounting of USD 1M at ACT/360 for 181 days.
+    # Hagan–West factors, a 31-day roll and +25 bp on the remaining 150 days.
+    assert result.initial_value == pytest.approx(999_876.5946955216, abs=1e-8)
+    assert result.terminal_value == pytest.approx(1_002_266.2667288688, abs=1e-8)
+    assert result.attribution.total_pnl == pytest.approx(2_389.6720333472, abs=1e-8)
     assert result.total_return == pytest.approx(0.0023899669679482228, abs=1e-12)
     assert result.annualized_return == pytest.approx(0.028505070795274978, abs=1e-12)
     assert result.factor_contribution("carry") == pytest.approx(0.0034203488888837974, abs=1e-12)
@@ -362,7 +366,6 @@ def test_compute_horizon_return_typed_inputs_and_result_surface() -> None:
         assert contribution == result.factor_contribution(factor)
     assert result.currency == "USD"
     assert result.horizon_days == 31
-    assert result.total_return == pytest.approx(result.attribution.total_pnl / result.initial_value)
     assert result.annualized_return is not None
     _assert_wasm_horizon_summary(result)
     assert isinstance(result.scenario_report, ApplicationReport)
@@ -407,10 +410,18 @@ def test_horizon_methods_support_standard_fixed_income_instruments(method: str, 
         else _deposit_json()
     )
     result = compute_horizon_return(instrument, _market(), AS_OF, _up_25(), method=method)
-    assert result.initial_value > 0
-    assert result.terminal_value > 0
+    # Independent USD Hagan-West worksheet, ACT/365F, parallel +25 bp.
+    # Deposit redemption is 1,020,111.111111. The bond has 18 remaining
+    # coupons of 2.50 with USNY-adjusted payment dates and par on January 3, 2034 (observed holiday).
+    # Compare money to 1e-8 and decimal returns to 1e-12 for binary roundoff.
+    initial, terminal, total_return = {
+        "deposit": (999876.5946955216, 998637.7897049492, -0.0012389578845474428),
+        "bond": (105.23142518056902, 103.31226140932581, -0.018237553734068213),
+    }[instrument_kind]
+    assert result.initial_value == pytest.approx(initial, abs=1e-8)
+    assert result.terminal_value == pytest.approx(terminal, abs=1e-8)
     assert result.currency == "USD"
-    assert math.isfinite(result.total_return)
+    assert result.total_return == pytest.approx(total_return, abs=1e-12)
     payload = json.loads(result.to_json())
     assert payload["summary"]["total_return"] == result.total_return
     assert payload["summary"]["annualized_return"] is None
@@ -445,22 +456,48 @@ def test_floating_horizons_preserve_opening_and_crossed_fixings(
         market.insert_fixing(
             "USD-SOFR-3M", ScalarTimeSeries("FIXING:USD-SOFR-3M", [(origin, 0.075)], "step", "error", "USD")
         )
-    bond = Bond.floating({
-        "id": "HORIZON-FRN",
-        "notional": Money(1_000_000.0, "USD"),
-        "forward_curve_id": "USD-SOFR-3M",
-        "spread_bp": "150",
-        "issue_date": issue_date,
-        "maturity": "2026-01-03",
-        "frequency": Tenor.quarterly(),
-        "day_count": DayCount.ACT_360,
-        "quote_compounding": {"periodic": 4},
-        "discount_curve_id": "USD-OIS",
-    })
-    original = bond.to_json()
-    envelope = json.loads(original)
-    envelope["instrument"]["spec"]["cashflow_spec"]["floating"]["rate_spec"]["reset_lag_days"] = 0
-    instrument = Bond.from_json(json.dumps(envelope))
+    # This contract resets on the accrual start. Supply its terms directly
+    # to the validating instrument loader because the standard USD preset
+    # would fix two business days earlier, outside the roll window.
+    instrument = Bond.from_json(
+        json.dumps({
+            "schema": "finstack_quant.instrument/1",
+            "instrument": {
+                "type": "bond",
+                "spec": {
+                    "id": "HORIZON-FRN",
+                    "notional": {"amount": "1000000", "currency": "USD"},
+                    "issue_date": issue_date,
+                    "maturity": "2026-01-03",
+                    "discount_curve_id": "USD-OIS",
+                    "quote_compounding": {"periodic": 4},
+                    "settlement_days": 1,
+                    "attributes": {},
+                    "cashflow_spec": {
+                        "floating": {
+                            "coupon_type": "cash",
+                            "frequency": {"count": 3, "unit": "months"},
+                            "day_count": "act_360",
+                            "calendar_id": "usny",
+                            "stub": "short_front",
+                            "business_day_convention": "modified_following",
+                            "end_of_month": False,
+                            "payment_lag_days": 0,
+                            "rate_spec": {
+                                "index_id": "USD-SOFR-3M",
+                                "forward_curve_id": "USD-SOFR-3M",
+                                "spread_bp": "150",
+                                "gearing": "1",
+                                "gearing_includes_spread": True,
+                                "reset_frequency": {"count": 3, "unit": "months"},
+                                "reset_lag_days": 0,
+                            },
+                        }
+                    },
+                },
+            },
+        })
+    )
     instrument_before = instrument.to_json()
     market_before = market.to_json()
     scenario = ScenarioSpec("crossed-reset", [OperationSpec.time_roll_forward("4D", False, "calendar_days")])
@@ -473,24 +510,52 @@ def test_floating_horizons_preserve_opening_and_crossed_fixings(
         if series["id"] == "FIXING:USD-SOFR-3M"
         for day, value in series["observations"]
     }
-    assert (issue_date in observations) == (issue_date < rolled.report.time_roll["new_date"] or after_release)
-    if after_release and issue_date == origin:
-        assert observations[origin] == 0.075
-    elif issue_date in observations:
-        assert 0.029 < observations[issue_date] < 0.031
+    # Independent SOFR calendar and ACT/360 reset projections. The Jan 2
+    # fixing spans 91 days and the Jan 3 and Jan 6 fixings span 90 days.
+    # Total returns include the one-day Jan 3 short first coupon on the
+    # Jan 2 issue. It pays 125.3167724463 USD projected or 250 USD fixed.
+    expected_fixings, initial, terminal, total_return = {
+        ("2025-01-02", False): (
+            {"2025-01-02": 0.03011403808066794, "2025-01-03": 0.03011278177813576},
+            994_014.0807485277,
+            994_440.0648004062,
+            0.0005546207392854718,
+        ),
+        ("2025-01-02", True): (
+            {"2025-01-02": 0.075, "2025-01-03": 0.03011278177813576},
+            994_138.7466924888,
+            994_440.0648004062,
+            0.0005545685748107321,
+        ),
+        ("2025-01-03", False): (
+            {"2025-01-03": 0.03011278177813576},
+            993_888.7813474961,
+            994_440.0648004062,
+            0.0005546731820060824,
+        ),
+        ("2025-01-06", False): ({}, 993_517.5582920076, 994_068.6358374443, 0.0005546731820060824),
+        ("2025-01-06", True): (
+            {"2025-01-02": 0.075, "2025-01-06": 0.03011278177813576},
+            993_517.5582920076,
+            994_068.6358374443,
+            0.0005546731820060824,
+        ),
+    }[issue_date, after_release]
+    assert observations == pytest.approx(expected_fixings, abs=1e-14)
     closing = price_instrument(rolled.instruments[0], rolled.market, rolled.report.time_roll["new_date"]).value
 
     result = compute_horizon_return(instrument, market, origin, scenario, method=method)
     payload = json.loads(result.to_json())
     assert payload["initial_value"] == json.loads(opening.to_json())
     assert payload["terminal_value"] == json.loads(closing.to_json())
-    assert math.isfinite(result.initial_value)
-    assert math.isfinite(result.terminal_value)
-    assert math.isfinite(result.total_return)
+    # Independently discounted USD coupons and principal on Federal Reserve
+    # dates, Hagan–West interpolation and a four-day conditional roll.
+    assert result.initial_value == pytest.approx(initial, abs=1e-8)
+    assert result.terminal_value == pytest.approx(terminal, abs=1e-8)
+    assert result.total_return == pytest.approx(total_return, abs=1e-12)
     assert result.horizon_days == 4
     assert result.warnings == []
     assert not any("theta factor failed" in note for note in payload["attribution"]["meta"]["notes"])
-    assert bond.to_json() == original
     assert instrument.to_json() == instrument_before
     assert market.to_json() == market_before
 
@@ -509,10 +574,14 @@ def test_floating_horizons_preserve_opening_and_crossed_fixings(
             AttributionInputs(market_t0=market, market_t1=realized, as_of_t0=origin, as_of_t1=horizon, method=method),
         )
         scenario_pnl = payload["attribution"]
-        assert observed.carry == pytest.approx(float(scenario_pnl["carry"]["amount"]))
-        assert observed.rates_curves_pnl - float(scenario_pnl["rates_curves_pnl"]["amount"]) == pytest.approx(
-            realized_close - closing.amount
-        )
+        # Independent QuantLib SOFR dates and Decimal cashflows. The four
+        # ACT/360 coupons span 90, 91, 92 and 92 days with 150 bp spread.
+        # The realized 7.5% replaces the 3.0112781778% first projection.
+        assert realized_close == pytest.approx(1_005_527.2194319164, abs=1e-8)
+        assert float(scenario_pnl["carry"]["amount"]) == pytest.approx(551.2834529101, abs=1e-8)
+        assert observed.carry == pytest.approx(551.2834529101, abs=1e-8)
+        assert float(scenario_pnl["rates_curves_pnl"]["amount"]) == 0.0
+        assert observed.rates_curves_pnl == pytest.approx(11_087.15463151026, abs=1e-8)
 
 
 def test_compute_horizon_return_config_and_method_handling() -> None:
@@ -522,8 +591,9 @@ def test_compute_horizon_return_config_and_method_handling() -> None:
     with_json_config = compute_horizon_return(
         _deposit_json(), _market(), AS_OF, spec, config=FinstackConfig.from_json(FinstackConfig().to_json())
     )
-    assert with_config.total_return == pytest.approx(default.total_return)
-    assert with_json_config.total_return == pytest.approx(default.total_return)
+    # A 25 bp continuous rate move on the 181-day ACT/365F claim.
+    for result in (default, with_config, with_json_config):
+        assert result.total_return == pytest.approx(-0.001238957884547443, abs=1e-12)
     explicit = compute_horizon_return(_deposit_json(), _market(), AS_OF, spec, method="parallel")
     omitted = compute_horizon_return(_deposit_json(), _market(), AS_OF, spec, method=None)
     assert explicit.to_json() == default.to_json() == omitted.to_json()
@@ -533,7 +603,7 @@ def test_compute_horizon_return_config_and_method_handling() -> None:
         compute_horizon_return(_deposit_json(), _market(), AS_OF, spec, calendar_id="not-a-calendar")
 
 
-def test_scenario_attribution_accepts_method_labels_without_json(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_scenario_attribution_accepts_method_labels_without_json() -> None:
     from finstack_quant.portfolio import Portfolio, attribute_scenario_pnl
     from finstack_quant.valuations.instruments import Equity
 
@@ -543,35 +613,79 @@ def test_scenario_attribution_accepts_method_labels_without_json(monkeypatch: py
     scenario = ScenarioSpec("base", [])
     portfolio = Portfolio.builder("base", "USD", AS_OF).build()
 
-    def reject_json(*_args: object, **_kwargs: object) -> str:
-        raise AssertionError("a method label should be decoded directly")
+    with Profile() as calls:
+        horizon = compute_horizon_return(instrument, market, AS_OF, scenario, method="parallel")
+        pnl = attribute_scenario_pnl(portfolio, scenario, market, method="parallel")
 
-    monkeypatch.setattr(json, "dumps", reject_json)
-    assert compute_horizon_return(instrument, market, AS_OF, scenario, method="parallel").total_return == 0.0
-    assert attribute_scenario_pnl(portfolio, scenario, market, method="parallel").total_pnl.amount == 0.0
+    assert json.dumps.__code__ not in {entry.code for entry in calls.getstats()}
+    assert horizon.total_return == 0.0
+    assert pnl.total_pnl.amount == 0.0
 
 
-def test_horizon_annualization_preserves_losses_beyond_initial_capital() -> None:
-    result = compute_horizon_return(_deposit_json(), _market(), AS_OF, _up_25())
-    payload = json.loads(result.to_json())
-    payload["initial_value"]["amount"] = "100"
-    payload["terminal_value"]["amount"] = "-120"
-    payload["attribution"]["total_pnl"]["amount"] = "-220"
-    payload["horizon_days"] = 365
-    loss = HorizonResult.from_json(json.dumps(payload))
-    assert loss.total_return == pytest.approx(-2.2)
-    assert loss.annualized_return is None
-    # Serialized derived fields came from the original result; Rust recomputes
-    # them from the changed endpoint and P&L values when serializing again.
-    loss_json = json.loads(loss.to_json())
-    assert loss_json["summary"]["total_return"] == pytest.approx(-2.2)
-    assert loss_json["summary"]["annualized_return"] is None
+@pytest.mark.parametrize(
+    ("fx_change", "close", "pnl", "total", "annualized"),
+    [(-22.0, -120.0, -220.0, -2.2, None), (-10.0, 0.0, -100.0, -1.0, -1.0)],
+)
+def test_horizon_annualization_preserves_losses_beyond_initial_capital(
+    fx_change: float, close: float, pnl: float, total: float, annualized: float | None
+) -> None:
+    from finstack_quant.core.currency import Currency
+    from finstack_quant.core.market_data import FxMatrix
+    from finstack_quant.valuations.instruments import FxForward
 
-    payload["terminal_value"]["amount"] = "0"
-    payload["attribution"]["total_pnl"]["amount"] = "-100"
-    total_loss = HorizonResult.from_json(json.dumps(payload))
-    assert total_loss.total_return == -1.0
-    assert total_loss.annualized_return == -1.0
+    # Buy EUR 800 for USD 900. With both rates zero, the received leg
+    # starts at USD 1,000 and ends at USD 780 or USD 900 after a year.
+    fx = FxMatrix(None)
+    fx.set_quotes([(Currency("EUR"), Currency("USD"), 1.25)])
+    market = MarketContext()
+    market.insert_fx(fx)
+    market.insert(DiscountCurve.flat("USD-OIS", date.fromisoformat(AS_OF), 0.0, "act_365f"))
+    market.insert(DiscountCurve.flat("EUR-OIS", date.fromisoformat(AS_OF), 0.0, "act_365f"))
+    forward = (
+        FxForward
+        .builder()
+        .id("EURUSD")
+        .spot_basis({"type": "cash"})
+        .base_currency("EUR")
+        .quote_currency("USD")
+        .maturity("2027-01-15")
+        .notional(Money(800, "EUR"))
+        .contract_rate(1.125)
+        .domestic_discount_curve_id("USD-OIS")
+        .foreign_discount_curve_id("EUR-OIS")
+        .build()
+    )
+    scenario = ScenarioSpec(
+        "fall",
+        [
+            OperationSpec.time_roll_forward("1Y", roll_mode="calendar_days"),
+            OperationSpec.market_fx_pct("EUR", "USD", fx_change),
+        ],
+    )
+    loss = compute_horizon_return(forward, market, AS_OF, scenario)
+    assert loss.horizon_days == 365
+    assert loss.initial_value == 100.0
+    assert loss.terminal_value == pytest.approx(close, abs=1e-12)
+    assert loss.attribution.total_pnl == pytest.approx(pnl, abs=1e-12)
+    assert loss.total_return == pytest.approx(total, abs=1e-12)
+    assert loss.annualized_return == annualized
+
+    # Input from a host with a stale summary. Rust must calculate returns
+    # from the actual economics on deserialization and reserialization.
+    incoming = {
+        "initial_value": {"amount": "100", "currency": "USD"},
+        "terminal_value": {"amount": str(close), "currency": "USD"},
+        "attribution": json.loads(loss.attribution.to_json()),
+        "scenario_report": json.loads(loss.scenario_report.to_json()),
+        "horizon_days": 365,
+        "summary": {"total_return": 0.0, "annualized_return": 0.0},
+    }
+    restored = HorizonResult.from_json(json.dumps(incoming))
+    assert restored.total_return == pytest.approx(total, abs=1e-12)
+    assert restored.annualized_return == annualized
+    summary = json.loads(restored.to_json())["summary"]
+    assert summary["total_return"] == pytest.approx(total, abs=1e-12)
+    assert summary["annualized_return"] == annualized
 
 
 def test_compute_horizon_return_rejects_instrument_scoped_operations() -> None:
@@ -711,7 +825,7 @@ def test_shocked_instrument_copies_survive_result_round_trips(with_model: bool) 
         payload = restored.instruments[0]
         assert isinstance(payload, dict)
         shock = payload["instrument"]["spec"]["scenario_pricing_overrides"]["scenario_price_shock_decimal"]
-        assert 100.0 * (1.0 + shock) == pytest.approx(16.0)
+        assert shock == pytest.approx(-0.84, abs=1e-14)
         next_result = apply_scenario(
             ScenarioSpec("half", [OperationSpec.instrument_price_pct_by_type(["bond"], -50.0)]),
             _market(),
@@ -722,7 +836,7 @@ def test_shocked_instrument_copies_survive_result_round_trips(with_model: bool) 
         next_shock = next_result.instruments[0]["instrument"]["spec"]["scenario_pricing_overrides"][
             "scenario_price_shock_decimal"
         ]
-        assert 100.0 * (1.0 + next_shock) == pytest.approx(8.0)
+        assert next_shock == pytest.approx(-0.92, abs=1e-14)
     # The getter returns what `to_json()` writes for the field.
     assert json.loads(result.to_json())["instruments"] == result.instruments
 
@@ -799,10 +913,14 @@ def test_scenario_attribution_keeps_contract_effects_separate_from_market_moves(
     both = attribute_scenario_pnl(book, mixed, market)
     assert both.revaluation.report.operations_applied == 2
     assert market_only.contract_pnl.total == 0.0
-    assert both.contract_pnl.total > 0.0
+    # Independent deposit values at inception and +25 bp are
+    # USD 999,876.59469552 and 998,637.78970495. Short three contracts,
+    # followed by a 5% price reduction on the shifted market.
+    assert both.market_attribution.total_pnl.amount == pytest.approx(3_716.41497171739, abs=1e-8)
+    assert both.contract_pnl.total == pytest.approx(149_795.6684557424, abs=1e-8)
     assert both.market_attribution.total_pnl == market_only.market_attribution.total_pnl
     assert both.mark_pnl.total == pytest.approx(scenario_pnl(book, [mixed], market)[0].pnl.total)
-    assert both.total_pnl.amount == pytest.approx(both.market_attribution.total_pnl.amount + both.contract_pnl.total)
+    assert both.total_pnl.amount == pytest.approx(153_512.08342745976, abs=1e-8)
     assert market.to_json() == original_market
 
 

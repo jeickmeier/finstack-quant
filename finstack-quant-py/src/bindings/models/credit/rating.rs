@@ -11,8 +11,7 @@ use pyo3::prelude::*;
 #[pyclass(
     name = "RatingFactorTable",
     module = "finstack_quant.models.credit",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub(crate) struct PyRatingFactorTable {

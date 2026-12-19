@@ -16,7 +16,7 @@
 //! assert_eq!(conv.get_base(), Currency::USD);
 //! assert_eq!(conv.get_pip_size(), 0.01);
 //! assert!((conv.rate_points(50.0).expect("finite") - 0.5).abs() < 1e-12);
-//! assert!((invert_fx_rate(1.10).expect("positive rate") - 1.0 / 1.10).abs() < 1e-12);
+//! assert!((invert_fx_rate(1.10).expect("positive rate") - 0.909_090_909_090_909_1).abs() < 1e-12);
 //! ```
 
 use crate::Result;
@@ -175,8 +175,7 @@ mod tests {
     #[test]
     fn invert_fx_rate_reciprocal() {
         let inverted = invert_fx_rate(1.10).expect("positive rate");
-        assert!((inverted - 1.0 / 1.10).abs() < 1e-12);
-        assert!((inverted - 0.90909).abs() < 1e-5);
+        assert!((inverted - 0.909_090_909_090_909_1).abs() < 1e-12);
     }
 
     #[test]

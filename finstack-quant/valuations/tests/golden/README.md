@@ -1,7 +1,7 @@
 # Golden Tests
 
-Golden fixtures pin Finstack Quant's valuation outputs against externally sourced
-reference values (Bloomberg screens, QuantLib, closed-form formulas). Fixtures
+Golden fixtures compare Finstack Quant outputs with Bloomberg screens,
+QuantLib, independent calculations and historical regression values. Fixtures
 live under `data/` and use the strict `finstack_quant.golden/1` schema. Both the Rust
 runner (`tests/golden/`) and the Python bindings layer
 (`finstack-quant-py/tests/golden/`) load the same JSON files and must agree.
@@ -26,18 +26,19 @@ outside the pricing tree, under `data/market_data/sabr/`.
 ## Running
 
 ```bash
-# Rust layer, including the ignored walk
-cargo nextest run -p finstack-quant-valuations --test valuations golden --run-ignored all
+# Rust layer, including the complete fixture walk
+mise run rust-test-filter -- finstack-quant-valuations golden
+mise run rust-test-filter -- finstack-quant-valuations golden --slow
+
+# Either layer with the unresolved-metric allowlist disabled
+GOLDEN_IGNORE_NON_EXECUTABLE=1 mise run rust-test-filter -- finstack-quant-valuations golden --slow
 
 # Python layer
 mise run python-build && uv run --no-sync pytest finstack-quant-py/tests/golden
 
-# Either layer with the unresolved-metric allowlist disabled
-GOLDEN_IGNORE_NON_EXECUTABLE=1 cargo nextest run -p finstack-quant-valuations --test valuations golden --run-ignored all
-
 # One fixture or one subtree
 GOLDEN_FIXTURE_FILTER=usd_sofr_5y \
-  cargo nextest run -p finstack-quant-valuations --test valuations golden --run-ignored all
+  mise run rust-test-filter -- finstack-quant-valuations golden --slow
 ```
 
 `GOLDEN_FIXTURE_FILTER` is a plain substring match against each fixture's path.
@@ -113,7 +114,7 @@ The models crate owns `tests/data/market_data/sabr/` and `tests/models/sabr_gold
 
 ### `expected` and `tolerances`
 
-`expected` holds the externally sourced reference values and is the single
+`expected` holds the reference values and is the single
 source of truth — tests never rewrite it to match model output. `tolerances`
 must cover every `expected` metric, each with an `abs` and/or `rel` bound; a
 `tolerance_reason` is required for any expected risk metric that is exactly zero.
@@ -136,6 +137,19 @@ DV01, the key-rate total and 28 individual sensitivities. Both runners pass
 the quoted curve and swaption directly to the valuation engine. The
 [underlying checks](../../../../scripts/tests/test_bloomberg_swaption.py)
 use the swap and cashflow APIs.
+
+## Acceptance of pricing results
+
+Both runners require every requested value to be present and within the
+fixture's recorded tolerance. Each runner writes comparison rows before
+reporting numerical mismatches. The only exception is a metric listed in
+the unresolved list described below, within its recorded bound.
+
+The outstanding Bloomberg comparisons are the [BHCCN option value and
+option-free yield](data/pricing/bloomberg/bond/RECONCILIATION.md), the
+[SOFR cap NPV](data/pricing/bloomberg/cap_floor/RECONCILIATION.md)
+and [5% payer swaption vega](data/pricing/bloomberg/swaption/RECONCILIATION.md).
+Retain the original targets while reconciling market inputs and conventions.
 
 ## Metric-specific unresolved comparisons
 
@@ -190,6 +204,29 @@ Strict mode is enabled only when `GOLDEN_IGNORE_NON_EXECUTABLE` is one of
 Absent, empty, `0`, and `false` do not enable strict mode. Use
 `GOLDEN_IGNORE_NON_EXECUTABLE=1` to surface
 every unresolved metric as a normal failure.
+
+### Checking historical runner captures
+
+Some files in `regression_goldens/` retain the original runner in their
+capture history. A replay can detect drift. For a numerical check, use the
+trade, quotation units, date and parameter set in the named JSON and reproduce
+the controls separately from the pricer. Never write a replayed price back as
+an expectation. The following methods apply to the 27 synthetic cases
+identified below. All use the fixture's existing per-metric acceptance bounds.
+The calculation of a reference belongs outside the test suite.
+
+| Case under `regression_goldens/` | Independent basis for the recorded values |
+| --- | --- |
+| `equity_option/bs_*`, `equity_future/spx_es_3m` | Black–Scholes–Merton and settlement carry, log-linear discount factors and interpolation of the supplied volatility grid. |
+| `equity_option/aapl_*` | One-year SOFR bootstrap, vega-weighted lognormal SABR calibration and raw SVI fitted by Levenberg–Marquardt with a 300-iteration budget per slice. Use Black–Scholes–Merton for prices and Greeks. An exact smile interpolant gives a different result from the declared finite-iteration fit. |
+| `fx_option/gk_*`, `fx_swap/eurusd_fx_swap_3m` | QuantLib 1.43 BlackCalculator and BlackDeltaCalculator with interpolated volatility, ACT/365F log-linear discount factors and signed spot-converted cashflows. Use the contractual strike even where the filename describes an approximate delta. |
+| `ir_future/sofr_*`, `bond_future/ust_ty_10y_front_month` | ACT/360 forward carry, Treasury interim coupon and delivery cash, NYSE T+1 and 30/360 accrual. The conversion factor and zero convexity adjustments are inputs. |
+| `irs/usd_5y_term_irs_self_test` | Independent USD OIS bootstrap and simultaneous eight-quote term fit. See the linked quote risk convention in the JSON. |
+| `inflation_linked_bond/inflation_linked_bond_5y`, `inflation_swap/inflation_zc_swap_5y` | Lagged monthly CPI, log-linear CPI levels, ACT/365F discounting, semiannual real dirty yield, Fisher annual breakeven and symmetric one-basis-point risk. |
+| `inflation_swap/usd_5y_zcis_self_test` | Twelve-quote OIS bootstrap with a one-business-day cutoff, then the five-year CPI quote against the fixed leg. This matched maturity does not exercise interpolation between CPI pillars. |
+| `cds/usd_5y_cds_self_test`, `cds_tranche/cdx_ig_5y_3_7_mezz` | Clean CDS hazard bootstrap, two-business-day default settlement for the CDS, conditional binomial pool losses and Gaussian quadrature for the tranche. DV01 shifts OIS quotes for the calibrated CDS and continuous zero rates for the uncalibrated CDX. |
+| `convertible/conv_bond_*`, `term_loan/term_loan_b_5y_floating` | USD OIS and three-month term bootstraps with dated debt and conversion cashflows or twenty quarterly loan coupons. Both conversion contracts specify ten shares for USD 1 million face. Neither tests at-the-money exercise despite the historical filename. |
+| `structured_credit/abs_credit_card_senior`, `structured_credit/clo_mezzanine_base_case` | Independent two-curve bootstrap from the twenty original rate quotes, then scheduled collateral, recoveries, principal and interest in a 45-month ledger. Only the CLO can use principal for senior coupons. Check the dirty quote at a 10% spread and the signed credit and curve sensitivities. |
 
 ## Native QuantLib fixtures
 

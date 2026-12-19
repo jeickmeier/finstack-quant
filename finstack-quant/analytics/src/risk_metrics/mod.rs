@@ -20,8 +20,8 @@ pub(crate) use rolling::{
     rolling_returns, rolling_sharpe_prevalidated, rolling_sortino, rolling_volatility,
 };
 pub(crate) use tail_risk::{
-    cornish_fisher_var, expected_shortfall_validated, kurtosis, parametric_var, skewness,
-    tail_ratio, value_at_risk_and_es, value_at_risk_validated,
+    cornish_fisher_var, expected_shortfall_validated, historical_tail_summary, kurtosis,
+    parametric_var, skewness, tail_ratio, value_at_risk_validated,
 };
 
 #[cfg(test)]

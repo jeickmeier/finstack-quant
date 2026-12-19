@@ -5,12 +5,10 @@
 use finstack_quant_models::types::OptionType;
 
 use crate::swaption::common::*;
-use finstack_quant_core::dates::DayCountContext;
 use finstack_quant_core::dates::{Tenor, TenorUnit};
 use finstack_quant_models::types::ExerciseStyle;
 use finstack_quant_models::volatility::sabr::SabrParameters;
 use finstack_quant_valuations_core::instruments::SettlementType;
-use finstack_quant_valuations_core::instruments::pricing_overrides::VolSurfaceExtrapolation;
 use finstack_quant_valuations_rates::VolatilityModel;
 use finstack_quant_valuations_rates::swaption::{
     BermudanSchedule, BermudanSwaption, CashSettlementMethod, Swaption,
@@ -109,14 +107,7 @@ fn test_swaption_cash_annuity_zero_forward_and_invalid_frequency() {
     let mut swaption = create_standard_payer_swaption(expiry, swap_start, swap_end, 0.05);
     swaption.settlement = SettlementType::Cash;
 
-    let expected = swaption
-        .get_fixed_day_count()
-        .year_fraction(
-            swaption.get_underlying_start_date(),
-            swaption.get_underlying_maturity(),
-            DayCountContext::default(),
-        )
-        .unwrap();
+    let expected = 5.0; // Ten semiannual 30/360 coupons
     let annuity = swaption.cash_annuity_par_yield(0.0).unwrap();
     assert_approx_eq(annuity, expected, 1e-8, "cash annuity zero rate");
 
@@ -129,11 +120,7 @@ fn test_resolve_volatility_priority_and_greek_inputs_expired() {
     let mut swaption = create_standard_payer_swaption(expiry, swap_start, swap_end, 0.05);
     let market = create_flat_market(as_of, 0.03, 0.2);
     let forward = swaption.forward_swap_rate(&market, as_of).unwrap();
-    let t = swaption
-        .get_fixed_day_count()
-        .year_fraction(as_of, swaption.expiry, DayCountContext::default())
-        .unwrap();
-
+    let t = 1.002_739_726_027_397_4; // 366 ACT/365F days
     let surface_vol = swaption.resolve_volatility(&market, forward, t).unwrap();
     assert_approx_eq(surface_vol, 0.2, 1e-12, "surface vol");
 
@@ -141,10 +128,6 @@ fn test_resolve_volatility_priority_and_greek_inputs_expired() {
         .instrument_pricing_overrides
         .clone()
         .with_implied_volatility(0.35);
-    swaption
-        .instrument_pricing_overrides
-        .model_config
-        .vol_surface_extrapolation = VolSurfaceExtrapolation::Clamp;
     let override_vol = swaption.resolve_volatility(&market, forward, t).unwrap();
     assert_approx_eq(override_vol, 0.35, 1e-12, "override vol");
 

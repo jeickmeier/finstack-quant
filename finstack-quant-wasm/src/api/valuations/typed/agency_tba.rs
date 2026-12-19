@@ -16,7 +16,9 @@ instrument_class!(
     /// console.log(future.id);
     /// future.free();
     /// ```
-    JsAgencyTba, "AgencyTba", AgencyTba
+    JsAgencyTba,
+    "AgencyTba",
+    AgencyTba
 );
 instrument_surface!(
     JsAgencyTba,
@@ -103,7 +105,11 @@ builder_class!(
     /// updated.free();
     /// initial.free();
     /// ```
-    JsAgencyTbaBuilder, "AgencyTbaBuilder", AgencyTbaBuilder, JsAgencyTba, |b| b.build()
+    JsAgencyTbaBuilder,
+    "AgencyTbaBuilder",
+    AgencyTbaBuilder,
+    JsAgencyTba,
+    |b| b.build()
 );
 
 setters!(JsAgencyTbaBuilder, "AgencyTbaBuilder", {

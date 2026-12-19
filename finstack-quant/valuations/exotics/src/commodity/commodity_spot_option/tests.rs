@@ -230,7 +230,8 @@ fn w13_implied_carry_guards_against_non_finite_inputs() {
 
     // Sanity: a well-formed input still yields the true cost-of-carry.
     let q_ok = implied_carry(100.0, 105.0, r, t);
-    let expected = r - (105.0_f64 / 100.0).ln() / t;
+    // Half-year continuous yield implied by spot 100, forward 105 and r=5%.
+    let expected = -0.047580328338864095;
     assert!(
         (q_ok - expected).abs() < 1e-12,
         "well-formed inputs must yield the true implied carry"
@@ -498,21 +499,107 @@ fn capture_commodity_mc_reconciles_per_unit_quotes_to_position_value() {
     assert_eq!(data.factors[1].unit, "log_spot_quote");
     assert_eq!(data.parameters["quantity"], option.quantity);
     assert_eq!(data.parameters["multiplier"], option.multiplier);
-    let scale = data.parameters["quantity"] * data.parameters["multiplier"];
-    let mut sum = 0.0;
-    for path in &data.paths {
+    // Verified by `scripts/golden/reference/exotics_equity_mc_reference.py`
+    // (`verify_commodity_spot_mc`) via independent Philox4x32-10 seed-71
+    // Schwartz-Smith simulation, strike 75, and 3% continuous discount.
+    let unit_pvs = [
+        20.07640389536164,
+        7.504025876951403,
+        21.015880230139125,
+        15.801837673248762,
+        12.291860687131281,
+        8.16073579818439,
+        0.0,
+        7.662701156099276,
+        14.082906960540493,
+        3.5069075166369843,
+        2.825023414022199,
+        17.17335632058902,
+        10.624917564371225,
+        0.010837840172938354,
+        17.328128361316367,
+        4.080631873399671,
+        5.491114952529222,
+        6.144658750221547,
+        19.556430515756084,
+        1.8398347231495995,
+        14.44343706778828,
+        9.953530163685448,
+        1.9379688265062776,
+        0.8564020071802368,
+        0.0,
+        14.373352754730094,
+        16.965638004951327,
+        22.37530821152955,
+        8.84885157599766,
+        9.788564961099095,
+        11.380798587360344,
+        9.670102492119486,
+        0.0,
+        12.38947730473879,
+        1.5974247802221075,
+        11.666881433323931,
+        7.214971938005702,
+        17.94871056083823,
+        7.663661207483305,
+        5.256527590401168,
+        1.947387612246308,
+        13.582082008803015,
+        7.792291794787274,
+        8.346219236594004,
+        18.254974155442923,
+        1.1398953924129582,
+        13.55274470323819,
+        22.730404496306647,
+        1.0559108043869305,
+        0.0,
+        4.443005538723028,
+        6.799655241414592,
+        13.580108784935657,
+        13.22029368400097,
+        15.170242895225213,
+        9.80730115691638,
+        18.621802993715082,
+        14.274553200472013,
+        6.308916256159699,
+        10.092240059921526,
+        10.084607394550279,
+        16.886794062442178,
+        7.061246077157098,
+        27.17063477285181,
+    ];
+    assert_eq!(data.paths.len(), unit_pvs.len());
+    for (path, expected) in data.paths.iter().zip(unit_pvs) {
         assert_eq!(
             path.dates,
             [Some(as_of), None, None, None, Some(option.expiry)]
         );
         let state = path.state(mc.num_steps, 2).unwrap();
-        let spot = (state[0] + state[1]).exp();
-        let pv = (spot - option.strike).max(0.0) * data.parameters["settlement_discount_factor"];
-        assert!((pv - path.pv).abs() < 1e-12);
-        sum += path.pv;
+        assert!(state.iter().all(|v| v.is_finite()));
+        assert!((path.pv - expected).abs() < 1e-12);
     }
-    let implied = sum / data.paths.len() as f64 * scale;
-    assert!((value.amount() - implied).abs() < 1e-9);
+    // A call's path PV cannot fall as the captured terminal log spot (the
+    // sum of the two captured factors) rises.
+    let mut by_terminal: Vec<(f64, f64)> = data
+        .paths
+        .iter()
+        .map(|path| {
+            let state = path.state(mc.num_steps, 2).unwrap();
+            (state[0] + state[1], path.pv)
+        })
+        .collect();
+    by_terminal.sort_by(|a, b| a.0.total_cmp(&b.0));
+    assert!(
+        by_terminal.windows(2).all(|pair| pair[0].1 <= pair[1].1),
+        "path PV is not monotone in the terminal log spot: {by_terminal:?}"
+    );
+    // The position value is the average captured per-unit path PV times the
+    // captured quantity and multiplier.
+    let scale = data.parameters["quantity"] * data.parameters["multiplier"];
+    let path_sum: f64 = data.paths.iter().map(|path| path.pv).sum();
+    assert!((value.amount() - path_sum / data.paths.len() as f64 * scale).abs() < 1e-9);
+    // Position PV in USD for the same stream, two 1,000-unit contracts.
+    assert!((value.amount() - 20044.78487189019).abs() < 1e-9);
 }
 
 #[test]
@@ -562,21 +649,23 @@ fn capture_commodity_tree_retains_spot_forward_carry_and_contract_scale() {
     assert_eq!(tree.currency.as_deref(), Some("USD"));
     assert_eq!(tree.quantity, Some(2000.0));
     assert_eq!(tree.nodes[0].spot, Some(80.0));
-    let forward_at_first_level: f64 = tree
-        .edges
-        .iter()
-        .filter(|edge| edge.step == 0)
-        .map(|edge| edge.probability * tree.nodes[edge.child + 1].spot.expect("child spot"))
-        .sum();
-    assert!((forward_at_first_level - 80.0 * (84.0_f64 / 80.0).cbrt()).abs() < 1e-12);
-    assert_eq!(
-        Money::from_model_value(
-            tree.root_value.expect("root") * option.quantity * option.multiplier,
-            Currency::USD,
-        )
-        .expect("premium"),
-        captured.value,
-    );
+    // Independent three-step Leisen-Reimer calculation with F=84,
+    // S=80, K=75, sigma=25%, r=3%, T=1. Down and up branches in USD.
+    let edges: Vec<_> = tree.edges.iter().filter(|edge| edge.step == 0).collect();
+    assert_eq!(edges.len(), 2);
+    for (child, spot, probability) in [
+        (0, 68.857_287_001_900_02, 0.413_670_324_579_088_26),
+        (1, 90.098_616_010_784_9, 0.586_329_675_420_911_7),
+    ] {
+        let edge = edges
+            .iter()
+            .find(|edge| edge.child == child)
+            .expect("branch");
+        assert!((edge.probability - probability).abs() < 1e-12);
+        assert!((tree.nodes[child + 1].spot.expect("child spot") - spot).abs() < 1e-12);
+    }
+    assert!((tree.root_value.expect("root") - 12.792_407_333_960_941).abs() < 1e-12);
+    assert!((captured.value.amount() - 25_584.814_667_921_884).abs() < 1e-9);
 }
 
 #[test]

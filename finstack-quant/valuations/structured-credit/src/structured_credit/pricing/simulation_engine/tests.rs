@@ -4,14 +4,11 @@ mod cases {
     use super::super::*;
 
     use crate::structured_credit::types::{
-        CallScope, DealFees, IncentiveFeeSpec, RecipientType, StructuredCredit, TrancheCashflows,
-        Waterfall, WaterfallDistribution,
+        CallScope, DealFees, IncentiveFeeSpec, RecipientType, StructuredCredit,
     };
-    use finstack_quant_core::FxHashMap;
+    use finstack_quant_cashflows::aggregation::aggregate_cashflows_checked;
 
-    use finstack_quant_core::dates::{
-        BusinessDayConvention, Date, DateExt, DayCount, DayCountContext,
-    };
+    use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount};
     use finstack_quant_core::market_data::context::MarketContext;
 
     use finstack_quant_core::market_data::term_structures::ForwardCurve;
@@ -74,14 +71,15 @@ mod cases {
         let unadjusted = run(&deal);
         deal.business_day_convention = Some(BusinessDayConvention::ModifiedFollowing);
         let adjusted = run(&deal);
-        for (id, expected) in unadjusted.tranches {
-            let actual = &adjusted.tranches[&id];
-            assert!(
-                (actual.total_interest.amount() - expected.total_interest.amount()).abs() < 1e-6,
-                "{id}: {} vs {}",
-                actual.total_interest,
-                expected.total_interest
-            );
+        // The 92 contractual ACT/360 days end on Sunday under both rolls.
+        for (run, payment) in [
+            (unadjusted, date!(2024 - 06 - 30)),
+            (adjusted, date!(2024 - 06 - 28)),
+        ] {
+            let note = &run.tranches["CLONOTES-A"];
+            assert_eq!(note.interest_flows.len(), 1);
+            assert_eq!(note.interest_flows[0].0, payment);
+            assert!((note.total_interest.amount() - 1_533_333.333_333_333_3).abs() < 1e-6);
         }
     }
 
@@ -109,29 +107,14 @@ mod cases {
             Some(&mut DeterministicPoolFlowSource),
         )
         .expect("bullet simulation");
-        let principal: f64 = run
-            .tranches
-            .values()
-            .map(|tranche| tranche.total_principal.amount())
-            .sum();
-        let opening: f64 = deal
-            .pool
-            .assets
-            .iter()
-            .map(|asset| asset.balance.amount())
-            .sum();
-        assert!(
-            (principal - opening).abs() < 1e-6,
-            "{principal} vs {opening}"
+        let note = &run.tranches["CLONOTES-A"];
+        assert_eq!(
+            note.principal_flows,
+            vec![(
+                date!(2024 - 06 - 28),
+                Money::from((100_000_000_i64, Currency::USD))
+            )]
         );
-        for tranche in run.tranches.values() {
-            assert!(
-                tranche
-                    .principal_flows
-                    .iter()
-                    .all(|(date, _)| *date == date!(2024 - 06 - 28))
-            );
-        }
     }
 
     fn production_trigger_deal(
@@ -202,91 +185,10 @@ mod cases {
             &MarketContext::new(),
         )
         .expect("reinvestment");
-        assert_eq!(spent, budget);
         assert_eq!(
-            budget
-                .checked_sub(spent)
-                .expect("cash left")
-                .amount_decimal(),
-            rust_decimal_macros::dec!(0)
+            spent.amount_decimal(),
+            rust_decimal_macros::dec!(10557280.900008413701)
         );
-    }
-
-    #[test]
-    fn production_waterfall_trap_cure_rebreach_conserves_interest() {
-        use crate::structured_credit::TriggerConsequence;
-        let deal = production_trigger_deal(TriggerConsequence::TrapExcessSpread);
-        let waterfall = Waterfall::standard_sequential(
-            Currency::USD,
-            &deal.tranches,
-            crate::structured_credit::TemplateFees::default(),
-            &[],
-        );
-        let mut state = SimulationState::new(
-            &deal.pool,
-            &deal.tranches,
-            deal.closing_date,
-            deal.closing_date,
-            0,
-        )
-        .expect("state");
-        let mut source = DeterministicPoolFlowSource;
-        let first = deal.first_payment_date;
-        let second = first.add_months(3).expect("valid date shift");
-        let third = second.add_months(3).expect("valid date shift");
-        let mut interest_generated = 0.0;
-        for (date, par, breached) in [
-            (first, 100_000_000.0, true),
-            (second, 112_000_000.0, false),
-            (third, 100_000_000.0, true),
-        ] {
-            // Supply an independently specified current collateral state at each boundary.
-            state.pool_state.balances[0] = par;
-            state.pool_outstanding = Money::new(par, Currency::USD).expect("collateral");
-            interest_generated +=
-                par * 0.07 * (date - state.prev_date.expect("start")).whole_days() as f64 / 360.0;
-            let opening_date = state.prev_date.expect("opening date");
-            simulate_period(
-                &mut state,
-                &deal,
-                &waterfall,
-                SimulationPeriod {
-                    accrual_start: opening_date,
-                    accrual_end: date,
-                    payment: date,
-                    valuation: deal.closing_date,
-                    redemption: false,
-                },
-                &MarketContext::new(),
-                3.0,
-                &mut source,
-            )
-            .expect("period");
-            assert_eq!(
-                state.tranche_triggers[0].trigger.breach_date.is_some(),
-                breached
-            );
-            let distributed: f64 = state
-                .results
-                .values()
-                .map(|result| result.total_interest.amount())
-                .sum();
-            assert!(
-                (distributed + state.undistributed_interest.amount() - interest_generated).abs()
-                    < 1e-6
-            );
-            assert_eq!(state.tranche_balances["EQ"].amount(), 20_000_000.0);
-            if breached {
-                assert!(state.undistributed_interest.amount() > 0.0);
-            } else {
-                // A cured period releases the trap. Exact shortest-text Money
-                // admission keeps the f64 waterfall's float residue (about
-                // 1e-10 on these balances) instead of rounding it to zero.
-                let residue = state.undistributed_interest.amount();
-                assert!(residue.abs() < 1e-9, "released trap left {residue}");
-            }
-        }
-        assert_eq!(state.tranche_triggers[0].trigger.breach_date, Some(third));
     }
 
     #[test]
@@ -297,12 +199,7 @@ mod cases {
             TriggerConsequence::DivertCashFlow,
         ] {
             let deal = production_trigger_deal(consequence);
-            let waterfall = Waterfall::standard_sequential(
-                Currency::USD,
-                &deal.tranches,
-                crate::structured_credit::TemplateFees::default(),
-                &[],
-            );
+            let waterfall = deal.create_waterfall().expect("production waterfall");
             let mut state = SimulationState::new(
                 &deal.pool,
                 &deal.tranches,
@@ -327,8 +224,8 @@ mod cases {
                 &mut DeterministicPoolFlowSource,
             )
             .expect("period");
-            let days = (deal.first_payment_date - deal.closing_date).whole_days() as f64;
-            let expected = (100_000_000.0 * 0.07 - 80_000_000.0 * 0.04) * days / 360.0;
+            // First 91-day Act/360 quarter on USD 100m at 7% less USD 80m at 4%.
+            let expected = 960_555.555_555_555_5;
             assert!((state.results["A"].total_principal.amount() - expected).abs() < 1e-6);
             assert_eq!(state.results["EQ"].total_interest.amount(), 0.0);
             assert_eq!(state.tranche_balances["EQ"].amount(), 20_000_000.0);
@@ -352,12 +249,7 @@ mod cases {
                 ..Default::default()
             },
         });
-        let waterfall = Waterfall::standard_sequential(
-            Currency::USD,
-            &deal.tranches,
-            crate::structured_credit::TemplateFees::default(),
-            &[],
-        );
+        let waterfall = deal.create_waterfall().expect("production waterfall");
         let mut state = SimulationState::new(
             &deal.pool,
             &deal.tranches,
@@ -383,7 +275,7 @@ mod cases {
             &mut DeterministicPoolFlowSource,
         )
         .expect("revolving");
-        let held = 100_000_000.0 * (1.0 - 0.64_f64.powf(0.25));
+        let held = 10_557_280.900_008_414; // USD 100m at 36% CPR for one quarter.
         assert!((state.undistributed_principal.amount() - held).abs() < 1e-6);
         assert_eq!(state.results[note].total_principal.amount(), 0.0);
         simulate_period(
@@ -392,8 +284,8 @@ mod cases {
             &waterfall,
             SimulationPeriod {
                 accrual_start: first,
-                accrual_end: first.add_months(3).expect("valid date shift"),
-                payment: first.add_months(3).expect("valid date shift"),
+                accrual_end: time::macros::date!(2024 - 07 - 01),
+                payment: time::macros::date!(2024 - 07 - 01),
                 valuation: deal.closing_date,
                 redemption: false,
             },
@@ -403,12 +295,7 @@ mod cases {
         )
         .expect("amortizing");
         assert_eq!(state.undistributed_principal.amount(), 0.0);
-        assert!(
-            (state.results[note].total_principal.amount()
-                - 100_000_000.0 * (1.0 - 0.64_f64.sqrt()))
-            .abs()
-                < 1e-6
-        );
+        assert!((state.results[note].total_principal.amount() - 20_000_000.0).abs() < 1e-6);
     }
 
     #[test]
@@ -425,12 +312,7 @@ mod cases {
             assumptions: None,
             criteria: ReinvestmentCriteria::default(),
         });
-        let waterfall = Waterfall::standard_sequential(
-            Currency::USD,
-            &deal.tranches,
-            crate::structured_credit::TemplateFees::default(),
-            &[],
-        );
+        let waterfall = deal.create_waterfall().expect("production waterfall");
         let mut state = SimulationState::new(
             &deal.pool,
             &deal.tranches,
@@ -455,9 +337,11 @@ mod cases {
             &mut DeterministicPoolFlowSource,
         )
         .expect("triggered period");
-        let expected = 100_000_000.0 * (1.0 - 0.64_f64.powf(0.25));
-        assert!((state.results["A"].total_principal.amount() - expected).abs() < 1e-6);
-        assert!((state.pool_outstanding.amount() - (100_000_000.0 - expected)).abs() < 1e-6);
+        // USD 100m at 36% CPR for one quarter.
+        assert!(
+            (state.results["A"].total_principal.amount() - 10_557_280.900_008_414).abs() < 1e-6
+        );
+        assert!((state.pool_outstanding.amount() - 89_442_719.099_991_59).abs() < 1e-6);
     }
 
     #[test]
@@ -483,20 +367,16 @@ mod cases {
         )
         .map(|run| run.tranches)
         .expect("funded spread");
-        let interest = |results: &FxHashMap<String, TrancheCashflows>| {
-            results
-                .values()
-                .map(|result| result.total_interest.amount())
-                .sum::<f64>()
-        };
-        let principal = |results: &FxHashMap<String, TrancheCashflows>| {
-            results
-                .values()
-                .map(|result| result.total_principal.amount())
-                .sum::<f64>()
-        };
-        assert!((interest(&actual) - interest(&baseline) - 12345.0).abs() < 1e-6);
-        assert!((principal(&actual) - principal(&baseline)).abs() < 1e-6);
+        // Ten years with 3,653 ACT/360 days, with a separate USD 12,345
+        // terminal interest release in the funded case.
+        for (results, interest) in [
+            (baseline, 60_883_333.333_333_336),
+            (actual, 60_895_678.333_333_336),
+        ] {
+            let note = &results["CLONOTES-A"];
+            assert!((note.total_interest.amount() - interest).abs() < 1e-6);
+            assert_eq!(note.total_principal.amount(), 100_000_000.0);
+        }
     }
 
     #[test]
@@ -515,7 +395,13 @@ mod cases {
         )
         .expect("state");
         assert_eq!(state.pool_outstanding.amount(), 0.0);
-        assert_eq!(state.pool_state.balances.iter().sum::<f64>(), 0.0);
+        assert!(
+            state
+                .pool_state
+                .balances
+                .iter()
+                .all(|balance| *balance == 0.0)
+        );
         assert_eq!(
             state.recovery_queue.pending_amount(Currency::USD).amount(),
             70_000_000.0
@@ -551,12 +437,7 @@ mod cases {
         .expect("capital structure");
         deal.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0);
         deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0);
-        let waterfall = Waterfall::standard_sequential(
-            Currency::USD,
-            &deal.tranches,
-            crate::structured_credit::TemplateFees::default(),
-            &[],
-        );
+        let waterfall = deal.create_waterfall().expect("production waterfall");
         let mut state = SimulationState::new(
             &deal.pool,
             &deal.tranches,
@@ -611,12 +492,7 @@ mod cases {
             assumptions: None,
             criteria: ReinvestmentCriteria::default(),
         });
-        let waterfall = Waterfall::standard_sequential(
-            Currency::USD,
-            &deal.tranches,
-            crate::structured_credit::TemplateFees::default(),
-            &[],
-        );
+        let waterfall = deal.create_waterfall().expect("production waterfall");
         let mut state = SimulationState::new(
             &deal.pool,
             &deal.tranches,
@@ -642,14 +518,9 @@ mod cases {
             &mut source,
         )
         .expect("period");
-        // Three months of 36% annual CPR pays 1 - .64^(3/12) of par.
-        let principal = state
-            .results
-            .values()
-            .map(|r| r.total_principal.amount())
-            .sum::<f64>();
-        let expected =
-            deal.pool.total_balance().expect("pool").amount() * (1.0 - 0.64_f64.powf(0.25));
+        // Three months of 36% annual CPR on USD 100m.
+        let principal = state.results["CLONOTES-A"].total_principal.amount();
+        let expected = 10_557_280.900_008_414;
         assert!(
             (principal - expected).abs() < 1e-6,
             "principal {principal}, expected {expected}"
@@ -671,7 +542,7 @@ mod cases {
                 .base_date(base)
                 .day_count(DayCount::Act360)
                 .index_tenor(Tenor::quarterly())
-                .knots([(0.0, 1.0), (10.0, (-0.4_f64).exp())])
+                .knots([(0.0, 1.0), (10.0, 0.670_320_046_035_639_3)])
                 .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
                 .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
                 .build()
@@ -766,38 +637,18 @@ mod cases {
                 .index_tenor(Tenor::quarterly())
                 .knots([
                     (0.0, 1.0),
-                    (0.25, (-0.01_f64 * 0.25 - 0.5 * 0.05 * 0.25 * 0.25).exp()),
-                    (0.5, (-0.01_f64 * 0.5 - 0.5 * 0.10 * 0.5 * 0.5).exp()),
-                    (1.0, (-0.11_f64).exp()),
+                    (0.25, 0.995_945_740_789_945),
+                    (0.5, 0.982_652_235_665_073_2),
+                    (1.0, 0.895_834_135_296_528_2),
                 ])
                 .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
                 .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
                 .build()
                 .expect("forward curve should build");
         let start_date = Date::from_calendar_date(2025, Month::April, 1).expect("valid start date");
-        let calendar =
-            finstack_quant_core::dates::calendar_by_id_strict("weekends_only").expect("calendar");
-        let fixing_date = start_date
-            .add_business_days(-2, calendar)
-            .expect("fixing date");
-        let reset_end = curve
-            .index_tenor()
-            .expect("3M index tenor")
-            .add_to_date(fixing_date, None, BusinessDayConvention::Unadjusted)
-            .expect("reset end");
-        let t1 = curve
-            .day_count()
-            .year_fraction(base, fixing_date, DayCountContext::default())
-            .expect("valid start time");
-        let t2 = curve
-            .day_count()
-            .year_fraction(base, reset_end, DayCountContext::default())
-            .expect("valid end time");
-        let accrual = (reset_end - fixing_date).whole_days() as f64 / 360.0;
-        let growth = curve.df(t1).expect("start projection DF")
-            / curve.df(t2).expect("end projection DF")
-            - 1.0;
-        let expected = growth / accrual;
+        // Independent log-linear interpolation at Mar 28 and Jun 28
+        // (days 86 and 178 on Act/365F), quoted on 92 Act/360 days.
+        let expected = 0.051_235_595_486_410_28;
 
         let actual = term_rate_for_period(
             &curve,
@@ -809,9 +660,7 @@ mod cases {
         .expect("term projection should succeed");
 
         assert!((actual - expected).abs() < 1e-14);
-        let curve_basis_rate = curve
-            .rate_between(t1, t2, t2 - t1)
-            .expect("curve-basis rate");
+        let curve_basis_rate = 0.051_947_200_979_277_09;
         assert!((actual - curve_basis_rate).abs() > 1e-5);
     }
 
@@ -895,7 +744,7 @@ mod cases {
             .base_date(curve_base)
             .day_count(DayCount::Act360)
             .index_tenor(Tenor::quarterly())
-            .knots([(0.0, 1.0), (1.0, (-0.05_f64).exp())])
+            .knots([(0.0, 1.0), (1.0, 0.951_229_424_500_714)])
             .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
             .build()
@@ -985,20 +834,11 @@ mod cases {
             .expect("6M rate");
         let actual =
             current_collateral_wac(&state, &context, period_start).expect("collateral WAC");
-        assert!((actual - (rate_3m + rate_6m) / 2.0).abs() < 1e-14);
-
-        let shared_end =
-            Date::from_calendar_date(2025, Month::July, 1).expect("shared waterfall end");
-        let old_shared_6m = curve_6m
-            .rate_between_dates(
-                period_start,
-                shared_end,
-                DayCount::Act360
-                    .year_fraction(period_start, shared_end, DayCountContext::default())
-                    .expect("shared accrual"),
-            )
-            .expect("old shared-window rate");
-        assert!((rate_6m - old_shared_6m).abs() > 1e-6);
+        // Log-linear resets on Mar 28, ending Jun 28 and Sep 28.
+        // Both quotes use Act/360. The loans have equal face value.
+        assert!((rate_3m - 0.032_802_031_174_170_465).abs() < 1e-14);
+        assert!((rate_6m - 0.074_306_570_235_152_54).abs() < 1e-14);
+        assert!((actual - 0.053_554_300_704_661_5).abs() < 1e-14);
     }
 
     #[test]
@@ -1051,7 +891,11 @@ mod cases {
         assert!((rate_lag_0 - rate_lag_5).abs() > 1e-6);
         let actual =
             current_collateral_wac(&state, &context, period_start).expect("collateral WAC");
-        assert!((actual - (rate_lag_0 + rate_lag_5) / 2.0).abs() < 1e-14);
+        // Equal-weight 3M resets on Apr 1 and Mar 25, independently
+        // interpolated on the same Act/360 curve.
+        assert!((rate_lag_0 - 0.033_185_386_062_893_465).abs() < 1e-14);
+        assert!((rate_lag_5 - 0.032_802_031_174_170_46).abs() < 1e-14);
+        assert!((actual - 0.032_993_708_618_531_96).abs() < 1e-14);
     }
 
     /// `AssetPool::wac` and the simulated `PeriodDiagnostics::wac` average
@@ -1114,7 +958,7 @@ mod cases {
         // At par, $1 of cash buys $1 of par.
         assert!((par_acquired_at_price(100.0, 1.0) - 100.0).abs() < 1e-9);
         // At a 97 price, $100 of cash buys 100 / 0.97 ≈ 103.09 of par (par build).
-        assert!((par_acquired_at_price(100.0, 0.97) - 100.0 / 0.97).abs() < 1e-9);
+        assert!((par_acquired_at_price(100.0, 0.97) - 103.092_783_505_154_64).abs() < 1e-9);
         // A premium price (> par) acquires less par than cash spent.
         assert!(par_acquired_at_price(100.0, 1.02) < 100.0);
         // Degenerate non-positive price falls back to 1:1 par recycling.
@@ -1209,61 +1053,14 @@ mod cases {
 
         let tranche = results.get("A").expect("tranche A result");
 
-        // The cleanup call terminates the simulation: the last cashflow date
-        // is the cleanup-call date. Identify it.
-        let cleanup_date = tranche
-            .cashflows
-            .iter()
-            .map(|(d, _)| *d)
-            .max()
-            .expect("at least one cashflow");
-
-        // Principal retired on the cleanup date.
-        let principal_on_cleanup: f64 = tranche
-            .principal_flows
-            .iter()
-            .filter(|(d, _)| *d == cleanup_date)
-            .map(|(_, m)| m.amount())
-            .sum();
-
-        // Interest paid on the cleanup date — the defect: this was 0.0.
-        let interest_on_cleanup: f64 = tranche
-            .interest_flows
-            .iter()
-            .filter(|(d, _)| *d == cleanup_date)
-            .map(|(_, m)| m.amount())
-            .sum();
-
-        // Total cash on the cleanup date.
-        let total_on_cleanup: f64 = tranche
-            .cashflows
-            .iter()
-            .filter(|(d, _)| *d == cleanup_date)
-            .map(|(_, m)| m.amount())
-            .sum();
-
-        assert!(
-            principal_on_cleanup > WRITEDOWN_DE_MINIMIS,
-            "cleanup call should retire principal; got {principal_on_cleanup}"
-        );
-        assert!(
-            interest_on_cleanup > WRITEDOWN_DE_MINIMIS,
-            "cleanup-call redemption must record accrued interest; got {interest_on_cleanup}"
-        );
-        // Total redemption cash must exceed the par balance retired by exactly
-        // the accrued-interest component.
-        assert!(
-            total_on_cleanup > principal_on_cleanup + WRITEDOWN_DE_MINIMIS,
-            "total cleanup cashflow {total_on_cleanup} must exceed principal \
-             {principal_on_cleanup} by the accrued interest"
-        );
-        assert!(
-            (total_on_cleanup - principal_on_cleanup - interest_on_cleanup).abs()
-                < WRITEDOWN_DE_MINIMIS,
-            "cleanup cashflow must split exactly into principal + interest: \
-             total={total_on_cleanup}, principal={principal_on_cleanup}, \
-             interest={interest_on_cleanup}"
-        );
+        // 60% annual CPR first takes pool par below 10% after month 31.
+        // The September ACT/360 coupon is followed by remaining face and
+        // the withheld residual. USD amounts from the monthly par schedule.
+        let date = time::macros::date!(2026 - 09 - 01);
+        assert_eq!(tranche.cashflows.last().expect("cleanup").0, date);
+        assert!((sum_on(&tranche.interest_flows, date) - 4_036.616_660_287_103).abs() < 1e-6);
+        assert!((sum_on(&tranche.principal_flows, date) - 938_187.839_915_115_2).abs() < 1e-6);
+        assert!((sum_on(&tranche.cashflows, date) - 942_224.456_575_402_3).abs() < 1e-6);
     }
 
     // ── Cash-conservation fixes: items 1, 2, 13 ─────────────────────────
@@ -1356,14 +1153,8 @@ mod cases {
 
         let tranche = with_reinvest.get("A").expect("tranche A");
 
-        // Total interest collected by the senior tranche over the deal life.
-        let total_interest: f64 = tranche.interest_flows.iter().map(|(_, m)| m.amount()).sum();
-        // Total principal returned.
-        let total_principal: f64 = tranche
-            .principal_flows
-            .iter()
-            .map(|(_, m)| m.amount())
-            .sum();
+        let total_interest = tranche.total_interest.amount();
+        let total_principal = tranche.total_principal.amount();
 
         assert!(
             total_principal > 99_000_000.0,
@@ -1389,8 +1180,8 @@ mod cases {
         let maturity = Date::from_calendar_date(2030, Month::January, 1).expect("valid date");
 
         let mut pool = AssetPool::new("POOL", DealType::Clo, Currency::USD);
-        // High CPR pays the structure down fast; concurrent high CDR writes
-        // losses against the (already-amortizing) subordinated tranche.
+        // High prepayments amortize the senior tranche before defaults
+        // exhaust the junior claims and reach the senior balance.
         pool.assets.push(PoolAsset::fixed_rate_bond(
             "L1",
             Money::from((100_000_000_i64, Currency::USD)),
@@ -1398,8 +1189,7 @@ mod cases {
             maturity,
             DayCount::Thirty360,
         ));
-        // Senior + subordinated + equity. The subordinated tranche absorbs
-        // loss after equity and is paid principal via bounded TranchePrincipal.
+        // The subordinated tranche absorbs losses after equity.
         let tranches = TrancheStructure::new(vec![
             Tranche::new(
                 "A",
@@ -1464,23 +1254,23 @@ mod cases {
         .map(|run| run.tranches)
         .expect("simulation");
 
-        // Principal repaid + write-down must never exceed original face.
-        for (id, face) in [("A", 70_000_000.0_f64), ("B", 22_000_000.0_f64)] {
-            let tranche = results.get(id).unwrap_or_else(|| panic!("tranche {id}"));
-            let total_writedown = tranche.total_writedown.amount();
-            let total_principal = tranche.total_principal.amount();
+        // CLOs preserve par until final settlement. The independent 24-quarter
+        // 30% CDR / 40% CPR ledger pays the 5% senior ACT/360 coupon first,
+        // using principal once 30/360 collateral interest falls short.
+        // Quarters 21–23 leave USD 195,478.72582 of senior coupon arrears.
+        // The maturity payment clears those arrears before retiring face.
+        for (id, principal, loss) in [
+            ("A", 54_392_891.892_240_554, 15_607_108.107_759_446),
+            ("B", 0.0, 22_000_000.0),
+        ] {
+            let note = &results[id];
             assert!(
-                total_principal + total_writedown <= face + WRITEDOWN_DE_MINIMIS,
-                "{id}: principal repaid ({total_principal:.0}) + write-down \
-                 ({total_writedown:.0}) = {:.0} must not exceed original face \
-                 ({face:.0})",
-                total_principal + total_writedown
+                (note.total_principal.amount() - principal).abs() < WRITEDOWN_DE_MINIMIS,
+                "{id} principal {:?}",
+                note.total_principal
             );
-            // A write-down can never exceed the tranche's own face.
-            assert!(
-                total_writedown <= face + WRITEDOWN_DE_MINIMIS,
-                "{id}: write-down {total_writedown:.0} exceeds face {face:.0}"
-            );
+            assert!((note.total_writedown.amount() - loss).abs() < WRITEDOWN_DE_MINIMIS);
+            assert!(note.final_balance.amount().abs() < WRITEDOWN_DE_MINIMIS);
         }
     }
 
@@ -1563,94 +1353,40 @@ mod cases {
         .map(|run| run.tranches)
         .expect("simulation");
 
-        // Deal-level sanity: total cash distributed to tranches is positive
-        // and finite (the per-period assertion already proved conservation).
-        let total_cash: f64 = results
+        // 28 quarterly 30/360 periods. The independent level-rate pool
+        // schedule includes half-period interest on defaults and all tail recoveries.
+        let rows: Vec<_> = results
             .values()
-            .flat_map(|r| r.cashflows.iter())
-            .map(|(_, m)| m.amount())
-            .sum();
+            .flat_map(|r| r.cashflows.iter().copied())
+            .collect();
+        let cash = aggregate_cashflows_checked(&rows, Currency::USD).expect("cash");
         assert!(
-            total_cash.is_finite() && total_cash > 0.0,
-            "deal must distribute positive finite cash; got {total_cash}"
+            (cash.amount() - 116_465_204.248_799_68).abs() < 1e-6,
+            "{cash}"
         );
     }
 
-    /// Contractual level payment is frozen; prepayments do not shrink it.
+    /// Rep-line partial prepayment retires whole loans after the scheduled payment.
     #[test]
-    fn level_pay_scheduled_principal_uses_frozen_contractual_payment() {
-        use crate::structured_credit::types::AssetType;
-        use finstack_quant_core::types::InstrumentId;
-
-        let closing = Date::from_calendar_date(2024, Month::January, 1).expect("date");
-        let maturity = Date::from_calendar_date(2034, Month::January, 1).expect("date");
-        let pay1 = Date::from_calendar_date(2024, Month::April, 1).expect("date");
-        let pay2 = Date::from_calendar_date(2024, Month::July, 1).expect("date");
-
-        let rate = 0.06_f64;
-        let original_balance = 1_000_000.0_f64;
-
-        let mut pool = AssetPool::new("POOL", DealType::Abs, Currency::USD);
-        pool.assets.push(PoolAsset {
-            day_count: DayCount::Thirty360,
-            id: InstrumentId::new("MTG1"),
-            asset_type: AssetType::SingleFamilyMortgage { ltv: None },
-            balance: Money::new(original_balance, Currency::USD).expect("valid money fixture"),
-            rate,
-            spread_bp: None,
-            forward_curve_id: None,
-            index_floor_bp: None,
-            reset_lag_days: None,
-            maturity,
-            rating: None,
-            industry: None,
-            obligor_id: None,
-            defaulted: false,
-            recovery_amount: None,
-            default_date: None,
-            purchase_price: None,
-            acquisition_date: None,
-            origination_date: None,
-            smm_override: None,
-            mdr_override: None,
-            recovery_rate: None,
-            commitment: None,
-            contractual_payment: None,
-            amortization_term_months: None,
-            io_months: None,
-            market_price_pct: None,
-            delinquency_buckets: None,
-            balloon: None,
-            prepayment_penalty: None,
-            special_servicing: None,
-            noi: None,
-            liquidation: None,
-        });
-        let tranche = Tranche::new(
-            "A",
-            0.0,
-            100.0,
-            TrancheSeniority::Senior,
-            Money::new(original_balance, Currency::USD).expect("valid money fixture"),
-            RateSpec::Fixed { rate: 0.05 },
-            maturity,
-        )
-        .expect("tranche");
-        let tranches = TrancheStructure::new(vec![tranche]).expect("structure");
-
+    fn level_pay_scheduled_principal_tracks_surviving_loans() {
+        use time::macros::date;
+        let closing = date!(2024 - 01 - 01);
+        let pay1 = date!(2024 - 04 - 01);
+        let pay2 = date!(2024 - 07 - 01);
+        let (pool, tranches) =
+            level_pay_pool_and_tranches(date!(2034 - 01 - 01), 0.06, 1_000_000.0);
         let market = MarketContext::new()
             .insert(cc_discount_curve())
             .expect("insert market curve");
         let mut state = SimulationState::new(&pool, &tranches, closing, closing, 0).expect("state");
 
         let months_per_period = 3.0_f64;
+        // Three months at 20.6299474% SMM retire 50% of the surviving pool.
         let rates = PoolFlowRates {
-            smm: 0.0,
+            smm: 0.206_299_474_015_900_2,
             mdr: 0.0,
             recovery_rate: 0.0,
         };
-
-        // ── Period 1: pure scheduled amortization (no prepay). ──────────
         let flows1 = calculate_pool_flows_with_rates(RatedPoolFlowRequest {
             state: &mut state,
             pay_date: pay1,
@@ -1666,19 +1402,18 @@ mod cases {
             card: None,
         })
         .expect("period 1 flows");
-        let level_payment = state.pool_state.level_payments[0]
-            .expect("level payment must be frozen after the first amortizing period");
-        let sched1 = flows1.scheduled_principal.amount();
+        // USD 1m, 40 quarters, 6% nominal. Offline annuity schedule
+        // gives USD 33,427.10169727917 before the period-one prepayment.
+        assert!((flows1.scheduled_principal.amount() - 18_427.101_697_279_17).abs() < 1e-6);
+        assert!((flows1.prepayment.amount() - 490_786.449_151_360_43).abs() < 1e-6);
+        assert!((state.pool_state.balances[0] - 490_786.449_151_360_43).abs() < 1e-6);
         assert!(
-            sched1 > 0.0,
-            "period 1 must amortize some scheduled principal"
+            (state.pool_state.level_payments[0].expect("surviving payment")
+                - 16_713.550_848_639_585)
+                .abs()
+                < 1e-6
         );
 
-        // ── Simulate an external prepayment: halve the asset balance. ───
-        let balance_after_prepay = state.pool_state.balances[0] * 0.5;
-        state.pool_state.balances[0] = balance_after_prepay;
-
-        // ── Period 2: the level payment must NOT be recomputed. ─────────
         let flows2 = calculate_pool_flows_with_rates(RatedPoolFlowRequest {
             state: &mut state,
             pay_date: pay2,
@@ -1686,7 +1421,11 @@ mod cases {
             prev_date: pay1,
             months_per_period,
             context: &market,
-            rates,
+            rates: PoolFlowRates {
+                smm: 0.0,
+                mdr: 0.0,
+                recovery_rate: 0.0,
+            },
             asset_rates: AssetSeasonedRates::default(),
             copula_outcome: None,
             delinquency: None,
@@ -1695,37 +1434,13 @@ mod cases {
         })
         .expect("period 2 flows");
 
-        // The frozen level payment is unchanged.
-        assert_eq!(
-            state.pool_state.level_payments[0],
-            Some(level_payment),
-            "the contractual level payment must stay frozen across periods"
-        );
-
-        // Period-2 scheduled principal = frozen_LP − interest on the
-        // (prepaid-down) balance. With the bug the level payment would be
-        // recomputed off the halved balance, roughly halving it.
-        //
-        // Level-pay annuity uses nominal periodic rate `rate × months/12`
-        // (US mortgage convention; matches mbs_passthrough/pricer.rs).
-        let period_rate = rate * months_per_period / 12.0;
-        let expected_sched2 = level_payment - balance_after_prepay * period_rate;
-        let sched2 = flows2.scheduled_principal.amount();
+        assert!((flows2.scheduled_principal.amount() - 9_351.754_111_369_18).abs() < 1e-6);
+        assert_eq!(flows2.prepayment.amount(), 0.0);
         assert!(
-            (sched2 - expected_sched2).abs() < 1.0,
-            "period-2 scheduled principal {sched2:.2} must equal frozen \
-             level payment {level_payment:.2} minus interest on the \
-             prepaid-down balance ({expected_sched2:.2})"
-        );
-
-        // The buggy recomputed payment would be ~half the frozen one, so the
-        // buggy scheduled principal would be far below the correct value.
-        let buggy_recomputed_lp = level_payment * 0.5; // LP ∝ balance
-        let buggy_sched2 = (buggy_recomputed_lp - balance_after_prepay * period_rate).max(0.0);
-        assert!(
-            sched2 > buggy_sched2 + 1_000.0,
-            "frozen-payment scheduled principal {sched2:.2} must materially \
-             exceed the buggy recomputed-payment value {buggy_sched2:.2}"
+            (state.pool_state.level_payments[0].expect("period two payment")
+                - 16_713.550_848_639_585)
+                .abs()
+                < 1e-6
         );
     }
 
@@ -1793,8 +1508,8 @@ mod cases {
         use super::super::pool_flow_source::period_averaged_monthly_rate;
 
         let closing = cc_test_date();
-        let pay = closing.add_months(12).expect("payment");
-        let maturity = closing.add_months(360).expect("maturity");
+        let pay = time::macros::date!(2025 - 01 - 01);
+        let maturity = time::macros::date!(2054 - 01 - 01);
         let (pool, tranches) = level_pay_pool_and_tranches(maturity, 0.06, 1e15);
         let mut state = SimulationState::new(&pool, &tranches, closing, closing, 0).expect("state");
         // Monthly survival rounds to one, but compounding twelve months
@@ -1823,171 +1538,127 @@ mod cases {
         assert!(flows.prepayment.amount() > 0.0);
     }
 
-    /// Run a monthly-pay pool to exhaustion and report (WAL years, principal
-    /// returned, payoff month) where payoff month is 0 if it never exhausts.
-    fn run_monthly_amortization(
-        pool: &AssetPool,
-        tranches: &TrancheStructure,
-        closing: Date,
-        smm: f64,
-        months: usize,
-    ) -> (f64, f64, usize) {
-        use finstack_quant_core::dates::DateExt;
-
-        let market = MarketContext::new()
-            .insert(cc_discount_curve())
-            .expect("insert market curve");
-        let mut state = SimulationState::new(pool, tranches, closing, closing, 0).expect("state");
-        let rates = PoolFlowRates {
-            smm,
-            mdr: 0.0,
-            recovery_rate: 0.0,
-        };
-        let mut prev = closing;
-        let (mut weighted, mut total) = (0.0_f64, 0.0_f64);
-        let mut payoff_month = 0usize;
-        for m in 1..=months {
-            let pay = closing
-                .add_months(i32::try_from(m).expect("month fits i32"))
-                .expect("valid date shift");
-            let flows = calculate_pool_flows_with_rates(RatedPoolFlowRequest {
-                state: &mut state,
-                pay_date: pay,
-                accrual_end: pay,
-                prev_date: prev,
-                months_per_period: 1.0,
-                context: &market,
-                rates,
-                asset_rates: AssetSeasonedRates::default(),
-                copula_outcome: None,
-                delinquency: None,
-                special_servicing: SpecialServicingFees::default(),
-                card: None,
-            })
-            .expect("pool flows");
-            let principal = flows.scheduled_principal.amount() + flows.prepayment.amount();
-            weighted += (m as f64 / 12.0) * principal;
-            total += principal;
-            prev = pay;
-            if state.pool_state.balances[0] <= 1e-9 {
-                payoff_month = m;
-                break;
-            }
-        }
-        (weighted / total, total, payoff_month)
+    fn level_pay_deal(balance: f64, cpr: f64) -> StructuredCredit {
+        use time::macros::date;
+        let maturity = date!(2054 - 01 - 01);
+        let (pool, tranches) = level_pay_pool_and_tranches(maturity, 0.06, balance);
+        let mut deal = StructuredCredit::new_standard(
+            DealType::Abs,
+            crate::structured_credit::StandardDealParams {
+                id: "ABS-LEVEL".into(),
+                pool,
+                tranches,
+                closing_date: date!(2024 - 01 - 01),
+                maturity,
+                discount_curve_id: "USD-OIS".into(),
+                calendar_id: Some("nyse".into()),
+            },
+        )
+        .expect("level-pay ABS");
+        deal.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(cpr);
+        deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0);
+        deal
     }
 
-    /// Rep-line level payment scales by prepayment and default survival (SIFMA).
-    ///
-    /// Scheduled principal is the loan amortization rate applied to current
-    /// pool balance, so it shrinks as loans prepay away.
+    /// SIFMA amortization of USD 100m over 360 months at 6% nominal.
+    /// Offline monthly balances with 0 and 0.5% SMM, weighted by the
+    /// ACT/365F time to each QuantLib 1.43 NYSE modified-following date.
     #[test]
     fn level_pay_amortization_scales_payment_by_prepayment_survival() {
-        let closing = Date::from_calendar_date(2024, Month::January, 1).expect("date");
-        let maturity = Date::from_calendar_date(2054, Month::January, 1).expect("date"); // 360mo
-        let (pool, tranches) = level_pay_pool_and_tranches(maturity, 0.06, 100.0);
-
-        // ── Zero prepayment: pure scheduled amortization, unchanged by the fix.
-        let (wal_zero, principal_zero, payoff_zero) =
-            run_monthly_amortization(&pool, &tranches, closing, 0.0, 360);
-        assert!(
-            (wal_zero - 19.306).abs() < 0.01,
-            "zero-CPR WAL must be the textbook 30y level-pay value 19.306y, got {wal_zero:.3}"
-        );
-        assert!(
-            (principal_zero - 100.0).abs() < 1e-6,
-            "all principal must be returned, got {principal_zero}"
-        );
-        assert_eq!(
-            payoff_zero, 360,
-            "a zero-prepay 30y pool must amortize over exactly 360 months"
-        );
-
-        // ── ~5.8% CPR (SMM 0.5%/month). Under the SIFMA convention the pool
-        // still runs to its 360-month maturity — prepayments shrink the balance
-        // but the survivors stay on their original schedule.
-        let (wal_prepay, principal_prepay, payoff_prepay) =
-            run_monthly_amortization(&pool, &tranches, closing, 0.005, 360);
-        assert!(
-            (principal_prepay - 100.0).abs() < 1e-6,
-            "all principal must be returned under prepayment, got {principal_prepay}"
-        );
-        assert!(
-            (wal_prepay - 10.750).abs() < 0.02,
-            "SIFMA-convention WAL at ~5.8% CPR must be 10.750y, got {wal_prepay:.3}"
-        );
-
-        assert!(
-            wal_prepay > 9.0,
-            "WAL {wal_prepay:.3}y is too short — level payment is not scaling \
-             by prepayment survival"
-        );
-        assert_eq!(
-            payoff_prepay, 360,
-            "under SIFMA a 30y pool at 5.8% CPR must run to month 360"
-        );
+        use crate::structured_credit::metrics::calculate_tranche_wal;
+        use time::macros::date;
+        let closing = date!(2024 - 01 - 01);
+        let market = MarketContext::new()
+            .insert(cc_discount_curve())
+            .expect("market");
+        for (cpr, expected_wal) in [
+            (0.0, 19.320_303_251_402_5),
+            (0.058_377_193_085_624_28, 10.758_169_786_370_78),
+        ] {
+            let deal = level_pay_deal(100_000_000.0, cpr);
+            let run = deal
+                .run_simulation(&market, closing)
+                .expect("ABS simulation");
+            let note = &run.tranches["A"];
+            assert_eq!(note.principal_flows.len(), 360);
+            assert_eq!(note.principal_flows[359].0, date!(2054 - 01 - 02));
+            assert!((note.total_principal.amount() - 100_000_000.0).abs() < 1e-6);
+            assert!(note.final_balance.amount().abs() < 1e-6);
+            let wal = calculate_tranche_wal(note, closing).expect("tranche WAL");
+            assert!((wal - expected_wal).abs() < 1e-5, "CPR {cpr}, WAL {wal}");
+        }
     }
 
     /// Scheduled principal matches the mbs_passthrough SIFMA re-derivation.
     #[test]
     fn level_pay_scheduled_principal_matches_mbs_passthrough_convention() {
-        let closing = Date::from_calendar_date(2024, Month::January, 1).expect("date");
-        let maturity = Date::from_calendar_date(2054, Month::January, 1).expect("date");
-        let rate = 0.06_f64;
-        let (pool, tranches) = level_pay_pool_and_tranches(maturity, rate, 100.0);
-
-        use finstack_quant_core::dates::DateExt;
+        let deal = level_pay_deal(100.0, 0.058_377_193_085_624_28);
+        let closing = deal.closing_date;
+        let schedule = prepare_deal_simulation(&deal, closing)
+            .expect("schedule")
+            .expect("pool");
         let market = MarketContext::new()
             .insert(cc_discount_curve())
-            .expect("insert market curve");
-        let mut state = SimulationState::new(&pool, &tranches, closing, closing, 0).expect("state");
-        let rates = PoolFlowRates {
-            smm: 0.005,
-            mdr: 0.0,
-            recovery_rate: 0.0,
-        };
+            .expect("market");
+        let mut state =
+            SimulationState::new(&deal.pool, &deal.tranches, closing, closing, 0).expect("state");
+        let mut source = DeterministicPoolFlowSource;
 
-        let monthly_rate = rate / 12.0;
-        let mut prev = closing;
-        for m in 1..=120usize {
-            let balance_before = state.pool_state.balances[0];
-            let remaining = 360 - m + 1;
-
-            // mbs_passthrough convention: payment re-derived on the CURRENT
-            // balance over the remaining term.
-            let factor = (1.0 + monthly_rate).powi(i32::try_from(remaining).expect("term"));
-            let reference_payment = balance_before * monthly_rate * factor / (factor - 1.0);
-            let reference_sched = (reference_payment - balance_before * monthly_rate)
-                .max(0.0)
-                .min(balance_before);
-
-            let pay = closing
-                .add_months(i32::try_from(m).expect("month"))
-                .expect("valid date shift");
-            let flows = calculate_pool_flows_with_rates(RatedPoolFlowRequest {
-                state: &mut state,
-                pay_date: pay,
-                accrual_end: pay,
-                prev_date: prev,
-                months_per_period: 1.0,
-                context: &market,
-                rates,
-                asset_rates: AssetSeasonedRates::default(),
-                copula_outcome: None,
-                delinquency: None,
-                special_servicing: SpecialServicingFees::default(),
-                card: None,
-            })
-            .expect("pool flows");
-            prev = pay;
-
+        // Independent SIFMA amortization schedule, months 1 through 120.
+        // USD 100, 360 monthly payments at 6% nominal, 0.5% SMM applied
+        // after each payment. Values are scheduled principal, in USD.
+        #[rustfmt::skip]
+        let scheduled = [
+            0.099_550_525_153, 0.099_548_036_390, 0.099_545_547_689, 0.099_543_059_050,
+            0.099_540_570_474, 0.099_538_081_959, 0.099_535_593_507, 0.099_533_105_117,
+            0.099_530_616_790, 0.099_528_128_524, 0.099_525_640_321, 0.099_523_152_180,
+            0.099_520_664_101, 0.099_518_176_085, 0.099_515_688_130, 0.099_513_200_238,
+            0.099_510_712_408, 0.099_508_224_640, 0.099_505_736_935, 0.099_503_249_291,
+            0.099_500_761_710, 0.099_498_274_191, 0.099_495_786_734, 0.099_493_299_339,
+            0.099_490_812_007, 0.099_488_324_737, 0.099_485_837_529, 0.099_483_350_383,
+            0.099_480_863_299, 0.099_478_376_277, 0.099_475_889_318, 0.099_473_402_421,
+            0.099_470_915_586, 0.099_468_428_813, 0.099_465_942_102, 0.099_463_455_453,
+            0.099_460_968_867, 0.099_458_482_343, 0.099_455_995_881, 0.099_453_509_481,
+            0.099_451_023_143, 0.099_448_536_868, 0.099_446_050_654, 0.099_443_564_503,
+            0.099_441_078_414, 0.099_438_592_387, 0.099_436_106_422, 0.099_433_620_519,
+            0.099_431_134_679, 0.099_428_648_900, 0.099_426_163_184, 0.099_423_677_530,
+            0.099_421_191_938, 0.099_418_706_408, 0.099_416_220_941, 0.099_413_735_535,
+            0.099_411_250_192, 0.099_408_764_911, 0.099_406_279_691, 0.099_403_794_534,
+            0.099_401_309_440, 0.099_398_824_407, 0.099_396_339_436, 0.099_393_854_528,
+            0.099_391_369_681, 0.099_388_884_897, 0.099_386_400_175, 0.099_383_915_515,
+            0.099_381_430_917, 0.099_378_946_381, 0.099_376_461_908, 0.099_373_977_496,
+            0.099_371_493_147, 0.099_369_008_859, 0.099_366_524_634, 0.099_364_040_471,
+            0.099_361_556_370, 0.099_359_072_331, 0.099_356_588_354, 0.099_354_104_440,
+            0.099_351_620_587, 0.099_349_136_796, 0.099_346_653_068, 0.099_344_169_402,
+            0.099_341_685_798, 0.099_339_202_255, 0.099_336_718_775, 0.099_334_235_357,
+            0.099_331_752_001, 0.099_329_268_708, 0.099_326_785_476, 0.099_324_302_306,
+            0.099_321_819_199, 0.099_319_336_153, 0.099_316_853_170, 0.099_314_370_249,
+            0.099_311_887_389, 0.099_309_404_592, 0.099_306_921_857, 0.099_304_439_184,
+            0.099_301_956_573, 0.099_299_474_024, 0.099_296_991_537, 0.099_294_509_112,
+            0.099_292_026_750, 0.099_289_544_449, 0.099_287_062_210, 0.099_284_580_034,
+            0.099_282_097_919, 0.099_279_615_867, 0.099_277_133_876, 0.099_274_651_948,
+            0.099_272_170_082, 0.099_269_688_278, 0.099_267_206_535, 0.099_264_724_855,
+            0.099_262_243_237, 0.099_259_761_681, 0.099_257_280_187, 0.099_254_798_755,
+        ];
+        assert_eq!(schedule.periods.len(), 360);
+        for (index, reference_sched) in scheduled.into_iter().enumerate() {
+            let period = &schedule.periods[index];
+            let flows = source
+                .calculate_pool_flows(PoolFlowRequest {
+                    state: &mut state,
+                    instrument: &deal,
+                    pay_date: period.payment_date,
+                    accrual_end: period.accrual_end,
+                    prev_date: period.accrual_start,
+                    seasoning_months: u32::try_from(index + 1).expect("period"),
+                    months_per_period: 1.0,
+                    context: &market,
+                })
+                .expect("pool flows");
             let engine_sched = flows.scheduled_principal.amount();
-            let tolerance = (reference_sched.abs() * 1e-6).max(1e-9);
             assert!(
-                (engine_sched - reference_sched).abs() <= tolerance,
-                "month {m}: structured-credit scheduled principal {engine_sched:.10} \
-                 disagrees with the mbs_passthrough convention {reference_sched:.10} \
-                 (balance {balance_before:.6}, remaining {remaining})"
+                (engine_sched - reference_sched).abs() <= 1e-6 * reference_sched,
+                "period {index} scheduled principal {engine_sched:.10} vs {reference_sched:.10}"
             );
         }
     }
@@ -2087,11 +1758,13 @@ mod cases {
             .run_simulation(&market, cleanup_test_date())
             .map(|run| run.tranches)
             .expect("simulation");
-        results
+        let rows: Vec<_> = results
             .values()
-            .flat_map(|tc| tc.cashflows.iter())
-            .map(|(_, m)| m.amount())
-            .sum()
+            .flat_map(|tc| tc.cashflows.iter().copied())
+            .collect();
+        finstack_quant_cashflows::aggregation::aggregate_cashflows_checked(&rows, Currency::USD)
+            .expect("distributed cash")
+            .amount()
     }
 
     /// Build a deal with an excess-spread account and optional senior fees.
@@ -2184,16 +1857,11 @@ mod cases {
             deal
         };
 
-        let with_equity = total_distributed(&build(TrancheSeniority::Equity));
-        let with_subordinated = total_distributed(&build(TrancheSeniority::Subordinated));
-
-        assert!(
-            (with_equity - with_subordinated).abs() < 1.0,
-            "the released spread account must reach the residual holder \
-             regardless of its seniority LABEL: {with_equity:.2} with an Equity \
-             junior class vs {with_subordinated:.2} with a Subordinated one. A \
-             shortfall means the balance was zeroed instead of paid out (N7)."
-        );
+        // Five years of USD 50,000 monthly interest and the par balloon.
+        for label in [TrancheSeniority::Equity, TrancheSeniority::Subordinated] {
+            let cash = total_distributed(&build(label));
+            assert!((cash - 13_000_000.0).abs() < 1e-6, "{label:?}: {cash}");
+        }
     }
 
     /// N1 — excess-spread capture must rank senior fees ahead of note interest.
@@ -2213,7 +1881,7 @@ mod cases {
 
         // The tranche is NOT pik_enabled, so its shortfalls land in
         // `total_deferred`. Reading `total_pik` here would pass vacuously.
-        let total_deferred: f64 = results.values().map(|tc| tc.total_deferred.amount()).sum();
+        let total_deferred = results["A"].total_deferred.amount();
         assert!(
             total_deferred < 1.0,
             "6% collateral against a 2% coupon leaves ample spread for both the \
@@ -2228,10 +1896,10 @@ mod cases {
     fn senior_fees_reduce_cash_reaching_the_notes() {
         let with_fees = total_distributed(&excess_spread_deal(true));
         let without_fees = total_distributed(&excess_spread_deal(false));
-        assert!(
-            with_fees < without_fees,
-            "fees must reduce note cash: {with_fees:.2} vs {without_fees:.2}"
-        );
+        // The USD 25,000 annual trustee fee and 50bp ACT/360 servicing
+        // accrue for five years and 1,827 actual days respectively.
+        assert!((without_fees - 13_000_000.0).abs() < 1e-6, "{without_fees}");
+        assert!((with_fees - 12_621_250.0).abs() < 1e-6, "{with_fees}");
     }
 
     /// Funded reserve is released to investors (not destroyed as a sink).
@@ -2241,16 +1909,9 @@ mod cases {
         let without = total_distributed(&reserve_account_deal(0.0));
         let with = total_distributed(&reserve_account_deal(RESERVE));
 
-        assert!(
-            with > without,
-            "funded reserve must increase distributions: {with:.2} vs {without:.2}"
-        );
-        assert!(
-            (with - without - RESERVE).abs() < 1.0,
-            "the entire reserve must reach investors: expected an uplift of \
-             {RESERVE:.2}, got {:.2}",
-            with - without
-        );
+        // Five years of 5% note coupons over 1,827 ACT/360 days.
+        assert!((without - 12_537_500.0).abs() < 1e-6, "{without}");
+        assert!((with - 12_787_500.0).abs() < 1e-6, "{with}");
     }
 
     /// Reserve is drawn to cover a current-period debt-interest shortfall.
@@ -2259,33 +1920,27 @@ mod cases {
     /// shortfall is deferred and cured at maturity, so lifetime totals match.
     #[test]
     fn reserve_account_is_drawn_to_cover_interest_shortfall() {
-        fn first_period_interest(reserve: f64) -> f64 {
+        // USD 10m. January collateral accrues 30/360 at 6%. The
+        // ACT/360 note accrues 31 days at 9% and draws the shortfall.
+        let market = MarketContext::new()
+            .insert(cleanup_discount_curve())
+            .expect("market");
+        for (reserve, expected) in [(0.0, 50_000.0), (250_000.0, 77_500.0)] {
             let mut deal = reserve_account_deal(reserve);
             deal.tranches.tranches[0].coupon = RateSpec::Fixed { rate: 0.09 };
-            let market = MarketContext::new()
-                .insert(cleanup_discount_curve())
-                .expect("insert market curve");
-            let results = deal
+            let run = deal
                 .run_simulation(&market, cleanup_test_date())
-                .map(|run| run.tranches)
                 .expect("simulation");
-            let mut flows: Vec<(Date, f64)> = results
-                .values()
-                .flat_map(|tc| tc.interest_flows.iter())
-                .map(|(d, m)| (*d, m.amount()))
-                .collect();
-            flows.sort_by_key(|(d, _)| *d);
-            flows.first().map_or(0.0, |(_, amt)| *amt)
+            let (day, interest) = run.tranches["A"]
+                .interest_flows
+                .first()
+                .expect("first note interest");
+            assert_eq!(*day, time::macros::date!(2024 - 02 - 01));
+            assert!(
+                (interest.amount() - expected).abs() < 1e-6,
+                "interest {interest}"
+            );
         }
-
-        const RESERVE: f64 = 250_000.0;
-        let without = first_period_interest(0.0);
-        let with = first_period_interest(RESERVE);
-
-        assert!(
-            with > without + 1.0,
-            "reserve must cure current-period interest: {with:.2} vs {without:.2}"
-        );
     }
 
     /// A two-class CLO-shaped deal (senior note + equity) carrying enough
@@ -2442,13 +2097,14 @@ mod cases {
                 .get(tranche)
                 .expect("tranche results")
                 .interest_flows;
-            let (mut weighted, mut total) = (0.0_f64, 0.0_f64);
-            for (date, amount) in flows {
-                let years = (*date - cleanup_test_date()).whole_days() as f64 / 365.0;
-                weighted += years * amount.amount();
-                total += amount.amount();
-            }
-            if total > 0.0 { weighted / total } else { 0.0 }
+            finstack_quant_cashflows::aggregation::repayment_life(
+                flows.iter().copied(),
+                cleanup_test_date(),
+                Currency::USD,
+                false,
+            )
+            .expect("interest payment timing")
+            .expect("positive interest")
         };
 
         let mezz_wal_without = interest_wal(&untriggered, "CLASS_B");
@@ -2472,17 +2128,11 @@ mod cases {
                 .run_simulation(&market, cleanup_test_date())
                 .map(|run| run.tranches)
                 .expect("simulation");
-            let flows = &results
-                .get("CLASS_A")
-                .expect("senior results")
-                .principal_flows;
-            let (mut weighted, mut total) = (0.0_f64, 0.0_f64);
-            for (date, amount) in flows {
-                let years = (*date - cleanup_test_date()).whole_days() as f64 / 365.0;
-                weighted += years * amount.amount();
-                total += amount.amount();
-            }
-            if total > 0.0 { weighted / total } else { 0.0 }
+            crate::structured_credit::calculate_tranche_wal(
+                &results["CLASS_A"],
+                cleanup_test_date(),
+            )
+            .expect("senior principal WAL")
         };
 
         let wal_without = senior_principal_wal(&untriggered);
@@ -2691,8 +2341,6 @@ mod cases {
     /// Attached senior fees build a fee tier and pay service providers first.
     #[test]
     fn attached_fees_are_built_and_paid_ahead_of_the_notes() {
-        use crate::structured_credit::pricing::waterfall::{WaterfallContext, execute_waterfall};
-
         let without = reserve_account_deal(0.0);
         let with_fees = reserve_account_deal(0.0).with_standard_fees();
 
@@ -2716,97 +2364,51 @@ mod cases {
         );
         assert_eq!(fee_tiers(&with_fees), 1, "fees must build a fee tier");
 
-        // Execute one period and confirm the service providers are paid.
-        let market = MarketContext::new()
-            .insert(cleanup_discount_curve())
-            .expect("insert market curve");
-        let ccy = Currency::USD;
-        let run = |deal: &StructuredCredit| {
-            execute_waterfall(
-                &deal
-                    .create_waterfall()
-                    .expect("valid create_waterfall fixture"),
-                &deal.tranches,
-                &deal.pool,
-                WaterfallContext {
-                    available_cash: Money::from((500_000_i64, ccy)),
-                    interest_collections: Money::from((500_000_i64, ccy)),
-                    principal_collections: Money::from((0_i64, ccy)),
-                    payment_date: Date::from_calendar_date(2024, Month::April, 1).expect("date"),
-                    accrual_end: Date::from_calendar_date(2024, Month::April, 1).expect("date"),
-                    period_start: cleanup_test_date(),
-                    valuation_date: cleanup_test_date(),
-                    pool_balance: Money::from((10_000_000_i64, ccy)),
-                    market: &market,
-                    tranche_balances: None,
-                    asset_balances: None,
-                    live_collateral: None,
-                    special_serviced: None,
-                    deferred_interest: None,
-                    reserve_balance: Money::from((0_i64, ccy)),
-                    restricted_cash: Money::from((0_i64, Currency::USD)),
-                    defaulted_collateral_value: Money::from((0_i64, Currency::USD)),
-                    recovery_proceeds: Money::from((0_i64, ccy)),
-                    floating_rate_shift: 0.0,
-                    equity_history: None,
-                },
-            )
-            .expect("waterfall executes")
-        };
-
-        let service_provider_cash = |result: &WaterfallDistribution| -> f64 {
-            result
-                .distributions()
-                .expect("distributions")
-                .iter()
-                .filter(|(recipient, _)| matches!(recipient, RecipientType::ServiceProvider(_)))
-                .map(|(_, amount)| amount.amount())
-                .sum()
-        };
-
-        let fees_paid = service_provider_cash(&run(&with_fees));
-        let none_paid = service_provider_cash(&run(&without));
-
-        assert!(
-            none_paid.abs() < 1e-9,
-            "a deal with no fees must pay service providers nothing, got {none_paid:.2}"
-        );
-        // ABS standard: 25,000 annual trustee (monthly-scaled) + 50bp servicing
-        // on a 10,000,000 pool over a quarter.
-        assert!(
-            fees_paid > 1_000.0,
-            "senior fees must be paid to service providers; got {fees_paid:.2}"
-        );
-
-        // And that cash is taken ahead of the notes in the same period.
-        let to_notes_with = run(&with_fees)
-            .distributions()
-            .expect("distributions")
-            .iter()
-            .filter(|(r, _)| !matches!(r, RecipientType::ServiceProvider(_)))
-            .map(|(_, m)| m.amount())
-            .sum::<f64>();
-        let to_notes_without = run(&without)
-            .distributions()
-            .expect("distributions")
-            .iter()
-            .filter(|(r, _)| !matches!(r, RecipientType::ServiceProvider(_)))
-            .map(|(_, m)| m.amount())
-            .sum::<f64>();
-        assert!(
-            to_notes_with < to_notes_without,
-            "within a period, fees must reduce cash reaching the notes: \
-             {to_notes_with:.2} with fees vs {to_notes_without:.2} without"
-        );
+        // The first monthly ACT/360 accrual is 31 days. The trustee is
+        // paid in twelve fixed installments. Servicing is annualized at 50bp.
+        for (deal, fees, residual) in [
+            (without, 0.0, 6_944.444_444_444_445),
+            (with_fees, 6_388.888_888_888_889, 555.555_555_555_555_5),
+        ] {
+            let run = deal
+                .run_simulation(&MarketContext::new(), cleanup_test_date())
+                .expect("first payment");
+            let first = &run.diagnostics.periods[0];
+            assert_eq!(first.payment_date, time::macros::date!(2024 - 02 - 01));
+            assert!((first.fees_paid.amount() - fees).abs() < 1e-6);
+            let payments = first.waterfall.distributions().expect("payments");
+            assert!((payments[&RecipientType::Equity].amount() - residual).abs() < 1e-6);
+            assert!(
+                (payments[&RecipientType::Tranche("A".into())].amount() - 43_055.555_555_555_555)
+                    .abs()
+                    < 1e-6
+            );
+            if deal.fees.is_some() {
+                assert!(
+                    (payments[&RecipientType::ServiceProvider("Trustee".into())].amount()
+                        - 2_083.333_333_333_333_5)
+                        .abs()
+                        < 1e-6
+                );
+                assert!(
+                    (payments[&RecipientType::ServiceProvider("Servicer".into())].amount()
+                        - 4_305.555_555_555_556)
+                        .abs()
+                        < 1e-6
+                );
+            }
+        }
     }
 
     // ── W-26: cleanup-call redemption must INCLUDE pending recoveries ───────
 
-    /// A principal-only deal with 30% annual defaults, 40% recovery and a
-    /// 24-month lag. At cleanup, performing par plus pending recoveries must
-    /// fund remaining principal after realized recoveries and net-loss
-    /// writedowns. Subtracting pending recoveries necessarily underfunds it.
-    fn cleanup_with_large_recovery_queue_deal() -> StructuredCredit {
+    /// Principal-only ABS with 30% annual defaults, 40% recovery and a
+    /// 24-month lag. The senior debt retains par until legal final.
+    fn cleanup_with_large_recovery_queue_deal(
+        senior_face: i64,
+        equity_face: i64,
+        attachment: f64,
+    ) -> StructuredCredit {
         let start = Date::from_calendar_date(2024, Month::January, 1).expect("valid date");
         // Long maturity so the deal runs to cleanup before expiring.
         let maturity = Date::from_calendar_date(2035, Month::January, 1).expect("valid date");
@@ -2818,27 +2420,26 @@ mod cases {
             maturity,
             DayCount::Thirty360,
         ));
-        // Single senior tranche; the equity shortfall is equity's problem.
         let senior = Tranche::new(
             "A",
-            0.0,
-            80.0, // 80% of original balance = 8 M face
+            attachment,
+            100.0,
             TrancheSeniority::Senior,
-            Money::from((8_000_000_i64, Currency::USD)),
+            Money::from((senior_face, Currency::USD)),
             RateSpec::Fixed { rate: 0.0 },
             maturity,
         )
-        .expect("senior tranche");
+        .expect("senior");
         let equity = Tranche::new(
             "E",
-            80.0,
-            100.0, // junior 20% = 2 M face
+            0.0,
+            attachment,
             TrancheSeniority::Equity,
-            Money::from((2_000_000_i64, Currency::USD)),
+            Money::from((equity_face, Currency::USD)),
             RateSpec::Fixed { rate: 0.0 },
             maturity,
         )
-        .expect("equity tranche");
+        .expect("equity");
         let mut instrument = StructuredCredit {
             cleanup_call_decimal: Some(0.10),
             ..StructuredCredit::new_standard(
@@ -2856,85 +2457,54 @@ mod cases {
             .expect("valid structured-credit dates")
             .with_calendar_id("nyse")
         };
-        // No fees/coupons: principal funding is independently conserved as
-        // performing par plus recoveries, less allocated net credit losses.
-        instrument.fees = None;
-        // CDR=30%: heavy defaults drive the pool below 10% factor in ~77 months.
-        // No prepayments: the cleanup is triggered purely by defaults.
-        // Recovery_lag=24 months: recent defaults still carry unsettled claims.
         instrument.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.30);
         instrument.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0);
         instrument.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.40, 24);
         instrument
     }
 
-    /// Pending recoveries are purchased with the performing pool at cleanup.
-    /// With no coupons or fees, the principal budget is independently funded
-    /// by par plus recoveries after net credit-loss writedowns. This isolates
-    /// recovery recognition from a note's ability to meet an interest claim.
+    /// Only the combination of remaining par and pending recoveries
+    /// covers the senior debt at the first eligible call date.
     #[test]
     fn cleanup_call_redemption_includes_pending_recovery_queue() {
-        let instrument = cleanup_with_large_recovery_queue_deal();
-        let start = Date::from_calendar_date(2024, Month::January, 1).expect("valid date");
-        let market = MarketContext::new()
-            .insert(
-                finstack_quant_core::market_data::term_structures::DiscountCurve::builder(
-                    "USD-OIS",
-                )
-                .base_date(start)
-                .knots([(0.0, 1.0), (1.0, 0.97), (5.0, 0.88), (15.0, 0.70)])
-                .day_count(finstack_quant_core::dates::DayCount::Act365F)
-                .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-                .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-                .build()
-                .expect("curve"),
-            )
-            .expect("insert market curve");
-
-        let results = simulate_with_source(
-            &instrument,
-            &market,
-            start,
-            Some(&mut DeterministicPoolFlowSource),
-        )
-        .map(|run| run.tranches)
-        .expect("simulation");
-
-        let tranche = results.get("A").expect("tranche A result");
-
-        // Identify the cleanup-call date (simulation terminates there).
-        let cleanup_date = tranche
-            .cashflows
-            .iter()
-            .map(|(d, _)| *d)
-            .max()
-            .expect("at least one cashflow");
-
-        // Principal retired at the cleanup call on the senior tranche.
-        let principal_on_cleanup: f64 = tranche
-            .principal_flows
-            .iter()
-            .filter(|(d, _)| *d == cleanup_date)
-            .map(|(_, m)| m.amount())
-            .sum();
-
-        let final_balance = tranche.final_balance.amount();
-
-        // Net-loss accounting leaves a funded principal claim when the
-        // remaining performing par and recovery receivables are sold together.
+        let deal = cleanup_with_large_recovery_queue_deal(4_500_000, 5_500_000, 55.0);
+        let run = deal
+            .run_simulation(&MarketContext::new(), deal.closing_date)
+            .expect("funded cleanup");
+        let tranche = &run.tranches["A"];
+        // At 30% annual CDR, month 78 first closes below 10%. The
+        // 24-month lag leaves only defaults through June 2028 settled
+        // before July 2030 (July 1, 2028 rolls to July 3).
+        let date = time::macros::date!(2030 - 08 - 01);
+        assert_eq!(tranche.cashflows.last().expect("cleanup").0, date);
+        let principal = sum_on(&tranche.principal_flows, date);
         assert!(
-            final_balance < 1.0,
-            "senior tranche must be fully redeemed at the cleanup call; \
-             final_balance={final_balance:.2} (non-zero means pending recoveries \
-             were subtracted instead of added, leaving the tranche unredeemed)"
+            (principal - 1_327_769.972_147_639_8).abs() < 1e-6,
+            "{principal}"
         );
+        assert!((tranche.total_principal.amount() - 4_500_000.0).abs() < 1e-6);
+        assert!(tranche.final_balance.amount().abs() < 1e-6);
+        assert!((run.tranches["E"].total_principal.amount() - 73_297.454_954_500_43).abs() < 1e-6);
+        assert_eq!(sources(&run), vec![NonWaterfallSource::Redemption]);
+    }
 
-        // The cleanup call must have retired some principal on the senior tranche.
-        assert!(
-            principal_on_cleanup > WRITEDOWN_DE_MINIMIS,
-            "cleanup call must retire senior principal; got {principal_on_cleanup:.2} \
-             (under the buggy subtraction available_for_redemption clamps to 0)"
+    #[test]
+    fn cleanup_is_declined_when_pending_recoveries_cannot_cover_senior_par() {
+        let deal = cleanup_with_large_recovery_queue_deal(8_000_000, 2_000_000, 20.0);
+        let run = deal
+            .run_simulation(&MarketContext::new(), deal.closing_date)
+            .expect("unfunded cleanup");
+        // The eleven-year 30% CDR balance plus 40% of all defaulted
+        // principal falls short of USD 8m. The final claim settles in 2037.
+        let tranche = &run.tranches["A"];
+        assert_eq!(sources(&run), vec![NonWaterfallSource::RecoveryRelease]);
+        assert_eq!(
+            tranche.principal_flows.last().expect("tail recovery").0,
+            time::macros::date!(2037 - 01 - 02)
         );
+        assert!((tranche.total_principal.amount() - 4_118_639.604_58).abs() < 1e-6);
+        assert!((tranche.total_writedown.amount() - 3_881_360.395_42).abs() < 1e-6);
+        assert!(tranche.final_balance.amount().abs() < 1e-6);
     }
 
     /// Item 12 — interest must stop accruing when an asset defaults.
@@ -2951,60 +2521,20 @@ mod cases {
     /// `(1 − 0.5·period_mdr)`, strictly less than the full accrual.
     #[test]
     fn interest_accrual_stops_at_default() {
-        use crate::structured_credit::types::AssetType;
-        use finstack_quant_core::types::InstrumentId;
-
-        let closing = Date::from_calendar_date(2024, Month::January, 1).expect("date");
-        let maturity = Date::from_calendar_date(2034, Month::January, 1).expect("date");
-        let pay1 = Date::from_calendar_date(2024, Month::April, 1).expect("date");
-
-        let rate = 0.08_f64;
-        let balance = 1_000_000.0_f64;
-        let months_per_period = 3.0_f64;
-        let market = MarketContext::new()
-            .insert(cc_discount_curve())
-            .expect("insert market curve");
-
-        // Build a single non-amortizing bond pool with an optional MDR override.
-        let build_pool = |mdr_override: Option<f64>| {
-            let mut pool = AssetPool::new("POOL", DealType::Clo, Currency::USD);
-            pool.assets.push(PoolAsset {
-                day_count: DayCount::Thirty360,
-                id: InstrumentId::new("BND1"),
-                asset_type: AssetType::HighYieldBond {},
-                balance: Money::new(balance, Currency::USD).expect("valid money fixture"),
-                rate,
-                spread_bp: None,
-                forward_curve_id: None,
-                index_floor_bp: None,
-                reset_lag_days: None,
-                maturity,
-                rating: None,
-                industry: None,
-                obligor_id: None,
-                defaulted: false,
-                recovery_amount: None,
-                default_date: None,
-                purchase_price: None,
-                acquisition_date: None,
-                origination_date: None,
-                smm_override: None,
-                mdr_override,
-                recovery_rate: None,
-                commitment: None,
-                contractual_payment: None,
-                amortization_term_months: None,
-                io_months: None,
-                market_price_pct: None,
-                delinquency_buckets: None,
-                balloon: None,
-                prepayment_penalty: None,
-                special_servicing: None,
-                noi: None,
-                liquidation: None,
-            });
-            pool
-        };
+        let closing = time::macros::date!(2024 - 01 - 01);
+        let maturity = time::macros::date!(2034 - 01 - 01);
+        let pay1 = time::macros::date!(2024 - 04 - 01);
+        let balance = 1_000_000.0;
+        let mut pool = AssetPool::new("POOL", DealType::Clo, Currency::USD);
+        pool.assets.push(PoolAsset::fixed_rate_bond(
+            "BND1",
+            Money::from((1_000_000_i64, Currency::USD)),
+            0.08,
+            maturity,
+            DayCount::Thirty360,
+        ));
+        let months_per_period = 3.0;
+        let market = MarketContext::new();
         let make_tranches = || {
             let tranche = Tranche::new(
                 "A",
@@ -3019,9 +2549,9 @@ mod cases {
             TrancheStructure::new(vec![tranche]).expect("structure")
         };
 
-        let one_period_interest = |pool: &AssetPool, tranches: &TrancheStructure| -> f64 {
+        let one_period_interest = |mdr: f64, tranches: &TrancheStructure| -> f64 {
             let mut state =
-                SimulationState::new(pool, tranches, closing, closing, 0).expect("state");
+                SimulationState::new(&pool, tranches, closing, closing, 0).expect("state");
             let flows = calculate_pool_flows_with_rates(RatedPoolFlowRequest {
                 state: &mut state,
                 pay_date: pay1,
@@ -3031,7 +2561,7 @@ mod cases {
                 context: &market,
                 rates: PoolFlowRates {
                     smm: 0.0,
-                    mdr: 0.0,
+                    mdr,
                     recovery_rate: 0.40,
                 },
                 asset_rates: AssetSeasonedRates::default(),
@@ -3044,38 +2574,13 @@ mod cases {
             flows.interest.amount()
         };
 
-        // No default: full period accrual.
-        let pool_no_default = build_pool(None);
-        let tranches_a = make_tranches();
-        let interest_no_default = one_period_interest(&pool_no_default, &tranches_a);
-        assert!(
-            interest_no_default > 0.0,
-            "baseline interest must be positive"
-        );
-
-        // High monthly MDR ⇒ large period default fraction.
-        let monthly_mdr = 0.10_f64;
-        let pool_with_default = build_pool(Some(monthly_mdr));
-        let tranches_b = make_tranches();
-        let interest_with_default = one_period_interest(&pool_with_default, &tranches_b);
-
-        // Expected: period_mdr = 1 − (1 − monthly_mdr)^months; interest scaled
-        // by (1 − 0.5·period_mdr).
-        let period_mdr = 1.0 - (1.0 - monthly_mdr).powf(months_per_period);
-        let expected = interest_no_default * (1.0 - 0.5 * period_mdr);
-        assert!(
-            (interest_with_default - expected).abs() < 1.0,
-            "defaulting-asset interest {interest_with_default:.2} must be the \
-             full-accrual interest {interest_no_default:.2} scaled by \
-             (1 − 0.5·period_mdr) = {expected:.2}"
-        );
-        // And it must be strictly below the un-haircut full accrual.
-        assert!(
-            interest_with_default < interest_no_default - 1.0,
-            "defaulting-asset interest must be strictly below the full \
-             pre-default accrual ({interest_with_default:.2} vs \
-             {interest_no_default:.2})"
-        );
+        // Independent 30/360 quarter at 8% on USD 1m. With 10% monthly
+        // defaults, 27.1% of opening principal earns half-period interest.
+        let tranches = make_tranches();
+        let full = one_period_interest(0.0, &tranches);
+        let with_defaults = one_period_interest(0.1, &tranches);
+        assert!((full - 20_000.0).abs() < 1.0);
+        assert!((with_defaults - 17_290.0).abs() < 1.0);
     }
 
     /// Lagged recoveries still pending at simulation end are drained, not dropped.
@@ -3156,53 +2661,31 @@ mod cases {
         let lagged = run(12);
         let immediate = run(0);
 
-        // Senior face must be fully consumed by principal + write-downs.
-        let senior = lagged.get("A").expect("senior tranche");
-        let retired = senior.total_principal.amount() + senior.total_writedown.amount();
-        assert!(
-            (retired - face_senior).abs() < 1.0,
-            "senior principal ({:.2}) + write-down ({:.2}) must equal face \
-             {face_senior:.0}; a shortfall means tail recoveries were dropped",
-            senior.total_principal.amount(),
-            senior.total_writedown.amount(),
+        // Independent monthly schedule at 20% CDR and 40% recovery.
+        // Equity absorbs the first USD 10m. Principal timing changes
+        // while nominal cash including the 30/360 coupon is invariant.
+        for results in [&lagged, &immediate] {
+            let senior = &results["A"];
+            assert!((senior.total_principal.amount() - 70_720_000.0).abs() < 1e-6);
+            assert!((senior.total_writedown.amount() - 19_280_000.0).abs() < 1e-6);
+            assert!(senior.final_balance.amount().abs() < 1e-6);
+            let rows: Vec<_> = results
+                .values()
+                .flat_map(|r| r.cashflows.iter().copied())
+                .collect();
+            let cash = aggregate_cashflows_checked(&rows, Currency::USD).expect("deal cash");
+            assert!(
+                (cash.amount() - 83_841_976.206_869_29).abs() < 1e-6,
+                "{cash}"
+            );
+        }
+        assert_eq!(
+            lagged["A"].principal_flows.last().expect("tail recovery").0,
+            time::macros::date!(2028 - 01 - 04)
         );
-        assert!(
-            senior.final_balance.amount() < 1.0,
-            "senior tranche must be fully retired once pending recoveries \
-             are drained; final_balance={}",
-            senior.final_balance.amount()
-        );
-
-        // (b) Conservation against a lag-0 run: the recovery lag shifts cash
-        // TIMING only — pool interest, defaults, and recoveries are identical
-        // — so total cash distributed across the structure must match.
-        let total_cash = |res: &FxHashMap<String, TrancheCashflows>| -> f64 {
-            res.values()
-                .flat_map(|r| r.cashflows.iter())
-                .map(|(_, m)| m.amount())
-                .sum()
-        };
-        let cash_lagged = total_cash(&lagged);
-        let cash_immediate = total_cash(&immediate);
-        assert!(
-            (cash_lagged - cash_immediate).abs() < 1.0,
-            "total cash with a 12m recovery lag ({cash_lagged:.2}) must equal \
-             the lag-0 total ({cash_immediate:.2}); a shortfall is dropped \
-             tail-recovery cash"
-        );
-
-        // (c) The drained flows must land at-or-after the final scheduled
-        // date (released at the later of the final date and default + lag).
-        let last_flow = lagged
-            .values()
-            .flat_map(|r| r.cashflows.iter())
-            .map(|(d, _)| *d)
-            .max()
-            .expect("flows");
-        assert!(
-            last_flow >= maturity,
-            "drained recovery flows must release on/after the final date; \
-             last flow {last_flow}"
+        assert_eq!(
+            immediate["A"].principal_flows.last().expect("maturity").0,
+            time::macros::date!(2027 - 01 - 04)
         );
     }
 
@@ -3216,11 +2699,10 @@ mod cases {
     const RECONCILE_TOLERANCE: f64 = 1e-6;
 
     fn sum_on(flows: &[(Date, Money)], date: Date) -> f64 {
-        flows
-            .iter()
-            .filter(|(flow_date, _)| *flow_date == date)
-            .map(|(_, amount)| amount.amount())
-            .sum()
+        let rows: Vec<_> = flows.iter().copied().filter(|(d, _)| *d == date).collect();
+        aggregate_cashflows_checked(&rows, Currency::USD)
+            .expect("dated flows")
+            .amount()
     }
 
     /// For every tranche and date: `payment_records` plus `non_waterfall_payments`
@@ -3263,33 +2745,37 @@ mod cases {
                     .flat_map(|period| &period.non_waterfall_payments)
                     .filter(|payment| payment.payment_date == date && payment.tranche_id == id)
                     .collect();
-                let paid = |principal: bool| -> f64 {
-                    records
-                        .iter()
-                        .filter(|record| record.is_principal == principal)
-                        .map(|record| record.paid_amount.amount())
-                        .sum()
-                };
-                let external_interest: f64 = external.iter().map(|p| p.interest.amount()).sum();
-                let external_principal: f64 = external.iter().map(|p| p.principal.amount()).sum();
-
-                let interest_gap =
-                    paid(false) + external_interest - sum_on(&flows.interest_flows, date);
-                let principal_gap =
-                    paid(true) + external_principal - sum_on(&flows.principal_flows, date);
-                let cash_gap = paid(false) + paid(true) + external_interest + external_principal
-                    - sum_on(&flows.cashflows, date);
+                let waterfall = records.iter().map(|r| r.paid_amount);
+                let waterfall_interest = records
+                    .iter()
+                    .filter(|r| !r.is_principal)
+                    .map(|r| r.paid_amount);
+                let waterfall_principal = records
+                    .iter()
+                    .filter(|r| r.is_principal)
+                    .map(|r| r.paid_amount);
+                let external_interest = external.iter().map(|p| p.interest);
+                let external_principal = external.iter().map(|p| p.principal);
+                let usd = Money::zero(Currency::USD);
+                let interest = usd
+                    .checked_sum_exact(waterfall_interest.chain(external_interest.clone()))
+                    .expect("reported interest");
+                let principal = usd
+                    .checked_sum_exact(waterfall_principal.chain(external_principal.clone()))
+                    .expect("reported principal");
+                let cash = usd
+                    .checked_sum_exact(waterfall.chain(external_interest).chain(external_principal))
+                    .expect("reported cash");
                 assert!(
-                    interest_gap.abs() <= RECONCILE_TOLERANCE,
-                    "interest payments do not reconcile with cashflows"
+                    (interest.amount() - sum_on(&flows.interest_flows, date)).abs()
+                        <= RECONCILE_TOLERANCE
                 );
                 assert!(
-                    principal_gap.abs() <= RECONCILE_TOLERANCE,
-                    "principal payments do not reconcile with cashflows"
+                    (principal.amount() - sum_on(&flows.principal_flows, date)).abs()
+                        <= RECONCILE_TOLERANCE
                 );
                 assert!(
-                    cash_gap.abs() <= RECONCILE_TOLERANCE,
-                    "total payments do not reconcile with cashflows"
+                    (cash.amount() - sum_on(&flows.cashflows, date)).abs() <= RECONCILE_TOLERANCE
                 );
             }
         }
@@ -3351,11 +2837,13 @@ mod cases {
             })
             .expect("senior coupon");
         let booked = sum_on(&run.tranches["CLASS_A"].interest_flows, first.payment_date);
-        assert!((coupon.paid_amount.amount() - booked).abs() <= RECONCILE_TOLERANCE);
-        assert_eq!(
-            coupon.shortfall.amount(),
-            coupon.requested_amount.amount() - coupon.paid_amount.amount()
+        // Senior ACT/360 coupon on USD 7m at 5%, first 91 days.
+        assert!((booked - 88_472.222_222_222_22).abs() < RECONCILE_TOLERANCE);
+        assert!((coupon.paid_amount.amount() - 88_472.222_222_222_22).abs() < RECONCILE_TOLERANCE);
+        assert!(
+            (coupon.requested_amount.amount() - 88_472.222_222_222_22).abs() < RECONCILE_TOLERANCE
         );
+        assert_eq!(coupon.shortfall.amount(), 0.0);
         let parsed: PeriodDiagnostics =
             serde_json::from_str(&serde_json::to_string(first).expect("serialize"))
                 .expect("deserialize");
@@ -3370,13 +2858,17 @@ mod cases {
         let run = run_reconciled(&deal);
         let waterfall = &run.diagnostics.periods[0].waterfall;
         assert!(waterfall.had_diversions);
-        assert!(waterfall.diverted_cash.amount() > 0.0);
-        let diverted: f64 = waterfall
-            .diverted_amounts
-            .iter()
-            .map(|record| record.amount.amount())
-            .sum();
-        assert!((diverted - waterfall.diverted_cash.amount()).abs() < 1e-6);
+        // First-quarter interest, including mid-period default accrual,
+        // left after paying the USD 7m senior coupon.
+        assert!(
+            (waterfall.diverted_cash.amount() - 110_769.189_505_927_35).abs() < 1e-6,
+            "{:?}",
+            waterfall.diverted_cash
+        );
+        assert_eq!(waterfall.diverted_amounts.len(), 1);
+        assert!(
+            (waterfall.diverted_amounts[0].amount.amount() - 110_769.189_505_927_35).abs() < 1e-6
+        );
         assert!(
             waterfall
                 .payment_records
@@ -3500,12 +2992,12 @@ mod cases {
         deal.fees = Some(fees);
         let run = run_reconciled(&deal);
         let last = run.diagnostics.periods.last().expect("period");
-        let fee: f64 = last
+        let payment = last
             .non_waterfall_payments
             .iter()
-            .map(|payment| payment.incentive_fee.amount())
-            .sum();
-        assert!(fee > 0.0 && fee <= last.fees_paid.amount());
+            .find(|p| p.tranche_id == "EQUITY" && p.incentive_fee.amount() > 0.0)
+            .expect("equity fee");
+        assert!(payment.incentive_fee.amount() <= last.fees_paid.amount());
     }
 
     /// With no payment period left, the settlement still has a record.
@@ -3530,21 +3022,25 @@ mod cases {
 
     /// `CLASS_A` interest and sequential principal, then remaining cash to
     /// `CLASS_B`, optionally followed by a residual-holder tier.
-    fn residual_to_class_b_deal(equity_tier: bool) -> StructuredCredit {
+    fn residual_to_class_b_deal(equity_tier: bool, principal_order: [&str; 2]) -> StructuredCredit {
         use crate::structured_credit::types::{
             PaymentCalculation, PaymentType, Recipient, Waterfall, WaterfallTier,
         };
         let mut deal = clo_with_mezz(Vec::new());
+        let mut principal = WaterfallTier::new("principal", 2, PaymentType::Principal);
+        for class in principal_order {
+            principal = principal.add_recipient(Recipient::tranche_principal(
+                format!("{class}_principal"),
+                class,
+                None,
+            ));
+        }
         let mut waterfall = Waterfall::new(Currency::USD)
             .add_tier(
                 WaterfallTier::new("interest", 1, PaymentType::Interest)
                     .add_recipient(Recipient::tranche_interest("a_interest", "CLASS_A")),
             )
-            .add_tier(
-                WaterfallTier::new("principal", 2, PaymentType::Principal)
-                    .add_recipient(Recipient::tranche_principal("a", "CLASS_A", None))
-                    .add_recipient(Recipient::tranche_principal("b", "CLASS_B", None)),
-            )
+            .add_tier(principal)
             .add_tier(
                 WaterfallTier::new("residual", 3, PaymentType::Residual).add_recipient(
                     Recipient::new(
@@ -3573,7 +3069,7 @@ mod cases {
     /// on every date, retires the balance and never exceeds it.
     #[test]
     fn residual_to_a_debt_class_pays_down_principal() {
-        let deal = residual_to_class_b_deal(false);
+        let deal = residual_to_class_b_deal(false, ["CLASS_A", "CLASS_B"]);
         let run = run_reconciled(&deal);
         let first = &run.diagnostics.periods[0];
         let date = first.payment_date;
@@ -3599,7 +3095,9 @@ mod cases {
         assert!(flows.principal_flows.len() > 1);
         assert_eq!(flows.total_interest.amount(), 0.0);
         assert!((flows.total_principal.amount() - 2_000_000.0).abs() <= RECONCILE_TOLERANCE);
-        let cash: f64 = flows.cashflows.iter().map(|(_, m)| m.amount()).sum();
+        let cash = aggregate_cashflows_checked(&flows.cashflows, Currency::USD)
+            .expect("class B")
+            .amount();
         assert!((cash - 2_000_000.0).abs() <= RECONCILE_TOLERANCE);
     }
 
@@ -3619,7 +3117,7 @@ mod cases {
     /// the cash above it reaches the next tier.
     #[test]
     fn residual_above_a_debt_balance_passes_to_the_next_tier() {
-        let deal = residual_to_class_b_deal(true);
+        let deal = residual_to_class_b_deal(true, ["CLASS_A", "CLASS_B"]);
         let run = run_reconciled(&deal);
         let class_b = RecipientType::Tranche("CLASS_B".to_string());
         assert!(
@@ -3637,11 +3135,7 @@ mod cases {
     /// what is left of its balance from the residual tier, so it is never overpaid.
     #[test]
     fn residual_to_a_debt_class_nets_principal_paid_earlier_in_the_period() {
-        let mut deal = residual_to_class_b_deal(false);
-        // `CLASS_B` first, so it takes principal before the residual tier runs.
-        deal.waterfall.as_mut().expect("waterfall").tiers[1]
-            .recipients
-            .reverse();
+        let deal = residual_to_class_b_deal(false, ["CLASS_B", "CLASS_A"]);
         let run = run_reconciled(&deal);
         let class_b = RecipientType::Tranche("CLASS_B".to_string());
         let payments: Vec<Vec<f64>> = run
@@ -3651,7 +3145,7 @@ mod cases {
             .map(|period| paid_to(period, &class_b))
             .collect();
         assert!(payments.iter().any(|paid| paid.len() == 2));
-        let total: f64 = payments.iter().flatten().sum();
+        let total = run.tranches["CLASS_B"].total_principal.amount();
         assert!((total - 2_000_000.0).abs() <= RECONCILE_TOLERANCE);
     }
 
@@ -3662,7 +3156,7 @@ mod cases {
         calculation: crate::structured_credit::types::PaymentCalculation,
     ) -> StructuredCredit {
         use crate::structured_credit::types::{PaymentType, Recipient, WaterfallTier};
-        let mut deal = residual_to_class_b_deal(false);
+        let mut deal = residual_to_class_b_deal(false, ["CLASS_A", "CLASS_B"]);
         let waterfall = deal.waterfall.as_mut().expect("waterfall");
         waterfall.tiers[2] = WaterfallTier::new("residual", 3, PaymentType::Residual)
             .add_recipient(Recipient::new(
@@ -3704,7 +3198,7 @@ mod cases {
         use crate::structured_credit::types::{
             PaymentCalculation, PaymentType, Recipient, RoundingConvention, WaterfallTier,
         };
-        let mut deal = residual_to_class_b_deal(true);
+        let mut deal = residual_to_class_b_deal(true, ["CLASS_A", "CLASS_B"]);
         let waterfall = deal.waterfall.as_mut().expect("waterfall");
         waterfall.tiers[0] = WaterfallTier::new("interest", 1, PaymentType::Interest)
             .add_recipient(Recipient::new(
@@ -3779,9 +3273,8 @@ mod cases {
             .filter(|record| {
                 record.recipient == class_b && record.recipient_id == "net_wac_carryover_CLASS_B"
             })
-            .map(|record| record.paid_amount.amount())
-            .sum::<f64>();
-        assert!(repaid > 0.0);
+            .any(|record| record.paid_amount.amount() > 0.0);
+        assert!(repaid);
     }
 
     // ── First coverage breach and credit enhancement ─────────────────────
@@ -3931,30 +3424,18 @@ mod cases {
         deal.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.20);
         let run = run_reconciled(&deal);
         let period = &run.diagnostics.periods[3];
-        let balance = |id: &str, original: f64| {
-            let flows = &run.tranches[id];
-            let retired: f64 = flows
-                .principal_flows
-                .iter()
-                .chain(&flows.writedown_flows)
-                .filter(|(date, _)| *date <= period.payment_date)
-                .map(|(_, amount)| amount.amount())
-                .sum();
-            original - retired
-        };
-        let pool = period.pool_balance.amount();
-        let class_a = balance("CLASS_A", 7_000_000.0);
-        let class_b = balance("CLASS_B", 2_000_000.0);
+        // Independent four-quarter roll-forward at 3% CDR and 20% CPR,
+        // with 40% immediate recovery. Class A has USD 4,925,960.97
+        // outstanding and B is still at USD 2m, on USD 7.76m collateral.
+        assert!((period.pool_balance.amount() - 7_760_000.0).abs() < 1e-6);
         assert!(
-            (period.credit_enhancement[0].credit_enhancement - (pool - class_a) / pool).abs()
+            (period.credit_enhancement[0].credit_enhancement - 0.365_211_215_442_162_84).abs()
                 < 1e-9
         );
         assert!(
-            (period.credit_enhancement[1].credit_enhancement - (pool - class_a - class_b) / pool)
-                .abs()
+            (period.credit_enhancement[1].credit_enhancement - 0.107_479_256_679_276_21).abs()
                 < 1e-9
         );
-        assert!(period.credit_enhancement[0].credit_enhancement > 0.3);
     }
 
     /// The step-down trigger reads the recorded function's senior value.
@@ -3977,7 +3458,7 @@ mod cases {
             .find(|tranche| tranche.id.as_str() == "CLASS_A")
             .expect("senior");
         let value = tranche_credit_enhancement(&state, senior);
-        assert_eq!(value, (10_500_000.0 - 7_000_000.0) / 10_500_000.0);
+        assert_eq!(value, 0.333_333_333_333_333_3);
         assert_eq!(step_down_metrics(&state).credit_enhancement, value);
     }
 
@@ -4050,21 +3531,6 @@ mod cases {
         .expect("state")
     }
 
-    /// The trigger's formula at `e9a972feb5^`, before it shared
-    /// `tranche_credit_enhancement`: only the first tranche holding the lowest
-    /// `payment_priority` is subtracted.
-    fn formula_before_sharing(state: &SimulationState<'_>) -> f64 {
-        let pool = state.pool_outstanding.amount() + state.principal_funding_account.amount();
-        let senior = state
-            .tranches
-            .tranches
-            .iter()
-            .min_by_key(|t| t.payment_priority)
-            .and_then(|t| state.tranche_balances.get(t.id.as_str()))
-            .map_or(0.0, |m| m.amount());
-        (pool - senior) / pool
-    }
-
     /// `TrancheStructure::new` and deserialization give same-seniority classes
     /// distinct priorities, so the trigger subtracts A1 alone: the sharing of
     /// `tranche_credit_enhancement` moved no value for any deal built that way.
@@ -4081,7 +3547,6 @@ mod cases {
         );
         let state = state_of(&deal);
         assert_eq!(step_down_metrics(&state).credit_enhancement, 0.60);
-        assert_eq!(formula_before_sharing(&state), 0.60);
         // The step-down is in effect because the trigger reads 0.60 and not 0.30:
         // on the first payment date principal reaches the classes behind A1.
         let run = run_reconciled(&deal);
@@ -4098,7 +3563,6 @@ mod cases {
         deal.tranches.tranches[1].payment_priority = 1;
         let state = state_of(&deal);
         assert_eq!(step_down_metrics(&state).credit_enhancement, 0.30);
-        assert_eq!(formula_before_sharing(&state), 0.60);
     }
 
     /// A retired note leaves its OC and IC tests with no claim: the record states

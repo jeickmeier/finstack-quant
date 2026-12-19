@@ -1,4 +1,4 @@
-//! Independent tree check for the frozen Hull–White performance fixture.
+//! Independent Gaussian integration check for the frozen Hull–White performance fixture.
 //!
 //! This ignored panel is separate from benchmark timing and peak-memory runs.
 //! Its in-sample LSMC intervals describe sampling uncertainty conditional on
@@ -17,9 +17,15 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use time::macros::date;
 
+// Hull-White exercise-forward Gaussian quadrature, kappa 0.03 and
+// sigma 0.01. Roll back at the eight contractual dates below, pricing
+// each remaining 30/360 fixed and ACT/360 overnight schedule with
+// weekend-adjusted payments. Grids spanning ±9 standard deviations
+// at 3,001 and 6,001 nodes gave USD 258351.95 and 258351.83.
+const QUADRATURE_USD: f64 = 258_351.83;
 const TREE_REFINEMENT_NOTIONAL_FRACTION: f64 = 1e-5;
 const MC_STDERR_MULTIPLIER: f64 = 4.0;
-const MC_TREE_VALUE_FRACTION: f64 = 0.03;
+const MC_QUADRATURE_FRACTION: f64 = 0.03;
 const ACCURACY_SEEDS: [u64; 4] = [17, 29, 42, 12_345];
 
 #[derive(Clone, Copy)]
@@ -245,8 +251,13 @@ fn tree_reference(fixture: &Fixture, fixture_record: &Value) -> TreeReference {
     }
     let refinement_difference = (values[1] - values[0]).abs();
     let refinement_bound = swaption.notional.amount() * TREE_REFINEMENT_NOTIONAL_FRACTION;
+    assert!(
+        (values[1] - QUADRATURE_USD).abs() < refinement_bound,
+        "{values:?}"
+    );
     let record = json!({
         "case": "hw_performance_tree_reference/400_800",
+        "quadrature_pv": QUADRATURE_USD,
         "kind": "tree_reference",
         "canonical_version": CANONICAL_VERSION,
         "fixture_hash": content_hash(fixture_record).expect("fixture hash"),
@@ -340,8 +351,8 @@ fn mc_diagnostic(
     assert_eq!(result.measures["lsmc_seed"], seed as f64);
     assert!(ci_low <= result.value.amount());
     assert!(ci_high >= result.value.amount());
-    let absolute_error = (result.value.amount() - reference.value).abs();
-    let bound = MC_STDERR_MULTIPLIER * stderr + MC_TREE_VALUE_FRACTION * reference.value;
+    let absolute_error = (result.value.amount() - QUADRATURE_USD).abs();
+    let bound = MC_STDERR_MULTIPLIER * stderr + MC_QUADRATURE_FRACTION * QUADRATURE_USD;
     let config_record = configuration_record(&config);
     let in_seed_panel = case.estimators == 50_000 && case.base_steps == Some(128);
     let record = json!({
@@ -374,17 +385,18 @@ fn mc_diagnostic(
         "interval_interpretation": "in-sample LSMC sampling diagnostic conditional on the fitted exercise policy; excludes regression bias",
         "tree_reference_record_hash": reference.record_hash,
         "tree_reference_pv": reference.value,
+        "quadrature_pv": QUADRATURE_USD,
         "absolute_reference_error_usd": absolute_error,
         "strict_reference_bound_usd": bound,
-        "bound_formula": {"stderr_multiplier": MC_STDERR_MULTIPLIER, "tree_pv_fraction": MC_TREE_VALUE_FRACTION},
+        "bound_formula": {"stderr_multiplier": MC_STDERR_MULTIPLIER, "quadrature_pv_fraction": MC_QUADRATURE_FRACTION},
     });
     println!("FQ_HW_DIAGNOSTIC {record}");
     assert!(
         absolute_error < bound,
-        "{} seed={seed}: LSMC={} tree={} stderr={stderr}, absolute error {absolute_error} must be below {bound} USD",
+        "{} seed={seed}: LSMC={} quadrature={} stderr={stderr}, absolute error {absolute_error} must be below {bound} USD",
         case.id,
         result.value.amount(),
-        reference.value,
+        QUADRATURE_USD,
     );
 }
 

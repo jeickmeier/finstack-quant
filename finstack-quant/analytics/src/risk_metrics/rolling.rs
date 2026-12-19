@@ -240,8 +240,8 @@ impl RollingMoments {
     }
 
     #[inline]
-    fn sd_with(&self, sqrt_inv_denom: f64) -> f64 {
-        self.scale * self.m2.sqrt() * sqrt_inv_denom
+    fn scaled_sd_with(&self, multiplier: f64) -> f64 {
+        self.scale * (self.m2.sqrt() * multiplier)
     }
 }
 
@@ -306,14 +306,25 @@ pub(crate) fn rolling_volatility(
     } else {
         1.0
     };
+    let mul = sqrt_inv_denom * sqrt_ann;
     moment_series(
         returns,
         dates,
         window,
         RollingMetric::Volatility,
         |values, state| {
-            let value = state.sd_with(sqrt_inv_denom) * sqrt_ann;
-            if !state.valid() || !value.is_finite() || (value == 0.0 && state.scale > 0.0) {
+            let scale_ok = state.scale == 0.0 || state.scale.is_normal();
+            let value = if scale_ok {
+                state.scaled_sd_with(mul)
+            } else {
+                0.0
+            };
+            if !state.valid()
+                || !scale_ok
+                || !value.is_finite()
+                || (value == 0.0 && state.scale > 0.0)
+                || (value != 0.0 && !value.is_normal())
+            {
                 super::return_based::volatility(values, ann_factor)
             } else {
                 Ok(value)
@@ -336,15 +347,15 @@ impl FastCenteredMoments {
         let mut s1 = 0.0_f64;
         let mut s2 = 0.0_f64;
         let mut s3 = 0.0_f64;
-        let mut chunks = window.chunks_exact(4);
-        for c in &mut chunks {
+        let (chunks, chunks_rem) = window.as_chunks::<4>();
+        for c in chunks {
             s0 += c[0];
             s1 += c[1];
             s2 += c[2];
             s3 += c[3];
         }
         let mut rem = 0.0_f64;
-        for &v in chunks.remainder() {
+        for &v in chunks_rem {
             rem += v;
         }
         let anchor = ((s0 + s2) + (s1 + s3) + rem) * inv_count;
@@ -355,8 +366,8 @@ impl FastCenteredMoments {
         let mut x1 = 0.0_f64;
         let mut q0 = 0.0_f64;
         let mut q1 = 0.0_f64;
-        let mut chunks2 = window.chunks_exact(2);
-        for c in &mut chunks2 {
+        let (chunks2, chunks2_rem) = window.as_chunks::<2>();
+        for c in chunks2 {
             let d0 = c[0] - anchor;
             let d1 = c[1] - anchor;
             x0 += d0;
@@ -366,7 +377,7 @@ impl FastCenteredMoments {
         }
         let mut sum_x = x0 + x1;
         let mut sum_x2 = q0 + q1;
-        for &v in chunks2.remainder() {
+        for &v in chunks2_rem {
             let d = v - anchor;
             sum_x += d;
             sum_x2 += d * d;
@@ -699,17 +710,20 @@ pub(crate) fn rolling_sortino(
     Ok(output)
 }
 
-fn log_sum(window: &[f64]) -> Result<(NeumaierAccumulator, usize)> {
+fn log_sum(window: &[f64]) -> Result<(NeumaierAccumulator, usize, f64)> {
     let mut sum = NeumaierAccumulator::new();
     let mut terminals = 0;
+    let mut abs_sum = 0.0_f64;
     for &value in window {
         if value <= -1.0 {
             terminals += 1;
         } else {
-            sum.add(value.ln_1p())?;
+            let lg = value.ln_1p();
+            abs_sum += lg.abs();
+            sum.add(lg)?;
         }
     }
-    Ok((sum, terminals))
+    Ok((sum, terminals, abs_sum))
 }
 
 /// Compounded return from each trailing window's own unit baseline.
@@ -723,9 +737,10 @@ pub(crate) fn rolling_returns(
         return Ok(DatedSeries::with_capacity(RollingMetric::Return, 0));
     }
     let mut output = DatedSeries::with_capacity(RollingMetric::Return, returns.len() - window + 1);
-    let (mut state, mut terminals) = log_sum(&returns[..window])?;
+    let (mut state, mut terminals, mut abs_sum) = log_sum(&returns[..window])?;
     let mut slides = 0;
     for end in window..=returns.len() {
+        let current = &returns[end - window..end];
         if end > window {
             let incoming = returns[end - 1];
             let outgoing = returns[end - window - 1];
@@ -733,7 +748,9 @@ pub(crate) fn rolling_returns(
             if incoming <= -1.0 {
                 terminals += 1;
             } else {
-                add_err |= state.add(incoming.ln_1p()).is_err();
+                let lg = incoming.ln_1p();
+                abs_sum += lg.abs();
+                add_err |= state.add(lg).is_err();
             }
             if outgoing <= -1.0 {
                 terminals -= 1;
@@ -742,17 +759,28 @@ pub(crate) fn rolling_returns(
             }
             slides += 1;
             if add_err
+                || !abs_sum.is_finite()
                 || state.get_total().map_or(true, |v| !v.is_finite())
                 || slides >= ROLLING_KERNEL_RECOMPUTE_INTERVAL
             {
-                (state, terminals) = log_sum(&returns[end - window..end])?;
+                (state, terminals, abs_sum) = log_sum(current)?;
                 slides = 0;
             }
         }
         let value = if terminals > 0 {
             -1.0
         } else {
-            crate::returns::finite_result(state.get_total()?.exp_m1(), "rolling compounded return")?
+            let total_log = state.get_total()?;
+            if total_log.abs() <= 1e-4 * abs_sum || total_log == 0.0 && abs_sum > 0.0 {
+                finstack_quant_core::math::growth::compound_total(current)?.unwrap_or(-1.0)
+            } else {
+                let candidate = total_log.exp_m1();
+                if !candidate.is_finite() || candidate <= -1.0 {
+                    finstack_quant_core::math::growth::compound_total(current)?.unwrap_or(-1.0)
+                } else {
+                    candidate
+                }
+            }
         };
         output.values.push(value);
         output.dates.push(dates[end - 1]);
@@ -806,7 +834,11 @@ mod tests {
         let tiny = 1.0e-200;
         let returns = [0.1, tiny, 0.0, tiny, 0.0];
         let output = rolling_volatility(&returns, &dates(5), 2, 1.0).expect("scaled risk");
-        let expected = tiny / 2.0_f64.sqrt();
+        // Independent two-observation sample deviations, no annual scaling.
+        let expected = 7.071067811865475e-201;
+        assert_eq!(output.dates, dates(5)[1..]);
+        assert_eq!(output.values.len(), 4);
+        assert!((output.values[0] - 0.07071067811865475).abs() < 1e-14);
         for &value in &output.values[1..] {
             assert!((value / expected - 1.0).abs() < 1e-12, "{value}");
         }
@@ -814,8 +846,8 @@ mod tests {
             rolling_sortino(&[-tiny, tiny], &dates(2), 2, 1.0, 0.0).expect("scaled downside");
         assert_eq!(output.values[0], 0.0);
         let output =
-            rolling_sortino(&[-tiny, 3.0 * tiny], &dates(2), 2, 1.0, 0.0).expect("scaled ratio");
-        assert!((output.values[0] - 2.0_f64.sqrt()).abs() < 1e-12);
+            rolling_sortino(&[-tiny, 3e-200], &dates(2), 2, 1.0, 0.0).expect("scaled ratio");
+        assert!((output.values[0] - std::f64::consts::SQRT_2).abs() < 1e-12);
 
         let mar = 0.005;
         let returns = [mar - 0.03, mar - 0.01, mar - 1e-18, mar - 1e-18];
@@ -823,14 +855,14 @@ mod tests {
             .expect("small reward relative to MAR");
         // A constant observation below MAR has equal-magnitude reward and
         // downside, however small its difference from the hurdle.
-        assert!((output.values[2] + 252.0_f64.sqrt()).abs() < 1e-12);
+        assert!((output.values[2] + 15.874507866387544).abs() < 1e-12);
     }
 
     #[test]
     fn requested_ratios_survive_unrequested_annual_mean_overflow() {
         let output = rolling_sharpe_prevalidated(&[0.0, 1.0e308], &dates(2), 2, 12.0, 0.0)
             .expect("representable Sharpe");
-        assert!((output.values[0] - 6.0_f64.sqrt()).abs() < 1e-12);
+        assert!((output.values[0] - 2.449489742783178).abs() < 1e-12);
         let constant = rolling_sharpe_prevalidated(&[1.0e308; 2], &dates(2), 2, 12.0, 0.0)
             .expect("genuine zero risk");
         assert_eq!(constant.values[0], f64::INFINITY);
@@ -841,18 +873,12 @@ mod tests {
 
     #[test]
     fn high_offset_and_rebuild_boundary_have_independent_sample_sd() {
-        let center = 1.0e8;
-        let step = 1.0e-3;
-        let returns: Vec<f64> = (0..2100).map(|i| center + (i % 3) as f64 * step).collect();
-        let output = rolling_volatility(&returns, &dates(returns.len()), 3, 1.0).expect("rolling");
-        let a = center;
-        let b = center + step;
-        let c = center + 2.0 * step;
-        let mean_offset = ((b - a) + (c - a)) / 3.0;
-        let expected =
-            ((mean_offset.powi(2) + (b - a - mean_offset).powi(2) + (c - a - mean_offset).powi(2))
-                / 2.0)
-                .sqrt();
+        // Decimal sample SD of the exact binary64 observations.
+        let returns = [100_000_000.0, 100_000_000.001, 100_000_000.002].repeat(700);
+        let output = rolling_volatility(&returns, &dates(2100), 3, 1.0).unwrap();
+        assert_eq!(output.dates, dates(2100)[2..]);
+        assert_eq!(output.values.len(), 2098);
+        let expected = 0.0010000020265579224;
         for value in output.values {
             assert!((value / expected - 1.0).abs() < 1e-10);
         }
@@ -875,5 +901,21 @@ mod tests {
         let json = serde_json::json!({"values":["inf","-inf"],"dates":["2025-01-01","2025-01-02"],"value_column":"sortino"});
         let restored: DatedSeries = serde_json::from_value(json).expect("infinite ratios");
         assert_eq!(restored.values, [f64::INFINITY, f64::NEG_INFINITY]);
+    }
+
+    #[test]
+    fn subnormal_rolling_volatility_and_opposing_rolling_returns_match_scalar() {
+        let u = f64::from_bits(1);
+        let d = dates(3);
+        let vol = rolling_volatility(&[0.0, u, 0.0], &d, 2, 252.0).expect("subnormal vol");
+        assert_eq!(vol.values, vec![f64::from_bits(11), f64::from_bits(11)]);
+        assert_eq!(
+            vol.values[0],
+            super::super::return_based::volatility(&[0.0, u], 252.0).expect("scalar subnormal vol")
+        );
+
+        let cancel = [-0.1, 0.11111111111111112, 1e-17];
+        let ret = rolling_returns(&cancel, &d, 2).expect("rolling cancel");
+        assert!((ret.values[0] - 7.709882115452477e-19).abs() < 1e-32);
     }
 }

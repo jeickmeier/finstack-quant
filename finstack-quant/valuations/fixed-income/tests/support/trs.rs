@@ -1,7 +1,7 @@
 //! Builder for fixed-income index TRS test fixtures (also `#[path]`-included
 //! by the umbrella crate's cross-family TRS tests).
 
-use super::trs_market::{as_of_date, d};
+use super::trs_market::d;
 use finstack_quant_cashflows::builder::ScheduleParams;
 use finstack_quant_core::{
     currency::Currency,
@@ -42,7 +42,7 @@ impl Default for TestFIIndexTrsBuilder {
             spread_bp: 100.0,
             // Keep `start` strictly after `as_of` so theta (which rolls the
             // valuation date forward) doesn't cross the start date.
-            start: as_of_date() + time::Duration::days(2),
+            start: d(2025, 1, 4),
             end: d(2026, 1, 2),
             side: PayReceive::Receive,
             initial_level: None,
@@ -70,8 +70,8 @@ impl TestFIIndexTrsBuilder {
         self
     }
 
-    pub fn tenor_months(mut self, months: i32) -> Self {
-        self.end = as_of_date() + time::Duration::days((months * 30) as i64);
+    pub fn end(mut self, end: Date) -> Self {
+        self.end = end;
         self
     }
 

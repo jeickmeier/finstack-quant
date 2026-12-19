@@ -7,7 +7,7 @@ use crate::bindings::core::dates::periods::PyFiscalConfig;
 use crate::bindings::core::table::{PyArrowTable, PyLabeledSeries};
 use crate::bindings::dataframe_utils::{
     DataFramePanel, extract_dataframe_panel, extract_f64_vec, extract_selected_dated_panel,
-    is_bool_scalar, is_dataframe_like,
+    integer, is_bool_scalar, is_dataframe_like, optional_real, real,
 };
 use crate::bindings::date_utils::dates_to_pylist;
 use crate::bindings::date_utils::{date_to_py, py_to_date};
@@ -399,7 +399,11 @@ impl PyPerformance {
 
     #[doc = pydoc!("finstack_quant.analytics._performance", "Performance.greeks")]
     #[pyo3(signature = (risk_free_rate))]
-    fn greeks(&self, py: Python<'_>, risk_free_rate: f64) -> PyResult<Vec<PyGreeksResult>> {
+    fn greeks(
+        &self,
+        py: Python<'_>,
+        #[pyo3(from_py_with = real)] risk_free_rate: f64,
+    ) -> PyResult<Vec<PyGreeksResult>> {
         Ok(py
             .detach(|| self.inner.greeks(risk_free_rate))
             .map_err(analytics_to_py)?
@@ -414,8 +418,8 @@ impl PyPerformance {
         &self,
         py: Python<'_>,
         ticker_idx: &Bound<'_, PyAny>,
-        window: usize,
-        risk_free_rate: f64,
+        #[pyo3(from_py_with = integer)] window: usize,
+        #[pyo3(from_py_with = real)] risk_free_rate: f64,
     ) -> PyResult<PyRollingGreeks> {
         let ticker_idx = self.resolve_ticker(ticker_idx)?;
         let inner = py
@@ -433,7 +437,7 @@ impl PyPerformance {
         &self,
         py: Python<'_>,
         ticker_idx: &Bound<'_, PyAny>,
-        n: usize,
+        #[pyo3(from_py_with = integer)] n: usize,
     ) -> PyResult<Vec<PyDrawdownEpisode>> {
         let ticker_idx = self.resolve_ticker(ticker_idx)?;
         Ok(py
@@ -451,7 +455,7 @@ impl PyPerformance {
         py: Python<'_>,
         ticker_idx: &Bound<'_, PyAny>,
         factor_returns: &Bound<'_, PyAny>,
-        risk_free_rate: f64,
+        #[pyo3(from_py_with = real)] risk_free_rate: f64,
         date_col: Option<&str>,
     ) -> PyResult<PyMultiFactorResult> {
         let ticker_idx = self.resolve_ticker(ticker_idx)?;
@@ -516,10 +520,10 @@ impl PyPerformance {
     fn summary<'py>(
         &self,
         py: Python<'py>,
-        risk_free_rate: f64,
-        mar: f64,
-        omega_threshold: f64,
-        confidence: f64,
+        #[pyo3(from_py_with = real)] risk_free_rate: f64,
+        #[pyo3(from_py_with = real)] mar: f64,
+        #[pyo3(from_py_with = real)] omega_threshold: f64,
+        #[pyo3(from_py_with = real)] confidence: f64,
     ) -> PyResult<Bound<'py, PyAny>> {
         let table =
             self.compute_summary_table(py, risk_free_rate, mar, omega_threshold, confidence)?;
@@ -531,10 +535,10 @@ impl PyPerformance {
     fn to_arrow(
         &self,
         py: Python<'_>,
-        risk_free_rate: f64,
-        mar: f64,
-        omega_threshold: f64,
-        confidence: f64,
+        #[pyo3(from_py_with = real)] risk_free_rate: f64,
+        #[pyo3(from_py_with = real)] mar: f64,
+        #[pyo3(from_py_with = real)] omega_threshold: f64,
+        #[pyo3(from_py_with = real)] confidence: f64,
     ) -> PyResult<PyArrowTable> {
         let table =
             self.compute_summary_table(py, risk_free_rate, mar, omega_threshold, confidence)?;
@@ -546,10 +550,10 @@ impl PyPerformance {
     fn to_pandas<'py>(
         &self,
         py: Python<'py>,
-        risk_free_rate: f64,
-        mar: f64,
-        omega_threshold: f64,
-        confidence: f64,
+        #[pyo3(from_py_with = real)] risk_free_rate: f64,
+        #[pyo3(from_py_with = real)] mar: f64,
+        #[pyo3(from_py_with = real)] omega_threshold: f64,
+        #[pyo3(from_py_with = real)] confidence: f64,
     ) -> PyResult<Bound<'py, PyAny>> {
         let table = Bound::new(
             py,
@@ -563,10 +567,10 @@ impl PyPerformance {
     fn to_polars<'py>(
         &self,
         py: Python<'py>,
-        risk_free_rate: f64,
-        mar: f64,
-        omega_threshold: f64,
-        confidence: f64,
+        #[pyo3(from_py_with = real)] risk_free_rate: f64,
+        #[pyo3(from_py_with = real)] mar: f64,
+        #[pyo3(from_py_with = real)] omega_threshold: f64,
+        #[pyo3(from_py_with = real)] confidence: f64,
     ) -> PyResult<Bound<'py, PyAny>> {
         let table = Bound::new(
             py,
@@ -580,10 +584,10 @@ impl PyPerformance {
     fn to_pyarrow<'py>(
         &self,
         py: Python<'py>,
-        risk_free_rate: f64,
-        mar: f64,
-        omega_threshold: f64,
-        confidence: f64,
+        #[pyo3(from_py_with = real)] risk_free_rate: f64,
+        #[pyo3(from_py_with = real)] mar: f64,
+        #[pyo3(from_py_with = real)] omega_threshold: f64,
+        #[pyo3(from_py_with = real)] confidence: f64,
     ) -> PyResult<Bound<'py, PyAny>> {
         let table = Bound::new(
             py,
@@ -605,8 +609,9 @@ wire_methods!(
 macro_rules! py_series_methods {
     (
         zero { $( $zmethod:ident ),* $(,)? }
+        one_bool { $( $obmethod:ident ( $obarg:ident : bool ) ),* $(,)? }
         one { $( $omethod:ident ( $oarg:ident : $oty:ty ) ),* $(,)? }
-        two { $( $tmethod:ident ( $ta:ident : $taty:ty, $tb:ident : $tbty:ty ) ),* $(,)? }
+        two { $( $tmethod:ident ( $ta:ident : $taty:ty => $taconv:ident, $tb:ident : $tbty:ty => $tbconv:ident ) ),* $(,)? }
         two_opt { $( $pmethod:ident ( $pa:ident : $paty:ty, $pb:ident : $pbty:ty = None ) ),* $(,)? }
     ) => {
         #[pymethods]
@@ -619,9 +624,19 @@ macro_rules! py_series_methods {
                 }
             )*
             $(
+                #[doc = pydoc!("finstack_quant.analytics._performance", concat!("Performance.", stringify!($obmethod)))]
+                #[pyo3(signature = ($obarg))]
+                fn $obmethod(&self, py: Python<'_>, $obarg: bool) -> PyResult<PyLabeledSeries> {
+                    let values = py
+                        .detach(|| self.inner.$obmethod($obarg))
+                        .map_err(analytics_to_py)?;
+                    self.metric_series(stringify!($obmethod), values)
+                }
+            )*
+            $(
                 #[doc = pydoc!("finstack_quant.analytics._performance", concat!("Performance.", stringify!($omethod)))]
                 #[pyo3(signature = ($oarg))]
-                fn $omethod(&self, py: Python<'_>, $oarg: $oty) -> PyResult<PyLabeledSeries> {
+                fn $omethod(&self, py: Python<'_>, #[pyo3(from_py_with = real)] $oarg: $oty) -> PyResult<PyLabeledSeries> {
                     let values = py
                         .detach(|| self.inner.$omethod($oarg))
                         .map_err(analytics_to_py)?;
@@ -631,7 +646,12 @@ macro_rules! py_series_methods {
             $(
                 #[doc = pydoc!("finstack_quant.analytics._performance", concat!("Performance.", stringify!($tmethod)))]
                 #[pyo3(signature = ($ta, $tb))]
-                fn $tmethod(&self, py: Python<'_>, $ta: $taty, $tb: $tbty) -> PyResult<PyLabeledSeries> {
+                fn $tmethod(
+                    &self,
+                    py: Python<'_>,
+                    #[pyo3(from_py_with = $taconv)] $ta: $taty,
+                    #[pyo3(from_py_with = $tbconv)] $tb: $tbty,
+                ) -> PyResult<PyLabeledSeries> {
                     let values = py
                         .detach(|| self.inner.$tmethod($ta, $tb))
                         .map_err(analytics_to_py)?;
@@ -641,7 +661,12 @@ macro_rules! py_series_methods {
             $(
                 #[doc = pydoc!("finstack_quant.analytics._performance", concat!("Performance.", stringify!($pmethod)))]
                 #[pyo3(signature = ($pa, $pb = None))]
-                fn $pmethod(&self, py: Python<'_>, $pa: $paty, $pb: $pbty) -> PyResult<PyLabeledSeries> {
+                fn $pmethod(
+                    &self,
+                    py: Python<'_>,
+                    #[pyo3(from_py_with = real)] $pa: $paty,
+                    #[pyo3(from_py_with = integer)] $pb: $pbty,
+                ) -> PyResult<PyLabeledSeries> {
                     let values = py
                         .detach(|| self.inner.$pmethod($pa, $pb))
                         .map_err(analytics_to_py)?;
@@ -666,7 +691,7 @@ macro_rules! py_rolling_methods {
                     &self,
                     py: Python<'_>,
                     ticker_idx: &Bound<'_, PyAny>,
-                    window: usize,
+                    #[pyo3(from_py_with = integer)] window: usize,
                 ) -> PyResult<PyDatedSeries> {
                     let ticker_idx = self.resolve_ticker(ticker_idx)?;
                     let inner = py
@@ -682,8 +707,8 @@ macro_rules! py_rolling_methods {
                     &self,
                     py: Python<'_>,
                     ticker_idx: &Bound<'_, PyAny>,
-                    window: usize,
-                    $rarg: $rty,
+                    #[pyo3(from_py_with = integer)] window: usize,
+                    #[pyo3(from_py_with = real)] $rarg: $rty,
                 ) -> PyResult<PyDatedSeries> {
                     let ticker_idx = self.resolve_ticker(ticker_idx)?;
                     let inner = py
@@ -716,9 +741,11 @@ py_series_methods!(
         r_squared,
         batting_average,
     }
-    one {
+    one_bool {
         mean_return(annualize: bool),
         volatility(annualize: bool),
+    }
+    one {
         sharpe(risk_free_rate: f64),
         sortino(mar: f64),
         value_at_risk(confidence: f64),
@@ -734,8 +761,8 @@ py_series_methods!(
         burke_ratio(risk_free_rate: f64),
     }
     two {
-        modified_sharpe(risk_free_rate: f64, confidence: f64),
-        sterling_ratio(risk_free_rate: f64, n: usize),
+        modified_sharpe(risk_free_rate: f64 => real, confidence: f64 => real),
+        sterling_ratio(risk_free_rate: f64 => real, n: usize => integer),
     }
     two_opt {
         parametric_var(confidence: f64, horizon_periods: Option<u64> = None),
@@ -757,7 +784,11 @@ py_rolling_methods!(
 #[doc = pydoc!("finstack_quant.analytics._performance", "sharpe")]
 #[pyfunction]
 #[pyo3(signature = (returns, risk_free_rate, periods_per_year))]
-fn sharpe(returns: &Bound<'_, PyAny>, risk_free_rate: f64, periods_per_year: f64) -> PyResult<f64> {
+fn sharpe(
+    returns: &Bound<'_, PyAny>,
+    #[pyo3(from_py_with = real)] risk_free_rate: f64,
+    #[pyo3(from_py_with = real)] periods_per_year: f64,
+) -> PyResult<f64> {
     let returns = extract_f64_vec(returns, "returns")?;
     finstack_quant_analytics::sharpe(&returns, risk_free_rate, periods_per_year)
         .map_err(analytics_to_py)
@@ -766,7 +797,11 @@ fn sharpe(returns: &Bound<'_, PyAny>, risk_free_rate: f64, periods_per_year: f64
 #[doc = pydoc!("finstack_quant.analytics._performance", "sortino")]
 #[pyfunction]
 #[pyo3(signature = (returns, mar, periods_per_year))]
-fn sortino(returns: &Bound<'_, PyAny>, mar: f64, periods_per_year: f64) -> PyResult<f64> {
+fn sortino(
+    returns: &Bound<'_, PyAny>,
+    #[pyo3(from_py_with = real)] mar: f64,
+    #[pyo3(from_py_with = real)] periods_per_year: f64,
+) -> PyResult<f64> {
     let returns = extract_f64_vec(returns, "returns")?;
     finstack_quant_analytics::sortino(&returns, mar, periods_per_year).map_err(analytics_to_py)
 }
@@ -774,7 +809,10 @@ fn sortino(returns: &Bound<'_, PyAny>, mar: f64, periods_per_year: f64) -> PyRes
 #[doc = pydoc!("finstack_quant.analytics._performance", "volatility")]
 #[pyfunction]
 #[pyo3(signature = (returns, periods_per_year))]
-fn volatility(returns: &Bound<'_, PyAny>, periods_per_year: f64) -> PyResult<f64> {
+fn volatility(
+    returns: &Bound<'_, PyAny>,
+    #[pyo3(from_py_with = real)] periods_per_year: f64,
+) -> PyResult<f64> {
     let returns = extract_f64_vec(returns, "returns")?;
     finstack_quant_analytics::volatility(&returns, periods_per_year).map_err(analytics_to_py)
 }
@@ -793,9 +831,9 @@ fn multi_factor_greeks(
     py: Python<'_>,
     returns: &Bound<'_, PyAny>,
     factor_returns: &Bound<'_, PyAny>,
-    periods_per_year: f64,
+    #[pyo3(from_py_with = real)] periods_per_year: f64,
     return_kind: &str,
-    risk_free_rate: Option<f64>,
+    #[pyo3(from_py_with = optional_real)] risk_free_rate: Option<f64>,
 ) -> PyResult<PyMultiFactorResult> {
     let returns = extract_f64_vec(returns, "returns")?;
     let factor_returns = extract_factor_sequences(factor_returns)?;

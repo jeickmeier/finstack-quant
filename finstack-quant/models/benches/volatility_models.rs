@@ -44,76 +44,44 @@ fn linspace(lo: f64, hi: f64, n: usize) -> Vec<f64> {
         .collect()
 }
 
-/// Arbitrage-free Gatheral & Jacquier (2014) SSVI analytic test surface
-/// (`eta * (1 + |rho|) = 0.90 <= 2.0`).
-struct Ssvi {
-    sigma0: f64,
-    rho: f64,
-    eta: f64,
+// Offline 1.43 QuantLib Black, Bachelier and SABR quotes. The
+// Gatheral-Jacquier SSVI panels (sigma0=.20, rho=-.5, eta=.6) have
+// independent Dupire checkpoints from central differences (h=1e-4).
+#[derive(serde::Deserialize)]
+struct Volatility {
+    fwd: Vec<f64>,
+    implied: Vec<f64>,
+    flat: Vec<f64>,
+    small: Vec<f64>,
+    extracted: Vec<[f64; 3]>,
+    calibrated: Vec<[f64; 3]>,
+    sabr: std::collections::BTreeMap<String, Vec<f64>>,
+    svi: std::collections::BTreeMap<String, Vec<[f64; 2]>>,
+    black: Vec<(f64, f64, bool, f64)>,
+    bach: Vec<(f64, f64, bool, f64)>,
+    fx: Vec<f64>,
+    queries: Vec<(f64, f64, f64)>,
 }
 
-const SKEWED_SSVI: Ssvi = Ssvi {
-    sigma0: 0.20,
-    rho: -0.50,
-    eta: 0.60,
-};
-
-impl Ssvi {
-    fn total_variance(&self, k: f64, t: f64) -> (f64, f64, f64, f64) {
-        let theta = self.sigma0 * self.sigma0 * t;
-        let phi = self.eta / theta.sqrt();
-        let root = ((phi * k + self.rho).powi(2) + 1.0 - self.rho * self.rho).sqrt();
-        let w = 0.5 * theta * (1.0 + self.rho * phi * k + root);
-        let dw_dk = 0.5 * theta * phi * (self.rho + (phi * k + self.rho) / root);
-        let d2w_dk2 = 0.5 * theta * phi * phi * (1.0 - self.rho * self.rho) / root.powi(3);
-        let dw_dtheta = 0.5 * (1.0 + self.rho * phi * k + root)
-            - 0.25 * phi * k * (self.rho + (phi * k + self.rho) / root);
-        (w, self.sigma0 * self.sigma0 * dw_dtheta, dw_dk, d2w_dk2)
-    }
-
-    fn implied_vol(&self, k: f64, t: f64) -> f64 {
-        (self.total_variance(k, t).0 / t).sqrt()
-    }
-
-    fn local_vol(&self, k: f64, t: f64) -> f64 {
-        let (w, dw_dt, dw_dk, d2w_dk2) = self.total_variance(k, t);
-        let density = 1.0 - k / w * dw_dk
-            + 0.25 * (-0.25 - 1.0 / w + k * k / (w * w)) * dw_dk * dw_dk
-            + 0.5 * d2w_dk2;
-        (dw_dt / density).sqrt()
-    }
-
-    fn surface(&self, expiries: &[f64], strikes: &[f64], forwards: &[f64]) -> VolSurface {
-        let mut vols = Vec::with_capacity(expiries.len() * strikes.len());
-        for (&t, &forward) in expiries.iter().zip(forwards) {
-            for &strike in strikes {
-                vols.push(self.implied_vol((strike / forward).ln(), t));
-            }
-        }
-        VolSurface::from_grid(
-            "SSVI",
-            expiries,
-            strikes,
-            &vols,
-            VolGridOpts {
-                secondary_axis: VolSurfaceAxis::Strike,
-                quote_type: VolQuoteType::BlackLognormal,
-                interpolation_mode: VolInterpolationMode::Vol,
-            },
-            None,
-        )
-        .expect("arbitrage-free SSVI surface")
-    }
+fn reference() -> Volatility {
+    serde_json::from_str(include_str!("support/volatility.json"))
+        .expect("independent volatility grids")
 }
 
-fn ssvi_10x25_fixture() -> (Vec<f64>, Vec<f64>, Vec<f64>, VolSurface) {
-    let expiries = vec![0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 4.0, 5.0, 7.0];
-    let strikes = linspace(70.0, 130.0, 25);
-    let spot = 100.0_f64;
-    let carry = 0.03_f64;
-    let forwards: Vec<f64> = expiries.iter().map(|&t| spot * (carry * t).exp()).collect();
-    let surface = SKEWED_SSVI.surface(&expiries, &strikes, &forwards);
-    (expiries, strikes, forwards, surface)
+fn ssvi(expiries: &[f64], strikes: &[f64], vols: &[f64]) -> VolSurface {
+    VolSurface::from_grid(
+        "SSVI",
+        expiries,
+        strikes,
+        vols,
+        VolGridOpts {
+            secondary_axis: VolSurfaceAxis::Strike,
+            quote_type: VolQuoteType::BlackLognormal,
+            interpolation_mode: VolInterpolationMode::Vol,
+        },
+        None,
+    )
+    .expect("SSVI surface")
 }
 
 fn build_fx_delta_fixture() -> (FxDeltaVolSurface, Vec<f64>, Vec<f64>) {
@@ -142,10 +110,7 @@ fn build_fx_delta_fixture() -> (FxDeltaVolSurface, Vec<f64>, Vec<f64>) {
         },
     )
     .expect("valid FX delta vol surface");
-    let delivery_forwards: Vec<f64> = expiries
-        .iter()
-        .map(|&t| 1.10 * ((0.03_f64 - 0.01_f64) * t).exp())
-        .collect();
+    let delivery_forwards = reference().fx;
     (surface, expiries, delivery_forwards)
 }
 
@@ -167,13 +132,13 @@ fn bench_sabr_smile_eval(c: &mut Criterion) {
             assert!(vols.iter().all(|&v| v.is_finite() && v > 0.05 && v < 2.0));
             assert!(vols[0] > vols[n - 1], "negative SABR skew expected");
 
-            let f_beta = forward.powf(0.5);
-            let expected_atm = 0.035 / f_beta
-                * (1.0
-                    + expiry
-                        * (0.25 / 24.0 * 0.035_f64.powi(2) / (f_beta * f_beta)
-                            + 0.25 * (-0.25) * 0.5 * 0.40 * 0.035 / f_beta
-                            + (2.0 - 3.0 * 0.25_f64.powi(2)) / 24.0 * 0.40_f64.powi(2)));
+            let controls = reference();
+            let quotes = &controls.sabr[&n.to_string()];
+            assert_eq!(quotes.len(), n);
+            for (value, target) in vols.iter().zip(quotes) {
+                assert!((value - target).abs() < 1e-11);
+            }
+            let expected_atm = 0.178_575_195_312_500_02;
             let atm = smile.atm_vol().expect("SABR ATM vol");
             assert!(
                 (atm - expected_atm).abs() < 1e-13,
@@ -209,14 +174,10 @@ fn bench_sabr_calibration(c: &mut Criterion) {
             let expiry = 2.0_f64;
             let beta = 0.5_f64;
             let strikes = linspace(0.020, 0.065, n);
-            let market_vols = SabrSmile::new(
-                true_params.clone(),
-                forward,
-                expiry,
-                VolQuoteType::BlackLognormal,
-            )
-            .generate_smile(&strikes)
-            .expect("synthetic SABR smile");
+            let market_vols = reference()
+                .sabr
+                .remove(&n.to_string())
+                .expect("SABR quotes");
             let calibrator = SabrCalibrator::new();
 
             let out1 = calibrator
@@ -243,8 +204,10 @@ fn bench_sabr_calibration(c: &mut Criterion) {
             assert!(
                 out1.max_relative_quote_error.is_finite() && out1.max_relative_quote_error < 1e-4
             );
-            let rmse = (out1.quote_errors.iter().map(|e| e * e).sum::<f64>() / n as f64).sqrt();
-            assert!(rmse < 1e-5, "SABR calibration RMSE too large: {rmse:e}");
+            // Requiring every residual to meet the old RMS budget is
+            // stronger than checking a single aggregate statistic.
+            assert_eq!(out1.quote_errors.len(), n);
+            assert!(out1.quote_errors.iter().all(|e| e.abs() < 1e-5));
             assert!((out1.parameters.alpha - true_params.alpha).abs() < 5e-3);
             assert!((out1.parameters.nu - true_params.nu).abs() < 5e-3);
             assert!((out1.parameters.rho - true_params.rho).abs() < 5e-3);
@@ -285,19 +248,13 @@ fn bench_svi_calibration(c: &mut Criterion) {
     for &(label, n) in &[("11_strikes", 11_usize), ("25_strikes", 25_usize)] {
         group.throughput(Throughput::Elements(n as u64));
         group.bench_with_input(BenchmarkId::from_parameter(label), &n, |b, &n| {
-            let true_svi = SviParams::new(0.02, 0.15, -0.30, 0.02, 0.25).expect("valid SVI");
             let forward = 100.0_f64;
             let expiry = 1.0_f64;
             let strikes = linspace(70.0, 130.0, n);
-            let vols: Vec<f64> = strikes
-                .iter()
-                .map(|&k| {
-                    true_svi
-                        .implied_vol((k / forward).ln(), expiry)
-                        .expect("svi vol")
-                })
-                .collect();
-
+            // Offline raw SVI (a=.02,b=.15,rho=-.30,m=.02,sigma=.25).
+            let controls = reference();
+            let data = &controls.svi[&n.to_string()];
+            let vols: Vec<_> = data.iter().map(|row| row[1]).collect();
             let fit1 =
                 calibrate_svi(&strikes, &vols, forward, expiry, 1e-3).expect("SVI calibration");
             let fit2 = calibrate_svi(&strikes, &vols, forward, expiry, 1e-3)
@@ -305,13 +262,11 @@ fn bench_svi_calibration(c: &mut Criterion) {
             fit1.validate().expect("valid calibrated SVI");
             assert!((0..=200).all(|i| fit1.durrleman_g(-1.5 + 0.015 * f64::from(i)) >= -1e-10));
             assert!(fit1.durrleman_g(0.0) > 0.0);
-            for (&k, &target) in strikes.iter().zip(&vols) {
-                let got = fit1
-                    .implied_vol((k / forward).ln(), expiry)
-                    .expect("fitted vol");
+            for &[k, target] in data {
+                let got = fit1.implied_vol(k, expiry).expect("fitted vol");
                 assert!(
                     (got - target).abs() < 1e-5,
-                    "SVI fit error at K={k}: {got} vs {target}"
+                    "SVI fit error at log-moneyness {k}: {got} vs {target}"
                 );
             }
             assert_eq!(fit1.a().to_bits(), fit2.a().to_bits());
@@ -346,37 +301,8 @@ fn bench_implied_vol_batch(c: &mut Criterion) {
     group.bench_function("black_64", |b| {
         let forward = 100.0_f64;
         let t = 1.0_f64;
-        let strikes = linspace(70.0, 130.0, 64);
-        let inputs: Vec<(f64, f64, bool, f64)> = strikes
-            .into_iter()
-            .enumerate()
-            .map(|(i, k)| {
-                let m = k / forward - 1.0;
-                let sigma = 0.18 + 0.25 * m * m - 0.08 * m;
-                let is_call = i % 2 == 0;
-                let price = if is_call {
-                    black76_price(
-                        forward,
-                        k,
-                        sigma,
-                        t,
-                        finstack_quant_models::types::OptionType::Call,
-                    )
-                    .expect("valid option inputs")
-                } else {
-                    black76_price(
-                        forward,
-                        k,
-                        sigma,
-                        t,
-                        finstack_quant_models::types::OptionType::Put,
-                    )
-                    .expect("valid option inputs")
-                };
-                (price, k, is_call, sigma)
-            })
-            .collect();
-
+        let inputs = reference().black;
+        assert_eq!(inputs.len(), 64);
         let solve_batch = |items: &[(f64, f64, bool, f64)]| -> Vec<f64> {
             items
                 .iter()
@@ -433,36 +359,8 @@ fn bench_implied_vol_batch(c: &mut Criterion) {
     group.bench_function("bachelier_64", |b| {
         let forward = 0.025_f64;
         let t = 2.0_f64;
-        let strikes = linspace(-0.01, 0.06, 64);
-        let inputs: Vec<(f64, f64, bool, f64)> = strikes
-            .into_iter()
-            .enumerate()
-            .map(|(i, k)| {
-                let sigma_n = 0.006 + 0.002 * ((i % 5) as f64 / 4.0);
-                let is_call = i % 2 == 0;
-                let price = if is_call {
-                    bachelier_price(
-                        forward,
-                        k,
-                        sigma_n,
-                        t,
-                        finstack_quant_models::types::OptionType::Call,
-                    )
-                    .expect("valid option inputs")
-                } else {
-                    bachelier_price(
-                        forward,
-                        k,
-                        sigma_n,
-                        t,
-                        finstack_quant_models::types::OptionType::Put,
-                    )
-                    .expect("valid option inputs")
-                };
-                (price, k, is_call, sigma_n)
-            })
-            .collect();
-
+        let inputs = reference().bach;
+        assert_eq!(inputs.len(), 64);
         let solve_batch = |items: &[(f64, f64, bool, f64)]| -> Vec<f64> {
             items
                 .iter()
@@ -524,7 +422,11 @@ fn bench_local_vol_extract(c: &mut Criterion) {
     group.throughput(Throughput::Elements(250));
 
     group.bench_function("10x25", |b| {
-        let (expiries, strikes, forwards, surface) = ssvi_10x25_fixture();
+        let controls = reference();
+        let expiries = [0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 4.0, 5.0, 7.0];
+        let strikes = linspace(70.0, 130.0, 25);
+        let forwards = controls.fwd;
+        let surface = ssvi(&expiries, &strikes, &controls.implied);
 
         let lv1 = LocalVolSurface::from_implied_vol(
             &surface,
@@ -541,17 +443,12 @@ fn bench_local_vol_extract(c: &mut Criterion) {
         assert_eq!(lv1.grid_shape(), (10, 25));
         assert_eq!(lv1.kind(), LocalVolGridKind::Pointwise);
         assert!(lv1.local_vols().iter().all(|&v| v.is_finite() && v > 0.0));
-        for ei in 1..9 {
-            let t = expiries[ei];
-            let f = forwards[ei];
-            for &k in &strikes[2..23] {
-                let expected = SKEWED_SSVI.local_vol((k / f).ln(), t);
-                let got = lv1.value(t, k);
-                assert!(
-                    (got - expected).abs() < 5e-3,
-                    "Dupire local vol mismatch at (t={t}, K={k}): {got} vs {expected}"
-                );
-            }
+        assert_eq!(controls.extracted.len(), 168);
+        for [t, k, expected] in controls.extracted {
+            assert!(
+                (lv1.value(t, k) - expected).abs() < 5e-3,
+                "Dupire at t={t}, K={k}"
+            );
         }
         assert!(lv1.value(1.0, 85.0) > lv1.value(1.0, 115.0));
         assert!(
@@ -585,12 +482,10 @@ fn bench_local_vol_calibration(c: &mut Criterion) {
         let expiries = [0.5_f64, 1.0_f64];
         let strikes = [85.0_f64, 92.5, 100.0, 107.5, 115.0];
         let spot = 100.0_f64;
-        let rate = 0.05_f64;
-        let div = 0.02_f64;
-        let carry = rate - div;
-        let forwards: Vec<f64> = expiries.iter().map(|&t| spot * (carry * t).exp()).collect();
-        let dfs: Vec<f64> = expiries.iter().map(|&t| (-rate * t).exp()).collect();
-        let surface = SKEWED_SSVI.surface(&expiries, &strikes, &forwards);
+        let controls = reference();
+        let forwards = [101.511_306_461_571_89, 103.045_453_395_351_7];
+        let dfs = [0.975_309_912_028_332_6, 0.951_229_424_500_714];
+        let surface = ssvi(&expiries, &strikes, &controls.small);
         let premium_tol = 0.03_f64;
 
         let lv1 = LocalVolSurface::calibrate(&surface, spot, &forwards, &dfs, premium_tol)
@@ -605,16 +500,12 @@ fn bench_local_vol_calibration(c: &mut Criterion) {
                 .all(|&v| v.is_finite() && v > 0.05 && v < 1.0)
         );
         assert!(lv1.value(0.25, 92.5) > lv1.value(0.25, 107.5));
-        for &t_mid in &[0.25_f64, 0.75_f64] {
-            let f_mid = spot * (carry * t_mid).exp();
-            for &k in &strikes[1..4] {
-                let expected = SKEWED_SSVI.local_vol((k / f_mid).ln(), t_mid);
-                let got = lv1.value(t_mid, k);
-                assert!(
-                    (got - expected).abs() < 0.03,
-                    "calibrated local vol mismatch at (t={t_mid}, K={k}): {got} vs {expected}"
-                );
-            }
+        assert_eq!(controls.calibrated.len(), 6);
+        for [t, k, expected] in controls.calibrated {
+            assert!(
+                (lv1.value(t, k) - expected).abs() < 0.03,
+                "calibrated local vol at t={t}, K={k}"
+            );
         }
         assert!(
             lv1.local_vols()
@@ -691,7 +582,7 @@ fn bench_vol_surface_arbitrage(c: &mut Criterion) {
         let expiries = vec![0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 4.0, 5.0, 7.0];
         let strikes = linspace(70.0, 130.0, 25);
         let forwards = vec![100.0_f64; expiries.len()];
-        let surface = SKEWED_SSVI.surface(&expiries, &strikes, &forwards);
+        let surface = ssvi(&expiries, &strikes, &reference().flat);
         let config = ArbitrageCheckConfig {
             price_abs_tol: Some(1e-8),
             total_variance_abs_tol: Some(1e-10),
@@ -767,6 +658,22 @@ fn bench_fx_delta_surface(c: &mut Criterion) {
             delta_to_strike(false, 0.10, fwd_1y, pillar_vols[3], t_1y).expect("10D put strike");
         let k_10c =
             delta_to_strike(true, 0.10, fwd_1y, pillar_vols[4], t_1y).expect("10D call strike");
+        // One-year RR/BF quotes and forward-delta inversion using Python NormalDist.
+        assert_eq!(pillar_vols.len(), 5);
+        for (raw, tgt) in pillar_vols
+            .iter()
+            .zip([0.1, 0.0973, 0.1083, 0.0951, 0.1161])
+        {
+            assert!((raw - tgt).abs() < 1e-12);
+        }
+        for (raw, tgt) in [
+            (k_25p, 1.055_923_745_641_76),
+            (k_25c, 1.214_365_678_008_735_5),
+            (k_10p, 0.997_958_717_178_39),
+            (k_10c, 1.311_062_558_194_370_7),
+        ] {
+            assert!((raw - tgt).abs() < 1e-9);
+        }
         assert!(
             (get_surface_vol_clamped(&mat1, t_1y, k_25p).expect("valid volatility lookup")
                 - pillar_vols[1])
@@ -819,15 +726,7 @@ fn bench_fx_delta_surface(c: &mut Criterion) {
     group.throughput(Throughput::Elements(64));
     group.bench_function("eval_batch_64", |b| {
         let (delta_surface, expiries, delivery_forwards) = build_fx_delta_fixture();
-        let queries: Vec<(f64, f64, f64)> = (0..64)
-            .map(|i| {
-                let t = 0.15 + 6.35 * (i % 8) as f64 / 7.0;
-                let f = 1.10 * ((0.03_f64 - 0.01_f64) * t).exp();
-                let k = 0.95 + 0.35 * (i / 8) as f64 / 7.0;
-                (t, k, f)
-            })
-            .collect();
-
+        let queries = reference().queries;
         let eval_batch = |qs: &[(f64, f64, f64)]| -> Vec<f64> {
             qs.iter()
                 .map(|&(t, k, f)| get_fx_delta_vol(&delta_surface, t, k, f).expect("FX delta vol"))
@@ -851,6 +750,22 @@ fn bench_fx_delta_surface(c: &mut Criterion) {
             delta_to_strike(false, 0.10, fwd_1y, pillar_vols[3], t_1y).expect("10D put strike");
         let k_10c =
             delta_to_strike(true, 0.10, fwd_1y, pillar_vols[4], t_1y).expect("10D call strike");
+        // One-year RR/BF quotes and forward-delta inversion using Python NormalDist.
+        assert_eq!(pillar_vols.len(), 5);
+        for (raw, tgt) in pillar_vols
+            .iter()
+            .zip([0.1, 0.0973, 0.1083, 0.0951, 0.1161])
+        {
+            assert!((raw - tgt).abs() < 1e-12);
+        }
+        for (raw, tgt) in [
+            (k_25p, 1.055_923_745_641_76),
+            (k_25c, 1.214_365_678_008_735_5),
+            (k_10p, 0.997_958_717_178_39),
+            (k_10c, 1.311_062_558_194_370_7),
+        ] {
+            assert!((raw - tgt).abs() < 1e-9);
+        }
         assert!(
             (get_fx_delta_vol(&delta_surface, t_1y, k_25p, fwd_1y).expect("25D put vol")
                 - pillar_vols[1])
@@ -897,7 +812,7 @@ fn bench_variance_replication(c: &mut Criterion) {
             let r = 0.03_f64;
             let q = 0.0_f64;
             let t = 1.0_f64;
-            let forward = spot * (r * t).exp();
+            let forward = 103.045_453_395_351_7;
             let strikes = linspace(40.0, 220.0, n);
             let svi = SviParams::new(0.02, 0.15, -0.30, 0.02, 0.25).expect("valid SVI");
             let bs_fn = |k: f64, v: f64, opt: OptionType| {
@@ -921,12 +836,22 @@ fn bench_variance_replication(c: &mut Criterion) {
                 "flat variance replication mismatch: {flat_var} vs 0.04"
             );
 
-            let svi_vol = |expiry: f64, k: f64| svi.implied_vol((k / forward).ln(), expiry);
+            let svi_vol = |expiry: f64, k: f64| {
+                let moneyness = finstack_quant_core::math::stable_positive_log_ratio(k, forward)?;
+                svi.implied_vol(moneyness, expiry)
+            };
             let var1 = carr_madan_forward_variance(&strikes, forward, r, t, svi_vol, bs_fn)
                 .expect("SVI Carr-Madan variance");
             let var2 = carr_madan_forward_variance(&strikes, forward, r, t, svi_vol, bs_fn)
                 .expect("SVI Carr-Madan repeat");
-            assert!(var1.is_finite() && var1 > svi.total_variance(0.0) * 0.5);
+            // QuantLib Black OTM premiums, NumPy trapezoid with
+            // 64-panel flat-vol wings and exact log-contract anchor.
+            let target = match n {
+                64 => 0.082_707_506_245_224_27,
+                256 => 0.082_592_850_177_498_26,
+                _ => unreachable!("variance grid"),
+            };
+            assert!((var1 - target).abs() < 1e-10);
             assert_eq!(var1.to_bits(), var2.to_bits());
 
             b.iter(|| {

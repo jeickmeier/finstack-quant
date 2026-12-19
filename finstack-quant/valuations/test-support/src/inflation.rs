@@ -1,5 +1,7 @@
 //! Shared test fixtures and helpers for inflation swap tests.
 
+use std::num::NonZeroU32;
+
 use crate::test_helpers::flat_discount_curve_with_day_count;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DateExt, DayCount};
@@ -8,6 +10,7 @@ use finstack_quant_core::market_data::scalars::{
     InflationExpectedRelease, InflationIndex, InflationObservation,
 };
 use finstack_quant_core::market_data::term_structures::InflationCurve;
+use finstack_quant_core::math::Compounding;
 use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
 use finstack_quant_core::money::Money;
 
@@ -17,25 +20,29 @@ use finstack_quant_core::money::Money;
 ///
 /// * `id` - Curve identifier the market context is keyed by.
 /// * `base` - Curve base date; knot times (1, 5, 10, 30 years) are measured from it.
-/// * `base_cpi` - Finite positive CPI index level at `base`, without clamping.
+/// * `base_cpi` - Positive index level at `base`.
 /// * `annual_inflation_rate` - Annually compounded CPI growth rate, as a decimal, applied to every knot.
 ///
 /// # Errors
 ///
-/// Returns the curve builder's validation error when the knots are rejected.
+/// Returns an error if `base_cpi` or `annual_inflation_rate` is invalid or the curve knots fail validation.
 pub fn flat_inflation_curve(
     id: &str,
     base: Date,
     base_cpi: f64,
     annual_inflation_rate: f64,
 ) -> finstack_quant_core::Result<InflationCurve> {
-    let knots = vec![
-        (0.0, base_cpi),
-        (1.0, base_cpi * (1.0 + annual_inflation_rate)),
-        (5.0, base_cpi * (1.0 + annual_inflation_rate).powf(5.0)),
-        (10.0, base_cpi * (1.0 + annual_inflation_rate).powf(10.0)),
-        (30.0, base_cpi * (1.0 + annual_inflation_rate).powf(30.0)),
-    ];
+    if !base_cpi.is_finite() || base_cpi <= 0.0 {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "base_cpi must be finite and strictly positive, got {base_cpi}"
+        )));
+    }
+    let annual = Compounding::Periodic(NonZeroU32::MIN);
+    let mut knots = Vec::with_capacity(5);
+    for t in [0.0, 1.0, 5.0, 10.0, 30.0] {
+        let df = annual.df_from_rate(annual_inflation_rate, t)?;
+        knots.push((t, base_cpi / df));
+    }
 
     InflationCurve::builder(id)
         .base_date(base)
@@ -52,18 +59,17 @@ pub fn flat_inflation_curve(
 ///
 /// * `id` - Curve identifier the market context is keyed by.
 /// * `base` - Curve base date.
-/// * `base_cpi` - CPI index level at `base` that the sloped term structure grows from.
-pub fn realistic_inflation_curve(id: &str, base: Date, base_cpi: f64) -> InflationCurve {
-    // Realistic forward inflation: front-end 2.5%, mid 2.0%, long 1.8%
-    let knots = vec![
-        (0.0, base_cpi),
-        (0.25, base_cpi * 1.00625), // 2.5% for Q1
-        (0.5, base_cpi * 1.0125),   // 2.5% annualized
-        (1.0, base_cpi * 1.025),    // 2.5% at 1Y
-        (2.0, base_cpi * 1.047),    // ~2.3% avg to 2Y
-        (5.0, base_cpi * 1.105),    // ~2.0% avg to 5Y
-        (10.0, base_cpi * 1.197),   // ~1.85% avg to 10Y
-        (30.0, base_cpi * 1.703),   // ~1.8% avg to 30Y
+pub fn realistic_inflation_curve(id: &str, base: Date) -> InflationCurve {
+    // CPI 300. Front-end 2.5%, mid 2.0%, long 1.8% annual inflation.
+    let knots = [
+        (0.0, 300.0),
+        (0.25, 301.875),
+        (0.5, 303.75),
+        (1.0, 307.5),
+        (2.0, 314.1),
+        (5.0, 331.5),
+        (10.0, 359.1),
+        (30.0, 510.9),
     ];
     InflationCurve::builder(id)
         .base_date(base)
@@ -82,24 +88,28 @@ pub fn realistic_inflation_curve(id: &str, base: Date, base_cpi: f64) -> Inflati
 /// * `id` - Index identifier the market context is keyed by.
 /// * `base` - Explicit knowledge cutoff. This synthetic fixture releases each
 ///   monthly print on its first day and declares that schedule for thirty years.
-/// * `base_cpi` - CPI level at `base`.
+/// * `base_cpi` - Positive CPI level at `base`; 24 prior monthly observations are
+///   generated backward at 0.2% per month via `Compounding::MONTHLY`.
 /// * `ccy` - Currency the index is quoted in.
 pub fn simple_index(id: &str, base: Date, base_cpi: f64, ccy: Currency) -> InflationIndex {
-    // Provide two years of monthly history so lagged seasoned swaps can use
-    // realized fixings rather than falling back to projected curve values.
-    let monthly_growth = 1.002_f64;
-    let observations = (0..=24)
+    assert!(
+        base_cpi.is_finite() && base_cpi > 0.0,
+        "base_cpi must be finite and positive, got {base_cpi}"
+    );
+    let observations = (0_u32..=24)
         .rev()
         .map(|months_back| {
             let date = base
                 .replace_day(1)
                 .expect("valid monthly anchor")
-                .add_months(-months_back)
+                .add_months(-i32::try_from(months_back).expect("monthly offset"))
                 .expect("valid date shift");
-            let value = base_cpi / monthly_growth.powf(months_back as f64);
+            let factor = Compounding::MONTHLY
+                .df_from_rate(0.024, f64::from(months_back) / 12.0)
+                .expect("valid monthly growth factor");
             InflationObservation {
                 reference_month: date,
-                value,
+                value: base_cpi * factor,
                 available_on: date,
             }
         })
@@ -134,13 +144,8 @@ pub fn simple_index(id: &str, base: Date, base_cpi: f64, ccy: Currency) -> Infla
 pub fn standard_market(as_of: Date, inflation_rate: f64, discount_rate: f64) -> MarketContext {
     let disc =
         flat_discount_curve_with_day_count(discount_rate, as_of, "USD-OIS", DayCount::Act365F);
-    let infl_curve =
-        flat_inflation_curve("US-CPI-U", as_of, 300.0, inflation_rate).unwrap_or_else(|_| {
-            panic!(
-                "Failed to build inflation curve with rate {}",
-                inflation_rate
-            )
-        });
+    let infl_curve = flat_inflation_curve("US-CPI-U", as_of, 300.0, inflation_rate)
+        .expect("valid CPI curve fixture");
     let index = simple_index("US-CPI-U", as_of, 300.0, Currency::USD);
 
     MarketContext::new()
@@ -158,7 +163,7 @@ pub fn standard_market(as_of: Date, inflation_rate: f64, discount_rate: f64) -> 
 /// * `as_of` - Valuation date and base date of every curve in the context.
 pub fn realistic_market(as_of: Date) -> MarketContext {
     let disc = flat_discount_curve_with_day_count(0.045, as_of, "USD-OIS", DayCount::Act365F); // 4.5% nominal rate
-    let infl_curve = realistic_inflation_curve("US-CPI-U", as_of, 300.0);
+    let infl_curve = realistic_inflation_curve("US-CPI-U", as_of);
     let index = simple_index("US-CPI-U", as_of, 300.0, Currency::USD);
 
     MarketContext::new()

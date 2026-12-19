@@ -94,20 +94,6 @@ impl Instrument for SpotVolTestInstrument {
     fn base_value(&self, _market: &MarketContext, _as_of: Date) -> Result<Money> {
         Ok(self.value)
     }
-
-    fn price_with_metrics(
-        &self,
-        market: &MarketContext,
-        as_of: Date,
-        _metrics: &[MetricId],
-        _options: finstack_quant_valuations::instruments::PricingOptions,
-    ) -> std::result::Result<ValuationResult, finstack_quant_valuations::pricer::PricingError> {
-        Ok(ValuationResult::stamped(
-            self.id(),
-            as_of,
-            self.value(market, as_of)?,
-        ))
-    }
 }
 
 #[test]
@@ -495,24 +481,7 @@ fn test_metrics_based_carry_decomposition_populates_detail_fields() {
     );
     assert_eq!(detail.funding_cost.expect("funding cost").amount(), 0.0);
 
-    // Partition check: populated sub-lines should sum to total.
-    let comp = detail
-        .coupon_income
-        .as_ref()
-        .map(|l| l.total.amount())
-        .unwrap_or(0.0)
-        + detail.pull_to_par.map(|m| m.amount()).unwrap_or(0.0)
-        + detail
-            .roll_down
-            .as_ref()
-            .map(|l| l.total.amount())
-            .unwrap_or(0.0)
-        - detail.funding_cost.map(|m| m.amount()).unwrap_or(0.0);
-    assert!(
-        (comp - detail.total.amount()).abs() < 1e-6,
-        "carry lines should partition total: {comp} vs {}",
-        detail.total.amount()
-    );
+    assert_eq!(detail.total.amount(), -4.5);
 }
 
 #[test]
@@ -626,7 +595,13 @@ fn inflation_attribution_uses_only_declared_market_dependencies() {
     )
     .expect("inflation attribution");
 
-    assert!((attribution.inflation_curves_pnl.amount() - 100.0 * expected_shift).abs() < 1e-9);
+    // Effective annual CPI growth at eight in-grid tenors and one
+    // 30-year flat-CPI tail, averaged in bp. USD 100 per bp.
+    assert!(
+        (expected_shift - 0.9420816001454786).abs() < 1e-9,
+        "{expected_shift}"
+    );
+    assert!((attribution.inflation_curves_pnl.amount() - 94.20816001454786).abs() < 1e-7);
 }
 
 #[test]
@@ -781,9 +756,9 @@ fn credit_nonstandard_buckets_all_contribute_to_public_attribution() {
     let base = date!(2025 - 01 - 15);
     // The USD CDS recipe uses ACT/360. Set exact tenor coordinates on
     // that clock so this fixture exercises the nonstandard integer buckets.
-    let p1 = base + time::Duration::days(360);
-    let p4 = base + time::Duration::days(4 * 360);
-    let p9 = base + time::Duration::days(9 * 360);
+    let p1 = date!(2026 - 01 - 10);
+    let p4 = date!(2028 - 12 - 25);
+    let p9 = date!(2033 - 11 - 29);
     let instrument: Arc<dyn Instrument> = Arc::new(CreditCurvesTestInstrument::new(
         "NONSTANDARD-CREDIT",
         Money::from((100_000_i64, Currency::USD)),
@@ -794,7 +769,7 @@ fn credit_nonstandard_buckets_all_contribute_to_public_attribution() {
     let discount = DiscountCurve::builder("D")
         .base_date(base)
         .day_count(DayCount::Act365F)
-        .knots([(0.0, 1.0), (10.0, (-0.3_f64).exp())])
+        .knots([(0.0, 1.0), (10.0, 0.7408182206817179)])
         .interp(InterpStyle::LogLinear)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
@@ -817,7 +792,6 @@ fn credit_nonstandard_buckets_all_contribute_to_public_attribution() {
             market.insert(exact_credit_recipe_curve_for_id(
                 "HZ",
                 base,
-                0.025,
                 &[
                     (p1, "CDS-1Y", 110.0),
                     (p4, "CDS-4Y", 110.0),
@@ -826,21 +800,8 @@ fn credit_nonstandard_buckets_all_contribute_to_public_attribution() {
             ))
         })
         .expect("insert market curves");
-    let par = |market: &MarketContext| {
-        finstack_quant_calibration::recalibration::hazard_pillar_par_spreads(
-            &opening_curve,
-            market,
-            base,
-        )
-        .expect("par spreads")
-    };
-    let moves: Vec<f64> = par(&closing)
-        .into_iter()
-        .zip(par(&opening))
-        .map(|(closing, opening)| closing.unwrap() - opening.unwrap())
-        .collect();
-    assert!(moves.iter().all(|movement| *movement > 0.0), "{moves:?}");
-    let explained = -moves[0] - 40.0 * moves[1] - 90.0 * moves[2];
+    // The calibration inputs move +10 bp on the 1y, 4y and 9y contracts.
+    // USD CS01 -1, -40 and -90 give -1,310 before the unexplained component.
     // A curve built directly from intensities has no par spreads to measure.
     let intensity_only = HazardCurve::builder("HZ-DIRECT")
         .base_date(base)
@@ -887,7 +848,7 @@ fn credit_nonstandard_buckets_all_contribute_to_public_attribution() {
     let val_t1 = ValuationResult::stamped(
         instrument.id(),
         base,
-        Money::new(100_000.0 + explained, Currency::USD).expect("closing value"),
+        Money::new(98_700.0, Currency::USD).expect("closing value"),
     );
     let result = attribute_pnl_metrics_based(
         &instrument,
@@ -899,8 +860,12 @@ fn credit_nonstandard_buckets_all_contribute_to_public_attribution() {
         base,
     )
     .expect("all three supplied credit coordinates are measurable");
-    assert!((result.credit_curves_pnl.amount() - explained).abs() < 1e-8);
-    assert!(result.residual.amount().abs() < 1e-6);
+    assert!(
+        (result.credit_curves_pnl.amount() + 1_310.0).abs() < 1e-4,
+        "{}",
+        result.credit_curves_pnl
+    );
+    assert!((result.residual.amount() - 10.0).abs() < 1e-4);
     assert!(!result.result_invalid);
 }
 
@@ -908,83 +873,48 @@ fn exact_credit_recipe_curve(
     base: Date,
     quotes: &[(Date, &str, f64)],
 ) -> finstack_quant_core::market_data::term_structures::HazardCurve {
-    exact_credit_recipe_curve_for_id("HZ", base, 0.02, quotes)
+    exact_credit_recipe_curve_for_id("HZ", base, quotes)
 }
 
 fn exact_credit_recipe_curve_for_id(
     curve_id: &str,
     base: Date,
-    hazard_rate: f64,
     quotes: &[(Date, &str, f64)],
 ) -> finstack_quant_core::market_data::term_structures::HazardCurve {
-    use finstack_quant_calibration::CalibrationMethod;
-    use finstack_quant_calibration::api::schema::HazardCurveParams;
     use finstack_quant_calibration::quotes::{CdsQuote, Pillar, QuoteId};
-    use finstack_quant_core::dates::DayCountContext;
-    use finstack_quant_core::market_data::term_structures::{
-        HazardCalibrationInput, HazardCalibrationRecipe, HazardCurve, Seniority,
-    };
-    use finstack_quant_core::types::CurveId;
     use finstack_quant_valuations::market::conventions::ids::{CdsConventionKey, CdsDocClause};
     let convention = CdsConventionKey {
         currency: Currency::USD,
         doc_clause: CdsDocClause::IsdaNa,
     };
-    let day_count =
-        finstack_quant_valuations::market::conventions::ConventionRegistry::try_global()
-            .expect("convention registry")
-            .resolve_cds(&convention)
-            .expect("USD ISDA-NA conventions")
-            .day_count;
-    let inputs: Vec<_> = quotes
+    let quotes = quotes
         .iter()
-        .map(|(date, id, spread)| {
-            let quote = CdsQuote::CdsParSpread {
-                id: QuoteId::new(*id),
-                entity: "ENTITY".into(),
-                convention: convention.clone(),
-                pillar: Pillar::Date(*date),
-                spread_bp: *spread,
-                recovery_rate: 0.4,
-            };
-            HazardCalibrationInput {
-                quote: serde_json::to_value(quote).expect("quote serialization"),
-                pillar_date: *date,
-                pillar_time: day_count
-                    .year_fraction(base, *date, DayCountContext::default())
-                    .expect("pillar time"),
-            }
+        .map(|&(date, id, spread_bp)| CdsQuote::CdsParSpread {
+            id: QuoteId::new(id),
+            entity: "ENTITY".into(),
+            convention: convention.clone(),
+            pillar: Pillar::Date(date),
+            spread_bp,
+            recovery_rate: 0.4,
         })
         .collect();
-    let params = HazardCurveParams {
-        curve_id: CurveId::new(curve_id),
-        entity: "ENTITY".into(),
-        seniority: Seniority::Senior,
-        currency: Currency::USD,
-        base_date: base,
-        discount_curve_id: CurveId::new("D"),
-        recovery_rate: 0.4,
-        notional: 1.0,
-        method: CalibrationMethod::Bootstrap,
-        doc_clause: Some("isda_na".into()),
-        cds_valuation_convention: None,
-    };
-    let recipe = HazardCalibrationRecipe::new(
-        serde_json::to_value(params).expect("parameters"),
-        inputs.clone(),
-        inputs.clone(),
-        serde_json::to_value(finstack_quant_calibration::CalibrationConfig::default())
-            .expect("policy"),
+    let discount = DiscountCurve::flat(
+        "D",
+        base,
+        0.03,
+        finstack_quant_core::dates::DayCount::Act365F,
     )
-    .expect("complete replay contract");
-    HazardCurve::builder(curve_id)
-        .base_date(base)
-        .day_count(day_count)
-        .recovery_rate(0.4)
-        .knots(inputs.iter().map(|input| (input.pillar_time, hazard_rate)))
-        .hazard_calibration(recipe)
-        .build()
-        .expect("recipe fixture")
+    .unwrap();
+    crate::test_utils::calibrate_quotes(
+        &discount,
+        base,
+        curve_id.into(),
+        "ENTITY",
+        0.4,
+        convention,
+        quotes,
+    )
+    .unwrap()
 }
 
 #[test]
@@ -996,7 +926,7 @@ fn credit_duplicate_display_labels_match_exact_quote_id_and_pillar() {
     let first = date!(2026 - 03 - 20);
     let second = date!(2026 - 03 - 23);
     let source =
-        exact_credit_recipe_curve(base, &[(first, "FIRST", 100.0), (second, "SECOND", 200.0)]);
+        exact_credit_recipe_curve(base, &[(first, "FIRST", 100.0), (second, "SECOND", 100.2)]);
     let provider = CachedRecalibrationProvider::default();
     let coordinates = provider
         .hazard_spread_risk_buckets(&source)
@@ -1019,7 +949,7 @@ fn credit_duplicate_display_labels_match_exact_quote_id_and_pillar() {
     let discount = DiscountCurve::builder("D")
         .base_date(base)
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .knots([(0.0, 1.0), (10.0, (-0.3_f64).exp())])
+        .knots([(0.0, 1.0), (10.0, 0.7408182206817179)])
         .interp(InterpStyle::LogLinear)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
@@ -1036,8 +966,7 @@ fn credit_duplicate_display_labels_match_exact_quote_id_and_pillar() {
             market.insert(exact_credit_recipe_curve_for_id(
                 "HZ",
                 base,
-                0.025,
-                &[(first, "OTHER", 1.0), (second, "IDS", 2.0)],
+                &[(first, "OTHER", 110.0), (second, "IDS", 110.7)],
             ))
         })
         .expect("insert market curves");
@@ -1058,41 +987,15 @@ fn credit_duplicate_display_labels_match_exact_quote_id_and_pillar() {
             .collect::<Vec<_>>(),
         [Some(0), Some(1)]
     );
-    let par = |market: &MarketContext| {
-        finstack_quant_calibration::recalibration::hazard_pillar_par_spreads(&source, market, base)
-            .expect("par spreads")
-    };
-    let expected: Vec<f64> = par(&closing)
-        .into_iter()
-        .zip(par(&opening))
-        .map(|(closing, opening)| closing.unwrap() - opening.unwrap())
-        .collect();
-    assert_eq!(
-        result
-            .iter()
-            .map(|bucket| bucket.move_bp)
-            .collect::<Vec<_>>(),
-        expected
-    );
-    assert!(
-        expected.iter().all(|movement| *movement > 0.0),
-        "{expected:?}"
-    );
-    assert_eq!(
-        result
-            .iter()
-            .map(|bucket| bucket.tenor_years)
-            .collect::<Vec<_>>(),
-        coordinates
-            .iter()
-            .map(|bucket| bucket.pillar_time)
-            .collect::<Vec<_>>()
-    );
-    let explained: f64 = result
-        .iter()
-        .map(|bucket| bucket.sensitivity * bucket.move_bp)
-        .sum();
-
+    // ACT/360 coordinates, 429 and 432 days. The quote IDs differ
+    // between dates while the contractual maturities remain identical.
+    for (bucket, years, bp) in [
+        (&result[0], 1.1916666666666667, 10.0),
+        (&result[1], 1.2, 10.5),
+    ] {
+        assert!((bucket.tenor_years - years).abs() < 1e-12);
+        assert!((bucket.move_bp - bp).abs() < 1e-6, "{}", bucket.move_bp);
+    }
     let instrument: Arc<dyn Instrument> = Arc::new(CreditCurvesTestInstrument::new(
         "EXACT-CREDIT",
         Money::from((100_000_i64, Currency::USD)),
@@ -1107,7 +1010,7 @@ fn credit_duplicate_display_labels_match_exact_quote_id_and_pillar() {
     let valuation_t1 = ValuationResult::stamped(
         instrument.id(),
         base,
-        Money::new(100_000.0 + explained, Currency::USD).expect("closing value"),
+        Money::new(99_575.0, Currency::USD).expect("closing value"),
     );
     let attribution = attribute_pnl_metrics_based(
         &instrument,
@@ -1119,8 +1022,8 @@ fn credit_duplicate_display_labels_match_exact_quote_id_and_pillar() {
         base,
     )
     .expect("exact quote-space risks reach public attribution");
-    assert!((attribution.credit_curves_pnl.amount() - explained).abs() < 1e-8);
-    assert!(attribution.residual.amount().abs() < 1e-6);
+    assert!((attribution.credit_curves_pnl.amount() + 430.0).abs() < 1e-4);
+    assert!((attribution.residual.amount() - 5.0).abs() < 1e-4);
     assert!(!attribution.result_invalid);
 
     let mut incomplete = measures.clone();
@@ -1335,7 +1238,7 @@ fn hw1f_cap_surface_shock_does_not_affect_explicit_parameter_pricing() {
     let discount = DiscountCurve::builder("USD-OIS")
         .base_date(as_of_t0)
         .day_count(DayCount::Act365F)
-        .knots([(0.0, 1.0), (10.0, (-0.05_f64 * 10.0).exp())])
+        .knots([(0.0, 1.0), (10.0, 0.6065306597126334)])
         .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
@@ -1504,7 +1407,7 @@ fn test_cross_gamma_spot_vol_uses_pct_spot_move() {
     // avg_spot_shift_pct = (110/100 - 1) × 100 = 10.0
     // avg_vol_shift_abs  = (0.21 - 0.20) × 100 = 1.0
     // expected cross P&L = 0.005 × 10.0 × 1.0 = 0.05
-    let expected_cross_pnl = cross_gamma_spot_vol * 10.0 * 1.0;
+    let expected_cross_pnl = 0.05;
     assert!(
         (attribution.cross_factor_pnl.amount() - expected_cross_pnl).abs() < 1e-9,
         "cross P&L should be {expected_cross_pnl} (pct-spot units); got {}",
@@ -1599,20 +1502,6 @@ impl Instrument for CreditVolTestInstrument {
     fn base_value(&self, _market: &MarketContext, _as_of: Date) -> Result<Money> {
         Ok(self.value)
     }
-
-    fn price_with_metrics(
-        &self,
-        market: &MarketContext,
-        as_of: Date,
-        _metrics: &[MetricId],
-        _options: finstack_quant_valuations::instruments::PricingOptions,
-    ) -> std::result::Result<ValuationResult, finstack_quant_valuations::pricer::PricingError> {
-        Ok(ValuationResult::stamped(
-            self.id(),
-            as_of,
-            self.value(market, as_of)?,
-        ))
-    }
 }
 
 /// Audit fix: `CrossGammaCreditVol` (bp-credit × vol-point units) must be
@@ -1627,7 +1516,7 @@ impl Instrument for CreditVolTestInstrument {
 #[test]
 fn test_cross_gamma_credit_vol_pairs_bp_and_vol_points() {
     let as_of_t0 = date!(2025 - 01 - 15);
-    let as_of_t1 = date!(2025 - 01 - 16);
+    let as_of_t1 = as_of_t0;
     let meta = finstack_quant_core::config::results_meta(&FinstackConfig::default());
 
     let instrument: Arc<dyn Instrument> = Arc::new(CreditVolTestInstrument::new(
@@ -1636,13 +1525,8 @@ fn test_cross_gamma_credit_vol_pairs_bp_and_vol_points() {
     ));
 
     let pillar_5y = date!(2030 - 01 - 15);
-    let hazard = |as_of: Date, h: f64| {
-        exact_credit_recipe_curve_for_id(
-            "ACME-HAZ",
-            as_of,
-            h,
-            &[(pillar_5y, "ACME-5Y", h * 0.6 * 1e4)],
-        )
+    let hazard = |as_of: Date, spread_bp: f64| {
+        exact_credit_recipe_curve_for_id("ACME-HAZ", as_of, &[(pillar_5y, "ACME-5Y", spread_bp)])
     };
     let surface = |vol: f64| {
         VolSurface::builder("TEST-VOL")
@@ -1662,7 +1546,7 @@ fn test_cross_gamma_credit_vol_pairs_bp_and_vol_points() {
         DiscountCurve::builder("D")
             .base_date(as_of)
             .day_count(finstack_quant_core::dates::DayCount::Act365F)
-            .knots([(0.0, 1.0), (10.0, (-0.3_f64).exp())])
+            .knots([(0.0, 1.0), (10.0, 0.7408182206817179)])
             .interp(InterpStyle::LogLinear)
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
             .build()
@@ -1670,12 +1554,12 @@ fn test_cross_gamma_credit_vol_pairs_bp_and_vol_points() {
     };
     let market_t0 = MarketContext::new()
         .insert(discount(as_of_t0))
-        .and_then(|market| market.insert(hazard(as_of_t0, 0.02)))
+        .and_then(|market| market.insert(hazard(as_of_t0, 120.0)))
         .expect("insert market curves")
         .insert_surface(surface(0.20));
     let market_t1 = MarketContext::new()
         .insert(discount(as_of_t1))
-        .and_then(|market| market.insert(hazard(as_of_t1, 0.03)))
+        .and_then(|market| market.insert(hazard(as_of_t1, 180.0)))
         .expect("insert market curves")
         .insert_surface(surface(0.21));
 
@@ -1728,7 +1612,8 @@ fn test_cross_gamma_credit_vol_pairs_bp_and_vol_points() {
     .expect("metrics-based attribution should succeed");
 
     // avg_vol_shift_abs = (0.21 − 0.20) × 100 = 1.0 vol-pt
-    let expected_cross_pnl = cross_gamma_credit_vol * credit_shift_bp * 1.0;
+    assert!((credit_shift_bp - 60.0).abs() < 1e-6);
+    let expected_cross_pnl = 0.30;
     let detail = attribution
         .cross_factor_detail
         .expect("cross factor detail should be populated");
@@ -1818,20 +1703,6 @@ impl Instrument for CreditCurvesTestInstrument {
     fn base_value(&self, _market: &MarketContext, _as_of: Date) -> Result<Money> {
         Ok(self.value)
     }
-
-    fn price_with_metrics(
-        &self,
-        market: &MarketContext,
-        as_of: Date,
-        _metrics: &[MetricId],
-        _options: finstack_quant_valuations::instruments::PricingOptions,
-    ) -> std::result::Result<ValuationResult, finstack_quant_valuations::pricer::PricingError> {
-        Ok(ValuationResult::stamped(
-            self.id(),
-            as_of,
-            self.value(market, as_of)?,
-        ))
-    }
 }
 
 /// Audit Major (credit.rs): a non-empty per-tenor `bucketed_cs01` map must NOT
@@ -1853,21 +1724,16 @@ fn credit_rejects_unmeasurable_supplied_keyrate_curves() {
     ));
 
     let pillar_5y = date!(2030 - 01 - 15);
-    let hazard = |as_of: Date, h: f64| {
-        exact_credit_recipe_curve_for_id(
-            "ACME-HAZ",
-            as_of,
-            h,
-            &[(pillar_5y, "ACME-5Y", h * 0.6 * 1e4)],
-        )
+    let hazard = |as_of: Date, spread_bp: f64| {
+        exact_credit_recipe_curve_for_id("ACME-HAZ", as_of, &[(pillar_5y, "ACME-5Y", spread_bp)])
     };
     // MISSING-HAZ is deliberately absent from both markets: its per-tenor
     // shift is unmeasurable, so the key-rate loop skips it.
     let market_t0 = MarketContext::new()
-        .insert(hazard(as_of_t0, 0.02))
+        .insert(hazard(as_of_t0, 120.0))
         .expect("insert market curve");
     let market_t1 = MarketContext::new()
-        .insert(hazard(as_of_t1, 0.03))
+        .insert(hazard(as_of_t1, 180.0))
         .expect("insert market curve");
 
     let aggregate_cs01 = -50.0_f64;
@@ -1970,20 +1836,6 @@ impl Instrument for MultiSpotTestInstrument {
     fn base_value(&self, _market: &MarketContext, _as_of: Date) -> Result<Money> {
         Ok(self.value)
     }
-
-    fn price_with_metrics(
-        &self,
-        market: &MarketContext,
-        as_of: Date,
-        _metrics: &[MetricId],
-        _options: finstack_quant_valuations::instruments::PricingOptions,
-    ) -> std::result::Result<ValuationResult, finstack_quant_valuations::pricer::PricingError> {
-        Ok(ValuationResult::stamped(
-            self.id(),
-            as_of,
-            self.value(market, as_of)?,
-        ))
-    }
 }
 
 /// Aggregate Delta and cross-Gamma use the first declared scalar, matching the
@@ -2060,7 +1912,8 @@ fn make_flat_curve(id: &str, base_date: Date, rate: f64) -> DiscountCurve {
     let mut knots = Vec::new();
     knots.push((0.0, 1.0));
     for tenor in DIAGNOSTIC_RATE_TENORS_YEARS {
-        let discount = (-rate * tenor).exp();
+        let discount = finstack_quant_core::cashflow::flat_discount_factor(rate, tenor)
+            .expect("valid continuous zero quote");
         knots.push((tenor, discount));
     }
 
@@ -2082,7 +1935,11 @@ fn make_curve_from_zero_rates(id: &str, base_date: Date, rates_by_tenor: &[f64])
         .iter()
         .zip(rates_by_tenor.iter())
     {
-        knots.push((*tenor, (-rate * tenor).exp()));
+        knots.push((
+            *tenor,
+            finstack_quant_core::cashflow::flat_discount_factor(rate, *tenor)
+                .expect("valid continuous zero quote"),
+        ));
     }
     DiscountCurve::builder(id)
         .base_date(base_date)
@@ -2359,25 +2216,15 @@ fn test_rates_convexity_uses_dv01_weighted_average_shift() {
     // First-order: Σ dv01 × Δr = −1655 (hand-verified).
     // Convexity effective shift: DV01-weighted mean
     //   Σ|DV01_i|·Δr_i / Σ|DV01_i| = 1655 / 185 ≈ +8.9459bp (NOT 0.0).
-    let shifts_bp = [-10.0, -10.0, -10.0, -5.0, 0.0, 5.0, 10.0, 10.0, 10.0];
-    let weighted: f64 = dv01s
+    // Independent DV01 weights give +8.945945945946 bp. Street convexity
+    // 0.5 on a USD 100,000 mark, quoted per 100.
+    let expected_total = -1652.9992512783053;
+    let convexity_row = attribution
+        .sensitivity_steps
         .iter()
-        .zip(shifts_bp.iter())
-        .map(|((_, dv01), s)| dv01.abs() * s)
-        .sum();
-    let total_weight: f64 = dv01s.iter().map(|(_, dv01)| dv01.abs()).sum();
-    let weighted_avg_bp = weighted / total_weight;
-    assert!((weighted_avg_bp - 8.9459459).abs() < 1e-4);
-
-    let shift_decimal = weighted_avg_bp / 10_000.0;
-    let expected_convexity_pnl =
-        0.5 * 100_000.0 * convexity * 100.0 * shift_decimal * shift_decimal;
-    assert!(
-        expected_convexity_pnl > 1.0,
-        "fixture must exercise a material convexity term"
-    );
-
-    let expected_total = -1655.0 + expected_convexity_pnl;
+        .find(|s| s.factor == "RatesConvexity")
+        .unwrap();
+    assert!((convexity_row.gamma_pnl.unwrap().amount() - 2.0007487216946673).abs() < 1e-6);
     let rates_pnl = attribution.rates_curves_pnl.amount();
     assert!(
         (rates_pnl - expected_total).abs() < 1e-6,
@@ -2451,12 +2298,11 @@ fn nan_factor_sensitivity_sets_result_invalid_instead_of_panicking() {
          got result_invalid = false"
     );
 
-    // Residual should be a finite sentinel (zero), not NaN/Inf.
-    assert!(
-        attribution.residual.amount().is_finite(),
-        "residual must be finite (sentinel zero) when result_invalid; got {}",
-        attribution.residual.amount()
-    );
+    // The invalid DV01 contributes zero. The USD 100,000 to 99,600
+    // mark change must remain visible in unexplained P&L.
+    assert_eq!(attribution.rates_curves_pnl.amount(), 0.0);
+    assert_eq!(attribution.residual.amount(), -400.0);
+    assert!(!attribution.residual_within_tolerance(None, None));
 }
 
 /// W56 (Inf variant): same contract with +Inf sensitivity.
@@ -2509,10 +2355,11 @@ fn inf_factor_sensitivity_sets_result_invalid_instead_of_panicking() {
         attribution.result_invalid,
         "result_invalid must be true for Inf factor sensitivity"
     );
-    assert!(
-        attribution.residual.amount().is_finite(),
-        "residual must be finite sentinel when result_invalid"
-    );
+    // The invalid DV01 contributes zero. The USD 100,000 to 99,600
+    // mark change must remain visible in unexplained P&L.
+    assert_eq!(attribution.rates_curves_pnl.amount(), 0.0);
+    assert_eq!(attribution.residual.amount(), -400.0);
+    assert!(!attribution.residual_within_tolerance(None, None));
 }
 
 #[test]

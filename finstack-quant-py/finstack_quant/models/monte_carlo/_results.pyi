@@ -732,8 +732,7 @@ class MoneyEstimate(_FactoryOnly):
         ...     )
         ...     .estimate
         ... )
-        >>> r.ci_lower.amount <= r.mean.amount
-        True
+        >>> assert abs(r.ci_lower.amount - 10.291082860867846) < 1e-9
         """
         ...
 
@@ -770,8 +769,7 @@ class MoneyEstimate(_FactoryOnly):
         ...     )
         ...     .estimate
         ... )
-        >>> r.ci_upper.amount >= r.mean.amount
-        True
+        >>> assert abs(r.ci_upper.amount - 11.615299568696074) < 1e-9
         """
         ...
 
@@ -890,8 +888,8 @@ class Estimate(_FactoryOnly):
     ... )
     >>> estimate.ci_lower, estimate.mean, estimate.ci_upper
     (1.46, 1.5, 1.54)
-    >>> estimate.num_simulated_paths == 2 * estimate.num_paths
-    True
+    >>> estimate.num_paths, estimate.num_simulated_paths
+    (10000, 20000)
     """
 
     @staticmethod

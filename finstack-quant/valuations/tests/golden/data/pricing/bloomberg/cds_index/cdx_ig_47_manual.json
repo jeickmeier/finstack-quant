@@ -12,7 +12,7 @@
     "last_reviewed_by": "codex",
     "last_reviewed_on": "2026-12-16",
     "review_interval_months": 6,
-    "regen_command": "Transcribe CDSW and S531, then verify with GOLDEN_IGNORE_NON_EXECUTABLE=1 PYTEST_ADDOPTS='-k cdx_ig_47_manual' mise run python-test-file -- finstack-quant-py/tests/golden/test_pricing.py",
+    "regen_command": "Transcribe CDSW and S531, then verify with PYTEST_ADDOPTS='-k cdx_ig_47_manual' mise run python-test-file -- finstack-quant-py/tests/golden/test_pricing.py",
     "screenshots": [
       {
         "path": "screenshots/cdx_ig_47_manual__main.png",

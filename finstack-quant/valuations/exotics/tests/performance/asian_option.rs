@@ -1,14 +1,15 @@
-//! Captured-path reference for the valuation performance investigation.
+//! Fixed per-unit USD references for the captured-path accuracy panel.
 //!
-//! This deliberately retains two independent payoff passes as an oracle for
-//! the single-pass candidate. It is an ignored accuracy panel, never part of a
-//! benchmark callback or a peak-memory measurement.
+//! Verified by `scripts/golden/reference/exotics_equity_mc_reference.py`
+//! (`verify_equity_asian_mc`), using independent Philox4x32-10 GBM draws,
+//! arithmetic and geometric payouts, compensated two-pass moments, OLS
+//! residuals, and the exact Kemna-Vorst geometric control at 25% vol and
+//! 5% continuous carry.
 
-use super::inputs::{gbm_schedule, live_inputs, paired_moments};
+use super::inputs::{gbm_schedule, live_inputs};
 use crate::exotics::asian_option::types::AsianOption;
-use finstack_quant_core::dates::{Date, DayCountContext};
+use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_models::capture::PathRequest;
 use finstack_quant_models::closed_form::asian_option_price;
 use finstack_quant_models::monte_carlo::control_variate::apply_control_variate;
@@ -25,8 +26,6 @@ use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::DayCount;
 use finstack_quant_core::market_data::scalars::MarketScalar;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
-use finstack_quant_core::math::special_functions::norm_cdf;
-use finstack_quant_core::math::summation::neumaier_sum;
 use finstack_quant_models::monte_carlo::results::MonteCarloResult;
 use finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides;
 use serde_json::{Value, json};
@@ -169,8 +168,8 @@ fn fixture(case: Case, scenario: &str) -> (AsianOption, MarketContext, Date) {
         .day_count(DayCount::Act365F)
         .knots([
             (0.0, 1.0),
-            (1.0, (-0.05_f64).exp()),
-            (2.0, (-0.10_f64).exp()),
+            (1.0, 0.951_229_424_500_714),
+            (2.0, 0.904_837_418_035_959_5),
         ])
         .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -194,32 +193,23 @@ fn fixture(case: Case, scenario: &str) -> (AsianOption, MarketContext, Date) {
     (option, market, as_of)
 }
 
-#[derive(Clone, Copy)]
+#[derive(serde::Deserialize)]
 struct Moments {
     mean_x: f64,
     mean_y: f64,
     var_x: f64,
     var_y: f64,
     covariance: f64,
-}
-
-fn batch_moments(xs: &[f64], ys: &[f64]) -> Moments {
-    assert_eq!(xs.len(), ys.len());
-    assert!(xs.len() >= 2);
-    let mean_x = neumaier_sum(xs.iter().copied()).expect("finite sum") / xs.len() as f64;
-    let mean_y = neumaier_sum(ys.iter().copied()).expect("finite sum") / ys.len() as f64;
-    let denominator = (xs.len() - 1) as f64;
-    Moments {
-        mean_x,
-        mean_y,
-        var_x: neumaier_sum(xs.iter().map(|x| (x - mean_x).powi(2))).expect("finite sum")
-            / denominator,
-        var_y: neumaier_sum(ys.iter().map(|y| (y - mean_y).powi(2))).expect("finite sum")
-            / denominator,
-        covariance: neumaier_sum(xs.iter().zip(ys).map(|(x, y)| (x - mean_x) * (y - mean_y)))
-            .expect("finite sum")
-            / denominator,
-    }
+    beta: f64,
+    geometric_price: f64,
+    adjusted_mean: f64,
+    residual_variance: f64,
+    adjusted_stderr: f64,
+    // The original absolute variance tolerance converted offline into
+    // the tighter of the two corresponding standard-error distances.
+    stderr_tolerance: f64,
+    geometric_stderr: f64,
+    arithmetic_stderr: f64,
 }
 
 fn close(label: &str, actual: f64, reference: f64) {
@@ -233,82 +223,11 @@ fn close(label: &str, actual: f64, reference: f64) {
     );
 }
 
-// Independent joint-normal log-average oracle: dated forwards and a direct
-// covariance double sum, without the production carry/control helpers.
-fn geometric_oracle(option: &AsianOption, market: &MarketContext, as_of: Date) -> f64 {
-    let curve = market.get_discount("USD-OIS").expect("discount curve");
-    let future_dates: Vec<_> = option
-        .fixing_dates
-        .iter()
-        .copied()
-        .filter(|date| *date > as_of)
-        .collect();
-    let times: Vec<_> = future_dates
-        .iter()
-        .map(|date| {
-            option
-                .day_count
-                .year_fraction(as_of, *date, DayCountContext::default())
-                .expect("fixing time")
-        })
-        .collect();
-    let log_forwards: Vec<_> = future_dates
-        .iter()
-        .map(|date| {
-            (100.0
-                / curve
-                    .df_between_dates(as_of, *date)
-                    .expect("dated forward DF"))
-            .ln()
-        })
-        .collect();
-    let past_log =
-        neumaier_sum(option.past_fixings.iter().map(|(_, value)| value.ln())).expect("finite sum");
-    let n = option.fixing_dates.len() as f64;
-    let sigma2 = 0.25_f64.powi(2);
-    let mu = (past_log
-        + neumaier_sum(
-            log_forwards
-                .iter()
-                .zip(&times)
-                .map(|(log_f, t)| log_f - 0.5 * sigma2 * t),
-        )
-        .expect("finite sum"))
-        / n;
-    let variance = sigma2
-        * neumaier_sum(
-            times
-                .iter()
-                .flat_map(|a| times.iter().map(move |b| a.min(*b))),
-        )
-        .expect("finite sum")
-        / (n * n);
-    let std_dev = variance.sqrt();
-    let forward = (mu + 0.5 * variance).exp();
-    let d2 = (mu - option.strike.ln()) / std_dev;
-    let d1 = d2 + std_dev;
-    let df = curve
-        .df_between_dates(as_of, option.expiry)
-        .expect("payment DF");
-    option.quantity
-        * df
-        * match option.option_type {
-            OptionType::Call => {
-                forward * norm_cdf(d1).expect("valid normal variate")
-                    - option.strike * norm_cdf(d2).expect("valid normal variate")
-            }
-            OptionType::Put => {
-                option.strike * norm_cdf(-d2).expect("valid normal variate")
-                    - forward * norm_cdf(-d1).expect("valid normal variate")
-            }
-        }
-}
-
 struct Diagnostic {
     record: Value,
     path_state_bits: Vec<u64>,
     payoff_bits: Vec<[u64; 2]>,
-    candidate_bits: [u64; 10],
+    candidate_bits: [u64; 6],
 }
 
 fn require_capture(result: &MonteCarloResult, n: usize, steps: usize) {
@@ -329,16 +248,9 @@ fn run_case(case: Case, scenario: &str, use_parallel: bool, retain_path_bits: bo
     option
         .validate_past_fixings(as_of)
         .expect("historical fixing coverage");
-    let t = option
-        .day_count
-        .year_fraction(as_of, option.expiry, DayCountContext::default())
-        .expect("expiry time");
-    let curve = market.get_discount("USD-OIS").expect("curve");
-    let df = curve
-        .df_between_dates(as_of, option.expiry)
-        .expect("payment DF");
-    let rate = -df.ln() / t;
     let (bs, mut params) = live_inputs(&option, &market, as_of).expect("dated inputs");
+    let rate = bs.r_eff().expect("GBM rate");
+    let df = bs.df;
     let hist_count = params.observed_fixings.len();
     let mut config =
         finstack_quant_valuations_core::instruments::pricing::monte_carlo::merged_path_config(
@@ -364,7 +276,7 @@ fn run_case(case: Case, scenario: &str, use_parallel: bool, retain_path_bits: bo
         .collect();
     let times = fixing_grid.future_times();
     let fixing_steps = fixing_grid.fixing_steps.clone();
-    let process = GbmProcess::new(GbmParams::new(rate, 0.0, 0.25).expect("GBM parameters"))
+    let process = GbmProcess::new(GbmParams::new(rate, bs.q, bs.sigma).expect("GBM parameters"))
         .with_drift_schedule(std::sync::Arc::new(drift));
     let payoff = |method| {
         Asian::with_history(
@@ -385,7 +297,7 @@ fn run_case(case: Case, scenario: &str, use_parallel: bool, retain_path_bits: bo
     let arithmetic = pricer
         .price(
             &process,
-            100.0,
+            bs.spot,
             fixing_grid.time_grid.clone(),
             &payoff(AveragingMethod::Arithmetic),
             Currency::USD,
@@ -395,7 +307,7 @@ fn run_case(case: Case, scenario: &str, use_parallel: bool, retain_path_bits: bo
     let geometric = pricer
         .price(
             &process,
-            100.0,
+            bs.spot,
             fixing_grid.time_grid.clone(),
             &payoff(AveragingMethod::Geometric),
             Currency::USD,
@@ -413,8 +325,6 @@ fn run_case(case: Case, scenario: &str, use_parallel: bool, retain_path_bits: bo
         assert_eq!(run.use_parallel, use_parallel);
         assert!(!run.antithetic);
     }
-    let mut xs = Vec::with_capacity(case.paths);
-    let mut ys = Vec::with_capacity(case.paths);
     let mut path_state_bits = Vec::new();
     let mut payoff_bits = Vec::new();
     for (index, (a, g)) in arithmetic
@@ -448,22 +358,32 @@ fn run_case(case: Case, scenario: &str, use_parallel: bool, retain_path_bits: bo
             }
         }
         assert!(a.pv.is_finite() && g.pv.is_finite());
-        xs.push(a.pv);
-        ys.push(g.pv);
         if retain_path_bits {
             payoff_bits.push([a.pv.to_bits(), g.pv.to_bits()]);
         }
     }
-    // Release the full captures before the separate production invocation.
+    let references: std::collections::BTreeMap<
+        String,
+        std::collections::BTreeMap<String, Moments>,
+    > = serde_json::from_str(include_str!("asian_option.json")).expect("seeded path references");
+    let batch = &references[case.id][scenario];
+    close(
+        "arithmetic capture",
+        arithmetic.estimate.mean.amount(),
+        batch.mean_x,
+    );
+    close(
+        "geometric capture",
+        geometric.estimate.mean.amount(),
+        batch.mean_y,
+    );
     drop(arithmetic);
     drop(geometric);
-    // Exercise the actual production collector separately from the two
-    // captured scalar passes. This also ensures that moments are not merely
-    // compared between two test-only versions of the same old algorithm.
+    // Independently exercise the production one-pass collector.
     let (candidate, _) = PathDependentPricer::new(config.clone())
         .price_asian_pair(
             &process,
-            100.0,
+            bs.spot,
             fixing_grid.time_grid,
             &payoff(AveragingMethod::Arithmetic),
             Currency::USD,
@@ -471,22 +391,6 @@ fn run_case(case: Case, scenario: &str, use_parallel: bool, retain_path_bits: bo
         )
         .expect("production paired moments");
     assert_eq!(candidate.get_count(), case.paths);
-    let batch = batch_moments(&xs, &ys);
-    let online = paired_moments(&xs, &ys);
-    let online_mean_x = online.get_mean_x().expect("finite").expect("mean_x");
-    let online_mean_y = online.get_mean_y().expect("finite").expect("mean_y");
-    let online_variance_x = online
-        .get_variance_x()
-        .expect("finite")
-        .expect("variance_x");
-    let online_variance_y = online
-        .get_variance_y()
-        .expect("finite")
-        .expect("variance_y");
-    let online_covariance = online
-        .get_covariance()
-        .expect("finite")
-        .expect("covariance");
     let candidate_mean_x = candidate.get_mean_x().expect("finite").expect("mean_x");
     let candidate_mean_y = candidate.get_mean_y().expect("finite").expect("mean_y");
     let candidate_variance_x = candidate
@@ -501,15 +405,6 @@ fn run_case(case: Case, scenario: &str, use_parallel: bool, retain_path_bits: bo
         .get_covariance()
         .expect("finite")
         .expect("covariance");
-    for (label, actual, reference) in [
-        ("arithmetic mean", online_mean_x, batch.mean_x),
-        ("geometric mean", online_mean_y, batch.mean_y),
-        ("arithmetic variance", online_variance_x, batch.var_x),
-        ("geometric variance", online_variance_y, batch.var_y),
-        ("paired covariance", online_covariance, batch.covariance),
-    ] {
-        close(label, actual, reference);
-    }
     for (label, actual, reference) in [
         ("candidate arithmetic mean", candidate_mean_x, batch.mean_x),
         ("candidate geometric mean", candidate_mean_y, batch.mean_y),
@@ -532,92 +427,45 @@ fn run_case(case: Case, scenario: &str, use_parallel: bool, retain_path_bits: bo
         close(label, actual, reference);
     }
     params.averaging = AveragingMethod::Geometric;
-    let analytic = option.quantity * asian_option_price(&params).expect("finite seasoned control");
-    let analytic_reference = geometric_oracle(&option, &market, as_of);
+    assert_eq!(option.quantity, 1.);
+    let analytic = asian_option_price(&params).expect("finite seasoned control");
+    let analytic_reference = batch.geometric_price;
     close(
         "independent geometric control",
         analytic,
         analytic_reference,
     );
-    let adjusted = apply_control_variate(
-        online_mean_x,
-        online_variance_x,
-        online_mean_y,
-        online_variance_y,
-        online_covariance,
-        analytic,
+    // The low-level estimator gets independent moments as inputs. The full
+    // price below exercises live paired collection and control adjustment.
+    let estimate = apply_control_variate(
+        batch.mean_x,
+        batch.var_x,
+        batch.mean_y,
+        batch.var_y,
+        batch.covariance,
+        batch.geometric_price,
         case.paths,
     )
-    .expect("valid online control moments");
-    let candidate_adjusted = apply_control_variate(
-        candidate_mean_x,
-        candidate_variance_x,
-        candidate_mean_y,
-        candidate_variance_y,
-        candidate_covariance,
-        analytic,
-        candidate.get_count(),
-    )
-    .expect("valid candidate control moments");
-    let beta = if batch.var_y > 0.0 {
-        batch.covariance / batch.var_y
-    } else {
-        0.0
-    };
-    let online_beta = if online_variance_y > 0.0 {
-        online_covariance / online_variance_y
-    } else {
-        0.0
-    };
-    let candidate_beta = if candidate_variance_y > 0.0 {
-        candidate_covariance / candidate_variance_y
-    } else {
-        0.0
-    };
-    close("control beta", online_beta, beta);
-    close("candidate control beta", candidate_beta, beta);
-    let adjusted_mean = batch.mean_x - beta * (batch.mean_y - analytic_reference);
-    let adjusted_var =
-        (batch.var_x - 2.0 * beta * batch.covariance + beta * beta * batch.var_y).max(0.0);
-    let residual_mean = batch.mean_x - beta * batch.mean_y;
-    let residual_var = neumaier_sum(
-        xs.iter()
-            .zip(&ys)
-            .map(|(x, y)| (x - beta * y - residual_mean).powi(2)),
-    )
-    .expect("finite sum")
-        / (case.paths - 1) as f64;
-    close("adjusted mean", adjusted.mean, adjusted_mean);
-    close(
-        "adjusted variance",
-        case.paths as f64 * adjusted.stderr.powi(2),
-        adjusted_var,
-    );
-    close("direct residual variance", adjusted_var, residual_var);
-    close(
-        "candidate adjusted mean",
-        candidate_adjusted.mean,
-        adjusted_mean,
-    );
-    close(
-        "candidate adjusted variance",
-        candidate.get_count() as f64 * candidate_adjusted.stderr.powi(2),
-        adjusted_var,
-    );
-    // A variance-scale gate remains meaningful at zero; this derived bound
-    // avoids dividing by a vanishing reference standard error.
-    let reference_stderr = (adjusted_var / case.paths as f64).sqrt();
+    .expect("valid reference moments");
+    let candidate_beta = candidate
+        .get_optimal_beta()
+        .expect("paired")
+        .expect("paired beta");
+    close("candidate control beta", candidate_beta, batch.beta);
+    close("adjusted mean", estimate.mean, batch.adjusted_mean);
     assert!(
-        (candidate_adjusted.stderr - reference_stderr).abs()
-            <= (MOMENT_TOLERANCE / case.paths as f64).sqrt(),
-        "candidate adjusted standard error differs from captured reference"
+        (estimate.stderr - batch.adjusted_stderr).abs() <= batch.stderr_tolerance,
+        "{} {scenario}: SE {} vs {}",
+        case.id,
+        estimate.stderr,
+        batch.adjusted_stderr
     );
-    let geometric_stderr = (batch.var_y / case.paths as f64).sqrt();
+    let geometric_stderr = batch.geometric_stderr;
     assert!(
-        (batch.mean_y - analytic_reference).abs() <= 5.0 * geometric_stderr,
+        (candidate_mean_y - analytic_reference).abs() <= 5.0 * geometric_stderr,
         "{} {scenario}: geometric sample {} vs analytic {}, sampling SE {}",
         case.id,
-        batch.mean_y,
+        candidate_mean_y,
         analytic_reference,
         geometric_stderr
     );
@@ -631,14 +479,9 @@ fn run_case(case: Case, scenario: &str, use_parallel: bool, retain_path_bits: bo
     .expect("production MC price");
     assert_eq!(production.value.currency(), Currency::USD);
     close(
-        "production vs captured oracle",
+        "public price vs independent seed reference",
         production.value.amount(),
-        adjusted.mean,
-    );
-    close(
-        "production vs paired collector",
-        production.value.amount(),
-        candidate_adjusted.mean,
+        batch.adjusted_mean,
     );
     let candidate_bits = [
         candidate_mean_x.to_bits(),
@@ -647,10 +490,6 @@ fn run_case(case: Case, scenario: &str, use_parallel: bool, retain_path_bits: bo
         candidate_variance_y.to_bits(),
         candidate_covariance.to_bits(),
         candidate_beta.to_bits(),
-        candidate_adjusted.mean.to_bits(),
-        candidate_adjusted.stderr.to_bits(),
-        candidate_adjusted.ci_95.0.to_bits(),
-        candidate_adjusted.ci_95.1.to_bits(),
     ];
     let record = json!({
         "case": case.id, "scenario": scenario,
@@ -663,26 +502,24 @@ fn run_case(case: Case, scenario: &str, use_parallel: bool, retain_path_bits: bo
         "counts": { "independent_estimators": case.paths, "distinct_physical_paths": case.paths,
             "physical_paths_per_payoff_pass": case.paths, "reference_simulated_path_traversals": 2 * case.paths,
             "historical_fixings": hist_count, "future_fixings": case.fixings - hist_count },
-        "moments": { "arithmetic_mean": online_mean_x, "geometric_mean": online_mean_y,
-            "arithmetic_variance": online_variance_x, "geometric_variance": online_variance_y, "covariance": online_covariance,
-            "batch_arithmetic_mean": batch.mean_x, "batch_geometric_mean": batch.mean_y,
-            "batch_arithmetic_variance": batch.var_x, "batch_geometric_variance": batch.var_y,
-            "batch_covariance": batch.covariance, "beta": online_beta, "batch_beta": beta, "analytic_control": analytic,
-            "independent_analytic_control": analytic_reference, "adjusted_mean": adjusted.mean,
-            "batch_adjusted_mean": adjusted_mean, "batch_adjusted_variance": adjusted_var,
-            "batch_adjusted_stderr": (adjusted_var / case.paths as f64).sqrt(),
-            "adjusted_variance": case.paths as f64 * adjusted.stderr.powi(2), "adjusted_stderr": adjusted.stderr,
-            "adjusted_ci95": adjusted.ci_95, "geometric_stderr": geometric_stderr,
-            "arithmetic_stderr": (batch.var_x / case.paths as f64).sqrt(), "direct_residual_variance": residual_var },
+        "references": {
+            "arithmetic_mean": batch.mean_x, "geometric_mean": batch.mean_y,
+            "arithmetic_variance": batch.var_x, "geometric_variance": batch.var_y,
+            "covariance": batch.covariance, "beta": batch.beta,
+            "analytic_control": analytic_reference, "adjusted_mean": batch.adjusted_mean,
+            "adjusted_variance": batch.residual_variance, "adjusted_stderr": batch.adjusted_stderr,
+            "geometric_stderr": geometric_stderr, "arithmetic_stderr": batch.arithmetic_stderr
+        },
+        "estimator_on_reference_moments": {
+            "adjusted_mean": estimate.mean, "adjusted_stderr": estimate.stderr, "adjusted_ci95": estimate.ci_95
+        },
         "production_value": production.value.amount(), "currency": "USD",
         "candidate": { "source": "PathDependentPricer::price_asian_pair",
             "independent_estimators": candidate.get_count(), "configured_physical_paths": config.num_paths,
             "retains_paths": false, "arithmetic_mean": candidate_mean_x, "geometric_mean": candidate_mean_y,
             "arithmetic_variance": candidate_variance_x, "geometric_variance": candidate_variance_y,
             "covariance": candidate_covariance, "beta": candidate_beta,
-            "analytic_control": analytic, "adjusted_mean": candidate_adjusted.mean,
-            "adjusted_variance": candidate.get_count() as f64 * candidate_adjusted.stderr.powi(2),
-            "adjusted_stderr": candidate_adjusted.stderr, "adjusted_ci95": candidate_adjusted.ci_95,
+            "analytic_control": analytic,
             "moment_estimate_f64_bits": candidate_bits },
         "tolerances": { "absolute_per_unit_moments": MOMENT_TOLERANCE, "geometric_sampling_standard_errors": 5.0 },
         "uncertainty": "Pseudo-random independent paths; adjusted SE is the existing fitted-beta plug-in estimate, not an allowance for deterministic differences."

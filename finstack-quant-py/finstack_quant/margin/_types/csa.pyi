@@ -377,7 +377,7 @@ class CsaSpec(_FactoryOnly):
 
         Examples
         --------
-        >>> CsaSpec.usd_regulatory().vm_mta.amount >= 0.0
+        >>> CsaSpec.usd_regulatory().vm_mta.amount == 500_000.0
         True
         """
         ...
@@ -398,7 +398,7 @@ class CsaSpec(_FactoryOnly):
 
         Examples
         --------
-        >>> CsaSpec.usd_regulatory().vm_rounding.amount > 0.0
+        >>> CsaSpec.usd_regulatory().vm_rounding.amount == 10_000.0
         True
         """
         ...

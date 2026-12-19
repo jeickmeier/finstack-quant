@@ -399,7 +399,7 @@ mod tests {
     use super::super::RealEstateValuationMethod;
     use super::*;
     use finstack_quant_core::currency::Currency;
-    use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
+    use finstack_quant_core::dates::{Date, DayCount};
     use finstack_quant_core::types::InstrumentId;
     use time::Month;
 
@@ -428,13 +428,8 @@ mod tests {
 
         let pv = compute_pv(&asset, valuation_date)?;
 
-        let t1 =
-            DayCount::Act365F.year_fraction(valuation_date, noi1, DayCountContext::default())?;
-        let t2 =
-            DayCount::Act365F.year_fraction(valuation_date, noi2, DayCountContext::default())?;
-        let expected = 100.0 / (1.0_f64 + 0.10).powf(t1)
-            + 100.0 / (1.0_f64 + 0.10).powf(t2)
-            + (100.0 / 0.08) / (1.0_f64 + 0.10).powf(t2);
+        // USD 100 NOI each year plus a USD 1,250 sale in year two, annual 10% discounting.
+        let expected = 1_206.611_570_247_934;
 
         assert!((pv.amount() - expected).abs() < 0.01);
         assert_eq!(pv.currency(), Currency::USD);

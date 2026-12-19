@@ -3191,50 +3191,6 @@ class LogitSpec(TypedDict):
     log likelihood. Defaults to zero. Predictors are not standardized.
     """
 
-TransitionItem: TypeAlias = list[float]
-
-class MarkovFit(TypedDict):
-    """
-    Regime parameters, transition probabilities and filtered and smoothed state probabilities.
-    """
-
-    durations: list[float]
-    """
-    Expected uninterrupted spell lengths in observation periods.
-    """
-    filtered: list[list[float]]
-    """
-    State probabilities conditional on observations through each row and the fitted parameters.
-    """
-    iterations: int
-    """
-    Number of BFGS refinement iterations after the EM initialization.
-    """
-    log_likelihood: float
-    """
-    Stationary-initialized log likelihood in original units.
-    """
-    means: list[float]
-    """
-    Conditional means in input units, one per state.
-    """
-    n_obs: int
-    """
-    Number of consecutive observations in the fitted path.
-    """
-    smoothed: list[list[float]]
-    """
-    Retrospective state probabilities conditional on the entire supplied path.
-    """
-    transition: list[TransitionItem]
-    """
-    Transition probabilities from state i (row) to state j (column).
-    """
-    variances: list[float]
-    """
-    Conditional innovation variances in squared input units.
-    """
-
 class MeanReversion(TypedDict):
     """
     AR(1) parameters with equilibrium and shock half-life for stable fits.
@@ -3770,6 +3726,14 @@ class PcaFit(TypedDict):
     Training means and scales, loadings, scores, residuals and retained variance.
     """
 
+    center_offsets: list[float]
+    """
+    Training centering offsets relative to `center_origins` in original series units.
+    """
+    center_origins: list[float]
+    """
+    Training centering origins in original series units.
+    """
     components: int
     """
     Number of retained axes, in decreasing order of variance.
@@ -4555,6 +4519,8 @@ class RecalibrateFit(TypedDict):
     Reason for withholding an adjusted interval.
     """
 
+TransitionItem: TypeAlias = list[float]
+
 class RegimeFit(TypedDict):
     """
     State estimates, transition probabilities and separate filtered and retrospective probabilities.
@@ -4563,6 +4529,11 @@ class RegimeFit(TypedDict):
     coefficients: list[list[float]]
     """
     One coefficient vector per state in original units and term order.
+    """
+    durations: list[float]
+    """
+    Expected uninterrupted spell lengths in modeled periods, equal to the
+    reciprocals of the state exit probabilities.
     """
     filtered: list[list[float]]
     """
@@ -4908,9 +4879,9 @@ class RiskAttempt(TypedDict):
     Signed forecast quantile when available.
     """
 
-TransitionItem2: TypeAlias = int
+TransitionItem1: TypeAlias = int
 
-Transition: TypeAlias = list[TransitionItem2]
+Transition: TypeAlias = list[TransitionItem1]
 
 class RiskForecast(TypedDict):
     """
@@ -10623,7 +10594,6 @@ __all__ = [
     "LogitFit",
     "LogitSpec",
     "MacroPath",
-    "MarkovFit",
     "MeanReversion",
     "MetricSpec",
     "MetricTest",

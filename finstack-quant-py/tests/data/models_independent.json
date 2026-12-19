@@ -1,0 +1,873 @@
+{
+  "closed_form.forward_greeks": {
+    "source": "QuantLib 1.43 BlackCalculator and Bachelier closed forms, undiscounted forward derivatives. Binary64 CDF allowance.",
+    "abs_tol": 1e-12,
+    "expected": [
+      {
+        "delta": 0.3977299462722689,
+        "gamma": 36.3698722507861,
+        "vega": 0.016366442512853754
+      },
+      {
+        "delta": -0.6022700537277311,
+        "gamma": 36.3698722507861,
+        "vega": 0.016366442512853754
+      },
+      {
+        "delta": 0.3186759441169684,
+        "gamma": 33.65726809971053,
+        "vega": 0.504859021495658
+      },
+      {
+        "delta": -0.6113512946052393,
+        "gamma": 36.13782623682877,
+        "vega": 0.5420673935524316
+      },
+      0.015791217374724303
+    ]
+  },
+  "closed_form.barrier_option_price": {
+    "source": "QuantLib 1.43 continuous monitoring, analytic single barrier with zero rebate, 365 days. CDF rounding.",
+    "abs_tol": 1e-12,
+    "expected": [
+      8.6708398441921,
+      1.155457938547031,
+      0.4846005101163764,
+      9.341697272622755
+    ]
+  },
+  "closed_form.asian": {
+    "source": "Monthly exact geometric and two-moment lognormal arithmetic averages. NumPy covariance matrix and QuantLib pricing. CDF and reduction allowance.",
+    "abs_tol": 1e-11,
+    "expected": [
+      6.174171148981108,
+      3.651734175909669,
+      10.450583572185577
+    ]
+  },
+  "closed_form.quanto": {
+    "source": "QuantLib Black, foreign carry corrected for FX covariance then domestic discounting, 18 months. Binary64 CDF allowance.",
+    "abs_tol": 1e-12,
+    "expected": [
+      9.364094323598222,
+      14.42541734037321
+    ]
+  },
+  "fourier.heston": {
+    "source": "QuantLib 1.43 AnalyticHestonEngine with 192 Gauss-Laguerre nodes. Integration error below 1e-8 currency units.",
+    "abs_tol": 1e-08,
+    "expected": [
+      10.394218565150169,
+      10.0655760922529
+    ]
+  },
+  "fourier.cos": {
+    "source": "Independent QuantLib Black mixtures. 400-point Legendre integration of the variance-gamma clock and 30 Poisson jump counts. COS absolute convergence budget.",
+    "abs_tol": 1e-08,
+    "expected": [
+      10.608436380654576,
+      3.9760210521414727,
+      11.661674787503713,
+      4.876183253160557
+    ]
+  },
+  "hull_white.params": {
+    "source": "Constant 1% Gaussian OU segment through year two, analytic variance and covariance, QuantLib zero bond volatility. Binary64 allowance.",
+    "abs_tol": 1e-12,
+    "expected": [
+      0.012,
+      0.00018126924692201814,
+      9.05214480756562e-05,
+      0.03536610521116691,
+      0.00018126924692201814
+    ]
+  },
+  "hull_white.functions": {
+    "source": "Analytic Hull-White OU integrals and QuantLib Black on the accrual factor. Three 3M periods discounted at 3%, projected at 3 or 3.5%. Binary64 allowance.",
+    "abs_tol": 1e-12,
+    "expected": [
+      7.077071381153274e-05,
+      0.03536610521116691,
+      0.007424854040681853,
+      0.009694414737133922,
+      0.00203606566357003,
+      0.0006706489888743725
+    ]
+  },
+  "dtsm.yield_panel": {
+    "source": "Eight observations in decimal yield units. First differences in tenor order, binary64 rounding.",
+    "abs_tol": 1e-16,
+    "expected": [
+      8,
+      4,
+      [
+        [
+          0.0010000000000000009,
+          0.0010000000000000009,
+          0.0,
+          0.0010000000000000009
+        ],
+        [
+          -0.0019999999999999983,
+          -0.0020000000000000018,
+          -0.000999999999999994,
+          -0.0020000000000000018
+        ],
+        [
+          0.002999999999999999,
+          0.0030000000000000027,
+          0.0029999999999999957,
+          0.0020000000000000018
+        ],
+        [
+          0.0010000000000000009,
+          0.0,
+          -0.0010000000000000009,
+          0.0010000000000000009
+        ],
+        [
+          -0.0020000000000000018,
+          -0.0020000000000000018,
+          -0.0010000000000000009,
+          -0.0020000000000000018
+        ],
+        [
+          -0.0010000000000000009,
+          0.0010000000000000009,
+          0.0010000000000000009,
+          0.0010000000000000009
+        ],
+        [
+          0.0040000000000000036,
+          0.0020000000000000018,
+          0.0020000000000000018,
+          0.001999999999999995
+        ]
+      ]
+    ]
+  },
+  "dtsm.diebold_li": {
+    "source": "NumPy least squares, Nelson-Siegel loadings at lambda 0.7308 and unrestricted VAR with intercept. Allow solver rounding.",
+    "abs_tol": 1e-10,
+    "expected": [
+      [
+        0.031807268950045195,
+        0.03186462355176062,
+        0.03616454621532872,
+        0.04058363291580634
+      ],
+      [
+        [
+          1.0,
+          0.7094641255228621,
+          0.22794050845496966
+        ],
+        [
+          1.0,
+          0.52554392871227,
+          0.2936789349181237
+        ],
+        [
+          1.0,
+          0.2665880208221924,
+          0.24070064890648354
+        ],
+        [
+          1.0,
+          0.13674464203274464,
+          0.1360744860080424
+        ]
+      ],
+      [
+        [
+          0.7302912192452526,
+          -0.007378660154068331,
+          0.2953119483902084
+        ],
+        [
+          1.34003903206096,
+          0.34812633993060094,
+          0.44225700545472946
+        ],
+        [
+          -5.145854921158194,
+          -1.321298662970002,
+          -1.4490184443607734
+        ]
+      ],
+      [
+        0.04496765484938848,
+        -0.013225866461223557,
+        -0.018528274265438932
+      ],
+      0.9353313828824742,
+      0.9353313828824742,
+      [
+        0.028805614685420856,
+        0.03088592256474265,
+        0.03556013738294549,
+        0.038839914019013495
+      ]
+    ]
+  },
+  "dtsm.yield_pca": {
+    "source": "NumPy symmetric eigendecomposition of the sample covariance. Largest magnitude loading positive. Allow solver rounding.",
+    "abs_tol": 1e-12,
+    "expected": [
+      [
+        0.8926795658459448,
+        0.06836191410160292,
+        0.03707141322452668,
+        0.0018871068279256412
+      ],
+      [
+        1.32201592846709e-05,
+        1.0124073945523101e-06,
+        5.490099768013238e-07,
+        2.794715349927974e-08
+      ],
+      2,
+      [
+        0.0022512768573979946,
+        0.0018552373132927496,
+        0.0014262876977989504,
+        0.0016357596738178816
+      ],
+      [
+        0.03191025932855121,
+        0.03402923004651282,
+        0.03775244993252608,
+        0.041623365357309004
+      ],
+      [
+        1.32201592846709e-05,
+        1.0124073945523101e-06
+      ],
+      [
+        0.0022512768573979946,
+        0.0018552373132927496,
+        0.0014262876977989504,
+        0.0016357596738178816
+      ],
+      [
+        0.8926795658459448,
+        0.9610414799475477,
+        0.9981128931720744,
+        1.0
+      ]
+    ]
+  },
+  "volatility.svi": {
+    "source": "Exact raw SVI derivatives at log moneyness 0.1, Durrleman density and one-year vol. Binary64 allowance.",
+    "abs_tol": 1e-12,
+    "expected": [
+      0.1134427190999916,
+      1.6981552016915895,
+      0.3368125875022957
+    ]
+  },
+  "volatility.calibrate_svi": {
+    "source": "Authored raw SVI parameters underlying the five external quotes. Nonlinear solver convergence tolerance.",
+    "abs_tol": 1e-09,
+    "expected": {
+      "a": 0.04,
+      "b": 0.4,
+      "rho": -0.4,
+      "m": 0.0,
+      "sigma": 0.2
+    }
+  },
+  "volatility.convert_atm": {
+    "source": "QuantLib ATM normal and Black prices inverted by the unit-normal density and inverse CDF. Allow numerical inversion error.",
+    "abs_tol": 1e-12,
+    "expected": [
+      0.005980059857420178,
+      0.20067137404001512,
+      0.00996676642903363
+    ]
+  },
+  "volatility.cube_slices": {
+    "source": "QuantLib 1.43 SABR formula at each knot with direct volatility interpolation. Binary64 rounding.",
+    "abs_tol": 1e-12,
+    "expected": [
+      [
+        0.16512301227161658,
+        0.11679998268683797,
+        0.11592533435178518,
+        0.2143058318537407,
+        0.17333302253161703,
+        0.1569663883480498
+      ],
+      [
+        0.004069694874254276,
+        0.0035020749797078404,
+        0.004027717020496579,
+        0.005728218269985593,
+        0.0056093626792324885,
+        0.005865891575031993
+      ],
+      [
+        0.16512301227161658,
+        0.11679998268683797,
+        0.11592533435178518
+      ],
+      [
+        0.004069694874254276,
+        0.0035020749797078404,
+        0.004027717020496579
+      ],
+      0.16739046233595306,
+      0.1569663883480498
+    ]
+  },
+  "volatility.cube_expiry_slice": {
+    "source": "QuantLib 1.43 SABR formula at each knot with direct volatility interpolation. Binary64 rounding.",
+    "abs_tol": 1e-12,
+    "expected": [
+      {
+        "vols_row_major": [
+          0.16512301227161658,
+          0.11679998268683797,
+          0.11592533435178518
+        ]
+      },
+      0.14096149747922726,
+      0.11592533435178518,
+      0.27,
+      0.3,
+      0.25
+    ]
+  },
+  "volatility.fx_delta_surface": {
+    "source": "Forward delta wings and delta-neutral ATM strikes with NormalDist inverse CDF and linear strike interpolation. Binary64 allowance.",
+    "abs_tol": 1e-12,
+    "expected": [
+      0.097,
+      0.097,
+      0.1,
+      0.1011397197236187,
+      0.10700000000000001,
+      0.10700000000000001,
+      0.107,
+      0.10770582619455905,
+      0.10963477053823134,
+      0.11,
+      0.11465198684633292,
+      0.11900000000000001
+    ]
+  },
+  "volatility.local_vol": {
+    "source": "NumPy log-strike quadratic fit and time gradient at fixed moneyness. Flat wings and optional Gaussian smoothing, width 10. Allow differentiation noise.",
+    "abs_tol": 1e-11,
+    "expected": [
+      {
+        "local_vols": [
+          0.283111940212691,
+          0.24123433844055567,
+          0.19556819146001436,
+          0.18035362231369942,
+          0.17711215427836743,
+          0.2865929099215429,
+          0.24383387487134892,
+          0.19198419667492708,
+          0.1785304301723761,
+          0.17497330394348087,
+          0.2912731227799236,
+          0.24725592463936838,
+          0.18469163107465383,
+          0.17468980048786986,
+          0.17107830176331978,
+          0.3069694821051357,
+          0.2591971016076946,
+          0.17300560145784588,
+          0.16819412079949791,
+          0.16362465041555227
+        ]
+      },
+      0.21694140681507454,
+      0.3069694821051357,
+      {
+        "local_vols": [
+          0.2510275428562667,
+          0.2328942675375889,
+          0.20207404319125516,
+          0.18300754104983866,
+          0.18009031207847712,
+          0.2544223120547554,
+          0.2362056793816982,
+          0.2012814682552079,
+          0.18093526837723276,
+          0.17766797316833827,
+          0.26019362378101846,
+          0.24173515978996504,
+          0.19880812837670606,
+          0.176640016412484,
+          0.17326347031593015,
+          0.27610732448195113,
+          0.2577165497578811,
+          0.19574943085426694,
+          0.16936076814612144,
+          0.1649604475870019
+        ]
+      }
+    ]
+  },
+  "heston_params.satisfies_feller": {
+    "source": "Feller test with 2*kappa*theta equal to 0.16 and 0.04, respectively, against vol-of-vol squares 0.09 and 0.25.",
+    "abs_tol": 0,
+    "expected": [
+      true,
+      false
+    ]
+  },
+  "models.bs_greeks_is_valid": {
+    "source": "Finite Black-Scholes derivatives for the specified positive forward, strike and volatility.",
+    "abs_tol": 0,
+    "expected": true
+  },
+  "volatility.sabr_smile": {
+    "source": "Input forward 100 and time to expiry 1.5 years.",
+    "abs_tol": 0,
+    "expected": [
+      100,
+      1.5
+    ]
+  },
+  "volatility.arbitrage": {
+    "source": "Two slices of five strikes give six interior strike tests, five calendar pairs and ten Dupire nodes per check. Both quoted Black smiles have increasing total variance in expiry and convex call prices.",
+    "abs_tol": 0,
+    "expected": {
+      "coverage": [
+        {
+          "breaches": 0,
+          "evaluated": 6,
+          "required": 6
+        },
+        {
+          "breaches": 0,
+          "evaluated": 5,
+          "required": 5
+        },
+        {
+          "breaches": 0,
+          "evaluated": 10,
+          "required": 10
+        },
+        {
+          "breaches": 0,
+          "evaluated": 10,
+          "required": 10
+        }
+      ]
+    }
+  },
+  "monte_carlo.european": {
+    "source": "Random123 Philox4x32-10, midpoint uniforms and Box-Muller, seed 42. NumPy 2.5.1. Allow binary64 summation and elementary function differences. Exact log GBM, 2,000 paths and Bessel-corrected standard error.",
+    "abs_tol": 1e-10,
+    "expected": [
+      [
+        10.220887374125748,
+        0.33573577011428724
+      ],
+      [
+        5.551926646365841,
+        0.19259812737701484
+      ]
+    ]
+  },
+  "monte_carlo.relative_stderr": {
+    "source": "Random123 Philox4x32-10, midpoint uniforms and Box-Muller, seed 42. NumPy 2.5.1. Allow binary64 summation and elementary function differences. Sample standard error divided by mean.",
+    "abs_tol": 1e-12,
+    "expected": 0.03284800603166852
+  },
+  "monte_carlo.asian": {
+    "source": "Random123 Philox4x32-10, midpoint uniforms and Box-Muller, seed 42. NumPy 2.5.1. Allow binary64 summation and elementary function differences. Discounted arithmetic Asian, 12 monthly end fixings.",
+    "abs_tol": 1e-10,
+    "expected": [
+      [
+        6.09428126425094,
+        0.18874388971451925
+      ],
+      [
+        3.5057488203174363,
+        0.12394435434343037
+      ]
+    ]
+  },
+  "monte_carlo.lrm_greeks": {
+    "source": "Random123 Philox4x32-10, midpoint uniforms and Box-Muller, seed 42. NumPy 2.5.1. Allow binary64 summation and elementary function differences. First-step GBM log density spot score and joint 12-step volatility score per volatility point.",
+    "abs_tol": 1e-10,
+    "expected": [
+      {
+        "price": {
+          "mean": {
+            "amount": 6.09428126425094
+          },
+          "stderr": 0.18874388971451925
+        },
+        "delta": {
+          "mean": 0.5899764431901192,
+          "stderr": 0.046328441419503145,
+          "std_dev": 2.0718708861125177
+        },
+        "vega": {
+          "mean": 0.33796338057833425,
+          "stderr": 0.06293584695510542,
+          "std_dev": 2.8145766402627777
+        }
+      },
+      {
+        "price": {
+          "mean": {
+            "amount": 3.5057488203174363
+          },
+          "stderr": 0.12394435434343037
+        },
+        "delta": {
+          "mean": -0.37112085128027,
+          "stderr": 0.029621112073205245,
+          "std_dev": 1.3246964032965332
+        },
+        "vega": {
+          "mean": 0.19114689902184495,
+          "stderr": 0.041459018229575824,
+          "std_dev": 1.8541036608346906
+        }
+      }
+    ]
+  },
+  "monte_carlo.finite_diff": {
+    "source": "Random123 Philox4x32-10, midpoint uniforms and Box-Muller, seed 42. NumPy 2.5.1. Allow binary64 summation and elementary function differences. 2,000 antithetic pairs, central spot bump by 1.",
+    "abs_tol": 1e-10,
+    "expected": [
+      {
+        "mean": 0.6348868036628388,
+        "stderr": 0.0028888527772804834,
+        "std_dev": 0.12919342373976442
+      },
+      {
+        "mean": 0.01715613919987035,
+        "stderr": 0.0016379791768451196,
+        "std_dev": 0.07325265570309675
+      }
+    ]
+  },
+  "monte_carlo.gbm_capture": {
+    "source": "Random123 Philox4x32-10, midpoint uniforms and Box-Muller, seed 42. NumPy 2.5.1. Allow binary64 summation and elementary function differences. Three lowest mixed-ID hashes under sample seed 17 of ten paths, three equal log GBM steps.",
+    "abs_tol": 1e-10,
+    "expected": {
+      "paths": {
+        "paths": [
+          {
+            "path_id": 2,
+            "states": [
+              100,
+              96.07967606446458,
+              85.15408509501289,
+              76.10180326122504
+            ],
+            "pv": 0.0
+          },
+          {
+            "path_id": 3,
+            "states": [
+              100,
+              91.18134149651796,
+              85.65371206756438,
+              86.5552333298232
+            ],
+            "pv": 0.0
+          },
+          {
+            "path_id": 5,
+            "states": [
+              100,
+              109.68166100586822,
+              101.75007846551685,
+              84.82180276615642
+            ],
+            "pv": 0.0
+          }
+        ]
+      }
+    }
+  },
+  "monte_carlo.lsmc": {
+    "source": "Random123 Philox4x32-10, midpoint uniforms and Box-Muller, seed 42. NumPy 2.5.1. Allow binary64 summation and elementary function differences. NumPy polynomial least squares on in-the-money legs, 20 exercise dates, 2,000 pairs per disjoint training or pricing sample.",
+    "abs_tol": 1e-10,
+    "expected": [
+      [
+        5.980648351431319,
+        0.06981907212513443
+      ],
+      [
+        10.323143869882287,
+        0.16035760928266177
+      ],
+      [
+        5.945741595228801,
+        0.06931096138973424
+      ],
+      [
+        10.558699268239565,
+        0.16394362357106146
+      ]
+    ]
+  },
+  "monte_carlo.simulate_paths.gbm": {
+    "source": "Random123 Philox4x32-10, midpoint uniforms and Box-Muller, seed 42. NumPy 2.5.1. Allow binary64 summation and elementary function differences. Exact lognormal GBM.",
+    "abs_tol": 1e-10,
+    "expected": {
+      "values": [
+        100,
+        94.81286251495831,
+        105.0062170906406,
+        97.1401860760205,
+        100.36909826446364,
+        100,
+        99.5102174923342,
+        95.32672821599199,
+        100.6640382491006,
+        137.61219541266829,
+        100,
+        96.48383825894292,
+        86.8057302690238,
+        78.66351271114931,
+        66.31799294028392
+      ]
+    }
+  },
+  "monte_carlo.simulate_paths.local_vol": {
+    "source": "Random123 Philox4x32-10, midpoint uniforms and Box-Muller, seed 42. NumPy 2.5.1. Allow binary64 summation and elementary function differences. Bilinear volatility, left endpoint log Euler.",
+    "abs_tol": 1e-10,
+    "expected": {
+      "values": [
+        100,
+        93.67005646751198,
+        105.1943780421391,
+        96.65295687153782,
+        99.4983265382056,
+        100,
+        98.78732839178774,
+        93.45041020456117,
+        98.85364050953459,
+        136.5587707019962,
+        100,
+        95.48756676337366,
+        83.48550411606209,
+        72.07056757200891,
+        56.38719056415107
+      ]
+    }
+  },
+  "monte_carlo.simulate_paths.hull_white_1f": {
+    "source": "Random123 Philox4x32-10, midpoint uniforms and Box-Muller, seed 42. NumPy 2.5.1. Allow binary64 summation and elementary function differences. Exact Ornstein-Uhlenbeck transition to 5 percent.",
+    "abs_tol": 1e-10,
+    "expected": {
+      "values": [
+        0.02,
+        0.022679783535432988,
+        0.03192690782855011,
+        0.031328080398985984,
+        0.035856586585940826,
+        0.02,
+        0.024874760071668597,
+        0.027139126114476553,
+        0.03341557644473213,
+        0.050273455558712266,
+        0.02,
+        0.02347281421036675,
+        0.023142789772244335,
+        0.023199854984039613,
+        0.019968087994408683
+      ]
+    }
+  },
+  "monte_carlo.simulate_paths.multi_gbm": {
+    "source": "Random123 Philox4x32-10, midpoint uniforms and Box-Muller, seed 42. NumPy 2.5.1. Allow binary64 summation and elementary function differences. Correlated Milstein with lower triangular factor.",
+    "abs_tol": 1e-10,
+    "expected": {
+      "values": [
+        100.0,
+        50.0,
+        92.66158042219547,
+        51.47723934198193,
+        83.27264808351933,
+        50.27598530377911,
+        85.52936241743548,
+        46.52738079807318,
+        74.72801571489329,
+        47.118521857618504,
+        100.0,
+        50.0,
+        98.4295492675754,
+        48.223789034149725,
+        104.34857800717145,
+        59.06321638818655,
+        100.81576648623167,
+        59.859358681946404,
+        121.1818550066358,
+        65.10897227362507,
+        100.0,
+        50.0,
+        94.70335587203526,
+        45.80514646280285,
+        82.95758125065697,
+        39.255676281824925,
+        92.44742317016306,
+        41.67474736965747,
+        116.14454068254139,
+        49.50885273587568
+      ]
+    }
+  },
+  "monte_carlo.simulate_paths.cir_plus_plus": {
+    "source": "Random123 Philox4x32-10, midpoint uniforms and Box-Muller, seed 42. NumPy 2.5.1. Allow binary64 summation and elementary function differences. Andersen quadratic-exponential with piecewise additive shifts at half a year.",
+    "abs_tol": 1e-10,
+    "expected": {
+      "values": [
+        0.04,
+        0.03585032345984058,
+        0.054695495628759944,
+        0.045603987729606055,
+        0.04,
+        0.039618577397568626,
+        0.04632077044383342,
+        0.05349446292114435,
+        0.04,
+        0.03718219810078169,
+        0.039978222835325025,
+        0.03465159241329849
+      ]
+    }
+  },
+  "monte_carlo.simulate_paths.heston": {
+    "source": "Random123 Philox4x32-10, midpoint uniforms and Box-Muller, seed 42. NumPy 2.5.1. Allow binary64 summation and elementary function differences. Andersen QE-M, trapezoidal integrated variance and Gaussian-square log MGF correction.",
+    "abs_tol": 1e-10,
+    "expected": {
+      "values": [
+        100,
+        0.03,
+        90.25518709283459,
+        0.05808234457889965,
+        83.03542058035613,
+        0.058369541527260115,
+        93.93668991041795,
+        0.018930404345659756,
+        82.81606191669822,
+        0.05071610286967937,
+        100,
+        0.03,
+        110.38714008404114,
+        0.016936958302246462,
+        118.36130711539832,
+        0.022386924650961496,
+        106.17921058035787,
+        0.06559900981628641,
+        126.17612644840834,
+        0.029754107205500546,
+        100,
+        0.03,
+        103.68861625075154,
+        0.02434099031175019,
+        83.40703204759765,
+        0.12410318681399686,
+        77.08499459998305,
+        0.10827837440677723,
+        88.86588220727144,
+        0.09239440792540195,
+        100,
+        0.03,
+        98.69054921673242,
+        0.04628042876439619,
+        110.85693486809879,
+        0.0006506012385341714,
+        114.9865586897764,
+        0.01247760323170625,
+        110.61534013122765,
+        0.019462798878245424,
+        100,
+        0.03,
+        105.19946278461259,
+        0.014221030754076679,
+        109.75596007553887,
+        0.003651408092327515,
+        113.63516276189294,
+        0.02455477442532929,
+        118.53290940537444,
+        0.06952492983324224,
+        100,
+        0.03,
+        96.1203357782342,
+        0.0634500310248802,
+        90.21349563035844,
+        0.11767289282409664,
+        85.64424922284232,
+        0.0744026363463125,
+        83.67603644755786,
+        0.023435111725486478
+      ]
+    }
+  },
+  "monte_carlo.simulate_paths.rough_bergomi": {
+    "source": "Random123 Philox4x32-10, midpoint uniforms and Box-Muller, seed 42. NumPy 2.5.1. Allow binary64 summation and elementary function differences. Bennedsen-Lunde-Pakkanen hybrid integral, one exact near-field term and averaged tail kernel, log Euler.",
+    "abs_tol": 1e-10,
+    "expected": {
+      "values": [
+        100,
+        105.62938459913167,
+        112.79999690413473,
+        114.1449883141649,
+        118.0629559833318,
+        100,
+        94.67062634086581,
+        89.96112092159804,
+        88.30964086589923,
+        77.97945379391925,
+        100,
+        93.11321340180224,
+        81.5684232792992,
+        77.81956470350856,
+        62.65550330054454,
+        100,
+        107.39614319664803,
+        132.77273020888214,
+        133.60707271775328,
+        159.0812782819216,
+        100,
+        97.94051532225218,
+        104.72719975872174,
+        108.92161572622103,
+        102.97001133588293,
+        100,
+        102.10279134326743,
+        83.70928577475432,
+        59.09142083600927,
+        61.675519080691686
+      ]
+    }
+  },
+  "monte_carlo.simulate_paths.rough_bergomi_cholesky": {
+    "source": "Random123 Philox4x32-10, midpoint uniforms and Box-Muller, seed 42. NumPy 2.5.1. Allow binary64 summation and elementary function differences. NumPy Cholesky of fractional Gaussian noise covariance and log Euler.",
+    "abs_tol": 1e-10,
+    "expected": {
+      "values": [
+        100,
+        105.97022066348262,
+        106.75707803329138,
+        120.18486685237892,
+        126.63319126458043,
+        100,
+        98.92486456869405,
+        103.35725050665391,
+        103.67521909753098,
+        85.19790974930899,
+        100,
+        109.68680799825276,
+        123.67054762675829,
+        128.29620293874774,
+        135.93184451339448
+      ]
+    }
+  }
+}

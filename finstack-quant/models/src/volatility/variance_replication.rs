@@ -379,6 +379,22 @@ mod tests {
     use super::*;
     use crate::closed_form::bs_price;
 
+    fn flat_option(
+        strike: f64,
+        volatility: f64,
+        option_type: OptionType,
+    ) -> finstack_quant_core::Result<f64> {
+        bs_price(&crate::types::OptionMarketParams {
+            spot: 100.0,
+            strike,
+            rate: 0.0,
+            dividend_yield: 0.0,
+            volatility,
+            time_to_expiry: 1.0,
+            option_type,
+        })
+    }
+
     /// A wide, dense strike grid spanning deep into both wings. With this grid
     /// the discrete replication should reproduce flat-vol variance tightly.
     fn wide_grid() -> Vec<f64> {
@@ -393,13 +409,13 @@ mod tests {
             0.,
             1.,
             |_, _| Ok(0.2),
-            |k, _, _| {
+            |k, vol, side| {
                 if k < 80.0 {
                     Err(finstack_quant_core::Error::Validation(
                         "unresolved wing".into(),
                     ))
                 } else {
-                    Ok(1.)
+                    flat_option(k, vol, side)
                 }
             },
         )
@@ -413,28 +429,31 @@ mod tests {
         let t = 1.0;
         let fwd = 100.0;
         let r = 0.05;
-        let spot = fwd;
         let strikes = wide_grid();
-        let vol_fn = |_t: f64, _k: f64| Ok(vol);
-        let bs_fn = |k: f64, v: f64, opt: OptionType| {
-            bs_price(&crate::types::OptionMarketParams {
-                spot,
-                strike: k,
-                rate: r,
-                dividend_yield: 0.0,
-                volatility: v,
-                time_to_expiry: t,
-                option_type: opt,
-            })
-        };
-        let variance = carr_madan_forward_variance(&strikes, fwd, r, t, vol_fn, bs_fn)
-            .expect("Expected Some variance");
-        assert!(
-            (variance - vol * vol).abs() < 0.01,
-            "Expected ~{}, got {}",
-            vol * vol,
-            variance
-        );
+        // First case retains the original input with a split at spot. The
+        // second supplies the prepaid forward consistent with the 5% rate.
+        for (spot, expected) in [(100.0, 0.0425421927520482), (95.1229424500714, 0.04)] {
+            let vol_fn = |_t: f64, _k: f64| Ok(vol);
+            let bs_fn = |k: f64, v: f64, opt: OptionType| {
+                bs_price(&crate::types::OptionMarketParams {
+                    spot,
+                    strike: k,
+                    rate: r,
+                    dividend_yield: 0.0,
+                    volatility: v,
+                    time_to_expiry: t,
+                    option_type: opt,
+                })
+            };
+            let variance = carr_madan_forward_variance(&strikes, fwd, r, t, vol_fn, bs_fn)
+                .expect("Expected Some variance");
+            // Annual variance from the Black log contract. The unit-spaced
+            // strike quadrature admits two basis points of variance error.
+            assert!(
+                (variance - expected).abs() < 2e-4,
+                "spot={spot} variance={variance}"
+            );
+        }
     }
 
     #[test]
@@ -461,35 +480,20 @@ mod tests {
         );
     }
 
-    /// Sub-floor and nonfinite quotes must fail at the sampled strike.
     #[test]
     fn test_demeterfi_anchor_is_exact_not_taylor() {
-        let t = 0.75;
-        // A range of moneyness offsets, including a coarse-grid-sized 9% gap
-        // where the exact/Taylor discrepancy is clearly material.
-        for &(forward, k0) in &[
-            (100.6, 100.0), // ~0.6% — fine grid
-            (102.5, 100.0), // 2.5%
-            (109.0, 100.0), // 9% — coarse grid
-            (95.0, 100.0),  // forward below K₀ (last strike <= F can equal F-side)
+        // Offline Demeterfi–Derman–Kamal–Zou log-contract values at
+        // K0=100 and T=0.75. Even the smallest Taylor gap exceeds 1e-8.
+        for (forward, expected) in [
+            (100.6, 4.7808859873430434e-5),
+            (102.5, 0.0008196997590093253),
+            (109.0, 0.010192810023860447),
+            (95.0, 0.0034487850334680896),
         ] {
-            let m = forward / k0;
-            let exact = demeterfi_anchor(forward, k0, t);
-            let exact_ref = (2.0 / t) * ((m - 1.0) - m.ln());
-            let taylor = (1.0 / t) * (m - 1.0).powi(2);
-
+            let actual = demeterfi_anchor(forward, 100.0, 0.75);
             assert!(
-                (exact - exact_ref).abs() < 1e-14,
-                "demeterfi_anchor must return the exact log-contract form: \
-                 got {exact}, expected {exact_ref}"
-            );
-            // Exact and Taylor must differ — if `demeterfi_anchor` were the
-            // Taylor form this is where the regression would catch it.
-            let third_order = ((m - 1.0).powi(3) / 3.0 / t).abs();
-            assert!(
-                (exact - taylor).abs() > 0.4 * third_order,
-                "exact anchor must differ from the Taylor expansion at m={m}: \
-                 exact={exact}, taylor={taylor}"
+                (actual - expected).abs() < 1e-14,
+                "forward={forward} anchor={actual}"
             );
         }
     }
@@ -509,7 +513,7 @@ mod tests {
         let t = 0.75_f64;
         let r = 0.03_f64;
         let fwd = 100.6_f64;
-        let spot = fwd * (-r * t).exp();
+        let spot = 98.36177446164963;
         // Fine grid: 0.1 spacing — trapezoidal error well below 1e-4 in variance.
         let strikes: Vec<f64> = (1..=4000).map(|i| 0.1 * (i as f64)).collect();
         let vol_fn = |_t: f64, _k: f64| Ok(vol);
@@ -527,13 +531,9 @@ mod tests {
 
         let variance = carr_madan_forward_variance(&strikes, fwd, r, t, vol_fn, bs_fn)
             .expect("Expected Some variance");
-        assert!(
-            (variance - vol * vol).abs() < 5e-4,
-            "fine-grid flat-vol variance with the exact anchor should match \
-             vol²={}, got {}",
-            vol * vol,
-            variance
-        );
+        // Continuous flat Black variance, allowing the original 5 bp
+        // quadrature budget for a finite strike grid.
+        assert!((variance - 0.0625).abs() < 5e-4, "variance={variance}");
     }
 
     /// Regression for [P5-6](b): a strike grid that does not reach into the
@@ -569,7 +569,7 @@ mod tests {
 
         // The corrected narrow-grid variance should be close to vol². Before
         // the fix the same grid under-reported by several percent of variance.
-        let target = vol * vol;
+        let target = 0.04;
         assert!(
             (narrow_var - target).abs() < 0.10 * target,
             "wing-truncation correction should keep narrow-grid variance near \
@@ -612,12 +612,9 @@ mod tests {
         let fine: Vec<f64> = (1..=8000).map(|i| 1.0 + 0.25 * (i as f64)).collect();
         let variance = carr_madan_forward_variance(&fine, fwd, r, t, vol_fn, bs_fn)
             .expect("fine-grid variance");
-        assert!(
-            (variance - vol * vol).abs() < 5e-4,
-            "compensated summation should reproduce vol²={}, got {}",
-            vol * vol,
-            variance
-        );
+        // Continuous flat Black variance, allowing the original 5 bp
+        // quadrature budget for a finite strike grid.
+        assert!((variance - 0.09).abs() < 5e-4, "variance={variance}");
     }
 
     /// Regression for [P5-6](low) / item 5: a broken vol surface returning a
@@ -675,7 +672,7 @@ mod tests {
     #[test]
     fn test_carr_madan_rejects_too_few_strikes() {
         let vol_fn = |_t: f64, _k: f64| Ok(0.2);
-        let bs_fn = |_k: f64, _v: f64, _opt: OptionType| Ok(1.0);
+        let bs_fn = flat_option;
         assert!(
             carr_madan_forward_variance(&[100.0, 101.0], 100.0, 0.05, 1.0, vol_fn, bs_fn).is_err()
         );
@@ -684,7 +681,7 @@ mod tests {
     #[test]
     fn test_carr_madan_rejects_invalid_forward() {
         let vol_fn = |_t: f64, _k: f64| Ok(0.2);
-        let bs_fn = |_k: f64, _v: f64, _opt: OptionType| Ok(1.0);
+        let bs_fn = flat_option;
         let strikes: Vec<f64> = (50..=150).map(|k| k as f64).collect();
         assert!(carr_madan_forward_variance(&strikes, f64::NAN, 0.05, 1.0, vol_fn, bs_fn).is_err());
         assert!(carr_madan_forward_variance(&strikes, -1.0, 0.05, 1.0, vol_fn, bs_fn).is_err());
@@ -693,7 +690,7 @@ mod tests {
     #[test]
     fn test_carr_madan_rejects_invalid_time() {
         let vol_fn = |_t: f64, _k: f64| Ok(0.2);
-        let bs_fn = |_k: f64, _v: f64, _opt: OptionType| Ok(1.0);
+        let bs_fn = flat_option;
         let strikes: Vec<f64> = (50..=150).map(|k| k as f64).collect();
         assert!(
             carr_madan_forward_variance(&strikes, 100.0, 0.05, 0.0, vol_fn, bs_fn).is_err(),
@@ -708,7 +705,7 @@ mod tests {
     #[test]
     fn test_carr_madan_rejects_non_monotonic_strike_grid() {
         let vol_fn = |_t: f64, _k: f64| Ok(0.2);
-        let bs_fn = |_k: f64, _v: f64, _opt: OptionType| Ok(1.0);
+        let bs_fn = flat_option;
         // Non-monotonic — third entry breaks the ordering
         let strikes = vec![80.0, 100.0, 95.0, 120.0];
         assert!(
@@ -726,7 +723,7 @@ mod tests {
     #[test]
     fn test_carr_madan_rejects_non_finite_strike() {
         let vol_fn = |_t: f64, _k: f64| Ok(0.2);
-        let bs_fn = |_k: f64, _v: f64, _opt: OptionType| Ok(1.0);
+        let bs_fn = flat_option;
         let strikes = vec![80.0, f64::NAN, 120.0];
         assert!(carr_madan_forward_variance(&strikes, 100.0, 0.05, 1.0, vol_fn, bs_fn).is_err());
     }

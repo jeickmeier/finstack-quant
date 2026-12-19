@@ -86,17 +86,19 @@ mod tests {
         let model = DelinquencyModel::new(vec![1.0, 1.0, 1.0], vec![0.0, 0.0, 0.0]);
         let mut buckets = vec![0.0; 3];
         let mut performing = 1_000_000.0;
-        let mut charged = Vec::new();
-        for _ in 0..5 {
+        // Monthly current balances at 1% delinquency entry. A cohort
+        // first charges off three months after entering the first bucket.
+        for (balance, charge_off) in [
+            (990_000.0, 0.0),
+            (980_100.0, 0.0),
+            (970_299.0, 0.0),
+            (960_596.01, 10_000.0),
+            (950_990.049_9, 9_900.0),
+        ] {
             let outcome = roll_period(&mut buckets, &mut performing, 0.01, 1, &model);
-            charged.push(outcome.charged_off);
+            assert!((outcome.charged_off - charge_off).abs() < 1e-9);
+            assert!((performing - balance).abs() < 1e-6);
         }
-        // Entries of month 1 (10,000) charge off in month 4.
-        assert_eq!(charged[0], 0.0);
-        assert_eq!(charged[2], 0.0);
-        assert!((charged[3] - 10_000.0).abs() < 1e-9);
-        assert!((charged[4] - 9_900.0).abs() < 1e-9);
-        assert!((performing - 1_000_000.0 * 0.99_f64.powi(5)).abs() < 1e-6);
     }
 
     #[test]

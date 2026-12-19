@@ -281,7 +281,7 @@ mod tests {
             .get_scenario_pricing_overrides()
             .expect("overrides");
         let shock = overrides.scenario_price_shock_decimal.expect("price shock");
-        assert!((100.0 * (1.0 + shock) - 16.0).abs() < 1e-12);
+        assert!((shock - (-0.84)).abs() < 1e-12);
         assert_eq!(overrides.scenario_spread_shock_bp, Some(50.0));
     }
 

@@ -29,7 +29,7 @@ use wasm_bindgen::prelude::*;
 ///   basis: { portfolio_series_id: "portfolio", benchmark_series_id: "benchmark", return_policy: "reinvested", valuation: "dirty", fx: "native", fees: "net" },
 ///   sectors: ["Credit"],
 /// });
-/// console.log(report.active_return); // 0
+/// if (report.active_return !== 0) throw new Error("Identical holdings must have zero active return");
 /// ```
 #[wasm_bindgen(js_name = campisiAttribution, unchecked_return_type = "FiAttributionResult")]
 pub fn campisi_attribution(

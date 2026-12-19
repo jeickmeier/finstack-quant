@@ -45,7 +45,9 @@ instrument_class!(
     /// console.log(ndf.id);
     /// ndf.free();
     /// ```
-    JsNdf, "Ndf", Ndf
+    JsNdf,
+    "Ndf",
+    Ndf
 );
 instrument_surface!(JsNdf, "Ndf", JsNdfBuilder, "generated.valuations.Ndf");
 factories!(JsNdf, "Ndf", Ndf, {
@@ -123,13 +125,19 @@ builder_class!(
     /// updated.free();
     /// initial.free();
     /// ```
-    JsNdfBuilder, "NdfBuilder", NdfBuilder, JsNdf, |b| b.build()
+    JsNdfBuilder,
+    "NdfBuilder",
+    NdfBuilder,
+    JsNdf,
+    |b| b.build()
 );
 
 to_builder_method!(
     /// Seed an independent builder from the complete contract.
     /// @returns Builder carrying contractual terms, settlement state and market identifiers.
-    JsNdf, "Ndf", JsNdfBuilder
+    JsNdf,
+    "Ndf",
+    JsNdfBuilder
 );
 
 setters!(JsNdfBuilder, "NdfBuilder", {

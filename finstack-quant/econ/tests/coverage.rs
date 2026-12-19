@@ -13,30 +13,31 @@ const REPS: usize = 1000;
 #[derive(Default)]
 struct Study {
     covered: usize,
-    errors: Vec<f64>,
-    total_se: f64,
+    estimates: Vec<f64>,
+    standard_errors: Vec<f64>,
 }
 
 impl Study {
     fn record(&mut self, estimate: f64, truth: f64, se: f64, lo: f64, hi: f64) {
-        self.errors.push(estimate - truth);
-        self.total_se += se;
+        self.estimates.push(estimate);
+        self.standard_errors.push(se);
         self.covered += usize::from(lo <= truth && truth <= hi);
     }
 
-    fn check(&self, label: &str) {
+    fn check(&self, label: &str, truth: f64) {
         let n = REPS as f64;
-        assert_eq!(self.errors.len(), REPS);
-        let bias = self.errors.iter().sum::<f64>() / n;
-        let sd = (self.errors.iter().map(|e| (e - bias).powi(2)).sum::<f64>() / (n - 1.)).sqrt();
-        let reported = self.total_se / n;
+        assert_eq!(self.estimates.len(), REPS);
+        use finstack_quant_core::math::stats::{mean, std_dev};
+        let estimate = mean(&self.estimates).unwrap().unwrap();
+        let sd = std_dev(&self.estimates).unwrap().unwrap();
+        let reported = mean(&self.standard_errors).unwrap().unwrap();
         let coverage = self.covered as f64 / n;
         eprintln!(
-            "{label} n={REPS} bias={bias:.6} empirical_sd={sd:.6} mean_se={reported:.6} coverage={coverage:.3}"
+            "{label} n={REPS} estimate={estimate:.6} empirical_sd={sd:.6} mean_se={reported:.6} coverage={coverage:.3}"
         );
         assert!(
-            sd > 0.0 && bias.abs() <= 5.0 * sd / n.sqrt(),
-            "{label} bias {bias}"
+            sd > 0.0 && (estimate - truth).abs() <= 5.0 * sd / n.sqrt(),
+            "{label} estimate {estimate}"
         );
         assert!(
             (reported / sd - 1.0).abs() < 0.15,
@@ -131,9 +132,12 @@ fn causal_intervals_cover_planted_effects() -> Result<()> {
             b.upper[0].unwrap(),
         );
         let raw = iv(&[], &responses, &treatments, &instruments, &cr0)?.fit;
-        // 300 entity indicators and 3 independent time indicators plus the slope.
-        let correction = 300. / 299. * 1199. / (1200. - 304.);
-        assert!((b.covariance[0][0] / raw.covariance[0][0] - correction).abs() < 1e-12);
+        // First PCG64 stream, independent NumPy within-projection and
+        // clustered sandwich with 300 issuer and 3 period effects plus slope.
+        if stream == 0 {
+            assert!((raw.covariance[0][0] - 0.0009416675156334761).abs() < 1e-14);
+            assert!((b.covariance[0][0] - 0.0012643253007546037).abs() < 1e-14);
+        }
         unadjusted.record(
             raw.coefficients[0],
             3.,
@@ -165,10 +169,10 @@ fn causal_intervals_cover_planted_effects() -> Result<()> {
             f.robust_upper,
         );
     }
-    policy.check("did");
-    take_up.check("panel_iv_cr1");
-    unadjusted.check("panel_iv_cr0");
-    threshold.check("rd");
-    fuzzy.check("fuzzy_rd");
+    policy.check("did", 2.0);
+    take_up.check("panel_iv_cr1", 3.0);
+    unadjusted.check("panel_iv_cr0", 3.0);
+    threshold.check("rd", 4.0);
+    fuzzy.check("fuzzy_rd", 4.0);
     Ok(())
 }

@@ -39,11 +39,7 @@ fn test_parity_metric() {
     let parity = valuation.measures.get("parity").unwrap();
 
     // Parity should be around 1.5 for ITM scenario (150 * 10 / 1000)
-    let expected_parity = theoretical_parity(
-        market_params::SPOT_PRICE,
-        bond_params::CONVERSION_RATIO,
-        bond_params::NOTIONAL,
-    );
+    let expected_parity = 1.5;
 
     assert!(
         (*parity - expected_parity).abs() < TOLERANCE,
@@ -364,14 +360,13 @@ fn test_clean_dirty_price_reconciles_with_canonical_accrual() {
     let accrued = result.measures["accrued"];
     let clean = result.measures["clean_price"];
 
-    assert!(
-        accrued > 0.0,
-        "mid-period accrued interest should be positive"
-    );
-    assert!(
-        (clean + accrued - result.value.amount()).abs() < 1e-10,
-        "clean + accrued must equal dirty model value"
-    );
+    // Independent 200-step CRR exercise calculation, 25% volatility,
+    // 2% dividends, linear USD discount factors and ACT/365F cashflows.
+    // The three amounts are in USD, with 90 days accrued on April 1.
+    assert!((accrued - 12.328_767_123_287_67).abs() < 1e-10, "{accrued}");
+    assert!((clean - 1_656.678_508_816_428_3).abs() < 1e-9, "{clean}");
+    let dirty = result.value.amount();
+    assert!((dirty - 1_669.007_275_939_716).abs() < 1e-9, "{dirty}");
 }
 
 #[test]

@@ -283,8 +283,7 @@ class PositionRiskRequest:
     --------
     >>> from finstack_quant.models.factor.risk import PositionRiskRequest, PositionRiskSource, position_risk_report
     >>> request = PositionRiskRequest(["bond"], PositionRiskSource.parametric([100.0], [[0.04]]), confidence=0.95)
-    >>> position_risk_report(request).decomposition.portfolio_var < 0
-    True
+    >>> assert abs(position_risk_report(request).decomposition.portfolio_var + 32.89707253902943) < 1e-9
     """
 
     @staticmethod
@@ -314,8 +313,7 @@ class PositionRiskRequest:
         >>> from finstack_quant.models.factor.risk import PositionRiskSource, position_risk_report
         >>> request = PositionRiskRequest(["bond"], PositionRiskSource.parametric([100.0], [[0.04]]), confidence=0.95)
         >>> loaded = PositionRiskRequest.from_json(request.to_json())
-        >>> position_risk_report(loaded).decomposition.portfolio_var < 0
-        True
+        >>> assert abs(position_risk_report(loaded).decomposition.portfolio_var + 32.89707253902943) < 1e-9
         """
         ...
 
@@ -608,7 +606,6 @@ def position_risk_report(request: PositionRiskRequest | dict[str, Any]) -> Posit
     >>> from finstack_quant.models.factor.risk import position_risk_report
     >>> source = {"kind": "parametric", "weights": [1.0, 2.0], "covariance": [[0.04, 0.0], [0.0, 0.01]]}
     >>> report = position_risk_report({"confidence": 0.95, "position_ids": ["A", "B"], "source": source})
-    >>> round(report.decomposition.portfolio_var, 6)
-    -0.465235
+    >>> assert abs(report.decomposition.portfolio_var + 0.4652348614706693) < 1e-10
     """
     ...

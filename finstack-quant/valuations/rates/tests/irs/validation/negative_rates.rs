@@ -28,20 +28,16 @@ fn build_negative_rate_discount_curve(rate: f64, base_date: Date, curve_id: &str
     // For negative rates, discount factors > 1 at future dates
     // exp(-(-r)*T) = exp(r*T) > 1 for r > 0, but we're using rate = -0.005 etc.
     // So exp(-rate * T) where rate < 0 => exp(+|rate|*T) > 1
-    DiscountCurve::builder(curve_id)
-        .base_date(base_date)
-        .day_count(DayCount::Act360)
-        // Required for negative rates (DFs > 1)
-        .interp(InterpStyle::Linear) // Linear supports non-monotonic DFs
-        .knots([
-            (0.0, 1.0),
-            (1.0, (-rate).exp()),
-            (5.0, (-rate * 5.0).exp()),
-            (10.0, (-rate * 10.0).exp()),
-        ])
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .unwrap()
+    DiscountCurve::from_zero_rates(
+        curve_id,
+        base_date,
+        &[(1.0, rate), (5.0, rate), (10.0, rate)],
+        finstack_quant_core::math::Compounding::Continuous,
+        DayCount::Act360,
+        InterpStyle::Linear,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+    )
+    .unwrap()
 }
 
 /// Build a flat forward curve with negative rate
@@ -300,14 +296,15 @@ fn test_payer_receiver_symmetry_negative_rates() {
     let pv_payer = payer.value(&market, as_of).unwrap().amount();
     let pv_receiver = receiver.value(&market, as_of).unwrap().amount();
 
-    // Sum should be zero (opposite sides of same swap)
-    let sum = pv_payer + pv_receiver;
+    // QuantLib settlement and SOFR calendars, 3M quote with two-day
+    // spot, linear ACT/360 discount factors at -50 bp, projection -30 bp.
     assert!(
-        sum.abs() < 1.0, // Within $1 of zero for $1MM notional
-        "Payer + Receiver should sum to zero: {:.2} + {:.2} = {:.2}",
-        pv_payer,
-        pv_receiver,
-        sum
+        (pv_payer - (-20_494.833_034_724_234)).abs() < 1e-5,
+        "{pv_payer}"
+    );
+    assert!(
+        (pv_receiver - 20_494.833_034_724_234).abs() < 1e-5,
+        "{pv_receiver}"
     );
 }
 

@@ -21,8 +21,7 @@ use pyo3::prelude::*;
 #[pyclass(
     name = "SculptedDebtResult",
     module = "finstack_quant.cashflows",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone, Debug)]
 pub struct PySculptedDebtResult {

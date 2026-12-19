@@ -140,13 +140,22 @@ fn outcomes(model: &FittedModel) -> Vec<Outcome> {
         .collect()
 }
 
-/// `ours` within `relative` of `theirs`, relative to the larger magnitude.
-fn assert_near(ours: f64, theirs: f64, relative: f64, what: &str) {
-    let size = ours.abs().max(theirs.abs());
-    assert!(
-        (ours - theirs).abs() <= relative * size,
-        "{what}: {ours} against {theirs}"
-    );
+// NumPy weighted least squares on SciPy natural splines with the exact
+// integrated squared curvature penalty. The ridge acts on the full effect
+// vector under the weighted zero-mean constraint. These well-conditioned
+// systems permit absolute rounding error below 1e-10 bp and 1e-11 in df.
+const LEVELS: [&str; 3] = ["EUR", "GBP", "USD"];
+fn check_effects(model: &FittedModel, cohort: usize, expected: [f64; 3]) {
+    let actual = effects(model, cohort);
+    assert_eq!(actual.len(), 3);
+    for ((effect, level), reference) in actual.iter().zip(LEVELS).zip(expected) {
+        assert_eq!((&*effect.term, &*effect.level), ("ccy", level));
+        assert!(
+            (effect.value - reference).abs() <= 1e-10,
+            "effect {level}: {} vs {reference}",
+            effect.value
+        );
+    }
 }
 
 #[test]
@@ -168,54 +177,173 @@ fn with_no_shared_term_a_joint_fit_reproduces_the_independent_fits() {
     assert_eq!(ours.shared_degrees_of_freedom, Some(0.0));
     assert_eq!(theirs.shared_degrees_of_freedom, None);
 
-    // Both solve the same blocks, eliminated in a different order, so they
-    // agree to rounding: the blocks are scaled to a unit diagonal and their
-    // smallest pivot is far above the threshold.
-    const ROUNDING: f64 = 1e-11;
-    let mut smallest = f64::INFINITY;
-    for (ours, theirs) in ours.cohorts.iter().zip(&theirs.cohorts) {
-        assert_eq!(ours.outcome, Outcome::Converged {});
-        // What is read from the rows alone is the same number.
-        assert_eq!(ours.cohort, theirs.cohort);
-        assert_eq!(ours.observations, theirs.observations);
-        assert_eq!(ours.weight_sum, theirs.weight_sum);
-        assert_eq!(ours.effective_sample_size, theirs.effective_sample_size);
-        assert_eq!(
-            (ours.iterations, ours.scale, ours.threshold),
-            (0, None, None)
-        );
-        assert_near(
-            ours.degrees_of_freedom.expect("converged"),
-            theirs.degrees_of_freedom.expect("converged"),
-            ROUNDING,
-            "degrees of freedom",
-        );
-        smallest = smallest.min(theirs.min_pivot.expect("solved"));
-    }
-    // One matrix has one smallest pivot: the smallest of the cohorts' own.
-    for cohort in &ours.cohorts {
-        assert_near(
-            cohort.min_pivot.expect("solved"),
-            smallest,
-            ROUNDING,
-            "pivot",
-        );
+    // The independent pivot bounds include each possible first pivot on
+    // the normalized diagonal. The joint matrix has one minimum pivot.
+    let expected = [
+        (
+            46.0,
+            26.44999999999999,
+            6.374839067784451,
+            [-5.963087383546475, 11.833856577050962, 0.6105206149661786],
+            [0.7272305998487426, 0.7826493414296294],
+        ),
+        (
+            48.0,
+            26.381679389312986,
+            6.037661466774098,
+            [-3.1860092944865026, 10.040527229017854, -1.4772890882438352],
+            [0.7245980749804365, 0.7802190863716907],
+        ),
+        (
+            50.0,
+            27.173913043478258,
+            6.513621420210362,
+            [4.540092868501041, 7.628826547363737, -7.989780415436752],
+            [0.8254070433650661, 0.8291906694070329],
+        ),
+    ];
+    let joint_pivot = [0.7245980749804365, 0.7802190863716907];
+    let predictions = [
+        83.90945115875718,
+        126.43301561003607,
+        315.5249585339716,
+        72.49070256931105,
+        118.84427523312914,
+        332.1366336228869,
+        76.70147279414007,
+        146.99120726560355,
+        302.6879699228173,
+        85.84104403688268,
+        154.69655072545362,
+        299.3369392785099,
+        61.02987895545629,
+        139.04306345634964,
+        304.87807781478216,
+        83.76659982195761,
+        139.95466140067896,
+        273.1842225748037,
+        78.81983108456559,
+        133.27578505932357,
+        318.3515637085375,
+        83.29837933725805,
+        125.19226825137363,
+        316.93541406112405,
+        89.6468626492556,
+        131.4657888528266,
+        334.2638540778772,
+        70.07854353078851,
+        144.7054861659545,
+        311.56541197737147,
+        73.76810763648284,
+        142.69663353878457,
+        283.36512023366004,
+        59.94215860188427,
+        138.90521562771818,
+        305.57879976871436,
+        84.11588397147825,
+        139.66193261182815,
+        266.91355067799503,
+        96.61292423251072,
+        145.11750883893816,
+        323.1290523470831,
+        76.04585425736676,
+        122.41648015011675,
+        330.6809533431167,
+        77.8636159230835,
+        119.34296706863447,
+        317.13471019865943,
+        70.0051225783822,
+        144.12862309380267,
+        307.9939257707075,
+        72.81233271012137,
+        142.24942739054336,
+        283.98864510708626,
+        93.22788146284493,
+        152.0382976986378,
+        308.29483393912903,
+        77.86973638457329,
+        137.54800998624086,
+        272.9780143344594,
+        85.29437176846754,
+        132.12070812314258,
+        309.1992003439655,
+        75.3207896348122,
+        121.50161516284021,
+        331.6501477441451,
+        77.40627599426568,
+        118.73796160170394,
+        315.02503022575917,
+        87.66370784605414,
+        156.78130091248292,
+        307.72891279568285,
+        65.20812266500363,
+        140.1338591289214,
+        297.92446139869435,
+        82.36807980718373,
+        140.4485337285426,
+        290.9252116312526,
+        78.16522702429774,
+        137.0074473466228,
+        266.4934626434188,
+        85.09764354323268,
+        130.5964942321583,
+        310.88795530364837,
+        92.36821915038296,
+        133.9350798267152,
+        335.40992215908113,
+        70.49950990055257,
+        116.42423592853085,
+        324.870091892034,
+        76.1962373975729,
+        144.69800084826906,
+        289.1110932618305,
+        64.13404086595712,
+        139.77283253809966,
+        299.79616904070923,
+    ];
+    let independent_pivots = expected.map(|row| row.4);
+    for (model, ranges) in [(&joint, [joint_pivot; 3]), (&apart, independent_pivots)] {
+        let diagnostics = model.get_diagnostics();
+        assert_eq!(diagnostics.cohorts.len(), 3);
+        for (j, c) in diagnostics.cohorts.iter().enumerate() {
+            let (weight, size, df, effect, _) = expected[j];
+            assert_eq!(c.cohort, RATINGS[j]);
+            assert_eq!(c.outcome, Outcome::Converged {});
+            assert_eq!(c.observations, 32);
+            assert!((c.weight_sum - weight).abs() < 1e-11);
+            assert!((c.effective_sample_size - size).abs() < 1e-11);
+            assert_eq!((c.iterations, c.scale, c.threshold), (0, None, None));
+            assert!((c.degrees_of_freedom.unwrap() - df).abs() <= 1e-11);
+            let [lo, hi] = ranges[j];
+            let pivot = c.min_pivot.unwrap();
+            assert!(
+                (lo..=hi).contains(&pivot),
+                "pivot {pivot} outside {lo}..={hi}"
+            );
+            check_effects(model, j, effect);
+        }
+        assert!(max_abs_diff(&model.predict(&data).unwrap(), &predictions) <= 1e-10);
     }
 
-    let fitted = joint.predict(&data).expect("predict");
-    let reference = apart.predict(&data).expect("predict");
-    let largest = reference.iter().fold(0.0_f64, |size, v| size.max(v.abs()));
-    assert!(max_abs_diff(&fitted, &reference) <= ROUNDING * largest);
-    for (cohort, _) in RATINGS.iter().enumerate() {
-        for (ours, theirs) in effects(&joint, cohort).iter().zip(effects(&apart, cohort)) {
-            assert_eq!((&ours.term, &ours.level), (&theirs.term, &theirs.level));
-            assert!((ours.value - theirs.value).abs() <= ROUNDING * largest);
-        }
+    // One matrix has one smallest pivot: the smallest of the cohorts' own.
+    // Both fits solve the same blocks scaled to a unit diagonal, eliminated
+    // in a different order, so the two agree to rounding.
+    let smallest = theirs
+        .cohorts
+        .iter()
+        .map(|cohort| cohort.min_pivot.expect("solved"))
+        .fold(f64::INFINITY, f64::min);
+    for cohort in &ours.cohorts {
+        let pivot = cohort.min_pivot.expect("solved");
+        assert!(
+            (pivot - smallest).abs() <= 1e-11 * pivot.abs().max(smallest.abs()),
+            "joint pivot {pivot} against the smallest independent pivot {smallest}"
+        );
     }
 }
 
 #[test]
-fn under_the_huber_loss_a_joint_fit_is_within_the_stated_multiple_of_the_tolerance() {
+fn joint_and_independent_huber_fits_recover_the_per_cohort_optima() {
     const TOLERANCE: f64 = 1e-9;
     let rows = rows();
     let data = table_of(&rows);
@@ -248,44 +376,73 @@ fn under_the_huber_loss_a_joint_fit_is_within_the_stated_multiple_of_the_toleran
     let joint = fitted("joint", TOLERANCE);
     let apart = fitted("independent", TOLERANCE);
 
-    // The reweighting steps of a cohort shrink geometrically once its scale
-    // is frozen. The rate is read from how many more solves a tolerance a
-    // million times tighter costs. One solve is added to that count, since
-    // a stop test can land a solve early or late; a longer count is a
-    // slower rate, so the estimate errs high.
     let loose = fitted("independent", 1e-6);
     let tight = fitted("independent", 1e-12);
-    let rate = loose
+    // NumPy Huber fixed points using three reweightings before freezing
+    // each weighted MAD (binary64 sums in input order decide ties). Budgets in bp allow up to three final steps at
+    // the 330 bp scale. The burn-in scale is independent of stopping.
+    let expected = [
+        (
+            [
+                65.99416060143066,
+                74.54348451179253,
+                77.17943600771726,
+                78.88156227913723,
+                83.50457403311279,
+            ],
+            2.8786293866172614,
+            3.8717565250002166,
+        ),
+        (
+            [
+                123.51715319112955,
+                131.22677878566557,
+                138.3412846916215,
+                143.79206974485547,
+                150.16970133910348,
+            ],
+            5.358277383701559,
+            7.206883081078597,
+        ),
+        (
+            [
+                265.7518746245882,
+                278.6687725910907,
+                293.0323364523308,
+                307.06669575708776,
+                316.74306796140445,
+            ],
+            7.091190817218101,
+            9.537651649158345,
+        ),
+    ];
+    for (model, tolerance) in [
+        (&joint, 1e-6),
+        (&apart, 1e-6),
+        (&loose, 1e-3),
+        (&tight, 1e-9),
+    ] {
+        let d = model.get_diagnostics();
+        assert_eq!(d.cohorts.len(), 3);
+        for (j, knots) in knot_values(model).iter().enumerate() {
+            let (reference, scale, threshold) = expected[j];
+            assert!(
+                max_abs_diff(knots, &reference) <= tolerance,
+                "{knots:?} vs {reference:?}"
+            );
+            let cohort = &d.cohorts[j];
+            assert!((cohort.scale.unwrap() - scale).abs() <= 1e-10);
+            assert!((cohort.threshold.unwrap() - threshold).abs() <= 1e-10);
+        }
+    }
+    for (a, b) in tight
         .get_diagnostics()
         .cohorts
         .iter()
-        .zip(&tight.get_diagnostics().cohorts)
-        .map(|(loose, tight)| {
-            assert!(tight.iterations > loose.iterations);
-            1e-6_f64.powf(1.0 / f64::from(tight.iterations - loose.iterations + 1))
-        })
-        .fold(0.0, f64::max);
-
-    // A stop test bounds the last step, not the distance still to go, and
-    // what is left after a step of size `s` is at most `s * rate / (1 -
-    // rate)`. With no shared term the joint fit and each independent fit
-    // take the same steps and stop at different ones, so they differ by at
-    // most that multiple of the tolerance, relative to the largest
-    // coefficient of the joint fit, which is what its stop test divides by.
-    let multiple = rate / (1.0 - rate);
-    let (ours, theirs) = (knot_values(&joint), knot_values(&apart));
-    let largest = ours
-        .iter()
-        .flatten()
-        .fold(0.0_f64, |size, value| size.max(value.abs()));
-    for ((ours, theirs), rating) in ours.iter().zip(&theirs).zip(RATINGS) {
-        let moved = max_abs_diff(ours, theirs);
-        assert!(
-            moved <= multiple * TOLERANCE * largest,
-            "{rating}: moved {moved}, rate {rate}, multiple {multiple}"
-        );
+        .zip(&loose.get_diagnostics().cohorts)
+    {
+        assert!(a.iterations > b.iterations);
     }
-
     // One stop test: every cohort reports the one count of solves.
     let (ours, theirs) = (joint.get_diagnostics(), apart.get_diagnostics());
     let solves = ours.cohorts[0].iterations;
@@ -300,17 +457,6 @@ fn under_the_huber_loss_a_joint_fit_is_within_the_stated_multiple_of_the_toleran
             .iter()
             .any(|cohort| cohort.iterations != solves)
     );
-
-    // The scale is each cohort's own. It is frozen after the burn-in, where
-    // the two fits have taken the same steps, so it agrees to rounding; and
-    // one cohort's dispersion does not set another's threshold.
-    for (ours, theirs) in ours.cohorts.iter().zip(&theirs.cohorts) {
-        let scale = ours.scale.expect("huber");
-        assert_near(scale, theirs.scale.expect("huber"), 1e-10, "scale");
-        assert_eq!(ours.threshold, Some(1.345 * scale));
-    }
-    let scale = |cohort: usize| ours.cohorts[cohort].scale.expect("huber");
-    assert!(scale(2) > 2.0 * scale(0), "{} {}", scale(2), scale(0));
 }
 
 #[test]
@@ -354,11 +500,75 @@ fn a_cohort_without_enough_data_is_left_out_of_a_joint_fit() {
         diagnostics.shared_degrees_of_freedom,
         alone.get_diagnostics().shared_degrees_of_freedom
     );
-    assert_eq!(
-        model.predict(&table_of(&kept)).expect("predict"),
-        alone.predict(&table_of(&kept)).expect("predict")
-    );
-
+    let predictions = [
+        82.78725892033219,
+        126.47169596741914,
+        73.84371944619812,
+        117.1247438544519,
+        75.79648876959875,
+        148.61904703179664,
+        85.47251590880076,
+        155.60798112561258,
+        61.272789989047396,
+        137.01746911514448,
+        82.93203176820082,
+        141.66581126265277,
+        80.30359821324411,
+        132.59577756478615,
+        82.16278848805433,
+        125.10304083056002,
+        89.25583378956702,
+        132.78892626718638,
+        71.70069757808803,
+        143.77720040297154,
+        72.53219470739911,
+        143.057562457311,
+        60.00555811217433,
+        137.0220114697499,
+        83.25456543194593,
+        141.54399096417563,
+        96.31334428615891,
+        146.97007121971745,
+        77.39217046737224,
+        119.92581081250543,
+        76.76428242747399,
+        120.46212529504129,
+        71.64846808699028,
+        143.01676398146716,
+        71.42112908219983,
+        142.52279984234207,
+        93.2555499760521,
+        153.14517731293742,
+        79.47436810814645,
+        137.1871000861644,
+        84.2418153210388,
+        133.22571618741804,
+        76.65996902466884,
+        119.06829493832362,
+        76.33721978838548,
+        120.09024451796506,
+        87.54859452236859,
+        158.29764731690767,
+        66.14033022465767,
+        137.97711201084323,
+        81.63724182360932,
+        141.32537028823023,
+        79.74375671409301,
+        136.72298412891195,
+        84.02491849725763,
+        131.3818675900002,
+        91.94332787514955,
+        134.43775291328876,
+        71.96068409182202,
+        115.63719341776553,
+        75.32784968376414,
+        145.60209693633144,
+        64.88924049066537,
+        137.5923488573902,
+    ];
+    for fit in [&model, &alone] {
+        assert!(max_abs_diff(&fit.predict(&table_of(&kept)).unwrap(), &predictions) <= 1e-10);
+    }
     // Its rows took no part in the shared effect, so the level only they
     // hold is one the term did not see.
     let error = model
@@ -387,58 +597,28 @@ fn a_shared_effect_is_one_set_of_numbers_centred_on_the_pooled_mix() {
     .expect("fit");
     assert!(outcomes(&model).iter().all(|o| *o == Outcome::Converged {}));
 
-    // Every cohort publishes the same effects.
-    let shared = effects(&model, 0);
-    assert_eq!(shared.len(), 3);
-    assert_eq!(shared, effects(&model, 1));
-    assert_eq!(shared, effects(&model, 2));
-    let effect = |level: &str| -> f64 {
-        let found = shared.iter().find(|effect| effect.level == level);
-        found.expect("a level of the fit").value
-    };
-    // They differ, so the centring below is not the trivial one.
-    assert!(effect("GBP") - effect("EUR") > 5.0);
-
-    // The effects sum to zero over the weights the rows were fitted with:
-    // each cohort's weights rescaled to sum to its effective sample size.
-    let mut weighted_sum = 0.0;
-    let mut weighted_size = 0.0;
-    for rating in RATINGS {
-        let own: Vec<&Row> = rows.iter().filter(|row| row.0 == rating).collect();
-        let sum: f64 = own.iter().map(|row| row.3).sum();
-        let squares: f64 = own.iter().map(|row| row.3 * row.3).sum();
-        // Kish size over the sum: the factor that takes the sum to the size.
-        let factor = sum / squares;
-        for row in own {
-            weighted_sum += factor * row.3 * effect(row.4);
-            weighted_size += factor * row.3 * effect(row.4).abs();
-        }
-    }
-    assert!(
-        weighted_sum.abs() <= 1e-12 * weighted_size,
-        "{weighted_sum}"
-    );
-
-    // The effect is the same step in every cohort's curve.
-    for rating in RATINGS {
-        let at = |level: &str| {
-            model
-                .predict(&points(rating, &[6.0], level))
-                .expect("predict")[0]
-        };
-        let step = at("GBP") - at("EUR");
-        assert!((step - (effect("GBP") - effect("EUR"))).abs() <= 1e-10 * at("GBP").abs());
-    }
-
-    // The degrees of freedom of the shared coefficients are counted once,
-    // beside the cohorts' own. Two free effects under a ridge: between
-    // zero and two.
+    // One constrained effect vector for the pooled Kish-weighted mix.
+    // Degrees of freedom come from block traces of the penalized smoother.
+    let expected = [
+        [77.37553845031091, 88.86621486627556, 75.37135796766047],
+        [140.64461753061892, 152.13529394658354, 138.64043704796848],
+        [297.5963349979518, 309.08701141391646, 295.59215451530133],
+    ];
     let diagnostics = model.get_diagnostics();
-    let shared_part = diagnostics.shared_degrees_of_freedom.expect("joint");
-    assert!(shared_part > 1.0 && shared_part < 2.0, "{shared_part}");
-    for cohort in &diagnostics.cohorts {
-        let own = cohort.degrees_of_freedom.expect("converged");
-        assert!(own > 2.0 && own < KNOTS.len() as f64, "{own}");
+    assert_eq!(diagnostics.cohorts.len(), 3);
+    assert!((diagnostics.shared_degrees_of_freedom.unwrap() - 1.954193504193296).abs() < 1e-11);
+    let own = [4.525168635564851, 4.536231532904788, 4.355594090669683];
+    for (j, rating) in RATINGS.iter().enumerate() {
+        check_effects(
+            &model,
+            j,
+            [-1.3249390137823231, 10.165737402182316, -3.3291194964327664],
+        );
+        assert!((diagnostics.cohorts[j].degrees_of_freedom.unwrap() - own[j]).abs() < 1e-11);
+        for (level, value) in LEVELS.iter().zip(expected[j]) {
+            let served = model.predict(&points(rating, &[6.0], level)).unwrap();
+            assert!(max_abs_diff(&served, &[value]) <= 1e-10);
+        }
     }
 }
 
@@ -466,15 +646,6 @@ fn a_shared_spline_is_the_pooled_curve_served_on_each_cohorts_own_range() {
         .map(|(index, x)| 70.0 + 20.0 * x.ln_1p() + 2.0 * (2.1 * index as f64).sin())
         .collect();
     let w: Vec<f64> = (0..x.len()).map(|i| 1.0 + (i % 4) as f64 / 2.0).collect();
-    let range = |name: &str| -> (f64, f64) {
-        let own = x.iter().zip(&rating).filter(|(_, r)| **r == name);
-        own.fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), (x, _)| {
-            (low.min(*x), high.max(*x))
-        })
-    };
-    let (short_range, long_range) = (range("SHORT"), range("LONG"));
-    assert!(short_range.1 < 7.5 && long_range.0 >= 3.0 && long_range.1 > 11.0);
-
     let knots = [1.0, 4.0, 7.0, 10.0];
     let mut value = with(
         pooled(&knots, 2.0),
@@ -498,35 +669,90 @@ fn a_shared_spline_is_the_pooled_curve_served_on_each_cohorts_own_range() {
         assert_eq!(cohort.degrees_of_freedom, Some(0.0));
     }
     let pooled_summary = &whole.get_diagnostics().cohorts[0];
-    assert_near(
-        diagnostics.shared_degrees_of_freedom.expect("joint"),
-        pooled_summary.degrees_of_freedom.expect("converged"),
-        1e-11,
-        "degrees of freedom",
-    );
-
-    let at = |rating: &str, x: f64| -> f64 {
-        let row = table(vec![strings("rating", &[rating]), floats("x", &[x])]);
-        joint.predict(&row).expect("predict")[0]
-    };
-    let pooled_at = |x: f64| -> f64 {
-        whole
-            .predict(&table(vec![floats("x", &[x])]))
-            .expect("predict")[0]
-    };
-    // Inside both ranges the two cohorts are one curve, the pooled one. The
-    // rows are summed in a different order, hence rounding.
-    for x in [3.5, 5.0, 6.5] {
-        assert!(x > long_range.0 && x < short_range.1);
-        assert_eq!(at("SHORT", x), at("LONG", x));
-        assert_near(at("SHORT", x), pooled_at(x), 1e-11, "the pooled curve");
+    for df in [
+        diagnostics.shared_degrees_of_freedom,
+        pooled_summary.degrees_of_freedom,
+    ] {
+        assert!((df.unwrap() - 3.9330641037368075).abs() <= 1e-11);
     }
-    // Each cohort is served on the range of its own rows: flat beyond it,
-    // where the other cohort still follows the curve.
-    assert_eq!(at("SHORT", 11.0), at("SHORT", short_range.1));
-    assert_near(at("LONG", 11.0), pooled_at(11.0), 1e-11, "the pooled curve");
-    assert!((at("LONG", 11.0) - at("SHORT", 11.0)).abs() > 1.0);
-    assert_eq!(at("LONG", 1.0), at("LONG", long_range.0));
+    // The independent spline is clamped at each cohort's observed limits.
+    for (x, short, long, pooled) in [
+        (1.0, 84.83452212284352, 98.39546035847519, 84.83452212284352),
+        (3.5, 99.8935644516259, 99.8935644516259, 99.8935644516259),
+        (
+            5.0,
+            106.18787769694758,
+            106.18787769694758,
+            106.18787769694758,
+        ),
+        (
+            6.5,
+            110.38760294963977,
+            110.38760294963977,
+            110.38760294963977,
+        ),
+        (
+            11.0,
+            111.81135877665649,
+            119.88264586553595,
+            119.88264586553595,
+        ),
+        (
+            3.214781741250001,
+            98.39546035847519,
+            98.39546035847519,
+            98.39546035847519,
+        ),
+        (
+            7.117807436875019,
+            111.81135877665649,
+            111.81135877665649,
+            111.81135877665649,
+        ),
+    ] {
+        for (rating, expected) in [("SHORT", short), ("LONG", long)] {
+            let row = table(vec![strings("rating", &[rating]), floats("x", &[x])]);
+            assert!(max_abs_diff(&joint.predict(&row).unwrap(), &[expected]) <= 1e-10);
+        }
+        assert!(
+            max_abs_diff(
+                &whole.predict(&table(vec![floats("x", &[x])])).unwrap(),
+                &[pooled]
+            ) <= 1e-10
+        );
+    }
+    let range_of = |label: &str| {
+        x.iter()
+            .zip(&rating)
+            .filter(|(_, r)| **r == label)
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), (&v, _)| {
+                (lo.min(v), hi.max(v))
+            })
+    };
+    let short_range = range_of("SHORT");
+    let long_range = range_of("LONG");
+    let at = |label: &str, value: f64| {
+        joint
+            .predict(&table(vec![
+                strings("rating", &[label]),
+                floats("x", &[value]),
+            ]))
+            .unwrap()[0]
+    };
+    assert_eq!(
+        at("SHORT", 11.0).to_bits(),
+        at("SHORT", short_range.1).to_bits()
+    );
+    assert_eq!(
+        at("LONG", 1.0).to_bits(),
+        at("LONG", long_range.0).to_bits()
+    );
+    for shared_x in [3.5, 5.0, 6.5] {
+        assert_eq!(
+            at("SHORT", shared_x).to_bits(),
+            at("LONG", shared_x).to_bits()
+        );
+    }
 }
 
 #[test]

@@ -228,12 +228,9 @@ fn touch_vega_follows_the_active_scalar_quote() {
     option.instrument_pricing_overrides = option
         .instrument_pricing_overrides
         .with_implied_volatility(0.0);
-    let base = option.value(&market, as_of).expect("zero-vol PV").amount();
-    let mut up = option.clone();
-    up.instrument_pricing_overrides = up
-        .instrument_pricing_overrides
-        .with_implied_volatility(0.01);
-    let expected = up.value(&market, as_of).expect("one-vol-point PV").amount() - base;
+    // USD 1m down one-touch at 1.05, paid at expiry, spot 1.10,
+    // zero carry. Offline first-passage value at 1% less zero at 0%.
+    let expected = 3.364_605_499_403_588;
     let actual = option
         .price_with_metrics(&market, as_of, &[MetricId::Vega], PricingOptions::default())
         .expect("zero-vol forward difference")
@@ -295,32 +292,11 @@ fn fx_vanna_volga_shift_effective_volatility_at_off_grid_quotes() {
     let mut option = FxOption::example().expect("option");
     option.expiry = date!(2026 - 01 - 01);
     option.strike = 1.2;
-    let mut up = option.clone();
-    up.instrument_pricing_overrides = up
-        .instrument_pricing_overrides
-        .with_implied_volatility(0.21);
-    let mut down = option.clone();
-    down.instrument_pricing_overrides = down
-        .instrument_pricing_overrides
-        .with_implied_volatility(0.19);
-    let up_risk = up
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[MetricId::Delta, MetricId::Vega],
-            PricingOptions::default(),
-        )
-        .expect("up risk");
-    let down_risk = down
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[MetricId::Delta, MetricId::Vega],
-            PricingOptions::default(),
-        )
-        .expect("down risk");
-    let expected_vanna = (up_risk.measures["delta"] - down_risk.measures["delta"]) / 2.0;
-    let expected_volga = (up_risk.measures["vega"] - down_risk.measures["vega"]) / 2.0;
+    // Offline Garman–Kohlhagen delta and vega differences at 19% and
+    // 21% for a 1Y EUR 1m call with zero rates and 1.10 spot / 1.20 strike.
+    // Vanna is delta per vol point and volga is USD per vol point squared.
+    let expected_vanna = 10_106.050_665_277_318;
+    let expected_volga = 37.359_382_389_568_964;
     for use_override in [false, true] {
         if use_override {
             option.instrument_pricing_overrides = option

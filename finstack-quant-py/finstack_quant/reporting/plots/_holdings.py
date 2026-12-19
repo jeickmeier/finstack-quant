@@ -5,7 +5,12 @@ Examples:
 >>> from matplotlib.figure import Figure
 >>> from finstack_quant.portfolio import allocate_weights
 >>> from finstack_quant.reporting import plots
->>> result = allocate_weights({"scheme": "equal", "strategies": [{"id": "A"}, {"id": "B"}], "total_capital": 500})
+>>> result = allocate_weights({
+...     "scheme": "equal",
+...     "strategies": [{"id": "A"}, {"id": "B"}],
+...     "total_capital": "500",
+...     "capital_decimal_places": 2,
+... })
 >>> len(plots.portfolio_weights(result, ax=Figure().subplots()).patches)
 2
 """
@@ -355,7 +360,12 @@ def portfolio_weights(result: WeightAllocationResult | PortfolioOptimizationResu
     >>> from matplotlib.figure import Figure
     >>> from finstack_quant.portfolio import allocate_weights
     >>> from finstack_quant.reporting import plots
-    >>> result = allocate_weights({"scheme": "equal", "total_capital": 1000, "strategies": [{"id": "A"}, {"id": "B"}]})
+    >>> result = allocate_weights({
+    ...     "scheme": "equal",
+    ...     "total_capital": "1000",
+    ...     "capital_decimal_places": 2,
+    ...     "strategies": [{"id": "A"}, {"id": "B"}],
+    ... })
     >>> ax = plots.portfolio_weights(result, ax=Figure().subplots())
     >>> [float(bar.get_height()) for bar in ax.patches]
     [0.5, 0.5]
@@ -420,12 +430,29 @@ def brinson_attribution(result: BrinsonPeriodResult | CarinoLinkedAttribution, *
     >>> from finstack_quant.reporting import plots
     >>> row = {
     ...     "sector": "Loans",
-    ...     "portfolio_weight": 1,
-    ...     "benchmark_weight": 1,
+    ...     "portfolio_weight": "1",
+    ...     "benchmark_weight": "1",
     ...     "portfolio_return": 0.03,
     ...     "benchmark_return": 0.02,
     ... }
-    >>> result = brinson_linked([[row], [row]])
+    >>> basis = {
+    ...     "portfolio_series_id": "P",
+    ...     "benchmark_series_id": "B",
+    ...     "return_policy": "total_return",
+    ...     "valuation": "eod",
+    ...     "fx": "USD",
+    ...     "fees": "gross",
+    ... }
+    >>> result = brinson_linked([
+    ...     {
+    ...         "config": {"start": "2025-01-01", "end": "2025-02-01", "currency": "USD", "basis": basis},
+    ...         "sectors": [row],
+    ...     },
+    ...     {
+    ...         "config": {"start": "2025-02-01", "end": "2025-03-01", "currency": "USD", "basis": basis},
+    ...         "sectors": [row],
+    ...     },
+    ... ])
     >>> len(plots.brinson_attribution(result, ax=Figure().subplots()).patches)
     3
     """

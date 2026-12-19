@@ -43,8 +43,8 @@ class BetaRecovery:
     --------
     >>> from finstack_quant.models.credit import lgd
     >>> recovery = lgd.BetaRecovery(0.4, 0.2)
-    >>> (recovery.mean, round(recovery.mean_lgd, 2))
-    (0.4, 0.6)
+    >>> assert recovery.mean == 0.4
+    >>> assert abs(recovery.mean_lgd - 0.6) < 1e-12
 
     """
 
@@ -613,8 +613,9 @@ class WorkoutCosts:
         Examples
         --------
         >>> from finstack_quant.models.credit import lgd
-        >>> lgd.WorkoutCosts.standard().total_rate > 0.0
-        True
+        >>> costs = lgd.WorkoutCosts.standard()
+        >>> (costs.direct_cost_rate, costs.indirect_cost_rate, costs.total_rate)
+        (0.05, 0.03, 0.08)
         """
         ...
 
@@ -752,8 +753,8 @@ class WorkoutLgdResult(_FactoryOnly):
     ...     ' "workout_years": 2.0, "discount_rate": 0.05}'
     ... )
     >>> result = model.evaluate(100.0)
-    >>> round(result.lgd + result.recovery_rate, 12)
-    1.0
+    >>> assert abs(result.lgd - 0.564625850340136) < 1e-12
+    >>> assert abs(result.recovery_rate - 0.43537414965986393) < 1e-12
 
     """
 
@@ -1399,8 +1400,8 @@ class DownturnLgd(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.models.credit import lgd
-        >>> lgd.DownturnLgd.stressed(0.15, 0.4, 0.999).adjust(0.4) > 0.4
-        True
+        >>> stress = lgd.DownturnLgd.stressed(0.15, 0.4, 0.999)
+        >>> assert abs(stress.adjust(0.4) - 0.6345321420766021) < 1e-10
         """
         ...
 

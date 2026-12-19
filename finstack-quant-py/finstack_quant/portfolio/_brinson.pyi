@@ -7,6 +7,7 @@ from typing import Any
 import pandas as pd
 import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
+from finstack_quant._wire.portfolio import BrinsonPeriodConfig
 from finstack_quant.core.table import ArrowTable
 
 class BrinsonPeriodResult(_FactoryOnly):
@@ -20,18 +21,47 @@ class BrinsonPeriodResult(_FactoryOnly):
     Examples
     --------
     >>> from finstack_quant.portfolio import brinson_fachler
+    >>> cfg = {
+    ...     "start": "2025-01-01",
+    ...     "end": "2025-04-01",
+    ...     "currency": "USD",
+    ...     "basis": {
+    ...         "portfolio_series_id": "P",
+    ...         "benchmark_series_id": "B",
+    ...         "return_policy": "total_return",
+    ...         "valuation": "eod",
+    ...         "fx": "USD",
+    ...         "fees": "gross",
+    ...     },
+    ... }
     >>> sectors = [
     ...     {
     ...         "sector": "A",
-    ...         "portfolio_weight": 1.0,
-    ...         "benchmark_weight": 1.0,
+    ...         "portfolio_weight": "1",
+    ...         "benchmark_weight": "1",
     ...         "portfolio_return": 0.02,
     ...         "benchmark_return": 0.01,
     ...     }
     ... ]
-    >>> brinson_fachler(sectors).total_excess_return
+    >>> brinson_fachler(sectors, cfg).total_excess_return
     0.01
     """
+
+    @property
+    def source(self) -> dict[str, object]:
+        """
+        Retained configuration and sector inputs used to verify deserialization.
+
+        Returns
+        -------
+        dict[str, object]
+            JSON-shaped view of the canonical Rust field.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
 
     @property
     def sectors(self) -> list[dict[str, object]]:
@@ -256,10 +286,30 @@ class BrinsonPeriodResult(_FactoryOnly):
 
         Examples
         --------
-        >>> from finstack_quant.portfolio import BrinsonPeriodResult
-        >>> doc = '{"sectors": [], "total_allocation": 0.0, "total_selection": 0.0, "total_interaction": 0.0, "portfolio_return": 0.0, "benchmark_return": 0.0, "total_excess_return": 0.0}'
+        >>> from finstack_quant.portfolio import BrinsonPeriodResult, brinson_fachler
+        >>> cfg = {
+        ...     "start": "2025-01-01",
+        ...     "end": "2025-04-01",
+        ...     "currency": "USD",
+        ...     "basis": {
+        ...         "portfolio_series_id": "P",
+        ...         "benchmark_series_id": "B",
+        ...         "return_policy": "total_return",
+        ...         "valuation": "eod",
+        ...         "fx": "USD",
+        ...         "fees": "gross",
+        ...     },
+        ... }
+        >>> row = {
+        ...     "sector": "A",
+        ...     "portfolio_weight": "1",
+        ...     "benchmark_weight": "1",
+        ...     "portfolio_return": 0.02,
+        ...     "benchmark_return": 0.01,
+        ... }
+        >>> doc = brinson_fachler([row], cfg).to_json()
         >>> BrinsonPeriodResult.from_json(doc).total_excess_return
-        0.0
+        0.01
         """
         ...
 
@@ -283,16 +333,24 @@ class CarinoLinkedAttribution(_FactoryOnly):
     Examples
     --------
     >>> from finstack_quant.portfolio import brinson_fachler, carino_link
-    >>> period = [
-    ...     {
-    ...         "sector": "A",
-    ...         "portfolio_weight": 1.0,
-    ...         "benchmark_weight": 1.0,
-    ...         "portfolio_return": 0.02,
-    ...         "benchmark_return": 0.01,
-    ...     }
-    ... ]
-    >>> result = carino_link([brinson_fachler(p) for p in [period, period]])
+    >>> basis = {
+    ...     "portfolio_series_id": "P",
+    ...     "benchmark_series_id": "B",
+    ...     "return_policy": "total_return",
+    ...     "valuation": "eod",
+    ...     "fx": "USD",
+    ...     "fees": "gross",
+    ... }
+    >>> row = {
+    ...     "sector": "A",
+    ...     "portfolio_weight": "1",
+    ...     "benchmark_weight": "1",
+    ...     "portfolio_return": 0.02,
+    ...     "benchmark_return": 0.01,
+    ... }
+    >>> p1 = brinson_fachler([row], {"start": "2025-01-01", "end": "2025-02-01", "currency": "USD", "basis": basis})
+    >>> p2 = brinson_fachler([row], {"start": "2025-02-01", "end": "2025-03-01", "currency": "USD", "basis": basis})
+    >>> result = carino_link([p1, p2])
     >>> round(result.linked_selection, 4)
     0.0203
     """
@@ -342,6 +400,22 @@ class CarinoLinkedAttribution(_FactoryOnly):
         Notes
         -----
         This accessor does not raise; it returns the stored or derived value.
+        """
+        ...
+
+    @property
+    def active_return_compounded(self) -> float:
+        """
+        Independently compounded active return ``G_p - G_b``.
+
+        Returns
+        -------
+        float
+            The stored value from the canonical Rust result.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
         """
         ...
 
@@ -520,8 +594,28 @@ class CarinoLinkedAttribution(_FactoryOnly):
 
         Examples
         --------
-        >>> from finstack_quant.portfolio import CarinoLinkedAttribution
-        >>> doc = '{"periods": [], "portfolio_return_compounded": 0.0, "benchmark_return_compounded": 0.0, "linked_sectors": [], "linked_allocation": 0.0, "linked_selection": 0.0, "linked_interaction": 0.0}'
+        >>> from finstack_quant.portfolio import CarinoLinkedAttribution, brinson_linked
+        >>> basis = {
+        ...     "portfolio_series_id": "P",
+        ...     "benchmark_series_id": "B",
+        ...     "return_policy": "total_return",
+        ...     "valuation": "eod",
+        ...     "fx": "USD",
+        ...     "fees": "gross",
+        ... }
+        >>> row = {
+        ...     "sector": "A",
+        ...     "portfolio_weight": "1",
+        ...     "benchmark_weight": "1",
+        ...     "portfolio_return": 0.02,
+        ...     "benchmark_return": 0.01,
+        ... }
+        >>> doc = brinson_linked([
+        ...     {
+        ...         "config": {"start": "2025-01-01", "end": "2025-02-01", "currency": "USD", "basis": basis},
+        ...         "sectors": [row],
+        ...     },
+        ... ]).to_json()
         >>> CarinoLinkedAttribution.from_json(doc).linked_allocation
         0.0
         """
@@ -539,36 +633,36 @@ class CarinoLinkedAttribution(_FactoryOnly):
 
 def brinson_fachler(
     sectors: dict[str, Any] | list[Any] | pd.DataFrame | pl.DataFrame | Any,
+    config: BrinsonPeriodConfig,
 ) -> BrinsonPeriodResult:
     """
-    Compute single-period Brinson-Fachler attribution from sector inputs.
+    Compute single-period Brinson-Fachler attribution over exact decimal weights.
 
     Parameters
     ----------
     sectors : dict | list | pandas.DataFrame | polars.DataFrame | Any
-        Sequence of ``SectorPeriod`` records or a pandas/Polars
-        DataFrame or Arrow table with ``sector``, ``portfolio_weight``,
-        ``benchmark_weight``, ``portfolio_return``, and ``benchmark_return``
-        columns. Returns are simple decimal returns for the period (e.g.
-        ``0.02`` for +2%). A sector absent on one side keeps a zero weight;
-        its return on that side is ignored (an unheld sector takes its
-        benchmark return, so it has no selection or interaction effect; an
-        off-benchmark sector takes the benchmark total).
+        Sequence of ``SectorPeriod`` records or a pandas/Polars DataFrame or
+        Arrow table with ``sector``, ``portfolio_weight``, ``benchmark_weight``,
+        ``portfolio_return``, and ``benchmark_return`` columns. Weights are
+        exact decimal strings (or ``decimal.Decimal``) summing exactly to
+        ``1`` on each side. Zero-weight sides must omit their return (``None``).
+    config : BrinsonPeriodConfig
+        ``BrinsonPeriodConfig`` dictionary with ``start``, ``end``, ``currency``,
+        and nonblank ``basis`` fields.
 
     Returns
     -------
     BrinsonPeriodResult
-        Typed result with per-sector effects, effect totals, and
-        ``to_arrow()`` / ``to_pandas()`` / ``to_polars()`` / ``to_pyarrow()``
-        / ``to_json()`` exits;
-        serialize with ``to_json()`` for the wire string.
+        Typed result with retained ``source``, per-sector effects, totals, and
+        tabular/JSON exits.
 
     Raises
     ------
     PortfolioError
-        If sector weights do not sum to one or returns are invalid.
+        If dates or basis are invalid, weights fail exact ``1`` sums, return
+        presence disagrees with zero/nonzero weights, or outputs fail bounds.
     ValueError
-        If ``sectors`` is malformed.
+        If ``sectors`` or ``config`` is malformed.
 
     Sources
     -------
@@ -577,16 +671,29 @@ def brinson_fachler(
     Examples
     --------
     >>> from finstack_quant.portfolio import brinson_fachler
+    >>> cfg = {
+    ...     "start": "2025-01-01",
+    ...     "end": "2025-04-01",
+    ...     "currency": "USD",
+    ...     "basis": {
+    ...         "portfolio_series_id": "P",
+    ...         "benchmark_series_id": "B",
+    ...         "return_policy": "total_return",
+    ...         "valuation": "eod",
+    ...         "fx": "USD",
+    ...         "fees": "gross",
+    ...     },
+    ... }
     >>> sectors = [
     ...     {
     ...         "sector": "A",
-    ...         "portfolio_weight": 1.0,
-    ...         "benchmark_weight": 1.0,
+    ...         "portfolio_weight": "1",
+    ...         "benchmark_weight": "1",
     ...         "portfolio_return": 0.02,
     ...         "benchmark_return": 0.01,
     ...     }
     ... ]
-    >>> brinson_fachler(sectors).total_excess_return
+    >>> brinson_fachler(sectors, cfg).total_excess_return
     0.01
     """
     ...
@@ -598,29 +705,29 @@ def carino_link(
     Carino-link already-computed single-period Brinson-Fachler results.
 
     Binds Rust ``carino_link``, like :func:`campisi_carino_link` and
-    :func:`grid_carino_link`. To link raw sector inputs, attribute each period
-    first: ``carino_link([brinson_fachler(p) for p in periods])``. The same
-    input the WASM ``carinoLink`` takes.
+    :func:`grid_carino_link`. Replays retained period sources into exact
+    rational arithmetic and links over contiguous windows with matching basis
+    and sector ordering.
 
     Parameters
     ----------
     periods : dict | sequence | pandas.DataFrame | polars.DataFrame | Any
-        Chronological sequence of typed ``BrinsonPeriodResult`` objects (as
-        returned by :func:`brinson_fachler`) or their dict form (for example
-        ``json.loads(brinson_fachler(...).to_json())`` per period) with identical
-        sector ordering in every period.
+        Chronological, contiguous sequence of typed ``BrinsonPeriodResult``
+        objects (or their dict wire form) with matching currency, basis, and
+        identical sector ordering in every period.
 
     Returns
     -------
     CarinoLinkedAttribution
-        Typed result with linked per-sector effects and compounded returns;
-        use serialize with ``to_json()`` for the wire string.
+        Typed result with linked per-sector effects and compounded portfolio,
+        benchmark, and active returns; call ``to_json()`` for wire JSON.
 
     Raises
     ------
     PortfolioError
-        If the sequence is empty or changes sector ordering, or a period
-        return is non-finite or at most ``-1``.
+        If the sequence is empty, dates have gaps or overlaps, currency/basis
+        differs, sector ordering changes, a period fails source replay, or a
+        period return is at or below ``-1``.
     ValueError
         If ``periods`` is malformed.
 
@@ -632,69 +739,76 @@ def carino_link(
     --------
     >>> import json
     >>> from finstack_quant.portfolio import brinson_fachler, carino_link
-    >>> period = [
-    ...     {
-    ...         "sector": "A",
-    ...         "portfolio_weight": 1.0,
-    ...         "benchmark_weight": 1.0,
-    ...         "portfolio_return": 0.02,
-    ...         "benchmark_return": 0.01,
-    ...     }
-    ... ]
-    >>> result = json.loads(brinson_fachler(period).to_json())
-    >>> linked = carino_link([result, result])
+    >>> basis = {
+    ...     "portfolio_series_id": "P",
+    ...     "benchmark_series_id": "B",
+    ...     "return_policy": "total_return",
+    ...     "valuation": "eod",
+    ...     "fx": "USD",
+    ...     "fees": "gross",
+    ... }
+    >>> row = {
+    ...     "sector": "A",
+    ...     "portfolio_weight": "1",
+    ...     "benchmark_weight": "1",
+    ...     "portfolio_return": 0.02,
+    ...     "benchmark_return": 0.01,
+    ... }
+    >>> p1 = json.loads(
+    ...     brinson_fachler(
+    ...         [row], {"start": "2025-01-01", "end": "2025-02-01", "currency": "USD", "basis": basis}
+    ...     ).to_json()
+    ... )
+    >>> p2 = json.loads(
+    ...     brinson_fachler(
+    ...         [row], {"start": "2025-02-01", "end": "2025-03-01", "currency": "USD", "basis": basis}
+    ...     ).to_json()
+    ... )
+    >>> linked = carino_link([p1, p2])
     >>> round(linked.linked_selection, 4)
     0.0203
     """
     ...
 
 def brinson_linked(
-    periods: list[list[dict[str, Any]]]
+    periods: Sequence[dict[str, Any]]
+    | list[list[dict[str, Any]]]
     | Sequence[pd.DataFrame | pl.DataFrame | Any]
     | pd.DataFrame
     | pl.DataFrame
     | Any,
+    configs: Sequence[BrinsonPeriodConfig] | dict[str, BrinsonPeriodConfig] | None = None,
 ) -> CarinoLinkedAttribution:
     """
     Attribute each period with Brinson-Fachler and Carino-link the results.
 
-    Binds Rust ``brinson_linked``: the multi-period Brinson-Fachler report in
-    one call, identical to ``carino_link([brinson_fachler(p) for p in periods])``.
-    The same input the WASM ``brinsonLinked`` takes.
+    Binds Rust ``brinson_linked``.
 
     Parameters
     ----------
-    periods : list[list[dict]] | sequence[DataFrame] | pd.DataFrame | pl.DataFrame | Any
-        Chronological periods given as a list of per-period ``SectorPeriod``
-        record lists, a sequence of per-period pandas/Polars DataFrames or Arrow
-        tables, or a single tidy pandas/Polars DataFrame or Arrow table with a
-        ``period`` column grouping periods in first-appearance order. Each row
-        holds ``sector``, ``portfolio_weight``,
-        ``benchmark_weight``, ``portfolio_return``, and ``benchmark_return``.
-        Weights are decimal fractions summing to one on each side; returns are
-        decimal period returns (``0.015`` is +1.5 %). Every period lists the
-        same sectors in the same order; a sector absent on one side keeps a
-        zero weight, and its return on that side is ignored (an unheld sector
-        has no selection or interaction effect).
+    periods : sequence[dict] | list[list[dict]] | sequence[DataFrame] | pd.DataFrame | pl.DataFrame | Any
+        Either a chronological sequence of ``BrinsonAttributionSource`` dicts
+        (each ``{"config": BrinsonPeriodConfig, "sectors": list[SectorPeriod]}``
+        when ``configs`` is ``None``), or per-period sector sequences / a tidy
+        DataFrame with a ``period`` column paired with ``configs``.
+    configs : sequence[BrinsonPeriodConfig] | dict[str, BrinsonPeriodConfig] | None, default None
+        Period configurations (`BrinsonPeriodConfig`) matching each period in
+        ``periods`` when ``periods`` omits inline ``config`` wrappers, or keyed
+        by ``period`` label for a tidy DataFrame.
 
     Returns
     -------
     CarinoLinkedAttribution
-        Per-period sector allocation, selection and interaction
-        (``periods``), linked effects by sector (``linked_sectors``) and by
-        effect (``linked_allocation``, ``linked_selection``,
-        ``linked_interaction``), and the compounded portfolio and benchmark
-        returns. The linked effects sum to the compounded active return.
+        Per-period decompositions, linked effects by sector and total, and
+        compounded portfolio, benchmark, and active returns.
 
     Raises
     ------
     PortfolioError
-        If there are no periods, a period fails Brinson-Fachler (no sectors,
-        a non-finite input, or weights not summing to one; the message names
-        the zero-based period), the sector ordering changes between periods,
-        or a period return is at most ``-1``.
+        If periods are empty, fail validation, have date gaps or overlaps,
+        change sector ordering or basis, or include a return at or below ``-1``.
     ValueError
-        If ``periods`` is malformed or a row has an unknown field.
+        If ``periods`` or ``configs`` is malformed.
 
     Sources
     -------
@@ -704,6 +818,14 @@ def brinson_linked(
     Examples
     --------
     >>> from finstack_quant.portfolio import brinson_linked
+    >>> basis = {
+    ...     "portfolio_series_id": "P",
+    ...     "benchmark_series_id": "B",
+    ...     "return_policy": "total_return",
+    ...     "valuation": "eod",
+    ...     "fx": "USD",
+    ...     "fees": "gross",
+    ... }
     >>> def row(sector, wp, wb, rp, rb):
     ...     return {
     ...         "sector": sector,
@@ -713,13 +835,18 @@ def brinson_linked(
     ...         "benchmark_return": rb,
     ...     }
     >>> periods = [
-    ...     [row("Tech", 0.7, 0.5, 0.10, 0.06), row("Energy", 0.3, 0.5, 0.04, 0.05)],
-    ...     [row("Tech", 0.6, 0.5, 0.02, 0.03), row("Energy", 0.4, 0.5, -0.01, 0.00)],
+    ...     {
+    ...         "config": {"start": "2025-01-01", "end": "2025-02-01", "currency": "USD", "basis": basis},
+    ...         "sectors": [row("Tech", "0.7", "0.5", 0.10, 0.06), row("Energy", "0.3", "0.5", 0.04, 0.05)],
+    ...     },
+    ...     {
+    ...         "config": {"start": "2025-02-01", "end": "2025-03-01", "currency": "USD", "basis": basis},
+    ...         "sectors": [row("Tech", "0.6", "0.5", 0.02, 0.03), row("Energy", "0.4", "0.5", -0.01, 0.00)],
+    ...     },
     ... ]
     >>> report = brinson_linked(periods)
-    >>> active = report.portfolio_return_compounded - report.benchmark_return_compounded
     >>> linked = report.linked_allocation + report.linked_selection + report.linked_interaction
-    >>> abs(linked - active) < 1e-12
+    >>> abs(linked - report.active_return_compounded) < 1e-12
     True
     >>> [s["sector"] for s in report.linked_sectors]
     ['Tech', 'Energy']

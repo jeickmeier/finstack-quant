@@ -13,6 +13,44 @@ use finstack_quant_models::rates::hw1f::Hw1fMcConfig;
 use finstack_quant_valuations_core::pricer::Pricer;
 use time::Month;
 
+#[path = "hw1f_curve_repricing.rs"]
+mod hw1f_curve_repricing;
+#[path = "hw1f_drivers.rs"]
+mod hw1f_drivers;
+#[path = "issuer_exercise.rs"]
+mod issuer_exercise;
+
+// Exercise the generic Hull-White drivers with the real note payoff.
+// With a fully observed zero coupon, the only remaining cash is principal.
+fn principal_note(
+    event_count: usize,
+    payment_date: Date,
+    notional: f64,
+    calls: &[(Date, f64)],
+    rate_center: f64,
+) -> CallableRangeAccrualPayoff {
+    let mut events = vec![CallableRangeAccrualEvent::default(); event_count];
+    events.last_mut().expect("payment event").payment_date = Some(payment_date);
+    CallableRangeAccrualPayoff {
+        lower_bound: 0.02,
+        upper_bound: 0.04,
+        coupon_rate: 0.0,
+        notional,
+        events: events.into(),
+        calls: Arc::from(calls),
+        final_call_fraction: None,
+        past_in_range: 0,
+        total_past_observations: 1,
+        future_observations: 0,
+        days_in_range: 0,
+        observations_seen: 0,
+        next_event: 0,
+        bank_at_final_payment: None,
+        basis: ShortRateBasis::new(2).expect("basis"),
+        rate_center,
+    }
+}
+
 fn date(year: i32, month: Month, day: u8) -> Date {
     Date::from_calendar_date(year, month, day).expect("valid date")
 }
@@ -66,18 +104,16 @@ fn test_callable(
 }
 
 fn market(as_of: Date, discount_rate: f64, short_rate: f64) -> MarketContext {
-    let discount = DiscountCurve::builder("USD-OIS")
-        .base_date(as_of)
-        .day_count(DayCount::Act365F)
-        .knots([
-            (0.0, 1.0),
-            (0.5, (-discount_rate * 0.5).exp()),
-            (1.5, (-discount_rate * 1.5).exp()),
-        ])
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .expect("discount curve");
+    let discount = DiscountCurve::from_zero_rates(
+        "USD-OIS",
+        as_of,
+        &[(0.5, discount_rate), (1.5, discount_rate)],
+        finstack_quant_core::math::Compounding::Continuous,
+        DayCount::Act365F,
+        finstack_quant_core::math::interp::InterpStyle::MonotoneConvex,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+    )
+    .expect("discount curve");
     MarketContext::new()
         .insert(discount)
         .expect("insert market curve")
@@ -87,16 +123,40 @@ fn market(as_of: Date, discount_rate: f64, short_rate: f64) -> MarketContext {
         )
 }
 
-fn deterministic_pricer(paths: usize) -> CallableRangeAccrualPricer {
-    CallableRangeAccrualPricer::with_hw_params(
-        HullWhiteCalibrationParams::new(0.05, 1e-12).expect("hw params"),
-    )
-    .with_config(Hw1fMcConfig {
-        num_paths: paths,
-        antithetic: false,
-        min_steps_between_events: 1,
-        ..Default::default()
-    })
+// The 6M forward at a flat 2% rate is 2.01003%, just 1 bp above
+// the lower barrier. At 0.1 bp/sqrt(year) the barrier is over eight
+// standard deviations away even at the last fixing. This isolates the
+// all-in-range exercise cases under stochastic discounting. Discounted
+// cash moments give a maximum pair SE of 0.000000790 USD for the
+// 10,000-pair estimator. Six SE and floating-point reduction fit in
+// 0.00001 USD. The separate 10 bp case exercises random barrier hits.
+fn low_vol_params() -> HullWhiteCalibrationParams {
+    HullWhiteCalibrationParams::new(0.05, 0.000_01).expect("hw params")
+}
+
+fn low_vol_pricer() -> CallableRangeAccrualPricer {
+    CallableRangeAccrualPricer::with_hw_params(low_vol_params())
+}
+
+// At this positive sigma the default antithetic estimator has a positive
+// standard error but its confidence bounds round to the mean. The engine
+// must report the lost precision (MC engine and estimation ADR, §7).
+#[test]
+fn rejects_unresolved_antithetic_interval() {
+    let as_of = date(2025, Month::January, 1);
+    let curves = market(as_of, 0.02, 0.03);
+    let note = test_callable(vec![date(2025, Month::July, 1)], None, 0.06);
+    let pricer = CallableRangeAccrualPricer::with_hw_params(
+        HullWhiteCalibrationParams::new(0.05, 1e-12).expect("positive volatility"),
+    );
+    let error = pricer
+        .price_estimate(&note, &curves, as_of)
+        .expect_err("unresolved 95% interval");
+    assert!(
+        matches!(error, finstack_quant_core::Error::Validation(ref msg)
+        if msg.contains("95% interval must strictly bracket")),
+        "{error}"
+    );
 }
 
 /// `mc_basis_degree` must be a live config surface: degree 3+ switches the
@@ -117,7 +177,6 @@ fn basis_degree_config_changes_lsmc_price() {
             HullWhiteCalibrationParams::new(0.05, 0.01).expect("hw params"),
         )
         .with_config(Hw1fMcConfig {
-            num_paths: 256,
             antithetic: false,
             min_steps_between_events: 1,
             basis_degree: degree,
@@ -252,17 +311,18 @@ fn implied_volatility_is_not_used_as_hw1f_sigma() {
         .market_quotes
         .implied_volatility = Some(0.20);
 
-    let pv_no_iv = deterministic_pricer(8)
+    let pv_no_iv = low_vol_pricer()
         .price_estimate(&no_iv, &curves, as_of)
         .expect("no iv")
         .mean
         .amount();
-    let pv_with_iv = deterministic_pricer(8)
+    let pv_with_iv = low_vol_pricer()
         .price_estimate(&with_iv, &curves, as_of)
         .expect("with iv")
         .mean
         .amount();
 
+    assert!((pv_no_iv - 1057633.2688175982).abs() < 0.00001);
     assert!(
         (pv_with_iv - pv_no_iv).abs() < 1e-9,
         "implied_volatility must not alter callable range accrual HW1F sigma: no_iv={pv_no_iv}, with_iv={pv_with_iv}"
@@ -280,33 +340,38 @@ fn no_eligible_call_dates_prices_like_noncallable_note() {
         Some(date(2030, Month::January, 1)),
         0.06,
     );
-    let maturity = *inst
-        .range_accrual
-        .observation_dates
-        .last()
-        .expect("maturity");
-    let df = curves
-        .get_discount("USD-OIS")
-        .expect("discount")
-        .df_between_dates(as_of, maturity)
-        .expect("df");
-    // All observations are in range (deterministic short rate ≈ 3%). The
-    // coupon is quoted annually and scales by the contractual accrual year
-    // fraction; principal redeems at par.
-    let expected = inst.range_accrual.notional.amount()
-        * (inst.range_accrual.coupon_rate
-            * inst
-                .range_accrual
-                .accrual_year_fraction()
-                .expect("accrual factor")
-            + 1.0)
-        * df;
+    // All three observations in range, 546-day annual coupon and par,
+    // discounted at 2% continuous. USD per position.
+    let expected = 1057633.2688175982;
 
-    let estimate = deterministic_pricer(8)
+    let estimate = low_vol_pricer()
         .price_estimate(&inst, &curves, as_of)
         .expect("price");
 
-    assert!((estimate.mean.amount() - expected).abs() < 1.0);
+    assert!((estimate.mean.amount() - expected).abs() < 0.00001);
+}
+
+#[test]
+fn locked_note_prices_random_in_range_observations() {
+    let as_of = date(2025, Month::January, 1);
+    let curves = market(as_of, 0.02, 0.03);
+    let note = test_callable(
+        vec![date(2025, Month::July, 1)],
+        Some(date(2030, Month::January, 1)),
+        0.06,
+    );
+    // At 10 bp volatility each fixing has a material chance of landing
+    // on either side of 2%. Gaussian 6M log bond ratios under the final
+    // payment measure give this USD price. Bivariate normal integration
+    // gives SE 74.2014 USD for 10,000 pairs, or 446 USD at six SE.
+    let pricer = CallableRangeAccrualPricer::with_hw_params(
+        HullWhiteCalibrationParams::new(0.05, 0.001).expect("hw params"),
+    );
+    let estimate = pricer.price_estimate(&note, &curves, as_of).expect("price");
+    assert!(
+        (estimate.mean.amount() - 1017922.9856673282).abs() < 446.0,
+        "{estimate:?}"
+    );
 }
 
 #[test]
@@ -319,16 +384,27 @@ fn issuer_call_reduces_value_below_bullet_at_realistic_coupon() {
     // Bullet: the same note but the call is locked out, so it never fires.
     let bullet = test_callable(vec![call_date], Some(date(2030, Month::January, 1)), 0.06);
 
-    let callable_pv = deterministic_pricer(8)
+    let callable_pv = low_vol_pricer()
         .price_estimate(&callable, &curves, as_of)
         .expect("callable")
         .mean
         .amount();
-    let bullet_pv = deterministic_pricer(8)
+    let bullet_pv = low_vol_pricer()
         .price_estimate(&bullet, &curves, as_of)
         .expect("bullet")
         .mean
         .amount();
+
+    // First-date redemption with one accrued observation versus
+    // redemption at maturity with all three observations in range.
+    assert!(
+        (callable_pv - 1019753.7667364194).abs() < 0.00001,
+        "{callable_pv}"
+    );
+    assert!(
+        (bullet_pv - 1057633.2688175982).abs() < 0.00001,
+        "{bullet_pv}"
+    );
 
     // The issuer call strips value from the holder: a realistic-coupon
     // callable note must price strictly below the otherwise-identical bullet.
@@ -366,10 +442,29 @@ fn range_capture_discounts_the_issuer_call_or_delayed_final_cash_at_payment() {
         ..Default::default()
     });
 
-    for (date, percent) in [
-        (early_date, 50.0),
-        (payment_date, 95.0),
-        (payment_date, 102.0),
+    // Independently generated by `scripts/golden/reference/exotics_equity_mc_reference.py`
+    // (verify_hw1f_exotics) using Random123 Philox4x32-10, HW1F covariance Cholesky,
+    // LSMC training/pricing populations, and the 6M HW bond formula.
+    let samples: std::collections::BTreeMap<String, Vec<[f64; 4]>> =
+        serde_json::from_str(include_str!("path_references.json")).expect("seeded path references");
+    for (date, percent, rows, decision, redemption, termination_step) in [
+        (early_date, 50., &samples["50"], "call", None, Some(1)),
+        (
+            payment_date,
+            95.,
+            &samples["95"],
+            "call",
+            Some(950_000.),
+            None,
+        ),
+        (
+            payment_date,
+            102.,
+            &samples["102"],
+            "continue",
+            Some(1_000_000.),
+            None,
+        ),
     ] {
         let mut inst = test_callable(vec![date], None, 0.06);
         inst.call_provision.price_pct_of_par = percent;
@@ -387,31 +482,47 @@ fn range_capture_discounts_the_issuer_call_or_delayed_final_cash_at_payment() {
             };
             let (estimate, result) = with_capture(Some(&request), price).unwrap();
             assert_eq!(estimate, plain);
-            for path in result.unwrap().paths.unwrap().paths {
-                let early = date == early_date;
-                assert_eq!(path.cashflows.len(), if early { 1 } else { 2 });
-                assert_eq!(path.termination_step, early.then_some(1));
+            let paths = result.unwrap().paths.unwrap().paths;
+            assert_eq!(paths.len(), rows.len());
+            let expected_mean_pv: f64 =
+                rows.iter().map(|row| row[2]).sum::<f64>() / rows.len() as f64;
+            assert!((plain.mean.amount() - expected_mean_pv).abs() < 1e-8);
+            for path in paths {
+                assert_eq!(path.termination_step, termination_step);
+                assert_eq!(path.cashflows.len(), 1 + usize::from(redemption.is_some()));
+                assert_eq!(
+                    path.cashflows.get(1).map(|flow| flow.amount.amount()),
+                    redemption
+                );
                 if details {
-                    let decision = path.events.last().unwrap();
-                    assert_eq!(
-                        decision.kind,
-                        if percent < 100.0 { "call" } else { "continue" }
-                    );
+                    assert_eq!(path.events.last().expect("decision").kind, decision);
                     assert_eq!(path.times.last(), Some(&model_time(as_of, date)));
                 } else {
                     assert!(path.states.is_empty() && path.events.is_empty());
                 }
-                let mut pv = 0.0;
+                let [bank, expected_df, expected_pv, first] = rows[path.path_id];
+                assert!((path.cashflows[0].amount.amount() - first).abs() < 1e-8);
                 for flow in &path.cashflows {
                     assert_eq!(flow.payment_date, Some(date));
                     assert_eq!(flow.payment_time, Some(model_time(as_of, date)));
                     let df = flow.discount_factor.unwrap();
                     if details {
+                        assert!((path.states[2 * flow.step + 1] - bank).abs() < 1e-14);
+                        // The captured discount factor is the reciprocal of
+                        // the captured bank-account state at the payment step.
                         assert_eq!(df, path.states[2 * flow.step + 1].recip());
                     }
-                    pv += flow.amount.amount() * df;
+                    assert!((df - expected_df).abs() < 1e-14);
                 }
-                assert!((pv - path.pv).abs() < 1e-8);
+                assert!((expected_pv - path.pv).abs() < 1e-8);
+                // The captured payments, each at its captured discount
+                // factor, add up to the captured path PV.
+                let reconciled: f64 = path
+                    .cashflows
+                    .iter()
+                    .map(|flow| flow.amount.amount() * flow.discount_factor.unwrap())
+                    .sum();
+                assert!((reconciled - path.pv).abs() < 1e-8);
             }
         }
     }
@@ -423,60 +534,44 @@ fn forced_call_redeems_percent_of_par_on_the_call_date() {
     let discount_rate = 0.02;
     let curves = market(as_of, discount_rate, 0.03);
     let call_date = date(2025, Month::July, 1);
-    // A 200% coupon makes continuation more expensive to the issuer than
-    // either redemption amount. The validated HW APIs require positive
-    // sigma, so the end-to-end MC check below is only near deterministic;
-    // it still includes numerical theta/bank-account integration.
+    // At a 200% coupon continuation costs more than either redemption amount.
     let mut inst = test_callable(vec![call_date], None, 2.0);
     let discount = curves.get_discount("USD-OIS").expect("discount");
-    let call_df = discount.df_between_dates(as_of, call_date).expect("df");
-    let term_forward = Hw1fTermForward::new(
-        HullWhiteCalibrationParams::new(0.05, 1e-12).expect("hw params"),
-        discount.as_ref(),
-        as_of,
-    )
-    .expect("term forward");
+    assert!(
+        (discount.df_between_dates(as_of, call_date).expect("DF") - 0.9901312110523333).abs()
+            < 1e-14
+    );
+    let term_forward =
+        Hw1fTermForward::new(low_vol_params(), discount.as_ref(), as_of).expect("term forward");
     let notional = inst.range_accrual.notional.amount();
     // The call pays the coupon accrued to the call date: one of the three
     // observations has been made, and it is in range.
-    let accrued = notional
-        * inst.range_accrual.coupon_rate
-        * inst
-            .range_accrual
-            .accrual_year_fraction()
-            .expect("accrual factor")
-        / 3.0;
-    let mut deterministic_prices = [0.0; 2];
-    for (slot, percent_of_par) in deterministic_prices.iter_mut().zip([100.0, 102.0]) {
+    // Par and 102% call references, annual coupon of 200% over 546
+    // days, 1/3 in range, paid on day 181 with 2% continuous discount.
+    for (percent_of_par, expected_redemption, expected_called) in [
+        (100.0, 1_000_000., 1977549.733855208),
+        (102.0, 1_020_000., 1997352.3580762546),
+    ] {
         inst.call_provision.price_pct_of_par = percent_of_par;
-        let mc_price = deterministic_pricer(4)
+        let estimate = low_vol_pricer()
             .price_estimate(&inst, &curves, as_of)
-            .expect("forced call price")
-            .mean
-            .amount();
-        let expected = notional * percent_of_par / 100.0 * call_df;
-        // Keep the original end-to-end PV budget. This rejects redemption
-        // at maturity without treating positive-sigma MC as exact. The
-        // called note also pays the coupon accrued to the call date.
-        let expected_called = expected + accrued * call_df;
+            .expect("forced call price");
+        assert!(estimate.stderr.is_some_and(|error| error > 0.0));
+        let mc_price = estimate.mean.amount();
         assert!(
-            (mc_price - expected_called).abs() < 1.0,
+            (mc_price - expected_called).abs() < 0.00001,
             "called note {mc_price} should be worth the call price plus accrued \
              at the call date {expected_called}"
         );
 
-        // Isolate redemption units and scheduled payment timing from MC
-        // (a fresh payoff has seen no observation, so no coupon is accrued):
-        // evaluate the production schedule/payoff on an exact flat-rate
-        // bank account, with no random draws or fitted theta involved.
+        // The unsampled payoff exposes the undiscounted redemption alone.
         let schedule = build_schedule(&inst, as_of, &term_forward).expect("callable schedule");
         assert_eq!(schedule.exercise_times.len(), 1);
-        let call_time = schedule.exercise_times[0];
+        assert_eq!(schedule.exercise_times[0], 0.4958904109589041);
         let payoff = CallableRangeAccrualPayoff {
             lower_bound: 0.02,
             upper_bound: 0.04,
-            coupon_rate: inst.range_accrual.coupon_rate
-                * inst.range_accrual.accrual_year_fraction().expect("accrual"),
+            coupon_rate: 2.9917808219178084,
             notional,
             events: schedule.events,
             calls: schedule.calls,
@@ -495,18 +590,8 @@ fn forced_call_redeems_percent_of_par_on_the_call_date() {
             .intrinsic_at(0, discount_rate, Currency::USD)
             .expect("redemption")
             .amount();
-        let bank_at_call = (discount_rate * call_time).exp();
-        *slot = redemption / bank_at_call;
-        assert!((*slot - expected).abs() < 1e-6);
+        assert_eq!(redemption, expected_redemption);
     }
-    // A 102% redemption pays exactly 2% extra notional on the eligible
-    // call date. This check is deterministic and independent of the RNG.
-    let expected_premium = 0.02 * notional * call_df;
-    assert!(
-        (deterministic_prices[1] - deterministic_prices[0] - expected_premium).abs() < 1e-6,
-        "redemption premium {}, expected {expected_premium}",
-        deterministic_prices[1] - deterministic_prices[0]
-    );
 }
 
 /// A call on the final payment date changes nothing: the holder receives
@@ -521,7 +606,7 @@ fn call_on_the_final_payment_date_matches_the_noncallable_note() {
     let bullet = test_callable(vec![final_date], Some(date(2030, Month::January, 1)), 0.06);
 
     let price = |inst: &CallableRangeAccrual| {
-        deterministic_pricer(8)
+        low_vol_pricer()
             .price_estimate(inst, &curves, as_of)
             .expect("price")
             .mean
@@ -532,16 +617,11 @@ fn call_on_the_final_payment_date_matches_the_noncallable_note() {
         (callable_pv - bullet_pv).abs() < 1e-6,
         "callable at the final date {callable_pv} should equal the bullet {bullet_pv}"
     );
-    let zero_coupon = callable.range_accrual.notional.amount()
-        * curves
-            .get_discount("USD-OIS")
-            .expect("discount")
-            .df_between_dates(as_of, final_date)
-            .expect("df");
-    assert!(
-        callable_pv > zero_coupon + 50_000.0,
-        "the coupon must not be forfeited: {callable_pv} vs zero-coupon {zero_coupon}"
-    );
+    // Par plus the full 6% coupon for 546 ACT/365F days at a flat
+    // 2% continuous rate. Same pair variance as the locked note.
+    let expected = 1_057_633.268_817_598_5;
+    assert!((callable_pv - expected).abs() < 0.00001, "{callable_pv}");
+    assert!((bullet_pv - expected).abs() < 0.00001, "{bullet_pv}");
 }
 
 #[test]
@@ -550,7 +630,7 @@ fn call_date_after_the_final_payment_is_rejected() {
     let curves = market(as_of, 0.02, 0.03);
     let inst = test_callable(vec![date(2027, Month::January, 1)], None, 0.06);
 
-    let error = deterministic_pricer(4)
+    let error = low_vol_pricer()
         .price_estimate(&inst, &curves, as_of)
         .expect_err("a call after redemption is not a valid contract");
     assert!(
@@ -568,14 +648,15 @@ fn price_dyn_returns_mc_measures() {
         Some(date(2030, Month::January, 1)),
         0.06,
     );
-    let result = deterministic_pricer(8)
+    let result = low_vol_pricer()
         .price_dyn(&inst, &curves, as_of)
         .expect("price");
 
-    assert!(result.value.amount() > 0.0);
-    assert!(result.measures.contains_key(
-        &finstack_quant_valuations_core::metrics::MetricId::custom("mc_num_paths")
-    ));
+    assert!((result.value.amount() - 1057633.2688175982).abs() < 0.00001);
+    assert_eq!(
+        result.measures[&finstack_quant_valuations_core::metrics::MetricId::custom("mc_num_paths")],
+        10_000.0,
+    );
 }
 
 #[test]
@@ -583,7 +664,7 @@ fn missing_discount_curve_surfaces_as_not_found() {
     let as_of = date(2025, Month::January, 1);
     let market = market(as_of, 0.02, 0.03);
     let mut callable = test_callable(vec![date(2026, Month::January, 1)], None, 0.05);
-    let pricer = deterministic_pricer(16);
+    let pricer = low_vol_pricer();
 
     // The single-curve guard is an input error, not a model failure.
     callable.range_accrual.discount_curve_id = CurveId::new("MISSING-DISC");

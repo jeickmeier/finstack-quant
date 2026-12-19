@@ -72,8 +72,7 @@ wire_methods!(
     name = "RecoveryAllocation",
     module = "finstack_quant.models.credit.recovery_waterfall",
     frozen,
-    eq,
-    skip_from_py_object
+    eq
 )]
 #[derive(Clone, Debug, PartialEq)]
 pub struct PyRecoveryAllocation {
@@ -116,8 +115,7 @@ wire_methods!(
 #[pyclass(
     name = "RecoveryWaterfallResult",
     module = "finstack_quant.models.credit.recovery_waterfall",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone, Debug)]
 pub struct PyRecoveryWaterfallResult {

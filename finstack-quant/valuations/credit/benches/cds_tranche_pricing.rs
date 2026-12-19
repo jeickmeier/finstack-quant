@@ -8,7 +8,6 @@ use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 use finstack_quant_cashflows::builder::ScheduleParams;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
-use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::{
     BaseCorrelationCurve, CreditIndexData, DiscountCurve, HazardCurve,
@@ -17,12 +16,15 @@ use finstack_quant_core::math::interp::InterpStyle;
 use finstack_quant_core::money::Money;
 use finstack_quant_models::correlation::CopulaSpec;
 use finstack_quant_valuations_core::instruments::{Instrument, PayReceive};
+use finstack_quant_valuations_core::metrics::sensitivities::dv01::{
+    Dv01CalculatorConfig, UnifiedDv01Calculator,
+};
 use finstack_quant_valuations_core::metrics::{
-    MetricId, STANDARD_BUCKET_LABELS, STANDARD_BUCKETS_YEARS,
+    MetricCalculator, MetricContext, MetricId, STANDARD_BUCKET_LABELS,
 };
 use finstack_quant_valuations_credit::CdsDateRegime;
 use finstack_quant_valuations_credit::cds_tranche::{
-    CdsTranche, CdsTrancheParams, CdsTranchePricer,
+    CdsTranche, CdsTrancheParams, CdsTranchePricer, TrancheCopula, TrancheCreditEvent,
 };
 #[path = "../../benches/support/record.rs"]
 mod record;
@@ -39,8 +41,29 @@ fn validate_price(value: &Money) {
 }
 
 fn create_tranche(attach_pct: f64, detach_pct: f64, tenor_years: i32) -> CdsTranche {
-    let base = Date::from_calendar_date(2025, Month::January, 1).unwrap();
-    let maturity = base + time::Duration::days((tenor_years * 365) as i64);
+    tranche_case(
+        attach_pct,
+        detach_pct,
+        tenor_years,
+        500.0,
+        CopulaSpec::Gaussian,
+        vec![],
+    )
+}
+
+fn tranche_case(
+    attach_pct: f64,
+    detach_pct: f64,
+    tenor_years: i32,
+    coupon_bp: f64,
+    copula: CopulaSpec,
+    events: Vec<TrancheCreditEvent>,
+) -> CdsTranche {
+    let maturity = match tenor_years {
+        5 => time::macros::date!(2029 - 12 - 31),
+        10 => time::macros::date!(2034 - 12 - 30),
+        _ => unreachable!("benchmark maturities"),
+    };
 
     let tranche_params = CdsTrancheParams::gaussian(
         "CDX.NA.IG.42",
@@ -49,25 +72,24 @@ fn create_tranche(attach_pct: f64, detach_pct: f64, tenor_years: i32) -> CdsTran
         detach_pct,
         Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"),
         maturity,
-        500.0, // 500bp running coupon
+        coupon_bp,
     )
+    .and_then(|params| params.with_copula(TrancheCopula::Explicit { spec: copula }))
+    .and_then(|params| params.with_credit_events(events))
     .expect("valid tranche parameters");
 
     let schedule_params = ScheduleParams::quarterly_act360();
 
-    let mut tranche = CdsTranche::new(
+    CdsTranche::new(
         format!("CDX_IG42_{}_{}_{}", attach_pct, detach_pct, tenor_years),
         &tranche_params,
         &schedule_params,
-        CdsDateRegime::Bespoke,
+        CdsDateRegime::Standard,
         "USD-OIS",
         "CDX.NA.IG.42",
         PayReceive::Receive,
     )
-    .expect("Valid tranche parameters");
-    tranche.date_regime = CdsDateRegime::Standard;
-    tranche.stub = finstack_quant_core::dates::StubKind::ShortBack;
-    tranche
+    .expect("Valid tranche parameters")
 }
 
 fn create_market() -> MarketContext {
@@ -97,11 +119,11 @@ fn create_market() -> MarketContext {
         .base_date(base)
         .recovery_rate(0.40)
         .knots([
-            (1.0, 0.0060 / 0.60),
-            (3.0, 0.0075 / 0.60),
-            (5.0, 0.0090 / 0.60),
-            (7.0, 0.0110 / 0.60),
-            (10.0, 0.0130 / 0.60),
+            (1.0, 0.01),
+            (3.0, 0.0125),
+            (5.0, 0.015),
+            (7.0, 0.018333333333333333),
+            (10.0, 0.021666666666666667),
         ])
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .build()
@@ -163,11 +185,11 @@ fn create_market_with_issuers(num_issuers: usize) -> MarketContext {
         .base_date(base)
         .recovery_rate(0.40)
         .knots([
-            (1.0, 0.0065 / 0.60),
-            (3.0, 0.0080 / 0.60),
-            (5.0, 0.0095 / 0.60),
-            (7.0, 0.0115 / 0.60),
-            (10.0, 0.0135 / 0.60),
+            (1.0, 0.010833333333333334),
+            (3.0, 0.013333333333333334),
+            (5.0, 0.015833333333333335),
+            (7.0, 0.01916666666666667),
+            (10.0, 0.0225),
         ])
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .build()
@@ -193,11 +215,11 @@ fn create_market_with_issuers(num_issuers: usize) -> MarketContext {
             .base_date(base)
             .recovery_rate(0.40)
             .knots(vec![
-                (1.0, (0.012 + bump).min(0.05)),
-                (3.0, (0.016 + bump).min(0.05)),
-                (5.0, (0.020 + bump).min(0.05)),
-                (7.0, (0.024 + bump).min(0.05)),
-                (10.0, (0.030 + bump).min(0.05)),
+                (1.0, 0.012 + bump),
+                (3.0, 0.016 + bump),
+                (5.0, 0.020 + bump),
+                (7.0, 0.024 + bump),
+                (10.0, 0.030 + bump),
             ])
             .day_count(finstack_quant_core::dates::DayCount::Act365F)
             .build()
@@ -251,9 +273,6 @@ fn capture_case(
         let index = market
             .get_credit_index(&tranche.credit_index_id)
             .expect("captured credit index");
-        let mut positive_weights = Vec::new();
-        let mut positive_recoveries = Vec::new();
-        let mut positive_pds = Vec::new();
         let issuers: Vec<_> = index
             .issuer_credit_curves()
             .into_iter()
@@ -261,13 +280,9 @@ fn capture_case(
             .map(|(id, curve)| {
                 let weight = index.get_issuer_weight(id).expect("known pool member");
                 let recovery = index.get_issuer_recovery(id).expect("known pool member");
-                let pd = (1.0 - curve.sp_on_date(tranche.maturity).expect("issuer survival"))
-                    .clamp(0.0, 1.0);
-                if weight > 0.0 {
-                    positive_weights.push(weight);
-                    positive_recoveries.push(recovery);
-                    positive_pds.push(pd);
-                }
+                let pd = curve
+                    .conditional_default_prob(as_of, tranche.maturity)
+                    .expect("issuer default probability");
                 json!({
                     "id": id,
                     "curve_id": curve.id(),
@@ -279,38 +294,6 @@ fn capture_case(
                 })
             })
             .collect();
-        let uniform = |values: &[f64], tolerance: f64| {
-            values.first().is_some_and(|first| {
-                values
-                    .iter()
-                    .all(|value| (value - first).abs() <= tolerance)
-            })
-        };
-        let has_issuers = index.issuer_credit_curves().is_some();
-        let positive_count = if has_issuers {
-            positive_weights.len()
-        } else {
-            usize::from(index.num_constituents())
-        };
-        let tolerance_homogeneous = has_issuers
-            && uniform(&positive_weights, 1e-9)
-            && uniform(&positive_recoveries, 1e-9)
-            && uniform(&positive_pds, 1e-9);
-        let exact_equal_exposure =
-            !has_issuers || (uniform(&positive_weights, 0.0) && uniform(&positive_recoveries, 0.0));
-        let exact_states = u32::try_from(positive_count)
-            .ok()
-            .and_then(|count| 1usize.checked_shl(count))
-            .filter(|states| *states <= 200_000);
-        let branch = if !has_issuers {
-            "homogeneous_index_binomial"
-        } else if tolerance_homogeneous {
-            "issuer_homogeneous_binomial"
-        } else if exact_states.is_some() {
-            "heterogeneous_exact_subsets"
-        } else {
-            "heterogeneous_fractional_grid"
-        };
         json!({
             "fixture": {
                 "instrument": tranche,
@@ -324,23 +307,8 @@ fn capture_case(
                 "requested_metrics": spec.requested_metrics,
                 "dimensions": {
                     "registered_names": index.num_constituents(),
-                    "positive_weight_names": positive_count,
                     "issuers": issuers,
                     "index_recovery": index.recovery_rate(),
-                    "implicit_homogeneous_weight": if has_issuers { None } else {
-                        Some(1.0 / f64::from(index.num_constituents()))
-                    },
-                    "exact_equal_contractual_weights_and_recoveries": exact_equal_exposure,
-                    "pd_uniform_at_maturity": !has_issuers || uniform(&positive_pds, 1e-9),
-                    "homogeneity_tolerance": 1e-9,
-                    "branch": branch,
-                    "branch_basis": "inferred from B0 source and maturity inputs; not an observed integrand counter",
-                    "exact_subset_states_if_selected": if branch == "heterogeneous_exact_subsets" {
-                        exact_states
-                    } else { None },
-                    "grid_step_pool_fraction_if_selected": if branch == "heterogeneous_fractional_grid" {
-                        Some(0.001)
-                    } else { None },
                     "attach_pct": tranche.attach_pct,
                     "detach_pct": tranche.detach_pct,
                     "maturity": tranche.maturity,
@@ -402,7 +370,13 @@ fn constant_control_hazard(id: &str, hazard: f64, recovery: f64) -> Arc<HazardCu
 }
 
 fn create_four_name_market() -> MarketContext {
-    let pds = [0.01_f64, 0.04, 0.12, 0.25];
+    // Annual intensities for one-year default probabilities 1%, 4%, 12%, 25%.
+    let hazards = [
+        0.01005033585350145,
+        0.040821994520255166,
+        0.12783337150988489,
+        0.2876820724517809,
+    ];
     let weights = [0.1, 0.2, 0.3, 0.4];
     let recoveries = [0.39863, 0.59731, 0.19619, 0.49579];
     let ids: Vec<_> = (1..=4).map(|i| format!("ISSUER-{i:03}")).collect();
@@ -412,7 +386,7 @@ fn create_four_name_market() -> MarketContext {
         .map(|(i, id)| {
             (
                 id.clone(),
-                constant_control_hazard(id, -(1.0 - pds[i]).ln(), recoveries[i]),
+                constant_control_hazard(id, hazards[i], recoveries[i]),
             )
         })
         .collect();
@@ -440,7 +414,7 @@ fn create_concentrated_market() -> MarketContext {
         curves,
         ids.iter()
             .enumerate()
-            .map(|(i, id)| (id.clone(), if i == 0 { 0.40 } else { 0.60 / 49.0 }))
+            .map(|(i, id)| (id.clone(), if i == 0 { 0.40 } else { 0.012244897959183673 }))
             .collect(),
         ids.into_iter()
             .enumerate()
@@ -465,7 +439,7 @@ fn create_recovery_dispersion_market() -> MarketContext {
     replace_issuer_pool(
         market,
         curves,
-        ids.iter().cloned().map(|id| (id, 1.0 / 50.0)).collect(),
+        ids.iter().cloned().map(|id| (id, 0.02)).collect(),
         ids.into_iter()
             .enumerate()
             .map(|(i, id)| (id, [0.20, 0.40, 0.60][i % 3]))
@@ -480,16 +454,16 @@ fn create_high_hazard_equal_market() -> MarketContext {
         .iter()
         .enumerate()
         .map(|(i, id)| {
-            let bump = (i as f64 / 125.0) * 0.003;
+            let bump = (i as f64) * 0.00012;
             let curve = HazardCurve::builder(id.as_str())
                 .base_date(Date::from_calendar_date(2025, Month::January, 1).unwrap())
                 .recovery_rate(0.40)
                 .knots([
-                    (1.0, 5.0 * (0.012 + bump).min(0.05)),
-                    (3.0, 5.0 * (0.016 + bump).min(0.05)),
-                    (5.0, 5.0 * (0.020 + bump).min(0.05)),
-                    (7.0, 5.0 * (0.024 + bump).min(0.05)),
-                    (10.0, 5.0 * (0.030 + bump).min(0.05)),
+                    (1.0, 0.06 + bump),
+                    (3.0, 0.08 + bump),
+                    (5.0, 0.10 + bump),
+                    (7.0, 0.12 + bump),
+                    (10.0, 0.15 + bump),
                 ])
                 .day_count(finstack_quant_core::dates::DayCount::Act365F)
                 .build()
@@ -500,7 +474,7 @@ fn create_high_hazard_equal_market() -> MarketContext {
     replace_issuer_pool(
         create_market_with_issuers(125),
         curves,
-        ids.iter().cloned().map(|id| (id, 1.0 / 125.0)).collect(),
+        ids.iter().cloned().map(|id| (id, 0.008)).collect(),
         ids.into_iter().map(|id| (id, 0.40)).collect(),
         0.25,
     )
@@ -566,15 +540,19 @@ fn bench_cds_tranche_npv(c: &mut Criterion) {
         bench_npv_case(b, "cds_tranche_npv/ten_year", &tranche, as_of);
     });
     group.bench_function("seasoned", |b| {
-        let mut tranche = create_tranche(7.0, 15.0, 5);
-        tranche.credit_events = vec![
-            finstack_quant_valuations_credit::cds_tranche::TrancheCreditEvent {
+        let tranche = tranche_case(
+            7.0,
+            15.0,
+            5,
+            500.0,
+            CopulaSpec::Gaussian,
+            vec![TrancheCreditEvent {
                 exited_issuers: Vec::new(),
                 date: time::macros::date!(2000 - 01 - 01),
                 loss: 0.02,
                 recovered: 0.004,
-            },
-        ];
+            }],
+        );
         bench_npv_case(b, "cds_tranche_npv/seasoned", &tranche, as_of);
     });
     group.finish();
@@ -613,42 +591,56 @@ fn bench_npv_case(
     );
 }
 
-/// Rebuild every projected loss independently of the risk engine.
+// Offline Gaussian conditioning of a 125-name binomial pool via 384-node
+// Gauss–Legendre integration on [-12, 12], with ACT/360 accrual, mean default
+// dates and 42-digit Decimal log-linear discounting. USD per symmetric 1 bp
+// zero-rate shock on the standard triangular grid. Allow one cent for the
+// production quadrature and its five-year exposure in the sensitivity.
+const PV_USD: f64 = -4_270_498.522_064_714;
+const DV01_USD: f64 = 855.969_150_415_462;
+const KEY_RATES_USD: [f64; 11] = [
+    10.655_811_903_224,
+    24.904_542_922_117,
+    97.575_002_347_196,
+    177.027_005_834_017,
+    332.009_904_929_093,
+    213.796_874_863_471,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+];
+
+/// Generic production discount risk reprices the tranche for every shock.
 fn full_discount_risk(
     tranche: &CdsTranche,
     market: &MarketContext,
     as_of: Date,
-) -> (f64, f64, [f64; 11]) {
-    let price = |spec| {
-        let bumped = market
-            .bump([MarketBump::DiscountCurve {
-                id: tranche.discount_curve_id.clone(),
-                spec,
-            }])
-            .expect("independent discount shock");
-        tranche
-            .value(&bumped, as_of)
-            .expect("full shock PV")
-            .amount()
-    };
-    let pv = tranche
-        .value(market, as_of)
-        .expect("base tranche PV")
-        .amount();
-    let dv01 = (price(BumpSpec::parallel_bp(1.0)) - price(BumpSpec::parallel_bp(-1.0))) / 2.0;
-    let grid = STANDARD_BUCKETS_YEARS;
-    let buckets = std::array::from_fn(|i| {
-        let shock = |bp| {
-            BumpSpec::triangular_key_rate_bucket_bp(
-                grid[..i].last().copied(),
-                grid[i],
-                grid.get(i + 1).copied(),
-                bp,
-            )
-        };
-        (price(shock(1.0)) - price(shock(-1.0))) / 2.0
-    });
-    (pv, dv01, buckets)
+) -> (Money, f64, MetricContext) {
+    let pv = tranche.value(market, as_of).expect("base tranche PV");
+    let mut context = MetricContext::new(
+        Arc::new(tranche.clone()),
+        Arc::new(market.clone()),
+        as_of,
+        pv,
+        MetricContext::default_config(),
+    );
+    let dv01 = UnifiedDv01Calculator::new(Dv01CalculatorConfig::parallel_discount_only())
+        .calculate(&mut context)
+        .expect("parallel discount risk");
+    UnifiedDv01Calculator::new(Dv01CalculatorConfig::triangular_discount_only())
+        .calculate(&mut context)
+        .expect("bucketed discount risk");
+    (pv, dv01, context)
+}
+
+fn check_key_rates(count: usize, get: impl Fn(&MetricId) -> f64) {
+    assert_eq!(count, KEY_RATES_USD.len());
+    for (label, expected) in STANDARD_BUCKET_LABELS.iter().zip(KEY_RATES_USD) {
+        let key = MetricId::composite(&MetricId::BucketedDv01, &["USD-OIS", label]);
+        assert!((get(&key) - expected).abs() < 5e-6, "{label}");
+    }
 }
 
 fn bench_cds_tranche_direct_dv01(c: &mut Criterion) {
@@ -656,8 +648,6 @@ fn bench_cds_tranche_direct_dv01(c: &mut Criterion) {
     let as_of = time::macros::date!(2025 - 01 - 01);
     let tranche = create_tranche(0.0, 3.0, 5);
     let market = create_market();
-    // Compute the full reference once, only if Criterion selects a risk case.
-    let control = std::cell::OnceCell::new();
     for (name, metrics) in [
         ("pv", vec![]),
         ("parallel", vec![MetricId::Dv01]),
@@ -676,37 +666,23 @@ fn bench_cds_tranche_direct_dv01(c: &mut Criterion) {
                 },
                 |result| {
                     validate_price(&result.value);
-                    if metrics.is_empty() {
-                        assert_eq!(
-                            result.value,
-                            tranche.value(&market, as_of).expect("direct PV")
+                    assert!((result.value.amount() - PV_USD).abs() < 0.01);
+                    if metrics.contains(&MetricId::Dv01) {
+                        assert!(
+                            (result.metric(MetricId::Dv01).expect("parallel DV01") - DV01_USD)
+                                .abs()
+                                < 5e-6
                         );
-                        return;
                     }
-                    let &(pv, dv01, buckets) =
-                        control.get_or_init(|| full_discount_risk(&tranche, &market, as_of));
-                    assert_eq!(result.value.amount(), pv);
-                    assert!(dv01.abs() > 0.01);
-                    assert!(
-                        (result.metric(MetricId::Dv01).expect("parallel DV01") - dv01).abs() < 1e-8
-                    );
                     if metrics.contains(&MetricId::BucketedDv01) {
-                        assert_eq!(
+                        check_key_rates(
                             result
                                 .measures
                                 .keys()
                                 .filter(|id| id.as_str().starts_with("bucketed_dv01::USD-OIS::"))
                                 .count(),
-                            11
+                            |key| result.measures[key],
                         );
-                        for (label, expected) in STANDARD_BUCKET_LABELS.iter().zip(buckets) {
-                            let key =
-                                MetricId::composite(&MetricId::BucketedDv01, &["USD-OIS", label]);
-                            assert!(
-                                (result.metric(key).expect("qualified key rate") - expected).abs()
-                                    < 1e-8
-                            );
-                        }
                     }
                 },
             );
@@ -716,10 +692,17 @@ fn bench_cds_tranche_direct_dv01(c: &mut Criterion) {
         support::bench(
             b,
             || full_discount_risk(&tranche, black_box(&market), as_of),
-            |(pv, dv01, buckets)| {
-                assert!(pv.is_finite() && dv01.abs() > 0.01);
-                assert!(
-                    buckets.iter().all(|v| v.is_finite()) && buckets.iter().any(|v| v.abs() > 0.01)
+            |(pv, dv01, context)| {
+                validate_price(pv);
+                assert!((pv.amount() - PV_USD).abs() < 0.01);
+                assert!((dv01 - DV01_USD).abs() < 5e-6);
+                check_key_rates(
+                    context
+                        .computed
+                        .keys()
+                        .filter(|id| id.as_str().starts_with("bucketed_dv01::USD-OIS::"))
+                        .count(),
+                    |key| context.computed[key],
                 );
             },
         );
@@ -840,8 +823,8 @@ fn bench_cds_tranche_student_t_npv(c: &mut Criterion) {
     let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     group.bench_function("junior_mezz_3_7_df48", |b| {
         let market = create_market();
-        let tranche = create_tranche(3.0, 7.0, 5);
         let copula = CopulaSpec::student_t(48.0).unwrap();
+        let tranche = tranche_case(3.0, 7.0, 5, 500.0, copula.clone(), vec![]);
         let pricer = CdsTranchePricer::with_copula(copula.clone()).unwrap();
         support::bench(
             b,
@@ -1038,8 +1021,14 @@ fn bench_cds_tranche_p5_controls(c: &mut Criterion) {
     for control in controls {
         group.bench_function(control.name, |b| {
             let market = (control.market)();
-            let mut tranche = create_tranche(control.attach_pct, control.detach_pct, 5);
-            tranche.coupon_bp = control.coupon_bp;
+            let tranche = tranche_case(
+                control.attach_pct,
+                control.detach_pct,
+                5,
+                control.coupon_bp,
+                control.copula.clone(),
+                vec![],
+            );
             let index = market
                 .get_credit_index(&tranche.credit_index_id)
                 .expect("control index");

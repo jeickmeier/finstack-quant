@@ -34,86 +34,49 @@ fn contaminated(count: usize, outlier: f64) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
     (x, y, w)
 }
 
-/// Smallest value at which the cumulative weight, ascending with ties in
-/// row order, reaches half the total: written here independently of the
-/// crate.
-fn weighted_median(values: &[f64], weights: &[f64]) -> f64 {
-    let mut order: Vec<usize> = (0..values.len()).collect();
-    order.sort_by(|left, right| values[*left].total_cmp(&values[*right]));
-    let total: f64 = order.iter().map(|index| weights[*index]).sum();
-    let mut cumulative = 0.0;
-    for index in order {
-        cumulative += weights[index];
-        if cumulative >= total / 2.0 {
-            return values[index];
-        }
-    }
-    f64::NAN
+// SciPy cardinal splines, independently solved with weighted least
+// squares and lower weighted MAD (1.4826), frozen after the stated
+// number of burn-in fits. The fit stops at relative change 1e-10.
+#[derive(serde::Deserialize)]
+struct Reference {
+    size: f64,
+    burn: u32,
+    scale: f64,
+    threshold: f64,
+    predictions: Vec<f64>,
+    squared: Vec<f64>,
 }
-
-#[test]
-fn with_no_burn_in_the_scale_is_the_weighted_mad_of_the_squared_loss_residuals() {
-    let (x, y, w) = contaminated(50, 60.0);
-    let data = xyw(&x, &y, &w);
-    let start = fit(&spec(pooled(&KNOTS, 1.5)), &data).expect("fit");
-    let fitted = start.predict(&x_only(&x)).expect("predict");
-    let residuals: Vec<f64> = y
+fn check_huber(size: f64, burn: u32) {
+    let cases: Vec<Reference> =
+        serde_json::from_str(include_str!("../data/checks/huber.json")).unwrap();
+    let case = cases
         .iter()
-        .zip(&fitted)
-        .map(|(y, fitted)| y - fitted)
-        .collect();
-    let centre = weighted_median(&residuals, &w);
-    let deviations: Vec<f64> = residuals.iter().map(|r| (r - centre).abs()).collect();
-    let expected = 1.4826 * weighted_median(&deviations, &w);
-
-    let robust = fit(&spec(huber(1.5, 0)), &data).expect("fit");
-    let cohort = &robust.get_diagnostics().cohorts[0];
-    assert_eq!(cohort.outcome, Outcome::Converged {});
-    let scale = cohort.scale.expect("huber");
-    assert!(
-        (scale - expected).abs() < 1e-9 * expected,
-        "{scale} {expected}"
-    );
-    let threshold = cohort.threshold.expect("huber");
-    assert!((threshold - 1.345 * scale).abs() < 1e-12 * threshold);
-}
-
-#[test]
-fn the_fixed_point_satisfies_the_huber_estimating_equation_at_the_frozen_scale() {
-    // The basis holds the constants and the straight lines, and the penalty
-    // leaves both free, so the estimating equation has two rows that need
-    // no access to the basis:
-    //     sum w psi(r) = 0   and   sum w x psi(r) = 0,
-    // with psi the residual clipped to the frozen threshold.
-    let (x, y, w) = contaminated(50, 60.0);
-    let model = fit(&spec(huber(1.5, 3)), &xyw(&x, &y, &w)).expect("fit");
+        .find(|r| r.size == size && r.burn == burn)
+        .unwrap();
+    let (x, y, w) = contaminated(50, size);
+    let data = xyw(&x, &y, &w);
+    let model = fit(&spec(huber(1.5, burn)), &data).expect("fit");
     let cohort = &model.get_diagnostics().cohorts[0];
     assert_eq!(cohort.outcome, Outcome::Converged {});
+    assert!(cohort.iterations > burn);
+    assert!((cohort.scale.unwrap() - case.scale).abs() < 1e-10 * case.scale.max(1.));
+    assert!((cohort.threshold.unwrap() - case.threshold).abs() < 1e-12 * case.threshold.max(1.));
+    let grid = x_only(&spread(40, 0.6, 10.5));
     assert!(
-        cohort.iterations > 3,
-        "the stop test runs only after the freeze"
+        max_abs_diff(&model.predict(&grid).unwrap(), &case.predictions)
+            < 1e-8 * case.threshold.max(20.)
     );
-    let threshold = cohort.threshold.expect("huber");
-    let fitted = model.predict(&x_only(&x)).expect("predict");
-    let mut level = 0.0;
-    let mut slope = 0.0;
-    let mut clipped = 0;
-    for index in 0..x.len() {
-        let residual = y[index] - fitted[index];
-        let psi = residual.clamp(-threshold, threshold);
-        if psi != residual {
-            clipped += 1;
-        }
-        level += w[index] * psi;
-        slope += w[index] * x[index] * psi;
-    }
-    let total: f64 = w.iter().sum();
-    assert!(level.abs() < 1e-7 * total * threshold, "{level}");
-    assert!(slope.abs() < 1e-7 * total * threshold * 10.0, "{slope}");
-    // The four outliers, at least, are clipped.
-    assert!(clipped >= 4, "{clipped}");
+    let squared = fit(&spec(pooled(&KNOTS, 1.5)), &data).unwrap();
+    assert!(max_abs_diff(&squared.predict(&grid).unwrap(), &case.squared) < 1e-8);
 }
-
+#[test]
+fn no_burn_in_freezes_the_initial_scale() {
+    check_huber(60., 0);
+}
+#[test]
+fn frozen_huber_fit_matches_independent_solution() {
+    check_huber(60., 3);
+}
 #[test]
 fn moderately_contaminated_cohorts_converge_in_tens_of_solves() {
     // Twelve to eighty rows with at most four gross outliers, over a range
@@ -214,60 +177,18 @@ fn a_budget_that_runs_out_is_reported_and_not_predicted() {
 }
 
 #[test]
-fn gross_outliers_move_the_robust_curve_by_less_than_the_threshold() {
-    // Stated bound: with four outliers in fifty rows, each up to three
-    // thousand times the noise, the Huber curve stays within one threshold
-    // of the curve fitted to the clean rows. The squared-loss curve moves in
-    // proportion to the outlier.
-    let grid = x_only(&spread(40, 0.6, 10.5));
-    let (x, clean, w) = contaminated(50, 0.0);
-    let clean_fit = fit(&spec(huber(1.5, 3)), &xyw(&x, &clean, &w)).expect("fit");
-    let reference = clean_fit.predict(&grid).expect("predict");
-
-    for outlier in [60.0, 6_000.0] {
-        let (_, dirty, _) = contaminated(50, outlier);
-        let robust = fit(&spec(huber(1.5, 3)), &xyw(&x, &dirty, &w)).expect("fit");
-        let threshold = robust.get_diagnostics().cohorts[0]
-            .threshold
-            .expect("huber");
-        let moved = max_abs_diff(&robust.predict(&grid).expect("predict"), &reference);
-        assert!(
-            moved < threshold,
-            "outlier {outlier}: moved {moved}, threshold {threshold}"
-        );
-
-        let squared = fit(&spec(pooled(&KNOTS, 1.5)), &xyw(&x, &dirty, &w)).expect("fit");
-        let squared_moved = max_abs_diff(&squared.predict(&grid).expect("predict"), &reference);
-        assert!(
-            squared_moved > 0.15 * outlier,
-            "outlier {outlier}: moved {squared_moved}"
-        );
+fn gross_outliers_have_bounded_effects() {
+    for x in [0., 60., 6000.] {
+        check_huber(x, 3);
     }
 }
-
 #[test]
-fn a_scale_frozen_before_it_settles_keeps_the_contamination() {
-    // The scale is re-estimated from each of the first `burn_in` fits and
-    // frozen after them. The first fit is the squared-loss one, which gross
-    // outliers drag, so a short burn-in freezes a scale that is still
-    // falling: the threshold is then too wide to clip what it should.
-    let (x, clean, w) = contaminated(50, 0.0);
-    let (_, dirty, _) = contaminated(50, 6e5);
-    let scale = |burn_in: u32, y: &[f64]| {
-        let model = fit(&spec(huber(1.5, burn_in)), &xyw(&x, y, &w)).expect("fit");
-        let cohort = model.get_diagnostics().cohorts[0].clone();
-        assert_eq!(cohort.outcome, Outcome::Converged {});
-        cohort.scale.expect("huber")
-    };
-    let settled = scale(20, &clean);
-    assert!(scale(0, &dirty) > 1_000.0 * settled);
-    assert!(scale(3, &dirty) > 50.0 * settled);
-    for burn_in in [8, 20] {
-        let ratio = scale(burn_in, &dirty) / settled;
-        assert!((0.7..1.3).contains(&ratio), "burn_in {burn_in}: {ratio}");
+fn scale_freezes_at_the_requested_burn_in() {
+    check_huber(0., 20);
+    for n in [0, 3, 8, 20] {
+        check_huber(6e5, n);
     }
 }
-
 #[test]
 fn clean_data_inside_the_threshold_is_the_squared_loss_fit() {
     // A threshold floor far above every residual clips nothing, so the

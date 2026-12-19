@@ -622,7 +622,7 @@ mod tests {
 
     fn history(values: &[f64]) -> BTreeMap<i32, Vec<f64>> {
         (1..)
-            .zip(values.chunks_exact(2).map(|r| r.to_vec()))
+            .zip(values.as_chunks::<2>().0.iter().map(|r| r.to_vec()))
             .collect()
     }
 
@@ -710,7 +710,13 @@ mod tests {
             compare(&stress.covariance, &case.scenario_covariance);
             let r = &stress.restrictions[0];
             assert_eq!(r.period, case.current + 1);
-            assert_eq!(r.target, r.base - 0.02);
+            // R conditional.json records both the pre-guidance mean
+            // and the exact activity restriction in original units.
+            let activity = case.initial.len();
+            compare(
+                &[r.base, r.target],
+                &[case.base_mean[activity], case.scenario_mean[activity]],
+            );
             assert_eq!(r.residual, 0.0);
             assert!(stress.restrictions[1].residual.abs() > 0.);
             let d = base.mean.len();

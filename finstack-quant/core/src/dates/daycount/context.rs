@@ -310,19 +310,22 @@ mod tests {
 
     #[test]
     fn context_snapshot_rejects_unregistered_custom_calendar() {
-        struct CustomCalendar;
-        impl HolidayCalendar for CustomCalendar {
-            fn is_holiday(&self, date: Date) -> crate::Result<bool> {
-                Ok(date.month() == time::Month::June && date.day() == 1)
+        // An unnamed provider cannot be serialized. State capture must
+        // reject its missing ID before attempting any calendar lookup.
+        struct Unnamed;
+        impl HolidayCalendar for Unnamed {
+            fn is_holiday(&self, _: Date) -> crate::Result<bool> {
+                Err(crate::Error::Internal("unexpected holiday lookup".into()))
             }
 
-            fn is_business_day(&self, date: Date) -> crate::Result<bool> {
-                Ok(!crate::dates::DateExt::is_weekend(date)
-                    && !self.is_holiday(date).expect("calendar lookup"))
+            fn is_business_day(&self, _: Date) -> crate::Result<bool> {
+                Err(crate::Error::Internal(
+                    "unexpected business-day lookup".into(),
+                ))
             }
         }
 
-        let calendar = CustomCalendar;
+        let calendar = Unnamed;
         let context = DayCountContext {
             calendar: Some(&calendar),
             ..DayCountContext::default()

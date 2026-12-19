@@ -92,6 +92,14 @@ bounded_f64_wire! {
 }
 
 bounded_f64_wire! {
+    /// Finite JSON number in the open interval `(0.5, 1)`.
+    TailConfidenceF64Wire,
+    field: #[schemars(extend("exclusiveMinimum" = 0.5, "exclusiveMaximum" = 1.0))],
+    valid: |value| value > 0.5 && value < 1.0,
+    message: "expected a finite tail confidence strictly between 0.5 and 1",
+}
+
+bounded_f64_wire! {
     /// Finite correlation coefficient in the closed interval `[-1, 1]`.
     CorrelationWire,
     field: #[schemars(range(min = -1.0, max = 1.0))],
@@ -157,6 +165,33 @@ where
     S: serde::Serializer,
 {
     OpenUnitIntervalF64Wire::try_from(*value)
+        .map_err(serde::ser::Error::custom)?
+        .serialize(serializer)
+}
+
+/// Deserialize a finite tail confidence strictly in `(0.5, 1)`.
+///
+/// # Arguments
+///
+/// * `deserializer` - Serde input containing a JSON number in `(0.5, 1)`.
+pub fn deserialize_tail_confidence_f64<'de, D>(deserializer: D) -> Result<f64, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    TailConfidenceF64Wire::deserialize(deserializer).map(TailConfidenceF64Wire::into_inner)
+}
+
+/// Serialize a finite tail confidence strictly in `(0.5, 1)`.
+///
+/// # Arguments
+///
+/// * `value` - Tail confidence strictly between `0.5` and `1.0`.
+/// * `serializer` - Serde destination for the validated confidence level.
+pub fn serialize_tail_confidence_f64<S>(value: &f64, serializer: S) -> Result<S::Ok, S::Error>
+where
+    S: serde::Serializer,
+{
+    TailConfidenceF64Wire::try_from(*value)
         .map_err(serde::ser::Error::custom)?
         .serialize(serializer)
 }

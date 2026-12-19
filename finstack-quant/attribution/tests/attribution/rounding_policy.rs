@@ -1,15 +1,12 @@
 //! Tests for rounding policy stamping and display in attribution.
 
-use crate::attribution_support::TestInstrument;
+use crate::attribution_support::{eur_forward, forward_market};
 use finstack_quant_attribution::{
     AttributionMethod, AttributionRequest, ExecutionPolicy, PnlAttribution, attribute_pnl,
 };
 use finstack_quant_core::config::FinstackConfig;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
-use finstack_quant_valuations::instruments::Instrument;
-use std::sync::Arc;
 use time::macros::date;
 
 #[test]
@@ -17,12 +14,9 @@ fn parallel_stamps_configured_rounding_context() {
     let as_of_t0 = date!(2025 - 01 - 01);
     let as_of_t1 = date!(2025 - 01 - 02);
 
-    let instrument: Arc<dyn Instrument> = Arc::new(TestInstrument::new(
-        "TEST-ROUND",
-        Money::new(1_000.0, Currency::USD).expect("valid money fixture"),
-    ));
-    let market_t0 = MarketContext::new();
-    let market_t1 = MarketContext::new();
+    let instrument = eur_forward();
+    let market_t0 = forward_market(as_of_t0, 1.10);
+    let market_t1 = forward_market(as_of_t1, 1.15);
 
     let mut config = FinstackConfig::default();
     config
@@ -52,6 +46,7 @@ fn parallel_stamps_configured_rounding_context() {
     )
     .expect("Attribution should succeed");
 
+    assert!((attribution.total_pnl.amount() - 50_000.0).abs() < 1e-6);
     let rounding = attribution.meta.rounding;
     assert_eq!(
         rounding.output_scale(Currency::USD),
@@ -109,11 +104,9 @@ fn all_methods_stamp_configured_rounding_context() {
 
     let as_of_t0 = date!(2025 - 01 - 01);
     let as_of_t1 = date!(2025 - 01 - 02);
-    let instrument: Arc<dyn Instrument> = Arc::new(TestInstrument::new(
-        "TEST-ROUND-ALL",
-        Money::new(1_000.0, Currency::USD).expect("valid money fixture"),
-    ));
-    let market = MarketContext::new();
+    let instrument = eur_forward();
+    let opening = forward_market(as_of_t0, 1.10);
+    let closing = forward_market(as_of_t1, 1.15);
 
     let mut config = FinstackConfig::default();
     config
@@ -128,6 +121,8 @@ fn all_methods_stamp_configured_rounding_context() {
         .expect("valid decimal scale");
 
     let assert_stamp = |attr: &PnlAttribution, method: &str| {
+        // EUR 1m purchased forward, spot moves 1.10 to 1.15 at zero rates.
+        assert!((attr.total_pnl.amount() - 50_000.0).abs() < 1e-6);
         assert_eq!(
             attr.meta.rounding.output_scale(Currency::USD),
             4,
@@ -143,11 +138,7 @@ fn all_methods_stamp_configured_rounding_context() {
 
     let waterfall = attribute_pnl(
         &AttributionMethod::Waterfall(default_waterfall_order()),
-        &AttributionRequest {
-            strict_validation: false,
-            model_params_t0: None,
-            ..AttributionRequest::new(&instrument, &market, &market, as_of_t0, as_of_t1, &config)
-        },
+        &AttributionRequest::new(&instrument, &opening, &closing, as_of_t0, as_of_t1, &config),
     )
     .expect("waterfall attribution should succeed");
     assert_stamp(&waterfall, "waterfall");
@@ -156,7 +147,7 @@ fn all_methods_stamp_configured_rounding_context() {
         &AttributionMethod::Taylor(TaylorAttributionConfig::default()),
         &AttributionRequest {
             execution_policy: ExecutionPolicy::Serial,
-            ..AttributionRequest::new(&instrument, &market, &market, as_of_t0, as_of_t1, &config)
+            ..AttributionRequest::new(&instrument, &opening, &closing, as_of_t0, as_of_t1, &config)
         },
     )
     .expect("taylor attribution should succeed");
@@ -165,21 +156,22 @@ fn all_methods_stamp_configured_rounding_context() {
     assert_stamp(&taylor, "taylor");
 
     let val_t0 = instrument
-        .price_with_metrics(&market, as_of_t0, &[], PricingOptions::default())
+        .price_with_metrics(&opening, as_of_t0, &[], PricingOptions::default())
         .expect("t0 valuation");
     let val_t1 = instrument
-        .price_with_metrics(&market, as_of_t1, &[], PricingOptions::default())
+        .price_with_metrics(&closing, as_of_t1, &[], PricingOptions::default())
         .expect("t1 valuation");
     let metrics_based = attribute_pnl_metrics_based(
         &instrument,
-        &market,
-        &market,
+        &opening,
+        &closing,
         &val_t0,
         &val_t1,
         as_of_t0,
         as_of_t1,
     )
     .expect("metrics-based attribution should succeed");
+    assert!((metrics_based.total_pnl.amount() - 50_000.0).abs() < 1e-6);
     assert_eq!(
         metrics_based.meta.rounding, default_rounding,
         "metrics-based must stamp the default rounding context"

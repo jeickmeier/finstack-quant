@@ -757,6 +757,10 @@ mod tests {
             .get_position_metrics("POS_001")
             .expect("position metrics should be present");
         assert_eq!(position_metrics.currency, Currency::USD);
+        // The USD 1,003,875 redemption occurs in 31 ACT/365F days.
+        // Central ±1 bp discount changes, allowing endpoint subtraction roundoff.
+        assert!((position_metrics.metrics[&MetricId::Dv01] + 8.52606164393812).abs() < 1e-7);
+        assert!((metrics.require_total("dv01").unwrap() + 8.52606164393812).abs() < 1e-7);
         assert!(Arc::ptr_eq(
             &position_metrics.metric_bases,
             &valuation.position_values["POS_001"].metric_bases,

@@ -370,8 +370,7 @@ fn par_spread_zeros_npv() {
 }
 
 #[test]
-fn par_spread_formula_validation() {
-    // Validate: par_spread * annuity * notional = PV_difference
+fn par_spread_and_leg_values_match_quarterly_reference() {
     let ctx = market();
     let as_of = d(2025, 1, 2);
 
@@ -432,22 +431,16 @@ fn par_spread_formula_validation() {
         .unwrap();
 
     let par_spread_bp = res.measures[MetricId::BasisParSpread.as_str()];
-    let par_spread_decimal = par_spread_bp / 1e4;
     let annuity = res.measures[MetricId::AnnuityPrimary.as_str()];
     let pv_primary = res.measures[MetricId::PvPrimary.as_str()];
     let pv_reference = res.measures[MetricId::PvReference.as_str()];
-    let notional = swap.notional.amount();
-
-    // par_spread (decimal) * annuity * notional should equal (pv_reference - pv_primary)
-    let computed_pv_diff = par_spread_decimal * annuity * notional;
-    let actual_pv_diff = pv_reference - pv_primary;
-
-    assert!(
-        (computed_pv_diff - actual_pv_diff).abs() < 1.0,
-        "Par spread formula mismatch: computed {} vs actual {}",
-        computed_pv_diff,
-        actual_pv_diff
-    );
+    // Offline 3M and 1M forward ratios on USNY index dates, applied to
+    // quarterly ACT/360 accruals, discounted at the stated log-linear OIS
+    // knots. Both leg values are unsigned USD, annuity per USD and spread in bp.
+    assert!((pv_primary - 213_254.3054190475).abs() < 1.0);
+    assert!((pv_reference - 202_018.0945448916).abs() < 1.0);
+    assert!((annuity - 1.982085616260254).abs() < 1e-12);
+    assert!((par_spread_bp - (-11.337765414347846)).abs() < 1e-9);
 }
 
 #[test]
@@ -797,8 +790,7 @@ fn incremental_par_spread_sign_convention() {
     let ctx = market();
     let as_of = d(2025, 1, 2);
 
-    // First, create a swap with zero spread to find the par spread
-    let zero_spread_swap = BasisSwap::new(
+    let mut swap = BasisSwap::new(
         "INC-SIGN-ZERO",
         Money::new(10_000_000.0, USD).expect("valid money fixture"),
         FloatLegSpec {
@@ -840,208 +832,31 @@ fn incremental_par_spread_sign_convention() {
     )
     .expect("valid basis swap");
 
-    let res = zero_spread_swap
-        .price_with_metrics(
-            &ctx,
-            as_of,
-            &[MetricId::BasisParSpread],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-    let par_spread_bp = res.measures[MetricId::BasisParSpread.as_str()];
-
-    // Case 1: Current spread BELOW par -> Positive incremental
-    // (need to add more spread to reach par)
-    let below_par_spread = par_spread_bp - 5.0; // 5bp below par
-    let swap_below_par = BasisSwap::new(
-        "INC-SIGN-BELOW",
-        Money::new(10_000_000.0, USD).expect("valid money fixture"),
-        FloatLegSpec {
-            end_of_month: false,
-            fixing_calendar_id: None,
-            index_id: "USD-SOFR-3M".into(),
-            forward_curve_id: CurveId::new("USD-SOFR-3M"),
-            discount_curve_id: CurveId::new("USD-OIS"),
-            start: d(2025, 1, 2),
-            end: d(2026, 1, 2),
-            frequency: Tenor::quarterly(),
-            day_count: DayCount::Act360,
-            business_day_convention: BusinessDayConvention::ModifiedFollowing,
-            calendar_id: Some(CALENDAR_ID.into()),
-            stub: StubKind::ShortFront,
-            spread_bp: Decimal::try_from(below_par_spread).expect("valid literal"),
-            payment_lag_days: 0,
-            reset_lag_days: 0,
-            compounding: Default::default(),
-        },
-        FloatLegSpec {
-            end_of_month: false,
-            fixing_calendar_id: None,
-            index_id: "USD-SOFR-1M".into(),
-            forward_curve_id: CurveId::new("USD-SOFR-1M"),
-            discount_curve_id: CurveId::new("USD-OIS"),
-            start: d(2025, 1, 2),
-            end: d(2026, 1, 2),
-            frequency: Tenor::quarterly(),
-            day_count: DayCount::Act360,
-            business_day_convention: BusinessDayConvention::ModifiedFollowing,
-            calendar_id: Some(CALENDAR_ID.into()),
-            stub: StubKind::ShortFront,
-            spread_bp: Decimal::ZERO,
-            payment_lag_days: 0,
-            reset_lag_days: 0,
-            compounding: Default::default(),
-        },
-    )
-    .expect("valid basis swap");
-
-    let res_below = swap_below_par
-        .price_with_metrics(
-            &ctx,
-            as_of,
-            &[MetricId::IncrementalParSpread],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-    let inc_spread_below = res_below.measures[MetricId::IncrementalParSpread.as_str()];
-
-    assert!(
-        inc_spread_below > 0.0,
-        "Expected positive incremental spread when current spread is below par, got {:.2}bp",
-        inc_spread_below
-    );
-    // Should be approximately 5bp since we're 5bp below par
-    assert!(
-        (inc_spread_below - 5.0).abs() < 1.0,
-        "Incremental spread should be ~5bp, got {:.2}bp",
-        inc_spread_below
-    );
-
-    // Case 2: Current spread ABOVE par -> Negative incremental
-    // (would need to reduce spread to reach par)
-    let above_par_spread = par_spread_bp + 5.0; // 5bp above par
-    let swap_above_par = BasisSwap::new(
-        "INC-SIGN-ABOVE",
-        Money::new(10_000_000.0, USD).expect("valid money fixture"),
-        FloatLegSpec {
-            end_of_month: false,
-            fixing_calendar_id: None,
-            index_id: "USD-SOFR-3M".into(),
-            forward_curve_id: CurveId::new("USD-SOFR-3M"),
-            discount_curve_id: CurveId::new("USD-OIS"),
-            start: d(2025, 1, 2),
-            end: d(2026, 1, 2),
-            frequency: Tenor::quarterly(),
-            day_count: DayCount::Act360,
-            business_day_convention: BusinessDayConvention::ModifiedFollowing,
-            calendar_id: Some(CALENDAR_ID.into()),
-            stub: StubKind::ShortFront,
-            spread_bp: Decimal::try_from(above_par_spread).expect("valid literal"),
-            payment_lag_days: 0,
-            reset_lag_days: 0,
-            compounding: Default::default(),
-        },
-        FloatLegSpec {
-            end_of_month: false,
-            fixing_calendar_id: None,
-            index_id: "USD-SOFR-1M".into(),
-            forward_curve_id: CurveId::new("USD-SOFR-1M"),
-            discount_curve_id: CurveId::new("USD-OIS"),
-            start: d(2025, 1, 2),
-            end: d(2026, 1, 2),
-            frequency: Tenor::quarterly(),
-            day_count: DayCount::Act360,
-            business_day_convention: BusinessDayConvention::ModifiedFollowing,
-            calendar_id: Some(CALENDAR_ID.into()),
-            stub: StubKind::ShortFront,
-            spread_bp: Decimal::ZERO,
-            payment_lag_days: 0,
-            reset_lag_days: 0,
-            compounding: Default::default(),
-        },
-    )
-    .expect("valid basis swap");
-
-    let res_above = swap_above_par
-        .price_with_metrics(
-            &ctx,
-            as_of,
-            &[MetricId::IncrementalParSpread],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-    let inc_spread_above = res_above.measures[MetricId::IncrementalParSpread.as_str()];
-
-    assert!(
-        inc_spread_above < 0.0,
-        "Expected negative incremental spread when current spread is above par, got {:.2}bp",
-        inc_spread_above
-    );
-    // Should be approximately -5bp since we're 5bp above par
-    assert!(
-        (inc_spread_above + 5.0).abs() < 1.0,
-        "Incremental spread should be ~-5bp, got {:.2}bp",
-        inc_spread_above
-    );
-
-    // Case 3: Current spread AT par -> Zero incremental
-    let swap_at_par = BasisSwap::new(
-        "INC-SIGN-AT-PAR",
-        Money::new(10_000_000.0, USD).expect("valid money fixture"),
-        FloatLegSpec {
-            end_of_month: false,
-            fixing_calendar_id: None,
-            index_id: "USD-SOFR-3M".into(),
-            forward_curve_id: CurveId::new("USD-SOFR-3M"),
-            discount_curve_id: CurveId::new("USD-OIS"),
-            start: d(2025, 1, 2),
-            end: d(2026, 1, 2),
-            frequency: Tenor::quarterly(),
-            day_count: DayCount::Act360,
-            business_day_convention: BusinessDayConvention::ModifiedFollowing,
-            calendar_id: Some(CALENDAR_ID.into()),
-            stub: StubKind::ShortFront,
-            spread_bp: Decimal::try_from(par_spread_bp).expect("valid literal"),
-            payment_lag_days: 0,
-            reset_lag_days: 0,
-            compounding: Default::default(),
-        },
-        FloatLegSpec {
-            end_of_month: false,
-            fixing_calendar_id: None,
-            index_id: "USD-SOFR-1M".into(),
-            forward_curve_id: CurveId::new("USD-SOFR-1M"),
-            discount_curve_id: CurveId::new("USD-OIS"),
-            start: d(2025, 1, 2),
-            end: d(2026, 1, 2),
-            frequency: Tenor::quarterly(),
-            day_count: DayCount::Act360,
-            business_day_convention: BusinessDayConvention::ModifiedFollowing,
-            calendar_id: Some(CALENDAR_ID.into()),
-            stub: StubKind::ShortFront,
-            spread_bp: Decimal::ZERO,
-            payment_lag_days: 0,
-            reset_lag_days: 0,
-            compounding: Default::default(),
-        },
-    )
-    .expect("valid basis swap");
-
-    let res_at_par = swap_at_par
-        .price_with_metrics(
-            &ctx,
-            as_of,
-            &[MetricId::IncrementalParSpread],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-    let inc_spread_at_par = res_at_par.measures[MetricId::IncrementalParSpread.as_str()];
-
-    assert!(
-        inc_spread_at_par.abs() < 0.5,
-        "Expected near-zero incremental spread when at par, got {:.2}bp",
-        inc_spread_at_par
-    );
+    // The same offline quarterly forward and OIS calculation for one year.
+    // Each row specifies contract bp, incremental bp and tolerance in bp.
+    for (spread, expected, tolerance) in [
+        (0.0, -11.669719657789123, 1e-9),
+        (-16.669719657789123, 5.0, 1.0),
+        (-6.669719657789123, -5.0, 1.0),
+        (-11.669719657789123, 0.0, 0.5),
+    ] {
+        swap.primary_leg.spread_bp = Decimal::try_from(spread).expect("spread");
+        let res = swap
+            .price_with_metrics(
+                &ctx,
+                as_of,
+                &[MetricId::BasisParSpread, MetricId::IncrementalParSpread],
+                finstack_quant_valuations_core::instruments::PricingOptions::default(),
+            )
+            .unwrap();
+        let par = res.measures[MetricId::BasisParSpread.as_str()];
+        let incremental = res.measures[MetricId::IncrementalParSpread.as_str()];
+        assert!((par - (-11.669719657789123)).abs() < 1e-9);
+        assert!(
+            (incremental - expected).abs() < tolerance,
+            "contract spread {spread}, incremental {incremental}"
+        );
+    }
 }
 
 #[test]

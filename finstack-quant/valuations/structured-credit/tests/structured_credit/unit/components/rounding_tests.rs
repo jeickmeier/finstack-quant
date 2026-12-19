@@ -11,7 +11,7 @@ use finstack_quant_valuations_structured_credit::structured_credit::{
     TrancheStructure, Waterfall, WaterfallTier,
 };
 
-fn run_rounding_test(amount: f64, rounding: RoundingConvention) -> f64 {
+fn fee_payment(rate: f64, rounding: RoundingConvention) -> f64 {
     let currency = Currency::USD;
     let pool = AssetPool::new("TEST", DealType::Clo, currency);
     let tranches = TrancheStructure::new(vec![
@@ -35,7 +35,7 @@ fn run_rounding_test(amount: f64, rounding: RoundingConvention) -> f64 {
                 "recipient",
                 RecipientType::ServiceProvider("Test".into()),
                 PaymentCalculation::PercentageOfCollateral {
-                    rate: amount / 1_000_000.0,
+                    rate,
                     annualized: false,
                     day_count: None,
                     rounding: Some(rounding),
@@ -77,31 +77,31 @@ fn run_rounding_test(amount: f64, rounding: RoundingConvention) -> f64 {
         .distributions()
         .expect("distributions")
         .get(&RecipientType::ServiceProvider("Test".into()))
-        .map(|m| m.amount())
-        .unwrap_or(0.0)
+        .expect("service provider paid")
+        .amount()
 }
 
 #[test]
 fn test_rounding_nearest() {
     // 100.125 -> 100.13 (Nearest)
-    let val = run_rounding_test(100.125, RoundingConvention::Nearest);
+    let val = fee_payment(0.000_100_125, RoundingConvention::Nearest);
     assert!((val - 100.13).abs() < 1e-10, "Expected 100.13, got {}", val);
 
     // 100.124 -> 100.12 (Nearest)
-    let val = run_rounding_test(100.124, RoundingConvention::Nearest);
+    let val = fee_payment(0.000_100_124, RoundingConvention::Nearest);
     assert!((val - 100.12).abs() < 1e-10, "Expected 100.12, got {}", val);
 }
 
 #[test]
 fn test_rounding_floor() {
     // 100.129 -> 100.12 (Floor)
-    let val = run_rounding_test(100.129, RoundingConvention::Floor);
+    let val = fee_payment(0.000_100_129, RoundingConvention::Floor);
     assert!((val - 100.12).abs() < 1e-10, "Expected 100.12, got {}", val);
 }
 
 #[test]
 fn test_rounding_ceiling() {
     // 100.121 -> 100.13 (Ceiling)
-    let val = run_rounding_test(100.121, RoundingConvention::Ceiling);
+    let val = fee_payment(0.000_100_121, RoundingConvention::Ceiling);
     assert!((val - 100.13).abs() < 1e-10, "Expected 100.13, got {}", val);
 }

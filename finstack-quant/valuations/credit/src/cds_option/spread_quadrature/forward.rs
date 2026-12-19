@@ -71,7 +71,7 @@ mod tests {
     use super::*;
     use crate::cds_option::pricer::synthetic_underlying_cds;
     use crate::cds_option::spread_quadrature::ForwardCdsContext;
-    use finstack_quant_core::dates::{DayCount, DayCountContext};
+    use finstack_quant_core::dates::DayCount;
     use time::macros::date;
 
     #[test]
@@ -174,13 +174,11 @@ mod tests {
         let safe = HazardCurve::flat("CORP-HAZARD", base, 0.0, 0.4, DayCount::Act365F)?;
         let legs = delivered(&option, &cds, &discount, &safe, base)?;
         let schedule = prepare(&option, &cds, &discount, base)?;
-        let accrued = DayCount::Act360.year_fraction(
-            date!(2026 - 03 - 20),
-            date!(2026 - 06 - 18),
-            DayCountContext::default(),
-        )?;
-        assert_eq!(schedule.accrued(), accrued);
-        assert!((legs.annuity - schedule.no_default_annuity).abs() < 1e-14);
+        assert_eq!(schedule.accrued(), 0.25);
+        // ACT/360 full coupon discounted four ACT/365 days to exercise
+        // settlement, net of the 90-day rebate.
+        assert!((schedule.no_default_annuity - 0.008_191_819_596_345_407).abs() < 1e-14);
+        assert!((legs.annuity - 0.008_191_819_596_345_407).abs() < 1e-14);
         assert_eq!(legs.protection, 0.0);
 
         // Even if historical survival rounds to zero, the delivered legs
@@ -195,10 +193,13 @@ mod tests {
             .build()?;
         let legs = delivered(&option, &cds, &discount, &hazard, base)?;
         let flat = HazardCurve::flat("CORP-HAZARD", base, lambda, 0.4, DayCount::Act365F)?;
-        let reference = delivered(&option, &cds, &discount, &flat, base)?;
-        assert!(legs.protection > 0.0);
-        assert!((legs.protection - reference.protection).abs() < 1e-14);
-        assert!((legs.annuity - reference.annuity).abs() < 1e-14);
+        let flat_legs = delivered(&option, &cds, &discount, &flat, base)?;
+        // Three-day exponential default mass at 10% hazard, 60% LGD
+        // and the integral of remaining ACT/360 premium survival.
+        for delivered in [legs, flat_legs] {
+            assert!((delivered.protection - 0.000_492_948_075_779_625_1).abs() < 1e-14);
+            assert!((delivered.annuity - 0.008_329_909_613_868_666).abs() < 1e-14);
+        }
         Ok(())
     }
 
@@ -215,16 +216,14 @@ mod tests {
         let legs = delivered(&option, &cds, &discount, &hazard, base)?;
         // The coupon paying June 22 is earned by June 21 close. Only
         // June 22 through September 20 inclusive remains in the contract.
-        let remaining = |start| {
-            DayCount::Act360.year_fraction(start, date!(2026 - 09 - 21), DayCountContext::default())
-        };
-        assert!((legs.annuity - remaining(date!(2026 - 06 - 22))?).abs() < 1e-14);
+        // ACT/360, 91 remaining days at zero hazard and rates.
+        assert!((legs.annuity - 0.252_777_777_777_777_77).abs() < 1e-14);
 
         // On the opening date of the new coupon, one day has accrued
         // through the exercise close and must come out of the clean mark.
         option.expiry = date!(2026 - 06 - 22);
         let legs = delivered(&option, &cds, &discount, &hazard, base)?;
-        assert!((legs.annuity - remaining(date!(2026 - 06 - 23))?).abs() < 1e-14);
+        assert!((legs.annuity - 0.25).abs() < 1e-14);
         Ok(())
     }
 }

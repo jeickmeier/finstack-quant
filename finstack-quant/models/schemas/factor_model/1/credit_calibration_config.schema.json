@@ -70,6 +70,33 @@
         }
       ]
     },
+    "CorrelationRepairConfig": {
+      "additionalProperties": false,
+      "description": "Controls for nearest-correlation PSD projection under\n[`CovarianceStrategy::FullSampleRepaired`] and [`CovarianceStrategy::Ridge`].",
+      "properties": {
+        "max_distance": {
+          "default": 0.25,
+          "description": "Maximum allowed Frobenius distance `||rho_repaired - rho_raw||_F`.",
+          "format": "double",
+          "minimum": 0.0,
+          "type": "number"
+        },
+        "max_iter": {
+          "default": 200,
+          "description": "Maximum Higham alternating-projection iterations (must be `>= 1`).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tol": {
+          "default": 1e-10,
+          "description": "Frobenius convergence tolerance in `(0, 1)`.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "type": "object"
+    },
     "CovarianceStrategy": {
       "description": "Strategy for assembling the factor covariance matrix.",
       "oneOf": [
@@ -308,6 +335,11 @@
     {
       "beta_shrinkage": "none",
       "bucket_weighting": "dts",
+      "correlation_repair": {
+        "max_distance": 0.25,
+        "max_iter": 200,
+        "tol": 1e-10
+      },
       "covariance_strategy": "full_sample_repaired",
       "hierarchy": {
         "levels": []
@@ -331,6 +363,15 @@
       "$ref": "#/$defs/BucketWeighting",
       "default": "dts",
       "description": "Bucket-mean weighting. Default [`BucketWeighting::Dts`].\n\n[`BucketWeighting::Dts`] requires [`super::inputs::CreditCalibrationInputs::spread_durations`]."
+    },
+    "correlation_repair": {
+      "$ref": "#/$defs/CorrelationRepairConfig",
+      "default": {
+        "max_distance": 0.25,
+        "max_iter": 200,
+        "tol": 1e-10
+      },
+      "description": "Nearest-correlation PSD projection limits and maximum distance cap."
     },
     "covariance_strategy": {
       "$ref": "#/$defs/CovarianceStrategy",

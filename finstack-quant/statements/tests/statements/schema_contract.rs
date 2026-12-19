@@ -83,16 +83,19 @@ fn external_schema_resources() -> Vec<(String, jsonschema::Resource)> {
                 .and_then(Value::as_str)
                 .unwrap_or_else(|| panic!("schema {} is missing $id", path.display()))
                 .to_string();
-            let resource = jsonschema::Resource::from_contents(schema)
-                .unwrap_or_else(|error| panic!("build resource {}: {error}", path.display()));
+            let resource = jsonschema::Resource::from_contents(schema);
             (id, resource)
         })
         .collect()
 }
 
 fn validate_model_fixture(fixture: &Value) -> Result<(), Vec<String>> {
+    let registry = jsonschema::Registry::new()
+        .extend(external_schema_resources())
+        .and_then(jsonschema::RegistryBuilder::prepare)
+        .expect("external schemas should register");
     let validator = jsonschema::options()
-        .with_resources(external_schema_resources().into_iter())
+        .with_registry(&registry)
         .build(&checked_in_schema("financial_model_spec.schema.json"))
         .expect("financial model schema and external references compile");
     let errors: Vec<_> = validator

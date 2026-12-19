@@ -37,7 +37,6 @@ pub(crate) fn extract_config(
     name = "SolverConfig",
     module = "finstack_quant.calibration",
     frozen,
-    skip_from_py_object,
     eq
 )]
 #[derive(Clone, PartialEq)]
@@ -86,13 +85,7 @@ wire_methods!(
 );
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._config", "RateBounds")]
-#[pyclass(
-    name = "RateBounds",
-    module = "finstack_quant.calibration",
-    frozen,
-    skip_from_py_object,
-    eq
-)]
+#[pyclass(name = "RateBounds", module = "finstack_quant.calibration", frozen, eq)]
 #[derive(Clone, PartialEq)]
 pub struct PyRateBounds {
     pub(crate) inner: RateBounds,
@@ -150,8 +143,7 @@ wire_methods!(
 #[pyclass(
     name = "ValidationConfig",
     module = "finstack_quant.calibration",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyValidationConfig {
@@ -191,8 +183,7 @@ wire_methods!(
 #[pyclass(
     name = "CalibrationConfig",
     module = "finstack_quant.calibration",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyCalibrationConfig {

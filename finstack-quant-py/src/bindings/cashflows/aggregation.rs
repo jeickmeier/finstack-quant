@@ -22,8 +22,7 @@ use crate::errors::core_to_py;
 #[pyclass(
     name = "PeriodAggregation",
     module = "finstack_quant.cashflows.aggregation",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone, Debug)]
 pub struct PyPeriodAggregation {

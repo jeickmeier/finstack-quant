@@ -251,39 +251,10 @@ impl ImResult {
 /// Implement this trait to provide custom IM calculation logic
 /// for different methodologies or instrument types.
 ///
-/// # Example Implementation
-///
-/// ```
-/// use finstack_quant_margin::Marginable;
-/// use finstack_quant_margin::calculators::{ImCalculator, ImResult};
-/// use finstack_quant_margin::types::ImMethodology;
-/// use finstack_quant_core::market_data::context::MarketContext;
-/// use finstack_quant_core::dates::Date;
-/// use finstack_quant_core::money::Money;
-///
-/// struct CustomImCalculator {
-///     fixed_rate: f64,
-/// }
-///
-/// impl ImCalculator for CustomImCalculator {
-///     fn calculate(
-///         &self,
-///         instrument: &dyn Marginable,
-///         context: &MarketContext,
-///         as_of: Date,
-///     ) -> finstack_quant_core::Result<ImResult> {
-///         let mtm = instrument.mtm_for_vm(context, as_of)?;
-///         let im = Money::new(mtm.amount().abs() * self.fixed_rate, mtm.currency()).expect("valid money fixture");
-///         Ok(ImResult::simple(
-///             im,
-///             ImMethodology::Schedule,
-///             as_of,
-///             10,
-///         ))
-///     }
-///
-/// }
-/// ```
+/// Use the production [schedule calculator](crate::calculators::im::schedule::ScheduleImCalculator)
+/// for BCBS-IOSCO schedule margin. Implementations must identify the methodology
+/// actually applied and request its required inputs from the instrument.
+/// Return an error when those inputs are unavailable.
 pub trait ImCalculator: Send + Sync {
     /// Calculate initial margin for an instrument.
     ///

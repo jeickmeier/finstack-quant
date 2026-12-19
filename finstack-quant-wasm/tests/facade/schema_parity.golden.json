@@ -18,7 +18,7 @@
             "$id": "https://finstack_quant.dev/schemas/analytics/1/cagr_day_count.schema.json",
             "type_name": "CagrDayCount",
             "kind": "component",
-            "bytes": 17089
+            "bytes": 17166
           },
           {
             "path": "schemas/analytics/1/correlation_result.schema.json",
@@ -150,10 +150,6 @@
       "report": [
         {
           "pointer": "",
-          "message": "Additional properties are not allowed ('not_a_field' was unexpected)"
-        },
-        {
-          "pointer": "",
           "message": "\"tickers\" is a required property"
         },
         {
@@ -171,6 +167,10 @@
         {
           "pointer": "",
           "message": "\"end_date\" is a required property"
+        },
+        {
+          "pointer": "",
+          "message": "Additional properties are not allowed ('not_a_field' was unexpected)"
         }
       ]
     },
@@ -212,14 +212,14 @@
             "$id": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json",
             "type_name": "MarketContextState",
             "kind": "input",
-            "bytes": 154519
+            "bytes": 154639
           },
           {
             "path": "schemas/market_data/1/vol_cube_expiry_slice.schema.json",
             "$id": "https://finstack_quant.dev/schemas/market_data/1/vol_cube_expiry_slice.schema.json",
             "type_name": "VolCubeExpirySlice",
             "kind": "output",
-            "bytes": 25366
+            "bytes": 25443
           },
           {
             "path": "schemas/math/1/ols_result.schema.json",
@@ -288,15 +288,15 @@
       "report": [
         {
           "pointer": "",
-          "message": "Additional properties are not allowed ('not_a_field' was unexpected)"
-        },
-        {
-          "pointer": "",
           "message": "\"calendar\" is a required property"
         },
         {
           "pointer": "",
           "message": "\"periods\" is a required property"
+        },
+        {
+          "pointer": "",
+          "message": "Additional properties are not allowed ('not_a_field' was unexpected)"
         }
       ]
     },
@@ -310,28 +310,28 @@
             "$id": "https://finstack_quant.dev/schemas/attribution/1/attribution.schema.json",
             "type_name": "AttributionEnvelope",
             "kind": "input",
-            "bytes": 1308053
+            "bytes": 1314236
           },
           {
             "path": "schemas/attribution/1/attribution_inputs.schema.json",
             "$id": "https://finstack_quant.dev/schemas/attribution/1/attribution_inputs.schema.json",
             "type_name": "AttributionInputs",
             "kind": "input",
-            "bytes": 251140
+            "bytes": 257302
           },
           {
             "path": "schemas/attribution/1/attribution_options.schema.json",
             "$id": "https://finstack_quant.dev/schemas/attribution/1/attribution_options.schema.json",
             "type_name": "AttributionOptions",
             "kind": "input",
-            "bytes": 116600
+            "bytes": 122642
           },
           {
             "path": "schemas/attribution/1/attribution_result.schema.json",
             "$id": "https://finstack_quant.dev/schemas/attribution/1/attribution_result.schema.json",
             "type_name": "AttributionResultEnvelope",
             "kind": "output",
-            "bytes": 78574
+            "bytes": 78484
           },
           {
             "path": "schemas/attribution/1/pnl_bucket_share.schema.json",
@@ -511,6 +511,7 @@
           "CorrelationStructure",
           "CorrelationWire",
           "CouponType",
+          "CovarianceCalibrationDiagnostics",
           "CoveragePlacement",
           "CoverageRules",
           "CoverageTestAction",
@@ -734,7 +735,6 @@
           "NotionalExchange",
           "OidEirSpec",
           "OidPolicy",
-          "OpenUnitIntervalF64Wire",
           "OptionType",
           "OtcMarginSpec",
           "OveradvancePolicy",
@@ -862,6 +862,7 @@
           "SwapNotional",
           "SwapPriority",
           "Swaption",
+          "TailConfidenceF64Wire",
           "TargetOcSpec",
           "Tarn",
           "TaylorAttributionConfig",
@@ -901,6 +902,7 @@
           "VolCube",
           "VolInterpolationMode",
           "VolModel",
+          "VolModelChoice",
           "VolQuoteType",
           "VolState",
           "VolSurface",
@@ -953,6 +955,7 @@
           "ConversionEvent",
           "ConversionPolicy",
           "ConversionSpec",
+          "CovarianceCalibrationDiagnostics",
           "CreditCalibrationDiagnostics",
           "CreditFactorDetailOptions",
           "CreditFactorModel",
@@ -1064,6 +1067,7 @@
           "VolCube",
           "VolInterpolationMode",
           "VolModel",
+          "VolModelChoice",
           "VolQuoteType",
           "VolState",
           "VolSurface",
@@ -1074,15 +1078,15 @@
       "report": [
         {
           "pointer": "",
-          "message": "Additional properties are not allowed ('not_a_field' was unexpected)"
-        },
-        {
-          "pointer": "",
           "message": "\"schema\" is a required property"
         },
         {
           "pointer": "",
           "message": "\"attribution\" is a required property"
+        },
+        {
+          "pointer": "",
+          "message": "Additional properties are not allowed ('not_a_field' was unexpected)"
         }
       ]
     },
@@ -1096,14 +1100,14 @@
             "$id": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json",
             "type_name": "CalibrationEnvelope",
             "kind": "input",
-            "bytes": 248481
+            "bytes": 248524
           },
           {
             "path": "schemas/calibration/1/calibration_result.schema.json",
             "$id": "https://finstack_quant.dev/schemas/calibration/1/calibration_result.schema.json",
             "type_name": "CalibrationResultEnvelope",
             "kind": "output",
-            "bytes": 156162
+            "bytes": 158845
           },
           {
             "path": "schemas/calibration/1/calibration_validation_report.schema.json",
@@ -1395,15 +1399,15 @@
       "report": [
         {
           "pointer": "",
-          "message": "Additional properties are not allowed ('not_a_field' was unexpected)"
-        },
-        {
-          "pointer": "",
           "message": "\"schema\" is a required property"
         },
         {
           "pointer": "",
           "message": "\"plan\" is a required property"
+        },
+        {
+          "pointer": "",
+          "message": "Additional properties are not allowed ('not_a_field' was unexpected)"
         }
       ]
     },
@@ -1548,11 +1552,11 @@
       "report": [
         {
           "pointer": "",
-          "message": "\"none\" was expected"
+          "message": "{\"not_a_field\":1} is not of type \"string\""
         },
         {
           "pointer": "",
-          "message": "{\"not_a_field\":1} is not of type \"string\""
+          "message": "\"none\" was expected"
         }
       ]
     },
@@ -2304,13 +2308,6 @@
             "bytes": 1092
           },
           {
-            "path": "schemas/econ/1/markov_fit.schema.json",
-            "$id": "https://finstack_quant.dev/schemas/econ/1/markov_fit.schema.json",
-            "type_name": "MarkovFit",
-            "kind": "output",
-            "bytes": 6685
-          },
-          {
             "path": "schemas/econ/1/mean_reversion.schema.json",
             "$id": "https://finstack_quant.dev/schemas/econ/1/mean_reversion.schema.json",
             "type_name": "MeanReversion",
@@ -2441,7 +2438,7 @@
             "$id": "https://finstack_quant.dev/schemas/econ/1/pca_fit.schema.json",
             "type_name": "PcaFit",
             "kind": "output",
-            "bytes": 4246
+            "bytes": 4857
           },
           {
             "path": "schemas/econ/1/pca_spec.schema.json",
@@ -2602,7 +2599,7 @@
             "$id": "https://finstack_quant.dev/schemas/econ/1/regime_fit.schema.json",
             "type_name": "RegimeFit",
             "kind": "output",
-            "bytes": 8016
+            "bytes": 8436
           },
           {
             "path": "schemas/econ/1/regime_spec.schema.json",
@@ -2881,10 +2878,6 @@
       "report": [
         {
           "pointer": "",
-          "message": "Additional properties are not allowed ('not_a_field' was unexpected)"
-        },
-        {
-          "pointer": "",
           "message": "\"design\" is a required property"
         },
         {
@@ -2970,6 +2963,10 @@
         {
           "pointer": "",
           "message": "\"warnings\" is a required property"
+        },
+        {
+          "pointer": "",
+          "message": "Additional properties are not allowed ('not_a_field' was unexpected)"
         }
       ]
     },
@@ -3266,7 +3263,7 @@
             "$id": "https://finstack_quant.dev/schemas/factor_model/1/credit_calibration_config.schema.json",
             "type_name": "CreditCalibrationConfig",
             "kind": "component",
-            "bytes": 17187
+            "bytes": 18530
           },
           {
             "path": "schemas/factor_model/1/credit_calibration_inputs.schema.json",
@@ -3280,7 +3277,7 @@
             "$id": "https://finstack_quant.dev/schemas/factor_model/1/credit_factor_model.schema.json",
             "type_name": "CreditFactorModel",
             "kind": "input",
-            "bytes": 88529
+            "bytes": 95049
           },
           {
             "path": "schemas/factor_model/1/factor_model_config.schema.json",
@@ -3390,15 +3387,15 @@
       "report": [
         {
           "pointer": "",
-          "message": "Additional properties are not allowed ('not_a_field' was unexpected)"
-        },
-        {
-          "pointer": "",
           "message": "\"schema\" is a required property"
         },
         {
           "pointer": "",
           "message": "\"config\" is a required property"
+        },
+        {
+          "pointer": "",
+          "message": "Additional properties are not allowed ('not_a_field' was unexpected)"
         }
       ]
     },
@@ -3408,11 +3405,25 @@
         "schema_index_version": 1,
         "artifacts": [
           {
+            "path": "schemas/portfolio/1/brinson_attribution_source.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/portfolio/1/brinson_attribution_source.schema.json",
+            "type_name": "BrinsonAttributionSource",
+            "kind": "input",
+            "bytes": 25473
+          },
+          {
+            "path": "schemas/portfolio/1/brinson_period_config.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/portfolio/1/brinson_period_config.schema.json",
+            "type_name": "BrinsonPeriodConfig",
+            "kind": "input",
+            "bytes": 22286
+          },
+          {
             "path": "schemas/portfolio/1/carino_linked_attribution.schema.json",
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/carino_linked_attribution.schema.json",
             "type_name": "CarinoLinkedAttribution",
             "kind": "output",
-            "bytes": 6912
+            "bytes": 33880
           },
           {
             "path": "schemas/portfolio/1/cashflow_aggregation_options.schema.json",
@@ -3510,7 +3521,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/exposure_simulation_config.schema.json",
             "type_name": "ExposureSimulationConfig",
             "kind": "input",
-            "bytes": 96262
+            "bytes": 96272
           },
           {
             "path": "schemas/portfolio/1/factor_assignment_report.schema.json",
@@ -3576,25 +3587,39 @@
             "bytes": 25223
           },
           {
+            "path": "schemas/portfolio/1/grid_attribution_config.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/portfolio/1/grid_attribution_config.schema.json",
+            "type_name": "GridAttributionConfig",
+            "kind": "input",
+            "bytes": 22292
+          },
+          {
+            "path": "schemas/portfolio/1/grid_attribution_source.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/portfolio/1/grid_attribution_source.schema.json",
+            "type_name": "GridAttributionSource",
+            "kind": "input",
+            "bytes": 25829
+          },
+          {
             "path": "schemas/portfolio/1/grid_carino_linked_result.schema.json",
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/grid_carino_linked_result.schema.json",
             "type_name": "GridCarinoLinkedResult",
             "kind": "output",
-            "bytes": 8971
+            "bytes": 36794
           },
           {
             "path": "schemas/portfolio/1/grid_position.schema.json",
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/grid_position.schema.json",
             "type_name": "GridPosition",
             "kind": "input",
-            "bytes": 1234
+            "bytes": 1787
           },
           {
             "path": "schemas/portfolio/1/linked_return.schema.json",
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/linked_return.schema.json",
             "type_name": "LinkedReturn",
             "kind": "output",
-            "bytes": 1382
+            "bytes": 2004
           },
           {
             "path": "schemas/portfolio/1/market_factor_key.schema.json",
@@ -3720,14 +3745,14 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/replay_result.schema.json",
             "type_name": "ReplayResult",
             "kind": "output",
-            "bytes": 100008
+            "bytes": 99918
           },
           {
             "path": "schemas/portfolio/1/scenario_attribution_view.schema.json",
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/scenario_attribution_view.schema.json",
             "type_name": "ScenarioAttributionView",
             "kind": "output",
-            "bytes": 151370
+            "bytes": 151280
           },
           {
             "path": "schemas/portfolio/1/scenario_pnl_batch_item.schema.json",
@@ -3748,7 +3773,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/sector_period.schema.json",
             "type_name": "SectorPeriod",
             "kind": "input",
-            "bytes": 1820
+            "bytes": 2238
           },
           {
             "path": "schemas/portfolio/1/sensitivity_matrix_json.schema.json",
@@ -3769,7 +3794,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/stress_result.schema.json",
             "type_name": "StressResult",
             "kind": "output",
-            "bytes": 17050
+            "bytes": 17370
           },
           {
             "path": "schemas/portfolio/1/twrr_period.schema.json",
@@ -3783,21 +3808,21 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/weight_allocation_result.schema.json",
             "type_name": "WeightAllocationResult",
             "kind": "output",
-            "bytes": 3914
+            "bytes": 11315
           },
           {
             "path": "schemas/portfolio/1/weight_allocation_spec.schema.json",
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/weight_allocation_spec.schema.json",
             "type_name": "WeightAllocationSpec",
             "kind": "input",
-            "bytes": 3978
+            "bytes": 8197
           },
           {
             "path": "schemas/portfolio/1/what_if_result.schema.json",
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/what_if_result.schema.json",
             "type_name": "WhatIfResult",
             "kind": "output",
-            "bytes": 18271
+            "bytes": 18671
           }
         ]
       },
@@ -3836,11 +3861,11 @@
       "report": [
         {
           "pointer": "",
-          "message": "Additional properties are not allowed ('not_a_field' was unexpected)"
+          "message": "\"width\" is a required property"
         },
         {
           "pointer": "",
-          "message": "\"width\" is a required property"
+          "message": "Additional properties are not allowed ('not_a_field' was unexpected)"
         }
       ]
     },
@@ -3854,14 +3879,14 @@
             "$id": "https://finstack_quant.dev/schemas/scenarios/1/application_envelope.schema.json",
             "type_name": "ApplicationEnvelope",
             "kind": "output",
-            "bytes": 1179468
+            "bytes": 1179566
           },
           {
             "path": "schemas/scenarios/1/horizon_result.schema.json",
             "$id": "https://finstack_quant.dev/schemas/scenarios/1/horizon_result.schema.json",
             "type_name": "HorizonResult",
             "kind": "output",
-            "bytes": 130937
+            "bytes": 130847
           },
           {
             "path": "schemas/scenarios/1/horizon_summary.schema.json",
@@ -3875,7 +3900,7 @@
             "$id": "https://finstack_quant.dev/schemas/scenarios/1/scenario.schema.json",
             "type_name": "ScenarioSpec",
             "kind": "input",
-            "bytes": 105308
+            "bytes": 105385
           },
           {
             "path": "schemas/scenarios/1/scenario_validation_report.schema.json",
@@ -3945,15 +3970,15 @@
       "report": [
         {
           "pointer": "",
-          "message": "Additional properties are not allowed ('not_a_field' was unexpected)"
-        },
-        {
-          "pointer": "",
           "message": "\"id\" is a required property"
         },
         {
           "pointer": "",
           "message": "\"operations\" is a required property"
+        },
+        {
+          "pointer": "",
+          "message": "Additional properties are not allowed ('not_a_field' was unexpected)"
         }
       ]
     },
@@ -3981,7 +4006,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json",
             "type_name": "FinancialModelSpec",
             "kind": "input",
-            "bytes": 481841
+            "bytes": 481939
           },
           {
             "path": "schemas/statements/1/forecast_method.schema.json",
@@ -4271,7 +4296,6 @@
           "Notional",
           "OidEirSpec",
           "OidPolicy",
-          "OpenUnitIntervalF64Wire",
           "OptionType",
           "OtcMarginSpec",
           "OveradvancePolicy",
@@ -4334,6 +4358,7 @@
           "StochasticUtilizationSpec",
           "StubKind",
           "Swaption",
+          "TailConfidenceF64Wire",
           "Tenor",
           "TenorUnit",
           "TermLoan",
@@ -4509,7 +4534,6 @@
           "Notional",
           "OidEirSpec",
           "OidPolicy",
-          "OpenUnitIntervalF64Wire",
           "OptionType",
           "OtcMarginSpec",
           "OveradvancePolicy",
@@ -4572,6 +4596,7 @@
           "StochasticUtilizationSpec",
           "StubKind",
           "Swaption",
+          "TailConfidenceF64Wire",
           "Tenor",
           "TenorUnit",
           "TermLoan",
@@ -4597,10 +4622,6 @@
       "report": [
         {
           "pointer": "",
-          "message": "Additional properties are not allowed ('not_a_field' was unexpected)"
-        },
-        {
-          "pointer": "",
           "message": "\"id\" is a required property"
         },
         {
@@ -4614,6 +4635,10 @@
         {
           "pointer": "",
           "message": "\"schema_version\" is a required property"
+        },
+        {
+          "pointer": "",
+          "message": "Additional properties are not allowed ('not_a_field' was unexpected)"
         }
       ]
     },
@@ -4830,7 +4855,7 @@
             "$id": "https://finstack_quant.dev/schemas/common/1/metric_pricing_overrides.schema.json",
             "type_name": "MetricPricingOverrides",
             "kind": "component",
-            "bytes": 35903
+            "bytes": 35924
           },
           {
             "path": "schemas/common/1/money.schema.json",
@@ -4865,7 +4890,7 @@
             "$id": "https://finstack_quant.dev/schemas/common/1/price_extras.schema.json",
             "type_name": "PriceExtras",
             "kind": "input",
-            "bytes": 33386
+            "bytes": 33407
           },
           {
             "path": "schemas/common/1/rate_index_conventions.schema.json",
@@ -5712,7 +5737,7 @@
             "$id": "https://finstack_quant.dev/schemas/results/1/var_result.schema.json",
             "type_name": "VarResult",
             "kind": "output",
-            "bytes": 2232
+            "bytes": 2293
           }
         ]
       },
@@ -5876,15 +5901,15 @@
       "report": [
         {
           "pointer": "",
-          "message": "Additional properties are not allowed ('not_a_field' was unexpected)"
-        },
-        {
-          "pointer": "",
           "message": "\"schema\" is a required property"
         },
         {
           "pointer": "",
           "message": "\"instrument\" is a required property"
+        },
+        {
+          "pointer": "",
+          "message": "Additional properties are not allowed ('not_a_field' was unexpected)"
         }
       ]
     },
@@ -5907,7 +5932,7 @@
             "$id": "https://finstack_quant.dev/schemas/analytics/1/cagr_day_count.schema.json",
             "type_name": "CagrDayCount",
             "kind": "component",
-            "bytes": 17089
+            "bytes": 17166
           },
           {
             "domain": "analytics",
@@ -6019,7 +6044,7 @@
             "$id": "https://finstack_quant.dev/schemas/attribution/1/attribution.schema.json",
             "type_name": "AttributionEnvelope",
             "kind": "input",
-            "bytes": 1308053
+            "bytes": 1314236
           },
           {
             "domain": "attribution",
@@ -6027,7 +6052,7 @@
             "$id": "https://finstack_quant.dev/schemas/attribution/1/attribution_inputs.schema.json",
             "type_name": "AttributionInputs",
             "kind": "input",
-            "bytes": 251140
+            "bytes": 257302
           },
           {
             "domain": "attribution",
@@ -6035,7 +6060,7 @@
             "$id": "https://finstack_quant.dev/schemas/attribution/1/attribution_options.schema.json",
             "type_name": "AttributionOptions",
             "kind": "input",
-            "bytes": 116600
+            "bytes": 122642
           },
           {
             "domain": "attribution",
@@ -6043,7 +6068,7 @@
             "$id": "https://finstack_quant.dev/schemas/attribution/1/attribution_result.schema.json",
             "type_name": "AttributionResultEnvelope",
             "kind": "output",
-            "bytes": 78574
+            "bytes": 78484
           },
           {
             "domain": "attribution",
@@ -6075,7 +6100,7 @@
             "$id": "https://finstack_quant.dev/schemas/calibration/1/calibration.schema.json",
             "type_name": "CalibrationEnvelope",
             "kind": "input",
-            "bytes": 248481
+            "bytes": 248524
           },
           {
             "domain": "calibration",
@@ -6083,7 +6108,7 @@
             "$id": "https://finstack_quant.dev/schemas/calibration/1/calibration_result.schema.json",
             "type_name": "CalibrationResultEnvelope",
             "kind": "output",
-            "bytes": 156162
+            "bytes": 158845
           },
           {
             "domain": "calibration",
@@ -6363,7 +6388,7 @@
             "$id": "https://finstack_quant.dev/schemas/market_data/1/market_context_state.schema.json",
             "type_name": "MarketContextState",
             "kind": "input",
-            "bytes": 154519
+            "bytes": 154639
           },
           {
             "domain": "core",
@@ -6371,7 +6396,7 @@
             "$id": "https://finstack_quant.dev/schemas/market_data/1/vol_cube_expiry_slice.schema.json",
             "type_name": "VolCubeExpirySlice",
             "kind": "output",
-            "bytes": 25366
+            "bytes": 25443
           },
           {
             "domain": "core",
@@ -7351,14 +7376,6 @@
           },
           {
             "domain": "econ",
-            "path": "schemas/econ/1/markov_fit.schema.json",
-            "$id": "https://finstack_quant.dev/schemas/econ/1/markov_fit.schema.json",
-            "type_name": "MarkovFit",
-            "kind": "output",
-            "bytes": 6685
-          },
-          {
-            "domain": "econ",
             "path": "schemas/econ/1/mean_reversion.schema.json",
             "$id": "https://finstack_quant.dev/schemas/econ/1/mean_reversion.schema.json",
             "type_name": "MeanReversion",
@@ -7507,7 +7524,7 @@
             "$id": "https://finstack_quant.dev/schemas/econ/1/pca_fit.schema.json",
             "type_name": "PcaFit",
             "kind": "output",
-            "bytes": 4246
+            "bytes": 4857
           },
           {
             "domain": "econ",
@@ -7691,7 +7708,7 @@
             "$id": "https://finstack_quant.dev/schemas/econ/1/regime_fit.schema.json",
             "type_name": "RegimeFit",
             "kind": "output",
-            "bytes": 8016
+            "bytes": 8436
           },
           {
             "domain": "econ",
@@ -7971,7 +7988,7 @@
             "$id": "https://finstack_quant.dev/schemas/factor_model/1/credit_calibration_config.schema.json",
             "type_name": "CreditCalibrationConfig",
             "kind": "component",
-            "bytes": 17187
+            "bytes": 18530
           },
           {
             "domain": "factor_model",
@@ -7987,7 +8004,7 @@
             "$id": "https://finstack_quant.dev/schemas/factor_model/1/credit_factor_model.schema.json",
             "type_name": "CreditFactorModel",
             "kind": "input",
-            "bytes": 88529
+            "bytes": 95049
           },
           {
             "domain": "factor_model",
@@ -8019,7 +8036,7 @@
             "$id": "https://finstack_quant.dev/schemas/features/1/panel_transform_result.schema.json",
             "type_name": "PanelTransformResult",
             "kind": "output",
-            "bytes": 1714
+            "bytes": 1632
           },
           {
             "domain": "features",
@@ -8691,7 +8708,7 @@
             "$id": "https://finstack_quant.dev/schemas/models/1/local_vol_params.schema.json",
             "type_name": "LocalVolParams",
             "kind": "input",
-            "bytes": 5515
+            "bytes": 5525
           },
           {
             "domain": "models",
@@ -8715,7 +8732,7 @@
             "$id": "https://finstack_quant.dev/schemas/models/1/lsmc_result.schema.json",
             "type_name": "LsmcResult",
             "kind": "output",
-            "bytes": 158962
+            "bytes": 159039
           },
           {
             "domain": "models",
@@ -8795,7 +8812,7 @@
             "$id": "https://finstack_quant.dev/schemas/models/1/monte_carlo_result.schema.json",
             "type_name": "MonteCarloResult",
             "kind": "output",
-            "bytes": 154496
+            "bytes": 154573
           },
           {
             "domain": "models",
@@ -8859,7 +8876,7 @@
             "$id": "https://finstack_quant.dev/schemas/models/1/path_dataset.schema.json",
             "type_name": "PathDataset",
             "kind": "output",
-            "bytes": 134849
+            "bytes": 134926
           },
           {
             "domain": "models",
@@ -8875,7 +8892,7 @@
             "$id": "https://finstack_quant.dev/schemas/models/1/path_simulation_spec.schema.json",
             "type_name": "PathSimulationSpec",
             "kind": "input",
-            "bytes": 47193
+            "bytes": 47203
           },
           {
             "domain": "models",
@@ -8931,7 +8948,7 @@
             "$id": "https://finstack_quant.dev/schemas/models/1/position_risk_decomposition.schema.json",
             "type_name": "PositionRiskDecomposition",
             "kind": "output",
-            "bytes": 7953
+            "bytes": 9216
           },
           {
             "domain": "models",
@@ -8939,7 +8956,7 @@
             "$id": "https://finstack_quant.dev/schemas/models/1/position_risk_report.schema.json",
             "type_name": "PositionRiskReport",
             "kind": "output",
-            "bytes": 21469
+            "bytes": 22818
           },
           {
             "domain": "models",
@@ -8955,7 +8972,7 @@
             "$id": "https://finstack_quant.dev/schemas/models/1/pricing_capture.schema.json",
             "type_name": "PricingCapture",
             "kind": "output",
-            "bytes": 148225
+            "bytes": 148302
           },
           {
             "domain": "models",
@@ -8963,7 +8980,7 @@
             "$id": "https://finstack_quant.dev/schemas/models/1/process_spec.schema.json",
             "type_name": "ProcessSpec",
             "kind": "input",
-            "bytes": 35084
+            "bytes": 35094
           },
           {
             "domain": "models",
@@ -9027,7 +9044,7 @@
             "$id": "https://finstack_quant.dev/schemas/models/1/risk_decomposition.schema.json",
             "type_name": "RiskDecomposition",
             "kind": "output",
-            "bytes": 14993
+            "bytes": 15261
           },
           {
             "domain": "models",
@@ -9267,7 +9284,7 @@
             "$id": "https://finstack_quant.dev/schemas/models/1/yield_pca.schema.json",
             "type_name": "YieldPca",
             "kind": "component",
-            "bytes": 2612
+            "bytes": 3252
           },
           {
             "domain": "models",
@@ -9275,7 +9292,7 @@
             "$id": "https://finstack_quant.dev/schemas/models/1/yield_pca_view.schema.json",
             "type_name": "YieldPcaView",
             "kind": "output",
-            "bytes": 2898
+            "bytes": 3505
           },
           {
             "domain": "models",
@@ -9287,11 +9304,27 @@
           },
           {
             "domain": "portfolio",
+            "path": "schemas/portfolio/1/brinson_attribution_source.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/portfolio/1/brinson_attribution_source.schema.json",
+            "type_name": "BrinsonAttributionSource",
+            "kind": "input",
+            "bytes": 25473
+          },
+          {
+            "domain": "portfolio",
+            "path": "schemas/portfolio/1/brinson_period_config.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/portfolio/1/brinson_period_config.schema.json",
+            "type_name": "BrinsonPeriodConfig",
+            "kind": "input",
+            "bytes": 22286
+          },
+          {
+            "domain": "portfolio",
             "path": "schemas/portfolio/1/carino_linked_attribution.schema.json",
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/carino_linked_attribution.schema.json",
             "type_name": "CarinoLinkedAttribution",
             "kind": "output",
-            "bytes": 6912
+            "bytes": 33880
           },
           {
             "domain": "portfolio",
@@ -9403,7 +9436,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/exposure_simulation_config.schema.json",
             "type_name": "ExposureSimulationConfig",
             "kind": "input",
-            "bytes": 96262
+            "bytes": 96272
           },
           {
             "domain": "portfolio",
@@ -9479,11 +9512,27 @@
           },
           {
             "domain": "portfolio",
+            "path": "schemas/portfolio/1/grid_attribution_config.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/portfolio/1/grid_attribution_config.schema.json",
+            "type_name": "GridAttributionConfig",
+            "kind": "input",
+            "bytes": 22292
+          },
+          {
+            "domain": "portfolio",
+            "path": "schemas/portfolio/1/grid_attribution_source.schema.json",
+            "$id": "https://finstack_quant.dev/schemas/portfolio/1/grid_attribution_source.schema.json",
+            "type_name": "GridAttributionSource",
+            "kind": "input",
+            "bytes": 25829
+          },
+          {
+            "domain": "portfolio",
             "path": "schemas/portfolio/1/grid_carino_linked_result.schema.json",
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/grid_carino_linked_result.schema.json",
             "type_name": "GridCarinoLinkedResult",
             "kind": "output",
-            "bytes": 8971
+            "bytes": 36794
           },
           {
             "domain": "portfolio",
@@ -9491,7 +9540,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/grid_position.schema.json",
             "type_name": "GridPosition",
             "kind": "input",
-            "bytes": 1234
+            "bytes": 1787
           },
           {
             "domain": "portfolio",
@@ -9499,7 +9548,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/linked_return.schema.json",
             "type_name": "LinkedReturn",
             "kind": "output",
-            "bytes": 1382
+            "bytes": 2004
           },
           {
             "domain": "portfolio",
@@ -9643,7 +9692,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/replay_result.schema.json",
             "type_name": "ReplayResult",
             "kind": "output",
-            "bytes": 100008
+            "bytes": 99918
           },
           {
             "domain": "portfolio",
@@ -9651,7 +9700,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/scenario_attribution_view.schema.json",
             "type_name": "ScenarioAttributionView",
             "kind": "output",
-            "bytes": 151370
+            "bytes": 151280
           },
           {
             "domain": "portfolio",
@@ -9675,7 +9724,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/sector_period.schema.json",
             "type_name": "SectorPeriod",
             "kind": "input",
-            "bytes": 1820
+            "bytes": 2238
           },
           {
             "domain": "portfolio",
@@ -9699,7 +9748,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/stress_result.schema.json",
             "type_name": "StressResult",
             "kind": "output",
-            "bytes": 17050
+            "bytes": 17370
           },
           {
             "domain": "portfolio",
@@ -9715,7 +9764,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/weight_allocation_result.schema.json",
             "type_name": "WeightAllocationResult",
             "kind": "output",
-            "bytes": 3914
+            "bytes": 11315
           },
           {
             "domain": "portfolio",
@@ -9723,7 +9772,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/weight_allocation_spec.schema.json",
             "type_name": "WeightAllocationSpec",
             "kind": "input",
-            "bytes": 3978
+            "bytes": 8197
           },
           {
             "domain": "portfolio",
@@ -9731,7 +9780,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/what_if_result.schema.json",
             "type_name": "WhatIfResult",
             "kind": "output",
-            "bytes": 18271
+            "bytes": 18671
           },
           {
             "domain": "scenarios",
@@ -9739,7 +9788,7 @@
             "$id": "https://finstack_quant.dev/schemas/scenarios/1/application_envelope.schema.json",
             "type_name": "ApplicationEnvelope",
             "kind": "output",
-            "bytes": 1179468
+            "bytes": 1179566
           },
           {
             "domain": "scenarios",
@@ -9747,7 +9796,7 @@
             "$id": "https://finstack_quant.dev/schemas/scenarios/1/horizon_result.schema.json",
             "type_name": "HorizonResult",
             "kind": "output",
-            "bytes": 130937
+            "bytes": 130847
           },
           {
             "domain": "scenarios",
@@ -9763,7 +9812,7 @@
             "$id": "https://finstack_quant.dev/schemas/scenarios/1/scenario.schema.json",
             "type_name": "ScenarioSpec",
             "kind": "input",
-            "bytes": 105308
+            "bytes": 105385
           },
           {
             "domain": "scenarios",
@@ -9803,7 +9852,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements/1/financial_model_spec.schema.json",
             "type_name": "FinancialModelSpec",
             "kind": "input",
-            "bytes": 481841
+            "bytes": 481939
           },
           {
             "domain": "statements",
@@ -10259,7 +10308,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/impaired_ecl_result.schema.json",
             "type_name": "ImpairedEclResult",
             "kind": "output",
-            "bytes": 42538
+            "bytes": 42615
           },
           {
             "domain": "statements_analytics",
@@ -10275,7 +10324,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/impaired_exposure.schema.json",
             "type_name": "ImpairedExposure",
             "kind": "input",
-            "bytes": 39499
+            "bytes": 39576
           },
           {
             "domain": "statements_analytics",
@@ -10603,7 +10652,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/weighted_impaired_ecl_result.schema.json",
             "type_name": "WeightedImpairedEclResult",
             "kind": "output",
-            "bytes": 48120
+            "bytes": 48197
           },
           {
             "domain": "statements_analytics",
@@ -10859,7 +10908,7 @@
             "$id": "https://finstack_quant.dev/schemas/common/1/metric_pricing_overrides.schema.json",
             "type_name": "MetricPricingOverrides",
             "kind": "component",
-            "bytes": 35903
+            "bytes": 35924
           },
           {
             "domain": "valuations",
@@ -10899,7 +10948,7 @@
             "$id": "https://finstack_quant.dev/schemas/common/1/price_extras.schema.json",
             "type_name": "PriceExtras",
             "kind": "input",
-            "bytes": 33386
+            "bytes": 33407
           },
           {
             "domain": "valuations",
@@ -11867,7 +11916,7 @@
             "$id": "https://finstack_quant.dev/schemas/results/1/var_result.schema.json",
             "type_name": "VarResult",
             "kind": "output",
-            "bytes": 2232
+            "bytes": 2293
           }
         ]
       },
@@ -12031,15 +12080,15 @@
       "report": [
         {
           "pointer": "",
-          "message": "Additional properties are not allowed ('not_a_field' was unexpected)"
-        },
-        {
-          "pointer": "",
           "message": "\"schema\" is a required property"
         },
         {
           "pointer": "",
           "message": "\"instrument\" is a required property"
+        },
+        {
+          "pointer": "",
+          "message": "Additional properties are not allowed ('not_a_field' was unexpected)"
         }
       ]
     }

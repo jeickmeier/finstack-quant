@@ -73,8 +73,8 @@ fn three_events_in_four_identify_log_odds_and_information() {
         ridge: 0.0,
     };
     let fit = logit(&[], &[1., 0., 1., 1.], &spec).unwrap();
-    compare(&fit.coefficients, &[3_f64.ln()]);
-    compare(fit.std_errors.as_ref().unwrap(), &[1.0 / 0.75_f64.sqrt()]);
+    compare(&fit.coefficients, &[1.0986122886681098]);
+    compare(fit.std_errors.as_ref().unwrap(), &[1.1547005383792517]);
     compare(&predict_logit(&fit, &[], &[]).unwrap(), &[0.75]);
 }
 
@@ -94,20 +94,26 @@ fn separated_data_require_explicit_regularization() {
 
     // At p(0) = 1/4 and p(1) = 1/2, the intercept score vanishes and the
     // slope score is 3 - 4/2 = 1. A penalty of 1/ln(3) balances it exactly.
-    let b = 3_f64.ln();
-    spec.ridge = 1.0 / b;
+    let b = 1.0986122886681098;
+    spec.ridge = 0.9102392266268373;
     let fit = logit(&x, &quasi, &spec).unwrap();
     compare(&fit.coefficients, &[-b, b]);
-    close(fit.log_likelihood, 4.0 * (0.75_f64.ln() + 0.5_f64.ln()));
+    close(fit.log_likelihood, -3.9233170120469048);
     assert!(fit.std_errors.is_none());
 
     // Duplicating the column splits its slope and halves its squared norm.
     let duplicated = x.map(|v| [v, v]);
     spec.names.push("copy".into());
-    spec.ridge *= 2.0;
+    spec.ridge = 1.8204784532536746;
     let split = logit(duplicated.as_flattened(), &quasi, &spec).unwrap();
-    compare(&split.coefficients, &[-b, b / 2.0, b / 2.0]);
-    compare(&split.probabilities, &fit.probabilities);
+    compare(
+        &split.coefficients,
+        &[-1.0986122886681098, 0.5493061443340549, 0.5493061443340549],
+    );
+    compare(
+        &split.probabilities,
+        &[0.25, 0.25, 0.25, 0.25, 0.5, 0.5, 0.5, 0.5],
+    );
 }
 
 #[test]
@@ -192,7 +198,7 @@ fn held_out_predictions_feed_dated_event_evaluation() {
     assert_eq!(scored.count, 2);
     assert_eq!((scored.model.hits, scored.policy.missed), (1, 1));
     close(scored.brier.unwrap(), 0.0625);
-    close(scored.log_loss.unwrap(), -0.75_f64.ln());
+    close(scored.log_loss.unwrap(), 0.2876820724517809);
     close(scored.auc.unwrap(), 1.0);
 }
 
@@ -207,10 +213,10 @@ fn convergence_respects_predictor_units_and_saturated_rows() {
     // up to terms smaller than rounding error in the score.
     let x = [1e-12, 1e-12 + 1e-23];
     let fit = logit(&x, &[0., 1.], &spec).unwrap();
-    let expected = 2.0 * (x[1] - x[0]) / (x[0].powi(2) + x[1].powi(2));
+    let expected = 10.00008046191192;
     assert!((fit.coefficients[0] - expected).abs() < 0.001);
     let saturated = logit(&[1e8, 1., 1., 1., 1.], &[1., 1., 1., 1., 0.], &spec).unwrap();
-    compare(&saturated.coefficients, &[3_f64.ln()]);
+    compare(&saturated.coefficients, &[1.0986122886681098]);
     compare(&saturated.probabilities, &[1., 0.75, 0.75, 0.75, 0.75]);
     compare(
         &predict_logit(&saturated, &[-1000., 1000.], &spec.names).unwrap(),

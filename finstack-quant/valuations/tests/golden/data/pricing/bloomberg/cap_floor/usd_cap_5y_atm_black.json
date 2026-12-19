@@ -12,7 +12,7 @@
     "last_reviewed_by": "jeickmeier",
     "last_reviewed_on": "2026-07-14",
     "review_interval_months": 6,
-    "regen_command": "Transcribe NPV, DV01 and the cashflow CSV from SWPM. For the analytical hw_sigma_vega reference run uv run pytest -s scripts/tests/test_bloomberg_rates_fixtures.py::test_swpm_cap_cashflow_reconciliation.",
+    "regen_command": "Transcribe NPV, DV01 and the cashflow CSV from SWPM. Regenerate the HW1F reference CSV and aggregate hw_sigma_vega via `uv run --no-sync python -m scripts.golden.reference.swpm_cap_hw1f_reference`.",
     "screenshots": [
       {
         "path": "screenshots/usd_cap_5y_atm_black__main.png",
@@ -1349,7 +1349,7 @@
     },
     "hw_sigma_vega": {
       "abs": 0.05,
-      "tolerance_reason": "The independently computed derivative in scripts/tests/test_bloomberg_rates_fixtures.py uses daily SOFR growth and Hull-White state innovations. USD 0.05 covers truncation of the central 1 bp sigma step per 0.01 sigma. SWPM market-normal vega requires recalibration and is recorded separately."
+      "tolerance_reason": "The independent derivative in RECONCILIATION.md uses daily SOFR growth and Hull-White state innovations. USD 0.05 covers truncation of the central 1 bp sigma step per 0.01 sigma. SWPM market-normal vega requires recalibration and is recorded separately."
     },
     "dv01": {
       "abs": 25.0,

@@ -415,8 +415,9 @@ class PortfolioLossResult(_FactoryOnly):
     >>> exposures = [CreditExposure("A", 100.0, 0.05, 0.6, [0.3]), CreditExposure("B", 100.0, 0.03, 0.6, [0.3])]
     >>> config = PortfolioLossConfig(200, 42, 0.99, CopulaSpec.gaussian())
     >>> result = simulate_portfolio_loss(exposures, config)
-    >>> (len(result.losses), result.expected_loss >= 0.0, result.var >= 0.0)
-    (200, True, True)
+    >>> # Independent Random123 paths give 179 zero losses, 20 losses of 60 and one loss of 120.
+    >>> (len(result.losses), result.expected_loss, result.var)
+    (200, 6.6, 60.0)
 
     """
 
@@ -1139,8 +1140,14 @@ class CorrelatedBernoulli:
     --------
     >>> from finstack_quant.models.correlation import CorrelatedBernoulli
     >>> distribution = CorrelatedBernoulli(0.05, 0.03, 0.3)
-    >>> (round(distribution.joint_p11, 6), round(sum(distribution.joint_probabilities()), 6))
-    (0.012654, 1.0)
+    >>> assert abs(distribution.joint_p11 - 0.01265358686701278) < 1e-12
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(
+    ...     distribution.joint_probabilities(),
+    ...     (0.01265358686701278, 0.03734641313298722, 0.017346413132987216, 0.9326535868670128),
+    ...     rtol=0,
+    ...     atol=1e-12,
+    ... )
 
     """
 
@@ -1428,8 +1435,9 @@ def simulate_portfolio_loss(
     ... )
     >>> exposures = [CreditExposure("A", 100.0, 0.05, 0.6, [0.3])]
     >>> result = simulate_portfolio_loss(exposures, PortfolioLossConfig(200, 42, 0.99, CopulaSpec.gaussian()))
-    >>> (len(result.losses), result.expected_loss >= 0.0)
-    (200, True)
+    >>> # Independent Random123 paths for seed 42 give 14 defaults at a loss of 60 each.
+    >>> (len(result.losses), result.expected_loss)
+    (200, 4.2)
     >>> import pandas as pd
     >>> frame = pd.DataFrame({
     ...     "id": ["A"],
@@ -1470,8 +1478,10 @@ def correlation_bounds(p1: float, p2: float) -> tuple[float, float]:
     Examples
     --------
     >>> from finstack_quant.models.correlation import correlation_bounds
-    >>> tuple(round(value, 3) for value in correlation_bounds(0.05, 0.03))
-    (-0.04, 0.767)
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(
+    ...     correlation_bounds(0.05, 0.03), (-0.040345765480241574, 0.7665695441245898), rtol=0, atol=1e-12
+    ... )
 
     """
     ...
@@ -1624,8 +1634,8 @@ def cholesky_correlation(
     --------
     >>> from finstack_quant.models.correlation import cholesky_correlation
     >>> factor = cholesky_correlation([1.0, 0.3, 0.3, 1.0], 2, 0.0)
-    >>> (len(factor), round(sum(value * value for value in factor), 2))
-    (4, 2.0)
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(factor, [1.0, 0.0, 0.3, 0.9539392014169457], rtol=0, atol=1e-12)
 
     """
     ...

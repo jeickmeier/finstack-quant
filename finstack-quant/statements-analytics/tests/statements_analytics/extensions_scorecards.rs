@@ -212,11 +212,13 @@ fn test_scorecard_ttm_formula_uses_full_history() {
     // ttm(ebitda) = 100 + 110 + 120 + 130 = 460
     // leverage = 1000 / 460 ≈ 2.174
     assert!(
-        (leverage_value - 1000.0 / 460.0).abs() < 0.01,
+        (leverage_value - 2.1739130434782608).abs() < 1e-12,
         "leverage should be ~2.174, got {}",
         leverage_value
     );
-    let _ = score_data;
+    assert_eq!(leverage_data[0]["score"], 75.0);
+    assert_eq!(score_data.as_f64(), Some(75.0));
+    assert_eq!(report.data["rating"], "A");
 }
 
 #[test]

@@ -269,6 +269,8 @@ mod tests {
             .expect("triangular bump succeeds");
         let bumped = storage.inflation().expect("inflation curve");
         let levels = bumped.cpi_levels();
+        // Offline annual-growth CPI worksheet with full and half percentage-point
+        // shocks. The 1e-10 level tolerance covers floating-point compounding.
         assert!(
             (levels[0] - 300.0).abs() < 1e-12,
             "left boundary should stay unchanged"
@@ -278,18 +280,15 @@ mod tests {
             "right boundary should stay unchanged"
         );
         assert!(
-            (levels[2] - 300.0 * ((312.0_f64 / 300.0).powf(1.0 / 5.0) + 0.01).powf(5.0)).abs()
-                < 1e-10,
+            (levels[2] - 327.7883160951704).abs() < 1e-10,
             "target knot should receive the full bump"
         );
         assert!(
-            (levels[1] - 300.0 * ((306.0_f64 / 300.0).powf(1.0 / 2.5) + 0.005).powf(2.5)).abs()
-                < 1e-10,
+            (levels[1] - 309.80895163063815).abs() < 1e-10,
             "left neighbor should receive half the bump"
         );
         assert!(
-            (levels[3] - 300.0 * ((318.0_f64 / 300.0).powf(1.0 / 7.5) + 0.005).powf(7.5)).abs()
-                < 1e-10,
+            (levels[3] - 330.02525000569017).abs() < 1e-10,
             "right neighbor should receive half the bump"
         );
     }

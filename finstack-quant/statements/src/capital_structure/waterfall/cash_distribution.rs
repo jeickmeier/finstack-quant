@@ -273,8 +273,7 @@ mod tests {
         );
         // Short cash is split in whole cents and never exceeds a claim.
         let paid = allocate_class(&claims, cents(20), cents(1)).expect("allocation");
-        assert_eq!(paid.iter().sum::<Decimal>(), cents(20));
-        assert!(paid[0] <= third && paid[1] <= cents(10));
+        assert_eq!(paid, [cents(15), cents(5)]);
         // Cash below one quantum cannot be allocated and stays in the pool.
         let paid = allocate_class(&claims, Decimal::new(4, 3), cents(1)).expect("allocation");
         assert_eq!(paid, [Decimal::ZERO, Decimal::ZERO]);
@@ -284,18 +283,34 @@ mod tests {
     /// every allocatable quantum is paid and none is lost.
     #[test]
     fn allocation_conserves_cash_across_row_orders_and_scales() {
-        for scale in [1_i64, 1_000, 1_000_000_000] {
-            let claims = [
-                ("x", cents(94_892_500 * scale)),
-                ("y", cents(14_753_112 * scale)),
-                ("z", cents(1)),
-            ];
-            let cash = cents(99_798_274 * scale);
+        // Independent integer-cent quotas using rational arithmetic and the largest remainder rule.
+        for (x, y, pool, paid) in [
+            (
+                94_892_500,
+                14_753_112,
+                99_798_274,
+                [86_370_147, 13_428_126, 1],
+            ),
+            (
+                94_892_500_000,
+                14_753_112_000,
+                99_798_274_000,
+                [86_370_147_813, 13_428_126_186, 1],
+            ),
+            (
+                94_892_500_000_000_000,
+                14_753_112_000_000_000,
+                99_798_274_000_000_000,
+                [86_370_147_813_530_376, 13_428_126_186_469_623, 1],
+            ),
+        ] {
+            let claims = [("x", cents(x)), ("y", cents(y)), ("z", cents(1))];
+            let cash = cents(pool);
             let mut reversed = claims;
             reversed.reverse();
             let forward = allocate_class(&claims, cash, cents(1)).expect("allocation");
             let backward = allocate_class(&reversed, cash, cents(1)).expect("allocation");
-            assert_eq!(forward.iter().sum::<Decimal>(), cash);
+            assert_eq!(forward, paid.map(cents));
             let mut backward = backward;
             backward.reverse();
             assert_eq!(forward, backward);

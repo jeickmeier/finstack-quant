@@ -74,9 +74,10 @@ pub fn im_result_breakdown_amount(
 /// await init();
 /// const sens = new margin.SimmSensitivities("USD");
 /// sens.addIrDelta("USD", "5Y", 25_000);
-/// sens.totalIrDelta(); // 25000
+/// if (sens.totalIrDelta() !== 25000) throw new Error("Unexpected USD delta");
 /// const im = new margin.SimmCalculator().calculateFromSensitivities(sens, "USD", "2025-01-15");
-/// im.amount.amount; // decimal string
+/// // The SIMM 2.6 five-year USD weight is 60, with no concentration charge.
+/// if (im.amount.amount !== "1500000") throw new Error("Unexpected SIMM amount");
 /// ```
 #[wasm_bindgen(js_name = SimmSensitivities)]
 #[derive(Clone)]

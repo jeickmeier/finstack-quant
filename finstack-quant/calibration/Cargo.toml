@@ -29,7 +29,7 @@ thiserror = { workspace = true }
 # rayon has no working thread pool on single-threaded wasm32; parallel
 # code paths are cfg-gated to native targets, so the dependency is too.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-rayon = "1.11"
+rayon = "1.12"
 
 [dev-dependencies]
 # The closed world (`InstrumentJson`, `Bond`) is test-only here: library code
@@ -39,7 +39,7 @@ finstack-quant-valuations = { path = "../valuations", version = "0.11.0" }
 finstack-quant-test-utils = { path = "../test-utils", version = "0.11.0" }
 finstack-quant-valuations-test-support = { path = "../valuations/test-support", version = "0.11.0" }
 time = { workspace = true, features = ["macros"] }
-proptest = "1.11.0"
+proptest = "1.12.0"
 criterion = { workspace = true }
 
 [[bench]]

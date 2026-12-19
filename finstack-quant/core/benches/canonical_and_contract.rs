@@ -1,12 +1,12 @@
 //! Checked benchmarks for canonical JSON serialization, content hashing, JSON contract checking/parsing, IDs, rates, and wire enum codecs.
 //!
-//! Fixture construction and independent preflight checks (including manual
+//! Fixture construction and independent preflight checks (including fixed
 //! SHA-256 verification and strict limit rejection checks) run inside each
 //! selected Criterion case closure before timing.
 
 use criterion::{Criterion, criterion_group, criterion_main};
 use finstack_quant_core::FxHashMap;
-use finstack_quant_core::canonical::{CANONICAL_VERSION, content_hash, to_canonical_bytes};
+use finstack_quant_core::canonical::{content_hash, to_canonical_bytes};
 use finstack_quant_core::contract::{LoadLimits, check_json_limits, parse_json_value};
 use finstack_quant_core::dates::{
     BusinessDayConvention, Date, DayCount, DayCountContextState, VolatilityClock,
@@ -17,7 +17,6 @@ use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
 use finstack_quant_core::types::{CurveId, Rate};
 use finstack_quant_core::wire::{serde_label, serde_parse};
-use sha2::{Digest, Sha256};
 use std::fmt::Write as _;
 use std::hint::black_box;
 use std::str::FromStr;
@@ -38,14 +37,11 @@ fn small_clock() -> VolatilityClock {
 
 fn build_market_state(n_curves: usize, n_prices: usize) -> MarketContextState {
     let mut ctx = MarketContext::new();
-    for c in 0..n_curves {
-        let rate = 0.03 + 0.0005 * (c % 20) as f64;
-        let knots: Vec<(f64, f64)> = (0..40)
-            .map(|i| {
-                let t = i as f64 * 0.5;
-                (t, (-rate * t).exp())
-            })
-            .collect();
+    let grids: Vec<Vec<(f64, f64)>> =
+        serde_json::from_str(include_str!("data/canonical_inputs.json")).expect("discount grids");
+    assert_eq!(grids.len(), 20);
+    for (c, knots) in grids.into_iter().cycle().take(n_curves).enumerate() {
+        assert_eq!(knots.len(), 40);
         let curve = DiscountCurve::builder(format!("CURVE_{c:03}"))
             .base_date(base_date())
             .day_count(DayCount::Act365F)
@@ -65,19 +61,19 @@ fn build_market_state(n_curves: usize, n_prices: usize) -> MarketContextState {
     MarketContextState::try_from(&ctx).expect("state snapshot")
 }
 
-fn expected_sha256_hash(canonical_bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(b"finstack-canon/");
-    hasher.update(CANONICAL_VERSION.as_bytes());
-    hasher.update(b"\0");
-    hasher.update(canonical_bytes);
-    let digest = hasher.finalize();
-    let mut hex = String::with_capacity("sha256:".len() + 64);
-    hex.push_str("sha256:");
-    for b in digest {
-        let _ = write!(&mut hex, "{b:02x}");
+// Independent Python compact sorted JSON, schema v1 and SHA-256 in the c1 domain.
+fn market_control(n_curves: usize) -> (usize, &'static str) {
+    match n_curves {
+        16 => (
+            19366,
+            "sha256:26f79fc320ed394cce7a163fd3b38c18b8a6f3875d6e74afd2db04b1eb72bbd4",
+        ),
+        128 => (
+            153164,
+            "sha256:9036cd39442555b2d87124e22ef219abec668bd2d0ca539d3c129928191cb422",
+        ),
+        _ => panic!("unknown market workload"),
     }
-    hex
 }
 
 fn bench_canonical_bytes(c: &mut Criterion) {
@@ -88,7 +84,7 @@ fn bench_canonical_bytes(c: &mut Criterion) {
         let bytes = to_canonical_bytes(&clock).expect("canonical small");
         let bytes2 = to_canonical_bytes(&clock).expect("canonical small repeat");
         assert_eq!(bytes, bytes2);
-        assert!(bytes.starts_with(b"{") && bytes.ends_with(b"}"));
+        assert_eq!(bytes, br#"{"context":{"bus_basis":null,"calendar_id":null,"coupon_period":null,"end_is_termination_date":null,"frequency":null},"day_count":"act_365f","reference_date":"2025-01-15"}"#);
         let parsed: VolatilityClock = serde_json::from_slice(&bytes).expect("roundtrip clock");
         assert_eq!(parsed.get_reference_date(), clock.get_reference_date());
         drop((bytes, bytes2));
@@ -104,6 +100,7 @@ fn bench_canonical_bytes(c: &mut Criterion) {
             let bytes = to_canonical_bytes(&state).expect("canonical state");
             let bytes2 = to_canonical_bytes(&state).expect("canonical state repeat");
             assert_eq!(bytes, bytes2);
+            assert_eq!(bytes.len(), market_control(n_curves).0);
             assert!(
                 bytes.len() > min_bytes,
                 "{name}: expected > {min_bytes} bytes, got {}",
@@ -127,12 +124,14 @@ fn bench_canonical_content_hash(c: &mut Criterion) {
     group.bench_function("small_struct", |b| {
         let clock = small_clock();
         let hash = content_hash(&clock).expect("hash small");
-        let bytes = to_canonical_bytes(&clock).expect("canonical bytes");
         assert_eq!(hash.len(), 71);
         assert!(hash.starts_with("sha256:"));
         assert!(hash[7..].bytes().all(|ch| ch.is_ascii_hexdigit()));
-        assert_eq!(hash, expected_sha256_hash(&bytes));
-        drop((hash, bytes));
+        assert_eq!(
+            hash,
+            "sha256:e09170d9772f8778a8d09afd2a9e51a672e6707d4fae2490be0afcbc9b94de45"
+        );
+        drop(hash);
         b.iter(|| black_box(content_hash(black_box(&clock)).expect("hash small")));
     });
 
@@ -145,7 +144,9 @@ fn bench_canonical_content_hash(c: &mut Criterion) {
             let hash = content_hash(&state).expect("hash state");
             let bytes = to_canonical_bytes(&state).expect("canonical bytes");
             assert_eq!(hash.len(), 71);
-            assert_eq!(hash, expected_sha256_hash(&bytes));
+            let (size, expected) = market_control(n_curves);
+            assert_eq!(bytes.len(), size);
+            assert_eq!(hash, expected);
             drop((hash, bytes));
             b.iter(|| black_box(content_hash(black_box(&state)).expect("hash state")));
         });
@@ -166,7 +167,7 @@ fn bench_contract_json_limits(c: &mut Criterion) {
             let bytes = to_canonical_bytes(&state).expect("canonical bytes");
             let limits = LoadLimits::default();
             check_json_limits(&bytes, &limits).expect("limits pass");
-            let tight = limits.with_max_bytes(bytes.len() - 1);
+            let tight = limits.with_max_bytes(market_control(n_curves).0 - 1);
             assert!(
                 check_json_limits(&bytes, &tight).is_err(),
                 "tight byte limit must reject"
@@ -233,7 +234,7 @@ fn bench_id_ops(c: &mut Criterion) {
                 0.01 + i as f64 * 0.001,
             );
         }
-        let expected = 0.01 + 42.0 * 0.001;
+        let expected = 0.052000000000000005;
         assert_eq!(map.get("CURVE_042").copied(), Some(expected));
         b.iter(|| black_box(black_box(&map).get(black_box("CURVE_042")).copied()));
     });
@@ -247,7 +248,7 @@ fn bench_id_ops(c: &mut Criterion) {
             );
         }
         let target = CurveId::from("CURVE_042");
-        let expected = 0.01 + 42.0 * 0.001;
+        let expected = 0.052000000000000005;
         assert_eq!(map.get(&target).copied(), Some(expected));
         b.iter(|| black_box(black_box(&map).get(black_box(&target)).copied()));
     });

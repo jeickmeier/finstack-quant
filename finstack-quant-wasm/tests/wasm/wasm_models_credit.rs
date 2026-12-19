@@ -10,6 +10,9 @@ use finstack_quant_wasm::api::models::credit::*;
 use wasm_bindgen::JsValue;
 use wasm_bindgen_test::*;
 
+// One- and five-year d2, Gaussian CDF and recovery-adjusted spreads
+// evaluated offline using Decimal and NormalDist. Numerical references
+// allow 1e-12 for floating-point evaluation across Rust and WASM.
 fn wasm_merton() -> JsMertonModel {
     JsMertonModel::new(
         JsValue::from(100.0),
@@ -32,6 +35,7 @@ fn merton_distance_to_default_matches_native() {
     let dd_wasm = wasm_merton()
         .distance_to_default(JsValue::from(1.0))
         .expect("dd");
+    assert!((dd_wasm - 1.265_717_756_571_048_7).abs() < 1e-12);
     let dd_native = native_merton().distance_to_default(1.0).expect("distance");
     assert!(
         (dd_wasm - dd_native).abs() < 1e-12,
@@ -44,6 +48,7 @@ fn merton_implied_spread_matches_native() {
     let spread_wasm = wasm_merton()
         .implied_spread(JsValue::from(5.0), JsValue::from(0.40))
         .expect("spread");
+    assert!((spread_wasm - 0.025_844_371_695_078_23).abs() < 1e-12);
     let spread_native = native_merton().implied_spread(5.0, 0.40).expect("spread");
     assert!(
         (spread_wasm - spread_native).abs() < 1e-12,
@@ -61,6 +66,8 @@ fn merton_default_probabilities_match_the_scalar_method() {
         .expect("valid model horizons");
     let native = native_merton();
     assert_eq!(grid.len(), 2);
+    assert!((grid[0] - 0.102_807_074_402_666_75).abs() < 1e-12);
+    assert!((grid[1] - 0.202_035_034_413_086_23).abs() < 1e-12);
     assert!(
         (grid[0]
             - native
@@ -85,6 +92,7 @@ fn dynamic_recovery_at_notional_matches_native() {
         .expect("spec")
         .recovery_at_notional(JsValue::from(100.0))
         .expect("r");
+    assert_eq!(r_wasm, 0.40);
     let r_native = DynamicRecoverySpec::constant(0.40)
         .expect("spec")
         .recovery_at_notional(100.0);
@@ -101,10 +109,13 @@ fn endogenous_hazard_matches_native() {
     .expect("spec");
     let native = EndogenousHazardSpec::power_law(0.10, 1.5, 2.5).expect("spec");
     let at_leverage = wasm.hazard_at_leverage(JsValue::from(2.0)).expect("h");
+    // Independent 60-digit power-law worksheet for leverage 2 and debt 120 with EBITDA 66.67.
+    assert!((at_leverage - 0.205_280_095_711_866_92).abs() < 1e-12);
     assert!((at_leverage - native.hazard_at_leverage(2.0)).abs() < 1e-12);
     let after_pik = wasm
         .hazard_after_pik_accrual(JsValue::from(120.0), JsValue::from(66.67))
         .expect("h");
+    assert!((after_pik - 0.157_724_380_274_614_3).abs() < 1e-12);
     assert!((after_pik - native.hazard_after_pik_accrual(120.0, 66.67)).abs() < 1e-12);
 }
 
@@ -123,12 +134,11 @@ fn toggle_equity_comparison_keeps_exact_replay_identity() {
 }
 
 #[wasm_bindgen_test]
-fn merton_from_equity_roundtrips() {
-    let known = native_merton();
-    let (equity, equity_vol) = known.implied_equity(1.0).expect("equity");
+fn merton_from_independent_equity_quotes() {
+    // QuantLib 1.43 BlackCalculator equity and delta-implied equity volatility.
     let calibrated = JsMertonModel::from_equity(
-        JsValue::from(equity),
-        JsValue::from(equity_vol),
+        JsValue::from(24.588_835_443_927_75),
+        JsValue::from(0.755_332_561_220_793_3),
         JsValue::from(80.0),
         JsValue::from(0.05),
         JsValue::from(0.0),
@@ -136,12 +146,12 @@ fn merton_from_equity_roundtrips() {
     )
     .expect("calibration");
     assert!(
-        (calibrated.asset_value() - known.asset_value()).abs() < 1e-6,
-        "asset value roundtrip"
+        (calibrated.asset_value() - 100.0).abs() < 1e-6,
+        "asset value calibration"
     );
     assert!(
-        (calibrated.asset_vol() - known.asset_vol()).abs() < 1e-6,
-        "asset vol roundtrip"
+        (calibrated.asset_vol() - 0.20).abs() < 1e-6,
+        "asset vol calibration"
     );
 }
 
@@ -150,6 +160,9 @@ fn merton_implied_equity_matches_native() {
     let pair = wasm_merton()
         .implied_equity(JsValue::from(1.0))
         .expect("equity");
+    // The same independent BlackCalculator quotes used for the inverse.
+    assert!((pair[0] - 24.588_835_443_927_75).abs() < 1e-12);
+    assert!((pair[1] - 0.755_332_561_220_793_3).abs() < 1e-12);
     let (equity_native, vol_native) = native_merton().implied_equity(1.0).expect("native");
     assert!((pair[0] - equity_native).abs() < 1e-12);
     assert!((pair[1] - vol_native).abs() < 1e-12);

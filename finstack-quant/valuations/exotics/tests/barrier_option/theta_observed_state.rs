@@ -2,8 +2,7 @@
 //!
 //! Theta holds the market fixed, so observation dates inside the roll see the
 //! as-of spot: the barrier is breached over the roll only when that spot is
-//! at or beyond it. Theta must equal the explicit reprice of the option with
-//! that observed state set.
+//! at or beyond it. Verify the observed state and the resulting USD theta.
 
 use super::helpers::*;
 use finstack_quant_core::dates::{Date, DayCount};
@@ -30,17 +29,6 @@ fn theta(option: &BarrierOption, market: &MarketContext, as_of: Date) -> f64 {
         .expect("theta in measures")
 }
 
-/// Theta over `days` days (capped at expiry) when there is no period cash.
-fn reprice(option: &BarrierOption, observed: &BarrierOption, as_of: Date, rolled: Date) -> f64 {
-    let base = market(as_of);
-    let rolled_market = base.condition(rolled).expect("condition market");
-    observed
-        .value(&rolled_market, rolled)
-        .expect("rolled reprice")
-        .amount()
-        - option.value(&base, as_of).expect("base PV").amount()
-}
-
 fn assert_close(actual: f64, expected: f64, label: &str) {
     assert!(actual.is_finite(), "{label}: theta must be finite");
     assert!(
@@ -54,9 +42,12 @@ fn discrete_barrier_theta_observes_the_held_spot_on_dates_inside_the_roll() {
     let as_of = date!(2024 - 01 - 02);
     let expiry = date!(2024 - 04 - 02);
 
-    for (barrier_type, barrier, breached) in [
-        (BarrierType::UpAndOut, 120.0, false),
-        (BarrierType::DownAndIn, SPOT, true),
+    // Offline NumPy Philox4x32-10 stream 3860874518790595566, 2,000
+    // paths. GBM spot observations on days 0, 31, 62, 91. The knocked-in
+    // rolled leg is a QuantLib 1.43 BlackCalculator vanilla call.
+    for (barrier_type, barrier, breached, expected) in [
+        (BarrierType::UpAndOut, 120.0, false, -0.1274906031663341),
+        (BarrierType::DownAndIn, SPOT, true, -0.05472401724213327),
     ] {
         let mut option = create_down_and_out_call(expiry, 100.0, barrier, DayCount::Act365F);
         option.barrier_type = barrier_type;
@@ -72,9 +63,15 @@ fn discrete_barrier_theta_observes_the_held_spot_on_dates_inside_the_roll() {
             "{barrier_type:?}: ordinary pricing past an observation date still requires observed_barrier_breached"
         );
 
-        let mut observed = option.clone();
-        observed.observed_barrier_breached = Some(breached);
-        let expected = reprice(&option, &observed, as_of, rolled);
+        let observed = option
+            .theta_observed_state(&market(as_of), as_of, rolled, option.default_model())
+            .expect("roll state")
+            .expect("one observed date");
+        let rolled_option = observed
+            .as_any()
+            .downcast_ref::<BarrierOption>()
+            .expect("barrier");
+        assert_eq!(rolled_option.observed_barrier_breached, Some(breached));
         let label = format!("discrete {barrier_type:?}");
         let actual = theta(&option, &market(as_of), as_of);
         assert_close(actual, expected, &label);
@@ -87,9 +84,20 @@ fn continuous_barrier_theta_capped_at_expiry_uses_the_held_spot() {
     let as_of = date!(2024 - 04 - 01);
     let option = create_down_and_out_call(expiry, 95.0, 80.0, DayCount::Act365F);
 
-    let mut observed = option.clone();
-    observed.observed_barrier_breached = Some(false);
-    let expected = reprice(&option, &observed, as_of, expiry);
+    // QuantLib 1.43 analytic barrier, one ACT/365F day remaining.
+    let expected = -0.010273206744364494;
+    let observed = option
+        .theta_observed_state(&market(as_of), as_of, expiry, option.default_model())
+        .expect("expiry roll")
+        .expect("terminal state");
+    assert_eq!(
+        observed
+            .as_any()
+            .downcast_ref::<BarrierOption>()
+            .expect("barrier")
+            .observed_barrier_breached,
+        Some(false)
+    );
     let actual = theta(&option, &market(as_of), as_of);
     assert_close(
         actual,

@@ -197,8 +197,17 @@ fn fit_validated(
         r_squared: f64::NAN,
         se: f64::NAN,
     };
-    if n < 2 || benchmark.iter().all(|&x| x - benchmark[0] == 0.0) {
+    let Some(beta) = finstack_quant_core::math::stats::simple_slope(benchmark, portfolio)? else {
         return Ok(undefined);
+    };
+    if !uncertainty && !fit_stats {
+        return Ok(Fit {
+            beta,
+            mean_portfolio: finstack_quant_core::math::stats::mean(portfolio)?.unwrap_or(f64::NAN),
+            mean_benchmark: finstack_quant_core::math::stats::mean(benchmark)?.unwrap_or(f64::NAN),
+            r_squared: f64::NAN,
+            se: f64::NAN,
+        });
     }
     let b = centered(benchmark)?;
     let p = centered(portfolio)?;
@@ -217,11 +226,6 @@ fn fit_validated(
         return exact_fit(portfolio, benchmark, uncertainty, fit_stats);
     }
     let normalized_slope = cross / b.sum_squares;
-    let beta = if p.scale == 0.0 {
-        0.0
-    } else {
-        product_ratio(normalized_slope, p.scale, b.scale)?
-    };
     let residual_ss = if uncertainty {
         neumaier_sum(p.values.iter().zip(&b.values).map(|(x, y)| {
             let residual = (-normalized_slope).mul_add(*y, *x);
@@ -434,6 +438,10 @@ pub(crate) fn information_ratio(
 /// * `benchmark` - Equal-length position-paired benchmark observations.
 pub(crate) fn r_squared(returns: &[f64], benchmark: &[f64]) -> Result<f64> {
     validate_pairs(returns, benchmark)?;
+    r_squared_validated(returns, benchmark)
+}
+
+fn r_squared_validated(returns: &[f64], benchmark: &[f64]) -> Result<f64> {
     if returns.len() < 2 {
         return Ok(f64::NAN);
     }
@@ -449,6 +457,50 @@ pub(crate) fn r_squared(returns: &[f64], benchmark: &[f64]) -> Result<f64> {
         return rational_output(&((&pair.sxy * &pair.sxy) / (&pair.sxx * &pair.syy)));
     }
     centered_r_squared(&p, &b, cross)
+}
+
+/// Tracking error, information ratio and R-squared sharing one validation and active-difference pass.
+pub(crate) fn pair_summary_metrics(
+    returns: &[f64],
+    benchmark: &[f64],
+    ann_factor: f64,
+) -> Result<(f64, f64, f64)> {
+    validate_pairs(returns, benchmark)?;
+    finstack_quant_core::validation::validate_f64_positive(ann_factor, "observation frequency")?;
+    if returns.len() < 2 {
+        return Ok((f64::NAN, f64::NAN, f64::NAN));
+    }
+    let active: Vec<f64> = returns.iter().zip(benchmark).map(|(p, b)| p - b).collect();
+    let (te, ir) = if active.iter().any(|x| !x.is_finite()) {
+        (
+            exact_active(returns, benchmark, ann_factor, false)?,
+            exact_active(returns, benchmark, ann_factor, true)?,
+        )
+    } else if let Ok((mean, sd)) = crate::risk_metrics::mean_sample_sd(&active) {
+        let te = if sd == 0.0
+            && (returns.windows(2).any(|w| w[0] - w[1] != 0.0)
+                || benchmark.windows(2).any(|w| w[0] - w[1] != 0.0))
+        {
+            exact_active(returns, benchmark, ann_factor, false)?
+        } else {
+            finite(sd * ann_factor.sqrt())
+                .or_else(|_| exact_active(returns, benchmark, ann_factor, false))?
+        };
+        let ir = if sd == 0.0 {
+            exact_active(returns, benchmark, ann_factor, true)?
+        } else {
+            product_ratio(mean, ann_factor.sqrt(), sd)
+                .or_else(|_| exact_active(returns, benchmark, ann_factor, true))?
+        };
+        (te, ir)
+    } else {
+        (
+            exact_active(returns, benchmark, ann_factor, false)?,
+            exact_active(returns, benchmark, ann_factor, true)?,
+        )
+    };
+    let r2 = r_squared_validated(returns, benchmark)?;
+    Ok((te, ir, r2))
 }
 
 /// OLS beta result with standard error and 95% confidence interval.

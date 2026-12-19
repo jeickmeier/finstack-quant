@@ -246,8 +246,20 @@ test('cashflows IMM coupons cover the contractual off-roll maturity', () => {
   const schedule = JSON.parse(buildScheduleJson(JSON.stringify(spec), null));
   const coupons = schedule.flows.filter((flow) => flow.kind === 'fixed' || flow.kind === 'stub');
   assert.equal(coupons.at(-1).accrual.end, spec.maturity);
-  const total = coupons.reduce((amount, flow) => amount + Number(flow.amount.amount), 0);
-  assert.ok(Math.abs(total - (1000000 * 0.05 * 287) / 360) < 1e-8);
+  // 2025 quarterly IMM Wednesdays span 91 days each with a 14-day stub.
+  // Offline Decimal, USD on ACT/360. Allow only binary64 conversion error.
+  const expected = [
+    ['2025-06-18', 'fixed', 12638.888888888889],
+    ['2025-09-17', 'fixed', 12638.888888888889],
+    ['2025-12-17', 'fixed', 12638.888888888889],
+    ['2025-12-31', 'stub', 1944.4444444444443],
+  ];
+  assert.equal(coupons.length, expected.length);
+  for (const [i, [date, kind, amount]] of expected.entries()) {
+    assert.equal(coupons[i].date, date);
+    assert.equal(coupons[i].kind, kind);
+    assert.ok(Math.abs(Number(coupons[i].amount.amount) - amount) < 1e-9);
+  }
 });
 
 test('cashflows conserves exact decimal custom repayments through the JSON bridge', () => {
@@ -269,8 +281,11 @@ test('cashflows conserves exact decimal custom repayments through the JSON bridg
   const scheduleJson = buildScheduleJson(JSON.stringify(spec), null);
   validateScheduleJson(scheduleJson);
   const settlements = JSON.parse(datedFlowsJson(scheduleJson));
-  const total = settlements.reduce((amount, flow) => amount + Number(flow.amount.amount), 0);
-  assert.ok(Math.abs(total) < 1e-15);
+  assert.deepEqual(settlements, [
+    { date: '2025-01-01', amount: { amount: '-0.3', currency: 'USD' } },
+    { date: '2025-04-01', amount: { amount: '0.1', currency: 'USD' } },
+    { date: '2025-07-01', amount: { amount: '0.2', currency: 'USD' } },
+  ]);
 });
 
 test('cashflows namespace exposes exactly the contract surface as functions and classes', () => {
@@ -385,9 +400,10 @@ test('cashflows facade builds fixed-to-float and preserves Rust window errors', 
 });
 
 test('cashflows step-up rates use contractual starts with adjusted accrual dates', () => {
-  for (const [issueDate, maturity, convention, expectedRate] of [
-    ['2025-01-05', '2025-07-05', 'following', 0.04],
-    ['2025-01-06', '2025-07-06', 'preceding', 0.08],
+  // Both adjusted final periods span 91 ACT/360 days on USD 1m.
+  for (const [issueDate, maturity, convention, expectedRate, amount] of [
+    ['2025-01-05', '2025-07-05', 'following', 0.04, 10111.111111111111],
+    ['2025-01-06', '2025-07-06', 'preceding', 0.08, 20222.222222222223],
   ]) {
     const spec = JSON.parse(cashflowSpec);
     Object.assign(spec, { issue_date: issueDate, maturity });
@@ -408,11 +424,8 @@ test('cashflows step-up rates use contractual starts with adjusted accrual dates
       .filter((flow) => flow.kind === 'fixed' || flow.kind === 'stub')
       .at(-1);
     assert.equal(lastCoupon.rate, expectedRate);
-    assert.ok(
-      Math.abs(
-        Number(lastCoupon.amount.amount) - 1000000 * lastCoupon.accrual_factor * expectedRate
-      ) < 1e-8
-    );
+    assert.ok(Math.abs(lastCoupon.accrual_factor - 0.25277777777777777) < 1e-15);
+    assert.ok(Math.abs(Number(lastCoupon.amount.amount) - amount) < 1e-8);
   }
 });
 
@@ -491,8 +504,8 @@ test('cashflows nonbinding overnight period cap preserves changing-balance inter
         // 10% simple overnight rate for the first day, zero afterwards.
         knot_points: [
           [0, 1],
-          [1 / 360, 1 / (1 + 0.1 / 360)],
-          [1, 1 / (1 + 0.1 / 360)],
+          [0.002777777777777778, 0.9997222993612885],
+          [1, 0.9997222993612885],
         ],
         interp_style: 'log_linear',
         extrapolation: 'extend',
@@ -514,12 +527,15 @@ test('cashflows nonbinding overnight period cap preserves changing-balance inter
   const unbounded = JSON.parse(buildScheduleJson(JSON.stringify(spec), market));
   coupon.rate_spec.index_cap_bp = '600';
   const capped = JSON.parse(validateScheduleJson(buildScheduleJson(JSON.stringify(spec), market)));
-  const interest = (schedule) =>
-    schedule.flows
-      .filter((flow) => flow.kind === 'floating')
-      .reduce((sum, flow) => sum + Number(flow.amount.amount), 0);
-  assert.ok(Math.abs(interest(unbounded) - (1000000 * 0.1) / 360) < 1e-8);
-  assert.ok(Math.abs(interest(capped) - interest(unbounded)) < 1e-8);
+  // Independent ACT/360 first-day amount. The second-day fixing is zero.
+  for (const schedule of [unbounded, capped]) {
+    const flows = schedule.flows.filter((flow) => flow.kind === 'floating');
+    assert.equal(flows.length, 2);
+    const first = flows.find((flow) => flow.accrual.start === '2025-01-06');
+    const second = flows.find((flow) => flow.accrual.start === '2025-01-07');
+    assert.ok(Math.abs(Number(first.amount.amount) - 277.77777777777777) < 1e-8);
+    assert.equal(Number(second.amount.amount), 0);
+  }
 });
 
 test('cashflows rejects malformed schedule JSON', () => {
@@ -621,8 +637,8 @@ test('cashflows preserves principal deltas and accrual calendars through JSON', 
     'weekends_only'
   );
   // The full coupon covers 23 business days before the draw and 41 days after it.
-  const coupon = (0.1 * (1000000 * 23 + 1000100 * 41)) / 252;
-  assert.ok(Math.abs(accruedInterest(raw, '2025-02-01', null) - (coupon * 23) / 64) < 1e-8);
+  // Offline Decimal, 10% BUS/252 on USD 1m then 1,000,100, earned for 23 days.
+  assert.ok(Math.abs(accruedInterest(raw, '2025-02-01', null) - 9127.568824404761) < 1e-8);
 });
 
 test('cashflows retains earned accrual until the delayed payment', () => {
@@ -637,14 +653,14 @@ test('cashflows retains earned accrual until the delayed payment', () => {
     payment_lag_days: 2,
   });
   const raw = buildScheduleJson(JSON.stringify(spec), null);
-  assert.ok(Math.abs(accruedInterest(raw, '2025-07-02', null) - (100000 * 181) / 360) < 1e-8);
+  assert.ok(Math.abs(accruedInterest(raw, '2025-07-02', null) - 50277.77777777778) < 1e-8);
   assert.equal(accruedInterest(raw, '2025-07-03', null), 0);
 });
 
 test('cashflows accrual preserves ICMA reference periods and ISDA termination dates', () => {
   for (const [issue, maturity, dayCount, asOf, expected] of [
     ['2025-01-15', '2025-10-15', 'act_act_isma', '2025-07-15', 50000],
-    ['2024-08-31', '2025-02-28', '30e_360_isda', '2025-01-31', (100000 * 150) / 360],
+    ['2024-08-31', '2025-02-28', '30e_360_isda', '2025-01-31', 41666.666666666664],
   ]) {
     const spec = JSON.parse(cashflowSpec);
     Object.assign(spec, { issue_date: issue, maturity });

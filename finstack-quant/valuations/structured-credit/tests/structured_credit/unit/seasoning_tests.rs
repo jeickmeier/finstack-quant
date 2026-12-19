@@ -5,9 +5,7 @@
 //! speeds for any pool mixing new and seasoned collateral.
 
 use finstack_quant_cashflows::builder::RateSpec;
-use finstack_quant_cashflows::builder::{
-    DefaultModelSpec, PrepaymentModelSpec, RecoveryModelSpec, abs_to_smm,
-};
+use finstack_quant_cashflows::builder::{DefaultModelSpec, PrepaymentModelSpec, RecoveryModelSpec};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::market_data::context::MarketContext;
@@ -36,17 +34,7 @@ fn maturity() -> Date {
 }
 
 fn market() -> MarketContext {
-    let knots: Vec<(f64, f64)> = (0..=10)
-        .map(|i| (f64::from(i), (-0.05 * f64::from(i)).exp()))
-        .collect();
-    let curve = DiscountCurve::builder("USD-OIS")
-        .base_date(close())
-        .knots(knots)
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .expect("curve");
+    let curve = DiscountCurve::flat("USD-OIS", close(), 0.05, DayCount::Act365F).expect("curve");
     MarketContext::new()
         .insert(curve)
         .expect("insert market curve")
@@ -125,9 +113,10 @@ fn dated_rows_read_the_abs_curve_at_their_own_age() {
         b.origination_date = Some(d(2022, 1, 1));
     });
     deal.credit_model.prepayment_spec = PrepaymentModelSpec::abs(0.015);
-    let expected = 1_000_000.0 * abs_to_smm(0.015, 1).expect("smm")
-        + 1_000_000.0 * abs_to_smm(0.015, 25).expect("smm");
-    let pooled = 2_000_000.0 * abs_to_smm(0.015, 13).expect("smm");
+    // USD references use 1.5% of original principal each month. Month
+    // 25 has 64% of par left and month 13 has 82%. Allow a dollar for rounding.
+    let expected = 38_437.50;
+    let pooled = 36_585.365_854;
     let principal = first_period_principal(&deal);
     assert!(
         (principal - expected).abs() < 1.0,
@@ -147,8 +136,7 @@ fn origination_date_is_preferred_over_acquisition_for_seasoning() {
         b.acquisition_date = Some(d(2023, 1, 1));
     });
     deal.credit_model.prepayment_spec = PrepaymentModelSpec::abs(0.015);
-    let expected = 1_000_000.0 * abs_to_smm(0.015, 25).expect("smm")
-        + 1_000_000.0 * abs_to_smm(0.015, 13).expect("smm");
+    let expected = 41_730.182_927;
     let principal = first_period_principal(&deal);
     assert!(
         (principal - expected).abs() < 1.0,
@@ -158,7 +146,7 @@ fn origination_date_is_preferred_over_acquisition_for_seasoning() {
     let mut undated = abs(|_, _| {});
     undated.credit_model.prepayment_spec = PrepaymentModelSpec::abs(0.015);
     let principal = first_period_principal(&undated);
-    let expected = 2_000_000.0 * abs_to_smm(0.015, 1).expect("smm");
+    let expected = 30_000.0;
     assert!(
         (principal - expected).abs() < 1.0,
         "undated rows are new at closing: {principal} vs {expected}"
@@ -173,13 +161,15 @@ fn dated_rows_read_the_sda_curve_at_their_own_age() {
         a.origination_date = Some(close());
         b.origination_date = Some(d(2021, 7, 1));
     });
-    let sda = DefaultModelSpec::sda(1.0);
-    deal.credit_model.default_spec = sda.clone();
-    let expected = 1_000_000.0 * sda.mdr(1).expect("mdr") + 1_000_000.0 * sda.mdr(31).expect("mdr");
+    deal.credit_model.default_spec = DefaultModelSpec::sda(1.0);
+    // Monthly equivalents of annual 0.02% and 0.6% on USD 1m per row.
+    let expected = 518.048_489;
     let defaults = first_period_defaults(&deal);
     assert!(
         (defaults - expected).abs() < 1.0,
         "per-asset SDA rates: {defaults} vs {expected}"
     );
-    assert!(sda.mdr(31).expect("mdr") > 20.0 * sda.mdr(1).expect("mdr"));
+    let spec = &deal.credit_model.default_spec;
+    assert!((spec.mdr(1).expect("mdr") - 0.000_016_668_194_640).abs() < 1e-12);
+    assert!((spec.mdr(31).expect("mdr") - 0.000_501_380_294_002).abs() < 1e-12);
 }

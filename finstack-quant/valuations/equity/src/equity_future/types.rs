@@ -453,14 +453,7 @@ mod tests {
     use time::macros::date;
 
     fn flat_discount(id: &str, as_of: Date, rate: f64) -> DiscountCurve {
-        DiscountCurve::builder(id)
-            .base_date(as_of)
-            .day_count(DayCount::Act365F)
-            .knots([(0.0, 1.0), (1.0, (-rate).exp())])
-            .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-            .build()
-            .expect("discount curve")
+        DiscountCurve::flat(id, as_of, rate, DayCount::Act365F).expect("curve")
     }
 
     fn flat_vol(id: &str, strike: f64, volatility: f64) -> VolSurface {
@@ -515,15 +508,12 @@ mod tests {
             .build()
             .expect("future");
 
-        let fair = 100.0 * 0.03_f64.exp();
+        let fair = 103.045_453_395_351_69; // One year of continuous 3% carry.
         assert!((future.fair_price(&market, as_of).expect("fair") - fair).abs() < 1.0e-12);
         assert!(
-            (future.spot_delta(&market, as_of).expect("delta") - 500.0 * 0.03_f64.exp()).abs()
-                < 1.0e-10
+            (future.spot_delta(&market, as_of).expect("delta") - 515.227266976758).abs() < 1.0e-10
         );
-        assert!(
-            (future.npv_raw(&market, as_of).expect("pv") - 500.0 * (fair - 100.0)).abs() < 1.0e-10
-        );
+        assert!((future.npv_raw(&market, as_of).expect("pv") - 1522.72669767585).abs() < 1.0e-10);
     }
 
     #[test]
@@ -577,7 +567,7 @@ mod tests {
             .build()
             .expect("future");
 
-        let expected = 100.0 * (0.03_f64 - 0.01 - 0.5 * 0.20 * 0.10).exp();
+        let expected = 101.005_016_708_416_79; // One year of quanto-adjusted 1% carry.
         assert!((future.fair_price(&market, as_of).expect("fair") - expected).abs() < 1.0e-12);
         for (id, strike) in [("SX5E-VOL", 100.0), ("EURUSD-VOL", 1.10)] {
             let base = flat_vol(id, strike, 0.2);

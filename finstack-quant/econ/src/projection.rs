@@ -12,7 +12,10 @@ use crate::{
         covariance,
         linear::{negligible_residual, residual_tolerance},
     },
-    series::{correlogram::bartlett_hac, metric},
+    series::{
+        correlogram::{HacKernel, long_run_sum},
+        metric,
+    },
 };
 use finstack_quant_core::{
     Error, Result,
@@ -734,8 +737,8 @@ fn date_scores(
         .map(|(t, (sum, _))| Ok((t, sum.get_total()?)))
         .collect::<Result<Scores>>()?;
     let values: Vec<_> = scores.values().copied().collect();
-    let covariance = bartlett_hac(&times, bandwidth + 1, &values, None, false)?;
-    let variance = covariance[0][0] * times.len() as f64;
+    let covariance = long_run_sum(&times, &[&values], bandwidth, HacKernel::Bartlett, false)?;
+    let variance = covariance[0][0];
     let se = variance.sqrt();
     if negligible_residual(residuals, outcome, intercept)
         || !se.is_finite()
@@ -1133,7 +1136,7 @@ mod tests {
         const SAMPLES: usize = 128;
         let target = [1.25, -0.5, 0.];
         let mut covered = [0; 4];
-        let mut total = [0.; 3];
+        let mut effects = [Vec::new(), Vec::new(), Vec::new()];
         for stream in 0..SAMPLES {
             let mut rng = Pcg64Rng::new(20261215, stream as u64);
             let mut spec = local_projection_example();
@@ -1159,24 +1162,23 @@ mod tests {
                 last = shock;
             }
             let fit = local_projection(&spec)?;
+            assert_eq!(fit.responses.len(), 3);
             let mut all = true;
             for (i, r) in fit.responses.iter().enumerate() {
                 let covers = |b: ProjectionBand| b.lower <= target[i] && target[i] <= b.upper;
                 covered[i] += usize::from(covers(r.pointwise.unwrap()));
                 all &= covers(r.simultaneous.unwrap());
-                total[i] += r.effect.unwrap();
+                effects[i].push(r.effect.unwrap());
             }
             covered[3] += usize::from(all);
         }
-        let n = SAMPLES as f64;
+        // Four binomial standard errors around 95% of 128 trials.
         for hits in covered {
-            assert!(
-                (hits as f64 / n - 0.95).abs() <= 4. * (0.95 * 0.05 / n).sqrt(),
-                "{hits}"
-            );
+            assert!((112..=128).contains(&hits), "{hits}");
         }
-        for (value, expected) in total.into_iter().zip(target) {
-            assert!((value / n - expected).abs() < 0.05);
+        for (series, expected) in effects.iter().zip(target) {
+            assert_eq!(series.len(), SAMPLES);
+            assert!((mean(series)?.unwrap() - expected).abs() < 0.05);
         }
         Ok(())
     }

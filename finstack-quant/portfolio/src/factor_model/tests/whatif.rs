@@ -1,3 +1,4 @@
+use super::super::model::tests::{CountedBond, NonFiniteRawBond, zero};
 use super::*;
 use crate::Portfolio;
 use crate::factor_model::FactorModel;
@@ -15,10 +16,6 @@ use finstack_quant_factor::{
     FactorModelConfig, FactorType, MarketMapping, RiskMeasure, UnmatchedPolicy,
 };
 use finstack_quant_factor::{DependencyFilter, MappingRule, MatchingConfig};
-use finstack_quant_valuations::instruments::Instrument;
-use finstack_quant_valuations::instruments::MarketDependencies;
-use finstack_quant_valuations::pricer::InstrumentType;
-use std::any::Any;
 use std::sync::{
     Arc,
     atomic::{AtomicUsize, Ordering},
@@ -46,7 +43,10 @@ fn test_position_resize_scales_total_risk() {
         return;
     };
 
-    assert!(result.after.total_risk > result.before.total_risk);
+    // USD 100k face, 365 days at a 0.98 DF. The ±1 bp central
+    // difference is -9.800000016333334 per unit. Rate variance is 0.04.
+    assert!((result.before.total_risk - 15.366400051221335).abs() < 1e-8);
+    assert!((result.after.total_risk - 61.46560020488534).abs() < 1e-8);
 }
 
 #[test]
@@ -152,7 +152,9 @@ fn test_factor_stress_returns_position_pnl() {
     };
 
     assert_eq!(stress_result.pnl.position_pnl.len(), 1);
-    assert!(stress_result.pnl.total_pnl.is_finite());
+    // Discount the USD 200k redemption at the 1bp higher continuous rate.
+    assert!((stress_result.pnl.total_pnl + 19.59902003266585).abs() < 1e-9);
+    assert!((stress_result.pnl.position_pnl[0].1 + 19.59902003266585).abs() < 1e-9);
 }
 
 #[test]
@@ -168,8 +170,10 @@ fn factor_stress_pnl_matches_factor_stress_totals() {
     let pnl = model
         .factor_stress_pnl(&portfolio, &market, as_of, &stresses)
         .expect("pnl-only factor stress");
-    assert_eq!(pnl.total_pnl, full.pnl.total_pnl);
-    assert_eq!(pnl.position_pnl, full.pnl.position_pnl);
+    for report in [pnl, full.pnl] {
+        assert!((report.total_pnl + 19.59902003266585).abs() < 1e-9);
+        assert!((report.position_pnl[0].1 + 19.59902003266585).abs() < 1e-9);
+    }
 }
 
 #[test]
@@ -204,10 +208,8 @@ fn test_factor_stress_percentage_unit_scales_by_one_hundredth() {
 
     let pnl_units = run(&model_u, &portfolio_u);
     let pnl_pct = run(&model_p, &portfolio_p);
-    assert!(
-        (pnl_units - pnl_pct).abs() < 1e-9,
-        "units={pnl_units}, percentage={pnl_pct}"
-    );
+    assert!((pnl_units + 4.899755008166463).abs() < 1e-9);
+    assert!((pnl_pct + 4.899755008166463).abs() < 1e-9);
 }
 
 #[test]
@@ -220,9 +222,7 @@ fn factor_stress_preserves_raw_pv_precision_in_shared_executor() {
         "pos-raw",
         DUMMY_ENTITY_ID,
         "inst-raw",
-        Arc::new(
-            MockInstrument::new("inst-raw", "USD-OIS", 100.0).with_reported_value_override(42.0),
-        ),
+        Arc::new(zero("inst-raw", "USD-OIS", 100, Currency::USD)),
         2.0,
         PositionUnit::Units,
     )
@@ -253,10 +253,11 @@ fn factor_stress_preserves_raw_pv_precision_in_shared_executor() {
         .instrument
         .value_raw(&stressed_market, as_of)
         .expect("stressed raw");
-    let expected = (stressed_raw - base_raw) * portfolio.positions[0].scale_factor();
-
-    assert!(expected.abs() > 1e-12);
-    assert!((result.pnl.total_pnl - expected).abs() < 1e-12);
+    // Sub-cent shock on a 100 dollar redemption. No cent rounding.
+    assert!((base_raw - 98.0).abs() < 1e-12);
+    assert!((stressed_raw - 97.99020048998366).abs() < 1e-12);
+    assert!((result.pnl.total_pnl + 0.01959902003266585).abs() < 1e-12);
+    assert!((result.pnl.position_pnl[0].1 + 0.01959902003266585).abs() < 1e-12);
 }
 
 #[test]
@@ -269,9 +270,12 @@ fn factor_stress_subtracts_raw_endpoints_before_position_scaling() {
         "pos-cancellation",
         DUMMY_ENTITY_ID,
         "inst-cancellation",
-        Arc::new(
-            MockInstrument::new("inst-cancellation", "USD-OIS", 20_000.0).with_raw_offset(1.0e16),
-        ),
+        Arc::new(zero(
+            "inst-cancellation",
+            "USD-OIS",
+            10_000_000_000_000_000,
+            Currency::USD,
+        )),
         0.1,
         PositionUnit::Units,
     )
@@ -302,46 +306,60 @@ fn factor_stress_subtracts_raw_endpoints_before_position_scaling() {
         .instrument
         .value_raw(&stressed_market, as_of)
         .expect("stressed raw");
-    let expected = (stressed_raw - base_raw) * portfolio.positions[0].scale_factor();
-
-    assert!(expected.abs() > 1e-12);
-    assert_eq!(result.pnl.total_pnl, expected);
+    // One-year 98% discounted redemption and one bp continuous shock,
+    // each rounded once to binary64 before applying the fractional lot.
+    assert_eq!(base_raw, 9_800_000_000_000_000.);
+    assert_eq!(stressed_raw, 9_799_020_048_998_366.);
+    assert_eq!(result.pnl.total_pnl, -97_995_100_163.400_01);
+    assert_eq!(result.pnl.position_pnl[0].1, -97_995_100_163.400_01);
 }
 
 #[test]
-fn factor_stress_rejects_non_finite_raw_pv_without_panicking() {
+fn factor_stress_rejects_an_instrument_that_returns_a_non_finite_raw_pv() {
+    // `Instrument` is a public trait, so a caller's own pricer can hand the
+    // shared executor a raw PV that is not a number. The whole public
+    // `factor_stress` path must return the M-1 validation error naming the
+    // position, for each kind of non-finite amount.
     let Some((model, _, market)) = build_test_model() else {
         panic!("setup");
     };
     let as_of = date!(2024 - 01 - 01);
-    let position = Position::new(
-        "pos-non-finite",
-        DUMMY_ENTITY_ID,
-        "inst-non-finite",
-        Arc::new(MockInstrument::new("inst-non-finite", "USD-OIS", f64::NAN)),
-        1.0,
-        PositionUnit::Units,
-    )
-    .expect("position");
-    let portfolio = Portfolio::builder("non-finite-factor-stress")
-        .base_currency(Currency::USD)
-        .as_of(as_of)
-        .position(position)
-        .build()
-        .expect("portfolio");
-
-    let error = model
-        .factor_stress(&portfolio, &market, as_of, &[(FactorId::new("Rates"), 1.0)])
-        .expect_err("non-finite raw PV must be a validation error");
-
-    assert!(
-        error.to_string().contains("M-1"),
-        "unexpected error: {error}"
-    );
-    assert!(
-        error.to_string().contains("pos-non-finite"),
-        "unexpected error: {error}"
-    );
+    for amount in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let position = Position::new(
+            "pos-non-finite",
+            DUMMY_ENTITY_ID,
+            "inst-non-finite",
+            Arc::new(NonFiniteRawBond(
+                zero("inst-non-finite", "USD-OIS", 100, Currency::USD),
+                amount,
+            )),
+            1.0,
+            PositionUnit::Units,
+        )
+        .expect("position");
+        let portfolio = Portfolio::builder("non-finite-factor-stress")
+            .base_currency(Currency::USD)
+            .as_of(as_of)
+            .position(position)
+            .build()
+            .expect("portfolio");
+        for error in [
+            model
+                .factor_stress(&portfolio, &market, as_of, &[(FactorId::new("Rates"), 1.0)])
+                .map(|_| ())
+                .expect_err("non-finite raw PV must be a validation error"),
+            model
+                .factor_stress_pnl(&portfolio, &market, as_of, &[(FactorId::new("Rates"), 1.0)])
+                .map(|_| ())
+                .expect_err("non-finite raw PV must be a validation error"),
+        ] {
+            let message = error.to_string();
+            assert!(
+                message.contains("M-1") && message.contains("pos-non-finite"),
+                "{amount}: unexpected error: {message}"
+            );
+        }
+    }
 }
 
 #[test]
@@ -353,7 +371,7 @@ fn factor_stress_fails_when_cross_currency_fx_is_missing() {
         "pos-eur",
         DUMMY_ENTITY_ID,
         "inst-eur",
-        Arc::new(MockInstrument::new("inst-eur", "USD-OIS", 100.0).with_currency(Currency::EUR)),
+        Arc::new(zero("inst-eur", "USD-OIS", 100_000, Currency::EUR)),
         1.0,
         PositionUnit::Units,
     )
@@ -380,7 +398,7 @@ fn factor_stress_fails_when_cross_currency_fx_is_missing() {
 }
 
 #[test]
-fn factor_stress_matches_manually_stressed_market_for_credit_hierarchy() {
+fn factor_stress_reprices_combined_credit_hierarchy_shocks() {
     use finstack_quant_factor::credit::hierarchy::{
         AdderVolSource, CreditHierarchySpec, HierarchyDimension, IssuerBetaMode, IssuerBetaRow,
         IssuerBetas, IssuerTags,
@@ -477,39 +495,28 @@ fn factor_stress_matches_manually_stressed_market_for_credit_hierarchy() {
         .position(position)
         .build()
         .expect("portfolio");
+    let shocks = [
+        (FactorId::new("credit::level0::Rating::B"), 25.0),
+        (FactorId::new("credit::generic"), 5.0),
+    ];
     let result = model
-        .factor_stress(
-            &portfolio,
-            &market,
-            as_of,
-            &[
-                (FactorId::new("credit::level0::Rating::B"), 25.0),
-                (FactorId::new("credit::generic"), 5.0),
-            ],
-        )
+        .factor_stress(&portfolio, &market, as_of, &shocks)
         .expect("stress");
-    let (manually_stressed, _) = model
-        .stressed_market_with_factor_keys(
-            &portfolio,
-            &market,
-            as_of,
-            &[
-                (FactorId::new("credit::level0::Rating::B"), 25.0),
-                (FactorId::new("credit::generic"), 5.0),
-            ],
-        )
-        .expect("manual stress");
-    let base_value = portfolio.positions[0]
-        .instrument
-        .value_raw(&market, as_of)
-        .expect("base value");
-    let stressed_value = portfolio.positions[0]
-        .instrument
-        .value_raw(&manually_stressed, as_of)
-        .expect("stressed value");
-
-    assert!((result.pnl.total_pnl - (stressed_value - base_value)).abs() < 1e-8);
-    assert!(result.pnl.total_pnl.abs() > 1e-8);
+    let pnl = model
+        .factor_stress_pnl(&portfolio, &market, as_of, &shocks)
+        .expect("pnl");
+    // Independent CR14 worksheet documented on credit_market. 100 to
+    // 420 bp clean par fit with level beta 11 and generic beta 9.
+    for report in [result.pnl, pnl] {
+        assert_eq!(report.position_pnl.len(), 1);
+        assert_eq!(report.position_pnl[0].0.as_str(), "pos-credit");
+        assert!(
+            (report.total_pnl + 133_265.675557369).abs() < 2e-6,
+            "{}",
+            report.total_pnl
+        );
+        assert!((report.position_pnl[0].1 + 133_265.675557369).abs() < 2e-6);
+    }
 }
 
 #[test]
@@ -520,7 +527,7 @@ fn factor_stress_reuses_unaffected_prepared_endpoint() {
     let as_of = date!(2024 - 01 - 01);
     let other_curve = DiscountCurve::builder("USD-OTHER")
         .base_date(as_of)
-        .knots([(0.0, 1.0), (1.0, (-0.03_f64).exp())])
+        .knots([(0., 1.), (1., 0.9704455335485082)]) // one year at 3%
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -535,10 +542,10 @@ fn factor_stress_reuses_unaffected_prepared_endpoint() {
         "pos-affected",
         DUMMY_ENTITY_ID,
         "inst-affected",
-        Arc::new(
-            MockInstrument::new("inst-affected", "USD-OIS", 100.0)
-                .with_call_counter(Arc::clone(&affected_calls)),
-        ),
+        Arc::new(CountedBond(
+            zero("inst-affected", "USD-OIS", 100_000, Currency::USD),
+            Arc::clone(&affected_calls),
+        )),
         1.0,
         PositionUnit::Units,
     )
@@ -547,10 +554,10 @@ fn factor_stress_reuses_unaffected_prepared_endpoint() {
         "pos-unaffected",
         DUMMY_ENTITY_ID,
         "inst-unaffected",
-        Arc::new(
-            MockInstrument::new("inst-unaffected", "USD-OTHER", 100.0)
-                .with_call_counter(Arc::clone(&unaffected_calls)),
-        ),
+        Arc::new(CountedBond(
+            zero("inst-unaffected", "USD-OTHER", 100_000, Currency::USD),
+            Arc::clone(&unaffected_calls),
+        )),
         1.0,
         PositionUnit::Units,
     )
@@ -579,7 +586,8 @@ fn factor_stress_reuses_unaffected_prepared_endpoint() {
     // Unaffected position: base PV only (reused for stressed PV and skipped by sensitivity routing).
     assert_eq!(affected_calls.load(Ordering::SeqCst), 4);
     assert_eq!(unaffected_calls.load(Ordering::SeqCst), 1);
-    assert_eq!(result.pnl.position_pnl[1].1, 0.0);
+    assert!((result.pnl.position_pnl[0].1 + 9.799510016332926).abs() < 1e-9);
+    assert_eq!(result.pnl.position_pnl[1].1, 0.);
 }
 
 fn build_test_model() -> Option<(FactorModel, Portfolio, MarketContext)> {
@@ -630,7 +638,7 @@ fn build_test_model_with_unit(
         "pos-1",
         DUMMY_ENTITY_ID,
         "inst-1",
-        Arc::new(MockInstrument::new("inst-1", "USD-OIS", 100.0)),
+        Arc::new(zero("inst-1", "USD-OIS", 100_000, Currency::USD)),
         quantity,
         unit,
     );
@@ -654,140 +662,4 @@ fn build_test_model_with_unit(
         portfolio,
         build_test_market_at(date!(2024 - 01 - 01)),
     ))
-}
-
-#[derive(Clone)]
-struct MockInstrument {
-    id: String,
-    attributes: Attributes,
-    discount_curve: CurveId,
-    scale: f64,
-    currency: Currency,
-    call_counter: Option<Arc<AtomicUsize>>,
-    reported_value_override: Option<f64>,
-    raw_offset: f64,
-}
-
-impl MockInstrument {
-    fn new(id: &str, discount_curve: &str, scale: f64) -> Self {
-        Self {
-            id: id.to_string(),
-            attributes: Attributes::default(),
-            discount_curve: CurveId::new(discount_curve),
-            scale,
-            currency: Currency::USD,
-            call_counter: None,
-            reported_value_override: None,
-            raw_offset: 0.0,
-        }
-    }
-
-    fn with_currency(mut self, currency: Currency) -> Self {
-        self.currency = currency;
-        self
-    }
-
-    fn with_call_counter(mut self, call_counter: Arc<AtomicUsize>) -> Self {
-        self.call_counter = Some(call_counter);
-        self
-    }
-
-    fn with_reported_value_override(mut self, amount: f64) -> Self {
-        self.reported_value_override = Some(amount);
-        self
-    }
-
-    fn with_raw_offset(mut self, amount: f64) -> Self {
-        self.raw_offset = amount;
-        self
-    }
-}
-
-finstack_quant_valuations::impl_empty_cashflow_provider!(
-    MockInstrument,
-    finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
-);
-
-impl Instrument for MockInstrument {
-    fn includes_valuation_date_cashflows(&self) -> bool {
-        true
-    }
-    fn id(&self) -> &str {
-        &self.id
-    }
-
-    fn key(&self) -> InstrumentType {
-        InstrumentType::Bond
-    }
-
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn Any {
-        self
-    }
-
-    fn attributes(&self) -> &Attributes {
-        &self.attributes
-    }
-
-    fn attributes_mut(&mut self) -> &mut Attributes {
-        &mut self.attributes
-    }
-
-    fn clone_box(&self) -> Box<dyn Instrument> {
-        Box::new(self.clone())
-    }
-
-    fn base_value(
-        &self,
-        market: &MarketContext,
-        _as_of: finstack_quant_core::dates::Date,
-    ) -> finstack_quant_core::Result<Money> {
-        if let Some(call_counter) = &self.call_counter {
-            call_counter.fetch_add(1, Ordering::SeqCst);
-        }
-        if let Some(amount) = self.reported_value_override {
-            return Ok(Money::new(amount, self.currency).expect("valid money fixture"));
-        }
-        let pv = self.raw_offset
-            + market
-                .get_discount(self.discount_curve.as_str())?
-                .zero_rate(1.0, finstack_quant_core::math::Compounding::Continuous)?
-                * self.scale;
-        Ok(Money::new(pv, self.currency).expect("valid money fixture"))
-    }
-
-    fn base_value_raw(
-        &self,
-        market: &MarketContext,
-        _as_of: finstack_quant_core::dates::Date,
-    ) -> finstack_quant_core::Result<f64> {
-        Ok(self.raw_offset
-            + market
-                .get_discount(self.discount_curve.as_str())?
-                .zero_rate(1.0, finstack_quant_core::math::Compounding::Continuous)?
-                * self.scale)
-    }
-
-    fn base_value_raw_with_currency(
-        &self,
-        market: &MarketContext,
-        as_of: finstack_quant_core::dates::Date,
-    ) -> finstack_quant_core::Result<(f64, Currency)> {
-        if let Some(call_counter) = &self.call_counter {
-            call_counter.fetch_add(1, Ordering::SeqCst);
-        }
-        Ok((self.base_value_raw(market, as_of)?, self.currency))
-    }
-
-    fn market_dependencies(&self) -> finstack_quant_core::Result<MarketDependencies> {
-        let mut dependencies = MarketDependencies::new();
-        dependencies
-            .curves
-            .discount_curves
-            .push(self.discount_curve.clone());
-        Ok(dependencies)
-    }
 }

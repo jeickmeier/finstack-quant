@@ -12,12 +12,7 @@ use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations._result", "ValuationResult")]
-#[pyclass(
-    name = "ValuationResult",
-    module = "finstack_quant.valuations",
-    frozen,
-    skip_from_py_object
-)]
+#[pyclass(name = "ValuationResult", module = "finstack_quant.valuations", frozen)]
 #[derive(Clone)]
 pub(crate) struct PyValuationResult {
     pub(crate) inner: finstack_quant_valuations::results::ValuationResult,

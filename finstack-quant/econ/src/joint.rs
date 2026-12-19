@@ -4,7 +4,10 @@
 use crate::{
     check_names, check_workspace,
     regression::bootstrap::{default_level, default_replications},
-    series::metric::{check_blocks, critical_value, draw_rows},
+    series::metric::{
+        check_blocks, check_bootstrap_resolution, confidence_bounds, critical_value, draw_rows,
+        exceedance_count_with_ties, inclusive_p_value,
+    },
 };
 use finstack_quant_core::{
     Error, Result,
@@ -223,13 +226,13 @@ fn bounds(
     radius: f64,
     alternative: Alternative,
 ) -> Result<(Option<f64>, Option<f64>)> {
-    let lower = (alternative != Alternative::Less)
-        .then(|| finite(estimate - radius))
-        .transpose()?;
-    let upper = (alternative != Alternative::Greater)
-        .then(|| finite(estimate + radius))
-        .transpose()?;
-    Ok((lower, upper))
+    confidence_bounds(
+        estimate,
+        radius,
+        alternative != Alternative::Less,
+        alternative != Alternative::Greater,
+        "Joint metric arithmetic exceeded the finite range",
+    )
 }
 
 // Build the covariance before converting each draw to a directional test score.
@@ -238,6 +241,7 @@ fn bounds(
 fn summarize(
     observed: BTreeMap<String, f64>,
     errors: &[Vec<f64>],
+    resolution_scales: &[f64],
     spec: &JointMetricSpec,
     n_obs: usize,
 ) -> Result<JointMetricTest> {
@@ -258,12 +262,11 @@ fn summarize(
         let scale_i = scales[i];
         let scaled_var = variance(&scaled_errors[i])?.unwrap_or_default();
         let var = finite((scaled_var * scale_i) * scale_i)?;
-        let std_error = finite(scaled_var.sqrt() * scale_i)?;
-        if std_error <= 16.0 * f64::EPSILON * estimate.abs() {
-            return Err(Error::Validation(format!(
-                "No resolvable bootstrap variation for metric {name}"
-            )));
-        }
+        let std_error = check_bootstrap_resolution(
+            finite(scaled_var.sqrt() * scale_i)?,
+            resolution_scales[i],
+            &format!("No resolvable bootstrap variation for metric {name}"),
+        )?;
         matrix[i][i] = var;
         for j in 0..i {
             let scaled_cross = covariance(&scaled_errors[i], &scaled_errors[j])?
@@ -306,25 +309,20 @@ fn infer(
             .score(metrics[i].statistic)
             .total_cmp(&direction.score(metrics[j].statistic))
     });
-    let prob = |count: usize| (count + 1) as f64 / (spec.replications + 1) as f64;
     let mut maxima = vec![f64::NEG_INFINITY; spec.replications];
-    // Visit least to most extreme. At each step the running maximum for a
-    // bootstrap draw is over precisely the hypotheses still under test.
     for &i in &order {
         let test = &mut metrics[i];
         let observed = direction.score(test.statistic);
         let tolerance =
             8.0 * f64::EPSILON * observed.abs().max(test.estimate.abs() / test.std_error);
-        let mut raw = 0;
-        let mut joint = 0;
         for (error, maximum) in errors[i].iter_mut().zip(&mut maxima) {
             *error = direction.score(*error / test.std_error);
             *maximum = maximum.max(*error);
-            raw += usize::from(observed - *error <= tolerance);
-            joint += usize::from(observed - *maximum <= tolerance);
         }
-        test.p_value = prob(raw);
-        test.adjusted_p_value = prob(joint);
+        let raw = exceedance_count_with_ties(observed, &errors[i], tolerance);
+        let joint = exceedance_count_with_ties(observed, &maxima, tolerance);
+        test.p_value = inclusive_p_value(raw, spec.replications);
+        test.adjusted_p_value = inclusive_p_value(joint, spec.replications);
         let pointwise = critical_value(&mut errors[i], spec.level);
         (test.lower, test.upper) = bounds(test.estimate, test.std_error * pointwise, direction)?;
     }
@@ -428,6 +426,7 @@ pub fn joint_metric_test(
     )?;
     let mut sample = Vec::with_capacity(data.len());
     let mut errors: Vec<_> = (0..count).map(|_| Vec::with_capacity(draws)).collect();
+    let mut resolution_scales: Vec<f64> = observed.values().map(|v| v.abs()).collect();
     let mut rng = Pcg64Rng::new(u64::from(spec.seed), 0);
     for _ in 0..draws {
         sample.clear();
@@ -442,15 +441,17 @@ pub fn joint_metric_test(
                 "Metric output type and labels must be identical on every sample".into(),
             ));
         }
-        for ((column, draw), estimate) in errors
+        for (((column, res_scale), &draw), &estimate) in errors
             .iter_mut()
+            .zip(&mut resolution_scales)
             .zip(values.values())
             .zip(observed.values())
         {
+            *res_scale = res_scale.max(draw.abs());
             column.push(finite(draw - estimate)?);
         }
     }
-    let mut result = summarize(observed, &errors, spec, n_obs)?;
+    let mut result = summarize(observed, &errors, &resolution_scales, spec, n_obs)?;
     infer(&mut result.metrics, &mut errors, spec)?;
     Ok(result)
 }

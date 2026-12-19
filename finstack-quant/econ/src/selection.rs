@@ -96,11 +96,11 @@ pub fn deflated_sharpe(returns: &[f64], spec: &DeflatedSharpeSpec) -> Result<Def
         0.0
     } else {
         // Evaluate the lower tails directly to avoid rounding a quantile input to one.
-        const EULER_GAMMA: f64 = 0.577_215_664_901_532_9;
         let tail = 1.0 / spec.effective_trials as f64;
         -spec.trial_std_dev
-            * ((1.0 - EULER_GAMMA) * standard_normal_inv_cdf(tail)?
-                + EULER_GAMMA * standard_normal_inv_cdf(tail / std::f64::consts::E)?)
+            * ((1.0 - std::f64::consts::EULER_GAMMA) * standard_normal_inv_cdf(tail)?
+                + std::f64::consts::EULER_GAMMA
+                    * standard_normal_inv_cdf(tail / std::f64::consts::E)?)
     };
     // E[(z − S(z² − 1)/2)²] equals 1 − skewness S + (kurtosis − 1) S²/4.
     // Squaring before averaging avoids magnifying rounded fourth moments

@@ -15,7 +15,7 @@
 
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
+use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::market_data::context::{
     CapFloorHullWhiteKey, CapFloorHullWhiteModel, CapFloorHullWhiteVolatility, MarketContext,
 };
@@ -25,12 +25,10 @@ use finstack_quant_core::market_data::surfaces::{
 };
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
 use finstack_quant_core::money::Money;
-use finstack_quant_models::monte_carlo::pricer::path_dependent::PathDependentPricerConfig;
 use finstack_quant_models::rates::hw1f::Hw1fMcConfig;
 use finstack_quant_valuations_core::instruments::pricing::hw1f_params::{
     Hw1fParamFamily, resolve_hw1f_params,
 };
-use finstack_quant_valuations_core::instruments::pricing::monte_carlo::merged_path_config;
 use finstack_quant_valuations_core::instruments::pricing_overrides::{
     InstrumentPricingOverrides, ModelConfig,
 };
@@ -172,80 +170,13 @@ fn capture_range(
     output: impl FnOnce() -> serde_json::Value,
 ) {
     record::capture(case, || {
-        let mc = (model == ModelKey::MonteCarloGBM).then(|| {
-            let config = merged_path_config(
-                &PathDependentPricerConfig::default(),
-                &inst.instrument_pricing_overrides,
-                &inst.id,
-            )
-            .expect("capture range accrual configuration");
-            let final_date = inst.terms.payment_date.unwrap_or_else(|| {
-                *inst.terms.observation_dates.last().expect("observation schedule")
-            });
-            let horizon = inst
-                .terms
-                .day_count
-                .year_fraction(as_of, final_date, DayCountContext::default())
-                .expect("capture payment horizon");
-            let observation_times: Vec<_> = inst
-                .terms
-                .observation_dates
-                .iter()
-                .filter(|&&date| date > as_of)
-                .map(|&date| {
-                    inst.terms
-                        .day_count
-                        .year_fraction(as_of, date, DayCountContext::default())
-                        .expect("capture observation time")
-                })
-                .collect();
-            let grid = config
-                .build_time_grid(horizon, &observation_times)
-                .expect("capture range accrual grid");
-            serde_json::json!({
-                "config": {
-                    "num_paths": config.num_paths,
-                    "seed": config.seed,
-                    "use_parallel": config.use_parallel,
-                    "chunk_size": config.chunk_size,
-                    "capture": config.capture,
-                    "steps_per_year": config.steps_per_year,
-                    "min_steps": config.min_steps,
-                    "sobol": config.sobol,
-                    "antithetic": config.antithetic,
-                },
-                "seed": config.seed,
-                "independent_estimators": config.num_paths,
-                "physical_paths": config.num_paths * if config.antithetic { 2 } else { 1 },
-                "grid": {
-                    "source": "reconstructed with the production public grid builder",
-                    "clock": inst.terms.day_count,
-                    "horizon": horizon,
-                    "actual_steps": grid.times().len() - 1,
-                    "time_bits": grid.times().iter().map(|time| time.to_bits()).collect::<Vec<_>>(),
-                    "observation_times": observation_times,
-                },
-                "uncertainty": {
-                    "available": false,
-                    "reason": "RangeAccrual GBM pricer returns the mean without publishing MoneyEstimate diagnostics",
-                },
-            })
-        });
+        // The dated instrument is the complete input. The runtime grid is private.
         serde_json::json!({
             "fixture": {
                 "instrument": inst,
                 "market": market,
                 "as_of": as_of,
                 "model": model,
-                "config": {
-                    "instrument_pricing_overrides": inst.instrument_pricing_overrides,
-                    "mc": mc.as_ref().map(|data| &data["config"]),
-                },
-                "seed": mc.as_ref().map(|data| &data["seed"]),
-                "independent_estimators": mc.as_ref().map(|data| &data["independent_estimators"]),
-                "physical_paths": mc.as_ref().map(|data| &data["physical_paths"]),
-                "grid": mc.as_ref().map(|data| &data["grid"]),
-                "uncertainty": mc.as_ref().map(|data| &data["uncertainty"]),
             },
             "output": output(),
         })
@@ -359,7 +290,7 @@ fn quanto_range_fixture(as_of: Date) -> (RangeAccrual, MarketContext) {
         .insert(
             DiscountCurve::builder("EUR-OIS")
                 .base_date(as_of)
-                .knots([(0.0, 1.0), (2.0, (-0.2_f64).exp())])
+                .knots([(0.0, 1.0), (2.0, 0.818_730_753_077_981_8)])
                 .day_count(finstack_quant_core::dates::DayCount::Act365F)
                 .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
                 .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)

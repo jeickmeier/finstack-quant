@@ -37,7 +37,9 @@ use wasm_bindgen::prelude::*;
 ///     { ...loan, id: "B", funded: 0, min_funded: 0, max_funded: 5_000_000 },
 ///   ],
 /// });
-/// console.log(review.action, review.position_id, Math.round(review.amount)); // buy B 1500000
+/// // USD 150,000 of stress capacity at a 10% loss rate, checked to one cent.
+/// if (review.action !== "buy" || review.position_id !== "B" ||
+///     !(Math.abs(review.amount - 1_500_000) < 0.01)) throw new Error("Unexpected credit allocation");
 /// ```
 #[wasm_bindgen(js_name = creditAllocation, unchecked_return_type = "generated.portfolio.CreditAllocation")]
 pub fn credit_allocation(

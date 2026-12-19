@@ -93,7 +93,143 @@ fn constant_recovery_model_matches_equivalent_exposure_lgd_bit_for_bit() {
 
 #[test]
 fn common_recovery_uses_the_selected_gaussian_coordinate_for_both_copulas() {
-    use finstack_quant_models::monte_carlo::{rng::philox::PhiloxRng, traits::RandomStream};
+    // Offline Random123 Philox4x32-10 (verified against its zero vector),
+    // key 42, streams 17fe881952de7277 and 6926187b032e33fc, Box-Muller
+    // cosine coordinates. One row per recovery coordinate, path order.
+    let expected_losses = [
+        [
+            0.0,
+            47.93459342277008,
+            77.90902248985881,
+            0.0,
+            0.0,
+            56.255657309908365,
+            44.41957772079488,
+            62.10705651174156,
+            36.70334548543548,
+            0.0,
+            34.031683710297116,
+            0.0,
+            0.0,
+            4.05005028385617,
+            31.141694070356966,
+            81.96227597884572,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            54.34538113957091,
+            29.374606953041553,
+            54.10356368697715,
+            0.0,
+            36.77310053533765,
+            70.05819849528827,
+            53.687413898276176,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            73.2265818454831,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            59.75214221141592,
+            75.11215384134293,
+            0.0,
+            50.142729026914346,
+            0.0,
+            0.0,
+            65.74523373035544,
+            0.0,
+            61.715471661487676,
+            58.74462209920321,
+            50.6431335175997,
+            0.0,
+            0.0,
+            56.513213628937514,
+            0.0,
+            41.281154502901074,
+            0.0,
+            31.7083744242862,
+            0.0,
+            0.0,
+            20.559642449931477,
+            40.483534846335836,
+            0.0,
+            36.84330273471138,
+            49.89703379981868,
+            0.0,
+        ],
+        [
+            0.0,
+            41.9192421362807,
+            39.56078367412105,
+            0.0,
+            0.0,
+            36.12066824481276,
+            30.01134932677405,
+            17.602221169083403,
+            27.572872558518668,
+            0.0,
+            39.46193839765421,
+            0.0,
+            0.0,
+            24.451510191010662,
+            29.8869835670633,
+            42.43420623400194,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            25.548587757914483,
+            26.56200025699626,
+            36.89511819637065,
+            0.0,
+            42.95567258274665,
+            22.96731361654002,
+            44.72248890185551,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            49.292751585541964,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            29.77924025342148,
+            24.064175960495852,
+            0.0,
+            11.914732333577867,
+            0.0,
+            0.0,
+            42.2867312265313,
+            0.0,
+            26.35645434229864,
+            43.00161177451972,
+            35.270567578196335,
+            0.0,
+            0.0,
+            11.40509751018054,
+            0.0,
+            48.882657464246854,
+            0.0,
+            16.88455770337665,
+            0.0,
+            0.0,
+            39.980326122136255,
+            42.90608035034529,
+            0.0,
+            20.225783875500795,
+            47.3162678246423,
+            0.0,
+        ],
+    ];
 
     // With R = sigmoid(Z_j), a negatively loaded default at PD 50% occurs
     // exactly when Z_1 is positive. The recovery factor retains its own sign.
@@ -105,25 +241,12 @@ fn common_recovery_uses_the_selected_gaussian_coordinate_for_both_copulas() {
     ] {
         let mut cfg = config(copula);
         cfg.num_paths = 64;
-        for coordinate in 0..2 {
+        for (coordinate, reference) in expected_losses.iter().enumerate() {
             cfg.recovery_factor_index = Some(coordinate);
             let result =
                 simulate_portfolio_loss(&portfolio, &cfg, Some(&recovery)).expect("valid run");
-            for (i, observed) in result.losses.iter().enumerate() {
-                // Independent FNV-1a pairs for factor identities "0" and "1".
-                let z = [0x17fe_8819_52de_7277, 0x6926_187b_032e_33fc].map(|id| {
-                    let mut rng = PhiloxRng::with_stream(cfg.seed, id);
-                    for _ in 0..i {
-                        rng.next_u01();
-                        rng.next_u01();
-                    }
-                    rng.next_std_normal().expect("systematic factor")
-                });
-                let expected = if z[1] >= 0.0 {
-                    100.0 / (1.0 + z[coordinate].exp())
-                } else {
-                    0.0
-                };
+            assert_eq!(result.losses.len(), reference.len());
+            for (observed, expected) in result.losses.iter().zip(reference) {
                 assert!((observed - expected).abs() < 1e-12);
             }
             assert!(result.losses.iter().any(|loss| *loss > 0.0));
@@ -411,10 +534,10 @@ fn mezzanine_tranche_is_protected_by_subordination() {
         .expect("valid 3-10% mezzanine tranche");
 
     // Only the 5% and 10% paths pierce 3%; only the 10% path exhausts it.
-    let expected = (0.02 / 0.07 + 1.0) / 5.0;
+    let expected = 0.2571428571428571;
     assert!((mezzanine.expected_loss_fraction - expected).abs() < 1e-12);
     assert!((mezzanine.tranche_notional - 7.0).abs() < 1e-12);
-    assert!((mezzanine.expected_loss_amount - expected * 7.0).abs() < 1e-12);
+    assert!((mezzanine.expected_loss_amount - 1.8).abs() < 1e-12);
     assert!((mezzanine.prob_attachment_breached - 0.4).abs() < TOL);
     assert!((mezzanine.prob_full_writedown - 0.2).abs() < TOL);
 
@@ -467,7 +590,7 @@ fn tranche_counts_compare_loss_amounts_before_rounding() {
         .expect("senior");
     assert_eq!(senior.prob_attachment_breached, 1.0);
     // Binary64 0.05 exceeds 1/20 by exactly 1 / (80 * 2^52).
-    assert_eq!(senior.expected_loss_amount, f64::EPSILON / 80.0);
+    assert_eq!(senior.expected_loss_amount, 2.7755575615628915e-18);
     assert!(senior.expected_loss_fraction > 0.0);
 
     let at = PortfolioLossResult::from_losses(vec![3.0, 5.0], 0.75).expect("valid losses");

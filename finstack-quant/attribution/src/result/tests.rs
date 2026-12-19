@@ -63,7 +63,7 @@ fn pct_of_total_is_signed_share_and_none_for_zero_total() {
     );
     let total = pnl.total_pnl.amount();
     let carry = pnl.pct_of_total(25_112.0).expect("non-zero total");
-    assert!((carry - 25_112.0 / total * 100.0).abs() < 1e-12);
+    assert!((carry - 110.46068686911342).abs() < 1e-12);
     assert_eq!(pnl.pct_of_total(total), Some(100.0));
     pnl.total_pnl = Money::from((0_i64, Currency::USD));
     assert_eq!(pnl.pct_of_total(5.0), None);
@@ -163,7 +163,7 @@ fn test_scale_updates_every_money_leaf_and_preserves_currencies() {
     let payload = attribution_with_all_details();
     let mut paths = Vec::new();
     money_paths(&payload, "", &mut paths);
-    for factor in [-2.0, 0.0, 0.5] {
+    for (factor, signed, magnitude) in [(-2.0, -2.0, 2.0), (0.0, 0.0, 0.0), (0.5, 0.5, 0.5)] {
         let mut attribution: PnlAttribution = serde_json::from_value(payload.clone()).unwrap();
         attribution.scale(factor).expect("representable scale");
         let scaled = serde_json::to_value(attribution).unwrap();
@@ -177,16 +177,14 @@ fn test_scale_updates_every_money_leaf_and_preserves_currencies() {
                     .parse::<f64>()
                     .unwrap()
             };
-            let multiplier = if path == "/credit_factor_detail/adder_magnitude" {
-                factor.abs()
-            } else {
-                factor
+            // The wire fixture contains only USD zeroes and unit amounts.
+            let expected = match (path.as_str(), amount(&payload)) {
+                ("/credit_factor_detail/adder_magnitude", 1.0) => magnitude,
+                (_, 0.0) => 0.0,
+                (_, 1.0) => signed,
+                _ => panic!("unexpected input {path}"),
             };
-            assert_eq!(
-                amount(&scaled),
-                amount(&payload) * multiplier,
-                "missed {path}"
-            );
+            assert_eq!(amount(&scaled), expected, "missed {path}");
             assert_eq!(
                 scaled.pointer(&format!("{path}/currency")),
                 payload.pointer(&format!("{path}/currency"))
@@ -459,16 +457,6 @@ fn test_scale_preserves_credit_factor_detail_reconciliation() {
         adder_magnitude: Some(Money::from((20_i64, usd))),
     });
 
-    let reconciles = |a: &PnlAttribution| {
-        let d = a.credit_factor_detail.as_ref().expect("detail");
-        let sum = d.generic_pnl.amount()
-            + d.levels.iter().map(|l| l.total.amount()).sum::<f64>()
-            + d.adder_pnl_total.amount()
-            + d.curve_shape_pnl.amount();
-        (sum - a.credit_curves_pnl.amount()).abs() < 1e-9
-    };
-    assert!(reconciles(&attr), "fixture must reconcile before scaling");
-
     attr.scale(0.5).expect("finite representable scale");
     let d = attr.credit_factor_detail.as_ref().expect("detail");
     assert_eq!(
@@ -481,10 +469,10 @@ fn test_scale_preserves_credit_factor_detail_reconciliation() {
         Some(10.0),
         "adder_magnitude must scale"
     );
-    assert!(
-        reconciles(&attr),
-        "reconciliation invariant must survive scaling"
-    );
+    assert_eq!(attr.credit_curves_pnl.amount(), 50.0);
+    assert_eq!(d.generic_pnl.amount(), 20.0);
+    assert_eq!(d.levels[0].total.amount(), 15.0);
+    assert_eq!(d.adder_pnl_total.amount(), 10.0);
 
     // A negative scale (short position) must keep adder_magnitude non-negative.
     attr.scale(-1.0).expect("finite representable scale");
@@ -496,8 +484,10 @@ fn test_scale_preserves_credit_factor_detail_reconciliation() {
         Some(10.0),
         "adder_magnitude is a |.| diagnostic — stays non-negative under negative scale"
     );
-    assert!(
-        reconciles(&attr),
-        "reconciliation survives a negative scale"
-    );
+    let d = attr.credit_factor_detail.unwrap();
+    assert_eq!(attr.credit_curves_pnl.amount(), -50.0);
+    assert_eq!(d.generic_pnl.amount(), -20.0);
+    assert_eq!(d.levels[0].total.amount(), -15.0);
+    assert_eq!(d.adder_pnl_total.amount(), -10.0);
+    assert_eq!(d.curve_shape_pnl.amount(), -5.0);
 }

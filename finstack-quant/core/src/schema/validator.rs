@@ -104,8 +104,9 @@ where
 ///
 /// # Errors
 ///
-/// Returns [`Error::Internal`] if compiling `schema` fails, or propagates any
-/// error returned by `resolve_document` or `resolve_resource`.
+/// Returns [`Error::Internal`] if registering the resources or compiling
+/// `schema` fails, or propagates any error returned by `resolve_document` or
+/// `resolve_resource`.
 fn build_trimmed_validator<'a, FDoc, FRes>(
     schema: &Value,
     resolve_document: FDoc,
@@ -122,9 +123,13 @@ where
             resources.push((id.as_str(), resource));
         }
     }
+    let registry = jsonschema::Registry::new()
+        .extend(resources)
+        .and_then(jsonschema::RegistryBuilder::prepare)
+        .map_err(|error| Error::Internal(format!("register schema resources: {error}")))?;
     jsonschema::options()
         .should_validate_formats(true)
-        .with_resources(resources.into_iter())
+        .with_registry(&registry)
         .build(schema)
         .map_err(|error| Error::Internal(format!("compile schema: {error}")))
 }
@@ -210,8 +215,7 @@ impl ValidatorCache {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Internal`] if the document cannot be rendered or is not
-    /// a valid JSON Schema resource.
+    /// Returns [`Error::Internal`] if the document cannot be rendered.
     pub fn resource(&self, id: &str) -> Result<Option<jsonschema::Resource>> {
         let Some(entry) = self.entries.get(id) else {
             return Ok(None);
@@ -222,8 +226,7 @@ impl ValidatorCache {
                 let doc = self
                     .document(id)?
                     .ok_or_else(|| Error::Internal(format!("{id} missing from validator cache")))?;
-                jsonschema::Resource::from_contents(doc.clone())
-                    .map_err(|error| Error::Internal(format!("compile resource {id}: {error}")))
+                Ok(jsonschema::Resource::from_contents(doc.clone()))
             })
             .clone()
             .map(Some)
@@ -450,9 +453,7 @@ mod tests {
                 let Some(doc) = docs.get(id) else {
                     return Ok(None);
                 };
-                jsonschema::Resource::from_contents(doc.clone())
-                    .map(Some)
-                    .map_err(|err| Error::Internal(err.to_string()))
+                Ok(Some(jsonschema::Resource::from_contents(doc.clone())))
             },
         )
         .expect("validator");

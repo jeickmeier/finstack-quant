@@ -13,8 +13,7 @@ use finstack_quant_valuations::instruments::fixed_income::asset_backed_facility:
 #[pyclass(
     module = "finstack_quant.valuations.instruments",
     name = "TermOutSpec",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyTermOutSpec {
@@ -60,8 +59,7 @@ crate::bindings::macros::py_getters!(PyTermOutSpec("TermOutSpec", module = "fins
 #[pyclass(
     module = "finstack_quant.valuations.instruments",
     name = "AmortizationEvent",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyAmortizationEvent {

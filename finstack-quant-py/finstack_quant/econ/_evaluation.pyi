@@ -151,8 +151,8 @@ def ardl(
     Examples
     --------
     >>> from finstack_quant import econ
-    >>> x = [[float((t * 3 + 1) % 7)] for t in range(12)]
-    >>> y = [1.0 + 0.4 * (t % 5) + 0.5 * x[t][0] for t in range(12)]
+    >>> x = [[1.0], [4.0], [0.0], [3.0], [6.0], [2.0], [5.0], [1.0], [4.0], [0.0], [3.0], [6.0]]
+    >>> y = [1.5, 3.4, 1.8, 3.7, 5.6, 2.0, 3.9, 2.3, 4.2, 2.6, 2.5, 4.4]
     >>> fit = econ.ardl(x, y, list(range(12)), {"names": ["orders"], "orders": [{"p": 1, "q": 0}]})
     >>> fit["order"], len(fit["residuals"]) > 0
     ({'p': 1, 'q': 0}, True)
@@ -193,8 +193,8 @@ def predict_ardl(fit: ArdlFit, spec: ArdlPredictionSpec) -> ArdlPrediction:
     Examples
     --------
     >>> from finstack_quant import econ
-    >>> x = [[float((t * 3 + 1) % 7)] for t in range(12)]
-    >>> y = [1.0 + 0.4 * (t % 5) + 0.5 * x[t][0] for t in range(12)]
+    >>> x = [[1.0], [4.0], [0.0], [3.0], [6.0], [2.0], [5.0], [1.0], [4.0], [0.0], [3.0], [6.0]]
+    >>> y = [1.5, 3.4, 1.8, 3.7, 5.6, 2.0, 3.9, 2.3, 4.2, 2.6, 2.5, 4.4]
     >>> fit = econ.ardl(x, y, list(range(12)), {"names": ["orders"], "orders": [{"p": 1, "q": 0}]})
     >>> pred = econ.predict_ardl(fit, {"history": [(11, 5.0)], "drivers": [(11, [3.0]), (12, [4.0])], "end": 12})
     >>> pred["periods"], len(pred["mean"])
@@ -245,11 +245,21 @@ def nowcast(spec: NowcastSpec) -> NowcastFit:
     ...         "entity": "macro",
     ...         "name": "output",
     ...         "period": p,
-    ...         "period_end": p * 90,
-    ...         "available": p * 90 + 10,
-    ...         "value": 1.5 + 0.3 * ((3 * p + 2) % 7 + 1) + 0.2 * (p % 4),
+    ...         "period_end": end,
+    ...         "available": published,
+    ...         "value": output,
     ...     }
-    ...     for p in range(9)
+    ...     for p, (end, published, output) in enumerate([
+    ...         (0, 10, 2.4),
+    ...         (90, 100, 3.5),
+    ...         (180, 190, 2.5),
+    ...         (270, 280, 3.6),
+    ...         (360, 370, 1.8),
+    ...         (450, 460, 2.9),
+    ...         (540, 550, 4.0),
+    ...         (630, 640, 3.0),
+    ...         (720, 730, 3.3),
+    ...     ])
     ... ]
     >>> monthly = [
     ...     {
@@ -257,10 +267,20 @@ def nowcast(spec: NowcastSpec) -> NowcastFit:
     ...         "name": "orders",
     ...         "period": p,
     ...         "month": 1,
-    ...         "available": p * 90 - 40,
-    ...         "value": float((3 * p + 2) % 7 + 1),
+    ...         "available": published,
+    ...         "value": orders,
     ...     }
-    ...     for p in range(9)
+    ...     for p, (published, orders) in enumerate([
+    ...         (-40, 3),
+    ...         (50, 6),
+    ...         (140, 2),
+    ...         (230, 5),
+    ...         (320, 1),
+    ...         (410, 4),
+    ...         (500, 7),
+    ...         (590, 3),
+    ...         (680, 6),
+    ...     ])
     ... ]
     >>> fit = econ.nowcast({
     ...     "entity": "macro",
@@ -319,7 +339,20 @@ def conditional_var(spec: ConditionalVarSpec) -> ConditionalVarFit:
     >>> from finstack_quant import econ
     >>> fit = econ.conditional_var({
     ...     "names": ["orders"],
-    ...     "history": [(t, [((t * 3 + 1) % 7) * 0.01]) for t in range(1, 13)],
+    ...     "history": [
+    ...         (1, [0.04]),
+    ...         (2, [0.0]),
+    ...         (3, [0.03]),
+    ...         (4, [0.06]),
+    ...         (5, [0.02]),
+    ...         (6, [0.05]),
+    ...         (7, [0.01]),
+    ...         (8, [0.04]),
+    ...         (9, [0.0]),
+    ...         (10, [0.03]),
+    ...         (11, [0.06]),
+    ...         (12, [0.02]),
+    ...     ],
     ...     "current": 12,
     ...     "end": 13,
     ...     "max_lags": 1,
@@ -387,8 +420,8 @@ def combine_forecasts(spec: CombinationSpec) -> CombinationResult:
     ...     "draws": [[9.0, 11.0], [5.0, 7.0]],
     ...     "probabilities": [0.25, 0.5, 0.75],
     ... })
-    >>> round(result["fit"]["weights"][0], 2), round(result["point"], 2)
-    (0.8, 9.2)
+    >>> import numpy as np
+    >>> np.testing.assert_allclose([result["fit"]["weights"][0], result["point"]], [0.8, 9.2], atol=1e-10, rtol=0)
     """
     ...
 
@@ -426,8 +459,8 @@ def simulate_ardl(spec: ArdlSimulationSpec) -> ArdlSimulation:
     Examples
     --------
     >>> from finstack_quant import econ
-    >>> x = [[float((t * 3 + 1) % 7)] for t in range(12)]
-    >>> y = [1.0 + 0.4 * (t % 5) + 0.5 * x[t][0] for t in range(12)]
+    >>> x = [[1.0], [4.0], [0.0], [3.0], [6.0], [2.0], [5.0], [1.0], [4.0], [0.0], [3.0], [6.0]]
+    >>> y = [1.5, 3.4, 1.8, 3.7, 5.6, 2.0, 3.9, 2.3, 4.2, 2.6, 2.5, 4.4]
     >>> fit = econ.ardl(x, y, list(range(12)), {"names": ["orders"], "orders": [{"p": 1, "q": 0}]})
     >>> path = econ.conditional_var({
     ...     "names": ["orders"],
@@ -506,8 +539,10 @@ def explain_forecast(spec: ExplanationSpec) -> ForecastExplanation:
     ...     ],
     ...     "actual": {"first": 4, "first_day": 20, "latest": 3, "latest_day": 30},
     ... })
-    >>> round(report["forecast"], 2), round(report["error"]["latest_error"], 2)
-    (9.2, 6.2)
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(
+    ...     [report["forecast"], report["error"]["latest_error"]], [9.2, 6.2], atol=1e-10, rtol=0
+    ... )
     """
     ...
 
@@ -671,7 +706,9 @@ def evaluate_events(spec: EventEvaluationSpec) -> EventEvaluation:
     ...         {**common, "entity": "B", "probability": 0.2, "policy_flag": True},
     ...     ],
     ... })
-    >>> result["overall"]["observed"], round(result["overall"]["brier"], 3)
-    (1, 0.04)
+    >>> result["overall"]["observed"]
+    1
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(result["overall"]["brier"], 0.04, atol=1e-10, rtol=0)
     """
     ...

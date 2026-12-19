@@ -17,167 +17,53 @@
 
 use crate::helpers::{FACTOR_TOLERANCE, RATE_TOLERANCE};
 
-// PSA Golden Values
-
+// The monthly reference tables use 60-digit Decimal twelfth roots of
+// the BMA annual survival rates documented above. FACTOR_TOLERANCE permits
+// rounding in the power and subtraction on the unit interval.
 #[test]
 fn psa_smm_golden_values() {
-    // PSA (Public Securities Association) Prepayment Model Golden Values
-    // 100% PSA ramps to 6% CPR over 30 months, then stays flat
-    // SMM = 1 - (1 - CPR)^(1/12)
     use finstack_quant_cashflows::builder::PrepaymentModelSpec;
-    use finstack_quant_cashflows::builder::{annual_to_monthly, monthly_to_annual};
-
     let model = PrepaymentModelSpec::psa(1.0);
-
-    // Month 0 is rejected (seasoning_months must be >= 1)
     assert!(model.smm(0).is_err());
-
-    // Month 15: 3% CPR (halfway through ramp) → ~0.2536% SMM
-    let smm_15 = model.smm(15).unwrap();
-    let cpr_15 = monthly_to_annual(smm_15).expect("valid SMM");
-    assert!(
-        (cpr_15 - 0.03).abs() < RATE_TOLERANCE,
-        "PSA at month 15 should be 3% CPR, got {}",
-        cpr_15
-    );
-
-    // Month 30: 6% CPR (end of ramp) → ~0.5143% SMM
-    let smm_30 = model.smm(30).unwrap();
-    let expected_smm_30 = annual_to_monthly(0.06).unwrap();
-    assert!(
-        (smm_30 - expected_smm_30).abs() < RATE_TOLERANCE,
-        "PSA at month 30 should be {} SMM, got {}",
-        expected_smm_30,
-        smm_30
-    );
-
-    // Month 60: Still 6% CPR (flat after ramp)
-    let smm_60 = model.smm(60).unwrap();
-    assert!(
-        (smm_60 - expected_smm_30).abs() < RATE_TOLERANCE,
-        "PSA at month 60 should still be {} SMM, got {}",
-        expected_smm_30,
-        smm_60
-    );
-
-    // 150% PSA should be 1.5x the base values
-    let model_150 = PrepaymentModelSpec::psa(1.5);
-    let smm_30_150 = model_150.smm(30).unwrap();
-    let cpr_30_150 = monthly_to_annual(smm_30_150).expect("valid SMM");
-    assert!(
-        (cpr_30_150 - 0.09).abs() < RATE_TOLERANCE,
-        "150% PSA at month 30 should be 9% CPR, got {}",
-        cpr_30_150
-    );
+    assert!((model.smm(15).unwrap() - 0.002535048613836719).abs() < FACTOR_TOLERANCE);
+    assert!((model.smm(30).unwrap() - 0.005143012831822946).abs() < FACTOR_TOLERANCE);
+    assert!((model.smm(60).unwrap() - 0.005143012831822946).abs() < FACTOR_TOLERANCE);
+    let model = PrepaymentModelSpec::psa(1.5);
+    assert!((model.smm(30).unwrap() - 0.007828420342483178).abs() < FACTOR_TOLERANCE);
 }
-
-// SDA Golden Values
 
 #[test]
 fn sda_mdr_golden_values() {
-    // SDA (Standard Default Assumption) Model Golden Values — PSA/BMA 100 SDA:
-    // 0.02%/month ramp to 0.60% CDR at month 30, flat plateau months 30-60,
-    // linear decline to 0.03% CDR by month 120, flat thereafter.
     use finstack_quant_cashflows::builder::DefaultModelSpec;
-    use finstack_quant_cashflows::builder::monthly_to_annual;
-
     let model = DefaultModelSpec::sda(1.0);
-
-    // Month 0 is rejected (seasoning_months must be >= 1)
     assert!(model.mdr(0).is_err());
-
-    // Month 15: 0.30% CDR (halfway to peak)
-    let mdr_15 = model.mdr(15).unwrap();
-    let cdr_15 = monthly_to_annual(mdr_15).expect("valid SMM");
-    assert!(
-        (cdr_15 - 0.003).abs() < RATE_TOLERANCE,
-        "SDA at month 15 should be 0.30% CDR, got {}",
-        cdr_15
-    );
-
-    // Month 30: 0.60% CDR (peak)
-    let mdr_30 = model.mdr(30).unwrap();
-    let cdr_30 = monthly_to_annual(mdr_30).expect("valid SMM");
-    assert!(
-        (cdr_30 - 0.006).abs() < RATE_TOLERANCE,
-        "SDA at month 30 should be 0.60% CDR (peak), got {}",
-        cdr_30
-    );
-
-    // Month 60: still 0.60% CDR (end of plateau)
-    let mdr_60 = model.mdr(60).unwrap();
-    let cdr_60 = monthly_to_annual(mdr_60).expect("valid SMM");
-    assert!(
-        (cdr_60 - 0.006).abs() < RATE_TOLERANCE,
-        "SDA at month 60 should be 0.60% CDR (plateau), got {}",
-        cdr_60
-    );
-
-    // Month 90: 0.315% CDR (halfway down the 60-month decline)
-    let mdr_90 = model.mdr(90).unwrap();
-    let cdr_90 = monthly_to_annual(mdr_90).expect("valid SMM");
-    assert!(
-        (cdr_90 - 0.00315).abs() < RATE_TOLERANCE,
-        "SDA at month 90 should be 0.315% CDR (mid-decline), got {}",
-        cdr_90
-    );
-
-    // Month 120: 0.03% CDR (terminal)
-    let mdr_120 = model.mdr(120).unwrap();
-    let cdr_120 = monthly_to_annual(mdr_120).expect("valid SMM");
-    assert!(
-        (cdr_120 - 0.0003).abs() < RATE_TOLERANCE,
-        "SDA at month 120 should be 0.03% CDR (terminal), got {}",
-        cdr_120
-    );
-
-    // Month 200: still 0.03% CDR (flat after terminal)
-    let mdr_200 = model.mdr(200).unwrap();
-    let cdr_200 = monthly_to_annual(mdr_200).expect("valid SMM");
-    assert!(
-        (cdr_200 - 0.0003).abs() < RATE_TOLERANCE,
-        "SDA at month 200 should still be 0.03% CDR, got {}",
-        cdr_200
-    );
+    assert!((model.mdr(15).unwrap() - 0.0002503444102988054).abs() < FACTOR_TOLERANCE);
+    assert!((model.mdr(30).unwrap() - 0.0005013802940021463).abs() < FACTOR_TOLERANCE);
+    assert!((model.mdr(60).unwrap() - 0.0005013802940021463).abs() < FACTOR_TOLERANCE);
+    assert!((model.mdr(90).unwrap() - 0.00026287974883722903).abs() < FACTOR_TOLERANCE);
+    assert!((model.mdr(120).unwrap() - 2.5003438158998326e-05).abs() < FACTOR_TOLERANCE);
+    assert!((model.mdr(200).unwrap() - 2.5003438158998326e-05).abs() < FACTOR_TOLERANCE);
 }
-
-// CPR/SMM Conversion Tests
 
 #[test]
 fn cpr_smm_conversion_roundtrip_precision() {
-    // Formula: SMM = 1 - (1 - CPR)^(1/12)
-    //          CPR = 1 - (1 - SMM)^12
     use finstack_quant_cashflows::builder::{annual_to_monthly, monthly_to_annual};
 
-    let test_cprs = [0.0, 0.01, 0.03, 0.06, 0.10, 0.15, 0.20, 0.50];
-
-    for &cpr in &test_cprs {
-        let smm = annual_to_monthly(cpr).unwrap();
-        let cpr_back = monthly_to_annual(smm).expect("valid SMM");
-
-        assert!(
-            (cpr - cpr_back).abs() < FACTOR_TOLERANCE,
-            "CPR {} roundtrip failed: got {}",
-            cpr,
-            cpr_back
-        );
-
-        // SMM should always be less than CPR (except for 0)
-        if cpr > 0.0 {
-            assert!(smm < cpr, "SMM ({}) should be less than CPR ({})", smm, cpr);
-        }
+    for (annual, monthly) in [
+        (0.0, 0.0),
+        (0.01, 0.0008371773591205595),
+        (0.03, 0.002535048613836719),
+        (0.06, 0.005143012831822946),
+        (0.1, 0.008741610954696706),
+        (0.15, 0.013451947011868888),
+        (0.2, 0.018423470126248325),
+        (0.5, 0.05612568731830651),
+    ] {
+        let smm = annual_to_monthly(annual).unwrap();
+        assert!((smm - monthly).abs() < FACTOR_TOLERANCE);
+        assert!((monthly_to_annual(monthly).unwrap() - annual).abs() < FACTOR_TOLERANCE);
+        assert!((monthly_to_annual(smm).unwrap() - annual).abs() < FACTOR_TOLERANCE);
     }
-
-    // Verify specific golden value: 6% CPR ≈ 0.5143% SMM
-    // Using exact calculation: SMM = 1 - (1 - 0.06)^(1/12) ≈ 0.005143
-    let smm_6pct = annual_to_monthly(0.06).unwrap();
-    let expected_smm = 1.0 - (1.0 - 0.06_f64).powf(1.0 / 12.0);
-    assert!(
-        (smm_6pct - expected_smm).abs() < FACTOR_TOLERANCE,
-        "6% CPR should convert to {} SMM, got {}",
-        expected_smm,
-        smm_6pct
-    );
 }
 
 #[test]
@@ -194,216 +80,185 @@ fn monthly_to_annual_rejects_invalid_smm() {
     );
 }
 
-// PSA Industry Standard Benchmark Tests
-
 #[test]
 fn psa_matches_industry_standard_ramp() {
-    // Reference: Bond Market Association PSA Standard Prepayment Model
-    // 100% PSA: Linear ramp from 0% CPR at month 0 to 6% CPR at month 30
-    use finstack_quant_cashflows::builder::PrepaymentModelSpec;
-    use finstack_quant_cashflows::builder::monthly_to_annual;
-
-    let model = PrepaymentModelSpec::psa(1.0);
-
-    // Month 1: 0.2% CPR (1/30 * 6%)
-    let cpr_1 = monthly_to_annual(model.smm(1).unwrap()).expect("valid SMM");
-    assert!(
-        (cpr_1 - 0.002).abs() < RATE_TOLERANCE,
-        "PSA month 1 should be 0.2% CPR, got {}",
-        cpr_1
-    );
-
-    // Month 10: 2.0% CPR (10/30 * 6%)
-    let cpr_10 = monthly_to_annual(model.smm(10).unwrap()).expect("valid SMM");
-    assert!(
-        (cpr_10 - 0.02).abs() < RATE_TOLERANCE,
-        "PSA month 10 should be 2.0% CPR, got {}",
-        cpr_10
-    );
-
-    // Month 20: 4.0% CPR (20/30 * 6%)
-    let cpr_20 = monthly_to_annual(model.smm(20).unwrap()).expect("valid SMM");
-    assert!(
-        (cpr_20 - 0.04).abs() < RATE_TOLERANCE,
-        "PSA month 20 should be 4.0% CPR, got {}",
-        cpr_20
-    );
-
-    // Verify ramp is linear for all months 1-30
-    for month in 1..=30 {
-        let expected_cpr = (month as f64 / 30.0) * 0.06;
-        let actual_cpr = monthly_to_annual(model.smm(month).unwrap()).expect("valid SMM");
+    let model = finstack_quant_cashflows::builder::PrepaymentModelSpec::psa(1.0);
+    for (month, smm) in [
+        (1, 0.00016681963994563066),
+        (2, 0.00033394601074220005),
+        (3, 0.0005013802940021463),
+        (4, 0.0006691236782786633),
+        (5, 0.0008371773591205595),
+        (6, 0.001005542539127662),
+        (7, 0.0011742204280067716),
+        (8, 0.001343212242628178),
+        (9, 0.0015125192070827396),
+        (10, 0.0016821425527395345),
+        (11, 0.0018520835183040915),
+        (12, 0.0020223433498772077),
+        (13, 0.0021929233010143582),
+        (14, 0.0023638246327857054),
+        (15, 0.002535048613836719),
+        (16, 0.0027065965204494074),
+        (17, 0.002878469636604174),
+        (18, 0.003050669254042304),
+        (19, 0.0032231966723290867),
+        (20, 0.0033960531989175873),
+        (21, 0.00356924014921307),
+        (22, 0.003742758846638082),
+        (23, 0.003916610622698211),
+        (24, 0.00409079681704852),
+        (25, 0.004265318777560666),
+        (26, 0.004440177860390717),
+        (27, 0.004615375430047675),
+        (28, 0.004790912859462706),
+        (29, 0.004966791530059098),
+        (30, 0.005143012831822946),
+    ] {
         assert!(
-            (actual_cpr - expected_cpr).abs() < RATE_TOLERANCE,
-            "PSA month {} should be {:.4}% CPR, got {:.4}%",
-            month,
-            expected_cpr * 100.0,
-            actual_cpr * 100.0
+            (model.smm(month).unwrap() - smm).abs() < FACTOR_TOLERANCE,
+            "month {month}"
         );
     }
 }
 
 #[test]
 fn psa_multiplier_scales_correctly() {
-    use finstack_quant_cashflows::builder::PrepaymentModelSpec;
-    use finstack_quant_cashflows::builder::monthly_to_annual;
-
-    // 50% PSA, 100% PSA, 200% PSA at month 30
-    let psa_50 = PrepaymentModelSpec::psa(0.5);
-    let psa_100 = PrepaymentModelSpec::psa(1.0);
-    let psa_200 = PrepaymentModelSpec::psa(2.0);
-
-    let cpr_50 = monthly_to_annual(psa_50.smm(30).unwrap()).expect("valid SMM");
-    let cpr_100 = monthly_to_annual(psa_100.smm(30).unwrap()).expect("valid SMM");
-    let cpr_200 = monthly_to_annual(psa_200.smm(30).unwrap()).expect("valid SMM");
-
-    assert!(
-        (cpr_50 - 0.03).abs() < RATE_TOLERANCE,
-        "50% PSA at month 30 should be 3% CPR, got {}",
-        cpr_50
-    );
-    assert!(
-        (cpr_100 - 0.06).abs() < RATE_TOLERANCE,
-        "100% PSA at month 30 should be 6% CPR, got {}",
-        cpr_100
-    );
-    assert!(
-        (cpr_200 - 0.12).abs() < RATE_TOLERANCE,
-        "200% PSA at month 30 should be 12% CPR, got {}",
-        cpr_200
-    );
-
-    // Verify linear scaling relationship
-    assert!(
-        (cpr_100 - 2.0 * cpr_50).abs() < RATE_TOLERANCE,
-        "100% PSA should be 2x 50% PSA"
-    );
-    assert!(
-        (cpr_200 - 2.0 * cpr_100).abs() < RATE_TOLERANCE,
-        "200% PSA should be 2x 100% PSA"
-    );
+    for (multiplier, smm) in [
+        (0.5, 0.002535048613836719),
+        (1.0, 0.005143012831822946),
+        (2.0, 0.010596241035319002),
+    ] {
+        let model = finstack_quant_cashflows::builder::PrepaymentModelSpec::psa(multiplier);
+        assert!((model.smm(30).unwrap() - smm).abs() < FACTOR_TOLERANCE);
+    }
 }
 
 #[test]
 fn psa_terminal_rate_is_flat() {
-    // After month 30, PSA should stay flat at terminal rate
-    use finstack_quant_cashflows::builder::PrepaymentModelSpec;
-    use finstack_quant_cashflows::builder::monthly_to_annual;
-
-    let model = PrepaymentModelSpec::psa(1.0);
-    let terminal_cpr = 0.06;
-
-    // Test various months after the ramp
+    let model = finstack_quant_cashflows::builder::PrepaymentModelSpec::psa(1.0);
     for month in [31, 50, 100, 200, 360] {
-        let actual_cpr = monthly_to_annual(model.smm(month).unwrap()).expect("valid SMM");
-        assert!(
-            (actual_cpr - terminal_cpr).abs() < RATE_TOLERANCE,
-            "PSA month {} should be terminal 6% CPR, got {}",
-            month,
-            actual_cpr
-        );
+        assert!((model.smm(month).unwrap() - 0.005143012831822946).abs() < FACTOR_TOLERANCE);
     }
 }
 
-// SDA Industry Standard Benchmark Tests
-
 #[test]
 fn sda_matches_industry_standard_curve() {
-    // Reference: PSA/BMA Standard Default Assumption curve (100 SDA)
-    // 0.02%/month ramp to 0.60% CDR at month 30, flat plateau through month
-    // 60, linear decline to 0.03% CDR by month 120, flat thereafter.
-    use finstack_quant_cashflows::builder::DefaultModelSpec;
-    use finstack_quant_cashflows::builder::monthly_to_annual;
-
-    let model = DefaultModelSpec::sda(1.0);
-
-    // Verify ramp phase (months 1-30): 0.02% CDR per month
-    for month in 1..=30 {
-        let expected_cdr = (month as f64 / 30.0) * 0.006;
-        let actual_cdr = monthly_to_annual(model.mdr(month).unwrap()).expect("valid SMM");
+    let model = finstack_quant_cashflows::builder::DefaultModelSpec::sda(1.0);
+    for (month, mdr) in [
+        (1, 1.6668194639688966e-05),
+        (2, 3.333944600662849e-05),
+        (3, 5.0013755273140406e-05),
+        (4, 6.669112361223091e-05),
+        (5, 8.337155219759102e-05),
+        (6, 0.00010005504220359721),
+        (7, 0.00011674159480531186),
+        (8, 0.0001334312111784838),
+        (9, 0.0001501238924995489),
+        (10, 0.00016681963994563066),
+        (11, 0.0001835184546945405),
+        (12, 0.00020022033792477869),
+        (13, 0.00021692529081553447),
+        (14, 0.00023363331454668695),
+        (15, 0.0002503444102988054),
+        (16, 0.00026705857925315),
+        (17, 0.00028377582259167213),
+        (18, 0.0003004961414970152),
+        (19, 0.0003172195371525149),
+        (20, 0.00033394601074220005),
+        (21, 0.0003506755634507929),
+        (22, 0.00036740819646370983),
+        (23, 0.0003841439109670617),
+        (24, 0.0004008827081476547),
+        (25, 0.00041762458919299063),
+        (26, 0.00043436955529126755),
+        (27, 0.00045111760763138034),
+        (28, 0.0004678687474029212),
+        (29, 0.00048462297579618033),
+        (30, 0.0005013802940021463),
+        (61, 0.0004934201825177744),
+        (62, 0.0004854607683135238),
+        (63, 0.00047750205126169496),
+        (64, 0.000469544031234624),
+        (65, 0.00046158670810468263),
+        (66, 0.0004536300817442781),
+        (67, 0.00044567415202585324),
+        (68, 0.00043771891882188633),
+        (69, 0.0004297643820048913),
+        (70, 0.00042181054144741734),
+        (71, 0.00041385739702204946),
+        (72, 0.00040590494860140794),
+        (73, 0.00039795319605814855),
+        (74, 0.00039000213926496254),
+        (75, 0.00038205177809457657),
+        (76, 0.00037410211241975283),
+        (77, 0.0003661531421132887),
+        (78, 0.00035820486704801725),
+        (79, 0.0003502572870968067),
+        (80, 0.0003423104021325608),
+        (81, 0.00033436421202821847),
+        (82, 0.0003264187166567542),
+        (83, 0.0003184739158911777),
+        (84, 0.0003105298096045339),
+        (85, 0.0003025863976699033),
+        (86, 0.00029464367996040144),
+        (87, 0.00028670165634917926),
+        (88, 0.00027876032670942294),
+        (89, 0.000270819690914354),
+        (90, 0.00026287974883722903),
+        (91, 0.00025494050035133995),
+        (92, 0.0002470019453300139),
+        (93, 0.00023906408364661325),
+        (94, 0.00023112691517453547),
+        (95, 0.00022319043978721325),
+        (96, 0.00021525465735811446),
+        (97, 0.0002073195677607421),
+        (98, 0.0001993851708686343),
+        (99, 0.0001914514665553643),
+        (100, 0.0001835184546945405),
+        (101, 0.0001755861351598064),
+        (102, 0.0001676545078248405),
+        (103, 0.00015972357256335642),
+        (104, 0.00015179332924910284),
+        (105, 0.00014386377775586353),
+        (106, 0.0001359349179574572),
+        (107, 0.00012800674972773764),
+        (108, 0.0001200792729405936),
+        (109, 0.0001121524874699489),
+        (110, 0.00010422639318976226),
+        (111, 9.630098997402739e-05),
+        (112, 8.837627769677298e-05),
+        (113, 8.045225623206262e-05),
+        (114, 7.252892545399486e-05),
+        (115, 6.460628523670315e-05),
+        (116, 5.668433545435582e-05),
+        (117, 4.876307598115614e-05),
+        (118, 4.0842506691342204e-05),
+        (119, 3.2922627459186985e-05),
+        (120, 2.5003438158998326e-05),
+    ] {
         assert!(
-            (actual_cdr - expected_cdr).abs() < RATE_TOLERANCE,
-            "SDA month {} (ramp) should be {:.4}% CDR, got {:.4}%",
-            month,
-            expected_cdr * 100.0,
-            actual_cdr * 100.0
+            (model.mdr(month).unwrap() - mdr).abs() < FACTOR_TOLERANCE,
+            "month {month}"
         );
     }
-
-    // Verify plateau phase (months 31-60): flat 0.60% CDR
     for month in 31..=60 {
-        let actual_cdr = monthly_to_annual(model.mdr(month).unwrap()).expect("valid SMM");
-        assert!(
-            (actual_cdr - 0.006).abs() < RATE_TOLERANCE,
-            "SDA month {} (plateau) should be 0.60% CDR, got {:.4}%",
-            month,
-            actual_cdr * 100.0
-        );
+        assert!((model.mdr(month).unwrap() - 0.0005013802940021463).abs() < FACTOR_TOLERANCE);
     }
-
-    // Verify decline phase (months 61-120): linear to 0.03% CDR
-    for month in 61..=120 {
-        let months_past_plateau = (month - 60) as f64;
-        let expected_cdr = 0.006 - (months_past_plateau / 60.0) * (0.006 - 0.0003);
-        let actual_cdr = monthly_to_annual(model.mdr(month).unwrap()).expect("valid SMM");
-        assert!(
-            (actual_cdr - expected_cdr).abs() < RATE_TOLERANCE,
-            "SDA month {} (decline) should be {:.4}% CDR, got {:.4}%",
-            month,
-            expected_cdr * 100.0,
-            actual_cdr * 100.0
-        );
-    }
-
-    // Verify terminal phase (month 121+): flat 0.03% CDR
     for month in [121, 200, 360] {
-        let actual_cdr = monthly_to_annual(model.mdr(month).unwrap()).expect("valid SMM");
-        assert!(
-            (actual_cdr - 0.0003).abs() < RATE_TOLERANCE,
-            "SDA month {} (terminal) should be 0.03% CDR, got {}",
-            month,
-            actual_cdr
-        );
+        assert!((model.mdr(month).unwrap() - 2.5003438158998326e-05).abs() < FACTOR_TOLERANCE);
     }
 }
 
 #[test]
 fn sda_multiplier_scales_correctly() {
     use finstack_quant_cashflows::builder::DefaultModelSpec;
-    use finstack_quant_cashflows::builder::monthly_to_annual;
-
-    let sda_100 = DefaultModelSpec::sda(1.0);
-    let sda_200 = DefaultModelSpec::sda(2.0);
-
-    // At peak (month 30)
-    let cdr_100_peak = monthly_to_annual(sda_100.mdr(30).unwrap()).expect("valid SMM");
-    let cdr_200_peak = monthly_to_annual(sda_200.mdr(30).unwrap()).expect("valid SMM");
-
-    assert!(
-        (cdr_100_peak - 0.006).abs() < RATE_TOLERANCE,
-        "100% SDA peak should be 0.60% CDR"
-    );
-    assert!(
-        (cdr_200_peak - 0.012).abs() < RATE_TOLERANCE,
-        "200% SDA peak should be 1.20% CDR"
-    );
-    assert!(
-        (cdr_200_peak - 2.0 * cdr_100_peak).abs() < RATE_TOLERANCE,
-        "200% SDA should be 2x 100% SDA at peak"
-    );
-
-    // At terminal (month 150)
-    let cdr_100_term = monthly_to_annual(sda_100.mdr(150).unwrap()).expect("valid SMM");
-    let cdr_200_term = monthly_to_annual(sda_200.mdr(150).unwrap()).expect("valid SMM");
-
-    assert!(
-        (cdr_100_term - 0.0003).abs() < RATE_TOLERANCE,
-        "100% SDA terminal should be 0.03% CDR"
-    );
-    assert!(
-        (cdr_200_term - 0.0006).abs() < RATE_TOLERANCE,
-        "200% SDA terminal should be 0.06% CDR"
-    );
+    let model = DefaultModelSpec::sda(1.0);
+    assert!((model.mdr(30).unwrap() - 0.0005013802940021463).abs() < FACTOR_TOLERANCE);
+    assert!((model.mdr(150).unwrap() - 2.5003438158998326e-05).abs() < FACTOR_TOLERANCE);
+    let model = DefaultModelSpec::sda(2.0);
+    assert!((model.mdr(30).unwrap() - 0.001005542539127662).abs() < FACTOR_TOLERANCE);
+    assert!((model.mdr(150).unwrap() - 5.0013755273140406e-05).abs() < FACTOR_TOLERANCE);
 }
 
 // CMBS Lockout Boundary Tests
@@ -412,7 +267,7 @@ fn sda_multiplier_scales_correctly() {
 fn cmbs_lockout_boundary_months() {
     // The lockout boundary is inclusive: seasoning == lockout_months is still
     // locked out (SMM = 0); lockout_months + 1 prepays at the configured CPR.
-    use finstack_quant_cashflows::builder::{PrepaymentModelSpec, monthly_to_annual};
+    use finstack_quant_cashflows::builder::PrepaymentModelSpec;
 
     let spec = PrepaymentModelSpec::cmbs_with_lockout(60, 0.10);
 
@@ -429,12 +284,7 @@ fn cmbs_lockout_boundary_months() {
         "seasoning == lockout_months + 1 should prepay, got {}",
         smm_after_lockout
     );
-    let cpr_after = monthly_to_annual(smm_after_lockout).expect("valid SMM");
-    assert!(
-        (cpr_after - 0.10).abs() < RATE_TOLERANCE,
-        "post-lockout CPR should be 10%, got {}",
-        cpr_after
-    );
+    assert!((smm_after_lockout - 0.008741610954696706).abs() < FACTOR_TOLERANCE);
 }
 
 // Over-Unity Multiplier Validation Tests
@@ -575,7 +425,7 @@ mod property_tests {
             let smm1 = model.smm(month1).unwrap();
             let smm2 = model.smm(month2).unwrap();
 
-            if month1 <= month2 {
+            if month1 > month2 { prop_assert!(smm2 <= smm1 + RATE_TOLERANCE); } else {
                 prop_assert!(
                     smm1 <= smm2 + RATE_TOLERANCE,
                     "PSA SMM should be non-decreasing during ramp: smm({})={} vs smm({})={}",
@@ -611,7 +461,7 @@ mod property_tests {
             let smm1 = model1.smm(month).unwrap();
             let smm2 = model2.smm(month).unwrap();
 
-            if mult1 <= mult2 {
+            if mult1 > mult2 { prop_assert!(smm2 <= smm1 + RATE_TOLERANCE); } else {
                 prop_assert!(
                     smm1 <= smm2 + RATE_TOLERANCE,
                     "Higher multiplier should give higher SMM: mult1={}, mult2={}, smm1={}, smm2={}",
@@ -667,18 +517,11 @@ mod property_tests {
         /// Property: SDA MDR reaches terminal rate after month 120
         #[test]
         fn sda_mdr_terminal_after_120(month in 120u32..500) {
-            use finstack_quant_cashflows::builder::{monthly_to_annual, DefaultModelSpec};
+            use finstack_quant_cashflows::builder::DefaultModelSpec;
 
             let model = DefaultModelSpec::sda(1.0);
             let mdr = model.mdr(month).unwrap();
-            let cdr = monthly_to_annual(mdr).expect("valid SMM");
-
-            // Terminal rate for 100% SDA is 0.03% CDR
-            prop_assert!(
-                (cdr - 0.0003).abs() < RATE_TOLERANCE,
-                "SDA should be at terminal 0.03% CDR after month 120: month={}, cdr={}",
-                month, cdr
-            );
+            prop_assert!((mdr - 2.5003438158998326e-05).abs() < FACTOR_TOLERANCE);
         }
 
         /// Property: Zero PSA multiplier gives zero SMM

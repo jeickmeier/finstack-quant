@@ -91,7 +91,7 @@ fn format_preserves_decimal_extremes_at_max_precision() {
         "USD -79228162514264337593543950335.0000000000000000000000000000"
     );
     assert_eq!(
-        Money::from_decimal(Decimal::MAX / Decimal::TEN, Currency::USD).format_with(plain),
+        usd("7922816251426433759354395033.5").format_with(plain),
         "USD 7922816251426433759354395033.5000000000000000000000000000"
     );
 }
@@ -410,8 +410,11 @@ fn money_format_from_decimal_str_accepts_exact_text() {
     let promoted = Money::from_decimal_str("0.1e29", Currency::USD).expect("exact 1e28");
     assert_eq!(
         promoted.amount_decimal(),
-        rust_decimal::Decimal::try_from_i128_with_scale(10_i128.pow(28), 0)
-            .expect("1e28 is representable")
+        rust_decimal::Decimal::try_from_i128_with_scale(
+            10_000_000_000_000_000_000_000_000_000_i128,
+            0
+        )
+        .expect("1e28 is representable")
     );
     let tiny = Money::from_decimal_str("1.00e-27", Currency::USD).expect("exact 1e-27");
     assert_eq!(tiny.amount_decimal(), rust_decimal::Decimal::new(1, 27));
@@ -604,28 +607,24 @@ fn decimal_scalar_operations_are_canonical_and_f64_adapters_delegate() {
 
 #[test]
 fn ratio_is_a_direct_binary64_ratio_within_budget() {
-    // Exact ratio n/d to 40 significant decimals, parsed once to binary64.
-    fn reference(n: rust_decimal::Decimal, d: rust_decimal::Decimal) -> f64 {
-        use num_bigint::BigInt;
-        let pow = |e: u32| num_traits::pow(BigInt::from(10_u8), e as usize);
-        let num = BigInt::from(n.mantissa()) * pow(d.scale()) * pow(60);
-        let den = BigInt::from(d.mantissa()) * pow(n.scale());
-        let q = num / den;
-        format!("{q}e-60").parse::<f64>().expect("reference ratio")
-    }
-    let cases = [
-        ("0.75959782851251844215141", "1.3"),
-        ("1", "3"),
+    // Ratios computed with 60-digit Decimal and rounded once to binary64.
+    // Four machine epsilons cover the direct ratio operation.
+    for (n, d, want) in [
+        ("0.75959782851251844215141", "1.3", 0.584_306_021_932_706_5),
+        ("1", "3", 0.333_333_333_333_333_3),
         (
             "79228162514264337593543950335",
             "0.0000000000000000000000000001",
+            7.922816251426433e+56,
         ),
-        ("-123456789.0123456789", "987.654321"),
-    ];
-    for (n, d) in cases {
+        (
+            "-123456789.0123456789",
+            "987.654321",
+            -124_999.998_873_437_5,
+        ),
+    ] {
         let (a, b) = (usd(n), usd(d));
         let got = a.ratio(b).expect("ratio");
-        let want = reference(a.amount_decimal(), b.amount_decimal());
         assert!(
             ((got - want) / want).abs() <= 4.0 * f64::EPSILON,
             "{n}/{d}: {got:e} vs {want:e}"
@@ -664,9 +663,8 @@ fn proportional_change_preserves_decimal_difference_and_rejects_zero_baseline() 
     assert!((frac - 1e-19).abs() < 1e-32);
     assert_eq!(usd("50").proportional_change(usd("50")).expect("same"), 0.0);
 
-    let half = rust_decimal::Decimal::from(2_i32);
-    let pos_extreme = Money::from_decimal(rust_decimal::Decimal::MAX / half, Currency::USD);
-    let neg_extreme = Money::from_decimal(-rust_decimal::Decimal::MAX / half, Currency::USD);
+    let pos_extreme = usd("39614081257132168796771975168");
+    let neg_extreme = usd("-39614081257132168796771975168");
     let opp = pos_extreme
         .proportional_change(neg_extreme)
         .expect("opposite-sign extreme");
@@ -677,11 +675,12 @@ fn proportional_change_preserves_decimal_difference_and_rejects_zero_baseline() 
 fn convert_at_rate_is_exact_and_validates_before_shortcuts() {
     let eur = Money::from_decimal_str("-100.000000000000000001", Currency::EUR).expect("eur");
     let rate = rust_decimal::Decimal::new(10825, 4);
+    // Independently multiplied in Decimal without cent rounding.
     let usd_amount = eur.convert_at_rate(Currency::USD, rate).expect("convert");
     assert_eq!(usd_amount.currency(), Currency::USD);
     assert_eq!(
         usd_amount.amount_decimal(),
-        eur.amount_decimal() * rate,
+        usd("-108.2500000000000000010825").amount_decimal(),
         "no target minor-unit rounding"
     );
     // Same currency: exactly one, never a tolerance.

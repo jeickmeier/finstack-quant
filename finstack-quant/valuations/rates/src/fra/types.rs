@@ -556,7 +556,7 @@ mod tests {
             .expect("discount curve");
         let fwd = ForwardCurve::builder("FWD-3M")
             .base_date(Date::from_calendar_date(2025, Month::February, 1).expect("curve base"))
-            .knots([(0.0, 1.0), (1.0, (-0.05_f64).exp())])
+            .knots([(0.0, 1.0), (1.0, 0.951_229_424_500_714)])
             .day_count(finstack_quant_core::dates::DayCount::Act365F)
             .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Error)

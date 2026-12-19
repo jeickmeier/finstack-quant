@@ -16,19 +16,16 @@ import * as wasm from '../pkg/finstack_quant_wasm.js';
  *   ["2026-01-01", "2026-01-02", "2026-01-03"],
  *   "diff"
  * );
- * console.log(changes);
+ * if (changes.length !== 3 || changes[0] !== null || changes[1] !== 2 || changes[2] !== 3) throw new Error("unexpected differences");
  * ```
  */
 export const features = {
   neutralize: wasm.neutralize,
-  neutralizeAndZscore: wasm.neutralizeAndZscore,
-  rankToWeights: wasm.rankToWeights,
   riskScaledWeights: wasm.riskScaledWeights,
   rollingRegressionResidual: wasm.rollingRegressionResidual,
   transformTimeseries: wasm.transformTimeseries,
   transformTimeseriesPairwise: wasm.transformTimeseriesPairwise,
   transformCrossSectional: wasm.transformCrossSectional,
-  transformCrossSectionalGrouped: wasm.transformCrossSectionalGrouped,
   transformPanelJson: wasm.transformPanelJson,
   transformPanel: wasm.transformPanel,
   panelTransformResultGetColumn: wasm.panelTransformResultGetColumn,

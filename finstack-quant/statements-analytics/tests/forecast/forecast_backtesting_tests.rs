@@ -2,6 +2,8 @@
 
 use finstack_quant_statements_analytics::analysis::{ForecastMetrics, backtest_forecast};
 
+// Independent sample means of absolute, squared and percentage errors.
+// MAPE uses absolute actuals, sMAPE the mean of both magnitudes.
 const METRICS_TOLERANCE: f64 = 1e-10;
 
 fn assert_close(actual: f64, expected: f64, tolerance: f64, message: &str) {
@@ -109,12 +111,20 @@ fn test_backtest_negative_values() {
 
     let metrics = backtest_forecast(&actual, &forecast).unwrap();
 
-    // Metrics should work with negative values
-    assert!(metrics.mae > 0.0);
-    assert!(metrics.rmse > 0.0);
-    assert!(metrics.mape.unwrap() > 0.0);
-    assert!(!metrics.mae.is_nan());
-    assert!(!metrics.rmse.is_nan());
+    assert_close(metrics.mae, 4.0, METRICS_TOLERANCE, "mae");
+    assert_close(metrics.rmse, 4.242640687119285, METRICS_TOLERANCE, "rmse");
+    assert_close(
+        metrics.mape.unwrap(),
+        3.7373737373737375,
+        METRICS_TOLERANCE,
+        "mape",
+    );
+    assert_close(
+        metrics.smape.unwrap(),
+        3.751107280519045,
+        METRICS_TOLERANCE,
+        "smape",
+    );
 }
 
 #[test]
@@ -125,7 +135,15 @@ fn test_backtest_near_zero_actuals() {
     // Should not panic or produce inf/nan despite near-zero actual
     let metrics = backtest_forecast(&actual, &forecast).unwrap();
 
-    assert!(metrics.mape.unwrap().is_finite());
+    assert_close(metrics.mae, 9.999666666666666, METRICS_TOLERANCE, "mae");
+    assert_close(metrics.rmse, 9.999666677778148, METRICS_TOLERANCE, "rmse");
+    assert_close(metrics.mape.unwrap(), 333305.0, METRICS_TOLERANCE, "mape");
+    assert_close(
+        metrics.smape.unwrap(),
+        71.45395410129913,
+        METRICS_TOLERANCE,
+        "smape",
+    );
 }
 
 // Error Cases
@@ -182,10 +200,20 @@ fn test_backtest_seasonal_forecast_scenario() {
 
     let metrics = backtest_forecast(&actual, &forecast).unwrap();
 
-    // Verify metrics are computed
-    assert!(metrics.mae > 0.0);
-    assert!(metrics.mae < 10.0); // Should be reasonable
-    assert!(metrics.rmse >= metrics.mae); // Mathematical property
+    assert_close(metrics.mae, 3.3333333333333335, METRICS_TOLERANCE, "mae");
+    assert_close(metrics.rmse, 4.08248290463863, METRICS_TOLERANCE, "rmse");
+    assert_close(
+        metrics.mape.unwrap(),
+        3.518819143819144,
+        METRICS_TOLERANCE,
+        "mape",
+    );
+    assert_close(
+        metrics.smape.unwrap(),
+        3.499203839532824,
+        METRICS_TOLERANCE,
+        "smape",
+    );
     assert_eq!(metrics.n, 6);
 }
 
@@ -197,9 +225,20 @@ fn test_backtest_trending_series() {
 
     let metrics = backtest_forecast(&actual, &forecast).unwrap();
 
-    // Forecast is consistently slightly low
-    assert!(metrics.mae > 0.0);
-    assert!(metrics.mape.unwrap() > 0.0);
+    assert_close(metrics.mae, 1.6, METRICS_TOLERANCE, "mae");
+    assert_close(metrics.rmse, 1.7888543819998317, METRICS_TOLERANCE, "rmse");
+    assert_close(
+        metrics.mape.unwrap(),
+        1.4257481648785997,
+        METRICS_TOLERANCE,
+        "mape",
+    );
+    assert_close(
+        metrics.smape.unwrap(),
+        1.4385995084435736,
+        METRICS_TOLERANCE,
+        "smape",
+    );
 }
 
 #[test]
@@ -234,7 +273,9 @@ fn test_backtest_rejects_nonfinite_input_and_overflow() {
         assert!(backtest_forecast(&[0.0], &[value]).is_err());
     }
     assert!(backtest_forecast(&[f64::MAX], &[-f64::MAX]).is_err());
-    assert!(backtest_forecast(&[1e200], &[0.0]).is_err());
+    let huge = backtest_forecast(&[1e200], &[0.0]).unwrap();
+    assert_eq!(huge.mae, 1e200);
+    assert_eq!(huge.rmse, 1e200);
     // Perfect large observations still have finite, zero errors; the sMAPE
     // denominator must not overflow just because both observations are large.
     let metrics = backtest_forecast(&[f64::MAX], &[f64::MAX]).unwrap();

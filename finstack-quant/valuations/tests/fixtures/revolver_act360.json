@@ -1,0 +1,63 @@
+{
+  "schema_version": 1,
+  "curves": [
+    {
+      "type": "discount",
+      "id": "USD-OIS",
+      "base": "2023-12-28",
+      "day_count": "act_365f",
+      "knot_points": [
+        [
+          0,
+          1
+        ],
+        [
+          1,
+          0.97
+        ],
+        [
+          40,
+          0.3
+        ]
+      ],
+      "interp_style": "log_linear",
+      "extrapolation": "extend",
+      "rate_calibration": null,
+      "fx_policy": null
+    },
+    {
+      "type": "forward",
+      "id": "USD-SOFR-3M",
+      "base": "2023-12-28",
+      "day_count": "act_360",
+      "index_tenor": {
+        "count": 3,
+        "unit": "months"
+      },
+      "knot_points": [
+        [
+          0.0,
+          1.0
+        ],
+        [
+          40.25,
+          0.20149247013311578
+        ]
+      ],
+      "interp_style": "log_linear",
+      "extrapolation": "extend",
+      "rate_calibration": null,
+      "fx_policy": null
+    }
+  ],
+  "fx": null,
+  "surfaces": [],
+  "prices": {},
+  "series": [],
+  "inflation_indices": [],
+  "dividends": [],
+  "credit_indices": [],
+  "fx_delta_vol_surfaces": [],
+  "vol_cubes": [],
+  "hierarchy": null
+}

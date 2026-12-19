@@ -22,8 +22,9 @@ test('high-intensity zero-size structural jumps preserve GBM default probability
     JSON.parse(dynamics.toJson())
   );
   try {
-    const expected = diffusion.defaultProbability(1);
-    assert.ok(expected > 0.01);
+    // One-year terminal lognormal default probability at 20% volatility.
+    const expected = 0.10280707440266675;
+    assert.ok(Math.abs(diffusion.defaultProbability(1) - expected) < 1e-12);
     assert.ok(Math.abs(jumps.defaultProbability(1) - expected) < 1e-11);
   } finally {
     jumps.free();
@@ -37,14 +38,17 @@ test('conditional LGD keeps a positive logistic tail', () => {
   const spec = models.correlation.RecoverySpec.marketCorrelated(0.5, 0.25, 1);
   const recovery = spec.build();
   try {
-    assert.ok(Math.abs(recovery.conditionalLgd(40) / Math.exp(-40) - 1) < 1e-14);
+    assert.ok(Math.abs(recovery.conditionalLgd(40) / 4.248354255291589e-18 - 1) < 1e-14);
   } finally {
     recovery.free();
     spec.free();
   }
 });
 
-for (const mean of [0.01, 0.99]) {
+for (const [mean, lgd] of [
+  [0.01, 0.99],
+  [0.99, 0.01],
+]) {
   test(`zero-volatility recovery preserves location ${mean}`, () => {
     const spec = models.correlation.RecoverySpec.marketCorrelated(mean, 0, 0);
     const recovery = spec.build();
@@ -53,7 +57,7 @@ for (const mean of [0.01, 0.99]) {
     assert.ok(Math.abs(recovery.expectedRecovery - mean) < 1e-14);
     for (const factor of [-6, 0, 6]) {
       assert.ok(Math.abs(recovery.conditionalRecovery(factor) - mean) < 1e-14);
-      assert.ok(Math.abs(recovery.conditionalLgd(factor) - (1 - mean)) < 1e-14);
+      assert.ok(Math.abs(recovery.conditionalLgd(factor) - lgd) < 1e-14);
     }
 
     recovery.free();
@@ -139,14 +143,14 @@ test('canonical recovery samples use both factors and conditional means integrat
     assert.equal(model.sampleRecovery(0, 0), 0.4);
     assert.equal(model.hasIdiosyncraticDispersion, true);
     assert.ok(Math.abs(model.expectedRecovery - 0.41793410996246017) < 1e-11);
-    assert.ok(Math.abs(model.conditionalRecovery(0) - 0.4) > 0.001);
-    for (const [z, e] of [
-      [-2, 1],
-      [0, -1],
-      [2, -0.5],
+    // Offline 96-node Gauss-Hermite conditional integration and logistic
+    // sample values for a 40% location, 25% dispersion and 40% correlation.
+    assert.ok(Math.abs(model.conditionalRecovery(0) - 0.41579596812139963) < 1e-12);
+    for (const [z, e, expected] of [
+      [-2, 1, 0.4294500774294832],
+      [0, -1, 0.20421293782795824],
+      [2, -0.5, 0.4876316712460496],
     ]) {
-      const shock = 0.4 * z + Math.sqrt(1 - 0.4 ** 2) * e;
-      const expected = 1 / (1 + Math.exp(-Math.log(0.4 / 0.6) - (0.25 / 0.24) * shock));
       assert.ok(Math.abs(model.sampleRecovery(z, e) - expected) < 1e-14);
     }
     for (const bad of [NaN, Infinity, -Infinity]) {

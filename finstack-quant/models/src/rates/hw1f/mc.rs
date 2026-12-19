@@ -18,7 +18,7 @@
 //! time-0 curve DF, which would drop the payoff/numeraire correlation.
 
 use crate::capture::{CapturedPath, PathRecorder, path_request, publish};
-use crate::monte_carlo::estimate::Estimate;
+use crate::monte_carlo::estimate::IndependentEstimatorAccumulator;
 use crate::monte_carlo::results::MoneyEstimate;
 use crate::monte_carlo::results::RunMetadata;
 use crate::monte_carlo::rng::philox::PhiloxRng;
@@ -29,7 +29,6 @@ use crate::rates::hw1f::FittedHullWhite;
 use crate::rates::hw1f::config::{Hw1fMcConfig, SampleSplit};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::math::MAX_WORKSPACE_BYTES;
-use finstack_quant_core::math::stats::OnlineStats;
 use finstack_quant_core::math::time_grid::TimeGrid;
 use finstack_quant_core::{Error, Result};
 use std::sync::atomic::AtomicUsize;
@@ -489,25 +488,23 @@ pub fn money_estimate_from_pairs(
             "Monte Carlo estimates require complete scalar paths or antithetic pairs".into(),
         ));
     }
-    let mut stats = OnlineStats::new();
+    if !scale.is_finite() {
+        return Err(finstack_quant_core::Error::Validation(
+            "Monte Carlo scale factor must be finite".into(),
+        ));
+    }
+    let mut acc = IndependentEstimatorAccumulator::new(multiplicity == 2);
     for (pair_idx, chunk) in path_values.chunks(multiplicity).enumerate() {
         if !split.is_price(pair_idx * multiplicity) {
             continue;
         }
-        let pair_avg = chunk.iter().sum::<f64>() / chunk.len() as f64;
-        stats.update(pair_avg * scale)?;
+        if multiplicity == 2 {
+            acc.observe_group(chunk[0] * scale, Some(chunk[1] * scale))?;
+        } else {
+            acc.observe_group(chunk[0] * scale, None)?;
+        }
     }
-
-    let estimators = stats.get_count();
-    if estimators < 2 {
-        return Err(finstack_quant_core::Error::Validation(
-            "Monte Carlo estimates require at least 2 independent pricing estimators".into(),
-        ));
-    }
-    MoneyEstimate::from_estimate(
-        Estimate::from_stats(&stats)?.with_num_simulated_paths(estimators * multiplicity),
-        currency,
-    )
+    MoneyEstimate::from_estimate(acc.finish_estimate()?, currency)
 }
 
 fn grid_storage(events: usize, sampling: usize) -> u128 {
@@ -606,77 +603,24 @@ mod tests {
     use crate::rates::hw1f::fitted::test_model;
     use finstack_quant_core::money::Money;
 
-    /// Trivial "pays 1.0 at the first event" payoff used for end-to-end sanity checks.
-    #[derive(Debug, Clone, Default)]
-    struct ZcbPayoff {
-        paid: f64,
-        settlement: Option<Currency>,
-    }
-    impl Payoff for ZcbPayoff {
-        fn on_event(&mut self, _s: &mut PathState) -> finstack_quant_core::Result<()> {
-            self.paid = 1.0;
-            Ok(())
-        }
-        fn value(&self, ccy: Currency) -> finstack_quant_core::Result<Money> {
-            Money::new(self.paid, self.settlement.unwrap_or(ccy))
-        }
-        fn reset(&mut self) {
-            self.paid = 0.0;
-        }
+    // Observe the generic driver's raw event protocol, without pricing.
+    // The fixed settlement is an input for the currency validation test.
+    // Product-level pricing and capture checks live with the production
+    // callable range accrual payoff in valuations-exotics.
+    #[derive(Debug, Clone)]
+    struct EventRecorder {
+        observations: Vec<PathState>,
+        settlement: Money,
     }
 
-    /// Pays 1.0 at the (single) event, discounted with the pathwise
-    /// bank-account numeraire exposed by the harness.
-    #[derive(Debug, Clone, Default)]
-    struct PathwiseZcbPayoff {
-        pv: f64,
-    }
-    impl Payoff for PathwiseZcbPayoff {
-        fn on_event(&mut self, s: &mut PathState) -> finstack_quant_core::Result<()> {
-            let bank = s.get_key(StateKey::BankAccount).unwrap_or(1.0);
-            self.pv = 1.0 / bank;
-            Ok(())
-        }
-        fn value(&self, ccy: Currency) -> finstack_quant_core::Result<Money> {
-            Money::new(self.pv, ccy)
-        }
-        fn reset(&mut self) {
-            self.pv = 0.0;
-        }
-    }
-
-    #[derive(Debug, Clone, PartialEq, Eq)]
-    struct RateObservation {
-        step: usize,
-        time_bits: u64,
-        rate_bits: u64,
-        bank_bits: u64,
-    }
-
-    #[derive(Debug, Clone, Default)]
-    struct RateTracePayoff {
-        observations: Vec<RateObservation>,
-    }
-
-    impl Payoff for RateTracePayoff {
+    impl Payoff for EventRecorder {
         fn on_event(&mut self, state: &mut PathState) -> Result<()> {
-            self.observations.push(RateObservation {
-                step: state.step,
-                time_bits: state.time.to_bits(),
-                rate_bits: state
-                    .get_key(StateKey::ShortRate)
-                    .expect("short rate supplied at each event")
-                    .to_bits(),
-                bank_bits: state
-                    .get_key(StateKey::BankAccount)
-                    .expect("bank account supplied at each event")
-                    .to_bits(),
-            });
+            self.observations.push(state.clone());
             Ok(())
         }
 
-        fn value(&self, currency: Currency) -> Result<Money> {
-            Money::new(0.0, currency)
+        fn value(&self, _currency: Currency) -> Result<Money> {
+            Ok(self.settlement)
         }
 
         fn reset(&mut self) {
@@ -684,123 +628,103 @@ mod tests {
         }
     }
 
-    // Replay both normals directly, independently of event dispatch and payoff state.
-    fn direct_rate_traces(driver: &Hw1fPaths<'_>) -> Vec<Vec<RateObservation>> {
-        let intervals = driver.model.prepare_grid(driver.grid).unwrap();
-        let base_rng = PhiloxRng::new(driver.config.seed);
-        let mut paths = Vec::new();
-        for path_id in 0..driver.config.num_paths {
-            for anti in 0..driver.config.split().multiplicity {
-                let mut rng = base_rng.substream(path_id as u64);
-                let sign = if anti == 0 { 1.0 } else { -1.0 };
-                let mut x = 0.0;
-                let mut log_bank = 0.0;
-                let mut captures = Vec::new();
-                for (i, interval) in intervals.iter().enumerate() {
-                    let mut z = [0.0; 2];
-                    rng.fill_std_normals(&mut z).unwrap();
-                    let (next, increment) = interval.advance(x, sign * z[0], sign * z[1]).unwrap();
-                    x = next;
-                    log_bank += increment;
-                    captures.push(RateObservation {
-                        step: i + 1,
-                        time_bits: driver.grid.time(i + 1).to_bits(),
-                        rate_bits: interval.short_rate(x).to_bits(),
-                        bank_bits: log_bank.exp().to_bits(),
-                    });
-                }
-                paths.push(
-                    driver
-                        .event_step_indices
-                        .iter()
-                        .map(|&index| captures[index - 1].clone())
-                        .collect(),
-                );
-            }
+    fn recorder() -> EventRecorder {
+        EventRecorder {
+            observations: Vec::new(),
+            settlement: Money::from((1_i64, Currency::USD)),
         }
-        paths
+    }
+
+    #[derive(serde::Deserialize)]
+    struct RateTraceCase {
+        kappa: f64,
+        sigma: f64,
+        seed: u64,
+        df10: f64,
+        grid: Vec<f64>,
+        paths: Vec<Vec<[f64; 2]>>,
     }
 
     #[test]
     fn prepared_rate_driver_preserves_rates_banks_and_event_order() {
-        let grids = [
-            TimeGrid::from_times(vec![0.0]).expect("zero-step grid"),
-            TimeGrid::uniform(1.4, 4).expect("uniform grid"),
-            TimeGrid::from_times(vec![0.0, 0.07, 0.2, 0.75, 1.0, 1.45]).expect("nonuniform grid"),
-        ];
-        for kappa in [1e-10, 0.03] {
-            for sigma in [0.0, 0.012] {
-                for grid in &grids {
-                    let all_events: Vec<_> = (1..=grid.num_steps()).collect();
-                    let sparse_events = if grid.num_steps() == 0 {
-                        vec![]
-                    } else {
-                        vec![1, 1, grid.num_steps()]
-                    };
-                    for event_steps in [&all_events, &sparse_events] {
-                        for seed in [0, 42, u64::MAX] {
-                            for r0 in [-0.01, 0.03] {
-                                for antithetic in [false, true] {
-                                    for oos_lsmc in [false, true] {
-                                        let config = Hw1fMcConfig {
-                                            num_paths: 4,
-                                            seed,
-                                            antithetic,
-                                            oos_lsmc,
-                                            ..Default::default()
-                                        };
-                                        let driver = Hw1fPaths {
-                                            model: &test_model(kappa, sigma, r0),
-                                            grid,
-                                            event_step_indices: event_steps,
-                                            config: &config,
-                                        };
-                                        let expected = direct_rate_traces(&driver);
-                                        let mut actual = Vec::new();
-                                        let mut event_order = Vec::new();
-                                        driver
-                                            .simulate(
-                                                RateTracePayoff::default,
-                                                0..config.num_paths,
-                                                None,
-                                                |path_id, event_id, payoff, rate, bank, _| {
-                                                    assert_eq!(
-                                                        payoff.observations.len(),
-                                                        event_id + 1
-                                                    );
-                                                    let observation =
-                                                        &payoff.observations[event_id];
-                                                    assert_eq!(
-                                                        observation.rate_bits,
-                                                        rate.to_bits()
-                                                    );
-                                                    assert_eq!(
-                                                        observation.bank_bits,
-                                                        bank.to_bits()
-                                                    );
-                                                    event_order.push((path_id, event_id));
-                                                    Ok(false)
-                                                },
-                                                |path_id, payoff| {
-                                                    assert_eq!(path_id, actual.len());
-                                                    actual.push(payoff.observations.clone());
-                                                    Ok(0.0)
-                                                },
-                                            )
-                                            .expect("prepared path simulation");
-                                        assert_eq!(actual.len(), config.simulated_path_count());
-                                        assert_eq!(actual, expected);
-                                        let expected_order: Vec<_> = (0..actual.len())
-                                            .flat_map(|path_id| {
-                                                (0..event_steps.len())
-                                                    .map(move |event_id| (path_id, event_id))
-                                            })
-                                            .collect();
-                                        assert_eq!(event_order, expected_order);
-                                    }
-                                }
-                            }
-                        }
+        // Offline Random123 Philox4x32-10 and Box-Muller. Integrate the
+        // Gaussian endpoint and area kernels, factor the entire joint
+        // covariance by NumPy Cholesky and apply the curve shifts. Columns
+        // are short rate (annual decimal) and bank account (ratio). The
+        // 2e-12 budget covers roundoff in the factorization and curve slope.
+        let cases: Vec<RateTraceCase> =
+            serde_json::from_str(include_str!("tests/rate_traces.json")).unwrap();
+        assert_eq!(cases.len(), 48);
+        for case in cases {
+            let model = test_model(case.kappa, case.sigma, case.df10);
+            let empty = TimeGrid::from_times(vec![0.0]).expect("zero-step grid");
+            let grid = TimeGrid::from_times(case.grid.clone()).expect("trace grid");
+            let all_events: Vec<_> = (1..=grid.num_steps()).collect();
+            let sparse_events = [1, 1, grid.num_steps()];
+            for (grid, event_steps) in [
+                (&empty, &[][..]),
+                (&grid, &all_events[..]),
+                (&grid, &sparse_events[..]),
+            ] {
+                // The eight reference rows alternate ordinary and mirrored
+                // draws for four consecutive streams.
+                for (antithetic, references) in [
+                    (false, &[0, 2, 4, 6][..]),
+                    (true, &[0, 1, 2, 3, 4, 5, 6, 7][..]),
+                ] {
+                    for oos_lsmc in [false, true] {
+                        let config = Hw1fMcConfig {
+                            num_paths: 4,
+                            seed: case.seed,
+                            antithetic,
+                            oos_lsmc,
+                            ..Default::default()
+                        };
+                        let driver = Hw1fPaths {
+                            model: &model,
+                            grid,
+                            event_step_indices: event_steps,
+                            config: &config,
+                        };
+                        let mut order = (0..references.len()).flat_map(|path| {
+                            (0..event_steps.len()).map(move |event| (path, event))
+                        });
+                        let mut paths = 0;
+                        driver
+                            .simulate(
+                                recorder,
+                                0..config.num_paths,
+                                None,
+                                |path, event, trace, rate, bank, _| {
+                                    assert_eq!(order.next(), Some((path, event)));
+                                    let state = &trace.observations[event];
+                                    let step = event_steps[event];
+                                    let [expected_rate, expected_bank] =
+                                        case.paths[references[path]][step - 1];
+                                    assert_eq!(state.step, step);
+                                    assert_eq!(state.time, case.grid[step]);
+                                    assert_eq!(state.get_key(StateKey::ShortRate), Some(rate));
+                                    assert_eq!(state.get_key(StateKey::BankAccount), Some(bank));
+                                    assert!(
+                                        (rate - expected_rate).abs() < 2e-12,
+                                        "path={path} step={step} rate={rate}"
+                                    );
+                                    assert!(
+                                        (bank - expected_bank).abs() < 2e-12,
+                                        "path={path} step={step} bank={bank}"
+                                    );
+                                    Ok(false)
+                                },
+                                |path, trace| {
+                                    assert_eq!(path, paths);
+                                    assert_eq!(trace.observations.len(), event_steps.len());
+                                    paths += 1;
+                                    Ok(0.0)
+                                },
+                            )
+                            .expect("prepared path simulation");
+                        assert_eq!(paths, references.len());
+                        assert_eq!(order.next(), None);
                     }
                 }
             }
@@ -841,18 +765,32 @@ mod tests {
             .expect("two complete estimators");
             assert!((estimate.mean.amount() - 2.0).abs() < 1e-12);
             assert!((estimate.stderr.expect("sampled HW1F estimate") - 1.0).abs() < 1e-12);
-            let margin = 12.706_204_736_174_7; // t(1) 97.5th percentile
+            // Student t, one degree of freedom, 2.5% and 97.5% bounds.
             assert!(
-                (estimate.ci_95.expect("sampled HW1F estimate").0.amount() - (2.0 - margin)).abs()
+                (estimate.ci_95.expect("sampled HW1F estimate").0.amount() + 10.706_204_736_174_7)
+                    .abs()
                     < 1e-7
             );
             assert!(
-                (estimate.ci_95.expect("sampled HW1F estimate").1.amount() - (2.0 + margin)).abs()
+                (estimate.ci_95.expect("sampled HW1F estimate").1.amount() - 14.706_204_736_174_7)
+                    .abs()
                     < 1e-7
             );
             assert_eq!(estimate.num_paths, 2);
             assert_eq!(estimate.num_simulated_paths, values.len());
         }
+
+        let max_est = money_estimate_from_pairs(
+            &[f64::MAX, f64::MAX, f64::MAX, f64::MAX],
+            SampleSplit {
+                multiplicity: 2,
+                oos_lsmc: false,
+            },
+            1e-290,
+            Currency::USD,
+        )
+        .expect("MAX pairs scaled to money bounds stay finite");
+        assert!((max_est.mean.amount() - f64::MAX * 1e-290).abs() / (f64::MAX * 1e-290) < 1e-14);
     }
 
     #[test]
@@ -864,7 +802,7 @@ mod tests {
             (3, true, true),
         ] {
             let pricer = Hw1fMcPricer {
-                model: test_model(0.05, 0.01, 0.03),
+                model: test_model(0.05, 0.01, 0.7408182206817179),
                 terminal_time: 1.0,
                 sampling_times: Vec::new(),
                 event_times: vec![1.0],
@@ -879,7 +817,7 @@ mod tests {
             assert!(
                 pricer
                     .price(
-                        || -> ZcbPayoff { panic!("invalid run must not create a payoff") },
+                        || -> EventRecorder { panic!("invalid run must not create a payoff") },
                         None
                     )
                     .is_err()
@@ -887,84 +825,26 @@ mod tests {
         }
     }
 
-    /// A flat curve at negligible volatility discounts a one-year unit payment to exp(-r).
     #[test]
-    fn pathwise_bank_account_discounts_zcb() {
-        let r0 = 0.03;
+    fn driver_preserves_settlement_currency() {
         let pricer = Hw1fMcPricer {
-            model: test_model(0.05, 1e-12, r0),
+            model: test_model(0.05, 0.01, 0.7408182206817179),
             terminal_time: 1.0,
             sampling_times: Vec::new(),
             event_times: vec![1.0],
-            config: Hw1fMcConfig {
-                num_paths: 8,
-                ..Default::default()
-            },
+            config: Hw1fMcConfig::default(),
             currency: Currency::USD,
         };
         let est = pricer
-            .price(PathwiseZcbPayoff::default, None)
-            .expect("ok")
+            .price(recorder, None)
+            .expect("valid settlement")
             .estimate;
-        assert!(
-            (est.mean.amount() - (-r0).exp()).abs() < 1e-10,
-            "pathwise ZCB {} should equal e^(-r0) = {}",
-            est.mean.amount(),
-            (-r0).exp()
-        );
-    }
-
-    #[test]
-    fn direct_hw_capture_keeps_origin_sampling_knots_and_estimate() {
-        use crate::capture::PathRequest;
-        let pricer = Hw1fMcPricer {
-            model: test_model(0.05, 0.01, 0.03),
-            terminal_time: 1.0,
-            sampling_times: vec![0.25, 0.5],
-            event_times: vec![1.0],
-            config: Hw1fMcConfig {
-                num_paths: 8,
-                antithetic: true,
-                ..Default::default()
-            },
-            currency: Currency::USD,
-        };
-        let plain = pricer.price(PathwiseZcbPayoff::default, None).unwrap();
-        let observed = pricer
-            .price(PathwiseZcbPayoff::default, Some(PathRequest::sample(5, 7)))
-            .unwrap();
-        observed.validate().unwrap();
-        assert_eq!(plain.estimate.mean, observed.estimate.mean);
-        assert_eq!(plain.estimate.stderr, observed.estimate.stderr);
-        let dataset = observed.capture.unwrap().paths.unwrap();
-        assert_eq!(dataset.paths.len(), 5);
-        for path in dataset.paths {
-            assert_eq!(path.times, vec![0.0, 0.25, 0.5, 1.0]);
-            assert_eq!(path.states[1], 1.0);
-            assert!((path.pv - 1.0 / path.states[7]).abs() < 1e-12);
-        }
-    }
-
-    #[test]
-    fn trivial_payoff_equals_one() {
-        let pricer = Hw1fMcPricer {
-            model: test_model(0.05, 0.01, 0.03),
-            terminal_time: 1.0,
-            sampling_times: Vec::new(),
-            event_times: vec![1.0],
-            config: Hw1fMcConfig {
-                num_paths: 100,
-                ..Default::default()
-            },
-            currency: Currency::USD,
-        };
-        let est = pricer.price(ZcbPayoff::default, None).expect("ok").estimate;
-        assert!((est.mean.amount() - 1.0).abs() < 1e-12);
+        assert_eq!(est.mean, Money::from((1_i64, Currency::USD)));
         let error = pricer
             .price(
-                || ZcbPayoff {
-                    settlement: Some(Currency::EUR),
-                    ..Default::default()
+                || EventRecorder {
+                    settlement: Money::from((1_i64, Currency::EUR)),
+                    ..recorder()
                 },
                 None,
             )
@@ -1003,7 +883,7 @@ mod tests {
     #[test]
     fn tied_payoff_records_fire_in_order_at_origin_and_terminal() {
         let (grid, indices) = build_event_aligned_grid(&[0.0, 0.0, 1.0, 1.0], 1.0, &[0.5]).unwrap();
-        let model = test_model(0.05, 0.01, 0.03);
+        let model = test_model(0.05, 0.01, 0.7408182206817179);
         let driver = Hw1fPaths {
             model: &model,
             grid: &grid,
@@ -1016,7 +896,7 @@ mod tests {
         };
         driver
             .simulate(
-                RateTracePayoff::default,
+                recorder,
                 0..driver.config.num_paths,
                 None,
                 |_, event, trace, _, _, _| {
@@ -1024,13 +904,24 @@ mod tests {
                     assert_eq!(trace.observations[event].step, indices[event]);
                     Ok(false)
                 },
-                |_, trace| {
+                |path, trace| {
                     let seen = &trace.observations;
                     assert_eq!(seen.len(), 4);
-                    assert_eq!(seen[0].bank_bits, 1.0_f64.to_bits());
-                    assert_eq!(seen[0].rate_bits, model.get_initial_rate()?.to_bits());
-                    assert_eq!(seen[0], seen[1]);
-                    assert_eq!(seen[2], seen[3]);
+                    // Same independent joint-law construction as the trace panel.
+                    let [rate, bank] = [
+                        [0.019947255135015864, 1.026948958664756],
+                        [0.0324830942902951, 1.0333346002654613],
+                    ][path];
+                    for event in &seen[..2] {
+                        assert_eq!(event.get_key(StateKey::BankAccount), Some(1.0));
+                        assert!((event.get_key(StateKey::ShortRate).unwrap() - 0.03).abs() < 2e-12);
+                    }
+                    for event in &seen[2..] {
+                        assert!(
+                            (event.get_key(StateKey::BankAccount).unwrap() - bank).abs() < 2e-12
+                        );
+                        assert!((event.get_key(StateKey::ShortRate).unwrap() - rate).abs() < 2e-12);
+                    }
                     Ok(0.0)
                 },
             )
@@ -1050,45 +941,5 @@ mod tests {
     #[test]
     fn non_monotone_events_error() {
         assert!(build_event_aligned_grid(&[1.0, 0.5], 1.0, &[]).is_err());
-    }
-
-    /// Antithetic pairs must be aggregated as one sample each. For a payoff
-    /// monotone in the shocks (a pathwise-discounted ZCB), antithetic
-    /// variates reduce variance, so the pair-averaged stderr must come in at
-    /// or below the plain i.i.d. stderr at the same effective path count.
-    #[test]
-    fn antithetic_pair_stderr_below_iid() {
-        let r0 = 0.03;
-        // Equal simulation budget: 2,000 antithetic estimators (4,000
-        // simulated paths) against 4,000 i.i.d. estimators.
-        let make = |num_paths: usize, antithetic: bool| Hw1fMcPricer {
-            model: test_model(0.05, 0.01, r0),
-            terminal_time: 1.0,
-            sampling_times: Vec::new(),
-            event_times: vec![1.0],
-            config: Hw1fMcConfig {
-                num_paths,
-                antithetic,
-                ..Default::default()
-            },
-            currency: Currency::USD,
-        };
-        let anti = make(2_000, true)
-            .price(PathwiseZcbPayoff::default, None)
-            .expect("ok")
-            .estimate;
-        let iid = make(4_000, false)
-            .price(PathwiseZcbPayoff::default, None)
-            .expect("ok")
-            .estimate;
-        assert_eq!(anti.num_paths, 2_000);
-        assert_eq!(anti.num_simulated_paths, 4_000);
-        assert!(
-            anti.stderr.expect("sampled HW1F estimate")
-                <= iid.stderr.expect("sampled HW1F estimate"),
-            "antithetic pair stderr {} should not exceed i.i.d. stderr {}",
-            anti.stderr.expect("sampled HW1F estimate"),
-            iid.stderr.expect("sampled HW1F estimate")
-        );
     }
 }

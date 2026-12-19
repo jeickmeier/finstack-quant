@@ -9,7 +9,10 @@ use crate::{
 };
 use finstack_quant_core::{
     Error, Result,
-    math::{stats::LeastSquares, summation::neumaier_sum},
+    math::{
+        stats::{DesignOptions, LeastSquares, PreparedDesign},
+        summation::neumaier_sum,
+    },
 };
 use nalgebra::DMatrix;
 use schemars::JsonSchema;
@@ -327,6 +330,7 @@ pub fn vecm(spec: &VecmSpec) -> Result<VecmFit> {
     for t in p..n + p {
         append(&mut design, t, &path)?;
     }
+    let prepared = PreparedDesign::new(&design, n, cols, None, DesignOptions::core_ols(constant))?;
     let mut residuals = vec![0.; n * k];
     let mut intercept = vec![0.; k];
     let mut slopes = vec![0.; k];
@@ -335,7 +339,7 @@ pub fn vecm(spec: &VecmSpec) -> Result<VecmFit> {
         let y: Vec<f64> = (p..n + p)
             .map(|t| path[t * k + j] - path[(t - 1) * k + j])
             .collect();
-        let fit = LeastSquares::fit(&design, cols, &y, constant, None)?;
+        let fit = prepared.solve(&y)?;
         for (row, e) in residuals.chunks_exact_mut(k).zip(fit.residuals()) {
             row[j] = *e;
         }
@@ -348,15 +352,20 @@ pub fn vecm(spec: &VecmSpec) -> Result<VecmFit> {
         }
         equations.push(b[usize::from(constant)..usize::from(constant) + width].to_vec());
     }
-    let mut covariance = vec![0.; k * k];
-    for i in 0..k {
-        for j in 0..=i {
-            let value =
-                neumaier_sum(residuals.chunks_exact(k).map(|row| row[i] * row[j]))? / n as f64;
-            covariance[i * k + j] = value;
-            covariance[j * k + i] = value;
+    let mut residual_scales = vec![0.0_f64; k];
+    for (j, scale) in residual_scales.iter_mut().enumerate() {
+        *scale = residuals
+            .chunks_exact(k)
+            .map(|row| row[j].abs())
+            .fold(0.0, f64::max);
+        if *scale == 0.0 {
+            return Err(Error::Validation(
+                "VECM residual covariance must be positive definite".into(),
+            ));
         }
     }
+    let covariance =
+        crate::series::var::scaled_innovation_covariance(&residuals, k, &residual_scales)?;
     if DMatrix::from_row_slice(k, k, &covariance)
         .cholesky()
         .is_none()
@@ -470,8 +479,8 @@ mod tests {
     use super::*;
 
     // Inputs and independently computed values from tests/golden/correction.R.
-    // The two rank estimators use different basis scalings. Compare the
-    // loading times beta rather than arbitrary signs or normalization.
+    // Reference vectors and loadings are in the native normalization,
+    // largest absolute vector entry equal to positive one.
     fn close(actual: f64, expected: f64) {
         assert!(
             (actual - expected).abs() <= 1e-10 * expected.abs().max(1.),
@@ -512,7 +521,7 @@ mod tests {
         let baseline = trend.forecasts.unwrap();
         let revised = changed.forecasts.unwrap();
         close(baseline[0], revised[0]);
-        close(revised[1] - baseline[1], 5. * trend.impact);
+        close(revised[1], 836.5754228229375);
         Ok(())
     }
 
@@ -523,10 +532,8 @@ mod tests {
         let fit = vecm(&vecm_example())?;
         assert_eq!(fit.relation.trace_rank, 1);
         assert_eq!(fit.residuals.len(), 92);
-        let beta = &fit.relation.vectors[0];
-        close(beta[1] / beta[0], -1.957562088212877);
-        close(fit.adjustment[0] * beta[0], -1.9508493516599612);
-        close(fit.adjustment[1] * beta[0], -0.5743555171011532);
+        check_slice(&fit.relation.vectors[0], &[-0.5108394804033773, 1.]);
+        check_slice(&fit.adjustment, &[3.8189087306241483, 1.1243365854331018]);
         check_slice(&fit.intercept, &[91.912_883_542_864_2, 28.866853062758455]);
         check_slice(
             &fit.short_run,
@@ -588,20 +595,23 @@ mod tests {
     fn measurement_units_and_large_origins_leave_transitory_roots_unchanged() -> Result<()> {
         let mut spec = vecm_example();
         let fit = vecm(&spec)?;
-        for row in spec.levels.chunks_exact_mut(2) {
+        for row in spec.levels.as_chunks_mut::<2>().0 {
             row[0] += 1e14;
             row[1] /= 8192.;
         }
         let transformed = vecm(&spec)?;
-        close(fit.transitory_radius, transformed.transitory_radius);
-        for (a, b) in fit
-            .forecasts
-            .unwrap()
-            .chunks_exact(2)
-            .zip(transformed.forecasts.unwrap().chunks_exact(2))
-        {
-            assert!((a[0] - (b[0] - 1e14)).abs() <= 0.016);
-            close(a[1], b[1] * 8192.);
+        close(fit.transitory_radius, 0.5320271701469208);
+        close(transformed.transitory_radius, 0.5320271701469208);
+        let projected = transformed.forecasts.unwrap();
+        assert_eq!(projected.len(), 6);
+        // One ULP at the translated origin is 0.015625.
+        for (row, [issuer, index]) in projected.as_chunks::<2>().0.iter().zip([
+            [100000000000822.34, 0.04875411206558075],
+            [100000000000839.6, 0.04969229150627196],
+            [100000000000853.1, 0.05048067810774583],
+        ]) {
+            assert!((row[0] - issuer).abs() <= 0.016);
+            assert!((row[1] - index).abs() <= 6e-12);
         }
         Ok(())
     }

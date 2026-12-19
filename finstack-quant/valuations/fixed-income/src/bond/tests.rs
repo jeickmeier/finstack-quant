@@ -810,7 +810,17 @@ fn build_test_bond(overrides: InstrumentPricingOverrides) -> Bond {
 fn flat_discount_market(rate: f64) -> finstack_quant_core::market_data::context::MarketContext {
     use finstack_quant_core::market_data::term_structures::DiscountCurve;
     let tenors = [0.0_f64, 0.5, 1.0, 2.0, 3.0, 5.0, 7.0, 10.0];
-    let knots: Vec<(f64, f64)> = tenors.iter().map(|&t| (t, (-rate * t).exp())).collect();
+    let knots: Vec<(f64, f64)> = tenors
+        .iter()
+        .map(|&t| {
+            (
+                t,
+                finstack_quant_core::math::Compounding::Continuous
+                    .df_from_rate(rate, t)
+                    .expect("continuous zero rate"),
+            )
+        })
+        .collect();
     let curve = DiscountCurve::builder("USD-OIS")
         .base_date(date!(2025 - 01 - 01))
         .knots(knots)
@@ -864,7 +874,9 @@ fn quoted_dirty_value_is_carried_back_to_as_of() {
         .expect("settlement df");
 
     let pv = bond.value(&market, as_of).expect("value");
-    assert!((pv.amount() - dirty_at_quote * settlement_df).abs() < 1e-8);
+    assert_eq!(quote_date, date!(2025 - 01 - 03));
+    assert!((settlement_df - 0.9998356299485935).abs() < 1e-14);
+    assert!((pv.amount() - 987491.9792086497).abs() < 1e-8);
 }
 
 #[test]
@@ -1015,12 +1027,15 @@ fn bond_value_applies_scenario_price_shock_exactly_once() {
         ScenarioPricingOverrides::default().with_scenario_price_shock_decimal(-0.10);
     let shocked = shocked_bond.value(&market, as_of).expect("shocked");
 
-    let expected = baseline.amount() * 0.9;
+    // ACT/365F semiannual coupons discounted at 4% continuous, with
+    // weekend payment rolls. The second quote includes a single 10% shock.
     assert!(
-        (shocked.amount() - expected).abs() < 1e-6,
-        "shocked ({}) should equal 0.9 * baseline ({})",
-        shocked.amount(),
-        expected,
+        (baseline.amount() - 1043067.2435264932).abs() < 1e-6,
+        "{baseline:?}"
+    );
+    assert!(
+        (shocked.amount() - 938760.5191738438).abs() < 1e-6,
+        "{shocked:?}"
     );
 }
 

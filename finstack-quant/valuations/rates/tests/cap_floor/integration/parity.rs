@@ -16,26 +16,29 @@ use rust_decimal::Decimal;
 use time::macros::date;
 
 fn build_flat_forward_curve(rate: f64, base_date: Date, curve_id: &str) -> ForwardCurve {
-    // Convert quarterly simple rate to equivalent continuous zero rate so
-    // quarterly caplets/floorlets at `strike == rate` are genuinely ATM.
-    let cont = 4.0 * (1.0 + rate * 0.25).ln();
-    ForwardCurve::flat(curve_id, base_date, cont, DayCount::Act360).unwrap()
+    ForwardCurve::from_zero_rates(
+        curve_id,
+        base_date,
+        &[(1.0, rate)],
+        finstack_quant_core::math::Compounding::QUARTERLY,
+        DayCount::Act360,
+        finstack_quant_core::math::interp::InterpStyle::LogLinear,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+    )
+    .unwrap()
 }
 
 fn build_flat_discount_curve(rate: f64, base_date: Date, curve_id: &str) -> DiscountCurve {
-    DiscountCurve::builder(curve_id)
-        .base_date(base_date)
-        .day_count(DayCount::Act360)
-        .knots([
-            (0.0, 1.0),
-            (1.0, (-rate).exp()),
-            (5.0, (-rate * 5.0).exp()),
-            (10.0, (-rate * 10.0).exp()),
-        ])
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .unwrap()
+    DiscountCurve::from_zero_rates(
+        curve_id,
+        base_date,
+        &[(1.0, rate), (5.0, rate), (10.0, rate)],
+        finstack_quant_core::math::Compounding::Continuous,
+        DayCount::Act360,
+        finstack_quant_core::math::interp::InterpStyle::MonotoneConvex,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+    )
+    .unwrap()
 }
 
 fn build_flat_vol_surface(vol: f64, _base_date: Date, vol_surface_id: &str) -> VolSurface {
@@ -135,17 +138,11 @@ fn test_cap_floor_parity_atm() {
     let cap_pv = cap.value(&market, as_of).unwrap().amount();
     let floor_pv = floor.value(&market, as_of).unwrap().amount();
 
-    // At ATM, cap and floor should have similar values (Cap - Floor ≈ 0)
-    let diff = (cap_pv - floor_pv).abs();
-    let avg = (cap_pv + floor_pv) / 2.0;
-    let relative_diff = diff / avg;
-
-    assert!(
-        relative_diff < 0.05,
-        "ATM cap-floor parity: diff={}, relative={}",
-        diff,
-        relative_diff
-    );
+    // QuantLib Black optionlets with US Modified Following resets
+    // and payments. Quarterly-compounded projection and continuous
+    // discount on ACT/360, ACT/365F option expiry.
+    assert!((cap_pv - 36_748.128_023_176_774).abs() < 0.01);
+    assert!((floor_pv - 36_727.386_381_084_885).abs() < 0.01);
 }
 
 #[test]
@@ -225,7 +222,10 @@ fn test_parity_with_different_vols() {
     let floor = create_floor(as_of, end, strike);
 
     // Test with low and high vol
-    for vol in [0.10, 0.50] {
+    for (vol, expected_cap, expected_floor) in [
+        (0.10, 12_372.432_596_459_434, 12_351.690_954_367_537),
+        (0.50, 60_113.532_174_461_96, 60_092.790_532_370_076),
+    ] {
         let vol_surface = build_flat_vol_surface(vol, as_of, "USD_CAP_VOL");
         let disc_curve_vol = build_flat_discount_curve(0.05, as_of, "USD_OIS");
         let fwd_curve_vol = build_flat_forward_curve(0.05, as_of, "USD_LIBOR_3M");
@@ -240,15 +240,10 @@ fn test_parity_with_different_vols() {
         let cap_pv = cap.value(&market, as_of).unwrap().amount();
         let floor_pv = floor.value(&market, as_of).unwrap().amount();
 
-        let diff = (cap_pv - floor_pv).abs();
-        let avg = (cap_pv + floor_pv) / 2.0;
-        let relative_diff = diff / avg;
-
+        assert!((cap_pv - expected_cap).abs() < 0.01, "vol {vol}: {cap_pv}");
         assert!(
-            relative_diff < 0.10,
-            "Parity should hold at vol={}: relative diff={}",
-            vol,
-            relative_diff
+            (floor_pv - expected_floor).abs() < 0.01,
+            "vol {vol}: {floor_pv}"
         );
     }
 }
@@ -328,15 +323,7 @@ fn test_caplet_floorlet_parity() {
     let caplet_pv = caplet.value(&market, as_of).unwrap().amount();
     let floorlet_pv = floorlet.value(&market, as_of).unwrap().amount();
 
-    // ATM caplet and floorlet should have similar values
-    let diff = (caplet_pv - floorlet_pv).abs();
-    let avg = (caplet_pv + floorlet_pv) / 2.0;
-    let relative_diff = if avg > 0.0 { diff / avg } else { 0.0 };
-
-    assert!(
-        relative_diff < 0.05,
-        "ATM caplet-floorlet parity: diff={}, relative={}",
-        diff,
-        relative_diff
-    );
+    // QuantLib BlackCalculator, single April-to-July coupon, USD.
+    assert!((caplet_pv - 736.202_217_499_940_6).abs() < 0.01);
+    assert!((floorlet_pv - 735.349_929_568_924_7).abs() < 0.01);
 }

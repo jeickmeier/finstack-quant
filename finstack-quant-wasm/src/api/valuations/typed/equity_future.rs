@@ -17,7 +17,9 @@ instrument_class!(
     /// console.log(future.terms.contracts);
     /// future.free();
     /// ```
-    JsEquityFuture, "EquityFuture", EquityFuture
+    JsEquityFuture,
+    "EquityFuture",
+    EquityFuture
 );
 instrument_surface!(
     JsEquityFuture,
@@ -82,7 +84,11 @@ builder_class!(
     /// updated.free();
     /// initial.free();
     /// ```
-    JsEquityFutureBuilder, "EquityFutureBuilder", EquityFutureBuilder, JsEquityFuture, |b| b.build()
+    JsEquityFutureBuilder,
+    "EquityFutureBuilder",
+    EquityFutureBuilder,
+    JsEquityFuture,
+    |b| b.build()
 );
 
 to_builder_method!(

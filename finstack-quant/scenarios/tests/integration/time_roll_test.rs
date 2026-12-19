@@ -55,7 +55,7 @@ fn test_time_roll_1_day() {
     assert_eq!(report.operations_applied, 1);
 
     // Verify date advanced by 1 day
-    let expected_date = base_date + time::Duration::days(1);
+    let expected_date = time::macros::date!(2025 - 01 - 02);
     assert_eq!(ctx.as_of, expected_date);
     assert_ne!(ctx.as_of, original_date);
 }
@@ -153,7 +153,7 @@ fn test_time_roll_1_month() {
     // Verify date advanced using calendar-aware month addition. 2025-01-01 + 1M
     // is Saturday 2025-02-01, so BusinessDays (ModifiedFollowing) carries the
     // target to Monday 2025-02-03 (33 calendar days).
-    let expected_date = base_date + time::Duration::days(33);
+    let expected_date = time::macros::date!(2025 - 02 - 03);
     assert_eq!(ctx.as_of, expected_date);
 }
 
@@ -196,7 +196,7 @@ fn test_time_roll_1_year() {
     assert_eq!(report.operations_applied, 1);
 
     // Verify date advanced by 365 days
-    let expected_date = base_date + time::Duration::days(365);
+    let expected_date = time::macros::date!(2026 - 01 - 01);
     assert_eq!(ctx.as_of, expected_date);
 }
 
@@ -236,7 +236,7 @@ fn test_time_roll_with_bond_carry() {
                     .expect("valid money fixture"),
             )
             .issue_date(base_date)
-            .maturity(base_date + time::Duration::days(730))
+            .maturity(time::macros::date!(2027 - 01 - 01))
             .cashflow_spec(
                 CashflowSpec::fixed(
                     0.05,
@@ -258,7 +258,7 @@ fn test_time_roll_with_bond_carry() {
 
     // 2025-01-01 + 1M is Saturday 2025-02-01; BusinessDays carries the target
     // to Monday 2025-02-03 (33 calendar days).
-    let expected_date = base_date + time::Duration::days(33);
+    let expected_date = time::macros::date!(2025 - 02 - 03);
     use finstack_quant_valuations::metrics::MetricId;
 
     let pv_base = {
@@ -311,23 +311,18 @@ fn test_time_roll_with_bond_carry() {
             finstack_quant_valuations::instruments::PricingOptions::default(),
         )
         .expect("metrics at rolled as_of");
-    assert!(
-        rolled.value.amount().is_finite(),
-        "rolled PV should be finite at rolled as_of"
-    );
-    assert_ne!(
-        rolled.value.amount(),
-        pv_base,
-        "pricing at roll_report.new_date must differ from base_date PV"
-    );
-    let theta = *rolled
-        .measures
-        .get("theta")
-        .expect("theta at rolled horizon");
-    assert!(
-        theta.is_finite(),
-        "theta should be computed at rolled as_of"
-    );
+    // Independent discounted 5 and 105 USD cash flows at 1y and 2y under
+    // Hagan-West (cubic log discounts here), conditioned on calendar day 33.
+    // No intervening cash. Tolerance covers floating-point discounting.
+    assert!((pv_base - 105.68995841315838).abs() < 1e-10);
+    assert!((rolled.value.amount() - 105.88215057954622).abs() < 1e-10);
+    assert!((rolled.measures["theta"] - 0.005829996716286701).abs() < 1e-10);
+    let roll = report.time_roll.expect("roll details");
+    assert!(roll.failed_instruments.is_empty());
+    assert_eq!(roll.instrument_carry.len(), 1);
+    assert_eq!(roll.instrument_carry[0].0, "BOND1");
+    assert!((roll.instrument_carry[0].1.amount() - 0.19219216638784076).abs() < 1e-10);
+    assert!((roll.total_carry[&Currency::USD].amount() - 0.19219216638784076).abs() < 1e-10);
 }
 
 /// Horizon return over a forward-start deposit's opening draw.
@@ -379,8 +374,7 @@ fn horizon_return_counts_forward_start_deposit_draw_as_period_cash() {
     let result = compute_horizon_return(&instrument, &market, as_of, &scenario, None, None, None)
         .expect("horizon return");
 
-    let df = |days: f64| 0.96_f64.powf(days / 365.0);
-    let expected = 101_137.5 * df(86.0) - 100_000.0 - (101_137.5 * df(93.0) - 100_000.0 * df(2.0));
+    let expected = 56.02496502593567;
     let total = result.attribution.total_pnl.amount();
     assert!(
         (total - expected).abs() < 1e-6,

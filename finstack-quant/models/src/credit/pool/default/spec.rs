@@ -306,14 +306,20 @@ mod tests {
 
     #[test]
     fn annual_intensity_round_trips_above_one_and_rejects_invalid_inputs() {
-        for hazard in [0.0_f64, 1e-18, 2.0, 12.0] {
+        // Independent one-month continuous-intensity survival complements.
+        for (hazard, expected) in [
+            (0.0, 0.0),
+            (1e-18, 8.333333333333334e-20),
+            (2.0, 0.15351827510938593),
+            (12.0, 0.6321205588285577),
+        ] {
             let spec = StochasticDefaultSpec::intensity_process(hazard, 0.0, 0.0, 0.0)
                 .expect("valid intensity");
             let wire = serde_json::to_value(&spec).expect("serialize");
             assert_eq!(wire["base_hazard"], hazard);
             let restored: StochasticDefaultSpec = serde_json::from_value(wire).expect("restore");
             let model = restored.build().expect("build").expect("intensity model");
-            let expected = -(-hazard / 12.0).exp_m1();
+
             assert_eq!(model.conditional_mdr(0, &[0.0]).unwrap(), expected);
             assert_eq!(model.expected_mdr(0).expect("mean"), expected);
         }

@@ -3,6 +3,8 @@
 Quote ingestion, market construction, calibration execution, explicit model
 fitting, and cached quote-space recalibration for `finstack-quant`.
 
+Shared calculation ownership is indexed in [`ARCHITECTURE.md`](../../ARCHITECTURE.md#calculation-index).
+
 The dependency direction is one-way:
 
 ```text

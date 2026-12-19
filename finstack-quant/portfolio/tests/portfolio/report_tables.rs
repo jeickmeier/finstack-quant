@@ -27,7 +27,8 @@ use finstack_quant_portfolio::Portfolio;
 use finstack_quant_portfolio::allocation::{WeightAllocationSpec, allocate_weights};
 use finstack_quant_portfolio::book::Book;
 use finstack_quant_portfolio::brinson::{
-    BrinsonPeriodResult, SectorEffect, SectorPeriod, brinson_fachler, carino_link,
+    BrinsonPeriodConfig, BrinsonPeriodResult, SectorEffect, SectorPeriod, brinson_fachler,
+    carino_link,
 };
 use finstack_quant_portfolio::cashflows::{
     CashflowAggregationOptions, CashflowExtractionIssue, aggregate_full_cashflows,
@@ -44,7 +45,7 @@ use finstack_quant_portfolio::fi_attribution::{
     campisi_attribution, campisi_carino_link,
 };
 use finstack_quant_portfolio::grid_attribution::{
-    GridPosition, grid_attribution, grid_carino_link,
+    GridAttributionConfig, GridPosition, grid_attribution, grid_carino_link,
 };
 use finstack_quant_portfolio::margin::{NettingSetMargin, PortfolioMarginResult};
 use finstack_quant_portfolio::materialization::{MaterializationPhases, MaterializationReport};
@@ -891,7 +892,7 @@ fn factor_what_if_and_stress_tables_follow_report_order() {
         [what_if.delta[0].absolute_change]
     );
     assert_eq!(
-        float(&table, "relative_change"),
+        opt_float(&table, "relative_change"),
         [what_if.delta[0].relative_change]
     );
     assert!(what_if.delta[0].absolute_change > 0.0, "upsizing adds risk");
@@ -1077,21 +1078,40 @@ fn credit_vol_tables_export_levels_and_optional_positions() {
 
 const BRINSON_COLUMNS: [&str; 5] = ["sector", "allocation", "selection", "interaction", "total"];
 
+fn brinson_basis() -> FiReportingBasis {
+    FiReportingBasis {
+        portfolio_series_id: "PORT".to_owned(),
+        benchmark_series_id: "BENCH".to_owned(),
+        return_policy: "total_return".to_owned(),
+        valuation: "eod".to_owned(),
+        fx: "USD".to_owned(),
+        fees: "gross".to_owned(),
+    }
+}
+
 fn brinson_period(tilt: f64) -> Vec<SectorPeriod> {
     vec![
         SectorPeriod {
             sector: "GOVT".to_owned(),
-            portfolio_weight: 0.4,
-            benchmark_weight: 0.5,
-            portfolio_return: 0.010 + tilt,
-            benchmark_return: 0.008,
+            portfolio_weight: finstack_quant_core::wire::DecimalWire(rust_decimal::Decimal::new(
+                4, 1,
+            )),
+            benchmark_weight: finstack_quant_core::wire::DecimalWire(rust_decimal::Decimal::new(
+                5, 1,
+            )),
+            portfolio_return: Some(0.010 + tilt),
+            benchmark_return: Some(0.008),
         },
         SectorPeriod {
             sector: "CORP".to_owned(),
-            portfolio_weight: 0.6,
-            benchmark_weight: 0.5,
-            portfolio_return: 0.020,
-            benchmark_return: 0.015 + tilt,
+            portfolio_weight: finstack_quant_core::wire::DecimalWire(rust_decimal::Decimal::new(
+                6, 1,
+            )),
+            benchmark_weight: finstack_quant_core::wire::DecimalWire(rust_decimal::Decimal::new(
+                5, 1,
+            )),
+            portfolio_return: Some(0.020),
+            benchmark_return: Some(0.015 + tilt),
         },
     ]
 }
@@ -1122,8 +1142,20 @@ fn assert_sector_table(table: &TableEnvelope, rows: &[SectorEffect]) {
 
 #[test]
 fn brinson_tables_export_period_and_linked_sector_effects() {
-    let first = brinson_fachler(&brinson_period(0.0)).expect("period 1");
-    let second = brinson_fachler(&brinson_period(0.002)).expect("period 2");
+    let c1 = BrinsonPeriodConfig {
+        start: date!(2025 - 01 - 01),
+        end: date!(2025 - 04 - 01),
+        currency: Currency::USD,
+        basis: brinson_basis(),
+    };
+    let c2 = BrinsonPeriodConfig {
+        start: date!(2025 - 04 - 01),
+        end: date!(2025 - 07 - 01),
+        currency: Currency::USD,
+        basis: brinson_basis(),
+    };
+    let first = brinson_fachler(&brinson_period(0.0), &c1).expect("period 1");
+    let second = brinson_fachler(&brinson_period(0.002), &c2).expect("period 2");
     let table = first.to_table().expect("period table");
     assert_sector_table(&table, &first.sectors);
     assert_eq!(text(&table, "sector"), ["GOVT", "CORP"]);
@@ -1360,23 +1392,36 @@ fn campisi_tables_export_period_and_linked_sector_effects() {
 
 #[test]
 fn grid_tables_export_cells_sectors_and_linked_totals() {
-    let position = |cell: &str, sector: &str, weight, total_return| GridPosition {
+    let position = |cell: &str, sector: &str, w_tenths: i64, total_return| GridPosition {
         cell: cell.to_owned(),
         sector: sector.to_owned(),
-        weight,
+        weight: finstack_quant_core::wire::DecimalWire(rust_decimal::Decimal::new(w_tenths, 1)),
         total_return,
     };
     let portfolio = vec![
-        position("0-3", "GOVT", 0.3, 0.012),
-        position("0-3", "CORP", 0.2, 0.020),
-        position("3-7", "CORP", 0.5, 0.025),
+        position("0-3", "GOVT", 3, 0.012),
+        position("0-3", "CORP", 2, 0.020),
+        position("3-7", "CORP", 5, 0.025),
     ];
     let benchmark = vec![
-        position("0-3", "GOVT", 0.4, 0.010),
-        position("3-7", "GOVT", 0.3, 0.015),
-        position("3-7", "CORP", 0.3, 0.022),
+        position("0-3", "GOVT", 4, 0.010),
+        position("3-7", "GOVT", 3, 0.015),
+        position("3-7", "CORP", 3, 0.022),
     ];
-    let result = grid_attribution(&portfolio, &benchmark).expect("grid");
+    let c1 = GridAttributionConfig {
+        start: date!(2025 - 01 - 01),
+        end: date!(2025 - 04 - 01),
+        currency: Currency::USD,
+        basis: brinson_basis(),
+    };
+    let c2 = GridAttributionConfig {
+        start: date!(2025 - 04 - 01),
+        end: date!(2025 - 07 - 01),
+        currency: Currency::USD,
+        basis: brinson_basis(),
+    };
+    let result = grid_attribution(&portfolio, &benchmark, &c1).expect("grid");
+    let result2 = grid_attribution(&portfolio, &benchmark, &c2).expect("grid 2");
 
     let cells = result.to_table().expect("cell table");
     assert_shape(
@@ -1422,13 +1467,14 @@ fn grid_tables_export_cells_sectors_and_linked_totals() {
         finite(result.sector_effects.iter().map(|r| r.selection_effect))
     );
 
-    let linked = grid_carino_link(&[result.clone(), result]).expect("linked");
+    let linked = grid_carino_link(&[result, result2]).expect("linked");
     let table = linked.to_table().expect("linked table");
     assert_shape(
         &table,
         &[
             "portfolio_return_compounded",
             "benchmark_return_compounded",
+            "active_return_compounded",
             "linked_curve",
             "linked_sector",
             "linked_selection",
@@ -1521,38 +1567,56 @@ fn excess_return_tables_export_cells_and_positions() {
 
 #[test]
 fn linked_return_table_reports_one_summary_row() {
-    let linked = twrr_linked(&[0.01, 0.02, -0.005], 2.0).expect("linked");
+    let long_grid = [
+        date!(2023 - 01 - 01),
+        date!(2023 - 09 - 01),
+        date!(2024 - 05 - 01),
+        date!(2025 - 01 - 01),
+    ];
+    let linked = twrr_linked(&[0.01, 0.02, -0.005], &long_grid).expect("linked");
     let table = linked.to_table().expect("linked table");
     assert_shape(
         &table,
-        &["cumulative", "annualised", "is_annualised", "num_periods"],
+        &[
+            "start",
+            "end",
+            "cumulative",
+            "annualised",
+            "is_annualised",
+            "terminal_loss",
+            "num_periods",
+        ],
         1,
     );
     let expected = 1.01 * 1.02 * 0.995 - 1.0;
     assert!((opt_float(&table, "cumulative")[0].expect("cumulative") - expected).abs() < 1e-12);
-    assert_eq!(opt_float(&table, "annualised"), [Some(linked.annualised)]);
+    assert_eq!(opt_float(&table, "annualised"), [linked.annualised]);
     assert_eq!(opt_bool(&table, "is_annualised"), [Some(true)]);
+    assert_eq!(opt_bool(&table, "terminal_loss"), [Some(false)]);
     assert_eq!(opt_int(&table, "num_periods"), [Some(3)]);
 
-    let short = twrr_linked(&[0.01], 0.5).expect("short horizon");
+    let short =
+        twrr_linked(&[0.01], &[date!(2023 - 03 - 01), date!(2024 - 02 - 29)]).expect("short");
     let table = short.to_table().expect("short table");
     assert_eq!(opt_bool(&table, "is_annualised"), [Some(false)]);
-    assert_eq!(
-        opt_float(&table, "annualised"),
-        opt_float(&table, "cumulative")
-    );
+    assert_eq!(opt_float(&table, "annualised"), [None]);
 }
 
 #[test]
 fn weight_allocation_table_exports_strategy_rows() {
     let spec: WeightAllocationSpec = serde_json::from_value(json!({
         "scheme": "inverse_volatility",
-        "total_capital": 1000.0,
+        "total_capital": "1000",
+        "capital_decimal_places": 2,
         "strategies": [
             {"id": "low_vol", "returns": [0.01, 0.02, 0.01, 0.02]},
             {"id": "high_vol", "returns": [0.05, -0.05, 0.05, -0.05]}
         ],
-        "money_decimal_places": 2
+        "sample": {
+            "dates": ["2025-01-01", "2025-01-02", "2025-01-03", "2025-01-04", "2025-01-05"],
+            "return_basis": "daily_simple_total_return",
+            "currency": "USD"
+        }
     }))
     .expect("spec");
     let result = allocate_weights(&spec).expect("allocation");

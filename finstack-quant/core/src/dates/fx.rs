@@ -124,8 +124,9 @@ fn last_open_day_of_month(date: Date, calendar: &dyn HolidayCalendar) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dates::calendar::{rule::Rule, types::Calendar};
     use crate::dates::{WEEKENDS_ONLY, calendar_by_id_strict, create_date};
-    use time::Month;
+    use time::{Month, macros::date};
 
     fn d(year: i32, month: Month, day: u8) -> Date {
         create_date(year, month, day).expect("valid date")
@@ -133,19 +134,6 @@ mod tests {
 
     fn tenor(text: &str) -> Tenor {
         text.parse().expect("valid tenor")
-    }
-
-    /// Weekends plus explicitly listed closed dates.
-    struct Closures(Vec<Date>);
-
-    impl HolidayCalendar for Closures {
-        fn is_holiday(&self, date: Date) -> Result<bool> {
-            Ok(self.0.contains(&date))
-        }
-
-        fn is_business_day(&self, date: Date) -> Result<bool> {
-            Ok(WEEKENDS_ONLY.is_business_day(date)? && !self.0.contains(&date))
-        }
     }
 
     #[test]
@@ -256,10 +244,17 @@ mod tests {
 
     #[test]
     fn preserved_eom_finds_the_last_open_target_day() {
-        let calendar = Closures(vec![
-            d(2025, Month::September, 29),
-            d(2025, Month::September, 30),
-        ]);
+        let calendar = Calendar::new(
+            "fx-sept-end",
+            "September month-end closures",
+            false,
+            &[],
+            &[(None, None)],
+            &[
+                (date!(2025 - 09 - 29), false),
+                (date!(2025 - 09 - 30), false),
+            ],
+        );
         let date = fx_forward_date(
             d(2025, Month::August, 29),
             tenor("1M"),
@@ -273,8 +268,19 @@ mod tests {
 
     #[test]
     fn a_wholly_closed_preserved_month_is_an_error() {
-        let september: Vec<Date> = (1..=30).map(|day| d(2025, Month::September, day)).collect();
-        let calendar = Closures(september);
+        const RULES: &[Rule] = &[Rule::Span {
+            start: &Rule::fixed(Month::September, 1),
+            len: 30,
+            offset: 0,
+        }];
+        let calendar = Calendar::new(
+            "fx-sept",
+            "September closure",
+            false,
+            RULES,
+            &[(None, None)],
+            &[],
+        );
         assert!(
             fx_forward_date(
                 d(2025, Month::August, 29),

@@ -13,9 +13,9 @@
       }
     },
     "generated": {
-      "at": "2026-03-12T00:00:00Z",
-      "by": "finstack_quant_core::math::stats implementation",
-      "command": "cargo test --test golden_tests"
+      "at": "2026-12-17T00:00:00Z",
+      "by": "scripts.golden.reference.realized_variance_reference",
+      "command": "uv run --no-sync python -m scripts.golden.reference.realized_variance_reference"
     },
     "status": "certified",
     "schema_version": 1
@@ -48,12 +48,12 @@
       },
       "expected": {
         "annualized_variance": {
-          "value": 1.9234633299312283,
+          "value": 1.923463329931228,
           "tolerance": {
             "type": "abs",
             "value": 1e-10
           },
-          "notes": "Hand-calculated: ln(1.1)=0.0953, ln(1.2)=0.1823, sum_sq=0.0423, factor=0.3607, daily=0.00764, annual=1.924"
+          "notes": "Parkinson (1980), high-low log ranges."
         }
       }
     },
@@ -84,12 +84,12 @@
       },
       "expected": {
         "annualized_variance": {
-          "value": 2.363437356527532,
+          "value": 2.363437356527533,
           "tolerance": {
             "type": "abs",
             "value": 1e-10
           },
-          "notes": "Hand-calculated: Day1 contrib=0.00982, Day2 contrib=0.00893, daily=0.009375, annual=2.362"
+          "notes": "Garman-Klass (1980), high-low and close-open log ratios."
         }
       }
     },
@@ -120,19 +120,19 @@
       },
       "expected": {
         "annualized_variance": {
-          "value": 2.300948566921342,
+          "value": 2.300948566921339,
           "tolerance": {
             "type": "abs",
             "value": 1e-10
           },
-          "notes": "Hand-calculated: Day1: hc*ho+lc*lo=0.009567; Day2: 0.008694; daily=0.009131; annual=2.3009"
+          "notes": "Rogers-Satchell (1991), both high and low contributions."
         }
       }
     },
     {
       "id": "yang_zhang_four_day",
       "case_meta": {
-        "notes": "Four-day data (minimum for stable YZ estimate). Combines overnight, open-close, and Rogers-Satchell components."
+        "notes": "One previous close followed by three OHLC bars. Combines overnight, open-close, and Rogers-Satchell components."
       },
       "inputs": {
         "open": [
@@ -166,7 +166,7 @@
             "type": "abs",
             "value": 1e-10
           },
-          "notes": "Yang-Zhang (2000): k and the RS average use the period count m = n-1 (bar 0 has no previous close); value recomputed 2026-06-11 after fixing the n-bar divisor bias"
+          "notes": "Yang-Zhang (2000), three overnight and three open-close returns with previous close 101. Sample variances use two degrees of freedom."
         }
       }
     }

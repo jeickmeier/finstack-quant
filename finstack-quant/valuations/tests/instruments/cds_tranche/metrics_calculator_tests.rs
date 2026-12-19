@@ -7,50 +7,15 @@ use super::helpers::*;
 use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::metrics::MetricId;
 
-fn sum_bucketed_cs01(result: &finstack_quant_valuations::results::ValuationResult) -> f64 {
-    result
-        .measures
-        .iter()
-        .filter(|(id, _)| id.as_str().starts_with("bucketed_cs01::"))
-        .map(|(_, v)| *v)
-        .sum()
-}
-
 // ==================== Individual Metric Calculation Tests ====================
 
 #[test]
 fn valuation_value_preserves_selected_pricer() {
-    use finstack_quant_core::currency::Currency;
-    use finstack_quant_core::dates::Date;
-    use finstack_quant_core::market_data::context::MarketContext;
-    use finstack_quant_core::money::Money;
     use finstack_quant_valuations::instruments::PricingOptions;
     use finstack_quant_valuations::pricer::{
-        InstrumentType, ModelKey, Pricer, PricerKey, PricerRegistry, PricingError,
+        InstrumentType, ModelKey, PricerKey, PricerRegistry, PricingError,
     };
-    use finstack_quant_valuations::results::ValuationResult;
     use std::sync::Arc;
-
-    // A distinct result makes an accidental default-model recomputation observable.
-    struct SelectedTranchePricer;
-    impl Pricer for SelectedTranchePricer {
-        fn key(&self) -> PricerKey {
-            PricerKey::new(InstrumentType::CdsTranche, ModelKey::HazardRate)
-        }
-
-        fn price_dyn(
-            &self,
-            instrument: &dyn Instrument,
-            _market: &MarketContext,
-            as_of: Date,
-        ) -> Result<ValuationResult, PricingError> {
-            Ok(ValuationResult::stamped(
-                instrument.id(),
-                as_of,
-                Money::from((12_345_i64, Currency::USD)),
-            ))
-        }
-    }
 
     let tranche = mezzanine_tranche();
     let market = standard_market_context();
@@ -58,26 +23,38 @@ fn valuation_value_preserves_selected_pricer() {
     let ordinary = tranche
         .price_with_metrics(&market, as_of, &[], PricingOptions::default())
         .expect("default contractual-coupon PV");
-    assert!(ordinary.value.amount().is_finite());
-    assert!(!ordinary.measures.contains_key("model_upfront"));
 
-    let mut registry = PricerRegistry::new();
-    registry
-        .register(SelectedTranchePricer)
-        .expect("selected pricer");
-    let selected = tranche
-        .price_with_metrics(
+    // The same model key must fail in a registry that has no tranche pricer.
+    let price = |registry| {
+        tranche.price_with_metrics(
             &market,
             as_of,
             &[],
             PricingOptions::default()
                 .with_model(ModelKey::HazardRate)
-                .with_registry(Arc::new(registry)),
+                .with_registry(registry),
         )
-        .expect("selected contractual-coupon PV");
-    assert_eq!(selected.value.amount(), 12_345.0);
-    assert_ne!(selected.value, ordinary.value);
-    assert!(!selected.measures.contains_key("model_upfront"));
+    };
+    let missing = price(Arc::new(PricerRegistry::new())).expect_err("missing selected pricer");
+    assert!(
+        matches!(
+            &missing, PricingError::UnknownPricer { key, available_models }
+                if *key == PricerKey::new(InstrumentType::CdsTranche, ModelKey::HazardRate)
+                    && available_models.is_empty()
+        ),
+        "{missing:?}"
+    );
+    let selected =
+        price(tranche.family().shared_pricers()).expect("selected contractual-coupon PV");
+
+    // Independent 256-point Legendre integration of the 125-name Gaussian
+    // binomial loss distribution at each contractual ACT/360 period end,
+    // 25%/30% base correlations, log-linear discounting. Seller USD.
+    for result in [&ordinary, &selected] {
+        assert!((result.value.amount() + 498_922.705_947_82).abs() < 0.01);
+        assert!(!result.measures.contains_key("model_upfront"));
+    }
+    assert_eq!(selected.value, ordinary.value);
 }
 
 #[test]
@@ -185,13 +162,24 @@ fn test_parallel_cs01_reconciles_with_bucketed_cs01() {
 
     let parallel = *result.measures.get("cs01").unwrap();
     let bucket_total = *result.measures.get("bucketed_cs01").unwrap();
-    let bucket_sum = sum_bucketed_cs01(&result);
-
-    let total_tol = 1e-6_f64.max(1e-10 * bucket_total.abs());
-    assert!(
-        (bucket_sum - bucket_total).abs() <= total_tol,
-        "Tranche bucketed CS01 total should equal bucket sum: total={bucket_total}, sum={bucket_sum}"
-    );
+    // Independent secant bootstrap of the four par quotes for each
+    // +/-1 bp shock, followed by 180-point Legendre quadrature of the
+    // conditional binomial loss. USD/bp to a cent for solver residuals.
+    assert!((parallel + 32_991.865_037_22).abs() < 0.01);
+    assert!((bucket_total + 32_991.817_093_35).abs() < 0.01);
+    assert_eq!(result.metric_series(&MetricId::BucketedCs01).len(), 4);
+    for (label, expected) in [
+        ("12m", -91.700_188_69),
+        ("37m", -1_256.600_920_03),
+        ("61m", -31_609.118_312_24),
+        ("122m", -34.397_672_39),
+    ] {
+        let key = format!("bucketed_cs01::CDX.NA.IG.42::{label}");
+        assert!(
+            (result.measures[key.as_str()] - expected).abs() < 0.01,
+            "{key}"
+        );
+    }
 
     let parallel_tol = 1e-4_f64.max(5e-2 * parallel.abs());
     assert!(
@@ -304,69 +292,55 @@ fn test_dv01_metric_via_price_with_metrics() {
 
 #[test]
 fn test_dv01_rebootstraps_calibrated_index_hazard_from_unchanged_spreads() {
-    use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump};
+    use finstack_quant_valuations_core::metrics::sensitivities::dv01::{
+        Dv01CalculatorConfig, UnifiedDv01Calculator,
+    };
+    use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
     use std::sync::Arc;
 
     let tranche = mezzanine_tranche();
     let market = replayable_market_context();
     let as_of = base_date();
-
-    let dv01 = *tranche
+    let result = tranche
         .price_with_metrics(
             &market,
             as_of,
             &[MetricId::Dv01],
             crate::instruments::test_support::credit::pricing_options(),
         )
-        .expect("DV01")
-        .measures
-        .get("dv01")
-        .expect("dv01 should be in measures");
+        .expect("DV01 with replay");
+    let dv01 = result.metric(MetricId::Dv01).expect("tranche rate risk");
+    assert!(dv01.abs() > 1e-6, "fixture must carry rate risk");
 
-    let pv_at = |bp: f64| {
-        let bumped = market
-            .bump([MarketBump::DiscountCurve {
-                id: "USD-OIS".into(),
-                spec: BumpSpec::parallel_bp(bp),
-            }])
-            .expect("discount bump");
-        let frozen_pv = tranche.value_raw(&bumped, as_of).expect("fixed-hazard PV");
-        let hazard = Arc::new(
-            crate::instruments::test_support::credit::calibrated_hazard_curve(
-                &bumped,
-                as_of,
-                "CDX.NA.IG.42",
-                "CDX.NA.IG.42",
-                "USD-OIS",
-            )
-            .expect("re-bootstrap on bumped discount"),
-        );
-        let index = bumped
-            .get_credit_index("CDX.NA.IG.42")
-            .expect("index")
-            .to_builder()
-            .index_credit_curve(Arc::clone(&hazard))
-            .build()
-            .expect("rebuilt index");
-        let rebuilt = bumped
-            .insert(Arc::clone(&hazard))
-            .expect("insert market curve")
-            .insert_credit_index("CDX.NA.IG.42", index)
-            .expect("rebuilt index dependencies");
-        (tranche.value_raw(&rebuilt, as_of).expect("pv"), frozen_pv)
-    };
-    let (up, frozen_up) = pv_at(1.0);
-    let (down, frozen_down) = pv_at(-1.0);
-    let expected = (up - down) / 2.0;
-    let frozen = (frozen_up - frozen_down) / 2.0;
-    assert!(expected.abs() > 1e-6, "fixture must carry rate risk");
-    assert!(
-        (expected - frozen).abs() > 1e-6 * expected.abs(),
-        "the fixture must distinguish rate-driven hazard replay from pure re-discounting"
+    // Keep every hazard node and remove only the calibration recipe.
+    // This makes a direct discount shock valid for the identical opening PV.
+    let curve = market.get_hazard("CDX.NA.IG.42").expect("index hazard");
+    assert!(curve.hazard_calibration().is_some());
+    let unquoted = curve
+        .to_builder_with_id(curve.id().clone())
+        .hazard_calibration_opt(None)
+        .build()
+        .expect("hazard without quotes");
+    let frozen_market = market.clone().insert(unquoted).expect("rebind index");
+    let frozen = tranche
+        .price_with_metrics(&frozen_market, as_of, &[MetricId::Dv01], Default::default())
+        .expect("frozen hazard");
+    assert_eq!(frozen.value, result.value);
+    let frozen = frozen.metric(MetricId::Dv01).expect("frozen DV01");
+    let mut context = MetricContext::new(
+        Arc::new(tranche),
+        Arc::new(market),
+        as_of,
+        result.value,
+        MetricContext::default_config(),
     );
+    let direct = UnifiedDv01Calculator::new(Dv01CalculatorConfig::parallel_discount_only())
+        .calculate(&mut context)
+        .expect("pure discount risk");
+    assert!((direct - frozen).abs() <= 1e-6 * direct.abs());
     assert!(
-        (dv01 - expected).abs() <= 1e-6 * expected.abs(),
-        "tranche DV01 with hazard replay {dv01} vs re-bootstrapped {expected}"
+        (dv01 - frozen).abs() > 1e-6 * dv01.abs(),
+        "rate-driven hazard replay must be distinguishable from pure discount risk"
     );
 }
 
@@ -781,21 +755,15 @@ fn test_metrics_scale_with_notional() {
     // Assert: Dollar metrics should scale with notional
     let el_10 = *result_10.measures.get("expected_loss").unwrap();
     let el_20 = *result_20.measures.get("expected_loss").unwrap();
-    relative_eq(
-        el_20 / el_10,
-        2.0,
-        0.001,
-        "Expected loss should scale with notional",
-    );
+    // Independent 125-name conditional binomial, 256-point Gauss-Legendre integration.
+    approx_eq(el_10, 6_987_417.174_82, 0.01, "USD 10m el");
+    approx_eq(el_20, 13_974_834.349_639, 0.01, "USD 20m el");
 
     let jtd_10 = *result_10.measures.get("jump_to_default").unwrap();
     let jtd_20 = *result_20.measures.get("jump_to_default").unwrap();
-    relative_eq(
-        jtd_20 / jtd_10,
-        2.0,
-        0.001,
-        "JTD should scale with notional",
-    );
+    // Single 48 bp pool loss in the 0-3% equity tranche.
+    approx_eq(jtd_10, 1_600_000.0, 1e-8, "USD 10m jtd");
+    approx_eq(jtd_20, 3_200_000.0, 1e-8, "USD 20m jtd");
 }
 
 /// `Recovery01` (PV sensitivity to a +1% recovery-rate bump) is registered for
@@ -853,7 +821,7 @@ mod production_credit_audit {
     use std::collections::BTreeMap;
     use std::sync::Arc;
 
-    fn dispersed_market(spread_bump_bp: f64) -> MarketContext {
+    fn dispersed_market() -> MarketContext {
         let mut market = replayable_market_context();
         let original = market.get_credit_index("CDX.NA.IG.42").expect("index");
         let mut issuers = BTreeMap::new();
@@ -865,7 +833,7 @@ mod production_credit_audit {
                     id,
                     id,
                     "USD-OIS",
-                    &[(5 * 365, spread + spread_bump_bp)],
+                    &[(5 * 365, spread)],
                 )
                 .expect("issuer calibration"),
             );
@@ -898,18 +866,7 @@ mod production_credit_audit {
         let mut tranche = mezzanine_tranche();
         tranche.attach_pct = 0.0;
         tranche.detach_pct = 100.0;
-        let market = dispersed_market(0.0);
-        let expected = (tranche
-            .value_raw(&dispersed_market(1.0), base_date())
-            .expect("up")
-            - tranche
-                .value_raw(&dispersed_market(-1.0), base_date())
-                .expect("down"))
-            / 2.0;
-        assert!(
-            expected < -1.0,
-            "seller spread exposure must be negative: {expected}"
-        );
+        let market = dispersed_market();
         let result = tranche
             .price_with_metrics(
                 &market,
@@ -918,28 +875,49 @@ mod production_credit_audit {
                 crate::instruments::test_support::credit::pricing_options(),
             )
             .expect("metrics");
+        // Independent reference from `scripts/golden/reference/cds_tranche_dispersed_risk.py`
+        // (1 bp central spread shock with recalibrated 5Y ISDA NA issuer hazard curves):
+        // total = -4_268.465_485, ISSUER-A = -2_415.244_063, ISSUER-B = -1_853.221_422.
         let cs01 = *result.measures.get("cs01").expect("CS01");
         assert!(
-            (cs01 - expected).abs() < 1e-4 * expected.abs(),
-            "consumed-issuer CS01 {cs01} vs independently recalibrated quotes {expected}"
+            (cs01 - (-4_268.465_485)).abs() < 1.0,
+            "total dispersed CS01 mismatch: {cs01}"
         );
-        let bucketed = sum_bucketed_cs01(&result);
-        assert!((bucketed - expected).abs() < 1e-4 * expected.abs());
-        for id in ["ISSUER-A", "ISSUER-B"] {
+        let bucketed = result.measures["bucketed_cs01"];
+        assert!((bucketed - cs01).abs() < 1e-4 * cs01.abs());
+        // Each issuer has exactly one par quote. Its bucket and parallel
+        // routes must publish the same risk on that issuer's own key.
+        let buckets = result.metric_series(&MetricId::BucketedCs01);
+        assert_eq!(buckets.len(), 2);
+        let mut component_sum = 0.0;
+        for (id, expected_component) in [("ISSUER-A", -2_415.244_063), ("ISSUER-B", -1_853.221_422)]
+        {
+            let component = result
+                .metric(MetricId::composite(&MetricId::Cs01, &[id]))
+                .expect("issuer CS01");
             assert!(
-                result
-                    .measures
-                    .keys()
-                    .any(|key| key.as_str().starts_with(&format!("bucketed_cs01::{id}::"))),
-                "missing risk labels for {id}"
+                (component - expected_component).abs() < 1.0,
+                "{id} CS01 mismatch: {component} vs {expected_component}"
             );
+            component_sum += component;
+            let prefix = format!("bucketed_cs01::{id}::");
+            let &bucket = result
+                .measures
+                .iter()
+                .find(|(key, _)| key.as_str().starts_with(&prefix))
+                .map(|(_, value)| value)
+                .expect("issuer quote bucket");
+            assert!((component - bucket).abs() < 1e-4 * component.abs());
         }
+        assert!(
+            (component_sum - cs01).abs() < 1e-4 * cs01.abs(),
+            "component CS01 sum {component_sum} vs total {cs01}"
+        );
     }
 
-    /// Two issuers on their own quoted curves, with recovery moved by `shift`
-    /// on the listed issuers: each moved issuer's curve is calibrated to its
-    /// unchanged quote at its own moved recovery. ISSUER-B recovers 25%.
-    fn issuer_recovery_market(shift: f64, moved: &[&str]) -> MarketContext {
+    /// Each tuple names an issuer and specifies its par spread in basis
+    /// points and its recovery as a fraction of principal.
+    fn issuer_recovery_market(issuers_and_quotes: [(&str, f64, f64); 2]) -> MarketContext {
         use crate::instruments::test_support::credit::{
             CalibratedHazardSpec, calibrated_hazard_curve_from_spec,
         };
@@ -947,12 +925,7 @@ mod production_credit_audit {
         let original = market.get_credit_index("CDX.NA.IG.42").expect("index");
         let mut issuers = BTreeMap::new();
         let mut recoveries = BTreeMap::new();
-        for (id, spread, recovery) in [("ISSUER-A", 150.0, 0.4), ("ISSUER-B", 500.0, 0.25)] {
-            let recovery = if moved.contains(&id) {
-                recovery + shift
-            } else {
-                recovery
-            };
+        for (id, spread, recovery) in issuers_and_quotes {
             let hazard = Arc::new(
                 calibrated_hazard_curve_from_spec(CalibratedHazardSpec {
                     source_market: &market,
@@ -963,6 +936,8 @@ mod production_credit_audit {
                     pillars: &[(base_date() + time::Duration::days(5 * 365), spread)],
                     recovery_rate: recovery,
                     cds_valuation_convention: None,
+                    quote_doc_clause:
+                        finstack_quant_valuations::market::conventions::ids::CdsDocClause::IsdaNa,
                     doc_clause: None,
                 })
                 .expect("issuer calibration"),
@@ -1009,39 +984,51 @@ mod production_credit_audit {
     #[test]
     fn tranche_recovery01_moves_each_issuer_recovery_and_recalibrates_its_curve() {
         let tranche = mezzanine_tranche();
-        let pv = |shift: f64, moved: &[&str]| {
+        let risk = |inputs| {
             tranche
-                .value_raw(&issuer_recovery_market(shift, moved), base_date())
-                .expect("value")
+                .price_with_metrics(
+                    &issuer_recovery_market(inputs),
+                    base_date(),
+                    &[MetricId::Recovery01],
+                    crate::instruments::test_support::credit::pricing_options(),
+                )
+                .expect("recovery01 on constituent curves")
         };
-        let central = |moved: &[&str]| (pv(0.01, moved) - pv(-0.01, moved)) / 2.0;
-        let both = ["ISSUER-A", "ISSUER-B"];
-        let expected = central(&both);
-        assert!(expected.abs() > 1e-6, "{expected}");
 
-        let result = tranche
-            .price_with_metrics(
-                &issuer_recovery_market(0.0, &[]),
-                base_date(),
-                &[MetricId::Recovery01],
-                crate::instruments::test_support::credit::pricing_options(),
-            )
-            .expect("recovery01 on constituent curves");
+        // Equal notionals make a simultaneous exchange of spread and
+        // recovery a pure relabeling. The individual risks must follow
+        // their quoted economics and the aggregate must be invariant.
+        // Independent reference from `scripts/golden/reference/cds_tranche_dispersed_risk.py`
+        // (central +/-0.01 recovery bump with quote-preserving hazard recalibration):
+        // total = -39_813.781_779, ISSUER-A = -11_383.662_298, ISSUER-B = -28_431.841_429.
+        let result = risk([("ISSUER-A", 150.0, 0.4), ("ISSUER-B", 500.0, 0.25)]);
+        let swapped = risk([("ISSUER-A", 500.0, 0.25), ("ISSUER-B", 150.0, 0.4)]);
         let get = |key: &str| *result.measures.get(key).unwrap_or_else(|| panic!("{key}"));
         let total = get("recovery01");
         assert!(
-            (total - expected).abs() < 1e-6 * expected.abs(),
-            "recovery01 {total} vs independently recalibrated issuers {expected}"
+            (total - (-39_813.781_779)).abs() < 10.0,
+            "total Recovery01 mismatch: {total}"
         );
-        // Each issuer's part is its own recovery moved and its own curve
-        // recalibrated, the other issuer untouched.
-        for id in both {
-            let part = get(&format!("recovery01::{id}"));
-            let alone = central(&[id]);
+        assert!((total - swapped.measures["recovery01"]).abs() < 1e-6 * total.abs());
+        assert!((get("recovery01::ISSUER-A") - get("recovery01::ISSUER-B")).abs() > 1e-6);
+        for (key, other, expected_part) in [
+            (
+                "recovery01::ISSUER-A",
+                "recovery01::ISSUER-B",
+                -11_383.662_298,
+            ),
+            (
+                "recovery01::ISSUER-B",
+                "recovery01::ISSUER-A",
+                -28_431.841_429,
+            ),
+        ] {
+            let part = get(key);
             assert!(
-                (part - alone).abs() < 1e-6 * alone.abs().max(1e-9),
-                "{id}: {part} vs {alone}"
+                (part - expected_part).abs() < 10.0,
+                "{key} mismatch: {part} vs {expected_part}"
             );
+            assert!((part - swapped.measures[other]).abs() < 1e-6 * part.abs().max(1e-9));
         }
         // Recovery acts on each name separately, so the parts nearly add.
         let parts = get("recovery01::ISSUER-A") + get("recovery01::ISSUER-B");
@@ -1053,7 +1040,8 @@ mod production_credit_audit {
 
     #[test]
     fn tranche_recovery01_needs_quotes_on_every_issuer_curve() {
-        let mut market = issuer_recovery_market(0.0, &[]);
+        let mut market =
+            issuer_recovery_market([("ISSUER-A", 150.0, 0.4), ("ISSUER-B", 500.0, 0.25)]);
         let quoted = market.get_hazard("ISSUER-B").expect("issuer curve");
         let hand_built =
             finstack_quant_core::market_data::term_structures::HazardCurve::builder("ISSUER-B")

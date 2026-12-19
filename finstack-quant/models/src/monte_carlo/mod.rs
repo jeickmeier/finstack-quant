@@ -73,9 +73,10 @@
 //! let payoff = European::new(OptionType::Call, 100.0, 1.0, 252);
 //! let grid = TimeGrid::uniform(1.0, 252).expect("valid time grid");
 //! let result = pricer
-//!     .price(&process, 100.0, grid, &payoff, Currency::USD, (-0.03_f64).exp())
+//!     .price(&process, 100.0, grid, &payoff, Currency::USD, 0.9704455335485082)
 //!     .expect("pricing should succeed");
-//! assert!(result.estimate.mean.amount().is_finite());
+//! // Independent Philox4x32-10 and log-GBM path average, allowing binary64 roundoff.
+//! assert!((result.estimate.mean.amount() - 8.811515247896688).abs() < 1e-10);
 //! ```
 //!
 //! # References

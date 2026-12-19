@@ -64,13 +64,13 @@ fn test_breakeven_requires_configuration_and_measures_carry_shift() {
             PricingOptions::default(),
         )
         .expect("configured carry breakeven");
-    let breakeven = result.measures["breakeven"];
-    let carry = result.measures["carry_total"];
-    let dv01 = result.measures["dv01"];
-    assert!(dv01.abs() > 1e-12);
-    assert!(breakeven.is_finite());
-    assert!((breakeven - (-carry / dv01)).abs() < 1e-10);
-    assert!(result.measures["par_rate"].is_finite());
+    // Zero fixed coupon, Oct 2024 CPI base, Oct 2029 projection.
+    // One day's carry on the Jan 2030 USD payment at 4% continuous
+    // discount, central 1 bp discount DV01, linear breakeven in bp.
+    assert!((result.measures["carry_total"] - 9.442_775_950_653_03).abs() < 1e-7);
+    assert!((result.measures["dv01"] - (-43.103_912_068_318_83)).abs() < 1e-7);
+    assert!((result.measures["breakeven"] - 0.219_070_044_864_754_3).abs() < 1e-10);
+    assert!((result.measures["par_rate"] - 0.020_204_451_280_863_678).abs() < 1e-12);
 }
 
 #[test]

@@ -86,8 +86,7 @@ def option_profile(
     ...     spot=100, strike=100, rate=0.05, dividend_yield=0, volatility=0.2, time_to_expiry=1, option_type="call"
     ... )
     >>> ax = plots.option_profile(call, [90, 100, 110], ax=Figure().subplots())
-    >>> round(float(ax.lines[0].get_ydata()[1]), 4)
-    10.4506
+    >>> assert abs(ax.lines[0].get_ydata()[1] - 10.450583572185565) < 1e-12
     """
     from finstack_quant.models import OptionMarketParams, bs_greeks_many, bs_price_many
 

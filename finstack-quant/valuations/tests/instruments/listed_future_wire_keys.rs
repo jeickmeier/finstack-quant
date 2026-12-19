@@ -131,11 +131,8 @@ fn interest_rate_future_terms_reproduce_tick_formula() {
     let as_of = date!(2025 - 03 - 18);
     future.terms.settlement_date = as_of;
     let pv = future.npv_raw(&MarketContext::new(), as_of).expect("pv");
-    let tick_formula = (96.0 - 95.50) / 0.0025 * 6.25 * 10_000_000.0 / 1_000_000.0;
-    assert!(
-        (pv - tick_formula).abs() <= 1e-9 * tick_formula.abs(),
-        "{pv} vs {tick_formula}"
-    );
+    // CME SR3 tick value, ten contracts and 200 ticks. USD.
+    assert!((pv - 12_500.0).abs() <= 1.25e-5, "settled PV {pv}");
 }
 
 /// VIX: the SOQ `terms.settlement_price` is required on the settlement date,
@@ -156,13 +153,12 @@ fn vol_index_future_uses_settlement_price_on_settlement_date() {
     let market = MarketContext::new()
         .insert(vix)
         .expect("insert market curve");
-    let notional = 100_000.0;
     let entry = 20.0;
     let mut future = VolatilityIndexFuture::builder()
         .id("VIX-SOQ".into())
         .terms(
             ListedFutureTerms::new(
-                notional / (1_000.0 * entry),
+                5.0,
                 1_000.0,
                 Currency::USD,
                 entry,
@@ -183,6 +179,6 @@ fn vol_index_future_uses_settlement_price_on_settlement_date() {
 
     future.terms.settlement_price = Some(23.0);
     let pv = future.value(&market, settlement).expect("pv").amount();
-    let retired_formula = (23.0 - entry) * 1_000.0 * notional / (1_000.0 * entry);
-    assert!((pv - retired_formula).abs() <= 1e-9 * retired_formula.abs());
+    // Five VIX contracts at USD 1,000 per point, three points above entry.
+    assert!((pv - 15_000.0).abs() <= 1.5e-5, "settled PV {pv}");
 }

@@ -63,10 +63,21 @@ fn test_fixed_coupon_cashflows() {
     let as_of = date!(2025 - 01 - 01);
     let cashflows = loan.dated_cashflows(&market, as_of).unwrap();
 
-    // Assert
-    assert!(!cashflows.is_empty());
-    // Should have quarterly coupons + principal repayment
-    assert!(cashflows.len() >= 4);
+    // USD 10m bullet. The four ACT/360 quarters have 90, 91, 92 and 92 days.
+    let expected = [
+        (date!(2025 - 01 - 01), -10_000_000.0),
+        (date!(2025 - 04 - 01), 125_000.0),
+        (date!(2025 - 07 - 01), 126_388.888_888_889),
+        (date!(2025 - 10 - 01), 127_777.777_777_778),
+        (date!(2026 - 01 - 01), 127_777.777_777_778),
+        (date!(2026 - 01 - 01), 10_000_000.0),
+    ];
+    assert_eq!(cashflows.len(), expected.len());
+    for ((paid, cash), (date, amount)) in cashflows.iter().zip(expected) {
+        assert_eq!(*paid, date);
+        assert_eq!(cash.currency(), Currency::USD);
+        assert!((cash.amount() - amount).abs() < 1e-6, "{date}: {cash:?}");
+    }
 }
 
 #[test]
@@ -101,9 +112,19 @@ fn test_pik_interest_capitalization() {
     let as_of = date!(2025 - 01 - 01);
     let cashflows = loan.dated_cashflows(&market, as_of).unwrap();
 
-    // Assert
-    assert!(!cashflows.is_empty());
-    // PIK interest capitalizes, so fewer cash payments expected
+    // Offline decimal compounding of ten semiannual ACT/360 periods at 8%.
+    // Only funding and the capitalized redemption settle in cash.
+    assert_eq!(cashflows.len(), 2);
+    assert_eq!(
+        cashflows[0],
+        (
+            date!(2025 - 01 - 01),
+            Money::from((-10_000_000_i64, Currency::USD))
+        )
+    );
+    assert_eq!(cashflows[1].0, date!(2030 - 01 - 01));
+    assert_eq!(cashflows[1].1.currency(), Currency::USD);
+    assert!((cashflows[1].1.amount() - 14_884_877.612_778_883).abs() < 1e-6);
 }
 
 #[test]
@@ -171,11 +192,35 @@ fn sculpted_pik_terms_replay_cash_and_principal_after_serialization() {
         replay.dated_flows().unwrap(),
         result.schedule.dated_flows().unwrap()
     );
-    let dates: Vec<_> = result.periods.iter().map(|p| p.accrual_end).collect();
+    // Independent annual debt-service strip for 1.30 DSCR and 7% coupons.
+    // The first payment covers only part of the cash interest.
+    assert!((result.sized_principal.amount() - 391.706_117_097_973).abs() < 1e-9);
+    let dates = [
+        date!(2026 - 01 - 01),
+        date!(2027 - 01 - 01),
+        date!(2028 - 01 - 01),
+        date!(2029 - 01 - 01),
+    ];
+    let expected = [
+        403.740_929_910_215,
+        278.156_641_157_777,
+        143.781_452_192_667,
+        0.0,
+    ];
     let balances = replay.outstanding_at_dates(&dates).unwrap();
-    assert!(balances[0].amount() > result.sized_principal.amount());
-    for (balance, period) in balances.iter().zip(&result.periods) {
+    assert_eq!(result.periods.len(), dates.len());
+    assert_eq!(balances.len(), dates.len());
+    for ((date, amount), (balance, period)) in dates
+        .into_iter()
+        .zip(expected)
+        .zip(balances.iter().zip(&result.periods))
+    {
+        assert_eq!(period.accrual_end, date);
         assert_eq!(*balance, period.closing_balance);
+        assert!(
+            (balance.amount() - amount).abs() < 1e-9,
+            "{date}: {balance:?}"
+        );
     }
 }
 
@@ -242,36 +287,18 @@ fn test_fixed_amount_oid_prorated_across_draws() {
 
     // Draw dates fall mid-quarter, so the only flows on those dates are the
     // funding legs. Pro-rata OID: 300k × 6/10 = 180k, 300k × 4/10 = 120k.
-    let funding_at = |date: finstack_quant_core::dates::Date| -> f64 {
-        flows
-            .iter()
-            .filter(|(d, _)| *d == date)
-            .map(|(_, m)| m.amount())
-            .sum()
-    };
-    let funding_1 = funding_at(draw_1_date);
-    let funding_2 = funding_at(draw_2_date);
-
-    assert!(
-        (funding_1.abs() - (6_000_000.0 - 180_000.0)).abs() < 1e-6,
-        "first draw must fund 6mm less its pro-rata 180k OID share, got {funding_1}"
-    );
-    assert!(
-        (funding_2.abs() - (4_000_000.0 - 120_000.0)).abs() < 1e-6,
-        "second draw must fund 4mm less its pro-rata 120k OID share, got {funding_2}"
-    );
-    // Total withheld equals the contractual OID exactly once.
-    assert!(
-        (funding_1.abs() + funding_2.abs() - (10_000_000.0 - oid)).abs() < 1e-6,
-        "total funded must be commitment minus ONE facility-level OID"
-    );
+    for (date, expected) in [(draw_1_date, -5_820_000.0), (draw_2_date, -3_880_000.0)] {
+        let mut payments = flows.iter().filter(|(d, _)| *d == date);
+        let funding = payments.next().expect("draw funding").1.amount();
+        assert!(payments.next().is_none(), "duplicate funding on {date}");
+        assert!(
+            (funding - expected).abs() < 5e-7,
+            "funding on {date} = {funding}"
+        );
+    }
 }
 
-/// Property test: PercentOfRemainingPerPeriod with a fraction such that total amortization would exceed
-/// the notional should be capped so that outstanding never goes negative.
-///
-/// Here we use bp=5000 (50% per quarter) over 4 quarters = 200% of notional.
-/// The over-amortization guard should cap total amortization at 100%.
+/// Each quarterly principal payment halves the remaining balance.
 #[test]
 fn test_over_amortization_is_capped() {
     let loan = TermLoan::builder()
@@ -289,7 +316,6 @@ fn test_over_amortization_is_capped() {
         .calendar_id_opt(None)
         .stub(StubKind::None)
         .discount_curve_id(CurveId::from("USD-OIS"))
-        // 50% per quarter × 4 quarters = 200% → should be capped at 100%
         .amortization(AmortizationSpec::PercentOfRemainingPerPeriod {
             fraction: rust_decimal::Decimal::new(5, 1),
         })
@@ -308,31 +334,14 @@ fn test_over_amortization_is_capped() {
         .cashflow_schedule(&market, as_of)
         .expect("cashflow schedule should succeed even with excessive amort");
 
-    // Total amortization should equal exactly the notional (capped)
-    let total_amort: f64 = schedule
+    // Hand schedule for a 50% quarterly paydown of remaining principal.
+    let amounts = schedule
         .get_flows()
         .iter()
         .filter(|cf| cf.get_kind() == CFKind::Amortization)
         .map(|cf| cf.get_amount().amount())
-        .sum();
-
-    // Amort amounts are positive from holder view (principal returned),
-    // so total should not exceed the notional.
-    assert!(
-        total_amort <= 1_000_000.0 + 1e-6,
-        "Total amort ({total_amort}) should not exceed notional (1,000,000)"
-    );
-    // With PercentOfRemainingPerPeriod applying to current outstanding (geometric decay):
-    //   Q1: 1,000,000 × 50% = 500,000
-    //   Q2:   500,000 × 50% = 250,000
-    //   Q3:   250,000 × 50% = 125,000
-    //   Q4:   125,000 × 50% =  62,500
-    //   Total = 937,500
-    let expected_total = 1_000_000.0 * (1.0 - 0.5_f64.powi(4)); // 937,500
-    assert!(
-        (total_amort - expected_total).abs() < 1.0,
-        "Total amort ({total_amort}) should be approximately {expected_total} (geometric decay)"
-    );
+        .collect::<Vec<_>>();
+    assert_eq!(amounts, [500_000.0, 250_000.0, 125_000.0, 62_500.0]);
 }
 
 /// Linear amortization with start == issue should NOT generate an amort event at origination.
@@ -387,28 +396,14 @@ fn test_linear_amort_no_event_at_issue_date() {
         amort_at_issue.len()
     );
 
-    // Total amort should equal exactly the notional (4 equal quarterly payments)
-    let total_amort: f64 = schedule
+    // Four quarterly installments divide $1m equally.
+    let amounts = schedule
         .get_flows()
         .iter()
         .filter(|cf| cf.get_kind() == CFKind::Amortization)
         .map(|cf| cf.get_amount().amount())
-        .sum();
-    assert!(
-        (total_amort - 1_000_000.0).abs() < 1.0,
-        "Total linear amort ({total_amort}) should equal notional (1,000,000)"
-    );
-
-    // Should have exactly 4 quarterly amort events (not 5)
-    let amort_count = schedule
-        .get_flows()
-        .iter()
-        .filter(|cf| cf.get_kind() == CFKind::Amortization)
-        .count();
-    assert_eq!(
-        amort_count, 4,
-        "Should have 4 quarterly amort events, not {amort_count}"
-    );
+        .collect::<Vec<_>>();
+    assert_eq!(amounts, [250_000.0; 4]);
 }
 
 /// PercentOfRemainingPerPeriod with 100% (fraction 1) should fully amortize the loan.
@@ -452,16 +447,13 @@ fn test_percent_per_period_full_amort() {
     // With 100% per period applied to current outstanding:
     // Q1: 100% × 1M = 1M (fully repaid in first period)
     // Q2-Q4: 0 (nothing left to amortize)
-    let total_amort: f64 = schedule
+    let amounts = schedule
         .get_flows()
         .iter()
         .filter(|cf| cf.get_kind() == CFKind::Amortization)
         .map(|cf| cf.get_amount().amount())
-        .sum();
-    assert!(
-        (total_amort - 1_000_000.0).abs() < 1.0,
-        "Total amort ({total_amort}) should equal notional (1,000,000) after capping"
-    );
+        .collect::<Vec<_>>();
+    assert_eq!(amounts, [1_000_000.0]);
 }
 
 /// PercentOfOriginalPerPeriod produces flat dollar amortization each period.
@@ -516,7 +508,7 @@ fn test_percent_of_original_notional_flat_dollar() {
     );
 
     // Each payment should be exactly notional * bp / 10000 = 10M * 0.025 = 250,000
-    let expected_payment = notional * 0.025;
+    let expected_payment = 250_000.0;
     for (i, amt) in amort_amounts.iter().enumerate() {
         assert!(
             (*amt - expected_payment).abs() < 0.01,
@@ -581,28 +573,11 @@ fn test_flat_vs_geometric_amort_differ() {
     let flat_amorts = get_amorts(&loan_flat);
     let geo_amorts = get_amorts(&loan_geo);
 
-    assert_eq!(flat_amorts.len(), geo_amorts.len());
-
-    // First payment should be the same (both = notional * bp / 10000)
-    assert!(
-        (flat_amorts[0] - geo_amorts[0]).abs() < 0.01,
-        "First payment should match"
-    );
-
-    // Second payment onward: geometric decays, flat stays constant
-    assert!(
-        geo_amorts[1] < flat_amorts[1] - 1.0,
-        "Geometric Q2 ({}) should be less than flat Q2 ({})",
-        geo_amorts[1],
-        flat_amorts[1]
-    );
-
-    // Total amort: flat > geometric (flat pays more because no decay)
-    let flat_total: f64 = flat_amorts.iter().sum();
-    let geo_total: f64 = geo_amorts.iter().sum();
-    assert!(
-        flat_total > geo_total,
-        "Flat total ({flat_total}) should exceed geometric total ({geo_total})"
+    // Hand schedule at 2.5% quarterly on $10m of original or remaining principal.
+    assert_eq!(flat_amorts, [250_000.0; 4]);
+    assert_eq!(
+        geo_amorts,
+        [250_000.0, 243_750.0, 237_656.25, 231_714.843_75]
     );
 }
 
@@ -669,21 +644,14 @@ fn test_ddtl_partial_draw_amort_uses_funded_amount() {
 
     // Each payment should be based on drawn amount, not commitment limit:
     // drawn * bp / 10000 = 4M * 0.025 = 100,000 (not 250,000)
-    let expected_payment = drawn * 0.025;
+    assert_eq!(amort_amounts.len(), 4);
+    let expected_payment = 100_000.0;
     for (i, amt) in amort_amounts.iter().enumerate() {
         assert!(
             (*amt - expected_payment).abs() < 0.01,
             "DDTL amort payment {i} = {amt}, expected {expected_payment} (based on drawn, not commitment)"
         );
     }
-
-    // Total amort should be based on drawn amount
-    let total_amort: f64 = amort_amounts.iter().sum();
-    let max_expected = drawn + 1.0;
-    assert!(
-        total_amort <= max_expected,
-        "Total amort ({total_amort}) should not exceed drawn amount ({drawn})"
-    );
 }
 
 /// Commitment fees should use CFKind::CommitmentFee, not CFKind::Fee.
@@ -779,8 +747,6 @@ mod margin_stepup_period_semantics {
 
     /// Off-cycle step date in the middle of the second quarterly period.
     const STEP_DATE: finstack_quant_core::dates::Date = date!(2025 - 05 - 15);
-    /// First period start on/after the step date (LSTA effective boundary).
-    const NEXT_PERIOD_START: finstack_quant_core::dates::Date = date!(2025 - 07 - 01);
 
     fn stepup_covenants() -> TermLoanCovenantEvents {
         TermLoanCovenantEvents {
@@ -870,191 +836,93 @@ mod margin_stepup_period_semantics {
             .expect("insert market curve")
     }
 
-    /// `(accrual_start, accrual_end)` for every interest-like flow, in date order.
-    fn accrual_periods(
-        loan: &TermLoan,
-        market: &MarketContext,
-    ) -> Vec<(
-        finstack_quant_core::dates::Date,
-        finstack_quant_core::dates::Date,
-    )> {
+    // Shared calendar for the fixed and floating ACT/360 loans. The May 15
+    // covenant takes effect on July 1, without creating a stub.
+    fn assert_quarterly_schedule(loan: &TermLoan, kind: CFKind, expected: [(f64, f64); 4]) {
         let schedule = loan
-            .cashflow_schedule(market, date!(2025 - 01 - 01))
-            .expect("cashflow schedule should succeed");
-        let mut periods: Vec<(
-            finstack_quant_core::dates::Date,
-            finstack_quant_core::dates::Date,
-        )> = schedule
-            .get_flows()
-            .iter()
-            .filter(|cf| cf.get_kind().is_coupon())
-            .map(|cf| {
-                let accrual = cf
-                    .get_accrual()
-                    .as_ref()
-                    .expect("interest flow should carry accrual metadata");
-                (accrual.get_start(), accrual.get_end())
-            })
-            .collect();
-        periods.sort_unstable();
-        periods
-    }
-
-    /// An off-cycle margin step-up must NOT split the enclosing accrual period:
-    /// the period grid is identical to the no-step-up loan, and the new margin
-    /// first applies to the period starting at the next period boundary.
-    #[test]
-    fn test_floating_stepup_applies_from_next_period_start_without_stub() {
-        let market = market_with_forward();
-        let base = build_floating_loan("TL-STEP-FL-BASE", None);
-        let stepped = build_floating_loan("TL-STEP-FL", Some(stepup_covenants()));
-
-        let base_periods = accrual_periods(&base, &market);
-        let stepped_periods = accrual_periods(&stepped, &market);
-
-        // No mid-period stub: identical period count and identical boundaries.
-        assert_eq!(
-            stepped_periods, base_periods,
-            "off-cycle margin step-up must not split accrual periods \
-             (expected {base_periods:?}, got {stepped_periods:?})"
-        );
-        assert!(
-            stepped_periods
-                .iter()
-                .all(|(start, end)| *start != STEP_DATE && *end != STEP_DATE),
-            "no accrual boundary may fall on the off-cycle step date {STEP_DATE}"
-        );
-
-        // The new margin first applies to the period starting at the next
-        // period boundary (2025-07-01): earlier coupons match the no-step-up
-        // loan, later coupons exceed it by the 100 bp step.
-        let coupon_amounts = |loan: &TermLoan| -> Vec<(finstack_quant_core::dates::Date, f64)> {
-            let schedule = loan
-                .cashflow_schedule(&market, date!(2025 - 01 - 01))
-                .unwrap();
-            let mut flows: Vec<(finstack_quant_core::dates::Date, f64)> = schedule
-                .get_flows()
-                .iter()
-                .filter(|cf| cf.get_kind().is_coupon())
-                .map(|cf| {
-                    let accrual = cf
-                        .get_accrual()
-                        .as_ref()
-                        .expect("interest flow should carry accrual");
-                    (accrual.get_start(), cf.get_amount().amount())
-                })
-                .collect();
-            flows.sort_by_key(|flow| flow.0);
-            flows
-        };
-        let base_coupons = coupon_amounts(&base);
-        let stepped_coupons = coupon_amounts(&stepped);
-        assert_eq!(base_coupons.len(), stepped_coupons.len());
-        for ((start, base_amt), (_, stepped_amt)) in base_coupons.iter().zip(stepped_coupons.iter())
-        {
-            if *start < NEXT_PERIOD_START {
-                assert!(
-                    (stepped_amt - base_amt).abs() < 1e-6,
-                    "coupon for period starting {start} must be unchanged before the \
-                     step takes effect (base {base_amt}, stepped {stepped_amt})"
-                );
-            } else {
-                assert!(
-                    *stepped_amt > *base_amt + 1.0,
-                    "coupon for period starting {start} must reflect the +100 bp step \
-                     (base {base_amt}, stepped {stepped_amt})"
-                );
-            }
+            .cashflow_schedule(&market_with_forward(), date!(2025 - 01 - 01))
+            .expect("quarterly loan schedule");
+        let flows = schedule.get_flows();
+        assert_eq!(flows.len(), 6);
+        for (row, date, principal) in [
+            (&flows[0], date!(2025 - 01 - 01), -10_000_000.0),
+            (&flows[5], date!(2026 - 01 - 01), 10_000_000.0),
+        ] {
+            assert_eq!(row.get_kind(), CFKind::Notional);
+            assert_eq!(row.get_date(), date);
+            assert_eq!(row.get_amount().currency(), Currency::USD);
+            assert_eq!(row.get_amount().amount(), principal);
         }
-    }
 
-    /// Bit pins for floating coupons, captured before `float_margin_steps`
-    /// switched to effective-from dates. The TermLoan translation already
-    /// applied margin steps from the next period start, so the loan's
-    /// coupons must not move: stepless and stepped loans alike.
-    #[test]
-    fn floating_coupons_pinned_across_margin_step_semantics() {
-        let market = market_with_forward();
-        let coupons = |loan: &TermLoan| -> Vec<u64> {
-            let schedule = loan
-                .cashflow_schedule(&market, date!(2025 - 01 - 01))
-                .unwrap();
-            let mut flows: Vec<(finstack_quant_core::dates::Date, f64)> = schedule
-                .get_flows()
-                .iter()
-                .filter(|cf| cf.get_kind().is_coupon())
-                .map(|cf| (cf.get_date(), cf.get_amount().amount()))
-                .collect();
-            flows.sort_by_key(|flow| flow.0);
-            flows.iter().map(|(_, amount)| amount.to_bits()).collect()
-        };
-        let base = coupons(&build_floating_loan("TL-PIN-BASE", None));
-        let stepped = coupons(&build_floating_loan(
-            "TL-PIN-STEP",
-            Some(stepup_covenants()),
-        ));
-        assert_eq!(
-            base,
-            vec![
-                4684845295361791607,
-                4684907822405077267,
-                4684970354878489699,
-                4684970354878489726
-            ]
-        );
-        assert_eq!(
-            stepped,
-            vec![
-                4684845295361791607,
-                4684907822405077267,
-                4685848437081227477,
-                4685848437081227504
-            ]
-        );
-    }
-
-    /// Fixed and floating loans with the same off-cycle step-up schedule must
-    /// produce the same accrual-period boundaries (both apply the new margin
-    /// from the start of the next interest period).
-    #[test]
-    fn test_fixed_and_floating_stepup_share_period_boundaries() {
-        let market = market_with_forward();
-        let floating = build_floating_loan("TL-STEP-FL-EQ", Some(stepup_covenants()));
-        let fixed = build_fixed_loan("TL-STEP-FX-EQ", Some(stepup_covenants()));
-
-        let floating_periods = accrual_periods(&floating, &market);
-        let fixed_periods = accrual_periods(&fixed, &market);
-        assert_eq!(
-            floating_periods, fixed_periods,
-            "fixed and floating margin step-ups must use the same whole-period \
-             boundaries"
-        );
-
-        // The fixed branch applies the new rate from the next period start too.
-        let schedule = fixed
-            .cashflow_schedule(&market, date!(2025 - 01 - 01))
-            .unwrap();
-        for cf in schedule
-            .get_flows()
-            .iter()
-            .filter(|cf| cf.get_kind().is_coupon())
+        let periods = [
+            (date!(2025 - 01 - 01), date!(2025 - 04 - 01)),
+            (date!(2025 - 04 - 01), date!(2025 - 07 - 01)),
+            (date!(2025 - 07 - 01), date!(2025 - 10 - 01)),
+            (date!(2025 - 10 - 01), date!(2026 - 01 - 01)),
+        ];
+        for (coupon, ((start, end), (rate, amount))) in
+            flows[1..5].iter().zip(periods.into_iter().zip(expected))
         {
-            let accrual = cf
-                .get_accrual()
-                .as_ref()
-                .expect("interest flow should carry accrual");
-            let rate = cf.get_rate().expect("fixed coupon should carry its rate");
-            let expected = if accrual.get_start() < NEXT_PERIOD_START {
-                0.065
-            } else {
-                0.075
-            };
+            assert_eq!(coupon.get_kind(), kind);
+            assert_eq!(coupon.get_date(), end);
+            let accrual = coupon.get_accrual().as_ref().expect("coupon accrual");
+            assert_eq!(accrual.get_start(), start);
+            assert_eq!(accrual.get_end(), end);
+            assert_eq!(coupon.get_amount().currency(), Currency::USD);
             assert!(
-                (rate - expected).abs() < 1e-12,
-                "fixed coupon rate for period starting {} should be {expected}, got {rate}",
-                accrual.get_start()
+                (coupon.get_rate().expect("coupon rate") - rate).abs() < 1e-12,
+                "{end}: {coupon:?}"
+            );
+            assert!(
+                (coupon.get_amount().amount() - amount).abs() < 1e-6,
+                "{end}: {coupon:?}"
             );
         }
+    }
+
+    // Offline decimal worksheet. The flat 4.5% continuous forward curve
+    // gives simple ACT/360 index rates for 90, 91, 92 and 92 days.
+    // Each row gives the all-in decimal rate and USD payment on USD 10m.
+    #[test]
+    fn floating_coupons_without_margin_steps() {
+        assert_quarterly_schedule(
+            &build_floating_loan("TL-STEP-FL-BASE", None),
+            CFKind::Floating,
+            [
+                (0.065_254_076_894_446, 163_135.192_236_114),
+                (0.065_256_910_695_637, 164_954.968_702_860),
+                (0.065_259_744_733_212, 166_774.903_207_097),
+                (0.065_259_744_733_212, 166_774.903_207_097),
+            ],
+        );
+    }
+
+    #[test]
+    fn test_floating_stepup_applies_from_next_period_start_without_stub() {
+        assert_quarterly_schedule(
+            &build_floating_loan("TL-STEP-FL", Some(stepup_covenants())),
+            CFKind::Floating,
+            [
+                (0.065_254_076_894_446, 163_135.192_236_114),
+                (0.065_256_910_695_637, 164_954.968_702_860),
+                (0.075_259_744_733_212, 192_330.458_762_653),
+                (0.075_259_744_733_212, 192_330.458_762_653),
+            ],
+        );
+    }
+
+    #[test]
+    fn test_fixed_stepup_applies_from_next_period_start_without_stub() {
+        assert_quarterly_schedule(
+            &build_fixed_loan("TL-STEP-FX", Some(stepup_covenants())),
+            CFKind::Fixed,
+            [
+                (0.065, 162_500.0),
+                (0.065, 164_305.555_555_556),
+                (0.075, 191_666.666_666_667),
+                (0.075, 191_666.666_666_667),
+            ],
+        );
     }
 }
 

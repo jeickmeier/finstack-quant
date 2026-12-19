@@ -457,23 +457,10 @@ mod tests {
         assert_eq!(schedule.get_flows()[1].get_kind(), CFKind::Fixed);
         assert_eq!(schedule.get_flows()[2].get_kind(), CFKind::Notional);
         assert_eq!(schedule.get_flows()[2].get_amount(), deposit.notional);
-        let yf = DayCount::Act360
-            .year_fraction(
-                deposit.start_date,
-                deposit.maturity,
-                finstack_quant_core::dates::DayCountContext::default(),
-            )
-            .expect("deposit accrual");
-        let redemption = schedule.get_flows()[1]
-            .get_amount()
-            .checked_add(schedule.get_flows()[2].get_amount())
-            .expect("maturity cash");
+        // Exact USD simple-interest coupon for 181 ACT/360 days at 4.5%.
         assert_eq!(
-            redemption,
-            deposit
-                .notional
-                .checked_mul_f64(1.0 + 0.045 * yf)
-                .expect("finite redemption multiplier")
+            schedule.get_flows()[1].get_amount(),
+            Money::from((22_625_i64, Currency::USD))
         );
     }
 

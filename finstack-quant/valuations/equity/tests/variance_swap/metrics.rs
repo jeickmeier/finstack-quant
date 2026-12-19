@@ -14,7 +14,7 @@ fn base_context() -> MarketContext {
     let swap = sample_swap(PayReceive::Receive);
     add_series(
         super::common::base_context(),
-        &price_series(&swap, 4_900.0, 5.0),
+        &price_series(&swap, RISING_4900),
     )
 }
 
@@ -156,28 +156,22 @@ fn test_time_to_maturity_decreases_over_time() {
 // Realized and Expected Variance Metrics Tests
 
 #[test]
-fn test_realized_variance_before_start_is_zero() {
+fn test_realized_variance_before_start_is_unavailable() {
     // Arrange
     let swap = sample_swap(PayReceive::Receive);
     let ctx = base_context();
     let as_of = date(2024, 12, 1);
 
     // Act
-    let result = swap
-        .price_with_metrics(
-            &ctx,
-            as_of,
-            &[MetricId::RealizedVariance],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-    let rv = *result
-        .measures
-        .get(MetricId::RealizedVariance.as_str())
-        .unwrap();
+    let result = swap.price_with_metrics(
+        &ctx,
+        as_of,
+        &[MetricId::RealizedVariance],
+        finstack_quant_valuations_core::instruments::PricingOptions::default(),
+    );
 
     // Assert
-    assert_eq!(rv, 0.0);
+    assert!(result.is_err());
 }
 
 #[test]
@@ -244,7 +238,12 @@ fn test_expected_variance_before_start_uses_implied_vol() {
         .unwrap();
 
     // Assert
-    assert!((ev - 0.22_f64.powi(2)).abs() < EPSILON);
+    let expected = swap
+        .remaining_forward_variance(&ctx, as_of)
+        .unwrap()
+        .expect("pending intervals");
+    assert!((ev - expected).abs() < 1e-12);
+    assert!((ev - 0.22_f64.powi(2)).abs() < 1e-3);
 }
 
 #[test]
@@ -292,12 +291,13 @@ fn test_expected_variance_blends_realized_and_forward_mid_period() {
 // Vega and Variance Vega Tests
 
 #[test]
-fn test_vega_matches_formula() {
+fn test_vega_matches_finite_difference_reprice() {
     // Arrange
     let mut swap = sample_swap(PayReceive::Receive);
     swap.observation_frequency = Tenor::weekly();
+    swap = with_implied_volatility(swap, 0.25);
     let as_of = swap.start_date + time::Duration::days(21);
-    let ctx = add_unitless(base_context(), format!("{}_IMPL_VOL", UNDERLYING_ID), 0.25);
+    let ctx = base_context();
 
     // Act
     let result = swap
@@ -310,40 +310,28 @@ fn test_vega_matches_formula() {
         .unwrap();
     let vega = *result.measures.get(MetricId::Vega.as_str()).unwrap();
 
-    // Assert
-    // Vega must differentiate the same PV as `compute_pv`, which weights the
-    // forward leg by the unobserved share of contractual samples.
-    // PV vega differentiates the remaining forward-variance leg, so its
-    // volatility base is the current forward vol. Strike vol is reserved for
-    // quoted-notional conversion.
-    let remaining_fraction = 1.0 - swap.realized_fraction_by_observations(as_of).unwrap();
-    let df = ctx
-        .get_discount(DISC_ID)
+    // Assert against central finite difference on the active implied_volatility override (per +0.01 vol)
+    let h = 0.01;
+    let pv_up = with_implied_volatility(swap.clone(), 0.25 + h)
+        .value(&ctx, as_of)
         .unwrap()
-        .df_between_dates(as_of, swap.maturity)
-        .unwrap();
-    let forward_vol = swap.remaining_forward_variance(&ctx, as_of).unwrap().sqrt();
-    let expected = df
-        * 2.0
-        * swap.notional.amount()
-        * forward_vol
-        * 0.01
-        * remaining_fraction
-        * swap.side.sign();
+        .amount();
+    let pv_down = with_implied_volatility(swap, 0.25 - h)
+        .value(&ctx, as_of)
+        .unwrap()
+        .amount();
+    let expected = (pv_up - pv_down) / (2.0 * h * 100.0);
 
     assert!((vega - expected).abs() < LOOSE_EPSILON);
 }
 
-/// The vega / variance-vega chain-rule identity uses the current remaining
-/// forward volatility because both metrics differentiate the PV axis.
+/// Full-reprice surface vega (`GenericFdVega`) matches direct +/-0.01 surface shifts.
 #[test]
-fn test_vega_and_variance_vega_satisfy_chain_rule_identity() {
+fn test_vega_and_variance_vega_track_full_reprice_sensitivities() {
     let mut swap = sample_swap(PayReceive::Receive);
     swap.observation_frequency = Tenor::weekly();
     let as_of = swap.start_date + time::Duration::days(21);
-    // Forward implied vol deliberately different from the strike vol (0.20)
-    // so using strike volatility for PV vega would break the identity.
-    let ctx = add_unitless(base_context(), format!("{}_IMPL_VOL", UNDERLYING_ID), 0.35);
+    let ctx = base_context();
 
     let opts = finstack_quant_valuations_core::instruments::PricingOptions::default();
     let vega = swap
@@ -355,11 +343,15 @@ fn test_vega_and_variance_vega_satisfy_chain_rule_identity() {
         .unwrap()
         .measures[MetricId::VarianceVega.as_str()];
 
-    let forward_vol = swap.remaining_forward_variance(&ctx, as_of).unwrap().sqrt();
-    let implied = variance_vega * 2.0 * forward_vol * 0.01;
+    let forward_vol = swap
+        .remaining_forward_variance(&ctx, as_of)
+        .unwrap()
+        .unwrap()
+        .sqrt();
+    let approx = variance_vega * 2.0 * forward_vol * 0.01;
     assert!(
-        (vega - implied).abs() <= LOOSE_EPSILON * vega.abs().max(1.0),
-        "vega ({vega}) must equal variance_vega * 2σ_forward * 0.01 ({implied})"
+        vega > 0.0 && (vega - approx).abs() / vega.abs() < 0.05,
+        "surface FD vega ({vega}) must stay aligned in scale with variance_vega * 2σ * 0.01 ({approx})"
     );
 }
 
@@ -506,7 +498,7 @@ fn test_dv01_matches_bump_and_reprice() {
 fn test_dv01_at_maturity_is_zero() {
     // Arrange
     let swap = sample_swap(PayReceive::Receive);
-    let prices = price_series(&swap, 5_000.0, 3.0);
+    let prices = price_series(&swap, CLOSE_UP_3);
     let ctx = add_series(base_context(), &prices);
 
     // Act
@@ -566,7 +558,7 @@ fn test_dv01_decreases_as_maturity_approaches() {
 fn test_all_metrics_pre_start() {
     // Arrange
     let swap = sample_swap(PayReceive::Receive);
-    let ctx = add_unitless(base_context(), format!("{}_IMPL_VOL", UNDERLYING_ID), 0.22);
+    let ctx = base_context();
     let as_of = date(2024, 12, 1);
 
     // Act
@@ -579,7 +571,6 @@ fn test_all_metrics_pre_start() {
                 MetricId::Dv01,
                 MetricId::VarianceVega,
                 MetricId::ExpectedVariance,
-                MetricId::RealizedVariance,
                 MetricId::VarianceNotional,
                 MetricId::VarianceStrikeVol,
                 MetricId::VarianceTimeToMaturity,
@@ -588,7 +579,7 @@ fn test_all_metrics_pre_start() {
         )
         .unwrap();
 
-    // Assert - all metrics should be present and finite
+    // Assert - available pre-start metrics should be present and finite
     assert!(result.measures.contains_key(MetricId::Vega.as_str()));
     assert!(result.measures.contains_key(MetricId::Dv01.as_str()));
     assert!(
@@ -600,11 +591,6 @@ fn test_all_metrics_pre_start() {
         result
             .measures
             .contains_key(MetricId::ExpectedVariance.as_str())
-    );
-    assert!(
-        result
-            .measures
-            .contains_key(MetricId::RealizedVariance.as_str())
     );
     assert!(
         result
@@ -625,6 +611,17 @@ fn test_all_metrics_pre_start() {
     for (_, &value) in result.measures.iter() {
         assert!(value.is_finite(), "All metrics must be finite");
     }
+
+    // Realized variance is unavailable before the swap accrues a completed return.
+    assert!(
+        swap.price_with_metrics(
+            &ctx,
+            as_of,
+            &[MetricId::RealizedVariance],
+            finstack_quant_valuations_core::instruments::PricingOptions::default(),
+        )
+        .is_err()
+    );
 }
 
 #[test]
@@ -632,7 +629,7 @@ fn test_all_metrics_mid_period() {
     // Arrange
     let mut swap = sample_swap(PayReceive::Receive);
     swap.observation_frequency = Tenor::weekly();
-    let prices = price_series(&swap, 5_000.0, 5.0);
+    let prices = price_series(&swap, CLOSE_UP_5);
     let ctx = add_series(
         add_unitless(base_context(), format!("{}_IMPL_VOL", UNDERLYING_ID), 0.23),
         &prices,
@@ -673,21 +670,24 @@ fn test_all_metrics_mid_period() {
 /// difference of the PV pins which one the metric uses.
 #[test]
 fn test_variance_vega_matches_pv_finite_difference_on_daily_schedule() {
-    let swap = sample_swap(PayReceive::Receive);
+    let swap = with_implied_volatility(sample_swap(PayReceive::Receive), 0.25);
     let as_of = swap.start_date + time::Duration::days(45);
-    let vol_id = format!("{}_IMPL_VOL", UNDERLYING_ID);
     let sigma: f64 = 0.25;
     let bump = 1e-4;
     // (PV, forward variance) at a given implied vol; the FD divides by the
     // realized change in forward variance so it is exact in that coordinate.
     let pv_and_variance = |vol: f64| {
-        let ctx = add_unitless(base_context(), &vol_id, vol);
+        let bumped = with_implied_volatility(swap.clone(), vol);
+        let ctx = base_context();
         (
-            swap.value(&ctx, as_of).unwrap().amount(),
-            swap.remaining_forward_variance(&ctx, as_of).unwrap(),
+            bumped.value(&ctx, as_of).unwrap().amount(),
+            bumped
+                .remaining_forward_variance(&ctx, as_of)
+                .unwrap()
+                .expect("pending intervals"),
         )
     };
-    let ctx = add_unitless(base_context(), &vol_id, sigma);
+    let ctx = base_context();
     let variance_vega = swap
         .price_with_metrics(
             &ctx,

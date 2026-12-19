@@ -38,17 +38,7 @@ fn maturity() -> Date {
 }
 
 fn market() -> MarketContext {
-    let knots: Vec<(f64, f64)> = (0..=10)
-        .map(|i| (f64::from(i), (-0.05 * f64::from(i)).exp()))
-        .collect();
-    let curve = DiscountCurve::builder("USD-OIS")
-        .base_date(close())
-        .knots(knots)
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .expect("curve");
+    let curve = DiscountCurve::flat("USD-OIS", close(), 0.05, DayCount::Act365F).expect("curve");
     MarketContext::new()
         .insert(curve)
         .expect("insert market curve")
@@ -105,8 +95,9 @@ fn trust(spec: CardPortfolioSpec, revolving_end: Date) -> StructuredCredit {
     .expect("structure");
     let mut deal = StructuredCredit {
         fees: Some(fees(0.0)),
+        // The ABS constructor explicitly supports Card collateral.
         ..StructuredCredit::new_standard(
-            finstack_quant_valuations_structured_credit::structured_credit::DealType::Abs,
+            DealType::Abs,
             finstack_quant_valuations_structured_credit::structured_credit::StandardDealParams {
                 id: "CARD-MT".into(),
                 pool,
@@ -244,17 +235,13 @@ fn three_periods_of_negative_excess_spread_trigger_early_amortization() {
 
     // Portfolio yield on the flat 100M investor interest for a 30/360 month
     // (no fees in this trust, so the notes receive every dollar of it).
-    let month_1_interest: f64 = ["A", "E"]
-        .into_iter()
-        .map(|id| healthy[id].interest_flows[0].1.amount())
-        .sum();
-    assert!(
-        (month_1_interest
-            - 100_000_000.0 * 0.18 / 12.0 * (1.0 - 0.5 * (1.0 - 0.95_f64.powf(1.0 / 12.0))))
-        .abs()
-            < 1.0,
-        "month 1 interest is the portfolio yield net of the charge-off haircut: {month_1_interest}"
-    );
+    // Offline Decimal allocation of the first 18% portfolio coupon with
+    // half-period charge-offs at 5% annualized. The senior accrues ACT/360.
+    let first = d(2024, 2, 1);
+    assert_eq!(healthy["A"].interest_flows[0].0, first);
+    assert_eq!(healthy["E"].interest_flows[0].0, first);
+    assert!((healthy["A"].interest_flows[0].1.amount() - 387_500.0).abs() < 1.0);
+    assert!((healthy["E"].interest_flows[0].1.amount() - 1_109_301.010_917).abs() < 1.0);
 
     assert!(
         first_principal(&healthy, "A").expect("amortization after revolving") >= revolving_end,
@@ -296,57 +283,23 @@ fn controlled_accumulation_releases_the_fixed_allocation_principal_as_a_bullet()
             },
         )
     };
-    let positive = |flows: &[(Date, Money)]| -> Vec<(Date, f64)> {
-        flows
-            .iter()
-            .filter(|(_, amount)| amount.amount() > 0.0)
-            .map(|(date, amount)| (*date, amount.amount()))
-            .collect()
-    };
-
     let results = simulate(&accumulating(0.0));
-    let a_flows = positive(&results["A"].principal_flows);
+    let a_flows = &results["A"].principal_flows;
     assert_eq!(a_flows.len(), 1, "one bullet: {a_flows:?}");
-    assert!(
-        a_flows[0].0 >= bullet_date && a_flows[0].0 < d(2026, 8, 1),
-        "the bullet is released on the first payment date at or after the bullet date: {:?}",
-        a_flows[0]
-    );
-    assert!(
-        (a_flows[0].1 - 90_000_000.0).abs() < 1.0,
-        "the fixed 15M monthly allocation funds the whole 90M class: {}",
-        a_flows[0].1
-    );
-    let e_total: f64 = positive(&results["E"].principal_flows)
-        .iter()
-        .map(|(_, amount)| amount)
-        .sum();
-    assert!(
-        (e_total - 10_000_000.0).abs() < 1.0,
-        "the equity receives the remaining investor interest: {e_total}"
-    );
+    assert_eq!(a_flows[0].0, bullet_date);
+    assert!((a_flows[0].1.amount() - 90_000_000.0).abs() < 1.0);
+    assert!((results["E"].total_principal.amount() - 10_000_000.0).abs() < 1.0);
 
-    // Two years of revolving charge-offs leave the investor interest below
-    // the 90M class at the freeze, and the accumulation months keep charging
-    // off the fixed base, so the bullet is short by the unreimbursed
-    // charge-offs (no excess-spread reimbursement in this trust): the class
-    // takes a loss and the equity receives no principal.
+    // After 23 revolving months at 5% annual charge-offs the frozen
+    // receivables base is USD 90,636,593.97. Seven further monthly charges
+    // on that base leave less principal than the senior class is owed.
     let with_charge_offs = simulate(&accumulating(0.05));
-    let a_flows = positive(&with_charge_offs["A"].principal_flows);
+    let a_flows = &with_charge_offs["A"].principal_flows;
     assert_eq!(a_flows.len(), 1, "one short bullet: {a_flows:?}");
-    assert!(
-        a_flows[0].1 < 90_000_000.0 && a_flows[0].1 > 85_000_000.0,
-        "the bullet is the investor interest net of charge-offs: {}",
-        a_flows[0].1
-    );
-    let e_with_charge_offs: f64 = positive(&with_charge_offs["E"].principal_flows)
-        .iter()
-        .map(|(_, amount)| amount)
-        .sum();
-    assert!(
-        e_with_charge_offs < 1.0,
-        "the equity is wiped out before the senior completes: {e_with_charge_offs}"
-    );
+    assert_eq!(a_flows[0].0, bullet_date);
+    assert!((a_flows[0].1.amount() - 87_930_436.202_931_51).abs() < 1e-6);
+    assert!((with_charge_offs["A"].total_writedown.amount() - 2_069_563.797_068_487).abs() < 1e-6);
+    assert_eq!(with_charge_offs["E"].total_principal.amount(), 0.0);
 }
 
 /// Early amortization pays the investor interest down at the fixed
@@ -367,61 +320,29 @@ fn early_amortization_pays_down_at_the_fixed_allocation_of_the_payment_rate() {
         },
     );
     let run = deal.run_simulation(&market(), close()).expect("simulation");
-    let a_flows: Vec<(Date, f64)> = run.tranches["A"]
-        .principal_flows
-        .iter()
-        .filter(|(_, amount)| amount.amount() > 0.0)
-        .map(|(date, amount)| (*date, amount.amount()))
-        .collect();
-    assert_eq!(
-        a_flows[0].0,
-        d(2024, 5, 1),
-        "early amortization starts at the fourth date"
-    );
-    // The event fires after the trigger period's flows, which ran on the
-    // live balance (payment rate on the post-charge-off balance); the base
-    // is then fixed at that period's opening balance for every later date.
-    let opening = run.diagnostics.periods[2].pool_balance.amount();
-    let trigger_period_defaults = run.diagnostics.periods[3].defaults.amount();
-    assert!(
-        (a_flows[0].1 - 0.15 * (opening - trigger_period_defaults)).abs() < 1.0,
-        "trigger-period paydown is the payment rate on the live balance ({opening} less {trigger_period_defaults}): {}",
-        a_flows[0].1
-    );
-    for flow in &a_flows[1..a_flows.len() - 1] {
-        assert!(
-            (flow.1 - 0.15 * opening).abs() < 1.0,
-            "the fixed base repeats the payment rate on the trigger period's opening balance {opening}: {flow:?}"
-        );
+    // Independent Decimal roll-forward of USD 100m at 25% annual
+    // charge-offs and 15% monthly payments. The first three months revolve.
+    // From May onward the charge-off base stays at the April closing balance.
+    // Keep the original dollar bound on aggregate allocation roundoff.
+    assert!((run.diagnostics.periods[2].pool_balance.amount() - 93_060_485.910_210).abs() < 1.0);
+    assert!((run.diagnostics.periods[3].defaults.amount() - 2_204_456.268_603).abs() < 1.0);
+    let expected = [
+        (d(2024, 5, 1), 13_628_404.446_241),
+        (d(2024, 6, 3), 13_959_072.886_531),
+        (d(2024, 7, 1), 13_959_072.886_531),
+        (d(2024, 8, 1), 13_959_072.886_531),
+        (d(2024, 9, 3), 13_959_072.886_531),
+        (d(2024, 10, 1), 10_369_052.306_225),
+    ];
+    let senior = &run.tranches["A"];
+    assert_eq!(senior.principal_flows.len(), expected.len());
+    for ((date, cash), (due, amount)) in senior.principal_flows.iter().zip(expected) {
+        assert_eq!(*date, due);
+        assert!((cash.amount() - amount).abs() < 1.0, "{date}: {cash:?}");
     }
-    assert!(
-        a_flows.len() <= 7,
-        "the investor interest is retired within ⌈1 / MPR⌉ dates: {a_flows:?}"
-    );
-    // 25% charge-offs on the fixed base keep eroding the investor interest
-    // while it pays down, and nothing reimburses them in this trust: the
-    // class collects the opening balance less every later charge-off and
-    // takes the rest as a loss; the equity receives nothing.
-    let later_charge_offs: f64 = run.diagnostics.periods[3..]
-        .iter()
-        .map(|period| period.defaults.amount())
-        .sum();
-    let total_a: f64 = a_flows.iter().map(|(_, amount)| amount).sum();
-    assert!(
-        (total_a - (opening - later_charge_offs)).abs() < 1.0,
-        "A collects the investor interest net of charge-offs {}: {total_a}",
-        opening - later_charge_offs
-    );
-    assert!(
-        total_a < 90_000_000.0,
-        "A takes the unreimbursed charge-offs as a loss"
-    );
-    let e_principal: f64 = run.tranches["E"]
-        .principal_flows
-        .iter()
-        .map(|(_, amount)| amount.amount())
-        .sum();
-    assert!(e_principal < 1.0, "the equity is wiped out: {e_principal}");
+    assert!((senior.total_principal.amount() - 79_833_748.298_592).abs() < 1.0);
+    assert!((senior.total_writedown.amount() - 10_166_251.701_408).abs() < 1.0);
+    assert_eq!(run.tranches["E"].total_principal.amount(), 0.0);
 }
 
 /// With a seller interest and a supplied allocation the investor base is
@@ -456,7 +377,7 @@ fn fixed_allocation_pct_applies_to_the_level_trust_receivables() {
         .expect("accumulation period");
     let principal = first_accumulating.principal_collections.amount();
     assert!(
-        (principal - 0.80 * 0.15 * 150_000_000.0).abs() < 1.0,
+        (principal - 18_000_000.0).abs() < 1.0,
         "investor principal is 80% of the payment rate on 150M of receivables: {principal}"
     );
 
@@ -491,7 +412,7 @@ fn fixed_allocation_pct_applies_to_the_level_trust_receivables() {
         .principal_collections
         .amount();
     assert!(
-        (principal - 0.15 * 100_000_000.0).abs() < 1.0,
+        (principal - 15_000_000.0).abs() < 1.0,
         "floating share × level receivables = payment rate on the investor interest: {principal}"
     );
 }

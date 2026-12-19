@@ -51,11 +51,23 @@ finstack's `norm_cdf` (`libm::erfc`) matches to near double precision, while
 QuantLib's CDF carries up to ~2.5e-9 on far-OTM tail prices — where finstack is
 the more accurate side.
 
-Every case variant accepts an optional `skip: bool` (`#[serde(default)]`, so
-absent means `false`) as an escape hatch for a known-divergent case that is worth
-pinning but not worth failing on. Four Heston T=1 high-vol-of-vol cases carry the
-flag explicitly; all four are currently `skip: false` and pass at the 1e-6
-tolerance.
+Every price case must run. The runner checks each section count and requires
+unique identifiers. It applies the stated relative limit to every positive
+price, including the two out-of-the-money premiums below 1e-15.
+
+The independent inversion panel in `tests/fixtures/quantlib_implied_vol.json`
+contains 106 unit-annuity quotes. QuantLib 1.43 reproduced both sides of all
+45 Black-76 and eight Bachelier scenarios in the 1.42.1 panel exactly. Use
+the annual volatility supplied to QuantLib as the reference with 1e-8
+absolute tolerance, scaled by the normal-volatility magnitude above one.
+Two Black-76 inputs at forward 100, expiry 0.25 and volatility 0.10 need
+explicit boundary outcomes because rounding dominates their time value.
+
+- The strike 60 call is 39.99999999999999. Require validation below intrinsic.
+- The strike 150 put is 50.00000000000001. Inverting its exact binary64
+  premium above 50 by bisection of the equivalent out-of-the-money Black
+  call using the complementary error function gives 0.10574609513832378.
+  The absolute tolerance stays at 1e-8.
 
 References: QuantLib 1.42.1; Hagan et al. (2002) "Managing Smile Risk";
 Albrecher et al. (2007) "The little Heston trap"; Gatheral (2004); El Euch &

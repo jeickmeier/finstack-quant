@@ -19,19 +19,16 @@ use finstack_quant_valuations_rates::irs::InterestRateSwap;
 use time::macros::date;
 
 fn build_market(rate: f64, base_date: Date) -> MarketContext {
-    let disc_curve = DiscountCurve::builder("USD_OIS")
-        .base_date(base_date)
-        .day_count(DayCount::Act360)
-        .knots([
-            (0.0, 1.0),
-            (1.0, (-rate).exp()),
-            (5.0, (-rate * 5.0).exp()),
-            (10.0, (-rate * 10.0).exp()),
-        ])
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .unwrap();
+    let disc_curve = DiscountCurve::from_zero_rates(
+        "USD_OIS",
+        base_date,
+        &[(1.0, rate), (5.0, rate), (10.0, rate)],
+        finstack_quant_core::math::Compounding::Continuous,
+        DayCount::Act360,
+        finstack_quant_core::math::interp::InterpStyle::MonotoneConvex,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+    )
+    .unwrap();
     let fwd_curve = ForwardCurve::flat("USD_LIBOR_3M", base_date, rate, DayCount::Act360).unwrap();
     MarketContext::new()
         .insert(disc_curve)
@@ -110,7 +107,6 @@ fn metric(
 #[test]
 fn ir_convexity_with_a_linked_projection_matches_a_single_discount_source_bump() {
     use finstack_quant_cashflows::builder::FloatingLegCompounding;
-    use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump};
     use finstack_quant_core::market_data::context::MarketContextState;
     use finstack_quant_core::market_data::term_structures::OvernightProjection;
 
@@ -126,7 +122,7 @@ fn ir_convexity_with_a_linked_projection_matches_a_single_discount_source_bump()
     swap.float_leg.compounding = FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 };
     let mut state = MarketContextState::try_from(&build_market(0.04, as_of)).unwrap();
     state.overnight_projections.insert(
-        source.clone(),
+        source,
         OvernightProjection {
             index_id: swap.float_leg.index_id.clone(),
             projection_curve_id: swap.float_leg.forward_curve_id.clone(),
@@ -134,17 +130,9 @@ fn ir_convexity_with_a_linked_projection_matches_a_single_discount_source_bump()
     );
     let market = MarketContext::try_from(state).unwrap();
 
-    let pv = swap.value_raw(&market, as_of).unwrap();
-    let source_pv = |bp| {
-        let shocked = market
-            .bump([MarketBump::DiscountCurve {
-                id: source.clone(),
-                spec: BumpSpec::parallel_bp(bp),
-            }])
-            .unwrap();
-        swap.value_raw(&shocked, as_of).unwrap()
-    };
-    let expected = (source_pv(1.0) + source_pv(-1.0) - 2.0 * pv) / (1e-4_f64).powi(2);
+    // Offline ACT/360 quarterly cashflows at 4%, with adjusted SOFR
+    // daily discount-ratio products. USD per decimal rate squared, 1 bp central stencil.
+    let expected = 23_786_640.245_816_67_f64;
     let actual = metric(&swap, &market, as_of, MetricId::IrConvexity, "ir_convexity");
     assert_eq!(
         metric(
@@ -156,44 +144,29 @@ fn ir_convexity_with_a_linked_projection_matches_a_single_discount_source_bump()
         ),
         0.0
     );
-    assert!(expected.abs() > 1.0);
     assert!(
         (actual - expected).abs() <= 1e-8 * expected.abs(),
         "metric {actual}, single-source convexity {expected}"
     );
 
     // A separate collateral curve restores an independent second source.
-    // Shock the projection's source directly in the reference calculation.
     let collateral = DiscountCurve::flat("USD-CSA", as_of, 0.03, DayCount::Act365F).unwrap();
     swap.fixed_leg.discount_curve_id = collateral.id().clone();
     swap.float_leg.discount_curve_id = collateral.id().clone();
     let market = market.insert(collateral).unwrap();
-    let corner = |discount_bp, projection_bp| {
-        let bumped = market
-            .bump([
-                MarketBump::DiscountCurve {
-                    id: "USD-CSA".into(),
-                    spec: BumpSpec::parallel_bp(discount_bp),
-                },
-                MarketBump::DiscountCurve {
-                    id: source.clone(),
-                    spec: BumpSpec::parallel_bp(projection_bp),
-                },
-            ])
-            .unwrap();
-        swap.value_raw(&bumped, as_of).unwrap()
-    };
-    let expected =
-        (corner(1.0, 1.0) - corner(1.0, -1.0) - corner(-1.0, 1.0) + corner(-1.0, -1.0)) / 4.0;
+    // 3% ACT/365F collateral and independent 4% overnight projection.
+    let expected = 12_549_623.923_223_406;
     let actual = metric(
         &swap,
         &market,
         as_of,
         MetricId::IrCrossGamma,
         "ir_cross_gamma",
-    ) * 1e-8;
-    assert!(expected.abs() > 0.01);
-    assert!((actual - expected).abs() < 1e-7);
+    );
+    assert!(
+        (actual - expected).abs() < 10.0,
+        "cross gamma {actual}, expected {expected}"
+    );
 }
 
 #[test]
@@ -208,15 +181,15 @@ fn test_ir_convexity_finite_and_flips_with_side() {
     let conv_recv = metric(&recv, &market, as_of, MetricId::IrConvexity, "ir_convexity");
     let conv_pay = metric(&pay, &market, as_of, MetricId::IrConvexity, "ir_convexity");
 
+    // Quarterly ACT/360 cashflows, simultaneous ±1 bp continuous
+    // discount and projection shocks. USD per decimal rate squared.
     assert!(
-        conv_recv.is_finite() && conv_pay.is_finite(),
-        "IrConvexity should be finite (recv={conv_recv}, pay={conv_pay})"
+        (conv_recv - 21_921_609.453_954_715).abs() < 10.0,
+        "{conv_recv}"
     );
-    // Payer PV = -Receiver PV, so the parallel second derivative flips sign and
-    // matches in magnitude.
     assert!(
-        (conv_recv + conv_pay).abs() <= 1e-6 + 1e-3 * conv_recv.abs(),
-        "IrConvexity should flip sign between sides: recv={conv_recv}, pay={conv_pay}"
+        (conv_pay - (-21_921_609.453_954_715)).abs() < 10.0,
+        "{conv_pay}"
     );
 }
 
@@ -244,20 +217,17 @@ fn test_ir_cross_gamma_finite_and_flips_with_side() {
         "ir_cross_gamma",
     );
 
+    // Mixed central difference using the same independent cashflows
+    // and the four combinations of 1 bp discount and projection shifts.
+    assert!((xg_recv - 11_539_231.708_715_647).abs() < 10.0, "{xg_recv}");
     assert!(
-        xg_recv.is_finite() && xg_pay.is_finite(),
-        "IrCrossGamma should be finite (recv={xg_recv}, pay={xg_pay})"
-    );
-    // Mixed discount/forward second derivative also flips sign with the side.
-    assert!(
-        (xg_recv + xg_pay).abs() <= 1e-6 + 1e-3 * xg_recv.abs(),
-        "IrCrossGamma should flip sign between sides: recv={xg_recv}, pay={xg_pay}"
+        (xg_pay - (-11_539_231.708_715_647)).abs() < 10.0,
+        "{xg_pay}"
     );
 }
 
 #[test]
-fn cross_gamma_matches_raw_corners_for_both_discount_representations() {
-    use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump, MarketDataTarget};
+fn cross_gamma_matches_discount_representations_at_both_widths() {
     use finstack_quant_core::market_data::term_structures::{NelsonSiegelModel, ParametricCurve};
 
     let as_of = date!(2023 - 12 - 20);
@@ -266,71 +236,39 @@ fn cross_gamma_matches_raw_corners_for_both_discount_representations() {
     let fwd = swap.float_leg.forward_curve_id.clone();
     let dc = DayCount::Act365F;
     let market = MarketContext::new()
-        .insert(ForwardCurve::flat(fwd.clone(), as_of, 0.045, dc).unwrap())
+        .insert(ForwardCurve::flat(fwd, as_of, 0.045, dc).unwrap())
         .unwrap();
     let nodal = DiscountCurve::flat(&disc, as_of, 0.04, dc).unwrap();
-    let ns = ParametricCurve::builder(disc.clone())
+    let ns = ParametricCurve::builder(disc)
         .base_date(as_of)
         .day_count(dc)
         .model(NelsonSiegelModel::ns(0.04, 0.0, 0.0, 2.0).unwrap())
         .build()
         .unwrap();
     let markets = [
-        (
-            market.clone().insert(nodal).unwrap(),
-            MarketDataTarget::DiscountCurve(disc.clone()),
-        ),
-        (
-            market.insert(ns).unwrap(),
-            MarketDataTarget::ParametricCurve(disc),
-        ),
+        market.clone().insert(nodal).unwrap(),
+        market.insert(ns).unwrap(),
     ];
-    for width in [1.0, 2.5] {
+    // Offline mixed central differences from quarterly 3M term-index
+    // deposit intervals and ACT/365F discount factors. USD per rate².
+    // The original 1e-7 USD/bp² bound is 10 USD per decimal rate².
+    for (width, expected) in [
+        (1.0, -117_652_466.055_005_79),
+        (2.5, -117_652_479.493_175_63),
+    ] {
         swap.metric_pricing_overrides = swap.metric_pricing_overrides.with_rate_bump_bp(width);
-        let mut nodal_corners: Option<[f64; 4]> = None;
-        for (market, target) in &markets {
-            let corner = |d, f| {
-                let bumped = market
-                    .bump([
-                        target.clone().into_bump(BumpSpec::parallel_bp(d)),
-                        MarketBump::ForwardCurve {
-                            id: fwd.clone(),
-                            spec: BumpSpec::parallel_bp(f),
-                        },
-                    ])
-                    .unwrap();
-                swap.value_raw(&bumped, as_of).unwrap()
-            };
-            let pvs = [
-                corner(width, width),
-                corner(width, -width),
-                corner(-width, width),
-                corner(-width, -width),
-            ];
-            if let Some(reference) = nodal_corners {
-                for (actual, expected) in pvs.into_iter().zip(reference) {
-                    assert!((actual - expected).abs() < 1e-7);
-                }
-            } else {
-                nodal_corners = Some(pvs);
-            }
-            let [pp, pm, mp, mm] = pvs;
-            let expected = (pp - pm - mp + mm) / (4.0 * width * width);
+        for market in &markets {
             let actual = metric(
                 &swap,
                 market,
                 as_of,
                 MetricId::IrCrossGamma,
                 "ir_cross_gamma",
-            ) * 1e-8;
-            assert!(expected.abs() > 1.0);
-            assert!(
-                (actual - expected).abs() < 1e-7,
-                "{target:?}: {actual} vs {expected}"
             );
-            if width == 1.0 {
-                assert!((actual + 1.17652466).abs() < 1e-7);
-            }
+            assert!(
+                (actual - expected).abs() < 10.0,
+                "width={width}, gamma={actual}"
+            );
             let mut receiver = swap.clone();
             receiver.side = PayReceive::Receive;
             let reverse = metric(
@@ -339,8 +277,8 @@ fn cross_gamma_matches_raw_corners_for_both_discount_representations() {
                 as_of,
                 MetricId::IrCrossGamma,
                 "ir_cross_gamma",
-            ) * 1e-8;
-            assert!((reverse + expected).abs() < 1e-7);
+            );
+            assert!((reverse + expected).abs() < 10.0);
         }
     }
 }

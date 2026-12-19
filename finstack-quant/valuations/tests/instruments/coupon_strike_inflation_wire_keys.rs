@@ -13,422 +13,120 @@
 //! - the base reference CPI is `base_cpi`, and the contractual inflation lag
 //!   and interpolation are `lag` / `interpolation`.
 //!
-//! Each retired spelling is rejected by `deny_unknown_fields`, and the PV of
-//! migrated JSON examples are checked against recorded values or independent
-//! contractual-rate formulas when the corrected curve annualization applies.
-//! The CMS and inflation references include subsequent pricing corrections
-//! independently reconciled in the September 2026 valuation audit evidence.
+//! Each retired spelling is rejected by `deny_unknown_fields`. USD references
+//! check the economics of each input: they are recalculated without the
+//! engine by `scripts/golden/reference/{coupon,facility,note}_reference.py`.
+//! The limits of each calculation are listed in that folder's README. Exact
+//! legacy wire snapshots separately guard the string encoding where available.
 
-use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::traits::Discounting;
-use finstack_quant_valuations::instruments::PricingOptions;
-use finstack_quant_valuations::instruments::json_loader::instrument_json_of;
-use finstack_quant_valuations::pricer::{parse_boxed_instrument_from_json, price_instrument};
+use super::pricing_cases::{FACILITY, PvReference, SENIOR_NOTE, price_case, pricing_cases};
 use serde_json::Value;
-use std::path::PathBuf;
 
-fn workspace_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .canonicalize()
-        .expect("workspace root")
-}
-
-/// Read a pricing-case source (`{path, pointer}`) relative to the workspace root.
-fn read_source(root: &std::path::Path, source: &Value) -> Value {
-    let mut value = read_json(&root.join(source["path"].as_str().expect("path")));
-    for seg in source["pointer"].as_array().expect("pointer") {
-        value = match seg {
-            Value::String(k) => value[k.as_str()].take(),
-            Value::Number(i) => {
-                value[usize::try_from(i.as_u64().expect("index")).expect("index")].take()
-            }
-            other => panic!("bad pointer segment {other}"),
-        };
-    }
-    value
-}
-
-fn read_json(path: &PathBuf) -> Value {
-    let text = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{path:?}: {e}"));
-    serde_json::from_str(&text).unwrap_or_else(|e| panic!("{path:?}: {e}"))
-}
-
-fn set_path(root: &mut Value, path: &[Value], value: Value) {
-    let mut cur = root;
-    for seg in path {
-        cur = match seg {
-            Value::String(k) => cur
-                .as_object_mut()
-                .expect("object segment")
-                .entry(k.clone())
-                .or_insert(Value::Null),
-            Value::Number(i) => {
-                let idx = usize::try_from(i.as_u64().expect("index")).expect("index");
-                &mut cur.as_array_mut().expect("array segment")[idx]
-            }
-            other => panic!("bad path segment {other}"),
-        };
-    }
-    *cur = value;
-}
-
-#[derive(Clone, Copy)]
-enum PvReference {
-    Recorded(&'static str),
-    ContractualRate,
-    CanonicalRoundtrip,
-}
-
-/// Preserve recorded values where economics are unchanged. Cap/FRA references
-/// explicitly annualize projection-DF growth on the contractual day count;
-/// their former pins treated an ACT/365F curve quote as an ACT/360 index rate.
+/// USD references for the pricing catalogue. Each entry's comment states its
+/// basis, verified by `scripts/golden/reference/coupon_reference.py` (unless
+/// noted otherwise).
 const PINNED_PV: &[(&str, PvReference)] = &[
-    ("asset_backed_facility", PvReference::CanonicalRoundtrip),
-    ("cap_floor", PvReference::ContractualRate),
-    // Recorded on the factor-native projection curve: floating-leg growth is
-    // the projection-factor ratio annualized on the contractual ACT/360
-    // accrual, rather than the ACT/365F curve clock. Re-recorded 2026-12-05
-    // when the CMS reference swap moved to accrual on adjusted dates.
-    ("cms_option", PvReference::Recorded("147741.2011738433")),
+    ("asset_backed_facility", FACILITY),
+    // QuantLib 1.43 SOFR fixing/index dates, Fed payment dates, unadjusted
+    // ACT/360 accruals, 20% Black volatility (`coupon_reference.py`).
+    ("cap_floor", PvReference::Usd(493_124.898_443_061_8)),
+    // QuantLib 1.43 Fed calendar, T+2, adjusted ACT/360 swap accruals.
+    // Offline Decimal projection and Hagan duration correction, Black at 20%.
+    // CMS spread option pins the converged 256-point Gauss-Legendre integral
+    // with a 5e-7 USD quadrature tolerance (decoupled from production's
+    // 20-point Gauss-Hermite truncation order, which sits ~1.35e-7 below).
+    (
+        "cms_option",
+        PvReference::WireAndUsd("147741.2011738433", 147_741.201_173_843_33),
+    ),
     (
         "cms_spread_option",
-        PvReference::Recorded("14331.773027608686"),
+        PvReference::UsdTol(14_331.773_027_743_122, 5e-7),
     ),
-    ("cms_swap", PvReference::Recorded("-99609.73751908023")),
-    ("commodity_swap", PvReference::Recorded("57241.7791093929")),
-    ("deposit", PvReference::Recorded("725.21946906583275")),
-    ("forward_rate_agreement", PvReference::ContractualRate),
     (
-        "inflation_cap_floor",
-        PvReference::Recorded("3742.8532069163152"),
+        "cms_swap",
+        PvReference::WireAndUsd("-99609.73751908023", -99_609.737_519_080_17),
     ),
-    ("inflation_linked_bond", PvReference::CanonicalRoundtrip),
-    ("inflation_swap", PvReference::Recorded("-4080.80319999993")),
-    ("quanto_option", PvReference::Recorded("257243.97126877715")),
-    // These wire tests check the current canonical contract exactly; model
-    // discretization/RNG evolution is covered by the dedicated model tests.
-    ("snowball", PvReference::CanonicalRoundtrip),
-    ("structured_credit", PvReference::CanonicalRoundtrip),
-    ("tarn", PvReference::CanonicalRoundtrip),
+    // Twelve monthly USD 5k settlements through the Dec 31 stub, then
+    // the Jan 3 to July 1 ACT/360 net deposit cashflows (separate contract).
+    (
+        "commodity_swap",
+        PvReference::WireAndUsd("57241.7791093929", 57_241.779_109_392_85),
+    ),
+    (
+        "deposit",
+        PvReference::WireAndUsd("725.21946906583275", 725.219_469_065_845_9),
+    ),
+    // Receive-fixed 3x6 FRA settled at start date, ACT/360 (`coupon_reference.py`).
+    (
+        "forward_rate_agreement",
+        PvReference::Usd(13_774.892_753_729_828),
+    ),
+    (
+        // October CPI at 14/31, Jan 15 ACT/365F projection, 20% Black
+        // on annualized CPI ratios to the lagged Oct 15 fixing.
+        "inflation_cap_floor",
+        PvReference::WireAndUsd("3742.8532069163152", 3_742.853_206_916_297_4),
+    ),
+    // Decimal TIPS PV (`facility_reference.py`). Semiannual 1.25% real coupons plus
+    // par, three-month lag, CPI 14/31 into each April or October, base
+    // 100. The catalogue zero-volatility maturity floor is out of the money.
+    (
+        "inflation_linked_bond",
+        PvReference::Usd(3_359_979.722_766_133),
+    ),
+    (
+        "inflation_swap",
+        PvReference::WireAndUsd("-4080.80319999993", -4_080.803_2),
+    ),
+    // JPY equity carry with 60 bp total dividend and quanto adjustment,
+    // 4,000 units at contractual FX, USD discounting.
+    (
+        "quanto_option",
+        PvReference::WireAndUsd("257243.97126877715", 257_243.971_268_777_15),
+    ),
+    // Offline Hull–White integration on the contractual dates. The same
+    // 32 Philox antithetic pairs feed an independent NumPy Cholesky of the
+    // full joint OU rate/integral covariance (32-point Gauss–Legendre).
+    // Rechecked at 16 nodes. The reference re-derives the model on the
+    // pricer's own seeded draws, so these USD pins check the path arithmetic
+    // at the declared seed and say nothing about sampling accuracy.
+    ("snowball", PvReference::Usd(1_007_316.101_310_712)),
+    ("tarn", PvReference::Usd(886_894.811_790_615_6)),
+    ("structured_credit", SENIOR_NOTE),
     (
         "yoy_inflation_swap",
-        PvReference::Recorded("-13354.316264726407"),
+        PvReference::WireAndUsd("-13354.316264726407", -13_354.316_264_726_41),
     ),
 ];
 
-/// Independent rate-instrument reference: projection discount factors encode
-/// growth, while the contract's accrual fraction determines the fixing's units.
-/// The oracle uses neither the instrument pricer nor its projection helper.
-fn contractual_rate_reference(
-    instrument: &dyn finstack_quant_valuations::instruments::Instrument,
-    market: &MarketContext,
-    as_of: finstack_quant_core::dates::Date,
-) -> f64 {
-    use finstack_quant_cashflows::builder::RollRule;
-    use finstack_quant_cashflows::builder::{BuildPeriodsParams, build_periods};
-    use finstack_quant_core::dates::{DateExt, DayCount, DayCountContext, calendar_by_id_strict};
-    use finstack_quant_core::market_data::term_structures::ForwardCurve;
-    use finstack_quant_core::types::IndexId;
-    use finstack_quant_models::closed_form::black76_price;
-    use finstack_quant_valuations::instruments::PayReceive;
-    use finstack_quant_valuations::instruments::rates::cap_floor::CapFloor;
-    use finstack_quant_valuations::instruments::rates::fra::ForwardRateAgreement;
-    use finstack_quant_valuations::market::conventions::ConventionRegistry;
-    use rust_decimal::prelude::ToPrimitive;
-
-    let index_rate = |curve: &ForwardCurve, start, end, alpha| {
-        let start_time = curve
-            .day_count()
-            .year_fraction(curve.base_date(), start, DayCountContext::default())
-            .expect("projection start");
-        let end_time = curve
-            .day_count()
-            .year_fraction(curve.base_date(), end, DayCountContext::default())
-            .expect("projection end");
-        (curve.df(start_time).expect("start DF") / curve.df(end_time).expect("end DF") - 1.0)
-            / alpha
-    };
-    if let Some(fra) = instrument.as_any().downcast_ref::<ForwardRateAgreement>() {
-        let curve = market
-            .get_forward(fra.forward_curve_id.as_str())
-            .expect("forward");
-        let discount = market
-            .get_discount(fra.discount_curve_id.as_str())
-            .expect("discount");
-        let alpha = fra
-            .day_count
-            .year_fraction(fra.start_date, fra.maturity, DayCountContext::default())
-            .expect("contract accrual");
-        let forward = index_rate(&curve, fra.start_date, fra.maturity, alpha);
-        let fixed = fra.fixed_rate.to_f64().expect("fixed rate");
-        let direction = if fra.side == PayReceive::Receive {
-            -1.0
-        } else {
-            1.0
-        };
-        return direction * fra.notional.amount() * (forward - fixed) * alpha
-            / (1.0 + forward * alpha)
-            * discount
-                .df_between_dates(as_of, fra.start_date)
-                .expect("settlement DF");
-    }
-    let cap = instrument
-        .as_any()
-        .downcast_ref::<CapFloor>()
-        .expect("cap or FRA oracle");
-    assert!(cap.overnight_coupon.is_none(), "reference covers term caps");
-    assert_eq!(
-        cap.rate_option_type,
-        finstack_quant_valuations::instruments::rates::cap_floor::RateOptionType::Cap
-    );
-    let curve = market
-        .get_forward(cap.forward_curve_id.as_str())
-        .expect("forward");
-    let discount = market
-        .get_discount(cap.discount_curve_id.as_str())
-        .expect("discount");
-    let vol = market
-        .get_surface(cap.vol_surface_id.as_str())
-        .expect("volatility");
-    let sigma = vol.vols()[0];
-    assert!(
-        vol.vols().iter().all(|value| *value == sigma),
-        "reference requires flat Black vol"
-    );
-    let registry = ConventionRegistry::try_global().expect("conventions");
-    let convention = registry
-        .require_rate_index(&IndexId::new(cap.forward_curve_id.as_str()))
-        .expect("term-index convention");
-    assert_eq!(cap.forward_curve_id.as_str(), "USD-SOFR-3M");
-    let schedule_calendar_id = cap
-        .calendar_id
-        .as_deref()
-        .unwrap_or(&convention.market_calendar_id);
-    let fixing_calendar = calendar_by_id_strict(&format!("{schedule_calendar_id}+sofr"))
-        .expect("joint contractual and SOFR publication calendar");
-    let index_calendar = calendar_by_id_strict("sofr").expect("SOFR deposit calendar");
-    let index_tenor = convention.tenor.expect("published term tenor");
-    let periods = build_periods(BuildPeriodsParams {
-        start: cap.start_date,
-        end: cap.maturity,
-        frequency: cap.frequency,
-        stub: cap.stub,
-        business_day_convention: cap.business_day_convention,
-        calendar_id: schedule_calendar_id,
-        end_of_month: false,
-        day_count: cap.day_count,
-        payment_lag_days: convention.default_payment_lag_days,
-        reset_lag_days: None,
-        adjust_accrual_dates: false,
-        roll_rule: RollRule::None,
-    })
-    .expect("cap schedule");
-    let strike =
-        cap.strike.to_f64().expect("strike") - cap.spread_bp.to_f64().expect("spread bp") * 1e-4;
-    periods
-        .iter()
-        .map(|period| {
-            let fixing = period
-                .accrual_start
-                .add_business_days(-convention.default_reset_lag_days, fixing_calendar)
-                .expect("term fixing");
-            assert!(fixing >= as_of, "reference covers future fixings");
-            let expiry = DayCount::Act365F
-                .year_fraction(as_of, fixing, DayCountContext::default())
-                .expect("option time");
-            // CME three-month Term SOFR is quoted for a T+2 spot deposit.
-            // ACT/360 annualizes that deposit, while the caplet pays on coupon accrual.
-            let spot = fixing
-                .add_business_days(2, index_calendar)
-                .expect("index spot");
-            let maturity = index_tenor
-                .add_to_date(
-                    spot,
-                    Some(index_calendar),
-                    convention.market_business_day_convention,
-                )
-                .expect("index maturity");
-            let index_alpha = convention
-                .day_count
-                .year_fraction(spot, maturity, DayCountContext::default())
-                .expect("index accrual");
-            let forward = index_rate(&curve, spot, maturity, index_alpha);
-            discount
-                .df_between_dates(as_of, period.payment_date)
-                .expect("payment DF")
-                * period.accrual_year_fraction
-                * cap.notional.amount()
-                * black76_price(
-                    forward,
-                    strike,
-                    sigma,
-                    expiry,
-                    finstack_quant_models::types::OptionType::Call,
-                )
-                .expect("valid option inputs")
-        })
-        .sum()
-}
-
-/// Price the UI pricing case for `ty` after applying the case's own patches and
-/// then `extra` (`(path, value)` pairs on the instrument envelope). Returns the
-/// exact `Money` amount string and whether it matches its financial reference.
-fn price_case(
-    cases: &Value,
-    ty: &str,
-    extra: &[(Value, Value)],
-    reference: PvReference,
-) -> (String, bool) {
-    let root = workspace_root();
-    let case = cases["cases"]
-        .as_array()
-        .expect("cases")
-        .iter()
-        .find(|c| c["type"] == ty)
-        .unwrap_or_else(|| panic!("no pricing case for {ty}"));
-    let mut instrument = read_source(&root, &case["instrumentSource"]);
-    for patch in case["instrumentPatches"].as_array().expect("patches") {
-        set_path(
-            &mut instrument,
-            patch["path"].as_array().expect("path"),
-            patch["value"].clone(),
-        );
-    }
-    for (path, value) in extra {
-        set_path(
-            &mut instrument,
-            path.as_array().expect("path"),
-            value.clone(),
-        );
-    }
-    let mut market = read_source(&root, &case["marketSource"]);
-    for patch in case["marketPatches"].as_array().expect("patches") {
-        set_path(
-            &mut market,
-            patch["path"].as_array().expect("path"),
-            patch["value"].clone(),
-        );
-    }
-    let mut market: MarketContext = serde_json::from_value(market).expect("market");
-    if ty == "inflation_linked_bond" {
-        instrument["instrument"]["spec"]["floor_vol_surface_id"] =
-            serde_json::json!("US-CPI-RATIO-VOL");
-        market = market.insert_surface(
-            finstack_quant_core::market_data::surfaces::VolSurface::builder("US-CPI-RATIO-VOL")
-                .secondary_axis(finstack_quant_core::market_data::surfaces::VolSurfaceAxis::Strike)
-                .quote_type(
-                    finstack_quant_core::market_data::surfaces::VolQuoteType::BlackLognormal,
-                )
-                .interpolation_mode(
-                    finstack_quant_core::market_data::surfaces::VolInterpolationMode::Vol,
-                )
-                .expiries(&[0.1, 20.0])
-                .secondary_values(&[0.5, 1.0, 2.0])
-                .row(&[0.05; 3])
-                .row(&[0.05; 3])
-                .build()
-                .expect("ratio vol"),
-        );
-    }
-    let parsed = parse_boxed_instrument_from_json(&instrument.to_string(), None, None)
-        .unwrap_or_else(|e| panic!("{ty}: {e}"));
-    let request = &case["request"];
-    let result = price_instrument(
-        &parsed,
-        &market,
-        request["asOf"].as_str().expect("asOf"),
-        request["model"].as_str().expect("model"),
-        &[],
-        PricingOptions::default(),
-    )
-    .unwrap_or_else(|e| panic!("{ty}: {e}"));
-    let value = serde_json::to_value(result.value).expect("money");
-    let amount = value["amount"].as_str().expect("amount").to_string();
-    let matches = match reference {
-        PvReference::Recorded(expected) => amount == expected,
-        PvReference::ContractualRate => {
-            let as_of =
-                finstack_quant_core::dates::parse_iso_date(request["asOf"].as_str().expect("asOf"))
-                    .expect("valuation date");
-            let expected = contractual_rate_reference(parsed.as_instrument(), &market, as_of);
-            let actual: f64 = amount.parse().expect("amount number");
-            // Independent DF-ratio subtraction and Black aggregation may differ
-            // by f64 roundoff. USD 1e-7 is far below any economic discrepancy.
-            assert!(
-                (actual - expected).abs() < 1e-7,
-                "{ty}: contractual reference {expected}, actual {actual}"
-            );
-            true
-        }
-        PvReference::CanonicalRoundtrip => {
-            let canonical_json =
-                finstack_quant_valuations::instruments::json_loader::InstrumentEnvelope::new(
-                    instrument_json_of(parsed.as_instrument()).expect("registered instrument"),
-                );
-            instrument = serde_json::to_value(canonical_json).expect("canonical contract JSON");
-            let canonical = parse_boxed_instrument_from_json(&instrument.to_string(), None, None)
-                .expect("roundtripped instrument");
-            let roundtripped = price_instrument(
-                &canonical,
-                &market,
-                request["asOf"].as_str().expect("asOf"),
-                request["model"].as_str().expect("model"),
-                &[],
-                PricingOptions::default(),
-            )
-            .expect("roundtripped price");
-            let canonical_value = serde_json::to_value(roundtripped.value).expect("money");
-            canonical_value["amount"].as_str() == Some(amount.as_str())
-        }
-    };
-    (amount, matches)
-}
-
-fn pricing_cases() -> Value {
-    read_json(
-        &workspace_root().join("finstack-quant/valuations/tests/instruments/pricing-cases.json"),
-    )
-}
-
-/// Every instrument this slice migrates reprices, from the UI pricing-case
-/// catalogue inputs, to its recorded native PV or independent contractual-rate
-/// reference. Unchanged recorded references retain exact `Money` strings.
 #[test]
-fn migrated_examples_reprice_to_recorded_reference() {
+fn migrated_examples_reprice_to_reference() {
     let cases = pricing_cases();
-    let mismatches: Vec<String> = PINNED_PV
-        .iter()
-        .filter_map(|(ty, expected)| {
-            let (actual, matches) = price_case(&cases, ty, &[], *expected);
-            (!matches).then(|| format!("(\"{ty}\", \"{actual}\"),"))
-        })
-        .collect();
-    assert!(
-        mismatches.is_empty(),
-        "PV moved:\n{}",
-        mismatches.join("\n")
-    );
+    for &(ty, expected) in PINNED_PV {
+        expected.check(ty, price_case(&cases, ty, &[]));
+    }
 }
 
 /// A pricing case, the instrument patches that set a non-zero input, and the
-/// independently reviewed PV for that economic input.
+/// reference PV for that economic input.
 type RescaleCheck = (&'static str, Vec<(Value, Value)>, PvReference);
 
 /// Inputs whose unit changed (a decimal margin or floor now quoted in basis
 /// points) reprice to the reviewed PV for the same economic input, when the
 /// example's zero default is replaced by a non-zero value.
 #[test]
-fn rescaled_inputs_reprice_to_recorded_reference() {
+fn rescaled_inputs_reprice_to_reference() {
     use serde_json::json;
     let cases = pricing_cases();
     let spec = |key: &str| json!(["instrument", "spec", key]);
     let checks: Vec<RescaleCheck> = vec![
         (
-            // 15bp margin over the cap index (was the decimal `spread` 0.0015).
+            // 15bp margin over the cap index (was the decimal `spread` 0.0015),
+            // verified by `scripts/golden/reference/coupon_reference.py`.
             "cap_floor",
             vec![(spec("spread_bp"), json!("15"))],
-            PvReference::ContractualRate,
+            PvReference::Usd(550_838.243_547_780_7),
         ),
         (
             // 25bp over the CMS rate and a 10bp floating funding margin (were
@@ -454,7 +152,7 @@ fn rescaled_inputs_reprice_to_recorded_reference() {
             ],
             // The funding leg accrues its explicit 0.25 fractions, distinct
             // from the 92/92/91/90-day projection-factor spans.
-            PvReference::Recorded("-19229.841495359782"),
+            PvReference::WireAndUsd("-19229.841495359782", -19_229.841_495_358_967),
         ),
         (
             // A floating pool asset at SOFR + 450bp with a 5000bp index floor
@@ -485,21 +183,14 @@ fn rescaled_inputs_reprice_to_recorded_reference() {
                     json!(5000.0),
                 ),
             ],
-            PvReference::CanonicalRoundtrip,
+            // Senior-note schedule (`facility_reference.py`), 54.5% asset coupon with
+            // the floor binding. All senior interest is covered.
+            PvReference::Usd(109_039_473.364_704_4),
         ),
     ];
-    let mismatches: Vec<String> = checks
-        .iter()
-        .filter_map(|(ty, extra, expected)| {
-            let (actual, matches) = price_case(&cases, ty, extra, *expected);
-            (!matches).then(|| format!("{ty}: {actual}"))
-        })
-        .collect();
-    assert!(
-        mismatches.is_empty(),
-        "PV moved:\n{}",
-        mismatches.join("\n")
-    );
+    for (ty, extra, expected) in checks {
+        expected.check(ty, price_case(&cases, ty, &extra));
+    }
 }
 
 /// Serialize `instrument`, insert `retired` with `value` into the object at

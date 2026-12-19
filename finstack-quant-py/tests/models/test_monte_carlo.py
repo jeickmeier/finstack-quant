@@ -1,8 +1,15 @@
-"""Tests for Monte Carlo pricing through the pricer and engine surfaces."""
+"""Tests for Monte Carlo pricing through the pricer and engine surfaces.
+
+Seeded references use offline NumPy 2.5.1 Philox4x32-10 replay with the
+declared seed, path ID as stream, open midpoint uniforms and Box-Muller
+normals. The exact GBM samples and antithetic groups are in model years.
+Tolerances of 1e-12 to 1e-10 allow for floating-point reduction order.
+"""
 
 from collections.abc import Callable
 import json
 import math
+from pathlib import Path
 import pickle
 
 import pytest
@@ -53,7 +60,7 @@ class TestEuropeanPricer:
             },
             _ONE_STEP,
         ).estimate
-        assert result.mean.amount > 0.0
+        assert result.mean.amount == pytest.approx(10.471323184623945, abs=1e-11)
 
     def test_put_price_positive(self, pricer: EuropeanPricer) -> None:
         """ATM put price should be positive."""
@@ -69,7 +76,7 @@ class TestEuropeanPricer:
             },
             _ONE_STEP,
         ).estimate
-        assert result.mean.amount > 0.0
+        assert result.mean.amount == pytest.approx(5.620304503592065, abs=1e-11)
 
     def test_call_itm_more_expensive(self, pricer: EuropeanPricer) -> None:
         """A lower strike (deeper ITM) call should be more expensive."""
@@ -97,10 +104,11 @@ class TestEuropeanPricer:
             },
             _ONE_STEP,
         ).estimate
+        assert itm.mean.amount == pytest.approx(24.559900286550615, abs=1e-11)
         assert itm.mean.amount > atm.mean.amount
 
-    def test_put_call_parity_approx(self, pricer: EuropeanPricer) -> None:
-        """Put-call parity: C - P ≈ e^(-rT) * (S*e^((r-q)T) - K)."""
+    def test_seeded_call_and_put(self, pricer: EuropeanPricer) -> None:
+        """Independent one-step Philox replay and continuous-rate Black-Scholes prices."""
         spot, strike, r, q, vol, expiry = 100.0, 100.0, 0.05, 0.0, 0.20, 1.0
         call = pricer.price_gbm(
             {
@@ -126,10 +134,13 @@ class TestEuropeanPricer:
             },
             _ONE_STEP,
         ).estimate
-        lhs = call.mean.amount - put.mean.amount
-        forward = spot * math.exp((r - q) * expiry)
-        rhs = math.exp(-r * expiry) * (forward - strike)
-        assert lhs == pytest.approx(rhs, abs=2.0)
+        assert call.mean.amount == pytest.approx(10.471323184623945, abs=1e-11)
+        assert put.mean.amount == pytest.approx(5.620304503592065, abs=1e-11)
+        # Four standard errors from the independent seeded Philox sample.
+        assert call.stderr == pytest.approx(0.06623672792250317, abs=1e-12)
+        assert put.stderr == pytest.approx(0.038714206115870294, abs=1e-12)
+        assert call.mean.amount == pytest.approx(10.450583572185565, abs=0.26494691169001267)
+        assert put.mean.amount == pytest.approx(5.573526022256971, abs=0.15485682446348117)
 
     def test_result_attributes(self, pricer: EuropeanPricer) -> None:
         """MoneyEstimate exposes stderr, ci_lower, ci_upper, num_paths."""
@@ -145,7 +156,7 @@ class TestEuropeanPricer:
             },
             _ONE_STEP,
         ).estimate
-        assert result.stderr > 0.0
+        assert result.stderr == pytest.approx(0.06623672792250317, abs=1e-12)
         assert result.ci_lower.amount < result.mean.amount
         assert result.ci_upper.amount > result.mean.amount
         assert result.num_paths == 50_000
@@ -178,7 +189,8 @@ class TestEuropeanPricer:
             },
             _ONE_STEP,
         ).estimate
-        assert r1.mean.amount == pytest.approx(r2.mean.amount, abs=1e-10)
+        assert r1.mean.amount == r2.mean.amount
+        assert r1.mean.amount == pytest.approx(10.5892675696753, abs=1e-10)
 
 
 _GBM_SPEC = {
@@ -297,10 +309,9 @@ def test_simulate_paths_antithetic_stores_each_stream_and_its_mirror() -> None:
     # Stored path 2k is stream k; path 2k + 1 negates its normal draws.
     assert paired.values[0:5] == plain.values[0:5]
     assert paired.values[10:15] == plain.values[5:10]
-    drift = (0.05 - 0.01 - 0.5 * 0.2**2) * 0.25
-    up = math.log(paired.values[1] / 100.0) - drift
-    down = math.log(paired.values[6] / 100.0) - drift
-    assert up == pytest.approx(-down, abs=1e-12)
+    # First quarter spots for Philox4x32-10 stream 0 and its mirror (NumPy replay).
+    assert paired.values[1] == pytest.approx(94.57612640211201, abs=1e-12)
+    assert paired.values[6] == pytest.approx(106.79758259391055, abs=1e-12)
 
 
 def test_simulate_paths_scheme_changes_the_paths_but_not_the_seeded_draws() -> None:
@@ -351,7 +362,7 @@ def test_simulate_paths_maps_invalid_specs_to_value_error(spec: object, message:
         simulate_paths(spec)  # type: ignore[arg-type]
 
 
-def test_lrm_greeks_share_the_plain_asian_price_and_bracket_the_bump_delta() -> None:
+def test_lrm_greeks_share_the_plain_asian_price_and_match_independent_scores() -> None:
     pricer = PathDependentPricer(20_000, 7, use_parallel=False)
     call = {
         "spot": 100.0,
@@ -371,14 +382,22 @@ def test_lrm_greeks_share_the_plain_asian_price_and_bracket_the_bump_delta() -> 
     assert str(greeks.price.mean.currency) == "USD"
     assert greeks.delta.num_paths == greeks.vega.num_paths == 20_000
 
-    bump = 0.5
-    up = pricer.price_asian({**call, "spot": 100.0 + bump}, settings=_MONTHLY).estimate.mean.amount
-    down = pricer.price_asian({**call, "spot": 100.0 - bump}, settings=_MONTHLY).estimate.mean.amount
-    assert abs(greeks.delta.mean - (up - down) / (2 * bump)) < 5 * greeks.delta.stderr
-    assert greeks.vega.stderr > 0.0
+    expected = json.loads((Path(__file__).parents[1] / "data/monte_carlo_references.json").read_text())["asian_lrm"]
+    assert greeks.price.mean.amount == pytest.approx(expected["price"], abs=1e-11)
+    assert greeks.delta.mean == pytest.approx(expected["delta"], abs=1e-11)
+    assert greeks.delta.stderr == pytest.approx(expected["delta_stderr"], abs=1e-11)
+    assert greeks.vega.mean == pytest.approx(expected["vega"], abs=1e-11)
+    # NumPy seed-7 replay of 20,000 monthly GBM paths and per-vol-point scores.
+    assert greeks.price.stderr == pytest.approx(0.07316955028393826, abs=1e-11)
+    assert greeks.vega.stderr == pytest.approx(0.01847878171639959, abs=1e-11)
 
     put = pricer.price_with_lrm_greeks({**call, "option_type": "put"}, settings=_MONTHLY, currency="EUR")
-    assert put.delta.mean < 0.0
+    assert put.price.mean.amount == pytest.approx(5.221708689671342, abs=1e-11)
+    assert put.price.stderr == pytest.approx(0.052560213108688934, abs=1e-11)
+    assert put.delta.mean == pytest.approx(expected["put_delta"], abs=1e-11)
+    assert put.delta.stderr == pytest.approx(0.010056396970109367, abs=1e-11)
+    assert put.vega.mean == pytest.approx(0.23327741632896531, abs=1e-11)
+    assert put.vega.stderr == pytest.approx(0.01437426571954867, abs=1e-11)
     assert str(put.price.mean.currency) == "EUR"
 
 
@@ -430,7 +449,8 @@ def test_gbm_preserves_integrated_variance_at_short_expiry() -> None:
     ordinary = pricer.price_gbm(base, _ONE_STEP).estimate
     scaled = {**base, "volatility": 1e155, "time_to_expiry": 1e-310}
     short = pricer.price_gbm(scaled, {**_ONE_STEP, "expiry": 1e-310}).estimate
-    assert short.mean.amount == pytest.approx(ordinary.mean.amount, rel=1e-12)
+    assert ordinary.mean.amount == pytest.approx(45.932927434944396, rel=1e-12)
+    assert short.mean.amount == pytest.approx(45.932927434944396, rel=1e-12)
 
 
 def test_asian_flat_geometric_and_signed_historical_fixings() -> None:
@@ -441,7 +461,7 @@ def test_asian_flat_geometric_and_signed_historical_fixings() -> None:
     assert pricer.price_asian(fixed, tied).estimate.mean.amount == 0.0
     observed = {**_MONTHLY, "fixings": [], "history": [1e16, 1.0, -1e16]}
     price = pricer.price_asian({**base, "strike": 0.2}, observed).estimate
-    assert price.mean.amount == pytest.approx(1 / 3 - 0.2)
+    assert price.mean.amount == pytest.approx(0.13333333333333333)
 
 
 def test_lrm_streams_more_than_four_million_grid_points() -> None:
@@ -464,8 +484,12 @@ def test_mc_raw_market_validation(field: str, value: float) -> None:
             price(market, _MONTHLY)
 
 
-@pytest.mark.parametrize("averaging", ["arithmetic", "geometric"])
-def test_asian_schedule_duplicates_and_history(averaging: str) -> None:
+@pytest.mark.parametrize(
+    ("averaging", "payoff", "price"),
+    [("arithmetic", 36.666666666666664, 29.159290485900936), ("geometric", 26.96070952851464, 19.035808709781033)],
+)
+def test_asian_schedule_duplicates_and_history(averaging: str, payoff: float, price: float) -> None:
+    """Undiscounted settlement for fixings 100, 200 and 80, strike 90."""
     settings = {
         "time_grid": {"type": "times", "times": [0.0, 0.2, 0.9, 1.0]},
         "averaging": averaging,
@@ -475,12 +499,12 @@ def test_asian_schedule_duplicates_and_history(averaging: str) -> None:
     pricer = PathDependentPricer(500, 7, use_parallel=False, antithetic=True)
     fixed = {**_CALL, "rate": 0.0, "dividend_yield": 0.0, "volatility": 0.0, "strike": 90.0}
     assert EuropeanPricer(500).price_gbm(fixed, _ONE_STEP).estimate.mean.amount == pytest.approx(10.0)
-    average = 380.0 / 3.0 if averaging == "arithmetic" else (100.0 * 200.0 * 80.0) ** (1 / 3)
-    assert pricer.price_asian(fixed, settings).estimate.mean.amount == pytest.approx(average - 90.0)
+    assert pricer.price_asian(fixed, settings).estimate.mean.amount == pytest.approx(payoff, abs=1e-12)
     with pytest.raises(ValueError, match="vol"):
         pricer.price_with_lrm_greeks(fixed, settings)
     greeks = pricer.price_with_lrm_greeks(_CALL, settings)
-    assert greeks.price.mean.amount == pytest.approx(pricer.price_asian(_CALL, settings).estimate.mean.amount)
+    assert greeks.price.mean.amount == pytest.approx(price, abs=1e-11)
+    assert pricer.price_asian(_CALL, settings).estimate.mean.amount == pytest.approx(price, abs=1e-11)
     assert greeks.price.num_paths == greeks.delta.num_paths == greeks.vega.num_paths == 500
     assert greeks.price.num_simulated_paths == 1000
     assert greeks.price.sampling == {"type": "antithetic"}
@@ -508,7 +532,8 @@ def test_mc_relative_stderr_handles_zero_and_small_means() -> None:
     assert type(zero).from_json(zero.to_json()).relative_stderr() is None
     small = pricer.price_gbm({**_CALL, "spot": 1e-11, "strike": 1e-11}, _ONE_STEP).estimate
     assert 0 < small.mean.amount < 1e-10
-    assert small.relative_stderr() == pytest.approx(small.stderr / small.mean.amount)
+    # Independent Philox replay of the 128-path estimate at this scale.
+    assert small.relative_stderr() == pytest.approx(0.14072226018096137, abs=1e-12)
 
 
 @pytest.mark.parametrize("construction", ["chronological", "brownian_bridge"])
@@ -639,7 +664,7 @@ def test_paired_finite_difference_geometry_uncertainty_and_work() -> None:
         "num_paths": 3,
         "antithetic": True,
         "use_parallel": False,
-        "bump_fraction": 5 * 2.0**-55,
+        "bump_fraction": 1.3877787807814457e-16,
     }
     delta, gamma = finite_diff_delta(spec), finite_diff_gamma(spec)
     assert delta.grid == [0.0, 1.0]
@@ -657,7 +682,7 @@ def test_paired_finite_difference_geometry_uncertainty_and_work() -> None:
         FiniteDiffEstimate.from_json(json.dumps(payload | {"num_valuations": 6}))
     for invalid in (
         {"std_dev": 1.0, "stderr": 1.0, "ci_95": [-1.0, 1.0]},
-        {"std_dev": 3**0.5, "stderr": 1.0, "ci_95": [-42.0, 42.0]},
+        {"std_dev": 1.7320508075688772, "stderr": 1.0, "ci_95": [-42.0, 42.0]},
     ):
         with pytest.raises(ValueError, match="uncertainty"):
             FiniteDiffEstimate.from_json(json.dumps(payload | invalid))

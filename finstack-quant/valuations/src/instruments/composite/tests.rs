@@ -70,15 +70,15 @@ impl Pricer for CountingEquity {
     fn price_dyn(
         &self,
         instrument: &dyn Instrument,
-        _market: &MarketContext,
+        market: &MarketContext,
         as_of: finstack_quant_core::dates::Date,
     ) -> std::result::Result<ValuationResult, PricingError> {
         self.0.fetch_add(1, Ordering::Relaxed);
-        Ok(ValuationResult::stamped(
-            instrument.id(),
-            as_of,
-            Money::from((17_i64, Currency::USD)),
-        ))
+        STANDARD
+            .pricers()
+            .get_pricer(self.key())
+            .expect("registered equity pricer")
+            .price_dyn(instrument, market, as_of)
     }
 }
 
@@ -181,9 +181,12 @@ fn composite_capture_observes_unit_pricing_and_excludes_leg_risk() -> Result<()>
     assert_eq!(capture.source.as_deref(), Some("A"));
     let tree = capture.tree.expect("single pricing tree");
     let unit = tree.root_value.expect("unit value");
-    assert!((result.value.amount() - (2.0 * unit + 5.0)).abs() < 1e-9);
+    // Immediate par call plus 90 ACT/365F days of interest on USD 1,000.
+    // Two units with a USD 5 side holding, then four units.
+    assert!((unit - 1_012.328_767_123_287_7).abs() < 1e-9);
+    assert!((result.value.amount() - 2_029.657_534_246_575_3).abs() < 1e-9);
     let ambiguous = price(convertible("B"))?;
-    assert!((ambiguous.value.amount() - 4.0 * unit).abs() < 1e-9);
+    assert!((ambiguous.value.amount() - 4_049.315_068_493_150_6).abs() < 1e-9);
     let diagnostic = ambiguous.capture.expect("capture diagnostic");
     assert!(diagnostic.error.is_some() && diagnostic.tree.is_none());
     Ok(())
@@ -248,10 +251,11 @@ fn composite_capture_preserves_the_tree_when_a_sibling_expires_today() -> Result
             .initialize_fixed(as_of)?
             .instrument;
             let result = root.price_with_metrics(&market, as_of, &[], options.clone())?;
-            assert_eq!(
-                result.value.amount(),
-                alone.value.amount() + today.value.amount()
-            );
+            // At zero rates the expiring payer is worthless. Only
+            // the immediately callable convertible contributes value.
+            assert_eq!(today.value.amount(), 0.0);
+            assert_eq!(result.value, alone.value);
+            assert!((result.value.amount() - 1_012.328_767_123_287_7).abs() < 1e-9);
             let capture = result.capture.expect("composite capture");
             assert_eq!(capture.source.as_deref(), Some(id));
             assert_eq!(capture.tree, native.tree);
@@ -276,7 +280,6 @@ fn composite_capture_stops_export_on_a_failed_first_leg() -> Result<()> {
     let autocallable = |id: &str| -> Result<_> {
         let mut note = Autocallable::example()?;
         note.id = id.into();
-        note.instrument_pricing_overrides.model_config.mc_paths = Some(8);
         Ok(CompositeLegSpec::new(
             id,
             InstrumentJson::Autocallable(note),
@@ -325,7 +328,8 @@ fn registered_child_valuation_counts_by_depth() -> Result<()> {
         registry: Some(Arc::new(registry)),
         ..Default::default()
     };
-    for depth in [1, 2, 4, 8] {
+    // Each level adds one USD 1 side position to the USD 99 leaf.
+    for (depth, expected) in [(1, 100.0), (2, 101.0), (4, 103.0), (8, 107.0)] {
         let composite = chain_spec(depth)?.initialize_fixed(as_of)?.instrument;
         for menu in [&[][..], &[MetricId::Delta][..]] {
             calls.store(0, Ordering::Relaxed);
@@ -339,10 +343,15 @@ fn registered_child_valuation_counts_by_depth() -> Result<()> {
                 return Err(Error::Internal("missing composite details".into()));
             };
             assert_eq!(calls.load(Ordering::Relaxed), depth + 1);
-            assert_eq!(result.value.amount(), 17.0 * (depth + 1) as f64);
+            assert_eq!(result.value.amount(), expected);
             assert_eq!(details.exposures.paths.len(), depth + 1);
             for path in &details.exposures.paths {
-                assert_eq!(path.value.amount(), 17.0);
+                let quote = if path.instrument_id.as_str() == "LEAF" {
+                    99.0
+                } else {
+                    1.0
+                };
+                assert_eq!(path.value.amount(), quote);
                 assert_eq!(path.quantity, 1.0);
                 if !menu.is_empty() {
                     let delta =
@@ -362,7 +371,8 @@ fn flat_books_validate_and_price_one_time_per_leg() -> Result<()> {
     let mut registry = STANDARD.pricers().clone();
     registry.replace(CountingEquity(Arc::clone(&calls)));
     let options = PricingOptions::default().with_registry(Arc::new(registry));
-    for width in [2, 8, 32, 64] {
+    // Each long/short pair is short one USD 123 share.
+    for (width, expected) in [(2, -123.0), (8, -492.0), (32, -1_968.0), (64, -3_936.0)] {
         let mut spec = chain_spec(1)?;
         spec.legs = (0..width)
             .map(|i| {
@@ -387,7 +397,7 @@ fn flat_books_validate_and_price_one_time_per_leg() -> Result<()> {
         assert_eq!(calls.load(Ordering::Relaxed), width);
         assert_eq!(super::spec::LEG_VISITS.with(|n| n.get()), width);
         assert_eq!(super::spec::DEFINITION_HASHES.with(|n| n.get()), 0);
-        assert_eq!(result.value.amount(), -17.0 * width as f64 / 2.0);
+        assert_eq!(result.value.amount(), expected);
         assert_eq!(result.measures.len(), width);
     }
     Ok(())
@@ -416,14 +426,14 @@ fn identical_leaf_quotes_share_only_with_matching_inherited_settings() -> Result
             options.clone(),
         )?;
         assert_eq!(calls.load(Ordering::Relaxed), expected);
-        assert_eq!(result.value.amount(), 0.0);
+        assert_eq!(result.value.amount(), -98.0);
         let delta = MetricId::composite(&MetricId::Delta, &["LEAF"]);
         assert_eq!(result.measures.get(&delta), Some(&-1.0));
         let Some(crate::results::ValuationDetails::Composite(details)) = result.details else {
             return Err(Error::Internal("missing details".into()));
         };
-        assert_eq!(details.leg_results[0].native_value.amount(), -34.0);
-        assert_eq!(details.leg_results[1].native_value.amount(), 34.0);
+        assert_eq!(details.leg_results[0].native_value.amount(), -198.0);
+        assert_eq!(details.leg_results[1].native_value.amount(), 100.0);
         assert_eq!(details.exposures.paths[2].path, ["ROOT", "NODE-1", "LEAF"]);
     }
     Ok(())
@@ -448,8 +458,9 @@ fn layered_shocks_apply_once_to_each_admitted_value() -> Result<()> {
     book.scenario_pricing_overrides.scenario_price_shock_decimal = Some(0.1);
     let market = MarketContext::new();
     let result = book.price_with_metrics(&market, as_of, &[], PricingOptions::default())?;
-    let expected_inner = (1.0 + 99.0 * 1.5) * 0.75;
-    let expected = (1.0 - 2.0 * expected_inner) * 1.1;
+    // Offline marks after the leaf, child and parent shocks, in USD.
+    let expected_inner = 112.125;
+    let expected = -245.575;
     assert!((result.value.amount() - expected).abs() < 1e-10);
     assert!((book.value_raw(&market, as_of)? - expected).abs() < 1e-10);
     let Some(crate::results::ValuationDetails::Composite(details)) = result.details else {
@@ -459,10 +470,7 @@ fn layered_shocks_apply_once_to_each_admitted_value() -> Result<()> {
         details.leg_results[1].valuation.value.amount(),
         expected_inner
     );
-    assert_eq!(
-        details.leg_results[1].reporting_value.amount(),
-        -2.0 * expected_inner
-    );
+    assert_eq!(details.leg_results[1].reporting_value.amount(), -224.25);
     assert_eq!(details.exposures.paths[2].quantity, -2.0);
     Ok(())
 }
@@ -534,7 +542,7 @@ fn retained_fx_failure_uses_the_same_child_prices_and_withholds_delta() -> Resul
     )?;
     // Requesting FX01 directly requires a declared pair on the parent.
     assert_eq!(calls.load(Ordering::Relaxed), 3);
-    assert_eq!(result.value.amount(), 51.0);
+    assert_eq!(result.value.amount(), 101.0);
     let failure = result.metric_failure.expect("missing FX01 pair");
     assert_eq!(failure.metric_id, Some(MetricId::Fx01));
     assert_eq!(failure.withheld_metrics, [MetricId::Delta]);
@@ -799,14 +807,14 @@ fn notional_weighting_normalizes_requested_gross() -> Result<()> {
     )?;
     assert_eq!(resolved.instrument.state.resolved_legs[0].quantity, 0.75);
     assert_eq!(resolved.instrument.state.resolved_legs[1].quantity, -2.25);
-    let gross = resolved
-        .instrument
-        .state
-        .resolved_legs
-        .iter()
-        .map(|leg| leg.quantity.abs() * 100.0)
-        .sum::<f64>();
-    assert!((gross - 300.0).abs() < 1.0e-12);
+    assert_eq!(
+        resolved.instrument.state.weighting_inputs["leg.A.notional"],
+        100.0
+    );
+    assert_eq!(
+        resolved.instrument.state.weighting_inputs["leg.B.notional"],
+        100.0
+    );
     Ok(())
 }
 
@@ -831,7 +839,14 @@ fn delta_neutral_weighting_uses_unit_metrics_and_anchor_scale() -> Result<()> {
     )?;
     assert_eq!(resolved.instrument.state.resolved_legs[0].quantity, 1.0);
     assert_eq!(resolved.instrument.state.resolved_legs[1].quantity, -0.5);
-    assert!((1.0_f64 * 2.0 + -0.5 * 4.0).abs() < 1.0e-12);
+    assert_eq!(
+        resolved.instrument.state.weighting_inputs["leg.A.metric.delta"],
+        2.0
+    );
+    assert_eq!(
+        resolved.instrument.state.weighting_inputs["leg.B.metric.delta"],
+        4.0
+    );
     Ok(())
 }
 
@@ -1161,7 +1176,7 @@ fn deposit_pair_composite(
     let curve =
         finstack_quant_core::market_data::term_structures::DiscountCurve::builder("USD-OIS")
             .base_date(as_of)
-            .knots([(0.0, 1.0), (1.0, (-0.04_f64).exp())])
+            .knots([(0.0, 1.0), (1.0, 0.960_789_439_152_323_2)])
             .day_count(finstack_quant_core::dates::DayCount::Act365F)
             .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -1205,7 +1220,7 @@ fn theta_of(instrument: &dyn Instrument, market: &MarketContext) -> Result<f64> 
 #[test]
 fn period_measures_convert_signed_holdings_but_never_scale_the_horizon() -> Result<()> {
     let day = date!(2024 - 01 - 02);
-    let (pair, mut unit, market) = deposit_pair_composite("1W")?;
+    let (pair, _, market) = deposit_pair_composite("1W")?;
     let rates = Arc::new(SimpleFxProvider::new());
     rates.set_quotes(&[(Currency::USD, Currency::EUR, 0.8)])?;
     let market = market.insert_fx(FxMatrix::new(rates, None));
@@ -1216,7 +1231,6 @@ fn period_measures_convert_signed_holdings_but_never_scale_the_horizon() -> Resu
     spec.legs[1].score = -0.5;
     let mut book = spec.initialize_fixed(day)?.instrument;
     book.metric_pricing_overrides.theta_period = Some(Tenor::weekly());
-    unit.metric_pricing_overrides.theta_period = Some(Tenor::weekly());
     let menu = [
         MetricId::Theta,
         MetricId::ThetaCarry,
@@ -1232,20 +1246,27 @@ fn period_measures_convert_signed_holdings_but_never_scale_the_horizon() -> Resu
         book.applicable_metrics(&menu, book.family().metrics()),
         menu
     );
-    let baseline = unit.price_with_metrics(&market, day, &menu, PricingOptions::default())?;
     let combined = book.price_with_metrics(&market, day, &menu, PricingOptions::default())?;
-    for id in &menu {
+    // Offline flat-4% ACT/365F marks on the USD 100,000 Jan 3 advance and
+    // USD 102,250 Jul 1 repayment. Net 2.5 deposits, USD/EUR 0.8.
+    // Amounts in EUR, apart from the seven-day horizon.
+    for (id, expected) in menu.iter().zip([
+        131.938_022_594_637,
+        -200_000.0,
+        200_131.938_022_594_64,
+        7.0,
+        131.938_022_594_637,
+        0.0,
+        0.0,
+        131.938_022_594_637,
+        0.0,
+    ]) {
         let single = book.price_with_metrics(
             &market,
             day,
             std::slice::from_ref(id),
             PricingOptions::default(),
         )?;
-        let expected = if *id == MetricId::ThetaPeriodDays {
-            7.0
-        } else {
-            (3.0 - 0.5) * 0.8 * baseline.measures[id]
-        };
         for result in [&combined, &single] {
             assert!(
                 (result.measures[id] - expected).abs() < 1e-8,
@@ -1305,8 +1326,11 @@ fn linear_breakeven_uses_net_carry_and_net_rate_exposure() -> Result<()> {
         &[MetricId::CarryTotal, MetricId::Dv01],
         PricingOptions::default(),
     )?;
-    let expected = -totals.measures[&MetricId::CarryTotal] / totals.measures[&MetricId::Dv01];
-    assert!(expected.is_finite() && expected != 0.0);
+    // One net deposit. Flat-4% ACT/365F one-day carry and centered OIS
+    // DV01 prepared independently from the two dated USD amounts above.
+    assert!((totals.measures[&MetricId::CarryTotal] - 0.027_700_081_907).abs() < 1e-9);
+    assert!((totals.measures[&MetricId::Dv01] - (-4.943_500_042_122)).abs() < 1e-9);
+    let expected = 0.005_603_334_008_517;
     for menu in [
         &[MetricId::Breakeven][..],
         &[MetricId::Breakeven, MetricId::Dv01, MetricId::CarryTotal][..],
@@ -1398,6 +1422,7 @@ fn joint_history_reprices_the_hedge_before_measuring_tail_losses() -> Result<()>
             (MetricId::ExpectedShortfall, reference.expected_shortfall),
         ] {
             if menu.contains(&id) {
+                let expected = expected.expect("nonempty VaR/ES");
                 assert!((result.measures[&id] - expected).abs() < 1e-10);
             }
         }
@@ -1496,10 +1521,9 @@ fn composite_metric_overrides_are_leg_defaults_and_leg_settings_win() -> Result<
             .get(&MetricId::ThetaPeriodDays),
     );
     assert!(result.measures.contains_key(&MetricId::ThetaPeriodDays));
-    assert!(
-        (total - (own_expected + inherit_expected)).abs() <= 1.0e-9 * total.abs().max(1.0),
-        "primitive paths use the same defaults: {total}"
-    );
+    // Two deposits under the same one-day horizon. The independent
+    // flat-4% reference is in USD, allowing for discount roundoff.
+    assert!((total - 0.055_400_163_814_25).abs() <= 1e-9, "{total}");
     Ok(())
 }
 

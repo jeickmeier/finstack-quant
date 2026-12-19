@@ -1,13 +1,81 @@
 use std::collections::BTreeMap;
 
 use finstack_quant_core::Result;
-use finstack_quant_core::math::stats::{correlation, mean};
+use finstack_quant_core::math::stats::{mean, variance};
 use finstack_quant_core::types::IssuerId;
 
 use super::config::VolModelChoice;
 use super::validation::validation_err;
 use crate::FactorId;
 use crate::credit::hierarchy::AdderVolSource;
+
+/// Complete aligned panel of basis-point factor changes (`n_obs >= 2`).
+pub(super) struct AlignedFactorChanges {
+    pub(super) factor_ids: Vec<FactorId>,
+    pub(super) columns: Vec<Vec<f64>>,
+    pub(super) n_obs: usize,
+}
+
+impl AlignedFactorChanges {
+    /// Validate and materialize one complete aligned matrix of bp factor changes.
+    pub(super) fn from_factor_returns(
+        factor_id_order: &[FactorId],
+        factor_returns: &BTreeMap<FactorId, Vec<Option<f64>>>,
+    ) -> Result<Self> {
+        let mut columns = Vec::with_capacity(factor_id_order.len());
+        let mut expected_len: Option<usize> = None;
+
+        for fid in factor_id_order {
+            let series = factor_returns.get(fid).ok_or_else(|| {
+                validation_err(format!(
+                    "CreditCalibrator: missing return series for active factor {}",
+                    fid.as_str()
+                ))
+            })?;
+            match expected_len {
+                None => expected_len = Some(series.len()),
+                Some(len) if series.len() != len => {
+                    return Err(validation_err(format!(
+                        "CreditCalibrator: factor {} has {} change rows, expected {len}",
+                        fid.as_str(),
+                        series.len()
+                    )));
+                }
+                _ => {}
+            }
+            if series.len() < 2 {
+                return Err(validation_err(format!(
+                    "CreditCalibrator: active factor {} requires at least 2 aligned bp changes, got {}",
+                    fid.as_str(),
+                    series.len()
+                )));
+            }
+            let mut col = Vec::with_capacity(series.len());
+            for (t, value) in series.iter().enumerate() {
+                let Some(v) = value else {
+                    return Err(validation_err(format!(
+                        "CreditCalibrator: active factor {} has incomplete bp change at index {t}",
+                        fid.as_str()
+                    )));
+                };
+                if !v.is_finite() {
+                    return Err(validation_err(format!(
+                        "CreditCalibrator: active factor {} has non-finite bp change {v} at index {t}",
+                        fid.as_str()
+                    )));
+                }
+                col.push(*v);
+            }
+            columns.push(col);
+        }
+
+        Ok(Self {
+            factor_ids: factor_id_order.to_vec(),
+            columns,
+            n_obs: expected_len.unwrap_or(0),
+        })
+    }
+}
 
 /// Step 6 (part A): per-issuer adder annualized **vol** (std dev) computed
 /// from the residual series after the last level, for every issuer with at
@@ -64,32 +132,25 @@ pub(super) fn adder_vols_from_history(
         {
             continue;
         }
-        let ann_var = variance_for_choice(series, vol_model, annualization_factor);
-        out.insert(issuer.clone(), ann_var.sqrt());
+        let valid: Vec<f64> = series.iter().flatten().copied().collect();
+        if let Ok(ann_var) = variance_for_choice(&valid, vol_model, annualization_factor) {
+            out.insert(issuer.clone(), ann_var.sqrt());
+        }
     }
     out
 }
 
 fn variance_for_choice(
-    series: &[Option<f64>],
+    values: &[f64],
     vol_model: VolModelChoice,
     annualization_factor: f64,
-) -> f64 {
+) -> Result<f64> {
     match vol_model {
-        VolModelChoice::Sample => sample_variance_annualized(series, annualization_factor),
-        VolModelChoice::Ewma { lambda } => ewma_variance(series, lambda, annualization_factor),
+        VolModelChoice::Sample => sample_variance_annualized(values, annualization_factor),
+        VolModelChoice::Ewma { lambda } => {
+            ewma_variance_annualized(values, lambda, annualization_factor)
+        }
     }
-}
-
-fn collect_series_refs<'a>(
-    factor_id_order: &[FactorId],
-    factor_returns: &'a BTreeMap<FactorId, Vec<Option<f64>>>,
-    empty: &'a [Option<f64>],
-) -> Vec<&'a [Option<f64>]> {
-    factor_id_order
-        .iter()
-        .map(|fid| factor_returns.get(fid).map(Vec::as_slice).unwrap_or(empty))
-        .collect()
 }
 
 /// Step 6 (part B): build the peer proxy index for the bucket-peer cascade.
@@ -199,152 +260,96 @@ pub(super) fn assign_adder_vol(
     Ok((0.0, AdderVolSource::Default))
 }
 
-/// Annualized unbiased sample variance over the `Some` entries of a sparse
-/// series. Returns `0.0` when fewer than 2 valid observations exist.
-///
-/// Extracted from the previous inline bodies of [`factor_variances`] and
-/// [`adder_vols_from_history`] so both estimators share one implementation.
-fn sample_variance_annualized(series: &[Option<f64>], annualization_factor: f64) -> f64 {
-    let valid: Vec<f64> = series.iter().filter_map(|v| *v).collect();
-    let n = valid.len();
-    if n < 2 {
-        return 0.0;
+/// Annualized unbiased sample variance (`n - 1` divisor) via Core scaled moments.
+pub(super) fn sample_variance_annualized(values: &[f64], annualization_factor: f64) -> Result<f64> {
+    let per_period = variance(values)?.ok_or_else(|| {
+        validation_err(format!(
+            "CreditCalibrator: sample variance requires at least 2 observations, got {}",
+            values.len()
+        ))
+    })?;
+    if per_period == 0.0 {
+        return Ok(0.0);
     }
-    let nf = n as f64;
-    let mean = valid.iter().sum::<f64>() / nf;
-    let var = valid.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / (nf - 1.0);
-    (var * annualization_factor).max(0.0)
+    let annual = per_period * annualization_factor;
+    if !annual.is_finite() || annual == 0.0 {
+        return Err(finstack_quant_core::Error::Internal(
+            "annualized sample variance outside representable binary64 range".into(),
+        ));
+    }
+    Ok(annual.max(0.0))
 }
 
-/// Annualized RiskMetrics EWMA variance over the `Some` entries of a sparse
-/// series.
+/// Annualized RiskMetrics zero-mean finite-window EWMA variance over a dense slice.
 ///
-/// Implements the finite-window normalized exponentially weighted variance
-/// with the RiskMetrics zero-mean convention (squared returns, no demeaning):
-///
-/// ```text
-/// σ² = (1 − λ) · Σ_{t=0}^{T−1} λ^{T−1−t} · r_t²  /  (1 − λ^T)
-/// ```
-///
-/// computed by the serial recursion `acc ← λ·acc + (1 − λ)·r²` (oldest →
-/// newest) followed by the `1 − λ^T` normalization, then multiplied by
-/// `annualization_factor`. Missing (`None`) entries are skipped; the recency
-/// ordering is taken over the observed entries only. Returns `0.0` when fewer
-/// than 2 valid observations exist (mirrors [`sample_variance_annualized`]).
-///
-/// # References
-///
-/// - Longerstaey, J., & Spencer, M. (1996). *RiskMetrics — Technical
-///   Document* (4th ed.). J.P. Morgan/Reuters. §5.2 (recommends λ = 0.94 for
-///   daily data, λ = 0.97 for monthly). `docs/REFERENCES.md#jpmorgan1996RiskMetrics`
-pub(super) fn ewma_variance(series: &[Option<f64>], lambda: f64, annualization_factor: f64) -> f64 {
-    let valid: Vec<f64> = series.iter().filter_map(|v| *v).collect();
-    let n = valid.len();
-    if n < 2 {
-        return 0.0;
+/// Uses binary-power scaling and stabilized recency normalization
+/// `1 - λ^n = -expm1(n * log1p(λ - 1))` across `0 < λ < 1`.
+pub(super) fn ewma_variance_annualized(
+    values: &[f64],
+    lambda: f64,
+    annualization_factor: f64,
+) -> Result<f64> {
+    if values.len() < 2 {
+        return Err(validation_err(format!(
+            "CreditCalibrator: EWMA variance requires at least 2 observations, got {}",
+            values.len()
+        )));
     }
+    if !lambda.is_finite() || lambda <= 0.0 || lambda >= 1.0 {
+        return Err(validation_err(format!(
+            "CreditCalibrator: EWMA lambda must lie strictly in (0, 1), got {lambda}"
+        )));
+    }
+    let mut max_abs = 0.0_f64;
+    for &r in values {
+        if !r.is_finite() {
+            return Err(validation_err(format!(
+                "CreditCalibrator: EWMA observation must be finite, got {r}"
+            )));
+        }
+        max_abs = max_abs.max(r.abs());
+    }
+    if max_abs == 0.0 {
+        return Ok(0.0);
+    }
+    let exp = max_abs.log2().floor() as i32;
+    let scale = 2.0_f64.powi(exp);
     let mut acc = 0.0_f64;
-    for r in &valid {
-        acc = lambda * acc + (1.0 - lambda) * r * r;
+    for &r in values {
+        let u = r / scale;
+        acc = lambda * acc + u * u;
     }
-    // λ ∈ (0, 1) (validated in `validate_calibration_config`) and n ≥ 2, so
-    // the normalizer is strictly positive.
-    let norm = 1.0 - lambda.powf(n as f64);
-    ((acc / norm) * annualization_factor).max(0.0)
+    // 1 - λ^n = -expm1(n * ln(1 + (λ - 1))) avoids cancellation near λ = 1 and λ = 0.
+    let one_minus_lambda = 1.0 - lambda;
+    let denom = -((values.len() as f64) * (-one_minus_lambda).ln_1p()).exp_m1();
+    let weight = one_minus_lambda / denom;
+    let per_period_scaled = acc * weight;
+    let annual = if (-500..=500).contains(&exp) {
+        (per_period_scaled * (scale * scale)) * annualization_factor
+    } else {
+        let sd = (per_period_scaled * annualization_factor).sqrt() * scale;
+        sd * sd
+    };
+    if !annual.is_finite() || (annual == 0.0 && per_period_scaled > 0.0) {
+        return Err(finstack_quant_core::Error::Internal(
+            "annualized EWMA variance outside representable binary64 range".into(),
+        ));
+    }
+    Ok(annual.max(0.0))
 }
 
-/// Step 8: per-factor annualized variance under the configured vol model.
-///
-/// Returns annualized factor variances (already squared) suitable for placing
-/// on the diagonal of `Σ`. Values are **not** std devs; callers must not take
-/// a square root before inserting into the covariance matrix. Sparse entries
-/// (`None`, empty-bucket dates) are skipped by both estimators.
-///
-/// - [`VolModelChoice::Sample`]: unbiased (Bessel-corrected) sample variance;
-///   see [`sample_variance_annualized`].
-/// - [`VolModelChoice::Ewma`]: RiskMetrics exponentially weighted variance;
-///   see [`ewma_variance`].
+/// Step 8: per-factor annualized variance under the configured vol model on aligned bp changes.
 pub(super) fn factor_variances(
-    factor_returns: &BTreeMap<FactorId, Vec<Option<f64>>>,
+    aligned: &AlignedFactorChanges,
     vol_model: VolModelChoice,
     annualization_factor: f64,
-) -> BTreeMap<FactorId, f64> {
+) -> Result<BTreeMap<FactorId, f64>> {
     let mut out = BTreeMap::new();
-    for (fid, series) in factor_returns {
-        out.insert(
-            fid.clone(),
-            variance_for_choice(series, vol_model, annualization_factor),
-        );
+    for (fid, series) in aligned.factor_ids.iter().zip(&aligned.columns) {
+        let var = variance_for_choice(series, vol_model, annualization_factor)?;
+        out.insert(fid.clone(), var);
     }
-    out
-}
-
-/// Compute the flat (row-major) sample correlation matrix over the factor return
-/// series. For each pair `(i, j)` only dates where BOTH factors have `Some(_)`
-/// are used (pairwise complete observation).
-///
-/// If a factor has fewer than 2 valid observations, all off-diagonal entries in
-/// its row/column are set to 0.0 (i.e. the factor is treated as uncorrelated).
-///
-/// Means, covariance, and both variances are all formed over the same
-/// pairwise-overlap window (see the inline comment in the loop body) via
-/// [`finstack_quant_core::math::stats::correlation`], so each entry is a proper
-/// finite sample correlation in `[-1, 1]`.
-///
-/// # PSD guarantee
-///
-/// The raw pairwise-overlap correlation matrix is **not guaranteed to be
-/// positive semi-definite** (e.g. when the number of factors exceeds the number
-/// of observations or pairwise overlaps differ). Callers that require a PSD
-/// matrix must use [`CovarianceStrategy::Ridge`][super::CovarianceStrategy] or
-/// [`CovarianceStrategy::FullSampleRepaired`][super::CovarianceStrategy], both
-/// of which apply nearest-correlation repair when the raw sample matrix is not
-/// PSD.
-pub(super) fn sample_correlation_flat(
-    factor_id_order: &[FactorId],
-    factor_returns: &BTreeMap<FactorId, Vec<Option<f64>>>,
-) -> finstack_quant_core::Result<Vec<f64>> {
-    let n = factor_id_order.len();
-    if n == 0 {
-        return Ok(vec![]);
-    }
-
-    // Materialise each factor's series (missing factors get an empty series).
-    let series = collect_series_refs(factor_id_order, factor_returns, &[]);
-
-    // Flat row-major result — diagonal = 1.0, off-diagonal filled below.
-    let mut rho = vec![0.0_f64; n * n];
-    for i in 0..n {
-        rho[i * n + i] = 1.0;
-    }
-
-    let mut overlap_i = Vec::new();
-    let mut overlap_j = Vec::new();
-    for i in 0..n {
-        for j in (i + 1)..n {
-            // Pairwise: use only dates where both factors are observed.
-            //
-            // The covariance, both variances, and the means MUST all be formed
-            // over the same pairwise-overlap window. A factor's marginal mean
-            // (over its full valid history) generally differs from its mean on
-            // the subset of dates where the *other* factor is also observed; on
-            // a sparse panel the two windows can be wildly different.
-            overlap_i.clear();
-            overlap_j.clear();
-            for (vi_opt, vj_opt) in series[i].iter().zip(series[j].iter()) {
-                if let (Some(vi), Some(vj)) = (*vi_opt, *vj_opt) {
-                    overlap_i.push(vi);
-                    overlap_j.push(vj);
-                }
-            }
-            // Fewer than two overlapping dates, or a constant series, give 0.
-            let corr = correlation(&overlap_i, &overlap_j)?.unwrap_or(0.0);
-            rho[i * n + j] = corr;
-            rho[j * n + i] = corr;
-        }
-    }
-
-    Ok(rho)
+    Ok(out)
 }
 
 /// Compute `Σ = D · ρ · D` from standard deviations and flat correlation matrix.
@@ -362,62 +367,24 @@ pub(super) fn d_rho_d(stds: &[f64], rho_flat: &[f64], n: usize) -> Vec<f64> {
     out
 }
 
-/// Ledoit-Wolf covariance/correlation assembly over the complete-case rows of
-/// the sparse factor-return panel.
+/// Ledoit-Wolf covariance assembly over the aligned bp-change panel.
 ///
-/// Builds the row-major `T_c × n` observation matrix from dates where every
-/// factor in `factor_id_order` is observed, delegates to
-/// [`finstack_quant_core::math::linalg::ledoit_wolf_shrinkage`], annualizes
-/// the shrunk covariance, and derives the (scale-invariant) correlation
-/// `ρ_ij = Σ*_ij / √(Σ*_ii · Σ*_jj)`.
-///
-/// Returns `(correlation_rows, annualized_covariance_flat)`.
-///
-/// # Errors
-///
-/// Returns [`finstack_quant_core::Error::Validation`] when fewer than 2
-/// complete observations exist or the core shrinkage routine rejects the
-/// panel.
-pub(super) fn ledoit_wolf_cov_and_corr(
-    factor_id_order: &[FactorId],
-    factor_returns: &BTreeMap<FactorId, Vec<Option<f64>>>,
+/// Returns `(shrinkage_intensity, annualized_covariance_flat)`.
+pub(super) fn ledoit_wolf_cov(
+    aligned: &AlignedFactorChanges,
     annualization_factor: f64,
-) -> Result<(Vec<Vec<f64>>, Vec<f64>)> {
-    let n = factor_id_order.len();
-    let series = collect_series_refs(factor_id_order, factor_returns, &[]);
-    let t_max = series.iter().map(|s| s.len()).max().unwrap_or(0);
-
-    // Complete-case rows: dates where every factor is observed.
-    let mut rows: Vec<f64> = Vec::new();
-    let mut row = Vec::with_capacity(n);
-    let mut t_complete = 0usize;
-    for date_idx in 0..t_max {
-        row.clear();
-        let mut complete = true;
-        for s in &series {
-            match s.get(date_idx).copied().flatten() {
-                Some(v) => row.push(v),
-                None => {
-                    complete = false;
-                    break;
-                }
-            }
-        }
-        if complete {
-            rows.extend_from_slice(&row);
-            t_complete += 1;
+) -> Result<(f64, Vec<f64>)> {
+    let n = aligned.factor_ids.len();
+    let t = aligned.n_obs;
+    let mut rows = Vec::with_capacity(t * n);
+    for date_idx in 0..t {
+        for col in &aligned.columns {
+            rows.push(col[date_idx]);
         }
     }
-    if t_complete < 2 {
-        return Err(validation_err(format!(
-            "LedoitWolf: only {t_complete} complete observation(s) across all {n} factor(s); \
-             need at least 2. Use Ridge or FullSampleRepaired for sparse panels."
-        )));
-    }
 
-    let lw = finstack_quant_core::math::linalg::ledoit_wolf_shrinkage(&rows, t_complete, n)?;
-
-    let mut cov_ann = lw.covariance.clone();
+    let lw = finstack_quant_core::math::linalg::ledoit_wolf_shrinkage(&rows, t, n)?;
+    let mut cov_ann = lw.covariance;
     for v in &mut cov_ann {
         let annual = *v * annualization_factor;
         if !annual.is_finite() || (annual == 0.0 && *v != 0.0) {
@@ -428,34 +395,5 @@ pub(super) fn ledoit_wolf_cov_and_corr(
         *v = annual;
     }
 
-    let mut corr_rows: Vec<Vec<f64>> = Vec::with_capacity(n);
-    for i in 0..n {
-        let mut row = Vec::with_capacity(n);
-        for j in 0..n {
-            if i == j {
-                row.push(1.0);
-                continue;
-            }
-            let var_i = lw.covariance[i * n + i];
-            let var_j = lw.covariance[j * n + j];
-            if var_i > 0.0 && var_j > 0.0 {
-                let cov = lw.covariance[i * n + j];
-                let corr = (cov / var_i.min(var_j).sqrt()) / var_i.max(var_j).sqrt();
-                if !corr.is_finite()
-                    || corr.abs() > 1.0 + 8.0 * f64::EPSILON
-                    || (cov != 0.0 && corr == 0.0)
-                {
-                    return Err(finstack_quant_core::Error::Internal(format!(
-                        "invalid credit correlation for factors {i}, {j}"
-                    )));
-                }
-                row.push(corr.clamp(-1.0, 1.0));
-            } else {
-                row.push(0.0);
-            }
-        }
-        corr_rows.push(row);
-    }
-
-    Ok((corr_rows, cov_ann))
+    Ok((lw.shrinkage, cov_ann))
 }

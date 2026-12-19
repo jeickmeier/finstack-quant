@@ -7,9 +7,8 @@ mod replay_tests {
     use finstack_quant_core::dates::{Date, DayCount};
     use finstack_quant_core::market_data::context::MarketContext;
     use finstack_quant_core::market_data::term_structures::DiscountCurve;
-    use finstack_quant_core::math::interp::InterpStyle;
     use finstack_quant_core::money::Money;
-    use finstack_quant_core::types::Attributes;
+
     use finstack_quant_portfolio::Portfolio;
     use finstack_quant_portfolio::position::{Position, PositionUnit};
     use finstack_quant_portfolio::replay::{
@@ -20,12 +19,9 @@ mod replay_tests {
         valuation::PortfolioValuationOptions, valuation::RequestedMetrics,
     };
     use finstack_quant_valuations::instruments::rates::deposit::Deposit;
-    use finstack_quant_valuations::instruments::{Instrument, PricingOptions};
+
     use finstack_quant_valuations::metrics::MetricId;
-    use finstack_quant_valuations::pricer::InstrumentType;
-    use finstack_quant_valuations::results::ValuationResult;
-    use indexmap::IndexMap;
-    use std::any::Any;
+
     use std::sync::{
         Arc,
         atomic::{AtomicUsize, Ordering},
@@ -113,22 +109,8 @@ mod replay_tests {
             .unwrap()
     }
 
-    fn market_at_rate(as_of: finstack_quant_core::dates::Date, rate_bp: f64) -> MarketContext {
-        let rate = rate_bp / 10_000.0;
-        let curve = DiscountCurve::builder("USD")
-            .base_date(as_of)
-            .knots(vec![
-                (0.0, 1.0),
-                (1.0, (-rate * 1.0_f64).exp()),
-                (5.0, (-rate * 5.0_f64).exp()),
-                // Metrics attribution measures every standard DV01 bucket through 30y.
-                (30.0, (-rate * 30.0_f64).exp()),
-            ])
-            .interp(InterpStyle::Linear)
-            .day_count(finstack_quant_core::dates::DayCount::Act365F)
-            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-            .build()
-            .unwrap();
+    fn market_at_rate(as_of: Date, rate: f64) -> MarketContext {
+        let curve = DiscountCurve::flat("USD", as_of, rate, DayCount::Act365F).unwrap();
         MarketContext::new()
             .insert(curve)
             .expect("insert market curve")
@@ -144,11 +126,11 @@ mod replay_tests {
             ),
             (
                 date!(2024 - 01 - 02),
-                market_at_rate(date!(2024 - 01 - 02), 50.0),
+                market_at_rate(date!(2024 - 01 - 02), 0.005),
             ),
             (
                 date!(2024 - 01 - 03),
-                market_at_rate(date!(2024 - 01 - 03), 100.0),
+                market_at_rate(date!(2024 - 01 - 03), 0.01),
             ),
         ])
         .unwrap();
@@ -213,11 +195,11 @@ mod replay_tests {
             ),
             (
                 date!(2024 - 01 - 02),
-                market_at_rate(date!(2024 - 01 - 02), 50.0),
+                market_at_rate(date!(2024 - 01 - 02), 0.005),
             ),
             (
                 date!(2024 - 01 - 03),
-                market_at_rate(date!(2024 - 01 - 03), 100.0),
+                market_at_rate(date!(2024 - 01 - 03), 0.01),
             ),
         ])
         .unwrap();
@@ -241,17 +223,20 @@ mod replay_tests {
         assert!(result.steps[0].daily_mtm_pnl.is_none());
         assert!(result.steps[0].cumulative_mtm_pnl.is_none());
 
-        // Steps 1+: has P&L, no attribution
-        for step in &result.steps[1..] {
-            assert!(step.daily_mtm_pnl.is_some());
-            assert!(step.cumulative_mtm_pnl.is_some());
+        // USD 1,003,875 at maturity. Continuous ACT/365F discounting for
+        // 31, 30 and 29 remaining days. Microdollar precision for differences.
+        assert!((result.steps[0].valuation.total_base_currency.amount() - 1003875.0).abs() < 1e-6);
+        for (index, pv, daily, cumulative) in [
+            (1, 1003462.5333893552, -412.466610644839, -412.466610644839),
+            (2, 1003077.7174555548, -384.81593380037, -797.282544445213),
+        ] {
+            let step = &result.steps[index];
+            assert!((step.valuation.total_base_currency.amount() - pv).abs() < 1e-6);
+            assert!((step.daily_mtm_pnl.unwrap().amount() - daily).abs() < 1e-6);
+            assert!((step.cumulative_mtm_pnl.unwrap().amount() - cumulative).abs() < 1e-6);
             assert!(step.attribution.is_none());
         }
-
-        // Cumulative at last step equals total_pnl in summary
-        let last_cum = result.steps.last().unwrap().cumulative_mtm_pnl.unwrap();
-        let diff = (last_cum.amount() - result.summary.total_mtm_pnl.amount()).abs();
-        assert!(diff < 1e-6, "cumulative P&L should match summary total_pnl");
+        assert!((result.summary.total_mtm_pnl.amount() + 797.282544445213).abs() < 1e-6);
     }
 
     #[test]
@@ -260,11 +245,11 @@ mod replay_tests {
         let timeline = ReplayTimeline::new(vec![
             (
                 date!(2024 - 01 - 01),
-                market_at_rate(date!(2024 - 01 - 01), 450.0),
+                market_at_rate(date!(2024 - 01 - 01), 0.045),
             ),
             (
                 date!(2024 - 01 - 02),
-                market_at_rate(date!(2024 - 01 - 02), 460.0),
+                market_at_rate(date!(2024 - 01 - 02), 0.046),
             ),
         ])
         .unwrap();
@@ -292,14 +277,25 @@ mod replay_tests {
             .attribution
             .as_ref()
             .expect("step 1 should have attribution");
+        // Overnight carry at 4.5%, then 10 bp on the 30 remaining days.
+        assert_eq!(attr.by_position.len(), 1);
         assert!(
-            !attr.by_position.is_empty(),
-            "should have per-position breakdown"
+            (result.steps[0].valuation.total_base_currency.amount() - 1000045.5947576794).abs()
+                < 1e-6
         );
-
-        // Also has P&L in FullAttribution mode
-        assert!(result.steps[1].daily_mtm_pnl.is_some());
-        assert!(result.steps[1].cumulative_mtm_pnl.is_some());
+        assert!(
+            (result.steps[1].valuation.total_base_currency.amount() - 1000086.6933663337).abs()
+                < 1e-6
+        );
+        assert!(
+            (attr.carry.amount() - 123.3008930882).abs() < 1e-6,
+            "{attr:?}"
+        );
+        assert!((attr.rates_curves_pnl.amount() + 82.202284434).abs() < 1e-6);
+        assert!((result.steps[1].daily_mtm_pnl.unwrap().amount() - 41.0986086543).abs() < 1e-6);
+        assert!(
+            (result.steps[1].cumulative_mtm_pnl.unwrap().amount() - 41.0986086543).abs() < 1e-6
+        );
     }
 
     #[test]
@@ -334,8 +330,8 @@ mod replay_tests {
             .build()
             .unwrap();
         let timeline = ReplayTimeline::new(vec![
-            (before, market_at_rate(before, 450.0)),
-            (after, market_at_rate(after, 450.0)),
+            (before, market_at_rate(before, 0.045)),
+            (after, market_at_rate(after, 0.045)),
         ])
         .unwrap();
         let config = ReplayConfig {
@@ -357,11 +353,10 @@ mod replay_tests {
         let step = &result.steps[1];
         let mtm = step.daily_mtm_pnl.unwrap().amount();
         let economic = step.attribution.as_ref().unwrap().total_pnl.amount();
-        assert!(mtm < -20_000.0, "the coupon payment reduces marked PV");
-        assert!(
-            economic - mtm > 24_000.0,
-            "attribution includes the paid coupon"
-        );
+        // USNY adjusted 30/360 schedule. At 4.5% ACT/365F the marks are
+        // USD 1,029,739.397433 and 1,006,633.140133. July 1 pays USD 25,000.
+        assert!((mtm + 23106.257300371).abs() < 1e-6, "{mtm}");
+        assert!((economic - 1893.742699629).abs() < 1e-6);
         let json = serde_json::to_value(&result).unwrap();
         assert!(json["steps"][1].get("daily_pnl").is_none());
         assert!(json["summary"].get("total_mtm_pnl").is_some());
@@ -373,11 +368,11 @@ mod replay_tests {
         let timeline = ReplayTimeline::new(vec![
             (
                 date!(2024 - 01 - 01),
-                market_at_rate(date!(2024 - 01 - 01), 450.0),
+                market_at_rate(date!(2024 - 01 - 01), 0.045),
             ),
             (
                 date!(2024 - 01 - 02),
-                market_at_rate(date!(2024 - 01 - 02), 460.0),
+                market_at_rate(date!(2024 - 01 - 02), 0.046),
             ),
         ])
         .unwrap();
@@ -423,11 +418,11 @@ mod replay_tests {
             ),
             (
                 date!(2024 - 01 - 02),
-                market_at_rate(date!(2024 - 01 - 02), 200.0),
+                market_at_rate(date!(2024 - 01 - 02), 0.02),
             ),
             (
                 date!(2024 - 01 - 03),
-                market_at_rate(date!(2024 - 01 - 03), 100.0),
+                market_at_rate(date!(2024 - 01 - 03), 0.01),
             ),
         ])
         .unwrap();
@@ -448,7 +443,7 @@ mod replay_tests {
         .unwrap();
 
         // Max drawdown should be positive (a loss amount)
-        assert!(result.summary.max_mtm_drawdown.amount() >= 0.0);
+        assert!((result.summary.max_mtm_drawdown.amount() - 1648.84988907226).abs() < 1e-6);
         // Peak should be at step 0 (rates started at 0)
         assert_eq!(
             result.summary.max_mtm_drawdown_peak_date,
@@ -491,7 +486,7 @@ mod replay_tests {
             ),
             (
                 date!(2024 - 01 - 02),
-                market_at_rate(date!(2024 - 01 - 02), 50.0),
+                market_at_rate(date!(2024 - 01 - 02), 0.005),
             ),
         ])
         .unwrap();
@@ -521,131 +516,7 @@ mod replay_tests {
         assert_eq!(deserialized.summary.num_steps, 2);
     }
 
-    #[derive(Clone)]
-    struct ReplayProbeInstrument {
-        id: String,
-        attributes: Attributes,
-        base_calls: Arc<AtomicUsize>,
-        pv_only_calls: Arc<AtomicUsize>,
-        metric_calls: Arc<AtomicUsize>,
-        fail_base_dates: Arc<Vec<Date>>,
-        fail_metrics: bool,
-    }
-
-    finstack_quant_valuations::impl_empty_cashflow_provider!(
-        ReplayProbeInstrument,
-        finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
-    );
-
-    impl ReplayProbeInstrument {
-        fn value_for_date(as_of: Date) -> Money {
-            Money::new(f64::from(as_of.day()) * 100.0, Currency::USD).expect("valid money fixture")
-        }
-
-        fn check_snapshot(&self, as_of: Date) -> finstack_quant_core::Result<()> {
-            if self.fail_base_dates.contains(&as_of) {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "configured replay snapshot failure on {as_of}"
-                )));
-            }
-            Ok(())
-        }
-    }
-
-    impl Instrument for ReplayProbeInstrument {
-        fn includes_valuation_date_cashflows(&self) -> bool {
-            true
-        }
-        /// Test mock: reads no market data.
-        fn market_dependencies(
-            &self,
-        ) -> finstack_quant_core::Result<finstack_quant_valuations::instruments::MarketDependencies>
-        {
-            Ok(finstack_quant_valuations::instruments::MarketDependencies::new())
-        }
-
-        fn id(&self) -> &str {
-            &self.id
-        }
-
-        fn key(&self) -> InstrumentType {
-            InstrumentType::Bond
-        }
-
-        fn as_any(&self) -> &dyn Any {
-            self
-        }
-
-        fn as_any_mut(&mut self) -> &mut dyn Any {
-            self
-        }
-
-        fn attributes(&self) -> &Attributes {
-            &self.attributes
-        }
-
-        fn attributes_mut(&mut self) -> &mut Attributes {
-            &mut self.attributes
-        }
-
-        fn clone_box(&self) -> Box<dyn Instrument> {
-            Box::new(self.clone())
-        }
-
-        fn base_value(
-            &self,
-            _market: &MarketContext,
-            as_of: Date,
-        ) -> finstack_quant_core::Result<Money> {
-            self.base_calls.fetch_add(1, Ordering::SeqCst);
-            self.check_snapshot(as_of)?;
-            Ok(Self::value_for_date(as_of))
-        }
-
-        fn price_with_metrics(
-            &self,
-            _market: &MarketContext,
-            as_of: Date,
-            metrics: &[MetricId],
-            options: PricingOptions,
-        ) -> std::result::Result<ValuationResult, finstack_quant_valuations::pricer::PricingError>
-        {
-            if metrics.is_empty() {
-                self.pv_only_calls.fetch_add(1, Ordering::SeqCst);
-            } else {
-                self.metric_calls.fetch_add(1, Ordering::SeqCst);
-            }
-            self.check_snapshot(as_of)?;
-            let config = options.config.as_deref().ok_or_else(|| {
-                finstack_quant_core::Error::Validation(
-                    "replay test expected the executor request config".to_string(),
-                )
-            })?;
-            let result = ValuationResult::stamped_with_meta(
-                self.id(),
-                as_of,
-                Self::value_for_date(as_of),
-                finstack_quant_core::config::results_meta(config),
-            );
-            if self.fail_metrics && !metrics.is_empty() {
-                return crate::common::failed_metric_batch(
-                    result,
-                    metrics,
-                    &options,
-                    format!("configured replay metric failure on {as_of}"),
-                );
-            }
-            let measures: IndexMap<MetricId, f64> = metrics
-                .iter()
-                .cloned()
-                .map(|metric| (metric, 0.0))
-                .collect();
-            Ok(result.with_measures(measures))
-        }
-    }
-
     fn build_replay_probe_portfolio(
-        fail_base_dates: Vec<Date>,
         fail_metrics: bool,
     ) -> (
         Portfolio,
@@ -653,18 +524,21 @@ mod replay_tests {
         Arc<AtomicUsize>,
         Arc<AtomicUsize>,
     ) {
-        let base_calls = Arc::new(AtomicUsize::new(0));
-        let pv_only_calls = Arc::new(AtomicUsize::new(0));
-        let metric_calls = Arc::new(AtomicUsize::new(0));
-        let instrument: Arc<dyn Instrument> = Arc::new(ReplayProbeInstrument {
-            id: "REPLAY_PROBE".to_string(),
-            attributes: Attributes::new(),
-            base_calls: Arc::clone(&base_calls),
-            pv_only_calls: Arc::clone(&pv_only_calls),
-            metric_calls: Arc::clone(&metric_calls),
-            fail_base_dates: Arc::new(fail_base_dates),
-            fail_metrics,
-        });
+        use crate::evaluation_plan::{Probe, watch};
+        let probe = Probe::default();
+        let instrument = if fail_metrics {
+            watch(crate::common::incompatible_book_leg(), &probe)
+        } else {
+            watch(
+                finstack_quant_valuations::instruments::equity::spot::Equity::new(
+                    "REPLAY_PROBE",
+                    "SPOT",
+                    Currency::USD,
+                )
+                .with_spot_id("SPOT"),
+                &probe,
+            )
+        };
         let portfolio = Portfolio::builder("REPLAY_PROBE_PORTFOLIO")
             .base_currency(Currency::USD)
             .as_of(date!(2024 - 01 - 01))
@@ -673,7 +547,7 @@ mod replay_tests {
                 Position::new(
                     "REPLAY_PROBE_POSITION",
                     "ENTITY_A",
-                    "REPLAY_PROBE",
+                    instrument.id().to_string(),
                     instrument,
                     1.0,
                     PositionUnit::Units,
@@ -682,16 +556,42 @@ mod replay_tests {
             )
             .build()
             .expect("valid replay-probe portfolio");
-        (portfolio, base_calls, pv_only_calls, metric_calls)
+        (
+            portfolio,
+            probe.base_calls,
+            probe.pv_only_calls,
+            probe.metric_calls,
+        )
     }
 
-    fn empty_timeline(snapshot_count: usize) -> ReplayTimeline {
+    fn replay_tape(snapshot_count: usize) -> ReplayTimeline {
+        // Fixed external closing prices. Dates may fail without changing later market snapshots.
+        let closes = [
+            100., 200., 300., 301., 299., 304., 307., 306., 305., 304., 303., 302., 301., 300.,
+            299., 298., 297., 296., 295., 294.,
+        ];
+        replay_quotes(closes[..snapshot_count].iter().copied().map(Some))
+    }
+
+    fn replay_quotes(prices: impl IntoIterator<Item = Option<f64>>) -> ReplayTimeline {
         ReplayTimeline::new(
-            (0..snapshot_count)
-                .map(|index| {
+            prices
+                .into_iter()
+                .enumerate()
+                .map(|(i, price)| {
+                    let mut market = crate::common::mixed_market();
+                    if let Some(price) = price {
+                        market.insert_price_mut(
+                            "SPOT",
+                            finstack_quant_core::market_data::scalars::MarketScalar::unitless(
+                                price,
+                            )
+                            .unwrap(),
+                        );
+                    }
                     (
-                        date!(2024 - 01 - 01) + time::Duration::days(index as i64),
-                        MarketContext::new(),
+                        date!(2024 - 01 - 01) + time::Duration::days(i as i64),
+                        market,
                     )
                 })
                 .collect(),
@@ -714,10 +614,10 @@ mod replay_tests {
     #[test]
     fn replay_best_effort_uses_the_previous_surviving_snapshot() {
         let failed_date = date!(2024 - 01 - 02);
-        let (portfolio, _, _, _) = build_replay_probe_portfolio(vec![failed_date], false);
+        let (portfolio, _, _, _) = build_replay_probe_portfolio(false);
         let result = finstack_quant_portfolio::replay::replay_portfolio(
             &portfolio,
-            &empty_timeline(3),
+            &replay_quotes([Some(100.), None, Some(300.)]),
             &pv_only_replay_config(ReplayMode::PvAndPnl, ReplayErrorPolicy::BestEffort),
             &FinstackConfig::default(),
         )
@@ -740,18 +640,18 @@ mod replay_tests {
 
     #[test]
     fn replay_state_parallel_threshold_matches_the_serial_prefix() {
-        let (portfolio, _, _, _) = build_replay_probe_portfolio(Vec::new(), false);
+        let (portfolio, _, _, _) = build_replay_probe_portfolio(false);
         let config = pv_only_replay_config(ReplayMode::PvAndPnl, ReplayErrorPolicy::Strict);
         let seven = finstack_quant_portfolio::replay::replay_portfolio(
             &portfolio,
-            &empty_timeline(7),
+            &replay_tape(7),
             &config,
             &FinstackConfig::default(),
         )
         .expect("seven-state serial replay");
         let eight = finstack_quant_portfolio::replay::replay_portfolio(
             &portfolio,
-            &empty_timeline(8),
+            &replay_tape(8),
             &config,
             &FinstackConfig::default(),
         )
@@ -774,7 +674,7 @@ mod replay_tests {
     #[test]
     fn replay_metrics_attribution_reuses_complete_phase_a_endpoints() {
         let (portfolio, base_calls, pv_only_calls, metric_calls) =
-            build_replay_probe_portfolio(Vec::new(), false);
+            build_replay_probe_portfolio(false);
         let config = ReplayConfig {
             mode: ReplayMode::FullAttribution,
             attribution_method: AttributionMethod::MetricsBased,
@@ -783,7 +683,7 @@ mod replay_tests {
         };
         let result = finstack_quant_portfolio::replay::replay_portfolio(
             &portfolio,
-            &empty_timeline(3),
+            &replay_tape(3),
             &config,
             &FinstackConfig::default(),
         )
@@ -806,11 +706,11 @@ mod replay_tests {
     #[test]
     fn replay_explicit_only_uses_bounded_strict_batches_without_duplicate_endpoints() {
         let (portfolio, base_calls, pv_only_calls, metric_calls) =
-            build_replay_probe_portfolio(Vec::new(), false);
+            build_replay_probe_portfolio(false);
         let snapshot_count = 20;
         let result = finstack_quant_portfolio::replay::replay_portfolio(
             &portfolio,
-            &empty_timeline(snapshot_count),
+            &replay_tape(snapshot_count),
             &pv_only_replay_config(ReplayMode::FullAttribution, ReplayErrorPolicy::Strict),
             &FinstackConfig::default(),
         )
@@ -842,29 +742,25 @@ mod replay_tests {
     #[test]
     fn replay_degraded_metrics_endpoint_is_strictly_retried_and_propagated() {
         let (portfolio, base_calls, pv_only_calls, metric_calls) =
-            build_replay_probe_portfolio(Vec::new(), true);
+            build_replay_probe_portfolio(true);
         let config = ReplayConfig {
             mode: ReplayMode::FullAttribution,
             attribution_method: AttributionMethod::MetricsBased,
             valuation_options: PortfolioValuationOptions {
                 strict_risk: false,
-                ..Default::default()
+                metrics: RequestedMetrics::Only(vec![MetricId::Dv01]),
             },
             on_error: ReplayErrorPolicy::Strict,
         };
         let error = finstack_quant_portfolio::replay::replay_portfolio(
             &portfolio,
-            &empty_timeline(2),
+            &replay_tape(2),
             &config,
             &FinstackConfig::default(),
         )
         .expect_err("strict attribution retry must surface its metric failure");
 
-        assert!(
-            error
-                .to_string()
-                .contains("configured replay metric failure on 2024-01-01")
-        );
+        assert!(error.to_string().contains("incompatible aggregation bases"));
         assert_eq!(base_calls.load(Ordering::SeqCst), 0);
         assert_eq!(pv_only_calls.load(Ordering::SeqCst), 0);
         assert_eq!(
@@ -879,19 +775,19 @@ mod replay_tests {
     /// on `skipped_attributions`; the rest of the timeline survives.
     #[test]
     fn best_effort_replay_records_a_failed_attribution_and_continues() {
-        let (portfolio, _, _, _) = build_replay_probe_portfolio(Vec::new(), true);
+        let (portfolio, _, _, _) = build_replay_probe_portfolio(true);
         let config = ReplayConfig {
             mode: ReplayMode::FullAttribution,
             attribution_method: AttributionMethod::MetricsBased,
             valuation_options: PortfolioValuationOptions {
                 strict_risk: false,
-                ..Default::default()
+                metrics: RequestedMetrics::Only(vec![MetricId::Dv01]),
             },
             on_error: ReplayErrorPolicy::BestEffort,
         };
         let result = finstack_quant_portfolio::replay::replay_portfolio(
             &portfolio,
-            &empty_timeline(2),
+            &replay_tape(2),
             &config,
             &FinstackConfig::default(),
         )
@@ -904,49 +800,58 @@ mod replay_tests {
         let (date, message) = &result.skipped_attributions[0];
         assert_eq!(*date, result.steps[1].date);
         assert!(
-            message.contains("configured replay metric failure on 2024-01-01"),
+            message.contains("incompatible aggregation bases"),
             "{message}"
         );
     }
 
     #[test]
     fn replay_state_parallel_failures_are_reported_in_timeline_order() {
-        let (portfolio, _, _, _) =
-            build_replay_probe_portfolio(vec![date!(2024 - 01 - 02), date!(2024 - 01 - 06)], false);
+        let (portfolio, _, _, _) = build_replay_probe_portfolio(false);
         let config = pv_only_replay_config(ReplayMode::PvOnly, ReplayErrorPolicy::Strict);
 
         for _ in 0..8 {
             let error = finstack_quant_portfolio::replay::replay_portfolio(
                 &portfolio,
-                &empty_timeline(8),
+                &replay_quotes([
+                    Some(100.),
+                    None,
+                    Some(300.),
+                    Some(301.),
+                    Some(299.),
+                    Some(-1.),
+                    Some(307.),
+                    Some(306.),
+                ]),
                 &config,
                 &FinstackConfig::default(),
             )
             .expect_err("configured replay must fail");
             let message = error.to_string();
-            assert!(message.contains("2024-01-02"), "{message}");
-            assert!(!message.contains("2024-01-06"), "{message}");
+            // Jan 2 has no quote. Jan 6 has a negative quote and fails differently.
+            assert!(message.contains("Missing market data: SPOT"), "{message}");
+            assert!(!message.contains("non-negative"), "{message}");
         }
     }
 
-    fn assert_same_portfolio_decomposition(
-        actual: &finstack_quant_portfolio::attribution::PortfolioAttribution,
-        expected: &finstack_quant_portfolio::attribution::PortfolioAttribution,
-    ) {
-        assert_eq!(actual.total_pnl, expected.total_pnl);
-        assert_eq!(actual.carry, expected.carry);
-        assert_eq!(actual.rates_curves_pnl, expected.rates_curves_pnl);
-        assert_eq!(actual.credit_curves_pnl, expected.credit_curves_pnl);
-        assert_eq!(actual.inflation_curves_pnl, expected.inflation_curves_pnl);
-        assert_eq!(actual.correlations_pnl, expected.correlations_pnl);
-        assert_eq!(actual.fx_pnl, expected.fx_pnl);
-        assert_eq!(actual.fx_translation_pnl, expected.fx_translation_pnl);
-        assert_eq!(actual.cross_factor_pnl, expected.cross_factor_pnl);
-        assert_eq!(actual.vol_pnl, expected.vol_pnl);
-        assert_eq!(actual.model_params_pnl, expected.model_params_pnl);
-        assert_eq!(actual.market_scalars_pnl, expected.market_scalars_pnl);
-        assert_eq!(actual.residual, expected.residual);
-        assert_eq!(actual.result_invalid, expected.result_invalid);
+    fn check_spot_move(actual: &finstack_quant_portfolio::attribution::PortfolioAttribution) {
+        assert_eq!(actual.total_pnl.amount(), 100.);
+        assert_eq!(actual.carry.amount(), 0.);
+        assert_eq!(actual.rates_curves_pnl.amount(), 0.);
+        assert_eq!(actual.credit_curves_pnl.amount(), 0.);
+        assert_eq!(actual.inflation_curves_pnl.amount(), 0.);
+        assert_eq!(actual.correlations_pnl.amount(), 0.);
+        assert_eq!(actual.fx_pnl.amount(), 0.);
+        assert_eq!(actual.fx_translation_pnl.amount(), 0.);
+        assert_eq!(actual.cross_factor_pnl.amount(), 0.);
+        assert_eq!(actual.vol_pnl.amount(), 0.);
+        assert_eq!(actual.model_params_pnl.amount(), 0.);
+        assert!(
+            (actual.market_scalars_pnl.amount() - 100.).abs() < 1e-6,
+            "{actual:?}"
+        );
+        assert!(actual.residual.amount().abs() < 1e-6);
+        assert!(!actual.result_invalid);
     }
 
     #[test]
@@ -960,8 +865,8 @@ mod replay_tests {
         ];
 
         for method in methods {
-            let (portfolio, _, pv_only_calls, _) = build_replay_probe_portfolio(Vec::new(), false);
-            let timeline = empty_timeline(3);
+            let (portfolio, _, pv_only_calls, _) = build_replay_probe_portfolio(false);
+            let timeline = replay_tape(3);
             let config = ReplayConfig {
                 mode: ReplayMode::FullAttribution,
                 attribution_method: method.clone(),
@@ -986,27 +891,9 @@ mod replay_tests {
                 "{method} must reuse Phase-A endpoints across adjacent intervals"
             );
 
-            // `empty_timeline` holds an empty market at every date.
-            let market_t0 = MarketContext::new();
-            let market_t1 = MarketContext::new();
-            for index in 1..timeline.len() {
-                let as_of_t0 = result.steps[index - 1].date;
-                let as_of_t1 = result.steps[index].date;
-                let expected = finstack_quant_portfolio::attribution::attribute_portfolio_pnl(
-                    &portfolio,
-                    &market_t0,
-                    &market_t1,
-                    as_of_t0,
-                    as_of_t1,
-                    &finstack_config,
-                    method.clone(),
-                )
-                .expect("standalone attribution");
-                let actual = result.steps[index]
-                    .attribution
-                    .as_ref()
-                    .expect("replay attribution");
-                assert_same_portfolio_decomposition(actual, &expected);
+            for step in result.steps.iter().take(timeline.len()).skip(1) {
+                let actual = step.attribution.as_ref().expect("replay attribution");
+                check_spot_move(actual);
             }
         }
     }
@@ -1014,8 +901,7 @@ mod replay_tests {
     #[test]
     fn replay_repricing_method_prepares_incompatible_endpoints_once_per_state() {
         let snapshot_count = 20;
-        let (portfolio, _, pv_only_calls, metric_calls) =
-            build_replay_probe_portfolio(Vec::new(), false);
+        let (portfolio, _, pv_only_calls, metric_calls) = build_replay_probe_portfolio(false);
         let config = ReplayConfig {
             mode: ReplayMode::FullAttribution,
             attribution_method: AttributionMethod::Parallel,
@@ -1025,7 +911,7 @@ mod replay_tests {
 
         finstack_quant_portfolio::replay::replay_portfolio(
             &portfolio,
-            &empty_timeline(snapshot_count),
+            &replay_tape(snapshot_count),
             &config,
             &FinstackConfig::default(),
         )

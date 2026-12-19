@@ -4,12 +4,11 @@ from __future__ import annotations
 
 from datetime import date
 import json
-import math
 
 import pytest
 
 from finstack_quant.core.currency import Currency
-from finstack_quant.core.market_data import DiscountCurve, ForwardCurve, MarketContext
+from finstack_quant.core.market_data import DiscountCurve, MarketContext
 from finstack_quant.core.money import Money
 from finstack_quant.covenants import CovenantEngine
 from finstack_quant.statements import (
@@ -49,6 +48,7 @@ from finstack_quant.statements_analytics import (
     score_statement,
 )
 from finstack_quant.valuations.instruments import Bond, RevolvingCredit, TermLoan
+from tests.tests_typed_helpers import projection_curve
 
 QUARTERS = ["2025Q1", "2025Q2", "2025Q3", "2025Q4"]
 
@@ -65,21 +65,7 @@ def _market_with_sofr(as_of: date, rate: float = 0.05) -> MarketContext:
             day_count="act_365f",
         )
     )
-    return market.insert(
-        ForwardCurve(
-            id="USD-SOFR-3M",
-            base_date=as_of,
-            knots=[
-                (0.0, 1.0),
-                (1.0, math.exp(-rate * 1.0)),
-                (5.0, math.exp(-rate * 5.0)),
-                (10.0, math.exp(-rate * 10.0)),
-            ],
-            interp="log_linear",
-            extrapolation="extend",
-            day_count="act_360",
-        )
-    )
+    return market.insert(projection_curve("USD-SOFR-3M", as_of, [(1.0, rate), (5.0, rate), (10.0, rate)]))
 
 
 def _floating_term_loan(instrument_id: str = "TLB") -> TermLoan:
@@ -197,7 +183,7 @@ def test_slice1_revolver_liquidity_step_down_ecf_and_credit_metrics() -> None:
     assert res.get("rcf_draw", "2025Q2") > 0.0
     assert res.get("rcf_undrawn", "2025Q2") < 500_000.0
     # fin.dso uses ttm(revenue) => complete LTM window at 2025Q4 (1,600,000).
-    assert res.get("fin.dso", "2025Q4") == pytest.approx(160_000.0 / 1_600_000.0 * 365.0)
+    assert res.get("fin.dso", "2025Q4") == pytest.approx(36.5)
 
 
 def test_slice2_shared_addback_basket_cap_and_quality_diagnostics() -> None:
@@ -261,9 +247,13 @@ def test_slice3_monte_carlo_distressed_tail_breach() -> None:
         "count_undefined_base_as_breach": False,
     })
     assert strict.n_paths == 100
-    assert strict.undefined_base_paths > 0
-    assert strict.breached_paths >= lenient.breached_paths
-    assert strict.overall_probability == pytest.approx(strict.breached_paths / 100.0)
+    # An offline NumPy PCG64 replay of the v1 SHA-256 stream keys with
+    # Box-Muller shocks gave 36 nonpositive and 14 positive sub-10 EBITDA outcomes.
+    assert strict.undefined_base_paths == 36
+    assert strict.breached_paths == 50
+    assert lenient.breached_paths == 14
+    assert strict.overall_probability == pytest.approx(0.50)
+    assert lenient.overall_probability == pytest.approx(0.14)
     assert "2025Q2" in strict.by_period
 
     floor_breach = mc.evaluate_breach({
@@ -330,7 +320,7 @@ def test_slice4_capital_structure_upgrades_and_recovery_waterfall() -> None:
     assert summary.ebitda_less_capex_coverage is not None
     assert summary.weighted_average_maturity_years is not None
     assert summary.weighted_average_cost_of_debt is not None
-    assert summary.rate_mix["fixed_and_hedged_share"] == pytest.approx(500_000.0 / 550_000.0)
+    assert summary.rate_mix["fixed_and_hedged_share"] == pytest.approx(0.9090909090909091)
     assert len(summary.to_pandas().columns) == 23
 
     report = recovery_waterfall(
@@ -535,10 +525,10 @@ def test_slice6_ltm_scoring_lbo_irr_credit_assessment_and_templates() -> None:
         })
     )
     lbo_res = evaluate_lbo(lbo_model, req)
-    assert lbo_res.exit.sized_moic == pytest.approx((680.0 + 50.0) / 300.0)
-    assert lbo_res.exit.sized_irr is not None
-    assert lbo_res.exit.sized_irr > 0.30
-    assert lbo_res.exit.funded_irr == pytest.approx(lbo_res.exit.sized_irr)
+    assert lbo_res.exit.sized_moic == pytest.approx(2.433333333333333)
+    # Independent ACT/365F XIRR on USD -300, +50, +680 at days 0, 365 and 1096.
+    assert lbo_res.exit.sized_irr == pytest.approx(0.371191564098073, abs=1e-10)
+    assert lbo_res.exit.funded_irr == pytest.approx(0.371191564098073, abs=1e-10)
 
     # 3. EUR credit_assessment over standard taxonomy items with exact ISO currency code text
     cb = ModelBuilder("eur-credit").currency("EUR")
@@ -556,9 +546,9 @@ def test_slice6_ltm_scoring_lbo_irr_credit_assessment_and_templates() -> None:
     assert ca.currency == "EUR"
     assert ca.leverage_ratio == pytest.approx(4.0)
     assert ca.net_leverage == pytest.approx(3.0)
-    assert ca.cash_interest_coverage == pytest.approx(100_000.0 / 16_000.0)
-    assert ca.ebitda_less_capex_coverage == pytest.approx(80_000.0 / 16_000.0)
-    assert ca.fcf_to_debt == pytest.approx(40_000.0 / 400_000.0)
+    assert ca.cash_interest_coverage == pytest.approx(6.25)
+    assert ca.ebitda_less_capex_coverage == pytest.approx(5.0)
+    assert ca.fcf_to_debt == pytest.approx(0.10)
     assert ca.total_liquidity == pytest.approx(150_000.0)
     text = ca.to_text()
     assert "EUR" in text

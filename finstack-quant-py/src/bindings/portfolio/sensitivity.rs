@@ -13,12 +13,7 @@ use crate::errors::core_to_py;
 use pyo3::prelude::*;
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._sensitivity", "FactorPnlProfile")]
-#[pyclass(
-    name = "FactorPnlProfile",
-    module = "finstack_quant.portfolio",
-    frozen,
-    skip_from_py_object
-)]
+#[pyclass(name = "FactorPnlProfile", module = "finstack_quant.portfolio", frozen)]
 #[derive(Clone)]
 struct PyFactorPnlProfile {
     inner: finstack_quant_portfolio::sensitivity::FactorPnlProfile,

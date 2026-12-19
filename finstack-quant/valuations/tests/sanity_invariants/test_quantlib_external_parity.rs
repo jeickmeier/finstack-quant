@@ -5,7 +5,7 @@
 //!
 //! - finstack `Bond::value()` matches QL `bond.NPV()` at T₀ and T₁ within $0.05
 //!   on a $100 face (≈ 5 bp).
-//! - finstack central-difference DV01 (±1bp shifts of the discount curve) is
+//! - finstack registered DV01 (parallel 1bp rate shifts) is
 //!   within 2% of QL's DV01.
 //!
 //! Convention alignment: the fixture is generated with 30/360 BondBasis,
@@ -22,18 +22,21 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::instruments::test_support::rates as rates_support;
-use finstack_quant_core::Result as CoreResult;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
-use finstack_quant_core::math::interp::InterpStyle;
+use finstack_quant_core::math::{
+    Compounding,
+    interp::{ExtrapolationPolicy, InterpStyle},
+};
 use finstack_quant_core::money::Money;
-use finstack_quant_core::money::fx::{FxConversionPolicy, FxMatrix, FxProvider};
+use finstack_quant_core::money::fx::{FxMatrix, SimpleFxProvider};
 use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::instruments::PayReceive;
 use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
 use finstack_quant_valuations::instruments::fx::fx_forward::FxForward;
+use finstack_quant_valuations::metrics::MetricId;
 
 fn fixture_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data/quantlib_parity")
@@ -53,20 +56,20 @@ fn parse_iso_date(s: &str) -> Date {
 /// Build a flat continuously-compounded discount curve at `rate`. Knot grid
 /// spans 0..40y so the 10y bond is well within bounds.
 fn flat_discount_curve(id: &str, base: Date, rate: f64) -> DiscountCurve {
-    let mut knots: Vec<(f64, f64)> = vec![(0.0_f64, 1.0_f64)];
-    for &t in &[
+    let pillars = [
         0.25, 0.5, 1.0, 2.0, 3.0, 5.0, 7.0, 10.0, 15.0, 20.0, 30.0, 40.0,
-    ] {
-        knots.push((t, (-rate * t).exp()));
-    }
-    DiscountCurve::builder(id)
-        .base_date(base)
-        .day_count(DayCount::Thirty360)
-        .knots(knots)
-        .interp(InterpStyle::Linear)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .expect("flat discount curve construction")
+    ]
+    .map(|t| (t, rate));
+    DiscountCurve::from_zero_rates(
+        id,
+        base,
+        &pillars,
+        Compounding::Continuous,
+        DayCount::Thirty360,
+        InterpStyle::Linear,
+        ExtrapolationPolicy::Extend,
+    )
+    .expect("flat discount curve construction")
 }
 
 #[derive(Debug, Deserialize)]
@@ -170,39 +173,20 @@ fn external_quantlib_parity_vanilla_bond_npv_and_dv01() {
         BOND_NPV_TOLERANCE
     );
 
-    // DV01 parity via central-difference (±1bp shifts of the discount curve).
-    // finstack-quant's full DV01 metric pipeline is exercised elsewhere; here we
-    // compare the raw sensitivity QL also computes.
-    if let Some(ql_dv01) = fixture.quantlib.t0.dv01 {
-        let bump_bp = 1.0_f64;
-        let market_up = MarketContext::new()
-            .insert(flat_discount_curve(
-                "USD-OIS",
-                t0,
-                fixture.scenario.rate_t0 + bump_bp * 1e-4,
-            ))
-            .expect("insert market curve");
-        let market_dn = MarketContext::new()
-            .insert(flat_discount_curve(
-                "USD-OIS",
-                t0,
-                fixture.scenario.rate_t0 - bump_bp * 1e-4,
-            ))
-            .expect("insert market curve");
-        let pv_up = instrument.value(&market_up, t0).expect("value up");
-        let pv_dn = instrument.value(&market_dn, t0).expect("value dn");
-        let finstack_dv01 = (pv_up.amount() - pv_dn.amount()) / (2.0 * bump_bp);
-
-        let rel = ((finstack_dv01 - ql_dv01) / ql_dv01).abs();
-        assert!(
-            rel < BOND_DV01_REL_TOLERANCE,
-            "DV01 parity: finstack={}, quantlib={}, rel_diff={} > tol {}",
-            finstack_dv01,
-            ql_dv01,
-            rel,
-            BOND_DV01_REL_TOLERANCE
-        );
-    }
+    let ql_dv01 = fixture
+        .quantlib
+        .t0
+        .dv01
+        .expect("QuantLib T0 DV01 in USD per bp");
+    let result = instrument
+        .price_with_metrics(&market_t0, t0, &[MetricId::Dv01], Default::default())
+        .expect("production DV01");
+    let finstack_dv01 = result.measures["dv01"];
+    let rel = ((finstack_dv01 - ql_dv01) / ql_dv01).abs();
+    assert!(
+        rel < BOND_DV01_REL_TOLERANCE,
+        "BOND DV01 parity: finstack={finstack_dv01}, quantlib={ql_dv01}, rel_diff={rel}"
+    );
 }
 
 // IRS parity
@@ -246,14 +230,16 @@ struct IrsQlSnapshot {
 }
 
 fn flat_irs_discount_curve(id: &str, base: Date, rate: f64) -> DiscountCurve {
-    DiscountCurve::builder(id)
-        .base_date(base)
-        .day_count(DayCount::Act360)
-        .knots([(0.0, 1.0), (40.0, (-rate * 40.0).exp())])
-        .interp(InterpStyle::LogLinear)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .expect("flat IRS discount curve construction")
+    DiscountCurve::from_zero_rates(
+        id,
+        base,
+        &[(40.0, rate)],
+        Compounding::Continuous,
+        DayCount::Act360,
+        InterpStyle::LogLinear,
+        ExtrapolationPolicy::Extend,
+    )
+    .expect("flat IRS discount curve construction")
 }
 
 fn flat_forward_curve(id: &str, base: Date, rate: f64) -> ForwardCurve {
@@ -335,23 +321,20 @@ fn external_quantlib_parity_vanilla_irs_npv_and_dv01() {
         IRS_NPV_TOLERANCE_USD
     );
 
-    if let Some(ql_dv01) = fixture.quantlib.t0.dv01 {
-        let bump_bp = 1.0_f64;
-        let market_up = irs_market(t0, fixture.scenario.rate_t0 + bump_bp * 1e-4);
-        let market_dn = irs_market(t0, fixture.scenario.rate_t0 - bump_bp * 1e-4);
-        let pv_up = instrument.value(&market_up, t0).expect("value up");
-        let pv_dn = instrument.value(&market_dn, t0).expect("value dn");
-        let finstack_dv01 = (pv_up.amount() - pv_dn.amount()) / (2.0 * bump_bp);
-        let rel = ((finstack_dv01 - ql_dv01) / ql_dv01).abs();
-        assert!(
-            rel < IRS_DV01_REL_TOLERANCE,
-            "IRS DV01: finstack={}, quantlib={}, rel_diff={} > tol {}",
-            finstack_dv01,
-            ql_dv01,
-            rel,
-            IRS_DV01_REL_TOLERANCE
-        );
-    }
+    let ql_dv01 = fixture
+        .quantlib
+        .t0
+        .dv01
+        .expect("QuantLib T0 DV01 in USD per bp");
+    let result = instrument
+        .price_with_metrics(&market_t0, t0, &[MetricId::Dv01], Default::default())
+        .expect("production DV01");
+    let finstack_dv01 = result.measures["dv01"];
+    let rel = ((finstack_dv01 - ql_dv01) / ql_dv01).abs();
+    assert!(
+        rel < IRS_DV01_REL_TOLERANCE,
+        "IRS DV01 parity: finstack={finstack_dv01}, quantlib={ql_dv01}, rel_diff={rel}"
+    );
 }
 
 // FX-forward parity
@@ -397,37 +380,17 @@ struct FxForwardQlSnapshot {
     npv_usd: f64,
 }
 
-/// Fixed-rate FX provider for parity tests.
-struct FixedEurUsd(f64);
-impl FxProvider for FixedEurUsd {
-    fn rate(
-        &self,
-        from: Currency,
-        to: Currency,
-        _on: Date,
-        _policy: FxConversionPolicy,
-    ) -> CoreResult<f64> {
-        if from == to {
-            Ok(1.0)
-        } else if from == Currency::EUR && to == Currency::USD {
-            Ok(self.0)
-        } else if from == Currency::USD && to == Currency::EUR {
-            Ok(1.0 / self.0)
-        } else {
-            Err(finstack_quant_core::Error::Validation(format!(
-                "no rate {from}/{to}"
-            )))
-        }
-    }
-}
-
 fn fx_market(as_of: Date, usd_rate: f64, eur_rate: f64, spot_eur_usd: f64) -> MarketContext {
+    let provider = Arc::new(SimpleFxProvider::new());
+    provider
+        .set_quotes(&[(Currency::EUR, Currency::USD, spot_eur_usd)])
+        .expect("EUR/USD spot");
     MarketContext::new()
         .insert(flat_discount_curve("USD-OIS", as_of, usd_rate))
         .expect("insert market curve")
         .insert(flat_discount_curve("EUR-OIS", as_of, eur_rate))
         .expect("insert market curve")
-        .insert_fx(FxMatrix::new(Arc::new(FixedEurUsd(spot_eur_usd)), None))
+        .insert_fx(FxMatrix::new(provider, None))
 }
 
 /// FX-forward NPV tolerance (USD on a $1M EUR notional).

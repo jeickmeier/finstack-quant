@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import datetime as dt
 import json
-import math
 import pickle
 
 import pytest
@@ -31,8 +30,7 @@ AS_OF = dt.date(2025, 1, 1)
 NETTING_SET = NettingSetId.bilateral("dealer", "test-csa")
 
 
-def expected_im(times: list[float], values: list[float]) -> ImProfile:
-    dates = [AS_OF + dt.timedelta(days=round(365 * time)) for time in times]
+def expected_im(dates: list[str], values: list[float]) -> ImProfile:
     return ImProfile(
         as_of=AS_OF,
         currency="USD",
@@ -49,13 +47,13 @@ def projection(decay: ImDecayProfile) -> ImProjectionSpec:
         currency="USD",
         netting_set=NETTING_SET,
         scope_source="simm-test",
-        dates=[AS_OF + dt.timedelta(days=365 * time) for time in (0, 1, 2, 4)],
+        dates=["2025-01-01", "2026-01-01", "2027-01-01", "2028-12-31"],
         decay=decay,
     )
 
 
 def flat_discount_curve() -> DiscountCurve:
-    knots = [(0.5 * i, 1.0) for i in range(9)]
+    knots = [(0.0, 1.0), (4.0, 1.0)]
     return DiscountCurve(
         "USD-OIS", dt.date(2025, 1, 1), knots, interp="log_linear", extrapolation="extend", day_count="act_365f"
     )
@@ -67,13 +65,13 @@ def test_decay_profile_factors() -> None:
     assert lin.factor(1.0) == pytest.approx(0.5)
     assert lin.factor(3.0) == pytest.approx(0.0)
     sq = ImDecayProfile.sqrt_time(2.0)
-    assert sq.factor(1.0) == pytest.approx(0.5**0.5)
+    assert sq.factor(1.0) == pytest.approx(0.7071067811865476)
 
 
 def test_compute_mva_flat_spread_arithmetic() -> None:
     # IM = 1e6 constant from valuation through year 2, 50bp flat, DF = 1, no survival:
     # MVA = 0.005 * 1e6 * 2 = 10_000 exactly (see Rust tests).
-    profile = expected_im([0, 1, 2], [1e6, 1e6, 1e6])
+    profile = expected_im(["2025-01-01", "2026-01-01", "2027-01-01"], [1e6, 1e6, 1e6])
     result = compute_mva(profile, MarginFundingSpread.flat(50.0), flat_discount_curve(), None)
     assert isinstance(result, MvaResult)
     assert result.mva == pytest.approx(10_000.0, abs=1e-6)
@@ -87,14 +85,12 @@ def test_im_profile_from_simm_scales_by_decay() -> None:
     decay = ImDecayProfile.linear_to_maturity(4.0)
     profile = im_profile_from_simm(calc, sens, projection(decay))
     assert profile.times == [0.0, 1.0, 2.0, 4.0]
-    assert profile.im_values[0] > 0.0
-    assert profile.im_values[2] == pytest.approx(profile.im_values[0] * 0.5)
-    assert profile.im_values[3] == pytest.approx(0.0, abs=1e-9)
+    assert profile.im_values == pytest.approx([3000000.0, 2250000.0, 1500000.0, 0.0], abs=1e-9)
 
 
 def test_im_profile_to_dataframe() -> None:
     pd = pytest.importorskip("pandas")
-    profile = expected_im([0, 1], [100.0, 50.0])
+    profile = expected_im(["2025-01-01", "2026-01-01"], [100.0, 50.0])
     df = profile.to_pandas()
     assert isinstance(df, pd.DataFrame)
     assert list(df.columns) == ["date", "im"]
@@ -104,51 +100,53 @@ def test_im_profile_to_dataframe() -> None:
 
 def test_mva_result_to_dataframe_and_json_round_trip() -> None:
     pd = pytest.importorskip("pandas")
-    profile = expected_im([0, 1, 2], [1e6, 1e6, 500_000.0])
+    profile = expected_im(["2025-01-01", "2026-01-01", "2027-01-01"], [1e6, 1e6, 500_000.0])
     result = compute_mva(profile, MarginFundingSpread.flat(50.0), flat_discount_curve(), None)
     df = result.im_profile.to_pandas()
     assert isinstance(df, pd.DataFrame)
     assert list(df.columns) == ["date", "im"]
     back = MvaResult.from_json(result.to_json())
-    assert back.mva == pytest.approx(result.mva)
+    assert back.mva == pytest.approx(8750.0)
     restored = pickle.loads(pickle.dumps(result))  # noqa: S301
     assert restored.to_json() == result.to_json()
     rows = restored.to_arrow().to_records()
     assert [row["start_date"] for row in rows] == ["2025-01-01", "2026-01-01"]
     assert rows[-1]["end_expected_im"] == pytest.approx(500_000.0)
     assert [row["start_spread_bp"] for row in rows] == [50.0, 50.0]
-    assert sum(row["contribution"] for row in rows) == pytest.approx(result.mva)
+    # 50 bp on 1m in year one and average balance 750k in year two.
+    assert [row["contribution"] for row in rows] == pytest.approx([5000.0, 3750.0])
+    assert result.mva == pytest.approx(8750.0)
 
 
 def test_compute_mva_validation_errors() -> None:
     with pytest.raises(ValueError, match="nonnegative"):
-        expected_im([0, 1], [-5.0, 2.0])
-    good = expected_im([0, 1], [5.0, 0])
+        expected_im(["2025-01-01", "2026-01-01"], [-5.0, 2.0])
+    good = expected_im(["2025-01-01", "2026-01-01"], [5.0, 0])
     with pytest.raises(ValueError, match="cover the IM horizon"):
         compute_mva(good, MarginFundingSpread.dated([]), flat_discount_curve(), None)
 
 
 def test_mva_integrates_spread_and_margin_before_averaging() -> None:
-    profile = expected_im([0, 1], [100.0, 0.0])
+    profile = expected_im(["2025-01-01", "2026-01-01"], [100.0, 0.0])
     spread = MarginFundingSpread.dated([(AS_OF, 0.0), (profile.dates[-1], 100.0)])
     result = compute_mva(profile, spread, flat_discount_curve(), None)
-    assert result.mva == pytest.approx(1 / 6)
+    assert result.mva == pytest.approx(0.16666666666666666)
     assert result.average_im == pytest.approx(50.0)
-    assert result.intervals[0]["contribution"] == pytest.approx(result.mva)
+    assert result.intervals[0]["contribution"] == pytest.approx(0.16666666666666666)
 
 
 def test_dated_margin_funding_reads_a_pandas_series() -> None:
     pd = pytest.importorskip("pandas")
-    profile = expected_im([0, 1], [100.0, 0.0])
+    profile = expected_im(["2025-01-01", "2026-01-01"], [100.0, 0.0])
     spread = MarginFundingSpread.dated(pd.Series([0.0, 100.0], index=profile.dates))
     result = compute_mva(profile, spread, flat_discount_curve(), None)
-    assert result.mva == pytest.approx(1 / 6)
+    assert result.mva == pytest.approx(0.16666666666666666)
 
 
 def test_compute_mva_keyword_arguments() -> None:
     # Guards against keyword/positional signature drift (text_signature must
     # match the #[pyo3(signature = ...)] parameter names exactly).
-    profile = expected_im([0, 1, 2], [1e6, 1e6, 1e6])
+    profile = expected_im(["2025-01-01", "2026-01-01", "2027-01-01"], [1e6, 1e6, 1e6])
     result = compute_mva(
         im_profile=profile,
         funding_spread=MarginFundingSpread.flat(50.0),
@@ -173,7 +171,7 @@ def test_im_profile_from_simm_keyword_arguments() -> None:
 
 def test_funding_config_carries_im_profile_for_mva() -> None:
     """``FundingConfig`` exposes the MVA inputs the Rust engine consumes."""
-    profile = expected_im([0, 1, 2], [1e6, 1e6, 1e6])
+    profile = expected_im(["2025-01-01", "2026-01-01", "2027-01-01"], [1e6, 1e6, 1e6])
     config = FundingConfig(50.0, 30.0, profile, MarginFundingSpread.flat(20.0))
 
     assert config.funding_spread_bp == pytest.approx(50.0)
@@ -219,7 +217,7 @@ def test_xva_result_exposes_mva_and_total_xva() -> None:
     result = XvaResult.from_json(payload)
 
     assert result.mva == pytest.approx(15.0)
-    assert result.total_xva == pytest.approx(result.cva - result.dva + result.fva + result.mva)
+    assert result.total_xva == 105.0
 
 
 def test_xva_result_funding_legs_are_optional_but_total_is_required() -> None:
@@ -254,7 +252,7 @@ def flat_hazard_curve(lam: float) -> HazardCurve:
     return HazardCurve("HZ", dt.date(2025, 1, 1), [(1.0, lam), (30.0, lam)], recovery_rate=0.40, day_count="act_365f")
 
 
-def uniform_exposure(mark: float = 1e6) -> ExposureProfile:
+def uniform_exposure(mark: float = 1e6, epe: float = 1e6, ene: float = 0.0) -> ExposureProfile:
     return ExposureProfile(
         as_of="2025-01-01",
         currency="USD",
@@ -262,8 +260,8 @@ def uniform_exposure(mark: float = 1e6) -> ExposureProfile:
         dates=["2025-01-01", "2026-01-01", "2027-01-01"],
         times=[0.0, 1.0, 2.0],
         mtm_values=[mark] * 3,
-        epe=[max(mark, 0.0)] * 3,
-        ene=[max(-mark, 0.0)] * 3,
+        epe=[epe] * 3,
+        ene=[ene] * 3,
         diagnostics={"market_roll_failures": 0, "valuation_failures": 0, "total_time_points": 3},
     )
 
@@ -271,7 +269,9 @@ def uniform_exposure(mark: float = 1e6) -> ExposureProfile:
 def test_compute_bilateral_xva_aggregates_mva_into_total() -> None:
     """MVA reaches ``total_xva``; zero hazard pins it to the Rust figure."""
     no_default = flat_hazard_curve(0.0)
-    funding = FundingConfig(50.0, 30.0, expected_im([0, 1, 2], [1e6] * 3), MarginFundingSpread.flat(50.0))
+    funding = FundingConfig(
+        50.0, 30.0, expected_im(["2025-01-01", "2026-01-01", "2027-01-01"], [1e6] * 3), MarginFundingSpread.flat(50.0)
+    )
 
     result = compute_bilateral_xva(
         uniform_exposure(),
@@ -290,14 +290,14 @@ def test_compute_bilateral_xva_aggregates_mva_into_total() -> None:
     assert result.mva == pytest.approx(10_000.0)
     assert result.mva_detail is not None
     assert result.mva_detail.average_im == pytest.approx(1e6)
-    assert sum(row["contribution"] for row in result.mva_detail.intervals) == pytest.approx(result.mva)
-    assert result.fva > 0.0
-    assert result.total_xva == pytest.approx(result.cva - result.dva + result.fva + result.mva)
+    assert [row["contribution"] for row in result.mva_detail.intervals] == pytest.approx([5000.0, 5000.0])
+    assert result.fva == pytest.approx(10000.0)
+    assert result.total_xva == pytest.approx(20000.0)
 
 
 def test_compute_bilateral_xva_uses_the_exposed_ene_with_im_funding() -> None:
     """Expected posted IM is a funding input and DVA follows the exposed ENE."""
-    exposure = uniform_exposure(-1e6)
+    exposure = uniform_exposure(-1e6, 0.0, 1e6)
     args = (
         exposure,
         flat_hazard_curve(0.0),
@@ -310,18 +310,25 @@ def test_compute_bilateral_xva_uses_the_exposed_ene_with_im_funding() -> None:
     without_im = compute_bilateral_xva(*args)
     with_im = compute_bilateral_xva(
         *args,
-        FundingConfig(0.0, 0.0, expected_im([0, 1, 2], [400_000.0] * 3), MarginFundingSpread.flat(0.0)),
+        FundingConfig(
+            0.0,
+            0.0,
+            expected_im(["2025-01-01", "2026-01-01", "2027-01-01"], [400_000.0] * 3),
+            MarginFundingSpread.flat(0.0),
+        ),
     )
 
     assert without_im.dva is not None
     assert with_im.dva is not None
-    assert without_im.dva > 0.0
-    assert with_im.dva == without_im.dva
+    assert without_im.dva == pytest.approx(34941.279849450766, abs=1e-6)
+    assert with_im.dva == pytest.approx(34941.279849450766, abs=1e-6)
 
 
 def test_compute_bilateral_xva_rejects_im_exposure_horizon_mismatch() -> None:
     """An IM profile may not silently extrapolate past the exposure horizon."""
-    funding = FundingConfig(50.0, None, expected_im([0, 1, 3], [1e6] * 3), MarginFundingSpread.flat(50.0))
+    funding = FundingConfig(
+        50.0, None, expected_im(["2025-01-01", "2026-01-01", "2028-01-01"], [1e6] * 3), MarginFundingSpread.flat(50.0)
+    )
 
     with pytest.raises(ValueError, match="horizon"):
         compute_bilateral_xva(
@@ -347,8 +354,10 @@ def test_compute_bilateral_xva_without_funding_has_no_funding_legs() -> None:
 
     assert result.fva is None
     assert result.mva is None
-    assert result.cva > 0.0
-    assert result.total_xva == pytest.approx(result.cva - result.dva)
+    # Annual marginal PDs at 2%, own survival at 3%, 60% LGD.
+    assert result.cva == pytest.approx(22839.590605944315, abs=1e-6)
+    assert result.dva == 0.0
+    assert result.total_xva == pytest.approx(22839.590605944315, abs=1e-6)
 
 
 def test_compute_bilateral_xva_rejects_bad_recovery_rate() -> None:
@@ -373,7 +382,7 @@ def test_compute_bilateral_xva_accepts_keyword_arguments() -> None:
         own_recovery_rate=0.40,
         funding=None,
     )
-    assert math.isfinite(result.total_xva)
+    assert result.total_xva == pytest.approx(22839.590605944315, abs=1e-6)
 
 
 def test_exposure_profile_and_decay_profile_validate_at_boundaries() -> None:

@@ -19,7 +19,7 @@
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 use finstack_quant_cashflows::CashflowProvider;
 use finstack_quant_cashflows::builder::{
-    CashFlowSchedule, CashflowRepresentation, FloatingLegCompounding, build_periods,
+    CashFlowSchedule, CashflowRepresentation, FloatingLegCompounding,
 };
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::currency::Currency;
@@ -610,108 +610,15 @@ fn capture_swap(
     requested: &[MetricId],
     output: impl FnOnce() -> Value,
 ) {
-    // Schedule construction, daily diagnostics and serialization belong only to
+    // Schedule construction and serialization belong only to
     // the explicit capture pass. They must not inflate a PV memory measurement.
     record::capture(case, || {
         let schedule = swap
             .cashflow_schedule(market, as_of)
             .expect("capture swap cashflow schedule");
-        let float = &swap.float_leg;
-        let is_overnight = !matches!(
-            float.compounding,
-            FloatingLegCompounding::Simple | FloatingLegCompounding::SimpleAverage
-        );
-        let periods = build_periods(float.schedule_params(
-            float.calendar_or_weekends(),
-            if is_overnight {
-                None
-            } else {
-                Some(float.reset_lag_days)
-            },
-            swap.adjust_float_accrual_dates,
-        ))
-        .expect("capture floating periods");
-        let discount = market
-            .get_discount(&float.discount_curve_id)
-            .expect("capture OIS discount curve");
-        let forward = market.get_forward(&float.forward_curve_id).ok();
-        let calendar = fixing_calendar(swap);
-        let fixings = market
-            .get_series(format!("FIXING:{}", float.forward_curve_id))
-            .ok();
-        let mut raw_observation_count = 0;
-        let period_records: Vec<_> = periods
-            .iter()
-            .filter(|period| period.payment_date > as_of)
-            .map(|period| {
-                let projection = if is_overnight {
-                    let (start, end) = adjust_overnight_accrual_boundaries(
-                        period.accrual_start,
-                        period.accrual_end,
-                        float.business_day_convention,
-                        calendar,
-                    )
-                    .expect("capture adjusted OIS coupon");
-                    let projection = project_overnight_coupon(OvernightCouponProjectionInput {
-                        published_today: false,
-                        curve: forward.as_ref().map_or(
-                            OvernightProjectionCurve::Discount(discount.as_ref()),
-                            |curve| OvernightProjectionCurve::Forward(curve),
-                        ),
-                        fixings,
-                        fixing_id: float.forward_curve_id.as_str(),
-                        as_of,
-                        accrual_start: start,
-                        accrual_end: end,
-                        end_is_termination_date: None,
-                        day_count: float.day_count,
-                        coupon_frequency: Some(float.frequency),
-                        coupon_period: if float.day_count == DayCount::Act365L {
-                            (period.accrual_start, period.accrual_end)
-                        } else {
-                            (start, end)
-                        },
-                        compounding: &float.compounding,
-                        fixing_calendar: calendar,
-                        compounded_spread: 0.0,
-                        need_observation_exposures: true,
-                    })
-                    .expect("capture full daily OIS projection");
-                    raw_observation_count += projection.observation_exposures.len();
-                    json!({
-                        "adjusted_accrual_start": start.to_string(),
-                        "adjusted_accrual_end": end.to_string(),
-                        "projection": projection_record(&projection),
-                    })
-                } else {
-                    Value::Null
-                };
-                json!({
-                    "accrual_start": period.accrual_start.to_string(),
-                    "accrual_end": period.accrual_end.to_string(),
-                    "payment_date": period.payment_date.to_string(),
-                    "reset_date": period.reset_date.map(|date| date.to_string()),
-                    "accrual_year_fraction": period.accrual_year_fraction,
-                    "overnight": projection,
-                })
-            })
-            .collect();
-        let fixed_periods: Vec<_> = build_periods(
-            swap.fixed_leg
-                .schedule_params(swap.adjust_fixed_accrual_dates),
-        )
-        .expect("capture fixed periods")
-        .into_iter()
-        .filter(|period| period.payment_date > as_of)
-        .map(|period| {
-            json!({
-                "accrual_start": period.accrual_start.to_string(),
-                "accrual_end": period.accrual_end.to_string(),
-                "payment_date": period.payment_date.to_string(),
-                "accrual_year_fraction": period.accrual_year_fraction,
-            })
-        })
-        .collect();
+        // Record only what the production export reports. The schedule owns
+        // period construction, curve selection, index fixings and publication.
+        let flows = schedule.get_flows();
         json!({
             "fixture": {
                 "instrument": swap,
@@ -720,27 +627,13 @@ fn capture_swap(
                 "model": swap.default_model(),
                 "requested_metrics": requested,
                 "dimensions": {
-                    "fixed_coupons": fixed_periods.len(),
-                    "floating_coupons": period_records.len(),
-                    "daily_observations": raw_observation_count,
+                    "fixed_coupons": flows.iter().filter(|flow| matches!(flow.get_kind(), CFKind::Fixed | CFKind::Stub)).count(),
+                    "floating_coupons": flows.iter().filter(|flow| flow.get_kind() == CFKind::Floating).count(),
                     "unique_exported_fixings": schedule.get_meta().projected_fixings.len(),
-                    "fixed_payment_calendar": swap.fixed_leg.calendar_id.as_deref()
-                        .unwrap_or(finstack_quant_core::dates::WEEKENDS_ONLY_ID),
-                    "floating_payment_calendar": float.calendar_or_weekends(),
-                    "overnight_fixing_calendar": if is_overnight {
-                        float.fixing_calendar_id.as_deref().or(float.calendar_id.as_deref())
-                            .or(default_rate_calendar_id(swap.notional.currency()))
-                    } else { None },
-                    "projection_curve_source": if forward.is_some() { "forward" } else { "discount" },
-                    "dv01_bump_bp": 1.0,
                 },
             },
             "output": output(),
-            "diagnostics": {
-                "cashflows": schedule,
-                "fixed_periods": fixed_periods,
-                "floating_periods": period_records,
-            },
+            "diagnostics": {"cashflows": schedule},
         })
     });
 }
@@ -809,8 +702,7 @@ fn bench_swap_pv_kahan_stress(c: &mut Criterion) {
     let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
 
     // Long-dated monthly swaps: tests Kahan summation with many periods
-    for tenor in [10, 30, 50].iter() {
-        let periods = tenor * 12 * 2; // fixed + float periods
+    for (tenor, periods) in &[(10, 240), (30, 720), (50, 1200)] {
         group.bench_with_input(
             BenchmarkId::from_parameter(format!("{}Y_monthly_{}periods", tenor, periods)),
             tenor,
@@ -1058,7 +950,9 @@ fn bench_overnight_projection_controls(c: &mut Criterion) {
         let swap = create_ois_swap(1);
         let market = create_market();
         let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
-        let discount = market.get_discount("USD-OIS").expect("OIS discount curve");
+        let discount = market.get_discount(&swap.float_leg.discount_curve_id).expect("OIS discount curve");
+        let fixing_id = swap.float_leg.index_id.as_str();
+        let published_today = market.get_fixing_published(fixing_id, as_of);
         let calendar = fixing_calendar(&swap);
         let (accrual_start, accrual_end) = adjust_overnight_accrual_boundaries(
             swap.float_leg.start,
@@ -1073,10 +967,10 @@ fn bench_overnight_projection_controls(c: &mut Criterion) {
             b,
             || {
                 project_overnight_coupon(black_box(OvernightCouponProjectionInput {
-                    published_today: false,
+                    published_today,
                     curve: OvernightProjectionCurve::Discount(discount.as_ref()),
                     fixings: None,
-                    fixing_id: "USD-OIS",
+                    fixing_id,
                     as_of,
                     accrual_start,
                     accrual_end,
@@ -1112,7 +1006,8 @@ fn bench_overnight_projection_controls(c: &mut Criterion) {
                                 "projection_input": {
                                     "curve_source": "discount",
                                     "curve_id": "USD-OIS",
-                                    "fixing_id": "USD-OIS",
+                                    "fixing_id": fixing_id,
+                                    "published_today": published_today,
                                     "fixings": null,
                                     "accrual_start": accrual_start.to_string(),
                                     "accrual_end": accrual_end.to_string(),
@@ -1125,7 +1020,7 @@ fn bench_overnight_projection_controls(c: &mut Criterion) {
                                 },
                                 "dimensions": {
                                     "floating_coupons": 1,
-                                    "daily_observations": projection.observation_exposures.len(),
+                                    "reported_observation_exposures": projection.observation_exposures.len(),
                                     "overnight_fixing_calendar": default_rate_calendar_id(Currency::USD),
                                 },
                             },
@@ -1271,8 +1166,9 @@ fn bench_swap_cross_gamma(c: &mut Criterion) {
                 },
                 |result| {
                     // Independent four-corner PV control in tests/irs/metrics/ir_convexity.rs.
-                    let mixed = result.metric(MetricId::IrCrossGamma).unwrap() * 1e-8;
-                    assert!((mixed + 1.17652466).abs() < 1e-7);
+                    // Raw USD per squared decimal rate, with USD 10 per unit² roundoff.
+                    let mixed = result.metric(MetricId::IrCrossGamma).unwrap();
+                    assert!((mixed + 117_652_466.0).abs() < 10.0);
                 },
             );
         });

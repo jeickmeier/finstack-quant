@@ -12,13 +12,7 @@ use pyo3::prelude::*;
 use std::collections::BTreeMap;
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.curve_fit._publish", "CurveQuery")]
-#[pyclass(
-    name = "CurveQuery",
-    module = "finstack_quant.curve_fit",
-    frozen,
-    eq,
-    skip_from_py_object
-)]
+#[pyclass(name = "CurveQuery", module = "finstack_quant.curve_fit", frozen, eq)]
 #[derive(Clone, Debug, PartialEq)]
 pub struct PyCurveQuery {
     /// Inner query.
@@ -67,8 +61,7 @@ wire_methods!(
     name = "PublishedCurve",
     module = "finstack_quant.curve_fit",
     frozen,
-    eq,
-    skip_from_py_object
+    eq
 )]
 #[derive(Clone, Debug, PartialEq)]
 pub struct PyPublishedCurve {

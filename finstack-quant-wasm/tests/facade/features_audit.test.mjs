@@ -36,7 +36,15 @@ test('EWMA settings fail before readiness and constant series have zero mature v
 });
 
 test('rank, scale and regression invariants survive the published facade', () => {
-  assert.deepEqual(features.rankToWeights([-0, 0], ['d', 'd']), [0, 0]);
+  const rankWeights = features.transformPanel({
+    values: [-0, 0],
+    time_key: ['d', 'd'],
+    operations: [
+      { name: 'rank', family: 'cross_sectional', op: 'rank' },
+      { name: 'weights', family: 'cross_sectional', op: 'long_short_weights', input: 'rank' },
+    ],
+  });
+  assert.deepEqual(features.panelTransformResultGetColumn(rankWeights, 'weights'), [0, 0]);
   for (const scale of [1e-7, 1, 1e7]) {
     const x = [scale, 2 * scale, 3 * scale];
     close(
@@ -49,10 +57,12 @@ test('rank, scale and regression invariants survive the published facade', () =>
     r.forEach((value, i) => close(value, [1 / 6, -1 / 3, 1 / 6][i]));
   }
   assert.deepEqual(
-    features.neutralizeAndZscore([3, 5, 7], ['d', 'd', 'd'], [[1, 2, 3]]),
+    features.neutralize([3, 5, 7], ['d', 'd', 'd'], [[1, 2, 3]], { output: 'zscore' }),
     [0, 0, 0]
   );
-  const scored = features.neutralizeAndZscore([1, 0, 0], ['d', 'd', 'd'], [[1, 2, 3]]);
+  const scored = features.neutralize([1, 0, 0], ['d', 'd', 'd'], [[1, 2, 3]], {
+    output: 'zscore',
+  });
   scored.forEach((value, i) => close(value, [Math.SQRT1_2, -Math.SQRT2, Math.SQRT1_2][i]));
 });
 
@@ -116,5 +126,67 @@ test('ewma_vol returns the same bits as the native (Python) build', () => {
       { span: 3 }
     ),
     [null, 0.015000000000000003, 0.020463381929681126, 0.015761900266148116, 0.011301963325015705]
+  );
+});
+
+test('Slice 47 retired entry points, grouped parameter, null params and portable limits', () => {
+  assert.equal(features.transformCrossSectionalGrouped, undefined);
+  assert.equal(features.rankToWeights, undefined);
+  assert.equal(features.neutralizeAndZscore, undefined);
+
+  const grouped = features.transformCrossSectional(
+    [1, 3, 10, 14],
+    ['d', 'd', 'd', 'd'],
+    'zscore',
+    undefined,
+    ['tech', 'tech', 'fin', 'fin']
+  );
+  grouped.forEach((value, i) => close(value, [-1, 1, -1, 1][i]));
+
+  assert.throws(
+    () => features.transformCrossSectional([1, 2], ['d', 'd'], 'zscore', null),
+    validation
+  );
+  assert.throws(
+    () =>
+      features.transformPanel({
+        values: [1, 2],
+        entity: ['A', 'A'],
+        order: ['1', '2'],
+        operations: [{ name: 'm', family: 'timeseries', op: 'lag', params: null }],
+      }),
+    validation
+  );
+  assert.throws(
+    () =>
+      features.neutralize([1, 0, 0], ['d', 'd', 'd'], [[1, 2, 3]], {
+        fit_intercept: false,
+        output: 'zscore',
+      }),
+    validation
+  );
+  assert.deepEqual(
+    features.transformCrossSectional([1, 2], ['d', 'd'], 'quantile_bucket', {
+      buckets: 2 ** 32 - 1,
+    }),
+    [0, 2 ** 32 - 2]
+  );
+  assert.throws(
+    () =>
+      features.transformCrossSectional([1, 2], ['d', 'd'], 'quantile_bucket', { buckets: 2 ** 32 }),
+    validation
+  );
+  assert.throws(
+    () =>
+      features.panelTransformResultGetColumn(
+        {
+          columns: [
+            { name: 'a', values: [1] },
+            { name: 'a', values: [2] },
+          ],
+        },
+        'a'
+      ),
+    validation
   );
 });

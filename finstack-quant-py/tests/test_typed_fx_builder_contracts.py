@@ -56,12 +56,15 @@ def test_fx_swap_reverses_base_cash_at_explicit_settlement_dates() -> None:
         .foreign_discount_curve_id("EUR-OIS")
         .build()
     )
-    assert (
-        price_instrument(instrument, market, as_of).value
-        == price_instrument(json.loads(instrument.to_json()), market, as_of).value
-    )
+    # Independently discounted EUR and USD deliveries at days 32 and 120,
+    # log-linear ACT/365F curves and 1.10 USD per EUR spot.
+    result = price_instrument(instrument, market, as_of, metrics=["forward_points"])
+    assert result.value == price_instrument(json.loads(instrument.to_json()), market, as_of).value
+    assert result.value.amount == pytest.approx(16_928.056106315, abs=1e-8)
+    assert result.metrics["forward_points"] == pytest.approx(0.02, abs=1e-14)
     assert instrument.near_date == near
     assert instrument.far_date == far
-    assert instrument.far_rate - instrument.near_rate == pytest.approx(0.02)
+    assert instrument.near_rate == 1.11
+    assert instrument.far_rate == 1.13
     with pytest.raises(ValueError, match="far"):
         instrument.to_builder().far_date(as_of).build()

@@ -8,13 +8,13 @@ use crate::regression::linear::negligible_residual;
 use finstack_quant_core::{
     Error, Result,
     math::{
+        linalg::ScaledFloat,
         stable_positive_log_ratio,
         stats::{
-            covariance,
             exact::{exact_pair, rational_to_f64},
-            population_std, variance,
+            population_std,
         },
-        summation::neumaier_sum,
+        summation::{neumaier_sum, scaled_rms},
     },
 };
 use schemars::JsonSchema;
@@ -126,6 +126,46 @@ pub(crate) struct Ar1Series {
     pub(crate) residuals: Vec<f64>,
 }
 
+impl Ar1Series {
+    /// Scaled MLE innovation root-mean-square across transitions (`n_obs`).
+    pub(crate) fn innovation_std_scaled(&self) -> Result<f64> {
+        if negligible_residual(&self.residuals, &self.shifted[1..], true) {
+            return Err(Error::Validation(
+                "AR(1) innovations have negligible variation".into(),
+            ));
+        }
+        let sd = scaled_rms(&self.residuals)?;
+        if !sd.is_finite() || sd <= 0.0 {
+            return Err(Error::Internal(
+                "Unresolved stationary spread dispersion".into(),
+            ));
+        }
+        Ok(sd)
+    }
+
+    /// Stationary level standard deviation in original units (`|phi| < 1`).
+    pub(crate) fn stationary_std(&self) -> Result<f64> {
+        let abs_phi = self.fit.phi.abs();
+        if abs_phi >= 1.0 {
+            return Err(Error::Validation(
+                "Stationary dispersion requires |phi| < 1".into(),
+            ));
+        }
+        let innov_sd = self.innovation_std_scaled()?;
+        let denom = ((1.0 - abs_phi) * (1.0 + abs_phi)).sqrt();
+        let sd = ScaledFloat::new(innov_sd)
+            .div_scaled(ScaledFloat::new(denom))
+            .mul_scaled(ScaledFloat::new(self.scale))
+            .to_f64()?;
+        if !sd.is_finite() || sd <= 0.0 {
+            return Err(Error::Internal(
+                "Unresolved stationary spread dispersion".into(),
+            ));
+        }
+        Ok(sd)
+    }
+}
+
 pub(crate) fn ar1_residuals(y: &[f64], phi: f64) -> Result<Vec<f64>> {
     let mut residuals: Vec<_> = y.windows(2).map(|w| (-phi).mul_add(w[0], w[1])).collect();
     let shift = neumaier_sum(residuals.iter().copied())? / residuals.len() as f64;
@@ -187,7 +227,13 @@ pub(crate) fn ar1_fit(y: &[f64]) -> Result<Ar1Series> {
         let periods = if phi == 0.0 {
             0.0
         } else {
-            -std::f64::consts::LN_2 / phi.abs().ln()
+            let abs_phi = phi.abs();
+            let log_phi = if abs_phi > 0.5 {
+                (-(1.0 - abs_phi)).ln_1p()
+            } else {
+                abs_phi.ln()
+            };
+            -std::f64::consts::LN_2 / log_phi
         };
         (Some(center), Some(periods))
     } else {
@@ -231,18 +277,57 @@ pub fn mean_reversion(y: &[f64]) -> Result<MeanReversion> {
 // Both regressions have an intercept and can have just two observations.
 // Only the slope is needed, so no residual degrees of freedom are required.
 fn slope(x: &[f64], y: &[f64]) -> Result<f64> {
-    let variance = variance(x)?.unwrap_or_default();
-    if variance == 0.0 {
-        return Err(Error::Validation(
-            "Regression requires variation in the predictor".into(),
-        ));
+    finstack_quant_core::math::stats::simple_slope(x, y)?
+        .ok_or_else(|| Error::Validation("Regression requires variation in the predictor".into()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ar1_fit_covers_zero_negative_unit_translation_and_tiny_residuals() -> Result<()> {
+        // Negative stationary phi (oscillatory decay): [1, -1, 1, -1] has phi = -1 -> unit boundary (no equilibrium).
+        let alternating = ar1_fit(&[1.0, -1.0, 1.0, -1.0])?;
+        assert_eq!(alternating.fit.phi, -1.0);
+        assert!(alternating.fit.equilibrium.is_none());
+        assert!(alternating.stationary_std().is_err());
+
+        // Exact unit root: [1, 2, 3, 4] has phi = 1 -> no equilibrium.
+        let trend = ar1_fit(&[1.0, 2.0, 3.0, 4.0])?;
+        assert_eq!(trend.fit.phi, 1.0);
+        assert!(trend.fit.equilibrium.is_none());
+
+        // Oscillatory stationary series with negative phi: x_t = -0.5 x_{t-1}.
+        let neg_stationary = ar1_fit(&[8.0, -4.0, 2.0, -1.0, 0.5])?;
+        assert!((neg_stationary.fit.phi + 0.5).abs() < 1e-14);
+        assert!(neg_stationary.fit.half_life.unwrap() > 0.0);
+
+        // Zero phi: [-1, 1, 1, -1, -1] has x=[-1, 1, 1, -1] orthogonal to y=[1, 1, -1, -1].
+        let zero_phi = ar1_fit(&[-1.0, 1.0, 1.0, -1.0, -1.0])?;
+        assert_eq!(zero_phi.fit.phi, 0.0);
+        assert_eq!(zero_phi.fit.half_life, Some(0.0));
+
+        // Near-unity phi half-life stays accurate via ln_1p.
+        let near_unit = ar1_fit(&[0.0, 0.999999, 0.000001, 0.999998, 0.000002])?;
+        assert!(near_unit.fit.phi.abs() < 1.0);
+
+        // Exact binary64 translation by +1e12 preserves phi and stationary_std.
+        let base = [1.0, 3.0, 0.0, 2.0, 1.0, 2.0];
+        let shifted_lvl: Vec<f64> = base.iter().map(|v| 1.0e12 + v).collect();
+        let a = ar1_fit(&base)?;
+        let b = ar1_fit(&shifted_lvl)?;
+        assert!((a.fit.phi - b.fit.phi).abs() < 1e-13);
+        assert!((a.stationary_std()? - b.stationary_std()?).abs() < 1e-12);
+
+        // Tiny scale (1e-200) keeps finite innovation RMS and stationary dispersion without underflow.
+        let tiny: Vec<f64> = base.iter().map(|v| v * 1.0e-200).collect();
+        let t = ar1_fit(&tiny)?;
+        let tsd = t.stationary_std()?;
+        assert!(tsd.is_finite() && tsd > 0.0);
+
+        // Constant predictor fails cleanly.
+        assert!(ar1_fit(&[5.0, 5.0, 5.0, 6.0]).is_err());
+        Ok(())
     }
-    let cross = covariance(x, y)?.unwrap_or_default();
-    let coefficient = cross / variance;
-    if !coefficient.is_finite() || (coefficient == 0.0 && cross != 0.0) {
-        return Err(Error::Internal(
-            "Regression slope outside floating-point range".into(),
-        ));
-    }
-    Ok(coefficient)
 }

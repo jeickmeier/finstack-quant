@@ -24,7 +24,7 @@ use wasm_bindgen::prelude::*;
 /// builder.compute("margin", "revenue * 0.4");
 /// const evaluator = new statements.Evaluator();
 /// const result = evaluator.evaluate(builder.build());
-/// result.cells.margin["2025Q2"].value;  // 44
+/// if (result.cells.margin["2025Q2"].value !== 44) throw new Error("Unexpected margin");
 /// evaluator.free();
 /// ```
 #[wasm_bindgen(js_name = Evaluator)]

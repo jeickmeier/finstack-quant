@@ -68,7 +68,7 @@ impl MarketContext {
     ///
     /// # Arguments
     ///
-    /// * `vol_surface_id` - Identifier of the [`VolSurface`](crate::market_data::surfaces::VolSurface) to shock.
+    /// * `vol_surface_id` - Identifier of the [`VolSurface`] to shock.
     /// * `spec` - Additive or multiplicative bump specification applied across the surface grid.
     ///
     /// # Errors

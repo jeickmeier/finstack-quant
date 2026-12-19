@@ -305,8 +305,7 @@ tabular_methods!(
 #[pyclass(
     name = "DcfSensitivityEndpoint",
     module = "finstack_quant.statements_analytics",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub(super) struct PyDcfSensitivityEndpoint {
@@ -351,8 +350,7 @@ wire_methods!(
 #[pyclass(
     name = "DcfSensitivityPair",
     module = "finstack_quant.statements_analytics",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub(super) struct PyDcfSensitivityPair {
@@ -382,8 +380,7 @@ wire_methods!(
 #[pyclass(
     name = "DcfShockReport",
     module = "finstack_quant.statements_analytics",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub(super) struct PyDcfShockReport {

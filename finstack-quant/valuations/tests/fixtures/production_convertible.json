@@ -1,5 +1,5 @@
 {
-  "description": "Input-only fixed-coupon convertible: clean par call on 2025-04-01, 1000 USD face, 5% ACT/365F coupons, zero discounting and negligible equity conversion. Expected payment is calculated independently in host tests.",
+  "description": "Fixed-coupon convertible with a clean par call on 2025-04-01, 1000 USD face, 5% ACT/365F coupons, zero discounting and negligible equity conversion. See convertible in host_valuation_references.json for the independent call payment and zero-coupon risk case.",
   "as_of": "2025-04-01",
   "instrument": {
     "instrument": {

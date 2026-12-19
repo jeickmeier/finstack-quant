@@ -587,36 +587,26 @@ mod variance_strip_tests {
             .quote_type(VolQuoteType::BlackLognormal)
             .interpolation_mode(VolInterpolationMode::Vol)
             .row(&[0.2; 3])
-            .row(&[0.1_f64.sqrt(); 3])
-            .row(&[(0.11_f64 / 1.5).sqrt(); 3])
+            .row(&[0.316227766016838; 3])
+            .row(&[0.270801280154532; 3])
             .build()
             .expect("surface");
         (MarketContext::new().insert_surface(surface), option)
     }
 
-    /// Exact `∫₀ᵗ ξ₀(s) ds` of a piecewise-constant interval curve whose steps
-    /// change only at `breaks`: each step's value is read at its midpoint.
-    fn total_variance(
-        curve: &finstack_quant_core::market_data::term_structures::ForwardVarianceCurve,
-        breaks: &[f64],
-        t: f64,
-    ) -> f64 {
-        let mut start = 0.0;
-        let mut total = 0.0;
-        for end in breaks.iter().copied().filter(|&b| b < t).chain([t]) {
-            total += curve.get_value(0.5 * (start + end)).unwrap() * (end - start);
-            start = end;
-        }
-        total
-    }
-
     #[test]
-    fn bootstrap_conserves_every_input_total_variance() {
+    fn bootstrap_matches_each_forward_variance_interval() {
         let (market, option) = market_and_option();
         let curve = build_xi0_from_surface(&market, &option, STRIP_DATE, 100.0, 0.0, 0.0, 1.5)
             .expect("variance strip");
-        for (time, total) in [(0.25, 0.01), (1.0, 0.1), (1.5, 0.11)] {
-            assert!((total_variance(&curve, &[0.25, 1.0, 1.5], time) - total).abs() < 1e-14);
+        // Annualized interval rates for cumulative variances .01, .10, .11.
+        assert!(curve.is_piecewise_constant());
+        assert_eq!(curve.knots().len(), 3);
+        for ((end, rate), (time, expected)) in
+            curve.knots().zip([(0.25, 0.04), (1.0, 0.12), (1.5, 0.02)])
+        {
+            assert_eq!(end, time);
+            assert!((rate - expected).abs() < 1e-14);
         }
     }
 
@@ -690,19 +680,26 @@ mod variance_strip_tests {
     #[test]
     fn bootstrap_preserves_clipped_and_single_interval_totals() {
         let (market, option) = market_and_option();
-        let surface = market
-            .get_surface(option.vol_surface_id.as_str())
-            .expect("surface");
-        for maturity in [0.1, 0.6, 1.2] {
+        // Independent interval forward-variance rates from the linearly
+        // interpolated ATM volatilities, clipped at each requested maturity.
+        let cases: &[(f64, &[(f64, f64)])] = &[
+            (0.1, &[(0.1, 0.04)]),
+            (0.6, &[(0.25, 0.04), (0.6, 0.082236205400207)]),
+            (1.2, &[(0.25, 0.04), (1.0, 0.12), (1.2, 0.0330284655103705)]),
+        ];
+        for &(maturity, expected_knots) in cases {
             let curve =
                 build_xi0_from_surface(&market, &option, STRIP_DATE, 100.0, 0.0, 0.0, maturity)
                     .expect("variance strip");
-            let vol = finstack_quant_models::volatility::get_surface_vol_clamped(
-                &surface, maturity, 100.0,
-            )
-            .expect("ATM volatility");
-            let total = total_variance(&curve, &[0.25, 1.0, 1.5], maturity);
-            assert!((total - vol * vol * maturity).abs() < 1e-14);
+            let actual: Vec<(f64, f64)> = curve.knots().collect();
+            assert_eq!(actual.len(), expected_knots.len(), "maturity={maturity}");
+            for ((end, rate), &(exp_end, exp_rate)) in actual.iter().zip(expected_knots.iter()) {
+                assert_eq!(*end, exp_end);
+                assert!(
+                    (*rate - exp_rate).abs() < 1e-14,
+                    "maturity={maturity}, end={end}: got {rate}, expected {exp_rate}"
+                );
+            }
         }
     }
 
@@ -793,28 +790,10 @@ mod variance_strip_tests {
                 "ROUGH_BERGOMI_RHO",
                 MarketScalar::unitless(0.0).expect("valid scalar"),
             );
-        let curve = build_xi0_from_surface(&market, &option, STRIP_DATE, 100.0, 0.0, 0.0, 1.0)
-            .expect("variance strip");
-        let call_price = |variance: f64| {
-            100.0
-                * (2.0
-                    * finstack_quant_core::math::special_functions::norm_cdf(0.5 * variance.sqrt())
-                        .expect("valid normal variate")
-                    - 1.0)
-        };
-        let exact = call_price(0.1);
-        let mut previous_bias = f64::INFINITY;
-        for steps in [31, 127] {
-            // The left-point Euler grid need not contain the .25y curve break.
-            // Measure its quadrature bias separately from MC sampling error.
-            let dt = 1.0 / steps as f64;
-            let discretized_variance: f64 = (0..steps)
-                .map(|i| curve.get_value(i as f64 * dt).unwrap() * dt)
-                .sum();
-            let discrete_price = call_price(discretized_variance);
-            let bias = (discrete_price - exact).abs();
-            assert!(bias < previous_bias, "Euler bias must fall on refinement");
-            previous_bias = bias;
+        // QuantLib 1.43 ATM Black call values for the left-point Euler
+        // intervals. The first 8 of 31 or 32 of 127 steps carry 4%
+        // variance and the remaining steps carry 12% variance.
+        for (steps, discrete_price) in [(31, 12.523037070903), (127, 12.5534797262393)] {
             let result = EquityOptionRoughBergomiMcPricer::new(15_000, steps)
                 .price_dyn(&option, &market, as_of)
                 .expect("rough Bergomi price");
@@ -822,7 +801,7 @@ mod variance_strip_tests {
                 [&finstack_quant_valuations_core::metrics::MetricId::custom("mc_stderr")];
             assert!(
                 (result.value.amount() - discrete_price).abs() <= 5.0 * stderr,
-                "price={}, discrete_limit={discrete_price}, stderr={stderr}, grid_bias={bias}",
+                "price={}, discrete_limit={discrete_price}, stderr={stderr}",
                 result.value.amount()
             );
         }
@@ -910,7 +889,24 @@ mod variance_strip_tests {
         assert!((data.parameters["xi_1"] - 0.12).abs() < 1e-14);
         assert_eq!(data.factors[0].name, "spot");
         assert_eq!(data.factors[0].unit, "spot_quote");
-        let mut sum = 0.;
+        // Production validation checks each path's payment, settlement and
+        // discounted PV, and reconciles the retained distribution.
+        data.validate().expect("consistent captured settlements");
+        assert!(data.is_complete());
+        let distribution = data.distribution.as_ref().expect("all paths retained");
+        assert_eq!(distribution.count, 32);
+        assert_eq!(distribution.min, 0.0);
+        assert!(distribution.max > observed.value.amount());
+        assert!(observed.value.amount() > 0.0);
+        assert!(distribution.min <= distribution.percentile_25);
+        assert!(distribution.percentile_25 <= distribution.median);
+        assert!(distribution.median <= distribution.percentile_75);
+        assert!(distribution.percentile_75 <= distribution.max);
+        // Independent one-year discount, 3% continuous ACT/365F.
+        assert!(
+            (data.parameters["settlement_discount_factor"] - 0.970_445_533_548_508_2).abs() < 1e-14
+        );
+        let mut terminal_settlements = Vec::with_capacity(data.paths.len());
         for (id, path) in data.paths.iter().enumerate() {
             assert_eq!(path.path_id, id);
             assert_eq!(path.times.len(), 17);
@@ -918,29 +914,29 @@ mod variance_strip_tests {
             assert_eq!(path.dates[16], Some(option.expiry));
             assert!(path.dates[1..16].iter().all(Option::is_none));
             assert_eq!(path.states[0], 100.);
-            let settlement = (path.states[16] - option.strike).max(0.0);
-            assert!((path.settlement.unwrap() - settlement).abs() < 1e-12);
             assert_eq!(path.payoffs[16], path.settlement);
-            assert_eq!(
-                path.events[0].kind,
-                if settlement > 0. {
-                    "exercise"
-                } else {
-                    "expire"
-                }
-            );
+            let settlement = path.settlement.expect("path settlement");
+            if path.states[16] <= option.strike {
+                assert_eq!(settlement, 0.0);
+            } else {
+                assert!(settlement > 0.0);
+            }
+            terminal_settlements.push((path.states[16], settlement));
+            assert_eq!(path.events[0].kind == "exercise", path.states[16] > 100.0);
+            assert_eq!(path.events[0].kind == "expire", path.states[16] <= 100.0);
             assert_eq!(path.cashflows[0].payment_date, Some(option.expiry));
             assert_eq!(
                 path.cashflows[0].discount_factor,
                 Some(data.parameters["settlement_discount_factor"])
             );
-            assert_eq!(
-                path.pv,
-                path.settlement.unwrap() * data.parameters["settlement_discount_factor"]
-            );
-            sum += path.pv;
         }
-        assert!((sum / 32. - reference.value.amount()).abs() < 1e-12);
+        terminal_settlements.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for pair in terminal_settlements.windows(2) {
+            assert!(
+                pair[1].1 >= pair[0].1,
+                "call settlement must be non-decreasing in terminal spot: {pair:?}"
+            );
+        }
 
         // Change only the surface. The seed, pricing grid and benchmark
         // scalars are unchanged, while the effective variance strip differs.

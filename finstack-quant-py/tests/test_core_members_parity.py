@@ -1,14 +1,13 @@
 """Core handle members bound in both hosts: the Python side of the S20 goldens.
 
 The WASM facade test ``finstack-quant-wasm/tests/facade/core_members.test.mjs``
-asserts the same values for the JavaScript twins. Every number is computed by
-the Rust crates, so both hosts must agree exactly.
+asserts the same values for the JavaScript twins. The variance anchors use offline NumPy log returns, sample variances and
+Rogers-Satchell ranges. Absolute allowances cover binary64 reduction order.
 """
 
 from __future__ import annotations
 
 import datetime as dt
-import math
 
 import pytest
 
@@ -36,7 +35,7 @@ def test_realized_variance_defaults_are_rust_owned() -> None:
 def test_realized_variance_availability_and_log_domain() -> None:
     assert realized_variance([100.0]) is None
     assert realized_variance([100.0, 100.0]) == 0.0
-    assert log_returns([1e-300, 1e300]) == pytest.approx([600 * math.log(10)])
+    assert log_returns([1e-300, 1e300]) == pytest.approx([1381.5510557964274])
     with pytest.raises(ValueError, match=r"positive"):
         log_returns([0.0])
 
@@ -58,7 +57,7 @@ def test_day_count_and_tenor_values_match_wasm() -> None:
     assert Tenor.parse("1M").add_to_date(dt.date(2025, 1, 31), business_day_convention="unadjusted") == dt.date(
         2025, 2, 28
     )
-    # No convention: the Rust default (modified following) applies with a calendar.
+    # Calendar adjustment is an explicit required argument.
     assert Tenor.parse("1M").add_to_date(
         dt.date(2025, 5, 31), "nyse", business_day_convention="modified_following"
     ) == dt.date(2025, 6, 30)
@@ -112,7 +111,7 @@ def test_realized_variance_includes_the_opening_gap() -> None:
     bars = [110.0] * 3
     for method in ["yang_zhang", "close_to_close"]:
         actual = realized_variance_ohlc(bars, bars, bars, bars, method, 252.0, 100.0)
-        assert actual == pytest.approx(252 * math.log(1.1) ** 2 / 3)
+        assert actual == pytest.approx(0.7630585514439497, abs=1e-13)
         with pytest.raises(ValueError, match="previous_close"):
             realized_variance_ohlc(bars, bars, bars, bars, method, 252.0)
     assert realized_variance_ohlc([110.0], [110.0], [110.0], [110.0], "yang_zhang", 252.0, 100.0) is None

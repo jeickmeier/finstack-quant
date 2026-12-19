@@ -6,6 +6,227 @@
 
 use serde::{Deserialize, Serialize};
 
+/// Streaming accumulator of independent Monte Carlo path estimators.
+///
+/// Supports either ungrouped single-path observations or complete adjacent
+/// antithetic pairs reduced with `f64::midpoint` so extreme equal payoffs do not
+/// overflow. Keeps the physical simulated path count separate from the count
+/// of independent estimators.
+#[derive(Debug, Clone)]
+pub struct IndependentEstimatorAccumulator {
+    antithetic: bool,
+    pending: Option<f64>,
+    simulated_paths: usize,
+    stats: finstack_quant_core::math::stats::OnlineStats,
+}
+
+impl IndependentEstimatorAccumulator {
+    /// Construct an empty accumulator for streaming Monte Carlo estimators.
+    ///
+    /// # Arguments
+    ///
+    /// * `antithetic` - When `true`, consecutive observations via [`Self::observe`]
+    ///   are paired in groups of two using `f64::midpoint` and [`Self::observe_group`]
+    ///   requires a reflected partner.
+    #[must_use]
+    pub fn new(antithetic: bool) -> Self {
+        Self {
+            antithetic,
+            pending: None,
+            simulated_paths: 0,
+            stats: finstack_quant_core::math::stats::OnlineStats::new(),
+        }
+    }
+
+    /// Observe one simulated discounted path leg in physical simulation order.
+    ///
+    /// When `antithetic` is `true`, odd observations are held until their
+    /// adjacent partner arrives and both legs contribute `first.midpoint(second)`
+    /// as one independent estimator.
+    ///
+    /// # Arguments
+    ///
+    /// * `value` - Finite discounted path value for a single physical path leg.
+    ///
+    /// # Errors
+    ///
+    /// Rejects non-finite path values and updates exceeding the exact binary64 count limit (`2^53`).
+    pub fn observe(&mut self, value: f64) -> finstack_quant_core::Result<()> {
+        if !value.is_finite() {
+            return Err(finstack_quant_core::InputError::NonFiniteValue {
+                kind: finstack_quant_core::NonFiniteKind::classify(value),
+            }
+            .into());
+        }
+        if !self.antithetic {
+            self.stats.update(value)?;
+            self.simulated_paths = self.simulated_paths.checked_add(1).ok_or_else(|| {
+                finstack_quant_core::Error::Validation("simulated path count overflow".into())
+            })?;
+            return Ok(());
+        }
+        if let Some(first) = self.pending.take() {
+            let next_sim = self.simulated_paths.checked_add(2).ok_or_else(|| {
+                finstack_quant_core::Error::Validation("simulated path count overflow".into())
+            })?;
+            self.stats.update(first.midpoint(value))?;
+            self.simulated_paths = next_sim;
+        } else {
+            self.pending = Some(value);
+        }
+        Ok(())
+    }
+
+    /// Observe one complete simulation unit `(primary, reflected)`.
+    ///
+    /// # Arguments
+    ///
+    /// * `primary` - Discounted value of the primary path.
+    /// * `reflected` - Discounted value of the antithetic partner (`Some` when
+    ///   `antithetic` is enabled, `None` otherwise).
+    ///
+    /// # Errors
+    ///
+    /// Rejects dangling unpaired legs, mismatches with `antithetic`, and
+    /// non-finite values.
+    pub fn observe_group(
+        &mut self,
+        primary: f64,
+        reflected: Option<f64>,
+    ) -> finstack_quant_core::Result<()> {
+        if self.pending.is_some() {
+            return Err(finstack_quant_core::Error::Validation(
+                "Monte Carlo statistics cannot mix unpaired single legs with grouped observations"
+                    .into(),
+            ));
+        }
+        match (self.antithetic, reflected) {
+            (true, Some(partner)) => {
+                if !primary.is_finite() {
+                    return Err(finstack_quant_core::InputError::NonFiniteValue {
+                        kind: finstack_quant_core::NonFiniteKind::classify(primary),
+                    }
+                    .into());
+                }
+                if !partner.is_finite() {
+                    return Err(finstack_quant_core::InputError::NonFiniteValue {
+                        kind: finstack_quant_core::NonFiniteKind::classify(partner),
+                    }
+                    .into());
+                }
+                let next_sim = self.simulated_paths.checked_add(2).ok_or_else(|| {
+                    finstack_quant_core::Error::Validation("simulated path count overflow".into())
+                })?;
+                self.stats.update(primary.midpoint(partner))?;
+                self.simulated_paths = next_sim;
+                Ok(())
+            }
+            (false, None) => self.observe(primary),
+            _ => Err(finstack_quant_core::Error::Validation(
+                "Monte Carlo group observation does not match antithetic configuration".into(),
+            )),
+        }
+    }
+
+    /// Observe an already-averaged independent estimator unit while tracking
+    /// `simulated_paths` (`2` per unit when `antithetic`, else `1`).
+    ///
+    /// # Arguments
+    ///
+    /// * `unit_mean` - Finite pre-averaged independent estimator observation.
+    ///
+    /// # Errors
+    ///
+    /// Rejects dangling unpaired legs and non-finite estimator values.
+    pub fn observe_unit_mean(&mut self, unit_mean: f64) -> finstack_quant_core::Result<()> {
+        if self.pending.is_some() {
+            return Err(finstack_quant_core::Error::Validation(
+                "Monte Carlo statistics require complete antithetic pairs".into(),
+            ));
+        }
+        let step = if self.antithetic { 2 } else { 1 };
+        let next_sim = self.simulated_paths.checked_add(step).ok_or_else(|| {
+            finstack_quant_core::Error::Validation("simulated path count overflow".into())
+        })?;
+        self.stats.update(unit_mean)?;
+        self.simulated_paths = next_sim;
+        Ok(())
+    }
+
+    /// Merge another completed accumulator with matching pairing configuration.
+    ///
+    /// # Arguments
+    ///
+    /// * `other` - Completed sibling accumulator to combine into `self`.
+    ///
+    /// # Errors
+    ///
+    /// Rejects mismatched `antithetic` flags or accumulators with an incomplete pair.
+    pub fn merge(&mut self, other: &Self) -> finstack_quant_core::Result<()> {
+        if self.antithetic != other.antithetic || self.pending.is_some() || other.pending.is_some()
+        {
+            return Err(finstack_quant_core::Error::Validation(
+                "Monte Carlo statistics require compatible complete antithetic pairs to merge"
+                    .into(),
+            ));
+        }
+        let next_sim = self
+            .simulated_paths
+            .checked_add(other.simulated_paths)
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation("simulated path count overflow".into())
+            })?;
+        self.stats.merge(&other.stats)?;
+        self.simulated_paths = next_sim;
+        Ok(())
+    }
+
+    /// Number of independent estimators observed so far.
+    #[must_use]
+    pub fn get_count(&self) -> usize {
+        self.stats.get_count()
+    }
+
+    /// Total number of physical sample paths observed so far.
+    #[must_use]
+    pub fn get_simulated_paths(&self) -> usize {
+        self.simulated_paths
+    }
+
+    /// Validate pair completion and minimum sample count, returning `(stats, num_simulated_paths)`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if an antithetic pair is incomplete or fewer
+    /// than two independent estimators were observed.
+    pub fn finish(
+        self,
+    ) -> finstack_quant_core::Result<(finstack_quant_core::math::stats::OnlineStats, usize)> {
+        if self.pending.is_some() {
+            return Err(finstack_quant_core::Error::Validation(
+                "Monte Carlo statistics require complete antithetic pairs".into(),
+            ));
+        }
+        if self.stats.get_count() < 2 {
+            return Err(finstack_quant_core::Error::Validation(
+                "Monte Carlo statistics require at least two independent estimators".into(),
+            ));
+        }
+        Ok((self.stats, self.simulated_paths))
+    }
+
+    /// Build a validated [`Estimate`] preserving both independent and physical path counts.
+    ///
+    /// # Errors
+    ///
+    /// Rejects incomplete pairs, fewer than two independent estimators, or
+    /// unrepresentable confidence intervals.
+    pub fn finish_estimate(self) -> finstack_quant_core::Result<Estimate> {
+        let (stats, simulated_paths) = self.finish()?;
+        Ok(Estimate::from_stats(&stats)?.with_num_simulated_paths(simulated_paths))
+    }
+}
+
 /// Accumulate independent estimators from simulated path values.
 ///
 /// # Arguments
@@ -28,22 +249,11 @@ pub fn independent_estimator_stats(
             "Monte Carlo statistics require complete antithetic pairs".into(),
         ));
     }
-    let mut stats = finstack_quant_core::math::stats::OnlineStats::new();
-    if antithetic {
-        for pair in values.chunks_exact(2) {
-            stats.update(0.5 * pair[0] + 0.5 * pair[1])?;
-        }
-    } else {
-        for &value in values {
-            stats.update(value)?;
-        }
+    let mut acc = IndependentEstimatorAccumulator::new(antithetic);
+    for &value in values {
+        acc.observe(value)?;
     }
-    if stats.get_count() < 2 {
-        return Err(finstack_quant_core::Error::Validation(
-            "Monte Carlo statistics require at least two independent estimators".into(),
-        ));
-    }
-    Ok(stats)
+    acc.finish().map(|(stats, _)| stats)
 }
 
 finstack_quant_core::wire_fields! {
@@ -316,6 +526,29 @@ mod tests {
                 .expect("non-empty")
                 .is_finite()
         );
+
+        // Slice 42 acceptance vector: [0, 2, 2, 4] -> unit means 1 and 3, mean 2, stderr 1, sim 4.
+        let mut acc = IndependentEstimatorAccumulator::new(true);
+        for v in [0.0, 2.0, 2.0, 4.0] {
+            acc.observe(v).unwrap();
+        }
+        let est = acc.finish_estimate().unwrap();
+        assert_eq!(est.mean, 2.0);
+        assert_eq!(est.stderr, 1.0);
+        assert_eq!(est.num_paths, 2);
+        assert_eq!(est.num_simulated_paths, 4);
+
+        // Streamed vs slice vs merged parity and MAX-pair stability.
+        let mut left = IndependentEstimatorAccumulator::new(true);
+        left.observe_group(f64::MAX, Some(f64::MAX)).unwrap();
+        let mut right = IndependentEstimatorAccumulator::new(true);
+        right.observe(f64::MAX).unwrap();
+        right.observe(f64::MAX).unwrap();
+        left.merge(&right).unwrap();
+        let max_est = left.finish_estimate().unwrap();
+        assert_eq!(max_est.mean, f64::MAX);
+        assert_eq!(max_est.stderr, 0.0);
+        assert_eq!(max_est.num_simulated_paths, 4);
     }
 
     #[test]
@@ -343,7 +576,7 @@ mod tests {
             .with_std_dev(2.0);
         let wire = serde_json::to_value(&estimate).unwrap();
         assert!(serde_json::from_value::<Estimate>(wire.clone()).is_ok());
-        for sd in [0.0, 8.0_f64.sqrt(), 2.1] {
+        for sd in [0.0, 2.8284271247461903, 2.1] {
             let mut invalid = wire.clone();
             invalid["std_dev"] = serde_json::json!(sd);
             assert!(serde_json::from_value::<Estimate>(invalid).is_err());
@@ -352,13 +585,19 @@ mod tests {
         // ULP-based tolerance must not conflate zero and positive uncertainty.
         let tiny = f64::from_bits(1);
         let tiny_se = Estimate::new(0.0, tiny, (-tiny, tiny), 4);
-        assert!(tiny_se.clone().with_std_dev(tiny * 2.0).validate().is_ok());
+        assert!(
+            tiny_se
+                .clone()
+                .with_std_dev(f64::from_bits(2))
+                .validate()
+                .is_ok()
+        );
         assert!(tiny_se.with_std_dev(0.0).validate().is_err());
         // A blanket four-ulp allowance would accept SE four times larger
         // than the sample SD, or a positive SE when it must round to zero.
-        for (groups, se) in [(4, 4.0 * tiny), (100, tiny)] {
-            let invalid =
-                Estimate::new(0.0, se, (-10.0 * tiny, 10.0 * tiny), groups).with_std_dev(tiny);
+        for (groups, se) in [(4, f64::from_bits(4)), (100, tiny)] {
+            let invalid = Estimate::new(0.0, se, (-f64::from_bits(10), f64::from_bits(10)), groups)
+                .with_std_dev(tiny);
             assert!(serde_json::to_string(&invalid).is_err());
             let mut wire = serde_json::to_value(&estimate).unwrap();
             wire["num_paths"] = groups.into();

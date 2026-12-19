@@ -16,7 +16,21 @@ fn build_flat_curve(rate: f64, base_date: Date, curve_id: &str) -> DiscountCurve
         .day_count(DayCount::Act365F)
         .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .knots([(0.0, 1.0), (0.5, (-rate * 0.5).exp()), (1.0, (-rate).exp())])
+        .knots([
+            (0.0, 1.0),
+            (
+                0.5,
+                finstack_quant_core::math::Compounding::Continuous
+                    .df_from_rate(rate, 0.5)
+                    .expect("continuous zero rate"),
+            ),
+            (
+                1.0,
+                finstack_quant_core::math::Compounding::Continuous
+                    .df_from_rate(rate, 1.0)
+                    .expect("continuous zero rate"),
+            ),
+        ])
         .build()
         .expect("Failed to build discount curve")
 }

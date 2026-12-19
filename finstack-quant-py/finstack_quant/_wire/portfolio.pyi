@@ -242,18 +242,71 @@ class AggregatedMetric(TypedDict):
     Signed sum for this basis and horizon, subject to the stated coverage.
     """
 
-class AllocationDiagnostics(TypedDict):
+class AllocationCovarianceProvenance(TypedDict):
     """
-    Portfolio-level allocation diagnostics.
+    Ordered covariance matrix and provenance required by `risk_budget`.
     """
 
-    leverage: float
+    horizon: str
     """
-    Gross leverage, equal to sum of absolute weights.
+    Covariance horizon/frequency label (for example `"annual"` or `"daily_252"`).
     """
-    weights_sum: float
+    source: str
     """
-    Sum of allocation weights.
+    Covariance estimation provenance label (for example `"sample"` or `"shrinkage"`).
+    """
+    strategy_ids: list[str]
+    """
+    Strategy identifiers matching the request `strategies` in exact length and order.
+    """
+    values: list[list[float]]
+    """
+    Symmetric `n × n` covariance matrix values in row-major nested-list form.
+    """
+
+class AllocationSampleProvenance(TypedDict):
+    """
+    Ordered return sample provenance required by `inverse_volatility`.
+    """
+
+    currency: str
+    """
+    Reporting or return currency label (for example `"USD"`).
+    """
+    dates: list[DateWire]
+    """
+    Strictly increasing actual valuation dates aligned across every sleeve
+    (`len >= 3`, defining `len - 1 >= 2` return intervals).
+    """
+    return_basis: str
+    """
+    Return convention and data source label (for example `"daily_simple_total_return"`).
+    """
+
+class AllocationSampleSummary(TypedDict):
+    """
+    Summary of the aligned return sample published on `inverse_volatility` results.
+    """
+
+    currency: str
+    """
+    Reporting or return currency label.
+    """
+    end_date: DateWire
+    """
+    Final valuation date in the aligned sample.
+    """
+    observation_count: int
+    """
+    Number of aligned return intervals (`dates.len() - 1`).
+    """
+    return_basis: str
+    """
+    Return convention and data source label.
+    """
+    start_date: DateWire
+    """
+    First valuation date in the aligned sample.
     """
 
 AllocationScheme: TypeAlias = Literal["equal", "fixed", "inverse_volatility", "risk_budget"]
@@ -1066,9 +1119,9 @@ class FactorContributionDeltaDict(TypedDict):
     """
     Factor identifier whose contribution changed.
     """
-    relative_change: float
+    relative_change: NotRequired[float | None]
     """
-    Relative change in the reported risk contribution.
+    Relative change in the reported risk contribution (`None` when either baseline or scenario share is undefined).
     """
 
 class FactorPnlProfileDict(TypedDict):
@@ -1347,6 +1400,28 @@ class GirrQuoteTargetDict(TypedDict):
     Qualified regulatory vertex, matching an admitted ordinary GIRR label.
     """
 
+class GridAttributionConfig(TypedDict):
+    """
+    Period dates, reporting currency, and basis for hierarchical grid attribution.
+    """
+
+    basis: FiReportingBasis
+    """
+    Declared common observation, valuation, FX, and fee basis.
+    """
+    currency: Currency
+    """
+    Reporting currency for returns and weights.
+    """
+    end: DateWire
+    """
+    Closing valuation date strictly after [`start`](Self::start).
+    """
+    start: DateWire
+    """
+    Opening valuation date of the period.
+    """
+
 class GridCellEffect(TypedDict):
     """
     Per-cell curve (duration-cell positioning) effect.
@@ -1376,7 +1451,11 @@ class GridCellEffect(TypedDict):
 
 class GridPosition(TypedDict):
     """
-    One position (or pre-aggregated bucket) in a duration-cell x sector grid, for one period and one side (portfolio or benchmark).
+    One position (or pre-aggregated bucket) in a duration-cell x sector grid,
+    for one period and one side (portfolio or benchmark).
+
+    Exact opening decimal weights must sum to `1` across all positions on each
+    side. Returns are decimals (`0.02` = 2%).
     """
 
     cell: str
@@ -1392,9 +1471,9 @@ class GridPosition(TypedDict):
     """
     Realized total return for the period (decimal).
     """
-    weight: float
+    weight: DecimalWire
     """
-    Weight as a fraction of the whole side at period start (decimal).
+    Exact opening weight as a fraction of the whole side at period start.
     """
 
 class GridSectorEffect(TypedDict):
@@ -1471,25 +1550,34 @@ class LinkedReturnDict(TypedDict):
     Result of geometrically linking sub-period returns.
     """
 
-    annualised: float
+    annualised: NotRequired[float | None]
     """
-    Annualised return assuming the supplied `horizon_years` covers
-    the full sequence of periods; equal to `cumulative` when
-    `is_annualised` is false.
+    Annualised return under ACT/365F when `end` is on or after the first
+    calendar anniversary of `start`; `None` for shorter horizons per GIPS 2020.
     """
     cumulative: float
     """
-    Cumulative return over the full horizon: `Π(1 + r_i) − 1`.
+    Cumulative return over `[start, end]`: `Π(1 + r_i) − 1`.
+    """
+    end: DateWire
+    """
+    Closing valuation date of the linked return sequence.
     """
     is_annualised: bool
     """
-    Whether `annualised` was annualised: true when `horizon_years` is at
-    least one year. Shorter (or non-positive) horizons are reported
-    cumulatively per GIPS 2020, so `annualised` then mirrors `cumulative`.
+    Whether `annualised` is populated (`end >= start.add_months(12)`).
     """
     num_periods: int
     """
     Number of sub-periods linked.
+    """
+    start: DateWire
+    """
+    Opening valuation date of the linked return sequence.
+    """
+    terminal_loss: bool
+    """
+    Whether the final sub-period terminated with an exact `-100%` loss.
     """
 
 class MarketFactorKeyBaseCorrelation(TypedDict):
@@ -2706,6 +2794,62 @@ metric in serialized options fails to parse instead of becoming a custom
 metric that no instrument computes.
 """
 
+class RiskBudgetControls(TypedDict):
+    """
+    Explicit convergence controls required by `risk_budget`.
+    """
+
+    max_sweeps: int
+    """
+    Maximum number of cyclic coordinate descent sweeps, in `1..=10_000`.
+    """
+    tolerance: float
+    """
+    Maximum allowed relative risk-share error `max_i |rc_i / b_i - 1|`, strictly in `(0, 1)`.
+    """
+
+class RiskBudgetDiagnostics(TypedDict):
+    """
+    Risk-budget solver and convergence diagnostics published on `risk_budget` results.
+    """
+
+    active_count: int
+    """
+    Number of active sleeves with strictly positive risk budget.
+    """
+    horizon: str
+    """
+    Covariance horizon/frequency label from the input provenance.
+    """
+    max_relative_error: float
+    """
+    Maximum achieved relative risk-share error `max_i |rc_i / b_i - 1|` across active sleeves.
+    """
+    max_sweeps: int
+    """
+    Configured maximum sweep count.
+    """
+    portfolio_volatility: NotRequired[float | None]
+    """
+    Portfolio volatility `sqrt(wᵀ Σ w)` when representable as finite binary64.
+    """
+    risk_contributions_sum: float
+    """
+    Sum of achieved Euler risk contributions across all sleeves.
+    """
+    source: str
+    """
+    Covariance source label from the input provenance.
+    """
+    sweeps: int
+    """
+    Actual cyclic coordinate-descent sweeps performed (`0` when initial point converges).
+    """
+    tolerance: float
+    """
+    Requested relative risk-share convergence tolerance.
+    """
+
 class ScenarioPnlDict(TypedDict):
     """
     Scenario-attributable profit and loss, in the portfolio base currency.
@@ -2780,43 +2924,35 @@ class SectorEffect(TypedDict):
     """
     total: float
     """
-    Sum of the three effects — equal to the sector's contribution to
-    active return.
+    Sum of the three effects — equal to the sector's contribution to active return.
     """
 
 class SectorPeriod(TypedDict):
     """
-    Per-sector portfolio and benchmark weights and returns for a single attribution period.
+    Per-sector portfolio and benchmark weights and returns for a single period.
     """
 
-    benchmark_return: float
+    benchmark_return: NotRequired[float | None]
     """
-    Benchmark return for the sector over the period.
-
-    Ignored when [`benchmark_weight`](Self::benchmark_weight) is zero:
-    [`brinson_fachler`] substitutes the benchmark total `r_b` (Campisi
-    off-benchmark convention).
+    Realized benchmark return for the sector; required when `benchmark_weight != 0`
+    and omitted (`None`) when `benchmark_weight == 0`.
     """
-    benchmark_weight: float
+    benchmark_weight: DecimalWire
     """
-    Benchmark weight in the sector at period start.
+    Exact opening benchmark weight summing to `1` across the partition.
     """
-    portfolio_return: float
+    portfolio_return: NotRequired[float | None]
     """
-    Portfolio return for the sector over the period.
-
-    Ignored when [`portfolio_weight`](Self::portfolio_weight) is zero:
-    [`brinson_fachler`] substitutes the sector's benchmark return, so an
-    unheld sector has no selection or interaction effect and any
-    placeholder value is harmless.
+    Realized portfolio return for the sector; required when `portfolio_weight != 0`
+    and omitted (`None`) when `portfolio_weight == 0`.
     """
-    portfolio_weight: float
+    portfolio_weight: DecimalWire
     """
-    Portfolio weight in the sector at period start.
+    Exact opening portfolio weight summing to `1` across the partition.
     """
     sector: str
     """
-    Sector identifier (industry / country / any grouping).
+    Unique, nonblank sector identifier (text and order preserved).
     """
 
 class SensitivityMatrixJson(TypedDict):
@@ -2865,26 +3001,49 @@ class StrategyAllocation(TypedDict):
     Per-strategy allocation output row.
     """
 
-    capital: float
+    capital: DecimalWire
     """
-    Rounded capital allocation with the sign of total capital. Fractional
-    minor units are assigned by largest remainder, breaking ties by input order.
+    Exact apportioned capital rounded at `capital_decimal_places`.
+    """
+    capital_f64: float
+    """
+    Binary64 presentation view of `capital`.
+    """
+    exact_weight: NotRequired[DecimalWire | None]
+    """
+    Exact decimal allocation weight when supplied under the `fixed` scheme.
     """
     id: str
     """
     Strategy identifier.
     """
+    is_active: NotRequired[bool | None]
+    """
+    Whether the sleeve carries positive risk budget under `risk_budget`.
+    """
+    relative_risk_error: NotRequired[float | None]
+    """
+    Relative risk-contribution error `rc_i / b_i - 1` for active `risk_budget` sleeves.
+    """
     risk_contribution: NotRequired[float | None]
     """
-    Risk contribution fraction, when covariance diagnostics are available.
+    Achieved Euler risk-contribution share under `risk_budget`.
+    """
+    risk_contribution_residual: NotRequired[float | None]
+    """
+    Absolute risk-contribution residual `rc_i - b_i` under `risk_budget`.
+    """
+    target_risk_budget: NotRequired[DecimalWire | None]
+    """
+    Exact target risk-budget fraction under `risk_budget`.
     """
     volatility: NotRequired[float | None]
     """
-    Sample volatility used by inverse-volatility allocation, when applicable.
+    Sample return standard deviation under `inverse_volatility`.
     """
     weight: float
     """
-    Fully invested allocation weight.
+    Normalized portfolio allocation weight as finite binary64.
     """
 
 class StrategyAllocationInputDict(TypedDict):
@@ -2892,9 +3051,9 @@ class StrategyAllocationInputDict(TypedDict):
     Per-strategy allocation input row.
     """
 
-    fixed_weight: NotRequired[float | None]
+    fixed_weight: NotRequired[DecimalWire | None]
     """
-    Fixed weight for `fixed` scheme.
+    Exact nonnegative fixed weight for the `fixed` scheme; forbidden for other schemes.
     """
     id: str
     """
@@ -2902,11 +3061,11 @@ class StrategyAllocationInputDict(TypedDict):
     """
     returns: NotRequired[list[float]]
     """
-    Historical returns for `inverse_volatility`.
+    Simple total decimal returns matching `sample.dates` intervals for `inverse_volatility`.
     """
-    risk_budget: NotRequired[float | None]
+    risk_budget: NotRequired[DecimalWire | None]
     """
-    Target risk budget fraction for `risk_budget`.
+    Exact nonnegative target risk-budget fraction for `risk_budget`; forbidden otherwise.
     """
 
 class StressPnlDict(TypedDict):
@@ -2990,38 +3149,26 @@ class UnmatchedEntryDict(TypedDict):
     Portfolio position identifier.
     """
 
-class WeightAllocationResultDict(TypedDict):
-    """
-    Strategy allocation result.
-    """
-
-    allocations: list[StrategyAllocation]
-    """
-    Per-strategy allocation rows.
-    """
-    diagnostics: AllocationDiagnostics
-    """
-    Portfolio-level diagnostics.
-    """
-    scheme: AllocationScheme
-    """
-    Allocation scheme applied.
-    """
-
 class WeightAllocationSpecDict(TypedDict):
     """
     JSON specification for strategy-level allocation.
     """
 
-    covariance: NotRequired[list[list[float]] | None]
+    capital_decimal_places: int
     """
-    Optional covariance matrix for `risk_budget`, row-major as nested lists.
+    Explicit decimal scale for capital apportionment (`0..=12`).
     """
-    money_decimal_places: NotRequired[int]
+    covariance: NotRequired[AllocationCovarianceProvenance | None]
     """
-    Number of decimal places for capital rounding, default 10 and at most 12.
-    Rounded minor units must remain finite and representable by the
-    floating-point output.
+    Ordered covariance matrix and provenance required for `risk_budget`.
+    """
+    risk_budget_controls: NotRequired[RiskBudgetControls | None]
+    """
+    Explicit solver convergence controls required for `risk_budget`.
+    """
+    sample: NotRequired[AllocationSampleProvenance | None]
+    """
+    Aligned return dates and provenance required for `inverse_volatility`.
     """
     scheme: AllocationScheme
     """
@@ -3029,12 +3176,11 @@ class WeightAllocationSpecDict(TypedDict):
     """
     strategies: list[StrategyAllocationInput]
     """
-    Strategy input rows.
+    Ordered strategy input rows (unique non-empty IDs).
     """
-    total_capital: float
+    total_capital: DecimalWire
     """
-    Finite signed capital to allocate across strategies. Rounded allocations
-    retain this sign and sum to the total rounded at `money_decimal_places`.
+    Exact signed total capital to apportion across strategies.
     """
 
 WeightingScheme: TypeAlias = _host_WeightingScheme | Literal["value_weight", "notional_weight", "unit_scaling"]
@@ -3066,6 +3212,44 @@ class WhatIfResultDict(TypedDict):
     Per-factor changes between `before` and `after`.
     """
 
+class AllocationDiagnostics(TypedDict):
+    """
+    Portfolio-level allocation diagnostics.
+    """
+
+    capital_decimal_places: int
+    """
+    Decimal places applied to capital apportionment.
+    """
+    leverage: float
+    """
+    Gross leverage, equal to sum of absolute weights.
+    """
+    requested_total_capital: DecimalWire
+    """
+    Exact caller-requested total capital before precision rounding.
+    """
+    risk_budget: NotRequired[RiskBudgetDiagnostics | None]
+    """
+    Risk-budget solver summary when `scheme == risk_budget`.
+    """
+    rounded_total_capital: DecimalWire
+    """
+    Exact total capital rounded to `capital_decimal_places` (half-to-even).
+    """
+    rounding_rule: str
+    """
+    Canonical rounding and largest-remainder apportionment rule identifier.
+    """
+    sample: NotRequired[AllocationSampleSummary | None]
+    """
+    Aligned return sample metadata when `scheme == inverse_volatility`.
+    """
+    weights_sum: float
+    """
+    Sum of allocation weights.
+    """
+
 class AttributeTest(TypedDict):
     """
     Predicate that tests a single position attribute against a value.
@@ -3087,39 +3271,26 @@ class AttributeTest(TypedDict):
     Value to compare against.
     """
 
-class BrinsonPeriodResultDict(TypedDict):
+class BrinsonPeriodConfig(TypedDict):
     """
-    Single-period Brinson-Fachler result.
+    Opening valuation dates, reporting currency, and basis for one Brinson period.
     """
 
-    benchmark_return: float
+    basis: FiReportingBasis
     """
-    Benchmark total return for the period, `Σ_i w_b,i · r_b,i`.
+    Declared common observation, valuation, FX, and fee basis.
     """
-    portfolio_return: float
+    currency: Currency
     """
-    Portfolio total return for the period, `Σ_i w_p,i · r_p,i`.
+    Reporting currency for returns and weights.
     """
-    sectors: list[SectorEffect]
+    end: DateWire
     """
-    Per-sector effects, in the order supplied.
+    Closing valuation date strictly after [`start`](Self::start).
     """
-    total_allocation: float
+    start: DateWire
     """
-    Sum of allocation effects across sectors.
-    """
-    total_excess_return: float
-    """
-    Active return, `portfolio_return − benchmark_return`.
-    Equals `total_allocation + total_selection + total_interaction`.
-    """
-    total_interaction: float
-    """
-    Sum of interaction effects across sectors.
-    """
-    total_selection: float
-    """
-    Sum of selection effects across sectors.
+    Opening valuation date of the period.
     """
 
 class CandidatePosition(TypedDict):
@@ -3137,43 +3308,6 @@ class CandidatePosition(TypedDict):
     max_weight: float
     min_weight: float
     unit: PositionUnit
-
-class CarinoLinkedAttributionDict(TypedDict):
-    """
-    Compounded portfolio vs.
-    """
-
-    benchmark_return_compounded: float
-    """
-    Geometrically compounded benchmark return.
-    """
-    linked_allocation: float
-    """
-    Sum of per-sector linked allocation effects.
-    """
-    linked_interaction: float
-    """
-    Sum of per-sector linked interaction effects.
-    """
-    linked_sectors: list[SectorEffect]
-    """
-    Per-sector Carino-smoothed effects summed across periods.
-    `sum(linked_allocation + linked_selection + linked_interaction)`
-    reconstructs the active compounded return exactly.
-    """
-    linked_selection: float
-    """
-    Sum of per-sector linked selection effects.
-    """
-    periods: list[BrinsonPeriodResult]
-    """
-    Per-period decompositions in chronological order.
-    """
-    portfolio_return_compounded: float
-    """
-    Geometrically compounded portfolio return,
-    `∏_t (1 + r_p,t) − 1`.
-    """
 
 class CreditAllocationSpec(TypedDict):
     """
@@ -3458,83 +3592,22 @@ class GirrQuoteRisk(TypedDict):
     Exact regulatory target and source binding for every included reprice.
     """
 
-class GridAttributionResultDict(TypedDict):
+class GridAttributionSource(TypedDict):
     """
-    Single-period hierarchical grid attribution result.
-
-    This type is *input-reachable*: multi-period linking (Task 5) consumes a
-    slice of these, and the Python/WASM bindings deserialize them from JSON.
-    It therefore denies unknown fields, like the other inbound types in this
-    module, so a misspelled or stale key fails closed instead of being
-    silently dropped.
+    Period config and portfolio/benchmark positions for hierarchical grid attribution.
     """
 
-    active_return: float
+    benchmark: list[GridPosition]
     """
-    Active return `r^P − r^B`.
+    Benchmark positions/buckets.
     """
-    benchmark_return: float
+    config: GridAttributionConfig
     """
-    Benchmark total return `r^B = Σ_t x_t^B r_t^B`.
+    Reporting window, currency, and methodology basis.
     """
-    curve_effects: list[GridCellEffect]
+    portfolio: list[GridPosition]
     """
-    Per-cell curve effects, in first-appearance order.
-    """
-    portfolio_return: float
-    """
-    Portfolio total return `r^P = Σ_t x_t^P r_t^P`.
-    """
-    sector_effects: list[GridSectorEffect]
-    """
-    Per-(cell, sector) allocation and selection effects, in first-appearance order
-    (cells, then sectors within each cell).
-    """
-    total_curve: float
-    """
-    Sum of the curve effects.
-    """
-    total_sector: float
-    """
-    Sum of the sector allocation effects.
-    """
-    total_selection: float
-    """
-    Sum of the selection effects.
-    """
-
-class GridCarinoLinkedResultDict(TypedDict):
-    """
-    Multi-period Carino-linked hierarchical grid attribution.
-    """
-
-    benchmark_return_compounded: float
-    """
-    Geometrically compounded benchmark return, `∏_t (1 + r_b,t) − 1`.
-    """
-    linked_curve: float
-    """
-    Sum of per-period Carino-scaled curve effects.
-
-    `linked_curve + linked_sector + linked_selection` reconstructs
-    `portfolio_return_compounded − benchmark_return_compounded` exactly.
-    """
-    linked_sector: float
-    """
-    Sum of per-period Carino-scaled sector allocation effects.
-    """
-    linked_selection: float
-    """
-    Sum of per-period Carino-scaled selection effects.
-    """
-    periods: list[GridAttributionResult]
-    """
-    Per-period single-period grid attribution results, in chronological
-    order.
-    """
-    portfolio_return_compounded: float
-    """
-    Geometrically compounded portfolio return, `∏_t (1 + r_p,t) − 1`.
+    Portfolio positions/buckets.
     """
 
 class Curve(TypedDict):
@@ -3973,6 +4046,117 @@ class TradeSpecDict(TypedDict):
     Trade type (existing, new position, close‑out).
     """
 
+class WeightAllocationResultDict(TypedDict):
+    """
+    Strategy allocation result.
+    """
+
+    allocations: list[StrategyAllocation]
+    """
+    Per-strategy allocation rows in input order.
+    """
+    diagnostics: AllocationDiagnostics
+    """
+    Portfolio-level allocation, rounding, and solver diagnostics.
+    """
+    scheme: AllocationScheme
+    """
+    Allocation scheme applied.
+    """
+
+class BrinsonAttributionSource(TypedDict):
+    """
+    Period config and sector weights/returns for Brinson-Fachler attribution.
+    """
+
+    config: BrinsonPeriodConfig
+    """
+    Reporting window, currency, and methodology basis.
+    """
+    sectors: list[SectorPeriod]
+    """
+    Ordered sector partition inputs.
+    """
+
+class BrinsonPeriodResultDict(TypedDict):
+    """
+    Single-period Brinson-Fachler result.
+
+    Replays [`source`](Self::source) during deserialization and rejects tampered
+    or inconsistent results.
+    """
+
+    benchmark_return: float
+    """
+    Benchmark total return for the period, `Σ_i w_b,i · r_b,i`.
+    """
+    portfolio_return: float
+    """
+    Portfolio total return for the period, `Σ_i w_p,i · r_p,i`.
+    """
+    sectors: list[SectorEffect]
+    """
+    Per-sector effects, in the order supplied.
+    """
+    source: BrinsonAttributionSource
+    """
+    Validated configuration and raw sector observations for replay checks.
+    """
+    total_allocation: float
+    """
+    Sum of allocation effects across sectors.
+    """
+    total_excess_return: float
+    """
+    Active return, `portfolio_return − benchmark_return`.
+    """
+    total_interaction: float
+    """
+    Sum of interaction effects across sectors.
+    """
+    total_selection: float
+    """
+    Sum of selection effects across sectors.
+    """
+
+class CarinoLinkedAttributionDict(TypedDict):
+    """
+    Compounded portfolio vs.
+    """
+
+    active_return_compounded: float
+    """
+    Independently compounded active return `G_p − G_b`.
+    """
+    benchmark_return_compounded: float
+    """
+    Geometrically compounded benchmark return `∏_t (1 + r_b,t) − 1`.
+    """
+    linked_allocation: float
+    """
+    Sum of per-sector linked allocation effects.
+    """
+    linked_interaction: float
+    """
+    Sum of per-sector linked interaction effects.
+    """
+    linked_sectors: list[SectorEffect]
+    """
+    Per-sector Carino-smoothed effects summed across periods.
+    """
+    linked_selection: float
+    """
+    Sum of per-sector linked selection effects.
+    """
+    periods: list[BrinsonPeriodResult]
+    """
+    Per-period decompositions in chronological order.
+    """
+    portfolio_return_compounded: float
+    """
+    Geometrically compounded portfolio return `∏_t (1 + r_p,t) − 1`.
+    """
+
 class CreditAllocation(TypedDict):
     """
     Single credit ticket and independently checked post-trade balances.
@@ -4111,6 +4295,86 @@ class GirrQuoteDeltaDict(TypedDict):
     sensitivities: FrtbSensitivities
     """
     Aggregation inputs for the ordinary yield-curve component of GIRR.
+    """
+
+class GridAttributionResultDict(TypedDict):
+    """
+    Single-period hierarchical grid attribution result.
+
+    Replays [`source`](Self::source) during deserialization and rejects tampered
+    or inconsistent results.
+    """
+
+    active_return: float
+    """
+    Active return `r^P − r^B`.
+    """
+    benchmark_return: float
+    """
+    Benchmark total return `r^B = Σ_t x_t^B r_t^B`.
+    """
+    curve_effects: list[GridCellEffect]
+    """
+    Per-cell curve effects, in first-appearance order.
+    """
+    portfolio_return: float
+    """
+    Portfolio total return `r^P = Σ_t x_t^P r_t^P`.
+    """
+    sector_effects: list[GridSectorEffect]
+    """
+    Per-(cell, sector) allocation and selection effects, in first-appearance order
+    (cells, then sectors within each cell).
+    """
+    source: GridAttributionSource
+    """
+    Validated configuration and raw side positions for replay checks.
+    """
+    total_curve: float
+    """
+    Sum of the curve effects.
+    """
+    total_sector: float
+    """
+    Sum of the sector allocation effects.
+    """
+    total_selection: float
+    """
+    Sum of the selection effects.
+    """
+
+class GridCarinoLinkedResultDict(TypedDict):
+    """
+    Multi-period Carino-linked hierarchical grid attribution.
+    """
+
+    active_return_compounded: float
+    """
+    Independently compounded active return `G_p − G_b`.
+    """
+    benchmark_return_compounded: float
+    """
+    Geometrically compounded benchmark return, `∏_t (1 + r_b,t) − 1`.
+    """
+    linked_curve: float
+    """
+    Sum of per-period Carino-scaled curve effects.
+    """
+    linked_sector: float
+    """
+    Sum of per-period Carino-scaled sector allocation effects.
+    """
+    linked_selection: float
+    """
+    Sum of per-period Carino-scaled selection effects.
+    """
+    periods: list[GridAttributionResult]
+    """
+    Per-period single-period grid attribution results, in chronological order.
+    """
+    portfolio_return_compounded: float
+    """
+    Geometrically compounded portfolio return, `∏_t (1 + r_p,t) − 1`.
     """
 
 MaterializedPosition: TypeAlias = PercentageMaterializedPositionWire | NonPercentageMaterializedPositionWire
@@ -4870,7 +5134,10 @@ WhatIfResult: TypeAlias = _host_WhatIfResult | WhatIfResultDict
 
 __all__ = [
     "AggregatedMetric",
+    "AllocationCovarianceProvenance",
     "AllocationDiagnostics",
+    "AllocationSampleProvenance",
+    "AllocationSampleSummary",
     "AllocationScheme",
     "ApplicationReport",
     "AppliedShock",
@@ -4883,6 +5150,8 @@ __all__ = [
     "AttributionMethod",
     "BaseVolatility",
     "Book",
+    "BrinsonAttributionSource",
+    "BrinsonPeriodConfig",
     "BrinsonPeriodResult",
     "CFKind",
     "CalibrationQuoteCoordinate",
@@ -4972,7 +5241,9 @@ __all__ = [
     "GirrQuoteRisk",
     "GirrQuoteSource",
     "GirrQuoteTarget",
+    "GridAttributionConfig",
     "GridAttributionResult",
+    "GridAttributionSource",
     "GridCarinoLinkedResult",
     "GridCellEffect",
     "GridPosition",
@@ -5080,6 +5351,8 @@ __all__ = [
     "RequestedMetrics",
     "ResidualContributionSource",
     "ResultsMeta",
+    "RiskBudgetControls",
+    "RiskBudgetDiagnostics",
     "RiskDecomposition",
     "RiskMeasure",
     "RollForwardReport",

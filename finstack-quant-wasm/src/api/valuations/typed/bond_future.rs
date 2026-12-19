@@ -18,7 +18,9 @@ instrument_class!(
     /// console.log(future.terms.contracts);
     /// future.free();
     /// ```
-    JsBondFuture, "BondFuture", BondFuture
+    JsBondFuture,
+    "BondFuture",
+    BondFuture
 );
 instrument_surface!(
     JsBondFuture,
@@ -87,7 +89,11 @@ builder_class!(
     /// updated.free();
     /// initial.free();
     /// ```
-    JsBondFutureBuilder, "BondFutureBuilder", BondFutureBuilder, JsBondFuture, |b| b.build()
+    JsBondFutureBuilder,
+    "BondFutureBuilder",
+    BondFutureBuilder,
+    JsBondFuture,
+    |b| b.build()
 );
 
 setters!(JsBondFutureBuilder, "BondFutureBuilder", {

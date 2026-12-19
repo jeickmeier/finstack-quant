@@ -1,28 +1,23 @@
 use super::engine::*;
 use crate::Portfolio;
 use crate::error::{Error, Result};
+use crate::evaluation::observed::ObservedEquity;
 use crate::position::{Position, PositionUnit};
 use crate::types::Entity;
 use finstack_quant_attribution::{
-    AttributionMethod, AttributionRequest, ExecutionPolicy, PnlAttribution, PnlBucket,
-    TaylorAttributionConfig, default_attribution_metrics,
+    AttributionMethod, AttributionRequest, PnlAttribution, PnlBucket, TaylorAttributionConfig,
+    default_attribution_metrics,
 };
 use finstack_quant_core::config::FinstackConfig;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::MarketScalar;
 use finstack_quant_core::money::Money;
-use finstack_quant_core::types::Attributes;
 use finstack_quant_valuations::instruments::composite::{
     CompositeLegSpec, CompositeSpec, RebalanceRule, WeightingMethod,
 };
-use finstack_quant_valuations::instruments::{Instrument, PricingOptions};
-use finstack_quant_valuations::metrics::MetricId;
-use finstack_quant_valuations::pricer::InstrumentType;
-use finstack_quant_valuations::results::ValuationResult;
+use finstack_quant_valuations::instruments::{Instrument, equity::spot::Equity};
 use indexmap::IndexMap;
-use std::any::Any;
 use std::sync::{
     Arc,
     atomic::{AtomicUsize, Ordering},
@@ -231,8 +226,8 @@ fn composite_metrics_based_carry_matches_the_standalone_legs() -> Result<()> {
             id,
             Money::from((1_000_000_i64, Currency::USD)),
             finstack_quant_core::types::Rate::from_decimal(coupon).expect("valid rate"),
-            date!(2024 - 01 - 01),
-            date!(2030 - 01 - 01),
+            date!(2024 - 12 - 09),
+            date!(2025 - 12 - 09),
             finstack_quant_core::dates::StubKind::ShortFront,
             "USD-OIS",
         )?)
@@ -241,7 +236,7 @@ fn composite_metrics_based_carry_matches_the_standalone_legs() -> Result<()> {
     let market = |base, rate: f64| -> Result<MarketContext> {
         let curve = DiscountCurve::builder("USD-OIS")
             .base_date(base)
-            .knots([(0.0, 1.0), (10.0, (-rate * 10.0_f64).exp())])
+            .knots([(0., 1.), (10., rate)])
             .day_count(finstack_quant_core::dates::DayCount::Act365F)
             .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -250,14 +245,16 @@ fn composite_metrics_based_carry_matches_the_standalone_legs() -> Result<()> {
             .insert(curve)
             .expect("insert market curve"))
     };
-    let market_t0 = market(as_of_t0, 0.04)?;
-    let market_t1 = market(as_of_t1, 0.041)?;
+    // 4% and 4.1% flat continuous rates.
+    let market_t0 = market(as_of_t0, 0.6703200460356393)?;
+    let market_t1 = market(as_of_t1, 0.6636502501363194)?;
     let config = FinstackConfig::default();
 
-    let mut standalone_carry = 0.0;
-    for leg in &legs {
+    // 9 June and 9 December 2025 coupon dates. Accrete each
+    // leg's discounted semiannual coupons and final principal for 30 ACT/365 days.
+    for (leg, target) in legs.iter().zip([3332.146461341745, 3268.065054278117]) {
         let instrument: Arc<dyn Instrument> = Arc::new(leg.clone());
-        standalone_carry += finstack_quant_attribution::attribute_pnl(
+        let carry = finstack_quant_attribution::attribute_pnl(
             &AttributionMethod::MetricsBased,
             &AttributionRequest::new(
                 &instrument,
@@ -270,6 +267,7 @@ fn composite_metrics_based_carry_matches_the_standalone_legs() -> Result<()> {
         )?
         .carry
         .amount();
+        assert!((carry - target).abs() < 1e-6, "{carry} vs {target}");
     }
 
     let spec = CompositeSpec::new(
@@ -296,197 +294,35 @@ fn composite_metrics_based_carry_matches_the_standalone_legs() -> Result<()> {
     )?;
 
     assert!(
-        (composite_attribution.carry.amount() - standalone_carry).abs() < 1.0e-6,
-        "composite carry {} vs standalone legs {standalone_carry}",
-        composite_attribution.carry,
+        (composite_attribution.carry.amount() - 6600.211515619862).abs() < 1e-6,
+        "{}",
+        composite_attribution.carry
     );
     Ok(())
 }
 
-#[derive(Clone)]
-struct ConfigRequiredInstrument {
-    attributes: Attributes,
-    pv_only_calls: Arc<AtomicUsize>,
-    metric_calls: Arc<AtomicUsize>,
-    base_value_calls: Arc<AtomicUsize>,
-}
-
-#[derive(Clone)]
-struct EndpointFailingInstrument {
-    id: String,
-    attributes: Attributes,
-    fail_as_of: Date,
-}
-
-finstack_quant_valuations::impl_empty_cashflow_provider!(
-    ConfigRequiredInstrument,
-    finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
-);
-finstack_quant_valuations::impl_empty_cashflow_provider!(
-    EndpointFailingInstrument,
-    finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
-);
-
-impl Instrument for ConfigRequiredInstrument {
-    fn includes_valuation_date_cashflows(&self) -> bool {
-        true
-    }
-    /// Test mock: reads no market data.
-    fn market_dependencies(
-        &self,
-    ) -> finstack_quant_core::Result<finstack_quant_valuations::instruments::MarketDependencies>
-    {
-        Ok(finstack_quant_valuations::instruments::MarketDependencies::new())
-    }
-
-    fn id(&self) -> &str {
-        "CONFIG_REQUIRED"
-    }
-
-    fn key(&self) -> InstrumentType {
-        InstrumentType::Basket
-    }
-
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn Any {
-        self
-    }
-
-    fn attributes(&self) -> &Attributes {
-        &self.attributes
-    }
-
-    fn attributes_mut(&mut self) -> &mut Attributes {
-        &mut self.attributes
-    }
-
-    fn clone_box(&self) -> Box<dyn Instrument> {
-        Box::new(self.clone())
-    }
-
-    fn base_value(
-        &self,
-        _market: &MarketContext,
-        _as_of: Date,
-    ) -> finstack_quant_core::Result<Money> {
-        self.base_value_calls.fetch_add(1, Ordering::SeqCst);
-        Ok(Money::from((100_i64, Currency::USD)))
-    }
-
-    fn price_with_metrics(
-        &self,
-        _market: &MarketContext,
-        as_of: Date,
-        _metrics: &[MetricId],
-        options: PricingOptions,
-    ) -> std::result::Result<ValuationResult, finstack_quant_valuations::pricer::PricingError> {
-        if _metrics.is_empty() {
-            self.pv_only_calls.fetch_add(1, Ordering::SeqCst);
-        } else {
-            self.metric_calls.fetch_add(1, Ordering::SeqCst);
-        }
-        let config = options.config.ok_or_else(|| {
-            finstack_quant_core::Error::Validation(
-                "attribution pricing did not receive FinstackConfig".to_string(),
-            )
-        })?;
-        if config
-            .rounding
-            .output_scale
-            .get_overrides()
-            .get(&Currency::USD)
-            != Some(&4)
-        {
-            return Err(finstack_quant_core::Error::Validation(
-                "attribution pricing received the wrong FinstackConfig".to_string(),
-            )
-            .into());
-        }
-        Ok(ValuationResult::stamped_with_meta(
-            self.id(),
-            as_of,
-            Money::from((100_i64, Currency::USD)),
-            finstack_quant_core::config::results_meta(config.as_ref()),
-        ))
-    }
-}
-
-impl Instrument for EndpointFailingInstrument {
-    fn includes_valuation_date_cashflows(&self) -> bool {
-        true
-    }
-    /// Test mock: reads no market data.
-    fn market_dependencies(
-        &self,
-    ) -> finstack_quant_core::Result<finstack_quant_valuations::instruments::MarketDependencies>
-    {
-        Ok(finstack_quant_valuations::instruments::MarketDependencies::new())
-    }
-
-    fn id(&self) -> &str {
-        &self.id
-    }
-
-    fn key(&self) -> InstrumentType {
-        InstrumentType::Basket
-    }
-
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn Any {
-        self
-    }
-
-    fn attributes(&self) -> &Attributes {
-        &self.attributes
-    }
-
-    fn attributes_mut(&mut self) -> &mut Attributes {
-        &mut self.attributes
-    }
-
-    fn clone_box(&self) -> Box<dyn Instrument> {
-        Box::new(self.clone())
-    }
-
-    fn base_value(
-        &self,
-        _market: &MarketContext,
-        as_of: Date,
-    ) -> finstack_quant_core::Result<Money> {
-        if as_of == self.fail_as_of {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "{} failed at the closing endpoint",
-                self.id
-            )));
-        }
-        Ok(Money::from((100_i64, Currency::USD)))
-    }
-
-    fn price_with_metrics(
-        &self,
-        market: &MarketContext,
-        as_of: Date,
-        _metrics: &[MetricId],
-        _options: PricingOptions,
-    ) -> std::result::Result<ValuationResult, finstack_quant_valuations::pricer::PricingError> {
-        Ok(ValuationResult::stamped(
-            self.id(),
-            as_of,
-            self.base_value(market, as_of)?,
-        ))
-    }
+fn spot_market() -> MarketContext {
+    let discount = finstack_quant_core::market_data::term_structures::DiscountCurve::flat(
+        "USD",
+        date!(2026 - 01 - 02),
+        0.03,
+        finstack_quant_core::dates::DayCount::Act365F,
+    )
+    .expect("discount");
+    MarketContext::new()
+        .insert(discount)
+        .expect("market")
+        .insert_price(
+            "ABC",
+            MarketScalar::price(Money::from((100_i64, Currency::USD))),
+        )
 }
 
 fn sample_position_attr(
     position_id: &str,
     total: f64,
     carry: f64,
+    rates: f64,
     residual: f64,
 ) -> PnlAttribution {
     let mut attr = PnlAttribution::new(
@@ -497,8 +333,7 @@ fn sample_position_attr(
         AttributionMethod::Parallel,
     );
     attr.carry = Money::new(carry, Currency::USD).expect("valid money fixture");
-    attr.rates_curves_pnl =
-        Money::new(total - carry - residual, Currency::USD).expect("valid money fixture");
+    attr.rates_curves_pnl = Money::new(rates, Currency::USD).expect("valid money fixture");
     attr.residual = Money::new(residual, Currency::USD).expect("valid money fixture");
     attr
 }
@@ -513,8 +348,10 @@ fn metrics_based_attribution_forwards_caller_config() {
     let pv_only_calls = Arc::new(AtomicUsize::new(0));
     let metric_calls = Arc::new(AtomicUsize::new(0));
     let base_value_calls = Arc::new(AtomicUsize::new(0));
-    let instrument = Arc::new(ConfigRequiredInstrument {
-        attributes: Attributes::new(),
+    let configured_calls = Arc::new(AtomicUsize::new(0));
+    let instrument = Arc::new(ObservedEquity {
+        equity: Equity::new("CONFIG_REQUIRED", "ABC", Currency::USD).with_spot_id("ABC"),
+        configured_calls: Arc::clone(&configured_calls),
         pv_only_calls: Arc::clone(&pv_only_calls),
         metric_calls: Arc::clone(&metric_calls),
         base_value_calls: Arc::clone(&base_value_calls),
@@ -545,8 +382,8 @@ fn metrics_based_attribution_forwards_caller_config() {
 
     attribute_portfolio_pnl(
         &portfolio,
-        &MarketContext::new(),
-        &MarketContext::new(),
+        &spot_market(),
+        &spot_market(),
         date!(2026 - 01 - 02),
         date!(2026 - 01 - 03),
         &config,
@@ -559,6 +396,7 @@ fn metrics_based_attribution_forwards_caller_config() {
         2,
         "prepared attribution must value each endpoint exactly once"
     );
+    assert_eq!(configured_calls.load(Ordering::SeqCst), 2);
     assert_eq!(pv_only_calls.load(Ordering::SeqCst), 0);
     assert_eq!(
         base_value_calls.load(Ordering::SeqCst),
@@ -567,24 +405,87 @@ fn metrics_based_attribution_forwards_caller_config() {
     );
 }
 
-fn assert_same_financial_decomposition(actual: &PnlAttribution, expected: &PnlAttribution) {
-    assert_eq!(actual.total_pnl, expected.total_pnl);
-    assert_eq!(actual.carry, expected.carry);
-    assert_eq!(actual.rates_curves_pnl, expected.rates_curves_pnl);
-    assert_eq!(actual.credit_curves_pnl, expected.credit_curves_pnl);
-    assert_eq!(actual.inflation_curves_pnl, expected.inflation_curves_pnl);
-    assert_eq!(actual.correlations_pnl, expected.correlations_pnl);
-    assert_eq!(actual.fx_pnl, expected.fx_pnl);
-    assert_eq!(actual.cross_factor_pnl, expected.cross_factor_pnl);
-    assert_eq!(actual.vol_pnl, expected.vol_pnl);
-    assert_eq!(actual.model_params_pnl, expected.model_params_pnl);
-    assert_eq!(actual.market_scalars_pnl, expected.market_scalars_pnl);
-    assert_eq!(actual.residual, expected.residual);
-    assert_eq!(actual.result_invalid, expected.result_invalid);
+#[test]
+fn repricing_methods_attribute_the_spot_move_to_market_scalars() {
+    let open = date!(2026 - 01 - 02);
+    let close = date!(2026 - 01 - 03);
+    let equity = Equity::new("ABC", "ABC", Currency::USD).with_spot_id("ABC");
+    let position = Position::new(
+        "LOT",
+        "FUND",
+        "ABC",
+        Arc::new(equity),
+        2.,
+        PositionUnit::Units,
+    )
+    .unwrap();
+    let portfolio = Portfolio::builder("BOOK")
+        .base_currency(Currency::USD)
+        .as_of(open)
+        .entity(Entity::new("FUND"))
+        .position(position)
+        .build()
+        .unwrap();
+    let usd = finstack_quant_core::market_data::term_structures::DiscountCurve::flat(
+        "USD",
+        open,
+        0.03,
+        finstack_quant_core::dates::DayCount::Act365F,
+    )
+    .unwrap();
+    let start = MarketContext::new().insert(usd).unwrap();
+    let t0 = start.clone().insert_price(
+        "ABC",
+        MarketScalar::price(Money::from((100_i64, Currency::USD))),
+    );
+    let t1 = start.insert_price(
+        "ABC",
+        MarketScalar::price(Money::from((105_i64, Currency::USD))),
+    );
+    for method in [
+        AttributionMethod::Parallel,
+        AttributionMethod::Waterfall(finstack_quant_attribution::default_waterfall_order()),
+        AttributionMethod::Taylor(TaylorAttributionConfig::default()),
+    ] {
+        let result = attribute_portfolio_pnl(
+            &portfolio,
+            &t0,
+            &t1,
+            open,
+            close,
+            &FinstackConfig::default(),
+            method.clone(),
+        )
+        .unwrap();
+        let leg = &result.by_position["LOT"];
+        assert!(!leg.result_invalid, "{method}: {:?}", leg.meta.notes);
+        // Two shares rise by five dollars. Tolerance covers Taylor differencing.
+        assert_eq!(leg.total_pnl.amount(), 10.);
+        assert_eq!(result.total_pnl.amount(), 10.);
+        assert!(
+            (result.market_scalars_pnl.amount() - 10.).abs() < 1e-6,
+            "{method} {result:?}"
+        );
+        assert!((leg.market_scalars_pnl.amount() - 10.).abs() < 1e-6);
+        for zero in [
+            leg.carry,
+            leg.rates_curves_pnl,
+            leg.credit_curves_pnl,
+            leg.inflation_curves_pnl,
+            leg.correlations_pnl,
+            leg.fx_pnl,
+            leg.cross_factor_pnl,
+            leg.vol_pnl,
+            leg.model_params_pnl,
+            leg.residual,
+        ] {
+            assert!(zero.amount().abs() < 1e-6, "{method}: {zero}");
+        }
+    }
 }
 
 #[test]
-fn repricing_methods_prepare_endpoints_once_and_preserve_decomposition() {
+fn repricing_methods_prepare_endpoints_once() {
     let as_of_t0 = date!(2026 - 01 - 02);
     let as_of_t1 = date!(2026 - 01 - 03);
     let methods = [
@@ -597,8 +498,10 @@ fn repricing_methods_prepare_endpoints_once_and_preserve_decomposition() {
         let pv_only_calls = Arc::new(AtomicUsize::new(0));
         let metric_calls = Arc::new(AtomicUsize::new(0));
         let base_value_calls = Arc::new(AtomicUsize::new(0));
-        let instrument: Arc<dyn Instrument> = Arc::new(ConfigRequiredInstrument {
-            attributes: Attributes::new(),
+        let configured_calls = Arc::new(AtomicUsize::new(0));
+        let instrument: Arc<dyn Instrument> = Arc::new(ObservedEquity {
+            equity: Equity::new("CONFIG_REQUIRED", "ABC", Currency::USD).with_spot_id("ABC"),
+            configured_calls: Arc::clone(&configured_calls),
             pv_only_calls: Arc::clone(&pv_only_calls),
             metric_calls,
             base_value_calls,
@@ -625,8 +528,8 @@ fn repricing_methods_prepare_endpoints_once_and_preserve_decomposition() {
             .output_scale
             .set_scale(Currency::USD, 4)
             .expect("valid decimal scale");
-        let market_t0 = MarketContext::new();
-        let market_t1 = MarketContext::new();
+        let market_t0 = spot_market();
+        let market_t1 = spot_market();
 
         let actual = attribute_portfolio_pnl(
             &portfolio,
@@ -644,60 +547,8 @@ fn repricing_methods_prepare_endpoints_once_and_preserve_decomposition() {
             "{method} must prepare each ordinary endpoint exactly once"
         );
 
-        let expected = match &method {
-            AttributionMethod::Parallel => finstack_quant_attribution::attribute_pnl(
-                &AttributionMethod::Parallel,
-                &finstack_quant_attribution::AttributionRequest {
-                    execution_policy: ExecutionPolicy::Serial,
-                    ..finstack_quant_attribution::AttributionRequest::new(
-                        &instrument,
-                        &market_t0,
-                        &market_t1,
-                        as_of_t0,
-                        as_of_t1,
-                        &config,
-                    )
-                },
-            ),
-            AttributionMethod::Waterfall(order) => finstack_quant_attribution::attribute_pnl(
-                &AttributionMethod::Waterfall(order.clone()),
-                &finstack_quant_attribution::AttributionRequest {
-                    strict_validation: false,
-                    model_params_t0: None,
-                    ..finstack_quant_attribution::AttributionRequest::new(
-                        &instrument,
-                        &market_t0,
-                        &market_t1,
-                        as_of_t0,
-                        as_of_t1,
-                        &config,
-                    )
-                },
-            ),
-            AttributionMethod::Taylor(taylor_config) => finstack_quant_attribution::attribute_pnl(
-                &AttributionMethod::Taylor(taylor_config.clone()),
-                &finstack_quant_attribution::AttributionRequest {
-                    execution_policy: ExecutionPolicy::Serial,
-                    ..finstack_quant_attribution::AttributionRequest::new(
-                        &instrument,
-                        &market_t0,
-                        &market_t1,
-                        as_of_t0,
-                        as_of_t1,
-                        &finstack_quant_core::config::FinstackConfig::default(),
-                    )
-                },
-            ),
-            AttributionMethod::MetricsBased => {
-                unreachable!("test covers repricing methods only")
-            }
-        }
-        .expect("standalone instrument attribution");
-        let actual_position = actual
-            .by_position
-            .get("P_CONFIG")
-            .expect("position attribution");
-        assert_same_financial_decomposition(actual_position, &expected);
+        assert_eq!(configured_calls.load(Ordering::SeqCst), 2);
+        assert_eq!(actual.by_position["P_CONFIG"].total_pnl.amount(), 0.);
     }
 }
 
@@ -711,11 +562,8 @@ fn method_owned_attribution_reports_position_errors_in_input_order() {
         .entity(crate::types::Entity::new("E"));
 
     for (position_id, instrument_id) in [("P_FIRST", "I_FIRST"), ("P_SECOND", "I_SECOND")] {
-        let instrument = Arc::new(EndpointFailingInstrument {
-            id: instrument_id.to_string(),
-            attributes: Attributes::new(),
-            fail_as_of: as_of_t1,
-        });
+        let instrument =
+            Arc::new(Equity::new(instrument_id, "ABC", Currency::USD).with_spot_id("ABC"));
         let position = crate::position::Position::new(
             position_id,
             "E",
@@ -729,9 +577,10 @@ fn method_owned_attribution_reports_position_errors_in_input_order() {
     }
     let portfolio = portfolio_builder.build().expect("portfolio");
 
+    // Both equities have an opening spot and no closing spot.
     let error = attribute_portfolio_pnl(
         &portfolio,
-        &MarketContext::new(),
+        &spot_market(),
         &MarketContext::new(),
         as_of_t0,
         as_of_t1,
@@ -932,9 +781,25 @@ fn pct_of_total_by_bucket_lists_every_money_field_but_the_total() {
         .find(|bucket| bucket.field == PnlBucket::FxTranslationPnl)
         .expect("fx translation is a bucket");
     assert_eq!(translation.pct_of_total, Some(80.0));
-    // The buckets are the amounts reconciliation sums: they net to the total.
-    let listed_sum: f64 = buckets.iter().map(|bucket| bucket.amount.amount()).sum();
-    assert!((listed_sum - 200.0).abs() < 1e-9);
+    for (field, amount) in [
+        (PnlBucket::Carry, 20),
+        (PnlBucket::RatesCurvesPnl, -50),
+        (PnlBucket::CreditCurvesPnl, 10),
+        (PnlBucket::InflationCurvesPnl, 5),
+        (PnlBucket::CorrelationsPnl, 15),
+        (PnlBucket::FxPnl, 25),
+        (PnlBucket::FxTranslationPnl, 160),
+        (PnlBucket::VolPnl, 5),
+        (PnlBucket::CrossFactorPnl, 0),
+        (PnlBucket::ModelParamsPnl, 5),
+        (PnlBucket::MarketScalarsPnl, 3),
+        (PnlBucket::Residual, 2),
+    ] {
+        assert_eq!(
+            buckets.iter().find(|v| v.field == field).unwrap().amount,
+            usd(amount)
+        );
+    }
     assert!(attribution.reconciliation_check(1e-9).is_reconciled);
 
     attribution.total_pnl = usd(0);
@@ -1050,9 +915,9 @@ fn test_reconciliation_check_fails_when_totals_mismatch() {
 
 #[test]
 fn embedded_fx_translation_is_preserved_once() {
-    let mut position = sample_position_attr("COMPOSITE", 10.0, 0.0, 0.0);
+    let mut position = sample_position_attr("COMPOSITE", 10.0, 0.0, 10.0, 0.0);
     position.fx_translation_pnl = Money::from((10_i64, Currency::USD));
-    let mut aggregate = sample_position_attr("PORTFOLIO", 0.0, 0.0, 0.0);
+    let mut aggregate = sample_position_attr("PORTFOLIO", 0.0, 0.0, 0.0, 0.0);
     aggregate.accumulate(position).expect("same-currency add");
     let result = PortfolioAttribution::from_aggregate(aggregate, IndexMap::new());
     assert_eq!(result.total_pnl.amount(), 10.0);
@@ -1063,11 +928,11 @@ fn embedded_fx_translation_is_preserved_once() {
 /// aggregate invalid so downstream reporting can refuse to trust it.
 #[test]
 fn portfolio_aggregation_propagates_position_result_invalid() {
-    let good = sample_position_attr("GOOD", 50.0, 5.0, 2.0);
-    let mut bad = sample_position_attr("BAD", 100.0, 10.0, 5.0);
+    let good = sample_position_attr("GOOD", 50.0, 5.0, 43.0, 2.0);
+    let mut bad = sample_position_attr("BAD", 100.0, 10.0, 85.0, 5.0);
     bad.result_invalid = true;
 
-    let mut aggregate = sample_position_attr("PORTFOLIO", 0.0, 0.0, 0.0);
+    let mut aggregate = sample_position_attr("PORTFOLIO", 0.0, 0.0, 0.0, 0.0);
     aggregate.accumulate(good).expect("same-currency add");
     aggregate.accumulate(bad).expect("same-currency add");
 

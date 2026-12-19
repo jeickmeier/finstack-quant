@@ -48,7 +48,6 @@ use crate::dates::{Date, DayCount};
 use crate::error::InputError;
 use crate::market_data::context::MarketContext;
 use crate::math::interp::exact_f64_eq;
-use crate::math::stats;
 use crate::money::Money;
 use crate::money::fx::{FxConversionPolicy, FxQuery};
 use crate::types::CurveId;
@@ -486,8 +485,9 @@ pub struct FxQuoteDiffMeasurement {
 ///
 /// # Errors
 /// Returns [`InputError::NotFound`] if either snapshot lacks an [`FxMatrix`](crate::money::fx::FxMatrix)
-/// when `base != quote` or cannot quote `base/quote`, or [`Error::Validation`] if either quote is
-/// non-positive/non-finite or the proportional ratio overflows or underflows `f64`.
+/// when `base != quote` or cannot quote `base/quote`, [`InputError::InvalidFxRate`] from the
+/// matrix lookup if either quote is non-positive/non-finite, or [`Error::Validation`] if the
+/// proportional ratio overflows or underflows `f64`.
 pub fn measure_fx_quote_diff(
     params: &FxQuoteDiffParams,
     market_t0: &MarketContext,
@@ -527,8 +527,6 @@ pub fn measure_fx_quote_diff(
         params.date_t1,
         params.policy_t1,
     ))?;
-    positive_finite(res0.rate, "fx_rate_t0")?;
-    positive_finite(res1.rate, "fx_rate_t1")?;
     let diff = proportional_f64_change(res0.rate, res1.rate, params.scale)?;
     Ok(FxQuoteDiffMeasurement {
         base: params.base,
@@ -654,16 +652,6 @@ fn normalize_zero(x: f64) -> f64 {
     if exact_f64_eq(x, 0.0) { 0.0 } else { x }
 }
 
-#[inline]
-fn positive_finite(val: f64, label: &str) -> Result<f64> {
-    if !val.is_finite() || val <= 0.0 {
-        return Err(Error::Validation(format!(
-            "'{label}' must be finite and strictly positive, got {val}"
-        )));
-    }
-    Ok(val)
-}
-
 fn finite_f64_diff(x0: f64, x1: f64, scale: f64) -> Result<f64> {
     if !x0.is_finite() || !x1.is_finite() {
         return Err(Error::Validation(format!(
@@ -683,43 +671,7 @@ fn finite_f64_diff(x0: f64, x1: f64, scale: f64) -> Result<f64> {
 }
 
 fn proportional_f64_change(x0: f64, x1: f64, scale: ProportionalDiffScale) -> Result<f64> {
-    if !x0.is_finite() || !x1.is_finite() {
-        return Err(Error::Validation(format!(
-            "proportional change inputs must be finite, got ({x0}, {x1})"
-        )));
-    }
-    if exact_f64_eq(x0, 0.0) {
-        return Err(Error::Validation(
-            "proportional change baseline cannot be zero".to_string(),
-        ));
-    }
-    if exact_f64_eq(x1, 0.0) {
-        return Ok(-scale.scale_factor());
-    }
-    if exact_f64_eq(x1, x0) {
-        return Ok(0.0);
-    }
-
-    let e0 = stats::frexp_exp(x0);
-    let e1 = stats::frexp_exp(x1);
-    let de = e1 - e0;
-    let factor = scale.scale_factor();
-    let m0 = stats::ldexp(x0, -e0);
-
-    let out = if de <= 10 {
-        let s1 = stats::ldexp(x1, -e0);
-        ((s1 - m0) / m0) * factor
-    } else {
-        let m1 = stats::ldexp(x1, -e1);
-        (stats::ldexp(m1 / m0, de) - 1.0) * factor
-    };
-
-    if !out.is_finite() || exact_f64_eq(out, 0.0) {
-        return Err(Error::Validation(format!(
-            "proportional change ({x1} - {x0}) / {x0} overflowed or underflowed f64"
-        )));
-    }
-    Ok(normalize_zero(out))
+    crate::math::log_ratio::proportional_change_scaled(x0, x1, scale.scale_factor())
 }
 
 #[cfg(test)]
@@ -728,7 +680,7 @@ mod tests {
     use super::*;
     use crate::market_data::scalars::MarketScalar;
     use crate::market_data::term_structures::HazardCurve;
-    use crate::money::fx::{FxMatrix, FxProvider};
+    use crate::money::fx::{FxMatrix, SimpleFxProvider};
     use std::sync::Arc;
     use time::macros::date;
 
@@ -756,30 +708,6 @@ mod tests {
             serde_json::to_string(&ProportionalDiffScale::Percent).unwrap(),
             r#""percent""#
         );
-    }
-
-    #[derive(Debug)]
-    struct StaticFx {
-        rate: f64,
-    }
-
-    impl FxProvider for StaticFx {
-        fn rate(
-            &self,
-            from: Currency,
-            to: Currency,
-            _on: Date,
-            _policy: FxConversionPolicy,
-        ) -> Result<f64> {
-            match (from, to) {
-                (Currency::EUR, Currency::USD) => Ok(self.rate),
-                (Currency::USD, Currency::EUR) => Ok(1.0 / self.rate),
-                _ => Err(InputError::NotFound {
-                    id: format!("{from}/{to}"),
-                }
-                .into()),
-            }
-        }
     }
 
     #[test]
@@ -821,13 +749,12 @@ mod tests {
 
     #[test]
     fn zero_rate_difference_handles_extreme_scale_and_tiny_shift() {
-        let scale_lo = 2.0_f64.powi(-800);
-        let scale_hi = 2.0_f64.powi(800);
+        // Binary64 inputs representing identical 95% factor ratios at 2^±800.
         let eq = zero_rate_difference(ZeroRateDiffParams {
-            d0_anchor: scale_lo,
-            d0_maturity: 0.95 * scale_lo,
-            d1_anchor: scale_hi,
-            d1_maturity: 0.95 * scale_hi,
+            d0_anchor: 1.499696813895631e-241,
+            d0_maturity: 1.4247119732008493e-241,
+            d1_anchor: 6.668014432879854e+240,
+            d1_maturity: 6.334613711235861e+240,
             alpha: 1.0,
             scale: RateDiffScale::BasisPoints,
         })
@@ -836,8 +763,9 @@ mod tests {
 
         let tiny_shift = 1e-12_f64;
         let alpha = 2.0_f64;
-        let d0_m = (-0.04_f64 * alpha).exp();
-        let d1_m = (-(0.04_f64 + tiny_shift) * alpha).exp();
+        // Independently rounded two-year factors for 4% and 4% plus 1e-12.
+        let d0_m = 0.9231163463866358;
+        let d1_m = 0.9231163463847896;
         let diff = zero_rate_difference(ZeroRateDiffParams {
             d0_anchor: 1.0,
             d0_maturity: d0_m,
@@ -854,7 +782,7 @@ mod tests {
                 d0_anchor: 1.0,
                 d0_maturity: 1.0,
                 d1_anchor: 1.0,
-                d1_maturity: 1.0 - 0.5 * f64::EPSILON,
+                d1_maturity: 0.9999999999999999,
                 alpha: 1e308,
                 scale: RateDiffScale::Decimal,
             })
@@ -885,7 +813,11 @@ mod tests {
             .unwrap();
             MarketContext::new().insert(curve).unwrap()
         };
-        let query = HazardDiffQuery::new("ACME", &[1.5 / 252.0], HazardDiffScale::IntensityBp);
+        let query = HazardDiffQuery::new(
+            "ACME",
+            &[0.005952380952380952],
+            HazardDiffScale::IntensityBp,
+        );
         let us = market("usny");
         let error = measure_hazard_intensity_diff(&query, &us, &market("gblo")).unwrap_err();
         assert!(error.to_string().contains("incompatible Bus/252 calendars"));
@@ -948,7 +880,11 @@ mod tests {
         };
         let new_york = from_calendar("usny");
         let london = from_calendar("gblo");
-        let query = HazardDiffQuery::new("ACME", &[2.0 / 252.0], HazardDiffScale::IntensityBp);
+        let query = HazardDiffQuery::new(
+            "ACME",
+            &[0.007936507936507936],
+            HazardDiffScale::IntensityBp,
+        );
         let error = measure_hazard_intensity_diff(&query, &new_york, &london).unwrap_err();
         assert!(error.to_string().contains("incompatible Bus/252 calendars"));
         let unchanged = measure_hazard_intensity_diff(&query, &new_york, &new_york).unwrap();
@@ -983,11 +919,19 @@ mod tests {
         };
         assert!(measure_fx_quote_diff(&eur_usd, &empty, &empty).is_err());
 
-        let fx0 = FxMatrix::new(Arc::new(StaticFx { rate: 1.0 }), None);
-        let fx1 = FxMatrix::new(Arc::new(StaticFx { rate: 1.1 }), None);
-        let m0 = MarketContext::new().insert_fx(fx0);
-        let m1 = MarketContext::new().insert_fx(fx1);
-        let meas = measure_fx_quote_diff(&eur_usd, &m0, &m1).unwrap();
+        // Conflicting quotes distinguish each requested date and policy.
+        let fx = FxMatrix::new(Arc::new(SimpleFxProvider::new()), None);
+        for (day, policy, quote) in [
+            (d0, FxConversionPolicy::CashflowDate, 1.0),
+            (d0, FxConversionPolicy::PeriodEnd, 1.3),
+            (d1, FxConversionPolicy::CashflowDate, 1.2),
+            (d1, FxConversionPolicy::PeriodEnd, 1.1),
+        ] {
+            fx.set_quote_on(Currency::EUR, Currency::USD, day, policy, quote)
+                .unwrap();
+        }
+        let market = MarketContext::new().insert_fx(fx);
+        let meas = measure_fx_quote_diff(&eur_usd, &market, &market).unwrap();
         assert!((meas.diff - 10.0).abs() < 1e-12);
         assert_eq!(meas.rate_t0, 1.0);
         assert_eq!(meas.rate_t1, 1.1);

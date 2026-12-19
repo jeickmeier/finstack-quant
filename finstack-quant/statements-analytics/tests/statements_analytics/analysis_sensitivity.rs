@@ -44,13 +44,17 @@ fn sensitivity_shock_is_a_point_override_of_one_forecast_cell() {
     let shocked = &result.scenarios[0].results;
 
     assert_eq!(shocked.get("revenue", &quarter(2)), Some(50.0));
-    assert_eq!(
-        shocked.get("revenue", &quarter(3)),
-        baseline.get("revenue", &quarter(3))
-    );
-    let cumulative_delta = shocked.get("cumulative_revenue", &quarter(3)).unwrap()
-        - baseline.get("cumulative_revenue", &quarter(3)).unwrap();
-    assert!((cumulative_delta + 55.0).abs() < 1e-9, "{cumulative_delta}");
+    // 100 actual, then 5% cumulative growth on the original path.
+    for (q, base, after) in [
+        (1, 100.0, 100.0),
+        (2, 205.0, 150.0),
+        (3, 315.25, 260.25),
+        (4, 431.0125, 376.0125),
+    ] {
+        assert!((baseline.get("cumulative_revenue", &quarter(q)).unwrap() - base).abs() < 1e-9);
+        assert!((shocked.get("cumulative_revenue", &quarter(q)).unwrap() - after).abs() < 1e-9);
+    }
+    assert!((shocked.get("revenue", &quarter(3)).unwrap() - 110.25).abs() < 1e-9);
 }
 
 /// The tornado period is explicit: the same shock is a full swing in the

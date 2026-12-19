@@ -120,21 +120,36 @@ fn test_pricing_over_time() {
 }
 
 #[test]
-fn test_portfolio_of_swaps() {
+fn test_swap_values_and_discount_dv01_by_maturity_and_side() {
     let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let ctx = standard_market(as_of, 0.02, 0.04);
 
-    // Create a portfolio of swaps with different maturities and directions
-    let mut swaps = Vec::new();
-
-    for (years, side) in &[
-        (2, PayReceive::Pay),
-        (5, PayReceive::Receive),
-        (10, PayReceive::Pay),
+    // Independent zero-coupon cashflow references. October 2024 CPI
+    // anchors each trade. Project each final October at 2% annual,
+    // discount at 4% continuous and quote discount DV01 in USD per bp.
+    for (year, side, expected_pv, expected_dv01) in [
+        (
+            2027,
+            PayReceive::Pay,
+            963.448_664_341_592_8,
+            -0.192_689_734_152_916_8,
+        ),
+        (
+            2030,
+            PayReceive::Receive,
+            -906.754_510_639_217_2,
+            0.453_625_700_134_723_9,
+        ),
+        (
+            2035,
+            PayReceive::Pay,
+            819.610_767_575_309_2,
+            -0.820_060_006_192_236_8,
+        ),
     ] {
-        let maturity = Date::from_calendar_date(2025 + years, Month::January, 1).unwrap();
+        let maturity = Date::from_calendar_date(year, Month::January, 1).unwrap();
         let swap = InflationSwap::builder()
-            .id(format!("ZCINF-PORT-{}Y", years).into())
+            .id(format!("ZCINF-PORT-{year}").into())
             .notional(standard_notional())
             .start_date(as_of)
             .maturity(maturity)
@@ -142,20 +157,12 @@ fn test_portfolio_of_swaps() {
             .inflation_index_id("US-CPI-U".into())
             .discount_curve_id("USD-OIS".into())
             .day_count(DayCount::Act365F)
-            .side(*side)
+            .side(side)
             .lag(InflationLag::months(3))
             .interpolation(SeriesInterpolation::Linear)
             .attributes(Default::default())
             .build()
             .unwrap();
-        swaps.push(swap);
-    }
-
-    // Price entire portfolio
-    let mut total_pv = 0.0;
-    let mut total_dv01 = 0.0;
-
-    for swap in &swaps {
         let result = swap
             .price_with_metrics(
                 &ctx,
@@ -165,13 +172,15 @@ fn test_portfolio_of_swaps() {
             )
             .unwrap();
 
-        total_pv += result.value.amount();
-        total_dv01 += result.measures.get("dv01").unwrap();
+        assert!(
+            (result.value.amount() - expected_pv).abs() < 1e-7,
+            "{year}: {result:?}"
+        );
+        assert!(
+            (result.measures["dv01"] - expected_dv01).abs() < 1e-7,
+            "{year}: {result:?}"
+        );
     }
-
-    // Portfolio metrics should be finite
-    assert!(total_pv.is_finite());
-    assert!(total_dv01.is_finite());
 }
 
 #[test]
@@ -263,12 +272,9 @@ fn test_side_symmetry() {
     let pv_receive = swap_receive.value(&ctx, as_of).unwrap().amount();
 
     // PVs should be opposite in sign and equal in magnitude
-    assert!(
-        (pv_pay + pv_receive).abs() < pv_tolerance(standard_notional()),
-        "Pay and receive should be opposite: {} vs {}",
-        pv_pay,
-        pv_receive
-    );
+    // 1.5% fixed, three-month CPI lag and the Jan 2030 cash date.
+    assert!((pv_pay - 22_856.777_958_925_74).abs() < 1e-6);
+    assert!((pv_receive - (-22_856.777_958_925_74)).abs() < 1e-6);
 }
 
 #[test]

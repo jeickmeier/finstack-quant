@@ -350,7 +350,6 @@ mod tests {
     use super::super::fixtures::Sequence;
     use super::super::system::Block;
     use super::*;
-    use crate::terms::NaturalCubic;
 
     fn control(max_iterations: u32) -> SolveControl {
         SolveControl {
@@ -432,15 +431,10 @@ mod tests {
         assert!(fit.iterations > 3);
         let theta = constant(&fit);
         let (scale, threshold) = scale_and_threshold(&fit);
-        assert!((threshold - 1.345 * scale).abs() < 1e-15);
-        // sum of psi(r) = 0, with psi the residual clipped to the threshold.
-        let score: f64 = response
-            .iter()
-            .map(|value| (value - theta).clamp(-threshold, threshold))
-            .sum();
-        assert!(score.abs() < 1e-8, "{score}");
-        // The outlier is clipped, so the estimate stays with the bulk.
-        assert!(theta.abs() < 0.5, "{theta}");
+        // Weighted lower MAD and the root of the clipped score, offline.
+        assert!((theta - 0.07125991428571551).abs() < 1e-9);
+        assert!((scale - 0.29652).abs() < 1e-14);
+        assert!((threshold - 0.3988194).abs() < 1e-15);
     }
 
     #[test]
@@ -543,16 +537,17 @@ mod tests {
         assert_eq!(together.outcome, Outcome::Converged {});
         let scales = together.scales.as_ref().expect("huber");
         let coefficients = &together.solution.as_ref().expect("converged").coefficients;
-        for (block, response) in [quiet.as_slice(), loud.as_slice()].iter().enumerate() {
+        for (block, response, theta, scale, limit) in [
+            (0, quiet.as_slice(), 0.07125991428571551, 0.29652, 0.3988194),
+            (1, loud.as_slice(), 14.125991428571552, 29.652, 39.88194),
+        ] {
             let alone = location(response, &loss, &control);
+            assert!((scales[block].0 - scale).abs() < 1e-12);
+            assert!((scales[block].1 - limit).abs() < 1e-12);
+            assert!((coefficients[block] - theta).abs() < 1e-8);
+            assert!((constant(&alone) - theta).abs() < 1e-8);
             assert_eq!(scales[block], scale_and_threshold(&alone));
-            let size = constant(&alone).abs().max(1.0);
-            assert!(
-                (coefficients[block] - constant(&alone)).abs() < 1e-8 * size,
-                "block {block}"
-            );
         }
-        assert!((scales[1].0 / scales[0].0 - 100.0).abs() < 1e-9);
     }
 
     /// One problem with rows: what a `System` borrows, and the rows.
@@ -579,19 +574,16 @@ mod tests {
                 solve_problem(&system, loss, control, &self.rows),
             )
         }
-
-        /// `coefficients' theta - bound` of every row.
-        fn slacks(&self, theta: &[f64]) -> Vec<f64> {
-            self.rows
-                .iter()
-                .map(|row| {
-                    let value: f64 = row.coefficients.iter().zip(theta).map(|(a, b)| a * b).sum();
-                    value - row.bound
-                })
-                .collect()
+    }
+    fn close(actual: &[f64], expected: &[f64], tolerance: f64) {
+        assert_eq!(actual.len(), expected.len());
+        for (value, reference) in actual.iter().zip(expected) {
+            assert!(
+                (value - reference).abs() <= tolerance,
+                "{value} vs {reference}, tolerance {tolerance}"
+            );
         }
     }
-
     const HUBER: Loss = Loss::Huber {
         multiple: 1.345,
         floor: 0.5,
@@ -605,79 +597,40 @@ mod tests {
         }
     }
 
-    /// The five knots of [`dipping`]'s spline and the thirty points of its
-    /// grid.
-    fn dipping_basis() -> (NaturalCubic, Vec<f64>) {
-        let basis = NaturalCubic::new(&[1.0, 3.0, 5.0, 7.0, 10.0]).expect("increasing knots");
-        let grid = (0..30)
-            .map(|index| 0.6 + 10.8 * f64::from(index) / 29.0)
-            .collect();
-        (basis, grid)
+    // SciPy natural cubic cardinal rows and exact span-wise curvature
+    // integrals, separated from the low-level optimizer.
+    #[derive(serde::Deserialize)]
+    struct Inputs {
+        design: Vec<f64>,
+        response: Vec<f64>,
+        penalty: Vec<f64>,
+        rising: Vec<Vec<f64>>,
+        caps: Vec<Vec<f64>>,
     }
-
-    /// A spline on five knots through sixty rows that rise, dip in the
-    /// middle and rise again, three of them far off the curve, with the rows
-    /// `rows_of` gives on a grid of thirty points.
-    fn dipping(rows_of: fn(&NaturalCubic, &[f64]) -> Vec<Row>) -> Held {
-        let (basis, grid) = dipping_basis();
-        let mut sequence = Sequence(7);
-        let (mut design, mut response) = (Vec::new(), Vec::new());
-        let mut row = vec![0.0; basis.width()];
-        for index in 0..60 {
-            let x = 0.6 + 10.8 * f64::from(index) / 59.0;
-            basis.row(x, &mut row);
-            design.extend_from_slice(&row);
-            let dip = -45.0 * (-(x - 6.0) * (x - 6.0) / 2.0).exp();
-            let off = match index {
-                11 => 80.0,
-                30 => -70.0,
-                47 => 90.0,
-                _ => 0.0,
-            };
-            response.push(70.0 + 28.0 * (1.0 + x).ln() + dip + 2.0 * sequence.next() + off);
-        }
+    fn dipping(capped: bool) -> Held {
+        let panel: Inputs =
+            serde_json::from_str(include_str!("../../tests/data/checks/robust_spline.json"))
+                .unwrap();
+        let (rows, bound) = if capped {
+            (panel.caps, -1e4)
+        } else {
+            (panel.rising, 0.)
+        };
         Held {
-            penalty: basis.penalty().iter().map(|value| 0.5 * value).collect(),
-            weights: vec![1.0; response.len()],
-            rows: rows_of(&basis, &grid),
-            design,
-            response,
+            design: panel.design,
+            response: panel.response,
+            penalty: panel.penalty,
+            weights: vec![1.; 60],
+            rows: rows
+                .into_iter()
+                .map(|coefficients| Row {
+                    coefficients,
+                    bound,
+                    equality: false,
+                })
+                .collect(),
         }
     }
-
-    /// The spline does not fall between neighbouring grid points.
-    fn rising(basis: &NaturalCubic, grid: &[f64]) -> Vec<Row> {
-        let width = basis.width();
-        let (mut left, mut right) = (vec![0.0; width], vec![0.0; width]);
-        grid.windows(2)
-            .map(|pair| {
-                basis.row(pair[0], &mut left);
-                basis.row(pair[1], &mut right);
-                Row {
-                    coefficients: right.iter().zip(&left).map(|(a, b)| a - b).collect(),
-                    bound: 0.0,
-                    equality: false,
-                }
-            })
-            .collect()
-    }
-
-    /// The spline stays at or below ten thousand at every grid point, which
-    /// no fit of [`dipping`] comes near.
-    fn loosely_capped(basis: &NaturalCubic, grid: &[f64]) -> Vec<Row> {
-        let mut row = vec![0.0; basis.width()];
-        grid.iter()
-            .map(|x| {
-                basis.row(*x, &mut row);
-                Row {
-                    coefficients: row.iter().map(|value| -value).collect(),
-                    bound: -1e4,
-                    equality: false,
-                }
-            })
-            .collect()
-    }
-
     /// A problem close to the pivot threshold: two of its four columns
     /// differ by three parts in a hundred thousand, the responses are the
     /// size of a spread in basis points with two of them far off, and five
@@ -728,74 +681,128 @@ mod tests {
 
     #[test]
     fn a_robust_fit_under_rows_reaches_its_fixed_point_at_every_tolerance() {
-        let held = dipping(rising);
-        for tolerance in [1e-6, 1e-8, 1e-10, 1e-12] {
+        let held = dipping(false);
+        // Independent frozen-MAD Huber optima from NumPy weighted regression
+        // with a SciPy nonnegative least-squares dual. Absolute envelopes account
+        // for the requested relative stopping accuracy at a 150 bp scale.
+        for (tolerance, amount_tol, dual_tol) in [
+            (1e-6, 0.001, 0.01),
+            (1e-8, 1e-5, 1e-4),
+            (1e-10, 1e-7, 1e-6),
+            (1e-12, 1e-9, 1e-8),
+        ] {
             let control = solve_control(tolerance, 100, 1e-9);
             let (free, fit) = held.fits(&HUBER, &control);
             let fit = ended(fit);
             assert_eq!(free.outcome, Outcome::Converged {});
-            assert_eq!(fit.outcome, Outcome::Converged {}, "at {tolerance:e}");
-
-            // Without the rows the curve falls through the dip.
-            let unheld = held.slacks(&free.solution.as_ref().expect("converged").coefficients);
-            assert!(unheld.iter().any(|slack| *slack < -1.0), "{unheld:?}");
-
-            // Under them it does not, and it is flat somewhere.
-            let solution = fit.solution.as_ref().expect("converged");
+            assert_eq!(fit.outcome, Outcome::Converged {});
             let rows = fit.rows.as_ref().expect("rows");
-            assert!(rows.slacks.iter().all(|slack| *slack >= -1e-9));
-            assert!(rows.slacks.iter().any(|slack| slack.abs() <= 1e-9));
-            for (reported, direct) in rows.slacks.iter().zip(held.slacks(&solution.coefficients)) {
-                assert!(
-                    (reported - direct).abs() < 1e-9,
-                    "{reported} against {direct}"
-                );
+            assert!(rows.slacks.iter().all(|s| *s >= -1e-9));
+            assert!(rows.multipliers.iter().all(|m| *m >= 0.));
+            assert!(fit.iterations > free.iterations && fit.iterations < 100);
+            for outcome in [&free, &fit] {
+                let (s, t) = scale_and_threshold(outcome);
+                assert!((s - 7.056121812793414).abs() < 1e-9);
+                assert!((t - 9.490483838207142).abs() < 1e-9);
             }
-            // A row that does not bind carries no more than the residue the
-            // solver leaves on it.
-            for (slack, multiplier) in rows.slacks.iter().zip(&rows.multipliers) {
-                assert!(*multiplier >= 0.0);
-                assert!(
-                    slack.abs() <= 1e-9 || *multiplier <= 1e-9,
-                    "{slack} {multiplier}"
-                );
-            }
-
-            // The thresholds are the ones the first fit froze, and the
-            // solves of both phases are counted.
-            assert_eq!(fit.scales, free.scales);
-            assert!(fit.iterations > free.iterations);
-            assert!(fit.iterations < control.max_iterations);
-
-            // A fixed point: reweighting at the fit and holding the rows
-            // again moves no coefficient by more than the tolerance.
-            let system = System::new(
-                dense(&held.design, &held.response, &held.weights),
-                &held.penalty,
-                control.min_pivot,
-            )
-            .expect("finite")
-            .expect("scaled");
-            let robust = robustness(
-                &system,
-                &solution.coefficients,
-                fit.scales.as_ref().expect("huber"),
+            close(
+                &free.solution.unwrap().coefficients,
+                &[
+                    88.27642098881866,
+                    111.17716917015089,
+                    89.74687121341367,
+                    107.19905514965487,
+                    135.97572127970025,
+                ],
+                amount_tol,
             );
-            let Solve::Solved(again) = system.solve(Some(&robust)).expect("finite") else {
-                panic!("identified at the fit")
-            };
-            let Program::Solved(next) = constrain(&again, &held.rows, 1e-9).expect("finishes")
-            else {
-                panic!("feasible at the fit")
-            };
-            let moved = change(&solution.coefficients, &next.coefficients);
-            assert!(moved <= tolerance, "moved {moved:e} at {tolerance:e}");
+            close(
+                &fit.solution.unwrap().coefficients,
+                &[
+                    91.15208341495025,
+                    101.51118424442753,
+                    102.79548175156503,
+                    111.53200188308949,
+                    135.5066832660955,
+                ],
+                amount_tol,
+            );
+            close(
+                &rows.slacks,
+                &[
+                    2.4598506291809166,
+                    2.4452374423701855,
+                    2.3429610338424176,
+                    2.130241666564075,
+                    1.8070718585834928,
+                    1.3734516099007328,
+                    0.8382732909822543,
+                    0.3611727364438231,
+                    0.08023067489008895,
+                    0.0,
+                    0.1204807117734994,
+                    0.4414051505295191,
+                    0.893678575555124,
+                    1.3165831253871794,
+                    1.687318477752516,
+                    2.0058846326511244,
+                    2.272281590082944,
+                    2.4889234213219993,
+                    2.6728267442880647,
+                    2.831307228765797,
+                    2.9643932142471003,
+                    3.0720847007319425,
+                    3.1543816882204236,
+                    3.211284176712457,
+                    3.242792166207998,
+                    3.2507581587238086,
+                    3.250817211072599,
+                    3.2508172110726044,
+                    3.250817211072606,
+                ],
+                amount_tol,
+            );
+            close(
+                &rows.multipliers,
+                &[
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    354.5012589531633,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0,
+                ],
+                dual_tol,
+            );
         }
     }
 
     #[test]
     fn rows_the_fit_already_satisfies_leave_it_unchanged_to_the_bit() {
-        let held = dipping(loosely_capped);
+        let held = dipping(true);
         for loss in [HUBER, Loss::Squared {}] {
             let (free, fit) = held.fits(&loss, &solve_control(1e-8, 100, 1e-9));
             let fit = ended(fit);
@@ -824,7 +831,7 @@ mod tests {
 
     #[test]
     fn squared_loss_under_rows_is_one_constrained_solve() {
-        let held = dipping(rising);
+        let held = dipping(false);
         let (free, fit) = held.fits(&Loss::Squared {}, &solve_control(1e-8, 100, 1e-9));
         let fit = ended(fit);
         assert_eq!(fit.outcome, Outcome::Converged {});
@@ -837,7 +844,7 @@ mod tests {
 
     #[test]
     fn the_two_phases_share_one_budget() {
-        let held = dipping(rising);
+        let held = dipping(false);
         let enough = solve_control(1e-8, 100, 1e-9);
         let (free, fit) = held.fits(&HUBER, &enough);
         let needed = ended(fit).iterations;
@@ -913,18 +920,38 @@ mod tests {
 
     #[test]
     fn rows_no_point_satisfies_are_refused() {
-        let (basis, _) = dipping_basis();
-        let mut at_two = vec![0.0; basis.width()];
-        basis.row(2.0, &mut at_two);
-        let row = |sign: f64, bound: f64, equality: bool| Row {
-            coefficients: at_two.iter().map(|value| sign * value).collect(),
+        let row = |coefficients: Vec<f64>, bound: f64, equality: bool| Row {
+            coefficients,
             bound,
             equality,
         };
-        let mut held = dipping(rising);
+        let mut held = dipping(false);
 
         // At least 10 and at most 0 at one point.
-        held.rows = vec![row(1.0, 10.0, false), row(-1.0, 0.0, false)];
+        held.rows = vec![
+            row(
+                vec![
+                    0.39964788732394363,
+                    0.7271126760563381,
+                    -0.15845070422535212,
+                    0.0352112676056338,
+                    -0.0035211267605633804,
+                ],
+                10.0,
+                false,
+            ),
+            row(
+                vec![
+                    -0.39964788732394363,
+                    -0.7271126760563381,
+                    0.15845070422535212,
+                    -0.0352112676056338,
+                    0.0035211267605633804,
+                ],
+                0.0,
+                false,
+            ),
+        ];
         let (_, fit) = held.fits(&HUBER, &solve_control(1e-8, 100, 1e-9));
         assert!(matches!(
             fit.expect("finishes"),
@@ -932,7 +959,30 @@ mod tests {
         ));
 
         // Equal to 10 and equal to 20 at one point.
-        held.rows = vec![row(1.0, 10.0, true), row(1.0, 20.0, true)];
+        held.rows = vec![
+            row(
+                vec![
+                    0.39964788732394363,
+                    0.7271126760563381,
+                    -0.15845070422535212,
+                    0.0352112676056338,
+                    -0.0035211267605633804,
+                ],
+                10.0,
+                true,
+            ),
+            row(
+                vec![
+                    0.39964788732394363,
+                    0.7271126760563381,
+                    -0.15845070422535212,
+                    0.0352112676056338,
+                    -0.0035211267605633804,
+                ],
+                20.0,
+                true,
+            ),
+        ];
         let (_, fit) = held.fits(&Loss::Squared {}, &solve_control(1e-8, 100, 1e-9));
         assert!(matches!(
             fit.expect("finishes"),

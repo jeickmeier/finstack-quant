@@ -82,6 +82,7 @@ fn to_table_exports_every_flow_with_typed_columns() {
     let table = schedule.to_table(false).expect("table");
 
     assert_eq!(column_names(&table), BASE_COLUMNS);
+    assert_eq!(table.row_count, 4);
     assert_eq!(table.row_count, flows.len());
     assert!(table.columns.iter().all(|c| c.len() == flows.len()));
     assert!(table.metadata.is_empty());
@@ -97,6 +98,11 @@ fn to_table_exports_every_flow_with_typed_columns() {
         table.column("reset_date").expect("reset").data,
         TableColumnData::NullableDate(_)
     ));
+    // Two 30/360 half-years on USD 1m at 5%, with signed par exchanges.
+    assert_eq!(
+        floats(&table, "amount"),
+        &[-1_000_000.0, 25_000.0, 25_000.0, 1_000_000.0]
+    );
     assert_eq!(
         floats(&table, "amount"),
         flows
@@ -146,11 +152,10 @@ fn to_table_exports_every_flow_with_typed_columns() {
             flow.get_principal_delta()
                 .map(|m| serde_json::to_string(&m).expect("json"))
         );
-        if flow.get_kind() == CFKind::Fixed {
-            assert_eq!(rates[i], Some(0.05));
-            assert!(accruals[i].is_some());
-        }
     }
+    assert_eq!(rates.as_slice(), &[None, Some(0.05), Some(0.05), None]);
+    assert!(accruals[1].is_some());
+    assert!(accruals[2].is_some());
 }
 
 #[test]
@@ -172,6 +177,7 @@ fn to_table_with_outstanding_appends_replayed_balances() {
         .map(Money::amount)
         .collect();
     let outstanding = floats(&table, "outstanding");
+    assert_eq!(outstanding, &[1_000_000.0, 1_000_000.0, 0.0, 0.0]);
     assert_eq!(outstanding, expected);
     let mid_year = flows
         .iter()
@@ -249,7 +255,7 @@ fn from_rows_rejects_invalid_row() {
 #[test]
 fn calendar_year_ladder_table_buckets_flows_by_year() {
     let schedule = fixed_bond_schedule();
-    let pvs: Vec<f64> = schedule.get_flows().iter().map(|_| 1.0).collect();
+    let pvs = [1.0, 1.0, 1.0, 1.0];
     let table = schedule.calendar_year_ladder_table(&pvs).expect("ladder");
     let rows = schedule.calendar_year_ladder(&pvs).expect("rows");
 
@@ -262,6 +268,9 @@ fn calendar_year_ladder_table_buckets_flows_by_year() {
         panic!("year column must be Int64");
     };
     assert_eq!(years, &[2025, 2026]);
+    assert_eq!(floats(&table, "principal"), &[-1_000_000.0, 1_000_000.0]);
+    assert_eq!(floats(&table, "non_principal"), &[25_000.0, 25_000.0]);
+    assert_eq!(floats(&table, "pv"), &[2.0, 2.0]);
     assert_eq!(
         floats(&table, "non_principal"),
         rows.iter().map(|r| r.non_principal).collect::<Vec<_>>()
@@ -280,7 +289,7 @@ fn calendar_year_ladder_table_buckets_flows_by_year() {
 #[test]
 fn calendar_year_ladder_table_rejects_pv_length_mismatch() {
     let schedule = fixed_bond_schedule();
-    let short = vec![0.0; schedule.get_flows().len() - 1];
+    let short = [0.0; 3];
     let err = schedule
         .calendar_year_ladder_table(&short)
         .expect_err("length mismatch");

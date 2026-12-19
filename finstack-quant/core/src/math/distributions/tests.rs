@@ -23,56 +23,55 @@ fn test_chi_squared_quantile_roundtrip() {
 
 #[test]
 fn chi_squared_quantile_matches_exponential_closed_form_in_both_tails() {
-    // Chi-square(2) is Exp(rate=1/2); this reference does not use an
-    // incomplete-gamma implementation or the quantile being tested.
-    for p in [1e-300_f64, 1e-100, 1e-12, 1e-6, 0.5, 0.99, 1.0 - 1e-12] {
-        let expected = -2.0 * (-p).ln_1p();
+    // Quantiles evaluated offline with 370-digit Decimal log complements
+    // for the exact binary64 inputs, including the upper-tail complement.
+    for (p, expected) in [
+        (1e-300, 2e-300),
+        (1e-100, 2e-100),
+        (1e-12, 2.000000000001e-12),
+        (1e-6, 2.0000010000006668e-6),
+        (0.5, 1.3862943611198906),
+        (0.99, 9.210340371976182),
+        (0.999999999999, 55.26208647578672),
+    ] {
         let actual = chi_squared_quantile(p, 2.0).expect("valid exponential quantile");
         assert!(
-            (actual / expected - 1.0).abs() < 1e-11,
-            "p={p}: actual={actual}, expected={expected}"
+            (actual - expected).abs() < 1e-11 * expected,
+            "p={p}, actual={actual}"
         );
     }
 }
 
 #[test]
 fn chi_squared_quantile_resolves_four_degree_lower_tail_mass() {
-    // For df=4, F(x) = 1 - exp(-y)*(1+y), y=x/2. Evaluate its
-    // independent Taylor expansion to avoid cancellation in tiny tails.
-    for p in [1e-300, 1e-100, 1e-12, 1e-6] {
+    // The remaining quantiles use 65-digit lower gamma series inversion.
+    // Check relative accuracy in the returned variate, down to 1e-240.
+    for (p, expected) in [
+        (1e-300, 2.8284271247461904e-150),
+        (1e-100, 2.82842712474619e-50),
+        (1e-12, 2.8284284580803877e-6),
+        (1e-6, 0.002829761322958686),
+    ] {
         let quantile = chi_squared_quantile(p, 4.0).expect("valid lower tail");
-        let y = quantile / 2.0;
-        let cdf =
-            y * y * (0.5 + y * (-1.0 / 3.0 + y * (1.0 / 8.0 + y * (-1.0 / 30.0 + y / 144.0))));
         assert!(
-            (cdf / p - 1.0).abs() < 1e-10,
-            "p={p}: quantile={quantile}, cdf={cdf}"
+            (quantile - expected).abs() < 5e-11 * expected,
+            "p={p}, quantile={quantile}"
         );
     }
 }
 
 #[test]
 fn chi_squared_quantile_supports_fractional_degrees_and_checks_subnormal_results() {
-    for (df, p) in [(0.01, 0.5), (0.1, 0.5), (0.1, 1e-12), (2.00001, 1e-6)] {
+    for (df, p, expected) in [
+        (0.01, 0.5, 7.016667765235611e-61),
+        (0.1, 0.5, 1.1147756881492495e-6),
+        (0.1, 1e-12, 1.1689264114573353e-240),
+        (2.00001, 1e-6, 2.0001433874619994e-6),
+    ] {
         let quantile = chi_squared_quantile(p, df).expect("valid fractional df");
-        assert!(quantile.is_finite() && quantile > 0.0);
-        let a = df / 2.0;
-        let y = quantile / 2.0;
-        // Independent quadrature of the defining gamma integral after
-        // substituting t = y*u^(1/a). The transformed integrand is smooth
-        // even for a < 1, without a singular endpoint or CDF recurrence.
-        let intervals = 1_024;
-        let integral: f64 = (0..intervals)
-            .map(|i| {
-                let u = (f64::from(i) + 0.5) / f64::from(intervals);
-                (-y * u.powf(1.0 / a)).exp()
-            })
-            .sum::<f64>()
-            / f64::from(intervals);
-        let cdf = (a * y.ln() - libm::lgamma(a + 1.0)).exp() * integral;
         assert!(
-            (cdf / p - 1.0).abs() < 1e-10,
-            "df={df}, p={p}: quantile={quantile}, integral CDF={cdf}"
+            (quantile - expected).abs() < 1e-10 * expected,
+            "df={df}, p={p}, quantile={quantile}"
         );
     }
     assert_eq!(chi_squared_quantile(0.0, 0.01).expect("zero p"), 0.0);
@@ -81,7 +80,7 @@ fn chi_squared_quantile_supports_fractional_degrees_and_checks_subnormal_results
     let smallest = f64::from_bits(1);
     assert_eq!(
         chi_squared_quantile(smallest, 2.0).expect("subnormal quantile"),
-        2.0 * smallest
+        f64::from_bits(2)
     );
 }
 

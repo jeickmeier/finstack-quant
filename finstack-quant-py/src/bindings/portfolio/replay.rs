@@ -139,12 +139,7 @@ py_py_getters!(PyReplaySummary("ReplaySummary", module = "finstack_quant.portfol
 });
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._replay", "ReplayResult")]
-#[pyclass(
-    name = "ReplayResult",
-    module = "finstack_quant.portfolio",
-    frozen,
-    skip_from_py_object
-)]
+#[pyclass(name = "ReplayResult", module = "finstack_quant.portfolio", frozen)]
 #[derive(Clone)]
 pub struct PyReplayResult {
     pub(crate) inner: finstack_quant_portfolio::replay::ReplayResult,

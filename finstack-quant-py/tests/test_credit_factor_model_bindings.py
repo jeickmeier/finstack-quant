@@ -10,10 +10,9 @@ Covers:
 
 from __future__ import annotations
 
-from calendar import monthrange
-from datetime import date as dt_date
 import json
 import math
+from pathlib import Path
 from types import MappingProxyType
 
 import pandas as pd
@@ -30,77 +29,12 @@ from finstack_quant.models.factor.credit import (
     decompose_period,
 )
 
-_N_MONTHS = 24
-
-
-def _add_months_eom(origin: dt_date, months: int) -> dt_date:
-    """Step `months` from `origin`, preserving end-of-month when origin is EOM."""
-    year = origin.year + (origin.month - 1 + months) // 12
-    month = (origin.month - 1 + months) % 12 + 1
-    last = monthrange(year, month)[1]
-    origin_eom = origin.day == monthrange(origin.year, origin.month)[1]
-    day = last if origin_eom else min(origin.day, last)
-    return dt_date(year, month, day)
-
-
-def _monthly_dates(n: int, end_year: int, end_month: int, end_day: int) -> list[str]:
-    """Generate n regular month-end-aware dates ending at the given day."""
-    end = dt_date(end_year, end_month, end_day)
-    origin = _add_months_eom(end, -(n - 1))
-    return [_add_months_eom(origin, i).isoformat() for i in range(n)]
+_REFERENCES = Path(__file__).parent / "data" / "credit_factor_references.json"
 
 
 def _fixture_inputs() -> dict:
-    """Synthetic 24-month panel with 6 issuers.
-
-    6 issuers: 3 IG × (EU, NA, APAC) and
-    3 HY × (EU, NA, APAC).  Structure mirrors the Rust integration test.
-    """
-    n = _N_MONTHS
-    as_of_str = "2024-03-31"
-    dates = _monthly_dates(n, 2024, 3, 31)
-
-    generic_values = [0.0100 + 0.00005 * math.sin(i) for i in range(n)]
-
-    issuer_specs = [
-        ("ISSUER-A", "IG", "EU"),
-        ("ISSUER-B", "IG", "NA"),
-        ("ISSUER-C", "IG", "APAC"),
-        ("ISSUER-D", "HY", "EU"),
-        ("ISSUER-E", "HY", "NA"),
-        ("ISSUER-F", "HY", "APAC"),
-    ]
-
-    spreads: dict[str, list[float | None]] = {}
-    tags: dict[str, dict[str, str]] = {}
-    as_of_spreads: dict[str, float] = {}
-
-    for idx, (issuer_id, rating, region) in enumerate(issuer_specs):
-        base = 0.0100 + idx * 0.0025
-        beta_pc = 0.7 + 0.05 * idx
-        series: list[float | None] = [
-            base + beta_pc * (generic_values[i] - 0.0100) + 0.00001 * math.cos(idx + i * 0.5) for i in range(n)
-        ]
-        spreads[issuer_id] = series
-        tags[issuer_id] = {"rating": rating, "region": region}
-        as_of_spreads[issuer_id] = float(series[-1])  # type: ignore[arg-type]
-
-    return {
-        "history_panel": {
-            "dates": dates,
-            "spreads": spreads,
-        },
-        "issuer_tags": {
-            "tags": tags,
-        },
-        "generic_factor": {
-            "spec": {"name": "CDX IG 5Y", "series_id": "cdx.ig.5y"},
-            "values": generic_values,
-        },
-        "as_of": as_of_str,
-        "as_of_spreads": as_of_spreads,
-        "idiosyncratic_overrides": {},
-    }
+    """Read an independent 24-month panel for each caller, including mutation tests."""
+    return json.loads(_REFERENCES.read_text())["inputs"]
 
 
 def _calibration_config() -> dict:
@@ -438,22 +372,25 @@ def test_credit_forecast_scales_annual_variances_once() -> None:
     inp["idiosyncratic_overrides"] = {"ISSUER-A": 0.001}
     model = CreditCalibrator(_calibration_config()).calibrate(inp)
     forecast = FactorCovarianceForecast(model)
-    for years in (0.0, 10 / 252, 0.25, 2.0):
+    # NumPy sample covariance from monthly basis point changes. The absolute
+    # allowance covers differences in centering and annualization order.
+    for case in json.loads(_REFERENCES.read_text())["forecasts"]:
+        years = case["years"]
         config = forecast.factor_model_at(years=years)
-        assert config.covariance.data == pytest.approx([v * years for v in model.covariance.data])
-        assert forecast.idiosyncratic_vol("ISSUER-A", years) ** 2 == pytest.approx(100 * years)
+        assert config.covariance.data == pytest.approx(case["covariance"], abs=1e-12)
+        assert forecast.covariance_at(years).data == pytest.approx(case["covariance"], abs=1e-12)
+        assert forecast.idiosyncratic_vol("ISSUER-A", years) == pytest.approx(case["idiosyncratic_vol"], abs=1e-12)
         matching = json.loads(config.to_json())["matching"]["credit_hierarchical"]
         assert matching["horizon_years"] == years
         assert matching["issuer_betas"][0]["adder_vol_annualized"] == pytest.approx(10)
-    assert forecast.covariance_at(1.0).data == model.covariance.data
 
 
 def test_ten_business_days_of_annual_credit_variance() -> None:
     inp = _fixture_inputs()
-    inp["idiosyncratic_overrides"] = {"ISSUER-A": math.sqrt(252) / 10_000}
+    inp["idiosyncratic_overrides"] = {"ISSUER-A": 0.0015874507866387544}
     model = CreditCalibrator(_calibration_config()).calibrate(inp)
     forecast = FactorCovarianceForecast(model)
-    assert forecast.idiosyncratic_vol("ISSUER-A", 10 / 252) ** 2 == pytest.approx(10.0)
+    assert forecast.idiosyncratic_vol("ISSUER-A", 0.03968253968253968) == pytest.approx(3.1622776601683795, abs=1e-12)
 
 
 def test_factor_covariance_forecast_idiosyncratic_vol_unknown_raises() -> None:
@@ -536,7 +473,14 @@ def test_generic_series_and_tables_align_on_exact_panel_dates() -> None:
     generic = pd.Series(inp["generic_factor"]["values"], index=spreads.index, name="market")
     tags = MappingProxyType({k: MappingProxyType(v) for k, v in inp["issuer_tags"]["tags"].items()})
     spec = MappingProxyType(inp["generic_factor"]["spec"])
-    durations = MappingProxyType({issuer: 3.0 + i for i, issuer in enumerate(tags)})
+    durations = MappingProxyType({
+        "ISSUER-A": 3.0,
+        "ISSUER-B": 4.0,
+        "ISSUER-C": 5.0,
+        "ISSUER-D": 6.0,
+        "ISSUER-E": 7.0,
+        "ISSUER-F": 8.0,
+    })
     config = {**_calibration_config(), "bucket_weighting": "dts"}
 
     def calibrate(frame: object, values: object, date_col: str | None = None) -> dict:
@@ -626,7 +570,7 @@ def test_factor_covariance_dataframe_validates_labels_and_matrix_values() -> Non
     with pytest.raises(TypeError):
         FactorCovarianceMatrix.from_dataframe(frame.rename(index={"rates": 1}, columns={"rates": 1}))
     indefinite = pd.DataFrame([[0.04, 0.05], [0.05, 0.01]], index=ids, columns=ids)
-    with pytest.raises(ValueError, match="positive semi-definite"):
+    with pytest.raises(ValueError, match=r"Cauchy-Schwarz|positive semi-definite"):
         FactorCovarianceMatrix.from_dataframe(indefinite)
 
 
@@ -634,7 +578,7 @@ def test_mixed_unit_covariance_enforces_correlation_bounds() -> None:
     ids = ["index", "rate"]
     matrix = FactorCovarianceMatrix(ids, [[10_000.0, 0.005], [0.005, 1e-8]])
     assert matrix.correlation("index", "rate") == pytest.approx(0.5)
-    with pytest.raises(ValueError, match="positive semi-definite"):
+    with pytest.raises(ValueError, match=r"Cauchy-Schwarz|positive semi-definite"):
         FactorCovarianceMatrix(ids, [[10_000.0, 0.02], [0.02, 1e-8]])
 
 
@@ -664,3 +608,94 @@ def test_factor_covariance_from_dataframe_propagates_square_table_errors() -> No
     bad_arrow = pa.table({"rates": [0.04, 0.0], "credit": ["bad", "data"]})
     with pytest.raises((ValueError, TypeError)):
         FactorCovarianceMatrix.from_dataframe(bad_arrow)
+
+
+def test_ridge_publishes_post_ridge_static_correlation_and_pre_ridge_diagnostic() -> None:
+    inp = _fixture_inputs()
+    cfg_zero = {
+        "policy": "globally_off",
+        "hierarchy": {"levels": ["rating"]},
+        "min_bucket_size_per_level": {"per_level": [1]},
+        "vol_model": "sample",
+        "covariance_strategy": {"ridge": {"alpha": 0.0}},
+        "bucket_weighting": "equal",
+    }
+    cfg_ridge = {**cfg_zero, "covariance_strategy": {"ridge": {"alpha": 0.5}}}
+    m_zero = CreditCalibrator(cfg_zero).calibrate(inp)
+    m_ridge = CreditCalibrator(cfg_ridge).calibrate(inp)
+
+    cov_mat = m_ridge.covariance
+    ids = cov_mat.factor_ids
+    corr_data = m_ridge.static_correlation["data"]
+    assert corr_data[0][1] == pytest.approx(cov_mat.correlation(ids[0], ids[1]), rel=1e-12, abs=1e-12)
+
+    pre = m_ridge.diagnostics["covariance"]["pre_ridge_correlation"]
+    assert pre["data"][0][1] == pytest.approx(m_zero.static_correlation["data"][0][1], rel=1e-12, abs=1e-12)
+
+    restored = CreditFactorModel.from_json(m_ridge.to_json())
+    assert FactorCovarianceForecast(restored).covariance_at(0.25).data == pytest.approx([
+        v * 0.25 for v in m_ridge.covariance.data
+    ])
+
+
+def test_constant_changes_ewma_vs_sample_and_repair_validation() -> None:
+    const_inputs = {
+        "history_panel": {
+            "dates": ["2024-01-31", "2024-02-29", "2024-03-31"],
+            "spreads": {"A": [0.0100, 0.0102, 0.0104], "B": [0.0120, 0.0122, 0.0124]},
+        },
+        "issuer_tags": {"tags": {"A": {"rating": "IG"}, "B": {"rating": "HY"}}},
+        "generic_factor": {
+            "spec": {"name": "CDX", "series_id": "cdx"},
+            "values": [0.0080, 0.0082, 0.0084],
+        },
+        "as_of": "2024-03-31",
+        "as_of_spreads": {"A": 0.0104, "B": 0.0124},
+        "idiosyncratic_overrides": {},
+    }
+
+    sample_diag = CreditCalibrator({
+        "hierarchy": {"levels": ["rating"]},
+        "min_bucket_size_per_level": {"per_level": [1]},
+        "covariance_strategy": "diagonal",
+        "bucket_weighting": "equal",
+    }).calibrate(const_inputs)
+    assert sample_diag.covariance.data[0] == 0.0
+    assert sample_diag.static_correlation["data"][0][0] is None
+
+    ewma_diag = CreditCalibrator({
+        "hierarchy": {"levels": ["rating"]},
+        "min_bucket_size_per_level": {"per_level": [1]},
+        "vol_model": {"ewma": {"lambda": 0.94}},
+        "covariance_strategy": "diagonal",
+        "bucket_weighting": "equal",
+    }).calibrate(const_inputs)
+    assert ewma_diag.covariance.data[0] == pytest.approx(48.0, abs=1e-12)
+    assert ewma_diag.static_correlation["data"][0][0] == 1.0
+
+    with pytest.raises(ValueError, match="Pearson"):
+        CreditCalibrator({
+            "hierarchy": {"levels": ["rating"]},
+            "min_bucket_size_per_level": {"per_level": [1]},
+            "vol_model": {"ewma": {"lambda": 0.94}},
+            "covariance_strategy": "full_sample_repaired",
+            "bucket_weighting": "equal",
+        }).calibrate(const_inputs)
+
+    with pytest.raises(ValueError, match="max_distance"):
+        CreditCalibrator({
+            "correlation_repair": {"max_iter": 200, "tol": 1e-10, "max_distance": -0.01},
+        }).calibrate(const_inputs)
+
+    doc = json.loads(_calibrate().to_json())
+    doc["static_correlation"]["data"][0][1] = 0.999
+    doc["static_correlation"]["data"][1][0] = 0.999
+    with pytest.raises(ValueError, match="static_correlation"):
+        CreditFactorModel.from_json(json.dumps(doc))
+
+    doc2 = json.loads(_calibrate().to_json())
+    doc2["diagnostics"]["covariance"]["repair_applied"] = True
+    doc2["diagnostics"]["covariance"]["repair_distance"] = 0.5
+    doc2["diagnostics"]["covariance"]["max_repair_distance"] = 0.25
+    with pytest.raises(ValueError, match="max_repair_distance"):
+        CreditFactorModel.from_json(json.dumps(doc2))

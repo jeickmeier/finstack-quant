@@ -68,6 +68,7 @@ fn quoted_market(base: Date, recovery: f64) -> MarketContext {
         pillars: &pillars,
         recovery_rate: recovery,
         cds_valuation_convention: None,
+        quote_doc_clause: finstack_quant_valuations::market::conventions::ids::CdsDocClause::IsdaNa,
         doc_clause: None,
     })
     .expect("calibration");
@@ -270,7 +271,7 @@ fn test_expected_loss_distressed_credit() {
     let expected_loss = result.measures[MetricId::ExpectedLoss.as_str()];
 
     // Expected loss should be positive and bounded by notional * LGD
-    let max_loss = 10_000_000.0 * (1.0 - recovery);
+    let max_loss = 7_500_000.0;
     assert!(expected_loss >= 0.0, "Expected loss should be non-negative");
     assert!(
         expected_loss <= max_loss,
@@ -334,9 +335,15 @@ fn test_jtd_recovery_sensitivity() {
     let base = base_date();
     let maturity = Date::from_calendar_date(2030, Month::March, 20).unwrap();
 
-    let recovery_rates = [0.05, 0.25, 0.40, 0.60, 0.80, 0.95];
-
-    for &recovery in &recovery_rates {
+    // USD 10m protection, no prior accrual on the contractual start date.
+    for (recovery, expected_jtd) in [
+        (0.05, 9_500_000.0),
+        (0.25, 7_500_000.0),
+        (0.40, 6_000_000.0),
+        (0.60, 4_000_000.0),
+        (0.80, 2_000_000.0),
+        (0.95, 500_000.0),
+    ] {
         let cds = crate::instruments::test_support::credit::cds_buy_protection(
             format!("CDS-JTD-{}", (recovery * 100.0) as i32),
             Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"),
@@ -348,7 +355,7 @@ fn test_jtd_recovery_sensitivity() {
         )
         .unwrap();
 
-        let mut cds_test = cds.clone();
+        let mut cds_test = cds;
         cds_test.protection_leg.recovery_rate = recovery;
 
         let market = MarketContext::new()
@@ -368,21 +375,9 @@ fn test_jtd_recovery_sensitivity() {
 
         let jtd = result.measures[MetricId::JumpToDefault.as_str()];
 
-        // JTD should be positive for protection buyer (receive LGD on default)
-        // The value should be approximately notional * LGD - accrued
-        let expected_jtd_approx = 10_000_000.0 * (1.0 - recovery);
-
         assert!(
-            jtd.is_finite(),
-            "JTD should be finite for recovery {}",
-            recovery
-        );
-        // Allow for accrued premium adjustment
-        assert!(
-            jtd > 0.0 && jtd <= expected_jtd_approx * 1.1,
-            "JTD {} should be positive and bounded for recovery {}",
-            jtd,
-            recovery
+            (jtd - expected_jtd).abs() < 1e-8,
+            "buyer JTD {jtd} at recovery {recovery}, expected {expected_jtd}"
         );
     }
 }

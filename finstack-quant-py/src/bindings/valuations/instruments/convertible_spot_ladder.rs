@@ -17,8 +17,7 @@ use crate::errors::core_to_py;
 #[pyclass(
     module = "finstack_quant.valuations.instruments",
     name = "ConvertibleSpotRow",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyConvertibleSpotRow {
@@ -68,8 +67,7 @@ crate::bindings::macros::py_getters!(PyConvertibleSpotRow("ConvertibleSpotRow", 
 #[pyclass(
     module = "finstack_quant.valuations.instruments",
     name = "ConvertibleSpotLadder",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyConvertibleSpotLadder {

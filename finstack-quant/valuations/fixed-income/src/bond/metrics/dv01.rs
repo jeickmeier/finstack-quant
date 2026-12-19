@@ -1235,43 +1235,15 @@ mod dispatch_tests {
     use finstack_quant_core::money::Money;
     use finstack_quant_core::types::{CurveId, Rate};
     use finstack_quant_valuations_core::instruments::Instrument;
-    use finstack_quant_valuations_core::pricer::{
-        InstrumentType, ModelKey, Pricer, PricerKey, PricerRegistry, PricingDispatch, PricingError,
-    };
-    use finstack_quant_valuations_core::results::ValuationResult;
+    use finstack_quant_valuations_core::pricer::{ModelKey, PricerRegistry, PricingDispatch};
     use std::sync::Arc;
-    use std::sync::atomic::{AtomicUsize, Ordering};
     use time::macros::date;
-
-    struct FixedHazardBondPricer {
-        calls: Arc<AtomicUsize>,
-    }
-
-    impl Pricer for FixedHazardBondPricer {
-        fn key(&self) -> PricerKey {
-            PricerKey::new(InstrumentType::Bond, ModelKey::HazardRate)
-        }
-
-        fn price_dyn(
-            &self,
-            instrument: &dyn Instrument,
-            _market: &MarketContext,
-            as_of: finstack_quant_core::dates::Date,
-        ) -> std::result::Result<ValuationResult, PricingError> {
-            self.calls.fetch_add(1, Ordering::SeqCst);
-            Ok(ValuationResult::stamped(
-                instrument.id(),
-                as_of,
-                Money::from((777_i64, Currency::USD)),
-            ))
-        }
-    }
 
     #[test]
     fn direct_bond_dv01_reprices_through_selected_custom_registry() {
         let as_of = date!(2025 - 01 - 15);
         let curve_id = CurveId::new("USD-OIS");
-        let bond = Bond::fixed(
+        let mut bond = Bond::fixed(
             "DV01-DISPATCH",
             Money::from((1_000_i64, Currency::USD)),
             Rate::from_decimal(0.04).expect("valid rate fixture"),
@@ -1309,18 +1281,36 @@ mod dispatch_tests {
             "control path must have non-zero DV01"
         );
 
-        let calls = Arc::new(AtomicUsize::new(0));
+        bond.credit_curve_id = Some("ACME-HZD".into());
+        let market = market
+            .insert(
+                finstack_quant_core::market_data::term_structures::HazardCurve::flat(
+                    "ACME-HZD",
+                    as_of,
+                    0.02,
+                    0.0,
+                    finstack_quant_core::dates::DayCount::Act365F,
+                )
+                .unwrap(),
+            )
+            .unwrap();
+        let base = bond.value(&market, as_of).unwrap();
+        let reference = bond
+            .price_with_metrics(&market, as_of, &[MetricId::Dv01], Default::default())
+            .unwrap();
+        let calls = Arc::new(std::sync::Mutex::new(Vec::new()));
         let mut registry = PricerRegistry::new();
         registry
-            .register(FixedHazardBondPricer {
-                calls: Arc::clone(&calls),
-            })
-            .expect("unique custom pricer");
+            .register(
+                crate::bond::pricing::BondPricer::new(ModelKey::HazardRate)
+                    .record_dates(Arc::clone(&calls)),
+            )
+            .unwrap();
         let mut context = MetricContext::new(
             Arc::new(bond),
             Arc::new(market),
             as_of,
-            Money::from((777_i64, Currency::USD)),
+            base,
             MetricContext::default_config(),
         );
         context.set_pricer_dispatch(PricingDispatch::registered(
@@ -1331,9 +1321,10 @@ mod dispatch_tests {
         let selected_dv01 = BondDv01Calculator
             .calculate(&mut context)
             .expect("selected-model DV01");
-        assert_eq!(selected_dv01, 0.0);
+        assert!((selected_dv01 - reference.measures["dv01"]).abs() < 1e-8);
+        assert!((selected_dv01 - native_dv01).abs() > 1.0e-9);
         assert_eq!(
-            calls.load(Ordering::SeqCst),
+            calls.lock().unwrap().len(),
             2,
             "up and down legs must both use the selected pricer"
         );

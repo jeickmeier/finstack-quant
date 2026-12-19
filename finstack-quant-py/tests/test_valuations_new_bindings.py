@@ -71,15 +71,12 @@ def test_instrument_cashflows_deposit_reconciles_with_price() -> None:
     for col in ("date", "amount", "currency", "kind", "discount_factor", "pv"):
         assert col in df.columns
 
-    # total_pv reconciles with price_instrument within rounding.
+    # Offline Hagan-West first interval gives DF 0.9793120183244651 at
+    # day 151. Same-day funding is excluded and ACT/360 accrual is discounted.
     pr = price_instrument(inst_json, market, "2025-01-15", model="discounting")
-    price = float(pr.price)
-    assert abs(envelope.total_pv - price) < 0.01
-
-    # DataFrame pv sum matches the envelope total.
-    pv_series = df["pv"]
-    pv_sum = float(pv_series.sum())  # type: ignore[arg-type]
-    assert abs(pv_sum - envelope.total_pv) < 1e-6
+    assert pr.price == pytest.approx(999_850.3675976588, abs=0.01)
+    assert envelope.total_pv == pytest.approx(999_850.3675976588, abs=1e-6)
+    assert list(df["pv"]) == pytest.approx([0, 20_538.349273193646, 979_312.0183244651], abs=1e-6)
 
 
 def test_explained_price_carries_trace_and_provenance() -> None:
@@ -112,7 +109,10 @@ def test_explained_price_carries_trace_and_provenance() -> None:
     assert entries
     assert all(entry["kind"] == "cashflow_pv" for entry in entries)
     assert all(entry["curve_id"] == "USD-OIS" for entry in entries)
-    assert abs(sum(entry["pv_amount"] for entry in entries) - float(explained.price)) < 0.01
+    assert [entry["pv_amount"] for entry in entries] == pytest.approx(
+        [0, 20_538.349273193646, 979_312.0183244651], abs=0.01
+    )
+    assert explained.price == pytest.approx(999_850.3675976588, abs=0.01)
 
     # The stamps survive the wire format.
     restored = type(explained).from_json(explained.to_json())
@@ -264,8 +264,6 @@ def test_revolving_credit_credit_cashflows_fail_closed() -> None:
 
 
 def test_credit_envelope_excludes_prefunding_recovery() -> None:
-    from math import log
-
     from finstack_quant.core.money import Money
     from finstack_quant.portfolio import Portfolio, Position, value_portfolio
     from finstack_quant.valuations.instruments import Bond
@@ -283,17 +281,25 @@ def test_credit_envelope_excludes_prefunding_recovery() -> None:
                 extrapolation="extend",
             )
         )
-        .insert(HazardCurve.flat("ISSUER", as_of, -log(0.8), 0.4, "act_365f"))
+        .insert(HazardCurve.flat("ISSUER", as_of, 0.22314355131420976, 0.4, "act_365f"))
     )
     bond = Bond.zero_coupon("FUNDED", Money(100, "USD"), issue, maturity, "continuous", "USD-OIS")
     bond = bond.to_builder().credit_curve_id("ISSUER").build()
-    for origin, expected_recovery, expected_pv in ((as_of, 6.4, 70.4), (issue, 8.0, 88.0)):
+    # Independent exponential default masses with 80% annual survival,
+    # USD 40 recovery, zero rates and no default payment before funding.
+    for origin, first, last, redemption, expected_pv in (
+        (as_of, 0.019557291446545833, 0.01565540119610631, 64.0, 70.4),
+        (issue, 0.02444661430817785, 0.01956925149513289, 80.0, 88.0),
+    ):
         envelope = instrument_cashflows(bond, market, origin, "hazard_rate")
-        assert sum(float(item["native_pv"]["amount"]) for item in envelope.recovery) == pytest.approx(expected_recovery)
+        recovery = [float(item["native_pv"]["amount"]) for item in envelope.recovery]
+        assert len(recovery) == 365
+        assert recovery[0] == pytest.approx(first, abs=1e-12)
+        assert recovery[-1] == pytest.approx(last, abs=1e-12)
         assert all(str(item["date"]) > issue.isoformat() for item in envelope.recovery)
         assert envelope.total_pv == pytest.approx(expected_pv)
         result = price_instrument(bond, market, origin, "hazard_rate", extras={"explain": True})
-        assert envelope.total_pv == pytest.approx(result.price)
+        assert result.price == pytest.approx(expected_pv)
         trace = result.explanation
         assert trace is not None
         assert not trace.get("truncated")
@@ -302,9 +308,8 @@ def test_credit_envelope_excludes_prefunding_recovery() -> None:
         assert len(payments) + len(defaults) == len(trace["entries"])
         assert len(defaults) == len(envelope.recovery)
         assert all(str(item["interval_end"]) > issue.isoformat() for item in defaults)
-        explained_recovery = sum(item["pv_amount"] for item in defaults)
-        assert explained_recovery == pytest.approx(expected_recovery)
-        assert sum(entry["pv_amount"] for entry in payments) + explained_recovery == pytest.approx(result.price)
+        assert [item["pv_amount"] for item in defaults] == pytest.approx(recovery)
+        assert [entry["pv_amount"] for entry in payments] == pytest.approx([0, 0, redemption])
         funding = next(entry for entry in payments if entry["date"] == issue.isoformat())
         assert funding["pv_amount"] == 0
         assert funding.get("survival_probability") is None
@@ -376,4 +381,4 @@ def test_agency_wal_includes_pending_june_principal() -> None:
         )
     )
     result = price_instrument(pool, market, origin, model="discounting", metrics=["wal"])
-    assert result.get_metric("wal") == pytest.approx(23.0 / 360.0)
+    assert result.get_metric("wal") == pytest.approx(0.06388888888888888, abs=1e-12)

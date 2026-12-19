@@ -474,27 +474,35 @@ mod tests {
         assert_ne!(a.asset_values, other.asset_values);
     }
 
-    /// All path values were computed independently from integer PCG XSL-RR
-    /// transitions, reflected Box–Muller pairs and the GBM recurrence. Quantize
-    /// asset levels at 1e-8 to accommodate platform transcendental rounding.
+    // Offline NumPy PCG64 (raw seed, stream 0), Box–Muller normals and
+    // closed-form GBM levels at each grid time. The absolute tolerance covers
+    // binary64 differences between cumulative logs and stepwise products.
+    fn assert_asset_paths(sample: &super::SimulatedPaths, csv: &str) {
+        assert_eq!(sample.num_paths, csv.lines().count());
+        for (path, row) in csv.lines().enumerate() {
+            let actual = sample.path(path).expect("simulated path");
+            assert_eq!(actual.len(), row.split(',').count());
+            for (step, (value, field)) in actual.iter().zip(row.split(',')).enumerate() {
+                let expected = field.parse::<f64>().expect("asset level");
+                assert!(
+                    (value - expected).abs() < 1e-11,
+                    "path {path}, step {step}: {value} vs {expected}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn merton_seeded_paths_match_pcg_reference() {
         let gbm = MertonModel::new(100.0, 0.25, 80.0, 0.04, None, None, None).unwrap();
         for (paths, steps, horizon, seed, antithetic, expected) in [
-            (8, 12, 1.0, 7, true, 0x26a12bf8b0fa08ca_u64),
-            (5, 6, 2.0, 11, false, 0xc1d43aa6985792d5_u64),
+            (8, 12, 1.0, 7, true, include_str!("tests/paired_paths.csv")),
+            (5, 6, 2.0, 11, false, include_str!("tests/single_paths.csv")),
         ] {
             let sample = gbm
                 .simulate_paths(paths, steps, horizon, seed, antithetic)
                 .unwrap();
-            let digest =
-                sample
-                    .asset_values
-                    .iter()
-                    .fold(0xcbf2_9ce4_8422_2325_u64, |hash, value| {
-                        (hash ^ (value * 1e8).round() as u64).wrapping_mul(0x0000_0100_0000_01b3)
-                    });
-            assert_eq!(digest, expected);
+            assert_asset_paths(&sample, expected);
         }
     }
 
@@ -534,17 +542,25 @@ mod tests {
                 }),
             )
             .unwrap();
-            assert_eq!(
-                jump.default_probability(1.0).unwrap(),
-                gbm.default_probability(1.0).unwrap()
-            );
-            assert_eq!(
-                jump.default_probability_with_drift(0.1, 1.0).unwrap(),
-                gbm.default_probability_with_drift(0.1, 1.0).unwrap()
-            );
-            for paired in [false, true] {
+            // Standard normal CDF at the terminal log-distance for each drift.
+            for model in [&gbm, &jump] {
+                assert!(
+                    (model.default_probability(1.0).unwrap() - 0.176_814_241_601_182_14).abs()
+                        < 1e-12
+                );
+                assert!(
+                    (model.default_probability_with_drift(0.1, 1.0).unwrap()
+                        - 0.121_489_280_012_978_58)
+                        .abs()
+                        < 1e-12
+                );
+            }
+            for (paired, expected) in [
+                (false, include_str!("tests/inactive_single_paths.csv")),
+                (true, include_str!("tests/inactive_paired_paths.csv")),
+            ] {
                 let sample = jump.simulate_paths(8, 12, 1.0, 42, paired).unwrap();
-                assert!(sample.asset_values.iter().all(|v| v.is_finite()));
+                assert_asset_paths(&sample, expected);
                 assert_eq!(
                     sample.asset_values,
                     gbm.simulate_paths(8, 12, 1.0, 42, paired)
@@ -640,12 +656,10 @@ mod tests {
     fn simulate_paths_gbm_mean_converges() {
         let m = MertonModel::new(100.0, 0.20, 80.0, 0.05, None, None, None).expect("valid");
         let paths = m.simulate_paths(50_000, 60, 5.0, 42, true).expect("paths");
-        let mean_terminal: f64 = paths
-            .iter_paths()
-            .map(|p| *p.last().expect("non-empty"))
-            .sum::<f64>()
-            / paths.num_paths as f64;
-        let expected = 100.0 * (0.05_f64 * 5.0).exp();
+        let mean_terminal = finstack_quant_core::math::stats::mean(&paths.terminal_values())
+            .unwrap()
+            .expect("nonempty terminal sample");
+        let expected = 128.40254166877415; // Five-year forward, compounded continuously at 5%.
         let rel_error = (mean_terminal - expected).abs() / expected;
         assert!(
             rel_error < 0.02,
@@ -676,7 +690,7 @@ mod tests {
         assert_eq!(paths_gbm.num_paths, 100);
         assert_eq!(paths_gbm.num_steps, 60);
         assert_eq!(paths_gbm.times.len(), 61); // includes t=0
-        assert_eq!(paths_gbm.asset_values.len(), 100 * 61);
+        assert_eq!(paths_gbm.asset_values.len(), 6100);
         assert_eq!(paths_gbm.values_per_path(), 61);
         assert!(
             (paths_gbm.times[0] - 0.0).abs() < 1e-10,
@@ -692,19 +706,11 @@ mod tests {
         );
 
         let paths_jd = m_jd.simulate_paths(100, 60, 5.0, 42, false).expect("paths");
-        // JD paths should differ from GBM (different drift compensation + jumps)
-        let gbm_terminal: f64 = paths_gbm
-            .iter_paths()
-            .map(|p| *p.last().expect("non-empty"))
-            .sum::<f64>();
-        let jd_terminal: f64 = paths_jd
-            .iter_paths()
-            .map(|p| *p.last().expect("non-empty"))
-            .sum::<f64>();
-        assert!(
-            (gbm_terminal - jd_terminal).abs() > 1.0,
-            "JD should produce different terminal values"
-        );
+        // NumPy PCG64 and a direct Poisson CDF table put two jumps in
+        // path zero. Compare each terminal level with its log-space control.
+        assert!((paths_gbm.get(0, 60).unwrap() - 109.411_829_901_105_22).abs() < 1e-11);
+        assert!((paths_jd.get(0, 60).unwrap() - 134.193_891_960_541_32).abs() < 1e-11);
+        assert_ne!(paths_gbm.terminal_values(), paths_jd.terminal_values());
     }
 
     /// Jump-diffusion martingale check : the compensated
@@ -729,12 +735,10 @@ mod tests {
         )
         .expect("valid");
         let paths = m.simulate_paths(50_000, 60, 5.0, 42, true).expect("paths");
-        let mean_terminal: f64 = paths
-            .iter_paths()
-            .map(|p| *p.last().expect("non-empty"))
-            .sum::<f64>()
-            / paths.num_paths as f64;
-        let expected = 100.0 * (0.05_f64 * 5.0).exp();
+        let mean_terminal = finstack_quant_core::math::stats::mean(&paths.terminal_values())
+            .unwrap()
+            .expect("nonempty terminal sample");
+        let expected = 128.40254166877415; // Five-year forward, compounded continuously at 5%.
         let rel_error = (mean_terminal - expected).abs() / expected;
         assert!(
             rel_error < 0.02,

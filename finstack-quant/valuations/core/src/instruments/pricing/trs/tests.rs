@@ -14,7 +14,6 @@ use finstack_quant_core::dates::{
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::ScalarTimeSeries;
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
-use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::CurveId;
 use rust_decimal::Decimal;
@@ -26,34 +25,76 @@ fn date(y: i32, m: u8, d: u8) -> Date {
 
 #[test]
 fn act365l_financing_coupons_preserve_actual_periods_and_the_pv_spread_identity() {
-    for (start, end, frequency, stub, denominator) in [
+    // Independent ACT/365L schedule references for USD 1m. For each
+    // period the two entries are (end projection factor, floating USD,
+    // all-in USD). Term deposits are simple at 5%, overnight deposits
+    // compound at 5% on weekdays including Friday's weekend accrual.
+    // The terminal factors suffice on an unshifted, unseasoned coupon.
+    // The full daily rate path is covered by the overnight projector tests.
+    for (start, end, frequency, stub, expected_annuity, term, overnight) in [
         (
             date(2023, 3, 1),
             date(2024, 3, 1),
             Tenor::annual(),
             StubKind::ShortFront,
-            366.0,
+            1_000_000.0,
+            (0.952_380_952_380_952_3, 50_000.0, 60_000.0),
+            (
+                0.951_235_441_362_620_1,
+                51_264.446_757_288_526,
+                61_264.446_757_288_526,
+            ),
         ),
         (
             date(2023, 12, 1),
             date(2024, 3, 1),
             Tenor::quarterly(),
             StubKind::ShortFront,
-            366.0,
+            248_633.879_781_420_78,
+            (
+                0.987_720_955_336_661_7,
+                12_431.693_989_071_038,
+                14_918.032_786_885_246,
+            ),
+            (
+                0.987_646_817_487_715,
+                12_507.692_318_300_506,
+                14_994.031_116_114_713,
+            ),
         ),
         (
             date(2024, 3, 1),
             date(2025, 1, 1),
             Tenor::annual(),
             StubKind::ShortFront,
-            365.0,
+            838_356.164_383_561_7,
+            (
+                0.959_768_603_733_894_3,
+                41_917.808_219_178_085,
+                50_301.369_863_013_7,
+            ),
+            (
+                0.958_953_722_469_620_4,
+                42_803.189_109_764_295,
+                51_186.750_753_599_91,
+            ),
         ),
         (
             date(2023, 12, 1),
             date(2025, 1, 1),
             Tenor::annual(),
             StubKind::LongFront,
-            365.0,
+            1_087_671.232_876_712_2,
+            (
+                0.948_421_462_907_626_3,
+                54_383.561_643_835_616,
+                65_260.273_972_602_74,
+            ),
+            (
+                0.947_075_342_906_789_4,
+                55_882.203_553_914_456,
+                66_758.915_882_681_58,
+            ),
         ),
     ] {
         let as_of = start.previous_day().expect("valuation date");
@@ -81,50 +122,23 @@ fn act365l_financing_coupons_preserve_actual_periods_and_the_pv_spread_identity(
             .build()
             .expect("flat discount");
         let notional = Money::from((1_000_000_i64, Currency::USD));
-        let total_fraction = (end - start).whole_days() as f64 / denominator;
-        for compounding in [
-            FloatingLegCompounding::Simple,
-            FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },
+        for (compounding, (end_factor, expected_float, expected_total)) in [
+            (FloatingLegCompounding::Simple, term),
+            (
+                FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },
+                overnight,
+            ),
         ] {
-            let fwd = if matches!(compounding, FloatingLegCompounding::Simple) {
-                ForwardCurve::from_dates(
-                    "TERM",
-                    as_of,
-                    &[
-                        (as_of, 1.0),
-                        (start, 1.0),
-                        (end, 1.0 / (1.0 + 0.05 * total_fraction)),
-                    ],
-                    DayCount::Act365F,
-                    finstack_quant_core::math::interp::InterpStyle::LogLinear,
-                    finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
-                    None,
-                )
-                .expect("flat term forward")
-            } else {
-                let mut pts = vec![(as_of, 1.0), (start, 1.0)];
-                let mut day = start;
-                let mut fac = 1.0;
-                while day < end {
-                    let next = day
-                        .add_weekdays(1)
-                        .expect("next overnight interval")
-                        .min(end);
-                    fac /= 1.0 + 0.05 * (next - day).whole_days() as f64 / denominator;
-                    pts.push((next, fac));
-                    day = next;
-                }
-                ForwardCurve::from_dates(
-                    "TERM",
-                    as_of,
-                    &pts,
-                    DayCount::Act365F,
-                    finstack_quant_core::math::interp::InterpStyle::LogLinear,
-                    finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
-                    None,
-                )
-                .expect("flat overnight forward")
-            };
+            let fwd = ForwardCurve::from_dates(
+                "TERM",
+                as_of,
+                &[(as_of, 1.0), (start, 1.0), (end, end_factor)],
+                DayCount::Act365F,
+                finstack_quant_core::math::interp::InterpStyle::LogLinear,
+                finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+                None,
+            )
+            .expect("dated forward factors");
             let market = MarketContext::new()
                 .insert(disc.clone())
                 .expect("insert market curve")
@@ -146,27 +160,14 @@ fn act365l_financing_coupons_preserve_actual_periods_and_the_pv_spread_identity(
             let total_pv =
                 TrsEngine::pv_financing_leg(&financing, &schedule, notional, &market, as_of)
                     .expect("ACT/365L financing PV");
-            let expected_float = if matches!(compounding, FloatingLegCompounding::Simple) {
-                50_000.0 * total_fraction
-            } else {
-                let mut factor = 1.0;
-                let mut day = start;
-                while day < end {
-                    let next = day
-                        .add_weekdays(1)
-                        .expect("next overnight interval")
-                        .min(end);
-                    factor *= 1.0 + 0.05 * (next - day).whole_days() as f64 / denominator;
-                    day = next;
-                }
-                1_000_000.0 * (factor - 1.0)
-            };
-            assert!((annuity / notional.amount() - total_fraction).abs() < 1e-14);
+            // Original annuity tolerance in USD. Allow sub-microdollar
+            // rounding of the daily factors in both financing prices.
+            assert!((annuity - expected_annuity).abs() < 1e-8);
             assert!(
                 (float_pv - expected_float).abs() < 1e-7,
                 "{start} -> {end}, {compounding:?}: expected {expected_float}, got {float_pv}"
             );
-            assert!((total_pv.amount() - float_pv - 0.01 * annuity).abs() < 1e-7);
+            assert!((total_pv.amount() - expected_total).abs() < 1e-7);
         }
     }
 }
@@ -297,7 +298,7 @@ fn trs_total_return_leg_uses_curve_df_between_dates() {
         .expect("discount curve");
 
     let ctx = MarketContext::new()
-        .insert(disc.clone())
+        .insert(disc)
         .expect("insert market curve");
     let params = TotalReturnLegParams {
         schedule: &schedule,
@@ -308,33 +309,9 @@ fn trs_total_return_leg_uses_curve_df_between_dates() {
 
     let pv = TrsEngine::pv_total_return_leg_with_model(params, &ctx, as_of, &model).expect("pv");
 
-    let period_schedule = schedule.period_schedule().expect("schedule");
-    let mut expected = 0.0;
-    let mut naive = 0.0;
-    let ctx_day_count = DayCountContext::default();
-
-    for i in 1..period_schedule.get_dates().len() {
-        let _period_start = period_schedule.get_dates()[i - 1];
-        let period_end = period_schedule.get_dates()[i];
-        let df = disc.df_between_dates(as_of, period_end).expect("df");
-        let t_end = schedule
-            .params
-            .day_count
-            .year_fraction(as_of, period_end, ctx_day_count)
-            .expect("t_end");
-        let df_naive = disc.df(t_end).expect("df");
-        let payment = 1_000_000.0 * model.rate;
-        expected += payment * df;
-        naive += payment * df_naive;
-    }
-
-    let diff = (pv.amount() - expected).abs();
-    let tol = 1e-8 * 1_000_000.0;
-    assert!(diff < tol, "PV should use curve DF: diff={}", diff);
-    assert!(
-        (expected - naive).abs() > 1e-6,
-        "Expected curve-based DF to differ from naive DF"
-    );
+    // Offline quarterly USD 50,000 payments, discounted at 91, 182,
+    // 274 and 366 ACT/360 days on a 0.95 annual factor, to the cent.
+    assert!((pv.amount() - 193_621.007_927_147_64).abs() < 0.01);
 }
 
 #[test]
@@ -379,9 +356,9 @@ fn trs_financing_leg_uses_curve_clock_and_contractual_accrual() {
     .expect("forward curve");
 
     let ctx = MarketContext::new()
-        .insert(disc.clone())
+        .insert(disc)
         .expect("insert market curve")
-        .insert(fwd.clone())
+        .insert(fwd)
         .expect("insert market curve");
 
     let financing = FinancingLegSpec {
@@ -401,59 +378,10 @@ fn trs_financing_leg_uses_curve_clock_and_contractual_accrual() {
     )
     .expect("pv");
 
-    let period_schedule = schedule.period_schedule().expect("schedule");
-    let mut expected = 0.0;
-    let mut naive = 0.0;
-    let mut curve_accrual_pv = 0.0;
-    let ctx_day_count = DayCountContext::default();
-
-    for i in 1..period_schedule.get_dates().len() {
-        let period_start = period_schedule.get_dates()[i - 1];
-        let period_end = period_schedule.get_dates()[i];
-        // Use financing.day_count for accrual (matches engine after fix)
-        let yf = financing
-            .day_count
-            .year_fraction(period_start, period_end, ctx_day_count)
-            .expect("yf");
-        let growth = fwd.df_on_date(period_start).expect("start projection DF")
-            / fwd.df_on_date(period_end).expect("end projection DF")
-            - 1.0;
-        let df = disc.df_between_dates(as_of, period_end).expect("df");
-        expected += 1_000_000.0 * growth * df;
-        let curve_accrual = fwd
-            .day_count()
-            .year_fraction(period_start, period_end, ctx_day_count)
-            .expect("curve accrual");
-        curve_accrual_pv += 1_000_000.0 * growth / curve_accrual * yf * df;
-
-        let t_start = schedule
-            .params
-            .day_count
-            .year_fraction(as_of, period_start, ctx_day_count)
-            .expect("t_start");
-        let t_end = schedule
-            .params
-            .day_count
-            .year_fraction(as_of, period_end, ctx_day_count)
-            .expect("t_end");
-        let fwd_naive = fwd
-            .rate_between(t_start, t_end, yf)
-            .expect("finite ordered period");
-        let df_naive = disc.df(t_end).expect("df");
-        naive += 1_000_000.0 * fwd_naive * yf * df_naive;
-    }
-
-    let diff = (pv.amount() - expected).abs();
-    let tol = 1e-8 * 1_000_000.0;
-    assert!(diff < tol, "PV should use curve time: diff={}", diff);
-    assert!(
-        (expected - curve_accrual_pv).abs() > 100.0,
-        "curve clock must not replace contractual coupon accrual"
-    );
-    assert!(
-        (expected - naive).abs() > 1e-6,
-        "Expected curve-based forward/DF to differ from naive time mapping"
-    );
+    // Quarterly ACT/365F coupons on a 4% continuous ACT/360 projection,
+    // discounted at the same 0.95 yearly factor as the return leg.
+    // A one-cent bound distinguishes the contractual and curve clocks.
+    assert!((pv.amount() - 39_456.790_621_862_994).abs() < 0.01);
 }
 
 /// Regression test: an in-progress compounded financing period that
@@ -547,34 +475,9 @@ fn trs_financing_leg_ois_in_progress_splices_realized_and_projected() {
 
     // At the January 20 cutoff, January 16 is the last published value date.
     // Subsequent funding factors telescope along the flat 5% continuous curve.
-    let ctx_day_count = DayCountContext::default();
-    use time::Weekday;
-    let mut cf = 1.0_f64;
-    let mut d = period_start;
-    while d < period_end {
-        let next_d = {
-            // Step one weekday forward (weekends_only calendar → skip Sat/Sun)
-            let mut nd = d.next_day().expect("next");
-            while matches!(nd.weekday(), Weekday::Saturday | Weekday::Sunday) {
-                nd = nd.next_day().expect("next");
-            }
-            nd.min(period_end)
-        };
-        let dcf = DayCount::Act360
-            .year_fraction(d, next_d, ctx_day_count)
-            .expect("dcf");
-        cf *= if d < date(2025, 1, 17) {
-            1.0 + 0.04 * dcf
-        } else {
-            (0.05 * dcf).exp()
-        };
-        d = next_d;
-    }
-    let yf = DayCount::Act360
-        .year_fraction(period_start, period_end, ctx_day_count)
-        .expect("yf");
-    let expected_rate = (cf - 1.0) / yf;
-    let expected_pv = 1_000_000.0 * expected_rate * yf; // df = 1
+    // Eight one-day and one three-day ACT/360 fixings at 4%, then 17
+    // projected days. The independently compounded USD cash is undiscounted.
+    let expected_pv = 3_589.655_848_684_368;
 
     // Compute the all-projected value (the buggy result before the fix).
     let ctx_no_fixings = MarketContext::new()
@@ -593,10 +496,6 @@ fn trs_financing_leg_ois_in_progress_splices_realized_and_projected() {
         .expect("insert market curve");
     let pv_all_projected =
         TrsEngine::pv_financing_leg(&financing, &schedule, notional, &ctx_no_fixings, as_of);
-    // Before the fix, this would succeed (no fixings required) and give a
-    // different value; after the fix it must fail (fixings missing for an
-    // in-progress period) OR we simply verify that pv_spliced matches expected.
-
     // The spliced PV must match the hand-computed expected value.
     let diff = (pv_spliced.amount() - expected_pv).abs();
     assert!(
@@ -617,24 +516,7 @@ fn trs_financing_leg_ois_in_progress_splices_realized_and_projected() {
     // The spliced result must differ materially from the all-projected-at-5%
     // result (which would be CF_5pct - 1 normalized, i.e. biased high since
     // the realized sub-period was actually at 4%).
-    let mut cf_all5 = 1.0_f64;
-    let mut d2 = period_start;
-    while d2 < period_end {
-        let next_d = {
-            let mut nd = d2.next_day().expect("next");
-            while matches!(nd.weekday(), Weekday::Saturday | Weekday::Sunday) {
-                nd = nd.next_day().expect("next");
-            }
-            nd.min(period_end)
-        };
-        let dcf = DayCount::Act360
-            .year_fraction(d2, next_d, ctx_day_count)
-            .expect("dcf");
-        cf_all5 *= 1.0 + 0.05 * dcf;
-        d2 = next_d;
-    }
-    let rate_all5 = (cf_all5 - 1.0) / yf;
-    let pv_all5 = 1_000_000.0 * rate_all5 * yf;
+    let pv_all5 = 3_895.957_042_874_243_6;
     assert!(
         (pv_spliced.amount() - pv_all5).abs() > 100.0,
         "Spliced PV ({:.2}) must differ materially from all-5% projected ({:.2})",
@@ -712,7 +594,8 @@ fn trs_term_rate_started_period_requires_exact_reset_fixing() {
         Currency::USD,
     )
     .expect("future term period projects");
-    assert!(future.is_finite());
+    // 7 April to 7 July, 91 ACT/360 days at 5% continuous, quoted simple.
+    assert!((future - 0.050_317_307_618_303_16).abs() < 1e-14);
 }
 
 #[test]
@@ -763,9 +646,8 @@ fn trs_term_rate_period_resetting_on_valuation_date_uses_published_fixing_or_pro
     );
 
     let projected = project(Some(&published), false);
-    let expected = fwd
-        .rate_between_dates(as_of, period_end, year_fraction)
-        .expect("forward rate");
+    // 91 ACT/360 days, 5% continuous rate converted to the simple fixing.
+    let expected = 0.050_317_307_618_303_16;
     assert!((projected.rate - expected).abs() < 1e-14);
     assert_eq!(projected.fixings.len(), 1);
     assert_eq!(projected.fixings[0].date, as_of);
@@ -808,18 +690,13 @@ fn trs_registered_term_financing_fixes_its_reset_lag_early_and_projects_from_per
         .expect("projection");
     assert_eq!(projected.fixings.len(), 1);
     assert_eq!(projected.fixings[0].date, date(2026, 7, 28));
-    let expected = fwd
-        .rate_between_dates(period_start, period_end, year_fraction)
-        .expect("forward rate");
+    // 92 ACT/360 days beginning July 30, 4.3% continuous projection.
+    let expected = 0.043_237_128_909_534_71;
     assert!((projected.rate - expected).abs() < 1e-14);
 }
 
 #[test]
-fn trs_financing_leg_overnight_compounding_exceeds_term_rate_on_upward_curve() {
-    // On an upward-sloping forward curve, daily-compounding an OIS financing
-    // leg picks up positive convexity that the simple term-rate average
-    // drops. A `simple` and a compounded leg over the same
-    // curves must therefore price differently, with OIS strictly higher.
+fn trs_unshifted_overnight_matches_term_and_exceeds_lookback_on_upward_curve() {
     let as_of = date(2024, 12, 31);
     let start = date(2025, 1, 15);
     let end = date(2025, 10, 15);
@@ -899,21 +776,12 @@ fn trs_financing_leg_overnight_compounding_exceeds_term_rate_on_upward_curve() {
     // The lookback gap should be material (a fraction of a bp up to a few
     // bp of notional) but not absurd — guards against a degenerate
     // near-zero pass or a units blunder.
-    let gap_bp = (pv_ois.amount() - pv_lookback.amount()) / notional.amount() * 10_000.0;
-    assert!(
-        (0.1..50.0).contains(&gap_bp),
-        "OIS-vs-lookback gap {gap_bp} bp is outside the expected range"
-    );
+    // Original 0.1 to 50 bp bounds in USD on this one million notional.
+    assert!((10.0..5_000.0).contains(&(pv_ois.amount() - pv_lookback.amount())));
 }
 
 #[test]
-fn overnight_compounded_matches_shared_overnight_engine() {
-    use crate::instruments::pricing::overnight::{
-        OvernightCouponProjectionInput, OvernightProjectionCurve, project_overnight_coupon,
-    };
-    use finstack_quant_cashflows::builder::FloatingLegCompounding;
-    use finstack_quant_core::dates::calendar_by_id_strict;
-
+fn overnight_compounded_rate_and_coupon_use_adjusted_dates() {
     let start = date(2025, 1, 2);
     let end = date(2025, 4, 2);
     let fwd = ForwardCurve::flat("USD-SOFR-OIS", start, 0.04, DayCount::Act360).expect("forward");
@@ -940,31 +808,10 @@ fn overnight_compounded_matches_shared_overnight_engine() {
         Currency::USD,
     )
     .expect("trs overnight");
-    let calendar = calendar_by_id_strict("usny").expect("usny");
-    let compounding = FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 };
-    let expected = project_overnight_coupon(OvernightCouponProjectionInput {
-        published_today: false,
-        curve: OvernightProjectionCurve::Forward(&fwd),
-        fixings: None,
-        fixing_id: "USD-SOFR-OIS",
-        as_of: start,
-        accrual_start: start,
-        accrual_end: end,
-        end_is_termination_date: None,
-        day_count: DayCount::Act360,
-        coupon_frequency: None,
-        coupon_period: (start, end),
-        compounding: &compounding,
-        fixing_calendar: calendar,
-        compounded_spread: 0.0,
-        need_observation_exposures: false,
-    })
-    .expect("shared engine");
-    assert!(
-        (actual - expected.rate).abs() < 1e-12,
-        "TRS overnight {actual} != shared engine {}",
-        expected.rate
-    );
+    // Offline ACT/360 rate and USD amount for 90 days of continuous
+    // 4% overnight growth. The unadjusted 0.50 schedule fraction supplied
+    // below must have no effect on the cash amount.
+    assert!((actual - 0.040_200_668_336_672_234).abs() < 1e-12);
     let leg = FinancingLegContext {
         published_today: false,
         financing: &financing,
@@ -980,16 +827,7 @@ fn overnight_compounded_matches_shared_overnight_engine() {
     let projected =
         financing_period_projection(&leg, start, end, 0.50).expect("trs overnight projection");
     let amount = projected.unsigned_coupon(1_000_000.0, 0.0);
-    let expected_amount = 1_000_000.0 * (expected.compound_factor - 1.0);
-    assert!(
-        (amount - expected_amount).abs() < 1e-6,
-        "TRS overnight amount {amount} != N*(CF-1) {expected_amount}"
-    );
-    let wrong = actual * 1_000_000.0 * 0.50;
-    assert!(
-        (amount - wrong).abs() > 1.0,
-        "TRS overnight coupon must not use the unadjusted schedule year fraction"
-    );
+    assert!((amount - 10_050.167_084_168_059).abs() < 1e-6);
 }
 
 #[test]

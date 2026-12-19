@@ -3,7 +3,7 @@
 Positions, entities, and books; deterministic base-currency valuation and
 rollups with explicit FX; and the portfolio-level analytics that sit on top —
 attribution, factor risk, margin, optimization, scenario P&L, and
-historical replay.
+historical replay. Shared calculation ownership is indexed in [`ARCHITECTURE.md`](../../ARCHITECTURE.md#calculation-index).
 
 ## Where it sits
 
@@ -99,8 +99,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .day_count(DayCount::Act365F)
         .knots(vec![
             (0.0, 1.0),
-            (1.0, (-0.045_f64).exp()),
-            (2.0, (-0.09_f64).exp()),
+            (1.0, 0.9559974818331),
+            (2.0, 0.9139311852712282),
         ])
         .interp(InterpStyle::Linear)
         .extrapolation(ExtrapolationPolicy::Extend)
@@ -142,7 +142,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         &config,
         &PortfolioValuationOptions::default(),
     )?;
-    println!("Portfolio total: {}", valuation.total_base_currency);
+    // USD 1,003,875 redemption at the 31-day linearly interpolated discount.
+    assert!((valuation.total_base_currency.amount() - 1_000_123.318_176_25).abs() < 1e-8);
+    assert!((valuation.position_values["POS_001"].value_base.amount() - 1_000_123.318_176_25).abs() < 1e-8);
     Ok(())
 }
 ```

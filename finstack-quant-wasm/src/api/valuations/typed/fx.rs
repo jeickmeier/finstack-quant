@@ -222,7 +222,9 @@ instrument_surface!(
 to_builder_method!(
     /// Copy this FX forward into an independent editable builder.
     /// @returns Builder seeded with the currencies, contract rate, settlement terms and pricing overrides.
-    JsFxForward, "FxForward", JsFxForwardBuilder
+    JsFxForward,
+    "FxForward",
+    JsFxForwardBuilder
 );
 
 getters!(JsFxForward, "FxForward", |i| {
@@ -368,7 +370,9 @@ instrument_surface!(
 to_builder_method!(
     /// Copy this FX option into an independent editable builder.
     /// @returns Builder seeded with the strike, delta convention, booked delivery and pricing overrides.
-    JsFxOption, "FxOption", JsFxOptionBuilder
+    JsFxOption,
+    "FxOption",
+    JsFxOptionBuilder
 );
 
 getters!(JsFxOption, "FxOption", |i| {

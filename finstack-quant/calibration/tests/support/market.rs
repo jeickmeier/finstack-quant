@@ -6,6 +6,18 @@ use finstack_quant_calibration::quotes::MarketQuote;
 use finstack_quant_calibration::quotes::QuoteId;
 use finstack_quant_core::market_data::context::{CurveState, MarketContext, MarketContextState};
 
+/// Quoted SPX level and continuous dividend yield for option surfaces.
+pub(crate) fn spx_market() -> MarketContext {
+    use finstack_quant_core::market_data::scalars::MarketScalar;
+
+    MarketContext::new()
+        .insert_price("SPX", MarketScalar::unitless(100.0).expect("index points"))
+        .insert_price(
+            "SPX-DIVYIELD",
+            MarketScalar::unitless(0.0).expect("zero yield"),
+        )
+}
+
 pub(crate) const STANDARD_NOTIONAL: f64 = 1_000_000.0;
 /// Absolute tolerance for forward rates in decimal units.
 pub(crate) const FWD_RATE_ABS_TOL: f64 = 1e-8;

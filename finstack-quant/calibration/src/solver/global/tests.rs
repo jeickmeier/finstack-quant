@@ -5,32 +5,51 @@ use super::optimize::*;
 use finstack_quant_core::Result;
 
 use crate::CalibrationConfig;
+use crate::report::DiagnosticUnavailableReason;
 use finstack_quant_core::Error;
 use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
 
 #[test]
 fn condition_number_detects_correlated_parameter_directions() {
     for rho in [0.9999_f64, 1.0 - 1e-8, -0.9999] {
-        // J^T J = [[1, rho], [rho, 1]], with exact eigenvalues 1 +/- rho.
-        // An all-ones iteration seed lies in just one of these eigenspaces.
+        // J^T J = [[1, rho], [rho, 1]], with singular values sqrt(1 +/- rho).
         let jacobian = vec![vec![1.0, rho], vec![0.0, (1.0 - rho * rho).sqrt()]];
-        let condition = compute_condition_number(&jacobian, 2, &[1.0, 1.0])
+        let cond = compute_dense_jacobian_conditioning(&jacobian, 2, &[1.0, 1.0], None);
+        assert_eq!(cond.unavailable_reason, None);
+        assert_eq!(cond.numerical_rank, Some(2));
+        let condition = cond
+            .condition_number
             .expect("correlated but full-rank Jacobian");
-        let expected = (1.0 + rho.abs()) / (1.0 - rho.abs());
+        let expected = ((1.0 + rho.abs()) / (1.0 - rho.abs())).sqrt();
         assert!(
             (condition / expected - 1.0).abs() < 1e-7,
-            "normal-equations condition {condition} should equal {expected} for rho={rho}"
+            "SVD condition {condition} should equal {expected} for rho={rho}"
         );
     }
 }
 
 #[test]
-fn condition_number_uses_residual_weights_and_normal_equations() {
+fn condition_number_uses_residual_weights_and_direct_svd() {
     let jacobian = vec![vec![1.0, 0.0], vec![0.0, 2.0]];
-    // sqrt(W) J = diag(2, 6), so J^T W J = diag(4, 36).
-    let condition = compute_condition_number(&jacobian, 2, &[2.0, 3.0])
+    // sqrt(W) J = diag(2, 6), so sigma_max / sigma_min = 6 / 2 = 3.
+    let cond = compute_dense_jacobian_conditioning(&jacobian, 2, &[2.0, 3.0], None);
+    assert_eq!(cond.unavailable_reason, None);
+    assert_eq!(cond.numerical_rank, Some(2));
+    let condition = cond
+        .condition_number
         .expect("weighted Jacobian is full rank");
-    assert!((condition - 9.0).abs() < 1e-12);
+    assert!((condition - 3.0).abs() < 1e-12, "got {condition}");
+}
+
+#[test]
+fn condition_number_retains_two_to_minus_30_direction_without_squaring() {
+    let jacobian = vec![vec![1.0, 0.0], vec![0.0, 2.0_f64.powi(-30)]];
+    let cond = compute_dense_jacobian_conditioning(&jacobian, 2, &[1.0, 1.0], None);
+    assert_eq!(cond.unavailable_reason, None);
+    assert_eq!(cond.numerical_rank, Some(2));
+    let expected = 2.0_f64.powi(30);
+    let actual = cond.condition_number.expect("(1, 2^-30) is full rank");
+    assert!((actual / expected - 1.0).abs() < 1e-12, "got {actual}");
 }
 
 #[test]
@@ -42,33 +61,98 @@ fn condition_number_is_invariant_to_common_extreme_scales() {
             vec![sensitivity_scale, 0.0],
             vec![0.0, 2.0 * sensitivity_scale],
         ];
-        let condition = compute_condition_number(&jacobian, 2, &[weight_scale, weight_scale])
+        let cond =
+            compute_dense_jacobian_conditioning(&jacobian, 2, &[weight_scale, weight_scale], None);
+        assert_eq!(cond.unavailable_reason, None);
+        assert_eq!(cond.numerical_rank, Some(2));
+        let condition = cond
+            .condition_number
             .expect("a common finite scale must preserve rank");
-        assert!((condition - 4.0).abs() < 1e-12);
+        assert!((condition - 2.0).abs() < 1e-12, "got {condition}");
     }
 }
 
 #[test]
-fn condition_number_does_not_report_a_finite_value_for_rank_deficiency() {
-    for jacobian in [
-        vec![vec![1.0, 1.0], vec![2.0, 2.0]],
-        vec![vec![1.0, 0.0], vec![0.0, 0.0]],
-        vec![vec![0.0, 0.0], vec![0.0, 0.0]],
-    ] {
-        assert!(compute_condition_number(&jacobian, 2, &[1.0, 1.0]).is_none());
-    }
+fn condition_number_reports_typed_unavailability_for_rank_deficiency_and_underdet() {
+    let rank_one = vec![vec![1.0, 1.0], vec![2.0, 2.0]];
+    let res = compute_dense_jacobian_conditioning(&rank_one, 2, &[1.0, 1.0], None);
+    assert_eq!(res.condition_number, None);
+    assert_eq!(res.numerical_rank, Some(1));
+    assert_eq!(
+        res.unavailable_reason,
+        Some(DiagnosticUnavailableReason::RankDeficient)
+    );
+
+    let zero_col = vec![vec![1.0, 0.0], vec![0.0, 0.0]];
+    let res = compute_dense_jacobian_conditioning(&zero_col, 2, &[1.0, 1.0], None);
+    assert_eq!(res.condition_number, None);
+    assert_eq!(res.numerical_rank, Some(1));
+    assert_eq!(
+        res.unavailable_reason,
+        Some(DiagnosticUnavailableReason::RankDeficient)
+    );
+
+    let zero_mat = vec![vec![0.0, 0.0], vec![0.0, 0.0]];
+    let res = compute_dense_jacobian_conditioning(&zero_mat, 2, &[1.0, 1.0], None);
+    assert_eq!(res.condition_number, None);
+    assert_eq!(res.numerical_rank, Some(0));
+    assert_eq!(
+        res.unavailable_reason,
+        Some(DiagnosticUnavailableReason::ZeroMatrix)
+    );
+
+    // Zero weight reduces active row count below free column count -> Underdetermined.
     let jacobian = vec![vec![1.0, 0.0], vec![0.0, 1.0]];
-    assert!(compute_condition_number(&jacobian, 2, &[1.0, 0.0]).is_none());
+    let res = compute_dense_jacobian_conditioning(&jacobian, 2, &[1.0, 0.0], None);
+    assert_eq!(res.condition_number, None);
+    assert_eq!(res.numerical_rank, None);
+    assert_eq!(
+        res.unavailable_reason,
+        Some(DiagnosticUnavailableReason::Underdetermined)
+    );
+
+    // Incomplete probes when active entry is None -> IncompleteProbes.
+    let incomplete = vec![vec![Some(1.0), None], vec![Some(0.0), Some(1.0)]];
+    let res = compute_jacobian_conditioning(&incomplete, &[true, true], &[1.0, 1.0], None);
+    assert_eq!(res.condition_number, None);
+    assert_eq!(res.numerical_rank, None);
+    assert_eq!(
+        res.unavailable_reason,
+        Some(DiagnosticUnavailableReason::IncompleteProbes)
+    );
+
+    // Fixed parameter (free_cols = [true, false]) excludes fixed col and conditions active col.
+    let partial_fixed = vec![vec![Some(2.0), None], vec![Some(0.0), None]];
+    let res = compute_jacobian_conditioning(&partial_fixed, &[true, false], &[1.0, 1.0], None);
+    assert_eq!(res.unavailable_reason, None);
+    assert_eq!(res.numerical_rank, Some(1));
+    assert!((res.condition_number.expect("free col") - 1.0).abs() < 1e-12);
 }
 
 #[test]
 fn condition_number_rejects_invalid_inputs() {
-    assert!(compute_condition_number(&[vec![1.0]], 2, &[1.0]).is_none());
-    assert!(compute_condition_number(&[vec![1.0]], 1, &[]).is_none());
-    assert!(compute_condition_number(&[vec![1.0]], 1, &[-1.0]).is_none());
+    for bad in [
+        compute_dense_jacobian_conditioning(&[vec![1.0]], 2, &[1.0], None),
+        compute_dense_jacobian_conditioning(&[vec![1.0]], 1, &[], None),
+        compute_dense_jacobian_conditioning(&[vec![1.0]], 1, &[-1.0], None),
+    ] {
+        assert_eq!(bad.condition_number, None);
+        assert_eq!(
+            bad.unavailable_reason,
+            Some(DiagnosticUnavailableReason::NumericalFailure)
+        );
+    }
     for value in [f64::NAN, f64::INFINITY] {
-        assert!(compute_condition_number(&[vec![value]], 1, &[1.0]).is_none());
-        assert!(compute_condition_number(&[vec![1.0]], 1, &[value]).is_none());
+        let bad_j = compute_dense_jacobian_conditioning(&[vec![value]], 1, &[1.0], None);
+        assert_eq!(
+            bad_j.unavailable_reason,
+            Some(DiagnosticUnavailableReason::NumericalFailure)
+        );
+        let bad_w = compute_dense_jacobian_conditioning(&[vec![1.0]], 1, &[value], None);
+        assert_eq!(
+            bad_w.unavailable_reason,
+            Some(DiagnosticUnavailableReason::NumericalFailure)
+        );
     }
 }
 
@@ -881,8 +965,142 @@ fn compute_diagnostics_populates_report_when_enabled() {
     assert_eq!(diagnostics.per_quote.len(), 1);
     assert!((diagnostics.max_residual - 0.01).abs() < 1e-12);
     assert!(diagnostics.condition_number.is_none());
+    assert_eq!(diagnostics.numerical_rank, Some(0));
+    assert_eq!(
+        diagnostics.conditioning_unavailable_reason,
+        Some(DiagnosticUnavailableReason::ZeroMatrix)
+    );
     let jacobian = diagnostics.jacobian.as_ref().expect("jacobian");
     assert_eq!(jacobian.len(), diagnostics.per_quote.len());
+    assert_eq!(diagnostics.per_quote[0].sensitivity, Some(0.0));
+}
+
+#[test]
+fn global_diagnostics_preserve_partial_columns_reject_fallback_and_use_final_artifact() {
+    struct FinalAndProbeTarget {
+        fail_col0_down: bool,
+        lb: Option<Vec<f64>>,
+        ub: Option<Vec<f64>>,
+    }
+    impl GlobalSolveTarget for FinalAndProbeTarget {
+        type Quote = usize;
+        type Curve = Vec<f64>;
+
+        fn build_time_grid_and_guesses(
+            &self,
+            quotes: &[Self::Quote],
+        ) -> Result<TimeGridAndGuesses<Self::Quote>> {
+            Ok(TimeGridAndGuesses {
+                times: vec![1.0, 2.0],
+                initials: vec![0.0, 1.0],
+                quotes: quotes.to_vec(),
+            })
+        }
+
+        fn build_curve_from_params(&self, _times: &[f64], params: &[f64]) -> Result<Self::Curve> {
+            Ok(params.to_vec())
+        }
+
+        fn build_curve_final_from_params(
+            &self,
+            _times: &[f64],
+            params: &[f64],
+        ) -> Result<Self::Curve> {
+            // Reject negative param[0] if configured; negate final curve parameters so
+            // diagnostics evaluate the final artifact rather than solver parameters.
+            if self.fail_col0_down && params[0] < 0.0 {
+                return Err(Error::Validation("down probe failed".into()));
+            }
+            Ok(params.iter().map(|&p| -p).collect())
+        }
+
+        fn calculate_residuals(
+            &self,
+            curve: &Self::Curve,
+            _quotes: &[Self::Quote],
+            residuals: &mut [f64],
+        ) -> Result<()> {
+            residuals[0] = 2.0 * curve[0];
+            residuals[1] = 6.0 * curve[1];
+            Ok(())
+        }
+
+        fn residual_units(&self) -> crate::report::ResidualUnits {
+            crate::report::ResidualUnits::PvPerUnitNotional
+        }
+
+        fn lower_bounds(&self) -> Option<Vec<f64>> {
+            self.lb.clone()
+        }
+
+        fn upper_bounds(&self) -> Option<Vec<f64>> {
+            self.ub.clone()
+        }
+    }
+
+    let config = CalibrationConfig {
+        compute_diagnostics: true,
+        ..Default::default()
+    };
+
+    // 1. Non-boundary failed probe: column 0 is None (ProbeFailed), column 1 stays valid (-6.0),
+    // and conditioning reports IncompleteProbes.
+    let target_partial = FinalAndProbeTarget {
+        fail_col0_down: true,
+        lb: None,
+        ub: None,
+    };
+    let diag_partial = compute_global_diagnostics(GlobalDiagnosticsInput {
+        target: &target_partial,
+        active_quotes: &[0, 1],
+        times: &[1.0, 2.0],
+        solved_params: &[0.0, 1.0],
+        resid_values: &[0.0, -6.0],
+        weight_scales: &[1.0, 1.0],
+        lower_bounds: None,
+        upper_bounds: None,
+        config: &config,
+    });
+    let jac = diag_partial.jacobian.as_ref().expect("partial jacobian");
+    assert_eq!(jac[0][0], None);
+    assert_eq!(jac[1][0], None);
+    assert!((jac[0][1].expect("valid col1") - 0.0).abs() < 1e-12);
+    assert!((jac[1][1].expect("valid col1") + 6.0).abs() < 1e-10);
+    assert_eq!(diag_partial.per_quote[0].sensitivity, None);
+    assert_eq!(
+        diag_partial.per_quote[0].sensitivity_unavailable_reason,
+        Some(DiagnosticUnavailableReason::IncompleteProbes)
+    );
+    assert_eq!(
+        diag_partial.conditioning_unavailable_reason,
+        Some(DiagnosticUnavailableReason::IncompleteProbes)
+    );
+
+    // 2. Declared lower bound lb[0] = 0.0 pre-qualifies forward difference and resolves final artifact
+    // signed derivatives (-2.0 and -6.0) plus condition number 6 / 2 = 3.0.
+    let target_bounded = FinalAndProbeTarget {
+        fail_col0_down: true,
+        lb: Some(vec![0.0, -10.0]),
+        ub: Some(vec![10.0, 10.0]),
+    };
+    let diag_bounded = compute_global_diagnostics(GlobalDiagnosticsInput {
+        target: &target_bounded,
+        active_quotes: &[0, 1],
+        times: &[1.0, 2.0],
+        solved_params: &[0.0, 1.0],
+        resid_values: &[0.0, -6.0],
+        weight_scales: &[1.0, 1.0],
+        lower_bounds: target_bounded.lower_bounds().as_deref(),
+        upper_bounds: target_bounded.upper_bounds().as_deref(),
+        config: &config,
+    });
+    let jac2 = diag_bounded.jacobian.as_ref().expect("full jacobian");
+    assert!((jac2[0][0].expect("col0") + 2.0).abs() < 1e-10);
+    assert!((jac2[1][1].expect("col1") + 6.0).abs() < 1e-10);
+    assert!((diag_bounded.per_quote[0].sensitivity.expect("signed") + 2.0).abs() < 1e-10);
+    assert!((diag_bounded.per_quote[1].sensitivity.expect("signed") + 6.0).abs() < 1e-10);
+    assert_eq!(diag_bounded.numerical_rank, Some(2));
+    assert!((diag_bounded.condition_number.expect("cond") - 3.0).abs() < 1e-10);
 }
 
 #[test]

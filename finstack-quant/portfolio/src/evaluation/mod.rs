@@ -6,6 +6,9 @@
 //! modules and compile their work into this internal executor.
 
 mod executor;
+#[cfg(test)]
+#[path = "tests/observed.rs"]
+pub(crate) mod observed;
 mod plan;
 mod state;
 

@@ -37,15 +37,17 @@
           "type": "string"
         },
         "relative_es": {
-          "description": "Component ES as a fraction of total portfolio ES.",
+          "description": "Component ES as a fraction of total portfolio ES, or `None` when\n`portfolio_es` is zero.",
           "format": "double",
-          "type": "number"
+          "type": [
+            "number",
+            "null"
+          ]
         }
       },
       "required": [
         "position_id",
-        "component_es",
-        "relative_es"
+        "component_es"
       ],
       "type": "object"
     },
@@ -79,15 +81,17 @@
           "type": "string"
         },
         "relative_var": {
-          "description": "Component VaR as a fraction of total portfolio VaR.\n\n`relative_var = component_var / portfolio_var`. Sums to 1.0.\nA negative value indicates the position is a diversifier.",
+          "description": "Component VaR as a fraction of total portfolio VaR, or `None` when\n`portfolio_var` is zero.\n\n`relative_var = component_var / portfolio_var`. Sums to 1.0 when defined.\nA negative value indicates the position is a diversifier.",
           "format": "double",
-          "type": "number"
+          "type": [
+            "number",
+            "null"
+          ]
         }
       },
       "required": [
         "position_id",
-        "component_var",
-        "relative_var"
+        "component_var"
       ],
       "type": "object"
     }
@@ -118,6 +122,9 @@
       "n_positions": 2,
       "portfolio_es": -6.0,
       "portfolio_var": -4.0,
+      "raw_portfolio_es": -6.0,
+      "raw_portfolio_var": -4.0,
+      "tail_mass": 2.0,
       "var_contributions": [
         {
           "component_var": -3.0,
@@ -168,14 +175,32 @@
       "type": "integer"
     },
     "portfolio_es": {
-      "description": "Total portfolio Expected Shortfall.\n\nSame loss convention as [`Self::portfolio_var`]; ES lies at or\nbeyond VaR in the loss tail (`portfolio_es <= portfolio_var`).",
+      "description": "Total portfolio Expected Shortfall (loss-clipped at zero for historical tails).\n\nSame loss convention as [`Self::portfolio_var`]; ES lies at or\nbeyond VaR in the loss tail (`portfolio_es <= portfolio_var`).",
       "format": "double",
       "type": "number"
     },
     "portfolio_var": {
-      "description": "Total portfolio VaR.\n\nLoss convention (workspace-wide): VaR follows the P&L sign, so\nlosses are reported as **negative** numbers, matching the\nfactor-level engines and `analytics::value_at_risk`.",
+      "description": "Total portfolio VaR (loss-clipped at zero for historical tails).\n\nLoss convention (workspace-wide): VaR follows the P&L sign, so\nlosses are reported as **negative** numbers, matching the\nfactor-level engines and `analytics::value_at_risk`.",
       "format": "double",
       "type": "number"
+    },
+    "raw_portfolio_es": {
+      "description": "Unclipped signed tail mean ES P&L before loss clamping (`min(raw, 0)`).\n\nEquals [`Self::portfolio_es`] in parametric mode. Preserves positive\nsigned gain tails in historical mode when [`Self::portfolio_es`] is `0.0`.",
+      "format": "double",
+      "type": "number"
+    },
+    "raw_portfolio_var": {
+      "description": "Unclipped signed boundary VaR P&L before loss clamping (`min(raw, 0)`).\n\nEquals [`Self::portfolio_var`] in parametric mode. Preserves positive\nsigned gain tails in historical mode when [`Self::portfolio_var`] is `0.0`.",
+      "format": "double",
+      "type": "number"
+    },
+    "tail_mass": {
+      "description": "Empirical tail mass `(1 - confidence) * n_scenarios` in observation\nequivalents (`None` in parametric mode).",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
     },
     "var_contributions": {
       "description": "Per-position VaR decomposition.",
@@ -186,6 +211,8 @@
     }
   },
   "required": [
+    "raw_portfolio_var",
+    "raw_portfolio_es",
     "portfolio_var",
     "portfolio_es",
     "confidence",

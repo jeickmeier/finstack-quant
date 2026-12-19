@@ -6,7 +6,7 @@
 use finstack_quant_cashflows::builder::RateSpec;
 use finstack_quant_cashflows::builder::{DefaultModelSpec, PrepaymentModelSpec};
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
+use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::money::Money;
@@ -35,17 +35,7 @@ fn maturity() -> Date {
 }
 
 fn market() -> MarketContext {
-    let knots: Vec<(f64, f64)> = (0..=12)
-        .map(|i| (f64::from(i), (-0.05 * f64::from(i)).exp()))
-        .collect();
-    let curve = DiscountCurve::builder("USD-OIS")
-        .base_date(close())
-        .knots(knots)
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .expect("curve");
+    let curve = DiscountCurve::flat("USD-OIS", close(), 0.05, DayCount::Act365F).expect("curve");
     MarketContext::new()
         .insert(curve)
         .expect("insert market curve")
@@ -128,12 +118,6 @@ fn periods(deal: &StructuredCredit) -> Vec<PeriodDiagnostics> {
         .periods
 }
 
-fn accrual(from: Date, to: Date) -> f64 {
-    DayCount::Thirty360
-        .year_fraction(from, to, DayCountContext::default())
-        .expect("accrual")
-}
-
 /// Nothing is collected before the resolution date; there 80M liquidates
 /// for 50% net (55% − 5% carry) and the 20M re-performing share pays 4%
 /// from the next period on.
@@ -142,12 +126,8 @@ fn non_performing_loan_resolves_net_of_carry_and_reperforms_at_the_modified_coup
     let deal = npl_deal(workout());
     deal.validate_invariants().expect("valid");
     let periods = periods(&deal);
-    let resolution = d(2026, 1, 1);
-    let index = periods
-        .iter()
-        .position(|p| p.payment_date >= resolution)
-        .expect("resolution period");
-    assert!(index > 6, "monthly periods precede the resolution");
+    let index = 23;
+    assert_eq!(periods[index].payment_date, d(2026, 1, 2));
     for period in &periods[..index] {
         assert_eq!(
             period.interest_collections.amount(),
@@ -171,16 +151,16 @@ fn non_performing_loan_resolves_net_of_carry_and_reperforms_at_the_modified_coup
     assert!((resolved.pool_balance.amount() - 20_000_000.0).abs() < 1e-6);
 
     let next = &periods[index + 1];
-    let expected = 20_000_000.0 * 0.04 * accrual(resolved.payment_date, next.payment_date);
+    let expected = 66_666.666_666_666_67; // One 30/360 month at 4% on USD 20m.
     assert!(
         (next.interest_collections.amount() - expected).abs() < 1e-6,
         "modified coupon on the re-performing share: {} vs {expected}",
         next.interest_collections.amount()
     );
-    let total_defaults: f64 = periods.iter().map(|p| p.defaults.amount()).sum();
-    let total_recoveries: f64 = periods.iter().map(|p| p.recoveries.amount()).sum();
-    assert!((total_defaults - 80_000_000.0).abs() < 1e-6);
-    assert!((total_recoveries - 40_000_000.0).abs() < 1e-6);
+    for period in periods.iter().filter(|p| p.payment_date != d(2026, 1, 2)) {
+        assert_eq!(period.defaults.amount(), 0.0);
+        assert_eq!(period.recoveries.amount(), 0.0);
+    }
 }
 
 /// With no re-performing share the loan is retired at resolution; with a
@@ -214,11 +194,14 @@ fn full_liquidation_retires_the_loan_and_full_reperformance_keeps_the_coupon() {
         );
         assert_eq!(period.pool_balance.amount(), 0.0, "{}", period.payment_date);
     }
-    let total_recoveries: f64 = periods_liquidated
+    assert_eq!(resolved.payment_date, d(2026, 1, 2));
+    assert!((resolved.recoveries.amount() - 50_000_000.0).abs() < 1e-6);
+    for period in periods_liquidated
         .iter()
-        .map(|p| p.recoveries.amount())
-        .sum();
-    assert!((total_recoveries - 50_000_000.0).abs() < 1e-6);
+        .filter(|p| p.payment_date != d(2026, 1, 2))
+    {
+        assert_eq!(period.recoveries.amount(), 0.0);
+    }
 
     let reperforming = npl_deal(LiquidationSpec {
         reperformance_prob: 1.0,
@@ -233,7 +216,7 @@ fn full_liquidation_retires_the_loan_and_full_reperformance_keeps_the_coupon() {
     let resolved = &periods_reperforming[index];
     let next = &periods_reperforming[index + 1];
     assert_eq!(resolved.defaults.amount(), 0.0);
-    let expected = 100_000_000.0 * 0.06 * accrual(resolved.payment_date, next.payment_date);
+    let expected = 500_000.0; // One 30/360 month at the original 6% on USD 100m.
     assert!((next.interest_collections.amount() - expected).abs() < 1e-6);
 }
 

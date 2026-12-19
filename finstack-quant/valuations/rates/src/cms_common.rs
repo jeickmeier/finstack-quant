@@ -597,7 +597,8 @@ mod tests {
     fn par_annuity_limit_and_formula() {
         assert_eq!(par_annuity(0.0, 10.0, 2.0).expect("zero rate"), 10.0);
         let a = par_annuity(0.05, 10.0, 2.0).expect("5% rate");
-        let expected = (1.0 - (1.025f64).powf(-20.0)) / 0.05;
+        // Twenty semiannual unit payments at 5%, in years.
+        let expected = 7.794_581_142_823_394;
         assert!((a - expected).abs() < 1e-12);
         assert!(par_annuity(-2.0, 10.0, 2.0).is_err());
     }

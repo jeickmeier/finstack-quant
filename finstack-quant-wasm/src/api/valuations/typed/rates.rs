@@ -23,7 +23,9 @@ instrument_class!(
     /// console.log(deposit.fixedRate);
     /// deposit.free();
     /// ```
-    JsDeposit, "Deposit", Deposit
+    JsDeposit,
+    "Deposit",
+    Deposit
 );
 instrument_surface!(
     JsDeposit,
@@ -96,7 +98,11 @@ builder_class!(
     /// usd.free();
     /// builder.free();
     /// ```
-    JsDepositBuilder, "DepositBuilder", DepositBuilder, JsDeposit, |b| b.build()
+    JsDepositBuilder,
+    "DepositBuilder",
+    DepositBuilder,
+    JsDeposit,
+    |b| b.build()
 );
 
 setters!(JsDepositBuilder, "DepositBuilder", {
@@ -161,7 +167,9 @@ instrument_class!(
     /// console.log(fra.fixedRate);
     /// fra.free();
     /// ```
-    JsForwardRateAgreement, "ForwardRateAgreement", ForwardRateAgreement
+    JsForwardRateAgreement,
+    "ForwardRateAgreement",
+    ForwardRateAgreement
 );
 instrument_surface!(
     JsForwardRateAgreement,
@@ -249,7 +257,11 @@ builder_class!(
     /// usd.free();
     /// builder.free();
     /// ```
-    JsForwardRateAgreementBuilder, "ForwardRateAgreementBuilder", ForwardRateAgreementBuilder, JsForwardRateAgreement, |b| b.build()
+    JsForwardRateAgreementBuilder,
+    "ForwardRateAgreementBuilder",
+    ForwardRateAgreementBuilder,
+    JsForwardRateAgreement,
+    |b| b.build()
 );
 
 setters!(JsForwardRateAgreementBuilder, "ForwardRateAgreementBuilder", {

@@ -406,7 +406,7 @@ mod zmijewski_tests {
             current_assets_to_current_liabilities: 2.0,
         };
         let result = zmijewski_score(&input).unwrap();
-        let expected_y = -4.336 - 4.513 * 0.10 + 5.679 * 0.40 + 0.004 * 2.0;
+        let expected_y = -2.5077;
         assert!(
             (result.score - expected_y).abs() < 1e-10,
             "score={}, expected={}",
@@ -414,7 +414,7 @@ mod zmijewski_tests {
             expected_y
         );
         assert_eq!(result.zone, ScoringZone::Safe);
-        assert!(result.implied_pd.is_some_and(|pd| pd < 0.10));
+        assert!((result.implied_pd.expect("probit PD") - 0.006_075_989_497_021_214).abs() < 1e-10);
     }
 
     /// Zmijewski score: distressed firm (negative ROA, high leverage).

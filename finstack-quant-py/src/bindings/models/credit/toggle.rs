@@ -15,12 +15,7 @@ use finstack_quant_models::credit::{
 use pyo3::prelude::*;
 
 #[doc = pydoc!("finstack_quant.models.credit._toggle", "CreditState")]
-#[pyclass(
-    name = "CreditState",
-    module = "finstack_quant.models.credit",
-    frozen,
-    skip_from_py_object
-)]
+#[pyclass(name = "CreditState", module = "finstack_quant.models.credit", frozen)]
 #[derive(Clone)]
 pub(crate) struct PyCreditState {
     pub(crate) inner: CreditState,
@@ -64,8 +59,7 @@ wire_methods!(
     name = "ToggleExerciseModel",
     module = "finstack_quant.models.credit",
     frozen,
-    eq,
-    skip_from_py_object
+    eq
 )]
 #[derive(Clone, PartialEq)]
 pub(crate) struct PyToggleExerciseModel {

@@ -97,18 +97,19 @@ fn capture_preserves_coupon_memory_payment_dates_and_stops_at_call() {
     let mut writer =
         crate::monte_carlo::traits::PayoffCapture::new(&mut path, &request, &budget, Some(0.95));
     for (step, spot) in [100., 80., 120., 125.].into_iter().enumerate() {
-        let mut node = PathState::new(step, step as f64 * 0.25);
+        let mut node = PathState::new(step, [0., 0.25, 0.5, 0.75][step]);
         node.set(state_keys::SPOT, spot);
         payoff.on_event(&mut node).unwrap();
         payoff.capture(&node, Currency::USD, &mut writer).unwrap();
     }
     assert_eq!(payoff.economic_end(), Some(2));
-    let pv = path
-        .cashflows
-        .iter()
-        .map(|flow| flow.amount.amount() * flow.discount_factor.unwrap())
-        .sum::<f64>();
-    assert!((pv - payoff.value(Currency::USD).unwrap().amount() * 0.95).abs() < 1e-10);
+    // The missed and current coupons settle together on the second
+    // payment date. The schedule supplies its own discount factor.
+    assert!(
+        path.cashflows
+            .iter()
+            .all(|flow| flow.discount_factor == Some(0.9595))
+    );
     assert_eq!(path.cashflows.len(), 2);
     assert_eq!(path.cashflows[0].amount.amount(), 50.0);
     assert_eq!(path.cashflows[1].amount.amount(), 1000.0);
@@ -124,7 +125,7 @@ fn capture_preserves_coupon_memory_payment_dates_and_stops_at_call() {
             .collect::<Vec<_>>(),
         ["missed_coupon", "continue", "coupon", "autocall"]
     );
-    assert!((payoff.value(Currency::USD).unwrap().amount() - 1050.0 * 1.01).abs() < 1e-10);
+    assert!((payoff.value(Currency::USD).unwrap().amount() - 1060.5).abs() < 1e-10);
 }
 
 #[test]
@@ -219,7 +220,7 @@ fn test_final_knock_in_barrier_scales_from_initial_spot() {
     let value = payoff.value(Currency::USD).expect("valid payoff");
     // Knocked in at spot=55, strike_ratio=1.0, S0=100: put loss = max(1.0 - 0.55, 0)
     // = 0.45, and the note pays principal - put_loss = 1.0 - 0.45 = 0.55.
-    let expected = 0.55 * notional;
+    let expected = 55_000.;
     assert!(
         (value.amount() - expected).abs() < 1e-6,
         "A 60% final barrier should knock in when spot hits 55 on a 100 initial spot, \
@@ -245,7 +246,7 @@ fn knock_in_put_strike_is_a_ratio_of_initial_spot() {
     payoff.on_event(&mut state).expect("valid payoff event");
 
     let value = payoff.value(Currency::USD).expect("valid payoff");
-    let expected = (1.0 - (1.0 - 110.0 / 200.0)) * notional;
+    let expected = 55_000.;
     assert!(
         (value.amount() - expected).abs() <= 1e-9 * expected,
         "strike_ratio 1.0 on S0=200 must strike at 200: got {}, expected {expected}",
@@ -297,7 +298,7 @@ fn participation_caps_the_spot_ratio_before_applying_the_rate() {
     payoff.on_event(&mut state).expect("valid payoff event");
 
     let value = payoff.value(Currency::USD).expect("valid payoff");
-    let expected = 1.1 * 100_000.0;
+    let expected = 110_000.;
     assert!(
         (value.amount() - expected).abs() < 1e-6,
         "50% of 20% capped upside should pay 110% of notional: expected {expected}, got {}",
@@ -394,7 +395,7 @@ fn memory_coupons_accrue_unpaid_earlier_coupons_on_autocall() {
     let value = payoff.value(Currency::USD).expect("valid payoff");
     // Memory: accrued coupons = 0.03 + 0.04 + 0.05 = 0.12, plus principal.
     // Payoff = (0.12 + 1.0) * 100_000 = 112_000.
-    let expected = (0.03 + 0.04 + 0.05 + 1.0) * 100_000.0;
+    let expected = 112_000.;
     assert!(
         (value.amount() - expected).abs() < 1e-6,
         "memory autocallable must pay the cumulative accrued coupons \
@@ -431,7 +432,7 @@ fn non_memory_autocall_pays_only_the_autocall_date_coupon() {
 
     let value = payoff.value(Currency::USD).expect("valid payoff");
     // Non-memory: only coupon[2] = 0.05 is paid, plus principal.
-    let expected = (0.05 + 1.0) * 100_000.0;
+    let expected = 105_000.;
     assert!(
         (value.amount() - expected).abs() < 1e-6,
         "non-memory autocallable must pay only the autocall-date coupon \

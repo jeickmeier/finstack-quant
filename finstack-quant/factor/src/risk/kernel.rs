@@ -1,16 +1,14 @@
 //! Shared tail, variance, and historical-scenario kernels for risk decomposition.
 
-use finstack_quant_core::math::{stats::exact, summation::neumaier_sum};
+use finstack_quant_core::math::{
+    stats::{RankedOrder, TieGroup, exact},
+    summation::scaled_sum,
+};
 use finstack_quant_core::{Error, decimal::f64_to_decimal};
 use std::collections::BTreeSet;
 use tracing::warn;
 
 use crate::RiskMeasure;
-
-/// Absolute tolerance below which a computed variance is numerical noise:
-/// variances in `[-VARIANCE_TOLERANCE, 0)` clamp to zero, lower ones are
-/// rejected.
-const VARIANCE_TOLERANCE: f64 = 1e-12;
 
 pub(super) fn validate_position_ids<'a>(
     position_ids: impl IntoIterator<Item = &'a String>,
@@ -74,11 +72,9 @@ pub(super) struct TailWeights {
 }
 
 impl TailWeights {
-    fn new(whole: usize, fraction: f64, sorted_pnls: &[(usize, f64)]) -> Self {
-        let boundary = whole + usize::from(fraction > 0.0) - 1;
-        let boundary_pnl = sorted_pnls[boundary].1;
-        let before_boundary = sorted_pnls.partition_point(|(_, pnl)| *pnl < boundary_pnl);
-        let after_boundary = sorted_pnls.partition_point(|(_, pnl)| *pnl <= boundary_pnl);
+    fn from_tie_group(whole: usize, fraction: f64, group: TieGroup) -> Self {
+        let before_boundary = group.start;
+        let after_boundary = group.end;
         let boundary_mass = (whole - before_boundary) as f64 + fraction;
         Self {
             tail_mass: whole as f64 + fraction,
@@ -86,6 +82,16 @@ impl TailWeights {
             after_boundary,
             boundary_mass,
         }
+    }
+
+    #[cfg(test)]
+    fn from_order(whole: usize, fraction: f64, order: &RankedOrder) -> Self {
+        let boundary = whole + usize::from(fraction > 0.0) - 1;
+        let group = order
+            .tie_groups()
+            .find(|g| boundary >= g.start && boundary < g.end)
+            .expect("boundary rank must lie in an ordered tie group");
+        Self::from_tie_group(whole, fraction, group)
     }
 
     fn mean(&self, values: &[f64]) -> finstack_quant_core::Result<f64> {
@@ -98,23 +104,23 @@ impl TailWeights {
         {
             return Ok(first);
         }
-        // Keep the established reduction order for one-sided losses. With
-        // offsets, compensate the sum before applying any fractional weight.
+        // Keep compensated reduction for one-sided losses. With offsets,
+        // compensate the sum before applying any fractional weight.
         let mixed = values.iter().any(|&x| x < 0.0) && values.iter().any(|&x| x > 0.0);
         let mean = if !mixed {
-            let total: f64 = values
+            let weighted: Vec<f64> = values
                 .iter()
                 .enumerate()
                 .map(|(rank, value)| self.weight(rank) * value)
-                .sum();
-            Some(total / self.tail_mass)
+                .collect();
+            scaled_sum(&weighted)
+                .ok()
+                .map(|total| total / self.tail_mass)
         } else if self.before_boundary == 0
             || self.boundary_mass >= (self.after_boundary - self.before_boundary) as f64
         {
             // All weights are equal and cancel in the average.
-            neumaier_sum(values.iter().copied())
-                .ok()
-                .map(|sum| sum / values.len() as f64)
+            scaled_sum(values).ok().map(|sum| sum / values.len() as f64)
         } else {
             None
         };
@@ -143,36 +149,24 @@ impl TailWeights {
     }
 }
 
-/// Matrix-vector product `M * v` for row-major square `n x n` matrix `M`.
-pub(super) fn matvec_square(matrix: &[f64], vector: &[f64]) -> Vec<f64> {
-    let n = vector.len();
-    if n == 0 {
-        return Vec::new();
+/// Reconcile a compensated sum of signed contributions against `total` with a
+/// cancellation-aware tolerance proportional to the largest term magnitude.
+pub(super) fn verify_conservation(
+    total: f64,
+    terms: &[f64],
+    label: &str,
+) -> finstack_quant_core::Result<f64> {
+    let sum = scaled_sum(terms)?;
+    let peak = terms
+        .iter()
+        .fold(total.abs(), |acc, &term| acc.max(term.abs()));
+    let tol = (64.0 * f64::EPSILON * (terms.len() as f64 + 1.0)) * peak;
+    if (sum - total).abs() > tol {
+        return Err(Error::Internal(format!(
+            "{label}: contribution sum ({sum}) failed conservation against total ({total})"
+        )));
     }
-    matrix
-        .chunks_exact(n)
-        .map(|row| {
-            row.iter()
-                .zip(vector)
-                .map(|(entry, weight)| entry * weight)
-                .sum()
-        })
-        .collect()
-}
-
-/// Reject non-finite or materially negative variance; clamp rounding noise `[-tol, 0)` to `0.0`.
-pub(super) fn validated_variance(variance: f64) -> finstack_quant_core::Result<f64> {
-    if !variance.is_finite() {
-        Err(finstack_quant_core::Error::Validation(format!(
-            "Portfolio variance is not finite ({variance}); check sensitivities and covariance inputs"
-        )))
-    } else if variance < -VARIANCE_TOLERANCE {
-        Err(finstack_quant_core::Error::Validation(format!(
-            "Portfolio variance must be non-negative, got {variance}"
-        )))
-    } else {
-        Ok(variance.max(0.0))
-    }
+    Ok(sum)
 }
 
 /// Signed `σ` multiplier under the P&L-loss sign convention (`None` for `Variance`).
@@ -269,16 +263,19 @@ impl<'a> PreparedHistoricalScenarios<'a> {
 
         // Resolve offsetting positions before sorting. Losing a small residual
         // here changes both the tail membership and the attribution weights.
-        let mut portfolio_pnls = Vec::with_capacity(n_scenarios);
-        for (s, row) in position_pnls.chunks_exact(n_positions).enumerate() {
-            let pnl = neumaier_sum(row.iter().copied())
-                .or_else(|_| exact::rational_to_f64(&exact::sum(row)?))?;
-            portfolio_pnls.push((s, pnl));
+        let mut raw_portfolio_pnls = Vec::with_capacity(n_scenarios);
+        for row in position_pnls.chunks_exact(n_positions) {
+            let pnl = scaled_sum(row).or_else(|_| exact::rational_to_f64(&exact::sum(row)?))?;
+            raw_portfolio_pnls.push(pnl);
         }
-        portfolio_pnls.sort_by(|a, b| a.1.total_cmp(&b.1));
-
-        // Compute once so stress and ES always use the same weighted means.
-        let tail = TailWeights::new(whole, fraction, &portfolio_pnls);
+        let order = RankedOrder::new(&raw_portfolio_pnls)?;
+        let boundary = whole + usize::from(fraction > 0.0) - 1;
+        let group = order
+            .tie_groups()
+            .find(|g| boundary >= g.start && boundary < g.end)
+            .ok_or_else(|| Error::Internal("missing boundary tie group".into()))?;
+        let tail = TailWeights::from_tie_group(whole, fraction, group);
+        let portfolio_pnls = order.entries().to_vec();
         let rows = &portfolio_pnls[..tail.after_boundary];
         let mut values: Vec<_> = rows.iter().map(|&(_, pnl)| pnl).collect();
         let portfolio_tail_mean = tail.mean(&values)?;
@@ -350,8 +347,8 @@ mod tests {
     #[test]
     fn mixed_tail_keeps_fraction_below_one_ulp_of_mass() -> finstack_quant_core::Result<()> {
         let (whole, fraction) = super::tail_mass(0.5714285714285714, 7)?;
-        let sorted = [(0, -4.0), (1, -3.0), (2, -2.0), (3, -1.0)];
-        let weights = super::TailWeights::new(whole, fraction, &sorted);
+        let order = super::RankedOrder::new(&[-4.0, -3.0, -2.0, -1.0])?;
+        let weights = super::TailWeights::from_order(whole, fraction, &order);
         // The 2e-16 fourth weight is lost if reconstructed from rounded 3.0.
         let mean = weights.mean(&[1.0, -1.0, 0.0, 1e16])?;
         assert!((mean - 2.0 / 3.0).abs() < f64::EPSILON);
@@ -363,6 +360,13 @@ mod tests {
         assert_eq!(super::tail_mass(0.99, 1000)?, (10, 0.0));
         assert_eq!(super::tail_mass(0.90, 20)?, (2, 0.0));
         assert_eq!(super::tail_mass(0.99, 250)?, (2, 0.5));
+        for conf in [0.95_f64, 0.99_f64] {
+            let (w_dn, f_dn) = super::tail_mass(conf.next_down(), 200)?;
+            let (w_ex, f_ex) = super::tail_mass(conf, 200)?;
+            let (w_up, f_up) = super::tail_mass(conf.next_up(), 200)?;
+            assert!(w_dn as f64 + f_dn > w_ex as f64 + f_ex);
+            assert!(w_ex as f64 + f_ex > w_up as f64 + f_up);
+        }
         let (whole, fraction) = super::tail_mass(0.99_f64.next_down(), 200)?;
         assert_eq!(whole, 2);
         assert!(fraction > 0.0 && fraction < 1e-9);

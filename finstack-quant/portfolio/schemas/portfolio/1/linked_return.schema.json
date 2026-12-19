@@ -1,28 +1,46 @@
 {
+  "$defs": {
+    "DateWire": {
+      "description": "ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.",
+      "format": "date",
+      "type": "string"
+    }
+  },
   "$id": "https://finstack_quant.dev/schemas/portfolio/1/linked_return.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
   "description": "Result of geometrically linking sub-period returns.",
   "examples": [
     {
-      "annualised": 0.0515731520675,
+      "annualised": 0.0515249043088,
       "cumulative": 0.162836,
+      "end": "2026-01-01",
       "is_annualised": true,
-      "num_periods": 3
+      "num_periods": 3,
+      "start": "2023-01-01",
+      "terminal_loss": false
     }
   ],
   "properties": {
     "annualised": {
-      "description": "Annualised return assuming the supplied `horizon_years` covers\nthe full sequence of periods; equal to `cumulative` when\n`is_annualised` is false.",
+      "description": "Annualised return under ACT/365F when `end` is on or after the first\ncalendar anniversary of `start`; `None` for shorter horizons per GIPS 2020.",
       "format": "double",
-      "type": "number"
+      "type": [
+        "number",
+        "null"
+      ]
     },
     "cumulative": {
-      "description": "Cumulative return over the full horizon: `Π(1 + r_i) − 1`.",
+      "description": "Cumulative return over `[start, end]`: `Π(1 + r_i) − 1`.",
       "format": "double",
       "type": "number"
     },
+    "end": {
+      "$ref": "#/$defs/DateWire",
+      "description": "Closing valuation date of the linked return sequence."
+    },
     "is_annualised": {
-      "description": "Whether `annualised` was annualised: true when `horizon_years` is at\nleast one year. Shorter (or non-positive) horizons are reported\ncumulatively per GIPS 2020, so `annualised` then mirrors `cumulative`.",
+      "description": "Whether `annualised` is populated (`end >= start.add_months(12)`).",
       "type": "boolean"
     },
     "num_periods": {
@@ -30,12 +48,22 @@
       "format": "uint",
       "minimum": 0,
       "type": "integer"
+    },
+    "start": {
+      "$ref": "#/$defs/DateWire",
+      "description": "Opening valuation date of the linked return sequence."
+    },
+    "terminal_loss": {
+      "description": "Whether the final sub-period terminated with an exact `-100%` loss.",
+      "type": "boolean"
     }
   },
   "required": [
+    "start",
+    "end",
     "cumulative",
-    "annualised",
     "is_annualised",
+    "terminal_loss",
     "num_periods"
   ],
   "title": "LinkedReturn",

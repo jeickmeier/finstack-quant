@@ -21,13 +21,11 @@ struct Staged {
     ecl_result: WeightedEclResult,
 }
 
-/// Stage `exposure` against `current` vs its own `origination` snapshot,
-/// then measure ECL under a single base scenario on `current`.
 fn stage_and_measure(
     exposure: &Exposure,
     current: &PdTermStructure,
-    origination: &PdTermStructure,
-    elapsed_years: f64,
+    current_pd: f64,
+    origination_pd: f64,
 ) -> Staged {
     let config = EclConfig::default();
     let scenario = MacroScenario {
@@ -35,15 +33,10 @@ fn stage_and_measure(
         weight: finstack_quant_core::wire::DecimalWire("1.0".parse().unwrap()),
         lgd_override: None,
     };
-    let keyed = |source: &PdTermStructure| {
-        let PdTermStructure::Curve(curve) = source;
-        super::super::staging::Curves::from([(curve.rating.clone(), curve.clone())])
-    };
-    let stage_result = super::super::staging::classify_from_curves(
+    let stage_result = crate::analysis::classify_stage(
         exposure,
-        &keyed(current),
-        &keyed(origination),
-        elapsed_years,
+        current_pd,
+        origination_pd,
         &crate::analysis::StagingConfig::default(),
     )
     .unwrap();
@@ -130,9 +123,9 @@ fn performing_grid_splits_at_known_knots_and_exact_maturity() {
     exposure.eir = 0.0;
     exposure.lgd = 0.5;
     exposure.ead_schedule = Some(vec![(0.0, 100.0), (0.4, 60.0), (0.75, 60.0)]);
-    let rating = exposure.current_rating.as_deref().unwrap_or("NR");
+    assert_eq!(exposure.current_rating.as_deref(), Some("BBB"));
     let curve = PdTermStructure::Curve(
-        RawPdCurve::new(rating, vec![(0.0, 0.0), (0.3, 0.03), (0.75, 0.06)]).unwrap(),
+        RawPdCurve::new("BBB", vec![(0.0, 0.0), (0.3, 0.03), (0.75, 0.06)]).unwrap(),
     );
     let config = EclConfig {
         bucket_width_years: 0.5,
@@ -146,8 +139,20 @@ fn performing_grid_splits_at_known_knots_and_exact_maturity() {
         .map(|bucket| bucket.t_end)
         .collect::<Vec<_>>();
     assert_eq!(ends, [0.3, 0.4, 0.5, 0.75]);
-    let expected = 0.5 * (0.03 * 85.0 + 0.03 / 0.45 * (0.1 * 65.0 + 0.35 * 60.0));
-    assert!((result.ecl - expected).abs() < 1e-12);
+    // Independent midpoint worksheet. Linear cumulative PD rises by 3%
+    // over each leg, EAD drops by 100 per year to 60, and LGD is 50%.
+    for (b, (start, ead, pd, loss)) in result.buckets.iter().zip([
+        (0.0, 85.0, 0.03, 1.275),
+        (0.3, 65.0, 0.006666666666666667, 0.21666666666666667),
+        (0.4, 60.0, 0.006666666666666667, 0.2),
+        (0.5, 60.0, 0.016666666666666666, 0.5),
+    ]) {
+        assert_eq!(b.t_start, start);
+        assert!((b.ead - ead).abs() < 1e-12);
+        assert!((b.marginal_pd - pd).abs() < 1e-15);
+        assert!((b.ecl - loss).abs() < 1e-12);
+    }
+    assert!((result.ecl - 2.191666666666667).abs() < 1e-12);
     exposure.remaining_maturity_years = 0.0;
     let result = compute_ecl_from_curve(&exposure, Stage::Stage1, &curve, &config).unwrap();
     assert!(result.buckets.is_empty());
@@ -168,16 +173,14 @@ fn test_ead_schedule_reduces_lifetime_ecl() {
     let ecl_amortizing =
         compute_ecl_from_curve(&amortizing, Stage::Stage2, &curve, &config).unwrap();
 
-    assert!(
-        ecl_amortizing.ecl < ecl_constant.ecl,
-        "Amortizing profile ({}) must reduce lifetime ECL vs constant ({})",
-        ecl_amortizing.ecl,
-        ecl_constant.ecl
-    );
+    // Independent quarterly worksheet: 0.5% default mass, 45% LGD and
+    // 5% annual effective discount at each midpoint. Sub-cent rounding only.
+    assert!((ecl_constant.ecl - 39931.25371445115).abs() < 1e-8);
+    assert!((ecl_amortizing.ecl - 20774.56524579311).abs() < 1e-8);
     // First bucket midpoint EAD reflects the schedule.
     let first = &ecl_amortizing.buckets[0];
-    let expected_ead = 1_000_000.0 * (1.0 - (first.t_start + first.t_end) / 2.0 / 5.0);
-    assert!((first.ead - expected_ead).abs() < 1e-6);
+    assert_eq!((first.t_start, first.t_end), (0.0, 0.25));
+    assert!((first.ead - 975000.0).abs() < 1e-6);
 }
 
 #[test]
@@ -278,15 +281,10 @@ fn downturn_stressed_golden() {
     // stressed(rho=0.15, sensitivity=0.4, q=0.999), base 0.45:
     //   Φ⁻¹(0.999) = 3.090232...
     //   add-on = 0.4 × √0.15 × 3.090232 × √(0.45 × 0.55)
-    //          = 0.4 × 0.3872983 × 3.090232 × 0.4974937 ≈ 0.238164
-    //   LGD_eff ≈ 0.688164 → ECL ≈ 0.02 × 0.688164 × 100,000 ≈ 1,376.33
+    // Python statistics.NormalDist inverse quantile, rounded to binary64.
     let adjuster =
         finstack_quant_models::credit::lgd::DownturnLgd::stressed(0.15, 0.4, 0.999).unwrap();
-    let expected_lgd = adjuster.adjust(0.45).unwrap();
-    assert!(
-        (expected_lgd - 0.688164).abs() < 1e-3,
-        "hand check: {expected_lgd}"
-    );
+    assert!((adjuster.adjust(0.45).unwrap() - 0.6881685161689817).abs() < 5e-13);
 
     let config = EclConfig {
         lgd_type: LgdType::Downturn,
@@ -302,7 +300,7 @@ fn downturn_stressed_golden() {
     )
     .unwrap()
     .ecl;
-    let expected = 0.02 * expected_lgd * 100_000.0;
+    let expected = 1376.3370323379634;
     assert!((ecl - expected).abs() < 1e-9, "got {ecl}, want {expected}");
 }
 
@@ -481,12 +479,12 @@ fn test_stage1_ecl_less_than_stage2() {
 
     // Stage 1 horizon = min(1.0, 5.0) = 1.0
     assert!((s1.horizon - 1.0).abs() < 1e-10);
-    assert!(s1.ecl > 0.0);
+    assert!((s1.ecl - 8783.91739590859).abs() < 1e-8);
     assert_eq!(s1.buckets.len(), 4); // 1.0 / 0.25 = 4 quarterly buckets
 
     // Stage 2 horizon = remaining maturity = 5.0
     assert!((s2.horizon - 5.0).abs() < 1e-10);
-    assert!(s2.ecl > 0.0);
+    assert!((s2.ecl - 39931.25371445115).abs() < 1e-8);
     assert_eq!(s2.buckets.len(), 20); // 5.0 / 0.25 = 20 buckets
 
     // Stage 1 (12-month) ECL must be less than Stage 2 (lifetime)
@@ -567,6 +565,8 @@ fn test_scenario_weighting() {
     let weighted =
         compute_ecl_weighted_from_curves(&exposure, Stage::Stage1, &pd_sources, &config).unwrap();
 
+    assert!((single.ecl - 8783.91739590859).abs() < 1e-8);
+    assert!((weighted.ecl.unwrap() - 8783.91739590859).abs() < 1e-8);
     assert!(
         (single.ecl - weighted.ecl.unwrap()).abs() < 1e-10,
         "Single-scenario weighted ECL should equal unweighted: {} vs {}",
@@ -596,14 +596,17 @@ fn test_scenario_weighting_two_scenarios() {
     let result =
         compute_ecl_weighted_from_curves(&exposure, Stage::Stage1, &pd_sources, &config).unwrap();
 
-    // Verify manual calculation
+    // Four quarterly defaults of 0.5% on 1m discounted at 5% at each
+    // midpoint. The 60/40 mix has 51% effective LGD.
     let measured = |index: usize| match &result.scenario_breakdown[index].measurement {
         EclScenarioMeasurement::Measured { result, .. } => result.ecl,
         other => panic!("expected a measured scenario, got {other:?}"),
     };
     let base_ecl = measured(0);
     let down_ecl = measured(1);
-    let expected = 0.6 * base_ecl + 0.4 * down_ecl;
+    assert!((base_ecl - 8783.91739590859).abs() < 1e-8);
+    assert!((down_ecl - 11711.88986121146).abs() < 1e-8);
+    let expected = 9955.10638202974;
 
     assert!(
         (result.ecl.unwrap() - expected).abs() < 1e-6,
@@ -646,7 +649,7 @@ fn scenario_source_controls_the_weighted_allowance() {
         &EclConfig::default(),
     )
     .unwrap();
-    let expected = exposure.ead * 0.02 * 0.90;
+    let expected = 1800.0;
     assert!((result.ecl.unwrap() - expected).abs() < 1e-9);
     assert_eq!(result.scenario_breakdown[0].id, "downside");
 }
@@ -656,9 +659,6 @@ fn unchanged_rating_uses_origination_risk_snapshot_in_engine() {
     let current = PdTermStructure::Curve(
         RawPdCurve::new("BBB", vec![(0.0, 0.0), (1.0, 0.04), (5.0, 0.20)]).unwrap(),
     );
-    let origination = PdTermStructure::Curve(
-        RawPdCurve::new("BBB", vec![(0.0, 0.0), (1.0, 0.002), (5.0, 0.01)]).unwrap(),
-    );
     let exposure = Exposure {
         ead: 100.0,
         eir: 0.0,
@@ -666,14 +666,13 @@ fn unchanged_rating_uses_origination_risk_snapshot_in_engine() {
         remaining_maturity_years: 5.0,
         ..make_exposure()
     };
-    let result = stage_and_measure(&exposure, &current, &origination, 0.0);
+    let result = stage_and_measure(&exposure, &current, 0.20, 0.01);
     assert_eq!(result.stage_result.stage, Stage::Stage2);
     assert!((result.ecl_result.ecl.unwrap() - 8.0).abs() < 1e-12);
 
     // A second origination cohort with the same rating but unchanged risk
     // must retain its own initial-recognition snapshot on the same engine.
-    let higher_origination_risk = &current;
-    let unchanged = stage_and_measure(&exposure, &current, higher_origination_risk, 0.0);
+    let unchanged = stage_and_measure(&exposure, &current, 0.20, 0.20);
     assert_eq!(unchanged.stage_result.stage, Stage::Stage1);
     assert!((unchanged.ecl_result.ecl.unwrap() - 1.6).abs() < 1e-12);
 }
@@ -699,10 +698,12 @@ fn aged_exposure_compares_the_conditional_origination_window() {
     };
     // Original remaining-window risk is (16% - 14%) / (1 - 14%),
     // not the original first-two-year PD of 10%.
-    let result = stage_and_measure(&exposure, &current, &origination, 3.0);
+    let pd = origination.marginal_pd("BBB", 3.0, 5.0).unwrap();
+    assert!((pd - 0.023255813953488372).abs() < 1e-15);
+    let result = stage_and_measure(&exposure, &current, 0.05, 0.023255813953488372);
     assert_eq!(result.stage_result.stage, Stage::Stage2);
     assert!((result.ecl_result.ecl.unwrap() - 2.0).abs() < 1e-12);
-    let expected_delta = 0.05 - (0.16 - 0.14) / (1.0 - 0.14);
+    let expected_delta = 0.026744186046511628;
     assert!(result.stage_result.triggers.iter().any(|trigger| matches!(
         trigger,
         super::super::staging::StagingTrigger::PdDeltaAbsolute { delta, .. }

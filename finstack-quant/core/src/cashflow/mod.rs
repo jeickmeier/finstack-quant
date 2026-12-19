@@ -56,13 +56,18 @@
 //! let cf1 = (date!(2025 - 07 - 01), Money::from((1000_i64, Currency::USD)));
 //! let cf2 = (date!(2026 - 01 - 01), Money::from((1000_i64, Currency::USD)));
 //!
-//! // Create a flat discount curve at 5% annual rate
-//! let rate: f64 = 0.05;
-//! let continuous_rate = (1.0 + rate).ln();
-//! let curve = DiscountCurve::flat("EXAMPLE", base, continuous_rate, DayCount::Act365F)?;
+//! use finstack_quant_core::math::Compounding;
+//! use finstack_quant_core::math::interp::{InterpStyle, ExtrapolationPolicy};
+//! let curve = DiscountCurve::from_zero_rates(
+//!     "EXAMPLE", base, &[(1.0, 0.05)],
+//!     Compounding::Periodic(std::num::NonZeroU32::MIN), DayCount::Act365F,
+//!     InterpStyle::LogLinear, ExtrapolationPolicy::Extend,
+//! )?;
 //!
 //! let present_value = npv(&curve, base, &[cf1, cf2], false)?;
-//! assert!(present_value.amount() > 0.0);
+//! // Annual 5% discounting over 181 and 365 actual days, allowing binary rounding.
+//! assert_eq!(present_value.currency(), Currency::USD);
+//! assert!((present_value.amount() - 1928.476720255265).abs() < 1e-10);
 //! # Ok::<(), finstack_quant_core::Error>(())
 //! ```
 //!
@@ -74,7 +79,8 @@
 //! // Initial investment followed by 4 quarterly returns (20% total return)
 //! let cash_flows = vec![-10000.0, 3000.0, 3000.0, 3000.0, 3000.0];
 //! let rate = irr(&cash_flows)?;
-//! assert!(rate > 0.0); // Positive return
+//! // Positive quarterly IRR from the cashflow polynomial, to solver tolerance.
+//! assert!((rate - 0.0771384729520821).abs() < 1e-10);
 //! # Ok::<(), finstack_quant_core::Error>(())
 //! ```
 //!

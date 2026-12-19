@@ -31,7 +31,9 @@ instrument_surface!(
 to_builder_method!(
     /// Copy this CDS option into an independent editable builder.
     /// @returns Builder seeded with the strike representation, expiry, underlying CDS conventions and pricing overrides.
-    JsCdsOption, "CdsOption", JsCdsOptionBuilder
+    JsCdsOption,
+    "CdsOption",
+    JsCdsOptionBuilder
 );
 
 getters!(JsCdsOption, "CdsOption", |i| {

@@ -11,7 +11,7 @@ that produce DV01, CS01, Greeks, spreads, and VaR.
 Depends on `core`, `cashflows`, `covenants`, `margin`, `models`, the pricing
 framework [`core/`](core/README.md) and the seven family crates; the reasons and
 the workspace-wide dependency direction are in
-[`ARCHITECTURE.md`](../../ARCHITECTURE.md).
+[`ARCHITECTURE.md`](../../ARCHITECTURE.md) (calculation index: [`ARCHITECTURE.md#calculation-index`](../../ARCHITECTURE.md#calculation-index)).
 
 Consumed by [`attribution`](../attribution/README.md),
 [`statements`](../statements/README.md), `statements-analytics`,

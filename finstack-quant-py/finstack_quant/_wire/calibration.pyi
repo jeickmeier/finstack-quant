@@ -77,7 +77,6 @@ from finstack_quant._wire._common import (
     MarketDataTarget as MarketDataTarget,
     MarketScalar as MarketScalar,
     NelsonSiegelModel as NelsonSiegelModel,
-    OpenUnitIntervalF64Wire as OpenUnitIntervalF64Wire,
     OvernightProjection as OvernightProjection,
     PiecewiseConstantCurve as PiecewiseConstantCurve,
     PiecewiseLinearAdjustment as PiecewiseLinearAdjustment,
@@ -301,92 +300,6 @@ class CalibrationStepInflation(TypedDict):
     Explicit original date of the absolute CPI projection source.
     """
 
-class CalibrationStepBaseCorrelation(TypedDict):
-    """
-    Base correlation calibration.
-    """
-
-    id: str
-    """
-    Unique identifier for the object being calibrated in this step.
-    """
-    quote_set: str
-    """
-    Reference to a named quote set in the parent plan.
-    """
-    base_date: DateWire
-    """
-    Base date for the calibration.
-    """
-    business_day_convention: NotRequired[BusinessDayConvention | None]
-    """
-    Business day convention for synthetic tranche schedule adjustments.
-    """
-    calendar_id: NotRequired[str | None]
-    """
-    Optional calendar identifier for schedule generation and date adjustments.
-    """
-    copula: CopulaSpec
-    """
-    Fixed dependence law used to infer all detachment correlations.
-    """
-    currency: Currency
-    """
-    Currency used for synthetic tranche pricing.
-    """
-    curve_id: Id
-    """
-    Explicit output ID, unique to this fitted index series, version and maturity.
-    """
-    date_regime: CdsDateRegime
-    """
-    Contractual date regime of the synthetic tranches (record
-    CALIBRATION-FRAMEWORK-007, O7): `standard` CDS roll dates (20th of
-    Mar/Jun/Sep/Dec) or `bespoke` for a schedule from the convention
-    frequency and stub. Required; there is no default regime.
-    """
-    day_count: NotRequired[DayCount | None]
-    """
-    Day count convention for synthetic tranche premium accrual.
-    """
-    detachment_points: NotRequired[list[OpenUnitIntervalF64Wire]]
-    """
-    Expected fitted detachments as original-pool fractions in `(0, 1)`, e.g.
-    `0.01` for 1%. A full-pool cap cannot identify correlation. When non-empty,
-    every quote must match one point and every point must be quoted. Distinct
-    fractions must also resolve to distinct percentage-point curve knots.
-    """
-    discount_curve_id: Id
-    """
-    Discount curve identifier for pricing.
-    """
-    frequency: NotRequired[Tenor | None]
-    """
-    Payment frequency for synthetic tranches (e.g., quarterly).
-    """
-    index_id: str
-    """
-    Credit index identifier (e.g., CDX, iTraxx).
-    """
-    index_version: int
-    """
-    Published version of the series, starting at one.
-    """
-    kind: Literal["base_correlation"]
-    maturity: DateWire
-    """
-    Literal contractual maturity of every calibration tranche.
-    """
-    notional: NotRequired[float]
-    """
-    Positive original pool notional in the pool currency, defaulting to one.
-    Each tranche receives the pool amount times its exact fractional width.
-    """
-    series: int
-    """
-    Series number of the credit index.
-    """
-
 class CalibrationStepStudentT(TypedDict):
     """
     Student-t copula degrees of freedom calibration.
@@ -559,6 +472,20 @@ class DependencyNode(TypedDict):
     """
     Market-object IDs the step produces, including scalar and series outputs.
     """
+
+DiagnosticUnavailableReason: TypeAlias = Literal[
+    "not_computed",
+    "probe_failed",
+    "collapsed_step",
+    "incomplete_probes",
+    "underdetermined",
+    "zero_matrix",
+    "rank_deficient",
+    "numerical_failure",
+]
+"""
+Machine-readable reason why a sensitivity derivative or conditioning measure is unavailable.
+"""
 
 class EnvelopeErrorMissingDependency(TypedDict):
     """
@@ -1061,6 +988,11 @@ class MarketFreshnessPolicy(TypedDict):
 NsVariant: TypeAlias = Literal["ns", "nss"]
 """
 Nelson-Siegel model variant selector.
+"""
+
+OpenUnitIntervalF64Wire: TypeAlias = float
+"""
+Finite JSON number in the open interval `(0, 1)`.
 """
 
 class PillarTenor(TypedDict):
@@ -1581,8 +1513,8 @@ class QuoteQualityDict(TypedDict):
     """
     Per-quote quality metrics from a calibration run.
 
-    Captures the market quote, the residual left after calibration and a local
-    sensitivity measure for a single calibration instrument.
+    Captures the market quote, the residual left after calibration, a local
+    signed sensitivity measure, and any typed unavailability reason.
     """
 
     quote_label: str
@@ -1605,11 +1537,16 @@ class QuoteQualityDict(TypedDict):
     instrument PV per unit notional or a decimal volatility difference.
     The calibration target is zero.
     """
-    sensitivity: float
+    sensitivity: NotRequired[float | None]
     """
-    Absolute residual derivative for the solved bootstrap knot, or the
-    largest absolute derivative across global-fit parameters. `NaN` when
-    no sensitivity was recorded.
+    Signed residual derivative for the solved bootstrap knot, or the signed
+    entry `J[i][j*]` with maximum magnitude across free global-fit parameters
+    (breaking ties by lowest column index). `None` when unavailable rather than
+    a `NaN` or fabricated `0.0` sentinel.
+    """
+    sensitivity_unavailable_reason: NotRequired[DiagnosticUnavailableReason | None]
+    """
+    Typed reason [`Self::sensitivity`] is `None`.
     """
 
 class RateBoundsDict(TypedDict):
@@ -2836,33 +2773,38 @@ class CalibrationDiagnosticsDict(TypedDict):
 
     condition_number: NotRequired[float | None]
     """
-    Condition number of the weighted Jacobian's normal equations (J^T * W * J).
-    `W` contains the configured residual weights; unweighted fits use identity.
+    Two-norm condition number `κ₂(W^{1/2} J) = σ_max / σ_min` of the active
+    weighted Jacobian (positive-weight rows, free parameters) over a
+    resolved full-rank basis. `W` contains configured residual weights.
 
-    A high condition number (e.g., > 1e10) indicates an ill-conditioned
-    calibration problem where small changes in market data can produce
-    large changes in calibrated parameters.
+    Absent when conditioning is unavailable or the active Jacobian is not full rank.
     """
-    jacobian: NotRequired[list[list[float]] | None]
+    conditioning_unavailable_reason: NotRequired[DiagnosticUnavailableReason | None]
     """
-    Finite-difference Jacobian of the residuals at the solution.
+    Typed reason [`Self::condition_number`] is `None`.
+    """
+    jacobian: NotRequired[list[list[float | None]] | None]
+    """
+    Finite-difference Jacobian of the residuals evaluated on the final
+    calibrated artifact.
 
-    `jacobian[i][j]` is the derivative of the residual of quote `i` with
-    respect to solved parameter `j`: rows follow [`Self::per_quote`] order,
-    columns follow the solved parameters in knot order (for curve targets,
-    the knot values at increasing knot times). Entries are in the report's
-    residual units per unit of the solved parameter, and are unweighted;
-    [`Self::condition_number`] is computed from this matrix with the
-    residual weights applied. `per_quote[i].sensitivity` equals
-    `max_j |jacobian[i][j]|`.
+    `jacobian[i][j]` is the signed derivative of the residual of quote `i` with
+    respect to parameter `j`: rows follow [`Self::per_quote`] order,
+    columns follow the parameters in knot order. Entries are unweighted
+    derivatives in residual units per unit parameter; independently valid
+    columns remain `Some` even if another column failed.
 
-    Present only for global (simultaneous) solves in which every parameter
-    bump could be priced. Absent for sequential bootstraps, which solve one
-    knot per quote and build no full Jacobian.
+    Absent (`None`) for sequential bootstraps, which solve one knot per
+    quote and build no full Jacobian.
     """
     max_residual: float
     """
     Maximum absolute residual across all quotes.
+    """
+    numerical_rank: NotRequired[int | None]
+    """
+    Numerical rank of the active weighted Jacobian at the explicit relative
+    singular-value cutoff, when SVD completed.
     """
     per_quote: list[QuoteQuality]
     """
@@ -3125,6 +3067,92 @@ class CalibrationStepSwaptionVol(TypedDict):
     market-appropriate tolerance (e.g., 10–20 normal vol bp), not machine epsilon.
     Normal quotes use decimal rate per square-root year; Black quotes use
     dimensionless annual volatility. Errors are never scaled by vega.
+    """
+
+class CalibrationStepBaseCorrelation(TypedDict):
+    """
+    Base correlation calibration.
+    """
+
+    id: str
+    """
+    Unique identifier for the object being calibrated in this step.
+    """
+    quote_set: str
+    """
+    Reference to a named quote set in the parent plan.
+    """
+    base_date: DateWire
+    """
+    Base date for the calibration.
+    """
+    business_day_convention: NotRequired[BusinessDayConvention | None]
+    """
+    Business day convention for synthetic tranche schedule adjustments.
+    """
+    calendar_id: NotRequired[str | None]
+    """
+    Optional calendar identifier for schedule generation and date adjustments.
+    """
+    copula: CopulaSpec
+    """
+    Fixed dependence law used to infer all detachment correlations.
+    """
+    currency: Currency
+    """
+    Currency used for synthetic tranche pricing.
+    """
+    curve_id: Id
+    """
+    Explicit output ID, unique to this fitted index series, version and maturity.
+    """
+    date_regime: CdsDateRegime
+    """
+    Contractual date regime of the synthetic tranches (record
+    CALIBRATION-FRAMEWORK-007, O7): `standard` CDS roll dates (20th of
+    Mar/Jun/Sep/Dec) or `bespoke` for a schedule from the convention
+    frequency and stub. Required; there is no default regime.
+    """
+    day_count: NotRequired[DayCount | None]
+    """
+    Day count convention for synthetic tranche premium accrual.
+    """
+    detachment_points: NotRequired[list[OpenUnitIntervalF64Wire]]
+    """
+    Expected fitted detachments as original-pool fractions in `(0, 1)`, e.g.
+    `0.01` for 1%. A full-pool cap cannot identify correlation. When non-empty,
+    every quote must match one point and every point must be quoted. Distinct
+    fractions must also resolve to distinct percentage-point curve knots.
+    """
+    discount_curve_id: Id
+    """
+    Discount curve identifier for pricing.
+    """
+    frequency: NotRequired[Tenor | None]
+    """
+    Payment frequency for synthetic tranches (e.g., quarterly).
+    """
+    index_id: str
+    """
+    Credit index identifier (e.g., CDX, iTraxx).
+    """
+    index_version: int
+    """
+    Published version of the series, starting at one.
+    """
+    kind: Literal["base_correlation"]
+    maturity: DateWire
+    """
+    Literal contractual maturity of every calibration tranche.
+    """
+    notional: NotRequired[float]
+    """
+    Positive original pool notional in the pool currency, defaulting to one.
+    Each tranche receives the pool amount times its exact fractional width.
+    """
+    series: int
+    """
+    Series number of the credit index.
     """
 
 class CalibrationStepCapFloorHullWhite(TypedDict):
@@ -5093,6 +5121,7 @@ __all__ = [
     "DayCountContextState",
     "DependencyGraph",
     "DependencyNode",
+    "DiagnosticUnavailableReason",
     "DiscountCurveSolveConfig",
     "DiscountCurveTransform",
     "DividendEvent",

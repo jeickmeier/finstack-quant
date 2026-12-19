@@ -1,6 +1,6 @@
 /**
  * `priceInstrument` stamps `provenance` on every result and, with `explain`,
- * attaches a per-cashflow trace that sums to the price.
+ * attaches a per-cashflow trace.
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -42,7 +42,7 @@ test('every priced result records how it was produced', () => {
   assert.equal(withRisk.provenance.sensitivity_bumps.vol_bump_decimal, 0.01);
 });
 
-test('explain attaches a cashflow trace that sums to the price', () => {
+test('explain reports the QuantLib cashflow PVs and price', () => {
   for (const [name, model] of [
     ['usd_fixed_10y_risk_free_quantlib', 'discounting'],
     ['usd_fixed_5y_hazard_quantlib', 'hazard_rate'],
@@ -71,8 +71,29 @@ test('explain attaches a cashflow trace that sums to the price', () => {
         assert.equal(entry.survival_probability, undefined);
       }
     }
-    const total = entries.reduce((sum, entry) => sum + entry.pv_amount, 0);
-    assert.ok(Math.abs(total - result.value.amount) < 0.01, `${name}: ${total}`);
+    // Offline QuantLib 1.43 weekends-only Following dates and US 30/360
+    // coupons, 4% continuous discounting, and 2% ACT/365F default intensity
+    // on the five-year bond. Redemption is a separate final payment.
+    const expected =
+      model === 'hazard_rate'
+        ? [
+            2.4260473659096338, 2.3544113339606216, 2.2969515134381138, 2.2168117871012423,
+            2.139639795579826, 2.0880611110860277, 2.02629406336344, 1.9664618983773408,
+            1.9082918834880023, 1.8519440725365328, 74.07776290146131,
+          ]
+        : [
+            2.450496683266888, 2.401973597880808, 2.367228356941014, 2.307534459004355,
+            2.2495263587282883, 2.2173010917928937, 2.173395588497015, 2.1303594724155284,
+            2.08817552852818, 2.0468268826949547, 2.0062969949061964, 1.9665696526663836,
+            1.9381226553858701, 1.8995341844352156, 1.841756409750382, 1.8252551785785396,
+            1.7695401079792656, 1.7441908151775776, 1.7096535230308896, 1.6758001150890984,
+            67.03200460356393,
+          ];
+    assert.equal(holderPayments.length, expected.length);
+    for (const [i, entry] of holderPayments.entries()) {
+      assert.ok(Math.abs(entry.pv_amount - expected[i]) < 1e-10, `${name} payment ${i}`);
+    }
+    assert.ok(Math.abs(Number(result.value.amount) - g.expected.npv) < 1e-10, name);
 
     // The trace is part of the wire format.
     assert.doesNotThrow(() => valuations.valuationResultToJson(result));

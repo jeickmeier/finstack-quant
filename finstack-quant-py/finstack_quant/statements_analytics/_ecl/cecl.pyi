@@ -427,6 +427,6 @@ def compute_cecl(
     >>> from finstack_quant.statements_analytics import EclScenario, Exposure, compute_cecl
     >>> exp = Exposure(id="loan", ead=100.0, lgd=0.4, eir=0.0, remaining_maturity_years=2.0)
     >>> base = EclScenario(id="base", weight="1", pd_schedule=[(0.0, 0.0), (2.0, 0.2)])
-    >>> round(compute_cecl(exp, [base]).ecl, 10)
-    8.0
+    >>> abs(compute_cecl(exp, [base]).ecl - 8.0) < 1e-12
+    True
     """

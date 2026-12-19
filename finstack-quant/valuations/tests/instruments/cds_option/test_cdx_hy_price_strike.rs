@@ -181,7 +181,7 @@ fn price_strike_implied_vol_rejects_unattainable_targets() {
     // can produce at the vol ceiling: must fail with a bracket error, not
     // return a plausible-looking volatility.
     let err = option
-        .implied_vol(&market, as_of, 0.9 * option.notional.amount(), None)
+        .implied_vol(&market, as_of, 9_000_000.0, None)
         .expect_err("unattainable premium must fail");
     assert!(
         err.to_string().contains("outside model bounds"),

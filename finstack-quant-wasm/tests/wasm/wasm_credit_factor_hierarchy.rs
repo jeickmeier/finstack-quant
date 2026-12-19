@@ -192,3 +192,57 @@ fn covariance_forecast_returns_structured_objects() {
     assert_eq!(defaulted["risk_measure"], "variance");
     assert!(JsCreditCalibrator::new(None).is_ok());
 }
+
+#[wasm_bindgen_test]
+fn ridge_correlation_diagnostics_repair_validation_and_restore_forecast() {
+    let ridge_cfg = serde_json::json!({
+        "policy": "globally_off",
+        "hierarchy": { "levels": ["rating", "region"] },
+        "min_bucket_size_per_level": { "per_level": [1, 1] },
+        "vol_model": "sample",
+        "covariance_strategy": { "ridge": { "alpha": 0.5 } },
+        "beta_shrinkage": "none",
+        "use_returns_or_levels": "returns",
+        "panel_frequency": "monthly",
+        "bucket_weighting": "equal"
+    })
+    .to_string();
+    let calibrator =
+        JsCreditCalibrator::new(Some(JsValue::from(&ridge_cfg))).expect("ridge calibrator");
+    let model = calibrator
+        .calibrate(JsValue::from(&minimal_inputs_json()))
+        .expect("ridge calibrate");
+    let json = model.to_json().expect("to_json");
+    let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(parsed["diagnostics"]["covariance"]["strategy"], "ridge");
+    assert!(parsed["diagnostics"]["covariance"]["pre_ridge_correlation"].is_object());
+
+    let restored = JsCreditFactorModel::from_json(JsValue::from(&json)).expect("restore ridge");
+    let cov = JsFactorCovarianceForecast::new(&restored)
+        .covariance_at(JsValue::from(0.25))
+        .expect("restored forecast");
+    let cov_val: serde_json::Value = serde_wasm_bindgen::from_value(cov).unwrap();
+    assert_eq!(
+        cov_val["factor_ids"],
+        parsed["config"]["covariance"]["factor_ids"]
+    );
+
+    // Tampered static_correlation must fail on from_json.
+    let mut tampered = parsed;
+    tampered["static_correlation"]["data"][0][1] = serde_json::Value::from(0.999);
+    tampered["static_correlation"]["data"][1][0] = serde_json::Value::from(0.999);
+    let tampered_str = serde_json::to_string(&tampered).unwrap();
+    assert!(JsCreditFactorModel::from_json(JsValue::from(&tampered_str)).is_err());
+
+    // Negative correlation_repair.max_distance must fail calibration validation.
+    let bad_cfg = serde_json::json!({
+        "correlation_repair": { "max_iter": 200, "tol": 1e-10, "max_distance": -0.1 }
+    })
+    .to_string();
+    let bad_cal = JsCreditCalibrator::new(Some(JsValue::from(&bad_cfg))).expect("constructs");
+    assert!(
+        bad_cal
+            .calibrate(JsValue::from(&minimal_inputs_json()))
+            .is_err()
+    );
+}

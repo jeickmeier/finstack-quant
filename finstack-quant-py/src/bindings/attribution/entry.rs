@@ -49,8 +49,7 @@ pub(in crate::bindings) fn extract_attribution_method(
 #[pyclass(
     name = "AttributionInputs",
     module = "finstack_quant.attribution",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 pub(super) struct PyAttributionInputs {
     market_t0: MarketContext,
@@ -257,8 +256,7 @@ serde_getters!(
 #[pyclass(
     name = "AttributionEnvelope",
     module = "finstack_quant.attribution",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 pub(super) struct PyAttributionEnvelope {
     inner: AttributionEnvelope,

@@ -641,18 +641,18 @@ mod lifecycle_tests {
             finstack_quant_core::dates::Date::from_calendar_date(2024, time::Month::January, 1)
                 .expect("valid date");
 
-        // Test that any errors have meaningful messages
-        match equity.value(&market, as_of) {
-            Ok(value) => {
-                assert!(value.amount() >= 0.0);
-            }
-            Err(error) => {
-                let error_msg = format!("{}", error);
-                assert!(!error_msg.is_empty());
-                // Error messages should be descriptive
-                assert!(error_msg.len() > 10);
-            }
-        }
+        assert_eq!(
+            equity.value(&market, as_of).expect("quoted share").amount(),
+            150.0
+        );
+        let unquoted = Equity::new("AAPL", "Apple Inc.", Currency::USD);
+        let error = unquoted
+            .value(&market, as_of)
+            .expect_err("missing quote and price key");
+        assert!(
+            matches!(error, finstack_quant_core::Error::Validation(ref message) if message.contains("AAPL") && message.contains("quoted_spot or spot_id")),
+            "{error}"
+        );
     }
 
     #[test]

@@ -40,7 +40,9 @@ fn managers(sleeves: &[[f64; 21]]) -> Result<()> {
     let mut estimates = Vec::new();
     for i in 0..names.len() {
         let returns: Vec<_> = observations
-            .chunks_exact(101)
+            .as_chunks::<101>()
+            .0
+            .iter()
             .map(|row| row[i + 1])
             .collect();
         let fit = econ::linear(&benchmark, &returns, &regression)?;
@@ -66,7 +68,9 @@ fn managers(sleeves: &[[f64; 21]]) -> Result<()> {
             let mut hits = BTreeMap::new();
             for (i, key) in names.iter().enumerate() {
                 let wins = sample
-                    .chunks_exact(101)
+                    .as_chunks::<101>()
+                    .0
+                    .iter()
                     .filter(|row| row[i + 1] > row[0])
                     .count();
                 hits.insert(key.clone(), wins as f64 / sleeves.len() as f64);
@@ -174,6 +178,7 @@ fn signals(scores: &[[f64; 8]], outcomes: &[[f64; 8]]) -> Result<()> {
             &cross_section.map(Some),
             &vec![period.to_string(); 8],
             features::CrossSectionalOp::Zscore,
+            None,
             None,
         )?;
         for (i, value) in z.into_iter().enumerate() {

@@ -183,8 +183,7 @@ class DynamicRecoverySpec(_FactoryOnly):
         --------
         >>> from finstack_quant.models.credit import DynamicRecoverySpec
         >>> spec = DynamicRecoverySpec.linear_decline(0.4, 100.0, sensitivity=0.5, floor=0.1)
-        >>> round(spec.recovery_at_notional(120.0), 2)
-        0.36
+        >>> assert abs(spec.recovery_at_notional(120.0) - 0.36) < 1e-12
         """
         ...
 

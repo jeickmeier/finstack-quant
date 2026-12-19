@@ -47,7 +47,12 @@ fn windowed_bond_record() -> Value {
         date!(2032 - 07 - 15),
         date!(2034 - 12 - 31),
     ];
-    let queries = support::queries(&schedule, &bond.accrual_config(), &dates);
+    let queries = support::queries(
+        &schedule,
+        &bond.accrual_config(),
+        &dates,
+        &support::references().bond_diagnostics,
+    );
     assert_eq!(
         before,
         serde_json::to_value(&market).expect("unchanged market")
@@ -74,12 +79,10 @@ fn callable_loan_record() -> Value {
     let schedule = loan
         .raw_cashflow_schedule(&market, as_of)
         .expect("full signed schedule");
+    let references = support::references();
     assert_eq!(schedule.coupons().count(), 20);
-    for coupon in schedule.coupons() {
-        let accrual = coupon.get_accrual().as_ref().expect("loan coupon accrual");
-        let expected =
-            10_000_000.0 * 0.06 * (accrual.get_end() - accrual.get_start()).whole_days() as f64
-                / 360.0;
+    assert_eq!(references.loan_coupons.len(), 20);
+    for (coupon, &expected) in schedule.coupons().zip(&references.loan_coupons) {
         support::close(
             coupon.get_amount().amount(),
             expected,
@@ -110,7 +113,12 @@ fn callable_loan_record() -> Value {
         date!(2028 - 06 - 15),
         date!(2029 - 12 - 15),
     ];
-    let queries = support::queries(&schedule, &loan.accrual_config(), &dates);
+    let queries = support::queries(
+        &schedule,
+        &loan.accrual_config(),
+        &dates,
+        &references.loan_diagnostics,
+    );
     let mut pinned = loan.clone();
     pinned.instrument_pricing_overrides.market_quotes.quoted_oas = Some(0.0075);
     let pinned_value = pricer
@@ -153,14 +161,16 @@ fn immediate_loan_record() -> Value {
     let accrued = accrued_interest_amount(&schedule, as_of, &loan.accrual_config())
         .expect("cash AI")
         .amount();
-    let independent_ai = 10_000_000.0 * 0.06 * 45.0 / 360.0;
+    // USD 10 million par, 6%, 45 days of ACT/360 interest.
+    let independent_ai = 75_000.0;
+    let dirty_call = 10_075_000.0;
     support::close(accrued, independent_ai, support::AI_BOUND_USD);
     let value = fi::term_loan::TermLoanTreePricer
         .price_callable(&loan, &market, as_of)
         .expect("immediate par call");
     support::close(
         value.amount(),
-        10_000_000.0 + independent_ai,
+        dirty_call,
         support::IMMEDIATE_CALL_BOUND_USD,
     );
     json!({
@@ -170,7 +180,7 @@ fn immediate_loan_record() -> Value {
         "as_of": as_of.to_string(), "instrument": loan, "market": market,
         "schedule": support::schedule(&schedule), "value": support::money(value),
         "accrued": support::scalar(accrued), "independent_ai": support::scalar(independent_ai),
-        "independent_dirty_call": support::scalar(10_000_000.0 + independent_ai),
+        "independent_dirty_call": support::scalar(dirty_call),
         "bounds": {"ai_usd": support::AI_BOUND_USD, "complete_value_usd": support::IMMEDIATE_CALL_BOUND_USD},
     })
 }
@@ -178,13 +188,19 @@ fn immediate_loan_record() -> Value {
 fn pik_loan_record() -> Value {
     let market = finstack_quant_core::market_data::context::MarketContext::new();
     let mut records = Vec::new();
-    for amortizing in [false, true] {
+    let references = support::references();
+    for (amortizing, expected_principal) in [(false, 110.0), (true, 55.0)] {
         let loan = support::pik_loan(amortizing);
         let schedule = loan
             .raw_cashflow_schedule(&market, loan.issue_date)
             .expect("full PIK schedule");
         let dates: [Date; 2] = [date!(2025 - 07 - 01), date!(2026 - 01 - 01)];
-        let cash = support::queries(&schedule, &loan.accrual_config(), &dates);
+        let cash = support::queries(
+            &schedule,
+            &loan.accrual_config(),
+            &dates,
+            &references.pik_diagnostics,
+        );
         let midyear_cash = accrued_interest_amount(&schedule, dates[0], &loan.accrual_config())
             .expect("cash AI")
             .amount();
@@ -192,12 +208,11 @@ fn pik_loan_record() -> Value {
         let path = schedule
             .outstanding_by_date()
             .expect("PIK outstanding path");
-        let anniversary_principal = path
-            .iter()
-            .rfind(|(date, _)| *date <= dates[1])
-            .expect("anniversary balance")
-            .1;
-        let expected_principal = if amortizing { 55.0 } else { 110.0 };
+        let balances = schedule
+            .outstanding_at_dates(&dates)
+            .expect("PIK balances at query dates");
+        let anniversary_principal = balances[1];
+        assert!(path.contains(&(dates[1], anniversary_principal)));
         support::close(
             anniversary_principal.amount(),
             expected_principal,

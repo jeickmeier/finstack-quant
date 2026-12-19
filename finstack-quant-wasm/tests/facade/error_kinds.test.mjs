@@ -64,11 +64,14 @@ function creditModel() {
     bucket_weighting: 'equal',
   });
   return calibrator.calibrate({
-    history_panel: { dates: ['2024-01-01', '2024-02-01'], spreads: { A: [0.01, 0.0101] } },
+    history_panel: {
+      dates: ['2024-01-01', '2024-02-01', '2024-03-01'],
+      spreads: { A: [0.01, 0.0101, 0.0102] },
+    },
     issuer_tags: { tags: { A: {} } },
-    generic_factor: { spec: { name: 'G', series_id: 'G' }, values: [0.01, 0.0101] },
-    as_of: '2024-02-01',
-    as_of_spreads: { A: 0.0101 },
+    generic_factor: { spec: { name: 'G', series_id: 'G' }, values: [0.01, 0.0101, 0.0102] },
+    as_of: '2024-03-01',
+    as_of_spreads: { A: 0.0102 },
     idiosyncratic_overrides: {},
   });
 }

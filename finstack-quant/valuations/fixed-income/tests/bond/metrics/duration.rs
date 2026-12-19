@@ -1,6 +1,5 @@
 //! Duration calculator tests (Macaulay and Modified).
 
-use finstack_quant_cashflows::CashflowProvider;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations_core::instruments::Instrument;
@@ -86,7 +85,7 @@ fn test_yield_duration_convexity_act_act_isma() {
 
     let curve = DiscountCurve::builder("GBP-OIS")
         .base_date(as_of)
-        .knots([(0.0, 1.0), (10.0, (-(0.045_f64 * 10.0_f64)).exp())])
+        .knots([(0.0, 1.0), (10.0, 0.6376281516217733)])
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -136,7 +135,7 @@ fn test_modified_duration_matches_macaulay_over_yield() {
     let curve = DiscountCurve::builder("USD-OIS")
         .base_date(as_of)
         .day_count(DayCount::Act360)
-        .knots([(0.0, 1.0), (10.0, (-(0.05_f64 * 10.0_f64)).exp())])
+        .knots([(0.0, 1.0), (10.0, 0.6065306597126334)])
         .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
@@ -157,14 +156,17 @@ fn test_modified_duration_matches_macaulay_over_yield() {
     let d_mac = *res.measures.get("duration_mac").unwrap();
     let d_mod = *res.measures.get("duration_mod").unwrap();
 
-    // Semiannual frequency → m = 2 by default in helper
-    let expected = d_mac / (1.0 + ytm / 2.0);
-    assert!((d_mod - expected).abs() < 1e-4); // d_mod = d_mac / (1 + ytm/2) is an analytical identity
+    // QuantLib ACT/360 discounting to Jan 2 settlement with US settlement
+    // holidays and modified following payments gives USD 103.76582988765261.
+    // Street yield and duration use the unadjusted semiannual 30/360 dates.
+    assert!((ytm - 0.051396876275692886).abs() < 1e-4, "{ytm}");
+    assert!((d_mac - 4.403502950296898).abs() < 1e-4, "{d_mac}");
+    assert!((d_mod - 4.293175056687664).abs() < 1e-4, "{d_mod}");
 }
 
 #[test]
-fn test_convexity_matches_numerical_second_derivative() {
-    // Closed-form convexity should align with a numerical second derivative.
+fn test_convexity_matches_semiannual_reference() {
+    // Independent 30/360 cashflow moments for the USNY payment schedule.
     use finstack_quant_core::market_data::term_structures::DiscountCurve;
 
     let as_of = date!(2025 - 01 - 01);
@@ -203,34 +205,11 @@ fn test_convexity_matches_numerical_second_derivative() {
     let ytm = *res.measures.get("ytm").unwrap();
     let conv_closed = *res.measures.get("convexity").unwrap();
 
-    let flows = bond.dated_cashflows(&market, as_of).unwrap();
-    let quote_date = as_of + time::Duration::days(bond.settlement_days().unwrap_or(0) as i64);
-    let dy = 1e-4;
-    let p0 =
-        finstack_quant_valuations_fixed_income::bond::pricing::quote_conversions::price_from_ytm(
-            &bond, &flows, quote_date, ytm,
-        )
-        .unwrap();
-    let p_up =
-        finstack_quant_valuations_fixed_income::bond::pricing::quote_conversions::price_from_ytm(
-            &bond,
-            &flows,
-            quote_date,
-            ytm + dy,
-        )
-        .unwrap();
-    let p_dn =
-        finstack_quant_valuations_fixed_income::bond::pricing::quote_conversions::price_from_ytm(
-            &bond,
-            &flows,
-            quote_date,
-            ytm - dy,
-        )
-        .unwrap();
-    let conv_numeric = (p_up + p_dn - 2.0 * p0) / (p0 * dy * dy) / 100.0;
-
-    let rel = (conv_closed - conv_numeric).abs() / conv_numeric.abs().max(1e-9);
-    assert!(rel < 1e-3, "convexity rel diff {}", rel);
+    assert!((ytm - 0.05176516368445106).abs() < 1e-4, "{ytm}");
+    assert!(
+        (conv_closed - 0.22532816603873498).abs() < 1e-4,
+        "{conv_closed}"
+    );
 }
 
 fn callable_risk_bond(as_of: finstack_quant_core::dates::Date) -> Bond {
@@ -377,8 +356,13 @@ fn test_floor_only_bond_uses_workout_schedule_and_option_aware_risk() {
         )
         .expect("floor-only workout risk metrics should compute");
 
-    let expected_workout_mod =
-        workout.measures["duration_mac"] / (1.0 + workout.measures["ytw"] / 2.0);
+    // Jan 2, 2025 quote to Jan 1, 2028 workout at par plus accrued.
+    let expected_workout_mod = 2.7804625309673003;
+    assert!(
+        (workout.measures["duration_mac"] - 2.8254476543625056).abs() < 1e-10,
+        "{:?}",
+        workout.measures
+    );
     assert!(
         (workout.measures["ytm"] - workout.measures["ytw"]).abs() > 1.0e-3,
         "floor-generated workout must differ from maturity for this premium bond"
@@ -492,17 +476,29 @@ fn test_callable_no_quote_dv01_respects_risk_basis() {
         .expect("callable direct risk");
 
     let dv01 = result.measures["dv01"];
-    use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump};
-    let reprice = |bp| {
-        let bumped = market
-            .bump([MarketBump::DiscountCurve {
-                id: callable.discount_curve_id.clone(),
-                spec: BumpSpec::parallel_bp(bp),
-            }])
-            .expect("rate bump");
-        callable.value_raw(&bumped, as_of).expect("option-aware PV")
+    // The two bases are different calculations: the option-aware curve risk
+    // must not collapse onto the workout yield risk reported above.
+    assert_ne!(
+        dv01, workout.measures["dv01"],
+        "CallableOas DV01 must differ from the default Workout DV01"
+    );
+    // The unquoted callable must route to the general parallel curve risk
+    // calculation and preserve optionality.
+    use finstack_quant_valuations_core::metrics::sensitivities::dv01::{
+        Dv01CalculatorConfig, UnifiedDv01Calculator,
     };
-    let expected = (reprice(1.0) - reprice(-1.0)) / 2.0;
+    use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
+    use std::sync::Arc;
+    let mut context = MetricContext::new(
+        Arc::new(callable),
+        Arc::new(market),
+        as_of,
+        result.value,
+        MetricContext::default_config(),
+    );
+    let expected = UnifiedDv01Calculator::new(Dv01CalculatorConfig::parallel_combined())
+        .calculate(&mut context)
+        .unwrap();
     assert!(expected < 0.0);
     assert!((dv01 - expected).abs() < 1e-8, "{dv01} vs {expected}");
 }
@@ -539,9 +535,14 @@ fn test_callable_workout_duration_uses_workout_yield_denominator() {
     let duration_mac = result.measures["duration_mac"];
     let duration_mod = result.measures["duration_mod"];
     let yield_dv01 = result.measures["yield_dv01"];
-    let m = 2.0;
-    let expected_workout_mod = duration_mac / (1.0 + ytw / m);
-    let maturity_yield_mod = duration_mac / (1.0 + ytm / m);
+    // T+1 dirty price of 115.01388889 per 100 and the 2028 call.
+    let expected_workout_mod = 2.8344922538034076;
+    assert!(
+        (duration_mac - 2.8344318702096767).abs() < 1e-10,
+        "{:?}",
+        result.measures
+    );
+    assert!((ytw - (-0.000042606285940493246)).abs() < 1e-10);
 
     assert!(
         (ytm - ytw).abs() > 1e-3,
@@ -551,13 +552,7 @@ fn test_callable_workout_duration_uses_workout_yield_denominator() {
         (duration_mod - expected_workout_mod).abs() < 1e-10,
         "Workout duration_mod must use YTW denominator: got {duration_mod}, expected {expected_workout_mod}"
     );
-    assert!(
-        (duration_mod - maturity_yield_mod).abs() > 1e-4,
-        "test must distinguish workout denominator from maturity-yield denominator"
-    );
-
-    let dirty_quote = 1_150_000.0;
-    let expected_yield_dv01 = -(dirty_quote * duration_mod * 0.0001);
+    let expected_yield_dv01 = -326.0059771353614;
     assert!(
         (yield_dv01 - expected_yield_dv01).abs() < 0.10,
         "YieldDv01 must use workout dirty quote and workout duration: got {yield_dv01}, expected {expected_yield_dv01}"

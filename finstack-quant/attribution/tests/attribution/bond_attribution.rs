@@ -21,21 +21,20 @@ use std::sync::Arc;
 use time::Month;
 
 fn flat_curve(id: &str, base_date: finstack_quant_core::dates::Date, rate: f64) -> DiscountCurve {
-    let knots: Vec<(f64, f64)> = (0..=20)
-        .map(|i| {
-            let t = i as f64 * 0.5;
-            (t, (-rate * t).exp())
-        })
-        .collect();
-
-    DiscountCurve::builder(id)
-        .base_date(base_date)
-        .knots(knots)
-        .interp(InterpStyle::LogLinear)
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .unwrap()
+    let tenors = [
+        0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0, 5.5, 6.0, 6.5, 7.0, 7.5, 8.0, 8.5,
+        9.0, 9.5, 10.0,
+    ];
+    DiscountCurve::from_zero_rates(
+        id,
+        base_date,
+        &tenors.map(|t| (t, rate)),
+        finstack_quant_core::math::Compounding::Continuous,
+        finstack_quant_core::dates::DayCount::Act365F,
+        InterpStyle::LogLinear,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+    )
+    .expect("flat discount curve")
 }
 
 #[test]
@@ -247,28 +246,26 @@ fn test_parallel_bond_attribution_isolates_funding_when_repo_curve_present() {
     .unwrap();
 
     let detail = attribution.carry_detail.expect("carry detail");
-    let funding = detail.funding_cost.expect("funding overlay").amount();
+    // Independent US settlement ladder of USD 25k coupons discounted at
+    // 5% ACT/365F, repo at 3%. Flat Street yield from T+1 is 5.002619234%
+    // continuous. Separate gross carry and overlay, rounded to a microdollar.
     assert!(
-        funding > 0.0,
-        "reprice-path funding_cost must be isolated when a repo curve is present, got {funding}"
+        (detail.total.amount() - 136.602694413).abs() < 1e-6,
+        "{detail:?}"
     );
-    let coupon = detail
-        .coupon_income
-        .as_ref()
-        .map(|l| l.total.amount())
-        .unwrap_or(0.0);
-    let ptp = detail.pull_to_par.map(|m| m.amount()).unwrap_or(0.0);
-    let rd = detail
-        .roll_down
-        .as_ref()
-        .map(|l| l.total.amount())
-        .unwrap_or(0.0);
-    let total = detail.total.amount();
-    // Reprice path: funding is an overlay; price-carry lines partition total.
     assert!(
-        (coupon + ptp + rd - total).abs() < 1e-6,
-        "price-carry partition: coupon({coupon}) + ptp({ptp}) + rd({rd}) should = total({total})"
+        (detail.funding_cost.unwrap().amount() - 81.959371114).abs() < 1e-6,
+        "{detail:?}"
     );
+    assert!(
+        (detail.coupon_income.as_ref().unwrap().total.amount() - 138.888888889).abs() < 1e-6,
+        "{detail:?}"
+    );
+    assert!(
+        (detail.pull_to_par.unwrap().amount() + 0.319356239).abs() < 1e-6,
+        "{detail:?}"
+    );
+    assert!((detail.roll_down.as_ref().unwrap().total.amount() + 1.966838237).abs() < 1e-6);
 }
 
 #[test]
@@ -343,21 +340,29 @@ fn test_metrics_based_bond_attribution_populates_carry_decomposition() {
     assert!(detail.roll_down.is_some());
     assert!(detail.funding_cost.is_some());
 
-    let coupon_income = detail.coupon_income.as_ref().unwrap().total.amount();
-    let pull_to_par = detail.pull_to_par.unwrap().amount();
-    let roll_down = detail.roll_down.as_ref().unwrap().total.amount();
-    let funding_cost = detail.funding_cost.unwrap().amount();
-    let total = detail.total.amount();
-
+    // Metrics decompose payment cash only. No coupon pays overnight,
+    // so the full Street return on opening PV appears as pull to par.
+    // Independent US settlement ladder of USD 25k coupons discounted at
+    // 5% ACT/365F, repo at 3%. Flat Street yield from T+1 is 5.002619234%
+    // continuous. Separate gross carry and overlay, rounded to a microdollar.
     assert!(
-        funding_cost > 0.0,
-        "the financing overlay must be exercised"
+        (detail.total.amount() - 136.602694413).abs() < 1e-6,
+        "{detail:?}"
     );
     assert!(
-        (total - (coupon_income + pull_to_par + roll_down)).abs() < 1e-6,
-        "gross carry lines must partition gross attribution carry"
+        (detail.funding_cost.unwrap().amount() - 81.959371114).abs() < 1e-6,
+        "{detail:?}"
     );
-    assert!((total - val_t0.measures[MetricId::CarryTotal.as_str()] - funding_cost).abs() < 1e-6);
+    assert!(
+        (detail.coupon_income.as_ref().unwrap().total.amount() - 0.0).abs() < 1e-6,
+        "{detail:?}"
+    );
+    assert!(
+        (detail.pull_to_par.unwrap().amount() - 138.572643681).abs() < 1e-6,
+        "{detail:?}"
+    );
+    assert!((detail.roll_down.as_ref().unwrap().total.amount() + 1.969949268).abs() < 1e-6);
+    assert!((val_t0.measures[MetricId::CarryTotal.as_str()] - 54.643323299).abs() < 1e-6);
 }
 
 #[test]
@@ -419,18 +424,17 @@ fn test_metrics_based_bond_attribution_without_carry_metrics_keeps_legacy_shape(
     assert!(detail.roll_down.is_some());
     assert!(detail.funding_cost.is_none());
 
-    // Partition: roll_down alone should equal total (coupon_income = None, pull_to_par = None).
-    let roll_down = detail.roll_down.as_ref().unwrap().total.amount();
-    let total = detail.total.amount();
+    // Same cashflow ladder and 5% overnight discount as the financed case.
     assert!(
-        (roll_down - total).abs() < 1e-6,
-        "in the degenerate branch, roll_down ({roll_down}) should equal total ({total})"
+        (detail.total.amount() - 136.602694413).abs() < 1e-6,
+        "{detail:?}"
     );
+    assert!((detail.roll_down.unwrap().total.amount() - 136.602694413).abs() < 1e-6);
 
     let mut scaled = attribution;
     scaled.scale(0.5).expect("finite representable scale");
     let scaled_detail = scaled.carry_detail.expect("scaled carry detail");
-    assert!((scaled_detail.total.amount() * 2.0 - detail.total.amount()).abs() < 1e-6);
+    assert!((scaled_detail.total.amount() - 68.301347207).abs() < 1e-6);
 }
 
 /// A bond priced off a hazard curve built directly from hazard rates (no
@@ -543,7 +547,31 @@ fn fixing_publication_moves_the_surprise_to_rates_at_the_closing_cutoff() {
         .unwrap();
     let config = FinstackConfig::default();
 
-    for reset in [origin, date!(2025 - 01 - 03)] {
+    // Independent quarterly SOFR ledger. Simple projected ACT/360
+    // resets implied by 3% continuous, payable Apr 2, Jul 2, Oct 2 and
+    // Jan 2 with principal. T+2 index dates and USD holidays give
+    // deposit terms of 91 (or 90), 94, 92 and 92 days.
+    // Each dated amount discounted at 4% ACT/365F.
+    for (reset, forecast, opening_pv, projected_pv, released_pv, surprise, carry) in [
+        (
+            origin,
+            0.03011403808066794,
+            990_571.300207775,
+            990_571.300207775,
+            1_001_682.656991172,
+            11_111.356783397,
+            0.0,
+        ),
+        (
+            date!(2025 - 01 - 03),
+            0.030112781778135755,
+            990_488.163551130,
+            990_596.716147169,
+            1_001_586.125201211,
+            10_989.409054042,
+            108.552596039,
+        ),
+    ] {
         let mut bond = Bond::floating(FloatingBondParams {
             id: "RESET-RELEASE".into(),
             notional: Money::from((1_000_000_i64, Currency::USD)),
@@ -579,7 +607,7 @@ fn fixing_publication_moves_the_surprise_to_rates_at_the_closing_cutoff() {
                 .unwrap();
             market
         };
-        let forecast = instrument
+        let projected_rate = instrument
             .cashflow_schedule(&base, origin)
             .unwrap()
             .get_meta()
@@ -598,15 +626,19 @@ fn fixing_publication_moves_the_surprise_to_rates_at_the_closing_cutoff() {
             .clone()
             .with_published_fixings(reset, vec![index.into()])
             .unwrap();
-        let projected_pv = instrument.value(&base, reset).unwrap();
-        assert_eq!(instrument.value(&preloaded, reset).unwrap(), projected_pv);
-        let surprise = instrument
-            .value(&published, reset)
-            .unwrap()
-            .checked_sub(projected_pv)
-            .unwrap()
-            .amount();
-        assert!(surprise > 10_000.0);
+        assert!(
+            (projected_rate - forecast).abs() < 1e-12,
+            "{projected_rate}"
+        );
+        for (market, date, pv) in [
+            (&base, origin, opening_pv),
+            (&base, reset, projected_pv),
+            (&preloaded, reset, projected_pv),
+            (&published, reset, released_pv),
+        ] {
+            let actual = instrument.value(market, date).unwrap().amount();
+            assert!((actual - pv).abs() < 1e-6, "{date}: {actual}");
+        }
         for method in [
             AttributionMethod::Parallel,
             AttributionMethod::Waterfall(finstack_quant_attribution::default_waterfall_order()),
@@ -629,7 +661,8 @@ fn fixing_publication_moves_the_surprise_to_rates_at_the_closing_cutoff() {
                 no_surprise.rates_curves_pnl.amount().abs() < 1e-6,
                 "{method} expected release"
             );
-            assert_eq!(no_surprise.carry, before.carry, "{method} expected release");
+            assert!((before.carry.amount() - carry).abs() < 1e-6);
+            assert!((no_surprise.carry.amount() - carry).abs() < 1e-6);
             for opening in [&base, &preloaded] {
                 let after = attribute(opening, &published);
                 assert!(
@@ -637,7 +670,7 @@ fn fixing_publication_moves_the_surprise_to_rates_at_the_closing_cutoff() {
                     "{method} rates on {reset}: {:?}, expected {surprise}",
                     after.rates_curves_pnl
                 );
-                assert_eq!(after.carry, before.carry, "{method} carry on {reset}");
+                assert!((after.carry.amount() - carry).abs() < 1e-6);
                 assert!(
                     after.residual.amount().abs() < 1e-6,
                     "{method} residual on {reset}: {:?}",

@@ -34,7 +34,7 @@ fn quarter_reports_separate_bases_and_dated_comparators() {
     assert_eq!(quarter.reported_ebitda, Some(200.0));
     assert_eq!(quarter.adjusted_ebitda, Some(212.0));
     assert_eq!(quarter.contractual_ebitda, Some(205.0));
-    assert!((quarter.ebitda_margin.unwrap() - 200.0 / 1320.0).abs() < 1e-12);
+    assert!((quarter.ebitda_margin.unwrap() - 0.15151515151515152).abs() < 1e-12);
     assert_eq!(quarter.debt_share, Some(0.5));
     assert_eq!(quarter.cash_share, Some(0.1));
     assert_eq!(quarter.cash_conversion, Some(0.6));
@@ -139,7 +139,7 @@ fn fiscal_rollups_require_contiguous_quarters_and_sum_only_flows() {
     assert_eq!(full.contractual_ebitda, Some(820.0));
     assert_eq!(full.net_leverage, Some(0.3));
     assert_eq!(full.cash_conversion, Some(0.6));
-    assert!((full.dso.unwrap() - 365.0 * 60.0 / 5280.0).abs() < 1e-12);
+    assert!((full.dso.unwrap() - 4.1477272727272725).abs() < 1e-12);
     spec.observations.pop();
     let missing = financial_review(&spec).unwrap();
     assert!(missing.quarters[1].prior.is_none());

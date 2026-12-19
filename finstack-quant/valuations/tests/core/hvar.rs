@@ -136,15 +136,15 @@ fn test_hvar_via_metrics_framework() -> Result<()> {
         "VaR should be negative (losses-negative convention)"
     );
     assert!(es <= var, "ES should lie at or beyond VaR in the loss tail");
+    let expected_var = expected.var.expect("expected var");
+    let expected_es = expected.expected_shortfall.expect("expected es");
     assert!(
-        (var - expected.var).abs() < 1e-10,
-        "VaR mismatch: got {var}, expected {}",
-        expected.var
+        (var - expected_var).abs() < 1e-10,
+        "VaR mismatch: got {var}, expected {expected_var}",
     );
     assert!(
-        (es - expected.expected_shortfall).abs() < 1e-10,
-        "ES mismatch: got {es}, expected {}",
-        expected.expected_shortfall
+        (es - expected_es).abs() < 1e-10,
+        "ES mismatch: got {es}, expected {expected_es}",
     );
     let n = *result_ordered
         .measures
@@ -171,8 +171,8 @@ fn test_hvar_via_metrics_framework() -> Result<()> {
         .measures
         .get("expected_shortfall")
         .expect("ES should be computed");
-    assert!((var2 - expected.var).abs() < 1e-10);
-    assert!((es2 - expected.expected_shortfall).abs() < 1e-10);
+    assert!((var2 - expected_var).abs() < 1e-10);
+    assert!((es2 - expected_es).abs() < 1e-10);
 
     Ok(())
 }
@@ -219,9 +219,12 @@ fn request_config_applies_to_both_historical_risk_metrics_in_either_order() -> R
                 .with_metric_registry(STANDARD.shared_metrics())
                 .with_market_history(Arc::clone(&history)),
         )?;
-        assert!((result.measures["hvar"] - expected.var).abs() < 1e-10);
+        assert!((result.measures["hvar"] - expected.var.expect("expected var")).abs() < 1e-10);
         assert!(
-            (result.measures["expected_shortfall"] - expected.expected_shortfall).abs() < 1e-10
+            (result.measures["expected_shortfall"]
+                - expected.expected_shortfall.expect("expected es"))
+            .abs()
+                < 1e-10
         );
     }
     Ok(())

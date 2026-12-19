@@ -1,49 +1,34 @@
 //! Inverse rate metric tests.
 
 use super::super::common::*;
-use finstack_quant_core::{
-    currency::Currency, dates::Date, market_data::context::MarketContext, money::Money,
-};
-use finstack_quant_valuations_core::{
-    instruments::Instrument,
-    metrics::{MetricContext, MetricId},
-};
+use finstack_quant_core::{currency::Currency, money::Money};
+use finstack_quant_valuations_core::metrics::MetricId;
 use finstack_quant_valuations_fx::fx_spot::FxSpot;
-use std::sync::Arc;
-
-fn create_context(fx: FxSpot, as_of: Date) -> MetricContext {
-    let market = MarketContext::new();
-    let base_value = fx.value(&market, as_of).unwrap();
-    let instrument: Arc<dyn Instrument> = Arc::new(fx);
-    MetricContext::new(
-        instrument,
-        Arc::new(market),
-        as_of,
-        base_value,
-        MetricContext::default_config(),
-    )
-}
 
 #[test]
 fn test_inverse_rate_basic() {
     let fx = eurusd_with_notional(1_000_000.0, 1.20);
-    let mut ctx = create_context(fx, test_date());
 
-    let inv_rate = calculate_metric(&mut ctx, MetricId::InverseRate).unwrap();
-    let expected = 1.0 / 1.20;
+    let inv_rate = calculate_metric(&fx, test_date(), MetricId::InverseRate).unwrap();
+    let expected = 0.833_333_333_333_333_4;
     approx_eq(inv_rate, expected, EPSILON, "Inverse rate");
 }
 
 #[test]
 fn test_inverse_rate_various_rates() {
-    let rates = vec![0.5, 1.0, 1.2, 1.5, 2.0, 110.0];
+    let rates = [
+        (0.5, 2.0),
+        (1.0, 1.0),
+        (1.2, 0.833_333_333_333_333_4),
+        (1.5, 0.666_666_666_666_666_6),
+        (2.0, 0.5),
+        (110.0, 0.009_090_909_090_909_09),
+    ];
 
-    for rate in rates {
+    for (rate, expected) in rates {
         let fx = eurusd_with_notional(1_000_000.0, rate);
-        let mut ctx = create_context(fx, test_date());
 
-        let inv_rate = calculate_metric(&mut ctx, MetricId::InverseRate).unwrap();
-        let expected = 1.0 / rate;
+        let inv_rate = calculate_metric(&fx, test_date(), MetricId::InverseRate).unwrap();
 
         approx_eq(
             inv_rate,
@@ -63,9 +48,8 @@ fn test_inverse_rate_zero_notional_errors() {
         quoted_spot: Some(1.20),
         ..sample_eurusd()
     };
-    let mut ctx = create_context(fx, test_date());
 
-    let err = calculate_metric(&mut ctx, MetricId::InverseRate)
+    let err = calculate_metric(&fx, test_date(), MetricId::InverseRate)
         .expect_err("zero notional should not silently return 0");
     let msg = err.to_string();
     assert!(
@@ -78,9 +62,8 @@ fn test_inverse_rate_zero_notional_errors() {
 fn test_inverse_rate_unity() {
     // Rate of 1.0 has inverse of 1.0
     let fx = eurusd_with_notional(1_000_000.0, 1.0);
-    let mut ctx = create_context(fx, test_date());
 
-    let inv_rate = calculate_metric(&mut ctx, MetricId::InverseRate).unwrap();
+    let inv_rate = calculate_metric(&fx, test_date(), MetricId::InverseRate).unwrap();
     approx_eq(inv_rate, 1.0, EPSILON, "Inverse of unity");
 }
 
@@ -89,16 +72,15 @@ fn test_inverse_rate_symmetry() {
     // If EUR/USD = r, then USD/EUR = 1/r
     // And inverse(inverse(r)) = r
     let fx = eurusd_with_notional(1_000_000.0, 1.25);
-    let mut ctx = create_context(fx, test_date());
 
-    let spot_rate = calculate_metric(&mut ctx, MetricId::SpotRate).unwrap();
-    let inv_rate = calculate_metric(&mut ctx, MetricId::InverseRate).unwrap();
+    let spot_rate = calculate_metric(&fx, test_date(), MetricId::SpotRate).unwrap();
+    let inv_rate = calculate_metric(&fx, test_date(), MetricId::InverseRate).unwrap();
 
-    // inverse(spot) should equal inv_rate
-    approx_eq(inv_rate, 1.0 / spot_rate, EPSILON, "Inverse symmetry");
-
-    // inverse(inverse(spot)) should equal spot
-    approx_eq(1.0 / inv_rate, spot_rate, EPSILON, "Double inverse");
+    approx_eq(inv_rate, 0.8, EPSILON, "Inverse symmetry");
+    approx_eq(spot_rate, 1.25, EPSILON, "spot rate");
+    let reverse_fx = eurusd_with_notional(1_000_000.0, 0.8);
+    let twice = calculate_metric(&reverse_fx, test_date(), MetricId::InverseRate).unwrap();
+    approx_eq(twice, 1.25, EPSILON, "Double inverse");
 }
 
 #[test]
@@ -109,34 +91,36 @@ fn test_inverse_rate_large_rate() {
         quoted_spot: Some(110.0),
         ..sample_usdjpy()
     };
-    let mut ctx = create_context(fx, test_date());
 
-    let inv_rate = calculate_metric(&mut ctx, MetricId::InverseRate).unwrap();
-    approx_eq(inv_rate, 1.0 / 110.0, LARGE_EPSILON, "Large rate inverse");
+    let inv_rate = calculate_metric(&fx, test_date(), MetricId::InverseRate).unwrap();
+    approx_eq(
+        inv_rate,
+        0.009_090_909_090_909_09,
+        LARGE_EPSILON,
+        "Large rate inverse",
+    );
 }
 
 #[test]
 fn test_inverse_rate_small_rate() {
     // Small rate (less than 1)
     let fx = eurusd_with_notional(1_000_000.0, 0.5);
-    let mut ctx = create_context(fx, test_date());
 
-    let inv_rate = calculate_metric(&mut ctx, MetricId::InverseRate).unwrap();
+    let inv_rate = calculate_metric(&fx, test_date(), MetricId::InverseRate).unwrap();
     approx_eq(inv_rate, 2.0, EPSILON, "Small rate inverse");
 }
 
 #[test]
 fn test_inverse_rate_independent_of_notional_size() {
     let rate = 1.25;
-    let expected_inv = 1.0 / rate;
+    let expected_inv = 0.8;
 
     let notionals = vec![1.0, 1000.0, 1_000_000.0, 1_000_000_000.0];
 
     for notional in notionals {
         let fx = eurusd_with_notional(notional, rate);
-        let mut ctx = create_context(fx, test_date());
 
-        let inv_rate = calculate_metric(&mut ctx, MetricId::InverseRate).unwrap();
+        let inv_rate = calculate_metric(&fx, test_date(), MetricId::InverseRate).unwrap();
         approx_eq(
             inv_rate,
             expected_inv,
@@ -149,13 +133,12 @@ fn test_inverse_rate_independent_of_notional_size() {
 #[test]
 fn test_inverse_rate_independent_of_date() {
     let fx = eurusd_with_notional(1_000_000.0, 1.20);
-    let expected_inv = 1.0 / 1.20;
+    let expected_inv = 0.833_333_333_333_333_4;
 
     let dates = vec![d(2025, 1, 15), d(2025, 6, 15), d(2026, 1, 15)];
 
     for date in dates {
-        let mut ctx = create_context(fx.clone(), date);
-        let inv_rate = calculate_metric(&mut ctx, MetricId::InverseRate).unwrap();
+        let inv_rate = calculate_metric(&fx, date, MetricId::InverseRate).unwrap();
 
         approx_eq(
             inv_rate,
@@ -167,24 +150,21 @@ fn test_inverse_rate_independent_of_date() {
 }
 
 #[test]
-fn test_inverse_rate_product_equals_unity() {
-    // spot_rate * inverse_rate should equal 1.0
+fn test_spot_and_inverse_rate_match_reciprocal_quotes() {
     let fx = eurusd_with_notional(1_500_000.0, 1.23456);
-    let mut ctx = create_context(fx, test_date());
 
-    let spot_rate = calculate_metric(&mut ctx, MetricId::SpotRate).unwrap();
-    let inv_rate = calculate_metric(&mut ctx, MetricId::InverseRate).unwrap();
+    let spot_rate = calculate_metric(&fx, test_date(), MetricId::SpotRate).unwrap();
+    let inv_rate = calculate_metric(&fx, test_date(), MetricId::InverseRate).unwrap();
 
-    let product = spot_rate * inv_rate;
-    approx_eq(product, 1.0, EPSILON, "Product equals unity");
+    approx_eq(spot_rate, 1.23456, EPSILON, "spot");
+    approx_eq(inv_rate, 0.810_005_184_033_177_8, EPSILON, "inverse");
 }
 
 #[test]
 fn test_inverse_rate_fractional_precision() {
     let fx = eurusd_with_notional(1_000_000.0, 1.23456789);
-    let mut ctx = create_context(fx, test_date());
 
-    let inv_rate = calculate_metric(&mut ctx, MetricId::InverseRate).unwrap();
-    let expected = 1.0 / 1.23456789;
+    let inv_rate = calculate_metric(&fx, test_date(), MetricId::InverseRate).unwrap();
+    let expected = 0.810_000_007_371_000_1;
     approx_eq(inv_rate, expected, EPSILON, "Fractional precision");
 }

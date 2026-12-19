@@ -45,6 +45,7 @@
 mod compounding;
 pub mod distributions;
 pub mod fractional;
+pub mod growth;
 pub mod integration;
 pub mod interp;
 mod limits;
@@ -64,5 +65,9 @@ pub mod units;
 
 pub use compounding::{Compounding, z_spread_discount_factor};
 pub use limits::MAX_WORKSPACE_BYTES;
-pub use log_ratio::stable_positive_log_ratio;
+pub use log_ratio::{
+    proportional_change, proportional_change_scaled, scale_mul_exp, scale_mul_one_plus,
+    stable_log_cross_ratio, stable_positive_log_ratio, stable_second_growth_diff,
+    stable_signed_log_ratio,
+};
 pub use rounding::{ZERO_TOLERANCE, clamp, round_half_away};

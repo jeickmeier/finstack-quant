@@ -12,7 +12,7 @@ use finstack_quant_core::{
     math::{
         special_functions::{student_t_cdf, student_t_inv_cdf},
         stats::LeastSquares,
-        summation::neumaier_sum,
+        summation::ScaledSumOfSquares,
     },
 };
 use schemars::JsonSchema;
@@ -333,10 +333,11 @@ fn calculate(input: FitInput<'_>) -> Result<LinearFit> {
         ));
     }
     let residual_df = n - rank;
-    let rss = neumaier_sum(residuals.iter().map(|e| e * e)).map_err(|_| calculation_error())?;
-    if rss == 0.0 && residuals.iter().any(|r| *r != 0.0) {
-        return Err(calculation_error());
+    let mut rss_acc = ScaledSumOfSquares::new();
+    for &e in residuals {
+        rss_acc.add(e).map_err(|_| calculation_error())?;
     }
+    let rss = rss_acc.sum_of_squares().map_err(|_| calculation_error())?;
     let max_weight = spec
         .weights
         .as_ref()
@@ -348,19 +349,19 @@ fn calculate(input: FitInput<'_>) -> Result<LinearFit> {
             .map_or(1.0, |w| (w[i] / max_weight).sqrt())
     };
     let sigma = if spec.weights.is_some() {
-        let weighted = neumaier_sum(
-            residuals
-                .iter()
-                .enumerate()
-                .map(|(i, e)| (e * root_weight(i)).powi(2)),
-        )
-        .map_err(|_| calculation_error())?;
-        if weighted == 0.0 && rss > 0.0 {
+        let mut weighted_acc = ScaledSumOfSquares::new();
+        for (i, &e) in residuals.iter().enumerate() {
+            weighted_acc
+                .add(e * root_weight(i))
+                .map_err(|_| calculation_error())?;
+        }
+        let weighted_norm = weighted_acc.norm().map_err(|_| calculation_error())?;
+        if weighted_norm == 0.0 && rss > 0.0 {
             return Err(calculation_error());
         }
-        weighted.sqrt() / (residual_df as f64).sqrt()
+        weighted_norm / (residual_df as f64).sqrt()
     } else {
-        rss.sqrt() / (residual_df as f64).sqrt()
+        rss_acc.norm().map_err(|_| calculation_error())? / (residual_df as f64).sqrt()
     };
     let leverage = diagnostics.then(|| solution.leverage());
     let guard = 16.0 * f64::EPSILON * n as f64;

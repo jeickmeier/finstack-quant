@@ -1256,10 +1256,7 @@
     2000,
     2
   ],
-  "monte_carlo.relative_stderr": [
-    0.03284800603166848,
-    0.03284800603166848
-  ],
+  "monte_carlo.relative_stderr": 0.03284800603166848,
   "monte_carlo.simulate_paths.cir_plus_plus": {
     "dim": 1,
     "factor_names": [

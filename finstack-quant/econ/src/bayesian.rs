@@ -596,49 +596,66 @@ mod tests {
         spec.draws = 2048;
         spec.retain_draws = true;
         let fit = bvar(&spec).unwrap();
-        let n = spec.draws as f64;
+        // Sequential Gaussian conditioning in tests/golden/bayesian.R with
+        // lambda=0.5. Five inverse-Wishart and matrix-normal Monte Carlo SEs
+        // for 2,048 draws. The central Student t (9 df) interval has 80% mass.
+        use finstack_quant_core::math::stats::mean;
+        assert_eq!(fit.draws.len(), 2048);
         assert!(fit.unstable_draws > 0 && fit.unstable_draws < spec.draws);
-        // Five known posterior Monte Carlo standard errors per component.
-        for (j, &sigma) in fit.covariance.iter().enumerate() {
-            let sigma_mean = fit.draws.iter().map(|p| p.covariance[j]).sum::<f64>() / n;
-            let df = (fit.df - 2) as f64;
-            let variance = ((df + 1.) * sigma.powi(2)
-                + (df - 1.) * fit.covariance[3 * (j / 2)] * fit.covariance[3 * (j % 2)])
-                / (df * (df - 3.));
-            assert!((sigma_mean - sigma).abs() < 5. * (variance / n).sqrt());
+        for (j, (target, budget)) in [
+            (1.9106184343693766, 0.13350852182231707),
+            (1.5708218820906024, 0.4936566951181185),
+            (1.5708218820905944, 0.4936566951181185),
+            (58.046932600134014, 4.0561527243515085),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let values: Vec<_> = fit.draws.iter().map(|p| p.covariance[j]).collect();
+            assert!((mean(&values).unwrap().unwrap() - target).abs() < budget);
         }
-        for (j, &beta) in fit.coefficients.iter().enumerate() {
-            let beta_mean = fit.draws.iter().map(|p| p.coefficients[j]).sum::<f64>() / n;
-            let variance = fit.covariance[3 * (j / 3)] * fit.term_covariance[4 * (j % 3)];
-            assert!((beta_mean - beta).abs() < 5. * (variance / n).sqrt());
+        for (j, (target, budget)) in [
+            (2.268695278170776, 0.11984956704956413),
+            (0.4608813856911177, 0.028033503426726954),
+            (0.047313041009331105, 0.007427585934205085),
+            (7.6594336309800966, 0.6606008454957341),
+            (1.4371867019544597, 0.1545183392965017),
+            (0.034311913905480135, 0.04094023590505699),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let values: Vec<_> = fit.draws.iter().map(|p| p.coefficients[j]).collect();
+            assert!((mean(&values).unwrap().unwrap() - target).abs() < budget);
         }
-        // For step one, integrating over both coefficients and covariance
-        // gives a multivariate t with df = IW degrees minus k plus one.
-        let x = nalgebra::DVector::from_vec(vec![1., 7., 16.]);
-        let terms = DMatrix::from_row_slice(3, 3, &fit.term_covariance);
-        let inflation = 1. + x.dot(&(terms * &x));
-        let critical =
-            finstack_quant_core::math::special_functions::student_t_inv_cdf(0.9, 9.).unwrap();
-        for (j, equation) in fit.coefficients.chunks_exact(3).enumerate() {
-            let center = x.dot(&nalgebra::DVector::from_column_slice(equation));
-            let variance = inflation * fit.covariance[3 * j];
-            assert!((center - fit.forecasts[j].unwrap()).abs() < 5. * (variance / n).sqrt());
-            let half = critical * (variance * 7. / 9.).sqrt();
+        for (j, (center, budget, half)) in [
+            (6.2518736341578975, 0.19136464627763122, 2.112592086424204),
+            (18.268731167148996, 1.0547860141765526, 11.644431872684862),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            assert!((fit.forecasts[j].unwrap() - center).abs() < budget);
             let inside = fit
                 .draws
                 .iter()
                 .filter(|d| (d.forecasts[j] - center).abs() <= half)
                 .count();
-            assert!((inside as f64 / n - 0.8).abs() < 5. * (0.16 / n).sqrt());
+            assert!((1548..=1728).contains(&inside));
         }
+        // Separate routing check. Replay each saved path through the same
+        // public model's VAR projection kernel, without a second recurrence.
         for draw in &fit.draws {
-            for (j, b) in draw.coefficients.chunks_exact(3).enumerate() {
-                let next = b[0]
-                    + b[1] * draw.forecasts[0]
-                    + b[2] * draw.forecasts[1]
-                    + draw.innovations[2 + j];
-                close(&[draw.forecasts[2 + j]], &[next]);
-            }
+            let path = var::forecast_path(
+                &[7., 16.],
+                &draw.coefficients,
+                &spec.model,
+                2,
+                true,
+                &draw.innovations,
+            )
+            .unwrap();
+            assert_eq!(draw.forecasts, path);
         }
     }
 
@@ -649,7 +666,15 @@ mod tests {
         spec.model.intercept = false;
         let ols = crate::var(&spec.x, &spec.model).unwrap();
         let fit = bvar(&spec).unwrap();
-        close(&fit.coefficients, &ols.coefficients);
+        // No-intercept NumPy SVD on the six adjacent pairs.
+        let coefficients = [
+            1.1951715269423824,
+            0.01360600655411303,
+            5.0648359397685345,
+            -0.450740448832289,
+        ];
+        close(&ols.coefficients, &coefficients);
+        close(&fit.coefficients, &coefficients);
         let path = var::forecast_path(
             &spec.x[spec.x.len() - 2..],
             &fit.coefficients,
@@ -659,7 +684,14 @@ mod tests {
             &[],
         )
         .unwrap();
-        close(&path, &ols.forecasts);
+        let reference = [
+            8.583896793462486,
+            28.242004397063116,
+            10.643489934686109,
+            30.746215244936977,
+        ];
+        close(&ols.forecasts, &reference);
+        close(&path, &reference);
     }
 
     #[test]
@@ -768,7 +800,16 @@ mod tests {
         // One all-zero equation row contributes no coefficient information.
         let fit = bvar(&spec).unwrap();
         close(&fit.coefficients, &[0., 0., 0., 0., 0., 1., 0., 0.]);
-        close(&[fit.term_covariance[0] / fit.term_covariance[10]], &[4.]);
+        // No observed information, so the first grid value wins the
+        // evidence tie. The independent prior diagonal uses scales 2 and
+        // 5 at lag one, then twice those scales at lag two.
+        assert_eq!(fit.tightness, 0.2);
+        close(
+            &fit.term_covariance,
+            &[
+                0.01, 0., 0., 0., 0., 0.0016, 0., 0., 0., 0., 0.0025, 0., 0., 0., 0., 0.0004,
+            ],
+        );
         close(&fit.covariance, &[2., 0., 0., 12.5]);
         spec.scales = None;
         assert!(bvar(&spec).is_err());

@@ -46,7 +46,12 @@ fn vm_cashflows_follow_desk_direction_on_both_sides() {
             .expect("calls");
         assert_eq!(calls.len(), 1);
         assert_eq!(calls[0].call_type, expected);
-        assert!(calls[0].settlement_date > date);
+        assert_eq!(calls[0].amount, usd(1_000_000.0));
+        assert_eq!(calls[0].call_date, date);
+        assert_eq!(
+            calls[0].settlement_date,
+            time::macros::date!(2025 - 01 - 13)
+        );
     }
 }
 
@@ -150,7 +155,7 @@ fn heterogeneous_schedule_uses_trade_rates_before_one_ngr() {
         .calculate_netting_set_with_ngr(&trades, date)
         .expect("IM")
         .expect("nonempty");
-    assert_eq!(result.amount, usd((10_000.0 + 150_000.0) * 0.4));
+    assert_eq!(result.amount, usd(64_000.0)); // BCBS-IOSCO, 1% IR and 15% equity, NGR zero.
 }
 
 #[test]
@@ -173,6 +178,17 @@ fn simm_preserves_ir_direction_and_does_not_erase_unrelated_equities() {
         .expect("IM")
         .amount
         .amount();
+    // ISDA v2.6 D.1 and D.2. Both weights are 60 bp, intercurrency correlation 32%.
+    assert!(
+        (positive - 97488.46085563152).abs() < 1e-7,
+        "positive: {}",
+        positive
+    );
+    assert!(
+        (hedged - 69971.4227381436).abs() < 1e-7,
+        "hedged: {}",
+        hedged
+    );
     assert!(hedged < positive);
     assert!(
         calc.calculate_from_sensitivities(&same, Currency::EUR, date)
@@ -184,7 +200,13 @@ fn simm_preserves_ir_direction_and_does_not_erase_unrelated_equities() {
     let result = calc
         .calculate_from_sensitivities(&equity, Currency::USD, date)
         .expect("indicative IM");
-    assert!(result.amount.amount() > 0.0);
+    // G.1 residual equities at 50%, no cross-name offset.
+    assert!(
+        (result.amount.amount() - 7071067.811865475).abs() < 1e-7,
+        "result.amount.amount(): {}",
+        result.amount.amount()
+    );
+
     assert!(result.approximation);
 }
 
@@ -247,7 +269,7 @@ fn drc_respects_subordination_maturity_and_direction_of_offsets() {
     short.jtd_amount = -1e6;
     short.seniority = DrcSeniority::SeniorUnsecured;
     assert!(
-        drc_charge(&[long.clone(), short]).expect("DRC") > 0.0,
+        (drc_charge(&[long.clone(), short]).expect("DRC") - 34285.71428571429).abs() < 1e-8,
         "a senior short cannot fully offset a junior long"
     );
     let mut short_dated = long;
@@ -265,12 +287,13 @@ fn frtb_equity_small_cap_vega_and_curvature_match_basel() {
     );
     sens.add_equity_curvature("A", 1, 100.0, 0.0);
     sens.add_equity_curvature("B", 1, 100.0, 0.0);
-    for (scenario, rho) in [
-        (CorrelationScenario::Medium, 0.15_f64.powi(2)),
-        (CorrelationScenario::High, 1.25 * 0.15_f64.powi(2)),
+    // MAR21.5, squared 15% name correlation and the high scenario.
+    for (scenario, expected) in [
+        (CorrelationScenario::Medium, 143.0034964607509),
+        (CorrelationScenario::High, 143.39630399699988),
     ] {
         let actual = curvature_charge(FrtbRiskClass::Equity, &sens, scenario);
-        assert!((actual - (20_000.0 + 20_000.0 * rho).sqrt()).abs() < 1e-9);
+        assert!((actual - expected).abs() < 1e-9);
     }
 }
 
@@ -307,7 +330,7 @@ fn saccr_categories_mpor_and_unmargined_cap_match_prescribed_stages() {
     let credit = engine
         .calculate_ead(std::slice::from_ref(&trade), &config)
         .expect("credit");
-    let expected = 1e6 * 0.0054 * (1.0 - (-0.05_f64).exp()) / 0.05;
+    let expected = 5267.222153922887; // CRE52.54, BBB credit 54 bp at one year
     assert!((credit.add_on_aggregate - expected).abs() < 1e-8);
     let mut margined =
         SaCcrNettingSetConfig::margined(config.netting_set_id, 0.0, 1e6, 0.0, 0.0, 10, as_of);
@@ -325,7 +348,7 @@ fn frtb_basis_and_equity_repo_keep_distinct_risk_factors() {
     sens.add_csr_nonsec_delta("BANK", 3, "5Y", "bond", 100.0);
     sens.add_csr_nonsec_delta("BANK", 3, "5Y", "cds", -100.0);
     let charge = delta_charge(FrtbRiskClass::CsrNonSec, &sens, CorrelationScenario::Medium);
-    assert!((charge - (2.0_f64 * 500.0_f64.powi(2) * (1.0 - 0.999)).sqrt()).abs() < 1e-8);
+    assert!((charge - 22.360679774997898).abs() < 1e-8); // MAR21.54, 99.9% bond/CDS basis
     sens.add_equity_repo_delta("BANK", 1, 100.0);
     let repo = delta_charge(FrtbRiskClass::Equity, &sens, CorrelationScenario::Medium);
     assert!((repo - 55.0).abs() < 1e-8);
@@ -349,44 +372,36 @@ fn schedule_rejects_invalid_maturity_at_every_entry_point() {
     }
 }
 
-fn component_charge(
+fn frtb_result(
     class: FrtbRiskClass,
     sens: &FrtbSensitivities,
     scenario: CorrelationScenario,
-    component: &str,
-) -> f64 {
-    let result =
-        finstack_quant_margin::regulatory::frtb::FrtbSbaEngine::new(vec![scenario], vec![class])
-            .expect("selection")
-            .calculate(sens)
-            .expect("validated sensitivity fixture");
-    let charges = match component {
-        "delta" => result.delta_by_risk_class,
-        "vega" => result.vega_by_risk_class,
-        _ => result.curvature_by_risk_class,
-    };
-    charges.get(&class).copied().unwrap_or(0.0)
+) -> finstack_quant_margin::regulatory::frtb::FrtbSbaResult {
+    finstack_quant_margin::regulatory::frtb::FrtbSbaEngine::new(vec![scenario], vec![class])
+        .expect("selection")
+        .calculate(sens)
+        .expect("validated sensitivity fixture")
 }
 fn delta_charge(
     class: FrtbRiskClass,
     sens: &FrtbSensitivities,
     scenario: CorrelationScenario,
 ) -> f64 {
-    component_charge(class, sens, scenario, "delta")
+    frtb_result(class, sens, scenario).delta_by_risk_class[&class]
 }
 fn vega_charge(
     class: FrtbRiskClass,
     sens: &FrtbSensitivities,
     scenario: CorrelationScenario,
 ) -> f64 {
-    component_charge(class, sens, scenario, "vega")
+    frtb_result(class, sens, scenario).vega_by_risk_class[&class]
 }
 fn curvature_charge(
     class: FrtbRiskClass,
     sens: &FrtbSensitivities,
     scenario: CorrelationScenario,
 ) -> f64 {
-    component_charge(class, sens, scenario, "curvature")
+    frtb_result(class, sens, scenario).curvature_by_risk_class[&class]
 }
 fn drc_charge(positions: &[DrcPosition]) -> finstack_quant_core::Result<f64> {
     let mut sens = FrtbSensitivities::new(Currency::USD);
@@ -416,6 +431,8 @@ fn vm_margin_calls_land_on_csa_business_days() {
             usd(0.0),
         )
         .expect("calls");
+    assert_eq!(calls[0].amount, usd(1_000_000.0));
+    assert_eq!(calls[1].amount, usd(2_000_000.0));
     let dates: Vec<_> = calls
         .iter()
         .map(|call| (call.call_date, call.settlement_date))

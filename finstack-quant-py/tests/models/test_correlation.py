@@ -110,15 +110,15 @@ class TestCorrelatedBernoulli:
     def test_joint_probabilities_sum_to_one(self) -> None:
         """The joint probabilities sum to one and recover both marginals."""
         cb = CorrelatedBernoulli(0.3, 0.5, 0.2)
-        p11, p10, p01, p00 = cb.joint_probabilities()
-        assert p11 + p10 + p01 + p00 == pytest.approx(1.0, abs=1e-10)
-        assert p11 + p10 == pytest.approx(0.3, abs=1e-8)
-        assert p11 + p01 == pytest.approx(0.5, abs=1e-8)
+        # Pearson Bernoulli joint law, ordered 11, 10, 01, 00.
+        assert cb.joint_probabilities() == pytest.approx(
+            (0.1958257569495584, 0.1041742430504416, 0.3041742430504416, 0.39582575694955835), abs=1e-12
+        )
 
     def test_zero_correlation(self) -> None:
         """At zero correlation, p11 = p1 * p2."""
         cb = CorrelatedBernoulli(0.4, 0.6, 0.0)
-        assert cb.joint_p11 == pytest.approx(0.4 * 0.6, abs=1e-8)
+        assert cb.joint_p11 == pytest.approx(0.24, abs=1e-8)
 
     def test_property_accessors(self) -> None:
         """Getters return stored marginals and correlation."""
@@ -132,12 +132,15 @@ class TestCorrelatedBernoulli:
         assert CorrelatedBernoulli(0.2, 0.6, low).joint_p11 == 0.0
         assert CorrelatedBernoulli(0.2, 0.6, high).joint_p11 == 0.2
 
-    @pytest.mark.parametrize("p", [2.0**-35, 2.0**-40])
-    def test_rare_default_dependence(self, p: float) -> None:
+    @pytest.mark.parametrize(
+        ("p", "independent_joint"),
+        [(2.9103830456733704e-11, 8.470329472543003e-22), (9.094947017729282e-13, 8.271806125530277e-25)],
+    )
+    def test_rare_default_dependence(self, p: float, independent_joint: float) -> None:
         pair = CorrelatedBernoulli(p, p, 1.0)
         assert pair.joint_p11 == p
         assert pair.conditional_p2_given_x1() == 1.0
-        assert CorrelatedBernoulli(p, p, 0.0).joint_p11 == p * p
+        assert CorrelatedBernoulli(p, p, 0.0).joint_p11 == independent_joint
         with pytest.raises(ValueError, match="infeasible"):
             CorrelatedBernoulli(p, p, -1.0)
 
@@ -145,7 +148,7 @@ class TestCorrelatedBernoulli:
         """Conditional P(X2=1|X1=1) = p11 / p1 when p1 > 0."""
         cb = CorrelatedBernoulli(0.5, 0.5, 0.5)
         p_cond = cb.conditional_p2_given_x1()
-        assert 0.0 <= p_cond <= 1.0
+        assert p_cond == pytest.approx(0.75, abs=1e-12)
 
     @pytest.mark.parametrize("invalid", [float("nan"), float("inf"), -float("inf")])
     def test_non_finite_inputs_raise_value_error(self, invalid: float) -> None:
@@ -172,8 +175,10 @@ class TestJointProbabilities:
 
     def test_sum_to_one(self) -> None:
         """Four-tuple sums to 1.0."""
-        p11, p10, p01, p00 = CorrelatedBernoulli(0.3, 0.4, 0.1).joint_probabilities()
-        assert p11 + p10 + p01 + p00 == pytest.approx(1.0, abs=1e-10)
+        probabilities = CorrelatedBernoulli(0.3, 0.4, 0.1).joint_probabilities()
+        assert probabilities == pytest.approx(
+            (0.14244994432064365, 0.15755005567935634, 0.2575500556793564, 0.44244994432064355), abs=1e-12
+        )
 
 
 class TestValidateCorrelationMatrix:
@@ -233,14 +238,7 @@ class TestCholeskyDecompose:
         """Factor matrix for [[1, 0.5], [0.5, 1]] satisfies A A^T = R."""
         lower = cholesky_correlation([1.0, 0.5, 0.5, 1.0], 2, 0.0)
         assert len(lower) == 4
-        a00, a01, a10, a11 = lower
-        # AA^T should recover the original correlation matrix
-        r00 = a00 * a00 + a01 * a01
-        r01 = a00 * a10 + a01 * a11
-        r11 = a10 * a10 + a11 * a11
-        assert r00 == pytest.approx(1.0, abs=1e-8)
-        assert r01 == pytest.approx(0.5, abs=1e-8)
-        assert r11 == pytest.approx(1.0, abs=1e-8)
+        assert lower == pytest.approx([1.0, 0.0, 0.5, 0.8660254037844386], abs=1e-8)
 
 
 def test_copula_spec_student_t_keyword_repr_and_pickle() -> None:

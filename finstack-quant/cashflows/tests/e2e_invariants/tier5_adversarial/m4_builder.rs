@@ -15,7 +15,7 @@ use finstack_quant_cashflows::builder::{
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{
-    BusinessDayConvention, DayCount, DayCountContext, StubKind, Tenor,
+    BusinessDayConvention, Date, DayCount, DayCountContext, StubKind, Tenor,
 };
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::{
@@ -30,7 +30,8 @@ use rust_decimal_macros::dec;
 use time::Month;
 
 use super::super::support::{
-    annual_30360, assert_validation_err_contains, d, money_dec, quarterly_act360, usd_dec, usd_i,
+    aggregate_usd, annual_30360, assert_validation_err_contains, d, money_dec, quarterly_act360,
+    usd_dec, usd_i,
 };
 
 fn custom_float_spec(
@@ -285,26 +286,9 @@ fn tier5_m4_gap1_multi_curve_fee_overflow_long_fixing_ids_calendar_eviction_and_
                 .is_some_and(|a| a.get_start() >= y3)
         })
         .expect("Y4 Q1");
-    let fwd_c_curve = market_full.get_forward("FWD-C").expect("FWD-C in market");
-    let fwd_a_curve = market_full.get_forward("FWD-A").expect("FWD-A in market");
-    let y3_acc = y3_c.get_accrual().as_ref().expect("Y3 Q1 accrual");
-    let y4_acc = y4_c.get_accrual().as_ref().expect("Y4 Q1 accrual");
-    let expected_y3_rate = fwd_c_curve
-        .rate_between_dates(
-            y3_acc.get_start(),
-            y3_acc.get_end(),
-            y3_acc.year_fraction().expect("y3 yf"),
-        )
-        .expect("FWD-C rate")
-        + 0.0100;
-    let expected_y4_rate = fwd_a_curve
-        .rate_between_dates(
-            y4_acc.get_start(),
-            y4_acc.get_end(),
-            y4_acc.year_fraction().expect("y4 yf"),
-        )
-        .expect("FWD-A rate")
-        + 0.0125;
+    // Quarterly ACT/360 simple forwards from the quoted flat continuous rates.
+    let expected_y3_rate = 0.07045225846287592;
+    let expected_y4_rate = 0.042614038080667944;
     assert!(
         (y3_c.get_rate().expect("y3 rate") - expected_y3_rate).abs() < 1e-12,
         "Y3 Q1 rate mismatch: got {:?}, expected {expected_y3_rate}",
@@ -316,19 +300,331 @@ fn tier5_m4_gap1_multi_curve_fee_overflow_long_fixing_ids_calendar_eviction_and_
         y4_c.get_rate()
     );
 
-    // Verify all 6 fee legs emitted, their total equals the sum of individual fee builds,
-    // AND independently verify analytical ActActIsma + LongFront + Drawn/Undrawn fee amounts.
-    let fee_flows: Vec<_> = sched
+    // Each contractual rate uniquely identifies one of the six legs.
+    // The March draw splits weighted legs. Point-in-time legs retain the opening exposure.
+    let legs = [
+        (
+            0.002,
+            &[
+                (d(2025, Month::January, 15), d(2025, Month::March, 1), 250.0),
+                (d(2025, Month::March, 1), d(2025, Month::April, 15), 312.5),
+                (
+                    d(2025, Month::April, 15),
+                    d(2025, Month::July, 15),
+                    631.9444444444445,
+                ),
+                (
+                    d(2025, Month::July, 15),
+                    d(2025, Month::October, 15),
+                    638.8888888888889,
+                ),
+                (
+                    d(2025, Month::October, 15),
+                    d(2026, Month::January, 15),
+                    638.8888888888889,
+                ),
+                (
+                    d(2026, Month::January, 15),
+                    d(2026, Month::April, 15),
+                    625.0,
+                ),
+                (
+                    d(2026, Month::April, 15),
+                    d(2026, Month::July, 15),
+                    631.9444444444445,
+                ),
+                (
+                    d(2026, Month::July, 15),
+                    d(2026, Month::October, 15),
+                    638.8888888888889,
+                ),
+                (
+                    d(2026, Month::October, 15),
+                    d(2027, Month::January, 15),
+                    638.8888888888889,
+                ),
+                (
+                    d(2027, Month::January, 15),
+                    d(2027, Month::April, 15),
+                    625.0,
+                ),
+                (
+                    d(2027, Month::April, 15),
+                    d(2027, Month::July, 15),
+                    631.9444444444445,
+                ),
+                (
+                    d(2027, Month::July, 15),
+                    d(2027, Month::October, 15),
+                    638.8888888888889,
+                ),
+                (
+                    d(2027, Month::October, 15),
+                    d(2028, Month::January, 15),
+                    638.8888888888889,
+                ),
+                (
+                    d(2028, Month::January, 15),
+                    d(2028, Month::April, 15),
+                    631.9444444444445,
+                ),
+                (
+                    d(2028, Month::April, 15),
+                    d(2028, Month::July, 15),
+                    631.9444444444445,
+                ),
+                (
+                    d(2028, Month::July, 15),
+                    d(2028, Month::October, 15),
+                    638.8888888888889,
+                ),
+                (
+                    d(2028, Month::October, 15),
+                    d(2029, Month::January, 15),
+                    638.8888888888889,
+                ),
+            ][..],
+        ),
+        (
+            0.0015,
+            &[
+                (
+                    d(2025, Month::January, 15),
+                    d(2025, Month::April, 15),
+                    369.86301369863014,
+                ),
+                (
+                    d(2025, Month::April, 15),
+                    d(2025, Month::July, 15),
+                    280.47945205479454,
+                ),
+                (
+                    d(2025, Month::July, 15),
+                    d(2025, Month::October, 15),
+                    283.56164383561645,
+                ),
+                (
+                    d(2025, Month::October, 15),
+                    d(2026, Month::January, 15),
+                    283.56164383561645,
+                ),
+                (
+                    d(2026, Month::January, 15),
+                    d(2026, Month::April, 15),
+                    277.3972602739726,
+                ),
+                (
+                    d(2026, Month::April, 15),
+                    d(2026, Month::July, 15),
+                    280.47945205479454,
+                ),
+                (
+                    d(2026, Month::July, 15),
+                    d(2026, Month::October, 15),
+                    283.56164383561645,
+                ),
+                (
+                    d(2026, Month::October, 15),
+                    d(2027, Month::January, 15),
+                    283.56164383561645,
+                ),
+                (
+                    d(2027, Month::January, 15),
+                    d(2027, Month::April, 15),
+                    277.3972602739726,
+                ),
+                (
+                    d(2027, Month::April, 15),
+                    d(2027, Month::July, 15),
+                    280.47945205479454,
+                ),
+                (
+                    d(2027, Month::July, 15),
+                    d(2027, Month::October, 15),
+                    283.56164383561645,
+                ),
+                (
+                    d(2027, Month::October, 15),
+                    d(2028, Month::January, 15),
+                    283.56164383561645,
+                ),
+                (
+                    d(2028, Month::January, 15),
+                    d(2028, Month::April, 15),
+                    280.47945205479454,
+                ),
+                (
+                    d(2028, Month::April, 15),
+                    d(2028, Month::July, 15),
+                    280.47945205479454,
+                ),
+                (
+                    d(2028, Month::July, 15),
+                    d(2028, Month::October, 15),
+                    283.56164383561645,
+                ),
+                (
+                    d(2028, Month::October, 15),
+                    d(2029, Month::January, 15),
+                    283.56164383561645,
+                ),
+            ][..],
+        ),
+        (
+            0.001,
+            &[
+                (
+                    d(2025, Month::January, 15),
+                    d(2025, Month::March, 1),
+                    124.30939226519337,
+                ),
+                (
+                    d(2025, Month::March, 1),
+                    d(2025, Month::July, 15),
+                    469.6132596685083,
+                ),
+                (d(2025, Month::July, 15), d(2026, Month::January, 15), 625.0),
+                (d(2026, Month::January, 15), d(2026, Month::July, 15), 625.0),
+                (d(2026, Month::July, 15), d(2027, Month::January, 15), 625.0),
+                (d(2027, Month::January, 15), d(2027, Month::July, 15), 625.0),
+                (d(2027, Month::July, 15), d(2028, Month::January, 15), 625.0),
+                (d(2028, Month::January, 15), d(2028, Month::July, 15), 625.0),
+                (d(2028, Month::July, 15), d(2029, Month::January, 15), 625.0),
+            ][..],
+        ),
+        (
+            0.0025,
+            &[
+                (
+                    d(2025, Month::January, 15),
+                    d(2025, Month::March, 1),
+                    319.44444444444446,
+                ),
+                (
+                    d(2025, Month::March, 1),
+                    d(2026, Month::January, 15),
+                    1635.4166666666667,
+                ),
+                (
+                    d(2026, Month::January, 15),
+                    d(2027, Month::January, 15),
+                    1875.0,
+                ),
+                (
+                    d(2027, Month::January, 15),
+                    d(2028, Month::January, 15),
+                    1875.0,
+                ),
+                (
+                    d(2028, Month::January, 15),
+                    d(2029, Month::January, 15),
+                    1875.0,
+                ),
+            ][..],
+        ),
+        (
+            0.003,
+            &[
+                (
+                    d(2025, Month::January, 15),
+                    d(2025, Month::July, 15),
+                    1508.3333333333333,
+                ),
+                (
+                    d(2025, Month::July, 15),
+                    d(2026, Month::January, 15),
+                    1916.6666666666667,
+                ),
+                (
+                    d(2026, Month::January, 15),
+                    d(2026, Month::July, 15),
+                    1885.4166666666667,
+                ),
+                (
+                    d(2026, Month::July, 15),
+                    d(2027, Month::January, 15),
+                    1916.6666666666667,
+                ),
+                (
+                    d(2027, Month::January, 15),
+                    d(2027, Month::July, 15),
+                    1885.4166666666667,
+                ),
+                (
+                    d(2027, Month::July, 15),
+                    d(2028, Month::January, 15),
+                    1916.6666666666667,
+                ),
+                (
+                    d(2028, Month::January, 15),
+                    d(2028, Month::July, 15),
+                    1895.8333333333333,
+                ),
+                (
+                    d(2028, Month::July, 15),
+                    d(2029, Month::January, 15),
+                    1916.6666666666667,
+                ),
+            ][..],
+        ),
+        (
+            0.0012,
+            &[
+                (d(2025, Month::January, 15), d(2025, Month::March, 1), 150.0),
+                (d(2025, Month::March, 1), d(2025, Month::April, 15), 187.5),
+                (d(2025, Month::April, 15), d(2025, Month::July, 15), 375.0),
+                (d(2025, Month::July, 15), d(2025, Month::October, 15), 375.0),
+                (
+                    d(2025, Month::October, 15),
+                    d(2026, Month::January, 15),
+                    375.0,
+                ),
+                (
+                    d(2026, Month::January, 15),
+                    d(2026, Month::April, 15),
+                    375.0,
+                ),
+                (d(2026, Month::April, 15), d(2026, Month::July, 15), 375.0),
+                (d(2026, Month::July, 15), d(2026, Month::October, 15), 375.0),
+                (
+                    d(2026, Month::October, 15),
+                    d(2027, Month::January, 15),
+                    375.0,
+                ),
+                (
+                    d(2027, Month::January, 15),
+                    d(2027, Month::April, 15),
+                    375.0,
+                ),
+                (d(2027, Month::April, 15), d(2027, Month::July, 15), 375.0),
+                (d(2027, Month::July, 15), d(2027, Month::October, 15), 375.0),
+                (
+                    d(2027, Month::October, 15),
+                    d(2028, Month::January, 15),
+                    375.0,
+                ),
+                (
+                    d(2028, Month::January, 15),
+                    d(2028, Month::April, 15),
+                    375.0,
+                ),
+                (d(2028, Month::April, 15), d(2028, Month::July, 15), 375.0),
+                (d(2028, Month::July, 15), d(2028, Month::October, 15), 375.0),
+                (
+                    d(2028, Month::October, 15),
+                    d(2029, Month::January, 15),
+                    375.0,
+                ),
+            ][..],
+        ),
+    ];
+    let fees = sched
         .get_flows()
         .iter()
         .filter(|f| f.get_kind() == CFKind::Fee)
-        .collect();
-    let fee_total: Decimal = fee_flows
-        .iter()
-        .map(|f| f.get_amount().amount_decimal())
-        .sum();
-    let mut expected_fee_total = Decimal::ZERO;
-    for fs in &fee_specs {
+        .collect::<Vec<_>>();
+    assert_eq!(fees.len(), 72);
+    for (spec, (rate, ledger)) in fee_specs.iter().zip(legs) {
         let mut single_b = CashFlowSchedule::builder();
         let _ = single_b
             .principal(usd_i(1_000_000), y0, y4)
@@ -338,71 +634,30 @@ fn tier5_m4_gap1_multi_curve_fee_overflow_long_fixing_ids_calendar_eviction_and_
                 usd_i(250_000),
                 CFKind::Notional,
             ))
-            .fee(fs.clone());
-        let s = single_b.build(None).expect("single fee build");
-        expected_fee_total += s
-            .get_flows()
-            .iter()
-            .filter(|f| f.get_kind() == CFKind::Fee)
-            .map(|f| f.get_amount().amount_decimal())
-            .sum::<Decimal>();
+            .fee(spec.clone());
+        let single = single_b.build(None).expect("single fee build");
+        for schedule in [&single, &sched] {
+            let emitted = schedule
+                .get_flows()
+                .iter()
+                .filter(|f| {
+                    f.get_kind() == CFKind::Fee
+                        && (f.get_rate().expect("fee rate") - rate).abs() < 1e-15
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(emitted.len(), ledger.len(), "fee rate {rate}");
+            for (f, &(start, end, amount)) in emitted.iter().zip(ledger) {
+                let accrual = f.get_accrual().as_ref().expect("fee interval");
+                assert_eq!((accrual.get_start(), accrual.get_end()), (start, end));
+                assert!(
+                    (f.get_amount().amount() - amount).abs() < 1e-12,
+                    "fee rate {rate} at {start} {:?} vs {amount}",
+                    f.get_amount()
+                );
+            }
+        }
     }
-    assert_eq!(
-        fee_total, expected_fee_total,
-        "6-fee overflow total must match sum of individual fee builds exactly"
-    );
 
-    // Independent analytical verification for ActActIsma + LongFront semi-annual (10 bp, Leg 2)
-    // and quarterly (12 bp, Leg 5) fees across the 2025-03-01 draw boundary:
-    let leg2_flows: Vec<_> = fee_flows
-        .iter()
-        .filter(|f| {
-            f.get_accrual()
-                .as_ref()
-                .is_some_and(|a| a.get_day_count() == DayCount::ActActIsma)
-                && f.get_amount().amount_decimal() != dec!(150)
-                && f.get_amount().amount_decimal() != dec!(187.5)
-                && f.get_amount().amount_decimal() != dec!(375)
-        })
-        .collect();
-    // Leg 2 has 9 flows (S1 split across 2025-03-01 on 181-day S1 + 7 regular 625.00 periods).
-    assert_eq!(
-        leg2_flows.len(),
-        9,
-        "ActActIsma semi-annual leg must emit 9 flows"
-    );
-    let leg2_sum: Decimal = leg2_flows
-        .iter()
-        .map(|f| f.get_amount().amount_decimal())
-        .sum();
-    // S1 = [2025-01-15, 2025-07-15) = 181 days; [Jan 15..Mar 1) = 45 days; [Mar 1..Jul 15) = 136 days.
-    let analytical_leg2 = dec!(1_000_000) * dec!(0.0010) * dec!(0.5) * dec!(45) / dec!(181)
-        + dec!(1_250_000) * dec!(0.0010) * dec!(0.5) * dec!(136) / dec!(181)
-        + dec!(7) * dec!(1_250_000) * dec!(0.0010) * dec!(0.5);
-    assert!(
-        (leg2_sum - analytical_leg2).abs() <= dec!(0.000000000001),
-        "ActActIsma semi-annual analytical mismatch: got {leg2_sum}, expected {analytical_leg2}"
-    );
-
-    // Every single ActActIsma quarterly flow (Leg 5, 12 bp) is identifiable by Q1 2025 split = 150 + 187.50
-    // and regular quarterly flows = 375:
-    let isma_all_sum: Decimal = fee_flows
-        .iter()
-        .filter(|f| {
-            f.get_accrual()
-                .as_ref()
-                .is_some_and(|a| a.get_day_count() == DayCount::ActActIsma)
-        })
-        .map(|f| f.get_amount().amount_decimal())
-        .sum();
-    let analytical_leg5 = dec!(150) + dec!(187.5) + dec!(15) * dec!(375);
-    assert!(
-        (isma_all_sum - analytical_leg2 - analytical_leg5).abs() <= dec!(0.000000000001),
-        "ActActIsma total (Leg 2 + Leg 5) analytical mismatch: got {isma_all_sum}, expected {}",
-        analytical_leg2 + analytical_leg5
-    );
-
-    // 2. `FeeBase::Undrawn` commitment currency mismatch MUST still fail when `bp == 0`!
     let mut bad_fee_b = CashFlowSchedule::builder();
     let _ = bad_fee_b
         .principal(usd_i(1_000), y0, y1)
@@ -433,16 +688,76 @@ fn tier5_m4_gap2_mixed_float_fixed_overnight_stepup_level_payment_and_neg_amort(
     let y1 = d(2026, Month::January, 15);
     let y2 = d(2027, Month::January, 15);
 
+    // Check posted principal deltas independently of reported interest, including
+    // separate split-coupon and negative-amortization postings on the same day.
+    let verify_pik = |schedule: &CashFlowSchedule, ledger: &[(Date, f64)]| {
+        let posted = schedule
+            .get_flows()
+            .iter()
+            .filter(|f| f.get_kind() == CFKind::Pik)
+            .collect::<Vec<_>>();
+        assert_eq!(posted.len(), ledger.len(), "PIK rows {posted:?}");
+        for &(day, amount) in ledger {
+            let matches = posted
+                .iter()
+                .filter(|row| {
+                    row.get_date() == day
+                        && (row
+                            .get_principal_delta()
+                            .expect("PIK principal delta")
+                            .amount()
+                            - amount)
+                            .abs()
+                            < 1e-6
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(matches.len(), 1, "PIK {day} {amount} vs {posted:?}");
+            let row = matches[0];
+            assert_eq!(row.get_date(), day);
+            assert_eq!(row.get_balance_date(), Some(day));
+            assert_eq!(row.get_amount(), usd_i(0));
+            let delta = row.get_principal_delta().expect("PIK principal delta");
+            assert!(
+                (delta.amount() - amount).abs() < 1e-6,
+                "PIK at {day} {delta:?} vs {amount}"
+            );
+        }
+    };
+    let verify_cash = |schedule: &CashFlowSchedule, ledger: &[(Date, f64, f64)]| {
+        for &(day, interest, amort) in ledger {
+            let coupons = aggregate_usd(
+                schedule
+                    .coupons()
+                    .filter(|c| c.get_date() == day)
+                    .map(|c| (day, c.get_amount())),
+            );
+            let principal = aggregate_usd(
+                schedule
+                    .get_flows()
+                    .iter()
+                    .filter(|f| f.get_date() == day && f.get_kind() == CFKind::Amortization)
+                    .map(|c| (day, c.get_amount())),
+            );
+            assert!(
+                (usd_dec(coupons).amount() - interest).abs() < 1e-6,
+                "cash at {day} {coupons} vs {interest}"
+            );
+            assert!(
+                (usd_dec(principal).amount() - amort).abs() < 1e-6,
+                "principal at {day} {principal} vs {amort}"
+            );
+        }
+    };
     let steep_term = ForwardCurve::builder("USD-STEEP-3M")
         .base_date(y0)
         .day_count(DayCount::Act360)
         .knots([
             (0.0, 1.0),
-            (0.5, (-0.01_f64).exp()),
-            (1.0, (-0.025_f64).exp()),
-            (1.5, (-0.20_f64).exp()),
-            (2.0, (-0.38_f64).exp()),
-            (2.5, (-0.56_f64).exp()),
+            (0.5, 0.9900498337491681),
+            (1.0, 0.9753099120283326),
+            (1.5, 0.8187307530779818),
+            (2.0, 0.6838614092123558),
+            (2.5, 0.5712090638488149),
         ])
         .interp(InterpStyle::LogLinear)
         .extrapolation(ExtrapolationPolicy::Error)
@@ -453,11 +768,11 @@ fn tier5_m4_gap2_mixed_float_fixed_overnight_stepup_level_payment_and_neg_amort(
         .day_count(DayCount::Act360)
         .knots([
             (0.0, 1.0),
-            (0.5, (-0.01_f64).exp()),
-            (1.0, (-0.025_f64).exp()),
-            (1.5, (-0.20_f64).exp()),
-            (2.0, (-0.38_f64).exp()),
-            (2.5, (-0.56_f64).exp()),
+            (0.5, 0.9900498337491681),
+            (1.0, 0.9753099120283326),
+            (1.5, 0.8187307530779818),
+            (2.0, 0.6838614092123558),
+            (2.5, 0.5712090638488149),
         ])
         .interp(InterpStyle::LogLinear)
         .extrapolation(ExtrapolationPolicy::Error)
@@ -543,99 +858,125 @@ fn tier5_m4_gap2_mixed_float_fixed_overnight_stepup_level_payment_and_neg_amort(
             usd_i(0),
             "{policy:?} must redeem remaining balloon to 0 at maturity"
         );
-        if policy == LevelPaymentResetPolicy::ReamortizeOnReset {
-            // Verify analytical LevelPayment PMT on Y2 (4 quarterly Act/360 periods at 35% fixed).
-            let y2_dates = [
-                d(2026, Month::April, 15),
-                d(2026, Month::July, 15),
-                d(2026, Month::October, 15),
-                y2,
-            ];
-            let bal_y1 = sched.outstanding_at_dates(&[y1]).expect("bal y1")[0]
-                .amount_decimal()
-                .to_string()
-                .parse::<f64>()
-                .expect("bal_y1 f64");
-            let y2_yfs = [90.0 / 360.0, 91.0 / 360.0, 92.0 / 360.0, 92.0 / 360.0];
-            let mut d_k = 1.0_f64;
-            let mut sum_d = 0.0_f64;
-            for yf in y2_yfs {
-                d_k /= 1.0 + 0.35 * yf;
-                sum_d += d_k;
-            }
-            let expected_y2_pmt = (bal_y1 - 85_000.0 * d_k) / sum_d;
-            for pd in &y2_dates[..3] {
-                let cash_c: Decimal = sched
-                    .get_flows()
-                    .iter()
-                    .filter(|f| f.get_date() == *pd && f.get_kind() == CFKind::Fixed)
-                    .map(|f| f.get_amount().amount_decimal())
-                    .sum();
-                let amort: Decimal = sched
-                    .get_flows()
-                    .iter()
-                    .filter(|f| f.get_date() == *pd && f.get_kind() == CFKind::Amortization)
-                    .map(|f| f.get_amount().amount_decimal())
-                    .sum();
-                let total_pmt = (cash_c + amort)
-                    .to_string()
-                    .parse::<f64>()
-                    .expect("pmt f64");
-                assert!(
-                    (total_pmt - expected_y2_pmt).abs() < 1e-6,
-                    "ReamortizeOnReset Y2 {pd} PMT mismatch: got {total_pmt}, expected {expected_y2_pmt}"
+        match policy {
+            LevelPaymentResetPolicy::ReamortizeOnReset => {
+                verify_cash(
+                    &sched,
+                    &[
+                        (
+                            d(2025, Month::April, 15),
+                            688.877294534117,
+                            4351.452686860802,
+                        ),
+                        (
+                            d(2025, Month::July, 15),
+                            735.5437598189824,
+                            4298.506668317983,
+                        ),
+                        (
+                            d(2025, Month::October, 15),
+                            999.2450853980208,
+                            4289.227765390893,
+                        ),
+                        (
+                            d(2026, Month::January, 15),
+                            1441.3089093066835,
+                            4285.978485744936,
+                        ),
+                        (
+                            d(2026, Month::April, 15),
+                            8992.798009447471,
+                            4008.3324542899913,
+                        ),
+                        (
+                            d(2026, Month::July, 15),
+                            8738.091907693732,
+                            4263.038556043732,
+                        ),
+                        (
+                            d(2026, Month::October, 15),
+                            8452.809780399788,
+                            4548.320683337675,
+                        ),
+                        (
+                            d(2027, Month::January, 15),
+                            8045.987763723473,
+                            4955.142700013989,
+                        ),
+                    ],
                 );
+                verify_pik(&sched, &[]);
             }
-        }
-        if policy == LevelPaymentResetPolicy::FixedPaymentNegativeAmort {
-            let pik_flows: Vec<_> = sched
-                .get_flows()
-                .iter()
-                .filter(|f| f.get_kind() == CFKind::Pik && f.get_date() > y1)
-                .collect();
-            assert!(
-                !pik_flows.is_empty(),
-                "Y2 35% fixed leg under FixedPaymentNegativeAmort must capitalize PIK shortfall"
-            );
-            // Verify Y2 cash + PIK == 35% period interest and non-zero PIK shortfall.
-            for (prev_pd, pd, yf_num) in [
-                (y1, d(2026, Month::April, 15), 90_u32),
-                (d(2026, Month::April, 15), d(2026, Month::July, 15), 91_u32),
-                (
-                    d(2026, Month::July, 15),
-                    d(2026, Month::October, 15),
-                    92_u32,
-                ),
-                (d(2026, Month::October, 15), y2, 92_u32),
-            ] {
-                let open_bal =
-                    sched.outstanding_at_dates(&[prev_pd]).expect("open bal")[0].amount_decimal();
-                let cash_c: Decimal = sched
-                    .get_flows()
-                    .iter()
-                    .filter(|f| f.get_date() == pd && f.get_kind() == CFKind::Fixed)
-                    .map(|f| f.get_amount().amount_decimal())
-                    .sum();
-                let pik_c: Decimal = sched
-                    .get_flows()
-                    .iter()
-                    .filter(|f| f.get_date() == pd && f.get_kind() == CFKind::Pik)
-                    .map(|f| {
-                        f.get_principal_delta()
-                            .map_or(Decimal::ZERO, |m| m.amount_decimal())
-                    })
-                    .sum();
-                let expected_interest = open_bal * dec!(0.35) * Decimal::from(yf_num) / dec!(360);
-                assert!(
-                    (cash_c + pik_c - expected_interest).abs() <= dec!(0.000001),
-                    "Y2 {pd} cash+PIK conservation mismatch: {} + {} vs {}",
-                    cash_c,
-                    pik_c,
-                    expected_interest
+            LevelPaymentResetPolicy::FixedPaymentCapZero => {
+                verify_cash(
+                    &sched,
+                    &[
+                        (
+                            d(2025, Month::April, 15),
+                            688.877294534117,
+                            4351.452686860802,
+                        ),
+                        (
+                            d(2025, Month::July, 15),
+                            735.5437598189824,
+                            4304.786221575936,
+                        ),
+                        (
+                            d(2025, Month::October, 15),
+                            999.1887332611453,
+                            4041.1412481337734,
+                        ),
+                        (
+                            d(2026, Month::January, 15),
+                            1444.5642416936782,
+                            3595.7657397012404,
+                        ),
+                        (d(2026, Month::April, 15), 9074.349734076222, 0.0),
+                        (d(2026, Month::July, 15), 9175.175842232624, 0.0),
+                        (d(2026, Month::October, 15), 9276.001950389027, 0.0),
+                        (d(2027, Month::January, 15), 9276.001950389027, 0.0),
+                    ],
                 );
-                assert!(
-                    pik_c > Decimal::ZERO,
-                    "Y2 {pd} 35% fixed rate must emit PIK shortfall"
+                verify_pik(&sched, &[]);
+            }
+            LevelPaymentResetPolicy::FixedPaymentNegativeAmort => {
+                verify_cash(
+                    &sched,
+                    &[
+                        (
+                            d(2025, Month::April, 15),
+                            688.877294534117,
+                            4351.452686860802,
+                        ),
+                        (
+                            d(2025, Month::July, 15),
+                            735.5437598189824,
+                            4304.786221575936,
+                        ),
+                        (
+                            d(2025, Month::October, 15),
+                            999.1887332611453,
+                            4041.1412481337734,
+                        ),
+                        (
+                            d(2026, Month::January, 15),
+                            1444.5642416936782,
+                            3595.7657397012404,
+                        ),
+                        (d(2026, Month::April, 15), 5040.329981394919, 0.0),
+                        (d(2026, Month::July, 15), 5040.329981394919, 0.0),
+                        (d(2026, Month::October, 15), 5040.329981394919, 0.0),
+                        (d(2027, Month::January, 15), 5040.329981394919, 0.0),
+                    ],
+                );
+                verify_pik(
+                    &sched,
+                    &[
+                        (d(2026, Month::April, 15), 4034.019752681303),
+                        (d(2026, Month::July, 15), 4491.74455284576),
+                        (d(2026, Month::October, 15), 4998.254220766251),
+                        (d(2027, Month::January, 15), 5445.3202927347875),
+                    ],
                 );
             }
         }
@@ -771,36 +1112,234 @@ fn tier5_m4_gap2_mixed_float_fixed_overnight_stepup_level_payment_and_neg_amort(
                 .1;
             assert_eq!(last_bal, usd_i(0));
 
-            // Verify exact principal conservation across draws (100_000 + 25_000 + 15_000 = 140_000)
-            // and Split { 0.6, 0.4 } PIK emission on every period.
-            let total_repaid: Decimal = sched
-                .get_flows()
-                .iter()
-                .filter(|f| {
-                    f.get_kind() == CFKind::Amortization
-                        || (f.get_kind() == CFKind::Notional && f.get_date() == y2)
-                })
-                .map(|f| f.get_amount().amount_decimal())
-                .sum();
-            let total_pik: Decimal = sched
-                .get_flows()
-                .iter()
-                .filter(|f| f.get_kind() == CFKind::Pik)
-                .map(|f| {
-                    f.get_principal_delta()
-                        .map_or(Decimal::ZERO, |m| m.amount_decimal())
-                })
-                .sum();
-            assert_eq!(
-                total_repaid - total_pik,
-                dec!(140_000),
-                "Overnight LP {coupon_type:?} {policy:?} principal conservation"
-            );
-            if matches!(coupon_type, CouponType::Split { .. }) {
-                assert!(
-                    total_pik > Decimal::ZERO,
-                    "Overnight Split {{ 0.6, 0.4 }} {policy:?} must emit PIK"
-                );
+            if matches!(coupon_type, CouponType::Cash) {
+                match policy {
+                    LevelPaymentResetPolicy::ReamortizeOnReset => {
+                        verify_pik(&sched, &[]);
+                        verify_cash(
+                            &sched,
+                            &[
+                                (
+                                    d(2025, Month::April, 15),
+                                    845.2356768239496,
+                                    15318.887430481278,
+                                ),
+                                (
+                                    d(2025, Month::July, 15),
+                                    833.1514315391589,
+                                    15317.16467268058,
+                                ),
+                                (
+                                    d(2025, Month::October, 15),
+                                    967.3856362299424,
+                                    15325.786052127183,
+                                ),
+                                (
+                                    d(2026, Month::January, 15),
+                                    1165.0464656750905,
+                                    15342.749667518598,
+                                ),
+                                (
+                                    d(2026, Month::April, 15),
+                                    5983.822719820592,
+                                    13886.407294286097,
+                                ),
+                                (
+                                    d(2026, Month::July, 15),
+                                    5449.9509885992575,
+                                    20414.686949631996,
+                                ),
+                                (
+                                    d(2026, Month::October, 15),
+                                    4391.648809513745,
+                                    21150.992096796457,
+                                ),
+                                (
+                                    d(2027, Month::January, 15),
+                                    2299.23856926964,
+                                    23243.325836477812,
+                                ),
+                            ],
+                        );
+                    }
+                    LevelPaymentResetPolicy::FixedPaymentCapZero
+                    | LevelPaymentResetPolicy::FixedPaymentNegativeAmort => {
+                        verify_pik(&sched, &[]);
+                        verify_cash(
+                            &sched,
+                            &[
+                                (
+                                    d(2025, Month::April, 15),
+                                    845.2356768239496,
+                                    15318.887430481278,
+                                ),
+                                (
+                                    d(2025, Month::July, 15),
+                                    833.1514315391589,
+                                    15330.971675766068,
+                                ),
+                                (
+                                    d(2025, Month::October, 15),
+                                    967.244091744342,
+                                    15196.879015560884,
+                                ),
+                                (
+                                    d(2026, Month::January, 15),
+                                    1166.7430750606854,
+                                    14997.38003224454,
+                                ),
+                                (
+                                    d(2026, Month::April, 15),
+                                    6027.081233605204,
+                                    10137.041873700022,
+                                ),
+                                (
+                                    d(2026, Month::July, 15),
+                                    5850.794511316888,
+                                    21693.947303870886,
+                                ),
+                                (
+                                    d(2026, Month::October, 15),
+                                    4681.552014377618,
+                                    22863.189800810156,
+                                ),
+                                (
+                                    d(2027, Month::January, 15),
+                                    2419.760885288382,
+                                    24461.702867566164,
+                                ),
+                            ],
+                        );
+                    }
+                }
+            } else {
+                match policy {
+                    LevelPaymentResetPolicy::ReamortizeOnReset => {
+                        verify_pik(
+                            &sched,
+                            &[
+                                (d(2025, Month::April, 15), 150.12522799991368),
+                                (d(2025, Month::April, 15), 187.96904272966614),
+                                (d(2025, Month::July, 15), 333.2605726156636),
+                                (d(2025, Month::October, 15), 386.954254491977),
+                                (d(2026, Month::January, 15), 466.0185862700363),
+                                (d(2026, Month::April, 15), 2393.529087928237),
+                                (d(2026, Month::July, 15), 957.5298237399314),
+                                (d(2026, Month::July, 15), 1222.4505716997714),
+                                (d(2026, Month::October, 15), 1756.6595238054977),
+                                (d(2027, Month::January, 15), 919.6954277078559),
+                            ],
+                        );
+                        verify_cash(
+                            &sched,
+                            &[
+                                (
+                                    d(2025, Month::April, 15),
+                                    507.1414060943697,
+                                    15656.981701210858,
+                                ),
+                                (
+                                    d(2025, Month::July, 15),
+                                    499.8908589234954,
+                                    15650.425245296243,
+                                ),
+                                (
+                                    d(2025, Month::October, 15),
+                                    580.4313817379655,
+                                    15712.740306619162,
+                                ),
+                                (
+                                    d(2026, Month::January, 15),
+                                    699.0278794050544,
+                                    15808.768253788632,
+                                ),
+                                (
+                                    d(2026, Month::April, 15),
+                                    3590.2936318923553,
+                                    16279.936382214333,
+                                ),
+                                (
+                                    d(2026, Month::July, 15),
+                                    3269.9705931595545,
+                                    22594.6673450717,
+                                ),
+                                (
+                                    d(2026, Month::October, 15),
+                                    2634.989285708247,
+                                    22907.651620601955,
+                                ),
+                                (
+                                    d(2027, Month::January, 15),
+                                    1379.5431415617838,
+                                    24163.021264185667,
+                                ),
+                            ],
+                        );
+                    }
+                    LevelPaymentResetPolicy::FixedPaymentCapZero
+                    | LevelPaymentResetPolicy::FixedPaymentNegativeAmort => {
+                        verify_pik(
+                            &sched,
+                            &[
+                                (d(2025, Month::April, 15), 150.12522799991368),
+                                (d(2025, Month::April, 15), 187.96904272966614),
+                                (d(2025, Month::July, 15), 333.2605726156636),
+                                (d(2025, Month::October, 15), 386.8976366977368),
+                                (d(2026, Month::January, 15), 466.6972300242742),
+                                (d(2026, Month::April, 15), 2410.8324934420816),
+                                (d(2026, Month::July, 15), 1038.4598214491248),
+                                (d(2026, Month::July, 15), 1301.8579830776303),
+                                (d(2026, Month::October, 15), 1872.6208057510473),
+                                (d(2027, Month::January, 15), 967.9043541153528),
+                            ],
+                        );
+                        verify_cash(
+                            &sched,
+                            &[
+                                (
+                                    d(2025, Month::April, 15),
+                                    507.1414060943697,
+                                    15656.981701210858,
+                                ),
+                                (
+                                    d(2025, Month::July, 15),
+                                    499.8908589234954,
+                                    15664.232248381732,
+                                ),
+                                (
+                                    d(2025, Month::October, 15),
+                                    580.3464550466052,
+                                    15583.77665225862,
+                                ),
+                                (
+                                    d(2026, Month::January, 15),
+                                    700.0458450364113,
+                                    15464.077262268815,
+                                ),
+                                (
+                                    d(2026, Month::April, 15),
+                                    3616.2487401631224,
+                                    12547.874367142103,
+                                ),
+                                (
+                                    d(2026, Month::July, 15),
+                                    3510.4767067901325,
+                                    24034.26510839764,
+                                ),
+                                (
+                                    d(2026, Month::October, 15),
+                                    2808.9312086265713,
+                                    24735.8106065612,
+                                ),
+                                (
+                                    d(2027, Month::January, 15),
+                                    1451.8565311730292,
+                                    25429.60722168152,
+                                ),
+                            ],
+                        );
+                    }
+                }
             }
         }
     }
@@ -878,74 +1417,108 @@ fn tier5_m4_gap2_mixed_float_fixed_overnight_stepup_level_payment_and_neg_amort(
         sched
             .validate()
             .expect("Overnight balloon neg-amort validates");
-        let q2_orig_pmt: Decimal = sched
-            .get_flows()
-            .iter()
-            .filter(|f| {
-                f.get_date() == d(2025, Month::July, 15)
-                    && matches!(f.get_kind(), CFKind::Floating | CFKind::Amortization)
-            })
-            .map(|f| f.get_amount().amount_decimal())
-            .sum();
-        let q5_pd = d(2026, Month::April, 15);
-        let q5_cash: Decimal = sched
-            .get_flows()
-            .iter()
-            .filter(|f| f.get_date() == q5_pd && f.get_kind() == CFKind::Floating)
-            .map(|f| f.get_amount().amount_decimal())
-            .sum();
-        let q5_pik: Decimal = sched
-            .get_flows()
-            .iter()
-            .filter(|f| f.get_date() == q5_pd && f.get_kind() == CFKind::Pik)
-            .map(|f| {
-                f.get_principal_delta()
-                    .map_or(Decimal::ZERO, |m| m.amount_decimal())
-            })
-            .sum();
-        let q5_amort: Decimal = sched
-            .get_flows()
-            .iter()
-            .filter(|f| f.get_date() == q5_pd && f.get_kind() == CFKind::Amortization)
-            .map(|f| f.get_amount().amount_decimal())
-            .sum();
-        assert!(
-            q5_pik > Decimal::ZERO,
-            "Overnight {coupon_type:?} FixedPaymentNegativeAmort on {q5_pd} must emit PIK"
-        );
-        assert_eq!(
-            q5_amort,
-            Decimal::ZERO,
-            "Overnight {coupon_type:?} negative-amort period {q5_pd} must have 0 amort"
-        );
-        assert!(
-            (q5_cash - q2_orig_pmt).abs() <= dec!(0.01),
-            "Overnight {coupon_type:?} cash {q5_cash} on {q5_pd} must equal capped PMT {q2_orig_pmt}"
-        );
-
-        let q6_pd = d(2026, Month::July, 15);
-        let q6_cash: Decimal = sched
-            .get_flows()
-            .iter()
-            .filter(|f| f.get_date() == q6_pd && f.get_kind() == CFKind::Floating)
-            .map(|f| f.get_amount().amount_decimal())
-            .sum();
-        let q6_amort: Decimal = sched
-            .get_flows()
-            .iter()
-            .filter(|f| f.get_date() == q6_pd && f.get_kind() == CFKind::Amortization)
-            .map(|f| f.get_amount().amount_decimal())
-            .sum();
-        assert!(
-            q6_amort > Decimal::ZERO,
-            "Overnight {coupon_type:?} mid-Q6 draw must recalculate PMT and emit positive amort on {q6_pd}"
-        );
-        assert!(
-            q6_cash + q6_amort > q2_orig_pmt,
-            "Overnight {coupon_type:?} re-solved Q6 payment ({} + {}) must exceed origination PMT {q2_orig_pmt}",
-            q6_cash,
-            q6_amort
-        );
+        if matches!(coupon_type, CouponType::Cash) {
+            verify_pik(&sched, &[(d(2026, Month::April, 15), 5847.658282658735)]);
+            verify_cash(
+                &sched,
+                &[
+                    (
+                        d(2025, Month::April, 15),
+                        845.2356768239496,
+                        3757.7018762751773,
+                    ),
+                    (
+                        d(2025, Month::July, 15),
+                        920.9716411369737,
+                        3681.965911962153,
+                    ),
+                    (
+                        d(2025, Month::October, 15),
+                        1205.186719152623,
+                        3397.7508339465035,
+                    ),
+                    (
+                        d(2026, Month::January, 15),
+                        1682.7910574120974,
+                        2920.1464956870295,
+                    ),
+                    (d(2026, Month::April, 15), 4602.9375530991265, 0.0),
+                    (
+                        d(2026, Month::July, 15),
+                        11856.1849305106,
+                        12054.80431890608,
+                    ),
+                    (
+                        d(2026, Month::October, 15),
+                        11874.331173461853,
+                        12036.658075954829,
+                    ),
+                    (
+                        d(2027, Month::January, 15),
+                        10683.265339972337,
+                        13227.723909444345,
+                    ),
+                ],
+            );
+        } else {
+            verify_pik(
+                &sched,
+                &[
+                    (d(2025, Month::April, 15), 150.12522799991368),
+                    (d(2025, Month::April, 15), 187.96904272966614),
+                    (d(2025, Month::July, 15), 368.3886564547895),
+                    (d(2025, Month::October, 15), 482.0746876610492),
+                    (d(2026, Month::January, 15), 673.116422964839),
+                    (d(2026, Month::April, 15), 4180.238334303144),
+                    (d(2026, Month::April, 15), 1667.4199483555901),
+                    (d(2026, Month::July, 15), 2250.943509779865),
+                    (d(2026, Month::July, 15), 2491.530462424375),
+                    (d(2026, Month::October, 15), 4749.73246938474),
+                    (d(2027, Month::January, 15), 4273.306135988935),
+                ],
+            );
+            verify_cash(
+                &sched,
+                &[
+                    (
+                        d(2025, Month::April, 15),
+                        507.1414060943697,
+                        4095.796147004757,
+                    ),
+                    (
+                        d(2025, Month::July, 15),
+                        552.5829846821842,
+                        4050.3545684169426,
+                    ),
+                    (
+                        d(2025, Month::October, 15),
+                        723.1120314915738,
+                        3879.8255216075527,
+                    ),
+                    (
+                        d(2026, Month::January, 15),
+                        1009.6746344472584,
+                        3593.2629186518684,
+                    ),
+                    (d(2026, Month::April, 15), 4602.9375530991265, 0.0),
+                    (
+                        d(2026, Month::July, 15),
+                        7113.71095830636,
+                        16797.27829111032,
+                    ),
+                    (
+                        d(2026, Month::October, 15),
+                        7124.5987040771115,
+                        16786.39054533957,
+                    ),
+                    (
+                        d(2027, Month::January, 15),
+                        6409.959203983402,
+                        17501.03004543328,
+                    ),
+                ],
+            );
+        }
         assert_eq!(
             sched
                 .outstanding_by_date()
@@ -1032,29 +1605,60 @@ fn tier5_m4_gap2_mixed_float_fixed_overnight_stepup_level_payment_and_neg_amort(
         }
     }
     // Verify Q5 exact cash + PIK conservation on 40% coupon over 2 balance segments:
-    let q5_cash_sum: Decimal = q5_fixed
-        .iter()
-        .map(|f| f.get_amount().amount_decimal())
-        .sum();
-    let q5_pik_sum: Decimal = q5_pik
-        .iter()
-        .map(|f| {
-            f.get_principal_delta()
-                .map_or(Decimal::ZERO, |m| m.amount_decimal())
-        })
-        .sum();
-    let q5_open_bal =
-        step_sched.outstanding_at_dates(&[y1]).expect("q5 open bal")[0].amount_decimal();
-    let q5_mid_bal = q5_open_bal + dec!(30_000);
-    // [2026-01-15, 2026-03-01) = 45 days; [2026-03-01, 2026-04-15) = 45 days on Act/360.
-    let q5_expected_interest = (q5_open_bal * dec!(0.40) * dec!(45) / dec!(360))
-        + (q5_mid_bal * dec!(0.40) * dec!(45) / dec!(360));
-    assert!(
-        (q5_cash_sum + q5_pik_sum - q5_expected_interest).abs() <= dec!(0.000001),
-        "Q5 Split + neg-amort cash+PIK mismatch: {} + {} vs {}",
-        q5_cash_sum,
-        q5_pik_sum,
-        q5_expected_interest
+    verify_pik(
+        &step_sched,
+        &[
+            (d(2025, Month::April, 15), 150.0),
+            (d(2025, Month::July, 15), 143.08599524667784),
+            (d(2025, Month::October, 15), 226.55066156420918),
+            (d(2026, Month::January, 15), 213.07053471889157),
+            (d(2026, Month::April, 15), 780.3319375108496),
+            (d(2026, Month::April, 15), 1080.3319375108495),
+            (d(2026, Month::July, 15), 2051.4479387343654),
+            (d(2026, Month::October, 15), 1958.8063885103386),
+            (d(2027, Month::January, 15), 1834.151429210164),
+        ],
+    );
+    verify_cash(
+        &step_sched,
+        &[
+            (d(2025, Month::April, 15), 600.0, 5807.585551640986),
+            (
+                d(2025, Month::July, 15),
+                572.3439809867114,
+                5835.241570654274,
+            ),
+            (
+                d(2025, Month::October, 15),
+                906.2026462568367,
+                5501.382905384148,
+            ),
+            (
+                d(2026, Month::January, 15),
+                852.2821388755663,
+                5555.303412765419,
+            ),
+            (
+                d(2026, Month::April, 15),
+                7442.655500086797,
+                8448.629886495171,
+            ),
+            (
+                d(2026, Month::July, 15),
+                8205.791754937462,
+                7685.4936316445055,
+            ),
+            (
+                d(2026, Month::October, 15),
+                7835.225554041354,
+                8056.059832540614,
+            ),
+            (
+                d(2027, Month::January, 15),
+                7336.605716840656,
+                8554.679669741312,
+            ),
+        ],
     );
     assert_eq!(
         step_sched
@@ -1171,29 +1775,18 @@ fn tier5_m4_gap2_mixed_float_fixed_overnight_stepup_level_payment_and_neg_amort(
                 && p1_flows[2].get_amount().amount_decimal() > Decimal::ZERO,
             "P1 post-draw segments must accrue positive coupons"
         );
-        let total_repaid: Decimal = sched_ddtl
-            .get_flows()
-            .iter()
-            .filter(|f| {
-                f.get_kind() == CFKind::Amortization
-                    || (f.get_kind() == CFKind::Notional && f.get_date() == y2)
-            })
-            .map(|f| f.get_amount().amount_decimal())
-            .sum();
-        let total_pik: Decimal = sched_ddtl
-            .get_flows()
-            .iter()
-            .filter(|f| f.get_kind() == CFKind::Pik)
-            .map(|f| {
-                f.get_principal_delta()
-                    .map_or(Decimal::ZERO, |m| m.amount_decimal())
-            })
-            .sum();
-        assert_eq!(
-            total_repaid - total_pik,
-            dec!(100_000),
-            "DDTL total repaid minus capitalized PIK must equal total 100_000 draws"
+        let total_repaid: Decimal = aggregate_usd(
+            sched_ddtl
+                .get_flows()
+                .iter()
+                .filter(|f| {
+                    f.get_kind() == CFKind::Amortization
+                        || (f.get_kind() == CFKind::Notional && f.get_date() == y2)
+                })
+                .map(|f| (f.get_date(), f.get_amount())),
         );
+        verify_pik(&sched_ddtl, &[]);
+        assert_eq!(total_repaid, dec!(100000));
         assert_eq!(
             sched_ddtl
                 .outstanding_by_date()
@@ -1317,12 +1910,12 @@ fn tier5_m4_gap8_icma_bounds_deferred_seasoned_validation_joint_cal_and_observed
     let yf_sliced =
         icma_year_fraction(DayCount::ActActIsma, Some(Tenor::monthly()), cp, start, end)
             .expect("p_start > start sliced year fraction");
-    let expected_yf = (16.0 / 31.0 + 1.0 + 1.0 + 20.0 / 30.0) / 12.0;
+    let expected_yf = 0.26523297491039427;
     assert!(
         (yf_sliced - expected_yf).abs() < 1e-15,
         "got {yf_sliced}, expected {expected_yf}"
     );
-    let core_check = DayCount::ActActIsma
+    let first_stub = DayCount::ActActIsma
         .year_fraction(
             start,
             d(2025, Month::January, 31),
@@ -1332,20 +1925,20 @@ fn tier5_m4_gap8_icma_bounds_deferred_seasoned_validation_joint_cal_and_observed
                 ..Default::default()
             },
         )
-        .expect("s0")
-        + (2.0 / 12.0)
-        + DayCount::ActActIsma
-            .year_fraction(
-                d(2025, Month::March, 31),
-                end,
-                DayCountContext {
-                    frequency: Some(Tenor::monthly()),
-                    coupon_period: Some((d(2025, Month::March, 31), d(2025, Month::April, 30))),
-                    ..Default::default()
-                },
-            )
-            .expect("s3");
-    assert!((yf_sliced - core_check).abs() < 1e-15);
+        .expect("s0");
+    let last_stub = DayCount::ActActIsma
+        .year_fraction(
+            d(2025, Month::March, 31),
+            end,
+            DayCountContext {
+                frequency: Some(Tenor::monthly()),
+                coupon_period: Some((d(2025, Month::March, 31), d(2025, Month::April, 30))),
+                ..Default::default()
+            },
+        )
+        .expect("s3");
+    assert!((first_stub - 0.043010752688172046).abs() < 1e-15);
+    assert!((last_stub - 0.05555555555555555).abs() < 1e-15);
 
     let cp_2025 = Some((d(2025, Month::January, 15), d(2025, Month::February, 15)));
     assert_validation_err_contains(
@@ -1376,7 +1969,7 @@ fn tier5_m4_gap8_icma_bounds_deferred_seasoned_validation_joint_cal_and_observed
         .base_date(d(2025, Month::January, 1))
         .day_count(DayCount::Act360)
         .index_tenor(Tenor::semi_annual())
-        .knots([(0.0, 1.0), (1.0, (-0.05_f64).exp())])
+        .knots([(0.0, 1.0), (1.0, 0.951229424500714)])
         .interp(InterpStyle::LogLinear)
         .extrapolation(ExtrapolationPolicy::Error)
         .build()

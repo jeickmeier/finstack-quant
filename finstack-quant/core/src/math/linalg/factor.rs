@@ -1,8 +1,13 @@
 //! Correlation factor representation and correlation Cholesky factorization.
 
 use crate::math::interp::exact_f64_eq;
+use crate::math::stats::{MAX_EXACT_COUNT, frexp_exp, ldexp, pow2_normal};
+use crate::math::summation::neumaier_sum;
 
-use super::errors::{CholeskyError, SINGULAR_THRESHOLD, check_square_finite, check_symmetric};
+use super::cholesky::validate_correlation_matrix;
+use super::errors::{
+    CholeskyError, SINGULAR_THRESHOLD, check_square_finite, check_symmetric, square_len,
+};
 
 /// Precomputed internal multiply plan for [`CorrelationFactor::apply`].
 ///
@@ -358,6 +363,477 @@ pub(super) fn is_exactly_lower_triangular(factor: &[f64], n: usize) -> bool {
     })
 }
 
+/// Convert a single covariance entry `(cov, var_i, var_j)` into its Pearson correlation
+/// without forming the raw variance product `var_i * var_j`.
+///
+/// Returns `Ok(None)` when either axis has zero variance and `cov == 0.0`. Rejects
+/// non-finite inputs, negative variances, nonzero covariance on a zero-variance axis,
+/// Cauchy–Schwarz violations (`cov^2 > var_i * var_j`), and nonzero correlations that
+/// underflow to `0.0`.
+///
+/// # Arguments
+///
+/// * `cov` - Covariance between variables `i` and `j`.
+/// * `var_i` - Non-negative finite variance of variable `i`.
+/// * `var_j` - Non-negative finite variance of variable `j`.
+///
+/// # Errors
+///
+/// - Returns [`crate::Error::Validation`] if any input is non-finite, a variance is negative,
+///   a zero-variance axis has nonzero covariance, or `cov^2 > var_i * var_j`.
+/// - Returns [`crate::Error::Internal`] if a nonzero covariance underflows during normalization.
+pub fn covariance_pair_correlation(cov: f64, var_i: f64, var_j: f64) -> crate::Result<Option<f64>> {
+    if !cov.is_finite() || !var_i.is_finite() || !var_j.is_finite() || var_i < 0.0 || var_j < 0.0 {
+        return Err(crate::Error::Validation(
+            "covariance_pair_correlation requires finite covariance and non-negative variances"
+                .into(),
+        ));
+    }
+    if var_i == 0.0 || var_j == 0.0 {
+        if cov == 0.0 {
+            return Ok(None);
+        }
+        return Err(crate::Error::Validation(
+            "Covariance matrix has nonzero covariance on a zero-variance axis".into(),
+        ));
+    }
+    if cov == 0.0 {
+        return Ok(Some(0.0));
+    }
+    let sd_i = var_i.sqrt();
+    let sd_j = var_j.sqrt();
+    let scale = sd_i * sd_j;
+    let mut rho = if exact_f64_eq(var_i, var_j) {
+        cov / var_i
+    } else if scale.is_normal() {
+        cov / scale
+    } else {
+        (cov / sd_i.min(sd_j)) / sd_i.max(sd_j)
+    };
+    if !(-1.0..=1.0).contains(&rho) {
+        use crate::math::stats::exact::{rational, rational_sqrt};
+        let covariance = rational(cov)?;
+        let squared = &covariance * &covariance;
+        let variance_product = rational(var_i)? * rational(var_j)?;
+        if squared > variance_product {
+            return Err(crate::Error::Validation(format!(
+                "Covariance violates Cauchy-Schwarz: correlation {rho} outside [-1, 1]"
+            )));
+        }
+        rho = rational_sqrt(&(squared / variance_product))?.copysign(cov);
+    }
+    if rho == 0.0 {
+        return Err(crate::Error::Internal(
+            "Nonzero covariance underflowed during correlation normalization".into(),
+        ));
+    }
+    Ok(Some(rho))
+}
+
+/// Convert a symmetric finite `n × n` covariance matrix into `Option<f64>` correlations.
+///
+/// Diagonal entries are `Some(1.0)` for positive variances and `None` for zero-variance
+/// axes. Off-diagonal entries touching a zero-variance axis return `None` when their
+/// covariance is `0.0` (and fail validation otherwise); positive-variance pairs use
+/// [`covariance_pair_correlation`].
+///
+/// # Arguments
+///
+/// * `matrix` - Row-major `n × n` symmetric covariance matrix.
+/// * `n` - Matrix dimension.
+///
+/// # Errors
+///
+/// Returns [`crate::Error::Validation`] for non-square, non-finite, asymmetric, negative-variance,
+/// or Cauchy–Schwarz-violating matrices, and [`crate::Error::Internal`] if a nonzero entry
+/// underflows or workspace allocation fails.
+pub fn covariance_to_correlation(matrix: &[f64], n: usize) -> crate::Result<Vec<Option<f64>>> {
+    check_square_finite(matrix, n)?;
+    let total = square_len(n).ok_or_else(|| {
+        crate::Error::Validation("Correlation matrix dimensions overflow usize".into())
+    })?;
+    let mut out = Vec::new();
+    out.try_reserve_exact(total).map_err(|_| {
+        crate::Error::Validation("Correlation matrix exceeds storage budget".into())
+    })?;
+    out.resize(total, None);
+
+    for i in 0..n {
+        let var_i = matrix[i * n + i];
+        if var_i < 0.0 {
+            return Err(crate::Error::Validation(format!(
+                "Covariance matrix has negative variance {var_i} at ({i}, {i})"
+            )));
+        }
+        if var_i > 0.0 {
+            out[i * n + i] = Some(1.0);
+        }
+        for j in 0..i {
+            let value = matrix[i * n + j];
+            if !exact_f64_eq(value, matrix[j * n + i]) {
+                return Err(crate::Error::Validation(format!(
+                    "Covariance matrix must be symmetric at ({i}, {j})"
+                )));
+            }
+            if let Some(rho) = covariance_pair_correlation(value, var_i, matrix[j * n + j])? {
+                out[i * n + j] = Some(rho);
+                out[j * n + i] = Some(rho);
+            }
+        }
+    }
+    Ok(out)
+}
+
+#[inline]
+fn sum_4way(values: &[f64]) -> f64 {
+    let mut s0 = 0.0_f64;
+    let mut s1 = 0.0_f64;
+    let mut s2 = 0.0_f64;
+    let mut s3 = 0.0_f64;
+    let (chunks, rem) = values.as_chunks::<4>();
+    for c in chunks {
+        s0 += c[0];
+        s1 += c[1];
+        s2 += c[2];
+        s3 += c[3];
+    }
+    for &v in rem {
+        s0 += v;
+    }
+    (s0 + s1) + (s2 + s3)
+}
+
+#[inline]
+fn dot_4way(xs: &[f64], ys: &[f64]) -> f64 {
+    let len = xs.len().min(ys.len());
+    let xs = &xs[..len];
+    let ys = &ys[..len];
+    let mut s0 = 0.0_f64;
+    let mut s1 = 0.0_f64;
+    let mut s2 = 0.0_f64;
+    let mut s3 = 0.0_f64;
+    let (xc, x_rem) = xs.as_chunks::<4>();
+    let (yc, y_rem) = ys.as_chunks::<4>();
+    for (x, y) in xc.iter().zip(yc) {
+        s0 += x[0] * y[0];
+        s1 += x[1] * y[1];
+        s2 += x[2] * y[2];
+        s3 += x[3] * y[3];
+    }
+    for (&x, &y) in x_rem.iter().zip(y_rem) {
+        s0 += x * y;
+    }
+    (s0 + s1) + (s2 + s3)
+}
+
+#[inline]
+fn gram_4x4_tile(a: [&[f64]; 4], b: [&[f64]; 4], t: usize) -> [[f64; 4]; 4] {
+    let a0 = &a[0][..t];
+    let a1 = &a[1][..t];
+    let a2 = &a[2][..t];
+    let a3 = &a[3][..t];
+    let b0 = &b[0][..t];
+    let b1 = &b[1][..t];
+    let b2 = &b[2][..t];
+    let b3 = &b[3][..t];
+
+    let mut c = [[0.0_f64; 4]; 4];
+    let mut k = 0;
+    while k + 4 <= t {
+        let x0 = [a0[k], a0[k + 1], a0[k + 2], a0[k + 3]];
+        let x1 = [a1[k], a1[k + 1], a1[k + 2], a1[k + 3]];
+        let x2 = [a2[k], a2[k + 1], a2[k + 2], a2[k + 3]];
+        let x3 = [a3[k], a3[k + 1], a3[k + 2], a3[k + 3]];
+        let y0 = [b0[k], b0[k + 1], b0[k + 2], b0[k + 3]];
+        let y1 = [b1[k], b1[k + 1], b1[k + 2], b1[k + 3]];
+        let y2 = [b2[k], b2[k + 1], b2[k + 2], b2[k + 3]];
+        let y3 = [b3[k], b3[k + 1], b3[k + 2], b3[k + 3]];
+        for lane in 0..4 {
+            let y0l = y0[lane];
+            let y1l = y1[lane];
+            let y2l = y2[lane];
+            let y3l = y3[lane];
+            c[0][0] += x0[lane] * y0l;
+            c[0][1] += x0[lane] * y1l;
+            c[0][2] += x0[lane] * y2l;
+            c[0][3] += x0[lane] * y3l;
+            c[1][0] += x1[lane] * y0l;
+            c[1][1] += x1[lane] * y1l;
+            c[1][2] += x1[lane] * y2l;
+            c[1][3] += x1[lane] * y3l;
+            c[2][0] += x2[lane] * y0l;
+            c[2][1] += x2[lane] * y1l;
+            c[2][2] += x2[lane] * y2l;
+            c[2][3] += x2[lane] * y3l;
+            c[3][0] += x3[lane] * y0l;
+            c[3][1] += x3[lane] * y1l;
+            c[3][2] += x3[lane] * y2l;
+            c[3][3] += x3[lane] * y3l;
+        }
+        k += 4;
+    }
+    while k < t {
+        let (x0, x1, x2, x3) = (a0[k], a1[k], a2[k], a3[k]);
+        let (y0, y1, y2, y3) = (b0[k], b1[k], b2[k], b3[k]);
+        c[0][0] += x0 * y0;
+        c[0][1] += x0 * y1;
+        c[0][2] += x0 * y2;
+        c[0][3] += x0 * y3;
+        c[1][0] += x1 * y0;
+        c[1][1] += x1 * y1;
+        c[1][2] += x1 * y2;
+        c[1][3] += x1 * y3;
+        c[2][0] += x2 * y0;
+        c[2][1] += x2 * y1;
+        c[2][2] += x2 * y2;
+        c[2][3] += x2 * y3;
+        c[3][0] += x3 * y0;
+        c[3][1] += x3 * y1;
+        c[3][2] += x3 * y2;
+        c[3][3] += x3 * y3;
+        k += 1;
+    }
+    c
+}
+
+fn unit_centered_into(values: &[f64], out: &mut [f64]) -> crate::Result<()> {
+    let mut lo = f64::INFINITY;
+    let mut hi = f64::NEG_INFINITY;
+    for &value in values {
+        if !value.is_finite() {
+            return Err(crate::Error::Validation(
+                "correlation requires finite common-sample columns".into(),
+            ));
+        }
+        if value < lo {
+            lo = value;
+        }
+        if value > hi {
+            hi = value;
+        }
+    }
+    let origin = 0.0_f64.clamp(lo, hi);
+    let spread = (lo - origin).abs().max((hi - origin).abs());
+    if spread <= 0.0 {
+        return Err(crate::Error::Validation(
+            "correlation is undefined for a constant common-sample column".into(),
+        ));
+    }
+    if !spread.is_finite() {
+        return Err(crate::Error::Internal(
+            "correlation centering exceeded the numeric range".into(),
+        ));
+    }
+    let exp = frexp_exp(spread);
+    let inv_scale = pow2_normal(-exp);
+    for (dst, &value) in out.iter_mut().zip(values) {
+        let diff = value - origin;
+        *dst = match inv_scale {
+            Some(inv) => diff * inv,
+            None => ldexp(diff, -exp),
+        };
+    }
+    let inv_t = 1.0 / (values.len() as f64);
+    let mean = sum_4way(out) * inv_t;
+    let mut ss0 = 0.0_f64;
+    let mut ss1 = 0.0_f64;
+    let mut ss2 = 0.0_f64;
+    let mut ss3 = 0.0_f64;
+    let (chunks, rem) = out.as_chunks_mut::<4>();
+    for c in chunks {
+        let d0 = c[0] - mean;
+        let d1 = c[1] - mean;
+        let d2 = c[2] - mean;
+        let d3 = c[3] - mean;
+        c[0] = d0;
+        c[1] = d1;
+        c[2] = d2;
+        c[3] = d3;
+        ss0 += d0 * d0;
+        ss1 += d1 * d1;
+        ss2 += d2 * d2;
+        ss3 += d3 * d3;
+    }
+    for c in rem {
+        let d = *c - mean;
+        *c = d;
+        ss0 += d * d;
+    }
+    let norm = ((ss0 + ss1) + (ss2 + ss3)).sqrt();
+    if !norm.is_finite() || norm <= 0.0 {
+        return Err(crate::Error::Internal(
+            "correlation normalization failed for a varying column".into(),
+        ));
+    }
+    let inv_norm = 1.0 / norm;
+    for value in out.iter_mut() {
+        *value *= inv_norm;
+    }
+    Ok(())
+}
+
+/// Compute the row-major `n × n` Pearson correlation matrix over aligned finite columns.
+///
+/// Centers and unit-normalizes each column using power-of-two shifted scaling,
+/// accumulates the 4×4 blocked upper-triangular Gram matrix, refines near-cancelled
+/// entries via compensated summation and exact rational Pearson correlation, and
+/// verifies PSD admissibility without implicit projection.
+///
+/// # Arguments
+///
+/// * `columns` - Nonempty slice of equal-length variable columns, each with `>= 2`
+///   finite non-constant observations.
+///
+/// # Errors
+///
+/// - Returns [`crate::Error::Validation`] if `columns` is empty, lengths differ or are `< 2`,
+///   any observation is non-finite, any column is constant, dimensions exceed storage bounds,
+///   or the resulting matrix fails PSD validation.
+/// - Returns [`crate::Error::Internal`] if normalization or bound checks fail numerically.
+pub fn pearson_correlation_matrix(columns: &[&[f64]]) -> crate::Result<Vec<f64>> {
+    let n = columns.len();
+    if n == 0 {
+        return Err(crate::Error::Validation(
+            "correlation requires at least one column".into(),
+        ));
+    }
+    let t = columns[0].len();
+    if !(2..=MAX_EXACT_COUNT).contains(&t) || n > MAX_EXACT_COUNT {
+        return Err(crate::Error::Validation(
+            "correlation requires at least two observations within exact count limits".into(),
+        ));
+    }
+    if columns.iter().any(|col| col.len() != t) {
+        return Err(crate::Error::Validation(
+            "correlation requires matched column lengths".into(),
+        ));
+    }
+    let buf_len = n
+        .checked_mul(t)
+        .ok_or_else(|| crate::Error::Validation("correlation workspace overflows usize".into()))?;
+    let mat_len = square_len(n)
+        .ok_or_else(|| crate::Error::Validation("correlation matrix overflows usize".into()))?;
+
+    let mut unit_buf = Vec::new();
+    unit_buf
+        .try_reserve_exact(buf_len)
+        .map_err(|_| crate::Error::Validation("correlation workspace exceeds storage".into()))?;
+    unit_buf.resize(buf_len, 0.0);
+    for (i, column) in columns.iter().enumerate() {
+        unit_centered_into(column, &mut unit_buf[i * t..(i + 1) * t])?;
+    }
+
+    let mut flat = Vec::new();
+    flat.try_reserve_exact(mat_len)
+        .map_err(|_| crate::Error::Validation("correlation matrix exceeds storage".into()))?;
+    flat.resize(mat_len, 0.0);
+
+    let mut bi = 0;
+    while bi + 4 <= n {
+        let i0 = bi;
+        let i1 = bi + 1;
+        let i2 = bi + 2;
+        let i3 = bi + 3;
+        let a0 = &unit_buf[i0 * t..(i0 + 1) * t];
+        let a1 = &unit_buf[i1 * t..(i1 + 1) * t];
+        let a2 = &unit_buf[i2 * t..(i2 + 1) * t];
+        let a3 = &unit_buf[i3 * t..(i3 + 1) * t];
+        flat[i0 * n + i1] = dot_4way(a0, a1);
+        flat[i0 * n + i2] = dot_4way(a0, a2);
+        flat[i0 * n + i3] = dot_4way(a0, a3);
+        flat[i1 * n + i2] = dot_4way(a1, a2);
+        flat[i1 * n + i3] = dot_4way(a1, a3);
+        flat[i2 * n + i3] = dot_4way(a2, a3);
+
+        let mut bj = bi + 4;
+        while bj + 4 <= n {
+            let b0 = &unit_buf[bj * t..(bj + 1) * t];
+            let b1 = &unit_buf[(bj + 1) * t..(bj + 2) * t];
+            let b2 = &unit_buf[(bj + 2) * t..(bj + 3) * t];
+            let b3 = &unit_buf[(bj + 3) * t..(bj + 4) * t];
+            let tile = gram_4x4_tile([a0, a1, a2, a3], [b0, b1, b2, b3], t);
+            for (di, tile_row) in tile.iter().enumerate() {
+                let row = (bi + di) * n + bj;
+                flat[row] = tile_row[0];
+                flat[row + 1] = tile_row[1];
+                flat[row + 2] = tile_row[2];
+                flat[row + 3] = tile_row[3];
+            }
+            bj += 4;
+        }
+        for j in bj..n {
+            let col = &unit_buf[j * t..(j + 1) * t];
+            flat[i0 * n + j] = dot_4way(a0, col);
+            flat[i1 * n + j] = dot_4way(a1, col);
+            flat[i2 * n + j] = dot_4way(a2, col);
+            flat[i3 * n + j] = dot_4way(a3, col);
+        }
+        bi += 4;
+    }
+    for i in bi..n {
+        let a = &unit_buf[i * t..(i + 1) * t];
+        for j in i + 1..n {
+            flat[i * n + j] = dot_4way(a, &unit_buf[j * t..(j + 1) * t]);
+        }
+    }
+
+    let cancel_gate = 2.0 * f64::EPSILON.sqrt();
+    for i in 0..n {
+        flat[i * n + i] = 1.0;
+        let ui = &unit_buf[i * t..(i + 1) * t];
+        for j in i + 1..n {
+            let mut coefficient = flat[i * n + j];
+            if coefficient.abs() <= cancel_gate {
+                let uj = &unit_buf[j * t..(j + 1) * t];
+                coefficient = neumaier_sum(ui.iter().zip(uj).map(|(x, y)| x * y))?;
+                let absolute_products =
+                    neumaier_sum(ui.iter().zip(uj).map(|(x, y)| (x * y).abs()))?;
+                if coefficient.abs() <= f64::EPSILON.sqrt() * absolute_products {
+                    coefficient = crate::math::stats::exact::pearson(columns[i], columns[j])?
+                        .ok_or_else(|| {
+                            crate::Error::Validation(
+                                "correlation is undefined for a constant common-sample column"
+                                    .into(),
+                            )
+                        })?;
+                }
+            }
+            if !coefficient.is_finite() || coefficient.abs() > 1.0 + 1e-12 {
+                return Err(crate::Error::Internal(
+                    "Pearson coefficient failed numerical bounds".into(),
+                ));
+            }
+            if coefficient.abs() > 1.0 {
+                coefficient = coefficient.signum();
+            }
+            flat[i * n + j] = coefficient;
+            flat[j * n + i] = coefficient;
+        }
+    }
+
+    if validate_correlation_matrix(&flat, n).is_ok() {
+        return Ok(flat);
+    }
+
+    for i in 0..n {
+        flat[i * n + i] = 1.0;
+        for j in i + 1..n {
+            let coefficient = crate::math::stats::exact::pearson(columns[i], columns[j])?
+                .ok_or_else(|| {
+                    crate::Error::Validation(
+                        "correlation is undefined for a constant common-sample column".into(),
+                    )
+                })?;
+            flat[i * n + j] = coefficient;
+            flat[j * n + i] = coefficient;
+        }
+    }
+    validate_correlation_matrix(&flat, n).map_err(|error| {
+        crate::Error::Validation(format!("common-sample Pearson validation failed: {error}"))
+    })?;
+    Ok(flat)
+}
+
 /// Validate a financial covariance matrix in the units of its individual axes.
 ///
 /// Checks finite entries, exact symmetry, nonnegative variances and zero covariance
@@ -377,72 +853,11 @@ pub(super) fn is_exactly_lower_triangular(factor: &[f64], n: usize) -> bool {
 /// numerically indefinite covariance, and a computation error when a nonzero
 /// covariance cannot be represented on the unit-diagonal basis.
 pub fn validate_covariance_matrix(matrix: &[f64], n: usize) -> crate::Result<()> {
-    check_square_finite(matrix, n)?;
-    let mut sd = Vec::with_capacity(n);
-    for i in 0..n {
-        let variance = matrix[i * n + i];
-        if variance < 0.0 {
-            return Err(crate::Error::Validation(format!(
-                "Covariance matrix has negative variance {variance} at ({i}, {i})"
-            )));
-        }
-        sd.push(variance.sqrt());
-    }
-
-    // Deterministic rows and columns stay zero and do not contribute a pivot.
-    let mut correlation = vec![0.0; matrix.len()];
-    for i in 0..n {
-        if sd[i] > 0.0 {
-            correlation[i * n + i] = 1.0;
-        }
-        for j in 0..i {
-            let value = matrix[i * n + j];
-            if !exact_f64_eq(value, matrix[j * n + i]) {
-                return Err(crate::Error::Validation(format!(
-                    "Covariance matrix must be symmetric at ({i}, {j})"
-                )));
-            }
-            if value == 0.0 {
-                continue;
-            }
-            if sd[i] == 0.0 || sd[j] == 0.0 {
-                return Err(crate::Error::Validation(format!(
-                    "Covariance matrix has nonzero covariance on a zero-variance axis at ({i}, {j})"
-                )));
-            }
-            // The product preserves perfect correlations produced as sigma_i * sigma_j.
-            // Staged division avoids losing scale for subnormal or overflowing products.
-            let scale = sd[i] * sd[j];
-            let mut rho = if exact_f64_eq(matrix[i * n + i], matrix[j * n + j]) {
-                value / matrix[i * n + i]
-            } else if scale.is_normal() {
-                value / scale
-            } else {
-                (value / sd[i].min(sd[j])) / sd[i].max(sd[j])
-            };
-            if !(-1.0..=1.0).contains(&rho) {
-                // Rounding the two square roots can put an exactly valid pair
-                // outside [-1, 1]. Check Cauchy–Schwarz in the input units.
-                use crate::math::stats::exact::{rational, rational_sqrt};
-                let covariance = rational(value)?;
-                let squared = &covariance * &covariance;
-                let variance_product = rational(matrix[i * n + i])? * rational(matrix[j * n + j])?;
-                if squared > variance_product {
-                    return Err(crate::Error::Validation(format!(
-                        "Covariance matrix is not positive semi-definite: correlation {rho} at ({i}, {j})"
-                    )));
-                }
-                rho = rational_sqrt(&(squared / variance_product))?.copysign(value);
-            }
-            if rho == 0.0 {
-                return Err(crate::Error::Internal(format!(
-                    "Nonzero covariance at ({i}, {j}) underflowed during normalization"
-                )));
-            }
-            correlation[i * n + j] = rho;
-            correlation[j * n + i] = rho;
-        }
-    }
+    let normalized = covariance_to_correlation(matrix, n)?;
+    let correlation: Vec<f64> = normalized
+        .into_iter()
+        .map(|entry| entry.unwrap_or(0.0))
+        .collect();
     cholesky_correlation(&correlation, n, 0.0)
         .map(|_| ())
         .map_err(|error| {

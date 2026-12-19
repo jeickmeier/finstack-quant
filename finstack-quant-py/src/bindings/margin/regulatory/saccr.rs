@@ -17,12 +17,7 @@ use pyo3::prelude::*;
 use std::collections::BTreeMap;
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.saccr", "SaCcrTrade")]
-#[pyclass(
-    name = "SaCcrTrade",
-    module = "finstack_quant.margin",
-    skip_from_py_object,
-    frozen
-)]
+#[pyclass(name = "SaCcrTrade", module = "finstack_quant.margin", frozen)]
 #[derive(Clone)]
 pub struct PySaCcrTrade {
     pub(crate) inner: SaCcrTrade,
@@ -125,7 +120,6 @@ tabular_methods!(
 #[pyclass(
     name = "SaCcrNettingSetConfig",
     module = "finstack_quant.margin",
-    skip_from_py_object,
     frozen
 )]
 #[derive(Clone)]
@@ -208,12 +202,7 @@ impl PySaCcrNettingSetConfig {
 serde_repr!(PySaCcrNettingSetConfig, "SaCcrNettingSetConfig");
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.saccr", "SaCcrEngine")]
-#[pyclass(
-    name = "SaCcrEngine",
-    module = "finstack_quant.margin",
-    skip_from_py_object,
-    frozen
-)]
+#[pyclass(name = "SaCcrEngine", module = "finstack_quant.margin", frozen)]
 pub struct PySaCcrEngine {
     inner: SaCcrEngine,
 }
@@ -255,12 +244,7 @@ impl PySaCcrEngine {
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.saccr", "EadResult")]
-#[pyclass(
-    name = "EadResult",
-    module = "finstack_quant.margin",
-    frozen,
-    skip_from_py_object
-)]
+#[pyclass(name = "EadResult", module = "finstack_quant.margin", frozen)]
 #[derive(Clone)]
 pub struct PyEadResult {
     inner: EadResult,

@@ -27,7 +27,7 @@ fn test_multiple_contracts() {
     // 5 contracts = 5 * face value
     let future = InterestRateFuture {
         id: "IRF_5_CONTRACTS".into(),
-        terms: listed_terms(5_000_000.0, start, 97.50, Position::Long),
+        terms: listed_terms(5.0, start, 97.50, Position::Long),
         fixing_date: Some(start),
         period_start: Some(start),
         period_end: Some(end),
@@ -58,7 +58,7 @@ fn test_different_day_counts() {
     for day_count in day_counts {
         let future = InterestRateFuture {
             id: "IRF_DC_TEST".into(),
-            terms: listed_terms(1_000_000.0, start, 97.50, Position::Long),
+            terms: listed_terms(1.0, start, 97.50, Position::Long),
             fixing_date: Some(start),
             period_start: Some(start),
             period_end: Some(end),
@@ -84,24 +84,8 @@ fn test_different_day_counts() {
 fn test_long_and_short_positions() {
     let (_, start, end) = standard_dates();
 
-    let long = create_custom_future(
-        "LONG",
-        1_000_000.0,
-        start,
-        start,
-        end,
-        97.50,
-        Position::Long,
-    );
-    let short = create_custom_future(
-        "SHORT",
-        1_000_000.0,
-        start,
-        start,
-        end,
-        97.50,
-        Position::Short,
-    );
+    let long = create_custom_future("LONG", 1.0, start, start, end, 97.50, Position::Long);
+    let short = create_custom_future("SHORT", 1.0, start, start, end, 97.50, Position::Short);
 
     assert_eq!(long.terms.position, Position::Long);
     assert_eq!(short.terms.position, Position::Short);

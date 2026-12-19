@@ -67,10 +67,22 @@ fn required_metrics(problem: &PortfolioOptimizationProblem) -> Vec<MetricId> {
     let mut metrics = Vec::new();
 
     let mut add_metric = |ppm: &PerPositionMetric| {
-        if let PerPositionMetric::Metric(id) = ppm
-            && !metrics.contains(id)
-        {
-            metrics.push(id.clone());
+        let id = match ppm {
+            PerPositionMetric::Metric(id) => id.clone(),
+            PerPositionMetric::CustomKey(key) => {
+                // Qualified measures such as delta::AAPL are emitted by
+                // their base calculator. Keep the full key for the lookup.
+                // Unregistered keys retain the chosen missing-input policy.
+                let base = key.split_once("::").map_or(key.as_str(), |(base, _)| base);
+                let Ok(id) = MetricId::parse_strict(base) else {
+                    return;
+                };
+                id
+            }
+            _ => return,
+        };
+        if !metrics.contains(&id) {
+            metrics.push(id);
         }
     };
 
@@ -1053,7 +1065,7 @@ mod tests {
         metric: &PerPositionMetric,
         feat: &DecisionFeatures,
         missing_policy: MissingMetricPolicy,
-    ) -> Result<f64> {
+    ) -> Result<Option<f64>> {
         let item = DecisionItem {
             position_id: PositionId::from("P"),
             entity_id: crate::types::EntityId::from("ENT"),
@@ -1064,7 +1076,7 @@ mod tests {
             metrics_failed: false,
             missing_inputs: false,
         };
-        Ok(expression_value(metric, None, &item, feat, missing_policy)?.unwrap_or(f64::NAN))
+        expression_value(metric, None, &item, feat, missing_policy)
     }
     #[test]
     fn attribute_indicator_metric_evaluates_correctly() {
@@ -1096,7 +1108,7 @@ mod tests {
             MissingMetricPolicy::Zero,
         )
         .expect("should resolve");
-        assert_eq!(matching, 1.0);
+        assert_eq!(matching, Some(1.0));
 
         let non_matching = per_position_metric_value(
             &PerPositionMetric::AttributeIndicator(crate::types::AttributeTest::new(
@@ -1108,7 +1120,7 @@ mod tests {
             MissingMetricPolicy::Zero,
         )
         .expect("should resolve");
-        assert_eq!(non_matching, 0.0);
+        assert_eq!(non_matching, Some(0.0));
     }
 
     #[test]
@@ -1134,7 +1146,16 @@ mod tests {
             MissingMetricPolicy::Zero,
         )
         .expect("should resolve");
-        assert_eq!(value, 650.0);
+        assert_eq!(value, Some(650.0));
+        assert_eq!(
+            per_position_metric_value(
+                &PerPositionMetric::Attribute("other".to_string()),
+                &feat,
+                MissingMetricPolicy::Exclude
+            )
+            .expect("optional metric"),
+            None
+        );
     }
 
     #[test]

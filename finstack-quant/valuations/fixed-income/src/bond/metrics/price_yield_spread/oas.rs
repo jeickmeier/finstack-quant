@@ -224,60 +224,9 @@ mod tests {
     use finstack_quant_core::types::Rate;
     use finstack_quant_valuations_core::instruments::Instrument;
     use finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides;
-    use finstack_quant_valuations_core::pricer::{
-        InstrumentType, ModelKey, Pricer, PricerKey, PricerRegistry, PricingDispatch, PricingError,
-        expect_inst,
-    };
-    use finstack_quant_valuations_core::results::ValuationResult;
+    use finstack_quant_valuations_core::pricer::{ModelKey, PricerRegistry, PricingDispatch};
     use std::sync::Arc;
-    use std::sync::atomic::{AtomicUsize, Ordering};
     use time::macros::date;
-
-    struct LinearOasPricer {
-        calls: Arc<AtomicUsize>,
-    }
-
-    impl LinearOasPricer {
-        fn price(&self, instrument: &dyn Instrument) -> f64 {
-            self.calls.fetch_add(1, Ordering::SeqCst);
-            let bond = expect_inst::<Bond>(instrument, InstrumentType::Bond)
-                .expect("OAS test pricer expects a bond");
-            let oas = bond
-                .instrument_pricing_overrides
-                .market_quotes
-                .quoted_oas
-                .expect("every OAS solver trial must carry quoted_oas");
-            1_000.0 - 10_000.0 * oas
-        }
-    }
-
-    impl Pricer for LinearOasPricer {
-        fn key(&self) -> PricerKey {
-            PricerKey::new(InstrumentType::Bond, ModelKey::HazardRate)
-        }
-
-        fn price_dyn(
-            &self,
-            instrument: &dyn Instrument,
-            _market: &MarketContext,
-            as_of: finstack_quant_core::dates::Date,
-        ) -> std::result::Result<ValuationResult, PricingError> {
-            Ok(ValuationResult::stamped(
-                instrument.id(),
-                as_of,
-                Money::new(self.price(instrument), Currency::USD).expect("valid money fixture"),
-            ))
-        }
-
-        fn price_raw_dyn(
-            &self,
-            instrument: &dyn Instrument,
-            _market: &MarketContext,
-            _as_of: finstack_quant_core::dates::Date,
-        ) -> std::result::Result<f64, PricingError> {
-            Ok(self.price(instrument))
-        }
-    }
 
     #[test]
     fn deterministic_floor_only_clean_quote_oas_reproduces_price() {
@@ -316,13 +265,17 @@ mod tests {
             )
             .expect("insert market curve");
         let expected_oas = 0.0025;
-        let target_dirty = price_from_oas(&bond, &market, as_of, ModelKey::Tree, expected_oas)
-            .expect("target option price");
-        let quote_context =
-            crate::bond::pricing::settlement::QuoteDateContext::new(&bond, &market, as_of)
-                .expect("quote context");
-        let target_clean_pct =
-            (target_dirty - quote_context.accrued_at_quote_date) / bond.notional.amount() * 100.0;
+        let quotes = crate::bond::pricing::quote_conversions::compute_quotes(
+            &bond,
+            &market,
+            as_of,
+            crate::BondQuoteInput::Oas(expected_oas),
+            finstack_quant_valuations_core::instruments::PricingOptions::default()
+                .with_model(ModelKey::Tree),
+        )
+        .unwrap();
+        let target_dirty = quotes.dirty_price_currency;
+        let target_clean_pct = quotes.clean_price_pct;
         bond.instrument_pricing_overrides
             .market_quotes
             .quoted_clean_price_pct = Some(target_clean_pct);
@@ -366,8 +319,8 @@ mod tests {
         bond.issue_date = settlement;
         let oas = 0.012;
         let forward = ForwardCurve::flat(index, trade, 0.03, DayCount::Act360)?;
-        let projected =
-            forward.rate_between_dates(settlement, date!(2024 - 10 - 17), 92.0 / 360.0)?;
+        // 92 ACT/360 days at 3% continuous, expressed as a simple deposit rate.
+        let projected = 0.030115294453040734;
         let market = MarketContext::new()
             .insert(DiscountCurve::flat(
                 "USD-OIS",
@@ -543,13 +496,27 @@ mod tests {
                 .expect("valid discount curve"),
             )
             .expect("insert market curve");
-        let calls = Arc::new(AtomicUsize::new(0));
+        bond.credit_curve_id = Some("ACME-HZD".into());
+        let market = market
+            .insert(
+                finstack_quant_core::market_data::term_structures::HazardCurve::flat(
+                    "ACME-HZD",
+                    as_of,
+                    0.02,
+                    0.0,
+                    finstack_quant_core::dates::DayCount::Act365F,
+                )
+                .unwrap(),
+            )
+            .unwrap();
+        let calls = Arc::new(std::sync::Mutex::new(Vec::new()));
         let mut registry = PricerRegistry::new();
         registry
-            .register(LinearOasPricer {
-                calls: Arc::clone(&calls),
-            })
-            .expect("unique custom pricer");
+            .register(
+                crate::bond::pricing::BondPricer::new(ModelKey::HazardRate)
+                    .record_dates(Arc::clone(&calls)),
+            )
+            .unwrap();
         let mut context = MetricContext::new(
             Arc::new(bond.clone()),
             Arc::new(market),
@@ -565,9 +532,15 @@ mod tests {
         let solved = oas_decimal_from_quote_overrides(&bond, &context)
             .expect("custom-model OAS solve")
             .expect("price-driving quote");
-        assert!((solved - 0.002).abs() < 1.0e-10, "solved={solved}");
+        // Independent ACT/365F PV solve for the ten USNY semiannual
+        // coupons and USD 1,000 principal, 4% flat rate and 2% hazard
+        // with zero recovery, to USD 980.
         assert!(
-            calls.load(Ordering::SeqCst) >= 2,
+            (solved + 0.016005211938514938).abs() < 1e-10,
+            "solved={solved}"
+        );
+        assert!(
+            calls.lock().unwrap().len() >= 2,
             "every objective evaluation must use the selected registry pricer"
         );
     }

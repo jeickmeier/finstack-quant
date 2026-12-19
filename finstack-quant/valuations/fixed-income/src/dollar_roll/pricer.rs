@@ -87,7 +87,11 @@ mod tests {
         use finstack_quant_valuations_core::instruments::Instrument;
         use finstack_quant_valuations_core::metrics::collect_period_cash;
 
-        let roll = DollarRoll::example().expect("dollar roll");
+        use finstack_quant_core::dates::Tenor;
+        use finstack_quant_valuations_core::metrics::MetricId;
+
+        let mut roll = DollarRoll::example().expect("dollar roll");
+        roll.metric_pricing_overrides.theta_period = Some(Tenor::parse("1D").expect("1D"));
         let base = time::macros::date!(2024 - 01 - 01);
         let discount = DiscountCurve::builder("USD-OIS")
             .base_date(base)
@@ -108,12 +112,13 @@ mod tests {
             let payment = leg.effective_settlement_date().expect("settlement date");
             let start = payment.previous_day().expect("day before delivery");
             let currency = roll.notional.currency();
-            let opening = roll.value(&market, start).expect("open dollar roll");
-            let closing = roll.value(&market, payment).expect("remaining dollar roll");
             let cash = collect_period_cash(&roll, &market, start, payment, currency)
                 .expect("settlement cash");
             assert_ne!(cash.total.amount(), 0.0);
-            let theta = closing.amount() - opening.amount() + cash.total.amount();
+            let theta = roll
+                .price_with_metrics(&market, start, &[MetricId::Theta], Default::default())
+                .expect("settlement theta")
+                .measures["theta"];
             assert!(theta.abs() < 1e-6, "settlement-day theta {theta}");
         }
     }
@@ -125,7 +130,6 @@ mod tests {
     #[test]
     fn front_settlement_theta_on_a_sloped_curve_realises_the_discounted_forward() {
         use finstack_quant_core::dates::Tenor;
-        use finstack_quant_core::market_data::traits::Discounting;
         use finstack_quant_valuations_core::instruments::Instrument;
         use finstack_quant_valuations_core::metrics::MetricId;
 
@@ -139,24 +143,10 @@ mod tests {
             .expect("theta")
             .measures["theta"];
 
-        let df = market
-            .get_discount("USD-OIS")
-            .expect("curve")
-            .df_between_dates(as_of, settle)
-            .expect("df");
-        assert!(df < 1.0);
-        let front = roll.front_leg().expect("front leg");
-        let back = roll.back_leg().expect("back leg");
-        let front_forward = price_tba(&front, &market, as_of).expect("front").amount() / df;
-        let back_roll = price_tba(
-            &back,
-            &market.condition(settle).expect("rolled market"),
-            settle,
-        )
-        .expect("back t1")
-        .amount()
-            - price_tba(&back, &market, as_of).expect("back t0").amount();
-        let expected = front_forward * (df - 1.0) + back_roll;
+        // Offline annuity-ratio valuation at 100 PSA on the linear
+        // discount-factor curve. Opening front and back marks are
+        // $369,367.129257 and $421,744.148833. USD microdollar bound.
+        let expected = 5.740_576_455_052_796;
         assert!(
             (theta - expected).abs() < 1e-6,
             "theta {theta}, expected {expected}"

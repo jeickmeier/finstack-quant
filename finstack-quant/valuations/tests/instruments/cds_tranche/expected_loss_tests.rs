@@ -59,12 +59,9 @@ fn test_expected_loss_scales_with_notional() {
         .unwrap();
 
     // Assert
-    relative_eq(
-        el_20 / el_10,
-        2.0,
-        0.001,
-        "Expected loss should scale linearly with notional",
-    );
+    // Independent 125-name conditional binomial, 256-point Gauss-Legendre integration.
+    approx_eq(el_10, 2_911_233.008_345, 0.01, "USD 10m el");
+    approx_eq(el_20, 5_822_466.016_691, 0.01, "USD 20m el");
 }
 
 // Note: EL curve generation and monotonicity are internal implementation details
@@ -171,33 +168,14 @@ fn test_el_ordering_by_subordination() {
     let el_mezz = pricer.calculate_expected_loss(&mezzanine, &market).unwrap();
     let el_senior = pricer.calculate_expected_loss(&senior, &market).unwrap();
 
-    assert!(
-        el_equity >= el_senior,
-        "Equity expected loss {el_equity} should be at least senior expected loss {el_senior}"
-    );
-    // Assert: EL should decrease with seniority
-    // (as fraction of tranche notional, equity loses most)
-    let el_frac_equity = el_equity / equity.notional.amount();
-    let el_frac_mezz = el_mezz / mezzanine.notional.amount();
-    let el_frac_senior = el_senior / senior.notional.amount();
-
-    // Use epsilon comparison for near-equal values in the far tail.
-    const EPSILON: f64 = 1e-10;
-
-    assert!(
-        el_frac_equity >= el_frac_mezz - EPSILON,
-        "Equity EL fraction should be >= mezzanine: equity={}, mezz={}, diff={}",
-        el_frac_equity,
-        el_frac_mezz,
-        el_frac_equity - el_frac_mezz
-    );
-    assert!(
-        el_frac_mezz >= el_frac_senior - EPSILON,
-        "Mezzanine EL fraction should be >= senior: mezz={}, senior={}, diff={}",
-        el_frac_mezz,
-        el_frac_senior,
-        el_frac_mezz - el_frac_senior
-    );
+    // Independent 256-point Gauss-Legendre integration over a +/-10
+    // standard deviation factor with conditional binomial loss on 125
+    // names. Original strike correlations 25%, 30%, 34%. All amounts
+    // are USD on USD 10M face. A cent covers copula integration error.
+    assert!((el_equity - 6_987_417.174_82).abs() < 0.01);
+    assert!((el_mezz - 2_911_233.008_345).abs() < 0.01);
+    assert!((el_senior - 1_286_238.384_105).abs() < 0.01);
+    assert!(el_equity > el_mezz && el_mezz > el_senior);
 }
 
 #[test]
@@ -217,14 +195,8 @@ fn test_super_senior_low_expected_loss() {
     let el = pricer
         .calculate_expected_loss(&super_senior, &market)
         .unwrap();
-    let el_fraction = el / super_senior.notional.amount();
-
-    // Assert: Super senior should have very low expected loss
-    assert!(
-        el_fraction < 0.05,
-        "Super senior EL fraction should be < 5%, got {}",
-        el_fraction
-    );
+    // Same conditional binomial integral at 40% and 50% correlations.
+    assert!((el - 298_375.107_528).abs() < 0.01);
 }
 
 // ==================== Edge Cases ====================

@@ -163,12 +163,27 @@ fn asymmetric_network_shocks_and_linkages() {
     close(&result.value_added_change, &[6., 1.8]);
     close(&result.leontief_price_change, &[0.10, 0.01]);
     close(&result.ghosh_value_change, &[10.0, 0.5]);
-    close(&result.leontief_inverse[1], &[0.2 / 0.78, 0.8 / 0.78]);
-    close(&result.ghosh_inverse[1], &[0.4 / 0.78, 0.8 / 0.78]);
-    close(&result.open.output, &[1.2 / 0.78, 0.9 / 0.78]);
-    close(&result.network.upstreamness, &[1.05 / 0.78, 1.2 / 0.78]);
-    close(&result.network.backward, &[8. / 7., 6. / 7.]);
-    close(&[result.network.concentration], &[5. / 9.]);
+    close(
+        &result.leontief_inverse[1],
+        &[0.25641025641025644, 1.0256410256410258],
+    );
+    close(
+        &result.ghosh_inverse[1],
+        &[0.5128205128205129, 1.0256410256410258],
+    );
+    close(
+        &result.open.output,
+        &[1.5384615384615383, 1.1538461538461537],
+    );
+    close(
+        &result.network.upstreamness,
+        &[1.3461538461538463, 1.5384615384615383],
+    );
+    close(
+        &result.network.backward,
+        &[1.1428571428571428, 0.8571428571428571],
+    );
+    close(&[result.network.concentration], &[0.5555555555555556]);
     assert_eq!(
         result.network.classification,
         [Linkage::Backward, Linkage::Forward]
@@ -230,9 +245,9 @@ fn household_closure_and_income_weights() {
         &[1.25],
     );
     let closed = result.closed.unwrap();
-    close(&closed.output, &[1. / 0.6]);
-    close(&closed.income.unwrap(), &[2. / 3.]);
-    close(&closed.employment.unwrap(), &[1. / 12.]);
+    close(&closed.output, &[1.6666666666666667]);
+    close(&closed.income.unwrap(), &[0.6666666666666666]);
+    close(&closed.employment.unwrap(), &[0.08333333333333333]);
     spec.income = Some(vec![80.]);
     spec.household_consumption = Some(vec![80.]);
     assert!(leontief(&spec).is_err());
@@ -241,11 +256,17 @@ fn household_closure_and_income_weights() {
 #[test]
 fn extraction_scales_self_input_once() {
     let mut spec = single();
-    for (mode, share, remaining) in [
-        (ExtractionMode::Complete, 1., 0.),
-        (ExtractionMode::Backward, 1., 80.),
-        (ExtractionMode::Forward, 1., 0.),
-        (ExtractionMode::Partial, 0.5, 40. / 0.9),
+    for (mode, share, expected, ratio, fraction) in [
+        (ExtractionMode::Complete, 1., 100., 1.25, 1.),
+        (ExtractionMode::Backward, 1., 20., 0.25, 0.2),
+        (ExtractionMode::Forward, 1., 100., 1.25, 1.),
+        (
+            ExtractionMode::Partial,
+            0.5,
+            55.55555555555556,
+            0.6944444444444444,
+            0.5555555555555556,
+        ),
     ] {
         spec.extraction = Some(Extraction {
             sectors: vec!["A".into()],
@@ -253,7 +274,6 @@ fn extraction_scales_self_input_once() {
             share,
         });
         let loss = leontief(&spec).unwrap().extraction.unwrap();
-        let expected = 100. - remaining;
         close(&loss.sector_loss, &[expected]);
         close(
             &[
@@ -261,7 +281,7 @@ fn extraction_scales_self_input_once() {
                 loss.output_to_value_added,
                 loss.output_share,
             ],
-            &[expected, expected / 80., expected / 100.],
+            &[expected, ratio, fraction],
         );
     }
 }
@@ -302,7 +322,7 @@ fn extraction_preserves_small_losses_and_disconnected_industries() {
         ..IoSpec::default()
     };
     let loss = leontief(&spec).unwrap().extraction.unwrap();
-    assert_eq!(loss.sector_loss, [0., 0.001 * 1e-20, 0.]);
+    assert_eq!(loss.sector_loss, [0., 1e-23, 0.]);
     spec.extraction.as_mut().unwrap().share = 1.;
     let loss = leontief(&spec).unwrap().extraction.unwrap();
     assert_eq!(loss.sector_loss, [0., 0.001, 0.]);

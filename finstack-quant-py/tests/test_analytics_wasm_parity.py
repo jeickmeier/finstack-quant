@@ -1,6 +1,6 @@
 """Cross-host goldens for the ``Performance`` array constructors and JSON round trip.
 
-``tests/data/analytics_wasm_parity.json`` holds the Python outputs for a fixed
+``tests/data/analytics_wasm_parity.json`` holds checked numerical references for a fixed
 price panel and a fixed return panel. This module pins Python to that file and
 ``finstack-quant-wasm/tests/facade/analytics_parity.test.mjs`` pins the WASM
 constructor ``new Performance(...)`` and members ``fromReturns``, ``toJson`` and
@@ -84,6 +84,6 @@ def test_json_round_trip_matches_the_shared_golden() -> None:
     assert json.loads(panel.to_json()) == GOLDEN["prices"]["json"]
     rebuilt = Performance.from_json(panel.to_json())
     assert rebuilt.to_json() == panel.to_json()
-    assert rebuilt.sharpe(risk_free_rate=0.0) == panel.sharpe(risk_free_rate=0.0)
+    assert rebuilt.sharpe(risk_free_rate=0.0).to_list() == pytest.approx(GOLDEN["prices"]["sharpe"], rel=1e-12)
     with pytest.raises(ValueError, match="invalid Performance JSON"):
         Performance.from_json("{ not json")

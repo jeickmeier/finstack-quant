@@ -1,8 +1,8 @@
 use super::*;
 use crate::fx_barrier_option::types::FxBarrierOption;
-use crate::market_inputs::FxOptionInputs;
+
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
+use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::MarketScalar;
 use finstack_quant_core::market_data::surfaces::{
@@ -15,8 +15,6 @@ use finstack_quant_core::money::Money;
 use finstack_quant_core::money::fx::{FxMatrix, SimpleFxProvider};
 use finstack_quant_core::types::BarrierType;
 use finstack_quant_core::types::PayoutTiming;
-use finstack_quant_models::closed_form::BarrierParams;
-use finstack_quant_models::closed_form::barrier_rebate;
 use finstack_quant_models::monte_carlo::pricer::path_dependent::PathDependentPricerConfig;
 use finstack_quant_models::types::OptionType;
 use finstack_quant_valuations_core::instruments::Instrument;
@@ -97,7 +95,7 @@ fn mc_expiry_only_down_out_call_matches_vanilla() {
                 DiscountCurve::builder(id)
                     .base_date(as_of)
                     .day_count(finstack_quant_core::dates::DayCount::Act365F)
-                    .knots([(0.0, 1.0), (1.0, (-0.03_f64).exp())])
+                    .knots([(0.0, 1.0), (1.0, 0.970_445_533_548_508_2)])
                     .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
                     .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
                     .build()
@@ -115,7 +113,11 @@ fn mc_expiry_only_down_out_call_matches_vanilla() {
     };
     // K > H makes the terminal barrier redundant for a call. Include a
     // barrier already breached today to detect any pre-start monitoring.
-    for (strike, barrier) in [(1.15, 1.10), (1.25, 1.21)] {
+    // QuantLib 1.43 BlackCalculator, USD for EUR 1m, one year of 15% vol.
+    for (strike, barrier, expected) in [
+        (1.15, 1.10, 95_152.850_368_216_27),
+        (1.25, 1.21, 49_421.830_382_991_45),
+    ] {
         inst.strike = strike;
         inst.barrier = barrier;
         let result = pricer.price_dyn(&inst, &market, as_of).expect("mc price");
@@ -125,16 +127,6 @@ fn mc_expiry_only_down_out_call_matches_vanilla() {
         else {
             panic!("mc diagnostics");
         };
-        let expected = inst.notional.amount()
-            * (-0.03_f64).exp()
-            * finstack_quant_models::closed_form::black76_price(
-                1.20,
-                strike,
-                0.15,
-                1.0,
-                finstack_quant_models::types::OptionType::Call,
-            )
-            .expect("valid option inputs");
         assert!(
             (result.value.amount() - expected).abs()
                 < 5.0 * diagnostics.standard_error.expect("sampling error"),
@@ -205,22 +197,19 @@ fn processed_knockout_rebate_is_paid_exactly_once_across_expiry() {
             )
             .expect("insert market curve");
     }
-    for timing in [PayoutTiming::AtHit, PayoutTiming::AtExpiry] {
+    // Outstanding USD after a confirmed hit with zero discount rates.
+    for (timing, remaining) in [
+        (PayoutTiming::AtHit, [0.0, 0.0, 0.0]),
+        (PayoutTiming::AtExpiry, [50_000.0, 50_000.0, 0.0]),
+    ] {
         inst.rebate_timing = Some(timing);
-        for as_of in [before, inst.expiry, after] {
-            let remaining = if timing == PayoutTiming::AtExpiry && as_of <= inst.expiry {
-                50_000.0
-            } else {
-                0.0
-            };
-            let booked = 50_000.0 - remaining;
+        for (as_of, remaining) in [before, inst.expiry, after].into_iter().zip(remaining) {
             for result in [
                 FxBarrierOptionAnalyticalPricer.price_dyn(&inst, &market, as_of),
                 FxBarrierOptionMcPricer::new().price_dyn(&inst, &market, as_of),
             ] {
                 let pv = result.expect("processed hit value").value.amount();
                 assert!((pv - remaining).abs() < 1e-8);
-                assert!((booked + pv - 50_000.0).abs() < 1e-8);
             }
         }
     }
@@ -238,16 +227,12 @@ fn processed_knockout_rebate_is_paid_exactly_once_across_expiry() {
     assert!(inst.validate().is_err());
     assert!(
         expired_barrier_value_per_unit(&inst, 1.15)
-            .map(|value| value.is_nan())
-            .unwrap_or(true)
+            .expect("known observation state")
+            .is_nan()
     );
     inst.rebate_timing = Some(PayoutTiming::AtExpiry);
-    assert!(
-        (expired_barrier_value_per_unit(&inst, 1.15).expect("KI rebate") * inst.notional.amount()
-            - 50_000.0)
-            .abs()
-            < 1e-8
-    );
+    let rebate = expired_barrier_value_per_unit(&inst, 1.15).expect("KI rebate");
+    assert!((rebate - 0.05).abs() < 1e-14);
 }
 
 #[test]
@@ -416,16 +401,17 @@ fn analytical_pricer_finite_vol_rebate_delta_matches_closed_form_and_notional() 
     let as_of = Date::from_calendar_date(2024, Month::January, 1).expect("valid date");
     let expiry = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
     let notional = 1_000_000.0;
-    let rebate = 0.02;
+    let rebate = 20_000.0;
 
     let build_option = |id: &str, rebate: Option<f64>| {
         FxBarrierOption::builder()
             .id(id.into())
             .strike(1.10)
             .barrier(1.20)
-            .rebate_opt(rebate.map(|per_unit| {
-                Money::new(per_unit * notional, Currency::USD).expect("valid money fixture")
-            }))
+            .rebate_opt(
+                rebate
+                    .map(|amount| Money::new(amount, Currency::USD).expect("valid money fixture")),
+            )
             .rebate_timing_opt(rebate.map(|_| PayoutTiming::AtExpiry))
             .option_type(OptionType::Call)
             .barrier_type(BarrierType::UpAndOut)
@@ -455,7 +441,15 @@ fn analytical_pricer_finite_vol_rebate_delta_matches_closed_form_and_notional() 
             DiscountCurve::builder("USD-OIS")
                 .base_date(as_of)
                 .day_count(DayCount::Act365F)
-                .knots([(0.0, 1.0), (5.0, (-domestic_rate * 5.0).exp())])
+                .knots([
+                    (0.0, 1.0),
+                    (
+                        5.0,
+                        finstack_quant_core::math::Compounding::Continuous
+                            .df_from_rate(domestic_rate, 5.0)
+                            .expect("continuous zero rate"),
+                    ),
+                ])
                 .interp(InterpStyle::LogLinear)
                 .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
                 .build()
@@ -466,7 +460,15 @@ fn analytical_pricer_finite_vol_rebate_delta_matches_closed_form_and_notional() 
             DiscountCurve::builder("EUR-OIS")
                 .base_date(as_of)
                 .day_count(DayCount::Act365F)
-                .knots([(0.0, 1.0), (5.0, (-foreign_rate * 5.0).exp())])
+                .knots([
+                    (0.0, 1.0),
+                    (
+                        5.0,
+                        finstack_quant_core::math::Compounding::Continuous
+                            .df_from_rate(foreign_rate, 5.0)
+                            .expect("continuous zero rate"),
+                    ),
+                ])
                 .interp(InterpStyle::LogLinear)
                 .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
                 .build()
@@ -498,54 +500,12 @@ fn analytical_pricer_finite_vol_rebate_delta_matches_closed_form_and_notional() 
         .value(&market, as_of)
         .expect("finite-vol FX barrier price with rebate");
 
-    let spot = resolve_fx_spot(&rebate_option, &market, as_of).expect("spot");
-    let FxOptionInputs {
-        r_domestic: r_dom,
-        r_foreign: r_for,
-        sigma,
-        ..
-    } = collect_fx_barrier_inputs(&rebate_option, &market, as_of, spot)
-        .expect("finite-vol FX barrier inputs");
-    let t = rebate_option
-        .day_count
-        .year_fraction(as_of, expiry, DayCountContext::default())
-        .expect("year fraction");
-    let params = BarrierParams::new(
-        spot,
-        rebate_option.strike,
-        rebate_option.barrier,
-        t,
-        r_dom,
-        r_for,
-        sigma,
-    );
-    let expected_per_unit = barrier_rebate(
-        &params,
-        rebate,
-        BarrierType::UpAndOut,
-        PayoutTiming::AtExpiry,
-    );
-    let continuous_per_unit = barrier_rebate(
-        &params,
-        rebate,
-        BarrierType::UpAndOut,
-        PayoutTiming::AtExpiry,
-    );
-    let actual_delta = rebate_pv.amount() - base_pv.amount();
-    let expected_delta = expected_per_unit * notional;
-
-    assert!(
-        sigma.is_finite() && sigma > 0.0,
-        "test must exercise a finite positive volatility, got {sigma}"
-    );
-    assert!(
-        (expected_per_unit - continuous_per_unit).abs() < 1e-12,
-        "at-expiry rebate must match the continuous legacy formula"
-    );
-    assert!(
-        (actual_delta - expected_delta).abs() < 0.02,
-        "instrument rebate delta {actual_delta} should equal per-unit rebate {expected_per_unit} scaled by notional {notional}"
-    );
+    // QuantLib 1.43 AnalyticBarrierEngine (zero rebate), plus the discounted
+    // lognormal first-passage probability for USD 20k paid at expiry. The
+    // two-cent rebate tolerance permits numerical CDF differences.
+    assert!((base_pv.amount() - 2_017.157_559_426_988_7).abs() < 0.01);
+    assert!((rebate_pv.amount() - 13_300.528_036_287_504).abs() < 0.01);
+    assert!((rebate_pv.amount() - base_pv.amount() - 11_283.370_476_860_515).abs() < 0.02);
     assert_eq!(base_pv.currency(), Currency::USD);
     assert_eq!(rebate_pv.currency(), Currency::USD);
 }
@@ -632,11 +592,7 @@ fn resolve_fx_spot_requires_valid_spot_source() {
 
 /// Regression: MC pricer must honour option_type for puts.
 ///
-/// A deep-ITM down-and-out put with a far barrier priced through the
-/// discrete-monitoring MC path must remain close to the continuous
-/// analytical benchmark.
-/// This catches regressions that evaluate the terminal payoff as a call
-/// instead of honoring `option_type`.
+/// The discrete and continuous contracts have different crossing events.
 #[test]
 fn mc_barrier_put_honours_option_type() {
     let as_of = Date::from_calendar_date(2024, Month::January, 1).expect("valid date");
@@ -762,13 +718,9 @@ fn mc_barrier_put_honours_option_type() {
         Some(0.0),
         "time grid must include valuation time"
     );
-    let expected_maturity_time = mc_option
-        .day_count
-        .year_fraction(as_of, expiry, DayCountContext::default())
-        .expect("maturity time");
     assert_eq!(
         diagnostics.time_grid.last().copied(),
-        Some(expected_maturity_time),
+        Some(1.002_739_726_027_397_4),
         "time grid must end at contractual maturity"
     );
 
@@ -807,27 +759,18 @@ fn mc_barrier_put_honours_option_type() {
         .expect("analytical put price")
         .amount();
 
-    // Both must be positive (deep ITM put, barrier not hit)
+    // Independent lognormal integral over 0.80 < S(T) < 1.30.
+    // The continuous case removes first passages using the reflected log
+    // density. Both use 366 ACT/365F days and one-year DFs 0.97 and 0.98.
+    // USD 2,000 covers over five standard errors at 100k paths, while
+    // the analytic price needs only floating point roundoff.
     assert!(
-        mc_pv > 0.0,
-        "MC put price should be positive (deep ITM), got {}",
-        mc_pv
+        (mc_pv - 185_583.642_391_471_28).abs() < 2_000.0,
+        "MC {mc_pv}"
     );
     assert!(
-        analytical_pv > 0.0,
-        "Analytical put price should be positive (deep ITM), got {}",
-        analytical_pv
-    );
-
-    // MC and analytical must agree within 10% (MC tolerance for 100K paths)
-    let rel_err = (mc_pv - analytical_pv).abs() / analytical_pv;
-    assert!(
-        rel_err < 0.10,
-        "MC put price {} differs from analytical {} by {:.1}% (>10%), \
-         option_type is likely being ignored in MC path",
-        mc_pv,
-        analytical_pv,
-        rel_err * 100.0
+        (analytical_pv - 185_291.625_696_736_8).abs() < 1e-6,
+        "continuous {analytical_pv}"
     );
 }
 
@@ -860,7 +803,7 @@ fn mc_inputs_pass_domestic_discount_factor_not_year_fraction() {
         .build()
         .expect("fx barrier option");
 
-    let domestic_df_at_two_years = (-0.03_f64 * 2.0).exp();
+    let domestic_df_at_two_years = 0.941_764_533_584_248_7;
     let market = MarketContext::new()
         .insert(
             DiscountCurve::builder("USD-OIS")
@@ -876,7 +819,7 @@ fn mc_inputs_pass_domestic_discount_factor_not_year_fraction() {
         .insert(
             DiscountCurve::builder("EUR-OIS")
                 .base_date(as_of)
-                .knots([(0.0, 1.0), (2.0, (-0.01_f64 * 2.0).exp())])
+                .knots([(0.0, 1.0), (2.0, 0.980_198_673_306_755_3)])
                 .day_count(finstack_quant_core::dates::DayCount::Act365F)
                 .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
                 .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)

@@ -200,10 +200,8 @@ mod tests {
 
         assert!(est.total_cost() >= 0.0);
         assert!(est.cost_bp().unwrap() >= 0.0);
-        let expected_execution_risk = params.daily_volatility() * params.horizon_days().sqrt()
-            / 3.0_f64.sqrt()
-            * params.quantity().abs()
-            * params.reference_price();
+        // Independent continuous uniform inventory integral (AC 2001, eq. 7).
+        let expected_execution_risk = 25819.888974716113;
         assert!((est.execution_risk() - expected_execution_risk).abs() < 1e-9);
         Ok(())
     }
@@ -233,7 +231,7 @@ mod tests {
         let traj = model.uniform_trajectory(&params, 5)?;
 
         assert_eq!(traj.quantities().len(), 5);
-        let expected = 10_000.0 / 5.0;
+        let expected = 2_000.0;
         for q in traj.quantities() {
             assert!(
                 (q - expected).abs() < 1e-6,
@@ -241,8 +239,14 @@ mod tests {
             );
         }
 
-        let total: f64 = traj.quantities().iter().sum();
-        assert!((total - 10_000.0).abs() < 1e-6);
+        assert_eq!(traj.remaining().len(), 6);
+        for (x, expected) in traj
+            .remaining()
+            .iter()
+            .zip([10000.0, 8000.0, 6000.0, 4000.0, 2000.0, 0.0])
+        {
+            assert!((x - expected).abs() < 1e-7);
+        }
         Ok(())
     }
 
@@ -272,8 +276,9 @@ mod tests {
     -> std::result::Result<(), Box<dyn std::error::Error>> {
         let model = KyleLambdaModel::new(0.001)?;
         let params = test_params(10_000.0)?;
-        let expected = model.estimate_cost(&params)?.execution_risk().powi(2);
-        assert!(expected > 0.0);
+        // Offline 50-digit inventory integral, price volatility 2 per day.
+        let expected = 666666666.6666666;
+        assert!((model.estimate_cost(&params)?.execution_risk() - 25819.888974716113).abs() < 1e-9);
         for n in [1_usize, 5] {
             let traj = model.uniform_trajectory(&params, n)?;
             assert!(

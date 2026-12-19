@@ -18,7 +18,9 @@ instrument_class!(
     /// console.log(future.id);
     /// future.free();
     /// ```
-    JsEquityTotalReturnSwap, "EquityTotalReturnSwap", EquityTotalReturnSwap
+    JsEquityTotalReturnSwap,
+    "EquityTotalReturnSwap",
+    EquityTotalReturnSwap
 );
 instrument_surface!(
     JsEquityTotalReturnSwap,
@@ -96,7 +98,11 @@ builder_class!(
     /// updated.free();
     /// initial.free();
     /// ```
-    JsEquityTotalReturnSwapBuilder, "EquityTotalReturnSwapBuilder", EquityTotalReturnSwapBuilder, JsEquityTotalReturnSwap, |b| b.build()
+    JsEquityTotalReturnSwapBuilder,
+    "EquityTotalReturnSwapBuilder",
+    EquityTotalReturnSwapBuilder,
+    JsEquityTotalReturnSwap,
+    |b| b.build()
 );
 
 setters!(JsEquityTotalReturnSwapBuilder, "EquityTotalReturnSwapBuilder", {

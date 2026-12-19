@@ -42,9 +42,9 @@ fn reversion_matches_exact_paired_moments() {
     // Rational OLS from the 15 adjacent pairs with a free intercept.
     let fit = mean_reversion(&LEVELS).unwrap();
     assert_eq!(fit.n_obs, 15);
-    close(fit.phi, 335. / 542.);
-    close(fit.intercept, 3929. / 542.);
-    close(fit.equilibrium.unwrap(), 3929. / 207.);
+    close(fit.phi, 0.6180811808118081);
+    close(fit.intercept, 7.249077490774908);
+    close(fit.equilibrium.unwrap(), 18.980676328502415);
     close(fit.half_life.unwrap(), 1.440648682823572);
 }
 
@@ -83,21 +83,59 @@ fn unit_roots_and_explosive_fits_have_no_half_life_or_long_run_mean() {
 
 #[test]
 fn scaling_or_shifting_levels_preserves_persistence() {
-    let reference = mean_reversion(&LEVELS).unwrap();
-    let scaling = hurst(&LEVELS, 5).unwrap();
-    for (scale, offset) in [(1e200, 0.), (1e-200, 0.), (-1., 1e15)] {
+    // Adjacent-pair OLS and NumPy overlapping-increment references in
+    // each native unit. The translated equilibrium has a 0.125-unit ULP.
+    for (scale, offset, equilibrium, eq_budget, dispersion) in [
+        (
+            1e200,
+            0.,
+            1.8980676328502415e201,
+            1.898e188,
+            [
+                2.9619813188697418e+200,
+                3.264684252007554e+200,
+                4.4349339401229456e+200,
+                5.643949562732349e+200,
+                6.0521152643975404e+200,
+            ],
+        ),
+        (
+            1e-200,
+            0.,
+            1.8980676328502416e-199,
+            1.898e-212,
+            [
+                2.961981318869742e-200,
+                3.2646842520075545e-200,
+                4.4349339401229455e-200,
+                5.643949562732349e-200,
+                6.052115264397541e-200,
+            ],
+        ),
+        (
+            -1.,
+            1e15,
+            999999999999981.,
+            0.125,
+            [
+                2.961981318869742,
+                3.2646842520075543,
+                4.434933940122946,
+                5.643949562732349,
+                6.052115264397541,
+            ],
+        ),
+    ] {
         let levels = LEVELS.map(|x| scale * x + offset);
         let fit = mean_reversion(&levels).unwrap();
-        close(fit.phi, reference.phi);
-        close(fit.half_life.unwrap(), reference.half_life.unwrap());
-        close(
-            fit.equilibrium.unwrap(),
-            scale * reference.equilibrium.unwrap() + offset,
-        );
+        close(fit.phi, 0.6180811808118081);
+        close(fit.half_life.unwrap(), 1.440648682823572);
+        assert!((fit.equilibrium.unwrap() - equilibrium).abs() <= eq_budget);
         let hurst_fit = hurst(&levels, 5).unwrap();
-        close(hurst_fit.exponent, scaling.exponent);
-        for (sd, &original) in hurst_fit.lag_std_dev.iter().zip(&scaling.lag_std_dev) {
-            close(sd / scale.abs(), original);
+        close(hurst_fit.exponent, 0.47882561296108755);
+        assert_eq!(hurst_fit.lag_std_dev.len(), 5);
+        for (sd, expected) in hurst_fit.lag_std_dev.iter().zip(dispersion) {
+            assert!((sd - expected).abs() <= 1e-13 * expected);
         }
     }
 }

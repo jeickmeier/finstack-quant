@@ -56,9 +56,19 @@ def test_recovery_waterfall_delegates_collateral_and_priority_allocation() -> No
         "junior",
     ]
     assert all(isinstance(allocation, RecoveryAllocation) for allocation in result.allocations)
-    assert result.allocations[0].collateral_recovery == pytest.approx(45.0)
-    assert result.allocations[0].total_claim == 100.0
-    assert result.allocations[2].total_recovery == 0.0
+    # 45 is secured. The remaining 55 is shared in the ratio 55:100 by the first liens.
+    for allocation, claim, collateral, general, total in zip(
+        result.allocations,
+        [100.0, 100.0, 50.0],
+        [45.0, 0.0, 0.0],
+        [19.516129032258064, 35.483870967741936, 0.0],
+        [64.51612903225806, 35.483870967741936, 0.0],
+        strict=True,
+    ):
+        assert allocation.total_claim == claim
+        assert allocation.collateral_recovery == pytest.approx(collateral)
+        assert allocation.general_recovery == pytest.approx(general, abs=1e-12)
+        assert allocation.total_recovery == pytest.approx(total, abs=1e-12)
 
 
 def test_recovery_waterfall_maps_rust_validation_errors() -> None:
@@ -96,9 +106,15 @@ def test_recovery_waterfall_accepts_decimal_collateral_rounding() -> None:
 
     result = allocate_recovery(0.3, claims)
 
-    recovered = sum(allocation.total_recovery for allocation in result.allocations)
-    assert recovered + result.undistributed_estate == pytest.approx(0.3, abs=1.0e-15)
-    assert all(allocation.total_recovery <= allocation.total_claim for allocation in result.allocations)
+    assert result.total_distributed == pytest.approx(0.3, abs=1e-15)
+    assert result.undistributed_estate == pytest.approx(0.0, abs=1e-15)
+    for allocation, name, amount in zip(result.allocations, ["first", "second"], [0.1, 0.2], strict=True):
+        assert allocation.id == name
+        assert allocation.total_claim == amount
+        assert allocation.collateral_recovery == pytest.approx(amount, abs=1e-15)
+        assert allocation.general_recovery == pytest.approx(0.0, abs=1e-15)
+        assert allocation.total_recovery == pytest.approx(amount, abs=1e-15)
+        assert allocation.total_recovery <= amount
 
 
 def test_recovery_claim_and_allocation_round_trip() -> None:
@@ -115,7 +131,7 @@ def test_recovery_claim_and_allocation_round_trip() -> None:
         collateral_value=60.0,
     )
     assert RecoveryClaim.from_json(claim.to_json()) == claim
-    assert pickle.loads(pickle.dumps(claim))  # noqa: S301 - trusted in-process round trip == claim
+    assert pickle.loads(pickle.dumps(claim)) == claim  # noqa: S301 - trusted in-process round trip
     assert repr(claim) == 'RecoveryClaim(id="SEN", seniority="secured", priority=1, total_claim=100)'
 
     allocation = allocate_recovery(100.0, [claim]).allocations[0]

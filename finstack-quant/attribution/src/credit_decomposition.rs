@@ -469,6 +469,7 @@ mod tests {
                 fold_ups: vec![],
                 r_squared_histogram: None,
                 tag_taxonomy: std::collections::BTreeMap::new(),
+                covariance: None,
             },
         }
     }
@@ -493,7 +494,14 @@ mod tests {
     fn flat_discount(base: Date, r: f64) -> DiscountCurve {
         DiscountCurve::builder("USD-OIS")
             .base_date(base)
-            .knots([(0.0, 1.0), (10.0, (-r * 10.0).exp())])
+            .knots([
+                (0.0, 1.0),
+                (
+                    10.0,
+                    finstack_quant_core::cashflow::flat_discount_factor(r, 10.0)
+                        .expect("valid continuous zero quote"),
+                ),
+            ])
             .interp(InterpStyle::LogLinear)
             .day_count(finstack_quant_core::dates::DayCount::Act365F)
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -566,30 +574,19 @@ mod tests {
             .as_ref()
             .expect("decomposition");
 
-        let partition_sum = decomp.rates_carry_total.amount() + decomp.credit_carry_total.amount();
-        assert!(
-            (partition_sum - detail.total.amount()).abs() < 1e-10,
-            "rates ({}) + credit ({}) must equal carry_detail.total ({}); gap = {}",
-            decomp.rates_carry_total.amount(),
-            decomp.credit_carry_total.amount(),
-            detail.total.amount(),
-            partition_sum - detail.total.amount()
-        );
-        // The credit leg must carry the pull-to-par credit share, not just the
-        // coupon share: credit_total > coupon_credit alone.
-        let coupon_credit = detail
-            .coupon_income
-            .as_ref()
-            .and_then(|l| l.credit_part)
-            .expect("coupon credit part")
-            .amount();
-        assert!(
-            decomp.credit_carry_total.amount() > coupon_credit + 1e-12,
-            "credit_carry_total ({}) must include the pull_to_par credit share \
-             beyond coupon_credit ({})",
-            decomp.credit_carry_total.amount(),
-            coupon_credit
-        );
+        // At 200 bp rates and 60 bp credit, credit receives 3/13 of
+        // USD 1,300. All USD 200 of roll goes to rates.
+        assert_eq!(detail.total.amount(), 1_500.0);
+        assert!((decomp.rates_carry_total.amount() - 1_200.0).abs() < 1e-10);
+        assert!((decomp.credit_carry_total.amount() - 300.0).abs() < 1e-10);
+        let coupon = detail.coupon_income.as_ref().unwrap();
+        assert!((coupon.credit_part.unwrap().amount() - 230.76923076923077).abs() < 1e-10);
+        assert!((coupon.rates_part.unwrap().amount() - 769.2307692307693).abs() < 1e-10);
+        let roll = detail.roll_down.as_ref().unwrap();
+        assert_eq!(roll.credit_part.unwrap().amount(), 0.0);
+        assert_eq!(roll.rates_part.unwrap().amount(), 200.0);
+        assert_eq!(detail.pull_to_par.unwrap().amount(), 300.0);
+        assert_eq!(detail.funding_cost.unwrap().amount(), 50.0);
     }
 
     /// The per-factor allocation must sum to `credit_carry_total`
@@ -603,24 +600,15 @@ mod tests {
             .as_ref()
             .expect("decomposition");
 
-        let factor_sum = decomp.credit_by_level.generic.amount()
-            + decomp
-                .credit_by_level
-                .levels
-                .iter()
-                .map(|l| l.total.amount())
-                .sum::<f64>()
-            + decomp.credit_by_level.adder_total.amount();
-        assert!(
-            (factor_sum - decomp.credit_carry_total.amount()).abs() < 1e-10,
-            "generic + Σ levels + adder ({}) must equal credit_carry_total ({})",
-            factor_sum,
-            decomp.credit_carry_total.amount()
-        );
-        assert!(
-            decomp.credit_carry_total.amount() > 0.0,
-            "fixture must exercise a nonzero credit carry"
-        );
+        // Anchor exposures are generic 100 bp, absent rating and region,
+        // adder 20 bp. The resulting 5:1 split applies to USD 300.
+        let by = &decomp.credit_by_level;
+        assert!((decomp.credit_carry_total.amount() - 300.0).abs() < 1e-10);
+        assert!((by.generic.amount() - 250.0).abs() < 1e-10);
+        assert_eq!(by.levels.len(), 2);
+        assert_eq!(by.levels[0].total.amount(), 0.0);
+        assert_eq!(by.levels[1].total.amount(), 0.0);
+        assert!((by.adder_total.amount() - 50.0).abs() < 1e-10);
     }
 
     /// With r = −2% and s = +1% the naive share s/(r+s) = −1 used to

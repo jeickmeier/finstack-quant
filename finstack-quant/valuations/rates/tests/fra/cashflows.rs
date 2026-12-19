@@ -54,7 +54,11 @@ fn usd_term_sofr_settlement_keeps_reset_and_adjusted_accrual() {
     fra.start_date = date!(2027 - 03 - 18);
     fra.maturity = date!(2027 - 06 - 21);
     let market = MarketContext::new()
-        .insert(build_flat_forward_curve(0.04, as_of, "USD-SOFR-3M"))
+        .insert(build_flat_forward_curve(
+            TERM_SOFR_FOUR_PERCENT,
+            as_of,
+            "USD-SOFR-3M",
+        ))
         .unwrap();
     let projected = fra.cashflow_schedule(&market, as_of).unwrap();
     let meta = projected.get_meta();

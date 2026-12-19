@@ -11,14 +11,16 @@ fn d(year: i32, month: Month, day: u8) -> Date {
 
 #[test]
 fn january_fiscal_start_labels_round_trip_to_containing_year() {
-    for day in [1, 2, 15, 31] {
+    // Calendar years use the opening year. A later January opening labels
+    // the year by its closing year.
+    for (day, opening_year_label) in [(1, 2025), (2, 2026), (15, 2026), (31, 2026)] {
         let config = FiscalConfig::new(1, day).unwrap();
-        for date in [
-            d(2025, Month::January, 1),
-            d(2025, Month::January, day),
-            d(2025, Month::December, 31),
+        for (date, year) in [
+            (d(2025, Month::January, 1), 2025),
+            (d(2025, Month::January, day), opening_year_label),
+            (d(2025, Month::December, 31), opening_year_label),
         ] {
-            let year = date.fiscal_year(config);
+            assert_eq!(date.fiscal_year(config), year);
             let plan = build_fiscal_periods(&format!("FY{year}..FY{year}"), config, None).unwrap();
             assert!(
                 plan.periods[0].start <= date && date < plan.periods[0].end,
@@ -31,30 +33,46 @@ fn january_fiscal_start_labels_round_trip_to_containing_year() {
 #[test]
 fn leap_fiscal_subperiods_partition_the_annual_interval() {
     let config = FiscalConfig::new(2, 29).unwrap();
-    for year in [2024, 2025, 2026] {
+    // February month ends on the Gregorian calendar. Fixed outer boundaries,
+    // consecutive joins and positive spans require complete daily coverage.
+    for (year, next, start, end) in [
+        (
+            2024,
+            2025,
+            d(2023, Month::February, 28),
+            d(2024, Month::February, 29),
+        ),
+        (
+            2025,
+            2026,
+            d(2024, Month::February, 29),
+            d(2025, Month::February, 28),
+        ),
+        (
+            2026,
+            2027,
+            d(2025, Month::February, 28),
+            d(2026, Month::February, 28),
+        ),
+    ] {
         let annual = build_fiscal_periods(&format!("FY{year}..FY{year}"), config, None).unwrap();
+        assert_eq!(annual.periods[0].start, start);
+        assert_eq!(annual.periods[0].end, end);
         for (kind, count) in [("M", 12), ("Q", 4), ("H", 2)] {
-            let plan = build_fiscal_periods(
-                &format!("FY{year}{kind}1..FY{}{kind}1", year + 1),
-                config,
-                None,
-            )
-            .unwrap();
-            assert_eq!(plan.periods[0].start, annual.periods[0].start);
-            assert_eq!(plan.periods[count - 1].end, annual.periods[0].end);
+            let plan =
+                build_fiscal_periods(&format!("FY{year}{kind}1..FY{next}{kind}1"), config, None)
+                    .unwrap();
+            let periods = &plan.periods[..count];
+            assert_eq!(periods[0].start, start);
+            assert_eq!(periods.last().unwrap().end, end);
+            assert_eq!(plan.periods[count].start, end);
+            assert!(periods.iter().all(|period| period.start < period.end));
             for adjacent in plan.periods.windows(2) {
                 assert_eq!(
                     adjacent[0].end, adjacent[1].start,
                     "fiscal {kind} periods must cover every day"
                 );
             }
-            assert_eq!(
-                plan.periods[..count]
-                    .iter()
-                    .map(|period| (period.end - period.start).whole_days())
-                    .sum::<i64>(),
-                (annual.periods[0].end - annual.periods[0].start).whole_days()
-            );
         }
     }
 }

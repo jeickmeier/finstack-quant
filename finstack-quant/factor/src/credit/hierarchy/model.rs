@@ -5,7 +5,7 @@ use super::spec::{
     CreditHierarchySpec, HierarchyDimension, IssuerBetaMode, IssuerBetaPolicy, IssuerBetaRow,
     dimension_key,
 };
-use crate::credit::calibration::{BucketWeighting, PanelFrequency, PanelSpace};
+use crate::credit::calibration::{BucketWeighting, PanelFrequency, PanelSpace, VolModelChoice};
 use crate::{FactorId, FactorModelConfig};
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::types::IssuerId;
@@ -179,6 +179,40 @@ pub struct FoldUpRecord {
     pub reason: String,
 }
 
+/// Provenance, PSD repair metrics, and pre-regularization diagnostics for covariance estimation.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CovarianceCalibrationDiagnostics {
+    /// Elected covariance strategy (`"diagonal"`, `"full_sample_repaired"`, `"ridge"`, or `"ledoit_wolf"`).
+    pub strategy: String,
+    /// Number of aligned bp-change observations used to estimate covariance and variances.
+    pub observation_count: usize,
+    /// Date span `(first_move_date, last_move_date)` of the aligned bp-change panel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observation_span: Option<DateRange>,
+    /// Annualization multiplier applied once (`252.0`, `12.0`, or `4.0`).
+    pub annualization_factor: f64,
+    /// Marginal variance estimator selected on the panel.
+    pub vol_model: VolModelChoice,
+    /// Whether nearest-correlation PSD projection ran on the sample correlation matrix.
+    pub repair_applied: bool,
+    /// Actual Frobenius projection distance `||rho_repaired - rho_raw||_F` when projection ran.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repair_distance: Option<f64>,
+    /// Configured maximum allowed Frobenius projection distance for repair strategies.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_repair_distance: Option<f64>,
+    /// Estimated Ledoit–Wolf shrinkage intensity `delta*` in `[0, 1]`, when `strategy == "ledoit_wolf"`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shrinkage_intensity: Option<f64>,
+    /// Sample (or repaired) Pearson correlation before diagonal ridge addition.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pre_ridge_correlation: Option<FactorCorrelationMatrix>,
+    /// Standalone annualized marginal factor variances (`Sample` or `Ewma`) for diagnostics.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub standalone_factor_variances: BTreeMap<FactorId, f64>,
+}
+
 /// Structured diagnostics attached to every calibrated artifact.
 ///
 /// Consumers can programmatically check coverage (e.g. "≥ 95 % of buckets
@@ -212,6 +246,9 @@ pub struct CreditCalibrationDiagnostics {
     /// Keys are dimension names (e.g. `"rating"`, `"region"`, `"sector"`);
     /// values are the set of distinct observed tag values.
     pub tag_taxonomy: BTreeMap<String, BTreeSet<String>>,
+    /// Covariance assembly diagnostics, repair distance, and estimator metadata.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub covariance: Option<CovarianceCalibrationDiagnostics>,
 }
 
 /// Reference to the generic (PC) time series used as the first factor.
@@ -277,15 +314,20 @@ pub struct CreditFactorModel {
     pub issuer_betas: Vec<IssuerBetaRow>,
     /// Factor level values at the calibration anchor date.
     pub anchor_state: LevelsAtAnchor,
-    /// Correlation estimate retained from covariance calibration.
+    /// Correlation estimate derived from the authoritative covariance matrix.
     ///
-    /// `config.covariance` is authoritative for both point-in-time risk and
-    /// horizon forecasts. Under ridge this correlation precedes the diagonal
-    /// ridge addition; under Ledoit-Wolf it is derived from the shrunk
-    /// covariance. Combining it with the unregularized `vol_state.factors`
-    /// does not generally reconstruct the selected covariance estimator.
+    /// Both `static_correlation` and `vol_state.factors` reflect the final
+    /// `config.covariance` (including after ridge or Ledoit-Wolf shrinkage).
+    /// Zero-variance axes map to `None`. Diagnostic `pre_ridge_correlation`
+    /// and `standalone_factor_variances` are preserved separately in
+    /// `diagnostics.covariance`.
     pub static_correlation: FactorCorrelationMatrix,
-    /// EWMA or sample vol state at the anchor date.
+    /// Factor variances derived from `config.covariance` and issuer residual
+    /// variances at the anchor date.
+    ///
+    /// `vol_state.factors` mirrors the diagonal of `config.covariance`;
+    /// standalone pre-regularization Sample/EWMA factor variances are recorded
+    /// in `diagnostics.covariance.standalone_factor_variances`.
     pub vol_state: VolState,
     /// Embedded factor histories (recommended for self-contained artifacts).
     ///
@@ -524,7 +566,7 @@ impl CreditFactorModel {
             }
         }
 
-        // Static correlation structural re-check (fields are pub, so bypass of new() is possible)
+        // Static correlation structural re-check and parity against authoritative covariance
         self.static_correlation.check_structure()?;
 
         // Every factor ID the matcher can emit must exist in config.factors;
@@ -532,6 +574,59 @@ impl CreditFactorModel {
         // covariance-lookup time.
         self.config.validate()?;
         self.validate_annual_basis()?;
+
+        let expected_corr = FactorCorrelationMatrix::from_covariance(&self.config.covariance)?;
+        if expected_corr.factor_ids != self.static_correlation.factor_ids {
+            return Err(finstack_quant_core::Error::Validation(
+                "CreditFactorModel: static_correlation factor_ids disagree with config.covariance"
+                    .to_string(),
+            ));
+        }
+        for (i, (exp_row, got_row)) in expected_corr
+            .data
+            .iter()
+            .zip(&self.static_correlation.data)
+            .enumerate()
+        {
+            for (j, (&exp, &got)) in exp_row.iter().zip(got_row).enumerate() {
+                match (exp, got) {
+                    (Some(e), Some(g)) if (e - g).abs() <= 1e-9 => {}
+                    (None, None) => {}
+                    _ => {
+                        return Err(finstack_quant_core::Error::Validation(format!(
+                            "CreditFactorModel: static_correlation[{i}][{j}] = {got:?} disagrees with config.covariance ({exp:?})"
+                        )));
+                    }
+                }
+            }
+        }
+
+        if let Some(cov_diag) = &self.diagnostics.covariance {
+            if !cov_diag.annualization_factor.is_finite() || cov_diag.annualization_factor <= 0.0 {
+                return Err(finstack_quant_core::Error::Validation(
+                    "CreditFactorModel: diagnostics.covariance annualization_factor must be positive finite"
+                        .to_string(),
+                ));
+            }
+            if let Some(dist) = cov_diag.repair_distance {
+                if !dist.is_finite() || dist < 0.0 {
+                    return Err(finstack_quant_core::Error::Validation(
+                        "CreditFactorModel: diagnostics.covariance repair_distance must be finite non-negative"
+                            .to_string(),
+                    ));
+                }
+                if let Some(cap) = cov_diag.max_repair_distance
+                    && dist > cap
+                {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "CreditFactorModel: diagnostics.covariance repair_distance {dist} exceeds max_repair_distance {cap}"
+                    )));
+                }
+            }
+            if let Some(pre_ridge) = &cov_diag.pre_ridge_correlation {
+                pre_ridge.check_structure()?;
+            }
+        }
 
         // The static correlation and vol-state factor universes must agree
         // with `config.factors`; otherwise unknown IDs silently zero risk.
@@ -553,6 +648,24 @@ impl CreditFactorModel {
             self.static_correlation.factor_ids.iter().collect(),
         )?;
         check_ids("vol_state.factors", self.vol_state.factors.keys().collect())?;
+        for (i, fid) in self.config.covariance.factor_ids().iter().enumerate() {
+            let cov_var = self.config.covariance.variance_at(i);
+            let stored_var = match self.vol_state.factors.get(fid) {
+                Some(VolModel::Sample { variance } | VolModel::Ewma { variance }) => *variance,
+                None => {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "CreditFactorModel: vol_state.factors missing factor {fid}"
+                    )));
+                }
+            };
+            if !stored_var.is_finite()
+                || (stored_var - cov_var).abs() > 1e-9 * (1.0 + cov_var.abs())
+            {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "CreditFactorModel: vol_state.factors[{fid}] = {stored_var} disagrees with config.covariance diagonal ({cov_var})"
+                )));
+            }
+        }
 
         // Factor histories length consistency
         if let Some(hist) = &self.factor_histories {

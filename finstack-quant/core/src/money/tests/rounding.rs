@@ -1,5 +1,4 @@
 use super::*;
-use num_traits::Zero;
 use std::str::FromStr;
 
 #[test]
@@ -134,7 +133,7 @@ fn round_f64_ceil() {
 fn round_f64_with_decimal_places() {
     let result = round_f64(1.234567, 2, RoundingMode::Bankers);
     let expected = Decimal::from_str("1.23").expect("valid decimal");
-    assert!((result - expected).abs() < Decimal::from_str("0.01").expect("valid decimal"));
+    assert_eq!(result, expected);
 }
 
 /// Test helper: admit `x` exactly (record 012 #4), then round.
@@ -213,91 +212,47 @@ fn round_decimal_with_decimal_places() {
     let val = Decimal::from_str("1.23456").expect("valid decimal");
     let result = round_decimal(val, 2, RoundingMode::Bankers);
     let expected = Decimal::from_str("1.23").expect("valid decimal");
-    assert!((result - expected).abs() < Decimal::from_str("0.01").expect("valid decimal"));
+    assert_eq!(result, expected);
 }
 
-// Record 012 #6/#7 qualification against an exact BigInt reference.
-
-fn big(d: Decimal) -> (BigInt, u32) {
-    (BigInt::from(d.mantissa()), d.scale())
-}
-
-fn max_coefficient() -> BigInt {
-    BigInt::from(MAX_COEFFICIENT)
-}
-
-/// Exact value `n / d` (d > 0) rounded half-even at `scale` places.
-fn round_half_even(n: &BigInt, d: &BigInt, scale: u32) -> BigInt {
-    let num = if n.sign() == num_bigint::Sign::Minus {
-        -n
-    } else {
-        n.clone()
-    } * pow10(scale);
-    let q = &num / d;
-    let r = &num % d;
-    let twice = r * 2_u8;
-    let odd = (&q % 2_u8) == BigInt::from(1_u8);
-    if twice > *d || (twice == *d && odd) {
-        q + 1_u8
-    } else {
-        q
-    }
-}
-
-/// Item 7 reference: `Ok(value)` as `(coefficient, scale)`, or the error kind.
-fn bounded_reference(n: BigInt, d: BigInt) -> Result<(BigInt, u32), &'static str> {
-    if n.is_zero() {
-        return Ok((BigInt::zero(), 0));
-    }
-    let magnitude = if n.sign() == num_bigint::Sign::Minus {
-        -&n
-    } else {
-        n.clone()
-    };
-    if magnitude > max_coefficient() * &d {
-        return Err("overflow");
-    }
-    for scale in (0..=28_u32).rev() {
-        let c = round_half_even(&n, &d, scale);
-        if c <= max_coefficient() {
-            if c.is_zero() {
-                return Err("underflow");
-            }
-            let c = if n.sign() == num_bigint::Sign::Minus {
-                -c
-            } else {
-                c
-            };
-            return Ok((c, scale));
+// Record 012, items 6 and 7. The offline controls use Python Decimal
+// with 100 digits, half-even rounding and a 96-bit coefficient. Addition
+// and subtraction retain minor-unit precision. Compare exact values or
+// the specific failure, including ties and both coefficient boundaries.
+#[test]
+fn decimal_arithmetic_matches_the_exact_reference() {
+    fn result(value: &str) -> Result<Decimal, Error> {
+        match value {
+            "overflow" => Err(Error::Input(InputError::ConversionOverflow)),
+            "underflow" => Err(Error::Input(InputError::DecimalUnderflow)),
+            "zero_divisor" => Err(Error::Validation("division by zero".into())),
+            _ => Ok(Decimal::from_str(value).expect("decimal reference")),
         }
     }
-    Err("overflow")
-}
-
-/// Item 6 / D7 reference: the exact sum rounded half-even at the greatest
-/// scale that fits, admitting a coarser scale only when the value stays exact.
-fn sum_reference(c: BigInt, scale: u32, minor: u32) -> Result<(BigInt, u32), &'static str> {
-    let d = pow10(scale);
-    for target in (0..=scale).rev() {
-        if target < minor && !(&c % pow10(scale - target)).is_zero() {
-            break;
+    let rows = include_str!("decimal_arithmetic.csv").lines().skip(1);
+    assert_eq!(rows.clone().count(), 346);
+    for row in rows {
+        let fields: Vec<_> = row.split(',').collect();
+        let [lhs, rhs, add0, sub0, add2, sub2, add28, sub28, mul, div] = fields[..] else {
+            panic!("malformed decimal arithmetic case {row}");
+        };
+        let a = Decimal::from_str(lhs).expect("decimal input");
+        let b = Decimal::from_str(rhs).expect("decimal input");
+        for (minor, add, sub) in [(0, add0, sub0), (2, add2, sub2), (28, add28, sub28)] {
+            assert_eq!(
+                repr_add(a, b, minor),
+                result(add),
+                "add {a}, {b}, scale {minor}"
+            );
+            assert_eq!(
+                repr_sub(a, b, minor),
+                result(sub),
+                "sub {a}, {b}, scale {minor}"
+            );
         }
-        let rounded = round_half_even(&c, &d, target);
-        if rounded <= max_coefficient() {
-            let rounded = if c.sign() == num_bigint::Sign::Minus {
-                -rounded
-            } else {
-                rounded
-            };
-            return Ok((rounded, target));
-        }
+        assert_eq!(repr_mul(a, b), result(mul), "multiply {a}, {b}");
+        assert_eq!(repr_div(a, b), result(div), "divide {a}, {b}");
     }
-    Err("inexact")
-}
-
-fn same_value(d: Decimal, (c, scale): &(BigInt, u32)) -> bool {
-    let (m, ds) = big(d);
-    m * pow10(*scale) == c * pow10(ds)
 }
 
 struct Lcg(u64);
@@ -323,63 +278,40 @@ impl Lcg {
     }
 }
 
-fn check(
-    op: &str,
-    a: Decimal,
-    b: Decimal,
-    got: Result<Decimal, Error>,
-    want: Result<(BigInt, u32), &'static str>,
-) {
-    match (&got, &want) {
-        (Ok(value), Ok(expected)) => assert!(
-            same_value(*value, expected),
-            "{op}({a}, {b}) = {value}, want {}e-{}",
-            expected.0,
-            expected.1
-        ),
-        (Err(Error::Input(InputError::DecimalUnderflow)), Err("underflow"))
-        | (Err(Error::Input(InputError::ConversionOverflow)), Err("overflow" | "inexact")) => {}
-        _ => panic!("{op}({a}, {b}): got {got:?}, want {want:?}"),
+// Retain the broad seeded stress population for commutativity, sign
+// symmetry, exact identity laws, and scale-28 half-even tie parity.
+fn check_symmetries(a: Decimal, b: Decimal) {
+    for minor in [0, 2, 28] {
+        assert_eq!(repr_add(a, b, minor), repr_add(b, a, minor));
+        assert_eq!(repr_sub(a, b, minor), repr_sub(-b, -a, minor));
+        assert_eq!(repr_add(a, -a, minor), Ok(Decimal::ZERO));
+        assert_eq!(repr_sub(a, a, minor), Ok(Decimal::ZERO));
+        assert_eq!(repr_add(a, Decimal::ZERO, minor), Ok(a));
+        assert_eq!(repr_sub(a, Decimal::ZERO, minor), Ok(a));
     }
-}
-
-fn check_all(a: Decimal, b: Decimal) {
-    let ((ma, sa), (mb, sb)) = (big(a), big(b));
-    let scale = sa.max(sb);
-    let (na, nb) = (&ma * pow10(scale - sa), &mb * pow10(scale - sb));
-    for minor in [0_u32, 2, 28] {
-        let sum = sum_reference(&na + &nb, scale, minor);
-        check("add", a, b, repr_add(a, b, minor), sum);
-        let difference = sum_reference(&na - &nb, scale, minor);
-        check("sub", a, b, repr_sub(a, b, minor), difference);
-    }
-    check(
-        "mul",
-        a,
-        b,
-        repr_mul(a, b),
-        bounded_reference(&ma * &mb, pow10(sa + sb)),
-    );
-    if !b.is_zero() {
-        let (mut n, mut d) = (&ma * pow10(sb), &mb * pow10(sa));
-        if d.sign() == num_bigint::Sign::Minus {
-            n = -n;
-            d = -d;
-        }
-        check("div", a, b, repr_div(a, b), bounded_reference(n, d));
+    assert_eq!(repr_mul(a, b), repr_mul(b, a));
+    assert_eq!(repr_div(a, b), repr_div(-a, -b));
+    assert_eq!(repr_mul(a, Decimal::ONE), Ok(a));
+    assert_eq!(repr_mul(a, Decimal::ZERO), Ok(Decimal::ZERO));
+    assert_eq!(repr_div(a, Decimal::ONE), Ok(a));
+    assert_eq!(repr_div(a, -Decimal::ONE), Ok(-a));
+    if !a.is_zero() {
+        assert_eq!(repr_div(a, a), Ok(Decimal::ONE));
     }
 }
 
 #[test]
-fn decimal_arithmetic_matches_the_exact_reference() {
+fn decimal_arithmetic_preserves_symmetries_across_scales() {
     let mut rng = Lcg(0x5eed);
     for _ in 0..20_000 {
-        check_all(rng.decimal(), rng.decimal());
+        check_symmetries(rng.decimal(), rng.decimal());
     }
-    // Exact half-even ties at the coefficient limit.
+    // Exact half-even ties at the coefficient limit and scale-28 tie parity.
     for _ in 0..5_000 {
         let m = ((rng.next() as i128) * (rng.next() as i128)) % MAX_COEFFICIENT as i128;
-        let a = Decimal::from_i128_with_scale(m | 1, (rng.next() % 29) as u32);
+        let odd_m = m | 1;
+        let scale = (rng.next() % 29) as u32;
+        let a = Decimal::from_i128_with_scale(odd_m, scale);
         for b in [
             Decimal::new(5, 1),
             Decimal::new(5, 2),
@@ -387,14 +319,35 @@ fn decimal_arithmetic_matches_the_exact_reference() {
             Decimal::from(2),
             Decimal::new(125, 3),
         ] {
-            check_all(a, b);
+            check_symmetries(a, b);
+        }
+        // At scale 28, odd_m * 0.5 and odd_m / 2 are exact half-way ties:
+        // half-even rounding must yield an even mantissa whenever scale == 28.
+        let tie_s28 = Decimal::from_i128_with_scale(odd_m, 28);
+        if let Ok(prod) = repr_mul(tie_s28, Decimal::new(5, 1))
+            && prod.scale() == 28
+        {
+            assert_eq!(
+                prod.mantissa() % 2,
+                0,
+                "half-even tie failed for {tie_s28} * 0.5"
+            );
+        }
+        if let Ok(quot) = repr_div(tie_s28, Decimal::from(2))
+            && quot.scale() == 28
+        {
+            assert_eq!(
+                quot.mantissa() % 2,
+                0,
+                "half-even tie failed for {tie_s28} / 2"
+            );
         }
     }
 }
 
 #[test]
 fn sums_never_drop_a_minor_unit_digit() {
-    let big = Decimal::from_i128_with_scale(10_i128.pow(28), 0);
+    let big = Decimal::from_i128_with_scale(10_000_000_000_000_000_000_000_000_000_i128, 0);
     let cent = Decimal::new(1, 2);
     // The cent would be lost: an error for a 2-decimal currency.
     assert!(matches!(
@@ -476,7 +429,7 @@ fn products_and_quotients_round_half_even_and_reject_underflow() {
     // Direct BigInt single-round multiplication admits multi-digit f64 factors
     // below ~4.19e-13 without premature scale > 28 ConversionOverflow.
     let vnd_notional = Decimal::from(25_000_000_000_000_i64);
-    let df_30 = (-30.0_f64).exp();
+    let df_30 = 9.357622968840175e-14;
     let pv = repr_mul_f64(vnd_notional, df_30).expect("VND * exp(-30) fits Decimal");
     assert_eq!(pv.normalize().to_string(), "2.33940574221004375");
 

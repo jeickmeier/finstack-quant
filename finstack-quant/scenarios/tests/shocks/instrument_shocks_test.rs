@@ -314,12 +314,16 @@ fn test_instrument_spread_shock_moves_bond_pv() {
         pv_shocked < pv_base,
         "+100bp spread widening must lower PV: base {pv_base}, shocked {pv_shocked}"
     );
-    // ~5y bond: 100bp widening should move PV by roughly 4-5% of notional;
-    // assert a loose band so the test pins economics without overfitting.
-    let drop = pv_base - pv_shocked;
+    // Annual USD 50k coupons ending Dec 31 2029, weekend Following,
+    // ACT/365F Hagan-West discounts and annually compounded Z-spread.
+    // Independent cashflow PVs, with a microdollar roundoff tolerance.
     assert!(
-        drop > 20_000.0 && drop < 60_000.0,
-        "PV drop {drop} outside plausible 100bp spread-duration band"
+        (pv_base - 1042071.3955709524).abs() < 1e-6,
+        "base {pv_base}"
+    );
+    assert!(
+        (pv_shocked - 997683.2594318239).abs() < 1e-6,
+        "spread {pv_shocked}"
     );
 }
 

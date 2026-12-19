@@ -289,9 +289,9 @@ mod tests {
             "issuer_recovery_rates dropped"
         );
         let rates = bumped.issuer_recovery_rates().expect("rates present");
-        assert!((rates.get("ISS-0").copied().unwrap_or(0.0) - 0.10).abs() < 1e-12);
-        assert!((rates.get("ISS-1").copied().unwrap_or(0.0) - 0.50).abs() < 1e-12);
-        assert!((rates.get("ISS-2").copied().unwrap_or(0.0) - 0.70).abs() < 1e-12);
+        assert!((rates.get("ISS-0").copied().expect("issuer input") - 0.10).abs() < 1e-12);
+        assert!((rates.get("ISS-1").copied().expect("issuer input") - 0.50).abs() < 1e-12);
+        assert!((rates.get("ISS-2").copied().expect("issuer input") - 0.70).abs() < 1e-12);
     }
 
     #[test]
@@ -308,9 +308,9 @@ mod tests {
         // Per-issuer weights survive intact (the second leg of the regression).
         assert!(bumped.issuer_weights().is_some(), "issuer_weights dropped");
         let weights = bumped.issuer_weights().expect("weights present");
-        assert!((weights.get("ISS-0").copied().unwrap_or(0.0) - 0.50).abs() < 1e-12);
-        assert!((weights.get("ISS-1").copied().unwrap_or(0.0) - 0.30).abs() < 1e-12);
-        assert!((weights.get("ISS-2").copied().unwrap_or(0.0) - 0.20).abs() < 1e-12);
+        assert!((weights.get("ISS-0").copied().expect("issuer input") - 0.50).abs() < 1e-12);
+        assert!((weights.get("ISS-1").copied().expect("issuer input") - 0.30).abs() < 1e-12);
+        assert!((weights.get("ISS-2").copied().expect("issuer input") - 0.20).abs() < 1e-12);
     }
 
     #[test]

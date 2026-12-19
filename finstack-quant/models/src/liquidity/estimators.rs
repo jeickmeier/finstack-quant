@@ -202,18 +202,18 @@ mod tests {
         // Each small term is below half an ulp of 1. The exact sum and
         // both means are representable because the sample size is dyadic.
         let mut observations = [0.0; 64];
-        let small = 2.0_f64.powi(-54);
-        for row in observations.chunks_exact_mut(4) {
+        let small = 5.551115123125783e-17;
+        for row in observations.as_chunks_mut::<4>().0 {
             row[0] = small;
         }
         observations[0] = 1.0;
         let volumes = [1.0; 64];
-        let expected = (1.0 + 15.0 * small) / 64.0;
+        let expected = 0.015625000000000014;
         for _ in 0..2 {
             assert_eq!(amihud_illiquidity(&observations, &volumes)?, Some(expected));
             assert_eq!(
                 super::super::kyle_volume_proxy(&observations, &volumes, 128.0)?,
-                Some(expected * 128.0)
+                Some(2.0000000000000018)
             );
             observations.reverse();
         }
@@ -264,9 +264,9 @@ mod tests {
         // The formula gives 2 * sqrt(-cov). For large n, cov -> -c^2
         // so spread -> 2*c = 0.01
         assert!(
-            (spread - 2.0 * c).abs() < 0.001,
+            (spread - 0.01).abs() < 0.001,
             "expected ~{}, got {}",
-            2.0 * c,
+            0.01,
             spread
         );
         Ok(())
@@ -276,7 +276,7 @@ mod tests {
     fn amihud_basic() -> std::result::Result<(), Box<dyn std::error::Error>> {
         let returns = vec![0.01, -0.02, 0.005];
         let volumes = vec![1_000_000.0, 2_000_000.0, 500_000.0];
-        let expected = (0.01 / 1_000_000.0 + 0.02 / 2_000_000.0 + 0.005 / 500_000.0) / 3.0;
+        let expected = 1e-8;
         let r = amihud_illiquidity(&returns, &volumes)?
             .ok_or_else(|| std::io::Error::other("expected Amihud illiquidity estimate"))?;
         assert!((r - expected).abs() < 1e-15, "expected {expected}, got {r}");
@@ -333,14 +333,16 @@ mod tests {
         let volumes = [100.0, 4.0, 2.0, 50.0, 4.0, 5.0];
         let got = mean_return_per_volume(&returns, &volumes, 4.0)?
             .ok_or_else(|| std::io::Error::other("expected Amihud estimate"))?;
-        let expected = ((0.01 / 2.0 + 0.02 / 5.0) / 6.0) * 4.0 + (2.0 * tiny) / 6.0;
+        // Offline exact rational sum of binary64 inputs, rounded to
+        // 0.036000000000000004 before division by six (also Python fsum).
+        let expected = 0.006000000000000001;
         assert!((got - expected).abs() <= 1e-16 * expected);
 
-        let small = tiny * 8.0;
+        let small = f64::from_bits(8);
         let scaled_subnormal =
             mean_return_per_volume(&[0.0, small, 0.0, 0.0], &[4.0, 4.0, 4.0, 4.0], 4.0)?
                 .ok_or_else(|| std::io::Error::other("expected subnormal estimate"))?;
-        assert_eq!(scaled_subnormal, small / 4.0);
+        assert_eq!(scaled_subnormal, f64::from_bits(2));
         Ok(())
     }
 
@@ -349,7 +351,7 @@ mod tests {
     -> std::result::Result<(), Box<dyn std::error::Error>> {
         let got = amihud_illiquidity(&[-1.0, -0.0, 0.5, -0.5], &[10.0, 20.0, 10.0, 10.0])?
             .ok_or_else(|| std::io::Error::other("expected boundary estimate"))?;
-        let expected = (1.0 / 10.0 + 0.0 + 0.5 / 10.0 + 0.5 / 10.0) / 4.0;
+        let expected = 0.05;
         assert!((got - expected).abs() < 1e-15);
         assert!(amihud_illiquidity(&[-1.0001], &[10.0]).is_err());
         Ok(())

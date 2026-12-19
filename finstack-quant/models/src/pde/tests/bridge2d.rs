@@ -1,50 +1,17 @@
-use super::super::adi::{AdiWorkBuffers, McsStepper, fill_boundaries};
+use super::super::adi::McsStepper;
 use super::super::grid::Grid1D;
 use super::super::grid2d::Grid2D;
-use super::super::solver2d::{Solver2D, terminal_state};
+use super::super::solver2d::Solver2D;
 use super::*;
 
-/// Heston Fourier reference price for validation.
-///
-/// Uses the existing analytical implementation for comparison.
-#[allow(clippy::too_many_arguments)]
-fn heston_call_reference(
-    spot: f64,
-    strike: f64,
-    maturity: f64,
-    r: f64,
-    q: f64,
-    kappa: f64,
-    theta: f64,
-    vol_of_vol: f64,
-    rho: f64,
-    v0: f64,
-) -> f64 {
-    use crate::closed_form::heston_price;
-    use crate::monte_carlo::process::heston::HestonProcessParams;
-    let params = HestonProcessParams::new(r, q, kappa, theta, vol_of_vol, rho, v0)
-        .expect("valid heston params");
-    {
-        let dynamics = &params;
-        heston_price(
-            &crate::types::OptionContractParams {
-                spot,
-                strike,
-                rate: dynamics.r,
-                dividend_yield: dynamics.q,
-                time_to_expiry: maturity,
-                option_type: crate::types::OptionType::Call,
-            },
-            &dynamics.model,
-        )
-    }
-    .expect("Heston Fourier call price")
-}
+// Unit spot premiums from QuantLib 1.43 AnalyticHestonEngine (1e-12
+// integration, Actual/360 with exact whole and half years). Allow for
+// resolution-dependent discretization error on the specified grids.
+const LOG_SPOT: f64 = 4.605_170_185_988_092;
 
 #[test]
 #[ignore = "slow: covered by mise run rust-test --slow"]
 fn heston_pde_vs_fourier_atm() {
-    let spot: f64 = 100.0;
     let strike = 100.0;
     let maturity = 1.0;
     let r = 0.05;
@@ -55,9 +22,7 @@ fn heston_pde_vs_fourier_atm() {
     let rho = -0.7;
     let v0 = 0.04;
 
-    let exact = heston_call_reference(
-        spot, strike, maturity, r, q, kappa, theta_v, vol_of_vol, rho, v0,
-    );
+    let exact = 9.059_506_894_704_409;
 
     let pde = HestonPde {
         r,
@@ -71,12 +36,12 @@ fn heston_pde_vs_fourier_atm() {
     };
 
     // Grid: log-spot concentrated near ln(strike), variance from 0 to 1.0
-    let x_min = (spot * 0.05).ln();
-    let x_max = (spot * 10.0).ln();
+    let x_min = 1.609_437_912_434_100_3;
+    let x_max = 6.907_755_278_982_137;
     let v_min = 0.0;
     let v_max = 1.5;
 
-    let gx = Grid1D::sinh_concentrated(x_min, x_max, 201, spot.ln(), 0.1).expect("valid x-grid");
+    let gx = Grid1D::sinh_concentrated(x_min, x_max, 201, LOG_SPOT, 0.1).expect("valid x-grid");
     let gy = Grid1D::sinh_concentrated(v_min, v_max, 81, theta_v, 0.15).expect("valid v-grid");
     let grid = Grid2D::new(gx, gy);
 
@@ -85,7 +50,7 @@ fn heston_pde_vs_fourier_atm() {
     let solution = solver
         .solve(&pde, maturity)
         .expect("Heston ATM grid is within the MCS stability regime");
-    let computed = solution.interpolate(spot.ln(), v0);
+    let computed = solution.interpolate(LOG_SPOT, v0);
 
     let rel_error = (computed - exact).abs() / exact;
     assert!(
@@ -97,7 +62,7 @@ fn heston_pde_vs_fourier_atm() {
 /// Fast, default-running Fourier anchor.
 ///
 /// The full-resolution Fourier convergence tests are `#[ignore]`d as
-/// slow, and the always-running put-call parity test is insensitive to
+/// slow, and a put-call parity check alone would be insensitive to
 /// the mixed-derivative (correlation) term and the variance dynamics —
 /// `C − P` satisfies a driftless linear PDE regardless. Without this
 /// anchor, a wrong-signed `ρσ_v·v·S` cross term would pass the default
@@ -106,7 +71,6 @@ fn heston_pde_vs_fourier_atm() {
 /// tolerance, while at ATM the ρ-sensitivity is smallest.
 #[test]
 fn heston_pde_vs_fourier_coarse_anchor() {
-    let spot: f64 = 100.0;
     let maturity = 1.0;
     let r = 0.05;
     let q = 0.02;
@@ -116,16 +80,15 @@ fn heston_pde_vs_fourier_coarse_anchor() {
     let rho = -0.7;
     let v0 = 0.04;
 
-    let x_min = (spot * 0.05).ln();
-    let x_max = (spot * 10.0).ln();
+    let x_min = 1.609_437_912_434_100_3;
+    let x_max = 6.907_755_278_982_137;
     let v_min = 0.0;
     let v_max = 1.5;
 
-    for strike in [100.0, 120.0] {
-        let exact = heston_call_reference(
-            spot, strike, maturity, r, q, kappa, theta_v, vol_of_vol, rho, v0,
-        );
-
+    for (strike, log_strike, exact) in [
+        (100.0, LOG_SPOT, 9.059_506_894_704_409),
+        (120.0, 4.787_491_742_782_046, 1.801_625_189_934_198_2),
+    ] {
         let pde = HestonPde {
             r,
             q,
@@ -138,7 +101,7 @@ fn heston_pde_vs_fourier_coarse_anchor() {
         };
 
         let gx =
-            Grid1D::sinh_concentrated(x_min, x_max, 141, strike.ln(), 0.1).expect("valid x-grid");
+            Grid1D::sinh_concentrated(x_min, x_max, 141, log_strike, 0.1).expect("valid x-grid");
         let gy = Grid1D::sinh_concentrated(v_min, v_max, 61, theta_v, 0.15).expect("valid v-grid");
         let grid = Grid2D::new(gx, gy);
 
@@ -147,7 +110,7 @@ fn heston_pde_vs_fourier_coarse_anchor() {
         let solution = solver
             .solve(&pde, maturity)
             .expect("Heston coarse grid is within the MCS stability regime");
-        let computed = solution.interpolate(spot.ln(), v0);
+        let computed = solution.interpolate(LOG_SPOT, v0);
 
         let rel_error = (computed - exact).abs() / exact;
         assert!(
@@ -166,7 +129,6 @@ fn heston_pde_vs_fourier_coarse_anchor() {
 /// — and the price must still track the Fourier reference.
 #[test]
 fn heston_pde_high_kappa_solves_via_upwinding() {
-    let spot: f64 = 100.0;
     let strike = 100.0;
     let maturity = 1.0;
     let r = 0.05;
@@ -177,9 +139,7 @@ fn heston_pde_high_kappa_solves_via_upwinding() {
     let rho = -0.7;
     let v0 = 0.04;
 
-    let exact = heston_call_reference(
-        spot, strike, maturity, r, q, kappa, theta_v, vol_of_vol, rho, v0,
-    );
+    let exact = 9.219_056_519_024_148;
 
     let pde = HestonPde {
         r,
@@ -192,9 +152,9 @@ fn heston_pde_high_kappa_solves_via_upwinding() {
         is_call: true,
     };
 
-    let x_min = (spot * 0.05).ln();
-    let x_max = (spot * 10.0).ln();
-    let gx = Grid1D::sinh_concentrated(x_min, x_max, 141, strike.ln(), 0.1).expect("valid x-grid");
+    let x_min = 1.609_437_912_434_100_3;
+    let x_max = 6.907_755_278_982_137;
+    let gx = Grid1D::sinh_concentrated(x_min, x_max, 141, LOG_SPOT, 0.1).expect("valid x-grid");
     let gy = Grid1D::sinh_concentrated(0.0, 1.5, 61, theta_v, 0.15).expect("valid v-grid");
     let grid = Grid2D::new(gx, gy);
 
@@ -203,7 +163,7 @@ fn heston_pde_high_kappa_solves_via_upwinding() {
     let solution = solver
         .solve(&pde, maturity)
         .expect("high-kappa Heston must solve via upwinding, not PecletViolation");
-    let computed = solution.interpolate(spot.ln(), v0);
+    let computed = solution.interpolate(LOG_SPOT, v0);
 
     let rel_error = (computed - exact).abs() / exact;
     assert!(
@@ -233,14 +193,14 @@ fn heston_pde_feller_violation_converges_with_spatial_refinement() {
         strike: 100.0,
         is_call: true,
     };
-    let exact = heston_call_reference(100.0, 100.0, 1.0, 0.03, 0.0, 0.1, 0.04, 1.0, -0.7, 0.04);
+    let exact = 6.491_350_207_690_585;
     let mut errors = Vec::new();
     for (spot_nodes, variance_nodes) in [(201, 41), (401, 81), (801, 161)] {
         let x_grid = Grid1D::sinh_concentrated(
-            5.0_f64.ln(),
-            1000.0_f64.ln(),
+            1.609_437_912_434_100_3,
+            6.907_755_278_982_137,
             spot_nodes,
-            100.0_f64.ln(),
+            LOG_SPOT,
             0.1,
         )
         .expect("log-spot grid");
@@ -252,7 +212,7 @@ fn heston_pde_feller_violation_converges_with_spatial_refinement() {
         )
         .solve(&problem, 1.0)
         .expect("Feller-violating solve");
-        let value = solution.interpolate(100.0_f64.ln(), 0.04);
+        let value = solution.interpolate(LOG_SPOT, 0.04);
         assert!(
             value.is_finite() && value >= 0.0,
             "invalid Heston value {value}"
@@ -270,8 +230,7 @@ fn heston_pde_feller_violation_converges_with_spatial_refinement() {
 }
 
 #[test]
-fn heston_pde_put_call_parity() {
-    let spot: f64 = 100.0;
+fn heston_pde_call_and_put_against_quantlib() {
     let strike = 105.0;
     let maturity = 0.5;
     let r = 0.03;
@@ -282,12 +241,12 @@ fn heston_pde_put_call_parity() {
     let rho = -0.5;
     let v0 = 0.06;
 
-    let x_min = (spot * 0.1).ln();
-    let x_max = (spot * 5.0).ln();
+    let x_min = std::f64::consts::LN_10;
+    let x_max = 6.214_608_098_422_191;
     let v_min = 0.0;
     let v_max = 1.0;
 
-    let gx = Grid1D::sinh_concentrated(x_min, x_max, 121, spot.ln(), 0.1).expect("valid x-grid");
+    let gx = Grid1D::sinh_concentrated(x_min, x_max, 121, LOG_SPOT, 0.1).expect("valid x-grid");
     let gy = Grid1D::sinh_concentrated(v_min, v_max, 51, theta_v, 0.2).expect("valid v-grid");
 
     let pde_call = HestonPde {
@@ -305,7 +264,7 @@ fn heston_pde_put_call_parity() {
     let sol_call = solver_call
         .solve(&pde_call, maturity)
         .expect("Heston call grid is within the MCS stability regime");
-    let call_price = sol_call.interpolate(spot.ln(), v0);
+    let call_price = sol_call.interpolate(LOG_SPOT, v0);
 
     let pde_put = HestonPde {
         r,
@@ -322,83 +281,18 @@ fn heston_pde_put_call_parity() {
     let sol_put = solver_put
         .solve(&pde_put, maturity)
         .expect("Heston put grid is within the MCS stability regime");
-    let put_price = sol_put.interpolate(spot.ln(), v0);
+    let put_price = sol_put.interpolate(LOG_SPOT, v0);
 
-    // Put-call parity: C - P = S*exp(-qT) - K*exp(-rT)
-    let forward_diff = spot * (-q * maturity).exp() - strike * (-r * maturity).exp();
-    let parity_error = (call_price - put_price - forward_diff).abs();
-    let scale = call_price.max(put_price).max(1.0);
-    let rel_parity = parity_error / scale;
-
-    assert!(
-        rel_parity < 0.02,
-        "Put-call parity: C={call_price:.4}, P={put_price:.4}, diff={forward_diff:.4}, error={parity_error:.6e}"
-    );
+    // Two independently priced legs catch offsetting price errors.
+    assert!((call_price - 4.374_529_626_185_013).abs() < 0.087);
+    assert!((put_price - 8.310_035_365_238_363).abs() < 0.166);
 }
 
-/// Solve the Heston PDE for a call with a caller-supplied ADI stepper and
-/// return the interpolated price at `(ln spot, v0)`.
-///
-/// Mirrors [`Solver2D::solve`] but takes the stepper directly so a test
-/// can drive either the full MCS scheme or the bare Douglas scheme over an
-/// identical grid.
-fn solve_heston_call(
-    stepper: &McsStepper,
-    pde: &HestonPde,
-    grid: &Grid2D,
-    spot: f64,
-    v0: f64,
-    maturity: f64,
-) -> f64 {
-    let (mut u_full, mut u_int) = terminal_state(pde, grid, maturity);
-
-    let levels = stepper.time_levels(maturity).expect("valid time levels");
-    let mut buffers = AdiWorkBuffers::for_problem(pde, grid);
-    for step in 0..stepper.n_steps() {
-        stepper
-            .step(
-                pde,
-                grid,
-                (&mut u_full, &mut u_int),
-                (levels[step], levels[step + 1]),
-                step,
-                &mut buffers,
-            )
-            .expect("Heston test grid is within the MCS stability regime");
-    }
-    fill_boundaries(pde, grid, &mut u_full, &u_int, 0.0);
-    grid.interpolate(&u_full, spot.ln(), v0)
-}
-
-/// Modified Craig-Sneyd ADI at strong negative correlation (rho = -0.9),
-/// validated against the independent Heston Fourier closed form.
-///
-/// What the MCS corrector buys, stated accurately. The corrector-less
-/// Douglas scheme (predictor + two implicit unidirectional sweeps) is
-/// unconditionally stable only for `theta >= 1/2`; at `theta = 1/3` it is
-/// an *inadmissible* scheme — unstable even for pure diffusion, with or
-/// without a mixed-derivative term. The production stepper runs MCS at
-/// `theta = 1/3`, where the MCS corrector stages are exactly what make
-/// `theta = 1/3` admissible and second-order accurate. The corrector does
-/// not "stabilize the mixed term": it lowers the admissible `theta` bound.
-///
-/// This test makes four checks on one shared spatial grid:
-///
-/// 1. **Correctness anchor.** MCS (`theta = 1/3`, with corrector) matches
-///    the Heston Fourier reference to a tight tolerance at rho = -0.9.
-/// 2. **Admissibility.** Bare Douglas at `theta = 1/3` (no corrector)
-///    diverges by orders of magnitude — demonstrating that `theta = 1/3`
-///    *requires* the MCS corrector to be a valid scheme.
-/// 3. **Stable baseline.** Bare Douglas at `theta = 1/2` is a legitimate,
-///    stable scheme and remains within its Fourier pricing tolerance.
-/// 4. **Time accuracy.** Successive MCS time refinements converge at
-///    second order. Their differences cancel the common spatial bias;
-///    ranking absolute Fourier errors between schemes would instead
-///    reward accidental cancellation of time and spatial errors.
+/// Strong negative correlation on a fixed spatial grid with successive
+/// time refinements. Every price goes through the supported MCS solver.
 #[test]
 #[ignore = "slow: covered by mise run rust-test --slow"]
-fn heston_pde_mcs_vs_douglas_high_correlation() {
-    let spot: f64 = 100.0;
+fn heston_pde_mcs_negative_correlation() {
     let strike = 100.0;
     let maturity = 1.0;
     let r = 0.03;
@@ -409,9 +303,7 @@ fn heston_pde_mcs_vs_douglas_high_correlation() {
     let rho = -0.9; // strong negative correlation
     let v0 = 0.04;
 
-    let exact = heston_call_reference(
-        spot, strike, maturity, r, q, kappa, theta_v, vol_of_vol, rho, v0,
-    );
+    let exact = 9.187_679_416_343_453;
 
     let pde = HestonPde {
         r,
@@ -426,89 +318,21 @@ fn heston_pde_mcs_vs_douglas_high_correlation() {
 
     // Use one spatial grid throughout. Differences between time
     // refinements then isolate temporal error from the spatial bias.
-    let x_min = (spot * 0.05).ln();
-    let x_max = (spot * 10.0).ln();
+    let x_min = 1.609_437_912_434_100_3;
+    let x_max = 6.907_755_278_982_137;
     let v_min = 0.0;
     let v_max = 1.5;
-    let gx = Grid1D::sinh_concentrated(x_min, x_max, 201, spot.ln(), 0.1).expect("valid x-grid");
+    let gx = Grid1D::sinh_concentrated(x_min, x_max, 201, LOG_SPOT, 0.1).expect("valid x-grid");
     let gy = Grid1D::sinh_concentrated(v_min, v_max, 81, theta_v, 0.15).expect("valid v-grid");
     let grid = Grid2D::new(gx, gy);
 
-    let n_steps = 200;
-
-    // Full Modified Craig-Sneyd scheme (theta = 1/3) with implicit
-    // split start-up damping, at three successive time resolutions.
-    let [mcs_coarse, mcs_price, mcs_fine] = [n_steps / 2, n_steps, n_steps * 2].map(|steps| {
-        solve_heston_call(
-            &McsStepper::with_damping(4, steps),
-            &pde,
-            &grid,
-            spot,
-            v0,
-            maturity,
-        )
+    let [mcs_coarse, mcs_price, mcs_fine] = [100, 200, 400].map(|steps| {
+        Solver2D::new(grid.clone(), McsStepper::with_damping(4, steps))
+            .solve(&pde, maturity)
+            .expect("negative correlation")
+            .interpolate(LOG_SPOT, v0)
     });
-
-    // Bare Douglas at theta = 1/3 (no MCS corrector): inadmissible scheme.
-    let douglas_theta13 = solve_heston_call(
-        &McsStepper::douglas_for_test(1.0 / 3.0, n_steps),
-        &pde,
-        &grid,
-        spot,
-        v0,
-        maturity,
-    );
-
-    // Bare Douglas at theta = 1/2 (no MCS corrector): a legitimate,
-    // unconditionally stable scheme — used as an accuracy baseline.
-    let douglas_theta12 = solve_heston_call(
-        &McsStepper::douglas_for_test(0.5, n_steps),
-        &pde,
-        &grid,
-        spot,
-        v0,
-        maturity,
-    );
-
-    let mcs_err = (mcs_price - exact).abs() / exact;
-    let douglas13_err = (douglas_theta13 - exact).abs() / exact;
-    let douglas12_err = (douglas_theta12 - exact).abs() / exact;
-
-    // (1) Correctness anchor: MCS matches the Fourier reference tightly
-    // even at rho = -0.9.
-    assert!(
-        mcs_err < 1e-3,
-        "MCS vs Fourier at rho=-0.9: mcs={mcs_price:.6}, exact={exact:.6}, rel_err={mcs_err:.4e}"
-    );
-
-    // (2) Admissibility: bare Douglas at theta = 1/3 is an inadmissible
-    // scheme (the corrector-less scheme is unconditionally stable only for
-    // theta >= 1/2). It diverges far outside any plausible price band
-    // (non-finite or wildly large). This demonstrates that theta = 1/3
-    // *requires* the MCS corrector — not that the mixed term destabilizes
-    // Douglas (the corrector-less scheme is unstable at theta = 1/3 even
-    // for pure diffusion).
-    let douglas13_inadmissible = !douglas_theta13.is_finite() || douglas13_err > 1.0;
-    assert!(
-        douglas13_inadmissible,
-        "expected bare Douglas at theta=1/3 to be inadmissible (unstable without \
-         the MCS corrector): douglas={douglas_theta13:.6}, exact={exact:.6}, \
-         rel_err={douglas13_err:.4e}"
-    );
-
-    // (3) Bare Douglas at theta = 1/2 remains a valid, stable baseline.
-    assert!(
-        douglas_theta12.is_finite() && douglas12_err < 0.02,
-        "expected bare Douglas at theta=1/2 to be stable and reasonably \
-         accurate: douglas={douglas_theta12:.6}, exact={exact:.6}, \
-         rel_err={douglas12_err:.4e}"
-    );
-    // (4) A second-order time method has successive refinement
-    // differences tending to a factor of four. Compare those differences,
-    // not absolute Fourier errors: the latter contain the common spatial
-    // bias, which can cancel the time error of either scheme. In this
-    // fixture the converged spatial bias is about -2.38e-5 relative.
-    for price in [mcs_coarse, mcs_fine] {
+    for price in [mcs_coarse, mcs_price, mcs_fine] {
         assert!(
             (price - exact).abs() / exact < 1e-3,
             "MCS refinement violated the existing Fourier pricing bound: {price}"
@@ -527,7 +351,7 @@ fn heston_pde_mcs_vs_douglas_high_correlation() {
 /// Modified Craig-Sneyd ADI at strong *positive* correlation (rho = +0.9),
 /// validated against the Heston Fourier closed form.
 ///
-/// Companion to [`heston_pde_mcs_vs_douglas_high_correlation`], which uses
+/// Companion to [`heston_pde_mcs_negative_correlation`], which uses
 /// rho = -0.9. The mixed-derivative term `rho * vol_of_vol * v` flips sign
 /// with rho, so the cross-derivative stencil contributes with the opposite
 /// sign here. Pinning MCS against the independent Fourier reference at
@@ -536,7 +360,6 @@ fn heston_pde_mcs_vs_douglas_high_correlation() {
 #[test]
 #[ignore = "slow: covered by mise run rust-test --slow"]
 fn heston_pde_mcs_positive_correlation() {
-    let spot: f64 = 100.0;
     let strike = 100.0;
     let maturity = 1.0;
     let r = 0.03;
@@ -547,9 +370,7 @@ fn heston_pde_mcs_positive_correlation() {
     let rho = 0.9; // strong positive correlation
     let v0 = 0.04;
 
-    let exact = heston_call_reference(
-        spot, strike, maturity, r, q, kappa, theta_v, vol_of_vol, rho, v0,
-    );
+    let exact = 8.998_545_113_487_124;
 
     let pde = HestonPde {
         r,
@@ -562,21 +383,17 @@ fn heston_pde_mcs_positive_correlation() {
         is_call: true,
     };
 
-    let x_min = (spot * 0.05).ln();
-    let x_max = (spot * 10.0).ln();
+    let x_min = 1.609_437_912_434_100_3;
+    let x_max = 6.907_755_278_982_137;
     let v_min = 0.0;
     let v_max = 1.5;
-    let gx = Grid1D::sinh_concentrated(x_min, x_max, 201, spot.ln(), 0.1).expect("valid x-grid");
+    let gx = Grid1D::sinh_concentrated(x_min, x_max, 201, LOG_SPOT, 0.1).expect("valid x-grid");
     let gy = Grid1D::sinh_concentrated(v_min, v_max, 81, theta_v, 0.15).expect("valid v-grid");
 
-    let mcs_price = solve_heston_call(
-        &McsStepper::with_damping(4, 200),
-        &pde,
-        &Grid2D::new(gx, gy),
-        spot,
-        v0,
-        maturity,
-    );
+    let mcs_price = Solver2D::new(Grid2D::new(gx, gy), McsStepper::with_damping(4, 200))
+        .solve(&pde, maturity)
+        .expect("positive correlation")
+        .interpolate(LOG_SPOT, v0);
 
     let mcs_err = (mcs_price - exact).abs() / exact;
     assert!(

@@ -1,6 +1,5 @@
 //! Tier 4 realistic end-to-end application workload scenarios (6 scenarios).
 
-use finstack_quant_cashflows::CashflowProvider;
 use finstack_quant_cashflows::accrual::{
     AccrualConfig, AccrualIndex, ExCouponRule, accrued_interest_amount,
 };
@@ -19,10 +18,13 @@ use finstack_quant_cashflows::sculpting::{
     CfadsAlignment, SculptingBindingConstraint, SculptingConstraints, SculptingRequest,
     TargetDscrSpec, sculpt_debt,
 };
+use finstack_quant_cashflows::{
+    CashflowProvider, ScheduleBuildOpts, schedule_from_classified_flows,
+};
 use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{
-    BusinessDayConvention, Date, DayCount, Period, PeriodId, StubKind, Tenor, calendar_by_id_strict,
+    BusinessDayConvention, Date, DayCount, Period, PeriodId, StubKind, Tenor,
 };
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::{
@@ -34,11 +36,10 @@ use finstack_quant_core::money::Money;
 use finstack_quant_core::types::CurveId;
 use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
-use time::{Duration, Month};
+use time::Month;
 
 use super::support::{
-    TestScheduleSource, assert_sculpt_table_matches_periods, d, exact_repayment_life_oracle,
-    money_dec, usd, usd_dec, usd_i,
+    TestScheduleSource, assert_sculpt_table_matches_periods, d, money_dec, usd, usd_dec, usd_i,
 };
 
 #[test]
@@ -78,9 +79,6 @@ fn tier4_scenario1_30y_monthly_level_payment_mortgage_wal_and_midlife_normalize(
     let coupons: Vec<_> = mortgage.coupons().collect();
     assert_eq!(coupons.len(), 360);
 
-    // Analytical monthly PMT = P * r / (1 - (1 + r)^-360) where r = 0.065 / 12.
-    let r = 0.065_f64 / 12.0;
-    let closed_pmt = 1_000_000.0 * r / (1.0 - (1.0 + r).powi(-360));
     let amorts: Vec<_> = mortgage
         .get_flows()
         .iter()
@@ -88,21 +86,27 @@ fn tier4_scenario1_30y_monthly_level_payment_mortgage_wal_and_midlife_normalize(
         .collect();
     assert_eq!(amorts.len(), 360);
 
-    let mut prev_prin = 0.0_f64;
-    let mut prev_int = f64::INFINITY;
-    for (c, a) in coupons.iter().zip(amorts.iter()) {
-        let int_amt = c.get_amount().amount();
-        let prin_amt = a.get_amount().amount();
-        assert!(
-            ((int_amt + prin_amt) - closed_pmt).abs() < 0.01,
-            "monthly debt service {} differs from closed-form PMT {closed_pmt}",
-            int_amt + prin_amt
-        );
-        assert!(prin_amt > prev_prin - 1e-6, "principal share must grow");
-        assert!(int_amt < prev_int + 1e-6, "interest share must decline");
-        prev_prin = prin_amt;
-        prev_int = int_amt;
+    // Independent 30/360 annuity ledger. Check both allocations on every payment date.
+    let ledger = include!("fixtures/mortgage.in");
+    assert_eq!(coupons.len(), ledger.len());
+    for ((coupon, principal), (payment_date, interest, repayment)) in
+        coupons.iter().zip(&amorts).zip(ledger)
+    {
+        assert_eq!(coupon.get_date(), payment_date);
+        assert_eq!(principal.get_date(), payment_date);
+        assert!((coupon.get_amount().amount() - interest).abs() < 1e-6);
+        assert!((principal.get_amount().amount() - repayment).abs() < 1e-6);
     }
+    assert!(
+        coupons
+            .windows(2)
+            .all(|w| w[0].get_amount().amount() > w[1].get_amount().amount())
+    );
+    assert!(
+        amorts
+            .windows(2)
+            .all(|w| w[0].get_amount().amount() < w[1].get_amount().amount())
+    );
 
     // Exact principal conservation via aggregate_cashflows_checked.
     let principal_repayments: Vec<(Date, Money)> = amorts
@@ -118,7 +122,8 @@ fn tier4_scenario1_30y_monthly_level_payment_mortgage_wal_and_midlife_normalize(
         Decimal::ZERO
     );
 
-    // Origination repayment_life (~19.5Y) matches exact BigRational oracle bit-for-bit.
+    // ACT/365F life of the independent annuity ledger. Allow binary64
+    // accumulation in the 360 level-payment allocations before exact WAL.
     let wal_t0 = repayment_life(
         principal_repayments.iter().copied(),
         issue,
@@ -126,8 +131,7 @@ fn tier4_scenario1_30y_monthly_level_payment_mortgage_wal_and_midlife_normalize(
         false,
     )
     .expect("wal t0");
-    let oracle_t0 = exact_repayment_life_oracle(&principal_repayments, issue, false);
-    assert_eq!(wal_t0.map(f64::to_bits), oracle_t0.map(f64::to_bits));
+    assert!((wal_t0.expect("wal") - 19.63275208941793).abs() < 1e-11);
     let wal_t0_val = wal_t0.expect("some");
     assert!(
         wal_t0_val > 18.0 && wal_t0_val < 21.0,
@@ -137,16 +141,54 @@ fn tier4_scenario1_30y_monthly_level_payment_mortgage_wal_and_midlife_normalize(
     // Dense AccrualIndex bit-exactness across mid-month dates.
     let cfg = AccrualConfig::default();
     let index = AccrualIndex::build(&mortgage, &cfg).expect("mortgage AccrualIndex");
-    for yr in 0..30 {
-        let q = d(2025 + yr, Month::June, 15);
+    // Annual 15 June queries, from the independent 30/360 annuity ledger.
+    // Match its USD tolerance for accumulated allocation error.
+    for (q, expected) in [
+        (d(2025, Month::June, 15), 2516.2275997389897),
+        (d(2026, Month::June, 15), 2487.2004469038397),
+        (d(2027, Month::June, 15), 2456.2292918849594),
+        (d(2028, Month::June, 15), 2423.1839412558065),
+        (d(2029, Month::June, 15), 2387.9254822949456),
+        (d(2030, Month::June, 15), 2350.3056990387204),
+        (d(2031, Month::June, 15), 2310.1664492258915),
+        (d(2032, Month::June, 15), 2267.3389995151047),
+        (d(2033, Month::June, 15), 2221.643316180641),
+        (d(2034, Month::June, 15), 2172.8873083047456),
+        (d(2035, Month::June, 15), 2120.8660202851515),
+        (d(2036, Month::June, 15), 2065.3607702633276),
+        (d(2037, Month::June, 15), 2006.1382308516775),
+        (d(2038, Month::June, 15), 1942.9494482953357),
+        (d(2039, Month::June, 15), 1875.5287959454097),
+        (d(2040, Month::June, 15), 1803.5928576443896),
+        (d(2041, Month::June, 15), 1726.8392363298092),
+        (d(2042, Month::June, 15), 1644.9452828478898),
+        (d(2043, Month::June, 15), 1557.5667396334757),
+        (d(2044, Month::June, 15), 1464.3362935547082),
+        (d(2045, Month::June, 15), 1364.8620318390222),
+        (d(2046, Month::June, 15), 1258.725794589651),
+        (d(2047, Month::June, 15), 1145.481416967108),
+        (d(2048, Month::June, 15), 1024.6528536463081),
+        (d(2049, Month::June, 15), 895.7321776651075),
+        (d(2050, Month::June, 15), 758.1774452520259),
+        (d(2051, Month::June, 15), 611.4104176575261),
+        (d(2052, Month::June, 15), 454.81413041211397),
+        (d(2053, Month::June, 15), 287.7302997931543),
+        (d(2054, Month::June, 15), 109.45655559796361),
+    ] {
         let direct = accrued_interest_amount(&mortgage, q, &cfg).expect("direct");
         let indexed = index.accrued_at(q).expect("indexed");
+        assert!(
+            (direct.amount() - expected).abs() < 1e-6,
+            "mortgage accrual at {q}"
+        );
         assert_eq!(direct.amount().to_bits(), indexed.amount().to_bits());
     }
 
     // Mid-life season at Year 10 (2035-01-15) via CashflowProvider::cashflow_schedule (normalize_public).
     let year10 = d(2035, Month::January, 15);
-    let expected_rebased = outstanding_on(&path, d(2035, Month::January, 14), 1_000_000.0);
+    let expected_rebased = 847761.2636301392;
+    let prior = outstanding_on(&path, d(2035, Month::January, 14), 1_000_000.0);
+    assert!((prior - expected_rebased).abs() < 1e-6);
     let provider = TestScheduleSource { raw: mortgage };
     let seasoned = provider
         .cashflow_schedule(&MarketContext::new(), year10)
@@ -171,10 +213,8 @@ fn tier4_scenario1_30y_monthly_level_payment_mortgage_wal_and_midlife_normalize(
     );
     let wal_y10 = repayment_life(rem_repayments.iter().copied(), year10, Currency::USD, false)
         .expect("wal y10");
-    assert_eq!(
-        wal_y10.map(f64::to_bits),
-        exact_repayment_life_oracle(&rem_repayments, year10, false).map(f64::to_bits)
-    );
+    assert_eq!(rem_repayments.len(), 240);
+    assert!((wal_y10.expect("seasoned wal") - 12.11265297706854).abs() < 1e-11);
     assert!(wal_y10.expect("some") < wal_t0_val);
 }
 
@@ -190,10 +230,10 @@ fn tier4_scenario2_10y_project_finance_sculpted_floating_loan_and_table() {
         .index_tenor(Tenor::quarterly())
         .knots([
             (0.0, 1.0),
-            (2.0, (-0.078_f64).exp()),
-            (5.0, (-0.215_f64).exp()),
-            (10.0, (-0.470_f64).exp()),
-            (11.0, (-0.525_f64).exp()),
+            (2.0, 0.9249644265435393),
+            (5.0, 0.8065414401773269),
+            (10.0, 0.6250022682827008),
+            (11.0, 0.5915553643668151),
         ])
         .interp(InterpStyle::LogLinear)
         .extrapolation(ExtrapolationPolicy::Error)
@@ -207,25 +247,128 @@ fn tier4_scenario2_10y_project_finance_sculpted_floating_loan_and_table() {
         .expect("ois");
 
     // 120 monthly CFADS with seasonal profile + Year 1 ramp-up + Year 7 merchant step-down.
-    let mut cfads = Vec::with_capacity(120);
-    for m in 1..=120 {
-        let y = 2025 + (m / 12);
-        let mo = Month::try_from((m % 12) as u8 + 1).expect("month");
-        let season = match m % 12 {
-            5..=8 => 1.15, // summer renewable peak
-            11 | 0 | 1 => 0.90,
-            _ => 1.00,
-        };
-        let base_cf = if m <= 6 {
-            18.0 // construction ramp-up
-        } else if m <= 72 {
-            34.0 // contracted Years 1-6
-        } else {
-            27.0 // merchant Years 7-10
-        };
-        cfads.push((d(y, mo, 1), usd(base_cf * season)));
-    }
-
+    let cfads = vec![
+        (d(2025, Month::February, 1), usd(16.2)),
+        (d(2025, Month::March, 1), usd(18.0)),
+        (d(2025, Month::April, 1), usd(18.0)),
+        (d(2025, Month::May, 1), usd(18.0)),
+        (d(2025, Month::June, 1), usd(20.7)),
+        (d(2025, Month::July, 1), usd(20.7)),
+        (d(2025, Month::August, 1), usd(39.1)),
+        (d(2025, Month::September, 1), usd(39.1)),
+        (d(2025, Month::October, 1), usd(34.0)),
+        (d(2025, Month::November, 1), usd(34.0)),
+        (d(2025, Month::December, 1), usd(30.6)),
+        (d(2026, Month::January, 1), usd(30.6)),
+        (d(2026, Month::February, 1), usd(30.6)),
+        (d(2026, Month::March, 1), usd(34.0)),
+        (d(2026, Month::April, 1), usd(34.0)),
+        (d(2026, Month::May, 1), usd(34.0)),
+        (d(2026, Month::June, 1), usd(39.1)),
+        (d(2026, Month::July, 1), usd(39.1)),
+        (d(2026, Month::August, 1), usd(39.1)),
+        (d(2026, Month::September, 1), usd(39.1)),
+        (d(2026, Month::October, 1), usd(34.0)),
+        (d(2026, Month::November, 1), usd(34.0)),
+        (d(2026, Month::December, 1), usd(30.6)),
+        (d(2027, Month::January, 1), usd(30.6)),
+        (d(2027, Month::February, 1), usd(30.6)),
+        (d(2027, Month::March, 1), usd(34.0)),
+        (d(2027, Month::April, 1), usd(34.0)),
+        (d(2027, Month::May, 1), usd(34.0)),
+        (d(2027, Month::June, 1), usd(39.1)),
+        (d(2027, Month::July, 1), usd(39.1)),
+        (d(2027, Month::August, 1), usd(39.1)),
+        (d(2027, Month::September, 1), usd(39.1)),
+        (d(2027, Month::October, 1), usd(34.0)),
+        (d(2027, Month::November, 1), usd(34.0)),
+        (d(2027, Month::December, 1), usd(30.6)),
+        (d(2028, Month::January, 1), usd(30.6)),
+        (d(2028, Month::February, 1), usd(30.6)),
+        (d(2028, Month::March, 1), usd(34.0)),
+        (d(2028, Month::April, 1), usd(34.0)),
+        (d(2028, Month::May, 1), usd(34.0)),
+        (d(2028, Month::June, 1), usd(39.1)),
+        (d(2028, Month::July, 1), usd(39.1)),
+        (d(2028, Month::August, 1), usd(39.1)),
+        (d(2028, Month::September, 1), usd(39.1)),
+        (d(2028, Month::October, 1), usd(34.0)),
+        (d(2028, Month::November, 1), usd(34.0)),
+        (d(2028, Month::December, 1), usd(30.6)),
+        (d(2029, Month::January, 1), usd(30.6)),
+        (d(2029, Month::February, 1), usd(30.6)),
+        (d(2029, Month::March, 1), usd(34.0)),
+        (d(2029, Month::April, 1), usd(34.0)),
+        (d(2029, Month::May, 1), usd(34.0)),
+        (d(2029, Month::June, 1), usd(39.1)),
+        (d(2029, Month::July, 1), usd(39.1)),
+        (d(2029, Month::August, 1), usd(39.1)),
+        (d(2029, Month::September, 1), usd(39.1)),
+        (d(2029, Month::October, 1), usd(34.0)),
+        (d(2029, Month::November, 1), usd(34.0)),
+        (d(2029, Month::December, 1), usd(30.6)),
+        (d(2030, Month::January, 1), usd(30.6)),
+        (d(2030, Month::February, 1), usd(30.6)),
+        (d(2030, Month::March, 1), usd(34.0)),
+        (d(2030, Month::April, 1), usd(34.0)),
+        (d(2030, Month::May, 1), usd(34.0)),
+        (d(2030, Month::June, 1), usd(39.1)),
+        (d(2030, Month::July, 1), usd(39.1)),
+        (d(2030, Month::August, 1), usd(39.1)),
+        (d(2030, Month::September, 1), usd(39.1)),
+        (d(2030, Month::October, 1), usd(34.0)),
+        (d(2030, Month::November, 1), usd(34.0)),
+        (d(2030, Month::December, 1), usd(30.6)),
+        (d(2031, Month::January, 1), usd(30.6)),
+        (d(2031, Month::February, 1), usd(24.3)),
+        (d(2031, Month::March, 1), usd(27.0)),
+        (d(2031, Month::April, 1), usd(27.0)),
+        (d(2031, Month::May, 1), usd(27.0)),
+        (d(2031, Month::June, 1), usd(31.05)),
+        (d(2031, Month::July, 1), usd(31.05)),
+        (d(2031, Month::August, 1), usd(31.05)),
+        (d(2031, Month::September, 1), usd(31.05)),
+        (d(2031, Month::October, 1), usd(27.0)),
+        (d(2031, Month::November, 1), usd(27.0)),
+        (d(2031, Month::December, 1), usd(24.3)),
+        (d(2032, Month::January, 1), usd(24.3)),
+        (d(2032, Month::February, 1), usd(24.3)),
+        (d(2032, Month::March, 1), usd(27.0)),
+        (d(2032, Month::April, 1), usd(27.0)),
+        (d(2032, Month::May, 1), usd(27.0)),
+        (d(2032, Month::June, 1), usd(31.05)),
+        (d(2032, Month::July, 1), usd(31.05)),
+        (d(2032, Month::August, 1), usd(31.05)),
+        (d(2032, Month::September, 1), usd(31.05)),
+        (d(2032, Month::October, 1), usd(27.0)),
+        (d(2032, Month::November, 1), usd(27.0)),
+        (d(2032, Month::December, 1), usd(24.3)),
+        (d(2033, Month::January, 1), usd(24.3)),
+        (d(2033, Month::February, 1), usd(24.3)),
+        (d(2033, Month::March, 1), usd(27.0)),
+        (d(2033, Month::April, 1), usd(27.0)),
+        (d(2033, Month::May, 1), usd(27.0)),
+        (d(2033, Month::June, 1), usd(31.05)),
+        (d(2033, Month::July, 1), usd(31.05)),
+        (d(2033, Month::August, 1), usd(31.05)),
+        (d(2033, Month::September, 1), usd(31.05)),
+        (d(2033, Month::October, 1), usd(27.0)),
+        (d(2033, Month::November, 1), usd(27.0)),
+        (d(2033, Month::December, 1), usd(24.3)),
+        (d(2034, Month::January, 1), usd(24.3)),
+        (d(2034, Month::February, 1), usd(24.3)),
+        (d(2034, Month::March, 1), usd(27.0)),
+        (d(2034, Month::April, 1), usd(27.0)),
+        (d(2034, Month::May, 1), usd(27.0)),
+        (d(2034, Month::June, 1), usd(31.05)),
+        (d(2034, Month::July, 1), usd(31.05)),
+        (d(2034, Month::August, 1), usd(31.05)),
+        (d(2034, Month::September, 1), usd(31.05)),
+        (d(2034, Month::October, 1), usd(27.0)),
+        (d(2034, Month::November, 1), usd(27.0)),
+        (d(2034, Month::December, 1), usd(24.3)),
+        (d(2035, Month::January, 1), usd(24.3)),
+    ];
     let schedule = ScheduleParams {
         frequency: Tenor::quarterly(),
         day_count: DayCount::Act360,
@@ -303,13 +446,84 @@ fn tier4_scenario2_10y_project_finance_sculpted_floating_loan_and_table() {
     assert!((res.llcr.expect("llcr") - 1.65).abs() < 1e-5);
     assert!(res.dscr_uplift_factor > 1.0);
     assert!(res.sized_principal.amount() < res_dscr.sized_principal.amount());
-    // Balloon (200.0) + grace + external USD-OIS curve must trigger non-naive Brent uplift!
-    let naive_ratio = res.unconstrained_principal.amount() / res.sized_principal.amount();
+    // External OIS, ACT/365F from origination through each adjusted settlement.
     assert!(
-        (res.dscr_uplift_factor - naive_ratio).abs() > 1e-4,
-        "BrentSolver uplift {} must diverge from naive ratio {naive_ratio}",
-        res.dscr_uplift_factor
+        (res.sized_principal.amount() - 1851.12541437263).abs() < 1e-6,
+        "sized {:?}",
+        res.sized_principal
     );
+    let financing_dates = [
+        (d(2025, Month::April, 1), d(2025, Month::April, 1), 52.2),
+        (d(2025, Month::July, 1), d(2025, Month::July, 1), 59.4),
+        (
+            d(2025, Month::October, 1),
+            d(2025, Month::October, 1),
+            112.2,
+        ),
+        (d(2026, Month::January, 1), d(2026, Month::January, 2), 95.2),
+        (d(2026, Month::April, 1), d(2026, Month::April, 1), 98.6),
+        (d(2026, Month::July, 1), d(2026, Month::July, 1), 112.2),
+        (
+            d(2026, Month::October, 1),
+            d(2026, Month::October, 1),
+            112.2,
+        ),
+        (d(2027, Month::January, 1), d(2027, Month::January, 4), 95.2),
+        (d(2027, Month::April, 1), d(2027, Month::April, 1), 98.6),
+        (d(2027, Month::July, 1), d(2027, Month::July, 1), 112.2),
+        (
+            d(2027, Month::October, 1),
+            d(2027, Month::October, 1),
+            112.2,
+        ),
+        (d(2028, Month::January, 1), d(2028, Month::January, 3), 95.2),
+        (d(2028, Month::April, 1), d(2028, Month::April, 3), 98.6),
+        (d(2028, Month::July, 1), d(2028, Month::July, 3), 112.2),
+        (
+            d(2028, Month::October, 1),
+            d(2028, Month::October, 2),
+            112.2,
+        ),
+        (d(2029, Month::January, 1), d(2029, Month::January, 2), 95.2),
+        (d(2029, Month::April, 1), d(2029, Month::April, 2), 98.6),
+        (d(2029, Month::July, 1), d(2029, Month::July, 2), 112.2),
+        (
+            d(2029, Month::October, 1),
+            d(2029, Month::October, 1),
+            112.2,
+        ),
+        (d(2030, Month::January, 1), d(2030, Month::January, 2), 95.2),
+        (d(2030, Month::April, 1), d(2030, Month::April, 1), 98.6),
+        (d(2030, Month::July, 1), d(2030, Month::July, 1), 112.2),
+        (
+            d(2030, Month::October, 1),
+            d(2030, Month::October, 1),
+            112.2,
+        ),
+        (d(2031, Month::January, 1), d(2031, Month::January, 2), 95.2),
+        (d(2031, Month::April, 1), d(2031, Month::April, 1), 78.3),
+        (d(2031, Month::July, 1), d(2031, Month::July, 1), 89.1),
+        (d(2031, Month::October, 1), d(2031, Month::October, 1), 89.1),
+        (d(2032, Month::January, 1), d(2032, Month::January, 2), 75.6),
+        (d(2032, Month::April, 1), d(2032, Month::April, 1), 78.3),
+        (d(2032, Month::July, 1), d(2032, Month::July, 1), 89.1),
+        (d(2032, Month::October, 1), d(2032, Month::October, 1), 89.1),
+        (d(2033, Month::January, 1), d(2033, Month::January, 3), 75.6),
+        (d(2033, Month::April, 1), d(2033, Month::April, 1), 78.3),
+        (d(2033, Month::July, 1), d(2033, Month::July, 1), 89.1),
+        (d(2033, Month::October, 1), d(2033, Month::October, 3), 89.1),
+        (d(2034, Month::January, 1), d(2034, Month::January, 3), 75.6),
+        (d(2034, Month::April, 1), d(2034, Month::April, 3), 78.3),
+        (d(2034, Month::July, 1), d(2034, Month::July, 3), 89.1),
+        (d(2034, Month::October, 1), d(2034, Month::October, 2), 89.1),
+        (d(2035, Month::January, 1), d(2035, Month::January, 2), 75.6),
+    ];
+    assert_eq!(res.periods.len(), financing_dates.len());
+    for (period, (end, payment, cfads)) in res.periods.iter().zip(financing_dates) {
+        assert_eq!(period.accrual_end, end);
+        assert_eq!(period.payment_date, payment);
+        assert!((period.cfads.amount() - cfads).abs() < 1e-8);
+    }
 
     let table = res.to_table().expect("40-row 16-col PF table");
     assert_sculpt_table_matches_periods(&table, &res.periods, "USD");
@@ -319,25 +533,24 @@ fn tier4_scenario2_10y_project_finance_sculpted_floating_loan_and_table() {
         "USNY ModifiedFollowing must produce holiday-adjusted payment_date != accrual_end"
     );
     assert_eq!(res.periods[0].opening_balance, res.sized_principal);
-    let mut sum_prin = Decimal::ZERO;
     for (i, p) in res.periods.iter().enumerate() {
         if i > 0 {
             assert_eq!(p.opening_balance, res.periods[i - 1].closing_balance);
         }
         assert!(p.actual_dscr.expect("dscr") >= p.target_dscr - 1e-5);
-        sum_prin += p.scheduled_principal.amount_decimal();
     }
-    let final_closing = res.periods[39].closing_balance.amount_decimal();
     assert!(
         (res.periods[39].closing_balance.amount() - 200.0).abs() < 1e-4,
         "expected closing balloon 200.0, got {}",
         res.periods[39].closing_balance.amount()
     );
-    assert_eq!(
-        sum_prin + final_closing,
-        res.sized_principal.amount_decimal(),
-        "sum(scheduled_principal) + closing_balance must equal sized_principal"
+    let repayments = super::support::aggregate_usd(
+        res.periods
+            .iter()
+            .map(|p| (p.payment_date, p.scheduled_principal))
+            .chain([(mat, res.periods[39].closing_balance)]),
     );
+    assert_eq!(repayments, res.sized_principal.amount_decimal());
 
     // Repayment life strictly between grace_end (0.5Y) and maturity (10Y).
     let prin_flows: Vec<(Date, Money)> = res
@@ -368,35 +581,76 @@ fn tier4_scenario2_10y_project_finance_sculpted_floating_loan_and_table() {
             }
         })
         .collect();
-    // Shift monthly CFADS by -1 day so (accrual_start, accrual_end] maps onto half-open [start, end).
-    let cfads_shifted: Vec<(Date, Money)> = llcr_req
-        .cfads
-        .iter()
-        .map(|&(dt, amt)| (dt - Duration::days(1), amt))
-        .collect();
-    let agg_cfads = aggregate_by_period(&cfads_shifted, &quarters).expect("quarterly CFADS agg");
-    assert_eq!(agg_cfads.len(), 40);
-    for (p, q) in res.periods.iter().zip(quarters.iter()) {
-        let agg_amt = agg_cfads
+    // Calendar buckets are half-open, unlike the contractual CFADS windows.
+    // Both use the original dates. The last January payment lies outside 2034.
+    let agg_cfads = aggregate_by_period(&llcr_req.cfads, &quarters).expect("quarterly CFADS agg");
+    let calendar_amounts = [
+        34.2, 56.7, 98.9, 98.6, 95.2, 107.1, 117.3, 98.6, 95.2, 107.1, 117.3, 98.6, 95.2, 107.1,
+        117.3, 98.6, 95.2, 107.1, 117.3, 98.6, 95.2, 107.1, 117.3, 98.6, 81.9, 85.05, 93.15, 78.3,
+        75.6, 85.05, 93.15, 78.3, 75.6, 85.05, 93.15, 78.3, 75.6, 85.05, 93.15, 78.3,
+    ];
+    assert_eq!(agg_cfads.len(), calendar_amounts.len());
+    assert_eq!(quarters.len(), calendar_amounts.len());
+    for (q, expected) in quarters.iter().zip(calendar_amounts) {
+        let amount = agg_cfads
             .get_amount(&q.id.to_string(), Currency::USD)
-            .expect("quarter CFADS");
-        assert!((agg_amt.amount() - p.cfads.amount()).abs() < 1e-6);
+            .expect("CFADS");
+        assert!((amount.amount() - expected).abs() < 1e-6);
     }
-
-    let pvs: Vec<f64> = res
-        .schedule
-        .get_flows()
-        .iter()
-        .map(|f| f.get_amount().amount())
-        .collect();
+    let pvs = vec![1.25; res.schedule.get_flows().len()];
     let ladder = res.schedule.calendar_year_ladder(&pvs).expect("PF ladder");
-    let ladder_non_prin: f64 = ladder.iter().map(|r| r.non_principal).sum();
-    let periods_int_fees: f64 = res
-        .periods
-        .iter()
-        .map(|p| p.interest.amount() + p.fees.amount())
-        .sum();
-    assert!((ladder_non_prin - periods_int_fees).abs() < 1e-3);
+    assert_eq!(ladder.len(), 11);
+    let costs = include!("fixtures/quarterly_service.in");
+    assert_eq!(res.periods.len(), costs.len());
+    for (period, (date, interest, fee, principal, closing)) in res.periods.iter().zip(costs) {
+        assert_eq!(period.accrual_end, date);
+        assert!(
+            (period.interest.amount() - interest).abs() < 1e-6,
+            "{date} interest {:?} vs {interest}",
+            period.interest
+        );
+        assert!(
+            (period.fees.amount() - fee).abs() < 1e-6,
+            "{date} fee {:?} vs {fee}",
+            period.fees
+        );
+        assert!(
+            (period.scheduled_principal.amount() - principal).abs() < 1e-6,
+            "{date} principal {:?} vs {principal}",
+            period.scheduled_principal
+        );
+        assert!(
+            (period.closing_balance.amount() - closing).abs() < 1e-6,
+            "{date} closing {:?} vs {closing}",
+            period.closing_balance
+        );
+    }
+    assert!((res.dscr_uplift_factor - 1.1702507793914994).abs() < 1e-6);
+    let annual = [
+        (2025, -1804.7923369812725, 90.11303898335146),
+        (2026, 172.21793862893313, 113.66950181691959),
+        (2027, 175.1928628713921, 110.69457757446061),
+        (2028, 185.33182951856764, 100.55561092728507),
+        (2029, 199.31403166778995, 86.57340877806274),
+        (2030, 209.49456214700646, 76.39287829884626),
+        (2031, 154.14167631720485, 62.099625274340255),
+        (2032, 144.53167908383105, 51.182339476970746),
+        (2033, 156.19810411178682, 39.515914449014986),
+        (2034, 168.64183226407567, 27.072186296726116),
+        (2035, 239.72782037068478, 4.824964342343282),
+    ];
+    assert_eq!(ladder.len(), annual.len());
+    for (row, (year, principal, cost)) in ladder.iter().zip(annual) {
+        assert_eq!(row.year, year);
+        assert!(
+            (row.non_principal - cost).abs() < 1e-5,
+            "{year} income {row:?}"
+        );
+        assert!(
+            (row.principal - principal).abs() < 1e-5,
+            "{year} principal {row:?}"
+        );
+    }
 }
 
 #[test]
@@ -407,15 +661,44 @@ fn tier4_scenario3_20y_usny_quarterly_frn_sofr_overnight_and_fixing_roll() {
 
     // Seed realized daily SOFR history for 2025-01-08..=2025-02-27 (all published strictly before t0 = 2025-03-01;
     // Friday 2025-02-28 publishes Monday 2025-03-03 > t0, so it is projected at t0 and materialized on roll!).
-    let sofr_cal = calendar_by_id_strict("sofr").expect("sofr");
-    let mut hist = Vec::new();
-    let mut cur = d(2025, Month::January, 8);
-    while cur <= d(2025, Month::February, 27) {
-        if sofr_cal.is_business_day(cur).expect("sofr biz day") {
-            hist.push((cur, 0.0435));
-        }
-        cur += Duration::days(1);
-    }
+    // QuantLib 1.43 SOFR business dates.
+    let hist = vec![
+        (d(2025, Month::January, 8), 0.0435),
+        (d(2025, Month::January, 9), 0.0435),
+        (d(2025, Month::January, 10), 0.0435),
+        (d(2025, Month::January, 13), 0.0435),
+        (d(2025, Month::January, 14), 0.0435),
+        (d(2025, Month::January, 15), 0.0435),
+        (d(2025, Month::January, 16), 0.0435),
+        (d(2025, Month::January, 17), 0.0435),
+        (d(2025, Month::January, 21), 0.0435),
+        (d(2025, Month::January, 22), 0.0435),
+        (d(2025, Month::January, 23), 0.0435),
+        (d(2025, Month::January, 24), 0.0435),
+        (d(2025, Month::January, 27), 0.0435),
+        (d(2025, Month::January, 28), 0.0435),
+        (d(2025, Month::January, 29), 0.0435),
+        (d(2025, Month::January, 30), 0.0435),
+        (d(2025, Month::January, 31), 0.0435),
+        (d(2025, Month::February, 3), 0.0435),
+        (d(2025, Month::February, 4), 0.0435),
+        (d(2025, Month::February, 5), 0.0435),
+        (d(2025, Month::February, 6), 0.0435),
+        (d(2025, Month::February, 7), 0.0435),
+        (d(2025, Month::February, 10), 0.0435),
+        (d(2025, Month::February, 11), 0.0435),
+        (d(2025, Month::February, 12), 0.0435),
+        (d(2025, Month::February, 13), 0.0435),
+        (d(2025, Month::February, 14), 0.0435),
+        (d(2025, Month::February, 18), 0.0435),
+        (d(2025, Month::February, 19), 0.0435),
+        (d(2025, Month::February, 20), 0.0435),
+        (d(2025, Month::February, 21), 0.0435),
+        (d(2025, Month::February, 24), 0.0435),
+        (d(2025, Month::February, 25), 0.0435),
+        (d(2025, Month::February, 26), 0.0435),
+        (d(2025, Month::February, 27), 0.0435),
+    ];
 
     let market0 = MarketContext::new()
         .insert(ForwardCurve::flat("USD-SOFR", t0, 0.0425, DayCount::Act360).expect("20Y SOFR"))
@@ -485,6 +768,101 @@ fn tier4_scenario3_20y_usny_quarterly_frn_sofr_overnight_and_fixing_roll() {
             .all(|pf| pf.date != d(2025, Month::April, 18))
     );
 
+    // QuantLib 1.43 Federal Reserve payment dates and SOFR observations.
+    // The Decimal ledger uses a two-business-day lookback with unshifted
+    // ACT/360 weights, 4.35% history and 4.25% continuous forwards plus
+    // 150 bp. Allow USD 1e-5 for binary64 compounding on USD 50 million.
+    let payments = [
+        (d(2025, Month::April, 17), 728274.538642063),
+        (d(2025, Month::July, 17), 729607.8616733329),
+        (d(2025, Month::October, 17), 737659.8381059547),
+        (d(2026, Month::January, 20), 737663.3592963567),
+        (d(2026, Month::April, 17), 721558.70191004),
+        (d(2026, Month::July, 17), 729608.213781236),
+        (d(2026, Month::October, 19), 737660.1903940395),
+        (d(2027, Month::January, 20), 737660.8946376046),
+        (d(2027, Month::April, 19), 721558.70191004),
+        (d(2027, Month::July, 19), 729608.213781236),
+        (d(2027, Month::October, 19), 737660.1903940395),
+        (d(2028, Month::January, 20), 761811.8962119233),
+        (d(2028, Month::April, 19), 721560.4618539569),
+        (d(2028, Month::July, 19), 729609.9740715186),
+        (d(2028, Month::October, 18), 729609.9739329363),
+        (d(2029, Month::January, 18), 737657.7255969872),
+        (d(2029, Month::April, 18), 721560.8140588749),
+        (d(2029, Month::July, 18), 729612.4382451527),
+        (d(2029, Month::October, 17), 729609.9739329363),
+        (d(2030, Month::January, 17), 737660.8943051212),
+        (d(2030, Month::April, 17), 721560.4618539569),
+        (d(2030, Month::July, 17), 729610.6780933666),
+        (d(2030, Month::October, 17), 737659.8381059547),
+        (d(2031, Month::January, 17), 737664.7681714831),
+        (d(2031, Month::April, 17), 721557.6453784866),
+        (d(2031, Month::July, 17), 729609.9740715186),
+        (d(2031, Month::October, 17), 737659.8381059547),
+        (d(2032, Month::January, 20), 737663.3592963567),
+        (d(2032, Month::April, 19), 729608.213781236),
+        (d(2032, Month::July, 19), 729608.213781236),
+        (d(2032, Month::October, 19), 737660.1903940395),
+        (d(2033, Month::January, 20), 761811.8962119233),
+        (d(2033, Month::April, 19), 697420.3742126523),
+        (d(2033, Month::July, 19), 729608.5660277238),
+        (d(2033, Month::October, 19), 753760.6233162456),
+        (d(2034, Month::January, 19), 737655.9652375646),
+        (d(2034, Month::April, 19), 721560.8140588749),
+        (d(2034, Month::July, 19), 729609.6218250209),
+        (d(2034, Month::October, 18), 729609.9739329363),
+        (d(2035, Month::January, 18), 737657.7255969872),
+        (d(2035, Month::April, 18), 721560.8140588749),
+        (d(2035, Month::July, 18), 729612.4382451527),
+        (d(2035, Month::October, 17), 729609.9739329363),
+        (d(2036, Month::January, 17), 737660.8943051212),
+        (d(2036, Month::April, 17), 729607.8615347506),
+        (d(2036, Month::July, 17), 729609.9740715186),
+        (d(2036, Month::October, 17), 737659.8381059547),
+        (d(2037, Month::January, 20), 737663.3592963567),
+        (d(2037, Month::April, 17), 721558.70191004),
+        (d(2037, Month::July, 17), 729608.213781236),
+        (d(2037, Month::October, 19), 737660.1903940395),
+        (d(2038, Month::January, 20), 737660.8946376046),
+        (d(2038, Month::April, 19), 721560.4618539569),
+        (d(2038, Month::July, 19), 729606.4536295969),
+        (d(2038, Month::October, 19), 737660.1903940395),
+        (d(2039, Month::January, 20), 761811.8962119233),
+        (d(2039, Month::April, 19), 697418.6148917914),
+        (d(2039, Month::July, 19), 729608.213781236),
+        (d(2039, Month::October, 19), 753760.6233162456),
+        (d(2040, Month::January, 19), 737655.9652375646),
+        (d(2040, Month::April, 18), 721560.8140588749),
+        (d(2040, Month::July, 18), 729612.4382451527),
+        (d(2040, Month::October, 17), 729609.9739329363),
+        (d(2041, Month::January, 17), 737660.8943051212),
+        (d(2041, Month::April, 17), 721560.4618539569),
+        (d(2041, Month::July, 17), 729610.6780933666),
+        (d(2041, Month::October, 17), 737659.8381059547),
+        (d(2042, Month::January, 17), 737664.7681714831),
+        (d(2042, Month::April, 17), 721557.9975833849),
+        (d(2042, Month::July, 17), 729609.6218250209),
+        (d(2042, Month::October, 17), 737659.8381059547),
+        (d(2043, Month::January, 20), 737663.3592963567),
+        (d(2043, Month::April, 17), 721558.70191004),
+        (d(2043, Month::July, 17), 729608.213781236),
+        (d(2043, Month::October, 19), 737660.1903940395),
+        (d(2044, Month::January, 20), 737660.8946376046),
+        (d(2044, Month::April, 19), 729609.9739329363),
+        (d(2044, Month::July, 19), 729608.5660277238),
+        (d(2044, Month::October, 19), 753760.6233162456),
+        (d(2045, Month::January, 19), 737655.9652375646),
+    ];
+    for (coupon, (date, expected)) in s0.coupons().zip(payments) {
+        assert_eq!(coupon.get_date(), date);
+        assert!(
+            (coupon.get_amount().amount() - expected).abs() < 1e-5,
+            "coupon {date}: {:?} vs {expected}",
+            coupon.get_amount()
+        );
+    }
+
     // 1. Roll sequentially across 4 quarterly horizons in pre-publication phase (t0 -> t1 -> t2 -> t3 -> t4).
     let horizons = [
         d(2025, Month::June, 2),
@@ -503,7 +881,14 @@ fn tier4_scenario3_20y_usny_quarterly_frn_sofr_overnight_and_fixing_roll() {
         cur_sched = b
             .build_as_of(&cur_market, next_date)
             .expect("rebuild after sequential roll");
-        // First 6 realized/rebuilt coupons stay consistent with opening schedule!
+        assert_eq!(cur_sched.coupons().count(), payments.len());
+        for (coupon, (date, expected)) in cur_sched.coupons().zip(payments) {
+            assert_eq!(coupon.get_date(), date);
+            assert!(
+                (coupon.get_amount().amount() - expected).abs() < 1e-5,
+                "coupon {date} at {next_date}"
+            );
+        }
         for (c0, ck) in s0.coupons().take(6).zip(cur_sched.coupons().take(6)) {
             assert!(
                 (c0.get_amount().amount() - ck.get_amount().amount()).abs() < 1e-3,
@@ -538,13 +923,33 @@ fn tier4_scenario3_20y_usny_quarterly_frn_sofr_overnight_and_fixing_roll() {
     // At t4 (2026-03-02), AccrualIndex matches direct accrued_interest_amount bit-for-bit!
     let cfg = AccrualConfig::default();
     let idx = AccrualIndex::build(&cur_sched, &cfg).expect("20Y FRN AccrualIndex");
-    for yr in [2026, 2030, 2035, 2040, 2044] {
-        for mo in [Month::February, Month::May, Month::August, Month::November] {
-            let q = d(yr, mo, 15);
-            let direct = accrued_interest_amount(&cur_sched, q, &cfg).expect("direct");
-            let indexed = idx.accrued_at(q).expect("indexed");
-            assert_eq!(direct.amount().to_bits(), indexed.amount().to_bits());
-        }
+    // Independent ACT/360 prorations of the same contractual ledger.
+    for (q, expected) in [
+        (d(2026, Month::February, 15), 248536.8862134582),
+        (d(2026, Month::May, 15), 240530.18036744042),
+        (d(2026, Month::August, 15), 248559.41198060024),
+        (d(2026, Month::November, 15), 248559.6492800624),
+        (d(2030, Month::February, 15), 248537.49241636295),
+        (d(2030, Month::May, 15), 240530.9927780329),
+        (d(2030, Month::August, 15), 248559.29327483254),
+        (d(2030, Month::November, 15), 248560.95449256495),
+        (d(2035, Month::February, 15), 240520.27135295828),
+        (d(2035, Month::May, 15), 232513.85394625747),
+        (d(2035, Month::August, 15), 240530.76063723175),
+        (d(2035, Month::November, 15), 248559.64916802995),
+        (d(2040, Month::February, 15), 232502.92897452632),
+        (d(2040, Month::May, 15), 232513.85394625747),
+        (d(2040, Month::August, 15), 240530.76063723175),
+        (d(2040, Month::November, 15), 248559.64916802995),
+        (d(2044, Month::February, 15), 248548.45265847282),
+        (d(2044, Month::May, 15), 240530.2964926562),
+        (d(2044, Month::August, 15), 248580.63109365548),
+        (d(2044, Month::November, 15), 232521.98904227582),
+    ] {
+        let direct = accrued_interest_amount(&cur_sched, q, &cfg).expect("direct");
+        let indexed = idx.accrued_at(q).expect("indexed");
+        assert!((direct.amount() - expected).abs() < 1e-5, "FRN accrual {q}");
+        assert_eq!(direct.amount().to_bits(), indexed.amount().to_bits());
     }
 }
 
@@ -579,26 +984,11 @@ fn tier4_scenario4_callable_480_period_bond_accrual_index_sweep() {
     let bond = b.build(None).expect("480-period callable-style bond");
     let coupons: Vec<_> = bond.coupons().collect();
     assert_eq!(coupons.len(), 480);
-    // Verify exact step-up coupon rates per decade AND exact 1/12 ActActIsma accrual_factor on every regular EOM month!
-    for (idx_m, c) in coupons.iter().enumerate() {
-        let expected_rate = match idx_m {
-            0..=119 => 0.045,
-            120..=239 => 0.050,
-            240..=359 => 0.055,
-            _ => 0.060,
-        };
-        assert!(
-            (c.get_rate().expect("rate") - expected_rate).abs() < 1e-12,
-            "coupon #{idx_m} rate mismatch: {:?} vs {expected_rate}",
-            c.get_rate()
-        );
-        assert!(
-            (c.get_accrual_factor() - 1.0 / 12.0).abs() < 1e-12,
-            "coupon #{idx_m} regular monthly ActActIsma EOM accrual_factor must be 1/12, got {}",
-            c.get_accrual_factor()
-        );
-    }
-
+    // Independent unadjusted ICMA periods, Federal Reserve payment dates
+    // and six-business-day ex dates. Decimal coupon and accrued amounts
+    // allow USD 1e-9 for binary64 conversion and proration.
+    let ledger = include!("fixtures/step_bond.in");
+    assert_eq!(coupons.len(), ledger.len());
     let cfg = AccrualConfig {
         ex_coupon: Some(ExCouponRule {
             days_before_coupon: 6,
@@ -607,40 +997,41 @@ fn tier4_scenario4_callable_480_period_bond_accrual_index_sweep() {
     };
     let index = AccrualIndex::build(&bond, &cfg).expect("480-period AccrualIndex");
 
-    // Sweep 480 exercise dates across the entire 40-year horizon asserting bit-exactness!
-    let mut query_dates = Vec::with_capacity(480);
-    let mut saw_ex = 0usize;
-    let mut saw_cum = 0usize;
-    for idx_m in 0..480 {
-        let y = 2025 + ((idx_m + 1) / 12);
-        let m = Month::try_from(((idx_m + 1) % 12) as u8 + 1).expect("month");
-        let day = if idx_m % 4 == 0 { 26 } else { 15 };
-        let q = d(y, m, day);
-        query_dates.push(q);
-        let direct = accrued_interest_amount(&bond, q, &cfg).expect("direct 480");
-        let indexed = index.accrued_at(q).expect("indexed 480");
+    let mut query_dates = Vec::with_capacity(ledger.len());
+    for (coupon, (pay, rate, cash, query, accrued)) in coupons.iter().zip(ledger) {
+        assert_eq!(coupon.get_date(), pay);
+        assert!(
+            (coupon.get_rate().expect("rate") - rate).abs() < 1e-12,
+            "rate at {pay}"
+        );
+        assert!((coupon.get_accrual_factor() - 0.08333333333333333).abs() < 1e-12);
+        assert!(
+            (coupon.get_amount().amount() - cash).abs() < 1e-9,
+            "coupon at {pay}"
+        );
+        query_dates.push(query);
+        let direct = accrued_interest_amount(&bond, query, &cfg).expect("direct 480");
+        let indexed = index.accrued_at(query).expect("indexed 480");
+        assert!(
+            (direct.amount() - accrued).abs() < 1e-9,
+            "accrual at {query}: {direct:?} vs {accrued}"
+        );
         assert_eq!(
             direct.amount().to_bits(),
             indexed.amount().to_bits(),
-            "bit mismatch at exercise date #{idx_m} ({q})"
+            "exercise at {query}"
         );
-        if direct.amount() < 0.0 {
-            saw_ex += 1;
-        } else if direct.amount() > 0.0 {
-            saw_cum += 1;
-        }
     }
-    assert!(saw_ex > 50 && saw_cum > 250);
 
-    // Verify outstanding_at_dates matches outstanding_by_date across all 480 sorted exercise dates.
+    // The bullet has no draw or repayment on any of the exercise dates.
     let path = bond.outstanding_by_date().expect("bond path");
     let outs = bond
         .outstanding_at_dates(&query_dates)
         .expect("480 outstanding queries");
     assert_eq!(outs.len(), 480);
-    for (q, got) in query_dates.iter().zip(outs.iter()) {
-        let expected = outstanding_on(&path, *q, 10_000_000.0);
-        assert!((got.amount() - expected).abs() < 1e-6);
+    for (query, got) in query_dates.into_iter().zip(outs) {
+        assert_eq!(got, usd_i(10_000_000), "outstanding at {query}");
+        assert_eq!(outstanding_on(&path, query, 10_000_000.0), 10_000_000.0);
     }
 }
 
@@ -739,30 +1130,40 @@ fn tier4_scenario5_multi_currency_4ccy_portfolio_ladder_and_aggregation() {
         });
     let s_jpy = b_jpy.build(None).expect("JPY facility");
 
-    // Merge into untracked multi-currency collection via CashFlowSchedule::from_flows + merge.
-    let as_untracked = |s: &CashFlowSchedule| {
-        let mut meta = s.get_meta().clone();
-        meta.untracked_principal = true;
-        CashFlowSchedule::from_flows(
-            s.get_flows().to_vec(),
-            Notional::par(0.0, Currency::USD).expect("zero"),
-            DayCount::Act365F,
-            meta,
+    // A single tracked USD principal account cannot represent four currencies.
+    let schedules = [&s_usd, &s_eur, &s_gbp, &s_jpy];
+    let tracked = merge_cashflow_schedules(
+        schedules.map(Clone::clone),
+        Notional::par(1_000_000.0, Currency::USD).expect("USD principal"),
+        DayCount::Act365F,
+    );
+    assert!(matches!(
+        tracked,
+        Err(finstack_quant_core::Error::CurrencyMismatch {
+            expected: Currency::USD,
+            actual: Currency::EUR
+        })
+    ));
+
+    // Import each validated classified ledger through the public native-cash
+    // constructor. Its default terms carry no shared principal account.
+    let collections = schedules.map(|schedule| {
+        schedule.validate().expect("tracked instrument");
+        schedule_from_classified_flows(
+            schedule.get_flows().to_vec(),
+            schedule.get_day_count(),
+            ScheduleBuildOpts::default(),
         )
-        .expect("untracked copy")
-    };
+        .expect("native cash collection")
+    });
     let merged = merge_cashflow_schedules(
-        [
-            as_untracked(&s_usd),
-            as_untracked(&s_eur),
-            as_untracked(&s_gbp),
-            as_untracked(&s_jpy),
-        ],
-        Notional::par(0.0, Currency::USD).expect("zero"),
+        collections,
+        Notional::par(0.0, Currency::USD).expect("display currency"),
         DayCount::Act365F,
     )
     .expect("4-currency portfolio merge");
     assert!(merged.get_meta().untracked_principal);
+    assert!(merged.outstanding_by_date().is_err());
 
     // 21 quarterly periods spanning 2025Q1..=2030Q1 (covers maturity 2030-01-01).
     let periods: Vec<Period> = (0..21)
@@ -787,10 +1188,74 @@ fn tier4_scenario5_multi_currency_4ccy_portfolio_ladder_and_aggregation() {
     assert_eq!(agg_sorted, agg_scrambled);
     let agg_tbl = agg_sorted.to_table().expect("agg table");
     assert_eq!(agg_tbl.columns.len(), 3);
-    assert!(agg_tbl.row_count > 40);
+    // Independent 30/360 Decimal ledger. EUR repays 40,000 per quarter,
+    // GBP capitalizes 2% per half-year, and JPY pays its fee in January.
+    // Exact native-currency amounts include issuance and final redemption.
+    let buckets = [
+        ("2025Q1", Currency::EUR, dec!(-800000)),
+        ("2025Q1", Currency::USD, dec!(-1000000)),
+        ("2025Q1", Currency::GBP, dec!(-600000)),
+        ("2025Q1", Currency::JPY, dec!(-100000000)),
+        ("2025Q2", Currency::EUR, dec!(48000)),
+        ("2025Q3", Currency::EUR, dec!(47600)),
+        ("2025Q3", Currency::USD, dec!(27500)),
+        ("2025Q3", Currency::GBP, dec!(12000.00)),
+        ("2025Q3", Currency::JPY, dec!(750000)),
+        ("2025Q4", Currency::EUR, dec!(47200)),
+        ("2026Q1", Currency::EUR, dec!(46800)),
+        ("2026Q1", Currency::USD, dec!(27500)),
+        ("2026Q1", Currency::GBP, dec!(12240.0000)),
+        ("2026Q1", Currency::JPY, dec!(950000)),
+        ("2026Q2", Currency::EUR, dec!(46400)),
+        ("2026Q3", Currency::EUR, dec!(46000)),
+        ("2026Q3", Currency::USD, dec!(27500)),
+        ("2026Q3", Currency::GBP, dec!(12484.800000)),
+        ("2026Q3", Currency::JPY, dec!(750000)),
+        ("2026Q4", Currency::EUR, dec!(45600)),
+        ("2027Q1", Currency::EUR, dec!(45200)),
+        ("2027Q1", Currency::USD, dec!(27500)),
+        ("2027Q1", Currency::GBP, dec!(12734.49600000)),
+        ("2027Q1", Currency::JPY, dec!(950000)),
+        ("2027Q2", Currency::EUR, dec!(44800)),
+        ("2027Q3", Currency::EUR, dec!(44400)),
+        ("2027Q3", Currency::USD, dec!(27500)),
+        ("2027Q3", Currency::GBP, dec!(12989.1859200000)),
+        ("2027Q3", Currency::JPY, dec!(750000)),
+        ("2027Q4", Currency::EUR, dec!(44000)),
+        ("2028Q1", Currency::EUR, dec!(43600)),
+        ("2028Q1", Currency::USD, dec!(27500)),
+        ("2028Q1", Currency::GBP, dec!(13248.969638400000)),
+        ("2028Q1", Currency::JPY, dec!(950000)),
+        ("2028Q2", Currency::EUR, dec!(43200)),
+        ("2028Q3", Currency::EUR, dec!(42800)),
+        ("2028Q3", Currency::USD, dec!(27500)),
+        ("2028Q3", Currency::GBP, dec!(13513.94903116800000)),
+        ("2028Q3", Currency::JPY, dec!(750000)),
+        ("2028Q4", Currency::EUR, dec!(42400)),
+        ("2029Q1", Currency::EUR, dec!(42000)),
+        ("2029Q1", Currency::USD, dec!(27500)),
+        ("2029Q1", Currency::GBP, dec!(13784.2280117913600000)),
+        ("2029Q1", Currency::JPY, dec!(950000)),
+        ("2029Q2", Currency::EUR, dec!(41600)),
+        ("2029Q3", Currency::EUR, dec!(41200)),
+        ("2029Q3", Currency::USD, dec!(27500)),
+        ("2029Q3", Currency::GBP, dec!(14059.912572027187200000)),
+        ("2029Q3", Currency::JPY, dec!(750000)),
+        ("2029Q4", Currency::EUR, dec!(40800)),
+        ("2030Q1", Currency::EUR, dec!(40400)),
+        ("2030Q1", Currency::USD, dec!(1027500)),
+        ("2030Q1", Currency::GBP, dec!(745737.76282032200908800000)),
+        ("2030Q1", Currency::JPY, dec!(100950000)),
+    ];
+    assert_eq!(agg_tbl.row_count, buckets.len());
+    for (quarter, currency, amount) in buckets {
+        assert_eq!(
+            agg_sorted.get_amount(quarter, currency),
+            Some(money_dec(amount, currency)),
+            "{quarter} {currency}"
+        );
+    }
 
-    // Exact per-currency reconciliation across aggregate_by_period, aggregate_cashflows_checked,
-    // and per-currency calendar_year_ladder + calendar_year_ladder_table!
     for (ccy, single_sched) in [
         (Currency::USD, &s_usd),
         (Currency::EUR, &s_eur),
@@ -803,43 +1268,91 @@ fn tier4_scenario5_multi_currency_4ccy_portfolio_ladder_and_aggregation() {
             .filter(|(_, m)| m.currency() == ccy)
             .collect();
         let direct = aggregate_cashflows_checked(&ccy_flows, ccy).expect("direct ccy sum");
-        let bucket_pairs: Vec<(Date, Money)> = agg_sorted
-            .iter()
-            .filter_map(|(_, m)| m.get(&ccy).copied().map(|amt| (issue, amt)))
-            .collect();
-        let from_buckets = aggregate_cashflows_checked(&bucket_pairs, ccy).expect("bucket ccy sum");
-        assert_eq!(
-            direct.amount_decimal(),
-            from_buckets.amount_decimal(),
-            "currency {ccy} mismatch"
+        // Contractual cash per native currency. A synthetic PV of 1.25
+        // per input counts only settled entries, including the initial draw.
+        let (count, total, expected) = match ccy {
+            Currency::USD => (
+                12,
+                275000.0,
+                [
+                    (2025, -1000000.0, 27500.0, 2.5),
+                    (2026, 0.0, 55000.0, 2.5),
+                    (2027, 0.0, 55000.0, 2.5),
+                    (2028, 0.0, 55000.0, 2.5),
+                    (2029, 0.0, 55000.0, 2.5),
+                    (2030, 1000000.0, 27500.0, 2.5),
+                ],
+            ),
+            Currency::EUR => (
+                41,
+                84000.0,
+                [
+                    (2025, -680000.0, 22800.0, 8.75),
+                    (2026, 160000.0, 24800.0, 10.0),
+                    (2027, 160000.0, 18400.0, 10.0),
+                    (2028, 160000.0, 12000.0, 10.0),
+                    (2029, 160000.0, 5600.0, 10.0),
+                    (2030, 40000.0, 400.0, 2.5),
+                ],
+            ),
+            Currency::GBP => (
+                22,
+                262793.30399370857,
+                [
+                    (2025, -600000.0, 12000.0, 2.5),
+                    (2026, 0.0, 24724.8, 2.5),
+                    (2027, 0.0, 25723.68192, 2.5),
+                    (2028, 0.0, 26762.918669568, 2.5),
+                    (2029, 0.0, 27844.140583818546, 2.5),
+                    (2030, 731396.6519968542, 14341.11082346773, 2.5),
+                ],
+            ),
+            Currency::JPY => (
+                17,
+                8500000.0,
+                [
+                    (2025, -100000000.0, 750000.0, 2.5),
+                    (2026, 0.0, 1700000.0, 3.75),
+                    (2027, 0.0, 1700000.0, 3.75),
+                    (2028, 0.0, 1700000.0, 3.75),
+                    (2029, 0.0, 1700000.0, 3.75),
+                    (2030, 100000000.0, 950000.0, 3.75),
+                ],
+            ),
+            _ => unreachable!("portfolio currency"),
+        };
+        assert!(
+            (direct.amount() - total).abs() < 1e-6,
+            "{ccy} cash {:?}",
+            direct
         );
-
-        let pvs: Vec<f64> = single_sched
-            .get_flows()
-            .iter()
-            .map(|f| f.get_amount().amount())
-            .collect();
+        let pvs = vec![1.25; count];
         let ladder = single_sched
             .calendar_year_ladder(&pvs)
-            .expect("single ccy ladder");
+            .expect("native ladder");
         let ladder_tbl = single_sched
             .calendar_year_ladder_table(&pvs)
-            .expect("single ccy ladder table");
-        assert_eq!(ladder_tbl.row_count, ladder.len());
-        let ladder_sum: f64 = ladder.iter().map(|r| r.non_principal + r.principal).sum();
-        assert!(
-            (ladder_sum - direct.amount()).abs() < 1e-2,
-            "currency {ccy} ladder sum {ladder_sum} != exact cash sum {}",
-            direct.amount()
-        );
+            .expect("ladder table");
+        assert_eq!(ladder_tbl.row_count, expected.len());
+        assert_eq!(ladder.len(), expected.len());
+        for (row, (year, principal, income, pv)) in ladder.iter().zip(expected) {
+            assert_eq!(row.year, year);
+            assert!(
+                (row.principal - principal).abs() < 1e-6,
+                "{ccy} {year} {row:?}"
+            );
+            assert!(
+                (row.non_principal - income).abs() < 1e-6,
+                "{ccy} {year} {row:?}"
+            );
+            assert_eq!(row.pv, pv, "{ccy} {year}");
+        }
     }
 }
 
 #[test]
 fn tier4_scenario6_360_month_mbs_abs_pool_credit_sweep_and_wal() {
     let as_of = d(2025, Month::January, 1);
-    let original_balance = 10_000_000.0_f64;
-    let wac_monthly = 0.06 / 12.0;
 
     let prepay = PrepaymentModelSpec::psa(1.5);
     let default_sda = DefaultModelSpec::sda(1.0);
@@ -852,147 +1365,102 @@ fn tier4_scenario6_360_month_mbs_abs_pool_credit_sweep_and_wal() {
     timing_ref.validate().expect("timing");
     recovery.validate().expect("recovery");
 
-    let mut balance = original_balance;
-    let mut rem_dec = dec!(10000000);
-    let mut total_sched = 0.0_f64;
-    let mut total_prepay = 0.0_f64;
-    let mut total_default = 0.0_f64;
-    let mut pending_recoveries: Vec<(usize, f64)> = Vec::new();
-    let mut flows = Vec::new();
-    let mut prin_repayments: Vec<(Date, Money)> = Vec::new();
-
-    // Opening balance draw on as_of.
-    flows.push(
+    // Cashflows owns the model curves and schedule analytics. The dated pool
+    // postings are independent inputs, including the 12-month recovery tail.
+    assert_eq!(recovery.recovery_lag, 12);
+    let dates = include!("fixtures/pool_dates.in");
+    let records = include_str!("fixtures/pool.csv").lines().skip(1);
+    assert_eq!(dates.len(), 360);
+    assert_eq!(records.clone().count(), dates.len());
+    let mut flows = vec![
         CashFlowParams::new(as_of, None, usd_i(-10_000_000), CFKind::Notional, 0.0, None)
             .with_principal(usd_i(10_000_000), as_of)
             .build()
-            .expect("opening"),
-    );
-
-    for m in 1..=360usize {
-        let dt = as_of + Duration::days((m as i64) * 30);
-        let rem_months = (361 - m) as i32;
-        let smm = prepay.smm(m as u32).expect("smm");
-        let mdr = default_sda.mdr(m as u32).expect("mdr");
-        let rec_rate = recovery.recovery_rate(m as u32).expect("rec");
-
-        let interest = balance * wac_monthly;
-        let level_pmt = if rem_months > 1 {
-            balance * wac_monthly / (1.0 - (1.0 + wac_monthly).powi(-rem_months))
-        } else {
-            balance * (1.0 + wac_monthly)
+            .expect("opening draw"),
+    ];
+    let mut balances = Vec::new();
+    for (record, (date, recovery_date)) in records.zip(dates) {
+        let mut fields = record.split(',');
+        let month = fields
+            .next()
+            .expect("month")
+            .parse::<u32>()
+            .expect("seasoning");
+        let mut rate = || {
+            fields
+                .next()
+                .expect("rate")
+                .parse::<f64>()
+                .expect("decimal rate")
         };
-        let sched_prin = (level_pmt - interest).clamp(0.0, balance);
-        let after_sched = (balance - sched_prin).max(0.0);
-        let default_amt = after_sched * mdr;
-        let prepay_amt = (after_sched - default_amt).max(0.0) * smm;
-        let total_reduction = (sched_prin + default_amt + prepay_amt).min(balance);
-
-        // Snap exact decimal reductions capped to exact remaining Decimal balance `rem_dec`!
-        let sched_dec = Decimal::from_f64_retain(sched_prin)
-            .expect("dec")
-            .round_dp(6)
-            .min(rem_dec);
-        rem_dec -= sched_dec;
-        let def_dec = Decimal::from_f64_retain(default_amt)
-            .expect("dec")
-            .round_dp(6)
-            .min(rem_dec);
-        rem_dec -= def_dec;
-        let prepay_dec = Decimal::from_f64_retain(prepay_amt)
-            .expect("dec")
-            .round_dp(6)
-            .min(rem_dec);
-        rem_dec -= prepay_dec;
-        let int_dec = Decimal::from_f64_retain(interest).expect("dec").round_dp(6);
-
-        if int_dec > Decimal::ZERO {
-            flows.push(
-                CashFlowParams::new(
-                    dt,
-                    None,
-                    usd_dec(int_dec),
-                    CFKind::Fixed,
-                    1.0 / 12.0,
-                    Some(0.06),
-                )
+        assert!((prepay.smm(month).expect("SMM") - rate()).abs() < 1e-15);
+        assert!((default_sda.mdr(month).expect("MDR") - rate()).abs() < 1e-15);
+        assert!((recovery.recovery_rate(month).expect("recovery rate") - rate()).abs() < 1e-15);
+        let mut amount = || {
+            usd_dec(
+                fields
+                    .next()
+                    .expect("USD")
+                    .parse::<Decimal>()
+                    .expect("decimal amount"),
+            )
+        };
+        flows.push(
+            CashFlowParams::new(
+                date,
+                None,
+                amount(),
+                CFKind::Fixed,
+                0.08333333333333333,
+                Some(0.06),
+            )
+            .build()
+            .expect("interest"),
+        );
+        flows.push(
+            CashFlowParams::new(date, None, amount(), CFKind::Amortization, 0.0, None)
+                .with_principal(amount(), date)
                 .build()
-                .expect("int"),
-            );
-        }
-        if sched_dec > Decimal::ZERO {
+                .expect("scheduled principal"),
+        );
+        let prepaid = amount();
+        let prepayment_delta = amount();
+        let default_delta = amount();
+        let recovered = amount();
+        balances.push((date, amount()));
+        assert!(fields.next().is_none());
+        if month < 360 {
             flows.push(
-                CashFlowParams::new(
-                    dt,
-                    None,
-                    usd_dec(sched_dec),
-                    CFKind::Amortization,
-                    0.0,
-                    None,
-                )
-                .with_principal(usd_dec(-sched_dec), dt)
-                .build()
-                .expect("sched"),
-            );
-            prin_repayments.push((dt, usd_dec(sched_dec)));
-        }
-        if prepay_dec > Decimal::ZERO {
-            flows.push(
-                CashFlowParams::new(dt, None, usd_dec(prepay_dec), CFKind::PrePayment, 0.0, None)
-                    .with_principal(usd_dec(-prepay_dec), dt)
+                CashFlowParams::new(date, None, prepaid, CFKind::PrePayment, 0.0, None)
+                    .with_principal(prepayment_delta, date)
                     .build()
-                    .expect("prepay"),
+                    .expect("prepayment"),
             );
-            prin_repayments.push((dt, usd_dec(prepay_dec)));
-        }
-        if def_dec > Decimal::ZERO {
             flows.push(
                 CashFlowParams::new(
-                    dt,
+                    date,
                     None,
                     Money::zero(Currency::USD),
                     CFKind::DefaultedNotional,
                     0.0,
                     None,
                 )
-                .with_principal(usd_dec(-def_dec), dt)
+                .with_principal(default_delta, date)
                 .build()
-                .expect("def"),
+                .expect("default"),
             );
-            let rec_month = m + recovery.recovery_lag as usize;
-            let rec_cash = default_amt * rec_rate;
-            if rec_month <= 372 && rec_cash > 1e-6 {
-                pending_recoveries.push((rec_month, rec_cash));
-            }
-        }
-
-        balance = (balance - total_reduction).max(0.0);
-        total_sched += sched_prin;
-        total_prepay += prepay_amt;
-        total_default += default_amt;
-    }
-
-    for (rec_month, rec_cash) in pending_recoveries {
-        let dt = as_of + Duration::days((rec_month as i64) * 30);
-        let rec_dec = Decimal::from_f64_retain(rec_cash).expect("dec").round_dp(6);
-        if rec_dec > Decimal::ZERO {
             flows.push(
-                CashFlowParams::new(dt, None, usd_dec(rec_dec), CFKind::Recovery, 0.0, None)
+                CashFlowParams::new(recovery_date, None, recovered, CFKind::Recovery, 0.0, None)
                     .build()
                     .expect("recovery"),
             );
+        } else {
+            assert_eq!(prepaid, usd_i(0));
+            assert_eq!(prepayment_delta, usd_i(0));
+            assert_eq!(default_delta, usd_i(0));
+            assert_eq!(recovered, usd_i(0));
         }
     }
-
-    // Conservation of original pool balance: scheduled + prepaid + defaulted + remaining == original!
-    assert!(
-        ((total_sched + total_prepay + total_default + balance) - original_balance).abs() < 1e-4
-    );
-    assert!(
-        balance < 1.0,
-        "360-month amortizing pool must substantially pay off"
-    );
-
     let sched = CashFlowSchedule::from_flows(
         flows,
         Notional::par(0.0, Currency::USD).expect("zero"),
@@ -1004,31 +1472,151 @@ fn tier4_scenario6_360_month_mbs_abs_pool_credit_sweep_and_wal() {
     )
     .expect("360-month MBS schedule");
     sched.validate().expect("MBS schedule valid");
-
-    // Verify WAL against exact BigRational oracle bit-for-bit!
-    let wal = repayment_life(prin_repayments.iter().copied(), as_of, Currency::USD, false)
-        .expect("MBS wal");
-    let oracle = exact_repayment_life_oracle(&prin_repayments, as_of, false);
-    assert_eq!(wal.map(f64::to_bits), oracle.map(f64::to_bits));
-    let wal_val = wal.expect("some");
-    assert!(
-        wal_val > 3.0 && wal_val < 15.0,
-        "150% PSA MBS WAL expected ~7-9Y, got {wal_val}"
+    let path = sched.outstanding_by_date().expect("balance path");
+    for (date, closing) in balances {
+        assert_eq!(
+            outstanding_on(&path, date, 0.0),
+            closing.amount(),
+            "closing at {date}"
+        );
+    }
+    assert_eq!(
+        path.last().expect("final balance").1.amount_decimal(),
+        Decimal::ZERO
     );
-
-    // Calendar year ladder spans ~30 years and excludes non-cash DefaultedNotional.
-    let pvs: Vec<f64> = sched
+    let rep = sched
         .get_flows()
         .iter()
-        .map(|f| f.get_amount().amount())
-        .collect();
-    let ladder = sched.calendar_year_ladder(&pvs).expect("30Y MBS ladder");
-    assert!(ladder.len() >= 29);
-
-    // Cross-check Timing model conservation on same 72-month horizon.
-    let mut t_bal = 1.0_f64;
-    for m in 1..=72 {
-        t_bal *= 1.0 - timing_ref.mdr(m).expect("timing mdr");
+        .filter(|f| matches!(f.get_kind(), CFKind::Amortization | CFKind::PrePayment))
+        .map(|f| (f.get_date(), f.get_amount()));
+    let life = repayment_life(rep, as_of, Currency::USD, false).expect("MBS wal");
+    assert_eq!(life, Some(9.1224397700304));
+    // A unit PV for every row also checks exclusion of noncash defaults.
+    let ladder = sched
+        .calendar_year_ladder(&vec![1.0; 1798])
+        .expect("MBS ladder");
+    let expected = [
+        (2025, -9724167.11349, 544301.887911, 34.0),
+        (2026, 630108.691338, 570681.851527, 47.0),
+        (2027, 881521.433823, 531153.898618, 48.0),
+        (2028, 840473.477152, 481847.408053, 48.0),
+        (2029, 756475.863878, 430160.381411, 48.0),
+        (2030, 680767.114095, 382569.169102, 48.0),
+        (2031, 612993.117949, 338816.851281, 48.0),
+        (2032, 552385.246462, 298582.208221, 48.0),
+        (2033, 498132.476728, 262967.959927, 48.0),
+        (2034, 449520.739118, 231419.395681, 48.0),
+        (2035, 405850.018107, 203422.862442, 48.0),
+        (2036, 366307.906313, 179115.482696, 48.0),
+        (2037, 330434.616795, 158043.754768, 48.0),
+        (2038, 297895.563712, 139041.716996, 48.0),
+        (2039, 268386.481112, 121916.810556, 48.0),
+        (2040, 241630.681921, 106494.054932, 48.0),
+        (2041, 217376.56446, 92614.454438, 48.0),
+        (2042, 195395.344258, 80133.548743, 48.0),
+        (2043, 175478.990672, 68920.094504, 48.0),
+        (2044, 157438.349976, 58854.866182, 48.0),
+        (2045, 141101.437912, 49829.565393, 48.0),
+        (2046, 126311.886585, 41745.828846, 48.0),
+        (2047, 112927.53158, 34514.326039, 48.0),
+        (2048, 100819.12682, 28053.938624, 48.0),
+        (2049, 89869.175462, 22291.014014, 48.0),
+        (2050, 79970.866466, 17158.686539, 48.0),
+        (2051, 71027.10728, 12596.260047, 48.0),
+        (2052, 62949.643889, 8548.646416, 48.0),
+        (2053, 55658.260433, 4965.854898, 48.0),
+        (2054, 49080.051134, 1802.527715, 48.0),
+        (2055, 3813.798112, 22.189263, 14.0),
+    ];
+    assert_eq!(ladder.len(), expected.len());
+    for (row, (year, principal, income, pv)) in ladder.iter().zip(expected) {
+        assert_eq!(row.year, year);
+        assert!((row.principal - principal).abs() < 1e-8);
+        assert!((row.non_principal - income).abs() < 1e-8);
+        assert_eq!(row.pv, pv);
     }
-    assert!(((1.0 - t_bal) - 0.05).abs() < 1e-12);
+    let hazards = [
+        0.0005208333333333333,
+        0.0005211047420531527,
+        0.0005213764337851929,
+        0.0005216484089723526,
+        0.0005219206680584552,
+        0.0005221932114882506,
+        0.0005224660397074191,
+        0.0005227391531625719,
+        0.0005230125523012553,
+        0.0005232862375719519,
+        0.0005235602094240838,
+        0.0005238344683080147,
+        0.0010482180293501049,
+        0.001049317943336831,
+        0.0010504201680672268,
+        0.0010515247108307045,
+        0.0010526315789473684,
+        0.0010537407797681772,
+        0.0010548523206751056,
+        0.0010559662090813095,
+        0.0010570824524312897,
+        0.0010582010582010583,
+        0.001059322033898305,
+        0.0010604453870625664,
+        0.0010615711252653928,
+        0.0010626992561105209,
+        0.0010638297872340426,
+        0.0010649627263045794,
+        0.0010660980810234541,
+        0.0010672358591248667,
+        0.0010683760683760685,
+        0.0010695187165775401,
+        0.0010706638115631692,
+        0.0010718113612004287,
+        0.001072961373390558,
+        0.0010741138560687433,
+        0.0008064516129032258,
+        0.0008071025020177563,
+        0.0008077544426494346,
+        0.0008084074373484237,
+        0.0008090614886731392,
+        0.0008097165991902835,
+        0.0008103727714748785,
+        0.0008110300081103001,
+        0.0008116883116883117,
+        0.0008123476848090984,
+        0.0008130081300813008,
+        0.0008136696501220505,
+        0.0005428881650380022,
+        0.0005431830526887562,
+        0.0005434782608695652,
+        0.0005437737901033171,
+        0.000544069640914037,
+        0.0005443658138268917,
+        0.0005446623093681918,
+        0.0005449591280653951,
+        0.0005452562704471102,
+        0.0005455537370430988,
+        0.0005458515283842796,
+        0.0005461496450027308,
+        0.000273224043715847,
+        0.0002732987154960372,
+        0.00027337342810278845,
+        0.00027344818156959256,
+        0.0002735229759299781,
+        0.00027359781121751026,
+        0.0002736726874657909,
+        0.00027374760470845884,
+        0.0002738225629791895,
+        0.00027389756231169547,
+        0.00027397260273972606,
+        0.0002740476842970677,
+    ];
+    assert_eq!(hazards.len(), 72);
+    for (month, hazard) in (1..=72).zip(hazards) {
+        assert_eq!(timing_ref.mdr(month).expect("timing hazard"), hazard);
+    }
+    assert_eq!(
+        timing_ref
+            .cumulative_default_fraction(72)
+            .expect("timing default"),
+        Some(0.05)
+    );
 }

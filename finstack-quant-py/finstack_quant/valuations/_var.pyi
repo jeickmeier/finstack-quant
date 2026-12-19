@@ -27,17 +27,21 @@ def calculate_var(
 
     Mirrors Rust ``pricer::calculate_var``: every
     instrument is repriced under every ``history`` scenario, the per-scenario
-    P&Ls are summed across instruments, and VaR / ES are read off that single
-    portfolio distribution (R type-7 linear-interpolated quantile). Unlike
-    summing the per-instrument ``hvar`` metric, offsetting positions
-    diversify. Quote-recalibrated shocks (credit spreads) use the same
-    recalibration provider as :func:`price_instrument`.
+    P&Ls are summed across instruments in reporting currency, VaR is read as
+    the signed R type-7 linear-interpolated quantile at ``1 - confidence_level``,
+    and expected shortfall is the signed mean of exactly the lowest
+    ``1 - confidence_level`` empirical probability mass (no zero clipping on
+    all-gain distributions). Unlike summing the per-instrument ``hvar`` metric,
+    offsetting positions diversify. Quote-recalibrated shocks (credit spreads)
+    use the same recalibration provider as :func:`price_instrument`.
 
     Parameters
     ----------
     instruments : Sequence[_InstrumentInput]
         Typed instruments or ``finstack_quant.instrument/1`` envelopes. An
-        empty list returns zero VaR and ES.
+        empty list requires an explicit ``reporting_currency`` on ``config``
+        and validated ``history`` scenarios, yielding zero P&L per scenario
+        (or ``None`` tails when ``history`` has zero scenarios).
     market : MarketContext
         Unshocked base market every scenario perturbs.
     history : MarketHistory | dict[str, Any]
@@ -46,9 +50,9 @@ def calculate_var(
     as_of : datetime.date | datetime.datetime | pd.Timestamp | str
         Valuation date for the base and every scenario revaluation.
     config : VarConfig | None, default None
-        Rust ``VarConfig``: ``confidence_level`` (decimal in ``(0, 1)``),
+        Rust ``VarConfig``: ``confidence_level`` (decimal strictly in ``(0.5, 1)``),
         ``method`` (``"full_revaluation"`` or ``"taylor_approximation"``) and
-        ``reporting_currency`` (required for mixed-currency portfolios).
+        ``reporting_currency`` (required for mixed-currency or empty portfolios).
         ``None`` uses Rust ``VarConfig::default()``: 95%, full revaluation,
         natural currency.
     model : str, default "default"
@@ -58,8 +62,8 @@ def calculate_var(
     Returns
     -------
     VarResult
-        VaR, expected shortfall and the sorted P&L distribution; losses are
-        negative.
+        Signed VaR and expected shortfall (``None`` only when the distribution
+        is empty), tail mass in observation units, and sorted P&L distribution.
 
     Raises
     ------
@@ -67,8 +71,8 @@ def calculate_var(
         If an ``instruments`` entry is not a typed instrument or an envelope dict.
     ValueError
         If an instrument, ``config``, ``history`` or ``model`` is invalid, the
-        confidence level is outside ``(0, 1)``, a non-empty portfolio has no
-        scenarios, or a mixed-currency portfolio has no ``reporting_currency``.
+        confidence level is outside ``(0.5, 1)``, a non-empty portfolio has no
+        scenarios, or a mixed-currency or empty portfolio has no ``reporting_currency``.
     KeyError
         If a curve, surface or price an instrument needs is missing.
     RuntimeError
@@ -125,22 +129,23 @@ class VarResult(_FactoryOnly):
     --------
     >>> from finstack_quant.valuations import VarResult
     >>> result = VarResult.from_json(
-    ...     '{"var": -10.0, "expected_shortfall": -12.0, "pnl_distribution": [-12.0, 3.0],'
-    ...     ' "num_scenarios": 2, "confidence_level": 0.95}'
+    ...     '{"var": -8.0, "expected_shortfall": -12.0, "pnl_distribution": [-12.0, 4.0],'
+    ...     ' "num_scenarios": 2, "confidence_level": 0.75, "tail_mass": 0.5}'
     ... )
     >>> (result.var, list(result.to_pandas()["pnl"]))
-    (-10.0, [-12.0, 3.0])
+    (-8.0, [-12.0, 4.0])
     """
 
     @property
-    def var(self) -> float:
+    def var(self) -> float | None:
         """
-        Value-at-Risk at ``confidence_level``.
+        Signed Value-at-Risk at ``confidence_level``, or ``None`` for an empty distribution.
 
         Returns
         -------
-        float
-            Signed P&L at the ``1 - confidence_level`` quantile (negative for a loss, ``0.0`` for an all-gain distribution).
+        float | None
+            Signed R-7 P&L quantile at ``1 - confidence_level`` without zero
+            clipping, or ``None`` when ``num_scenarios == 0``.
 
         Notes
         -----
@@ -148,14 +153,15 @@ class VarResult(_FactoryOnly):
         """
         ...
     @property
-    def expected_shortfall(self) -> float:
+    def expected_shortfall(self) -> float | None:
         """
-        Expected shortfall at ``confidence_level``.
+        Signed Expected Shortfall at ``confidence_level``, or ``None`` for an empty distribution.
 
         Returns
         -------
-        float
-            Mean signed P&L over the worst ``1 - confidence_level`` tail.
+        float | None
+            Mean signed P&L over the lowest ``1 - confidence_level`` empirical
+            probability mass without zero clipping, or ``None`` when ``num_scenarios == 0``.
 
         Notes
         -----
@@ -200,7 +206,22 @@ class VarResult(_FactoryOnly):
         Returns
         -------
         float
-            Decimal confidence (``0.95`` = 95%).
+            Decimal confidence strictly in ``(0.5, 1)`` (``0.95`` = 95%).
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+    @property
+    def tail_mass(self) -> float:
+        """
+        Selected lower-tail mass ``(1 - confidence_level) * num_scenarios``.
+
+        Returns
+        -------
+        float
+            Observation-equivalent tail mass (``0.0`` when ``num_scenarios == 0``).
 
         Notes
         -----
@@ -294,11 +315,11 @@ class VarResult(_FactoryOnly):
         --------
         >>> from finstack_quant.valuations import VarResult
         >>> text = (
-        ...     '{"var": 0.0, "expected_shortfall": 0.0, "pnl_distribution": [],'
-        ...     ' "num_scenarios": 0, "confidence_level": 0.99}'
+        ...     '{"var": null, "expected_shortfall": null, "pnl_distribution": [],'
+        ...     ' "num_scenarios": 0, "confidence_level": 0.75, "tail_mass": 0.0}'
         ... )
         >>> VarResult.from_json(text).confidence_level
-        0.99
+        0.75
         """
         ...
     def to_json(self) -> str:

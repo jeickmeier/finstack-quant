@@ -91,7 +91,7 @@ test('models.liquidity preserves estimator and risk results', () => {
   });
   assert.equal(liquidity.liquidityTier(3, [1, 5, 20, 60]), 'tier2');
   assert.equal(liquidity.kyleVolumeProxy([0.01, -0.02], [100, 200], 50), 0.005);
-  assert.ok(liquidity.amihudIlliquidity([0.01, -0.02], [100, 200]) > 0);
+  assert.ok(Math.abs(liquidity.amihudIlliquidity([0.01, -0.02], [100, 200]) - 0.0001) < 1e-15);
 
   const lvar = structured(liquidity.lvarBangia(-100_000, 1_000_000, 0.002), 'lvarBangia result');
   assert.deepEqual(Object.keys(lvar).sort(), ['lvar', 'lvar_ratio', 'spread_cost', 'var']);
@@ -185,7 +185,7 @@ test('quote and execution inputs validate at authoring and restore', () => {
   assert.equal(liquidity.liquidityProfileSpread(profile), 1);
   assert.equal(liquidity.liquidityProfileRelativeSpread(profile), 0.01);
   assert.equal(liquidity.liquidityProfileHalfSpread(profile), 0.5);
-  assert.equal(liquidity.liquidityProfileRelativeSpreadVolatility(profile), 0.05 / 100);
+  assert.equal(liquidity.liquidityProfileRelativeSpreadVolatility(profile), 0.0005);
   assert.equal(
     liquidity.liquidityProfileRelativeSpreadVolatility({ ...profile, spread_volatility: null }),
     null
@@ -260,7 +260,7 @@ test('capacity, arithmetic and trajectory boundaries match the Rust owner', () =
   const params = { quantity: -1000, horizon_days: 4, daily_volatility: 0.02, reference_price: 50 };
   const kyle = new liquidity.KyleLambdaModel(2);
   const model = new liquidity.AlmgrenChrissModel(0.001, 0.02, 1);
-  const nonlinear = new liquidity.AlmgrenChrissModel(0.001, 0.02, 1 - Number.EPSILON / 2);
+  const nonlinear = new liquidity.AlmgrenChrissModel(0.001, 0.02, 0.9999999999999999);
   assert.equal(kyle.estimateCost({ ...params, quantity: 0 }).cost_bp, null);
   assert.equal(kyle.estimateCost({ ...params, quantity: 1e154 }).total_cost, 1e308);
   assert.equal(liquidity.kyleVolumeProxy([Number.MAX_VALUE], [3], 3), Number.MAX_VALUE);
@@ -268,13 +268,13 @@ test('capacity, arithmetic and trajectory boundaries match the Rust owner', () =
     quantity: 5,
     horizon_days: 3,
     daily_volatility: 1,
-    reference_price: Number.MAX_VALUE / 5,
+    reference_price: 3.5953862697246315e307,
   };
   assert.equal(kyle.estimateCost(boundary).execution_risk, Number.MAX_VALUE);
   assert.ok(Math.abs(model.optimalTrajectory(params, 2, 0.005).expected_cost - 6119.328971) < 1e-6);
   assert.throws(() => nonlinear.optimalTrajectory(params, 2, 0.005));
   assert.throws(() => new liquidity.AlmgrenChrissModel(0, 0, 1));
-  for (const n of [2 ** 32 - 1, 100_000_000, Number.MAX_SAFE_INTEGER]) {
+  for (const n of [4_294_967_295, 100_000_000, Number.MAX_SAFE_INTEGER]) {
     assert.throws(() => kyle.uniformTrajectory(params, n));
     assert.throws(() => model.optimalTrajectory(params, n, 0));
   }

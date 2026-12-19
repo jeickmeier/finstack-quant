@@ -1,13 +1,10 @@
 """Cross-host goldens for the margin surface bound in WASM.
 
-``tests/data/margin_wasm_parity.json`` holds the Python outputs for a fixed set
-of inputs. This module pins Python to that file and
+The read-only wire snapshot in ``tests/data/margin_wasm_parity.json``
+checks host agreement. Financial reference cases are in the margin audit tests.
 ``finstack-quant-wasm/tests/facade/margin_parity.test.mjs`` pins the WASM
 ``margin`` namespace (classes and free-function twins) to the same file, so
 both hosts are held to one set of numbers and wire shapes.
-
-Regenerate the file after an intentional change with
-``uv run --no-sync python finstack-quant-py/tests/test_margin_wasm_parity.py``.
 """
 
 from __future__ import annotations
@@ -210,7 +207,7 @@ def saccr_trades() -> list[SaCcrTrade]:
 
 
 def compute() -> dict[str, Any]:
-    """Every golden value, computed through the Python bindings."""
+    """Collect the public binding results for wire compatibility."""
     out: dict[str, Any] = {"constants": CONSTANTS}
 
     out["labels"] = {
@@ -568,7 +565,3 @@ def test_validate_twins_reject_what_wasm_rejects() -> None:
         FrtbSbaEngine([], None)
     SaCcrNettingSetConfig.unmargined(NettingSetId.cleared("LCH"), 0.0, "2025-01-15").validate()
     CsaSpec.usd_regulatory().validate()
-
-
-if __name__ == "__main__":
-    GOLDEN.write_text(json.dumps(compute(), indent=2, sort_keys=True) + "\n")

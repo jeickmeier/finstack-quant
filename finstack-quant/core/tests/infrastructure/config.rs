@@ -45,7 +45,8 @@ fn currency_scale_rejects_invalid_config_and_context_json() {
 #[test]
 fn currency_scale_boundaries_roundtrip_and_keep_money_epsilon_finite_positive() {
     let mut cfg = FinstackConfig::default();
-    for scale in [0, 28] {
+    // Half and whole units at the two endpoint decimal scales.
+    for (scale, epsilon, unit) in [(0, 0.5, 1.0), (28, 5e-29, 1e-28)] {
         cfg.rounding
             .ingest_scale
             .set_scale(Currency::USD, scale)
@@ -66,12 +67,10 @@ fn currency_scale_boundaries_roundtrip_and_keep_money_epsilon_finite_positive() 
             serde_json::from_value(serde_json::to_value(&context).expect("context JSON"))
                 .expect("valid context");
         assert_eq!(restored, context);
-        let epsilon = 0.5 * 10f64.powi(-(scale as i32));
-        assert!(epsilon.is_finite() && epsilon > 0.0);
         let usd_zero = finstack_quant_core::config::ZeroKind::Money(Currency::USD);
         assert!(!restored.is_effectively_zero(1.0, usd_zero));
         assert!(restored.is_effectively_zero(epsilon, usd_zero));
-        assert!(!restored.is_effectively_zero(2.0 * epsilon, usd_zero));
+        assert!(!restored.is_effectively_zero(unit, usd_zero));
     }
 }
 

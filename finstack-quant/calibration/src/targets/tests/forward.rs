@@ -1,85 +1,44 @@
 use super::*;
 use crate::ResidualWeightingScheme;
 use crate::build::prepared::PreparedQuote;
-use crate::constants::WEIGHT_MIN_FLOOR;
 use crate::quotes::MarketQuote;
 use crate::quotes::RateQuote;
 use crate::quotes::{Pillar, QuoteId};
 use crate::solver::traits::GlobalSolveTarget;
-use crate::targets::setup::quote_annuity_proxy;
 use crate::validation::RateBounds;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::BusinessDayConvention;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::market_data::term_structures::{
     RateCalibrationMethod, RateCalibrationPillar, RateCalibrationQuote,
 };
-use finstack_quant_core::money::Money;
-use finstack_quant_core::types::Attributes;
-use finstack_quant_core::types::InstrumentId;
-use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::market::conventions::ids::IrFutureContractId;
-use finstack_quant_valuations_core::pricer::InstrumentType;
-use std::any::Any;
-use std::sync::Arc;
 use time::Month;
 
-#[derive(Clone)]
-struct DummyInstrument;
+use time::macros::date;
 
-finstack_quant_valuations_core::impl_empty_cashflow_provider!(
-    DummyInstrument,
-    finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
-);
-
-impl Instrument for DummyInstrument {
-    fn includes_valuation_date_cashflows(&self) -> bool {
-        true
-    }
-    /// Test mock: reads no market data.
-    fn market_dependencies(
-        &self,
-    ) -> finstack_quant_core::Result<finstack_quant_valuations_core::instruments::MarketDependencies>
-    {
-        Ok(finstack_quant_valuations_core::instruments::MarketDependencies::new())
-    }
-
-    fn id(&self) -> &str {
-        "dummy"
-    }
-
-    fn key(&self) -> InstrumentType {
-        InstrumentType::Deposit
-    }
-
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn Any {
-        self
-    }
-
-    fn base_value(
-        &self,
-        _market: &MarketContext,
-        _as_of: Date,
-    ) -> finstack_quant_core::Result<Money> {
-        Ok(Money::from((0_i64, Currency::USD)))
-    }
-
-    fn attributes(&self) -> &Attributes {
-        static ATTRS: std::sync::OnceLock<Attributes> = std::sync::OnceLock::new();
-        ATTRS.get_or_init(Attributes::default)
-    }
-
-    fn attributes_mut(&mut self) -> &mut Attributes {
-        unreachable!("dummy instrument should not mutate attributes")
-    }
-
-    fn clone_box(&self) -> Box<dyn Instrument> {
-        Box::new(self.clone())
-    }
+fn deposits(base_date: Date, clock: DayCount, rates: [f64; 2]) -> Vec<PreparedQuote<RateQuote>> {
+    let quotes = [
+        ("DEP-90D", date!(2025 - 04 - 02), rates[0]),
+        ("DEP-180D", date!(2025 - 07 - 01), rates[1]),
+    ]
+    .map(|(id, end, rate)| {
+        MarketQuote::Rates(RateQuote::Deposit {
+            id: QuoteId::new(id),
+            index: "USD-SOFR-3M".into(),
+            pillar: Pillar::Date(end),
+            rate,
+        })
+    });
+    prepare_rate_calibration_quotes(
+        &quotes,
+        base_date,
+        discount_and_forward_curve_ids("USD-OIS", "USD-FWD"),
+        Some(clock),
+        1.,
+        None,
+    )
+    .expect("prepare deposits")
+    .quotes
 }
 
 /// Forward steps are always global solves; a `method` key is rejected.
@@ -99,7 +58,7 @@ fn forward_params_reject_a_method_key() {
 
 #[test]
 fn global_forward_target_uses_configured_bounds_and_weights() {
-    let base_date = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
+    let base_date = date!(2025 - 01 - 02);
     let mut config = CalibrationConfig::default()
         .with_rate_bounds(RateBounds::new(-0.01, 0.10).expect("valid explicit rate bounds"));
     config.forward_curve.weighting_scheme = ResidualWeightingScheme::LinearTime;
@@ -117,41 +76,7 @@ fn global_forward_target_uses_configured_bounds_and_weights() {
         },
         MarketContext::new(),
     );
-    let quotes = [(0.25, 0.05), (1.0, 0.20)]
-        .into_iter()
-        .map(|(pillar_time, quote_rate)| {
-            let start_date = base_date + time::Duration::days((pillar_time * 360.0) as i64);
-            let maturity = start_date + time::Duration::days(90);
-            PreparedQuote::new(
-                Arc::new(RateQuote::Deposit {
-                    id: QuoteId::new(format!("DEP-{pillar_time}")),
-                    index: finstack_quant_core::types::IndexId::new("USD-SOFR-3M"),
-                    pillar: crate::quotes::Pillar::Date(maturity),
-                    rate: quote_rate,
-                }),
-                Arc::new(Deposit {
-                    id: InstrumentId::new(format!("DEP-{pillar_time}")),
-                    fixed_rate: Some(
-                        rust_decimal::Decimal::try_from(quote_rate).expect("valid deposit rate"),
-                    ),
-                    discount_curve_id: CurveId::new("USD-OIS"),
-                    instrument_pricing_overrides: Default::default(),
-                    metric_pricing_overrides: Default::default(),
-                    scenario_pricing_overrides: Default::default(),
-                    attributes: Default::default(),
-                    business_day_convention: BusinessDayConvention::Following,
-                    calendar_id: None,
-                    start_date,
-                    maturity,
-                    notional: Money::from((1_i64, Currency::USD)),
-                    day_count: DayCount::Act360,
-                }),
-                maturity,
-                pillar_time,
-            )
-        })
-        .collect::<Vec<_>>();
-
+    let quotes = deposits(base_date, DayCount::Act360, [0.05, 0.20]);
     let _ = GlobalSolveTarget::build_time_grid_and_guesses(&target, &quotes)
         .expect("build forward global grid");
     assert_eq!(
@@ -166,19 +91,8 @@ fn global_forward_target_uses_configured_bounds_and_weights() {
     let mut weights = vec![0.0; quotes.len()];
     GlobalSolveTarget::residual_weights(&target, &quotes, &mut weights)
         .expect("configured residual weights");
-    let expected: Vec<f64> = quotes
-        .iter()
-        .map(|quote| {
-            let time = quote.pillar_time.max(1e-6);
-            let annuity = quote_annuity_proxy(quote, time);
-            let weight = (1.0 / (annuity * annuity)) * time;
-            if weight.is_finite() {
-                weight.max(WEIGHT_MIN_FLOOR)
-            } else {
-                WEIGHT_MIN_FLOOR
-            }
-        })
-        .collect();
+    // Linear time times inverse squared continuous annuity, 90/360 and 180/360.
+    let expected = [4.050261068113545, 2.2085008052315933];
     assert_eq!(weights.len(), expected.len());
     for (got, want) in weights.iter().zip(expected.iter()) {
         assert!(
@@ -195,14 +109,9 @@ fn global_forward_target_uses_configured_bounds_and_weights() {
         false,
     )
     .expect("bounded global solve should return its best curve");
-    for period in curve.knots().windows(2) {
-        let rate = (curve.df(period[0]).expect("start df").ln()
-            - curve.df(period[1]).expect("end df").ln())
-            / (period[1] - period[0]);
-        assert!(
-            rate <= 0.10 + 1e-12,
-            "fitted segment continuous forward exceeds upper bound: {rate}"
-        );
+    // Continuous forwards capped at 10% imply these minimum factors.
+    for (t, floor) in [(0.25, 0.9753099120283326), (0.5, 0.951229424500714)] {
+        assert!(curve.df(t).expect("factor") >= floor - 1e-12);
     }
     assert!(
         !report.success,
@@ -212,7 +121,7 @@ fn global_forward_target_uses_configured_bounds_and_weights() {
 
 #[test]
 fn multiple_forward_deposits_use_distinct_end_parameters_and_df_residuals() {
-    let base_date = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
+    let base_date = date!(2025 - 01 - 02);
     let config = CalibrationConfig {
         ..CalibrationConfig::default()
     };
@@ -230,40 +139,7 @@ fn multiple_forward_deposits_use_distinct_end_parameters_and_df_residuals() {
         },
         MarketContext::new(),
     );
-    let quotes = [(90_i64, 0.04), (180_i64, 0.05)]
-        .into_iter()
-        .map(|(days, rate)| {
-            let maturity = base_date + time::Duration::days(days);
-            PreparedQuote::new(
-                Arc::new(RateQuote::Deposit {
-                    id: QuoteId::new(format!("DEP-{days}D")),
-                    index: finstack_quant_core::types::IndexId::new("USD-SOFR-3M"),
-                    pillar: crate::quotes::Pillar::Date(maturity),
-                    rate,
-                }),
-                Arc::new(Deposit {
-                    id: InstrumentId::new(format!("DEP-{days}D")),
-                    fixed_rate: Some(
-                        rust_decimal::Decimal::try_from(rate).expect("valid deposit rate"),
-                    ),
-                    discount_curve_id: CurveId::new("USD-OIS"),
-                    instrument_pricing_overrides: Default::default(),
-                    metric_pricing_overrides: Default::default(),
-                    scenario_pricing_overrides: Default::default(),
-                    attributes: Default::default(),
-                    business_day_convention: BusinessDayConvention::Following,
-                    calendar_id: None,
-                    start_date: base_date,
-                    maturity,
-                    notional: Money::from((1_i64, Currency::USD)),
-                    day_count: DayCount::Act360,
-                }),
-                maturity,
-                days as f64 / 360.0,
-            )
-        })
-        .collect::<Vec<_>>();
-
+    let quotes = deposits(base_date, DayCount::Act360, [0.04, 0.05]);
     let TimeGridAndGuesses { times, .. } =
         GlobalSolveTarget::build_time_grid_and_guesses(&target, &quotes)
             .expect("deposit parameter grid");
@@ -272,8 +148,20 @@ fn multiple_forward_deposits_use_distinct_end_parameters_and_df_residuals() {
     let (curve, report) = global::optimize(&target, &quotes, &config, 1e-8, false)
         .expect("multi-deposit global solve");
     assert!(report.success, "{}", report.convergence_reason);
-    assert!((curve.rate_between(0.0, 0.25, 0.25).expect("3M rate") - 0.04).abs() < 1e-8);
-    assert!((curve.rate_between(0.0, 0.5, 0.5).expect("6M rate") - 0.05).abs() < 1e-8);
+    // USNY Jan 6 spot. ACT/360 accruals cover 86 and 176 calendar days.
+    for (end, accrual, rate) in [
+        (date!(2025 - 04 - 02), 0.2388888888888889, 0.04),
+        (date!(2025 - 07 - 01), 0.4888888888888889, 0.05),
+    ] {
+        assert!(
+            (curve
+                .rate_between_dates(date!(2025 - 01 - 06), end, accrual)
+                .expect("rate")
+                - rate)
+                .abs()
+                < 1e-8
+        );
+    }
 }
 
 /// Regression: with a curve time axis (Act/365F) that differs from the
@@ -284,7 +172,7 @@ fn multiple_forward_deposits_use_distinct_end_parameters_and_df_residuals() {
 /// the projection curve.
 #[test]
 fn deposit_residual_uses_index_day_count_for_accrual() {
-    let base_date = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
+    let base_date = date!(2025 - 01 - 02);
     let config = CalibrationConfig {
         ..CalibrationConfig::default()
     };
@@ -303,41 +191,7 @@ fn deposit_residual_uses_index_day_count_for_accrual() {
         },
         MarketContext::new(),
     );
-    let quotes = [(90_i64, 0.04), (180_i64, 0.05)]
-        .into_iter()
-        .map(|(days, rate)| {
-            let maturity = base_date + time::Duration::days(days);
-            PreparedQuote::new(
-                Arc::new(RateQuote::Deposit {
-                    id: QuoteId::new(format!("DEP-{days}D")),
-                    index: finstack_quant_core::types::IndexId::new("USD-SOFR-3M"),
-                    pillar: crate::quotes::Pillar::Date(maturity),
-                    rate,
-                }),
-                Arc::new(Deposit {
-                    id: InstrumentId::new(format!("DEP-{days}D")),
-                    fixed_rate: Some(
-                        rust_decimal::Decimal::try_from(rate).expect("valid deposit rate"),
-                    ),
-                    discount_curve_id: CurveId::new("USD-OIS"),
-                    instrument_pricing_overrides: Default::default(),
-                    metric_pricing_overrides: Default::default(),
-                    scenario_pricing_overrides: Default::default(),
-                    attributes: Default::default(),
-                    business_day_convention: BusinessDayConvention::Following,
-                    calendar_id: None,
-                    start_date: base_date,
-                    maturity,
-                    notional: Money::from((1_i64, Currency::USD)),
-                    day_count: DayCount::Act360,
-                }),
-                maturity,
-                // Pillar time on the curve's Act/365F axis.
-                days as f64 / 365.0,
-            )
-        })
-        .collect::<Vec<_>>();
-
+    let quotes = deposits(base_date, DayCount::Act365F, [0.04, 0.05]);
     let (curve, report) = global::optimize(&target, &quotes, &config, 1e-8, false)
         .expect("mixed day-count deposit global solve");
     assert!(report.success, "{}", report.convergence_reason);
@@ -358,26 +212,30 @@ fn deposit_residual_uses_index_day_count_for_accrual() {
             .to_string()
             .contains("DEP-180D")
     );
-    for (days, quote_rate) in [(90_f64, 0.04), (180_f64, 0.05)] {
-        let t_end = days / 365.0;
-        let growth = curve
-            .rate_between(0.0, t_end, t_end)
-            .expect("implied forward")
-            * t_end;
-        // Repricing on the deposit's own Act/360 accrual must recover the quote.
-        let act360_rate = growth / (days / 360.0);
+    assert_eq!(observations.len(), 2);
+    for ((_, start, rate), (end, axis, expected, axis_rate)) in observations.iter().zip([
+        (
+            date!(2025 - 04 - 02),
+            0.2356164383561644,
+            0.04,
+            0.04055555555555555,
+        ),
+        (
+            date!(2025 - 07 - 01),
+            0.4821917808219178,
+            0.05,
+            0.050694444444444445,
+        ),
+    ]) {
+        assert_eq!(*start, date!(2025 - 01 - 06));
+        assert!((*rate - expected).abs() < 1e-8);
         assert!(
-            (act360_rate - quote_rate).abs() < 1e-8,
-            "{days}d deposit reprices to {act360_rate}, expected {quote_rate}"
-        );
-        // The curve-axis (Act/365F) simple rate is therefore the quote scaled
-        // by 365/360 — NOT the raw quote (the old, wrong behaviour).
-        let curve_axis_rate = curve
-            .rate_between(0.0, t_end, t_end)
-            .expect("curve-axis rate");
-        assert!(
-            (curve_axis_rate - quote_rate * 365.0 / 360.0).abs() < 1e-6,
-            "{days}d curve-axis rate {curve_axis_rate} should carry the 365/360 rescale"
+            (curve
+                .rate_between_dates(*start, end, axis)
+                .expect("axis rate")
+                - axis_rate)
+                .abs()
+                < 1e-8
         );
     }
 }
@@ -390,8 +248,8 @@ fn par_deposit_and_par_swap_share_pv_per_notional_residuals() {
         .day_count(DayCount::Act365F)
         .knots([
             (0.0, 1.0),
-            (0.25, (-0.04_f64 * 0.25).exp()),
-            (2.0, (-0.04_f64 * 2.0).exp()),
+            (0.25, 0.9900498337491681),
+            (2.0, 0.9231163463866358),
         ])
         .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -452,23 +310,43 @@ fn par_deposit_and_par_swap_share_pv_per_notional_residuals() {
 
 #[test]
 fn futures_initial_guess_subtracts_convexity_adjustment() {
-    let base_date = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
-
-    let quote = PreparedQuote::new(
-        Arc::new(RateQuote::Futures {
+    let base_date = date!(2025 - 01 - 10);
+    let quotes = prepare_rate_calibration_quotes(
+        &[MarketQuote::Rates(RateQuote::Futures {
             id: QuoteId::new("SR3"),
             contract: IrFutureContractId::new("CME:SR3"),
-            expiry: base_date,
+            expiry: date!(2025 - 12 - 16),
             price: 98.50,
             convexity_adjustment: 0.0010,
-        }),
-        Arc::new(DummyInstrument),
+        })],
         base_date,
-        1.0,
+        discount_and_forward_curve_ids("USD-OIS", "USD-FWD"),
+        Some(DayCount::Act365F),
+        1.,
+        None,
+    )
+    .expect("SR3");
+    let target = ForwardCurveTarget::new(
+        ForwardCurveTargetParams {
+            base_date,
+            currency: Currency::USD,
+            fwd_curve_id: "USD-FWD".into(),
+            index_tenor: None,
+            extrapolation: ExtrapolationPolicy::Extend,
+            solve_interp: InterpStyle::Linear,
+            config: CalibrationConfig::default(),
+            time_day_count: DayCount::Act365F,
+            residual_notional: 1.,
+        },
+        MarketContext::new(),
     );
-
-    let guess = quote.quote.implied_rate();
-    assert!((guess - 0.014).abs() < 1e-12, "expected 1.40%, got {guess}");
+    let grid = target
+        .build_time_grid_and_guesses(&quotes.quotes)
+        .expect("SR3 grid");
+    assert_eq!(quotes.quotes[0].pillar_date, date!(2025 - 12 - 17));
+    assert_eq!(grid.times, [0.9342465753424658]);
+    assert_eq!(grid.initials.len(), 1);
+    assert!((grid.initials[0] - 0.014).abs() < 1e-12);
 }
 
 #[test]
@@ -525,10 +403,9 @@ fn explicit_curve_day_count_controls_forward_curve_and_quote_times() {
     let start = time::macros::date!(2025 - 04 - 01);
     let end = time::macros::date!(2025 - 07 - 01);
     for curve in [&act365f, &act360] {
-        let growth = curve.df_on_date(start).expect("start DF")
-            / curve.df_on_date(end).expect("end DF")
-            - 1.0;
-        let index_rate = growth / ((end - start).whole_days() as f64 / 360.0);
+        let index_rate = curve
+            .rate_between_dates(start, end, 0.25277777777777777)
+            .expect("ACT/360 projection");
         assert!(
             (index_rate - 0.04).abs() < 1e-8,
             "a curve-clock change must preserve the quoted ACT/360 rate; got {index_rate}"
@@ -554,9 +431,8 @@ fn explicit_curve_day_count_controls_forward_curve_and_quote_times() {
     let grid_360 = act360.knots();
     assert_eq!(grid_365.len(), 2);
     assert_eq!(grid_360.len(), 2);
-    let days_to_pillar = (end - act365f.base_date()).whole_days() as f64;
-    assert!((grid_365[1] - days_to_pillar / 365.0).abs() < 1e-12);
-    assert!((grid_360[1] - days_to_pillar / 360.0).abs() < 1e-12);
+    assert!((grid_365[1] - 0.4958904109589041).abs() < 1e-12);
+    assert!((grid_360[1] - 0.5027777777777778).abs() < 1e-12);
 }
 
 #[test]
@@ -566,7 +442,7 @@ fn futures_recover_contractual_rate_across_curve_clocks() {
     let discount = DiscountCurve::builder("USD-OIS")
         .base_date(base_date)
         .day_count(DayCount::Act365F)
-        .knots([(0.0, 1.0), (2.0, (-0.03_f64 * 2.0).exp())])
+        .knots([(0.0, 1.0), (2.0, 0.9417645335842487)])
         .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
@@ -618,27 +494,14 @@ fn futures_recover_contractual_rate_across_curve_clocks() {
                 .as_any()
                 .downcast_ref::<InterestRateFuture>()
                 .expect("future instrument");
-            let (_, start, end) = future.resolve_dates().expect("reference dates");
-            let accrual = future
-                .day_count
-                .year_fraction(start, end, DayCountContext::default())
-                .expect("contractual accrual");
-            let index_rate = if contract == "CME:ED" {
-                // Term futures are quoted from full-period projection growth.
-                (curve.df_on_date(start).expect("start DF")
-                    / curve.df_on_date(end).expect("end DF")
-                    - 1.0)
-                    / accrual
-            } else {
-                future
-                    .model_settlement_rate(
-                        &MarketContext::new()
-                            .insert(curve.clone())
-                            .expect("insert market curve"),
-                        base_date,
-                    )
-                    .expect("arithmetic-average settlement rate")
-            };
+            let index_rate = future
+                .model_settlement_rate(
+                    &MarketContext::new()
+                        .insert(curve)
+                        .expect("projection curve"),
+                    base_date,
+                )
+                .expect("contract settlement");
             assert!(
                 (index_rate - 0.04).abs() < 1e-8,
                 "{contract} on {curve_day_count:?} quotes {index_rate}, expected ACT/360 4%"

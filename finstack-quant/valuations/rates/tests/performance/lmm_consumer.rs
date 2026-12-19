@@ -1,4 +1,14 @@
-//! Frozen CCM-I5 consumer panel; original dynamics and bond-ratio oracle.
+//! CCM-I5 production LMM path-capture panel.
+//!
+//! The adjacent offline reference was calculated with NumPy 2.5.1 using
+//! the specified Philox input streams (7, 42 and 20261107), semiannual
+//! ACT/360 accruals, ACT/365F model time and the flat 3% continuous curve.
+//! The independent matrix calculation used terminal-measure pairwise
+//! covariances, predictor-corrector evolution, bond-ratio payoffs and an
+//! in-sample NumPy least-squares fit on [1, S, A, S², SA]. Each path entry
+//! is [exercise step (0 for expiration), discounted USD PV]. Rows are in
+//! physical path order, primary and antithetic alternately. Summary values
+//! use 2,048 independent pair averages and sample standard errors.
 
 use super::*;
 use crate::swaption::BermudanSwaptionLmmPricer;
@@ -9,26 +19,31 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::interp::InterpStyle;
-use finstack_quant_core::math::stats::OnlineStats;
 use finstack_quant_core::money::Money;
+use finstack_quant_models::capture::{CaptureRequest, PathRequest, with_capture};
 use finstack_quant_models::types::OptionType;
 use finstack_quant_valuations_core::pricer::Pricer;
+use serde::Deserialize;
 use serde_json::{Value, json};
 use time::macros::date;
 
-// One immutable test-only original dynamics reference, shared with models.
-#[path = "../../../../models/tests/performance/lmm_reference.rs"]
-#[allow(dead_code)]
-mod original;
-
 const SEEDS: [u64; 3] = [7, 42, 20_261_107];
 const NOTIONAL: f64 = 1_000_000.0;
+// The tighter CCM-I5 bound is one millionth of a dollar on USD 1m.
+// Apply it to every path as well as to the mean and standard error.
+const USD_TOLERANCE: f64 = 1e-6;
 const PATH_RELATIVE_BOUND: f64 = 1e-13;
 const PATH_ABSOLUTE_BOUND: f64 = 1e-16;
-const MAX_PATH_PV_PER_NOTIONAL: f64 = 1e-10;
-const MEAN_PV_PER_NOTIONAL: f64 = 1e-12;
-const STDERR_PV_PER_NOTIONAL: f64 = 1e-12;
-const PAIRED_ENVELOPE_PER_NOTIONAL: f64 = 1e-11;
+
+#[derive(Deserialize)]
+struct Reference {
+    seed: u64,
+    two: bool,
+    mean: f64,
+    stderr: f64,
+    first_forwards: [f64; 20],
+    paths: Vec<(usize, f64)>,
+}
 
 struct Fixture {
     as_of: Date,
@@ -82,7 +97,13 @@ fn fixture(two_exercises: bool, seed: u64) -> Fixture {
     let curve = DiscountCurve::builder("D")
         .base_date(as_of)
         .day_count(DayCount::Act365F)
-        .knots([0.0_f64, 1.0, 3.0, 7.0, 12.0].map(|t| (t, (-0.03 * t).exp())))
+        .knots([
+            (0.0, 1.0),
+            (1.0, 0.970_445_533_548_508_2),
+            (3.0, 0.913_931_185_271_228_2),
+            (7.0, 0.810_584_245_970_187_1),
+            (12.0, 0.697_676_326_071_031),
+        ])
         .interp(InterpStyle::LogLinear)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
@@ -131,286 +152,205 @@ fn fixture(two_exercises: bool, seed: u64) -> Fixture {
     }
 }
 
-type ExerciseStates = Vec<Vec<Vec<f64>>>;
-
-struct PairedStates {
-    current: ExerciseStates,
-    original: ExerciseStates,
-    max_path_error: f64,
-    path_rms_error: f64,
-    worst: (usize, usize, usize),
-    innovations: u64,
-}
-
-fn fingerprint_values(hash: &mut u64, values: &[f64]) {
-    for value in values {
-        for byte in value.to_bits().to_le_bytes() {
-            *hash ^= u64::from(byte);
-            *hash = hash.wrapping_mul(0x100_0000_01b3);
-        }
-    }
-}
-
-fn state_fingerprint(states: &ExerciseStates) -> String {
-    let mut hash = 0xcbf2_9ce4_8422_2325;
-    for path in states {
-        for state in path {
-            fingerprint_values(&mut hash, state);
-        }
-    }
-    format!("fnv1a64:{hash:016x}")
-}
-
-fn simulate_paired(f: &Fixture) -> PairedStates {
-    let process = LmmProcess::new(f.params.clone());
-    let scheme = LmmPredictorCorrector::new();
-    let root = PhiloxRng::new(f.config.seed);
-    let mut result = PairedStates {
-        current: Vec::with_capacity(f.config.simulated_path_count()),
-        original: Vec::with_capacity(f.config.simulated_path_count()),
-        max_path_error: 0.0,
-        path_rms_error: 0.0,
-        worst: (0, 0, 0),
-        innovations: 0xcbf2_9ce4_8422_2325,
+fn check_case(reference: &Reference) -> Value {
+    let f = fixture(reference.two, reference.seed);
+    let request = CaptureRequest {
+        paths: Some(PathRequest::all()),
+        tree: None,
     };
-    let mut sum_squares = 0.0;
-    let mut coordinates = 0usize;
-    for stream in 0..f.config.num_paths {
-        for leg in 0..2 {
-            let mut rng = root.substream(stream as u64);
-            let mut current = f.params.initial_forwards.clone();
-            let mut old = current.clone();
-            let mut work = vec![0.0; 3 * f.params.num_forwards];
-            let mut old_work = work.clone();
-            let mut z = vec![0.0; f.params.num_factors];
-            let mut current_exercises = vec![Vec::new(); f.exercises.len()];
-            let mut original_exercises = current_exercises.clone();
-            for step in 0..f.grid.num_steps() {
-                rng.fill_std_normals(&mut z).expect("normal draws");
-                if leg == 1 {
-                    for shock in &mut z {
-                        *shock = -*shock;
-                    }
-                }
-                fingerprint_values(&mut result.innovations, &z);
-                let time = f.grid.time(step);
-                let dt = f.grid.dt(step);
-                let frozen = original::first_alive(&f.params, time);
-                let before = current[..frozen].to_vec();
-                let old_before = old[..frozen].to_vec();
-                scheme
-                    .step(&process, time, dt, &mut current, &z, &mut work)
-                    .expect("valid simulation step");
-                original::step(&f.params, time, dt, &mut old, &z, &mut old_work);
-                for i in 0..f.params.num_forwards {
-                    assert!(current[i].is_finite() && old[i].is_finite());
-                    assert!(current[i] + f.params.displacements[i] > 0.0);
-                    let error = (current[i] - old[i]).abs();
-                    let bound = PATH_RELATIVE_BOUND * old[i].abs().max(0.01) + PATH_ABSOLUTE_BOUND;
-                    assert!(
-                        error <= bound,
-                        "stream={stream} leg={leg} step={step} forward={i}: {error}>{bound}"
-                    );
-                    if i < frozen {
-                        assert_eq!(current[i].to_bits(), before[i].to_bits());
-                        assert_eq!(old[i].to_bits(), old_before[i].to_bits());
-                    }
-                    if error > result.max_path_error {
-                        result.max_path_error = error;
-                        result.worst = (2 * stream + leg, step + 1, i);
-                    }
-                    sum_squares += error * error;
-                    coordinates += 1;
-                }
-                for (ex, &index) in f.indices.iter().enumerate() {
-                    if step + 1 == index {
-                        current_exercises[ex] = current.clone();
-                        original_exercises[ex] = old.clone();
-                    }
-                }
-            }
-            assert!(
-                current_exercises
-                    .iter()
-                    .all(|state| state.len() == f.params.num_forwards)
-            );
-            result.current.push(current_exercises);
-            result.original.push(original_exercises);
-        }
-    }
-    result.path_rms_error = (sum_squares / coordinates as f64).sqrt();
-    result
-}
-
-struct PolicyValues {
-    values: Vec<f64>,
-    choices: Vec<usize>,
-}
-
-fn policy_values(states: &ExerciseStates, f: &Fixture) -> PolicyValues {
-    assert!(!f.config.oos_lsmc && f.config.basis_degree == 2);
-    let basis = |sr: f64, ann: f64| [1.0, sr, ann, sr * sr, sr * ann];
-    let mut result = PolicyValues {
-        values: vec![0.0; states.len()],
-        choices: vec![usize::MAX; states.len()],
-    };
-    for ex in (0..f.exercises.len()).rev() {
-        let first = first_alive_forward(&f.params.tenors[..f.params.num_forwards], f.exercises[ex]);
-        let mut exercise_values = Vec::with_capacity(states.len());
-        let mut features = Vec::with_capacity(states.len());
-        for path in states {
-            let forwards = &path[ex];
-            let (rate, annuity) = compute_swap_rate_and_annuity(
-                forwards,
-                &f.params.accrual_factors,
-                first,
-                f.params.num_forwards,
-            );
-            let intrinsic = (rate - f.swap.strike) * annuity * NOTIONAL;
-            let numeraire = pathwise_terminal_numeraire(forwards, &f.params, f.exercises[ex]);
-            exercise_values.push(if numeraire > 0.0 {
-                intrinsic / numeraire
-            } else {
-                0.0
-            });
-            features.push((rate, annuity));
-        }
-        if ex == f.exercises.len() - 1 {
-            for (i, &value) in exercise_values.iter().enumerate() {
-                if value > 0.0 {
-                    result.values[i] = value;
-                    result.choices[i] = ex;
-                }
-            }
-            continue;
-        }
-        let itm: Vec<_> = exercise_values
-            .iter()
-            .enumerate()
-            .filter_map(|(i, &v)| (v > 0.0).then_some(i))
-            .collect();
-        if itm.len() > f.config.basis_degree + 3 {
-            let mut design = Vec::with_capacity(itm.len() * 5);
-            let mut continuation = Vec::with_capacity(itm.len());
-            for &i in &itm {
-                design.extend_from_slice(&basis(features[i].0, features[i].1));
-                continuation.push(result.values[i]);
-            }
-            let coefficients = solve_least_squares(&design, &continuation, itm.len(), 5)
-                .expect("unchanged SVD regression");
-            for &i in &itm {
-                let continuation: f64 = basis(features[i].0, features[i].1)
-                    .iter()
-                    .zip(&coefficients)
-                    .map(|(a, b)| a * b)
-                    .sum();
-                if exercise_values[i] > continuation {
-                    result.values[i] = exercise_values[i];
-                    result.choices[i] = ex;
-                }
-            }
-        } else {
-            for &i in &itm {
-                if exercise_values[i] > result.values[i] {
-                    result.values[i] = exercise_values[i];
-                    result.choices[i] = ex;
-                }
-            }
-        }
-    }
-    result
-}
-
-fn independent_deflated_payoff(forwards: &[f64], f: &Fixture) -> f64 {
-    // Physical co-terminal membership and inseparable payoff/deflator from
-    // D_j=P(t,T_j)/P(t,T_N). This does not call either production payoff helper.
-    let first =
-        f.params.tenors[..f.params.num_forwards].partition_point(|&tenor| tenor < f.exercises[0]);
-    let mut ratios = vec![1.0; f.params.num_forwards + 1];
-    for j in (first..f.params.num_forwards).rev() {
-        ratios[j] = ratios[j + 1] * (1.0 + f.params.accrual_factors[j] * forwards[j]);
-    }
-    let annuity: f64 = (first..f.params.num_forwards)
-        .map(|j| f.params.accrual_factors[j] * ratios[j + 1])
-        .sum();
-    ((ratios[first] - 1.0) / annuity - f.swap.strike).max(0.0) * annuity * NOTIONAL
-}
-
-fn check_case(two_exercises: bool, seed: u64) -> Value {
-    let f = fixture(two_exercises, seed);
-    let paths = simulate_paired(&f);
-    let current = policy_values(&paths.current, &f);
-    let old = policy_values(&paths.original, &f);
-    assert_eq!(
-        current.choices, old.choices,
-        "frozen panel exercise decisions"
-    );
-    let mut differences = OnlineStats::new();
-    let mut reference_stats = OnlineStats::new();
-    let mut current_stats = OnlineStats::new();
+    let (engine, capture) = with_capture(Some(&request), || {
+        price_bermudan_lmm(&f.params, &f.exercises, &f.swap, &f.config)
+    })
+    .expect("private engine price with path capture");
+    let paths = capture
+        .expect("capture requested")
+        .paths
+        .expect("pricing paths")
+        .paths;
+    assert_eq!(paths.len(), 4_096);
+    assert_eq!(paths.len(), reference.paths.len());
     let mut maximum_path_difference = 0.0_f64;
-    for (now, before) in current
-        .values
-        .chunks_exact(2)
-        .zip(old.values.chunks_exact(2))
+    for (id, (path, &(exercise_step, expected_pv))) in
+        paths.iter().zip(&reference.paths).enumerate()
     {
-        for leg in 0..2 {
-            let error = f.swap.discount_factor_terminal * (now[leg] - before[leg]).abs();
-            maximum_path_difference = maximum_path_difference.max(error);
-            assert!(error / NOTIONAL <= MAX_PATH_PV_PER_NOTIONAL);
+        assert_eq!(path.path_id, id);
+        let last = path.events.last().expect("exercise or expiration");
+        if exercise_step == 0 {
+            assert_eq!(last.kind, "expire");
+            assert_eq!(last.step, *f.indices.last().expect("expiry index"));
+        } else {
+            assert_eq!(last.kind, "exercise");
+            assert_eq!(last.step, exercise_step);
         }
-        let before = f.swap.discount_factor_terminal * (0.5 * before[0] + 0.5 * before[1]);
-        let now = f.swap.discount_factor_terminal * (0.5 * now[0] + 0.5 * now[1]);
-        reference_stats.update(before).expect("finite before");
-        current_stats.update(now).expect("finite now");
-        differences.update(now - before).expect("finite diff");
-    }
-    let diff_mean = differences
-        .get_mean()
-        .expect("finite diff mean")
-        .expect("non-empty diffs");
-    let diff_stderr = differences
-        .get_stderr()
-        .expect("finite diff stderr")
-        .expect("at least 2 diffs");
-    let ref_mean = reference_stats
-        .get_mean()
-        .expect("finite ref mean")
-        .expect("non-empty ref");
-    let cur_mean = current_stats
-        .get_mean()
-        .expect("finite cur mean")
-        .expect("non-empty cur");
-    let ref_stderr = reference_stats
-        .get_stderr()
-        .expect("finite ref stderr")
-        .expect("at least 2 ref");
-    let cur_stderr = current_stats
-        .get_stderr()
-        .expect("finite cur stderr")
-        .expect("at least 2 cur");
-    assert!(diff_mean.abs() / NOTIONAL <= MEAN_PV_PER_NOTIONAL);
-    assert!(diff_stderr / NOTIONAL <= STDERR_PV_PER_NOTIONAL);
-    assert!((diff_mean.abs() + 4.0 * diff_stderr) / NOTIONAL <= PAIRED_ENVELOPE_PER_NOTIONAL);
-    if ref_stderr > 0.0 {
-        assert!(diff_mean.abs() <= 0.01 * ref_stderr);
-    } else {
-        assert_eq!(diff_mean, 0.0);
-        assert_eq!(diff_stderr, 0.0);
-        assert_eq!(maximum_path_difference, 0.0);
-        assert_eq!(cur_mean.to_bits(), ref_mean.to_bits());
-    }
-    let mut ratio_error = 0.0_f64;
-    if !two_exercises {
-        for (state, &value) in paths.original.iter().zip(&old.values) {
-            let independent = independent_deflated_payoff(&state[0], &f);
-            let error = f.swap.discount_factor_terminal * (independent - value).abs();
-            ratio_error = ratio_error.max(error);
-            assert!(error / NOTIONAL <= MEAN_PV_PER_NOTIONAL);
+        let error = (path.pv - expected_pv).abs();
+        assert!(
+            error <= USD_TOLERANCE,
+            "path {id}: {} vs {expected_pv}",
+            path.pv
+        );
+        maximum_path_difference = maximum_path_difference.max(error);
+
+        // Production records each visited state through the stopping date.
+        // With positive, undisplaced forwards all states must stay positive.
+        assert_eq!(path.times, f.grid.times()[..=last.step]);
+        assert!(
+            path.states
+                .iter()
+                .all(|rate| rate.is_finite() && *rate > 0.0)
+        );
+        for (index, &fixing) in f.params.tenors.iter().take(20).enumerate() {
+            if fixing >= last.time {
+                break;
+            }
+            let step = path
+                .times
+                .binary_search_by(|time| time.total_cmp(&fixing))
+                .expect("fixing on grid");
+            let fixed = path.state(step, 20).expect("fixing state")[index];
+            for later in (step + 1)..=last.step {
+                assert_eq!(path.state(later, 20).expect("later state")[index], fixed);
+            }
         }
     }
-    let engine = price_bermudan_lmm(&f.params, &f.exercises, &f.swap, &f.config)
-        .expect("private engine price");
+    let first = paths[0]
+        .state(f.indices[0], 20)
+        .expect("first exercise state");
+    for (&rate, &expected) in first.iter().zip(&reference.first_forwards) {
+        let bound = PATH_RELATIVE_BOUND * expected.abs().max(0.01) + PATH_ABSOLUTE_BOUND;
+        assert!(
+            (rate - expected).abs() <= bound,
+            "forward {rate} vs {expected}"
+        );
+    }
+
+    // Cross-path summary moments (mean and population std) across all 4,096 paths
+    // at exercise 0 and across surviving paths at exercise 1 (`lmm_consumer.py`).
+    let (ex0_mean_ref, ex0_std_ref) = match reference.seed {
+        7 => (
+            [
+                0.029665826152981342,
+                0.02976067724820221,
+                0.02982006857615523,
+            ],
+            [
+                0.004529641665056229,
+                0.0037496781545863327,
+                0.0033203395840439567,
+            ],
+        ),
+        42 => (
+            [
+                0.029635927066607424,
+                0.029740136451772124,
+                0.02980409762138498,
+            ],
+            [
+                0.004313564113231581,
+                0.0035740448604604496,
+                0.0031681387229597255,
+            ],
+        ),
+        20_261_107 => (
+            [
+                0.029644981924212468,
+                0.029747496905539527,
+                0.029810241308701458,
+            ],
+            [
+                0.004376938641399527,
+                0.0036365155024826084,
+                0.003228255728100927,
+            ],
+        ),
+        other => panic!("unexpected seed {other}"),
+    };
+    let n_paths = paths.len() as f64;
+    for (pos, idx) in [0usize, 10, 19].into_iter().enumerate() {
+        let vals: Vec<f64> = paths
+            .iter()
+            .map(|p| p.state(f.indices[0], 20).expect("ex0 state")[idx])
+            .collect();
+        let mean = vals.iter().sum::<f64>() / n_paths;
+        let var = vals.iter().map(|v| (v - mean) * (v - mean)).sum::<f64>() / n_paths;
+        let std = var.sqrt();
+        assert!(
+            (mean - ex0_mean_ref[pos]).abs() < 1e-12,
+            "ex0[{idx}] mean={mean} vs {}",
+            ex0_mean_ref[pos]
+        );
+        assert!(
+            (std - ex0_std_ref[pos]).abs() < 1e-12,
+            "ex0[{idx}] std={std} vs {}",
+            ex0_std_ref[pos]
+        );
+    }
+    if reference.two {
+        let (surv_ref, ex1_mean_ref, ex1_std_ref) = match reference.seed {
+            7 => (
+                3_309usize,
+                [
+                    0.028044621432051404,
+                    0.02835159657206811,
+                    0.028756952197864755,
+                ],
+                [
+                    0.006155687155996997,
+                    0.0055511143762214995,
+                    0.005029629658241389,
+                ],
+            ),
+            42 => (
+                3_418usize,
+                [
+                    0.02814094021047706,
+                    0.028435567976053004,
+                    0.028819370656618326,
+                ],
+                [
+                    0.00616324359916231,
+                    0.005573426278326433,
+                    0.005077466210749909,
+                ],
+            ),
+            20_261_107 => (
+                3_309usize,
+                [
+                    0.0280803118714641,
+                    0.028370188403420565,
+                    0.028745928507767495,
+                ],
+                [
+                    0.006324960167800086,
+                    0.005693971871582495,
+                    0.0051085535802600675,
+                ],
+            ),
+            other => panic!("unexpected seed {other}"),
+        };
+        let ex1_idx = f.indices[1];
+        let surviving: Vec<_> = paths.iter().filter(|p| p.times.len() > ex1_idx).collect();
+        assert_eq!(surviving.len(), surv_ref);
+        let m = surviving.len() as f64;
+        for (pos, idx) in [4usize, 10, 19].into_iter().enumerate() {
+            let vals: Vec<f64> = surviving
+                .iter()
+                .map(|p| p.state(ex1_idx, 20).expect("ex1 state")[idx])
+                .collect();
+            let mean = vals.iter().sum::<f64>() / m;
+            let var = vals.iter().map(|v| (v - mean) * (v - mean)).sum::<f64>() / m;
+            let std = var.sqrt();
+            assert!(
+                (mean - ex1_mean_ref[pos]).abs() < 1e-12,
+                "ex1[{idx}] mean={mean} vs {}",
+                ex1_mean_ref[pos]
+            );
+            assert!(
+                (std - ex1_std_ref[pos]).abs() < 1e-12,
+                "ex1[{idx}] std={std} vs {}",
+                ex1_std_ref[pos]
+            );
+        }
+    }
     assert_eq!(engine.mean.currency(), Currency::USD);
     assert_eq!(
         engine.ci_95.expect("sampled estimate").0.currency(),
@@ -422,44 +362,26 @@ fn check_case(two_exercises: bool, seed: u64) -> Value {
     );
     assert_eq!(engine.num_paths, 2_048);
     assert_eq!(engine.num_simulated_paths, 4_096);
-    assert!((engine.mean.amount() - cur_mean).abs() / NOTIONAL <= MEAN_PV_PER_NOTIONAL);
-    assert!(
-        (engine.stderr.expect("sampled estimate") - cur_stderr).abs() / NOTIONAL
-            <= STDERR_PV_PER_NOTIONAL
-    );
+    assert!((engine.mean.amount() - reference.mean).abs() <= USD_TOLERANCE);
+    assert!((engine.stderr.expect("sampled estimate") - reference.stderr).abs() <= USD_TOLERANCE);
     let public = BermudanSwaptionLmmPricer::with_config(f.config)
         .price_dyn(&f.option, &f.market, f.as_of)
         .expect("complete public consumer");
     assert_eq!(public.value.currency(), Currency::USD);
-    assert!(
-        (public.value.amount() - engine.mean.amount()).abs() / NOTIONAL <= MEAN_PV_PER_NOTIONAL
-    );
+    assert!((public.value.amount() - reference.mean).abs() <= USD_TOLERANCE);
+    assert!((public.value.amount() - engine.mean.amount()).abs() <= USD_TOLERANCE);
     json!({
-        "case":if two_exercises {"mc_lmm_consumer/two_exercise_20f_2048_estimators"} else {"mc_lmm_consumer/single_exercise_20f_2048_estimators"},
-        "seed":seed,
+        "case":if reference.two {"mc_lmm_consumer/two_exercise_20f_2048_estimators"} else {"mc_lmm_consumer/single_exercise_20f_2048_estimators"},
+        "seed":reference.seed,
         "config":f.config,
         "params":f.params,
         "actual_steps":f.grid.num_steps(),
         "grid_bits":f.grid.times().iter().map(|t| t.to_bits()).collect::<Vec<_>>(),
-        "grid_hash":content_hash(&f.grid.times().iter().map(|t| t.to_bits()).collect::<Vec<_>>()).expect("grid hash"),
         "exercise_times":f.exercises,
         "exercise_indices":f.indices,
-        "reference_source_hash":content_hash(&include_str!("../../../../models/tests/performance/lmm_reference.rs")).expect("reference hash"),
-        "fingerprint_algorithm":"FNV-1a64 over raw little-endian f64 bits; diagnostic, not cryptographic",
-        "innovations_fingerprint":format!("fnv1a64:{:016x}",paths.innovations),
-        "reference_states_fingerprint":state_fingerprint(&paths.original),
-        "current_states_fingerprint":state_fingerprint(&paths.current),
-        "reference_choices_hash":content_hash(&old.choices).expect("choice hash"),
-        "current_choices_hash":content_hash(&current.choices).expect("choice hash"),
-        "max_path_error":paths.max_path_error,
-        "rms_path_error":paths.path_rms_error,
-        "worst_path_step_forward":paths.worst,
         "max_path_pv_difference":maximum_path_difference,
-        "paired_mean_difference":diff_mean,
-        "paired_stderr_difference":diff_stderr,
-        "independent_numeraire_max_pv_error":ratio_error,
-        "reference_mean":ref_mean,
-        "reference_stderr":ref_stderr,
+        "reference_mean":reference.mean,
+        "reference_stderr":reference.stderr,
         "engine":engine,
         "public_value_bits":public.value.amount().to_bits(),
     })
@@ -477,23 +399,26 @@ fn ccm_lmm_consumer_fixtures_are_supported() {
 }
 
 #[test]
-#[ignore = "slow: CCM-I5 independent original-drift consumer panel"]
+#[ignore = "slow: CCM-I5 independent path and exercise references"]
 fn ccm_lmm_consumer_panel() {
+    let source = include_str!("lmm_consumer.json");
+    let panel: [Reference; 6] = serde_json::from_str(source).expect("CCM-I5 reference panel");
     let mut cases = Vec::new();
     for two in [false, true] {
         for seed in SEEDS {
-            cases.push(check_case(two, seed));
+            let reference = panel
+                .iter()
+                .find(|case| case.seed == seed && case.two == two)
+                .expect("missing reference case");
+            cases.push(check_case(reference));
         }
     }
     let record = json!({
-        "schema":"ccm.lmm_consumer_numerics/1",
+        "schema":"ccm.lmm_consumer_numerics/2",
+        "reference_source_hash":content_hash(&source).expect("reference hash"),
         "bounds":{
             "path_relative":PATH_RELATIVE_BOUND,"path_absolute":PATH_ABSOLUTE_BOUND,
-            "max_path_pv_per_notional":MAX_PATH_PV_PER_NOTIONAL,
-            "mean_pv_per_notional":MEAN_PV_PER_NOTIONAL,
-            "stderr_pv_per_notional":STDERR_PV_PER_NOTIONAL,
-            "paired_four_stderr_per_notional":PAIRED_ENVELOPE_PER_NOTIONAL,
-            "mean_fraction_of_reference_stderr":0.01,
+            "path_mean_stderr_usd":USD_TOLERANCE,
             "exercise_decision_changes":0,
         },
         "seeds":SEEDS,"cases":cases,
@@ -507,5 +432,92 @@ fn ccm_lmm_consumer_panel() {
             std::fs::create_dir_all(parent).expect("export directory");
         }
         std::fs::write(path, bytes).expect("numerical export");
+    }
+}
+
+#[test]
+fn lmm_single_period_caplet() {
+    // Annual, unadjusted ACT/365F from 6 Jan 2025. Exercise 6 Jan 2027,
+    // one remaining payment 6 Jan 2028. A physically settled payer on
+    // this single accrual is a caplet. The price kernel takes year fractions.
+    // The terminal discount uses annual compounding at the flat 3% rate.
+    let swap = LmmBermudanSwap {
+        strike: 0.03,
+        payer: true,
+        notional: NOTIONAL,
+        discount_factor_terminal: 0.9151416593531596,
+        currency: Currency::USD,
+    };
+    let loadings = [[0.15, 0.05, 0.0], [0.148, 0.05, 0.0], [0.146, 0.05, 0.0]];
+    // Offline Random123 Philox4x32-10, Box-Muller and 24 monthly Brownian
+    // increments per stream. Under the payment measure the displaced final
+    // forward is geometric Brownian, evaluated directly at expiry in NumPy.
+    // Each row lists discounted USD path values in stream order. Means and
+    // sample standard errors below are from those same independent arrays.
+    let rows: [Vec<f64>; 4] = serde_json::from_str(include_str!("lmm_caplet_pvs.json"))
+        .expect("three seeded panels and zero-volatility control");
+    let cases = [
+        (7, 2048, loadings, 2713.7870624269226, 104.30129522839793),
+        (42, 2048, loadings, 2692.5310792050177, 99.62596680319324),
+        (
+            20_261_107,
+            2048,
+            loadings,
+            2609.0247139498724,
+            96.72408964598826,
+        ),
+        (7, 64, [[0.0; 3]; 3], 0.0, 0.0),
+    ];
+    for ((seed, num_paths, vol, mean, stderr), targets) in cases.into_iter().zip(rows) {
+        let params = LmmParams {
+            num_forwards: 3,
+            num_factors: 2,
+            tenors: vec![0.0, 1.0, 2.0, 3.0],
+            accrual_factors: vec![1.0; 3],
+            displacements: vec![0.005; 3],
+            vol_times: vec![],
+            vol_values: vec![vol.to_vec()],
+            initial_forwards: vec![0.03; 3],
+        };
+        let config = Hw1fMcConfig {
+            num_paths,
+            seed,
+            antithetic: false,
+            min_steps_between_events: 4,
+            basis_degree: 2,
+            oos_lsmc: false,
+        };
+        let request = CaptureRequest {
+            paths: Some(PathRequest::all()),
+            tree: None,
+        };
+        let (price, capture) = with_capture(Some(&request), || {
+            price_bermudan_lmm(&params, &[2.0], &swap, &config)
+        })
+        .expect("one exercise, one accrual");
+        let paths = capture.expect("capture").paths.expect("paths").paths;
+        assert_eq!(price.num_simulated_paths, num_paths);
+        assert_eq!(price.num_paths, num_paths);
+        assert_eq!(price.mean.currency(), Currency::USD);
+        assert_eq!(paths.len(), num_paths);
+        assert_eq!(targets.len(), num_paths);
+        for (id, (path, expected)) in paths.iter().zip(targets).enumerate() {
+            assert_eq!(path.path_id, id);
+            assert_eq!(path.times.last(), Some(&2.0));
+            assert!(
+                (path.pv - expected).abs() <= USD_TOLERANCE,
+                "seed {seed}, path {id}"
+            );
+        }
+        assert!((price.mean.amount() - mean).abs() <= USD_TOLERANCE);
+        let error = price.stderr.expect("sampled standard error");
+        assert!((error - stderr).abs() <= USD_TOLERANCE);
+        if stderr == 0.0 {
+            assert_eq!(error, 0.0);
+        } else {
+            // QuantLib 1.43 displaced Black caplet, 50 bp shift. Keep the
+            // independent analytic check separate from seeded path parity.
+            assert!((price.mean.amount() - 2783.2652602596595).abs() < 4.0 * stderr);
+        }
     }
 }

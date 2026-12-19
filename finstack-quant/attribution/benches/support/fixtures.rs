@@ -23,7 +23,7 @@ use finstack_quant_core::market_data::term_structures::{
 };
 use finstack_quant_core::math::interp::InterpStyle;
 use finstack_quant_core::money::Money;
-use finstack_quant_core::money::fx::{FxConversionPolicy, FxMatrix, FxProvider};
+use finstack_quant_core::money::fx::{FxMatrix, SimpleFxProvider};
 use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::instruments::equity::spot::Equity;
 use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
@@ -44,7 +44,16 @@ pub fn calendar_date(year: i32, month: u8, day: u8) -> Date {
 /// Flat continuously-compounded discount curve.
 pub fn build_flat_curve(curve_id: &str, as_of: Date, rate: f64) -> DiscountCurve {
     let tenors = [0.0_f64, 1.0, 2.0, 3.0, 5.0, 7.0, 10.0, 20.0, 30.0];
-    let knots: Vec<(f64, f64)> = tenors.iter().map(|&t| (t, (-rate * t).exp())).collect();
+    let knots: Vec<(f64, f64)> = tenors
+        .iter()
+        .map(|&t| {
+            (
+                t,
+                finstack_quant_core::cashflow::flat_discount_factor(rate, t)
+                    .expect("valid continuous zero quote"),
+            )
+        })
+        .collect();
     DiscountCurve::builder(curve_id)
         .base_date(as_of)
         .knots(knots)
@@ -156,8 +165,8 @@ pub fn rich_markets(shift_bp: f64) -> BondMarkets {
         .knots([(0.0, 100.2), (1.0, 102.4), (5.0, 111.0)])
         .build()
         .unwrap();
-    let fx_t0 = FxMatrix::new(Arc::new(StaticFx { eur_usd: 1.10 }), None);
-    let fx_t1 = FxMatrix::new(Arc::new(StaticFx { eur_usd: 1.12 }), None);
+    let fx_t0 = eur_usd(1.10);
+    let fx_t1 = eur_usd(1.12);
 
     BondMarkets {
         market_t0: lean
@@ -188,37 +197,20 @@ pub fn rich_markets(shift_bp: f64) -> BondMarkets {
     }
 }
 
-pub struct StaticFx {
-    pub eur_usd: f64,
-}
-
-impl FxProvider for StaticFx {
-    fn rate(
-        &self,
-        from: Currency,
-        to: Currency,
-        _on: Date,
-        _policy: FxConversionPolicy,
-    ) -> finstack_quant_core::Result<f64> {
-        if from == to {
-            return Ok(1.0);
-        }
-        if from == Currency::EUR && to == Currency::USD {
-            return Ok(self.eur_usd);
-        }
-        if from == Currency::USD && to == Currency::EUR {
-            return Ok(1.0 / self.eur_usd);
-        }
-        Ok(1.0)
-    }
+fn eur_usd(rate: f64) -> FxMatrix {
+    let provider = SimpleFxProvider::new();
+    provider
+        .set_quotes(&[(Currency::EUR, Currency::USD, rate)])
+        .unwrap();
+    FxMatrix::new(Arc::new(provider), None)
 }
 
 /// EUR bond + EUR-OIS + EUR/USD FX, for translation and FX-factor benches.
 pub fn eur_fx_markets(shift_bp: f64) -> BondMarkets {
     let as_of_t0 = calendar_date(2025, 1, 15);
     let as_of_t1 = calendar_date(2025, 1, 16);
-    let fx_t0 = FxMatrix::new(Arc::new(StaticFx { eur_usd: 1.10 }), None);
-    let fx_t1 = FxMatrix::new(Arc::new(StaticFx { eur_usd: 1.12 }), None);
+    let fx_t0 = eur_usd(1.10);
+    let fx_t1 = eur_usd(1.12);
     BondMarkets {
         market_t0: MarketContext::new()
             .insert(build_flat_curve(EUR_OIS, as_of_t0, BASE_RATE))

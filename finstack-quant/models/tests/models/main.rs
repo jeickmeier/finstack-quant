@@ -7,10 +7,10 @@ mod dtsm_serde;
 mod fx_delta_vol_tests;
 mod host_bridges;
 mod hull_white_tree;
+#[path = "../support/invalid_discount.rs"]
+mod invalid_discount;
 mod latent_factor;
 mod liability_management;
-#[path = "../performance/lmm_reference.rs"]
-mod lmm_reference;
 mod lookback_commodity_regressions;
 mod market_data_diff_tests;
 mod merton_default_probability;

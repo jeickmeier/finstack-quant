@@ -143,7 +143,7 @@ mod tests {
     #[test]
     fn production_credit_audit_intensity_has_no_implicit_seasoning() {
         let model = IntensityProcessDefault::new(0.12, 0.0, 0.30).expect("valid intensity");
-        let expected = 1.0 - (-0.12_f64 / 12.0).exp();
+        let expected = 0.009950166250831947;
         for month in [0, 1, 12, 24, 60] {
             assert!(
                 (model.conditional_mdr(month, &[0.0]).unwrap() - expected).abs() < 1e-14,
@@ -160,9 +160,7 @@ mod tests {
 
         // At Z=0 the compensated shock is exp(−½β²σ²), so the intensity is
         // base_hazard × exp(−½β²σ²) (the shock has unit MEAN, not unit mode).
-        let beta_sigma = 0.5 * 0.30;
-        let intensity = 0.02 * (-0.5_f64 * beta_sigma * beta_sigma).exp();
-        let expected = 1.0 - (-intensity / 12.0_f64).exp();
+        let expected = 0.0016466644988798551;
         assert!(
             (mdr - expected).abs() < 1e-6,
             "MDR {} should equal expected {}",
@@ -171,33 +169,47 @@ mod tests {
         );
     }
 
-    /// The compensated shock `exp(−βσZ − ½β²σ²)` must have unit mean under
-    /// `Z ~ N(0,1)`, so the simulated mean hazard equals the base hazard and
-    /// `expected_mdr` matches the simulated average (Gauss-Hermite check).
+    /// Offline compensated lognormal shocks and monthly survival complements
+    /// at six Gauss-Hermite abscissae. Check model outputs before aggregation.
     #[test]
-    fn test_compensated_shock_has_unit_mean() {
-        let model = IntensityProcessDefault::new(0.05, 0.8, 0.40).expect("valid intensity");
-
-        // E[g(Z)] ≈ (1/√π) Σ wᵢ g(√2 xᵢ) over Gauss-Hermite nodes.
-        let nodes = [
-            (-2.350_604_973_674_492_3, 0.002_530_410_604_089_597_4),
-            (-1.335_849_074_013_697, 0.157_067_320_322_856_64_f64),
-            (-0.436_077_411_927_616_5, 0.724_629_595_224_392_4),
-            (0.436_077_411_927_616_5, 0.724_629_595_224_392_4),
-            (1.335_849_074_013_697, 0.157_067_320_322_856_64_f64),
-            (2.350_604_973_674_492_3, 0.002_530_410_604_089_597_4),
-        ];
-        let mean_shock: f64 = nodes
-            .iter()
-            .map(|&(x, w)| w * model.log_shock(std::f64::consts::SQRT_2 * x).exp())
-            .sum::<f64>()
-            / std::f64::consts::PI.sqrt();
-        // 6-node Gauss-Hermite truncates the lognormal tail slightly; the
-        // residual quadrature error at βσ = 0.32 is ~3.5e-3.
-        assert!(
-            (mean_shock - 1.0).abs() < 5e-3,
-            "compensated shock mean {mean_shock} should be 1"
-        );
+    fn compensated_shocks_match_the_unit_mean_law() {
+        let model = IntensityProcessDefault::new(0.05, 0.8, 0.40).unwrap();
+        for (z, log_shock, mdr) in [
+            (
+                -3.3242574335521193,
+                1.0125623787366782,
+                0.011403833122929474,
+            ),
+            (
+                -1.8891758777537109,
+                0.5533362808811875,
+                0.007219832933216078,
+            ),
+            (
+                -0.6167065901925942,
+                0.14614610886163015,
+                0.004810746433722823,
+            ),
+            (
+                0.6167065901925942,
+                -0.24854610886163014,
+                0.003244449935938139,
+            ),
+            (
+                1.8891758777537109,
+                -0.6557362808811875,
+                0.0021604118939902634,
+            ),
+            (
+                3.3242574335521193,
+                -1.114962378736678,
+                0.0013654320137599849,
+            ),
+        ] {
+            assert!((model.log_shock(z) - log_shock).abs() < 1e-14);
+            assert!((model.conditional_mdr(0, &[z]).unwrap() - mdr).abs() < 1e-14);
+        }
+        assert!((model.expected_mdr(0).unwrap() - 0.004157998154890056).abs() < 1e-14);
     }
 
     #[test]
@@ -219,10 +231,7 @@ mod tests {
         let model = IntensityProcessDefault::new(0.02, 1.0, 1.0).expect("valid intensity");
 
         // At Z=0: intensity = base × exp(−½β²σ²) (compensated shock)
-        let annual_intensity = |z| -12.0 * (-model.conditional_mdr(0, &[z]).unwrap()).ln_1p();
-        let int_zero = annual_intensity(0.0);
-        let int_stress = annual_intensity(-1.0);
-        assert!((int_zero - 0.02 * (-0.5_f64).exp()).abs() < 1e-12);
-        assert!((int_stress / int_zero - 1.0_f64.exp()).abs() < 1e-12);
+        assert!((model.conditional_mdr(0, &[0.0]).unwrap() - 0.001010373661310927).abs() < 1e-16);
+        assert!((model.conditional_mdr(0, &[-1.0]).unwrap() - 0.002744096848790925).abs() < 1e-16);
     }
 }

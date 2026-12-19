@@ -93,29 +93,20 @@ impl FxMatrix {
     ///
     /// # Examples
     /// ```rust
-    /// use finstack_quant_core::money::fx::{FxMatrix, FxProvider, FxConversionPolicy};
+    /// use finstack_quant_core::money::fx::{FxMatrix, SimpleFxProvider, FxConversionPolicy, FxQuery};
     /// use finstack_quant_core::currency::Currency;
-    /// use finstack_quant_core::dates::Date;
     /// use std::sync::Arc;
-    /// use time::Month;
+    /// use time::macros::date;
     ///
-    /// struct StaticFx;
-    /// impl FxProvider for StaticFx {
-    ///     fn rate(
-    ///         &self,
-    ///         _from: Currency,
-    ///         _to: Currency,
-    ///         _on: Date,
-    ///         _policy: FxConversionPolicy,
-    ///     ) -> finstack_quant_core::Result<f64> {
-    ///         Ok(1.0)
-    ///     }
-    /// }
-    ///
-    /// let matrix = FxMatrix::new(Arc::new(StaticFx), None);
-    /// assert_eq!(matrix.config().pivot_currency, None);
-    /// // A computed provider cannot be captured as quotes.
-    /// assert!(matrix.get_serializable_state().is_err());
+    /// let query = FxQuery::new(Currency::EUR, Currency::USD, date!(2024-03-01), FxConversionPolicy::CashflowDate);
+    /// let provider = SimpleFxProvider::new();
+    /// provider.set_quotes(&[(Currency::EUR, Currency::USD, 1.1)])?;
+    /// let fx = FxMatrix::new(Arc::new(provider), None);
+    /// assert_eq!(fx.config().pivot_currency, None);
+    /// let state = fx.get_serializable_state()?;
+    /// let restored = FxMatrix::from_state(&state)?;
+    /// assert_eq!(restored.rate(query)?.rate, 1.1);
+    /// # Ok::<(), finstack_quant_core::Error>(())
     /// ```
     pub fn new(provider: Arc<dyn FxProvider>, pivot_currency: Option<Currency>) -> Self {
         Self::with_capacity(
@@ -176,34 +167,18 @@ impl FxMatrix {
     ///
     /// # Examples
     /// ```rust
-    /// use finstack_quant_core::money::fx::{FxMatrix, FxProvider, FxConversionPolicy, FxQuery};
+    /// use finstack_quant_core::money::fx::{FxMatrix, SimpleFxProvider, FxConversionPolicy, FxQuery};
     /// use finstack_quant_core::currency::Currency;
-    /// use finstack_quant_core::dates::Date;
     /// use std::sync::Arc;
-    /// use time::Month;
+    /// use time::macros::date;
     ///
-    /// struct StaticFx;
-    /// impl FxProvider for StaticFx {
-    ///     fn rate(
-    ///         &self,
-    ///         _from: Currency,
-    ///         _to: Currency,
-    ///         _on: Date,
-    ///         _policy: FxConversionPolicy,
-    ///     ) -> finstack_quant_core::Result<f64> {
-    ///         Ok(1.1)
-    ///     }
-    /// }
-    ///
-    /// let matrix = FxMatrix::new(Arc::new(StaticFx), None);
-    /// let query = FxQuery::new(
-    ///     Currency::EUR,
-    ///     Currency::USD,
-    ///     Date::from_calendar_date(2024, Month::March, 1).expect("Valid date"),
-    ///     FxConversionPolicy::CashflowDate,
-    /// );
-    /// let result = matrix.rate(query).expect("FX rate lookup should succeed");
-    /// assert!(result.rate > 1.0);
+    /// let query = FxQuery::new(Currency::EUR, Currency::USD, date!(2024-03-01), FxConversionPolicy::CashflowDate);
+    /// let provider = SimpleFxProvider::new();
+    /// provider.set_quotes(&[(Currency::EUR, Currency::USD, 1.1)])?;
+    /// let fx = FxMatrix::new(Arc::new(provider), None);
+    /// let result = fx.rate(query)?;
+    /// assert_eq!(result.rate, 1.1);
+    /// # Ok::<(), finstack_quant_core::Error>(())
     /// ```
     ///
     /// Lookup precedence (record CORE-CONVENTIONS-013 #3) is: the matrix's
@@ -1063,7 +1038,7 @@ mod revision_tests {
                 .rate(FxQuery::new(to, from, on, policy))
                 .unwrap()
                 .rate,
-            1. / 1.4
+            0.714_285_714_285_714_3
         );
     }
 

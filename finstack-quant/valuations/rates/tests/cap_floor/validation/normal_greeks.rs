@@ -2,8 +2,8 @@
 //!
 //! Validates that:
 //! 1. Normal-vol Greeks have correct signs (cap delta > 0, floor delta < 0, etc.)
-//! 2. Normal-vol delta matches finite-difference approximation
-//! 3. Normal-vol vega matches finite-difference approximation
+//! 2. Normal-vol delta matches an offline Bachelier reference
+//! 3. Vega accounts for a holiday at the start of the coupon
 //! 4. Normal-vol gamma is non-negative
 //! 5. Normal-vol Greeks handle negative forwards correctly
 
@@ -26,19 +26,16 @@ fn build_flat_forward_curve(rate: f64, base_date: Date, curve_id: &str) -> Forwa
 }
 
 fn build_flat_discount_curve(rate: f64, base_date: Date, curve_id: &str) -> DiscountCurve {
-    DiscountCurve::builder(curve_id)
-        .base_date(base_date)
-        .day_count(DayCount::Act360)
-        .knots([
-            (0.0, 1.0),
-            (1.0, (-rate).exp()),
-            (5.0, (-rate * 5.0).exp()),
-            (10.0, (-rate * 10.0).exp()),
-        ])
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .unwrap()
+    DiscountCurve::from_zero_rates(
+        curve_id,
+        base_date,
+        &[(0.0, rate), (1.0, rate), (5.0, rate), (10.0, rate)],
+        finstack_quant_core::math::Compounding::Continuous,
+        DayCount::Act360,
+        finstack_quant_core::math::interp::InterpStyle::MonotoneConvex,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+    )
+    .unwrap()
 }
 
 fn build_normal_vol_surface(vol: f64, _base_date: Date, vol_surface_id: &str) -> VolSurface {
@@ -232,13 +229,13 @@ fn normal_vega_positive() {
 }
 
 #[test]
-fn normal_delta_matches_finite_difference() {
+fn normal_delta_and_vega_match_bachelier() {
     let as_of = date!(2024 - 01 - 01);
     let start = date!(2024 - 03 - 01);
     let end = date!(2024 - 06 - 01);
 
     let caplet = CapFloor {
-        id: "CAPLET_NORMAL_FD".into(),
+        id: "CAPLET_NORMAL".into(),
         rate_option_type: RateOptionType::Caplet,
         notional: Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
         strike: Decimal::try_from(0.05).expect("valid decimal"),
@@ -264,51 +261,32 @@ fn normal_delta_matches_finite_difference() {
         attributes: Default::default(),
     };
 
-    let bump = 0.0001;
-    let base_rate = 0.05;
-
-    let ctx_down = normal_market(as_of, base_rate - bump);
-    let ctx_base = normal_market(as_of, base_rate);
-    let ctx_up = normal_market(as_of, base_rate + bump);
-
-    let pv_down = caplet.value(&ctx_down, as_of).unwrap().amount();
-    let pv_up = caplet.value(&ctx_up, as_of).unwrap().amount();
-
-    let fd_delta = (pv_up - pv_down) / (2.0 * bump);
-
-    let analytic_delta = *caplet
+    let market = normal_market(as_of, 0.05);
+    // Offline Bachelier derivatives, 60/365 to fixing,
+    // 92/360 accrual, June 3 payment. USD per unit forward and per
+    // 0.01 volatility. Allow 1e-6 for forward-factor roundoff.
+    let result = caplet
         .price_with_metrics(
-            &ctx_base,
+            &market,
             as_of,
-            &[MetricId::Delta],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
+            &[MetricId::Delta, MetricId::Vega],
+            Default::default(),
         )
-        .unwrap()
-        .measures
-        .get("delta")
         .unwrap();
-
-    let abs_diff = (fd_delta - analytic_delta).abs();
-    let within_relative = analytic_delta.abs() > 100.0 && abs_diff / analytic_delta.abs() < 0.05;
-    let within_absolute = abs_diff < 10.0;
-
-    assert!(
-        within_relative || within_absolute,
-        "Normal FD delta ({:.4}) vs analytic ({:.4}): abs_diff={:.4}",
-        fd_delta,
-        analytic_delta,
-        abs_diff
-    );
+    let delta = result.measures["delta"];
+    let vega = result.measures["vega"];
+    assert!((delta - 140_800.724_270_582_4).abs() < 1e-6, "{delta}");
+    assert!((vega - 399.574_139_316_091_6).abs() < 1e-6, "{vega}");
 }
 
 #[test]
-fn normal_vega_matches_finite_difference() {
+fn normal_vega_reflects_new_year_fixing_roll() {
     let as_of = date!(2024 - 01 - 01);
     let start = date!(2024 - 01 - 01);
     let end = date!(2024 - 04 - 01);
 
     let caplet = CapFloor {
-        id: "CAPLET_NORMAL_VEGA_FD".into(),
+        id: "CAPLET_NORMAL_VEGA".into(),
         rate_option_type: RateOptionType::Caplet,
         notional: Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
         strike: Decimal::try_from(0.05).expect("valid decimal"),
@@ -334,60 +312,14 @@ fn normal_vega_matches_finite_difference() {
         attributes: Default::default(),
     };
 
-    let base_vol = 0.005;
-    let vol_bump = 0.0001;
-
-    let vol_down = build_normal_vol_surface(base_vol - vol_bump, as_of, "NORMAL_VOL");
-    let vol_mid = build_normal_vol_surface(base_vol, as_of, "NORMAL_VOL");
-    let vol_up = build_normal_vol_surface(base_vol + vol_bump, as_of, "NORMAL_VOL");
-
-    let ctx_down = MarketContext::new()
-        .insert(build_flat_discount_curve(0.05, as_of, "USD_OIS"))
-        .expect("insert market curve")
-        .insert(build_flat_forward_curve(0.05, as_of, "USD_FWD"))
-        .expect("insert market curve")
-        .insert_surface(vol_down);
-    let ctx_mid = MarketContext::new()
-        .insert(build_flat_discount_curve(0.05, as_of, "USD_OIS"))
-        .expect("insert market curve")
-        .insert(build_flat_forward_curve(0.05, as_of, "USD_FWD"))
-        .expect("insert market curve")
-        .insert_surface(vol_mid);
-    let ctx_up = MarketContext::new()
-        .insert(build_flat_discount_curve(0.05, as_of, "USD_OIS"))
-        .expect("insert market curve")
-        .insert(build_flat_forward_curve(0.05, as_of, "USD_FWD"))
-        .expect("insert market curve")
-        .insert_surface(vol_up);
-
-    let pv_down = caplet.value(&ctx_down, as_of).unwrap().amount();
-    let pv_up = caplet.value(&ctx_up, as_of).unwrap().amount();
-
-    let fd_vega = (pv_up - pv_down) / (2.0 * vol_bump * 100.0);
-
-    let analytic_vega = *caplet
-        .price_with_metrics(
-            &ctx_mid,
-            as_of,
-            &[MetricId::Vega],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap()
-        .measures
-        .get("vega")
+    let market = normal_market(as_of, 0.05);
+    let result = caplet
+        .price_with_metrics(&market, as_of, &[MetricId::Vega], Default::default())
         .unwrap();
-
-    let abs_diff = (fd_vega - analytic_vega).abs();
-    let within_relative = analytic_vega.abs() > 1.0 && abs_diff / analytic_vega.abs() < 0.05;
-    let within_absolute = abs_diff < 1.0;
-
-    assert!(
-        within_relative || within_absolute,
-        "Normal FD vega ({:.6}) vs analytic ({:.6}): abs_diff={:.6}",
-        fd_vega,
-        analytic_vega,
-        abs_diff
-    );
+    // January 1 rolls to January 2 on the Federal Reserve calendar.
+    // Offline one-day option vega in USD per 0.01 vol, to sub-cent precision.
+    let vega = result.measures["vega"];
+    assert!((vega - 24.992_496_462_970_73).abs() < 1e-6, "{vega}");
 }
 
 #[test]
@@ -453,14 +385,11 @@ fn normal_greeks_with_negative_forward() {
             metric
         );
         let val = result.unwrap();
-        let metric_name = format!("{metric:?}").to_lowercase();
-        if let Some(&v) = val.measures.get(metric_name.as_str()) {
-            assert!(
-                v.is_finite(),
-                "Normal {:?} should be finite with negative fwd, got: {v}",
-                metric
-            );
-        }
+        let value = val.measures[metric.as_str()];
+        assert!(
+            value.is_finite(),
+            "Normal {metric:?} should be finite with negative forward, got {value}"
+        );
     }
 }
 

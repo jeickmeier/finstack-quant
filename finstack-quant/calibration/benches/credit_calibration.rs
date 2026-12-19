@@ -7,7 +7,7 @@ mod bench_support;
 mod checked;
 #[path = "../../valuations/benches/support/record.rs"]
 mod record;
-use checked::checked_calibrate;
+use checked::{checked_calibrate, checked_market};
 use finstack_quant_core::market_data::surfaces::VolQuoteType;
 
 use criterion::{Criterion, criterion_group, criterion_main};
@@ -108,12 +108,106 @@ fn isolate_last(envelope: &CalibrationEnvelope) -> Result<CalibrationEnvelope, S
     Ok(isolated)
 }
 
+// Independent clean CDS worksheet using QuantLib 1.43 US settlement dates,
+// ACT/360 quarterly coupons through maturity, T+3 accrued rebate, 40%
+// recovery and daily midpoint integration of default cashflows. Piecewise
+// constant hazards are fitted to the stated quotes using the annual OIS
+// par strip with log-linear discounting. Even the smallest 1 bp shock
+// changes the affected survival by >0.00018. The 0.000005 budget covers
+// calendar and midpoint integration differences.
+use finstack_quant_core::market_data::term_structures::HazardCurve;
+use time::{Date, macros::date};
+const ISSUER_DATES: [Date; 5] = [
+    date!(2027 - 06 - 20),
+    date!(2029 - 06 - 20),
+    date!(2031 - 06 - 20),
+    date!(2033 - 06 - 20),
+    date!(2036 - 06 - 20),
+];
+const LONG_DATES: [Date; 5] = [
+    date!(2031 - 06 - 20),
+    date!(2036 - 06 - 20),
+    date!(2041 - 06 - 20),
+    date!(2046 - 06 - 20),
+    date!(2056 - 06 - 20),
+];
+const ISSUER: [f64; 5] = [
+    0.985101644637,
+    0.943404724801,
+    0.891891759785,
+    0.835469179071,
+    0.759512707386,
+];
+const PARALLEL: [f64; 5] = [
+    0.984916823203,
+    0.942908796523,
+    0.891118383564,
+    0.834454877692,
+    0.758195763545,
+];
+const SINGLE_BUMPS: [[f64; 5]; 5] = [
+    [
+        0.984916823203,
+        0.943423629742,
+        0.891910845662,
+        0.835488053611,
+        0.759530594997,
+    ],
+    [
+        0.985101644637,
+        0.942889848200,
+        0.891959036130,
+        0.835535920015,
+        0.759576103796,
+    ],
+    [
+        0.985101644637,
+        0.943404724801,
+        0.891031832474,
+        0.835579106093,
+        0.759617316040,
+    ],
+    [
+        0.985101644637,
+        0.943404724801,
+        0.891891759785,
+        0.834258937269,
+        0.759699434458,
+    ],
+    [
+        0.985101644637,
+        0.943404724801,
+        0.891891759785,
+        0.835469179071,
+        0.757822501360,
+    ],
+];
+
+fn check_survival(hazard: &HazardCurve, dates: [Date; 5], expected: [f64; 5]) {
+    for (date, reference) in dates.into_iter().zip(expected) {
+        let sp = hazard.sp_on_date(date).expect("survival probability");
+        assert!(
+            (sp - reference).abs() < 5e-6,
+            "{} {date}: {sp} vs {reference}",
+            hazard.id()
+        );
+    }
+}
+
+fn check_issuer(envelope: &CalibrationEnvelope, dates: [Date; 5], expected: [f64; 5]) {
+    let market = checked_market(envelope);
+    let hazard = market.get_hazard("ISSUER-A-CDS").expect("issuer hazard");
+    check_survival(&hazard, dates, expected);
+}
+
 fn bench_hazard_bootstrap(c: &mut Criterion) {
     let envelope = load_example(include_str!(
         "../examples/market_bootstrap/03_single_name_hazard.json"
     ));
 
     let isolated = isolate_last(&envelope).expect("isolate calibrated prerequisites");
+    check_issuer(&isolated, ISSUER_DATES, ISSUER);
+    check_issuer(&envelope, ISSUER_DATES, ISSUER);
     record_evidence(&isolated);
     c.bench_function("calibration_hazard_isolated_5_pillars", |b| {
         b.iter(|| checked_calibrate(black_box(&isolated)))
@@ -131,17 +225,21 @@ fn bench_hazard_bootstrap(c: &mut Criterion) {
             .get_hazard("ISSUER-A-CDS")
             .expect("calibrated hazard curve should exist");
         let discount_id = CurveId::new("USD-OIS");
-        b.iter(|| {
-            bump_hazard_spreads(
-                black_box(hazard.as_ref()),
-                black_box(&market),
-                black_box(&QuoteBump::ParallelBp(1.0)),
-                black_box(&discount_id),
-                Some(CdsDocClause::IsdaNa),
-                None,
-            )
-            .expect("hazard rebootstrap should succeed")
-        })
+        bench_support::bench(
+            b,
+            || {
+                bump_hazard_spreads(
+                    black_box(hazard.as_ref()),
+                    black_box(&market),
+                    black_box(&QuoteBump::ParallelBp(1.0)),
+                    black_box(&discount_id),
+                    Some(CdsDocClause::IsdaNa),
+                    None,
+                )
+                .expect("hazard rebootstrap should succeed")
+            },
+            |bumped| check_survival(bumped, ISSUER_DATES, PARALLEL),
+        )
     });
 }
 
@@ -151,6 +249,7 @@ fn bench_base_correlation_bootstrap(c: &mut Criterion) {
     ));
 
     let isolated = isolate_last(&envelope).expect("isolate calibrated prerequisites");
+    check_smile(&checked_market(&isolated));
     record_evidence(&isolated);
     c.bench_function("calibration_base_correlation_isolated_5_knots", |b| {
         b.iter(|| checked_calibrate(black_box(&isolated)))
@@ -222,35 +321,8 @@ fn validate_base_correlation_output(
     assert_eq!(params.detachment_points.len(), 5);
     let market = MarketContext::try_from(result.final_market.clone())
         .expect("calibrated market should rebuild");
-    let index = market
-        .get_credit_index(&params.index_id)
-        .expect("calibrated credit index");
-    let curve = market
-        .get_base_correlation(index.base_correlation_curve().id().as_str())
-        .expect("calibrated correlation curve");
-    assert_eq!(curve.len(), params.detachment_points.len());
-    assert!(curve.validate_shape().is_monotonic);
-    for (&actual, &expected) in curve
-        .detachment_points()
-        .iter()
-        .zip(&params.detachment_points)
-    {
-        assert!((actual - expected * 100.0).abs() < 1e-12);
-    }
-    assert!(
-        curve
-            .correlations()
-            .iter()
-            .all(|rho| rho.is_finite() && (0.0..=1.0).contains(rho))
-    );
-    assert_eq!(
-        index.base_correlation_curve().correlations(),
-        curve.correlations()
-    );
-    assert_eq!(
-        index.base_correlation_curve().detachment_points(),
-        curve.detachment_points()
-    );
+    assert_eq!(params.detachment_points, [0.03, 0.07, 0.10, 0.15, 0.30]);
+    check_smile(&market);
     record::capture("calibration_base_correlation_full_plan_5_knots", || {
         serde_json::json!({
             "fixture": {
@@ -265,9 +337,112 @@ fn validate_base_correlation_output(
     });
 }
 
+// Both CDX panels bootstrap the linear USD-OIS strip and then the same
+// 50/75/100/110/120 bp index. The deposit and CDS worksheets above give
+// the spot-to-August discount and the five June survival controls.
+fn check_cdx_market(market: &MarketContext) {
+    let discount = market
+        .get_discount("USD-OIS")
+        .expect("chained USD discount");
+    let factor = discount
+        .df_on_date(date!(2026 - 08 - 12))
+        .expect("three month factor");
+    assert!(
+        (factor - 0.9863126300269599).abs() < 2e-8,
+        "OIS factor {factor}"
+    );
+    let hazard = market.get_hazard("CDX-NA-IG-46").expect("index hazard");
+    check_survival(
+        &hazard,
+        ISSUER_DATES,
+        [
+            0.990662204676,
+            0.961014141367,
+            0.915104447851,
+            0.872372261475,
+            0.807690053091,
+        ],
+    );
+}
+
+// Independent finite pool fit to the five quoted actual cash amounts.
+// Integrate a 125-name conditional binomial over one Gaussian factor
+// (224-point Gauss-Legendre on +/-10 sigma, matching reference_envelopes.rs
+// and scripts/golden/reference/calibration_tranche.py within 4e-8), applying
+// 60% loss severity, then discount quarterly premium and mid-period
+// principal cash. Note: 05_cdx_base_correlation.json quotes are synthetic
+// round-trip inputs seeded near [0.20..0.24]. Allow 1e-6 correlation error.
+fn check_smile(market: &MarketContext) {
+    check_cdx_market(market);
+    let index = market.get_credit_index("CDX-NA-IG-46").expect("index");
+    let curve = market
+        .get_base_correlation("CDX-NA-IG-46_CORR")
+        .expect("correlation curve");
+    assert_eq!(curve.len(), 5);
+    // A carried-forward seed can be inside the quote tolerances but is
+    // not the solved smile.
+    assert_ne!(curve.correlations(), &[0.20, 0.21, 0.22, 0.23, 0.24]);
+    assert!(curve.validate_shape().is_monotonic);
+    assert_eq!(curve.detachment_points(), &[3.0, 7.0, 10.0, 15.0, 30.0]);
+    for (&actual, reference) in curve.correlations().iter().zip([
+        0.20052377909159846,
+        0.2108983824024776,
+        0.2192996820705005,
+        0.2310297692832179,
+        0.24102156597075608,
+    ]) {
+        assert!(
+            (actual - reference).abs() < 1e-6,
+            "correlation {actual} vs {reference}"
+        );
+    }
+    assert_eq!(
+        index.base_correlation_curve().correlations(),
+        curve.correlations()
+    );
+    assert_eq!(
+        index.base_correlation_curve().detachment_points(),
+        curve.detachment_points()
+    );
+}
+
 fn bench_hazard_variants(c: &mut Criterion) {
     let source = include_str!("../examples/market_bootstrap/03_single_name_hazard.json");
-    for variant in ["distressed", "upfront", "long_tenor"] {
+    for (variant, dates, reference) in [
+        (
+            "distressed",
+            ISSUER_DATES,
+            [
+                0.886832258306,
+                0.620397781759,
+                0.373541859448,
+                0.185285734194,
+                0.051580714673,
+            ],
+        ),
+        (
+            "upfront",
+            ISSUER_DATES,
+            [
+                0.972926712352,
+                0.935295903593,
+                0.898463691340,
+                0.862315191930,
+                0.812917207598,
+            ],
+        ),
+        (
+            "long_tenor",
+            LONG_DATES,
+            [
+                0.933488397881,
+                0.821885608261,
+                0.697054286464,
+                0.570871341829,
+                0.396751927492,
+            ],
+        ),
+    ] {
         let mut json: serde_json::Value = serde_json::from_str(source).expect("source");
         json["plan"]["id"] = format!("hazard_{variant}").into();
         let mut i = 0;
@@ -277,14 +452,18 @@ fn bench_hazard_variants(c: &mut Criterion) {
             }
             match variant {
                 "distressed" => {
-                    datum["spread_bp"] = (datum["spread_bp"].as_f64().expect("spread") * 8.0).into()
+                    datum["spread_bp"] = [640.0, 880.0, 1040.0, 1160.0, 1240.0][i].into()
                 }
                 "upfront" => {
                     let object = datum.as_object_mut().expect("quote");
                     object.remove("spread_bp");
                     object.insert("type".into(), "cds_upfront".into());
                     object.insert("coupon_bp".into(), 100.0.into());
-                    object.insert("upfront_fraction".into(), (0.005 + 0.003 * i as f64).into());
+                    object.insert("upfront_basis".into(), "clean".into());
+                    object.insert(
+                        "upfront_fraction".into(),
+                        [0.005, 0.008, 0.011, 0.014, 0.017][i].into(),
+                    );
                 }
                 "long_tenor" => {
                     datum["pillar"] = serde_json::json!({"tenor": {"count": ([5,10,15,20,30][i]), "unit": "years"}})
@@ -296,6 +475,7 @@ fn bench_hazard_variants(c: &mut Criterion) {
         assert_eq!(i, 5, "must vary five hazard quotes");
         let envelope = load_example(&serde_json::to_string(&json).expect("envelope"));
         let isolated = isolate_last(&envelope).expect("isolate hazard prerequisites");
+        check_issuer(&isolated, dates, reference);
         record_evidence(&isolated);
         c.bench_function(
             &format!("calibration_hazard_{variant}_isolated_5_pillars"),
@@ -332,167 +512,221 @@ fn bench_hazard_bucket_batches(c: &mut Criterion) {
         })
         .collect();
     let mut group = c.benchmark_group("hazard_bucket_batch");
+    let rebuild = |provider: &CachedRecalibrationProvider, index: usize| {
+        provider
+            .rebuild_hazard_curve(black_box(&requests[index]))
+            .expect("bucket")
+    };
     group.bench_function("one_bump", |b| {
-        b.iter(|| {
-            let provider = CachedRecalibrationProvider::default();
-            black_box(
-                provider
-                    .rebuild_hazard_curve(black_box(&requests[0]))
-                    .expect("one bump"),
-            );
-        })
-    });
-    for reversed in [false, true] {
-        let order: Vec<_> = if reversed {
-            (0..5).rev().collect()
-        } else {
-            (0..5).collect()
-        };
-        group.bench_function(
-            if reversed {
-                "five_reverse"
-            } else {
-                "five_ascending"
-            },
-            |b| {
-                b.iter(|| {
-                    let provider = CachedRecalibrationProvider::default();
-                    for &index in &order {
-                        black_box(
-                            provider
-                                .rebuild_hazard_curve(black_box(&requests[index]))
-                                .expect("bucket"),
-                        );
-                    }
-                })
-            },
+        bench_support::bench(
+            b,
+            || rebuild(&CachedRecalibrationProvider::default(), 0),
+            |curve| check_survival(curve, ISSUER_DATES, SINGLE_BUMPS[0]),
         );
+    });
+    for (label, order) in [
+        ("five_ascending", [0, 1, 2, 3, 4]),
+        ("five_reverse", [4, 3, 2, 1, 0]),
+    ] {
+        group.bench_function(label, |b| {
+            bench_support::bench(
+                b,
+                || {
+                    let provider = CachedRecalibrationProvider::default();
+                    order.map(|index| rebuild(&provider, index))
+                },
+                |curves| {
+                    for (index, curve) in order.into_iter().zip(curves) {
+                        check_survival(curve, ISSUER_DATES, SINGLE_BUMPS[index]);
+                    }
+                },
+            );
+        });
     }
     group.bench_function("five_concurrent", |b| {
-        b.iter(|| {
-            let provider = CachedRecalibrationProvider::default();
-            std::thread::scope(|scope| {
-                let workers: Vec<_> = requests
-                    .iter()
-                    .map(|request| {
-                        let provider = &provider;
-                        scope.spawn(move || {
-                            provider
-                                .rebuild_hazard_curve(black_box(request))
-                                .expect("concurrent bucket")
-                        })
-                    })
-                    .collect();
-                for worker in workers {
-                    black_box(worker.join().expect("worker"));
+        bench_support::bench(
+            b,
+            || {
+                let provider = CachedRecalibrationProvider::default();
+                std::thread::scope(|scope| {
+                    let provider = &provider;
+                    let workers =
+                        [0, 1, 2, 3, 4].map(|index| scope.spawn(move || rebuild(provider, index)));
+                    workers.map(|worker| worker.join().expect("worker"))
+                })
+            },
+            |curves| {
+                for (curve, expected) in curves.iter().zip(SINGLE_BUMPS) {
+                    check_survival(curve, ISSUER_DATES, expected);
                 }
-            });
-        })
+            },
+        );
     });
     group.finish();
 }
 
+// QuantLib 1.43 sabrVolatility, Black quotes, nu=.5 and rho=-.25.
+// Two-year slice and held-out strikes use F=.01, alpha=.30, beta=1.
+// The other formula rows use (.01,0) and (.05,.5) for (alpha,beta).
+// The ten 180-day ACT/365F expiries use beta=1, alpha=.280 to .325 in
+// .005 steps and a separate ACT/360 annual par OIS worksheet. Its linear
+// spot/3M/1Y/2Y/5Y discount factors are .999419629, .986312630, .950282124,
+// .907024165 and .800168315. Forward is 100 bp spot divided by discount.
+// Use the actual chained USD-OIS and CDX hazard market for calibration.
+#[derive(serde::Deserialize)]
+struct SmilePanel {
+    strikes: [f64; 21],
+    normal: [f64; 21],
+    cev: [f64; 21],
+    lognormal: [f64; 21],
+    held_out: Vec<(f64, f64)>,
+    panel: [SmileRow; 10],
+}
+
+#[derive(serde::Deserialize)]
+struct SmileRow {
+    expiry: Date,
+    time: f64,
+    vols: [f64; 21],
+}
+
+fn smile_panel() -> SmilePanel {
+    serde_json::from_str(include_str!("support/credit_smiles.json")).expect("QuantLib quotes")
+}
+
+// Production fit budget is 0.1 vol point per market quote.
+fn check_credit_surface(
+    envelope: &CalibrationEnvelope,
+    times: &[f64],
+    strikes: &[f64],
+    vols: &[f64],
+) {
+    let market = checked_market(envelope);
+    check_cdx_market(&market);
+    let surface = market
+        .get_surface("CDX-NA-IG-46-CDSO-VOL")
+        .expect("CDX surface");
+    assert_eq!(surface.expiries(), times);
+    assert_eq!(surface.secondary_values(), strikes);
+    assert_eq!(surface.vols().len(), vols.len());
+    for (&actual, &expected) in surface.vols().iter().zip(vols) {
+        assert!(
+            (actual - expected).abs() <= 1e-3,
+            "CDX vol {actual} vs {expected}"
+        );
+    }
+}
+
 fn bench_credit_vol(c: &mut Criterion) {
-    use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
-    use finstack_quant_models::volatility::sabr::{SabrCalibrator, SabrParameters};
-    let small = isolate_last(&load_example(include_str!(
+    use finstack_quant_calibration::api::market_datum::{MarketDatum, PriceDatum};
+    use finstack_quant_calibration::quotes::{QuoteId, VolQuote};
+    use finstack_quant_core::market_data::scalars::MarketScalar;
+    use finstack_quant_models::volatility::sabr::SabrCalibrator;
+    let mut small = isolate_last(&load_example(include_str!(
         "../examples/market_bootstrap/06_cdx_index_vol.json"
     )))
     .expect("isolate vol prerequisites");
+    // Supply the quoted spread and zero dividend yield via the market
+    // snapshot so the standard lookup path is exercised for both panels.
+    let StepParams::VolSurface(params) = &mut small.plan.steps[0].params else {
+        unreachable!("CDX vol step")
+    };
+    params.spot_override = None;
+    params.dividend_yield_override = None;
+    for (id, value) in [("CDX-NA-IG-46", 0.01), ("CDX-NA-IG-46-DIVYIELD", 0.0)] {
+        small.market_data.push(MarketDatum::Price(PriceDatum {
+            id: id.into(),
+            scalar: MarketScalar::unitless(value).expect("quoted scalar"),
+        }));
+    }
+
+    check_credit_surface(
+        &small,
+        &[0.1095890410958904, 0.36164383561643837, 0.6109589041095891],
+        &[0.004, 0.01, 0.0125],
+        &[0.3603, 0.3603, 0.3603, 0.37, 0.37, 0.37, 0.38, 0.38, 0.38],
+    );
     record_evidence(&small);
     c.bench_function("credit_vol/small_3x3", |b| {
         b.iter(|| checked_calibrate(black_box(&small)))
     });
-    let mut json = serde_json::to_value(&small).expect("small envelope");
-    json["plan"]["id"] = "credit_vol_large_10x21".into();
-    let base = Date::from_calendar_date(2026, time::Month::May, 8).expect("base");
-    let strikes: Vec<f64> = (0..21).map(|i| 0.005 + i as f64 * 0.0005).collect();
-    let expiries: Vec<_> = (1..=10)
-        .map(|i| base + time::Duration::days(i * 180))
-        .collect();
-    let times: Vec<_> = expiries
-        .iter()
-        .map(|&expiry| {
-            DayCount::Act365F
-                .year_fraction(base, expiry, DayCountContext::default())
-                .expect("time")
-        })
-        .collect();
-    let step = &mut json["plan"]["steps"][0];
-    step["discount_curve_id"] = "CREDIT-FLAT".into();
-    step["target_expiries"] = serde_json::json!(times);
-    step["target_strikes"] = serde_json::json!(strikes);
-    let quote_set = step["quote_set"].as_str().expect("set").to_owned();
-    let underlying = step["underlying_ticker"]
-        .as_str()
-        .expect("underlying")
-        .to_owned();
-    let mut quotes = Vec::new();
-    let mut ids = Vec::new();
-    for (i, (&expiry, &t)) in expiries.iter().zip(&times).enumerate() {
-        let parameters =
-            SabrParameters::new(0.28 + 0.005 * i as f64, 1.0, 0.5, -0.25).expect("parameters");
-        for (j, &strike) in strikes.iter().enumerate() {
-            let id = format!("CREDIT-VOL-{i}-{j}");
+    let mut large = small.clone();
+    large.plan.id = "credit_vol_large_10x21".into();
+    let data = smile_panel();
+    let strikes = data.strikes;
+    let times = data.panel.each_ref().map(|row| row.time);
+    let step = &mut large.plan.steps[0];
+    let StepParams::VolSurface(params) = &mut step.params else {
+        unreachable!("CDX vol step")
+    };
+    params.target_expiries = times.to_vec();
+    params.target_strikes = strikes.to_vec();
+    let ids = large
+        .plan
+        .quote_sets
+        .get_mut(&step.quote_set)
+        .expect("vol set");
+    ids.clear();
+    large
+        .market_data
+        .retain(|datum| !matches!(datum, MarketDatum::VolQuote(_)));
+    for (i, row) in data.panel.iter().enumerate() {
+        for (j, (&strike, vol)) in strikes.iter().zip(row.vols).enumerate() {
+            let id = QuoteId::new(format!("CREDIT-VOL-{i}-{j}"));
             ids.push(id.clone());
-            quotes.push(serde_json::json!({"kind":"vol_quote","option_vol":{
-                "id":id,"underlying":underlying,"expiry":expiry,"strike":strike,
-                "vol":parameters.implied_vol(0.01,strike,t, VolQuoteType::BlackLognormal).expect("quote")
-            }}));
+            large
+                .market_data
+                .push(MarketDatum::VolQuote(VolQuote::OptionVol {
+                    id,
+                    underlying: params.underlying_ticker.clone().into(),
+                    expiry: row.expiry,
+                    strike,
+                    vol,
+                }));
         }
     }
-    json["market_data"] = serde_json::json!(quotes);
-    json["plan"]["quote_sets"][&quote_set] = serde_json::json!(ids);
-    let discount =
-        finstack_quant_core::market_data::term_structures::DiscountCurve::builder("CREDIT-FLAT")
-            .base_date(base)
-            .knots([(0.0, 1.0), (10.0, 1.0)])
-            .day_count(finstack_quant_core::dates::DayCount::Act365F)
-            .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-            .build()
-            .expect("flat discount");
-    json["prior_market"] =
-        serde_json::to_value(vec![PriorMarketObject::DiscountCurve(discount)]).expect("prior");
-    let large = load_example(&serde_json::to_string(&json).expect("large JSON"));
+    let large = load_example(&serde_json::to_string(&large).expect("large JSON"));
+    let expected: Vec<_> = data.panel.iter().flat_map(|row| row.vols).collect();
+    check_credit_surface(&large, &times, &strikes, &expected);
     record_evidence(&large);
     c.bench_function("credit_vol/large_10x21", |b| {
         b.iter(|| checked_calibrate(black_box(&large)))
     });
-    let truth = SabrParameters::new(0.3, 1.0, 0.5, -0.25).expect("truth");
-    let vols: Vec<_> = strikes
-        .iter()
-        .map(|&k| {
-            truth
-                .implied_vol(0.01, k, 2.0, VolQuoteType::BlackLognormal)
-                .expect("vol")
-        })
-        .collect();
+    let vols = data.lognormal;
+    assert_eq!(data.held_out.len(), 41);
     for pinned in [false, true] {
         let calibrator = SabrCalibrator::new().with_atm_pinning(pinned);
-        if let Ok(directory) = std::env::var("FQ_CREDIT_EVIDENCE_DIR") {
-            let outcome = calibrator
+        let fit = || {
+            calibrator
                 .calibrate(
-                    0.01,
-                    &strikes,
-                    &vols,
-                    2.0,
-                    1.0,
+                    black_box(0.01),
+                    black_box(&strikes),
+                    black_box(&vols),
+                    black_box(2.0),
+                    black_box(1.0),
                     VolQuoteType::BlackLognormal,
                 )
-                .expect("fit");
-            let off_grid: Vec<_> = (0..41)
-                .map(|i| {
-                    let strike = 0.0049 + i as f64 * 0.00026;
-                    (
-                        strike,
-                        outcome
-                            .parameters
-                            .implied_vol(0.01, strike, 2.0, VolQuoteType::BlackLognormal)
-                            .expect("off grid"),
-                    )
-                })
-                .collect();
+                .expect("fit")
+        };
+        let outcome = fit();
+        // These noiseless two-year quotes use identical forward inputs.
+        // Require one hundredth of a volatility bp, even in the held-out wings.
+        let check = |strike, expected: f64| {
+            let actual = outcome
+                .parameters
+                .implied_vol(0.01, strike, 2.0, VolQuoteType::BlackLognormal)
+                .expect("Black vol");
+            assert!(
+                (actual - expected).abs() < 1e-6,
+                "pinned={pinned}, strike={strike}: {actual} vs {expected}"
+            );
+            (strike, actual)
+        };
+        for (strike, expected) in strikes.into_iter().zip(vols) {
+            check(strike, expected);
+        }
+        let off_grid: Vec<_> = data.held_out.iter().map(|&(k, v)| check(k, v)).collect();
+        if let Ok(directory) = std::env::var("FQ_CREDIT_EVIDENCE_DIR") {
             std::fs::write(
                 std::path::Path::new(&directory).join(format!("sabr_pinned_{pinned}.json")),
                 serde_json::to_vec_pretty(
@@ -508,33 +742,31 @@ fn bench_credit_vol(c: &mut Criterion) {
             } else {
                 "credit_vol/free_21"
             },
-            |b| {
-                b.iter(|| {
-                    calibrator
-                        .calibrate(
-                            black_box(0.01),
-                            black_box(&strikes),
-                            black_box(&vols),
-                            black_box(2.0),
-                            black_box(1.0),
-                            VolQuoteType::BlackLognormal,
-                        )
-                        .expect("fit")
-                })
-            },
+            |b| b.iter(fit),
         );
     }
 }
 
 fn bench_sabr_formula(c: &mut Criterion) {
     use finstack_quant_models::volatility::sabr::SabrParameters;
-    for (label, alpha, beta) in [
-        ("normal", 0.01, 0.0),
-        ("cev", 0.05, 0.5),
-        ("lognormal", 0.3, 1.0),
+    let data = smile_panel();
+    let strikes = data.strikes;
+    for (label, alpha, beta, expected) in [
+        ("normal", 0.01, 0.0, data.normal),
+        ("cev", 0.05, 0.5, data.cev),
+        ("lognormal", 0.3, 1.0, data.lognormal),
     ] {
         let parameters = SabrParameters::new(alpha, beta, 0.5, -0.25).expect("parameters");
-        let strikes: Vec<_> = (0..21).map(|i| 0.005 + i as f64 * 0.0005).collect();
+        // Same Hagan expansion, allowing rounding in the two log evaluations.
+        for (strike, reference) in strikes.into_iter().zip(expected) {
+            let vol = parameters
+                .implied_vol(0.01, strike, 2.0, VolQuoteType::BlackLognormal)
+                .expect("Black vol");
+            assert!(
+                (vol - reference).abs() < 1e-11,
+                "{label} strike {strike}: {vol} vs {reference}"
+            );
+        }
         c.bench_function(&format!("sabr_formula/{label}_21"), |b| {
             b.iter(|| {
                 for &strike in &strikes {

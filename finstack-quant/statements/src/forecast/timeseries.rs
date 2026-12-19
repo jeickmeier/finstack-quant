@@ -261,16 +261,11 @@ fn scaled_mean(window: &[f64]) -> Result<f64> {
 /// Equal-weight ordinary least squares over reporting-slot indices.
 ///
 /// The slot indices `1..=n` are centered on their mean and scaled to
-/// `[-1, 1]`, and the observations are divided by their largest magnitude,
-/// so the normal sums are well conditioned and cannot overflow at large
-/// levels. Sums use compensated accumulation.
+/// `[-1, 1]`, and the fit delegates to Core's shifted, scaled
+/// `SimpleLinearFit` with centered prediction.
 struct LinearFit {
-    /// Largest observation magnitude; fitted values are restored by it.
-    scale: f64,
-    /// Mean of the scaled observations: the fitted value at the centre.
-    mean: f64,
-    /// Slope per unit of the scaled coordinate.
-    slope: f64,
+    /// Core fitted simple linear regression over scaled slot coordinates.
+    fit: finstack_quant_core::math::stats::SimpleLinearFit,
     /// Number of observations.
     n: usize,
 }
@@ -280,20 +275,10 @@ impl LinearFit {
     fn of(data: &[f64]) -> Result<Self> {
         debug_assert!(data.len() >= 2);
         let n = data.len();
-        let scale = magnitude_scale(data);
-        let mean = neumaier_sum(data.iter().map(|y| y / scale))? / n as f64;
-        let cross = neumaier_sum(
-            data.iter()
-                .enumerate()
-                .map(|(i, y)| Self::coordinate(n, i as f64) * (y / scale - mean)),
-        )?;
-        let spread = neumaier_sum((0..n).map(|i| Self::coordinate(n, i as f64).powi(2)))?;
-        Ok(Self {
-            scale,
-            mean,
-            slope: cross / spread,
-            n,
-        })
+        let coords: Vec<f64> = (0..n).map(|i| Self::coordinate(n, i as f64)).collect();
+        let fit = finstack_quant_core::math::stats::SimpleLinearFit::fit(&coords, data)?
+            .ok_or_else(|| Error::forecast("Linear trend fit requires at least two slots"))?;
+        Ok(Self { fit, n })
     }
 
     /// Centered and scaled coordinate of zero-based slot `index`: the first
@@ -307,7 +292,7 @@ impl LinearFit {
     /// last observation).
     fn at_step(&self, step: usize) -> f64 {
         let coordinate = Self::coordinate(self.n, (self.n - 1 + step) as f64);
-        self.scale * (self.mean + self.slope * coordinate)
+        self.fit.predict(coordinate).unwrap_or(f64::NAN)
     }
 }
 

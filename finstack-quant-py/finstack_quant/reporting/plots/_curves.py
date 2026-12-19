@@ -57,8 +57,7 @@ def forward_curve(curve: ForwardCurve, *, ax: Axes | None = None) -> Axes:
     >>> from finstack_quant.reporting import plots
     >>> curve = ForwardCurve.flat("USD-SOFR", "2025-01-01", 0.04, "act_360")
     >>> ax = plots.forward_curve(curve, ax=Figure().subplots())
-    >>> round(float(ax.lines[0].get_ydata()[0]), 4)
-    0.04
+    >>> assert abs(ax.lines[0].get_ydata()[0] - 0.04) < 1e-12
     """
     import numpy as np
 
@@ -116,8 +115,7 @@ def inflation_curve(curve: InflationCurve, *, ax: Axes | None = None) -> Axes:
     ...     extrapolation="extend",
     ... )
     >>> ax = plots.inflation_curve(cpi, ax=Figure().subplots())
-    >>> round(float(ax.lines[0].get_ydata()[0]), 4)
-    0.02
+    >>> assert abs(ax.lines[0].get_ydata()[0] - 0.02) < 1e-12
     """
     times = [t for t in curve.knots if t > 0]
     if not times:
@@ -191,8 +189,8 @@ def calibration_jacobian(report: CalibrationReport, *, ax: Axes | None = None) -
     -------
     Axes
         Unweighted derivatives in native residual units per parameter unit,
-        in solver order. The title includes the condition number from the
-        weighted normal equations (JᵀWJ) when available.
+        in solver order. The title includes the direct-SVD 2-norm condition
+        number ``κ₂(√W J)`` of the weighted Jacobian when available.
 
     Raises:
     ------
@@ -232,13 +230,17 @@ def calibration_jacobian(report: CalibrationReport, *, ax: Axes | None = None) -
         raise ValueError("A global fit with compute_diagnostics enabled and a recorded Jacobian is required")
     title = "Calibration Jacobian"
     if diagnostics.condition_number is not None:
-        title += f" · κ(JᵀWJ) = {diagnostics.condition_number:.3g}"
+        title += f" · κ₂(√W J) = {diagnostics.condition_number:.3g}"
     unit = (report.residual_units or "native residual").replace("_", " ").replace("pv ", "PV ")
     ax = _axes(ax, title=title, xlabel=f"Parameter index · Δ({unit}) / Δparameter", ylabel="Quote")
     columns = [str(i + 1) for i in range(len(grid[0]))]
     rows = [q.quote_label for q in diagnostics.per_quote]
-    limit = max(abs(v) for row in grid for v in row)
-    return _heatmap(ax, grid, columns, rows, limit=limit, fmt=".3g")
+    finite_abs = [abs(v) for row in grid for v in row if v is not None]
+    if not finite_abs:
+        raise ValueError("A global fit with at least one finite Jacobian entry is required")
+    numeric_grid = [[float("nan") if v is None else v for v in row] for row in grid]
+    limit = max(finite_abs)
+    return _heatmap(ax, numeric_grid, columns, rows, limit=limit, fmt=".3g")
 
 
 def fitted_curves(curve: PublishedCurve, *, xlabel: str, ylabel: str, ax: Axes | None = None) -> Axes:

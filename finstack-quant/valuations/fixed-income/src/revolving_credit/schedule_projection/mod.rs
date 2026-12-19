@@ -4,8 +4,6 @@ mod schedule;
 #[cfg(test)]
 mod tests;
 
-#[cfg(test)]
-pub(crate) use schedule::build_accrual_boundary_dates;
 pub(crate) use schedule::{
     RevolverFloatingProjection, apply_draw_repay_event, build_observation_dates,
     build_payment_dates, build_payment_periods, build_payment_periods_to, build_reset_dates,

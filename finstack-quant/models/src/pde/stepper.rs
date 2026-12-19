@@ -678,14 +678,11 @@ mod tests {
                 .expect("implicit step is unconditionally stable");
         }
 
-        let exact_factor = (-t_mat).exp();
-        let mid = grid.n_interior() / 2;
-        let x_mid = grid.points()[mid + 1];
-        let exact = exact_factor * x_mid.sin();
-        let error = (u[mid] - exact).abs();
+        // First sine mode at pi/2 after 0.5 time units, exp(-0.5).
+        let error = (u[49] - 0.6065306597126334).abs();
         assert!(
             error < 0.005,
-            "Implicit Euler error too large: {error:.6} at x={x_mid:.4}"
+            "Implicit Euler midpoint error too large: {error:.6}"
         );
     }
 
@@ -710,16 +707,10 @@ mod tests {
                 .expect("Crank-Nicolson step is unconditionally stable");
         }
 
-        let exact_factor = (-t_mat).exp();
-        let mid = grid.n_interior() / 2;
-        let x_mid = grid.points()[mid + 1];
-        let exact = exact_factor * x_mid.sin();
-        let error = (u[mid] - exact).abs();
+        // Same analytical midpoint, on the 51-point grid.
+        let error = (u[24] - 0.6065306597126334).abs();
         // CN should be much more accurate than implicit Euler with same grid
-        assert!(
-            error < 1e-4,
-            "CN error too large: {error:.6e} at x={x_mid:.4}"
-        );
+        assert!(error < 1e-4, "CN midpoint error too large: {error:.6e}");
     }
 
     #[test]

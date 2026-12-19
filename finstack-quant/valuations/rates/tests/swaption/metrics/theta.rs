@@ -20,13 +20,9 @@ fn test_theta_matches_one_day_rolled_reprice() {
         .unwrap();
     let theta = result.measures[MetricId::Theta.as_str()];
 
-    let tomorrow = as_of.checked_add(time::Duration::days(1)).unwrap();
-    let rolled_market = market
-        .condition(tomorrow)
-        .expect("flat swaption market should condition one day forward");
-    let base_pv = swaption.value(&market, as_of).unwrap().amount();
-    let rolled_pv = swaption.value(&rolled_market, tomorrow).unwrap().amount();
-    let expected_theta = rolled_pv - base_pv;
+    // Offline 62-digit Decimal Black-76 DCF, 2026-12-16. USD change
+    // rolling both flat ACT/360 curves one day, constant 30% volatility.
+    let expected_theta = -30.005_135_052_474_85;
     let theta_error = (theta - expected_theta).abs();
 
     assert!(

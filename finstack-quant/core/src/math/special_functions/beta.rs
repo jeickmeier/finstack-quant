@@ -28,7 +28,7 @@ use crate::{Error, Result};
 use std::f64::consts::LN_2;
 
 const HALF_LOG_PI: f64 = 0.572_364_942_924_700_1;
-const HALF_LOG_2PI: f64 = 0.918_938_533_204_672_7;
+pub(super) const HALF_LOG_2PI: f64 = 0.918_938_533_204_672_7;
 const FRACTION_TOLERANCE: f64 = f64::EPSILON / 2.0;
 const INVERSE_LOG_RESIDUAL_TOLERANCE: f64 = 1e-8;
 const MIN_DENOMINATOR: f64 = f64::MIN_POSITIVE / FRACTION_TOLERANCE;
@@ -117,11 +117,6 @@ pub fn beta_quantile(p: f64, alpha: f64, beta: f64) -> Result<f64> {
 
 fn beta_error(message: &str) -> Error {
     Error::Internal(format!("Beta distribution: {message}"))
-}
-
-/// Stable `ln(1 + exp(x))` for the beta coordinates used by Student-t and F.
-pub(super) fn softplus(x: f64) -> f64 {
-    x.max(0.0) + (-x.abs()).exp().ln_1p()
 }
 
 /// Stirling correction `ln Gamma(x) - ((x - 0.5) ln x - x + 0.5 ln(2*pi))` for `x >= 10`.

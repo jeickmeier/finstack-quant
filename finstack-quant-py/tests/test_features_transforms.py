@@ -9,13 +9,13 @@ import pandas as pd
 import pytest
 
 from finstack_quant.features import (
+    PanelTransformResult,
+    PanelTransformSpec,
     neutralize,
-    neutralize_and_zscore,
-    rank_to_weights,
     risk_scaled_weights,
     rolling_regression_residual,
     transform_cross_sectional,
-    transform_cross_sectional_grouped,
+    transform_panel,
     transform_timeseries,
     transform_timeseries_pairwise,
 )
@@ -96,11 +96,11 @@ def test_transform_cross_sectional_rejects_removed_aliases(alias: str) -> None:
 
 def test_finance_specific_transform_entrypoints() -> None:
     time_key = ["2026-01-01"] * 4
-    grouped = transform_cross_sectional_grouped(
+    grouped = transform_cross_sectional(
         [1.0, 3.0, 10.0, 14.0],
         time_key,
-        ["tech", "tech", "fin", "fin"],
         "zscore",
+        groups=["tech", "tech", "fin", "fin"],
     )
     assert grouped == pytest.approx([-1.0, 1.0, -1.0, 1.0])
 
@@ -129,7 +129,8 @@ def test_finance_specific_transform_entrypoints() -> None:
         {"window": 3, "min_periods": 3},
     )
     assert beta[:2] == [None, None]
-    assert beta[2] == pytest.approx(9.0 / 14.0)
+    # Three-point OLS slope 9/14. The second regression ends with a residual of 1/3.
+    assert beta[2] == pytest.approx(0.6428571428571429)
 
     rolling_residual = rolling_regression_residual(
         [1.0, 2.0, 5.0],
@@ -139,7 +140,7 @@ def test_finance_specific_transform_entrypoints() -> None:
         {"window": 3, "min_periods": 3},
     )
     assert rolling_residual[:2] == [None, None]
-    assert rolling_residual[2] == pytest.approx(1.0 / 3.0)
+    assert rolling_residual[2] == pytest.approx(0.3333333333333333)
 
 
 def test_pipeline_helper_entrypoints() -> None:
@@ -159,13 +160,28 @@ def test_pipeline_helper_entrypoints() -> None:
     )
     assert normalized == [0.0, 0.5, 1.0]
 
-    weights = rank_to_weights([1.0, 2.0, 100.0], time_key)
-    assert weights == pytest.approx([-0.5, 0.0, 0.5])
+    weights_panel = transform_panel(
+        PanelTransformSpec(
+            [1.0, 2.0, 100.0],
+            [
+                {"name": "rank", "family": "cross_sectional", "op": "rank"},
+                {
+                    "name": "weights",
+                    "family": "cross_sectional",
+                    "op": "long_short_weights",
+                    "input": "rank",
+                },
+            ],
+            time_key=time_key,
+        )
+    )
+    assert weights_panel.get_column("weights") == pytest.approx([-0.5, 0.0, 0.5])
 
-    neutralized = neutralize_and_zscore(
+    neutralized = neutralize(
         [1.0, 2.0, 2.0, 4.0],
         ["2026-01-01"] * 4,
         [[0.0, 1.0, 0.0, 1.0]],
+        {"output": "zscore"},
     )
     assert neutralized == pytest.approx([
         -0.6324555320336759,
@@ -357,13 +373,6 @@ def test_operation_enum_families_match_their_string_inputs() -> None:
         ),
         (transform_cross_sectional, ([1.0, 3.0], ["d"] * 2), CrossSectionalOp.RANK, TimeSeriesOp.DIFF, None),
         (
-            transform_cross_sectional_grouped,
-            ([1.0, 3.0], ["d"] * 2, ["g"] * 2),
-            CrossSectionalOp.RANK,
-            PairwiseOp.ROLLING_CORR,
-            None,
-        ),
-        (
             transform_timeseries_pairwise,
             ([1.0, 3.0], [2.0, 6.0], ["A"] * 2, ["1", "2"]),
             PairwiseOp.ROLLING_CORR,
@@ -375,3 +384,90 @@ def test_operation_enum_families_match_their_string_inputs() -> None:
         assert transform(*args, operation, params) == transform(*args, operation.name, params)
         with pytest.raises(TypeError, match="corresponding operation enum"):
             transform(*args, wrong_family, params)
+
+
+def test_slice_47_retired_names_and_validation_contracts() -> None:
+    import finstack_quant.features as features_mod
+    from finstack_quant.features import CrossSectionalOp
+
+    for retired in (
+        "transform_cross_sectional_grouped",
+        "rank_to_weights",
+        "neutralize_and_zscore",
+    ):
+        assert not hasattr(features_mod, retired)
+
+    with pytest.raises(TypeError):
+        transform_cross_sectional(  # type: ignore[misc]
+            [1.0, 3.0],
+            ["d", "d"],
+            "zscore",
+            None,
+            ["g1", "g2"],
+        )
+
+    assert transform_cross_sectional(
+        [1.0, 3.0, 10.0, 14.0],
+        ["d"] * 4,
+        CrossSectionalOp.ZSCORE,
+        groups=["tech", "tech", "fin", "fin"],
+    ) == pytest.approx([-1.0, 1.0, -1.0, 1.0])
+
+    with pytest.raises(ValueError, match="fit_intercept"):
+        neutralize(
+            [1.0, 2.0, 4.0],
+            ["d"] * 3,
+            [[0.0, 1.0, 2.0]],
+            {"fit_intercept": False, "output": "zscore"},
+        )
+    for bad_params in ({"output": "unknown"}, {"output": None}):
+        with pytest.raises(ValueError, match="output"):
+            neutralize([1.0, 2.0, 4.0], ["d"] * 3, [[0.0, 1.0, 2.0]], bad_params)
+
+    with pytest.raises(ValueError, match="params"):
+        PanelTransformSpec.from_json(
+            json.dumps({
+                "values": [1.0, 2.0],
+                "entity": ["A", "A"],
+                "order": ["1", "2"],
+                "operations": [{"name": "m", "family": "timeseries", "op": "lag", "params": None}],
+            })
+        )
+    with pytest.raises(ValueError, match="window"):
+        transform_timeseries([1.0, 2.0], ["A", "A"], ["1", "2"], "rolling_mean", {"window": None})
+
+    with pytest.raises(ValueError, match="length mismatch"):
+        transform_panel(PanelTransformSpec([], [], entity=["A"], order=[], time_key=[]))
+    with pytest.raises(ValueError, match="length mismatch"):
+        transform_panel(
+            PanelTransformSpec(
+                [1.0, 2.0],
+                [{"name": "lag", "family": "timeseries", "op": "lag"}],
+                entity=["A", "A"],
+                order=["1", "2"],
+                time_key=["d"],
+            )
+        )
+
+    assert transform_cross_sectional(
+        [1.0, 2.0],
+        ["d", "d"],
+        "quantile_bucket",
+        {"buckets": 2**32 - 1},
+    ) == [0.0, float(2**32 - 2)]
+    with pytest.raises(ValueError, match="portable"):
+        transform_cross_sectional(
+            [1.0, 2.0],
+            ["d", "d"],
+            "quantile_bucket",
+            {"buckets": 2**32},
+        )
+
+    for bad_result in (
+        {"columns": [{"name": "a", "values": [1.0]}, {"name": "b", "values": [1.0, 2.0]}]},
+        {"columns": [{"name": "a", "values": [1.0]}, {"name": "a", "values": [2.0]}]},
+        {"columns": [{"name": "   ", "values": [1.0]}]},
+        {"columns": [{"name": "values", "values": [1.0]}]},
+    ):
+        with pytest.raises(ValueError, match="panel transform result column"):
+            PanelTransformResult.from_json(json.dumps(bad_result))

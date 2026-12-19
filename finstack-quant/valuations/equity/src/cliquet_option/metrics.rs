@@ -63,12 +63,12 @@ pub(crate) fn register_cliquet_option_metrics(
 mod rho_tests {
     use crate::cliquet_option::CliquetOption;
     use finstack_quant_core::currency::Currency;
-    use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
+    use finstack_quant_core::dates::{Date, DayCount};
     use finstack_quant_core::market_data::context::MarketContext;
     use finstack_quant_core::market_data::scalars::MarketScalar;
     use finstack_quant_core::market_data::surfaces::VolSurface;
     use finstack_quant_core::market_data::term_structures::DiscountCurve;
-    use finstack_quant_core::math::interp::InterpStyle;
+
     use finstack_quant_core::money::Money;
     use finstack_quant_core::types::Attributes;
     use finstack_quant_core::types::{CurveId, InstrumentId, PriceId};
@@ -86,14 +86,7 @@ mod rho_tests {
         // Log-linear discount factors keep the zero rate flat between knots, so
         // a parallel continuously compounded shock multiplies every DF by
         // exp(-δr·t) exactly, not only at the knots.
-        let curve = DiscountCurve::builder("USD-OIS")
-            .base_date(as_of)
-            .day_count(DayCount::Act365F)
-            .knots([(0.0, 1.0), (5.0, (-0.04_f64 * 5.0).exp())])
-            .interp(InterpStyle::LogLinear)
-            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-            .build()
-            .expect("curve");
+        let curve = DiscountCurve::flat("USD-OIS", as_of, 0.04, DayCount::Act365F).unwrap();
         let surface = VolSurface::builder("SPX-VOL")
             .expiries(&[0.25, 0.5, 1.0, 2.0])
             .secondary_values(&[80.0, 100.0, 120.0, 140.0])
@@ -179,27 +172,18 @@ mod rho_tests {
     fn fully_observed_cliquet_rho_is_discount_sensitivity() {
         let as_of = date(2025, Month::January, 10);
         let mkt = market(as_of);
-        let tau = DayCount::Act365F
-            .year_fraction(
-                as_of,
-                date(2025, Month::December, 31),
-                DayCountContext::default(),
-            )
-            .expect("tau");
-
-        for bump_bp in [None, Some(10.0)] {
+        // Offline USD per bp for a fixed USD 5,000 cashflow due in 355 days.
+        for (bump_bp, expected) in [(None, -0.467745538223485), (Some(10.0), -0.467745611230475)] {
             let mut option = fully_observed_option();
             if let Some(bp) = bump_bp {
                 option.metric_pricing_overrides =
                     MetricPricingOverrides::default().with_rate_bump_bp(bp);
             }
             let (pv, rho) = rho(&option, &mkt, as_of);
-            let bp = bump_bp.unwrap_or(1.0);
-            let expected = pv * ((-bp * 1e-4 * tau).exp() - (bp * 1e-4 * tau).exp()) / (2.0 * bp);
             assert!(pv > 0.0, "locked-in payoff must be positive: {pv}");
             assert!(
-                (rho - expected).abs() <= 1e-9 * pv.abs(),
-                "rho at {bp}bp: expected {expected}, got {rho}"
+                (rho - expected).abs() <= 4.80921468119442e-06,
+                "rho for {bump_bp:?}: expected {expected}, got {rho}"
             );
         }
     }

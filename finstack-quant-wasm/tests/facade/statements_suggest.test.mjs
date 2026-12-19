@@ -46,8 +46,12 @@ test('real-world labels get the recorded suggestions', () => {
     assert.equal(row.status, expected.status, expected.label);
     assert.equal(row.to, expected.to, expected.label);
     if (expected.candidates) {
-      const ranked = row.candidates.map((c) => [c.item, Math.round(c.score * 100) / 100]);
-      assert.deepEqual(ranked, expected.candidates, expected.label);
+      // The fixture gives exact token-set overlap fractions, in rank order.
+      assert.equal(row.candidates.length, expected.candidates.length, expected.label);
+      expected.candidates.forEach(([item, score], i) => {
+        assert.equal(row.candidates[i].item, item, expected.label);
+        assert.ok(Math.abs(row.candidates[i].score - score) < 1e-15, expected.label);
+      });
     }
   }
 });

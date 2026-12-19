@@ -25,7 +25,9 @@ instrument_class!(
     /// const result = valuations.instruments.priceInstrument(facility.toJson(), market.toJson(), "2023-12-15", "default");
     /// console.log(result.value.amount, result.value.currency);
     /// ```
-    JsRevolvingCredit, "RevolvingCredit", finstack_quant_valuations::instruments::fixed_income::revolving_credit::RevolvingCredit
+    JsRevolvingCredit,
+    "RevolvingCredit",
+    finstack_quant_valuations::instruments::fixed_income::revolving_credit::RevolvingCredit
 );
 
 #[wasm_bindgen(js_class = RevolvingCredit)]

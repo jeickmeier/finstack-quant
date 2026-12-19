@@ -49,7 +49,9 @@ def test_classify_stage_uses_canonical_defaults_and_backstop_toggles() -> None:
     dpd30 = _exposure(ead=100.0, lgd=0.4, eir=0.05, remaining_maturity_years=5.0, days_past_due=30)
     assert classify_stage(dpd30, 0.02, 0.015).stage == Stage.STAGE_2
 
-    no_dpd = StagingConfig(dpd_stage2_threshold=2**32 - 1, dpd_stage3_threshold=2**32 - 1)
+    # Exercise the upper end of the public threshold field separately
+    # from the standard 30 and 90 day staging rules.
+    no_dpd = StagingConfig(dpd_stage2_threshold=4_294_967_295, dpd_stage3_threshold=4_294_967_295)
     assert classify_stage(dpd30, 0.02, 0.015, no_dpd).stage == Stage.STAGE_1
 
     dpd91 = _exposure(ead=100.0, lgd=0.4, eir=0.05, remaining_maturity_years=5.0, days_past_due=91)
@@ -85,9 +87,14 @@ def test_classify_then_measure_workflow() -> None:
     stage = classify_stage(exposure, 0.02, 0.015).stage
     result = compute_ecl(exposure, [(0.0, 0.0), (5.0, 0.10)], stage=stage)
     assert result.stage == stage
-    assert result.ecl > 0.0
+    # Stage 1 ends at a year. 450,000 loss basis, quarterly 0.5% default
+    # increments discounted at 6% to quarter midpoints. Allow binary error.
+    assert str(stage) == "stage1"
+    assert result.ecl == pytest.approx(8742.73217675127, rel=1e-12)
     # The serde name is accepted interchangeably with the enum.
-    assert compute_ecl(exposure, [(0.0, 0.0), (5.0, 0.10)], stage=str(stage)).ecl == pytest.approx(result.ecl)
+    assert compute_ecl(exposure, [(0.0, 0.0), (5.0, 0.10)], stage=str(stage)).ecl == pytest.approx(
+        8742.73217675127, rel=1e-12
+    )
 
 
 def test_compute_ecl_weighted_validates_scenario_weights() -> None:
@@ -134,7 +141,10 @@ def test_compute_ecl_weighted_returns_probability_weighted_ecl() -> None:
         "stage1",
     )
 
-    assert weighted.ecl == pytest.approx(0.70 * base + 0.30 * downside, rel=1e-12)
+    # Quarterly midpoint PV of 2%, 5% and 2.9% annual marginal losses.
+    assert base == pytest.approx(8742.73217675127, rel=1e-12)
+    assert downside == pytest.approx(21856.830441878174, rel=1e-12)
+    assert weighted.ecl == pytest.approx(12676.961656289342, rel=1e-12)
     assert len(weighted.scenario_breakdown) == 2
     assert [row.weight for row in weighted.scenario_breakdown] == [Decimal("0.70"), Decimal("0.30")]
 
@@ -152,14 +162,26 @@ def test_weighted_result_exposes_bucket_audit_trail() -> None:
     assert result.to_arrow().column_names()[:2] == ["scenario", "weight"]
     assert result.to_polars().height == len(frame)
     assert list(frame.columns)[:2] == ["scenario", "weight"]
-    assert not frame.empty
-    assert frame["ecl"].sum() == pytest.approx(result.ecl)
+    assert frame["ecl"].tolist() == pytest.approx(
+        [
+            2233.6714073564845,
+            2201.368859353849,
+            2169.5334591170063,
+            2138.15845092393,
+            2107.2371767514,
+            2076.7630748621214,
+            2046.7296784122702,
+            2017.1306140791792,
+        ],
+        rel=1e-12,
+    )
+    assert result.ecl == pytest.approx(16990.592720856243, rel=1e-12)
 
     scenario_result = result.scenario_breakdown[0].result
     assert scenario_result is not None
     assert scenario_result.buckets
-    assert scenario_result.buckets[0].ead > 0.0
-    assert WeightedEclResult.from_json(result.to_json()).ecl == pytest.approx(result.ecl)
+    assert scenario_result.buckets[0].ead == 1_000_000.0
+    assert WeightedEclResult.from_json(result.to_json()).ecl == pytest.approx(16990.592720856243, rel=1e-12)
     bucket = scenario_result.buckets[0]
     outcome = result.scenario_breakdown[0]
     assert pickle.loads(pickle.dumps(bucket)).to_json() == bucket.to_json()  # noqa: S301
@@ -173,7 +195,8 @@ def test_compute_ecl_prices_undrawn_commitment() -> None:
     curve = [(0.0, 0.0), (1.0, 0.02)]
     drawn = compute_ecl(_exposure(), curve, "stage1").ecl
     revolver = compute_ecl(_exposure(undrawn=1_000_000.0, ccf=0.5), curve, "stage1").ecl
-    assert revolver == pytest.approx(1.5 * drawn, rel=1e-9)
+    assert drawn == pytest.approx(8742.73217675127, rel=1e-12)
+    assert revolver == pytest.approx(13114.098265126904, rel=1e-12)
 
 
 def test_compute_ecl_weighted_requires_the_authored_anchor() -> None:
@@ -452,8 +475,8 @@ def test_ecl_config_rejects_inconsistent_lgd_methodology() -> None:
         EclConfig(bucket_width=0.25)  # type: ignore[call-arg]
 
 
-def test_compute_cecl_matches_the_rust_golden() -> None:
-    """Golden values match ``request::tests::compute_cecl_matches_the_engine_and_rejects_missing_evidence``."""
+def test_compute_cecl_applies_scenario_lgd_and_forecast_reversion() -> None:
+    """Undiscounted USD losses 8 and 20, weighted 75% and 25%."""
     from finstack_quant.statements_analytics import CeclConfig, CeclResult, EclScenario, compute_cecl
 
     exposure = _host_fixture()
@@ -466,8 +489,8 @@ def test_compute_cecl_matches_the_rust_golden() -> None:
     assert result.exposure_id == "host"
     assert result.horizon == 2.0
     assert result.methodology == "pd_lgd_ead"
-    assert compute_cecl(exposure, scenarios, CeclConfig()).ecl == result.ecl
-    assert CeclResult.from_json(result.to_json()).ecl == result.ecl
+    assert compute_cecl(exposure, scenarios, CeclConfig()).ecl == pytest.approx(11.0, abs=1e-12)
+    assert CeclResult.from_json(result.to_json()).ecl == pytest.approx(11.0, abs=1e-12)
 
     warm = CeclConfig(methodology="warm", warm_annual_loss_rate=0.01)
     assert compute_cecl(exposure, [], warm).ecl == pytest.approx(2.0, abs=1e-12)
@@ -475,7 +498,10 @@ def test_compute_cecl_matches_the_rust_golden() -> None:
     linear = CeclConfig(forecast_horizon_years=1.0, reversion_method={"linear": {"reversion_years": 1.0}})
     assert linear.reversion_method == {"linear": {"reversion_years": 1.0}}
     assert pickle.loads(pickle.dumps(linear)).forecast_horizon_years == 1.0  # noqa: S301
-    assert compute_cecl(exposure, scenarios, linear).ecl > 0.0
+    # Year-two survival is the geometric mean of 98% historical
+    # survival and the annualized final forecast quarter's survival.
+    # Apply 75/25 scenario weights with 40%/50% LGDs, no discount.
+    assert compute_cecl(exposure, scenarios, linear).ecl == pytest.approx(8.42752783807031, abs=1e-12)
 
 
 def test_compute_cecl_rejects_missing_or_short_evidence() -> None:

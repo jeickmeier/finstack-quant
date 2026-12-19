@@ -84,13 +84,12 @@ fn test_cs01_zspread_fallback_uses_settlement_anchored_basis() {
     use finstack_quant_core::market_data::context::MarketContext;
     use finstack_quant_core::market_data::term_structures::DiscountCurve;
     use finstack_quant_valuations::instruments::fixed_income::bond::CashflowSpec;
-    use finstack_quant_valuations::instruments::fixed_income::bond::pricing::quote_conversions::price_from_z_spread;
     use finstack_quant_valuations::instruments::pricing_overrides::InstrumentPricingOverrides;
 
     let as_of = date!(2025 - 01 - 06);
     let notional = Money::new(1_000_000.0, Currency::USD).expect("valid money fixture");
 
-    // `Bond::fixed` carries a 2-business-day settlement, so quote_date != as_of
+    // `Bond::fixed` carries a 1-business-day settlement, so quote_date != as_of
     // and != the discount-curve base date.
     let mut bond = Bond::fixed(
         "CS01-SETTLE",
@@ -135,18 +134,13 @@ fn test_cs01_zspread_fallback_uses_settlement_anchored_basis() {
     let z = *result.measures.get("z_spread").expect("z_spread measure");
     let cs01 = *result.measures.get("cs01").expect("cs01 measure");
 
-    // Expected CS01: settlement-anchored finite difference, identical basis to
-    // the Z-spread calibration.
-    let one_bp = 1e-4;
-    let base = price_from_z_spread(&bond, &market, as_of, z).expect("base reprice");
-    let bumped = price_from_z_spread(&bond, &market, as_of, z + one_bp).expect("bumped reprice");
-    let expected_cs01 = bumped - base;
-
-    let err = (cs01 - expected_cs01).abs() / notional.amount();
+    // Offline annual-rate solve for the 96.5 clean quote and Jan 7
+    // settlement. ACT/365F coupon dates Jan 6, 2026–2030, with the final
+    // two payments moved to Monday. One-sided change in USD per bp.
+    assert!((z - 0.025_844_285_947_734_025).abs() < 1e-10, "z = {z}");
     assert!(
-        err < 1e-7,
-        "CS01 z-spread fallback must be on the settlement-anchored basis: \
-         cs01={cs01:.6}, expected={expected_cs01:.6}, relative_error={err:.3e}"
+        (cs01 - (-413.816_386_772_319_7)).abs() < 0.10,
+        "CS01 = {cs01}"
     );
     // Sanity: a long bond's CS01 is negative.
     assert!(cs01 < 0.0, "long-bond CS01 should be negative, got {cs01}");

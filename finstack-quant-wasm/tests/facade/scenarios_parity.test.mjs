@@ -242,10 +242,25 @@ test('horizonResultExplainText and horizonResultFactorContribution match Python'
   delete result.attributionBuckets;
   assert.equal(scenarios.horizonResultExplainText(result), explain);
   assert.equal(scenarios.horizonResultExplainText(JSON.stringify(result)), explain);
-  for (const [factor, expected] of Object.entries(factor_contribution)) {
+  // Hagan-West deposit worksheet below. The carry and 25 bp discount
+  // shock are the only contributions for this fixed-rate instrument.
+  const contributions = {
+    carry: 0.003420348888884206,
+    rates_curves: -0.00103038192093563,
+    credit_curves: 0,
+    inflation_curves: 0,
+    correlations: 0,
+    fx: 0,
+    volatility: 0,
+    market_scalars: 0,
+    model_parameters: 0,
+  };
+  assert.deepEqual(Object.keys(factor_contribution).sort(), Object.keys(contributions).sort());
+  for (const [factor, expected] of Object.entries(contributions)) {
     const actual = scenarios.horizonResultFactorContribution(report, factor);
     assert.ok(Math.abs(actual - expected) < 1e-12, `${factor}: ${actual} vs ${expected}`);
-    assert.equal(actual, summary.factor_contributions[factor]);
+    assert.ok(Math.abs(summary.factor_contributions[factor] - expected) < 1e-12, factor);
+    assert.ok(Math.abs(actual - factor_contribution[factor]) < 1e-12, factor);
   }
   assert.equal(bad_factor_error.exception, 'ValueError');
   assert.throws(
@@ -268,13 +283,20 @@ test('horizon return accessors evaluate raw results and preserve undefined cases
   );
   delete result.explain;
   delete result.attributionBuckets;
-  assert.equal(
-    scenarios.horizonResultTotalReturn({ ...result, summary: {} }),
-    summary.total_return
+  // Offline Hagan-West first segment, 31 days of carry on 0.98/0.96
+  // six-month/one-year discounts and +25 bp over the remaining 150 days.
+  // Annualize geometrically over 365 days. Allow only interpolation noise.
+  assert.ok(Math.abs(summary.total_return - 0.002389966967948576) < 1e-12);
+  assert.ok(Math.abs(summary.annualized_return - 0.028505070795280307) < 1e-12);
+  assert.ok(
+    Math.abs(
+      scenarios.horizonResultTotalReturn({ ...result, summary: {} }) - 0.002389966967948576
+    ) < 1e-12
   );
-  assert.equal(
-    scenarios.horizonResultAnnualizedReturn(JSON.stringify(result)),
-    summary.annualized_return
+  assert.ok(
+    Math.abs(
+      scenarios.horizonResultAnnualizedReturn(JSON.stringify(result)) - 0.028505070795280307
+    ) < 1e-12
   );
   assert.equal(scenarios.horizonResultAnnualizedReturn({ ...result, horizon_days: 0 }), undefined);
 

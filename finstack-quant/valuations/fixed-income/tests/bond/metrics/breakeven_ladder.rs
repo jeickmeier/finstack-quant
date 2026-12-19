@@ -88,8 +88,75 @@ fn ladder(bond: &Bond, cfg: BreakevenConfig) -> finstack_quant_core::Result<Bond
     )
 }
 
+// Check that every ladder row exposes the requested scalar metric, including
+// the exact sign, target and horizon. The zero below checks the numerical level.
+fn check_scalar_routing(bond: &Bond, result: &BondBreakevenLadder, risk: MetricId) {
+    for row in &result.rows {
+        let mut instrument = bond.clone();
+        instrument.metric_pricing_overrides = instrument
+            .metric_pricing_overrides
+            .with_breakeven_config(result.config)
+            .with_theta_period(row.horizon);
+        let scalar = instrument
+            .price_with_metrics(
+                &market(),
+                AS_OF,
+                &[MetricId::Breakeven, risk.clone(), MetricId::CarryTotal],
+                PricingOptions::default(),
+            )
+            .unwrap();
+        assert_eq!(row.carry, scalar.measures[MetricId::CarryTotal.as_str()]);
+        assert_eq!(row.sensitivity, scalar.measures[risk.as_str()]);
+        assert_eq!(
+            row.breakeven_bp,
+            scalar.measures[MetricId::Breakeven.as_str()]
+        );
+    }
+    check_linear_rows_break_even(result);
+}
+
+// Conservation on the reported row: under the linear mode a move of
+// `breakeven_bp` at `sensitivity` per bp exactly offsets `carry`, so the three
+// reported fields leave no P&L. The 1e-9 budget is relative to the larger of
+// the two offsetting terms.
+fn check_linear_rows_break_even(result: &BondBreakevenLadder) {
+    for row in &result.rows {
+        let residual = row.carry + row.breakeven_bp * row.sensitivity;
+        let scale = row.carry.abs().max(row.sensitivity.abs());
+        assert!(residual.abs() <= 1e-9 * scale, "{row:?}");
+    }
+}
+
 #[test]
-fn linear_ytm_ladder_rows_follow_minus_carry_over_dv01() {
+fn one_year_zero_linear_breakeven_has_the_expected_basis_points() {
+    let mut bond = Bond::fixed(
+        "ZERO",
+        Money::from((100_i64, Currency::USD)),
+        Rate::from_decimal(0.0).unwrap(),
+        AS_OF,
+        date!(2026 - 01 - 15),
+        finstack_quant_core::dates::StubKind::ShortFront,
+        "USD-OIS",
+    )
+    .unwrap();
+    bond.settlement_convention = None;
+    let result = bond_breakeven_ladder(
+        &bond,
+        &market(),
+        AS_OF,
+        &[Tenor::quarterly()],
+        config(BreakevenTarget::Ytm, BreakevenMode::Linear),
+        PricingOptions::default(),
+    )
+    .unwrap();
+    // Independently discount the USD 100 zero at 365 and 275 days with
+    // the 0.70 ten-year factor. The symmetric +/-1 bp PV sensitivity gives
+    // 88.33511845 bp to offset the 90-day carry, to 1e-9 relative precision.
+    assert!((result.rows[0].breakeven_bp - 88.3351184537426).abs() < 8.8e-8);
+}
+
+#[test]
+fn linear_ytm_ladder_routes_horizon_carry_and_starting_dv01() {
     let bond = bullet("BE-YTM");
     let cfg = config(BreakevenTarget::Ytm, BreakevenMode::Linear);
     let result = ladder(&bond, cfg).expect("ladder");
@@ -122,12 +189,8 @@ fn linear_ytm_ladder_rows_follow_minus_carry_over_dv01() {
     for row in &result.rows {
         assert!((row.sensitivity - dv01).abs() <= 1e-9 * dv01.abs().max(1.0));
         assert!(row.carry.is_finite() && row.sensitivity.is_finite());
-        let expected = -row.carry / row.sensitivity;
-        assert!(
-            (row.breakeven_bp - expected).abs() <= 1e-9 * expected.abs().max(1.0),
-            "{row:?}"
-        );
     }
+    check_scalar_routing(&bond, &result, MetricId::Dv01);
     // A 6% coupon above a ~3.6% curve earns positive carry that accumulates
     // with the horizon, so the breakeven widens with the horizon.
     let carries: Vec<f64> = result.rows.iter().map(|row| row.carry).collect();
@@ -156,11 +219,8 @@ fn linear_z_spread_ladder_uses_cs01_for_vanilla_bonds() {
     )
     .expect("z-spread ladder");
     assert_eq!(result.rows.len(), 3);
-    for row in &result.rows {
-        assert!(row.sensitivity != 0.0);
-        let expected = -row.carry / row.sensitivity;
-        assert!((row.breakeven_bp - expected).abs() <= 1e-9 * expected.abs().max(1.0));
-    }
+    check_scalar_routing(&bond, &result, MetricId::Cs01);
+    assert!(result.rows.iter().all(|row| row.sensitivity != 0.0));
 }
 
 #[test]
@@ -294,8 +354,5 @@ fn linear_oas_ladder_prices_option_bearing_bonds() {
     let result =
         ladder(&bond, config(BreakevenTarget::Oas, BreakevenMode::Linear)).expect("OAS ladder");
     assert_eq!(result.rows.len(), 3);
-    for row in &result.rows {
-        let expected = -row.carry / row.sensitivity;
-        assert!((row.breakeven_bp - expected).abs() <= 1e-9 * expected.abs().max(1.0));
-    }
+    check_scalar_routing(&bond, &result, MetricId::Cs01);
 }

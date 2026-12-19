@@ -1,5 +1,6 @@
 //! Theta runs at 1D, 1M and 6M for every pricing golden and every registry
-//! example (UI pricing case), one test per fixture family and horizon.
+//! example (UI pricing case). Tests run one horizon per fixture family,
+//! except Bloomberg, which resolves its markets once for all three horizons.
 //!
 //! The families follow the fixture directories, except that the
 //! structured-credit and CDS-tranche goldens, which dominate the run time, are
@@ -9,17 +10,17 @@
 //! QuantLib theta sweeps also exceed the fast suite's budget and run nightly.
 //!
 //! Theta holds the market fixed and rolls the valuation date, so the rolled
-//! repricing crosses every index fixing inside the horizon. A fixture whose
-//! base valuation prices must also produce a finite theta at each horizon; the
-//! only exceptions are listed in [`EXPECTED_FAILURES`] with their reason.
+//! repricing crosses every index fixing inside the horizon. Every base price
+//! must succeed. Every roll must be finite or return the specified diagnostic
+//! for an unsupported state in [`EXPECTED_FAILURES`].
 //!
-//! Set `THETA_SURVEY_OUT=<prefix>` to write each test's survey as
+//! Set `THETA_SURVEY_OUT=<prefix>` to write each family and horizon survey as
 //! `<prefix>.<family>.<horizon>`, one tab-separated line per run.
 
 use super::pricing_common::resolve_market;
 use super::schema::GoldenFixture;
 use super::walk::collect_fixture_paths_under;
-use crate::instruments::loan_facility_wire_keys::{pricing_case_inputs, pricing_cases};
+use crate::instruments::pricing_cases::{pricing_case_inputs, pricing_cases};
 use finstack_quant_calibration::recalibration::CachedRecalibrationProvider;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_valuations::instruments::PricingOptions;
@@ -270,12 +271,10 @@ fn survey(cases: &[Case], (label, count, unit): (&str, u32, &str)) -> (Vec<Strin
                 // every passing fixture.
                 if let Err(base_error) = price(case, &[], None) {
                     report.push(format!("{}\t-\tbase-error\t{base_error}", case.name));
-                    if expected.is_some() {
-                        unexpected.push(format!(
-                            "{} {label}: base valuation failed: {base_error}",
-                            case.name
-                        ));
-                    }
+                    unexpected.push(format!(
+                        "{} {label}: base valuation failed: {base_error}",
+                        case.name
+                    ));
                     continue;
                 }
                 Err(error)
@@ -299,13 +298,16 @@ fn survey(cases: &[Case], (label, count, unit): (&str, u32, &str)) -> (Vec<Strin
     (report, unexpected)
 }
 
-/// Runs the survey for one family at one horizon, writes the optional survey
-/// file and fails on any unexpected outcome.
-fn assert_theta_finite(family: &str, cases: &[Case], horizon: (&str, u32, &str)) {
-    let (report, unexpected) = survey(cases, horizon);
-    if let Ok(prefix) = std::env::var("THETA_SURVEY_OUT") {
-        let path = format!("{prefix}.{family}.{}", horizon.0);
-        std::fs::write(&path, report.join("\n") + "\n").expect("write theta survey");
+/// Runs the requested horizons against one set of resolved markets.
+fn assert_theta_finite(family: &str, cases: &[Case], horizons: &[(&str, u32, &str)]) {
+    let mut unexpected = Vec::new();
+    for &horizon in horizons {
+        let (report, failures) = survey(cases, horizon);
+        if let Ok(prefix) = std::env::var("THETA_SURVEY_OUT") {
+            let path = format!("{prefix}.{family}.{}", horizon.0);
+            std::fs::write(&path, report.join("\n") + "\n").expect("write theta survey");
+        }
+        unexpected.extend(failures);
     }
     assert!(
         unexpected.is_empty(),
@@ -338,10 +340,10 @@ fn golden_families_cover_every_pricing_fixture() {
     );
 }
 
-/// Case sources, one per fixture family; the function name is the family
-/// label in test names and survey files.
-fn bloomberg() -> Vec<Case> {
-    golden_cases(golden_paths("pricing/bloomberg"))
+#[test]
+fn theta_is_finite_bloomberg_goldens() {
+    let cases = golden_cases(golden_paths("pricing/bloomberg"));
+    assert_theta_finite("bloomberg", &cases, &HORIZONS);
 }
 
 fn quantlib() -> Vec<Case> {
@@ -371,15 +373,16 @@ macro_rules! theta_tests {
         #[test]
         $(#[$attr])*
         fn $test() {
-            assert_theta_finite(stringify!($family), &$family(), HORIZONS[$horizon]);
+            assert_theta_finite(
+                stringify!($family),
+                &$family(),
+                std::slice::from_ref(&HORIZONS[$horizon]),
+            );
         }
     )*};
 }
 
 theta_tests! {
-    theta_is_finite_1d_bloomberg_goldens => bloomberg, 0;
-    theta_is_finite_1m_bloomberg_goldens => bloomberg, 1;
-    theta_is_finite_6m_bloomberg_goldens => bloomberg, 2;
     #[ignore = "slow: QuantLib theta sweeps exceed the 60s CI budget; covered by mise run rust-test --slow"]
     theta_is_finite_1d_quantlib_goldens => quantlib, 0;
     #[ignore = "slow: QuantLib theta sweeps exceed the 60s CI budget; covered by mise run rust-test --slow"]
@@ -403,88 +406,233 @@ theta_tests! {
     theta_is_finite_6m_registry_examples => registry, 2;
 }
 
-/// Cashflow dates per registry example the notional band checks.
-const BAND_DATES_PER_CASE: usize = 3;
-
-/// `(fixture, roll start)` pairs known to break the notional band, with the
-/// reason. A new breach, or a listed pair that stops breaching, fails the test.
-const KNOWN_BAND_BREACHES: &[(&str, &str, &str)] = &[];
-
-/// One-day theta across each of a registry example's next cashflow dates
-/// stays below half its largest principal flow.
-///
-/// Theta is `PV(t1) - PV(t0) + period cash`. A flow that leaves PV inside
-/// the day but is dropped from period cash (or counted without having been
-/// in PV) moves theta by its full size; for a principal flow that is far
-/// above any one-day roll. The band catches that class of mismatch without
-/// hand-deriving each instrument. Coupon-sized mismatches are below it by
-/// design. A day whose rolled valuation fails is left to the finite-theta
-/// tests above.
+/// First three payment dates (or all if fewer) from the contractual
+/// schedules in the catalogue. Dollar rolls use SIFMA class A. The listed
+/// limits are cash units, comfortably below a missed principal exchange for
+/// these cases. This is a discontinuity check, separate from the numerical
+/// theta references. Missing lifecycle data must raise the stated error on
+/// the exact date. A missing or changed schedule cannot reduce coverage.
 #[test]
 fn one_day_theta_across_cashflow_dates_is_never_notional_sized() {
-    use finstack_quant_core::dates::Date;
+    use finstack_quant_core::dates::parse_iso_date;
+    use std::collections::BTreeSet;
+    // Physical deliveries do not have a standalone schedule. The levered
+    // office example supplies DCF terms but no acquisition price.
+    const SCHEDULE_ERRORS: &[(&str, &str)] = &[
+        ("agency_tba", "has no standalone cashflow schedule"),
+        (
+            "bond_future",
+            "BondFuture physical delivery cannot be represented as a standalone cashflow schedule",
+        ),
+        ("levered_real_estate_equity", "purchase_price is required"),
+    ];
+    const MISSING_RESET: &str = "requires fixings for index 'USD-SOFR-3M' on 2023-12-28";
+    type Payment = (&'static str, Result<f64, &'static str>);
+    const PAYMENTS: &[(&str, &[Payment])] = &[
+        (
+            "agency_cmo",
+            &[
+                ("2024-02-26", Ok(100_000.0)),
+                ("2024-03-25", Ok(100_000.0)),
+                ("2024-04-25", Ok(100_000.0)),
+            ],
+        ),
+        (
+            "agency_mbs_passthrough",
+            &[
+                ("2024-01-25", Ok(4_000.0)),
+                ("2024-02-26", Ok(4_000.0)),
+                ("2024-03-25", Ok(4_000.0)),
+            ],
+        ),
+        (
+            "asset_backed_facility",
+            &[
+                ("2024-04-15", Ok(1_000_000.0)),
+                ("2024-07-15", Ok(1_000_000.0)),
+                ("2024-10-15", Ok(1_000_000.0)),
+            ],
+        ),
+        (
+            "bond",
+            &[
+                ("2024-01-15", Ok(100_000.0)),
+                ("2024-07-15", Ok(100_000.0)),
+                ("2025-01-15", Ok(100_000.0)),
+            ],
+        ),
+        (
+            "commodity_forward",
+            &[(
+                "2025-03-18",
+                Err("requires an observed settlement price or spot_id"),
+            )],
+        ),
+        (
+            "convertible_bond",
+            &[("2025-07-01", Ok(100.0)), ("2026-01-01", Ok(100.0))],
+        ),
+        (
+            "deposit",
+            &[("2024-01-03", Ok(10_000.0)), ("2024-07-01", Ok(10_000.0))],
+        ),
+        (
+            "dollar_roll",
+            &[
+                ("2026-03-12", Ok(1_000_000.0)),
+                ("2026-04-13", Ok(1_000_000.0)),
+            ],
+        ),
+        ("fx_forward", &[("2025-06-15", Ok(100_000.0))]),
+        ("fx_spot", &[("2024-01-02", Ok(100_000.0))]),
+        (
+            "fx_swap",
+            &[("2024-01-05", Ok(100_000.0)), ("2024-07-05", Ok(100_000.0))],
+        ),
+        (
+            "inflation_linked_bond",
+            &[
+                ("2024-07-15", Ok(100_000.0)),
+                ("2025-01-15", Ok(100_000.0)),
+                ("2025-07-15", Ok(100_000.0)),
+            ],
+        ),
+        (
+            "repo",
+            &[
+                ("2024-01-02", Ok(1_000_000.0)),
+                ("2024-01-09", Ok(1_000_000.0)),
+            ],
+        ),
+        (
+            "revolving_credit",
+            &[
+                ("2024-01-01", Err(MISSING_RESET)),
+                ("2024-03-01", Err(MISSING_RESET)),
+                (
+                    "2024-04-01",
+                    Err("draw/repay event dated 2024-03-01 is on or before the simulation anchor"),
+                ),
+            ],
+        ),
+        (
+            "structured_credit",
+            &[
+                ("2024-04-01", Ok(1_000_000.0)),
+                ("2024-07-01", Ok(1_000_000.0)),
+                ("2024-10-01", Ok(1_000_000.0)),
+            ],
+        ),
+        (
+            "structured_credit_tranche",
+            &[
+                ("2024-04-01", Ok(1_000_000.0)),
+                ("2024-07-01", Ok(1_000_000.0)),
+                ("2024-10-01", Ok(1_000_000.0)),
+            ],
+        ),
+        (
+            "term_loan",
+            &[
+                ("2024-01-01", Ok(1_000_000.0)),
+                ("2024-04-01", Ok(1_000_000.0)),
+                ("2024-07-01", Ok(1_000_000.0)),
+            ],
+        ),
+        (
+            "xccy_swap",
+            &[
+                ("2024-01-03", Ok(1_000_000.0)),
+                (
+                    "2024-04-03",
+                    Err("requires fixings for index 'USD-SOFR-3M' on 2024-01-03"),
+                ),
+                (
+                    "2024-07-03",
+                    Err("requires fixings for index 'USD-SOFR-3M' on 2024-04-03"),
+                ),
+            ],
+        ),
+    ];
 
+    let cases = registry_cases();
     let theta = ["theta".to_string()];
-    let overrides = json!({"theta_period": {"count": 1, "unit": "days"}});
-    let format = time::macros::format_description!("[year]-[month]-[day]");
-    let mut checked = 0_usize;
-    let mut violations = Vec::new();
-    for case in registry_cases() {
-        let Ok(parsed) = parse_boxed_instrument_from_json(&case.instrument, None, None) else {
-            continue;
-        };
-        let as_of = Date::parse(&case.as_of, format).expect("case as_of");
-        let Ok(schedule) = parsed
+    let mut failures = Vec::new();
+    let mut covered = BTreeSet::new();
+    for case in &cases {
+        let name = case.name.strip_prefix("registry/").expect("registry case");
+        let parsed = parse_boxed_instrument_from_json(&case.instrument, None, None)
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        let as_of = parse_iso_date(&case.as_of).expect("case as_of");
+        let schedule = parsed
             .as_instrument()
-            .cashflow_schedule(&case.market, as_of)
-        else {
-            continue;
-        };
-        let flows = schedule.get_flows();
-        let notional = flows
-            .iter()
-            .filter(|flow| flow.get_kind().is_principal_like())
-            .map(|flow| flow.get_amount().amount().abs())
-            .fold(0.0_f64, f64::max);
-        if notional == 0.0 {
+            .cashflow_schedule(&case.market, as_of);
+        if let Some(&(_, reason)) = SCHEDULE_ERRORS.iter().find(|(kind, _)| *kind == name) {
+            assert!(covered.insert(name), "duplicate case: {name}");
+            let error = schedule.expect_err("expected schedule validation to fail");
+            assert!(
+                matches!(&error, finstack_quant_core::Error::Validation(message) if message.contains(reason)),
+                "{name}: expected {reason}, got {error}",
+            );
             continue;
         }
-        let mut dates: Vec<Date> = flows
+        let schedule = match schedule {
+            Ok(schedule) => schedule,
+            Err(error) => {
+                failures.push(format!("{name} schedule failed: {error}"));
+                continue;
+            }
+        };
+        let flows = schedule.get_flows();
+        let principal = flows.iter().any(|flow| flow.get_kind().is_principal_like());
+        let Some((_, payments)) = PAYMENTS.iter().find(|(kind, _)| *kind == name) else {
+            if principal {
+                failures.push(format!(
+                    "{name}: principal schedule missing from payment cases"
+                ));
+            }
+            continue;
+        };
+        assert!(covered.insert(name), "duplicate case: {name}");
+        assert!(principal, "{name}: missing contractual principal");
+        let dates: BTreeSet<_> = flows
             .iter()
             .map(|flow| flow.get_date())
-            .filter(|date| *date > as_of)
+            .filter(|d| *d > as_of)
             .collect();
-        dates.sort();
-        dates.dedup();
-        for date in dates.into_iter().take(BAND_DATES_PER_CASE) {
-            let start = date.previous_day().expect("previous day");
-            let start = start.format(format).expect("format date");
-            let Ok(Some(value)) = price_at(&case, &start, &theta, overrides.as_object()) else {
-                continue;
-            };
-            checked += 1;
-            let known = KNOWN_BAND_BREACHES
-                .iter()
-                .any(|(name, from, _)| *name == case.name && *from == start);
-            let breach = value.abs() >= 0.5 * notional;
-            if breach != known {
-                violations.push(format!(
-                    "{} from {start}: 1D theta {value} against notional {notional}{}",
-                    case.name,
-                    if known {
-                        " (listed breach no longer breaches)"
-                    } else {
-                        ""
-                    }
-                ));
+        let expected: Vec<_> = payments
+            .iter()
+            .map(|(d, _)| parse_iso_date(d).expect("payment date"))
+            .collect();
+        assert_eq!(
+            dates.into_iter().take(3).collect::<Vec<_>>(),
+            expected,
+            "{name} payment dates"
+        );
+        let one_day = json!({"theta_period": {"count": 1, "unit": "days"}});
+        for &(date, outcome) in *payments {
+            let start = parse_iso_date(date)
+                .expect("payment date")
+                .previous_day()
+                .expect("day before payment");
+            let actual = price_at(case, &start.to_string(), &theta, one_day.as_object());
+            match (actual, outcome) {
+                (Ok(Some(value)), Ok(limit)) if value.abs() < limit => {}
+                (Err(error), Err(reason)) if error.contains(reason) => {}
+                (actual, expected) => failures.push(format!(
+                    "{name} from {start}: {actual:?}, expected {expected:?}"
+                )),
             }
         }
     }
-    assert!(checked >= 30, "only {checked} one-day rolls priced");
-    assert!(
-        violations.is_empty(),
-        "{} notional-sized one-day thetas:\n{}",
-        violations.len(),
-        violations.join("\n")
+    assert_eq!(
+        covered,
+        PAYMENTS
+            .iter()
+            .map(|(name, _)| *name)
+            .chain(SCHEDULE_ERRORS.iter().map(|(name, _)| *name))
+            .collect::<BTreeSet<_>>(),
+        "registry payment and schedule validation cases"
     );
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

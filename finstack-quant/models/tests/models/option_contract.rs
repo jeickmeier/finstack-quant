@@ -18,8 +18,8 @@ fn positive_normal_time_value_survives_level_and_tail_changes() {
         (0.0, 4.0, 7.145_258_432_405_535e-6, 1.0),
         (0.0, 4.01, 6.835_149_135_881_824e-6, 1.0),
         (100.0, 108.0, 7.550_262_411_946_499e-17, 1.0),
-        (0.0, 0.0, 1.0, std::f64::consts::TAU.sqrt()),
-        (1e16, 1e16, 1.0, std::f64::consts::TAU.sqrt()),
+        (0.0, 0.0, 1.0, 2.506_628_274_631_000_2_f64),
+        (1e16, 1e16, 1.0, 2.506_628_274_631_000_2_f64),
     ] {
         let model = OptionModel::Bachelier {
             forward,
@@ -169,7 +169,7 @@ fn atm_conversion_preserves_the_smallest_premium_component() {
     assert!(convert(20.0, Law::Lognormal, shifted(-1e-20), 1.0).is_err());
     let tiny = convert(1e-300, Law::Normal, Law::Lognormal, 1e-200).unwrap();
     assert!((tiny / 1e-300 - 1.0).abs() < 1e-12);
-    let boundary = std::f64::consts::TAU.sqrt();
+    let boundary = 2.506_628_274_631_000_2_f64;
     assert!(convert(boundary, Law::Normal, Law::Lognormal, 1.0).is_ok());
     assert!(convert(boundary.next_up(), Law::Normal, Law::Lognormal, 1.0).is_err());
 }
@@ -250,9 +250,16 @@ fn both_gaussian_legs_survive_at_the_discounted_price_scale() {
     // 60-digit normal tail expansion at 36 and 40. Only the second
     // probability rounds to zero, yet its scaled leg offsets 90% of the first.
     let expected = 4.177_124_093_437_676e-85;
-    for (side, rate, yield_rate) in [
-        (OptionType::Call, -152.0, 0.0),
-        (OptionType::Put, 0.0, -152.0),
+    // Discounted Black legs tabulated independently at the same scale.
+    for (side, rate, yield_rate, first, second) in [
+        (
+            OptionType::Call,
+            -152.0,
+            0.0,
+            1e200,
+            1.0298198277160991e+266,
+        ),
+        (OptionType::Put, 0.0, -152.0, 1.0298198277160991e+266, 1e200),
     ] {
         let market = OptionMarketParams {
             spot: 1e200,
@@ -263,8 +270,6 @@ fn both_gaussian_legs_survive_at_the_discounted_price_scale() {
             time_to_expiry: 1.0,
             option_type: side,
         };
-        let first = market.spot * (-yield_rate).exp();
-        let second = market.strike * (-rate).exp();
         for premium in [
             bs_price(&market).unwrap(),
             bs_price_many(&market, None, None).unwrap()[0],

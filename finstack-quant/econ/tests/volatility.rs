@@ -1,4 +1,3 @@
-use finstack_quant_core::math::special_functions::norm_cdf;
 use finstack_quant_econ::{
     GarchModel, GarchSpec, VolatilityDistribution, VolatilityMean, VolatilitySpec, garch,
     volatility_forecast,
@@ -61,23 +60,13 @@ fn gjr_boundary_matches_sign_constrained_scipy_fit() {
     assert!((fit.log_likelihood - 89.5011802648649).abs() < 1e-9);
     assert!((fit.next_variance - 5.069066681934672e-5).abs() < 1e-10);
     assert!(fit.std_errors.is_none());
-    assert!(fit.beta < 1e-7 && (fit.alpha + fit.gamma.unwrap()).abs() < 1e-7);
-    let likelihood = |positive: f64| {
-        let mut h = y.iter().map(|v| v * v).sum::<f64>() / y.len() as f64;
-        let mut ll = 0.;
-        for e in y {
-            ll -= 0.5 * ((std::f64::consts::TAU * h).ln() + e * e / h);
-            let slope = if e < 0. {
-                fit.alpha + fit.gamma.unwrap()
-            } else {
-                positive
-            };
-            h = fit.omega + fit.beta * h + slope * e * e;
-        }
-        ll
-    };
-    assert!(likelihood(fit.alpha + 1e-6) <= fit.log_likelihood + 1e-11);
-    assert!(likelihood(fit.alpha - 1e-6) <= fit.log_likelihood + 1e-11);
+    // Sign-specific constrained likelihood (positive slope free, other
+    // slopes zero) from the offline SLSQP worksheet, checked by R simplex.
+    // Estimate precision at this boundary is roughly one part per million.
+    assert!(fit.beta < 1e-7);
+    assert!((fit.alpha - 0.46930362340469195).abs() < 5e-7);
+    assert!((fit.gamma.unwrap() + 0.46930362340469195).abs() < 5e-7);
+    assert!((fit.omega - 2.7694775767280532e-5).abs() < 5e-11);
 }
 
 #[test]
@@ -90,7 +79,47 @@ fn changing_signs_alone_cannot_identify_garch_persistence() {
 fn fitted_models_match_arch_and_scipy_with_matched_initial_variance() {
     let case = reference();
     assert_eq!(case.fits.len(), 4);
-    for expected in case.fits {
+    // Standardized innovations and following variance evaluated offline from
+    // the four independent arch fits, in volatility.json order.
+    let controls = [
+        (
+            [
+                1.0346851596852868,
+                3.7740728185972623,
+                -0.4445293248894054,
+                -1.5723247428824882,
+            ],
+            0.6911640663262257,
+        ),
+        (
+            [
+                1.0509325226388633,
+                3.7714846961637356,
+                -0.4130505498878246,
+                -1.495610309854303,
+            ],
+            0.7522847384401499,
+        ),
+        (
+            [
+                1.0439057495801276,
+                3.8256847590064202,
+                -0.5726936406765206,
+                -1.6693358404162433,
+            ],
+            0.6807571630504577,
+        ),
+        (
+            [
+                1.0634861333957968,
+                3.857417899485628,
+                -0.5518247994267285,
+                -1.5886198340567708,
+            ],
+            0.7617757916308071,
+        ),
+    ];
+    for (expected, (residuals, next)) in case.fits.into_iter().zip(controls) {
         let fit = garch(&case.y, &expected.spec).unwrap();
         let [omega, alpha, beta, gamma, mean, nu] = expected.coefficients;
         compare(fit.omega, omega);
@@ -109,18 +138,21 @@ fn fitted_models_match_arch_and_scipy_with_matched_initial_variance() {
             compare(df, nu);
         }
         assert!((fit.log_likelihood - expected.log_likelihood).abs() < 1e-6);
-        for (i, h) in [0, 1, 2, case.y.len() - 1]
+        for (k, (i, h)) in [0, 1, 2, case.y.len() - 1]
             .into_iter()
             .zip(expected.variance)
+            .enumerate()
         {
             compare(fit.variance[i], h);
-            compare(fit.standardized_residuals[i], (case.y[i] - mean) / h.sqrt());
+            compare(fit.standardized_residuals[i], residuals[k]);
         }
         let se = fit.std_errors.as_ref().unwrap();
         assert_eq!(fit.names.len(), se.len());
         assert!(se.iter().all(|v| v.is_finite() && *v > 0.));
         let one = volatility_forecast(&fit, &forecast(1)).unwrap();
         assert_eq!(one.paths, 0);
+        compare(fit.next_variance, next);
+        compare(one.variance[0], next);
         assert_eq!(one.variance, [fit.next_variance]);
         let many = volatility_forecast(&fit, &forecast(3));
         if fit.gamma.is_some() && fit.nu.is_some() {
@@ -142,27 +174,46 @@ fn simulated_egarch_matches_the_exact_two_step_gaussian_moment() {
         ..GarchSpec::default()
     };
     let fit = garch(&case.y, &spec).unwrap();
-    let gamma = fit.gamma.unwrap();
-    // Split the Gaussian integral at zero and complete the square for
-    // each signed loading. Compute the second raw moment the same way.
-    let offset = fit.omega + fit.beta * fit.next_variance.ln()
-        - fit.alpha * (2. / std::f64::consts::PI).sqrt();
-    let half = |k: f64| (0.5 * k * k).exp() * norm_cdf(k).unwrap();
-    let moment = |k: f64| {
-        (k * offset).exp() * (half(k * (fit.alpha + gamma)) + half(k * (fit.alpha - gamma)))
-    };
-    let expected = moment(1.);
+    // R 4.6.1 optim (Nelder-Mead), zero-mean Gaussian EGARCH, with
+    // mean square backcast. Direct Gaussian integration of the one-shock
+    // conditional variance gives this second-step moment and a five-SE
+    // budget of 0.004123368546752911 for 16,384 paths.
+    let expected = 0.6621960301529893;
+    assert!((fit.next_variance - 0.7149462437397865).abs() < 1e-5);
     let settings = VolatilitySpec {
         simulations: 16_384,
         ..forecast(2)
     };
-    let error = ((moment(2.) - expected * expected) / settings.simulations as f64).sqrt();
     let prediction = volatility_forecast(&fit, &settings).unwrap();
-    assert!((prediction.variance[1] - expected).abs() <= 5. * error);
+    assert!((prediction.variance[1] - expected).abs() <= 0.004123368546752911);
 }
 
 #[test]
+fn forecast_uses_the_last_shock_once() {
+    // Independent R simplex fit on the volatility.json returns, zero mean
+    // and sample mean square backcast. Compare both levels in native units
+    // allowing 1e-5 for optimizing the conditional likelihood independently.
+    let fit = garch(&reference().y, &GarchSpec::default()).unwrap();
+    let result = volatility_forecast(&fit, &forecast(3)).unwrap();
+    assert_eq!(result.variance.len(), 3);
+    assert_eq!(result.volatility.len(), 3);
+    for (i, (variance, volatility)) in [
+        (0.6169274389123508, 0.785447285890244),
+        (0.5619837746832101, 0.7496557707929754),
+        (0.5229999689712117, 0.7231873678177818),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert!((result.variance[i] - variance).abs() < 1e-5);
+        assert!((result.volatility[i] - volatility).abs() < 1e-5);
+    }
+}
+#[test]
 fn hand_forecast_uses_the_last_shock_once() {
+    // A saved state small enough to follow by hand: omega 0.2, alpha 0.1,
+    // beta 0.7, last variance 2 and last residual 3, so the last
+    // standardized residual is 3 / sqrt(2).
     let mut fit = garch(&reference().y, &GarchSpec::default()).unwrap();
     fit.omega = 0.2;
     fit.alpha = 0.1;
@@ -172,11 +223,26 @@ fn hand_forecast_uses_the_last_shock_once() {
     *fit.standardized_residuals.last_mut().unwrap() = 3. / 2f64.sqrt();
     fit.next_variance = 2.5;
     let result = volatility_forecast(&fit, &forecast(3)).unwrap();
-    // 0.2 + 0.1 × 3² + 0.7 × 2 = 2.5. Further steps use E[z²] = 1.
-    for (i, h) in [2.5, 2.2, 1.96].into_iter().enumerate() {
-        assert!((result.variance[i] - h).abs() < 1e-14);
-        assert!((result.volatility[i] - h.sqrt()).abs() < 1e-14);
+    // Step 1 uses the last shock: 0.2 + 0.1 × 3² + 0.7 × 2 = 2.5.
+    // Later steps use E[z²] = 1, so the shock enters once:
+    // 0.2 + 0.8 × 2.5 = 2.2 and 0.2 + 0.8 × 2.2 = 1.96.
+    // Volatilities are their square roots: √2.5, √2.2 and 1.4.
+    for (i, (variance, volatility)) in [
+        (2.5, 1.581_138_830_084_189_8),
+        (2.2, 1.483_239_697_419_132_6),
+        (1.96, 1.4),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert!((result.variance[i] - variance).abs() < 1e-14);
+        assert!((result.volatility[i] - volatility).abs() < 1e-14);
     }
+}
+
+#[test]
+fn forecast_rejects_inconsistent_saved_state() {
+    let mut fit = garch(&reference().y, &GarchSpec::default()).unwrap();
     fit.next_variance = 1.;
     assert!(volatility_forecast(&fit, &forecast(2)).is_err());
 }
@@ -191,9 +257,13 @@ fn zero_mean_model_and_rescaling() {
     let a = garch(&y, &spec).unwrap();
     let b = garch(&y.map(|v| v / 100.), &spec).unwrap();
     assert_eq!(a.mean, 0.);
-    compare(a.omega, 10000. * b.omega);
-    compare(a.persistence, b.persistence);
-    compare(a.next_variance, 10000. * b.next_variance);
+    // R conditional Gaussian likelihood, beta at the zero boundary.
+    compare(a.omega, 0.38873166916658697);
+    compare(a.persistence, 0.5631483029544309);
+    compare(a.next_variance, 0.4394150164324897);
+    assert!((b.omega - 3.8873166916658696e-5).abs() < 1e-8);
+    compare(b.persistence, 0.5631483029544309);
+    assert!((b.next_variance - 4.394150164324897e-5).abs() < 1e-8);
     assert!(volatility_forecast(&a, &forecast(0)).is_err());
     assert!(volatility_forecast(&a, &forecast(usize::MAX)).is_err());
     assert!(garch(&y[..11], &spec).is_err());
@@ -211,24 +281,33 @@ fn extreme_scale_and_constant_mean_rejection() {
         mean: VolatilityMean::Constant,
         ..GarchSpec::default()
     };
-    let base = garch(&y, &spec).unwrap();
-    let shifted: Vec<_> = y.iter().map(|&v| v + 10.0).collect();
-    let fit_shifted = garch(&shifted, &spec).unwrap();
-    compare(fit_shifted.alpha, base.alpha);
-    compare(fit_shifted.beta, base.beta);
-    compare(fit_shifted.mean, base.mean + 10.0);
-
-    let tiny = y.map(|v| v * 1e-100);
-    let fit_tiny = garch(&tiny, &spec).unwrap();
-    compare(fit_tiny.alpha, base.alpha);
-    compare(fit_tiny.beta, base.beta);
-    compare(fit_tiny.next_variance * 1e200, base.next_variance);
-
-    let huge = y.map(|v| v * 1e100);
-    let fit_huge = garch(&huge, &spec).unwrap();
-    compare(fit_huge.alpha, base.alpha);
-    compare(fit_huge.beta, base.beta);
-    compare(fit_huge.next_variance * 1e-200, base.next_variance);
+    // Constant-mean Gaussian maximum likelihood, R optim (Nelder-Mead),
+    // backcast at the sample population variance. Native variances carry
+    // the same 1e-4 absolute budget in base response units.
+    for (unit, shift, mean, variance, tol) in [
+        (1., 0., 0.12595030002966917, 0.4357201814684386, 1e-4),
+        (1., 10., 10.12595030002967, 0.4357201814684386, 1e-4),
+        (
+            1e-100,
+            0.,
+            1.2595030002966916e-101,
+            4.357201814684386e-201,
+            1e-204,
+        ),
+        (
+            1e100,
+            0.,
+            1.2595030002966918e99,
+            4.357201814684386e199,
+            1e196,
+        ),
+    ] {
+        let fit = garch(&y.map(|v| v * unit + shift), &spec).unwrap();
+        compare(fit.alpha, 0.7227155084437791);
+        compare(fit.beta, 0.);
+        assert!((fit.mean - mean).abs() < 1e-4 * unit);
+        assert!((fit.next_variance - variance).abs() < tol);
+    }
 
     assert!(garch(&[5.0; 12], &spec).is_err());
 }

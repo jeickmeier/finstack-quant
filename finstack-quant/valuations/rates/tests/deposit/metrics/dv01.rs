@@ -50,8 +50,16 @@ fn test_dv01_scales_with_notional() {
     let dv01_1m = compute_metric(&dep_1m, &ctx, base, MetricId::Dv01);
     let dv01_2m = compute_metric(&dep_2m, &ctx, base, MetricId::Dv01);
 
-    // Validate - should scale linearly
-    assert!((dv01_2m / dv01_1m - 2.0).abs() < 0.01);
+    // Hagan-West discount at 181 ACT/365F days, zero coupon.
+    // Independent central one-bp references in USD per bp.
+    assert!(
+        (dv01_1m - (-49.096_634_073_789_424)).abs() < 1e-6,
+        "{dv01_1m}"
+    );
+    assert!(
+        (dv01_2m - (-98.193_268_147_578_85)).abs() < 1e-6,
+        "{dv01_2m}"
+    );
 }
 
 #[test]

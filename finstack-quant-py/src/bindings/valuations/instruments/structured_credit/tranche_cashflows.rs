@@ -12,8 +12,7 @@ use finstack_quant_valuations::instruments::fixed_income::structured_credit::Tra
 #[pyclass(
     module = "finstack_quant.valuations.instruments",
     name = "TrancheCashflows",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyTrancheCashflows {

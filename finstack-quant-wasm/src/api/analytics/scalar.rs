@@ -14,7 +14,7 @@ use wasm_bindgen::prelude::*;
 /// ```typescript
 /// import init, { analytics } from "finstack-quant-wasm";
 /// await init();
-/// console.log(analytics.sharpe([0.02, 0, -0.01], 0, 12));
+/// if (!(Math.abs(analytics.sharpe([0.02, 0, -0.01], 0, 12) - (0.7559289460184544)) < 1e-12)) throw new Error("unexpected estimate");
 /// ```
 #[wasm_bindgen]
 pub fn sharpe(
@@ -40,7 +40,7 @@ pub fn sharpe(
 /// ```typescript
 /// import init, { analytics } from "finstack-quant-wasm";
 /// await init();
-/// console.log(analytics.sortino([0.02, 0, -0.01], 0, 12)); // 2
+/// if (!(Math.abs(analytics.sortino([0.02, 0, -0.01], 0, 12) - (2)) < 1e-12)) throw new Error("unexpected estimate"); // 2
 /// ```
 #[wasm_bindgen]
 pub fn sortino(
@@ -64,7 +64,7 @@ pub fn sortino(
 /// ```typescript
 /// import init, { analytics } from "finstack-quant-wasm";
 /// await init();
-/// console.log(analytics.volatility([0.01, -0.01], 12));
+/// if (!(Math.abs(analytics.volatility([0.01, -0.01], 12) - (0.04898979485566356)) < 1e-12)) throw new Error("unexpected estimate");
 /// ```
 #[wasm_bindgen]
 pub fn volatility(
@@ -85,7 +85,7 @@ pub fn volatility(
 /// ```typescript
 /// import init, { analytics } from "finstack-quant-wasm";
 /// await init();
-/// console.log(analytics.maxDrawdown([0.1, -1])); // -1
+/// if (!(Math.abs(analytics.maxDrawdown([0.1, -1]) - (-1)) < 1e-12)) throw new Error("unexpected estimate"); // -1
 /// ```
 #[wasm_bindgen(js_name = maxDrawdown)]
 pub fn max_drawdown(

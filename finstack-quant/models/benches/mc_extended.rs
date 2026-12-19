@@ -10,16 +10,10 @@ mod fixtures;
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::market_data::term_structures::ForwardVarianceCurve;
-use finstack_quant_core::math::fractional::{HurstExponent, fbm_increment_covariance};
-use finstack_quant_core::math::special_functions::norm_cdf;
-use finstack_quant_core::math::stats::OnlineStats;
+use finstack_quant_core::math::fractional::HurstExponent;
+use finstack_quant_core::math::stats::{OnlineStats, mean};
 use finstack_quant_core::math::time_grid::TimeGrid;
 use finstack_quant_core::money::Money;
-use finstack_quant_core::types::BarrierType;
-use finstack_quant_models::closed_form::{
-    AsianPriceParams, AsianProjection, BarrierParams, BsGreeks, asian_option_price, barrier_price,
-    bs_greeks, bs_price, fixed_strike_lookback_call, heston_price,
-};
 use finstack_quant_models::monte_carlo::discretization::cheyette_rough::CheyetteRoughEuler;
 use finstack_quant_models::monte_carlo::discretization::credit_line::CreditLineDiscretization;
 use finstack_quant_models::monte_carlo::discretization::euler::LogEuler;
@@ -31,7 +25,6 @@ use finstack_quant_models::monte_carlo::greeks::finite_diff::{
     FiniteDiffEstimate, FiniteDiffInputs, finite_diff_delta_from_inputs,
     finite_diff_gamma_from_inputs,
 };
-use finstack_quant_models::monte_carlo::payoff::asian::AveragingMethod;
 use finstack_quant_models::monte_carlo::payoff::autocallable::{
     AutocallableParams, AutocallablePayoff, FinalPayoffType,
 };
@@ -68,7 +61,7 @@ use finstack_quant_models::monte_carlo::simulate::{
 use finstack_quant_models::monte_carlo::traits::{
     Discretization, PathState, Payoff, ProcessMetadata, RandomStream, StateKey, StochasticProcess,
 };
-use finstack_quant_models::types::{OptionContractParams, OptionMarketParams, OptionType};
+use finstack_quant_models::types::OptionType;
 use finstack_quant_models::volatility::local_vol::LocalVolSurface;
 use fixtures::{
     DIV, RATE, SEED, SPOT, SS_RHO, STRIKE, VOL, asian_call, barrier_up_out, capture_engine, cir,
@@ -94,11 +87,17 @@ fn check_estimate(estimate: &MoneyEstimate, estimators: usize, physical: usize) 
     assert!(std_dev.is_finite() && std_dev >= 0.0);
 }
 
-fn check_against_reference(estimate: &MoneyEstimate, expected: f64, absolute_bias: f64) {
-    let tolerance = 6.0 * estimate.stderr.expect("standard error") + absolute_bias;
+// Fixed sampling limits from analytic moments or independent NumPy
+// batches. The estimator's reported uncertainty has its own ceiling.
+fn check_against_reference(estimate: &MoneyEstimate, expected: f64, tolerance: f64, max_se: f64) {
+    let se = estimate.stderr.expect("standard error");
+    assert!(
+        se > 0.0 && se <= max_se,
+        "reported standard error {se}, ceiling {max_se}"
+    );
     assert!(
         (estimate.mean.amount() - expected).abs() <= tolerance,
-        "MC mean {} differs from reference {expected} by more than {tolerance}",
+        "{} vs {expected}",
         estimate.mean.amount()
     );
 }
@@ -148,48 +147,19 @@ fn check_repeat(first: &MoneyEstimate, second: &MoneyEstimate) {
     assert_eq!(first.num_simulated_paths, second.num_simulated_paths);
 }
 
-fn bs_call_ref() -> f64 {
-    bs_price(&OptionMarketParams {
-        spot: SPOT,
-        strike: STRIKE,
-        rate: RATE,
-        dividend_yield: DIV,
-        volatility: VOL,
-        time_to_expiry: 1.0,
-        option_type: OptionType::Call,
-    })
-    .expect("valid BS call reference")
-}
+// QuantLib 1.43 Black-Scholes, delta per unit spot, gamma per
+// squared spot unit and vega per percentage point of annualized vol.
+const GBM_CALL: f64 = 9.227_005_508_154_061;
+const DELTA: f64 = 0.586_851_146_134_764;
+const VEGA: f64 = 0.379_011_575_100_174_36;
+const GAMMA: f64 = 0.018_950_578_755_008_718;
 
-fn bs_greeks_ref() -> BsGreeks {
-    bs_greeks(
-        &OptionMarketParams {
-            spot: SPOT,
-            strike: STRIKE,
-            rate: RATE,
-            dividend_yield: DIV,
-            volatility: VOL,
-            time_to_expiry: 1.0,
-            option_type: OptionType::Call,
-        },
-        365.0,
-    )
-    .expect("BS greeks")
-    .expect("regular domain")
-}
-
-fn sample_mean_stderr(xs: &[f64]) -> (f64, f64) {
-    let n = xs.len() as f64;
-    let mean = xs.iter().sum::<f64>() / n;
-    let var = xs.iter().map(|&x| (x - mean).powi(2)).sum::<f64>() / (n - 1.0);
-    (mean, (var / n).sqrt())
-}
-
+// Select the short-rate state for production call intrinsic.
 #[derive(Clone)]
 struct ShortRateCallPayoff {
     strike: f64,
     maturity_step: usize,
-    last: f64,
+    last: Option<f64>,
 }
 
 impl ShortRateCallPayoff {
@@ -197,7 +167,7 @@ impl ShortRateCallPayoff {
         Self {
             strike,
             maturity_step,
-            last: 0.0,
+            last: None,
         }
     }
 }
@@ -205,17 +175,26 @@ impl ShortRateCallPayoff {
 impl Payoff for ShortRateCallPayoff {
     fn on_event(&mut self, state: &mut PathState) -> finstack_quant_core::Result<()> {
         if state.step == self.maturity_step {
-            self.last = state.get_key(StateKey::ShortRate).unwrap_or(0.0);
+            let rate = state
+                .get_key(StateKey::ShortRate)
+                .filter(|v| v.is_finite())
+                .ok_or_else(|| {
+                    finstack_quant_core::Error::Validation("short-rate observation required".into())
+                })?;
+            self.last = Some(rate);
         }
         Ok(())
     }
 
     fn value(&self, currency: Currency) -> finstack_quant_core::Result<Money> {
-        Money::new((self.last - self.strike).max(0.0), currency)
+        let observed = self.last.ok_or_else(|| {
+            finstack_quant_core::Error::Validation("missing maturity observation".into())
+        })?;
+        Money::new(OptionType::Call.intrinsic(observed, self.strike), currency)
     }
 
     fn reset(&mut self) {
-        self.last = 0.0;
+        self.last = None;
     }
 
     fn max_event_step(&self) -> Option<usize> {
@@ -262,7 +241,7 @@ fn bench_mc_parallel_scaling(c: &mut Criterion) {
             let other = run(&counterpart);
             check_estimate(&primary, 40_000, 40_000);
             check_repeat(&primary, &other);
-            check_against_reference(&primary, bs_call_ref(), 1e-8);
+            check_against_reference(&primary, GBM_CALL, 0.345, 0.085);
 
             b.iter(|| {
                 black_box(
@@ -293,7 +272,7 @@ fn bench_mc_parallel_scaling(c: &mut Criterion) {
             let disc = qe_heston();
             let payoff = european_call(52);
             let rng = philox();
-            let df = (-0.03_f64).exp();
+            let df = 0.970_445_533_548_508_2;
             let make_engine = |par: bool| {
                 McEngine::new(
                     McEngineConfig::uniform(20_000, 1.0, 52)
@@ -322,19 +301,8 @@ fn bench_mc_parallel_scaling(c: &mut Criterion) {
             let other = run(&counterpart);
             check_estimate(&primary, 20_000, 20_000);
             check_repeat(&primary, &other);
-            let heston_ref = heston_price(
-                &OptionContractParams {
-                    spot: SPOT,
-                    strike: STRIKE,
-                    rate: 0.03,
-                    dividend_yield: 0.0,
-                    time_to_expiry: 1.0,
-                    option_type: OptionType::Call,
-                },
-                &process.params().model,
-            )
-            .expect("Heston Fourier ref");
-            check_against_reference(&primary, heston_ref, 0.05);
+            // QuantLib analytic Heston plus a 5-cent discretization allowance.
+            check_against_reference(&primary, 9.242_521_073_959_066, 0.47, 0.11);
 
             b.iter(|| {
                 black_box(
@@ -388,25 +356,8 @@ fn bench_mc_payoffs(c: &mut Criterion) {
         let second = run();
         check_estimate(&first, 5_000, 5_000);
         check_repeat(&first, &second);
-        let tw_ref = asian_option_price(&AsianPriceParams {
-            strike: STRIKE,
-            option_type: OptionType::Call,
-            averaging: AveragingMethod::Arithmetic,
-            volatility: VOL,
-            payment_time: 1.0,
-            payment_df: df,
-            observed_fixings: vec![],
-            projected_fixings: engine.config().time_grid.times()[1..]
-                .iter()
-                .map(|&time| AsianProjection {
-                    time,
-                    forward: SPOT * ((RATE - DIV) * time).exp(),
-                })
-                .collect(),
-        })
-        .expect("valid arithmetic Asian reference");
-        check_against_reference(&first, tw_ref, 0.15);
-
+        // 480,000 independent NumPy paths, 52 arithmetic fixings.
+        check_against_reference(&first, 5.244_09, 0.54, 0.13);
         b.iter(|| {
             black_box(
                 engine
@@ -452,13 +403,8 @@ fn bench_mc_payoffs(c: &mut Criterion) {
         let second = run();
         check_estimate(&first, 5_000, 5_000);
         check_repeat(&first, &second);
-        let ref_px = barrier_price(
-            &BarrierParams::new(SPOT, STRIKE, 120.0, 1.0, RATE, DIV, VOL),
-            BarrierType::UpAndOut,
-            OptionType::Call,
-        );
-        check_against_reference(&first, ref_px, 0.05);
-
+        // QuantLib analytic continuous up-and-out barrier.
+        check_against_reference(&first, 1.132_492_140_997_184_4, 0.20, 0.06);
         b.iter(|| {
             black_box(
                 engine
@@ -506,9 +452,8 @@ fn bench_mc_payoffs(c: &mut Criterion) {
         let second = run();
         check_estimate(&first, 5_000, 5_000);
         check_repeat(&first, &second);
-        let ref_px = fixed_strike_lookback_call(SPOT, STRIKE, 1.0, RATE, DIV, VOL, SPOT);
-        check_against_reference(&first, ref_px, 0.15);
-
+        // QuantLib analytic continuous fixed-strike lookback.
+        check_against_reference(&first, 17.907_193_020_638_95, 1.02, 0.27);
         b.iter(|| {
             black_box(
                 engine
@@ -532,12 +477,23 @@ fn bench_mc_payoffs(c: &mut Criterion) {
     group.bench_function("autocallable_12q", |b| {
         let grid = TimeGrid::uniform(3.0, 36).expect("3Y grid");
         let obs_dates: Vec<f64> = (1..=12).map(|q| grid.times()[q * 3]).collect();
-        let payment_df_ratios: Vec<f64> = obs_dates
-            .iter()
-            .map(|&t| (-RATE * (t - 3.0)).exp())
-            .collect();
+        // Quarterly payment ratios, 5% continuous discount to year three.
+        let payment_df_ratios = vec![
+            1.147_401_705_972_072_3,
+            1.133_148_453_066_826_3,
+            1.119_072_256_912_780_7,
+            1.105_170_918_075_647_7,
+            1.091_442_264_442_951_8,
+            1.077_884_150_884_631_5,
+            1.064_494_458_917_859_3,
+            1.051_271_096_376_024_1,
+            1.038_211_997_081_825,
+            1.025_315_120_524_428_9,
+            1.012_578_451_540_634_4,
+            1.0,
+        ];
         let payoff = AutocallablePayoff::new(AutocallableParams {
-            observation_dates: obs_dates.clone(),
+            observation_dates: obs_dates,
             autocall_barriers: vec![1.05; 12],
             coupon_barriers: vec![0.80; 12],
             coupons: vec![0.02; 12],
@@ -564,7 +520,7 @@ fn bench_mc_payoffs(c: &mut Criterion) {
         let process = gbm();
         let disc = exact_gbm();
         let rng = philox();
-        let df = (-RATE * 3.0).exp();
+        let df = 0.860_707_976_425_057_8;
         let run = || {
             engine
                 .price(McPricingInputs {
@@ -583,7 +539,9 @@ fn bench_mc_payoffs(c: &mut Criterion) {
         let second = run();
         check_estimate(&first, 5_000, 5_000);
         check_repeat(&first, &second);
-        assert!(first.mean.amount() > 0.0 && first.mean.amount() < 100.0 * (1.0 + 12.0 * 0.02));
+        // 480,000 independent NumPy paths, five sampling errors on 5,000 draws.
+        check_against_reference(&first, 97.803_62, 0.96, 0.24);
+        assert!(first.mean.amount() < 124.0);
         assert!(first.stderr.expect("standard error") > 0.0);
         // Deterministic zero-vol control: S_t = 100 * exp(0.03 * t) crosses 1.05 * 100 = 105
         // at quarter 7 (t = 1.75), paying 2.0 coupons at q = 1..=7 plus 100 redemption at q = 7.
@@ -611,11 +569,8 @@ fn bench_mc_payoffs(c: &mut Criterion) {
             })
             .expect("deterministic autocallable")
             .estimate;
-        let expected_det = 100.0 * (-RATE * obs_dates[6]).exp()
-            + obs_dates[..7]
-                .iter()
-                .map(|&t_q| 100.0 * 0.02 * (-RATE * t_q).exp())
-                .sum::<f64>();
+        // 7th quarterly redemption and seven discounted coupons.
+        let expected_det = 104.943_261_116_161_07;
         assert!(
             (det.mean.amount() - expected_det).abs() < 1e-10
                 && det.stderr.expect("standard error") < 1e-12,
@@ -690,7 +645,9 @@ fn bench_mc_payoffs(c: &mut Criterion) {
         let second = run();
         check_estimate(&first, 5_000, 5_000);
         check_repeat(&first, &second);
-        assert!(first.mean.amount() > 0.0 && first.mean.amount() < 100.0 * 0.25 * df);
+        // 480,000 independent monthly paths, five sampling errors.
+        check_against_reference(&first, 7.828_16, 0.54, 0.13);
+        assert!(first.mean.amount() < 23.780_735_612_517_85);
         assert!(first.stderr.expect("standard error") > 0.0);
         // Deterministic zero-vol control: each monthly return is exp((r-q)/12) - 1, inside
         // [-0.03, 0.05], summing to 12 * (exp(0.03/12) - 1) inside [0.0, 0.25].
@@ -718,7 +675,8 @@ fn bench_mc_payoffs(c: &mut Criterion) {
             })
             .expect("deterministic cliquet")
             .estimate;
-        let expected_det = 100.0 * 12.0 * ((RATE - DIV) / 12.0).exp_m1() * df;
+        // Twelve deterministic monthly local returns at 3% carry.
+        let expected_det = 2.857_258_358_294_770_6;
         assert!(
             (det.mean.amount() - expected_det).abs() < 1e-10
                 && det.stderr.expect("standard error") < 1e-12,
@@ -749,7 +707,7 @@ fn bench_mc_payoffs(c: &mut Criterion) {
     group.bench_function("range_accrual_252", |b| {
         let grid = TimeGrid::uniform(1.0, 252).expect("1Y 252-step grid");
         let obs_dates = grid.times()[1..].to_vec();
-        let payoff = RangeAccrualPayoff::new(obs_dates.clone(), 85.0, 115.0, 0.08, 100.0)
+        let payoff = RangeAccrualPayoff::new(obs_dates, 85.0, 115.0, 0.08, 100.0)
             .expect("valid range accrual");
         let engine = McEngine::new(McEngineConfig {
             num_paths: 2_000,
@@ -784,26 +742,9 @@ fn bench_mc_payoffs(c: &mut Criterion) {
         let second = run();
         check_estimate(&first, 2_000, 2_000);
         check_repeat(&first, &second);
-        assert!(first.mean.amount() > 0.0 && first.mean.amount() < 100.0 * 0.08 * df);
-        assert!(first.stderr.expect("standard error") > 0.0);
-        // Exact closed-form GBM expectation: df * cpn * N / M * sum_i P(85 <= S_{t_i} <= 115).
-        let log_lo = (85.0_f64 / SPOT).ln();
-        let log_hi = (115.0_f64 / SPOT).ln();
-        let drift = RATE - DIV - 0.5 * VOL * VOL;
-        let expected_in_range: f64 = obs_dates
-            .iter()
-            .map(|&t_i| {
-                let sd = VOL * t_i.sqrt();
-                let mu = drift * t_i;
-                let p_hi = norm_cdf((log_hi - mu) / sd).expect("cdf hi");
-                let p_lo = norm_cdf((log_lo - mu) / sd).expect("cdf lo");
-                p_hi - p_lo
-            })
-            .sum::<f64>()
-            / obs_dates.len() as f64;
-        let expected_range_accrual = df * 0.08 * 100.0 * expected_in_range;
-        check_against_reference(&first, expected_range_accrual, 1e-8);
-
+        // Integrated GBM occupancy at all 252 observation dates.
+        assert!(first.mean.amount() < 7.609_835_396_005_712);
+        check_against_reference(&first, 5.651_982_338_489_584, 0.22, 0.06);
         b.iter(|| {
             black_box(
                 engine
@@ -845,8 +786,6 @@ fn bench_mc_processes(c: &mut Criterion) {
         let process = RoughBergomiProcess::new(params);
         let volterra = RiemannLiouvilleVolterra::new(1.0, n_steps, 0.1).expect("valid Volterra");
         let grid = TimeGrid::uniform(1.0, n_steps).expect("valid 64-step grid");
-        let df = discount();
-
         let run_paths = |strike: f64| -> (f64, f64) {
             let mut disc = RoughBergomiEuler::new();
             disc.prepare(&process, &grid);
@@ -865,9 +804,7 @@ fn bench_mc_processes(c: &mut Criterion) {
                     .fill_std_normals(&mut normals)
                     .expect("valid normals");
                 volterra.generate(&normals, &mut fbm_increments);
-                for s in 0..n_steps {
-                    driving[s] = normals[2 * s];
-                }
+                volterra.driving_normals_into(&normals, &mut driving);
                 let fpath = FractionalPath {
                     time_grid: &grid,
                     process: &process,
@@ -889,7 +826,7 @@ fn bench_mc_processes(c: &mut Criterion) {
                     None,
                 )
                 .expect("rough Bergomi path");
-                stats.update(val * df).expect("finite rough Bergomi sample");
+                stats.update(val).expect("finite rough Bergomi sample");
             }
             (
                 stats.get_mean().expect("mean").expect("nonempty"),
@@ -899,13 +836,16 @@ fn bench_mc_processes(c: &mut Criterion) {
 
         let (m1, se1) = run_paths(STRIKE);
         let (m2, se2) = run_paths(STRIKE);
-        assert!(m1.is_finite() && m1 > 0.0 && se1.is_finite() && se1 > 0.0);
+        // Independent NumPy direct Volterra convolution, 100k paths.
+        // Approximately five sampling errors for 500 raw payoffs.
+        assert!((m1 - 8.623_91).abs() < 2.07);
+        assert!(se1 > 0.0 && se1 < 0.60);
         assert_eq!(m1.to_bits(), m2.to_bits());
         assert_eq!(se1.to_bits(), se2.to_bits());
-        let (fwd_disc, fwd_se) = run_paths(0.0);
-        let expected_disc_fwd = SPOT * (-DIV).exp();
-        assert!((fwd_disc - expected_disc_fwd).abs() <= 6.0 * fwd_se + 0.5);
-
+        // Fractional simulation returns the raw terminal payoff.
+        let (fwd, se) = run_paths(0.0);
+        assert!((fwd - 103.045_453_395_351_7).abs() < 4.2);
+        assert!(se > 0.0 && se < 1.2);
         b.iter(|| black_box(run_paths(black_box(STRIKE))));
     });
 
@@ -926,8 +866,6 @@ fn bench_mc_processes(c: &mut Criterion) {
         let process = CheyetteRoughVolProcess::new(params);
         let volterra = RiemannLiouvilleVolterra::new(1.0, n_steps, 0.1).expect("valid Volterra");
         let grid = TimeGrid::uniform(1.0, n_steps).expect("valid 64-step grid");
-        let df = (-0.03_f64).exp();
-
         let run_paths_for = |proc: &CheyetteRoughVolProcess,
                              init_state: &[f64; 2],
                              strike: f64,
@@ -950,9 +888,7 @@ fn bench_mc_processes(c: &mut Criterion) {
                     .fill_std_normals(&mut normals)
                     .expect("valid normals");
                 volterra.generate(&normals, &mut fbm_increments);
-                for s in 0..n_steps {
-                    driving[s] = normals[2 * s];
-                }
+                volterra.driving_normals_into(&normals, &mut driving);
                 let fpath = FractionalPath {
                     time_grid: &grid,
                     process: proc,
@@ -974,9 +910,7 @@ fn bench_mc_processes(c: &mut Criterion) {
                     None,
                 )
                 .expect("Cheyette rough path");
-                stats
-                    .update(val * df)
-                    .expect("finite Cheyette rough sample");
+                stats.update(val).expect("finite Cheyette rough sample");
             }
             (
                 stats.get_mean().expect("mean").expect("nonempty"),
@@ -986,7 +920,9 @@ fn bench_mc_processes(c: &mut Criterion) {
 
         let (m1, se1) = run_paths_for(&process, &[0.0, 0.0], 0.03, n_paths);
         let (m2, se2) = run_paths_for(&process, &[0.0, 0.0], 0.03, n_paths);
-        assert!(m1.is_finite() && m1 > 0.0 && m1 < 0.05 && se1 > 0.0);
+        // Same independent 64-step Volterra grid, Cheyette call units.
+        assert!((m1 - 0.001_829_31).abs() < 0.000_59);
+        assert!(se1 > 0.0 && se1 < 0.000_18);
         assert_eq!(m1.to_bits(), m2.to_bits());
         assert_eq!(se1.to_bits(), se2.to_bits());
 
@@ -1002,18 +938,19 @@ fn bench_mc_processes(c: &mut Criterion) {
             )
             .expect("valid zero-vol CheyetteRoughVolParams"),
         );
-        let (det_phi_disc, det_phi_se) = run_paths_for(&det_process, &[0.0, 0.0], 0.0, 4);
+        let (det_phi, det_phi_se) = run_paths_for(&det_process, &[0.0, 0.0], 0.0, 4);
         assert!(
-            (det_phi_disc / df - 0.03).abs() < 1e-12 && det_phi_se < 1e-15,
+            (det_phi - 0.03).abs() < 1e-12 && det_phi_se < 1e-15,
             "zero-vol Cheyette terminal rate mismatch: {} vs 0.03",
-            det_phi_disc / df
+            det_phi
         );
-        let (det_drift_disc, det_drift_se) = run_paths_for(&det_process, &[0.01, 0.0], 0.0, 4);
-        let expected_drift_rate = 0.03 + 0.01 * (1.0 - 0.03 / n_steps as f64).powi(n_steps as i32);
+        let (det_drift, det_drift_se) = run_paths_for(&det_process, &[0.01, 0.0], 0.0, 4);
+        // Zero-vol forward Euler solution after 64 steps.
+        let expected_drift_rate = 0.039_704_387_079_942_76;
         assert!(
-            (det_drift_disc / df - expected_drift_rate).abs() < 1e-12 && det_drift_se < 1e-15,
+            (det_drift - expected_drift_rate).abs() < 1e-12 && det_drift_se < 1e-15,
             "zero-vol Cheyette Euler drift mismatch: {} vs {expected_drift_rate}",
-            det_drift_disc / df
+            det_drift
         );
 
         b.iter(|| {
@@ -1035,7 +972,7 @@ fn bench_mc_processes(c: &mut Criterion) {
         let payoff = european_call(52);
         let rng = philox();
         let df = discount();
-        let init = [0.0_f64, SPOT.ln()];
+        let init = process.initial_state();
 
         let run = |p: &European| {
             engine
@@ -1056,13 +993,10 @@ fn bench_mc_processes(c: &mut Criterion) {
         check_estimate(&first, 5_000, 5_000);
         check_repeat(&first, &second);
         let fwd_est = run(&European::new(OptionType::Call, 0.0, 1.0, 52));
-        let expected_fwd = process.futures_price(1.0);
-        assert!(
-            (fwd_est.mean.amount() / df - expected_fwd).abs()
-                <= 6.0 * (fwd_est.stderr.expect("standard error") / df),
-            "Schwartz-Smith futures martingale mismatch"
-        );
-
+        // Integrated OU/log-trend covariance, USD discounted at 5%.
+        assert!((process.futures_price(1.0) - 103.926_253_994_177_26).abs() < 1e-10);
+        check_against_reference(&fwd_est, 98.857_710_777_396_26, 1.35, 0.34);
+        check_against_reference(&first, 9.448_973_073_681_277, 0.94, 0.25);
         b.iter(|| {
             black_box(
                 engine
@@ -1089,7 +1023,7 @@ fn bench_mc_processes(c: &mut Criterion) {
         let disc = qe_cir();
         let payoff = European::new(OptionType::Call, 0.04, 1.0, 52);
         let rng = philox();
-        let df = (-0.04_f64).exp();
+        let df = 0.960_789_439_152_323_2;
 
         let run = |p: &European| {
             engine
@@ -1109,13 +1043,11 @@ fn bench_mc_processes(c: &mut Criterion) {
         let second = run(&payoff);
         check_estimate(&first, 5_000, 5_000);
         check_repeat(&first, &second);
-        assert!(first.mean.amount() > 0.0 && first.mean.amount() < 0.04);
+        // Exact noncentral chi-square terminal law, 1 million NumPy samples.
+        check_against_reference(&first, 0.010_919_56, 0.001_48, 0.000_36);
         let mean_v_est = run(&European::new(OptionType::Call, 0.0, 1.0, 52));
-        assert!(
-            (mean_v_est.mean.amount() / df - 0.04).abs()
-                <= 6.0 * (mean_v_est.stderr.expect("standard error") / df)
-        );
-
+        // Discounted CIR expectation at the stationary initial level.
+        check_against_reference(&mean_v_est, 0.038_431_577_566_092_93, 0.002, 0.000_52);
         b.iter(|| {
             black_box(
                 engine
@@ -1169,7 +1101,7 @@ fn bench_mc_processes(c: &mut Criterion) {
         let second = run();
         check_estimate(&first, 2_000, 2_000);
         check_repeat(&first, &second);
-        check_against_reference(&first, bs_call_ref(), 0.05);
+        check_against_reference(&first, GBM_CALL, 1.54, 0.38);
 
         b.iter(|| {
             black_box(
@@ -1209,7 +1141,7 @@ fn bench_mc_processes(c: &mut Criterion) {
         let payoff = European::new(OptionType::Call, 0.50, 1.0, 52);
         let engine = serial_engine(2_000, 52);
         let rng = philox();
-        let df = (-0.03_f64).exp();
+        let df = 0.970_445_533_548_508_2;
 
         let run = || {
             engine
@@ -1229,7 +1161,9 @@ fn bench_mc_processes(c: &mut Criterion) {
         let second = run();
         check_estimate(&first, 2_000, 2_000);
         check_repeat(&first, &second);
-        assert!(first.mean.amount() > 0.0 && first.mean.amount() < 0.50);
+        // 100k independent 260-step utilization/spread paths, full
+        // truncation Euler spread and a fixed five-error envelope.
+        check_against_reference(&first, 0.027_768, 0.005_95, 0.001_5);
 
         b.iter(|| {
             black_box(
@@ -1252,13 +1186,17 @@ fn bench_mc_processes(c: &mut Criterion) {
     group.finish();
 }
 
+// Independent 480,000-path NumPy simulation on 52 equal intervals.
+// At 5,000 estimators the LRM delta/vega standard errors were .0857
+// and .1254. CRN 1% delta and 2% gamma errors were .00804 and .00106.
+// Fixed limits use five errors plus the existing CRN bias allowances.
+// Separate uncertainty ceilings allow 25% variation in the estimated SE.
 fn bench_mc_greeks(c: &mut Criterion) {
     let mut group = c.benchmark_group("mc_greeks");
     group.throughput(Throughput::Elements(5_000));
 
     // 1. lrm_delta_vega
     group.bench_function("lrm_delta_vega", |b| {
-        let bs = bs_greeks_ref();
         let pricer = PathDependentPricer::new(
             PathDependentPricerConfig::new(5_000)
                 .with_seed(SEED)
@@ -1275,9 +1213,11 @@ fn bench_mc_greeks(c: &mut Criterion) {
         };
         let r1 = run();
         let r2 = run();
-        check_against_reference(&r1.price, bs_call_ref(), 1e-8);
-        assert!((r1.delta.mean - bs.get_delta()).abs() <= 6.0 * r1.delta.stderr + 1e-6);
-        assert!((r1.vega.mean - bs.get_vega()).abs() <= 6.0 * r1.vega.stderr + 1e-6);
+        check_against_reference(&r1.price, GBM_CALL, 0.97, 0.24);
+        assert!((r1.delta.mean - DELTA).abs() <= 0.428);
+        assert!((r1.vega.mean - VEGA).abs() <= 0.626);
+        assert!(r1.delta.stderr > 0.0 && r1.delta.stderr <= 0.107);
+        assert!(r1.vega.stderr > 0.0 && r1.vega.stderr <= 0.157);
         assert_eq!(
             r1.price.mean.amount().to_bits(),
             r2.price.mean.amount().to_bits()
@@ -1304,7 +1244,6 @@ fn bench_mc_greeks(c: &mut Criterion) {
 
     // 2. finite_diff_delta_crn
     group.bench_function("finite_diff_delta_crn", |b| {
-        let bs = bs_greeks_ref();
         let engine = serial_engine(5_000, 52);
         let process = gbm();
         let disc = exact_gbm();
@@ -1329,7 +1268,8 @@ fn bench_mc_greeks(c: &mut Criterion) {
             ..
         } = finite_diff_delta_from_inputs(&inputs, SPOT, 0.01).expect("CRN delta repeat");
         assert!(d1.is_finite() && se1.is_finite() && se1 > 0.0);
-        assert!((d1 - bs.get_delta()).abs() <= 6.0 * se1 + 0.002);
+        assert!((d1 - DELTA).abs() <= 0.0422);
+        assert!(se1 <= 0.010_05);
         assert_eq!(d1.to_bits(), d2.to_bits());
         assert_eq!(se1.to_bits(), se2.to_bits());
 
@@ -1343,7 +1283,6 @@ fn bench_mc_greeks(c: &mut Criterion) {
 
     // 3. finite_diff_gamma_crn
     group.bench_function("finite_diff_gamma_crn", |b| {
-        let bs = bs_greeks_ref();
         let engine = serial_engine(5_000, 52);
         let process = gbm();
         let disc = exact_gbm();
@@ -1368,7 +1307,8 @@ fn bench_mc_greeks(c: &mut Criterion) {
             ..
         } = finite_diff_gamma_from_inputs(&inputs, SPOT, 0.02).expect("CRN gamma repeat");
         assert!(g1.is_finite() && se1.is_finite() && se1 > 0.0);
-        assert!((g1 - bs.get_gamma()).abs() <= 6.0 * se1 + 0.005);
+        assert!((g1 - GAMMA).abs() <= 0.0103);
+        assert!(se1 <= 0.001_325);
         assert_eq!(g1.to_bits(), g2.to_bits());
         assert_eq!(se1.to_bits(), se2.to_bits());
 
@@ -1409,9 +1349,8 @@ fn bench_mc_simulate_paths(c: &mut Criterion) {
             .terminal_values(0)
             .expect("terminal values")
             .expect("spot factor");
-        let (mean, stderr) = sample_mean_stderr(&terms);
-        let expected_fwd = SPOT * (RATE - DIV).exp();
-        assert!((mean - expected_fwd).abs() <= 6.0 * stderr);
+        let sample = mean(&terms).expect("terminal mean").expect("GBM draws");
+        assert!((sample - 103.045_453_395_351_7).abs() < 1.47);
         assert!(
             s1.values
                 .iter()
@@ -1452,8 +1391,8 @@ fn bench_mc_simulate_paths(c: &mut Criterion) {
             .terminal_values(1)
             .expect("terminal variances")
             .expect("variance factor");
-        let (mean, stderr) = sample_mean_stderr(&spots);
-        assert!((mean - SPOT * 0.03_f64.exp()).abs() <= 6.0 * stderr + 0.5);
+        let sample = mean(&spots).expect("terminal mean").expect("Heston draws");
+        assert!((sample - 103.045_453_395_351_7).abs() < 2.5);
         assert!(vars.iter().all(|&v| v.is_finite() && v >= 0.0));
         assert!(
             s1.values
@@ -1524,7 +1463,7 @@ fn bench_mc_simulate_paths(c: &mut Criterion) {
         assert_eq!(ds1.num_paths_total, 5_000);
         assert_eq!(ds1.paths.len(), 500);
         assert_eq!(ds1.paths.len(), ds2.paths.len());
-        check_against_reference(est, bs_call_ref(), 1e-8);
+        check_against_reference(est, GBM_CALL, 0.97, 0.24);
         assert_eq!(
             est.mean.amount().to_bits(),
             r2.estimate.mean.amount().to_bits()
@@ -1596,33 +1535,26 @@ fn bench_mc_cholesky_fbm(c: &mut Criterion) {
                 "CholeskyFbm::generate must overwrite dirty buffer bit-for-bit"
             );
 
-            // Exact algebraic covariance check: recover L via basis vectors and verify L L^T == Sigma.
-            let mut l_cols = vec![vec![0.0_f64; n]; n];
-            let mut e_col = vec![0.0_f64; n];
-            for col in 0..n {
-                e_col[col] = 1.0;
-                generator.generate(&e_col, &mut l_cols[col]);
-                e_col[col] = 0.0;
-            }
-            let hurst = HurstExponent::new(h).expect("valid H");
-            for i in 0..n {
-                for j in i..n {
-                    let dot: f64 = (0..=i).map(|k| l_cols[k][i] * l_cols[k][j]).sum();
-                    let expected = fbm_increment_covariance(
-                        times[i],
-                        times[i + 1],
-                        times[j],
-                        times[j + 1],
-                        hurst,
-                    )
-                    .expect("valid fbm covariance");
-                    assert!(
-                        (dot - expected).abs() < 1e-12,
-                        "CholeskyFbm covariance mismatch at ({i}, {j}): {dot} vs {expected}"
-                    );
+            // Offline NumPy Cholesky of fractional Gaussian increments.
+            // Compare the raw response to every basis vector.
+            let data = match n {
+                64 => include_str!("support/fbm64.json"),
+                128 => include_str!("support/fbm128.json"),
+                _ => unreachable!("fBM grid"),
+            };
+            let columns: Vec<Vec<f64>> = serde_json::from_str(data).expect("independent Cholesky");
+            assert_eq!(columns.len(), n);
+            let mut basis = vec![0.0; n];
+            for (col, reference) in columns.iter().enumerate() {
+                basis[col] = 1.0;
+                generator.generate(&basis, &mut out1);
+                basis[col] = 0.0;
+                assert!(out1[..col].iter().all(|&x| x == 0.0));
+                assert_eq!(out1[col..].len(), reference.len());
+                for (observed, target) in out1[col..].iter().zip(reference) {
+                    assert!((observed - target).abs() < 1e-12);
                 }
             }
-
             let mut out = vec![0.0_f64; n];
             b.iter(|| {
                 generator.generate(black_box(&normals), &mut out);

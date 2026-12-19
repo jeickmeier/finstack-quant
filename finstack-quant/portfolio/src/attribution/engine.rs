@@ -265,7 +265,7 @@ pub(super) fn attribute_composite_primitives(
                 )
             })?;
         let instrument: Arc<dyn finstack_quant_valuations::instruments::Instrument> =
-            Arc::from(definition.clone().into_boxed().map_err(Error::Core)?);
+            Arc::from(definition.into_boxed().map_err(Error::Core)?);
         let value_t0 = instrument.value(market_t0, as_of_t0).map_err(Error::Core)?;
         let value_t1 = instrument.value(market_t1, as_of_t1).map_err(Error::Core)?;
         let mut primitive = finstack_quant_attribution::attribute_pnl(
@@ -664,40 +664,31 @@ pub(super) fn attribution_endpoint_error(error: Error, endpoint: &str) -> Error 
 ///
 /// # Examples
 ///
-/// ```no_run
+/// ```rust
+/// # use finstack_quant_core::{currency::Currency, config::FinstackConfig};
+/// # use finstack_quant_core::market_data::{context::MarketContext, scalars::MarketScalar};
+/// # use finstack_quant_valuations::instruments::equity::spot::Equity;
+/// # use finstack_quant_portfolio::{Portfolio, position::{Position,PositionUnit},types::Entity};
+/// # use time::macros::date;
+/// # use std::sync::Arc;
+/// # fn main() -> Result<(),Box<dyn std::error::Error>> {
+/// let as_of = date!(2025-11-20);
+/// let equity = Equity::new("ABC","ABC",Currency::USD).with_spot_id("ABC");
+/// let lot = Position::new("lot","fund","ABC",Arc::new(equity),2.,PositionUnit::Units)?;
+/// let portfolio = Portfolio::builder("desk").as_of(as_of)
+///     .base_currency(Currency::USD).entity(Entity::new("fund"))
+///     .position(lot).build()?;
+/// # let usd = finstack_quant_core::market_data::term_structures::DiscountCurve::flat(
+/// #     "USD", as_of, 0.03, finstack_quant_core::dates::DayCount::Act365F)?;
+/// let market = MarketContext::new().insert(usd)?.insert_price("ABC",MarketScalar::unitless(100.)?);
 /// use finstack_quant_portfolio::attribution::attribute_portfolio_pnl;
 /// use finstack_quant_attribution::AttributionMethod;
-/// use finstack_quant_core::config::FinstackConfig;
-/// use finstack_quant_core::market_data::context::MarketContext;
-/// use finstack_quant_portfolio::Portfolio;
-/// use time::macros::date;
-///
-/// # fn main() -> finstack_quant_portfolio::Result<()> {
-/// let as_of_t0 = date!(2025-11-20);  // Yesterday
-/// let as_of_t1 = date!(2025-11-21);  // Today
-///
-/// # let portfolio: Portfolio = unimplemented!("Provide your portfolio");
-/// # let market_t0: MarketContext = unimplemented!("Provide market at t0");
-/// # let market_t1: MarketContext = unimplemented!("Provide market at t1");
-/// # let config: FinstackConfig = unimplemented!("Provide finstack config");
-/// let attribution = attribute_portfolio_pnl(
-///     &portfolio,
-///     &market_t0,
-///     &market_t1,
-///     as_of_t0,
-///     as_of_t1,
-///     &config,
-///     AttributionMethod::Parallel,
-/// )?;
-///
-/// println!("Portfolio P&L: {}", attribution.total_pnl);
-/// println!("Total Carry: {}", attribution.carry);
-/// println!("FX Translation: {}", attribution.fx_translation_pnl);
-///
-/// // Drill down to specific position
-/// if let Some(pos_attr) = attribution.by_position.get("POS_001") {
-///     println!("Position POS_001 P&L: {}", pos_attr.total_pnl);
-/// }
+/// let close = market.clone().insert_price("ABC",MarketScalar::unitless(105.)?);
+/// let attribution = attribute_portfolio_pnl(&portfolio,&market,&close,as_of,date!(2025-11-21),
+///     &FinstackConfig::default(),AttributionMethod::Parallel)?;
+/// assert_eq!(attribution.total_pnl.amount(),10.);
+/// assert_eq!(attribution.by_position["lot"].market_scalars_pnl.amount(),10.);
+/// assert_eq!(attribution.carry.amount(),0.);
 /// # Ok(())
 /// # }
 /// ```

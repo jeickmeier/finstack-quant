@@ -22,7 +22,7 @@ fn test_npv_matches_garman_kohlhagen() {
     let market = build_market_context(as_of, params);
 
     let pv = call.value(&market, as_of).unwrap();
-    let expected = analytical_fx_price(&call, params, as_of);
+    let expected = ATM_CALL_USD;
     assert!(pv.amount() > 0.0, "ATM call PV should be positive");
     assert_eq!(pv.currency(), QUOTE);
     assert_approx_eq(
@@ -69,7 +69,7 @@ fn test_npv_itm_call_has_higher_value() {
 
     // Act
     let pv = call.value(&market, as_of).unwrap();
-    let intrinsic = (1.20 - strike) * 1_000_000.0;
+    let intrinsic = 100_000.0;
 
     // Assert: PV should exceed intrinsic value due to time value
     assert!(
@@ -124,8 +124,7 @@ fn test_surface_vol_used_in_pricing() {
     let disc_foreign = market.get_discount(FOREIGN_ID).unwrap();
     let df_domestic = disc_domestic.df_between_dates(as_of, expiry).unwrap();
     let df_foreign = disc_foreign.df_between_dates(as_of, expiry).unwrap();
-    let r_d = -df_domestic.ln() / t;
-    let r_f = -df_foreign.ln() / t;
+    let pv = call.value(&market, as_of).expect("surface PV");
     let surface = market.get_surface(VOL_ID).expect("vol surface");
     let sigma =
         finstack_quant_models::volatility::get_surface_vol_clamped(&surface, t, call.strike)
@@ -134,9 +133,29 @@ fn test_surface_vol_used_in_pricing() {
     // Assert
     assert_approx_eq(spot, params.spot, 1e-10, 1e-10, "Spot from FX matrix");
     assert_approx_eq(sigma, params.vol, 1e-10, 1e-10, "Vol from surface");
-    assert_approx_eq(r_d, 0.03, 1e-10, 1e-10, "Domestic rate");
-    assert_approx_eq(r_f, 0.01, 1e-10, 1e-10, "Foreign rate");
-    assert_approx_eq(t, 366.0 / 365.0, 1e-12, 1e-12, "ACT/365F across leap year");
+    // Continuous 3% USD / 1% EUR flat curves and QuantLib ATM premium.
+    assert_approx_eq(
+        df_domestic,
+        0.970_365_774_179_742_3,
+        1e-10,
+        1e-10,
+        "Domestic DF",
+    );
+    assert_approx_eq(
+        df_foreign,
+        0.990_022_709_467_755_8,
+        1e-10,
+        1e-10,
+        "Foreign DF",
+    );
+    assert_approx_eq(
+        t,
+        1.002_739_726_027_397_4,
+        1e-12,
+        1e-12,
+        "ACT/365F across leap year",
+    );
+    assert_approx_eq(pv.amount(), ATM_CALL_USD, 1e-10, 1e-6, "Surface PV");
 }
 
 #[test]
@@ -224,7 +243,7 @@ fn test_npv_expired_call_returns_intrinsic() {
     let pv = call.value(&market, as_of).unwrap();
 
     // Assert: Should equal intrinsic value
-    let intrinsic = (spot - strike) * 1_000_000.0;
+    let intrinsic = 100_000.0;
     assert_approx_eq(pv.amount(), intrinsic, 1e-6, 1e-6, "Expired call intrinsic");
 }
 
@@ -249,7 +268,7 @@ fn test_npv_expired_put_returns_intrinsic() {
     let pv = put.value(&market, as_of).unwrap();
 
     // Assert: Should equal intrinsic value
-    let intrinsic = (strike - spot) * 1_000_000.0;
+    let intrinsic = 100_000.0;
     assert_approx_eq(pv.amount(), intrinsic, 1e-6, 1e-6, "Expired put intrinsic");
 }
 

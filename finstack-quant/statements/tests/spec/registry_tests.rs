@@ -160,15 +160,17 @@ fn bundled_returns_use_average_balances_and_explicit_operating_inputs() {
         assert_eq!(cell.status, CellStatus::Unavailable, "{metric}");
     }
     // Q2: net income 10, EBIT 40, operating tax 8.
-    close("fin.roe", 2, 10.0 / 200.0);
-    close("fin.roa", 2, 10.0 / 1000.0);
-    close("fin.roce", 2, 40.0 / 900.0);
-    close("fin.roic", 2, 32.0 / 320.0);
-    // Q3: an operating tax credit of 4 raises the ROIC numerator to 44.
-    close("fin.roic", 3, 44.0 / 360.0);
-    // Q4: revenue of 50 is a loss of 40 after interest and tax; it stays signed.
-    close("fin.roe", 4, -40.0 / 600.0);
-    close("fin.roa", 4, -40.0 / 1400.0);
+    // Simple period returns on average balances (equity 200, assets 1000,
+    // employed 900, invested 320). Absolute tolerance covers binary rounding.
+    close("fin.roe", 2, 0.05);
+    close("fin.roa", 2, 0.01);
+    close("fin.roce", 2, 0.04444444444444444);
+    close("fin.roic", 2, 0.1);
+    // Q3 operating tax credit of 4 gives 44 on 360 invested.
+    close("fin.roic", 3, 0.12222222222222222);
+    // Q4 loss of 40 on 600 equity and 1400 assets.
+    close("fin.roe", 4, -0.06666666666666667);
+    close("fin.roa", 4, -0.02857142857142857);
     // Q4 average invested capital is (380 - 400) / 2 = -10: no return.
     let roic = results.get_cell("fin.roic", &q(4)).expect("cell");
     assert_eq!(roic.status, CellStatus::Unavailable);
@@ -208,9 +210,9 @@ fn bundled_returns_roll_up_on_the_coarser_period_balances() {
     // H2: net income 20 over the average of the H1 close (300) and the H2
     // close (700), not an average of the quarterly returns.
     let roe = halves.get("fin.roe", &h("2025H2")).expect("value");
-    assert!((roe - 20.0 / 500.0).abs() < 1e-12, "{roe}");
+    assert!((roe - 0.04).abs() < 1e-12, "{roe}");
     let roce = halves.get("fin.roce", &h("2025H2")).expect("value");
-    assert!((roce - 80.0 / 1200.0).abs() < 1e-12, "{roce}");
+    assert!((roce - 0.06666666666666667).abs() < 1e-12, "{roce}");
 }
 
 /// The returns read the shared reported-cost earnings, so D&A inside `cogs`
@@ -792,10 +794,7 @@ fn test_complete_pl_model_with_select_registry_metrics() {
     assert_eq!(results.get("operating_income", &q2).unwrap(), 220_000.0);
     assert_eq!(results.get("ebitda", &q2).unwrap(), 280_000.0);
     assert!((results.get("fin.gross_margin", &q2).unwrap() - 0.4).abs() < 0.0001);
-    assert!(
-        (results.get("fin.operating_margin", &q2).unwrap() - 220_000.0 / 1_100_000.0).abs()
-            < 0.0001
-    );
+    assert!((results.get("fin.operating_margin", &q2).unwrap() - 0.2).abs() < 0.0001);
 }
 
 #[test]
@@ -1453,17 +1452,17 @@ fn bundled_leverage_and_coverage_use_complete_windows_and_positive_denominators(
     // Balance ratios use each period's own close.
     close(
         results.get("fin.debt_to_equity", &q(2)),
-        400.0 / 300.0,
+        1.3333333333333333,
         "D/E",
     );
     close(
         results.get("fin.debt_to_assets", &q(4)),
-        400.0 / 1500.0,
+        0.26666666666666666,
         "D/A",
     );
     close(
         results.get("fin.equity_multiplier", &q(4)),
-        1500.0 / 700.0,
+        2.142857142857143,
         "multiplier",
     );
     // The trailing window is complete only in the fourth quarter:
@@ -1477,21 +1476,9 @@ fn bundled_leverage_and_coverage_use_complete_windows_and_positive_denominators(
             unavailable(&results, metric, quarter);
         }
     }
-    close(
-        results.get("fin.debt_to_ebitda", &q(4)),
-        400.0 / 160.0,
-        "D/EBITDA",
-    );
-    close(
-        results.get("fin.interest_coverage", &q(4)),
-        160.0 / 40.0,
-        "ICR",
-    );
-    close(
-        results.get("fin.debt_service_coverage", &q(4)),
-        160.0 / 80.0,
-        "DSCR",
-    );
+    close(results.get("fin.debt_to_ebitda", &q(4)), 2.5, "D/EBITDA");
+    close(results.get("fin.interest_coverage", &q(4)), 4.0, "ICR");
+    close(results.get("fin.debt_service_coverage", &q(4)), 2.0, "DSCR");
 
     // A gap inside the window leaves the trailing ratios unavailable.
     let gapped = evaluate([100.0; 4], &|builder| {
@@ -1520,12 +1507,12 @@ fn bundled_leverage_and_coverage_use_complete_windows_and_positive_denominators(
     let losses = evaluate([0.0; 4], &|_| {});
     close(
         losses.get("fin.interest_coverage", &q(4)),
-        -240.0 / 40.0,
+        -6.0,
         "signed ICR",
     );
     close(
         losses.get("fin.debt_service_coverage", &q(4)),
-        -240.0 / 40.0,
+        -6.0,
         "signed DSCR",
     );
     unavailable(&losses, "fin.debt_to_ebitda", 4);
@@ -1548,8 +1535,8 @@ fn bundled_leverage_and_coverage_use_complete_windows_and_positive_denominators(
             .unwrap()
             .definition
             .description
-            .clone()
-            .unwrap_or_default();
+            .as_deref()
+            .expect("built-in credit metric description");
         for claim in [
             "3.0x",
             "1.5x",
@@ -1590,48 +1577,41 @@ fn bundled_credit_metrics_compute_and_roll_up_consistently() {
     close(results.get("fin.net_debt", &q4), 350.0, "net_debt");
     close(
         results.get("fin.net_debt_to_ebitda", &q4),
-        350.0 / 160.0,
+        2.1875,
         "net_debt_to_ebitda",
     );
     close(
         results.get("fin.cash_interest_coverage", &q4),
-        160.0 / 40.0,
+        4.0,
         "cash_interest_coverage",
     );
     close(
         results.get("fin.ebitda_less_capex_coverage", &q4),
-        (160.0 - 20.0) / 40.0,
+        3.5,
         "ebitda_less_capex_coverage",
     );
     close(
         results.get("fin.fixed_charge_coverage", &q4),
-        (160.0 - 20.0 - 16.0) / 40.0,
+        3.1,
         "fixed_charge_coverage",
     );
-    close(
-        results.get("fin.fcf_to_debt", &q4),
-        80.0 / 400.0,
-        "fcf_to_debt",
-    );
-    close(
-        results.get("fin.ffo_to_debt", &q4),
-        100.0 / 400.0,
-        "ffo_to_debt",
-    );
+    close(results.get("fin.fcf_to_debt", &q4), 0.2, "fcf_to_debt");
+    close(results.get("fin.ffo_to_debt", &q4), 0.25, "ffo_to_debt");
     close(
         results.get("fin.fcf_conversion", &q4),
-        80.0 / 160.0,
+        0.5,
         "fcf_conversion",
     );
-    let expected_dso = (40.0 / 400.0) * 365.0;
-    let expected_dio = (20.0 / 160.0) * 365.0;
-    let expected_dpo = (16.0 / 160.0) * 365.0;
+    // 365-day year, receivables of 40 on sales of 400 and inventory/payables of 20/16 on cost of 160.
+    let expected_dso = 36.5;
+    let expected_dio = 45.625;
+    let expected_dpo = 36.5;
     close(results.get("fin.dso", &q4), expected_dso, "dso");
     close(results.get("fin.dio", &q4), expected_dio, "dio");
     close(results.get("fin.dpo", &q4), expected_dpo, "dpo");
     close(
         results.get("fin.cash_conversion_cycle", &q4),
-        expected_dso + expected_dio - expected_dpo,
+        45.625,
         "cash_conversion_cycle",
     );
 
@@ -1649,17 +1629,17 @@ fn bundled_credit_metrics_compute_and_roll_up_consistently() {
     close(annual.get("fin.net_debt", &fy25), 350.0, "annual net_debt");
     close(
         annual.get("fin.net_debt_to_ebitda", &fy25),
-        350.0 / 160.0,
+        2.1875,
         "annual net_debt_to_ebitda",
     );
     close(
         annual.get("fin.fixed_charge_coverage", &fy25),
-        (160.0 - 20.0 - 16.0) / 40.0,
+        3.1,
         "annual fixed_charge_coverage",
     );
     close(
         annual.get("fin.cash_conversion_cycle", &fy25),
-        expected_dso + expected_dio - expected_dpo,
+        45.625,
         "annual ccc",
     );
 }

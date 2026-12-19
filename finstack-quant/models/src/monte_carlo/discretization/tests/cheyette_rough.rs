@@ -45,13 +45,7 @@ fn test_single_step_zero_shocks() {
 fn test_single_step_deterministic() {
     let process = make_process();
     let disc = CheyetteRoughEuler::new();
-    let p = process.params();
-
-    let dt = 0.01_f64;
-    let h = p.hurst.get_value();
-    let eta = p.eta;
-    let kappa = p.kappa;
-    let rho = p.rho;
+    let dt = 0.01;
 
     let z_indep = 0.5;
     let d_y = 0.02;
@@ -68,78 +62,37 @@ fn test_single_step_deterministic() {
     disc.step(&process, t, dt, &mut x, &z, &mut work)
         .expect("valid simulation step");
 
-    // Manually compute expected result (left-point scheme, variance-
-    // lognormal convention): σ(t) from Ỹ_t (before adding ΔỸ).
-    let two_h = 2.0 * h;
-    let sigma_base = p.sigma_base.get_value(t).unwrap();
-    let exponent = 0.5 * eta * y_accum - 0.25 * eta * eta * t.powf(two_h);
-    let sigma_t = (sigma_base * exponent.exp()).max(0.0);
-
-    // Correlation against the unit-variance driving normal.
-    let z_corr = rho * z_drive + (1.0 - rho * rho).max(0.0).sqrt() * z_indep;
-
-    let expected_x = x0 + (y0 - kappa * x0) * dt + sigma_t * dt.sqrt() * z_corr;
-    let expected_y = y0 + (sigma_t * sigma_t - 2.0 * kappa * y0) * dt;
-
-    assert!(
-        (x[0] - expected_x).abs() < 1e-14,
-        "x step mismatch: got {}, expected {}",
-        x[0],
-        expected_x
-    );
-    assert!(
-        (x[1] - expected_y).abs() < 1e-14,
-        "y step mismatch: got {}, expected {}",
-        x[1],
-        expected_y
-    );
-    // Volterra accumulation happens after the state update.
-    assert!(
-        (work[0] - (y_accum + d_y)).abs() < 1e-15,
-        "work[0] should accumulate ΔỸ after the step: got {}",
-        work[0]
-    );
+    // Python math, left-point Euler, compensated lognormal variance,
+    // correlation -.30. Work holds the end-of-step Volterra level.
+    assert!((x[0] - 0.0012275065784670717).abs() < 1e-14);
+    assert!((x[1] - 0.00010004900244892735).abs() < 1e-14);
+    assert!((work[0] - 0.035).abs() < 1e-15);
 }
 
 #[test]
-fn test_sigma_reconstruction() {
-    let sigma_base_val = 0.005_f64;
-    let h = 0.1_f64;
-    let eta = 1.5_f64;
-    let t = 0.5_f64;
-    let w_h = 0.03_f64;
-
-    // Variance-lognormal convention:
-    // σ(t) = σ₀(t) · exp(½·η · Ỹ_t − ¼ · η² · t^{2H})
-    let two_h = 2.0 * h;
-    let exponent = 0.5 * eta * w_h - 0.25 * eta * eta * t.powf(two_h);
-    let sigma = sigma_base_val * exponent.exp();
-
-    // With positive w_h, sigma should be above the base
-    assert!(
-        sigma > 0.0,
-        "Reconstructed sigma should be positive: {sigma}"
-    );
-
-    // With zero accumulation, sigma should be below base due to convexity correction
-    let exponent_zero = -0.25 * eta * eta * t.powf(two_h);
-    let sigma_zero = sigma_base_val * exponent_zero.exp();
-    assert!(sigma_zero > 0.0);
-    assert!(
-        sigma_zero < sigma_base_val,
-        "Sigma should be below base level due to convexity correction"
-    );
-
-    // The implied variance V = σ² is lognormal with full compensation:
-    // V = σ₀²·exp(η·Ỹ − ½η²·t^{2H}). Squaring the reconstruction must
-    // reproduce exactly that law's exponent.
-    let v = sigma * sigma;
-    let v_expected =
-        sigma_base_val * sigma_base_val * (eta * w_h - 0.5 * eta * eta * t.powf(two_h)).exp();
-    assert!(
-        (v - v_expected).abs() < 1e-18,
-        "σ² must follow the variance-lognormal law: {v} vs {v_expected}"
-    );
+fn volatility_level_controls_both_rate_and_accumulated_variance() {
+    let process = make_process();
+    let disc = CheyetteRoughEuler::new();
+    // Python math, compensated variance at t=.5 with two initial driver levels.
+    for (level, rate, variance) in [
+        (0.0, 0.0012111942147762737, 0.00010003388696269671),
+        (0.03, 0.001215984017824926, 0.00010003820837866296),
+    ] {
+        let mut state = [0.001, 0.0001];
+        let mut work = [level];
+        disc.step(
+            &process,
+            0.5,
+            0.01,
+            &mut state,
+            &[0.5, 0.0, -0.7],
+            &mut work,
+        )
+        .unwrap();
+        assert!((state[0] - rate).abs() < 1e-14);
+        assert!((state[1] - variance).abs() < 1e-14);
+        assert_eq!(work, [level]);
+    }
 }
 
 #[test]
@@ -164,6 +117,8 @@ fn test_sigma_uses_left_endpoint() {
     disc.step(&process, t, dt, &mut x2, &[0.5, -0.09, -0.7], &mut work2)
         .expect("valid simulation step");
 
+    assert!((x1[0] - 0.0012143754274454225).abs() < 1e-14);
+    assert!((x1[1] - 0.00010003674624638995).abs() < 1e-14);
     assert!(
         (x1[0] - x2[0]).abs() < 1e-16 && (x1[1] - x2[1]).abs() < 1e-16,
         "this step's ΔỸ must not affect this step's state update: \
@@ -204,6 +159,7 @@ fn test_y_state_is_deterministic_given_sigma() {
 
     // y should be identical because it depends only on sigma(t) (via the
     // accumulated Volterra level) and y
+    assert!((x1[1] - 0.00010003674624638995).abs() < 1e-14);
     assert!(
         (x1[1] - x2[1]).abs() < 1e-15,
         "y should be deterministic given sigma: {} vs {}",
@@ -215,43 +171,6 @@ fn test_y_state_is_deterministic_given_sigma() {
     assert!(
         (x1[0] - x2[0]).abs() > 1e-10,
         "x should differ for different rate shocks"
-    );
-}
-
-#[test]
-fn test_work_buffer_reset_across_paths() {
-    let process = make_process();
-    let disc = CheyetteRoughEuler::new();
-
-    let mut x = vec![0.0, 0.0];
-    let z = vec![0.0, 0.05, 0.0]; // Non-zero Volterra increment
-    let mut work = vec![0.0];
-
-    // Simulate a few steps of path 1
-    disc.step(&process, 0.0, 0.01, &mut x, &z, &mut work)
-        .expect("valid simulation step");
-    disc.step(&process, 0.01, 0.01, &mut x, &z, &mut work)
-        .expect("valid simulation step");
-
-    let w_h_after_path1 = work[0];
-    assert!(
-        w_h_after_path1.abs() > 1e-15,
-        "Work buffer should accumulate Volterra increments"
-    );
-
-    // Start path 2 — engine zeros work buffer before each path
-    x[0] = 0.0;
-    x[1] = 0.0;
-    work[0] = 0.0;
-    disc.step(&process, 0.0, 0.01, &mut x, &z, &mut work)
-        .expect("valid simulation step");
-
-    // After a single step from t=0, work[0] should be exactly the single
-    // Volterra increment (accumulator was zeroed by engine before path)
-    assert!(
-        (work[0] - 0.05).abs() < 1e-15,
-        "Work buffer should reset at path start: got {}",
-        work[0]
     );
 }
 

@@ -12,8 +12,7 @@ use pyo3::prelude::*;
     module = "finstack_quant.statements",
     frozen,
     eq,
-    hash,
-    skip_from_py_object
+    hash
 )]
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub struct PyForecastMethod {
@@ -46,7 +45,6 @@ crate::bindings::macros::label_enum!(
     name = "ForecastSpec",
     module = "finstack_quant.statements",
     eq,
-    skip_from_py_object,
     frozen
 )]
 #[derive(Clone, PartialEq)]

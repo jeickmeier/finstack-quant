@@ -39,7 +39,7 @@ fn signed_pairs_and_absolute_mean_capture_cancellation() {
     );
     assert!(test.reason.is_none());
     // Two opposite pairs and one identical pair, each with three periods.
-    close(test.mean_correlation, -1.0 / 3.0);
+    close(test.mean_correlation, -0.3333333333333333);
     close(test.mean_absolute_correlation, 1.);
     close(test.cd, -1.);
     close(test.p_value, 0.317310507862914);

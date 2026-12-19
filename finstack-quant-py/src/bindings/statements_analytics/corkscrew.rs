@@ -226,8 +226,7 @@ tabular_methods!(
 #[pyclass(
     name = "CorkscrewExtension",
     module = "finstack_quant.statements_analytics",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 pub struct PyCorkscrewExtension {
     pub(crate) inner: rust_corkscrew::CorkscrewExtension,

@@ -152,7 +152,7 @@ test = [
 ]
 lint = [
     "ty>=0.0.18",
-    "ruff>=0.14.8,<0.16",
+    "ruff>=0.17.8,<0.18",
     "bandit>=1.8.2",
     "pre-commit>=4.0.1",
     "types-python-dateutil>=2.9.0.20251115",
@@ -189,7 +189,7 @@ test = [
 ]
 lint = [
     "ty>=0.0.18",
-    "ruff>=0.14.8,<0.16",
+    "ruff>=0.17.8,<0.18",
     "bandit>=1.8.2",
     "pre-commit>=4.0.1",
     "types-python-dateutil>=2.9.0.20251115",
@@ -211,7 +211,7 @@ notebooks = [
 # (scripts/generate_python_wire_types.py). Pinned exactly: `gen-check` compares
 # the generated stubs byte for byte.
 codegen = [
-    "datamodel-code-generator==0.104.0",
+    "datamodel-code-generator==0.114.0",
 ]
 dev = [
     { include-group = "build" },
@@ -295,6 +295,7 @@ ignore = [
     "E501",    # Line too long - sometimes necessary
     "ANN401",  # allow Any types
     "PLR0913", # Too many arguments - sometimes necessary
+    "PLR0917", # Too many positional arguments - same policy as PLR0913
     "PLR0912", # Too many branches - complexity acceptable for now
     "PLC0415", # pylint complexity        – flags "god" functions
     "PLR2004", #
@@ -321,6 +322,14 @@ ignore = [
 # Golden-fixture generation tooling (committed for provenance/regeneration, not library code).
 # N813: `import QuantLib as ql` is the universal QuantLib idiom.
 "finstack-quant/models/tests/golden/data/*.py" = ["T201", "ANN", "D103", "S101", "ERA001", "E402", "EXE001", "N813", "RUF046", "C408", "PLR0915", "C901"]
+# Offline golden-fixture verification scripts (math worksheets, not library code).
+"scripts/golden/reference/*.py" = [
+    "T201", "ANN", "C901", "PLR0915", "PLR0911", "S101", "PT018",
+    "D102", "D103", "D107", "B905", "B007", "N801", "N802", "N803",
+    "N806", "N813", "E741", "E702", "ERA001", "EXE001", "C408", "C416",
+    "RUF005", "RUF007", "RUF046", "RUF059", "SIM108", "ARG001", "F841",
+    "PERF401", "BLE001", "S112", "PTH", "G004", "TRY401",
+]
 # Calendar lunar-festival table generation tooling (committed for provenance/regeneration, not library code).
 "finstack-quant/core/data/*.py" = ["T201", "ANN", "D103", "S101", "EXE001"]
 ".windsurf/skills/**/scripts/**/*.py" = ["T201"]
@@ -401,7 +410,7 @@ allowed-unresolved-imports = [
 [[tool.ty.overrides]]
 include = ["finstack-quant-py/finstack_quant/__init__.py"]
 [tool.ty.overrides.rules]
-unresolved-attribute = "ignore"
+missing-attribute = "ignore"
 
 [tool.ty.terminal]
 error-on-warning = true

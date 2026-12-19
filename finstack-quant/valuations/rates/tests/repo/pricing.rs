@@ -32,7 +32,7 @@ fn test_interest_calculation_act360() {
     let interest = repo.interest_amount().unwrap();
 
     // 1,000,000 * 0.05 * (90/360) = 12,500
-    let expected = 1_000_000.0 * 0.05 * (90.0 / 360.0);
+    let expected = 12_500.0;
     assert_money_approx_eq(
         interest,
         Money::new(expected, Currency::USD).expect("valid money fixture"),
@@ -63,7 +63,7 @@ fn test_interest_calculation_act365() {
     let interest = repo.interest_amount().unwrap();
 
     // Act/365F: 90/365 * 0.05 * 1,000,000
-    let expected = 1_000_000.0 * 0.05 * (90.0 / 365.0);
+    let expected = 12_328.767_123_287_671;
     assert_money_approx_eq(
         interest,
         Money::new(expected, Currency::USD).expect("valid money fixture"),
@@ -159,9 +159,8 @@ fn test_high_rate_interest() {
 
     let interest = repo.interest_amount().unwrap();
 
-    // Rough check: 25% * 0.25 years * 1M = 62,500
-    assert!(interest.amount() > 60_000.0);
-    assert!(interest.amount() < 65_000.0);
+    // 90 ACT/360 days at 25% simple on USD 1m.
+    assert_eq!(interest.amount(), 62_500.0);
 }
 
 #[test]
@@ -181,7 +180,9 @@ fn test_total_repayment() {
 
     let total = repo.total_repayment().unwrap();
     let interest = repo.interest_amount().unwrap();
-    let expected_total = repo.cash_amount.checked_add(interest).unwrap();
+    // 90 ACT/360 days at 5% simple, on USD 1m.
+    assert_eq!(interest.amount(), 12_500.0);
+    let expected_total = Money::from((1_012_500_i64, Currency::USD));
 
     assert_money_approx_eq(total, expected_total, 0.01);
     assert!(
@@ -210,12 +211,8 @@ fn test_pv_before_start() {
     let pv = repo.value(&context, valuation_date).unwrap();
 
     assert_eq!(pv.currency(), Currency::USD);
-    // PV before start: 5-day pre-start period on $1M 5% repo ≈ $694 carry; < $5k is generous
-    assert!(
-        pv.amount().abs() < 5_000.0,
-        "Repo PV before start: {}",
-        pv.amount()
-    );
+    // Linear ACT/365F discount factors rebased at January 10.
+    assert!((pv.amount() - (-6.857_769_853_243_725)).abs() < 1e-7);
 }
 
 #[test]
@@ -236,8 +233,8 @@ fn test_pv_at_start() {
 
     let pv = repo.value(&context, date(2025, 1, 15)).unwrap();
 
-    // At start, PV should be near zero (slight discrepancy due to discounting)
-    assert!(pv.amount().abs() < 50_000.0);
+    // Linear ACT/365F discounting at January 15, including funding.
+    assert!((pv.amount() - (-6.862_475_981_334_065)).abs() < 1e-7);
 }
 
 #[test]
@@ -260,8 +257,8 @@ fn test_pv_mid_term() {
     let pv = repo.value(&context, mid_date).unwrap();
 
     assert_eq!(pv.currency(), Currency::USD);
-    // Should have some value
-    assert!(pv.amount() != 0.0);
+    // Only repayment remains. Linear ACT/365F discounting at March 1.
+    assert!((pv.amount() - 1_006_207.706_117_939_6).abs() < 1e-7);
 }
 
 #[test]
@@ -282,17 +279,9 @@ fn test_pv_at_maturity() {
 
     let pv = repo.value(&context, date(2025, 4, 15)).unwrap();
 
-    // At maturity, PV represents the net value
-    // Both legs (outflow and inflow) occur, so PV is close to interest
-
-    // The PV should be meaningful (not zero) and have the right currency
+    // The payment has settled on the adjusted maturity date.
     assert_eq!(pv.currency(), Currency::USD);
-    // At maturity, net PV could be small or close to interest depending on discounting
-    // Just verify it's computed and has the right currency and is reasonable
-    assert!(
-        pv.amount().abs() < 100_000.0,
-        "PV at maturity should be reasonable"
-    );
+    assert_eq!(pv.amount(), 0.0);
 }
 
 #[test]
@@ -322,13 +311,9 @@ fn test_pv_with_flat_curve() {
 
     let pv = repo.value(&context, date(2025, 1, 10)).unwrap();
 
-    // With flat curve (zero rates), PV should equal undiscounted interest
-    let interest = repo.interest_amount().unwrap();
-    // Allow for minor discounting effects
-    assert!(
-        (pv.amount() - interest.amount()).abs() < 1000.0,
-        "PV with flat curve should approximate interest amount"
-    );
+    // Zero discounting leaves only the 90-day ACT/360 interest.
+    assert_eq!(pv.amount(), 12_500.0);
+    assert_eq!(repo.interest_amount().unwrap().amount(), 12_500.0);
 }
 
 #[test]
@@ -424,10 +409,8 @@ fn test_overnight_repo_minimal_interest() {
 
     let interest = repo.interest_amount().unwrap();
 
-    // Overnight: ~1/360 years
-    // 1M * 5% * (1/360) ≈ 138.89
-    assert!(interest.amount() > 100.0);
-    assert!(interest.amount() < 200.0);
+    // Overnight ACT/360 at 5% on USD 1m.
+    assert!((interest.amount() - 138.888_888_888_888_89).abs() < 1e-9);
 }
 
 #[test]
@@ -449,7 +432,7 @@ fn test_long_term_repo_interest() {
 
     // With Act/360: 365/360 = 1.0139 year fraction
     // Expected: 1M * 5% * (365/360) = $50,694.44
-    let expected = 1_000_000.0 * 0.05 * (365.0 / 360.0);
+    let expected = 50_694.444_444_444_445;
     assert_money_approx_eq(
         interest,
         Money::new(expected, Currency::USD).expect("valid money fixture"),

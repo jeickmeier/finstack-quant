@@ -73,7 +73,7 @@ fn rolling_windows_cover_exact_slots_and_need_their_minimum_count() {
     close(scalar("rolling_max(x, 3, 2)", 3), 20.0);
     assert_eq!(scalar("rolling_max(x, 4, 3)", 3), None);
     // A full window.
-    close(scalar("rolling_mean(x, 3)", 6), 100.0 / 3.0);
+    close(scalar("rolling_mean(x, 3)", 6), 33.333333333333336);
     close(scalar("rolling_min(x, 3)", 6), 20.0);
     close(scalar("rolling_median(x, 3)", 6), 30.0);
     // Before the model start there are no slots to count.
@@ -93,8 +93,8 @@ fn rolling_windows_cover_exact_slots_and_need_their_minimum_count() {
 #[test]
 fn sample_statistics_use_n_minus_one_and_need_two_observations() {
     // April to June: 20, 50, 30 has sample variance 700 / 3.
-    close(scalar("rolling_var(x, 3)", 6), 700.0 / 3.0);
-    close(scalar("rolling_std(x, 3)", 6), (700.0_f64 / 3.0).sqrt());
+    close(scalar("rolling_var(x, 3)", 6), 233.33333333333334);
+    close(scalar("rolling_std(x, 3)", 6), 15.275252316519467);
     // One observation in the window is not a sample.
     assert_eq!(scalar("rolling_std(x, 2, 1)", 4), None);
     assert_eq!(scalar("std(x)", 1), None);
@@ -107,7 +107,7 @@ fn sample_statistics_use_n_minus_one_and_need_two_observations() {
 fn full_history_statistics_report_the_sample_count_when_there_are_gaps() {
     let result = one("std(x)");
     // Through June: 10, 20, 20, 50, 30 over six slots.
-    let expected = (920.0_f64 / 4.0).sqrt();
+    let expected = 15.165750888103101;
     assert!((result.get("out", &month(6)).unwrap() - expected).abs() < 1e-12);
     let gapped = |index: u8| {
         result
@@ -144,7 +144,7 @@ fn money_statistics_are_exact_and_keep_their_currency() {
     assert_eq!(result.get_money("running", &month(2)), Some(usd("0.30")));
     let spread = result.get_money("spread", &month(6)).expect("money");
     assert_eq!(spread.currency(), Currency::USD);
-    assert!((spread.amount() - (0.07_f64 / 3.0).sqrt()).abs() < 1e-12);
+    assert!((spread.amount() - 0.15275252316519466).abs() < 1e-12);
     assert_eq!(result.get_money("middle", &month(6)), Some(usd("0.20")));
     // Variance has squared units and is rejected for money when the model
     // is built.
@@ -204,7 +204,7 @@ fn ewm_decays_once_per_slot_and_carries_the_estimate_across_a_gap() {
     close(scalar("ewm_mean(x, 0.5)", 3), 15.0);
     // April: the old weight decayed twice, so the new observation weighs
     // 0.5 / (0.25 + 0.5) = 2/3.
-    close(scalar("ewm_mean(x, 0.5)", 4), 15.0 + (2.0 / 3.0) * 5.0);
+    close(scalar("ewm_mean(x, 0.5)", 4), 18.333333333333332);
     // Money keeps its currency.
     let result = one("ewm_mean(cash, 0.5)");
     let estimate = result.get_money("out", &month(2)).expect("money");
@@ -231,5 +231,5 @@ fn corrected_ewm_dispersion_needs_two_observations() {
     // weights 0.5, corrected variance 50.
     close(scalar("ewm_var(x, 0.5, 0)", 2), 25.0);
     close(scalar("ewm_var(x, 0.5)", 2), 50.0);
-    close(scalar("ewm_std(x, 0.5)", 2), 50.0_f64.sqrt());
+    close(scalar("ewm_std(x, 0.5)", 2), 7.0710678118654755);
 }

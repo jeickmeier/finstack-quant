@@ -438,23 +438,34 @@ mod tests {
             )
             .expect("hazard insert");
 
-        let expected_rpv01 = repriced_metric(
+        // 44-digit Decimal integration, QuantLib UnitedStates::FederalReserve dates and
+        // ACT/360 adjusted coupons, including the opening-day rebate.
+        // 1,826 ACT/365 days split the delta between 5Y and 10Y.
+        let rpv01 = repriced_metric(
             &cds,
             &market,
             as_of,
             finstack_quant_valuations_core::metrics::MetricId::RiskyPv01,
         )
         .expect("repriced RiskyPv01 must succeed without recalibration provider");
+        assert!((rpv01 - 4_490.447_768_978_201).abs() < 1e-10, "{rpv01}");
         let sens = cds.simm_sensitivities(&market, as_of).expect("simm");
-        // The delta is split between the two bracketing credit vertices
-        // (S8); the parts sum to the repriced RiskyPv01.
-        assert!(!sens.credit_qualifying_delta.is_empty());
-        assert!(sens.credit_qualifying_delta.len() <= 2);
-        let delta: f64 = sens.credit_qualifying_delta.values().sum();
-        assert!(
-            (delta - expected_rpv01).abs() < 1e-10,
-            "expected repriced RiskyPv01 {expected_rpv01}, got {delta}"
-        );
+        assert_eq!(sens.credit_qualifying_delta.len(), 2);
+        for (tenor, target) in [
+            ("5Y", 4_487.987_249_652_733),
+            ("10Y", 2.460_519_325_467_507_3),
+        ] {
+            let key = (
+                SimmCreditSector::Residual,
+                "CORP".to_owned(),
+                tenor.to_owned(),
+            );
+            let delta = sens
+                .credit_qualifying_delta
+                .get(&key)
+                .expect("qualifying vertex");
+            assert!((delta - target).abs() < 1e-10, "{tenor}: {delta}");
+        }
 
         // S7 (audit F3-4): without curves there is no SIMM credit delta. It
         // used to be a risky-duration proxy behind a log warning; it must fail

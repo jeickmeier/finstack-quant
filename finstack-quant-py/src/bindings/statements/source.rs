@@ -8,12 +8,7 @@ use finstack_quant_statements::source::{MappingDiff, SourceMapping, SourceTable}
 use pyo3::prelude::*;
 
 #[doc = pydoc!("finstack_quant.statements._source", "SourceTable")]
-#[pyclass(
-    name = "SourceTable",
-    module = "finstack_quant.statements",
-    skip_from_py_object,
-    frozen
-)]
+#[pyclass(name = "SourceTable", module = "finstack_quant.statements", frozen)]
 #[derive(Clone)]
 pub struct PySourceTable {
     pub(crate) inner: SourceTable,
@@ -116,12 +111,7 @@ impl PySourceTable {
 }
 
 #[doc = pydoc!("finstack_quant.statements._source", "SourceMapping")]
-#[pyclass(
-    name = "SourceMapping",
-    module = "finstack_quant.statements",
-    skip_from_py_object,
-    frozen
-)]
+#[pyclass(name = "SourceMapping", module = "finstack_quant.statements", frozen)]
 #[derive(Clone)]
 pub struct PySourceMapping {
     pub(crate) inner: SourceMapping,
@@ -170,13 +160,7 @@ impl PySourceMapping {
 }
 
 #[doc = pydoc!("finstack_quant.statements._source", "MappingDiff")]
-#[pyclass(
-    name = "MappingDiff",
-    module = "finstack_quant.statements",
-    eq,
-    skip_from_py_object,
-    frozen
-)]
+#[pyclass(name = "MappingDiff", module = "finstack_quant.statements", eq, frozen)]
 #[derive(Clone, PartialEq)]
 pub struct PyMappingDiff {
     pub(crate) inner: MappingDiff,

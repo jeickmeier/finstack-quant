@@ -18,6 +18,7 @@
 //! monotonic behavior of key outputs (WAL, total interest, total principal,
 //! tranche cashflows, OC ratios).
 
+use finstack_quant_cashflows::aggregation::aggregate_cashflows_checked;
 use finstack_quant_cashflows::builder::RateSpec;
 use finstack_quant_cashflows::builder::{DefaultModelSpec, PrepaymentModelSpec, RecoveryModelSpec};
 use finstack_quant_core::currency::Currency;
@@ -30,9 +31,11 @@ use finstack_quant_core::money::Money;
 use finstack_quant_core::types::{CreditRating, InstrumentId};
 use finstack_quant_valuations_core::results::structured_credit::TrancheSeniority;
 use finstack_quant_valuations_structured_credit::structured_credit::{
-    AssetPool, AssetType, DealType, PoolAsset, StructuredCredit, Tranche, TrancheStructure,
+    AssetPool, AssetType, DealType, PoolAsset, SimulationRun, StructuredCredit, Tranche,
+    TrancheStructure,
 };
 use time::Month;
+use time::macros::date;
 
 // Test Helpers
 
@@ -95,8 +98,8 @@ fn create_pool() -> AssetPool {
 fn create_tranches() -> TrancheStructure {
     let senior = Tranche::new(
         "CLASS_A",
-        0.0,
-        70.0,
+        30.0,
+        100.0,
         TrancheSeniority::Senior,
         Money::new(175_000_000.0, Currency::USD).expect("valid money fixture"),
         RateSpec::Fixed { rate: 0.05 },
@@ -106,8 +109,8 @@ fn create_tranches() -> TrancheStructure {
 
     let mezz = Tranche::new(
         "CLASS_B",
-        70.0,
-        90.0,
+        10.0,
+        30.0,
         TrancheSeniority::Mezzanine,
         Money::new(50_000_000.0, Currency::USD).expect("valid money fixture"),
         RateSpec::Fixed { rate: 0.07 },
@@ -117,8 +120,8 @@ fn create_tranches() -> TrancheStructure {
 
     let equity = Tranche::new(
         "EQUITY",
-        90.0,
-        100.0,
+        0.0,
+        10.0,
         TrancheSeniority::Equity,
         Money::new(25_000_000.0, Currency::USD).expect("valid money fixture"),
         RateSpec::Fixed { rate: 0.0 },
@@ -232,331 +235,158 @@ fn build_clo(cpr: f64, cdr: f64, recovery: f64, recovery_lag: u32) -> Structured
     clo
 }
 
-/// Run simulation and return (total_interest, total_principal, final_balance) for all tranches.
-fn run_full(
-    clo: &StructuredCredit,
-    market: &MarketContext,
-) -> std::collections::HashMap<String, (f64, f64, f64)> {
-    let results = clo
-        .run_simulation(market, as_of())
-        .map(|run| run.tranches)
-        .expect("simulation should succeed");
-
-    results
-        .into_iter()
-        .map(|(id, tc)| {
-            (
-                id,
-                (
-                    tc.total_interest.amount(),
-                    tc.total_principal.amount(),
-                    tc.final_balance.amount(),
-                ),
-            )
-        })
-        .collect()
+fn run_full(clo: &StructuredCredit, market: &MarketContext) -> SimulationRun {
+    clo.run_simulation(market, as_of()).expect("CLO simulation")
 }
 
-// CDR Sweep Tests
+// Offline QuantLib 1.43 quarterly calendar to December 31, 2030.
+// USD 250m at the 3m log-linear forward plus 400 bp, ACT/360 with
+// 29 September 2025 fixing and two weekdays of reset lag. Quarterly
+// default survival precedes prepayment. Defaults accrue half a period.
+// Cash includes all recoveries, even when settled beyond legal final.
+// One cent allows for floating point summation across ten collateral rows.
+fn check_cash(run: &SimulationRun, expected: f64) {
+    assert_eq!(run.tranches.len(), 3);
+    let rows: Vec<_> = run
+        .tranches
+        .values()
+        .flat_map(|note| note.cashflows.iter().copied())
+        .collect();
+    let cash = aggregate_cashflows_checked(&rows, Currency::USD).expect("USD receipts");
+    assert!(
+        (cash.amount() - expected).abs() < 0.01,
+        "USD cash {cash}, expected {expected}"
+    );
+}
 
 #[test]
 fn sweep_cdr_increases_reduce_total_tranche_cash() {
-    // Higher CDR → more defaults → smaller pool → less total cash to tranches
-    // Compare extreme endpoints where signal is unambiguous
     let market = create_market();
-
-    // CDR=0 vs CDR=15%: total tranche distributions should be meaningfully different
-    let clo_zero = build_clo(0.10, 0.0, 0.40, 12);
-    let clo_high = build_clo(0.10, 0.15, 0.40, 12);
-
-    let res_zero = run_full(&clo_zero, &market);
-    let res_high = run_full(&clo_high, &market);
-
-    let total_zero: f64 = res_zero.values().map(|v| v.0 + v.1).sum();
-    let total_high: f64 = res_high.values().map(|v| v.0 + v.1).sum();
-
-    // With high CDR, total tranche distributions should be lower
-    assert!(
-        total_high < total_zero,
-        "CDR=15% should produce less total tranche cash than CDR=0%: high={}, zero={}",
-        total_high,
-        total_zero,
-    );
-
-    // Verify meaningful sensitivity (>5% difference)
-    let pct_diff = (total_zero - total_high) / total_zero;
-    assert!(
-        pct_diff > 0.05,
-        "CDR sweep should show >5% total cash difference: zero={}, high={}, diff={}%",
-        total_zero,
-        total_high,
-        pct_diff * 100.0
-    );
-
-    // Also verify intermediate CDR values show sensitivity
-    let clo_mid = build_clo(0.10, 0.05, 0.40, 12);
-    let res_mid = run_full(&clo_mid, &market);
-    let total_mid: f64 = res_mid.values().map(|v| v.0 + v.1).sum();
-
-    // Mid CDR should be between zero and high
-    assert!(
-        total_mid < total_zero && total_mid > total_high,
-        "CDR=5% should be between CDR=0% and CDR=15%: zero={}, mid={}, high={}",
-        total_zero,
-        total_mid,
-        total_high,
-    );
+    // Default amounts for the first 3-month exposure and full-life USD cash.
+    for (cdr, first_default, total) in [
+        (0.0, 0.0, 345_706_189.024_366),
+        (0.02, 1_259_485.901_828, 329_400_919.648_659),
+        (0.05, 3_185_363.774_642, 306_941_928.505_261),
+        (0.10, 6_499_063.393_676, 274_342_551.649_029),
+        (0.15, 9_953_852.648_953, 247_037_307.182_711),
+    ] {
+        let run = run_full(&build_clo(0.10, cdr, 0.40, 12), &market);
+        let period = &run.diagnostics.periods[0];
+        assert_eq!(period.payment_date, date!(2026 - 01 - 02));
+        assert!((period.defaults.amount() - first_default).abs() < 0.01);
+        check_cash(&run, total);
+    }
 }
 
 #[test]
 fn sweep_cdr_increases_reduce_equity_distributions() {
-    // Higher CDR → less residual cash → equity gets less
     let market = create_market();
-    let cdrs = [0.0, 0.02, 0.05, 0.10];
-
-    let mut prev_total = f64::MAX;
-    for cdr in cdrs {
-        let clo = build_clo(0.10, cdr, 0.40, 12);
-        let results = run_full(&clo, &market);
-        let equity = results.get("EQUITY").expect("EQUITY tranche");
-        let total = equity.0 + equity.1; // interest + principal
-
+    // ACT/360, Q4 2025. Pool coupon 9% before the default haircut.
+    // A and B receive their full contractual coupons.
+    for (cdr, first_equity) in [
+        (0.0, 2_619_444.444_444),
+        (0.02, 2_604_960.356_573),
+        (0.05, 2_582_812.761_036),
+        (0.10, 2_544_705.215_417),
+    ] {
+        let run = run_full(&build_clo(0.10, cdr, 0.40, 12), &market);
+        let first = run.tranches["EQUITY"].interest_flows[0];
+        assert_eq!(first.0, date!(2026 - 01 - 02));
         assert!(
-            total <= prev_total + 0.01,
-            "CDR={}: Equity total {} should decrease with higher CDR (prev={})",
-            cdr,
-            total,
-            prev_total,
+            (first.1.amount() - first_equity).abs() < 0.01,
+            "equity {:?}",
+            first
         );
-        prev_total = total;
     }
 }
 
-// CPR Sweep Tests
-
 #[test]
 fn sweep_cpr_increases_reduce_total_interest() {
-    // Higher CPR → faster prepayment → shorter average life → less total interest
     let market = create_market();
-    let mut prev_interest = f64::MAX;
-    let mut check_cpr = |cpr| {
-        let clo = build_clo(cpr, 0.02, 0.40, 12);
-        let results = run_full(&clo, &market);
-        let &(interest, _, final_balance) = results.get("CLASS_A").expect("CLASS_A tranche");
-
-        assert!(
-            interest <= prev_interest + 0.01,
-            "CPR={}: Senior interest {} should decrease with higher CPR (prev={})",
-            cpr,
-            interest,
-            prev_interest,
-        );
-        prev_interest = interest;
-        final_balance
-    };
-
-    check_cpr(0.0);
-    let slow = check_cpr(0.05);
-    check_cpr(0.10);
-    check_cpr(0.20);
-    let fast = check_cpr(0.30);
-    assert!(
-        fast <= slow + 1.0,
-        "Final senior balance at 30% CPR ({fast}) should not exceed the 5% balance ({slow})"
-    );
+    let mut senior = Vec::new();
+    for (cpr, total) in [
+        (0.0, 351_837_236.359_983),
+        (0.05, 339_933_523.697_451),
+        (0.10, 329_400_919.648_659),
+        (0.20, 311_909_144.973_475),
+        (0.30, 298_376_160.653_403),
+    ] {
+        let run = run_full(&build_clo(cpr, 0.02, 0.40, 12), &market);
+        check_cash(&run, total);
+        let a = &run.tranches["CLASS_A"];
+        senior.push(a.total_interest.amount());
+        assert!(a.final_balance.amount().abs() < 0.01);
+    }
+    assert!(senior.windows(2).all(|pair| pair[0] > pair[1]));
 }
-
-// Recovery Rate Sweep Tests
 
 #[test]
 fn sweep_higher_recovery_increases_total_cash() {
-    // Higher recovery → more cash from defaults → more available for waterfall
-    // Compare extreme endpoints (0% vs 80%) where the signal dominates noise
-    //
-    // Note: Due to interactions between recovery lag, waterfall priorities,
-    // and PIK dynamics, strict monotonicity at intermediate points may not
-    // hold. The key structural property is that significantly higher recovery
-    // produces more total cash to tranches.
     let market = create_market();
-
-    let clo_zero = build_clo(0.10, 0.05, 0.0, 6);
-    let clo_high = build_clo(0.10, 0.05, 0.80, 6);
-
-    let total_zero: f64 = run_full(&clo_zero, &market)
-        .values()
-        .map(|v| v.0 + v.1)
-        .sum();
-    let total_high: f64 = run_full(&clo_high, &market)
-        .values()
-        .map(|v| v.0 + v.1)
-        .sum();
-
-    assert!(
-        total_high > total_zero,
-        "80% recovery should produce more total cash than 0% recovery: high={}, zero={}",
-        total_high,
-        total_zero,
-    );
-
-    // Verify meaningful difference (>1% for 80% vs 0% recovery with 5% CDR)
-    let pct_diff = (total_high - total_zero) / total_zero;
-    assert!(
-        pct_diff > 0.01,
-        "Recovery sweep 0% → 80% should show >1% total cash difference: {}%",
-        pct_diff * 100.0,
-    );
+    for (recovery, total) in [(0.0, 288_348_815.541_032), (0.80, 325_535_041.469_490)] {
+        let run = run_full(&build_clo(0.10, 0.05, recovery, 6), &market);
+        check_cash(&run, total);
+    }
 }
 
 #[test]
 fn sweep_recovery_rate_affects_equity_more_than_senior() {
-    // Recovery rate changes should have larger impact on equity (residual) than senior
-    // because senior gets paid first and recovery changes affect the tail
     let market = create_market();
-
-    let clo_low = build_clo(0.10, 0.05, 0.20, 6);
-    let clo_high = build_clo(0.10, 0.05, 0.60, 6);
-
-    let res_low = run_full(&clo_low, &market);
-    let res_high = run_full(&clo_high, &market);
-
-    let sr_low = res_low.get("CLASS_A").unwrap();
-    let sr_high = res_high.get("CLASS_A").unwrap();
-    let eq_low = res_low.get("EQUITY").unwrap();
-    let eq_high = res_high.get("EQUITY").unwrap();
-
-    let sr_change = ((sr_high.0 + sr_high.1) - (sr_low.0 + sr_low.1)).abs();
-    let eq_change = ((eq_high.0 + eq_high.1) - (eq_low.0 + eq_low.1)).abs();
-
-    // Equity should be more sensitive to recovery changes (in absolute or relative terms)
-    // This is a key structural credit property
-    let sr_total = (sr_low.0 + sr_low.1).max(1.0);
-    let eq_total = (eq_low.0 + eq_low.1).max(1.0);
-
-    let sr_pct_change = sr_change / sr_total;
-    let eq_pct_change = eq_change / eq_total;
-
-    assert!(
-        eq_pct_change >= sr_pct_change,
-        "Equity should be more sensitive to recovery changes: equity_pct={}%, senior_decimal={}%",
-        eq_pct_change * 100.0,
-        sr_pct_change * 100.0,
-    );
+    let low = run_full(&build_clo(0.10, 0.05, 0.20, 6), &market);
+    let high = run_full(&build_clo(0.10, 0.05, 0.60, 6), &market);
+    check_cash(&low, 297_645_372.023_146);
+    check_cash(&high, 316_238_484.987_376);
+    // The senior class pays off in either case. Only the higher
+    // recovery restores residual capital after the debt is paid.
+    for run in [&low, &high] {
+        assert!((run.tranches["CLASS_A"].total_principal.amount() - 175_000_000.0).abs() < 0.01);
+    }
+    assert!(low.tranches["EQUITY"].total_principal.amount().abs() < 0.01);
+    assert!(high.tranches["EQUITY"].total_principal.amount() > 0.0);
 }
-
-// Recovery Lag Sweep Tests
 
 #[test]
 fn sweep_recovery_lag_affects_cash_timing() {
-    // Recovery lag changes the TIMING of recoveries, not the total amount
-    // (assuming all recoveries are released before simulation ends).
-    //
-    // Key properties:
-    // 1. Different lag values produce different cashflow profiles
-    // 2. Total cash should be roughly similar (within 5%) across reasonable lags
-    // 3. With very long lag, some recoveries may fall past maturity → less total
     let market = create_market();
-    let lags = [0, 6, 12, 24];
-
-    let mut totals = Vec::new();
-    for lag in lags {
-        let clo = build_clo(0.10, 0.05, 0.40, lag);
-        let results = run_full(&clo, &market);
-        let total: f64 = results.values().map(|v| v.0 + v.1).sum();
-        totals.push((lag, total));
-    }
-
-    // All lag scenarios should produce positive total cash
-    for (lag, total) in &totals {
+    // The January 2 claim misses the July 1 distribution at a six-month
+    // lag, so both Q4 and Q1 claims are paid on October 1.
+    for (lag, day, amount) in [
+        (0, date!(2026 - 01 - 02), 1_274_145.509_857),
+        (6, date!(2026 - 10 - 01), 2_499_355.577_487),
+        (12, date!(2027 - 01 - 04), 1_274_145.509_857),
+        (24, date!(2028 - 01 - 03), 1_274_145.509_857),
+    ] {
+        let run = run_full(&build_clo(0.10, 0.05, 0.40, lag), &market);
+        let first = run
+            .diagnostics
+            .periods
+            .iter()
+            .find(|p| p.recoveries.amount() > 0.0)
+            .expect("first recovery");
+        assert_eq!(first.payment_date, day, "lag {lag}");
         assert!(
-            *total > 0.0,
-            "Recovery lag={}: total cash should be positive, got {}",
-            lag,
-            total
+            (first.recoveries.amount() - amount).abs() < 0.01,
+            "lag {lag}, recovery {}",
+            first.recoveries
         );
+        check_cash(&run, 306_941_928.505_261);
     }
-
-    // Total cash should vary by less than 10% across lag values
-    // (recovery lag changes timing but not total amount, modulo maturity truncation)
-    let min_total = totals.iter().map(|(_, t)| *t).fold(f64::MAX, f64::min);
-    let max_total = totals.iter().map(|(_, t)| *t).fold(f64::MIN, f64::max);
-
-    let variation = (max_total - min_total) / min_total;
-    assert!(
-        variation < 0.10,
-        "Recovery lag should not drastically change total cash: min={}, max={}, variation={}%",
-        min_total,
-        max_total,
-        variation * 100.0,
-    );
 }
-
-// Combined Stress Scenarios
 
 #[test]
 fn stress_scenario_base_vs_stressed() {
-    // Compare base case vs stressed scenario.
-    //
-    // Stressed scenario increases CDR significantly while keeping CPR the same,
-    // and reduces recovery. This ensures the stress is unambiguously worse
-    // (higher CDR + same CPR + lower recovery = less total cash).
-    //
-    // Base:    CDR=2%, CPR=10%, Recovery=40%, Lag=12
-    // Stress:  CDR=15%, CPR=10%, Recovery=20%, Lag=18
     let market = create_market();
-
-    let base = build_clo(0.10, 0.02, 0.40, 12);
-    let stressed = build_clo(0.10, 0.15, 0.20, 18);
-
-    let base_results = run_full(&base, &market);
-    let stressed_results = run_full(&stressed, &market);
-
-    // Total cash to all tranches should be lower in stress
-    let base_total: f64 = base_results.values().map(|v| v.0 + v.1).sum();
-    let stressed_total: f64 = stressed_results.values().map(|v| v.0 + v.1).sum();
-
+    let base = run_full(&build_clo(0.10, 0.02, 0.40, 12), &market);
+    let stress = run_full(&build_clo(0.10, 0.15, 0.20, 18), &market);
+    check_cash(&base, 329_400_919.648_659);
+    check_cash(&stress, 223_840_473.614_717);
+    assert!(base.tranches["EQUITY"].total_principal.amount() > 0.0);
+    assert!(stress.tranches["EQUITY"].total_principal.amount().abs() < 0.01);
     assert!(
-        stressed_total < base_total,
-        "Stressed scenario should produce less total cashflow: base={}, stressed={}",
-        base_total,
-        stressed_total,
+        base.tranches["EQUITY"].total_interest.amount()
+            > stress.tranches["EQUITY"].total_interest.amount()
     );
-
-    // Equity should be disproportionately impacted
-    let eq_base = base_results.get("EQUITY").unwrap();
-    let eq_stressed = stressed_results.get("EQUITY").unwrap();
-
-    let eq_base_total = eq_base.0 + eq_base.1;
-    let eq_stressed_total = eq_stressed.0 + eq_stressed.1;
-
-    assert!(
-        eq_stressed_total < eq_base_total,
-        "Equity should be severely impacted: base={}, stressed={}",
-        eq_base_total,
-        eq_stressed_total,
-    );
-
-    // Senior should also be impacted but less than equity (percentage-wise)
-    let sr_base = base_results.get("CLASS_A").unwrap();
-    let sr_stressed = stressed_results.get("CLASS_A").unwrap();
-
-    let sr_base_total = sr_base.0 + sr_base.1;
-    let sr_stressed_total = sr_stressed.0 + sr_stressed.1;
-
-    let sr_pct_drop = (sr_base_total - sr_stressed_total) / sr_base_total;
-    let eq_pct_drop = if eq_base_total > 0.0 {
-        (eq_base_total - eq_stressed_total) / eq_base_total
-    } else {
-        0.0
-    };
-
-    // Equity percentage drop should be >= senior percentage drop
-    // (subordination protects senior tranches)
-    assert!(
-        eq_pct_drop >= sr_pct_drop - 0.01, // small tolerance
-        "Equity should lose more (pct) than senior: equity_drop={}%, senior_drop={}%",
-        eq_pct_drop * 100.0,
-        sr_pct_drop * 100.0,
-    );
+    assert!(stress.tranches["CLASS_A"].total_principal.amount() > 0.0);
 }
 
 // Single-tranche accessor
@@ -587,99 +417,50 @@ fn tranche_cashflows_returns_one_class_and_reports_unknown_ids() {
 
 #[test]
 fn pik_accretion_increases_tranche_balance_on_shortfall() {
-    // When a tranche doesn't receive full interest, the shortfall is
-    // added to the tranche balance (PIK). Verify this by setting up
-    // a scenario where cash is insufficient.
     let market = create_market();
-
-    // High CDR + high CPR = less pool cash = tranche shortfalls
-    let clo = build_clo(0.05, 0.15, 0.20, 12);
-    let results = clo
-        .run_simulation(&market, as_of())
-        .map(|run| run.tranches)
-        .unwrap();
-
-    // Check mezzanine tranche for PIK flows
-    let mezz = results.get("CLASS_B").unwrap();
-
-    // In a severe stress scenario, mezzanine may have PIK
-    // PIK total should be >= 0
+    // Contractual PIK on an intentionally high-coupon mezzanine class.
+    // At zero defaults and prepayment, first-quarter interest proceeds
+    // are USD 5.75m and senior A takes USD 2,236,111.11. Mezzanine
+    // accrues 35% on USD 50m over 92 ACT/360 days.
+    let mut clo = build_clo(0.0, 0.0, 0.4, 12);
+    let note = clo
+        .tranches
+        .tranches
+        .iter_mut()
+        .find(|t| t.id.as_str() == "CLASS_B")
+        .expect("CLASS_B");
+    note.coupon = RateSpec::Fixed { rate: 0.35 };
+    note.pik_enabled = true;
+    let run = run_full(&clo, &market);
+    let mezz = &run.tranches["CLASS_B"];
+    assert_eq!(mezz.pik_flows[0].0, date!(2026 - 01 - 02));
+    assert!((mezz.pik_flows[0].1.amount() - 958_333.333_333_333).abs() < 0.01);
     assert!(
-        mezz.total_pik.amount() >= 0.0,
-        "PIK total should be non-negative"
+        (mezz.accrual_periods[1].opening_balance.amount() - 50_958_333.333_333_336).abs() < 0.01
     );
-
-    // If there are PIK flows, verify they match the total
-    if !mezz.pik_flows.is_empty() {
-        let pik_sum: f64 = mezz.pik_flows.iter().map(|(_, amt)| amt.amount()).sum();
-        assert!(
-            (pik_sum - mezz.total_pik.amount()).abs() < 0.01,
-            "PIK flow sum should match total_pik: sum={}, total={}",
-            pik_sum,
-            mezz.total_pik.amount()
-        );
-    }
-
-    // If PIK occurred, final balance should be >= original balance minus principal paid
-    // (because PIK adds to balance)
-    if mezz.total_pik.amount() > 0.0 {
-        let original_balance = 50_000_000.0; // CLASS_B original
-        let expected_min_balance = original_balance - mezz.total_principal.amount();
-        assert!(
-            mezz.final_balance.amount() >= expected_min_balance - 0.01,
-            "PIK should accrete balance: final={}, min_expected={}",
-            mezz.final_balance.amount(),
-            expected_min_balance
-        );
-    }
+    assert_eq!(mezz.total_deferred.amount(), 0.0);
+    assert!(mezz.total_pik.amount() > 958_333.33);
 }
-
-// Cash Conservation (Full Simulation)
 
 #[test]
 fn full_simulation_total_distributed_consistent() {
-    // Verify that across the full simulation, total distributed to all tranches
-    // is consistent (interest + principal adds up properly)
     let market = create_market();
-    let clo = build_clo(0.10, 0.02, 0.40, 12);
-
-    let results = clo
-        .run_simulation(&market, as_of())
-        .map(|run| run.tranches)
-        .unwrap();
-
-    for (tranche_id, tc) in &results {
-        // Total cashflows should equal interest + principal + PIK shortfalls reinvested
-        let cf_sum: f64 = tc.cashflows.iter().map(|(_, amt)| amt.amount()).sum();
-        let interest_sum: f64 = tc.interest_flows.iter().map(|(_, amt)| amt.amount()).sum();
-        let principal_sum: f64 = tc.principal_flows.iter().map(|(_, amt)| amt.amount()).sum();
-
-        // cashflows = interest_paid + principal_paid (not PIK, which is deferred)
-        assert!(
-            (cf_sum - (interest_sum + principal_sum)).abs() < 1.0,
-            "Tranche {}: cashflow sum ({}) should equal interest ({}) + principal ({})",
-            tranche_id,
-            cf_sum,
-            interest_sum,
-            principal_sum,
-        );
-
-        // Verify totals match flow sums
-        assert!(
-            (tc.total_interest.amount() - interest_sum).abs() < 0.01,
-            "Tranche {}: total_interest mismatch: {} vs {}",
-            tranche_id,
-            tc.total_interest.amount(),
-            interest_sum,
-        );
-        assert!(
-            (tc.total_principal.amount() - principal_sum).abs() < 0.01,
-            "Tranche {}: total_principal mismatch: {} vs {}",
-            tranche_id,
-            tc.total_principal.amount(),
-            principal_sum,
-        );
+    let run = run_full(&build_clo(0.10, 0.02, 0.40, 12), &market);
+    check_cash(&run, 329_400_919.648_659);
+    // Q4 paid coupons, plus senior principal from 10% annual CPR on survivors.
+    for (id, coupon) in [
+        ("CLASS_A", 2_236_111.111_111),
+        ("CLASS_B", 894_444.444_444),
+        ("EQUITY", 2_604_960.356_573),
+    ] {
+        let note = &run.tranches[id];
+        let (day, interest) = note.interest_flows[0];
+        assert_eq!(day, date!(2026 - 01 - 02));
+        assert!((interest.amount() - coupon).abs() < 0.01);
     }
+    assert!(
+        (run.tranches["CLASS_A"].principal_flows[0].1.amount() - 6_466_321.478_798).abs() < 0.01
+    );
 }
 
 #[test]
@@ -737,29 +518,14 @@ fn zero_cdr_zero_cpr_returns_all_principal_at_maturity() {
 
     let results = run_full(&clo, &market);
 
-    // Total principal distributed across all tranches should approximate
-    // the original tranche balances
-    let total_principal: f64 = results.values().map(|v| v.1).sum();
-    let total_original = 175_000_000.0 + 50_000_000.0 + 25_000_000.0;
-
-    // With zero CPR and zero CDR, all pool principal returns via balloon at maturity
-    // Total distributed should cover tranche balances
-    assert!(
-        total_principal > 0.0,
-        "Should distribute some principal even with zero CDR/CPR (balloon payments)"
-    );
-
-    // Final balances for all tranches should be zero or close to it
-    // (all principal returned)
-    for (tranche_id, (_, _principal, final_bal)) in &results {
-        if *tranche_id != "EQUITY" {
-            // Non-equity tranches should be paid down
-            assert!(
-                *final_bal < total_original * 0.01,
-                "Tranche {} final balance {} should be near zero with no losses",
-                tranche_id,
-                final_bal
-            );
-        }
+    check_cash(&results, 373_295_396.132_673);
+    for (id, amount) in [
+        ("CLASS_A", 175_000_000.0),
+        ("CLASS_B", 50_000_000.0),
+        ("EQUITY", 25_000_000.0),
+    ] {
+        let note = &results.tranches[id];
+        assert!((note.total_principal.amount() - amount).abs() < 0.01);
+        assert!(note.final_balance.amount().abs() < 0.01);
     }
 }

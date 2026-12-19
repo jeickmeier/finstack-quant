@@ -1,0 +1,119 @@
+{
+  "source": "Offline analytical checks of the production_* fixtures and host cases. Cash amounts are USD. The host tests retain the original absolute tolerances for floating point, solver, lattice and simulation error.",
+  "curve_turn": {
+    "source": "ACT/365F continuous 3% with an additional 2% on days 100 to 107. A USD 100 zero coupon redeems at day 365.",
+    "dates": ["2024-03-27", "2024-06-25", "2024-09-23", "2024-12-27"],
+    "knots": [[0, 1], [0.273972602739726, 0.9918145070108791], [0.29315068493150687, 0.9908639078437198], [1, 0.970073379241029]],
+    "pv": 97.0073379241029
+  },
+  "reinvestment": {
+    "source": "USD 100m principal plus 7% ACT/360 interest on quarterly opening balances at 36% annual CPR and zero defaults. Quarter lengths are 91, 91, 92 and 92 days. Discount rate is zero.",
+    "pv_by_maturity": {"2024-04-02": 101769444.44444445, "2025-01-02": 106063219.47075029}
+  },
+  "hull_white": {
+    "source": "Deterministic limit at exercise on 2026-04-01. Discount the two ACT/365F net coupons at flat 4% from 2025-01-01. Floating spread is 1% against 2% fixed on USD 10m.",
+    "pv": 486151.11571030284
+  },
+  "inflation": {
+    "source": "USD 1m receiving 10% cumulative inflation against 2% compounded annually for five years, at zero rates.",
+    "pv": -4080.8032
+  },
+  "convertible": {
+    "source": "Clean par call plus 90 days of 5% ACT/365F on USD 1000. For the separate zero-coupon case, offline 50-digit Decimal CRR with 200 steps, 275 days, voluntary conversion into 10 shares, Euler-Maclaurin exercise correction at each level and zero carry. Mixed USD change per 1% spot and 1 vol point centered at 90 and 40%.",
+    "exercise_pv": 1012.3287671232877,
+    "cross_gamma_spot_vol": 0.04209654242417237
+  },
+  "bond": {
+    "source": "DV01 is the signed half difference for a one-year USD 100 zero coupon at continuous rates of plus and minus 1 bp. ICMA dirty price 101 settles halfway through the coupon on 2024-05-31. Solve the semiannual yield of payments 2 and 102 at 0.25 and 0.75 years, then take the first two price moments. Duration in years, convexity per 100.",
+    "dv01": -0.010000000016666667,
+    "ytm": 0.039932454774938085,
+    "duration_mac": 0.74019639667845,
+    "convexity": 0.008870200944418503
+  },
+  "mortgage": {
+    "source": "TBA receives a full 4% monthly coupon on USD 1000 less ten days accrued. At 4% continuous, discount the receipt and payment over 57 and 10 days. CMO IO receives one month at 1% on USD 60000. FNMA roll uses 4.5% WAC, first-month 100 PSA, 0.14834530612447 paydown per 100, 30/360 coupon carry and a half-point drop over 31 ACT/360 days. Repo is zero. Financing is decimal and specialness is in bp.",
+    "tba_pv": 2.2222222222222223,
+    "tba_delivery_pv": -2.9291337171448504,
+    "cmo_pv": 50,
+    "implied_financing_rate": -0.019297456329493222,
+    "roll_specialness": 192.9745632949322
+  },
+  "cds": {
+    "source": "Premium payer at zero hazard. USD 10 per annum ACT/360 discounted at continuous 3% ACT/365F from 2025-01-01. Both stubs pay on 2025-10-01 and 2026-04-01. Only short front pays on 2025-04-01.",
+    "pv_by_stub": {"short_front": -12.322100134476084, "long_front": -12.285053832650053}
+  },
+  "settlements": {
+    "source": "The CNY 10m NDF fixes at 7.30 against 7.25 CNY per USD. The variance swap has one 10% overnight jump across three bars, 252 annualization, strike variance 0.04 and USD 1m per variance unit.",
+    "ndf": -9447.331128956126,
+    "variance_swap": 723058.5514439509
+  },
+  "quanto_range": {
+    "source": "USD 8000 times the lognormal interval probability for spot 100 between 80 and 120 after one year. The log returns have means 0.07 and 0 at 20% and 40% volatility respectively.",
+    "pv_20": 5131.566118078407,
+    "pv_40": 3098.112965071095
+  },
+  "clo": {
+    "source": "Offline 50-digit Decimal projection of CLO-TYPED. Quarterly 2% annual CDR then 10% annual CPR. OC includes 40% pending recovery claims, uses opening A debt and has a 1.2 trigger. Recoveries with a four-quarter lag and prepayments retire A at par. Interest uses ACT/360, mid-period defaults on 8% collateral, and 5% and 7% senior coupons. At the 2028 call, realize 99% of remaining par plus pending claims and cash, repay notes at par and distribute excess to USD 10m equity. Cash yields and coverage cushions are decimal fractions. Use QuantLib 1.43 NYSE Following dates and 4% continuous ACT/365F for PV. WAL in ACT/365F years includes final excess interest distributed as equity redemption.",
+    "per_name": {
+      "source": "Offline CPython 3.14 calculation from CLO-TYPED on 2024-01-01. FNV seed 16461712379803975443, Philox4x32-10, Box-Muller and eight antithetic pairs. Gaussian default barrier from statistics.NormalDist for quarterly 2% annual CDR, correlation 20%. Names L0 to L9 use per-ID default streams. The persistent normal Z sets CPR to 20% times exp(0.0375 Z). Directly discount the aggregate collateral receipts at 4% ACT/365F on NYSE payment dates. No fees. Use 8% ACT/360 interest with mid-period defaults, prepayments, 40% recovery after four quarters and 99% sale plus pending claims at the 2028 call. USD 0.00001 covers binary64 rounding across hosts.",
+      "npv": 108577382.69090861,
+      "minimum": 100530614.11738002,
+      "maximum": 110117197.5141946,
+      "path_pvs": [
+        109934276.71859656, 106886125.52604702, 109999278.25731692, 109996175.54740287,
+        109955366.3349177, 105430028.22245225, 104655174.40468867, 110043249.75394058,
+        109887714.61286771, 110105437.5353511, 109875417.8793437, 110117197.5141946,
+        109826613.98069756, 100530614.11738002, 110000616.57933013, 109994836.07001036
+      ]
+    },
+    "npv": 107854191.89011748,
+    "wal": 3.271265911235613,
+    "pool_factor": [
+      0.9690967704774955, 0.9391485505499116, 0.9101258273365403, 0.882,
+      0.8547433515611511, 0.8283290215850221, 0.8027309797108286, 0.777924,
+      0.7538836360769352, 0.7305861970379894, 0.7080087241049509, 0.686128968,
+      0.6649253670198568, 0.6443770257875068, 0.6244636946605666, 0.605165749776
+    ],
+    "senior_interest_by_period": [
+      758333.3333333334, 725642.4858571873, 701587.8459916167, 670548.9041656902,
+      626545.9231465558, 602127.2566616378, 577999.3223766155, 548204.7161074624,
+      508041.05810319557, 486008.5448622528, 464232.45742161793, 437953.61469222495,
+      403519.76713495195, 383591.8410551952, 363890.0825313101, 340712.1432439855
+    ],
+    "senior_principal_by_period": [
+      2586528.59151925, 2506596.50478901, 2429134.577681208, 2354066.474286074,
+      2482835.9620124567, 2406108.3124116575, 2331751.794977194, 2259693.1340675023,
+      2189861.3184949867, 2122187.531547082, 2056605.0831698854, 1993049.3442475372,
+      1931457.6829125783, 1871769.4028245264, 1813925.683355839, 26664428.60170321
+    ],
+    "senior_interest": 8598939.296684833,
+    "oc_cushion": [
+      0.461628723059355, 0.486333488014087, 0.512495575703504, 0.540233772407907,
+      0.569679968539239, 0.604369118648695, 0.641619584041788, 0.681705406989687,
+      0.724940973088397, 0.771688724224621, 0.822368711595913, 0.877470522124875,
+      0.937568295910966, 1.003339811552100, 1.075590985647418, 1.155287667296035
+    ],
+    "equity_moic": 1.426830612843585,
+    "equity_cash_on_cash": [
+      0.07279616347970512, 0.06983167033967244, 0.06769460048641644, 0.06487990655154754,
+      0.06080106105917951, 0.0591166414926979, 0.057454086741151676, 0.05521335264846589,
+      0.05188878046540299, 0.05038381401455739, 0.0488981323304848, 0.046921804860735945,
+      0.04402814898169209, 0.04268146017883746, 0.04135178054027663, 0.5928892086727613
+    ]
+  },
+  "merton": {
+    "source": "NumPy 2.5.1 PCG64 XSL-RR replay, FNV-1a(PIK-1, FF, base) seed 5301652489531685887, streams 0..63 with antithetic signs and reflected Box-Muller. 61 uniform ACT/365F steps merged with QuantLib 1.43 US settlement modified-following semiannual coupon dates produce 70 intervals. GBM assets USD 100 at 4% drift, 25% volatility, terminal barrier USD 60. Independent 52-digit Decimal PV of ten 4% PIK periods on USD 100, or 40% recovery after nine periods. Discount to 2024-01-15 at continuous 4% ACT/365F from 2029-01-16. Standard error is across antithetic pairs in USD per 100. Effective spread in basis points follows from the terminal-only payment ratio. Loss, shortfall and sample dispersion are fractions. Absolute USD 1e-11 and 1e-14 on fractions allow summation rounding.",
+    "default_path_ids": [0, 14, 19, 23, 25, 37, 50, 57, 89, 91, 92, 104, 107, 117, 121],
+    "default_rate": 0.1171875,
+    "standard_error": 1.9894900649036836,
+    "effective_spread_bp": 149.45011017887218,
+    "recovery_pv": 46.59704398727728,
+    "redemption": 148.02442849183444,
+    "discount_factor": 0.8184616255661084,
+    "survival_pv": 121.15231436692098,
+    "clean_price_pct": 112.41536861930648,
+    "expected_loss": 0.07211538461538462,
+    "expected_shortfall_95": 0.7455527037964368,
+    "path_pv_dispersion_fraction": 0.2407444896927741
+  }
+}

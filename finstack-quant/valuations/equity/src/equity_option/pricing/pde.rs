@@ -259,7 +259,7 @@ mod tests {
         option.div_yield_id = None;
         let curve = DiscountCurve::builder(option.discount_curve_id.clone())
             .base_date(as_of)
-            .knots([(0.0, 1.0), (1.0, (-0.05_f64).exp())])
+            .knots([(0.0, 1.0), (1.0, 0.951_229_424_500_714)])
             .day_count(finstack_quant_core::dates::DayCount::Act365F)
             .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -272,22 +272,15 @@ mod tests {
                 option.spot_id.as_str(),
                 MarketScalar::unitless(100.0).expect("valid scalar"),
             );
-        for volatility in [0.04, 0.02, 0.01] {
+        // QuantLib 1.43 BlackCalculator, USD per share at 5% carry.
+        for (volatility, reference) in [
+            (0.04, 5.07438210183441),
+            (0.02, 4.880966697012735),
+            (0.01, 4.877057602069679),
+        ] {
             option.instrument_pricing_overrides = option
                 .instrument_pricing_overrides
                 .with_implied_volatility(volatility);
-            let reference = finstack_quant_models::closed_form::bs_price(
-                &finstack_quant_models::types::OptionMarketParams {
-                    spot: 100.0,
-                    strike: 100.0,
-                    rate: 0.05,
-                    dividend_yield: 0.0,
-                    volatility,
-                    time_to_expiry: 1.0,
-                    option_type: OptionType::Call,
-                },
-            )
-            .unwrap();
             let coarse = EquityOptionPdePricer {
                 space_points: 100,
                 time_steps: 100,

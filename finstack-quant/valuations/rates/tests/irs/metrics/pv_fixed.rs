@@ -13,19 +13,16 @@ use rust_decimal_macros::dec;
 use time::macros::date;
 
 fn build_flat_discount_curve(rate: f64, base_date: Date) -> DiscountCurve {
-    let builder = DiscountCurve::builder("USD_OIS")
-        .base_date(base_date)
-        .day_count(DayCount::Act360)
-        .knots([
-            (0.0, 1.0),
-            (1.0, (-rate).exp()),
-            (5.0, (-rate * 5.0).exp()),
-            (10.0, (-rate * 10.0).exp()),
-        ])
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend);
-
-    builder.build().unwrap()
+    DiscountCurve::from_zero_rates(
+        "USD_OIS",
+        base_date,
+        &[(1.0, rate), (5.0, rate), (10.0, rate)],
+        finstack_quant_core::math::Compounding::Continuous,
+        DayCount::Act360,
+        finstack_quant_core::math::interp::InterpStyle::MonotoneConvex,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+    )
+    .unwrap()
 }
 
 fn build_market(rate: f64, base_date: Date) -> MarketContext {
@@ -119,12 +116,15 @@ fn test_pv_fixed_scales_with_rate() {
         .get("pv_fixed")
         .unwrap();
 
-    // 6% rate should give exactly 2x PV of 3% rate: PV = rate × annuity, annuity is same for both
-    let ratio = pv_fixed_6pct / pv_fixed_3pct;
+    // Twenty ACT/360 quarterly payments, weekends Modified Following,
+    // 5% continuous discount. References in USD on USD 1m.
     assert!(
-        (ratio - 2.0).abs() < 1e-6,
-        "PV must scale linearly with rate: ratio={}",
-        ratio
+        (pv_fixed_3pct - 133_611.399_504_292_79).abs() < 1e-6,
+        "{pv_fixed_3pct}"
+    );
+    assert!(
+        (pv_fixed_6pct - 267_222.799_008_585_57).abs() < 1e-6,
+        "{pv_fixed_6pct}"
     );
 }
 
@@ -169,12 +169,14 @@ fn test_pv_fixed_scales_with_notional() {
         .get("pv_fixed")
         .unwrap();
 
-    // PV = rate × annuity × notional — annuity is identical for both swaps, so ratio is exact
-    let ratio = pv_fixed_5m / pv_fixed_1m;
+    // Same schedule and discount rate at a 5% fixed coupon.
     assert!(
-        (ratio - 5.0).abs() < 1e-6,
-        "PV must scale exactly with notional: ratio={}",
-        ratio
+        (pv_fixed_1m - 222_685.665_840_488).abs() < 1e-6,
+        "{pv_fixed_1m}"
+    );
+    assert!(
+        (pv_fixed_5m - 1_113_428.329_202_44).abs() < 1e-6,
+        "{pv_fixed_5m}"
     );
 }
 

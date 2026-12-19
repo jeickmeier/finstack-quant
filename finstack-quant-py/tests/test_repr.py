@@ -9,6 +9,7 @@ Classes that offer ``example()`` are also rendered: the text must name the class
 
 from __future__ import annotations
 
+from decimal import Decimal
 import inspect
 from types import ModuleType
 
@@ -90,12 +91,12 @@ def test_extensions_repr_identifies_the_active_configuration() -> None:
 
 
 def test_serde_repr_formats_scalar_fields() -> None:
-    """Strings, numbers, Booleans and nulls use Python-style spelling."""
-    allocation = StrategyAllocationInput("core", fixed_weight=0.75)
+    """Strings, numbers, Booleans and omitted nulls use Python-style spelling."""
+    allocation = StrategyAllocationInput("core", fixed_weight=Decimal("0.75"))
     text = repr(allocation)
     assert 'id="core"' in text
-    assert "fixed_weight=0.75" in text
-    assert "risk_budget=None" in text
+    assert 'fixed_weight="0.75"' in text
+    assert "risk_budget" not in text
     assert "allow_calendar_fallback=False" in repr(BasisSwap.example())
 
 

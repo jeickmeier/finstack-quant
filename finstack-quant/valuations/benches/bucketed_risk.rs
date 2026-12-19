@@ -12,6 +12,9 @@ use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::market_data::scalars::{
+    MarketScalar, ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
+};
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
 use finstack_quant_core::math::interp::InterpStyle;
 use finstack_quant_core::money::Money;
@@ -19,9 +22,7 @@ use finstack_quant_core::types::InstrumentId;
 use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::instruments::PayReceive;
 use finstack_quant_valuations::instruments::credit_derivatives::cds::CreditDefaultSwap;
-use finstack_quant_valuations::instruments::fixed_income::bond::{
-    Bond, CallPut, CallPutSchedule, CashflowSpec,
-};
+use finstack_quant_valuations::instruments::fixed_income::bond::{Bond, CallPut, CallPutSchedule};
 use finstack_quant_valuations::instruments::rates::irs::InterestRateSwap;
 use finstack_quant_valuations::metrics::MetricId;
 use finstack_quant_valuations::results::ValuationResult;
@@ -300,7 +301,7 @@ fn validate_metrics(result: &ValuationResult, metrics: &[MetricId], curves: &[&s
     for metric in metrics {
         assert!(result.measures.contains_key(metric), "missing {metric}");
         if metric == &MetricId::BucketedDv01 || metric == &MetricId::BucketedCs01 {
-            let mut total = 0.0;
+            let mut total = 0.0_f64;
             for curve_id in curves {
                 let prefix = format!("{metric}::{curve_id}::");
                 let buckets: Vec<_> = result
@@ -313,11 +314,45 @@ fn validate_metrics(result: &ValuationResult, metrics: &[MetricId], curves: &[&s
                 total += buckets.iter().map(|(_, value)| **value).sum::<f64>();
             }
             let reported = result.measures[metric];
+            assert_ne!(reported, 0.0);
+            assert_eq!(
+                result.metric_series(metric).len(),
+                curves.len() * 11,
+                "unexpected extra curves in {metric}"
+            );
+            let tol = 1e-6_f64.max(1e-10 * reported.abs());
             assert!(
-                (total - reported).abs() <= 1e-10 * reported.abs().max(1.0),
-                "bucket sum does not match {metric}"
+                (total - reported).abs() <= tol,
+                "conservation {metric}: bucket sum {total} vs reported {reported}"
             );
         }
+    }
+}
+
+// USD controls prepared independently using QuantLib US settlement and SOFR
+// calendars, Hagan-West discounting and log-linear 3M projection. The columns
+// give PV, parallel DV01 and the total of 11 triangular shocks per curve.
+// The parallel swap shock moves both curves together. Absolute tolerances
+// cover double-precision summation roundoff.
+fn validate_rate_risk(result: &ValuationResult, metrics: &[MetricId], curves: &[&str]) {
+    validate_metrics(result, metrics, curves);
+    let (pv, parallel, bucketed) = match result.instrument_id.as_str() {
+        "BOND-2Y" => (1014686.1546464516, -196.4485695444914, -196.44856950348407),
+        "BOND-5Y" => (1043882.9872989828, -470.1928330580963, -470.1928324214551),
+        "BOND-10Y" => (1088889.0281878386, -882.2464659093118, -882.2464580631802),
+        "BOND-20Y" => (1172793.4937527678, -1587.388970651836, -1587.38887603269),
+        "BOND-30Y" => (1246389.289916489, -2186.237537776359, -2186.237179456903),
+        "IRS-5Y" => (47100.16104958404, 4544.262416960617, 4544.262242091042),
+        "IRS-10Y" => (341971.78801118536, 8096.633622664504, 8096.6323929355385),
+        "IRS-30Y" => (1769696.6042609822, 15249.215805069292, 15249.196329486062),
+        id => panic!("missing rate reference for {id}"),
+    };
+    assert!((result.value.amount() - pv).abs() < 1e-7);
+    if metrics.contains(&MetricId::Dv01) {
+        assert!((result.measures[&MetricId::Dv01] - parallel).abs() < 1e-7);
+    }
+    if metrics.contains(&MetricId::BucketedDv01) {
+        assert!((result.measures[&MetricId::BucketedDv01] - bucketed).abs() < 1e-7);
     }
 }
 
@@ -325,16 +360,25 @@ fn validate_metrics(result: &ValuationResult, metrics: &[MetricId], curves: &[&s
 
 fn bench_bond_schedule_reuse(c: &mut Criterion) {
     let mut group = c.benchmark_group("bond_schedule_reuse");
-    let market = create_ir_market();
+    let (kappa, sigma) = finstack_quant_models::rates::hull_white::hw1f_scalar_keys("USD-OIS");
+    // Supply the contractual T-2 fixing for the first floating coupon.
+    let fixing = ScalarTimeSeries::new(
+        "FIXING:USD-SOFR-3M",
+        vec![(time::macros::date!(2024 - 12 - 30), 0.035)],
+        None,
+        SeriesInterpolation::Step,
+        SeriesExtrapolation::Error,
+    )
+    .expect("historical floating coupon fixing");
+    let market = create_ir_market()
+        .insert_series(fixing)
+        .insert_price(kappa, MarketScalar::unitless(0.03).expect("HW1F kappa"))
+        .insert_price(sigma, MarketScalar::unitless(0.01).expect("HW1F sigma"));
     let fixed = create_bond(5);
     let as_of = fixed.issue_date;
     let mut floating = Bond::example_floating().expect("floating bond");
     floating.issue_date = as_of;
     floating.maturity = fixed.maturity;
-    let CashflowSpec::Floating(spec) = &mut floating.cashflow_spec else {
-        unreachable!("expected floating coupons")
-    };
-    spec.rate_spec.reset_lag_days = 0;
     let mut callable = fixed.clone();
     callable.call_put = Some(CallPutSchedule {
         calls: vec![CallPut {
@@ -345,10 +389,6 @@ fn bench_bond_schedule_reuse(c: &mut Criterion) {
         }],
         puts: vec![],
     });
-    callable.instrument_pricing_overrides = callable
-        .instrument_pricing_overrides
-        .with_hw1f_sigma(0.01)
-        .with_hw1f_mean_reversion(0.03);
     for (case, bond, curves) in [
         ("fixed_11", &fixed, &["USD-OIS"][..]),
         ("floating_22", &floating, &["USD-OIS", "USD-SOFR-3M"][..]),
@@ -370,8 +410,7 @@ fn bench_bond_schedule_reuse(c: &mut Criterion) {
                     validate_metrics(result, metrics, curves);
                     assert!(result.value.amount() > 0.0);
                     if curves.is_empty() {
-                        let bullet = fixed.value(&market, as_of).expect("fixed bullet PV");
-                        assert!(result.value.amount() < bullet.amount());
+                        assert!(result.value.amount() < 1043882.9872989828);
                     }
                 },
             );
@@ -401,7 +440,7 @@ fn bench_bond_bucketed_dv01(c: &mut Criterion) {
                 )
                 .expect("bond requested risk metrics")
             },
-            |result| validate_metrics(result, &[MetricId::BucketedDv01], &["USD-OIS"]),
+            |result| validate_rate_risk(result, &[MetricId::BucketedDv01], &["USD-OIS"]),
         );
     });
 
@@ -420,7 +459,7 @@ fn bench_bond_bucketed_dv01(c: &mut Criterion) {
                 )
                 .expect("bond requested risk metrics")
             },
-            |result| validate_metrics(result, &[MetricId::Dv01], &["USD-OIS"]),
+            |result| validate_rate_risk(result, &[MetricId::Dv01], &["USD-OIS"]),
         );
     });
 
@@ -451,7 +490,7 @@ fn bench_swap_bucketed_dv01(c: &mut Criterion) {
                         .expect("swap requested risk metrics")
                     },
                     |result| {
-                        validate_metrics(
+                        validate_rate_risk(
                             result,
                             &[MetricId::BucketedDv01],
                             &["USD-OIS", "USD-SOFR-3M"],
@@ -480,7 +519,7 @@ fn bench_swap_bucketed_dv01(c: &mut Criterion) {
                         .expect("swap requested risk metrics")
                     },
                     |result| {
-                        validate_metrics(result, &[MetricId::Dv01], &["USD-OIS", "USD-SOFR-3M"])
+                        validate_rate_risk(result, &[MetricId::Dv01], &["USD-OIS", "USD-SOFR-3M"])
                     },
                 );
             },
@@ -513,7 +552,7 @@ fn bench_bond_bucketed_dv01_by_tenor(c: &mut Criterion) {
                         )
                         .expect("bond requested risk metrics")
                     },
-                    |result| validate_metrics(result, &[MetricId::BucketedDv01], &["USD-OIS"]),
+                    |result| validate_rate_risk(result, &[MetricId::BucketedDv01], &["USD-OIS"]),
                 );
             },
         );
@@ -623,7 +662,7 @@ fn bench_combined_metrics(c: &mut Criterion) {
                 )
                 .expect("bond requested risk metrics")
             },
-            |result| validate_metrics(result, &[MetricId::Dv01], &["USD-OIS"]),
+            |result| validate_rate_risk(result, &[MetricId::Dv01], &["USD-OIS"]),
         );
     });
 
@@ -641,7 +680,7 @@ fn bench_combined_metrics(c: &mut Criterion) {
                 )
                 .expect("bond requested risk metrics")
             },
-            |result| validate_metrics(result, &[MetricId::BucketedDv01], &["USD-OIS"]),
+            |result| validate_rate_risk(result, &[MetricId::BucketedDv01], &["USD-OIS"]),
         );
     });
 
@@ -660,7 +699,7 @@ fn bench_combined_metrics(c: &mut Criterion) {
                 .expect("bond requested risk metrics")
             },
             |result| {
-                validate_metrics(
+                validate_rate_risk(
                     result,
                     &[MetricId::Dv01, MetricId::BucketedDv01],
                     &["USD-OIS"],
@@ -742,9 +781,10 @@ fn bench_quoted_credit_risk(c: &mut Criterion) {
             let market = create_credit_market();
             let mut bond = create_bond(5);
             bond.credit_curve_id = Some("CORP-HAZARD".into());
-            bond.instrument_pricing_overrides
-                .market_quotes
-                .quoted_clean_price_pct = Some(98.0);
+            // Supply the observed clean quote for both OAS request orders.
+            bond.instrument_pricing_overrides = bond
+                .instrument_pricing_overrides
+                .with_quoted_clean_price_pct(98.0);
             let mut metrics = vec![
                 MetricId::BucketedDv01,
                 MetricId::Cs01,

@@ -3,151 +3,22 @@
 //! Tests FX translation and internal FX exposure effects in parallel
 //! and waterfall attribution methodologies.
 
+use crate::attribution_support::{eur_forward, eur_usd, forward_market};
 use finstack_quant_attribution::{
     AttributionFactor, AttributionMethod, AttributionRequest, ExecutionPolicy, attribute_pnl,
     default_waterfall_order,
 };
-use finstack_quant_core::Result;
 use finstack_quant_core::config::FinstackConfig;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, create_date};
+use finstack_quant_core::dates::create_date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::math::interp::InterpStyle;
 use finstack_quant_core::money::Money;
-use finstack_quant_core::money::fx::{FxConversionPolicy, FxMatrix, FxProvider, FxQuery};
-use finstack_quant_core::types::Attributes;
 use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
-use finstack_quant_valuations::pricer::InstrumentType;
-use finstack_quant_valuations::results::ValuationResult;
 use std::sync::Arc;
-use std::sync::OnceLock;
 use time::Month;
-
-// Test FX provider with configurable rates
-struct TestFxProvider {
-    rate: f64,
-}
-
-impl FxProvider for TestFxProvider {
-    fn rate(
-        &self,
-        from: Currency,
-        to: Currency,
-        _on: finstack_quant_core::dates::Date,
-        _policy: FxConversionPolicy,
-    ) -> finstack_quant_core::Result<f64> {
-        if from == to {
-            Ok(1.0)
-        } else if from == Currency::EUR && to == Currency::USD {
-            Ok(self.rate)
-        } else if from == Currency::USD && to == Currency::EUR {
-            Ok(1.0 / self.rate)
-        } else {
-            Err(finstack_quant_core::Error::Validation(
-                "FX rate not found".to_string(),
-            ))
-        }
-    }
-}
-
-#[derive(Clone)]
-struct FxLinkedInstrument {
-    id: String,
-    notional: f64,
-    base_currency: Currency,
-    reporting_currency: Currency,
-}
-
-impl FxLinkedInstrument {
-    fn new(id: &str, notional: f64, base_currency: Currency, reporting_currency: Currency) -> Self {
-        Self {
-            id: id.to_string(),
-            notional,
-            base_currency,
-            reporting_currency,
-        }
-    }
-}
-
-impl Instrument for FxLinkedInstrument {
-    fn includes_valuation_date_cashflows(&self) -> bool {
-        true
-    }
-    fn id(&self) -> &str {
-        &self.id
-    }
-
-    fn key(&self) -> InstrumentType {
-        InstrumentType::Bond
-    }
-
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
-        self
-    }
-
-    fn attributes(&self) -> &Attributes {
-        static ATTRS: OnceLock<Attributes> = OnceLock::new();
-        ATTRS.get_or_init(Attributes::default)
-    }
-
-    fn attributes_mut(&mut self) -> &mut Attributes {
-        unreachable!("FxLinkedInstrument::attributes_mut should not be called in tests")
-    }
-
-    fn clone_box(&self) -> Box<dyn Instrument> {
-        Box::new(self.clone())
-    }
-
-    fn market_dependencies(
-        &self,
-    ) -> finstack_quant_core::Result<finstack_quant_valuations::instruments::MarketDependencies>
-    {
-        Ok(finstack_quant_valuations::instruments::MarketDependencies::new())
-    }
-
-    fn base_value(&self, market: &MarketContext, as_of: Date) -> Result<Money> {
-        if self.base_currency == self.reporting_currency {
-            return Ok(
-                Money::new(self.notional, self.reporting_currency).expect("valid money fixture")
-            );
-        }
-
-        let fx_matrix = market.fx().ok_or_else(|| {
-            finstack_quant_core::Error::Validation(
-                "FX matrix missing for FxLinkedInstrument".to_string(),
-            )
-        })?;
-        let query = FxQuery::new(
-            self.base_currency,
-            self.reporting_currency,
-            as_of,
-            FxConversionPolicy::CashflowDate,
-        );
-        let rate = fx_matrix.rate(query)?;
-
-        Ok(
-            Money::new(self.notional * rate.rate, self.reporting_currency)
-                .expect("valid money fixture"),
-        )
-    }
-
-    fn price_with_metrics(
-        &self,
-        market: &MarketContext,
-        as_of: Date,
-        _metrics: &[finstack_quant_valuations::metrics::MetricId],
-        _options: finstack_quant_valuations::instruments::PricingOptions,
-    ) -> std::result::Result<ValuationResult, finstack_quant_valuations::pricer::PricingError> {
-        let value = self.value(market, as_of)?;
-        Ok(ValuationResult::stamped(self.id(), as_of, value))
-    }
-}
 
 #[test]
 fn test_fx_attribution_parallel_internal_exposure() {
@@ -191,8 +62,8 @@ fn test_fx_attribution_parallel_internal_exposure() {
         .unwrap();
 
     // Create FX matrices with different EUR/USD rates
-    let fx_t0 = FxMatrix::new(Arc::new(TestFxProvider { rate: 1.1 }), None);
-    let fx_t1 = FxMatrix::new(Arc::new(TestFxProvider { rate: 1.2 }), None);
+    let fx_t0 = eur_usd(1.1);
+    let fx_t1 = eur_usd(1.2);
 
     let market_t0 = MarketContext::new()
         .insert(curve_t0)
@@ -290,43 +161,35 @@ fn test_waterfall_attribution_sum_equality() {
     let bond_instrument: Arc<dyn Instrument> = Arc::new(bond);
     let attribution = attribute_pnl(
         &AttributionMethod::Waterfall(default_waterfall_order()),
-        &AttributionRequest {
-            strict_validation: false,
-            model_params_t0: None,
-            ..AttributionRequest::new(
-                &bond_instrument,
-                &market_t0,
-                &market_t1,
-                as_of_t0,
-                as_of_t1,
-                &config,
-            )
-        },
+        &AttributionRequest::new(
+            &bond_instrument,
+            &market_t0,
+            &market_t1,
+            as_of_t0,
+            as_of_t1,
+            &config,
+        ),
     )
     .unwrap();
 
-    // Sum of all factors should equal total P&L (within tolerance)
-    let sum_of_factors = attribution.carry.amount()
-        + attribution.rates_curves_pnl.amount()
-        + attribution.credit_curves_pnl.amount()
-        + attribution.inflation_curves_pnl.amount()
-        + attribution.correlations_pnl.amount()
-        + attribution.fx_pnl.amount()
-        + attribution.vol_pnl.amount()
-        + attribution.model_params_pnl.amount()
-        + attribution.market_scalars_pnl.amount();
-
-    let expected_total = attribution.total_pnl.amount() - attribution.residual.amount();
-    let diff = (sum_of_factors - expected_total).abs();
-
+    // Independent semiannual US corporate cash ladder (usny ModifiedFollowing),
+    // ACT/365F, linear 0–5y DFs of 1–0.82 and 1–0.78.
     assert!(
-        diff < 0.01,
-        "Sum of factors ({}) should equal total - residual ({}), diff = {}",
-        sum_of_factors,
-        expected_total,
-        diff
+        (attribution.total_pnl.amount() + 45_013.698_63).abs() < 0.01,
+        "{}",
+        attribution.total_pnl
     );
-
+    assert!(
+        (attribution.rates_curves_pnl.amount() + 45_116.950_92).abs() < 0.01,
+        "{}",
+        attribution.rates_curves_pnl
+    );
+    assert!(
+        (attribution.carry.amount() - 103.25229).abs() < 0.01,
+        "{}",
+        attribution.carry
+    );
+    assert_eq!(attribution.fx_pnl.amount(), 0.0);
     // Residual should be very small for waterfall
     assert!(attribution.residual_within_tolerance(None, None));
 }
@@ -379,8 +242,8 @@ fn test_fx_attribution_cross_currency_exposure() {
         .unwrap();
 
     // Create FX matrices: EUR strengthened from 1.10 to 1.15 (EUR/USD)
-    let fx_t0 = FxMatrix::new(Arc::new(TestFxProvider { rate: 1.10 }), None);
-    let fx_t1 = FxMatrix::new(Arc::new(TestFxProvider { rate: 1.15 }), None); // EUR strengthened
+    let fx_t0 = eur_usd(1.10);
+    let fx_t1 = eur_usd(1.15); // EUR strengthened
 
     let market_t0 = MarketContext::new()
         .insert(eur_curve_t0)
@@ -435,18 +298,9 @@ fn test_fx_attribution_cross_currency_fx_pnl_sign_and_magnitude() {
     let as_of_t1 = create_date(2025, Month::January, 16).unwrap();
 
     // EUR exposure reported in USD (FX-linked valuation)
-    let instrument: Arc<dyn Instrument> = Arc::new(FxLinkedInstrument::new(
-        "EUR-USD-EXPOSURE",
-        1_000_000.0,
-        Currency::EUR,
-        Currency::USD,
-    ));
-
-    let fx_t0 = FxMatrix::new(Arc::new(TestFxProvider { rate: 1.10 }), None);
-    let fx_t1 = FxMatrix::new(Arc::new(TestFxProvider { rate: 1.15 }), None); // EUR strengthens
-
-    let market_t0 = MarketContext::new().insert_fx(fx_t0);
-    let market_t1 = MarketContext::new().insert_fx(fx_t1);
+    let instrument = eur_forward();
+    let market_t0 = forward_market(as_of_t0, 1.10);
+    let market_t1 = forward_market(as_of_t1, 1.15);
 
     let config = FinstackConfig::default();
     let attribution = attribute_pnl(
@@ -465,7 +319,7 @@ fn test_fx_attribution_cross_currency_fx_pnl_sign_and_magnitude() {
     )
     .unwrap();
 
-    let expected_fx_pnl = 1_000_000.0 * (1.15 - 1.10);
+    let expected_fx_pnl = 50_000.0;
     assert!(
         attribution.fx_pnl.amount() > 0.0,
         "FX P&L should be positive when EUR strengthens, got {}",
@@ -490,18 +344,9 @@ fn test_fx_attribution_cross_currency_fx_pnl_weakening() {
     let as_of_t0 = create_date(2025, Month::January, 15).unwrap();
     let as_of_t1 = create_date(2025, Month::January, 16).unwrap();
 
-    let instrument: Arc<dyn Instrument> = Arc::new(FxLinkedInstrument::new(
-        "EUR-USD-EXPOSURE-WEAK",
-        1_000_000.0,
-        Currency::EUR,
-        Currency::USD,
-    ));
-
-    let fx_t0 = FxMatrix::new(Arc::new(TestFxProvider { rate: 1.10 }), None);
-    let fx_t1 = FxMatrix::new(Arc::new(TestFxProvider { rate: 1.05 }), None); // EUR weakens
-
-    let market_t0 = MarketContext::new().insert_fx(fx_t0);
-    let market_t1 = MarketContext::new().insert_fx(fx_t1);
+    let instrument = eur_forward();
+    let market_t0 = forward_market(as_of_t0, 1.10);
+    let market_t1 = forward_market(as_of_t1, 1.05);
 
     let config = FinstackConfig::default();
     let attribution = attribute_pnl(
@@ -520,7 +365,7 @@ fn test_fx_attribution_cross_currency_fx_pnl_weakening() {
     )
     .unwrap();
 
-    let expected_fx_pnl = 1_000_000.0 * (1.05 - 1.10);
+    let expected_fx_pnl = -50_000.0;
     assert!(
         attribution.fx_pnl.amount() < 0.0,
         "FX P&L should be negative when EUR weakens, got {}",
@@ -564,8 +409,8 @@ fn test_fx_attribution_eur_weakening() {
         .unwrap();
 
     // EUR weakened from 1.10 to 1.05 (EUR/USD)
-    let fx_t0 = FxMatrix::new(Arc::new(TestFxProvider { rate: 1.10 }), None);
-    let fx_t1 = FxMatrix::new(Arc::new(TestFxProvider { rate: 1.05 }), None);
+    let fx_t0 = eur_usd(1.10);
+    let fx_t1 = eur_usd(1.05);
 
     let market_t0 = MarketContext::new()
         .insert(eur_curve.clone())
@@ -658,18 +503,14 @@ fn test_waterfall_factor_ordering_sensitivity() {
 
     let attr1 = attribute_pnl(
         &AttributionMethod::Waterfall(order1),
-        &AttributionRequest {
-            strict_validation: false,
-            model_params_t0: None,
-            ..AttributionRequest::new(
-                &bond_instrument,
-                &market_t0,
-                &market_t1,
-                as_of_t0,
-                as_of_t1,
-                &config,
-            )
-        },
+        &AttributionRequest::new(
+            &bond_instrument,
+            &market_t0,
+            &market_t1,
+            as_of_t0,
+            as_of_t1,
+            &config,
+        ),
     )
     .unwrap();
 
@@ -684,18 +525,14 @@ fn test_waterfall_factor_ordering_sensitivity() {
 
     let attr2 = attribute_pnl(
         &AttributionMethod::Waterfall(order2),
-        &AttributionRequest {
-            strict_validation: false,
-            model_params_t0: None,
-            ..AttributionRequest::new(
-                &bond_instrument,
-                &market_t0,
-                &market_t1,
-                as_of_t0,
-                as_of_t1,
-                &config,
-            )
-        },
+        &AttributionRequest::new(
+            &bond_instrument,
+            &market_t0,
+            &market_t1,
+            as_of_t0,
+            as_of_t1,
+            &config,
+        ),
     )
     .unwrap();
 
@@ -736,18 +573,14 @@ fn test_waterfall_rejects_non_carry_first_order() {
     let bad_order = vec![AttributionFactor::RatesCurves, AttributionFactor::Carry];
     let result = attribute_pnl(
         &AttributionMethod::Waterfall(bad_order),
-        &AttributionRequest {
-            strict_validation: false,
-            model_params_t0: None,
-            ..AttributionRequest::new(
-                &bond_instrument,
-                &market_t0,
-                &market_t1,
-                as_of_t0,
-                as_of_t1,
-                &config,
-            )
-        },
+        &AttributionRequest::new(
+            &bond_instrument,
+            &market_t0,
+            &market_t1,
+            as_of_t0,
+            as_of_t1,
+            &config,
+        ),
     );
     let err = result.expect_err("non-Carry-first order must be rejected");
     let msg = format!("{err}");
@@ -788,18 +621,14 @@ fn test_waterfall_rejects_duplicate_factors() {
     ];
     let result = attribute_pnl(
         &AttributionMethod::Waterfall(dup_order),
-        &AttributionRequest {
-            strict_validation: false,
-            model_params_t0: None,
-            ..AttributionRequest::new(
-                &bond_instrument,
-                &market_t0,
-                &market_t1,
-                as_of_t0,
-                as_of_t1,
-                &config,
-            )
-        },
+        &AttributionRequest::new(
+            &bond_instrument,
+            &market_t0,
+            &market_t1,
+            as_of_t0,
+            as_of_t1,
+            &config,
+        ),
     );
     let err = result.expect_err("duplicate factors must be rejected");
     let msg = format!("{err}");
@@ -812,24 +641,15 @@ fn test_waterfall_rejects_duplicate_factors() {
     let dup_carry = vec![AttributionFactor::Carry, AttributionFactor::Carry];
     let err = attribute_pnl(
         &AttributionMethod::Waterfall(dup_carry),
-        &AttributionRequest {
-            strict_validation: false,
-            model_params_t0: None,
-            ..AttributionRequest::new(
-                &bond_instrument,
-                &market_t0,
-                &market_t1,
-                as_of_t0,
-                as_of_t1,
-                &config,
-            )
-        },
+        &AttributionRequest::new(
+            &bond_instrument,
+            &market_t0,
+            &market_t1,
+            as_of_t0,
+            as_of_t1,
+            &config,
+        ),
     )
     .expect_err("duplicate Carry must be rejected");
     assert!(format!("{err}").contains("duplicate"));
 }
-
-finstack_quant_valuations::impl_empty_cashflow_provider!(
-    FxLinkedInstrument,
-    finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
-);

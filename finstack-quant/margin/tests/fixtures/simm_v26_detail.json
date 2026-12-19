@@ -1,0 +1,499 @@
+{
+  "detail": {
+    "components": [
+      {
+        "component": "IR_Delta",
+        "risk_class": "interest_rate",
+        "buckets": [
+          {
+            "bucket": "USD",
+            "weighted_sensitivities": [
+              {
+                "risk_factor": "USD",
+                "tenor": "10Y",
+                "sensitivity": -2500000000.0,
+                "risk_weight": 60,
+                "concentration_factor": 2.1320071635561044,
+                "weighted_sensitivity": -319801074533.41565
+              },
+              {
+                "risk_factor": "USD",
+                "tenor": "2Y",
+                "sensitivity": 4000000000.0,
+                "risk_weight": 66,
+                "concentration_factor": 2.1320071635561044,
+                "weighted_sensitivity": 562849891178.8115
+              }
+            ],
+            "k": 362039676379.1605,
+            "signed_sum": 243048816645.39587
+          },
+          {
+            "bucket": "EUR",
+            "weighted_sensitivities": [
+              {
+                "risk_factor": "EUR",
+                "tenor": "5Y",
+                "sensitivity": 60000,
+                "risk_weight": 60,
+                "concentration_factor": 1.0,
+                "weighted_sensitivity": 3600000.0
+              }
+            ],
+            "k": 3600000.0,
+            "signed_sum": 3600000.0
+          },
+          {
+            "bucket": "JPY",
+            "weighted_sensitivities": [
+              {
+                "risk_factor": "JPY",
+                "tenor": "5Y",
+                "sensitivity": -45000,
+                "risk_weight": 23,
+                "concentration_factor": 1.0,
+                "weighted_sensitivity": -1035000.0
+              }
+            ],
+            "k": 1035000.0,
+            "signed_sum": -1035000.0
+          }
+        ],
+        "margin": 362039934850.8032,
+        "historical_volatility_ratio": 1.0
+      },
+      {
+        "component": "IR_Vega",
+        "risk_class": "interest_rate",
+        "buckets": [
+          {
+            "bucket": "USD",
+            "weighted_sensitivities": [
+              {
+                "risk_factor": "USD",
+                "tenor": "5Y",
+                "sensitivity": 500000.0,
+                "risk_weight": 0.23,
+                "concentration_factor": 1.0,
+                "weighted_sensitivity": 115000.0
+              }
+            ],
+            "k": 115000.0,
+            "signed_sum": 115000.0
+          },
+          {
+            "bucket": "EUR",
+            "weighted_sensitivities": [
+              {
+                "risk_factor": "EUR",
+                "tenor": "10Y",
+                "sensitivity": -200000.0,
+                "risk_weight": 0.23,
+                "concentration_factor": 1.0,
+                "weighted_sensitivity": -46000.0
+              }
+            ],
+            "k": 46000.0,
+            "signed_sum": -46000.0
+          }
+        ],
+        "margin": 109340.75178084336,
+        "historical_volatility_ratio": 1.0
+      },
+      {
+        "component": "Credit_Qualifying_Delta",
+        "risk_class": "credit_qualifying",
+        "buckets": [
+          {
+            "bucket": "sovereign",
+            "weighted_sensitivities": [
+              {
+                "risk_factor": "SOV_A",
+                "tenor": "10Y",
+                "sensitivity": 9000.0,
+                "risk_weight": 75,
+                "concentration_factor": 1.0,
+                "weighted_sensitivity": 675000.0
+              }
+            ],
+            "k": 675000.0,
+            "signed_sum": 675000.0
+          },
+          {
+            "bucket": "financial",
+            "weighted_sensitivities": [
+              {
+                "risk_factor": "BANK_A",
+                "tenor": "5Y",
+                "sensitivity": 30000,
+                "risk_weight": 90,
+                "concentration_factor": 1.0,
+                "weighted_sensitivity": 2700000.0
+              },
+              {
+                "risk_factor": "BANK_B",
+                "tenor": "5Y",
+                "sensitivity": -12000,
+                "risk_weight": 90,
+                "concentration_factor": 1.0,
+                "weighted_sensitivity": -1080000.0
+              }
+            ],
+            "k": 2402848.3098189947,
+            "signed_sum": 1620000.0
+          },
+          {
+            "bucket": "residual",
+            "weighted_sensitivities": [
+              {
+                "risk_factor": "UNRATED",
+                "tenor": "5Y",
+                "sensitivity": 2000.0,
+                "risk_weight": 343,
+                "concentration_factor": 1.0,
+                "weighted_sensitivity": 686000.0
+              }
+            ],
+            "k": 686000.0,
+            "signed_sum": 686000.0
+          }
+        ],
+        "margin": 3343134.735010628,
+        "historical_volatility_ratio": 1.0
+      },
+      {
+        "component": "Credit_Qualifying_Vega",
+        "risk_class": "credit_qualifying",
+        "buckets": [
+          {
+            "bucket": "financial",
+            "weighted_sensitivities": [
+              {
+                "risk_factor": "BANK_A",
+                "tenor": "5Y",
+                "sensitivity": 7000,
+                "risk_weight": 0.76,
+                "concentration_factor": 1.0,
+                "weighted_sensitivity": 5320.0
+              }
+            ],
+            "k": 5320.0,
+            "signed_sum": 5320.0
+          }
+        ],
+        "margin": 5320,
+        "historical_volatility_ratio": 1.0
+      },
+      {
+        "component": "Credit_NonQualifying_Delta",
+        "risk_class": "credit_non_qualifying",
+        "buckets": [
+          {
+            "bucket": "residual",
+            "weighted_sensitivities": [
+              {
+                "risk_factor": "RMBS_1",
+                "tenor": "5Y",
+                "sensitivity": 15000,
+                "risk_weight": 1300,
+                "concentration_factor": 1.0,
+                "weighted_sensitivity": 19500000.0
+              },
+              {
+                "risk_factor": "RMBS_2",
+                "tenor": "5Y",
+                "sensitivity": -4000,
+                "risk_weight": 1300,
+                "concentration_factor": 1.0,
+                "weighted_sensitivity": -5200000.0
+              }
+            ],
+            "k": 17489711.261195824,
+            "signed_sum": 14300000.0
+          }
+        ],
+        "margin": 17489711.261195824,
+        "historical_volatility_ratio": 1.0
+      },
+      {
+        "component": "Credit_NonQualifying_Vega",
+        "risk_class": "credit_non_qualifying",
+        "buckets": [
+          {
+            "bucket": "residual",
+            "weighted_sensitivities": [
+              {
+                "risk_factor": "RMBS_1",
+                "tenor": "5Y",
+                "sensitivity": 3000,
+                "risk_weight": 0.76,
+                "concentration_factor": 1.0,
+                "weighted_sensitivity": 2280.0
+              }
+            ],
+            "k": 2280.0,
+            "signed_sum": 2280.0
+          }
+        ],
+        "margin": 2280,
+        "historical_volatility_ratio": 1.0
+      },
+      {
+        "component": "Equity_Delta",
+        "risk_class": "equity",
+        "buckets": [
+          {
+            "bucket": "MSFT",
+            "weighted_sensitivities": [
+              {
+                "risk_factor": "MSFT",
+                "tenor": null,
+                "sensitivity": -70000,
+                "risk_weight": 50,
+                "concentration_factor": 1.0,
+                "weighted_sensitivity": -3500000.0
+              }
+            ],
+            "k": 3500000.0,
+            "signed_sum": -3500000.0
+          },
+          {
+            "bucket": "AAPL",
+            "weighted_sensitivities": [
+              {
+                "risk_factor": "AAPL",
+                "tenor": null,
+                "sensitivity": 100000.0,
+                "risk_weight": 50,
+                "concentration_factor": 1.0,
+                "weighted_sensitivity": 5000000.0
+              }
+            ],
+            "k": 5000000.0,
+            "signed_sum": 5000000.0
+          }
+        ],
+        "margin": 6103277.807866852,
+        "historical_volatility_ratio": 1.0
+      },
+      {
+        "component": "Equity_Vega",
+        "risk_class": "equity",
+        "buckets": [
+          {
+            "bucket": "AAPL",
+            "weighted_sensitivities": [
+              {
+                "risk_factor": "AAPL",
+                "tenor": null,
+                "sensitivity": 40000,
+                "risk_weight": 0.45,
+                "concentration_factor": 1.0,
+                "weighted_sensitivity": 10800.0
+              }
+            ],
+            "k": 10800.0,
+            "signed_sum": 10800.0
+          }
+        ],
+        "margin": 10800,
+        "historical_volatility_ratio": 0.6
+      },
+      {
+        "component": "FX_Delta",
+        "risk_class": "fx",
+        "buckets": [
+          {
+            "bucket": "fx",
+            "weighted_sensitivities": [
+              {
+                "risk_factor": "EUR",
+                "tenor": null,
+                "sensitivity": 400000.0,
+                "risk_weight": 7.4,
+                "concentration_factor": 1.0,
+                "weighted_sensitivity": 2960000.0
+              },
+              {
+                "risk_factor": "BRL",
+                "tenor": null,
+                "sensitivity": -150000.0,
+                "risk_weight": 14.7,
+                "concentration_factor": 1.0,
+                "weighted_sensitivity": -2205000.0
+              }
+            ],
+            "k": 3218730.3397457823,
+            "signed_sum": 755000.0
+          }
+        ],
+        "margin": 3218730.3397457823,
+        "historical_volatility_ratio": 1.0
+      },
+      {
+        "component": "FX_Vega",
+        "risk_class": "fx",
+        "buckets": [
+          {
+            "bucket": "fx",
+            "weighted_sensitivities": [
+              {
+                "risk_factor": "EUR/USD",
+                "tenor": null,
+                "sensitivity": 90000.0,
+                "risk_weight": 0.48,
+                "concentration_factor": 1.0,
+                "weighted_sensitivity": 24623.999999999996
+              },
+              {
+                "risk_factor": "JPY/USD",
+                "tenor": null,
+                "sensitivity": -35000.0,
+                "risk_weight": 0.48,
+                "concentration_factor": 1.0,
+                "weighted_sensitivity": -9576.0
+              }
+            ],
+            "k": 21499.807627046335,
+            "signed_sum": 15047.999999999996
+          }
+        ],
+        "margin": 21499.80762704634,
+        "historical_volatility_ratio": 0.57
+      },
+      {
+        "component": "Commodity_Delta",
+        "risk_class": "commodity",
+        "buckets": [
+          {
+            "bucket": "2",
+            "weighted_sensitivities": [
+              {
+                "risk_factor": "2",
+                "tenor": null,
+                "sensitivity": 80000.0,
+                "risk_weight": 29,
+                "concentration_factor": 1.0,
+                "weighted_sensitivity": 2320000.0
+              }
+            ],
+            "k": 2320000.0,
+            "signed_sum": 2320000.0
+          },
+          {
+            "bucket": "12",
+            "weighted_sensitivities": [
+              {
+                "risk_factor": "12",
+                "tenor": null,
+                "sensitivity": -30000.0,
+                "risk_weight": 21,
+                "concentration_factor": 1.0,
+                "weighted_sensitivity": -630000.0
+              }
+            ],
+            "k": 630000.0,
+            "signed_sum": -630000.0
+          }
+        ],
+        "margin": 2227286.2411463866,
+        "historical_volatility_ratio": 1.0
+      },
+      {
+        "component": "Commodity_Vega",
+        "risk_class": "commodity",
+        "buckets": [
+          {
+            "bucket": "2",
+            "weighted_sensitivities": [
+              {
+                "risk_factor": "2",
+                "tenor": null,
+                "sensitivity": 20000.0,
+                "risk_weight": 0.55,
+                "concentration_factor": 1.0,
+                "weighted_sensitivity": 8140.000000000001
+              }
+            ],
+            "k": 8140.000000000001,
+            "signed_sum": 8140.000000000001
+          }
+        ],
+        "margin": 8140,
+        "historical_volatility_ratio": 0.74
+      },
+      {
+        "component": "interest_rate_Curvature",
+        "risk_class": "interest_rate",
+        "buckets": [
+          {
+            "bucket": "USD",
+            "weighted_sensitivities": [
+              {
+                "risk_factor": "OIS",
+                "tenor": "5Y",
+                "sensitivity": 500,
+                "risk_weight": 1,
+                "concentration_factor": 1.0,
+                "weighted_sensitivity": 500.0
+              }
+            ],
+            "k": 500.0,
+            "signed_sum": 500.0
+          }
+        ],
+        "margin": 15017.873700817596,
+        "historical_volatility_ratio": 0.47
+      },
+      {
+        "component": "equity_Curvature",
+        "risk_class": "equity",
+        "buckets": [
+          {
+            "bucket": "residual",
+            "weighted_sensitivities": [
+              {
+                "risk_factor": "ACME",
+                "tenor": null,
+                "sensitivity": 250,
+                "risk_weight": 1,
+                "concentration_factor": 1.0,
+                "weighted_sensitivity": 250.0
+              }
+            ],
+            "k": 250.0,
+            "signed_sum": 250.0
+          }
+        ],
+        "margin": 1658.7241502553034,
+        "historical_volatility_ratio": 1.0
+      }
+    ],
+    "risk_class_margins": {
+      "interest_rate": 362040059209.4287,
+      "credit_qualifying": 3348454.735010628,
+      "credit_non_qualifying": 17491991.261195824,
+      "equity": 6115736.532017107,
+      "fx": 3240230.147372829,
+      "commodity": 2235426.2411463866
+    },
+    "mpor_scale": 1.4142135623730951
+  },
+  "breakdown": {
+    "IR_Delta": 512001785986.67773,
+    "IR_Vega": 154631.17408853883,
+    "Credit_Qualifying_Delta": 4727906.4830926135,
+    "Credit_Qualifying_Vega": 7523.616151824866,
+    "Credit_NonQualifying_Delta": 24734186.867572583,
+    "Credit_NonQualifying_Vega": 3224.406922210657,
+    "Equity_Delta": 8631338.250816036,
+    "Equity_Vega": 15273.506473629428,
+    "FX_Delta": 4551972.100090246,
+    "FX_Vega": 30405.319534581446,
+    "Commodity_Delta": 3149858.409516212,
+    "Commodity_Vega": 11511.698397716995,
+    "interest_rate_Curvature": 21238.48066570247,
+    "equity_Curvature": 2345.790189526838
+  },
+  "amount": 512005558670.9631
+}

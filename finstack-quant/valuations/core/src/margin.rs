@@ -173,38 +173,20 @@ mod tests {
     /// 5Y to 10Y, so 60% / 40% (it used to go wholly to "10Y").
     #[test]
     fn ir_tenor_split_uses_every_simm_vertex_linearly() {
-        let weight = |years: f64, vertex: &str| -> f64 {
-            split_ir_tenor(years)
-                .iter()
-                .filter(|(label, _)| *label == vertex)
-                .map(|(_, w)| w)
-                .sum()
-        };
-        assert!((weight(0.25, "3M") - 1.0).abs() < 1e-12);
-        assert!((weight(7.0, "5Y") - 0.6).abs() < 1e-12);
-        assert!((weight(7.0, "10Y") - 0.4).abs() < 1e-12);
-        assert!((weight(1.0, "1Y") - 1.0).abs() < 1e-12);
-        assert!((weight(0.01, "2W") - 1.0).abs() < 1e-12);
-        assert!((weight(40.0, "30Y") - 1.0).abs() < 1e-12);
-        // 0.75Y sits halfway between 6M and 1Y.
-        assert!((weight(0.75, "6M") - 0.5).abs() < 1e-12);
-        assert!((weight(0.75, "1Y") - 0.5).abs() < 1e-12);
+        assert_eq!(split_ir_tenor(0.25), [("1M", 0.0), ("3M", 1.0)]);
+        assert_eq!(split_ir_tenor(7.0), [("5Y", 0.6), ("10Y", 0.4)]);
+        assert_eq!(split_ir_tenor(1.0), [("6M", 0.0), ("1Y", 1.0)]);
+        assert_eq!(split_ir_tenor(0.01), [("2W", 1.0), ("2W", 0.0)]);
+        assert_eq!(split_ir_tenor(40.0), [("30Y", 1.0), ("30Y", 0.0)]);
+        assert_eq!(split_ir_tenor(0.75), [("6M", 0.5), ("1Y", 0.5)]);
     }
 
     #[test]
     fn credit_tenor_split_uses_credit_vertices() {
-        let weight = |years: f64, vertex: &str| -> f64 {
-            split_credit_tenor(years)
-                .iter()
-                .filter(|(label, _)| *label == vertex)
-                .map(|(_, w)| w)
-                .sum()
-        };
         // Hand values: 4Y is halfway from 3Y to 5Y; 12Y is beyond 10Y.
-        assert!((weight(4.0, "3Y") - 0.5).abs() < 1e-12);
-        assert!((weight(4.0, "5Y") - 0.5).abs() < 1e-12);
-        assert!((weight(12.0, "10Y") - 1.0).abs() < 1e-12);
-        assert!((weight(0.5, "1Y") - 1.0).abs() < 1e-12);
+        assert_eq!(split_credit_tenor(4.0), [("3Y", 0.5), ("5Y", 0.5)]);
+        assert_eq!(split_credit_tenor(12.0), [("10Y", 1.0), ("10Y", 0.0)]);
+        assert_eq!(split_credit_tenor(0.5), [("1Y", 1.0), ("1Y", 0.0)]);
     }
 
     #[test]

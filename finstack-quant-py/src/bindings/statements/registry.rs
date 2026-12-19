@@ -10,7 +10,6 @@ use pyo3::prelude::*;
 #[pyclass(
     name = "MetricDefinition",
     module = "finstack_quant.statements",
-    skip_from_py_object,
     frozen
 )]
 #[derive(Clone)]
@@ -50,11 +49,7 @@ serde_getters!(
 serde_repr!(PyMetricDefinition, "MetricDefinition");
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._registry", "Registry")]
-#[pyclass(
-    name = "Registry",
-    module = "finstack_quant.statements",
-    skip_from_py_object
-)]
+#[pyclass(name = "Registry", module = "finstack_quant.statements")]
 #[derive(Clone)]
 pub struct PyRegistry {
     pub(crate) inner: finstack_quant_statements::registry::Registry,

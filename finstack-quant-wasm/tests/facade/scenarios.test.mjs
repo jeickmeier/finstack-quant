@@ -145,17 +145,16 @@ test('horizon facade includes Rust-computed returns and factor contributions', (
     })
   );
   const result = scenarios.computeHorizonReturn(instrument, market, '2025-01-15', spec);
-  const initial = Number(result.initial_value.amount);
-  const totalPnl = Number(result.attribution.total_pnl.amount);
+  // Offline decimal DCF. The deposit pays 4% for 181 ACT/360 days. The
+  // log-linear 0.98 six-month factor rolls forward 31 ACT/365F days.
   assert.equal(result.initial_value.currency, 'USD');
   assert.equal(result.horizon_days, 31);
+  assert.ok(Math.abs(Number(result.initial_value.amount) - 999874.9039821686) < 1e-8);
+  assert.ok(Math.abs(Number(result.terminal_value.amount) - 1003312.0617023663) < 1e-8);
+  assert.ok(Math.abs(Number(result.attribution.total_pnl.amount) - 3437.15772019767) < 1e-8);
   assert.equal(typeof result.summary.total_return, 'number');
-  assert.ok(Math.abs(result.summary.total_return - totalPnl / initial) < 1e-12);
-  assert.ok(
-    Math.abs(
-      result.summary.annualized_return - ((1 + result.summary.total_return) ** (365 / 31) - 1)
-    ) < 1e-12
-  );
+  assert.ok(Math.abs(result.summary.total_return - 0.003437587748735985) < 1e-12);
+  assert.ok(Math.abs(result.summary.annualized_return - 0.04123281965847563) < 1e-12);
   assert.deepEqual(Object.keys(result.summary.factor_contributions).sort(), [
     'carry',
     'correlations',
@@ -167,11 +166,8 @@ test('horizon facade includes Rust-computed returns and factor contributions', (
     'rates_curves',
     'volatility',
   ]);
-  assert.ok(
-    Math.abs(
-      result.summary.factor_contributions.carry - Number(result.attribution.carry.amount) / initial
-    ) < 1e-12
-  );
+  assert.ok(Math.abs(Number(result.attribution.carry.amount) - 3437.15772019767) < 1e-8);
+  assert.ok(Math.abs(result.summary.factor_contributions.carry - 0.003437587748735985) < 1e-12);
   assert.equal(result.scenario_report.user_operations, 1);
 });
 
@@ -209,14 +205,60 @@ for (const [name, method] of horizonMethods()) {
         ],
       })
     );
-    for (const input of [instrument, bond.toJson()]) {
+    // Decimal log-linear discounting before and after a parallel 25 bp shift.
+    // QuantLib US Settlement Modified Following, 18 remaining 30/360 coupons.
+    // Tangent from the time-weighted discounted cashflows. The metrics
+    // case adds street convexity for the bond. Deposits publish DV01 only.
+    // A one-bp finite difference has truncation error relative to the analytic derivative.
+    for (const [input, initial, terminal, totalReturn, rates] of [
+      [
+        instrument,
+        999874.9039821686,
+        998636.1010863188,
+        -0.0012389578845474428,
+        {
+          parallel: -0.0012389578845474428,
+          waterfall: -0.0012389578845474428,
+          taylor: -0.0012397260273972603,
+          metrics_based: -0.0012397260273972603,
+        },
+      ],
+      [
+        bond.toJson(),
+        105.48354059440277,
+        103.55901656664784,
+        -0.01824478034118101,
+        {
+          parallel: -0.01824478034118101,
+          waterfall: -0.01824478034118101,
+          taylor: -0.018435404907605504,
+          metrics_based: -0.01824085272725701,
+        },
+      ],
+    ]) {
       const result = scenarios.computeHorizonReturn(input, market, '2025-01-15', spec, method);
-      assert.ok(Number(result.initial_value.amount) > 0);
-      assert.ok(Number(result.terminal_value.amount) > 0);
+      assert.ok(Math.abs(Number(result.initial_value.amount) - initial) < 1e-8);
+      assert.ok(Math.abs(Number(result.terminal_value.amount) - terminal) < 1e-8);
       assert.equal(result.initial_value.currency, 'USD');
-      assert.ok(Number.isFinite(result.summary.total_return));
+      assert.ok(Math.abs(result.summary.total_return - totalReturn) < 1e-12);
       assert.equal(result.summary.annualized_return, null);
-      assert.ok(Object.values(result.summary.factor_contributions).every(Number.isFinite));
+      const factors = result.summary.factor_contributions;
+      assert.ok(
+        Math.abs(factors.rates_curves - rates[name]) < 1e-8,
+        [name, factors.rates_curves, rates[name]].join(' ')
+      );
+      for (const factor of [
+        'carry',
+        'correlations',
+        'credit_curves',
+        'fx',
+        'inflation_curves',
+        'market_scalars',
+        'model_parameters',
+        'volatility',
+      ]) {
+        assert.ok(Math.abs(factors[factor]) < 1e-12, factor);
+      }
     }
   });
 }
@@ -239,7 +281,12 @@ test('floating horizons preserve opening-day and crossed fixings for every metho
     base: origin,
     day_count: 'act_360',
     index_tenor: { count: 3, unit: 'months' },
-    knot_points: [0, 1, 2].map((t) => [t, Math.exp(-0.03 * t)]),
+    // ACT/360 projection factors for a flat 3% continuous forward.
+    knot_points: [
+      [0, 1],
+      [1, 0.9704455335485082],
+      [2, 0.9417645335842487],
+    ],
     interp_style: 'log_linear',
     extrapolation: 'extend',
     rate_calibration: null,
@@ -259,12 +306,36 @@ test('floating horizons preserve opening-day and crossed fixings for every metho
       ],
     })
   );
-  for (const [issueDate, afterRelease] of [
-    [origin, false],
-    ['2025-01-03', false],
-    [origin, true],
-    ['2025-01-06', false],
-    ['2025-01-06', true],
+  // Offline Decimal FRN worksheet. Simple ACT/360 term fixings use 91 days
+  // on Jan 2 and 90 on Jan 3 and Jan 6. Discount the short-front coupon
+  // schedule on the Hagan-West curve. The Jan 2 one-day stub pays before roll.
+  for (const [issueDate, afterRelease, reset, initial, terminal, totalReturn] of [
+    [
+      origin,
+      false,
+      0.03011403808066794,
+      994014.0807485277,
+      994440.0648004062,
+      0.0005546207392854718,
+    ],
+    [
+      '2025-01-03',
+      false,
+      0.030112781778135755,
+      993888.7813474961,
+      994440.0648004062,
+      0.0005546731820060824,
+    ],
+    [origin, true, 0.075, 994138.7466924888, 994440.0648004062, 0.0005545685748107321],
+    ['2025-01-06', false, undefined, 993517.5582920077, 994068.6358374443, 0.0005546731820060824],
+    [
+      '2025-01-06',
+      true,
+      0.030112781778135755,
+      993517.5582920077,
+      994068.6358374443,
+      0.0005546731820060824,
+    ],
   ]) {
     const snapshot = structuredClone(state);
     if (afterRelease) {
@@ -304,25 +375,27 @@ test('floating horizons preserve opening-day and crossed fixings for every metho
     );
     const rolledSeries = rolled.market.series.find((series) => series.id === 'FIXING:USD-SOFR-3M');
     const fixing = rolledSeries?.observations.find(([date]) => date === issueDate);
-    assert.equal(Boolean(fixing), issueDate < rolled.report.time_roll.new_date || afterRelease);
-    if (afterRelease && issueDate === origin) {
-      assert.equal(fixing[1], 0.075);
-    } else if (fixing) {
-      assert.ok(fixing[1] > 0.029 && fixing[1] < 0.031, 'crossed reset uses the 3% forward');
+    if (reset === undefined) {
+      assert.equal(fixing, undefined);
+    } else {
+      assert.ok(Math.abs(fixing[1] - reset) < 1e-14);
     }
+    assert.equal(rolled.report.time_roll.new_date, '2025-01-06');
     const closing = valuations.instruments.priceInstrument(
       JSON.stringify(rolled.instruments[0]),
       JSON.stringify(rolled.market),
       rolled.report.time_roll.new_date
     ).value;
+    assert.ok(Math.abs(Number(opening.amount) - initial) < 1e-8);
+    assert.ok(Math.abs(Number(closing.amount) - terminal) < 1e-8);
     for (const [name, method] of horizonMethods()) {
       const result = scenarios.computeHorizonReturn(instrument, market, origin, spec, method);
-      assert.ok(Number.isFinite(Number(result.initial_value.amount)));
-      assert.ok(Number.isFinite(Number(result.terminal_value.amount)));
+      assert.ok(Math.abs(Number(result.initial_value.amount) - initial) < 1e-8);
+      assert.ok(Math.abs(Number(result.terminal_value.amount) - terminal) < 1e-8);
       assert.deepEqual(result.initial_value, opening, `${issueDate} ${name} opening`);
       assert.deepEqual(result.terminal_value, closing, `${issueDate} ${name} closing`);
       assert.equal(result.horizon_days, 4);
-      assert.ok(Number.isFinite(result.summary.total_return));
+      assert.ok(Math.abs(result.summary.total_return - totalReturn) < 1e-12, issueDate);
       assert.deepEqual(result.scenario_report.warnings, []);
       assert.ok(
         !result.attribution.meta.notes.some((note) => note.includes('theta factor failed'))
@@ -371,7 +444,8 @@ test('scenario facade returns reusable shocked instrument copies', () => {
   assert.equal(result.instruments.length, 1);
   const shock =
     result.instruments[0].instrument.spec.scenario_pricing_overrides.scenario_price_shock_decimal;
-  assert.ok(Math.abs(100 * (1 + shock) - 16) < 1e-12);
+  // Two 60% losses leave 16% of the opening mark. A further 50% loss leaves 8%.
+  assert.ok(Math.abs(shock - -0.84) < 1e-14);
   const priced = scenarios.applyMarketScenario(spec, market, '2025-01-15', original);
   assert.deepEqual(priced.report, result.report);
   assert.equal(priced.asOf, '2025-01-15');
@@ -390,7 +464,7 @@ test('scenario facade returns reusable shocked instrument copies', () => {
   );
   const nextShock =
     next.instruments[0].instrument.spec.scenario_pricing_overrides.scenario_price_shock_decimal;
-  assert.ok(Math.abs(100 * (1 + nextShock) - 8) < 1e-12);
+  assert.ok(Math.abs(nextShock - -0.92) < 1e-14);
 });
 
 const AS_OF = '2025-01-15';
@@ -684,14 +758,15 @@ test('computeHorizonReturn includes the Rust summary, explanation, and bucket sh
   );
   assert.equal(result.horizon_days, 31);
   assert.equal(result.summary.currency, 'USD');
-  // Python: compute_horizon_return(...).total_return / annualized_return /
-  // factor_contribution("carry") on the same inputs.
-  assert.ok(Math.abs(result.summary.total_return - 0.0023899669679482228) < 1e-12);
-  assert.ok(Math.abs(result.summary.annualized_return - 0.028505070795274978) < 1e-12);
-  assert.ok(Math.abs(result.summary.factor_contributions.carry - 0.0034203488888837974) < 1e-12);
+  // Offline decimal DCF with monotone-convex discount interpolation,
+  // 31 elapsed days and a 25 bp shift on the remaining 150 ACT/365F days.
+  assert.ok(Math.abs(Number(result.initial_value.amount) - 999876.5946955216) < 1e-8);
+  assert.ok(Math.abs(Number(result.terminal_value.amount) - 1002266.2667288688) < 1e-8);
+  assert.ok(Math.abs(Number(result.attribution.total_pnl.amount) - 2389.67203334715) < 1e-8);
+  assert.ok(Math.abs(result.summary.total_return - 0.002389966967948527) < 1e-12);
+  assert.ok(Math.abs(result.summary.annualized_return - 0.02850507079527969) < 1e-12);
+  assert.ok(Math.abs(result.summary.factor_contributions.carry - 0.003420348888884268) < 1e-12);
   assert.equal(Object.keys(result.summary.factor_contributions).length, 9);
-  const ratio = Number(result.attribution.total_pnl.amount) / Number(result.initial_value.amount);
-  assert.ok(Math.abs(result.summary.total_return - ratio) < 1e-12);
 
   const explicit = scenarios.computeHorizonReturn(
     DEPOSIT,

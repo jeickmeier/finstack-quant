@@ -6,7 +6,6 @@ use finstack_quant_core::{
     Error, Result,
     math::{
         special_functions::{norm_cdf_unchecked, norm_pdf_unchecked, standard_normal_inv_cdf},
-        stats::LeastSquares,
         summation::neumaier_sum,
     },
 };
@@ -205,14 +204,11 @@ fn require_overlap(x: &[f64], y: &[usize], beta: &[f64], cuts: &[f64]) -> Result
             }
         }
     }
-    let projection =
-        LeastSquares::fit(&scores, width, &vec![1.; scores.len() / width], false, None)?;
-    if projection.residuals().iter().any(|&r| r <= 0.5) {
-        return Err(Error::Validation(
-            "grade separation or unresolved outcome overlap, consider explicit ridge".into(),
-        ));
-    }
-    Ok(())
+    crate::regression::require_score_overlap(
+        &scores,
+        width,
+        "grade separation or unresolved outcome overlap, consider explicit ridge",
+    )
 }
 
 /// Estimate a quarterly ordered probit for surviving borrower grades.

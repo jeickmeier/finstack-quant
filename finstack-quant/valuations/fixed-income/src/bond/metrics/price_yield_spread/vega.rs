@@ -160,8 +160,9 @@ mod tests {
     use finstack_quant_core::market_data::term_structures::{DiscountCurve, HazardCurve};
     use finstack_quant_core::money::Money;
     use finstack_quant_core::types::CurveId;
+    use finstack_quant_valuations_core::instruments::Instrument;
     use finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides;
-    use std::sync::Arc;
+    use finstack_quant_valuations_core::metrics::MetricId;
     use time::macros::date;
 
     #[test]
@@ -188,7 +189,6 @@ mod tests {
             "USD-OIS",
         )
         .expect("bond should build");
-        bond.settlement_convention = None;
         bond.credit_curve_id = Some(CurveId::new("USD-CREDIT"));
         bond.call_put = Some(CallPutSchedule {
             calls: vec![CallPut {
@@ -202,9 +202,7 @@ mod tests {
         bond.instrument_pricing_overrides = InstrumentPricingOverrides::default()
             .with_quoted_oas(0.0)
             .with_hw1f_sigma(0.015)
-            .with_hazard_sigma(0.005)
-            .with_tree_steps(16)
-            .with_mc_paths(128);
+            .with_hazard_sigma(0.005);
 
         let market = MarketContext::new()
             .insert(
@@ -237,35 +235,30 @@ mod tests {
             },
         ));
 
-        for (label, instrument) in [("call", bond), ("return floor", floor_only)] {
-            let mut context = MetricContext::new(
-                Arc::new(instrument),
-                Arc::new(market.clone()),
-                as_of,
-                Money::from((1_000_i64, Currency::USD)),
-                MetricContext::default_config(),
-            );
-            let vega = EmbeddedOptionVegaCalculator
-                .calculate(&mut context)
+        // Independent Gaussian quadrature on both factors, 2% hazard,
+        // 40% recovery and 0.5% hazard volatility. At 0.5% and 2.5% rate
+        // volatility the Jan 1 call costs USD 13.772 and 34.013. Allowing
+        // exercise on Jan 2 as well gives USD 13.774 and 34.026 for the
+        // floor. USD 1.10 rounds up five Monte Carlo standard errors at
+        // the default 20,000 independent estimators.
+        for (label, instrument, expected) in [
+            ("call", bond, -10.120),
+            ("return floor", floor_only, -10.126),
+        ] {
+            let result = instrument
+                .price_with_metrics(
+                    &market,
+                    as_of,
+                    &[MetricId::EmbeddedOptionVega],
+                    Default::default(),
+                )
                 .unwrap_or_else(|error| panic!("{label} vega failed: {error}"));
-            assert!(
-                vega.is_finite(),
-                "rates-credit {label} vega must be finite, got {vega}"
-            );
-            if label == "return floor" {
-                assert!(
-                    vega.abs() > 1.0e-8,
-                    "floor-only bond must retain optionality in vega, got {vega}"
-                );
-            }
+            let vega = result.measures[&MetricId::EmbeddedOptionVega];
+            assert!((vega - expected).abs() < 1.10, "{label} vega {vega}");
         }
     }
 
-    /// With positive hazard sigma a zero rate sigma changes the joint
-    /// process. A smaller authorized bump keeps both axes active, even
-    /// when the rate marginal is numerically saturated.
-    #[test]
-    fn rates_credit_vega_survives_a_saturated_rate_marginal() {
+    fn saturated_rate_case() -> (Bond, MarketContext, finstack_quant_core::dates::Date) {
         let as_of = date!(2024 - 07 - 15);
         let mut bond = Bond::fixed(
             "RATES-CREDIT-VEGA-SATURATED",
@@ -290,8 +283,7 @@ mod tests {
         bond.instrument_pricing_overrides = InstrumentPricingOverrides::default()
             .with_hw1f_sigma(0.01)
             .with_hw1f_mean_reversion(0.03)
-            .with_hazard_sigma(0.01)
-            .with_mc_paths(64);
+            .with_hazard_sigma(0.01);
         let model_config = &mut bond.instrument_pricing_overrides.model_config;
         model_config.hazard_mean_reversion = Some(0.02);
         model_config.rate_credit_correlation = Some(0.1);
@@ -320,31 +312,52 @@ mod tests {
                 .expect("hazard curve"),
             )
             .expect("insert market curve");
-        let mut context = MetricContext::new(
-            Arc::new(bond),
-            Arc::new(market),
-            as_of,
-            Money::from((1_000_000_i64, Currency::USD)),
-            MetricContext::default_config(),
-        );
-        let error = EmbeddedOptionVegaCalculator
-            .calculate(&mut context)
-            .expect_err("axis change");
-        assert!(error.to_string().contains("stochastic axes"));
-        context.set_metric_pricing_overrides(Some(
-            finstack_quant_valuations_core::instruments::pricing_overrides::MetricPricingOverrides::default()
-                .with_vol_bump_decimal(0.01 - 1e-8),
-        ));
-        let vega = EmbeddedOptionVegaCalculator
-            .calculate(&mut context)
-            .expect("vega should price");
-        assert!(vega.is_finite(), "vega must be finite, got {vega}");
+        (bond, market, as_of)
+    }
+
+    #[test]
+    fn rates_credit_vega_rejects_a_default_bump_that_removes_the_rate_factor() {
+        let (bond, market, as_of) = saturated_rate_case();
+        let error = bond
+            .price_with_metrics(
+                &market,
+                as_of,
+                &[MetricId::EmbeddedOptionVega],
+                Default::default(),
+            )
+            .expect_err("the default -1 point endpoint has zero rate volatility");
+        assert!(error.to_string().contains("stochastic axes"), "{error}");
+    }
+
+    #[test]
+    fn rates_credit_vega_survives_a_saturated_rate_marginal() {
+        let (mut bond, market, as_of) = saturated_rate_case();
+        // The requested 0.999999 point step leaves a positive 1e-8
+        // rate volatility at the lower endpoint. Both factors stay active.
+        bond.metric_pricing_overrides = bond
+            .metric_pricing_overrides
+            .with_vol_bump_decimal(0.009_999_99);
+        let result = bond
+            .price_with_metrics(
+                &market,
+                as_of,
+                &[MetricId::EmbeddedOptionVega],
+                Default::default(),
+            )
+            .expect("vega at the requested step");
+        // Independent 160-point Gauss-Hermite integration on each factor
+        // at the 102 call, with 3%/2% reversion and 10% correlation.
+        // The Gaussian benchmark gives -1,760 and -17,786 USD at the
+        // endpoints. Allow USD 700 (about five standard errors) for the
+        // production simulation with a nonnegative hazard process.
+        let vega = result.measures[&MetricId::EmbeddedOptionVega];
+        assert!((vega - (-8_013.0)).abs() < 700.0, "vega {vega}");
     }
 
     #[test]
     fn standalone_vega_normalizes_equivalent_clean_and_dirty_quotes() {
         let as_of = date!(2025 - 01 - 01);
-        let mut clean_bond = Bond::fixed(
+        let mut bond = Bond::fixed(
             "QUOTE-NORMALIZED-VEGA",
             Money::from((1_000_i64, Currency::USD)),
             finstack_quant_core::types::Rate::from_decimal(0.06).expect("valid rate fixture"),
@@ -354,8 +367,7 @@ mod tests {
             "USD-OIS",
         )
         .expect("bond should build");
-        clean_bond.settlement_convention = None;
-        clean_bond.call_put = Some(CallPutSchedule {
+        bond.call_put = Some(CallPutSchedule {
             calls: vec![CallPut {
                 start: date!(2028 - 01 - 15),
                 end: date!(2028 - 01 - 15),
@@ -364,14 +376,9 @@ mod tests {
             }],
             puts: vec![],
         });
-        clean_bond.instrument_pricing_overrides = InstrumentPricingOverrides::default()
-            .with_quoted_clean_price_pct(100.0)
+        let model = InstrumentPricingOverrides::default()
             .with_hw1f_sigma(0.01)
-            .with_tree_steps(16);
-        clean_bond
-            .instrument_pricing_overrides
-            .model_config
-            .hw1f_mean_reversion = Some(0.03);
+            .with_hw1f_mean_reversion(0.03);
         let market = MarketContext::new()
             .insert(
                 DiscountCurve::builder("USD-OIS")
@@ -384,37 +391,37 @@ mod tests {
                     .expect("discount curve should build"),
             )
             .expect("insert market curve");
+        // US corporate T+1 settles Jan 2. From Jul 15 the US 30/360
+        // accrual is 167 days on USD 1,000 at 6%.
         let quote_context =
-            crate::bond::pricing::settlement::QuoteDateContext::new(&clean_bond, &market, as_of)
+            crate::bond::pricing::settlement::QuoteDateContext::new(&bond, &market, as_of)
                 .expect("quote context");
-        let dirty_amount = quote_context.dirty_from_clean_pct(100.0, clean_bond.notional.amount());
-        let mut dirty_bond = clean_bond.clone();
-        dirty_bond
-            .instrument_pricing_overrides
-            .market_quotes
-            .quoted_clean_price_pct = None;
-        dirty_bond
-            .instrument_pricing_overrides
-            .market_quotes
-            .quoted_dirty_price_currency = Some(dirty_amount);
+        assert_eq!(quote_context.quote_date, date!(2025 - 01 - 02));
+        assert!((quote_context.accrued_at_quote_date - 27.833_333_333_333_332).abs() < 1e-10);
 
-        let calculate = |bond: Bond| {
-            let mut context = MetricContext::new(
-                Arc::new(bond),
-                Arc::new(market.clone()),
-                as_of,
-                Money::from((1_000_i64, Currency::USD)),
-                MetricContext::default_config(),
+        // Independent state-price integration on the default Hull-White
+        // grid with QuantLib US payment dates. Solving at conditioned settlement
+        // gives 0.017019077892995685 OAS. At that spread the Jan 15 call costs
+        // the holder USD 1.057991517 and 21.481581928 at 0% and 2% sigma.
+        for quote in [
+            model.clone().with_quoted_clean_price_pct(100.0),
+            model.with_quoted_dirty_price_currency(1_027.833_333_333_333_3),
+        ] {
+            let mut quoted = bond.clone();
+            quoted.instrument_pricing_overrides = quote;
+            let result = quoted
+                .price_with_metrics(
+                    &market,
+                    as_of,
+                    &[MetricId::EmbeddedOptionVega],
+                    Default::default(),
+                )
+                .expect("standalone vega");
+            let vega = result.measures[&MetricId::EmbeddedOptionVega];
+            assert!(
+                (vega - (-10.211_795_205_425_945)).abs() < 1e-8,
+                "vega {vega}"
             );
-            EmbeddedOptionVegaCalculator
-                .calculate(&mut context)
-                .expect("standalone vega")
-        };
-        let from_clean = calculate(clean_bond);
-        let from_dirty = calculate(dirty_bond);
-        assert!(
-            (from_clean - from_dirty).abs() < 1.0e-8,
-            "equivalent settlement clean and dirty quotes must resolve the same OAS: clean={from_clean}, dirty={from_dirty}"
-        );
+        }
     }
 }

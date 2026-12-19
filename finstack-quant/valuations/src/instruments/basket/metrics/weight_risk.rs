@@ -100,7 +100,7 @@ mod tests {
     use std::sync::Arc;
 
     #[test]
-    fn linear_weight_risk_matches_explicit_bump_and_reprice() {
+    fn linear_weight_risk_matches_funded_transfer_values() {
         let constituents = vec![
             BasketConstituent {
                 id: "AAPL".to_string(),
@@ -162,8 +162,8 @@ mod tests {
         let base_pv = basket.value(market.as_ref(), as_of).expect("base pv");
 
         let mut context = MetricContext::new(
-            Arc::new(basket.clone()),
-            Arc::clone(&market),
+            Arc::new(basket),
+            market,
             as_of,
             base_pv,
             MetricContext::default_config(),
@@ -172,41 +172,19 @@ mod tests {
             .calculate(&mut context)
             .expect("weight risk");
 
-        let mut expected_total = 0.0;
-        for (idx, constituent) in basket.constituents.iter().enumerate() {
-            let total_other_weight: f64 = basket
-                .constituents
-                .iter()
-                .enumerate()
-                .filter_map(|(i, c)| (i != idx).then_some(c.weight))
-                .sum();
-            let mut bumped = basket.clone();
-            bumped.constituents[idx].weight += WEIGHT_BUMP;
-            let scale_factor = (total_other_weight - WEIGHT_BUMP) / total_other_weight;
-            for (i, c) in bumped.constituents.iter_mut().enumerate() {
-                if i != idx {
-                    c.weight *= scale_factor;
-                }
-            }
-            let pv_bumped = bumped
-                .value(market.as_ref(), as_of)
-                .expect("bumped pv")
-                .amount();
-            let expected = pv_bumped - base_pv.amount();
-            expected_total += expected;
-
-            let actual = context.computed
-                [&MetricId::composite(&MetricId::WeightRisk, &[constituent.id.as_str()])];
+        // USD NAV changes for a funded 1 bp weight transfer, evaluated
+        // offline from the three quoted marks. Fixed expenses cancel.
+        for (id, expected) in [
+            ("AAPL", -11_500.0),
+            ("MSFT", -6_071.428_571_428_572),
+            ("GOOGL", 25_937.5),
+        ] {
+            let actual = context.computed[&MetricId::composite(&MetricId::WeightRisk, &[id])];
             assert!(
                 (actual - expected).abs() < 1e-6,
-                "constituent {} mismatch: actual={actual}, expected={expected}",
-                constituent.id
+                "{id}: {actual} vs {expected}"
             );
         }
-
-        assert!(
-            (total_risk - expected_total).abs() < 1e-6,
-            "total risk mismatch: actual={total_risk}, expected={expected_total}"
-        );
+        assert!((total_risk - 8_366.071_428_571_428).abs() < 1e-6);
     }
 }

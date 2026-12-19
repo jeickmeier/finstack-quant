@@ -219,8 +219,7 @@ fn tranche_scenario_table(
 #[pyclass(
     module = "finstack_quant.valuations.instruments",
     name = "OasResult",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyOasResult {
@@ -273,8 +272,7 @@ crate::bindings::macros::py_getters!(PyOasResult("OasResult", module = "finstack
 #[pyclass(
     module = "finstack_quant.valuations.instruments",
     name = "TrancheMetrics",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyTrancheMetrics {
@@ -363,8 +361,7 @@ crate::bindings::macros::py_getters!(PyTrancheMetrics("TrancheMetrics", module =
 #[pyclass(
     module = "finstack_quant.valuations.instruments",
     name = "ScenarioTable",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyScenarioTable {

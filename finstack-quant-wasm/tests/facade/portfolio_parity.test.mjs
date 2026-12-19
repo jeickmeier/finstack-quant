@@ -349,12 +349,16 @@ test('scenario preserves direct risk and fixed coupon eligibility', () => {
     }).valuation;
     assertClose(Number(base.total_base_currency.amount), 1_071_479.7583255707);
     assertClose(Number(stressed.total_base_currency.amount), 1_063_551.8488836857);
-    for (const valuation of [base, stressed]) {
+    // US settlement dates from QuantLib and independent continuous discounting at ±1 bp.
+    for (const [valuation, dv01] of [
+      [base, -796.1139061841716],
+      [stressed, -789.4777729699996],
+    ]) {
       const metrics = portfolio.aggregateMetrics(valuation);
       assert.equal(metrics.degraded_positions, undefined);
       assert.deepEqual(metrics.inapplicable_positions, { discount_margin: ['holding'] });
       assert.equal(metrics.aggregated.dv01.basis.shock, 'direct_rate');
-      assert.ok(portfolio.portfolioMetricsRequireTotal(metrics, 'dv01') < 0);
+      assertClose(portfolio.portfolioMetricsRequireTotal(metrics, 'dv01'), dv01);
       assert.throws(() => portfolio.portfolioMetricsRequireTotal(metrics, 'discount_margin'), {
         kind: 'validation',
         message: /unavailable/,
@@ -368,8 +372,16 @@ test('scenario preserves direct risk and fixed coupon eligibility', () => {
 test('monetary risk uses the frozen conversion even at zero PV', () => {
   const spec = structuredClone(inputs.portfolio_spec);
   spec.positions = spec.positions.slice(0, 1);
-  spec.positions[0].instrument_spec.spec.notional.currency = 'EUR';
-  const market = core.MarketContext.fromJson(inputs.market_t0);
+  // A forward-starting, interest-free EUR deposit is at par on the zero curve.
+  const terms = spec.positions[0].instrument_spec.spec;
+  terms.notional.currency = 'EUR';
+  terms.start_date = '2025-01-16';
+  terms.maturity = '2026-01-16';
+  terms.fixed_rate = '0';
+  terms.discount_curve_id = 'EUR-OIS';
+  const curve = core.DiscountCurve.flat('EUR-OIS', inputs.as_of_t0, 0, 'act_365f');
+  const market = new core.MarketContext();
+  market.insert(curve);
   const fx = new core.FxMatrix(null);
   const deposit = portfolio.Portfolio.fromSpec(spec);
   try {
@@ -380,19 +392,11 @@ test('monetary risk uses the frozen conversion even at zero PV', () => {
     assertClose(portfolio.valuePortfolio(deposit, market).position_values['POS-0'].fx_rate, 1.1);
     const row = wire.position_values['POS-0'];
     assert.equal(row.fx_rate, 1.25);
-    // Isolate the conversion contract from the particular deposit price.
-    for (const value of [
-      row.value_native,
-      row.value_base,
-      row.valuation_result.value,
-      wire.total_base_currency,
-      wire.by_entity.FUND,
-    ]) {
-      value.amount = '0';
-    }
-    row.valuation_result.measures.dv01 = 10;
+    assert.equal(Number(row.value_native.amount), 0);
+    assert.equal(Number(wire.total_base_currency.amount), 0);
     const metrics = portfolio.aggregateMetrics(wire);
-    assert.equal(portfolio.portfolioMetricsRequireTotal(metrics, 'dv01'), 12.5);
+    // Direct ±1 bp discounting of EUR 1m on days 1 and 366 at the locked 1.25.
+    assertClose(portfolio.portfolioMetricsRequireTotal(metrics, 'dv01'), -125.00000021005036);
     assert.equal(metrics.aggregated.dv01.currency, 'USD');
     delete row.fx_rate;
     assert.throws(() => portfolio.aggregateMetrics(wire), {
@@ -403,6 +407,7 @@ test('monetary risk uses the frozen conversion even at zero PV', () => {
     fx.free();
     deposit.free();
     market.free();
+    curve.free();
   }
 });
 
@@ -552,8 +557,8 @@ test('brinsonLinked matches Python', () => {
 
 test('twrrLinked matches Python, annualised flag included', () => {
   assertClose(
-    inputs.twrr_horizons.map((horizon) =>
-      wire(portfolio.twrrLinked(JSON.stringify(inputs.twrr_returns), horizon))
+    inputs.twrr_date_grids.map((grid) =>
+      wire(portfolio.twrrLinked(JSON.stringify(inputs.twrr_returns), grid))
     ),
     expected.twrr_linked
   );

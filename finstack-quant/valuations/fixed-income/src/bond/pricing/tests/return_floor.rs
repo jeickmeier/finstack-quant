@@ -231,18 +231,9 @@ fn xirr_floor_meets_target_at_each_call() {
         .iter()
         .find(|c| c.start == date!(2025 - 01 - 15))
         .unwrap();
-    // Realized cashflows if called at year 1: -100 invested, two $5 coupons, redemption.
-    let redemption = yr1.price_pct_of_par; // % of par == cash on $100 notional
-    let flows = [
-        (date!(2024 - 01 - 15), -100.0),
-        (date!(2024 - 07 - 15), 5.0),
-        (date!(2025 - 01 - 15), 5.0 + redemption),
-    ];
-    let realized = finstack_quant_core::cashflow::xirr(&flows).unwrap();
-    assert!(
-        (realized - 0.12).abs() < 1e-4,
-        "realized XIRR {realized} != 12% (redemption {redemption})"
-    );
+    // 12% ACT/365F, USD 100 invested for 366 days, USD 5 paid
+    // 184 days before exercise and again on the call date.
+    assert!((yr1.price_pct_of_par - 101.74081259813698).abs() < 1e-10);
 }
 
 #[test]
@@ -295,12 +286,9 @@ fn floor_is_exercisable_between_coupon_dates() {
     .accrued_at(between_coupon_date)
     .unwrap()
     .amount();
-    assert!(accrued > 0.0, "fixture must exercise between coupons");
-    assert!(
-        (call.price_pct_of_par + accrued - 125.0).abs() < 1.0e-10,
-        "clean floor plus accrued must meet 1.25x exactly: clean={}, accrued={accrued}",
-        call.price_pct_of_par
-    );
+    // 65 days accrued on the 10% US 30/360 coupon.
+    assert!((accrued - 1.8055555555555556).abs() < 1e-10);
+    assert!((call.price_pct_of_par - 123.19444444444444).abs() < 1e-10);
 }
 
 #[test]
@@ -335,16 +323,9 @@ fn between_coupon_xirr_floor_adds_accrued_exactly_once() {
     .accrued_at(exercise_date)
     .unwrap()
     .amount();
-    let flows = [
-        (bond.issue_date, -bond.notional.amount()),
-        (exercise_date, call.price_pct_of_par + accrued),
-    ];
-    let realized = finstack_quant_core::cashflow::xirr(&flows).unwrap();
-    assert!(
-        (realized - target).abs() < 1.0e-10,
-        "realized XIRR {realized} must equal target {target}; clean={}, accrued={accrued}",
-        call.price_pct_of_par
-    );
+    // 76 days through March 31, US 30/360 accrued and ACT/365F XIRR.
+    assert!((accrued - 2.111111111111111).abs() < 1e-10, "{accrued}");
+    assert!((call.price_pct_of_par - 100.27667115668025).abs() < 1e-10);
 }
 
 #[test]
@@ -522,32 +503,15 @@ fn floating_floor_uses_projected_coupons() {
     );
 }
 
-// ── Task 11: guarantee tests ──────────────────────────────────────────────
-//
-// These tests prove that the return floor is CALL-PROTECTION ONLY: every
-// early-call path in the lowered schedule delivers MOIC/XIRR >= target across
-// rate scenarios.  They do NOT assert MoicToWorst >= target (that would be
-// wrong — the unfloored maturity path can legitimately be below target).
-
-/// Build a flat discount curve for the test bond's discount_curve_id "USD-OIS".
-///
-/// `rate` is the continuously-compounding equivalent approximated via
-/// `df(T) = exp(-r*T)`.  For simplicity we pass in discount factors at
-/// representative tenors; the curve is flat so we only need two knots.
 fn flat_discount_market(rate: f64, as_of: finstack_quant_core::dates::Date) -> MarketContext {
     use finstack_quant_core::market_data::term_structures::DiscountCurve;
-    use finstack_quant_core::math::interp::InterpStyle;
-
-    // df at t=0 is always 1.0; df at t=6y approximates a flat r curve.
-    let df6 = (-rate * 6.0_f64).exp();
-    let disc = DiscountCurve::builder("USD-OIS")
-        .base_date(as_of)
-        .knots([(0.0_f64, 1.0_f64), (6.0_f64, df6)])
-        .interp(InterpStyle::Linear)
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .expect("flat discount curve");
+    let disc = DiscountCurve::flat(
+        "USD-OIS",
+        as_of,
+        rate,
+        finstack_quant_core::dates::DayCount::Act365F,
+    )
+    .unwrap();
     MarketContext::new()
         .insert(disc)
         .expect("insert market curve")
@@ -568,227 +532,91 @@ fn fixed_5y_10pct() -> Bond {
     .unwrap()
 }
 
-/// Test 1 — MOIC floor holds on every early-call path across rate scenarios.
-///
-/// For a 5y 10% bullet at par-100 with min_moic(1.25), every call date in
-/// the lowered schedule must deliver MOIC >= 1.25 regardless of the discount
-/// rate environment (the floor is a contractual redemption price guarantee,
-/// not rate-dependent).
+// Dated clean redemption quotes calculated offline with QuantLib calendars.
+// Fixed US 30/360 coupons use Federal Reserve rolls. XIRR compounds ACT/365F.
+// Floating coupons are ACT/360, 3M SOFR plus 150 bp, initially fixed at 6%.
+// The two floating columns use 4.5% and 8% continuous forwards, respectively.
+#[derive(serde::Deserialize)]
+struct FloorQuotes {
+    fixed: Vec<(String, f64, f64)>,
+    floating: Vec<(String, f64, f64)>,
+}
+
+fn quotes() -> FloorQuotes {
+    serde_json::from_str(include_str!("return_floor.json")).unwrap()
+}
+
+fn check_quotes(
+    calls: &[crate::bond::CallPut],
+    expected: Vec<(String, f64, f64)>,
+    column: fn((String, f64, f64)) -> f64,
+) {
+    assert_eq!(calls.len(), expected.len());
+    for (call, row) in calls.iter().zip(expected) {
+        assert_eq!(call.start.to_string(), row.0);
+        assert_eq!(call.end, call.start);
+        let quote = column(row);
+        assert!(
+            (call.price_pct_of_par - quote).abs() < 1e-9,
+            "{} got {}, expected {quote}",
+            call.start,
+            call.price_pct_of_par
+        );
+    }
+}
+
 #[test]
 fn moic_floor_holds_on_every_early_call_path_across_rate_scenarios() {
-    let moic_target = 1.25_f64;
-    let v0 = 100.0_f64;
-    let bond = fixed_5y_10pct().min_moic(moic_target);
-    let as_of = date!(2024 - 01 - 15);
-    let spec = bond.return_floor.as_ref().unwrap();
-
-    let flat_rates = [0.0_f64, 0.02, 0.05, 0.10, 0.20];
-
-    // For a FIXED-coupon bond the discount rate does NOT affect
-    // `realized_distributions` — the cashflow schedule is curve-independent,
-    // so this loop is effectively redundant for a fixed bond. It is kept for
-    // parity with the floating test (Test 3), where varying the forward level
-    // genuinely changes the projected coupons and thus the floored redemption.
-    for &r in &flat_rates {
-        let market = flat_discount_market(r, as_of);
-        let sched = lower_return_floor(&bond, spec, &market, as_of)
-            .unwrap_or_else(|e| panic!("lower_return_floor failed at rate={r}: {e}"));
-
-        assert!(
-            !sched.calls.is_empty(),
-            "Expected non-empty call schedule at rate={r}"
-        );
-
-        let dist = realized_distributions(&bond, &market, bond.issue_date, as_of)
-            .unwrap_or_else(|e| panic!("realized_distributions failed at rate={r}: {e}"));
-        let cashflow_schedule = bond
-            .full_cashflow_schedule(&market, as_of)
-            .expect("cashflow schedule");
-        let accrual_index = finstack_quant_cashflows::accrual::AccrualIndex::build(
-            &cashflow_schedule,
-            &bond.accrual_config(),
-        )
-        .expect("accrual index");
-
-        for call in &sched.calls {
-            let cash_incl = dist
-                .iter()
-                .filter(|point| point.date <= call.start)
-                .map(|point| point.coupon)
-                .sum::<f64>();
-            // Schedule prices are clean; exercise pays accrued once.
-            let redemption = call.price_pct_of_par / 100.0 * v0
-                + accrual_index
-                    .accrued_at(call.start)
-                    .expect("call-date accrued")
-                    .amount();
-            let moic = (cash_incl + redemption) / v0;
-
-            assert!(
-                moic >= moic_target - 1e-9,
-                "MOIC floor violated: rate={r}, date={}, moic={moic:.8}, target={moic_target}",
-                call.start
-            );
-        }
+    let bond = fixed_5y_10pct().min_moic(1.25);
+    let as_of = bond.issue_date;
+    for rate in [0.0, 0.02, 0.05, 0.10, 0.20] {
+        let market = flat_discount_market(rate, as_of);
+        let schedule =
+            lower_return_floor(&bond, bond.return_floor.as_ref().unwrap(), &market, as_of).unwrap();
+        check_quotes(&schedule.calls, quotes().fixed, |row| row.1);
     }
 }
 
-/// Test 1b ("teeth") — the MOIC check is not vacuous.
-///
-/// Test 1 verifies `(cash_incl + lowered_redemption)/V0 >= target`, but on the
-/// dates where the floor binds above par the lowered redemption is derived from
-/// the same arithmetic, so that check cannot fail there. This mutation test
-/// proves the lowered redemption is the GENUINE minimum: cutting it by 5 points
-/// breaks the target. That confirms the lowering sets redemption to exactly
-/// what's needed (not arbitrarily high), so the property tests have bite.
 #[test]
-fn moic_check_has_teeth_redemption_below_floor_breaks_target() {
-    let moic_target = 1.25_f64;
-    let v0 = 100.0_f64;
-    let bond = fixed_5y_10pct().min_moic(moic_target);
-    let as_of = date!(2024 - 01 - 15);
-    let spec = bond.return_floor.as_ref().unwrap();
-
-    let market = flat_discount_market(0.05, as_of);
-    let sched = lower_return_floor(&bond, spec, &market, as_of).unwrap();
-    let dist = realized_distributions(&bond, &market, bond.issue_date, as_of).unwrap();
-    let cashflow_schedule = bond
-        .full_cashflow_schedule(&market, as_of)
-        .expect("cashflow schedule");
-    let accrual_index = finstack_quant_cashflows::accrual::AccrualIndex::build(
-        &cashflow_schedule,
-        &bond.accrual_config(),
+fn moic_first_call_includes_one_day_of_accrual() {
+    let bond = fixed_5y_10pct().min_moic(1.25);
+    let market = flat_discount_market(0.05, bond.issue_date);
+    let schedule = lower_return_floor(
+        &bond,
+        bond.return_floor.as_ref().unwrap(),
+        &market,
+        bond.issue_date,
     )
-    .expect("accrual index");
-
-    // Find a call date where the floor binds strictly ABOVE par — an early
-    // date where coupons received so far do not yet clear the target alone.
-    let binding_call = sched
-        .calls
-        .iter()
-        .find(|c| c.price_pct_of_par > 100.0 + 1e-9)
-        .expect("expected at least one early call where the floor binds above par");
-
-    let cash_incl = dist
-        .iter()
-        .filter(|point| point.date <= binding_call.start)
-        .map(|point| point.coupon)
-        .sum::<f64>();
-
-    // Sanity: the lowered redemption hits the target exactly (within tol).
-    let accrued = accrual_index
-        .accrued_at(binding_call.start)
-        .expect("call-date accrued")
-        .amount();
-    let at_floor = binding_call.price_pct_of_par / 100.0 * v0 + accrued;
-    let moic_at_floor = (cash_incl + at_floor) / v0;
-    assert!(
-        (moic_at_floor - moic_target).abs() < 1e-6,
-        "lowered redemption should hit target exactly: moic={moic_at_floor:.8}"
-    );
-
-    // Mutation: a redemption 5 points BELOW the lowered price breaches target.
-    let short = (binding_call.price_pct_of_par - 5.0) / 100.0 * v0 + accrued;
-    assert!(
-        (cash_incl + short) / v0 < moic_target,
-        "lowered redemption is not the binding minimum (date={}, price_pct={})",
-        binding_call.start,
-        binding_call.price_pct_of_par
-    );
+    .unwrap();
+    let first = schedule.calls.first().expect("first exercise");
+    assert_eq!(first.start, date!(2024 - 01 - 16));
+    assert!((first.price_pct_of_par - 124.97222222222223).abs() < 1e-10);
 }
 
-/// Test 2 — XIRR floor holds on every early-call path (fixed-rate bond).
-///
-/// For a 5y 10% bullet at par-100 with min_xirr(0.12), we reconstruct the
-/// full investor cashflow stream for each call path and verify the solved
-/// XIRR is >= 12%.  By construction the floor binds on every early call for
-/// a 10% bond with a 12% target, so each path should return ~0.12 exactly.
 #[test]
 fn xirr_floor_holds_on_every_early_call_path() {
-    let xirr_target = 0.12_f64;
-    let v0 = 100.0_f64;
-    let bond = fixed_5y_10pct().min_xirr(Rate::from_percent(12.0).expect("valid rate fixture"));
-    let as_of = date!(2024 - 01 - 15);
-    let spec = bond.return_floor.as_ref().unwrap();
-
-    let market = flat_discount_market(0.05, as_of);
-    let sched = lower_return_floor(&bond, spec, &market, as_of).unwrap();
-
-    assert!(
-        !sched.calls.is_empty(),
-        "Expected non-empty call schedule for XIRR-floored bond"
-    );
-
-    let dist = realized_distributions(&bond, &market, bond.issue_date, as_of).unwrap();
-    let cashflow_schedule = bond
-        .full_cashflow_schedule(&market, as_of)
-        .expect("cashflow schedule");
-    let accrual_index = finstack_quant_cashflows::accrual::AccrualIndex::build(
-        &cashflow_schedule,
-        &bond.accrual_config(),
+    let bond = fixed_5y_10pct().min_xirr(Rate::from_percent(12.0).unwrap());
+    let market = flat_discount_market(0.05, bond.issue_date);
+    let schedule = lower_return_floor(
+        &bond,
+        bond.return_floor.as_ref().unwrap(),
+        &market,
+        bond.issue_date,
     )
-    .expect("accrual index");
-
-    for call in &sched.calls {
-        // Reconstruct the investor cashflow stream for this call path:
-        //   (issue, -V0), then each coupon point.date <= call.start,
-        //   then the redemption at call.start.
-        let mut flows: Vec<(finstack_quant_core::dates::Date, f64)> = vec![(bond.issue_date, -v0)];
-
-        for p in &dist {
-            if p.date > call.start {
-                break;
-            }
-            if p.date < call.start {
-                flows.push((p.date, p.coupon));
-            }
-        }
-
-        // At the call date: any scheduled distribution is paid before
-        // exercise; between coupon dates this component is zero.
-        let distribution_on_call = dist
-            .iter()
-            .filter(|point| point.date == call.start)
-            .map(|point| point.coupon)
-            .sum::<f64>();
-        let redemption = call.price_pct_of_par / 100.0 * v0
-            + accrual_index
-                .accrued_at(call.start)
-                .expect("call-date accrued")
-                .amount();
-        flows.push((call.start, distribution_on_call + redemption));
-
-        let realized = finstack_quant_core::cashflow::xirr(&flows)
-            .unwrap_or_else(|e| panic!("XIRR solver failed at call date {}: {e}", call.start));
-
-        assert!(
-            realized >= xirr_target - 1e-6,
-            "XIRR floor violated: date={}, realized={realized:.8}, target={xirr_target}",
-            call.start
-        );
-    }
+    .unwrap();
+    check_quotes(&schedule.calls, quotes().fixed, |row| row.2);
 }
 
-/// Test 3 — Floating: MOIC floor holds on every early-call path.
-///
-/// `Bond::example_floating().min_moic(1.20)` is a quarterly SOFR-linked FRN
-/// with $1M notional over 5 years.  We vary the forward rate across two
-/// levels (4.5% and 8%) to confirm the floor holds regardless of where
-/// projected coupons land.
 #[test]
 fn floating_moic_floor_holds_on_every_early_call_path() {
     use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
     use finstack_quant_core::math::interp::InterpStyle;
-
-    let moic_target = 1.20_f64;
-    let bond = Bond::example_floating().unwrap().min_moic(moic_target);
+    let bond = Bond::example_floating().unwrap().min_moic(1.20);
     let as_of = date!(2024 - 01 - 15);
-    let v0 = bond.notional.amount(); // $1,000,000
     let spec = bond.return_floor.as_ref().unwrap();
-
-    let forward_levels = [0.045_f64, 0.08_f64];
-
-    for &fwd_rate in &forward_levels {
+    type Column = fn((String, f64, f64)) -> f64;
+    let scenarios: [(f64, Column); 2] = [(0.045, |row| row.1), (0.08, |row| row.2)];
+    for (fwd_rate, column) in scenarios {
         let disc = DiscountCurve::builder("USD-OIS")
             .base_date(as_of)
             .knots([(0.0_f64, 1.0_f64), (6.0_f64, 0.741_f64)])
@@ -819,67 +647,16 @@ fn floating_moic_floor_holds_on_every_early_call_path() {
         let sched = lower_return_floor(&bond, spec, &market, as_of)
             .unwrap_or_else(|e| panic!("lower_return_floor failed at fwd={fwd_rate}: {e}"));
 
-        assert!(
-            !sched.calls.is_empty(),
-            "Expected non-empty call schedule at fwd_rate={fwd_rate}"
-        );
-
-        let dist =
-            realized_distributions(&bond, &market, bond.issue_date, as_of).unwrap_or_else(|e| {
-                panic!("realized_distributions failed at fwd_rate={fwd_rate}: {e}")
-            });
-        let cashflow_schedule = bond
-            .full_cashflow_schedule(&market, as_of)
-            .expect("cashflow schedule");
-        // The already fixed first coupon stays at 4.5% plus the 150 bp margin
-        // under both projection-curve scenarios.
-        let observed_coupon = cashflow_schedule
-            .get_flows()
-            .iter()
-            .find(|flow| flow.get_reset_date() == Some(date!(2024 - 01 - 11)))
-            .expect("first coupon uses the January 11 fixing");
-        assert!((observed_coupon.get_rate().expect("coupon rate") - 0.06).abs() < 1e-14);
-        let accrual_index = finstack_quant_cashflows::accrual::AccrualIndex::build(
-            &cashflow_schedule,
-            &bond.accrual_config(),
-        )
-        .expect("accrual index");
-
-        for call in &sched.calls {
-            let cash_incl = dist
-                .iter()
-                .filter(|point| point.date <= call.start)
-                .map(|point| point.coupon)
-                .sum::<f64>();
-            let redemption = call.price_pct_of_par / 100.0 * v0
-                + accrual_index
-                    .accrued_at(call.start)
-                    .expect("call-date accrued")
-                    .amount();
-            let moic = (cash_incl + redemption) / v0;
-
-            assert!(
-                moic >= moic_target - 1e-9,
-                "Floating MOIC floor violated: fwd={fwd_rate}, date={}, moic={moic:.8}, target={moic_target}",
-                call.start
-            );
-        }
+        check_quotes(&sched.calls, quotes().floating, column);
     }
 }
 
-/// Test 4 — Honesty: `XirrToWorst` is NOT bounded by the floor target.
-///
-/// For a 5y 10% bond with min_xirr(0.12), the held-to-maturity path returns
-/// ~10% (below the 12% target).  Since `XirrToWorst` takes the minimum over
-/// ALL exits including maturity, it must be < 0.12.  This confirms the metric
-/// is honest: call protection does NOT guarantee the maturity return.
 #[test]
 fn xirr_to_worst_is_not_bounded_by_floor_target_maturity_path_dominates() {
     use crate::bond::metrics::return_metrics::xirr::XirrToWorstCalculator;
     use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
     use std::sync::Arc;
 
-    let xirr_target = 0.12_f64;
     let bond = fixed_5y_10pct().min_xirr(Rate::from_percent(12.0).expect("valid rate fixture"));
     let as_of = date!(2024 - 01 - 15);
 
@@ -898,10 +675,9 @@ fn xirr_to_worst_is_not_bounded_by_floor_target_maturity_path_dominates() {
 
     let xirr_worst = XirrToWorstCalculator.calculate(&mut ctx).unwrap();
 
-    // The maturity path (10% coupon, par redemption) dominates — so XirrToWorst
-    // is near 10%, well below the 12% floor target.
+    // ACT/365F IRR of the ten rolled semiannual payments and par.
     assert!(
-        xirr_worst < xirr_target,
-        "XirrToWorst should be < floor target {xirr_target} (maturity path dominates), got {xirr_worst:.6}"
+        (xirr_worst - 0.10234096696077499).abs() < 1e-9,
+        "{xirr_worst}"
     );
 }

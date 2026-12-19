@@ -202,13 +202,18 @@ def test_fx_matrix_set_quotes_uses_the_rust_currency_parser() -> None:
 
 def test_realized_variance_defaults_are_rust_owned() -> None:
     prices = [100.0, 101.0, 100.5, 102.0]
-    assert stats.realized_variance(prices) == stats.realized_variance(prices, 252.0)
+    # NumPy log returns and Yang-Zhang sample variances annualized at 252.
+    assert stats.realized_variance(prices) == pytest.approx(0.02882251083288568, abs=1e-13)
+    assert stats.realized_variance(prices, 252.0) == pytest.approx(0.02882251083288568, abs=1e-13)
     o = [100.0, 101.5, 100.8, 102.0]
     h = [102.0, 103.0, 102.5, 103.5]
     lo = [99.0, 100.2, 99.9, 101.0]
     c = [101.0, 102.0, 101.5, 103.0]
-    assert stats.realized_variance_ohlc(o, h, lo, c, previous_close=100.0) == stats.realized_variance_ohlc(
-        o, h, lo, c, "yang_zhang", 252.0, 100.0
+    assert stats.realized_variance_ohlc(o, h, lo, c, previous_close=100.0) == pytest.approx(
+        0.09074915110536935, abs=1e-13
+    )
+    assert stats.realized_variance_ohlc(o, h, lo, c, "yang_zhang", 252.0, 100.0) == pytest.approx(
+        0.09074915110536935, abs=1e-13
     )
 
 

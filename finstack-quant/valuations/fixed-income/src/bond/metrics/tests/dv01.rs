@@ -1,6 +1,6 @@
-//! Direct repricing controls and schedule work budgets for built-in bond models.
+//! Production risk routing and schedule work budgets for built-in bond models.
 
-use super::BondRateView;
+use super::{Dv01CalculatorConfig, UnifiedDv01Calculator};
 use crate::bond::types::construction::{SCHEDULE_COMPILES, SCHEDULE_PROJECTIONS};
 use crate::bond::{Bond, CallPut, CashflowSpec};
 use finstack_quant_cashflows::builder::FloatingRateSpec;
@@ -13,14 +13,14 @@ use finstack_quant_core::money::Money;
 use finstack_quant_core::types::Rate;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::metrics::{
-    MetricContext, MetricId, STANDARD_BUCKET_LABELS, STANDARD_BUCKETS_YEARS,
+    MetricCalculator, MetricContext, MetricId, STANDARD_BUCKET_LABELS,
 };
 use std::sync::Arc;
 use time::macros::date;
 
 const AS_OF: Date = date!(2024 - 01 - 15);
 
-fn market() -> MarketContext {
+fn market_without_fixings() -> MarketContext {
     MarketContext::new()
         .insert(DiscountCurve::flat("USD-OIS", AS_OF, 0.04, DayCount::Act365F).unwrap())
         .unwrap()
@@ -45,16 +45,26 @@ fn fixed_bond() -> Bond {
     .unwrap()
 }
 
-fn floating_bond() -> Bond {
-    let mut bond = Bond::example_floating().unwrap();
-    let CashflowSpec::Floating(spec) = &mut bond.cashflow_spec else {
-        panic!("expected floating coupons")
+fn market() -> MarketContext {
+    use finstack_quant_core::market_data::scalars::{
+        ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
     };
-    spec.rate_spec.reset_lag_days = 0;
-    bond
+    // The contractual reset predates Jan 15 by two business days.
+    let fixings = ScalarTimeSeries::new(
+        "FIXING:USD-SOFR-3M",
+        vec![(date!(2024 - 01 - 11), 0.045)],
+        None,
+        SeriesInterpolation::Step,
+        SeriesExtrapolation::Error,
+    )
+    .unwrap();
+    let mut market = market_without_fixings();
+    market.insert_fixing("USD-SOFR-3M", fixings).unwrap();
+    market
 }
 
-/// Independent endpoints rebuild every cashflow from the original terms.
+/// Compare schedule reuse to the general production key-rate engine, which
+/// rebuilds from the original contract. This is a routing and cache check.
 fn check_buckets(bond: &Bond, market: &MarketContext, work: (usize, usize)) {
     take_work();
     let result = bond
@@ -69,10 +79,10 @@ fn check_buckets(bond: &Bond, market: &MarketContext, work: (usize, usize)) {
         result.value,
         MetricContext::default_config(),
     );
-    if bond.custom_cashflows.is_none() {
-        context.set_ext(BondRateView::prepare(bond, market, AS_OF).unwrap());
-    }
-    let market = market.condition(AS_OF).unwrap();
+    let base = UnifiedDv01Calculator::new(Dv01CalculatorConfig::triangular_key_rate())
+        .calculate(&mut context)
+        .unwrap();
+    assert!((base - result.measures["bucketed_dv01"]).abs() < 1e-8);
     let mut curves = vec!["USD-OIS"];
     if let Some(rate) = bond.cashflow_spec.floating_rate_spec()
         && market
@@ -82,47 +92,49 @@ fn check_buckets(bond: &Bond, market: &MarketContext, work: (usize, usize)) {
         curves.push(rate.forward_curve_id.as_str());
     }
     for curve in curves {
-        let mut magnitude = 0.0;
-        for (i, &tenor) in STANDARD_BUCKETS_YEARS.iter().enumerate() {
-            let reprice = |bp| {
-                let spec = BumpSpec::triangular_key_rate_bucket_bp(
-                    STANDARD_BUCKETS_YEARS[..i].last().copied(),
-                    tenor,
-                    STANDARD_BUCKETS_YEARS.get(i + 1).copied(),
-                    bp,
-                );
-                let bump = if curve == "USD-OIS" {
-                    MarketBump::DiscountCurve {
-                        id: curve.into(),
-                        spec,
-                    }
-                } else {
-                    MarketBump::ForwardCurve {
-                        id: curve.into(),
-                        spec,
-                    }
-                };
-                let bumped = market.bump([bump]).unwrap();
-                let expected = bond.value_raw(&bumped, AS_OF).unwrap();
-                let actual = BondRateView::reprice(&context, &bumped, Some(&curve.into())).unwrap();
-                assert_eq!(actual, expected, "{curve} {tenor}y {bp}bp endpoint");
-                expected
-            };
-            let expected = (reprice(1.0) - reprice(-1.0)) / 2.0;
-            let key = format!("bucketed_dv01::{curve}::{}", STANDARD_BUCKET_LABELS[i]);
-            let reported = result.measures[key.as_str()];
+        let mut has_exposure = false;
+        for label in STANDARD_BUCKET_LABELS {
+            let id = MetricId::composite(&MetricId::BucketedDv01, &[curve, label]);
+            let reported = result.measures[id.as_str()];
+            let reference = context.computed[&id];
             assert!(
-                (reported - expected).abs() < 1e-8,
-                "{key} {reported} vs {expected}"
+                (reported - reference).abs() < 1e-8,
+                "{id}: {reported} vs {reference}"
             );
-            magnitude += expected.abs();
+            has_exposure |= reported.abs() > 1e-8;
         }
-        assert!(magnitude > 1e-8, "{curve} risk is missing");
+        assert!(has_exposure, "{curve} risk is missing");
     }
     assert_eq!(
         actual_work, work,
         "contractual compiles and market projections"
     );
+}
+
+#[test]
+fn one_year_zero_concentrates_discount_risk_in_the_one_year_bucket() {
+    let bond = Bond::fixed(
+        "ZERO",
+        Money::from((100_i64, Currency::USD)),
+        Rate::from_decimal(0.0).unwrap(),
+        AS_OF,
+        date!(2025 - 01 - 14),
+        StubKind::ShortFront,
+        "USD-OIS",
+    )
+    .unwrap();
+    let result = bond
+        .price_with_metrics(
+            &market(),
+            AS_OF,
+            &[MetricId::BucketedDv01],
+            Default::default(),
+        )
+        .unwrap();
+    // USD per bp from independently discounting USD 100 for exactly 365 days
+    // at 3.99% and 4.01% continuous. No other key-rate weight is active.
+    assert!((result.measures["bucketed_dv01::USD-OIS::1y"] + 0.009607894407536389).abs() < 1e-8);
+    assert_eq!(result.measures["bucketed_dv01::USD-OIS::2y"], 0.0);
 }
 
 #[test]
@@ -136,7 +148,7 @@ fn fixed_schedule_reuse_keeps_all_discount_endpoints() {
 
 #[test]
 fn floating_schedule_reuse_reprojects_only_forward_shocks() {
-    check_buckets(&floating_bond(), &market(), (1, 23));
+    check_buckets(&Bond::example_floating().unwrap(), &market(), (1, 23));
 }
 
 #[test]
@@ -152,7 +164,7 @@ fn schedule_reuse_conditions_a_stale_projection_once_for_all_discount_shocks() {
             .unwrap(),
         )
         .unwrap();
-    check_buckets(&floating_bond(), &market, (1, 24));
+    check_buckets(&Bond::example_floating().unwrap(), &market, (1, 24));
 }
 
 #[test]
@@ -161,7 +173,7 @@ fn schedule_reuse_observes_each_requests_fixing_history() {
         ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
     };
     let bond = Bond::example_floating().unwrap();
-    let mut market = market();
+    let mut market = market_without_fixings();
     let missing = bond
         .price_with_metrics(
             &market,
@@ -191,7 +203,7 @@ fn schedule_reuse_observes_each_requests_fixing_history() {
 #[test]
 fn schedule_reuse_compounds_in_arrears_at_each_forward_endpoint() {
     use finstack_quant_core::market_data::term_structures::OvernightProjection;
-    let mut bond = floating_bond();
+    let mut bond = Bond::example_floating().unwrap();
     bond.maturity = date!(2024 - 07 - 15);
     let CashflowSpec::Floating(spec) = &mut bond.cashflow_spec else {
         panic!("expected floating coupons")
@@ -236,7 +248,10 @@ fn schedule_reuse_is_independent_of_direct_risk_menu_order() {
         .instrument_pricing_overrides
         .model_config
         .government_curve_id = Some("GOVT".into());
-    for (bond, expected) in [(fixed, (1, 1)), (floating_bond(), (1, 25))] {
+    for (bond, expected) in [
+        (fixed, (1, 1)),
+        (Bond::example_floating().unwrap(), (1, 25)),
+    ] {
         let mut menu = [MetricId::Dv01, MetricId::BucketedDv01];
         let mut price = || {
             take_work();

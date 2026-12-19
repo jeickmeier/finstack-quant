@@ -103,8 +103,26 @@
   ],
   "Aggregation": [],
   "AllNodes": [],
-  "AllocationDiagnostics": ["leverage", "weights_sum"],
+  "AllocationCovarianceProvenance": ["horizon", "source", "strategy_ids", "values"],
+  "AllocationDiagnostics": [
+    "capital_decimal_places",
+    "leverage",
+    "requested_total_capital",
+    "risk_budget",
+    "rounded_total_capital",
+    "rounding_rule",
+    "sample",
+    "weights_sum"
+  ],
   "AllocationMode": [],
+  "AllocationSampleProvenance": ["currency", "dates", "return_basis"],
+  "AllocationSampleSummary": [
+    "currency",
+    "end_date",
+    "observation_count",
+    "return_basis",
+    "start_date"
+  ],
   "AllocationScheme": [],
   "AlmgrenChrissModel": ["delta", "eta", "gamma"],
   "Alternative": [],
@@ -795,10 +813,13 @@
     "refit",
     "revision"
   ],
+  "BrinsonAttributionSource": ["config", "sectors"],
+  "BrinsonPeriodConfig": ["basis", "currency", "end", "start"],
   "BrinsonPeriodResult": [
     "benchmark_return",
     "portfolio_return",
     "sectors",
+    "source",
     "total_allocation",
     "total_excess_return",
     "total_interaction",
@@ -903,8 +924,10 @@
   ],
   "CalibrationDiagnostics": [
     "condition_number",
+    "conditioning_unavailable_reason",
     "jacobian",
     "max_residual",
+    "numerical_rank",
     "per_quote",
     "rms_residual"
   ],
@@ -1185,6 +1208,7 @@
     "seller_interest"
   ],
   "CarinoLinkedAttribution": [
+    "active_return_compounded",
     "benchmark_return_compounded",
     "linked_allocation",
     "linked_interaction",
@@ -2097,6 +2121,7 @@
     "valuation_discount",
     "wacc"
   ],
+  "CorrelationRepairConfig": ["max_distance", "max_iter", "tol"],
   "CorrelationResult": ["end_date", "matrix", "n_obs", "start_date", "tickers"],
   "CorrelationScenario": [],
   "CorrelationStructure": ["structure"],
@@ -2122,6 +2147,19 @@
   "CouponLegSpec": ["kind"],
   "CouponType": ["split"],
   "Covariance": [],
+  "CovarianceCalibrationDiagnostics": [
+    "annualization_factor",
+    "max_repair_distance",
+    "observation_count",
+    "observation_span",
+    "pre_ridge_correlation",
+    "repair_applied",
+    "repair_distance",
+    "shrinkage_intensity",
+    "standalone_factor_variances",
+    "strategy",
+    "vol_model"
+  ],
   "CovarianceStrategy": [],
   "Covenant": [
     "consequences",
@@ -2306,6 +2344,7 @@
   "CreditCalibrationConfig": [
     "beta_shrinkage",
     "bucket_weighting",
+    "correlation_repair",
     "covariance_strategy",
     "hierarchy",
     "min_bucket_size_per_level",
@@ -2316,6 +2355,7 @@
   ],
   "CreditCalibrationDiagnostics": [
     "bucket_sizes_per_level",
+    "covariance",
     "fold_ups",
     "mode_counts",
     "r_squared_histogram",
@@ -2796,6 +2836,7 @@
     "revision_id",
     "severity"
   ],
+  "DiagnosticUnavailableReason": [],
   "Diagnostics": ["cohorts", "constraints", "shared_degrees_of_freedom"],
   "DidCell": [
     "cohort",
@@ -4692,17 +4733,21 @@
   "GrangerTest": ["cause", "df_den", "df_num", "p_value", "response", "statistic"],
   "GreeksResult": ["adjusted_r_squared", "alpha", "beta", "n_obs", "r_squared"],
   "Grid": ["column", "pairing", "points"],
+  "GridAttributionConfig": ["basis", "currency", "end", "start"],
   "GridAttributionResult": [
     "active_return",
     "benchmark_return",
     "curve_effects",
     "portfolio_return",
     "sector_effects",
+    "source",
     "total_curve",
     "total_sector",
     "total_selection"
   ],
+  "GridAttributionSource": ["benchmark", "config", "portfolio"],
   "GridCarinoLinkedResult": [
+    "active_return_compounded",
     "benchmark_return_compounded",
     "linked_curve",
     "linked_sector",
@@ -5473,7 +5518,15 @@
     "weights"
   ],
   "Linkage": [],
-  "LinkedReturn": ["annualised", "cumulative", "is_annualised", "num_periods"],
+  "LinkedReturn": [
+    "annualised",
+    "cumulative",
+    "end",
+    "is_annualised",
+    "num_periods",
+    "start",
+    "terminal_loss"
+  ],
   "LiquidationHorizon": ["kind"],
   "LiquidationSpec": [
     "carry_cost_pct",
@@ -5749,17 +5802,6 @@
   "MarketRateShock": ["curve_id", "curve_kind", "shift_bp"],
   "MarketScalar": [],
   "MarketScenario": ["date", "shifts", "unshifted_hazard_policies"],
-  "MarkovFit": [
-    "durations",
-    "filtered",
-    "iterations",
-    "log_likelihood",
-    "means",
-    "n_obs",
-    "smoothed",
-    "transition",
-    "variances"
-  ],
   "MasterScale": ["grades"],
   "MasterScaleGrade": ["central_pd", "label", "upper_pd"],
   "MasterScaleResult": ["central_pd", "grade", "grade_index", "input_pd"],
@@ -6487,6 +6529,8 @@
   "PaymentType": [],
   "PayoutTiming": [],
   "PcaFit": [
+    "center_offsets",
+    "center_origins",
     "components",
     "eigenvalues",
     "explained_variance",
@@ -6902,6 +6946,9 @@
     "n_positions",
     "portfolio_es",
     "portfolio_var",
+    "raw_portfolio_es",
+    "raw_portfolio_var",
+    "tail_mass",
     "var_contributions"
   ],
   "PositionRiskReport": ["budget", "decomposition", "stress"],
@@ -7186,7 +7233,13 @@
     "fx_vol_surface_id"
   ],
   "QuoteId": [],
-  "QuoteQuality": ["quote_label", "quote_value", "residual", "sensitivity"],
+  "QuoteQuality": [
+    "quote_label",
+    "quote_value",
+    "residual",
+    "sensitivity",
+    "sensitivity_unavailable_reason"
+  ],
   "RandomIntercepts": ["competitors", "effects", "issuer_variance", "residual_variance"],
   "RangeAccrual": [
     "attributes",
@@ -7428,6 +7481,7 @@
   "ReferenceReturn": ["duration", "total_return"],
   "RegimeFit": [
     "coefficients",
+    "durations",
     "filtered",
     "first",
     "iterations",
@@ -7776,6 +7830,18 @@
     "spec",
     "ties",
     "transitions"
+  ],
+  "RiskBudgetControls": ["max_sweeps", "tolerance"],
+  "RiskBudgetDiagnostics": [
+    "active_count",
+    "horizon",
+    "max_relative_error",
+    "max_sweeps",
+    "portfolio_volatility",
+    "risk_contributions_sum",
+    "source",
+    "sweeps",
+    "tolerance"
   ],
   "RiskBudgetResult": ["has_breach", "positions", "total_overbudget"],
   "RiskDecomposition": [
@@ -8389,7 +8455,19 @@
   ],
   "StochasticToggle": ["intercept", "sensitivity", "state_variable"],
   "StochasticUtilizationSpec": ["mc_config", "utilization_process"],
-  "StrategyAllocation": ["capital", "id", "risk_contribution", "volatility", "weight"],
+  "StrategyAllocation": [
+    "capital",
+    "capital_f64",
+    "exact_weight",
+    "id",
+    "is_active",
+    "relative_risk_error",
+    "risk_contribution",
+    "risk_contribution_residual",
+    "target_risk_budget",
+    "volatility",
+    "weight"
+  ],
   "StrategyAllocationInput": ["fixed_weight", "id", "returns", "risk_budget"],
   "StressAttribution": [
     "n_tail_scenarios",
@@ -8568,6 +8646,7 @@
   "TableEnvelope": ["columns", "metadata", "row_count"],
   "TagFilter": ["predicates"],
   "TagPredicate": [],
+  "TailConfidenceF64Wire": [],
   "TailScenarioBreakdown": [
     "portfolio_pnl",
     "position_ids",
@@ -8985,6 +9064,7 @@
     "expected_shortfall",
     "num_scenarios",
     "pnl_distribution",
+    "tail_mass",
     "var"
   ],
   "VarSpec": ["horizon", "intercept", "lags", "names"],
@@ -9223,8 +9303,10 @@
   ],
   "WeightAllocationResult": ["allocations", "diagnostics", "scheme"],
   "WeightAllocationSpec": [
+    "capital_decimal_places",
     "covariance",
-    "money_decimal_places",
+    "risk_budget_controls",
+    "sample",
     "scheme",
     "strategies",
     "total_capital"
@@ -9316,13 +9398,15 @@
   "YieldBasis": [],
   "YieldForecast": ["factors", "horizon", "lower_95", "tenors", "upper_95", "yields"],
   "YieldPanel": ["dates", "tenors", "yields"],
-  "YieldPca": ["loadings", "mean_change", "scores", "tenors"],
+  "YieldPca": ["loadings", "mean_offset", "mean_origin", "scores", "tenors"],
   "YieldPcaView": [
     "cumulative_variance",
     "eigenvalues",
     "explained_variance_ratio",
     "loadings",
     "mean_change",
+    "mean_offset",
+    "mean_origin",
     "scores",
     "tenors",
     "total_variance"

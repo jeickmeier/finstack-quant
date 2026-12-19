@@ -113,13 +113,19 @@ builder_class!(
     /// updated.free();
     /// initial.free();
     /// ```
-    JsQuantoOptionBuilder, "QuantoOptionBuilder", QuantoOptionBuilder, JsQuantoOption, |b| b.build()
+    JsQuantoOptionBuilder,
+    "QuantoOptionBuilder",
+    QuantoOptionBuilder,
+    JsQuantoOption,
+    |b| b.build()
 );
 
 to_builder_method!(
     /// Seed an independent builder from the complete contract.
     /// @returns Builder carrying contractual terms, settlement state and market identifiers.
-    JsQuantoOption, "QuantoOption", JsQuantoOptionBuilder
+    JsQuantoOption,
+    "QuantoOption",
+    JsQuantoOptionBuilder
 );
 
 setters!(JsQuantoOptionBuilder, "QuantoOptionBuilder", {

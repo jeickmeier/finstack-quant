@@ -6,11 +6,11 @@
     "description": "Bloomberg DES/YAS/OAS/ASW BHCCN USD 10% 2032 callable 1st-lien corporate bond captured from screens on 2026-05-03.",
     "valuation_date": "2026-05-01",
     "source": "bloomberg-screen",
-    "source_detail": "Bloomberg DES/YAS/OAS/ASW for BHCCN 10 04/15/32 Corp, USD 144A 1st-lien callable corporate bond, settlement 2026-05-05, price 103.3975, curve 490 SOFR OIS for ASW, OAS curve S23, Treasury benchmark T 3 7/8 04/15/29. The fixture treats the displayed S23 yields as semiannual zero rates and interpolates log discount factors linearly. The screen omits Bloomberg's full S23 discount factors and lattice settings. The ASW cashflow screen's 91,813.19 first floating interest amount over the 2026-04-15 to 2027-04-15 accrual (365 days Act/360, paid 2027-04-19 after the 2-business-day payment lag) and displayed 5.334% spread imply a 3.7215% reset; the fixture records that historical fixing instead of projecting it from the 2026-05-03 curve. Bloomberg projects each later SOFR reset as the compounded discount-factor-ratio forward on curve 490 (the screen's 3.7192%, 3.6184% and 3.6974% resets reproduce from its listed discount factors), so the USD-SOFRRATE projection factors equal the curve 490 discount factors on the same pillar dates.",
+    "source_detail": "Bloomberg DES/YAS/OAS/ASW for BHCCN 10 04/15/32 Corp, USD 144A 1st-lien callable corporate bond, settlement 2026-05-05, price 103.3975, curve 490 SOFR OIS for ASW, OAS curve S23, Treasury benchmark T 3 7/8 04/15/29. YAS and ASW show unadjusted weekend coupon payments on 2028-04-15, 2028-10-15 and 2029-04-15. The fixture treats the displayed S23 yields as semiannual zero rates and interpolates log discount factors linearly. The screen omits Bloomberg's full S23 discount factors and lattice settings. The ASW cashflow screen's 91,813.19 first floating interest amount over the 2026-04-15 to 2027-04-15 accrual (365 days Act/360, paid 2027-04-19 after the 2-business-day payment lag) and displayed 5.334% spread imply a 3.7215% reset; the fixture records that historical fixing instead of projecting it from the 2026-05-03 curve. Bloomberg projects each later SOFR reset as the compounded discount-factor-ratio forward on curve 490 (the screen's 3.7192%, 3.6184% and 3.6974% resets reproduce from its listed discount factors), so the USD-SOFRRATE projection factors equal the curve 490 discount factors on the same pillar dates.",
     "captured_by": "jeickmeier",
     "captured_on": "2026-05-03",
     "last_reviewed_by": "jeickmeier",
-    "last_reviewed_on": "2026-05-09",
+    "last_reviewed_on": "2026-12-18",
     "review_interval_months": 6,
     "regen_command": "Manual Bloomberg DES/YAS/OAS/ASW screen transcription from metadata.screenshots.",
     "screenshots": [
@@ -1530,7 +1530,7 @@
               "unit": "months"
             },
             "day_count": "30_360",
-            "business_day_convention": "following",
+            "business_day_convention": "unadjusted",
             "calendar_id": "weekends_only"
           }
         },

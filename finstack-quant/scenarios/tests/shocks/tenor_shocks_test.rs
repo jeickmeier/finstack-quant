@@ -74,7 +74,7 @@ fn test_tenor_exact_match() {
     // matched node by exactly the requested size:
     //   DF_bumped(5) = DF(5) · exp(-25/10_000 · 5)
     assert!(df_5y < 0.90, "DF(5Y) should decrease after +25bp shock");
-    let expected_df_5y = 0.90 * (-0.0025_f64 * 5.0).exp();
+    let expected_df_5y = 0.8888200204444933;
     assert!(
         (df_5y - expected_df_5y).abs() < 1e-12,
         "Expected DF(5Y) ≈ {:.6}, got {:.6}",
@@ -210,14 +210,10 @@ fn test_tenor_interpolate_mode() {
     // The curve ID remains "USD-OIS".
     let bumped_curve = market.get_discount("USD-OIS").unwrap();
     let df_3y = bumped_curve.df(3.0).unwrap();
-    // With interpolate mode, the shock is distributed via triangular weights
-    // The 2Y and 4Y knots are affected, changing the interpolated DF at 3Y
-    assert!(
-        (df_3y - original_df_3y).abs() > 1e-6,
-        "DF at 3Y should have changed after interpolated shock (original: {:.6}, bumped: {:.6})",
-        original_df_3y,
-        df_3y
-    );
+    // Independent Hagan-West integrated forward at the 3Y midpoint
+    // between 2Y and 4Y, then a continuous 50 bp shift.
+    assert!((original_df_3y - 0.9400001929266609).abs() < 1e-12);
+    assert!((df_3y - 0.9260054132812361).abs() < 1e-10, "{df_3y}");
 }
 
 /// Off-pillar interpolated bumps must deliver the full requested shift at the
@@ -253,34 +249,17 @@ fn test_tenor_interpolate_delivers_full_bump_at_requested_tenor() {
         .expect("valid period plan"),
     );
 
-    // Resolve "30M" exactly the way the adapter does (calendar arithmetic +
-    // the curve's day count), so the delivery assertion targets the precise
-    // year fraction the bump was centered on.
+    // ACT/365F to 2027-07-01 is 911 days. The 30M log-linear
+    // projection interpolates the 2Y and 3Y log discounts.
     let base_curve = market.get_forward("USD-FWD-3M").unwrap();
-    let target_date = finstack_quant_core::dates::Tenor::parse("30M")
-        .unwrap()
-        .add_to_date(
-            base_date,
-            None,
-            finstack_quant_core::dates::BusinessDayConvention::Unadjusted,
-        )
-        .unwrap();
-    let t_star = base_curve
-        .day_count()
-        .year_fraction(
-            base_date,
-            target_date,
-            finstack_quant_core::dates::DayCountContext::default(),
-        )
-        .unwrap();
-    assert!(
-        t_star > 2.0 && t_star < 3.0,
-        "resolved tenor {t_star} must land inside the 2Y-3Y segment"
-    );
-    let original_at_t_star = projection_zero(&base_curve, t_star);
-    let original_mid = projection_zero(&base_curve, 2.5); // midpoint of 2Y-3Y segment
-    let original_asym = projection_zero(&base_curve, 1.25); // asymmetric point in 1Y-2Y
-    let original_1y = projection_zero(&base_curve, 1.0);
+    for (t, target) in [
+        (2.495890410958904, 0.8964700349686113),
+        (2.5, 0.896282164362109),
+        (1.0, 0.9607894391523232),
+        (1.25, 0.950278670532427),
+    ] {
+        assert!((base_curve.df(t).unwrap() - target).abs() < 1e-12);
+    }
 
     let scenario = ScenarioSpec {
         id: "full_delivery".into(),
@@ -308,37 +287,18 @@ fn test_tenor_interpolate_delivers_full_bump_at_requested_tenor() {
     engine.apply(&scenario, &mut ctx).unwrap();
 
     let bumped = market.get_forward("USD-FWD-3M").unwrap();
-    // Exact delivery at the resolved tenor: the curve must move by the full
-    // requested 50bp there (the old Σw² attenuation delivered only ~25bp).
-    let realized = projection_zero(&bumped, t_star) - original_at_t_star;
-    assert!(
-        (realized - 0.0050).abs() < 1e-10,
-        "requested +50bp at the resolved 30M point ({t_star:.4}Y) must be fully delivered, \
-         realized {:.4}bp",
-        realized * 1e4
-    );
-    // Near the nominal 2.5Y midpoint the realized move differs only by the
-    // day-count basis between 2.5 and the resolved point — far above the 25bp
-    // the attenuated scheme would have delivered.
-    let realized_mid = projection_zero(&bumped, 2.5) - original_mid;
-    assert!(
-        (realized_mid - 0.0050).abs() < 0.25e-4,
-        "realized move at 2.5Y ({:.4}bp) should be within 0.25bp of the request",
-        realized_mid * 1e4
-    );
-    // Pillars outside the bumped segment are untouched.
-    assert!(
-        (projection_zero(&bumped, 1.0) - original_1y).abs() < 1e-12,
-        "1Y pillar should be unaffected"
-    );
-    // The 1Y-2Y segment interpolates toward the bumped 2Y pillar but the
-    // asymmetric point must not have received its own full bump.
-    let leak = projection_zero(&bumped, 1.25) - original_asym;
-    assert!(
-        leak < 0.0050,
-        "off-segment leakage {:.4}bp should stay below the requested bump",
-        leak * 1e4
-    );
+    // The least-norm triangular zero shifts are 50.40755362745 bp
+    // at 2Y and 49.58569134005 bp at 3Y. At 1.25Y the first hat
+    // has weight 0.25. Compare native discount factors directly.
+    for (t, target, tol) in [
+        (2.495890410958904, 0.885352097322453, 1e-10),
+        (2.5, 0.8851491159036922, 1e-11),
+        (1., 0.9607894391523232, 1e-12),
+        (1.25, 0.9487829356892558, 1e-11),
+    ] {
+        let seen = bumped.df(t).unwrap();
+        assert!((seen - target).abs() < tol, "{t}: {seen} vs {target}");
+    }
 }
 
 /// W1/W2 regression: `TenorNotFound` in `Exact` mode must identify the
@@ -475,7 +435,7 @@ fn extrapolation_warning_includes_both_bounds_and_curve_id() {
 
 #[test]
 fn interpolate_delivers_overlapping_tenors_and_exact_pillars_together() {
-    use finstack_quant_core::dates::{BusinessDayConvention, DayCount, Tenor};
+    use finstack_quant_core::dates::DayCount;
     use finstack_quant_core::market_data::term_structures::ForwardCurve;
     let base = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     for nodes in [
@@ -517,29 +477,20 @@ fn interpolate_delivers_overlapping_tenors_and_exact_pillars_together() {
         };
         ScenarioEngine::default().apply(&spec, &mut ctx).unwrap();
         let shocked = market.get_forward("FWD").unwrap();
-        for (tenor, bp) in nodes {
-            let t = Tenor::parse(tenor)
-                .unwrap()
-                .to_years_with_context(
-                    base,
-                    None,
-                    BusinessDayConvention::Unadjusted,
-                    DayCount::Act365F,
-                    finstack_quant_core::dates::DayCountContext::default(),
-                )
-                .unwrap();
-            let t = if tenor == "3Y" { 3.0 } else { t };
-            assert!((projection_zero(&shocked, t) - 0.04 - bp * 1e-4).abs() < 1e-11);
+        // ACT/365F through 2029 includes the 2028 leap day. The 3Y
+        // target, when supplied, lands on the third anniversary.
+        let mut controls = vec![
+            (2., 0.9048374180359595),
+            (4.002739726027397, 0.7864985630045922),
+        ];
+        if nodes.len() == 3 {
+            controls.push((3., 0.8478937040879159));
+        }
+        for (t, target) in controls {
+            let actual = shocked.df(t).unwrap();
+            assert!((actual - target).abs() < 1e-11, "{t}: {actual} vs {target}");
         }
     }
-}
-
-/// Continuously compounded projection zero rate `-ln(P(t)) / t`.
-fn projection_zero(
-    curve: &finstack_quant_core::market_data::term_structures::ForwardCurve,
-    t: f64,
-) -> f64 {
-    -curve.df(t).unwrap().ln() / t
 }
 
 fn regression_scenario(id: &str, operations: Vec<OperationSpec>) -> ScenarioSpec {

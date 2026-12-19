@@ -27,8 +27,9 @@ use finstack_quant_statements::{Error, Result};
 /// let forecast = vec![98.0, 112.0, 104.0, 116.0];
 ///
 /// let metrics = backtest_forecast(&actual, &forecast)?;
-/// assert!(metrics.mae > 0.0);
-/// assert!(metrics.rmse >= metrics.mae); // RMSE >= MAE always
+/// // Absolute errors 2,2,1,1. Only the square root needs rounding.
+/// assert_eq!(metrics.mae,1.5);
+/// assert!((metrics.rmse-1.5811388300841898).abs()<1e-12);
 /// # Ok(())
 /// # }
 /// ```
@@ -183,7 +184,9 @@ impl ForecastMetrics {
 /// let metrics = backtest_forecast(&actual, &forecast)?;
 ///
 /// println!("Forecast accuracy: {}", metrics.summary());
-/// assert!(metrics.mae < 5.0); // MAE should be reasonable
+/// // Absolute errors 2,2,1,1. Only the square root needs rounding.
+/// assert_eq!(metrics.mae,1.5);
+/// assert!((metrics.rmse-1.5811388300841898).abs()<1e-12);
 /// # Ok(())
 /// # }
 /// ```
@@ -205,13 +208,20 @@ pub fn backtest_forecast(actual: &[f64], forecast: &[f64]) -> Result<ForecastMet
 
     let n = actual.len();
 
-    // Mean Absolute Error
-    let mae = actual
+    let errors: Vec<f64> = actual
         .iter()
         .zip(forecast.iter())
-        .map(|(a, f)| (a - f).abs())
-        .sum::<f64>()
-        / n as f64;
+        .map(|(a, f)| a - f)
+        .collect();
+    if errors.iter().any(|e| !e.is_finite()) {
+        return Err(Error::forecast("Forecast metric arithmetic overflowed"));
+    }
+    let abs_errors: Vec<f64> = errors.iter().map(|e| e.abs()).collect();
+
+    // Mean Absolute Error
+    let mae = finstack_quant_core::math::stats::mean(&abs_errors)
+        .map_err(|_| Error::forecast("Forecast metric arithmetic overflowed"))?
+        .unwrap_or(0.0);
 
     // Mean Absolute Percentage Error (excludes near-zero actuals).
     let (mape_sum, mape_effective_n) =
@@ -245,17 +255,8 @@ pub fn backtest_forecast(actual: &[f64], forecast: &[f64]) -> Result<ForecastMet
     let smape = (smape_count > 0).then(|| smape_sum / smape_count as f64);
 
     // Root Mean Squared Error
-    let mse = actual
-        .iter()
-        .zip(forecast.iter())
-        .map(|(a, f)| {
-            let error = a - f;
-            error * error
-        })
-        .sum::<f64>()
-        / n as f64;
-
-    let rmse = mse.sqrt();
+    let rmse = finstack_quant_core::math::summation::scaled_rms(&errors)
+        .map_err(|_| Error::forecast("Forecast metric arithmetic overflowed"))?;
     if !mae.is_finite()
         || !rmse.is_finite()
         || mape.is_some_and(|v| !v.is_finite())
@@ -354,7 +355,7 @@ mod tests {
 
         // RMSE penalizes the large error more: sqrt((1+1+1+100)/4) = sqrt(25.75) ≈ 5.07
         assert!(metrics.rmse > metrics.mae);
-        assert!((metrics.rmse - 5.074).abs() < 0.01);
+        assert!((metrics.rmse - 5.07444578254611).abs() < 1e-10);
     }
 
     #[test]
@@ -375,6 +376,19 @@ mod tests {
 
         // Should not panic or produce inf/nan
         let metrics = backtest_forecast(&actual, &forecast).expect("test should succeed");
-        assert!(metrics.mape.expect("MAPE available").is_finite());
+        // 0.001 exceeds the zero cutoff. Its error is 99,900%.
+        assert_eq!(metrics.mape_effective_n, 2);
+        assert!((metrics.mape.unwrap() - 49955.0).abs() < 1e-10);
+        assert!((metrics.mae - 5.4995).abs() < 1e-12);
+        assert!((metrics.rmse - 7.106264876853381).abs() < 1e-12);
+    }
+
+    #[test]
+    fn test_extreme_and_zero_forecast_errors_scale_cleanly() {
+        for mag in [1.0e-240, 1.0e-200, 1.0e200, 1.0e240, 0.0] {
+            let metrics = backtest_forecast(&[0.0], &[mag]).expect("scaled error should succeed");
+            assert_eq!(metrics.mae, mag);
+            assert_eq!(metrics.rmse, mag);
+        }
     }
 }

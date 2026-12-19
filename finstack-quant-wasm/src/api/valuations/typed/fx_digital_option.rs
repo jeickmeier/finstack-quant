@@ -95,13 +95,19 @@ builder_class!(
     /// updated.free();
     /// initial.free();
     /// ```
-    JsFxDigitalOptionBuilder, "FxDigitalOptionBuilder", FxDigitalOptionBuilder, JsFxDigitalOption, |b| b.build()
+    JsFxDigitalOptionBuilder,
+    "FxDigitalOptionBuilder",
+    FxDigitalOptionBuilder,
+    JsFxDigitalOption,
+    |b| b.build()
 );
 
 to_builder_method!(
     /// Seed an independent builder from the complete contract.
     /// @returns Builder carrying contractual terms, settlement state and market identifiers.
-    JsFxDigitalOption, "FxDigitalOption", JsFxDigitalOptionBuilder
+    JsFxDigitalOption,
+    "FxDigitalOption",
+    JsFxDigitalOptionBuilder
 );
 
 setters!(JsFxDigitalOptionBuilder, "FxDigitalOptionBuilder", {

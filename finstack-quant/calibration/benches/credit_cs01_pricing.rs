@@ -12,8 +12,9 @@ use finstack_quant_core::config::FinstackConfig;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::market_data::surfaces::{VolQuoteType, VolSurface, VolSurfaceAxis};
 use finstack_quant_core::market_data::term_structures::{
-    BaseCorrelationCurve, CreditIndexData, DiscountCurve,
+    BaseCorrelationCurve, CreditIndexData, DiscountCurve, HazardCurve,
 };
 use finstack_quant_core::math::interp::InterpStyle;
 use finstack_quant_core::money::Money;
@@ -27,7 +28,7 @@ use finstack_quant_valuations::instruments::credit_derivatives::cds_index::{
     CdsIndex, CdsIndexParams, IndexPricing,
 };
 use finstack_quant_valuations::instruments::credit_derivatives::cds_option::{
-    CdsOption, ProtectionStartConvention,
+    CdsOption, CdsOptionStrike, ProtectionStartConvention,
 };
 use finstack_quant_valuations::instruments::credit_derivatives::cds_tranche::{
     CdsTranche, CdsTrancheParams, CdsTranchePricer,
@@ -38,7 +39,7 @@ use finstack_quant_valuations::results::ValuationResult;
 use serde_json::{Value, json};
 use std::hint::black_box;
 use std::sync::Arc;
-use time::Month;
+use time::{Month, macros::date};
 
 #[allow(dead_code, unused_imports, clippy::expect_used, clippy::unwrap_used)]
 #[path = "../../valuations/tests/support/credit.rs"]
@@ -66,7 +67,7 @@ fn create_cds(tenor_years: i32) -> CreditDefaultSwap {
     .unwrap()
 }
 
-fn create_cds_market() -> MarketContext {
+fn create_cds_market(calibrated: bool) -> MarketContext {
     let base = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let disc = DiscountCurve::builder("USD-OIS")
         .base_date(base)
@@ -86,58 +87,138 @@ fn create_cds_market() -> MarketContext {
     let source_market = MarketContext::new()
         .insert(disc)
         .expect("insert market curve");
-    let hazard = credit_support::calibrated_hazard_curve_with_pillars(
-        &source_market,
-        base,
-        "ACME-HAZARD",
-        "ACME",
-        "USD-OIS",
-        &[
-            (365, 100.0),
-            (3 * 365, 110.0),
-            (5 * 365, 120.0),
-            (10 * 365, 150.0),
-        ],
-    )
-    .unwrap();
-
+    let hazard = if calibrated {
+        credit_support::calibrated_hazard_curve_with_pillars(
+            &source_market,
+            base,
+            "ACME-HAZARD",
+            "ACME",
+            "USD-OIS",
+            &[(365, 100.0), (1095, 110.0), (1825, 120.0), (3650, 150.0)],
+        )
+        .unwrap()
+    } else {
+        // An independently supplied risk-neutral intensity curve, in annual
+        // ACT/365F units at the same dates as the par-spread market.
+        HazardCurve::from_dates(
+            "ACME-HAZARD",
+            base,
+            &[
+                (date!(2026 - 01 - 01), 0.016854660893476),
+                (date!(2028 - 01 - 01), 0.019432673045208),
+                (date!(2029 - 12 - 31), 0.023031096705267),
+                (date!(2034 - 12 - 30), 0.032104155498436),
+            ],
+            finstack_quant_core::dates::DayCount::Act365F,
+            0.40,
+            None,
+        )
+        .expect("direct intensities")
+    };
     source_market.insert(hazard).expect("insert market curve")
 }
 
-fn validate_cds_metrics(result: &ValuationResult, metrics: &[MetricId]) {
+// Controls from an independent quarterly CDS worksheet. QuantLib 1.43
+// US settlement calendar, ACT/360 through maturity, T+3 rebate, 40%
+// recovery and daily midpoint integration of default payments. Direct
+// hazards use the same dates. Index discount factors use Hagan-West
+// interpolation. The USD 0.20 budget covers midpoint vs exact daily
+// integration and two 1e-8 per-notional calibration residuals on USD 10m.
+fn check_value(result: &ValuationResult, expected: f64, tolerance: f64) {
     assert_eq!(result.value.currency(), Currency::USD);
-    assert!(result.value.amount().is_finite());
+    let actual = result.value.amount();
+    assert!(
+        (actual - expected).abs() < tolerance,
+        "PV {actual} vs {expected}"
+    );
     assert!(result.measures.values().all(|value| value.is_finite()));
+}
+fn check_metric(result: &ValuationResult, name: &str, expected: f64, tolerance: f64) {
+    let actual = result.measures[name];
+    assert!(
+        (actual - expected).abs() < tolerance,
+        "{name}: {actual} vs {expected}"
+    );
+}
+
+fn check_cds(result: &ValuationResult, pv: f64, cs01: f64) {
+    check_value(result, pv, 0.20);
+    check_metric(result, "cs01", cs01, 0.20);
+    check_metric(result, "cs01::ACME-HAZARD", cs01, 0.20);
+}
+
+fn check_credit_buckets(result: &ValuationResult) {
+    check_value(result, 91476.4208019333, 0.20);
+    // Independent single-quote +/-1 bp recalibrations. The key labels use
+    // calendar day offsets expressed in ACT/360 years.
+    check_metric(result, "bucketed_cs01", 4529.5874120408, 0.20);
+    let expected = [
+        ("12m", -4.3234701209),
+        ("37m", -17.6348847234),
+        ("61m", 4546.2592683074),
+        ("122m", 5.2864985776),
+    ];
+    let prefix = "bucketed_cs01::ACME-HAZARD::";
+    assert_eq!(
+        result
+            .measures
+            .keys()
+            .filter(|id| id.as_str().starts_with(prefix))
+            .count(),
+        4
+    );
+    for (key, reference) in expected {
+        check_metric(result, &format!("{prefix}{key}"), reference, 0.20);
+    }
+}
+
+// Dated lognormal CDSO worksheet. On the 30% market surface, integrate the
+// clean exercise payment over the spread distribution (128-point split
+// Gauss-Legendre), include front-end losses, and solve the spread mean to
+// the forward clean CDS PV. Delta is the +/-1 bp hedge ratio. Gamma is
+// its change from -5 to +5 bp. Vega moves volatility by one point and
+// theta removes one day of variance. Allow one dollar in option PV and
+// 0.1 dollar on decay and vega for numerical integration and US holidays.
+fn check_option(result: &ValuationResult, metrics: &[MetricId]) {
+    check_value(result, 148736.56864786, 1.0);
     for metric in metrics {
-        assert!(result.measures.contains_key(metric), "missing {metric}");
-        if metric == &MetricId::BucketedCs01 {
-            let prefix = "bucketed_cs01::ACME-HAZARD::";
-            assert_eq!(
-                result
-                    .measures
-                    .keys()
-                    .filter(|key| key.as_str().starts_with(prefix))
-                    .count(),
-                4
-            );
-        }
+        let (expected, tol) = match metric.as_str() {
+            "delta" => (0.975991785966, 1e-5),
+            "gamma" => (0.090275900464, 1e-5),
+            "vega" => (785.646347875, 0.1),
+            "theta" => (-65.502754988, 0.1),
+            _ => unreachable!("missing hedge reference"),
+        };
+        check_metric(result, metric.as_str(), expected, tol);
     }
 }
 
 // Hedge delta and gamma rebootstrap the same par quotes as CS01.
 fn bench_cds_option_hedge_greeks(c: &mut Criterion) {
     let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
-    let market = create_cds_market();
-    let mut option = CdsOption::example().expect("CDS option");
-    option.credit_curve_id = CurveId::new("ACME-HAZARD");
-    option.expiry = as_of + time::Duration::days(180);
-    option.underlying_maturity = as_of + time::Duration::days(5 * 365);
-    option.protection_start_convention = ProtectionStartConvention::Forward;
-    option
-        .instrument_pricing_overrides
-        .market_quotes
-        .implied_volatility = Some(0.30);
-
+    let surface = VolSurface::flat(
+        "CDSOPT-VOL",
+        0.30,
+        VolSurfaceAxis::Strike,
+        VolQuoteType::BlackLognormal,
+    )
+    .expect("credit volatility");
+    let market = create_cds_market(true).insert_surface(surface);
+    let option = CdsOption::builder()
+        .id("CDSOPT-CALL-CORP-5Y".into())
+        .strike(CdsOptionStrike::Spread(rust_decimal::Decimal::new(1, 2)))
+        .option_type(finstack_quant_models::types::OptionType::Call)
+        .expiry(date!(2025 - 06 - 30))
+        .underlying_maturity(date!(2029 - 12 - 31))
+        .notional(Money::from((10_000_000_i64, Currency::USD)))
+        .settlement(finstack_quant_valuations_core::instruments::SettlementType::Cash)
+        .recovery_rate(0.4)
+        .discount_curve_id("USD-OIS".into())
+        .credit_curve_id("ACME-HAZARD".into())
+        .vol_surface_id("CDSOPT-VOL".into())
+        .protection_start_convention(ProtectionStartConvention::Forward)
+        .build()
+        .expect("CDS option");
     let cases: [(&str, &[MetricId]); 3] = [
         ("cds_option_greeks/delta", &[MetricId::Delta]),
         ("cds_option_greeks/gamma", &[MetricId::Gamma]),
@@ -165,7 +246,7 @@ fn bench_cds_option_hedge_greeks(c: &mut Criterion) {
                         )
                         .expect("CDS option quote-replay Greeks")
                 },
-                |result| validate_cds_metrics(result, metrics),
+                |result| check_option(result, metrics),
             );
         });
     }
@@ -175,13 +256,18 @@ fn bench_cds_cs01(c: &mut Criterion) {
     let mut group = c.benchmark_group("cds_cs01");
     let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
 
-    for tenor in [1, 3, 5, 10].iter() {
+    for (tenor, pv, cs01) in [
+        (1, -13.3077114388, 992.8053256272),
+        (3, 28642.1288974222, 2858.4447753674),
+        (5, 91476.4208019333, 4529.5879037115),
+        (10, 395119.9452078042, 7598.7929198843),
+    ] {
         group.bench_with_input(
             BenchmarkId::from_parameter(format!("{}Y", tenor)),
-            tenor,
+            &tenor,
             |b, _| {
-                let market = create_cds_market();
-                let cds = create_cds(*tenor);
+                let market = create_cds_market(true);
+                let cds = create_cds(tenor);
                 support::bench(
                     b,
                     || {
@@ -193,7 +279,7 @@ fn bench_cds_cs01(c: &mut Criterion) {
                         )
                         .expect("CDS CS01")
                     },
-                    |result| validate_cds_metrics(result, &[MetricId::Cs01]),
+                    |result| check_cds(result, pv, cs01),
                 );
             },
         );
@@ -213,7 +299,7 @@ fn bench_cds_cs01_metrics(c: &mut Criterion) {
     for (name, metric) in cases {
         let metrics = [metric];
         group.bench_function(name, |b| {
-            let market = create_cds_market();
+            let market = create_cds_market(true);
             let cds = create_cds(5);
             support::bench(
                 b,
@@ -226,11 +312,125 @@ fn bench_cds_cs01_metrics(c: &mut Criterion) {
                     )
                     .expect("CDS requested spread risk")
                 },
-                |result| validate_cds_metrics(result, &metrics),
+                |result| match metrics[0].as_str() {
+                    "cs01" => check_cds(result, 91476.4208019333, 4529.5879037115),
+                    "bucketed_cs01" => check_credit_buckets(result),
+                    _ => unreachable!("spread metric"),
+                },
             );
         });
     }
     group.finish();
+}
+
+// USD per bp from separate +/-1 bp parallel and triangular zero-rate
+// shocks applied at cashflow dates. Each table carries the 5Y then 10Y
+// buyer. REPLAY refits the original par spreads for every rate scenario,
+// DIRECT keeps independent supplied hazard intensities fixed. A 0.0001
+// USD tolerance covers day-cell integration in these central differences.
+struct DiscountRisk {
+    pv: f64,
+    dv01: f64,
+    total: f64,
+    buckets: [f64; 11],
+}
+const DIRECT: [DiscountRisk; 2] = [
+    DiscountRisk {
+        pv: 91476.4208019333,
+        dv01: -24.9502846213,
+        total: -24.9502842355,
+        buckets: [
+            -0.1093806159,
+            0.0003758796,
+            -0.9109168892,
+            -2.7482549308,
+            -7.1305895614,
+            -12.2331813892,
+            -1.8259193319,
+            0.0075826033,
+            0.0000000000,
+            0.0000000000,
+            0.0000000000,
+        ],
+    },
+    DiscountRisk {
+        pv: 395119.9452078042,
+        dv01: -243.6413581031,
+        total: -243.6413465185,
+        buckets: [
+            -0.1093806159,
+            0.0003758797,
+            -0.9109168892,
+            -2.7482549308,
+            -7.1305895614,
+            -12.2331813891,
+            -25.6624277196,
+            -40.2120660527,
+            -43.3493967881,
+            -69.8433535674,
+            -41.4421548838,
+        ],
+    },
+];
+const REPLAY: [DiscountRisk; 2] = [
+    DiscountRisk {
+        pv: 91476.4208019333,
+        dv01: -23.2333984673,
+        total: -23.2333982449,
+        buckets: [
+            -0.2034898122,
+            -0.4300601302,
+            -1.6956759193,
+            -3.7597957067,
+            -5.3820383596,
+            -6.8562158347,
+            -4.9659825820,
+            0.0194527920,
+            0.0126856969,
+            0.0205677241,
+            0.0071538867,
+        ],
+    },
+    DiscountRisk {
+        pv: 395119.9452078042,
+        dv01: -183.7290814270,
+        total: -183.7290745129,
+        buckets: [
+            -0.4019243749,
+            -1.0478561450,
+            -4.1619954901,
+            -9.2459350137,
+            -13.3556949107,
+            -17.1086158918,
+            -20.1626365820,
+            -22.8186017147,
+            -24.7609626245,
+            -39.7053334769,
+            -30.9595182886,
+        ],
+    },
+];
+fn check_discount_risk(result: &ValuationResult, expected: &DiscountRisk) {
+    check_value(result, expected.pv, 0.20);
+    check_metric(result, "dv01", expected.dv01, 0.0001);
+    check_metric(result, "bucketed_dv01", expected.total, 0.0001);
+    let prefix = "bucketed_dv01::USD-OIS::";
+    assert_eq!(
+        result
+            .measures
+            .keys()
+            .filter(|id| id.as_str().starts_with(prefix))
+            .count(),
+        11
+    );
+    for (key, val) in [
+        "3m", "6m", "1y", "2y", "3y", "4y", "5y", "6y", "7y", "8y", "10y",
+    ]
+    .into_iter()
+    .zip(expected.buckets)
+    {
+        check_metric(result, &format!("{prefix}{key}"), val, 0.0001);
+    }
 }
 
 /// Two maturities consume the same calibrated hazard under 24 discount shocks.
@@ -243,17 +443,8 @@ fn bench_cds_dependency_replay(c: &mut Criterion) {
         ("direct_hazard", false, true),
     ] {
         group.bench_function(case, |b| {
-            let mut market = create_cds_market();
-            let hazard = market.get_hazard("ACME-HAZARD").expect("calibrated hazard");
-            assert!(hazard.hazard_calibration().is_some());
-            if !calibrated {
-                let direct = hazard
-                    .to_builder_with_id(hazard.id().clone())
-                    .hazard_calibration_opt(None)
-                    .build()
-                    .expect("same knots without a calibration recipe");
-                market = market.insert(direct).expect("direct hazard control");
-            }
+            let market = create_cds_market(calibrated);
+            let hazard = market.get_hazard("ACME-HAZARD").expect("hazard");
             assert_eq!(
                 market
                     .get_hazard("ACME-HAZARD")
@@ -290,19 +481,14 @@ fn bench_cds_dependency_replay(c: &mut Criterion) {
                 b,
                 || price(shared),
                 |results| {
-                    for (result, standalone) in results.iter().zip(price(false)) {
-                        validate_cds_metrics(result, &metrics);
+                    let expected = if calibrated { &REPLAY } else { &DIRECT };
+                    for ((result, standalone), reference) in
+                        results.iter().zip(price(false)).zip(expected)
+                    {
+                        check_discount_risk(result, reference);
+                        check_discount_risk(&standalone, reference);
                         assert_eq!(result.value, standalone.value);
                         assert_eq!(result.measures, standalone.measures);
-                        assert_ne!(result.measures[&MetricId::Dv01], 0.0);
-                        assert_eq!(
-                            result
-                                .measures
-                                .keys()
-                                .filter(|key| key.as_str().starts_with("bucketed_dv01::USD-OIS::"))
-                                .count(),
-                            11
-                        );
                     }
                 },
             );
@@ -361,12 +547,7 @@ fn create_index_market_single_curve() -> MarketContext {
         "CDX-HAZARD",
         "CDX",
         "USD-OIS",
-        &[
-            (365, 120.0),
-            (3 * 365, 150.0),
-            (5 * 365, 180.0),
-            (10 * 365, 210.0),
-        ],
+        &[(365, 120.0), (1095, 150.0), (1825, 180.0), (3650, 210.0)],
     )
     .expect("calibrated index hazard with replay metadata");
 
@@ -377,12 +558,17 @@ fn bench_cds_index_cs01(c: &mut Criterion) {
     let mut group = c.benchmark_group("cds_index_cs01");
     let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
 
-    for tenor in [1, 3, 5, 10].iter() {
+    for (tenor, cs01) in [
+        (1, 989.4866711716),
+        (3, 2805.0846543613),
+        (5, 4335.1640057919),
+        (10, 6947.6787094712),
+    ] {
         group.bench_with_input(
             BenchmarkId::from_parameter(format!("{}Y", tenor)),
-            tenor,
+            &tenor,
             |b, _| {
-                let index = create_cds_index_single_curve(*tenor);
+                let index = create_cds_index_single_curve(tenor);
                 let market = create_index_market_single_curve();
                 assert_eq!(index.pricing, IndexPricing::SingleCurve);
                 let recalibration_provider = CachedRecalibrationProvider::default();
@@ -397,7 +583,7 @@ fn bench_cds_index_cs01(c: &mut Criterion) {
                             )
                             .expect("CDS index risk")
                     },
-                    |value| assert!(value.is_finite()),
+                    |value| assert!((*value - cs01).abs() < 0.20, "index CS01 {value} vs {cs01}"),
                 );
             },
         );
@@ -410,12 +596,34 @@ fn bench_cds_index_metrics(c: &mut Criterion) {
     let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let metrics = vec![MetricId::ParSpread, MetricId::Cs01, MetricId::RiskyPv01];
 
-    for tenor in [3, 5, 10].iter() {
+    for (tenor, pv, par, risky_pv01, cs01) in [
+        (
+            3,
+            141994.5243046733,
+            149.9929544048,
+            2840.2907168641,
+            2805.0846543613,
+        ),
+        (
+            5,
+            358528.3397443889,
+            180.0284966964,
+            4480.0084288027,
+            4335.1640057919,
+        ),
+        (
+            10,
+            833212.9147516306,
+            210.0112433522,
+            7573.8887168483,
+            6947.6787094712,
+        ),
+    ] {
         group.bench_with_input(
             BenchmarkId::from_parameter(format!("{}Y", tenor)),
-            tenor,
+            &tenor,
             |b, _| {
-                let index = create_cds_index_single_curve(*tenor);
+                let index = create_cds_index_single_curve(tenor);
                 let market = create_index_market_single_curve();
                 assert_eq!(index.pricing, IndexPricing::SingleCurve);
                 support::bench(
@@ -431,12 +639,10 @@ fn bench_cds_index_metrics(c: &mut Criterion) {
                             .expect("CDS index risk")
                     },
                     |result| {
-                        assert_eq!(result.value.currency(), Currency::USD);
-                        assert!(result.value.amount().is_finite());
-                        assert!(result.measures.values().all(|value| value.is_finite()));
-                        for metric in &metrics {
-                            assert!(result.measures.contains_key(metric), "missing {metric}");
-                        }
+                        check_value(result, pv, 0.20);
+                        check_metric(result, "cs01", cs01, 0.20);
+                        check_metric(result, "par_spread", par, 0.0001);
+                        check_metric(result, "risky_pv01", risky_pv01, 0.01);
                     },
                 );
             },
@@ -447,15 +653,14 @@ fn bench_cds_index_metrics(c: &mut Criterion) {
 
 // CDS Tranche CS01
 
-fn create_tranche(attach_pct: f64, detach_pct: f64, tenor_years: i32) -> CdsTranche {
-    let base = Date::from_calendar_date(2025, Month::January, 1).unwrap();
-    let maturity = base + time::Duration::days((tenor_years * 365) as i64);
+fn create_tranche() -> CdsTranche {
+    let maturity = date!(2029 - 12 - 31);
 
     let tranche_params = CdsTrancheParams::gaussian(
         "CDX.NA.IG.42",
         42,
-        attach_pct,
-        detach_pct,
+        3.0,
+        7.0,
         Money::new(10_000_000.0, Currency::USD).expect("valid money fixture"),
         maturity,
         500.0,
@@ -463,19 +668,16 @@ fn create_tranche(attach_pct: f64, detach_pct: f64, tenor_years: i32) -> CdsTran
     .expect("valid tranche parameters");
 
     let schedule_params = ScheduleParams::quarterly_act360();
-    let mut tranche = CdsTranche::new(
-        format!("CDX_IG42_{}_{}_{}", attach_pct, detach_pct, tenor_years),
+    CdsTranche::new(
+        "CDX_IG42_3_7_5",
         &tranche_params,
         &schedule_params,
-        CdsDateRegime::Bespoke,
+        CdsDateRegime::Standard,
         "USD-OIS",
         "CDX.NA.IG.42",
         PayReceive::Receive,
     )
-    .expect("Valid tranche parameters");
-    tranche.date_regime = CdsDateRegime::Standard;
-    tranche.stub = finstack_quant_core::dates::StubKind::ShortBack;
-    tranche
+    .expect("Valid tranche parameters")
 }
 
 fn create_tranche_market() -> MarketContext {
@@ -507,10 +709,10 @@ fn create_tranche_market() -> MarketContext {
         "USD-OIS",
         &[
             (365, 60.0),
-            (3 * 365, 75.0),
-            (5 * 365, 90.0),
-            (7 * 365, 110.0),
-            (10 * 365, 130.0),
+            (1095, 75.0),
+            (1825, 90.0),
+            (2555, 110.0),
+            (3650, 130.0),
         ],
     )
     .unwrap();
@@ -543,11 +745,14 @@ fn create_tranche_market() -> MarketContext {
         .expect("Credit index dependencies should be registered")
 }
 
+// Independent 125-name Gaussian conditional binomial integration using
+// 160-point Gauss-Legendre over +/-9 sigma. Quarterly ACT/360 accrual,
+// weekend-adjusted payments, default at conditional mean time, 60% LGD.
+// Values in USD for a protection seller. One dollar PV and a quarter
+// dollar per shock cover default timing and numerical quadrature.
 fn validate_tranche_cs01(result: &ValuationResult) {
-    assert_eq!(result.value.currency(), Currency::USD);
-    assert!(result.value.amount().is_finite());
-    assert!(result.measures.values().all(|value| value.is_finite()));
-    assert!(result.measures.contains_key(&MetricId::Cs01));
+    check_value(result, -809978.0318905, 1.0);
+    check_metric(result, "cs01", -37579.175643, 0.25);
 }
 
 fn capture_tranche_case(
@@ -594,7 +799,7 @@ fn bench_cds_tranche_cs01(c: &mut Criterion) {
     let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     group.bench_function("cs01", |b| {
         let market = create_tranche_market();
-        let tranche = create_tranche(3.0, 7.0, 5);
+        let tranche = create_tranche();
         support::bench(
             b,
             || {
@@ -631,7 +836,7 @@ fn bench_cds_tranche_all_metrics(c: &mut Criterion) {
 
     group.bench_function("all_metrics", |b| {
         let market = create_tranche_market();
-        let tranche = create_tranche(3.0, 7.0, 5);
+        let tranche = create_tranche();
         let pricer = CdsTranchePricer::new();
         support::bench(
             b,
@@ -657,7 +862,11 @@ fn bench_cds_tranche_all_metrics(c: &mut Criterion) {
             },
             |(cs01, values)| {
                 validate_tranche_cs01(cs01);
-                assert!(values.iter().all(|value| value.is_finite()));
+                // The central correlation move is one absolute point. One
+                // name costs 0.48% of pool, below the 3% attachment.
+                assert!((values[0] - 19630.670130).abs() < 0.25, "correlation delta {}", values[0]);
+                assert_eq!(values[1], 0.0);
+                assert!((values[2] - 703.294676).abs() < 0.001, "par spread {}", values[2]);
                 capture_tranche_case(
                     "cds_tranche_all_metrics/all_metrics",
                     "price_with_metrics + calculate_correlation_delta + calculate_jump_to_default + calculate_par_spread",

@@ -7,7 +7,7 @@ use finstack_quant_core::{
     Error, Result,
     math::{
         special_functions::{norm_cdf, student_t_cdf, student_t_inv_cdf},
-        stats::{LeastSquares, correlation, mean, std_dev},
+        stats::{LeastSquares, RankedOrder, correlation, mean, midrank, midrank_bucket, std_dev},
     },
 };
 use schemars::JsonSchema;
@@ -277,19 +277,17 @@ fn summary(values: &[f64], fit: &Inference, column: usize) -> Result<DateMean> {
 
 // Midpoints of tied rank intervals, zero based. One set of midpoints for
 // portfolio assignment before outcomes, another on matched pairs for IC.
-fn ranks(values: &[f64]) -> Vec<f64> {
-    let mut order: Vec<_> = (0..values.len()).collect();
-    order.sort_unstable_by(|&i, &j| values[i].total_cmp(&values[j]));
+fn midranks(values: &[f64]) -> Result<Vec<f64>> {
+    let order = RankedOrder::new(values)?;
+    let entries = order.entries();
     let mut ranks = vec![0.0; values.len()];
-    let mut start = 0;
-    for tie in order.chunk_by(|&i, &j| values[i] == values[j]) {
-        let midpoint = start as f64 + (tie.len() - 1) as f64 * 0.5;
-        for &i in tie {
+    for group in order.tie_groups() {
+        let midpoint = midrank(group.start, group.end);
+        for &(i, _) in &entries[group.start..group.end] {
             ranks[i] = midpoint;
         }
-        start += tie.len();
     }
-    ranks
+    Ok(ranks)
 }
 
 fn signal_date(rows: &[&ForwardRow], column: usize, q: usize) -> Result<SignalDate> {
@@ -301,8 +299,17 @@ fn signal_date(rows: &[&ForwardRow], column: usize, q: usize) -> Result<SignalDa
     let mut portfolios = vec![Vec::new(); q];
     let mut x = Vec::new();
     let mut y = Vec::new();
-    for ((&score, outcome), rank) in scores.iter().zip(outcomes).zip(ranks(&scores)) {
-        let bucket = ((rank + 0.5) * q as f64 / scores.len() as f64).floor() as usize;
+    let order = RankedOrder::new(&scores)?;
+    let n = order.len();
+    let entries = order.entries();
+    let mut assigned = vec![0usize; n];
+    for group in order.tie_groups() {
+        let bucket = midrank_bucket(group.start, group.end, n, q)?;
+        for &(idx, _) in &entries[group.start..group.end] {
+            assigned[idx] = bucket;
+        }
+    }
+    for ((&score, outcome), bucket) in scores.iter().zip(outcomes).zip(assigned) {
         counts[bucket] += 1;
         if let Some(value) = outcome {
             portfolios[bucket].push(value);
@@ -323,7 +330,7 @@ fn signal_date(rows: &[&ForwardRow], column: usize, q: usize) -> Result<SignalDa
         .collect::<Result<Vec<_>>>()?;
     let spread = quantiles[q - 1].zip(quantiles[0]).map(|(hi, lo)| hi - lo);
     let ic = correlation(&x, &y)?;
-    let rank_ic = correlation(&ranks(&x), &ranks(&y))?;
+    let rank_ic = correlation(&midranks(&x)?, &midranks(&y)?)?;
     let unavailable = ic.is_none().then(|| {
         if x.len() < 2 {
             "Too few matched entities".into()
@@ -630,7 +637,7 @@ mod tests {
         assert_eq!(fit.disjoint_windows, 48);
         let result = summary(&x, &fit, 0)?;
         assert_eq!(result.reference_df, Some(47.));
-        let independent_se = (60.0_f64 / (47. * 48.)).sqrt();
+        let independent_se = 0.16308201826336052;
         assert!((result.std_error.unwrap() - independent_se).abs() < 1e-13);
         Ok(())
     }
@@ -640,35 +647,63 @@ mod tests {
     fn signal_spread_null_size_and_power() -> Result<()> {
         // Keep this independent of the Python audit seed. The full 64-cell
         // calibration family is in tests/golden/signal_evaluation.R --slow.
-        let dates: Vec<i64> = (0..240).collect();
+        use crate::{ForwardSpec, ReturnRelease, SignalRelease, forward_returns};
+        let mut request = ForwardSpec {
+            names: vec!["score".into()],
+            horizon: 1,
+            delays: vec![0],
+            as_of: 251,
+            signals: (0..240)
+                .flat_map(|period| {
+                    (0..4).map(move |i| SignalRelease {
+                        entity: i.to_string(),
+                        period,
+                        available: period,
+                        member: true,
+                        values: vec![Some(f64::from(i))],
+                    })
+                })
+                .collect(),
+            returns: (1..=251)
+                .flat_map(|period| {
+                    (0..4).map(move |i| ReturnRelease {
+                        entity: i.to_string(),
+                        period,
+                        available: period,
+                        value: None,
+                    })
+                })
+                .collect(),
+        };
         let mut rejections = [0; 4];
         let mut power = [0; 4];
         for stream in 0..2000 {
             let mut rng = Pcg64Rng::new(75006, stream);
-            let mut gross = vec![[1.; 4]; 251];
-            for r in gross.iter_mut().flatten() {
-                *r += rng.normal(0., 0.01)?;
+            for row in &mut request.returns {
+                row.value = Some(rng.normal(0., 0.01)?);
             }
-            for (j, h) in [1, 3, 6, 12].into_iter().enumerate() {
-                let spreads: Vec<_> = gross
-                    .windows(h)
-                    .take(240)
-                    .map(|window| {
-                        let total = |a: usize| window.iter().map(|row| row[a]).product::<f64>();
-                        (total(3) + total(2) - total(1) - total(0)) * 0.5
-                    })
-                    .collect();
-                let fit = inference(
-                    &dates,
-                    &[&spreads],
-                    h,
-                    HacKernel::Parzen,
-                    (4 * h).max(14) - 1,
-                    0.95,
-                )?;
-                let stat = summary(&spreads, &fit, 0)?;
+            for (j, (h, bandwidth, threshold)) in [
+                (1, 13, -0.003),
+                (3, 13, -0.009),
+                (6, 23, -0.018),
+                (12, 47, -0.036),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                request.horizon = h;
+                let panel = forward_returns(&request)?;
+                let spec = SignalSpec {
+                    signal: "score".into(),
+                    quantiles: 2,
+                    bandwidth,
+                    level: 0.95,
+                };
+                let fit = summarize_signal(&panel, &spec, &groups(&panel, 2)?, HacKernel::Parzen)?;
+                let stat = &fit.delays[0].spread;
+                assert_eq!(stat.n_dates, 240);
                 rejections[j] += usize::from(stat.p_value.unwrap() < 0.05);
-                power[j] += usize::from(stat.lower.unwrap() + 0.003 * h as f64 > 0.);
+                power[j] += usize::from(stat.lower.unwrap() > threshold);
             }
         }
         eprintln!("Signal null rejections {rejections:?}, shifted rejections {power:?}");
@@ -676,6 +711,19 @@ mod tests {
             assert!((65..=139).contains(&rejections[i]));
             assert!(power[i] > 1800);
         }
+        Ok(())
+    }
+
+    #[test]
+    fn midrank_bucket_splits_tied_1223_as_one_and_three() -> Result<()> {
+        let scores = [1.0, 2.0, 2.0, 3.0];
+        let order = RankedOrder::new(&scores)?;
+        let mut counts = [0usize; 2];
+        for g in order.tie_groups() {
+            let b = midrank_bucket(g.start, g.end, order.len(), 2)?;
+            counts[b] += g.end - g.start;
+        }
+        assert_eq!(counts, [1, 3]);
         Ok(())
     }
 }

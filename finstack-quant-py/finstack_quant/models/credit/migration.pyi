@@ -894,8 +894,10 @@ class GeneratorMatrix:
         >>> from finstack_quant.models.credit import migration
         >>> scale = migration.RatingScale.custom(["A", "D"])
         >>> p = migration.TransitionMatrix(scale, [0.9, 0.1, 0.0, 1.0], 1.0)
-        >>> migration.GeneratorMatrix.from_transition_matrix(p).round_trip_error >= 0.0
-        True
+        >>> generator = migration.GeneratorMatrix.from_transition_matrix(p)
+        >>> # A two-state chain with 90% annual survival has an exact generator.
+        >>> assert abs(generator.intensity("A", "D") - 0.10536051565782628) < 1e-12
+        >>> assert abs(generator.round_trip_error) < 1e-12
         >>> migration.GeneratorMatrix.from_transition_matrix(p, 1e-6).n_states
         2
         """
@@ -1401,8 +1403,9 @@ class RatingPaths(_FactoryOnly):
     >>> scale = migration.RatingScale.custom(["A", "D"])
     >>> gen = migration.GeneratorMatrix(scale, [-0.25, 0.25, 0.0, 0.0])
     >>> paths = migration.MigrationSimulator(gen, 3.0).simulate(0, 8, 42)
-    >>> (len(paths), 0.0 <= paths.default_rate <= 1.0)
-    (8, True)
+    >>> # NumPy PCG64 with raw PCG seeding (42, stream 0) gives four defaults.
+    >>> (len(paths), paths.default_rate)
+    (8, 0.5)
 
     """
 
@@ -1848,8 +1851,7 @@ def project(generator: GeneratorMatrix, t: float) -> TransitionMatrix:
     >>> from finstack_quant.models.credit import migration
     >>> scale = migration.RatingScale.custom(["AAA", "D"])
     >>> gen = migration.GeneratorMatrix(scale, [-0.01, 0.01, 0.0, 0.0])
-    >>> round(migration.project(gen, 5.0).probability("AAA", "D"), 6)
-    0.048771
+    >>> assert abs(migration.project(gen, 5.0).probability("AAA", "D") - 0.04877057549928599) < 1e-12
 
     """
     ...

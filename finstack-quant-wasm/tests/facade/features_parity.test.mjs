@@ -2,10 +2,8 @@
  * Facade tests for the typed panel pipeline and the operation-selector twins
  * of the Python `features` classes (parity slice P3).
  *
- * Expected values come from `finstack-quant-py/tests/data/features_wasm_parity.json`,
- * which holds the Python outputs for the same inputs and is asserted by
- * `finstack-quant-py/tests/test_features_wasm_parity.py`, so each case is a
- * cross-host golden: both hosts call the same Rust entry point.
+ * The Python fixture checks exact host parity. The separate hand-worked
+ * columns below check decimal returns, ranks and rolling means.
  *
  * Requires the wasm-pack web build: npm run build (mise run wasm-build).
  */
@@ -29,6 +27,21 @@ const core = (message) => message.replace(/^Validation error: /, '');
 
 test('transformPanel returns the Python transform_panel columns as an object', () => {
   const result = features.transformPanel(GOLDEN.spec);
+  // Last valid price returns, within-day relative ranks and two-row
+  // available-value means. Absolute 1e-12 allows for binary64 rounding.
+  const columns = {
+    ret: [null, 0.01, null, 0.0297029702970297, null, 0.1, 0.1, -0.1],
+    rank: [null, 0, null, 1, null, 1, 0, 0],
+    ma: [100, 100.5, 101, 104, 50, 52.5, 57.75, 57.475],
+  };
+  for (const [name, expected] of Object.entries(columns)) {
+    const actual = features.panelTransformResultGetColumn(result, name);
+    assert.equal(actual.length, expected.length);
+    expected.forEach((value, i) => {
+      if (value === null) assert.equal(actual[i], null);
+      else assert.ok(Number.isFinite(actual[i]) && Math.abs(actual[i] - value) < 1e-12);
+    });
+  }
   assert.deepEqual(result, GOLDEN.expected);
   assert.deepEqual(features.transformPanel(JSON.stringify(GOLDEN.spec)), GOLDEN.expected);
   const text = features.transformPanelJson(GOLDEN.spec);

@@ -88,10 +88,11 @@ def test_rating_scale_signed_zero_equality_matches_its_levels() -> None:
 def test_tiny_annual_zero_rate_avoids_subtractive_cancellation() -> None:
     from finstack_quant.core.market_data import DiscountCurve
 
-    df = 1.0 - 1e-8
+    df = 0.99999999
     curve = DiscountCurve(
         "TINY", "2025-01-01", [(0, 1), (1, df)], interp="log_linear", extrapolation="extend", day_count="act_365f"
     )
-    assert abs(curve.zero_rate(1, "periodic(1)") - (1 - df) / df) < 1e-23
+    # 64-digit Decimal reciprocal of the exact binary64 knot.
+    assert curve.zero_rate(1, "periodic(1)") == pytest.approx(1.0000000150247595e-8, abs=1e-23)
     with pytest.raises(ValueError, match="unknown compounding"):
         curve.zero_rate(1, "annual")

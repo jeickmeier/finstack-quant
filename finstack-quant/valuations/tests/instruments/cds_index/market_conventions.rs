@@ -211,7 +211,7 @@ fn test_equal_weight_convention() {
 
     let idx = standard_constituents_index("CDX-EW", start, end, 10_000_000.0, 125);
 
-    let expected_weight = 1.0 / 125.0;
+    let expected_weight = 0.008;
     for constituent in &idx.constituents {
         relative_eq(
             constituent.weight,
@@ -286,12 +286,25 @@ fn test_upfront_affects_dirty_npv_not_leg_pvs() {
         )
         .expect("dirty metrics");
 
+    // Independent 12-point Gauss-Legendre integration per ACT/360 coupon
+    // with half-day default accrual and QuantLib 1.43 US Settlement dates.
+    // USD amounts include the T+3 accrued rebate only in the net values.
+    assert_money_approx_eq(
+        base_npv,
+        Money::new(-49_214.780_345_91, Currency::USD).unwrap(),
+        1e-6,
+        "Buyer without upfront",
+    );
     assert_money_approx_eq(
         dirty_npv,
-        base_npv.checked_sub(upfront).expect("subtract upfront"),
-        1.0,
-        "Pay-fixed upfront should reduce dirty NPV",
+        Money::new(-149_214.780_345_91, Currency::USD).unwrap(),
+        1e-6,
+        "Buyer paying USD 100,000 on the valuation date",
     );
+    for metrics in [&base_metrics, &dirty_metrics] {
+        assert!((metrics.measures[&MetricId::ProtectionLegPv] - 402_760.279_772_09).abs() < 1e-6);
+        assert!((metrics.measures[&MetricId::PremiumLegPv] - 452_252.722_179_14).abs() < 1e-6);
+    }
     assert!(
         (dirty_metrics.measures[&MetricId::ProtectionLegPv]
             - base_metrics.measures[&MetricId::ProtectionLegPv])

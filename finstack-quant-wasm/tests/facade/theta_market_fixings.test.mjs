@@ -40,7 +40,7 @@ function pv(marketJson, asOf) {
   );
 }
 
-test('OIS theta equals the reprice on the one-day time-rolled market', () => {
+test('OIS theta, opening and closing marks and the crossed fixing match the reference', () => {
   const theta = valuations.instruments.priceInstrument(INSTRUMENT, MARKET, AS_OF, null, ['theta'])
     .measures.theta;
   assert.ok(Number.isFinite(theta), `theta ${theta}`);
@@ -62,13 +62,14 @@ test('OIS theta equals the reprice on the one-day time-rolled market', () => {
   );
   assert.deepEqual(rolled.report.time_roll.failed_instruments, []);
   const fixing = rolled.market.series.find((series) => series.id === 'FIXING:USD-SOFR');
-  assert.ok(
-    fixing.observations.some(([date]) => date === AS_OF),
-    'the fixing dated the valuation date is crossed'
-  );
-
-  const expected = pv(JSON.stringify(rolled.market), ROLLED) - pv(MARKET, AS_OF);
-  assert.ok(Math.abs(theta - expected) < 1e-6, `theta ${theta} versus reprice ${expected}`);
+  const observed = fixing.observations.find(([date]) => date === AS_OF);
+  // Offline NumPy 26-quote Curve 490 solve. Natural cubic log DFs, QuantLib
+  // 1.43 US settlement and SOFR calendars, annual ACT/360, one-day cutoff,
+  // two-day pay lag. Allow solver error in USD and the annualized rate.
+  assert.ok(Math.abs(observed[1] - 0.0362744934084791) < 1e-12);
+  assert.ok(Math.abs(theta - -9.203105660475558) < 1e-6);
+  assert.ok(Math.abs(pv(MARKET, AS_OF) - -91334.64664727062) < 1e-6);
+  assert.ok(Math.abs(pv(JSON.stringify(rolled.market), ROLLED) - -91343.8497529311) < 1e-6);
 });
 
 test('rolled OIS pricing still requires the SOFR fixing', () => {
@@ -93,14 +94,15 @@ test('replacing an overnight source preserves and refreshes its projection', () 
   const state = JSON.parse(seed.toJson());
   state.overnight_projections = { OIS: { index_id: 'SOFR', projection_curve_id: 'PROJ' } };
   const market = core.MarketContext.fromJson(JSON.stringify(state));
-  for (const [replacement, rate] of [
-    [market.getDiscount('OIS'), 0.04],
-    [core.DiscountCurve.flat('OIS', AS_OF, 0.07, 'act_365f'), 0.07],
+  // Independent one-year discount factors for flat continuous 4% and 7%.
+  for (const [replacement, oneYearFactor] of [
+    [market.getDiscount('OIS'), 0.9607894391523232],
+    [core.DiscountCurve.flat('OIS', AS_OF, 0.07, 'act_365f'), 0.9323938199059483],
   ]) {
     market.insert(replacement);
     assert.deepEqual(market.curveIds().sort(), ['OIS', 'PROJ']);
     const forward = market.getForward('PROJ');
-    assert.ok(Math.abs(forward.df(1) - Math.exp(-rate)) < 1e-14);
+    assert.ok(Math.abs(forward.df(1) - oneYearFactor) < 1e-14);
     assert.deepEqual(
       JSON.parse(market.toJson()).overnight_projections,
       state.overnight_projections

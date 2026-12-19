@@ -150,9 +150,24 @@ fn build_fx_market(
         .day_count(DayCount::Act365F)
         .knots([
             (0.0, 1.0),
-            (0.25, (-r_domestic * 0.25).exp()),
-            (1.0, (-r_domestic).exp()),
-            (5.0, (-r_domestic * 5.0).exp()),
+            (
+                0.25,
+                finstack_quant_core::math::Compounding::Continuous
+                    .df_from_rate(r_domestic, 0.25)
+                    .expect("continuous zero rate"),
+            ),
+            (
+                1.0,
+                finstack_quant_core::math::Compounding::Continuous
+                    .df_from_rate(r_domestic, 1.0)
+                    .expect("continuous zero rate"),
+            ),
+            (
+                5.0,
+                finstack_quant_core::math::Compounding::Continuous
+                    .df_from_rate(r_domestic, 5.0)
+                    .expect("continuous zero rate"),
+            ),
         ])
         .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -163,9 +178,24 @@ fn build_fx_market(
         .day_count(DayCount::Act365F)
         .knots([
             (0.0, 1.0),
-            (0.25, (-r_foreign * 0.25).exp()),
-            (1.0, (-r_foreign).exp()),
-            (5.0, (-r_foreign * 5.0).exp()),
+            (
+                0.25,
+                finstack_quant_core::math::Compounding::Continuous
+                    .df_from_rate(r_foreign, 0.25)
+                    .expect("continuous zero rate"),
+            ),
+            (
+                1.0,
+                finstack_quant_core::math::Compounding::Continuous
+                    .df_from_rate(r_foreign, 1.0)
+                    .expect("continuous zero rate"),
+            ),
+            (
+                5.0,
+                finstack_quant_core::math::Compounding::Continuous
+                    .df_from_rate(r_foreign, 5.0)
+                    .expect("continuous zero rate"),
+            ),
         ])
         .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)

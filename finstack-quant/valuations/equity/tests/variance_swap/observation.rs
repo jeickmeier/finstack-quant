@@ -166,7 +166,7 @@ fn test_market_trading_days_scalar_is_not_an_override_channel() {
     // Arrange: the retired `TRADING_DAYS_PER_YEAR` market scalars no longer
     // change the contract's annualisation factor.
     let swap = sample_swap(PayReceive::Receive);
-    let prices = price_series(&swap, 5_000.0, 3.0);
+    let prices = price_series(&swap, CLOSE_UP_3);
     let with_scalars = add_series(
         add_unitless(
             add_unitless(base_context(), "TRADING_DAYS_PER_YEAR", 250.0),
@@ -181,10 +181,12 @@ fn test_market_trading_days_scalar_is_not_an_override_channel() {
     // Act
     let realized_with = swap
         .partial_realized_variance(&with_scalars, as_of)
-        .expect("realized with scalars");
+        .expect("realized with scalars")
+        .expect("completed returns");
     let realized_without = swap
         .partial_realized_variance(&without_scalars, as_of)
-        .expect("realized without scalars");
+        .expect("realized without scalars")
+        .expect("completed returns");
 
     // Assert
     assert_eq!(swap.annualization_factor(), 252.0);
@@ -219,12 +221,8 @@ fn test_realized_fraction_by_observations_matches_observation_count() {
     let mut swap = sample_swap(PayReceive::Receive);
     swap.observation_frequency = Tenor::weekly();
     let dates = swap.observation_dates().expect("observation schedule");
-    assert!(
-        (10..=15).contains(&dates.len()),
-        "Expected 10–15 weekly observations, got {}",
-        dates.len()
-    );
-    let as_of = dates[dates.len() / 2];
+    assert_eq!(dates.len(), 14, "thirteen Thursdays and the April 1 stub");
+    let as_of = time::macros::date!(2025 - 02 - 20);
     let start_fraction = swap
         .realized_fraction_by_observations(swap.start_date)
         .expect("start fraction");
@@ -236,13 +234,11 @@ fn test_realized_fraction_by_observations_matches_observation_count() {
     let fraction = swap
         .realized_fraction_by_observations(as_of)
         .expect("observation fraction");
-    let manual_frac =
-        (dates.iter().filter(|&&d| d <= as_of).count() - 1) as f64 / (dates.len() - 1) as f64;
-
+    // Seven of thirteen close-to-close returns through February 20.
     // Assert
     assert!(start_fraction < fraction);
     assert!(fraction < end_fraction);
-    assert!((fraction - manual_frac).abs() < EPSILON);
+    assert!((fraction - 0.5384615384615384).abs() < EPSILON);
 }
 
 #[test]
@@ -254,5 +250,7 @@ fn realized_ohlc_fraction_includes_first_observed_bar() {
     let actual = swap
         .realized_fraction_by_observations(dates[0])
         .expect("fraction");
-    assert!((actual - 1.0 / dates.len() as f64).abs() < EPSILON);
+    // USNY, January 6 through April 1 inclusive. The first OHLC day counts.
+    assert_eq!(dates.len(), 60);
+    assert!((actual - 0.016666666666666666).abs() < EPSILON);
 }

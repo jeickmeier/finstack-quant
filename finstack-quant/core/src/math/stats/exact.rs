@@ -29,6 +29,78 @@ pub fn sum(values: &[f64]) -> crate::Result<BigRational> {
     Ok(dyadic_mean(values, None) * BigInt::from(values.len()))
 }
 
+/// Exact sum with one integer accumulation and no per-observation GCDs.
+#[cold]
+pub(crate) fn dyadic_sum(values: &[f64]) -> BigRational {
+    use num_traits::Float;
+
+    let Some(base_exp) = values
+        .iter()
+        .copied()
+        .filter(|&x| x != 0.0)
+        .map(|x| Float::integer_decode(x).1)
+        .min()
+    else {
+        return BigRational::zero();
+    };
+    let units = |x: f64| {
+        if x == 0.0 {
+            return BigInt::zero();
+        }
+        let (mant, exp, sign) = Float::integer_decode(x);
+        BigInt::from((mant as i64) * i64::from(sign)) << ((exp - base_exp) as usize)
+    };
+    let sum: BigInt = values.iter().copied().map(units).sum();
+    if base_exp >= 0 {
+        BigRational::from_integer(sum << (base_exp as usize))
+    } else {
+        BigRational::new(sum, BigInt::one() << ((-base_exp) as usize))
+    }
+}
+
+/// Exact dot product `Σ lhs[i] * rhs[i]` with one integer accumulation.
+#[cold]
+pub(crate) fn exact_dot(lhs: &[f64], rhs: &[f64]) -> crate::Result<BigRational> {
+    use num_traits::Float;
+
+    if lhs.len() != rhs.len() {
+        return Err(crate::InputError::DimensionMismatch.into());
+    }
+    super::validate_finite_slice(lhs)?;
+    super::validate_finite_slice(rhs)?;
+    let base_exp = lhs
+        .iter()
+        .zip(rhs)
+        .filter(|&(&a, &b)| a != 0.0 && b != 0.0)
+        .map(|(&a, &b)| {
+            i32::from(Float::integer_decode(a).1) + i32::from(Float::integer_decode(b).1)
+        })
+        .min();
+    let Some(base_exp) = base_exp else {
+        return Ok(BigRational::zero());
+    };
+    let mut sum = BigInt::zero();
+    for (&a, &b) in lhs.iter().zip(rhs) {
+        if a == 0.0 || b == 0.0 {
+            continue;
+        }
+        let (ma, ea, sa) = Float::integer_decode(a);
+        let (mb, eb, sb) = Float::integer_decode(b);
+        let prod =
+            BigInt::from((ma as i64) * i64::from(sa)) * BigInt::from((mb as i64) * i64::from(sb));
+        let shift = (i32::from(ea) + i32::from(eb) - base_exp) as usize;
+        sum += prod << shift;
+    }
+    if base_exp >= 0 {
+        Ok(BigRational::from_integer(sum << (base_exp as usize)))
+    } else {
+        Ok(BigRational::new(
+            sum,
+            BigInt::one() << ((-base_exp) as usize),
+        ))
+    }
+}
+
 /// Exact mean with one integer accumulation and no per-observation GCDs.
 ///
 /// # Arguments
@@ -252,9 +324,47 @@ pub fn pearson(x: &[f64], y: &[f64]) -> crate::Result<Option<f64>> {
     Ok(Some(normalize_zero(signed)))
 }
 
-fn exact_normalized_deviations(
-    xs: &[f64],
-) -> crate::Result<Option<(BigRational, Vec<BigRational>)>> {
+/// Normalized central-moment power sums computed in exact binary64 rationals.
+#[derive(Clone, Debug)]
+pub struct ExactCentralMoments {
+    /// Power-of-two shift exponent applied to normalize magnitudes.
+    pub exponent: i32,
+    /// Exact observation count `N`.
+    pub count: BigRational,
+    /// Exact normalized sample mean in `2^-exponent` units.
+    pub mean: BigRational,
+    /// Exact maximum normalized absolute deviation `max |x_i/2^exp - mean|`.
+    /// Zero when all observations are identical.
+    pub max_deviation: BigRational,
+    /// Exact sum of squared deviations normalized by `max_deviation`.
+    pub second: BigRational,
+    /// Exact sum of cubed deviations normalized by `max_deviation` (zero when
+    /// `shape_order < 3`).
+    pub third: BigRational,
+    /// Exact sum of fourth-power deviations normalized by `max_deviation` (zero
+    /// when `shape_order < 4`).
+    pub fourth: BigRational,
+}
+
+/// Compute exact binary64-rational normalized central-moment power sums up to
+/// `shape_order` (2, 3, or 4).
+///
+/// # Arguments
+///
+/// * `xs` - Nonempty finite binary64 observations.
+/// * `shape_order` - Highest central moment power to accumulate (`2`, `3`, or `4`).
+///
+/// # Errors
+///
+/// * Returns [`crate::Error::Input`] with [`crate::InputError::NonFiniteValue`]
+///   if any observation is non-finite.
+/// * Returns [`crate::Error::Validation`] if `xs` is empty.
+pub fn exact_central_moments(xs: &[f64], shape_order: u8) -> crate::Result<ExactCentralMoments> {
+    if xs.is_empty() {
+        return Err(crate::Error::Validation(
+            "exact_central_moments requires at least one observation".into(),
+        ));
+    }
     let magnitude = xs.iter().map(|x| x.abs()).fold(0.0, f64::max);
     let exponent = if magnitude == 0.0 {
         0
@@ -269,16 +379,45 @@ fn exact_normalized_deviations(
     let count = BigRational::from_integer(BigInt::from(xs.len()));
     let mean = data.iter().cloned().sum::<BigRational>() / &count;
     let deviations: Vec<BigRational> = data.iter().map(|x| x - &mean).collect();
-    let max_dev = deviations
+    let max_deviation = deviations
         .iter()
         .map(Signed::abs)
         .max()
         .unwrap_or_else(BigRational::zero);
-    if max_dev.is_zero() {
-        return Ok(None);
+    if max_deviation.is_zero() {
+        return Ok(ExactCentralMoments {
+            exponent,
+            count,
+            mean,
+            max_deviation,
+            second: BigRational::zero(),
+            third: BigRational::zero(),
+            fourth: BigRational::zero(),
+        });
     }
-    let normalized = deviations.into_iter().map(|d| d / &max_dev).collect();
-    Ok(Some((count, normalized)))
+    let mut second = BigRational::zero();
+    let mut third = BigRational::zero();
+    let mut fourth = BigRational::zero();
+    for deviation in deviations {
+        let delta = deviation / &max_deviation;
+        let square = &delta * &delta;
+        second += &square;
+        if shape_order >= 3 {
+            third += &square * &delta;
+        }
+        if shape_order >= 4 {
+            fourth += &square * &square;
+        }
+    }
+    Ok(ExactCentralMoments {
+        exponent,
+        count,
+        mean,
+        max_deviation,
+        second,
+        third,
+        fourth,
+    })
 }
 
 /// Reconstruct exact binary64-rational Fisher-adjusted (Type 2 / G1) sample skewness.
@@ -302,24 +441,18 @@ pub fn skewness(xs: &[f64]) -> crate::Result<Option<f64>> {
         }
         return Ok(None);
     }
-    let Some((_, deviations)) = exact_normalized_deviations(xs)? else {
+    let m = exact_central_moments(xs, 3)?;
+    if m.max_deviation.is_zero() {
         return Ok(None);
-    };
-    let mut second = BigRational::zero();
-    let mut third = BigRational::zero();
-    for delta in deviations {
-        let square = &delta * &delta;
-        second += &square;
-        third += &square * &delta;
     }
-    if third.is_zero() {
+    if m.third.is_zero() {
         return Ok(Some(0.0));
     }
-    let second_sqrt = rational_sqrt(&second)?;
+    let second_sqrt = rational_sqrt(&m.second)?;
     let n = xs.len() as f64;
     let adjustment = n * (n - 1.0).sqrt() / (n - 2.0);
     let value =
-        rational_to_f64(&(third * rational(adjustment)? / (&second * rational(second_sqrt)?)))?;
+        rational_to_f64(&(m.third * rational(adjustment)? / (&m.second * rational(second_sqrt)?)))?;
     Ok(Some(normalize_zero(value)))
 }
 
@@ -345,23 +478,17 @@ pub fn excess_kurtosis(xs: &[f64]) -> crate::Result<Option<f64>> {
         }
         return Ok(None);
     }
-    let Some((count, deviations)) = exact_normalized_deviations(xs)? else {
+    let m = exact_central_moments(xs, 4)?;
+    if m.max_deviation.is_zero() {
         return Ok(None);
-    };
-    let mut second = BigRational::zero();
-    let mut fourth = BigRational::zero();
-    for delta in deviations {
-        let square = &delta * &delta;
-        second += &square;
-        fourth += &square * &square;
     }
     let one = BigRational::one();
     let two = BigRational::from_integer(BigInt::from(2));
     let three = BigRational::from_integer(BigInt::from(3));
     let six = BigRational::from_integer(BigInt::from(6));
-    let ratio = &count * fourth / (&second * &second);
-    let kurt = (&count - &one) * ((&count + &one) * (ratio - &three) + six)
-        / ((&count - &two) * (&count - &three));
+    let ratio = &m.count * m.fourth / (&m.second * &m.second);
+    let kurt = (&m.count - &one) * ((&m.count + &one) * (ratio - &three) + six)
+        / ((&m.count - &two) * (&m.count - &three));
     let value = rational_to_f64(&kurt)?;
     Ok(Some(normalize_zero(value)))
 }
@@ -385,9 +512,10 @@ mod tests {
         let rho = pearson(&[1e308, 0.0, 1.0], &[0.0, 1.0, -1.0])
             .expect("exact pearson should succeed")
             .expect("non-constant inputs yield correlation");
-        // Sxy=-1 and sqrt(Sxx*Syy) is asymptotically 2e308/sqrt(3).
-        let expected = -(3.0_f64.sqrt() / 2.0) / 1e308;
+        // Pearson correlation evaluated with 740-digit Decimal arithmetic
+        // on the binary64 inputs, then rounded once to binary64.
+        let expected = -8.660254037844386e-309;
         assert!(rho < 0.0);
-        assert!((rho / expected - 1.0).abs() < 1e-14);
+        assert!((rho - expected).abs() < 1e-14 * expected.abs());
     }
 }

@@ -25,20 +25,16 @@ use finstack_quant_valuations_rates::{FixedLegSpec, FloatLegSpec};
 use time::macros::date;
 
 fn build_flat_discount_curve(rate: f64, base_date: Date, curve_id: &str) -> DiscountCurve {
-    let builder = DiscountCurve::builder(curve_id)
-        .base_date(base_date)
-        .day_count(DayCount::Act360)
-        .knots([
-            (0.0, 1.0),
-            (1.0, (-rate).exp()),
-            (5.0, (-rate * 5.0).exp()),
-            (10.0, (-rate * 10.0).exp()),
-            (30.0, (-rate * 30.0).exp()),
-        ])
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend);
-
-    builder.build().unwrap()
+    DiscountCurve::from_zero_rates(
+        curve_id,
+        base_date,
+        &[(1.0, rate), (5.0, rate), (10.0, rate), (30.0, rate)],
+        finstack_quant_core::math::Compounding::Continuous,
+        DayCount::Act360,
+        finstack_quant_core::math::interp::InterpStyle::MonotoneConvex,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+    )
+    .unwrap()
 }
 
 fn build_flat_forward_curve(rate: f64, base_date: Date, curve_id: &str) -> ForwardCurve {
@@ -537,13 +533,11 @@ fn test_golden_5y_usd_swap_par_npv() {
     let npv = swap_at_par.value(&market, as_of).unwrap();
 
     // NPV at par should be very close to zero
-    // Tolerance: $100 on $10MM notional = 0.001% = 0.1bp (1bp tolerance)
+    // Tolerance is USD 100 on USD 10 million notional.
     assert!(
         npv.amount().abs() < 100.0,
-        "5Y USD par swap NPV should be ~0 (within 1bp), got {} ({:.2}bp, par rate: {:.6})",
-        npv.amount(),
-        npv.amount() / 1000.0, // Per $10MM notional, divide by 1000 to get bp
-        par_rate
+        "5Y par swap NPV should be within USD 100 of zero, got {} at rate {par_rate:.6}",
+        npv.amount()
     );
 }
 
@@ -632,16 +626,12 @@ fn test_golden_dv01_approximation() {
     let annuity = result.measures["annuity"];
     let dv01 = result.measures["dv01"];
 
-    // DV01 approximation
-    let dv01_approx = annuity * notional * 0.0001;
-
-    // Under continuous zero-rate shocks P_b(t) = P(t) * exp(-h*t),
-    // summation by parts scales the par annuity sensitivity by ~(1 + r * alpha).
+    // Offline semiannual 30/360 annuity at 5% (USNY adjusted payments).
+    // The USD-per-bp approximation retains the 4.5% compounding allowance.
+    assert!((annuity - 4.360_053_429_052_968).abs() < 1e-12);
     assert!(
-        (dv01.abs() - dv01_approx).abs() / dv01_approx < 0.045,
-        "DV01 ({:.2}) should be ~{:.2} (within 4.5%)",
-        dv01,
-        dv01_approx
+        (dv01 + 4_360.053_429_052_968).abs() < 196.202_404,
+        "dv01={dv01}"
     );
 }
 

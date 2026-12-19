@@ -43,8 +43,7 @@ fn observations_from_py(
 #[pyclass(
     name = "CompositeLegSpec",
     module = "finstack_quant.valuations.composite",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyCompositeLegSpec {
@@ -92,8 +91,7 @@ crate::bindings::macros::py_getters!(PyCompositeLegSpec("CompositeLegSpec", modu
 #[pyclass(
     name = "WeightingMethod",
     module = "finstack_quant.valuations.composite",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyWeightingMethod {
@@ -190,8 +188,7 @@ crate::bindings::macros::serde_repr!(PyWeightingMethod, "WeightingMethod");
 #[pyclass(
     name = "RebalanceRule",
     module = "finstack_quant.valuations.composite",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyRebalanceRule {
@@ -247,8 +244,7 @@ crate::bindings::macros::serde_repr!(PyRebalanceRule, "RebalanceRule");
 #[pyclass(
     name = "CompositeSpec",
     module = "finstack_quant.valuations.composite",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyCompositeSpec {
@@ -360,8 +356,7 @@ crate::bindings::macros::serde_getters!(
 #[pyclass(
     name = "CompositeState",
     module = "finstack_quant.valuations.composite",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyCompositeState {
@@ -393,8 +388,7 @@ crate::bindings::macros::py_getters!(PyCompositeState("CompositeState", module =
 #[pyclass(
     name = "CompositeInstrument",
     module = "finstack_quant.valuations.composite",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyCompositeInstrument {
@@ -517,8 +511,7 @@ crate::bindings::macros::py_getters!(PyCompositeInstrument("CompositeInstrument"
 #[pyclass(
     name = "CompositeRebalanceResult",
     module = "finstack_quant.valuations.composite",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyCompositeRebalanceResult {
@@ -574,8 +567,7 @@ crate::bindings::macros::py_getters!(PyCompositeRebalanceResult("CompositeRebala
 #[pyclass(
     name = "CompositeExposureReport",
     module = "finstack_quant.valuations.composite",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyCompositeExposureReport {
@@ -625,8 +617,7 @@ crate::bindings::macros::py_getters!(PyCompositeExposureReport("CompositeExposur
 #[pyclass(
     name = "CompositeHistoryResult",
     module = "finstack_quant.valuations.composite",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyCompositeHistoryResult {

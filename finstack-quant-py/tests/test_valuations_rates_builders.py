@@ -399,7 +399,6 @@ def test_bond_builder_credit_models_preserve_explicit_model_contract() -> None:
             .maturity("2034-01-15")
             .cashflow_spec(base["cashflow_spec"])
             .quote_compounding("semi_annual")
-            .quote_compounding("semi_annual")
             .discount_curve_id("USD-OIS")
             .credit_curve_id("ACME-HZD")
             .attributes({"meta": {"issuer": "ACME"}})
@@ -480,8 +479,22 @@ def test_bond_builder_credit_models_preserve_explicit_model_contract() -> None:
     assert nodes["step"].max() == 2
     assert edges["step"].max() == 1
     assert nodes["value"].iloc[0] == tree.root_value
-    for mass in edges.groupby(["step", "parent"])["probability"].sum():
-        assert mass == pytest.approx(1.0)
+    # Independent trinomial transition weights at 3% mean reversion
+    # for six equal intervals in the first 181-day ACT/365F coupon.
+    center = [0.16666666666666666, 0.6666666666666667, 0.16666666666666666]
+    assert list(edges["probability"]) == pytest.approx(
+        [
+            *center,
+            0.16543001448051542,
+            0.6666605189841746,
+            0.16790946653530991,
+            *center,
+            0.16790946653530991,
+            0.6666605189841746,
+            0.16543001448051542,
+        ],
+        abs=1e-12,
+    )
     assert type(tree).from_json(tree.to_json()).to_json() == tree.to_json()
     restored_tree = pickle.loads(pickle.dumps(tree))  # noqa: S301 - trusted in-process round trip
     assert restored_tree.nodes_table().to_pandas().equals(nodes)
@@ -496,10 +509,8 @@ def test_bond_builder_credit_models_preserve_explicit_model_contract() -> None:
 
     stochastic_document = json.loads(bullet.to_json())
     stochastic_spec = stochastic_document["instrument"]["spec"]
-    stochastic_spec["maturity"] = "2026-01-15"
-    stochastic_spec["instrument_pricing_overrides"] = {
-        "model_config": {"hazard_sigma": 0.01, "mc_paths": 2, "tree_steps": 4}
-    }
+    # A nonzero hazard volatility selects the stochastic credit pricer.
+    stochastic_spec["instrument_pricing_overrides"] = {"model_config": {"hazard_sigma": 0.01}}
     stochastic_result = price_instrument(stochastic_document, market, AS_OF, model="rates_credit")
     assert stochastic_result.details is not None
     assert stochastic_result.details["type"] == "monte_carlo"
@@ -509,9 +520,9 @@ def test_bond_builder_credit_models_preserve_explicit_model_contract() -> None:
     assert diagnostics["training_simulated_paths"] == 0
     assert diagnostics["make_whole_training_paths"] == 0
     assert diagnostics["make_whole_training_simulated_paths"] == 0
-    assert diagnostics["estimator_paths"] == 2
-    assert diagnostics["simulated_paths"] == 4
-    assert int(diagnostics["seed"]) > 2**53 - 1
+    assert diagnostics["estimator_paths"] == 20_000
+    assert diagnostics["simulated_paths"] == 40_000
+    assert int(diagnostics["seed"]) > 9_007_199_254_740_991
 
 
 def test_bond_getters_and_pricing_helpers() -> None:
@@ -828,8 +839,11 @@ def test_bond_builder_quoted_price_drives_ytm_like_the_wire_field() -> None:
     ytm_quoted = price_instrument(quoted, market, AS_OF, metrics=["ytm"]).metrics["ytm"]
     ytm_wire = price_instrument(wire, market, AS_OF, metrics=["ytm"]).metrics["ytm"]
     ytm_plain = price_instrument(plain, market, AS_OF, metrics=["ytm"]).metrics["ytm"]
-    assert ytm_quoted == ytm_wire
-    assert abs(ytm_quoted - ytm_plain) > 1e-4
+    # Independent semiannual IRRs for 18 remaining 4.25% coupons, priced
+    # at 99 clean or 101.53633789328877 on the 4% continuous ACT/365F curve.
+    assert ytm_quoted == pytest.approx(0.04385676694333296, abs=1e-11)
+    assert ytm_wire == pytest.approx(0.04385676694333296, abs=1e-11)
+    assert ytm_plain == pytest.approx(0.04044643605549347, abs=1e-11)
 
 
 def test_deposit_builder_retains_exact_rate_and_matches_wire_pricing() -> None:
@@ -894,4 +908,5 @@ def test_quarterly_term_loan_resets_settle_on_the_semiannual_date() -> None:
     result = instrument_cashflows(loan, market, case["as_of"], "discounting")
     coupons = [row for row in json.loads(result.to_json())["flows"] if row["kind"] == "floating"]
     assert {row["date"] for row in coupons} == {"2025-07-02"}
-    assert sum(row["amount"] for row in coupons) == pytest.approx(2_000_000.0, abs=0.01)
+    # Separate 30/360 quarters on USD 100m at 2% and 6%.
+    assert [row["amount"] for row in coupons] == pytest.approx([500_000, 1_500_000], abs=0.01)

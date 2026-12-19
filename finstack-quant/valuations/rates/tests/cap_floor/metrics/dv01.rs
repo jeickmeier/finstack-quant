@@ -4,14 +4,12 @@
 
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
-use finstack_quant_core::market_data::bumps::BumpSpec;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::surfaces::{
     VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
 };
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
 use finstack_quant_core::money::Money;
-use finstack_quant_core::types::CurveId;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::metrics::MetricId;
 use finstack_quant_valuations_rates::cap_floor::{CapFloor, CapFloorVolType, RateOptionType};
@@ -23,19 +21,16 @@ fn build_flat_forward_curve(rate: f64, base_date: Date, curve_id: &str) -> Forwa
 }
 
 fn build_flat_discount_curve(rate: f64, base_date: Date, curve_id: &str) -> DiscountCurve {
-    DiscountCurve::builder(curve_id)
-        .base_date(base_date)
-        .day_count(DayCount::Act360)
-        .knots([
-            (0.0, 1.0),
-            (1.0, (-rate).exp()),
-            (5.0, (-rate * 5.0).exp()),
-            (10.0, (-rate * 10.0).exp()),
-        ])
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .unwrap()
+    DiscountCurve::from_zero_rates(
+        curve_id,
+        base_date,
+        &[(1.0, rate), (5.0, rate), (10.0, rate)],
+        finstack_quant_core::math::Compounding::Continuous,
+        DayCount::Act360,
+        finstack_quant_core::math::interp::InterpStyle::MonotoneConvex,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+    )
+    .unwrap()
 }
 
 fn build_flat_vol_surface(vol: f64, _base_date: Date, vol_surface_id: &str) -> VolSurface {
@@ -240,12 +235,16 @@ fn test_dv01_scales_with_notional() {
         .get("dv01")
         .unwrap();
 
-    // DV01 should scale approximately linearly with notional
-    let ratio = large_dv01 / small_dv01;
+    // QuantLib Black optionlets with US Modified Following resets
+    // and payments, ACT/360 projection and discount, ACT/365F expiry.
+    // Simultaneous ±1 bp continuous shifts, USD per bp.
     assert!(
-        ratio > 9.0 && ratio < 11.0,
-        "DV01 ratio should be ~10x, got: {}",
-        ratio
+        (small_dv01 - 257.718_812_840_343_16).abs() < 1e-6,
+        "{small_dv01}"
+    );
+    assert!(
+        (large_dv01 - 2_577.188_128_403_431_6).abs() < 1e-5,
+        "{large_dv01}"
     );
 }
 
@@ -298,35 +297,11 @@ fn test_rfr_cap_dv01_reports_raw_model_curve_risk_without_quote_scalar() {
         .get("dv01")
         .unwrap();
 
-    let mut up = market.clone();
-    let discount_id = CurveId::new("USD_OIS");
-    let forward_id = CurveId::new("USD-SOFR-OIS");
-    let up_discount = up
-        .apply_curve_bump_in_place(&discount_id, BumpSpec::parallel_bp(1.0))
-        .expect("discount bump");
-    let up_forward = up
-        .apply_curve_bump_in_place(&forward_id, BumpSpec::parallel_bp(1.0))
-        .expect("forward bump");
-    let pv_up = cap.value(&up, as_of).unwrap().amount();
-    up.revert_scratch_bump(up_forward).expect("revert forward");
-    up.revert_scratch_bump(up_discount)
-        .expect("revert discount");
-
-    let mut down = market;
-    let down_discount = down
-        .apply_curve_bump_in_place(&discount_id, BumpSpec::parallel_bp(-1.0))
-        .expect("discount bump");
-    let down_forward = down
-        .apply_curve_bump_in_place(&forward_id, BumpSpec::parallel_bp(-1.0))
-        .expect("forward bump");
-    let pv_down = cap.value(&down, as_of).unwrap().amount();
-    down.revert_scratch_bump(down_forward)
-        .expect("revert forward");
-    down.revert_scratch_bump(down_discount)
-        .expect("revert discount");
-
-    let raw_dv01 = (pv_up - pv_down) / 2.0;
-
+    // QuantLib 1.43 Black caplets, 20 quarterly ACT/360 periods with
+    // ACT/365F fixing times. This term projection uses the Federal Reserve
+    // calendar for resets and two-day payment lag. USD per bp from an
+    // offline central 1 bp shift of both continuous zero curves.
+    let raw_dv01 = 266.208_049_504_934;
     assert!(
         (metric_dv01 - raw_dv01).abs() < 1.0e-8,
         "RFR cap DV01 should be raw model curve risk: metric={metric_dv01}, raw={raw_dv01}"

@@ -33,26 +33,18 @@ fn bond_json() -> String {
         .expect("instrument envelope JSON")
 }
 
-fn market_json(as_of: finstack_quant_core::dates::Date, rate: f64) -> String {
+fn market(as_of: finstack_quant_core::dates::Date, rate: f64) -> MarketContext {
     use finstack_quant_core::dates::DayCount;
     use finstack_quant_core::market_data::term_structures::DiscountCurve;
-    use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
-
-    let knots: Vec<(f64, f64)> = [0.0, 0.5, 1.0, 2.0, 3.0, 5.0, 10.0]
-        .iter()
-        .map(|&t| (t, (-rate * t).exp()))
-        .collect();
-    let curve = DiscountCurve::builder("USD-OIS")
-        .base_date(as_of)
-        .day_count(DayCount::Act365F)
-        .knots(knots)
-        .interp(InterpStyle::Linear)
-        .extrapolation(ExtrapolationPolicy::Extend)
-        .build()
-        .expect("discount curve");
-    let market = MarketContext::new()
+    let curve = DiscountCurve::flat("USD-OIS", as_of, rate, DayCount::Act365F)
+        .expect("flat discount curve");
+    MarketContext::new()
         .insert(curve)
-        .expect("insert market curve");
+        .expect("insert market curve")
+}
+
+fn market_json(as_of: finstack_quant_core::dates::Date, rate: f64) -> String {
+    let market = market(as_of, rate);
     serde_json::to_string(&MarketContextState::try_from(&market).expect("coherent market snapshot"))
         .expect("market JSON")
 }
@@ -115,6 +107,44 @@ fn default_attribution_metrics_non_empty() {
     assert!(metrics.iter().any(|m| m == "bucketed_dv01"));
 }
 
+fn assert_redemption_cash(instrument: &dyn finstack_quant_valuations::instruments::Instrument) {
+    use time::macros::date;
+    let cash = finstack_quant_valuations::metrics::collect_period_cash(
+        instrument,
+        &market(date!(2025 - 01 - 14), 0.04),
+        date!(2025 - 01 - 14),
+        date!(2025 - 01 - 16),
+        Currency::USD,
+    )
+    .expect("period receipts");
+    assert_eq!(cash.total, Money::from((1_000_000_i64, Currency::USD)));
+    assert_eq!(cash.income, Money::from((0_i64, Currency::USD)));
+}
+
+fn assert_redemption_attribution(result: &serde_json::Value) {
+    // USD 1m redeemed at par after one day of 4% continuous ACT/365F
+    // discounting. Opening DCF and accretion are independent controls,
+    // with a sub-cent allowance for binary64 differences at this notional.
+    for (field, expected) in [
+        ("pv_t0", 999_890.416_963_563_8),
+        ("pv_t1", 0.0),
+        ("mark_to_market_pnl", -999_890.416_963_563_8),
+        ("total_pnl", 109.583_036_436_267_1),
+        ("carry", 109.583_036_436_267_1),
+        ("residual", 0.0),
+    ] {
+        let money = &result[field];
+        assert_eq!(money["currency"], "USD");
+        let amount: f64 = money["amount"].as_str().unwrap().parse().unwrap();
+        assert!((amount - expected).abs() < 1e-8, "{field}: {amount}");
+    }
+    let coupons = &result["carry_detail"]["coupon_income"]["total"];
+    assert_eq!(
+        coupons["amount"].as_str().unwrap().parse::<f64>().unwrap(),
+        0.0
+    );
+}
+
 #[wasm_bindgen_test]
 fn principal_redemption_preserves_total_return_without_coupon_income() {
     use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
@@ -131,6 +161,7 @@ fn principal_redemption_preserves_total_return_without_coupon_income() {
         "USD-OIS",
     )
     .expect("bond");
+    assert_redemption_cash(&bond);
     let instrument = serde_json::to_string(&InstrumentEnvelope::new(InstrumentJson::Bond(bond)))
         .expect("instrument JSON");
     let market = market_json(date!(2025 - 01 - 14), 0.04);
@@ -146,23 +177,7 @@ fn principal_redemption_preserves_total_return_without_coupon_income() {
         &attribute_pnl_json(JsValue::from(instrument), inputs).expect("attribution"),
     )
     .expect("result");
-    let amount = |value: &serde_json::Value| {
-        value["amount"]
-            .as_str()
-            .expect("money")
-            .parse::<f64>()
-            .expect("amount")
-    };
-    assert_eq!(
-        amount(&result["carry_detail"]["coupon_income"]["total"]),
-        0.0
-    );
-    assert!(
-        (amount(&result["mark_to_market_pnl"]) + 1_000_000.0 - amount(&result["total_pnl"])).abs()
-            < 1e-8
-    );
-    assert!(amount(&result["total_pnl"]) > 0.0 && amount(&result["total_pnl"]) < 1_000.0);
-    assert!(amount(&result["residual"]).abs() < 0.01);
+    assert_redemption_attribution(&result);
 }
 
 #[wasm_bindgen_test]
@@ -182,6 +197,7 @@ fn deposit_principal_redemption_preserves_total_return_after_maturity() {
         .discount_curve_id("USD-OIS".into())
         .build()
         .expect("deposit");
+    assert_redemption_cash(&deposit);
     let instrument =
         serde_json::to_string(&InstrumentEnvelope::new(InstrumentJson::Deposit(deposit)))
             .expect("instrument JSON");
@@ -198,23 +214,7 @@ fn deposit_principal_redemption_preserves_total_return_after_maturity() {
         &attribute_pnl_json(JsValue::from(instrument), inputs).expect("attribution"),
     )
     .expect("result");
-    let amount = |value: &serde_json::Value| {
-        value["amount"]
-            .as_str()
-            .expect("money")
-            .parse::<f64>()
-            .expect("amount")
-    };
-    assert_eq!(
-        amount(&result["carry_detail"]["coupon_income"]["total"]),
-        0.0
-    );
-    assert!(
-        (amount(&result["mark_to_market_pnl"]) + 1_000_000.0 - amount(&result["total_pnl"])).abs()
-            < 1e-8
-    );
-    assert!(amount(&result["total_pnl"]) > 0.0 && amount(&result["total_pnl"]) < 1_000.0);
-    assert!(amount(&result["residual"]).abs() < 0.01);
+    assert_redemption_attribution(&result);
 }
 
 #[wasm_bindgen_test]
@@ -222,16 +222,15 @@ fn attribute_pnl_end_to_end_parallel() {
     let json = attribute_pnl_json(JsValue::from(bond_json()), params("\"parallel\""))
         .expect("attributePnlJson should succeed");
     let attr: serde_json::Value = serde_json::from_str(&json).expect("PnlAttribution JSON");
-    // +20bp rates move on a long bond: the rates factor must be a loss.
+    // USD DCF of eight remaining 25k USNY coupons and par on Jan 16,
+    // 2029. Jan 16, 2025 endpoint repriced at 4.2% against frozen 4%.
+    // Allow only floating-point error on the USD million principal.
     let rates: f64 = attr["rates_curves_pnl"]["amount"]
         .as_str()
         .expect("Money amount serializes as a decimal string")
         .parse()
         .expect("decimal amount");
-    assert!(
-        rates < 0.0,
-        "rates up must lose on a long bond, got {rates}"
-    );
+    assert!((rates - (-7_595.007_044_534_53)).abs() < 1e-7, "{rates}");
 }
 
 #[wasm_bindgen_test]

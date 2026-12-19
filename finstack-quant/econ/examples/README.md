@@ -42,7 +42,12 @@ end = day["origin"] + 1  # Project pending Q3 and target Q4.
 def visible(entity, name, max_period):
     latest = {}
     for r in fx["releases"]:
-        if r["entity"] == entity and r["name"] == name and r["period"] <= max_period and r["available"] <= day["cutoff"]:
+        if (
+            r["entity"] == entity
+            and r["name"] == name
+            and r["period"] <= max_period
+            and r["available"] <= day["cutoff"]
+        ):
             cand = (r["available"], r["id"], r["value"])
             if r["period"] not in latest or cand[:2] > latest[r["period"]][:2]:
                 latest[r["period"]] = cand

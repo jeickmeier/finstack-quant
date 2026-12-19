@@ -27,28 +27,54 @@ use finstack_quant_valuations_fixed_income::bond_future::{
 use std::hint::black_box;
 use time::Month;
 
+// Offline projection in bench_model_price, ten long contracts at USD 1,000
+// per point from 125.50, before any rounding of the quoted delivery price.
+const MARK_USD: f64 = -87_890.131_743_818_55;
+
 fn check_money(value: &Money, currency: Currency) {
     assert_eq!(value.currency(), currency);
     assert!(value.amount().is_finite());
 }
 
+// Decimal ±1 bp zero-rate shocks to both the coupon leg and delivery
+// discount factor, applied in parallel or with standard triangular weights.
+// No intervening coupon or delivery occurs over the one-day theta roll.
 fn check_valuation(
     result: &finstack_quant_valuations_core::results::ValuationResult,
-    currency: Currency,
     metrics: &[MetricId],
 ) {
-    check_money(&result.value, currency);
+    check_money(&result.value, Currency::USD);
+    assert!((result.value.amount() - MARK_USD).abs() < 1e-8);
     assert!(result.measures.values().all(|value| value.is_finite()));
-    for metric in metrics {
-        let prefix = format!("{}::", metric.as_str());
-        assert!(
-            result.measures.contains_key(metric)
-                || result
-                    .measures
-                    .keys()
-                    .any(|key| key.as_str().starts_with(&prefix)),
-            "missing requested metric {metric}"
+    if metrics.contains(&MetricId::Dv01) {
+        assert!((result.measures[&MetricId::Dv01] + 421.551_001_880_471_8).abs() < 1e-8);
+    }
+    if metrics.contains(&MetricId::Theta) {
+        assert!(result.measures[&MetricId::Theta].abs() < 1e-8);
+    }
+    if metrics.contains(&MetricId::BucketedDv01) {
+        assert!((result.measures[&MetricId::BucketedDv01] + 421.550_994_894_987_64).abs() < 1e-8);
+        let expected = [
+            ("3m", 20.905_845_081_850_17),
+            ("6m", -1.021_999_627_968_309_4),
+            ("1y", -3.558_120_165_832_746),
+            ("2y", -7.809_666_156_109_796),
+            ("3y", -219.455_114_651_588_74),
+            ("5y", -210.611_939_375_338_2),
+            ("7y", 0.0),
+            ("10y", 0.0),
+            ("15y", 0.0),
+            ("20y", 0.0),
+            ("30y", 0.0),
+        ];
+        assert_eq!(
+            result.metric_series(&MetricId::BucketedDv01).len(),
+            expected.len()
         );
+        for (tenor, amount) in expected {
+            let key = MetricId::composite(&MetricId::BucketedDv01, &["USD-TREASURY", tenor]);
+            assert!((result.measures[&key] - amount).abs() < 1e-8, "{key}");
+        }
     }
 }
 
@@ -174,8 +200,9 @@ fn bench_conversion_factor(c: &mut Criterion) {
                 .expect("CTD conversion factor")
             },
             |factor| {
-                assert!(factor.is_finite() && *factor > 0.0);
-                assert!((*factor * 10_000.0 - (*factor * 10_000.0).round()).abs() < 1e-8);
+                // CME 6% semiannual yield, eight remaining payments and
+                // three months to the first. Published to four decimals.
+                assert_eq!(*factor, 0.9171);
             },
         );
     });
@@ -197,13 +224,10 @@ fn bench_model_price(c: &mut Criterion) {
                     .expect("bond future fair price")
             },
             |price| {
-                assert!(price.is_finite() && *price > 0.0);
-                let value = future.value(&market, as_of).expect("instrument value");
-                check_money(&value, Currency::USD);
-                let expected = (*price - future.terms.entry_price)
-                    * future.terms.contracts
-                    * future.terms.multiplier;
-                assert!((value.amount() - expected).abs() < 1e-8);
+                // Independently discounted USD 3.5% coupons on QuantLib US
+                // settlement dates using 45-digit Hagan-West interpolation,
+                // 30/360 accrued to March 21 and the basket factor 0.8234.
+                assert!((*price - 116.710_986_825_618_15).abs() < 1e-12);
             },
         );
     });
@@ -226,11 +250,7 @@ fn bench_instrument_value(c: &mut Criterion) {
             },
             |value| {
                 check_money(value, Currency::USD);
-                let price = future.fair_price(&market, as_of).expect("fair price");
-                let expected = (price - future.terms.entry_price)
-                    * future.terms.contracts
-                    * future.terms.multiplier;
-                assert!((value.amount() - expected).abs() < 1e-8);
+                assert!((value.amount() - MARK_USD).abs() < 1e-8);
             },
         );
     });
@@ -259,11 +279,7 @@ fn bench_dv01(c: &mut Criterion) {
                     )
                     .expect("bond future risk metrics")
             },
-            |result| {
-                check_valuation(result, Currency::USD, &metrics);
-                let value = future.value(&market, as_of).expect("instrument value");
-                assert!((result.value.amount() - value.amount()).abs() < 1e-8);
-            },
+            |result| check_valuation(result, &metrics),
         );
     });
     group.finish();
@@ -291,21 +307,7 @@ fn bench_bucketed_dv01(c: &mut Criterion) {
                     )
                     .expect("bond future risk metrics")
             },
-            |result| {
-                check_valuation(result, Currency::USD, &metrics);
-                let value = future.value(&market, as_of).expect("instrument value");
-                assert!((result.value.amount() - value.amount()).abs() < 1e-8);
-
-                let buckets = result.metric_series(&MetricId::BucketedDv01);
-                assert!(
-                    !buckets.is_empty(),
-                    "bucketed DV01 must include curve/tenor entries"
-                );
-                assert!(buckets.iter().all(|(labels, value)| labels.len() == 2
-                    && labels[0] == "USD-TREASURY"
-                    && !labels[1].is_empty()
-                    && value.is_finite()));
-            },
+            |result| check_valuation(result, &metrics),
         );
     });
     group.finish();
@@ -331,21 +333,7 @@ fn bench_full_metrics(c: &mut Criterion) {
                     )
                     .expect("bond future risk metrics")
             },
-            |result| {
-                check_valuation(result, Currency::USD, &metrics);
-                let value = future.value(&market, as_of).expect("instrument value");
-                assert!((result.value.amount() - value.amount()).abs() < 1e-8);
-
-                let buckets = result.metric_series(&MetricId::BucketedDv01);
-                assert!(
-                    !buckets.is_empty(),
-                    "bucketed DV01 must include curve/tenor entries"
-                );
-                assert!(buckets.iter().all(|(labels, value)| labels.len() == 2
-                    && labels[0] == "USD-TREASURY"
-                    && !labels[1].is_empty()
-                    && value.is_finite()));
-            },
+            |result| check_valuation(result, &metrics),
         );
     });
     group.finish();

@@ -288,7 +288,6 @@ impl MertonModel {
 
 #[cfg(test)]
 mod tests {
-    use finstack_quant_core::math::special_functions::norm_cdf;
 
     use super::super::{AssetDynamics, MertonBarrierType, MertonModel};
 
@@ -325,28 +324,15 @@ mod tests {
         // higher, which is why calibration must not use implied_spread.
         let m = MertonModel::new(100.0, 0.25, 80.0, 0.04, None, None, None).expect("valid");
         let zero_coupon = m.implied_spread(5.0, 0.40).expect("zc");
-        assert!(zero_coupon > 0.0, "Spread should be positive");
-        assert!(
-            zero_coupon < 0.20,
-            "Spread should be reasonable, got {zero_coupon}"
-        );
+        // Independent Gaussian survival worksheet with quarterly ACT/360 premium
+        // and midpoint default payments. Allow compounded binary64 roundoff.
+        assert!((zero_coupon - 0.04212346579703016).abs() < 1e-12);
         let par = m.cds_par_spread(5.0, 0.40).expect("R=40%");
-        assert!(
-            par > zero_coupon * 1.02,
-            "par spread {par} should exceed zero-coupon spread {zero_coupon} by >2%"
-        );
-        assert!(
-            par < zero_coupon * 1.30,
-            "par spread {par} should stay within 30% of zero-coupon spread {zero_coupon}"
-        );
+        assert!((par - 0.05141992454779549).abs() < 1e-13);
 
         // Halving LGD halves the protection leg and leaves the annuity unchanged.
         let lgd_30 = m.cds_par_spread(5.0, 0.70).expect("R=70%");
-        let ratio = lgd_30 / par;
-        assert!(
-            (ratio - 0.5).abs() < 1e-12,
-            "spread should scale linearly in LGD, got ratio {ratio}"
-        );
+        assert!((lgd_30 - 0.025709962273897744).abs() < 1e-14);
     }
 
     #[test]
@@ -368,14 +354,8 @@ mod tests {
         let (v, sigma, b, r, t) = (100.0_f64, 0.25_f64, 80.0_f64, 0.04_f64, 5.0_f64);
         let m = MertonModel::new(v, sigma, b, r, None, None, None).expect("valid");
 
-        let sqrt_t = t.sqrt();
-        let d1 = ((v / b).ln() + (r + 0.5 * sigma * sigma) * t) / (sigma * sqrt_t);
-        let d2 = d1 - sigma * sqrt_t;
-        let put = b * (-r * t).exp() * norm_cdf(-d2).expect("valid Gaussian variate")
-            - v * norm_cdf(-d1).expect("valid Gaussian variate");
-        let risk_free_value = b * (-r * t).exp();
-        let expected = -((risk_free_value - put) / risk_free_value).ln() / t;
-
+        // QuantLib 1.43 BlackCalculator put, spread in continuously compounded units.
+        let expected = 0.018317779298837183;
         assert!((m.debt_spread(t).expect("spread") - expected).abs() < 1e-12);
     }
 

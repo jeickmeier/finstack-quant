@@ -392,6 +392,15 @@ mod tests {
     }
 
     /// The whole trace of a solve.
+    fn close(actual: &[f64], expected: &[f64], tolerance: f64) {
+        assert_eq!(actual.len(), expected.len());
+        for (value, reference) in actual.iter().zip(expected) {
+            assert!(
+                (value - reference).abs() <= tolerance,
+                "{value} vs {reference}, tolerance {tolerance}"
+            );
+        }
+    }
     fn trace(solution: &Solution) -> f64 {
         let owners = vec![0; solution.coefficients.len()];
         solution.degrees_of_freedom(&owners, 1).expect("finite")[0]
@@ -445,66 +454,105 @@ mod tests {
 
     #[test]
     fn the_penalized_weighted_solve_equals_an_augmented_least_squares_reference() {
-        use nalgebra::{DMatrix, DVector};
-
-        // Twelve points, a quartic design, uneven weights and a
-        // second-difference penalty `lambda D'D`.
-        let width = 5;
-        let x: Vec<f64> = (0..12)
-            .map(|index| -1.0 + f64::from(index) * 0.17)
-            .collect();
-        let design: Vec<f64> = x
-            .iter()
-            .flat_map(|x| (0..width).map(move |power| x.powi(power)))
-            .collect();
-        let response: Vec<f64> = x
-            .iter()
-            .enumerate()
-            .map(|(index, x)| (3.0 * x).sin() + if index % 3 == 0 { 0.2 } else { -0.1 })
-            .collect();
-        let weights: Vec<f64> = (0..12).map(|index| 0.5 + f64::from(index % 4)).collect();
-        let lambda: f64 = 0.7;
-        let mut difference = DMatrix::<f64>::zeros(width as usize - 2, width as usize);
-        for row in 0..width as usize - 2 {
-            difference[(row, row)] = 1.0;
-            difference[(row, row + 1)] = -2.0;
-            difference[(row, row + 2)] = 1.0;
-        }
-        let penalty_matrix = difference.transpose() * &difference * lambda;
-        let penalty: Vec<f64> = penalty_matrix.transpose().iter().copied().collect();
-
+        // Offline NumPy least squares with three second-difference
+        // pseudo-observations of weight 0.7. Allow 1e-9 for the quartic design.
+        let design = [
+            1.0,
+            -1.0,
+            1.0,
+            -1.0,
+            1.0,
+            1.0,
+            -0.83,
+            0.6889,
+            -0.5717869999999999,
+            0.4745832099999999,
+            1.0,
+            -0.6599999999999999,
+            0.4355999999999999,
+            -0.28749599999999986,
+            0.1897473599999999,
+            1.0,
+            -0.49,
+            0.24009999999999998,
+            -0.11764899999999999,
+            0.05764800999999999,
+            1.0,
+            -0.31999999999999995,
+            0.10239999999999996,
+            -0.032767999999999985,
+            0.010485759999999993,
+            1.0,
+            -0.1499999999999999,
+            0.022499999999999975,
+            -0.0033749999999999943,
+            0.0005062499999999989,
+            1.0,
+            0.020000000000000018,
+            0.0004000000000000007,
+            8.000000000000022e-06,
+            1.6000000000000059e-07,
+            1.0,
+            0.19000000000000017,
+            0.03610000000000006,
+            0.006859000000000018,
+            0.0013032100000000045,
+            1.0,
+            0.3600000000000001,
+            0.12960000000000008,
+            0.04665600000000004,
+            0.01679616000000002,
+            1.0,
+            0.53,
+            0.28090000000000004,
+            0.14887700000000004,
+            0.07890481000000002,
+            1.0,
+            0.7000000000000002,
+            0.49000000000000027,
+            0.34300000000000025,
+            0.24010000000000023,
+            1.0,
+            0.8700000000000001,
+            0.7569000000000002,
+            0.6585030000000003,
+            0.5728976100000003,
+        ];
+        let weights = [0.5, 1.5, 2.5, 3.5, 0.5, 1.5, 2.5, 3.5, 0.5, 1.5, 2.5, 3.5];
+        let response = [
+            0.0588799919401328,
+            -0.706453523378315,
+            -1.01743795528181,
+            -0.7949243497775809,
+            -0.9191915683009981,
+            -0.5349655341112299,
+            0.2599640064794447,
+            0.43963204873396966,
+            0.7819578068849476,
+            1.199815615134291,
+            0.7632093666488735,
+            0.4069068522480531,
+        ];
+        let penalty = [
+            0.7, -1.4, 0.7, 0.0, 0.0, -1.4, 3.5, -2.8, 0.7, 0.0, 0.7, -2.8, 4.2, -2.8, 0.7, 0.0,
+            0.7, -2.8, 3.5, -1.4, 0.0, 0.0, 0.7, -1.4, 0.7,
+        ];
         let system = System::new(dense(&design, &response, &weights), &penalty, 1e-12)
             .expect("finite")
             .expect("scaled");
         let solution = solved(system.solve(None).expect("finite"));
 
-        // The same problem as ordinary least squares on stacked rows:
-        // sqrt(w) H over sqrt(lambda) D, against sqrt(w) z over zero.
-        let rows = x.len() + width as usize - 2;
-        let mut stacked = DMatrix::<f64>::zeros(rows, width as usize);
-        let mut target = DVector::<f64>::zeros(rows);
-        for (index, row) in design.chunks_exact(width as usize).enumerate() {
-            let root = weights[index].sqrt();
-            for (column, entry) in row.iter().enumerate() {
-                stacked[(index, column)] = root * entry;
-            }
-            target[index] = root * response[index];
-        }
-        for row in 0..width as usize - 2 {
-            for column in 0..width as usize {
-                stacked[(x.len() + row, column)] = lambda.sqrt() * difference[(row, column)];
-            }
-        }
-        let reference = stacked
-            .svd(true, true)
-            .solve(&target, 1e-14)
-            .expect("least squares");
-        for (ours, theirs) in solution.coefficients.iter().zip(reference.iter()) {
-            assert!(
-                (ours - theirs).abs() < 1e-9 * theirs.abs().max(1.0),
-                "{ours} {theirs}"
-            );
-        }
+        close(
+            &solution.coefficients,
+            &[
+                -0.005502990013094391,
+                0.9216484759854687,
+                0.5485586330134266,
+                -0.15684843138573806,
+                -0.8723909813513668,
+            ],
+            1e-09,
+        );
     }
 
     #[test]
@@ -520,7 +568,9 @@ mod tests {
         );
         // The slope column in units a million times smaller.
         let rescaled: Vec<f64> = design
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .flat_map(|row| [row[0], row[1] * 1e6])
             .collect();
         let other = solved(
@@ -530,8 +580,9 @@ mod tests {
                 .solve(None)
                 .expect("finite"),
         );
-        assert!((other.coefficients[0] - base.coefficients[0]).abs() < 1e-10);
-        assert!((other.coefficients[1] * 1e6 - base.coefficients[1]).abs() < 1e-10);
+        close(&base.coefficients, &[2., 0.5], 1e-12);
+        assert!((other.coefficients[0] - 2.).abs() < 1e-10);
+        assert!((other.coefficients[1] - 5e-7).abs() < 1e-16);
         // The scaled matrix, and so its pivots, are the same.
         assert!((other.min_pivot - base.min_pivot).abs() < 1e-12);
     }
@@ -671,8 +722,8 @@ mod tests {
         let x = [0.0, 1.0, 2.0, 3.0];
         let first: Vec<f64> = x.iter().flat_map(|x| [1.0, *x]).collect();
         let second: Vec<f64> = x.iter().flat_map(|x| [*x, 1.0]).collect();
-        let first_response: Vec<f64> = x.iter().map(|x| 1.0 + 0.5 * x + 0.1 * x * x).collect();
-        let second_response: Vec<f64> = x.iter().map(|x| 4.0 + 0.7 * x - 0.2 * x * x).collect();
+        let first_response = [1., 1.6, 2.4, 3.4];
+        let second_response = [4., 4.5, 4.6, 4.3];
         let first_weights = vec![1.0, 2.0, 1.0, 0.5];
         let second_weights = vec![0.5, 1.0, 3.0, 1.0];
         let penalty = vec![0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.25];
@@ -695,40 +746,40 @@ mod tests {
             .expect("scaled");
         let joint = solved(system.solve(None).expect("finite"));
 
-        let stacked: Vec<f64> = x
-            .iter()
-            .flat_map(|x| [1.0, 0.0, *x])
-            .chain(x.iter().flat_map(|x| [0.0, 1.0, *x]))
-            .collect();
-        let response: Vec<f64> = first_response
-            .iter()
-            .chain(&second_response)
-            .copied()
-            .collect();
-        let weights: Vec<f64> = first_weights
-            .iter()
-            .chain(&second_weights)
-            .copied()
-            .collect();
-        let dense_system = System::new(dense(&stacked, &response, &weights), &penalty, 1e-10)
-            .expect("finite")
-            .expect("scaled");
-        let reference = solved(dense_system.solve(None).expect("finite"));
-        for (ours, theirs) in joint.coefficients.iter().zip(&reference.coefficients) {
-            assert!((ours - theirs).abs() < 1e-12, "{ours} {theirs}");
-        }
+        // Independent NumPy solve of the eight-row system, including
+        // the diagonal of the penalized inverse times the data Gram matrix.
+        close(
+            &joint.coefficients,
+            &[1.341551335693596, 3.7246218216929528, 0.41145799806887606],
+            1e-12,
+        );
         let residuals = system.residuals(&joint.coefficients);
-        let stacked_residuals = &dense_system.residuals(&reference.coefficients)[0];
-        for (ours, theirs) in residuals.iter().flatten().zip(stacked_residuals) {
-            assert!((ours - theirs).abs() < 1e-12, "{ours} {theirs}");
-        }
-        // The trace splits by owner and the parts add up to the whole. Only
-        // the slope is penalized, so each level keeps a whole degree of
-        // freedom and the slope less than one.
-        let parts = joint.degrees_of_freedom(&[0, 1, 2], 3).expect("finite");
-        assert!((parts.iter().sum::<f64>() - trace(&reference)).abs() < 1e-12);
-        assert!((parts[0] - 1.0).abs() < 1e-12 && (parts[1] - 1.0).abs() < 1e-12);
-        assert!(parts[2] > 0.0 && parts[2] < 1.0 - 1e-6, "{}", parts[2]);
+        assert_eq!(residuals.len(), 2);
+        close(
+            &residuals[0],
+            &[
+                -0.34155133569359597,
+                -0.15300933376247183,
+                0.2355326681686516,
+                0.8240746700997756,
+            ],
+            1e-12,
+        );
+        close(
+            &residuals[1],
+            &[
+                0.27537817830704725,
+                0.3639201802381713,
+                0.05246218216929499,
+                -0.6589958158995808,
+            ],
+            1e-12,
+        );
+        close(
+            &joint.degrees_of_freedom(&[0, 1, 2], 3).unwrap(),
+            &[1.0, 1.0, 0.9681364660444158],
+            1e-12,
+        );
     }
 
     /// The rows of one block, owned by a test.
@@ -784,54 +835,26 @@ mod tests {
 
         // Each block summed on its own, in row order: the entry of its
         // coefficients `left` and `right`, and its right-hand side.
-        let own = |part: usize, left: usize, right: usize| -> f64 {
-            let rows = &parts[part];
-            let mut sum = 0.0;
-            for (row, weight) in rows.design.chunks_exact(2).zip(&rows.weights) {
-                sum += (weight * row[left]) * row[right];
-            }
-            sum
-        };
-        let own_moment = |part: usize, column: usize| -> f64 {
-            let rows = &parts[part];
-            let mut sum = 0.0;
-            for ((row, weight), response) in rows
-                .design
-                .chunks_exact(2)
-                .zip(&rows.weights)
-                .zip(&rows.response)
-            {
-                sum += (weight * row[column]) * response;
-            }
-            sum
-        };
-        // Coefficient 1 is the second column of the first block and the
-        // first column of the second.
-        assert_eq!(gram[4], own(0, 1, 1) + own(1, 0, 0));
-        assert_eq!(moment[1], own_moment(0, 1) + own_moment(1, 0));
-        // One running sum over every row ends on another last digit, so the
-        // rule is a choice and not an accident of the arithmetic.
-        let mut running = 0.0;
-        for (part, column) in [(0, 1), (1, 0)] {
-            let rows = &parts[part];
-            for (row, weight) in rows.design.chunks_exact(2).zip(&rows.weights) {
-                running += (weight * row[column]) * row[column];
-            }
-        }
-        assert_ne!(gram[4], running);
-        assert!((gram[4] - running).abs() <= 4.0 * f64::EPSILON * running);
-        // What one block alone reaches is that block's own sum, and the
-        // matrix is symmetric.
-        assert_eq!(gram[0], own(0, 0, 0));
-        assert_eq!(gram[1], own(0, 0, 1));
-        assert_eq!(gram[5], own(1, 0, 1));
-        assert_eq!(gram[8], own(1, 1, 1));
-        assert_eq!(gram[2], 0.0);
-        for row in 0..3 {
-            for column in 0..row {
-                assert_eq!(gram[row * 3 + column], gram[column * 3 + row]);
-            }
-        }
+        // Explicit IEEE binary64 block-wise sums, formed independently in
+        // row order per cohort. One rolling sum gives a different shared diagonal.
+        assert_eq!(
+            gram,
+            [
+                60.70638944821252,
+                4.437776758326029,
+                0.0,
+                4.437776758326029,
+                345.31524703830837,
+                8.843927840825494,
+                0.0,
+                8.843927840825494,
+                1.0121948827139378
+            ]
+        );
+        assert_eq!(
+            moment,
+            [2.408380641821342, 6.097607396732222, 0.6970673255299092]
+        );
     }
 
     #[test]
@@ -842,12 +865,10 @@ mod tests {
         let system = System::new(blocks, &penalty, 1e-10)
             .expect("finite")
             .expect("scaled");
-        let (gram, _) = system.normal_equations(None);
-        for index in 0..3 {
-            let diagonal: f64 = gram[index * 3 + index] + penalty[index * 3 + index];
-            assert_eq!(system.scaling[index], 1.0 / diagonal.sqrt(), "{index}");
-        }
-        // So the scaled matrix has a unit diagonal to the last digit but one.
+        assert_eq!(
+            system.scaling,
+            [0.12782082589260027, 0.05379024882906852, 0.9939577660726969]
+        );
         let solution = solved(system.solve(None).expect("finite"));
         assert!(solution.min_pivot <= 1.0 + 2.0 * f64::EPSILON);
     }

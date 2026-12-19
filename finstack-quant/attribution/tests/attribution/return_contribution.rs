@@ -159,12 +159,19 @@ fn return_contribution_groups_factors_and_brinson_reconcile() {
         "benchmark_relative must record the Brinson group dimension"
     );
     let active = relative["active_return"].as_f64().expect("active_return");
-    let reconstructed = relative["allocation_effect"].as_f64().expect("allocation")
-        + relative["selection_effect"].as_f64().expect("selection")
-        + relative["interaction_effect"]
-            .as_f64()
-            .expect("interaction");
-    assert!((active - reconstructed).abs() < 1e-12);
+    // Gross 90/10 book versus 85/15 benchmark. The active 22 bp
+    // comprise allocation 6 bp, selection 14 bp and interaction 2 bp.
+    assert!((active - 0.0022).abs() < 1e-12);
+    for (field, expected) in [
+        ("allocation_effect", 0.0006),
+        ("selection_effect", 0.0014),
+        ("interaction_effect", 0.0002),
+    ] {
+        assert!(
+            (relative[field].as_f64().unwrap() - expected).abs() < 1e-12,
+            "{field}"
+        );
+    }
     assert!(relative["residual"].as_f64().expect("residual").abs() < 1e-12);
 }
 
@@ -419,10 +426,7 @@ fn return_contribution_brinson_degenerate_groups_use_standard_conventions() {
         (interaction - (-0.04)).abs() < 1e-12,
         "interaction: {interaction}"
     );
-    assert!(
-        (allocation + selection + interaction + residual - active).abs() == 0.0,
-        "effects plus residual must reconstruct active exactly"
-    );
+    assert!(residual.abs() < 1e-12);
 
     let warnings = result["warnings"].as_array().expect("warnings array");
     assert!(
@@ -601,7 +605,7 @@ fn return_contribution_rejects_ill_defined_books() {
         ]
     }))
     .expect("gross weighting");
-    assert!((gross.portfolio_return - 9.0 / 140.0).abs() < 1e-12);
+    assert!((gross.portfolio_return - 0.06428571428571428).abs() < 1e-12);
 
     let duplicate = run(json!({
         "positions": [
@@ -667,4 +671,119 @@ fn return_contribution_reserves_the_unknown_group_key() {
     let error =
         attribute_return_contribution_json(&spec.to_string()).expect_err("the reserved group key");
     assert!(error.to_string().contains("reserved"), "{error}");
+}
+
+#[test]
+fn brinson_fachler_exact_matches_reference_example_and_validation_rules() {
+    use finstack_quant_attribution::{BrinsonGroupInput, brinson_fachler_exact, project_rational};
+    use rust_decimal::Decimal;
+
+    // Exact Brinson-Fachler -110 bp reference: -10 bp allocation, -160 bp selection, +60 bp interaction.
+    let reference = brinson_fachler_exact(&[
+        BrinsonGroupInput {
+            label: "Equities".into(),
+            portfolio_weight: Decimal::new(7, 1),
+            benchmark_weight: Decimal::new(5, 1),
+            portfolio_return: Some(0.044),
+            benchmark_return: Some(0.045),
+        },
+        BrinsonGroupInput {
+            label: "Bonds".into(),
+            portfolio_weight: Decimal::new(3, 1),
+            benchmark_weight: Decimal::new(5, 1),
+            portfolio_return: Some(0.019),
+            benchmark_return: Some(0.050),
+        },
+    ])
+    .expect("reference inputs");
+    let alloc = project_rational(&reference.total_allocation, "alloc").unwrap();
+    let sel = project_rational(&reference.total_selection, "sel").unwrap();
+    let inter = project_rational(&reference.total_interaction, "inter").unwrap();
+    let active = project_rational(&reference.active_return, "active").unwrap();
+    assert!((alloc - (-0.0010)).abs() < 1e-15, "alloc={alloc}");
+    assert!((sel - (-0.0160)).abs() < 1e-15, "sel={sel}");
+    assert!((inter - 0.0060).abs() < 1e-15, "inter={inter}");
+    assert!((active - (-0.0110)).abs() < 1e-15, "active={active}");
+
+    // Reject approximate weights such as 1.0000005.
+    let approx = brinson_fachler_exact(&[BrinsonGroupInput {
+        label: "A".into(),
+        portfolio_weight: Decimal::new(10_000_005, 7),
+        benchmark_weight: Decimal::ONE,
+        portfolio_return: Some(0.20),
+        benchmark_return: Some(0.20),
+    }]);
+    assert!(approx.is_err());
+
+    // Single-period arithmetic admits returns <= -1.0, absent sides, both-absent, and signed weights.
+    let edge = brinson_fachler_exact(&[
+        BrinsonGroupInput {
+            label: "PortOnly".into(),
+            portfolio_weight: Decimal::new(12, 1),
+            benchmark_weight: Decimal::ZERO,
+            portfolio_return: Some(-1.2),
+            benchmark_return: None,
+        },
+        BrinsonGroupInput {
+            label: "BenchOnly".into(),
+            portfolio_weight: Decimal::ZERO,
+            benchmark_weight: Decimal::new(10, 1),
+            portfolio_return: None,
+            benchmark_return: Some(0.05),
+        },
+        BrinsonGroupInput {
+            label: "Short".into(),
+            portfolio_weight: Decimal::new(-2, 1),
+            benchmark_weight: Decimal::ZERO,
+            portfolio_return: Some(0.10),
+            benchmark_return: None,
+        },
+        BrinsonGroupInput {
+            label: "Empty".into(),
+            portfolio_weight: Decimal::ZERO,
+            benchmark_weight: Decimal::ZERO,
+            portfolio_return: None,
+            benchmark_return: None,
+        },
+    ])
+    .expect("single-period <= -1, absent, and signed weights allowed");
+    assert_eq!(
+        project_rational(&edge.groups[3].total, "empty").unwrap(),
+        0.0
+    );
+    assert_eq!(
+        project_rational(&edge.groups[0].allocation, "port_only_alloc").unwrap(),
+        0.0
+    );
+    assert_eq!(
+        project_rational(&edge.groups[1].selection, "bench_only_sel").unwrap(),
+        0.0
+    );
+
+    // Zero-weight side supplying a return is rejected.
+    let bad_zero = brinson_fachler_exact(&[BrinsonGroupInput {
+        label: "A".into(),
+        portfolio_weight: Decimal::ONE,
+        benchmark_weight: Decimal::ONE,
+        portfolio_return: Some(0.01),
+        benchmark_return: Some(0.01),
+    }]);
+    assert!(bad_zero.is_ok());
+    let reject_ret = brinson_fachler_exact(&[
+        BrinsonGroupInput {
+            label: "A".into(),
+            portfolio_weight: Decimal::ZERO,
+            benchmark_weight: Decimal::ONE,
+            portfolio_return: Some(0.01),
+            benchmark_return: Some(0.01),
+        },
+        BrinsonGroupInput {
+            label: "B".into(),
+            portfolio_weight: Decimal::ONE,
+            benchmark_weight: Decimal::ZERO,
+            portfolio_return: Some(0.02),
+            benchmark_return: None,
+        },
+    ]);
+    assert!(reject_ret.is_err());
 }

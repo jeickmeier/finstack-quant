@@ -63,8 +63,18 @@ mod tests {
             .day_count(DayCount::Act365F)
             .knots([
                 (0.0f64, 1.0f64),
-                (1.0f64, (-rate).exp()),
-                (2.0f64, (-rate * 2.0f64).exp()),
+                (
+                    1.0f64,
+                    finstack_quant_core::math::Compounding::Continuous
+                        .df_from_rate(rate, 1.0)
+                        .expect("continuous zero rate"),
+                ),
+                (
+                    2.0f64,
+                    finstack_quant_core::math::Compounding::Continuous
+                        .df_from_rate(rate, 2.0)
+                        .expect("continuous zero rate"),
+                ),
             ])
             .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -416,7 +426,6 @@ mod tests {
         let as_of = date!(2024 - 01 - 01);
         let expiry = date!(2025 - 01 - 01);
 
-        // Use minimal fixing dates for faster execution
         let option = AsianOption {
             id: "CRN_SMOOTHNESS_TEST".into(),
             underlying_ticker: "SPOT".to_string(),
@@ -441,11 +450,22 @@ mod tests {
 
         let registry = STANDARD.metrics();
 
-        // Compute delta at several spot levels
-        let spot_levels = [95.0, 97.0, 99.0, 100.0, 101.0, 103.0, 105.0];
-        let mut deltas = Vec::new();
-
-        for &spot in &spot_levels {
+        // Independently integrated the two-fixing arithmetic average by
+        // conditioning on the second lognormal increment. The references
+        // use a 1% central spot step, ACT/365F fixing days 182 and 366.
+        // At 100,000 paths, 0.01 exceeds five standard errors for each
+        // delta. The fixed reference bands and the direct ordering
+        // check below constrain both the shape and level of the curve.
+        let mut previous = None;
+        for (spot, expected) in [
+            (95.0, 0.50395806),
+            (97.0, 0.54522354),
+            (99.0, 0.58513657),
+            (100.0, 0.60447883),
+            (101.0, 0.62336283),
+            (103.0, 0.65963523),
+            (105.0, 0.69375365),
+        ] {
             let market = create_mc_market(as_of, spot, 0.25, 0.05);
             let pv = option.value(&market, as_of).unwrap();
             let mut context = MetricContext::new(
@@ -456,39 +476,15 @@ mod tests {
                 MetricContext::default_config(),
             );
             let computed = registry.compute(&[MetricId::Delta], &mut context).unwrap();
-            deltas.push(*computed.get(&MetricId::Delta).unwrap());
-        }
-
-        // Verify deltas are monotonically non-decreasing for a call option
-        // (higher spot => higher delta for calls, approaching 1)
-        for i in 1..deltas.len() {
+            let delta = computed[&MetricId::Delta];
             assert!(
-                deltas[i] >= deltas[i - 1] - 0.01, // Allow small tolerance for MC noise
-                "Delta should be monotonically increasing for call option. \
-                 At spots [{}, {}], deltas were [{}, {}]",
-                spot_levels[i - 1],
-                spot_levels[i],
-                deltas[i - 1],
-                deltas[i]
+                (delta - expected).abs() < 0.01,
+                "spot {spot}, delta {delta} vs {expected}"
             );
-        }
-
-        // Verify delta changes smoothly (no large jumps between adjacent spots)
-        // For a 2% spot change, delta shouldn't jump by more than ~0.15
-        for i in 1..deltas.len() {
-            let delta_change = (deltas[i] - deltas[i - 1]).abs();
-            let spot_change_pct = (spot_levels[i] - spot_levels[i - 1]) / spot_levels[i - 1];
-            let max_allowed_delta_change = 0.15 + spot_change_pct * 2.0; // Scale with spot change
-
-            assert!(
-                delta_change <= max_allowed_delta_change,
-                "Delta change {} between spots {} and {} exceeds max {} - \
-                 possible CRN failure or excessive MC noise",
-                delta_change,
-                spot_levels[i - 1],
-                spot_levels[i],
-                max_allowed_delta_change
-            );
+            if let Some(prev) = previous {
+                assert!(delta > prev, "spot {spot}, delta {delta} after {prev}");
+            }
+            previous = Some(delta);
         }
     }
 }

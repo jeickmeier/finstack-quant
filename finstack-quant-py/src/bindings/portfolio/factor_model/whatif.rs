@@ -50,7 +50,7 @@ wire_methods!(
 py_getters!(PyFactorContributionDelta("FactorContributionDelta", module = "finstack_quant.portfolio._factor_model.whatif") |s| {
     factor_id -> String = s.inner.factor_id.as_str().to_owned();
     absolute_change -> f64 = s.inner.absolute_change;
-    relative_change -> f64 = s.inner.relative_change;
+    relative_change -> Option<f64> = s.inner.relative_change;
 });
 serde_repr!(PyFactorContributionDelta, "FactorContributionDelta");
 

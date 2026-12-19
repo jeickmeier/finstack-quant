@@ -38,7 +38,7 @@ def position_component_var(
     Examples
     --------
     >>> from finstack_quant.models.factor.risk import PositionRiskDecomposition, position_component_var
-    >>> doc = '{"portfolio_var":-1.0,"portfolio_es":-1.2,"confidence":0.95,"method":"parametric","var_contributions":[{"position_id":"P1","component_var":-1.0,"relative_var":1.0,"marginal_var":-1.0,"incremental_var":null}],"es_contributions":[],"n_positions":1,"euler_residual":0.0}'
+    >>> doc = '{"raw_portfolio_var":-1.0,"raw_portfolio_es":-1.2,"portfolio_var":-1.0,"portfolio_es":-1.2,"confidence":0.95,"tail_mass":null,"method":"parametric","var_contributions":[{"position_id":"P1","component_var":-1.0,"relative_var":1.0,"marginal_var":-1.0,"incremental_var":null}],"es_contributions":[],"n_positions":1,"euler_residual":0.0}'
     >>> position_component_var(PositionRiskDecomposition.from_json(doc), "P1")
     -1.0
     """
@@ -299,9 +299,7 @@ def decompose_factors(
     ...     '{"base_currency":"USD","position_ids":["P"],"factor_ids":["F"],"data":[[2.0]]}'
     ... )
     >>> covariance = FactorCovarianceMatrix(["F"], [[0.04]])
-    >>> round(decompose_factors(matrix, covariance).total_risk, 6)
-    0.16
-    >>> round(decompose_factors(matrix, covariance, "volatility").total_risk, 6)
-    0.4
+    >>> assert abs(decompose_factors(matrix, covariance).total_risk - 0.16) < 1e-12
+    >>> assert abs(decompose_factors(matrix, covariance, "volatility").total_risk - 0.4) < 1e-12
     """
     ...

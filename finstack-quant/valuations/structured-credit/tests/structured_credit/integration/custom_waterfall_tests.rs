@@ -303,8 +303,8 @@ fn capped_interest_defines_the_claim_and_never_defers() {
         .tranche_cashflows("SUB_B", &market, test_date())
         .expect("capped flows");
 
-    // First-period interest scales exactly by cap/coupon = 0.04/0.09: same
-    // balance, same accrual, only the claimed rate differs.
+    // Independently accrued SUB_B amounts on USD 22.5m, Act/360
+    // from October 1 to January 1 at 9% or the capped 4%.
     let first =
         |f: &finstack_quant_valuations_structured_credit::structured_credit::TrancheCashflows| {
             f.interest_flows
@@ -316,10 +316,8 @@ fn capped_interest_defines_the_claim_and_never_defers() {
     let (d_u, i_u) = first(&uncapped);
     let (d_c, i_c) = first(&capped);
     assert_eq!(d_u, d_c, "cap must not change the payment date");
-    assert!(
-        (i_c / i_u - 0.04 / 0.09).abs() < 1e-9,
-        "capped claim must accrue at the cap rate: uncapped {i_u}, capped {i_c}"
-    );
+    assert!((i_u - 517_500.0).abs() < 1e-6);
+    assert!((i_c - 230_000.0).abs() < 1e-6);
 
     // The capped-off coupon is NOT owed: it must not appear as a deferred
     // claim. (Before the spec-derived claim seam, Step 5 recorded the full
@@ -429,7 +427,7 @@ fn executor_allocates_floating_interest_on_the_shifted_path() {
         .base_date(test_date())
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .index_tenor(finstack_quant_core::dates::Tenor::quarterly())
-        .knots([(0.0, 1.0), (1.0, (-0.05_f64).exp())])
+        .knots([(0.0, 1.0), (1.0, 0.951_229_424_500_714)])
         .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
@@ -488,25 +486,15 @@ fn executor_allocates_floating_interest_on_the_shifted_path() {
         dist.distributions()
             .expect("distributions")
             .get(&RecipientType::Tranche("FLOAT".to_string()))
-            .map(|m| m.amount())
-            .unwrap_or(0.0)
+            .expect("floating tranche coupon")
+            .amount()
     };
 
-    let base = run(0.0);
-    let shifted = run(0.02);
-    let accrual = finstack_quant_core::dates::DayCount::Act360
-        .year_fraction(
-            period_start,
-            payment_date,
-            finstack_quant_core::dates::DayCountContext::default(),
-        )
-        .expect("accrual");
-    let expected_diff = 100_000_000.0 * 0.02 * accrual;
-    assert!(
-        ((shifted - base) - expected_diff).abs() < 1.0,
-        "floating allocation must ride the shifted path: base {base}, shifted {shifted}, \
-         expected diff {expected_diff}"
-    );
+    // USD 100m, Jan 5 to Apr 6. Independent 91-day projection from a
+    // continuous 5% Act/365F curve, with 200 bp spread on Act/360 and
+    // a further 200 bp added only on the shifted path.
+    assert!((run(0.0) - 1_759_933.034_574_245).abs() < 1.0);
+    assert!((run(0.02) - 2_265_488.590_129_800_6).abs() < 1.0);
 }
 
 // Validation: malformed structures fail loudly

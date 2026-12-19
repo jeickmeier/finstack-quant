@@ -219,21 +219,9 @@ fn test_value_matches_provider_flows() {
     let provider_flows = fx
         .dated_cashflows(&market, as_of)
         .expect("provider flows should build");
-    let provider_total = provider_flows.into_iter().fold(
-        Money::new(0.0, Currency::USD).expect("valid money fixture"),
-        |acc, (_, amount)| {
-            acc.checked_add(amount)
-                .expect("flow sum should remain in a single currency")
-        },
-    );
-
-    approx_eq(
-        value.amount(),
-        provider_total.amount(),
-        EPSILON,
-        "Value should match provider flows",
-    );
-    assert_eq!(value.currency(), provider_total.currency());
+    let expected = Money::from((1_200_000_i64, Currency::USD));
+    assert_eq!(provider_flows, vec![(d(2025, 1, 17), expected)]);
+    assert_eq!(value, expected);
 }
 
 #[test]

@@ -1,8 +1,39 @@
 {
+  "reference": {
+    "source": "Independent normal lower-tail calculation using 60-digit decimal arithmetic and bisection of the integrated Gaussian series. The original wire record below is retained for exact transport checks.",
+    "assumptions": "Zero mean, diagonal covariance (0.04, 0.01), weights (0.6, 0.4), variance 0.016, signed 5% tail. VaR is -sqrt(0.016) times 1.644853626951472715. ES uses the negative Gaussian density at that quantile times sqrt(0.016) divided by 0.05. Euler variance shares are 90% and 10%. Each target is 50% of absolute VaR. Only A exceeds either 1.1 or 1.2 times its target.",
+    "units": "Returns in decimal units. Utilization is a ratio. The absolute comparison allowance covers binary64 quantile, density and allocation rounding at unit scale.",
+    "absolute_tolerance": 2e-15,
+    "portfolio_var": -0.20805935515022303,
+    "portfolio_es": -0.26091482522095727,
+    "positions": [
+      {
+        "position_id": "A",
+        "actual_component_var": -0.1872534196352007,
+        "target_component_var": 0.10402967757511151,
+        "utilization": 1.8,
+        "excess": 0.0832237420600892,
+        "breach": true
+      },
+      {
+        "position_id": "B",
+        "actual_component_var": -0.0208059355150223,
+        "target_component_var": 0.10402967757511151,
+        "utilization": 0.2,
+        "excess": -0.0832237420600892,
+        "breach": false
+      }
+    ],
+    "total_overbudget": 0.0832237420600892,
+    "has_breach": true
+  },
   "decomposition": {
+    "raw_portfolio_var": -0.20805935515022297,
+    "raw_portfolio_es": -0.26091482522095716,
     "portfolio_var": -0.20805935515022297,
     "portfolio_es": -0.26091482522095716,
     "confidence": 0.95,
+    "tail_mass": null,
     "method": "parametric",
     "var_contributions": [
       {

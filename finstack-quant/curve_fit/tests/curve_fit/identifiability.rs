@@ -83,8 +83,9 @@ fn the_pivot_threshold_separates_the_outcomes_as_it_says() {
         .cohorts[0]
         .min_pivot
         .expect("converged");
-    assert!(pivot > 1e-6 && pivot < 0.4, "{pivot}");
-
+    // Independent Schur complements allowing any first unit-diagonal pivot.
+    let range = 0.012039471042826103..=0.013048379058149259;
+    assert!(range.contains(&pivot));
     let at = |threshold: f64| {
         let control = json!({
             "tolerance": 1e-10, "max_iterations": 200, "min_pivot": threshold,
@@ -99,11 +100,13 @@ fn the_pivot_threshold_separates_the_outcomes_as_it_says() {
         .cohorts[0]
             .clone()
     };
-    let below = at(pivot * 0.5);
+    let below = at(0.006019735521413052);
     assert_eq!(below.outcome, Outcome::Converged {});
+    assert!(range.contains(&below.min_pivot.unwrap()));
     assert_eq!(below.min_pivot, Some(pivot));
-    let above = at(pivot * 2.0);
+    let above = at(0.026096758116298517);
     assert_eq!(above.outcome, unidentified(IdentifiabilityCheck::Pivot));
+    assert!(range.contains(&above.min_pivot.unwrap()));
     assert_eq!(above.min_pivot, Some(pivot));
 }
 

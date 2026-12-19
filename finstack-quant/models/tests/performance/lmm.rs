@@ -1,24 +1,94 @@
-//! CCM-I5 numerical gates frozen before the performance baseline.
+//! CCM-I5 LMM gates against independent NumPy covariance-matrix calculations.
 //!
-//! The original pairwise drift/step lives in a separate test-only source file.
-//! Candidate comparisons use matched, prerecorded innovations, not ordinary MC
-//! confidence intervals as permission for a numerical change.
+//! The offline reference panel uses the strictly upper triangle of the
+//! loading Gram matrix under the terminal measure (Andersen & Piterbarg,
+//! Interest Rate Modeling, vol. II, chapters 15-16). Innovations use a
+//! separate Random123 Philox4x32-10 implementation checked against the
+//! published zero-key vector, followed by Box-Muller on 52-bit midpoints.
+//! Arrays retain the forward ordering in the corresponding case. Each
+//! stream has a primary and an antithetic leg, in that order.
 
-use crate::lmm_reference as reference;
 use finstack_quant_core::math::stats::OnlineStats;
 use finstack_quant_core::math::time_grid::TimeGrid;
 use finstack_quant_core::{Error, Result};
-use finstack_quant_models::monte_carlo::discretization::lmm_predictor_corrector::LmmPredictorCorrector;
-use finstack_quant_models::monte_carlo::process::lmm::{LmmParams, LmmProcess};
-use finstack_quant_models::monte_carlo::rng::philox::PhiloxRng;
-use finstack_quant_models::monte_carlo::traits::{Discretization, RandomStream, StochasticProcess};
+use finstack_quant_models::closed_form::black_shifted_price;
+use finstack_quant_models::monte_carlo::{
+    discretization::lmm_predictor_corrector::LmmPredictorCorrector,
+    process::lmm::{LmmParams, LmmProcess},
+    simulate::{
+        PathSimulationSpec, PathSummary, ProcessSpec, SchemeSpec, TimeGridSpec, simulate_paths,
+    },
+    traits::{Discretization, PathState, StochasticProcess},
+};
+use finstack_quant_models::types::OptionType;
+use serde::Deserialize;
 use serde_json::{Value, json};
 
 const SEEDS: [u64; 3] = [7, 42, 20_261_107];
 const PATH_STREAMS: usize = 64;
-const CAPLET_STREAMS: usize = 2_048;
-const NOTIONAL: f64 = 1_000_000.0;
+// Absolute binary64 roundoff budget below the smallest prior path budget
+// (1.1e-15) even for the 32-step scenario.
+const PATH_TOL: f64 = 1e-15;
+const CASES: &str = include_str!("../fixtures/lmm_cases.json");
+const DRIFTS: &str = include_str!("../fixtures/lmm_drift.json");
+const INNOVATIONS: &str = include_str!("../fixtures/lmm_innovations.json");
+const PATHS: [&str; 2] = [
+    include_str!("../fixtures/lmm_paths.json"),
+    include_str!("../fixtures/lmm_paths_remaining.json"),
+];
+const FIXINGS: &str = include_str!("../fixtures/lmm_fixings.json");
 
+#[derive(Deserialize)]
+struct Case {
+    id: String,
+    params: LmmParams,
+    times: Vec<f64>,
+    frozen: Vec<usize>,
+}
+
+#[derive(Deserialize)]
+struct Drift {
+    case: usize,
+    times: Vec<f64>,
+    state: Vec<f64>,
+    drift: Vec<f64>,
+}
+
+#[derive(Deserialize)]
+struct PathPanel {
+    case: usize,
+    seed: u64,
+    first_pair: [Vec<Vec<f64>>; 2],
+    means: Vec<Vec<f64>>,
+    variance: Vec<Vec<f64>>,
+    terminal: Vec<[f64; 2]>,
+}
+
+fn cases() -> [Case; 15] {
+    serde_json::from_str(CASES).expect("LMM scenarios")
+}
+
+fn simulate(case: &Case, seed: u64, num_paths: usize, antithetic: bool) -> PathSummary {
+    let paths = simulate_paths(&PathSimulationSpec {
+        process: ProcessSpec::Lmm(case.params.clone()),
+        scheme: SchemeSpec::Default,
+        initial_state: case.params.initial_forwards.clone(),
+        time_grid: TimeGridSpec::Times {
+            times: case.times.clone(),
+        },
+        num_paths,
+        seed,
+        antithetic,
+        fbm: None,
+    })
+    .unwrap();
+    paths.validate().unwrap();
+    assert_eq!(paths.times, case.times);
+    assert_eq!(paths.dim, case.params.num_forwards);
+    paths
+}
+
+// Export fingerprints are diagnostics only. The checks use independent values.
 // Explicitly named, deterministic non-cryptographic fingerprints. The campaign
 // archives source files and their cryptographic hashes separately.
 struct Fingerprint(u64);
@@ -51,92 +121,6 @@ fn json_fingerprint(value: &impl serde::Serialize) -> String {
     hash.bytes(&serde_json::to_vec(value).expect("serialize finite numerical fixture"));
     hash.finish()
 }
-
-struct Fixture {
-    id: &'static str,
-    params: LmmParams,
-    grid: TimeGrid,
-}
-
-fn base_params(n: usize, factors: usize) -> LmmParams {
-    LmmParams {
-        num_forwards: n,
-        num_factors: factors,
-        tenors: (0..=n).map(|i| i as f64).collect(),
-        accrual_factors: vec![1.0; n],
-        displacements: vec![0.005; n],
-        vol_times: Vec::new(),
-        vol_values: vec![
-            (0..n)
-                .map(|i| {
-                    [
-                        0.15 - 0.002 * i as f64,
-                        0.05,
-                        if factors == 3 { 0.02 } else { 0.0 },
-                    ]
-                })
-                .collect(),
-        ],
-        initial_forwards: vec![0.03; n],
-    }
-}
-
-fn knot_params(n: usize) -> LmmParams {
-    let mut params = base_params(n, 2);
-    params.vol_times = vec![0.75, 1.25];
-    params.vol_values.push(
-        (0..n)
-            .map(|i| [1.2 * (0.15 - 0.002 * i as f64), 0.03, 0.0])
-            .collect(),
-    );
-    params.vol_values.push(
-        (0..n)
-            .map(|i| [0.8 * (0.15 - 0.002 * i as f64), -0.04, 0.0])
-            .collect(),
-    );
-    params
-}
-
-fn fixtures() -> Vec<Fixture> {
-    let specs = [
-        ("scaling_lmm_forwards_fixed_2y_8_steps/10", 10, 8, 2),
-        ("scaling_lmm_forwards_fixed_2y_8_steps/20", 20, 8, 2),
-        ("scaling_lmm_forwards_fixed_2y_8_steps/40", 40, 8, 2),
-        ("scaling_lmm_forwards_fixed_2y_8_steps/80", 80, 8, 2),
-        ("scaling_lmm_steps_fixed_2y_20_forwards/16", 20, 16, 2),
-        ("scaling_lmm_steps_fixed_2y_20_forwards/32", 20, 32, 2),
-        (
-            "scaling_lmm_controls_fixed_2y_8_steps/factors3_forwards40",
-            40,
-            8,
-            3,
-        ),
-    ];
-    let mut result: Vec<Fixture> = specs
-        .into_iter()
-        .map(|(id, n, steps, factors)| Fixture {
-            id,
-            params: base_params(n, factors),
-            grid: TimeGrid::uniform(2.0, steps).expect("valid frozen LMM grid"),
-        })
-        .collect();
-    result.push(Fixture {
-        id: "scaling_lmm_controls_fixed_2y_8_steps/loading_knots_forwards20",
-        params: knot_params(20),
-        grid: TimeGrid::uniform(2.0, 8).expect("valid frozen knot grid"),
-    });
-    for fixture in &result {
-        fixture
-            .params
-            .validate()
-            .expect("valid frozen LMM parameters");
-        LmmProcess::new(fixture.params.clone())
-            .validate_time_grid(&fixture.grid)
-            .expect("all fixing and loading knots represented exactly");
-    }
-    result
-}
-
 struct Errors {
     count: u64,
     squared: f64,
@@ -192,418 +176,220 @@ impl Errors {
     }
 }
 
-fn compare_drift(params: &LmmParams, t: f64, state: &[f64], location: Value, errors: &mut Errors) {
-    let process = LmmProcess::new(params.clone());
-    let mut actual = vec![0.0; params.num_forwards];
-    let mut expected = vec![0.0; params.num_forwards];
-    process.drift(t, state, &mut actual);
-    reference::drift(params, t, state, &mut expected);
-    let first = reference::first_alive(params, t);
-    let all_zero = params
-        .vol_values
-        .iter()
-        .flatten()
-        .flatten()
-        .all(|&value| value == 0.0);
-    for i in 0..params.num_forwards {
-        let scale = reference::contribution_scale(params, t, state, i);
-        let bound = 512.0 * f64::EPSILON * scale + 1e-18;
-        errors.observe(
-            actual[i],
-            expected[i],
-            bound,
-            json!({"case": location, "forward": i, "condition_scale": scale}),
-        );
-        if i < first || i == params.num_forwards - 1 || all_zero {
-            assert_eq!(
-                actual[i].to_bits(),
-                expected[i].to_bits(),
-                "exact drift zero identity"
-            );
-            assert_eq!(actual[i], 0.0);
-        }
-    }
-}
-
-fn scalar_panel() -> Value {
+fn scalar_panel(cases: &[Case]) -> Value {
+    let rows: Vec<Drift> = serde_json::from_str(DRIFTS).unwrap();
     let mut errors = Errors::new();
-    let mut runtime_probe_records = Vec::new();
-    for fixture in fixtures() {
-        let params = &fixture.params;
-        let n = params.num_forwards;
-        let mut times = vec![0.0, 0.5, 2.0];
-        for knot in [0.75_f64, 1.0, 1.25] {
-            times.extend([
-                f64::from_bits(knot.to_bits() - 1),
-                knot,
-                f64::from_bits(knot.to_bits() + 1),
-            ]);
-        }
-        let homogeneous = params.initial_forwards.clone();
-        let sloped: Vec<f64> = (0..n).map(|i| 0.01 + 0.0005 * i as f64).collect();
-        let negative = vec![-0.004; n];
-        let mut absorbed = homogeneous.clone();
-        absorbed[2] = -params.displacements[2];
-        let mut tiny = absorbed.clone();
-        tiny[2] += 1e-15;
-        let states = [
-            ("homogeneous", homogeneous),
-            ("sloped", sloped),
-            ("negative", negative),
-            ("absorbed_runtime", absorbed),
-            ("tiny_displaced_level", tiny),
-        ];
-        for t in times {
-            for (name, state) in &states {
-                compare_drift(
-                    params,
-                    t,
-                    state,
-                    json!({"fixture": fixture.id, "time_bits": t.to_bits(), "state": name}),
-                    &mut errors,
+    let mut probes = Vec::new();
+    let mut count = 0;
+    for row in rows {
+        let case = &cases[row.case];
+        case.params.validate().unwrap();
+        let process = LmmProcess::new(case.params.clone());
+        assert_eq!(row.state.len(), case.params.num_forwards);
+        assert_eq!(row.drift.len(), case.params.num_forwards);
+        for t in row.times {
+            count += 1;
+            let mut actual = vec![f64::NAN; case.params.num_forwards];
+            process.drift(t, &row.state, &mut actual);
+            for (i, (&observed, &expected)) in actual.iter().zip(&row.drift).enumerate() {
+                // 1e-14 relative plus the original 1e-18 absolute floor.
+                // This is stricter than 512 eps on an absolute contribution
+                // sum, including the near-pole and cancellation probes.
+                let bound = 1e-18 + 1e-14 * expected.abs();
+                errors.observe(
+                    observed,
+                    expected,
+                    bound,
+                    json!({"case":case.id,"time":t,"forward":i}),
                 );
+                if expected == 0.0 {
+                    assert_eq!(observed, 0.0);
+                }
+            }
+            if case.id == "probe" {
+                probes.push(json!({"state_bits":row.state[2].to_bits(),"observed":actual,"expected":row.drift}));
             }
         }
-        // The B1 homogeneous assertion remains tighter than the general path gate.
-        let mut actual = vec![0.0; n];
-        let process = LmmProcess::new(params.clone());
-        process.drift(0.0, &params.initial_forwards, &mut actual);
-        let mut expected = vec![0.0; n];
-        reference::drift(params, 0.0, &params.initial_forwards, &mut expected);
-        for (&a, &b) in actual.iter().zip(&expected) {
-            assert!((a - b).abs() < 1e-15);
-        }
     }
-    let mut params = base_params(10, 2);
-    for mode in ["rank_one", "zero_columns", "signed_cancellation"] {
-        for (i, row) in params.vol_values[0].iter_mut().enumerate() {
-            *row = match mode {
-                "rank_one" => [0.15 - 0.002 * i as f64, 0.0, 0.0],
-                "zero_columns" => [0.0; 3],
-                _ => [if i % 2 == 0 { 0.10 } else { -0.10 }, 0.05, 0.0],
-            };
-        }
-        params
-            .validate()
-            .expect("supported two-factor covariance control");
-        compare_drift(
-            &params,
-            0.0,
-            &params.initial_forwards,
-            json!({"fixture": mode}),
-            &mut errors,
-        );
-    }
-    // Stored representable states straddle the actual skip decision. No decimal
-    // literal is claimed to produce a denominator exactly equal to 1e-15.
-    let params = base_params(4, 2);
-    let near = -1.0_f64 + 1e-15;
-    let probes = [
-        f64::from_bits(near.to_bits() + 1),
-        near,
-        f64::from_bits(near.to_bits() - 1),
-        -1.0,
-    ];
-    let mut saw_skip = false;
-    let mut saw_keep = false;
-    for value in probes {
-        let mut state = params.initial_forwards.clone();
-        state[2] = value;
-        let denominator = 1.0 + params.accrual_factors[2] * state[2];
-        let skip = denominator.abs() < 1e-15;
-        saw_skip |= skip;
-        saw_keep |= !skip;
-        runtime_probe_records.push(json!({"state_bits": value.to_bits(), "denominator": denominator, "denominator_bits": denominator.to_bits(), "skipped": skip}));
-        compare_drift(
-            &params,
-            0.0,
-            &state,
-            json!({"fixture": "denominator_runtime_probe", "state_bits": value.to_bits(), "skipped": skip}),
-            &mut errors,
-        );
-    }
-    assert!(saw_skip && saw_keep);
-    json!({"errors": errors.record(), "denominator_probes": runtime_probe_records})
+    // Eight scenarios, five states and twelve times, three matrix controls
+    // and four independently enumerated points around the denominator pole.
+    assert_eq!(count, 487);
+    assert_eq!(probes.len(), 4);
+    json!({"errors":errors.record(),"denominator_probes":probes})
 }
 
-fn record_fixture(fixture: &Fixture) -> Value {
-    let mut grid_hash = Fingerprint::new();
-    grid_hash.values(fixture.grid.times());
-    let dts: Vec<f64> = (0..fixture.grid.num_steps())
-        .map(|i| fixture.grid.dt(i))
-        .collect();
-    grid_hash.values(&dts);
-    let mut alive_steps = 0_u64;
-    let mut pair_factor_terms = 0_u64;
-    for step in 0..fixture.grid.num_steps() {
-        let alive = fixture.params.num_forwards
-            - reference::first_alive(&fixture.params, fixture.grid.time(step));
-        alive_steps += alive as u64;
-        pair_factor_terms +=
-            (2 * alive * alive.saturating_sub(1) / 2 * fixture.params.num_factors) as u64;
-    }
-    json!({
-        "id": fixture.id,
-        "parameters_fingerprint": json_fingerprint(&fixture.params),
-        "grid_fingerprint": grid_hash.finish(),
-        "grid_times_bits": fixture.grid.times().iter().map(|value| value.to_bits()).collect::<Vec<_>>(),
-        "grid_dt_bits": dts.iter().map(|value| value.to_bits()).collect::<Vec<_>>(),
-        "forwards": fixture.params.num_forwards,
-        "factors": fixture.params.num_factors,
-        "steps": fixture.grid.num_steps(),
-        "alive_forward_steps_per_leg": alive_steps,
-        "drift_calls_per_leg": 2 * fixture.grid.num_steps(),
-        "original_pair_factor_terms_per_leg": pair_factor_terms,
-    })
-}
-
-fn compare_paths(fixture: &Fixture) -> Value {
-    let params = &fixture.params;
-    let process = LmmProcess::new(params.clone());
-    let scheme = LmmPredictorCorrector::new();
-    let n = params.num_forwards;
+fn compare_paths(case: &Case, panel: &PathPanel, shocks: &[Vec<f64>]) -> Value {
+    let paths = simulate(case, panel.seed, PATH_STREAMS, true);
+    let [legs, times, n] = paths.validate().unwrap();
+    assert_eq!(legs, 128);
+    assert_eq!(panel.terminal.len(), legs);
+    assert_eq!(shocks.len(), legs);
+    assert_eq!(case.frozen.len(), times - 1);
+    let process = LmmProcess::new(case.params.clone());
+    let disc = LmmPredictorCorrector::new();
+    let grid = TimeGrid::from_times(case.times.clone()).unwrap();
+    process.validate_time_grid(&grid).unwrap();
+    let mut moments = vec![OnlineStats::new(); times * n];
     let mut errors = Errors::new();
-    let mut innovations_hash = Fingerprint::new();
-    let mut original_hash = Fingerprint::new();
-    let mut candidate_hash = Fingerprint::new();
-    for seed in SEEDS {
-        let root = PhiloxRng::new(seed);
-        for stream in 0..PATH_STREAMS {
-            let mut rng = root.substream(stream as u64);
-            let mut innovations = vec![0.0; fixture.grid.num_steps() * params.num_factors];
-            rng.fill_std_normals(&mut innovations)
-                .expect("normal draws");
-            innovations_hash.values(&innovations);
-            for mirror in [false, true] {
-                let mut actual = params.initial_forwards.clone();
-                let mut expected = params.initial_forwards.clone();
-                let mut work = vec![0.0; scheme.work_size(&process)];
-                let mut reference_work = vec![0.0; 3 * n];
-                original_hash.values(&expected);
-                candidate_hash.values(&actual);
-                for step in 0..fixture.grid.num_steps() {
-                    let t = fixture.grid.time(step);
-                    let dt = fixture.grid.dt(step);
-                    let start = step * params.num_factors;
-                    let z: Vec<f64> = innovations[start..start + params.num_factors]
-                        .iter()
-                        .map(|&normal| if mirror { -normal } else { normal })
-                        .collect();
-                    let before = actual.clone();
-                    let reference_before = expected.clone();
-                    scheme
-                        .step(&process, t, dt, &mut actual, &z, &mut work)
-                        .expect("valid simulation step");
-                    reference::step(params, t, dt, &mut expected, &z, &mut reference_work);
-                    let first = reference::first_alive(params, t);
-                    for i in 0..n {
-                        let bound = 1e-13 * expected[i].abs().max(0.01) + 1e-16;
-                        errors.observe(actual[i], expected[i], bound, json!({"seed": seed, "stream": stream, "mirror": mirror, "step": step + 1, "forward": i}));
-                        assert!(actual[i] + params.displacements[i] > 0.0);
-                        assert!(expected[i] + params.displacements[i] > 0.0);
-                        assert!(1.0 + params.accrual_factors[i] * actual[i] > 0.0);
-                        assert!(1.0 + params.accrual_factors[i] * expected[i] > 0.0);
-                        assert_eq!(
-                            (1.0 + params.accrual_factors[i] * actual[i]).abs() < 1e-15,
-                            (1.0 + params.accrual_factors[i] * expected[i]).abs() < 1e-15
-                        );
-                        if i < first {
-                            assert_eq!(
-                                actual[i].to_bits(),
-                                before[i].to_bits(),
-                                "dead forward must remain frozen"
-                            );
-                            assert_eq!(expected[i].to_bits(), reference_before[i].to_bits());
-                            if params.tenors[i] == 0.0 {
-                                assert_eq!(actual[i].to_bits(), expected[i].to_bits());
-                            }
-                        }
-                    }
-                    let mut terminal_drift = vec![0.0; n];
-                    process.drift(t, &actual, &mut terminal_drift);
-                    assert_eq!(terminal_drift[n - 1], 0.0);
-                    original_hash.values(&expected);
-                    candidate_hash.values(&actual);
+    let mut hash = Fingerprint::new();
+    for (leg, (path, inputs)) in paths.values.chunks_exact(times * n).zip(shocks).enumerate() {
+        hash.values(path);
+        let mut state = case.params.initial_forwards.clone();
+        let mut work = vec![0.0; disc.work_size(&process)];
+        let mut drift = vec![0.0; n];
+        assert_eq!(&path[..n], state.as_slice());
+        // Every point enters a production statistics accumulator, checked
+        // against the full independent sample at every time and forward.
+        for (stats, &value) in moments.iter_mut().zip(path) {
+            stats.update(value).unwrap();
+        }
+        // Independent full paths for the first pair, including initial states.
+        if leg < 2 {
+            assert_eq!(panel.first_pair[leg].len(), times);
+            for (i, expected) in panel.first_pair[leg].iter().enumerate() {
+                assert_eq!(expected.len(), n);
+                for (j, &value) in expected.iter().enumerate() {
+                    errors.observe(
+                        path[i * n + j],
+                        value,
+                        PATH_TOL,
+                        json!({"leg":leg,"step":i,"forward":j}),
+                    );
                 }
             }
         }
-    }
-    json!({
-        "fixture": record_fixture(fixture),
-        "streams_per_seed": PATH_STREAMS,
-        "legs_per_stream": 2,
-        "innovations_fingerprint": innovations_hash.finish(),
-        "reference_paths_fingerprint": original_hash.finish(),
-        "candidate_paths_fingerprint": candidate_hash.finish(),
-        "errors": errors.record(),
-    })
-}
-
-fn path_panel() -> Vec<Value> {
-    let mut cases = fixtures();
-    cases.push(Fixture {
-        id: "correctness_only_irregular_knot_grid",
-        params: knot_params(10),
-        grid: TimeGrid::from_times(vec![0.0, 0.2, 0.75, 1.0, 1.25, 1.6, 2.0, 2.2, 3.0])
-            .expect("valid irregular correctness grid"),
-    });
-    for fixture in &cases {
-        LmmProcess::new(fixture.params.clone())
-            .validate_time_grid(&fixture.grid)
-            .expect("correctness grid must contain all model knots");
-    }
-    cases.iter().map(compare_paths).collect()
-}
-
-fn caplet_components(params: &LmmParams, state: &[f64]) -> [f64; 4] {
-    // F2 fixes at T2 and pays at T3. D3=P(T2,T3)/P(T2,T40).
-    let payoff = NOTIONAL * params.accrual_factors[2] * (state[2] - 0.03).max(0.0);
-    let ratio: f64 = (3..params.num_forwards)
-        .map(|j| 1.0 + params.accrual_factors[j] * state[j])
-        .product();
-    let initial_discount = params
-        .initial_forwards
-        .iter()
-        .zip(&params.accrual_factors)
-        .map(|(forward, accrual)| 1.0 + accrual * forward)
-        .product::<f64>()
-        .recip();
-    let deflated = payoff * ratio;
-    [payoff, ratio, deflated, initial_discount * deflated]
-}
-
-fn caplet_seed(params: &LmmParams, seed: u64, streams: usize) -> Value {
-    params.validate().expect("valid caplet model");
-    let grid = TimeGrid::uniform(2.0, 8).expect("caplet fixing grid");
-    let process = LmmProcess::new(params.clone());
-    process
-        .validate_time_grid(&grid)
-        .expect("caplet grid must represent fixing knots");
-    let scheme = LmmPredictorCorrector::new();
-    let root = PhiloxRng::new(seed);
-    let mut reference_stats = OnlineStats::new();
-    let mut candidate_stats = OnlineStats::new();
-    let mut delta_stats = OnlineStats::new();
-    let mut max_path_difference = 0.0_f64;
-    let mut worst = Value::Null;
-    let mut original_hash = Fingerprint::new();
-    let mut candidate_hash = Fingerprint::new();
-    let mut innovations_hash = Fingerprint::new();
-    for stream in 0..streams {
-        let mut rng = root.substream(stream as u64);
-        let mut innovations = vec![0.0; grid.num_steps() * params.num_factors];
-        rng.fill_std_normals(&mut innovations)
-            .expect("normal draws");
-        innovations_hash.values(&innovations);
-        let mut actual = params.initial_forwards.clone();
-        let mut expected = params.initial_forwards.clone();
-        let mut work = vec![0.0; scheme.work_size(&process)];
-        let mut reference_work = vec![0.0; 3 * params.num_forwards];
-        for step in 0..grid.num_steps() {
-            let start = step * params.num_factors;
-            let z = &innovations[start..start + params.num_factors];
-            scheme
-                .step(
-                    &process,
-                    grid.time(step),
-                    grid.dt(step),
-                    &mut actual,
-                    z,
-                    &mut work,
-                )
-                .expect("valid simulation step");
-            reference::step(
-                params,
-                grid.time(step),
-                grid.dt(step),
-                &mut expected,
-                z,
-                &mut reference_work,
+        let mut innovations = inputs.chunks_exact(case.params.num_factors);
+        for (step, &frozen) in case.frozen.iter().enumerate() {
+            let t = grid.time(step);
+            let z = innovations.next().expect("independent innovation");
+            let before = state[..frozen].to_vec();
+            disc.step(&process, t, grid.dt(step), &mut state, z, &mut work)
+                .unwrap();
+            let row = &path[(step + 1) * n..(step + 2) * n];
+            for (i, (&actual, &direct)) in row.iter().zip(&state).enumerate() {
+                assert!(
+                    (actual - direct).abs() <= PATH_TOL,
+                    "{} leg {leg} interval {step} forward {i}",
+                    case.id
+                );
+                // Displacement 0.005, unit accrual and no near-pole paths.
+                assert!(actual > -0.005);
+                if i < frozen {
+                    assert_eq!(direct.to_bits(), before[i].to_bits());
+                    assert_eq!(actual.to_bits(), path[step * n + i].to_bits());
+                }
+            }
+            process.drift(t, row, &mut drift);
+            assert_eq!(drift[n - 1].to_bits(), 0.0_f64.to_bits());
+        }
+        // Independent fixing and terminal-forward observations for every leg.
+        for (i, expected) in [2, n - 1].into_iter().zip(panel.terminal[leg]) {
+            errors.observe(
+                path[(times - 1) * n + i],
+                expected,
+                PATH_TOL,
+                json!({"leg":leg,"forward":i}),
             );
         }
-        let actual_values = caplet_components(params, &actual);
-        let expected_values = caplet_components(params, &expected);
-        assert!(
-            actual_values
-                .iter()
-                .chain(&expected_values)
-                .all(|value| value.is_finite())
-        );
-        original_hash.values(&expected_values);
-        candidate_hash.values(&actual_values);
-        let difference = actual_values[3] - expected_values[3];
-        let normalized = difference.abs() / NOTIONAL;
-        assert!(normalized <= 1e-10);
-        if stream == 0 || normalized > max_path_difference {
-            max_path_difference = normalized;
-            worst = json!({"stream": stream, "candidate_components": actual_values, "reference_components": expected_values, "pv_difference": difference});
+    }
+    assert_eq!(panel.means.len(), times);
+    assert_eq!(panel.variance.len(), times);
+    for (i, stats) in moments.chunks_exact(n).enumerate() {
+        assert_eq!(panel.means[i].len(), n);
+        assert_eq!(panel.variance[i].len(), n);
+        for (j, moment) in stats.iter().enumerate() {
+            assert!((moment.get_mean().unwrap().unwrap() - panel.means[i][j]).abs() <= PATH_TOL);
+            assert!(
+                (moment.get_variance().unwrap().unwrap() - panel.variance[i][j]).abs() <= PATH_TOL
+            );
         }
-        reference_stats
-            .update(expected_values[3])
-            .expect("finite reference PV");
-        candidate_stats
-            .update(actual_values[3])
-            .expect("finite candidate PV");
-        delta_stats.update(difference).expect("finite delta PV");
     }
-    let ref_mean = reference_stats
-        .get_mean()
-        .expect("finite ref mean")
-        .expect("non-empty");
-    let ref_stderr = reference_stats
-        .get_stderr()
-        .expect("finite ref stderr")
-        .expect("at least 2 streams");
-    let cand_mean = candidate_stats
-        .get_mean()
-        .expect("finite cand mean")
-        .expect("non-empty");
-    let cand_stderr = candidate_stats
-        .get_stderr()
-        .expect("finite cand stderr")
-        .expect("at least 2 streams");
-    let delta_mean = delta_stats
-        .get_mean()
-        .expect("finite delta mean")
-        .expect("non-empty");
-    let delta_stderr = delta_stats
-        .get_stderr()
-        .expect("finite delta stderr")
-        .expect("at least 2 streams");
-    assert!(delta_mean.abs() / NOTIONAL <= 1e-12);
-    assert!(delta_stderr / NOTIONAL <= 1e-12);
-    assert!(delta_mean.abs() + 4.0 * delta_stderr <= 1e-11 * NOTIONAL);
-    if ref_stderr == 0.0 {
-        assert_eq!(cand_mean.to_bits(), ref_mean.to_bits());
-        assert_eq!(max_path_difference, 0.0);
-    } else {
-        assert!(delta_mean.abs() <= 0.01 * ref_stderr);
-    }
-    let mut grid_hash = Fingerprint::new();
-    grid_hash.values(grid.times());
-    json!({
-        "seed": seed, "independent_estimators": streams, "physical_paths": streams,
-        "antithetic": false, "capture": false, "auto_stop": false,
-        "parameters_fingerprint": json_fingerprint(params), "grid_fingerprint": grid_hash.finish(),
-        "innovations_fingerprint": innovations_hash.finish(),
-        "reference_components_fingerprint": original_hash.finish(), "candidate_components_fingerprint": candidate_hash.finish(),
-        "reference_mean": ref_mean, "reference_stderr": ref_stderr,
-        "candidate_mean": cand_mean, "candidate_stderr": cand_stderr,
-        "paired_mean_delta": delta_mean, "paired_delta_stderr": delta_stderr,
-        "max_path_pv_difference_per_notional": max_path_difference, "worst": worst,
-    })
+    json!({"fixture":case.id,"parameters_fingerprint":json_fingerprint(&case.params),
+        "grid_fingerprint":json_fingerprint(&case.times),"seed":panel.seed,"streams":PATH_STREAMS,
+        "legs":legs,"components":paths.values.len(),"observed_paths":hash.finish(),"errors":errors.record()})
 }
 
-fn caplet_panel() -> Vec<Value> {
-    let params = base_params(40, 2);
-    let mut records: Vec<Value> = SEEDS
+fn path_panel(cases: &[Case]) -> Vec<Value> {
+    let innovations: Vec<Vec<f64>> = serde_json::from_str(INNOVATIONS).unwrap();
+    assert_eq!(innovations.len(), 384);
+    let panels: Vec<PathPanel> = PATHS
         .into_iter()
-        .map(|seed| caplet_seed(&params, seed, CAPLET_STREAMS))
+        .flat_map(|fixture| serde_json::from_str::<Vec<PathPanel>>(fixture).unwrap())
         .collect();
-    let mut zero = params;
-    zero.vol_values[0].fill([0.0; 3]);
+    assert_eq!(panels.len(), 27);
+    let mut records = Vec::new();
+    for (i, set) in panels.as_chunks::<3>().0.iter().enumerate() {
+        for ((panel, seed), draws) in set.iter().zip(SEEDS).zip(innovations.as_chunks::<128>().0) {
+            assert_eq!(panel.case, i);
+            assert_eq!(panel.seed, seed);
+            records.push(compare_paths(&cases[i], panel, draws));
+        }
+    }
     records
-        .push(json!({"zero_standard_error_control": caplet_seed(&zero, SEEDS[0], PATH_STREAMS)}));
+}
+
+// LMM simulation is under the terminal measure. The model publishes
+// P(T2,T40), including the fixing forward. The rates crate owns caplet
+// settlement. There is no model-layer pathwise caplet PV API.
+fn fixing_panel(cases: &[Case]) -> Vec<Value> {
+    // QuantLib 1.43 shifted Black, 2y fixing, K=F=3%, displacement 50 bp,
+    // loading vector [0.146, 0.05]. Premium is per accrual and notional.
+    let premium =
+        black_shifted_price(0.03, 0.03, 0.1543243337908834, 2.0, 0.005, OptionType::Call).unwrap();
+    assert!((premium - 0.0030413490980477566).abs() < 1e-14);
+    let rows: Vec<[f64; 3]> = serde_json::from_str(FIXINGS).unwrap();
+    let mut targets = rows.into_iter();
+    let mut records = Vec::new();
+    // Each independent stream row stores F2, the model numeraire and
+    // the undiscounted unit cashflow at fixing. Summary values are
+    // sample means and standard errors under the terminal measure.
+    for (id, seed, count, mean, stderr) in [
+        (2, 7, 2048, 0.0022588112701666246, 9.920413555384265e-5),
+        (2, 42, 2048, 0.0021216321656484143, 9.083660707501146e-5),
+        (
+            2,
+            20261107,
+            2048,
+            0.002123497200976837,
+            9.160191312107114e-5,
+        ),
+        (14, 7, 64, 0.0, 0.0),
+    ] {
+        let case = &cases[id];
+        let paths = simulate(case, seed, count, false);
+        let process = LmmProcess::new(case.params.clone());
+        let mut initial = PathState::new(0, 0.0);
+        process.populate_path_state(&case.params.initial_forwards, &mut initial);
+        assert!((initial.get("lmm_numeraire").unwrap() - 0.3065568407738063).abs() < 1e-14);
+        let mut stats = OnlineStats::new();
+        let mut observed = Fingerprint::new();
+        assert_eq!(paths.validate().unwrap(), [count, 9, 40]);
+        for path in paths.values.as_chunks::<360>().0 {
+            let [rate, numeraire, unit] = targets.next().unwrap();
+            let mut state = PathState::new(8, 2.0);
+            process.populate_path_state(&path[320..], &mut state);
+            let f2 = state.get("spot_2").unwrap();
+            let discount = state.get("lmm_numeraire").unwrap();
+            assert_eq!(state.get("lmm_first_alive"), Some(2.0));
+            assert!((f2 - rate).abs() <= PATH_TOL);
+            assert!((discount - numeraire).abs() < 1e-14);
+            let cash =
+                black_shifted_price(f2, 0.03, 0.1543243337908834, 0.0, 0.005, OptionType::Call)
+                    .unwrap();
+            assert!((cash - unit).abs() <= PATH_TOL);
+            stats.update(cash).unwrap();
+            observed.values(&[f2, discount, cash]);
+        }
+        let actual = stats.get_mean().unwrap().unwrap();
+        let se = stats.get_stderr().unwrap().unwrap();
+        assert!((actual - mean).abs() <= PATH_TOL);
+        assert!((se - stderr).abs() <= PATH_TOL);
+        if id == 14 {
+            assert_eq!((actual, se), (0.0, 0.0));
+        }
+        records.push(json!({"seed":seed,"streams":count,"scenario":case.id,"components":observed.finish(),"unit_mean":actual,"unit_stderr":se}));
+    }
+    assert!(targets.next().is_none());
     records
 }
 
@@ -611,16 +397,18 @@ fn assert_validation(result: Result<()>) {
     assert!(matches!(result, Err(Error::Validation(_))));
 }
 
-fn validation_panel() {
+fn validation_panel(cases: &[Case]) {
+    let base = cases[12].params.clone();
     for factors in [1, 4] {
-        assert_validation(base_params(4, factors).validate());
+        let mut invalid = base.clone();
+        invalid.num_factors = factors;
+        assert_validation(invalid.validate());
     }
-    let base = base_params(4, 2);
     let mut invalid = base.clone();
     invalid.initial_forwards[1] = f64::NAN;
     assert_validation(invalid.validate());
     invalid = base.clone();
-    invalid.initial_forwards[1] = -invalid.displacements[1];
+    invalid.initial_forwards[1] = -0.005;
     assert_validation(invalid.validate());
     invalid = base.clone();
     invalid.vol_values[0].pop();
@@ -631,7 +419,7 @@ fn validation_panel() {
     let process = LmmProcess::new(base.clone());
     let missing_fixing = TimeGrid::from_times(vec![0.0, 0.5, 1.5, 2.0]).expect("valid time grid");
     assert_validation(process.validate_time_grid(&missing_fixing));
-    let knot = knot_params(4);
+    let knot = cases[13].params.clone();
     let knot_process = LmmProcess::new(knot.clone());
     let missing_vol =
         TimeGrid::from_times(vec![0.0, 0.5, 1.0, 1.25, 2.0]).expect("valid time grid");
@@ -639,78 +427,62 @@ fn validation_panel() {
     let scheme = LmmPredictorCorrector::new();
     for (params, t, dt) in [(&base, 0.0, 1.25), (&knot, 0.5, 0.5)] {
         let process = LmmProcess::new(params.clone());
-        let mut actual = params.initial_forwards.clone();
-        let mut expected = actual.clone();
+        let mut state = params.initial_forwards.clone();
         let mut work = vec![0.0; scheme.work_size(&process)];
-        let mut reference_work = vec![0.0; 3 * params.num_forwards];
-        assert_validation(scheme.step(&process, t, dt, &mut actual, &[0.4, -0.2], &mut work));
-        reference::step(
-            params,
-            t,
-            dt,
-            &mut expected,
-            &[0.4, -0.2],
-            &mut reference_work,
-        );
-        assert_eq!(actual, params.initial_forwards);
-        assert!(expected.iter().all(|value| value.is_nan()));
+        assert_validation(scheme.step(&process, t, dt, &mut state, &[0.4, -0.2], &mut work));
+        assert_eq!(state, params.initial_forwards);
     }
-    // The displaced boundary is legal as a runtime absorbed state, while the
-    // same value above is rejected as an initial validated model.
-    let mut actual = base.initial_forwards.clone();
-    actual[2] = -base.displacements[2];
-    let mut expected = actual.clone();
-    let mut work = vec![0.0; 3 * base.num_forwards];
-    let mut reference_work = work.clone();
+    // The displaced boundary is a valid absorbed runtime state but an
+    // invalid starting rate. Same offline matrix step as the path panel.
+    let mut state = [0.03, 0.03, -0.005, 0.03];
+    let mut work = vec![0.0; scheme.work_size(&process)];
     scheme
-        .step(&process, 0.0, 0.25, &mut actual, &[0.4, -0.2], &mut work)
-        .expect("valid simulation step");
-    reference::step(
-        &base,
-        0.0,
-        0.25,
-        &mut expected,
-        &[0.4, -0.2],
-        &mut reference_work,
-    );
-    assert_eq!(actual[2].to_bits(), (-base.displacements[2]).to_bits());
-    for (&a, &b) in actual.iter().zip(&expected) {
-        assert!((a - b).abs() <= 1e-13 * b.abs().max(0.01) + 1e-16);
+        .step(&process, 0.0, 0.25, &mut state, &[0.4, -0.2], &mut work)
+        .unwrap();
+    assert_eq!(state[2].to_bits(), (-0.005_f64).to_bits());
+    for (actual, expected) in
+        state
+            .into_iter()
+            .zip([0.03, 0.030755110624669877, -0.005, 0.030739036882812838])
+    {
+        assert!((actual - expected).abs() <= PATH_TOL);
     }
 }
 
 #[test]
-fn lmm_original_pairwise_scalar_contract() {
-    scalar_panel();
+fn lmm_scalar_drift_and_denominator_probes() {
+    scalar_panel(&cases());
 }
 
 #[test]
-fn lmm_original_reference_preserves_validation_and_absorption() {
-    validation_panel();
+fn lmm_validation_and_absorption() {
+    validation_panel(&cases());
 }
 
 #[test]
-#[ignore = "thorough: CCM-I5 matched-path numerical panel and optional export"]
-fn lmm_original_reference_numerical_panel() {
-    validation_panel();
-    let scalar = scalar_panel();
-    let paths = path_panel();
-    let caplet = caplet_panel();
-    let mut source = Fingerprint::new();
-    source.bytes(include_bytes!("lmm_reference.rs"));
-    let record = json!({
-        "schema": "finstack.ccm.lmm_numerics.v1", "reference_revision": "827ebb75",
-        "reference_source_fingerprint": source.finish(), "fingerprint_algorithm": "FNV-1a-64 over declared bytes/little-endian f64 bits; non-cryptographic",
-        "seeds": SEEDS, "path_streams_per_seed": PATH_STREAMS,
-        "scalar": scalar, "paths": paths, "caplet": caplet,
-        "validation_and_absorption_checks": "passed",
-        "bounds": {"scalar": "512*EPSILON*absolute_factor_contribution_scale+1e-18", "forward_path": "1e-13*max(.01,abs(reference))+1e-16", "paired_max_pv_per_notional": 1e-10, "paired_mean_per_notional": 1e-12, "paired_stderr_per_notional": 1e-12, "paired_mean_plus_4stderr_per_notional": 1e-11, "mean_fraction_of_original_estimator_stderr": 0.01},
-    });
+fn lmm_seeded_paths_and_terminal_measure_fixings() {
+    let cases = cases();
+    let paths = path_panel(&cases);
+    let fixings = fixing_panel(&cases);
     if let Some(path) = std::env::var_os("CCM_MODEL_NUMERICS_OUTPUT") {
-        std::fs::write(
-            path,
-            serde_json::to_vec_pretty(&record).expect("serialize numerical record"),
-        )
-        .expect("write requested LMM numerical record");
+        let mut source = Fingerprint::new();
+        for fixture in [CASES, DRIFTS, INNOVATIONS, PATHS[0], PATHS[1], FIXINGS] {
+            source.bytes(fixture.as_bytes());
+        }
+        let record = json!({
+            "schema":"finstack.ccm.lmm_numerics.v2",
+            "reference":"NumPy triangular covariance and Random123 Philox4x32-10",
+            "reference_source_fingerprint":source.finish(),
+            "fingerprint_algorithm":"FNV-1a-64 over declared bytes and little-endian f64 bits",
+            "seeds":SEEDS,"path_streams_per_seed":PATH_STREAMS,
+            "scalar":scalar_panel(&cases),"paths":paths,"fixings":fixings,
+            "bounds":{"drift_abs":1e-18,"drift_rel":1e-14,"path_abs":PATH_TOL},
+        });
+        let file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(path)
+            .expect("new LMM numerical record");
+        serde_json::to_writer_pretty(file, &record).expect("write requested LMM numerical record");
     }
 }

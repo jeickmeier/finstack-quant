@@ -94,8 +94,8 @@ fn test_accrued_interest_ex_coupon_period() {
     );
     // Semi-annual coupon = 2.50 per 100; remaining stub is 5 days out of the
     // ~181-day period: accrued ≈ -2.50 × 5/181.
-    let period_days = (coupon_date - make_date(2025, 1, 1)).whole_days() as f64;
-    let expected = -2.5 * 5.0 / period_days;
+    // Five days of a 181-day USD 2.50 coupon remain after ex date.
+    let expected = -0.06906077348066299;
     assert!(
         (accrued - expected).abs() < 0.02,
         "Expected ~{expected}, got {accrued}"
@@ -173,7 +173,6 @@ fn test_accrued_interest_at_coupon_boundaries() {
 fn test_accrued_interest_amortizing_schedule_driven() {
     use finstack_quant_cashflows::builder::AmortizationSpec;
     use finstack_quant_core::dates::DayCount;
-    use finstack_quant_core::dates::DayCountContext;
     use finstack_quant_core::market_data::context::MarketContext;
     use finstack_quant_core::market_data::term_structures::DiscountCurve;
     use finstack_quant_core::math::interp::InterpStyle;
@@ -196,11 +195,11 @@ fn test_accrued_interest_amortizing_schedule_driven() {
         schedule: vec![
             (
                 year1,
-                Money::new(2.0 * 1_000_000.0 / 3.0, Currency::USD).expect("valid money fixture"),
+                Money::new(666_666.666_666_666_6, Currency::USD).expect("valid money fixture"),
             ),
             (
                 year2,
-                Money::new(1.0 * 1_000_000.0 / 3.0, Currency::USD).expect("valid money fixture"),
+                Money::new(333_333.333_333_333_3, Currency::USD).expect("valid money fixture"),
             ),
             (
                 maturity,
@@ -253,101 +252,10 @@ fn test_accrued_interest_amortizing_schedule_driven() {
         .unwrap()
         .amount();
 
-    let schedule = bond
-        .cashflow_schedule(&curves, issue)
-        .expect("Full schedule retrieval should succeed in test");
-    use finstack_quant_core::cashflow::CFKind;
-    let mut coupon_dates: Vec<(Date, f64)> = Vec::new();
-    for cf in schedule.get_flows() {
-        if matches!(cf.get_kind(), CFKind::Fixed | CFKind::Stub) {
-            if let Some((d, total)) = coupon_dates.last_mut()
-                && *d == cf.get_date()
-            {
-                *total += cf.get_amount().amount();
-                continue;
-            }
-            coupon_dates.push((cf.get_date(), cf.get_amount().amount()));
-        }
-    }
-    assert!(
-        coupon_dates.len() >= 2,
-        "Amortizing test schedule should have at least two coupon dates"
-    );
-    // Locate the period containing `as_of`.
-    //
-    // The accrual engine uses the builder-supplied `accrual_factor` on the
-    // coupon flow as the *period length* (in year fractions) when present,
-    // rather than recomputing it from the flow's payment date. This matters
-    // when the payment date has been shifted by a business-day convention
-    // (e.g. ModifiedFollowing moving a Saturday maturity to the next Monday):
-    // the intended coupon period is still "1 year", not "1 year + 2 days".
-    //
-    // Mirror that convention here so the expected value tracks the impl.
-    type CouponInfo = (Date, f64, Option<f64>, Option<(Date, Date)>);
-    let coupon_info: Vec<CouponInfo> = {
-        use finstack_quant_core::cashflow::CFKind;
-        let mut out: Vec<CouponInfo> = Vec::new();
-        for cf in schedule.get_flows() {
-            if !matches!(cf.get_kind(), CFKind::Fixed | CFKind::Stub) {
-                continue;
-            }
-            let af = if cf.get_accrual_factor() > 0.0 {
-                Some(cf.get_accrual_factor())
-            } else {
-                None
-            };
-            let accrual_period = cf
-                .get_accrual()
-                .as_ref()
-                .map(|accrual| (accrual.get_start(), accrual.get_end()));
-            if let Some(last) = out.last_mut()
-                && last.0 == cf.get_date()
-            {
-                last.1 += cf.get_amount().amount();
-                last.2 = last.2.or(af);
-                last.3 = last.3.or(accrual_period);
-                continue;
-            }
-            out.push((cf.get_date(), cf.get_amount().amount(), af, accrual_period));
-        }
-        out
-    };
-    let mut expected = 0.0;
-    let mut prev = issue;
-    for (payment_date, coupon_total, af, accrual_period) in coupon_info {
-        let (accrual_start, accrual_end) = accrual_period.unwrap_or((prev, payment_date));
-        if accrual_start <= as_of && as_of < accrual_end {
-            let total_period = match af {
-                Some(v) => v,
-                None => schedule
-                    .get_day_count()
-                    .year_fraction(accrual_start, accrual_end, DayCountContext::default())
-                    .unwrap(),
-            };
-            let dc_elapsed = schedule
-                .get_day_count()
-                .year_fraction(accrual_start, as_of, DayCountContext::default())
-                .unwrap()
-                .max(0.0);
-            let dc_total = schedule
-                .get_day_count()
-                .year_fraction(accrual_start, accrual_end, DayCountContext::default())
-                .unwrap();
-            let elapsed = if dc_total.is_finite() && dc_total > 0.0 {
-                total_period * dc_elapsed / dc_total
-            } else {
-                dc_elapsed
-            }
-            .clamp(0.0, total_period);
-            expected = coupon_total * (elapsed / total_period);
-            break;
-        }
-        prev = accrual_end;
-    }
-    assert!(
-        expected > 0.0,
-        "Expected schedule-derived accrued interest should be positive"
-    );
+    assert_eq!(schedule.coupons().count(), 3);
+    // ACT/365F through July 1 gives 181 days at 5% on one third of USD 1m.
+    // The contractual accrual period ends before the weekend payment roll.
+    let expected = 8_264.840_182_648_402;
 
     assert!(
         (accrued - expected).abs() < 1.0,

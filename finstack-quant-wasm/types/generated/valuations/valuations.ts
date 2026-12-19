@@ -309,7 +309,6 @@ export type {
   NotionalExchange,
   OidEirSpec,
   OidPolicy,
-  OpenUnitIntervalF64Wire,
   OptionType,
   OtcMarginSpec,
   OveradvancePolicy,
@@ -427,6 +426,7 @@ export type {
   SwapNotional,
   SwapPriority,
   Swaption,
+  TailConfidenceF64Wire,
   TargetOcSpec,
   Tarn,
   TbaTerm,
@@ -4457,37 +4457,39 @@ export interface TrancheSolveFieldUnits {
  */
 export interface VarResult {
   /**
-   * Confidence level used
+   * Confidence level used, strictly in `(0.5, 1)`
    */
   confidence_level: number;
   /**
-   * Expected Shortfall (CVaR) at specified confidence level.
+   * Expected Shortfall (CVaR) at specified confidence level (`None` when the
+   * scenario distribution is empty).
    *
-   * Same loss convention as [`Self::var`]. The conditional tail
-   * expectation: the average signed P&L over the worst `(1 - α)` fraction
-   * of the distribution, computed as the mean of the interpolated quantile
-   * function over `[0, 1 - α]`. By construction
-   * `expected_shortfall <= var` (ES lies at or beyond VaR in the loss tail).
+   * Same signed P&L convention as [`Self::var`], computed as the mean of
+   * exactly the lowest `1 - confidence_level` empirical mass without zero
+   * clipping. By construction `expected_shortfall <= var`.
    */
-  expected_shortfall: number;
+  expected_shortfall?: number | null;
   /**
    * Number of scenarios used in calculation
    */
   num_scenarios: number;
   /**
-   * Full P&L distribution from historical simulation (sorted, worst first)
+   * Full P&L distribution from historical simulation (sorted ascending, worst first)
    */
   pnl_distribution: number[];
   /**
-   * Value-at-Risk at specified confidence level.
-   *
-   * Loss convention (workspace-wide): follows the P&L sign, so losses are
-   * reported as **negative** numbers (zero for all-gain distributions),
-   * matching `analytics::value_at_risk` and the portfolio risk engines.
-   * The signed P&L at the `(1 - α)` quantile of the distribution, computed
-   * by linear interpolation between bracketing order statistics.
+   * Tail mass `(1 - confidence_level) * num_scenarios` in observation units
    */
-  var: number;
+  tail_mass: number;
+  /**
+   * Value-at-Risk at specified confidence level (`None` when the scenario
+   * distribution is empty).
+   *
+   * Follows the signed P&L convention without zero clipping: negative
+   * values represent losses, and positive values are preserved on all-gain
+   * distributions.
+   */
+  var?: number | null;
 }
 /**
  * Market conventions of one cross-currency swap pair.

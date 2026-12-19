@@ -13,9 +13,7 @@ mod fixtures;
 
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{
-    BusinessDayConvention, DayCount, DayCountContextState, Tenor, VolatilityClock, build_periods,
-};
+use finstack_quant_core::dates::{DayCount, DayCountContextState, VolatilityClock};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::MarketScalar;
 use finstack_quant_core::market_data::surfaces::{
@@ -29,12 +27,12 @@ use finstack_quant_core::money::Money;
 use finstack_quant_core::money::fx::FxMatrix;
 use finstack_quant_core::money::fx::SimpleFxProvider;
 use finstack_quant_scenarios::{
-    CurveKind, ExecutionContext, OperationSpec, RateBindingSpec, ScenarioEngine, ScenarioSpec,
-    TenorMatchMode, compose_scenarios,
+    CurveKind, OperationSpec, RateBindingSpec, ScenarioEngine, ScenarioSpec, TenorMatchMode,
+    compose_scenarios,
 };
+use finstack_quant_statements::types::AmountOrScalar;
 use finstack_quant_statements::types::FinancialModelSpec;
-use finstack_quant_statements::types::{AmountOrScalar, NodeSpec, NodeType};
-use indexmap::IndexMap;
+use fixtures::{apply, check_discount, check_quotes, financial_model};
 use std::hint::black_box;
 use std::sync::Arc;
 use time::macros::date;
@@ -43,17 +41,17 @@ use time::macros::date;
 fn create_base_market() -> MarketContext {
     let base = date!(2025 - 01 - 01);
 
-    // USD discount curve
+    // USD ACT/365F tenors for exact node shocks, including the 2028 leap day.
     let usd_curve = DiscountCurve::builder("USD_SOFR")
         .base_date(base)
         .day_count(DayCount::Act365F)
         .knots([
             (0.0, 1.0),
-            (0.25, 0.99),
-            (0.5, 0.98),
+            (0.2465753424657534, 0.99),
+            (0.4958904109589041, 0.98),
             (1.0, 0.96),
             (2.0, 0.92),
-            (5.0, 0.82),
+            (5.002739726027397, 0.82),
             (10.0, 0.65),
             (30.0, 0.35),
         ])
@@ -96,16 +94,7 @@ fn create_base_market() -> MarketContext {
 
     let vol_clock =
         VolatilityClock::new(base, DayCount::Act365F, DayCountContextState::default()).unwrap();
-    let vol_expiries: Vec<f64> = ["3M", "6M", "1Y"]
-        .iter()
-        .map(|s| {
-            let d = Tenor::parse(s)
-                .unwrap()
-                .add_to_date(base, None, BusinessDayConvention::Unadjusted)
-                .unwrap();
-            vol_clock.expiry_time(d).unwrap()
-        })
-        .collect();
+    let vol_expiries = [0.2465753424657534, 0.4958904109589041, 1.0];
 
     // Vol surface
     let vol_surface = VolSurface::builder("SPX_VOL")
@@ -186,86 +175,70 @@ fn create_base_market() -> MarketContext {
         )
 }
 
-/// Create a financial model with multiple nodes
-fn create_financial_model() -> FinancialModelSpec {
-    let period_plan = build_periods("2025Q1..2026Q4", None).unwrap();
-    let periods = period_plan.into_periods();
-    let mut model = FinancialModelSpec::new(
-        "test_model",
+fn empty_model() -> FinancialModelSpec {
+    FinancialModelSpec::new(
+        "test",
         finstack_quant_core::dates::PeriodPlan::new(
             finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            periods.clone(),
+            vec![],
         )
         .expect("valid period plan"),
-    );
-
-    // Revenue node
-    let mut revenue_values = IndexMap::new();
-    for (i, period) in periods.iter().enumerate() {
-        revenue_values.insert(
-            period.id,
-            AmountOrScalar::Scalar(1_000_000.0 * (1.0 + i as f64 * 0.05)),
-        );
-    }
-    model.nodes.insert(
-        "Revenue".into(),
-        NodeSpec::new("Revenue", NodeType::Value).with_values(revenue_values),
-    );
-
-    // COGS node
-    let mut cogs_values = IndexMap::new();
-    for (i, period) in periods.iter().enumerate() {
-        cogs_values.insert(
-            period.id,
-            AmountOrScalar::Scalar(600_000.0 * (1.0 + i as f64 * 0.04)),
-        );
-    }
-    model.nodes.insert(
-        "COGS".into(),
-        NodeSpec::new("COGS", NodeType::Value).with_values(cogs_values),
-    );
-
-    // Interest rate node
-    let mut rate_values = IndexMap::new();
-    for period in &periods {
-        rate_values.insert(period.id, AmountOrScalar::Scalar(0.045));
-    }
-    model.nodes.insert(
-        "InterestRate".into(),
-        NodeSpec::new("InterestRate", NodeType::Value).with_values(rate_values),
-    );
-
-    model
+    )
 }
 
-/// Create multiple scenarios for composition testing
-fn create_scenarios_for_composition(count: usize) -> Vec<ScenarioSpec> {
-    let mut scenarios = Vec::with_capacity(count);
+// All level checks are absolute post-shock quotes. Use sub-cent precision
+// for nominal statements and roundoff precision for rates and market quotes.
+fn check_scalar(result: &fixtures::Applied, id: &str, expected: f64, tolerance: f64) {
+    let node = result
+        .model
+        .as_ref()
+        .expect("statement model")
+        .get_node(id)
+        .expect("node");
+    let values = node.values.as_ref().expect("period values");
+    assert_eq!(values.len(), 8);
+    let AmountOrScalar::Scalar(actual) = values.values().next().expect("first forecast") else {
+        panic!("expected scalar {id}");
+    };
+    assert!(
+        (actual - expected).abs() < tolerance,
+        "{id} {actual} vs {expected}"
+    );
+}
 
-    for i in 0..count {
-        let scenario = ScenarioSpec {
-            id: format!("scenario_{}", i),
-            name: Some(format!("Test Scenario {}", i)),
-            description: Some(format!("Benchmark scenario number {}", i)),
-            operations: vec![
-                OperationSpec::CurveParallelBp {
-                    curve_kind: CurveKind::Discount,
-                    curve_id: "USD_SOFR".into(),
-                    discount_curve_id: None,
-                    bp: (i as f64 + 1.0) * 10.0,
-                },
-                OperationSpec::EquityPricePct {
-                    ids: vec!["SPY".into()],
-                    pct: -(i as f64 + 1.0) * 2.0,
-                },
-            ],
-            priority: (i % 3) as i32,
-            resolution_mode: Default::default(),
-        };
-        scenarios.push(scenario);
+fn check_fx(market: &MarketContext, expected: f64) {
+    use finstack_quant_core::money::fx::{FxConversionPolicy, FxQuery};
+    let query = FxQuery::new(
+        Currency::EUR,
+        Currency::USD,
+        fixtures::AS_OF,
+        FxConversionPolicy::CashflowDate,
+    );
+    let actual = market.fx().expect("FX").rate(query).expect("EUR/USD").rate;
+    assert!(
+        (actual - expected).abs() < 1e-12,
+        "EUR/USD {actual} vs {expected}"
+    );
+}
+
+fn check_price(market: &MarketContext, id: &str, expected: f64) {
+    let price = market
+        .get_price(id)
+        .expect("quote")
+        .get_price()
+        .expect("money");
+    assert_eq!(price.currency(), Currency::USD);
+    assert!(
+        (price.amount() - expected).abs() < 1e-10,
+        "{id} {price:?} vs {expected}"
+    );
+}
+
+fn check_levels(actual: &[f64], expected: &[f64]) {
+    assert_eq!(actual.len(), expected.len());
+    for (value, target) in actual.iter().zip(expected) {
+        assert!((value - target).abs() < 1e-12, "{value} vs {target}");
     }
-
-    scenarios
 }
 
 fn bench_scenario_composition(c: &mut Criterion) {
@@ -279,7 +252,14 @@ fn bench_scenario_composition(c: &mut Criterion) {
             |b, &count| {
                 // Pre-create scenarios outside `b.iter` so the benchmark
                 // measures composition only (not scenario allocation).
-                let scenarios = create_scenarios_for_composition(count);
+                let scenarios = fixtures::compose_specs(count);
+                assert_eq!(
+                    compose_scenarios(scenarios.clone())
+                        .unwrap()
+                        .operations
+                        .len(),
+                    20
+                );
                 b.iter(|| {
                     black_box(
                         compose_scenarios(black_box(scenarios.clone()))
@@ -296,7 +276,6 @@ fn bench_scenario_composition(c: &mut Criterion) {
 fn bench_curve_parallel_shock(c: &mut Criterion) {
     let mut group = c.benchmark_group("curve_parallel_shock");
 
-    let base_date = date!(2025 - 01 - 01);
     let scenario = ScenarioSpec {
         id: "curve_shock".into(),
         name: None,
@@ -311,32 +290,22 @@ fn bench_curve_parallel_shock(c: &mut Criterion) {
         resolution_mode: Default::default(),
     };
 
-    group.bench_function("single_curve", |b| {
-        let engine = ScenarioEngine::default();
-        b.iter(|| {
-            let mut market = create_base_market();
-            let mut model = FinancialModelSpec::new(
-                "test",
-                finstack_quant_core::dates::PeriodPlan::new(
-                    finstack_quant_core::dates::PeriodCalendar::Gregorian,
-                    vec![],
-                )
-                .expect("valid period plan"),
-            );
-            let mut ctx = ExecutionContext {
-                market: &mut market,
-                model: Some(&mut model),
-                instruments: None,
-                calendar: None,
-                as_of: base_date,
-            };
-            black_box(
-                engine
-                    .apply(black_box(&scenario), black_box(&mut ctx))
-                    .unwrap(),
-            )
-        });
-    });
+    let engine = ScenarioEngine::default();
+    let base_market = create_base_market();
+    let model = empty_model();
+    let run = || {
+        apply(
+            &engine,
+            black_box(&scenario),
+            base_market.clone(),
+            Some(model.clone()),
+            None,
+        )
+    };
+    let result = run();
+    result.check_report(1, 1, 1);
+    check_discount(&result.market, "USD_SOFR", 1.0, 0.955211980024975);
+    group.bench_function("single_curve", |b| b.iter(&run));
 
     group.finish();
 }
@@ -344,16 +313,14 @@ fn bench_curve_parallel_shock(c: &mut Criterion) {
 fn bench_curve_node_shock(c: &mut Criterion) {
     let mut group = c.benchmark_group("curve_node_shock");
 
-    let base_date = date!(2025 - 01 - 01);
-
     for num_nodes in [5] {
-        let tenors = ["3M", "6M", "1Y", "2Y", "5Y"];
-        let nodes: Vec<(String, f64)> = tenors
-            .iter()
-            .take(num_nodes)
-            .enumerate()
-            .map(|(i, tenor)| (tenor.to_string(), (i as f64 + 1.0) * 5.0))
-            .collect();
+        let nodes = vec![
+            ("3M".into(), 5.),
+            ("6M".into(), 10.),
+            ("1Y".into(), 15.),
+            ("2Y".into(), 20.),
+            ("5Y".into(), 25.),
+        ];
 
         let scenario = ScenarioSpec {
             id: "node_shock".into(),
@@ -363,42 +330,39 @@ fn bench_curve_node_shock(c: &mut Criterion) {
                 curve_kind: CurveKind::Discount,
                 curve_id: "USD_SOFR".into(),
                 discount_curve_id: None,
-                nodes: nodes.clone(),
+                nodes,
                 match_mode: TenorMatchMode::Exact,
             }],
             priority: 0,
             resolution_mode: Default::default(),
         };
 
-        group.bench_with_input(
+        let engine = ScenarioEngine::default();
+        let base_market = create_base_market();
+        let model = empty_model();
+        let run = || {
+            apply(
+                &engine,
+                black_box(&scenario),
+                base_market.clone(),
+                Some(model.clone()),
+                None,
+            )
+        };
+        let result = run();
+        result.check_report(1, 1, 5);
+        for (t, df) in [
+            (0.2465753424657534, 0.989877952729096),
+            (0.4958904109589041, 0.9795141478719223),
+            (1., 0.9585610794602024),
+            (2., 0.9163273501964722),
+            (5.002739726027397, 0.8098082497541398),
+        ] {
+            check_discount(&result.market, "USD_SOFR", t, df);
+        }
+        group.bench_function(
             BenchmarkId::from_parameter(format!("{}_nodes", num_nodes)),
-            &scenario,
-            |b, scenario| {
-                let engine = ScenarioEngine::default();
-                b.iter(|| {
-                    let mut market = create_base_market();
-                    let mut model = FinancialModelSpec::new(
-                        "test",
-                        finstack_quant_core::dates::PeriodPlan::new(
-                            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-                            vec![],
-                        )
-                        .expect("valid period plan"),
-                    );
-                    let mut ctx = ExecutionContext {
-                        market: &mut market,
-                        model: Some(&mut model),
-                        instruments: None,
-                        calendar: None,
-                        as_of: base_date,
-                    };
-                    black_box(
-                        engine
-                            .apply(black_box(scenario), black_box(&mut ctx))
-                            .unwrap(),
-                    )
-                });
-            },
+            |b| b.iter(&run),
         );
     }
 
@@ -408,7 +372,6 @@ fn bench_curve_node_shock(c: &mut Criterion) {
 fn bench_fx_shock(c: &mut Criterion) {
     let mut group = c.benchmark_group("fx_shock");
 
-    let base_date = date!(2025 - 01 - 01);
     let scenario = ScenarioSpec {
         id: "fx_shock".into(),
         name: None,
@@ -422,32 +385,22 @@ fn bench_fx_shock(c: &mut Criterion) {
         resolution_mode: Default::default(),
     };
 
-    group.bench_function("single_pair", |b| {
-        let engine = ScenarioEngine::default();
-        b.iter(|| {
-            let mut market = create_base_market();
-            let mut model = FinancialModelSpec::new(
-                "test",
-                finstack_quant_core::dates::PeriodPlan::new(
-                    finstack_quant_core::dates::PeriodCalendar::Gregorian,
-                    vec![],
-                )
-                .expect("valid period plan"),
-            );
-            let mut ctx = ExecutionContext {
-                market: &mut market,
-                model: Some(&mut model),
-                instruments: None,
-                calendar: None,
-                as_of: base_date,
-            };
-            black_box(
-                engine
-                    .apply(black_box(&scenario), black_box(&mut ctx))
-                    .unwrap(),
-            )
-        });
-    });
+    let engine = ScenarioEngine::default();
+    let base_market = create_base_market();
+    let model = empty_model();
+    let run = || {
+        apply(
+            &engine,
+            black_box(&scenario),
+            base_market.clone(),
+            Some(model.clone()),
+            None,
+        )
+    };
+    let result = run();
+    result.check_report(1, 1, 1);
+    check_fx(&result.market, 1.155);
+    group.bench_function("single_pair", |b| b.iter(&run));
 
     group.finish();
 }
@@ -455,11 +408,9 @@ fn bench_fx_shock(c: &mut Criterion) {
 fn bench_equity_shock(c: &mut Criterion) {
     let mut group = c.benchmark_group("equity_shock");
 
-    let base_date = date!(2025 - 01 - 01);
-
     {
         let num_equities = 3;
-        let ids: Vec<String> = (0..num_equities).map(|i| format!("EQUITY_{}", i)).collect();
+        let ids = vec!["SPY".into(), "QQQ".into(), "EWU".into()];
 
         let scenario = ScenarioSpec {
             id: "equity_shock".into(),
@@ -470,35 +421,26 @@ fn bench_equity_shock(c: &mut Criterion) {
             resolution_mode: Default::default(),
         };
 
-        group.bench_with_input(
+        let engine = ScenarioEngine::default();
+        let base_market = create_base_market();
+        let model = empty_model();
+        let run = || {
+            apply(
+                &engine,
+                black_box(&scenario),
+                base_market.clone(),
+                Some(model.clone()),
+                None,
+            )
+        };
+        let result = run();
+        result.check_report(1, 1, 3);
+        for (id, price) in [("SPY", 405.), ("QQQ", 342.), ("EWU", 28.8)] {
+            check_price(&result.market, id, price);
+        }
+        group.bench_function(
             BenchmarkId::from_parameter(format!("{}_equities", num_equities)),
-            &scenario,
-            |b, scenario| {
-                let engine = ScenarioEngine::default();
-                b.iter(|| {
-                    let mut market = create_base_market();
-                    let mut model = FinancialModelSpec::new(
-                        "test",
-                        finstack_quant_core::dates::PeriodPlan::new(
-                            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-                            vec![],
-                        )
-                        .expect("valid period plan"),
-                    );
-                    let mut ctx = ExecutionContext {
-                        market: &mut market,
-                        model: Some(&mut model),
-                        instruments: None,
-                        calendar: None,
-                        as_of: base_date,
-                    };
-                    black_box(
-                        engine
-                            .apply(black_box(scenario), black_box(&mut ctx))
-                            .unwrap(),
-                    )
-                });
-            },
+            |b| b.iter(&run),
         );
     }
 
@@ -507,8 +449,6 @@ fn bench_equity_shock(c: &mut Criterion) {
 
 fn bench_vol_surface_shock(c: &mut Criterion) {
     let mut group = c.benchmark_group("vol_surface_shock");
-
-    let base_date = date!(2025 - 01 - 01);
 
     // Parallel shock
     let parallel_scenario = ScenarioSpec {
@@ -523,32 +463,25 @@ fn bench_vol_surface_shock(c: &mut Criterion) {
         resolution_mode: Default::default(),
     };
 
-    group.bench_function("parallel", |b| {
-        let engine = ScenarioEngine::default();
-        b.iter(|| {
-            let mut market = create_base_market();
-            let mut model = FinancialModelSpec::new(
-                "test",
-                finstack_quant_core::dates::PeriodPlan::new(
-                    finstack_quant_core::dates::PeriodCalendar::Gregorian,
-                    vec![],
-                )
-                .expect("valid period plan"),
-            );
-            let mut ctx = ExecutionContext {
-                market: &mut market,
-                model: Some(&mut model),
-                instruments: None,
-                calendar: None,
-                as_of: base_date,
-            };
-            black_box(
-                engine
-                    .apply(black_box(&parallel_scenario), black_box(&mut ctx))
-                    .unwrap(),
-            )
-        });
-    });
+    let engine = ScenarioEngine::default();
+    let base_market = create_base_market();
+    let model = empty_model();
+    let run = || {
+        apply(
+            &engine,
+            black_box(&parallel_scenario),
+            base_market.clone(),
+            Some(model.clone()),
+            None,
+        )
+    };
+    let result = run();
+    result.check_report(1, 1, 1);
+    check_levels(
+        result.market.get_surface("SPX_VOL").unwrap().vols(),
+        &[0.275, 0.22, 0.242, 0.264, 0.209, 0.231, 0.253, 0.198, 0.22],
+    );
+    group.bench_function("parallel", |b| b.iter(&run));
 
     // Bucket shock
     let bucket_scenario = ScenarioSpec {
@@ -565,40 +498,29 @@ fn bench_vol_surface_shock(c: &mut Criterion) {
         resolution_mode: Default::default(),
     };
 
-    group.bench_function("bucket", |b| {
-        let engine = ScenarioEngine::default();
-        b.iter(|| {
-            let mut market = create_base_market();
-            let mut model = FinancialModelSpec::new(
-                "test",
-                finstack_quant_core::dates::PeriodPlan::new(
-                    finstack_quant_core::dates::PeriodCalendar::Gregorian,
-                    vec![],
-                )
-                .expect("valid period plan"),
-            );
-            let mut ctx = ExecutionContext {
-                market: &mut market,
-                model: Some(&mut model),
-                instruments: None,
-                calendar: None,
-                as_of: base_date,
-            };
-            black_box(
-                engine
-                    .apply(black_box(&bucket_scenario), black_box(&mut ctx))
-                    .unwrap(),
-            )
-        });
-    });
+    let engine = ScenarioEngine::default();
+    let run = || {
+        apply(
+            &engine,
+            black_box(&bucket_scenario),
+            base_market.clone(),
+            Some(model.clone()),
+            None,
+        )
+    };
+    let result = run();
+    result.check_report(1, 1, 1);
+    check_levels(
+        result.market.get_surface("SPX_VOL").unwrap().vols(),
+        &[0.2875, 0.23, 0.253, 0.276, 0.2185, 0.2415, 0.23, 0.18, 0.20],
+    );
+    group.bench_function("bucket", |b| b.iter(&run));
 
     group.finish();
 }
 
 fn bench_base_correlation_shock(c: &mut Criterion) {
     let mut group = c.benchmark_group("base_correlation_shock");
-
-    let base_date = date!(2025 - 01 - 01);
 
     // Parallel shock
     let parallel_scenario = ScenarioSpec {
@@ -613,32 +535,29 @@ fn bench_base_correlation_shock(c: &mut Criterion) {
         resolution_mode: Default::default(),
     };
 
-    group.bench_function("parallel", |b| {
-        let engine = ScenarioEngine::default();
-        b.iter(|| {
-            let mut market = create_base_market();
-            let mut model = FinancialModelSpec::new(
-                "test",
-                finstack_quant_core::dates::PeriodPlan::new(
-                    finstack_quant_core::dates::PeriodCalendar::Gregorian,
-                    vec![],
-                )
-                .expect("valid period plan"),
-            );
-            let mut ctx = ExecutionContext {
-                market: &mut market,
-                model: Some(&mut model),
-                instruments: None,
-                calendar: None,
-                as_of: base_date,
-            };
-            black_box(
-                engine
-                    .apply(black_box(&parallel_scenario), black_box(&mut ctx))
-                    .unwrap(),
-            )
-        });
-    });
+    let engine = ScenarioEngine::default();
+    let base_market = create_base_market();
+    let model = empty_model();
+    let run = || {
+        apply(
+            &engine,
+            black_box(&parallel_scenario),
+            base_market.clone(),
+            Some(model.clone()),
+            None,
+        )
+    };
+    let result = run();
+    result.check_report(1, 1, 1);
+    check_levels(
+        result
+            .market
+            .get_base_correlation("CDX_IG")
+            .unwrap()
+            .correlations(),
+        &[0.35, 0.55, 0.65],
+    );
+    group.bench_function("parallel", |b| b.iter(&run));
 
     // Bucket shock
     let bucket_scenario = ScenarioSpec {
@@ -654,40 +573,33 @@ fn bench_base_correlation_shock(c: &mut Criterion) {
         resolution_mode: Default::default(),
     };
 
-    group.bench_function("bucket", |b| {
-        let engine = ScenarioEngine::default();
-        b.iter(|| {
-            let mut market = create_base_market();
-            let mut model = FinancialModelSpec::new(
-                "test",
-                finstack_quant_core::dates::PeriodPlan::new(
-                    finstack_quant_core::dates::PeriodCalendar::Gregorian,
-                    vec![],
-                )
-                .expect("valid period plan"),
-            );
-            let mut ctx = ExecutionContext {
-                market: &mut market,
-                model: Some(&mut model),
-                instruments: None,
-                calendar: None,
-                as_of: base_date,
-            };
-            black_box(
-                engine
-                    .apply(black_box(&bucket_scenario), black_box(&mut ctx))
-                    .unwrap(),
-            )
-        });
-    });
+    let engine = ScenarioEngine::default();
+    let run = || {
+        apply(
+            &engine,
+            black_box(&bucket_scenario),
+            base_market.clone(),
+            Some(model.clone()),
+            None,
+        )
+    };
+    let result = run();
+    result.check_report(1, 1, 1);
+    check_levels(
+        result
+            .market
+            .get_base_correlation("CDX_IG")
+            .unwrap()
+            .correlations(),
+        &[0.33, 0.53, 0.60],
+    );
+    group.bench_function("bucket", |b| b.iter(&run));
 
     group.finish();
 }
 
 fn bench_statement_operations(c: &mut Criterion) {
     let mut group = c.benchmark_group("statement_operations");
-
-    let base_date = date!(2025 - 01 - 01);
 
     // Percent change
     let percent_scenario = ScenarioSpec {
@@ -702,25 +614,22 @@ fn bench_statement_operations(c: &mut Criterion) {
         resolution_mode: Default::default(),
     };
 
-    group.bench_function("forecast_percent", |b| {
-        let engine = ScenarioEngine::default();
-        b.iter(|| {
-            let mut market = create_base_market();
-            let mut model = create_financial_model();
-            let mut ctx = ExecutionContext {
-                market: &mut market,
-                model: Some(&mut model),
-                instruments: None,
-                calendar: None,
-                as_of: base_date,
-            };
-            black_box(
-                engine
-                    .apply(black_box(&percent_scenario), black_box(&mut ctx))
-                    .unwrap(),
-            )
-        });
-    });
+    let engine = ScenarioEngine::default();
+    let base_market = create_base_market();
+    let model = financial_model();
+    let run = || {
+        apply(
+            &engine,
+            black_box(&percent_scenario),
+            base_market.clone(),
+            Some(model.clone()),
+            None,
+        )
+    };
+    let result = run();
+    result.check_report(1, 1, 1);
+    check_scalar(&result, "Revenue", 950_000., 1e-8);
+    group.bench_function("forecast_percent", |b| b.iter(&run));
 
     // Value assign
     let assign_scenario = ScenarioSpec {
@@ -735,25 +644,20 @@ fn bench_statement_operations(c: &mut Criterion) {
         resolution_mode: Default::default(),
     };
 
-    group.bench_function("forecast_assign", |b| {
-        let engine = ScenarioEngine::default();
-        b.iter(|| {
-            let mut market = create_base_market();
-            let mut model = create_financial_model();
-            let mut ctx = ExecutionContext {
-                market: &mut market,
-                model: Some(&mut model),
-                instruments: None,
-                calendar: None,
-                as_of: base_date,
-            };
-            black_box(
-                engine
-                    .apply(black_box(&assign_scenario), black_box(&mut ctx))
-                    .unwrap(),
-            )
-        });
-    });
+    let engine = ScenarioEngine::default();
+    let run = || {
+        apply(
+            &engine,
+            black_box(&assign_scenario),
+            base_market.clone(),
+            Some(model.clone()),
+            None,
+        )
+    };
+    let result = run();
+    result.check_report(1, 1, 1);
+    check_scalar(&result, "Revenue", 1_500_000., 1e-8);
+    group.bench_function("forecast_assign", |b| b.iter(&run));
 
     group.finish();
 }
@@ -761,44 +665,55 @@ fn bench_statement_operations(c: &mut Criterion) {
 fn bench_complex_multi_operation(c: &mut Criterion) {
     let mut group = c.benchmark_group("complex_multi_operation");
 
-    let base_date = date!(2025 - 01 - 01);
-
     for num_ops in [10] {
-        let mut operations = Vec::new();
-
-        // Mix of different operation types
-        for i in 0..num_ops {
-            match i % 5 {
-                0 => operations.push(OperationSpec::CurveParallelBp {
-                    curve_kind: CurveKind::Discount,
-                    curve_id: if i % 2 == 0 {
-                        "USD_SOFR".into()
-                    } else {
-                        "EUR_ESTR".into()
-                    },
-                    discount_curve_id: None,
-                    bp: (i as f64 + 1.0) * 5.0,
-                }),
-                1 => operations.push(OperationSpec::EquityPricePct {
-                    ids: vec!["SPY".into()],
-                    pct: -(i as f64 + 1.0),
-                }),
-                2 => operations.push(OperationSpec::MarketFxPct {
-                    base: Currency::EUR,
-                    quote: Currency::USD,
-                    pct: (i as f64 + 1.0) * 0.5,
-                }),
-                3 => operations.push(OperationSpec::StmtForecastPercent {
-                    node_id: "Revenue".into(),
-                    pct: (i as f64 + 1.0) * 2.0,
-                }),
-                4 => operations.push(OperationSpec::VolSurfaceParallelPct {
-                    vol_surface_id: "SPX_VOL".into(),
-                    pct: (i as f64 + 1.0) * 3.0,
-                }),
-                _ => unreachable!(),
-            }
-        }
+        let operations = vec![
+            OperationSpec::CurveParallelBp {
+                curve_kind: CurveKind::Discount,
+                curve_id: "USD_SOFR".into(),
+                discount_curve_id: None,
+                bp: 5.,
+            },
+            OperationSpec::EquityPricePct {
+                ids: vec!["SPY".into()],
+                pct: -2.,
+            },
+            OperationSpec::MarketFxPct {
+                base: Currency::EUR,
+                quote: Currency::USD,
+                pct: 1.5,
+            },
+            OperationSpec::StmtForecastPercent {
+                node_id: "Revenue".into(),
+                pct: 8.,
+            },
+            OperationSpec::VolSurfaceParallelPct {
+                vol_surface_id: "SPX_VOL".into(),
+                pct: 15.,
+            },
+            OperationSpec::CurveParallelBp {
+                curve_kind: CurveKind::Discount,
+                curve_id: "EUR_ESTR".into(),
+                discount_curve_id: None,
+                bp: 30.,
+            },
+            OperationSpec::EquityPricePct {
+                ids: vec!["SPY".into()],
+                pct: -7.,
+            },
+            OperationSpec::MarketFxPct {
+                base: Currency::EUR,
+                quote: Currency::USD,
+                pct: 4.,
+            },
+            OperationSpec::StmtForecastPercent {
+                node_id: "Revenue".into(),
+                pct: 18.,
+            },
+            OperationSpec::VolSurfaceParallelPct {
+                vol_surface_id: "SPX_VOL".into(),
+                pct: 30.,
+            },
+        ];
 
         let scenario = ScenarioSpec {
             id: format!("complex_{}", num_ops),
@@ -809,28 +724,34 @@ fn bench_complex_multi_operation(c: &mut Criterion) {
             resolution_mode: Default::default(),
         };
 
-        group.bench_with_input(
+        let engine = ScenarioEngine::default();
+        let base_market = create_base_market();
+        let model = financial_model();
+        let run = || {
+            apply(
+                &engine,
+                black_box(&scenario),
+                base_market.clone(),
+                Some(model.clone()),
+                None,
+            )
+        };
+        let result = run();
+        result.check_report(10, 10, 10);
+        check_discount(&result.market, "USD_SOFR", 1.0, 0.9595201199800025);
+        check_discount(&result.market, "EUR_ESTR", 1.0, 0.9471542707282044);
+        check_price(&result.market, "SPY", 410.13);
+        check_fx(&result.market, 1.16116);
+        check_scalar(&result, "Revenue", 1_274_400., 1e-8);
+        check_levels(
+            result.market.get_surface("SPX_VOL").unwrap().vols(),
+            &[
+                0.37375, 0.299, 0.3289, 0.3588, 0.28405, 0.31395, 0.34385, 0.2691, 0.299,
+            ],
+        );
+        group.bench_function(
             BenchmarkId::from_parameter(format!("{}_operations", num_ops)),
-            &scenario,
-            |b, scenario| {
-                let engine = ScenarioEngine::default();
-                b.iter(|| {
-                    let mut market = create_base_market();
-                    let mut model = create_financial_model();
-                    let mut ctx = ExecutionContext {
-                        market: &mut market,
-                        model: Some(&mut model),
-                        instruments: None,
-                        calendar: None,
-                        as_of: base_date,
-                    };
-                    black_box(
-                        engine
-                            .apply(black_box(scenario), black_box(&mut ctx))
-                            .unwrap(),
-                    )
-                });
-            },
+            |b| b.iter(&run),
         );
     }
 
@@ -934,8 +855,6 @@ fn bench_serde_roundtrip(c: &mut Criterion) {
 fn bench_rate_bindings(c: &mut Criterion) {
     let mut group = c.benchmark_group("rate_bindings");
 
-    let base_date = date!(2025 - 01 - 01);
-
     let scenario = ScenarioSpec {
         id: "rate_bindings".into(),
         name: None,
@@ -961,33 +880,28 @@ fn bench_rate_bindings(c: &mut Criterion) {
         resolution_mode: Default::default(),
     };
 
-    group.bench_function("with_rate_bindings", |b| {
-        let engine = ScenarioEngine::default();
-        b.iter(|| {
-            let mut market = create_base_market();
-            let mut model = create_financial_model();
-            let mut ctx = ExecutionContext {
-                market: &mut market,
-                model: Some(&mut model),
-                instruments: None,
-                calendar: None,
-                as_of: base_date,
-            };
-            black_box(
-                engine
-                    .apply(black_box(&scenario), black_box(&mut ctx))
-                    .unwrap(),
-            )
-        });
-    });
+    let engine = ScenarioEngine::default();
+    let base_market = create_base_market();
+    let model = financial_model();
+    let run = || {
+        apply(
+            &engine,
+            black_box(&scenario),
+            base_market.clone(),
+            Some(model.clone()),
+            None,
+        )
+    };
+    let result = run();
+    result.check_report(2, 2, 2);
+    check_scalar(&result, "InterestRate", 0.05082199452025517, 1e-12);
+    group.bench_function("with_rate_bindings", |b| b.iter(&run));
 
     group.finish();
 }
 
 fn bench_hazard_curve_shock(c: &mut Criterion) {
     let mut group = c.benchmark_group("hazard_curve_shock");
-
-    let base_date = date!(2025 - 01 - 01);
 
     // Parallel hazard shock
     let parallel_scenario = ScenarioSpec {
@@ -1004,32 +918,22 @@ fn bench_hazard_curve_shock(c: &mut Criterion) {
         resolution_mode: Default::default(),
     };
 
-    group.bench_function("parallel_ig", |b| {
-        let engine = ScenarioEngine::default();
-        b.iter(|| {
-            let mut market = create_base_market();
-            let mut model = FinancialModelSpec::new(
-                "test",
-                finstack_quant_core::dates::PeriodPlan::new(
-                    finstack_quant_core::dates::PeriodCalendar::Gregorian,
-                    vec![],
-                )
-                .expect("valid period plan"),
-            );
-            let mut ctx = ExecutionContext {
-                market: &mut market,
-                model: Some(&mut model),
-                instruments: None,
-                calendar: None,
-                as_of: base_date,
-            };
-            black_box(
-                engine
-                    .apply(black_box(&parallel_scenario), black_box(&mut ctx))
-                    .unwrap(),
-            )
-        });
-    });
+    let engine = ScenarioEngine::default();
+    let base_market = create_base_market();
+    let model = empty_model();
+    let run = || {
+        apply(
+            &engine,
+            black_box(&parallel_scenario),
+            base_market.clone(),
+            Some(model.clone()),
+            None,
+        )
+    };
+    let result = run();
+    result.check_report(1, 1, 1);
+    check_quotes(&result.market, "CDX_IG_HAZARD", &[110., 140., 170., 200.]);
+    group.bench_function("parallel_ig", |b| b.iter(&run));
 
     // Node-specific hazard shock (key rate bumps)
     let node_scenario = ScenarioSpec {
@@ -1047,40 +951,26 @@ fn bench_hazard_curve_shock(c: &mut Criterion) {
         resolution_mode: Default::default(),
     };
 
-    group.bench_function("node_hy", |b| {
-        let engine = ScenarioEngine::default();
-        b.iter(|| {
-            let mut market = create_base_market();
-            let mut model = FinancialModelSpec::new(
-                "test",
-                finstack_quant_core::dates::PeriodPlan::new(
-                    finstack_quant_core::dates::PeriodCalendar::Gregorian,
-                    vec![],
-                )
-                .expect("valid period plan"),
-            );
-            let mut ctx = ExecutionContext {
-                market: &mut market,
-                model: Some(&mut model),
-                instruments: None,
-                calendar: None,
-                as_of: base_date,
-            };
-            black_box(
-                engine
-                    .apply(black_box(&node_scenario), black_box(&mut ctx))
-                    .unwrap(),
-            )
-        });
-    });
+    let engine = ScenarioEngine::default();
+    let run = || {
+        apply(
+            &engine,
+            black_box(&node_scenario),
+            base_market.clone(),
+            Some(model.clone()),
+            None,
+        )
+    };
+    let result = run();
+    result.check_report(1, 1, 1);
+    check_quotes(&result.market, "CDX_HY_HAZARD", &[350., 520., 640., 560.]);
+    group.bench_function("node_hy", |b| b.iter(&run));
 
     group.finish();
 }
 
 fn bench_credit_vol_shock(c: &mut Criterion) {
     let mut group = c.benchmark_group("credit_vol_shock");
-
-    let base_date = date!(2025 - 01 - 01);
 
     // Parallel credit vol shock
     let parallel_scenario = ScenarioSpec {
@@ -1095,32 +985,25 @@ fn bench_credit_vol_shock(c: &mut Criterion) {
         resolution_mode: Default::default(),
     };
 
-    group.bench_function("parallel", |b| {
-        let engine = ScenarioEngine::default();
-        b.iter(|| {
-            let mut market = create_base_market();
-            let mut model = FinancialModelSpec::new(
-                "test",
-                finstack_quant_core::dates::PeriodPlan::new(
-                    finstack_quant_core::dates::PeriodCalendar::Gregorian,
-                    vec![],
-                )
-                .expect("valid period plan"),
-            );
-            let mut ctx = ExecutionContext {
-                market: &mut market,
-                model: Some(&mut model),
-                instruments: None,
-                calendar: None,
-                as_of: base_date,
-            };
-            black_box(
-                engine
-                    .apply(black_box(&parallel_scenario), black_box(&mut ctx))
-                    .unwrap(),
-            )
-        });
-    });
+    let engine = ScenarioEngine::default();
+    let base_market = create_base_market();
+    let model = empty_model();
+    let run = || {
+        apply(
+            &engine,
+            black_box(&parallel_scenario),
+            base_market.clone(),
+            Some(model.clone()),
+            None,
+        )
+    };
+    let result = run();
+    result.check_report(1, 1, 1);
+    check_levels(
+        result.market.get_surface("CDX_IG_VOL").unwrap().vols(),
+        &[0.42, 0.36, 0.384, 0.408, 0.348, 0.372, 0.396, 0.336, 0.36],
+    );
+    group.bench_function("parallel", |b| b.iter(&run));
 
     // Bucket credit vol shock (specific tenors)
     let bucket_scenario = ScenarioSpec {
@@ -1137,32 +1020,23 @@ fn bench_credit_vol_shock(c: &mut Criterion) {
         resolution_mode: Default::default(),
     };
 
-    group.bench_function("bucket", |b| {
-        let engine = ScenarioEngine::default();
-        b.iter(|| {
-            let mut market = create_base_market();
-            let mut model = FinancialModelSpec::new(
-                "test",
-                finstack_quant_core::dates::PeriodPlan::new(
-                    finstack_quant_core::dates::PeriodCalendar::Gregorian,
-                    vec![],
-                )
-                .expect("valid period plan"),
-            );
-            let mut ctx = ExecutionContext {
-                market: &mut market,
-                model: Some(&mut model),
-                instruments: None,
-                calendar: None,
-                as_of: base_date,
-            };
-            black_box(
-                engine
-                    .apply(black_box(&bucket_scenario), black_box(&mut ctx))
-                    .unwrap(),
-            )
-        });
-    });
+    let engine = ScenarioEngine::default();
+    let run = || {
+        apply(
+            &engine,
+            black_box(&bucket_scenario),
+            base_market.clone(),
+            Some(model.clone()),
+            None,
+        )
+    };
+    let result = run();
+    result.check_report(1, 1, 1);
+    check_levels(
+        result.market.get_surface("CDX_IG_VOL").unwrap().vols(),
+        &[0.4375, 0.375, 0.32, 0.34, 0.29, 0.31, 0.4125, 0.35, 0.30],
+    );
+    group.bench_function("bucket", |b| b.iter(&run));
 
     group.finish();
 }
@@ -1170,62 +1044,42 @@ fn bench_credit_vol_shock(c: &mut Criterion) {
 fn bench_instrument_spread_shock(c: &mut Criterion) {
     let mut group = c.benchmark_group("instrument_spread_shock");
 
-    let base_date = date!(2025 - 01 - 01);
-
-    // Note: an empty inventory measures operation dispatch, not instrument mutation.
-    // The engine rejects instrument-scoped operations without any inventory.
-
     // Spread shock by instrument type
     let type_scenario = ScenarioSpec {
         id: "spread_by_type".into(),
         name: None,
         description: None,
         operations: vec![OperationSpec::InstrumentSpreadBpByType {
-            instrument_types: vec![
-                finstack_quant_valuations::pricer::InstrumentType::Cds,
-                finstack_quant_valuations::pricer::InstrumentType::Bond,
-            ],
+            instrument_types: vec![finstack_quant_valuations::pricer::InstrumentType::Bond],
             bp: 100.0, // +100bp spread widening
         }],
         priority: 0,
         resolution_mode: Default::default(),
     };
 
-    group.bench_function("by_type", |b| {
-        let engine = ScenarioEngine::default();
-        b.iter(|| {
-            let mut market = create_base_market();
-            let mut model = FinancialModelSpec::new(
-                "test",
-                finstack_quant_core::dates::PeriodPlan::new(
-                    finstack_quant_core::dates::PeriodCalendar::Gregorian,
-                    vec![],
-                )
-                .expect("valid period plan"),
-            );
-            let mut inventory = Vec::new();
-            let mut ctx = ExecutionContext {
-                market: &mut market,
-                model: Some(&mut model),
-                instruments: Some(&mut inventory),
-                calendar: None,
-                as_of: base_date,
-            };
-            black_box(
-                engine
-                    .apply(black_box(&type_scenario), black_box(&mut ctx))
-                    .unwrap(),
-            )
-        });
-    });
+    let engine = ScenarioEngine::default();
+    let base_market = create_base_market();
+    let model = empty_model();
+    let bonds = [fixtures::sample_bond("BOND", 5)];
+    let run = || {
+        apply(
+            &engine,
+            black_box(&type_scenario),
+            base_market.clone(),
+            Some(model.clone()),
+            Some(fixtures::boxed_bonds(&bonds)),
+        )
+    };
+    let result = run();
+    result.check_report(1, 1, 1);
+    result.check_spread(1, 100.);
+    group.bench_function("by_type", |b| b.iter(&run));
 
     group.finish();
 }
 
 fn bench_comprehensive_credit_scenario(c: &mut Criterion) {
     let mut group = c.benchmark_group("comprehensive_credit_scenario");
-
-    let base_date = date!(2025 - 01 - 01);
 
     // Multi-operation credit stress scenario
     let credit_stress = ScenarioSpec {
@@ -1258,7 +1112,7 @@ fn bench_comprehensive_credit_scenario(c: &mut Criterion) {
             },
             // Spreads widen
             OperationSpec::InstrumentSpreadBpByType {
-                instrument_types: vec![finstack_quant_valuations::pricer::InstrumentType::Cds],
+                instrument_types: vec![finstack_quant_valuations::pricer::InstrumentType::Bond],
                 bp: 150.0,
             },
         ],
@@ -1266,33 +1120,37 @@ fn bench_comprehensive_credit_scenario(c: &mut Criterion) {
         resolution_mode: Default::default(),
     };
 
-    group.bench_function("credit_stress", |b| {
-        let engine = ScenarioEngine::default();
-        b.iter(|| {
-            let mut market = create_base_market();
-            let mut model = FinancialModelSpec::new(
-                "test",
-                finstack_quant_core::dates::PeriodPlan::new(
-                    finstack_quant_core::dates::PeriodCalendar::Gregorian,
-                    vec![],
-                )
-                .expect("valid period plan"),
-            );
-            let mut inventory = Vec::new();
-            let mut ctx = ExecutionContext {
-                market: &mut market,
-                model: Some(&mut model),
-                instruments: Some(&mut inventory),
-                calendar: None,
-                as_of: base_date,
-            };
-            black_box(
-                engine
-                    .apply(black_box(&credit_stress), black_box(&mut ctx))
-                    .unwrap(),
-            )
-        });
-    });
+    let engine = ScenarioEngine::default();
+    let base_market = create_base_market();
+    let model = empty_model();
+    let bonds = [fixtures::sample_bond("BOND", 5)];
+    let run = || {
+        apply(
+            &engine,
+            black_box(&credit_stress),
+            base_market.clone(),
+            Some(model.clone()),
+            Some(fixtures::boxed_bonds(&bonds)),
+        )
+    };
+    let result = run();
+    result.check_report(5, 5, 5);
+    result.check_spread(1, 150.);
+    check_quotes(&result.market, "CDX_IG_HAZARD", &[135., 165., 195., 225.]);
+    check_quotes(&result.market, "CDX_HY_HAZARD", &[550., 620., 690., 760.]);
+    check_levels(
+        result.market.get_surface("CDX_IG_VOL").unwrap().vols(),
+        &[0.455, 0.39, 0.416, 0.442, 0.377, 0.403, 0.429, 0.364, 0.39],
+    );
+    check_levels(
+        result
+            .market
+            .get_base_correlation("CDX_IG")
+            .unwrap()
+            .correlations(),
+        &[0.45, 0.65, 0.75],
+    );
+    group.bench_function("credit_stress", |b| b.iter(&run));
 
     group.finish();
 }

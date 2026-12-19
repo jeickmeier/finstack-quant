@@ -31,23 +31,21 @@ use hierarchy_json::HierarchyJson;
 use std::sync::Arc;
 use time::Month;
 
+#[path = "../tests/performance/context_bump_inputs.rs"]
+mod inputs;
+use inputs::{DISCOUNT_KNOTS, SERIES, VOLS};
+
 fn base_date() -> Date {
     Date::from_calendar_date(2025, Month::January, 1).expect("valid fixture date")
 }
 
 fn discount_curve(id: &str) -> DiscountCurve {
-    let knots: Vec<(f64, f64)> = (0..40)
-        .map(|i| {
-            let t = (i as f64) * 0.5;
-            (t, (-0.04 * t).exp())
-        })
-        .collect();
     DiscountCurve::builder(id)
         .base_date(base_date())
         .day_count(DayCount::Act365F)
         .interp(InterpStyle::LogLinear)
         .extrapolation(ExtrapolationPolicy::Extend)
-        .knots(knots)
+        .knots(DISCOUNT_KNOTS)
         .build()
         .expect("valid discount curve fixture")
 }
@@ -67,7 +65,21 @@ fn build_context(n_curves: usize) -> (MarketContext, CurveId) {
     (ctx, first.expect("at least one curve"))
 }
 
+// Existing exact representation checks use binary64 bit patterns so JSON
+// conversion cannot perturb the least significant bit.
+#[derive(serde::Deserialize)]
+struct Shocks {
+    parallel: Vec<f64>,
+    vol: [u64; 9],
+    relative: [u64; 9],
+    series: Vec<[u64; 2]>,
+}
+fn shocks() -> Shocks {
+    serde_json::from_str(include_str!("data/shocks.json")).unwrap()
+}
+
 fn check_bump(ctx: &MarketContext, bumped: &MarketContext, target: &CurveId, n_curves: usize) {
+    let refs = shocks();
     assert_eq!(ctx.len(), n_curves);
     assert_eq!(bumped.len(), n_curves);
     assert_eq!(ctx.curve_ids(), bumped.curve_ids());
@@ -79,10 +91,9 @@ fn check_bump(ctx: &MarketContext, bumped: &MarketContext, target: &CurveId, n_c
         assert_eq!(original.len(), 40);
         if id == target {
             assert!(!Arc::ptr_eq(&original, &after));
-            for (&t, &stored_df) in original.knots().iter().zip(original.dfs()) {
-                let unchanged = (-0.04 * t).exp();
-                assert_eq!(stored_df.to_bits(), unchanged.to_bits());
-                let expected = stored_df * (-0.0001 * t).exp();
+            for (i, (&t, &stored_df)) in original.knots().iter().zip(original.dfs()).enumerate() {
+                assert_eq!(stored_df.to_bits(), DISCOUNT_KNOTS[i].1.to_bits());
+                let expected = refs.parallel[i];
                 let actual = after.df(t).unwrap();
                 assert!(actual.is_finite() && actual > 0.0);
                 assert!(
@@ -92,7 +103,7 @@ fn check_bump(ctx: &MarketContext, bumped: &MarketContext, target: &CurveId, n_c
             }
             // The shock also applies between stored pillars.
             let t = 2.25;
-            let expected = original.df(t).unwrap() * (-0.0001_f64 * t).exp();
+            let expected = 0.9137255738866903;
             assert!((after.df(t).unwrap() - expected).abs() <= 2e-13);
         } else {
             assert!(Arc::ptr_eq(&original, &after), "unrelated curve {id}");
@@ -137,8 +148,6 @@ fn benchmark_bump(c: &mut Criterion) {
 
 const EXPIRIES: [f64; 3] = [0.25, 1.0, 2.0];
 const STRIKES: [f64; 3] = [80.0, 100.0, 120.0];
-const VOLS: [f64; 9] = [0.18, 0.19, 0.20, 0.20, 0.21, 0.22, 0.22, 0.23, 0.24];
-
 #[derive(Clone, Copy)]
 enum MixedTarget {
     Money,
@@ -165,13 +174,10 @@ fn mixed_context(n_curves: usize) -> MarketContext {
         .expect("fixed varied-vol surface");
     let series = ScalarTimeSeries::new(
         "SPX-CLOSE",
-        (0..256)
-            .map(|i| {
-                (
-                    base_date() + time::Duration::days(i),
-                    100.0 + 0.1 * i as f64,
-                )
-            })
+        SERIES
+            .into_iter()
+            .enumerate()
+            .map(|(i, value)| (base_date() + time::Duration::days(i as i64), value))
             .collect(),
         Some(Currency::USD),
         SeriesInterpolation::Step,
@@ -231,6 +237,7 @@ fn check_mixed_bump(
         assert_eq!(stats.series_count, 1);
         assert_eq!(stats.credit_index_count, 0);
     }
+    let refs = shocks();
     for id in base.curve_ids() {
         let original = base.get_discount(id.as_str()).expect("base curve");
         let after = bumped.get_discount(id.as_str()).expect("unchanged curve");
@@ -239,8 +246,8 @@ fn check_mixed_bump(
         assert_eq!(original.base_date(), base_date());
         assert_eq!(original.knots(), after.knots());
         assert_eq!(original.len(), 40);
-        for (&time, &df) in original.knots().iter().zip(original.dfs()) {
-            assert_eq!(df.to_bits(), (-0.04 * time).exp().to_bits());
+        for (i, &df) in original.dfs().iter().enumerate() {
+            assert_eq!(df.to_bits(), DISCOUNT_KNOTS[i].1.to_bits());
         }
     }
 
@@ -250,14 +257,14 @@ fn check_mixed_bump(
         assert_eq!(surface.expiries(), EXPIRIES);
         assert_eq!(surface.secondary_values(), STRIKES);
         assert_eq!(surface.vols().len(), VOLS.len());
-        for (&actual, original) in surface.vols().iter().zip(VOLS) {
-            let expected = match (changed, target) {
-                (true, MixedTarget::Surface) => original + 0.01,
-                (true, MixedTarget::TypedVol) => original * 1.05,
-                _ => original,
-            };
+        let expected = match (changed, target) {
+            (true, MixedTarget::Surface) => refs.vol,
+            (true, MixedTarget::TypedVol) => refs.relative,
+            _ => VOLS.map(f64::to_bits),
+        };
+        for (&actual, bits) in surface.vols().iter().zip(expected) {
             assert!(actual.is_finite());
-            assert_eq!(actual.to_bits(), expected.to_bits());
+            assert_eq!(actual.to_bits(), bits);
         }
         let spot = ctx
             .get_price("SPX-SPOT")
@@ -272,7 +279,7 @@ fn check_mixed_bump(
         };
         assert_eq!(
             spot.amount_decimal(),
-            Money::from((expected_spot, Currency::USD)).amount_decimal()
+            rust_decimal::Decimal::from(expected_spot)
         );
 
         let series = ctx.get_series("SPX-CLOSE").expect("close series");
@@ -283,14 +290,9 @@ fn check_mixed_bump(
         assert_eq!(observations.len(), 256);
         for (i, (date, actual)) in observations.into_iter().enumerate() {
             assert_eq!(date, base_date() + time::Duration::days(i as i64));
-            let original = 100.0 + 0.1 * i as f64;
-            let expected = if changed && matches!(target, MixedTarget::Series) {
-                original * 1.01
-            } else {
-                original
-            };
+            let column = usize::from(changed && matches!(target, MixedTarget::Series));
             assert!(actual.is_finite());
-            assert_eq!(actual.to_bits(), expected.to_bits());
+            assert_eq!(actual.to_bits(), refs.series[i][column]);
         }
     }
     let original_surface = base.get_surface("EQ-VOL").expect("base surface");
@@ -352,7 +354,7 @@ fn benchmark_bump_in_place(c: &mut Criterion) {
                 let tok = ctx
                     .apply_curve_bump_in_place(&target, spec)
                     .expect("preflight in-place bump");
-                let expected_bumped = (-0.04_f64 * 2.25).exp() * (-0.0001_f64 * 2.25).exp();
+                let expected_bumped = 0.9137255738866903;
                 let actual_bumped = ctx
                     .get_discount(target.as_str())
                     .expect("bumped")
@@ -362,7 +364,7 @@ fn benchmark_bump_in_place(c: &mut Criterion) {
                 ctx.revert_scratch_bump(tok).expect("preflight revert");
                 let restored = ctx.get_discount(target.as_str()).expect("restored");
                 assert_eq!(Arc::as_ptr(&restored), before_ptr);
-                assert!((restored.df(2.25).expect("df") - (-0.04_f64 * 2.25).exp()).abs() <= 2e-13);
+                assert!((restored.df(2.25).expect("df") - 0.9139311852712282).abs() <= 2e-13);
                 drop(restored);
 
                 b.iter(|| {
@@ -396,8 +398,7 @@ fn benchmark_condition(c: &mut Criterion) {
                 let c_curve = cond.get_discount(target.as_str()).expect("cond curve");
                 assert_eq!(c_curve.base_date(), ref_date);
                 assert_eq!(c_curve.source_base_date(), base_date());
-                let expected = orig.df_on_date(future_date).expect("orig future")
-                    / orig.df_on_date(ref_date).expect("orig ref");
+                let expected = 0.9047878392617994;
                 let actual = c_curve.df_on_date(future_date).expect("cond future");
                 assert!((actual - expected).abs() <= 2e-13);
                 drop((orig, c_curve, cond));
@@ -509,6 +510,8 @@ fn benchmark_state_roundtrip(c: &mut Criterion) {
                 .expect("c0")
                 .df(2.5)
                 .expect("df");
+            assert!((orig_df - 0.904_837_418_035_959_5).abs() <= 1e-13);
+            assert!((restored_df - 0.904_837_418_035_959_5).abs() <= 1e-13);
             assert!((restored_df - orig_df).abs() <= 1e-13);
             drop((state, json, restored));
 

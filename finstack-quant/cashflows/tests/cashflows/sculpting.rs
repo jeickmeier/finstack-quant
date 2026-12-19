@@ -80,21 +80,20 @@ fn constant_and_stepped_dscr_reproduce_exact_target_coverage_in_cashflow_builder
     assert!((res.dscr_uplift_factor - 1.0).abs() < 1e-12);
     assert_eq!(res.periods.len(), 4);
 
-    // Target debt services are exactly [100, 120, 140, 100]; PV at 8% = exact sculpted capacity
-    let expected_b0 = 100.0 / 1.08
-        + 120.0 / 1.08_f64.powi(2)
-        + 140.0 / 1.08_f64.powi(3)
-        + 100.0 / 1.08_f64.powi(4);
+    // Independently discounted debt services [100, 120, 140, 100] at 8%
+    // annual effective. USD 1e-6 covers the solver's convergence budget.
+    let expected_b0 = 380.1127500512756;
     assert!(
         (res.sized_principal.amount() - expected_b0).abs() < 1e-6,
         "expected {expected_b0:.6}, got {:.6}",
         res.sized_principal.amount()
     );
 
-    for period in &res.periods {
+    for (period, target) in res.periods.iter().zip([1.30, 1.30, 1.30, 1.40]) {
+        assert_eq!(period.target_dscr, target);
         let actual = period.actual_dscr.expect("positive ds");
         assert!(
-            (actual - period.target_dscr).abs() < 1e-6,
+            (actual - target).abs() < 1e-6,
             "on {}: expected {:.6}x, got {:.6}x",
             period.accrual_end,
             period.target_dscr,
@@ -145,7 +144,7 @@ fn dip_in_cfads_enforces_non_negative_principal_and_dscr_floor() {
 
     let res = sculpt_debt(&req, None).expect("dip sculpted");
     // Analytical optimum: B_1 capped at 2 / 0.10 = 20, B_0 = (20 + 50) / 1.10 = 63.636363...
-    assert!((res.sized_principal.amount() - 70.0 / 1.1).abs() < 1e-6);
+    assert!((res.sized_principal.amount() - 63.63636363636363).abs() < 1e-6);
     assert!(res.periods[1].scheduled_principal.amount().abs() < 1e-9);
     for p in &res.periods {
         assert!(p.scheduled_principal.amount() >= -1e-9);
@@ -204,14 +203,14 @@ fn max_debt_and_llcr_caps_apply_uniform_dscr_uplift_with_balloon_and_grace() {
     // Closing balance after Y4 scheduled principal equals target balloon 50
     assert!((res.periods[3].closing_balance.amount() - 50.0).abs() < 1e-6);
     // Maturity balloon emitted as CFKind::Notional
-    let maturity_notional: f64 = res
+    let mut maturity_notional = res
         .schedule
         .get_flows()
         .iter()
-        .filter(|cf| cf.get_kind() == CFKind::Notional && cf.get_date() == maturity)
-        .map(|cf| cf.get_amount().amount())
-        .sum();
-    assert!((maturity_notional - 50.0).abs() < 1e-6);
+        .filter(|cf| cf.get_kind() == CFKind::Notional && cf.get_date() == maturity);
+    let balloon = maturity_notional.next().expect("maturity balloon");
+    assert!((balloon.get_amount().amount() - 50.0).abs() < 1e-6);
+    assert!(maturity_notional.next().is_none());
     assert!(res.min_dscr >= 1.25 - 1e-6);
 
     // Min LLCR cap test
@@ -238,10 +237,10 @@ fn floating_rate_and_aggregate_by_period_sculpting_exact() {
         .index_tenor(Tenor::semi_annual())
         .knots([
             (0.0, 1.0),
-            (1.0, (-0.04_f64).exp()),
-            (2.0, (-0.09_f64).exp()),
+            (1.0, 0.9607894391523232),
+            (2.0, 0.9139311852712282),
             // The last six-month SOFR deposit matures after the final coupon date.
-            (2.5, (-0.115_f64).exp()),
+            (2.5, 0.8913661439068313),
         ])
         .interp(InterpStyle::LogLinear)
         .extrapolation(ExtrapolationPolicy::Error)
@@ -295,11 +294,17 @@ fn floating_rate_and_aggregate_by_period_sculpting_exact() {
     assert_eq!(res.periods.len(), 4);
     assert!((res.periods[0].cfads.amount() - 65.0).abs() < 1e-6);
     assert!((res.periods[2].cfads.amount() - 80.0).abs() < 1e-6);
-    for p in &res.periods {
-        assert!(
-            p.fees.amount() > 0.0,
-            "periodic fee must be included in debt service"
-        );
+    // Independent deposit strip using the QuantLib SOFR spot calendar,
+    // 30/360 log-linear factors and ACT/360 quotes. Discount semiannual
+    // services at the reset plus 200 bp and the 25 bp annual fee.
+    assert!((res.sized_principal.amount() - 205.22317561152659).abs() < 1e-9);
+    for (p, expected_fee) in res.periods.iter().zip([
+        0.25652896951440823,
+        0.20206896286071657,
+        0.14585913445800303,
+        0.07424901413631223,
+    ]) {
+        assert!((p.fees.amount() - expected_fee).abs() < 1e-10);
         assert!(
             (p.actual_dscr.expect("dscr") - 1.30).abs() < 1e-5,
             "floating sculpted DSCR mismatch on {}: {:?}",
@@ -332,7 +337,11 @@ fn floating_rate_and_aggregate_by_period_sculpting_exact() {
     let seasoned = sculpt_debt(&request, Some(&market)).expect("quarterly resets");
     let first = &seasoned.periods[0];
     // 30/360 accrues one quarter at 10% + 200bp and one at 2% + 200bp.
-    let interest = first.opening_balance.amount() * (0.25 * 0.12 + 0.25 * 0.04);
+    // Reprice the same debt services with two quarterly observations per
+    // period and the first two fixings. USD 1e-10 allows rate rounding.
+    assert_eq!(seasoned.periods.len(), 4);
+    assert!((first.opening_balance.amount() - 203.07233842815182).abs() < 1e-9);
+    let interest = 8.122893537126073;
     assert!((first.interest.amount() - interest).abs() < 1e-10);
     assert!(
         seasoned
@@ -353,12 +362,7 @@ fn floating_rate_and_aggregate_by_period_sculpting_exact() {
     assert_eq!(first.interest, usd(0.0));
     assert_eq!(first.actual_dscr, None);
     assert!((first.capitalized_interest.amount() - 4.0).abs() < 1e-12);
-    assert_eq!(
-        first.closing_balance,
-        first
-            .opening_balance
-            .checked_sum_exact([first.capitalized_interest])
-            .unwrap()
-    );
+    assert_eq!(first.opening_balance, usd(100.0));
+    assert!((first.closing_balance.amount() - 104.0).abs() < 1e-12);
     assert_eq!(deferred.periods.last().unwrap().closing_balance, usd(0.0));
 }

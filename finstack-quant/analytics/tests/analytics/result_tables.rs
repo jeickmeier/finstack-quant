@@ -69,7 +69,7 @@ fn sample_period_stats() -> PeriodStats {
         worst: -0.05,
         consecutive_wins: 3,
         consecutive_losses: 2,
-        win_rate: 7.0 / 11.0,
+        win_rate: 0.6363636363636364, // Seven wins in eleven periods.
         avg_return: 0.01,
         avg_win: 0.03,
         avg_loss: -0.02,
@@ -98,7 +98,7 @@ fn period_stats_table_is_one_row_with_integer_counts() {
     }
     assert_eq!(data(&table, "best"), &f64s(&[0.08]));
     assert_eq!(data(&table, "worst"), &f64s(&[-0.05]));
-    assert_eq!(data(&table, "win_rate"), &f64s(&[7.0 / 11.0]));
+    assert_eq!(data(&table, "win_rate"), &f64s(&[0.6363636363636364]));
     assert_eq!(data(&table, "avg_return"), &f64s(&[0.01]));
     assert_eq!(data(&table, "avg_win"), &f64s(&[0.03]));
     assert_eq!(data(&table, "avg_loss"), &f64s(&[-0.02]));
@@ -144,7 +144,7 @@ fn period_stats_series_table_lists_every_metric_as_float() {
             -0.05,
             3.0,
             2.0,
-            7.0 / 11.0,
+            0.6363636363636364,
             0.01,
             0.03,
             -0.02,

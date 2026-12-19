@@ -13,8 +13,7 @@ use finstack_quant_valuations::instruments::fixed_income::structured_credit::{
 #[pyclass(
     module = "finstack_quant.valuations.instruments",
     name = "CallAssumption",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyCallAssumption {

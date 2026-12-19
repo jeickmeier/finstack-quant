@@ -5,7 +5,6 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::MarketScalar;
 use finstack_quant_core::market_data::surfaces::VolSurface;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
-use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::{CurveId, InstrumentId, PriceId};
@@ -98,7 +97,6 @@ fn capture_cliquet_dates_separate_reset_grid_from_deferred_payment() {
         date(2024, 12, 31),
     ];
     option.expiry = date(2025, 2, 1);
-    option.instrument_pricing_overrides.model_config.mc_paths = Some(16);
     let price = || option.base_value(&market, as_of);
     let ordinary = price().unwrap();
     let request = CaptureRequest {
@@ -147,7 +145,6 @@ fn live_zero_cap_preserves_absolute_uncertainty_on_json_round_trip() {
     let as_of = date(2024, 1, 1);
     let mut option = live_option();
     option.global_cap = 0.0;
-    option.instrument_pricing_overrides.model_config.mc_paths = Some(32);
     let result = cliquet_pricer()
         .price_dyn(&option, &market(as_of), as_of)
         .expect("live cliquet with zero cap and floor");
@@ -266,14 +263,6 @@ fn cliquet_rejects_non_monotone_total_variance_surface() {
     // long-dated vol, so total variance σ²·t is NON-monotone in maturity.
     //   t = 0.5: σ = 0.60 => total var = 0.36 * 0.5 = 0.18
     //   t = 1.0: σ = 0.20 => total var = 0.04 * 1.0 = 0.04  (< 0.18!)
-    let tv_short = 0.60_f64 * 0.60 * 0.5;
-    let tv_long = 0.20_f64 * 0.20 * 1.0;
-    assert!(
-        tv_long < tv_short,
-        "test surface must be non-monotone in total variance: \
-         short={tv_short} long={tv_long}"
-    );
-
     let inverted_surface = VolSurface::builder("SPX-VOL")
         .expiries(&[0.25, 0.5, 1.0, 2.0])
         .secondary_values(&[80.0, 100.0, 120.0, 140.0])
@@ -390,7 +379,7 @@ fn seasoned_cliquet_carries_locked_in_returns() {
     // The locked-in return is worth roughly 4% of notional discounted; it
     // must not have been silently discarded (old behavior: identical PVs).
     assert!(
-        pv_up.amount() - pv_flat.amount() > 0.01 * 100_000.0,
+        pv_up.amount() - pv_flat.amount() > 1_000.0,
         "locked-in return contribution too small: diff={}",
         pv_up.amount() - pv_flat.amount()
     );
@@ -411,12 +400,9 @@ fn fully_observed_cliquet_is_deterministic() {
 
     let pv = option.base_value(&mkt, as_of).expect("deterministic pv");
 
-    let r1 = 0.03_f64.clamp(0.0, 0.05);
-    let r2 = (105.06_f64 / 103.0 - 1.0).clamp(0.0, 0.05);
-    let total = (r1 + r2).clamp(0.0, 0.20);
-    let disc = mkt.get_discount("USD-OIS").expect("curve");
-    let df = disc.df_between_dates(as_of, option.expiry).expect("df");
-    let expected = total * 100_000.0 * df;
+    // USD 5,000 due in 21 days, evaluated offline with Hagan-West
+    // monotone-convex interpolation of the 0.97 and 0.94 annual discounts.
+    let expected = 4991.31391250246;
     assert!(
         (pv.amount() - expected).abs() < 1e-9,
         "fully observed cliquet must be deterministic: pv={} expected={expected}",
@@ -444,31 +430,32 @@ fn live_cliquet_discounts_terminal_payoff_at_expiry_not_last_reset() {
     let mut deferred = live_option();
     deferred.expiry = date(2025, 6, 30); // six-month settlement gap
 
-    let pv_at_reset = pay_at_reset.base_value(&mkt, as_of).expect("pv at reset");
-    let pv_deferred = deferred.base_value(&mkt, as_of).expect("pv deferred");
-    assert!(
-        pv_at_reset.amount() > 0.0,
-        "capped cliquet PV must be positive"
-    );
+    use finstack_quant_models::capture::{CaptureRequest, PathRequest, with_capture};
+    let request = CaptureRequest {
+        paths: Some(PathRequest::sample(3, 17)),
+        tree: None,
+    };
+    let (at_reset, reset_capture) =
+        with_capture(Some(&request), || pay_at_reset.base_value(&mkt, as_of)).unwrap();
+    let (delayed, delayed_capture) =
+        with_capture(Some(&request), || deferred.base_value(&mkt, as_of)).unwrap();
+    assert!(delayed.amount() > 0.0 && delayed.amount() < at_reset.amount());
 
-    let disc = mkt.get_discount("USD-OIS").expect("curve");
-    let df_reset = disc
-        .df_between_dates(as_of, date(2024, 12, 31))
-        .expect("df to last reset");
-    let df_expiry = disc
-        .df_between_dates(as_of, date(2025, 6, 30))
-        .expect("df to expiry");
-    assert!(df_expiry < df_reset, "test needs a genuine settlement gap");
-
-    let expected = pv_at_reset.amount() / df_reset * df_expiry;
-    assert!(
-        (pv_deferred.amount() - expected).abs() < 1e-6 * expected.max(1.0),
-        "deferred-settlement cliquet must discount at expiry: got {}, \
-         expected {} (pv_at_reset={})",
-        pv_deferred.amount(),
-        expected,
-        pv_at_reset.amount()
-    );
+    // Check the actual cashflows with the Hagan-West discounts at ACT/365F
+    // days 365 and 546, independently evaluated from the annual curve quotes.
+    let resets = reset_capture.unwrap().paths.unwrap();
+    let payments = delayed_capture.unwrap().paths.unwrap();
+    assert_eq!(resets.paths.len(), 3);
+    assert_eq!(payments.paths.len(), 3);
+    for (reset, payment) in resets.paths.iter().zip(&payments.paths) {
+        let first = &reset.cashflows[0];
+        let second = &payment.cashflows[0];
+        assert_eq!(first.amount, second.amount);
+        assert_eq!(first.payment_date, Some(pay_at_reset.expiry));
+        assert_eq!(second.payment_date, Some(deferred.expiry));
+        assert!((first.discount_factor.unwrap() - 0.97).abs() < 1e-12);
+        assert!((second.discount_factor.unwrap() - 0.955091395939622).abs() < 1e-12);
+    }
 }
 
 /// W-36: a reset date at the contract start (`t == 0`) is a strike-set

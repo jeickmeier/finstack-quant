@@ -175,8 +175,10 @@ fn term_loan_commitment_fee_step_downs() {
         .next()
         .expect("fee after step-down");
 
-    let ratio = after / before;
-    assert!(ratio > 0.4 && ratio < 0.6, "fee ratio: {}", ratio);
+    // ACT/360 commitment fee at 100bp. First quarter on USD 10M (90
+    // days), third quarter on USD 5M (92 days).
+    assert!((before - 25_000.0).abs() < 1e-8);
+    assert!((after - 12_777.777_777_777_777).abs() < 1e-8);
 
     let fee_at_step_down = fees
         .iter()
@@ -184,7 +186,7 @@ fn term_loan_commitment_fee_step_downs() {
         .expect("fee for interval ending on step-down date")
         .get_amount()
         .amount();
-    let expected = 10_000_000.0 * 0.01 * (91.0 / 360.0);
+    let expected = 25_277.777_777_777_777;
     assert!(
         (fee_at_step_down - expected).abs() < 1e-8,
         "pre-step-down interval must use the old commitment: actual={fee_at_step_down}, expected={expected}"

@@ -54,11 +54,18 @@ fn scaling_mapping_table(c: &mut Criterion) {
             curve_type: CurveType::Discount,
         };
         group.throughput(Throughput::Elements(n as u64));
+        assert_eq!(
+            matcher.match_factor(&last_dep, &attrs).unwrap().unwrap()[0]
+                .factor_id
+                .as_str(),
+            format!("Factor-{}", n - 1)
+        );
+        assert!(matcher.match_factor(&miss_dep, &attrs).unwrap().is_none());
         group.bench_with_input(BenchmarkId::new("hit_last", n), &n, |b, _| {
-            b.iter(|| black_box(matcher.match_factor(&last_dep, &attrs)))
+            b.iter(|| black_box(matcher.match_factor(&last_dep, &attrs).expect("matching")))
         });
         group.bench_with_input(BenchmarkId::new("miss", n), &n, |b, _| {
-            b.iter(|| black_box(matcher.match_factor(&miss_dep, &attrs)))
+            b.iter(|| black_box(matcher.match_factor(&miss_dep, &attrs).expect("matching")))
         });
     }
     group.finish();
@@ -71,6 +78,9 @@ fn scaling_credit_matcher(c: &mut Criterion) {
         let matcher = MatchingConfig::CreditHierarchical(config.clone()).build_matcher();
         let dep = credit_dependency(&format!("ISSUER-{:04}-HAZARD", n - 1));
         let attrs = known_issuer_attrs(n - 1);
+        let row = matcher.match_factor(&dep, &attrs).unwrap().unwrap();
+        assert_eq!(row[0].factor_id.as_str(), "credit::generic");
+        assert_eq!(row[0].beta, 0.9);
         group.throughput(Throughput::Elements(n as u64));
         group.bench_with_input(BenchmarkId::new("known_last", n), &n, |b, _| {
             b.iter(|| black_box(matcher.match_factor(&dep, &attrs).unwrap()))
@@ -88,6 +98,7 @@ fn scaling_calibration(c: &mut Criterion) {
 
     for n in [25_usize, 50, 100] {
         let book = CreditBook::new(n, 36, 3).with_strategy(CovarianceStrategy::Diagonal);
+        book.check_calibration(1.);
         group.throughput(Throughput::Elements(n as u64));
         group.bench_with_input(BenchmarkId::new("diagonal_globally_off", n), &n, |b, _| {
             b.iter_batched(
@@ -106,6 +117,7 @@ fn scaling_calibration(c: &mut Criterion) {
 
     for n in [25_usize, 50] {
         let book = CreditBook::new(n, 36, 3);
+        book.check_calibration(1.);
         group.throughput(Throughput::Elements(n as u64));
         group.bench_with_input(
             BenchmarkId::new("full_sample_globally_off", n),
@@ -128,6 +140,7 @@ fn scaling_calibration(c: &mut Criterion) {
 
     for n in [25_usize, 50] {
         let book = CreditBook::new(n, 36, 3).with_issuer_beta();
+        book.check_calibration(0.4115509978124241);
         group.throughput(Throughput::Elements(n as u64));
         group.bench_with_input(
             BenchmarkId::new("full_sample_issuer_beta", n),
@@ -161,6 +174,9 @@ fn scaling_decompose_levels(c: &mut Criterion) {
         let spreads = book.inputs.as_of_spreads.clone();
         let generic = *book.inputs.generic_factor.values.last().unwrap();
         let as_of = book.inputs.as_of;
+        let levels = decompose_levels(&model, &spreads, generic, as_of, None).unwrap();
+        assert!((levels.generic - 102.892198821941).abs() < 1e-10);
+        assert_eq!(levels.adder.len(), n);
         group.throughput(Throughput::Elements(n as u64));
         group.bench_with_input(BenchmarkId::from_parameter(n), &n, |b, _| {
             b.iter(|| black_box(decompose_levels(&model, &spreads, generic, as_of, None).unwrap()))
@@ -181,6 +197,7 @@ fn scaling_sensitivity_matrix(c: &mut Criterion) {
             |b, &(n_pos, n_fac)| b.iter(|| black_box(zero_sensitivity_matrix(n_pos, n_fac))),
         );
         let matrix = zero_sensitivity_matrix(n_pos, n_fac);
+        assert_eq!(matrix.factor_deltas(0).unwrap(), vec![0.0; n_pos]);
         group.bench_with_input(
             BenchmarkId::new("factor_deltas", format!("{n_pos}x{n_fac}")),
             &(n_pos, n_fac),
@@ -202,6 +219,8 @@ fn scaling_covariance_batch_lookups(c: &mut Criterion) {
     for n in [20_usize, 50, 100] {
         let ids = factor_ids(n);
         let matrix = FactorCovarianceMatrix::new(ids.clone(), psd_matrix(n)).unwrap();
+        assert!((matrix.covariance_at(0, 1) - 0.15).abs() < 1e-12);
+        assert!((matrix.correlation(&ids[0], &ids[1]) - 0.15).abs() < 1e-12);
         let pairs = n * (n - 1) / 2;
         group.throughput(Throughput::Elements(pairs as u64));
         group.bench_with_input(BenchmarkId::new("all_correlations", n), &n, |b, _| {

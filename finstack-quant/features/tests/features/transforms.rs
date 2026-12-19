@@ -3,8 +3,7 @@
 use finstack_quant_core::table::TableColumnData;
 use finstack_quant_features::{
     CrossSectionalOp, PairwiseOp, PanelOperation, PanelTransformSpec, TimeSeriesOp, neutralize,
-    neutralize_and_zscore, rank_to_weights, risk_scaled_weights, rolling_regression_residual,
-    transform_cross_sectional, transform_cross_sectional_grouped, transform_panel,
+    risk_scaled_weights, rolling_regression_residual, transform_cross_sectional, transform_panel,
     transform_panel_json, transform_timeseries, transform_timeseries_pairwise,
 };
 use serde_json::json;
@@ -154,26 +153,24 @@ fn transform_timeseries_supports_mvp_rolling_and_ewma_ops() {
     .expect("ewma zscore");
     assert_close_options(
         &ewma_zscore,
-        &[Some(0.0), Some(1.0), Some(1.5 / 2.75_f64.sqrt())],
+        &[None, Some(1.0), Some(1.5 / 2.75_f64.sqrt())],
     );
 
     for idx in 0..returns.len() {
-        match (
+        if let (Some(value), Some(mean), Some(vol), Some(zscore)) = (
             returns[idx],
             short_mean[idx],
             ewma_vol[idx],
             ewma_zscore[idx],
         ) {
-            (Some(value), Some(mean), Some(vol), Some(zscore)) => {
+            if vol == 0.0 {
+                assert_eq!(zscore, 0.0, "zero-variance zscore at idx {idx}");
+            } else {
                 assert!(
                     ((value - mean) / vol - zscore).abs() < 1e-12,
                     "ewma identity failed at idx {idx}"
                 );
             }
-            (Some(_), Some(_), None, Some(zscore)) => {
-                assert_eq!(zscore, 0.0, "zero-variance zscore at idx {idx}");
-            }
-            _ => {}
         }
     }
 
@@ -360,15 +357,16 @@ fn transform_cross_sectional_matches_zscore_rank_and_winsorize() {
         "2026-01-02".to_string(),
     ];
 
-    let rank =
-        transform_cross_sectional(&values, &time_key, CrossSectionalOp::Rank, None).expect("rank");
+    let rank = transform_cross_sectional(&values, &time_key, CrossSectionalOp::Rank, None, None)
+        .expect("rank");
     assert_eq!(rank[0], Some(0.0));
     assert_eq!(rank[1], Some(0.5));
     assert_eq!(rank[2], Some(1.0));
     assert_eq!(rank[3], Some(0.0));
 
-    let zscore = transform_cross_sectional(&values, &time_key, CrossSectionalOp::Zscore, None)
-        .expect("zscore");
+    let zscore =
+        transform_cross_sectional(&values, &time_key, CrossSectionalOp::Zscore, None, None)
+            .expect("zscore");
     assert_eq!(zscore[3], Some(0.0));
 
     let winsorized = transform_cross_sectional(
@@ -376,6 +374,7 @@ fn transform_cross_sectional_matches_zscore_rank_and_winsorize() {
         &time_key,
         CrossSectionalOp::Winsorize,
         Some(&json!({"lower": 0.0, "upper": 0.5})),
+        None,
     )
     .expect("winsorize");
     assert_eq!(winsorized[2], Some(2.0));
@@ -400,9 +399,14 @@ fn transform_cross_sectional_supports_mvp_signal_cleaning_ops() {
         "2026-01-01".to_string(),
     ];
 
-    let percentile_rank =
-        transform_cross_sectional(&values, &time_key, CrossSectionalOp::PercentileRank, None)
-            .expect("percentile rank");
+    let percentile_rank = transform_cross_sectional(
+        &values,
+        &time_key,
+        CrossSectionalOp::PercentileRank,
+        None,
+        None,
+    )
+    .expect("percentile rank");
     assert_close_options(
         &percentile_rank,
         &[Some(0.2), Some(0.5), Some(0.5), Some(0.8), None, None],
@@ -413,6 +417,7 @@ fn transform_cross_sectional_supports_mvp_signal_cleaning_ops() {
         &time_key,
         CrossSectionalOp::QuantileBucket,
         Some(&json!({"buckets": 4})),
+        None,
     )
     .expect("quantile bucket");
     assert_eq!(
@@ -420,9 +425,14 @@ fn transform_cross_sectional_supports_mvp_signal_cleaning_ops() {
         vec![Some(0.0), Some(1.0), Some(1.0), Some(3.0), None, None]
     );
 
-    let robust_zscore =
-        transform_cross_sectional(&values, &time_key, CrossSectionalOp::RobustZscore, None)
-            .expect("robust zscore");
+    let robust_zscore = transform_cross_sectional(
+        &values,
+        &time_key,
+        CrossSectionalOp::RobustZscore,
+        None,
+        None,
+    )
+    .expect("robust zscore");
     assert_close_options(
         &robust_zscore,
         &[
@@ -435,9 +445,14 @@ fn transform_cross_sectional_supports_mvp_signal_cleaning_ops() {
         ],
     );
 
-    let minmax_scale =
-        transform_cross_sectional(&values, &time_key, CrossSectionalOp::MinmaxScale, None)
-            .expect("minmax");
+    let minmax_scale = transform_cross_sectional(
+        &values,
+        &time_key,
+        CrossSectionalOp::MinmaxScale,
+        None,
+        None,
+    )
+    .expect("minmax");
     assert_close_options(
         &minmax_scale,
         &[
@@ -455,6 +470,7 @@ fn transform_cross_sectional_supports_mvp_signal_cleaning_ops() {
         &time_key,
         CrossSectionalOp::Clip,
         Some(&json!({"lower": 1.5, "upper": 3.0})),
+        None,
     )
     .expect("clip");
     assert_eq!(
@@ -467,6 +483,7 @@ fn transform_cross_sectional_supports_mvp_signal_cleaning_ops() {
         &time_key,
         CrossSectionalOp::ClipBySigma,
         Some(&json!({"sigma": 0.5})),
+        None,
     )
     .expect("clip by sigma");
     assert_close_options(
@@ -486,6 +503,7 @@ fn transform_cross_sectional_supports_mvp_signal_cleaning_ops() {
         &time_key,
         CrossSectionalOp::Winsorize,
         Some(&json!({"lower": 0.25, "upper": 0.75})),
+        None,
     )
     .expect("winsorize");
     assert_eq!(
@@ -529,6 +547,7 @@ fn transform_cross_sectional_supports_normal_score_transform() {
         &time_key,
         CrossSectionalOp::NormalScoreTransform,
         None,
+        None,
     )
     .expect("normal scores");
     assert_close_options(
@@ -553,9 +572,14 @@ fn transform_cross_sectional_supports_weight_and_missing_ops() {
         "2026-01-01".to_string(),
     ];
 
-    let long_short =
-        transform_cross_sectional(&values, &time_key, CrossSectionalOp::LongShortWeights, None)
-            .expect("long short weights");
+    let long_short = transform_cross_sectional(
+        &values,
+        &time_key,
+        CrossSectionalOp::LongShortWeights,
+        None,
+        None,
+    )
+    .expect("long short weights");
     assert_close_options(
         &long_short,
         &[
@@ -572,6 +596,7 @@ fn transform_cross_sectional_supports_weight_and_missing_ops() {
         &time_key,
         CrossSectionalOp::CapWeights,
         Some(&json!({"max_abs": 0.5})),
+        None,
     )
     .expect("cap weights");
     // A 50% final cap leaves these already-neutral weights unchanged.
@@ -582,6 +607,7 @@ fn transform_cross_sectional_supports_weight_and_missing_ops() {
         &time_key,
         CrossSectionalOp::FillMissing,
         Some(&json!({"value": 42.0})),
+        None,
     )
     .expect("fill missing");
     assert_eq!(
@@ -589,15 +615,17 @@ fn transform_cross_sectional_supports_weight_and_missing_ops() {
         vec![Some(-1.0), Some(0.0), Some(3.0), Some(42.0), Some(42.0)]
     );
 
-    let is_finite = transform_cross_sectional(&values, &time_key, CrossSectionalOp::IsFinite, None)
-        .expect("is finite");
+    let is_finite =
+        transform_cross_sectional(&values, &time_key, CrossSectionalOp::IsFinite, None, None)
+            .expect("is finite");
     assert_eq!(
         is_finite,
         vec![Some(1.0), Some(1.0), Some(1.0), Some(0.0), Some(0.0)]
     );
 
-    let nan_mask = transform_cross_sectional(&values, &time_key, CrossSectionalOp::NanMask, None)
-        .expect("nan mask");
+    let nan_mask =
+        transform_cross_sectional(&values, &time_key, CrossSectionalOp::NanMask, None, None)
+            .expect("nan mask");
     assert_eq!(
         nan_mask,
         vec![Some(0.0), Some(0.0), Some(0.0), Some(1.0), Some(1.0)]
@@ -619,12 +647,12 @@ fn finance_specific_transforms_handle_grouping_neutralization_and_weights() {
         "fin".to_string(),
         "fin".to_string(),
     ];
-    let grouped = transform_cross_sectional_grouped(
+    let grouped = transform_cross_sectional(
         &values,
         &time_key,
-        &groups,
         CrossSectionalOp::Zscore,
         None,
+        Some(&groups),
     )
     .expect("grouped zscore");
     assert_close_options(&grouped, &[Some(-1.0), Some(1.0), Some(-1.0), Some(1.0)]);
@@ -666,12 +694,12 @@ fn grouped_cross_sectional_transform_does_not_collide_composite_keys() {
     let time_key = vec!["a\u{1f}b".to_string(), "a".to_string()];
     let groups = vec!["c".to_string(), "b\u{1f}c".to_string()];
 
-    let grouped = transform_cross_sectional_grouped(
+    let grouped = transform_cross_sectional(
         &values,
         &time_key,
-        &groups,
         CrossSectionalOp::Zscore,
         None,
+        Some(&groups),
     )
     .expect("grouped zscore");
     assert_eq!(grouped, vec![Some(0.0), Some(0.0)]);
@@ -734,24 +762,69 @@ fn pipeline_helpers_compose_cleaning_normalization_and_neutralization() {
         &time_key,
         CrossSectionalOp::Winsorize,
         Some(&json!({"lower": 0.0, "upper": 0.5})),
+        None,
     )
     .expect("clean signal");
     assert_eq!(cleaned, vec![Some(1.0), Some(2.0), Some(2.0)]);
 
-    let normalized = transform_cross_sectional(&values, &time_key, CrossSectionalOp::Rank, None)
-        .expect("normalize signal");
+    let normalized =
+        transform_cross_sectional(&values, &time_key, CrossSectionalOp::Rank, None, None)
+            .expect("normalize signal");
     assert_eq!(normalized, vec![Some(0.0), Some(0.5), Some(1.0)]);
 
-    let weights = rank_to_weights(&values, &time_key).expect("rank to weights");
-    assert_close_options(&weights, &[Some(-0.5), Some(0.0), Some(0.5)]);
+    let weights_panel = transform_panel(&PanelTransformSpec {
+        values,
+        entity: None,
+        order: None,
+        time_key: Some(time_key.clone()),
+        operations: vec![
+            PanelOperation::CrossSectional {
+                name: "rank".to_string(),
+                op: CrossSectionalOp::Rank,
+                params: None,
+                input: None,
+            },
+            PanelOperation::CrossSectional {
+                name: "weights".to_string(),
+                op: CrossSectionalOp::LongShortWeights,
+                params: None,
+                input: Some("rank".to_string()),
+            },
+        ],
+    })
+    .expect("rank to weights panel");
+    let weights = weights_panel.get_column("weights").expect("weights column");
+    assert_close_options(weights, &[Some(-0.5), Some(0.0), Some(0.5)]);
 
-    let flat_weights =
-        rank_to_weights(&[Some(1.0), Some(1.0), Some(1.0)], &time_key).expect("flat rank weights");
-    assert_eq!(flat_weights, vec![Some(0.0), Some(0.0), Some(0.0)]);
+    let flat_panel = transform_panel(&PanelTransformSpec {
+        values: vec![Some(1.0), Some(1.0), Some(1.0)],
+        entity: None,
+        order: None,
+        time_key: Some(time_key),
+        operations: vec![
+            PanelOperation::CrossSectional {
+                name: "rank".to_string(),
+                op: CrossSectionalOp::Rank,
+                params: None,
+                input: None,
+            },
+            PanelOperation::CrossSectional {
+                name: "weights".to_string(),
+                op: CrossSectionalOp::LongShortWeights,
+                params: None,
+                input: Some("rank".to_string()),
+            },
+        ],
+    })
+    .expect("flat rank weights panel");
+    assert_eq!(
+        flat_panel.get_column("weights").expect("weights column"),
+        &[Some(0.0), Some(0.0), Some(0.0)]
+    );
 
     let signal = vec![Some(1.0), Some(2.0), Some(2.0), Some(4.0)];
     let beta = vec![Some(0.0), Some(1.0), Some(0.0), Some(1.0)];
-    let neutralized = neutralize_and_zscore(
+    let neutralized = neutralize(
         &signal,
         &[
             "2026-01-01".to_string(),
@@ -760,6 +833,7 @@ fn pipeline_helpers_compose_cleaning_normalization_and_neutralization() {
             "2026-01-01".to_string(),
         ],
         &[beta],
+        Some(&json!({"output": "zscore"})),
     )
     .expect("neutralize and zscore");
     assert_close_options(

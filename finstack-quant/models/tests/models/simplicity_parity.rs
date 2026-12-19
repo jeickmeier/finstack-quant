@@ -59,8 +59,9 @@ fn validation_market_standard_builds_monotonic_curve() {
         .build()
         .expect("market-standard validation build");
 
-    assert!(curve.df(0.25).expect("df") < 1.0);
-    assert!(curve.df(4.5).expect("df") < curve.df(0.25).expect("df"));
+    // Independent log-linear discount factors at the two interior dates.
+    assert!((curve.df(0.25).unwrap() - 0.9872585449014338).abs() < 1e-14);
+    assert!((curve.df(4.5).unwrap() - 0.8173709326722783).abs() < 1e-14);
 }
 
 #[test]
@@ -77,8 +78,9 @@ fn validation_negative_rate_friendly_builds_increasing_discount_factors() {
         .build()
         .expect("negative-rate validation build");
 
-    assert!(curve.df(0.5).expect("df") > 1.0);
-    assert!(curve.df(4.5).expect("df") < curve.df(1.0).expect("df"));
+    // Independent log-linear discount factors at the two interior dates.
+    assert!((curve.df(0.5).unwrap() - 1.000999500499376).abs() < 1e-14);
+    assert!((curve.df(4.5).unwrap() - 0.99149210519613).abs() < 1e-14);
 }
 
 #[test]
@@ -95,8 +97,9 @@ fn validation_raw_allows_non_monotonic_without_forward_floor() {
         .build()
         .expect("raw validation build");
 
-    assert!(curve.df(0.5).expect("df") > 1.0);
-    assert!(curve.df(4.5).expect("df") < curve.df(1.0).expect("df"));
+    // Independent log-linear discount factors at the two interior dates.
+    assert!((curve.df(0.5).unwrap() - 1.000499875062461).abs() < 1e-14);
+    assert!((curve.df(4.5).unwrap() - 0.9826007152214321).abs() < 1e-14);
 }
 
 // VolSurface construction parity
@@ -104,8 +107,10 @@ fn validation_raw_allows_non_monotonic_without_forward_floor() {
 fn sample_grid() -> (Vec<f64>, Vec<f64>, Vec<f64>) {
     let expiries = vec![0.25, 0.5, 1.0, 2.0];
     let strikes = vec![80.0, 90.0, 100.0, 110.0, 120.0];
-    let n = expiries.len() * strikes.len();
-    let vols: Vec<f64> = (0..n).map(|i| 0.18 + 0.001 * i as f64).collect();
+    let vols = vec![
+        0.180, 0.181, 0.182, 0.183, 0.184, 0.185, 0.186, 0.187, 0.188, 0.189, 0.190, 0.191, 0.192,
+        0.193, 0.194, 0.195, 0.196, 0.197, 0.198, 0.199,
+    ];
     (expiries, strikes, vols)
 }
 
@@ -159,6 +164,8 @@ fn vol_surface_builder_matches_grid_constructor() {
     )
     .expect("direct surface");
 
+    assert_eq!(built.vols(), vols);
+    assert_eq!(direct.vols(), vols);
     assert_eq!(built.expiries(), direct.expiries());
     assert_eq!(built.secondary_values(), direct.secondary_values());
     assert_eq!(built.secondary_axis(), direct.secondary_axis());
@@ -199,13 +206,11 @@ fn from_grid_preserves_axis_and_interpolation_mode() {
         surface.interpolation_mode(),
         VolInterpolationMode::TotalVariance
     );
-    for &e in &exp {
-        for &k in &strikes {
-            assert!(
-                finstack_quant_models::volatility::get_surface_vol(&surface, e, k)
-                    .unwrap()
-                    .is_finite()
-            );
+    for (&e, row) in exp.iter().zip(vols.as_chunks::<5>().0) {
+        for (&k, &expected) in strikes.iter().zip(row) {
+            let actual =
+                finstack_quant_models::volatility::get_surface_vol(&surface, e, k).unwrap();
+            assert!((actual - expected).abs() < 1e-15);
         }
     }
 }
@@ -230,16 +235,19 @@ fn value_checked_matches_value_clamped_on_interior() {
     .unwrap();
     // Strictly interior samples (not on grid edges) exercise the
     // shared bilinear kernel used by both evaluators.
+    // Independent bilinear samples on the supplied decimal quote grid.
     let test_pts = [
-        (0.35_f64, 85.0_f64),
-        (0.75, 95.0),
-        (1.5, 100.5),
-        (1.75, 115.0),
+        (0.35, 85.0, 0.1825),
+        (0.75, 95.0, 0.189),
+        (1.5, 100.5, 0.19455),
+        (1.75, 115.0, 0.19725),
     ];
-    for (e, k) in test_pts {
+    for (e, k, expected) in test_pts {
         let a = finstack_quant_models::volatility::get_surface_vol(&surface, e, k).unwrap();
         let b = finstack_quant_models::volatility::get_surface_vol_clamped(&surface, e, k)
             .expect("valid volatility lookup");
+        assert!((a - expected).abs() < 1e-15);
+        assert!((b - expected).abs() < 1e-15);
         assert!(
             (a - b).abs() < 1e-15,
             "interior bilinear mismatch at (e={e}, k={k}): checked={a}, clamped={b}",

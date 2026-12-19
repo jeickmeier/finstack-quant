@@ -145,8 +145,16 @@ fn test_notional_scales_pv_linearly() {
     let pv_1m = dep_1m.value(&ctx, base).unwrap();
     let pv_2m = dep_2m.value(&ctx, base).unwrap();
 
-    // Validate - PV should scale linearly with notional
-    assert!((pv_2m.amount() / pv_1m.amount() - 2.0).abs() < 0.01);
+    // Position PV includes the July 1 maturity payment. ACT/360
+    // interest and Hagan-West discount of 0.9900702447286517.
+    assert!(
+        (pv_1m.amount() - 1_005_003.804_253_308_9).abs() < 1e-6,
+        "{pv_1m:?}"
+    );
+    assert!(
+        (pv_2m.amount() - 2_010_007.608_506_617_7).abs() < 1e-6,
+        "{pv_2m:?}"
+    );
 }
 
 #[test]

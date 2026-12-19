@@ -229,7 +229,6 @@ mod tests {
         let t = 0.0;
         let dt = 0.001; // Very small step
         let x0 = 100.0;
-        let expected_drift = (0.05 - 0.02) * x0 * dt; // μ S dt
 
         // Zero shock should give pure drift
         let mut x = vec![x0];
@@ -239,6 +238,7 @@ mod tests {
         disc.step(&process, t, dt, &mut x, &z, &mut work)
             .expect("valid simulation step");
 
-        assert!((x[0] - (x0 + expected_drift)).abs() < 0.01);
+        // Pure 3% annual drift over one thousandth of a year.
+        assert!((x[0] - 100.003).abs() < 1e-12);
     }
 }

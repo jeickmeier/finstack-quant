@@ -37,6 +37,7 @@ use finstack_quant_core::math::stats::mean_var;
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use finstack_quant_models::monte_carlo::rng::philox::PhiloxRng;
 use finstack_quant_models::monte_carlo::traits::RandomStream;
+use finstack_quant_models::rates::hull_white::{hw_b, ou_transition_std_dev};
 use finstack_quant_valuations_core::instruments::Instrument;
 use serde::{Deserialize, Serialize};
 
@@ -440,18 +441,14 @@ fn simulate_ou_deviation(
     rng: &mut PhiloxRng,
 ) -> Result<Vec<f64>> {
     let dt = 1.0 / 12.0;
-    let exp_k = (-kappa * dt).exp();
-    let vol = if kappa > 0.0 {
-        sigma * ((1.0 - (-2.0 * kappa * dt).exp()) / (2.0 * kappa)).sqrt()
-    } else {
-        sigma * dt.sqrt()
-    };
+    let one_minus_exp_k = -(-kappa * dt).exp_m1();
+    let vol = ou_transition_std_dev(kappa, sigma, dt);
     let mut deviation = Vec::with_capacity(num_months + 1);
     let mut x = 0.0;
     deviation.push(x);
     for _ in 0..num_months {
         let z = rng.next_std_normal()?;
-        x = x * exp_k + vol * z;
+        x = (x - one_minus_exp_k * x) + vol * z;
         deviation.push(x);
     }
     Ok(deviation)
@@ -484,12 +481,8 @@ fn hull_white_alpha(kappa: f64, sigma: f64, t: f64) -> f64 {
     if sigma == 0.0 || t <= 0.0 {
         return 0.0;
     }
-    if kappa.abs() < 1e-8 {
-        // lim_{k->0} (1-e^{-kt})^2 / (2k^2) = t^2/2
-        return sigma * sigma * t * t / 2.0;
-    }
-    let decay = 1.0 - (-kappa * t).exp();
-    sigma * sigma * decay * decay / (2.0 * kappa * kappa)
+    let b = hw_b(kappa, 0.0, t);
+    0.5 * sigma * sigma * b * b
 }
 
 /// Stochastic (OU) contribution to the discount factor at `month`:
@@ -524,11 +517,7 @@ fn ou_discount_factor(deviation: &[f64], month: usize) -> f64 {
 fn ou_integral_convexity_adjustments(kappa: f64, sigma: f64, num_months: usize) -> Vec<f64> {
     let dt = 1.0 / 12.0;
     let a = (-kappa * dt).exp();
-    let b = if kappa > 0.0 {
-        sigma * ((1.0 - (-2.0 * kappa * dt).exp()) / (2.0 * kappa)).sqrt()
-    } else {
-        sigma * dt.sqrt()
-    };
+    let b = ou_transition_std_dev(kappa, sigma, dt);
 
     let mut adj = Vec::with_capacity(num_months + 1);
     let (mut var_x, mut cov_wx, mut var_w) = (0.0_f64, 0.0_f64, 0.0_f64);
@@ -571,7 +560,8 @@ mod tests {
         let forwards = monthly_forwards(&curve, 12).expect("monthly forwards");
         // Zero vol: the path is the forward curve plus a zero drift.
         let path = absolute_rate_path(&forwards, &[0.0; 12], 0.05, 0.0);
-        let base_rate = monthly_forwards(&curve, 1).expect("base forward")[0];
+        // First segment is log-linear with a one-year discount factor of 0.97.
+        let base_rate = 0.030_459_207_484_708_574;
 
         assert!(
             (path[0] - base_rate).abs() < 1e-12,
@@ -591,29 +581,15 @@ mod tests {
         const KAPPA: f64 = 0.05;
         const SIGMA: f64 = 0.01;
 
-        // Closed form at 10 years.
-        let t = 10.0_f64;
-        let decay = 1.0 - (-KAPPA * t).exp();
-        let expected = SIGMA * SIGMA * decay * decay / (2.0 * KAPPA * KAPPA);
-        assert!(
-            (hull_white_alpha(KAPPA, SIGMA, t) - expected).abs() < 1e-15,
-            "alpha(10y) must match the closed form"
-        );
-        assert!(
-            (expected - 0.0031).abs() < 0.0005,
-            "alpha(10y) at the shipped defaults should be ~31 bp, got {expected}"
-        );
-
-        // It must actually reach the path.
+        // Offline Hull–White closed form at 10y, decimal rates. The path
+        // must add the drift to the 3% forward even for a zero OU draw.
+        let alpha = hull_white_alpha(KAPPA, SIGMA, 10.0);
+        assert!((alpha - 0.003_096_362_434_923_509_6).abs() < 1e-15);
         let forwards = vec![0.03_f64; 121];
         let with_drift = absolute_rate_path(&forwards, &[0.0; 121], KAPPA, SIGMA);
         let without_drift = absolute_rate_path(&forwards, &[0.0; 121], KAPPA, 0.0);
-        assert!(
-            with_drift[120] > without_drift[120] + 0.002,
-            "the 10y point of the rate path must carry the drift: {} vs {}",
-            with_drift[120],
-            without_drift[120]
-        );
+        assert!((with_drift[120] - 0.033_096_362_434_923_51).abs() < 1e-15);
+        assert!((without_drift[120] - 0.03).abs() < 1e-15);
 
         // Zero volatility means no drift, at any horizon.
         assert!(
@@ -623,14 +599,40 @@ mod tests {
         // And kappa -> 0 must stay finite (the Ho-Lee limit sigma^2 t^2 / 2).
         let ho_lee = hull_white_alpha(0.0, SIGMA, 10.0);
         assert!(
-            (ho_lee - SIGMA * SIGMA * 100.0 / 2.0).abs() < 1e-12,
+            (ho_lee - 0.005).abs() < 1e-12,
             "the kappa -> 0 limit must be sigma^2 t^2 / 2, got {ho_lee}"
         );
     }
 
+    /// Independent monthly Gaussian MGF values. Discounting the integrated
+    /// OU innovations requires the reciprocal of their exponential moment,
+    /// evaluated offline from the geometric loadings on each innovation.
+    #[test]
+    fn convexity_adjustment_matches_gaussian_martingale_correction() {
+        let adj = ou_integral_convexity_adjustments(0.05, 0.01, 120);
+        for (month, expected) in [
+            (12, 0.999_985_872_532_496_5),
+            (60, 0.998_307_511_769_400_1),
+            (120, 0.988_546_182_864_284_5),
+        ] {
+            assert!((adj[month] - expected).abs() < 1e-14, "month {month}");
+        }
+        // A constant 2% deviation for ten years discounts by exp(-0.20).
+        let discount = ou_discount_factor(&[0.02; 120], 120);
+        assert!((discount - 0.818_730_753_077_981_8).abs() < 1e-14);
+    }
+
     /// With the convexity correction, the Monte-Carlo mean of the stochastic
-    /// discount factor `exp(-∫x)·adj` must equal 1 (so `E[stochastic DF] = curve
-    /// DF`, no-arbitrage) across horizons. Deterministic seed → stable.
+    /// discount factor times its adjustment is 1, so the average stochastic
+    /// discount factor reproduces the curve discount factor. Seed 12,345,
+    /// 20,000 paths, kappa 5%, sigma 1%.
+    ///
+    /// The adjusted factor is lognormal with mean 1 and log-variance
+    /// `-2 ln(adj)`, so one path has standard deviation
+    /// `sqrt(1 / adj^2 - 1)`: 0.005316, 0.05824 and 0.1527 at months 12, 60
+    /// and 120 for the adjustments pinned above. Dividing by sqrt(20,000)
+    /// gives standard errors of 3.76e-5, 4.12e-4 and 1.080e-3. Each bound is
+    /// four standard errors.
     #[test]
     fn convexity_adjustment_makes_discount_factor_a_martingale() {
         let kappa = 0.05;
@@ -639,7 +641,7 @@ mod tests {
         let adj = ou_integral_convexity_adjustments(kappa, sigma, num_months);
         let rng = PhiloxRng::new(12_345);
         let n_paths = 20_000;
-        for &month in &[12usize, 60, 120] {
+        for (month, four_standard_errors) in [(12usize, 1.51e-4), (60, 1.65e-3), (120, 4.32e-3)] {
             let mut sum = 0.0;
             for p in 0..n_paths {
                 let mut sub = rng.substream(p as u64);
@@ -649,7 +651,7 @@ mod tests {
             }
             let mean = sum / f64::from(n_paths);
             assert!(
-                (mean - 1.0).abs() < 1e-2,
+                (mean - 1.0).abs() < four_standard_errors,
                 "month {month}: mean stochastic DF {mean} is not a martingale (expected ~1)"
             );
         }

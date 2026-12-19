@@ -11,7 +11,7 @@
 //! of Bankruptcy." *Journal of Accounting Research*, 18(1), 109-131. `docs/REFERENCES.md#ohlson-1980`
 
 use super::types::{ScoringResult, ScoringZone};
-use finstack_quant_core::{Error, Result};
+use finstack_quant_core::{Error, Result, math::special_functions::logistic};
 
 fn check_binary_indicator(field: &'static str, value: f64) -> Result<()> {
     if matches!(
@@ -188,7 +188,7 @@ pub fn ohlson_o_score(input: &OhlsonOScoreInput) -> Result<ScoringResult> {
         - 0.521 * input.net_income_change;
 
     // Logistic transform: PD = 1 / (1 + exp(-O))
-    let implied_pd = logistic(o);
+    let implied_pd = logistic(o)?;
 
     // Zone classification based on implied PD (consistent with zmijewski.rs).
     // Distress boundary: Ohlson's published optimal cutoff P* = 0.038
@@ -207,17 +207,4 @@ pub fn ohlson_o_score(input: &OhlsonOScoreInput) -> Result<ScoringResult> {
         implied_pd: Some(implied_pd),
         model: "Ohlson O-Score (1980)".to_string(),
     })
-}
-
-/// Standard logistic function: 1 / (1 + exp(-x)).
-///
-/// Numerically stable for large |x|.
-fn logistic(x: f64) -> f64 {
-    if x >= 0.0 {
-        let e = (-x).exp();
-        1.0 / (1.0 + e)
-    } else {
-        let e = x.exp();
-        e / (1.0 + e)
-    }
 }

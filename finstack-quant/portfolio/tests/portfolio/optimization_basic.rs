@@ -1,110 +1,21 @@
 //! Basic integration tests for portfolio optimization.
 
 use crate::common::{base_date, market_with_usd};
+use crate::test_optimization_fixes::{note_market, share};
 use finstack_quant_core::config::FinstackConfig;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::Date;
-use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
-use finstack_quant_core::types::Attributes;
 use finstack_quant_portfolio::Portfolio;
 use finstack_quant_portfolio::optimization::{
     CandidatePosition, Constraint, MetricExpr, Objective, PerPositionMetric,
     PortfolioOptimizationProblem, PositionFilter, TradeUniverse, WeightingScheme, optimize,
 };
 use finstack_quant_portfolio::position::{Position, PositionUnit};
-use finstack_quant_portfolio::types::AttributeValue;
-use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
-use finstack_quant_valuations::instruments::pricing_overrides::InstrumentPricingOverrides;
 use finstack_quant_valuations::instruments::rates::deposit::Deposit;
 use finstack_quant_valuations::metrics::MetricId;
-use finstack_quant_valuations::pricer::InstrumentType;
-use finstack_quant_valuations::results::ValuationResult;
-use std::any::Any;
 use std::sync::Arc;
-use time::{Duration, Month};
-
-#[derive(Clone)]
-struct FixedValueInstrument {
-    id: String,
-    value: Money,
-    attributes: Attributes,
-}
-
-finstack_quant_valuations::impl_empty_cashflow_provider!(
-    FixedValueInstrument,
-    finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
-);
-
-impl FixedValueInstrument {
-    fn new(id: &str, value: Money) -> Self {
-        Self {
-            id: id.to_string(),
-            value,
-            attributes: Attributes::new(),
-        }
-    }
-}
-
-impl Instrument for FixedValueInstrument {
-    fn includes_valuation_date_cashflows(&self) -> bool {
-        true
-    }
-    /// Test mock: reads no market data.
-    fn market_dependencies(
-        &self,
-    ) -> finstack_quant_core::Result<finstack_quant_valuations::instruments::MarketDependencies>
-    {
-        Ok(finstack_quant_valuations::instruments::MarketDependencies::new())
-    }
-
-    fn id(&self) -> &str {
-        &self.id
-    }
-
-    fn key(&self) -> InstrumentType {
-        InstrumentType::Basket
-    }
-
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
-        self
-    }
-
-    fn attributes(&self) -> &Attributes {
-        &self.attributes
-    }
-
-    fn attributes_mut(&mut self) -> &mut Attributes {
-        &mut self.attributes
-    }
-
-    fn clone_box(&self) -> Box<dyn Instrument> {
-        Box::new(self.clone())
-    }
-
-    fn base_value(
-        &self,
-        _curves: &MarketContext,
-        _as_of: Date,
-    ) -> finstack_quant_core::Result<Money> {
-        Ok(self.value)
-    }
-
-    fn price_with_metrics(
-        &self,
-        _curves: &MarketContext,
-        as_of: Date,
-        _metrics: &[MetricId],
-        _options: finstack_quant_valuations::instruments::PricingOptions,
-    ) -> std::result::Result<ValuationResult, finstack_quant_valuations::pricer::PricingError> {
-        Ok(ValuationResult::stamped(self.id(), as_of, self.value))
-    }
-}
+use time::Duration;
 
 /// Build a simple two‑deposit portfolio for optimization tests.
 fn build_deposit_portfolio() -> finstack_quant_portfolio::Portfolio {
@@ -188,67 +99,50 @@ fn optimize_simple_value_weighted_portfolio() {
 
     assert!(result.status.is_feasible(), "solution should be feasible");
 
-    let w1 = result.optimal_weights.get("POS_1").copied().unwrap_or(0.0);
-    let w2 = result.optimal_weights.get("POS_2").copied().unwrap_or(0.0);
-
-    let sum_w = w1 + w2;
-    assert!(
-        (sum_w - 1.0).abs() < 1.0e-6,
-        "weights should sum to 1, got {}",
-        sum_w
-    );
-    assert!(w1 >= 0.0 && w2 >= 0.0, "weights should be non-negative");
+    // ACT/360 marks USD 1,003,750 and 2,015,000 make the second the unique LP optimum.
+    assert_eq!(result.optimal_weights.len(), 2);
+    assert!(result.optimal_weights["POS_1"].abs() < 1e-6);
+    assert!((result.optimal_weights["POS_2"] - 1.0).abs() < 1e-6);
+    assert!((result.objective_value - 2_015_000.0).abs() < 1e-6);
 }
 
 /// Build a small bond portfolio with rating tags for a more realistic test.
 fn build_bond_portfolio() -> finstack_quant_portfolio::Portfolio {
     let as_of = base_date();
-    let issue = as_of;
-    let maturity =
-        Date::from_calendar_date(as_of.year() + 5, Month::January, 1).expect("valid maturity date");
-
-    // All bonds use the same discount curve "USD" so that YTM is well-defined.
-    let mut bond_aaa = Bond::fixed(
+    let issue = time::macros::date!(2024 - 01 - 02);
+    let maturity = time::macros::date!(2029 - 01 - 02);
+    let bond_aaa = Bond::fixed(
         "BOND_AAA",
         Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
         finstack_quant_core::types::Rate::from_decimal(0.03).expect("valid rate fixture"),
         issue,
         maturity,
         finstack_quant_core::dates::StubKind::ShortFront,
-        "USD",
+        "USD-3",
     )
     .expect("Bond::fixed should succeed with valid parameters");
 
-    let mut bond_bbb = Bond::fixed(
+    let bond_bbb = Bond::fixed(
         "BOND_BBB",
         Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
         finstack_quant_core::types::Rate::from_decimal(0.05).expect("valid rate fixture"),
         issue,
         maturity,
         finstack_quant_core::dates::StubKind::ShortFront,
-        "USD",
+        "USD-5",
     )
     .expect("Bond::fixed should succeed with valid parameters");
 
-    let mut bond_ccc = Bond::fixed(
+    let bond_ccc = Bond::fixed(
         "BOND_CCC",
         Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
         finstack_quant_core::types::Rate::from_decimal(0.08).expect("valid rate fixture"),
         issue,
         maturity,
         finstack_quant_core::dates::StubKind::ShortFront,
-        "USD",
+        "USD-8",
     )
     .expect("Bond::fixed should succeed with valid parameters");
-
-    // For yield-based optimization, require explicit quoted clean prices for all bonds.
-    // Use par (100.0) for simplicity so coupon ordering drives YTM ordering.
-    bond_aaa.instrument_pricing_overrides =
-        InstrumentPricingOverrides::default().with_quoted_clean_price_pct(100.0);
-    bond_bbb.instrument_pricing_overrides =
-        InstrumentPricingOverrides::default().with_quoted_clean_price_pct(100.0);
-    bond_ccc.instrument_pricing_overrides =
-        InstrumentPricingOverrides::default().with_quoted_clean_price_pct(100.0);
 
     let pos_aaa = Position::new(
         "POS_AAA",
@@ -299,7 +193,7 @@ fn build_bond_portfolio() -> finstack_quant_portfolio::Portfolio {
 #[test]
 fn optimize_max_yield_with_ccc_limit() {
     let portfolio = build_bond_portfolio();
-    let market = market_with_usd();
+    let market = note_market();
     let config = FinstackConfig::default();
 
     // Objective: maximize value‑weighted average yield.
@@ -326,32 +220,14 @@ fn optimize_max_yield_with_ccc_limit() {
         result.status
     );
 
-    // Weights should be non‑negative and sum to ~1.0.
-    let total_weight: f64 = result.optimal_weights.values().copied().sum();
-    assert!(
-        (total_weight - 1.0).abs() < 1.0e-6,
-        "weights should sum to 1, got {}",
-        total_weight
-    );
-    for (_pos_id, &w) in &result.optimal_weights {
-        assert!(w >= -1.0e-9, "weights should be non-negative, got {}", w);
-    }
-
-    // Check CCC exposure constraint directly from weights and tags.
-    let portfolio_ref = &problem.portfolio;
-    let mut ccc_weight = 0.0_f64;
-    for (pos_id, &w) in &result.optimal_weights {
-        if let Some(position) = portfolio_ref.get_position(pos_id.as_str())
-            && position.attributes.get("rating") == Some(&AttributeValue::from("CCC"))
-        {
-            ccc_weight += w;
-        }
-    }
-    assert!(
-        ccc_weight <= 0.20 + 1.0e-6,
-        "CCC weight should be <= 20%, got {}",
-        ccc_weight
-    );
+    // Five-year par bonds at issue yield their coupon rates. The 8% name
+    // fills its 20% cap and the remaining 80% goes to the 5% name.
+    assert_eq!(result.optimal_weights.len(), 3);
+    assert!(result.optimal_weights["POS_AAA"].abs() < 1e-9);
+    assert!((result.optimal_weights["POS_BBB"] - 0.8).abs() < 1e-9);
+    assert!((result.optimal_weights["POS_CCC"] - 0.2).abs() < 1e-9);
+    assert!(result.constraint_slacks["ccc_limit"].abs() < 1e-9);
+    assert!((result.objective_value - 0.056).abs() < 1e-9);
 }
 
 #[test]
@@ -361,10 +237,7 @@ fn optimize_partial_trade_universe_keeps_excluded_positions_fixed() {
         "POS_FIXED",
         "ENTITY_A",
         "FIXED",
-        Arc::new(FixedValueInstrument::new(
-            "FIXED",
-            Money::new(80.0, Currency::USD).expect("valid money fixture"),
-        )),
+        Arc::new(share("FIXED", 80.0)),
         1.0,
         PositionUnit::Units,
     )
@@ -373,10 +246,7 @@ fn optimize_partial_trade_universe_keeps_excluded_positions_fixed() {
         "POS_TRADE",
         "ENTITY_A",
         "TRADE",
-        Arc::new(FixedValueInstrument::new(
-            "TRADE",
-            Money::new(20.0, Currency::USD).expect("valid money fixture"),
-        )),
+        Arc::new(share("TRADE", 20.0)),
         1.0,
         PositionUnit::Units,
     )
@@ -397,10 +267,7 @@ fn optimize_partial_trade_universe_keeps_excluded_positions_fixed() {
     let candidate = CandidatePosition::new(
         "CANDIDATE",
         "ENTITY_A",
-        Arc::new(FixedValueInstrument::new(
-            "CANDIDATE",
-            Money::new(30.0, Currency::USD).expect("valid money fixture"),
-        )),
+        Arc::new(share("CANDIDATE", 30.0)),
         PositionUnit::Units,
     );
 
@@ -464,10 +331,7 @@ fn value_weighted_average_bound_with_negative_filtered_weight_sum_errors() {
         "POS_LONG",
         "ENTITY_A",
         "LONG",
-        Arc::new(FixedValueInstrument::new(
-            "LONG",
-            Money::new(150.0, Currency::USD).expect("valid money fixture"),
-        )),
+        Arc::new(share("LONG", 150.0)),
         1.0,
         PositionUnit::Units,
     )
@@ -476,10 +340,7 @@ fn value_weighted_average_bound_with_negative_filtered_weight_sum_errors() {
         "POS_SHORT",
         "ENTITY_A",
         "SHORT",
-        Arc::new(FixedValueInstrument::new(
-            "SHORT",
-            Money::new(-50.0, Currency::USD).expect("valid money fixture"),
-        )),
+        Arc::new(share("SHORT", 50.0).with_quantity(-1.0)),
         1.0,
         PositionUnit::Units,
     )
@@ -542,10 +403,7 @@ fn pv_base_objective_with_candidate_in_scope_is_rejected() {
         "POS_A",
         "ENTITY_A",
         "A",
-        Arc::new(FixedValueInstrument::new(
-            "A",
-            Money::new(80.0, Currency::USD).expect("valid money fixture"),
-        )),
+        Arc::new(share("A", 80.0)),
         1.0,
         PositionUnit::Units,
     )
@@ -562,10 +420,7 @@ fn pv_base_objective_with_candidate_in_scope_is_rejected() {
     let candidate = CandidatePosition::new(
         "CANDIDATE",
         "ENTITY_A",
-        Arc::new(FixedValueInstrument::new(
-            "CANDIDATE",
-            Money::new(30.0, Currency::USD).expect("valid money fixture"),
-        )),
+        Arc::new(share("CANDIDATE", 30.0)),
         PositionUnit::Units,
     );
 
@@ -692,7 +547,16 @@ fn credit_ticket_matches_rebalanced_linear_program() {
     let mtm_limit = 165_000.0;
     assert!(opening.by_position["A"].amount() < 0.0);
     assert!(-opening.total.amount() < mtm_limit);
-    for limit in [950_000.0, 2_000_000.0] {
+    for (limit, ratio, b, cash, funded, cash_value, ticket_amount, stress, net, net_rate) in [
+        (
+            950_000.0, 0.0095, 1500.0, 90500.0, 9500000.0, 90500000.0, 1500000.0, 950000.0,
+            2473500.0, 0.024735,
+        ),
+        (
+            2000000.0, 0.02, 2000.0, 90000.0, 10000000.0, 90000000.0, 2000000.0, 1000000.0,
+            2498000.0, 0.02498,
+        ),
+    ] {
         study.limits.stress_limit = limit;
         let ticket = credit_allocation(&study).unwrap();
         let mut problem =
@@ -706,18 +570,25 @@ fn credit_ticket_matches_rebalanced_linear_program() {
                     label: Some("stress".to_string()),
                     metric: weighted("downside"),
                     op: Inequality::Le,
-                    rhs: limit / study.capital,
+                    rhs: ratio,
                 });
         problem.weighting = WeightingScheme::NotionalWeight;
         problem.missing_metric_policy = MissingMetricPolicy::Strict;
         let solved = optimize(&problem, &market, &config).unwrap();
         assert!(solved.is_feasible());
         let target = rebalance(book.clone(), &problem.trade_universe.candidates, &solved).unwrap();
-        let funded = |id: &str| target.get_position(id).unwrap().quantity * face.amount();
-        assert!((funded("B") - ticket.amount).abs() < 1e-6);
-        assert!((funded("A") + funded("B") - ticket.after.funded).abs() < 1e-6);
-        assert!((funded("cash") - ticket.after.cash).abs() < 1e-6);
-        assert!((solved.objective_value * study.capital - ticket.after.net_return).abs() < 1e-6);
+        // USD 100m gross capital. The first limit binds at USD 9.5m
+        // funded, then the parent cap binds at USD 10m. Net rates
+        // are 7% held, 6.9% candidate and 2% overnight.
+        assert!((target.get_position("A").unwrap().quantity - 8000.0).abs() < 1e-9);
+        assert!((target.get_position("B").unwrap().quantity - b).abs() < 1e-9);
+        assert!((target.get_position("cash").unwrap().quantity - cash).abs() < 1e-9);
+        assert!((ticket.amount - ticket_amount).abs() < 1e-6);
+        assert!((ticket.after.funded - funded).abs() < 1e-6);
+        assert!((ticket.after.cash - cash_value).abs() < 1e-6);
+        assert!((ticket.after.net_return - net).abs() < 1e-6);
+        assert!((ticket.after.stress_loss - stress).abs() < 1e-6);
+        assert!((solved.objective_value - net_rate).abs() < 1e-14);
 
         // The supplied physical downside clears the mandate. A separate
         // instantaneous rates shock breaches the desk's market loss limit.

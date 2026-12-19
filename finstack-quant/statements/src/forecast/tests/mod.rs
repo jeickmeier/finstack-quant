@@ -1,6 +1,5 @@
 use super::dispatch::ForecastSeries;
 use super::*;
-use crate::error::Result;
 use crate::types::ForecastSpec;
 use crate::types::{ForecastBootstrapMode, ForecastFadeShape, ForecastTrendMethod};
 use finstack_quant_core::dates::PeriodId;
@@ -14,8 +13,40 @@ fn quarters(n: u8) -> Vec<PeriodId> {
         .collect()
 }
 
-fn run(spec: &ForecastSpec, base_value: f64, periods: &[PeriodId]) -> Result<ForecastSeries> {
-    apply_forecast_for_node(&spec.clone(), base_value, periods, "node")
+// Stream v1 controls computed offline from canonical SHA-256 keys,
+// PCG XSL-RR 128/64 words and Box-Muller pairs. Levels below are the
+// corresponding normal walk, with bounds applied only at publication.
+// Allow binary64 conversion and libm roundoff, well below a cent.
+fn assert_path(actual: &ForecastSeries, periods: &[PeriodId], expected: &[f64]) {
+    assert_eq!(periods.len(), expected.len());
+    assert_eq!(actual.len(), expected.len());
+    for (pid, value) in periods.iter().zip(expected) {
+        assert!(
+            (actual[pid] - value).abs() < 1e-12,
+            "{pid}: {}",
+            actual[pid]
+        );
+    }
+}
+fn check_bounded(spec: ForecastSpec, range: &str, expected: &[f64]) {
+    use crate::builder::ModelBuilder;
+    use crate::evaluator::Evaluator;
+    let base = PeriodId::quarter(2024, 4).expect("Q4");
+    let mut builder = ModelBuilder::new("bounded");
+    builder.periods(range, Some("2024Q4")).expect("periods");
+    let mut mixed = builder.mixed("node");
+    mixed.values(&[(base, crate::types::AmountOrScalar::scalar(100.0))]);
+    mixed.forecast(spec);
+    let builder = mixed.build().expect("mixed");
+    let model = builder.build().expect("model");
+    let result = Evaluator::new().evaluate(&model).expect("bounded forecast");
+    let periods = quarters(expected.len().try_into().expect("short path"));
+    assert_eq!(result.get("node", &base), Some(100.0));
+    assert_eq!(result.cells["node"].len(), expected.len() + 1);
+    for (period, target) in periods.iter().zip(expected) {
+        let actual = result.get("node", period).expect("forecast value");
+        assert!((actual - target).abs() < 1e-9, "{period}: {actual}");
+    }
 }
 
 #[test]
@@ -35,7 +66,7 @@ fn typed_parameters_round_trip_the_stored_wire_form() {
     ];
     for document in documents {
         let spec: ForecastSpec = serde_json::from_value(document.clone()).expect("spec");
-        let typed = spec.clone();
+        let typed = spec;
         assert_eq!(serde_json::to_value(&typed).expect("serialize"), document);
         let direct: ForecastSpec = serde_json::from_value(document).expect("tagged parameters");
         assert_eq!(direct, typed);
@@ -50,30 +81,33 @@ fn typed_parameters_reject_a_key_outside_the_method() {
 
 #[test]
 fn bounds_clamp_deterministic_forecast_output() {
-    let periods = quarters(4);
-    let mut spec = ForecastSpec::growth(0.10);
-    spec = spec.clone().with_param("max", json!(120.0)).unwrap();
-    let results = run(&spec, 100.0, &periods).expect("bounded growth");
-    // Unbounded: 110, 121, 133.1, 146.41 — everything above 120 pins.
-    assert!((results[&periods[0]] - 110.0).abs() < 1e-9);
-    assert!((results[&periods[1]] - 120.0).abs() < 1e-9);
-    assert!((results[&periods[2]] - 120.0).abs() < 1e-9);
-    assert!((results[&periods[3]] - 120.0).abs() < 1e-9);
+    let spec = ForecastSpec::growth(0.10)
+        .with_param("max", json!(120.0))
+        .expect("bound");
+    check_bounded(spec, "2024Q4..2025Q4", &[110.0, 120.0, 120.0, 120.0]);
 }
 
 #[test]
 fn bounds_clamp_stochastic_forecast_output() {
-    let periods = quarters(8);
-    let mut spec = ForecastSpec::normal(0.0, 50.0, 42);
-    spec = spec.clone().with_param("min", json!(0.0)).unwrap();
-    spec = spec.clone().with_param("max", json!(150.0)).unwrap();
-    let results = run(&spec, 100.0, &periods).expect("bounded normal");
-    for (pid, value) in &results {
-        assert!(
-            (0.0..=150.0).contains(value),
-            "value {value} at {pid:?} escaped the bounds"
-        );
-    }
+    let spec = ForecastSpec::normal(0.0, 50.0, 42)
+        .with_param("min", json!(0.0))
+        .expect("min")
+        .with_param("max", json!(150.0))
+        .expect("max");
+    check_bounded(
+        spec,
+        "2024Q4..2026Q4",
+        &[
+            87.33753817691111,
+            130.75979214433886,
+            150.,
+            84.78106635537631,
+            146.23692493410493,
+            150.,
+            129.42753215895036,
+            98.4861972875211,
+        ],
+    );
 }
 
 #[test]
@@ -89,7 +123,7 @@ fn bounds_reject_inverted_range() {
 fn bounds_reject_non_numeric_values() {
     for bad in [json!("high"), serde_json::Value::Null] {
         let spec = ForecastSpec::forward_fill();
-        let err = spec.clone().with_param("max", bad).expect_err("bad bound");
+        let err = spec.with_param("max", bad).expect_err("bad bound");
         assert!(err.to_string().contains("'max'"), "{err}");
     }
 }
@@ -133,7 +167,7 @@ fn seeded_mc_forecast_is_not_clamped_before_z_recording() {
     spec = spec.clone().with_param("max", json!(101.0)).unwrap();
     let parameters = spec.clone();
 
-    let (seeded, _) = apply_forecast(
+    let (seeded, shocks) = apply_forecast(
         &parameters,
         100.0,
         &periods,
@@ -144,18 +178,39 @@ fn seeded_mc_forecast_is_not_clamped_before_z_recording() {
         }),
     )
     .expect("seeded forecast");
-    // With sigma = 50 and tight bounds, an unclamped walk must escape
-    // [99, 101] somewhere in 8 periods.
-    assert!(
-        seeded.values().any(|v| !(99.0..=101.0).contains(v)),
-        "seeded MC series must be raw (unclamped): {seeded:?}"
+    assert_path(
+        &seeded,
+        &periods,
+        &[
+            156.00559176738872,
+            34.00509949259258,
+            16.75534705422358,
+            57.53747351890682,
+            31.977861472929508,
+            -29.53771737237008,
+            -15.332639071070478,
+            -58.74424243573365,
+        ],
     );
-
-    // And the single-run node path with identical params must be clamped.
-    let clamped = run(&spec, 100.0, &periods).expect("single-run forecast");
-    for value in clamped.values() {
-        assert!((99.0..=101.0).contains(value));
-    }
+    assert_path(
+        &shocks.expect("normal shocks"),
+        &periods,
+        &[
+            1.1201118353477746,
+            -2.440009845495923,
+            -0.34499504876737996,
+            0.8156425292936648,
+            -0.5111922409195463,
+            -1.2303115769059918,
+            0.284101566025992,
+            -0.8682320672932636,
+        ],
+    );
+    check_bounded(
+        spec,
+        "2024Q4..2026Q4",
+        &[99., 101., 101., 99., 101., 101., 101., 99.],
+    );
 }
 
 /// Two nodes configured with the same seed draw different paths.
@@ -163,8 +218,28 @@ fn seeded_mc_forecast_is_not_clamped_before_z_recording() {
 fn node_id_is_mixed_into_the_seed() {
     let periods = quarters(4);
     let parameters = ForecastSpec::normal(0.0, 1.0, 42);
-    let a = apply_forecast_for_node(&parameters, 0.0, &periods, "a").expect("a");
-    let b = apply_forecast_for_node(&parameters, 0.0, &periods, "b").expect("b");
+    let a = apply_forecast_unbounded(&parameters, 0.0, &periods, "a").expect("a");
+    let b = apply_forecast_unbounded(&parameters, 0.0, &periods, "b").expect("b");
+    assert_path(
+        &a,
+        &periods,
+        &[
+            0.17324607033088343,
+            0.06094912106095568,
+            0.38494458552695815,
+            0.478_232_211_378_43,
+        ],
+    );
+    assert_path(
+        &b,
+        &periods,
+        &[
+            1.6579868523117112,
+            2.012463118167034,
+            1.2174524072952905,
+            2.197140843179147,
+        ],
+    );
     assert_ne!(a, b);
 }
 

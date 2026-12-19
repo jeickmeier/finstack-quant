@@ -30,10 +30,7 @@ pub use research::{
     adjust_p_values, deflated_sharpe, fama_macbeth, forward_returns, joint_metric_test,
     reality_check, signal_study, spa_test,
 };
-pub use risk::{
-    arch_lm, distribution_fit, garch, markov_switching, risk_backtest, risk_replay,
-    volatility_forecast,
-};
+pub use risk::{arch_lm, distribution_fit, garch, risk_backtest, risk_replay, volatility_forecast};
 pub use spreads::{
     engle_granger, half_life_interval, johansen, kpss, ou_fit, reversion_report, spread_study,
     variance_ratio,

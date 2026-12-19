@@ -278,7 +278,7 @@ mod tests {
     };
     use finstack_quant_cashflows::builder::FloatingLegCompounding;
     use finstack_quant_core::currency::Currency;
-    use finstack_quant_core::dates::{DayCount, DayCountContext};
+    use finstack_quant_core::dates::DayCount;
     use finstack_quant_core::market_data::context::MarketContext;
     use finstack_quant_core::market_data::surfaces::{
         VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
@@ -402,14 +402,14 @@ mod tests {
     fn sofr_cutoff_caplet_uses_compounded_coupon_and_delayed_payment() {
         let as_of = date!(2024 - 12 - 02);
         let caplet = compounded_sofr_caplet();
-        let kink = 120.0 / 360.0; // 2025-04-01 (cutoff freezes 2025-03-31 rate for final day)
+        // ACT/360 pillars for a 3% continuous rate to April 1, then 12%.
         let steep_forward = ForwardCurve::builder("USD-SOFR-OIS")
             .base_date(as_of)
             .day_count(DayCount::Act360)
             .knots([
                 (0.0, 1.0),
-                (kink, (-0.03_f64 * kink).exp()),
-                (0.5, (-0.03_f64 * kink - 0.12_f64 * (0.5 - kink)).exp()),
+                (0.333_333_333_333_333_3, 0.990_049_833_749_168_1),
+                (0.5, 0.970_445_533_548_508_2),
             ])
             .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -429,24 +429,11 @@ mod tests {
             .expect("one period");
         let projection =
             resolve_optioned_coupon(&caplet, &period, &market, as_of).expect("projection");
-        let simple = market
-            .get_forward(caplet.forward_curve_id.as_ref())
-            .expect("forward")
-            .rate_between_dates(
-                period.accrual_start,
-                period.accrual_end,
-                period.accrual_year_fraction,
-            )
-            .expect("simple forward");
-
         assert_eq!(projection.fixing_date, date!(2025 - 03 - 31));
         assert_eq!(projection.payment_date, date!(2025 - 04 - 04));
-        assert!(
-            (projection.forward - simple).abs() > 1.0e-6,
-            "contractual compounded coupon {} must differ from old simple forward {}",
-            projection.forward,
-            simple
-        );
+        // The cutoff fixes the last overnight at the pre-kink rate.
+        // A 90-day ACT/360 deposit at 3% continuous has this simple quote.
+        assert!((projection.forward - 0.030_112_781_778_135_755).abs() < 1.0e-12);
     }
 
     #[test]
@@ -557,13 +544,10 @@ mod tests {
             .insert_series(series);
         let before =
             resolve_optioned_coupon(&caplet, &period, &market, fixing_date).expect("unpublished");
-        let quoted = market
-            .get_forward("DESK-USD-PROJ")
-            .expect("curve")
-            .rate_between_dates(date!(2024 - 04 - 02), date!(2024 - 07 - 02), 91.0 / 360.0)
-            .expect("published three-month tenor");
-        assert!((before.forward - quoted).abs() < 1e-12);
-        assert_eq!(before.accrual_year_fraction, 14.0 / 360.0);
+        // A 2% continuous three-month quote (April 2 to July 2) covers
+        // 91 ACT/360 days even though this coupon accrues for only 14.
+        assert!((before.forward - 0.020_050_640_858_815_385).abs() < 1e-12);
+        assert_eq!(before.accrual_year_fraction, 0.038_888_888_888_888_89);
         let wrong_tenor = market
             .get_forward("DESK-USD-PROJ")
             .expect("curve")
@@ -595,17 +579,9 @@ mod tests {
         let period = caplet.pricing_periods().expect("periods").remove(0);
         let projected =
             resolve_optioned_coupon(&caplet, &period, &market, as_of).expect("term projection");
-        let simple = market
-            .get_forward(caplet.forward_curve_id.as_ref())
-            .expect("forward")
-            .rate_between_dates(
-                period.accrual_start,
-                period.accrual_end,
-                period.accrual_year_fraction,
-            )
-            .expect("simple forward");
-
-        assert!((projected.forward - (simple + 0.01)).abs() < 1.0e-12);
+        // Log-linear Jan 2 and Apr 2 discount factors imply a 3.7227726%
+        // quarterly deposit. This contract also pays a 100 bp spread.
+        assert!((projected.forward - 0.047_227_726_075_749_425).abs() < 1.0e-12);
     }
 
     #[test]
@@ -620,28 +596,11 @@ mod tests {
 
         assert_eq!(resolved.coupon.fixing_date, date!(2025 - 03 - 31));
         assert_eq!(resolved.coupon.payment_date, date!(2025 - 04 - 04));
-        assert_eq!(
-            resolved.coupon.accrual_year_fraction,
-            period.accrual_year_fraction
-        );
-        assert_eq!(
-            resolved.discount_factor,
-            market
-                .get_discount("USD-OIS")
-                .expect("discount")
-                .df_between_dates(as_of, resolved.coupon.payment_date)
-                .expect("payment discount")
-        );
-        assert_eq!(
-            resolved.time_to_fixing,
-            DayCount::Act365F
-                .year_fraction(
-                    as_of,
-                    resolved.coupon.fixing_date,
-                    DayCountContext::default()
-                )
-                .expect("fixing time")
-        );
+        // Jan 2 to Apr 2 ACT/360, Hagan-West DF at day 123 and
+        // ACT/365F time to the March 31 fixing (119 days).
+        assert_eq!(resolved.coupon.accrual_year_fraction, 0.25);
+        assert!((resolved.discount_factor - 0.987_464_379_049_364_1).abs() < 1e-14);
+        assert_eq!(resolved.time_to_fixing, 0.326_027_397_260_273_97);
     }
 
     #[test]
@@ -661,22 +620,8 @@ mod tests {
             .expect("resolved inputs");
 
         assert_eq!(period.accrual_end, date!(2025 - 07 - 07));
-        let adjusted_accrual = DayCount::Act360
-            .year_fraction(
-                period.accrual_start,
-                period.accrual_end,
-                DayCountContext::default(),
-            )
-            .expect("adjusted accrual fraction");
-        let unadjusted_accrual = DayCount::Act360
-            .year_fraction(
-                caplet.start_date,
-                caplet.maturity,
-                DayCountContext::default(),
-            )
-            .expect("unadjusted accrual fraction");
-        assert_eq!(period.accrual_year_fraction, adjusted_accrual);
-        assert_ne!(adjusted_accrual, unadjusted_accrual);
+        // January 2 to July 7 spans 186 ACT/360 days.
+        assert_eq!(period.accrual_year_fraction, 0.516_666_666_666_666_7);
         assert_eq!(
             resolved
                 .coupon
@@ -709,15 +654,10 @@ mod tests {
             )
             .expect("insert market curve")
             .insert({
-                let mut pts = if period.accrual_start > as_of {
-                    vec![(as_of, 1.0), (period.accrual_start, 1.0)]
-                } else {
-                    vec![(period.accrual_start, 1.0)]
-                };
-                pts.push((
-                    period.accrual_end,
-                    1.0 / (1.0 + 0.12 * period.accrual_year_fraction),
-                ));
+                let pts = [
+                    (date!(2025 - 01 - 02), 1.0),
+                    (date!(2025 - 04 - 02), 0.970_873_786_407_767),
+                ];
                 ForwardCurve::from_dates(
                     "TEST-TERM-3M",
                     as_of,

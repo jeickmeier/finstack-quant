@@ -23,7 +23,11 @@ fn test_npv_before_start_uses_forward_variance_and_discounting() {
 
     // Assert. Discounting is date-based (`df_between_dates`), correct even
     // when the curve base date differs from `as_of`.
-    let forward_var = 0.22_f64.powi(2);
+    let forward_var = swap
+        .remaining_forward_variance(&ctx, as_of)
+        .unwrap()
+        .expect("pending intervals");
+    assert!((forward_var - 0.04875678372420323).abs() < 5e-4);
     let undiscounted = swap
         .payoff(forward_var)
         .expect("valid variance payoff")
@@ -41,16 +45,19 @@ fn test_npv_before_start_uses_forward_variance_and_discounting() {
 #[test]
 fn test_npv_before_start_at_the_money_forward_is_near_zero() {
     // Arrange
-    let strike_vol = sample_swap(PayReceive::Receive).strike_variance.sqrt();
-    let swap = with_implied_volatility(sample_swap(PayReceive::Receive), strike_vol);
-    let ctx = base_context_without_vol();
     let as_of = date(2024, 12, 1);
+    let ctx = base_context_without_vol();
+    let mut swap = with_implied_volatility(sample_swap(PayReceive::Receive), 0.20);
+    swap.strike_variance = swap
+        .remaining_forward_variance(&ctx, as_of)
+        .unwrap()
+        .expect("pending intervals");
 
     // Act
     let pv = swap.value(&ctx, as_of).unwrap();
 
     // Assert
-    assert!(pv.amount().abs() < LOOSE_EPSILON);
+    assert!(pv.amount().abs() < 1e-8);
 }
 
 #[test]
@@ -78,7 +85,7 @@ fn test_npv_mid_period_blends_realized_and_forward_components() {
     // Arrange
     let mut swap = sample_swap(PayReceive::Receive);
     swap.observation_frequency = Tenor::weekly();
-    let prices = price_series(&swap, 4_950.0, 10.0);
+    let prices = price_series(&swap, WEEKLY_4950);
     let ctx = add_series(base_context(), &prices);
     let dates = swap.observation_dates().expect("observation schedule");
     let as_of = dates[dates.len() / 2];
@@ -100,7 +107,10 @@ fn test_npv_mid_period_blends_realized_and_forward_components() {
         .sum();
     let realized = v_accrued / (past_prices.len() - 1) as f64 * 52.0;
 
-    let forward = swap.remaining_forward_variance(&ctx, as_of).unwrap();
+    let forward = swap
+        .remaining_forward_variance(&ctx, as_of)
+        .unwrap()
+        .expect("pending intervals");
     let expected_var = realized * weight + forward * (1.0 - weight);
     // Date-based discounting, matching the engine's `df_between_dates`.
     let df = ctx
@@ -122,7 +132,7 @@ fn test_npv_mid_period_with_high_realized_vol_increases_value_for_receive() {
     // Arrange
     let mut swap = sample_swap(PayReceive::Receive);
     swap.observation_frequency = Tenor::weekly();
-    let prices = price_series(&swap, 5_000.0, 50.0); // High volatility moves
+    let prices = price_series(&swap, WEEKLY_UP_50); // High volatility moves
     let ctx = add_series(base_context(), &prices);
     let dates = swap.observation_dates().expect("observation schedule");
     let as_of = dates[dates.len() / 3];
@@ -143,15 +153,21 @@ fn test_npv_mid_period_discounting_reduces_value() {
     // Arrange
     let mut swap = sample_swap(PayReceive::Receive);
     swap.observation_frequency = Tenor::weekly();
-    let prices = price_series(&swap, 5_000.0, 10.0);
+    let prices = price_series(&swap, WEEKLY_UP_10);
     let ctx = add_series(base_context(), &prices);
     let dates = swap.observation_dates().expect("observation schedule");
     let as_of = dates[dates.len() / 2];
 
     // Act
     let pv = swap.value(&ctx, as_of).unwrap();
-    let realized = swap.partial_realized_variance(&ctx, as_of).unwrap();
-    let forward = swap.remaining_forward_variance(&ctx, as_of).unwrap();
+    let realized = swap
+        .partial_realized_variance(&ctx, as_of)
+        .unwrap()
+        .unwrap();
+    let forward = swap
+        .remaining_forward_variance(&ctx, as_of)
+        .unwrap()
+        .expect("pending intervals");
     let weight = swap
         .realized_fraction_by_observations(as_of)
         .expect("observed returns");
@@ -177,7 +193,7 @@ fn test_npv_mid_period_with_different_frequencies() {
     for frequency in frequencies {
         let mut swap = base_swap.clone();
         swap.observation_frequency = frequency;
-        let prices = price_series(&swap, 5_000.0, 5.0);
+        let prices = price_series(&swap, CLOSE_UP_5);
         let ctx = add_series(base_context(), &prices);
         let dates = swap.observation_dates().expect("observation schedule");
         let as_of = dates[dates.len() / 2];
@@ -214,7 +230,7 @@ fn test_daily_observation_dates_skip_weekends() {
 fn test_npv_at_maturity_recovers_realized_payoff() {
     // Arrange
     let swap = sample_swap(PayReceive::Receive);
-    let prices = price_series(&swap, 5_000.0, 3.0);
+    let prices = price_series(&swap, CLOSE_UP_3);
     let ctx = add_series(base_context(), &prices);
 
     // Act
@@ -236,7 +252,7 @@ fn test_npv_at_maturity_recovers_realized_payoff() {
 fn test_npv_at_maturity_with_low_realized_vol() {
     // Arrange
     let swap = sample_swap(PayReceive::Receive);
-    let prices = price_series(&swap, 5_000.0, 0.5); // Low volatility
+    let prices = price_series(&swap, LOW_VOL); // Low volatility
     let ctx = add_series(base_context(), &prices);
 
     // Act
@@ -288,7 +304,7 @@ fn test_npv_at_maturity_without_prices_errors() {
 fn test_npv_after_settlement_is_zero() {
     // Arrange
     let swap = sample_swap(PayReceive::Receive);
-    let prices = price_series(&swap, 5_000.0, 3.0);
+    let prices = price_series(&swap, CLOSE_UP_3);
     let ctx = add_series(base_context(), &prices);
     let post_maturity = date(2025, 5, 1);
 
@@ -308,7 +324,7 @@ fn test_npv_time_progression_from_pre_start_to_maturity() {
     // Arrange
     let mut swap = sample_swap(PayReceive::Receive);
     swap.observation_frequency = Tenor::weekly();
-    let prices = price_series(&swap, 5_000.0, 8.0);
+    let prices = price_series(&swap, WEEKLY_UP_8);
     let ctx = add_series(
         add_unitless(base_context(), format!("{}_IMPL_VOL", UNDERLYING_ID), 0.22),
         &prices,
@@ -339,7 +355,7 @@ fn test_npv_converges_as_maturity_approaches() {
     // Arrange
     let mut swap = sample_swap(PayReceive::Receive);
     swap.observation_frequency = Tenor::weekly();
-    let prices = price_series(&swap, 5_000.0, 5.0);
+    let prices = price_series(&swap, CLOSE_UP_5);
     let ctx = add_series(base_context(), &prices);
     let dates = swap.observation_dates().expect("observation schedule");
 

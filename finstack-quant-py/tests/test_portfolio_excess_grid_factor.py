@@ -80,25 +80,41 @@ def _lehman_b1_table() -> DurationCellTable:
     )
 
 
-def _gpos(cell: str, sector: str, weight: float, total_return: float) -> dict[str, float | str]:
+def _grid_config(start: str = "2025-01-01", end: str = "2025-04-01") -> dict[str, object]:
+    return {
+        "start": start,
+        "end": end,
+        "currency": "USD",
+        "basis": {
+            "portfolio_series_id": "PORT",
+            "benchmark_series_id": "BENCH",
+            "return_policy": "total_return",
+            "valuation": "dirty settlement",
+            "fx": "native USD",
+            "fees": "net of fees",
+        },
+    }
+
+
+def _gpos(cell: str, sector: str, weight: str, total_return: float) -> dict[str, float | str]:
     return {"cell": cell, "sector": sector, "weight": weight, "total_return": total_return}
 
 
 def _grid_golden_portfolio() -> list[dict[str, float | str]]:
     return [
-        _gpos("0.0-3.0", "GOVT", 0.20, 0.012),
-        _gpos("0.0-3.0", "CORP", 0.20, 0.025),
-        _gpos("3.0-6.0", "GOVT", 0.30, 0.028),
-        _gpos("3.0-6.0", "CORP", 0.30, 0.045),
+        _gpos("0.0-3.0", "GOVT", "0.20", 0.012),
+        _gpos("0.0-3.0", "CORP", "0.20", 0.025),
+        _gpos("3.0-6.0", "GOVT", "0.30", 0.028),
+        _gpos("3.0-6.0", "CORP", "0.30", 0.045),
     ]
 
 
 def _grid_golden_benchmark() -> list[dict[str, float | str]]:
     return [
-        _gpos("0.0-3.0", "GOVT", 0.30, 0.010),
-        _gpos("0.0-3.0", "CORP", 0.20, 0.020),
-        _gpos("3.0-6.0", "GOVT", 0.25, 0.030),
-        _gpos("3.0-6.0", "CORP", 0.25, 0.040),
+        _gpos("0.0-3.0", "GOVT", "0.30", 0.010),
+        _gpos("0.0-3.0", "CORP", "0.20", 0.020),
+        _gpos("3.0-6.0", "GOVT", "0.25", 0.030),
+        _gpos("3.0-6.0", "CORP", "0.25", 0.040),
     ]
 
 
@@ -382,7 +398,7 @@ def test_excess_returns_denies_unknown_position_fields() -> None:
 
 def test_grid_attribution_matches_hand_derived_golden() -> None:
     """Re-pins the Rust `grid_attribution_matches_hand_derived_golden` fixture."""
-    result = json.loads(grid_attribution(_grid_golden_portfolio(), _grid_golden_benchmark()).to_json())
+    result = json.loads(grid_attribution(_grid_golden_portfolio(), _grid_golden_benchmark(), _grid_config()).to_json())
 
     assert result["portfolio_return"] == pytest.approx(0.0293, abs=1e-12)
     assert result["benchmark_return"] == pytest.approx(0.0245, abs=1e-12)
@@ -400,6 +416,7 @@ def test_grid_attribution_accepts_keyword_arguments() -> None:
         grid_attribution(
             portfolio=_grid_golden_portfolio(),
             benchmark=_grid_golden_benchmark(),
+            config=_grid_config(),
         ).to_json()
     )
     assert result["active_return"] == pytest.approx(0.0048, abs=1e-12)
@@ -407,23 +424,24 @@ def test_grid_attribution_accepts_keyword_arguments() -> None:
 
 def test_grid_attribution_rejects_malformed_json() -> None:
     """Text in either argument is refused with ``TypeError``; it is never parsed."""
+    cfg = _grid_config()
     with pytest.raises(TypeError, match="portfolio must be a list, a dict or a DataFrame, not a string"):
-        grid_attribution("not json", _grid_golden_benchmark()).to_json()
+        grid_attribution("not json", _grid_golden_benchmark(), cfg).to_json()
     with pytest.raises(TypeError, match="benchmark must be a list, a dict or a DataFrame, not a string"):
-        grid_attribution(_grid_golden_portfolio(), "not json").to_json()
+        grid_attribution(_grid_golden_portfolio(), "not json", cfg).to_json()
 
 
 def test_grid_attribution_rejects_zero_net_weight_bucket() -> None:
     """A bucket netting to exactly zero weight fails closed, naming bucket and side."""
     portfolio = [
-        _gpos("0.0-3.0", "GOVT", 0.5, 0.01),
-        _gpos("0.0-3.0", "GOVT", -0.5, 0.02),
-        _gpos("0.0-3.0", "CORP", 1.0, 0.03),
+        _gpos("0.0-3.0", "GOVT", "0.5", 0.01),
+        _gpos("0.0-3.0", "GOVT", "-0.5", 0.02),
+        _gpos("0.0-3.0", "CORP", "1.0", 0.03),
     ]
-    benchmark = [_gpos("0.0-3.0", "CORP", 1.0, 0.025)]
+    benchmark = [_gpos("0.0-3.0", "CORP", "1.0", 0.025)]
 
     with pytest.raises(PortfolioError) as exc_info:
-        grid_attribution(portfolio, benchmark).to_json()
+        grid_attribution(portfolio, benchmark, _grid_config()).to_json()
     message = str(exc_info.value)
     assert "0.0-3.0" in message
     assert "GOVT" in message
@@ -441,45 +459,54 @@ def test_grid_attribution_rejects_near_zero_net_weight_bucket() -> None:
     shrinks. `eps=1e-8` (ratio ~1e-8, far below the 1e-6 relative bound)
     must be rejected, naming the cell and side.
     """
-    portfolio = [_gpos("X", "GOVT", 0.5, 0.018), _gpos("Y", "GOVT", 0.5, 0.02)]
-    eps = 1e-8
+    portfolio = [_gpos("X", "GOVT", "0.5", 0.018), _gpos("Y", "GOVT", "0.5", 0.02)]
     benchmark = [
-        _gpos("X", "GOVT", 0.5, 0.02),
-        _gpos("X", "CORP", -(0.5 - eps), 0.01),
-        _gpos("Y", "GOVT", 1.0 - eps, 0.015),
+        _gpos("X", "GOVT", "0.5", 0.02),
+        _gpos("X", "CORP", "-0.49999999", 0.01),
+        _gpos("Y", "GOVT", "0.99999999", 0.015),
     ]
 
     with pytest.raises(PortfolioError) as exc_info:
-        grid_attribution(portfolio, benchmark).to_json()
+        grid_attribution(portfolio, benchmark, _grid_config()).to_json()
     message = str(exc_info.value)
     assert "bucket 'X'" in message
     assert "Benchmark" in message
+
+
+def test_grid_attribution_rejects_approximate_weights() -> None:
+    """Weights must sum exactly to 1; 1.0000005 is rejected."""
+    portfolio = [_gpos("0.0-3.0", "GOVT", "0.5000005", 0.01), _gpos("3.0-6.0", "CORP", "0.5", 0.02)]
+    benchmark = [_gpos("0.0-3.0", "GOVT", "0.5", 0.01), _gpos("3.0-6.0", "CORP", "0.5", 0.02)]
+    with pytest.raises(PortfolioError):
+        grid_attribution(portfolio, benchmark, _grid_config())
 
 
 def test_grid_attribution_denies_unknown_position_fields() -> None:
     """An unknown field on a ``GridPosition`` entry fails closed."""
     bad_portfolio = [{**_grid_golden_portfolio()[0], "surprise": 1.0}]
     with pytest.raises(ValueError, match=r"^invalid portfolio: unknown field `surprise`"):
-        grid_attribution(bad_portfolio, _grid_golden_benchmark())
+        grid_attribution(bad_portfolio, _grid_golden_benchmark(), _grid_config())
 
 
 # grid_carino_link tests
 
 
-def _grid_golden_period_json() -> str:
-    return grid_attribution(_grid_golden_portfolio(), _grid_golden_benchmark()).to_json()
+def _grid_golden_period_json(start: str = "2025-01-01", end: str = "2025-04-01") -> str:
+    return grid_attribution(_grid_golden_portfolio(), _grid_golden_benchmark(), _grid_config(start, end)).to_json()
 
 
 def test_grid_carino_link_reconstructs_compounded_active_return() -> None:
     """Re-pins the Rust `linked_effects_reconstruct_compounded_active_return` fixture."""
-    period = json.loads(_grid_golden_period_json())
-    linked = json.loads(grid_carino_link([period, period]).to_json())
+    p1 = json.loads(_grid_golden_period_json("2025-01-01", "2025-04-01"))
+    p2 = json.loads(_grid_golden_period_json("2025-04-01", "2025-07-01"))
+    linked = json.loads(grid_carino_link([p1, p2]).to_json())
 
     assert linked["portfolio_return_compounded"] == pytest.approx(0.05945849, abs=1e-8)
     assert linked["benchmark_return_compounded"] == pytest.approx(0.04960025, abs=1e-8)
 
     total = linked["linked_curve"] + linked["linked_sector"] + linked["linked_selection"]
     geometric_active = linked["portfolio_return_compounded"] - linked["benchmark_return_compounded"]
+    assert linked["active_return_compounded"] == pytest.approx(geometric_active, abs=1e-12)
     assert total == pytest.approx(geometric_active, abs=1e-12)
 
     # Carino smoothing must not be a no-op: arithmetic != geometric active return.
@@ -501,8 +528,9 @@ def test_grid_carino_link_reconstructs_compounded_active_return() -> None:
 
 def test_grid_carino_link_accepts_keyword_arguments() -> None:
     """The advertised ``text_signature`` name is the real keyword name."""
-    period = json.loads(_grid_golden_period_json())
-    linked = json.loads(grid_carino_link(periods=[period, period]).to_json())
+    p1 = json.loads(_grid_golden_period_json("2025-01-01", "2025-04-01"))
+    p2 = json.loads(_grid_golden_period_json("2025-04-01", "2025-07-01"))
+    linked = json.loads(grid_carino_link(periods=[p1, p2]).to_json())
     assert len(linked["periods"]) == 2
 
 
@@ -523,11 +551,11 @@ def test_grid_carino_link_rejects_inconsistent_period_contract() -> None:
     period = json.loads(_grid_golden_period_json())
 
     bad_active = {**period, "active_return": period["active_return"] + 0.001}
-    with pytest.raises(PortfolioError, match="active_return"):
+    with pytest.raises(ValueError, match="disagrees with its source observations"):
         grid_carino_link([bad_active]).to_json()
 
     bad_total = {**period, "total_selection": period["total_selection"] + 0.001}
-    with pytest.raises(PortfolioError, match="does not reconcile"):
+    with pytest.raises(ValueError, match="disagrees with its source observations"):
         grid_carino_link([bad_total]).to_json()
 
 

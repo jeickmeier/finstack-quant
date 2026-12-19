@@ -21,8 +21,8 @@ Examples
 >>> from finstack_quant import econ
 >>> spec = {"names": ["x"], "intercept": True, "covariance": "hc0", "level": 0.95}
 >>> fit = econ.linear([[-2], [-1], [0], [1], [2]], [0, 0, 2, 3, 5], spec)
->>> [round(value, 3) for value in fit["coefficients"]]
-[2.0, 1.3]
+>>> import numpy as np
+>>> np.testing.assert_allclose(fit["coefficients"], [2.0, 1.3], atol=1e-10, rtol=0)
 """
 
 from __future__ import annotations
@@ -111,7 +111,6 @@ from finstack_quant.econ._risk import (
     arch_lm as arch_lm,
     distribution_fit as distribution_fit,
     garch as garch,
-    markov_switching as markov_switching,
     risk_backtest as risk_backtest,
     risk_replay as risk_replay,
     volatility_forecast as volatility_forecast,
@@ -218,7 +217,6 @@ __all__ = [
     "linear",
     "local_projection",
     "logit",
-    "markov_switching",
     "mean_reversion",
     "metric_test",
     "migration",

@@ -23,7 +23,16 @@ use time::macros::date;
 
 fn flat_discount(id: &str, as_of: finstack_quant_core::dates::Date, rate: f64) -> DiscountCurve {
     let tenors = [0.0, 0.5, 1.0, 2.0, 3.0, 5.0, 10.0];
-    let knots: Vec<(f64, f64)> = tenors.iter().map(|&t| (t, (-rate * t).exp())).collect();
+    let knots: Vec<(f64, f64)> = tenors
+        .iter()
+        .map(|&t| {
+            (
+                t,
+                finstack_quant_core::cashflow::flat_discount_factor(rate, t)
+                    .expect("valid continuous zero quote"),
+            )
+        })
+        .collect();
     DiscountCurve::builder(id)
         .base_date(as_of)
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
@@ -83,42 +92,22 @@ fn coupon_payment_inside_window_keeps_total_return_identity() {
         .carry_detail
         .as_ref()
         .expect("carry_detail must be present");
-    let coupon_income = cd
-        .coupon_income
-        .as_ref()
-        .map(|line| line.total.amount())
-        .unwrap_or(0.0);
-    // `coupon_income = Δaccrued + cash_paid` = coupon EARNED in the window.
-    // Over a 10-day window that straddles a coupon date (Jan 15 → Jan 25,
-    // coupon on Jan 20), only ~5 post-coupon days of accrual is earned:
-    // 5% × $1M × 5/184 ≈ $1 360. The full $25k payment flows through
-    // `carry = theta + cash_paid`; the partition is checked below.
+    // US settlement calendar, Jan 21 coupon USD 25,000. Eleven days
+    // earned on 30/360 between Jan 16 and Jan 27 settlements. Flat Street yield at Jan 16 settlement is
+    // 3.9987397% continuous. One cent covers solver precision.
     assert!(
-        (1_000.0..2_000.0).contains(&coupon_income),
-        "coupon_income must be ~days-earned (~$1 360 for 5 post-coupon days), got {coupon_income}"
+        (cd.coupon_income.as_ref().unwrap().total.amount() - 1_527.77777778).abs() < 1e-6,
+        "{cd:?}"
     );
-
-    // Partition: coupon_income + pull_to_par + roll_down ≈ carry_total.
-    let ptp = cd.pull_to_par.map(|m| m.amount()).unwrap_or(0.0);
-    let roll = cd
-        .roll_down
-        .as_ref()
-        .map(|l| l.total.amount())
-        .unwrap_or(0.0);
-    let carry_total = cd.total.amount();
-    let sum = coupon_income + ptp + roll;
     assert!(
-        (sum - carry_total).abs() < 1.0,
-        "partition coupon_income + ptp + roll ({sum:.4}) must ≈ carry_total ({carry_total:.4})"
+        (cd.pull_to_par.unwrap().amount() + 356.84525346).abs() < 0.01,
+        "{cd:?}"
     );
-
-    let total = attribution.total_pnl.amount();
-    // With identical markets, carry is the only factor: total ≈ carry.
-    assert!(
-        (total - attribution.carry.amount()).abs() < 1e-6,
-        "with unchanged markets the total ({total}) must equal carry ({})",
-        attribution.carry.amount()
-    );
+    assert!((cd.roll_down.as_ref().unwrap().total.amount() + 15.67187323).abs() < 0.01);
+    assert!((cd.total.amount() - 1_155.26065109).abs() < 1e-6);
+    assert!((attribution.carry.amount() - 1_155.26065109).abs() < 1e-6);
+    assert!((attribution.total_pnl.amount() - 1_155.26065109).abs() < 1e-6);
+    assert!((attribution.mark_to_market_pnl.unwrap().amount() + 23_844.73934891).abs() < 1e-6);
     assert!(
         attribution.residual.amount().abs() < 1e-6,
         "residual must be ~0, got {}",
@@ -170,6 +159,15 @@ fn negative_rates_regime_attribution_succeeds() {
     )
     .expect("negative-rate attribution should succeed");
 
+    // Independent EUR 1% semiannual coupon ladder (usny ModifiedFollowing)
+    // with log-linear ACT/365F discounts at -50bp and -40bp.
+    assert!(
+        (attribution.total_pnl.amount() + 5228.96287).abs() < 0.01,
+        "{}",
+        attribution.total_pnl
+    );
+    assert!((attribution.rates_curves_pnl.amount() + 5214.22556).abs() < 0.01);
+    assert!((attribution.carry.amount() + 14.73731).abs() < 0.01);
     assert!(
         attribution.rates_curves_pnl.amount() < 0.0,
         "rates up (−50bp → −40bp) must show a loss on a long bond, got {}",
@@ -235,7 +233,7 @@ fn metrics_based_attributes_forward_curve_basis_move() {
     measures.insert(MetricId::custom("bucketed_dv01::USD-SOFR-3M::5y"), -480.0);
 
     // Expected: forward DV01s × +10bp; discount contributes 0.
-    let expected_rates = (-120.0 - 480.0) * 10.0;
+    let expected_rates = -6_000.0;
 
     let meta = results_meta(&FinstackConfig::default());
     let p0 = 1_000_000.0;
@@ -249,7 +247,7 @@ fn metrics_based_attributes_forward_curve_basis_move() {
     let val_t1 = ValuationResult::stamped_with_meta(
         "BASIS-SWAP",
         as_of_t1,
-        Money::new(p0 + expected_rates, Currency::USD).expect("valid money fixture"),
+        Money::new(994_125.0, Currency::USD).expect("valid money fixture"),
         meta,
     )
     .with_measures(measures);
@@ -272,8 +270,8 @@ fn metrics_based_attributes_forward_curve_basis_move() {
         attribution.rates_curves_pnl.amount()
     );
     assert!(
-        attribution.residual.amount().abs() < 1.0,
-        "a fully-explained basis move must leave ~0 residual, got {}",
+        (attribution.residual.amount() - 125.0).abs() < 1.0,
+        "the independent USD 125 unexplained component must remain in residual, got {}",
         attribution.residual.amount()
     );
 }

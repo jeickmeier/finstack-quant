@@ -17,23 +17,14 @@ use pyo3::prelude::*;
 use std::collections::BTreeMap;
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.frtb", "FrtbSensitivities")]
-#[pyclass(
-    name = "FrtbSensitivities",
-    module = "finstack_quant.margin",
-    skip_from_py_object
-)]
+#[pyclass(name = "FrtbSensitivities", module = "finstack_quant.margin")]
 #[derive(Clone)]
 pub struct PyFrtbSensitivities {
     pub(crate) inner: FrtbSensitivities,
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.frtb", "DrcPosition")]
-#[pyclass(
-    name = "DrcPosition",
-    module = "finstack_quant.margin",
-    frozen,
-    skip_from_py_object
-)]
+#[pyclass(name = "DrcPosition", module = "finstack_quant.margin", frozen)]
 pub(crate) struct PyDrcPosition {
     inner: DrcPosition,
 }
@@ -358,12 +349,7 @@ tabular_methods!(
 );
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.frtb", "FrtbSbaEngine")]
-#[pyclass(
-    name = "FrtbSbaEngine",
-    module = "finstack_quant.margin",
-    skip_from_py_object,
-    frozen
-)]
+#[pyclass(name = "FrtbSbaEngine", module = "finstack_quant.margin", frozen)]
 pub struct PyFrtbSbaEngine {
     inner: FrtbSbaEngine,
 }
@@ -431,12 +417,7 @@ impl PyFrtbSbaEngine {
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._regulatory.frtb", "FrtbSbaResult")]
-#[pyclass(
-    name = "FrtbSbaResult",
-    module = "finstack_quant.margin",
-    frozen,
-    skip_from_py_object
-)]
+#[pyclass(name = "FrtbSbaResult", module = "finstack_quant.margin", frozen)]
 #[derive(Clone)]
 pub struct PyFrtbSbaResult {
     inner: FrtbSbaResult,

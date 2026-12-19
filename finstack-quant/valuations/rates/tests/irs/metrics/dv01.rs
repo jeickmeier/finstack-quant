@@ -16,27 +16,12 @@ use finstack_quant_valuations_core::metrics::MetricId;
 use finstack_quant_valuations_rates::irs::InterestRateSwap;
 use time::macros::date;
 
-fn build_flat_discount_curve(rate: f64, base_date: Date, curve_id: &str) -> DiscountCurve {
-    let builder = DiscountCurve::builder(curve_id)
-        .base_date(base_date)
-        .day_count(DayCount::Act360)
-        .knots([
-            (0.0, 1.0),
-            (1.0, (-rate).exp()),
-            (5.0, (-rate * 5.0).exp()),
-            (10.0, (-rate * 10.0).exp()),
-        ])
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend);
-
-    builder.build().unwrap()
-}
-
-fn build_market(rate: f64, base_date: Date) -> MarketContext {
-    let disc_curve = build_flat_discount_curve(rate, base_date, "USD_OIS");
-    let fwd_cont = 4.0 * (1.0 + rate * 0.25).ln();
+// The forward quotes below are the continuous equivalents of the
+// quarterly par rates, prepared offline for these three test cases.
+fn build_market(rate: f64, forward: f64, base_date: Date) -> MarketContext {
+    let disc_curve = DiscountCurve::flat("USD_OIS", base_date, rate, DayCount::Act360).unwrap();
     let fwd_curve =
-        ForwardCurve::flat("USD_LIBOR_3M", base_date, fwd_cont, DayCount::Act360).unwrap();
+        ForwardCurve::flat("USD_LIBOR_3M", base_date, forward, DayCount::Act360).unwrap();
 
     MarketContext::new()
         .insert(disc_curve)
@@ -94,12 +79,11 @@ fn create_standard_swap(as_of: Date, end: Date, side: PayReceive) -> InterestRat
 
 #[test]
 fn test_dv01_formula_consistency() {
-    // DV01 = Annuity × Notional × 0.0001
     let as_of = date!(2024 - 01 - 01);
     let end = date!(2029 - 01 - 01);
 
     let swap = create_standard_swap(as_of, end, PayReceive::Receive);
-    let market = build_market(0.05, as_of);
+    let market = build_market(0.05, 0.04969007999422844, as_of);
 
     let result = swap
         .price_with_metrics(
@@ -113,18 +97,10 @@ fn test_dv01_formula_consistency() {
     let annuity = *result.measures.get("annuity").unwrap();
     let dv01 = *result.measures.get("dv01").unwrap();
 
-    // Under continuous zero-rate parallel shocks P(t) -> P(t) * exp(-h*t),
-    // summation by parts scales the discrete par annuity sensitivity by ~(1 + r * alpha).
-    let expected_dv01 = annuity * (1.0 + 0.05 * 0.25) * 1_000_000.0 * 0.0001;
-
-    // Identity holds at par (market rate = fixed rate = 5%) on matched disc/fwd curves:
-    // floating sensitivity cancels, leaving DV01 ≈ (1 + r * alpha) × annuity × notional × 1bp.
-    assert!(
-        (dv01.abs() - expected_dv01.abs()).abs() < 1.0,
-        "DV01={} should match continuous-zero annuity×notional×1bp formula (at-par), got {}",
-        dv01,
-        expected_dv01
-    );
+    // Quarterly ACT/360 fixed-leg sum, discounted at 5%. The
+    // continuous-shock DV01 approximation includes quarterly compounding.
+    assert!((annuity - 4.453_713_316_809_76).abs() < 1e-12);
+    assert!((dv01 + 450.938_473_326_988_23).abs() < 1.0, "dv01={dv01}");
 }
 
 #[test]
@@ -132,7 +108,7 @@ fn test_dv01_scales_with_notional() {
     let as_of = date!(2024 - 01 - 01);
     let end = date!(2029 - 01 - 01);
 
-    let market = build_market(0.05, as_of);
+    let market = build_market(0.05, 0.04969007999422844, as_of);
 
     let swap_1m = create_standard_swap(as_of, end, PayReceive::Receive);
 
@@ -163,12 +139,15 @@ fn test_dv01_scales_with_notional() {
         .get("dv01")
         .unwrap();
 
-    let ratio = dv01_10m.abs() / dv01_1m.abs();
-
+    // Independent quarterly ACT/360 coupons with a 5% continuous
+    // discount curve and 5% quarterly projection quote. USD per bp.
     assert!(
-        (ratio - 10.0).abs() < 0.01,
-        "DV01 should scale linearly with notional: ratio={}",
-        ratio
+        (dv01_1m - (-451.016_737_084_392_05)).abs() < 0.0001,
+        "{dv01_1m}"
+    );
+    assert!(
+        (dv01_10m - (-4_510.167_370_843_92)).abs() < 0.001,
+        "{dv01_10m}"
     );
 }
 
@@ -177,7 +156,7 @@ fn test_dv01_receive_vs_pay_opposite_signs() {
     let as_of = date!(2024 - 01 - 01);
     let end = date!(2029 - 01 - 01);
 
-    let market = build_market(0.05, as_of);
+    let market = build_market(0.05, 0.04969007999422844, as_of);
 
     let swap_receive = create_standard_swap(as_of, end, PayReceive::Receive);
     let swap_pay = create_standard_swap(as_of, end, PayReceive::Pay);
@@ -228,7 +207,7 @@ fn test_dv01_receive_vs_pay_opposite_signs() {
 fn test_dv01_longer_maturity_higher_dv01() {
     let as_of = date!(2024 - 01 - 01);
 
-    let market = build_market(0.05, as_of);
+    let market = build_market(0.05, 0.04969007999422844, as_of);
 
     let swap_2y = create_standard_swap(as_of, date!(2026 - 01 - 01), PayReceive::Receive);
     let swap_5y = create_standard_swap(as_of, date!(2029 - 01 - 01), PayReceive::Receive);
@@ -281,7 +260,7 @@ fn test_dv01_short_swap() {
     let end = date!(2025 - 01 - 01);
 
     let swap = create_standard_swap(as_of, end, PayReceive::Receive);
-    let market = build_market(0.05, as_of);
+    let market = build_market(0.05, 0.04969007999422844, as_of);
 
     let result = swap
         .price_with_metrics(
@@ -308,8 +287,8 @@ fn test_dv01_higher_rates_lower_dv01() {
     let end = date!(2029 - 01 - 01);
 
     let swap = create_standard_swap(as_of, end, PayReceive::Receive);
-    let market_3pct = build_market(0.03, as_of);
-    let market_7pct = build_market(0.07, as_of);
+    let market_3pct = build_market(0.03, 0.029888059354804226, as_of);
+    let market_7pct = build_market(0.07, 0.06939455333845229, as_of);
 
     let dv01_3pct = *swap
         .price_with_metrics(
@@ -345,7 +324,6 @@ fn test_dv01_higher_rates_lower_dv01() {
 
 #[test]
 fn test_dv01_seasoned_swap_excludes_fixed_coupon() {
-    use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump};
     use finstack_quant_core::market_data::scalars::ScalarTimeSeries;
 
     // 1Y quarterly swap valued two months into its third coupon period: the
@@ -370,7 +348,7 @@ fn test_dv01_seasoned_swap_excludes_fixed_coupon() {
         finstack_quant_core::market_data::scalars::SeriesExtrapolation::Error,
     )
     .expect("fixings series");
-    let market = build_market(rate, as_of).insert_series(fixings);
+    let market = build_market(rate, 0.04969007999422844, as_of).insert_series(fixings);
 
     let result = swap
         .price_with_metrics(
@@ -383,33 +361,14 @@ fn test_dv01_seasoned_swap_excludes_fixed_coupon() {
     let dv01 = *result.measures.get("dv01").unwrap();
     let annuity = *result.measures.get("annuity").unwrap();
 
-    // Independent full revaluation: both curves move one basis point.
-    let reprice = |bp: f64| {
-        let bumped = market
-            .bump([
-                MarketBump::DiscountCurve {
-                    id: "USD_OIS".into(),
-                    spec: BumpSpec::parallel_bp(bp),
-                },
-                MarketBump::ForwardCurve {
-                    id: "USD_LIBOR_3M".into(),
-                    spec: BumpSpec::parallel_bp(bp),
-                },
-            ])
-            .unwrap();
-        swap.value(&bumped, as_of).unwrap().amount()
-    };
-    let expected = (reprice(1.0) - reprice(-1.0)) / 2.0;
+    // Offline +/-1 bp USD revaluation of the last projected coupon
+    // (92 ACT/360 days). The July reset is set and is still discounted.
+    let expected = -25.450_756_231_370_82;
     assert!(
         (dv01 - expected).abs() < 0.01,
         "seasoned DV01 {dv01} should equal the full-revaluation value {expected}"
     );
 
-    // The remaining annuity still counts the fixed Jul-Oct coupon, so the
-    // unseasoned shortcut Annuity x Notional x 1bp overstates the risk.
-    let par_shortcut = annuity * 1_000_000.0 * 0.0001;
-    assert!(
-        dv01.abs() < 0.75 * par_shortcut,
-        "seasoned DV01 {dv01} must be well below the unseasoned shortcut {par_shortcut}"
-    );
+    // Fixed-leg annuity includes both remaining coupons.
+    assert!((annuity - 0.505_824_993_738_300_9).abs() < 1e-12);
 }

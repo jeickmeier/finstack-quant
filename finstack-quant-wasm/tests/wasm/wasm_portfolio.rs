@@ -118,23 +118,40 @@ fn aggregate_full_cashflows_returns_a_structured_object_for_an_empty_portfolio()
 
 #[wasm_bindgen_test]
 fn brinson_fachler_reconstructs_active_return() {
+    let config = serde_json::json!({
+        "start": "2025-01-01",
+        "end": "2025-04-01",
+        "currency": "USD",
+        "basis": {
+            "portfolio_series_id": "PORT",
+            "benchmark_series_id": "BENCH",
+            "return_policy": "total_return",
+            "valuation": "dirty settlement",
+            "fx": "native USD",
+            "fees": "net of fees"
+        }
+    });
     let sectors = serde_json::json!([
         {
             "sector": "A",
-            "portfolio_weight": 0.60,
-            "benchmark_weight": 0.40,
+            "portfolio_weight": "0.60",
+            "benchmark_weight": "0.40",
             "portfolio_return": 0.08,
             "benchmark_return": 0.06
         },
         {
             "sector": "B",
-            "portfolio_weight": 0.40,
-            "benchmark_weight": 0.60,
+            "portfolio_weight": "0.40",
+            "benchmark_weight": "0.60",
             "portfolio_return": 0.01,
             "benchmark_return": 0.03
         }
     ]);
-    let result = brinson_fachler(JsValue::from(&sectors.to_string())).unwrap();
+    let result = brinson_fachler(
+        JsValue::from(&sectors.to_string()),
+        JsValue::from(&config.to_string()),
+    )
+    .unwrap();
     let reconstructed = get_f64(&result, "total_allocation")
         + get_f64(&result, "total_selection")
         + get_f64(&result, "total_interaction");
@@ -144,19 +161,41 @@ fn brinson_fachler_reconstructs_active_return() {
 
 #[wasm_bindgen_test]
 fn carino_link_reconstructs_compounded_active_return() {
+    let basis = serde_json::json!({
+        "portfolio_series_id": "PORT",
+        "benchmark_series_id": "BENCH",
+        "return_policy": "total_return",
+        "valuation": "dirty settlement",
+        "fx": "native USD",
+        "fees": "net of fees"
+    });
+    let configs = [
+        serde_json::json!({
+            "start": "2025-01-01",
+            "end": "2025-04-01",
+            "currency": "USD",
+            "basis": basis
+        }),
+        serde_json::json!({
+            "start": "2025-04-01",
+            "end": "2025-07-01",
+            "currency": "USD",
+            "basis": basis
+        }),
+    ];
     let periods = serde_json::json!([
         [
             {
                 "sector": "A",
-                "portfolio_weight": 0.70,
-                "benchmark_weight": 0.50,
+                "portfolio_weight": "0.70",
+                "benchmark_weight": "0.50",
                 "portfolio_return": 0.10,
                 "benchmark_return": 0.06
             },
             {
                 "sector": "B",
-                "portfolio_weight": 0.30,
-                "benchmark_weight": 0.50,
+                "portfolio_weight": "0.30",
+                "benchmark_weight": "0.50",
                 "portfolio_return": 0.04,
                 "benchmark_return": 0.05
             }
@@ -164,15 +203,15 @@ fn carino_link_reconstructs_compounded_active_return() {
         [
             {
                 "sector": "A",
-                "portfolio_weight": 0.60,
-                "benchmark_weight": 0.50,
+                "portfolio_weight": "0.60",
+                "benchmark_weight": "0.50",
                 "portfolio_return": 0.02,
                 "benchmark_return": 0.03
             },
             {
                 "sector": "B",
-                "portfolio_weight": 0.40,
-                "benchmark_weight": 0.50,
+                "portfolio_weight": "0.40",
+                "benchmark_weight": "0.50",
                 "portfolio_return": -0.01,
                 "benchmark_return": 0.00
             }
@@ -183,7 +222,16 @@ fn carino_link_reconstructs_compounded_active_return() {
         .as_array()
         .unwrap()
         .iter()
-        .map(|sectors| as_json(&brinson_fachler(JsValue::from(&sectors.to_string())).unwrap()))
+        .zip(configs.iter())
+        .map(|(sectors, cfg)| {
+            as_json(
+                &brinson_fachler(
+                    JsValue::from(&sectors.to_string()),
+                    JsValue::from(&cfg.to_string()),
+                )
+                .unwrap(),
+            )
+        })
         .collect();
     let result = carino_link(JsValue::from(
         &serde_json::Value::from(period_results).to_string(),
@@ -202,14 +250,20 @@ fn carino_link_reconstructs_compounded_active_return() {
 
 #[wasm_bindgen_test]
 fn twrr_linked_geometrically_links_returns() {
+    let dates = JsValue::from(
+        serde_wasm_bindgen::to_value(&["2024-01-01", "2024-07-01", "2025-01-01"]).unwrap(),
+    );
     let result = twrr_linked(
         JsValue::from(&serde_json::json!([0.05, 0.03]).to_string()),
-        JsValue::from(1.0),
+        dates,
     )
     .unwrap();
     assert!((get_f64(&result, "cumulative") - 0.0815).abs() < 1e-12);
-    assert!((get_f64(&result, "annualised") - 0.0815).abs() < 1e-12);
+    assert!(
+        (get_f64(&result, "annualised") - (1.0815_f64.powf(365.0 / 366.0) - 1.0)).abs() < 1e-12
+    );
     assert_eq!(as_json(&result)["is_annualised"], serde_json::json!(true));
+    assert_eq!(as_json(&result)["terminal_loss"], serde_json::json!(false));
     assert_eq!(as_json(&result)["num_periods"], serde_json::json!(2));
 }
 

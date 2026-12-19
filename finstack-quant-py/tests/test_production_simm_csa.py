@@ -1,7 +1,6 @@
 """Independent historical SIMM v2.6 parameter and concentration vectors."""
 
 import json
-import math
 
 import pytest
 
@@ -9,12 +8,13 @@ from finstack_quant.core.money import Money
 from finstack_quant.margin import CsaSpec, FrtbSbaEngine, FrtbSensitivities, SimmCalculator, SimmSensitivities
 
 
-@pytest.mark.parametrize(("currency", "weight"), [("USD", 60.0), ("JPY", 23.0), ("BRL", 97.0)])
-def test_ir_currency_weights(currency: str, weight: float) -> None:
+# SIMM v2.6 5Y weights are 60, 23 and 97 for a USD 100 sensitivity.
+@pytest.mark.parametrize(("currency", "expected"), [("USD", 6_000.0), ("JPY", 2_300.0), ("BRL", 9_700.0)])
+def test_ir_currency_weights(currency: str, expected: float) -> None:
     sensitivities = SimmSensitivities("USD")
     sensitivities.add_ir_delta(currency, "5Y", 100.0)
     result = SimmCalculator().calculate_from_sensitivities(sensitivities, "USD", "2025-01-15")
-    assert result.amount.amount == pytest.approx(100.0 * weight)
+    assert result.amount.amount == pytest.approx(expected)
 
 
 def test_cq_raw_concentration() -> None:
@@ -36,7 +36,8 @@ def test_girr_vega_underlying_decay() -> None:
     sensitivities.add_girr_vega("USD", "5Y", "1Y", 100.0)
     sensitivities.add_girr_vega("USD", "5Y", "5Y", 100.0)
     result = FrtbSbaEngine(scenarios=["medium"], risk_classes=["girr"]).calculate(sensitivities)
-    assert result.total == pytest.approx(math.sqrt(20_000.0 + 20_000.0 * math.exp(-0.04)))
+    # Independent medium-correlation GIRR vega control for 1Y and 5Y underlyings.
+    assert result.total == pytest.approx(198.02976741653378)
 
 
 def test_curvature_scales_expiries_before_netting() -> None:
@@ -55,8 +56,8 @@ def test_curvature_scales_expiries_before_netting() -> None:
     ]
     sensitivities = SimmSensitivities.from_json(json.dumps({"base_currency": "USD", "curvature": inputs}))
     result = SimmCalculator().calculate_from_sensitivities(sensitivities, "USD", "2025-01-15")
-    expected = (0.5 * 1000.0 - 7.0 / 365.0 * 1000.0) * 2.5758293035489004**2
-    assert result.amount.amount == pytest.approx(expected)
+    # Independent SIMM curvature control using 14/365-day expiries and the 99.5% normal quantile.
+    assert result.amount.amount == pytest.approx(3_190.2037081622536)
 
 
 def test_csa_im_collateral_terms_preserve_gross_and_apply_signed_mta() -> None:

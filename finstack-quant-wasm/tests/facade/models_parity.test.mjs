@@ -5,7 +5,8 @@
  * `finstack-quant-py/tests/data/models_parity_golden.json`. The pytest
  * `finstack-quant-py/tests/test_models_wasm_parity.py` computes the same cases
  * through the Python binding against the same file, so both hosts are pinned to
- * one set of Rust results. The file is regenerated from Python (see the pytest).
+ * one read-only Rust baseline for host agreement. The independent controls
+ * below test the financial quantities separately.
  *
  * Requires the wasm-pack web build: npm run build (mise run wasm-build).
  */
@@ -20,7 +21,12 @@ await init({
 });
 
 const repoFile = (path) => readFileSync(new URL(`../../../${path}`, import.meta.url), 'utf8');
+const INPUTS = JSON.parse(repoFile('finstack-quant-py/tests/data/models_parity_inputs.json'));
 const GOLDEN = JSON.parse(repoFile('finstack-quant-py/tests/data/models_parity_golden.json'));
+const REFERENCES = {
+  ...JSON.parse(repoFile('finstack-quant-py/tests/data/models_credit_independent.json')),
+  ...JSON.parse(repoFile('finstack-quant-py/tests/data/models_independent.json')),
+};
 const CANONICAL_MODEL = repoFile(
   'finstack-quant/factor/tests/data/canonical/credit_factor_model.json'
 );
@@ -164,7 +170,7 @@ const gbmGrid = { type: 'uniform', expiry: 1, num_steps: 252 };
 const asianSettings = {
   time_grid: { ...gbmGrid, num_steps: 12 },
   averaging: 'arithmetic',
-  fixings: Array.from({ length: 12 }, (_, i) => ({ step: i + 1, multiplier: 1 })),
+  fixings: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((step) => ({ step, multiplier: 1 })),
   history: [],
 };
 const gbmMarket = (optionType) => {
@@ -180,22 +186,12 @@ const gbmMarket = (optionType) => {
   };
 };
 // Match the Python parity fixture's explicit flat-carry forwards and settlement.
-const asianRequest = (optionType, averaging, count) => {
-  const [spot, strike, rate, dividendYield, volatility, expiry] = GBM;
-  return {
-    strike,
-    option_type: optionType,
-    averaging,
-    volatility,
-    payment_time: expiry,
-    payment_df: Math.exp(-rate * expiry),
-    observed_fixings: [],
-    projected_fixings: Array.from({ length: count }, (_, i) => {
-      const time = ((i + 1) * expiry) / count;
-      return { time, forward: spot * Math.exp((rate - dividendYield) * time) };
-    }),
-  };
-};
+const asianRequest = (optionType, averaging, schedule) => ({
+  ...INPUTS.asian,
+  option_type: optionType,
+  averaging,
+  projected_fixings: INPUTS[schedule],
+});
 /** `GBM` as the `GbmEuropeanFdSpec` of the finite-difference Greeks. */
 const gbmFdSpec = (optionType) => ({
   ...gbmMarket(optionType),
@@ -322,7 +318,16 @@ const YIELDS = [
   [0.03, 0.033, 0.037, 0.041],
   [0.034, 0.035, 0.039, 0.043],
 ];
-const CHANGES = YIELDS.slice(1).map((row, i) => row.map((value, j) => value - YIELDS[i][j]));
+// Fixed successive yield changes in decimal units, all four tenors.
+const CHANGES = [
+  [0.001, 0.001, 0, 0.001],
+  [-0.002, -0.002, -0.001, -0.002],
+  [0.003, 0.003, 0.003, 0.002],
+  [0.001, 0, -0.001, 0.001],
+  [-0.002, -0.002, -0.001, -0.002],
+  [-0.001, 0.001, 0.001, 0.001],
+  [0.004, 0.002, 0.002, 0.002],
+];
 const STRIKES = [80.0, 90.0, 100.0, 110.0, 120.0];
 const EXPIRIES = [0.5, 1.0];
 const VOLS = [
@@ -355,21 +360,6 @@ const generator = () => new credit.migration.GeneratorMatrix(scale(), GENERATOR)
 const masterScale = () => new credit.pd.MasterScale(GRADES);
 const panel = () => new dtsm.YieldPanel(TENORS, YIELDS);
 const money = (estimate) => [Number(estimate.mean.amount), estimate.stderr];
-/**
- * Parse every `Money` wire amount (a decimal string) into a number. The two
- * hosts link different `exp`/`ln` implementations, so simulated amounts can
- * differ in the last digit; as numbers they get the shared tolerance.
- */
-const numericAmounts = (value) => {
-  if (Array.isArray(value)) return value.map(numericAmounts);
-  if (value === null || typeof value !== 'object') return value;
-  const keys = Object.keys(value).sort();
-  if (keys.length === 2 && keys[0] === 'amount' && keys[1] === 'currency')
-    return { amount: Number(value.amount), currency: value.currency };
-  return Object.fromEntries(
-    Object.entries(value).map(([key, item]) => [key, numericAmounts(item)])
-  );
-};
 const json = (handle) => JSON.parse(handle.toJson());
 const cube = () =>
   new core.VolCube(
@@ -383,11 +373,11 @@ const cube = () =>
     [0.03, 0.035]
   );
 const surfaceVols = (surface) => Array.from(surface.vols);
-const discountCurve = (rate) =>
+const discountCurve = (knots) =>
   new core.DiscountCurve({
     id: 'USD-OIS',
     baseDate: '2025-01-15',
-    knots: [0.0, 0.5, 1.0, 2.0].flatMap((t) => [t, Math.exp(-rate * t)]),
+    knots: knots.flat(),
     interp: 'monotone_convex',
     extrapolation: 'extend',
     dayCount: 'act_365f',
@@ -802,7 +792,7 @@ const CASES = {
       payoffs: true,
     });
     european.free();
-    return numericAmounts(result.capture);
+    return result.capture;
   },
   'monte_carlo.asian': () => {
     const asian = new monteCarlo.PathDependentPricer(2000, 42, false);
@@ -814,8 +804,8 @@ const CASES = {
   'monte_carlo.lrm_greeks': () => {
     const asian = new monteCarlo.PathDependentPricer(2000, 42, false);
     return [
-      numericAmounts(asian.priceWithLrmGreeks(gbmMarket('call'), asianSettings)),
-      numericAmounts(asian.priceWithLrmGreeks(gbmMarket('put'), asianSettings, 'EUR')),
+      asian.priceWithLrmGreeks(gbmMarket('call'), asianSettings),
+      asian.priceWithLrmGreeks(gbmMarket('put'), asianSettings, 'EUR'),
     ];
   },
   'monte_carlo.lsmc': () => {
@@ -871,10 +861,7 @@ const CASES = {
       gbmMarket('call'),
       gbmGrid
     );
-    return [
-      monteCarlo.relativeStderr(estimate),
-      estimate.stderr / Math.abs(Number(estimate.mean.amount)),
-    ];
+    return monteCarlo.relativeStderr(estimate);
   },
 
   'hull_white.params': () => {
@@ -897,16 +884,16 @@ const CASES = {
       CAP_PERIODS,
       0.03,
       true,
-      discountCurve(0.03),
-      discountCurve(0.03)
+      discountCurve(INPUTS.discount),
+      discountCurve(INPUTS.discount)
     ),
     hullWhite.hw1fCapFloorPrice(
       new hullWhite.HullWhiteParams(0.05, 0.01),
       CAP_PERIODS,
       0.03,
       false,
-      discountCurve(0.03),
-      discountCurve(0.035)
+      discountCurve(INPUTS.discount),
+      discountCurve(INPUTS.projection)
     ),
   ],
   'dtsm.yield_panel': () => [panel().numDates, panel().numTenors, panel().yieldChanges()],
@@ -930,9 +917,9 @@ const CASES = {
       pca.componentsForThreshold(0.9),
       list(pca.scenario([1.0])),
       list(pca.applyScenario([0.03, 0.032, 0.036, 0.04], [1.0, -0.5])),
-      dtsm.YieldPca.fitYieldChanges(CHANGES).truncated(2).eigenvalues,
-      list(dtsm.YieldPca.fitYieldChanges(CHANGES).scenario([1.0, 0.0])),
-      list(dtsm.YieldPca.fitYieldChanges(CHANGES).cumulativeVariance),
+      dtsm.YieldPca.fitYieldChanges(CHANGES, TENORS).truncated(2).eigenvalues,
+      list(dtsm.YieldPca.fitYieldChanges(CHANGES, TENORS).scenario([1.0, 0.0])),
+      list(dtsm.YieldPca.fitYieldChanges(CHANGES, TENORS).cumulativeVariance),
     ];
   },
 
@@ -1027,7 +1014,7 @@ const CASES = {
           [0.002, 0.003],
           {}
         ),
-        [1.1 * Math.exp(0.01 * 0.5), 1.1 * Math.exp(0.01 * 1.0)],
+        INPUTS.fx_forwards,
         'vol'
       )
     ),
@@ -1084,9 +1071,9 @@ const CASES = {
       )
     ),
   'closed_form.asian': () => [
-    models.asianOptionPrice(asianRequest('call', 'arithmetic', 12)),
-    models.asianOptionPrice(asianRequest('put', 'geometric', 12)),
-    models.asianOptionPrice(asianRequest('call', 'arithmetic', 1)),
+    models.asianOptionPrice(asianRequest('call', 'arithmetic', 'monthly')),
+    models.asianOptionPrice(asianRequest('put', 'geometric', 'monthly')),
+    models.asianOptionPrice(asianRequest('call', 'arithmetic', 'terminal')),
   ],
   'closed_form.quanto': () => [
     models.quantoOptionPrice(
@@ -1216,13 +1203,7 @@ const CASES = {
     ),
   ],
   'volatility.calibrate_svi': () =>
-    volatility.calibrateSvi(
-      STRIKES,
-      STRIKES.map((strike) => volatility.sviImpliedVol(SVI, Math.log(strike / 100.0), 1.0)),
-      100.0,
-      1.0,
-      0.001
-    ),
+    volatility.calibrateSvi(STRIKES, INPUTS.svi_quotes, 100.0, 1.0, 0.001),
 };
 
 /** Reduce a result to JSON data (typed arrays become arrays). */
@@ -1231,11 +1212,25 @@ const plain = (value) =>
     JSON.stringify(value, (_key, item) => (ArrayBuffer.isView(item) ? Array.from(item) : item))
   );
 
+const DECIMAL_AMOUNT_RE = /^-?\d+(?:\.\d+)?$/;
+
+function moneyAmountNumber(actual, where) {
+  assert.equal(typeof actual, 'string', where);
+  assert.match(actual, DECIMAL_AMOUNT_RE, where);
+  const parsed = Number(actual);
+  assert.ok(Number.isFinite(parsed), where);
+  return parsed;
+}
+
 function assertClose(actual, expected, where) {
   if (typeof expected === 'number') {
-    assert.equal(typeof actual, 'number', where);
-    const tolerance = Math.max(ABS_TOL, REL_TOL * Math.max(Math.abs(actual), Math.abs(expected)));
-    assert.ok(Math.abs(actual - expected) <= tolerance, `${where}: ${actual} vs ${expected}`);
+    const actualNum = where.endsWith('.amount') ? moneyAmountNumber(actual, where) : actual;
+    assert.equal(typeof actualNum, 'number', where);
+    const tolerance = Math.max(
+      ABS_TOL,
+      REL_TOL * Math.max(Math.abs(actualNum), Math.abs(expected))
+    );
+    assert.ok(Math.abs(actualNum - expected) <= tolerance, `${where}: ${actualNum} vs ${expected}`);
   } else if (Array.isArray(expected)) {
     assert.ok(Array.isArray(actual), where);
     assert.equal(actual.length, expected.length, where);
@@ -1249,7 +1244,45 @@ function assertClose(actual, expected, where) {
   }
 }
 
-test('the golden file lists exactly the facade cases', () => {
+// Reference rows select independently verified quantities. The full parity
+// checks below also cover host representation, shape and all other fields.
+function assertIndependent(actual, expected, absTol, where) {
+  if (typeof expected === 'number') {
+    const actualNum = where.endsWith('.amount') ? moneyAmountNumber(actual, where) : actual;
+    assert.equal(typeof actualNum, 'number', where);
+    assert.ok(Number.isFinite(actualNum), where);
+    assert.ok(Math.abs(actualNum - expected) <= absTol, `${where}: ${actualNum} vs ${expected}`);
+  } else if (expected !== null && typeof expected === 'object') {
+    for (const [key, value] of Object.entries(expected)) {
+      assertIndependent(actual[key], value, absTol, `${where}.${key}`);
+    }
+  } else {
+    assert.equal(actual, expected, where);
+  }
+}
+
+for (const [name, { source, abs_tol, expected }] of Object.entries(REFERENCES)) {
+  test(`WASM matches independent reference: ${name}`, () => {
+    assertIndependent(plain(CASES[name]()), expected, abs_tol, `${name} (${source})`);
+  });
+}
+
+test('yield panels and explicit changes agree with the NumPy sample covariance spectrum', () => {
+  const values = CASES['dtsm.yield_pca']();
+  const eigenvalues = [
+    1.3220159284670893e-5, 1.0124073945523095e-6, 5.490099768013224e-7, 2.7947153499281792e-8,
+  ];
+  assertClose(
+    values[0],
+    [0.8926795658459447, 0.0683619141016029, 0.0370714132245266, 0.0018871068279257806],
+    'variance shares'
+  );
+  assertClose(values[1], eigenvalues, 'yield panel');
+  assertClose(values[5], eigenvalues.slice(0, 2), 'yield changes');
+});
+
+test('every facade case has an independent reference and a cross-host parity row', () => {
+  assert.deepEqual(Object.keys(REFERENCES).sort(), Object.keys(CASES).sort());
   assert.deepEqual(Object.keys(CASES).sort(), Object.keys(GOLDEN).sort());
 });
 

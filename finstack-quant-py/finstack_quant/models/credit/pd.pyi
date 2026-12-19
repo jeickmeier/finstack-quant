@@ -782,8 +782,7 @@ def pit_to_ttc(pd_pit: float, asset_correlation: float, cycle_index: float) -> f
     Examples
     --------
     >>> from finstack_quant.models.credit import pd as pdm
-    >>> round(pdm.pit_to_ttc(0.03, 0.12, -1.0), 4)
-    0.0174
+    >>> assert abs(pdm.pit_to_ttc(0.03, 0.12, -1.0) - 0.01739686174365239) < 1e-10
     """
     ...
 
@@ -818,8 +817,7 @@ def ttc_to_pit(pd_ttc: float, asset_correlation: float, cycle_index: float) -> f
     Examples
     --------
     >>> from finstack_quant.models.credit import pd as pdm
-    >>> pdm.ttc_to_pit(0.02, 0.12, -1.0) > 0.02
-    True
+    >>> assert abs(pdm.ttc_to_pit(0.02, 0.12, -1.0) - 0.03437727745634185) < 1e-10
     """
     ...
 

@@ -5,6 +5,7 @@ use finstack_quant_core::money::Money;
 use finstack_quant_valuations_structured_credit::cmo::waterfall::execute_waterfall_with_principal_breakdown;
 use finstack_quant_valuations_structured_credit::cmo::{CmoTranche, CmoWaterfall};
 
+const MONTH: f64 = 0.083_333_333_333_333_33;
 const PAYMENT: Date = time::macros::date!(2024 - 02 - 25);
 
 fn create_test_waterfall() -> CmoWaterfall {
@@ -28,7 +29,7 @@ fn test_sequential_waterfall() {
         0.0,
         500.0,
         1.0,
-        1.0 / 12.0,
+        MONTH,
         PAYMENT,
     )
     .expect("valid waterfall fixture");
@@ -61,7 +62,7 @@ fn test_waterfall_payoff_a() {
         0.0,
         500.0,
         1.0,
-        1.0 / 12.0,
+        MONTH,
         PAYMENT,
     )
     .expect("valid waterfall fixture");
@@ -95,7 +96,7 @@ fn test_interest_allocation() {
         0.0,
         500.0,
         1.0,
-        1.0 / 12.0,
+        MONTH,
         PAYMENT,
     )
     .expect("valid waterfall fixture");
@@ -108,7 +109,7 @@ fn test_interest_allocation() {
         .expect("A tranche allocation not found");
 
     // A: 40,000 × 0.04 / 12 = 133.33
-    assert!(a_alloc.interest > 100.0 && a_alloc.interest < 200.0);
+    assert!((a_alloc.interest - 133.333_333_333_333_34).abs() < 1e-9);
 }
 
 /// Finding 17: when collateral interest cannot cover the tranche coupons,
@@ -126,34 +127,27 @@ fn interest_shortfall_reported_per_tranche() {
         0.0,
         200.0,
         1.0,
-        1.0 / 12.0,
+        MONTH,
         PAYMENT,
     )
     .expect("valid waterfall fixture");
 
-    let total_shortfall: f64 = result
-        .allocations
-        .iter()
-        .map(|a| a.interest_shortfall)
-        .sum();
-    let total_interest: f64 = result.allocations.iter().map(|a| a.interest).sum();
-    assert!((total_interest - 200.0).abs() < 1e-9);
-    assert!(
-        (total_shortfall - (4_900.0 / 12.0 - 200.0)).abs() < 1e-6,
-        "total shortfall must equal unmet coupon demand, got {total_shortfall}"
-    );
-
-    // Senior A is paid in full; the most junior C bears the shortfall.
-    let a = result
-        .allocations
-        .iter()
-        .find(|x| x.tranche_id == "A")
-        .expect("A allocation");
-    let c = result
-        .allocations
-        .iter()
-        .find(|x| x.tranche_id == "C")
-        .expect("C allocation");
-    assert!(a.interest_shortfall < 1e-9, "senior tranche paid first");
-    assert!(c.interest_shortfall > 0.0, "junior tranche bears shortfall");
+    // The monthly coupon schedule pays A in full, then B before C.
+    assert_eq!(result.allocations.len(), 3);
+    for (id, paid, shortfall) in [
+        ("A", 133.333_333_333_333_34, 0.0),
+        ("B", 66.666_666_666_666_67, 58.333_333_333_333_33),
+        ("C", 0.0, 150.0),
+    ] {
+        let allocation = result
+            .allocations
+            .iter()
+            .find(|a| a.tranche_id == id)
+            .expect("allocation");
+        assert!((allocation.interest - paid).abs() < 1e-9, "{id}");
+        assert!(
+            (allocation.interest_shortfall - shortfall).abs() < 1e-9,
+            "{id}"
+        );
+    }
 }

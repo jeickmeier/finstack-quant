@@ -13,14 +13,15 @@
 //!   stats, EWMA, drawdown, Hampel filter, …). Entry point:
 //!   [`transform_timeseries`].
 //! - **Cross-sectional** — Transforms across entities within each time
-//!   partition (rank, z-score, normalize, winsorize, …). Entry point:
-//!   [`transform_cross_sectional`].
+//!   partition or `(time_key, group)` sub-partition (rank, z-score, normalize,
+//!   winsorize, …). Entry point: [`transform_cross_sectional`].
 //! - **Panel** — JSON-specified or typed-spec pipeline of named time-series and
 //!   cross-sectional operations. Entry point: [`transform_panel_json`] /
 //!   [`transform_panel`].
-//! - **Multi** — Pairwise and grouped transforms, signal cleaning, and
-//!   neutralization helpers. Entry point: [`neutralize`],
-//!   [`transform_timeseries_pairwise`], [`transform_cross_sectional_grouped`].
+//! - **Multi** — Pairwise and multi-column transforms, signal cleaning, and
+//!   neutralization helpers. Entry points: [`neutralize`],
+//!   [`risk_scaled_weights`], [`rolling_regression_residual`],
+//!   [`transform_timeseries_pairwise`].
 //!
 //! # Quick Start
 //!
@@ -61,7 +62,7 @@
 //! - EWMA requires `span >= 1` and uses centered biased variance. Volatility
 //!   is missing on the first finite observation, then zero for constant data.
 //! - `cap_weights` enforces final caps, zero net and unit gross; infeasible
-//!   sign-preserving allocations fail. `neutralize_and_zscore` requires an intercept.
+//!   sign-preserving allocations fail. `neutralize` with `"output": "zscore"` requires an intercept.
 //! - `drawdown` takes a level series; `rolling_sharpe` is a period feature,
 //!   not the `analytics` Sharpe. `transform_panel_json` is sequential.
 //! - Rust transforms accept typed operation selectors (`TimeSeriesOp`,
@@ -101,8 +102,8 @@ mod types;
 pub use cross_sectional::{CrossSectionalOp, transform_cross_sectional};
 pub use keys::{datetime_order_key, naive_datetime_order_key};
 pub use multi::{
-    PairwiseOp, neutralize, neutralize_and_zscore, rank_to_weights, risk_scaled_weights,
-    rolling_regression_residual, transform_cross_sectional_grouped, transform_timeseries_pairwise,
+    PairwiseOp, neutralize, risk_scaled_weights, rolling_regression_residual,
+    transform_timeseries_pairwise,
 };
 pub use panel::{
     PanelOperation, PanelTransformColumn, PanelTransformResult, PanelTransformSpec,

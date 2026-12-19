@@ -1,85 +1,43 @@
 //! Checked least squares and affine transitions for the three Nelson–Siegel factors.
 
-use finstack_quant_core::math::summation::neumaier_sum;
+use finstack_quant_core::math::linalg::{ColumnScaledDesign, RankCutoff, SvdOptions};
 use finstack_quant_core::{Error, Result};
-use nalgebra::{DMatrix, DVector, Dyn, linalg::SVD};
+use nalgebra::{DMatrix, DVector};
 use num_rational::BigRational;
 use num_traits::{One, Signed};
 use serde::{Deserialize, Serialize};
 
 /// One normalized design shared by all response columns. Both the
 /// cross-sectional fit and the time-series fit require full column rank.
-pub(super) struct Design {
-    svd: SVD<f64, Dyn, Dyn>,
-    scales: Vec<(i32, f64)>,
-}
+pub(super) struct Design(ColumnScaledDesign);
 
 impl Design {
-    pub(super) fn new(mut x: DMatrix<f64>) -> Result<Self> {
-        let (rows, cols) = x.shape();
-        if rows < cols || x.iter().any(|v| !v.is_finite()) {
-            return Err(Error::Validation(
-                "Invalid Diebold-Li regression design".into(),
-            ));
-        }
-        let mut scales = Vec::with_capacity(cols);
-        for mut col in x.column_iter_mut() {
-            let max = col.amax();
-            if max == 0.0 {
-                return Err(Error::Validation(
-                    "Diebold-Li design is rank deficient".into(),
-                ));
+    pub(super) fn new(x: DMatrix<f64>) -> Result<Self> {
+        ColumnScaledDesign::new(
+            x,
+            SvdOptions::thin_analytics(),
+            RankCutoff::RowsEps {
+                factor: 1.0,
+                floor: 0.0,
+            },
+        )
+        .map(Self)
+        .map_err(|err| {
+            if err.kind() == finstack_quant_core::ErrorKind::Validation {
+                Error::Validation("Diebold-Li design is rank deficient".into())
+            } else {
+                err
             }
-            // Keep the exponent separate so the physical norm need not fit.
-            let (_, exponent) = libm::frexp(max);
-            col.apply(|v| *v = libm::ldexp(*v, -exponent));
-            let norm = neumaier_sum(col.iter().map(|v| v * v))?.sqrt();
-            col /= norm;
-            scales.push((exponent, norm));
-        }
-        let svd = x
-            .try_svd(true, true, 5.0 * f64::EPSILON, 1000)
-            .ok_or_else(|| Error::Internal("Diebold-Li SVD did not converge".into()))?;
-        let cutoff = f64::EPSILON * rows as f64 * svd.singular_values[0];
-        if svd
-            .singular_values
-            .iter()
-            .any(|s| !s.is_finite() || *s <= cutoff)
-        {
-            return Err(Error::Validation(
-                "Diebold-Li design is rank deficient".into(),
-            ));
-        }
-        Ok(Self { svd, scales })
+        })
     }
 
-    pub(super) fn solve(&self, mut y: DMatrix<f64>) -> Result<DMatrix<f64>> {
+    pub(super) fn solve(&self, y: DMatrix<f64>) -> Result<DMatrix<f64>> {
         if y.iter().any(|v| !v.is_finite()) {
             return Err(Error::Validation(
                 "Nonfinite Diebold-Li observations".into(),
             ));
         }
-        let mut exponents = Vec::with_capacity(y.ncols());
-        for mut col in y.column_iter_mut() {
-            let (_, exp) = libm::frexp(col.amax());
-            col.apply(|v| *v = libm::ldexp(*v, -exp));
-            exponents.push(exp);
-        }
-        let mut beta = self
-            .svd
-            .solve(&y, 0.0)
-            .map_err(|msg| Error::Internal(format!("Diebold-Li solve failed: {msg}")))?;
-        for (mut col, y_exp) in beta.column_iter_mut().zip(exponents) {
-            for (b, &(x_exp, norm)) in col.iter_mut().zip(&self.scales) {
-                *b = libm::ldexp(*b / norm, y_exp - x_exp);
-                if !b.is_finite() {
-                    return Err(Error::Internal(
-                        "Diebold-Li coefficient is out of range".into(),
-                    ));
-                }
-            }
-        }
-        Ok(beta)
+        self.0.solve(&y)
     }
 }
 
@@ -309,7 +267,7 @@ mod tests {
     }
 
     #[test]
-    fn affine_powers_match_stepwise_mean_and_covariance() {
+    fn affine_powers_match_forecast_means_and_covariance_roots() {
         let dynamics = Dynamics {
             intercept: DVector::from_vec(vec![0.01, -0.002, 0.001]),
             phi: DMatrix::from_row_slice(3, 3, &[0.5, 0.25, 0., 0., -0.25, 0.125, 0., 0., 0.75]),
@@ -321,15 +279,20 @@ mod tests {
         };
         dynamics.validate().unwrap();
         let last = DVector::from_vec(vec![0.02, 0.01, -0.004]);
-        let mut mean = last.clone();
-        let mut covariance = DMatrix::zeros(3, 3);
-        let q = dynamics.covariance().unwrap();
-        for h in 1..=17 {
-            mean = &dynamics.intercept + &dynamics.phi * mean;
-            covariance = &dynamics.phi * covariance * dynamics.phi.transpose() + &q;
+        // NumPy matrix powers and Cholesky of the finite-horizon covariance.
+        // Horizons one and two have singular covariances with known triangular
+        // impulse columns. Compare the returned root directly in yield units.
+        let controls = super::super::fixture_rows::<12>(include_str!("fixtures/var_roots.csv"));
+        assert_eq!(controls.len(), 17);
+        for (h, reference) in (1..=17).zip(controls) {
             let (actual, root) = dynamics.forecast(last.clone(), h).unwrap();
-            assert!((actual - &mean).norm() < 1e-15);
-            assert!((&root * root.transpose() - &covariance).norm() < 1e-18);
+            let expected_mean = DVector::from_row_slice(&reference[..3]);
+            let expected_root = DMatrix::from_row_slice(3, 3, &reference[3..]);
+            assert!((actual - expected_mean).norm() < 1e-15, "mean at {h}");
+            assert!(
+                (root - expected_root).norm() < 1e-16,
+                "covariance root at {h}"
+            );
         }
     }
 
@@ -337,7 +300,7 @@ mod tests {
     fn unrepresentable_stationary_mean_does_not_block_a_finite_forecast() {
         let dynamics = Dynamics {
             intercept: DVector::from_vec(vec![f64::MAX, 0., 0.]),
-            phi: DMatrix::identity(3, 3) * 0.5,
+            phi: DMatrix::from_diagonal(&DVector::from_vec(vec![0.5, 0.5, 0.5])),
             innovation_root: DMatrix::zeros(3, 3),
         };
         dynamics.validate().unwrap();

@@ -100,7 +100,7 @@ fn corporate_abl_collateral_borrowing_base_caps_availability_and_keeps_fees_on_c
         ],
         reserves: vec![AblReserve {
             name: "dilution".into(),
-            amount: usd(1_000_000.0 / 3.0),
+            amount: usd(333_333.333_333_333_3),
         }],
         balance_updates: vec![AblBalanceUpdate {
             date: date!(2025 - 07 - 01),
@@ -286,44 +286,38 @@ fn revolver_term_out_converts_to_level_payment_amortizing_leg_with_fee_and_margi
         "commitment fees must cease after term-out conversion"
     );
 
-    // 3. Post-conversion leg has 4 equal P&I LevelPayment installments at 10% (2.5%/quarter)
-    //    fully amortizing the 4M balance to 0 by maturity!
-    let post_dates = [
-        date!(2026 - 04 - 01),
-        date!(2026 - 07 - 01),
-        date!(2026 - 10 - 01),
-        date!(2027 - 01 - 01),
-    ];
-    let expected_pmt = 4_000_000.0 * 0.025 / (1.0 - (1.025_f64).powi(-4));
-    let mut total_post_principal = 0.0;
-    for d in post_dates {
-        let interest: f64 = sched
-            .get_flows()
-            .iter()
-            .filter(|f| f.get_date() == d && f.get_kind() == CFKind::Fixed)
-            .map(|f| f.get_amount().amount())
-            .sum();
-        let principal: f64 = sched
-            .get_flows()
-            .iter()
-            .filter(|f| {
-                f.get_date() == d
-                    && matches!(f.get_kind(), CFKind::Amortization | CFKind::Notional)
-                    && f.get_amount().amount() > 0.0
-            })
-            .map(|f| f.get_amount().amount())
-            .sum();
-        assert!(
-            ((interest + principal) - expected_pmt).abs() < 1.0,
-            "date {d}: P+I ({}) must match 10% level payment ({expected_pmt})",
-            interest + principal
-        );
-        total_post_principal += principal;
+    // Independent amortization table in USD for four end-of-quarter
+    // installments of 1,063,271.510869 on 4M at 2.5% per quarter.
+    // Check each component within a tenth of a cent.
+    for (date, interest, principal) in [
+        (date!(2026 - 04 - 01), 100_000.0, 963_271.510_869),
+        (date!(2026 - 07 - 01), 75_918.212_228, 987_353.298_641),
+        (date!(2026 - 10 - 01), 51_234.379_762, 1_012_037.131_107),
+        (date!(2027 - 01 - 01), 25_933.451_485, 1_037_338.059_384),
+    ] {
+        for (kinds, expected) in [
+            (&[CFKind::Fixed][..], interest),
+            (&[CFKind::Amortization, CFKind::Notional][..], principal),
+        ] {
+            let mut rows = sched.get_flows().iter().filter(|row| {
+                row.get_date() == date
+                    && kinds.contains(&row.get_kind())
+                    && row.get_amount().amount() > 0.0
+            });
+            let amount = rows
+                .next()
+                .expect("term-out installment")
+                .get_amount()
+                .amount();
+            assert!(
+                (amount - expected).abs() < 1e-3,
+                "{date}, {kinds:?}: {amount} vs {expected}"
+            );
+            assert!(rows.next().is_none(), "duplicate installment on {date}");
+        }
     }
-    assert!(
-        (total_post_principal - 4_000_000.0).abs() < 1e-2,
-        "post-conversion principal must sum to 4M, got {total_post_principal}"
-    );
+    let balances = sched.outstanding_by_date().expect("term-out balances");
+    assert!(balances.last().expect("closing balance").1.amount().abs() < 1e-2);
 }
 
 #[test]

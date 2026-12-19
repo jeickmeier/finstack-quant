@@ -149,7 +149,7 @@ use crate::InputError;
 ///
 /// // Actual/360: 90 days / 360
 /// let (start, end) = (date(2025, Month::January, 1), date(2025, Month::April, 1));
-/// assert_eq!(yf(DayCount::Act360, start, end, none()), 90.0 / 360.0);
+/// assert_eq!(yf(DayCount::Act360, start, end, none()), 0.25);
 ///
 /// // Actual/365 Fixed: 365 days / 365
 /// let (start, end) = (date(2025, Month::January, 1), date(2026, Month::January, 1));
@@ -161,26 +161,26 @@ use crate::InputError;
 ///     coupon_period: Some((start, end)),
 ///     ..Default::default()
 /// };
-/// assert_eq!(yf(DayCount::Act365L, start, end, ctx), 29.0 / 366.0);
+/// assert_eq!(yf(DayCount::Act365L, start, end, ctx), 0.079_234_972_677_595_63);
 /// // Actual/Actual AFB: 29 February lies in the residual period
-/// assert_eq!(yf(DayCount::ActActAfb, start, end, none()), 29.0 / 366.0);
+/// assert_eq!(yf(DayCount::ActActAfb, start, end, none()), 0.079_234_972_677_595_63);
 ///
 /// // The 30/360 family differs on month ends: Jan 31 → Feb 28
 /// let (start, end) = (date(2025, Month::January, 31), date(2025, Month::February, 28));
 /// // US: Jan 31 is day 30, Feb 28 stays 28
-/// assert_eq!(yf(DayCount::Thirty360, start, end, none()), 28.0 / 360.0);
+/// assert_eq!(yf(DayCount::Thirty360, start, end, none()), 0.077_777_777_777_777_78);
 /// // Italian: Feb 28 > 27 also becomes day 30
-/// assert_eq!(yf(DayCount::Thirty360It, start, end, none()), 30.0 / 360.0);
+/// assert_eq!(yf(DayCount::Thirty360It, start, end, none()), 0.083_333_333_333_333_33);
 ///
 /// // 30E/360: both 31sts count as day 30
 /// let (start, end) = (date(2025, Month::January, 31), date(2025, Month::March, 31));
-/// assert_eq!(yf(DayCount::ThirtyE360, start, end, none()), 60.0 / 360.0);
+/// assert_eq!(yf(DayCount::ThirtyE360, start, end, none()), 0.166_666_666_666_666_66);
 ///
 /// // 30E/360 (ISDA): both end-of-Feb and Aug 31 count as day 30 for an
 /// // ordinary (non-termination) end; the termination status is required
 /// let (start, end) = (date(2011, Month::August, 31), date(2012, Month::February, 29));
 /// let ordinary = DayCountContext { end_is_termination_date: Some(false), ..Default::default() };
-/// assert_eq!(yf(DayCount::ThirtyE360Isda, start, end, ordinary), 180.0 / 360.0);
+/// assert_eq!(yf(DayCount::ThirtyE360Isda, start, end, ordinary), 0.5);
 ///
 /// // NL/365: full leap year, Feb 29 excluded → 365/365
 /// let (start, end) = (date(2024, Month::January, 1), date(2025, Month::January, 1));
@@ -188,7 +188,7 @@ use crate::InputError;
 ///
 /// // Actual/Actual (ISDA): 184/366 (Jul-Dec 2024) + 181/365 (Jan-Jun 2025)
 /// let (start, end) = (date(2024, Month::July, 1), date(2025, Month::July, 1));
-/// assert!((yf(DayCount::ActAct, start, end, none()) - 1.0).abs() < 0.01);
+/// assert!((yf(DayCount::ActAct, start, end, none()) - 0.998_622_651_396_062_5).abs() < 1e-14);
 ///
 /// // Actual/Actual (ICMA): one full semi-annual period is 0.5
 /// let (start, end) = (date(2025, Month::January, 15), date(2025, Month::July, 15));
@@ -204,7 +204,7 @@ use crate::InputError;
 /// let (start, end) = (date(2025, Month::January, 6), date(2025, Month::January, 13));
 /// let nyse = calendar_by_id_strict("nyse").expect("built-in calendar");
 /// let ctx = DayCountContext { calendar: Some(nyse), ..Default::default() };
-/// assert!((yf(DayCount::Bus252, start, end, ctx) * 252.0 - 4.0).abs() < 1e-12);
+/// assert!((yf(DayCount::Bus252, start, end, ctx) - 0.015_873_015_873_015_872).abs() < 1e-12);
 /// ```
 #[derive(
     Debug,
@@ -604,8 +604,8 @@ impl DayCount {
     /// let yf_past = DayCount::Act365F.signed_year_fraction(base, past, DayCountContext::default())?;
     /// let yf_future = DayCount::Act365F.signed_year_fraction(base, future, DayCountContext::default())?;
     ///
-    /// assert!(yf_past < 0.0);  // Past is negative
-    /// assert!(yf_future > 0.0); // Future is positive
+    /// assert!((yf_past + 0.4958904109589041).abs() < 1e-15); // 181 days back
+    /// assert!((yf_future - 0.5041095890410959).abs() < 1e-15); // 184 days ahead
     /// # Ok::<(), finstack_quant_core::Error>(())
     /// ```
     #[inline]

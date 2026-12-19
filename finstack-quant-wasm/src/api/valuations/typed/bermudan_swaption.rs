@@ -18,7 +18,9 @@ instrument_class!(
     /// console.log(future.id);
     /// future.free();
     /// ```
-    JsBermudanSwaption, "BermudanSwaption", BermudanSwaption
+    JsBermudanSwaption,
+    "BermudanSwaption",
+    BermudanSwaption
 );
 instrument_surface!(
     JsBermudanSwaption,
@@ -84,7 +86,11 @@ builder_class!(
     /// updated.free();
     /// initial.free();
     /// ```
-    JsBermudanSwaptionBuilder, "BermudanSwaptionBuilder", BermudanSwaptionBuilder, JsBermudanSwaption, |b| b.build()
+    JsBermudanSwaptionBuilder,
+    "BermudanSwaptionBuilder",
+    BermudanSwaptionBuilder,
+    JsBermudanSwaption,
+    |b| b.build()
 );
 
 setters!(JsBermudanSwaptionBuilder, "BermudanSwaptionBuilder", {

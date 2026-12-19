@@ -6,7 +6,6 @@ import copy
 import datetime as dt
 import decimal
 import json
-import math
 from pathlib import Path
 import pickle
 from typing import Any
@@ -144,13 +143,13 @@ def test_only_the_columns_the_spec_names_are_converted() -> None:
         flag=True,
     )
     spec = ModelSpec(spec_dict())
-    assert fit(spec, wide).predict(wide) == fit(spec, frame).predict(frame)
+    assert_matches_reference(fit(spec, wide).predict(wide))
     # predict needs neither the response nor the weights.
-    assert fit(spec, frame).predict(frame[["x", "level"]]) == fit(spec, frame).predict(frame)
+    assert_matches_reference(fit(spec, frame).predict(frame[["x", "level"]]))
     # It does not convert them when they are there, whatever they hold.
     unreadable = frame.assign(y=dt.date(2026, 1, 2), w=[{"nested": index} for index in range(len(frame))])
     for build in (pd.DataFrame, pl.from_pandas, pa.Table.from_pandas):
-        assert fit(spec, frame).predict(build(unreadable)) == fit(spec, frame).predict(frame)
+        assert_matches_reference(fit(spec, frame).predict(build(unreadable)))
     with pytest.raises(TypeError, match="y must contain numeric values"):
         fit(spec, unreadable)
 
@@ -169,16 +168,16 @@ def test_every_arrow_text_type_is_read_as_text(encode: Any) -> None:
     spec = ModelSpec(spec_dict())
     data = columns()
     frame = pd.DataFrame(data)
-    expected = fit(spec, frame).predict(frame)
+    assert_matches_reference(fit(spec, frame).predict(frame))
     levels = encode(pa.array(data["level"]))
     numbers = {name: data[name] for name in ("x", "y", "w")}
     table = pa.table({**numbers, "level": levels})
-    assert fit(spec, table).predict(table) == expected
+    assert_matches_reference(fit(spec, table).predict(table))
     # In several chunks, one of them empty.
     middle = len(frame) // 2
     chunked = pa.concat_tables([table.slice(0, middle), table.slice(middle, 0), table.slice(middle)])
     assert chunked.column("level").num_chunks == 3
-    assert fit(spec, chunked).predict(chunked) == expected
+    assert_matches_reference(fit(spec, chunked).predict(chunked))
     # A null level is a missing cell, named with its row.
     holed = list(data["level"])
     holed[5] = None
@@ -199,8 +198,11 @@ def test_integer_and_nullable_numeric_columns_are_read_as_floats() -> None:
     del spec["search"]["values"]["ridge"]
     model_spec = ModelSpec(spec)
     whole = [1, 2, 3, 5, 8, 10]
-    floats = pd.DataFrame({"x": [float(x) for x in whole], "y": [50.0 + 2.0 * x for x in whole], "w": [1.0] * 6})
-    expected = fit(model_spec, floats).predict(floats)
+    floats = pd.DataFrame({"x": [float(x) for x in whole], "y": [52.0, 54.0, 56.0, 60.0, 66.0, 70.0], "w": [1.0] * 6})
+    # The affine response has zero curvature penalty, so the fit
+    # interpolates it to solver roundoff on each input representation.
+    expected = pytest.approx([52.0, 54.0, 56.0, 60.0, 66.0, 70.0], abs=1e-10, rel=0)
+    assert fit(model_spec, floats).predict(floats) == expected
     integers = floats.assign(x=whole, w=[1] * 6)
     assert fit(model_spec, integers).predict(integers) == expected
     nullable = floats.assign(x=pd.array(whole, dtype="Int64"), y=pd.array(floats["y"], dtype="Float64"))
@@ -244,7 +246,7 @@ def test_diagnostics_report_every_declared_cohort() -> None:
     assert fitted["cohort"] == "A"
     assert fitted["outcome"] == {"status": "converged"}
     assert fitted["observations"] == len(frame)
-    assert fitted["weight_sum"] == pytest.approx(sum(INPUTS["weight"]))
+    assert fitted["weight_sum"] == pytest.approx(105.0)
     assert fitted["iterations"] == 0
     # Fixed knots are every cohort's knots; a cohort with no rows has none.
     assert fitted["knots"] == INPUTS["knots"]
@@ -380,43 +382,108 @@ def floor_at(name: str, value: float, cohort: str = "ALL") -> dict[str, Any]:
 def test_a_constraint_that_binds_moves_the_fit_and_reports_every_row() -> None:
     frame = pd.DataFrame(columns())
     free = fit(ModelSpec(spec_dict()), frame)
-    lowest = free.get_diagnostics().cohorts[0]["min_curve_value"]
+    # SciPy natural cubic cardinal splines with linear tails, integrated
+    # curvature by two-point Gauss quadrature and KKT solves in the
+    # weighted zero-sum level subspace. The minimum is the left endpoint.
+    assert free.get_diagnostics().cohorts[0]["min_curve_value"] == pytest.approx(68.85356373526952, abs=1e-9)
 
     # A floor the free curve clears changes nothing, to the bit.
     loose = spec_dict()
-    loose["constraints"] = [floor_at("loose", lowest - 1.0)]
+    loose["constraints"] = [floor_at("loose", 67.85356373526952)]
     unmoved = fit(ModelSpec(loose), frame)
     assert unmoved.predict(frame) == free.predict(frame)
     assert unmoved.get_diagnostics().cohorts[0]["binding_rows"] == 0
 
     # A floor half a unit above its lowest point is met at every grid row.
     spec = spec_dict()
-    spec["constraints"] = [floor_at("loose", lowest - 1.0), floor_at("tight", lowest + 0.5)]
+    spec["constraints"] = [floor_at("loose", 67.85356373526952), floor_at("tight", 69.35356373526952)]
     held = fit(ModelSpec(spec), frame)
     diagnostics = held.get_diagnostics()
-    assert held.predict(frame) != free.predict(frame)
+    assert held.predict(frame) == pytest.approx(
+        [
+            78.70046730799558,
+            65.39283355940914,
+            81.9015859773545,
+            84.31675893892107,
+            85.03524010382813,
+            75.07257400799051,
+            72.90725693924816,
+            78.24142575947371,
+            77.90631483086898,
+            94.13993906055836,
+            81.15401925930966,
+            70.37425069315726,
+            84.29870176696508,
+            74.31186642730026,
+            71.28835395049506,
+            90.27596195842979,
+            77.02209472727444,
+            80.62789595573652,
+            80.40200349860234,
+            68.98815775719846,
+            83.56070062291434,
+            86.31793132919962,
+            69.61213243200989,
+            76.75439509019049,
+            75.98341861971652,
+            79.89190920614992,
+            79.64483374066364,
+            80.21413591794357,
+            82.82053171710709,
+            72.72057876458308,
+            85.94468040007867,
+            76.00521219766577,
+            74.73054367809739,
+            91.93129266775279,
+            78.88180256435186,
+            65.78914394183127,
+            82.07749009497445,
+            71.78496173427091,
+            85.20897645969099,
+            88.02770832628673,
+            73.27387566679221,
+            78.41614938849733,
+            78.09951803197377,
+            81.53720149043005,
+            81.3308708019476,
+            83.44669186076781,
+            84.47268059327672,
+            74.49198652400572,
+            71.67814876313071,
+            77.67496641129357,
+            77.2423659071818,
+            93.57796299771323,
+            80.57996888345748,
+            69.33264483790225,
+            83.73508833687418,
+            73.7256082839314,
+            70.00951373103004,
+            89.70703878157255,
+            76.2459578124807,
+            80.06571853459705,
+        ],
+        abs=1e-8,
+    )
     assert [summary["comparison"]["name"] for summary in diagnostics.constraints] == ["loose", "tight"]
     for summary, declared in zip(diagnostics.constraints, spec["constraints"], strict=True):
         assert set(summary) == {"comparison", "outcome", "rows", "max_violation"}
         assert {"kind": "compare", **summary["comparison"]} == declared
         assert summary["outcome"] == {"status": "enforced"}
-        assert summary["rows"]
+        assert len(summary["rows"]) == 43
         for row in summary["rows"]:
             assert set(row) == {"high_x", "low_x", "slack", "binding", "multiplier"}
             assert row["high_x"] == row["low_x"]
             assert row["slack"] >= -1e-9
-            assert row["binding"] == (abs(row["slack"]) <= 1e-9)
             assert row["binding"] or row["multiplier"] == 0.0
     loose_rows, tight_rows = (summary["rows"] for summary in diagnostics.constraints)
-    assert not any(row["binding"] for row in loose_rows)
-    binding = sum(row["binding"] for row in tight_rows)
-    assert binding > 0
-    assert diagnostics.cohorts[0]["binding_rows"] == binding
-    # Between its grid points the curve may dip under the floor, by far
-    # less than the half unit it was raised.
-    assert 0.0 <= diagnostics.constraints[1]["max_violation"] < 0.05
+    assert [row["binding"] for row in loose_rows] == [False] * 43
+    assert [row["binding"] for row in tight_rows] == [True] + [False] * 42
+    assert tight_rows[0]["slack"] == pytest.approx(0.0, abs=1e-9)
+    assert tight_rows[0]["high_x"] == pytest.approx(0.927609489750007, abs=1e-12)
+    assert diagnostics.cohorts[0]["binding_rows"] == 1
+    assert diagnostics.constraints[1]["max_violation"] == pytest.approx(0, abs=1e-9)
     assert diagnostics.constraints[0]["max_violation"] == 0.0
-    assert diagnostics.cohorts[0]["min_curve_value"] > lowest + 0.45
+    assert diagnostics.cohorts[0]["min_curve_value"] == pytest.approx(69.35356373526952, abs=1e-9)
 
     again = Diagnostics.from_json(diagnostics.to_json())
     assert again == diagnostics
@@ -491,17 +558,84 @@ def test_an_equality_on_a_grid_denser_than_the_spline_is_held_and_measured_at_it
     model = fit(ModelSpec(spec), frame)
     summary = model.get_diagnostics().constraints[0]
     assert summary["outcome"] == {"status": "enforced"}
-    assert len(summary["rows"]) > 100
-    worst = max(abs(row["slack"]) for row in summary["rows"])
-    assert worst <= 1e-9
-    assert summary["max_violation"] == pytest.approx(worst, abs=1e-12)
+    # 191 stepped points including both ends, plus four interior knots.
+    assert len(summary["rows"]) == 195
+    for row in summary["rows"]:
+        assert row["slack"] == pytest.approx(0.0, abs=1e-9)
+        assert row["binding"]
+    assert summary["max_violation"] == pytest.approx(0.0, abs=1e-12)
 
     # One pin is met at its point, and the rest of the curve is not measured
     # against it.
     spec["constraints"] = [pin_at("pin", 5.0, 10.0)]
     pinned = fit(ModelSpec(spec), frame)
     assert pinned.get_diagnostics().constraints[0]["max_violation"] <= 1e-9
-    assert max(abs(value - 10.0) for value in pinned.predict(frame)) > 1.0
+    # Same KKT reference with only the five-year base value fixed at 10.
+    assert pinned.predict(frame) == pytest.approx(
+        [
+            13.117341986478241,
+            75.32417483448748,
+            30.528760293585677,
+            40.87514330117734,
+            102.30787148708066,
+            3.721583643506438,
+            67.19782529403876,
+            47.012505802749814,
+            20.813597787771705,
+            137.1068860312831,
+            19.906327558890098,
+            43.591366379360544,
+            82.75930786249822,
+            3.7350781628571728,
+            76.576995619021,
+            40.748633582807685,
+            31.476124119467894,
+            107.85936414808617,
+            12.884852796688206,
+            54.21946026360768,
+            64.39470843069995,
+            17.69686347585819,
+            85.64867723676834,
+            19.20943782899584,
+            43.323614138751026,
+            87.86435782747972,
+            10.034910840176124,
+            72.9425521688657,
+            47.78464802488183,
+            17.759852535123002,
+            127.25725760841193,
+            9.895101424171013,
+            54.650781953679214,
+            77.67721707615091,
+            11.92698542997096,
+            73.18590380530188,
+            33.49970147823956,
+            29.085249471840555,
+            107.03335169824724,
+            13.376199201528784,
+            64.90027159279678,
+            50.93890867763539,
+            18.663110580271834,
+            132.91782333069293,
+            22.110443623972067,
+            49.89174744319434,
+            87.28853778746179,
+            3.2936979446071044,
+            74.40377142303284,
+            35.14961551479144,
+            28.78601576478743,
+            121.61532249952042,
+            14.187449295272994,
+            51.803180009055225,
+            68.59299362253515,
+            7.113599213751808,
+            83.5161512042151,
+            30.879912420811603,
+            40.514394140700304,
+            92.53077562245674,
+        ],
+        abs=1e-8,
+    )
 
 
 def test_a_solve_the_constraints_defeat_is_that_cohorts_outcome_and_the_others_are_fitted() -> None:
@@ -551,7 +685,9 @@ def test_a_huber_fit_reports_its_scale_and_threshold() -> None:
     summary = fit(ModelSpec(spec), pd.DataFrame(columns())).get_diagnostics().cohorts[0]
     assert summary["outcome"] == {"status": "converged"}
     assert summary["iterations"] > 3
-    assert summary["threshold"] == pytest.approx(1.345 * summary["scale"])
+    # Independent NumPy IRLS with weighted MAD after three burn-in solves.
+    assert summary["scale"] == pytest.approx(3.01907380812964, abs=1e-9)
+    assert summary["threshold"] == pytest.approx(4.060654271934365, abs=1e-9)
 
 
 @pytest.mark.parametrize(
@@ -625,19 +761,154 @@ def test_an_undeclared_cohort_is_an_error_and_a_thin_one_is_an_outcome() -> None
 def test_support_knots_are_chosen_for_each_cohort_from_its_own_rows() -> None:
     # `A` holds eight rows around each of 1, 2, 3 and 5; `BBB` around each of
     # 3, 5, 7 and 10; `BB` holds two rows around each of 3, 5 and 7.
-    centers = {"A": [1.0, 2.0, 3.0, 5.0], "BBB": [3.0, 5.0, 7.0, 10.0], "BB": [3.0, 5.0, 7.0]}
-    rows = [
-        (rating, center + 0.05 * (index - (count - 1) / 2))
-        for rating, count in [("A", 8), ("BBB", 8), ("BB", 2)]
-        for center in centers[rating]
-        for index in range(count)
-    ]
     frame = pd.DataFrame({
-        "rating": [rating for rating, _ in rows],
-        "x": [x for _, x in rows],
-        "y": [100.0 + 20.0 * math.log1p(x) + math.sin(7.0 * x) for _, x in rows],
-        "w": [1.0] * len(rows),
-        "level": ["USD", "EUR"] * (len(rows) // 2),
+        "rating": ["A"] * 32 + ["BBB"] * 32 + ["BB"] * 6,
+        "x": [
+            0.825,
+            0.875,
+            0.925,
+            0.975,
+            1.025,
+            1.075,
+            1.125,
+            1.175,
+            1.825,
+            1.875,
+            1.925,
+            1.975,
+            2.025,
+            2.075,
+            2.125,
+            2.175,
+            2.825,
+            2.875,
+            2.925,
+            2.975,
+            3.025,
+            3.075,
+            3.125,
+            3.175,
+            4.825,
+            4.875,
+            4.925,
+            4.975,
+            5.025,
+            5.075,
+            5.125,
+            5.175,
+            2.825,
+            2.875,
+            2.925,
+            2.975,
+            3.025,
+            3.075,
+            3.125,
+            3.175,
+            4.825,
+            4.875,
+            4.925,
+            4.975,
+            5.025,
+            5.075,
+            5.125,
+            5.175,
+            6.825,
+            6.875,
+            6.925,
+            6.975,
+            7.025,
+            7.075,
+            7.125,
+            7.175,
+            9.825,
+            9.875,
+            9.925,
+            9.975,
+            10.025,
+            10.075,
+            10.125,
+            10.175,
+            2.975,
+            3.025,
+            4.975,
+            5.025,
+            6.975,
+            7.025,
+        ],
+        "y": [
+            111.5450070599395,
+            112.41464675743934,
+            113.28915997386198,
+            114.12705958909366,
+            114.88960666806466,
+            115.54559492097978,
+            116.07521516980405,
+            116.47253189616839,
+            120.9772864932138,
+            121.65107792431091,
+            122.25455140331827,
+            122.75655107033714,
+            123.13750624484516,
+            123.39182875878888,
+            123.52861362979044,
+            123.57055819478346,
+            127.63005729179345,
+            128.04761292644213,
+            128.34583420787126,
+            128.51973609471997,
+            128.57901110719828,
+            128.54686406051084,
+            128.45720799672944,
+            128.3505613396691,
+            135.94824810063764,
+            135.83328053477678,
+            135.66603931053507,
+            135.48737928498582,
+            135.33936658259603,
+            135.260180783815,
+            135.27948830270947,
+            135.41484795515115,
+            127.63005729179345,
+            128.04761292644213,
+            128.34583420787126,
+            128.51973609471997,
+            128.57901110719828,
+            128.54686406051084,
+            128.45720799672944,
+            128.3505613396691,
+            135.94824810063764,
+            135.83328053477678,
+            135.66603931053507,
+            135.48737928498582,
+            135.33936658259603,
+            135.260180783815,
+            135.27948830270947,
+            135.41484795515115,
+            140.540404886756,
+            140.43179338657916,
+            140.42448049841545,
+            140.5347118167292,
+            140.76438343956409,
+            141.10081326938754,
+            141.5182799642033,
+            141.9811429346303,
+            147.3036422039177,
+            147.73929299576525,
+            148.17331313388752,
+            148.56420384461435,
+            148.87564514595107,
+            149.08090027427141,
+            149.16605809565675,
+            149.13172034478836,
+            128.51973609471997,
+            128.57901110719828,
+            135.48737928498582,
+            135.33936658259603,
+            140.5347118167292,
+            140.76438343956409,
+        ],
+        "w": [1.0] * 70,
+        "level": ["USD", "EUR"] * 35,
     })
     spec = spec_dict()
     spec["cohort"] = {"mode": "independent", "column": "rating", "levels": ["A", "BBB", "BB"]}
@@ -685,16 +956,25 @@ def test_predict_names_what_it_cannot_serve() -> None:
         strict_model.predict(data.head(2).assign(level="JPY"))
     # Under `zero` an unseen level predicts the base curve.
     lenient = fit(ModelSpec(spec_dict()), data)
-    base = lenient.predict(pd.DataFrame({"x": [5.0], "level": ["JPY"]}))[0]
-    effects = [lenient.predict(pd.DataFrame({"x": [5.0], "level": [level]}))[0] - base for level in EXPECTED["levels"]]
-    assert effects == pytest.approx(EXPECTED["effects"], abs=REFERENCE["tolerance"]["relative"] * abs(base))
+    # mgcv/R reference at knot 5, followed by each fitted level.
+    probe = pd.DataFrame({"x": [5.0] * 4, "level": ["JPY", "EUR", "GBP", "USD"]})
+    assert lenient.predict(probe) == pytest.approx(
+        [78.692662630249686, 74.08621456263722, 86.82624366795486, 78.96249140462962], abs=1e-8
+    )
 
 
 def test_predict_clamps_to_the_range_the_cohort_was_fitted_on() -> None:
     data = pd.DataFrame(columns())
     model = fit(ModelSpec(spec_dict()), data)
-    low, high = min(INPUTS["x"]), max(INPUTS["x"])
-    probe = pd.DataFrame({"x": [low - 5.0, low, high, high + 5.0], "level": ["USD"] * 4})
-    below, at_low, at_high, above = model.predict(probe)
+    # SciPy natural cubic spline at the two data limits plus the USD effect.
+    probe = pd.DataFrame({
+        "x": [-4.072390510249993, 0.927609489750007, 10.421132998125051, 15.421132998125051],
+        "level": ["USD"] * 4,
+    })
+    predicted = model.predict(probe)
+    assert predicted == pytest.approx(
+        [69.12339250964946, 69.12339250964946, 86.45115354039287, 86.45115354039287], abs=1e-9, rel=0
+    )
+    below, at_low, at_high, above = predicted
     assert below == at_low
     assert above == at_high

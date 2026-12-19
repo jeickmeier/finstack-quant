@@ -75,41 +75,77 @@ pub(crate) fn dividend01_central_diff(
 
 #[cfg(test)]
 mod tests {
-    use super::ONE_BASIS_POINT;
-
-    /// Mirror the bump-width logic from `dividend01_central_diff`.
-    fn bump_geometry(q0: f64) -> (f64, f64, f64) {
-        let q_up = q0 + ONE_BASIS_POINT;
-        let q_down = if q0 >= 0.0 {
-            (q0 - ONE_BASIS_POINT).max(0.0)
-        } else {
-            q0 - ONE_BASIS_POINT
-        };
-        (q_up, q_down, q_up - q_down)
-    }
-
-    #[test]
-    fn symmetric_when_yield_above_one_bp() {
-        let q0 = 0.02;
-        let (q_up, q_down, width) = bump_geometry(q0);
-        assert!((width - 2.0 * ONE_BASIS_POINT).abs() < 1e-12);
-        assert!(((q_up + q_down) / 2.0 - q0).abs() < 1e-15);
-    }
+    use super::*;
+    use crate::equity_option::EquityOption;
+    use finstack_quant_core::currency::Currency;
+    use finstack_quant_core::dates::DayCount;
+    use finstack_quant_core::market_data::{
+        context::MarketContext,
+        scalars::MarketScalar,
+        surfaces::{VolQuoteType, VolSurface, VolSurfaceAxis},
+        term_structures::DiscountCurve,
+    };
+    use finstack_quant_models::types::OptionType;
+    use std::sync::Arc;
+    use time::macros::date;
 
     #[test]
-    fn degrades_to_one_sided_when_yield_below_one_bp() {
-        let q0 = 0.3 * ONE_BASIS_POINT;
-        let (q_up, q_down, width) = bump_geometry(q0);
-        assert!(q_down.abs() < 1e-18);
-        assert!(width < 2.0 * ONE_BASIS_POINT);
-        assert!(((q_up + q_down) / 2.0 - q0).abs() > 1e-9);
-    }
+    fn dividend01_of_a_european_call_uses_the_available_bump_width() {
+        let as_of = date!(2025 - 01 - 01);
+        let mut call = EquityOption::european(
+            "DIV",
+            "EQ",
+            100.0,
+            date!(2026 - 01 - 01),
+            1.0,
+            Currency::USD,
+            OptionType::Call,
+        )
+        .expect("European option");
+        call.div_yield_id = Some(PriceId::new("EQ-DIV"));
+        let market = MarketContext::new()
+            .insert(DiscountCurve::flat("USD-OIS", as_of, 0.0, DayCount::Act365F).expect("curve"))
+            .expect("discount market")
+            .insert_surface(
+                VolSurface::flat(
+                    "EQ-VOL",
+                    0.2,
+                    VolSurfaceAxis::Strike,
+                    VolQuoteType::BlackLognormal,
+                )
+                .expect("surface")
+                .with_expiry_clock(
+                    finstack_quant_valuations_test_support::volatility::act365f_clock(as_of),
+                ),
+            )
+            .insert_price("EQ-SPOT", MarketScalar::unitless(100.0).expect("spot"));
 
-    #[test]
-    fn symmetric_when_yield_is_negative() {
-        let q0 = -0.005;
-        let (q_up, q_down, width) = bump_geometry(q0);
-        assert!((width - 2.0 * ONE_BASIS_POINT).abs() < 1e-12);
-        assert!(((q_up + q_down) / 2.0 - q0).abs() < 1e-15);
+        // Offline QuantLib 1.43 BlackCalculator USD changes per bp for yield
+        // endpoints [199,201], [0,1.3], [0,1] and [-51,-49] bp, respectively.
+        // Allow cancellation of the two premiums at binary64 precision.
+        for (q, expected) in [
+            (0.02, -0.004900993439876296),
+            (0.00003, -0.005396637488008612),
+            (0.0, -0.005397016136124754),
+            (-0.005, -0.005524938046280944),
+        ] {
+            let curves = market
+                .clone()
+                .insert_price("EQ-DIV", MarketScalar::unitless(q).expect("yield"));
+            let pv = call.value(&curves, as_of).expect("premium");
+            let ctx = MetricContext::new(
+                Arc::new(call.clone()),
+                Arc::new(curves),
+                as_of,
+                pv,
+                MetricContext::default_config(),
+            );
+            let actual = dividend01_central_diff(&call, call.div_yield_id.as_ref(), &ctx)
+                .expect("Dividend01");
+            assert!(
+                (actual - expected).abs() < 1e-10,
+                "yield {q}, Dividend01 {actual}"
+            );
+        }
     }
 }

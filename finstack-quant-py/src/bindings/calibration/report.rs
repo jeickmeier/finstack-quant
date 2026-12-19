@@ -12,12 +12,7 @@ use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
 #[doc = pydoc!("finstack_quant.calibration._report", "QuoteQuality")]
-#[pyclass(
-    name = "QuoteQuality",
-    module = "finstack_quant.calibration",
-    frozen,
-    skip_from_py_object
-)]
+#[pyclass(name = "QuoteQuality", module = "finstack_quant.calibration", frozen)]
 #[derive(Clone)]
 pub struct PyQuoteQuality {
     pub(crate) inner: QuoteQuality,
@@ -33,7 +28,9 @@ py_getters!(PyQuoteQuality("QuoteQuality", module = "finstack_quant.calibration.
     quote_label -> String = s.inner.quote_label.clone();
     quote_value -> Option<f64> = s.inner.quote_value;
     residual -> f64 = s.inner.residual;
-    sensitivity -> f64 = s.inner.sensitivity;
+    sensitivity -> Option<f64> = s.inner.sensitivity;
+    sensitivity_unavailable_reason -> Option<&'static str> =
+        s.inner.sensitivity_unavailable_reason.map(|r| r.as_str());
 });
 
 serde_repr!(PyQuoteQuality, "QuoteQuality");
@@ -49,8 +46,7 @@ wire_methods!(
 #[pyclass(
     name = "CalibrationDiagnostics",
     module = "finstack_quant.calibration",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyCalibrationDiagnostics {
@@ -72,7 +68,10 @@ py_getters!(PyCalibrationDiagnostics("CalibrationDiagnostics", module = "finstac
         .map(PyQuoteQuality::from_inner)
         .collect();
     condition_number -> Option<f64> = s.inner.condition_number;
-    jacobian -> Option<Vec<Vec<f64>>> = s.inner.jacobian.clone();
+    numerical_rank -> Option<usize> = s.inner.numerical_rank;
+    conditioning_unavailable_reason -> Option<&'static str> =
+        s.inner.conditioning_unavailable_reason.map(|r| r.as_str());
+    jacobian -> Option<Vec<Vec<Option<f64>>>> = s.inner.jacobian.clone();
     max_residual -> f64 = s.inner.max_residual;
     rms_residual -> f64 = s.inner.rms_residual;
 });
@@ -102,8 +101,7 @@ wire_methods!(
 #[pyclass(
     name = "CalibrationReport",
     module = "finstack_quant.calibration",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyCalibrationReport {
@@ -194,8 +192,7 @@ wire_methods!(
 #[pyclass(
     name = "CalibrationValidationReport",
     module = "finstack_quant.calibration",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyCalibrationValidationReport {

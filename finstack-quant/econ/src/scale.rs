@@ -1,10 +1,7 @@
 //! Exact power-of-two scaling, origin-clamped centering and standardization helpers.
 
 use crate::checks::{check_finite, max_abs};
-use finstack_quant_core::{
-    Error, Result,
-    math::stats::{mean, population_std},
-};
+use finstack_quant_core::{Error, Result, math::stats::CenterScale};
 
 /// Return an exact power-of-two scale near `largest`, or `1.0` when `largest == 0.0`.
 ///
@@ -19,14 +16,10 @@ pub(crate) fn power_of_two_scale(largest: f64) -> Result<f64> {
     if largest == 0.0 {
         return Ok(1.0);
     }
-    let exp = if largest >= f64::MIN_POSITIVE {
-        ((largest.to_bits() >> 52) as i32) - 1023
-    } else {
-        // Normalize subnormals by 2^54 before reading their IEEE-754 exponent.
-        let normalized = largest * 2.0_f64.powi(54);
-        ((normalized.to_bits() >> 52) as i32) - 1023 - 54
-    };
-    Ok(2.0_f64.powi(exp))
+    // frexp normalizes subnormals too. A negative powi exponent
+    // can overflow the reciprocal's denominator before rounding.
+    let (_, exponent) = libm::frexp(largest);
+    Ok(libm::scalbn(0.5, exponent))
 }
 
 /// Divide `y` by a common exact power of two so extreme magnitudes stay representable.
@@ -72,15 +65,13 @@ pub(crate) fn center_scaled(values: &[f64]) -> Result<(Vec<f64>, f64, f64)> {
     if values.is_empty() {
         return Err(Error::Validation("cannot center an empty slice".into()));
     }
-    let (origin, span) = origin_span(values)?;
-    let unit = power_of_two_scale(span)?;
-    let mut shifted: Vec<f64> = values.iter().map(|&v| (v - origin) / unit).collect();
-    let offset = mean(&shifted)?.unwrap_or(0.0);
-    for value in &mut shifted {
-        *value -= offset;
-    }
-    let center = offset.mul_add(unit, origin);
-    Ok((shifted, center, unit))
+    let cs = CenterScale::fit(values)?;
+    let unit = 2.0_f64.powi(cs.exp());
+    let shifted = values
+        .iter()
+        .map(|&v| cs.centered_scaled(v))
+        .collect::<Result<Vec<_>>>()?;
+    Ok((shifted, cs.mean(), unit))
 }
 
 // Likelihoods acquire a log-scale Jacobian when converted back to original units.
@@ -88,31 +79,56 @@ pub(crate) struct Standardized {
     pub(crate) values: Vec<f64>,
     pub(crate) location: f64,
     pub(crate) scale: f64,
+    core: CenterScale,
 }
 
 impl Standardized {
     pub(crate) fn new(y: &[f64]) -> Result<Self> {
-        let (mut values, location, unit) = center_scaled(y)?;
-        let sd = population_std(&values)?.unwrap_or_default();
-        if sd <= 0.0 || !sd.is_finite() {
+        let cs = CenterScale::fit(y)?;
+        if cs.is_constant() {
             return Err(Error::Validation(
                 "standardization requires nonconstant finite data".into(),
             ));
         }
-        for value in &mut values {
-            *value /= sd;
-        }
-        let scale = sd * unit;
+        let scale = cs.population_std()?.unwrap_or_default();
+        let location = cs.mean();
         if !location.is_finite() || !scale.is_finite() || scale <= 0.0 {
             return Err(Error::Validation(
                 "standardized moments exceeded finite representable range".into(),
             ));
         }
+        let values = y
+            .iter()
+            .map(|&v| {
+                cs.standardize_population(v)?.ok_or_else(|| {
+                    Error::Validation("standardization requires nonconstant finite data".into())
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
         Ok(Self {
             values,
             location,
             scale,
+            core: cs,
         })
+    }
+
+    /// Standardize an observation using the frozen two-part fitted transform.
+    pub(crate) fn apply(&self, x: f64) -> Result<f64> {
+        self.core.standardize_population(x)?.ok_or_else(|| {
+            Error::Validation("standardization requires nonconstant finite data".into())
+        })
+    }
+
+    /// Transform a standardized coordinate back to input units using the two-part center.
+    pub(crate) fn inverse(&self, z: f64) -> Result<f64> {
+        self.core.inverse_population(z)
+    }
+
+    /// Natural logarithm of the population scale factor for likelihood Jacobians.
+    pub(crate) fn log_scale(&self) -> f64 {
+        let sd_z = self.core.population_std_scaled().unwrap_or(1.0);
+        f64::from(self.core.exp()) * std::f64::consts::LN_2 + libm::log(sd_z)
     }
 }
 
@@ -124,10 +140,19 @@ mod tests {
     fn power_of_two_scale_handles_zero_normal_and_subnormal() {
         assert_eq!(power_of_two_scale(0.0).expect("zero scale"), 1.0);
         assert_eq!(power_of_two_scale(3.0).expect("normal scale"), 2.0);
-        let sub = 2.0_f64.powi(-1050);
-        let scale = power_of_two_scale(sub).expect("subnormal scale");
-        assert_eq!(scale, sub);
-        assert_eq!(sub / scale, 1.0);
+        // IEEE 754 bit patterns for 2^-1074, 2^-1050, and 1.5 times
+        // the latter. These are exact without a reciprocal operation.
+        for (input, expected, unit) in [
+            (1, 1, 1.0),
+            (0x0100_0000, 0x0100_0000, 1.0),
+            (0x0180_0000, 0x0100_0000, 1.5),
+        ] {
+            let value = f64::from_bits(input);
+            assert_eq!(power_of_two_scale(value).unwrap(), f64::from_bits(expected));
+            let (scaled, scale) = scaled_levels(&[value]).unwrap();
+            assert_eq!(scaled, [unit]);
+            assert_eq!(scale, f64::from_bits(expected));
+        }
     }
 
     #[test]
@@ -139,10 +164,10 @@ mod tests {
 
     #[test]
     fn standardized_handles_large_offset_without_cancellation() {
-        let y = [1.0e12 + 1.0, 1.0e12 + 2.0, 1.0e12 + 3.0];
+        let y = [1_000_000_000_001., 1_000_000_000_002., 1_000_000_000_003.];
         let std = Standardized::new(&y).expect("standardized");
-        assert!((std.location - (1.0e12 + 2.0)).abs() < 1e-6);
-        assert!((std.scale - (2.0_f64 / 3.0).sqrt()).abs() < 1e-12);
+        assert!((std.location - 1_000_000_000_002.).abs() < 1e-6);
+        assert!((std.scale - 0.816496580927726).abs() < 1e-12);
         assert!((std.values[0] + 1.224744871391589).abs() < 1e-10);
         assert!(std.values[1].abs() < 1e-12);
         assert!((std.values[2] - 1.224744871391589).abs() < 1e-10);

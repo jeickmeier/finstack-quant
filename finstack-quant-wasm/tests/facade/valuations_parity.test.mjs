@@ -20,6 +20,16 @@ await init({
   module_or_path: readFileSync(new URL('../../pkg/finstack_quant_wasm_bg.wasm', import.meta.url)),
 });
 
+const referenceValues = JSON.parse(
+  readFileSync(
+    new URL(
+      '../../../finstack-quant/valuations/tests/fixtures/host_valuation_references.json',
+      import.meta.url
+    ),
+    'utf8'
+  )
+);
+
 const golden = JSON.parse(
   readFileSync(new URL('./valuations_parity.golden.json', import.meta.url), 'utf8')
 );
@@ -439,17 +449,31 @@ test('equity option and convertible analytics match Python', () => {
   const equity = golden.equity;
   const option = instruments.EquityOption.example();
   const price = Number(option.price(equity.market, '2024-01-15').value.amount);
-  close(price, equity.price, TIGHT, 'price');
+  // QuantLib 1.43 BlackCalculator, 158 ACT/365F days, 4% discount and 1% yield.
+  // Higher-order risks use offline BSM repricing at +/-1% spot and +/-1 vol point.
+  const premium = 32_309.871346251657;
+  const greeks = {
+    delta: 62.71508985333137,
+    gamma: 0.06211485343139118,
+    vega: 1137.9032722197342,
+    theta: -92.1898452549984,
+    rho: 11.089415789779046,
+    vanna: -0.3752528382231147,
+    volga: 3.7804723859590013,
+  };
+  close(price, premium, TIGHT, 'price');
   same(
     plain(instruments.standardOptionGreeks(option.toJson(), equity.market, '2024-01-15')),
-    equity.greeks,
+    greeks,
     'greeks',
     LOOSE
   );
-  close(metricOf(option, equity.market, '2024-01-15', 'delta'), equity.delta, LOOSE, 'delta');
+  close(metricOf(option, equity.market, '2024-01-15', 'delta'), greeks.delta, LOOSE, 'delta');
+  const inversionMarket = JSON.parse(equity.market);
+  inversionMarket.surfaces[0].vols_row_major.fill(0.31);
   close(
-    option.impliedVol(equity.market, '2024-01-15', equity.price),
-    equity.implied_vol,
+    option.impliedVol(JSON.stringify(inversionMarket), '2024-01-15', premium),
+    0.2,
     LOOSE,
     'iv'
   );
@@ -522,36 +546,44 @@ test('structured-credit deal analytics match Python', () => {
   const deal = instruments.StructuredCredit.fromJson(sc.deal);
   assert.equal(deal.toJson(), sc.deal);
   same(plain(deal.toDict()), sc.to_dict, 'toDict');
-  same(plain(deal.equityMetrics(sc.market, sc.as_of)), sc.equity_metrics, 'equity', LOOSE);
+  const equity = plain(deal.equityMetrics(sc.market, sc.as_of));
+  same(equity, sc.equity_metrics, 'equity', LOOSE);
+  close(equity.moic, referenceValues.clo.equity_moic, TIGHT, 'equity MOIC');
+  same(
+    equity.cash_on_cash.map(([, amount]) => amount),
+    referenceValues.clo.equity_cash_on_cash,
+    'cash on cash'
+  );
   const simulation = deal.runSimulation(sc.market, sc.as_of);
   same(plain(simulation.tranches.A), sc.tranche_cashflows, 'simulation flows', LOOSE);
-  const table = plain(instruments.trancheCashflowsTable(sc.tranche_cashflows));
-  same(
-    Object.fromEntries(table.columns.map((column) => [column.name, column.data.values])),
-    sc.tranche_cashflows_table,
-    'tranche cashflow table',
-    LOOSE
+  const table = plain(instruments.trancheCashflowsTable(simulation.tranches.A));
+  const columns = Object.fromEntries(
+    table.columns.map((column) => [column.name, column.data.values])
   );
+  same(columns, sc.tranche_cashflows_table, 'tranche cashflow table', LOOSE);
+  same(columns.interest, referenceValues.clo.senior_interest_by_period, 'senior interest');
+  same(columns.principal, referenceValues.clo.senior_principal_by_period, 'senior principal');
   same(plain(simulation.diagnostics), sc.diagnostics, 'diag', LOOSE);
+  same(
+    simulation.diagnostics.periods.map((period) => period.coverage_tests[0].cushion),
+    referenceValues.clo.oc_cushion,
+    'OC cushion'
+  );
   const waterfall = deal.createWaterfall();
   same(plain(waterfall), sc.create_waterfall, 'waterfall');
   same(plain(instruments.waterfallCoverageTests(waterfall)), sc.coverage_tests, 'coverage tests');
   assert.equal(deal.withStandardFees().toJson(), sc.with_standard_fees);
   const stochastic = deal.enableStochastic('per_name');
   assert.equal(stochastic.toJson(), sc.enable_stochastic);
-  const priced = instruments.StructuredCredit.fromJson(sc.stochastic_deal).priceStochastic(
-    sc.market,
-    sc.as_of,
-    8
-  );
+  const priced = stochastic.priceStochastic(sc.market, sc.as_of, 8);
   assert.equal(priced.num_paths, sc.stochastic_paths);
-  const observed = instruments.StructuredCredit.fromJson(sc.stochastic_deal).priceStochastic(
-    sc.market,
-    sc.as_of,
-    8,
-    true,
-    { paths: { mode: 'all', states: false, events: false, cashflows: false } }
+  assert.deepEqual(
+    priced.tranche_results.map((tranche) => tranche.tranche_id),
+    ['A', 'B', 'E']
   );
+  const observed = stochastic.priceStochastic(sc.market, sc.as_of, 8, true, {
+    paths: { mode: 'all', states: false, events: false, cashflows: false },
+  });
   assert.equal(observed.capture.error, null);
   assert.equal(observed.capture.paths.paths.length, 16);
   assert.equal('draw_option_cost_paths' in observed, false);
@@ -561,18 +593,26 @@ test('structured-credit deal analytics match Python', () => {
   assert.ok(outcomes.every((path) => path.draw_option_cost === null));
   assert.ok(outcomes.every((path) => path.outcomes.collateral_draws === 0));
   assert.equal(Number(observed.draw_option_cost.amount), 0);
-  close(
-    outcomes.reduce((sum, path) => sum + path.pv, 0) / outcomes.length,
-    Number(observed.npv.amount),
-    LOOSE,
-    'captured deal value'
-  );
-  close(Number(priced.npv.amount), sc.stochastic_npv, 1e-4, 'stochastic npv');
+  const expected = referenceValues.clo.per_name;
+  const distribution = observed.capture.paths.distribution;
+  assert.equal(distribution.count, 16);
+  assert.ok(Math.abs(distribution.min - expected.minimum) <= 1e-5);
+  assert.ok(Math.abs(distribution.max - expected.maximum) <= 1e-5);
+  for (const [i, path] of outcomes.entries()) {
+    assert.equal(path.path_id, i);
+    assert.ok(Math.abs(path.pv - expected.path_pvs[i]) <= 1e-5, `CLO path ${i}`);
+  }
+  assert.ok(Math.abs(Number(observed.npv.amount) - expected.npv) <= 1e-5);
+  assert.ok(Math.abs(Number(priced.npv.amount) - expected.npv) <= 1e-5);
+  close(Number(priced.npv.amount), sc.stochastic_npv, TIGHT, 'Python and WASM stochastic NPV');
   assert.equal(Object.hasOwn(simulation.tranches, 'Z'), false);
 
   const result = deal.price(sc.market, sc.as_of, null, ['wal']);
   close(Number(result.value.amount), sc.price, LOOSE, 'price');
-  close(metricOf(deal, sc.market, sc.as_of, 'wal'), sc.wal, LOOSE, 'wal');
+  const wal = metricOf(deal, sc.market, sc.as_of, 'wal');
+  close(wal, sc.wal, LOOSE, 'wal');
+  assert.ok(Math.abs(Number(result.value.amount) - referenceValues.clo.npv) <= 1e-6);
+  assert.ok(Math.abs(wal - referenceValues.clo.wal) <= 1e-13);
   assert.equal(deal.effectiveLossAllocation, sc.effective.loss_allocation);
   assert.equal(deal.effectiveLossRecognition, sc.effective.loss_recognition);
   assert.equal(
@@ -654,7 +694,7 @@ test('structured-credit wire loading rejects invalid tranche terms', () => {
   );
 });
 
-test('Merton Monte Carlo bond pricing matches Python', () => {
+test('Merton bond pricing matches independent PCG64 paths and PIK cashflows', () => {
   const merton = golden.merton;
   const config = new instruments.MertonMcConfig(merton.model, 0.4)
     .pikSchedule({ uniform: 'pik' })
@@ -681,8 +721,8 @@ test('Merton Monte Carlo bond pricing matches Python', () => {
     (error) => error.kind === 'validation'
   );
   const result = instruments.Bond.fromJson(merton.bond).priceMertonMc(config, 0.04, '2024-01-15');
-  assert.equal(result.num_paths, merton.num_paths);
-  assert.equal(result.num_simulated_paths, merton.num_simulated_paths);
+  assert.equal(result.num_paths, 64);
+  assert.equal(result.num_simulated_paths, 128);
   const withPaths = instruments.Bond.fromJson(merton.bond).priceMertonMc(
     config,
     0.04,
@@ -716,23 +756,30 @@ test('Merton Monte Carlo bond pricing matches Python', () => {
     factors,
     paths.paths.flatMap((p) => p.cashflows.map((flow) => flow.discount_factor))
   );
+  // The seeded sample selects three surviving PIK paths. Check the contractual
+  // redemption, discount factor and path PV independently in their native units.
+  const pik = referenceValues.merton;
   for (const path of paths.paths) {
     assert.equal(path.dates[0], '2024-01-15');
-    const pv = path.cashflows.reduce(
-      (sum, flow) => sum + Number(flow.amount.amount) * flow.discount_factor,
-      0
-    );
-    close(pv, path.pv, TIGHT, 'Merton cashflows discounted to path PV');
+    assert.equal(path.cashflows.length, 1);
+    const [flow] = path.cashflows;
+    assert.equal(flow.component, 'redemption');
+    assert.equal(flow.payment_date, '2029-01-16');
+    assert.equal(flow.amount.currency, 'USD');
+    close(Number(flow.amount.amount), pik.redemption, TIGHT, 'PIK redemption');
+    close(flow.discount_factor, pik.discount_factor, TIGHT, 'redemption discount factor');
+    close(path.pv, pik.survival_pv, TIGHT, 'Merton path PV');
   }
-  close(result.clean_price_pct, merton.clean_price_pct, LOOSE, 'clean price');
-  close(result.expected_loss, merton.expected_loss, LOOSE, 'expected loss');
-  close(result.expected_shortfall_95, merton.expected_shortfall_95, LOOSE, 'tail loss fraction');
-  close(
-    result.path_pv_dispersion_fraction,
-    merton.path_pv_dispersion_fraction,
-    LOOSE,
-    'path dispersion'
-  );
+  // No accrued interest at issue. The independent reference prices each
+  // terminal outcome and uses paired observations for the standard error.
+  assert.ok(Math.abs(result.clean_price_pct - pik.clean_price_pct) < 1e-11);
+  assert.ok(Math.abs(result.dirty_price_pct - pik.clean_price_pct) < 1e-11);
+  assert.ok(Math.abs(result.standard_error - pik.standard_error) < 1e-11);
+  assert.ok(Math.abs(result.effective_spread_bp - pik.effective_spread_bp) < 1e-9);
+  assert.ok(Math.abs(result.expected_loss - pik.expected_loss) < 1e-14);
+  assert.ok(Math.abs(result.expected_shortfall_95 - pik.expected_shortfall_95) < 1e-14);
+  assert.ok(Math.abs(result.path_pv_dispersion_fraction - pik.path_pv_dispersion_fraction) < 1e-14);
+  assert.equal(result.path_statistics.default_rate, pik.default_rate);
   const toggleMode = { toggle: { cash_rate: 0.08, pik_rate: 0.1 } };
   const toggle = config.pikSchedule({ uniform: toggleMode }).toggleModel({
     threshold: { state_variable: 'leverage', threshold: 0.8, direction: 'above' },
@@ -758,7 +805,6 @@ test('Merton Monte Carlo bond pricing matches Python', () => {
   const elected = bond.priceMertonMc(benchmark, 0.04, '2024-01-15');
   assert.equal(elected.dirty_price_pct, withoutBenchmark.dirty_price_pct);
   assert.ok(Number.isFinite(elected.expected_shortfall_95));
-  close(result.path_statistics.default_rate, merton.default_rate, LOOSE, 'default rate');
   assert.throws(
     () => new instruments.MertonMcConfig(merton.model, 1.5),
     (error) => error.kind === 'validation'
@@ -1125,16 +1171,18 @@ test('commodity spot money currency is checked at expiry and in Monte Carlo', ()
       )
     )
   );
-  for (const [model, asOf] of [
-    ['black76', '2025-06-15'],
-    ['monte_carlo_schwartz_smith', '2025-01-02'],
+  // Expiry intrinsic on 1000 barrels and the independent 2000-path NumPy
+  // Schwartz-Smith reference documented in valuations_audit_regressions.
+  for (const [model, asOf, expected] of [
+    ['black76', '2025-06-15', 5000],
+    ['monte_carlo_schwartz_smith', '2025-01-02', 9106.132254747929],
   ]) {
-    const instrument = structuredClone(fixtures.commodity);
-    instrument.instrument.spec.instrument_pricing_overrides.model_config.mc_paths = 64;
+    const instrument = fixtures.commodity;
     const market = structuredClone(fixtures.market);
     const price = () =>
       instruments.priceInstrument(JSON.stringify(instrument), JSON.stringify(market), asOf, model);
     const numeric = price().value;
+    assert.ok(Math.abs(Number(numeric.amount) - expected) < 1e-8);
     market.prices['WTI-SPOT'] = { price: { amount: '80', currency: 'USD' } };
     assert.deepEqual(price().value, numeric);
     market.prices['WTI-SPOT'].price.currency = 'EUR';
@@ -1305,7 +1353,11 @@ test('convertibleSpotLadder matches Python, the default grid included', () => {
   );
 });
 
-test('500 bp asset-swap round trip is independent of projection clock', () => {
+test('500 bp asset swap matches the independent quote under both projection clocks', () => {
+  // QuantLib US Settlement Following, 2024-01-16 settlement, flat 4% ACT/365F.
+  // Offline Decimal per 100 face: 34.67735615286060 coupon PV, 0.01167582417582418
+  // accrued, 41.61058065291316 PV of the 500 bp ACT/360 quarterly leg.
+  const clean = 93.05509967577161;
   const fixture = golden.compute_quotes;
   const bondJson = JSON.parse(fixture.cases[0].bond);
   const spec = bondJson.instrument.spec;
@@ -1317,7 +1369,7 @@ test('500 bp asset-swap round trip is independent of projection clock', () => {
   });
   const bond = instruments.Bond.fromJson(JSON.stringify(bondJson));
   try {
-    const prices = ['act_360', 'act_365f'].map((clock) => {
+    for (const clock of ['act_360', 'act_365f']) {
       const market = JSON.parse(fixture.market);
       const forward = structuredClone(market.curves.find((curve) => curve.type === 'forward'));
       Object.assign(forward, {
@@ -1334,12 +1386,11 @@ test('500 bp asset-swap round trip is independent of projection clock', () => {
         asw_market: 0.05,
       }).clean_price_pct;
       const spread = instruments.computeQuotes(bond, snapshot, fixture.as_of, {
-        clean_price_pct: px,
+        clean_price_pct: clean,
       }).asw_market;
+      assert.ok(Math.abs(px - clean) < 1e-10);
       assert.ok(Math.abs(spread - 0.05) < 1e-10);
-      return px;
-    });
-    assert.ok(Math.abs(prices[0] - prices[1]) < 1e-10);
+    }
   } finally {
     bond.free();
   }

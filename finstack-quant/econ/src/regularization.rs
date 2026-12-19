@@ -743,8 +743,7 @@ mod tests {
             names: s.names.clone(),
             x: s.x.clone(),
         })?;
-        let amplitude = (0.375 - 0.005 * 0.75_f64.sqrt()) / (0.75 * 1.005);
-        assert!((output.mean[7] - 0.5 - amplitude).abs() < 1e-13);
+        assert!((output.mean[7] - 0.9917676590130386).abs() < 1e-13);
         assert_eq!(output.mean[3], 0.5);
         assert!((mean(&output.mean)?.unwrap() - 0.5).abs() < 1e-14);
 
@@ -824,10 +823,10 @@ mod tests {
         let fit = penalized(&s).unwrap();
         assert_eq!(fit.selected, 1);
         assert_eq!(fit.splits.folds[0].training, [0, 1, 2, 3]);
-        assert!((fit.path[1].validation_mse.unwrap() - (4_f64 / 11.).powi(2)).abs() < 1e-12);
+        assert!((fit.path[1].validation_mse.unwrap() - 0.1322314049586777).abs() < 1e-12);
         let mut p = predict_penalized_example();
         p.model = fit.model;
-        assert!((predict_penalized(&p).unwrap().mean[0] - 51. / 11.).abs() < 1e-12);
+        assert!((predict_penalized(&p).unwrap().mean[0] - 4.636363636363637).abs() < 1e-12);
         p.names[0] = "nonmatching".into();
         assert!(predict_penalized(&p).is_err());
 

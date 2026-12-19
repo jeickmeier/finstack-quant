@@ -732,20 +732,22 @@ mod tests {
     fn sda_curve_golden_values() {
         let spec = finstack_quant_cashflows::builder::DefaultModelSpec::sda(1.0);
         assert!(spec.mdr(0).is_err());
+        // Monthly equivalents of the annual SDA anchors, calculated
+        // independently with 42-digit Decimal survival probabilities.
         for (month, expected) in [
-            (1, 0.0002),
-            (15, 0.003),
-            (30, 0.006),
-            (45, 0.006),
-            (60, 0.006),
-            (90, 0.00315),
-            (120, 0.0003),
-            (130, 0.0003),
+            (1, 0.000_016_668_194_639_689),
+            (15, 0.000_250_344_410_298_805),
+            (30, 0.000_501_380_294_002_146),
+            (45, 0.000_501_380_294_002_146),
+            (60, 0.000_501_380_294_002_146),
+            (90, 0.000_262_879_748_837_229),
+            (120, 0.000_025_003_438_158_998),
+            (130, 0.000_025_003_438_158_998),
         ] {
-            let annual = 1.0 - (1.0 - spec.mdr(month).expect("SDA")).powi(12);
+            let actual = spec.mdr(month).expect("SDA");
             assert!(
-                (annual - expected).abs() < 1e-12,
-                "month {month}: {annual} vs {expected}"
+                (actual - expected).abs() < 1e-14,
+                "month {month}: {actual} vs {expected}"
             );
         }
     }

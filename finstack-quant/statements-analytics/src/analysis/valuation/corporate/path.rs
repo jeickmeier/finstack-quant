@@ -194,23 +194,24 @@ pub fn evaluate_dcf_monte_carlo(
         .collect::<Vec<_>>();
     enterprise.sort_by(f64::total_cmp);
     equity.sort_by(f64::total_cmp);
+    let missing_quantile =
+        || Error::invalid_input("A nonempty finite ascending sample is required");
+    let enterprise_quantiles =
+        finstack_quant_core::math::stats::quantiles_sorted(&enterprise, &paths.percentiles)?
+            .ok_or_else(missing_quantile)?;
+    let equity_quantiles =
+        finstack_quant_core::math::stats::quantiles_sorted(&equity, &paths.percentiles)?
+            .ok_or_else(missing_quantile)?;
     let quantiles = paths
         .percentiles
         .iter()
-        .map(|&probability| {
-            use finstack_quant_core::math::stats::quantile_sorted;
-            let missing_quantile =
-                || Error::invalid_input("A nonempty finite ascending sample is required");
+        .copied()
+        .zip(enterprise_quantiles.into_iter().zip(equity_quantiles))
+        .map(|(probability, (ev, eq))| {
             Ok(DcfPathQuantile {
                 probability,
-                enterprise_value: Money::new(
-                    quantile_sorted(&enterprise, probability)?.ok_or_else(missing_quantile)?,
-                    currency,
-                )?,
-                equity_value: Money::new(
-                    quantile_sorted(&equity, probability)?.ok_or_else(missing_quantile)?,
-                    currency,
-                )?,
+                enterprise_value: Money::new(ev, currency)?,
+                equity_value: Money::new(eq, currency)?,
             })
         })
         .collect::<Result<Vec<_>>>()?;

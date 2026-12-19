@@ -13,8 +13,7 @@ short-rate volatility in absolute rate units per square-root year (``0.01`` =
 Examples
 --------
 >>> from finstack_quant.models.rates.hull_white import hw_bond_vol
->>> round(hw_bond_vol(0.05, 0.01, 0.0, 1.0, 2.0), 6)
-0.009515
+>>> assert abs(hw_bond_vol(0.05, 0.01, 0.0, 1.0, 2.0) - 0.009515267115656556) < 1e-12
 """
 
 from __future__ import annotations
@@ -192,8 +191,7 @@ class HullWhiteParams:
         Examples
         --------
         >>> from finstack_quant.models.rates.hull_white import HullWhiteParams
-        >>> round(HullWhiteParams(0.05, 0.01).state_variance(1.0), 8)
-        9.516e-05
+        >>> assert abs(HullWhiteParams(0.05, 0.01).state_variance(1.0) - 9.516258196404043e-05) < 1e-12
         """
         ...
 
@@ -256,10 +254,8 @@ class HullWhiteParams:
         Examples
         --------
         >>> from finstack_quant.models.rates.hull_white import HullWhiteParams, hw_bond_vol
-        >>> round(HullWhiteParams(0.05, 0.01).bond_vol(0.0, 1.0, 2.0), 12) == round(
-        ...     hw_bond_vol(0.05, 0.01, 0.0, 1.0, 2.0), 12
-        ... )
-        True
+        >>> assert abs(HullWhiteParams(0.05, 0.01).bond_vol(0.0, 1.0, 2.0) - 0.009515267115656556) < 1e-14
+        >>> assert abs(hw_bond_vol(0.05, 0.01, 0.0, 1.0, 2.0) - 0.009515267115656556) < 1e-14
         """
         ...
 
@@ -365,8 +361,7 @@ def hw1f_convexity_adjustment(kappa: float, sigma: float, t_settle: float, t_end
     Examples
     --------
     >>> from finstack_quant.models.rates.hull_white import hw1f_convexity_adjustment
-    >>> round(hw1f_convexity_adjustment(0.0, 0.01, 1.0, 2.0), 8)
-    0.00015
+    >>> assert abs(hw1f_convexity_adjustment(0.0, 0.01, 1.0, 2.0) - 0.00015) < 1e-12
     """
     ...
 
@@ -402,8 +397,7 @@ def hw_bond_vol(kappa: float, sigma: float, t: float, expiry: float, maturity: f
     Examples
     --------
     >>> from finstack_quant.models.rates.hull_white import hw_bond_vol
-    >>> round(hw_bond_vol(0.05, 0.01, 0.0, 1.0, 2.0), 6)
-    0.009515
+    >>> assert abs(hw_bond_vol(0.05, 0.01, 0.0, 1.0, 2.0) - 0.009515267115656556) < 1e-12
     """
     ...
 
@@ -447,8 +441,8 @@ def hw1f_zcb_option_price(
     >>> from finstack_quant.models.rates.hull_white import hw1f_zcb_option_price
     >>> call = hw1f_zcb_option_price(0.98, 0.94, 0.96, 0.03, True)
     >>> put = hw1f_zcb_option_price(0.98, 0.94, 0.96, 0.03, False)
-    >>> round(call - put - (0.94 - 0.96 * 0.98), 12)
-    0.0
+    >>> assert abs(call - 0.010859061834979415) < 1e-12
+    >>> assert abs(put - 0.011659061834979426) < 1e-12
     """
     ...
 
@@ -482,8 +476,9 @@ def hw1f_caplet_forward_rate_normal_vol(kappa: float, sigma: float, t_fix: float
     Examples
     --------
     >>> from finstack_quant.models.rates.hull_white import hw1f_caplet_forward_rate_normal_vol
-    >>> 0.0 < hw1f_caplet_forward_rate_normal_vol(0.05, 0.01, 1.0, 0.25) < 0.01
-    True
+    >>> # Closed-form OU variance and three-month bond loading, evaluated at 48 digits.
+    >>> vol = hw1f_caplet_forward_rate_normal_vol(0.05, 0.01, 1.0, 0.25)
+    >>> assert abs(vol - 0.009694414737133921) < 1e-14
     """
     ...
 
@@ -538,7 +533,8 @@ def hw1f_cap_floor_price(
     >>> floor = hw1f_cap_floor_price(
     ...     HullWhiteParams(0.05, 0.01), [(1.0, 1.0, 2.0, 2.0, 1.0)], 0.03, False, curve, curve
     ... )
-    >>> cap > 0.0 and floor > 0.0
-    True
+    >>> # QuantLib 1.43 HullWhite bond put and call values per unit cap/floor notional.
+    >>> assert abs(cap - 0.0039010163524638227) < 1e-12
+    >>> assert abs(floor - 0.0034729523957318198) < 1e-12
     """
     ...

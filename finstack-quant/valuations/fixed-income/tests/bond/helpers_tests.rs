@@ -73,7 +73,7 @@ fn test_df_from_yield_simple() {
     )
     .unwrap();
 
-    let expected = 1.0 / (1.0 + 0.05 * 1.0); // 1 / 1.05 = 0.9524
+    let expected = 0.9523809523809523;
     assert!((df - expected).abs() < 0.0001);
 }
 
@@ -90,7 +90,7 @@ fn test_df_from_yield_annual() {
     )
     .unwrap();
 
-    let expected = (1.05_f64).powf(-2.0); // 0.9070
+    let expected = 0.9070294784580498;
     assert!((df - expected).abs() < 0.0001);
 }
 
@@ -107,7 +107,7 @@ fn test_df_from_yield_periodic_semi_annual() {
     )
     .unwrap();
 
-    let expected = (1.0_f64 + 0.06 / 2.0).powf(-2.0 * 1.0); // (1.03)^(-2) = 0.9426
+    let expected = 0.9425959091337544;
     assert!((df - expected).abs() < 0.0001);
 }
 
@@ -124,7 +124,7 @@ fn test_df_from_yield_periodic_quarterly() {
     )
     .unwrap();
 
-    let expected = (1.0_f64 + 0.08 / 4.0).powf(-4.0 * 1.0); // (1.02)^(-4) = 0.9238
+    let expected = 0.9238454260265142;
     assert!((df - expected).abs() < 0.0001);
 }
 
@@ -141,7 +141,7 @@ fn test_df_from_yield_continuous() {
     )
     .unwrap();
 
-    let expected = (-0.05_f64 * 1.0).exp(); // exp(-0.05) = 0.9512
+    let expected = 0.951229424500714;
     assert!((df - expected).abs() < 0.0001);
 }
 
@@ -154,7 +154,7 @@ fn test_df_from_yield_street() {
     let df = df_from_yield(ytm, t, YieldCompounding::Street, frequency).unwrap();
 
     // Should be same as Periodic(2)
-    let expected = (1.0_f64 + 0.06 / 2.0).powf(-2.0 * 1.0);
+    let expected = 0.9425959091337544;
     assert!((df - expected).abs() < 0.0001);
 }
 
@@ -255,7 +255,7 @@ fn test_df_from_yield_high_ytm() {
     )
     .unwrap();
 
-    let expected = (1.20_f64).powf(-5.0); // 0.4019
+    let expected = 0.40187757201646096;
     assert!((df - expected).abs() < 0.0001);
     assert!(df < 0.5); // Should be significantly discounted
 }
@@ -269,7 +269,7 @@ fn test_df_from_yield_street_with_monthly() {
     let df = df_from_yield(ytm, t, YieldCompounding::Street, frequency).unwrap();
 
     // Should use monthly compounding
-    let expected = (1.0_f64 + 0.12 / 12.0).powf(-12.0 * 0.5);
+    let expected = 0.9420452352542067;
     assert!((df - expected).abs() < 0.0001);
 }
 
@@ -281,7 +281,7 @@ fn test_df_from_yield_street_with_quarterly() {
     let df = df_from_yield(ytm, t, YieldCompounding::Street, frequency).unwrap();
 
     // Should use quarterly compounding (4 periods per year)
-    let expected = (1.0_f64 + 0.08 / 4.0).powf(-4.0 * 1.0);
+    let expected = 0.9238454260265142;
     assert!((df - expected).abs() < 0.0001);
 }
 

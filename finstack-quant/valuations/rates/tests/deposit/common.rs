@@ -4,17 +4,16 @@
 //! across the test suite following DRY principles.
 
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, DayCount};
+use finstack_quant_core::dates::{Date, DateExt, DayCount};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::{CurveId, InstrumentId};
 pub use finstack_quant_valuations_core::instruments::Instrument;
-use finstack_quant_valuations_core::metrics::{MetricContext, MetricId, MetricRegistry};
-use finstack_quant_valuations_rates::RATES;
+use finstack_quant_valuations_core::metrics::MetricId;
+use finstack_quant_valuations_core::results::ValuationResult;
 use finstack_quant_valuations_rates::deposit::Deposit;
 use rust_decimal::Decimal;
-use std::sync::Arc;
 
 /// Tolerance for floating point comparisons in financial calculations.
 pub const PRICE_TOLERANCE: f64 = 1e-10;
@@ -36,21 +35,22 @@ pub use finstack_quant_valuations_test_support::date::date;
 /// For deposits priced at their quoted rate, the PV will be approximately zero
 /// (small differences due to simple vs continuous compounding conventions).
 pub fn ctx_with_flat_rate(base: Date, id: &str, rate: f64) -> MarketContext {
-    let disc = DiscountCurve::builder(id)
-        .base_date(base)
-        .knots([
-            (0.0, 1.0),
-            (0.25, (-rate * 0.25).exp()),
-            (0.5, (-rate * 0.5).exp()),
-            (1.0, (-rate).exp()),
-            (2.0, (-rate * 2.0).exp()),
-            (5.0, (-rate * 5.0).exp()),
-        ])
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .unwrap();
+    let disc = DiscountCurve::from_zero_rates(
+        id,
+        base,
+        &[
+            (0.25, rate),
+            (0.5, rate),
+            (1.0, rate),
+            (2.0, rate),
+            (5.0, rate),
+        ],
+        finstack_quant_core::math::Compounding::Continuous,
+        finstack_quant_core::dates::DayCount::Act365F,
+        finstack_quant_core::math::interp::InterpStyle::MonotoneConvex,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+    )
+    .unwrap();
     MarketContext::new()
         .insert(disc)
         .expect("insert market curve")
@@ -102,11 +102,7 @@ pub fn standard_deposit(base: Date) -> Deposit {
         .id(InstrumentId::new("DEP-STD"))
         .notional(Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"))
         .start_date(base)
-        .maturity(date(
-            base.year(),
-            (base.month() as u8 + 6).min(12),
-            base.day(),
-        ))
+        .maturity(base.add_months(6).expect("six-month maturity"))
         .day_count(DayCount::Act360)
         .fixed_rate_opt(Some(Decimal::try_from(0.0).expect("valid decimal")))
         .discount_curve_id(CurveId::new("USD-OIS"))
@@ -131,7 +127,7 @@ impl DepositBuilder {
             id: "DEP-TEST".to_string(),
             notional: Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
             start_date: base,
-            maturity: date(base.year(), (base.month() as u8 + 6).min(12), base.day()),
+            maturity: base.add_months(6).expect("six-month maturity"),
             day_count: DayCount::Act360,
             fixed_rate: Some(Decimal::try_from(0.0).expect("valid decimal")),
             discount_curve_id: "USD-OIS".to_string(),
@@ -174,42 +170,17 @@ impl DepositBuilder {
     }
 
     pub fn build(self) -> Deposit {
-        let mut dep = Deposit::builder()
+        Deposit::builder()
             .id(InstrumentId::new(&self.id))
             .notional(self.notional)
             .start_date(self.start_date)
             .maturity(self.maturity)
             .day_count(self.day_count)
+            .fixed_rate_opt(self.fixed_rate)
             .discount_curve_id(CurveId::new(&self.discount_curve_id))
             .build()
-            .unwrap();
-        dep.fixed_rate = self.fixed_rate;
-        dep
+            .expect("valid deposit fixture")
     }
-}
-
-/// Sets up a metric context for testing metric calculators.
-///
-/// # Returns
-/// Tuple of (deposit, market context, metric context, registry)
-#[allow(dead_code)]
-pub fn setup_metric_context(base: Date) -> (Deposit, MarketContext, MetricContext, MetricRegistry) {
-    let ctx = ctx_with_standard_disc(base, "USD-OIS");
-    let dep = standard_deposit(base);
-    let base_val = dep.value(&ctx, base).unwrap();
-
-    let instrument_arc: Arc<dyn Instrument> = Arc::new(dep.clone());
-    let metric_ctx = MetricContext::new(
-        instrument_arc,
-        Arc::new(ctx.clone()),
-        base,
-        base_val,
-        MetricContext::default_config(),
-    );
-
-    let registry = finstack_quant_valuations_rates::RATES.metrics().clone();
-
-    (dep, ctx, metric_ctx, registry)
 }
 
 /// Computes a specific metric for a deposit.
@@ -219,22 +190,7 @@ pub fn compute_metric(
     base: Date,
     metric_id: MetricId,
 ) -> f64 {
-    let registry = RATES.metrics();
-
-    let base_val = deposit.value(ctx, base).unwrap();
-    let instrument_arc: Arc<dyn Instrument> = Arc::new(deposit.clone());
-    let mut metric_ctx = MetricContext::new(
-        instrument_arc,
-        Arc::new(ctx.clone()),
-        base,
-        base_val,
-        MetricContext::default_config(),
-    );
-
-    let results = registry
-        .compute(std::slice::from_ref(&metric_id), &mut metric_ctx)
-        .unwrap();
-    *results.get(&metric_id).unwrap()
+    compute_metrics(deposit, ctx, base, std::slice::from_ref(&metric_id)).measures[&metric_id]
 }
 
 /// Computes multiple metrics for a deposit.
@@ -243,18 +199,13 @@ pub fn compute_metrics(
     ctx: &MarketContext,
     base: Date,
     metric_ids: &[MetricId],
-) -> finstack_quant_core::FxHashMap<MetricId, f64> {
-    let registry = RATES.metrics();
-
-    let base_val = deposit.value(ctx, base).unwrap();
-    let instrument_arc: Arc<dyn Instrument> = Arc::new(deposit.clone());
-    let mut metric_ctx = MetricContext::new(
-        instrument_arc,
-        Arc::new(ctx.clone()),
-        base,
-        base_val,
-        MetricContext::default_config(),
-    );
-
-    registry.compute(metric_ids, &mut metric_ctx).unwrap()
+) -> ValuationResult {
+    deposit
+        .price_with_metrics(
+            ctx,
+            base,
+            metric_ids,
+            finstack_quant_valuations_core::instruments::PricingOptions::default(),
+        )
+        .expect("deposit pricing with requested metrics")
 }

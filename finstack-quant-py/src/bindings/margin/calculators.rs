@@ -15,12 +15,7 @@ use finstack_quant_margin as fm;
 use pyo3::prelude::*;
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._calculators", "VmResult")]
-#[pyclass(
-    name = "VmResult",
-    module = "finstack_quant.margin",
-    skip_from_py_object,
-    frozen
-)]
+#[pyclass(name = "VmResult", module = "finstack_quant.margin", frozen)]
 #[derive(Clone)]
 pub struct PyVmResult {
     pub(super) inner: fm::calculators::VmResult,
@@ -66,12 +61,7 @@ tabular_methods!(
 );
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._calculators", "VmCalculator")]
-#[pyclass(
-    name = "VmCalculator",
-    module = "finstack_quant.margin",
-    skip_from_py_object,
-    frozen
-)]
+#[pyclass(name = "VmCalculator", module = "finstack_quant.margin", frozen)]
 #[derive(Clone)]
 pub struct PyVmCalculator {
     inner: fm::calculators::VmCalculator,
@@ -171,12 +161,7 @@ impl PyVmCalculator {
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._calculators", "ImResult")]
-#[pyclass(
-    name = "ImResult",
-    module = "finstack_quant.margin",
-    skip_from_py_object,
-    frozen
-)]
+#[pyclass(name = "ImResult", module = "finstack_quant.margin", frozen)]
 #[derive(Clone)]
 pub struct PyImResult {
     pub(super) inner: fm::calculators::ImResult,

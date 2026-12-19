@@ -6,7 +6,7 @@
 
 use criterion::{Criterion, Throughput, criterion_group, criterion_main};
 use finstack_quant_core::math::integration::GaussHermiteQuadrature;
-use finstack_quant_core::math::special_functions::norm_cdf;
+use finstack_quant_core::math::stats::mean;
 use finstack_quant_models::correlation::{
     Copula, CopulaSpec, CreditExposure, GaussianCopula, PortfolioLossConfig, PortfolioLossResult,
     PreparedMarginal, RandomFactorLoadingCopula, RecoverySpec, StudentTCopula,
@@ -25,17 +25,26 @@ use finstack_quant_models::credit::{
 };
 use finstack_quant_models::monte_carlo::rng::philox::PhiloxRng;
 use finstack_quant_models::monte_carlo::traits::RandomStream;
+use nalgebra::DVector;
 use std::hint::black_box;
 
 const PORTFOLIO_NAMES: usize = 125;
 const PORTFOLIO_PATHS: usize = 5_000;
 const SEED: u64 = 42;
 
-fn sample_mean_stderr(xs: &[f64]) -> (f64, f64) {
-    let n = xs.len() as f64;
-    let mean = xs.iter().sum::<f64>() / n;
-    let var = xs.iter().map(|&x| (x - mean).powi(2)).sum::<f64>() / (n - 1.0);
-    (mean, (var / n).sqrt())
+// Offline controls. Reflection principle for the flat Merton barrier, NumPy
+// 60-node Gauss-Hermite integration of monthly CPR shocks and discounted
+// collateral balances at every workout EAD. Tolerances allow rounding and
+// the production quadrature's finite order.
+#[derive(serde::Deserialize)]
+struct PoolControls {
+    merton: Vec<[f64; 2]>,
+    smm: Vec<f64>,
+    workout: Vec<[f64; 3]>,
+}
+
+fn pool_controls() -> PoolControls {
+    serde_json::from_str(include_str!("support/pool.json")).expect("independent credit controls")
 }
 
 fn build_portfolio_exposures() -> Vec<CreditExposure> {
@@ -53,7 +62,8 @@ fn build_portfolio_exposures() -> Vec<CreditExposure> {
 fn check_portfolio_loss_result(
     res: &PortfolioLossResult,
     repeat: &PortfolioLossResult,
-    total_notional: f64,
+    expected: f64,
+    tolerance: f64,
 ) {
     assert_eq!(res.losses.len(), PORTFOLIO_PATHS);
     assert!(res.losses.iter().all(|&l| l.is_finite() && l >= 0.0));
@@ -61,7 +71,8 @@ fn check_portfolio_loss_result(
     assert!(res.var.is_finite() && res.expected_shortfall.is_finite());
     assert!(res.expected_loss <= res.var + 1e-6);
     assert!(res.var <= res.expected_shortfall + 1e-6);
-    assert!(res.expected_shortfall <= total_notional + 1e-6);
+    assert!(res.expected_shortfall <= 187_500_000.0 + 1e-6);
+    assert!((res.expected_loss - expected).abs() <= tolerance);
     assert_eq!(res.expected_loss.to_bits(), repeat.expected_loss.to_bits());
     assert_eq!(res.var.to_bits(), repeat.var.to_bits());
     assert_eq!(
@@ -80,8 +91,7 @@ fn copula_pds_fixture() -> (Vec<f64>, f64, f64) {
     let pds: Vec<f64> = (0..PORTFOLIO_NAMES)
         .map(|i| 0.01 + 0.0008 * i as f64)
         .collect();
-    let avg_pd = pds.iter().sum::<f64>() / pds.len() as f64;
-    (pds, avg_pd, 0.30_f64)
+    (pds, 0.0596, 0.30_f64)
 }
 
 fn bench_copula_conditional_pd(c: &mut Criterion) {
@@ -100,12 +110,14 @@ fn bench_copula_conditional_pd(c: &mut Criterion) {
         let eval = |marginals: &[PreparedMarginal]| -> f64 {
             let law = spec.prepare(rho).expect("valid calibrated copula");
             rule.integrate(|z| {
-                let mut sum = 0.0;
                 let node = law.condition(&[z]).expect("valid factor node");
-                for &marginal in marginals {
-                    sum += node.probability(marginal).expect("valid copula inputs");
-                }
-                Ok(sum / marginals.len() as f64)
+                let probabilities = DVector::from_iterator(
+                    marginals.len(),
+                    marginals
+                        .iter()
+                        .map(|&marginal| node.probability(marginal).expect("valid copula inputs")),
+                );
+                Ok(probabilities.mean())
             })
             .expect("gaussian copula integrate")
         };
@@ -133,29 +145,31 @@ fn bench_copula_conditional_pd(c: &mut Criterion) {
         let spec = CopulaSpec::student_t(5.0).expect("valid Student-t spec");
         let rule = GaussHermiteQuadrature::new(20).expect("Gauss-Hermite rule");
         let mixing = StudentTCopula::mixing_quadrature(5.0, 20).expect("mixing quadrature");
-        let inv_sqrt_pi = 1.0 / std::f64::consts::PI.sqrt();
+        let weights =
+            DVector::from_iterator(mixing.len(), mixing.iter().map(|&(_, weight)| weight));
         let prepared: Vec<_> = pds
             .iter()
             .map(|&pd| spec.prepare_marginal(pd).expect("student-t threshold"))
             .collect();
         let eval = |marginals: &[PreparedMarginal]| -> f64 {
             let law = spec.prepare(rho).expect("valid calibrated copula");
-            let mut total = 0.0;
-            for &(scale, scale_weight) in &mixing {
-                for (&z, &hermite_weight) in rule.get_points().iter().zip(rule.get_weights()) {
-                    let mut sum = 0.0;
-                    let factors = [std::f64::consts::SQRT_2 * z, scale];
-                    let node = law.condition(&factors).expect("valid factor node");
-                    for &marginal in marginals {
-                        sum += node.probability(marginal).expect("valid copula inputs");
-                    }
-                    total += hermite_weight
-                        * inv_sqrt_pi
-                        * scale_weight
-                        * (sum / marginals.len() as f64);
-                }
-            }
-            total
+            let conditional = DVector::from_iterator(
+                mixing.len(),
+                mixing.iter().map(|&(scale, _)| {
+                    rule.integrate(|z| {
+                        let node = law.condition(&[z, scale]).expect("valid factor node");
+                        let probabilities = DVector::from_iterator(
+                            marginals.len(),
+                            marginals.iter().map(|&marginal| {
+                                node.probability(marginal).expect("valid copula inputs")
+                            }),
+                        );
+                        Ok(probabilities.mean())
+                    })
+                    .expect("Student-t copula integrate")
+                }),
+            );
+            weights.dot(&conditional)
         };
         let first = eval(&prepared);
         let second = eval(&prepared);
@@ -188,12 +202,14 @@ fn bench_copula_conditional_pd(c: &mut Criterion) {
             let law = spec.prepare(rho).expect("valid calibrated copula");
             rule.integrate(|eta| {
                 rule.integrate(|z| {
-                    let mut sum = 0.0;
                     let node = law.condition(&[z, eta]).expect("valid factor node");
-                    for &marginal in marginals {
-                        sum += node.probability(marginal).expect("valid copula inputs");
-                    }
-                    Ok(sum / marginals.len() as f64)
+                    let probabilities = DVector::from_iterator(
+                        marginals.len(),
+                        marginals.iter().map(|&marginal| {
+                            node.probability(marginal).expect("valid copula inputs")
+                        }),
+                    );
+                    Ok(probabilities.mean())
                 })
             })
             .expect("RFL copula integrate")
@@ -229,12 +245,14 @@ fn bench_copula_conditional_pd(c: &mut Criterion) {
             let law = spec.prepare(rho).expect("valid calibrated copula");
             rule.integrate(|z1| {
                 rule.integrate(|z2| {
-                    let mut sum = 0.0;
                     let node = law.condition(&[z1, z2]).expect("valid factor node");
-                    for &marginal in marginals {
-                        sum += node.probability(marginal).expect("valid copula inputs");
-                    }
-                    Ok(sum / marginals.len() as f64)
+                    let probabilities = DVector::from_iterator(
+                        marginals.len(),
+                        marginals.iter().map(|&marginal| {
+                            node.probability(marginal).expect("valid copula inputs")
+                        }),
+                    );
+                    Ok(probabilities.mean())
                 })
             })
             .expect("multi-factor copula integrate")
@@ -260,17 +278,15 @@ fn bench_copula_conditional_pd(c: &mut Criterion) {
     group.finish();
 }
 
+// Notional-weighted Bernoulli loss at 60% LGD. Fixed sampling budgets
+// use under six standard errors from 200,000 independent NumPy draws
+// of the Gaussian and five-d.f. t copulas, scaled to 5,000 paths.
 fn bench_portfolio_loss_mc(c: &mut Criterion) {
     let mut group = c.benchmark_group("portfolio_loss_mc");
     group.throughput(Throughput::Elements(PORTFOLIO_PATHS as u64));
 
     group.bench_function("125x5000_gaussian_serial", |b| {
         let exposures = build_portfolio_exposures();
-        let total_notional: f64 = exposures.iter().map(|e| e.notional).sum();
-        let analytic_el: f64 = exposures
-            .iter()
-            .map(|e| e.notional * e.default_probability * e.lgd)
-            .sum();
         let cfg = PortfolioLossConfig {
             num_paths: PORTFOLIO_PATHS,
             seed: SEED,
@@ -287,15 +303,7 @@ fn bench_portfolio_loss_mc(c: &mut Criterion) {
             .install(|| simulate_portfolio_loss(&exposures, &cfg, None))
             .expect("serial portfolio loss");
         let par1 = simulate_portfolio_loss(&exposures, &cfg, None).expect("parallel check");
-        check_portfolio_loss_result(&ser1, &par1, total_notional);
-        let (_, stderr) = sample_mean_stderr(&ser1.losses);
-        assert!(
-            (ser1.expected_loss - analytic_el).abs() <= 6.0 * stderr,
-            "Gaussian serial EL {} vs analytic {analytic_el} (6*se={})",
-            ser1.expected_loss,
-            6.0 * stderr
-        );
-
+        check_portfolio_loss_result(&ser1, &par1, 5_332_500.0, 580_000.0);
         b.iter(|| {
             black_box(
                 serial_pool
@@ -309,11 +317,6 @@ fn bench_portfolio_loss_mc(c: &mut Criterion) {
 
     group.bench_function("125x5000_gaussian_parallel", |b| {
         let exposures = build_portfolio_exposures();
-        let total_notional: f64 = exposures.iter().map(|e| e.notional).sum();
-        let analytic_el: f64 = exposures
-            .iter()
-            .map(|e| e.notional * e.default_probability * e.lgd)
-            .sum();
         let cfg = PortfolioLossConfig {
             num_paths: PORTFOLIO_PATHS,
             seed: SEED,
@@ -330,10 +333,7 @@ fn bench_portfolio_loss_mc(c: &mut Criterion) {
         let ser1 = serial_pool
             .install(|| simulate_portfolio_loss(&exposures, &cfg, None))
             .expect("serial check");
-        check_portfolio_loss_result(&par1, &ser1, total_notional);
-        let (_, stderr) = sample_mean_stderr(&par1.losses);
-        assert!((par1.expected_loss - analytic_el).abs() <= 6.0 * stderr);
-
+        check_portfolio_loss_result(&par1, &ser1, 5_332_500.0, 580_000.0);
         b.iter(|| {
             black_box(
                 simulate_portfolio_loss(black_box(&exposures), black_box(&cfg), None)
@@ -344,11 +344,6 @@ fn bench_portfolio_loss_mc(c: &mut Criterion) {
 
     group.bench_function("125x5000_student_t_parallel", |b| {
         let exposures = build_portfolio_exposures();
-        let total_notional: f64 = exposures.iter().map(|e| e.notional).sum();
-        let analytic_el: f64 = exposures
-            .iter()
-            .map(|e| e.notional * e.default_probability * e.lgd)
-            .sum();
         let cfg = PortfolioLossConfig {
             num_paths: PORTFOLIO_PATHS,
             seed: SEED,
@@ -359,10 +354,7 @@ fn bench_portfolio_loss_mc(c: &mut Criterion) {
 
         let res1 = simulate_portfolio_loss(&exposures, &cfg, None).expect("student-t loss");
         let res2 = simulate_portfolio_loss(&exposures, &cfg, None).expect("student-t loss repeat");
-        check_portfolio_loss_result(&res1, &res2, total_notional);
-        let (_, stderr) = sample_mean_stderr(&res1.losses);
-        assert!((res1.expected_loss - analytic_el).abs() <= 6.0 * stderr);
-
+        check_portfolio_loss_result(&res1, &res2, 5_332_500.0, 790_000.0);
         b.iter(|| {
             black_box(
                 simulate_portfolio_loss(black_box(&exposures), black_box(&cfg), None)
@@ -373,7 +365,6 @@ fn bench_portfolio_loss_mc(c: &mut Criterion) {
 
     group.bench_function("125x5000_corr_recovery_parallel", |b| {
         let exposures = build_portfolio_exposures();
-        let total_notional: f64 = exposures.iter().map(|e| e.notional).sum();
         let recovery = RecoverySpec::market_correlated(0.40, 0.25, 0.40).expect("valid recovery");
         let cfg = PortfolioLossConfig {
             num_paths: PORTFOLIO_PATHS,
@@ -387,18 +378,10 @@ fn bench_portfolio_loss_mc(c: &mut Criterion) {
             simulate_portfolio_loss(&exposures, &cfg, Some(&recovery)).expect("corr recovery loss");
         let res2 = simulate_portfolio_loss(&exposures, &cfg, Some(&recovery))
             .expect("corr recovery repeat");
-        check_portfolio_loss_result(&res1, &res2, total_notional);
-        let rec_model = recovery.build().expect("valid recovery model");
-        let indep_el: f64 = exposures
-            .iter()
-            .map(|e| e.notional * e.default_probability * (1.0 - rec_model.expected_recovery()))
-            .sum();
-        assert!(
-            res1.expected_loss > indep_el,
-            "wrong-way recovery correlation must raise expected loss ({} vs independent {indep_el})",
-            res1.expected_loss
-        );
-
+        // 60-node Gaussian integration of the logistic-normal recovery,
+        // first coupled to defaults and then independent of them.
+        check_portfolio_loss_result(&res1, &res2, 5_833_530.91, 580_000.0);
+        assert!(res1.expected_loss > 5_173_110.60);
         b.iter(|| {
             black_box(
                 simulate_portfolio_loss(
@@ -478,14 +461,11 @@ fn bench_merton_credit(c: &mut Criterion) {
         assert_eq!(pds1.len(), 20);
         assert!(pds1.iter().all(|&p| p.is_finite() && p > 0.0 && p < 1.0));
         assert!(pds1.windows(2).all(|w| w[1] >= w[0]));
-        for (&t, &fp_pd) in horizons.iter().zip(&pds1) {
-            let d2 = ((100.0_f64 / 75.0).ln() + (0.04 - 0.01 - 0.5 * 0.25 * 0.25) * t)
-                / (0.25 * t.sqrt());
-            let terminal_pd = norm_cdf(-d2).expect("finite norm_cdf");
-            assert!(
-                fp_pd > terminal_pd,
-                "first-passage PD ({fp_pd}) must exceed terminal PD ({terminal_pd}) at T={t}"
-            );
+        let reference = pool_controls().merton;
+        assert_eq!(pds1.len(), reference.len());
+        for (&fp_pd, [terminal_pd, first_passage_pd]) in pds1.iter().zip(reference) {
+            assert!(fp_pd > terminal_pd);
+            assert!((fp_pd - first_passage_pd).abs() < 1e-10);
         }
         assert!(
             pds1.iter()
@@ -519,12 +499,11 @@ fn bench_merton_credit(c: &mut Criterion) {
         assert_eq!(p1.times.len(), 53);
         assert!(p1.asset_values.iter().all(|&v| v.is_finite() && v > 0.0));
         let terminals = p1.terminal_values();
-        let (mean, stderr) = sample_mean_stderr(&terminals);
-        let expected_fwd = 100.0 * (0.03_f64).exp();
-        assert!(
-            (mean - expected_fwd).abs() <= 6.0 * stderr,
-            "Merton terminal mean {mean} vs forward {expected_fwd}"
-        );
+        // GBM terminal expectation and six analytic standard errors.
+        let terminal_mean = mean(&terminals)
+            .expect("sample mean")
+            .expect("terminal samples");
+        assert!((terminal_mean - 103.045_453_395_351_7).abs() <= 3.51);
         assert!(
             p1.asset_values
                 .iter()
@@ -564,32 +543,29 @@ fn bench_credit_pool(c: &mut Criterion) {
             .map(|_| factor_rng.next_std_normal().expect("valid normal"))
             .collect();
 
-        let run_once = |zs: &[f64]| -> (usize, Vec<bool>) {
+        let run_once = |zs: &[f64]| {
             let mut rng = PhiloxRng::new(SEED);
             let mut out = Vec::with_capacity(100);
-            let mut total_defaults = 0_usize;
+            let mut events = Vec::with_capacity(6000);
             let mut residuals = PhiloxRng::new(38);
             for &z in zs {
                 sim.simulate_period(z, &pds, &mut rng, |_| residuals.next_std_normal(), &mut out)
                     .expect("simulate_period");
-                total_defaults += out.iter().filter(|&&d| d).count();
+                events.extend_from_slice(&out);
             }
-            (total_defaults, out)
+            events
         };
 
-        let (d1, last1) = run_once(&z_factors);
-        let (d2, last2) = run_once(&z_factors);
-        assert_eq!(last1.len(), 100);
-        assert!(d1 <= 6_000);
-        assert_eq!(d1, d2);
-        assert_eq!(last1, last2);
+        let first = run_once(&z_factors);
+        assert_eq!(first.len(), 6000);
+        assert_eq!(first, run_once(&z_factors));
 
         // Unconditional mean PD recovery check over 200 i.i.d. systematic draws.
         let mut chk_z_rng = PhiloxRng::new(777);
         let mut chk_rng = PhiloxRng::new(888);
         let mut residuals = PhiloxRng::new(89);
         let mut chk_out = Vec::with_capacity(100);
-        let mut count = 0_usize;
+        let mut events = Vec::with_capacity(20_000);
         for _ in 0..200 {
             let z = chk_z_rng.next_std_normal().expect("valid normal");
             sim.simulate_period(
@@ -600,15 +576,12 @@ fn bench_credit_pool(c: &mut Criterion) {
                 &mut chk_out,
             )
             .expect("chk simulate_period");
-            count += chk_out.iter().filter(|&&d| d).count();
+            events.extend_from_slice(&chk_out);
         }
-        let realized = count as f64 / 20_000.0;
-        let expected_pd = pds.iter().sum::<f64>() / pds.len() as f64;
-        assert!(
-            (realized - expected_pd).abs() < 0.01,
-            "per-name pool PD drift: {realized} vs {expected_pd}"
-        );
-
+        // Mean PD .00298 implies 59.6 events. The original one percentage
+        // point allowance is 200 events for this panel.
+        assert_eq!(events.len(), 20_000);
+        assert!((1..260).contains(&events.iter().filter(|&&d| d).count()));
         b.iter(|| black_box(run_once(black_box(&z_factors))));
     });
 
@@ -623,21 +596,18 @@ fn bench_credit_pool(c: &mut Criterion) {
             .map(|_| rng.next_std_normal().expect("valid normal"))
             .collect();
 
-        let eval = |zs: &[f64]| -> f64 {
-            let mut sum = 0.0_f64;
-            for (idx, &z) in zs.iter().enumerate() {
-                let month = (idx % 60) as u32 + 1;
-                sum += model
-                    .conditional_mdr(month, &[z])
-                    .expect("valid monthly rate");
-            }
-            sum
+        let eval = |zs: &[f64]| -> Vec<f64> {
+            zs.iter()
+                .enumerate()
+                .map(|(idx, &z)| {
+                    model
+                        .conditional_mdr((idx % 60) as u32 + 1, &[z])
+                        .expect("valid monthly rate")
+                })
+                .collect()
         };
-
-        let s1 = eval(&draws);
-        let s2 = eval(&draws);
-        assert!(s1.is_finite() && s1 > 0.0);
-        assert_eq!(s1.to_bits(), s2.to_bits());
+        let mdrs = eval(&draws);
+        assert_eq!(mdrs, eval(&draws));
         assert!(
             model
                 .conditional_mdr(12, &[-2.0])
@@ -646,20 +616,15 @@ fn bench_credit_pool(c: &mut Criterion) {
                     .conditional_mdr(12, &[2.0])
                     .expect("valid monthly rate")
         );
-        let mdrs: Vec<f64> = draws
-            .iter()
-            .enumerate()
-            .map(|(idx, &z)| {
-                model
-                    .conditional_mdr((idx % 60) as u32 + 1, &[z])
-                    .expect("valid monthly rate")
-            })
-            .collect();
         assert!(mdrs.iter().all(|&m| m.is_finite() && m > 0.0 && m < 1.0));
-        let (mean_mdr, se_mdr) = sample_mean_stderr(&mdrs);
-        let expected_mdr = model.expected_mdr(12).expect("expected MDR");
-        assert!((mean_mdr - expected_mdr).abs() <= 6.0 * se_mdr);
-
+        // 3% annual default converted to monthly, with six standard
+        // errors of the 6,000-draw conditional mean from Gaussian quadrature.
+        let expected_mdr = 0.002_535_048_613_836_688;
+        assert!((model.expected_mdr(12).expect("expected MDR") - expected_mdr).abs() < 1e-14);
+        assert!(
+            (mean(&mdrs).expect("sample mean").expect("monthly rates") - expected_mdr).abs()
+                <= 0.000_491
+        );
         b.iter(|| black_box(eval(black_box(&draws))));
     });
 
@@ -674,7 +639,7 @@ fn bench_credit_pool(c: &mut Criterion) {
         let scenarios: Vec<(f64, f64)> = (0..6_000)
             .map(|_| {
                 let z = rng.next_std_normal().expect("valid normal");
-                let rate = (0.045 + 0.005 * z).clamp(0.01, 0.12);
+                let rate = 0.045 + 0.005 * z;
                 (z, rate)
             })
             .collect();
@@ -682,9 +647,13 @@ fn bench_credit_pool(c: &mut Criterion) {
             .map(|m| model.expected_smm(m).expect("expected SMM"))
             .collect();
 
-        let eval = |sc: &[(f64, f64)]| -> (f64, f64) {
-            let mut sum_smm = 0.0_f64;
-            let mut sum_burnout = 0.0_f64;
+        let baseline = pool_controls().smm;
+        assert_eq!(expected_smms.len(), baseline.len());
+        for (raw, reference) in expected_smms.iter().zip(baseline) {
+            assert!((raw - reference).abs() < 1e-11);
+        }
+        let eval = |sc: &[(f64, f64)]| {
+            let mut events = Vec::with_capacity(sc.len());
             for path in sc.chunks_exact(60) {
                 let mut state = model.initial_state(0, 0.5);
                 let mut burnout = 1.0_f64;
@@ -694,28 +663,33 @@ fn bench_credit_pool(c: &mut Criterion) {
                         .sample_smm(month, &[z], rate, burnout, &mut state, 0.5)
                         .expect("valid monthly rate");
                     burnout = model.update_burnout(burnout, smm, expected_smms[idx]);
-                    sum_smm += smm;
+                    events.push((smm, burnout));
                 }
-                sum_burnout += burnout;
             }
-            (sum_smm, sum_burnout)
+            events
         };
 
-        let (smm1, bo1) = eval(&scenarios);
-        let (smm2, bo2) = eval(&scenarios);
-        assert!(smm1.is_finite() && smm1 > 0.0 && smm1 < 6_000.0);
-        assert!(bo1.is_finite() && bo1 >= 0.0 && bo1 <= 100.0);
-        assert!(
-            model
-                .conditional_smm(36, &[0.0], 0.035, 1.0)
-                .expect("valid monthly rate")
-                > model
-                    .conditional_smm(36, &[0.0], 0.075, 1.0)
+        let events = eval(&scenarios);
+        assert_eq!(events.len(), 6000);
+        assert_eq!(events, eval(&scenarios));
+        for &(smm, burnout) in &events {
+            assert!((0.0..1.0).contains(&smm));
+            assert!((0.0..=1.0).contains(&burnout));
+        }
+        // Fully seasoned zero-shock SMM at +/-200 bp refi incentives.
+        for (rate, reference) in [
+            (0.035, 0.007_743_829_781_360_234),
+            (0.075, 0.002_614_902_728_986_457),
+        ] {
+            assert!(
+                (model
+                    .conditional_smm(36, &[0.0], rate, 1.0)
                     .expect("valid monthly rate")
-        );
-        assert_eq!(smm1.to_bits(), smm2.to_bits());
-        assert_eq!(bo1.to_bits(), bo2.to_bits());
-
+                    - reference)
+                    .abs()
+                    < 1e-14
+            );
+        }
         b.iter(|| black_box(eval(black_box(&scenarios))));
     });
 
@@ -749,6 +723,10 @@ fn bench_credit_toggle_lgd_waterfall(c: &mut Criterion) {
         .expect("state");
         let replay = model.compare_equity(&state).expect("first comparison");
         assert_eq!(model.compare_equity(&state).expect("replay"), replay);
+        // 400,000 paired NumPy GBM paths with monthly monitoring,
+        // six standard errors for a 1,000-path run.
+        assert!((replay.mean_difference - 0.477_18).abs() < 0.903);
+        assert!(!replay.cash_breached && !replay.pik_breached);
         b.iter(|| {
             black_box(
                 model
@@ -769,7 +747,6 @@ fn bench_credit_toggle_lgd_waterfall(c: &mut Criterion) {
             CollateralPiece::new(WorkoutCollateralType::Equipment, 35.0, 0.35).expect("equip"),
             CollateralPiece::new(WorkoutCollateralType::RealEstate, 50.0, 0.30).expect("re"),
         ];
-        let gross_recovery: f64 = pieces.iter().map(CollateralPiece::liquidation_value).sum();
         let model = WorkoutLgd::builder()
             .collateral_pieces(pieces)
             .workout_years(2.5)
@@ -787,16 +764,14 @@ fn bench_credit_toggle_lgd_waterfall(c: &mut Criterion) {
 
         let out1 = eval(&eads);
         let out2 = eval(&eads);
-        for &ead in &eads {
+        let controls = pool_controls().workout;
+        assert_eq!(eads.len(), controls.len());
+        for (&ead, [net, rate, lgd]) in eads.iter().zip(controls) {
             let res = model.evaluate(ead).expect("workout LGD check");
-            assert!(res.lgd.is_finite() && (0.0..=1.0).contains(&res.lgd));
-            assert!((res.lgd + res.recovery_rate - 1.0).abs() < 1e-14);
-            assert!(res.net_recovery >= 0.0);
+            assert!((res.net_recovery - net).abs() < 1e-10);
+            assert!((res.recovery_rate - rate).abs() < 1e-14);
+            assert!((res.lgd - lgd).abs() < 1e-14);
         }
-        let res_200 = model.evaluate(200.0).expect("EAD 200");
-        let expected_net =
-            ((gross_recovery.min(200.0) - 0.08 * 200.0) * (1.0 + 0.06_f64).powf(-2.5)).max(0.0);
-        assert!((res_200.net_recovery - expected_net).abs() < 1e-10);
         assert!(
             out1.iter()
                 .map(|v| v.to_bits())
@@ -837,15 +812,15 @@ fn bench_credit_toggle_lgd_waterfall(c: &mut Criterion) {
         let res2 = allocate_recovery(estate_value, &claims).expect("allocate_recovery repeat");
         assert!(res1.apr_satisfied);
         assert_eq!(res1.allocations.len(), 50);
-        assert!((res1.total_distributed + res1.undistributed_estate - estate_value).abs() < 1e-11);
-        for alloc in &res1.allocations {
-            assert!(
-                alloc.total_recovery.is_finite()
-                    && alloc.total_recovery >= 0.0
-                    && alloc.total_recovery <= alloc.total_claim + 1e-12
-            );
-            if alloc.priority >= 4 {
-                assert_eq!(alloc.total_recovery, 0.0);
+        assert!((res1.total_distributed - 2400.0).abs() < 1e-11);
+        assert_eq!(res1.undistributed_estate, 0.0);
+        // Estate includes net collateral. The first two tiers are paid
+        // in full, with 300 left for ten equal third-tier claims.
+        let tiers = [105.0, 105.0, 30.0, 0.0, 0.0];
+        for (rank, (rows, expected)) in res1.allocations.chunks_exact(10).zip(tiers).enumerate() {
+            for alloc in rows {
+                assert_eq!(alloc.priority, rank as u32 + 1);
+                assert!((alloc.total_recovery - expected).abs() < 1e-12);
             }
         }
         assert_eq!(

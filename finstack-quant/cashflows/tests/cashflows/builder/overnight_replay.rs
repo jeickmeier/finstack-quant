@@ -3,7 +3,7 @@ use finstack_quant_cashflows::builder::{
     OvernightRateConstraints,
 };
 use finstack_quant_core::Result;
-use finstack_quant_core::dates::{Date, DateExt, WEEKENDS_ONLY};
+use finstack_quant_core::dates::{Date, WEEKENDS_ONLY};
 use time::Month;
 
 fn january(day: u8) -> Date {
@@ -35,17 +35,18 @@ fn leading_weekend_carry_reuses_one_day_fixing_as_weight_grows() {
             schedule
                 .advance(&mut accumulator, cutoff, |slice| {
                     seen.push(slice.observation_date);
-                    Ok(if slice.observation_date == january(3) {
-                        0.03
-                    } else {
-                        0.04
+                    Ok(match slice.observation_date.day() {
+                        3 => 0.03,
+                        6 => 0.04,
+                        other => unreachable!("unexpected fixing date {other}"),
                     })
                 })
                 .expect("incremental carry replay"),
         );
     }
     assert_eq!(seen, vec![january(3), january(6)]);
-    let expected = ((1.0 + 0.03 * 2.0 / 360.0) * (1.0 + 0.04 / 360.0) - 1.0) * 360.0 / 3.0;
+    // Independent 2-day 3% and 1-day 4% deposits on ACT/360.
+    let expected = 0.03333555555555556;
     let replay = replay.expect("replayed through the final cutoff");
     assert!((replay.projected_rate - expected).abs() < 1e-12);
 }
@@ -83,8 +84,9 @@ fn in_arrears_compiles_business_observations_with_weekend_weight() {
         .accumulator(360.0, OvernightRateConstraints::default())
         .and_then(|mut acc| schedule.advance(&mut acc, end, constant_rate))
         .expect("full replay");
-    let expected =
-        ((1.0_f64 + 0.05 / 360.0).powi(4) * (1.0 + 0.05 * 3.0 / 360.0) - 1.0) * 360.0 / 7.0;
+    // Four 1-day deposits and one 3-day deposit. Allow 1e-12 for
+    // cancellation when annualizing the compounded weekly return.
+    let expected = 0.05001786017441105;
     assert!((replay.projected_rate - expected).abs() < 1e-12);
     assert_eq!(replay.projected_rate, replay.constrained_rate);
     assert_eq!(replay.weight_days, 7);
@@ -167,12 +169,7 @@ fn observation_shift_moves_rates_weights_and_partial_cutoff() {
     )
     .expect("observation-shift schedule compiles");
 
-    assert_eq!(
-        schedule.observations()[0].weight_start,
-        start
-            .add_business_days(-2, &WEEKENDS_ONLY)
-            .expect("shift start")
-    );
+    assert_eq!(schedule.observations()[0].weight_start, january(9));
     assert_eq!(
         schedule
             .observations()
@@ -271,7 +268,8 @@ fn daily_and_period_index_bounds_apply_at_different_levels() {
         Ok(match slice.observation_date.day() {
             6 => 0.00,
             7 => 0.04,
-            _ => 0.20,
+            8 => 0.20,
+            other => unreachable!("unexpected fixing date {other}"),
         })
     };
     let bounds = |application| OvernightRateConstraints {
@@ -330,10 +328,16 @@ fn partial_replay_clips_weekend_weight_without_changing_fixing_tenor() {
 
 #[test]
 fn weekend_only_window_preserves_the_same_fixing_as_a_longer_prefix() {
-    for method in [
-        FloatingLegCompounding::SimpleAverage,
-        FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },
-        FloatingLegCompounding::CompoundedInArrears { lookback_days: 2 },
+    for (method, expected_date) in [
+        (FloatingLegCompounding::SimpleAverage, january(3)),
+        (
+            FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },
+            january(3),
+        ),
+        (
+            FloatingLegCompounding::CompoundedInArrears { lookback_days: 2 },
+            january(1),
+        ),
     ] {
         let short =
             OvernightObservationSchedule::compile(january(4), january(6), method, &WEEKENDS_ONLY)
@@ -342,17 +346,7 @@ fn weekend_only_window_preserves_the_same_fixing_as_a_longer_prefix() {
             OvernightObservationSchedule::compile(january(4), january(7), method, &WEEKENDS_ONLY)
                 .expect("longer window");
         assert_eq!(short.observations().len(), 1);
-        assert_eq!(
-            short.observations()[0].observation_date,
-            if matches!(
-                method,
-                FloatingLegCompounding::CompoundedInArrears { lookback_days: 2 }
-            ) {
-                january(1)
-            } else {
-                january(3)
-            }
-        );
+        assert_eq!(short.observations()[0].observation_date, expected_date);
         let direct = short
             .accumulator(360.0, OvernightRateConstraints::default())
             .and_then(|mut acc| short.advance(&mut acc, january(6), constant_rate))

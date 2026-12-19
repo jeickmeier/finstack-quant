@@ -24,19 +24,16 @@ fn build_flat_forward_curve(rate: f64, base_date: Date, curve_id: &str) -> Forwa
 }
 
 fn build_flat_discount_curve(rate: f64, base_date: Date, curve_id: &str) -> DiscountCurve {
-    DiscountCurve::builder(curve_id)
-        .base_date(base_date)
-        .day_count(DayCount::Act360)
-        .knots([
-            (0.0, 1.0),
-            (1.0, (-rate).exp()),
-            (5.0, (-rate * 5.0).exp()),
-            (10.0, (-rate * 10.0).exp()),
-        ])
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .unwrap()
+    DiscountCurve::from_zero_rates(
+        curve_id,
+        base_date,
+        &[(0.0, rate), (1.0, rate), (5.0, rate), (10.0, rate)],
+        finstack_quant_core::math::Compounding::Continuous,
+        DayCount::Act360,
+        finstack_quant_core::math::interp::InterpStyle::MonotoneConvex,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+    )
+    .unwrap()
 }
 
 fn build_flat_vol_surface(vol: f64, _base_date: Date, vol_surface_id: &str) -> VolSurface {
@@ -130,17 +127,13 @@ fn test_quantlib_parity_cap_floor_parity() {
     let cap_pv = cap.value(&market, as_of).unwrap().amount();
     let floor_pv = floor.value(&market, as_of).unwrap().amount();
 
-    // At ATM (strike = forward), cap and floor should have similar values
-    let diff = (cap_pv - floor_pv).abs();
-    let avg = (cap_pv + floor_pv) / 2.0;
-    let relative_diff = diff / avg;
-
+    // Offline QuantLib 1.43 BlackCalculator on 20 quarterly ACT/360
+    // coupons with Modified Following USD resets and payments and ACT/365F expiries.
+    // Keep each leg within one cent on USD 1m.
+    assert!((cap_pv - 37_573.030_689_437_204).abs() < 0.01, "{cap_pv}");
     assert!(
-        relative_diff < 0.05,
-        "ATM cap-floor parity: cap={}, floor={}, rel_diff={}",
-        cap_pv,
-        floor_pv,
-        relative_diff
+        (floor_pv - 36_154.483_704_592_545).abs() < 0.01,
+        "{floor_pv}"
     );
 }
 
@@ -199,24 +192,26 @@ fn test_quantlib_parity_vol_sensitivity() {
         .expect("insert market curve")
         .insert_surface(vol_high);
 
-    let pv_low = cap.value(&market_low, as_of).unwrap().amount();
-    let pv_high = cap.value(&market_high, as_of).unwrap().amount();
-
-    // Higher vol should increase value significantly
-    assert!(
-        pv_high > pv_low * 1.5,
-        "Higher vol should increase cap value: low={}, high={}",
-        pv_low,
-        pv_high
-    );
-
-    // Implied vega per 1% vol
-    let vega_approx = (pv_high - pv_low) / (0.40 - 0.20);
-    assert!(
-        vega_approx > 0.0,
-        "Vega should be positive: {}",
-        vega_approx
-    );
+    // QuantLib 1.43 BlackCalculator on the same quarterly schedule.
+    // PV in USD and cash vega per 0.01 Black vol, to one cent.
+    for (market, pv, vega) in [
+        (market_low, 25_439.017_964_013_903, 1_223.231_027_032_548_1),
+        (market_high, 49_454.670_665_731_92, 1_172.921_220_882_533_8),
+    ] {
+        let result = cap
+            .price_with_metrics(&market, as_of, &[MetricId::Vega], Default::default())
+            .unwrap();
+        assert!(
+            (result.value.amount() - pv).abs() < 0.01,
+            "{:?}",
+            result.value
+        );
+        assert!(
+            (result.measures["vega"] - vega).abs() < 0.01,
+            "{}",
+            result.measures["vega"]
+        );
+    }
 }
 
 #[test]
@@ -267,13 +262,9 @@ fn test_quantlib_parity_caplet_pricing() {
 
     let pv = caplet.value(&market, as_of).unwrap().amount();
 
-    // ATM 3M caplet with 20% vol should have small but positive value
-    // Typical range: $100-$500 per $1MM notional
-    assert!(
-        pv > 50.0 && pv < 600.0,
-        "Caplet PV should be in typical range: {}",
-        pv
-    );
+    // QuantLib 1.43 BlackCalculator, 60 days to expiry (ACT/365F),
+    // 92 days of accrual and June 3 payment (ACT/360). USD to one cent.
+    assert!((pv - 447.181_525_218_487_25).abs() < 0.01, "{pv}");
 }
 
 #[test]
@@ -685,13 +676,9 @@ fn test_quantlib_parity_time_to_maturity() {
     let short_pv = short_cap.value(&market, as_of).unwrap().amount();
     let long_pv = long_cap.value(&market, as_of).unwrap().amount();
 
-    // Longer maturity cap has more caplets, should be more valuable
-    assert!(
-        long_pv > short_pv * 2.0,
-        "10Y cap ({}) should be substantially more valuable than 1Y cap ({})",
-        long_pv,
-        short_pv
-    );
+    // QuantLib Black optionlets with four and forty quarterly coupons.
+    assert!((short_pv - 3_282.014_341_977_878).abs() < 0.01);
+    assert!((long_pv - 92_272.002_919_968_65).abs() < 0.01);
 }
 
 #[test]
@@ -730,25 +717,25 @@ fn test_quantlib_parity_zero_vol_itm() {
 
     let disc_curve = build_flat_discount_curve(0.05, as_of, "USD_OIS");
     let fwd_curve = build_flat_forward_curve(0.05, as_of, "USD_LIBOR_3M");
-    let vol_surface = build_flat_vol_surface(0.0001, as_of, "USD_CAP_VOL"); // Near-zero vol
+    for volatility in [0.0, 0.0001] {
+        let vol_surface = build_flat_vol_surface(volatility, as_of, "USD_CAP_VOL");
 
-    let market = MarketContext::new()
-        .insert(disc_curve)
-        .expect("insert market curve")
-        .insert(fwd_curve)
-        .expect("insert market curve")
-        .insert_surface(vol_surface);
+        let market = MarketContext::new()
+            .insert(disc_curve.clone())
+            .expect("insert market curve")
+            .insert(fwd_curve.clone())
+            .expect("insert market curve")
+            .insert_surface(vol_surface);
 
-    let pv = cap.value(&market, as_of).unwrap().amount();
+        let pv = cap.value(&market, as_of).unwrap().amount();
 
-    // Deep ITM cap with zero vol should still have substantial intrinsic value
-    // Intrinsic ≈ (forward - strike) × notional × sum(accrual × df)
-    // Rough estimate: (0.05 - 0.03) × 1M × 5Y × 0.25 × avg_df ≈ $20k-$25k
-    assert!(
-        pv > 15_000.0,
-        "Deep ITM cap with zero vol should have intrinsic value: {}",
-        pv
-    );
+        // QuantLib BlackCalculator, 20 quarterly coupons. At this
+        // strike both premiums agree to better than one cent.
+        assert!(
+            (pv - 90_489.118_092_872_07).abs() < 0.01,
+            "vol {volatility}: {pv}"
+        );
+    }
 }
 
 #[test]
@@ -826,15 +813,13 @@ fn test_quantlib_parity_frequency_impact() {
     let quarterly_pv = quarterly_cap.value(&market, as_of).unwrap().amount();
     let annual_pv = annual_cap.value(&market, as_of).unwrap().amount();
 
-    // Both should be positive
-    assert!(quarterly_pv > 0.0, "Quarterly cap should be positive");
-    assert!(annual_pv > 0.0, "Annual cap should be positive");
-
-    // Values should be different but in the same order of magnitude
-    let ratio = quarterly_pv / annual_pv;
+    // Separate QuantLib optionlet strips for the two schedules.
     assert!(
-        ratio > 0.5 && ratio < 2.0,
-        "Quarterly/Annual ratio should be reasonable: {}",
-        ratio
+        (quarterly_pv - 37_573.030_689_437_204).abs() < 0.01,
+        "{quarterly_pv}"
+    );
+    assert!(
+        (annual_pv - 34_506.814_561_476_1).abs() < 0.01,
+        "{annual_pv}"
     );
 }

@@ -130,8 +130,7 @@ wire_methods!(
     name = "ImpactEstimate",
     module = "finstack_quant.models.liquidity",
     frozen,
-    eq,
-    skip_from_py_object
+    eq
 )]
 #[derive(Clone, Debug, PartialEq)]
 pub struct PyImpactEstimate {
@@ -190,8 +189,7 @@ impl PyImpactEstimate {
 #[pyclass(
     name = "ExecutionTrajectory",
     module = "finstack_quant.models.liquidity",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone, Debug)]
 pub struct PyExecutionTrajectory {
@@ -242,8 +240,7 @@ impl PyExecutionTrajectory {
     name = "LvarBangiaScalar",
     module = "finstack_quant.models.liquidity",
     frozen,
-    eq,
-    skip_from_py_object
+    eq
 )]
 #[derive(Clone, Debug, PartialEq)]
 pub struct PyLvarBangiaScalar {

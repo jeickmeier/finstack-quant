@@ -651,9 +651,22 @@ mod tests {
         .expect("flat discount curve");
         let market = MarketContext::new().insert(discount).expect("market");
         let payment = date!(2025 - 01 - 31);
-        let last_cum_settlement = date!(2025 - 01 - 22);
-        let first_ex_settlement = date!(2025 - 01 - 23);
-        for (settlement, entitled) in [(last_cum_settlement, true), (first_ex_settlement, false)] {
+        // Offline UK gilt reference in GBP. The 184-day coupon period has
+        // 175 accrued days on the last cum date and 8 days remaining ex.
+        for (settlement, entitled, expected_dirty, expected_accrued) in [
+            (
+                date!(2025 - 01 - 22),
+                true,
+                100_500_000.0,
+                475_543.478_260_869_57,
+            ),
+            (
+                date!(2025 - 01 - 23),
+                false,
+                100_000_000.0,
+                -21_739.130_434_782_608,
+            ),
+        ] {
             let flows = bond
                 .pricing_dated_cashflows(&market, settlement)
                 .expect("pricing flows");
@@ -666,27 +679,15 @@ mod tests {
                 100_500_000.0,
             )
             .expect("carry to settlement");
-            assert_eq!(
-                carried,
-                if entitled {
-                    100_500_000.0
-                } else {
-                    100_000_000.0
-                }
-            );
+            assert_eq!(carried, expected_dirty);
             let model = crate::bond::pricing::time_basis::bond_model_schedule(&bond, settlement)
                 .expect("model grid");
             assert_eq!(
                 model.coupons.iter().any(|(_, _, date)| *date == payment),
                 entitled
             );
-            let expected = if entitled {
-                500_000.0 * 175.0 / 184.0
-            } else {
-                -500_000.0 * 8.0 / 184.0
-            };
             assert!(
-                (model.accrued - expected).abs() < 0.01,
+                (model.accrued - expected_accrued).abs() < 0.01,
                 "settlement {settlement}: {}",
                 model.accrued
             );

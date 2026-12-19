@@ -48,8 +48,7 @@ fn extract_prior_market(
 #[pyclass(
     name = "CalibrationStep",
     module = "finstack_quant.calibration",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyCalibrationStep {
@@ -103,8 +102,7 @@ wire_methods!(
 #[pyclass(
     name = "CalibrationPlan",
     module = "finstack_quant.calibration",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyCalibrationPlan {
@@ -196,8 +194,7 @@ wire_methods!(
 #[pyclass(
     name = "CalibrationEnvelope",
     module = "finstack_quant.calibration",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyCalibrationEnvelope {

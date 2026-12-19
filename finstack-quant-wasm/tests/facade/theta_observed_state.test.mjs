@@ -66,7 +66,9 @@ function touchEnvelope(fields = {}) {
 test('FxBarrierOption theta rolls the barrier state with spot held fixed', () => {
   const option = valuations.instruments.FxBarrierOption.fromJson(JSON.stringify(golden.instrument));
   const theta = thetaOf(option, MARKET);
-  assert.ok(Number.isFinite(theta));
+  // QuantLib 1.43 AnalyticBarrierEngine at 91 and 90 ACT/365F days.
+  // USD subtraction tolerance for spot 1.10, 10% vol and USD/EUR 4%/2.5%.
+  assert.ok(Math.abs(theta - -69.94057621322281) < 1e-9);
   assert.ok(theta < 0, `a long up-and-out call far from its barrier decays, got ${theta}`);
 
   // Spot 1.10 sits below the 1.25 barrier, so the roll observes no breach.
@@ -87,7 +89,8 @@ test('FxBarrierOption theta rolls the barrier state with spot held fixed', () =>
 test('FxTouchOption theta rolls the touch state with spot held fixed', () => {
   const option = valuations.instruments.FxTouchOption.fromJson(JSON.stringify(touchEnvelope()));
   const theta = thetaOf(option, MARKET);
-  assert.ok(Number.isFinite(theta));
+  // Offline lognormal first-passage quote on the same dates and curves.
+  assert.ok(Math.abs(theta - -469.97376472822) < 1e-9);
   const observed = valuations.instruments.FxTouchOption.fromJson(
     JSON.stringify(touchEnvelope({ observed_barrier_breached: false }))
   );

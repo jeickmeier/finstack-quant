@@ -19,8 +19,12 @@ use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
 use finstack_quant_core::money::Money;
 use time::Month;
 
-/// Tolerance for floating-point comparisons.
-const TOLERANCE: f64 = 1e-12;
+/// 60-digit Decimal annual discounting with exact calendar day counts.
+/// Dollar amounts allow binary64 interpolation and decimal conversion error.
+const USD_TOLERANCE: f64 = 1e-9;
+
+/// A zero rate discounts at exactly one: the value is the sum of the flows.
+const ZERO_RATE_TOLERANCE: f64 = 1e-12;
 
 /// Tolerance for IRR comparisons (solver tolerance).
 const IRR_TOLERANCE: f64 = 1e-6;
@@ -30,16 +34,18 @@ fn d(year: i32, month: u8, day: u8) -> Date {
     Date::from_calendar_date(year, Month::try_from(month).unwrap(), day).unwrap()
 }
 
-/// Flat continuously-compounded discount curve with an explicit day count.
-fn flat_curve(id: &str, base: Date, continuous_rate: f64, day_count: DayCount) -> DiscountCurve {
-    DiscountCurve::builder(id)
-        .base_date(base)
-        .knots([(0.0, 1.0), (1.0, (-continuous_rate).exp())])
-        .interp(InterpStyle::LogLinear)
-        .extrapolation(ExtrapolationPolicy::Extend)
-        .day_count(day_count)
-        .build()
-        .unwrap()
+/// Annual zero quote with a flat log-linear tail.
+fn annual_curve(id: &str, base: Date, rate: f64, day_count: DayCount) -> DiscountCurve {
+    DiscountCurve::from_zero_rates(
+        id,
+        base,
+        &[(1.0, rate)],
+        finstack_quant_core::math::Compounding::Periodic(std::num::NonZeroU32::MIN),
+        day_count,
+        InterpStyle::LogLinear,
+        ExtrapolationPolicy::Extend,
+    )
+    .expect("valid annual zero rate")
 }
 
 // NPV Tests (Canonical API)
@@ -61,23 +67,12 @@ mod npv_tests {
                 Money::new(110_000.0, Currency::USD).expect("valid money fixture"),
             ),
         ];
-        let rate: f64 = 0.05;
-        let day_count = DayCount::Act365F;
-
-        // Convert annual rate to continuous rate
-        let continuous_rate = (1.0 + rate).ln();
-        let curve = flat_curve("TEST", base, continuous_rate, day_count);
-        // Investment-NPV view: value one day before the day-0 outlay so every
-        // flow is strictly future (npv excludes flows on/before the valuation
-        // date).
-        let pv = npv(&curve, base - time::Duration::days(1), &flows, false).unwrap();
-
-        // NPV should be approximately 110000/1.05 - 100000 ≈ 4761.90
-        assert!(
-            pv.amount() > 4700.0 && pv.amount() < 4800.0,
-            "NPV at 5% should be ~4761.90, got {}",
-            pv.amount()
-        );
+        let curve = annual_curve("TEST", base, 0.05, DayCount::Act365F);
+        // The redemption falls 366 days after the investment.
+        let investment = npv(&curve, base, &flows, true).unwrap();
+        let future = npv(&curve, base, &flows, false).unwrap();
+        assert!((investment.amount() - 4_747.901_997_724_368).abs() < USD_TOLERANCE);
+        assert!((future.amount() - 104_747.901_997_724_37).abs() < USD_TOLERANCE);
     }
 
     /// Test NPV across various discount rates.
@@ -99,20 +94,27 @@ mod npv_tests {
             ),
         ];
 
-        for rate in [0.0_f64, 0.01, 0.05, 0.10, 0.25] {
-            let day_count = DayCount::Act365F;
-            let continuous_rate = (1.0 + rate).ln();
-            let curve = flat_curve("TEST", base, continuous_rate, day_count);
-            // Investment-NPV view: value one day before the day-0 outlay so
-            // every flow is strictly future.
-            let pv = npv(&curve, base - time::Duration::days(1), &flows, false).unwrap();
-
-            // At 0% rate, NPV should be sum of flows = 5000
-            if rate == 0.0 {
+        // 182 and 366 days on the ACT/365F clock.
+        for (rate, included, excluded) in [
+            (0.0, 5000.0, 55000.0),
+            (0.01, 4_578.429_401_199_751, 54_578.429_401_199_75),
+            (0.05, 2_966.742_141_510_424_5, 52_966.742_141_510_425),
+            (0.1, 1_105.283_726_064_57, 51_105.283_726_064_57),
+            (0.25, -3_647.152_023_478_006_4, 46_352.847_976_521_996),
+        ] {
+            let curve = annual_curve("TEST", base, rate, DayCount::Act365F);
+            for (today, expected) in [(true, included), (false, excluded)] {
+                let pv = npv(&curve, base, &flows, today).unwrap();
+                // At a zero rate every factor is one and the value is the
+                // exact sum of the flows, so that row keeps the tight bound.
+                let tolerance = if rate == 0.0 {
+                    ZERO_RATE_TOLERANCE
+                } else {
+                    USD_TOLERANCE
+                };
                 assert!(
-                    (pv.amount() - 5000.0).abs() < TOLERANCE,
-                    "At 0% rate, NPV should be 5000, got {}",
-                    pv.amount()
+                    (pv.amount() - expected).abs() < tolerance,
+                    "rate={rate}, include_today={today}, pv={pv:?}"
                 );
             }
         }
@@ -132,21 +134,33 @@ mod npv_tests {
                 Money::new(105.0, Currency::USD).expect("valid money fixture"),
             ),
         ];
-        let rate: f64 = 0.05;
-
-        let mut results = Vec::new();
-        for day_count in [DayCount::Act365F, DayCount::Act360, DayCount::Thirty360] {
-            let continuous_rate = (1.0 + rate).ln();
-            let curve = flat_curve("TEST", base, continuous_rate, day_count);
-            let pv = npv(&curve, base, &flows, false).unwrap();
-            results.push((day_count, pv.amount()));
+        // 182 actual days or 180 under 30/360.
+        for (day_count, included, excluded) in [
+            (
+                DayCount::Act365F,
+                2.476_356_524_223_143,
+                102.476_356_524_223_15,
+            ),
+            (
+                DayCount::Act360,
+                2.441_736_400_771_939_8,
+                102.441_736_400_771_94,
+            ),
+            (
+                DayCount::Thirty360,
+                2.469_507_659_595_983_7,
+                102.469_507_659_595_99,
+            ),
+        ] {
+            let curve = annual_curve("TEST", base, 0.05, day_count);
+            for (today, expected) in [(true, included), (false, excluded)] {
+                let pv = npv(&curve, base, &flows, today).unwrap();
+                assert!(
+                    (pv.amount() - expected).abs() < 1e-12,
+                    "day_count={day_count:?}, include_today={today}, pv={pv:?}"
+                );
+            }
         }
-
-        // Different day counts should produce different results
-        assert!(
-            (results[0].1 - results[1].1).abs() > 1e-4,
-            "Act365F and Act360 should produce different NPVs"
-        );
     }
 }
 
@@ -185,10 +199,17 @@ mod irr_tests {
             vec![(d(2024, 1, 1), -100_000.0), (d(2025, 1, 1), 101_000.0)],
         ];
 
-        for flows in test_cases {
+        // ACT/365F roots from independent 60-digit Decimal bisection.
+        let roots = [
+            0.099_713_585_934_141_24,
+            0.120_314_617_509_533_48,
+            1.991_008_482_788_446_4,
+            0.009_972_541_809_967_095,
+        ];
+        assert_eq!(test_cases.len(), roots.len());
+        for (flows, expected) in test_cases.into_iter().zip(roots) {
             let rate = xirr(&flows).unwrap();
-            // All test cases have positive returns
-            assert!(rate > 0.0, "IRR should be positive for these flows");
+            assert!((rate - expected).abs() < 1e-10, "rate={rate}");
         }
     }
 
@@ -197,7 +218,7 @@ mod irr_tests {
     fn xirr_clock_is_fixed_act365f() {
         let flows: Vec<(Date, f64)> = vec![(d(2024, 1, 1), -100_000.0), (d(2024, 7, 1), 102_500.0)];
         let rate = xirr(&flows).unwrap();
-        assert!((rate - (1.025_f64.powf(365.0 / 182.0) - 1.0)).abs() < 1e-10);
+        assert!((rate - 0.050_767_551_846_438_025).abs() < 1e-10);
     }
 }
 

@@ -15,11 +15,9 @@ use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{BusinessDayConvention, DayCount, StubKind, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
-use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::instruments::PayReceive;
-use finstack_quant_valuations_rates::add_payment_delay;
 use finstack_quant_valuations_rates::irs::InterestRateSwap;
 use time::macros::date;
 
@@ -27,36 +25,30 @@ fn build_test_curves() -> MarketContext {
     let as_of = date!(2024 - 01 - 01);
 
     // Curve IDs for usd_irs_swap (USD-OIS and USD-SOFR-3M)
-    let disc_curve_usd_ois = DiscountCurve::builder("USD-OIS")
-        .base_date(as_of)
-        .day_count(DayCount::Act360)
-        .knots([
-            (0.0, 1.0),
-            (1.0, (-0.05_f64).exp()),
-            (5.0, (-0.05_f64 * 5.0).exp()),
-            (10.0, (-0.05_f64 * 10.0).exp()),
-        ])
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .unwrap();
+    let disc_curve_usd_ois = DiscountCurve::from_zero_rates(
+        "USD-OIS",
+        as_of,
+        &[(1.0, 0.05), (5.0, 0.05), (10.0, 0.05)],
+        finstack_quant_core::math::Compounding::Continuous,
+        DayCount::Act360,
+        finstack_quant_core::math::interp::InterpStyle::MonotoneConvex,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+    )
+    .unwrap();
 
     let fwd_curve_sofr = ForwardCurve::flat("USD-SOFR-3M", as_of, 0.05, DayCount::Act360).unwrap();
 
     // Curve IDs for manual builder tests (USD_OIS and USD_LIBOR_3M)
-    let disc_curve_manual = DiscountCurve::builder("USD_OIS")
-        .base_date(as_of)
-        .day_count(DayCount::Act360)
-        .knots([
-            (0.0, 1.0),
-            (1.0, (-0.05_f64).exp()),
-            (5.0, (-0.05_f64 * 5.0).exp()),
-            (10.0, (-0.05_f64 * 10.0).exp()),
-        ])
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .unwrap();
+    let disc_curve_manual = DiscountCurve::from_zero_rates(
+        "USD_OIS",
+        as_of,
+        &[(1.0, 0.05), (5.0, 0.05), (10.0, 0.05)],
+        finstack_quant_core::math::Compounding::Continuous,
+        DayCount::Act360,
+        finstack_quant_core::math::interp::InterpStyle::MonotoneConvex,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+    )
+    .unwrap();
 
     let fwd_curve_libor =
         ForwardCurve::flat("USD_LIBOR_3M", as_of, 0.05, DayCount::Act360).unwrap();
@@ -297,31 +289,59 @@ fn test_irs_value_matches_combined_signed_schedule() {
 
     let market = build_test_curves();
     let as_of = date!(2024 - 01 - 01);
-    let discount = market.get_discount("USD-OIS").unwrap();
     let schedule = swap.cashflow_schedule(&market, as_of).unwrap();
 
-    let expected_pv = schedule
+    // USD signed coupons and PV from offline 30/360 fixed payments
+    // and ACT/360 projection at 5%, including the quoted 3M index dates.
+    use finstack_quant_core::cashflow::CFKind;
+    let fixed: Vec<_> = schedule
         .get_flows()
         .iter()
-        .try_fold(0.0, |acc, flow| -> finstack_quant_core::Result<f64> {
-            let payment_date = match flow.get_kind() {
-                finstack_quant_core::cashflow::CFKind::Fixed
-                | finstack_quant_core::cashflow::CFKind::Stub => add_payment_delay(
-                    flow.get_date(),
-                    swap.fixed_leg.payment_lag_days,
-                    swap.fixed_leg.calendar_id.as_deref(),
-                )?,
-                finstack_quant_core::cashflow::CFKind::Floating => add_payment_delay(
-                    flow.get_date(),
-                    swap.float_leg.payment_lag_days,
-                    swap.float_leg.calendar_id.as_deref(),
-                )?,
-                _ => flow.get_date(),
-            };
-            let df = discount.df_between_dates(as_of, payment_date)?;
-            Ok(acc + flow.get_amount().amount() * df)
-        })
-        .unwrap();
+        .filter(|f| f.get_kind() == CFKind::Fixed)
+        .collect();
+    let floating: Vec<_> = schedule
+        .get_flows()
+        .iter()
+        .filter(|f| f.get_kind() == CFKind::Floating)
+        .collect();
+    assert_eq!(fixed.len(), 10);
+    assert!(
+        fixed
+            .iter()
+            .all(|f| (f.get_amount().amount() - 25_000.0).abs() < 1e-8)
+    );
+    let coupons = [
+        -12719.09720351552,
+        -12719.097203515517,
+        -12859.762401873113,
+        -12859.7624018731,
+        -12579.326904575802,
+        -12719.09720351552,
+        -12859.762401873106,
+        -12861.552449576639,
+        -12578.451540634376,
+        -12719.09720351552,
+        -12859.762401873106,
+        -12859.762401873106,
+        -12578.451540634376,
+        -12719.98237576579,
+        -12859.76240187313,
+        -12859.762401873106,
+        -12719.097203515497,
+        -12719.097203515543,
+        -12859.762401873106,
+        -12859.762401873106,
+    ];
+    assert_eq!(floating.len(), coupons.len());
+    for (flow, expected) in floating.iter().zip(coupons) {
+        assert!(
+            (flow.get_amount().amount() - expected).abs() < 1e-8,
+            "{}: {}",
+            flow.get_date(),
+            flow.get_amount().amount()
+        );
+    }
+    let expected_pv = -6_095.483_262_157_808;
 
     let value = swap.value(&market, as_of).unwrap();
     assert!(
@@ -1082,37 +1102,46 @@ fn test_irs_npv_parity_at_par_rate() {
 
     let full_schedule = swap.cashflow_schedule(&market, as_of).unwrap();
 
-    // Separate fixed and floating leg flows
-    let fixed_sum: f64 = full_schedule
-        .get_flows()
-        .iter()
-        .filter(|cf| matches!(cf.get_kind(), CFKind::Fixed | CFKind::Stub))
-        .map(|cf| cf.get_amount().amount())
-        .sum();
-
-    let float_sum: f64 = full_schedule
-        .get_flows()
-        .iter()
-        .filter(|cf| cf.get_kind() == CFKind::Floating)
-        .map(|cf| cf.get_amount().amount())
-        .sum();
-
-    // For a par swap: |fixed_sum| ≈ |float_sum| (both undiscounted)
-    // Since forward rate = fixed rate = 5%, the legs should approximately match.
-    // Allow moderate tolerance because of day count differences, date adjustments,
-    // and the difference between flat forward rates and period forward rates.
-    let notional = 10_000_000.0;
-    let parity_diff = (fixed_sum.abs() - float_sum.abs()).abs();
-    let relative_diff = parity_diff / notional;
-
-    assert!(
-        relative_diff < 0.01, // Within 1% of notional
-        "IRS NPV parity violated: fixed_sum={:.2}, float_sum={:.2}, diff={:.2} ({:.4}% of notional)",
-        fixed_sum,
-        float_sum,
-        parity_diff,
-        relative_diff * 100.0
-    );
+    // Offline quarterly ACT/360 coupons (fixed, floating) at 5%.
+    let pairs = [
+        (126388.88888888889, -127190.9720351552),
+        (126388.88888888889, -127190.9720351552),
+        (127777.77777777778, -128597.62401873106),
+        (127777.77777777778, -128597.62401873106),
+        (125000.0, -125784.51540634376),
+        (126388.88888888889, -127190.9720351552),
+        (127777.77777777778, -128597.62401873106),
+        (127777.77777777778, -128597.62401873106),
+        (125000.0, -125784.51540634376),
+        (126388.88888888889, -127190.9720351552),
+        (127777.77777777778, -128597.62401873106),
+        (127777.77777777778, -128597.62401873106),
+        (125000.0, -125784.51540634376),
+        (126388.88888888889, -127190.9720351552),
+        (127777.77777777778, -128597.62401873106),
+        (127777.77777777778, -128597.62401873106),
+        (126388.88888888889, -127190.9720351552),
+        (126388.88888888889, -127190.9720351552),
+        (127777.77777777778, -128597.62401873106),
+        (127777.77777777778, -128597.62401873106),
+    ];
+    for kind in [CFKind::Fixed, CFKind::Floating] {
+        let flows: Vec<_> = full_schedule
+            .get_flows()
+            .iter()
+            .filter(|f| f.get_kind() == kind)
+            .collect();
+        assert_eq!(flows.len(), pairs.len());
+        for (flow, (fixed, floating)) in flows.iter().zip(pairs) {
+            let expected = if kind == CFKind::Fixed {
+                fixed
+            } else {
+                floating
+            };
+            assert!((flow.get_amount().amount() - expected).abs() < 1e-7);
+        }
+    }
+    assert!((swap.value(&market, as_of).unwrap().amount() + 14186.062580410219).abs() < 1e-6);
 }
 
 #[test]
@@ -1141,32 +1170,29 @@ fn typed_accrual_flags_control_each_leg_and_annuity() {
     swap.float_leg.calendar_id = Some("usny".into());
     swap.float_leg.reset_lag_days = 0;
     let market = build_test_curves();
-    let totals = |swap: &InterestRateSwap| {
+    let coupons = |swap: &InterestRateSwap| {
         let schedule = swap.cashflow_schedule(&market, as_of).unwrap();
-        let fixed = schedule
-            .get_flows()
-            .iter()
-            .filter(|cf| matches!(cf.get_kind(), CFKind::Fixed | CFKind::Stub))
-            .map(|cf| cf.get_amount().amount())
-            .sum::<f64>();
-        let floating = schedule
-            .get_flows()
-            .iter()
-            .filter(|cf| !matches!(cf.get_kind(), CFKind::Fixed | CFKind::Stub))
-            .map(|cf| cf.get_amount().amount())
-            .sum::<f64>();
-        (fixed, floating)
+        let flows = schedule.get_flows();
+        assert_eq!(flows.len(), 2);
+        let amount = |kind| {
+            flows
+                .iter()
+                .find(|f| f.get_kind() == kind)
+                .unwrap()
+                .get_amount()
+                .amount()
+        };
+        (amount(CFKind::Fixed), amount(CFKind::Floating))
     };
-    let original = totals(&swap);
-    let raw_days = (date!(2024 - 07 - 04) - date!(2024 - 01 - 04)).whole_days() as f64;
-    let adjusted_days = (date!(2024 - 07 - 05) - date!(2024 - 01 - 04)).whole_days() as f64;
-    assert!((original.0 - 1_000_000.0 * 0.05 * raw_days / 360.0).abs() < 1e-8);
+    // 182 contractual days or 183 after July 4 adjustment. ACT/360 at 5%.
+    let original = coupons(&swap);
+    assert!((original.0 - 25_277.777_777_777_777).abs() < 1e-8);
     swap.adjust_fixed_accrual_dates = true;
-    let fixed_adjusted = totals(&swap);
-    assert!((fixed_adjusted.0 - 1_000_000.0 * 0.05 * adjusted_days / 360.0).abs() < 1e-8);
+    let fixed_adjusted = coupons(&swap);
+    assert!((fixed_adjusted.0 - 25_416.666_666_666_668).abs() < 1e-8);
     assert_eq!(fixed_adjusted.1, original.1);
     swap.adjust_float_accrual_dates = true;
-    let both_adjusted = totals(&swap);
+    let both_adjusted = coupons(&swap);
     assert_eq!(both_adjusted.0, fixed_adjusted.0);
     assert!((both_adjusted.1 - original.1).abs() > 1.0);
     let result = swap
@@ -1179,7 +1205,9 @@ fn typed_accrual_flags_control_each_leg_and_annuity() {
         .unwrap();
     let annuity = result.measures["annuity"];
     let fixed_pv = result.measures["pv_fixed"];
-    assert!((annuity * 1_000_000.0 * 0.05 - fixed_pv).abs() < 1e-8);
+    // Five percent continuous discount for 186 days to July 5.
+    assert!((annuity - 0.495_369_558_597_796_63).abs() < 1e-13);
+    assert!((fixed_pv - 24_768.477_929_889_832).abs() < 5e-9);
     let wire = serde_json::to_value(&swap).unwrap();
     assert_eq!(wire["adjust_fixed_accrual_dates"], true);
     assert_eq!(wire["adjust_float_accrual_dates"], true);

@@ -10,12 +10,7 @@ use indexmap::IndexMap;
 use pyo3::prelude::*;
 
 #[doc = pydoc!("finstack_quant.statements._taxonomy", "Taxonomy")]
-#[pyclass(
-    name = "Taxonomy",
-    module = "finstack_quant.statements",
-    skip_from_py_object,
-    frozen
-)]
+#[pyclass(name = "Taxonomy", module = "finstack_quant.statements", frozen)]
 #[derive(Clone)]
 pub struct PyTaxonomy {
     pub(crate) inner: Taxonomy,

@@ -72,12 +72,7 @@ pub(crate) fn compute_horizon_return<'py>(
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._horizon", "HorizonResult")]
-#[pyclass(
-    name = "HorizonResult",
-    module = "finstack_quant.scenarios",
-    frozen,
-    skip_from_py_object
-)]
+#[pyclass(name = "HorizonResult", module = "finstack_quant.scenarios", frozen)]
 #[derive(Clone)]
 pub(crate) struct PyHorizonResult {
     inner: finstack_quant_scenarios::HorizonResult,

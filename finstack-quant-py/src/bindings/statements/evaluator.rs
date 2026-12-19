@@ -28,12 +28,7 @@ pub(crate) fn extract_observation_cutoff(value: &Bound<'_, PyAny>) -> PyResult<O
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._evaluator", "StatementResult")]
-#[pyclass(
-    name = "StatementResult",
-    module = "finstack_quant.statements",
-    skip_from_py_object,
-    frozen
-)]
+#[pyclass(name = "StatementResult", module = "finstack_quant.statements", frozen)]
 #[derive(Clone)]
 pub struct PyStatementResult {
     pub(crate) inner: finstack_quant_statements::evaluator::StatementResult,
@@ -303,11 +298,7 @@ impl PyStatementResult {
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._evaluator", "Evaluator")]
-#[pyclass(
-    name = "Evaluator",
-    module = "finstack_quant.statements",
-    skip_from_py_object
-)]
+#[pyclass(name = "Evaluator", module = "finstack_quant.statements")]
 pub struct PyEvaluator {
     inner: finstack_quant_statements::evaluator::Evaluator,
 }

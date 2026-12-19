@@ -60,7 +60,13 @@ pub(crate) struct RealizedVarianceCalculator;
 impl MetricCalculator for RealizedVarianceCalculator {
     fn calculate(&self, context: &mut MetricContext) -> Result<f64> {
         let swap = context.instrument_as::<FxVarianceSwap>()?;
-        swap.partial_realized_variance(&context.curves, context.as_of)
+        swap.partial_realized_variance(&context.curves, context.as_of)?
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation(format!(
+                    "FxVarianceSwap '{}' realized variance is unavailable before the {} estimator minimum",
+                    swap.id, swap.realized_var_method
+                ))
+            })
     }
 }
 
@@ -245,10 +251,12 @@ mod expected_variance_tests {
 
         let realized = swap
             .partial_realized_variance(&market, as_of)
-            .expect("realized");
+            .expect("realized")
+            .expect("completed returns");
         let forward = swap
             .remaining_forward_variance(&market, as_of)
-            .expect("forward");
+            .expect("forward")
+            .expect("pending returns");
         let expected_count = realized * count_w + forward * (1.0 - count_w);
 
         // The same expected contractual variance drives metric and PV.

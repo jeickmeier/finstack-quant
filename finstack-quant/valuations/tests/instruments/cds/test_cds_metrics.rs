@@ -3,14 +3,11 @@
 //! Comprehensive tests for all CDS metrics including CS01, DV01,
 //! expected loss, jump-to-default, par spread, and risk sensitivities.
 
-use finstack_quant_calibration::recalibration::{CachedRecalibrationProvider, bump_hazard_spreads};
+use finstack_quant_calibration::recalibration::CachedRecalibrationProvider;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount};
-use finstack_quant_core::market_data::bumps::BumpSpec;
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::term_structures::{
-    DiscountCurve, HazardCurve, RateCalibrationRecipe,
-};
+use finstack_quant_core::market_data::term_structures::{DiscountCurve, HazardCurve};
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::CurveId;
 use finstack_quant_valuations::instruments::Instrument;
@@ -18,29 +15,12 @@ use finstack_quant_valuations::instruments::credit_derivatives::cds::CreditDefau
 use finstack_quant_valuations::market::conventions::CdsValuationConvention;
 use finstack_quant_valuations::market::conventions::ids::CdsDocClause;
 use finstack_quant_valuations::metrics::MetricId;
-use finstack_quant_valuations::recalibration::{
-    DiscountCurveRecalibrationRequest, QuoteBump, RecalibrationProvider,
+use finstack_quant_valuations_core::metrics::sensitivities::dv01::{
+    Dv01CalculatorConfig, UnifiedDv01Calculator,
 };
+use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
 use std::sync::Arc;
 use time::macros::date;
-
-fn sum_bucketed_cs01(result: &finstack_quant_valuations::results::ValuationResult) -> f64 {
-    result
-        .measures
-        .iter()
-        .filter(|(id, _)| id.as_str().starts_with("bucketed_cs01::"))
-        .map(|(_, v)| *v)
-        .sum()
-}
-
-fn sum_bucketed_dv01(result: &finstack_quant_valuations::results::ValuationResult) -> f64 {
-    result
-        .measures
-        .iter()
-        .filter(|(id, _)| id.as_str().starts_with("bucketed_dv01::"))
-        .map(|(_, v)| *v)
-        .sum()
-}
 
 fn build_test_discount(rate: f64, base: Date, id: &str) -> DiscountCurve {
     DiscountCurve::flat(id, base, rate, DayCount::Act360).unwrap()
@@ -48,25 +28,6 @@ fn build_test_discount(rate: f64, base: Date, id: &str) -> DiscountCurve {
 
 fn build_quote_calibrated_discount(rate: f64, base: Date, id: &str) -> DiscountCurve {
     super::super::common::calibrated_discount(id, base, rate)
-}
-
-fn bump_quote_calibrated_discount(
-    curve: &DiscountCurve,
-    calibration: &RateCalibrationRecipe,
-    market: &MarketContext,
-    bump_bp: f64,
-) -> DiscountCurve {
-    let request = DiscountCurveRecalibrationRequest {
-        curve: Arc::new(curve.clone()),
-        recipe: calibration.clone(),
-        market: Arc::new(market.clone()),
-        bump: QuoteBump::ParallelBp(bump_bp),
-    };
-    CachedRecalibrationProvider::default()
-        .rebuild_discount_curve(&request)
-        .unwrap()
-        .as_ref()
-        .clone()
 }
 
 fn build_test_hazard(hz: f64, rec: f64, base: Date, id: &str) -> HazardCurve {
@@ -141,17 +102,10 @@ fn test_cs01_positive_for_buyer() {
 }
 
 #[test]
-fn standard_cs01_without_deal_quote_matches_direct_up_down_replay() {
+fn standard_cs01_without_deal_quote_matches_generic_quote_replay() {
     let as_of = date!(2024 - 01 - 01);
     let maturity = date!(2029 - 01 - 01);
-    let source = MarketContext::new()
-        .insert(build_test_discount(0.05, as_of, "USD_OIS"))
-        .expect("insert market curve");
-    let hazard = crate::instruments::test_support::credit::calibrated_hazard_curve(
-        &source, as_of, "CORP", "CORP", "USD_OIS",
-    )
-    .expect("hazard calibration should succeed");
-    let market = source.insert(hazard.clone()).expect("insert market curve");
+    let market = create_replayable_test_market(as_of);
     let cds = create_test_cds(as_of, maturity);
 
     let result = cds
@@ -164,48 +118,24 @@ fn standard_cs01_without_deal_quote_matches_direct_up_down_replay() {
         .expect("standard CS01 should compute");
     let standard = result.measures[MetricId::Cs01.as_str()];
 
-    let discount_id = CurveId::new("USD_OIS");
-    let bumped_up = bump_hazard_spreads(
-        &hazard,
-        &market,
-        &QuoteBump::ParallelBp(1.0),
-        &discount_id,
-        None,
-        None,
-    )
-    .expect("up replay");
-    let bumped_down = bump_hazard_spreads(
-        &hazard,
-        &market,
-        &QuoteBump::ParallelBp(-1.0),
-        &discount_id,
-        None,
-        None,
-    )
-    .expect("down replay");
-    let pv_up = cds
-        .value(
-            &market
-                .clone()
-                .insert(bumped_up)
-                .expect("insert market curve"),
-            as_of,
-        )
-        .expect("up valuation")
-        .amount();
-    let pv_down = cds
-        .value(
-            &market.insert(bumped_down).expect("insert market curve"),
-            as_of,
-        )
-        .expect("down valuation")
-        .amount();
-    let direct_up_down = (pv_up - pv_down) / 2.0;
-
+    // Verify the CDS-specific convention and quote dispatch against
+    // the generic calculator on an unmodified quote set.
+    use finstack_quant_valuations_core::metrics::sensitivities::cs01::GenericParallelCs01;
+    let mut context = MetricContext::new(
+        Arc::new(cds),
+        Arc::new(market),
+        as_of,
+        result.value,
+        MetricContext::default_config(),
+    );
+    context.set_recalibration_provider(Some(Arc::new(CachedRecalibrationProvider::default())));
+    let generic = GenericParallelCs01
+        .calculate(&mut context)
+        .expect("generic quote CS01");
+    assert!(generic > 0.0);
     assert!(
-        (standard - direct_up_down).abs() <= 1e-9,
-        "removing the redundant zero replay must not alter the no-deal central difference: \
-         standard={standard}, direct={direct_up_down}"
+        (standard - generic).abs() <= 1e-9,
+        "CDS CS01 {standard}, generic quote CS01 {generic}"
     );
 }
 
@@ -275,7 +205,11 @@ fn risky_pv01_with_deal_quote_does_not_require_replayable_hazard() {
             crate::instruments::test_support::credit::pricing_options(),
         )
         .expect("risky PV01 should compute from a manual hazard curve");
-    let expected = base_result.measures[MetricId::RiskyPv01.as_str()];
+    // 12-point Gauss-Legendre ACT/360 coupon integration including
+    // the T+3 rebate, ACT/365F hazard, USD per bp.
+    let expected = 4_297.427_768_144;
+    let base_pv01 = base_result.measures[MetricId::RiskyPv01.as_str()];
+    assert!((base_pv01 - expected).abs() < 1e-6);
 
     let mut quoted = base;
     quoted.valuation_convention = CdsValuationConvention::BloombergCdswClean;
@@ -292,9 +226,10 @@ fn risky_pv01_with_deal_quote_does_not_require_replayable_hazard() {
         )
         .expect("risky PV01 must not depend on standard CS01 replay");
 
+    let quoted_pv01 = quoted_result.measures[MetricId::RiskyPv01.as_str()];
+    assert!((quoted_pv01 - expected).abs() < 1e-6);
     assert_eq!(
-        quoted_result.measures[MetricId::RiskyPv01.as_str()],
-        expected,
+        quoted_pv01, base_pv01,
         "an unreplayable deal quote cannot change the premium annuity"
     );
 }
@@ -305,89 +240,38 @@ fn deal_quote_cs_gamma_is_centered_on_override_quote_set() {
     // A deal quote replays at a calibrated pillar date; maturities are literal
     // (record CALIBRATION-FRAMEWORK-007, O7).
     let maturity = date!(2028 - 12 - 30);
-    let discount_id = CurveId::new("USD_OIS");
-    let source = MarketContext::new()
-        .insert(build_test_discount(0.05, as_of, "USD_OIS"))
-        .expect("insert market curve");
-    let hazard = crate::instruments::test_support::credit::calibrated_hazard_curve(
-        &source, as_of, "CORP", "CORP", "USD_OIS",
-    )
-    .expect("hazard calibration should succeed");
-    let market = source.insert(hazard.clone()).expect("insert market curve");
+    let market = create_replayable_test_market(as_of);
     let base = create_test_cds(as_of, maturity);
-
+    // Independent calibration inputs differ only at the deal's exact
+    // five-year pillar, so this route needs no deal override.
     let override_quote_bp = 130.0;
-    let override_tenor = hazard
-        .hazard_calibration()
-        .expect("replayable hazard curve")
-        .spread_risk_inputs()
-        .iter()
-        .find(|input| input.pillar_date == maturity)
-        .expect("matched 5Y replay quote")
-        .pillar_time;
-    let centered_hazard = bump_hazard_spreads(
-        &hazard,
-        &market,
-        &QuoteBump::TenorsBp(vec![(override_tenor, override_quote_bp - 100.0)]),
-        &discount_id,
-        None,
-        None,
-    )
-    .expect("replay the materially wider deal-quote center");
+    let centered_hazard =
+        crate::instruments::test_support::credit::calibrated_hazard_curve_with_pillars(
+            &market,
+            as_of,
+            "CORP",
+            "CORP",
+            "USD_OIS",
+            &[(365, 100.0), (1095, 100.0), (1825, 130.0), (3650, 100.0)],
+        )
+        .expect("calibrate the wider quote set");
     let centered_market = market
         .clone()
-        .insert(centered_hazard.clone())
-        .expect("insert market curve");
-    let bumped_up = bump_hazard_spreads(
-        &centered_hazard,
-        &centered_market,
-        &QuoteBump::ParallelBp(1.0),
-        &discount_id,
-        None,
-        None,
-    )
-    .expect("up replay around deal quote");
-    let bumped_down = bump_hazard_spreads(
-        &centered_hazard,
-        &centered_market,
-        &QuoteBump::ParallelBp(-1.0),
-        &discount_id,
-        None,
-        None,
-    )
-    .expect("down replay around deal quote");
-    let pv_up = base
-        .value(
-            &centered_market
-                .clone()
-                .insert(bumped_up)
-                .expect("insert market curve"),
+        .insert(centered_hazard)
+        .expect("centered market");
+    let gamma = |ctx: &MarketContext| {
+        base.price_with_metrics(
+            ctx,
             as_of,
+            &[MetricId::SpreadGamma],
+            crate::instruments::test_support::credit::pricing_options(),
         )
-        .expect("up valuation")
-        .amount();
-    let pv_center = base
-        .value(&centered_market, as_of)
-        .expect("deal-center valuation")
-        .amount();
-    let pv_down = base
-        .value(
-            &centered_market
-                .insert(bumped_down)
-                .expect("insert market curve"),
-            as_of,
-        )
-        .expect("down valuation")
-        .amount();
-    let bump_decimal = 1.0e-4;
-    let expected_gamma = (pv_up + pv_down - 2.0 * pv_center) / (bump_decimal * bump_decimal);
-
-    let original_center = base
-        .value(&market, as_of)
-        .expect("original-center valuation")
-        .amount();
-    let artificial_gamma =
-        (pv_up + pv_down - 2.0 * original_center) / (bump_decimal * bump_decimal);
+        .expect("market CS-Gamma")
+        .metric(MetricId::SpreadGamma)
+        .expect("CS-Gamma")
+    };
+    let expected_gamma = gamma(&centered_market);
+    let original_gamma = gamma(&market);
 
     let mut quoted_cds = base;
     quoted_cds
@@ -408,10 +292,10 @@ fn deal_quote_cs_gamma_is_centered_on_override_quote_set() {
     assert!(
         (actual_gamma - expected_gamma).abs() <= tolerance,
         "CS-Gamma must use F(q+h)+F(q-h)-2F(q): actual={actual_gamma}, \
-         expected={expected_gamma}, artificial_original_center={artificial_gamma}"
+         expected={expected_gamma}, original={original_gamma}"
     );
     assert!(
-        (actual_gamma - artificial_gamma).abs() > tolerance,
+        (actual_gamma - original_gamma).abs() > tolerance,
         "deal-override CS-Gamma must not retain the original calibration center"
     );
 }
@@ -478,7 +362,18 @@ fn bucketed_cs01_quote_uses_each_off_grid_replay_pillar_once() {
         .iter()
         .filter(|(key, _)| key.as_str().starts_with(prefix))
         .collect();
-    let bucket_sum: f64 = buckets.iter().map(|(_, value)| **value).sum();
+    // Independent secant bootstrap of the ACT/360 quote grid. Per-pillar
+    // +/-1 bp shocks, 12-point Gauss-Legendre coupon integration, USD/bp.
+    // One cent covers calibration residuals after differencing.
+    let bucket_sum = result.measures["bucketed_cs01"];
+    let series_sum: f64 = buckets.iter().map(|(_, v)| **v).sum();
+    let total_tol = 1e-6_f64.max(1e-10 * bucket_sum.abs());
+    assert!(
+        (series_sum - bucket_sum).abs() <= total_tol,
+        "Bucketed CS01 stored total ({bucket_sum}) must equal per-pillar sum ({series_sum})"
+    );
+    assert!((bucket_sum - 4_871.751_677_93).abs() < 0.01);
+    assert!((result.measures["bucketed_cs01::CORP::49m"] + 14.216_861_735).abs() < 0.01);
 
     assert_eq!(
         buckets.len(),
@@ -582,6 +477,7 @@ fn test_bucketed_cs01_reconciles_with_parallel_under_cds_convention() {
             pillars: &pillars,
             recovery_rate: cds.protection_leg.recovery_rate,
             cds_valuation_convention: Some(cds.valuation_convention),
+            quote_doc_clause: CdsDocClause::IsdaNa,
             doc_clause: cds.doc_clause,
         },
     )
@@ -598,8 +494,16 @@ fn test_bucketed_cs01_reconciles_with_parallel_under_cds_convention() {
         .unwrap();
     let parallel = *result.measures.get("cs01").unwrap();
     let bucket_total = *result.measures.get("bucketed_cs01").unwrap();
-    let bucket_sum = sum_bucketed_cs01(&result);
+    let buckets: Vec<_> = result
+        .measures
+        .iter()
+        .filter(|(id, _)| id.as_str().starts_with("bucketed_cs01::CORP::"))
+        .collect();
+    assert_eq!(buckets.len(), 4);
+    assert!(buckets.iter().all(|(_, value)| value.is_finite()));
 
+    // Conservation: the stored total is the sum of the per-pillar buckets.
+    let bucket_sum: f64 = buckets.iter().map(|(_, value)| **value).sum();
     let total_tol = 1e-6_f64.max(1e-10 * bucket_total.abs());
     assert!(
         (bucket_sum - bucket_total).abs() <= total_tol,
@@ -797,7 +701,7 @@ fn test_expected_loss_positive() {
     assert!(expected_loss > 0.0, "Expected loss should be positive");
 
     // Should be less than notional × LGD
-    let max_loss = 10_000_000.0 * 0.6; // 60% LGD
+    let max_loss = 6_000_000.0; // USD 10m face, 40% recovery
     assert!(
         expected_loss < max_loss,
         "Expected loss should be less than max possible loss"
@@ -851,8 +755,6 @@ fn test_expected_loss_conditions_on_as_of() {
 
     let hazard_rate = 0.02; // 2% per year
     let recovery = 0.40;
-    let notional = 10_000_000.0;
-    let lgd = 1.0 - recovery;
 
     let mut cds = create_test_cds(base, maturity);
     cds.protection_leg.recovery_rate = recovery;
@@ -874,17 +776,8 @@ fn test_expected_loss_conditions_on_as_of() {
         .unwrap();
     let expected_loss = *result.measures.get("expected_loss").unwrap();
 
-    // Forward PD from as_of to maturity (approx): 1 - exp(-λ * Δt)
-    let dt_years = DayCount::Act365F
-        .year_fraction(
-            as_of,
-            maturity,
-            finstack_quant_core::dates::DayCountContext::default(),
-        )
-        .unwrap();
-    let pd_forward = 1.0 - (-hazard_rate * dt_years).exp();
-    let expected = notional * lgd * pd_forward;
-
+    // Conditional exponential survival for 1,096 ACT/365F days at 2%, USD 6m LGD.
+    let expected: f64 = 349_722.411_228_410_5;
     let tol = 1e-6_f64.max(1e-6 * expected.abs());
     assert!(
         (expected_loss - expected).abs() <= tol,
@@ -991,23 +884,9 @@ fn test_jump_to_default_uses_adjusted_coupon_schedule_for_accrued() {
         .unwrap();
     let jtd = *result.measures.get("jump_to_default").unwrap();
 
-    // Expected last coupon is adjusted from 2027-03-20 (Sat) to 2027-03-22 (Mon)
-    let last_coupon = date!(2027 - 03 - 22);
-    let accrual_fraction = cds
-        .premium_leg
-        .day_count
-        .year_fraction(
-            last_coupon,
-            as_of,
-            finstack_quant_core::dates::DayCountContext::default(),
-        )
-        .unwrap();
-    let spread_decimal = 100.0 / 10_000.0;
-    let accrued = notional.amount() * spread_decimal * accrual_fraction;
-
-    let lgd = 1.0 - cds.protection_leg.recovery_rate;
-    let expected = notional.amount() * lgd - accrued;
-
+    // March 20 rolls to March 22. Ten ACT/360 days of premium at 100 bp
+    // reduce the USD 6m gross default payment by USD 2,777.77777778.
+    let expected: f64 = 5_997_222.222_222_222;
     let tol = 1e-6_f64.max(1e-6 * expected.abs());
     assert!(
         (jtd - expected).abs() <= tol,
@@ -1087,15 +966,11 @@ fn test_cds_dv01_keeps_unreplayable_hazard_curve_frozen() {
         finstack_quant_valuations::metrics::ShockBasis::DirectRate,
     );
 
-    let bumped_pv = |bump_bp: f64| {
-        let mut bumped_market = market.clone();
-        bumped_market
-            .apply_curve_bump_in_place(&discount_id, BumpSpec::parallel_bp(bump_bp))
-            .unwrap();
-        cds.value_raw(&bumped_market, as_of).unwrap()
-    };
-    let expected = (bumped_pv(1.0) - bumped_pv(-1.0)) / 2.0;
-
+    // Independent 44-digit Decimal integration of the four hazard
+    // segments against continuous 3.99% and 4.01% ACT/360 rates. Quarterly
+    // adjusted ACT/360 coupons, QuantLib 1.43 US settlement calendar,
+    // half-day default accrual. USD per bp, allowing differencing noise.
+    let expected: f64 = 14.176_191_724_656_16;
     let tol = 1e-6_f64.max(1e-8 * expected.abs());
     assert!(
         (dv01 - expected).abs() <= tol,
@@ -1139,22 +1014,40 @@ fn test_cds_dv01_uses_discount_quote_bump_when_calibration_exists() {
         finstack_quant_valuations::metrics::ShockBasis::RateQuote,
     );
 
-    let bumped_pv = |bump_bp: f64| {
-        let base_discount = market.get_discount(discount_id.as_str()).unwrap();
-        let calibration = base_discount.rate_calibration().unwrap();
-        let bumped_discount =
-            bump_quote_calibrated_discount(base_discount.as_ref(), calibration, &market, bump_bp);
-        cds.value_raw(
-            &market
-                .clone()
-                .insert(bumped_discount)
-                .expect("insert market curve"),
+    // Match the separate index risk adapter on the same single-curve
+    // contract and require a material distinction from direct zero-rate risk.
+    use finstack_quant_valuations::instruments::credit_derivatives::cds_index::CdsIndex;
+    let mut index = CdsIndex::example().expect("single-curve index");
+    index.premium_leg = cds.premium_leg.clone();
+    index.protection_leg = cds.protection_leg.clone();
+    index.valuation_convention = cds.valuation_convention;
+    let index_risk = index
+        .price_with_metrics(
+            &market,
             as_of,
+            &[MetricId::Dv01],
+            crate::instruments::test_support::credit::pricing_options(),
         )
-        .unwrap()
-    };
-    let expected = (bumped_pv(1.0) - bumped_pv(-1.0)) / 2.0;
-
+        .expect("index quote DV01");
+    assert_eq!(index_risk.value, result.value);
+    // Independent USD per bp from re-solving simple T+2 deposits at
+    // 3.99% and 4.01%, log-linear discount interpolants, 12-point
+    // Gauss-Legendre coupon integrals and QuantLib 1.43 US Settlement dates.
+    let expected: f64 = 14.829_791_544_21;
+    let index_dv01 = index_risk.metric(MetricId::Dv01).expect("index DV01");
+    assert!((index_dv01 - expected).abs() < 1e-6);
+    assert!((index_dv01 - dv01).abs() < 1e-6);
+    let mut context = MetricContext::new(
+        Arc::new(cds),
+        Arc::new(market),
+        as_of,
+        result.value,
+        MetricContext::default_config(),
+    );
+    let direct = UnifiedDv01Calculator::new(Dv01CalculatorConfig::parallel_discount_only())
+        .calculate(&mut context)
+        .expect("direct rate DV01");
+    assert!((dv01 - direct).abs() > 1e-6);
     let tol = 1e-6_f64.max(1e-8 * expected.abs());
     assert!(
         (dv01 - expected).abs() <= tol,
@@ -1194,7 +1087,10 @@ fn test_cds_dv01_recalibrates_hazard_on_bumped_discount_market() {
         )
         .expect("DV01 should recalibrate hazard against each bumped discount curve");
 
-    assert!(result.measures[MetricId::Dv01.as_str()].is_finite());
+    // Same independent deposit rebootstrap and coupon quadrature as
+    // above, now solving the four 100 bp CDS pillars by secant at each
+    // deposit shock. Signed USD/bp, allowing for solver differencing noise.
+    assert!((result.measures[MetricId::Dv01.as_str()] - 0.002_191_253_949_1).abs() < 1e-6);
 }
 
 #[test]
@@ -1436,16 +1332,20 @@ fn test_metrics_scale_with_notional() {
         )
         .unwrap();
 
-    for metric in ["risky_pv01", "expected_loss", "jump_to_default"] {
-        let val_small = *result_small.measures.get(metric).unwrap();
-        let val_large = *result_large.measures.get(metric).unwrap();
-        let ratio = val_large / val_small;
-
+    // 12-point ACT/360 quadrature for the clean annuity. Exponential
+    // ACT/365F survival for 1,827 days and 40% recovery, no prior accrual.
+    for (metric, small, large) in [
+        ("risky_pv01", 429.742_776_814, 4_297.427_768_144),
+        ("expected_loss", 43_399.658_056_284, 433_996.580_562_839),
+        ("jump_to_default", 600_000.0, 6_000_000.0),
+    ] {
         assert!(
-            (ratio - 10.0).abs() < 0.1,
-            "{} should scale with notional, got ratio {}",
-            metric,
-            ratio
+            (result_small.measures[metric] - small).abs() < 1e-6,
+            "{metric}"
+        );
+        assert!(
+            (result_large.measures[metric] - large).abs() < 1e-6,
+            "{metric}"
         );
     }
 }
@@ -1538,23 +1438,29 @@ fn test_bucketed_dv01_metric() {
         .unwrap();
 
     let bucket_total = *result.measures.get("bucketed_dv01").unwrap();
-    let bucket_sum = sum_bucketed_dv01(&result);
-    let diff = (bucket_sum - bucket_total).abs();
-    let tol = 1e-6_f64.max(1e-6 * bucket_total.abs());
+    let dv01 = result.measures["dv01"];
     assert!(
-        diff < tol,
-        "Sum of bucketed DV01 should match bucketed total: sum={}, total={}, diff={}",
-        bucket_sum,
-        bucket_total,
-        diff
+        result
+            .measures
+            .iter()
+            .any(|(id, v)| id.as_str().starts_with("bucketed_dv01::USD_OIS::") && v.abs() > 0.0)
     );
+    // Independent 12-point coupon integration at ACT/360 rates 4.99%
+    // and 5.01%, with 1.5% ACT/365F hazard. Signed buyer USD per bp.
+    assert!((dv01 - 16.512_076_32).abs() < 1e-6);
+    assert!((bucket_total - 16.512_076_32).abs() < 1e-4);
 
-    // Sanity: bucketed total should be finite and DV01 should be finite.
-    let dv01 = *result.measures.get("dv01").unwrap();
-    assert!(dv01.is_finite(), "DV01 should be finite");
+    // Conservation: the stored total is the sum of the per-tenor buckets.
+    let bucket_sum: f64 = result
+        .measures
+        .iter()
+        .filter(|(id, _)| id.as_str().starts_with("bucketed_dv01::"))
+        .map(|(_, value)| *value)
+        .sum();
+    let sum_tol = 1e-6_f64.max(1e-6 * bucket_total.abs());
     assert!(
-        bucket_total.is_finite(),
-        "Bucketed DV01 total should be finite"
+        (bucket_sum - bucket_total).abs() < sum_tol,
+        "Sum of bucketed DV01 should match bucketed total: sum={bucket_sum}, total={bucket_total}"
     );
 
     // Reconciliation: the triangular key-rate weights partition the parallel
@@ -1564,10 +1470,10 @@ fn test_bucketed_dv01_metric() {
     // bump).
     let parallel_tol = 1e-4_f64.max(2e-2 * dv01.abs());
     assert!(
-        (bucket_sum - dv01).abs() <= parallel_tol,
-        "Sum of CDS bucketed DV01 ({bucket_sum}) should reconcile with parallel DV01 \
+        (bucket_total - dv01).abs() <= parallel_tol,
+        "Sum of CDS bucketed DV01 ({bucket_total}) should reconcile with parallel DV01 \
          ({dv01}) within convexity tolerance {parallel_tol}, diff={}",
-        (bucket_sum - dv01).abs()
+        (bucket_total - dv01).abs()
     );
 }
 
@@ -1591,6 +1497,7 @@ fn market_with_clause_recipe(as_of: Date, doc_clause: CdsDocClause) -> MarketCon
             pillars: &pillars,
             recovery_rate: finstack_quant_valuations::instruments::credit_derivatives::constants::isda::STANDARD_RECOVERY_SENIOR,
             cds_valuation_convention: None,
+            quote_doc_clause: doc_clause,
             doc_clause: Some(doc_clause),
         },
     )

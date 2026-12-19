@@ -132,7 +132,7 @@ fn test_zero_coupon_bond_ytm() {
 
     // For 5-year zero priced at 80: YTM = (100/80)^(1/5) - 1 ≈ 4.56%
     // This is a closed-form solution, so use ANALYTICAL tolerance (1e-6)
-    let expected_ytm = (1000.0 / 800.0_f64).powf(1.0 / 5.0) - 1.0;
+    let expected_ytm = 0.045_639_552_591_273_17;
 
     assert!(
         (ytm - expected_ytm).abs() < tolerances::ANALYTICAL,

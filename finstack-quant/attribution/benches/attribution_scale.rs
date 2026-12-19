@@ -380,6 +380,7 @@ fn build_credit_model_for_n(n: usize) -> CreditFactorModel {
             fold_ups: vec![],
             r_squared_histogram: None,
             tag_taxonomy: BTreeMap::new(),
+            covariance: None,
         },
     }
 }

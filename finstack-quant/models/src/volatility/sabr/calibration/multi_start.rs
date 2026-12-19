@@ -2,7 +2,10 @@
 
 use super::super::parameters::SabrParameters;
 use super::calibrator::SabrCalibrationOutcome;
-use finstack_quant_core::math::solver_multi::{LmSolution, LmTerminationReason};
+use finstack_quant_core::math::{
+    solver_multi::{LmSolution, LmTerminationReason},
+    special_functions::logistic,
+};
 use finstack_quant_core::{Error, Result};
 
 pub(super) fn bounded_to_unconstrained(value: f64, lower: f64, upper: f64) -> f64 {
@@ -11,12 +14,7 @@ pub(super) fn bounded_to_unconstrained(value: f64, lower: f64, upper: f64) -> f6
 }
 
 pub(super) fn unconstrained_to_bounded(value: f64, lower: f64, upper: f64) -> f64 {
-    let unit = if value >= 0.0 {
-        1.0 / (1.0 + (-value).exp())
-    } else {
-        let exp_value = value.exp();
-        exp_value / (1.0 + exp_value)
-    };
+    let unit = logistic(value).unwrap_or(f64::NAN);
     lower + (upper - lower) * unit
 }
 
@@ -131,19 +129,30 @@ pub(super) fn run_deterministic_sabr_starts<Solve, Reconstruct>(
     path: &str,
     beta: f64,
     mut solve: Solve,
-    mut reconstruct: Reconstruct,
+    reconstruct: Reconstruct,
 ) -> Result<SabrMultiStartResult>
 where
     Solve: FnMut([f64; 3]) -> (Result<LmSolution>, usize),
     Reconstruct: FnMut(&LmSolution) -> Option<[f64; 3]>,
 {
+    let attempts = starts.into_iter().map(|start| (start, solve(start)));
+    select_sabr_start(attempts, residual_tolerance, path, beta, reconstruct)
+}
+
+/// Select a converged physical fit and account for every attempted solve.
+pub(super) fn select_sabr_start(
+    attempts: impl IntoIterator<Item = ([f64; 3], (Result<LmSolution>, usize))>,
+    residual_tolerance: f64,
+    path: &str,
+    beta: f64,
+    mut reconstruct: impl FnMut(&LmSolution) -> Option<[f64; 3]>,
+) -> Result<SabrMultiStartResult> {
     let mut best: Option<(f64, LmSolution, [f64; 3], [f64; 3])> = None;
     let mut rejected = RejectedSabrStarts::default();
     let mut total_iterations = 0;
     let mut residual_evaluations = 0;
 
-    for physical_start in starts {
-        let (solution, calls) = solve(physical_start);
+    for (physical_start, (solution, calls)) in attempts {
         residual_evaluations += calls;
         let Ok(solution) = solution else {
             rejected.record_solver_failure();

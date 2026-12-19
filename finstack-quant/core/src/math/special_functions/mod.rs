@@ -26,9 +26,7 @@
 //! // Standard normal CDF at zero should be 0.5
 //! assert!((norm_cdf(0.0).expect("valid variate") - 0.5).abs() < 1e-6);
 //!
-//! // PDF at zero is 1/√(2π)
-//! let expected = 1.0 / (2.0 * std::f64::consts::PI).sqrt();
-//! assert!((norm_pdf(0.0).expect("valid variate") - expected).abs() < 1e-6);
+//! assert!((norm_pdf(0.0).expect("valid variate") - 0.3989422804014327).abs() < 1e-6);
 //!
 //! // Round-trip test for inverse CDF
 //! let x = standard_normal_inv_cdf(0.84).expect("valid probability");
@@ -36,21 +34,14 @@
 //! assert!((p_back - 0.84).abs() < 1e-3);
 //! ```
 //!
-//! ## Black-Scholes option pricing
+//! ## Standard normal probabilities
 //!
 //! ```
 //! use finstack_quant_core::math::special_functions::norm_cdf;
 //!
-//! // Simplified Black-Scholes call price
-//! fn black_scholes_call(s: f64, k: f64, r: f64, vol: f64, t: f64) -> f64 {
-//!     let d1 = ((s / k).ln() + (r + 0.5 * vol * vol) * t) / (vol * t.sqrt());
-//!     let d2 = d1 - vol * t.sqrt();
-//!
-//!     s * norm_cdf(d1).expect("valid variate") - k * (-r * t).exp() * norm_cdf(d2).expect("valid variate")
-//! }
-//!
-//! let call_price = black_scholes_call(100.0, 100.0, 0.05, 0.2, 1.0);
-//! assert!(call_price > 0.0);
+//! // Independent standard normal table values, to double-precision rounding.
+//! assert!((norm_cdf(0.35).unwrap() - 0.636830651175619).abs() < 1e-14);
+//! assert!((norm_cdf(0.15).unwrap() - 0.5596176923702425).abs() < 1e-14);
 //! ```
 //!
 //! # References
@@ -71,18 +62,24 @@
 //!     `1e-290`), achieving `<= 2 ULP` across the full `f64` domain.
 
 mod beta;
+mod logistic;
 mod normal;
 mod student_t;
 mod survival;
 
 pub use beta::beta_quantile;
+pub use logistic::{log_logistic, logistic, logistic_derivative, logistic_tails, softplus};
 pub use normal::{
     erf, erf_inv, erfc_inv, ln_gamma, log_norm_cdf, norm_cdf, norm_cdf_with_params, norm_pdf,
     norm_pdf_with_params, standard_normal_inv_cdf,
 };
 #[doc(hidden)]
 pub use normal::{norm_cdf_unchecked, norm_pdf_unchecked};
-pub use student_t::{student_t_cdf, student_t_inv_cdf};
+pub use student_t::{
+    student_t_cdf, student_t_inv_cdf, student_t_log_normalizer, student_t_log_pdf,
+    student_t_unit_variance_abs_moment, student_t_unit_variance_log_normalizer,
+    student_t_unit_variance_log_pdf,
+};
 pub use survival::{chi_squared_survival, f_survival};
 
 #[cfg(test)]

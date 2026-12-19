@@ -515,17 +515,15 @@ impl PdTermStructure {
 }
 
 fn marginal_pd_from_cumulative(pd1: f64, pd2: f64) -> Result<f64> {
-    let s1 = 1.0 - pd1;
-    let s2 = 1.0 - pd2;
-    if !(0.0..=1.0).contains(&s1) || !(0.0..=s1).contains(&s2) {
+    if !(0.0..=1.0).contains(&pd1) || !(pd1..=1.0).contains(&pd2) {
         return Err(Error::Validation(
             "PD source must return finite non-decreasing probabilities in [0, 1]".into(),
         ));
     }
-    if s1 <= 0.0 {
+    if pd1.to_bits() == 1.0_f64.to_bits() {
         return Ok(0.0);
     }
-    Ok(1.0 - s2 / s1)
+    Ok(((pd2 - pd1) / (1.0 - pd1)).clamp(0.0, 1.0))
 }
 
 /// Raw user-supplied PD term structure with linear interpolation.
@@ -824,7 +822,9 @@ mod tests {
         };
         assert!(exposure.validate().is_ok());
 
-        exposure.remaining_maturity_years = MAX_REMAINING_MATURITY_YEARS + 1.0;
+        exposure.remaining_maturity_years = 100.0;
+        assert!(exposure.validate().is_ok());
+        exposure.remaining_maturity_years = 101.0;
         assert!(exposure.validate().is_err());
         exposure.remaining_maturity_years = 2.0;
 
@@ -932,7 +932,7 @@ mod tests {
         // Marginal PD from 1 to 2: survival(1) = 0.98, survival(2) = 0.95
         // marginal = 1 - 0.95/0.98 = 0.030612...
         let mpd = curve.marginal_pd("BBB", 1.0, 2.0).unwrap();
-        let expected = 1.0 - 0.95 / 0.98;
+        let expected = 0.030612244897959183;
         assert!((mpd - expected).abs() < 1e-10);
     }
 
@@ -945,5 +945,12 @@ mod tests {
         );
         assert_eq!(curve.marginal_pd("DEFAULT", 1.0, 2.0).unwrap(), 0.0);
         assert_eq!(curve.marginal_pd("DEFAULT", 1.5, 2.0).unwrap(), 0.0);
+    }
+
+    #[test]
+    fn test_marginal_pd_preserves_tiny_increments_and_rejects_decreasing_tiny_pds() {
+        assert_eq!(marginal_pd_from_cumulative(1e-18, 2e-18).unwrap(), 1e-18);
+        assert_eq!(marginal_pd_from_cumulative(1.0 - 1e-15, 1.0).unwrap(), 1.0);
+        assert!(marginal_pd_from_cumulative(2e-18, 1e-18).is_err());
     }
 }

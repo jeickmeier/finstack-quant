@@ -762,8 +762,12 @@ fn point_in_time_evaluation_replays_identified_snapshots() {
             .evaluate_with_market(model, &MarketContext::new(), date!(2025 - 06 - 30), cutoff)
             .map(|result| {
                 (
-                    result.get("revenue", &quarter(1)).unwrap_or(f64::NAN),
-                    result.get("revenue", &quarter(2)).unwrap_or(f64::NAN),
+                    result.get("revenue", &quarter(1)),
+                    result.get("revenue", &quarter(2)),
+                    result
+                        .get_cell("revenue", &quarter(1))
+                        .expect("revenue cell")
+                        .reason,
                 )
             })
     };
@@ -772,28 +776,27 @@ fn point_in_time_evaluation_replays_identified_snapshots() {
     // Inclusive through the end of the publication day.
     assert_eq!(
         read(&original, through(date!(2025 - 04 - 25))).unwrap(),
-        (100.0, 125.0)
+        (Some(100.), Some(125.), None)
     );
     // Before publication the cell is unavailable, not an error and not zero.
-    let (before, assumption) = read(&original, through(date!(2025 - 04 - 24))).unwrap();
-    assert!(before.is_nan(), "an unpublished observation has no value");
-    assert_eq!(assumption, 125.0);
+    let hidden = Some(finstack_quant_statements::evaluator::UnavailableReason::HiddenByCutoff);
+    assert_eq!(
+        read(&original, through(date!(2025 - 04 - 24))).unwrap(),
+        (None, Some(125.), hidden)
+    );
 
     assert_eq!(
         read(&revised, through(date!(2025 - 05 - 15))).unwrap(),
-        (110.0, 125.0)
+        (Some(110.), Some(125.), None)
     );
-    assert!(
-        read(&revised, through(date!(2025 - 05 - 14)))
-            .unwrap()
-            .0
-            .is_nan(),
-        "the revision is not yet published"
+    assert_eq!(
+        read(&revised, through(date!(2025 - 05 - 14))).unwrap(),
+        (None, Some(125.), hidden)
     );
     // The April 25 replay uses the original snapshot.
     assert_eq!(
         read(&original, through(date!(2025 - 04 - 25))).unwrap().0,
-        100.0
+        Some(100.0)
     );
     assert_eq!(original.source_snapshot.as_deref(), Some("original"));
     assert_eq!(revised.source_snapshot.as_deref(), Some("revised"));
@@ -801,7 +804,7 @@ fn point_in_time_evaluation_replays_identified_snapshots() {
     // Full-snapshot mode reads the selected snapshot with no cutoff.
     assert_eq!(
         read(&revised, ObservationCutoff::FullSnapshot).unwrap(),
-        (110.0, 125.0)
+        (Some(110.), Some(125.), None)
     );
     assert_eq!(
         Evaluator::new()
@@ -1107,11 +1110,52 @@ fn the_capital_table_reports_exact_amounts() {
     else {
         panic!("value is a float column and amount a text column");
     };
-    assert_eq!(values.len(), amounts.len());
-    for (value, amount) in values.iter().zip(amounts) {
-        let exact: rust_decimal::Decimal = amount.parse().expect("decimal text");
-        assert_eq!(exact.to_string(), *amount);
-        assert!((value - f64::try_from(exact).expect("float view")).abs() < 1e-9);
+    let strings = |name: &str| match &column(name).data {
+        TableColumnData::String(data) => data,
+        _ => panic!("expected text column"),
+    };
+    // The two USD/EUR corporate bonds issue at par on January 1. Each
+    // accrues 90/180 of a 25 coupon at March 31, no principal due yet.
+    // The original face is opening principal. The issue exchange is cash only,
+    // with no additional face created by the funding leg.
+    let entries = [
+        ("interest_expense_cash", "0", 0.),
+        ("interest_income_cash", "0", 0.),
+        ("interest_expense_pik", "0", 0.),
+        ("principal_payment", "0", 0.),
+        ("fees", "0", 0.),
+        ("debt_balance", "1000", 1000.),
+        ("accrued_interest", "12.5", 12.5),
+        ("opening_balance", "1000", 1000.),
+        ("scheduled_principal", "0", 0.),
+        ("mandatory_prepayment", "0", 0.),
+        ("sweep_prepayment", "0", 0.),
+        ("voluntary_prepayment", "0", 0.),
+        ("interest_arrears", "0", 0.),
+        ("principal_pending", "0", 0.),
+        ("principal_arrears", "0", 0.),
+        ("principal_advance_reserve", "0", 0.),
+        ("scheduled_cash_interest_due", "0", 0.),
+        ("scheduled_principal_due", "0", 0.),
+        ("fee_rebates", "0", 0.),
+        ("repayment_refunds", "0", 0.),
+        ("funding_proceeds", "1000", 1000.),
+        ("funding_principal", "0", 0.),
+    ];
+    assert_eq!(table.row_count, 44);
+    assert_eq!(amounts.len(), 44);
+    assert_eq!(values.len(), 44);
+    for (instrument, currency) in [("euro", "EUR"), ("dollar", "USD")] {
+        for (component, expected_text, expected_amount) in entries {
+            let row = (0..44)
+                .find(|&i| {
+                    strings("instrument")[i] == instrument && strings("flow_type")[i] == component
+                })
+                .expect("required ledger row");
+            assert_eq!(strings("period")[row], "2025Q1");
+            assert_eq!(strings("currency")[row], currency);
+            assert_eq!(amounts[row], expected_text, "{instrument} {component}");
+            assert_eq!(values[row], expected_amount, "{instrument} {component}");
+        }
     }
-    assert!(amounts.iter().any(|amount| amount == "1000"));
 }

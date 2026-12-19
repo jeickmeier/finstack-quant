@@ -576,7 +576,7 @@ mod tests {
 
         // Long MTM: (21.5 − 20.0) × $1000 × contracts, undiscounted.
         let pv = future.npv_raw(&market, base_date).expect("pv");
-        let expected = 1.5 * 1000.0 * future.terms.contracts;
+        let expected = 1_500.0;
         assert!(
             (pv - expected).abs() < 1e-9,
             "variation-margin MTM must be exact: got {pv}, expected {expected}"

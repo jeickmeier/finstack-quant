@@ -424,9 +424,7 @@ fn test_breakeven_inflation_metric_consistency() {
 #[test]
 fn test_breakeven_inflation_metric_non_flat_nominal_curve() {
     use finstack_quant_core::currency::Currency;
-    use finstack_quant_core::dates::{
-        BusinessDayConvention, DayCount, DayCountContext, StubKind, Tenor,
-    };
+    use finstack_quant_core::dates::{BusinessDayConvention, DayCount, StubKind, Tenor};
     use finstack_quant_core::market_data::context::MarketContext;
     use finstack_quant_core::market_data::scalars::InflationLag;
     use finstack_quant_core::market_data::term_structures::{DiscountCurve, InflationCurve};
@@ -467,10 +465,7 @@ fn test_breakeven_inflation_metric_non_flat_nominal_curve() {
 
     // Non-flat nominal curve: DF knots chosen so the annually-compounded zero
     // is 1% at 1y, 2% at 5y and exactly 3% at the bond's maturity.
-    let t_mat = DayCount::Act365F
-        .year_fraction(as_of, maturity, DayCountContext::default())
-        .unwrap();
-    let nominal_annual = 0.03_f64;
+    let t_mat = 10.005_479_452_054_795; // 3652 ACT/365F days
     // Day count set explicitly: the builder would otherwise infer ACT/360 from
     // the "USD-OIS" id and t(maturity) would miss the knot placed at `t_mat`.
     let discount = DiscountCurve::builder("USD-OIS")
@@ -478,9 +473,9 @@ fn test_breakeven_inflation_metric_non_flat_nominal_curve() {
         .day_count(DayCount::Act365F)
         .knots([
             (0.0, 1.0),
-            (1.0, 1.01_f64.powi(-1)),
-            (5.0, 1.02_f64.powi(-5)),
-            (t_mat, (1.0 + nominal_annual).powf(-t_mat)),
+            (1.0, 0.990_099_009_900_990_1),
+            (5.0, 0.905_730_809_829_915_8),
+            (t_mat, 0.743_973_406_711_559_5),
         ])
         .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -520,9 +515,8 @@ fn test_breakeven_inflation_metric_non_flat_nominal_curve() {
         .unwrap();
     let breakeven = result.measures[MetricId::BreakevenInflation.as_str()];
 
-    // Hand computation: real_annual = (1 + 0.04/2)^2 - 1 = 4.04%.
-    let real_annual = 1.02_f64.powi(2) - 1.0;
-    let expected = (1.0 + nominal_annual) / (1.0 + real_annual) - 1.0;
+    // Annual Fisher breakeven for 3% nominal and 4.04% effective real.
+    let expected = -0.009_996_155_324_874_967;
 
     // 0.1 bp tolerance: the real-yield leg comes from an iterative solver, so
     // a few 1e-6 of convergence noise is expected; convention errors (wrong
@@ -534,7 +528,7 @@ fn test_breakeven_inflation_metric_non_flat_nominal_curve() {
 
     // Discriminator: reading the 1y zero instead of the maturity zero (or a
     // flat-curve shortcut) would move the result by ~2% — far outside tolerance.
-    let wrong_short_end = (1.0 + 0.01) / (1.0 + real_annual) - 1.0;
+    let wrong_short_end = -0.029_219_530_949_634_698;
     assert!(
         (breakeven - wrong_short_end).abs() > 1e-3,
         "test is not discriminating against short-end zero"

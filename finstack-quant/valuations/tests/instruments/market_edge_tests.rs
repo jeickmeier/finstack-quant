@@ -28,19 +28,16 @@ mod cds_market_edge {
     use time::macros::date;
 
     fn build_discount_curve(rate: f64, base_date: Date, id: &str) -> DiscountCurve {
-        DiscountCurve::builder(id)
-            .base_date(base_date)
-            .day_count(DayCount::Act360)
-            .knots([
-                (0.0, 1.0),
-                (1.0, (-rate).exp()),
-                (5.0, (-rate * 5.0).exp()),
-                (10.0, (-rate * 10.0).exp()),
-            ])
-            .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-            .build()
-            .unwrap()
+        DiscountCurve::from_zero_rates(
+            id,
+            base_date,
+            &[(0.0, rate), (1.0, rate), (5.0, rate), (10.0, rate)],
+            finstack_quant_core::math::Compounding::Continuous,
+            DayCount::Act360,
+            finstack_quant_core::math::interp::InterpStyle::MonotoneConvex,
+            finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+        )
+        .unwrap()
     }
 
     fn build_hazard_curve(
@@ -296,25 +293,26 @@ mod bond_market_edge {
     use finstack_quant_core::money::Money;
     use finstack_quant_valuations::instruments::Instrument;
     use finstack_quant_valuations::instruments::fixed_income::bond::{Bond, CashflowSpec};
-    use finstack_quant_valuations::metrics::{MetricContext, MetricId};
-    use std::sync::Arc;
+    use finstack_quant_valuations::metrics::MetricId;
     use time::macros::date;
 
     fn build_discount_curve(rate: f64, base_date: Date, id: &str) -> DiscountCurve {
-        DiscountCurve::builder(id)
-            .base_date(base_date)
-            .day_count(DayCount::Act365F)
-            .knots([
-                (0.0, 1.0),
-                (1.0, (-rate).exp()),
-                (5.0, (-rate * 5.0).exp()),
-                (10.0, (-rate * 10.0).exp()),
-                (30.0, (-rate * 30.0).exp()),
-            ])
-            .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-            .build()
-            .unwrap()
+        DiscountCurve::from_zero_rates(
+            id,
+            base_date,
+            &[
+                (0.0, rate),
+                (1.0, rate),
+                (5.0, rate),
+                (10.0, rate),
+                (30.0, rate),
+            ],
+            finstack_quant_core::math::Compounding::Continuous,
+            DayCount::Act365F,
+            finstack_quant_core::math::interp::InterpStyle::MonotoneConvex,
+            finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+        )
+        .unwrap()
     }
 
     /// Test accrued interest is calculated from settlement date, not as-of.
@@ -369,40 +367,22 @@ mod bond_market_edge {
             .build()
             .unwrap();
 
-        let sched_t0 = bond_t0
-            .cashflow_schedule(&MarketContext::new(), as_of)
-            .unwrap();
-        let sched_t2 = bond_t2
-            .cashflow_schedule(&MarketContext::new(), as_of)
-            .unwrap();
-
-        // Calculate accrued for each
-        let accrued_t0 = accrued_interest_amount(
-            &sched_t0,
-            as_of, // T+0: settlement = as_of
-            &bond_t0.accrual_config(),
-        )
-        .unwrap()
-        .amount();
-
-        // For T+2, settlement is 2 business days later (approximately as_of + 2)
-        let settle_t2 = as_of.saturating_add(time::Duration::days(2));
-        let accrued_t2 = accrued_interest_amount(&sched_t2, settle_t2, &bond_t2.accrual_config())
-            .unwrap()
-            .amount();
-
-        // T+2 settlement means 2 more days of accrual
-        // 6% annual / 2 = 3% semi-annual, 3% / 180 days ≈ 0.0167% per day
-        // 2 days ≈ 0.033% ≈ $0.33 on $1000
-        let expected_diff = 1000.0 * 0.06 / 365.0 * 2.0; // Approximate
-        let actual_diff = accrued_t2 - accrued_t0;
-
-        assert!(
-            (actual_diff - expected_diff).abs() < 0.10, // Allow small tolerance for day count
-            "T+2 should have ~{:.2} more accrued than T+0, got {:.2}",
-            expected_diff,
-            actual_diff
-        );
+        // March 1 is a Saturday. Following adjustment gives Monday March 3
+        // for T+0 and Tuesday March 4 for T+2. USD 60 per 30/360 year
+        // accrues for 62 and 63 convention days, respectively.
+        let market = MarketContext::new()
+            .insert(build_discount_curve(0.04, as_of, "USD-OIS"))
+            .expect("discount curve");
+        for (bond, expected) in [(bond_t0, 10.333_333_333_333_334), (bond_t2, 10.5)] {
+            let result = bond
+                .price_with_metrics(&market, as_of, &[MetricId::Accrued], Default::default())
+                .unwrap();
+            let accrued = result.measures[&MetricId::Accrued];
+            assert!(
+                (accrued - expected).abs() < 1e-12,
+                "{accrued} vs {expected}"
+            );
+        }
     }
 
     /// Test coupon entitlement before, on, and after the record date.
@@ -437,8 +417,8 @@ mod bond_market_edge {
             .unwrap();
         let config = bond.accrual_config();
 
-        let record_date = coupon_date - time::Duration::days(7);
-        let before_record = record_date - time::Duration::days(1);
+        let record_date = date!(2025 - 06 - 24);
+        let before_record = date!(2025 - 06 - 23);
         let accrued_before = accrued_interest_amount(&schedule, before_record, &config)
             .unwrap()
             .amount();
@@ -447,26 +427,24 @@ mod bond_market_edge {
             .unwrap()
             .amount();
 
-        let after_record = record_date + time::Duration::days(1);
+        let after_record = date!(2025 - 06 - 25);
         let accrued_after = accrued_interest_amount(&schedule, after_record, &config)
             .unwrap()
             .amount();
 
         // 5 days before coupon = within ex-coupon window
-        let within_ex = coupon_date - time::Duration::days(5);
+        let within_ex = date!(2025 - 06 - 26);
         let accrued_within = accrued_interest_amount(&schedule, within_ex, &config)
             .unwrap()
             .amount();
 
         // The US corporate bond pays $30 semiannually on 30/360. From Jan 1,
         // June 23/24/25/26 have 172/173/174/175 convention days of accrual.
-        let coupon = 1000.0 * 0.06 / 2.0;
-        let annual_interest = 1000.0 * 0.06;
         for (actual, expected) in [
-            (accrued_before, annual_interest * 172.0 / 360.0),
-            (accrued_record, annual_interest * 173.0 / 360.0 - coupon),
-            (accrued_after, annual_interest * 174.0 / 360.0 - coupon),
-            (accrued_within, annual_interest * 175.0 / 360.0 - coupon),
+            (accrued_before, 28.666_666_666_666_668),
+            (accrued_record, -1.166_666_666_666_666_7),
+            (accrued_after, -1.0),
+            (accrued_within, -0.833_333_333_333_333_4),
         ] {
             assert!(
                 (actual - expected).abs() < 1e-12,
@@ -478,7 +456,7 @@ mod bond_market_edge {
             "Accrued is positive before the record date and enters negative rebate on the record date"
         );
 
-        // The coupon is forfeited starting strictly after the record date.
+        // The rebate continues after the record date.
         assert!(
             accrued_after < 0.0,
             "Accrued immediately after the record date should be negative: {}",
@@ -534,7 +512,7 @@ mod bond_market_edge {
         // 2 months out of 4-month stub = 50% of stub coupon
         // Stub coupon = 3% * (4/6) = 2%
         // 50% of stub = 1%
-        let expected = 1000.0 * 0.01; // $10
+        let expected = 10.0;
 
         assert!(
             (accrued - expected).abs() < 0.50, // Allow for day-count variations
@@ -654,43 +632,31 @@ mod bond_market_edge {
             .insert(disc)
             .expect("insert market curve");
 
-        // Get dirty price (full PV)
-        let dirty = bond.value(&market, as_of).unwrap().amount();
-
-        // Get accrued via metrics
-        let registry = finstack_quant_valuations::pricer::STANDARD.metrics();
-        let pv = bond.value(&market, as_of).unwrap();
-        let mut context = MetricContext::new(
-            Arc::new(bond),
-            Arc::new(market),
-            as_of,
-            pv,
-            MetricContext::default_config(),
-        );
-
-        let results = registry
-            .compute(&[MetricId::Accrued], &mut context)
+        let result = bond
+            .price_with_metrics(
+                &market,
+                as_of,
+                &[
+                    MetricId::DirtyPrice,
+                    MetricId::CleanPrice,
+                    MetricId::Accrued,
+                ],
+                Default::default(),
+            )
             .unwrap();
-        let accrued = results.get(&MetricId::Accrued).copied().unwrap_or(0.0);
-
-        // Clean = Dirty - Accrued
-        let clean = dirty - accrued;
-
-        // Verify relationship
-        assert!(
-            accrued > 0.0,
-            "Accrued should be positive mid-period: {}",
-            accrued
-        );
-        assert!(
-            clean < dirty,
-            "Clean ({}) should be less than dirty ({})",
-            clean,
-            dirty
-        );
-        assert!(
-            (dirty - clean - accrued).abs() < 1e-6,
-            "Dirty = Clean + Accrued should hold exactly"
-        );
+        // QuantLib 1.43 US settlement calendar, modified following, ten
+        // semiannual USD 30 coupons plus principal, 5% continuous ACT/365F.
+        // Quote date Apr 2, 91 convention days accrued under 30/360.
+        for (id, expected) in [
+            (MetricId::DirtyPrice, 1_053.751_707_270_023_9),
+            (MetricId::CleanPrice, 1_038.585_040_603_357_1),
+            (MetricId::Accrued, 15.166_666_666_666_666),
+        ] {
+            let actual = result.measures[&id];
+            assert!(
+                (actual - expected).abs() < 1e-6,
+                "{id}: {actual} vs {expected}"
+            );
+        }
     }
 }

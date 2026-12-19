@@ -19,8 +19,7 @@ use pyo3::types::PyDict;
     module = "finstack_quant.statements",
     frozen,
     eq,
-    hash,
-    skip_from_py_object
+    hash
 )]
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub struct PyNodeType {
@@ -46,8 +45,7 @@ crate::bindings::macros::label_enum!(
     module = "finstack_quant.statements",
     eq,
     hash,
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub struct PyNodeId {
@@ -88,13 +86,7 @@ impl PyNodeId {
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._types.model", "NodeSpec")]
-#[pyclass(
-    name = "NodeSpec",
-    module = "finstack_quant.statements",
-    eq,
-    skip_from_py_object,
-    frozen
-)]
+#[pyclass(name = "NodeSpec", module = "finstack_quant.statements", eq, frozen)]
 #[derive(Clone, PartialEq)]
 pub struct PyNodeSpec {
     pub(crate) inner: NodeSpec,
@@ -194,7 +186,6 @@ serde_repr!(PyNodeSpec, "NodeSpec");
 #[pyclass(
     name = "FinancialModelSpec",
     module = "finstack_quant.statements",
-    skip_from_py_object,
     frozen
 )]
 #[derive(Clone)]

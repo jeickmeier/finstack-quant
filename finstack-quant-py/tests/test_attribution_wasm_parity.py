@@ -14,6 +14,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from finstack_quant.attribution import ReturnContributionResult, attribute_return_contribution
 
 GOLDEN: dict[str, Any] = json.loads((Path(__file__).parent / "data" / "attribution_wasm_parity.json").read_text())
@@ -21,7 +23,15 @@ GOLDEN: dict[str, Any] = json.loads((Path(__file__).parent / "data" / "attributi
 
 def test_return_contribution_matches_the_shared_golden() -> None:
     result = attribute_return_contribution(GOLDEN["spec"])
-    assert json.loads(result.to_json()) == GOLDEN["result"]
+    # A gains 2, B loses 3 on a total starting value of 400. Check this
+    # independently of the exact host wire snapshot (allow binary roundoff).
+    assert result.portfolio_return == pytest.approx(-0.0025, abs=1e-16)
+    actual = json.loads(result.to_json())
+    assert actual["instrument_contribution"] == [
+        {"id": "A", "weight": 0.25, "return": 0.02, "contribution": 0.005},
+        {"id": "B", "weight": 0.75, "return": -0.01, "contribution": -0.0075},
+    ]
+    assert actual == GOLDEN["result"]
     assert ReturnContributionResult.from_json(result.to_json()).to_json() == result.to_json()
 
 

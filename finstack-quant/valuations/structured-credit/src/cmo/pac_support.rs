@@ -218,14 +218,16 @@ fn psa_to_smm(speed_multiplier: f64, month: u32) -> finstack_quant_core::Result<
 #[cfg(test)]
 mod tests {
     use super::*;
-    use finstack_quant_core::dates::{Date, DateExt};
+    use finstack_quant_core::dates::Date;
+    use finstack_quant_valuations_fixed_income::mbs_passthrough::pricer::generate_cashflows;
+
     fn dates(count: u32) -> Vec<Date> {
-        (0..count)
-            .map(|month| {
-                time::macros::date!(2024 - 02 - 25)
-                    .add_months(month as i32)
-                    .expect("date")
-            })
+        let cmo = crate::cmo::AgencyCmo::example().expect("agency deal");
+        let pool = crate::cmo::pricer::resolve_collateral(&cmo, cmo.issue_date).expect("pool");
+        generate_cashflows(&pool, cmo.issue_date, Some(count))
+            .expect("contractual payment dates")
+            .into_iter()
+            .map(|flow| flow.payment_date)
             .collect()
     }
 
@@ -242,10 +244,15 @@ mod tests {
         )
         .expect("PAC contract");
 
-        assert!(!schedule.payments.is_empty());
-        assert!(schedule.get_total() > 0.0);
-        // Carved PAC schedule cannot exceed the PAC balance.
-        assert!(schedule.get_total() <= 60_000.0 + 1e-6);
+        // The 100–300 PSA lower envelope carries USD 66,454.54 before
+        // the contractual principal cap. February 25 falls on a Sunday.
+        assert_eq!(schedule.payments.len(), 360);
+        assert_eq!(
+            schedule.payments[0].date,
+            time::macros::date!(2024 - 02 - 26)
+        );
+        assert!((schedule.payments[0].principal - 148.345_306_124_47).abs() < 1e-9);
+        assert!((schedule.get_total() - 60_000.0).abs() < 1e-6);
     }
 
     #[test]
@@ -256,9 +263,6 @@ mod tests {
         let wam_months = 360;
         let wac = 0.05;
         let collar = PacCollar::standard();
-        let lower_speed_multiplier = collar.lower_speed_multiplier;
-        let upper_speed_multiplier = collar.upper_speed_multiplier;
-
         let schedule = PacSchedule::generate(
             collateral_balance,
             pac_balance,
@@ -269,58 +273,10 @@ mod tests {
         )
         .expect("PAC contract");
 
-        // The carved schedule's early-period principal must equal the
-        // collateral-derived minimum-principal stream (before the PAC
-        // balance cap binds), NOT a PAC-balance-derived stream.
-        let lo = project_principal_stream(
-            collateral_balance,
-            wam_months,
-            wac,
-            0,
-            lower_speed_multiplier,
-        )
-        .expect("lower PSA principal stream");
-        let hi = project_principal_stream(
-            collateral_balance,
-            wam_months,
-            wac,
-            0,
-            upper_speed_multiplier,
-        )
-        .expect("upper PSA principal stream");
-        let collateral_min: Vec<f64> = lo.iter().zip(hi.iter()).map(|(l, h)| l.min(*h)).collect();
-
-        // The (incorrect) PAC-balance-derived stream, for contrast.
-        let pac_lo =
-            project_principal_stream(pac_balance, wam_months, wac, 0, lower_speed_multiplier)
-                .expect("lower PAC stream");
-        let pac_hi =
-            project_principal_stream(pac_balance, wam_months, wac, 0, upper_speed_multiplier)
-                .expect("upper PAC stream");
-        let pac_balance_min: Vec<f64> = pac_lo
-            .iter()
-            .zip(pac_hi.iter())
-            .map(|(l, h)| l.min(*h))
-            .collect();
-
-        // Month 1: cap (40k) far exceeds first-period principal, so the carve
-        // is a no-op. Schedule must equal the collateral-derived value and be
-        // strictly larger than the PAC-balance-derived value.
-        assert!(
-            (schedule.payments[0].principal - collateral_min[0]).abs() < 1e-9,
-            "period 0: expected collateral-derived {}, got {}",
-            collateral_min[0],
-            schedule.payments[0].principal
-        );
-        assert!(
-            schedule.payments[0].principal > pac_balance_min[0] * 1.5,
-            "collateral-derived principal ({}) should dwarf PAC-balance-derived ({})",
-            schedule.payments[0].principal,
-            pac_balance_min[0]
-        );
-
-        // Carved cumulative principal never exceeds the PAC balance.
-        assert!(schedule.get_total() <= pac_balance + 1e-6);
+        // Independent closed-form mortgage balances on USD 100k at 5%,
+        // taking the lower principal of 100 and 300 PSA in month one.
+        assert!((schedule.payments[0].principal - 136.816_876_133_47).abs() < 1e-9);
+        assert!((schedule.get_total() - 40_000.0).abs() < 1e-6);
     }
 
     #[test]
@@ -351,13 +307,9 @@ mod tests {
         )
         .expect("PAC contract");
 
-        assert!(
-            seasoned.payments[0].principal > fresh.payments[0].principal,
-            "seasoned month-1 principal ({}) must exceed fresh ({}) — the PSA \
-             ramp must anchor at the pool's current age",
-            seasoned.payments[0].principal,
-            fresh.payments[0].principal
-        );
+        // Independent 330-month annuity with 0.2% or 6% annual CPR.
+        assert!((fresh.payments[0].principal - 158.199_025_854_64).abs() < 1e-9);
+        assert!((seasoned.payments[0].principal - 655.114_011_305_92).abs() < 1e-9);
 
         // At age ≥ 30 the ramp is flat, so adding more age changes nothing.
         let very_seasoned = PacSchedule::generate(
@@ -369,39 +321,40 @@ mod tests {
             PacCollar::standard(),
         )
         .expect("PAC contract");
-        assert!(
-            (very_seasoned.payments[0].principal - seasoned.payments[0].principal).abs() < 1e-9,
-            "post-ramp ages must produce identical schedules"
-        );
+        assert!((very_seasoned.payments[0].principal - 655.114_011_305_92).abs() < 1e-9);
     }
 
     #[test]
     fn test_psa_to_smm() {
-        // 100% PSA at month 30 should give ~0.5% SMM
-        let smm = psa_to_smm(1.0, 30).expect("valid PSA");
-        assert!(smm > 0.004 && smm < 0.006);
-
-        // 200% PSA should be about double
-        let smm_200 = psa_to_smm(2.0, 30).expect("valid PSA");
-        assert!(smm_200 > smm * 1.5);
+        // Monthly mortality at the end of the PSA ramp from 6% and
+        // 12% annual mortality. Allow only floating-point conversion noise.
+        assert!((psa_to_smm(1.0, 30).expect("100 PSA") - 0.005_143_012_831_823).abs() < 1e-12);
+        assert!((psa_to_smm(2.0, 30).expect("200 PSA") - 0.010_596_241_035_319).abs() < 1e-12);
     }
 
     #[test]
-    fn test_psa_to_smm_matches_canonical_helper() {
-        // PAC/Support SMM conversion must match the registry-backed canonical
-        // helper across a PSA grid, including high-speed capping behavior.
-        for &psa in &[0.0, 0.5, 1.0, 2.0, 3.0, 18.0] {
-            for &month in &[1u32, 15, 30, 60, 360] {
-                let canonical =
-                    annual_to_monthly(psa_cpr(psa, month).expect("valid PSA")).expect("valid CPR");
-                let got = psa_to_smm(psa, month).expect("valid PSA");
+    fn test_psa_to_smm_ramp_and_cap() {
+        // Independent twelfth roots of annual survival at ages 1, 15,
+        // and 30+ months. The final row reaches the 100% CPR cap.
+        for (speed, first, mid, terminal) in [
+            (0.0, 0.0, 0.0, 0.0),
+            (0.5, 0.000083371552198, 0.001258677018264, 0.002535048613837),
+            (1.0, 0.000166819639946, 0.002535048613837, 0.005143012831823),
+            (2.0, 0.000333946010742, 0.005143012831823, 0.010596241035319),
+            (3.0, 0.000501380294002, 0.007828420342483, 0.016401583188388),
+            (18.0, 0.003050669254042, 0.062661434212338, 1.0),
+        ] {
+            for (month, expected) in [
+                (1, first),
+                (15, mid),
+                (30, terminal),
+                (60, terminal),
+                (360, terminal),
+            ] {
+                let smm = psa_to_smm(speed, month).expect("valid PSA");
                 assert!(
-                    (got - canonical).abs() < 1e-12,
-                    "PSA→SMM drift at psa={psa}, month={month}: got {got}, canonical {canonical}"
-                );
-                assert!(
-                    got.is_finite(),
-                    "SMM not finite at psa={psa}, month={month}"
+                    (smm - expected).abs() < 1e-12,
+                    "speed {speed}, month {month}: {smm}"
                 );
             }
         }

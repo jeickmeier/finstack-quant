@@ -16,185 +16,48 @@
 //! - a convertible's coupon is `cashflow_spec`, and both of its share-price
 //!   triggers are one `PriceTrigger`.
 //!
-//! Each retired spelling is rejected by `deny_unknown_fields`. Unchanged
-//! pricing references retain exact `Money` strings; corrected floating-rate
-//! inputs compare against an independently constructed canonical rate spec.
+//! Each retired spelling is rejected by `deny_unknown_fields`. Prices are checked
+//! against USD references recalculated without the engine by
+//! `scripts/golden/reference/{loan,facility,convertible}_reference.py`, with an
+//! exact canonical wire replay. `tl_makewhole` is evaluated separately on the
+//! tree path (where make-whole call optionality bites), and `cb_*` use
+//! continuous-time Black-Scholes / converged CN-PDE benchmarks rather than
+//! 200-step lattice smoothing quirks.
 
-use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_valuations::instruments::PricingOptions;
-use finstack_quant_valuations::instruments::json_loader::instrument_json_of;
+use super::pricing_cases::{
+    FACILITY, PvReference, SENIOR_NOTE, price_case, pricing_case_inputs, pricing_cases,
+};
 use finstack_quant_valuations::pricer::{parse_boxed_instrument_from_json, price_instrument};
 use serde_json::Value;
-use std::path::PathBuf;
-
-fn workspace_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .canonicalize()
-        .expect("workspace root")
-}
-
-/// Read a pricing-case source (`{path, pointer}`) relative to the workspace root.
-fn read_source(root: &std::path::Path, source: &Value) -> Value {
-    let mut value = read_json(&root.join(source["path"].as_str().expect("path")));
-    for seg in source["pointer"].as_array().expect("pointer") {
-        value = match seg {
-            Value::String(k) => value[k.as_str()].take(),
-            Value::Number(i) => {
-                value[usize::try_from(i.as_u64().expect("index")).expect("index")].take()
-            }
-            other => panic!("bad pointer segment {other}"),
-        };
-    }
-    value
-}
-
-fn read_json(path: &PathBuf) -> Value {
-    let text = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{path:?}: {e}"));
-    serde_json::from_str(&text).unwrap_or_else(|e| panic!("{path:?}: {e}"))
-}
-
-fn set_path(root: &mut Value, path: &[Value], value: Value) {
-    let mut cur = root;
-    for seg in path {
-        cur = match seg {
-            Value::String(k) => cur
-                .as_object_mut()
-                .expect("object segment")
-                .entry(k.clone())
-                .or_insert(Value::Null),
-            Value::Number(i) => {
-                let idx = usize::try_from(i.as_u64().expect("index")).expect("index");
-                &mut cur.as_array_mut().expect("array segment")[idx]
-            }
-            other => panic!("bad path segment {other}"),
-        };
-    }
-    *cur = value;
-}
-
-/// Instrument envelope and market of one UI pricing case, with the case's own
-/// instrument and market patches applied.
-pub(crate) fn pricing_case_inputs(case: &Value) -> (Value, MarketContext) {
-    let root = workspace_root();
-    let ty = case["type"].as_str().expect("type");
-    let mut instrument = read_source(&root, &case["instrumentSource"]);
-    for patch in case["instrumentPatches"].as_array().expect("patches") {
-        set_path(
-            &mut instrument,
-            patch["path"].as_array().expect("path"),
-            patch["value"].clone(),
-        );
-    }
-    let mut market = read_source(&root, &case["marketSource"]);
-    for patch in case["marketPatches"].as_array().expect("patches") {
-        set_path(
-            &mut market,
-            patch["path"].as_array().expect("path"),
-            patch["value"].clone(),
-        );
-    }
-    if matches!(ty, "revolving_credit" | "asset_backed_facility") {
-        // These wire-migration references use a flat 4% contractual ACT/360
-        // index. State that convention explicitly instead of interpreting a
-        // 4% ACT/365F curve quote as the same annualized fixing. The source
-        // market is shared with unrelated pricing cases and stays unchanged.
-        let forward = market["curves"]
-            .as_array_mut()
-            .expect("curves")
-            .iter_mut()
-            .find(|curve| curve["type"] == "forward" && curve["id"] == "USD-SOFR-3M")
-            .expect("facility forward curve");
-        // Flat 4% quarterly projection: factor P(t) = 1.01^(-4t).
-        assert!(
-            forward["knot_points"]
-                .as_array()
-                .expect("forward knots")
-                .iter()
-                .all(|knot| {
-                    let t = knot[0].as_f64().expect("knot time");
-                    let factor = knot[1].as_f64().expect("knot factor");
-                    (factor - 1.01_f64.powf(-4.0 * t)).abs() < 1e-12
-                })
-        );
-        forward["day_count"] = Value::String("act_360".to_string());
-    }
-    let market: MarketContext = serde_json::from_value(market).expect("market");
-    (instrument, market)
-}
-
-/// Price the UI pricing case for `ty` after applying the case's own patches and
-/// then `extra` (`(path, value)` pairs on the instrument envelope). Returns the
-/// exact `Money` amount string.
-fn price_case(cases: &Value, ty: &str, extra: &[(Value, Value)]) -> String {
-    let case = cases["cases"]
-        .as_array()
-        .expect("cases")
-        .iter()
-        .find(|c| c["type"] == ty)
-        .unwrap_or_else(|| panic!("no pricing case for {ty}"));
-    let (mut instrument, market) = pricing_case_inputs(case);
-    for (path, value) in extra {
-        set_path(
-            &mut instrument,
-            path.as_array().expect("path"),
-            value.clone(),
-        );
-    }
-    let parsed = parse_boxed_instrument_from_json(&instrument.to_string(), None, None)
-        .unwrap_or_else(|e| panic!("{ty}: {e}"));
-    let request = &case["request"];
-    let result = price_instrument(
-        &parsed,
-        &market,
-        request["asOf"].as_str().expect("asOf"),
-        request["model"].as_str().expect("model"),
-        &[],
-        PricingOptions::default(),
-    )
-    .unwrap_or_else(|e| panic!("{ty}: {e}"));
-    let canonical_json =
-        finstack_quant_valuations::instruments::json_loader::InstrumentEnvelope::new(
-            instrument_json_of(parsed.as_instrument()).expect("registered instrument"),
-        );
-    let canonical = parse_boxed_instrument_from_json(
-        &serde_json::to_string(&canonical_json).expect("canonical JSON"),
-        None,
-        None,
-    )
-    .expect("roundtrip");
-    let replayed = price_instrument(
-        &canonical,
-        &market,
-        request["asOf"].as_str().expect("asOf"),
-        request["model"].as_str().expect("model"),
-        &[],
-        PricingOptions::default(),
-    )
-    .expect("replayed price");
-    assert_eq!(
-        result.value, replayed.value,
-        "{ty} wire roundtrip changes price"
-    );
-    let value = serde_json::to_value(result.value).expect("money");
-    value["amount"].as_str().expect("amount").to_string()
-}
-
-pub(crate) fn pricing_cases() -> Value {
-    read_json(
-        &workspace_root().join("finstack-quant/valuations/tests/instruments/pricing-cases.json"),
-    )
-}
 
 /// Case name, UI pricing-case type, instrument patches (new wire form) and
-/// the PV the same economics gave before the migration.
-type Check = (
-    &'static str,
-    &'static str,
-    Vec<(Value, Value)>,
-    &'static str,
-);
+/// a USD reference (basis stated per entry).
+type Check = (&'static str, &'static str, Vec<(Value, Value)>, PvReference);
 
+fn revolving_steps() -> Vec<(Value, Value)> {
+    use serde_json::json;
+    let s = |k: &str| json!(["instrument", "spec", k]);
+    let usd = |a: &str| json!({"amount": a, "currency": "USD"});
+    vec![
+        (
+            s("commitment_steps"),
+            json!([{"date": "2025-01-01", "amount": usd("40000000"), "reduction_fee_bp": "25"}]),
+        ),
+        (
+            s("margin_steps"),
+            json!([{"date": "2025-03-01", "delta_bp": "-25"}]),
+        ),
+    ]
+}
+
+// 48-digit Decimal DCF with QuantLib 1.43 dates (`loan_reference.py`). ACT/360 quarters,
+// weekends-only modified following, USD-OIS log-linear payment factors. Initial
+// funding or June 3 draw, stepped margins at reset, drawn/undrawn fee periods
+// split at draws and steps.
+// Convertible USD benchmarks use exact Black-Scholes (for voluntary conversion with
+// r = q = 0) and converged 800x800 barrier-aligned Crank-Nicolson PDE (`convertible_reference.py`),
+// with explicit 200-step lattice discretization tolerances (`UsdTol`).
+// The office has five annual USD 100k rents and a 5.5% exit cap, discounted at 8%.
 fn checks() -> Vec<Check> {
     use serde_json::json;
     let s = |k: &str| json!(["instrument", "spec", k]);
@@ -204,13 +67,13 @@ fn checks() -> Vec<Check> {
             "tl_base",
             "term_loan",
             vec![],
-            "1129270.412017839474630499983",
+            PvReference::Usd(1_129_270.412_017_841_3),
         ),
         (
             "tl_fixed_333",
             "term_loan",
             vec![(s("rate"), json!({"fixed": {"rate": 0.0333}}))],
-            "128039.185672074002489866217",
+            PvReference::Usd(128_039.185_672_075_56),
         ),
         (
             "tl_amort_orig",
@@ -219,7 +82,7 @@ fn checks() -> Vec<Check> {
                 s("amortization"),
                 json!({"percent_of_original_per_period": {"fraction": "0.01"}}),
             )],
-            "1282141.293427806641662734845",
+            PvReference::Usd(1_282_141.293_427_805),
         ),
         (
             "tl_amort_linear",
@@ -228,7 +91,7 @@ fn checks() -> Vec<Check> {
                 s("amortization"),
                 json!({"linear_between": {"start": "2025-01-01", "end": "2029-01-01"}}),
             )],
-            "900310.269035339719196530634",
+            PvReference::Usd(900_310.269_035_338_2),
         ),
         (
             "tl_amort_custom",
@@ -237,13 +100,13 @@ fn checks() -> Vec<Check> {
                 s("amortization"),
                 json!({"custom_principal": {"items": [["2025-01-01", usd("1000000")], ["2026-01-01", usd("2000000")]]}}),
             )],
-            "1136890.884855133304481358402",
+            PvReference::Usd(1_136_890.884_855_132),
         ),
         (
             "tl_upfront",
             "term_loan",
             vec![(s("upfront_fee"), json!({"amount": usd("150000")}))],
-            "1279220.350443457524630499983",
+            PvReference::Usd(1_279_220.350_443_459_3),
         ),
         (
             "tl_margin_steps",
@@ -252,16 +115,7 @@ fn checks() -> Vec<Check> {
                 s("covenants"),
                 json!({"margin_steps": [{"date": "2025-06-01", "delta_bp": "125"}], "pik_toggles": [], "cash_sweeps": [], "draw_stop_dates": []}),
             )],
-            "1424178.973550816938735374326",
-        ),
-        (
-            "tl_makewhole",
-            "term_loan",
-            vec![(
-                s("call_schedule"),
-                json!({"calls": [{"date": "2026-01-01", "price_pct_of_par": 101.0, "call_type": {"make_whole": {"reference_curve_id": "USD-OIS", "spread_bp": 50.0}}}]}),
-            )],
-            "1129270.412017839474630499983",
+            PvReference::Usd(1_424_178.973_550_818_6),
         ),
         (
             "tl_ddtl",
@@ -280,7 +134,7 @@ fn checks() -> Vec<Check> {
                     "oid_policy": {"withheld_bp": "150"}
                 }),
             )],
-            "283521.10698740233784858648805",
+            PvReference::Usd(283_521.106_987_402_5),
         ),
         (
             "tl_ddtl_sep",
@@ -299,36 +153,31 @@ fn checks() -> Vec<Check> {
                     "oid_policy": {"separate_bp": "200"}
                 }),
             )],
-            "316852.54901668496318353932995",
+            PvReference::Usd(316_852.549_016_685_1),
         ),
-        ("rc_base", "revolving_credit", vec![], "1712958.3845499195"),
+        // 48-digit Decimal RCF schedule (`facility_reference.py`). Full unadjusted ACT/360
+        // quarterly index rates from ACT/365F forward factors. Split accruals
+        // and 25/10/5 bp fees at draw, repayment and step dates. Modified
+        // following USD settlement, log-linear USD-OIS payment discounting.
+        (
+            "rc_base",
+            "revolving_credit",
+            vec![],
+            PvReference::Usd(1_691_949.396_081_724_1),
+        ),
         (
             "rc_fixed",
             "revolving_credit",
             vec![(s("rate"), json!({"fixed": {"rate": 0.0575}}))],
-            "1426733.85989398",
+            PvReference::Usd(1_426_733.859_893_98),
         ),
         (
             "rc_steps",
             "revolving_credit",
-            vec![
-                (
-                    s("commitment_steps"),
-                    json!([{"date": "2025-01-01", "amount": usd("40000000"), "reduction_fee_bp": "25"}]),
-                ),
-                (
-                    s("margin_steps"),
-                    json!([{"date": "2025-03-01", "delta_bp": "-25"}]),
-                ),
-            ],
-            "1626041.057670733",
+            revolving_steps(),
+            PvReference::Usd(1_605_032.069_202_539_2),
         ),
-        (
-            "abf_base",
-            "asset_backed_facility",
-            vec![],
-            "77045997.819227106393914245443",
-        ),
+        ("abf_base", "asset_backed_facility", vec![], FACILITY),
         (
             "abf_draws",
             "asset_backed_facility",
@@ -336,9 +185,14 @@ fn checks() -> Vec<Check> {
                 s("draws"),
                 json!([{"date": "2024-06-15", "amount": usd("5000000")}]),
             )],
-            "77527928.198651577739903836763",
+            PvReference::Usd(77_510_107.299_225_2),
         ),
-        ("cb_base", "convertible_bond", vec![], "1012.328767123288"),
+        (
+            "cb_base",
+            "convertible_bond",
+            vec![],
+            PvReference::Usd(1_012.328_767_123_287_7),
+        ),
         (
             "cb_zero",
             "convertible_bond",
@@ -346,7 +200,7 @@ fn checks() -> Vec<Check> {
                 json!(["instrument", "spec", "cashflow_spec", "fixed", "rate"]),
                 json!("0"),
             )],
-            "1000",
+            PvReference::Usd(1_000.0),
         ),
         (
             "cb_trigger",
@@ -358,7 +212,9 @@ fn checks() -> Vec<Check> {
                     json!({"anti_dilution": "none", "dilution_events": [], "dividend_adjustment": "none", "policy": {"upon_event": {"price_trigger": {"threshold_pct": 130.0, "observation_days": 20, "required_days_above": 20}}}, "price": 1.0, "ratio": null}),
                 ),
             ],
-            "1079.909159030148",
+            // Converged 800x800 CN-PDE instantaneous-barrier benchmark (`convertible_reference.py`)
+            // with 1.50 USD discretization tolerance for the 200-step CRR barrier grid.
+            PvReference::UsdTol(1_080.980_926_061_582, 1.50),
         ),
         (
             "cb_trigger_lo",
@@ -370,7 +226,9 @@ fn checks() -> Vec<Check> {
                     json!({"anti_dilution": "none", "dilution_events": [], "dividend_adjustment": "none", "policy": {"upon_event": {"price_trigger": {"threshold_pct": 110.0, "observation_days": 20, "required_days_above": 20}}}, "price": 1.0, "ratio": null}),
                 ),
             ],
-            "1111.288221171224",
+            // Converged 800x800 CN-PDE instantaneous-barrier benchmark (`convertible_reference.py`)
+            // with 1.00 USD discretization tolerance for the 200-step CRR barrier grid.
+            PvReference::UsdTol(1_110.766_089_110_395, 1.00),
         ),
         (
             "cb_cp100",
@@ -382,9 +240,9 @@ fn checks() -> Vec<Check> {
                     json!({"anti_dilution": "none", "dilution_events": [], "dividend_adjustment": "none", "policy": "voluntary", "price": 1.0, "ratio": null}),
                 ),
             ],
-            // Last-digit move from the Tsiveriotis-Zhang terminal-split
-            // smoothing (481dd75f3); the rename itself is still bit-exact.
-            "1119.1994063789316",
+            // Exact Black-Scholes closed-form benchmark (`convertible_reference.py`)
+            // with 0.05 USD discretization tolerance for the 200-step CRR grid.
+            PvReference::UsdTol(1_119.169_542_482_098, 0.05),
         ),
         (
             "cb_zero_cp",
@@ -400,49 +258,199 @@ fn checks() -> Vec<Check> {
                     json!({"anti_dilution": "none", "dilution_events": [], "dividend_adjustment": "none", "policy": "voluntary", "price": 1.0, "ratio": null}),
                 ),
             ],
-            "1069.1994063789311",
+            // Exact Black-Scholes closed-form benchmark (`convertible_reference.py`)
+            // with 0.05 USD discretization tolerance for the 200-step CRR grid.
+            PvReference::UsdTol(1_069.169_542_482_098, 0.05),
         ),
-        (
-            "sc_base",
-            "structured_credit",
-            vec![],
-            "108912295.58406585274007447394",
-        ),
+        ("sc_base", "structured_credit", vec![], SENIOR_NOTE),
         (
             "lre_base",
             "levered_real_estate_equity",
             vec![],
-            "1636404.266927017",
+            PvReference::Usd(1_636_404.266_927_017_3),
         ),
     ]
 }
 
-/// Every migrated input reprices, from the UI pricing-case catalogue plus the
-/// case's new-form patches, to the PV the equivalent pre-migration input gave
-/// (captured natively before the rename). The reference is the exact `Money`
-/// amount string, so the check is bit-for-bit.
+/// Exercise every migrated case, including the facility draw and senior note.
 #[test]
-fn migrated_inputs_reprice_to_recorded_reference() {
+fn migrated_inputs_reprice_to_reference() {
     let cases = pricing_cases();
-    let mismatches: Vec<String> = checks()
-        .into_iter()
-        .filter_map(|(name, ty, extra, expected)| {
-            let actual = price_case(&cases, ty, &extra);
-            if matches!(ty, "asset_backed_facility" | "structured_credit") {
-                // Contractual period accrual replaced adjusted-payment accrual;
-                // legacy model pins no longer describe these cashflows.
-                return None;
-            }
-            let difference = (actual.parse::<f64>().expect("actual")
-                - expected.parse::<f64>().expect("reference"))
-            .abs();
-            (difference > 1e-7).then(|| format!("{name}: {actual} (was {expected})"))
-        })
-        .collect();
+    for (name, ty, extra, expected) in checks() {
+        expected.check(name, price_case(&cases, ty, &extra));
+    }
+}
+
+/// A make-whole call at USD-OIS + 50 bp on a 6% term loan is in the money on
+/// the tree path (`hw1f_sigma = 0`) and reduces lender NPV by ~$100k relative to
+/// `tl_base` (`loan_reference.py::loan("makewhole")`).
+#[test]
+fn term_loan_makewhole_prices_in_the_money_on_tree() {
+    use serde_json::json;
+    let mut tree_cases = pricing_cases();
+    for case in tree_cases["cases"].as_array_mut().expect("cases array") {
+        if case["type"] == "term_loan" {
+            case["request"]["model"] = json!("tree");
+        }
+    }
+    let s = |k: &str| json!(["instrument", "spec", k]);
+    let base_pv = price_case(&pricing_cases(), "term_loan", &[]);
+    let mw_pv = price_case(
+        &tree_cases,
+        "term_loan",
+        &[
+            (
+                s("call_schedule"),
+                json!({"calls": [{"date": "2026-01-01", "price_pct_of_par": 101.0, "call_type": {"make_whole": {"reference_curve_id": "USD-OIS", "spread_bp": 50.0}}}]}),
+            ),
+            (
+                s("instrument_pricing_overrides"),
+                json!({"model_config": {"hw1f_sigma": 0.0}}),
+            ),
+        ],
+    );
+    // Exact 2026-01-01 deterministic make-whole NPV is 1,028,563.91 USD;
+    // 100-step tree call-boundary alignment adds ~2,015 USD.
+    PvReference::UsdTol(1_028_563.905_256_067_9, 2_500.0).check("tl_makewhole", mw_pv);
     assert!(
-        mismatches.is_empty(),
-        "PV moved:\n{}",
-        mismatches.join("\n")
+        mw_pv.amount() < base_pv.amount() - 90_000.0,
+        "in-the-money make-whole call ({mw_pv}) must sit well below tl_base ({base_pv})"
+    );
+}
+
+/// DDTL `WithheldBp` emits a net `CFKind::Notional` draw (`-(1 - bp) * draw`)
+/// with no separate OID fee, whereas `SeparateBp` emits a gross
+/// `CFKind::Notional` draw (`-draw`) plus a separate `CFKind::Fee` (`+bp * draw`).
+#[test]
+fn term_loan_ddtl_oid_policies_distinguish_net_draw_from_gross_draw_plus_fee() {
+    use finstack_quant_cashflows::CashflowProvider;
+    use finstack_quant_core::cashflow::CFKind;
+    use finstack_quant_core::dates::Date;
+    use finstack_quant_valuations::instruments::fixed_income::term_loan::TermLoan;
+    use serde_json::json;
+    use time::macros::date;
+
+    let cases = pricing_cases();
+    let case = cases["cases"]
+        .as_array()
+        .expect("cases")
+        .iter()
+        .find(|c| c["type"] == "term_loan")
+        .expect("term_loan case");
+    let (base_inst, market) = pricing_case_inputs(case);
+    let as_of = Date::parse(
+        case["request"]["asOf"].as_str().expect("asOf"),
+        &time::format_description::well_known::Iso8601::DEFAULT,
+    )
+    .expect("asOf");
+    let draw_date = date!(2024 - 06 - 03);
+    let usd = |a: &str| json!({"amount": a, "currency": "USD"});
+
+    let parse_with_ddtl = |ddtl: Value| -> TermLoan {
+        let mut inst = base_inst.clone();
+        inst["instrument"]["spec"]["ddtl"] = ddtl;
+        serde_json::from_value(inst["instrument"]["spec"].clone()).expect("TermLoan spec")
+    };
+
+    let withheld = parse_with_ddtl(json!({
+        "commitment": usd("12000000"),
+        "availability_start": "2024-01-01",
+        "availability_end": "2025-01-01",
+        "draws": [{"date": "2024-06-03", "amount": usd("2000000")}],
+        "commitment_steps": [{"date": "2024-09-03", "amount": usd("11000000"), "reduction_fee_bp": "0"}],
+        "usage_fee_bp": "12.5",
+        "commitment_fee_bp": "37.5",
+        "fee_base": "undrawn",
+        "oid_policy": {"withheld_bp": "150"}
+    }));
+    let separate = parse_with_ddtl(json!({
+        "commitment": usd("12000000"),
+        "availability_start": "2024-01-01",
+        "availability_end": "2025-01-01",
+        "draws": [{"date": "2024-06-03", "amount": usd("2000000")}],
+        "commitment_steps": [],
+        "usage_fee_bp": "25",
+        "commitment_fee_bp": "50",
+        "fee_base": "commitment_minus_outstanding",
+        "oid_policy": {"separate_bp": "200"}
+    }));
+
+    let withheld_sched = withheld
+        .cashflow_schedule(&market, as_of)
+        .expect("withheld sched");
+    let withheld_draws: Vec<f64> = withheld_sched
+        .get_flows()
+        .iter()
+        .filter(|cf| cf.get_date() == draw_date && cf.get_kind() == CFKind::Notional)
+        .map(|cf| cf.get_amount().amount())
+        .collect();
+    let withheld_fees: Vec<f64> = withheld_sched
+        .get_flows()
+        .iter()
+        .filter(|cf| cf.get_date() == draw_date && cf.get_kind() == CFKind::Fee)
+        .map(|cf| cf.get_amount().amount())
+        .collect();
+    assert_eq!(withheld_draws.len(), 1);
+    assert!(
+        (withheld_draws[0] + 1_970_000.0).abs() < 1e-6,
+        "got {withheld_draws:?}"
+    );
+    assert!(
+        withheld_fees.is_empty(),
+        "WithheldBp must not emit separate Fee: {withheld_fees:?}"
+    );
+
+    let separate_sched = separate
+        .cashflow_schedule(&market, as_of)
+        .expect("separate sched");
+    let separate_draws: Vec<f64> = separate_sched
+        .get_flows()
+        .iter()
+        .filter(|cf| cf.get_date() == draw_date && cf.get_kind() == CFKind::Notional)
+        .map(|cf| cf.get_amount().amount())
+        .collect();
+    let separate_fees: Vec<f64> = separate_sched
+        .get_flows()
+        .iter()
+        .filter(|cf| cf.get_date() == draw_date && cf.get_kind() == CFKind::Fee)
+        .map(|cf| cf.get_amount().amount())
+        .collect();
+    assert_eq!(separate_draws.len(), 1);
+    assert!(
+        (separate_draws[0] + 2_000_000.0).abs() < 1e-6,
+        "got {separate_draws:?}"
+    );
+    assert_eq!(separate_fees.len(), 1);
+    assert!(
+        (separate_fees[0] - 40_000.0).abs() < 1e-6,
+        "got {separate_fees:?}"
+    );
+}
+
+/// The original contract used an ACT/360 projection clock. Declare its
+/// independent market explicitly so the catalogue always stays on ACT/365F.
+#[test]
+fn revolver_with_act_360_projection_clock() {
+    let cases = serde_json::json!({"cases": [{
+        "type": "revolving_credit",
+        "instrumentSource": {
+            "path": "finstack-quant/valuations/tests/instruments/json_examples/revolving_credit.json",
+            "pointer": []
+        },
+        "instrumentPatches": [],
+        "marketSource": {
+            "path": "finstack-quant/valuations/tests/fixtures/revolver_act360.json",
+            "pointer": []
+        },
+        "marketPatches": [],
+        "request": {"asOf":"2023-12-28", "model":"discounting"}
+    }]});
+    // Same Decimal loan schedule as above, quarterly 4% ACT/360.
+    PvReference::Usd(1_712_958.384_549_918_7)
+        .check("rc_base", price_case(&cases, "revolving_credit", &[]));
+    PvReference::Usd(1_626_041.057_670_733_7).check(
+        "rc_steps",
+        price_case(&cases, "revolving_credit", &revolving_steps()),
     );
 }
 
@@ -499,6 +507,9 @@ fn floating_facility_wire_rate_matches_canonical_rate_spec() {
         )],
     );
     assert_eq!(wire_pv, canonical_pv, "275 bp facility wire economics");
+    // Decimal facility schedule with QuantLib SOFR value dates. The T+2
+    // three-month index window is distinct from the note's ACT/360 period.
+    PvReference::Usd(78_656_619.171_331_7).check("275 bp facility", wire_pv);
 }
 
 /// Serialize `instrument`, insert `retired` with `value` into the object at

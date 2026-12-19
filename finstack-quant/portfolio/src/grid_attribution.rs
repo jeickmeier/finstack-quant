@@ -147,22 +147,43 @@
 //!   grid decomposition and the out-of-benchmark fallback convention used
 //!   above. `docs/REFERENCES.md#dynkin-hyman-vankudre-1998`
 
-use crate::brinson::{
-    CarinoPeriod, LinkPeriod, carino_link_effects, check_net_weight, check_weights_sum,
-    validate_link_period,
+use crate::carino::{
+    CarinoExactPeriod, carino_link_exact, check_net_weight, checked_size, decimal_to_rational,
+    exact_f64, project_f64, validate_contiguous_periods, validate_period_config,
 };
 use crate::error::{Error, Result};
-use finstack_quant_core::math::summation::NeumaierAccumulator;
+use crate::fi_attribution::FiReportingBasis;
+use finstack_quant_core::currency::Currency;
+use finstack_quant_core::dates::Date;
+use finstack_quant_core::wire::{DateWire, DecimalWire};
 use indexmap::IndexMap;
+use num_rational::BigRational;
+use num_traits::{Signed, ToPrimitive, Zero};
+use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
+
+/// Opening valuation dates, reporting currency, and basis for one grid period.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GridAttributionConfig {
+    /// Opening valuation date of the period.
+    #[schemars(with = "DateWire")]
+    pub start: Date,
+    /// Closing valuation date strictly after [`start`](Self::start).
+    #[schemars(with = "DateWire")]
+    pub end: Date,
+    /// Reporting currency for returns and weights.
+    pub currency: Currency,
+    /// Declared common observation, valuation, FX, and fee basis.
+    pub basis: FiReportingBasis,
+}
 
 /// One position (or pre-aggregated bucket) in a duration-cell x sector grid,
 /// for one period and one side (portfolio or benchmark).
 ///
-/// Weights are fractions of the whole side and must sum to `1.0` (within
-/// `WEIGHT_TOLERANCE`) across all positions on that side. Returns are
-/// decimals (`0.02` = 2 %).
-#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
+/// Exact opening decimal weights must sum to `1` across all positions on each
+/// side. Returns are decimals (`0.02` = 2%).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GridPosition {
     /// Duration-cell label, such as `"5.0-5.5"` for a duration bucket.
@@ -170,14 +191,26 @@ pub struct GridPosition {
     pub cell: String,
     /// Sector bucket label within the cell.
     pub sector: String,
-    /// Weight as a fraction of the whole side at period start (decimal).
-    pub weight: f64,
+    /// Exact opening weight as a fraction of the whole side at period start.
+    pub weight: DecimalWire,
     /// Realized total return for the period (decimal).
     pub total_return: f64,
 }
 
+/// Source inputs retained alongside a checked [`GridAttributionResult`].
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GridAttributionSource {
+    /// Reporting window, currency, and methodology basis.
+    pub config: GridAttributionConfig,
+    /// Portfolio positions/buckets.
+    pub portfolio: Vec<GridPosition>,
+    /// Benchmark positions/buckets.
+    pub benchmark: Vec<GridPosition>,
+}
+
 /// Per-cell curve (duration-cell positioning) effect.
-#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GridCellEffect {
     /// Duration-cell label.
@@ -194,7 +227,7 @@ pub struct GridCellEffect {
 }
 
 /// Allocation and selection effects for one (cell, sector).
-#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GridSectorEffect {
     /// Duration-cell label.
@@ -206,16 +239,16 @@ pub struct GridSectorEffect {
     /// Selection effect `y_st^P (r_st^P − r_st^B)`.
     pub selection_effect: f64,
 }
+
 /// Single-period hierarchical grid attribution result.
 ///
-/// This type is *input-reachable*: multi-period linking (Task 5) consumes a
-/// slice of these, and the Python/WASM bindings deserialize them from JSON.
-/// It therefore denies unknown fields, like the other inbound types in this
-/// module, so a misspelled or stale key fails closed instead of being
-/// silently dropped.
-#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
+/// Replays [`source`](Self::source) during deserialization and rejects tampered
+/// or inconsistent results.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(remote = "Self", deny_unknown_fields)]
 pub struct GridAttributionResult {
+    /// Validated configuration and raw side positions for replay checks.
+    pub source: GridAttributionSource,
     /// Portfolio total return `r^P = Σ_t x_t^P r_t^P`.
     pub portfolio_return: f64,
     /// Benchmark total return `r^B = Σ_t x_t^B r_t^B`.
@@ -235,86 +268,111 @@ pub struct GridAttributionResult {
     pub total_selection: f64,
 }
 
-/// Net/gross weight plus weighted-return accumulation for one bucket (a cell,
-/// or a (cell, sector) pair) on one side.
-///
-/// `weight` is the *net* bucket weight (long minus short) and `abs_weight`
-/// the gross weight; the pair distinguishes "bucket absent from this side"
-/// (`abs_weight == 0`) from "bucket present with offsetting positions"
-/// (`abs_weight > 0`, `weight` zero or, per `NET_WEIGHT_RELATIVE_TOLERANCE`,
-/// numerically near zero relative to `abs_weight`), which
-/// [`check_net_weight`] rejects.
-#[derive(Clone, Copy, Default)]
+impl Serialize for GridAttributionResult {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        Self::serialize(self, serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for GridAttributionResult {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        let stored = Self::deserialize(deserializer)?;
+        let (replayed, _) = calculate_grid(
+            &stored.source.portfolio,
+            &stored.source.benchmark,
+            &stored.source.config,
+        )
+        .map_err(serde::de::Error::custom)?;
+        if replayed != stored {
+            return Err(serde::de::Error::custom(
+                "Grid attribution result disagrees with its source observations",
+            ));
+        }
+        Ok(replayed)
+    }
+}
+
+#[derive(Clone, Default)]
 struct BucketAgg {
-    weight: f64,
-    abs_weight: f64,
-    weighted_return: f64,
+    weight: BigRational,
+    abs_weight: BigRational,
+    weighted_return: BigRational,
 }
 
 impl BucketAgg {
-    /// Fold one position's weight/return into this bucket.
-    fn add(&mut self, weight: f64, total_return: f64) {
+    fn add(&mut self, weight: &BigRational, total_return: &BigRational) -> Result<()> {
         self.weight += weight;
         self.abs_weight += weight.abs();
         self.weighted_return += weight * total_return;
+        checked_size(&self.weight, "Grid")?;
+        checked_size(&self.abs_weight, "Grid")?;
+        checked_size(&self.weighted_return, "Grid")?;
+        Ok(())
     }
 
-    /// Weighted-average return `weighted_return / weight`.
-    ///
-    /// Returns `0.0` only when the bucket carries no net weight, i.e. it is
-    /// either absent from this side or was rejected by
-    /// [`check_net_weight`] before this is ever consulted for a real
-    /// contribution. The bare (non-`.abs()`) comparison against `weight`
-    /// elsewhere in this module is intentional: net-short buckets
-    /// (`weight < 0`) are legal and must still divide through.
-    fn rate(&self) -> f64 {
-        if self.weight != 0.0 {
-            self.weighted_return / self.weight
+    fn merge(&mut self, other: &Self) -> Result<()> {
+        self.weight += &other.weight;
+        self.abs_weight += &other.abs_weight;
+        self.weighted_return += &other.weighted_return;
+        checked_size(&self.weight, "Grid")?;
+        checked_size(&self.abs_weight, "Grid")?;
+        checked_size(&self.weighted_return, "Grid")?;
+        Ok(())
+    }
+
+    fn check(&self, kind: &str, name: &str, side_name: &str) -> Result<()> {
+        check_net_weight(
+            kind,
+            name,
+            self.weight.to_f64().unwrap_or(0.0),
+            self.abs_weight.to_f64().unwrap_or(f64::INFINITY),
+            side_name,
+        )
+    }
+
+    fn rate(&self) -> BigRational {
+        if self.weight.is_zero() {
+            BigRational::zero()
         } else {
-            0.0
+            &self.weighted_return / &self.weight
         }
     }
 }
 
-/// Per-(cell, sector) aggregates for both sides, keyed by sector within a
-/// cell, in first-appearance order.
 type SectorMap<'a> = IndexMap<&'a str, (BucketAgg, BucketAgg)>;
 
-/// Validate finiteness of a position's numeric fields.
-fn validate_position(p: &GridPosition, side: &str) -> Result<()> {
-    for (name, value) in [("weight", p.weight), ("total_return", p.total_return)] {
-        if !value.is_finite() {
-            return Err(Error::invalid_input(format!(
-                "Grid attribution {side} input '{name}' for cell '{}' sector '{}' must be \
-                 finite (got {value})",
-                p.cell, p.sector
-            )));
-        }
-    }
-    Ok(())
-}
-
-/// Accumulate one side's positions into the cell x sector grid.
-///
-/// Returns the side's total return `Σ_j w_j r_j` and validates that the
-/// side's weights sum to `1.0` within `WEIGHT_TOLERANCE`.
 fn aggregate_side<'a>(
     positions: &'a [GridPosition],
     cells: &mut IndexMap<&'a str, SectorMap<'a>>,
     is_portfolio: bool,
-) -> Result<f64> {
+) -> Result<BigRational> {
     let (side, side_name) = if is_portfolio {
         ("portfolio", "Portfolio")
     } else {
         ("benchmark", "Benchmark")
     };
-    let mut sum_w = NeumaierAccumulator::new();
-    let mut sum_r = NeumaierAccumulator::new();
+    let mut sum_w = Decimal::ZERO;
+    let mut sum_r = BigRational::zero();
 
     for p in positions {
-        validate_position(p, side)?;
-        sum_w.add(p.weight)?;
-        sum_r.add(p.weight * p.total_return)?;
+        if !p.total_return.is_finite() {
+            return Err(Error::invalid_input(format!(
+                "Grid attribution {side} input 'total_return' for cell '{}' sector '{}' must be finite (got {})",
+                p.cell, p.sector, p.total_return
+            )));
+        }
+        sum_w = sum_w
+            .checked_add(p.weight.0)
+            .ok_or_else(|| Error::invalid_input(format!("{side_name} weights overflow Decimal")))?;
+        let w = decimal_to_rational(p.weight.0);
+        let r = exact_f64(p.total_return, "Grid", "total_return")?;
+        sum_r += &w * &r;
+        checked_size(&sum_r, "Grid")?;
 
         let sector_map = cells.entry(&p.cell).or_default();
         let entry = sector_map.entry(&p.sector).or_default();
@@ -323,122 +381,65 @@ fn aggregate_side<'a>(
         } else {
             &mut entry.1
         };
-        agg.add(p.weight, p.total_return);
+        agg.add(&w, &r)?;
     }
 
-    let total_w = sum_w.get_total()?;
-    check_weights_sum(side_name, total_w)?;
-
-    Ok(sum_r.get_total()?)
+    if sum_w != Decimal::ONE {
+        return Err(Error::invalid_input(format!(
+            "{side_name} weights must sum exactly to 1 (got {sum_w})"
+        )));
+    }
+    Ok(sum_r)
 }
 
-/// Compute a single-period hierarchical duration-cell x sector grid
-/// attribution (Dynkin, Hyman & Vankudre 1998, Appendix A).
-///
-/// Decomposes the active return into a curve effect per duration cell, a
-/// within-cell sector-allocation effect, and a security-selection residual
-/// per (cell, sector) — see the module docs for the exact formulas, the
-/// out-of-benchmark fallback convention, and a proof that the three sums
-/// telescope to the active return for well-conditioned inputs (see the
-/// module-level "Telescoping identity" section for how the reconciliation
-/// degrades as a bucket's net weight approaches the fail-closed guard's own
-/// boundary).
-///
-/// Dynkin, L., Hyman, J., & Vankudre, P. (1998). "Attribution of Portfolio
-/// Performance Relative to an Index." Lehman Brothers Fixed Income Research,
-/// March 1998, Appendix A.
-///
-/// # Arguments
-///
-/// * `portfolio` - Portfolio position/bucket snapshots; weights must sum to
-///   `1.0` within `±1e-6`.
-/// * `benchmark` - Benchmark snapshots; weights must sum to `1.0` within
-///   `±1e-6`.
-///
-/// # Errors
-///
-/// Returns [`Error::InvalidInput`] if any weight or return is non-finite,
-/// either side's weights don't sum to `1.0` (±1e-6), or a (cell) or
-/// (cell, sector) bucket has positions on a side but nets to a weight that
-/// is zero, or numerically near zero (within 1e-6 relative to its own gross
-/// weight).
-///
-/// # Examples
-///
-/// ```rust
-/// use finstack_quant_portfolio::grid_attribution::{grid_attribution, GridPosition};
-///
-/// let pos = |cell: &str, sector: &str, weight: f64, total_return: f64| GridPosition {
-///     cell: cell.into(),
-///     sector: sector.into(),
-///     weight,
-///     total_return,
-/// };
-/// let portfolio = vec![
-///     pos("0.0-3.0", "GOVT", 0.5, 0.012),
-///     pos("0.0-3.0", "CORP", 0.5, 0.020),
-/// ];
-/// let benchmark = vec![
-///     pos("0.0-3.0", "GOVT", 0.6, 0.010),
-///     pos("0.0-3.0", "CORP", 0.4, 0.018),
-/// ];
-/// let result = grid_attribution(&portfolio, &benchmark)?;
-/// let reconstructed = result.total_curve + result.total_sector + result.total_selection;
-/// assert!((reconstructed - result.active_return).abs() < 1e-12);
-/// # Ok::<(), finstack_quant_portfolio::Error>(())
-/// ```
-pub fn grid_attribution(
+struct ExactGridResult {
+    portfolio_return: BigRational,
+    benchmark_return: BigRational,
+    totals: [BigRational; 3],
+}
+
+fn calculate_grid(
     portfolio: &[GridPosition],
     benchmark: &[GridPosition],
-) -> Result<GridAttributionResult> {
-    // Union of cells (and, within each, sectors) in first-appearance order:
-    // portfolio positions are scanned before benchmark positions.
+    config: &GridAttributionConfig,
+) -> Result<(GridAttributionResult, ExactGridResult)> {
+    validate_period_config("Grid", config.start, config.end, &config.basis)?;
+
     let mut cells = IndexMap::new();
     let portfolio_return = aggregate_side(portfolio, &mut cells, true)?;
     let benchmark_return = aggregate_side(benchmark, &mut cells, false)?;
-    let active_return = portfolio_return - benchmark_return;
+    let active_return = &portfolio_return - &benchmark_return;
 
-    // Cell-level totals, derived by summing the per-sector aggregates within
-    // each cell. Iteration order matches `cells` exactly, since it is built
-    // by iterating `cells` itself.
     let mut cell_totals = Vec::with_capacity(cells.len());
     for (&cell, sector_map) in &cells {
         let mut p = BucketAgg::default();
         let mut b = BucketAgg::default();
-        for (_, (sp, sb)) in sector_map {
-            p.weight += sp.weight;
-            p.abs_weight += sp.abs_weight;
-            p.weighted_return += sp.weighted_return;
-            b.weight += sb.weight;
-            b.abs_weight += sb.abs_weight;
-            b.weighted_return += sb.weighted_return;
+        for (sp, sb) in sector_map.values() {
+            p.merge(sp)?;
+            b.merge(sb)?;
         }
+        p.check("bucket", cell, "Portfolio")?;
+        b.check("bucket", cell, "Benchmark")?;
         cell_totals.push((p, b));
-        check_net_weight("bucket", cell, p.weight, p.abs_weight, "Portfolio")?;
-        check_net_weight("bucket", cell, b.weight, b.abs_weight, "Benchmark")?;
     }
     for (cell, sector_map) in &cells {
         for (sector, (sp, sb)) in sector_map {
             let bucket = format!("{cell}/{sector}");
-            check_net_weight("bucket", &bucket, sp.weight, sp.abs_weight, "Portfolio")?;
-            check_net_weight("bucket", &bucket, sb.weight, sb.abs_weight, "Benchmark")?;
+            sp.check("bucket", &bucket, "Portfolio")?;
+            sb.check("bucket", &bucket, "Benchmark")?;
         }
     }
 
-    let mut total_curve = NeumaierAccumulator::new();
-    let mut total_sector = NeumaierAccumulator::new();
-    let mut total_selection = NeumaierAccumulator::new();
+    let mut total_curve = BigRational::zero();
+    let mut total_sector = BigRational::zero();
+    let mut total_selection = BigRational::zero();
     let mut curve_effects = Vec::with_capacity(cell_totals.len());
     let mut sector_effects = Vec::with_capacity(cells.values().map(IndexMap::len).sum());
 
     for ((cell, sector_map), (p, b)) in cells.into_iter().zip(cell_totals) {
-        let x_p = p.weight;
-        let x_b = b.weight;
-        // A cell absent from the benchmark has zero net *and* zero gross
-        // weight there (the zero-net-weight check above already ruled out
-        // "present but netting to zero"), so `x_b == 0.0` is exactly the
-        // out-of-benchmark case from the module docs.
-        let cell_absent_from_benchmark = x_b == 0.0;
+        let x_p = &p.weight;
+        let x_b = &b.weight;
+        let cell_absent_from_benchmark = x_b.is_zero();
 
         let r_t_p = p.rate();
         let r_t_b = if cell_absent_from_benchmark {
@@ -447,84 +448,167 @@ pub fn grid_attribution(
             b.rate()
         };
 
-        let curve_effect = (x_p - x_b) * (r_t_b - benchmark_return);
-        total_curve.add(curve_effect)?;
+        let curve_effect = (x_p - x_b) * (&r_t_b - &benchmark_return);
+        checked_size(&curve_effect, "Grid")?;
+        total_curve += &curve_effect;
+        checked_size(&total_curve, "Grid")?;
+
         curve_effects.push(GridCellEffect {
             cell: cell.to_owned(),
-            portfolio_weight: x_p,
-            benchmark_weight: x_b,
-            benchmark_cell_return: r_t_b,
-            curve_effect,
+            portfolio_weight: project_f64(x_p, "Grid")?,
+            benchmark_weight: project_f64(x_b, "Grid")?,
+            benchmark_cell_return: project_f64(&r_t_b, "Grid")?,
+            curve_effect: project_f64(&curve_effect, "Grid")?,
         });
 
         for (sector, (sp, sb)) in sector_map {
-            let z_p = if x_p != 0.0 { sp.weight / x_p } else { 0.0 };
+            let z_p = if !x_p.is_zero() {
+                &sp.weight / x_p
+            } else {
+                BigRational::zero()
+            };
             let r_st_p = sp.rate();
 
             let (z_b, r_st_b) = if cell_absent_from_benchmark {
-                (z_p, r_st_p)
-            } else if sb.weight == 0.0 {
-                // (cell, sector) absent from the benchmark, but the cell is
-                // present: z_st^B = 0 is already correct (no fallback
-                // needed there); only the return needs a fallback.
-                (0.0, r_st_p)
+                (z_p.clone(), r_st_p.clone())
+            } else if sb.weight.is_zero() {
+                (BigRational::zero(), r_st_p.clone())
             } else {
-                (sb.weight / x_b, sb.rate())
+                (&sb.weight / x_b, sb.rate())
             };
 
-            let allocation_effect = x_p * (z_p - z_b) * (r_st_b - r_t_b);
-            let selection_effect = sp.weight * (r_st_p - r_st_b);
+            let allocation_effect = x_p * (&z_p - &z_b) * (&r_st_b - &r_t_b);
+            let selection_effect = &sp.weight * (&r_st_p - &r_st_b);
+            checked_size(&allocation_effect, "Grid")?;
+            checked_size(&selection_effect, "Grid")?;
 
-            total_sector.add(allocation_effect)?;
-            total_selection.add(selection_effect)?;
+            total_sector += &allocation_effect;
+            total_selection += &selection_effect;
+            checked_size(&total_sector, "Grid")?;
+            checked_size(&total_selection, "Grid")?;
 
             sector_effects.push(GridSectorEffect {
                 cell: cell.to_owned(),
                 sector: sector.to_owned(),
-                allocation_effect,
-                selection_effect,
+                allocation_effect: project_f64(&allocation_effect, "Grid")?,
+                selection_effect: project_f64(&selection_effect, "Grid")?,
             });
         }
     }
 
-    Ok(GridAttributionResult {
-        portfolio_return,
-        benchmark_return,
-        active_return,
+    if &total_curve + &total_sector + &total_selection != active_return {
+        return Err(Error::invalid_input(
+            "Grid attribution exact effects failed closure against active return",
+        ));
+    }
+
+    let projected = GridAttributionResult {
+        source: GridAttributionSource {
+            config: config.clone(),
+            portfolio: portfolio.to_vec(),
+            benchmark: benchmark.to_vec(),
+        },
+        portfolio_return: project_f64(&portfolio_return, "Grid")?,
+        benchmark_return: project_f64(&benchmark_return, "Grid")?,
+        active_return: project_f64(&active_return, "Grid")?,
         curve_effects,
         sector_effects,
-        total_curve: total_curve.get_total()?,
-        total_sector: total_sector.get_total()?,
-        total_selection: total_selection.get_total()?,
-    })
+        total_curve: project_f64(&total_curve, "Grid")?,
+        total_sector: project_f64(&total_sector, "Grid")?,
+        total_selection: project_f64(&total_selection, "Grid")?,
+    };
+    Ok((
+        projected,
+        ExactGridResult {
+            portfolio_return,
+            benchmark_return,
+            totals: [total_curve, total_sector, total_selection],
+        },
+    ))
+}
+
+/// Compute a single-period hierarchical duration-cell x sector grid
+/// attribution (Dynkin, Hyman & Vankudre 1998, Appendix A).
+///
+/// Validates the reporting window and basis, enforces exact decimal weight
+/// sums equal to `1` on each side, and computes curve, sector-allocation, and
+/// security-selection effects in widened rational arithmetic before projecting
+/// once to finite binary64.
+///
+/// # Arguments
+///
+/// * `portfolio` - Portfolio positions/buckets with exact decimal weights summing to `1`.
+/// * `benchmark` - Benchmark positions/buckets with exact decimal weights summing to `1`.
+/// * `config` - Period dates (`start < end`), reporting currency, and nonblank basis.
+///
+/// # Errors
+///
+/// Returns [`Error::InvalidInput`] if `config` has invalid dates or blank
+/// basis fields, any return is non-finite, weights do not sum to exact `1`, any
+/// bucket nets to zero or near-zero relative to its gross weight, or outputs
+/// exceed rational/binary64 bounds.
+///
+/// # Examples
+///
+/// ```rust
+/// use finstack_quant_core::currency::Currency;
+/// use finstack_quant_core::wire::DecimalWire;
+/// use finstack_quant_portfolio::fi_attribution::FiReportingBasis;
+/// use finstack_quant_portfolio::grid_attribution::{
+///     GridAttributionConfig, GridPosition, grid_attribution,
+/// };
+/// use rust_decimal::Decimal;
+/// use time::macros::date;
+///
+/// let pos = |cell: &str, sector: &str, w: i64, total_return: f64| GridPosition {
+///     cell: cell.into(),
+///     sector: sector.into(),
+///     weight: DecimalWire(Decimal::new(w, 1)),
+///     total_return,
+/// };
+/// let config = GridAttributionConfig {
+///     start: date!(2025 - 01 - 01),
+///     end: date!(2025 - 04 - 01),
+///     currency: Currency::USD,
+///     basis: FiReportingBasis {
+///         portfolio_series_id: "P".into(),
+///         benchmark_series_id: "B".into(),
+///         return_policy: "total_return".into(),
+///         valuation: "eod".into(),
+///         fx: "USD".into(),
+///         fees: "gross".into(),
+///     },
+/// };
+/// let result = grid_attribution(
+///     &[pos("0.0-3.0", "GOVT", 5, 0.012), pos("0.0-3.0", "CORP", 5, 0.020)],
+///     &[pos("0.0-3.0", "GOVT", 6, 0.010), pos("0.0-3.0", "CORP", 4, 0.018)],
+///     &config,
+/// )?;
+/// let reconstructed = result.total_curve + result.total_sector + result.total_selection;
+/// assert!((reconstructed - result.active_return).abs() < 1e-12);
+/// # Ok::<(), finstack_quant_portfolio::Error>(())
+/// ```
+pub fn grid_attribution(
+    portfolio: &[GridPosition],
+    benchmark: &[GridPosition],
+    config: &GridAttributionConfig,
+) -> Result<GridAttributionResult> {
+    calculate_grid(portfolio, benchmark, config).map(|(result, _)| result)
 }
 
 /// Multi-period Carino-linked hierarchical grid attribution.
-///
-/// Links only the three top-level effects (`total_curve`, `total_sector`,
-/// `total_selection`) across periods, so their sum reconstructs the
-/// geometrically compounded active return exactly. This is a deliberate
-/// scope decision: per-cell / per-(cell, sector) multi-period linking is
-/// deferred. Because the Carino scale `k_t / K` (see `carino_coefficient`)
-/// is a single per-period scalar multiplier, extending this to link
-/// `curve_effects` and `sector_effects` element-wise —
-/// the way [`crate::fi_attribution::campisi_carino_link`] links its five
-/// per-sector effects — is a mechanical extension if ever needed: it would
-/// only require validating consistent cell/sector ordering across periods,
-/// mirroring [`crate::brinson::carino_link`].
-#[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(remote = "Self", deny_unknown_fields)]
 pub struct GridCarinoLinkedResult {
-    /// Per-period single-period grid attribution results, in chronological
-    /// order.
+    /// Per-period single-period grid attribution results, in chronological order.
     pub periods: Vec<GridAttributionResult>,
     /// Geometrically compounded portfolio return, `∏_t (1 + r_p,t) − 1`.
     pub portfolio_return_compounded: f64,
     /// Geometrically compounded benchmark return, `∏_t (1 + r_b,t) − 1`.
     pub benchmark_return_compounded: f64,
+    /// Independently compounded active return `G_p − G_b`.
+    pub active_return_compounded: f64,
     /// Sum of per-period Carino-scaled curve effects.
-    ///
-    /// `linked_curve + linked_sector + linked_selection` reconstructs
-    /// `portfolio_return_compounded − benchmark_return_compounded` exactly.
     pub linked_curve: f64,
     /// Sum of per-period Carino-scaled sector allocation effects.
     pub linked_sector: f64,
@@ -532,133 +616,126 @@ pub struct GridCarinoLinkedResult {
     pub linked_selection: f64,
 }
 
-/// Apply Carino (1999) smoothing to a sequence of per-period hierarchical
-/// grid attribution results ([`grid_attribution()`]) so the three top-level
-/// arithmetic effects reconstruct the *geometrically compounded* active
-/// return exactly, mirroring [`crate::brinson::carino_link`] and
-/// [`crate::fi_attribution::campisi_carino_link`].
+impl Serialize for GridCarinoLinkedResult {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        Self::serialize(self, serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for GridCarinoLinkedResult {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        let stored = Self::deserialize(deserializer)?;
+        let replayed = grid_carino_link(&stored.periods).map_err(serde::de::Error::custom)?;
+        if replayed != stored {
+            return Err(serde::de::Error::custom(
+                "Grid Carino linked result disagrees with its source periods",
+            ));
+        }
+        Ok(replayed)
+    }
+}
+
+/// Apply exact Carino (1999) smoothing to a chronological, contiguous sequence
+/// of single-period hierarchical grid attribution results.
 ///
-/// Each period contributes its three top-level effects (`total_curve`,
-/// `total_sector`, `total_selection`) scaled by `k_t / K`, where `k_t` is the
-/// single-period Carino coefficient and `K` is the coefficient for the
-/// compounded portfolio/benchmark returns over the whole horizon (see
-/// `carino_coefficient`). Mixed period lengths are inherent: there is no
-/// `period_years` input, so periods of any duration or position-count may be
-/// linked together.
-///
-/// Carino, D. R. (1999). "Combining Attribution Effects Over Time." *Journal
-/// of Performance Measurement*, Winter 1999/2000, 5-14.
-///
+/// Replays every period's retained source observations into exact rational
+/// arithmetic before linking, allowing cell/sector taxonomies to vary across
+/// periods while enforcing contiguous windows, matching currency/basis, and
+/// positive interval growth on both sides.
 ///
 /// # Arguments
 ///
-/// * `periods` - Chronologically ordered single-period grid attribution
-///   results.
+/// * `periods` - Chronologically ordered contiguous [`GridAttributionResult`] sequence.
 ///
 /// # Errors
 ///
-/// Returns [`Error::InvalidInput`] if `periods` is empty; any consumed return
-/// or top-level effect is non-finite; a declared `active_return` does not
-/// agree with `portfolio_return - benchmark_return`; the three effect totals
-/// do not reconcile to `active_return` within an overflow-safe, scale-aware
-/// L1 tolerance; any return identity or reconciliation residual is
-/// non-finite; or any per-period or compounded return is at or below −100 %
-/// (the Carino formula's domain; see `carino_coefficient`).
+/// Returns [`Error::InvalidInput`] if `periods` is empty, dates have gaps or
+/// overlaps, currency or basis differs across periods, any stored period
+/// disagrees with its source replay, any interval has nonpositive growth, or
+/// linked effects fail precision/reconciliation bounds.
 ///
 /// # Examples
 ///
 /// ```rust
+/// use finstack_quant_core::currency::Currency;
+/// use finstack_quant_core::wire::DecimalWire;
+/// use finstack_quant_portfolio::fi_attribution::FiReportingBasis;
 /// use finstack_quant_portfolio::grid_attribution::{
-///     grid_attribution, grid_carino_link, GridPosition,
+///     GridAttributionConfig, GridPosition, grid_attribution, grid_carino_link,
 /// };
+/// use rust_decimal::Decimal;
+/// use time::macros::date;
 ///
-/// let pos = |cell: &str, sector: &str, weight: f64, total_return: f64| GridPosition {
+/// let pos = |cell: &str, sector: &str, total_return: f64| GridPosition {
 ///     cell: cell.into(),
 ///     sector: sector.into(),
-///     weight,
+///     weight: DecimalWire(Decimal::ONE),
 ///     total_return,
 /// };
-/// let portfolio = vec![pos("0.0-3.0", "GOVT", 1.0, 0.012)];
-/// let benchmark = vec![pos("0.0-3.0", "GOVT", 1.0, 0.010)];
-/// let period = grid_attribution(&portfolio, &benchmark)?;
-///
-/// let linked = grid_carino_link(&[period.clone(), period])?;
+/// let basis = FiReportingBasis {
+///     portfolio_series_id: "P".into(),
+///     benchmark_series_id: "B".into(),
+///     return_policy: "total_return".into(),
+///     valuation: "eod".into(),
+///     fx: "USD".into(),
+///     fees: "gross".into(),
+/// };
+/// let p1 = grid_attribution(
+///     &[pos("0.0-3.0", "GOVT", 0.012)],
+///     &[pos("0.0-3.0", "GOVT", 0.010)],
+///     &GridAttributionConfig { start: date!(2025-01-01), end: date!(2025-02-01), currency: Currency::USD, basis: basis.clone() },
+/// )?;
+/// let p2 = grid_attribution(
+///     &[pos("0.0-3.0", "GOVT", 0.012)],
+///     &[pos("0.0-3.0", "GOVT", 0.010)],
+///     &GridAttributionConfig { start: date!(2025-02-01), end: date!(2025-03-01), currency: Currency::USD, basis },
+/// )?;
+/// let linked = grid_carino_link(&[p1, p2])?;
 /// let sum = linked.linked_curve + linked.linked_sector + linked.linked_selection;
-/// let active = linked.portfolio_return_compounded - linked.benchmark_return_compounded;
-/// assert!((sum - active).abs() < 1e-12);
+/// assert!((sum - linked.active_return_compounded).abs() < 1e-12);
 /// # Ok::<(), finstack_quant_portfolio::Error>(())
 /// ```
 pub fn grid_carino_link(periods: &[GridAttributionResult]) -> Result<GridCarinoLinkedResult> {
-    if periods.is_empty() {
-        return Err(Error::invalid_input(
-            "Grid Carino linking requires at least one period",
-        ));
+    validate_contiguous_periods(
+        "Grid",
+        periods
+            .iter()
+            .map(|p| &p.source.config)
+            .map(|c| (c.start, c.end, c.currency, &c.basis)),
+    )?;
+
+    let mut exact_periods = Vec::with_capacity(periods.len());
+    for (index, period) in periods.iter().enumerate() {
+        let (replayed, exact) = calculate_grid(
+            &period.source.portfolio,
+            &period.source.benchmark,
+            &period.source.config,
+        )?;
+        if &replayed != period {
+            return Err(Error::invalid_input(format!(
+                "Grid period {index} result disagrees with its source observations"
+            )));
+        }
+        exact_periods.push(CarinoExactPeriod {
+            portfolio_return: exact.portfolio_return,
+            benchmark_return: exact.benchmark_return,
+            rows: vec![exact.totals],
+        });
     }
 
-    for (index, p) in periods.iter().enumerate() {
-        // Per-cell curve rows and per-(cell, sector) allocation/selection rows
-        // must sum to the declared totals: an inbound period whose rows drift
-        // from its totals is rejected, as Brinson links are.
-        let sector_labels: Vec<String> = p
-            .sector_effects
-            .iter()
-            .map(|row| format!("{}/{}", row.cell, row.sector))
-            .collect();
-        let rows = p
-            .curve_effects
-            .iter()
-            .map(|row| {
-                (
-                    row.cell.as_str(),
-                    [row.curve_effect, 0.0, 0.0],
-                    row.curve_effect,
-                )
-            })
-            .chain(
-                p.sector_effects
-                    .iter()
-                    .zip(&sector_labels)
-                    .map(|(row, label)| {
-                        (
-                            label.as_str(),
-                            [0.0, row.allocation_effect, row.selection_effect],
-                            row.allocation_effect + row.selection_effect,
-                        )
-                    }),
-            )
-            .collect();
-        validate_link_period(&LinkPeriod {
-            method: "Grid",
-            index,
-            portfolio_return: p.portfolio_return,
-            benchmark_return: p.benchmark_return,
-            active_return: p.active_return,
-            totals: [
-                ("total_curve", p.total_curve),
-                ("total_sector", p.total_sector),
-                ("total_selection", p.total_selection),
-            ],
-            rows,
-            effect_names: ["curve", "sector", "selection"],
-            row_total_name: "total",
-        })?;
-    }
-
-    let effect_periods: Vec<CarinoPeriod<3>> = periods
-        .iter()
-        .map(|p| CarinoPeriod {
-            portfolio_return: p.portfolio_return,
-            benchmark_return: p.benchmark_return,
-            rows: vec![[p.total_curve, p.total_sector, p.total_selection]],
-        })
-        .collect();
-    let linked = carino_link_effects(&effect_periods)?;
-    let [linked_curve, linked_sector, linked_selection] = linked.rows[0];
+    let linked = carino_link_exact("Grid", &exact_periods)?;
+    let [linked_curve, linked_sector, linked_selection] = linked.totals;
 
     Ok(GridCarinoLinkedResult {
         periods: periods.to_vec(),
         portfolio_return_compounded: linked.portfolio_return_compounded,
         benchmark_return_compounded: linked.benchmark_return_compounded,
+        active_return_compounded: linked.active_return_compounded,
         linked_curve,
         linked_sector,
         linked_selection,

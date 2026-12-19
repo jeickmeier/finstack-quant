@@ -10,8 +10,7 @@ use pyo3::prelude::*;
     name = "CovenantReport",
     module = "finstack_quant.covenants",
     frozen,
-    eq,
-    skip_from_py_object
+    eq
 )]
 #[derive(Clone, PartialEq)]
 pub(crate) struct PyCovenantReport {

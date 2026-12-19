@@ -52,6 +52,252 @@
 //!   (SABR calibration techniques) `docs/REFERENCES.md#hagan-2002-sabr`
 use crate::Result;
 
+/// Failure mode for planning or evaluating a finite-difference derivative stencil.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FiniteDiffError {
+    /// An input coordinate, step scale, bound, or sampled residual is non-finite or out of domain.
+    NonFiniteInput,
+    /// The finite-difference perturbation collapsed in binary64 arithmetic or hit a fixed parameter (`lower == upper`).
+    CollapsedStep,
+    /// The divided difference overflowed or produced a non-finite derivative.
+    NonFiniteResult,
+}
+
+impl std::fmt::Display for FiniteDiffError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NonFiniteInput => {
+                write!(
+                    f,
+                    "finite-difference stencil received non-finite or out-of-bounds input"
+                )
+            }
+            Self::CollapsedStep => {
+                write!(
+                    f,
+                    "finite-difference step collapsed or parameter is fixed at both bounds"
+                )
+            }
+            Self::NonFiniteResult => {
+                write!(f, "finite-difference derivative produced non-finite value")
+            }
+        }
+    }
+}
+
+impl std::error::Error for FiniteDiffError {}
+
+/// Pre-qualified represented-step finite-difference evaluation stencil around `x0`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum FiniteDiffStencil {
+    /// Interior 3-point stencil `(x_minus, x0, x_plus)` with actual represented spans.
+    Central {
+        /// Downward probe coordinate `x_minus < x0`.
+        x_minus: f64,
+        /// Upward probe coordinate `x_plus > x0`.
+        x_plus: f64,
+        /// Exact represented downward displacement `x0 - x_minus > 0`.
+        span_minus: f64,
+        /// Exact represented upward displacement `x_plus - x0 > 0`.
+        span_plus: f64,
+    },
+    /// Pre-qualified one-sided forward stencil used when `x0` sits on a declared lower bound.
+    Forward {
+        /// Upward probe coordinate `x_plus > x0`.
+        x_plus: f64,
+        /// Exact represented displacement `x_plus - x0 > 0`.
+        span: f64,
+    },
+    /// Pre-qualified one-sided backward stencil used when `x0` sits on a declared upper bound.
+    Backward {
+        /// Downward probe coordinate `x_minus < x0`.
+        x_minus: f64,
+        /// Exact represented displacement `x0 - x_minus > 0`.
+        span: f64,
+    },
+}
+
+/// Plan a finite-difference stencil at `x0` with relative step scale `step_scale` and optional bounds.
+///
+/// One-sided stencils are returned **only** when `x0` sits on a declared `lower` or `upper`
+/// domain boundary before any function evaluation; interior points always require non-collapsed
+/// downward and upward perturbations.
+///
+/// # Arguments
+///
+/// * `x0` - Base parameter coordinate where the derivative is evaluated.
+/// * `step_scale` - Positive dimensionless relative step size `h_0` forming `h = h_0 * (1 + |x0|)`.
+/// * `lower` - Optional inclusive lower parameter bound.
+/// * `upper` - Optional inclusive upper parameter bound.
+///
+/// # Errors
+///
+/// - Returns [`FiniteDiffError::NonFiniteInput`] if `x0`, `step_scale`, or bounds are non-finite,
+///   `step_scale <= 0.0`, bounds are inverted (`lower > upper`), or `x0` lies outside `[lower, upper]`.
+/// - Returns [`FiniteDiffError::CollapsedStep`] if `lower == upper` or the binary64 perturbation
+///   collapses or overflows.
+pub fn plan_finite_diff_stencil(
+    x0: f64,
+    step_scale: f64,
+    lower: Option<f64>,
+    upper: Option<f64>,
+) -> std::result::Result<FiniteDiffStencil, FiniteDiffError> {
+    if !x0.is_finite() || !step_scale.is_finite() || step_scale <= 0.0 {
+        return Err(FiniteDiffError::NonFiniteInput);
+    }
+    if lower.is_some_and(|l| !l.is_finite()) || upper.is_some_and(|u| !u.is_finite()) {
+        return Err(FiniteDiffError::NonFiniteInput);
+    }
+    if let (Some(l), Some(u)) = (lower, upper)
+        && l > u
+    {
+        return Err(FiniteDiffError::NonFiniteInput);
+    }
+    if lower.is_some_and(|l| x0 < l) || upper.is_some_and(|u| x0 > u) {
+        return Err(FiniteDiffError::NonFiniteInput);
+    }
+
+    let h = step_scale * (1.0 + x0.abs());
+    if !h.is_finite() || h <= 0.0 {
+        return Err(FiniteDiffError::CollapsedStep);
+    }
+
+    let at_lower = lower.is_some_and(|l| x0 <= l);
+    let at_upper = upper.is_some_and(|u| x0 >= u);
+    if at_lower && at_upper {
+        return Err(FiniteDiffError::CollapsedStep);
+    }
+
+    let cand_plus = upper.map_or(x0 + h, |u| (x0 + h).min(u));
+    let span_plus = cand_plus - x0;
+    let plus_valid = cand_plus.is_finite() && span_plus.is_finite() && span_plus > 0.0;
+
+    let cand_minus = lower.map_or(x0 - h, |l| (x0 - h).max(l));
+    let span_minus = x0 - cand_minus;
+    let minus_valid = cand_minus.is_finite() && span_minus.is_finite() && span_minus > 0.0;
+
+    if at_lower {
+        return if plus_valid {
+            Ok(FiniteDiffStencil::Forward {
+                x_plus: cand_plus,
+                span: span_plus,
+            })
+        } else {
+            Err(FiniteDiffError::CollapsedStep)
+        };
+    }
+
+    if at_upper {
+        return if minus_valid {
+            Ok(FiniteDiffStencil::Backward {
+                x_minus: cand_minus,
+                span: span_minus,
+            })
+        } else {
+            Err(FiniteDiffError::CollapsedStep)
+        };
+    }
+
+    if plus_valid && minus_valid {
+        Ok(FiniteDiffStencil::Central {
+            x_minus: cand_minus,
+            x_plus: cand_plus,
+            span_minus,
+            span_plus,
+        })
+    } else {
+        Err(FiniteDiffError::CollapsedStep)
+    }
+}
+
+/// Evaluate Fornberg's 3-point unequal-grid first derivative from represented step spans.
+///
+/// Uses the exact central formula when `span_minus == span_plus` and Fornberg's weighted
+/// 2nd-order Lagrange formula `[span_minus * (r_plus - r_0) / span_plus + span_plus * (r_0 - r_minus) / span_minus] / (span_plus + span_minus)`
+/// when binary64 representation or bound clamping yields unequal spans.
+///
+/// # Arguments
+///
+/// * `r_minus` - Value evaluated at `x0 - span_minus`.
+/// * `r_0` - Value evaluated at the base coordinate `x0`.
+/// * `r_plus` - Value evaluated at `x0 + span_plus`.
+/// * `span_minus` - Actual positive represented displacement `x0 - x_minus`.
+/// * `span_plus` - Actual positive represented displacement `x_plus - x0`.
+///
+/// # Errors
+///
+/// - Returns [`FiniteDiffError::NonFiniteInput`] if any input is non-finite.
+/// - Returns [`FiniteDiffError::CollapsedStep`] if `span_minus <= 0.0`, `span_plus <= 0.0`,
+///   or `span_plus + span_minus` is non-finite or non-positive.
+/// - Returns [`FiniteDiffError::NonFiniteResult`] if the resulting derivative is non-finite.
+pub fn fornberg_three_point_derivative(
+    r_minus: f64,
+    r_0: f64,
+    r_plus: f64,
+    span_minus: f64,
+    span_plus: f64,
+) -> std::result::Result<f64, FiniteDiffError> {
+    if !r_minus.is_finite()
+        || !r_0.is_finite()
+        || !r_plus.is_finite()
+        || !span_minus.is_finite()
+        || !span_plus.is_finite()
+    {
+        return Err(FiniteDiffError::NonFiniteInput);
+    }
+    if span_minus <= 0.0 || span_plus <= 0.0 {
+        return Err(FiniteDiffError::CollapsedStep);
+    }
+    let total_span = span_plus + span_minus;
+    if !total_span.is_finite() || total_span <= 0.0 {
+        return Err(FiniteDiffError::CollapsedStep);
+    }
+    let deriv = if span_minus.to_bits() == span_plus.to_bits() {
+        (r_plus - r_minus) / total_span
+    } else {
+        let slope_plus = (r_plus - r_0) / span_plus;
+        let slope_minus = (r_0 - r_minus) / span_minus;
+        let w_plus = span_minus / total_span;
+        let w_minus = span_plus / total_span;
+        w_plus * slope_plus + w_minus * slope_minus
+    };
+    if !deriv.is_finite() {
+        return Err(FiniteDiffError::NonFiniteResult);
+    }
+    Ok(deriv)
+}
+
+/// Evaluate a signed one-sided finite-difference quotient `(r_bumped - r_base) / signed_step`.
+///
+/// # Arguments
+///
+/// * `r_base` - Function value at the unbumped coordinate `x0`.
+/// * `r_bumped` - Function value at the bumped coordinate `x0 + signed_step`.
+/// * `signed_step` - Non-zero represented signed displacement (`+span` for forward, `-span` for backward).
+///
+/// # Errors
+///
+/// - Returns [`FiniteDiffError::NonFiniteInput`] if any input is non-finite.
+/// - Returns [`FiniteDiffError::CollapsedStep`] if `signed_step == 0.0`.
+/// - Returns [`FiniteDiffError::NonFiniteResult`] if the resulting derivative is non-finite.
+pub fn one_sided_derivative(
+    r_base: f64,
+    r_bumped: f64,
+    signed_step: f64,
+) -> std::result::Result<f64, FiniteDiffError> {
+    if !r_base.is_finite() || !r_bumped.is_finite() || !signed_step.is_finite() {
+        return Err(FiniteDiffError::NonFiniteInput);
+    }
+    if signed_step == 0.0 {
+        return Err(FiniteDiffError::CollapsedStep);
+    }
+    let deriv = (r_bumped - r_base) / signed_step;
+    if !deriv.is_finite() {
+        return Err(FiniteDiffError::NonFiniteResult);
+    }
+    Ok(deriv)
+}
+
 fn try_vec_filled(len: usize, value: f64) -> Result<Vec<f64>> {
     let mut vec = Vec::new();
     vec.try_reserve_exact(len).map_err(|err| {
@@ -119,46 +365,17 @@ impl QrStepWorkspace {
 /// Overflow- and underflow-safe Euclidean 2-norm `||v||_2`.
 #[inline]
 fn scaled_norm(values: &[f64]) -> f64 {
-    let mut scale = 0.0_f64;
-    for &value in values {
-        if !value.is_finite() {
-            return f64::NAN;
-        }
-        scale = scale.max(value.abs());
-    }
-    if scale == 0.0 {
-        return 0.0;
-    }
-    let sum_sq: f64 = values
-        .iter()
-        .map(|&value| {
-            let u = value / scale;
-            u * u
-        })
-        .sum();
-    scale * sum_sq.sqrt()
+    crate::math::summation::scaled_norm(values).unwrap_or(f64::NAN)
 }
 
 /// Overflow- and underflow-safe Euclidean 2-norm of column `col` of an `m x n` row-major matrix.
 #[inline]
 fn scaled_column_norm(matrix: &[f64], m: usize, n: usize, col: usize) -> f64 {
-    let mut scale = 0.0_f64;
-    for row in 0..m {
-        let value = matrix[row * n + col];
-        if !value.is_finite() {
-            return f64::NAN;
-        }
-        scale = scale.max(value.abs());
-    }
-    if scale == 0.0 {
-        return 0.0;
-    }
-    let mut sum_sq = 0.0_f64;
-    for row in 0..m {
-        let u = matrix[row * n + col] / scale;
-        sum_sq += u * u;
-    }
-    scale * sum_sq.sqrt()
+    crate::math::summation::ScaledSumOfSquares::try_from_iter(
+        (0..m).map(|row| matrix[row * n + col]),
+    )
+    .and_then(|ssq| ssq.norm())
+    .unwrap_or(f64::NAN)
 }
 
 /// Termination reason for the Levenberg-Marquardt solver.
@@ -431,17 +648,19 @@ impl LevenbergMarquardtSolver {
                 )));
             }
 
-            let w_plus = step_minus / total_span;
-            let w_minus = step_plus / total_span;
             for i in 0..n_residuals {
-                let slope_plus = (scratch.r_plus[i] - base_resid[i]) / step_plus;
-                let slope_minus = (base_resid[i] - scratch.r_minus[i]) / step_minus;
-                let deriv = w_plus * slope_plus + w_minus * slope_minus;
-                if !deriv.is_finite() {
-                    return Err(invalid_lm(format!(
+                let deriv = fornberg_three_point_derivative(
+                    scratch.r_minus[i],
+                    base_resid[i],
+                    scratch.r_plus[i],
+                    step_minus,
+                    step_plus,
+                )
+                .map_err(|_| {
+                    invalid_lm(format!(
                         "LM finite-difference Jacobian entry ({i}, {j}) is non-finite"
-                    )));
-                }
+                    ))
+                })?;
                 out[i * n_params + j] = deriv;
             }
             scratch.params_plus[j] = p_j;
@@ -467,12 +686,12 @@ impl LevenbergMarquardtSolver {
         }
 
         let mut c_max = 0.0_f64;
-        for col in 0..n {
+        for (col, slot) in ws.col_norms.iter_mut().enumerate().take(n) {
             let norm = scaled_column_norm(jacobian, m, n, col);
             if !norm.is_finite() {
                 return Err(invalid_lm("LM Jacobian column norm is non-finite"));
             }
-            ws.col_norms[col] = norm;
+            *slot = norm;
             c_max = c_max.max(norm);
         }
         ws.c_max = c_max;

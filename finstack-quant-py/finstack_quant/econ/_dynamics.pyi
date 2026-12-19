@@ -347,15 +347,25 @@ def panel_projection(spec: PanelProjectionSpec) -> ProjectionFit:
 def regime(spec: RegimeSpec) -> RegimeFit:
     """Fit a two-state Markov switching regression with changing means and variances.
 
+    Accepts intercept-only series when ``names=[]``, ``x=[]``, and ``lags=0`` as well
+    as autoregressive or external-regressor specifications. States are ordered by
+    increasing conditional mean at training-average predictors (with variance breaking
+    ties). Parameters are fitted strictly on ``train_rows``; ``filtered`` updates forward
+    without lookahead, whereas ``smoothed`` conditions retrospectively on all supplied
+    observations including any holdout tail.
+
     Parameters
     ----------
     spec : RegimeSpec
-        Chronological response levels, explanatory rows and autoregressive settings on a common time grid.
+        Chronological response levels, explanatory rows, lag count, and initial
+        training length ``train_rows`` on a common time grid.
 
     Returns
     -------
     RegimeFit
-        State estimates, transition probabilities and separate filtered and retrospective probabilities.
+        State coefficients, training-average means, conditional variances, transition
+        probabilities, expected state durations (reciprocal exit probabilities),
+        training log likelihood, and predicted, filtered, and smoothed probabilities.
 
     Raises
     ------

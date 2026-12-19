@@ -10,15 +10,7 @@ fn test_long_position_pnl() {
     let (as_of, start, end) = standard_dates();
 
     // Long position with quoted price 97.50 (2.5% implied rate)
-    let future = create_custom_future(
-        "LONG",
-        1_000_000.0,
-        start,
-        start,
-        end,
-        97.50,
-        Position::Long,
-    );
+    let future = create_custom_future("LONG", 1.0, start, start, end, 97.50, Position::Long);
 
     // Market rate 5% > implied 2.5% => negative P&L for long
     let market = build_standard_market(as_of, 0.05);
@@ -36,15 +28,7 @@ fn test_short_position_pnl() {
     let (as_of, start, end) = standard_dates();
 
     // Short position with quoted price 97.50 (2.5% implied rate)
-    let future = create_custom_future(
-        "SHORT",
-        1_000_000.0,
-        start,
-        start,
-        end,
-        97.50,
-        Position::Short,
-    );
+    let future = create_custom_future("SHORT", 1.0, start, start, end, 97.50, Position::Short);
 
     // Market rate 5% > implied 2.5% => positive P&L for short
     let market = build_standard_market(as_of, 0.05);
@@ -62,36 +46,16 @@ fn test_long_vs_short_symmetry() {
     let (as_of, start, end) = standard_dates();
     let market = build_standard_market(as_of, 0.05);
 
-    let long = create_custom_future(
-        "LONG",
-        1_000_000.0,
-        start,
-        start,
-        end,
-        97.50,
-        Position::Long,
-    );
-    let short = create_custom_future(
-        "SHORT",
-        1_000_000.0,
-        start,
-        start,
-        end,
-        97.50,
-        Position::Short,
-    );
+    let long = create_custom_future("LONG", 1.0, start, start, end, 97.50, Position::Long);
+    let short = create_custom_future("SHORT", 1.0, start, start, end, 97.50, Position::Short);
 
     let pv_long = long.value(&market, as_of).unwrap().amount();
     let pv_short = short.value(&market, as_of).unwrap().amount();
 
-    // Long and short should be opposite signs and equal magnitude
-    assert!(
-        (pv_long + pv_short).abs() < 1e-6,
-        "Long and short should offset: {} + {} = {}",
-        pv_long,
-        pv_short,
-        pv_long + pv_short
-    );
+    // 97.50 entry, USD 2,500 per point, 5% continuous ACT/360
+    // projection for July 1 to October 1 with zero adjustment.
+    assert!((pv_long - (-6_330.202_349_658_476)).abs() < 1e-6);
+    assert!((pv_short - 6_330.202_349_658_476).abs() < 1e-6);
 }
 
 #[test]
@@ -100,36 +64,15 @@ fn test_multiple_contracts_scaling() {
     let market = build_standard_market(as_of, 0.05);
 
     // Single contract
-    let single = create_custom_future(
-        "SINGLE",
-        1_000_000.0,
-        start,
-        start,
-        end,
-        97.50,
-        Position::Long,
-    );
+    let single = create_custom_future("SINGLE", 1.0, start, start, end, 97.50, Position::Long);
     let pv_single = single.value(&market, as_of).unwrap().amount();
 
     // Five contracts
-    let multiple = create_custom_future(
-        "FIVE",
-        5_000_000.0,
-        start,
-        start,
-        end,
-        97.50,
-        Position::Long,
-    );
+    let multiple = create_custom_future("FIVE", 5.0, start, start, end, 97.50, Position::Long);
     let pv_multiple = multiple.value(&market, as_of).unwrap().amount();
 
-    // PV is linear in contract size — must hold to float precision
-    assert!(
-        (pv_multiple - 5.0 * pv_single).abs() < 1e-6,
-        "5 contracts must be exactly 5x single: {} vs {}",
-        pv_multiple,
-        5.0 * pv_single
-    );
+    assert!((pv_multiple - (-31_651.011_748_292_38)).abs() < 1e-6);
+    assert!((pv_single - (-6_330.202_349_658_476)).abs() < 1e-6);
 }
 
 #[test]
@@ -142,7 +85,7 @@ fn test_near_term_vs_far_forward() {
 
     let near_future = create_custom_future(
         "NEAR",
-        1_000_000.0,
+        1.0,
         near_start,
         near_start,
         near_end,
@@ -151,7 +94,7 @@ fn test_near_term_vs_far_forward() {
     );
     let far_future = create_custom_future(
         "FAR",
-        1_000_000.0,
+        1.0,
         far_start,
         far_start,
         far_end,
@@ -170,22 +113,17 @@ fn test_near_term_vs_far_forward() {
 #[test]
 fn test_zero_rate_environment() {
     let (as_of, start, end) = standard_dates();
-    let market = build_standard_market(as_of, 0.001); // Very low but non-zero rate
 
     // Quoted price 99.9 => 0.1% implied rate
-    let future = create_custom_future(
-        "LOW_RATE",
-        1_000_000.0,
-        start,
-        start,
-        end,
-        99.9,
-        Position::Long,
-    );
-    let pv = future.value(&market, as_of).unwrap();
-
-    // Should produce valid valuation
-    assert!(pv.amount().is_finite());
+    let future = create_custom_future("LOW_RATE", 1.0, start, start, end, 99.9, Position::Long);
+    // The July-October quarter has 92 ACT/360 days. Offline model marks
+    // against 99.9 entry at USD 2,500/point. Allow floating subtraction noise.
+    for (rate, expected_usd) in [(0.0, 250.0), (0.001, -0.031_947_165_801_682_33)] {
+        let pv = future
+            .value(&build_standard_market(as_of, rate), as_of)
+            .unwrap();
+        assert!((pv.amount() - expected_usd).abs() < 1e-8, "{rate}: {pv:?}");
+    }
 }
 
 #[test]
@@ -193,15 +131,7 @@ fn test_high_rate_environment() {
     let (as_of, start, end) = standard_dates();
     let market = build_standard_market(as_of, 0.10); // 10% rates
 
-    let future = create_custom_future(
-        "HIGH_RATE",
-        1_000_000.0,
-        start,
-        start,
-        end,
-        90.0,
-        Position::Long,
-    );
+    let future = create_custom_future("HIGH_RATE", 1.0, start, start, end, 90.0, Position::Long);
     let pv = future.value(&market, as_of).unwrap();
 
     // Should still produce valid valuation
@@ -242,29 +172,15 @@ fn test_fractional_notional() {
     let market = build_standard_market(as_of, 0.05);
 
     // 0.5 contracts
-    let fractional =
-        create_custom_future("FRAC", 500_000.0, start, start, end, 97.50, Position::Long);
+    let fractional = create_custom_future("FRAC", 0.5, start, start, end, 97.50, Position::Long);
     let pv_frac = fractional.value(&market, as_of).unwrap().amount();
 
     // Full contract
-    let full = create_custom_future(
-        "FULL",
-        1_000_000.0,
-        start,
-        start,
-        end,
-        97.50,
-        Position::Long,
-    );
+    let full = create_custom_future("FULL", 1.0, start, start, end, 97.50, Position::Long);
     let pv_full = full.value(&market, as_of).unwrap().amount();
 
-    // PV is linear in contract size — must hold to float precision
-    assert!(
-        (pv_frac - 0.5 * pv_full).abs() < 1e-6,
-        "Half contract must be exactly 0.5x full: {} vs {}",
-        pv_frac,
-        0.5 * pv_full
-    );
+    assert!((pv_frac - (-3_165.101_174_829_238)).abs() < 1e-6);
+    assert!((pv_full - (-6_330.202_349_658_476)).abs() < 1e-6);
 }
 
 #[test]

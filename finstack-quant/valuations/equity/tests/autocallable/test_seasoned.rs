@@ -203,8 +203,7 @@ fn all_past_observations_give_deterministic_payoff() {
 
     // Participation payoff: final fixing 92 < initial 100 => ratio 1.0
     // (principal back), discounted ~16 days at 3%.
-    let df = (-RATE * 16.0 / 365.0).exp();
-    let expected = 100_000.0 * df;
+    let expected = 99868.5795830497;
     assert!(
         (pv.amount() - expected).abs() / expected < 1e-3,
         "deterministic payoff expected ~{expected}, got {}",
@@ -228,7 +227,7 @@ fn all_past_observations_give_deterministic_payoff() {
     ki_hit.final_barrier = 0.9;
     ki_hit.final_payoff_type = FinalPayoffType::KnockInPut { strike_ratio: 1.0 };
     let pv_hit = ki_hit.value(&market, as_of).expect("ki hit pv");
-    let expected_hit = 100_000.0 * (1.0 - 0.08) * df;
+    let expected_hit = 91879.0932164057;
     assert!(
         (pv_hit.amount() - expected_hit).abs() / expected_hit < 1e-3,
         "knocked-in note must pay principal minus put loss: expected ~{expected_hit}, got {}",

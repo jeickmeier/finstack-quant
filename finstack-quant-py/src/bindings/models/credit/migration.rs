@@ -16,8 +16,7 @@ use pyo3::types::{PyList, PyModule};
     module = "finstack_quant.models.credit.migration",
     name = "RatingScale",
     frozen,
-    eq,
-    skip_from_py_object
+    eq
 )]
 #[derive(Clone, PartialEq)]
 pub(crate) struct PyRatingScale {
@@ -130,8 +129,7 @@ wire_methods!(
 #[pyclass(
     module = "finstack_quant.models.credit.migration",
     name = "TransitionMatrix",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub(crate) struct PyTransitionMatrix {
@@ -294,8 +292,7 @@ wire_methods!(
 #[pyclass(
     module = "finstack_quant.models.credit.migration",
     name = "GeneratorMatrix",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub(crate) struct PyGeneratorMatrix {
@@ -390,8 +387,7 @@ wire_methods!(
 #[pyclass(
     module = "finstack_quant.models.credit.migration",
     name = "RatingPath",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub(crate) struct PyRatingPath {
@@ -461,8 +457,7 @@ wire_methods!(
 #[pyclass(
     module = "finstack_quant.models.credit.migration",
     name = "RatingPaths",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub(crate) struct PyRatingPaths {
@@ -538,8 +533,7 @@ wire_methods!(
 #[pyclass(
     module = "finstack_quant.models.credit.migration",
     name = "MigrationSimulator",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub(crate) struct PyMigrationSimulator {

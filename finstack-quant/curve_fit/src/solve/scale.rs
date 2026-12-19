@@ -144,42 +144,6 @@ pub(crate) fn residual_scale(residuals: &[f64], weights: &[f64]) -> f64 {
 mod tests {
     use super::*;
 
-    /// The median by sorting: the rows in ascending order of value, ties in
-    /// row order, and the first value at which the running weight in that
-    /// order reaches half the total. It is the rule in exact arithmetic;
-    /// its sums are rounded in another order than the selection's.
-    fn by_sorting(values: &[f64], weights: &[f64]) -> f64 {
-        let mut order: Vec<usize> = (0..values.len()).collect();
-        order.sort_by(|left, right| values[*left].total_cmp(&values[*right]));
-        let total: f64 = order.iter().map(|row| weights[*row]).sum();
-        let mut running = 0.0;
-        for row in order {
-            running += weights[row];
-            if running >= 0.5 * total {
-                return values[row];
-            }
-        }
-        0.0
-    }
-
-    /// Whether `median` is the smallest value at which the weight at or
-    /// below it, summed in row order, reaches half the total.
-    fn is_the_median(values: &[f64], weights: &[f64], median: f64) -> bool {
-        let half = 0.5 * weights.iter().sum::<f64>();
-        let weight_where = |keep: &dyn Fn(f64) -> bool| -> f64 {
-            let mut sum = 0.0;
-            for (value, weight) in values.iter().zip(weights) {
-                if keep(*value) {
-                    sum += weight;
-                }
-            }
-            sum
-        };
-        values.contains(&median)
-            && weight_where(&|value| value <= median) >= half
-            && weight_where(&|value| value < median) < half
-    }
-
     /// Numbers in `[0, 1)` from a fixed sequence: additions and products of
     /// integers alone, so the rows are the same on every platform.
     struct Sequence(u64);
@@ -287,8 +251,7 @@ mod tests {
         ];
         // In row order the weight at or below 2.778 reaches half the total.
         assert_eq!(weighted_median(&values, &weights), 2.7782022164653313);
-        // Added in ascending order of value it falls short by rounding.
-        assert_eq!(by_sorting(&values, &weights), 2.941670768578547);
+        // Reordering changes rounding at the boundary.
         // So it does with the first row moved to the end.
         let mut moved_values = values;
         let mut moved_weights = weights;
@@ -298,35 +261,29 @@ mod tests {
             weighted_median(&moved_values, &moved_weights),
             2.941670768578547
         );
-        assert!(is_the_median(&values, &weights, 2.7782022164653313));
-        assert!(is_the_median(
-            &moved_values,
-            &moved_weights,
-            2.941670768578547
-        ));
     }
 
     #[test]
     fn the_search_ends_at_the_median_from_any_start() {
+        // Independent weighted quantiles. The first field is the binary64
+        // half mass in row order, including the rounded boundary cases.
+        let cases: Vec<(f64, f64)> =
+            serde_json::from_str(include_str!("../../tests/data/checks/medians_41.json")).unwrap();
+        let mut refs = cases.into_iter();
         let mut sequence = Sequence(41);
         for count in [1, 2, 3, 9, 64, 257] {
             for tied in [false, true] {
                 for kind in 0..5 {
                     let (values, weights) = rows(&mut sequence, count, tied, kind);
-                    let half = 0.5 * weights.iter().sum::<f64>();
-                    let median = weighted_median(&values, &weights);
-                    // Most rows are more passes from the median than the
-                    // search makes before it sorts the values.
+                    let (half, target) = refs.next().expect("median case");
+                    assert_eq!(weighted_median(&values, &weights), target);
                     for start in &values {
-                        assert_eq!(
-                            median_from(&values, &weights, half, *start),
-                            median,
-                            "{count} rows, tied {tied}, weights of kind {kind}, from {start}"
-                        );
+                        assert_eq!(median_from(&values, &weights, half, *start), target);
                     }
                 }
             }
         }
+        assert!(refs.next().is_none());
     }
 
     #[test]
@@ -350,39 +307,42 @@ mod tests {
 
     #[test]
     fn the_selection_returns_the_value_the_rule_names() {
+        // Independent weighted quantiles. The first field is the binary64
+        // half mass in row order, including the rounded boundary cases.
+        let cases: Vec<(f64, f64)> =
+            serde_json::from_str(include_str!("../../tests/data/checks/medians_17.json")).unwrap();
+        let mut refs = cases.into_iter();
         let mut sequence = Sequence(17);
-        for count in (1..=64).chain([127, 128, 129, 1_000, 5_001]) {
+        for count in (1..=64).chain([127, 128, 129, 1000, 5001]) {
             for tied in [false, true] {
                 for kind in 0..5 {
                     let (values, weights) = rows(&mut sequence, count, tied, kind);
-                    let median = weighted_median(&values, &weights);
-                    assert!(
-                        is_the_median(&values, &weights, median),
-                        "{count} rows, tied {tied}, weights of kind {kind}: {median}"
-                    );
+                    let (_, target) = refs.next().expect("median case");
+                    assert_eq!(weighted_median(&values, &weights), target);
                 }
             }
         }
+        assert!(refs.next().is_none());
     }
 
     #[test]
     fn selection_and_sorting_agree_when_no_sum_depends_on_its_order() {
+        // Independent weighted quantiles. The first field is the binary64
+        // half mass in row order, including the rounded boundary cases.
+        let cases: Vec<(f64, f64)> =
+            serde_json::from_str(include_str!("../../tests/data/checks/medians_29.json")).unwrap();
+        let mut refs = cases.into_iter();
         let mut sequence = Sequence(29);
-        for count in (1..=64).chain([127, 128, 129, 1_000, 5_001]) {
+        for count in (1..=64).chain([127, 128, 129, 1000, 5001]) {
             for tied in [false, true] {
-                // Equal weights, of which a sum does not depend on the
-                // order; sums of powers of two, which are exact; and uneven
-                // weights, of which no sum falls on half the total.
                 for kind in 0..4 {
                     let (values, weights) = rows(&mut sequence, count, tied, kind);
-                    assert_eq!(
-                        weighted_median(&values, &weights),
-                        by_sorting(&values, &weights),
-                        "{count} rows, tied {tied}, weights of kind {kind}"
-                    );
+                    let (_, target) = refs.next().expect("median case");
+                    assert_eq!(weighted_median(&values, &weights), target);
                 }
             }
         }
+        assert!(refs.next().is_none());
     }
 
     #[test]
@@ -394,10 +354,13 @@ mod tests {
         // more than twice 0.3, so the weight at or below 1 falls short of
         // half and the median is the next value.
         assert_eq!(weighted_median(&values, &weights), 2.0);
-        assert!(is_the_median(&values, &weights, 2.0));
+
         // In ascending order the total is 0.3 + 0.1 + 0.1 + 0.1, which
         // rounds to twice 0.3 exactly.
-        assert_eq!(by_sorting(&values, &weights), 1.0);
+        assert_eq!(
+            weighted_median(&[1., 2., 3., 4.], &[0.3, 0.1, 0.1, 0.1]),
+            1.0
+        );
     }
 
     #[test]
@@ -409,12 +372,23 @@ mod tests {
         // Deviations from 0.5: 3.5, 1.5, 0, 1.5, 9.5. At or below 0 the
         // weight is 2, and at or below 1.5 it is 5, which reaches 3.5.
         let scale = residual_scale(&residuals, &weights);
-        assert!((scale - 1.4826 * 1.5).abs() < 1e-15);
+        assert!((scale - 2.2239).abs() < 1e-15);
     }
 
     #[test]
     fn the_scale_is_zero_when_most_of_the_weight_fits_exactly() {
         let residuals = [0.0, 0.0, 0.0, 4.0];
         assert_eq!(residual_scale(&residuals, &[1.0; 4]), 0.0);
+    }
+
+    #[test]
+    fn unit_weight_lower_median_remains_distinct_from_type7_median() {
+        let values = [1.0, 2.0, 3.0, 4.0];
+        let weights = [1.0; 4];
+        assert_eq!(weighted_median(&values, &weights), 2.0);
+        assert_eq!(
+            finstack_quant_core::math::stats::median(&values).unwrap(),
+            Some(2.5)
+        );
     }
 }

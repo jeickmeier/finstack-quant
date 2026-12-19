@@ -16,7 +16,8 @@ mod dates_calendars_wire_keys;
 mod exotic_payoff_wire_keys;
 mod fx_money_market_wire_keys;
 mod listed_future_wire_keys;
-pub(crate) mod loan_facility_wire_keys;
+mod loan_facility_wire_keys;
+pub(crate) mod pricing_cases;
 mod private_markets_wire_keys;
 mod rates_projection_wire_keys;
 mod registry_coverage;
@@ -63,6 +64,9 @@ mod basket;
 
 /// Total Return Swap (TRS) tests - Cross-family equity and FI index TRS suites
 mod trs;
+
+/// Cross-family equity and FX variance-swap parity tests
+mod variance_swap;
 
 // FX Derivatives
 

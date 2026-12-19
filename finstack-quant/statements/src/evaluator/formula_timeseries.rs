@@ -277,7 +277,13 @@ pub(crate) fn eval_growth_rate(
             "growth_rate() requires increasing observation dates",
         ));
     }
-    let growth = (ending / base).powf(1.0 / elapsed_years) - 1.0;
+    let growth = finstack_quant_core::math::growth::annualize_positive_ratio(
+        base,
+        ending,
+        elapsed_years,
+        "growth_rate()",
+    )
+    .map_err(|err| eval_error(node_id, err.to_string()))?;
     Ok(Value::Scalar(here.finite(growth, "growth_rate()")?))
 }
 

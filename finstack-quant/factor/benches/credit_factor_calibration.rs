@@ -24,15 +24,6 @@ use finstack_quant_factor::credit::hierarchy::{
 use serde_json::{Value, json};
 use time::Month;
 
-/// Deterministic pseudo-random float in [0, 1) based on two seed ints.
-fn det_rand(seed_a: usize, seed_b: usize) -> f64 {
-    let x = (seed_a.wrapping_mul(1_664_525).wrapping_add(1_013_904_223))
-        ^ (seed_b
-            .wrapping_mul(6_364_136_223_846_793_005usize)
-            .wrapping_add(1_442_695_040_888_963_407usize));
-    (x & 0xFFFF) as f64 / 65535.0
-}
-
 /// Generate a regular sequence of monthly ISO date strings ending at `2024-03-15`.
 fn monthly_dates(n: usize) -> Vec<String> {
     let end = Date::from_calendar_date(2024, Month::March, 15).unwrap();
@@ -64,32 +55,19 @@ fn build_inputs(n_issuers: usize, n_months: usize, n_levels: usize) -> CreditCal
     let dates = monthly_dates(n_months);
     let as_of = dates.last().unwrap().clone();
 
-    let generic_values: Vec<f64> = (0..n_months)
-        .map(|i| 0.01 + 0.00005 * (i as f64 * 0.3_f64).sin())
-        .collect();
-
+    let panel: Vec<Vec<f64>> =
+        serde_json::from_str(include_str!("support/legacy_credit.json")).unwrap();
+    let generic_values = &panel[0];
+    assert_eq!(generic_values.len(), n_months);
     let mut spreads = serde_json::Map::new();
     let mut tags_map = serde_json::Map::new();
     let mut as_of_spreads = serde_json::Map::new();
 
     for idx in 0..n_issuers {
         let id = format!("ISSUER-{idx:04}");
-        let base = 0.008 + (idx % 200) as f64 * 0.00015;
-        let beta_pc = 0.4 + (idx % 10) as f64 * 0.06;
-
-        let series: Vec<Value> = (0..n_months)
-            .map(|t| {
-                let v = base + beta_pc * (generic_values[t] - 0.01) + 0.0002 * det_rand(idx, t)
-                    - 0.0001;
-                Value::from(v)
-            })
-            .collect();
-
-        as_of_spreads.insert(
-            id.clone(),
-            Value::from(series.last().unwrap().as_f64().unwrap()),
-        );
-        spreads.insert(id.clone(), Value::Array(series));
+        let series = &panel[idx + 1];
+        as_of_spreads.insert(id.clone(), Value::from(*series.last().unwrap()));
+        spreads.insert(id.clone(), json!(series));
 
         let mut tag_row = serde_json::Map::new();
         if n_levels >= 1 {
@@ -146,6 +124,7 @@ fn build_config(n_levels: usize) -> CreditCalibrationConfig {
         use_returns_or_levels: PanelSpace::Returns,
         panel_frequency: finstack_quant_factor::credit::calibration::PanelFrequency::Monthly,
         bucket_weighting: finstack_quant_factor::credit::calibration::BucketWeighting::Equal,
+        correlation_repair: Default::default(),
     }
 }
 
@@ -161,6 +140,12 @@ fn bench_credit_factor_calibration(c: &mut Criterion) {
     let inputs = build_inputs(n_issuers, n_months, n_levels);
     let config = build_config(n_levels);
     let calibrator = CreditCalibrator::new(config);
+    // Fixed bp references from the decimal panel. IG members have equal weights.
+    let control = calibrator.calibrate(inputs.clone()).expect("calibration");
+    assert_eq!(control.issuer_betas.len(), 50);
+    assert_eq!(control.issuer_betas[0].betas.pc, 1.);
+    assert!((control.anchor_state.pc - 99.56015212001417).abs() < 1e-10);
+    assert!((control.anchor_state.by_level[0].values["IG"] - 16.10719317302212).abs() < 1e-10);
 
     group.throughput(Throughput::Elements(n_issuers as u64));
 

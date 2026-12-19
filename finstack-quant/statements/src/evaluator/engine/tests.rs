@@ -388,3 +388,140 @@ fn as_of_hides_future_actual_values() {
         Some(CellSource::Formula)
     );
 }
+
+// The production period transaction owns rollback, including state touched before
+// a late payment-rung error. Never stage a copy in the test driver.
+#[test]
+fn waterfall_errors_preserve_state_and_retry_matches_a_clean_run() {
+    use super::PeriodEval;
+    use crate::capital_structure::{
+        CapitalStructureState, FacilitySelection, PaymentPriority, PikElectionSpec, PikToggleSpec,
+        PrepaymentSpec, WaterfallSpec,
+    };
+    use crate::evaluator::{EvaluationContext, capital_structure_runtime::CapitalStructureRun};
+    use crate::types::FinancialStatementInstrument;
+    use finstack_quant_cashflows::builder::{AmortizationSpec, CouponType, RateSpec};
+    use finstack_quant_core::{currency::Currency, dates::Tenor, money::Money};
+    use finstack_quant_valuations::instruments::fixed_income::term_loan::TermLoan;
+    use rust_decimal::Decimal;
+    use std::sync::Arc;
+    use time::macros::date;
+    let period = PeriodId::quarter(2025, 1).expect("quarter");
+    let market = MarketContext::new();
+    let issue = date!(2025 - 01 - 01);
+    let usd = |n: i64| Money::from((n, Currency::USD));
+    let model_for = |cash, denominator| {
+        let mut loan = TermLoan::example().expect("loan");
+        loan.id = "TL-1".into();
+        loan.issue_date = issue;
+        loan.maturity = date!(2027 - 01 - 01);
+        loan.notional_limit = usd(1_000);
+        loan.rate = RateSpec::Fixed { rate: 0.08 };
+        loan.frequency = Tenor::quarterly();
+        loan.calendar_id = None;
+        loan.call_schedule = None;
+        loan.coupon_type = CouponType::Cash;
+        loan.amortization = AmortizationSpec::None;
+        let mut builder = ModelBuilder::new("rollback");
+        builder.periods("2025Q1..Q1", None).expect("period");
+        builder.value_scalar("cash", &[(period, cash)]);
+        builder.value_scalar("liquidity", &[(period, 50.0)]);
+        builder.value_scalar("denominator", &[(period, denominator)]);
+        builder.add_debt("TL-1", FinancialStatementInstrument::TermLoan(loan));
+        builder.waterfall(WaterfallSpec {
+            priority_of_payments: vec![
+                PaymentPriority::Fees,
+                PaymentPriority::Interest,
+                PaymentPriority::Amortization,
+                PaymentPriority::MandatoryPrepayment,
+                PaymentPriority::Equity,
+            ],
+            available_cash_node: "cash".into(),
+            pik_toggle: Some(PikToggleSpec {
+                liquidity_metric: "liquidity".into(),
+                threshold: 100.0,
+                elections: vec![PikElectionSpec {
+                    instrument_id: "TL-1".into(),
+                    pik_fraction: Decimal::ONE,
+                    min_coupon_periods: 3,
+                    notice_days: 0,
+                    pik_margin_step_bp: Decimal::ZERO,
+                }],
+            }),
+            mandatory_prepayment: Some(PrepaymentSpec {
+                amount: "50 / denominator".into(),
+                facilities: FacilitySelection::AllEligible,
+            }),
+            ..Default::default()
+        });
+        builder.build().expect("valid waterfall model")
+    };
+    let valid = model_for(1_000.0, 1.0);
+    let mut evaluator = Evaluator::new();
+    let prepared = evaluator.prepare(&valid).expect("prepare");
+    let setup = evaluator
+        .run_setup(&valid, &prepared, Some((&market, issue)))
+        .expect("setup");
+    let capital = setup.capital.expect("debt");
+    let run = |model: &FinancialModelSpec, state: &mut CapitalStructureState| {
+        let mut evaluator = Evaluator::new();
+        let plan = evaluator.prepare(model).expect("prepare");
+        let mut context = EvaluationContext::new_with_history(
+            period,
+            Arc::new(setup.history.clone()),
+            Arc::default(),
+        );
+        evaluator.evaluate_period_dynamic(
+            PeriodEval {
+                model,
+                period: model.periods.first().expect("Q1"),
+                eval_order: &plan.eval_order,
+            },
+            &mut context,
+            CapitalStructureRun {
+                market_ctx: &market,
+                as_of: issue,
+                instruments: &capital.instruments,
+                state,
+                affected_nodes: &capital.affected_nodes,
+            },
+            None,
+        )
+    };
+    let mut initial = capital.opening_state;
+    initial.interest_shortfall.insert("TL-1".into(), usd(20));
+    initial.fee_shortfall.insert("TL-1".into(), usd(10));
+    let check_opening = |state: &CapitalStructureState| {
+        // The dated January 1 draw funds the $1,000 on day one, after opening.
+        assert_eq!(state.opening_balances["TL-1"], usd(0));
+        assert_eq!(state.interest_shortfall["TL-1"], usd(20));
+        assert_eq!(state.fee_shortfall["TL-1"], usd(10));
+        assert!(state.closing_balances.is_empty());
+        assert!(state.coupon_elections.is_empty());
+    };
+    let mut clean_state = initial.clone();
+    let clean = run(&valid, &mut clean_state).expect("clean run");
+    for invalid in [model_for(1e100, 1.0), model_for(1_000.0, 0.0)] {
+        let mut state = initial.clone();
+        check_opening(&state);
+        run(&invalid, &mut state).expect_err("invalid cash or division by zero");
+        check_opening(&state);
+        let retry = run(&valid, &mut state).expect("retry");
+        // First coupon settles April 1. Only carried claims and the $50
+        // mandatory prepayment consume the $1,000 pool in Q1.
+        let flow = &retry.by_instrument["TL-1"][&period];
+        assert_eq!(flow.debt_balance, usd(950));
+        assert_eq!(flow.principal_payment, usd(50));
+        assert_eq!(flow.interest_expense_cash, usd(20));
+        assert_eq!(flow.fees, usd(10));
+        assert_eq!(retry.equity_distribution[&period], usd(920));
+        assert_eq!(state.closing_balances["TL-1"], usd(950));
+        assert!(state.interest_shortfall.is_empty());
+        assert!(state.fee_shortfall.is_empty());
+        let elections = &state.coupon_elections["TL-1"];
+        assert_eq!(elections.len(), 1);
+        assert_eq!(elections[0].effective_date, date!(2025 - 04 - 01));
+        assert_eq!(state.closing_balances, clean_state.closing_balances);
+        assert_eq!(retry.equity_distribution, clean.equity_distribution);
+    }
+}

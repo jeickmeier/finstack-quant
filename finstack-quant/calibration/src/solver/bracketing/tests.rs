@@ -148,10 +148,14 @@ mod unit_tests {
             .expect("solver error");
         if let Some(r) = root {
             // Must be near a real root; never far from one.
-            let d_to_real_roots = [1.0_f64, 0.6180339887, -1.6180339887]
-                .iter()
-                .map(|root| (r - root).abs())
-                .fold(f64::INFINITY, f64::min);
+            let d_to_real_roots = [
+                1.0_f64,
+                std::f64::consts::GOLDEN_RATIO - 1.0,
+                -std::f64::consts::GOLDEN_RATIO,
+            ]
+            .iter()
+            .map(|root| (r - root).abs())
+            .fold(f64::INFINITY, f64::min);
             assert!(
                 d_to_real_roots < 1e-6,
                 "solver returned r={r} which is not near any real root of x^3-2x+1"
@@ -440,7 +444,7 @@ mod unit_tests {
         )
         .expect("solve");
         let root = root.expect("feasible root");
-        assert!((root * root - 0.16).abs() < 1e-12);
+        assert!((root - 0.4).abs() < 1e-12);
         assert!(diag.is_sign_change_bracket);
         assert_eq!(calls.get(), diag.eval_count);
         assert!(

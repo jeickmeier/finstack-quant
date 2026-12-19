@@ -17,7 +17,7 @@
 
 use finstack_quant_cashflows::builder::RateSpec;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, DateExt};
+use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations_core::results::structured_credit::TrancheSeniority;
@@ -25,10 +25,11 @@ use finstack_quant_valuations_structured_credit::structured_credit::CoverageTest
 use finstack_quant_valuations_structured_credit::structured_credit::WaterfallContext;
 use finstack_quant_valuations_structured_credit::structured_credit::WaterfallDistribution;
 use finstack_quant_valuations_structured_credit::structured_credit::{
-    AllocationMode, AssetPool, DealType, ManagementFeeType, PaymentCalculation, PaymentType,
-    Recipient, RecipientType, Tranche, TrancheStructure, Waterfall, WaterfallTier,
+    AllocationMode, AssetPool, AssetType, DealType, ManagementFeeType, PaymentCalculation,
+    PaymentType, PoolAsset, Recipient, RecipientType, Tranche, TrancheStructure, Waterfall,
+    WaterfallTier,
 };
-use time::Duration;
+use time::macros::date;
 
 // Market-Standard Tolerances for Waterfall Tests
 
@@ -36,62 +37,22 @@ use time::Duration;
 /// within f64 representation error (1 cent on any amount).
 const CASH_TOLERANCE: f64 = 0.01;
 
-/// Helper to create a simple market context for testing
-fn create_test_market() -> MarketContext {
-    MarketContext::new()
+fn usd(amount: f64) -> Money {
+    Money::new(amount, Currency::USD).expect("USD fixture")
 }
 
-/// Helper to create a test asset pool
-fn create_test_pool(balance: f64, currency: Currency) -> AssetPool {
-    use finstack_quant_core::types::CreditRating;
-    use finstack_quant_core::types::InstrumentId;
-    use finstack_quant_valuations_structured_credit::structured_credit::{AssetType, PoolAsset};
-
-    let mut pool = AssetPool::new("TEST_POOL", DealType::Clo, currency);
-
-    // Add assets to match the specified balance
-    let num_assets = 10;
-    let asset_balance = balance / num_assets as f64;
-
-    for i in 0..num_assets {
-        let asset = PoolAsset {
-            day_count: finstack_quant_core::dates::DayCount::Act360,
-            id: InstrumentId::new(format!("ASSET_{}", i)),
-            asset_type: AssetType::FirstLienLoan {},
-            balance: Money::new(asset_balance, currency).expect("valid money fixture"),
-            rate: 0.08,
-            spread_bp: Some(400.0),
-            forward_curve_id: Some("SOFR-3M".into()),
-            index_floor_bp: None,
-            reset_lag_days: Some(2),
-            maturity: Date::from_calendar_date(2030, time::Month::January, 1).unwrap(),
-            rating: Some(CreditRating::BB),
-            industry: Some("Technology".into()),
-            obligor_id: Some(format!("OBLIGOR_{}", i)),
-            defaulted: false,
-            recovery_amount: None,
-            default_date: None,
-            purchase_price: None,
-            acquisition_date: None,
-            origination_date: None,
-            smm_override: None,
-            mdr_override: None,
-            recovery_rate: None,
-            commitment: None,
-            contractual_payment: None,
-            amortization_term_months: None,
-            io_months: None,
-            market_price_pct: None,
-            delinquency_buckets: None,
-            balloon: None,
-            prepayment_penalty: None,
-            special_servicing: None,
-            noi: None,
-            liquidation: None,
-        };
-        pool.assets.push(asset);
-    }
-
+fn create_test_pool(balance: f64, deal_type: DealType, asset_type: AssetType) -> AssetPool {
+    let mut pool = AssetPool::new("TEST_POOL", deal_type, Currency::USD);
+    pool.assets.push(PoolAsset {
+        asset_type,
+        ..PoolAsset::fixed_rate_bond(
+            "COLLATERAL",
+            usd(balance),
+            0.08,
+            date!(2030 - 01 - 01),
+            DayCount::Act360,
+        )
+    });
     pool
 }
 
@@ -99,8 +60,8 @@ fn create_test_pool(balance: f64, currency: Currency) -> AssetPool {
 fn create_test_tranches(currency: Currency) -> TrancheStructure {
     let class_a = Tranche::new(
         "CLASS_A",
-        0.0,
-        70.0,
+        30.0,
+        100.0,
         TrancheSeniority::Senior,
         Money::new(175_000_000.0, currency).expect("valid money fixture"),
         RateSpec::Fixed { rate: 0.05 },
@@ -110,8 +71,8 @@ fn create_test_tranches(currency: Currency) -> TrancheStructure {
 
     let class_b = Tranche::new(
         "CLASS_B",
-        70.0,
-        85.0,
+        15.0,
+        30.0,
         TrancheSeniority::Mezzanine,
         Money::new(37_500_000.0, currency).expect("valid money fixture"),
         RateSpec::Fixed { rate: 0.065 },
@@ -121,8 +82,8 @@ fn create_test_tranches(currency: Currency) -> TrancheStructure {
 
     let class_c = Tranche::new(
         "CLASS_C",
-        85.0,
-        95.0,
+        5.0,
+        15.0,
         TrancheSeniority::Subordinated,
         Money::new(25_000_000.0, currency).expect("valid money fixture"),
         RateSpec::Fixed { rate: 0.08 },
@@ -132,8 +93,8 @@ fn create_test_tranches(currency: Currency) -> TrancheStructure {
 
     let equity = Tranche::new(
         "EQUITY",
-        95.0,
-        100.0,
+        0.0,
+        5.0,
         TrancheSeniority::Equity,
         Money::new(12_500_000.0, currency).expect("valid money fixture"),
         RateSpec::Fixed { rate: 0.0 },
@@ -144,24 +105,20 @@ fn create_test_tranches(currency: Currency) -> TrancheStructure {
     TrancheStructure::new(vec![class_a, class_b, class_c, equity]).unwrap()
 }
 
-#[allow(clippy::too_many_arguments)]
+/// Each row declares the opening collateral, total cash, interest and principal in USD.
 fn run_waterfall(
     waterfall: &Waterfall,
-    available_cash: Money,
-    interest_collections: Money,
-    payment_date: Date,
     tranches: &TrancheStructure,
-    pool_balance: Money,
-    period_start_override: Option<Date>,
     pool: &AssetPool,
-    market: &MarketContext,
+    payment_date: Date,
+    [balance, available, interest, principal]: [f64; 4],
 ) -> WaterfallDistribution {
-    let period_start = period_start_override
-        .unwrap_or_else(|| payment_date.add_months(-3).expect("valid date shift"));
-    // Tests treat everything above interest as principal proceeds.
-    let principal_collections = available_cash
-        .checked_sub(interest_collections)
-        .unwrap_or(Money::new(0.0, available_cash.currency()).expect("valid money fixture"));
+    let market = &MarketContext::new();
+    let period_start = date!(2024 - 01 - 01);
+    let pool_balance = usd(balance);
+    let available_cash = usd(available);
+    let interest_collections = usd(interest);
+    let principal_collections = usd(principal);
     let context = WaterfallContext {
         available_cash,
         interest_collections,
@@ -196,7 +153,11 @@ fn test_golden_clo_2_0_full_payment() {
     // Based on typical CLO structure with $250M collateral
 
     let currency = Currency::USD;
-    let pool = create_test_pool(250_000_000.0, currency);
+    let pool = create_test_pool(
+        250_000_000.0,
+        DealType::Cmbs,
+        AssetType::CommercialMortgage { ltv: Some(0.65) },
+    );
     let tranches = create_test_tranches(currency);
 
     // Build waterfall matching CLO 2.0 template
@@ -274,78 +235,54 @@ fn test_golden_clo_2_0_full_payment() {
         .validated()
         .expect("build waterfall");
 
-    let market = create_test_market();
-    let available_cash = Money::new(15_000_000.0, currency).expect("valid money fixture"); // Quarterly cash available
-    let interest_collections = Money::new(3_000_000.0, currency).expect("valid money fixture");
-    let payment_date = Date::from_calendar_date(2024, time::Month::April, 1).unwrap();
-    let pool_balance = Money::new(250_000_000.0, currency).expect("valid money fixture");
-    let period_start = payment_date - Duration::days(90);
+    // 91 actual days in the leap-year quarter. The contractual USD 5m of
+    // interest covers all three coupons and leaves a residual for equity.
     let result = run_waterfall(
         &waterfall,
-        available_cash,
-        interest_collections,
-        payment_date,
         &tranches,
-        pool_balance,
-        Some(period_start),
         &pool,
-        &market,
+        date!(2024 - 04 - 01),
+        [250_000_000.0, 15_000_000.0, 5_000_000.0, 10_000_000.0],
     );
-
-    // Verify tier allocations (fees, interest, coverage position, principal, equity)
+    // Independent ACT/360 amounts for 40 bp management, fixed trustee,
+    // then the 5%, 6.5%, and 8% claims on 175m, 37.5m and 25m.
     assert_eq!(result.tier_allocations.len(), 5);
-    assert_eq!(result.tier_allocations[2].0, "coverage");
-    assert_eq!(
-        result.tier_allocations[2].1.amount(),
-        0.0,
-        "a passing coverage position diverts nothing"
-    );
-
-    // Tier 1: Fees
-    let (tier_id, amount) = &result.tier_allocations[0];
-    assert_eq!(tier_id, "fees");
-    // Trustee: $50,000 (fixed) + Senior Mgmt: $250M × 0.004 / 4 = $250,000
-    // Total: $300,000.00 (exact deterministic calculation)
-    let expected_fees = 50_000.0 + (250_000_000.0 * 0.004 / 4.0);
-    assert!(
-        (amount.amount() - expected_fees).abs() < CASH_TOLERANCE,
-        "Fee allocation mismatch: expected {}, got {}",
-        expected_fees,
-        amount.amount()
-    );
-
-    // Tier 2: Interest payments
-    let (tier_id, _) = &result.tier_allocations[1];
-    assert_eq!(tier_id, "interest");
-
-    // Expected quarterly interest:
-    // Class A: $175M * 5% / 4 = $2,187,500
-    // Class B: $37.5M * 6.5% / 4 = $609,375
-    // Class C: $25M * 8% / 4 = $500,000
-    // Total: ~$3,296,875
-
-    // Coverage tests should pass (sufficient collateral)
+    for (tier, expected) in [
+        ("fees", 302_777.777_777_778),
+        ("interest", 3_333_506.944_444_445),
+        ("coverage", 0.0),
+        ("principal", 10_000_000.0),
+        ("equity", 1_363_715.277_777_778),
+    ] {
+        let paid = result
+            .tier_allocations
+            .iter()
+            .find(|(id, _)| id == tier)
+            .expect("tier")
+            .1;
+        assert!(
+            (paid.amount() - expected).abs() < CASH_TOLERANCE,
+            "{tier} paid {paid}"
+        );
+    }
+    for (id, expected) in [
+        ("class_a_int", 2_211_805.555_555_556),
+        ("class_b_int", 616_145.833_333_333_4),
+        ("class_c_int", 505_555.555_555_555_56),
+    ] {
+        let record = result
+            .payment_records
+            .iter()
+            .find(|r| r.recipient_id == id)
+            .expect("note interest");
+        assert!((record.paid_amount.amount() - expected).abs() < CASH_TOLERANCE);
+        assert_eq!(record.shortfall, usd(0.0));
+    }
+    assert_eq!(result.coverage_tests.len(), 2);
+    assert!(result.coverage_tests.iter().all(|(_, _, passed)| *passed));
     assert!(!result.had_diversions);
-
-    // No cash should be diverted
-    assert_eq!(result.diverted_cash.amount(), 0.0);
-
-    // Cash conservation: total distributed + remaining must equal available
-    // This is a fundamental invariant that must hold exactly (within f64 precision)
-    let total_distributed: f64 = result
-        .tier_allocations
-        .iter()
-        .map(|(_, amt)| amt.amount())
-        .sum();
-    let total = total_distributed + result.remaining_cash.amount();
-    assert!(
-        (total - available_cash.amount()).abs() < CASH_TOLERANCE,
-        "Cash conservation violated: distributed {} + remaining {} = {} != available {}",
-        total_distributed,
-        result.remaining_cash.amount(),
-        total,
-        available_cash.amount()
-    );
+    assert_eq!(result.diverted_cash, usd(0.0));
+    assert!(result.remaining_cash.amount().abs() < CASH_TOLERANCE);
 }
 
 #[test]
@@ -356,7 +293,7 @@ fn test_golden_clo_oc_breach_diversion() {
     let currency = Currency::USD;
 
     // Create impaired pool (lower collateral value)
-    let mut pool = create_test_pool(200_000_000.0, currency); // Down from $250M
+    let mut pool = create_test_pool(200_000_000.0, DealType::Clo, AssetType::FirstLienLoan {}); // Down from $250M
     pool.cumulative_defaults = Money::new(30_000_000.0, currency).expect("valid money fixture");
     pool.cumulative_recoveries = Money::new(15_000_000.0, currency).expect("valid money fixture");
 
@@ -418,79 +355,27 @@ fn test_golden_clo_oc_breach_diversion() {
         .validated()
         .expect("build waterfall");
 
-    let market = create_test_market();
-    // Interest well above the ~2.8M of quarterly coupons, so the failing test
-    // has excess interest to divert to Class A principal.
-    let available_cash = Money::new(6_500_000.0, currency).expect("valid money fixture");
-    let interest_collections = Money::new(4_000_000.0, currency).expect("valid money fixture");
-    let payment_date = Date::from_calendar_date(2024, time::Month::April, 1).unwrap();
-    let pool_balance = Money::new(200_000_000.0, currency).expect("valid money fixture");
-
     let result = run_waterfall(
         &waterfall,
-        available_cash,
-        interest_collections,
-        payment_date,
         &tranches,
-        pool_balance,
-        None,
         &pool,
-        &market,
+        date!(2024 - 04 - 01),
+        [200_000_000.0, 6_500_000.0, 4_000_000.0, 2_500_000.0],
     );
-
-    // With impaired collateral, OC test should fail
-    // OC ratio = $200M / ($175M) = 1.14 < 1.25 required
-
-    // Verify coverage test failure
-    let oc_test = result
-        .coverage_tests
-        .iter()
-        .find(|(name, _, _)| name.contains("OC_CLASS_A"));
-
-    if let Some((_, ratio, passed)) = oc_test {
-        assert!(
-            ratio.is_some_and(|ratio| ratio < 1.25),
-            "OC ratio should be below trigger"
-        );
-        assert!(!passed, "OC test should have failed");
-    }
-
-    // Verify diversion was triggered
-    assert!(
-        result.had_diversions,
-        "OC breach should trigger diversion flag"
-    );
-    assert!(
-        !result.diverted_amounts.is_empty(),
-        "Diversion tracking should capture redirected payments"
-    );
-    assert!(
-        result
-            .diverted_amounts
-            .iter()
-            .all(|record| record.amount.amount() > 0.0),
-        "Diversion records should have positive amounts"
-    );
-    // Only interest ranked below the test position is diverted: the fees and
-    // note coupons above it are paid in full and the diversion pays Class A.
-    let senior_to_test: f64 = result
-        .payment_records
-        .iter()
-        .filter(|r| r.priority < 3)
-        .map(|r| r.paid_amount.amount())
-        .sum();
-    assert!(
-        (result.diverted_cash.amount() - (4_000_000.0 - senior_to_test)).abs() < CASH_TOLERANCE,
-        "diverted cash {} must be the interest left after the senior tiers ({})",
-        result.diverted_cash.amount(),
-        4_000_000.0 - senior_to_test
-    );
-    assert!(
-        result
-            .diverted_amounts
-            .iter()
-            .all(|record| record.target_tranche == "class_a_prin")
-    );
+    // USD 202.5m of collateral and principal cash secure USD 175m of notes.
+    let [(id, Some(ratio), false)] = result.coverage_tests.as_slice() else {
+        panic!("expected one failed OC test")
+    };
+    assert_eq!(id, "OC_CLASS_A");
+    assert!((ratio - 1.157_142_857_142_857_3).abs() < 1e-12);
+    assert!(result.had_diversions);
+    // Hand allocation of interest after the trustee and 91-day A and B coupons.
+    assert!((result.diverted_cash.amount() - 1_122_048.611_111_111).abs() < CASH_TOLERANCE);
+    assert_eq!(result.diverted_amounts.len(), 1);
+    let record = &result.diverted_amounts[0];
+    assert_eq!(record.target_tranche, "class_a_prin");
+    assert!((record.amount.amount() - 1_122_048.611_111_111).abs() < CASH_TOLERANCE);
+    assert!(result.remaining_cash.amount().abs() < CASH_TOLERANCE);
 }
 
 #[test]
@@ -499,13 +384,17 @@ fn test_golden_cmbs_sequential_pay() {
     // No OC/IC tests, principal follows strict seniority
 
     let currency = Currency::USD;
-    let pool = create_test_pool(500_000_000.0, currency);
+    let pool = create_test_pool(
+        500_000_000.0,
+        DealType::Cmbs,
+        AssetType::CommercialMortgage { ltv: Some(0.65) },
+    );
 
     // CMBS typically has 5 classes
     let class_a = Tranche::new(
         "CLASS_A",
-        0.0,
-        70.0,
+        30.0,
+        100.0,
         TrancheSeniority::Senior,
         Money::new(350_000_000.0, currency).expect("valid money fixture"),
         RateSpec::Fixed { rate: 0.04 },
@@ -515,8 +404,8 @@ fn test_golden_cmbs_sequential_pay() {
 
     let class_b = Tranche::new(
         "CLASS_B",
-        70.0,
-        85.0,
+        15.0,
+        30.0,
         TrancheSeniority::Mezzanine,
         Money::new(75_000_000.0, currency).expect("valid money fixture"),
         RateSpec::Fixed { rate: 0.045 },
@@ -526,8 +415,8 @@ fn test_golden_cmbs_sequential_pay() {
 
     let class_c = Tranche::new(
         "CLASS_C",
-        85.0,
-        100.0,
+        0.0,
+        15.0,
         TrancheSeniority::Subordinated,
         Money::new(75_000_000.0, currency).expect("valid money fixture"),
         RateSpec::Fixed { rate: 0.05 },
@@ -579,39 +468,25 @@ fn test_golden_cmbs_sequential_pay() {
         .validated()
         .expect("build waterfall");
 
-    let market = create_test_market();
-    let available_cash = Money::new(20_000_000.0, currency).expect("valid money fixture");
-    let interest_collections = Money::new(5_000_000.0, currency).expect("valid money fixture");
-    let payment_date = Date::from_calendar_date(2024, time::Month::February, 1).unwrap();
-    let pool_balance = Money::new(500_000_000.0, currency).expect("valid money fixture");
-
     let result = run_waterfall(
         &waterfall,
-        available_cash,
-        interest_collections,
-        payment_date,
         &tranches,
-        pool_balance,
-        None,
         &pool,
-        &market,
+        date!(2024 - 02 - 01),
+        [500_000_000.0, 20_000_000.0, 5_000_000.0, 15_000_000.0],
     );
-
-    // CMBS should NOT have coverage tests
-    assert_eq!(result.coverage_tests.len(), 0);
-
-    // No diversions in CMBS
+    assert!(result.coverage_tests.is_empty());
     assert!(!result.had_diversions);
-    assert_eq!(result.diverted_cash.amount(), 0.0);
-
-    // Principal should follow strict sequential order
-    // All principal goes to Class A first
-    let principal_tier = result
-        .tier_allocations
-        .iter()
-        .find(|(id, _)| id == "principal");
-
-    assert!(principal_tier.is_some());
+    assert_eq!(result.diverted_cash, usd(0.0));
+    let principal = result.principal_distributions().expect("principal");
+    assert_eq!(principal.len(), 1);
+    assert_eq!(
+        principal[&RecipientType::Tranche("CLASS_A".into())],
+        usd(15_000_000.0)
+    );
+    // January ACT/360 servicing and all three note coupons.
+    assert!((result.tier_allocations[0].1.amount() - 107_638.888_888_889).abs() < CASH_TOLERANCE);
+    assert!((result.tier_allocations[1].1.amount() - 1_819_097.222_222_222).abs() < CASH_TOLERANCE);
 }
 
 #[test]
@@ -620,7 +495,11 @@ fn test_golden_cre_pro_rata_distribution() {
     // 8% pref to LP/GP, then promote structure
 
     let currency = Currency::USD;
-    let pool = create_test_pool(50_000_000.0, currency); // Property value
+    let pool = create_test_pool(
+        50_000_000.0,
+        DealType::Cmbs,
+        AssetType::CommercialMortgage { ltv: Some(0.65) },
+    ); // Property value
 
     // LP/GP structure
     let lp = Tranche::new(
@@ -714,25 +593,13 @@ fn test_golden_cre_pro_rata_distribution() {
         .validated()
         .expect("build waterfall");
 
-    let market = create_test_market();
-    let available_cash = Money::new(5_000_000.0, currency).expect("valid money fixture"); // Quarterly NOI
-    let interest_collections = available_cash; // Quarterly NOI is income, not return of capital.
-    let payment_date = Date::from_calendar_date(2024, time::Month::April, 1).unwrap();
-    let pool_balance = Money::new(50_000_000.0, currency).expect("valid money fixture");
-    let period_start = payment_date - Duration::days(90);
-
     let result = run_waterfall(
         &waterfall,
-        available_cash,
-        interest_collections,
-        payment_date,
         &tranches,
-        pool_balance,
-        Some(period_start),
         &pool,
-        &market,
+        date!(2024 - 04 - 01),
+        [50_000_000.0, 5_000_000.0, 5_000_000.0, 0.0],
     );
-
     // Verify pro-rata preferred return tier
     let (_, pref_amount) = result
         .tier_allocations
@@ -740,11 +607,8 @@ fn test_golden_cre_pro_rata_distribution() {
         .find(|(id, _)| id == "preferred_return")
         .expect("preferred-return tier");
 
-    // Expected: 8% pref on $50M / 4 = $1,000,000 quarterly
-    // LP: $47.5M × 8% / 4 = $950,000
-    // GP: $2.5M × 8% / 4 = $50,000
-    // Total: $1,000,000.00 (exact)
-    let expected_pref = (47_500_000.0 + 2_500_000.0) * 0.08 / 4.0;
+    // 8% on USD 50m, ACT/360 over the 91 days of Q1 2024.
+    let expected_pref = 1_011_111.111_111_111;
     assert!(
         (pref_amount.amount() - expected_pref).abs() < CASH_TOLERANCE,
         "Preferred return mismatch: expected {}, got {}",
@@ -773,8 +637,10 @@ fn test_golden_cre_pro_rata_distribution() {
         .copied()
         .expect("GP promote distribution");
 
-    let expected_gp = residual_amount.amount() * 0.20;
-    let expected_lp = 950_000.0 + residual_amount.amount() * 0.80;
+    // Hand allocation in USD after 100k opex and the contractual preferred return.
+    assert!((residual_amount.amount() - 3_888_888.888_888_889).abs() < CASH_TOLERANCE);
+    let expected_gp = 777_777.777_777_778;
+    let expected_lp = 4_071_666.666_666_667;
     assert!(
         (gp_dist.amount() - expected_gp).abs() < CASH_TOLERANCE,
         "GP promote mismatch: expected {expected_gp}, got {}",
@@ -793,7 +659,7 @@ fn test_golden_cash_conservation() {
     // This should hold for ANY valid waterfall execution
 
     let currency = Currency::USD;
-    let pool = create_test_pool(100_000_000.0, currency);
+    let pool = create_test_pool(100_000_000.0, DealType::Clo, AssetType::FirstLienLoan {});
     let tranches = create_test_tranches(currency);
 
     let waterfall = Waterfall::new(currency)
@@ -814,38 +680,15 @@ fn test_golden_cash_conservation() {
         .validated()
         .expect("build waterfall");
 
-    let market = create_test_market();
-    let available_cash = Money::new(1_000_000.0, currency).expect("valid money fixture");
-    let payment_date = Date::from_calendar_date(2024, time::Month::April, 1).unwrap();
-
     let result = run_waterfall(
         &waterfall,
-        available_cash,
-        Money::new(0.0, currency).expect("valid money fixture"),
-        payment_date,
         &tranches,
-        Money::new(100_000_000.0, currency).expect("valid money fixture"),
-        None,
         &pool,
-        &market,
+        date!(2024 - 04 - 01),
+        [100_000_000.0, 1_000_000.0, 1_000_000.0, 0.0],
     );
-
-    // Cash conservation: sum(tiers) + remaining = available
-    // This fundamental invariant must hold exactly (within f64 precision)
-    let total_allocated: f64 = result
-        .tier_allocations
-        .iter()
-        .map(|(_, amt)| amt.amount())
-        .sum();
-
-    let total = total_allocated + result.remaining_cash.amount();
-
-    assert!(
-        (total - available_cash.amount()).abs() < CASH_TOLERANCE,
-        "Cash conservation violated: allocated {} + remaining {} = {} != available {}",
-        total_allocated,
-        result.remaining_cash.amount(),
-        total,
-        available_cash.amount()
-    );
+    assert_eq!(result.tier_allocations.len(), 2);
+    assert_eq!(result.tier_allocations[0].1, usd(10_000.0));
+    assert_eq!(result.tier_allocations[1].1, usd(990_000.0));
+    assert_eq!(result.remaining_cash, usd(0.0));
 }

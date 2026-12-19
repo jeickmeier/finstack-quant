@@ -206,8 +206,17 @@ export const financeCases = {
     close(lm.statistic, (y.length - 2) * lm.r_squared);
     const fit = econ.distributionFit(y, { family: 'normal', seed: 42, replications: 19 });
     close(fit.location, y.reduce((s, v) => s + v, 0) / y.length);
-    const switching = econ.markovSwitching(y);
-    equal(switching.variances[0] <= switching.variances[1], true);
+    equal(econ.markovSwitching, undefined);
+    const switching = econ.regime({
+      y,
+      names: [],
+      x: [],
+      lags: 0,
+      train_rows: y.length,
+    });
+    equal(switching.means[0] <= switching.means[1], true);
+    close(switching.durations[0] * switching.transition[0][1], 1);
+    close(switching.durations[1] * switching.transition[1][0], 1);
     equal(switching.filtered.length, y.length);
     for (const [a, b] of switching.filtered) close(a + b, 1);
   },

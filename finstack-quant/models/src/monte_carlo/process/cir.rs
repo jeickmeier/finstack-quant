@@ -351,13 +351,14 @@ mod tests {
         let mut drift = vec![0.0];
         process.drift(0.0, &x, &mut drift);
         assert!(drift[0] < 0.0); // Pull down
-        assert_eq!(drift[0], 0.3 * (0.04 - 0.05));
+        // Conditional coefficients evaluated separately in binary64.
+        assert_eq!(drift[0], -0.0030000000000000005);
 
         // Below mean
         let x2 = vec![0.03];
         process.drift(0.0, &x2, &mut drift);
         assert!(drift[0] > 0.0); // Pull up
-        assert_eq!(drift[0], 0.3 * (0.04 - 0.03));
+        assert_eq!(drift[0], 0.0030000000000000005);
     }
 
     #[test]
@@ -372,7 +373,7 @@ mod tests {
             .expect("valid diffusion");
 
         // σ√v = 0.1 * √0.04 = 0.1 * 0.2 = 0.02
-        assert_eq!(diffusion[0], 0.1 * 0.04_f64.sqrt());
+        assert_eq!(diffusion[0], 0.020000000000000004);
     }
 
     #[test]
@@ -422,7 +423,8 @@ mod tests {
         cir_pp.drift(0.0, &x, &mut drift);
 
         // Drift should be same as base CIR
-        assert_eq!(drift[0], 0.1 * (0.03 - 0.04));
+        // Hand-evaluated mean reversion at a one-point spread (binary64).
+        assert_eq!(drift[0], -0.0010000000000000002);
     }
 
     #[test]

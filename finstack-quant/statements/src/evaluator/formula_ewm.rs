@@ -13,22 +13,29 @@ use crate::evaluator::formula_aggregates::{Series, prefix_slots};
 use crate::evaluator::formula_timeseries::at;
 use crate::evaluator::value::Value;
 use finstack_quant_core::expr::{Expr, Function};
+use finstack_quant_core::math::stats::EwmaMoments;
 
 const MISSING: Value = Value::Unavailable(UnavailableReason::MissingInput);
 
 /// Recursive moments over one float per slot, `NaN` for a gap. Returns the
-/// mean, the biased variance, the sum of squared normalized weights and the
-/// number of observations; `None` without an observation.
-fn ewm_weighted_moments(values: &[f64], alpha: f64) -> Option<(f64, f64, f64, usize)> {
-    let mut mean = None;
-    let mut variance = 0.0;
+/// Core [`EwmaMoments`] state, the sum of squared normalized weights and the
+/// observation count; `Ok(None)` without an observation.
+fn ewm_weighted_moments(
+    values: &[f64],
+    alpha: f64,
+    where_: crate::evaluator::value::At<'_>,
+) -> Result<Option<(EwmaMoments, f64, usize)>> {
+    let mut state: Option<EwmaMoments> = None;
     let mut weight_sq = 1.0;
     let mut old_weight = 1.0;
     let mut count = 0;
-    for value in values {
-        let Some(previous) = mean else {
+    for &value in values {
+        let Some(previous) = state else {
             if value.is_finite() {
-                mean = Some(*value);
+                state = Some(
+                    EwmaMoments::first(value)
+                        .map_err(|cause| where_.error(format!("ewm failed ({cause})")))?,
+                );
                 count = 1;
             }
             continue;
@@ -37,16 +44,18 @@ fn ewm_weighted_moments(values: &[f64], alpha: f64) -> Option<(f64, f64, f64, us
         if !value.is_finite() {
             continue;
         }
-        let retained = old_weight / (old_weight + alpha);
-        let added = alpha / (old_weight + alpha);
-        let delta = value - previous;
-        mean = Some(previous + added * delta);
-        variance = retained * variance + retained * added * delta * delta;
+        let denom = old_weight + alpha;
+        let retained = old_weight / denom;
+        let added = alpha / denom;
+        let next = previous
+            .update_with_weights(value, retained, added)
+            .map_err(|cause| where_.error(format!("ewm failed ({cause})")))?;
+        state = Some(next);
         weight_sq = retained * retained * weight_sq + added * added;
         old_weight = 1.0;
         count += 1;
     }
-    mean.map(|mean| (mean, variance, weight_sq, count))
+    Ok(state.map(|s| (s, weight_sq, count)))
 }
 
 /// The decay parameter: a finite number in `(0, 1]`.
@@ -84,8 +93,9 @@ pub(crate) fn eval_ewm_mean(
     require_args("ewm_mean", args, 2, node_id)?;
     let alpha = alpha("ewm_mean", &args[1], context, node_id)?;
     let series = slot_series(&args[0], context, node_id)?;
-    match ewm_weighted_moments(&series.floats(), alpha) {
-        Some((mean, _, _, _)) => series.lift(mean, "ewm_mean()", at(context, node_id)),
+    let here = at(context, node_id);
+    match ewm_weighted_moments(&series.floats(), alpha, here)? {
+        Some((state, _, _)) => series.lift(state.mean(), "ewm_mean()", here),
         None => Ok(MISSING),
     }
 }
@@ -131,23 +141,24 @@ pub(crate) fn eval_ewm_std_or_var(
         }
     };
     let series = slot_series(&args[0], context, node_id)?;
-    let Some((_, biased, weight_sq, observations)) = ewm_weighted_moments(&series.floats(), alpha)
+    let here = at(context, node_id);
+    let Some((state, weight_sq, observations)) =
+        ewm_weighted_moments(&series.floats(), alpha, here)?
     else {
         return Ok(MISSING);
     };
-    let variance = if corrected {
+    let std_val = if corrected {
         let denominator = 1.0 - weight_sq;
         if observations < 2 || denominator <= 0.0 {
             return Ok(MISSING);
         }
-        biased / denominator
+        state.std_dev() / denominator.sqrt()
     } else {
-        biased
+        state.std_dev()
     };
-    let here = at(context, node_id);
     match func {
-        Function::EwmVar => Ok(Value::Scalar(here.finite(variance, "ewm_var()")?)),
-        Function::EwmStd => series.lift(variance.sqrt(), "ewm_std()", here),
+        Function::EwmVar => Ok(Value::Scalar(here.finite(std_val * std_val, "ewm_var()")?)),
+        Function::EwmStd => series.lift(std_val, "ewm_std()", here),
         other => Err(eval_error(
             node_id,
             format!(
@@ -155,5 +166,40 @@ pub(crate) fn eval_ewm_std_or_var(
                 other
             ),
         )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::evaluator::value::At;
+
+    #[test]
+    fn gap_aged_ewm_matches_statements_contract_and_extreme_biased_std() {
+        let dummy = At {
+            node_id: Some("test"),
+            period: finstack_quant_core::dates::PeriodId::quarter(2025, 1).expect("valid quarter"),
+        };
+        // [10, gap, 20] with span 3 (alpha = 0.5): carries 10, updates to 16 2/3.
+        let (s1, _, _) = ewm_weighted_moments(&[10.0], 0.5, dummy).unwrap().unwrap();
+        assert_eq!(s1.mean(), 10.0);
+        let (s2, _, _) = ewm_weighted_moments(&[10.0, f64::NAN], 0.5, dummy)
+            .unwrap()
+            .unwrap();
+        assert_eq!(s2.mean(), 10.0);
+        let (s3, _, _) = ewm_weighted_moments(&[10.0, f64::NAN, 20.0], 0.5, dummy)
+            .unwrap()
+            .unwrap();
+        assert!((s3.mean() - (50.0 / 3.0)).abs() < 1e-12);
+
+        // Extreme biased volatility survives at +-1e200 and +-1e-200 without squaring.
+        let (big, _, _) = ewm_weighted_moments(&[1e200, -1e200], 0.5, dummy)
+            .unwrap()
+            .unwrap();
+        assert!((big.std_dev() / 1e200 - 1.0).abs() < 1e-12);
+        let (tiny, _, _) = ewm_weighted_moments(&[1e-200, -1e-200], 0.5, dummy)
+            .unwrap()
+            .unwrap();
+        assert!((tiny.std_dev() / 1e-200 - 1.0).abs() < 1e-12);
     }
 }

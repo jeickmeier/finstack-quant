@@ -249,7 +249,7 @@ mod tests {
         // The terminal forward is driftless under the terminal measure; the
         // log-Euler step at zero shock lands on the lognormal MEDIAN:
         // X_next = X·exp(−½|λ|²dt) with λ = [0.10, 0.10] ⇒ |λ|² = 0.02.
-        let expected = 0.035 * (-0.5 * 0.02 * 0.01_f64).exp() - 0.005;
+        let expected = 0.02999650017499417; // Shifted lognormal median at 0.01Y.
         assert!(
             (x[2] - expected).abs() < 1e-14,
             "terminal forward should follow the exact lognormal zero-shock \
@@ -258,63 +258,47 @@ mod tests {
         );
     }
 
-    /// The terminal-measure terminal forward is driftless, so the displaced
-    /// log-Euler step simulates its EXACT lognormal law and a caplet on it
-    /// must reproduce the displaced-Black price within pure MC error — no
-    /// discretization-bias allowance. The previous arithmetic-Euler step
-    /// carried an O(dt) bias here.
+    /// Under the terminal measure, the last displaced forward has zero drift.
+    /// Check its production simulation separately from its Black price. LMM
+    /// pathwise numeraires are outside the generic McEngine pricing contract.
     #[test]
-    fn test_terminal_caplet_matches_displaced_black() {
-        use crate::monte_carlo::rng::philox::PhiloxRng;
-        use crate::monte_carlo::traits::RandomStream;
-        use finstack_quant_core::math::special_functions::norm_cdf;
+    fn terminal_forward_law_and_displaced_black_caplet() {
+        use crate::monte_carlo::simulate::{
+            PathSimulationSpec, ProcessSpec, SchemeSpec, TimeGridSpec, simulate_paths,
+        };
+        use finstack_quant_core::math::stats::{mean_var, quantile};
 
-        let params = simple_params();
-        let process = LmmProcess::new(params);
-        let disc = LmmPredictorCorrector::new();
-        let ws = disc.work_size(&process);
-
-        let (t_expiry, num_steps) = (1.0, 8usize);
-        let dt = t_expiry / num_steps as f64;
-        let strike = 0.03;
-        let disp = 0.005;
-        let num_paths = 60_000usize;
-
-        let root = PhiloxRng::new(13);
-        let mut sum = 0.0;
-        let mut sum_sq = 0.0;
-        for path in 0..num_paths {
-            let mut rng = root.substream(path as u64);
-            let mut x = vec![0.03, 0.03, 0.03];
-            let mut work = vec![0.0; ws];
-            let mut z = vec![0.0; 2];
-            for step in 0..num_steps {
-                rng.fill_std_normals(&mut z).expect("normal draws");
-                disc.step(&process, step as f64 * dt, dt, &mut x, &z, &mut work)
-                    .expect("valid simulation step");
-            }
-            let payoff = (x[2] - strike).max(0.0);
-            sum += payoff;
-            sum_sq += payoff * payoff;
+        let paths = simulate_paths(&PathSimulationSpec {
+            process: ProcessSpec::Lmm(simple_params()),
+            scheme: SchemeSpec::Default,
+            initial_state: vec![0.03; 3],
+            time_grid: TimeGridSpec::Uniform {
+                expiry: 1.0,
+                num_steps: 8,
+            },
+            num_paths: 60_000,
+            seed: 13,
+            antithetic: false,
+            fbm: None,
+        })
+        .expect("LMM simulation");
+        let mut terminal = paths.terminal_values(2).unwrap().unwrap();
+        // Shifted lognormal moments and quantiles (Python NormalDist,
+        // log variance .02, shift .005). Four asymptotic standard errors.
+        let (mean, var) = mean_var(&terminal).unwrap();
+        assert!((mean.unwrap() - 0.03).abs() < 0.0000813);
+        assert!((var.unwrap() - 0.000024746641532775874).abs() < 6.2e-7);
+        for (p, expected, tol) in [
+            (0.025, 0.021263162623009143, 0.000163),
+            (0.5, 0.029651744181220883, 0.000101),
+            (0.975, 0.04071967938654901, 0.000283),
+        ] {
+            let value = quantile(&mut terminal, p).unwrap().unwrap();
+            assert!((value - expected).abs() < tol, "p={p}: {value}");
         }
-        let n = num_paths as f64;
-        let mean = sum / n;
-        let stderr = ((sum_sq / n - mean * mean) / n).sqrt();
-
-        // Displaced Black on X = F + d with σ² = |λ|² = 0.02.
-        let (x0, k_disp) = (0.03 + disp, strike + disp);
-        let sigma = 0.02_f64.sqrt();
-        let d1 = ((x0 / k_disp).ln() + 0.5 * sigma * sigma * t_expiry) / (sigma * t_expiry.sqrt());
-        let d2 = d1 - sigma * t_expiry.sqrt();
-        let black = x0 * norm_cdf(d1).expect("valid Gaussian variate")
-            - k_disp * norm_cdf(d2).expect("valid Gaussian variate");
-
-        assert!(
-            (mean - black).abs() < 4.0 * stderr,
-            "terminal caplet {mean:.6} should match displaced Black {black:.6} \
-             within 4×stderr = {:.6}",
-            4.0 * stderr
-        );
+        // QuantLib blackFormula, 1Y ATM terminal caplet with 50 bp displacement.
+        let premium = crate::closed_form::black_call(0.035, 0.035, 0.1414213562373095, 1.0);
+        assert!((premium - 0.001973019222895583).abs() < 1e-14);
     }
 
     #[test]

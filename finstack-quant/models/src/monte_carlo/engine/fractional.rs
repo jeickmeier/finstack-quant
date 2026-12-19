@@ -246,155 +246,102 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::monte_carlo::discretization::rough_bergomi::RoughBergomiEuler;
+    use crate::monte_carlo::payoff::vanilla::{European, Forward};
+    use crate::monte_carlo::process::rough_bergomi::{RoughBergomiParams, RoughBergomiProcess};
     use crate::monte_carlo::rng::fbm::{CholeskyFbm, FractionalNoiseGenerator};
     use crate::monte_carlo::rng::philox::PhiloxRng;
-    use finstack_quant_core::currency::Currency;
-    use finstack_quant_core::money::Money;
+    use crate::types::OptionType;
+    use finstack_quant_core::market_data::term_structures::ForwardVarianceCurve;
+    use finstack_quant_core::math::fractional::HurstExponent;
 
-    #[derive(Debug, Clone)]
-    struct TwoFactorSpot;
-
-    impl StochasticProcess for TwoFactorSpot {
-        fn requires_injected_noise(&self) -> bool {
-            true
-        }
-
-        fn dim(&self) -> usize {
-            1
-        }
-
-        fn num_factors(&self) -> usize {
-            2 // z[0] = spot noise, z[1] = fBM slot
-        }
-
-        fn drift(&self, _t: f64, _x: &[f64], out: &mut [f64]) {
-            out[0] = 0.0;
-        }
-
-        fn diffusion(
-            &self,
-            _t: f64,
-            _x: &[f64],
-            out: &mut [f64],
-        ) -> finstack_quant_core::Result<()> {
-            out[0] = 1.0;
-            if out.len() > 1 {
-                out[1] = 0.0;
-            }
-            Ok(())
-        }
-
-        fn populate_path_state(&self, x: &[f64], state: &mut PathState) {
-            state.set(crate::monte_carlo::traits::state_keys::SPOT, x[0]);
-        }
-    }
-
-    #[derive(Debug, Clone)]
-    struct RecordFbmDisc;
-
-    impl Discretization<TwoFactorSpot> for RecordFbmDisc {
-        fn step(
-            &self,
-            _process: &TwoFactorSpot,
-            _t: f64,
-            _dt: f64,
-            x: &mut [f64],
-            z: &[f64],
-            _work: &mut [f64],
-        ) -> finstack_quant_core::Result<()> {
-            // Accumulate z[1] (the fBM slot) into x[0]
-            x[0] += z[1];
-            Ok(())
-        }
-
-        fn work_size(&self, _process: &TwoFactorSpot) -> usize {
-            0
-        }
-    }
-
-    #[derive(Debug, Clone, Default)]
-    struct TerminalSpotPayoff {
-        terminal: f64,
-        invalid_settlement: bool,
-    }
-
-    impl Payoff for TerminalSpotPayoff {
-        fn on_event(&mut self, state: &mut PathState) -> finstack_quant_core::Result<()> {
-            if let Some(s) = state.spot() {
-                self.terminal = s;
-            }
-            Ok(())
-        }
-
-        fn value(&self, currency: Currency) -> finstack_quant_core::Result<Money> {
-            Ok(Money::new(self.terminal, currency).expect("valid money fixture"))
-        }
-
-        fn value_amount(&self, currency: Currency) -> Result<f64> {
-            if self.invalid_settlement {
-                return Ok(f64::INFINITY);
-            }
-            Ok(self.value(currency)?.amount())
-        }
-
-        fn reset(&mut self) {
-            self.terminal = 0.0;
-        }
+    fn rough_bergomi() -> RoughBergomiProcess {
+        RoughBergomiProcess::new(
+            RoughBergomiParams::new(
+                0.,
+                0.,
+                HurstExponent::new(0.1).unwrap(),
+                1.,
+                -0.7,
+                ForwardVarianceCurve::flat(0.04).unwrap(),
+            )
+            .unwrap(),
+        )
     }
 
     #[test]
     fn test_simulate_path_fractional_injects_fbm() {
-        let process = TwoFactorSpot;
-        let disc = RecordFbmDisc;
-        let time_grid = TimeGrid::uniform(1.0, 4).expect("valid grid");
-        let mut rng = PhiloxRng::new(42);
-
-        let fbm_increments = vec![0.1, 0.2, 0.3, 0.4];
-        let mut payoff = TerminalSpotPayoff::default();
-        let mut state = vec![0.0];
-        let mut z = vec![0.0, 0.0];
-        let mut work = vec![];
-
+        let process = rough_bergomi();
         let path = FractionalPath {
-            time_grid: &time_grid,
+            time_grid: &TimeGrid::uniform(1., 4).unwrap(),
             process: &process,
-            disc: &disc,
-            initial_state: &[0.0],
+            disc: &RoughBergomiEuler::new(),
+            initial_state: &[100.],
             currency: Currency::USD,
-            fbm_increments: &fbm_increments,
+            fbm_increments: &[0.1, 0.2, 0.3, 0.4],
             fbm_z_index: 1,
-            aux: None,
+            aux: Some((2, &[0.25, -0.25, 0.75, -0.75])),
         };
+        let mut state = [0.];
+        let mut history = [0.];
         let pv = simulate_path_fractional(
-            &mut rng,
+            &mut PhiloxRng::new(42),
             &path,
-            &mut payoff,
+            &mut Forward::long(0., 1., 4),
             &mut state,
-            &mut z,
-            &mut work,
+            &mut [0.; 3],
+            &mut history,
             None,
         )
-        .expect("simulation should succeed");
+        .unwrap();
+        // NumPy lognormal transitions conditional on the four supplied levels
+        // and coupled Brownian draws. Independent Random123 Philox seed 42.
+        assert!((state[0] - 103.13231596122559).abs() < 1e-12);
+        assert!((pv - 103.13231596122559).abs() < 1e-12);
+        assert!((history[0] - 1.).abs() < 1e-12);
+    }
 
-        // The disc accumulates z[1] into x[0], so final = sum of fBM increments
-        let expected: f64 = fbm_increments.iter().sum();
+    #[test]
+    fn non_finite_external_settlement_is_rejected() {
+        // This invalid client exercises the engine's error boundary only.
+        // The built-in payoffs reject non-finite amounts before returning.
+        #[derive(Clone)]
+        struct NonFiniteSettlement;
+        impl Payoff for NonFiniteSettlement {
+            fn on_event(&mut self, _state: &mut PathState) -> Result<()> {
+                Ok(())
+            }
+            fn value(&self, _currency: Currency) -> Result<finstack_quant_core::money::Money> {
+                Err(Error::Validation("invalid settlement".into()))
+            }
+            fn value_amount(&self, _currency: Currency) -> Result<f64> {
+                Ok(f64::INFINITY)
+            }
+            fn reset(&mut self) {}
+        }
+        let path = FractionalPath {
+            time_grid: &TimeGrid::uniform(1., 1).unwrap(),
+            process: &rough_bergomi(),
+            disc: &RoughBergomiEuler::new(),
+            initial_state: &[100.],
+            currency: Currency::USD,
+            fbm_increments: &[0.1],
+            fbm_z_index: 1,
+            aux: Some((2, &[0.25])),
+        };
+        let error = simulate_path_fractional(
+            &mut PhiloxRng::new(42),
+            &path,
+            &mut NonFiniteSettlement,
+            &mut [0.],
+            &mut [0.; 3],
+            &mut [0.],
+            None,
+        )
+        .unwrap_err();
         assert!(
-            (pv - expected).abs() < 1e-12,
-            "Expected {expected}, got {pv}"
-        );
-
-        payoff.invalid_settlement = true;
-        assert!(
-            simulate_path_fractional(
-                &mut rng,
-                &path,
-                &mut payoff,
-                &mut state,
-                &mut z,
-                &mut work,
-                None
-            )
-            .is_err()
+            error.to_string().contains("non-finite fractional payoff"),
+            "{error}"
         );
     }
 
@@ -420,7 +367,7 @@ mod tests {
         let error = simulate_path_fractional(
             &mut PhiloxRng::new(1),
             &path,
-            &mut TerminalSpotPayoff::default(),
+            &mut Forward::long(0., 1., 1),
             &mut [0.0; 2],
             &mut [0.0; 2],
             &mut [],
@@ -437,15 +384,15 @@ mod tests {
         let fbm_gen = CholeskyFbm::new(&times, hurst).expect("valid fBM generator");
         let num_steps = fbm_gen.num_steps();
 
-        let process = TwoFactorSpot;
-        let disc = RecordFbmDisc;
+        let process = rough_bergomi();
+        let disc = RoughBergomiEuler::new();
         let time_grid = TimeGrid::uniform(1.0, 4).expect("valid grid");
         let mut rng = PhiloxRng::new(99);
 
-        let mut payoff = TerminalSpotPayoff::default();
-        let mut state = vec![0.0];
-        let mut z = vec![0.0, 0.0];
-        let mut work = vec![];
+        let mut payoff = Forward::long(0., 1., 4);
+        let mut state = [0.];
+        let mut z = [0.; 3];
+        let mut work = [0.];
         let mut fbm_normals = vec![0.0; num_steps];
         let mut fbm_increments = vec![0.0; num_steps];
 
@@ -454,15 +401,25 @@ mod tests {
             .expect("normal draws");
         fbm_gen.generate(&fbm_normals, &mut fbm_increments);
 
+        // NumPy Cholesky of fractional Gaussian increments, H=.1,
+        // using the Random123 Philox4x32-10 stream with seed 99.
+        for (actual, expected) in fbm_increments.iter().zip([
+            1.5224519844598245,
+            -1.011817321837311,
+            0.9042762841900682,
+            -1.1256553266723508,
+        ]) {
+            assert!((actual - expected).abs() < 1e-12);
+        }
         let path = FractionalPath {
             time_grid: &time_grid,
             process: &process,
             disc: &disc,
-            initial_state: &[0.0],
+            initial_state: &[100.],
             currency: Currency::USD,
             fbm_increments: &fbm_increments,
             fbm_z_index: 1,
-            aux: None,
+            aux: Some((2, &fbm_normals)),
         };
         let pv = simulate_path_fractional(
             &mut rng,
@@ -475,29 +432,14 @@ mod tests {
         )
         .expect("simulation should succeed");
 
-        // pv should be the sum of correlated fBM increments (finite, non-NaN)
-        assert!(pv.is_finite(), "payoff must be finite, got {pv}");
+        assert!((work[0] - 0.2892556201402314).abs() < 1e-12);
+        assert!((state[0] - 67.91018729012384).abs() < 1e-12);
+        assert!((pv - 67.91018729012384).abs() < 1e-12);
     }
 
     #[test]
     fn rough_paths_require_exact_driver_slots_and_a_complete_payoff_schedule() {
-        use crate::monte_carlo::discretization::rough_bergomi::RoughBergomiEuler;
-        use crate::monte_carlo::payoff::vanilla::European;
-        use crate::monte_carlo::process::rough_bergomi::{RoughBergomiParams, RoughBergomiProcess};
-        use crate::types::OptionType;
-        use finstack_quant_core::market_data::term_structures::ForwardVarianceCurve;
-        use finstack_quant_core::math::fractional::HurstExponent;
-        let process = RoughBergomiProcess::new(
-            RoughBergomiParams::new(
-                0.0,
-                0.0,
-                HurstExponent::new(0.1).unwrap(),
-                1.0,
-                -0.7,
-                ForwardVarianceCurve::flat(0.04).unwrap(),
-            )
-            .unwrap(),
-        );
+        let process = rough_bergomi();
         let disc = RoughBergomiEuler::new();
         let grid = TimeGrid::uniform(1.0, 2).unwrap();
         let run = |fbm_z_index, driver: Option<usize>, step| {
@@ -522,7 +464,7 @@ mod tests {
                 None,
             )
         };
-        assert!(run(1, Some(2), 2).is_ok());
+        assert!((run(1, Some(2), 2).unwrap() - 18.57950829669093).abs() < 1e-12);
         assert!(run(1, Some(2), 3).is_err());
         assert!(run(1, None, 2).is_err());
         assert!(run(1, Some(1), 2).is_err());

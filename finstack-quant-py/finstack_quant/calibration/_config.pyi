@@ -170,7 +170,7 @@ class RateBounds:
         Examples:
         --------
         >>> from finstack_quant.calibration import RateBounds
-        >>> RateBounds.for_currency("USD").min_rate <= 0.0
+        >>> RateBounds.for_currency("USD").min_rate == -0.02
         True
 
         """
@@ -189,7 +189,7 @@ class RateBounds:
         Examples:
         --------
         >>> from finstack_quant.calibration import RateBounds
-        >>> RateBounds.emerging_markets().max_rate > 1.0
+        >>> RateBounds.emerging_markets().max_rate == 2.0
         True
 
         """

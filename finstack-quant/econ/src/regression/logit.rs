@@ -7,7 +7,11 @@ use crate::{
 };
 use finstack_quant_core::{
     Error, Result,
-    math::{stats::LeastSquares, summation::neumaier_sum},
+    math::{
+        special_functions::{logistic, logistic_tails, softplus},
+        stats::LeastSquares,
+        summation::neumaier_sum,
+    },
 };
 use nalgebra::{DMatrix, DVector, linalg::SVD};
 use schemars::JsonSchema;
@@ -52,19 +56,16 @@ pub struct LogitFit {
 }
 
 fn probability(eta: f64) -> f64 {
-    let tail = (-eta.abs()).exp();
-    if eta >= 0.0 {
-        1.0 / (1.0 + tail)
-    } else {
-        tail / (1.0 + tail)
-    }
+    logistic(eta).unwrap_or(f64::NAN)
 }
 
 fn loss(eta: &[f64], y: &[f64]) -> Result<f64> {
-    neumaier_sum(eta.iter().zip(y).map(|(&z, &outcome)| {
+    let mut sum = Vec::with_capacity(eta.len());
+    for (&z, &outcome) in eta.iter().zip(y) {
         let margin = (2.0 * outcome - 1.0) * z;
-        (-margin).max(0.0) + (-margin.abs()).exp().ln_1p()
-    }))
+        sum.push(softplus(-margin)?);
+    }
+    neumaier_sum(sum)
 }
 
 impl LogitSpec {
@@ -118,11 +119,10 @@ impl LogitSpec {
         let mut hessian = DMatrix::<f64>::zeros(k, k);
         let mut grad = DVector::<f64>::zeros(k);
         for ((row, &z), &outcome) in rows.chunks_exact(k).zip(eta).zip(y) {
-            let tail = (-0.5 * z.abs()).exp();
-            let root = tail / (1.0 + tail * tail);
-            let w = root * root;
+            let (p_pos, p_neg) = logistic_tails(z)?;
+            let w = p_pos * p_neg;
             let sign = 2.0 * outcome - 1.0;
-            let residual = sign * probability(-sign * z);
+            let residual = sign * if outcome > 0.5 { p_neg } else { p_pos };
             for a in 0..k {
                 grad[a] += residual * row[a];
                 for b in 0..=a {
@@ -205,15 +205,11 @@ fn check_overlap(rows: &[f64], k: usize, y: &[f64], eta: &[f64]) -> Result<()> {
         let residual = sign * probability(-sign * z);
         scores.extend(row.iter().map(|x| x * residual));
     }
-    let projection = LeastSquares::fit(&scores, k, &vec![1.0; y.len()], false, None);
-    match projection {
-        // Exact score balance gives all ones. Require a margin from zero.
-        Ok(fit) if fit.residuals().iter().all(|&r| r > 0.5) => Ok(()),
-        Err(error) if !matches!(error, Error::Validation(_)) => Err(error),
-        _ => Err(Error::Validation(
-            "logit could not establish outcome overlap, check for separation".into(),
-        )),
-    }
+    crate::regression::require_score_overlap(
+        &scores,
+        k,
+        "logit could not establish outcome overlap, check for separation",
+    )
 }
 
 // For the unpenalized whitened design A, the row norms of its pseudoinverse

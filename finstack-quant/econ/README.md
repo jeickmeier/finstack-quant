@@ -3,7 +3,7 @@
 `finstack-quant-econ` owns econometric estimators and statistical inference in
 the Finstack Quant workspace. It builds on Core's checked numerical primitives
 and shared result contracts while keeping econometric design and model
-assumptions within this crate.
+assumptions within this crate. Shared calculation ownership is indexed in [`ARCHITECTURE.md`](../../ARCHITECTURE.md#calculation-index).
 
 Use `finstack_quant::econ` in Rust, `from finstack_quant import econ` in
 Python and the `econ` namespace of `finstack-quant-wasm` in JavaScript.
@@ -72,8 +72,10 @@ from finstack_quant import analytics, econ
 a = [0.04, 0.03, 0.02, 0.08, -0.02, 0.01, 0.06, 0.05, 0.01, 0.07, -0.03, 0.04]
 b = [0.02, 0.01, 0.04, 0.00, -0.02, -0.03, 0.02, 0.03, -0.04, 0.06, 0.02, 0.00]
 
+
 def volatility(monthly):
     return analytics.volatility(monthly, 12)
+
 
 settings = {"seed": 42, "block_length": 2}
 paired = econ.metric_test(a, b, volatility, settings)
@@ -114,8 +116,38 @@ the test. Setting `lags` to zero gives ordinary Dickey–Fuller.
 from finstack_quant import econ
 
 spread = [
-    10, 12, 13, 17, 15, 19, 22, 21, 24, 22, 20, 23, 17, 19, 15, 16,
-    18, 14, 12, 16, 19, 17, 12, 13, 15, 14, 17, 15, 18, 21, 16, 14,
+    10,
+    12,
+    13,
+    17,
+    15,
+    19,
+    22,
+    21,
+    24,
+    22,
+    20,
+    23,
+    17,
+    19,
+    15,
+    16,
+    18,
+    14,
+    12,
+    16,
+    19,
+    17,
+    12,
+    13,
+    15,
+    14,
+    17,
+    15,
+    18,
+    21,
+    16,
+    14,
 ]
 test = econ.adf(spread, {"lags": 1, "regression": "constant"})
 reject_unit_root = test["statistic"] < test["critical_5pct"]
@@ -141,10 +173,17 @@ report on the same spread. It pairs ADF with KPSS, which tests the
 opposite null of stationarity, and estimates a bootstrap interval.
 
 ```python
-report = econ.reversion_report(spread, {
-    "lags": 1, "regression": "constant", "bandwidth": 3,
-    "max_lag": 5, "horizons": [2, 4], "interval": {"seed": 42},
-})
+report = econ.reversion_report(
+    spread,
+    {
+        "lags": 1,
+        "regression": "constant",
+        "bandwidth": 3,
+        "max_lag": 5,
+        "horizons": [2, 4],
+        "interval": {"seed": 42},
+    },
+)
 print(report["evidence"], report["half_life_interval"])
 ```
 
@@ -222,10 +261,20 @@ The function computes two estimates in one pass, in monthly decimal units.
 from finstack_quant import econ
 
 returns = [
-    [0.04, 0.02], [0.03, 0.01], [0.02, 0.04], [0.08, 0.00],
-    [-0.02, -0.02], [0.01, -0.03], [0.06, 0.02], [0.05, 0.03],
-    [0.01, 0.01], [0.07, 0.04], [-0.03, -0.02], [0.04, 0.00],
+    [0.04, 0.02],
+    [0.03, 0.01],
+    [0.02, 0.04],
+    [0.08, 0.00],
+    [-0.02, -0.02],
+    [0.01, -0.03],
+    [0.06, 0.02],
+    [0.05, 0.03],
+    [0.01, 0.01],
+    [0.07, 0.04],
+    [-0.03, -0.02],
+    [0.04, 0.00],
 ]
+
 
 def compare(rows):
     return {
@@ -233,11 +282,18 @@ def compare(rows):
         "downside": sum(min(r - b, 0) for r, b in rows) / len(rows),
     }
 
-result = econ.joint_metric_test(returns, compare, {
-    "names": ["fund", "benchmark"],
-    "seed": 42, "block_length": 2, "replications": 9999,
-    "null_values": {"active": 0.0, "downside": -0.01},
-})
+
+result = econ.joint_metric_test(
+    returns,
+    compare,
+    {
+        "names": ["fund", "benchmark"],
+        "seed": 42,
+        "block_length": 2,
+        "replications": 9999,
+        "null_values": {"active": 0.0, "downside": -0.01},
+    },
+)
 for test in result["metrics"]:
     print(test["name"], test["estimate"], test["p_value"], test["adjusted_p_value"])
 ```
@@ -263,7 +319,7 @@ deviation of per-period Sharpes.
 | Does an observed spread revert? | `reversion_report` combines `adf`, `kpss`, `hurst`, `variance_ratio`, `mean_reversion`, `half_life_interval` and stability diagnostics | Read the stationarity evidence alongside the estimated half-life. An unbounded upper endpoint means the data still admit a unit root. Use `ou_fit` for continuous-time parameters. |
 | Does a fitted hedge persist? | `spread_study` fits `engle_granger` for two legs or `johansen` for a basket | Training weights and moments stay fixed. The holdout report describes the later sample. Check the training test or rank before interpreting the candidate. |
 | Does a ranking predict returns? | `forward_returns` → `signal_study` and `fama_macbeth` | Compare Pearson and rank IC, quantile returns and premia at different entry delays. Inspect the kernel, bandwidth, number of disjoint holding windows and any reason for unavailable inference. |
-| Are exposures or volatility changing? | `chow_test` for a prespecified split, `cusum_test` for stability, `markov_switching` for two regimes | Smoothed probabilities use later observations. Refit through each historical decision before using a filtered probability as a signal. |
+| Are exposures or volatility changing? | `chow_test` for a prespecified split, `cusum_test` for stability, `regime` for two Gaussian regimes | Smoothed probabilities use all supplied rows, including any holdout tail. Refit or truncate via `train_rows` and read `filtered` for real-time decisions. |
 | Do forecasts capture tail risk? | `distribution_fit`, `arch_lm`, `garch`, `volatility_forecast`, then `risk_replay` or `risk_backtest` | Use signed outcomes and signed lower-tail forecasts in the same units. A breach occurs strictly below VaR. ES must be at or below VaR. |
 
 See the [method notes](../../docs/decisions/financial/econ/32-finance.md)

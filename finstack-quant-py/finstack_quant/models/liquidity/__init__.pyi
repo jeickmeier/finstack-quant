@@ -514,8 +514,7 @@ class ImpactEstimate(_FactoryOnly):
     --------
     >>> from finstack_quant.models.liquidity import AlmgrenChrissModel, TradeParams
     >>> est = AlmgrenChrissModel(1e-10, 4e-5, 0.5).estimate_cost(TradeParams(100_000, 5.0, 0.20, 1.0))
-    >>> round(est.cost_bp, 2)
-    56.62
+    >>> assert abs(est.cost_bp - 56.61854249492381) < 1e-12
     """
 
     @property
@@ -931,8 +930,7 @@ class LvarBangiaScalar(_FactoryOnly):
     --------
     >>> from finstack_quant.models.liquidity import lvar_bangia
     >>> result = lvar_bangia(-100.0, 1_000_000, 0.02)
-    >>> round(result.lvar, 2)
-    -10100.0
+    >>> assert abs(result.lvar + 10100.0) < 1e-12
     """
 
     @property
@@ -1226,8 +1224,8 @@ class AlmgrenChrissModel:
         --------
         >>> from finstack_quant.models.liquidity import AlmgrenChrissModel, TradeParams
         >>> model = AlmgrenChrissModel(1e-7, 1e-4, 0.5)
-        >>> model.estimate_cost(TradeParams(10_000.0, 1.0, 0.02, 100.0)).total_cost > 0.0
-        True
+        >>> cost = model.estimate_cost(TradeParams(10_000.0, 1.0, 0.02, 100.0))
+        >>> assert abs(cost.total_cost - 105.0) < 1e-12
         """
         ...
 
@@ -1673,8 +1671,7 @@ def lvar_bangia(var: float, position_value: float, stressed_spread: float) -> Lv
     --------
     >>> from finstack_quant.models.liquidity import lvar_bangia
     >>> result = lvar_bangia(-100.0, 1_000_000, 0.02)
-    >>> round(result.lvar, 2)
-    -10100.0
+    >>> assert abs(result.lvar + 10100.0) < 1e-12
     >>> lvar_bangia(0.0, 100.0, 0.02).lvar_ratio is None
     True
     """

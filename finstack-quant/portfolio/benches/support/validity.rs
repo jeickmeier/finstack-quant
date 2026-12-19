@@ -4,7 +4,6 @@ use criterion::Bencher;
 use finstack_quant_portfolio::Portfolio;
 use finstack_quant_portfolio::valuation::PortfolioValuation;
 use finstack_quant_valuations::metrics::MetricId;
-use finstack_quant_valuations::pricer::STANDARD;
 use std::hint::black_box;
 
 /// Check a selected case once outside timing, then consume each measured result.
@@ -66,18 +65,39 @@ pub fn valuation(portfolio: &Portfolio, valuation: &PortfolioValuation, menu: &[
         assert_eq!(result.instrument_id, position.instrument_id.as_str());
         assert!(result.value.amount().is_finite());
         assert_eq!(result.value.currency(), value.value_native.currency());
-        for metric in position
-            .instrument
-            .applicable_metrics(menu, STANDARD.metrics())
-        {
+        // The institutional fixture's only instrument without rate risk is
+        // FX spot. The menu is a contract, independent of registry dispatch.
+        for metric in menu {
+            if *metric == MetricId::Dv01 && position.instrument_id.starts_with("FXSPOT_") {
+                assert!(!result.measures.contains_key(metric));
+                assert!(value.inapplicable_metrics.contains(metric));
+            } else {
+                assert!(
+                    result.measures.get(metric).is_some_and(|x| x.is_finite()),
+                    "{}: missing or non-finite {metric}",
+                    position.position_id
+                );
+            }
+        }
+        // ACT/360 single redemption at 730 days, discounted at ACT/365F
+        // two-year factors 0.915/0.9325/0.905. Central continuous ±1 bp.
+        // Allow sub-cent money conversion and micro-unit bump roundoff.
+        let deposit = match result.instrument_id.as_str() {
+            "DEPOSIT_0" => Some((989_216.666_666_667, -197.843334652289)),
+            "DEPOSIT_1" => Some((2_016_272.222_222_222, -403.254447132808)),
+            "DEPOSIT_2" => Some((2_935_216.666_666_667, -587.043337246956)),
+            _ => None,
+        };
+        if let Some((pv, dv01)) = deposit {
             assert!(
-                result
-                    .measures
-                    .get(&metric)
-                    .is_some_and(|value| value.is_finite()),
-                "{}: missing or non-finite {metric}",
-                position.position_id
+                (result.value.amount() - pv).abs() < 0.005,
+                "{:?}",
+                result.value
             );
+            if menu.contains(&MetricId::Dv01) {
+                let actual = result.measures[&MetricId::Dv01];
+                assert!((actual - dv01).abs() < 1e-6, "{actual} vs {dv01}");
+            }
         }
         assert!(result.measures.values().all(|value| value.is_finite()));
     }

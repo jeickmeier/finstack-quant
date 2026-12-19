@@ -17,8 +17,7 @@ macro_rules! feature_operation {
             module = "finstack_quant.features",
             frozen,
             eq,
-            hash,
-            skip_from_py_object
+            hash
         )]
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
         pub struct $py_type {

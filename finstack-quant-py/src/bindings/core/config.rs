@@ -18,8 +18,7 @@ use pyo3::types::{PyList, PyModule};
     name = "RoundingMode",
     frozen,
     eq,
-    hash,
-    skip_from_py_object
+    hash
 )]
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct PyRoundingMode {
@@ -61,7 +60,6 @@ wire_methods!(
     module = "finstack_quant.core.config",
     name = "ToleranceConfig",
     eq,
-    skip_from_py_object,
     frozen
 )]
 #[derive(Clone, Debug, PartialEq)]
@@ -105,12 +103,7 @@ wire_methods!(
 );
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.config", "FinstackConfig")]
-#[pyclass(
-    module = "finstack_quant.core.config",
-    name = "FinstackConfig",
-    eq,
-    skip_from_py_object
-)]
+#[pyclass(module = "finstack_quant.core.config", name = "FinstackConfig", eq)]
 #[derive(Clone, Debug, PartialEq)]
 pub struct PyFinstackConfig {
     /// Underlying Rust configuration.

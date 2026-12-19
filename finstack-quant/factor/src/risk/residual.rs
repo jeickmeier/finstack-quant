@@ -1,8 +1,8 @@
 //! Residual-risk overlays for additive factor decompositions.
 
-use super::parametric::scale_for_measure;
 use super::types::{PositionResidualContribution, RiskDecomposition};
 use crate::RiskMeasure;
+use finstack_quant_core::math::{linalg::combine_risk_with_residual, summation::scaled_sum};
 
 /// Add one residual-risk overlay to a factor-only decomposition.
 ///
@@ -50,10 +50,11 @@ pub fn apply_residual_contributions(
             "residual variance allocations must be finite".into(),
         ));
     }
-    let residual_variance: f64 = residual_contributions
+    let res_terms: Vec<f64> = residual_contributions
         .iter()
         .map(|contribution| contribution.residual_variance)
-        .sum();
+        .collect();
+    let residual_variance = scaled_sum(&res_terms)?;
     if !residual_variance.is_finite() || residual_variance < 0.0 {
         return Err(finstack_quant_core::Error::Validation(
             "aggregate residual variance must be finite and non-negative".into(),
@@ -66,59 +67,58 @@ pub fn apply_residual_contributions(
         return Ok(());
     }
 
-    let systematic_variance =
-        variance_from_measure(decomposition.measure, decomposition.total_risk)?;
-    let combined_variance = systematic_variance + residual_variance;
-    let (combined_total, combined_component_scale) =
-        scale_for_measure(&decomposition.measure, combined_variance)?;
-    let (_, systematic_component_scale) =
-        scale_for_measure(&decomposition.measure, systematic_variance)?;
-    let factor_rescale = if systematic_component_scale.abs() > 0.0 {
-        combined_component_scale / systematic_component_scale
-    } else {
-        0.0
-    };
+    let mult = super::signed_sigma_multiplier(decomposition.measure)?;
+    let (combined_total, factor_rescale, residual_scale) =
+        combine_risk_with_residual(decomposition.total_risk, residual_variance, mult)?;
 
     for contribution in &mut decomposition.factor_contributions {
-        contribution.absolute_risk *= factor_rescale;
-        contribution.marginal_risk *= factor_rescale;
-        contribution.relative_risk = if combined_total.abs() > 0.0 {
-            contribution.absolute_risk / combined_total
+        if let Some(r) = factor_rescale {
+            contribution.absolute_risk *= r;
+            contribution.marginal_risk = contribution.marginal_risk.map(|m| m * r);
         } else {
-            0.0
-        };
+            contribution.absolute_risk = 0.0;
+            if !matches!(decomposition.measure, RiskMeasure::Variance) {
+                contribution.marginal_risk = Some(0.0);
+            }
+        }
+        if !contribution.absolute_risk.is_finite()
+            || contribution.marginal_risk.is_some_and(|m| !m.is_finite())
+        {
+            return Err(finstack_quant_core::Error::Internal(
+                "non-finite factor contribution after residual overlay".into(),
+            ));
+        }
+        let rel = contribution.absolute_risk / combined_total;
+        if !rel.is_finite() {
+            return Err(finstack_quant_core::Error::Internal(
+                "non-finite factor relative share after residual overlay".into(),
+            ));
+        }
+        contribution.relative_risk = Some(rel);
     }
+    let pos_rescale = factor_rescale.unwrap_or(0.0);
     for contribution in &mut decomposition.position_factor_contributions {
-        contribution.risk_contribution *= factor_rescale;
+        contribution.risk_contribution *= pos_rescale;
+        if !contribution.risk_contribution.is_finite() {
+            return Err(finstack_quant_core::Error::Internal(
+                "non-finite position contribution after residual overlay".into(),
+            ));
+        }
     }
 
+    let residual_risk = residual_variance * residual_scale;
+    if !residual_risk.is_finite() {
+        return Err(finstack_quant_core::Error::Internal(
+            "non-finite residual risk after overlay".into(),
+        ));
+    }
     decomposition.total_risk = combined_total;
-    decomposition.residual_risk = residual_variance * combined_component_scale;
+    decomposition.residual_risk = residual_risk;
     decomposition
         .position_residual_contributions
         .extend(residual_contributions);
+    decomposition.validate()?;
     Ok(())
-}
-
-fn variance_from_measure(
-    measure: RiskMeasure,
-    total_risk: f64,
-) -> finstack_quant_core::Result<f64> {
-    let valid_sign = match measure {
-        RiskMeasure::Variance | RiskMeasure::Volatility => total_risk >= 0.0,
-        RiskMeasure::VaR { .. } | RiskMeasure::ExpectedShortfall { .. } => total_risk <= 0.0,
-    };
-    if !valid_sign {
-        return Err(finstack_quant_core::Error::Validation(
-            "total risk has the wrong sign for its risk measure".into(),
-        ));
-    }
-    let variance = match super::signed_sigma_multiplier(measure)? {
-        None => total_risk.max(0.0),
-        Some(multiplier) if multiplier.abs() > 0.0 => (total_risk / multiplier).powi(2),
-        Some(_) => 0.0,
-    };
-    Ok(variance)
 }
 
 #[cfg(test)]
@@ -145,10 +145,21 @@ mod tests {
 
     #[test]
     fn repeated_residual_overlay_is_rejected_without_mutation() -> finstack_quant_core::Result<()> {
-        for measure in [
-            RiskMeasure::Variance,
-            RiskMeasure::Volatility,
-            RiskMeasure::VaR { confidence: 0.99 },
+        // Independent allocation of the 100:25 variance split at each scale.
+        for (measure, total, systematic, residual_value) in [
+            (RiskMeasure::Variance, 125., 100., 25.),
+            (
+                RiskMeasure::Volatility,
+                11.180339887498949,
+                8.94427190999916,
+                2.23606797749979,
+            ),
+            (
+                RiskMeasure::VaR { confidence: 0.99 },
+                -26.009359928337194,
+                -20.807487942669756,
+                -5.201871985667439,
+            ),
         ] {
             let mut decomposition = base(measure)?;
             apply_residual_contributions(&mut decomposition, vec![residual(25.0)])?;
@@ -157,13 +168,12 @@ mod tests {
                 apply_residual_contributions(&mut decomposition, vec![residual(25.0)]).is_err()
             );
             assert_eq!(decomposition, first);
-            let contribution_sum: f64 = decomposition
-                .factor_contributions
-                .iter()
-                .map(|row| row.absolute_risk)
-                .sum::<f64>()
-                + decomposition.residual_risk;
-            assert!((contribution_sum - decomposition.total_risk).abs() < 1e-12);
+            assert_eq!(decomposition.factor_contributions.len(), 1);
+            assert!(
+                (decomposition.factor_contributions[0].absolute_risk - systematic).abs() < 1e-12
+            );
+            assert!((decomposition.residual_risk - residual_value).abs() < 1e-12);
+            assert!((decomposition.total_risk - total).abs() < 1e-12);
         }
         Ok(())
     }
@@ -183,6 +193,26 @@ mod tests {
             );
             assert_eq!(decomposition, before);
         }
+        Ok(())
+    }
+
+    #[test]
+    fn zero_systematic_plus_residual_updates_shares_and_marginals_cleanly()
+    -> finstack_quant_core::Result<()> {
+        let factors = vec![FactorId::new("F")];
+        let covariance = FactorCovarianceMatrix::new(factors.clone(), vec![1.0])?;
+        let sensitivities = SensitivityMatrix::zeros(vec!["P".into()], factors);
+        let mut decomp = decompose_factors(&sensitivities, &covariance, &RiskMeasure::Volatility)?;
+        assert_eq!(decomp.total_risk, 0.0);
+        assert_eq!(decomp.factor_contributions[0].relative_risk, None);
+        assert_eq!(decomp.factor_contributions[0].marginal_risk, None);
+
+        apply_residual_contributions(&mut decomp, vec![residual(9.0)])?;
+        assert!((decomp.total_risk - 3.0).abs() < 1e-12);
+        assert!((decomp.residual_risk - 3.0).abs() < 1e-12);
+        assert_eq!(decomp.factor_contributions[0].absolute_risk, 0.0);
+        assert_eq!(decomp.factor_contributions[0].relative_risk, Some(0.0));
+        assert_eq!(decomp.factor_contributions[0].marginal_risk, Some(0.0));
         Ok(())
     }
 }

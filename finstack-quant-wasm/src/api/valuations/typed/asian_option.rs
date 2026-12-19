@@ -18,7 +18,9 @@ instrument_class!(
     /// console.log(future.id);
     /// future.free();
     /// ```
-    JsAsianOption, "AsianOption", AsianOption
+    JsAsianOption,
+    "AsianOption",
+    AsianOption
 );
 instrument_surface!(
     JsAsianOption,
@@ -95,13 +97,19 @@ builder_class!(
     /// updated.free();
     /// initial.free();
     /// ```
-    JsAsianOptionBuilder, "AsianOptionBuilder", AsianOptionBuilder, JsAsianOption, |b| b.build()
+    JsAsianOptionBuilder,
+    "AsianOptionBuilder",
+    AsianOptionBuilder,
+    JsAsianOption,
+    |b| b.build()
 );
 
 to_builder_method!(
     /// Seed an independent builder from the complete contract.
     /// @returns Builder carrying contractual terms, settlement state and market identifiers.
-    JsAsianOption, "AsianOption", JsAsianOptionBuilder
+    JsAsianOption,
+    "AsianOption",
+    JsAsianOptionBuilder
 );
 
 setters!(JsAsianOptionBuilder, "AsianOptionBuilder", {

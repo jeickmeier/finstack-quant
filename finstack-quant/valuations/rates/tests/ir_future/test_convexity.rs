@@ -14,15 +14,8 @@ fn test_strict_convexity_error() {
     let market = build_standard_market(as_of, 0.05);
 
     // Create future with explicit None convexity (overriding default 0.0 from utils)
-    let mut future = create_custom_future(
-        "STRICT_TEST",
-        1_000_000.0,
-        start,
-        start,
-        end,
-        97.50,
-        Position::Long,
-    );
+    let mut future =
+        create_custom_future("STRICT_TEST", 1.0, start, start, end, 97.50, Position::Long);
     future.contract_specs.convexity_adjustment = None;
     future.vol_surface_id = None;
 
@@ -43,8 +36,7 @@ fn test_automatic_convexity_far_forward_error() {
     let (as_of, start, end) = far_forward_dates();
     let market = build_standard_market(as_of, 0.05);
 
-    let mut future =
-        create_custom_future("FAR", 1_000_000.0, start, start, end, 97.50, Position::Long);
+    let mut future = create_custom_future("FAR", 1.0, start, start, end, 97.50, Position::Long);
     future.contract_specs.convexity_adjustment = None;
 
     let result = future.value(&market, as_of);
@@ -198,7 +190,7 @@ fn test_volatility_based_convexity_adjustment() {
     // Create future with volatility-based convexity (no explicit adjustment)
     let mut future = create_custom_future(
         "VOL_CONVEX",
-        1_000_000.0,
+        1.0,
         start,
         start,
         end,
@@ -217,15 +209,8 @@ fn test_volatility_based_convexity_adjustment() {
     );
 
     // Compare with zero convexity to verify adjustment is applied
-    let mut future_zero_ca = create_custom_future(
-        "ZERO_CA",
-        1_000_000.0,
-        start,
-        start,
-        end,
-        95.0,
-        Position::Long,
-    );
+    let mut future_zero_ca =
+        create_custom_future("ZERO_CA", 1.0, start, start, end, 95.0, Position::Long);
     future_zero_ca.contract_specs.convexity_adjustment = Some(0.0);
 
     let pv_zero_ca = future_zero_ca.value(&market, as_of).unwrap().amount();
@@ -265,7 +250,7 @@ fn test_volatility_based_convexity_increases_with_maturity() {
     let near_end = time::macros::date!(2024 - 10 - 01);
     let mut near_future = create_custom_future(
         "NEAR",
-        1_000_000.0,
+        1.0,
         near_start,
         near_start,
         near_end,
@@ -280,7 +265,7 @@ fn test_volatility_based_convexity_increases_with_maturity() {
     let far_end = time::macros::date!(2027 - 04 - 01);
     let mut far_future = create_custom_future(
         "FAR",
-        1_000_000.0,
+        1.0,
         far_start,
         far_start,
         far_end,
@@ -297,7 +282,7 @@ fn test_volatility_based_convexity_increases_with_maturity() {
     // Also calculate with zero convexity for comparison
     let mut near_zero = create_custom_future(
         "NEAR_Z",
-        1_000_000.0,
+        1.0,
         near_start,
         near_start,
         near_end,
@@ -308,7 +293,7 @@ fn test_volatility_based_convexity_increases_with_maturity() {
 
     let mut far_zero = create_custom_future(
         "FAR_Z",
-        1_000_000.0,
+        1.0,
         far_start,
         far_start,
         far_end,
@@ -320,17 +305,24 @@ fn test_volatility_based_convexity_increases_with_maturity() {
     let pv_near_zero = near_zero.value(&market, as_of).unwrap().amount();
     let pv_far_zero = far_zero.value(&market, as_of).unwrap().amount();
 
-    // Convexity impact: difference between zero-CA and vol-based
-    let near_convexity_impact = pv_near_zero - pv_near;
-    let far_convexity_impact = pv_far_zero - pv_far;
-
-    // Far-dated future should have larger convexity impact
-    // (CA scales with T_fixing² approximately)
+    // USD 2,500 per price point on a 95.00 entry. Independent
+    // ACT/360 term-forward and zero-mean-reversion references at
+    // 100 bp normal vol, days 182–274 and 1096–1186 respectively.
     assert!(
-        far_convexity_impact > near_convexity_impact,
-        "Far-dated future should have larger convexity impact: {} vs {}",
-        far_convexity_impact,
-        near_convexity_impact
+        (pv_near_zero - (-80.202_349_658_475_48)).abs() < 1e-8,
+        "{pv_near_zero}"
+    );
+    assert!(
+        (pv_far_zero - (-78.451_540_634_376_03)).abs() < 1e-8,
+        "{pv_far_zero}"
+    );
+    assert!(
+        (pv_near - (-85.012_149_041_191_55)).abs() < 1e-8,
+        "{pv_near}"
+    );
+    assert!(
+        (pv_far - (-203.823_454_214_622_96)).abs() < 1e-8,
+        "{pv_far}"
     );
 }
 
@@ -361,15 +353,7 @@ fn test_volatility_based_convexity_increases_with_vol() {
         .insert_surface(high_vol_surface);
 
     // Create future with vol-based convexity
-    let mut future = create_custom_future(
-        "VOL_TEST",
-        1_000_000.0,
-        start,
-        start,
-        end,
-        95.0,
-        Position::Long,
-    );
+    let mut future = create_custom_future("VOL_TEST", 1.0, start, start, end, 95.0, Position::Long);
     future.contract_specs.convexity_adjustment = None;
     future.vol_surface_id = Some("USD_SWAPTION_VOL".into());
 
@@ -389,18 +373,21 @@ fn test_volatility_based_convexity_increases_with_vol() {
     // With 3x vol (150bp vs 50bp), expect ~9x convexity impact
     // Get zero-CA baseline
     let mut future_zero =
-        create_custom_future("ZERO", 1_000_000.0, start, start, end, 95.0, Position::Long);
+        create_custom_future("ZERO", 1.0, start, start, end, 95.0, Position::Long);
     future_zero.contract_specs.convexity_adjustment = Some(0.0);
     let pv_zero = future_zero.value(&low_vol_market, as_of).unwrap().amount();
 
-    let low_vol_impact = pv_zero - pv_low_vol;
-    let high_vol_impact = pv_zero - pv_high_vol;
-
-    // High vol impact should be roughly 9x low vol impact (150bp/50bp)² = 9
-    let ratio = high_vol_impact / low_vol_impact;
+    // Same contract economics, days 731–821, at 0, 50 and 150 bp.
     assert!(
-        ratio > 7.0 && ratio < 11.0,
-        "Convexity impact ratio should be ~9 (σ² scaling): got {}",
-        ratio
+        (pv_zero - (-78.451_540_634_376_03)).abs() < 1e-8,
+        "{pv_zero}"
+    );
+    assert!(
+        (pv_low_vol - (-92.922_774_237_771_1)).abs() < 1e-8,
+        "{pv_low_vol}"
+    );
+    assert!(
+        (pv_high_vol - (-208.692_643_064_931_6)).abs() < 1e-8,
+        "{pv_high_vol}"
     );
 }

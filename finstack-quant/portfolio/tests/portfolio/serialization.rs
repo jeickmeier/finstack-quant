@@ -371,7 +371,7 @@ where
 
 #[test]
 fn inbound_specs_reject_unknown_fields() {
-    use finstack_quant_portfolio::brinson::{BrinsonPeriodResult, SectorEffect, SectorPeriod};
+    use finstack_quant_portfolio::brinson::{SectorEffect, SectorPeriod};
     use finstack_quant_portfolio::cashflows::CashflowAggregationOptions;
     use finstack_quant_portfolio::optimization::{
         MetricExpr, MissingMetricPolicy, Objective, PerPositionMetric, PortfolioOptimizationSpec,
@@ -428,23 +428,33 @@ fn inbound_specs_reject_unknown_fields() {
         label: None,
         trade_universe: None,
     });
-    assert_rejects_unknown_field(&SectorPeriod {
+    let brinson_sector = SectorPeriod {
         sector: "rates".to_string(),
-        portfolio_weight: 0.6,
-        benchmark_weight: 0.5,
-        portfolio_return: 0.02,
-        benchmark_return: 0.01,
-    });
+        portfolio_weight: finstack_quant_core::wire::DecimalWire(rust_decimal::Decimal::ONE),
+        benchmark_weight: finstack_quant_core::wire::DecimalWire(rust_decimal::Decimal::ONE),
+        portfolio_return: Some(0.02),
+        benchmark_return: Some(0.01),
+    };
+    assert_rejects_unknown_field(&brinson_sector);
     assert_rejects_unknown_field(&sector_effect);
-    assert_rejects_unknown_field(&BrinsonPeriodResult {
-        sectors: vec![sector_effect],
-        total_allocation: 0.01,
-        total_selection: 0.02,
-        total_interaction: 0.0,
-        portfolio_return: 0.04,
-        benchmark_return: 0.01,
-        total_excess_return: 0.03,
-    });
+    let brinson_result = finstack_quant_portfolio::brinson::brinson_fachler(
+        &[brinson_sector],
+        &finstack_quant_portfolio::brinson::BrinsonPeriodConfig {
+            start: as_of,
+            end: time::macros::date!(2025 - 02 - 01),
+            currency: finstack_quant_core::currency::Currency::USD,
+            basis: finstack_quant_portfolio::fi_attribution::FiReportingBasis {
+                portfolio_series_id: "PORT".to_string(),
+                benchmark_series_id: "BENCH".to_string(),
+                return_policy: "total_return".to_string(),
+                valuation: "eod".to_string(),
+                fx: "USD".to_string(),
+                fees: "gross".to_string(),
+            },
+        },
+    )
+    .expect("valid brinson period");
+    assert_rejects_unknown_field(&brinson_result);
     assert_rejects_unknown_field(&DatedCashflow {
         date: as_of,
         amount: 100.0,

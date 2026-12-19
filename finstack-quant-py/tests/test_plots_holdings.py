@@ -126,7 +126,8 @@ def test_replay_preserves_unknown_first_change_and_skipped_snapshots(book: portf
 def test_strategy_allocation_and_solver_weights_use_distinct_scales(book: portfolio.Portfolio) -> None:
     allocation = portfolio.allocate_weights({
         "scheme": "equal",
-        "total_capital": 1,
+        "total_capital": "1",
+        "capital_decimal_places": 2,
         "strategies": [{"id": "A"}, {"id": "B"}],
     })
     strategy, weights = Figure().subplots(1, 2)
@@ -148,23 +149,36 @@ def test_strategy_allocation_and_solver_weights_use_distinct_scales(book: portfo
 
 
 def test_brinson_single_and_linked_effects_follow_sector_order() -> None:
+    basis = {
+        "portfolio_series_id": "PORT",
+        "benchmark_series_id": "BENCH",
+        "return_policy": "total_return",
+        "valuation": "eod",
+        "fx": "USD",
+        "fees": "gross",
+    }
+    c1 = {"start": "2025-01-01", "end": "2025-04-01", "currency": "USD", "basis": basis}
+    c2 = {"start": "2025-04-01", "end": "2025-07-01", "currency": "USD", "basis": basis}
     period = [
         {
             "sector": "Tech",
-            "portfolio_weight": 0.7,
-            "benchmark_weight": 0.5,
+            "portfolio_weight": "0.7",
+            "benchmark_weight": "0.5",
             "portfolio_return": 0.10,
             "benchmark_return": 0.06,
         },
         {
             "sector": "Energy",
-            "portfolio_weight": 0.3,
-            "benchmark_weight": 0.5,
+            "portfolio_weight": "0.3",
+            "benchmark_weight": "0.5",
             "portfolio_return": 0.04,
             "benchmark_return": 0.05,
         },
     ]
-    for result in (portfolio.brinson_fachler(period), portfolio.brinson_linked([period, period])):
+    for result in (
+        portfolio.brinson_fachler(period, c1),
+        portfolio.brinson_linked([{"config": c1, "sectors": period}, {"config": c2, "sectors": period}]),
+    ):
         ax = plots.brinson_attribution(result, ax=Figure().subplots())
         assert [label.get_text() for label in ax.get_xticklabels()] == ["Tech", "Energy"]
         table = result.to_pandas()

@@ -48,7 +48,9 @@ instrument_surface!(
 to_builder_method!(
     /// Copy this structured-credit deal into an independent editable builder.
     /// @returns Builder seeded with the pool, tranches, waterfall configuration and pricing overrides.
-    JsStructuredCredit, "StructuredCredit", JsStructuredCreditBuilder
+    JsStructuredCredit,
+    "StructuredCredit",
+    JsStructuredCreditBuilder
 );
 
 factories!(JsStructuredCredit, "StructuredCredit", finstack_quant_valuations::instruments::fixed_income::structured_credit::StructuredCredit, {

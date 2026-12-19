@@ -1,0 +1,99 @@
+{
+  "lagged": [
+    {
+      "end": "2025-04-15",
+      "opening_balance": 123029.57478546655,
+      "closing_balance": 92982.66928518584,
+      "fees": 107.65087793728324,
+      "interest": 1845.4436217819982,
+      "scheduled_principal": 30046.905500280718,
+      "capitalized_interest": 0.0
+    },
+    {
+      "end": "2025-07-15",
+      "opening_balance": 92982.66928518584,
+      "closing_balance": 62475.1702698093,
+      "fees": 82.26383379814358,
+      "interest": 1410.2371508253186,
+      "scheduled_principal": 30507.49901537654,
+      "capitalized_interest": 0.0
+    },
+    {
+      "end": "2025-10-15",
+      "opening_balance": 62475.1702698093,
+      "closing_balance": 31489.003449576594,
+      "fees": 55.88056896355165,
+      "interest": 957.9526108037426,
+      "scheduled_principal": 30986.166820232706,
+      "capitalized_interest": 0.0
+    },
+    {
+      "end": "2026-01-15",
+      "opening_balance": 31489.003449576594,
+      "closing_balance": 0.0,
+      "fees": 28.16516419656573,
+      "interest": 482.8313862268411,
+      "scheduled_principal": 31489.003449576594,
+      "capitalized_interest": 0.0
+    }
+  ],
+  "tied": [
+    {
+      "end": "2025-04-04",
+      "opening_balance": 78766.49620124711,
+      "closing_balance": 15997.2227043916,
+      "fees": 49.22906012577945,
+      "interest": 1181.4974430187067,
+      "scheduled_principal": 62769.273496855516,
+      "capitalized_interest": 0.0
+    },
+    {
+      "end": "2025-04-05",
+      "opening_balance": 15997.2227043916,
+      "closing_balance": 0.0,
+      "fees": 0.11109182433605277,
+      "interest": 2.6662037840652664,
+      "scheduled_principal": 15997.2227043916,
+      "capitalized_interest": 0.0
+    }
+  ],
+  "capitalizing": [
+    {
+      "end": "2026-01-01",
+      "opening_balance": 391.7061170979727,
+      "closing_balance": 403.7409299102154,
+      "fees": 0.0,
+      "interest": 15.384615384615385,
+      "scheduled_principal": 0.0,
+      "capitalized_interest": 12.034812812242704
+    },
+    {
+      "end": "2027-01-01",
+      "opening_balance": 403.7409299102154,
+      "closing_balance": 278.1566411577766,
+      "fees": 0.0,
+      "interest": 28.261865093715077,
+      "scheduled_principal": 125.58428875243877,
+      "capitalized_interest": 0.0
+    },
+    {
+      "end": "2028-01-01",
+      "opening_balance": 278.1566411577766,
+      "closing_balance": 143.78145219266713,
+      "fees": 0.0,
+      "interest": 19.470964881044363,
+      "scheduled_principal": 134.3751889651095,
+      "capitalized_interest": 0.0
+    },
+    {
+      "end": "2029-01-01",
+      "opening_balance": 143.78145219266713,
+      "closing_balance": 0.0,
+      "fees": 0.0,
+      "interest": 10.0647016534867,
+      "scheduled_principal": 143.78145219266713,
+      "capitalized_interest": 0.0
+    }
+  ],
+  "source": "Offline Decimal (52 digits), USD. Value contractual debt service backward from a zero closing balance. Quarterly ACT/360 over 90, 91, 92, 92 days at 6% plus 35 bp or 90 and 1 day at 6% plus 25 bp. For capitalization use annual 30/360 at 7% with no fees. Apply coverage of 1.25 or 1.30 and capitalize any excess coupon. USD 1e-9 and 1e-12 on the small annual case cover binary64 sizing and decimal posting."
+}

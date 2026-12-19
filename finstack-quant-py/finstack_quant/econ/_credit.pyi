@@ -155,8 +155,8 @@ def facility_path(spec: FacilityPathSpec) -> FacilityPathFit:
     >>> from finstack_quant import econ
     >>> spec = json.loads(econ.schema.get("facility_path_spec.schema.json"))["examples"][0]
     >>> result = econ.facility_path(spec)
-    >>> round(result["curve"][1]["incidence"][0], 3)
-    0.208
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(result["curve"][1]["incidence"][0], 0.208, atol=1e-10, rtol=0)
     >>> result["curve"][1]["survival"]
     0.0
     """

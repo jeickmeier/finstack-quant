@@ -1,3 +1,6 @@
+//! Independent premium-unadjusted forward-delta strikes from Python NormalDist
+//! inverse Gaussian quantiles. EUR/USD forwards use spot 1.10 and 3% / 1%
+//! continuous curves. Quote tolerances cover binary64 interpolation error.
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::market_data::surfaces::{
     FxDeltaVolSurface, VolInterpolationMode, interpolate_fx_wing_vols,
@@ -56,11 +59,8 @@ fn delta_surface_5pt() -> FxDeltaVolSurface {
 #[test]
 fn five_point_smile_evaluates_and_clamps_wings() {
     let delta_surface = delta_surface_5pt();
-    let spot: f64 = 1.10;
-    let r_dom: f64 = 0.03;
-    let r_for: f64 = 0.01;
-    let fwd_05 = spot * ((r_dom - r_for) * 0.5).exp();
-    let fwd_10 = spot * ((r_dom - r_for) * 1.0).exp();
+    let fwd_05 = 1.1110551837925848;
+    let fwd_10 = 1.1222214740294314;
     let materialized =
         materialize_fx_delta_surface(&delta_surface, &[fwd_05, fwd_10], VolInterpolationMode::Vol)
             .expect("materialization must succeed");
@@ -68,23 +68,24 @@ fn five_point_smile_evaluates_and_clamps_wings() {
     assert_eq!(materialized.interpolation_mode(), VolInterpolationMode::Vol);
 
     let pillars_1y = get_fx_delta_pillar_vols(&delta_surface, 1).expect("pillar vols at t=1");
-    let atm = pillars_1y[0];
-    let sp25 = pillars_1y[1];
-    let sc25 = pillars_1y[2];
-    let sp10 = pillars_1y[3];
-    let sc10 = pillars_1y[4];
-    assert!((atm - 0.11).abs() < 1e-12);
-    assert!((sp25 - (0.11 + 0.003 - 0.0075)).abs() < 1e-12);
-    assert!((sc25 - (0.11 + 0.003 + 0.0075)).abs() < 1e-12);
-    assert!((sp10 - (0.11 + 0.006 - 0.014)).abs() < 1e-12);
-    assert!((sc10 - (0.11 + 0.006 + 0.014)).abs() < 1e-12);
-
-    let k_p10 = delta_to_strike(false, 0.10, fwd_10, sp10, 1.0).expect("put 10d strike");
-    let k_p25 = delta_to_strike(false, 0.25, fwd_10, sp25, 1.0).expect("put 25d strike");
-    let k_atm = fwd_10 * (0.5 * atm * atm * 1.0).exp();
-    let k_c25 = delta_to_strike(true, 0.25, fwd_10, sc25, 1.0).expect("call 25d strike");
-    let k_c10 = delta_to_strike(true, 0.10, fwd_10, sc10, 1.0).expect("call 10d strike");
-
+    let [atm, sp25, sc25, sp10, sc10] = [0.11, 0.1055, 0.1205, 0.102, 0.130];
+    assert_eq!(pillars_1y.len(), 5);
+    for (actual, expected) in pillars_1y.iter().zip([atm, sp25, sc25, sp10, sc10]) {
+        assert!((actual - expected).abs() < 1e-12);
+    }
+    let k_p10 = 0.9898458254187511;
+    let k_p25 = 1.0509732463617973;
+    let k_atm = 1.1290314934841947;
+    let k_c25 = 1.2261097100721072;
+    let k_c10 = 1.3369112063681468;
+    for (call, delta, vol, strike) in [
+        (false, 0.1, sp10, k_p10),
+        (false, 0.25, sp25, k_p25),
+        (true, 0.25, sc25, k_c25),
+        (true, 0.1, sc10, k_c10),
+    ] {
+        assert!((delta_to_strike(call, delta, fwd_10, vol, 1.0).unwrap() - strike).abs() < 1e-12);
+    }
     for &(k, expected) in &[
         (k_p10, sp10),
         (k_p25, sp25),
@@ -101,8 +102,9 @@ fn five_point_smile_evaluates_and_clamps_wings() {
 
     // Flat wing extrapolation outside extreme 10d strikes.
     let far_down =
-        get_fx_delta_vol(&delta_surface, 1.0, k_p10 * 0.5, fwd_10).expect("downside wing");
-    let far_up = get_fx_delta_vol(&delta_surface, 1.0, k_c10 * 1.8, fwd_10).expect("upside wing");
+        get_fx_delta_vol(&delta_surface, 1.0, 0.49492291270937555, fwd_10).expect("downside wing");
+    let far_up =
+        get_fx_delta_vol(&delta_surface, 1.0, 2.4064401714626644, fwd_10).expect("upside wing");
     assert!((far_down - sp10).abs() < 1e-12);
     assert!((far_up - sc10).abs() < 1e-12);
 }
@@ -113,14 +115,15 @@ fn three_point_smile_evaluates_and_roundtrips_delta() {
     let forward = 1.12;
     let pillars = get_fx_delta_pillar_vols(&delta_surface, 0).expect("3-pt pillars");
     assert_eq!(pillars.len(), 3);
-    let atm = pillars[0];
-    let sp25 = pillars[1];
-    let sc25 = pillars[2];
-
-    let k_p25 = delta_to_strike(false, 0.25, forward, sp25, 1.0).expect("put 25d strike");
-    let k_atm = forward * (0.5 * atm * atm).exp();
-    let k_c25 = delta_to_strike(true, 0.25, forward, sc25, 1.0).expect("call 25d strike");
-
+    let [atm, sp25, sc25] = [0.12, 0.117, 0.127];
+    for (actual, expected) in pillars.iter().zip([atm, sp25, sc25]) {
+        assert!((actual - expected).abs() < 1e-12);
+    }
+    let k_p25 = 1.0421208177371493;
+    let k_atm = 1.1280931001985524;
+    let k_c25 = 1.2300482344087535;
+    assert!((delta_to_strike(false, 0.25, forward, sp25, 1.0).unwrap() - k_p25).abs() < 1e-12);
+    assert!((delta_to_strike(true, 0.25, forward, sc25, 1.0).unwrap() - k_c25).abs() < 1e-12);
     assert!(
         (strike_to_delta(false, k_p25, forward, sp25, 1.0).expect("put delta") - 0.25).abs() < 1e-9
     );
@@ -166,10 +169,10 @@ fn strict_expiry_bounds_and_singleton_expiry_behavior() {
 #[test]
 fn midpoint_cancellation_and_extreme_scalar_delta_checks() {
     // 5 * 2^-55 cancellation test across tight bracket around 0.125 (= 2^-3, ulp = 2^-55).
-    let step = 2.0_f64.powi(-55);
+
     let t0 = 0.125;
-    let t1 = t0 + 8.0 * step;
-    let t_query = t0 + 5.0 * step;
+    let t1 = 0.12500000000000022;
+    let t_query = 0.12500000000000014;
     let atm0 = 0.10;
     let atm1 = 0.18;
     let surface = build_surface_3pt(
@@ -179,9 +182,9 @@ fn midpoint_cancellation_and_extreme_scalar_delta_checks() {
         &[0.0, 0.0],
         &[0.0, 0.0],
     );
-    let expected_atm = 0.375 * atm0 + 0.625 * atm1;
+    let expected_atm = 0.15;
     let forward = 1.25;
-    let k_dns = forward * (0.5 * expected_atm * expected_atm * t_query).exp();
+    let k_dns = 1.2517590490414747;
     let got = get_fx_delta_vol(&surface, t_query, k_dns, forward).expect("tight bracket interp");
     assert!((got - expected_atm).abs() < 1e-15);
 
@@ -231,9 +234,9 @@ fn materialized_strike_union_does_not_coalesce_close_strikes() {
     let fwd0 = 1.0;
     // Choose fwd1 so K_atm(2.0) differs from K_atm(1.0) by ~1e-12 (relative),
     // verifying exact IEEE-754 strike union without tolerance coalescing.
-    let k_atm_0 = fwd0 * (0.5 * 0.10 * 0.10 * 1.0_f64).exp();
-    let target_k_atm_1 = k_atm_0 * (1.0 + 1e-12);
-    let fwd1 = target_k_atm_1 * (-0.5 * 0.10 * 0.10 * 2.0_f64).exp();
+    let k_atm_0 = 1.005012520859401;
+
+    let fwd1 = 0.9950124791936774;
     let materialized =
         materialize_fx_delta_surface(&surface, &[fwd0, fwd1], VolInterpolationMode::Vol)
             .expect("materialization succeeds");
@@ -269,6 +272,8 @@ fn materialized_vol_grid_diverges_off_knot_from_direct_delta_eval() {
     let on_knot_direct = get_fx_delta_vol(&surface, 0.5, k_on_knot, fwd0).expect("knot direct");
     let on_knot_grid =
         get_surface_vol_clamped(&materialized, 0.5, k_on_knot).expect("valid volatility lookup");
+    assert!((on_knot_direct - 0.07520848078827716).abs() < 1e-12);
+    assert!((on_knot_grid - 0.07520848078827716).abs() < 1e-12);
     assert!((on_knot_direct - on_knot_grid).abs() < 1e-12);
 
     // Off-knot linear quote interpolation diverges from bilinear Vol-grid interpolation.
@@ -278,6 +283,8 @@ fn materialized_vol_grid_diverges_off_knot_from_direct_delta_eval() {
     let direct_mid = get_fx_delta_vol(&surface, t_mid, k_mid, fwd_mid).expect("direct mid");
     let grid_mid =
         get_surface_vol_clamped(&materialized, t_mid, k_mid).expect("valid volatility lookup");
+    assert!((direct_mid - 0.1579221624426965).abs() < 1e-12);
+    assert!((grid_mid - 0.14778038893556383).abs() < 1e-12);
     assert!((direct_mid - grid_mid).abs() > 1e-4);
 }
 
@@ -293,7 +300,7 @@ fn models_analytic_17_table_fixtures_hold() {
     .expect("exact compensated wing recovery succeeds");
     assert!((atm - 1.0).abs() <= 2.0_f64.powi(-52));
     assert!((put_wing - 2.5).abs() <= 1e-15);
-    assert_eq!(call_wing, 5.0 * 2.0_f64.powi(-55));
+    assert_eq!(call_wing, 1.3877787807814457e-16);
 
     // Fixture 2: endpoint smiles are ordered at T=1 and T=3, but K_put > K_DNS at T=2.
     let crossed = build_surface_3pt(
@@ -316,7 +323,7 @@ fn models_analytic_17_table_fixtures_hold() {
         &[0.0, 0.0],
         &[0.05, 0.05],
     );
-    let query_k = 0.04_f64.exp();
+    let query_k = 1.0408107741923882;
     let direct = get_fx_delta_vol(&div_surface, 2.0, query_k, 1.0).expect("direct eval at T=2");
     assert!((direct - 0.20).abs() < 1e-12);
     let mat = materialize_fx_delta_surface(&div_surface, &[1.0, 1.0], VolInterpolationMode::Vol)
@@ -330,10 +337,7 @@ fn materialized_fx_grid_applies_the_selected_interpolation() {
     let surface = build_surface_3pt("FX", &[1.0, 2.0], &[0.20, 0.15], &[0.0; 2], &[0.0; 2]);
     for (mode, expected) in [
         (VolInterpolationMode::Vol, 0.175),
-        (
-            VolInterpolationMode::TotalVariance,
-            ((0.20_f64.powi(2) + 2.0 * 0.15_f64.powi(2)) / 3.0).sqrt(),
-        ),
+        (VolInterpolationMode::TotalVariance, 0.16832508230603463),
     ] {
         let grid = materialize_fx_delta_surface(&surface, &[1.0; 2], mode).unwrap();
         assert_eq!(grid.interpolation_mode(), mode);

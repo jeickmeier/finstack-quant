@@ -443,9 +443,9 @@ mod tests {
         let settlement = future
             .fair_price(&flat_market(), as_of)
             .expect("settlement");
-        assert!((settlement - (80.0 + 100.0 + 100.0) / 3.0).abs() < 1.0e-12);
+        assert!((settlement - 93.33333333333333).abs() < 1.0e-12);
         assert!(
-            (future.price_curve_delta(as_of).expect("delta") - 200.0 * 2.0 / 3.0).abs() < 1.0e-12
+            (future.price_curve_delta(as_of).expect("delta") - 133.33333333333334).abs() < 1.0e-12
         );
     }
 
@@ -474,37 +474,37 @@ mod tests {
     #[test]
     fn commodity_future_curve_delta_tracks_the_selected_mark() {
         let mut future = average_future(vec![(date!(2026 - 01 - 02), 80.0)]);
-        let shifted_market = |shift: f64| {
-            MarketContext::new().insert(
-                PriceCurve::builder("INDEX-FWD")
-                    .kind(finstack_quant_core::market_data::term_structures::PriceCurveKind::Price)
-                    .day_count(finstack_quant_core::dates::DayCount::Act365F)
-                    .interp(finstack_quant_core::math::interp::InterpStyle::Linear)
-                    .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Flat)
-                    .base_date(date!(2026 - 01 - 01))
-                    .knots([(0.0, 100.0 + shift), (1.0, 100.0 + shift)])
-                    .build()
-                    .expect("curve"),
-            ).expect("insert market curve")
-        };
-        for position in [Position::Long, Position::Short] {
+        // A single realized fixing leaves two-thirds of the 200-unit trade
+        // exposed. The final settlement or a quoted mark fixes the value.
+        future.terms.settlement_price = Some(115.0);
+        for (position, quote, expected_delta, live_pv, settled_pv) in [
+            (
+                Position::Long,
+                None,
+                133.33333333333334,
+                666.6666666666666,
+                5000.0,
+            ),
+            (
+                Position::Short,
+                None,
+                -133.33333333333334,
+                -666.6666666666666,
+                -5000.0,
+            ),
+            (Position::Long, Some(110.0), 0.0, 4000.0, 5000.0),
+            (Position::Short, Some(110.0), 0.0, -4000.0, -5000.0),
+        ] {
             future.terms.position = position;
-            for quote in [None, Some(110.0)] {
-                future.terms.quoted_price = quote;
-                future.terms.settlement_price = Some(115.0);
-                for as_of in [
-                    date!(2026 - 01 - 05),
-                    date!(2026 - 01 - 06),
-                    date!(2026 - 01 - 07),
-                ] {
-                    let actual = future.price_curve_delta(as_of).expect("delta");
-                    let up = future.npv_raw(&shifted_market(0.01), as_of).expect("up");
-                    let down = future.npv_raw(&shifted_market(-0.01), as_of).expect("down");
-                    assert!((actual - (up - down) / 0.02).abs() < 1e-8);
-                    if quote.is_some() || as_of > future.terms.last_trading_date {
-                        assert_eq!(actual, 0.0);
-                    }
-                }
+            future.terms.quoted_price = quote;
+            for (day, delta, pv) in [
+                (date!(2026 - 01 - 05), expected_delta, live_pv),
+                (date!(2026 - 01 - 06), 0.0, settled_pv),
+                (date!(2026 - 01 - 07), 0.0, 0.0),
+            ] {
+                assert!((future.price_curve_delta(day).expect("delta") - delta).abs() < 1e-12);
+                let value = future.npv_raw(&flat_market(), day).expect("future value");
+                assert!((value - pv).abs() < 1e-8, "{day}: {value}");
             }
         }
         future.terms.settlement_price = None;

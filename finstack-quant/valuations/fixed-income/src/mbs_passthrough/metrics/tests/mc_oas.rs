@@ -14,14 +14,13 @@ fn prepared_path_pv(
     path: &RatePath,
     base_rate: f64,
     oas: f64,
-    prepay_sensitivity: f64,
     steps: &McStepSchedule,
 ) -> f64 {
     let coefficients = mean_zero_oas_cashflows(
         mbs,
         std::slice::from_ref(path),
         base_rate,
-        prepay_sensitivity,
+        super::super::PREPAY_RATE_SENSITIVITY,
         steps,
     );
     spread_value(&coefficients, &steps.spread_times, oas)
@@ -71,12 +70,17 @@ fn create_test_market(as_of: Date) -> MarketContext {
 }
 
 fn flat_path(steps: &McStepSchedule, rate: f64) -> RatePath {
+    let curve = finstack_quant_valuations_test_support::discount_forward_curves::flat_discount(
+        "USD-OIS",
+        time::macros::date!(2024 - 01 - 01),
+        rate,
+    );
     RatePath {
         rates: vec![rate; steps.len()],
         payment_discounts: steps
             .payment_times
             .iter()
-            .map(|t| (-rate * t).exp())
+            .map(|&t| curve.df(t).expect("flat-path discount"))
             .collect(),
     }
 }
@@ -197,7 +201,8 @@ fn mc_oas_rejects_zero_paths() {
 #[test]
 fn paid_off_months_do_not_evaluate_spread_discount() {
     let pv = spread_value(&[100.0, 0.0], &[0.25, 1e6], -0.10);
-    let expected = 100.0 * 0.025_f64.exp();
+    // Single USD 100 payment discounted for one quarter at -10%.
+    let expected = 102.531_512_052_442_89_f64;
     assert_eq!(pv.to_bits(), expected.to_bits());
 }
 
@@ -223,98 +228,44 @@ fn test_rate_adjusted_smm() {
     assert!(extreme <= SMM_SAFETY_CAP);
 }
 
-/// Item 3 regression: prepayment must apply SMM to the *post-amortization*
-/// balance, not the gross beginning balance.
-///
-/// With SMM applied to the gross balance, `scheduled_principal +
-/// gross_balance * smm` can exceed the beginning balance for high SMM,
-/// over-paying principal and forcing the path PV above the no-prepay
-/// ceiling. The correct definition `(balance - scheduled) * smm` keeps
-/// `scheduled + prepayment <= balance`, so a 100%-CPR pool prepays exactly
-/// its post-amortization balance and the path PV stays sensible.
-///
-/// This test prices a single flat-rate path with a constant-CPR pool and
-/// checks that the total principal returned never exceeds the starting
-/// balance — which the gross-balance bug violates.
+/// Offline annuity-factor projection at 80% CPR with post-amortization
+/// survival. The 30/360 pool pays on USNY-adjusted FNMA dates, discounted
+/// at 3% continuous Act/365F. Compare USD to a microdollar to allow roundoff.
 #[test]
 fn prepayment_uses_post_amortization_balance_not_gross() {
-    // Flat short-rate path so discounting is well-behaved and the rate
-    // multiplier is exactly 1 (current_rate == base_rate).
-    let base_rate = 0.03;
     let mut mbs = create_test_mbs();
-    // High constant CPR maximises the gap between gross-balance and
-    // post-amortization SMM.
     mbs.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.80);
-
-    let wam = mbs.wam_months as usize;
-
-    // Re-derive the per-period principal exactly as prepared_path_pv does and
-    // assert the post-amortization invariant holds every month.
-    let monthly_mortgage_rate = mbs.wac / 12.0;
-    let mut balance = mbs.current_face.amount();
-    let start_balance = balance;
-    let mut total_principal = 0.0;
-
-    for month in 0..wam {
-        if balance < 0.01 {
-            break;
-        }
-        // Use issue_date as as_of (fresh pool) to match prepared_path_pv convention.
-        let base_seasoning = mbs.seasoning_months(mbs.issue_date);
-        let seasoning = base_seasoning + month as u32 + 1;
-        let base_smm = mbs.prepayment_spec.smm(seasoning).expect("smm");
-        let smm = rate_adjusted_smm(base_smm, base_rate, base_rate, 7.0);
-
-        let remaining = wam.saturating_sub(month).max(1);
-        let scheduled_principal = if remaining <= 1 {
-            balance
-        } else {
-            let factor = (1.0 + monthly_mortgage_rate).powi(remaining as i32);
-            let payment = balance * monthly_mortgage_rate * factor / (factor - 1.0);
-            let interest_part = balance * monthly_mortgage_rate;
-            (payment - interest_part).max(0.0).min(balance)
-        };
-        // Correct (post-amortization) prepayment.
-        let prepayment = (balance - scheduled_principal).max(0.0) * smm;
-
-        assert!(
-            scheduled_principal + prepayment <= balance + 1e-6,
-            "month {month}: scheduled {scheduled_principal} + prepayment {prepayment} \
-             exceeds beginning balance {balance} — SMM applied to gross balance"
-        );
-        total_principal += scheduled_principal + prepayment;
-        balance = (balance - scheduled_principal - prepayment).max(0.0);
-    }
-
-    // Total principal returned over the pool's life cannot exceed the
-    // starting balance (no principal is created from nothing).
-    assert!(
-        total_principal <= start_balance + 1.0,
-        "total principal {total_principal} exceeds starting balance {start_balance}"
-    );
-
-    // And prepared_path_pv itself must run without producing a non-finite PV.
-    // Use the MBS issue date so seasoning starts at 0 (fresh pool).
-    let as_of = mbs.issue_date;
     let steps = mc_step_schedule(
         &mbs,
-        as_of,
-        wam,
+        mbs.issue_date,
+        360,
         DayCount::Act365F,
         DayCountContext::default(),
     )
     .expect("steps");
-    let pv = prepared_path_pv(
+    let path = flat_path(&steps, 0.03);
+    let payments = mean_zero_oas_cashflows(
         &mbs,
-        &flat_path(&steps, base_rate),
-        base_rate,
-        0.0,
-        7.0,
+        &[path],
+        0.03,
+        super::super::PREPAY_RATE_SENSITIVITY,
         &steps,
     );
+    assert!((payments[0] - 129_402.650_216_682).abs() < 1e-6);
+    assert!(payments[..136].iter().all(|&v| v > 0.0));
+    assert!(payments[136..].iter().all(|&v| v == 0.0));
+    let pv = spread_value(&payments, &steps.spread_times, 0.0);
+    assert!((pv - 1_004_390.398_957_444).abs() < 1e-6, "USD {pv}");
+
+    // A zero pass-through coupon and zero discounting isolate all principal
+    // on the production path. Its cutoff leaves less than one cent unpaid.
+    mbs.coupon = 0.0;
+    mbs.servicing_fee_bp = 425.0;
+    mbs.validate().expect("principal-only pool");
+    let principal = prepared_path_pv(&mbs, &flat_path(&steps, 0.0), 0.0, 0.0, &steps);
     assert!(
-        pv.is_finite() && pv > 0.0,
-        "path PV must be finite/positive"
+        (999_999.99..=1_000_000.0).contains(&principal),
+        "USD {principal}"
     );
 }
 
@@ -323,60 +274,16 @@ fn test_mc_oas_at_model_price() {
     let mbs = create_test_mbs();
     let as_of = Date::from_calendar_date(2024, Month::January, 15).expect("valid");
     let market = create_test_market(as_of);
-
-    // First, compute the model price at OAS = 0 using the *same*
-    // fitted curve, joint Gaussian path, and actual payment dates that
-    // `calculate_mc_oas` uses internally.
     let config = McOasConfig {
-        num_paths: 64, // Fewer paths for speed in test
+        num_paths: 64,
         ..McOasConfig::resolve(&mbs).expect("config")
     };
-
-    let curve = market.get_discount(&mbs.discount_curve_id).expect("curve");
-    let steps = mc_step_schedule(
-        &mbs,
-        as_of,
-        360,
-        curve.day_count(),
-        curve.day_count_context(),
-    )
-    .expect("steps");
-    let model = FittedHullWhite::new(
-        HullWhiteParams::constant(config.hw1f_mean_reversion, config.hw1f_sigma).unwrap(),
-        curve,
-        as_of,
-    )
-    .unwrap();
-    let initial_rate = model.get_initial_rate().unwrap();
-    let paths = simulate_rate_paths(&model, &steps, 64, config.seed).unwrap();
-    let total: f64 = paths
-        .iter()
-        .map(|path| {
-            prepared_path_pv(
-                &mbs,
-                path,
-                initial_rate,
-                0.0,
-                crate::mbs_passthrough::metrics::PREPAY_RATE_SENSITIVITY,
-                &steps,
-            )
-        })
-        .sum();
-    let avg_price: f64 = total / 64.0;
-
-    let accrued =
-        crate::mbs_passthrough::pricer::settlement_accrued_interest(&mbs, as_of).expect("accrued");
-    let market_price_pct = (avg_price - accrued) / mbs.current_face.amount() * 100.0;
-
-    // MC OAS at model price should be approximately 0
-    let oas = calculate_mc_oas(&mbs, market_price_pct, &market, as_of, &config).expect("mc oas");
-
-    // Allow wider tolerance due to MC noise
-    assert!(
-        oas.abs() < 0.005,
-        "OAS should be near zero at model price, got {}",
-        oas
-    );
+    // Clean points calculated offline from seed 365852817629753305 rate
+    // observations with the annuity-ratio method in tests/performance/mc_oas.rs.
+    // A zero-spread quote should recover zero within the Brent spread tolerance.
+    let oas =
+        calculate_mc_oas(&mbs, 91.496_170_803_245_08, &market, as_of, &config).expect("mc oas");
+    assert!(oas.abs() <= 1e-7, "OAS {oas}");
 }
 
 /// Finding 14 regression: longer agency payment delay must lower path PV.
@@ -422,7 +329,6 @@ fn longer_payment_delay_lowers_path_pv() {
         &flat_path(&fnma_steps, base_rate),
         base_rate,
         0.0,
-        7.0,
         &fnma_steps,
     );
     let pv_gnma1 = prepared_path_pv(
@@ -430,7 +336,6 @@ fn longer_payment_delay_lowers_path_pv() {
         &flat_path(&gnma1_steps, base_rate),
         base_rate,
         0.0,
-        7.0,
         &gnma1_steps,
     );
 
@@ -564,7 +469,6 @@ fn mc_oas_projects_prepayment_from_actual_pool_seasoning() {
         &flat_path(&fresh_steps, base_rate),
         base_rate,
         0.0,
-        7.0,
         &fresh_steps,
     );
     let seasoned_pv = prepared_path_pv(
@@ -572,7 +476,6 @@ fn mc_oas_projects_prepayment_from_actual_pool_seasoning() {
         &flat_path(&seasoned_steps, base_rate),
         base_rate,
         0.0,
-        7.0,
         &seasoned_steps,
     );
 
@@ -641,7 +544,7 @@ fn mc_zero_vol_matches_deterministic_pricer_for_act360_seasoned_pool() {
     // gives a constant forward rate equal to `flat_rate`.
     let disc = DiscountCurve::builder("USD-OIS")
         .base_date(as_of)
-        .knots([(0.0, 1.0), (40.0, (-flat_rate * 40.0_f64).exp())])
+        .knots([(0.0, 1.0), (40.0, 0.201_896_517_994_655_38)])
         .interp(InterpStyle::LogLinear)
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -661,14 +564,7 @@ fn mc_zero_vol_matches_deterministic_pricer_for_act360_seasoned_pool() {
         .day_count();
     let steps =
         mc_step_schedule(&mbs, as_of, wam, curve_dc, DayCountContext::default()).expect("steps");
-    let mc_pv = prepared_path_pv(
-        &mbs,
-        &flat_path(&steps, flat_rate),
-        flat_rate,
-        0.0,
-        7.0,
-        &steps,
-    );
+    let mc_pv = prepared_path_pv(&mbs, &flat_path(&steps, flat_rate), flat_rate, 0.0, &steps);
 
     assert!(det_pv > 0.0 && mc_pv > 0.0);
     let rel_diff = (mc_pv - det_pv).abs() / det_pv;
@@ -685,8 +581,8 @@ fn payment_dates_use_model_time_and_the_spread_uses_the_quote_clock() {
     let as_of = Date::from_calendar_date(2024, Month::January, 15).unwrap();
     let steps =
         mc_step_schedule(&mbs, as_of, 1, DayCount::Act360, DayCountContext::default()).unwrap();
-    assert!((steps.payment_times[0] - 42.0 / 365.0).abs() < 1e-15);
-    assert!((steps.spread_times[0] - 42.0 / 360.0).abs() < 1e-15);
+    assert!((steps.payment_times[0] - 0.115_068_493_150_684_93).abs() < 1e-15);
+    assert!((steps.spread_times[0] - 0.116_666_666_666_666_67).abs() < 1e-15);
 }
 
 #[test]

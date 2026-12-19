@@ -20,7 +20,7 @@ from ._style import _axes, _heatmap, _integer_ticks, _legend, _percent
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
 
-    from finstack_quant._wire.econ import GarchFit, MarkovFit, PcaFit, VolatilityForecast
+    from finstack_quant._wire.econ import GarchFit, PcaFit, RegimeFit, VolatilityForecast
 
 
 def pca_scree(fit: PcaFit, *, ax: Axes | None = None) -> Axes:
@@ -55,8 +55,7 @@ def pca_scree(fit: PcaFit, *, ax: Axes | None = None) -> Axes:
     >>> from finstack_quant.reporting import plots
     >>> fit = econ.pca([[-2, 0], [2, 0], [0, -1], [0, 1]], {"names": ["A", "B"], "standardize": False, "components": 1})
     >>> ax = plots.pca_scree(fit, ax=Figure().subplots())
-    >>> round(float(ax.lines[0].get_ydata()[0]), 2)
-    0.8
+    >>> assert abs(ax.lines[0].get_ydata()[0] - 0.8) < 1e-12
     """
     n = fit["components"]
     shares = fit["explained_variance"]
@@ -110,15 +109,22 @@ def pca_loadings(fit: PcaFit, *, ax: Axes | None = None) -> Axes:
     return _heatmap(ax, fit["loadings"], components, fit["names"], limit=1.0, fmt="z.2f")
 
 
-def regime_probability(fit: MarkovFit, *, smoothed: bool = False, ax: Axes | None = None) -> Axes:
-    """Track the probability of the higher-variance regime in a two-state fit.
+def regime_probability(fit: RegimeFit, *, smoothed: bool = False, ax: Axes | None = None) -> Axes:
+    """Track the filtered (and optional smoothed) probability of one Markov regime.
+
+    When state variances differ, plots the higher-variance state selected by
+    ``fit["variances"]``. When state variances are equal, plots state 2
+    (index 1) and labels the panel by state without claiming a high-variance
+    regime. When ``fit["first"] > 0``, the observation axis begins at
+    ``first + 1``.
 
     Parameters
     ----------
-    fit : MarkovFit
-        Result of ``econ.markov_switching`` ordered by increasing variance.
-        Filtering conditions on observations through each row, with model
-        parameters estimated over the full window.
+    fit : RegimeFit
+        Result of ``econ.regime`` ordered by increasing conditional mean.
+        ``filtered`` uses parameters frozen at ``fit["train_rows"]``, while
+        ``smoothed`` conditions retrospectively on the entire supplied path
+        including any holdout rows.
     smoothed : bool, default False
         Also show the retrospective estimate using future observations.
     ax : Axes or None
@@ -127,14 +133,14 @@ def regime_probability(fit: MarkovFit, *, smoothed: bool = False, ax: Axes | Non
     Returns:
     -------
     Axes
-        High-variance state probabilities by one-based observation number.
+        State probabilities plotted against one-based modeled observation index.
 
     Raises:
     ------
     KeyError
-        The mapping lacks the observation count or a requested path.
+        The mapping lacks state variances, ``first``, ``train_rows``, or a requested path.
     ValueError
-        A probability path lacks two states per observation.
+        Variances or probability paths are empty, malformed, or misaligned.
     ImportError
         Matplotlib is unavailable.
 
@@ -144,20 +150,36 @@ def regime_probability(fit: MarkovFit, *, smoothed: bool = False, ax: Axes | Non
     >>> from matplotlib.figure import Figure
     >>> from finstack_quant import econ
     >>> from finstack_quant.reporting import plots
-    >>> fit = json.loads(econ.schema.get("markov_fit.schema.json"))["examples"][0]
+    >>> fit = json.loads(econ.schema.get("regime_fit.schema.json"))["examples"][0]
     >>> ax = plots.regime_probability(fit, smoothed=True, ax=Figure().subplots())
     >>> len(ax.lines)
     2
     """
-    n = fit["n_obs"]
-    paths = [(fit["filtered"], "Filtered", "-")]
+    variances = fit["variances"]
+    if len(variances) != 2:
+        raise ValueError("Expected two regime variances")
+    first = fit["first"]
+    if isinstance(first, bool) or not isinstance(first, int) or first < 0:
+        raise ValueError("Expected a non-negative integer start index")
+    filtered = fit["filtered"]
+    n = len(filtered)
+    paths = [(filtered, "Filtered", "-")]
     if smoothed:
         paths.append((fit["smoothed"], "Smoothed (retrospective)", "--"))
     if not n or any(len(path) != n or any(len(row) != 2 for row in path) for path, _, _ in paths):
         raise ValueError("Expected two state probabilities per observation")
-    ax = _axes(ax, title="High-variance regime · full-window fit", xlabel="Observation", ylabel="Probability")
+    v0, v1 = variances
+    scope = "frozen training fit" if fit["train_rows"] < first + n else "full-window fit"
+    if v0 != v1:
+        state = 1 if v1 > v0 else 0
+        title = f"High-variance regime · {scope}"
+    else:
+        state = 1
+        title = f"State 2 regime · {scope}"
+    x_axis = range(first + 1, first + 1 + n)
+    ax = _axes(ax, title=title, xlabel="Observation", ylabel="Probability")
     for path, label, style in paths:
-        ax.plot(range(1, n + 1), [row[1] for row in path], linestyle=style, label=label)
+        ax.plot(x_axis, [row[state] for row in path], linestyle=style, label=label)
     ax.set_ylim(0, 1)
     _integer_ticks(ax)
     _percent(ax)

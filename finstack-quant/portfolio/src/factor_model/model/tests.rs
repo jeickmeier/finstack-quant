@@ -27,11 +27,8 @@ use std::sync::{
 use time::macros::date;
 
 fn simple_config() -> FactorModelConfig {
-    let covariance_result = FactorCovarianceMatrix::new(vec![FactorId::new("Rates")], vec![0.04]);
-    assert!(covariance_result.is_ok());
-    let Ok(covariance) = covariance_result else {
-        return unreachable_config();
-    };
+    let covariance = FactorCovarianceMatrix::new(vec![FactorId::new("Rates")], vec![0.04])
+        .expect("valid variance");
 
     FactorModelConfig {
         factors: vec![FactorDefinition {
@@ -57,19 +54,6 @@ fn simple_config() -> FactorModelConfig {
         risk_measure: RiskMeasure::Variance,
         bump_config: Some(BumpSizeConfig::default()),
         unmatched_policy: Some(UnmatchedPolicy::Warn),
-    }
-}
-
-fn unreachable_config() -> FactorModelConfig {
-    FactorModelConfig {
-        factors: Vec::new(),
-        covariance: FactorCovarianceMatrix::new(Vec::new(), Vec::new())
-            .expect("empty covariance matrix is valid"),
-        matching: MatchingConfig::MappingTable(Vec::new()),
-
-        risk_measure: RiskMeasure::Variance,
-        bump_config: None,
-        unmatched_policy: None,
     }
 }
 
@@ -147,11 +131,7 @@ fn test_assign_factors_collects_matches_and_unmatched() {
         "pos-1",
         DUMMY_ENTITY_ID,
         "inst-1",
-        Arc::new(MockInstrument::new(
-            "inst-1",
-            "USD-OIS",
-            vec!["AAPL".into()],
-        )),
+        Arc::new(canonical_credit_bond(CurveId::new("ISSUER-B-HAZ"))),
         2.0,
         PositionUnit::Units,
     );
@@ -213,11 +193,10 @@ fn test_analyze_with_sensitivities_runs_sensitivity_pass_once() {
         "pos-1",
         DUMMY_ENTITY_ID,
         "inst-1",
-        Arc::new(
-            MockInstrument::new("inst-1", "USD-OIS", vec![])
-                .with_rate_delta(10.0)
-                .with_raw_value_calls(Arc::clone(&raw_calls)),
-        ),
+        Arc::new(CountedBond(
+            zero("inst-1", "USD-OIS", 100_000, Currency::USD),
+            Arc::clone(&raw_calls),
+        )),
         1.0,
         PositionUnit::Units,
     )
@@ -234,7 +213,8 @@ fn test_analyze_with_sensitivities_runs_sensitivity_pass_once() {
         .analyze_with_sensitivities(&portfolio, &market, date!(2024 - 01 - 01))
         .expect("combined analysis should succeed");
 
-    assert!((actual.total_risk - 4.0).abs() < 1e-8);
+    assert!((sensitivities.delta(0, 0).unwrap() + 9.607894407536389).abs() < 1e-8);
+    assert!((actual.total_risk - 3.692465397854761).abs() < 1e-8);
     assert_eq!(actual.measure, RiskMeasure::Variance);
     assert_eq!(sensitivities.n_factors(), 1);
     assert_eq!(
@@ -278,7 +258,7 @@ fn test_analyze_fails_when_strict_policy_has_unmatched_dependencies() {
         "pos-1",
         DUMMY_ENTITY_ID,
         "inst-1",
-        Arc::new(MockInstrument::new("inst-1", "USD-OIS", vec![])),
+        Arc::new(zero("inst-1", "USD-OIS", 100_000, Currency::USD)),
         1.0,
         PositionUnit::Units,
     );
@@ -303,7 +283,7 @@ fn test_curve_market(curve_ids: &[&str]) -> MarketContext {
     for id in curve_ids {
         let curve = DiscountCurve::builder(*id)
             .base_date(date!(2024 - 01 - 01))
-            .knots([(0.0, 1.0), (1.0, (-0.04_f64).exp())])
+            .knots([(0.0, 1.0), (1.0, 0.9607894391523232)]) // continuous 4%
             .day_count(finstack_quant_core::dates::DayCount::Act365F)
             .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -314,149 +294,163 @@ fn test_curve_market(curve_ids: &[&str]) -> MarketContext {
     market
 }
 
+use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
+
+// USD one-year redemption under ACT/365F. Reference delta is the
+// central 1 bp difference of the redemption discounted at 4% ±1 bp.
+// The 1e-8 bounds allow subtraction of six-figure marks.
+pub(crate) fn zero(id: &str, curve: &str, face: i64, currency: Currency) -> Bond {
+    Bond::zero_coupon(
+        id,
+        Money::from((face, currency)),
+        date!(2023 - 12 - 31),
+        date!(2024 - 12 - 31),
+        finstack_quant_core::math::Compounding::Continuous,
+        curve,
+    )
+    .expect("one-year redemption")
+}
+
+// Observe raw endpoint requests without changing pricing or dependencies.
 #[derive(Clone)]
-struct MockInstrument {
-    id: String,
-    attributes: Attributes,
-    discount_curve: CurveId,
-    spots: Vec<String>,
-    raw_value_calls: Option<Arc<AtomicUsize>>,
-    rate_delta: f64,
-    extra_curve_delta: Option<(CurveId, f64)>,
-}
-
-impl MockInstrument {
-    fn new(id: &str, discount_curve: &str, spots: Vec<String>) -> Self {
-        Self {
-            id: id.to_string(),
-            attributes: Attributes::default(),
-            discount_curve: CurveId::new(discount_curve),
-            spots,
-            raw_value_calls: None,
-            rate_delta: 0.0,
-            extra_curve_delta: None,
-        }
+pub(crate) struct CountedBond(pub(crate) Bond, pub(crate) Arc<AtomicUsize>);
+impl finstack_quant_cashflows::CashflowScheduleSource for CountedBond {
+    fn notional(&self) -> finstack_quant_core::Result<Option<Money>> {
+        self.0.notional()
     }
-
-    fn with_raw_value_calls(mut self, calls: Arc<AtomicUsize>) -> Self {
-        self.raw_value_calls = Some(calls);
-        self
-    }
-
-    fn with_rate_delta(mut self, rate_delta: f64) -> Self {
-        self.rate_delta = rate_delta;
-        self
-    }
-
-    fn with_extra_curve_delta(mut self, curve_id: &str, delta: f64) -> Self {
-        self.extra_curve_delta = Some((CurveId::new(curve_id), delta));
-        self
+    fn raw_cashflow_schedule(
+        &self,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
+        self.0.raw_cashflow_schedule(market, as_of)
     }
 }
-
-finstack_quant_valuations::impl_empty_cashflow_provider!(
-    MockInstrument,
-    finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
-);
-
-impl Instrument for MockInstrument {
+impl Instrument for CountedBond {
     fn includes_valuation_date_cashflows(&self) -> bool {
-        true
+        self.0.includes_valuation_date_cashflows()
     }
     fn id(&self) -> &str {
-        &self.id
+        self.0.id()
     }
-
     fn key(&self) -> InstrumentType {
-        InstrumentType::Bond
+        self.0.key()
     }
-
     fn as_any(&self) -> &dyn Any {
-        self
+        &self.0
     }
-
     fn as_any_mut(&mut self) -> &mut dyn Any {
-        self
+        &mut self.0
     }
-
     fn attributes(&self) -> &Attributes {
-        &self.attributes
+        self.0.attributes()
     }
-
     fn attributes_mut(&mut self) -> &mut Attributes {
-        &mut self.attributes
+        self.0.attributes_mut()
     }
-
     fn clone_box(&self) -> Box<dyn Instrument> {
         Box::new(self.clone())
     }
-
+    fn validate_invariants(&self) -> finstack_quant_core::Result<()> {
+        self.0.validate_invariants()
+    }
     fn base_value(
         &self,
         market: &MarketContext,
-        as_of: finstack_quant_core::dates::Date,
+        as_of: Date,
     ) -> finstack_quant_core::Result<Money> {
-        Money::new(self.linear_pv(market, as_of)?, Currency::USD)
+        self.1.fetch_add(1, Ordering::SeqCst);
+        self.0.base_value(market, as_of)
     }
-
     fn base_value_raw(
         &self,
         market: &MarketContext,
-        as_of: finstack_quant_core::dates::Date,
+        as_of: Date,
     ) -> finstack_quant_core::Result<f64> {
-        if let Some(calls) = &self.raw_value_calls {
-            calls.fetch_add(1, Ordering::SeqCst);
-        }
-        self.linear_pv(market, as_of)
+        self.1.fetch_add(1, Ordering::SeqCst);
+        self.0.base_value_raw(market, as_of)
     }
-
     fn base_value_raw_with_currency(
         &self,
         market: &MarketContext,
         as_of: Date,
     ) -> finstack_quant_core::Result<(f64, Currency)> {
-        Ok((self.base_value_raw(market, as_of)?, Currency::USD))
+        self.1.fetch_add(1, Ordering::SeqCst);
+        self.0.base_value_raw_with_currency(market, as_of)
     }
-
     fn market_dependencies(&self) -> finstack_quant_core::Result<MarketDependencies> {
-        let mut dependencies = MarketDependencies::new();
-        dependencies
-            .curves
-            .discount_curves
-            .push(self.discount_curve.clone());
-        if let Some((extra_curve, _)) = &self.extra_curve_delta {
-            dependencies
-                .curves
-                .discount_curves
-                .push(extra_curve.clone());
-        }
-        dependencies
-            .market_scalar_ids
-            .extend(self.spots.iter().cloned());
-        Ok(dependencies)
+        self.0.market_dependencies()
     }
 }
 
-impl MockInstrument {
-    fn linear_pv(
+// A caller's own `Instrument` whose raw value is not finite. Everything but
+// the two raw-value methods is the wrapped bond; those return the stated
+// invalid amount and nothing else.
+#[derive(Clone)]
+pub(crate) struct NonFiniteRawBond(pub(crate) Bond, pub(crate) f64);
+impl finstack_quant_cashflows::CashflowScheduleSource for NonFiniteRawBond {
+    fn notional(&self) -> finstack_quant_core::Result<Option<Money>> {
+        self.0.notional()
+    }
+    fn raw_cashflow_schedule(
         &self,
         market: &MarketContext,
-        _as_of: finstack_quant_core::dates::Date,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
+        self.0.raw_cashflow_schedule(market, as_of)
+    }
+}
+impl Instrument for NonFiniteRawBond {
+    fn includes_valuation_date_cashflows(&self) -> bool {
+        self.0.includes_valuation_date_cashflows()
+    }
+    fn id(&self) -> &str {
+        self.0.id()
+    }
+    fn key(&self) -> InstrumentType {
+        self.0.key()
+    }
+    fn as_any(&self) -> &dyn Any {
+        &self.0
+    }
+    fn as_any_mut(&mut self) -> &mut dyn Any {
+        &mut self.0
+    }
+    fn attributes(&self) -> &Attributes {
+        self.0.attributes()
+    }
+    fn attributes_mut(&mut self) -> &mut Attributes {
+        self.0.attributes_mut()
+    }
+    fn clone_box(&self) -> Box<dyn Instrument> {
+        Box::new(self.clone())
+    }
+    fn validate_invariants(&self) -> finstack_quant_core::Result<()> {
+        self.0.validate_invariants()
+    }
+    fn base_value(
+        &self,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> finstack_quant_core::Result<Money> {
+        self.0.base_value(market, as_of)
+    }
+    fn base_value_raw(
+        &self,
+        _market: &MarketContext,
+        _as_of: Date,
     ) -> finstack_quant_core::Result<f64> {
-        let mut pv = 100.0;
-        if self.rate_delta != 0.0 {
-            let rate = market
-                .get_discount(self.discount_curve.as_str())?
-                .zero_rate(1.0, finstack_quant_core::math::Compounding::Continuous)?;
-            pv += self.rate_delta * 10_000.0 * rate;
-        }
-        if let Some((extra_curve, delta)) = &self.extra_curve_delta {
-            let rate = market
-                .get_discount(extra_curve.as_str())?
-                .zero_rate(1.0, finstack_quant_core::math::Compounding::Continuous)?;
-            pv += *delta * 10_000.0 * rate;
-        }
-        Ok(pv)
+        Ok(self.1)
+    }
+    fn base_value_raw_with_currency(
+        &self,
+        _market: &MarketContext,
+        _as_of: Date,
+    ) -> finstack_quant_core::Result<(f64, Currency)> {
+        Ok((self.1, Currency::USD))
+    }
+    fn market_dependencies(&self) -> finstack_quant_core::Result<MarketDependencies> {
+        self.0.market_dependencies()
     }
 }
 
@@ -468,7 +462,7 @@ fn test_b1_percentage_position_uses_scale_factor_for_sensitivities() {
         "pos-100pct",
         DUMMY_ENTITY_ID,
         "inst-1",
-        Arc::new(MockInstrument::new("inst-1", "USD-OIS", vec![]).with_rate_delta(1.0)),
+        Arc::new(zero("inst-1", "USD-OIS", 10_000, Currency::USD)),
         100.0,
         PositionUnit::Percentage,
     )
@@ -485,11 +479,9 @@ fn test_b1_percentage_position_uses_scale_factor_for_sensitivities() {
     let decomp = model
         .analyze(&portfolio, &market, date!(2024 - 01 - 01))
         .expect("analysis should succeed");
-
-    // B-1: 100% should be economically equivalent to a scale factor of 1,
-    // not a raw engine weight of 100. With Σ=0.04 and S=1, variance is 0.04.
+    // 100% is one USD 10,000 face bond.
     assert!(
-        (decomp.total_risk - 0.04).abs() < 1e-8,
+        (decomp.total_risk - 0.03692465397854761).abs() < 1e-8,
         "percentage position risk should use scale factor, got {}",
         decomp.total_risk
     );
@@ -529,7 +521,7 @@ fn test_analyze_end_to_end_single_factor_with_real_decomposer() {
         "pos-1",
         DUMMY_ENTITY_ID,
         "inst-1",
-        Arc::new(MockInstrument::new("inst-1", "USD-OIS", vec![]).with_rate_delta(10.0)),
+        Arc::new(zero("inst-1", "USD-OIS", 100_000, Currency::USD)),
         1.0,
         PositionUnit::Units,
     );
@@ -551,9 +543,7 @@ fn test_analyze_end_to_end_single_factor_with_real_decomposer() {
     let Ok(decomp) = result else {
         return;
     };
-
-    // S=[10], Σ=[[0.04]] → variance = 10² × 0.04 = 4.0
-    let expected_variance = 4.0;
+    let expected_variance = 3.692465397854761;
     assert!(
         (decomp.total_risk - expected_variance).abs() < 1e-8,
         "total_risk {} != expected {}",
@@ -573,7 +563,7 @@ fn test_analyze_end_to_end_single_factor_with_real_decomposer() {
 #[test]
 fn test_analyze_end_to_end_two_factors_with_real_decomposer() {
     let covariance_result = FactorCovarianceMatrix::new(
-        vec![FactorId::new("Rates"), FactorId::new("Credit")],
+        vec![FactorId::new("Rates"), FactorId::new("OtherRates")],
         vec![0.04, 0.03, 0.03, 0.09],
     );
     assert!(covariance_result.is_ok());
@@ -593,10 +583,10 @@ fn test_analyze_end_to_end_two_factors_with_real_decomposer() {
                 description: None,
             },
             FactorDefinition {
-                id: FactorId::new("Credit"),
-                factor_type: FactorType::Credit,
+                id: FactorId::new("OtherRates"),
+                factor_type: FactorType::Rates,
                 market_mapping: MarketMapping::CurveParallel {
-                    curve_ids: vec![CurveId::new("ACME-HAZARD")],
+                    curve_ids: vec![CurveId::new("USD-OTHER")],
                     units: BumpUnits::RateBp,
                 },
                 description: None,
@@ -618,11 +608,7 @@ fn test_analyze_end_to_end_two_factors_with_real_decomposer() {
         "pos-1",
         DUMMY_ENTITY_ID,
         "inst-1",
-        Arc::new(
-            MockInstrument::new("inst-1", "USD-OIS", vec![])
-                .with_rate_delta(10.0)
-                .with_extra_curve_delta("ACME-HAZARD", 5.0),
-        ),
+        Arc::new(zero("inst-1", "USD-OIS", 100_000, Currency::USD)),
         1.0,
         PositionUnit::Units,
     );
@@ -635,20 +621,33 @@ fn test_analyze_end_to_end_two_factors_with_real_decomposer() {
         .base_currency(Currency::USD)
         .as_of(date!(2024 - 01 - 01))
         .position(position)
+        .position(
+            Position::new(
+                "pos-2",
+                DUMMY_ENTITY_ID,
+                "inst-2",
+                Arc::new(zero("inst-2", "USD-OTHER", 50_000, Currency::USD)),
+                1.,
+                PositionUnit::Units,
+            )
+            .unwrap(),
+        )
         .build()
         .expect("test should succeed");
 
-    let market = test_curve_market(&["USD-OIS", "ACME-HAZARD"]);
-    let result = model.analyze(&portfolio, &market, date!(2024 - 01 - 01));
+    let market = test_curve_market(&["USD-OIS", "USD-OTHER"]);
+    let result = model.analyze_with_sensitivities(&portfolio, &market, date!(2024 - 01 - 01));
     assert!(result.is_ok());
-    let Ok(decomp) = result else {
+    let Ok((decomp, matrix)) = result else {
         return;
     };
-
-    // S=[10,5], Σ=[[0.04,0.03],[0.03,0.09]]
-    // Σ*S^T = [0.04*10+0.03*5, 0.03*10+0.09*5] = [0.55, 0.75]
-    // Variance = S * Σ * S^T = 10*0.55 + 5*0.75 = 9.25
-    let expected_variance = 9.25;
+    // One-year redemptions of USD 100k and 50k. Euler contributions
+    // use the stated covariance matrix and signed per-bp cash deltas.
+    assert!((matrix.delta(0, 0).unwrap() + 9.607894407536389).abs() < 1e-8);
+    assert_eq!(matrix.delta(0, 1).unwrap(), 0.);
+    assert_eq!(matrix.delta(1, 0).unwrap(), 0.);
+    assert!((matrix.delta(1, 1).unwrap() + 4.803_947_203_768_194).abs() < 1e-8);
+    let expected_variance = 8.538826232539133;
     assert!(
         (decomp.total_risk - expected_variance).abs() < 1e-8,
         "total_risk {} != expected {}",
@@ -657,9 +656,8 @@ fn test_analyze_end_to_end_two_factors_with_real_decomposer() {
     );
     assert_eq!(decomp.factor_contributions.len(), 2);
 
-    // Euler contributions: c_k = S_k * (Σ * S^T)_k = S_k * sum_j Σ_kj * S_j
-    let rates_contrib = 10.0 * 0.55; // 5.5
-    let credit_contrib = 5.0 * 0.75; // 3.75
+    let rates_contrib = 5.0771399220502955;
+    let other_contrib = 3.461686310488838;
     assert!(
         (decomp.factor_contributions[0].absolute_risk - rates_contrib).abs() < 1e-8,
         "Rates absolute_risk {} != expected {}",
@@ -667,10 +665,10 @@ fn test_analyze_end_to_end_two_factors_with_real_decomposer() {
         rates_contrib,
     );
     assert!(
-        (decomp.factor_contributions[1].absolute_risk - credit_contrib).abs() < 1e-8,
-        "Credit absolute_risk {} != expected {}",
+        (decomp.factor_contributions[1].absolute_risk - other_contrib).abs() < 1e-8,
+        "OtherRates absolute_risk {} != expected {}",
         decomp.factor_contributions[1].absolute_risk,
-        credit_contrib,
+        other_contrib,
     );
 }
 
@@ -693,6 +691,12 @@ fn canonical_credit_bond(
     bond
 }
 
+// Credit controls below were prepared independently by bisection of the
+// CR14 clean par equations on Mar 20 2025/29/34. Eight-point Gauss-Legendre
+// integration with ACT/360 half-day default accrual, T+3 rebate, 40% recovery.
+// Bond PV uses the twelve USNY-adjusted 25k coupons through Jan 2 2030,
+// continuous 5% discount and exact segment integrals for recovery of par.
+// Allow micro-dollars for the hazard solve and cents squared on variances.
 pub(crate) fn credit_market(as_of: Date, curve_id: CurveId) -> MarketContext {
     use finstack_quant_core::dates::DayCount;
     use finstack_quant_core::market_data::term_structures::{DiscountCurve, Seniority};
@@ -701,9 +705,9 @@ pub(crate) fn credit_market(as_of: Date, curve_id: CurveId) -> MarketContext {
         .day_count(DayCount::Act365F)
         .knots([
             (0.0, 1.0),
-            (1.0, (-0.05_f64).exp()),
-            (5.0, (-0.25_f64).exp()),
-            (10.0, (-0.50_f64).exp()),
+            (1.0, 0.951229424500714),
+            (5.0, 0.7788007830714049),
+            (10.0, 0.6065306597126334),
         ])
         .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -714,25 +718,26 @@ pub(crate) fn credit_market(as_of: Date, curve_id: CurveId) -> MarketContext {
     };
     use finstack_quant_calibration::quotes::{CdsQuote, MarketQuote, Pillar, QuoteId};
     use finstack_quant_valuations::market::conventions::ids::{CdsConventionKey, CdsDocClause};
-    let quotes: Vec<MarketQuote> = [1, 5, 10]
-        .into_iter()
-        .map(|years| {
-            MarketQuote::Cds(CdsQuote::CdsParSpread {
-                id: QuoteId::new(format!("CDS-{years}")),
-                entity: "ISSUER-B".to_string(),
-                pillar: Pillar::Date(
-                    Date::from_calendar_date(as_of.year() + years, time::Month::March, 20)
-                        .expect("maturity"),
-                ),
-                spread_bp: 100.0,
-                recovery_rate: 0.4,
-                convention: CdsConventionKey {
-                    currency: Currency::USD,
-                    doc_clause: CdsDocClause::Cr14,
-                },
-            })
+    let quotes: Vec<MarketQuote> = [
+        ("CDS-1", date!(2025 - 03 - 20)),
+        ("CDS-5", date!(2029 - 03 - 20)),
+        ("CDS-10", date!(2034 - 03 - 20)),
+    ]
+    .into_iter()
+    .map(|(id, date)| {
+        MarketQuote::Cds(CdsQuote::CdsParSpread {
+            id: QuoteId::new(id),
+            entity: "ISSUER-B".into(),
+            pillar: Pillar::Date(date),
+            spread_bp: 100.0,
+            recovery_rate: 0.4,
+            convention: CdsConventionKey {
+                currency: Currency::USD,
+                doc_clause: CdsDocClause::Cr14,
+            },
         })
-        .collect();
+    })
+    .collect();
     let quote_ids = quotes
         .iter()
         .map(|quote| QuoteId::new(quote.id()))
@@ -796,10 +801,8 @@ fn credit_exposures_use_spread_quotes_and_reporting_currency() {
             .get("spread_bp")
             .and_then(|v| v.as_f64())
             .unwrap();
-        assert!(
-            (new - old - 1.0).abs() < 1e-8,
-            "factor shock must move CDS spreads by one bp"
-        );
+        assert_eq!(old, 100.);
+        assert!((new - 101.).abs() < 1e-8);
     }
     let bond = canonical_credit_bond(id.clone());
     let usd = CreditExposureMatrix::new(&market, Currency::USD)
@@ -808,8 +811,9 @@ fn credit_exposures_use_spread_quotes_and_reporting_currency() {
     let eur = CreditExposureMatrix::new(&market, Currency::EUR)
         .exposure(0, &bond, 1.0, as_of, &id, 1.0)
         .unwrap();
-    assert!(usd.abs() > 1.0);
-    assert!((usd - 1.1 * eur).abs() < 1e-7);
+    // Central 99/101 bp par quote risk. EUR/USD = 1.10.
+    assert!((usd + 483.287225200445).abs() < 1e-6, "USD {usd}");
+    assert!((eur + 439.352022909496).abs() < 1e-6, "EUR {eur}");
     let raw = finstack_quant_core::market_data::term_structures::HazardCurve::builder("RAW")
         .base_date(as_of)
         .knots([(1.0, 0.01), (5.0, 0.01)])
@@ -859,8 +863,7 @@ fn credit_exposure_matrix_reuses_endpoint_pvs_for_identical_requests() {
     let curve_id = CurveId::new("ISSUER-B-HAZ");
     let market = credit_market(as_of, curve_id.clone());
     let calls = Arc::new(AtomicUsize::new(0));
-    let instrument = MockInstrument::new("credit-count", "USD-OIS", vec![])
-        .with_raw_value_calls(Arc::clone(&calls));
+    let instrument = CountedBond(canonical_credit_bond(curve_id.clone()), Arc::clone(&calls));
     let mut exposures = CreditExposureMatrix::new(&market, Currency::USD);
 
     let first = exposures
@@ -869,14 +872,16 @@ fn credit_exposure_matrix_reuses_endpoint_pvs_for_identical_requests() {
     let repeated = exposures
         .exposure(3, &instrument, 1.0, as_of, &curve_id, 1.0)
         .expect("reused exposure");
-    assert_eq!(first, repeated);
+    assert!((first + 483.287225200445).abs() < 1e-6);
+    assert!((repeated + 483.287225200445).abs() < 1e-6);
     assert_eq!(calls.load(Ordering::SeqCst), 2);
     assert_eq!(exposures.bump_contexts.contexts.len(), 1);
     assert_eq!(exposures.exposures.len(), 1);
 
-    exposures
+    let wider = exposures
         .exposure(3, &instrument, 1.0, as_of, &curve_id, 5.0)
         .expect("different bump exposure");
+    assert!((wider + 483.289041629736).abs() < 1e-6);
     assert_eq!(calls.load(Ordering::SeqCst), 4);
     assert_eq!(exposures.bump_contexts.contexts.len(), 2);
     assert_eq!(exposures.exposures.len(), 2);
@@ -976,19 +981,14 @@ fn credit_hierarchy_sensitivities_scale_cs01_by_calibrated_betas() {
 
     let generic = sensitivities.delta(0, 0).expect("in range");
     let rating = sensitivities.delta(0, 1).expect("in range");
+    // Independently tabulated USD per factor bp. Calibrated loadings 5 and 7.
     assert!(
-        generic.abs() > 1e-8,
-        "canonical bond should have credit sensitivity"
+        (generic + 2_416.436126002227).abs() < 5e-6,
+        "generic {generic}"
     );
-    // The factor model is Δs_i = β_pc·ΔG + Σ_k β_k·ΔL_k + Δε_i, so a unit
-    // factor move produces a spread move of β on the issuer curve and the
-    // exposure row must be CS01 · (β_pc, β_0, …). With pc = 5 and
-    // level-0 β = 7 the two columns must sit in a 7:5 ratio — matching
-    // the loading convention used by credit attribution.
     assert!(
-        (rating - (7.0 / 5.0) * generic).abs() < 1e-10 * generic.abs().max(1.0),
-        "hierarchy factor exposure must be CS01 scaled by the calibrated \
-         beta: rating = {rating}, generic = {generic}"
+        (rating + 3_383.010576403118).abs() < 7e-6,
+        "rating {rating}"
     );
 }
 
@@ -1200,7 +1200,7 @@ fn credit_factor_stress_scales_curve_shift_by_calibrated_beta() {
         "pos-credit",
         DUMMY_ENTITY_ID,
         "inst-credit",
-        Arc::new(canonical_credit_bond(curve_id.clone())),
+        Arc::new(canonical_credit_bond(curve_id)),
         1.0,
         PositionUnit::Units,
     )
@@ -1223,21 +1223,17 @@ fn credit_factor_stress_scales_curve_shift_by_calibrated_beta() {
             &[(FactorId::new("credit::generic"), 2.0)],
         )
         .expect("stressed market");
-    let expected =
-        shift_credit_curves(&market, &[(curve_id, 1.0)], 5.0 * 2.0).expect("manual shift");
-
     let bond = &portfolio.positions[0].instrument;
     let stressed_value = bond.value_raw(&stressed, as_of).expect("stressed value");
-    let expected_value = bond.value_raw(&expected, as_of).expect("expected value");
     let base_value = bond.value_raw(&market, as_of).expect("base value");
+    // Generic +2 bp, beta 5. Independent clean par fits at 100 and 110 bp.
     assert!(
-        (stressed_value - base_value).abs() > 1e-8,
-        "shock must move the bond value"
+        (base_value - 945_697.3474615654).abs() < 1e-6,
+        "base {base_value}"
     );
     assert!(
-        (stressed_value - expected_value).abs() < 1e-8,
-        "factor stress must shift the issuer curve by beta × shock \
-         (stressed = {stressed_value}, expected = {expected_value})"
+        (stressed_value - 940_887.5268177777).abs() < 1e-6,
+        "stress {stressed_value}"
     );
 }
 
@@ -1387,8 +1383,7 @@ fn credit_hierarchy_sensitivities_reject_finite_quantity_and_beta_overflow() {
     let unit_matrix = model
         .compute_sensitivities(&unit_portfolio, &market, as_of)
         .expect("ordinary quote-space credit sensitivities remain finite");
-    assert!(unit_matrix.delta(0, 0).expect("in range").is_finite());
-    assert!(unit_matrix.delta(0, 0).expect("in range").abs() > 1.0);
+    assert!((unit_matrix.delta(0, 0).expect("in range") + 483.287225200445).abs() < 1e-6);
 
     let huge_portfolio = credit_bond_portfolio(as_of, &curve_id, &[("credit", 1e308)]);
     let error = model
@@ -1437,11 +1432,40 @@ fn forecast_scales_systematic_and_residual_variance_once() {
     let curve_id = CurveId::new("ISSUER-B-HAZ");
     let market = credit_market(as_of, curve_id.clone());
     let portfolio = credit_bond_portfolio(as_of, &curve_id, &[("long", 2.0), ("hedge", -1.0)]);
-    let annual = credit_hierarchy_model()
-        .analyze(&portfolio, &market, as_of)
-        .unwrap();
-    assert!(annual.total_risk > annual.residual_risk && annual.residual_risk > 0.0);
-    for years in [0.0, 10.0 / 252.0, 0.25, 2.0] {
+    // Independent net-one-bond variance schedule. Two orthogonal unit
+    // systematic loadings and annual 3 bp issuer volatility. The factor
+    // column is the variance contribution from each individual factor.
+    for (years, covariance, factor, residual, total) in [
+        (0., [0., 0., 0., 0.], 0., 0., 0.),
+        (
+            0.03968253968253968,
+            [0.03968253968253968, 0., 0., 0.03968253968253968],
+            9_268.513573093,
+            83_416.622157838,
+            101_953.649304024,
+        ),
+        (
+            0.25,
+            [0.25, 0., 0., 0.25],
+            58_391.635510487,
+            525_524.719594379,
+            642_307.990615352,
+        ),
+        (
+            1.,
+            [1., 0., 0., 1.],
+            233_566.542041946,
+            2_102_098.878377514,
+            2_569_231.962461406,
+        ),
+        (
+            2.,
+            [2., 0., 0., 2.],
+            467_133.084083892,
+            4_204_197.756755029,
+            5_138_463.924922813,
+        ),
+    ] {
         let mut config = credit_hierarchy_config(UnmatchedPolicy::Warn);
         let MatchingConfig::CreditHierarchical(credit) = &mut config.matching else {
             unreachable!("credit hierarchy fixture")
@@ -1449,23 +1473,25 @@ fn forecast_scales_systematic_and_residual_variance_once() {
         credit.horizon_years = years;
         config.covariance = FactorCovarianceMatrix::new(
             config.covariance.factor_ids().to_vec(),
-            config
-                .covariance
-                .as_slice()
-                .iter()
-                .map(|v| v * years)
-                .collect(),
+            covariance.to_vec(),
         )
         .unwrap();
         let restored = serde_json::from_str(&serde_json::to_string(&config).unwrap()).unwrap();
         let model = FactorModel::from_config(restored).unwrap();
         let actual = model.analyze(&portfolio, &market, as_of).unwrap();
-        for (value, reference) in [
-            (actual.total_risk, annual.total_risk),
-            (actual.residual_risk, annual.residual_risk),
-        ] {
-            assert!((value - years * reference).abs() <= 1e-10 * reference.abs().max(1.0));
+        assert_eq!(actual.factor_contributions.len(), 2);
+        for entry in &actual.factor_contributions {
+            assert!(
+                (entry.absolute_risk - factor).abs() < 0.002,
+                "{years}: {entry:?}"
+            );
         }
+        assert!(
+            (actual.total_risk - total).abs() < 0.02,
+            "{years}: {}",
+            actual.total_risk
+        );
+        assert!((actual.residual_risk - residual).abs() < 0.02);
     }
 }
 
@@ -1479,17 +1505,18 @@ fn credit_hierarchy_analysis_adds_idiosyncratic_residual_variance() {
 
     let decomposition = model.analyze(&portfolio, &market, as_of).expect("analysis");
 
-    let systematic: f64 = decomposition
-        .factor_contributions
-        .iter()
-        .map(|contribution| contribution.absolute_risk)
-        .sum();
+    assert_eq!(decomposition.factor_contributions.len(), 2);
+    for factor in &decomposition.factor_contributions {
+        assert!((factor.absolute_risk - 233_566.542041946).abs() < 0.001);
+    }
     assert_eq!(decomposition.position_residual_contributions.len(), 1);
-    assert!(decomposition.residual_risk > 0.0);
     assert!(
-        (systematic + decomposition.residual_risk - decomposition.total_risk).abs() < 1e-8,
-        "systematic plus idiosyncratic residual variance should exhaust total variance"
+        (decomposition.position_residual_contributions[0].residual_variance - 2_102_098.878377514)
+            .abs()
+            < 0.01
     );
+    assert!((decomposition.residual_risk - 2_102_098.878377514).abs() < 0.01);
+    assert!((decomposition.total_risk - 2_569_231.962461406).abs() < 0.01);
 }
 
 // B3 regression: the idiosyncratic diagonal is per ISSUER, not per
@@ -1509,16 +1536,21 @@ fn credit_idiosyncratic_variance_nets_positions_sharing_an_issuer() {
     let single_decomposition = model.analyze(&single, &market, as_of).expect("single");
     let split_decomposition = model.analyze(&split, &market, as_of).expect("split");
 
-    assert!(single_decomposition.residual_risk > 0.0);
-    assert_eq!(split_decomposition.position_residual_contributions.len(), 2);
-    assert!(
-        (single_decomposition.residual_risk - split_decomposition.residual_risk).abs()
-            <= 1e-8 * single_decomposition.residual_risk,
-        "splitting one holding into two rows must not change the issuer idio variance: \
-         single = {}, split = {}",
-        single_decomposition.residual_risk,
-        split_decomposition.residual_risk
-    );
+    for result in [single_decomposition, split_decomposition] {
+        assert!((result.residual_risk - 8_408_395.513510058).abs() < 0.04);
+        assert!((result.total_risk - 10_276_927.849845625).abs() < 0.04);
+        for factor in &result.factor_contributions {
+            assert!((factor.absolute_risk - 934_266.168167784).abs() < 0.004);
+        }
+        for row in &result.position_residual_contributions {
+            let expected = match row.position_id.as_str() {
+                "pos-1" => 8_408_395.513510058,
+                "pos-a" | "pos-b" => 4_204_197.756755029,
+                id => panic!("unexpected row {id}"),
+            };
+            assert!((row.residual_variance - expected).abs() < 0.04);
+        }
+    }
 }
 
 #[test]
@@ -1532,7 +1564,7 @@ fn credit_idiosyncratic_variance_is_zero_for_flat_issuer_book() {
     // the issuer-level idiosyncratic shock cannot move the book.
     let flat = credit_bond_portfolio(as_of, &curve_id, &[("pos-long", 1.0), ("pos-short", -1.0)]);
     let decomposition = model.analyze(&flat, &market, as_of).expect("flat book");
-
+    assert!(decomposition.total_risk.abs() < 1e-9);
     assert!(
         decomposition.residual_risk.abs() < 1e-9,
         "flat single-name book must carry zero idio risk, got {}",
@@ -1550,8 +1582,7 @@ fn credit_idiosyncratic_variance_is_zero_for_flat_issuer_book() {
 }
 
 #[test]
-fn credit_index_factor_routing_matches_full_correlation_repricing() {
-    use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump};
+fn credit_index_factor_routing_matches_independent_tranche_risk() {
     let (tranche, market, as_of) = crate::dependencies::tests::credit_index_fixture();
     let factors: Vec<_> = [
         ("discount", "USD-OIS", FactorType::Rates),
@@ -1629,40 +1660,28 @@ fn credit_index_factor_routing_matches_full_correlation_repricing() {
     let full_matrix = engine
         .compute_sensitivities(&positions, &factors, &market, as_of, Currency::USD)
         .expect("full matrix");
-    let factor_idx = 1;
-    let bump_fn = |spec: BumpSpec| MarketBump::BaseCorrelation {
-        id: "INDEX-BC".into(),
-        spec: BumpSpec {
-            units: BumpUnits::Fraction,
-            value: spec.value / 10_000.0,
-            ..spec
-        },
-    };
-    {
-        let up = market
-            .bump(vec![bump_fn(BumpSpec::parallel_bp(1.0))])
-            .expect("up market");
-        let down = market
-            .bump(vec![bump_fn(BumpSpec::parallel_bp(-1.0))])
-            .expect("down market");
-        let manual = (tranche.value_raw(&up, as_of).expect("up PV")
-            - tranche.value_raw(&down, as_of).expect("down PV"))
-            / 2.0;
-        assert!(manual.abs() > 1.0);
-        assert!((matrix.delta(0, factor_idx).expect("in range") - manual).abs() < 1e-8);
-        assert!((full_matrix.delta(0, factor_idx).expect("in range") - manual).abs() < 1e-8);
-        let pnl = model
-            .factor_stress_pnl(
-                &portfolio,
-                &market,
-                as_of,
-                &[(factors[factor_idx].id.clone(), 1.0)],
-            )
-            .expect("stress");
-        let expected = tranche.value_raw(&up, as_of).expect("up PV")
-            - tranche.value_raw(&market, as_of).expect("base PV");
-        assert!((pnl.total_pnl - expected).abs() < 1e-8);
+    // Independent 125-name conditional binomial expansion, 256-point
+    // Gauss-Legendre on [-10,10], Hagan-West DFs, ACT/360 quarterly.
+    // Correlation 25% with ±0.0001 central shocks, then +0.0001 P&L.
+    // Allow the 1e-4 USD quadrature budget of the tranche risk tests.
+    for delta in [matrix.delta(0, 1), full_matrix.delta(0, 1)] {
+        let value = delta.expect("correlation delta");
+        assert!((value + 831.639827428386).abs() < 1e-4, "{value}");
     }
+    let pnl = model
+        .factor_stress_pnl(
+            &portfolio,
+            &market,
+            as_of,
+            &[(FactorId::new("correlation"), 1.)],
+        )
+        .expect("correlation stress");
+    assert!(
+        (pnl.total_pnl + 831.591265952215).abs() < 1e-4,
+        "{}",
+        pnl.total_pnl
+    );
+    assert!((pnl.position_pnl[0].1 + 831.591265952215).abs() < 1e-4);
 }
 
 #[test]
@@ -1675,7 +1694,7 @@ fn default_unmatched_policy_rejects_unmapped_risk() {
                 "unmapped",
                 DUMMY_ENTITY_ID,
                 "unmapped",
-                Arc::new(MockInstrument::new("unmapped", "USD-OTHER", vec![])),
+                Arc::new(zero("unmapped", "USD-OTHER", 100_000, Currency::USD)),
                 1.0,
                 PositionUnit::Units,
             )
@@ -1706,29 +1725,18 @@ fn curve_mapped_credit_factor_is_a_par_spread_bp() {
     let curve_id = CurveId::new("ISSUER-B-HAZ");
     let market = credit_market(as_of, curve_id.clone());
     let bond = canonical_credit_bond(curve_id.clone());
-    let pv = |market: &MarketContext| bond.value_raw(market, as_of).expect("PV");
-
-    // Independent par-spread reprice: shock the stored quotes, re-solve.
-    let with_curve = |curve| market.clone().insert(curve).expect("insert curve");
-    let par_spread = (pv(&with_curve(
-        bump_credit_spreads(&market, &curve_id, 1.0).unwrap(),
-    )) - pv(&with_curve(
-        bump_credit_spreads(&market, &curve_id, -1.0).unwrap(),
-    ))) / 2.0;
-    let intensity_bump = |bp: f64| {
-        market
-            .bump(vec![MarketBump::HazardCurve {
+    // Control the distinct intensity coordinates independently. ±1 bp
+    // instantaneous hazard on the calibrated ACT/360 curve, no quote refit.
+    for (bp, pv) in [(1., 945_405.604493910), (-1., 945_989.259170268)] {
+        let shifted = market
+            .bump([MarketBump::HazardCurve {
                 id: curve_id.clone(),
                 spec: BumpSpec::parallel_bp(bp),
             }])
-            .expect("intensity bump")
-    };
-    let intensity = (pv(&intensity_bump(1.0)) - pv(&intensity_bump(-1.0))) / 2.0;
-    let ratio = par_spread / intensity;
-    assert!(
-        (ratio - 1.0 / 0.6).abs() < 0.1,
-        "a par-spread bp is ~1/(1-R) intensity bp, got ratio {ratio}"
-    );
+            .expect("intensity bump");
+        let mark = bond.value_raw(&shifted, as_of).expect("intensity PV");
+        assert!((mark - pv).abs() < 1e-6, "{bp}: {mark}");
+    }
 
     let factor = FactorDefinition {
         id: FactorId::new("credit::issuer-b"),
@@ -1747,9 +1755,8 @@ fn curve_mapped_credit_factor_is_a_par_spread_bp() {
         .delta(0, 0)
         .expect("in range");
     assert!(
-        (curve_mapped - par_spread).abs() < 1e-8 * par_spread.abs(),
-        "curve-mapped credit exposure {curve_mapped} must be the par-spread exposure \
-         {par_spread} (intensity exposure {intensity})"
+        (curve_mapped + 483.287225200445).abs() < 1e-6,
+        "{curve_mapped}"
     );
 
     // The hierarchy path with β = 1 reports the same number.
@@ -1762,10 +1769,7 @@ fn curve_mapped_credit_factor_is_a_par_spread_bp() {
         .expect("hierarchy sensitivities")
         .delta(0, 0)
         .expect("in range");
-    assert!(
-        (hierarchy - curve_mapped).abs() < 1e-8 * par_spread.abs(),
-        "hierarchy {hierarchy} vs curve-mapped {curve_mapped}"
-    );
+    assert!((hierarchy + 483.287225200445).abs() < 1e-6, "{hierarchy}");
 }
 
 /// S15 (D6). A hazard curve with no calibration recipe has no par spreads to

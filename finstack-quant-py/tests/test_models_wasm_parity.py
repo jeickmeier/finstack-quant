@@ -818,11 +818,7 @@ def _monte_carlo_cases() -> dict[str, Callable[[], Any]]:
             models.HestonParams(v0=0.04, kappa=2.0, theta=0.04, vol_of_vol=0.3, rho=-0.7).satisfies_feller(),
             models.HestonParams(v0=0.04, kappa=0.5, theta=0.04, vol_of_vol=0.5, rho=-0.7).satisfies_feller(),
         ],
-        "monte_carlo.relative_stderr": lambda: [
-            european().price_gbm(_gbm("call"), grid).estimate.relative_stderr(),
-            european().price_gbm(_gbm("call"), grid).estimate.stderr
-            / abs(european().price_gbm(_gbm("call"), grid).estimate.mean.amount),
-        ],
+        "monte_carlo.relative_stderr": european().price_gbm(_gbm("call"), grid).estimate.relative_stderr,
     }
 
 
@@ -878,9 +874,9 @@ def _rates_cases() -> dict[str, Callable[[], Any]]:
             pca().components_for_threshold(0.9),
             list(pca().scenario([1.0])),
             list(pca().apply_scenario([0.03, 0.032, 0.036, 0.04], [1.0, -0.5])),
-            list(dtsm.YieldPca.fit_yield_changes(_changes()).truncated(2).eigenvalues),
-            list(dtsm.YieldPca.fit_yield_changes(_changes()).scenario([1.0, 0.0])),
-            list(dtsm.YieldPca.fit_yield_changes(_changes()).cumulative_variance),
+            list(dtsm.YieldPca.fit_yield_changes(_changes(), TENORS).truncated(2).eigenvalues),
+            list(dtsm.YieldPca.fit_yield_changes(_changes(), TENORS).scenario([1.0, 0.0])),
+            list(dtsm.YieldPca.fit_yield_changes(_changes(), TENORS).cumulative_variance),
         ],
     }
 

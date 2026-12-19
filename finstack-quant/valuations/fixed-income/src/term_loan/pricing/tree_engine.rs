@@ -279,7 +279,12 @@ impl TermLoanValuator {
         let time_steps: Vec<f64> = (0..=tree_steps).map(|i| i as f64 * dt).collect();
         let num_steps = tree_steps + 1;
 
-        let disc = market.get_discount(&loan.discount_curve_id)?;
+        let raw_disc = market.get_discount(&loan.discount_curve_id)?;
+        let disc = if raw_disc.base_date() < origin {
+            std::borrow::Cow::Owned(raw_disc.condition(origin)?)
+        } else {
+            std::borrow::Cow::Borrowed(raw_disc.as_ref())
+        };
         let dc_curve = disc.day_count();
         let step_dates = dates_on_time_grid(origin, loan.maturity, dc_curve, &time_steps)?;
 
@@ -886,12 +891,17 @@ impl TermLoanTreePricer {
             }));
         }
 
+        let calibration_curve = if disc.base_date() < origin {
+            std::borrow::Cow::Owned(disc.condition(origin)?)
+        } else {
+            std::borrow::Cow::Borrowed(disc.as_ref())
+        };
         let mut tree = ShortRateTree::new(ShortRateTreeConfig {
             steps,
             volatility: rate_volatility,
             ..Default::default()
         });
-        tree.calibrate(disc.as_ref(), time_to_maturity)?;
+        tree.calibrate(calibration_curve.as_ref(), time_to_maturity)?;
         Ok(Some(PreparedTree::ShortRate { tree, valuator }))
     }
 
@@ -1128,11 +1138,8 @@ mod tests {
         let origin = date!(2025 - 01 - 31);
         let maturity = date!(2025 - 03 - 31);
         let day_count = DayCount::Thirty360;
-        let time_to_maturity = day_count
-            .year_fraction(origin, maturity, DayCountContext::default())
-            .expect("maturity time");
-        let time_steps = [0.0, time_to_maturity / 2.0, time_to_maturity];
-
+        // Two equal 30-day steps on the 30/360 clock.
+        let time_steps = [0.0, 0.083_333_333_333_333_33, 0.166_666_666_666_666_66];
         let dates =
             dates_on_time_grid(origin, maturity, day_count, &time_steps).expect("step dates");
 
@@ -1158,7 +1165,7 @@ mod tests {
         let rate = 0.03_f64;
         let hazard = 0.10_f64;
         let dt = 1.0_f64;
-        let interval_df = (-rate * dt).exp();
+        let interval_df = 0.970_445_533_548_508_2;
         let state = NodeState {
             step: 0,
             interest_rate: Some(rate),
@@ -1166,15 +1173,14 @@ mod tests {
             df: Some(interval_df),
             ..NodeState::default()
         };
-        let discounted_continuation = 100.0 * interval_df;
+        let discounted_continuation = 97.044_553_354_850_82;
 
         let actual = valuator
             .value_at_node(&state, discounted_continuation, dt)
             .expect("node value");
-        let survival = (-hazard * dt).exp();
-        let recovery_weight =
-            continuous_frp_weight(interval_df, survival).expect("recovery weight");
-        let expected = 5.0 + survival * discounted_continuation + 0.4 * 100.0 * recovery_weight;
+        // One-year continuous FRP integral, 3% discount, 10% default,
+        // 40% recovery on 100. The coupon of 5 is immediate.
+        let expected = 96.560_452_909_885_02;
         assert!(
             (actual - expected).abs() < 1e-12,
             "actual={actual}, expected={expected}"
@@ -1188,7 +1194,7 @@ mod tests {
         let rate = 0.03_f64;
         let hazard = 0.10_f64;
         let dt = 1.0_f64;
-        let interval_df = (-rate * dt).exp();
+        let interval_df = 0.970_445_533_548_508_2;
         let state = NodeState {
             step: 0,
             interest_rate: Some(rate),
@@ -1196,16 +1202,13 @@ mod tests {
             df: Some(interval_df),
             ..NodeState::default()
         };
-        let discounted_continuation = 80.0 * interval_df;
+        let discounted_continuation = 77.635_642_683_880_65;
 
         let actual = valuator
             .value_at_node(&state, discounted_continuation, dt)
             .expect("node value");
-        let survival = (-hazard * dt).exp();
-        let recovery_weight =
-            continuous_frp_weight(interval_df, survival).expect("recovery weight");
-        let expected =
-            5.0 + 20.0 + survival * discounted_continuation + 0.4 * 80.0 * recovery_weight;
+        // Same FRP integral on 80 after the immediate 20 principal payment.
+        let expected = 98.248_362_327_908_01;
         assert!(
             (actual - expected).abs() < 1e-12,
             "actual={actual}, expected={expected}"
@@ -1271,7 +1274,8 @@ mod tests {
     fn b2_settlement_window_and_zero_steps_guarded() {
         let mut loan = TermLoan::example().expect("example");
         loan.credit_curve_id = None;
-        loan.instrument_pricing_overrides.model_config.tree_steps = Some(0);
+        let mut invalid = loan.clone();
+        invalid.instrument_pricing_overrides.model_config.tree_steps = Some(0);
         let market = MarketContext::new()
             .insert(
                 finstack_quant_core::market_data::term_structures::DiscountCurve::builder(
@@ -1279,7 +1283,7 @@ mod tests {
                 )
                 .base_date(loan.issue_date)
                 .day_count(DayCount::Act365F)
-                .knots([(0.0, 1.0), (10.0, (-0.05_f64 * 10.0).exp())])
+                .knots([(0.0, 1.0), (10.0, 0.606_530_659_712_633_4)])
                 .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
                 .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
                 .build()
@@ -1288,13 +1292,12 @@ mod tests {
             .expect("mkt");
         assert!(
             TermLoanTreePricer
-                .price_callable(&loan, &market, loan.issue_date)
+                .price_callable(&invalid, &market, invalid.issue_date)
                 .is_err()
         );
 
         // Inside T+2 settlement window (as_of < maturity <= settlement_date): pre-settlement maturity
         // redemption must be retained rather than returning 0, matching deterministic carry.
-        loan.instrument_pricing_overrides.model_config.tree_steps = Some(20);
         let pre_mat = loan.maturity.previous_day().expect("prev day");
         let tree_pv = TermLoanTreePricer
             .price_callable(&loan, &market, pre_mat)

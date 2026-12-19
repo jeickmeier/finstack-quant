@@ -122,10 +122,8 @@ fn future_observations_cannot_change_training_or_previous_scores() {
     assert_eq!(revised.engle_granger, study.engle_granger);
     assert_eq!(revised.training_spread, study.training_spread);
     assert_eq!(revised.holdout_z_scores[..31], study.holdout_z_scores[..31]);
-    close(
-        revised.holdout_z_scores[31] - study.holdout_z_scores[31],
-        10. / study.training_std,
-    );
+    // Same training sample and NumPy standardization, final y ten units higher.
+    close(revised.holdout_z_scores[31], 3.2932630023227434);
 }
 
 #[test]
@@ -133,7 +131,9 @@ fn basket_uses_the_leading_training_vector() {
     let (data, mut spec) = pair();
     spec.names.push("z".into());
     let basket: Vec<_> = data
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .enumerate()
         .flat_map(|(i, row)| [row[0], row[1], ((i * i) % 17) as f64 + 0.7 * i as f64])
         .collect();

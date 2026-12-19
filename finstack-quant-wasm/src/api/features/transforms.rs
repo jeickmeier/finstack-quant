@@ -32,7 +32,7 @@ use wasm_bindgen::prelude::*;
 /// @param entity - String entity identifiers grouping observations into independent time series.
 /// @param order - Lexicographic order keys within each entity; temporal keys require a common timezone and fixed precision.
 /// @param op - Snake_case TimeSeriesOp selector accepted by timeSeriesOpValues; parsed by the canonical Rust enum.
-/// @param params - Optional operation parameters; omitted or null uses Rust defaults and unknown keys fail validation. `rolling_sharpe` accepts optional `risk_free` (default `0.0`) in the same units as the input return series, with no annualization.
+/// @param params - Optional operation parameters; omitted or undefined uses Rust defaults, explicit null fails, and unknown keys fail validation. `rolling_sharpe` accepts optional `risk_free` (default `0.0`) in the same units as the input return series, with no annualization.
 /// @returns Transformed values aligned one-for-one with the input `values` rows.
 #[wasm_bindgen(js_name = transformTimeseries, unchecked_return_type = "FeatureValue[]")]
 pub fn transform_timeseries(
@@ -40,7 +40,7 @@ pub fn transform_timeseries(
     #[wasm_bindgen(unchecked_param_type = "string[]")] entity: JsValue,
     #[wasm_bindgen(unchecked_param_type = "string[]")] order: JsValue,
     #[wasm_bindgen(unchecked_param_type = "TimeSeriesOp")] op: JsValue,
-    #[wasm_bindgen(unchecked_optional_param_type = "FeatureParams | null")] params: Option<JsValue>,
+    #[wasm_bindgen(unchecked_optional_param_type = "FeatureParams")] params: JsValue,
 ) -> Result<JsValue, JsValue> {
     let op: TimeSeriesOp = js_parse(&op, "op")?;
     let values = js_nullable_f64_seq(&values, "values")?;
@@ -58,7 +58,7 @@ pub fn transform_timeseries(
     to_js_value(&result)
 }
 
-/// Transform a cross-section per timestamp.
+/// Transform a cross-section per timestamp, optionally within subgroups.
 ///
 /// `cap_weights` enforces final `0 < max_abs <= 1` with zero net and unit gross.
 /// Each demeaned-signal side must support gross 0.5 at the cap; otherwise it
@@ -67,64 +67,38 @@ pub fn transform_timeseries(
 /// # Errors
 ///
 /// Rejects values that cannot be decoded into the declared arrays or JSON
-/// parameters, unequal `values` and `time_key` lengths, an unsupported `op`,
-/// malformed operation parameters, non-finite arithmetic, or a result that cannot be serialized to
+/// parameters, unequal `values`, `time_key`, and `groups` lengths, an
+/// unsupported `op`, malformed operation parameters (including explicit `null`
+/// `params`), non-finite arithmetic, or a result that cannot be serialized to
 /// JavaScript.
 /// @param values - Numeric observations aligned with time_key; null and non-finite inputs are missing.
 /// @param timeKey - String partition keys; equal keys select the same cross-section.
 /// @param op - Snake_case CrossSectionalOp selector accepted by crossSectionalOpValues; parsed by the canonical Rust enum.
-/// @param params - Optional operation parameters; omitted or null uses Rust defaults and unknown keys fail validation.
+/// @param params - Optional operation parameters; omitted or undefined uses Rust defaults, explicit null fails, and unknown keys fail validation.
+/// @param groups - Optional nullable subgroup labels aligned with values; transforms run independently for each `(timeKey, group)` pair when provided.
 /// @returns Transformed values aligned one-for-one with the input `values` rows.
 #[wasm_bindgen(js_name = transformCrossSectional, unchecked_return_type = "FeatureValue[]")]
 pub fn transform_cross_sectional(
     #[wasm_bindgen(unchecked_param_type = "FeatureValue[]")] values: JsValue,
     #[wasm_bindgen(js_name = "timeKey", unchecked_param_type = "string[]")] time_key: JsValue,
     #[wasm_bindgen(unchecked_param_type = "CrossSectionalOp")] op: JsValue,
-    #[wasm_bindgen(unchecked_optional_param_type = "FeatureParams | null")] params: Option<JsValue>,
+    #[wasm_bindgen(unchecked_optional_param_type = "FeatureParams")] params: JsValue,
+    #[wasm_bindgen(unchecked_optional_param_type = "string[] | null")] groups: Option<JsValue>,
 ) -> Result<JsValue, JsValue> {
     let op: CrossSectionalOp = js_parse(&op, "op")?;
     let values = js_nullable_f64_seq(&values, "values")?;
     let time_key = js_string_seq(&time_key, "timeKey")?;
+    let groups = groups
+        .filter(|value| !value.is_null() && !value.is_undefined())
+        .map(|value| js_string_seq(&value, "groups"))
+        .transpose()?;
     let params = parse_params(params)?;
-    let result =
-        finstack_quant_features::transform_cross_sectional(&values, &time_key, op, params.as_ref())
-            .map_err(to_js_err)?;
-    to_js_value(&result)
-}
-
-/// Transform a cross-section within each time/group sub-partition.
-///
-/// # Errors
-///
-/// Rejects values that cannot be decoded into the declared arrays or JSON
-/// parameters, unequal `values`, `time_key`, and `groups` lengths, an
-/// unsupported `op`, malformed operation parameters, or a result that cannot
-/// be serialized to JavaScript.
-/// @param values - Numeric observations aligned with both key columns; null and non-finite inputs are missing.
-/// @param timeKey - String timestamp partition keys; equal keys select the same cross-section.
-/// @param groups - String subgroup labels aligned with values; transforms run independently for each time_key and group pair.
-/// @param op - Snake_case CrossSectionalOp selector accepted by crossSectionalOpValues; parsed by the canonical Rust enum.
-/// @param params - Optional operation parameters; omitted or null uses Rust defaults and unknown keys fail validation.
-/// @returns Transformed values aligned one-for-one with the input `values` rows.
-#[wasm_bindgen(js_name = transformCrossSectionalGrouped, unchecked_return_type = "FeatureValue[]")]
-pub fn transform_cross_sectional_grouped(
-    #[wasm_bindgen(unchecked_param_type = "FeatureValue[]")] values: JsValue,
-    #[wasm_bindgen(js_name = "timeKey", unchecked_param_type = "string[]")] time_key: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "string[]")] groups: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "CrossSectionalOp")] op: JsValue,
-    #[wasm_bindgen(unchecked_optional_param_type = "FeatureParams | null")] params: Option<JsValue>,
-) -> Result<JsValue, JsValue> {
-    let op: CrossSectionalOp = js_parse(&op, "op")?;
-    let values = js_nullable_f64_seq(&values, "values")?;
-    let time_key = js_string_seq(&time_key, "timeKey")?;
-    let groups = js_string_seq(&groups, "groups")?;
-    let params = parse_params(params)?;
-    let result = finstack_quant_features::transform_cross_sectional_grouped(
+    let result = finstack_quant_features::transform_cross_sectional(
         &values,
         &time_key,
-        &groups,
         op,
         params.as_ref(),
+        groups.as_deref(),
     )
     .map_err(to_js_err)?;
     to_js_value(&result)
@@ -132,26 +106,35 @@ pub fn transform_cross_sectional_grouped(
 
 /// Remove cross-sectional exposure effects by OLS residualization.
 ///
-/// Equal-weighted OLS. A singular or underdetermined design in any time
-/// partition fails the call and names that `timeKey`.
+/// Equal-weighted OLS via Core SVD projection. A zero-width design
+/// (`exposures` empty and `fit_intercept = false`) or a singular or
+/// underdetermined design in any time partition fails the call and names that
+/// `timeKey`. Under default `output = "residual"`, preserves representable raw
+/// residuals without per-row clamping. Under `output = "zscore"` (requires
+/// `fit_intercept = true`), suppresses whole-vector numerical roundoff in
+/// centered scaled coordinates before z-scoring.
 ///
 /// # Errors
 ///
 /// Rejects values that cannot be decoded into the declared arrays or JSON
-/// parameters, unequal row counts, exposure columns whose lengths differ from
-/// `values`, a non-boolean `fit_intercept`, a singular or underdetermined
-/// cross-section, non-finite arithmetic, or a result that cannot be serialized to JavaScript.
+/// parameters (including explicit `null` `params`), unequal row counts,
+/// exposure columns whose lengths differ from `values`, a non-boolean
+/// `fit_intercept`, invalid `output` or `output = "zscore"` with
+/// `fit_intercept = false`, an empty design (`exposures` empty with
+/// `fit_intercept = false`), a singular or underdetermined cross-section,
+/// non-finite arithmetic or unrepresentable residuals, or a result that cannot
+/// be serialized to JavaScript.
 /// @param values - Numeric observations in the shape and order required by the selected transformation.
 /// @param timeKey - Cross-sectional time key shared by values evaluated in the same slice.
 /// @param exposures - Factor-exposure matrix aligned with the supplied observations.
-/// @param params - Operation-specific parameter object defining transformation settings.
+/// @param params - Optional operation parameters (`fit_intercept` boolean, `output`: `"residual"` | `"zscore"`); omitted or undefined uses defaults and explicit null fails.
 /// @returns Transformed values aligned one-for-one with the input `values` rows.
 #[wasm_bindgen(js_name = neutralize, unchecked_return_type = "FeatureValue[]")]
 pub fn neutralize(
     #[wasm_bindgen(unchecked_param_type = "FeatureValue[]")] values: JsValue,
     #[wasm_bindgen(js_name = "timeKey", unchecked_param_type = "string[]")] time_key: JsValue,
     #[wasm_bindgen(unchecked_param_type = "FeatureValue[][]")] exposures: JsValue,
-    #[wasm_bindgen(unchecked_optional_param_type = "FeatureParams | null")] params: Option<JsValue>,
+    #[wasm_bindgen(unchecked_optional_param_type = "FeatureParams")] params: JsValue,
 ) -> Result<JsValue, JsValue> {
     let values = js_nullable_f64_seq(&values, "values")?;
     let time_key = js_string_seq(&time_key, "timeKey")?;
@@ -180,7 +163,7 @@ pub fn neutralize(
 /// @param entity - String entity identifiers grouping observations into independent time series.
 /// @param order - Lexicographic order keys within each entity; temporal keys require a common timezone and fixed precision.
 /// @param op - Snake_case PairwiseOp selector accepted by pairwiseOpValues; parsed by the canonical Rust enum.
-/// @param params - Optional rolling parameters; window counts entity rows, min_periods counts complete pairs and cannot exceed window.
+/// @param params - Optional rolling parameters; window counts entity rows, min_periods counts complete pairs and cannot exceed window. Omitted or undefined uses defaults and explicit null fails.
 /// @returns Transformed values aligned one-for-one with the input `values` rows.
 #[wasm_bindgen(js_name = transformTimeseriesPairwise, unchecked_return_type = "FeatureValue[]")]
 pub fn transform_timeseries_pairwise(
@@ -189,7 +172,7 @@ pub fn transform_timeseries_pairwise(
     #[wasm_bindgen(unchecked_param_type = "string[]")] entity: JsValue,
     #[wasm_bindgen(unchecked_param_type = "string[]")] order: JsValue,
     #[wasm_bindgen(unchecked_param_type = "PairwiseOp")] op: JsValue,
-    #[wasm_bindgen(unchecked_optional_param_type = "FeatureParams | null")] params: Option<JsValue>,
+    #[wasm_bindgen(unchecked_optional_param_type = "FeatureParams")] params: JsValue,
 ) -> Result<JsValue, JsValue> {
     let op: PairwiseOp = js_parse(&op, "op")?;
     let values = js_nullable_f64_seq(&values, "values")?;
@@ -213,7 +196,8 @@ pub fn transform_timeseries_pairwise(
 ///
 /// `window` spans rows including missing rows; `min_periods <= window` counts
 /// complete rows within it. Missing current responses or exposures yield null.
-/// The scaled SVD fit is independent of exposure units.
+/// The scaled SVD fit is independent of exposure units and preserves
+/// representable raw residuals without per-row clamping.
 ///
 /// Rank-deficient windows emit `null` for that row. That is intentional and
 /// unlike `neutralize`, which fails the call.
@@ -222,13 +206,15 @@ pub fn transform_timeseries_pairwise(
 ///
 /// Rejects values that cannot be decoded into the declared arrays or JSON
 /// parameters, unequal row counts, exposure columns whose lengths differ from
-/// `values`, malformed `window`, `min_periods`, or `fit_intercept` parameters,
-/// non-finite arithmetic, or a result that cannot be serialized to JavaScript.
+/// `values`, an empty design (`exposures` empty with `fit_intercept = false`),
+/// malformed `window`, `min_periods`, or `fit_intercept` parameters,
+/// non-finite arithmetic or unrepresentable residuals, or a result that cannot
+/// be serialized to JavaScript.
 /// @param values - Numeric observations in the shape and order required by the selected transformation.
 /// @param exposures - Factor-exposure matrix aligned with the supplied observations.
 /// @param entity - Entity identifier used to group ordered time-series observations.
 /// @param order - Observation-order key used to sort each entity time series.
-/// @param params - Operation-specific parameter object defining transformation settings.
+/// @param params - Operation-specific parameter object defining transformation settings; omitted or undefined uses defaults and explicit null fails.
 /// @returns Transformed values aligned one-for-one with the input `values` rows.
 #[wasm_bindgen(js_name = rollingRegressionResidual, unchecked_return_type = "FeatureValue[]")]
 pub fn rolling_regression_residual(
@@ -236,7 +222,7 @@ pub fn rolling_regression_residual(
     #[wasm_bindgen(unchecked_param_type = "FeatureValue[][]")] exposures: JsValue,
     #[wasm_bindgen(unchecked_param_type = "string[]")] entity: JsValue,
     #[wasm_bindgen(unchecked_param_type = "string[]")] order: JsValue,
-    #[wasm_bindgen(unchecked_optional_param_type = "FeatureParams | null")] params: Option<JsValue>,
+    #[wasm_bindgen(unchecked_optional_param_type = "FeatureParams")] params: JsValue,
 ) -> Result<JsValue, JsValue> {
     let values = js_nullable_f64_seq(&values, "values")?;
     let exposures = js_nullable_f64_matrix(&exposures, "exposures")?;
@@ -283,56 +269,6 @@ pub fn risk_scaled_weights(
     to_js_value(&result)
 }
 
-/// Convert ranks into long/short weights.
-///
-/// # Errors
-///
-/// Rejects inputs that cannot be decoded into the declared arrays, unequal
-/// `values` and `time_key` lengths, non-finite arithmetic, or a result that cannot be serialized to
-/// JavaScript.
-/// @param values - Numeric observations in the shape and order required by the selected transformation.
-/// @param timeKey - Cross-sectional time key shared by values evaluated in the same slice.
-/// @returns Transformed values aligned one-for-one with the input `values` rows.
-#[wasm_bindgen(js_name = rankToWeights, unchecked_return_type = "FeatureValue[]")]
-pub fn rank_to_weights(
-    #[wasm_bindgen(unchecked_param_type = "FeatureValue[]")] values: JsValue,
-    #[wasm_bindgen(js_name = "timeKey", unchecked_param_type = "string[]")] time_key: JsValue,
-) -> Result<JsValue, JsValue> {
-    let values = js_nullable_f64_seq(&values, "values")?;
-    let time_key = js_string_seq(&time_key, "timeKey")?;
-    let result = finstack_quant_features::rank_to_weights(&values, &time_key).map_err(to_js_err)?;
-    to_js_value(&result)
-}
-
-/// Neutralize a signal and z-score residuals.
-///
-/// Equal-weighted OLS always includes an intercept so z-scoring preserves
-/// neutrality to the supplied exposures.
-///
-/// # Errors
-///
-/// Rejects inputs that cannot be decoded into the declared arrays, unequal row
-/// counts, exposure columns whose lengths differ from `values`, a singular or
-/// underdetermined cross-section, non-finite arithmetic, or a result that cannot
-/// be serialized to JavaScript.
-/// @param values - Numeric signal observations, with null or non-finite inputs treated as missing, aligned with the partition and exposure columns.
-/// @param timeKey - String partition keys grouping observations into independent cross-sections; exact equal strings select the same partition.
-/// @param exposures - Column-major numeric factor exposures, each column aligned with `values`; rows missing any exposure are excluded from the fit.
-/// @returns Transformed values aligned one-for-one with the input `values` rows.
-#[wasm_bindgen(js_name = neutralizeAndZscore, unchecked_return_type = "FeatureValue[]")]
-pub fn neutralize_and_zscore(
-    #[wasm_bindgen(unchecked_param_type = "FeatureValue[]")] values: JsValue,
-    #[wasm_bindgen(js_name = "timeKey", unchecked_param_type = "string[]")] time_key: JsValue,
-    #[wasm_bindgen(unchecked_param_type = "FeatureValue[][]")] exposures: JsValue,
-) -> Result<JsValue, JsValue> {
-    let values = js_nullable_f64_seq(&values, "values")?;
-    let time_key = js_string_seq(&time_key, "timeKey")?;
-    let exposures = js_nullable_f64_matrix(&exposures, "exposures")?;
-    let result = finstack_quant_features::neutralize_and_zscore(&values, &time_key, &exposures)
-        .map_err(to_js_err)?;
-    to_js_value(&result)
-}
-
 /// Apply a JSON panel transform pipeline.
 ///
 /// Operations run sequentially. Each op reads the previous column by default;
@@ -354,9 +290,14 @@ pub fn transform_panel_json(
     finstack_quant_features::transform_panel_json(spec_json).map_err(to_js_err)
 }
 
-fn parse_params(params: Option<JsValue>) -> Result<Option<Value>, JsValue> {
-    params
-        .filter(|value| !value.is_null() && !value.is_undefined())
-        .map(|value| from_js_json(&value, "params"))
-        .transpose()
+fn parse_params(params: JsValue) -> Result<Option<Value>, JsValue> {
+    if params.is_undefined() {
+        return Ok(None);
+    }
+    if params.is_null() {
+        return Err(to_js_err(finstack_quant_core::Error::Validation(
+            "params must be an object or undefined, not null".to_string(),
+        )));
+    }
+    from_js_json(&params, "params").map(Some)
 }

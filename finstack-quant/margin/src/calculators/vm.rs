@@ -119,7 +119,8 @@ impl VmResult {
 /// let as_of = Date::from_calendar_date(2025, time::Month::January, 15).expect("valid");
 ///
 /// let result = calc.calculate(exposure, posted, as_of)?;
-/// println!("Cash to post: {}", result.post_amount);
+/// assert_eq!(result.collect_amount, Money::from((2_000_000_i64, Currency::USD)));
+/// assert_eq!(result.post_amount, Money::zero(Currency::USD));
 /// # Ok(())
 /// # }
 /// ```
@@ -485,7 +486,11 @@ mod tests {
             .call;
         let result = calc.calculate(exposure, posted, as_of).expect("calc ok");
 
-        assert_eq!(result.collect_amount, params_call);
+        assert_eq!(params_call, Money::from((2_000_000_i64, Currency::USD)));
+        assert_eq!(
+            result.collect_amount,
+            Money::from((2_000_000_i64, Currency::USD))
+        );
         assert_eq!(result.post_amount.amount(), 0.0);
 
         // Now flip to a return scenario
@@ -500,14 +505,15 @@ mod tests {
         let result = calc.calculate(exposure, posted, as_of).expect("calc ok");
 
         assert_eq!(result.collect_amount.amount(), 0.0);
+        assert_eq!(params_call, Money::from((-2_500_000_i64, Currency::USD)));
         assert_eq!(
             result.post_amount,
-            Money::new(params_call.amount().abs(), Currency::USD).expect("valid money fixture")
+            Money::from((2_500_000_i64, Currency::USD))
         );
     }
 
     #[test]
-    fn vm_result_steps_replay_the_call() {
+    fn vm_result_reports_each_step_for_delivery_return_and_mta() {
         let mut csa = CsaSpec::usd_regulatory().expect("registry should load");
         csa.vm_params.threshold = Money::from((1_000_000_i64, Currency::USD));
         csa.vm_params.independent_amount = Money::from((250_000_i64, Currency::USD));
@@ -516,11 +522,33 @@ mod tests {
         let calc = VmCalculator::new(csa.clone());
         let as_of = test_date(2025, 1, 15);
 
-        for (exposure, collateral) in [
-            (5_234_567.0, 1_000_000.0),   // delivery, rounded up
-            (1_500_000.0, 3_034_567.0),   // return, rounded down
-            (1_600_000.0, 600_000.0),     // below MTA
-            (-4_321_000.0, -1_000_000.0), // desk posts
+        // CSA worksheet in USD. Threshold 1m, IA +250k, MTA 500k, 100k increments.
+        for (exposure, collateral, required, unrounded, collect, post) in [
+            (
+                5_234_567.0,
+                1_000_000.0,
+                4_484_567.0,
+                3_484_567.0,
+                3_500_000.0,
+                0.0,
+            ),
+            (
+                1_500_000.0,
+                3_034_567.0,
+                750_000.0,
+                -2_284_567.0,
+                0.0,
+                2_200_000.0,
+            ),
+            (1_600_000.0, 600_000.0, 850_000.0, 250_000.0, 0.0, 0.0),
+            (
+                -4_321_000.0,
+                -1_000_000.0,
+                -3_071_000.0,
+                -2_071_000.0,
+                0.0,
+                2_100_000.0,
+            ),
         ] {
             let exposure = Money::new(exposure, Currency::USD).expect("money");
             let collateral = Money::new(collateral, Currency::USD).expect("money");
@@ -532,30 +560,11 @@ mod tests {
             assert_eq!(r.rounding_increment, csa.vm_params.rounding);
             assert_eq!(r.collateral_balance, collateral);
 
-            // gross -> threshold + IA -> net exposure
-            let gross = r.gross_exposure.amount();
-            let excess = (gross.abs() - r.threshold.amount()).max(0.0) * gross.signum();
-            assert_eq!(
-                r.net_exposure.amount(),
-                excess + r.independent_amount.amount()
-            );
-            // net exposure -> collateral -> unrounded call
-            let unrounded = r.net_exposure.amount() - r.collateral_balance.amount();
+            assert_eq!(r.gross_exposure, exposure);
+            assert_eq!(r.net_exposure.amount(), required);
             assert_eq!(r.unrounded_call.amount(), unrounded);
-            // MTA -> rounding -> call
-            let signed_call = r.collect_amount.amount() - r.post_amount.amount();
-            let expected = if unrounded.abs() < r.mta.amount() {
-                0.0
-            } else {
-                let units = unrounded.abs() / r.rounding_increment.amount();
-                let units = if unrounded * r.net_exposure.amount() > 0.0 {
-                    units.ceil()
-                } else {
-                    units.floor()
-                };
-                unrounded.signum() * units * r.rounding_increment.amount()
-            };
-            assert_eq!(signed_call, expected);
+            assert_eq!(r.collect_amount.amount(), collect);
+            assert_eq!(r.post_amount.amount(), post);
         }
     }
 
@@ -585,6 +594,16 @@ mod tests {
 
         // Three calls: 2 deliveries (1M, then 1M more), then 1 return (0.5M excess)
         assert_eq!(calls.len(), 3);
+        // New York settles Friday's call after the Martin Luther King Jr. holiday.
+        for (call, (day, settlement, amount)) in calls.iter().zip([
+            (15, 16, 1_000_000_i64),
+            (16, 17, 1_000_000),
+            (17, 21, 500_000),
+        ]) {
+            assert_eq!(call.call_date, test_date(2025, 1, day));
+            assert_eq!(call.settlement_date, test_date(2025, 1, settlement));
+            assert_eq!(call.amount, Money::from((amount, Currency::USD)));
+        }
         assert_eq!(calls[0].call_type, MarginCallType::VariationMarginCollect);
         assert_eq!(calls[1].call_type, MarginCallType::VariationMarginCollect);
         assert_eq!(calls[2].call_type, MarginCallType::VariationMarginPost);

@@ -145,8 +145,7 @@ pub(crate) fn extract_return_contribution_spec(
 #[pyclass(
     name = "ReturnContributionResult",
     module = "finstack_quant.attribution",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub(crate) struct PyReturnContributionResult {

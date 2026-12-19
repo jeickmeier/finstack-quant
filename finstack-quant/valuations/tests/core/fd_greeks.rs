@@ -9,15 +9,431 @@ use finstack_quant_valuations_test_support::volatility::act365f_clock;
 use std::sync::Arc;
 use time::macros::date;
 
+use finstack_quant_core::market_data::{
+    scalars::MarketScalar,
+    surfaces::{VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis},
+    term_structures::DiscountCurve,
+};
+use finstack_quant_core::{currency::Currency, dates::DayCount, money::Money};
+use finstack_quant_models::types::OptionType;
+use finstack_quant_valuations::instruments::equity::{equity_option::EquityOption, spot::Equity};
+use finstack_quant_valuations::metrics::sensitivities::fd_greeks::{
+    GenericFdDelta, GenericFdGamma,
+};
+use finstack_quant_valuations::metrics::{MetricCalculator, MetricContext};
+use finstack_quant_valuations_core::instruments::{
+    GreekBumps, OptionGreekKind, OptionGreeksProvider, OptionGreeksRequest,
+};
+
+pub(super) fn call() -> EquityOption {
+    EquityOption::european(
+        "CALL",
+        "EQ",
+        100.0,
+        date!(2026 - 01 - 01),
+        1.0,
+        Currency::USD,
+        OptionType::Call,
+    )
+    .expect("European call")
+}
+
+fn surface(id: &str, vol: f64) -> VolSurface {
+    VolSurface::builder(id)
+        .expiry_clock(act365f_clock(date!(2025 - 01 - 01)))
+        .secondary_axis(VolSurfaceAxis::Strike)
+        .quote_type(VolQuoteType::BlackLognormal)
+        .interpolation_mode(VolInterpolationMode::Vol)
+        .expiries(&[1.0])
+        .secondary_values(&[95.0, 100.0])
+        .row(&[vol; 2])
+        .build()
+        .expect("surface")
+}
+
+pub(super) fn market(vol: f64) -> MarketContext {
+    MarketContext::new()
+        .insert(
+            DiscountCurve::flat("USD-OIS", date!(2025 - 01 - 01), 0.0, DayCount::Act365F)
+                .expect("discount"),
+        )
+        .expect("market")
+        .insert_price("EQ-SPOT", MarketScalar::unitless(100.0).expect("quote"))
+        .insert_surface(surface("EQ-VOL", vol))
+}
+
+fn context(inst: impl Instrument + 'static, market: MarketContext) -> MetricContext {
+    let as_of = date!(2025 - 01 - 01);
+    let base = inst.value(&market, as_of).expect("base");
+    MetricContext::new(
+        Arc::new(inst),
+        Arc::new(market),
+        as_of,
+        base,
+        MetricContext::default_config(),
+    )
+}
+
+pub(super) fn call_context(vol: f64) -> MetricContext {
+    context(call(), market(vol))
+}
+
+#[test]
+fn provider_returns_requested_sparse_greek() {
+    let greeks = call()
+        .option_greeks(
+            &market(0.25),
+            date!(2025 - 01 - 01),
+            &OptionGreeksRequest {
+                greek: OptionGreekKind::Vanna,
+                base_pv: None,
+                bumps: GreekBumps::default(),
+            },
+        )
+        .expect("vanna");
+    // Same one-year analytical corner prices as the generic stencil below.
+    assert!((greeks.vanna.expect("requested vanna") - 0.0019807891157785917).abs() < 1e-9);
+    assert_eq!(greeks.delta, None);
+    assert_eq!(greeks.gamma, None);
+    assert_eq!(greeks.volga, None);
+}
+
+#[test]
+fn seed_scenario_lives_in_model_config() {
+    use finstack_quant_valuations_core::metrics::clone_with_crn_seed_if_supported;
+    let option = call();
+    let seeded = clone_with_crn_seed_if_supported(&option);
+    assert!(
+        option
+            .instrument_pricing_overrides
+            .model_config
+            .mc_seed_scenario
+            .is_none()
+    );
+    assert_eq!(
+        seeded
+            .get_instrument_pricing_overrides()
+            .expect("seeded settings")
+            .model_config
+            .mc_seed_scenario
+            .as_deref(),
+        Some("greeks_crn")
+    );
+}
+
+#[test]
+fn combined_greeks_reuse_only_identical_seeded_prices() {
+    // Independently tabulated with Python math.erfc for a one-year ATM
+    // call at zero rates. USD per spot unit or volatility point. The 1%
+    // spot step is USD 1. Near zero, second derivatives narrow the vol
+    // step to half the initial volatility and vega becomes one-sided.
+    let cases = [
+        (
+            0.25,
+            9,
+            [
+                0.5496986551607002,
+                0.01583189114197836,
+                0.39583606339772714,
+                0.0019807891157785917,
+                -0.000247397016146067,
+            ],
+        ),
+        (
+            0.015,
+            11,
+            [
+                0.5023958273505826,
+                0.2565316741768413,
+                0.39892939819456075,
+                0.002300605979170219,
+                -0.000014959862192477482,
+            ],
+        ),
+        (
+            0.005,
+            10,
+            [
+                0.500134975588628,
+                0.6095510311277681,
+                0.3989368781051894,
+                0.0012297136201074787,
+                -0.0000049867614961840445,
+            ],
+        ),
+    ];
+    for (vol, expected_calls, [delta, gamma, vega, vanna, volga]) in cases {
+        for reverse in [false, true] {
+            let mut ctx = call_context(vol);
+            let (dispatch, calls) =
+                super::counted_crn_dispatch(ctx.instrument.as_ref(), "greeks_crn");
+            ctx.set_pricer_dispatch(dispatch);
+            let mut checks: [(&dyn MetricCalculator, f64); 5] = [
+                (&GenericFdDelta, delta),
+                (&GenericFdVega, vega),
+                (&GenericFdVanna, vanna),
+                (&GenericFdGamma, gamma),
+                (&GenericFdVolga, volga),
+            ];
+            if reverse {
+                checks.reverse();
+            }
+            for (calculator, expected) in checks {
+                let actual = calculator.calculate(&mut ctx).expect("Greek");
+                assert!(
+                    (actual - expected).abs() < 1e-9,
+                    "vol={vol}, got {actual}, expected {expected}"
+                );
+            }
+            assert_eq!(
+                calls.load(std::sync::atomic::Ordering::Relaxed),
+                expected_calls
+            );
+        }
+    }
+}
+
+#[test]
+fn delta_preserves_sub_cent_spot_exposure() {
+    let equity = Equity::new("FRACTION", "EQ", Currency::USD)
+        .with_quantity(0.00003)
+        .with_spot_id("EQ-SPOT");
+    let mut ctx = context(equity, market(0.25));
+    assert!((ctx.base_value.amount() - 0.003).abs() < 1e-12);
+    let delta = GenericFdDelta.calculate(&mut ctx).expect("delta");
+    assert!((delta - 0.00003).abs() < 1e-8);
+}
+
+#[test]
+fn cached_prices_follow_bump_instrument_and_dispatch_changes() {
+    use finstack_quant_valuations::instruments::pricing_overrides::MetricPricingOverrides;
+    use finstack_quant_valuations::pricer::{ModelKey, PricerRegistry, PricingDispatch};
+    let mut ctx = call_context(0.25);
+    let gamma = GenericFdGamma.calculate(&mut ctx).expect("initial gamma");
+    assert!((gamma - 0.01583189114197836).abs() < 1e-9);
+    ctx.set_metric_pricing_overrides(Some(
+        MetricPricingOverrides::default().with_spot_bump_decimal(0.02),
+    ));
+    let gamma = GenericFdGamma.calculate(&mut ctx).expect("two-dollar step");
+    assert!((gamma - 0.015827042153976123).abs() < 1e-9);
+    let equity = Equity::new("EQ", "EQ", Currency::USD)
+        .with_quantity(3.0)
+        .with_spot_id("EQ-SPOT");
+    ctx.set_instrument(Arc::new(equity));
+    assert!(
+        GenericFdGamma
+            .calculate(&mut ctx)
+            .expect("linear gamma")
+            .abs()
+            < 1e-9
+    );
+    ctx.set_pricer_dispatch(PricingDispatch::registered(
+        ModelKey::Black76,
+        Arc::new(PricerRegistry::new()),
+    ));
+    GenericFdGamma
+        .calculate(&mut ctx)
+        .expect_err("no pricer in the new registry");
+}
+
+#[test]
+fn invalid_spot_is_rejected_before_repricing() {
+    for (spot, calc) in [
+        (0.0, &GenericFdDelta as &dyn MetricCalculator),
+        (-10.0, &GenericFdGamma),
+    ] {
+        let quotes =
+            market(0.25).insert_price("EQ-SPOT", MarketScalar::unitless(spot).expect("scalar"));
+        let mut ctx = MetricContext::new(
+            Arc::new(call()),
+            Arc::new(quotes),
+            date!(2025 - 01 - 01),
+            Money::zero(Currency::USD),
+            MetricContext::default_config(),
+        );
+        let err = calc
+            .calculate(&mut ctx)
+            .expect_err("non-positive spot")
+            .to_string();
+        assert!(
+            err.contains("Invalid spot price") && err.contains("must be finite and positive"),
+            "{err}"
+        );
+    }
+}
+
+#[test]
+fn expired_second_order_greeks_do_not_read_live_inputs() {
+    for as_of in [date!(2026 - 01 - 01), date!(2026 - 01 - 02)] {
+        let mut ctx = MetricContext::new(
+            Arc::new(call()),
+            Arc::new(MarketContext::new()),
+            as_of,
+            Money::zero(Currency::USD),
+            MetricContext::default_config(),
+        );
+        assert_eq!(GenericFdVanna.calculate(&mut ctx).expect("vanna"), 0.0);
+        assert_eq!(GenericFdVolga.calculate(&mut ctx).expect("volga"), 0.0);
+    }
+}
+
+#[test]
+fn expired_first_and_second_order_greeks_are_zero_against_live_market() {
+    let as_of = date!(2026 - 01 - 02);
+    let mut option = call();
+    option.exercise = Some(
+        finstack_quant_valuations::instruments::equity::equity_option::EquityOptionExercise {
+            date: date!(2026 - 01 - 01),
+            spot: 95.0,
+            settlement_date: date!(2026 - 01 - 01),
+            exercised: false,
+        },
+    );
+    let quotes = market(0.25);
+    let base = option.value(&quotes, as_of).expect("expired PV");
+    assert_eq!(base.amount(), 0.0);
+    let mut ctx = MetricContext::new(
+        Arc::new(option),
+        Arc::new(quotes),
+        as_of,
+        base,
+        MetricContext::default_config(),
+    );
+    assert_eq!(GenericFdDelta.calculate(&mut ctx).expect("delta"), 0.0);
+    assert_eq!(GenericFdGamma.calculate(&mut ctx).expect("gamma"), 0.0);
+    assert_eq!(GenericFdVanna.calculate(&mut ctx).expect("vanna"), 0.0);
+    assert_eq!(GenericFdVolga.calculate(&mut ctx).expect("volga"), 0.0);
+}
+
+#[test]
+fn vanna_bumps_only_primary_spot_vol_surface_on_quanto_option() {
+    use finstack_quant_core::types::{Attributes, CurveId, InstrumentId, PriceId};
+    use finstack_quant_valuations::instruments::fx::quanto_option::QuantoOption;
+
+    let as_of = date!(2025 - 01 - 01);
+    let option = QuantoOption::builder()
+        .id(InstrumentId::new("QUANTO-VANNA-PRIMARY-SURFACE"))
+        .underlying_ticker("NKY".to_string())
+        .strike(35_000.0)
+        .option_type(OptionType::Call)
+        .expiry(date!(2026 - 01 - 01))
+        .notional(Money::from((1_000_000_i64, Currency::USD)))
+        .quantity_opt(Some(4_000.0))
+        .payoff_fx_rate_opt(Some(1.0 / 140.0))
+        .base_currency(Currency::JPY)
+        .quote_currency(Currency::USD)
+        .correlation(-0.5)
+        .day_count(DayCount::Act365F)
+        .domestic_discount_curve_id(CurveId::new("USD-OIS"))
+        .foreign_discount_curve_id(CurveId::new("JPY-OIS"))
+        .spot_id("NKY-SPOT".into())
+        .vol_surface_id(CurveId::new("NKY-VOL"))
+        .div_yield_id_opt(Some(PriceId::new("NKY-DIV")))
+        .fx_spot_id_opt(Some(PriceId::new("JPYUSD-SPOT")))
+        .fx_vol_surface_id_opt(Some(CurveId::new("JPYUSD-VOL")))
+        .attributes(Attributes::new())
+        .build()
+        .expect("quanto option");
+
+    let eq_vol = VolSurface::builder("NKY-VOL")
+        .expiry_clock(act365f_clock(as_of))
+        .secondary_axis(VolSurfaceAxis::Strike)
+        .quote_type(VolQuoteType::BlackLognormal)
+        .interpolation_mode(VolInterpolationMode::Vol)
+        .expiries(&[1.0, 2.0])
+        .secondary_values(&[34_000.0, 36_000.0])
+        .row(&[0.20, 0.20])
+        .row(&[0.20, 0.20])
+        .build()
+        .expect("equity vol surface");
+    let fx_vol = VolSurface::builder("JPYUSD-VOL")
+        .expiry_clock(act365f_clock(as_of))
+        .secondary_axis(VolSurfaceAxis::Strike)
+        .quote_type(VolQuoteType::BlackLognormal)
+        .interpolation_mode(VolInterpolationMode::Vol)
+        .expiries(&[1.0, 2.0])
+        .secondary_values(&[0.006, 0.008])
+        .row(&[0.10, 0.10])
+        .row(&[0.10, 0.10])
+        .build()
+        .expect("fx vol surface");
+
+    let quotes = MarketContext::new()
+        .insert(DiscountCurve::flat("USD-OIS", as_of, 0.03, DayCount::Act365F).expect("usd"))
+        .expect("usd")
+        .insert(DiscountCurve::flat("JPY-OIS", as_of, 0.005, DayCount::Act365F).expect("jpy"))
+        .expect("jpy")
+        .insert_surface(eq_vol)
+        .insert_surface(fx_vol)
+        .insert_price(
+            "NKY-SPOT",
+            MarketScalar::price(Money::from((35_000_i64, Currency::JPY))),
+        )
+        .insert_price(
+            "JPYUSD-SPOT",
+            MarketScalar::unitless(0.0068).expect("valid fx spot"),
+        )
+        .insert_price(
+            "NKY-DIV",
+            MarketScalar::unitless(0.015).expect("valid div yield"),
+        );
+
+    let mut ctx = context(option, quotes);
+    // Independent analytical closed-form quanto Black-Scholes corner values
+    // (Python math.erfc, 1% spot bump and 1 vol-point equity vol bump; FX vol
+    // surface held fixed because it is paired with secondary JPYUSD-SPOT).
+    assert!((ctx.base_value.amount() - 77_301.493_592_779_08).abs() < 1e-8);
+    let vanna = GenericFdVanna.calculate(&mut ctx).expect("quanto vanna");
+    assert!(
+        (vanna - 0.090_157_304_466_826_78).abs() < 1e-9,
+        "quanto vanna {vanna} should bump only primary equity vol surface"
+    );
+}
+
+#[test]
+fn parallel_volatility_risk_covers_both_spread_option_surfaces() {
+    use finstack_quant_core::market_data::term_structures::{PriceCurve, PriceCurveKind};
+    use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
+    use finstack_quant_valuations::instruments::commodity::commodity_spread_option::CommoditySpreadOption;
+
+    let mut spread = CommoditySpreadOption::example().expect("spread");
+    spread.expiry = date!(2026 - 01 - 01);
+    let mut quotes = MarketContext::new()
+        .insert(
+            DiscountCurve::flat("USD-OIS", date!(2025 - 01 - 01), 0.0, DayCount::Act365F)
+                .expect("discount"),
+        )
+        .expect("market");
+    for (curve, price, vol_id, vol) in [
+        ("RBOB-FORWARD", 100.0, "RBOB-VOL", 0.20),
+        ("WTI-FORWARD", 95.0, "WTI-VOL", 0.30),
+    ] {
+        let forward = PriceCurve::builder(curve)
+            .base_date(date!(2025 - 01 - 01))
+            .kind(PriceCurveKind::Price)
+            .day_count(DayCount::Act365F)
+            .interp(InterpStyle::Linear)
+            .extrapolation(ExtrapolationPolicy::Flat)
+            .knots([(0.0, price), (1.0, price)])
+            .build()
+            .expect("forward");
+        quotes = quotes
+            .insert(forward)
+            .expect("forward curve")
+            .insert_surface(surface(vol_id, vol));
+    }
+    let mut ctx = context(spread, quotes);
+    // Independent one-year Kirk ATM call using Python math.erf, correlation
+    // 0.85 and weight 0.95. Parallel one-point moves on both smile grids.
+    assert!((ctx.base_value.amount() - 62157.92286032304).abs() < 1e-8);
+    let vega = GenericFdVega.calculate(&mut ctx).expect("vega");
+    let volga = GenericFdVolga.calculate(&mut ctx).expect("volga");
+    assert!((vega - 1708.2249737559978).abs() < 1e-9, "{vega}");
+    assert!((volga - 25.986509512498742).abs() < 1e-9, "{volga}");
+}
+
 #[test]
 fn generic_greeks_follow_the_active_override_without_a_surface() {
-    use finstack_quant_core::market_data::scalars::MarketScalar;
-    use finstack_quant_core::market_data::{
-        surfaces::{VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis},
-        term_structures::DiscountCurve,
-    };
-    use finstack_quant_valuations::instruments::equity::equity_option::EquityOption;
-    use finstack_quant_valuations::metrics::{MetricCalculator, MetricContext};
     let as_of = date!(2025 - 01 - 01);
     let mut option = EquityOption::example().expect("option");
     option.expiry = date!(2026 - 01 - 01);
@@ -68,16 +484,20 @@ fn generic_greeks_follow_the_active_override_without_a_surface() {
     overridden.instrument_pricing_overrides = overridden
         .instrument_pricing_overrides
         .with_implied_volatility(0.2);
-    let calculators: Vec<Box<dyn MetricCalculator>> = vec![
-        Box::new(GenericFdVega),
-        Box::new(GenericFdVolga),
-        Box::new(GenericFdVanna),
+    // One hundred European calls with strike 120 and spot 100. Independent
+    // ACT/365F Black-Scholes corner prices tabulated offline with Python erfc.
+    let checks: [(&dyn MetricCalculator, f64); 3] = [
+        (&GenericFdVega, 28.677569532415426),
+        (&GenericFdVolga, 1.17945675829354),
+        (&GenericFdVanna, 1.4508410300416053),
     ];
-    for calc in calculators {
-        let expected = evaluate(&option, &quoted, calc.as_ref());
-        assert!(expected.abs() > 1e-6);
-        for market in [&quoted, &bare] {
-            let actual = evaluate(&overridden, market, calc.as_ref());
+    for (calc, expected) in checks {
+        for (inst, market) in [
+            (&option, &quoted),
+            (&overridden, &quoted),
+            (&overridden, &bare),
+        ] {
+            let actual = evaluate(inst, market, calc);
             assert!((actual - expected).abs() < 1e-8, "{actual} vs {expected}");
         }
     }
@@ -96,7 +516,6 @@ mod asian {
     use finstack_quant_models::monte_carlo::payoff::asian::AveragingMethod;
     use finstack_quant_models::types::OptionType;
     use finstack_quant_valuations::instruments::exotics::asian_option::AsianOption;
-    use finstack_quant_valuations::instruments::pricing_overrides::InstrumentPricingOverrides;
     use finstack_quant_valuations::instruments::{Instrument, PricingOptions};
     use finstack_quant_valuations::metrics::MetricId;
     use finstack_quant_valuations::pricer::{ModelKey, STANDARD};
@@ -118,7 +537,6 @@ mod asian {
             .spot_id("SPX".into())
             .vol_surface_id("SPX-VOL".into())
             .div_yield_id_opt(None)
-            .instrument_pricing_overrides(InstrumentPricingOverrides::default().with_mc_paths(200))
             .attributes(Default::default())
             .build()
             .expect("valid Asian option")
@@ -133,7 +551,7 @@ mod asian {
                 DiscountCurve::builder("USD-OIS")
                     .base_date(as_of)
                     .day_count(DayCount::Act365F)
-                    .knots([(0.0, 1.0), (2.0, (-0.05_f64 * 2.0).exp())])
+                    .knots([(0.0, 1.0), (2.0, 0.9048374180359595)])
                     .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
                     .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
                     .build()
@@ -176,26 +594,38 @@ mod asian {
             .expect("Asian MC price and all five finite-difference Greeks");
 
         assert_eq!(result.value.currency(), Currency::USD);
-        assert!(result.value.amount().is_finite() && result.value.amount() > 0.0);
+        // Offline quadrature over the first fixing (181/365), using
+        // conditional lognormal calls at expiry. USD per spot unit and
+        // per volatility point, with 1 USD and 1 point steps. Tolerances
+        // round up five standard errors at the default 100,000 paths,
+        // estimated separately from 200,000 plain GBM samples.
+        assert!((result.value.amount() - 957.7435393952).abs() < 23.0);
         assert_eq!(
             result.provenance.as_ref().expect("model provenance").model,
             ModelKey::MonteCarloGBM,
         );
-        for metric in metrics {
+        for (metric, expected, tolerance) in [
+            (MetricId::Delta, 60.4281983723, 0.90),
+            (MetricId::Gamma, 1.9167855919, 0.18),
+            (MetricId::Vega, 29.8428742127, 0.94),
+            (MetricId::Vanna, -0.1436734921, 0.036),
+            (MetricId::Volga, 0.0304109529, 0.024),
+        ] {
             let value = result.measures.get(&metric).expect("requested Greek");
-            assert!(value.is_finite(), "{metric} must be finite, got {value}");
+            assert!(
+                (value - expected).abs() < tolerance,
+                "{metric}: {value} vs {expected}"
+            );
         }
     }
 
     #[test]
     fn asian_mc_registry_expired_vanna_volga_need_only_realized_fixings() {
         let mut option = option();
-        option.past_fixings = option
-            .fixing_dates
-            .iter()
-            .copied()
-            .zip([100.0, 120.0])
-            .collect();
+        option.past_fixings = vec![
+            (date!(2025 - 07 - 01), 100.0),
+            (date!(2026 - 01 - 01), 120.0),
+        ];
         let market = MarketContext::new();
         let metrics = [MetricId::Vanna, MetricId::Volga];
         let registry = STANDARD.pricers();

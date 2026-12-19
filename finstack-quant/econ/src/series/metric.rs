@@ -4,7 +4,10 @@
 use crate::regression::bootstrap::{default_level, default_replications};
 use finstack_quant_core::{
     Error, Result,
-    math::{random::Pcg64Rng, stats::std_dev},
+    math::{
+        random::Pcg64Rng,
+        stats::{exact, std_dev},
+    },
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -95,6 +98,87 @@ pub(crate) fn critical_value(errors: &mut [f64], level: f64) -> f64 {
         .1
 }
 
+pub(crate) fn check_bootstrap_resolution(
+    std_error: f64,
+    resolution_scale: f64,
+    message: &str,
+) -> Result<f64> {
+    if !std_error.is_finite() || std_error <= 16.0 * f64::EPSILON * resolution_scale {
+        return Err(Error::Validation(message.into()));
+    }
+    Ok(std_error)
+}
+
+pub(crate) fn bootstrap_std_error(
+    errors: &[f64],
+    resolution_scale: f64,
+    message: &str,
+) -> Result<f64> {
+    let std_error = std_dev(errors)?.unwrap_or_default();
+    check_bootstrap_resolution(std_error, resolution_scale, message)
+}
+
+pub(crate) fn paired_bootstrap_error(
+    first: f64,
+    second: Option<f64>,
+    estimate_a: f64,
+    estimate_b: Option<f64>,
+) -> Result<f64> {
+    match (second, estimate_b) {
+        (Some(second), Some(base_b)) => {
+            exact::rational_to_f64(&exact::sum(&[first, -second, -estimate_a, base_b])?)
+        }
+        (None, None) => {
+            let error = first - estimate_a;
+            if !error.is_finite() {
+                return Err(Error::Internal("Bootstrap error is unrepresentable".into()));
+            }
+            Ok(error)
+        }
+        _ => Err(Error::Internal(
+            "Mismatched paired bootstrap sample configuration".into(),
+        )),
+    }
+}
+
+pub(crate) fn exceedance_count_with_ties(
+    observed: f64,
+    scores: &[f64],
+    tie_tolerance: f64,
+) -> usize {
+    scores
+        .iter()
+        .filter(|&&score| observed - score <= tie_tolerance)
+        .count()
+}
+
+pub(crate) fn inclusive_p_value(exceedances: usize, draws: usize) -> f64 {
+    (exceedances + 1) as f64 / (draws + 1) as f64
+}
+
+pub(crate) fn confidence_bounds(
+    estimate: f64,
+    radius: f64,
+    include_lower: bool,
+    include_upper: bool,
+    message: &str,
+) -> Result<(Option<f64>, Option<f64>)> {
+    let finite = |value: f64| {
+        if value.is_finite() {
+            Ok(value)
+        } else {
+            Err(Error::Internal(message.into()))
+        }
+    };
+    let lower = include_lower
+        .then(|| finite(estimate - radius))
+        .transpose()?;
+    let upper = include_upper
+        .then(|| finite(estimate + radius))
+        .transpose()?;
+    Ok((lower, upper))
+}
+
 /// Test a scalar performance metric against a target or compare two matched strategies.
 ///
 /// Each resample concatenates independently selected circular blocks of the
@@ -159,7 +243,10 @@ pub fn metric_test(
     };
     let estimate_a = evaluate(a)?;
     let estimate_b = b.map(&mut evaluate).transpose()?;
-    let estimate = estimate_a - estimate_b.unwrap_or_default();
+    let estimate = match estimate_b {
+        Some(base_b) => exact::rational_to_f64(&exact::sum(&[estimate_a, -base_b])?)?,
+        None => estimate_a,
+    };
     let distance = (estimate - spec.null_value).abs();
     if !distance.is_finite() {
         return Err(Error::Internal(
@@ -182,35 +269,35 @@ pub fn metric_test(
             }
         });
         let first = evaluate(&left)?;
-        let second = if b.is_some() { evaluate(&right)? } else { 0.0 };
-        scale = scale.max(first.abs()).max(second.abs());
-        let error = (first - second) - estimate;
-        if !error.is_finite() {
-            return Err(Error::Internal("Bootstrap error is unrepresentable".into()));
-        }
+        let second = b.is_some().then(|| evaluate(&right)).transpose()?;
+        scale = scale.max(first.abs()).max(second.unwrap_or_default().abs());
+        let error = paired_bootstrap_error(first, second, estimate_a, estimate_b)?;
         errors.push(error);
     }
-    let std_error = std_dev(&errors)?.unwrap_or_default();
-    if std_error <= 16.0 * f64::EPSILON * scale {
-        return Err(Error::Validation(
-            "Metric bootstrap has no resolvable variation".into(),
-        ));
-    }
+    let std_error = bootstrap_std_error(
+        &errors,
+        scale,
+        "Metric bootstrap has no resolvable variation",
+    )?;
     // Treat numerically equal distances as ties. For example, expressing
     // a return in decimals can otherwise exclude one of two symmetric tails.
     let tie_tolerance = 8.0 * f64::EPSILON * estimate.abs().max(distance);
-    let mut extreme = 0;
     for e in &mut errors {
         *e = e.abs();
-        extreme += usize::from(distance - *e <= tie_tolerance);
     }
+    let extreme = exceedance_count_with_ties(distance, &errors, tie_tolerance);
     // Invert the same finite-draw test. Selection needs no full sort.
     let radius = critical_value(&mut errors, spec.level);
-    let lower = estimate - radius;
-    let upper = estimate + radius;
-    if !lower.is_finite() || !upper.is_finite() {
+    let (lower, upper) = confidence_bounds(
+        estimate,
+        radius,
+        true,
+        true,
+        "Metric interval is unrepresentable",
+    )?;
+    let (Some(lower), Some(upper)) = (lower, upper) else {
         return Err(Error::Internal("Metric interval is unrepresentable".into()));
-    }
+    };
     Ok(MetricTest {
         n_obs: n,
         estimate_a,
@@ -218,7 +305,7 @@ pub fn metric_test(
         estimate,
         null_value: spec.null_value,
         std_error,
-        p_value: (extreme + 1) as f64 / (draws + 1) as f64,
+        p_value: inclusive_p_value(extreme, draws),
         lower,
         upper,
         level: spec.level,

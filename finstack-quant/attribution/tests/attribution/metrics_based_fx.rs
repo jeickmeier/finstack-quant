@@ -33,9 +33,21 @@ fn discount(id: &str, base: Date, rate: f64) -> DiscountCurve {
         .day_count(DayCount::Act365F)
         .knots([
             (0.0, 1.0),
-            (1.0, (-rate).exp()),
-            (5.0, (-rate * 5.0).exp()),
-            (10.0, (-rate * 10.0).exp()),
+            (
+                1.0,
+                finstack_quant_core::cashflow::flat_discount_factor(rate, 1.0)
+                    .expect("valid continuous zero quote"),
+            ),
+            (
+                5.0,
+                finstack_quant_core::cashflow::flat_discount_factor(rate, 5.0)
+                    .expect("valid continuous zero quote"),
+            ),
+            (
+                10.0,
+                finstack_quant_core::cashflow::flat_discount_factor(rate, 10.0)
+                    .expect("valid continuous zero quote"),
+            ),
         ])
         .interp(InterpStyle::LogLinear)
         .extrapolation(ExtrapolationPolicy::Extend)
@@ -48,8 +60,16 @@ fn forward(id: &str, base: Date, rate: f64) -> ForwardCurve {
         .base_date(base)
         .knots(vec![
             (0.0, 1.0),
-            (1.0, (-rate).exp()),
-            (10.0, (-rate * 10.0).exp()),
+            (
+                1.0,
+                finstack_quant_core::cashflow::flat_discount_factor(rate, 1.0)
+                    .expect("valid continuous zero quote"),
+            ),
+            (
+                10.0,
+                finstack_quant_core::cashflow::flat_discount_factor(rate, 10.0)
+                    .expect("valid continuous zero quote"),
+            ),
         ])
         .interp(InterpStyle::LogLinear)
         .day_count(DayCount::Act360)
@@ -88,17 +108,6 @@ fn fx_option_market(base: Date, eurusd: f64) -> MarketContext {
         .insert_fx(fx(eurusd))
 }
 
-fn hand_fx_pnl(
-    instrument: &dyn Instrument,
-    closing: &MarketContext,
-    opening_fx: f64,
-    as_of_t1: Date,
-) -> f64 {
-    let held = closing.clone().insert_fx(fx(opening_fx));
-    instrument.value(closing, as_of_t1).unwrap().amount()
-        - instrument.value(&held, as_of_t1).unwrap().amount()
-}
-
 /// An FX option registers `Delta` (dPV/dS on the EUR/USD rate) but declares
 /// no market scalar and no `fx_exposure()`. Before the fix metrics-based found
 /// no spot move, flagged the result invalid and left the FX move in residual.
@@ -127,9 +136,9 @@ fn metrics_based_fx_option_attributes_fx_spot_move() {
     let instrument: Arc<dyn Instrument> = Arc::new(option);
     let opening = fx_option_market(as_of_t0, 1.20);
     let closing = fx_option_market(as_of_t1, 1.21);
-    let hand = hand_fx_pnl(instrument.as_ref(), &closing, 1.20, as_of_t1);
-    assert!(hand > 1_000.0, "fixture must move FX P&L: {hand}");
-
+    // Garman-Kohlhagen cash calls at EUR/USD 1.20 and 1.21. ACT/365F,
+    // 180 days to expiry, 10% volatility, 3% and 1% continuous rates.
+    let hand: f64 = 5_898.22345083;
     let config = FinstackConfig::default();
     let request =
         AttributionRequest::new(&instrument, &opening, &closing, as_of_t0, as_of_t1, &config);
@@ -167,9 +176,10 @@ fn metrics_based_xccy_swap_attributes_fx01_move() {
     let instrument: Arc<dyn Instrument> = Arc::new(swap);
     let opening = market(as_of_t0, 1.08);
     let closing = market(as_of_t1, 1.10);
-    let hand = hand_fx_pnl(instrument.as_ref(), &closing, 1.08, as_of_t1);
-    assert!(hand.abs() > 1_000.0, "fixture must move FX P&L: {hand}");
-
+    // EUR 9.2m paid quarterly at 3% ACT/360 plus 10bp, including
+    // opening and final exchanges, 3% ACT/365 discounting. Independent
+    // discounted EUR ledger for a two cent change in EUR/USD.
+    let hand: f64 = -1_220.904314;
     let config = FinstackConfig::default();
     let request =
         AttributionRequest::new(&instrument, &opening, &closing, as_of_t0, as_of_t1, &config);

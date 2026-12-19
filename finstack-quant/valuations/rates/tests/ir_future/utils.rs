@@ -17,19 +17,16 @@ pub fn build_flat_forward_curve(rate: f64, base_date: Date, curve_id: &str) -> F
 
 /// Build a flat discount curve with constant rate
 pub fn build_flat_discount_curve(rate: f64, base_date: Date, curve_id: &str) -> DiscountCurve {
-    DiscountCurve::builder(curve_id)
-        .base_date(base_date)
-        .day_count(DayCount::Act360)
-        .knots([
-            (0.0, 1.0),
-            (1.0, (-rate).exp()),
-            (5.0, (-rate * 5.0).exp()),
-            (10.0, (-rate * 10.0).exp()),
-        ])
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .unwrap()
+    DiscountCurve::from_zero_rates(
+        curve_id,
+        base_date,
+        &[(1.0, rate), (5.0, rate), (10.0, rate)],
+        finstack_quant_core::math::Compounding::Continuous,
+        DayCount::Act360,
+        finstack_quant_core::math::interp::InterpStyle::MonotoneConvex,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+    )
+    .unwrap()
 }
 
 /// Build a standard market context for testing
@@ -44,16 +41,16 @@ pub fn build_standard_market(as_of: Date, rate: f64) -> MarketContext {
         .expect("insert market curve")
 }
 
-/// Listed terms for a term-rate SOFR-style future: `notional / 1,000,000`
-/// contracts at $2,500 per price point, settling on the last trading date.
+/// Explicit contracts at USD 2,500 per price point, settling on the
+/// last trading date. One contract represents USD 1m of face value.
 pub fn listed_terms(
-    notional: f64,
+    contracts: f64,
     last_trading_date: Date,
     entry_price: f64,
     position: Position,
 ) -> ListedFutureTerms {
     ListedFutureTerms::new(
-        notional / 1_000_000.0,
+        contracts,
         2_500.0,
         Currency::USD,
         entry_price,
@@ -68,7 +65,7 @@ pub fn listed_terms(
 pub fn create_standard_future(start: Date, end: Date) -> InterestRateFuture {
     InterestRateFuture {
         id: "IRF_TEST".into(),
-        terms: listed_terms(1_000_000.0, start, 97.50, Position::Long),
+        terms: listed_terms(1.0, start, 97.50, Position::Long),
         fixing_date: Some(start),
         period_start: Some(start),
         period_end: Some(end),
@@ -93,7 +90,7 @@ pub fn create_standard_future(start: Date, end: Date) -> InterestRateFuture {
 /// Create a custom future with specified parameters
 pub fn create_custom_future(
     id: &str,
-    notional: f64,
+    contracts: f64,
     expiry: Date,
     period_start: Date,
     period_end: Date,
@@ -102,7 +99,7 @@ pub fn create_custom_future(
 ) -> InterestRateFuture {
     InterestRateFuture {
         id: id.into(),
-        terms: listed_terms(notional, expiry, entry_price, position),
+        terms: listed_terms(contracts, expiry, entry_price, position),
         fixing_date: Some(expiry),
         period_start: Some(period_start),
         period_end: Some(period_end),

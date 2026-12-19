@@ -42,13 +42,13 @@ impl<T: Instrument> AsInstrument for T {
 ///
 /// ```rust
 /// use finstack_quant_cashflows::builder::CashFlowSchedule;
-/// use finstack_quant_core::cashflow::CFKind;
-/// use finstack_quant_cashflows::{schedule_from_dated_flows, CashflowScheduleSource, ScheduleBuildOpts};
+/// use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
+/// use finstack_quant_cashflows::{schedule_from_classified_flows, CashflowScheduleSource, ScheduleBuildOpts};
 /// use finstack_quant_core::dates::{Date, DayCount};
 /// use finstack_quant_core::market_data::context::MarketContext;
 /// use finstack_quant_core::market_data::term_structures::DiscountCurve;
 /// use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
-/// use finstack_quant_core::market_data::traits::Discounting;
+/// use finstack_quant_valuations_core::instruments::pricing::discounting::schedule_pv;
 /// use finstack_quant_core::money::Money;
 /// use finstack_quant_core::types::{Attributes, CurveId};
 /// use finstack_quant_core::{currency::Currency, Result};
@@ -61,6 +61,7 @@ impl<T: Instrument> AsInstrument for T {
 /// struct ZeroNote {
 ///     id: String,
 ///     notional: Money,
+///     principal_change: Money,
 ///     maturity: Date,
 ///     curve: CurveId,
 ///     attributes: Attributes,
@@ -68,9 +69,11 @@ impl<T: Instrument> AsInstrument for T {
 ///
 /// impl CashflowScheduleSource for ZeroNote {
 ///     fn raw_cashflow_schedule(&self, _: &MarketContext, _: Date) -> Result<CashFlowSchedule> {
-///         schedule_from_dated_flows(
-///             vec![(self.maturity, self.notional)],
-///             CFKind::Notional,
+///         let redemption = CashFlowParams::new(
+///             self.maturity, None, self.notional, CFKind::Notional, 0.0, None,
+///         ).with_principal(self.principal_change, self.maturity).build()?;
+///         schedule_from_classified_flows(
+///             vec![redemption],
 ///             DayCount::Act365F,
 ///             ScheduleBuildOpts { notional_hint: Some(self.notional), ..Default::default() },
 ///         )
@@ -93,15 +96,14 @@ impl<T: Instrument> AsInstrument for T {
 ///         Ok(deps)
 ///     }
 ///     fn base_value(&self, market: &MarketContext, as_of: Date) -> Result<Money> {
-///         let curve = market.get_discount(&self.curve)?;
-///         let df = curve.df_between_dates(as_of, self.maturity)?;
-///         self.notional.checked_mul_f64(df)
+///         schedule_pv(self, market, as_of, &self.curve, self.includes_valuation_date_cashflows())
 ///     }
 /// }
 ///
 /// let note = ZeroNote {
 ///     id: "NOTE-1".into(),
 ///     notional: Money::from((1_000_000_i64, Currency::USD)),
+///     principal_change: Money::from((-1_000_000_i64, Currency::USD)),
 ///     maturity: date!(2027-01-01),
 ///     curve: "USD-OIS".into(),
 ///     attributes: Attributes::default(),

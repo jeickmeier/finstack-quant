@@ -10,6 +10,5 @@ linker = "rust-lld"
 # `linking with rust-lld failed: signal: 7 (SIGBUS)`. See
 # https://github.com/llvm/llvm-project/issues/195482.
 rustflags = [
-    "--cfg", "getrandom_backend=\"wasm_js\"",
     "-C", "debuginfo=0",
 ]

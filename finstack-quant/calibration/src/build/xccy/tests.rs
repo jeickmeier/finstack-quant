@@ -38,7 +38,7 @@ fn test_build_xccy_basis_swap() {
     assert_eq!(swap.leg2.notional.currency(), Currency::USD);
     assert_eq!(swap.reporting_currency, Currency::USD);
     assert!((swap.leg2.notional.amount() - 10_000_000.0).abs() < 1e-8);
-    assert!((swap.leg1.notional.amount() - (10_000_000.0 / 1.10)).abs() < 1e-8);
+    assert!((swap.leg1.notional.amount() - 9_090_909.090_909_09).abs() < 1e-8);
     assert_eq!(swap.leg1.leg.payment_lag_days, 2);
     assert_eq!(swap.leg2.leg.payment_lag_days, 2);
     assert_eq!(swap.leg1.leg.reset_lag_days, 0);

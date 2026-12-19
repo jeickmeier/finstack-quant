@@ -1,7 +1,7 @@
 # Econ in Jupyter
 
 Start with a research question below, or search for a Python function by name.
-The 18 notebooks cover all 107 operations in `finstack_quant.econ` and the three
+The 18 notebooks cover all 106 operations in `finstack_quant.econ` and the three
 `econ.schema` helpers. Each notebook runs independently. Function names in the
 tables omit the `econ.` prefix.
 
@@ -46,7 +46,7 @@ and assumptions. Check the units in each notebook before combining results.
 | [Forecast vintages](../vintage_forecast.ipynb) | Compare the same holdout under different time-series models. | `arima`, `select_lags`, `var`, `kalman`, `evaluate_forecasts` |
 | [Policy studies](../policy_studies.ipynb) | Check identification, correlated residuals, event-time support and assignment at a cutoff. | `fixed_effects`, `anderson_rubin`, `iv`, `gmm`, `panel_dependence`, `did`, `rd`, `coefficient_table`, `predict`, `schema.get`, `schema.validate` |
 | [Sector scenarios](sector_scenarios.ipynb) | Reconcile supply and demand, propagate a shock and compare operating decisions under alternative restart costs. | `balance`, `leontief`, `equilibrium`, `bellman` |
-| [Econometric diagnostics](../econometric_diagnostics.ipynb) | Follow a monthly investment review from growth shocks through sector demand and portfolio volatility. | `select_lags`, `var`, `kalman`, `evaluate_forecasts`, `explain_forecast`, `decompose`, `pca`, `garch`, `volatility_forecast`, `markov_switching`, `linear`, `did` |
+| [Econometric diagnostics](../econometric_diagnostics.ipynb) | Follow a monthly investment review from growth shocks through sector demand and portfolio volatility. | `select_lags`, `var`, `kalman`, `evaluate_forecasts`, `explain_forecast`, `decompose`, `pca`, `garch`, `volatility_forecast`, `regime`, `linear`, `did` |
 
 ## Run and verify
 

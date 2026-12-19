@@ -86,9 +86,6 @@ fn test_v2_simple_usd_calibration() {
         quote_sets: quote_sets.into_iter().collect(),
         settings: CalibrationConfig {
             use_parallel: true,
-            solver: finstack_quant_calibration::SolverConfig::default()
-                .with_tolerance(1e-12)
-                .with_max_iterations(250),
             ..Default::default()
         },
         steps: vec![
@@ -186,8 +183,15 @@ fn test_v2_simple_usd_calibration() {
     let discount = context
         .get_discount("USD-OIS")
         .expect("Discount curve missing");
-    let df_1y = discount.df(1.0).expect("valid");
-    assert!(df_1y < 1.0 && df_1y > 0.9, "Reasonable DF");
+    // Spot Jan 6, par OIS with one ACT/360 annual coupon at 5.25%.
+    use finstack_quant_core::market_data::traits::Discounting;
+    let df_1y = discount
+        .df_between_dates(
+            time::macros::date!(2025 - 01 - 06),
+            time::macros::date!(2026 - 01 - 06),
+        )
+        .expect("1y OIS");
+    assert!((df_1y - 0.9494609830877262).abs() < 1e-8);
 
     // Check Forward Curve
     let forward = context
@@ -199,7 +203,7 @@ fn test_v2_simple_usd_calibration() {
     assert_eq!(forward.knots(), repeated_forward.knots());
     assert_eq!(forward.factors(), repeated_forward.factors());
     let first_fra_rate = forward
-        .rate_between_dates(april, july, (july - april).whole_days() as f64 / 360.0)
+        .rate_between_dates(april, july, 0.25277777777777777)
         .expect("first FRA projection");
     assert!(
         (first_fra_rate - 0.0530).abs() < cal_utils::FWD_RATE_ABS_TOL,

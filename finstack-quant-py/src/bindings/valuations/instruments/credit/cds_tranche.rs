@@ -34,8 +34,7 @@ use finstack_quant_valuations::instruments::credit_derivatives::cds_tranche::Cds
 #[pyclass(
     module = "finstack_quant.valuations.instruments",
     name = "CdsTrancheParams",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyCdsTrancheParams {

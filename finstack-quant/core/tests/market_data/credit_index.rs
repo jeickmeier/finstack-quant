@@ -423,17 +423,17 @@ fn issuer_keys_and_weight_mass_are_validated_before_pricing() {
     );
     assert!(
         single()
-            .issuer_weights([("A".into(), 1.0 - 2.0 * f64::EPSILON)])
+            .issuer_weights([("A".into(), 0.9999999999999996)])
             .build()
             .is_err()
     );
 
     let equal = base(49)
         .issuer_curves((0..49).map(|i| (i.to_string(), Arc::clone(&hazard))))
-        .issuer_weights((0..49).map(|i| (i.to_string(), 1.0 / 49.0)))
+        .issuer_weights((0..49).map(|i| (i.to_string(), 0.02040816326530612)))
         .build()
         .expect("compensated sum admits 49 equal weights");
-    assert_eq!(equal.get_issuer_weight("10").unwrap(), 1.0 / 49.0);
+    assert_eq!(equal.get_issuer_weight("10").unwrap(), 0.02040816326530612);
 }
 
 #[test]

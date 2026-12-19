@@ -6,8 +6,6 @@ use crate::exotics::bs_gbm::BlackScholesInputsDf;
 use finstack_quant_core::dates::{Date, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::traits::Discounting;
-#[cfg(test)]
-use finstack_quant_core::math::stats::OnlineCovariance;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::{Error, Result};
 use finstack_quant_models::closed_form::{AsianPriceParams, AsianProjection, asian_option_price};
@@ -58,16 +56,6 @@ pub(in crate::exotics::asian_option) fn map_fixings_to_steps(
         time_grid,
         fixing_steps,
     })
-}
-
-/// Welford moments of the paired per-path payoffs `(xs[i], ys[i])`.
-#[cfg(test)]
-pub(super) fn paired_moments(xs: &[f64], ys: &[f64]) -> OnlineCovariance {
-    let mut moments = OnlineCovariance::new();
-    for (&x, &y) in xs.iter().zip(ys) {
-        moments.update(x, y).expect("finite paired payoff");
-    }
-    moments
 }
 
 /// Settle only a fully observed contract. Calendar dates determine whether

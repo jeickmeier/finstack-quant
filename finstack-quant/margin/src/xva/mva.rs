@@ -718,9 +718,15 @@ mod tests {
         };
         let projected =
             im_profile_from_simm(&calculator, &sensitivities, &spec).expect("dated profile");
-        assert!(base > 0.0);
-        assert_eq!(projected.im_values[0], base);
-        assert!((projected.im_values[1] - base * (1.0 - 182.0 / 365.0)).abs() < 1e-9);
+        // ISDA v2.6 D, regular 5Y 60 bp. Linear decay with 183 ACT/365F days remaining.
+        assert_eq!(base, 3_000_000.0);
+        assert_eq!(projected.im_values[0], 3_000_000.0);
+        assert!(
+            (projected.im_values[1] - 1504109.589041096).abs() < 1e-9,
+            "expected 1504109.589041096 but got {}",
+            projected.im_values[1]
+        );
+
         assert_eq!(projected.im_values[2], 0.0);
         let bad = ImProjectionSpec {
             dates: vec![AS_OF, HALFWAY, date!(2027 - 01 - 01)],
@@ -736,23 +742,29 @@ mod tests {
         // All three observations follow the same linear spread. The interior
         // funding knot is absent from the IM observations and must split the result.
         let spread = MarginFundingSpread::Dated {
-            knots: vec![(AS_OF, 0.0), (HALFWAY, 100.0 * 182.0 / 365.0), (END, 100.0)],
+            knots: vec![(AS_OF, 0.0), (HALFWAY, 49.863013698630134), (END, 100.0)],
         };
         let im = profile(vec![AS_OF, END], vec![100.0, 0.0]);
         let result = compute_mva(&im, &spread, &discount, None).expect("qualified cost");
-        assert!((result.mva - 1.0 / 6.0).abs() < 1e-14);
+        assert!(
+            (result.mva - 0.16666666666666666).abs() < 1e-14,
+            "expected 0.16666666666666666 but got {}",
+            result.mva
+        );
+
         assert!((result.average_im - 50.0).abs() < 1e-12);
         assert_eq!(result.intervals.len(), 2);
         assert_eq!(result.intervals[0].end.date, HALFWAY);
+        // Antiderivative t²/2 − t³/3 split at day 182.
         assert!(
-            (result
-                .intervals
-                .iter()
-                .map(|row| row.contribution)
-                .sum::<f64>()
-                - result.mva)
-                .abs()
-                < 1e-15
+            (result.intervals[0].contribution - 0.08299086843676926).abs() < 1e-15,
+            "expected 0.08299086843676926 but got {}",
+            result.intervals[0].contribution
+        );
+        assert!(
+            (result.intervals[1].contribution - 0.0836757982298974).abs() < 1e-15,
+            "expected 0.0836757982298974 but got {}",
+            result.intervals[1].contribution
         );
     }
 
@@ -772,8 +784,19 @@ mod tests {
         );
         let coarse = compute_mva(&coarse, &spread, &discount, Some(&own)).expect("one year");
         let dense = compute_mva(&dense, &spread, &discount, Some(&own)).expect("daily");
-        let rate: f64 = 0.04 + 0.07 * 365.0 / 360.0;
-        let reference = 50.0 * (-(-rate).exp_m1()) / rate;
+        // ACT/365F 4% discount and ACT/360 7% own hazard. Simpson integration
+        // of the linear factors on each grid, plus the continuous limit.
+        assert!(
+            (coarse.mva - 47.351703524572656).abs() < 1e-11,
+            "expected 47.351703524572656 but got {}",
+            coarse.mva
+        );
+        assert!(
+            (dense.mva - 47.325533204936185).abs() < 1e-11,
+            "expected 47.325533204936185 but got {}",
+            dense.mva
+        );
+        let reference = 47.32553300846226;
         assert!((dense.mva - reference).abs() < 1e-5);
         assert!((dense.mva - reference).abs() < (coarse.mva - reference).abs());
         assert!((dense.average_im - 10_000.0).abs() < 1e-11);
@@ -828,7 +851,7 @@ mod tests {
         let sq = ImDecayProfile::SqrtTime {
             maturity_years: 2.0,
         };
-        assert!((sq.factor(1.0) - 0.5f64.sqrt()).abs() < 1e-15);
+        assert!((sq.factor(1.0) - std::f64::consts::FRAC_1_SQRT_2).abs() < 1e-15);
         assert!(sq.factor(2.0).abs() < 1e-15);
     }
 

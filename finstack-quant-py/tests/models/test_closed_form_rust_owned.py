@@ -64,7 +64,7 @@ def test_asian_requires_a_complete_checked_schedule() -> None:
     }
     assert asian_option_price(params) == pytest.approx(18.0)
     wire = json.dumps(params)
-    assert asian_option_price(wire) == asian_option_price(params)
+    assert asian_option_price(wire) == pytest.approx(18.0)
     for malformed in (
         wire.replace('"strike":', '"strike": 50, "strike":'),
         wire.replace('"forward":', '"forward": 50, "forward":'),
@@ -109,7 +109,9 @@ def test_asian_requires_a_complete_checked_schedule() -> None:
 
 def test_inversion_includes_the_repriced_upper_endpoint() -> None:
     model = {"kind": "black76", "forward": 100.0, "strike": 108.0, "expiry": 1.0, "is_call": True}
-    price = black76_price(100.0, 108.0, 0.2, 1.0, True)
+    # Undiscounted QuantLib BlackCalculator call premium at the upper bound.
+    price = 4.887684583857811
+    assert black76_price(100.0, 108.0, 0.2, 1.0, True) == pytest.approx(price, abs=1e-12)
     assert implied_vol(model, price, {**IV_CONTROLS, "max_vol": 0.2}) == pytest.approx(0.2, abs=1e-12)
 
 
@@ -129,7 +131,7 @@ def test_inverse_preserves_small_premiums_and_checks_the_exclusive_bound() -> No
     assert implied_vol(model, price, IV_CONTROLS) == pytest.approx(1.0, abs=1e-8)
     for level in (0.0, 1e16):
         atm = {**model, "forward": level, "strike": level}
-        assert implied_vol(atm, 1.0, IV_CONTROLS) == pytest.approx(math.sqrt(2 * math.pi), abs=1e-9)
+        assert implied_vol(atm, 1.0, IV_CONTROLS) == pytest.approx(2.5066282746310002, abs=1e-9)
     with pytest.raises(ValueError, match="upper bound"):
         implied_vol({**model, "kind": "black76", "forward": 1.0, "strike": 1e-20}, 1.0, IV_CONTROLS)
 
@@ -148,7 +150,7 @@ def test_forward_kernels_reject_out_of_domain_inputs() -> None:
 def test_forward_greeks_is_typed_with_pandas_exits() -> None:
     g = black76_greeks(100.0, 100.0, 0.2, 1.0, False)
     assert isinstance(g, ForwardGreeks)
-    assert -0.5 < g.delta < -0.4
+    assert g.delta == pytest.approx(-0.460172162722971, abs=1e-12)
     assert g.to_series().index == ["delta", "gamma", "vega"]
     assert list(g.to_pandas().columns) == ["delta", "gamma", "vega"]
     assert g.to_arrow().column_names() == ["delta", "gamma", "vega"]
@@ -174,8 +176,9 @@ def test_heston_price_dispatches_put_through_rust() -> None:
     call_contract = OptionContractParams(**market, option_type="call")
     call = heston_price(call_contract, dynamics)
     put = heston_price({**market, "option_type": "put"}, HestonParams.from_json(dynamics.to_json()))
-    parity = call - put - (100.0 * math.exp(-0.02) - 100.0 * math.exp(-0.05))
-    assert abs(parity) < 1e-8
+    # QuantLib 1.43 AnalyticHestonEngine with 192-point integration.
+    assert call == pytest.approx(9.059506894704409, abs=1e-8)
+    assert put == pytest.approx(6.162582014100266, abs=1e-8)
     with pytest.raises(ValueError, match="option_type"):
         heston_price(market, dynamics)
     expired = {**market, "spot": 2.0**54, "strike": 1.0, "time_to_expiry": 0.0, "option_type": "put"}
@@ -194,15 +197,16 @@ def test_heston_prices_zero_opening_variance_and_zero_vol_of_vol() -> None:
         "option_type": "call",
     }
     dynamics = HestonParams(v0=0.0, kappa=2.0, theta=0.04, vol_of_vol=0.0, rho=-0.7)
-    volatility = math.sqrt(0.04 * (1.0 + math.expm1(-2.0) / 2.0))
-    expected = bs_price({**contract, "volatility": volatility})
+    # QuantLib Black price with the integrated deterministic variance.
+    expected = 7.36275944022195
     assert heston_price(contract, dynamics) == pytest.approx(expected, abs=1e-12)
     with pytest.raises(ValueError, match="time_grid"):
         price_heston(contract, dynamics, {"num_paths": 4096})
     grid = {"type": "times", "times": [0.0, 1.0]}
     settings = {"num_paths": 4096, "time_grid": grid, "seed": "7"}
     estimate = price_heston(contract, dynamics, settings).estimate
-    assert abs(estimate.mean.amount - expected) < 5 * estimate.stderr
+    # Five standard errors from the truncated lognormal moments at 4096 paths.
+    assert estimate.mean.amount == pytest.approx(expected, abs=0.8104668695792685)
     observed = price_heston(contract, dynamics, {**settings, "capture": {"mode": "sample", "count": 3, "seed": "6"}})
     assert observed.estimate.to_json() == estimate.to_json()
     states = observed.capture.paths.to_numpy()
@@ -214,7 +218,7 @@ def test_heston_prices_zero_opening_variance_and_zero_vol_of_vol() -> None:
 
 @pytest.mark.parametrize("vol_of_vol", [1e-5, 1e-100])
 def test_one_step_heston_recovers_forward_at_tiny_vol_of_vol(vol_of_vol: float) -> None:
-    market = {"spot": 100.0, "strike": 100.0, "rate": 0.0, "dividend_yield": 0.0, "time_to_expiry": 1.0 / 12.0}
+    market = {"spot": 100.0, "strike": 100.0, "rate": 0.0, "dividend_yield": 0.0, "time_to_expiry": 0.08333333333333333}
     dynamics = HestonParams(v0=0.09, kappa=2.0, theta=0.01, vol_of_vol=vol_of_vol, rho=-0.7)
     grid = {"type": "uniform", "expiry": market["time_to_expiry"], "num_steps": 1}
     call, put = (
@@ -223,13 +227,25 @@ def test_one_step_heston_recovers_forward_at_tiny_vol_of_vol(vol_of_vol: float) 
         ).estimate
         for side in ("call", "put")
     )
-    assert abs(call.mean.amount - put.mean.amount) <= 5 * (call.stderr + put.stderr)
+    # QuantLib Black limit at the one-month integrated variance, zero carry.
+    # Five standard errors from truncated lognormal moments at 8192 paths.
+    assert call.mean.amount == pytest.approx(3.3306335722820513, abs=0.28291956605606383)
+    assert put.mean.amount == pytest.approx(3.3306335722820513, abs=0.25656367623800297)
 
 
 def test_sabr_smile_single_strike_and_arbitrage_verdict_come_from_rust() -> None:
     smile = SabrSmile(SabrParameters(0.2, 0.5, 0.3, -0.2), 100.0, 1.0, "black_lognormal")
     strikes = [80.0, 90.0, 100.0, 110.0, 120.0]
-    assert [smile.implied_vol(k) for k in strikes] == smile.generate_smile(strikes)
+    # QuantLib 1.43 sabrVolatility, lognormal convention.
+    expected = [
+        0.0386082006628543,
+        0.028022824503182803,
+        0.020138083333333334,
+        0.02257531941328063,
+        0.028559206443759436,
+    ]
+    assert [smile.implied_vol(k) for k in strikes] == pytest.approx(expected, abs=1e-12)
+    assert smile.generate_smile(strikes) == pytest.approx(expected, abs=1e-12)
     report = smile.validate_no_arbitrage(strikes, 0.0)
     assert report.status == "passed"
     assert report.violations == []
@@ -257,7 +273,7 @@ BLACK_SCHOLES = {
 
 def test_option_calculation_price_solve_matches_the_kernels() -> None:
     result = option_calculation({"model": BLACK_SCHOLES, "solve": {"kind": "price", "vol": 0.25}})
-    assert result.price == bs_price({
+    market = {
         "spot": 100.0,
         "strike": 105.0,
         "rate": 0.03,
@@ -265,24 +281,27 @@ def test_option_calculation_price_solve_matches_the_kernels() -> None:
         "volatility": 0.25,
         "time_to_expiry": 0.75,
         "option_type": "put",
-    })
+    }
+    # QuantLib 1.43 BlackCalculator, daily theta and percentage-point vega/rhos.
+    assert result.price == pytest.approx(10.51401990593468, abs=1e-12)
+    assert bs_price(market) == pytest.approx(10.51401990593468, abs=1e-12)
     assert result.vol == 0.25
     assert isinstance(result.greeks, BsGreeks)
-    assert result.greeks == bs_greeks({
-        "spot": 100.0,
-        "strike": 105.0,
-        "rate": 0.03,
-        "dividend_yield": 0.01,
-        "volatility": 0.25,
-        "time_to_expiry": 0.75,
-        "option_type": "put",
-    })
+    for g in (result.greeks, bs_greeks(market)):
+        assert g.delta == pytest.approx(-0.5151904646486103, abs=1e-12)
+        assert g.gamma == pytest.approx(0.018267777743512306, abs=1e-12)
+        assert g.vega == pytest.approx(0.34252083269085576, abs=1e-12)
+        assert g.theta == pytest.approx(-0.011953093201020101, abs=1e-12)
+        assert g.rho_r == pytest.approx(-0.46524799778096776, abs=1e-12)
+        assert g.rho_q == pytest.approx(0.3863928484864577, abs=1e-12)
 
 
+# QuantLib BlackCalculator for spot, undiscounted blackFormula and
+# bachelierBlackFormula for forward premiums, prepared outside the tests.
 @pytest.mark.parametrize(
-    ("model", "vol"),
+    ("model", "vol", "premium"),
     [
-        (BLACK_SCHOLES, 0.25),
+        (BLACK_SCHOLES, 0.25, 10.51401990593468),
         (
             {
                 "kind": "shifted_black",
@@ -293,20 +312,32 @@ def test_option_calculation_price_solve_matches_the_kernels() -> None:
                 "is_call": True,
             },
             0.3,
+            0.0022842609505130465,
         ),
-        ({"kind": "black76", "forward": 0.04, "strike": 0.035, "expiry": 2.0, "is_call": True}, 0.3),
-        ({"kind": "bachelier", "forward": -0.002, "strike": 0.001, "expiry": 1.5, "is_call": True}, 0.006),
+        (
+            {"kind": "black76", "forward": 0.04, "strike": 0.035, "expiry": 2.0, "is_call": True},
+            0.3,
+            0.009104148002134983,
+        ),
+        (
+            {"kind": "bachelier", "forward": -0.002, "strike": 0.001, "expiry": 1.5, "is_call": True},
+            0.006,
+            0.00167257897483642,
+        ),
     ],
 )
-def test_option_calculation_implied_vol_inverts_each_model(model: dict[str, object], vol: float) -> None:
+def test_option_calculation_implied_vol_inverts_each_model(
+    model: dict[str, object], vol: float, premium: float
+) -> None:
     priced = option_calculation({"model": model, "solve": {"kind": "price", "vol": vol}})
     solved = option_calculation({
         "model": model,
-        "solve": {"kind": "implied_vol", "price": priced.price, "controls": IV_CONTROLS},
+        "solve": {"kind": "implied_vol", "price": premium, "controls": IV_CONTROLS},
     })
     assert solved.vol == pytest.approx(vol, abs=1e-7)
-    assert solved.price == pytest.approx(priced.price, rel=1e-9)
-    assert solved.vol == implied_vol(model, priced.price, IV_CONTROLS)
+    assert priced.price == pytest.approx(premium, rel=1e-12)
+    assert solved.price == pytest.approx(premium, rel=1e-9)
+    assert implied_vol(model, premium, IV_CONTROLS) == pytest.approx(vol, abs=1e-7)
     if model["kind"] != "black_scholes":
         assert isinstance(solved.greeks, ForwardGreeks)
 

@@ -398,16 +398,10 @@ fn test_npv_buyer_seller_opposite() {
     let npv_buyer = buyer.value(&market, as_of).unwrap();
     let npv_seller = seller.value(&market, as_of).unwrap();
 
-    // Should be opposite signs
-    assert!(npv_buyer.amount() * npv_seller.amount() < 0.0);
-
-    // Should sum to exactly zero — buyer and seller are model-symmetric
-    let sum = npv_buyer.amount() + npv_seller.amount();
-    assert!(
-        sum.abs() < 10.0,
-        "Buyer + Seller NPV sum should be near zero, got {}",
-        sum
-    );
+    // Independent 12-point quadrature over each quarterly ACT/360
+    // coupon, QuantLib 1.43 US Settlement dates and ACT/365F hazard.
+    assert!((npv_buyer.amount() + 45_825.092_253_6).abs() < 1e-6);
+    assert!((npv_seller.amount() - 45_825.092_253_6).abs() < 1e-6);
 }
 
 #[test]
@@ -552,13 +546,10 @@ fn test_risky_pv01_scales_with_notional() {
     let pv01_1 = metric_value(&cds1, &market, as_of, MetricId::RiskyPv01);
     let pv01_10 = metric_value(&cds10, &market, as_of, MetricId::RiskyPv01);
 
-    // Should scale linearly with notional
-    let ratio = pv01_10 / pv01_1;
-    assert!(
-        (ratio - 10.0).abs() < 0.01,
-        "PV01 should scale 10x, got ratio {}",
-        ratio
-    );
+    // Same coupon quadrature at 1% hazard, including the T+3 accrued
+    // rebate. USD per bp on USD 1M and USD 10M.
+    assert!((pv01_1 - 434.864_142_693).abs() < 1e-6);
+    assert!((pv01_10 - 4_348.641_426_927).abs() < 1e-6);
 }
 
 #[test]

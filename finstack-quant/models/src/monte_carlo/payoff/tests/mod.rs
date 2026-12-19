@@ -18,7 +18,7 @@ fn replay(mut payoff: impl Payoff) -> CapturedPath {
     let mut writer =
         crate::monte_carlo::traits::PayoffCapture::new(&mut path, &request, &budget, Some(0.97));
     for (step, spot) in [100.0, 140.0, 80.0].into_iter().enumerate() {
-        let mut node = PathState::new(step, step as f64 * 0.5);
+        let mut node = PathState::new(step, [0., 0.5, 1.][step]);
         node.set(state_keys::SPOT, spot);
         payoff.on_event(&mut node).unwrap();
         payoff.capture(&node, Currency::USD, &mut writer).unwrap();
@@ -124,22 +124,40 @@ fn captured_asian_events_and_cashflows_are_the_ones_priced() {
         .unwrap()
     };
     let plain = price(None);
-    let captured = price(Some(PathRequest::sample(3, 42).with_payoffs()));
-    assert_eq!(plain.estimate.mean, captured.estimate.mean);
-    assert_eq!(plain.estimate.stderr, captured.estimate.stderr);
-    let paths = captured.capture.unwrap().paths.unwrap().paths;
-    assert_eq!(paths.len(), 3);
-    for p in paths {
-        assert_eq!(p.events.len(), 3);
-        for (step, e) in p.events.iter().enumerate() {
-            assert_eq!(e.value, Some(p.states[step]));
+    // Independent Random123 GBM worksheet. Seed 42 samples three OTM
+    // legs, while seed 17 includes two positive settlements. Allow 1e-12
+    // for the different order of the three-fixing average.
+    assert!((plain.estimate.mean.amount() - 3.5909538284832263).abs() < 1e-12);
+    for (seed, rows) in [
+        (42, [(4, 0., 0.), (6, 0., 0.), (24, 0., 0.)]),
+        (
+            17,
+            [
+                (3, 3.15741875405007, 3.062696191428568),
+                (11, 0., 0.),
+                (17, 2.3847887083982755, 2.313245047146327),
+            ],
+        ),
+    ] {
+        let captured = price(Some(PathRequest::sample(3, seed).with_payoffs()));
+        assert_eq!(plain.estimate.mean, captured.estimate.mean);
+        assert_eq!(plain.estimate.stderr, captured.estimate.stderr);
+        let paths = captured.capture.unwrap().paths.unwrap().paths;
+        assert_eq!(paths.len(), 3);
+        for (p, (id, cash, pv)) in paths.into_iter().zip(rows) {
+            assert_eq!(p.path_id, id);
+            assert!((p.settlement.unwrap() - cash).abs() < 1e-12);
+            assert!((p.pv - pv).abs() < 1e-12);
+            assert_eq!(p.events.len(), 3);
+            for (step, e) in p.events.iter().enumerate() {
+                assert_eq!(e.value, Some(p.states[step]));
+            }
+            assert_eq!(p.cashflows.len(), 1);
+            assert_eq!(p.cashflows[0].payment_date, Some(payment_date));
+            assert_eq!(p.cashflows[0].discount_factor, Some(0.97));
+            assert_eq!(Some(p.cashflows[0].amount.amount()), p.settlement);
+            assert_eq!(p.payoffs[2], p.settlement);
         }
-        assert_eq!(p.cashflows.len(), 1);
-        assert_eq!(p.cashflows[0].payment_date, Some(payment_date));
-        assert_eq!(p.cashflows[0].discount_factor, Some(0.97));
-        assert_eq!(Some(p.cashflows[0].amount.amount()), p.settlement);
-        assert_eq!(p.payoffs[2], p.settlement);
-        assert_eq!(p.pv, p.settlement.unwrap() * 0.97);
     }
 }
 
@@ -180,7 +198,34 @@ fn capture_pair_keeps_the_target_at_final_fixing_before_payment() {
     let targets = target.capture.unwrap().paths.unwrap();
     let paired = pair.unwrap().paths.unwrap();
     assert_eq!(paired.paths.len(), 16);
-    for (p, expected) in paired.paths.iter().zip(&targets.paths) {
+    // Same seed and stream convention as the arithmetic capture above.
+    let cash_and_control = [
+        (2.9269546812070217, 2.8186695001749054),
+        (0.0, 0.0),
+        (0.0, 0.0),
+        (0.0, 0.0),
+        (23.757115718318246, 21.817580543722762),
+        (0.0, 0.0),
+        (0.0, 0.0),
+        (7.465743610539491, 7.111429971701612),
+        (0.0, 0.0),
+        (4.366067926575852, 4.18984162879308),
+        (12.318042399232823, 11.601601251972884),
+        (10.156395991719918, 9.61350936380352),
+        (0.0, 0.0),
+        (0.0, 0.0),
+        (30.954193300608523, 28.004324711517775),
+        (0.0, 0.0),
+    ];
+    assert_eq!(targets.paths.len(), 16);
+    for ((p, expected), (cash, control)) in paired
+        .paths
+        .iter()
+        .zip(&targets.paths)
+        .zip(cash_and_control)
+    {
+        assert!((p.settlement.unwrap() - cash).abs() < 1e-12);
+        assert!((p.control.unwrap() - control).abs() < 1e-12);
         assert_eq!(p.dates, dates);
         assert_eq!(p.payoffs, expected.payoffs);
         assert_eq!(
@@ -214,7 +259,7 @@ fn capture_autocall_knock_in_and_final_observation_follow_each_physical_leg() {
         cap_level: 1.0,
         notional: 100_000.0,
         initial_spot: 100.0,
-        payment_df_ratios: vec![0.99 / 0.95, 1.0],
+        payment_df_ratios: vec![1.0421052631578949, 1.0],
     })
     .unwrap()
     .with_payment_schedule(
@@ -227,7 +272,7 @@ fn capture_autocall_knock_in_and_final_observation_follow_each_physical_leg() {
     let price = |prior_min, capture| {
         let seeded = payoff
             .clone()
-            .with_seasoned_state(prior_min, 0., 0.01 * 0.999 / 0.95);
+            .with_seasoned_state(prior_min, 0., 0.010515789473684211);
         PathDependentPricer::new(PathDependentPricerConfig {
             num_paths: 16,
             seed: 42,
@@ -252,19 +297,73 @@ fn capture_autocall_knock_in_and_final_observation_follow_each_physical_leg() {
     let data = actual.capture.unwrap().paths.unwrap();
     assert!(data.paths.iter().any(|p| p.termination_step == Some(2)));
     assert!(data.paths.iter().any(|p| p.termination_step.is_none()));
-    for p in data.paths {
-        let end = p.termination_step.unwrap_or(4);
+    // Physical legs in stream order. NumPy lognormal levels from
+    // Random123 seed 42 and the contractual payment schedule give the
+    // final event step, redemption cash and full PV (including coupons).
+    // 1e-8 USD bounds roundoff on a 100,000 USD face amount.
+    let ledger = [
+        (2, 100000.0, 101979.0),
+        (4, 100000.0, 100829.0),
+        (4, 100000.0, 100829.0),
+        (2, 100000.0, 101979.0),
+        (4, 56431.866757984004, 59439.2734200848),
+        (2, 100000.0, 101979.0),
+        (4, 86234.47107237758, 87751.7475187587),
+        (2, 100000.0, 101979.0),
+        (2, 100000.0, 101979.0),
+        (4, 80055.23474657183, 81881.47300924324),
+        (4, 84155.71249970504, 85776.92687471978),
+        (4, 100000.0, 100829.0),
+        (4, 66507.7903156927, 69011.40079990806),
+        (2, 100000.0, 101979.0),
+        (2, 100000.0, 101979.0),
+        (4, 75511.67575636624, 77565.09196854793),
+        (4, 89199.4264663149, 90568.45514299914),
+        (2, 100000.0, 101979.0),
+        (2, 100000.0, 101979.0),
+        (4, 75412.78142309016, 77471.14235193565),
+        (2, 100000.0, 101979.0),
+        (4, 100000.0, 100829.0),
+        (2, 100000.0, 101979.0),
+        (4, 72486.08477073051, 74690.78053219398),
+        (4, 64177.321556470546, 66797.45547864703),
+        (2, 100000.0, 101979.0),
+        (4, 100000.0, 100829.0),
+        (2, 100000.0, 101979.0),
+        (2, 100000.0, 101979.0),
+        (4, 86836.16895452137, 88323.3605067953),
+        (4, 100000.0, 100829.0),
+        (4, 79774.37985437189, 81614.66086165329),
+    ];
+    assert_eq!(data.paths.len(), ledger.len());
+    for (id, (p, (end, principal, pv))) in data.paths.into_iter().zip(ledger).enumerate() {
+        assert_eq!(p.path_id, id);
+        assert_eq!(p.termination_step, (end == 2).then_some(2));
         assert_eq!(p.times.len(), end + 1);
         assert_eq!(p.dates, dates[..=end]);
         assert_eq!(p.payoffs.len(), end + 1);
         assert_eq!(p.payoffs[end], p.settlement);
         assert!(p.payoffs[..end].iter().all(Option::is_none));
-        let pv = p
-            .cashflows
-            .iter()
-            .map(|f| f.amount.amount() * f.discount_factor.unwrap())
-            .sum::<f64>();
         assert!((pv - p.pv).abs() < 1e-8);
+        let pending = (date!(2026 - 01 - 03), 0.999, 1000.);
+        let first = (date!(2026 - 07 - 06), 0.99, 2000.);
+        let final_date = date!(2027 - 01 - 06);
+        let payments = if end == 2 {
+            vec![pending, first, (date!(2026 - 07 - 06), 0.99, principal)]
+        } else {
+            vec![
+                pending,
+                first,
+                (final_date, 0.95, 3000.),
+                (final_date, 0.95, principal),
+            ]
+        };
+        assert_eq!(p.cashflows.len(), payments.len());
+        for (flow, (date, df, amount)) in p.cashflows.iter().zip(payments) {
+            assert_eq!(flow.payment_date, Some(date));
+            assert_eq!(flow.discount_factor, Some(df));
+            assert!((flow.amount.amount() - amount).abs() < 1e-8);
+        }
         let breaches = p
             .events
             .iter()

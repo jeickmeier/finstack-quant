@@ -6,7 +6,7 @@
 //! the investment-panel adapter always supplies total returns and explicit cash.
 
 use crate::regression::normalized_svd_fit;
-use finstack_quant_core::math::summation::neumaier_sum;
+use finstack_quant_core::math::summation::{neumaier_sum, scaled_norm};
 use finstack_quant_core::wire::NonFiniteFields;
 use nalgebra::DMatrix;
 
@@ -328,58 +328,6 @@ pub fn multi_factor_greeks(
     };
     let constant = returns.iter().all(|value| (*value - first).abs() <= 0.0);
     let dof = n - p;
-    if !constant
-        && let Some(fast_mf) =
-            crate::regression::try_fast_multi_factor_fit(returns, factors, origin)
-    {
-        let alpha = scaled_sum_product(&[origin, fast_mf.intercept, -cash], ann_factor)?;
-        if fast_mf.total_norm == 0.0 {
-            return Err(Error::Internal(
-                "nonconstant response dispersion collapsed numerically".into(),
-            ));
-        }
-        let relative_residual = fast_mf.residual_norm / fast_mf.total_norm;
-        let r_squared = if relative_residual > std::f64::consts::FRAC_1_SQRT_2 {
-            let fraction = fast_mf.explained_norm / fast_mf.total_norm;
-            fraction * fraction
-        } else {
-            1.0 - relative_residual * relative_residual
-        };
-        if !r_squared.is_finite() || !(0.0..=1.0).contains(&r_squared) {
-            return Err(Error::Internal(
-                "OLS fit statistics are outside their finite domain".into(),
-            ));
-        }
-        let adjusted = if dof > 0 {
-            1.0 - (1.0 - r_squared) * (n - 1) as f64 / dof as f64
-        } else {
-            f64::NAN
-        };
-        let volatility = if dof > 0 {
-            finite_product3(
-                fast_mf.residual_norm,
-                fast_mf.response_scale,
-                ann_factor.sqrt() / (dof as f64).sqrt(),
-            )?
-        } else {
-            f64::NAN
-        };
-        if dof > 0 && !adjusted.is_finite() {
-            return Err(Error::Internal(
-                "adjusted R-squared is not representable".into(),
-            ));
-        }
-        let result = MultiFactorResult {
-            alpha,
-            betas: fast_mf.betas,
-            r_squared,
-            adjusted_r_squared: adjusted,
-            residual_vol: volatility,
-            n_obs: n,
-        };
-        result.validate().map_err(Error::Internal)?;
-        return Ok(result);
-    }
     let mut design = DMatrix::zeros(n, p);
     {
         let slice = design.as_mut_slice();
@@ -434,11 +382,11 @@ pub fn multi_factor_greeks(
                 .zip(fitted_slice)
                 .map(|(value, &f)| value - f)
                 .collect();
-            let t_norm = stable_norm(&centered)?;
-            let r_norm = stable_norm(&residuals)?;
+            let t_norm = scaled_norm(&centered)?;
+            let r_norm = scaled_norm(&residuals)?;
             let e_norm = if r_norm > std::f64::consts::FRAC_1_SQRT_2 * t_norm {
                 let explained: Vec<f64> = fitted_slice.iter().map(|&f| f - mean).collect();
-                Some(stable_norm(&explained)?)
+                Some(scaled_norm(&explained)?)
             } else {
                 None
             };
@@ -498,18 +446,6 @@ pub fn multi_factor_greeks(
     };
     result.validate().map_err(Error::Internal)?;
     Ok(result)
-}
-
-fn stable_norm(values: &[f64]) -> finstack_quant_core::Result<f64> {
-    let scale = values.iter().map(|v| v.abs()).fold(0.0, f64::max);
-    if scale == 0.0 {
-        return Ok(0.0);
-    }
-    finite_product3(
-        neumaier_sum(values.iter().map(|v| (v / scale).powi(2)))?.sqrt(),
-        scale,
-        1.0,
-    )
 }
 
 fn scaled_sum_product(values: &[f64], multiplier: f64) -> finstack_quant_core::Result<f64> {
@@ -580,7 +516,7 @@ mod tests {
         // y ≈ 1.5*f1 + 0.5*f2 (non-collinear factors).
         let f1 = [0.01, 0.02, 0.03, 0.04, 0.05];
         let f2 = [0.03, -0.01, 0.02, 0.01, -0.02];
-        let y: Vec<f64> = (0..5).map(|i| 1.5 * f1[i] + 0.5 * f2[i]).collect();
+        let y = [0.030, 0.025, 0.055, 0.065, 0.065];
         let result = multi_factor_greeks(&y, &[&f1, &f2], 252.0, ReturnKind::Excess)
             .expect("two-factor regression");
         assert!(result.r_squared > 0.99);
@@ -624,19 +560,29 @@ mod tests {
             },
         )
         .expect("total zero-rf regression");
-        assert!((excess.alpha - total_zero.alpha).abs() < 1e-12);
-        assert!((excess.betas[0] - total_zero.betas[0]).abs() < 1e-12);
-        assert!((excess.r_squared - total_zero.r_squared).abs() < 1e-12);
-        assert!((excess.residual_vol - total_zero.residual_vol).abs() < 1e-12);
+        for result in [excess, total_zero] {
+            assert!(result.alpha.abs() < 1e-12);
+            assert!((result.betas[0] - 2.0).abs() < 1e-12);
+            assert!((result.r_squared - 1.0).abs() < 1e-12);
+            assert!((result.adjusted_r_squared - 1.0).abs() < 1e-12);
+            assert!(result.residual_vol.abs() < 1e-12);
+        }
     }
 
     #[test]
-    fn multi_factor_total_matches_manual_excess_subtraction() {
+    fn multi_factor_total_and_excess_match_independent_ols() {
         let y = [0.02, 0.03, 0.01, 0.04, 0.00];
         let f1 = [0.01, 0.02, -0.01, 0.03, 0.00];
         let rf_annual = 0.12;
-        let rf_period = (f64::ln_1p(rf_annual) / 252.0).exp_m1();
-        let y_ex: Vec<f64> = y.iter().map(|r| r - rf_period).collect();
+        // 12% annual effective cash over 252 sessions. NumPy least squares
+        // with intercept, three residual degrees of freedom and binary64 tolerances.
+        let y_ex = [
+            0.019550181856960534,
+            0.029550181856960532,
+            0.009550181856960533,
+            0.039550181856960534,
+            -0.0004498181430394667,
+        ];
         let total = multi_factor_greeks(
             &y,
             &[&f1],
@@ -647,11 +593,14 @@ mod tests {
         )
         .expect("total rf regression");
         let excess = multi_factor_greeks(&y_ex, &[&f1], 252.0, ReturnKind::Excess)
-            .expect("manual excess regression");
-        assert!((total.alpha - excess.alpha).abs() < 1e-12);
-        assert!((total.betas[0] - excess.betas[0]).abs() < 1e-12);
-        assert!((total.r_squared - excess.r_squared).abs() < 1e-12);
-        assert!((total.residual_vol - excess.residual_vol).abs() < 1e-12);
+            .expect("excess regression");
+        for result in [total, excess] {
+            assert!((result.alpha - 2.6586458279540524).abs() < 1e-12);
+            assert!((result.betas[0] - 0.9000000000000001).abs() < 1e-12);
+            assert!((result.r_squared - 0.8099999999999999).abs() < 1e-12);
+            assert!((result.adjusted_r_squared - 0.7466666666666666).abs() < 1e-12);
+            assert!((result.residual_vol - 0.12633289357883007).abs() < 1e-12);
+        }
     }
 
     #[test]
@@ -707,7 +656,14 @@ mod tests {
 
         let result =
             multi_factor_greeks(&returns, &[&factor_a, &factor_b], 252.0, ReturnKind::Excess);
-        assert!(result.is_ok());
+        // Exact y = 2*x1. Conditioning (~1e11) amplifies coefficient
+        // rounding but the observable projection is still well determined.
+        let fit = result.unwrap();
+        assert!(fit.alpha.abs() < 1e-10);
+        assert!((fit.betas[0] - 2.0).abs() < 1e-4);
+        assert!(fit.betas[1].abs() < 1e-4);
+        assert!(fit.residual_vol.abs() < 1e-10);
+        assert!((fit.r_squared - 1.0).abs() < 1e-12);
     }
 
     #[test]
@@ -715,11 +671,7 @@ mod tests {
         let returns = [0.04, 0.01, 0.03, 0.02, 0.05, 0.06];
         let factor_a = [0.01, -0.02, 0.03, -0.01, 0.02, 0.01];
         let factor_b = [0.02, 0.01, -0.01, 0.03, -0.02, 0.04];
-        let factor_c: Vec<f64> = factor_a
-            .iter()
-            .zip(factor_b.iter())
-            .map(|(a, b)| a + b)
-            .collect();
+        let factor_c = [0.03, -0.01, 0.02, 0.02, 0.0, 0.05];
 
         let result = multi_factor_greeks(
             &returns,
@@ -734,11 +686,14 @@ mod tests {
     fn standalone_multi_factor_greeks_handles_full_rank_scaled_factors() {
         let factor_a = [1.0e8, 2.0e8, 3.0e8, 4.0e8, 5.0e8, 6.0e8];
         let factor_b = [1.0e-4, -2.0e-4, 3.0e-4, -4.0e-4, 5.0e-4, -6.0e-4];
-        let returns: Vec<f64> = factor_a
-            .iter()
-            .zip(factor_b.iter())
-            .map(|(a, b)| 2.0 * a - 3.0 * b)
-            .collect();
+        let returns = [
+            199_999_999.999_7,
+            400_000_000.000_6,
+            599_999_999.999_1,
+            800_000_000.001_2,
+            999_999_999.998_5,
+            1_200_000_000.001_8,
+        ];
 
         let result =
             multi_factor_greeks(&returns, &[&factor_a, &factor_b], 252.0, ReturnKind::Excess)
@@ -771,11 +726,9 @@ mod tests {
         let multi = multi_factor_greeks(&y, &[&f1, &f2], 252.0, ReturnKind::Excess)
             .expect("multi-factor fit");
         assert_eq!(multi.n_obs, y.len());
-        let dof = (multi.n_obs - multi.betas.len() - 1) as f64;
-        assert_eq!(
-            multi.adjusted_r_squared,
-            1.0 - (1.0 - multi.r_squared) * (multi.n_obs as f64 - 1.0) / dof
-        );
+        // NumPy OLS, two factors and an intercept on six observations.
+        assert!((multi.r_squared - 0.997950697330898).abs() < 1e-14);
+        assert!((multi.adjusted_r_squared - 0.9965844955514968).abs() < 1e-14);
     }
 
     #[test]
@@ -843,10 +796,14 @@ mod tests {
             },
         )
         .expect("total");
-        assert_eq!(total.betas, excess.betas);
-        assert_eq!(total.r_squared, excess.r_squared);
-        assert_eq!(total.residual_vol, excess.residual_vol);
-        assert!((total.alpha / -1e100 - 1.0).abs() < 1e-13);
+        // Cash shifts only the intercept of this exact straight line.
+        assert!((excess.alpha - 2e-200).abs() < 2e-213);
+        assert!((total.alpha + 1e100).abs() < 1e87);
+        for result in [excess, total] {
+            assert!((result.betas[0] - 1e-200).abs() < 1e-213);
+            assert_eq!(result.r_squared, 1.0);
+            assert!(result.residual_vol < 1e-213);
+        }
     }
 
     #[test]
@@ -866,8 +823,9 @@ mod tests {
             .expect("overdetermined noisy subnormal regression should preserve exact zero alpha");
         assert_eq!(fit.alpha, 0.0);
         assert!((fit.betas[0] - 1.0).abs() < 1e-12);
-        assert!((fit.r_squared - 5.0 / 9.0).abs() < 1e-12);
-        assert!(fit.residual_vol.is_finite());
+        // Four residuals of magnitude 1e-320 on two degrees of freedom.
+        assert!((fit.r_squared - 0.5555555555555556).abs() < 1e-12);
+        assert!((fit.residual_vol - 1.414e-320).abs() <= 5e-324);
     }
 
     #[test]
@@ -881,10 +839,10 @@ mod tests {
             },
         )
         .expect("finite annual risk despite overflowing conceptual squared residuals");
-        assert!((fit.alpha / (2.2e200 * 252.0) - 1.0).abs() < 1e-14);
+        assert!((fit.alpha - 5.544e202).abs() < 5.544e188);
         assert!(fit.r_squared.abs() < 1e-28);
-        assert!((fit.adjusted_r_squared + 1.0 / 3.0).abs() < 1e-14);
-        assert!((fit.residual_vol / ((4.8_f64 / 3.0 * 252.0).sqrt() * 1e200) - 1.0).abs() < 1e-14);
+        assert!((fit.adjusted_r_squared + 0.3333333333333333).abs() < 1e-14);
+        assert!((fit.residual_vol - 2.0079840636817812e+201).abs() < 2e187);
     }
 
     #[test]
@@ -908,5 +866,20 @@ mod tests {
                 "{field}"
             );
         }
+    }
+
+    #[test]
+    fn high_offset_factor_retains_resolved_exact_fit() {
+        let delta = 2.0_f64.powi(-18);
+        let x = [1.0 - delta, 1.0, 1.0 + delta];
+        let y = [-0.01, 0.0, 0.01];
+        let fit = multi_factor_greeks(&y, &[&x], 1.0, ReturnKind::Excess).unwrap();
+        assert!(
+            (fit.betas[0] - 2621.44).abs() < 1e-10,
+            "beta={}",
+            fit.betas[0]
+        );
+        assert!((fit.alpha + 2621.44).abs() < 1e-10, "alpha={}", fit.alpha);
+        assert!((fit.r_squared - 1.0).abs() < 1e-12, "r2={}", fit.r_squared);
     }
 }

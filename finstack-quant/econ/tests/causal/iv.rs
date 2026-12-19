@@ -27,20 +27,13 @@ fn overidentified_model_uses_structural_errors_and_excludes_only_instruments() {
     // Walsh contrasts have mean zero, pairwise inner products zero and squared
     // norm 8. Mixing the instrument columns forces a non-diagonal joint test.
     let controls = [1.0, 1.0, 1.0, 1.0, -1.0, -1.0, -1.0, -1.0];
-    let mut instruments = Vec::new();
-    let mut d = Vec::new();
-    let mut y = Vec::new();
-    let mut errors = Vec::new();
-    for (i, &x) in controls.iter().enumerate() {
-        let a = if i & 2 == 0 { 1.0 } else { -1.0 };
-        let b = if i & 1 == 0 { 1.0 } else { -1.0 };
-        let noise = x * a;
-        let dose = 1.0 + 2.0 * x + a + b + noise;
-        instruments.extend([a, a + b]);
-        d.push(dose);
-        y.push(6.0 - x + 3.0 * dose + 2.0 * noise);
-        errors.push(2.0 * noise);
-    }
+    // Fixed Walsh design with structural errors in the original row order.
+    let instruments = [
+        1., 2., 1., 0., -1., 0., -1., -2., 1., 2., 1., 0., -1., 0., -1., -2.,
+    ];
+    let d = [6., 4., 2., 0., 0., -2., 0., -2.];
+    let y = [25., 19., 9., 3., 5., -1., 9., 3.];
+    let errors = [2., 2., -2., -2., -2., -2., 2., 2.];
     for covariance in [Covariance::Classical, Covariance::Hc1] {
         let mut design = spec(covariance);
         design.controls.push("baseline".into());
@@ -50,6 +43,8 @@ fn overidentified_model_uses_structural_errors_and_excludes_only_instruments() {
         let fit = result.fit;
         assert_eq!(fit.names, ["intercept", "baseline", "participation"]);
         assert_eq!((fit.rank, fit.residual_df), (3, 5));
+        assert_eq!(fit.coefficients.len(), 3);
+        assert_eq!(fit.residuals.len(), errors.len());
         for (&coefficient, expected) in fit.coefficients.iter().zip([6.0, -1.0, 3.0]) {
             close(coefficient, expected);
         }
@@ -62,7 +57,7 @@ fn overidentified_model_uses_structural_errors_and_excludes_only_instruments() {
         close(fit.covariance[0][2], -0.4);
         close(fit.covariance[1][2], -0.8);
         close(fit.covariance[2][2], 0.4);
-        close(result.partial_r_squared, 2.0 / 3.0);
+        close(result.partial_r_squared, 0.6666666666666666);
         let first = result.first_stage;
         assert_eq!((first.null, first.df, first.n_obs), (None, 2, 8));
         let ar = anderson_rubin(&controls, &y, &d, &instruments, &design, 2.0).unwrap();
@@ -73,16 +68,16 @@ fn overidentified_model_uses_structural_errors_and_excludes_only_instruments() {
             assert_eq!(first.law, TestLaw::F);
             assert_eq!(first.denominator_df, Some(4));
             close(first.statistic.unwrap(), 4.0);
-            close(first.p_value.unwrap(), 1.0 / 9.0);
-            close(ar.statistic.unwrap(), 4.0 / 9.0);
-            close(ar.p_value.unwrap(), 81.0 / 121.0);
+            close(first.p_value.unwrap(), 0.1111111111111111);
+            close(ar.statistic.unwrap(), 0.4444444444444444);
+            close(ar.p_value.unwrap(), 0.6694214876033058);
         } else {
             assert_eq!(first.law, TestLaw::ChiSquared);
             assert_eq!(first.denominator_df, None);
             close(first.statistic.unwrap(), 8.0);
-            close(first.p_value.unwrap(), (-4.0_f64).exp());
-            close(ar.statistic.unwrap(), 8.0 / 9.0);
-            close(ar.p_value.unwrap(), (-4.0_f64 / 9.0).exp());
+            close(first.p_value.unwrap(), 0.01831563888873418);
+            close(ar.statistic.unwrap(), 0.8888888888888888);
+            close(ar.p_value.unwrap(), 0.6411803884299546);
         }
     }
 }
@@ -103,10 +98,10 @@ fn heteroskedastic_structural_residuals_change_hc1_inference() {
     // noise is 16. The structural noise is three times the first-stage noise.
     close(ordinary.fit.covariance[1][1], 4.2);
     close(robust.fit.covariance[1][1], 2.4);
-    close(ordinary.first_stage.statistic.unwrap(), 15.0 / 7.0);
+    close(ordinary.first_stage.statistic.unwrap(), 2.142857142857143);
     close(robust.first_stage.statistic.unwrap(), 3.75);
     let ar = anderson_rubin(&[], &y, &d, &z, &spec(Covariance::Hc1), 1.0).unwrap();
-    close(ar.statistic.unwrap(), 3.75 / 16.0);
+    close(ar.statistic.unwrap(), 0.234375);
 }
 
 #[test]
@@ -149,11 +144,11 @@ fn panel_iv_absorbs_the_same_effects_in_both_stages_and_clusters_retained_rows()
     close(result.first_stage.statistic.unwrap(), 4.0);
     let ar = anderson_rubin(&[], &y, &d, &z, &design, 2.0).unwrap();
     assert_eq!(ar.n_obs, 12);
-    close(ar.statistic.unwrap(), 4.0 / 9.0);
+    close(ar.statistic.unwrap(), 0.4444444444444444);
 
     design.covariance = Covariance::Cr1;
     let corrected = iv(&[], &y, &d, &z, &design).unwrap();
-    close(corrected.fit.covariance[0][0], (4.0 / 3.0) * (11.0 / 5.0));
+    close(corrected.fit.covariance[0][0], 2.933333333333333);
     let absorbed: Vec<_> = design
         .panel
         .as_ref()
@@ -180,15 +175,15 @@ fn ar_survives_loss_of_projected_treatment_rank_and_weak_identification() {
     let ar = anderson_rubin(&[], &y, &noise, &z, &design, 1.0).unwrap();
     assert_eq!((ar.df, ar.denominator_df), (1, Some(2)));
     close(ar.statistic.unwrap(), 2.0);
-    close(ar.p_value.unwrap(), 1.0 - 1.0 / 2.0_f64.sqrt());
+    close(ar.p_value.unwrap(), 0.2928932188134525);
 
     let weak: Vec<_> = noise.iter().zip(z).map(|(u, z)| u + 1e-5 * z).collect();
     let result = iv(&[], &y, &weak, &z, &design).unwrap();
     close(result.fit.coefficients[1], 1e5);
-    close(result.partial_r_squared * 1e10, 1.0 / (1.0 + 1e-10));
+    assert!((result.partial_r_squared - 9.999999999e-11).abs() <= 1e-20);
     assert!(result.first_stage.p_value.unwrap() > 0.99);
     let ar = anderson_rubin(&[], &y, &weak, &z, &design, 1.0).unwrap();
-    close(ar.statistic.unwrap(), 2.0 * (1.0 - 1e-5_f64).powi(2));
+    close(ar.statistic.unwrap(), 1.9999600002);
 }
 
 #[test]
@@ -341,8 +336,8 @@ fn external_iv_and_explicit_dummy_panel_match_linearmodels() {
             if p == 0.0 {
                 assert_eq!(actual, 0.0);
             } else {
-                // Log tails retain relative precision below the absolute tolerance.
-                check(actual.ln(), p.ln());
+                // Compare raw tail probabilities with the declared relative budget.
+                assert!((actual - p).abs() <= rel * p, "{actual} != {p}");
             }
         }
     }

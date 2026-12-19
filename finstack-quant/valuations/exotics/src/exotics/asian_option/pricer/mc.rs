@@ -6,6 +6,7 @@ use super::schedule::observed_fixings;
 use crate::exotics::asian_option::types::AsianOption;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::math::stats::OnlineCovariance;
 use finstack_quant_core::math::summation::neumaier_sum;
 use finstack_quant_core::money::Money;
 use finstack_quant_models::closed_form::asian_option_price;
@@ -16,6 +17,8 @@ use finstack_quant_models::monte_carlo::pricer::path_dependent::{
 };
 use finstack_quant_models::monte_carlo::process::gbm::{GbmParams, GbmProcess};
 use finstack_quant_models::monte_carlo::results::MoneyEstimate;
+use finstack_quant_models::monte_carlo::rng::philox::PhiloxRng;
+use finstack_quant_models::monte_carlo::traits::RandomStream;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::pricer::{
     InstrumentType, ModelKey, Pricer, PricerKey, PricingError, expect_inst,
@@ -76,70 +79,6 @@ fn fast_exp_pair(a: f64, b: f64) -> (f64, f64) {
     }
 }
 
-#[inline(always)]
-fn philox_mulhilo(a: u32, b: u32) -> (u32, u32) {
-    let prod = (a as u64) * (b as u64);
-    ((prod >> 32) as u32, prod as u32)
-}
-
-#[inline(always)]
-fn philox_u01_pair(seed: u64, stream_id: u64, counter: u64) -> (f64, f64) {
-    const PHILOX_M0: u32 = 0xD251_1F53;
-    const PHILOX_M1: u32 = 0xCD9E_8D57;
-    const PHILOX_W0: u32 = 0x9E37_79B9;
-    const PHILOX_W1: u32 = 0xBB67_AE85;
-    const SCALE: f64 = 1.0 / (1u64 << 52) as f64;
-
-    let mut v0 = (counter & 0xFFFF_FFFF) as u32;
-    let mut v1 = ((counter >> 32) & 0xFFFF_FFFF) as u32;
-    let mut v2 = (stream_id & 0xFFFF_FFFF) as u32;
-    let mut v3 = ((stream_id >> 32) & 0xFFFF_FFFF) as u32;
-    let mut k0 = (seed & 0xFFFF_FFFF) as u32;
-    let mut k1 = ((seed >> 32) & 0xFFFF_FFFF) as u32;
-
-    for _ in 0..10 {
-        let (hi0, lo0) = philox_mulhilo(v0, PHILOX_M0);
-        let (hi1, lo1) = philox_mulhilo(v2, PHILOX_M1);
-        v0 = hi1 ^ v1 ^ k0;
-        v1 = lo1;
-        v2 = hi0 ^ v3 ^ k1;
-        v3 = lo0;
-        k0 = k0.wrapping_add(PHILOX_W0);
-        k1 = k1.wrapping_add(PHILOX_W1);
-    }
-
-    let w0 = ((v1 as u64) << 32) | (v0 as u64);
-    let w1 = ((v3 as u64) << 32) | (v2 as u64);
-    (
-        ((w0 >> 12) as f64 + 0.5) * SCALE,
-        ((w1 >> 12) as f64 + 0.5) * SCALE,
-    )
-}
-
-#[inline]
-fn fill_philox_std_normals(
-    seed: u64,
-    stream_id: u64,
-    out: &mut [f64],
-) -> finstack_quant_core::Result<()> {
-    let mut counter = 0_u64;
-    let mut i = 0;
-    while i + 1 < out.len() {
-        let (u1, u2) = philox_u01_pair(seed, stream_id, counter);
-        counter = counter.wrapping_add(1);
-        let (z1, z2) = finstack_quant_core::math::random::box_muller(u1, u2)?;
-        out[i] = z1;
-        out[i + 1] = z2;
-        i += 2;
-    }
-    if i < out.len() {
-        let (u1, u2) = philox_u01_pair(seed, stream_id, counter);
-        let (z1, _) = finstack_quant_core::math::random::box_muller(u1, u2)?;
-        out[i] = z1;
-    }
-    Ok(())
-}
-
 #[derive(Debug)]
 struct AsianSeedSchedule {
     fixing_grid: super::inputs::FixingGrid,
@@ -185,74 +124,21 @@ impl finstack_quant_valuations_core::metrics::MetricSeed for AsianMcSeed {
     }
 }
 
-#[derive(Clone, Copy, Default)]
-struct McCovAccum {
-    count: usize,
-    x0: f64,
-    y0: f64,
-    sx: f64,
-    sy: f64,
-    sxx: f64,
-    syy: f64,
-    sxy: f64,
-}
-
-impl McCovAccum {
-    #[inline(always)]
-    fn update(&mut self, x: f64, y: f64) {
-        if self.count == 0 {
-            self.x0 = x;
-            self.y0 = y;
-            self.count = 1;
-        } else {
-            let dx = x - self.x0;
-            let dy = y - self.y0;
-            self.sx += dx;
-            self.sy += dy;
-            self.sxx += dx * dx;
-            self.syy += dy * dy;
-            self.sxy += dx * dy;
-            self.count += 1;
-        }
-    }
-
-    fn merge(&mut self, other: &Self) {
-        if other.count == 0 {
-            return;
-        }
-        if self.count == 0 {
-            *self = *other;
-            return;
-        }
-        let nb = other.count as f64;
-        let dx0 = other.x0 - self.x0;
-        let dy0 = other.y0 - self.y0;
-        self.sx += other.sx + nb * dx0;
-        self.sy += other.sy + nb * dy0;
-        self.sxx += other.sxx + 2.0 * dx0 * other.sx + nb * dx0 * dx0;
-        self.syy += other.syy + 2.0 * dy0 * other.sy + nb * dy0 * dy0;
-        self.sxy += other.sxy + dx0 * other.sy + dy0 * other.sx + nb * dx0 * dy0;
-        self.count += other.count;
-    }
-
-    fn moments(&self) -> (f64, f64, f64, f64, f64) {
-        if self.count == 0 {
-            (0.0, 0.0, 0.0, 0.0, 0.0)
-        } else if self.count == 1 {
-            (self.x0, self.y0, 0.0, 0.0, 0.0)
-        } else {
-            let n = self.count as f64;
-            let inv_n = 1.0 / n;
-            let d = (self.count - 1) as f64;
-            let inv_d = 1.0 / d;
-            let mean_x = self.x0 + self.sx * inv_n;
-            let mean_y = self.y0 + self.sy * inv_n;
-            let m2_x = (self.sxx - self.sx * self.sx * inv_n).max(0.0);
-            let m2_y = (self.syy - self.sy * self.sy * inv_n).max(0.0);
-            let c_xy = self.sxy - self.sx * self.sy * inv_n;
-            (mean_x, mean_y, m2_x * inv_d, m2_y * inv_d, c_xy * inv_d)
-        }
-    }
+fn extract_cv_moments(
+    cov: &OnlineCovariance,
+) -> finstack_quant_core::Result<(f64, f64, f64, f64, f64)> {
+    let missing = || {
+        finstack_quant_core::Error::Validation(
+            "Asian control variate requires at least two paired observations".into(),
+        )
+    };
+    Ok((
+        cov.get_mean_x()?.ok_or_else(missing)?,
+        cov.get_mean_y()?.ok_or_else(missing)?,
+        cov.get_variance_x()?.ok_or_else(missing)?,
+        cov.get_variance_y()?.ok_or_else(missing)?,
+        cov.get_covariance()?.ok_or_else(missing)?,
+    ))
 }
 
 /// Asian option Monte Carlo pricer.
@@ -461,7 +347,7 @@ impl AsianOptionMcPricer {
                 };
                 let mut log_s_buf = [0.0_f64; 64];
                 let mut s_buf = [0.0_f64; 64];
-                let mut cov = McCovAccum::default();
+                let mut cov = OnlineCovariance::new();
                 let scale_payoff = inst.quantity * discount_factor;
                 let is_call = matches!(inst.option_type, OptionType::Call);
                 let strike = inst.strike;
@@ -476,7 +362,8 @@ impl AsianOptionMcPricer {
                     } else {
                         &mut z_scratch
                     };
-                    fill_philox_std_normals(config.seed, path_id as u64, z_slice)?;
+                    PhiloxRng::with_stream(config.seed, path_id as u64)
+                        .fill_std_normals(z_slice)?;
 
                     let mut log_s = spot_ln;
                     let mut arith_sum = 0.0_f64;
@@ -570,10 +457,10 @@ impl AsianOptionMcPricer {
                     } else {
                         ((strike - avg_a).max(0.0), (strike - avg_g).max(0.0))
                     };
-                    cov.update(pay_a * scale_payoff, pay_g * scale_payoff);
+                    cov.update(pay_a * scale_payoff, pay_g * scale_payoff)?;
                 }
 
-                let (mean_x, mean_y, var_x, var_y, cov_xy) = cov.moments();
+                let (mean_x, mean_y, var_x, var_y, cov_xy) = extract_cv_moments(&cov)?;
                 params.averaging = AveragingMethod::Geometric;
                 let control_analytical = inst.quantity * asian_option_price(&params)?;
                 let adj = apply_control_variate(
@@ -632,16 +519,7 @@ impl AsianOptionMcPricer {
                     bs.df,
                 )?;
                 let n = moments.get_count();
-                let missing = || {
-                    finstack_quant_core::Error::Validation(
-                        "Asian control variate requires at least two paired observations".into(),
-                    )
-                };
-                let mean_x = moments.get_mean_x()?.ok_or_else(missing)?;
-                let mean_y = moments.get_mean_y()?.ok_or_else(missing)?;
-                let var_x = moments.get_variance_x()?.ok_or_else(missing)?;
-                let var_y = moments.get_variance_y()?.ok_or_else(missing)?;
-                let cov_xy = moments.get_covariance()?.ok_or_else(missing)?;
+                let (mean_x, mean_y, var_x, var_y, cov_xy) = extract_cv_moments(&moments)?;
 
                 let adj = apply_control_variate(mean_x, var_x, mean_y, var_y, cov_xy, control, n)?;
                 MoneyEstimate::from_estimate(adj, inst.currency)?.mean
@@ -1121,7 +999,7 @@ pub(crate) fn compute_mc_fd_greeks(
         .filter(|c| c.seed == mc_seed && c.num_paths == num_paths && c.num_steps == num_steps);
 
     let (covs, cached_base_pv) = if let Some(cached) = cached_match {
-        let mut local_covs = [McCovAccum::default(); 9];
+        let mut local_covs = [OnlineCovariance::default(); 9];
         let mut log_s1_buf = [0.0_f64; 64];
         let mut log_s2_buf = [0.0_f64; 64];
         let mut s1_buf = [0.0_f64; 64];
@@ -1256,83 +1134,84 @@ pub(crate) fn compute_mc_fd_greeks(
                     if !x.is_finite() || !y.is_finite() {
                         return Ok(None);
                     }
-                    local_covs[k * 3 + j].update(x, y);
+                    local_covs[k * 3 + j].update(x, y)?;
                 }
             }
         }
         (local_covs, Some(cached.base_pv_amount))
     } else {
-        let simulate_range = |start_path: usize,
-                              end_path: usize|
-         -> finstack_quant_core::Result<Option<[McCovAccum; 9]>> {
-            let mut local_covs = [McCovAccum::default(); 9];
-            let mut z_buf = vec![0.0_f64; num_steps];
-            for path_id in start_path..end_path {
-                fill_philox_std_normals(mc_seed, path_id as u64, &mut z_buf)?;
+        let simulate_range =
+            |start_path: usize,
+             end_path: usize|
+             -> finstack_quant_core::Result<Option<[OnlineCovariance; 9]>> {
+                let mut local_covs = [OnlineCovariance::default(); 9];
+                let mut z_buf = vec![0.0_f64; num_steps];
+                for path_id in start_path..end_path {
+                    PhiloxRng::with_stream(mc_seed, path_id as u64).fill_std_normals(&mut z_buf)?;
 
-                let mut log_s = [spot_ln; 3];
-                let mut arith_sum = [0.0_f64; 3];
-                let mut arith_comp = [0.0_f64; 3];
-                let mut log_sum = [0.0_f64; 3];
+                    let mut log_s = [spot_ln; 3];
+                    let mut arith_sum = [0.0_f64; 3];
+                    let mut arith_comp = [0.0_f64; 3];
+                    let mut log_sum = [0.0_f64; 3];
 
-                let (c0, m0, lm0) = step_weights[0];
-                if c0 > 0 {
-                    let cf0 = c0 as f64;
-                    for k in 0..3 {
-                        let y = spot * m0 - arith_comp[k];
-                        let sum_next = arith_sum[k] + y;
-                        arith_comp[k] = (sum_next - arith_sum[k]) - y;
-                        arith_sum[k] = sum_next;
-                        log_sum[k] += spot_ln * cf0 + lm0;
-                    }
-                }
-
-                for step in 0..num_steps {
-                    let z = z_buf[step];
-                    let d = step_drifts[step];
-                    let v = step_vsdts[step];
-                    log_s[0] += d[0] + v[0] * z;
-                    log_s[1] += d[1] + v[1] * z;
-                    log_s[2] += d[2] + v[2] * z;
-
-                    let (c, m, lm) = step_weights[step + 1];
-                    if c > 0 {
-                        let s0 = fast_exp(log_s[0]);
-                        let (s1, s2) = fast_exp_pair(log_s[1], log_s[2]);
-                        let s = [s0, s1, s2];
-                        let cf = c as f64;
+                    let (c0, m0, lm0) = step_weights[0];
+                    if c0 > 0 {
+                        let cf0 = c0 as f64;
                         for k in 0..3 {
-                            let y = s[k] * m - arith_comp[k];
+                            let y = spot * m0 - arith_comp[k];
                             let sum_next = arith_sum[k] + y;
                             arith_comp[k] = (sum_next - arith_sum[k]) - y;
                             arith_sum[k] = sum_next;
-                            log_sum[k] += log_s[k] * cf + lm;
+                            log_sum[k] += spot_ln * cf0 + lm0;
                         }
                     }
-                }
 
-                for k in 0..3 {
-                    let a_k = arith_sum[k];
-                    let base_g = fast_exp((hist_prod_log + log_sum[k]) * inv_total_fixings);
-                    for j in 0..3 {
-                        let avg_a = (hist_sum + spot_ratios[j] * a_k) * inv_total_fixings;
-                        let avg_g = base_g * geom_spot_ratios[j];
-                        let (pay_a, pay_g) = if is_call {
-                            ((avg_a - strike).max(0.0), (avg_g - strike).max(0.0))
-                        } else {
-                            ((strike - avg_a).max(0.0), (strike - avg_g).max(0.0))
-                        };
-                        let x = pay_a * scale_payoff;
-                        let y = pay_g * scale_payoff;
-                        if !x.is_finite() || !y.is_finite() {
-                            return Ok(None);
+                    for step in 0..num_steps {
+                        let z = z_buf[step];
+                        let d = step_drifts[step];
+                        let v = step_vsdts[step];
+                        log_s[0] += d[0] + v[0] * z;
+                        log_s[1] += d[1] + v[1] * z;
+                        log_s[2] += d[2] + v[2] * z;
+
+                        let (c, m, lm) = step_weights[step + 1];
+                        if c > 0 {
+                            let s0 = fast_exp(log_s[0]);
+                            let (s1, s2) = fast_exp_pair(log_s[1], log_s[2]);
+                            let s = [s0, s1, s2];
+                            let cf = c as f64;
+                            for k in 0..3 {
+                                let y = s[k] * m - arith_comp[k];
+                                let sum_next = arith_sum[k] + y;
+                                arith_comp[k] = (sum_next - arith_sum[k]) - y;
+                                arith_sum[k] = sum_next;
+                                log_sum[k] += log_s[k] * cf + lm;
+                            }
                         }
-                        local_covs[k * 3 + j].update(x, y);
+                    }
+
+                    for k in 0..3 {
+                        let a_k = arith_sum[k];
+                        let base_g = fast_exp((hist_prod_log + log_sum[k]) * inv_total_fixings);
+                        for j in 0..3 {
+                            let avg_a = (hist_sum + spot_ratios[j] * a_k) * inv_total_fixings;
+                            let avg_g = base_g * geom_spot_ratios[j];
+                            let (pay_a, pay_g) = if is_call {
+                                ((avg_a - strike).max(0.0), (avg_g - strike).max(0.0))
+                            } else {
+                                ((strike - avg_a).max(0.0), (strike - avg_g).max(0.0))
+                            };
+                            let x = pay_a * scale_payoff;
+                            let y = pay_g * scale_payoff;
+                            if !x.is_finite() || !y.is_finite() {
+                                return Ok(None);
+                            }
+                            local_covs[k * 3 + j].update(x, y)?;
+                        }
                     }
                 }
-            }
-            Ok(Some(local_covs))
-        };
+                Ok(Some(local_covs))
+            };
 
         let merged = if base_cfg.use_parallel && num_paths >= 1024 {
             let chunk_size = (num_paths / 16).clamp(128, 1024);
@@ -1343,13 +1222,13 @@ pub(crate) fn compute_mc_fd_greeks(
                     let end = (start + chunk_size).min(num_paths);
                     simulate_range(start, end)
                 })?;
-            let mut merged = [McCovAccum::default(); 9];
+            let mut merged = [OnlineCovariance::default(); 9];
             for maybe_chunk in chunk_covs {
                 let Some(chunk) = maybe_chunk else {
                     return Ok(None);
                 };
                 for (dst, src) in merged.iter_mut().zip(chunk.iter()) {
-                    dst.merge(src);
+                    dst.merge(src)?;
                 }
             }
             merged
@@ -1401,7 +1280,7 @@ pub(crate) fn compute_mc_fd_greeks(
                 pvs[0][0] = base_pv;
                 continue;
             }
-            let (mean_x, mean_y, var_x, var_y, cov_xy) = covs[k * 3 + j].moments();
+            let (mean_x, mean_y, var_x, var_y, cov_xy) = extract_cv_moments(&covs[k * 3 + j])?;
             let n = num_paths;
             let control_unit = if m_f64 == 0.0 || total_fixings_f64 <= 0.0 {
                 0.0
@@ -1469,7 +1348,10 @@ pub(crate) fn compute_mc_fd_greeks(
 
 #[cfg(test)]
 mod tests {
-    use super::{fast_exp, fill_philox_std_normals};
+    use super::fast_exp;
+    use finstack_quant_core::math::random::box_muller;
+    use finstack_quant_core::math::stats::OnlineCovariance;
+    use finstack_quant_models::monte_carlo::control_variate::apply_control_variate;
     use finstack_quant_models::monte_carlo::rng::philox::PhiloxRng;
     use finstack_quant_models::monte_carlo::traits::RandomStream;
 
@@ -1490,25 +1372,199 @@ mod tests {
     }
 
     #[test]
-    fn inline_philox_normals_match_models_rng_bit_for_bit() {
-        for seed in [0_u64, 42, 0xDEAD_BEEF_CAFE_BABE] {
-            for stream in [0_u64, 1, 199] {
-                for len in [1usize, 5, 6, 13] {
-                    let mut ref_buf = vec![0.0_f64; len];
-                    let mut fast_buf = vec![0.0_f64; len];
-                    let base = PhiloxRng::new(seed);
-                    let mut sub = base.substream(stream);
-                    assert!(sub.fill_std_normals(&mut ref_buf).is_ok());
-                    assert!(fill_philox_std_normals(seed, stream, &mut fast_buf).is_ok());
-                    for idx in 0..len {
-                        assert_eq!(
-                            fast_buf[idx].to_bits(),
-                            ref_buf[idx].to_bits(),
-                            "mismatch seed={seed} stream={stream} len={len} idx={idx}"
-                        );
-                    }
+    fn philox_normals_match_pinned_36_sequence_vectors_and_stream_boundary() {
+        type PinnedUniformCase = (u64, u64, [(u64, u64); 7]);
+        const PINNED_UNIFORM_PAIRS: &[PinnedUniformCase] = &[
+            (
+                0,
+                0,
+                [
+                    (4606106240415483133, 4603628915248302837),
+                    (4600194473572317490, 4585506641459497712),
+                    (4599426243283205802, 4598566978427880774),
+                    (4601149523752019002, 4601359746688528966),
+                    (4604423186549696441, 4606434612034282989),
+                    (4583655450331652704, 4600075134733837782),
+                    (4605447464721765865, 4585137894664488368),
+                ],
+            ),
+            (
+                0,
+                1,
+                [
+                    (4606638907152435363, 4602818520466711353),
+                    (4605837646247841695, 4601369729517459894),
+                    (4604870659877158723, 4604146451172732587),
+                    (4603805218290027789, 4596453071594748148),
+                    (4597810981226745212, 4606483862643207819),
+                    (4599361660995894166, 4606790766424296775),
+                    (4592862817564901848, 4605672445532212919),
+                ],
+            ),
+            (
+                0,
+                199,
+                [
+                    (4606631402401505237, 4604810037611170485),
+                    (4596487360561898564, 4602786674194795565),
+                    (4607030728950549431, 4604757867767557927),
+                    (4607171236383018631, 4604183684837386467),
+                    (4594936724990973124, 4604138326122073201),
+                    (4600621986213825378, 4595214511099577364),
+                    (4599728396931808982, 4601654889093302534),
+                ],
+            ),
+            (
+                42,
+                0,
+                [
+                    (4602112924195437246, 4599812035705090006),
+                    (4599563470004762314, 4601855842216633302),
+                    (4604104798671367553, 4605143050941057453),
+                    (4604215806328789217, 4600501348027697046),
+                    (4605732669075649029, 4597660722185981860),
+                    (4598958267053647478, 4586012868832035696),
+                    (4604868806979303207, 4595743463978128876),
+                ],
+            ),
+            (
+                42,
+                1,
+                [
+                    (4593716650661988764, 4604584857266777367),
+                    (4607105743743885299, 4597299314720343420),
+                    (4593514024803924296, 4599787904319628990),
+                    (4604305320467222969, 4584689437076467856),
+                    (4603384832110617901, 4603466541982751423),
+                    (4606878034684400491, 4605182952726643569),
+                    (4601909773118822602, 4606726925035108247),
+                ],
+            ),
+            (
+                42,
+                199,
+                [
+                    (4598664482766608182, 4601110367917519754),
+                    (4606462511918941969, 4602164238896286610),
+                    (4606053039307480957, 4580457185485360928),
+                    (4604624277612591003, 4607149973240652467),
+                    (4556284029368399872, 4604028328390734669),
+                    (4589645709778176136, 4602803067003756467),
+                    (4597003098190489556, 4597398188339919428),
+                ],
+            ),
+            (
+                0xDEAD_BEEF_CAFE_BABE,
+                0,
+                [
+                    (4605331880889839829, 4603657479024046447),
+                    (4605518600456547625, 4606134741547577855),
+                    (4603868818058533867, 4603726639914732985),
+                    (4601212138822237074, 4604104202232109355),
+                    (4606510841947078167, 4598234378929421654),
+                    (4604556534727260239, 4605191631973116897),
+                    (4590100420354339096, 4601272869080565846),
+                ],
+            ),
+            (
+                0xDEAD_BEEF_CAFE_BABE,
+                1,
+                [
+                    (4601696774060167586, 4600342558473965702),
+                    (4606736483222833925, 4606414670614326461),
+                    (4605762943070079257, 4602418259090252362),
+                    (4604741717228537515, 4605619411408284001),
+                    (4587046593447115568, 4605072681985962725),
+                    (4603136143415973983, 4606599778115783859),
+                    (4600964777104257630, 4603708292858432461),
+                ],
+            ),
+            (
+                0xDEAD_BEEF_CAFE_BABE,
+                199,
+                [
+                    (4600038945769575198, 4601204896149111226),
+                    (4606601360798344035, 4602296315114263010),
+                    (4606832310954896987, 4601096777666706902),
+                    (4603105645320139221, 4602867759425777545),
+                    (4604884234179526659, 4599838224580148842),
+                    (4592855993318501240, 4600587363527914730),
+                    (4593637819081454760, 4603997042207565613),
+                ],
+            ),
+        ];
+
+        let mut cases_checked = 0_usize;
+        for &(seed, stream, pairs) in PINNED_UNIFORM_PAIRS {
+            let mut expected = Vec::with_capacity(14);
+            for (u1_bits, u2_bits) in pairs {
+                let (z1, z2) =
+                    box_muller(f64::from_bits(u1_bits), f64::from_bits(u2_bits)).unwrap();
+                expected.push(z1);
+                expected.push(z2);
+            }
+            for len in [1_usize, 5, 6, 13] {
+                let mut got = vec![0.0_f64; len];
+                PhiloxRng::with_stream(seed, stream)
+                    .fill_std_normals(&mut got)
+                    .unwrap();
+                for idx in 0..len {
+                    assert_eq!(
+                        got[idx].to_bits(),
+                        expected[idx].to_bits(),
+                        "mismatch seed={seed} stream={stream} len={len} idx={idx}"
+                    );
                 }
+                cases_checked += 1;
             }
         }
+        assert_eq!(cases_checked, 36);
+
+        // Stream boundary across the 32-bit word boundary produces distinct normals.
+        let mut lo = [0.0_f64; 5];
+        let mut hi = [0.0_f64; 5];
+        PhiloxRng::with_stream(42, 0xFFFF_FFFF)
+            .fill_std_normals(&mut lo)
+            .unwrap();
+        PhiloxRng::with_stream(42, 0x1_0000_0000)
+            .fill_std_normals(&mut hi)
+            .unwrap();
+        assert_ne!(lo[0].to_bits(), hi[0].to_bits());
+    }
+
+    #[test]
+    fn online_covariance_preserves_extreme_variance_and_constant_control() {
+        let mut seq = OnlineCovariance::new();
+        for v in [0.0, 6e153, 6e153, 6e153] {
+            seq.update(v, v).unwrap();
+        }
+        assert!((seq.get_variance_x().unwrap().unwrap() - 9e306).abs() / 9e306 < 1e-12);
+
+        let mut left = OnlineCovariance::new();
+        left.update(0.0, 0.0).unwrap();
+        left.update(6e153, 6e153).unwrap();
+        let mut right = OnlineCovariance::new();
+        right.update(6e153, 6e153).unwrap();
+        right.update(6e153, 6e153).unwrap();
+        left.merge(&right).unwrap();
+        assert!((left.get_variance_x().unwrap().unwrap() - 9e306).abs() / 9e306 < 1e-12);
+
+        // Constant control leaves variance unreduced and beta unavailable.
+        let mut const_ctrl = OnlineCovariance::new();
+        for &(x, y) in &[(1.0, 5.0), (3.0, 5.0), (5.0, 5.0)] {
+            const_ctrl.update(x, y).unwrap();
+        }
+        assert_eq!(const_ctrl.get_optimal_beta().unwrap(), None);
+        let adj = apply_control_variate(
+            const_ctrl.get_mean_x().unwrap().unwrap(),
+            const_ctrl.get_variance_x().unwrap().unwrap(),
+            const_ctrl.get_mean_y().unwrap().unwrap(),
+            const_ctrl.get_variance_y().unwrap().unwrap(),
+            const_ctrl.get_covariance().unwrap().unwrap(),
+            5.0,
+            3,
+        )
+        .unwrap();
+        assert_eq!(adj.mean, 3.0);
     }
 }

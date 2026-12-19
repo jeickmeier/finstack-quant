@@ -194,7 +194,14 @@ fn pv_is_discounted_to_as_of_and_includes_flows_before_settlement() {
 
     let curve = DiscountCurve::builder("USD-OIS")
         .base_date(issue)
-        .knots((0..=5).map(|i| (f64::from(i), (-0.03 * f64::from(i)).exp())))
+        .knots([
+            (0.0, 1.0),
+            (1.0, 0.970_445_533_548_508_2),
+            (2.0, 0.941_764_533_584_248_7),
+            (3.0, 0.913_931_185_271_228_2),
+            (4.0, 0.886_920_436_717_157_5),
+            (5.0, 0.860_707_976_425_057_8),
+        ])
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -204,25 +211,9 @@ fn pv_is_discounted_to_as_of_and_includes_flows_before_settlement() {
         .insert(curve)
         .expect("insert market curve");
 
-    let df = |d: finstack_quant_core::dates::Date| {
-        (-0.03 * (d - as_of).whole_days() as f64 / 365.0).exp()
-    };
-    let coupon = |start: finstack_quant_core::dates::Date,
-                  end: finstack_quant_core::dates::Date| {
-        10_000_000.0 * 0.05 * (end - start).whole_days() as f64 / 360.0
-    };
-    let dates = [
-        issue,
-        date!(2025 - 04 - 01),
-        date!(2025 - 07 - 01),
-        date!(2025 - 10 - 01),
-        date!(2026 - 01 - 01),
-    ];
-    let mut expected = 10_000_000.0 * df(dates[4]);
-    for pair in dates.windows(2) {
-        expected += coupon(pair[0], pair[1]) * df(pair[1]);
-    }
-
+    // Hand DCF in USD. Coupons accrue for 90, 91, 92 and 92 days,
+    // payable in 1, 92, 184 and 276 days with principal on the last day.
+    let expected = 10_276_902.555_490_34;
     let pv = loan.value(&market, as_of).unwrap().amount();
     assert!((pv - expected).abs() < 1e-4, "pv {pv} vs hand {expected}");
 }

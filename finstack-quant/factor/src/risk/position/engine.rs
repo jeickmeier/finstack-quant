@@ -45,11 +45,12 @@ pub struct PositionVarContribution {
     /// ```
     pub component_var: f64,
 
-    /// Component VaR as a fraction of total portfolio VaR.
+    /// Component VaR as a fraction of total portfolio VaR, or `None` when
+    /// `portfolio_var` is zero.
     ///
-    /// `relative_var = component_var / portfolio_var`. Sums to 1.0.
+    /// `relative_var = component_var / portfolio_var`. Sums to 1.0 when defined.
     /// A negative value indicates the position is a diversifier.
-    pub relative_var: f64,
+    pub relative_var: Option<f64>,
 
     /// Marginal VaR: per-unit sensitivity of portfolio VaR to this position.
     ///
@@ -98,8 +99,9 @@ pub struct PositionEsContribution {
     /// ```
     pub component_es: f64,
 
-    /// Component ES as a fraction of total portfolio ES.
-    pub relative_es: f64,
+    /// Component ES as a fraction of total portfolio ES, or `None` when
+    /// `portfolio_es` is zero.
+    pub relative_es: Option<f64>,
 
     /// Marginal ES: per-unit sensitivity of portfolio ES to this position.
     ///
@@ -134,14 +136,26 @@ finstack_quant_core::wire_fields! {
     #[derive(Debug, Clone, PartialEq, schemars::JsonSchema)]
     #[schemars(deny_unknown_fields)]
     pub struct PositionRiskDecomposition {
-        /// Total portfolio VaR.
+        /// Unclipped signed boundary VaR P&L before loss clamping (`min(raw, 0)`).
+        ///
+        /// Equals [`Self::portfolio_var`] in parametric mode. Preserves positive
+        /// signed gain tails in historical mode when [`Self::portfolio_var`] is `0.0`.
+        pub raw_portfolio_var: f64,
+
+        /// Unclipped signed tail mean ES P&L before loss clamping (`min(raw, 0)`).
+        ///
+        /// Equals [`Self::portfolio_es`] in parametric mode. Preserves positive
+        /// signed gain tails in historical mode when [`Self::portfolio_es`] is `0.0`.
+        pub raw_portfolio_es: f64,
+
+        /// Total portfolio VaR (loss-clipped at zero for historical tails).
         ///
         /// Loss convention (workspace-wide): VaR follows the P&L sign, so
         /// losses are reported as **negative** numbers, matching the
         /// factor-level engines and `analytics::value_at_risk`.
         pub portfolio_var: f64,
 
-        /// Total portfolio Expected Shortfall.
+        /// Total portfolio Expected Shortfall (loss-clipped at zero for historical tails).
         ///
         /// Same loss convention as [`Self::portfolio_var`]; ES lies at or
         /// beyond VaR in the loss tail (`portfolio_es <= portfolio_var`).
@@ -149,6 +163,10 @@ finstack_quant_core::wire_fields! {
 
         /// Confidence level used for both VaR and ES.
         pub confidence: f64,
+
+        /// Empirical tail mass `(1 - confidence) * n_scenarios` in observation
+        /// equivalents (`None` in parametric mode).
+        pub tail_mass: Option<f64>,
 
         /// Method used for decomposition.
         pub method: DecompositionMethod,
@@ -250,7 +268,9 @@ impl PositionRiskDecomposition {
                 ),
                 TableColumn::new(
                     "relative_var",
-                    TableColumnData::Float64(rows.iter().map(|row| row.relative_var).collect()),
+                    TableColumnData::NullableFloat64(
+                        rows.iter().map(|row| row.relative_var).collect(),
+                    ),
                 ),
                 TableColumn::new(
                     "marginal_var",
@@ -278,7 +298,7 @@ impl PositionRiskDecomposition {
                     TableColumnData::NullableFloat64(
                         matched_es
                             .iter()
-                            .map(|row| row.map(|es| es.relative_es))
+                            .map(|row| row.and_then(|es| es.relative_es))
                             .collect(),
                     ),
                 ),
@@ -383,57 +403,6 @@ fn validate_decomposition_inputs(
     Ok(())
 }
 
-// Incremental VaR
-
-/// Compute incremental VaR for all positions in O(n) total.
-///
-/// Textbook definition: incremental VaR for position `k` is the change in
-/// portfolio VaR caused by removing position `k`, with the remaining
-/// positions held at their existing weights (no renormalization):
-///
-/// ```text
-///   variance_excl_k = w' Σ w  -  2 w_k (Σ w)_k  +  w_k²  Σ_{kk}
-///   var_excl_k      = -z_α · sqrt(max(variance_excl_k, 0))
-///   incremental_k   = portfolio_var - var_excl_k
-/// ```
-///
-/// This matches Jorion (2007) §7.2.3 and the definition used in standard
-/// risk-system reference implementations. It differs from the older
-/// implementation in this file, which renormalized the remaining weights
-/// by `S - w_k` (where `S = Σ_i w_i`). The renormalized form silently
-/// magnifies `var_excl_k` when `S - w_k` is small and produces
-/// counter-intuitive negative incrementals for non-diversifying positions;
-/// it is not a textbook quantity.
-///
-/// The `sigma_w` argument must equal `Σ w`; this keeps the routine
-/// allocation- and matrix-free.
-fn compute_incremental_var(
-    weights: &[f64],
-    sigma_w: &[f64],
-    covariance: &[f64],
-    portfolio_variance: f64,
-    portfolio_var: f64,
-    z_alpha: f64,
-    n: usize,
-) -> Vec<f64> {
-    (0..n)
-        .map(|k| {
-            let w_k = weights[k];
-            let sw_k = sigma_w[k];
-            let cov_kk = covariance[k * n + k];
-
-            let variance_excl =
-                (portfolio_variance - 2.0 * w_k * sw_k + w_k * w_k * cov_kk).max(0.0);
-
-            // Loss-signed: VaR excluding k is also a negative number, so the
-            // incremental (VaR_with − VaR_without) is negative for a
-            // risk-adding position and positive for a diversifier.
-            let var_excl = -(z_alpha * variance_excl.sqrt());
-            portfolio_var - var_excl
-        })
-        .collect()
-}
-
 // Parametric engine
 
 /// Decompose portfolio VaR and ES into position contributions via parametric
@@ -488,9 +457,12 @@ pub fn parametric_var_decomposition(
 
     if n == 0 {
         return Ok(PositionRiskDecomposition {
+            raw_portfolio_var: 0.0,
+            raw_portfolio_es: 0.0,
             portfolio_var: 0.0,
             portfolio_es: 0.0,
             confidence,
+            tail_mass: None,
             method: DecompositionMethod::Parametric,
             var_contributions: Vec::new(),
             es_contributions: Vec::new(),
@@ -499,123 +471,71 @@ pub fn parametric_var_decomposition(
         });
     }
 
+    let quad = finstack_quant_core::math::linalg::symmetric_quadratic_form(covariance, weights)?;
     let (z_alpha, es_multiplier) = tail_multipliers(confidence)?;
 
-    // If w'Σw loses precision at the bottom of the exponent range, remove
-    // the common exposure scale before squaring. Only money amounts scale
-    // back afterwards. Euler shares and marginal risks are homogeneous of
-    // degree zero.
-    let moments = |w: &[f64]| {
-        let sw = super::super::matvec_square(covariance, w);
-        let variance: f64 = w.iter().zip(&sw).map(|(x, y)| x * y).sum();
-        (sw, variance)
-    };
-    let (mut sigma_w, mut raw_variance) = moments(weights);
-    let scaled;
-    let mut exposure_scale = 1.0;
-    let mut weights = weights;
-    if raw_variance.abs() < f64::MIN_POSITIVE {
-        let largest = weights.iter().fold(0.0_f64, |peak, w| peak.max(w.abs()));
-        if largest > 0.0 && largest < 1.0 {
-            exposure_scale = largest;
-            scaled = weights.iter().map(|w| w / largest).collect::<Vec<_>>();
-            weights = &scaled;
-            (sigma_w, raw_variance) = moments(weights);
-        }
-    }
-    let variance = super::super::validated_variance(raw_variance)?;
-    let sigma_p = variance.sqrt();
-
-    // Loss convention (workspace-wide): VaR and ES follow the P&L sign,
-    // so losses are reported as negative numbers — matching the
-    // factor-level engines and `analytics::value_at_risk`.
-    let portfolio_var = -(sigma_p * z_alpha);
-    let portfolio_es = -(sigma_p * es_multiplier);
-
-    // Guard against zero-risk portfolio to avoid division by zero.
-    let inv_sigma = if sigma_p > 0.0 { 1.0 / sigma_p } else { 0.0 };
+    let portfolio_var = quad.scaled_total(-z_alpha)?;
+    let portfolio_es = quad.scaled_total(-es_multiplier)?;
 
     let mut var_contributions = Vec::with_capacity(n);
     let mut es_contributions = Vec::with_capacity(n);
-    // Accumulated inline (ascending position order) so the Euler residual
-    // below does not need a second pass over `var_contributions`.
-    let mut sum_component_var = 0.0;
+    let mut comp_vars = Vec::with_capacity(n);
+    let mut comp_ess = Vec::with_capacity(n);
 
-    for i in 0..n {
-        // Component variance = w_i * (Sigma * w)_i.
-        let cv_i = weights[i] * sigma_w[i];
+    for (i, position_id) in position_ids.iter().enumerate() {
+        let component_var = quad.scaled_component(i, -z_alpha)?;
+        let marginal_var = quad.scaled_marginal(i, -z_alpha)?;
+        let relative_var = quad.relative_share(i)?;
 
-        // Component VaR = -CV_i / sigma_p * z_alpha (loss-signed).
-        let component_var = -(cv_i * inv_sigma * z_alpha);
-        sum_component_var += component_var;
+        let component_es = quad.scaled_component(i, -es_multiplier)?;
+        let marginal_es = quad.scaled_marginal(i, -es_multiplier)?;
+        let relative_es = quad.relative_share(i)?;
 
-        // Marginal VaR = -(Sigma * w)_i / sigma_p * z_alpha (loss-signed).
-        let marginal_var = -(sigma_w[i] * inv_sigma * z_alpha);
-
-        // Relative VaR = CVaR_i / VaR_p.
-        let relative_var = if portfolio_var != 0.0 {
-            component_var / portfolio_var
-        } else {
-            0.0
-        };
-
-        // Component ES = -CV_i / sigma_p * phi(z_alpha) / (1 - alpha) (loss-signed).
-        let component_es = -(cv_i * inv_sigma * es_multiplier);
-
-        // Marginal ES = -(Sigma * w)_i / sigma_p * phi(z) / (1 - alpha) (loss-signed).
-        let marginal_es = -(sigma_w[i] * inv_sigma * es_multiplier);
-
-        // Relative ES = CES_i / ES_p.
-        let relative_es = if portfolio_es != 0.0 {
-            component_es / portfolio_es
-        } else {
-            0.0
-        };
+        comp_vars.push(component_var);
+        comp_ess.push(component_es);
 
         var_contributions.push(PositionVarContribution {
-            position_id: position_ids[i].clone(),
-            component_var: component_var * exposure_scale,
+            position_id: position_id.clone(),
+            component_var,
             relative_var,
-            marginal_var: Some(marginal_var),
+            marginal_var,
             incremental_var: None,
         });
 
         es_contributions.push(PositionEsContribution {
-            position_id: position_ids[i].clone(),
-            component_es: component_es * exposure_scale,
+            position_id: position_id.clone(),
+            component_es,
             relative_es,
-            marginal_es: Some(marginal_es),
+            marginal_es,
         });
     }
 
-    // Incremental VaR (expensive leave-one-out).
+    let sum_component_var =
+        super::super::verify_conservation(portfolio_var, &comp_vars, "parametric position VaR")?;
+    super::super::verify_conservation(portfolio_es, &comp_ess, "parametric position ES")?;
+
+    // Leave-one-out incremental VaR using checked quadratic evaluation on original weights.
     if compute_incremental && n > 1 {
-        let incremental = compute_incremental_var(
-            weights,
-            &sigma_w,
-            covariance,
-            variance,
-            portfolio_var,
-            z_alpha,
-            n,
-        );
-        for (contribution, ivar) in var_contributions.iter_mut().zip(incremental) {
-            contribution.incremental_var = Some(ivar * exposure_scale);
+        for (k, contribution) in var_contributions.iter_mut().enumerate() {
+            let reduced = finstack_quant_core::math::linalg::symmetric_quadratic_form_excluding(
+                covariance, weights, k,
+            )?;
+            let var_excl = reduced.scaled_total(-z_alpha)?;
+            contribution.incremental_var = Some(portfolio_var - var_excl);
         }
     } else if compute_incremental && n == 1 {
-        // Single-position portfolio: incremental VaR equals portfolio VaR.
-        var_contributions[0].incremental_var = Some(portfolio_var * exposure_scale);
+        var_contributions[0].incremental_var = Some(portfolio_var);
     }
 
-    // Euler residual (parametric only; meaningful as a numerical diagnostic).
-    // `sum_component_var` was accumulated inline above in the same ascending
-    // position order this fold would use, so the result is unchanged.
-    let euler_residual = Some((portfolio_var - sum_component_var) * exposure_scale);
+    let euler_residual = Some(portfolio_var - sum_component_var);
 
     Ok(PositionRiskDecomposition {
-        portfolio_var: portfolio_var * exposure_scale,
-        portfolio_es: portfolio_es * exposure_scale,
+        raw_portfolio_var: portfolio_var,
+        raw_portfolio_es: portfolio_es,
+        portfolio_var,
+        portfolio_es,
         confidence,
+        tail_mass: None,
         method: DecompositionMethod::Parametric,
         var_contributions,
         es_contributions,
@@ -651,52 +571,87 @@ pub fn parametric_var_decomposition(
 /// - Hallerbach (2003): Decomposing portfolio Value-at-Risk. `docs/REFERENCES.md#hallerbach-2003-decomposing-var`
 pub(in crate::risk) fn historical_var_decomposition_prepared(
     prepared: &PreparedHistoricalScenarios<'_>,
-) -> PositionRiskDecomposition {
+) -> Result<PositionRiskDecomposition> {
     let position_ids = prepared.position_ids;
     let n_scenarios = prepared.n_scenarios;
     let confidence = prepared.confidence;
     let n = position_ids.len();
 
     if n == 0 || n_scenarios == 0 {
-        return PositionRiskDecomposition {
+        return Ok(PositionRiskDecomposition {
+            raw_portfolio_var: 0.0,
+            raw_portfolio_es: 0.0,
             portfolio_var: 0.0,
             portfolio_es: 0.0,
             confidence,
+            tail_mass: Some(0.0),
             method: DecompositionMethod::Historical,
             var_contributions: Vec::new(),
             es_contributions: Vec::new(),
             n_positions: n,
             euler_residual: None,
-        };
+        });
     }
 
     let tail = &prepared.tail;
     let portfolio_pnls = &prepared.portfolio_pnls;
     // Every row on the weighted boundary has the same signed portfolio P&L.
-    let portfolio_var = portfolio_pnls[tail.before_boundary].1.min(0.0);
-
+    let raw_portfolio_var = portfolio_pnls[tail.before_boundary].1;
     let raw_portfolio_es = prepared.portfolio_tail_mean;
+    let portfolio_var = raw_portfolio_var.min(0.0);
     let portfolio_es = raw_portfolio_es.min(0.0);
-    let mut component_es_vec = prepared.position_tail_means.clone();
+    if !raw_portfolio_var.is_finite()
+        || !raw_portfolio_es.is_finite()
+        || !portfolio_var.is_finite()
+        || !portfolio_es.is_finite()
+    {
+        return Err(finstack_quant_core::Error::Validation(
+            "historical portfolio VaR/ES is not finite".into(),
+        ));
+    }
 
-    // Gain-clamp Euler consistency: when the tail mean is a gain the
-    // total ES clamps to zero above, so the components must be zeroed in
-    // the same branch or they no longer sum to the total.
-    if raw_portfolio_es > 0.0 {
-        component_es_vec.fill(0.0);
+    let component_es_vec = if portfolio_es == 0.0 {
+        vec![0.0; n]
+    } else {
+        prepared.position_tail_means.clone()
+    };
+    if let Some(&bad) = component_es_vec.iter().find(|v| !v.is_finite()) {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "non-finite historical component ES ({bad})"
+        )));
     }
 
     // Component VaR via Tasche scaling: CVaR_i = CES_i * (VaR / ES).
-    // A positive change of monetary unit must preserve the risk shares.
-    let var_es_ratio = if portfolio_es != 0.0 {
-        portfolio_var / portfolio_es
+    // No small-ES cutoff: a tiny nonzero ES still allocates portfolio VaR
+    // unless VaR itself or ES is genuinely zero.
+    let component_var_vec: Vec<f64> = if portfolio_var == 0.0 || portfolio_es == 0.0 {
+        vec![0.0; n]
     } else {
-        0.0
+        let var_es_ratio = portfolio_var / portfolio_es;
+        if !var_es_ratio.is_finite() {
+            return Err(finstack_quant_core::Error::Validation(
+                "non-finite VaR/ES scaling ratio in historical decomposition".into(),
+            ));
+        }
+        let mut out = Vec::with_capacity(n);
+        for &ces in &component_es_vec {
+            let cv = ces * var_es_ratio;
+            if !cv.is_finite() {
+                return Err(finstack_quant_core::Error::Validation(
+                    "non-finite ES-proportional component VaR in historical decomposition".into(),
+                ));
+            }
+            out.push(cv);
+        }
+        out
     };
-    let component_var_vec: Vec<f64> = component_es_vec
-        .iter()
-        .map(|ces| ces * var_es_ratio)
-        .collect();
+
+    super::super::verify_conservation(portfolio_es, &component_es_vec, "historical component ES")?;
+    super::super::verify_conservation(
+        portfolio_var,
+        &component_var_vec,
+        "historical component VaR",
+    )?;
 
     // Marginal VaR/ES are not analytically available from raw scenario
     // P&Ls: they require either position weights (to differentiate)
@@ -707,15 +662,27 @@ pub(in crate::risk) fn historical_var_decomposition_prepared(
 
     for i in 0..n {
         let relative_var = if portfolio_var != 0.0 {
-            component_var_vec[i] / portfolio_var
+            let share = component_var_vec[i] / portfolio_var;
+            if !share.is_finite() {
+                return Err(finstack_quant_core::Error::Validation(
+                    "non-finite historical component VaR share".into(),
+                ));
+            }
+            Some(share)
         } else {
-            0.0
+            None
         };
 
         let relative_es = if portfolio_es != 0.0 {
-            component_es_vec[i] / portfolio_es
+            let share = component_es_vec[i] / portfolio_es;
+            if !share.is_finite() {
+                return Err(finstack_quant_core::Error::Validation(
+                    "non-finite historical component ES share".into(),
+                ));
+            }
+            Some(share)
         } else {
-            0.0
+            None
         };
 
         var_contributions.push(PositionVarContribution {
@@ -734,20 +701,19 @@ pub(in crate::risk) fn historical_var_decomposition_prepared(
         });
     }
 
-    // Euler residual is algebraically zero in historical mode because
-    // CVaR_i = CES_i * (VaR/ES) and sum(CES_i) = ES by construction.
-    // Reporting it as None avoids implying a diagnostic that does not
-    // exist here.
-    PositionRiskDecomposition {
+    Ok(PositionRiskDecomposition {
+        raw_portfolio_var,
+        raw_portfolio_es,
         portfolio_var,
         portfolio_es,
         confidence,
+        tail_mass: Some(tail.tail_mass),
         method: DecompositionMethod::Historical,
         var_contributions,
         es_contributions,
         n_positions: n,
         euler_residual: None,
-    }
+    })
 }
 
 /// Flatten per-position scenario P&Ls into a scenario-major buffer.

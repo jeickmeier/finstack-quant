@@ -71,7 +71,7 @@
 //! - [`validation`]: Generic invariant-checking helpers
 //!
 //! # Minimum Supported Rust Version (MSRV)
-//! This crate targets **Rust 1.97.1**. It is tested in CI and follows the
+//! This crate targets **Rust 1.100.1**. It is tested in CI and follows the
 //! standard *cargo-semver* guideline: MSRV may only bump in a **minor** release.
 //!
 //! # References

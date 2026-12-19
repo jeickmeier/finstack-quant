@@ -33,16 +33,7 @@ fn maturity() -> Date {
 
 fn market() -> MarketContext {
     MarketContext::new()
-        .insert(
-            DiscountCurve::builder("USD-OIS")
-                .base_date(close())
-                .knots((0..=10).map(|i| (f64::from(i), (-0.04 * f64::from(i)).exp())))
-                .day_count(finstack_quant_core::dates::DayCount::Act365F)
-                .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-                .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-                .build()
-                .expect("curve"),
-        )
+        .insert(DiscountCurve::flat("USD-OIS", close(), 0.04, DayCount::Act365F).expect("curve"))
         .expect("insert market curve")
 }
 
@@ -131,28 +122,16 @@ fn a_non_deferrable_class_b_coupon_is_covered_from_principal() {
         .map(|run| run.tranches)
         .expect("simulation");
 
-    let first = |flows: &[(Date, Money)]| flows.first().map_or(0.0, |(_, amount)| amount.amount());
-    // The ABS pays monthly: coupons accrue Act/360 over the first period.
-    let first_date = covered["A"].interest_flows[0].0;
-    let days = f64::from((first_date - close()).whole_days() as i32);
-    let a_due = 60_000_000.0 * 0.05 * days / 360.0;
-    let b_due = 20_000_000.0 * 0.07 * days / 360.0;
-    assert!(
-        (first(&deferring["A"].interest_flows) - a_due).abs() < 1_000.0,
-        "the senior coupon is covered from principal by convention: {}",
-        first(&deferring["A"].interest_flows)
-    );
-    let deferred = deferring["B"]
-        .deferred_flows
-        .first()
-        .copied()
-        .expect("a deferrable Class B defers its first coupon");
+    // USD coupons calculated offline at 5% on 60m and 7% on 20m.
+    // ACT/360 over the 31-day first accrual, within one cent.
+    let first_date = d(2024, 2, 1);
+    for flows in [&deferring["A"].interest_flows, &covered["A"].interest_flows] {
+        assert_eq!(flows[0].0, first_date);
+        assert!((flows[0].1.amount() - 258_333.333_333).abs() < 0.01);
+    }
+    let deferred = &deferring["B"].deferred_flows[0];
     assert_eq!(deferred.0, first_date);
-    assert!(
-        (deferred.1.amount() - b_due).abs() < 1_000.0,
-        "the whole Class B coupon defers when interest is exhausted: {} vs {b_due}",
-        deferred.1.amount()
-    );
+    assert!((deferred.1.amount() - 120_555.555_556).abs() < 0.01);
     assert!(
         deferring["B"]
             .interest_flows
@@ -160,15 +139,12 @@ fn a_non_deferrable_class_b_coupon_is_covered_from_principal() {
             .all(|(date, _)| *date > first_date),
         "no Class B coupon cash in the first period"
     );
-    assert!(
-        (first(&covered["B"].interest_flows) - b_due).abs() < 1_000.0,
-        "a non-deferrable Class B is covered in full from principal: {} vs {b_due}",
-        first(&covered["B"].interest_flows)
-    );
-    assert!(
-        first(&covered["A"].principal_flows) < first(&deferring["A"].principal_flows),
-        "the principal that covers B's coupon is not paid to A"
-    );
+    let paid = &covered["B"].interest_flows[0];
+    assert_eq!(paid.0, first_date);
+    assert!((paid.1.amount() - 120_555.555_556).abs() < 0.01);
+    // The first 30% CPR payment funds both classes when B cannot defer.
+    assert!((covered["A"].principal_flows[0].1.amount() - 2_721_886.371_011).abs() < 0.01);
+    assert!((deferring["A"].principal_flows[0].1.amount() - 2_842_441.926_567).abs() < 0.01);
 }
 
 /// `new_standard(DealType::Clo, ...)` keeps the seniority claim convention: the senior coupon is

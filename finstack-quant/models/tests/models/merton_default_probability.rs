@@ -1,4 +1,3 @@
-use finstack_quant_core::math::special_functions::norm_cdf;
 use finstack_quant_models::credit::{AssetDynamics, MertonBarrierType, MertonModel};
 
 #[test]
@@ -34,12 +33,8 @@ fn active_jump_mixture_retains_subnormal_variance_widths() {
     )
     .unwrap();
     // Conditional on n jumps, the standardized distance is 0.1 / sqrt(1+n).
-    let mut weight = (-1.0_f64).exp();
-    let mut expected = 0.0;
-    for n in 1..=32 {
-        expected += weight * norm_cdf(-0.1 / f64::from(n).sqrt()).unwrap();
-        weight /= f64::from(n);
-    }
+    // Offline NormalDist and Poisson(1) mixture through 39 jumps.
+    let expected = 0.4691901102378508;
     assert!((model.default_probability(1.0).unwrap() - expected).abs() < 1e-14);
 }
 
@@ -345,7 +340,7 @@ fn first_passage_zero_drift_reflection_sign() {
     // Parameters chosen so mu = r - q - 0.5*sigma^2 = 0 exactly.
     // r = 0.5 * sigma^2, q = 0.0, sigma = 0.2  =>  r = 0.02.
     let sigma: f64 = 0.2;
-    let r = 0.5 * sigma * sigma; // = 0.02
+    let r = 0.02;
     let t = 3.0_f64;
     let v = 120.0_f64;
     let b = 100.0_f64;
@@ -369,9 +364,7 @@ fn first_passage_zero_drift_reflection_sign() {
     let pd = model.default_probability(t).expect("valid model horizon");
 
     // When mu = 0, H = B (no barrier growth), d = ln(V/B) / (sigma*sqrt(T)).
-    let d = (v / b).ln() / (sigma * t.sqrt());
-    let expected = 2.0 * norm_cdf(-d).expect("valid Gaussian variate");
-
+    let expected = 0.5986679736904654; // Offline NormalDist reflection law.
     assert!(
         (pd - expected).abs() < 1e-10,
         "Black-Cox zero-drift PD should be 2*N(-d) = {expected:.10}, got {pd:.10}"
@@ -409,16 +402,7 @@ fn first_passage_nonzero_drift_reflection_sign() {
     let pd = model.default_probability(t).expect("valid model horizon");
 
     // Closed-form reference (mu != 0, barrier_growth_rate = 0 => H = B).
-    let mu = r - q - 0.5 * sigma * sigma; // = 0.02
-    let sqrt_t = t.sqrt();
-    let sigma_sqrt_t = sigma * sqrt_t;
-    let log_v_h = (v / b).ln();
-    let d_plus = (log_v_h + mu * t) / sigma_sqrt_t;
-    let d_minus = (log_v_h - mu * t) / sigma_sqrt_t;
-    let exponent = -2.0 * mu / (sigma * sigma);
-    let expected = norm_cdf(-d_plus).expect("valid Gaussian variate")
-        + (v / b).powf(exponent) * norm_cdf(-d_minus).expect("valid Gaussian variate");
-
+    let expected = 0.5437814669626494; // Offline NormalDist reflection law.
     assert!(
         (pd - expected).abs() < 1e-10,
         "Black-Cox non-zero-drift PD should be {expected:.10}, got {pd:.10}"
@@ -483,7 +467,9 @@ fn kmv_edf_workflow_produces_a_plausible_one_year_default_rate() {
         .default_probability_with_drift(0.09, 1.0)
         .expect("supported");
     assert!(dd > 0.0, "a solvent firm should have positive DD, got {dd}");
-    assert!((edf - norm_cdf(-dd).expect("valid Gaussian variate")).abs() < 1e-12);
+    // Independent QuantLib BlackCalculator equity and delta inversion.
+    assert!((dd - 4.215205313130878).abs() < 1e-8);
+    assert!((edf - 0.000012477552760099541).abs() < 1e-12);
 }
 
 #[test]

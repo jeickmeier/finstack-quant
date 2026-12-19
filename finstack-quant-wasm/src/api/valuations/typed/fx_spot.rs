@@ -25,7 +25,9 @@ instrument_class!(
     /// console.log(JSON.parse(spot.toJson()).instrument.type);
     /// spot.free();
     /// ```
-    JsFxSpot, "FxSpot", FxSpot
+    JsFxSpot,
+    "FxSpot",
+    FxSpot
 );
 instrument_surface!(
     JsFxSpot,
@@ -90,13 +92,19 @@ builder_class!(
     /// updated.free();
     /// initial.free();
     /// ```
-    JsFxSpotBuilder, "FxSpotBuilder", FxSpotBuilder, JsFxSpot, |b| b.build()
+    JsFxSpotBuilder,
+    "FxSpotBuilder",
+    FxSpotBuilder,
+    JsFxSpot,
+    |b| b.build()
 );
 
 to_builder_method!(
     /// Seed an independent builder from the complete contract.
     /// @returns Builder carrying contractual terms, settlement state and market identifiers.
-    JsFxSpot, "FxSpot", JsFxSpotBuilder
+    JsFxSpot,
+    "FxSpot",
+    JsFxSpotBuilder
 );
 
 setters!(JsFxSpotBuilder, "FxSpotBuilder", {

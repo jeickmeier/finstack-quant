@@ -11,6 +11,7 @@ pub(super) fn checked_calibrate(envelope: &CalibrationEnvelope) -> CalibrationRe
         "calibration must fit: {:?}",
         output.result.report
     );
+    assert_eq!(output.result.step_reports.len(), envelope.plan.steps.len());
     assert!(
         output
             .result
@@ -19,4 +20,15 @@ pub(super) fn checked_calibrate(envelope: &CalibrationEnvelope) -> CalibrationRe
             .all(|report| report.success)
     );
     output
+}
+
+/// Rebuild the delivered market for independent, untimed workload checks.
+pub(super) fn checked_market(
+    envelope: &CalibrationEnvelope,
+) -> finstack_quant_core::market_data::context::MarketContext {
+    checked_calibrate(envelope)
+        .result
+        .final_market
+        .try_into()
+        .expect("rebuild calibrated market")
 }

@@ -1,8 +1,9 @@
-//! Tests for the surrounding crate component and its documented behavior.
+//! SABR cube references from QuantLib 1.43, with the exact Hagan B.70a
+//! normal beta-zero limit tabulated via asinh. Tolerances cover floating point
+//! differences in equivalent expansions and interpolation.
 //!
 use finstack_quant_core::market_data::surfaces::SabrParameterData;
 use finstack_quant_core::market_data::surfaces::{VolCube, VolInterpolationMode};
-use finstack_quant_models::volatility::sabr::SabrParameters;
 
 #[test]
 fn test_vol_cube_from_grid_axes() {
@@ -136,7 +137,10 @@ fn total_variance_mode_changes_off_expiry_interpolation() {
         finstack_quant_models::volatility::VolatilityConvention::Lognormal,
     )
     .unwrap();
-    let expected = ((0.5 * 1.0 * v1 * v1 + 0.5 * 5.0 * v5 * v5) / 3.0).sqrt();
+    assert!((v1 - 0.11620015522496001).abs() < 1e-12);
+    assert!((v5 - 0.5952253083519912).abs() < 1e-12);
+    assert!((direct - 0.3523357745354685).abs() < 1e-12);
+    let expected = 0.5454307647153638;
     assert!((interpolated - expected).abs() < 1e-12);
 }
 
@@ -156,7 +160,7 @@ fn total_variance_materialized_slice_matches_canonical_cube_query() {
         finstack_quant_models::volatility::VolatilityConvention::Lognormal,
     )
     .unwrap();
-    let expected = finstack_quant_models::volatility::get_cube_vol_clamped(
+    let canonical = finstack_quant_models::volatility::get_cube_vol_clamped(
         &cube,
         3.0,
         2.0,
@@ -167,7 +171,9 @@ fn total_variance_materialized_slice_matches_canonical_cube_query() {
     let actual =
         finstack_quant_models::volatility::get_cube_expiry_slice_vol(&surface, 2.0, strike)
             .unwrap();
-    assert!((actual - expected).abs() < 1e-12);
+    assert!((actual - 0.5454307647153638).abs() < 1e-12);
+    assert!((canonical - 0.5454307647153638).abs() < 1e-12);
+    assert!((actual - canonical).abs() < 1e-12);
 
     assert!(
         finstack_quant_models::volatility::materialize_cube_expiry_slice(
@@ -295,18 +301,10 @@ fn test_vol_cube_vol_at_grid_node() {
         finstack_quant_models::volatility::VolatilityConvention::Lognormal,
     )
     .unwrap();
-    let expected = SabrParameters {
-        alpha: p.alpha(),
-        beta: p.beta(),
-        nu: p.nu(),
-        rho: p.rho(),
-        shift: p.shift(),
-    }
-    .implied_vol_lognormal(fwd, strike, 1.0)
-    .expect("valid checked inputs");
+    let expected = 0.20428285508051802;
     assert!(
         (vol - expected).abs() < 1e-14,
-        "grid-node vol {vol} != direct SABR {expected}"
+        "grid-node vol {vol} != QuantLib {expected}"
     );
 }
 
@@ -580,7 +578,9 @@ fn materialized_expiry_slice_interpolates_direct_vol_along_tenor() {
             < 1e-14
     );
 
-    let direct_vol_interpolation = 0.5 * (low + high);
+    assert!((low - 0.22858377509413114).abs() < 1e-14);
+    assert!((high - 0.2235500240487184).abs() < 1e-14);
+    let direct_vol_interpolation = 0.22606689957142478;
     let materialized =
         finstack_quant_models::volatility::get_cube_expiry_slice_vol(&surface, tenor, strike)
             .unwrap();
@@ -721,7 +721,45 @@ fn test_vol_cube_vol_normal_price_consistency_positive_rates() {
     let cube = VolCube::from_grid("TEST", &[1.0], &[5.0], &[p], &[fwd]).unwrap();
     let t = 1.0;
 
-    for strike in [0.02, 0.025, 0.03, 0.035, 0.045] {
+    // Black and Bachelier columns are independent QuantLib premiums and
+    // price-equivalent implied vols. Check those calls as well as the cube.
+    for (strike, black, normal, premium, equivalent) in [
+        (
+            0.02,
+            0.2562324466378986,
+            0.006306442242212767,
+            0.010151119623442218,
+            0.0063022479700007294,
+        ),
+        (
+            0.025,
+            0.22465257131583288,
+            0.006149530009012038,
+            0.005721891940157259,
+            0.006147961439300145,
+        ),
+        (
+            0.03,
+            0.20428285508051802,
+            0.0061181715304190806,
+            0.00244066744414771,
+            0.006117846024472027,
+        ),
+        (
+            0.035,
+            0.19355093365905074,
+            0.006268197076209987,
+            0.0007565710161833503,
+            0.006268194887811422,
+        ),
+        (
+            0.045,
+            0.1909269803651349,
+            0.007053553154295299,
+            4.234064178343097e-05,
+            0.007052559119879193,
+        ),
+    ] {
         let sigma_ln = finstack_quant_models::volatility::get_cube_vol(
             &cube,
             1.0,
@@ -761,7 +799,11 @@ fn test_vol_cube_vol_normal_price_consistency_positive_rates() {
         )
         .unwrap();
 
-        let rel = (sigma_n - sigma_n_exact).abs() / sigma_n_exact;
+        assert!((sigma_ln - black).abs() < 1e-12);
+        assert!((sigma_n - normal).abs() < 1e-12);
+        assert!((price - premium).abs() < 1e-12);
+        assert!((sigma_n_exact - equivalent).abs() < 1e-10);
+        let rel = (sigma_n - equivalent).abs() / equivalent;
         assert!(
             rel < 0.01,
             "strike {strike}: Hagan normal {sigma_n} vs price-implied {sigma_n_exact} (rel {rel})"
@@ -823,7 +865,11 @@ fn test_vol_cube_vol_normal_negative_rates_with_shift() {
     )
     .unwrap();
 
-    let rel = (sigma_n - sigma_n_exact).abs() / sigma_n_exact;
+    assert!((sigma_ln - 0.2717008699087979).abs() < 1e-12);
+    assert!((sigma_n - 0.00445694507856521).abs() < 1e-12);
+    assert!((price - 0.0006663243689759812).abs() < 1e-12);
+    assert!((sigma_n_exact - 0.004456977405839772).abs() < 1e-10);
+    let rel = (sigma_n - 0.004456977405839772).abs() / 0.004456977405839772;
     assert!(
         rel < 0.01,
         "Hagan normal {sigma_n} vs shifted-Black price-implied {sigma_n_exact} (rel {rel})"
@@ -856,7 +902,9 @@ fn test_vol_cube_vol_normal_atm_approximation() {
     )
     .unwrap();
 
-    let approx = sigma_ln * fwd;
+    assert!((sigma_ln - 0.20428285508051802).abs() < 1e-12);
+    assert!((sigma_n - 0.0061181715304190806).abs() < 1e-12);
+    let approx = 0.00612848565241554;
     let rel = (sigma_n - approx).abs() / approx;
     assert!(
         rel < 0.01,
@@ -997,75 +1045,103 @@ fn cube_lookups_agree_on_explicit_quote_conventions() {
     };
     use std::sync::Arc;
 
-    let nodes = |beta: f64, shift: Option<f64>| -> Vec<SabrParameterData> {
-        [
-            (0.030, -0.2, 0.4),
-            (0.040, -0.1, 0.5),
-            (0.032, -0.3, 0.35),
-            (0.045, 0.1, 0.6),
-        ]
-        .into_iter()
-        .map(|(alpha, rho, nu)| {
-            let alpha = if beta == 0.0 { alpha * 0.2 } else { alpha };
-            SabrParameterData::new(alpha, beta, nu, rho, shift).unwrap()
-        })
-        .collect()
-    };
-    for (beta, shift, forwards) in [
-        (0.5, None, [0.030, 0.035, 0.040, 0.045]),
-        (1.0, None, [0.030, 0.035, 0.040, 0.045]),
-        (0.5, Some(0.02), [-0.005, 0.001, 0.010, 0.020]),
-        (0.0, None, [-0.005, 0.001, 0.010, 0.020]),
-        (0.0, Some(0.02), [-0.005, 0.001, 0.010, 0.020]),
-        (0.5, None, [-0.005, 0.001, 0.010, 0.020]),
-    ] {
+    #[derive(serde::Deserialize)]
+    #[serde(untagged)]
+    enum Outcome {
+        Quote(f64),
+        Validation(String),
+    }
+    #[derive(serde::Deserialize)]
+    struct Row {
+        expiry: f64,
+        tenor: f64,
+        strike: f64,
+        vol: [Outcome; 2],
+        variance: [Outcome; 2],
+    }
+    #[derive(serde::Deserialize)]
+    struct Scenario {
+        beta: f64,
+        alphas: [f64; 4],
+        shift: Option<f64>,
+        forwards: [f64; 4],
+        rows: [Row; 12],
+    }
+    // Independent 288-quote panel including invalid effective levels.
+    // Vol interpolates parameters. TotalVariance interpolates the two
+    // tenor-interpolated smile variances across expiries.
+    let cases: [Scenario; 6] =
+        serde_json::from_str(include_str!("../fixtures/sabr_cube_quotes.json")).unwrap();
+    for Scenario {
+        beta,
+        alphas,
+        shift,
+        forwards,
+        rows,
+    } in cases
+    {
+        let nodes: Vec<_> = alphas
+            .into_iter()
+            .zip([(-0.2, 0.4), (-0.1, 0.5), (-0.3, 0.35), (0.1, 0.6)])
+            .map(|(alpha, (rho, nu))| SabrParameterData::new(alpha, beta, nu, rho, shift).unwrap())
+            .collect();
         for mode in [
             VolInterpolationMode::Vol,
             VolInterpolationMode::TotalVariance,
         ] {
-            let cube = VolCube::from_grid(
-                "EXPLICIT",
-                &[1.0, 5.0],
-                &[2.0, 10.0],
-                &nodes(beta, shift),
-                &forwards,
-            )
-            .unwrap()
-            .with_interpolation_mode(mode);
+            let cube = VolCube::from_grid("EXPLICIT", &[1.0, 5.0], &[2.0, 10.0], &nodes, &forwards)
+                .unwrap()
+                .with_interpolation_mode(mode);
             let source = VolSource::Cube(Arc::new(cube.clone()));
-            for (expiry, tenor) in [(1.0, 2.0), (2.5, 6.0), (5.0, 10.0)] {
+            let black = shift.map_or(VolatilityConvention::Lognormal, |shift| {
+                VolatilityConvention::ShiftedLognormal { shift }
+            });
+            for row in &rows {
+                let (expiry, tenor, strike) = (row.expiry, row.tenor, row.strike);
                 assert!(source.get_convention(expiry, tenor).is_err());
-                let black = shift.map_or(VolatilityConvention::Lognormal, |shift| {
-                    VolatilityConvention::ShiftedLognormal { shift }
-                });
                 assert_eq!(
                     source
                         .get_cube_convention(expiry, tenor, black, false)
                         .unwrap(),
                     black
                 );
-                for strike in [-0.01, 0.005, 0.03, 0.08] {
-                    for (convention, actual) in [
-                        (
-                            VolatilityConvention::Lognormal,
-                            source.get_vol(expiry, tenor, strike),
-                        ),
-                        (
-                            VolatilityConvention::Normal,
-                            source.get_normal_vol(expiry, tenor, strike),
-                        ),
-                    ] {
-                        let checked = get_cube_vol(&cube, expiry, tenor, strike, convention);
-                        let clamped =
-                            get_cube_vol_clamped(&cube, expiry, tenor, strike, convention);
-                        assert_eq!(
-                            actual.ok().map(f64::to_bits),
-                            checked.as_ref().ok().map(|v| v.to_bits())
-                        );
-                        assert_eq!(
-                            clamped.ok().map(f64::to_bits),
-                            checked.ok().map(f64::to_bits)
-                        );
+                let targets = match mode {
+                    VolInterpolationMode::Vol => &row.vol,
+                    VolInterpolationMode::TotalVariance => &row.variance,
+                };
+                for ((convention, actual), target) in [
+                    (
+                        VolatilityConvention::Lognormal,
+                        source.get_vol(expiry, tenor, strike),
+                    ),
+                    (
+                        VolatilityConvention::Normal,
+                        source.get_normal_vol(expiry, tenor, strike),
+                    ),
+                ]
+                .into_iter()
+                .zip(targets)
+                {
+                    let checked = get_cube_vol(&cube, expiry, tenor, strike, convention);
+                    let clamped = get_cube_vol_clamped(&cube, expiry, tenor, strike, convention);
+                    match target {
+                        Outcome::Quote(expected) => {
+                            let value = checked.unwrap();
+                            assert!(
+                                (value - expected).abs() < 1e-12,
+                                "{mode:?} {convention:?} {expiry}x{tenor} strike {strike}, got {value}, expected {expected}"
+                            );
+                            assert_eq!(actual.unwrap().to_bits(), value.to_bits());
+                            assert_eq!(clamped.unwrap().to_bits(), value.to_bits());
+                        }
+                        Outcome::Validation(reason) => {
+                            for result in [actual, checked, clamped] {
+                                assert!(
+                                    matches!(result,Err(finstack_quant_core::Error::Validation(ref message)) if message.contains(reason.as_str())),
+                                    "expected {reason}, got {result:?}"
+                                );
+                            }
+                        }
                     }
                 }
             }

@@ -703,37 +703,43 @@ impl Performance {
                 "summary MAR and Omega threshold must be finite".into(),
             ));
         }
-        self.ann()?;
+        let ann = self.ann()?;
         let benchmark = self.benchmark()?;
-        let (var, es): (Vec<f64>, Vec<f64>) = (0..self.ticker_names.len())
-            .map(|i| risk_metrics::value_at_risk_and_es(self.active_returns(i), confidence))
-            .collect::<Result<Vec<_>>>()?
-            .into_iter()
-            .unzip();
-        let metrics: [Vec<f64>; 22] = [
-            self.cagr(CagrDayCount::default(), DayCountContext::default())?,
-            self.mean_return(true)?,
-            self.volatility(true)?,
-            self.sharpe(risk_free_rate)?,
-            self.sortino(mar)?,
-            self.calmar()?,
-            self.max_drawdown()?,
-            var,
-            es,
-            self.tracking_error()?,
-            self.information_ratio()?,
-            self.skewness()?,
-            self.kurtosis()?,
-            self.geometric_mean()?,
-            self.downside_deviation(mar)?,
-            self.omega_ratio(omega_threshold)?,
-            self.gain_to_pain()?,
-            self.ulcer_index()?,
-            self.pain_index()?,
-            self.recovery_factor()?,
-            self.tail_ratio(confidence)?,
-            self.r_squared()?,
-        ];
+        let n = self.ticker_names.len();
+        let mut metrics: [Vec<f64>; 22] = std::array::from_fn(|_| Vec::with_capacity(n));
+        for i in 0..n {
+            let rets = self.active_returns(i);
+            let dd = self.active_drawdown_values(i);
+            let max_dd = deepest(dd);
+            let hold = self.active_holding_period_for_ticker(i);
+            let (cagr_i, geom_i) =
+                crate::risk_metrics::return_based::cagr_and_geom_mean(rets, hold)?;
+            let mean_i = risk_metrics::mean_return(rets, true, ann)?;
+            let vol_i = crate::volatility(rets, ann)?;
+            let sharpe_i = crate::sharpe(rets, risk_free_rate, ann)?;
+            let (sortino_i, downside_i) =
+                crate::risk_metrics::return_based::sortino_and_downside(rets, mar, ann)?;
+            let calmar_i = reward_ratio(cagr_i, max_dd.abs())?;
+            let (var_i, es_i, tail_i) = risk_metrics::historical_tail_summary(rets, confidence)?;
+            let (pair_lhs, pair_rhs) = self.active_two_ticker_returns(i, benchmark);
+            let (te_i, ir_i, r2_i) =
+                crate::benchmark::regression::pair_summary_metrics(pair_lhs, pair_rhs, ann)?;
+            let skew_i = risk_metrics::skewness(rets)?;
+            let kurt_i = risk_metrics::kurtosis(rets)?;
+            let omega_i = risk_metrics::omega_ratio(rets, omega_threshold)?;
+            let gtp_i = risk_metrics::gain_to_pain(rets)?;
+            let ulcer_i = ulcer_index(dd)?;
+            let pain_i = pain_index(dd)?;
+            let rec_i = reward_ratio(comp_total(rets)?, max_dd.abs())?;
+            let row_vals = [
+                cagr_i, mean_i, vol_i, sharpe_i, sortino_i, calmar_i, max_dd, var_i, es_i, te_i,
+                ir_i, skew_i, kurt_i, geom_i, downside_i, omega_i, gtp_i, ulcer_i, pain_i, rec_i,
+                tail_i, r2_i,
+            ];
+            for (col, val) in metrics.iter_mut().zip(row_vals) {
+                col.push(val);
+            }
+        }
         let mut columns = Vec::with_capacity(23);
         columns.push(
             TableColumn::new("ticker", TableColumnData::String(self.ticker_names.clone()))
@@ -1005,13 +1011,22 @@ mod tests {
     #[test]
     fn drawdown_reward_population_and_cash_match_independent_arithmetic() {
         let perf = perf();
-        let reward = 0.1 - 0.02;
-        let burke_risk = ((0.25_f64 + 0.5625) / 7.0).sqrt();
-        let martin_risk = ((0.5_f64 + 1.125) / 7.0).sqrt();
-        assert!((perf.burke_ratio(0.02).unwrap()[0] - reward / burke_risk).abs() < 1e-14);
-        assert!((perf.martin_ratio(0.02).unwrap()[0] - reward / martin_risk).abs() < 1e-14);
-        assert!((perf.sterling_ratio(0.02, 1).unwrap()[0] - reward / 0.75).abs() < 1e-14);
-        assert!((perf.sterling_ratio(0.02, 5).unwrap()[0] - reward / 0.625).abs() < 1e-14);
+        // Two episodes, depths 50% and 75%, each observed twice across
+        // seven returns. The full year gains 10% before the 2% cash hurdle.
+        assert!(
+            (perf
+                .cagr(CagrDayCount::default(), DayCountContext::default())
+                .unwrap()[0]
+                - 0.1)
+                .abs()
+                < 1e-14
+        );
+        assert!((perf.max_drawdown().unwrap()[0] + 0.75).abs() < 1e-14);
+        assert!((perf.ulcer_index().unwrap()[0] - 0.48181205582971576).abs() < 1e-14);
+        assert!((perf.burke_ratio(0.02).unwrap()[0] - 0.2348158034257097).abs() < 1e-14);
+        assert!((perf.martin_ratio(0.02).unwrap()[0] - 0.16603984693208668).abs() < 1e-14);
+        assert!((perf.sterling_ratio(0.02, 1).unwrap()[0] - 0.10666666666666667).abs() < 1e-14);
+        assert!((perf.sterling_ratio(0.02, 5).unwrap()[0] - 0.128).abs() < 1e-14);
         assert!(perf.sterling_ratio(0.02, 0).is_err());
         assert!(perf.martin_ratio(-1.0).is_err());
         assert!(perf.burke_ratio(f64::INFINITY).is_err());
@@ -1068,5 +1083,76 @@ mod tests {
         assert!(reward_ratio(f64::MAX, f64::MIN_POSITIVE).is_err());
         assert!(excess_reward(f64::MAX, -f64::MAX).is_err());
         assert!(reward_ratio(f64::NAN, 0.0).unwrap().is_nan());
+    }
+
+    #[test]
+    fn summary_all_22_metrics_match_standalone_scalar_calls_with_open_episodes() {
+        use finstack_quant_core::dates::{Date, PeriodKind};
+        use time::Month;
+        let dates: Vec<Date> = (1..=8)
+            .map(|day| Date::from_calendar_date(2025, Month::January, day).unwrap())
+            .collect();
+        let perf = Performance::new(&crate::PerformancePanel {
+            dates,
+            series: vec![
+                vec![0.10, -0.20, 0.05, 0.20, -0.15, 0.02, -0.05],
+                vec![0.04, -0.03, 0.02, 0.06, -0.02, 0.01, 0.03],
+            ],
+            kind: crate::PanelSeriesKind::Returns,
+            ticker_names: vec!["FUND".into(), "BENCH".into()],
+            benchmark_ticker: Some("BENCH".into()),
+            frequency: Some(PeriodKind::Daily),
+        })
+        .unwrap();
+        let rf = 0.02;
+        let mar = -0.01;
+        let omega = 0.005;
+        let conf = 0.90;
+        let table = perf.summary(rf, mar, omega, conf).unwrap();
+        let expected: [Vec<f64>; 22] = [
+            perf.cagr(CagrDayCount::default(), DayCountContext::default())
+                .unwrap(),
+            perf.mean_return(true).unwrap(),
+            perf.volatility(true).unwrap(),
+            perf.sharpe(rf).unwrap(),
+            perf.sortino(mar).unwrap(),
+            perf.calmar().unwrap(),
+            perf.max_drawdown().unwrap(),
+            perf.value_at_risk(conf).unwrap(),
+            perf.expected_shortfall(conf).unwrap(),
+            perf.tracking_error().unwrap(),
+            perf.information_ratio().unwrap(),
+            perf.skewness().unwrap(),
+            perf.kurtosis().unwrap(),
+            perf.geometric_mean().unwrap(),
+            perf.downside_deviation(mar).unwrap(),
+            perf.omega_ratio(omega).unwrap(),
+            perf.gain_to_pain().unwrap(),
+            perf.ulcer_index().unwrap(),
+            perf.pain_index().unwrap(),
+            perf.recovery_factor().unwrap(),
+            perf.tail_ratio(conf).unwrap(),
+            perf.r_squared().unwrap(),
+        ];
+        for (idx, exp_col) in expected.iter().enumerate() {
+            let TableColumnData::Float64(actual) = &table.columns[idx + 1].data else {
+                panic!("expected Float64 column");
+            };
+            for (t, (&a, &b)) in actual.iter().zip(exp_col).enumerate() {
+                if a.is_nan() && b.is_nan() {
+                    continue;
+                }
+                assert_eq!(
+                    a.to_bits(),
+                    b.to_bits(),
+                    "metric {idx} ticker {t}: {a} != {b}"
+                );
+            }
+        }
+        // Max drawdown duration handles open tail episode cleanly without full sort.
+        let (path, p_dates) = perf.active_drawdown_path(0);
+        let episodes = perf.drawdown_details(0, usize::MAX).unwrap();
+        let max_ep_days = episodes.iter().map(|e| e.duration_days).max();
+        assert_eq!(max_drawdown_duration(&path, p_dates).unwrap(), max_ep_days);
     }
 }

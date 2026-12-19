@@ -348,14 +348,22 @@ pub(crate) fn binary_auc(
     if observed == 0 || observed == rows.len() {
         return None;
     }
-    let mut order = rows.to_vec();
-    let score = |i: usize| probability(i) + 0.0;
-    order.sort_unstable_by(|&a, &b| score(a).total_cmp(&score(b)));
+    let Ok(ranked) = finstack_quant_core::math::stats::RankedOrder::from_indexed(
+        rows.iter()
+            .enumerate()
+            .map(|(pos, &r)| (pos, probability(r))),
+    ) else {
+        return None;
+    };
+    let entries = ranked.entries();
     let mut below = 0_u64;
     let mut twice = 0_u64;
-    for tied in order.chunk_by(|&a, &b| score(a).total_cmp(&score(b)).is_eq()) {
-        let events = tied.iter().filter(|&&i| event(i)).count() as u64;
-        let negatives = tied.len() as u64 - events;
+    for group in ranked.tie_groups() {
+        let events = entries[group.start..group.end]
+            .iter()
+            .filter(|&&(pos, _)| event(rows[pos]))
+            .count() as u64;
+        let negatives = (group.end - group.start) as u64 - events;
         twice += events * (2 * below + negatives);
         below += negatives;
     }
@@ -558,7 +566,7 @@ mod tests {
         assert_eq!((all.count, all.observed, all.overrides), (2, 1, 1));
         close(all.observed_to_expected, 1.);
         close(all.brier, 0.04);
-        close(all.log_loss, -0.8_f64.ln());
+        close(all.log_loss, 0.2231435513142097);
         close(all.auc, 1.);
         close(all.model.precision, 1.);
         close(all.model.recall, 1.);

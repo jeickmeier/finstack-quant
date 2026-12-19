@@ -308,9 +308,13 @@ def test_position_what_if_rejects_unsupported_add() -> None:
 
 
 def test_large_twrr_parse_link_and_serialize_release_gil() -> None:
-    returns = [0.000001] * 200_000
+    from datetime import date, timedelta
 
-    result_json = _assert_releases_gil(lambda: twrr_linked(returns, 2.0).to_json())
+    returns = [0.000001] * 200_000
+    origin = date(2000, 1, 1)
+    dates = [origin + timedelta(days=i) for i in range(len(returns) + 1)]
+
+    result_json = _assert_releases_gil(lambda: twrr_linked(returns, dates).to_json())
     assert result_json is not None
     result = json.loads(result_json)
 
@@ -319,29 +323,58 @@ def test_large_twrr_parse_link_and_serialize_release_gil() -> None:
 
 
 def test_large_carino_parse_compute_and_serialize_release_gil() -> None:
+    from datetime import date, timedelta
+
     period = [
         {
             "sector": "A",
-            "portfolio_weight": 0.6,
-            "benchmark_weight": 0.4,
-            "portfolio_return": 0.000002,
-            "benchmark_return": 0.000001,
+            "portfolio_weight": "0.6",
+            "benchmark_weight": "0.4",
+            "portfolio_return": 1.0 / 512.0,
+            "benchmark_return": 1.0 / 1024.0,
         },
         {
             "sector": "B",
-            "portfolio_weight": 0.4,
-            "benchmark_weight": 0.6,
-            "portfolio_return": -0.000001,
+            "portfolio_weight": "0.4",
+            "benchmark_weight": "0.6",
+            "portfolio_return": -1.0 / 1024.0,
             "benchmark_return": 0.0,
         },
     ]
-    period_result = json.loads(brinson_fachler(period).to_json())
-    periods = [period_result] * 10_000
+    base_cfg = {
+        "start": "2000-01-01",
+        "end": "2000-01-02",
+        "currency": "USD",
+        "basis": {
+            "portfolio_series_id": "PORT",
+            "benchmark_series_id": "BENCH",
+            "return_policy": "total_return",
+            "valuation": "dirty settlement",
+            "fx": "native USD",
+            "fees": "net of fees",
+        },
+    }
+    period_result = json.loads(brinson_fachler(period, base_cfg).to_json())
+    origin = date(2000, 1, 1)
+    periods = []
+    for day in range(1_000):
+        entry = {
+            **period_result,
+            "source": {
+                **period_result["source"],
+                "config": {
+                    **base_cfg,
+                    "start": (origin + timedelta(days=day)).isoformat(),
+                    "end": (origin + timedelta(days=day + 1)).isoformat(),
+                },
+            },
+        }
+        periods.append(entry)
 
     result_json = _assert_releases_gil(lambda: carino_link(periods).to_json())
     result = json.loads(result_json)
 
-    assert len(result["periods"]) == 10_000
+    assert len(result["periods"]) == 1_000
     assert [entry["sector"] for entry in result["linked_sectors"]] == ["A", "B"]
 
 

@@ -1,7 +1,7 @@
 //! Benchmarks using SciPy 1.18.1 and statsmodels 0.15.0 on synthetic data.
 
 use finstack_quant_econ::{
-    ArchLmSpec, DistributionFamily, DistributionSpec, arch_lm, distribution_fit, markov_switching,
+    ArchLmSpec, DistributionFamily, DistributionSpec, RegimeSpec, arch_lm, distribution_fit, regime,
 };
 
 const RESIDUALS: [f64; 24] = [
@@ -108,12 +108,22 @@ fn student_profile_finds_interior_peak_after_negative_boundary_score() {
     close(fit.log_likelihood, -47.406936013132125, 1e-9);
 }
 
+fn intercept_only_spec(y: &[f64]) -> RegimeSpec {
+    RegimeSpec {
+        y: y.to_vec(),
+        names: vec![],
+        x: vec![],
+        lags: 0,
+        train_rows: y.len(),
+    }
+}
+
 #[test]
 fn gaussian_regimes_match_stationary_markov_regression() {
     // statsmodels.tsa.MarkovRegression(k_regimes=2, switching_variance=True,
     // trend='c').fit(start_params=[.85,.15,0,0,.67,80],em_iter=20,
     // method='bfgs',maxiter=1000,gtol=1e-11), transitions transposed.
-    let fit = markov_switching(&RESIDUALS).unwrap();
+    let fit = regime(&intercept_only_spec(&RESIDUALS)).unwrap();
     close(fit.log_likelihood, -67.37583738139641, 1e-8);
     close(fit.transition[0][0], 0.858343938656339, 2e-6);
     close(fit.transition[1][0], 0.127974744261513, 2e-6);
@@ -124,8 +134,9 @@ fn gaussian_regimes_match_stationary_markov_regression() {
     close(fit.filtered[5][0], 0.96222512822465, 2e-6);
     close(fit.smoothed[5][0], 0.80536788098555, 2e-6);
     for row in fit
-        .filtered
+        .predicted
         .iter()
+        .chain(&fit.filtered)
         .chain(&fit.smoothed)
         .chain(&fit.transition)
     {
@@ -133,6 +144,38 @@ fn gaussian_regimes_match_stationary_markov_regression() {
     }
     assert_eq!(fit.filtered.last(), fit.smoothed.last());
     close(fit.durations[0] * fit.transition[0][1], 1.0, 1e-14);
+    close(fit.durations[1] * fit.transition[1][0], 1.0, 1e-14);
+}
+
+#[test]
+fn gaussian_regimes_order_by_mean_even_when_variance_ordering_is_opposite() {
+    let y = [
+        -3.0, -1.4, -1.8, -2.1, 1.8, 1.9, 2.1, 2.0, -2.5, -1.5, -1.6, -1.9, 2.1, 1.8, 1.95, 2.0,
+    ];
+    let fit = regime(&intercept_only_spec(&y)).unwrap();
+    close(fit.log_likelihood, -7.86205963976438, 1e-7);
+    assert!(fit.means[0] < fit.means[1]);
+    assert!(fit.variances[0] > fit.variances[1]);
+    close(fit.durations[0] * fit.transition[0][1], 1.0, 1e-14);
+    close(fit.durations[1] * fit.transition[1][0], 1.0, 1e-14);
+
+    // Appending holdout data cannot change fitted moments or earlier filtered rows.
+    let mut with_holdout = y.to_vec();
+    with_holdout.extend_from_slice(&[3.5, -4.0]);
+    let extended = regime(&RegimeSpec {
+        y: with_holdout,
+        names: vec![],
+        x: vec![],
+        lags: 0,
+        train_rows: y.len(),
+    })
+    .unwrap();
+    assert_eq!(extended.means, fit.means);
+    assert_eq!(extended.variances, fit.variances);
+    assert_eq!(extended.transition, fit.transition);
+    assert_eq!(extended.durations, fit.durations);
+    assert_eq!(extended.log_likelihood, fit.log_likelihood);
+    assert_eq!(extended.filtered[..y.len()], fit.filtered[..]);
 }
 
 #[test]
@@ -153,7 +196,7 @@ fn rejects_inadequate_support_and_invalid_specifications() {
     let mut spec = settings(DistributionFamily::Normal);
     for bad in [&[0.; 12][..], &[1., 2., 3.], &[f64::NAN; 12]] {
         assert!(distribution_fit(bad, &spec).is_err());
-        assert!(markov_switching(bad).is_err());
+        assert!(regime(&intercept_only_spec(bad)).is_err());
     }
     spec.replications = 1;
     assert!(distribution_fit(&RESIDUALS, &spec).is_err());

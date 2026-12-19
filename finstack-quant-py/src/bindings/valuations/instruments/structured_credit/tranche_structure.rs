@@ -12,8 +12,7 @@ use super::PyTranche;
 #[pyclass(
     module = "finstack_quant.valuations.instruments",
     name = "TrancheStructure",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyTrancheStructure {

@@ -24,34 +24,22 @@ use time::macros::date;
 /// Build a discount curve with the given ID and flat rate.
 fn build_discount_curve(id: &str, rate: f64) -> DiscountCurve {
     let as_of = date!(2025 - 01 - 01);
-    DiscountCurve::builder(id)
-        .base_date(as_of)
-        .day_count(DayCount::Act365F)
-        .knots([
-            (0.0f64, 1.0f64),
-            (1.0f64, (-rate).exp()),
-            (5.0f64, (-rate * 5.0).exp()),
-            (10.0f64, (-rate * 10.0).exp()),
-        ])
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .expect("Discount curve construction should succeed")
+    DiscountCurve::from_zero_rates(
+        id,
+        as_of,
+        &[(0.0, rate), (1.0, rate), (5.0, rate), (10.0, rate)],
+        finstack_quant_core::math::Compounding::Continuous,
+        DayCount::Act365F,
+        finstack_quant_core::math::interp::InterpStyle::MonotoneConvex,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+    )
+    .expect("Discount curve construction should succeed")
 }
 
 /// Build a hazard curve with the given ID and flat hazard rate.
 fn build_hazard_curve(id: &str, hazard_rate: f64) -> HazardCurve {
     let as_of = date!(2025 - 01 - 01);
-    HazardCurve::builder(id)
-        .base_date(as_of)
-        .knots(vec![
-            (1.0, (-hazard_rate).exp()),
-            (5.0, (-hazard_rate * 5.0).exp()),
-            (10.0, (-hazard_rate * 10.0).exp()),
-        ])
-        .recovery_rate(0.40)
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .build()
+    HazardCurve::flat(id, as_of, hazard_rate, 0.40, DayCount::Act365F)
         .expect("Hazard curve construction should succeed")
 }
 

@@ -1,7 +1,7 @@
 //! Period admission and cashflow classification (STATEMENTS-CAPITAL-002).
 
 use crate::capital_structure::calculate_period_flows;
-use crate::support::ScheduleInstrument;
+
 use finstack_quant_cashflows::builder::{CashFlowMeta, CashFlowSchedule, Notional};
 use finstack_quant_core::cashflow::{CFKind, CashFlow, CashFlowParams};
 use finstack_quant_core::currency::Currency;
@@ -24,19 +24,17 @@ fn row(kind: CFKind, date: Date, cash: f64, principal: Option<(f64, Date)>) -> C
     params.build().expect("valid cashflow")
 }
 
-fn debt(flows: Vec<CashFlow>) -> ScheduleInstrument {
-    ScheduleInstrument::new(
-        CashFlowSchedule::from_flows(
-            flows,
-            Notional::par(100.0, Currency::USD).expect("valid principal"),
-            DayCount::Act365F,
-            CashFlowMeta {
-                issue_date: Some(date!(2025 - 01 - 01)),
-                ..Default::default()
-            },
-        )
-        .expect("valid schedule fixture"),
+fn debt(flows: Vec<CashFlow>) -> CashFlowSchedule {
+    CashFlowSchedule::from_flows(
+        flows,
+        Notional::par(100.0, Currency::USD).expect("valid principal"),
+        DayCount::Act365F,
+        CashFlowMeta {
+            issue_date: Some(date!(2025 - 01 - 01)),
+            ..Default::default()
+        },
     )
+    .expect("valid schedule fixture")
 }
 
 fn months(range: &str) -> Vec<Period> {
@@ -57,23 +55,29 @@ fn face_reduction_and_repayment_cash_keep_their_own_periods() {
     let periods = months("2025M3..2025M4");
     let market = MarketContext::new();
     let (march, march_close, _) = calculate_period_flows(
-        &instrument,
+        &finstack_quant_valuations::instruments::fixed_income::bond::Bond::example()
+            .expect("valid bond"),
         &periods[0],
         usd(100.0),
         &market,
         date!(2025 - 01 - 01),
-        None,
+        Some(crate::capital_structure::SuppliedSchedule::holder(
+            &instrument,
+        )),
     )
     .expect("march");
     assert_eq!(march.principal_payment, usd(0.0));
     assert_eq!(march_close, usd(0.0));
     let (april, april_close, _) = calculate_period_flows(
-        &instrument,
+        &finstack_quant_valuations::instruments::fixed_income::bond::Bond::example()
+            .expect("valid bond"),
         &periods[1],
         march_close,
         &market,
         date!(2025 - 01 - 01),
-        None,
+        Some(crate::capital_structure::SuppliedSchedule::holder(
+            &instrument,
+        )),
     )
     .expect("april");
     assert_eq!(april.principal_payment, usd(102.0));
@@ -96,12 +100,15 @@ fn distress_cash_is_reported_outside_scheduled_debt_service() {
     ]);
     let period = months("2025M2..2025M2").remove(0);
     let (flows, close, _) = calculate_period_flows(
-        &instrument,
+        &finstack_quant_valuations::instruments::fixed_income::bond::Bond::example()
+            .expect("valid bond"),
         &period,
         usd(100.0),
         &MarketContext::new(),
         date!(2025 - 01 - 01),
-        None,
+        Some(crate::capital_structure::SuppliedSchedule::holder(
+            &instrument,
+        )),
     )
     .expect("february");
     assert_eq!(flows.principal_payment, usd(0.0));
@@ -112,7 +119,7 @@ fn distress_cash_is_reported_outside_scheduled_debt_service() {
     let distress = crate::capital_structure::period_flows::period_distress_cash(
         "TL",
         true,
-        crate::capital_structure::SuppliedSchedule::holder(&instrument.schedule),
+        crate::capital_structure::SuppliedSchedule::holder(&instrument),
         &period,
     )
     .expect("distress");
@@ -133,13 +140,9 @@ fn distress_rows_are_dated_and_signed_for_the_company() {
         row(CFKind::ProtectionPayment, date!(2025 - 03 - 05), 7.0, None),
     ]);
     let february = months("2025M2..2025M2").remove(0);
-    let borrower = period_distress_cash(
-        "TL",
-        true,
-        SuppliedSchedule::holder(&instrument.schedule),
-        &february,
-    )
-    .expect("distress");
+    let borrower =
+        period_distress_cash("TL", true, SuppliedSchedule::holder(&instrument), &february)
+            .expect("distress");
     assert_eq!(borrower.len(), 1, "March cash is not February's");
     assert_eq!(
         (
@@ -154,7 +157,7 @@ fn distress_rows_are_dated_and_signed_for_the_company() {
     let hedge = period_distress_cash(
         "HEDGE",
         false,
-        SuppliedSchedule::holder(&instrument.schedule),
+        SuppliedSchedule::holder(&instrument),
         &march,
     )
     .expect("distress");
@@ -174,25 +177,29 @@ fn periods_and_perspectives_are_admitted_before_schedules_are_read() {
     let market = MarketContext::new();
     for period in [&reversed, &empty] {
         let error = calculate_period_flows(
-            &instrument,
+            &finstack_quant_valuations::instruments::fixed_income::bond::Bond::example()
+                .expect("valid bond"),
             period,
             usd(100.0),
             &market,
             date!(2025 - 01 - 01),
-            None,
+            Some(crate::capital_structure::SuppliedSchedule::holder(
+                &instrument,
+            )),
         )
         .expect_err("invalid period");
         assert!(error.to_string().contains("empty or reversed"), "{error}");
     }
     let period = months("2025M2..2025M2").remove(0);
     let error = calculate_period_flows(
-        &instrument,
+        &finstack_quant_valuations::instruments::fixed_income::bond::Bond::example()
+            .expect("valid bond"),
         &period,
         usd(100.0),
         &market,
         date!(2025 - 01 - 01),
         Some(SuppliedSchedule {
-            schedule: &instrument.schedule,
+            schedule: &instrument,
             perspective: SchedulePerspective::Company,
         }),
     )
@@ -200,12 +207,15 @@ fn periods_and_perspectives_are_admitted_before_schedules_are_read() {
     assert!(error.to_string().contains("holder perspective"), "{error}");
     // The native currency is established for a zero opening too.
     let error = calculate_period_flows(
-        &instrument,
+        &finstack_quant_valuations::instruments::fixed_income::bond::Bond::example()
+            .expect("valid bond"),
         &period,
         Money::new(0.0, Currency::EUR).expect("valid money"),
         &market,
         date!(2025 - 01 - 01),
-        None,
+        Some(crate::capital_structure::SuppliedSchedule::holder(
+            &instrument,
+        )),
     )
     .expect_err("foreign zero opening");
     assert!(
@@ -222,12 +232,15 @@ fn every_kind_is_classified_with_its_sign() {
     let period = months("2025M2..2025M2").remove(0);
     let flows = |rows: Vec<CashFlow>| {
         calculate_period_flows(
-            &debt(rows),
+            &finstack_quant_valuations::instruments::fixed_income::bond::Bond::example()
+                .expect("valid bond"),
             &period,
             usd(100.0),
             &MarketContext::new(),
             date!(2025 - 01 - 01),
-            None,
+            Some(crate::capital_structure::SuppliedSchedule::holder(&debt(
+                rows,
+            ))),
         )
     };
     let on = date!(2025 - 02 - 10);

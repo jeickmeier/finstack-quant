@@ -27,12 +27,9 @@ fn base_date() -> Date {
 }
 
 fn discount_knots(num_points: usize) -> Vec<(f64, f64)> {
-    (0..num_points)
-        .map(|i| {
-            let time = i as f64 * 0.5;
-            (time, (-0.04 * time).exp())
-        })
-        .collect()
+    let pillars: Vec<(f64, f64)> =
+        serde_json::from_str(include_str!("data/discount_inputs.json")).unwrap();
+    pillars[..num_points].to_vec()
 }
 
 fn create_discount_curve(num_points: usize, style: InterpStyle) -> DiscountCurve {
@@ -47,10 +44,9 @@ fn create_discount_curve(num_points: usize, style: InterpStyle) -> DiscountCurve
 }
 
 fn create_forward_curve(num_points: usize) -> ForwardCurve {
-    let knots = (0..num_points).map(|i| {
-        let time = i as f64 * 0.5;
-        (time, (-0.03 * time).exp())
-    });
+    let knots: Vec<(f64, f64)> =
+        serde_json::from_str(include_str!("data/projection_inputs.json")).unwrap();
+    assert_eq!(knots.len(), num_points);
     ForwardCurve::builder("USD-SOFR-3M")
         .base_date(base_date())
         .day_count(DayCount::Act360)
@@ -85,44 +81,22 @@ fn check_discount_curve(curve: &DiscountCurve, num_points: usize, style: InterpS
     assert_eq!(curve.interp_style(), style);
     assert_eq!(curve.len(), num_points);
     assert_eq!(curve.knots().len(), curve.dfs().len());
+    let knots = reference("knots", 50);
     for (i, (&time, &df)) in curve.knots().iter().zip(curve.dfs()).enumerate() {
         assert_eq!(time, i as f64 * 0.5);
-        assert_close(df, (-0.04 * time).exp());
+        assert_close(df, knots[i]);
         assert_close(curve.df(time).expect("df"), df);
     }
 }
 
-// Independent closed forms for the uniform exponential pillars. Linear extends
-// its endpoint secant under the fixture's default flat-forward policy. Cubic
-// Hermite uses harmonic interior and one-sided endpoint slopes on this grid.
-fn expected_df(time: f64, num_points: usize, style: InterpStyle) -> f64 {
-    if !matches!(style, InterpStyle::Linear | InterpStyle::CubicHermite) {
-        return (-0.04 * time).exp();
-    }
-    let segment = ((time / 0.5).floor().max(0.0) as usize).min(num_points - 2);
-    let value = |index: usize| (-0.02 * index as f64).exp();
-    let fraction = (time - segment as f64 * 0.5) / 0.5;
-    let left = value(segment);
-    let right = value(segment + 1);
-    if style == InterpStyle::Linear {
-        return left + fraction * (right - left);
-    }
-    let slope = |index: usize| {
-        let delta = |i: usize| (value(i + 1) - value(i)) / 0.5;
-        if index == 0 {
-            (3.0 * delta(0) - delta(1)) / 2.0
-        } else if index == num_points - 1 {
-            (3.0 * delta(index - 1) - delta(index - 2)) / 2.0
-        } else {
-            2.0 / (1.0 / delta(index - 1) + 1.0 / delta(index))
-        }
-    };
-    let t2 = fraction * fraction;
-    let t3 = t2 * fraction;
-    (2.0 * t3 - 3.0 * t2 + 1.0) * left
-        + (t3 - 2.0 * t2 + fraction) * 0.5 * slope(segment)
-        + (-2.0 * t3 + 3.0 * t2) * right
-        + (t3 - t2) * 0.5 * slope(segment + 1)
+// Numerical references for the deterministic query grids are prepared outside
+// Criterion. The size check makes a missing row a hard error, including in batches.
+fn reference(key: &str, count: usize) -> Vec<f64> {
+    let mut tables: std::collections::BTreeMap<String, Vec<f64>> =
+        serde_json::from_str(include_str!("data/curves.json")).unwrap();
+    let values = tables.remove(key).expect("curve reference grid");
+    assert_eq!(values.len(), count);
+    values
 }
 
 fn query_times(size: usize) -> Vec<f64> {
@@ -133,10 +107,7 @@ fn bench_discount_curve_df(c: &mut Criterion) {
     c.bench_function("curve_discount_df_single", |b| {
         let curve = create_discount_curve(20, InterpStyle::Linear);
         check_discount_curve(&curve, 20, InterpStyle::Linear);
-        assert_close(
-            curve.df(2.5).expect("df"),
-            expected_df(2.5, 20, InterpStyle::Linear),
-        );
+        assert_close(curve.df(2.5).expect("df"), 0.9048374180359595);
         b.iter(|| black_box(black_box(&curve).df(black_box(2.5)).expect("df")));
     });
     let mut group = c.benchmark_group("curve_discount_df_batch");
@@ -145,11 +116,8 @@ fn bench_discount_curve_df(c: &mut Criterion) {
         let curve = create_discount_curve(20, InterpStyle::Linear);
         let times = query_times(size);
         check_discount_curve(&curve, 20, InterpStyle::Linear);
-        for &time in &times {
-            assert_close(
-                curve.df(time).expect("df"),
-                expected_df(time, 20, InterpStyle::Linear),
-            );
+        for (&time, expected) in times.iter().zip(reference("linear", times.len())) {
+            assert_close(curve.df(time).expect("df"), expected);
         }
         b.iter(|| {
             let dfs: Vec<_> = black_box(&times)
@@ -184,16 +152,14 @@ fn bench_discount_curve_zero(c: &mut Criterion) {
         let curve = create_discount_curve(20, InterpStyle::Linear);
         let times = query_times(size);
         check_discount_curve(&curve, 20, InterpStyle::Linear);
-        for &time in &times {
-            if time > 0.0 {
-                let expected = -expected_df(time, 20, InterpStyle::Linear).ln() / time;
-                assert_close(
-                    curve
-                        .zero_rate(time, Compounding::Continuous)
-                        .expect("zero"),
-                    expected,
-                );
-            }
+        assert!(curve.zero_rate(0., Compounding::Continuous).is_err());
+        for (&time, expected) in times[1..].iter().zip(reference("zero", times[1..].len())) {
+            assert_close(
+                curve
+                    .zero_rate(time, Compounding::Continuous)
+                    .expect("positive maturity"),
+                expected,
+            );
         }
         b.iter(|| {
             let zeros: Vec<_> = black_box(&times)
@@ -234,11 +200,7 @@ fn bench_discount_curve_forward(c: &mut Criterion) {
             })
             .collect();
         check_discount_curve(&curve, 20, InterpStyle::Linear);
-        for &(start, end) in &times {
-            let expected = -(expected_df(end, 20, InterpStyle::Linear)
-                / expected_df(start, 20, InterpStyle::Linear))
-            .ln()
-                / (end - start);
+        for (&(start, end), expected) in times.iter().zip(reference("forward", times.len())) {
             assert_close(
                 curve.forward(start, end).expect("valid forward interval"),
                 expected,
@@ -261,7 +223,7 @@ fn bench_forward_curve(c: &mut Criterion) {
         assert_eq!(curve.id().as_str(), "USD-SOFR-3M");
         assert_eq!(curve.base_date(), base_date());
         assert_eq!(curve.knots().len(), 20);
-        let expected = ((0.03_f64 * 0.25).exp() - 1.0) / 0.25;
+        let expected = 0.030112781778135755;
         assert_close(
             curve.rate_between(2.5, 2.75, 0.25).expect("rate_between"),
             expected,
@@ -279,7 +241,7 @@ fn bench_forward_curve(c: &mut Criterion) {
     group.bench_with_input(BenchmarkId::from_parameter(size), &size, |b, &size| {
         let curve = create_forward_curve(20);
         let times = query_times(size);
-        let expected = ((0.03_f64 * 0.25).exp() - 1.0) / 0.25;
+        let expected = 0.030112781778135755;
         assert_eq!(curve.knots().len(), 20);
         for &time in &times {
             assert_close(
@@ -304,12 +266,12 @@ fn bench_hazard_curve(c: &mut Criterion) {
         assert_eq!(curve.id().as_str(), "CORP-AA");
         assert_eq!(curve.base_date(), base_date());
         assert_eq!(curve.recovery_rate(), 0.40);
-        assert_close(curve.sp(2.5).expect("sp"), (-0.02_f64 * 2.5).exp());
+        assert_close(curve.sp(2.5).expect("sp"), 0.951229424500714);
         b.iter(|| black_box(black_box(&curve).sp(black_box(2.5)).expect("sp")));
     });
     c.bench_function("curve_default_prob_single", |b| {
         let curve = create_hazard_curve(20);
-        let expected = (-0.02_f64).exp() - (-0.02_f64 * 2.5).exp();
+        let expected = 0.028969248806041237;
         assert_close(
             curve
                 .default_prob(1.0, 2.5)
@@ -330,8 +292,8 @@ fn bench_hazard_curve(c: &mut Criterion) {
         let curve = create_hazard_curve(20);
         let times = query_times(size);
         assert_eq!(curve.recovery_rate(), 0.40);
-        for &time in &times {
-            assert_close(curve.sp(time).expect("sp"), (-0.02 * time).exp());
+        for (&time, expected) in times.iter().zip(reference("sp", times.len())) {
+            assert_close(curve.sp(time).expect("sp"), expected);
         }
         b.iter(|| {
             let probabilities: Vec<_> = black_box(&times)
@@ -360,8 +322,13 @@ fn bench_curve_interp_styles(c: &mut Criterion) {
             let curve = create_discount_curve(20, style);
             let times = query_times(100);
             check_discount_curve(&curve, 20, style);
-            for &time in &times {
-                assert_close(curve.df(time).expect("df"), expected_df(time, 20, style));
+            let key = match style {
+                InterpStyle::Linear => "linear",
+                InterpStyle::CubicHermite => "hermite",
+                _ => "flat",
+            };
+            for (&time, expected) in times.iter().zip(reference(key, times.len())) {
+                assert_close(curve.df(time).expect("df"), expected);
             }
             b.iter(|| {
                 let dfs: Vec<_> = black_box(&times)
@@ -436,10 +403,10 @@ fn bench_curve_date_queries(c: &mut Criterion) {
     group.bench_function("discount_df_on_date", |b| {
         let curve = create_discount_curve(20, InterpStyle::LogLinear);
         let date = base_date() + Duration::days(913);
-        let t = (date - base_date()).whole_days() as f64 / 365.0;
+
         assert_close(
             curve.df_on_date(date).expect("df_on_date"),
-            (-0.04 * t).exp(),
+            0.9047878392617994,
         );
         b.iter(|| {
             black_box(
@@ -472,9 +439,8 @@ fn bench_curve_date_queries(c: &mut Criterion) {
         let curve = create_forward_curve(20);
         let start = base_date() + Duration::days(360);
         let end = start + Duration::days(90);
-        let accrual = 90.0 / 360.0;
-        let dt = (end - start).whole_days() as f64 / 360.0;
-        let expected = ((0.03 * dt).exp() - 1.0) / accrual;
+        let accrual = 0.25;
+        let expected = 0.030112781778135755;
         assert_close(
             curve
                 .rate_between_dates(start, end, accrual)
@@ -493,10 +459,10 @@ fn bench_curve_date_queries(c: &mut Criterion) {
     group.bench_function("hazard_sp_on_date", |b| {
         let curve = create_hazard_curve(20);
         let date = base_date() + Duration::days(913);
-        let t = (date - base_date()).whole_days() as f64 / 365.0;
+
         assert_close(
             curve.sp_on_date(date).expect("sp_on_date"),
-            (-0.02 * t).exp(),
+            0.9512033637775885,
         );
         b.iter(|| {
             black_box(
@@ -510,19 +476,8 @@ fn bench_curve_date_queries(c: &mut Criterion) {
     group.finish();
 }
 
-fn triangular_weight(t: f64, prev: f64, target: f64, next: f64) -> f64 {
-    if t <= prev || t >= next {
-        0.0
-    } else if t <= target {
-        (t - prev) / (target - prev)
-    } else {
-        (next - t) / (next - target)
-    }
-}
-
 fn bench_curve_discount_bumped_df(c: &mut Criterion) {
     let mut group = c.benchmark_group("curve_discount_bumped_df");
-    const DELTA_R: f64 = 10.0 * 1e-4;
 
     group.bench_function("parallel_single", |b| {
         let base = create_discount_curve(20, InterpStyle::LogLinear);
@@ -530,7 +485,7 @@ fn bench_curve_discount_bumped_df(c: &mut Criterion) {
             .apply_bump(BumpSpec::parallel_bp(10.0))
             .expect("parallel bump");
         let t = 4.5_f64;
-        let expected = (-0.04 * t).exp() * (-DELTA_R * t).exp();
+        let expected = 0.8315199398994041;
         assert_close(bumped.df(t).expect("bumped df"), expected);
         b.iter(|| black_box(black_box(&bumped).df(black_box(t)).expect("bumped df")));
     });
@@ -544,8 +499,7 @@ fn bench_curve_discount_bumped_df(c: &mut Criterion) {
                 .apply_bump(BumpSpec::parallel_bp(10.0))
                 .expect("parallel bump");
             let times: Vec<f64> = (0..size).map(|i| i as f64 * 0.1).collect();
-            for &t in &times {
-                let expected = (-0.04 * t).exp() * (-DELTA_R * t).exp();
+            for (&t, expected) in times.iter().zip(reference("parallel", times.len())) {
                 assert_close(bumped.df(t).expect("bumped df"), expected);
             }
             b.iter(|| {
@@ -569,8 +523,8 @@ fn bench_curve_discount_bumped_df(c: &mut Criterion) {
             ))
             .expect("key-rate bump");
         let t = 4.5_f64;
-        let w = triangular_weight(t, 2.0, 5.0, 7.0);
-        let expected = (-0.04 * t).exp() * (-DELTA_R * w * t).exp();
+
+        let expected = 0.8321438137777889;
         assert_close(bumped.df(t).expect("key-rate df"), expected);
         b.iter(|| black_box(black_box(&bumped).df(black_box(t)).expect("key-rate df")));
     });
@@ -589,9 +543,7 @@ fn bench_curve_discount_bumped_df(c: &mut Criterion) {
                 ))
                 .expect("key-rate bump");
             let times: Vec<f64> = (0..size).map(|i| i as f64 * 0.1).collect();
-            for &t in &times {
-                let w = triangular_weight(t, 2.0, 5.0, 7.0);
-                let expected = (-0.04 * t).exp() * (-DELTA_R * w * t).exp();
+            for (&t, expected) in times.iter().zip(reference("key", times.len())) {
                 assert_close(bumped.df(t).expect("key-rate df"), expected);
             }
             b.iter(|| {
@@ -621,8 +573,8 @@ fn bench_curve_hazard_intervals(c: &mut Criterion) {
                     (t1, t1 + 0.5)
                 })
                 .collect();
-            for &(t1, t2) in &intervals {
-                let expected = (-0.02 * t1).exp() - (-0.02 * t2).exp();
+            for (&(t1, t2), expected) in intervals.iter().zip(reference("default", intervals.len()))
+            {
                 assert_close(curve.default_prob(t1, t2).expect("default_prob"), expected);
             }
             b.iter(|| {
@@ -636,14 +588,6 @@ fn bench_curve_hazard_intervals(c: &mut Criterion) {
     );
 
     group.finish();
-}
-
-fn ns_load1(x: f64) -> f64 {
-    -(-x).exp_m1() / x
-}
-
-fn ns_load2(x: f64) -> f64 {
-    ns_load1(x) - (-x).exp()
 }
 
 fn bench_curve_parametric(c: &mut Criterion) {
@@ -668,11 +612,6 @@ fn bench_curve_parametric(c: &mut Criterion) {
         });
     });
 
-    let ns_ref_zero = |t: f64| 0.045 - 0.015 * ns_load1(t / 2.0) + 0.01 * ns_load2(t / 2.0);
-    let nss_ref_zero = |t: f64| {
-        0.045 - 0.015 * ns_load1(t / 1.5) + 0.01 * ns_load2(t / 1.5) - 0.008 * ns_load2(t / 5.0)
-    };
-
     group.bench_function("ns_df", |b| {
         let model = NelsonSiegelModel::ns(0.045, -0.015, 0.01, 2.0).expect("NS model");
         let curve = ParametricCurve::builder("USD-NS")
@@ -682,7 +621,7 @@ fn bench_curve_parametric(c: &mut Criterion) {
             .build()
             .expect("NS curve");
         let t = 5.0;
-        assert_close(curve.df(t).expect("ns df"), (-ns_ref_zero(t) * t).exp());
+        assert_close(curve.df(t).expect("ns df"), 0.8091939906065443);
         b.iter(|| black_box(black_box(&curve).df(black_box(t)).expect("ns df")));
     });
 
@@ -699,7 +638,7 @@ fn bench_curve_parametric(c: &mut Criterion) {
             curve
                 .zero_rate(t, Compounding::Continuous)
                 .expect("ns zero"),
-            ns_ref_zero(t),
+            0.04234332001100881,
         );
         b.iter(|| {
             black_box(
@@ -719,7 +658,7 @@ fn bench_curve_parametric(c: &mut Criterion) {
             .build()
             .expect("NSS curve");
         let t = 5.0;
-        assert_close(curve.df(t).expect("nss df"), (-nss_ref_zero(t) * t).exp());
+        assert_close(curve.df(t).expect("nss df"), 0.8143099507519101);
         b.iter(|| black_box(black_box(&curve).df(black_box(t)).expect("nss df")));
     });
 
@@ -736,7 +675,7 @@ fn bench_curve_parametric(c: &mut Criterion) {
             curve
                 .zero_rate(t, Compounding::Continuous)
                 .expect("nss zero"),
-            nss_ref_zero(t),
+            0.04108284211529143,
         );
         b.iter(|| {
             black_box(
@@ -751,12 +690,8 @@ fn bench_curve_parametric(c: &mut Criterion) {
 }
 
 fn create_inflation_curve() -> InflationCurve {
-    let knots: Vec<(f64, f64)> = (0..20)
-        .map(|i| {
-            let t = i as f64 * 0.5;
-            (t, 300.0 * 1.025_f64.powf(t))
-        })
-        .collect();
+    let knots: Vec<(f64, f64)> =
+        serde_json::from_str(include_str!("data/cpi_inputs.json")).unwrap();
     InflationCurve::builder("US-CPI")
         .base_date(base_date())
         .day_count(DayCount::Act365F)
@@ -773,7 +708,7 @@ fn bench_curve_inflation(c: &mut Criterion) {
     group.bench_function("cpi_single", |b| {
         let curve = create_inflation_curve();
         let t = 3.25;
-        assert_close(curve.cpi(t).expect("cpi"), 300.0 * 1.025_f64.powf(t));
+        assert_close(curve.cpi(t).expect("cpi"), 325.0676991047303);
         b.iter(|| black_box(black_box(&curve).cpi(black_box(t)).expect("cpi")));
     });
 
@@ -783,8 +718,8 @@ fn bench_curve_inflation(c: &mut Criterion) {
         |b, &size| {
             let curve = create_inflation_curve();
             let times = query_times(size);
-            for &t in &times {
-                assert_close(curve.cpi(t).expect("cpi"), 300.0 * 1.025_f64.powf(t));
+            for (&t, expected) in times.iter().zip(reference("cpi", times.len())) {
+                assert_close(curve.cpi(t).expect("cpi"), expected);
             }
             b.iter(|| {
                 let cpis: Vec<_> = black_box(&times)
@@ -836,12 +771,8 @@ fn bench_curve_inflation(c: &mut Criterion) {
 }
 
 fn create_price_curve() -> PriceCurve {
-    let knots: Vec<(f64, f64)> = (0..20)
-        .map(|i| {
-            let t = i as f64 * 0.5;
-            (t, 75.0 + 0.8 * t)
-        })
-        .collect();
+    let knots: Vec<(f64, f64)> =
+        serde_json::from_str(include_str!("data/price_inputs.json")).unwrap();
     PriceCurve::builder("WTI-FWD")
         .kind(PriceCurveKind::Price)
         .base_date(base_date())
@@ -859,7 +790,7 @@ fn bench_curve_price(c: &mut Criterion) {
     group.bench_function("price_single", |b| {
         let curve = create_price_curve();
         let t = 3.25;
-        assert_close(curve.price(t).expect("price"), 75.0 + 0.8 * t);
+        assert_close(curve.price(t).expect("price"), 77.6);
         b.iter(|| black_box(black_box(&curve).price(black_box(t)).expect("price")));
     });
 
@@ -869,8 +800,8 @@ fn bench_curve_price(c: &mut Criterion) {
         |b, &size| {
             let curve = create_price_curve();
             let times = query_times(size);
-            for &t in &times {
-                assert_close(curve.price(t).expect("price"), 75.0 + 0.8 * t);
+            for (&t, expected) in times.iter().zip(reference("price", times.len())) {
+                assert_close(curve.price(t).expect("price"), expected);
             }
             b.iter(|| {
                 let prices: Vec<_> = black_box(&times)
@@ -894,30 +825,13 @@ fn bench_curve_base_correlation(c: &mut Criterion) {
         (15.0, 0.56),
         (30.0, 0.75),
     ];
-    let ref_corr = |det: f64| -> f64 {
-        if det <= knots[0].0 {
-            return knots[0].1;
-        }
-        if det >= knots[knots.len() - 1].0 {
-            return knots[knots.len() - 1].1;
-        }
-        for w in knots.windows(2) {
-            let (x0, y0) = w[0];
-            let (x1, y1) = w[1];
-            if det >= x0 && det <= x1 {
-                return y0 + (y1 - y0) * (det - x0) / (x1 - x0);
-            }
-        }
-        unreachable!("detachment covered by knot range")
-    };
-
     group.bench_function("get_correlation_single", |b| {
         let curve = BaseCorrelationCurve::builder("CDX-IG-5Y")
             .knots(knots)
             .build()
             .expect("base corr curve");
         let det = 12.5;
-        assert_close(curve.get_correlation(det).expect("corr"), ref_corr(det));
+        assert_close(curve.get_correlation(det).expect("corr"), 0.505);
         b.iter(|| {
             black_box(
                 black_box(&curve)
@@ -936,8 +850,8 @@ fn bench_curve_base_correlation(c: &mut Criterion) {
                 .build()
                 .expect("base corr curve");
             let dets: Vec<f64> = (0..size).map(|i| 1.0 + i as f64 * 0.32).collect();
-            for &det in &dets {
-                assert_close(curve.get_correlation(det).expect("corr"), ref_corr(det));
+            for (&det, expected) in dets.iter().zip(reference("corr", dets.len())) {
+                assert_close(curve.get_correlation(det).expect("corr"), expected);
             }
             b.iter(|| {
                 let corrs: Vec<_> = black_box(&dets)
@@ -975,13 +889,11 @@ fn bench_curve_scalar_series(c: &mut Criterion) {
             let query_dates: Vec<Date> = (0..size)
                 .map(|i| base_date() + Duration::days(i as i64 * 17 + 3))
                 .collect();
-            for &d in &query_dates {
-                let days = (d - base_date()).whole_days();
-                let idx = (days / 7) as f64;
-                let expected = match interp {
-                    SeriesInterpolation::Step => 100.0 + 0.7 * idx,
-                    SeriesInterpolation::Linear => 100.0 + 0.1 * days as f64,
-                };
+            let key = match interp {
+                SeriesInterpolation::Step => "step",
+                SeriesInterpolation::Linear => "series",
+            };
+            for (&d, expected) in query_dates.iter().zip(reference(key, query_dates.len())) {
                 assert_close(series.get_value(d).expect("get_value"), expected);
             }
             b.iter(|| {

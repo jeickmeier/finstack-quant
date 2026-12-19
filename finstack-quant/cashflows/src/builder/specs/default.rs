@@ -1032,24 +1032,21 @@ mod tests {
         let spec = DefaultModelSpec::cumulative_loss(vec![60.0, 70.0], 0.5);
         spec.validate().expect("finite cumulative-loss curve");
 
-        let original_balance = 100.0;
-        let mut balance = 150.0;
-        let mut loss = 0.0;
-        for (month, expected_loss) in [(1, 60.0), (2, 70.0)] {
+        // Independent 100-par ledger at 50% severity. Defaults of 120 and
+        // 20 apply to opening balances of 150 and 30. Allow rate rounding.
+        for (month, survival, monthly, cumulative) in
+            [(1, 1.5, 0.8, 1.2), (2, 0.3, 0.6666666666666666, 1.4)]
+        {
             let rate = spec
-                .mdr_with_survival(month, balance / original_balance)
-                .expect("positive surviving balance");
-            let defaults = balance * rate;
-            balance -= defaults;
-            loss += defaults * 0.5;
-            assert!((loss - expected_loss).abs() < 1e-12);
+                .mdr_with_survival(month, survival)
+                .expect("valid survival");
+            assert!((rate - monthly).abs() < 1e-14);
+            assert_eq!(
+                spec.cumulative_default_fraction(month)
+                    .expect("valid curve"),
+                Some(cumulative)
+            );
         }
-        assert!((balance - 10.0).abs() < 1e-12);
-        assert_eq!(
-            spec.cumulative_default_fraction(2)
-                .expect("valid cumulative-loss curve"),
-            Some(1.4)
-        );
         assert!(
             spec.mdr_with_survival(1, 0.5).is_err(),
             "monthly defaults exceeding surviving balance must return a validation error"

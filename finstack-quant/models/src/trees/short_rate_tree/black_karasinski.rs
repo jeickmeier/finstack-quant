@@ -149,14 +149,7 @@ impl ShortRateTree {
             let next_nodes = 2 * next_j_max + 1;
             let q = &curr_q[..num_nodes];
 
-            let t_next = self.time_steps[step + 1];
             let target_df = target_dfs[step + 1];
-            if target_df <= 0.0 {
-                return Err(Error::Validation(format!(
-                    "Black-Karasinski calibration: non-positive discount factor \
-                     {target_df} at time {t_next}"
-                )));
-            }
 
             // Skip negligible tail nodes whose total probability mass is
             // strictly below 1e-22 * target_df (well below 1e-6 ULP of

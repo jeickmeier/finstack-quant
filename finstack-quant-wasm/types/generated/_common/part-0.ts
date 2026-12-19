@@ -1,5 +1,5 @@
 // Generated from the finstack-quant crates' shared JSON schemas by scripts/generate-contract-types.mjs. Do not edit.
-import type { BasketPricingConfig, BondFuture, BootstrapParams, BoundsParams, CallableRangeAccrual, CapFloor, CashReconciliation, CdsIndex, CdsOption, CdsTranche, CheyetteRoughVolParams, CirParams, CliquetOption, CmsOption, CmsSpreadOption, CmsSwap, CommodityAsianOption, CommodityForward, CommodityFuture, CommodityFutureOption, CommoditySpotOption, CommoditySpreadOption, CommoditySwap, CommoditySwaption, CompositeInstrument, CreditDefaultSwap, CreditHierarchicalConfig, CurvePctParams, Deposit, DiscountCurveTransform, DiscountedCashFlow, DistributionParams, Equity, EquityFuture, EquityFutureOption, EquityOption, EquityTotalReturnFuture, EquityTotalReturnSwap, Expr, FadeToTargetParams, FiIndexTotalReturnSwap, FiscalConfig, ForwardCurveTransform, ForwardVarianceCurve, FundingPeriod, FxBarrierOption, FxDigitalOption, FxForward, FxFuture, FxFutureOption, FxOption, FxSpot, FxSwap, FxTouchOption, FxVarianceSwap, GbmParams, GrowthPctParams, HazardCalibrationRecipe, HazardConditionSource, HierarchicalConfig, HullWhite1FParams, HurstExponent, InflationSeries, InterestRateFuture, InterestRateFutureOption, LeveredRealEstateEquity, LocalVolSurface, LookbackOption, MappingRule, MeanRevertingParams, MissingValueCheck, Ndf, NonFiniteCheck, OverrideParams, PiecewiseLinearAdjustment, PrivateMarketsFund, QuantoOption, RangeAccrual, RateCalibrationRecipe, RealEstateAsset, Repo, RetainedEarningsReconciliation, SeasonalParams, ShortRateQuotes, SignConventionCheck, Snowball, SobolProfile, StructuredCredit, StructuredCreditTranche, Tarn, TimeSeriesParams, VarianceSwap, VolatilityIndexFuture, VolatilityIndexFutureOption } from './part-1.js';
+import type { BasketPricingConfig, BermudanSchedule, BondFuture, BootstrapParams, BoundsParams, CallableRangeAccrual, CapFloor, CashReconciliation, CdsIndex, CdsOption, CdsTranche, CheyetteRoughVolParams, CirParams, CliquetOption, CmsOption, CmsSpreadOption, CmsSwap, CommodityAsianOption, CommodityForward, CommodityFuture, CommodityFutureOption, CommoditySpotOption, CommoditySpreadOption, CommoditySwap, CommoditySwaption, CompositeInstrument, CreditDefaultSwap, CreditHierarchicalConfig, CurvePctParams, Deposit, DiscountCurveTransform, DiscountedCashFlow, DistributionParams, Equity, EquityFuture, EquityFutureOption, EquityOption, EquityTotalReturnFuture, EquityTotalReturnSwap, Expr, FadeToTargetParams, FiIndexTotalReturnSwap, FiscalConfig, ForwardCurveTransform, ForwardVarianceCurve, FundingPeriod, FxBarrierOption, FxDigitalOption, FxForward, FxFuture, FxFutureOption, FxOption, FxSpot, FxSwap, FxTouchOption, FxVarianceSwap, GbmParams, GrowthPctParams, HazardCalibrationRecipe, HazardConditionSource, HierarchicalConfig, HullWhite1FParams, HurstExponent, InflationSeries, InterestRateFuture, InterestRateFutureOption, LeveredRealEstateEquity, LocalVolSurface, LookbackOption, MappingRule, MeanRevertingParams, MissingValueCheck, Ndf, NonFiniteCheck, OverrideParams, PiecewiseLinearAdjustment, PrivateMarketsFund, QuantoOption, RangeAccrual, RateCalibrationRecipe, RealEstateAsset, Repo, RetainedEarningsReconciliation, SeasonalParams, ShortRateQuotes, SignConventionCheck, Snowball, SobolProfile, StructuredCredit, StructuredCreditTranche, Tarn, TimeSeriesParams, VarianceSwap, VolatilityIndexFuture, VolatilityIndexFutureOption } from './part-1.js';
 
 /**
  * Exact decimal encoded only as a JSON string.
@@ -521,9 +521,9 @@ export type ThetaDayBasis = "calendar_365" | "trading_252";
  */
 export type TenorUnit = "days" | "weeks" | "months" | "years";
 /**
- * Finite JSON number in the open interval `(0, 1)`.
+ * Finite JSON number in the open interval `(0.5, 1)`.
  */
-export type OpenUnitIntervalF64Wire = number;
+export type TailConfidenceF64Wire = number;
 /**
  * VaR calculation method.
  */
@@ -4821,6 +4821,32 @@ export type CheckOutcome = "pass" | "fail" | "incomplete" | "unevaluated";
  */
 export type FormulaCheckMode = "predicate" | "residual";
 /**
+ * Volatility model selector for the per-factor variance forecast.
+ *
+ * `Sample` is the plain (unbiased) sample variance. `Ewma` is the RiskMetrics
+ * finite-window exponentially weighted variance estimator (Longerstaey &
+ * Spencer, 1996, §5.2): both are fully supported by the calibrator.
+ *
+ * The two differ in centering: `Sample` demeans the series before squaring
+ * (the usual `Var(x) = E[(x − x̄)²]`), while `Ewma` does not — it recurses
+ * directly on squared observations (`σ²_t = λσ²_{t−1} + (1−λ)r²_{t−1}`),
+ * matching the RiskMetrics convention of treating financial return series as
+ * zero-mean. Both estimators always operate on factor and adder *moves*:
+ * under [`PanelSpace::Levels`] the calibrator first-differences the peeled
+ * level series before estimating variance, so the zero-mean convention is
+ * sound in either panel space.
+ */
+export type VolModelChoice =
+  | "sample"
+  | {
+      ewma: {
+        /**
+         * Smoothing parameter λ ∈ (0, 1) (RiskMetrics daily default 0.94).
+         */
+        lambda: number;
+      };
+    };
+/**
  * Consequence of covenant breach
  */
 export type CovenantConsequence =
@@ -7767,9 +7793,9 @@ export interface Tenor {
  */
 export interface VarConfig {
   /**
-   * Confidence level (e.g., 0.95 for 95% VaR, 0.99 for 99% VaR)
+   * Confidence level strictly in `(0.5, 1)` (e.g., 0.95 for 95% VaR, 0.99 for 99% VaR)
    */
-  confidence_level?: OpenUnitIntervalF64Wire;
+  confidence_level?: TailConfidenceF64Wire;
   /**
    * VaR calculation method
    */
@@ -13911,26 +13937,4 @@ export interface BermudanSwaption {
    * Volatility surface ID for calibration
    */
   vol_surface_id: Id;
-}
-/**
- * Bermudan exercise schedule specification.
- *
- * Defines the exercise dates and constraints for a Bermudan swaption.
- * Exercise dates are typically aligned with swap coupon dates.
- *
- * Each exercise date is the notification (decision) date on which the holder
- * elects to exercise, as in QuantLib's `BermudanExercise`; any contractual
- * notice period is already reflected in where the dates sit, so the schedule
- * carries no separate notice lag.
- */
-export interface BermudanSchedule {
-  /**
-   * Exercise notification (decision) dates, sorted; typically one notice
-   * period before the swap coupon dates they enter on.
-   */
-  exercise_dates: DateWire[];
-  /**
-   * Lockout period end (no exercise before this date)
-   */
-  lockout_end?: DateWire | null;
 }

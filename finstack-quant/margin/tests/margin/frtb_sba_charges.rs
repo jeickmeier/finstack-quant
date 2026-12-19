@@ -66,11 +66,19 @@ fn medium_engine(risk_class: FrtbRiskClass) -> FrtbSbaEngine {
 }
 
 fn delta_charge_of(result: &FrtbSbaResult, rc: FrtbRiskClass) -> f64 {
-    result.delta_by_risk_class.get(&rc).copied().unwrap_or(0.0)
+    result
+        .delta_by_risk_class
+        .get(&rc)
+        .copied()
+        .expect("required FRTB entry")
 }
 
 fn vega_charge_of(result: &FrtbSbaResult, rc: FrtbRiskClass) -> f64 {
-    result.vega_by_risk_class.get(&rc).copied().unwrap_or(0.0)
+    result
+        .vega_by_risk_class
+        .get(&rc)
+        .copied()
+        .expect("required FRTB entry")
 }
 
 fn curvature_charge_of(result: &FrtbSbaResult, rc: FrtbRiskClass) -> f64 {
@@ -78,7 +86,7 @@ fn curvature_charge_of(result: &FrtbSbaResult, rc: FrtbRiskClass) -> f64 {
         .curvature_by_risk_class
         .get(&rc)
         .copied()
-        .unwrap_or(0.0)
+        .expect("required FRTB entry")
 }
 
 // ---------------------------------------------------------------------------
@@ -140,10 +148,7 @@ fn commodity_vega_matches_mar21_derivation() {
     let engine = medium_engine(FrtbRiskClass::Commodity);
 
     let mut sens = FrtbSensitivities::new(Currency::USD);
-    // Deliberately non-unit sensitivities: the vega risk weight genuinely
-    // multiplies here, so the assertion moves if COMMODITY_VEGA_RISK_WEIGHT
-    // changes. (The pre-existing unit-input tests in `vega.rs` fed 100.0 and
-    // asserted 100.0, which would have passed with no weight applied at all.)
+    // MAR21.92 caps the commodity weight at 100%. Correlation drives diversification.
     sens.commodity_vega
         .insert(("COAL_A".to_string(), 1, "1Y".to_string()), 200_000.0);
     sens.commodity_vega
@@ -186,7 +191,7 @@ fn commodity_vega_matches_mar21_derivation() {
     // Guard against the failure mode called out in the FRTB coverage audit:
     // a 100% weight makes a unit-input test indistinguishable from applying
     // no weight and no aggregation at all.
-    let raw_sum: f64 = sens.commodity_vega.values().sum();
+    let raw_sum = 400_000.0;
     assert!(
         (charge - raw_sum).abs() > 1.0,
         "commodity vega charge must be an aggregation, not a plain sum of sensitivities"
@@ -211,12 +216,7 @@ fn commodity_curvature_matches_mar21_derivation() {
         .expect("commodity curvature calculates");
 
     // MAR21.100/101: squared name and bucket correlations; S_1 is the raw 700k.
-    let expected = (500_000.0_f64.powi(2)
-        + 200_000.0_f64.powi(2)
-        + 2.0 * 0.55_f64.powi(2) * 500_000.0 * 200_000.0
-        + 300_000.0_f64.powi(2)
-        + 2.0 * 0.2_f64.powi(2) * 700_000.0 * 300_000.0)
-        .sqrt();
+    let expected = 676239.6025078685;
     assert_charge(
         curvature_charge_of(&result, FrtbRiskClass::Commodity),
         expected,
@@ -270,12 +270,7 @@ fn csr_sec_ctp_delta_matches_mar21_derivation() {
         .expect("CSR sec CTP delta calculates");
 
     // MAR21.60/61: different names rho=.35; same tenor/basis; sectors 1/3 gamma=.10.
-    let expected = (400_000.0_f64.powi(2)
-        + 200_000.0_f64.powi(2)
-        + 2.0 * 0.35 * 400_000.0 * 200_000.0
-        + 200_000.0_f64.powi(2)
-        + 2.0 * 0.10 * 600_000.0 * 200_000.0)
-        .sqrt();
+    let expected = 565685.4249492381;
     assert_charge(
         delta_charge_of(&result, FrtbRiskClass::CsrSecCtp),
         expected,
@@ -301,17 +296,12 @@ fn csr_sec_ctp_vega_matches_mar21_derivation() {
         .expect("CSR sec CTP vega calculates");
 
     // MAR21.60/61/94: same expiry; different names rho=.35; sectors 1/5 gamma=.25.
-    let expected = (300_000.0_f64.powi(2)
-        + 100_000.0_f64.powi(2)
-        + 2.0 * 0.35 * 300_000.0 * 100_000.0
-        + 200_000.0_f64.powi(2)
-        + 2.0 * 0.25 * 400_000.0 * 200_000.0)
-        .sqrt();
+    let expected = 448330.2354291979;
     let charge = vega_charge_of(&result, FrtbRiskClass::CsrSecCtp);
     assert_charge(charge, expected, "CSR sec CTP vega");
     assert_charge(result.total, expected, "CSR sec CTP vega total");
 
-    let raw_sum: f64 = sens.csr_sec_ctp_vega.values().sum();
+    let raw_sum = 600_000.0;
     assert!(
         (charge - raw_sum).abs() > 1.0,
         "CSR sec CTP vega charge must be an aggregation, not a plain sum"
@@ -335,12 +325,7 @@ fn csr_sec_ctp_curvature_matches_mar21_derivation() {
         .expect("CSR sec CTP curvature calculates");
 
     // MAR21.100/101: rho=.35 squared; sectors 1/3 gamma=.10 squared; raw S_1=600k.
-    let expected = (400_000.0_f64.powi(2)
-        + 200_000.0_f64.powi(2)
-        + 2.0 * 0.35_f64.powi(2) * 400_000.0 * 200_000.0
-        + 300_000.0_f64.powi(2)
-        + 2.0 * 0.1_f64.powi(2) * 600_000.0 * 300_000.0)
-        .sqrt();
+    let expected = 559642.7431853289;
     assert_charge(
         curvature_charge_of(&result, FrtbRiskClass::CsrSecCtp),
         expected,
@@ -391,11 +376,7 @@ fn csr_sec_nonctp_delta_matches_mar21_derivation() {
         .expect("CSR sec non-CTP delta calculates");
 
     // MAR21.68/70: different tranches rho=.4; same tenor/basis; zero inter-bucket correlation.
-    let expected = (900_000.0_f64.powi(2)
-        + 450_000.0_f64.powi(2)
-        + 2.0 * 0.4 * 900_000.0 * 450_000.0
-        + 800_000.0_f64.powi(2))
-    .sqrt();
+    let expected = 1405880.5070133095;
     assert_charge(
         delta_charge_of(&result, FrtbRiskClass::CsrSecNonCtp),
         expected,
@@ -421,16 +402,12 @@ fn csr_sec_nonctp_vega_matches_mar21_derivation() {
         .expect("CSR sec non-CTP vega calculates");
 
     // MAR21.68/70/94: different tranches rho=.4; same expiry; zero inter-bucket correlation.
-    let expected = (300_000.0_f64.powi(2)
-        + 100_000.0_f64.powi(2)
-        + 2.0 * 0.4 * 300_000.0 * 100_000.0
-        + 200_000.0_f64.powi(2))
-    .sqrt();
+    let expected = 404969.13462633174;
     let charge = vega_charge_of(&result, FrtbRiskClass::CsrSecNonCtp);
     assert_charge(charge, expected, "CSR sec non-CTP vega");
     assert_charge(result.total, expected, "CSR sec non-CTP vega total");
 
-    let raw_sum: f64 = sens.csr_sec_nonctp_vega.values().sum();
+    let raw_sum = 600_000.0;
     assert!(
         (charge - raw_sum).abs() > 1.0,
         "CSR sec non-CTP vega charge must be an aggregation, not a plain sum"
@@ -454,11 +431,7 @@ fn csr_sec_nonctp_curvature_matches_mar21_derivation() {
         .expect("CSR sec non-CTP curvature calculates");
 
     // MAR21.100: rho=.4 squared; zero inter-bucket correlation.
-    let expected = (400_000.0_f64.powi(2)
-        + 200_000.0_f64.powi(2)
-        + 2.0 * 0.4_f64.powi(2) * 400_000.0 * 200_000.0
-        + 300_000.0_f64.powi(2))
-    .sqrt();
+    let expected = 561782.8762075256;
     assert_charge(
         curvature_charge_of(&result, FrtbRiskClass::CsrSecNonCtp),
         expected,
@@ -509,7 +482,7 @@ fn commodity_delta_scenario_maximum_binds_at_high_correlation() {
             .scenario_charges
             .get(&scenario)
             .copied()
-            .unwrap_or(0.0)
+            .expect("required FRTB entry")
     };
 
     assert_charge(
@@ -573,8 +546,8 @@ fn previously_uncovered_risk_classes_contribute_additively() {
 
     // Component values are the ones derived in the single-class tests above.
     let commodity_delta = 5_531_726.674_375_732;
-    let ctp_vega = (201_000_000_000.0_f64).sqrt();
-    let nonctp_curvature = (315_600_000_000.0_f64).sqrt();
+    let ctp_vega = 448330.2354291979;
+    let nonctp_curvature = 561782.8762075256;
 
     assert_charge(
         delta_charge_of(&result, FrtbRiskClass::Commodity),
@@ -593,7 +566,7 @@ fn previously_uncovered_risk_classes_contribute_additively() {
     );
     assert_charge(
         result.total,
-        commodity_delta + ctp_vega + nonctp_curvature,
+        6541839.786012456,
         "SBA total is the sum of risk-class components",
     );
 }
@@ -633,7 +606,7 @@ fn csr_sec_nonctp_bucket_25_uses_the_published_three_and_a_half_percent() {
 /// MAR21.64 Table 8 publishes buckets 7 and 8 at 1.2% and 1.4%.
 #[test]
 fn csr_sec_nonctp_buckets_7_and_8_use_published_table_8_weights() {
-    for (bucket, weight) in [(7u8, 1.2), (8u8, 1.4)] {
+    for (bucket, expected) in [(7u8, 1_200_000.0), (8u8, 1_400_000.0)] {
         let engine = medium_engine(FrtbRiskClass::CsrSecNonCtp);
         let mut sens = FrtbSensitivities::new(Currency::USD);
         sens.csr_sec_nonctp_delta.insert(
@@ -649,7 +622,7 @@ fn csr_sec_nonctp_buckets_7_and_8_use_published_table_8_weights() {
         let result = engine.calculate(&sens).expect("delta calculates");
         assert_charge(
             delta_charge_of(&result, FrtbRiskClass::CsrSecNonCtp),
-            1_000_000.0 * weight,
+            expected,
             "CSR sec non-CTP Table 8 weight",
         );
     }
@@ -659,7 +632,7 @@ fn csr_sec_nonctp_buckets_7_and_8_use_published_table_8_weights() {
 /// MAR21.66 derives bucket 21 as 1.75 x bucket 5 = 1.4%; it was 5.0%.
 #[test]
 fn csr_sec_nonctp_derived_buckets_scale_from_the_base_row() {
-    for (bucket, weight) in [(13u8, 0.8 * 1.25), (21u8, 0.8 * 1.75)] {
+    for (bucket, expected) in [(13u8, 1_000_000.0), (21u8, 1_400_000.0)] {
         let engine = medium_engine(FrtbRiskClass::CsrSecNonCtp);
         let mut sens = FrtbSensitivities::new(Currency::USD);
         sens.csr_sec_nonctp_delta.insert(
@@ -675,7 +648,7 @@ fn csr_sec_nonctp_derived_buckets_scale_from_the_base_row() {
         let result = engine.calculate(&sens).expect("delta calculates");
         assert_charge(
             delta_charge_of(&result, FrtbRiskClass::CsrSecNonCtp),
-            1_000_000.0 * weight,
+            expected,
             "CSR sec non-CTP derived weight (MAR21.65/21.66)",
         );
     }

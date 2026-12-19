@@ -1,7 +1,8 @@
 //! Public report rows, optional fields and diagnostic serialization.
 
 use finstack_quant_calibration::{
-    CalibrationDiagnostics, CalibrationReport, QuoteQuality, ResidualUnits, SolverMethod,
+    CalibrationDiagnostics, CalibrationReport, DiagnosticUnavailableReason, QuoteQuality,
+    ResidualUnits, SolverMethod,
 };
 use std::collections::BTreeMap;
 
@@ -18,17 +19,24 @@ fn quote_rows_fall_back_to_residual_only_rows() {
         ["A", "B"]
     );
     assert_eq!(rows[0].residual, 1e-6);
-    assert!(rows[0].quote_value.is_none() && rows[0].sensitivity.is_nan());
+    assert!(rows[0].quote_value.is_none() && rows[0].sensitivity.is_none());
+    assert_eq!(
+        rows[0].sensitivity_unavailable_reason,
+        Some(DiagnosticUnavailableReason::NotComputed)
+    );
 
     let measured = QuoteQuality {
         quote_label: "A".to_string(),
         quote_value: Some(0.05),
         residual: 1e-6,
-        sensitivity: 2.0,
+        sensitivity: Some(-2.0),
+        sensitivity_unavailable_reason: None,
     };
     report.diagnostics = Some(CalibrationDiagnostics {
         per_quote: vec![measured],
         condition_number: None,
+        numerical_rank: None,
+        conditioning_unavailable_reason: Some(DiagnosticUnavailableReason::NotComputed),
         jacobian: None,
         max_residual: 1e-6,
         rms_residual: 1e-6,
@@ -36,6 +44,7 @@ fn quote_rows_fall_back_to_residual_only_rows() {
     let rows = report.quote_rows();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].quote_value, Some(0.05));
+    assert_eq!(rows[0].sensitivity, Some(-2.0));
 }
 
 #[test]
@@ -58,17 +67,24 @@ fn diagnostics_serde_roundtrip() {
                 quote_label: "USD-1Y-SWAP".to_string(),
                 quote_value: Some(0.05),
                 residual: 1e-7,
-                sensitivity: 12.5,
+                sensitivity: Some(12.5),
+                sensitivity_unavailable_reason: None,
             },
             QuoteQuality {
                 quote_label: "USD-5Y-SWAP".to_string(),
                 quote_value: Some(0.06),
                 residual: -2e-7,
-                sensitivity: 8.3,
+                sensitivity: Some(-8.3),
+                sensitivity_unavailable_reason: None,
             },
         ],
         condition_number: Some(1234.5),
-        jacobian: Some(vec![vec![5.2, 0.1], vec![0.0, 8.3]]),
+        numerical_rank: Some(2),
+        conditioning_unavailable_reason: None,
+        jacobian: Some(vec![
+            vec![Some(5.2), Some(0.1)],
+            vec![Some(0.0), Some(-8.3)],
+        ]),
         max_residual: 2e-7,
         rms_residual: 1.58e-7,
     };
@@ -81,11 +97,13 @@ fn diagnostics_serde_roundtrip() {
     assert_eq!(deser.per_quote[0].quote_label, "USD-1Y-SWAP");
     assert_eq!(deser.per_quote[1].quote_label, "USD-5Y-SWAP");
     assert!((deser.per_quote[0].residual - 1e-7).abs() < 1e-15);
-    assert!((deser.per_quote[1].sensitivity - 8.3).abs() < 1e-10);
+    assert!((deser.per_quote[1].sensitivity.expect("signed") + 8.3).abs() < 1e-10);
     assert!((deser.condition_number.expect("condition_number") - 1234.5).abs() < 1e-10);
+    assert_eq!(deser.numerical_rank, Some(2));
+    assert_eq!(deser.conditioning_unavailable_reason, None);
     assert_eq!(
         deser.jacobian.as_ref().expect("jacobian"),
-        &vec![vec![5.2, 0.1], vec![0.0, 8.3]]
+        &vec![vec![Some(5.2), Some(0.1)], vec![Some(0.0), Some(-8.3)]]
     );
     assert!((deser.max_residual - 2e-7).abs() < 1e-15);
     assert!((deser.rms_residual - 1.58e-7).abs() < 1e-15);
@@ -96,6 +114,8 @@ fn diagnostics_serde_roundtrip_with_none_fields() {
     let diagnostics = CalibrationDiagnostics {
         per_quote: vec![],
         condition_number: None,
+        numerical_rank: None,
+        conditioning_unavailable_reason: None,
         jacobian: None,
         max_residual: 0.0,
         rms_residual: 0.0,
@@ -104,11 +124,15 @@ fn diagnostics_serde_roundtrip_with_none_fields() {
     let json = serde_json::to_string(&diagnostics).expect("Serialization should succeed");
     // Verify that None fields are skipped in JSON.
     assert!(!json.contains("condition_number"));
+    assert!(!json.contains("numerical_rank"));
+    assert!(!json.contains("conditioning_unavailable_reason"));
     assert!(!json.contains("jacobian"));
 
     let deser: CalibrationDiagnostics =
         serde_json::from_str(&json).expect("Deserialization should succeed");
     assert!(deser.condition_number.is_none());
+    assert!(deser.numerical_rank.is_none());
+    assert!(deser.conditioning_unavailable_reason.is_none());
     assert!(deser.jacobian.is_none());
 }
 
@@ -130,13 +154,14 @@ fn quote_quality_struct_construction_and_access() {
         quote_label: "EUR-3M-DEPOSIT".to_string(),
         quote_value: Some(0.025),
         residual: 3e-7,
-        sensitivity: 15.2,
+        sensitivity: Some(15.2),
+        sensitivity_unavailable_reason: None,
     };
 
     assert_eq!(qq.quote_label, "EUR-3M-DEPOSIT");
     assert_eq!(qq.quote_value, Some(0.025));
     assert!((qq.residual - 3e-7).abs() < 1e-15);
-    assert!((qq.sensitivity - 15.2).abs() < 1e-10);
+    assert!((qq.sensitivity.expect("sens") - 15.2).abs() < 1e-10);
 
     // Verify Clone works.
     let cloned = qq.clone();

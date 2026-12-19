@@ -132,7 +132,8 @@ from finstack_quant import econ
 from finstack_quant.reporting import plots
 
 fit = econ.linear(
-    [[-2], [-1], [0], [1], [2]], [0, 0, 2, 3, 5],
+    [[-2], [-1], [0], [1], [2]],
+    [0, 0, 2, 3, 5],
     {"names": ["market"], "intercept": True, "covariance": "hc1", "level": 0.95},
 )
 fig, (left, right) = plt.subplots(1, 2, figsize=(11, 4), layout="constrained")
@@ -164,8 +165,8 @@ settle = adjust(
     HolidayCalendar("usny"),
 )
 
-print(amount.format_with())   # 'USD 1000000.00'
-print(settle)            # 2025-01-06
+print(amount.format_with())  # 'USD 1000000.00'
+print(settle)  # 2025-01-06
 ```
 
 Pricing an instrument against a market context:
@@ -254,7 +255,7 @@ from finstack_quant.core.money import Money
 
 m = Money.from_decimal(Decimal("123.4500000000000000001"), "USD")
 m.amount_decimal  # Decimal('123.4500000000000000001')
-m.amount          # 123.45000000000002
+m.amount  # 123.45000000000002
 ```
 
 Curves, rates, vols, correlations, greeks, and Monte Carlo paths are `f64` on
@@ -284,7 +285,8 @@ from datetime import date
 from finstack_quant.core.dates import GridMode, Schedule, StubKind
 
 schedule = (
-    Schedule.builder(date(2025, 1, 15), date(2030, 1, 15))
+    Schedule
+    .builder(date(2025, 1, 15), date(2030, 1, 15))
     .frequency("3M")
     .stub_rule(StubKind.SHORT_FRONT)
     .grid(GridMode.NATURAL)

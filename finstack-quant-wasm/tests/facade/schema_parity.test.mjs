@@ -3,126 +3,18 @@
  * per-crate `index` / `get` / `validate` registries, the whole-workspace
  * `schema` namespace, the cashflow resources and the instrument validation reports.
  *
- * Expected values come from `schema_parity.golden.json`, which this suite
- * writes through the WASM binding when `UPDATE_SCHEMA_PARITY_GOLDEN=1` (in
- * `mise run gen-write`), and which
- * `finstack-quant-py/tests/test_schema_wasm_parity.py` asserts through the
- * Python binding, so each case is a cross-host golden. Python returns JSON text
- * where WASM returns plain objects.
- *
- * Requires the wasm-pack web build: npm run build (mise run wasm-build).
+ * Python and WASM check the same committed schema transport record.
+ * Only the separate generation command can replace this record.
  */
-
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { fileURLToPath } from 'node:url';
-import init, * as facade from '../../index.js';
-
-await init({
-  module_or_path: readFileSync(new URL('../../pkg/finstack_quant_wasm_bg.wasm', import.meta.url)),
-});
-
-const GOLDEN = new URL('./schema_parity.golden.json', import.meta.url);
-
-/** Facade namespace path (`""` is the workspace registry) -> artifact exercised. */
-const REGISTRIES = {
-  analytics: 'correlation_result.schema.json',
-  core: 'period_plan.schema.json',
-  attribution: 'attribution.schema.json',
-  calibration: 'calibration.schema.json',
-  cashflows: 'amortization_spec.schema.json',
-  econ: 'linear_fit.schema.json',
-  margin: 'schemas/margin/1/ead_result.schema.json',
-  'models.factor': 'factor_model_config.schema.json',
-  portfolio: 'cell_config.schema.json',
-  scenarios: 'scenario.schema.json',
-  statements: 'financial_model_spec.schema.json',
-  valuations: 'bond.schema.json',
-  '': 'https://finstack_quant.dev/schemas/instrument/1/fixed_income/bond.schema.json',
-};
-/** A payload no published object schema accepts, sent as JSON text by both hosts. */
-const INVALID_PAYLOAD = '{"not_a_field": 1}';
-
-/** The `schema` namespace at a facade path (`""` is the workspace registry). */
-const schemaAt = (path) =>
-  path.split('.').reduce((node, key) => (key ? node[key] : node), facade).schema;
-
-/** Identity of a schema document: enough to tell both hosts read the same one. */
-const summary = (document) => ({
-  id: document.$id ?? null,
-  title: document.title ?? null,
-  keys: Object.keys(document).sort(),
-  definitions: Object.keys(document.$defs ?? {}).sort(),
-});
-
-/** An index without its prose columns: `bytes` pins each rendered document's size. */
-const INDEX_COLUMNS = ['domain', 'path', '$id', 'type_name', 'kind', 'bytes'];
-const indexSummary = (index) => ({
-  schema_index_version: index.schema_index_version,
-  artifacts: index.artifacts.map((row) =>
-    Object.fromEntries(INDEX_COLUMNS.filter((key) => key in row).map((key) => [key, row[key]]))
-  ),
-});
-
-/** Collect plain results for the golden comparison and detailed diagnostics. */
-function readCases() {
-  const indices = {};
-  const bond = facade.valuations.schema.get(REGISTRIES.valuations);
-  const registries = Object.fromEntries(
-    Object.entries(REGISTRIES).map(([path, selector]) => {
-      const schema = schemaAt(path);
-      indices[path] = schema.index();
-      return [
-        path,
-        {
-          selector,
-          index: indexSummary(indices[path]),
-          canonical: summary(path === 'valuations' ? bond : schema.get(selector)),
-          llm: summary(schema.get(selector, 'llm')),
-          report: schema.validate(selector, INVALID_PAYLOAD),
-        },
-      ];
-    })
-  );
-  const { schema } = facade.valuations;
-  const json = JSON.stringify(bond.examples[0]);
-  const cashflows = facade.cashflows.schema;
-  const actual = {
-    invalid_payload: INVALID_PAYLOAD,
-    registries,
-    domains: facade.schema.domains(),
-    cashflows_resources: Object.fromEntries(
-      indices.cashflows.artifacts.map(({ $id }) => [$id, summary(cashflows.get($id))])
-    ),
-    instrument: {
-      json,
-      envelope: schema.validate('instrument.schema.json', json),
-      typed: schema.validate('bond.schema.json', json),
-    },
-  };
-  return { actual, indices, bond };
-}
+import { GOLDEN, facade, readCases, schemaAt, summary } from '../../scripts/facade-snapshots.mjs';
 
 // Run the expensive registry scan inside the first selected test, once per file.
 let results;
 const cases = () => (results ??= readCases());
 
-if (process.env.UPDATE_SCHEMA_PARITY_GOLDEN === '1') {
-  const { format, resolveConfig } = await import('prettier');
-  const filepath = fileURLToPath(GOLDEN);
-  const formatted = await format(JSON.stringify(cases().actual, null, 2), {
-    ...(await resolveConfig(filepath)),
-    filepath,
-  });
-  let current = null;
-  try {
-    current = readFileSync(GOLDEN, 'utf8');
-  } catch {
-    /* missing */
-  }
-  if (current !== formatted) writeFileSync(GOLDEN, formatted);
-}
 const golden = JSON.parse(readFileSync(GOLDEN, 'utf8'));
 
 test('WASM matches the cross-host golden', () => {

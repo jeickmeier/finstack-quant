@@ -1124,10 +1124,10 @@ def score_relative_value(
     ...     ScoringDimension,
     ...     score_relative_value,
     ... )
-    >>> peers = [CompanyMetrics(f"P{i}", {"pe": float(10 * i)}) for i in (1, 2, 3)]
+    >>> peers = [CompanyMetrics(name, {"pe": pe}) for name, pe in [("P1", 10.0), ("P2", 20.0), ("P3", 30.0)]]
     >>> peer_set = PeerSet(CompanyMetrics("SUBJ", {"pe": 30.0}), peers, "ltm")
     >>> score_relative_value(
     ...     peer_set, [ScoringDimension("pe", "pe", weight=1.0, direction="higher_is_rich")]
-    ... ).composite_score < 0
-    True
+    ... ).composite_score
+    -1.0
     """

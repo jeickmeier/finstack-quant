@@ -1,5 +1,7 @@
 use crate::{
-    check_names, check_workspace, fit::Chain, markov_switching, optimize::minimize,
+    check_names, check_workspace,
+    fit::{Chain, fit_intercept_only},
+    optimize::minimize,
     scale::Standardized,
 };
 use finstack_quant_core::{
@@ -80,6 +82,9 @@ pub struct RegimeFit {
     pub variances: [f64; 2],
     /// Transition probabilities from row state to column state.
     pub transition: [[f64; 2]; 2],
+    /// Expected uninterrupted spell lengths in modeled periods, equal to the
+    /// reciprocals of the state exit probabilities.
+    pub durations: [f64; 2],
     /// State probabilities before observing each modeled outcome, starting at first.
     pub predicted: Vec<[f64; 2]>,
     /// State probabilities after each outcome. Only dates from the training endpoint
@@ -131,16 +136,8 @@ fn supported(x: &[f64], p: usize, smooth: &[[f64; 2]], state: usize) -> bool {
 // pooled equation with state-dependent residual means or opposite slopes.
 fn estimate(y: &[f64], x: &[f64], p: usize) -> Result<(Chain, [Vec<f64>; 2], usize)> {
     if p == 0 {
-        let fit = markov_switching(y)?;
-        return Ok((
-            Chain {
-                means: fit.means,
-                variances: fit.variances,
-                switch: [fit.transition[0][1], fit.transition[1][0]],
-            },
-            [vec![], vec![]],
-            fit.iterations,
-        ));
+        let (chain, iterations) = fit_intercept_only(y)?;
+        return Ok((chain, [vec![], vec![]], iterations));
     }
     let fit = LeastSquares::fit(x, p, y, true, None)?;
     let variance = neumaier_sum(fit.residuals().iter().map(|r| r * r))? / y.len() as f64;
@@ -221,7 +218,8 @@ fn estimate(y: &[f64], x: &[f64], p: usize) -> Result<(Chain, [Vec<f64>; 2], usi
 ///
 /// * `spec` - Consecutive observations, dated predictors, lag count and initial
 ///   training length. Use only known predictors. For decision replay take the
-///   filtered probability at or after the last training date, never the smoother.
+///   filtered probability at or after the last training date, never the smoother
+///   (the smoothed path conditions on all supplied observations, including holdout rows).
 ///
 /// # Errors
 ///
@@ -241,9 +239,9 @@ pub fn regime(spec: &RegimeSpec) -> Result<RegimeFit> {
         let column: Vec<_> = x.chunks_exact(p).take(n).map(|r| r[j]).collect();
         let scale = Standardized::new(&column)?;
         for row in x.chunks_exact_mut(p) {
-            row[j] = (row[j] - scale.location) / scale.scale;
+            row[j] = scale.apply(row[j])?;
         }
-        scales.push((scale.location, scale.scale));
+        scales.push(scale);
     }
     let (mut chain, mut slopes, iterations) = estimate(&response.values, &x[..n * p], p)?;
     if chain.means[0] > chain.means[1]
@@ -256,33 +254,34 @@ pub fn regime(spec: &RegimeSpec) -> Result<RegimeFit> {
     }
     let mut z = chain.parameters().to_vec();
     z.extend(slopes.iter().flatten().copied());
-    let means = chain
-        .means
-        .map(|m| m.mul_add(response.scale, response.location));
+    let means = [
+        response.inverse(chain.means[0])?,
+        response.inverse(chain.means[1])?,
+    ];
     let variances = chain.variances.map(|v| v * response.scale * response.scale);
     let mut coefficients = [vec![means[0]], vec![means[1]]];
     for i in 0..2 {
-        for (&b, &(center, scale)) in slopes[i].iter().zip(&scales) {
-            let slope = b * response.scale / scale;
-            coefficients[i][0] -= slope * center;
+        for (&b, scale) in slopes[i].iter().zip(&scales) {
+            let slope = b * response.scale / scale.scale;
+            coefficients[i][0] -= slope * scale.location;
             coefficients[i].push(slope);
         }
     }
-    let mut path = response.values;
-    path.extend(
-        y[n..]
-            .iter()
-            .map(|v| (v - response.location) / response.scale),
-    );
+    let mut path = response.values.clone();
+    for &v in &y[n..] {
+        path.push(response.apply(v)?);
+    }
     let mut filtered = vec![[0.; 2]; y.len()];
     let mut smoothed = filtered.clone();
     let offsets = |t| offset(&x, &z, p, t);
-    let log_likelihood =
-        chain.filter_with(&path[..n], offsets, None) - n as f64 * libm::log(response.scale);
-    let ll = chain.filter_with(&path, offsets, Some(&mut filtered));
+    let (train_ll, ll) = chain.filter_with_cutoff(&path, n, offsets, Some(&mut filtered));
+    let log_likelihood = train_ll - n as f64 * response.log_scale();
+    let durations = chain.switch.map(f64::recip);
     if !log_likelihood.is_finite()
         || !ll.is_finite()
         || variances.iter().any(|&v| v <= 0. || !v.is_finite())
+        || chain.switch.iter().any(|&s| s <= 0. || !s.is_finite())
+        || durations.iter().any(|&d| d <= 0. || !d.is_finite())
         || coefficients
             .iter()
             .flatten()
@@ -310,6 +309,7 @@ pub fn regime(spec: &RegimeSpec) -> Result<RegimeFit> {
         means,
         variances,
         transition,
+        durations,
         predicted,
         filtered,
         smoothed,

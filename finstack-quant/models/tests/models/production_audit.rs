@@ -33,10 +33,7 @@ fn m1_hull_white_node_bond_uses_centered_state() {
         let middle = tree.num_nodes(step) / 2;
         // QuantLib HullWhite::A and analytical FittingParameter, evaluated
         // at the centered OU state x=0, independently of lattice alpha.
-        let b = (1.0 - (-kappa * 2.0).exp()) / kappa;
-        let shift = 0.5 * (sigma * (1.0 - (-kappa).exp()) / kappa).powi(2);
-        let variance = sigma.powi(2) * (1.0 - (-2.0 * kappa).exp()) / (2.0 * kappa);
-        let expected = (0.85 / 0.98) * (-b * shift - 0.5 * b * b * variance).exp();
+        let expected = 0.8659951660489992;
         let actual = tree
             .bond_price(step, middle, 3.0, &curve)
             .expect("valid node bond");
@@ -61,7 +58,8 @@ fn m1_scheduled_hw_bond_matches_integrated_ou_moments() {
     )
     .expect("curve");
     let t = 2.0_f64;
-    for kappa in [1e-12_f64, 0.07] {
+    // 60-digit Decimal evaluation of the two piecewise OU integrals.
+    for (kappa, expected) in [(1e-12, 0.9696452461472767), (0.07, 0.96975237552656)] {
         let schedule =
             PiecewiseConstantCurve::new(vec![0.0, 1.0], vec![0.01, 0.025]).expect("schedule");
         let tree = HullWhiteTree::calibrate(
@@ -72,25 +70,6 @@ fn m1_scheduled_hw_bond_matches_integrated_ou_moments() {
         )
         .expect("tree");
         let step = tree.step_at_time(t).expect("step");
-        let b = |duration: f64| {
-            if kappa < 1e-10 {
-                duration
-            } else {
-                -(-kappa * duration).exp_m1() / kappa
-            }
-        };
-        let n = 20_000;
-        let du = t / f64::from(n);
-        let (mut variance, mut covariance) = (0.0, 0.0);
-        for i in 0..n {
-            let u = (f64::from(i) + 0.5) * du;
-            let sigma = if u < 1.0 { 0.01_f64 } else { 0.025_f64 };
-            let state_loading = sigma * (-kappa * (t - u)).exp();
-            variance += state_loading.powi(2) * du;
-            covariance += state_loading * sigma * b(t - u) * du;
-        }
-        let expected =
-            (-0.03_f64).exp() * (-b(1.0) * covariance - 0.5 * b(1.0).powi(2) * variance).exp();
         let actual = tree
             .bond_price(step, tree.num_nodes(step) / 2, 3.0, &curve)
             .expect("valid node bond");
@@ -130,9 +109,7 @@ fn b4_normal_sabr_smile_is_translation_invariant_across_zero() {
     let nu: f64 = 0.6;
     let rho: f64 = -0.35;
     let t: f64 = 2.0;
-    let z = nu / alpha * -0.005;
-    let x = (((1.0 - 2.0 * rho * z + z * z).sqrt() + z - rho) / (1.0 - rho)).ln();
-    let expected = alpha * z / x * (1.0 + (2.0 - 3.0 * rho * rho) / 24.0 * nu * nu * t);
+    let expected = 0.008025236866337973;
     let params = SabrParameters::new(alpha, 0.0, nu, rho).expect("params");
     for (f, k) in [(-0.02, -0.015), (-0.002, 0.003), (0.01, 0.015)] {
         let model = params
@@ -152,40 +129,45 @@ fn b4_normal_sabr_smile_is_translation_invariant_across_zero() {
 
 #[test]
 fn b5_default_sabr_calibration_controls_relative_quote_error() {
-    for scale in [1.0, 10.0] {
-        let forward = 0.02 * scale;
-        let strikes: Vec<_> = [0.005, 0.0125, 0.02, 0.0275, 0.035]
-            .map(|x| x * scale)
-            .to_vec();
-        let params = SabrParameters::new(0.004 * scale, 0.0, 0.7, -0.4).expect("params");
-        let quotes: Vec<_> = strikes
-            .iter()
-            .map(|&k| {
-                params
-                    .implied_vol(forward, k, 2.0, VolQuoteType::Normal)
-                    .expect("quote")
-            })
-            .collect();
+    // Offline Hagan B.70a via asinh for beta zero, nu .7, rho -.4.
+    // Alpha .004 and .04 respectively. Enforce a 1 bp relative fit.
+    for (forward, strikes, quotes) in [
+        (
+            0.02,
+            [0.005, 0.0125, 0.02, 0.0275, 0.035],
+            [
+                0.007505603288896332,
+                0.005810730912488577,
+                0.004248266666666667,
+                0.004282785509846944,
+                0.005456679603413189,
+            ],
+        ),
+        (
+            0.2,
+            [0.05, 0.125, 0.2, 0.275, 0.35000000000000003],
+            [
+                0.07505603288896331,
+                0.05810730912488578,
+                0.04248266666666667,
+                0.042827855098469425,
+                0.05456679603413189,
+            ],
+        ),
+    ] {
         let fitted = SabrCalibrator::new()
             .calibrate(forward, &strikes, &quotes, 2.0, 0.0, VolQuoteType::Normal)
             .expect("fit");
-        let max_relative = strikes
-            .iter()
-            .zip(&quotes)
-            .map(|(&k, &v)| {
-                (fitted
-                    .parameters
-                    .implied_vol(forward, k, 2.0, VolQuoteType::Normal)
-                    .expect("fit quote")
-                    - v)
-                    .abs()
-                    / v
-            })
-            .fold(0.0_f64, f64::max);
-        assert!(
-            max_relative <= 1e-4,
-            "scale={scale}, max relative quote error={max_relative}"
-        );
+        for (k, target) in strikes.into_iter().zip(quotes) {
+            let vol = fitted
+                .parameters
+                .implied_vol(forward, k, 2.0, VolQuoteType::Normal)
+                .expect("fit quote");
+            assert!(
+                (vol / target - 1.0).abs() <= 1e-4,
+                "F={forward}, K={k}, quote={target}, actual={vol}"
+            );
+        }
     }
 }
 
@@ -198,7 +180,8 @@ fn b2_black_and_normal_outputs_are_distinct_for_beta_zero_cube() {
     assert!(source.get_convention(1.0, 5.0).is_err());
     let black = source.get_vol(1.0, 5.0, 0.02).expect("Black quote");
     let normal = source.get_normal_vol(1.0, 5.0, 0.02).expect("normal quote");
-    assert!(black > normal);
+    assert!((black - 0.4056666666666667).abs() < 1e-12);
+    assert!((normal - 0.008060000000000001).abs() < 1e-12);
 }
 
 #[test]
@@ -223,6 +206,7 @@ fn b2_clamped_cube_preserves_small_valid_quote() {
         finstack_quant_models::volatility::VolatilityConvention::Lognormal,
     )
     .unwrap();
+    assert!((checked - 0.00010075000000000001).abs() < 1e-14);
     assert!(
         (checked - clamped).abs() < 1e-14,
         "checked {checked}, clamped {clamped}"
@@ -261,9 +245,9 @@ fn b4_normal_cube_rejects_signed_rates_with_fractional_beta() {
 fn m1_hw_bond_option_converges_to_independent_affine_price() {
     use finstack_quant_core::dates::Date;
     use finstack_quant_core::market_data::term_structures::DiscountCurve;
-    use finstack_quant_core::math::special_functions::norm_cdf;
     use finstack_quant_models::trees::hull_white_tree::{HullWhiteTree, HullWhiteTreeConfig};
-    let rate: f64 = 0.04;
+    use finstack_quant_models::types::OptionType;
+
     let kappa: f64 = 0.07;
     let sigma: f64 = 0.02;
     let expiry: f64 = 1.0;
@@ -274,18 +258,12 @@ fn m1_hw_bond_option_converges_to_independent_affine_price() {
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .knots([(0.0, 1.0), (10.0, (-rate * 10.0).exp())])
+        .knots([(0.0, 1.0), (10.0, 0.6703200460356393)])
         .build()
         .expect("curve");
     // Independent Hull-White discount-bond option formula (QuantLib's
     // HullWhite::discountBondOption), with unit bond face and expiry strike.
-    let bond_vol = sigma * (1.0 - (-kappa * (maturity - expiry)).exp()) / kappa
-        * ((1.0 - (-2.0 * kappa * expiry).exp()) / (2.0 * kappa)).sqrt();
-    let p_expiry = (-rate * expiry).exp();
-    let p_maturity = (-rate * maturity).exp();
-    let d1 = (p_maturity / (strike * p_expiry)).ln() / bond_vol + 0.5 * bond_vol;
-    let expected = p_maturity * norm_cdf(d1).expect("valid Gaussian variate")
-        - strike * p_expiry * norm_cdf(d1 - bond_vol).expect("valid Gaussian variate");
+    let expected = 0.03399944782262645;
     let mut errors = Vec::new();
     for steps in [25, 100, 400] {
         let tree = HullWhiteTree::calibrate(
@@ -297,11 +275,10 @@ fn m1_hw_bond_option_converges_to_independent_affine_price() {
         .expect("tree");
         let terminal: Vec<_> = (0..tree.num_nodes(tree.num_steps()))
             .map(|j| {
-                (tree
+                let bond = tree
                     .bond_price(tree.num_steps(), j, maturity, &curve)
-                    .expect("valid node bond")
-                    - strike)
-                    .max(0.0)
+                    .expect("valid node bond");
+                OptionType::Call.intrinsic(bond, strike)
             })
             .collect();
         let actual = tree
@@ -323,10 +300,10 @@ fn m1_hw_bond_option_converges_to_independent_affine_price() {
 fn hw_bond_option_error_does_not_ripple_with_strike_once_the_kink_is_smoothed() {
     use finstack_quant_core::dates::Date;
     use finstack_quant_core::market_data::term_structures::DiscountCurve;
-    use finstack_quant_core::math::special_functions::norm_cdf;
     use finstack_quant_models::trees::hull_white_tree::{HullWhiteTree, HullWhiteTreeConfig};
     use finstack_quant_models::trees::kink_smoothing::smoothed_max;
-    let rate: f64 = 0.04;
+    use finstack_quant_models::types::OptionType;
+
     let kappa: f64 = 0.07;
     let sigma: f64 = 0.02;
     let expiry: f64 = 1.0;
@@ -336,7 +313,7 @@ fn hw_bond_option_error_does_not_ripple_with_strike_once_the_kink_is_smoothed() 
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .knots([(0.0, 1.0), (10.0, (-rate * 10.0).exp())])
+        .knots([(0.0, 1.0), (10.0, 0.6703200460356393)])
         .build()
         .expect("curve");
     let tree = HullWhiteTree::calibrate(
@@ -353,21 +330,92 @@ fn hw_bond_option_error_does_not_ripple_with_strike_once_the_kink_is_smoothed() 
                 .expect("valid node bond")
         })
         .collect();
-    let bond_vol = sigma * (1.0 - (-kappa * (maturity - expiry)).exp()) / kappa
-        * ((1.0 - (-2.0 * kappa * expiry).exp()) / (2.0 * kappa)).sqrt();
-    let p_expiry = (-rate * expiry).exp();
-    let p_maturity = (-rate * maturity).exp();
-
-    // 61 strikes across roughly ten node cells around the forward bond price.
+    use finstack_quant_core::currency::Currency;
+    use finstack_quant_models::monte_carlo::{
+        payoff::vanilla::Forward,
+        traits::{PathState, Payoff, state_keys},
+    };
+    // QuantLib 1.43 HullWhite.discountBondOption on a flat 4% curve.
+    // 61 strikes span roughly ten exercise cells.
     let mut plain_errors = Vec::new();
     let mut smoothed_errors = Vec::new();
-    for i in 0..=60 {
-        let strike = 0.83 + 0.0005 * f64::from(i);
-        let d1 = (p_maturity / (strike * p_expiry)).ln() / bond_vol + 0.5 * bond_vol;
-        let exact = p_maturity * norm_cdf(d1).expect("valid Gaussian variate")
-            - strike * p_expiry * norm_cdf(d1 - bond_vol).expect("valid Gaussian variate");
-        let exercise: Vec<f64> = bonds.iter().map(|bond| bond - strike).collect();
-        let plain: Vec<f64> = exercise.iter().map(|value| value.max(0.0)).collect();
+    for (strike, exact) in [
+        (0.8300, 0.03399944782262645),
+        (0.8305, 0.03369307547019227),
+        (0.8310, 0.03338831434465875),
+        (0.8315, 0.033085168423462596),
+        (0.8320, 0.03278364156248001),
+        (0.8325, 0.032483737495346166),
+        (0.8330, 0.03218545983280377),
+        (0.8335, 0.03188881206208137),
+        (0.8340, 0.03159379754630059),
+        (0.8345, 0.03130041952391358),
+        (0.8350, 0.031008681108170916),
+        (0.8355, 0.030718585286617906),
+        (0.8360, 0.030430134920622895),
+        (0.8365, 0.030143332744934064),
+        (0.8370, 0.02985818136726795),
+        (0.8375, 0.029574683267927157),
+        (0.8380, 0.029292840799449528),
+        (0.8385, 0.02901265618628674),
+        (0.8390, 0.028734131524514102),
+        (0.8395, 0.028457268781570923),
+        (0.8400, 0.0281820697960308),
+        (0.8405, 0.0279085362774027),
+        (0.8410, 0.027636669805963632),
+        (0.8415, 0.027366471832619352),
+        (0.8420, 0.02709794367879848),
+        (0.8425, 0.026831086536374192),
+        (0.8430, 0.026565901467618825),
+        (0.8435, 0.026302389405186855),
+        (0.8440, 0.026040551152128916),
+        (0.8445, 0.025780387381935905),
+        (0.8450, 0.025521898638612664),
+        (0.8455, 0.02526508533678222),
+        (0.8460, 0.025009947761819088),
+        (0.8465, 0.02475648607001223),
+        (0.8470, 0.024504700288758337),
+        (0.8475, 0.024254590316783117),
+        (0.8480, 0.024006155924392498),
+        (0.8485, 0.023759396753753242),
+        (0.8490, 0.023514312319200568),
+        (0.8495, 0.023270902007576443),
+        (0.8500, 0.02302916507859449),
+        (0.8505, 0.022789100665234225),
+        (0.8510, 0.02255070777416268),
+        (0.8515, 0.022313985286182704),
+        (0.8520, 0.022078931956711057),
+        (0.8525, 0.02184554641628086),
+        (0.8530, 0.02161382717107308),
+        (0.8535, 0.021383772603473003),
+        (0.8540, 0.02115538097265454),
+        (0.8545, 0.020928650415188557),
+        (0.8550, 0.020703578945679205),
+        (0.8555, 0.020480164457423535),
+        (0.8560, 0.020258404723097576),
+        (0.8565, 0.020038297395466413),
+        (0.8570, 0.01981984000811913),
+        (0.8575, 0.01960302997622708),
+        (0.8580, 0.01938786459732697),
+        (0.8585, 0.019174341052126037),
+        (0.8590, 0.018962456405331365),
+        (0.8595, 0.018752207606500763),
+        (0.8600, 0.018543591490916923),
+    ] {
+        let exercise: Vec<_> = bonds
+            .iter()
+            .map(|&bond| {
+                let mut forward = Forward::long(strike, 1.0, last);
+                let mut state = PathState::new(last, expiry);
+                state.set(state_keys::SPOT, bond);
+                forward.on_event(&mut state).unwrap();
+                forward.value_amount(Currency::USD).unwrap()
+            })
+            .collect();
+        let plain: Vec<_> = bonds
+            .iter()
+            .map(|&bond| OptionType::Call.intrinsic(bond, strike))
+            .collect();
         let mut smoothed = vec![0.0; exercise.len()];
         smoothed_max(&mut smoothed, &exercise);
         let price = |terminal: &[f64]| {
@@ -389,7 +437,11 @@ fn hw_bond_option_error_does_not_ripple_with_strike_once_the_kink_is_smoothed() 
     // The correction is zero-mean over the crossing position, so it must not
     // move the price level: a plain cell average would lift the mean error by
     // about a third of the unsmoothed ripple.
-    let mean = |errors: &[f64]| errors.iter().sum::<f64>() / errors.len() as f64;
+    let mean = |errors: &[f64]| {
+        finstack_quant_core::math::stats::mean(errors)
+            .unwrap()
+            .unwrap()
+    };
     let shift = (mean(&smoothed_errors) - mean(&plain_errors)).abs();
     assert!(
         shift < 0.1 * plain,

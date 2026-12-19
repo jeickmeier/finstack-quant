@@ -1,13 +1,85 @@
 use super::*;
 use finstack_quant_cashflows::builder::FloatingLegCompounding;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{
-    Date, DateExt, DayCount, DayCountContext, HolidayCalendar, Tenor,
-};
+use finstack_quant_core::dates::{Date, DayCount, DayCountContext, HolidayCalendar, Tenor};
 use finstack_quant_core::market_data::scalars::ScalarTimeSeries;
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
-use finstack_quant_core::market_data::traits::Discounting;
 use time::macros::date;
+
+// Dated projection factors prepared offline with decimal arithmetic.
+// Columns are the 2025 USNY ordinal date, 4% simple ACT/360 deposits based on
+// Jan 2, and rising simple rates (3% plus 3% per ACT/360 year since Dec 2).
+// Only Jan 2 onward is used for fixings. Separating inputs from coupon
+// references lets the projector own all calendar and compounding logic.
+const OVERNIGHT_FACTORS: &[(u16, f64, f64)] = &[
+    (2, 1.0, 0.997_316_099_334_542_7),
+    (3, 0.999_888_901_233_196_3, 0.997_225_841_162_344_8),
+    (6, 0.999_555_715_994_531_4, 0.996_954_448_007_054),
+    (7, 0.999_444_666_587_132_9, 0.996_863_299_626_648_3),
+    (8, 0.999_333_629_517_186_5, 0.996_771_928_866_502_2),
+    (9, 0.999_222_604_783_321_7, 0.996_680_335_789_347_6),
+    (10, 0.999_111_592_384_167_9, 0.996_588_520_458_064_6),
+    (13, 0.998_778_666_162_113_9, 0.996_312_458_880_916_4),
+    (14, 0.998_667_703_083_993_4, 0.996_219_755_098_150_3),
+    (15, 0.998_556_752_333_734_2, 0.996_126_829_377_724_6),
+    (16, 0.998_445_813_909_966_3, 0.996_033_681_783_409_6),
+    (17, 0.998_334_887_811_320_6, 0.995_940_312_379_124_1),
+    (21, 0.997_891_380_531_084_6, 0.995_566_053_288_721),
+    (22, 0.997_780_516_029_303_6, 0.995_471_575_662_327_1),
+    (23, 0.997_669_663_844_432, 0.995_376_876_612_260_6),
+    (24, 0.997_558_823_975_101_4, 0.995_281_956_203_474_5),
+    (27, 0.997_226_415_170_044_7, 0.994_996_585_654_949_9),
+    (28, 0.997_115_624_545_095_3, 0.994_900_780_394_615_6),
+    (29, 0.997_004_846_228_847_7, 0.994_804_754_102_379_3),
+    (30, 0.996_894_080_219_934_3, 0.994_708_506_844_078_2),
+    (31, 0.996_783_326_516_988, 0.994_612_038_685_696_4),
+    (34, 0.996_451_176_124_946_4, 0.994_322_028_094_168_9),
+    (35, 0.996_340_471_628_098_8, 0.994_224_676_927_886_4),
+    (36, 0.996_229_779_430_384_3, 0.994_127_105_193_487_8),
+    (37, 0.996_119_099_530_436_4, 0.994_029_312_957_838),
+    (38, 0.996_008_431_926_889, 0.993_931_300_287_948_5),
+    (41, 0.995_676_539_746_973_3, 0.993_636_659_417_413),
+    (42, 0.995_565_921_311_272_1, 0.993_537_765_612_039_5),
+    (43, 0.995_455_315_165_142_6, 0.993_438_651_709_519_4),
+    (44, 0.995_344_721_307_219_6, 0.993_339_317_777_741_6),
+    (45, 0.995_234_139_736_137_8, 0.993_239_763_884_741_1),
+    (49, 0.994_792_009_953_936_1, 0.992_840_788_975_097_4),
+    (50, 0.994_681_489_788_404_1, 0.992_740_136_155_737_2),
+    (51, 0.994_570_981_901_526, 0.992_639_263_786_107_1),
+    (52, 0.994_460_486_291_938_1, 0.992_538_171_935_261_8),
+    (55, 0.994_129_109_921_964_1, 0.992_234_300_180_831_5),
+    (56, 0.994_018_663_403_808_2, 0.992_132_331_024_587_3),
+    (57, 0.993_908_229_156_124_1, 0.992_030_142_734_421_4),
+    (58, 0.993_797_807_177_548_8, 0.991_927_735_380_259_4),
+    (59, 0.993_687_397_466_719_2, 0.991_825_109_032_172),
+    (62, 0.993_356_278_707_150_2, 0.991_516_637_189_490_9),
+    (63, 0.993_245_918_049_589_1, 0.991_413_135_494_095_5),
+    (64, 0.993_135_569_652_961, 0.991_309_415_157_139_3),
+    (65, 0.993_025_233_515_903_7, 0.991_205_476_249_560_3),
+    (66, 0.992_914_909_637_055_1, 0.991_101_318_842_441_2),
+    (69, 0.992_584_048_287_625_9, 0.990_788_257_275_038_4),
+    (70, 0.992_473_773_423_912_1, 0.990_683_226_507_043),
+    (71, 0.992_363_510_811_599_7, 0.990_577_977_596_923_2),
+    (72, 0.992_253_260_449_327_6, 0.990_472_510_616_626_1),
+    (73, 0.992_143_022_335_734_7, 0.990_366_825_638_242_1),
+    (76, 0.991_812_418_196_335_9, 0.990_049_184_858_100_1),
+    (77, 0.991_702_229_059_773_8, 0.989_942_628_533_501),
+    (78, 0.991_592_052_165_088_7, 0.989_835_854_573_262_3),
+    (79, 0.991_481_887_510_920_8, 0.989_728_863_050_335_4),
+    (80, 0.991_371_735_095_910_1, 0.989_621_654_037_814_5),
+    (83, 0.991_041_387_966_588, 0.989_299_444_704_782_3),
+    (84, 0.990_931_284_490_533_5, 0.989_191_366_388_825),
+    (85, 0.990_821_193_246_839_4, 0.989_083_070_950_732_4),
+    (86, 0.990_711_114_234_146_7, 0.988_974_558_464_456_5),
+    (87, 0.990_601_047_451_096_6, 0.988_865_829_004_091_5),
+    (90, 0.990_270_957_132_052_6, 0.988_539_061_925_288_4),
+    (91, 0.990_160_939_249_913_7, 0.988_429_465_232_268_4),
+    (92, 0.990_050_933_590_625_9, 0.988_319_651_937_608_6),
+];
+
+fn fixing_date(ordinal: u16) -> Date {
+    Date::from_ordinal_date(2025, ordinal).expect("USNY business date")
+}
 
 #[test]
 fn overnight_projection_preserves_index_rates_across_curve_clocks() {
@@ -15,75 +87,48 @@ fn overnight_projection_preserves_index_rates_across_curve_clocks() {
     let end = date!(2025 - 04 - 02);
     let calendar = finstack_quant_core::dates::calendar_by_id_strict("usny").expect("USD calendar");
     let compounding = FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 };
-    let mut factors = Vec::new();
-    for (curve_day_count, _curve_rate) in [
-        (DayCount::Act360, 0.04),
-        (DayCount::Act365F, 0.04 * 365.0 / 360.0),
-    ] {
-        let mut points = vec![(start, 1.0)];
-        let mut d = start;
-        let mut factor = 1.0;
-        while d < end {
-            let next = d.add_business_days(1, calendar).expect("next bd").min(end);
-            let alpha = (next - d).whole_days() as f64 / 360.0;
-            factor /= 1.0 + 0.04 * alpha;
-            points.push((next, factor));
-            d = next;
-        }
-        let bumped_curve = |delta_rate: f64| {
-            let mut pts = vec![(start, 1.0)];
-            let mut d = start;
-            let mut fac = 1.0;
-            while d < end {
-                let next = d.add_business_days(1, calendar).expect("next bd").min(end);
-                let alpha = (next - d).whole_days() as f64 / 360.0;
-                fac /= 1.0 + (0.04 + delta_rate) * alpha;
-                pts.push((next, fac));
-                d = next;
-            }
-            ForwardCurve::from_dates(
-                "USD-SOFR",
-                start,
-                &pts,
-                curve_day_count,
-                finstack_quant_core::math::interp::InterpStyle::LogLinear,
-                finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
-                None,
-            )
-            .expect("forward curve")
-        };
-        let forward = bumped_curve(0.0);
-        let project = |curve: &ForwardCurve| {
-            project_overnight_coupon(OvernightCouponProjectionInput {
-                published_today: false,
-                curve: OvernightProjectionCurve::Forward(curve),
-                fixings: None,
-                fixing_id: "USD-SOFR",
-                as_of: start,
-                accrual_start: start,
-                accrual_end: end,
-                end_is_termination_date: None,
-                day_count: DayCount::Act360,
-                coupon_frequency: None,
-                coupon_period: (start, end),
-                compounding: &compounding,
-                fixing_calendar: calendar,
-                compounded_spread: 0.0,
-                need_observation_exposures: true,
-            })
-            .expect("overnight projection")
-        };
-        let projection = project(&forward);
+    let points: Vec<_> = OVERNIGHT_FACTORS
+        .iter()
+        .map(|&(day, factor, _)| (fixing_date(day), factor))
+        .collect();
+    for curve_day_count in [DayCount::Act360, DayCount::Act365F] {
+        let forward = ForwardCurve::from_dates(
+            "USD-SOFR",
+            start,
+            &points,
+            curve_day_count,
+            finstack_quant_core::math::interp::InterpStyle::LogLinear,
+            finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+            None,
+        )
+        .expect("forward curve");
+        let projection = project_overnight_coupon(OvernightCouponProjectionInput {
+            published_today: false,
+            curve: OvernightProjectionCurve::Forward(&forward),
+            fixings: None,
+            fixing_id: "USD-SOFR",
+            as_of: start,
+            accrual_start: start,
+            accrual_end: end,
+            end_is_termination_date: None,
+            day_count: DayCount::Act360,
+            coupon_frequency: None,
+            coupon_period: (start, end),
+            compounding: &compounding,
+            fixing_calendar: calendar,
+            compounded_spread: 0.0,
+            need_observation_exposures: true,
+        })
+        .expect("overnight projection");
+        assert_eq!(projection.observation_exposures.len(), 62);
         for observation in &projection.observation_exposures {
             assert!((observation.projected_rate - 0.04).abs() < 1e-13);
         }
-        let up = bumped_curve(1e-6);
-        let down = bumped_curve(-1e-6);
-        let finite_difference = (project(&up).rate - project(&down).rate) / 2e-6;
-        assert!((projection.parallel_forward_sensitivity - finite_difference).abs() < 1e-8);
-        factors.push(projection.compound_factor);
+        // Offline product of 62 accrual factors and its first derivative
+        // per unit parallel rate. The clocks must give identical economics.
+        assert!((projection.parallel_forward_sensitivity - 1.009_824_655_333_972_3).abs() < 1e-8);
+        assert!((projection.compound_factor - 1.010_049_045_025_685_4).abs() < 1e-13);
     }
-    assert!((factors[0] - factors[1]).abs() < 1e-13);
 }
 
 #[test]
@@ -99,7 +144,9 @@ fn overnight_coupon_amount_uses_compound_factor_and_projection_yf() {
     };
     let notional = 1_000_000.0;
     let amount = projection.coupon_amount(notional, 0.001);
-    let expected = notional * (1.01 - 1.0) + notional * 0.001 * 0.25;
+    // USD 10,250 for a 1% return plus 10 bp over a quarter. The
+    // binary64 input 1.01 is slightly above the exact decimal factor.
+    let expected = 10_250.000_000_000_01;
     assert!(
         (amount - expected).abs() < 1e-12,
         "overnight coupon amount {amount} != N*(CF-1) + N*spread*yf {expected}"
@@ -122,9 +169,6 @@ fn discount_projection_uses_coupon_day_count_and_telescopes() {
     let compounding = FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 };
     let accrual_start = date!(2025 - 01 - 02);
     let accrual_end = date!(2025 - 04 - 02);
-    let expected_accrual_year_fraction = DayCount::Act360
-        .year_fraction(accrual_start, accrual_end, DayCountContext::default())
-        .expect("accrual fraction");
 
     let projection = project_overnight_coupon(OvernightCouponProjectionInput {
         published_today: false,
@@ -144,10 +188,10 @@ fn discount_projection_uses_coupon_day_count_and_telescopes() {
         need_observation_exposures: false,
     })
     .expect("coupon projection");
-    let expected = 1.0
-        / discount
-            .df_between_dates(accrual_start, accrual_end)
-            .expect("relative discount factor");
+    // Offline 90-day growth at a 0.95 annual ACT/365F discount
+    // factor. The rate is quoted independently on the coupon's ACT/360.
+    assert_eq!(projection.accrual_year_fraction, 0.25);
+    let expected = 1.012_727_981_564_748;
 
     assert!(
         (projection.compound_factor - expected).abs() < 1.0e-12,
@@ -155,7 +199,7 @@ fn discount_projection_uses_coupon_day_count_and_telescopes() {
         projection.compound_factor,
         expected
     );
-    let expected_rate = (projection.compound_factor - 1.0) / expected_accrual_year_fraction;
+    let expected_rate = 0.050_911_926_258_992_324;
     assert!(
         (projection.rate - expected_rate).abs() < 1.0e-12,
         "projector must normalize from adjusted dates: {} vs {}",
@@ -166,23 +210,6 @@ fn discount_projection_uses_coupon_day_count_and_telescopes() {
         projection.observation_exposures.is_empty(),
         "discount identity path should not emit daily observation exposures"
     );
-}
-
-fn walked_last_overnight_observation(
-    start: Date,
-    end: Date,
-    calendar: &dyn HolidayCalendar,
-) -> Date {
-    let mut date = start;
-    let mut last = start;
-    while date < end {
-        last = date;
-        date = date
-            .add_business_days(1, calendar)
-            .expect("business day")
-            .min(end);
-    }
-    last
 }
 
 // With no lookback, the daily walk can reuse each calendar decision, even
@@ -210,6 +237,7 @@ fn assert_discount_identity_fixing_date(
     calendar: &dyn HolidayCalendar,
     accrual_start: Date,
     accrual_end: Date,
+    expected_fixing: Date,
 ) -> f64 {
     let compounding = FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 };
     let input = |need_exposures: bool| OvernightCouponProjectionInput {
@@ -264,10 +292,6 @@ fn assert_discount_identity_fixing_date(
     );
     let last_observation = last_overnight_observation(accrual_start, accrual_end, calendar)
         .expect("last overnight observation");
-    let business_day_before_end = accrual_end
-        .add_business_days(-1, calendar)
-        .expect("business day before end");
-    let walked_last = walked_last_overnight_observation(accrual_start, accrual_end, calendar);
 
     assert!(
         (identity.compound_factor - walked.compound_factor).abs() < 1.0e-12,
@@ -283,8 +307,7 @@ fn assert_discount_identity_fixing_date(
     );
     assert_eq!(identity.fixing_date, walked.fixing_date);
     assert_eq!(identity.fixing_date, last_observation);
-    assert_eq!(identity.fixing_date, business_day_before_end);
-    assert_eq!(identity.fixing_date, walked_last);
+    assert_eq!(identity.fixing_date, expected_fixing);
     assert!(identity.observation_exposures.is_empty());
     assert!(!walked.observation_exposures.is_empty());
     identity.compound_factor
@@ -310,119 +333,150 @@ fn discount_identity_matches_daily_walk_for_future_coupon() {
         calendar,
         date!(2025 - 01 - 02),
         date!(2026 - 01 - 02),
+        date!(2025 - 12 - 31),
     );
-    let friday = date!(2025 - 01 - 10);
-    let saturday = date!(2025 - 01 - 11);
-    let monday = date!(2025 - 01 - 13);
-    let tuesday = date!(2025 - 01 - 14);
-    let friday_to_monday = 1.0 / discount.df_between_dates(friday, monday).unwrap() - 1.0;
+    // Hagan–West interval integration on the 0.95 / 0.90 curve
+    // with a split January 10–13 overnight fixing, evaluated offline.
     // The final Friday accrues one of its three days to the Saturday cutoff.
     let trailing = assert_discount_identity_fixing_date(
         base_date,
         &discount,
         calendar,
         date!(2025 - 01 - 03),
-        saturday,
+        date!(2025 - 01 - 11),
+        date!(2025 - 01 - 10),
     );
-    let full_days = 1.0
-        / discount
-            .df_between_dates(date!(2025 - 01 - 03), friday)
-            .unwrap();
-    assert!((trailing - full_days * (1.0 + friday_to_monday / 3.0)).abs() < 1e-12);
+    assert!((trailing - 1.001_110_120_814_331).abs() < 1e-12);
     // A Saturday start accrues the other two days at the same Friday fixing.
-    let leading =
-        assert_discount_identity_fixing_date(base_date, &discount, calendar, saturday, tuesday);
-    let monday_factor = 1.0 / discount.df_between_dates(monday, tuesday).unwrap();
-    assert!((leading - (1.0 + 2.0 * friday_to_monday / 3.0) * monday_factor).abs() < 1e-12);
+    let leading = assert_discount_identity_fixing_date(
+        base_date,
+        &discount,
+        calendar,
+        date!(2025 - 01 - 11),
+        date!(2025 - 01 - 14),
+        date!(2025 - 01 - 13),
+    );
+    assert!((leading - 1.000_416_212_397_737_6).abs() < 1e-12);
 }
 
 #[test]
-fn compounded_coupon_parallel_sensitivity_matches_finite_difference() {
+fn compounded_coupon_reports_parallel_and_daily_risk_with_cutoff() {
     let base_date = date!(2024 - 12 - 02);
     let accrual_start = date!(2025 - 01 - 02);
     let accrual_end = date!(2025 - 04 - 02);
     let calendar = resolve_overnight_fixing_calendar(Some("usny"), Currency::USD, "test caplet")
         .expect("USNY calendar");
     let compounding = FloatingLegCompounding::CompoundedWithRateCutoff { cutoff_days: 1 };
-    let build_shifted_simple_curve = |delta_rate: f64| {
-        let mut pts = vec![(base_date, 1.0)];
-        let mut factor = 1.0;
-        let mut d = base_date;
-        while d < accrual_end {
-            let next = d
-                .add_business_days(1, calendar)
-                .expect("next bd")
-                .min(accrual_end);
-            let t = (d - base_date).whole_days() as f64 / 360.0;
-            let r = (0.03 + 0.03 * t) + delta_rate;
-            let alpha = (next - d).whole_days() as f64 / 360.0;
-            factor /= 1.0 + r * alpha;
-            pts.push((next, factor));
-            d = next;
-        }
-        ForwardCurve::from_dates(
-            "USD-SOFR-OIS",
-            base_date,
-            &pts,
-            DayCount::Act360,
-            finstack_quant_core::math::interp::InterpStyle::LogLinear,
-            finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
-            None,
-        )
-        .expect("forward curve")
-    };
-    let forward = build_shifted_simple_curve(0.0);
-    let up = build_shifted_simple_curve(1e-6);
-    let down = build_shifted_simple_curve(-1e-6);
-    let project = |curve: &ForwardCurve| {
-        project_overnight_coupon(OvernightCouponProjectionInput {
-            published_today: false,
-            curve: OvernightProjectionCurve::Forward(curve),
-            fixings: None,
-            fixing_id: "USD-SOFR-OIS",
-            as_of: base_date,
-            accrual_start,
-            accrual_end,
-            end_is_termination_date: None,
-            day_count: DayCount::Act360,
-            coupon_frequency: None,
-            coupon_period: (accrual_start, accrual_end),
-            compounding: &compounding,
-            fixing_calendar: calendar,
-            compounded_spread: 0.0,
-            need_observation_exposures: true,
-        })
-        .expect("coupon projection")
-    };
+    let mut points = vec![(base_date, 1.0)];
+    points.extend(
+        OVERNIGHT_FACTORS
+            .iter()
+            .map(|&(day, _, factor)| (fixing_date(day), factor)),
+    );
+    let forward = ForwardCurve::from_dates(
+        "USD-SOFR-OIS",
+        base_date,
+        &points,
+        DayCount::Act360,
+        finstack_quant_core::math::interp::InterpStyle::LogLinear,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+        None,
+    )
+    .expect("dated forward curve");
+    let base = project_overnight_coupon(OvernightCouponProjectionInput {
+        published_today: false,
+        curve: OvernightProjectionCurve::Forward(&forward),
+        fixings: None,
+        fixing_id: "USD-SOFR-OIS",
+        as_of: base_date,
+        accrual_start,
+        accrual_end,
+        end_is_termination_date: None,
+        day_count: DayCount::Act360,
+        coupon_frequency: None,
+        coupon_period: (accrual_start, accrual_end),
+        compounding: &compounding,
+        fixing_calendar: calendar,
+        compounded_spread: 0.0,
+        need_observation_exposures: true,
+    })
+    .expect("coupon projection");
 
-    let base = project(&forward);
-    let finite_difference = (project(&up).rate - project(&down).rate) / (2.0e-6);
-    assert!(
-        (base.parallel_forward_sensitivity - finite_difference).abs() < 1.0e-8,
-        "analytic product sensitivity {} should match finite difference {}",
-        base.parallel_forward_sensitivity,
-        finite_difference
-    );
-    let exposure_sum: f64 = base
-        .observation_exposures
-        .iter()
-        .map(|exposure| exposure.coupon_forward_derivative)
-        .sum();
-    assert!(
-        (exposure_sum - finite_difference).abs() < 1.0e-8,
-        "date-specific product derivatives {exposure_sum} should sum to the parallel \
-         finite difference {finite_difference}"
-    );
-
-    let second_up = project(&build_shifted_simple_curve(1e-4));
-    let second_down = project(&build_shifted_simple_curve(-1e-4));
-    let second_finite_difference = (second_up.rate - 2.0 * base.rate + second_down.rate) / 1.0e-8;
-    assert!(
-        (base.parallel_forward_second_sensitivity - second_finite_difference).abs() < 1.0e-6,
-        "analytic product second sensitivity {} should match finite difference {}",
-        base.parallel_forward_second_sensitivity,
-        second_finite_difference
-    );
+    // Decimal differentiation of the 62 simple deposit factors offline,
+    // with the March 31 fixing repeated on April 1. The first and second
+    // derivatives are per unit annual rate and its square. Check every
+    // daily exposure so that offsetting errors cannot cancel in the total.
+    assert_eq!(base.fixing_date, date!(2025 - 03 - 31));
+    assert!((base.parallel_forward_sensitivity - 1.008_900_040_870_157_6).abs() < 1e-8);
+    assert!((base.parallel_forward_second_sensitivity - 0.246_571_222_669_512_4).abs() < 1e-6);
+    let expected_exposures = [
+        0.011_211_235_694_551_598,
+        0.033_627_597_066_367_68,
+        0.011_211_225_314_726_889,
+        0.011_211_222_719_773_714,
+        0.011_211_220_124_821_74,
+        0.011_211_217_529_870_969,
+        0.033_627_433_644_163_51,
+        0.011_211_207_150_079_894,
+        0.011_211_204_555_135_13,
+        0.011_211_201_960_191_564,
+        0.011_211_199_365_249_202,
+        0.044_832_148_093_975_295,
+        0.011_211_186_390_555_405,
+        0.011_211_183_795_620_25,
+        0.011_211_181_200_686_295,
+        0.033_627_106_804_520_29,
+        0.011_211_170_820_962_49,
+        0.011_211_168_226_034_542,
+        0.011_211_165_631_107_795,
+        0.011_211_163_036_182_25,
+        0.033_626_943_387_081_18,
+        0.011_211_152_656_492_078,
+        0.011_211_150_061_572_538,
+        0.011_211_147_466_654_2,
+        0.011_211_144_871_737_064,
+        0.033_626_779_971_230_39,
+        0.011_211_134_492_080_528,
+        0.011_211_131_897_169_397,
+        0.011_211_129_302_259_468,
+        0.011_211_126_707_350_739,
+        0.044_830_986_245_915_506,
+        0.011_211_113_732_825_115,
+        0.011_211_111_137_923_594,
+        0.011_211_108_543_023_275,
+        0.033_626_453_144_293_64,
+        0.011_211_098_163_434_007,
+        0.011_211_095_568_539_694,
+        0.011_211_092_973_646_58,
+        0.011_211_090_378_754_67,
+        0.033_626_289_733_207_64,
+        0.011_211_079_999_199_037,
+        0.011_211_077_404_313_131,
+        0.011_211_074_809_428_427,
+        0.011_211_072_214_544_924,
+        0.033_626_126_323_709_85,
+        0.011_211_061_835_022_925,
+        0.011_211_059_240_145_428,
+        0.011_211_056_645_269_132,
+        0.011_211_054_050_394_038,
+        0.033_625_962_915_800_264,
+        0.011_211_043_670_905_672,
+        0.011_211_041_076_036_585,
+        0.011_211_038_481_168_696,
+        0.011_211_035_886_302_01,
+        0.033_625_799_509_478_84,
+        0.011_211_025_506_847_279,
+        0.011_211_022_911_986_598,
+        0.011_211_020_317_127_12,
+        0.011_211_017_722_268_842,
+        0.033_625_636_104_745_57,
+        0.011_211_007_342_847_744,
+        0.011_211_007_342_847_744,
+    ];
+    assert_eq!(base.observation_exposures.len(), expected_exposures.len());
+    for (exposure, expected) in base.observation_exposures.iter().zip(expected_exposures) {
+        assert!((exposure.coupon_forward_derivative - expected).abs() < 1e-8);
+    }
 }
 
 #[test]
@@ -607,7 +661,6 @@ fn projector_uses_fixing_calendar_for_business_252_accrual() {
     let as_of = date!(2025 - 01 - 02);
     let forward =
         ForwardCurve::flat("BRL-OVERNIGHT", as_of, 0.10, DayCount::Act360).expect("forward curve");
-    let _ = DayCount::Bus252;
     let calendar = resolve_overnight_fixing_calendar(Some("usny"), Currency::USD, "test coupon")
         .expect("calendar");
     let compounding = FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 };
@@ -630,18 +683,8 @@ fn projector_uses_fixing_calendar_for_business_252_accrual() {
         need_observation_exposures: false,
     })
     .expect("business/252 projection");
-    let expected = DayCount::Bus252
-        .year_fraction(
-            as_of,
-            date!(2025 - 01 - 10),
-            DayCountContext {
-                calendar: Some(calendar),
-                ..DayCountContext::default()
-            },
-        )
-        .expect("business/252 accrual");
-
-    assert_eq!(projection.accrual_year_fraction, expected);
+    // Six USNY business days on a 252-day clock.
+    assert_eq!(projection.accrual_year_fraction, 0.023_809_523_809_523_808);
 }
 
 #[test]

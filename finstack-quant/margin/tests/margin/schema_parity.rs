@@ -43,9 +43,7 @@ fn common_schema_resources() -> Vec<(String, jsonschema::Resource)> {
             .as_str()
             .unwrap_or_else(|| panic!("{filename} is missing $id"))
             .to_string();
-        let resource = jsonschema::Resource::from_contents(schema)
-            .unwrap_or_else(|error| panic!("resource {filename}: {error}"));
-        (id, resource)
+        (id, jsonschema::Resource::from_contents(schema))
     })
     .collect()
 }
@@ -59,9 +57,13 @@ fn common_schema(filename: &str) -> Value {
 }
 
 fn validate_fixture(schema: &Value, fixture: &Value) -> Result<(), Vec<String>> {
+    let registry = jsonschema::Registry::new()
+        .extend(common_schema_resources())
+        .and_then(jsonschema::RegistryBuilder::prepare)
+        .expect("common schemas should register");
     let validator = jsonschema::options()
         .should_validate_formats(true)
-        .with_resources(common_schema_resources().into_iter())
+        .with_registry(&registry)
         .build(schema)
         .expect("checked-in schema should compile");
     let errors = validator

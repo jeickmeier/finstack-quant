@@ -32,7 +32,9 @@ instrument_class!(
     /// const result = valuations.instruments.priceInstrument(bond.toJson(), market.toJson(), "2024-06-30", "default");
     /// console.log(result.value.amount, result.value.currency);
     /// ```
-    JsBond, "Bond", finstack_quant_valuations::instruments::fixed_income::bond::Bond
+    JsBond,
+    "Bond",
+    finstack_quant_valuations::instruments::fixed_income::bond::Bond
 );
 
 #[wasm_bindgen(js_class = Bond)]

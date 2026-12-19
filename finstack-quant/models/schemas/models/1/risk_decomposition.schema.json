@@ -14,21 +14,25 @@
           "description": "Identifier of the factor being reported."
         },
         "marginal_risk": {
-          "description": "Marginal sensitivity of portfolio risk to the factor. Same sign\nconvention as `absolute_risk`.",
+          "description": "Marginal sensitivity of portfolio risk to the factor, or `None` for\ntransformed measures (`Volatility`, `VaR`, `ExpectedShortfall`) when total\nportfolio risk is verified zero. For `Variance`, `2 * (Σ b)_j` remains\ndefined (`Some`) even at zero portfolio variance.",
           "format": "double",
-          "type": "number"
+          "type": [
+            "number",
+            "null"
+          ]
         },
         "relative_risk": {
-          "description": "Contribution expressed as a share of total portfolio risk. Dimensionless,\nnon-negative for standard long-risk portfolios (signs of numerator and\ndenominator cancel).",
+          "description": "Contribution expressed as a share of total portfolio risk, or `None`\nwhen total portfolio risk is verified zero. Dimensionless, non-negative\nfor standard long-risk portfolios (signs of numerator and denominator cancel).",
           "format": "double",
-          "type": "number"
+          "type": [
+            "number",
+            "null"
+          ]
         }
       },
       "required": [
         "factor_id",
-        "absolute_risk",
-        "relative_risk",
-        "marginal_risk"
+        "absolute_risk"
       ],
       "type": "object"
     },

@@ -60,16 +60,45 @@ fn annual_uses_only_the_periodic_one_representation() {
         serde_json::to_string(&annual).expect("serialize"),
         r#"{"periodic":1}"#
     );
-    for rate in [-0.5_f64, -1e-12, 0.0, 1e-12, 0.05, 1.5] {
-        for time in [0.25, 1.0, 10.0] {
+    // Decimal (65 digits), times 0.25, 1 and 10 years. The tolerance
+    // accommodates binary64 compounding and log/exp roundoff.
+    for (rate, log_rate, factors) in [
+        (
+            -0.5,
+            -std::f64::consts::LN_2,
+            [1.189207115002721, 2.0, 1024.0],
+        ),
+        (
+            -1e-12,
+            -1.0000000000005e-12,
+            [1.00000000000025, 1.000000000001, 1.00000000001],
+        ),
+        (0.0, 0.0, [1.0, 1.0, 1.0]),
+        (
+            1e-12,
+            9.999999999995e-13,
+            [0.99999999999975, 0.999999999999, 0.99999999999],
+        ),
+        (
+            0.05,
+            0.04879016416943201,
+            [0.9878765474230741, 0.9523809523809523, 0.6139132535407593],
+        ),
+        (
+            1.5,
+            0.9162907318741551,
+            [0.7952707287670506, 0.4, 0.0001048576],
+        ),
+    ] {
+        for (time, expected) in [0.25, 1.0, 10.0].into_iter().zip(factors) {
             let df = annual.df_from_rate(rate, time).expect("valid df");
-            assert!((df - (-time * rate.ln_1p()).exp()).abs() <= 1e-13 * df.max(1.0));
+            assert!((df - expected).abs() <= 1e-13 * df.max(1.0));
             assert!((annual.rate_from_df(df, time).expect("valid rate") - rate).abs() < 1e-12);
         }
         let continuous = annual
             .convert_rate(rate, 0.0, &Compounding::Continuous)
             .expect("valid conversion");
-        assert!((continuous - rate.ln_1p()).abs() < 1e-14);
+        assert!((continuous - log_rate).abs() < 1e-14);
         assert!(
             (Compounding::Continuous
                 .convert_rate(continuous, 0.0, &annual)
@@ -176,7 +205,7 @@ fn test_known_value_continuous_5pct_1y() {
     let df = Compounding::Continuous
         .df_from_rate(0.05, 1.0)
         .expect("valid df");
-    let expected = (-0.05_f64).exp(); // ≈ 0.951229424500714
+    let expected = 0.951229424500714; // ≈ 0.951229424500714
     assert!(
         (df - expected).abs() < TOL,
         "Continuous 5% 1Y: DF = {df}, expected {expected}",
@@ -188,7 +217,7 @@ fn test_known_value_annual_5pct_1y() {
     let df = Compounding::Periodic(std::num::NonZeroU32::MIN)
         .df_from_rate(0.05, 1.0)
         .expect("valid df");
-    let expected = 1.0 / 1.05; // ≈ 0.952380952380952
+    let expected = 0.9523809523809523; // ≈ 0.952380952380952
     assert!(
         (df - expected).abs() < TOL,
         "Annual 5% 1Y: DF = {df}, expected {expected}",
@@ -200,7 +229,7 @@ fn test_known_value_simple_5pct_half_year() {
     let df = Compounding::Simple
         .df_from_rate(0.05, 0.5)
         .expect("valid df");
-    let expected = 1.0 / (1.0 + 0.05 * 0.5); // = 1 / 1.025
+    let expected = 0.975609756097561; // = 1 / 1.025
     assert!(
         (df - expected).abs() < TOL,
         "Simple 5% 0.5Y: DF = {df}, expected {expected}",
@@ -212,7 +241,7 @@ fn test_known_value_semiannual_5pct_1y() {
     let df = Compounding::SEMI_ANNUAL
         .df_from_rate(0.05, 1.0)
         .expect("valid df");
-    let expected = (1.0 + 0.05 / 2.0_f64).powf(-2.0); // (1.025)^-2
+    let expected = 0.9518143961927424; // (1.025)^-2
     assert!(
         (df - expected).abs() < TOL,
         "Semi-annual 5% 1Y: DF = {df}, expected {expected}",
@@ -270,7 +299,7 @@ fn test_convert_rate_t_zero_returns_limit() {
         .convert_rate(rate, t, &Compounding::Periodic(std::num::NonZeroU32::MIN))
         .expect("valid convert");
     assert!(
-        (result - rate.exp_m1()).abs() < 1e-15,
+        (result - 0.05127109637602404).abs() < 1e-15,
         "continuous→annual at t=0 should be e^r - 1, got {result}"
     );
 
@@ -279,7 +308,7 @@ fn test_convert_rate_t_zero_returns_limit() {
         .convert_rate(rate, t, &Compounding::Continuous)
         .expect("valid convert");
     assert!(
-        (result - rate.ln_1p()).abs() < 1e-15,
+        (result - 0.04879016416943201).abs() < 1e-15,
         "annual→continuous at t=0 should be ln(1+r), got {result}"
     );
 
@@ -288,7 +317,7 @@ fn test_convert_rate_t_zero_returns_limit() {
         .convert_rate(rate, t, &Compounding::SEMI_ANNUAL)
         .expect("valid convert");
     assert!(
-        (result - 2.0 * (rate / 2.0).exp_m1()).abs() < 1e-15,
+        (result - 0.05063024104885768).abs() < 1e-15,
         "continuous→semi-annual at t=0 should be 2(e^(r/2)-1), got {result}"
     );
 
@@ -481,12 +510,9 @@ fn z_spread_discount_factor_short_tenor_periodic_does_not_overflow() {
 
     let df_1y = z_spread_discount_factor(0.95, 1.0, 0.01, Compounding::SEMI_ANNUAL)
         .expect("1Y periodic z-spread");
-    let base_r = Compounding::SEMI_ANNUAL
-        .rate_from_df(0.95, 1.0)
-        .expect("valid base rate");
-    let expected_1y = Compounding::SEMI_ANNUAL
-        .df_from_rate(base_r + 0.01, 1.0)
-        .expect("valid shifted df");
+    // Independent periodic discount factors, including the extreme short tenor.
+    assert!((df_neg - 1.0000105966908777).abs() < 1e-14);
+    let expected_1y = 0.9408077957120534;
     assert!((df_1y - expected_1y).abs() < 1e-15);
 }
 

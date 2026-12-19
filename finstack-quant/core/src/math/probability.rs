@@ -68,9 +68,10 @@ impl CorrelatedBernoulli {
     /// use finstack_quant_core::math::probability::CorrelatedBernoulli;
     /// let distribution = CorrelatedBernoulli::new(0.6, 0.4, 0.3)?;
     /// let (p11, p10, p01, p00) = distribution.joint_probabilities();
-    /// assert!((p11 + p10 - 0.6).abs() < 1e-10);
-    /// assert!((p11 + p01 - 0.4).abs() < 1e-10);
-    /// assert!((p11 + p10 + p01 + p00 - 1.0).abs() < 1e-10);
+    /// assert!((p11 - 0.312).abs() < 1e-15);
+    /// assert!((p10 - 0.288).abs() < 1e-15);
+    /// assert!((p01 - 0.088).abs() < 1e-15);
+    /// assert!((p00 - 0.312).abs() < 1e-15);
     /// # Ok::<(), finstack_quant_core::Error>(())
     /// ```
     #[must_use = "construction validation errors must be handled"]
@@ -275,123 +276,197 @@ pub fn correlation_bounds(p1: f64, p2: f64) -> crate::Result<(f64, f64)> {
     Ok((lower, upper))
 }
 
+/// Convert a dimensionless cumulative hazard `H >= 0` into cumulative or
+/// conditional default probability `1 - exp(-H)` without cancellation near zero.
+///
+/// # Arguments
+///
+/// * `integrated_hazard` - Dimensionless non-negative integrated hazard (`0 <= H <= ∞`).
+///
+/// # Returns
+///
+/// Default probability in `[0, 1]`, preserving small probabilities cleanly via
+/// `-expm1(-H)` and mapping `+∞` to `1.0`.
+///
+/// # Errors
+///
+/// Returns `Error::Validation` if `integrated_hazard` is negative or NaN.
+#[inline]
+pub fn hazard_to_pd(integrated_hazard: f64) -> crate::Result<f64> {
+    if integrated_hazard.is_nan() || integrated_hazard < 0.0 {
+        return Err(crate::Error::Validation(format!(
+            "integrated hazard must be non-negative and non-NaN, got {integrated_hazard}"
+        )));
+    }
+    if integrated_hazard == 0.0 {
+        return Ok(0.0);
+    }
+    if integrated_hazard.is_infinite() {
+        return Ok(1.0);
+    }
+    Ok((-(-integrated_hazard).exp_m1()).clamp(0.0, 1.0))
+}
+
+/// Convert a default probability `p` in `[0, 1]` into its dimensionless
+/// integrated hazard `-ln(1 - p)` without precision loss near zero.
+///
+/// # Arguments
+///
+/// * `pd` - Finite default probability in `[0, 1]`.
+///
+/// # Returns
+///
+/// Non-negative integrated hazard, returning `0.0` at `p = 0` and `+∞` at
+/// `p = 1`.
+///
+/// # Errors
+///
+/// Returns `Error::Validation` if `pd` is NaN or outside `[0, 1]`.
+#[inline]
+pub fn pd_to_hazard(pd: f64) -> crate::Result<f64> {
+    if pd.is_nan() || !(0.0..=1.0).contains(&pd) {
+        return Err(crate::Error::Validation(format!(
+            "default probability must be finite and in [0, 1], got {pd}"
+        )));
+    }
+    if pd == 0.0 {
+        return Ok(0.0);
+    }
+    if pd.to_bits() == 1.0_f64.to_bits() {
+        return Ok(f64::INFINITY);
+    }
+    Ok(-(-pd).ln_1p())
+}
+
+/// Compose two sequential conditional default probabilities `p1` and `p2`
+/// across contiguous adjacent intervals via `p1 + (1 - p1) * p2` without
+/// subtraction cancellation for small probabilities.
+///
+/// # Arguments
+///
+/// * `first_pd` - Conditional default probability over the first sub-interval in `[0, 1]`.
+/// * `second_conditional_pd` - Conditional default probability over the second sub-interval
+///   given survival to the boundary, in `[0, 1]`.
+///
+/// # Returns
+///
+/// Composite conditional default probability in `[0, 1]`.
+///
+/// # Errors
+///
+/// Returns `Error::Validation` if either probability is NaN or outside `[0, 1]`.
+#[inline]
+pub fn compose_conditional_pds(first_pd: f64, second_conditional_pd: f64) -> crate::Result<f64> {
+    if first_pd.is_nan()
+        || second_conditional_pd.is_nan()
+        || !(0.0..=1.0).contains(&first_pd)
+        || !(0.0..=1.0).contains(&second_conditional_pd)
+    {
+        return Err(crate::Error::Validation(
+            "conditional default probabilities must be finite and in [0, 1]".into(),
+        ));
+    }
+    Ok((1.0 - first_pd)
+        .mul_add(second_conditional_pd, first_pd)
+        .clamp(0.0, 1.0))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn test_joint_probabilities_sum_to_one() {
-        let test_cases = vec![
-            (0.5, 0.5, 0.0),
-            (0.6, 0.4, 0.3),
-            (0.3, 0.7, -0.2),
-            (0.1, 0.9, 0.0),
-            (0.5, 0.5, 0.5),
-        ];
-
-        for (p1, p2, corr) in test_cases {
-            let (p11, p10, p01, p00) = CorrelatedBernoulli::new(p1, p2, corr)
-                .expect("valid probabilities")
-                .joint_probabilities();
-            let sum = p11 + p10 + p01 + p00;
+    // Independent decimal covariance tables, ordered as (11, 10, 01, 00).
+    // One epsilon of absolute error allows binary64 interpolation rounding.
+    fn assert_joint_cells(dist: &CorrelatedBernoulli, expected: [f64; 4]) {
+        let (p11, p10, p01, p00) = dist.joint_probabilities();
+        for (actual, target) in [p11, p10, p01, p00].into_iter().zip(expected) {
+            assert!((0.0..=1.0).contains(&actual));
             assert!(
-                (sum - 1.0).abs() < 1e-10,
-                "Sum {} should be 1.0 for p1={}, p2={}, corr={}",
-                sum,
-                p1,
-                p2,
-                corr
+                (actual - target).abs() <= f64::EPSILON,
+                "{actual} vs {target}"
             );
         }
     }
 
     #[test]
-    fn test_joint_probabilities_marginals() {
-        let test_cases = vec![
-            (0.6, 0.4, 0.3),
-            (0.5, 0.5, 0.8),
-            (0.1, 0.9, -0.2),
-            (0.3, 0.7, 0.4),
-            (0.8, 0.2, -0.5),
-        ];
-
-        for (p1, p2, corr) in test_cases {
-            let (p11, p10, p01, p00) = CorrelatedBernoulli::new(p1, p2, corr)
-                .expect("valid probabilities")
-                .joint_probabilities();
-
-            // Check marginal p1 = p11 + p10 (must be exact)
-            let computed_p1 = p11 + p10;
-            assert!(
-                (computed_p1 - p1).abs() < 1e-10,
-                "Marginal p1 {} should equal {} for corr={}",
-                computed_p1,
-                p1,
-                corr
-            );
-
-            // Check marginal p2 = p11 + p01 (must be exact)
-            let computed_p2 = p11 + p01;
-            assert!(
-                (computed_p2 - p2).abs() < 1e-10,
-                "Marginal p2 {} should equal {} for corr={}",
-                computed_p2,
-                p2,
-                corr
-            );
-
-            // All probabilities must be non-negative
-            assert!(p11 >= 0.0, "p11 must be non-negative");
-            assert!(p10 >= 0.0, "p10 must be non-negative");
-            assert!(p01 >= 0.0, "p01 must be non-negative");
-            assert!(p00 >= 0.0, "p00 must be non-negative");
-
-            assert!((p11 + p10 + p01 + p00 - 1.0).abs() <= 2.0 * f64::EPSILON);
+    fn test_joint_probabilities_and_marginals() {
+        for (p1, p2, rho, expected) in [
+            (0.5, 0.5, 0.0, [0.25, 0.25, 0.25, 0.25]),
+            (0.6, 0.4, 0.3, [0.312, 0.288, 0.088, 0.312]),
+            (0.3, 0.7, -0.2, [0.168, 0.132, 0.532, 0.168]),
+            (0.1, 0.9, 0.0, [0.09, 0.01, 0.81, 0.09]),
+            (0.5, 0.5, 0.5, [0.375, 0.125, 0.125, 0.375]),
+            (0.5, 0.5, 0.8, [0.45, 0.05, 0.05, 0.45]),
+            (0.1, 0.9, -0.2, [0.072, 0.028, 0.828, 0.072]),
+            (0.3, 0.7, 0.4, [0.294, 0.006, 0.406, 0.294]),
+            (0.8, 0.2, -0.5, [0.08, 0.72, 0.12, 0.08]),
+        ] {
+            let dist = CorrelatedBernoulli::new(p1, p2, rho).expect("valid probabilities");
+            assert_eq!(dist.p1(), p1);
+            assert_eq!(dist.p2(), p2);
+            assert_joint_cells(&dist, expected);
         }
     }
 
     #[test]
     fn test_joint_probabilities_extreme_correlations() {
-        // Equal interior marginals admit both perfect endpoints at one half.
-        let (p1, p2) = (0.5, 0.5);
-        let (rho_min, rho_max) = correlation_bounds(p1, p2).expect("valid marginals");
-
-        // Correlations outside the mathematical [-1, 1] domain are rejected.
-        assert!(CorrelatedBernoulli::new(p1, p2, 2.0).is_err());
-        assert!(CorrelatedBernoulli::new(p1, p2, -2.0).is_err());
-
-        // At exact bounds
-        let (p11, p10, _, _) = CorrelatedBernoulli::new(p1, p2, rho_max)
-            .expect("upper feasible bound")
-            .joint_probabilities();
-        assert!((p11 + p10 - p1).abs() < 1e-10);
-
-        let (p11, p10, _, _) = CorrelatedBernoulli::new(p1, p2, rho_min)
-            .expect("lower feasible bound")
-            .joint_probabilities();
-        assert!((p11 + p10 - p1).abs() < 1e-10);
+        assert!(CorrelatedBernoulli::new(0.5, 0.5, 2.0).is_err());
+        assert!(CorrelatedBernoulli::new(0.5, 0.5, -2.0).is_err());
+        let upper = CorrelatedBernoulli::new(0.5, 0.5, 1.0).unwrap();
+        let lower = CorrelatedBernoulli::new(0.5, 0.5, -1.0).unwrap();
+        assert_eq!(upper.joint_probabilities(), (0.5, 0.0, 0.0, 0.5));
+        assert_eq!(lower.joint_probabilities(), (0.0, 0.5, 0.5, 0.0));
     }
 
     #[test]
     fn unequal_marginals_accept_both_reported_bounds() {
-        for (p, q) in [
-            (0.2, 0.6),
-            (0.12, 0.03),
-            (0.8, 0.9),
-            (0.5, 0.5_f64.next_up()),
+        // Fréchet endpoint tables and Decimal correlation bounds. Adjacent
+        // interior correlations move each cell by less than one epsilon.
+        for (p, q, lo, hi, left, right) in [
+            (
+                0.2,
+                0.6,
+                -0.612_372_435_695_794_5,
+                0.408_248_290_463_863_1,
+                [0.0, 0.2, 0.6, 0.2],
+                [0.2, 0.0, 0.4, 0.4],
+            ),
+            (
+                0.12,
+                0.03,
+                -0.064_941_758_926_622_85,
+                0.476_239_565_461_900_94,
+                [0.0, 0.12, 0.03, 0.85],
+                [0.03, 0.09, 0.0, 0.88],
+            ),
+            (
+                0.8,
+                0.9,
+                -0.166_666_666_666_666_63,
+                0.666_666_666_666_666_6,
+                [0.7, 0.1, 0.2, 0.0],
+                [0.8, 0.0, 0.1, 0.1],
+            ),
+            (
+                0.5,
+                0.500_000_000_000_000_1,
+                -0.999_999_999_999_999_8,
+                0.999_999_999_999_999_8,
+                [1.1102230246251565e-16, 0.499_999_999_999_999_9, 0.5, 0.0],
+                [0.5, 0.0, 1.1102230246251565e-16, 0.499_999_999_999_999_9],
+            ),
         ] {
             let (low, high) = correlation_bounds(p, q).unwrap();
-            for rho in [low, low.next_up(), high.next_down(), high] {
-                let (both, first, second, neither) = CorrelatedBernoulli::new(p, q, rho)
-                    .unwrap()
-                    .joint_probabilities();
-                assert!(
-                    [both, first, second, neither]
-                        .iter()
-                        .all(|cell| (0.0..=1.0).contains(cell))
-                );
-                assert!((both + first - p).abs() <= f64::EPSILON);
-                assert!((both + second - q).abs() <= f64::EPSILON);
+            assert!((low - lo).abs() <= f64::EPSILON);
+            assert!((high - hi).abs() <= f64::EPSILON);
+            for (rho, expected) in [
+                (low, left),
+                (low.next_up(), left),
+                (high.next_down(), right),
+                (high, right),
+            ] {
+                let dist = CorrelatedBernoulli::new(p, q, rho).unwrap();
+                assert_joint_cells(&dist, expected);
             }
             assert!(CorrelatedBernoulli::new(p, q, low.next_down()).is_err());
             assert!(CorrelatedBernoulli::new(p, q, high.next_up()).is_err());
@@ -400,43 +475,16 @@ mod tests {
 
     #[test]
     fn test_joint_probabilities_independent() {
-        let (p1, p2) = (0.4, 0.6);
-        let (p11, p10, p01, p00) = CorrelatedBernoulli::new(p1, p2, 0.0)
-            .expect("valid probabilities")
-            .joint_probabilities();
-
-        // With zero correlation, should be independent
-        assert!(
-            (p11 - p1 * p2).abs() < 1e-6,
-            "p11 {} should equal p1*p2 = {} for independent",
-            p11,
-            p1 * p2
-        );
-        assert!(
-            (p00 - (1.0 - p1) * (1.0 - p2)).abs() < 1e-6,
-            "p00 {} should equal (1-p1)*(1-p2)",
-            p00
-        );
-        assert!((p10 - p1 * (1.0 - p2)).abs() <= f64::EPSILON);
-        assert!((p01 - (1.0 - p1) * p2).abs() <= f64::EPSILON);
+        let dist = CorrelatedBernoulli::new(0.4, 0.6, 0.0).unwrap();
+        assert_joint_cells(&dist, [0.24, 0.16, 0.36, 0.24]);
     }
 
     #[test]
     fn test_positive_correlation_increases_joint() {
-        let (p1, p2) = (0.5, 0.5);
-        let (p11_pos, _, _, _) = CorrelatedBernoulli::new(p1, p2, 0.5)
-            .expect("positive correlation")
-            .joint_probabilities();
-        let (p11_zero, _, _, _) = CorrelatedBernoulli::new(p1, p2, 0.0)
-            .expect("zero correlation")
-            .joint_probabilities();
-        let (p11_neg, _, _, _) = CorrelatedBernoulli::new(p1, p2, -0.5)
-            .expect("negative correlation")
-            .joint_probabilities();
-
-        // Positive correlation should increase P(both happen)
-        assert!(p11_pos > p11_zero);
-        assert!(p11_zero > p11_neg);
+        for (rho, expected) in [(-0.5, 0.125), (0.0, 0.25), (0.5, 0.375)] {
+            let dist = CorrelatedBernoulli::new(0.5, 0.5, rho).unwrap();
+            assert_eq!(dist.joint_p11(), expected);
+        }
     }
 
     #[test]
@@ -449,13 +497,18 @@ mod tests {
 
     #[test]
     fn rare_marginals_preserve_feasible_dependence() {
-        for p in [2.0_f64.powi(-35), 2.0_f64.powi(-40)] {
+        // Exact binary probabilities at powers -35 and -40, with
+        // independent joint probabilities at powers -70 and -80.
+        for (p, independent) in [
+            (2.9103830456733704e-11, 8.470329472543003e-22),
+            (9.094947017729282e-13, 8.271806125530277e-25),
+        ] {
             let perfect = CorrelatedBernoulli::new(p, p, 1.0).expect("equal marginals");
             assert_eq!(perfect.joint_p11(), p);
             assert_eq!(perfect.conditional_p2_given_x1(), 1.0);
             assert_eq!(
                 CorrelatedBernoulli::new(p, p, 0.0).unwrap().joint_p11(),
-                p * p
+                independent
             );
             assert!(CorrelatedBernoulli::new(p, p, -1.0).is_err());
         }
@@ -507,26 +560,15 @@ mod tests {
     fn test_correlation_bounds() {
         let (rho_min, rho_max) = correlation_bounds(0.5, 0.5).expect("valid marginals");
 
-        // For p1=p2=0.5, bounds should be symmetric around 0
-        assert!(rho_min < 0.0);
-        assert!(rho_max > 0.0);
-
-        // Perfect correlation possible when p1=p2=0.5
-        assert!((rho_max - 1.0).abs() < 1e-6);
+        assert_eq!((rho_min, rho_max), (-1.0, 1.0));
     }
 
     #[test]
     fn test_conditional_probabilities() {
         let dist = CorrelatedBernoulli::new(0.6, 0.4, 0.5).expect("valid distribution");
 
-        // Conditional should be higher than marginal with positive correlation
-        let cond_p2_given_x1 = dist.conditional_p2_given_x1();
-        assert!(
-            cond_p2_given_x1 > dist.p2(),
-            "P(X2|X1) {} should exceed P(X2) {} with positive correlation",
-            cond_p2_given_x1,
-            dist.p2()
-        );
+        assert!((dist.conditional_p2_given_x1() - 0.6).abs() <= f64::EPSILON);
+        assert!((dist.conditional_p1_given_x2() - 0.9).abs() <= f64::EPSILON);
     }
 
     #[test]
@@ -534,10 +576,41 @@ mod tests {
         let dist = CorrelatedBernoulli::new(0.6, 0.4, 0.3).expect("valid distribution");
         let (p11, p10, p01, p00) = dist.joint_probabilities();
 
-        assert!((p11 + p10 + p01 + p00 - 1.0).abs() < 1e-10);
+        assert_joint_cells(&dist, [0.312, 0.288, 0.088, 0.312]);
         assert_eq!(p11, dist.joint_p11());
         assert_eq!(p10, dist.joint_p10());
         assert_eq!(p01, dist.joint_p01());
         assert_eq!(p00, dist.joint_p00());
+    }
+
+    #[test]
+    fn hazard_and_pd_conversions_preserve_tiny_and_boundary_probabilities() {
+        assert_eq!(hazard_to_pd(0.0).expect("zero hazard"), 0.0);
+        assert_eq!(hazard_to_pd(f64::INFINITY).expect("inf hazard"), 1.0);
+        assert_eq!(hazard_to_pd(1e-18).expect("tiny hazard"), 1e-18);
+        assert_eq!(hazard_to_pd(1e-300).expect("ultra-tiny hazard"), 1e-300);
+
+        assert_eq!(pd_to_hazard(0.0).expect("zero pd"), 0.0);
+        assert_eq!(pd_to_hazard(1.0).expect("unit pd"), f64::INFINITY);
+        assert_eq!(pd_to_hazard(1e-18).expect("tiny pd"), 1e-18);
+        assert_eq!(pd_to_hazard(1e-300).expect("ultra-tiny pd"), 1e-300);
+
+        let p = 1.0 - 1e-15;
+        let h = pd_to_hazard(p).expect("near-one pd");
+        let back = hazard_to_pd(h).expect("round-trip near-one");
+        assert!((back - p).abs() < 1e-14);
+
+        let comp = compose_conditional_pds(1e-18, 2e-18).expect("tiny compose");
+        assert!((comp - 3e-18).abs() <= 1e-33);
+        assert_eq!(compose_conditional_pds(1.0, 0.25).expect("abs first"), 1.0);
+        assert_eq!(compose_conditional_pds(0.25, 1.0).expect("abs second"), 1.0);
+
+        assert!(hazard_to_pd(-1e-18).is_err());
+        assert!(hazard_to_pd(f64::NAN).is_err());
+        assert!(pd_to_hazard(-1e-18).is_err());
+        assert!(pd_to_hazard(1.1).is_err());
+        assert!(pd_to_hazard(f64::NAN).is_err());
+        assert!(compose_conditional_pds(-0.1, 0.5).is_err());
+        assert!(compose_conditional_pds(0.5, 1.1).is_err());
     }
 }

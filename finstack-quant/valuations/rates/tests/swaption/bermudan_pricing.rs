@@ -88,7 +88,7 @@ fn test_tree_valuator_rejects_mixed_curve_bermudan() {
     let ttm = swaption.time_to_maturity(as_of).expect("Valid ttm");
     let model = PreparedHullWhiteModel::prepare(
         HullWhiteCalibrationParams::new(0.03, 0.01).expect("valid HW params"),
-        50,
+        BermudanSwaptionPricerConfig::DEFAULT_TREE_STEPS,
         &curve,
         as_of,
         ttm,
@@ -122,7 +122,7 @@ fn test_bermudan_payer_vs_receiver() {
     let ttm = payer.time_to_maturity(as_of).expect("Valid ttm");
     let model = PreparedHullWhiteModel::prepare(
         HullWhiteCalibrationParams::new(0.03, 0.01).expect("valid HW params"),
-        50,
+        BermudanSwaptionPricerConfig::DEFAULT_TREE_STEPS,
         &curve,
         as_of,
         ttm,
@@ -167,7 +167,7 @@ fn test_bermudan_strike_sensitivity() {
     let ttm = low_strike.time_to_maturity(as_of).expect("Valid ttm");
     let model = PreparedHullWhiteModel::prepare(
         HullWhiteCalibrationParams::new(0.03, 0.01).expect("valid HW params"),
-        50,
+        BermudanSwaptionPricerConfig::DEFAULT_TREE_STEPS,
         &curve,
         as_of,
         ttm,
@@ -223,7 +223,7 @@ fn test_bermudan_more_exercise_dates_higher_value() {
     let ttm = early_swaption.time_to_maturity(as_of).expect("Valid ttm");
     let model = PreparedHullWhiteModel::prepare(
         HullWhiteCalibrationParams::new(0.03, 0.01).expect("valid HW params"),
-        50,
+        BermudanSwaptionPricerConfig::DEFAULT_TREE_STEPS,
         &curve,
         as_of,
         ttm,
@@ -347,7 +347,16 @@ fn build_market_context() -> MarketContext {
         )
 }
 
-/// Test LSMC vs Tree: prices should be in same ballpark.
+// Independent Hull-White Gaussian quadrature, USD 10m payer. Roll back
+// at the six semiannual exercise dates from Jan 2027 to Jul 2029 using
+// each exercise-forward measure, log-linear discount factors, 30/360
+// fixed and ACT/360 compounded overnight coupons, weekend-adjusted payments.
+// At 3,001 and 6,001 nodes spanning nine standard deviations in each
+// direction, both estimates agreed within USD 0.10.
+const HW_5PCT_120BP_USD: f64 = 246_917.60;
+const HW_10PCT_50BP_USD: f64 = 134_309.33;
+
+/// Check default Hull-White tree and LSMC pricing against independent quadrature.
 #[test]
 fn test_lsmc_vs_tree_sanity() {
     let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("Valid date");
@@ -360,11 +369,7 @@ fn test_lsmc_vs_tree_sanity() {
 
     let market = build_market_context();
 
-    // Price with tree
-    let tree_pricer = BermudanSwaptionPricer::tree_with_config(BermudanSwaptionPricerConfig {
-        tree_steps: 100,
-        ..Default::default()
-    });
+    let tree_pricer = BermudanSwaptionPricer::tree();
     let tree_result = tree_pricer.price_dyn(&swaption, &market, as_of);
     assert!(
         tree_result.is_ok(),
@@ -376,15 +381,7 @@ fn test_lsmc_vs_tree_sanity() {
         .value
         .amount();
 
-    // Price with LSMC (fewer paths for speed in tests)
-    let lsmc_pricer = BermudanSwaptionPricer::lsmc_with_config(BermudanSwaptionPricerConfig {
-        mc: Hw1fMcConfig {
-            num_paths: 5000,
-            seed: 42,
-            ..BermudanSwaptionPricerConfig::DEFAULT_MC
-        },
-        ..Default::default()
-    });
+    let lsmc_pricer = BermudanSwaptionPricer::lsmc();
     let lsmc_result = lsmc_pricer.price_dyn(&swaption, &market, as_of);
     assert!(
         lsmc_result.is_ok(),
@@ -399,10 +396,7 @@ fn test_lsmc_vs_tree_sanity() {
         lsmc_result.measures.contains_key("mc_stderr"),
         "LSMC result should contain stderr"
     );
-    assert!(
-        lsmc_result.measures.contains_key("lsmc_num_paths"),
-        "LSMC result should contain num_paths"
-    );
+    assert_eq!(lsmc_result.measures["lsmc_num_paths"], 50_000.0);
     assert!(
         lsmc_result.measures.contains_key("lsmc_ci95_low"),
         "LSMC result should contain CI95 low"
@@ -424,28 +418,16 @@ fn test_lsmc_vs_tree_sanity() {
         lsmc_pv
     );
 
-    // Both engines price the same Hull-White model on the same log-linear
-    // curve, so they must agree up to Monte-Carlo noise and the tree's
-    // discretization: four standard errors plus 3% of the tree value.
-    let stderr = lsmc_result
-        .measures
-        .get("mc_stderr")
-        .copied()
-        .expect("LSMC stderr");
+    let stderr = lsmc_result.measures["mc_stderr"];
+    assert!(stderr.is_finite() && stderr > 0.0);
+    let discretization = 0.03 * HW_5PCT_120BP_USD;
     assert!(
-        (lsmc_pv - tree_pv).abs() < 4.0 * stderr + 0.03 * tree_pv,
-        "LSMC ({lsmc_pv}) and tree ({tree_pv}) must agree within MC noise (stderr {stderr})"
+        (tree_pv - HW_5PCT_120BP_USD).abs() < discretization,
+        "{tree_pv}"
     );
-
-    eprintln!(
-        "Tree PV: {:.2}, LSMC PV: {:.2}, stderr: {:.2}",
-        tree_pv,
-        lsmc_pv,
-        lsmc_result
-            .measures
-            .get("mc_stderr")
-            .copied()
-            .unwrap_or(0.0)
+    assert!(
+        (lsmc_pv - HW_5PCT_120BP_USD).abs() < 4.0 * stderr + discretization,
+        "LSMC {lsmc_pv}, standard error {stderr}"
     );
 }
 
@@ -465,7 +447,6 @@ fn test_lsmc_determinism() {
     // Price twice with same seed
     let pricer1 = BermudanSwaptionPricer::lsmc_with_config(BermudanSwaptionPricerConfig {
         mc: Hw1fMcConfig {
-            num_paths: 2500,
             seed: 12345,
             ..BermudanSwaptionPricerConfig::DEFAULT_MC
         },
@@ -477,7 +458,6 @@ fn test_lsmc_determinism() {
 
     let pricer2 = BermudanSwaptionPricer::lsmc_with_config(BermudanSwaptionPricerConfig {
         mc: Hw1fMcConfig {
-            num_paths: 2500,
             seed: 12345,
             ..BermudanSwaptionPricerConfig::DEFAULT_MC
         },
@@ -512,7 +492,6 @@ fn test_lsmc_different_seeds() {
     // Price with different seeds
     let pricer1 = BermudanSwaptionPricer::lsmc_with_config(BermudanSwaptionPricerConfig {
         mc: Hw1fMcConfig {
-            num_paths: 2500,
             seed: 111,
             ..BermudanSwaptionPricerConfig::DEFAULT_MC
         },
@@ -524,7 +503,6 @@ fn test_lsmc_different_seeds() {
 
     let pricer2 = BermudanSwaptionPricer::lsmc_with_config(BermudanSwaptionPricerConfig {
         mc: Hw1fMcConfig {
-            num_paths: 2500,
             seed: 222,
             ..BermudanSwaptionPricerConfig::DEFAULT_MC
         },
@@ -572,10 +550,7 @@ fn test_tree_rejects_missing_hw1f_parameters() {
     let swaption =
         test_bermudan_swaption(swap_start, swap_end, first_exercise, 0.03, OptionType::Call);
 
-    let pricer = BermudanSwaptionPricer::tree_with_config(BermudanSwaptionPricerConfig {
-        tree_steps: 50,
-        ..Default::default()
-    });
+    let pricer = BermudanSwaptionPricer::tree();
 
     // Direct tree pricer call — no market context needed for this path
     // because we expect early return on the uncalibrated guard. Use the
@@ -607,13 +582,7 @@ fn test_lsmc_rejects_partial_hw1f_parameters() {
         .model_config
         .hw1f_mean_reversion = Some(0.05);
 
-    let pricer = BermudanSwaptionPricer::lsmc_with_config(BermudanSwaptionPricerConfig {
-        mc: Hw1fMcConfig {
-            num_paths: 500,
-            ..BermudanSwaptionPricerConfig::DEFAULT_MC
-        },
-        ..Default::default()
-    });
+    let pricer = BermudanSwaptionPricer::lsmc();
 
     let market = MarketContext::new()
         .insert(test_discount_curve())
@@ -640,14 +609,7 @@ fn test_lsmc_uses_prefitted_market_parameters() {
 
     let market = build_market_context();
 
-    let pricer = BermudanSwaptionPricer::lsmc_with_config(BermudanSwaptionPricerConfig {
-        mc: Hw1fMcConfig {
-            num_paths: 500,
-            seed: 42,
-            ..BermudanSwaptionPricerConfig::DEFAULT_MC
-        },
-        ..Default::default()
-    });
+    let pricer = BermudanSwaptionPricer::lsmc();
     let result = pricer
         .price_dyn(&swaption, &market, as_of)
         .expect("pre-fitted market parameters should price");
@@ -675,14 +637,7 @@ fn test_require_calibration_accepts_instrument_hw1f_overrides() {
         .hw1f_sigma = Some(0.012);
 
     let market = build_market_context();
-    let pricer = BermudanSwaptionPricer::lsmc_with_config(BermudanSwaptionPricerConfig {
-        mc: Hw1fMcConfig {
-            num_paths: 500,
-            seed: 42,
-            ..BermudanSwaptionPricerConfig::DEFAULT_MC
-        },
-        ..Default::default()
-    });
+    let pricer = BermudanSwaptionPricer::lsmc();
 
     let result = pricer
         .price_dyn(&swaption, &market, as_of)
@@ -706,15 +661,9 @@ fn test_tree_require_calibration_accepts_instrument_hw1f_overrides() {
         .instrument_pricing_overrides
         .model_config
         .hw1f_sigma = Some(0.012);
-    swaption
-        .instrument_pricing_overrides
-        .model_config
-        .tree_steps = Some(50);
 
     let market = build_market_context();
-    let pricer = BermudanSwaptionPricer::tree_with_config(BermudanSwaptionPricerConfig {
-        ..Default::default()
-    });
+    let pricer = BermudanSwaptionPricer::tree();
 
     let result = pricer
         .price_dyn(&swaption, &market, as_of)
@@ -738,7 +687,6 @@ fn test_registry_default_prices_with_instrument_hw1f_overrides() {
         .instrument_pricing_overrides
         .model_config
         .hw1f_sigma = Some(0.012);
-    swaption.instrument_pricing_overrides.model_config.mc_paths = Some(1_000);
 
     let market = build_market_context();
     let result = swaption
@@ -792,9 +740,7 @@ fn lsmc_defaults_replay_and_match_tree() {
     assert_eq!(result.measures["lsmc_num_paths"], 50_000.0);
     assert_eq!(result.measures["lsmc_seed"], 42.0);
 
-    // Use the independent tree algorithm with the same market-resolved HW1F
-    // parameters. Require refinement within 0.1 bp of notional, as in the
-    // grid/seed acceptance test below, rather than re-baselining an MC draw.
+    // Check refinement independently of the absolute quadrature target.
     let tree_values = [800, 1600].map(|tree_steps| {
         BermudanSwaptionPricer::tree_with_config(BermudanSwaptionPricerConfig {
             tree_steps,
@@ -815,9 +761,13 @@ fn lsmc_defaults_replay_and_match_tree() {
     // Do not let a broken uncertainty estimate make the accuracy check pass.
     assert!(stderr.is_finite() && stderr > 0.0);
     assert!(stderr < swaption.notional.amount() * 1e-4);
-    let error = (result.value.amount() - tree_values[1]).abs();
     assert!(
-        error < 4.0 * stderr + tree_refinement,
+        (tree_values[1] - HW_5PCT_120BP_USD).abs() < tree_budget,
+        "{tree_values:?}"
+    );
+    let error = (result.value.amount() - HW_5PCT_120BP_USD).abs();
+    assert!(
+        error < 4.0 * stderr,
         "default LSMC={} vs tree={tree_values:?}: error={error}, stderr={stderr}, tree refinement={tree_refinement}",
         result.value.amount()
     );
@@ -839,24 +789,8 @@ fn test_bermudan_keeps_exercise_right_on_exercise_date() {
     let market = build_market_context();
 
     let pricers = [
-        (
-            "tree",
-            BermudanSwaptionPricer::tree_with_config(BermudanSwaptionPricerConfig {
-                tree_steps: 100,
-                ..Default::default()
-            }),
-        ),
-        (
-            "lsmc",
-            BermudanSwaptionPricer::lsmc_with_config(BermudanSwaptionPricerConfig {
-                mc: Hw1fMcConfig {
-                    num_paths: 2000,
-                    seed: 42,
-                    ..BermudanSwaptionPricerConfig::DEFAULT_MC
-                },
-                ..Default::default()
-            }),
-        ),
+        ("tree", BermudanSwaptionPricer::tree()),
+        ("lsmc", BermudanSwaptionPricer::lsmc()),
     ];
 
     // Deep in-the-money payer: almost all of the value is intrinsic.
@@ -924,7 +858,11 @@ fn bermudan_lsmc_grid_and_seed_acceptance() {
         (tree_values[1] - tree_values[0]).abs() < tree_budget,
         "tree refinement {tree_values:?} exceeds {tree_budget}"
     );
-    let reference = tree_values[1];
+    let reference = HW_10PCT_50BP_USD;
+    assert!(
+        (tree_values[1] - reference).abs() < tree_budget,
+        "{tree_values:?}"
+    );
     let mut mc_values = Vec::new();
     for steps in [2, 4] {
         for seed in [17, 29] {
@@ -947,7 +885,7 @@ fn bermudan_lsmc_grid_and_seed_acceptance() {
             );
             assert!(
                 (value - reference).abs() < mc_budget,
-                "steps={steps}, seed={seed}, LSMC={value}, tree={reference}, 99% half-width={half_width}"
+                "steps={steps}, seed={seed}, LSMC={value}, quadrature={reference}, 99% half-width={half_width}"
             );
             mc_values.push(value);
         }

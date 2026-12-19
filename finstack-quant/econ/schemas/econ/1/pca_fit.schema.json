@@ -5,6 +5,14 @@
   "description": "Training means and scales, loadings, scores, residuals and retained variance.",
   "examples": [
     {
+      "center_offsets": [
+        0.0,
+        0.0
+      ],
+      "center_origins": [
+        0.0,
+        0.0
+      ],
       "components": 1,
       "eigenvalues": [
         2.66666666667
@@ -73,6 +81,22 @@
     }
   ],
   "properties": {
+    "center_offsets": {
+      "description": "Training centering offsets relative to `center_origins` in original series units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "center_origins": {
+      "description": "Training centering origins in original series units.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
     "components": {
       "description": "Number of retained axes, in decreasing order of variance.",
       "format": "uint",
@@ -183,6 +207,8 @@
     "rank",
     "components",
     "means",
+    "center_origins",
+    "center_offsets",
     "scales",
     "loadings",
     "scores",

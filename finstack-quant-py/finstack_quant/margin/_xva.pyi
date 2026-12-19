@@ -1402,8 +1402,10 @@ class ImDecayProfile(_FactoryOnly):
 
         Examples
         --------
-        >>> round(ImDecayProfile.sqrt_time(2.0).factor(1.0), 6)
-        0.707107
+        >>> import numpy as np
+        >>> np.testing.assert_allclose(
+        ...     ImDecayProfile.sqrt_time(2.0).factor(1.0), 0.7071067811865476, atol=1e-10, rtol=0
+        ... )
         """
         ...
 
@@ -2344,8 +2346,10 @@ def compute_mva(
     ...     im_values=[100, 0],
     ... )
     >>> discount = DiscountCurve.flat("USD-OIS", date(2025, 1, 1), 0.0, "act_365f")
-    >>> round(compute_mva(profile, MarginFundingSpread.flat(50.0), discount, None).mva, 2)
-    0.25
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(
+    ...     compute_mva(profile, MarginFundingSpread.flat(50.0), discount, None).mva, 0.25, atol=1e-10, rtol=0
+    ... )
     """
 
 def compute_bilateral_xva(
@@ -2417,15 +2421,18 @@ def compute_bilateral_xva(
     >>> df = DiscountCurve(
     ...     "USD-OIS",
     ...     dt.date(2025, 1, 1),
-    ...     [(0.5 * i, 1.0) for i in range(9)],
+    ...     [(0.0, 1.0), (4.0, 1.0)],
     ...     interp="log_linear",
     ...     extrapolation="extend",
     ...     day_count="act_365f",
     ... )
     >>> hz = HazardCurve("CPTY", dt.date(2025, 1, 1), [(30.0, 0.02)], recovery_rate=0.40, day_count="act_365f")
     >>> result = compute_bilateral_xva(profile, hz, hz, df, 0.40, 0.40)
-    >>> result.total_xva == result.cva - result.dva
-    True
+    >>> # Equal 2% hazards, midpoint joint survival, 60% LGD and no negative exposure.
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(
+    ...     [result.cva, result.dva, result.total_xva], [23065.096084009318, 0.0, 23065.096084009318], atol=1e-8, rtol=0
+    ... )
     """
     ...
 
@@ -2495,8 +2502,9 @@ def compute_cva(
     ...     day_count="act_365f",
     ... )
     >>> hz = HazardCurve("CPTY", dt.date(2025, 1, 1), [(30.0, 0.02)], recovery_rate=0.40, day_count="act_365f")
-    >>> round(compute_cva(profile, hz, df, 0.40).cva, 6)
-    23526.336509
+    >>> # Undiscounted two-year default loss with 2% flat hazard and 60% LGD.
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(compute_cva(profile, hz, df, 0.40).cva, 23526.33650860613, atol=1e-8, rtol=0)
     """
     ...
 
@@ -2565,8 +2573,9 @@ def compute_dva(
     ...     day_count="act_365f",
     ... )
     >>> hz = HazardCurve("CPTY", dt.date(2025, 1, 1), [(30.0, 0.02)], recovery_rate=0.40, day_count="act_365f")
-    >>> round(compute_dva(profile, hz, df, 0.40), 6)
-    11763.168254
+    >>> # Undiscounted two-year default loss with 2% flat hazard and 60% LGD.
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(compute_dva(profile, hz, df, 0.40), 11763.168254303, atol=1e-8, rtol=0)
     """
     ...
 
@@ -2637,7 +2646,7 @@ def compute_fva(
     ...     extrapolation="extend",
     ...     day_count="act_365f",
     ... )
-    >>> round(compute_fva(profile, df, 50.0, 25.0), 6)
-    7500.0
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(compute_fva(profile, df, 50.0, 25.0), 7500.0, atol=1e-8, rtol=0)
     """
     ...

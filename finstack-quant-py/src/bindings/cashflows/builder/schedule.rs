@@ -30,8 +30,7 @@ use crate::bindings::cashflows::fixings::PyProjectedFixing;
 #[pyclass(
     name = "CashFlowMeta",
     module = "finstack_quant.cashflows.builder",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone, Debug)]
 pub struct PyCashFlowMeta {
@@ -105,8 +104,7 @@ wire_methods!(
 #[pyclass(
     name = "CashFlowSchedule",
     module = "finstack_quant.cashflows.builder",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone, Debug)]
 pub struct PyCashFlowSchedule {

@@ -1,30 +1,9 @@
-//! Tests for day count basis handling in autocallable pricing.
+//! Autocallable discounting with a fixed ACT/365F observation clock.
 //!
-//! Two-clock convention (INVARIANTS.md §4): autocallable model/vol time is
-//! measured on the **instrument's** day count (the vol-surface calibration
-//! basis, typically ACT/365F for equity), while discounting uses exact
-//! date-based discount factors on the curve's own basis:
-//! - Observation times and vol lookups use `inst.day_count`
-//! - Discount factors come from `df_between_dates` on curve dates
-//! - Simulated drift bridges the exact DF onto model time
-//!
-//! Keeping the clocks separate is critical because a curve-clock vol lookup
-//! (e.g. Act/360 time against an Act/365F-calibrated surface) shifts every
-//! vol pillar by ~365/360 - 1 ≈ 1.4% in time, distorting:
-//! - Knock-in/out probabilities and timing
-//! - Coupon present values
-//! - Final payoff discounting
-//!
-//! # Market Standards Reference
-//!
-//! - Equity vol surfaces are typically quoted using ACT/365F
-//! - Money market curves (USD) typically use ACT/360
-//! - Autocallable pricing is sensitive to time-step alignment with observation dates
-//!
-//! # Related Issue
-//!
-//! Regression coverage for: observation/vol time previously used the discount
-//! curve's day count, mis-pillaring Act/365F surfaces against Act/360 curves.
+//! Independent USD references verified by
+//! `scripts/golden/reference/exotics_equity_mc_reference.py`
+//! (`verify_autocall_day_count`) via NumPy Philox4x32-10 replay for
+//! AUTO_DC_TEST and the named scenarios (100,000 antithetic pairs).
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -33,16 +12,7 @@ use finstack_quant_core::dates::DayCount;
 use finstack_quant_valuations_core::instruments::Instrument;
 use time::macros::date;
 
-/// Test that a quarterly observation autocall with ACT/365 surface and ACT/360 curve prices correctly.
-///
-/// This validates the fix for: mixed day count bases between observation times and
-/// discount factor calculations.
-///
-/// # Acceptance Criteria
-/// - Deterministic seeding produces identical results
-/// - PV within tolerance (reasonable range for autocallable)
-/// - CI width < 1e-4 relative error
-/// - Runtime ≤ 50ms for 50k paths (adjusted for test hardware)
+/// Mixed ACT/365F model and ACT/360 payment clocks.
 #[test]
 fn test_autocallable_mismatched_day_count_bases() {
     let as_of = date!(2024 - 01 - 01);
@@ -72,28 +42,9 @@ fn test_autocallable_mismatched_day_count_bases() {
     // Price using MC
     let pv = autocall.value(&market, as_of).unwrap();
 
-    // The autocallable should have positive value
     assert!(
-        pv.amount() > 0.0,
-        "Autocallable should have positive value, got {}",
-        pv.amount()
-    );
-
-    // Expected value analysis:
-    // - Notional: 100,000
-    // - Autocall barriers at 100% of spot with 2% coupons
-    // - If spot stays flat, early redemption is likely
-    // - Expected PV should be close to notional (with some discount)
-    // - Range: 95,000 to 105,000 (accounting for vol and time value)
-    let lower_bound = 85_000.0;
-    let upper_bound = 115_000.0;
-
-    assert!(
-        pv.amount() >= lower_bound && pv.amount() <= upper_bound,
-        "Autocallable PV {} should be in range [{}, {}]",
-        pv.amount(),
-        lower_bound,
-        upper_bound
+        (pv.amount() - 101_451.097_072_317_31).abs() < 1e-6,
+        "mixed clocks {pv}"
     );
 }
 
@@ -128,12 +79,10 @@ fn test_autocallable_deterministic_seeding() {
     let pv1 = autocall1.value(&market, as_of).unwrap();
     let pv2 = autocall2.value(&market, as_of).unwrap();
 
-    // Should be exactly equal due to deterministic seeding
+    assert_eq!(pv1, pv2);
     assert!(
-        (pv1.amount() - pv2.amount()).abs() < 1e-10,
-        "Deterministic seeding should produce identical results: {} vs {}",
-        pv1.amount(),
-        pv2.amount()
+        (pv1.amount() - 101_449.849_356_055_57).abs() < 1e-6,
+        "seed A {pv1}"
     );
 
     // Different seed should produce different result
@@ -141,11 +90,9 @@ fn test_autocallable_deterministic_seeding() {
         create_quarterly_autocallable(observation_dates, DayCount::Act365F, Some("seed_b"));
     let pv3 = autocall3.value(&market, as_of).unwrap();
 
-    // Should be different (though statistically could be same, very unlikely)
-    // We just verify both are valid positive numbers
     assert!(
-        pv3.amount() > 0.0,
-        "Different seed should still produce valid PV"
+        (pv3.amount() - 101_451.073_678_524_38).abs() < 1e-6,
+        "seed B {pv3}"
     );
 }
 
@@ -190,31 +137,18 @@ fn test_autocallable_same_day_count_basis() {
         create_quarterly_autocallable(observation_dates, DayCount::Act365F, Some("same_day_count"));
     let pv_360 = autocall_360.value(&market_360, as_of).unwrap();
 
-    // The prices should differ slightly due to different discount factor calculation
-    // ACT/360 will give slightly more discounting for the same calendar period
-    let diff_pct = ((pv_365.amount() - pv_360.amount()) / pv_365.amount()).abs();
-
-    // Difference should be small but measurable (typically < 5% for short maturities)
-    // MC noise may contribute some difference
     assert!(
-        diff_pct < 0.10,
-        "Day count basis difference should be small: {:.2}% between {} and {}",
-        diff_pct * 100.0,
-        pv_365.amount(),
-        pv_360.amount()
+        (pv_365.amount() - 101_490.167_919_774_86).abs() < 1e-6,
+        "ACT/365F {pv_365}"
+    );
+    assert!(
+        (pv_360.amount() - 101_452.423_388_833_98).abs() < 1e-6,
+        "ACT/360 {pv_360}"
     );
 }
 
-/// Regression: the vol/model clock follows the instrument day count, not the
-/// discount curve's day count.
-///
-/// Failure mode locked in: with an Act/360 discount curve and an Act/365F
-/// instrument, pricing must be identical to the same trade against an
-/// Act/365F curve built to produce the same date-based discount factors —
-/// i.e. the curve's day count must only affect discounting via exact curve
-/// dates, never the vol lookup or simulation horizon. Before the fix,
-/// changing only the curve's day-count convention (while keeping date-based
-/// DFs fixed) silently changed vol pillars and observation times.
+/// The model clock follows the trade day count. The curve's dated
+/// discount factors enter both the forwards and discounted payments.
 #[test]
 fn test_vol_clock_independent_of_curve_day_count() {
     let as_of = date!(2024 - 01 - 01);
@@ -255,19 +189,13 @@ fn test_vol_clock_independent_of_curve_day_count() {
     let pv_365 = autocall_365.value(&market_365, as_of).unwrap();
     let pv_360 = autocall_360.value(&market_360, as_of).unwrap();
 
-    // Both prices simulate on the identical Act/365F model clock with the
-    // identical seed, so paths are identical; only discounting differs. For a
-    // ~1y product at 5%, the Act/360-vs-Act/365F DF difference is ~7 bp of
-    // rate, so the PV gap must be small and in the right direction (Act/360
-    // knots at the same year-fraction offsets imply deeper discounting).
-    let rel_gap = (pv_365.amount() - pv_360.amount()) / pv_365.amount();
     assert!(
-        rel_gap.abs() < 0.01,
-        "curve day count must only affect discounting (expected < 1% PV gap): \
-         pv_365={}, pv_360={}, rel_gap={:.6}",
-        pv_365.amount(),
-        pv_360.amount(),
-        rel_gap
+        (pv_365.amount() - 101_488.690_269_467_9).abs() < 1e-6,
+        "ACT/365F {pv_365}"
+    );
+    assert!(
+        (pv_360.amount() - 101_451.073_130_812_09).abs() < 1e-6,
+        "ACT/360 {pv_360}"
     );
 }
 
@@ -299,24 +227,9 @@ fn test_observation_times_consistent_with_df_ratios() {
 
     let pv = autocall.value(&market, as_of).unwrap();
 
-    // The fix ensures that both observation times and discount factor lookups
-    // use the same day count (discount curve's DC), so the timing is internally consistent.
-    // We can't easily verify this directly, but we verify the pricing is reasonable.
+    // Full capital plus a 2% digital coupon at a 70% barrier.
     assert!(
-        pv.amount() > 0.0,
-        "Autocallable with consistent timing should have positive value"
-    );
-
-    // For a single observation date at 6M with barrier at 100% and 2% coupon:
-    // - If called: receive 102% of notional discounted back
-    // - If not called: final payoff based on spot performance
-    // With flat vol and no dividends, expect value close to notional
-    let notional = 100_000.0;
-    let relative_pv = pv.amount() / notional;
-
-    assert!(
-        relative_pv > 0.8 && relative_pv < 1.2,
-        "PV/Notional ratio {} should be in range [0.8, 1.2]",
-        relative_pv
+        (pv.amount() - 99_445.605_498_449_21).abs() < 1e-6,
+        "single fixing {pv}"
     );
 }

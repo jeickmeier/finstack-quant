@@ -18,7 +18,9 @@ instrument_class!(
     /// console.log(future.id);
     /// future.free();
     /// ```
-    JsDollarRoll, "DollarRoll", DollarRoll
+    JsDollarRoll,
+    "DollarRoll",
+    DollarRoll
 );
 instrument_surface!(
     JsDollarRoll,
@@ -114,7 +116,11 @@ builder_class!(
     /// updated.free();
     /// initial.free();
     /// ```
-    JsDollarRollBuilder, "DollarRollBuilder", DollarRollBuilder, JsDollarRoll, |b| b.build()
+    JsDollarRollBuilder,
+    "DollarRollBuilder",
+    DollarRollBuilder,
+    JsDollarRoll,
+    |b| b.build()
 );
 
 setters!(JsDollarRollBuilder, "DollarRollBuilder", {

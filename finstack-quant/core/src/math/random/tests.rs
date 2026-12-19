@@ -1,11 +1,16 @@
 use super::*;
-use rand_pcg::rand_core::RngCore;
+use crate::math::stats::mean_var;
+use rand_pcg::rand_core::Rng;
+
+// NumPy PCG64 with the raw starting state and odd stream increment, a
+// reflected Box–Muller transform, and NumPy sample variance (ddof=1).
+// The normal comparisons allow for binary64 transcendental rounding.
 
 #[test]
 fn test_box_muller() {
     let (z1, z2) = box_muller(0.5, 0.5).unwrap();
-    assert!(z1.is_finite());
-    assert!(z2.is_finite());
+    assert!((z1 - (-1.177_410_022_515_474_7)).abs() < 1e-14);
+    assert!(z2.abs() < 1e-14);
 
     // Test with many samples using Pcg64Rng
     let mut rng = Pcg64Rng::new(42, 0);
@@ -18,11 +23,9 @@ fn test_box_muller() {
         samples.push(z2);
     }
 
-    let mean = samples.iter().sum::<f64>() / samples.len() as f64;
-    let var = samples.iter().map(|&x| (x - mean).powi(2)).sum::<f64>() / (samples.len() - 1) as f64;
-
-    assert!(mean.abs() < 0.1);
-    assert!((var - 1.0).abs() < 0.2);
+    let (mean, var) = mean_var(&samples).unwrap();
+    assert!((mean.unwrap() - (-0.020_128_000_211_118_39)).abs() < 1e-13);
+    assert!((var.unwrap() - 0.980_944_594_884_99).abs() < 1e-13);
 }
 
 #[test]
@@ -39,21 +42,23 @@ fn reflected_box_muller_obeys_the_half_open_domain() {
 #[test]
 fn normal_cache_and_parameter_failures_preserve_draw_order() {
     let mut rng = Pcg64Rng::new(42, 7);
-    let mut reference = rand_pcg::Pcg64::new(42, 7);
-    let mut uniform = || (reference.next_u64() >> 11) as f64 * 2.0_f64.powi(-53);
-    let (z0, z1) = box_muller(uniform(), uniform()).unwrap();
-    assert_eq!(rng.normal(0.0, 1.0).unwrap(), z0);
+    assert!((rng.normal(0.0, 1.0).unwrap() - (-0.718_195_312_204_006_9)).abs() < 1e-14);
     assert!(rng.normal(0.0, -1.0).is_err());
     assert!(rng.normal(f64::NAN, 0.0).is_err());
     assert_eq!(rng.normal(-3.0, 0.0).unwrap(), -3.0);
-    assert_eq!(rng.uniform(), uniform());
-    assert_eq!(rng.normal(1.0, 3.0).unwrap(), 3.0_f64.mul_add(z1, 1.0));
+    assert_eq!(rng.uniform(), 0.415_461_403_923_681_6);
+    assert!((rng.normal(1.0, 3.0).unwrap() - (-0.312_620_922_395_251_4)).abs() < 1e-14);
 
-    rng.cached_normal = Some(1.5);
-    assert_eq!(rng.normal(-f64::MAX, f64::MAX).unwrap(), f64::MAX * 0.5);
-    rng.cached_normal = Some(2.0);
-    assert!(rng.normal(0.0, f64::MAX).is_err());
-    assert!(rng.cached_normal.is_none());
+    // Stream zero with seed 4 naturally caches 1.262267055387558.
+    // Fused scaling with a negative offset stays finite, without it the
+    // same draw overflows and the spare must still be consumed.
+    let mut finite = Pcg64Rng::new(4, 0);
+    assert!((finite.normal(0.0, 1.0).unwrap() - (-0.869_099_452_822_495_6)).abs() < 1e-14);
+    let mut overflow = finite.clone();
+    let value = finite.normal(-f64::MAX, f64::MAX).unwrap();
+    assert!((value - 4.714756849707679e307).abs() < 1e294);
+    assert!(overflow.normal(0.0, f64::MAX).is_err());
+    assert!(overflow.cached_normal.is_none());
 }
 
 // Pcg64Rng Tests
@@ -86,15 +91,15 @@ fn test_pcg64_rng_deterministic() {
 
 #[test]
 fn explicit_stream_matches_xsl_rr_known_answers() {
-    // Top 53 bits of the first four XSL-RR 128/64 words for state 42, sequence 7.
+    // Exact uniforms corresponding to the first four XSL-RR 128/64 words.
     let mut rng = Pcg64Rng::new(42, 7);
-    for grid_index in [
-        0x9881280c50f7f_u64,
-        0x12c966fe585f27_u64,
-        0xd4b75b6d34757_u64,
-        0x190d84dcbf34a8_u64,
+    for expected in [
+        0.297_860_385_421_230_83,
+        0.587_085_243_957_493_3,
+        0.415_461_403_923_681_6,
+        0.782_900_267_740_520_1,
     ] {
-        assert_eq!(rng.uniform(), grid_index as f64 / (1_u64 << 53) as f64);
+        assert_eq!(rng.uniform(), expected);
     }
 }
 
@@ -144,11 +149,11 @@ fn test_pcg64_rng_normal() {
 
     // Test basic properties
     let sample = rng.normal(0.0, 1.0).unwrap();
-    assert!(sample.is_finite());
+    assert!((sample - (-0.588_139_684_566_333)).abs() < 1e-14);
 
     // Test mean and std_dev parameters
     let sample_shifted = rng.normal(5.0, 2.0).unwrap();
-    assert!(sample_shifted.is_finite());
+    assert!((sample_shifted - 5.936_452_114_565_206).abs() < 1e-14);
 }
 
 #[test]
@@ -158,18 +163,9 @@ fn test_pcg64_rng_normal_statistics() {
 
     let samples: Vec<f64> = (0..n).map(|_| rng.normal(0.0, 1.0).unwrap()).collect();
 
-    let mean = samples.iter().sum::<f64>() / n as f64;
-    let variance = samples.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / (n - 1) as f64;
-
-    // Mean should be close to 0
-    assert!(mean.abs() < 0.05, "Sample mean {} too far from 0", mean);
-
-    // Variance should be close to 1
-    assert!(
-        (variance - 1.0).abs() < 0.1,
-        "Sample variance {} too far from 1",
-        variance
-    );
+    let (mean, variance) = mean_var(&samples).unwrap();
+    assert!((mean.unwrap() - 0.001_689_862_351_102_058_8).abs() < 1e-13);
+    assert!((variance.unwrap() - 0.985_472_519_371_866_8).abs() < 1e-13);
 }
 
 #[test]
@@ -179,24 +175,9 @@ fn test_pcg64_rng_uniform_statistics() {
 
     let samples: Vec<f64> = (0..n).map(|_| rng.uniform()).collect();
 
-    let mean = samples.iter().sum::<f64>() / n as f64;
-    let variance = samples.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / (n - 1) as f64;
-
-    // Mean should be close to 0.5
-    assert!(
-        (mean - 0.5).abs() < 0.02,
-        "Uniform mean {} too far from 0.5",
-        mean
-    );
-
-    // Variance should be close to 1/12 ≈ 0.0833
-    let expected_var = 1.0 / 12.0;
-    assert!(
-        (variance - expected_var).abs() < 0.02,
-        "Uniform variance {} too far from {}",
-        variance,
-        expected_var
-    );
+    let (mean, variance) = mean_var(&samples).unwrap();
+    assert!((mean.unwrap() - 0.501_840_447_614_673_7).abs() < 1e-13);
+    assert!((variance.unwrap() - 0.082_482_909_904_992_9).abs() < 1e-13);
 }
 
 #[test]
@@ -218,40 +199,37 @@ fn test_pcg64_rng_clone() {
 }
 
 #[test]
-fn test_pcg64_chi_square_uniformity() {
-    // Chi-square test for uniformity
+fn uniform_order_statistics_straddle_each_decile() {
+    // NumPy's exact boundary observations for the ten uniform bins. These
+    // fix every bin count (offline chi-square 6.546 for nine degrees of
+    // freedom) without reconstructing a histogram or statistic in the test.
     let mut rng = Pcg64Rng::new(54321, 0);
-    let n_samples = 10_000;
-    let n_bins = 10;
-    let mut bins = vec![0usize; n_bins];
-
-    for _ in 0..n_samples {
-        let u = rng.uniform();
-        let bin = (u * n_bins as f64).floor() as usize;
-        let bin = bin.min(n_bins - 1); // Handle u = 1.0 edge case
-        bins[bin] += 1;
+    let mut samples: Vec<_> = (0..10_000).map(|_| rng.uniform()).collect();
+    samples.sort_by(f64::total_cmp);
+    for (index, expected) in [
+        (0, 0.000_155_784_374_141_321_18),
+        (1014, 0.099_585_421_623_859_2),
+        (1015, 0.100_039_350_499_375_62),
+        (1969, 0.199_898_224_721_621_66),
+        (1970, 0.200_364_174_099_287_97),
+        (2983, 0.299_841_815_475_655_36),
+        (2984, 0.300_034_473_496_588_07),
+        (3960, 0.399_722_780_988_304_27),
+        (3961, 0.400_102_435_643_461_26),
+        (5004, 0.499_860_087_441_100_1),
+        (5005, 0.500_077_456_124_198_1),
+        (6002, 0.599_975_029_355_297_6),
+        (6003, 0.600_060_583_980_870_5),
+        (7019, 0.699_945_360_468_403_3),
+        (7020, 0.700_204_044_188_159),
+        (8025, 0.799_915_081_404_162_7),
+        (8026, 0.800_239_920_885_937_5),
+        (8990, 0.899_861_168_633_174_7),
+        (8991, 0.900_271_818_610_249_6),
+        (9999, 0.999_845_678_403_733_5),
+    ] {
+        assert_eq!(samples[index], expected, "sample index {index}");
     }
-
-    // Expected count per bin
-    let expected = n_samples as f64 / n_bins as f64;
-
-    // Chi-square statistic
-    let chi_sq: f64 = bins
-        .iter()
-        .map(|&count| {
-            let diff = count as f64 - expected;
-            diff * diff / expected
-        })
-        .sum();
-
-    // For 9 degrees of freedom (10 bins - 1), chi-square critical value at 99%
-    // significance is about 21.67. We use a more lenient threshold.
-    assert!(
-        chi_sq < 30.0,
-        "Chi-square test failed: {} (bins: {:?})",
-        chi_sq,
-        bins
-    );
 }
 
 #[test]

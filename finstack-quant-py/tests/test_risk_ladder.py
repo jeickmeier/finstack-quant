@@ -9,6 +9,7 @@ from finstack_quant.core.market_data import DiscountCurve, MarketContext
 from finstack_quant.core.money import Money
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.core.types import Rate
+from finstack_quant.scenarios import OperationSpec, ScenarioSpec, apply_scenario
 from finstack_quant.valuations import ValuationResult
 from finstack_quant.valuations.instruments import Bond, Equity, price_instrument, risk_ladder
 
@@ -16,8 +17,10 @@ _AS_OF = date(2024, 1, 15)
 
 
 def _stock(pct: float) -> ValuationResult:
-    market = MarketContext().insert_price("AAPL-SPOT", 200 * (1 + pct / 100), "USD")
-    return price_instrument(Equity.example(), market, _AS_OF)
+    market = MarketContext().insert_price("AAPL-SPOT", 200, "USD")
+    scenario = ScenarioSpec("equity", [OperationSpec.equity_price_pct(["AAPL-SPOT"], pct)])
+    shifted = apply_scenario(scenario, market, _AS_OF)
+    return price_instrument(Equity.example(), shifted.market, _AS_OF)
 
 
 def test_percent_shocks_and_per_share_derivatives() -> None:
@@ -40,19 +43,69 @@ def test_percent_shocks_and_per_share_derivatives() -> None:
 def test_basis_point_shocks_use_signed_slope_and_full_curvature() -> None:
     bond = Bond.fixed("B", Money(1_000_000, "USD"), Rate(0.05), _AS_OF, date(2029, 1, 15), StubKind.NONE, "USD-OIS")
 
+    market = MarketContext().insert(DiscountCurve.flat("USD-OIS", _AS_OF, 0.04, "act_365f"))
+
     def reprice(bp: float) -> ValuationResult:
-        curve = DiscountCurve.flat("USD-OIS", _AS_OF, 0.04 + bp / 10_000, "act_365f")
-        return price_instrument(bond, MarketContext().insert(curve), _AS_OF)
+        scenario = ScenarioSpec("rates", [OperationSpec.curve_parallel_bp("discount", "USD-OIS", bp)])
+        shifted = apply_scenario(scenario, market, _AS_OF)
+        return price_instrument(bond, shifted.market, _AS_OF)
 
     rows = risk_ladder(reprice).to_dict()
     assert rows["shock"] == [-50, -25, -10, -5, 0, 5, 10, 25, 50]
     assert rows["shock_unit"] == ["bp"] * 9
     assert rows["spot"] == [None] * 9
     assert rows["step"] == [1] * 9
-    lo, base, hi = (reprice(bp).price for bp in (-1, 0, 1))
-    assert rows["delta"][4] == pytest.approx((hi - lo) / 2)
-    assert rows["gamma"][4] == pytest.approx(hi - 2 * base + lo)
-    assert rows["pnl"][0] == pytest.approx(reprice(-50).price - base)
+    # Offline 48-digit Decimal ACT/365F DCF with $25,000 coupons and $1m principal.
+    # QuantLib 1.43 US settlement calendar, Modified Following, USD per 1 bp.
+    # The absolute tolerance covers binary64 cancellation on million-dollar marks.
+    expected = {
+        "pv": [
+            1066540.0226015244,
+            1054581.3199510404,
+            1047474.8223930638,
+            1045117.3598147213,
+            1042765.5589997341,
+            1040419.4060754087,
+            1038078.8872033245,
+            1031090.9970286184,
+            1019555.9127397111,
+        ],
+        "pnl": [
+            23774.46360179034,
+            11815.760951306342,
+            4709.263393329677,
+            2351.8008149872,
+            0.0,
+            -2346.1529243253963,
+            -4686.671796409702,
+            -11674.561971115818,
+            -23209.646260023055,
+        ],
+        "delta": [
+            -481.23041153999617,
+            -475.4776006766603,
+            -472.05963713296995,
+            -470.92589485758924,
+            -469.794930553972,
+            -468.66673735904925,
+            -467.54130842677813,
+            -464.18153899994354,
+            -458.6365744839984,
+        ],
+        "gamma": [
+            0.23152684776657217,
+            0.22870383154356175,
+            0.2270267060509359,
+            0.22647042426558833,
+            0.225915516799389,
+            0.22536198024293025,
+            0.22480981119528243,
+            0.22316147522263816,
+            0.22044128380085684,
+        ],
+    }
+    for column, values in expected.items():
+        assert rows[column] == pytest.approx(values, abs=1e-8, rel=0)
 
 
 def test_callback_visits_each_distinct_shift_once() -> None:

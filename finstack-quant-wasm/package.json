@@ -89,14 +89,14 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@typescript-eslint/eslint-plugin": "^8.65.0",
-    "@typescript-eslint/parser": "^8.65.0",
-    "eslint": "^10.8.0",
-    "eslint-config-prettier": "^10.1.8",
-    "globals": "^16.5.0",
+    "@typescript-eslint/eslint-plugin": "^8.76.0",
+    "@typescript-eslint/parser": "^8.76.0",
+    "eslint": "^10.17.0",
+    "eslint-config-prettier": "^10.2.0",
+    "globals": "^17.15.0",
     "json-schema-to-typescript": "16.0.0",
-    "prettier": "^3.8.2",
-    "typescript": "^5.9.3"
+    "prettier": "^3.10.3",
+    "typescript": "^6.0.3"
   },
   "overrides": {
     "@humanfs/node": "0.16.8",

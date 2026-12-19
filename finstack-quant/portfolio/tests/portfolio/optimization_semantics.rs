@@ -3,8 +3,7 @@
 //!
 //! Every expected value is computed by hand in the test comment.
 
-use crate::common::market_with_usd_and_fx;
-use crate::test_optimization_fixes::{MetricInstrument, build_multi_currency_market};
+use crate::test_optimization_fixes::{build_multi_currency_market, note, note_market, share};
 use finstack_quant_core::config::FinstackConfig;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::create_date;
@@ -17,29 +16,40 @@ use finstack_quant_portfolio::optimization::{
 };
 use finstack_quant_portfolio::position::{Position, PositionUnit};
 use finstack_quant_portfolio::types::Entity;
+use finstack_quant_valuations::instruments::{Instrument, rates::deposit::Deposit};
 use finstack_quant_valuations::metrics::MetricId;
-use indexmap::IndexMap;
 use std::sync::Arc;
 use time::Month;
 
-const EURUSD: f64 = 1.10;
-
-fn metric_position(
+fn zero_rate(
     id: &str,
-    value: Money,
-    measures: &[(&str, f64)],
+    face: Money,
+    curve: &str,
+    start: finstack_quant_core::dates::Date,
+) -> Deposit {
+    Deposit::builder()
+        .id(id.into())
+        .notional(face)
+        .start_date(start)
+        .maturity(time::macros::date!(2031 - 12 - 30))
+        .day_count(finstack_quant_core::dates::DayCount::Act365F)
+        .discount_curve_id(curve.into())
+        .fixed_rate_opt(Some(rust_decimal::Decimal::ZERO))
+        .build()
+        .unwrap()
+}
+
+fn holding(
+    id: &str,
+    instrument: impl Instrument + 'static,
     quantity: f64,
     preference: f64,
 ) -> Position {
-    let measures: IndexMap<MetricId, f64> = measures
-        .iter()
-        .map(|(name, v)| (name.parse::<MetricId>().expect("metric id"), *v))
-        .collect();
     Position::new(
         id,
         "ENT_A",
         id,
-        Arc::new(MetricInstrument::new(id, value, measures)),
+        Arc::new(instrument),
         quantity,
         PositionUnit::Units,
     )
@@ -79,52 +89,52 @@ fn prefer() -> Objective {
         filter: None,
     })
 }
-
-/// S11 (F4-0, D2). Two bonds with the same DV01 per dollar invested:
-/// - USD: PV 100 USD, DV01 0.08 USD → 0.08 / 100 = 8e-4 per unit of base PV.
-/// - EUR: PV 1,000,000 EUR, DV01 800 EUR at EURUSD 1.10 →
-///   (800 × 1.10) / (1,000,000 × 1.10) = 8e-4 per unit of base PV.
-///
-/// Under ValueWeight a DV01 coefficient is DV01 per unit of base PV, so both
-/// are 8e-4 and `Σ wᵢ cᵢ = 8e-4` for any mix with Σw = 1. A cap of 1e-3
-/// therefore leaves the preferred EUR bond free to take the whole book:
-/// w_EUR = 1, slack 1e-3 − 8e-4 = 2e-4.
-/// (Raw per-instrument coefficients 0.08 and 800 make the cap infeasible.)
+/// Two zero-rate deposits mature after 2,920 days. At zero carry the
+/// independent central ±1 bp PV change per dollar is −0.0008000000853333361.
+/// The floor leaves slack 0.00019999991466666388 at any mix.
 #[test]
 fn value_weight_dv01_bound_is_per_unit_of_base_pv() {
     let portfolio = book(vec![
-        metric_position("USD_BOND", usd(100.0), &[("dv01", 0.08)], 1.0, 0.0),
-        metric_position("EUR_BOND", eur(1_000_000.0), &[("dv01", 800.0)], 1.0, 1.0),
+        holding(
+            "USD_BOND",
+            zero_rate("USD_BOND", usd(100.0), "USD", crate::common::base_date()),
+            1.0,
+            0.0,
+        ),
+        holding(
+            "EUR_BOND",
+            zero_rate(
+                "EUR_BOND",
+                eur(1_000_000.0),
+                "EUR",
+                crate::common::base_date(),
+            ),
+            1.0,
+            1.0,
+        ),
     ]);
     let problem = PortfolioOptimizationProblem::new(portfolio, prefer()).with_constraint(
         Constraint::MetricBound {
             label: Some("dv01 cap".to_string()),
             metric: dv01_sum(),
-            op: Inequality::Le,
-            rhs: 1e-3,
+            op: Inequality::Ge,
+            rhs: -1e-3,
         },
     );
 
-    let result = optimize(
-        &problem,
-        &market_with_usd_and_fx(EURUSD),
-        &FinstackConfig::default(),
-    )
-    .expect("optimize");
+    let result = optimize(&problem, &note_market(), &FinstackConfig::default()).expect("optimize");
 
     assert_eq!(result.status, OptimizationStatus::Optimal);
     assert!((result.optimal_weights["EUR_BOND"] - 1.0).abs() < 1e-9);
     let slack = result.constraint_slacks["dv01 cap"];
-    assert!((slack - 2e-4).abs() < 1e-12, "slack {slack}, expected 2e-4");
+    assert!(
+        (slack - 0.00019999991466666388).abs() < 1e-12,
+        "slack {slack}"
+    );
 }
 
-/// S11 (F4-0, D2). Under UnitScaling a weight is a multiplier on the held
-/// quantity, so a DV01 coefficient is the position's DV01 in base currency:
-/// - USD: 0.08 × quantity 1 = 0.08 USD
-/// - EUR: 800 EUR × quantity 2 × 1.10 = 1,760 USD
-///
-/// Both held at multiplier 1 (Budget 2): objective = 0.08 + 1,760 = 1,760.08.
-/// The same holds when the DV01 is read through its measure key.
+/// ACT/365F ±1 bp central risk for the USD 100 investment and EUR 2m
+/// (EURUSD 1.10), held at unit multipliers, in USD per basis point.
 #[test]
 fn unit_scaling_dv01_is_the_base_currency_position_amount() {
     for metric in [
@@ -132,8 +142,23 @@ fn unit_scaling_dv01_is_the_base_currency_position_amount() {
         PerPositionMetric::CustomKey("dv01".to_string()),
     ] {
         let portfolio = book(vec![
-            metric_position("USD_BOND", usd(100.0), &[("dv01", 0.08)], 1.0, 0.0),
-            metric_position("EUR_BOND", eur(1_000_000.0), &[("dv01", 800.0)], 2.0, 1.0),
+            holding(
+                "USD_BOND",
+                zero_rate("USD_BOND", usd(100.0), "USD", crate::common::base_date()),
+                1.0,
+                0.0,
+            ),
+            holding(
+                "EUR_BOND",
+                zero_rate(
+                    "EUR_BOND",
+                    eur(1_000_000.0),
+                    "EUR",
+                    crate::common::base_date(),
+                ),
+                2.0,
+                1.0,
+            ),
         ]);
         let universe = TradeUniverse {
             held_filter: Some(PositionFilter::All),
@@ -150,17 +175,13 @@ fn unit_scaling_dv01_is_the_base_currency_position_amount() {
         .with_constraint(Constraint::Budget { rhs: 2.0 });
         problem.weighting = WeightingScheme::UnitScaling;
 
-        let result = optimize(
-            &problem,
-            &market_with_usd_and_fx(EURUSD),
-            &FinstackConfig::default(),
-        )
-        .expect("optimize");
+        let result =
+            optimize(&problem, &note_market(), &FinstackConfig::default()).expect("optimize");
 
         assert_eq!(result.status, OptimizationStatus::Optimal);
         assert!(
-            (result.objective_value - 1_760.08).abs() < 1e-9,
-            "objective {}, expected 1760.08",
+            (result.objective_value + 1760.0801877418728).abs() < 1e-9,
+            "objective {}",
             result.objective_value
         );
     }
@@ -174,8 +195,8 @@ fn unit_scaling_dv01_is_the_base_currency_position_amount() {
 fn size_linear_measures_without_a_currency_amount_are_rejected() {
     for key in ["delta", "delta::AAPL"] {
         let portfolio = book(vec![
-            metric_position("A", usd(100.0), &[(key, 0.5)], 1.0, 0.0),
-            metric_position("B", usd(100.0), &[(key, 0.7)], 1.0, 1.0),
+            holding("A", share("A", 100.0), 1.0, 0.0),
+            holding("B", share("B", 100.0), 1.0, 1.0),
         ]);
         let problem = PortfolioOptimizationProblem::new(portfolio, prefer()).with_constraint(
             Constraint::MetricBound {
@@ -189,12 +210,8 @@ fn size_linear_measures_without_a_currency_amount_are_rejected() {
             },
         );
 
-        let err = optimize(
-            &problem,
-            &market_with_usd_and_fx(EURUSD),
-            &FinstackConfig::default(),
-        )
-        .expect_err("a size-linear measure with no currency amount is rejected");
+        let err = optimize(&problem, &note_market(), &FinstackConfig::default())
+            .expect_err("a size-linear measure with no currency amount is rejected");
         assert!(err.to_string().contains(key), "{key}: {err}");
     }
 }
@@ -206,8 +223,23 @@ fn size_linear_measures_without_a_currency_amount_are_rejected() {
 #[test]
 fn zero_pv_position_with_a_currency_metric_is_rejected_under_value_weight() {
     let portfolio = book(vec![
-        metric_position("BOND", usd(100.0), &[("dv01", 0.08)], 1.0, 1.0),
-        metric_position("PAR_SWAP", usd(0.0), &[("dv01", 50.0)], 1.0, 0.0),
+        holding(
+            "BOND",
+            zero_rate("BOND", usd(100.0), "USD", crate::common::base_date()),
+            1.0,
+            1.0,
+        ),
+        holding(
+            "PAR_SWAP",
+            zero_rate(
+                "PAR_SWAP",
+                usd(1_000_000.0),
+                "USD",
+                time::macros::date!(2025 - 01 - 01),
+            ),
+            1.0,
+            0.0,
+        ),
     ]);
     let universe = TradeUniverse {
         held_filter: Some(PositionFilter::ByPositionIds(vec!["PAR_SWAP".into()])),
@@ -222,12 +254,8 @@ fn zero_pv_position_with_a_currency_metric_is_rejected_under_value_weight() {
             rhs: 1.0,
         });
 
-    let err = optimize(
-        &problem,
-        &market_with_usd_and_fx(EURUSD),
-        &FinstackConfig::default(),
-    )
-    .expect_err("zero-PV DV01 cannot be expressed per unit of PV");
+    let err = optimize(&problem, &note_market(), &FinstackConfig::default())
+        .expect_err("zero-PV DV01 cannot be expressed per unit of PV");
     let message = err.to_string();
     assert!(
         message.contains("PAR_SWAP") && message.contains("dv01"),
@@ -257,8 +285,8 @@ fn weight_bounds(filter: PositionFilter, min: f64, max: f64) -> Constraint {
 #[test]
 fn implicit_budget_keeps_a_long_short_book_net_share() {
     let portfolio = book(vec![
-        metric_position("LONG", usd(100.0), &[], 1.0, 1.0),
-        metric_position("SHORT", usd(50.0), &[], -1.0, 0.0),
+        holding("LONG", share("LONG", 100.0), 1.0, 1.0),
+        holding("SHORT", share("SHORT", 50.0), -1.0, 0.0),
     ]);
     let problem = PortfolioOptimizationProblem::new(portfolio, prefer()).with_constraint(
         Constraint::MaxTurnover {
@@ -267,12 +295,7 @@ fn implicit_budget_keeps_a_long_short_book_net_share() {
         },
     );
 
-    let result = optimize(
-        &problem,
-        &market_with_usd_and_fx(EURUSD),
-        &FinstackConfig::default(),
-    )
-    .expect("optimize");
+    let result = optimize(&problem, &note_market(), &FinstackConfig::default()).expect("optimize");
 
     assert_eq!(result.status, OptimizationStatus::Optimal);
     assert!((result.optimal_weights["LONG"] - 11.0 / 12.0).abs() < 1e-9);
@@ -287,8 +310,8 @@ fn implicit_budget_keeps_a_long_short_book_net_share() {
 #[test]
 fn long_short_book_is_feasible_unchanged() {
     let portfolio = book(vec![
-        metric_position("LONG", usd(100.0), &[], 1.0, 0.0),
-        metric_position("SHORT", usd(50.0), &[], -1.0, 0.0),
+        holding("LONG", share("LONG", 100.0), 1.0, 0.0),
+        holding("SHORT", share("SHORT", 50.0), -1.0, 0.0),
     ]);
     let problem = PortfolioOptimizationProblem::new(portfolio, prefer()).with_constraint(
         Constraint::MaxTurnover {
@@ -297,12 +320,7 @@ fn long_short_book_is_feasible_unchanged() {
         },
     );
 
-    let result = optimize(
-        &problem,
-        &market_with_usd_and_fx(EURUSD),
-        &FinstackConfig::default(),
-    )
-    .expect("optimize");
+    let result = optimize(&problem, &note_market(), &FinstackConfig::default()).expect("optimize");
 
     assert_eq!(result.status, OptimizationStatus::Optimal);
     assert!(
@@ -320,8 +338,8 @@ fn long_short_book_is_feasible_unchanged() {
 #[test]
 fn value_weighted_average_objective_on_a_long_short_book_needs_a_unit_budget() {
     let portfolio = book(vec![
-        metric_position("LONG", usd(100.0), &[("ytm", 0.05)], 1.0, 0.0),
-        metric_position("SHORT", usd(50.0), &[("ytm", 0.04)], -1.0, 0.0),
+        holding("LONG", note("LONG", 100.0, 0.05, "USD-5"), 1.0, 0.0),
+        holding("SHORT", note("SHORT", 50.0, 0.04, "USD-4"), -1.0, 0.0),
     ]);
     let problem = PortfolioOptimizationProblem::new(
         portfolio,
@@ -331,12 +349,8 @@ fn value_weighted_average_objective_on_a_long_short_book_needs_a_unit_budget() {
         }),
     );
 
-    let err = optimize(
-        &problem,
-        &market_with_usd_and_fx(EURUSD),
-        &FinstackConfig::default(),
-    )
-    .expect_err("Σw = 1/3 scales the average");
+    let err = optimize(&problem, &note_market(), &FinstackConfig::default())
+        .expect_err("Σw = 1/3 scales the average");
     assert!(err.to_string().contains("MO-19"), "{err}");
 }
 
@@ -348,19 +362,14 @@ fn value_weighted_average_objective_on_a_long_short_book_needs_a_unit_budget() {
 #[test]
 fn user_weight_bounds_replace_the_default_box() {
     let portfolio = book(vec![
-        metric_position("A", usd(100.0), &[], 1.0, 1.0),
-        metric_position("B", usd(100.0), &[], 1.0, 0.0),
+        holding("A", share("A", 100.0), 1.0, 1.0),
+        holding("B", share("B", 100.0), 1.0, 0.0),
     ]);
     let problem = PortfolioOptimizationProblem::new(portfolio, prefer())
         .with_constraint(Constraint::Budget { rhs: 1.0 })
         .with_constraint(weight_bounds(PositionFilter::All, -0.3, 1.3));
 
-    let result = optimize(
-        &problem,
-        &market_with_usd_and_fx(EURUSD),
-        &FinstackConfig::default(),
-    )
-    .expect("optimize");
+    let result = optimize(&problem, &note_market(), &FinstackConfig::default()).expect("optimize");
 
     assert_eq!(result.status, OptimizationStatus::Optimal);
     assert!((result.optimal_weights["A"] - 1.3).abs() < 1e-9);
@@ -379,23 +388,18 @@ fn user_weight_bounds_replace_the_default_box() {
 #[test]
 fn negative_pv_long_takes_its_user_bound_instead_of_closing_out() {
     let portfolio = book(vec![
-        metric_position("BOND", usd(100.0), &[], 1.0, 0.0),
-        metric_position("SWAP", usd(-2.0), &[], 1.0, 1.0),
+        holding("BOND", share("BOND", 100.0), 1.0, 0.0),
+        holding("SWAP", share("SWAP", 2.0).with_quantity(-1.0), 1.0, 1.0),
     ]);
     let problem = PortfolioOptimizationProblem::new(portfolio, prefer()).with_constraint(
         weight_bounds(PositionFilter::ByPositionIds(vec!["SWAP".into()]), 0.0, 0.1),
     );
 
-    let result = optimize(
-        &problem,
-        &market_with_usd_and_fx(EURUSD),
-        &FinstackConfig::default(),
-    )
-    .expect("optimize");
+    let result = optimize(&problem, &note_market(), &FinstackConfig::default()).expect("optimize");
 
     assert_eq!(result.status, OptimizationStatus::Optimal);
     assert!((result.optimal_weights["SWAP"] - 0.1).abs() < 1e-9);
-    assert!((result.optimal_weights["BOND"] - (98.0 / 102.0 - 0.1)).abs() < 1e-9);
+    assert!((result.optimal_weights["BOND"] - 0.8607843137254902).abs() < 1e-9);
     assert!((result.implied_quantities["SWAP"] + 5.1).abs() < 1e-9);
     let swap_trade = result
         .trades
@@ -410,8 +414,8 @@ fn negative_pv_long_takes_its_user_bound_instead_of_closing_out() {
 #[test]
 fn disjoint_user_bounds_on_one_position_are_an_error() {
     let portfolio = book(vec![
-        metric_position("A", usd(100.0), &[], 1.0, 1.0),
-        metric_position("B", usd(100.0), &[], 1.0, 0.0),
+        holding("A", share("A", 100.0), 1.0, 1.0),
+        holding("B", share("B", 100.0), 1.0, 0.0),
     ]);
     let problem = PortfolioOptimizationProblem::new(portfolio, prefer())
         .with_constraint(weight_bounds(PositionFilter::All, 0.0, 0.4))
@@ -421,12 +425,8 @@ fn disjoint_user_bounds_on_one_position_are_an_error() {
             0.9,
         ));
 
-    let err = optimize(
-        &problem,
-        &market_with_usd_and_fx(EURUSD),
-        &FinstackConfig::default(),
-    )
-    .expect_err("[0, 0.4] ∩ [0.5, 0.9] is empty");
+    let err = optimize(&problem, &note_market(), &FinstackConfig::default())
+        .expect_err("[0, 0.4] ∩ [0.5, 0.9] is empty");
     assert!(err.to_string().contains("'A'"), "{err}");
 }
 
@@ -440,19 +440,17 @@ fn duration_objective() -> Objective {
 /// Two bonds, the second of whose metric pricing fails while its PV prices.
 fn book_with_failing_metrics() -> Portfolio {
     book(vec![
-        metric_position("GOOD", usd(100.0), &[("duration_mod", 5.0)], 1.0, 0.0),
+        holding(
+            "GOOD",
+            zero_rate("GOOD", usd(100.0), "USD", crate::common::base_date()),
+            1.0,
+            0.0,
+        ),
         Position::new(
             "FAILING",
             "ENT_A",
             "FAILING",
-            Arc::new(
-                MetricInstrument::new(
-                    "FAILING",
-                    usd(100.0),
-                    [(MetricId::DurationMod, 7.0)].into_iter().collect(),
-                )
-                .with_failing_metrics(),
-            ),
+            Arc::new(crate::common::incompatible_book_leg()),
             1.0,
             PositionUnit::Units,
         )
@@ -467,12 +465,14 @@ fn book_with_failing_metrics() -> Portfolio {
 /// failed input.
 #[test]
 fn failed_metric_pricing_is_listed_on_the_result() {
-    let problem =
-        PortfolioOptimizationProblem::new(book_with_failing_metrics(), duration_objective());
+    let problem = PortfolioOptimizationProblem::new(
+        book_with_failing_metrics(),
+        Objective::Minimize(dv01_sum()),
+    );
 
     let result = optimize(
         &problem,
-        &market_with_usd_and_fx(EURUSD),
+        &crate::common::mixed_market(),
         &FinstackConfig::default(),
     )
     .expect("optimize");
@@ -500,17 +500,39 @@ fn failed_metric_pricing_is_listed_on_the_result() {
 /// the position.
 #[test]
 fn failed_metric_pricing_is_an_error_under_strict() {
-    let mut problem =
-        PortfolioOptimizationProblem::new(book_with_failing_metrics(), duration_objective());
+    let mut problem = PortfolioOptimizationProblem::new(
+        book_with_failing_metrics(),
+        Objective::Minimize(dv01_sum()),
+    );
     problem.missing_metric_policy = MissingMetricPolicy::Strict;
 
     let err = optimize(
         &problem,
-        &market_with_usd_and_fx(EURUSD),
+        &crate::common::mixed_market(),
         &FinstackConfig::default(),
     )
     .expect_err("strict run fails on a failed metric");
     assert!(err.to_string().contains("FAILING"), "{err}");
+}
+
+#[test]
+fn strict_missing_metric_preserves_unregistered_custom_key() {
+    let portfolio = book(vec![holding("BARE", share("BARE", 100.0), 1.0, 0.0)]);
+    let mut problem = PortfolioOptimizationProblem::new(
+        portfolio,
+        Objective::Maximize(MetricExpr::WeightedSum {
+            metric: PerPositionMetric::CustomKey("legacy_score".to_string()),
+            filter: None,
+        }),
+    );
+    problem.missing_metric_policy = MissingMetricPolicy::Strict;
+    let message = optimize(&problem, &note_market(), &FinstackConfig::default())
+        .expect_err("unregistered measure remains a missing input")
+        .to_string();
+    assert!(
+        message.contains("measure 'legacy_score' missing for position 'BARE'"),
+        "{message}"
+    );
 }
 
 /// S13 (F4-12). Under Strict an absent metric (one the position does not
@@ -518,19 +540,15 @@ fn failed_metric_pricing_is_an_error_under_strict() {
 #[test]
 fn strict_missing_metric_error_names_position_and_metric() {
     let portfolio = book(vec![
-        metric_position("GOOD", usd(100.0), &[("duration_mod", 5.0)], 1.0, 0.0),
-        metric_position("BARE", usd(100.0), &[], 1.0, 0.0),
+        holding("GOOD", note("GOOD", 100.0, 0.05, "USD-5"), 1.0, 0.0),
+        holding("BARE", share("BARE", 100.0), 1.0, 0.0),
     ]);
     let mut problem = PortfolioOptimizationProblem::new(portfolio, duration_objective());
     problem.missing_metric_policy = MissingMetricPolicy::Strict;
 
-    let message = optimize(
-        &problem,
-        &market_with_usd_and_fx(EURUSD),
-        &FinstackConfig::default(),
-    )
-    .expect_err("absent metric under Strict")
-    .to_string();
+    let message = optimize(&problem, &note_market(), &FinstackConfig::default())
+        .expect_err("absent metric under Strict")
+        .to_string();
     assert!(
         message.contains("BARE") && message.contains("duration_mod"),
         "{message}"
@@ -545,13 +563,8 @@ fn strict_missing_metric_error_names_position_and_metric() {
 fn empty_book_with_candidates_needs_a_capital_base() {
     let portfolio = book(vec![]);
     let candidate = |id: &str, preference: f64| {
-        CandidatePosition::new(
-            id,
-            "ENT_A",
-            Arc::new(MetricInstrument::new(id, usd(100.0), IndexMap::new())),
-            PositionUnit::Units,
-        )
-        .with_attribute("pref", preference)
+        CandidatePosition::new(id, "ENT_A", Arc::new(share(id, 100.0)), PositionUnit::Units)
+            .with_attribute("pref", preference)
     };
     let universe = TradeUniverse::default()
         .with_candidate(candidate("CAND_A", 1.0))
@@ -559,12 +572,8 @@ fn empty_book_with_candidates_needs_a_capital_base() {
     let problem =
         PortfolioOptimizationProblem::new(portfolio, prefer()).with_trade_universe(universe);
 
-    let err = optimize(
-        &problem,
-        &market_with_usd_and_fx(EURUSD),
-        &FinstackConfig::default(),
-    )
-    .expect_err("no gross to size candidates against");
+    let err = optimize(&problem, &note_market(), &FinstackConfig::default())
+        .expect_err("no gross to size candidates against");
     assert!(err.to_string().contains("gross"), "{err}");
 }
 
@@ -576,8 +585,8 @@ fn empty_book_with_candidates_needs_a_capital_base() {
 #[test]
 fn exclude_value_weighted_average_objective_reports_the_average_over_reporting_names() {
     let portfolio = book(vec![
-        metric_position("A", usd(50.0), &[("ytm", 0.10)], 1.0, 0.0),
-        metric_position("B", usd(50.0), &[], 1.0, 0.0),
+        holding("A", note("A", 50.0, 0.1, "USD-10"), 1.0, 0.0),
+        holding("B", share("B", 50.0), 1.0, 0.0),
     ]);
     let mut problem = PortfolioOptimizationProblem::new(
         portfolio,
@@ -588,12 +597,7 @@ fn exclude_value_weighted_average_objective_reports_the_average_over_reporting_n
     );
     problem.missing_metric_policy = MissingMetricPolicy::Exclude;
 
-    let result = optimize(
-        &problem,
-        &market_with_usd_and_fx(EURUSD),
-        &FinstackConfig::default(),
-    )
-    .expect("optimize");
+    let result = optimize(&problem, &note_market(), &FinstackConfig::default()).expect("optimize");
 
     assert_eq!(result.status, OptimizationStatus::Optimal);
     assert!((result.optimal_weights["B"] - 0.5).abs() < 1e-12);
@@ -609,11 +613,11 @@ fn exclude_value_weighted_average_objective_reports_the_average_over_reporting_n
 /// add the two; the combination is rejected.
 #[test]
 fn unit_scaling_with_candidates_is_rejected() {
-    let portfolio = book(vec![metric_position("A", usd(100.0), &[], 1.0, 0.0)]);
+    let portfolio = book(vec![holding("A", share("A", 100.0), 1.0, 0.0)]);
     let universe = TradeUniverse::default().with_candidate(CandidatePosition::new(
         "CAND",
         "ENT_A",
-        Arc::new(MetricInstrument::new("CAND", usd(100.0), IndexMap::new())),
+        Arc::new(share("CAND", 100.0)),
         PositionUnit::Units,
     ));
     let mut problem = PortfolioOptimizationProblem::new(portfolio, prefer())
@@ -621,12 +625,8 @@ fn unit_scaling_with_candidates_is_rejected() {
         .with_constraint(Constraint::Budget { rhs: 2.0 });
     problem.weighting = WeightingScheme::UnitScaling;
 
-    let err = optimize(
-        &problem,
-        &market_with_usd_and_fx(EURUSD),
-        &FinstackConfig::default(),
-    )
-    .expect_err("multipliers and quantities do not share a budget");
+    let err = optimize(&problem, &note_market(), &FinstackConfig::default())
+        .expect_err("multipliers and quantities do not share a budget");
     assert!(err.to_string().contains("UnitScaling"), "{err}");
 }
 
@@ -646,20 +646,15 @@ fn metric_bounds_are_named_and_names_are_unique() {
     };
     let portfolio = || {
         book(vec![
-            metric_position("A", usd(100.0), &[], 1.0, 1.0),
-            metric_position("B", usd(100.0), &[], 1.0, 0.0),
+            holding("A", share("A", 100.0), 1.0, 1.0),
+            holding("B", share("B", 100.0), 1.0, 0.0),
         ])
     };
 
     // Σ w·pref = w_A ≤ 0.75 binds when maximizing w_A: slack 0.
     let problem =
         PortfolioOptimizationProblem::new(portfolio(), prefer()).with_constraint(cap(None));
-    let result = optimize(
-        &problem,
-        &market_with_usd_and_fx(EURUSD),
-        &FinstackConfig::default(),
-    )
-    .expect("optimize");
+    let result = optimize(&problem, &note_market(), &FinstackConfig::default()).expect("optimize");
     let slack = result.constraint_slacks["metric_bound[0]"];
     assert!(slack.abs() < 1e-12, "slack {slack}");
     assert!(
@@ -675,12 +670,8 @@ fn metric_bounds_are_named_and_names_are_unique() {
     ] {
         let mut problem = PortfolioOptimizationProblem::new(portfolio(), prefer());
         problem.constraints = duplicate;
-        let err = optimize(
-            &problem,
-            &market_with_usd_and_fx(EURUSD),
-            &FinstackConfig::default(),
-        )
-        .expect_err("duplicate constraint name");
+        let err = optimize(&problem, &note_market(), &FinstackConfig::default())
+            .expect_err("duplicate constraint name");
         assert!(err.to_string().contains("duplicate"), "{err}");
     }
 }
@@ -690,12 +681,12 @@ fn metric_bounds_are_named_and_names_are_unique() {
 #[test]
 fn candidate_bounds_are_validated() {
     for (min, max) in [(0.0, f64::NAN), (f64::NEG_INFINITY, 0.5), (0.6, 0.4)] {
-        let portfolio = book(vec![metric_position("A", usd(100.0), &[], 1.0, 0.0)]);
+        let portfolio = book(vec![holding("A", share("A", 100.0), 1.0, 0.0)]);
         let universe = TradeUniverse::default().with_candidate(
             CandidatePosition::new(
                 "CAND",
                 "ENT_A",
-                Arc::new(MetricInstrument::new("CAND", usd(100.0), IndexMap::new())),
+                Arc::new(share("CAND", 100.0)),
                 PositionUnit::Units,
             )
             .with_min_weight(min)
@@ -704,12 +695,8 @@ fn candidate_bounds_are_validated() {
         let problem =
             PortfolioOptimizationProblem::new(portfolio, prefer()).with_trade_universe(universe);
 
-        let err = optimize(
-            &problem,
-            &market_with_usd_and_fx(EURUSD),
-            &FinstackConfig::default(),
-        )
-        .expect_err("invalid candidate bounds");
+        let err = optimize(&problem, &note_market(), &FinstackConfig::default())
+            .expect_err("invalid candidate bounds");
         assert!(err.to_string().contains("CAND"), "[{min}, {max}]: {err}");
     }
 }
@@ -782,10 +769,10 @@ fn notional_weight_dv01_is_book_dv01_per_unit_of_gross_notional() {
         .get_metric("dv01")
         .expect("dv01 total")
         .total;
-    assert!(
-        book_dv01.abs() > 1.0,
-        "a 1y deposit book has DV01, got {book_dv01}"
-    );
+    // Independent 366-day ACT/365F simple payoffs at 4.5%. Discounted
+    // using DF(10y)=0.6065 with a constant forward rate, then repriced
+    // under ±1bp. EURUSD 1.20. Tolerance covers floating-point subtraction.
+    assert!((book_dv01 + 219.28150815436177).abs() < 1e-8, "{book_dv01}");
 
     let mut problem = PortfolioOptimizationProblem::new(portfolio, Objective::Minimize(dv01_sum()))
         .with_trade_universe(TradeUniverse {
@@ -796,10 +783,6 @@ fn notional_weight_dv01_is_book_dv01_per_unit_of_gross_notional() {
 
     let result = optimize(&problem, &market, &config).expect("optimize");
 
-    let expected = book_dv01 / 2_200_000.0;
-    assert!(
-        (result.objective_value - expected).abs() < 1e-12 * expected.abs().max(1.0),
-        "objective {}, expected {expected}",
-        result.objective_value
-    );
+    // The gross base notional is USD 2,200,000.
+    assert!((result.objective_value + 0.00009967341279743718).abs() < 1e-12);
 }

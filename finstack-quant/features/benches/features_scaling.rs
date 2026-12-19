@@ -20,8 +20,7 @@ use std::hint::black_box;
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
 use finstack_quant_features::{
     CrossSectionalOp, PairwiseOp, TimeSeriesOp, neutralize, rolling_regression_residual,
-    transform_cross_sectional, transform_cross_sectional_grouped, transform_timeseries,
-    transform_timeseries_pairwise,
+    transform_cross_sectional, transform_timeseries, transform_timeseries_pairwise,
 };
 use fixtures::{HOT_FACTORS, HOT_OBS, HOT_WINDOW, feature_panel, window_params};
 use serde_json::json;
@@ -169,6 +168,7 @@ fn scaling_zscore_names(c: &mut Criterion) {
                             &panel.time_key,
                             CrossSectionalOp::Zscore,
                             None,
+                            None,
                         )
                         .expect("zscore"),
                     )
@@ -190,12 +190,12 @@ fn scaling_grouped_rows(c: &mut Criterion) {
             |b, panel| {
                 b.iter(|| {
                     black_box(
-                        transform_cross_sectional_grouped(
+                        transform_cross_sectional(
                             &panel.values,
                             &panel.time_key,
-                            &panel.groups,
                             CrossSectionalOp::Zscore,
                             None,
+                            Some(&panel.groups),
                         )
                         .expect("grouped"),
                     )
@@ -255,8 +255,18 @@ fn scaling_pairwise_window(c: &mut Criterion) {
 fn scaling_rolling_regression_window(c: &mut Criterion) {
     let mut group = c.benchmark_group("scaling_rolling_regression_window");
     let panel = feature_panel(50, 126, HOT_FACTORS, 41);
-    for window in [21_usize, 63] {
+    for (window, controls) in [
+        (
+            21,
+            [(1000, -0.010963613566725016), (1050, -0.013470946379477098)],
+        ),
+        (
+            63,
+            [(3100, -0.010510357983317592), (3150, 0.012840528675332022)],
+        ),
+    ] {
         let params = window_params(window);
+        fixtures::check_residuals(&panel, &params, controls);
         group.throughput(Throughput::Elements(panel.n_rows as u64));
         group.bench_with_input(BenchmarkId::from_parameter(window), &window, |b, _| {
             b.iter(|| {

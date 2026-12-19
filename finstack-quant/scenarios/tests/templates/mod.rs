@@ -145,7 +145,7 @@ fn built_registry_snapshot() -> serde_json::Value {
 
 /// Pins what the built-in templates produce, so a change to the embedded
 /// document format or the loader cannot change a host-visible scenario.
-/// Regenerate with `FQ_UPDATE_CANONICAL_GOLDENS=1` after an intended change.
+/// Review the snapshot against the authored operations when templates change.
 #[test]
 fn embedded_registry_output_matches_golden() {
     let path = concat!(
@@ -155,9 +155,6 @@ fn embedded_registry_output_matches_golden() {
     let rendered = serde_json::to_string_pretty(&built_registry_snapshot())
         .unwrap_or_else(|error| panic!("serialize snapshot: {error}"))
         + "\n";
-    if std::env::var_os("FQ_UPDATE_CANONICAL_GOLDENS").is_some() {
-        std::fs::write(path, &rendered).unwrap_or_else(|error| panic!("write {path}: {error}"));
-    }
     let golden =
         std::fs::read_to_string(path).unwrap_or_else(|error| panic!("read {path}: {error}"));
     assert_eq!(

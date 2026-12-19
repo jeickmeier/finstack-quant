@@ -1,14 +1,9 @@
 //! Behavioral baselines for callable credit-risky pricing on the explicit
 //! rates-credit path.
 //!
-//! These pin the PV/OAS numbers produced by the two-factor rates-credit
-//! model for a callable bond and a callable term loan. They exist so the
-//! public `hazard_sigma` / `rate_credit_correlation` inputs, the shared
-//! resolver, and the deterministic seed remain wired consistently.
-//!
-//! The pinned regime is the one the engines used implicitly before the
-//! refactor — short-rate vol `0.01`, hazard vol `0.20`, no mean reversion,
-//! zero correlation — stated explicitly through `ModelConfig`.
+//! Independent reference prices use the stated rate and hazard volatilities,
+//! zero mean reversion and zero correlation unless specified. All Monte
+//! Carlo settings and risk bumps use the production defaults.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -18,7 +13,6 @@ use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, HazardCurve};
-use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::{CurveId, InstrumentId};
 use finstack_quant_valuations::instruments::fixed_income::bond::{Bond, CallPut, CallPutSchedule};
@@ -37,19 +31,16 @@ fn as_of() -> Date {
 }
 
 fn discount_curve() -> DiscountCurve {
-    DiscountCurve::builder("USD-OIS")
-        .base_date(as_of())
-        .knots([
-            (0.0, 1.0),
-            (1.0, (-0.04_f64).exp()),
-            (5.0, (-0.20_f64).exp()),
-            (10.0, (-0.40_f64).exp()),
-        ])
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .unwrap()
+    DiscountCurve::from_zero_rates(
+        "USD-OIS",
+        as_of(),
+        &[(1.0, 0.04), (5.0, 0.04), (10.0, 0.04)],
+        finstack_quant_core::math::Compounding::Continuous,
+        finstack_quant_core::dates::DayCount::Act365F,
+        finstack_quant_core::math::interp::InterpStyle::MonotoneConvex,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+    )
+    .unwrap()
 }
 
 fn hazard_curve() -> HazardCurve {
@@ -152,57 +143,47 @@ fn apply_baseline_regime(
 ) {
     overrides.model_config.hw1f_sigma = Some(BASELINE_RATE_VOL);
     overrides.model_config.hazard_sigma = Some(BASELINE_HAZARD_VOL);
-    // These tests pin routing and qualitative model behavior. A small,
-    // deterministic sample keeps the integration suite fast; production uses
-    // the full default budget unless callers override `mc_paths`.
-    overrides.model_config.mc_paths = Some(128);
 }
 
-/// PV of the callable credit-risky bond under the baseline regime.
-///
-/// # Why this moved from the pre-refactor number
-///
-/// The callable stochastic bond now uses the pathwise LSMC exercise engine.
-/// The pinned value uses the deterministic instrument-derived seed and the
-/// test-only 128-estimator budget set by [`apply_baseline_regime`].
-///
-/// Re-blessed for the exercise-candidate grid (W3.1): the call window is now
-/// exercisable at its ends, schedule dates and month-ends instead of every
-/// calendar day. The PV moved from 986_735.637_112_065 by -19.79 on 1MM face
-/// (-0.002 per 100), inside the 0.01-per-100 gate pinned by
-/// tests/instruments/bond/exercise_grid.rs.
-const BASELINE_BOND_PV: f64 = 986_715.843_219_591;
-/// Settlement-date tree value of the callable credit-risky term loan under
-/// the same regime after dirty-call settlement and survival-on-continuation
-/// rollback. Accrued coupons remain payable through adjusted payment dates,
-/// including calls between an unadjusted coupon end and its delayed
-/// settlement.
-///
-/// The instrument PV is anchored at `as_of` (like the bond and the
-/// revolver), so the test pins `PV = BASELINE × DF(as_of, settlement)` (updated
-/// after the Layer 4c `term_loan/pricing/tree_engine.rs` call/accrual fix).
-const BASELINE_LOAN_SETTLEMENT_PV: f64 = 9_862_214.877_482_756;
-/// OAS (bp) recovered by re-solving at the term loan's own model price.
-/// Non-zero only by the clean/dirty accrued conversion inside the solve.
-const BASELINE_LOAN_OAS_BP: f64 = -1.193_346_437_7;
+// Bond references come from an independent NumPy integration of the
+// daily joint state probabilities with continuous recovery and a population
+// quadratic exercise policy. USD tolerances for the stochastic regimes are
+// six paired standard errors rounded up, including one for training noise.
+// The deterministic reference uses the discounted coupons and recovery integral.
 
 #[test]
 fn callable_credit_bond_pv_baseline() {
-    use finstack_quant_valuations::instruments::Instrument;
+    use finstack_quant_valuations::pricer::ModelKey;
+    use finstack_quant_valuations::results::ValuationDetails;
 
     let mut bond = callable_credit_bond();
     apply_baseline_regime(&mut bond.instrument_pricing_overrides);
-
-    let pv = bond.value(&market(), as_of()).unwrap().amount();
-
-    assert!(
-        (pv - BASELINE_BOND_PV).abs() < 1e-6,
-        "callable credit-risky bond PV moved: actual={pv:.10}, \
-         baseline={BASELINE_BOND_PV:.10}. The rates-credit lattice or the \
-         bond routing changed — not just configuration wiring."
-    );
+    let result = finstack_quant_valuations::pricer::STANDARD
+        .pricers()
+        .price_with_metrics(
+            &bond,
+            ModelKey::RatesCredit,
+            &market(),
+            as_of(),
+            &[],
+            Default::default(),
+        )
+        .expect("callable credit valuation");
+    let Some(ValuationDetails::MonteCarlo(details)) = result.details else {
+        panic!("callable credit model must return sampling diagnostics");
+    };
+    assert_eq!(details.estimator_paths, 20_000);
+    let standard_error = details.standard_error.expect("sampling error");
+    assert!(standard_error.is_finite() && standard_error > 0.0);
+    assert_eq!(result.value.currency(), Currency::USD);
+    let pv = result.value.amount();
+    assert!((pv - 985_626.09).abs() < 2_893.0, "{pv}");
 }
 
+// Loan references use independent two-factor state prices from the Jan 3
+// settlement on 100 equal steps, with a Ho–Lee analytic rate shift, Newton-
+// fitted floored hazards, 40% continuous recovery and ACT/360 quarterly
+// payments. The PVs include settlement carry back to Jan 1.
 #[test]
 fn callable_credit_term_loan_pv_and_oas_baseline() {
     let loan = callable_credit_loan();
@@ -213,32 +194,30 @@ fn callable_credit_term_loan_pv_and_oas_baseline() {
         .price_callable(&loan, &market, as_of())
         .unwrap()
         .amount();
-    let df_settlement = market
-        .get_discount(loan.discount_curve_id.as_str())
-        .unwrap()
-        .df_between_dates(as_of(), loan.settlement_date(as_of()).unwrap())
-        .unwrap();
-    let expected = BASELINE_LOAN_SETTLEMENT_PV * df_settlement;
+    assert_eq!(
+        loan.settlement_date(as_of()).unwrap(),
+        date!(2025 - 01 - 03)
+    );
+    let expected = 9_860_053.533_008_205;
     assert!(
         (pv - expected).abs() < 1e-6,
         "callable credit-risky term-loan PV moved: actual={pv:.10}, \
          baseline={expected:.10}"
     );
-    assert!((pv - BASELINE_LOAN_SETTLEMENT_PV).abs() > 1_000.0);
-    let pv = pv / df_settlement;
 
-    // OAS re-solved at the instrument's own model price: the round trip must
-    // land on the same point it did before the refactor, which also pins that
-    // direct PV and the OAS objective share one calibrated tree.
-    let clean_px = 100.0 * pv / loan.notional_limit.amount();
-    let oas_bp = pricer
-        .calculate_oas(&loan, &market, as_of(), clean_px)
-        .unwrap();
-    assert!(
-        (oas_bp - BASELINE_LOAN_OAS_BP).abs() < 1e-6,
-        "callable credit-risky term-loan OAS moved: actual={oas_bp:.10}, \
-         baseline={BASELINE_LOAN_OAS_BP:.10}"
-    );
+    // Fixed settlement quote in percent of USD 10M face. OAS targets are solved
+    // independently by bisecting `loan_value(oas)` in `callable_credit_reference.py`
+    // (including accrued interest and effective-dated call schedule from 2027-01-01).
+    for (clean_px, expected_bp) in [
+        (98.622_148_774_827_56, -1.193_346_438_110_861_2),
+        (99.0, -14.821_080_152_525_92),
+        (98.5, 3.175_626_208_560_093),
+    ] {
+        let oas_bp = pricer
+            .calculate_oas(&loan, &market, as_of(), clean_px)
+            .unwrap();
+        assert!((oas_bp - expected_bp).abs() < 1e-6, "{clean_px}: {oas_bp}");
+    }
 }
 
 /// The joint rates-credit model reaches all four factor-volatility regimes by
@@ -255,7 +234,6 @@ fn all_four_regimes_are_selected_by_model_config_alone() {
         bond.instrument_pricing_overrides
             .model_config
             .rate_credit_correlation = rho;
-        bond.instrument_pricing_overrides.model_config.mc_paths = Some(128);
         bond.value(&market, as_of()).unwrap().amount()
     };
 
@@ -264,34 +242,24 @@ fn all_four_regimes_are_selected_by_model_config_alone() {
     let stochastic_credit = price_in(None, Some(0.02), None);
     let correlated = price_in(Some(0.01), Some(0.02), Some(-0.4));
 
-    for (label, pv) in [
-        ("zero/zero", deterministic),
-        ("nonzero/zero", stochastic_rates),
-        ("zero/nonzero", stochastic_credit),
-        ("nonzero/nonzero", correlated),
+    let independent = price_in(Some(0.01), Some(0.02), None);
+    for (label, pv, expected, tolerance) in [
+        (
+            "deterministic",
+            deterministic,
+            1_003_777.736_412_344_4,
+            1e-6,
+        ),
+        ("rates only", stochastic_rates, 995_473.47, 446.0),
+        ("credit only", stochastic_credit, 996_930.53, 614.0),
+        ("uncorrelated", independent, 990_458.25, 718.0),
+        ("correlated", correlated, 993_462.91, 588.0),
     ] {
         assert!(
-            pv.is_finite() && pv > 0.0,
-            "{label} regime must price: {pv}"
+            (pv - expected).abs() < tolerance,
+            "{label} regime priced at {pv}, expected {expected} ± {tolerance} USD"
         );
     }
-
-    // Each stochastic factor must actually bite — a regime that silently
-    // collapsed onto another would show up as an identical price.
-    assert!(
-        (stochastic_rates - deterministic).abs() > 1e-6,
-        "rate volatility must change the callable value: \
-         stochastic={stochastic_rates:.6}, deterministic={deterministic:.6}"
-    );
-    assert!(
-        (stochastic_credit - deterministic).abs() > 1e-6,
-        "hazard volatility must change the callable value: \
-         stochastic={stochastic_credit:.6}, deterministic={deterministic:.6}"
-    );
-    assert!(
-        (correlated - price_in(Some(0.01), Some(0.02), None)).abs() > 1e-9,
-        "correlation must change the correlated regime's value"
-    );
 }
 
 /// Hazard-model inputs on an instrument with no credit curve are rejected,
@@ -382,12 +350,59 @@ fn legacy_vol_channel_is_rejected_on_the_credit_path() {
     );
 }
 
-/// Every risk path reads the same resolved model inputs.
-///
-/// Rate vega in particular has to bump the volatility channel the instrument's
-/// routing actually consumes. A credit-risky callable reads `hw1f_sigma`, so a
-/// vega that bumped `implied_volatility` would report identically zero — a
-/// silently inert risk number rather than a visible failure.
+/// The default one-point bump at 1% would switch off an axis of the
+/// stochastic model. That request must fail explicitly.
+#[test]
+fn baseline_vega_rejects_a_change_of_stochastic_axes() {
+    use finstack_quant_valuations::instruments::Instrument;
+    use finstack_quant_valuations::metrics::MetricId;
+
+    let mut bond = callable_credit_bond();
+    apply_baseline_regime(&mut bond.instrument_pricing_overrides);
+    let error = bond
+        .price_with_metrics(
+            &market(),
+            as_of(),
+            &[MetricId::EmbeddedOptionVega],
+            Default::default(),
+        )
+        .expect_err("default down bump changes the stochastic axes");
+    assert!(error.to_string().contains("stochastic axes"), "{error}");
+}
+
+/// Independent integration gives USD 995,225.20 and 970,567.15 at 0.5%
+/// and 2.5%, with a straight value of 1,003,777.74 on both sides. Cash
+/// vega is per vol point. Bounds sum the component six-SE budgets.
+#[test]
+fn two_factor_vega_and_holder_option_value_match_reference_cash() {
+    use finstack_quant_valuations::instruments::Instrument;
+    use finstack_quant_valuations::metrics::MetricId;
+
+    let mut bond = callable_credit_bond();
+    let model = &mut bond.instrument_pricing_overrides.model_config;
+    model.hw1f_sigma = Some(0.015);
+    model.hazard_sigma = Some(0.02);
+    let result = bond
+        .price_with_metrics(
+            &market(),
+            as_of(),
+            &[MetricId::EmbeddedOptionVega, MetricId::EmbeddedOptionValue],
+            Default::default(),
+        )
+        .expect("joint risk request");
+    let vega = *result.measures.get("embedded_option_vega").expect("vega");
+    let option_value = *result
+        .measures
+        .get("embedded_option_value")
+        .expect("option value");
+    assert!((vega - (-12_329.02)).abs() < 1_487.0, "{vega}");
+    assert!(
+        (option_value - (-19_424.97)).abs() < 1_348.0,
+        "{option_value}"
+    );
+}
+
+/// Quote-space CS01 requires the calibrated hazard curve and its replay recipe.
 #[test]
 fn risk_metrics_share_the_resolved_model_inputs() {
     use finstack_quant_valuations::instruments::Instrument;
@@ -396,31 +411,15 @@ fn risk_metrics_share_the_resolved_model_inputs() {
     let market = replayable_market();
     let mut bond = callable_credit_bond();
     apply_baseline_regime(&mut bond.instrument_pricing_overrides);
-    // Keep both stochastic axes active on both sides of the bump.
-    bond.metric_pricing_overrides = bond.metric_pricing_overrides.with_vol_bump_decimal(0.005);
 
     let result = bond
         .price_with_metrics(
             &market,
             as_of(),
-            &[
-                MetricId::EmbeddedOptionVega,
-                MetricId::Cs01,
-                MetricId::EmbeddedOptionValue,
-            ],
+            &[MetricId::Cs01, MetricId::EmbeddedOptionValue],
             crate::instruments::test_support::credit::pricing_options(),
         )
         .expect("credit-risky callable must produce risk metrics");
-
-    let vega = *result
-        .measures
-        .get("embedded_option_vega")
-        .expect("vega measure");
-    assert!(
-        vega.is_finite() && vega.abs() > 1e-9,
-        "rate vega must be live on the rates-credit path — a zero here means \
-         the bump moved a channel the model no longer reads: {vega}"
-    );
 
     let cs01 = *result.measures.get("cs01").expect("cs01 measure");
     assert!(
@@ -452,10 +451,10 @@ fn removing_calls_recovers_the_straight_credit_risky_value() {
 
     let callable_pv = callable.value(&market, as_of()).unwrap().amount();
     let straight_pv = straight.value(&market, as_of()).unwrap().amount();
+    assert!((callable_pv - 985_626.09).abs() < 2_893.0, "{callable_pv}");
     assert!(
-        straight_pv >= callable_pv - 1e-9,
-        "the issuer's call cannot raise the holder's value: \
-         straight={straight_pv:.6}, callable={callable_pv:.6}"
+        (straight_pv - 1_003_777.74).abs() < 3_055.0,
+        "{straight_pv}"
     );
 }
 
@@ -483,10 +482,10 @@ fn callable_credit_term_loan_structural_baselines() {
         .price_callable(&frictional, &market, as_of())
         .unwrap()
         .amount();
+    assert!((base_pv - 9_860_053.533_008_205).abs() < 1e-6, "{base_pv}");
     assert!(
-        frictional_pv >= base_pv - 1e-9,
-        "call friction must not lower the lender's callable value: \
-         base={base_pv:.6}, frictional={frictional_pv:.6}"
+        (frictional_pv - 10_019_591.537_650_866).abs() < 1e-6,
+        "{frictional_pv}"
     );
 
     // Removing the call schedule recovers the straight credit-risky value,
@@ -498,9 +497,8 @@ fn callable_credit_term_loan_structural_baselines() {
         .unwrap()
         .amount();
     assert!(
-        straight_pv >= base_pv - 1e-9,
-        "straight credit-risky value must dominate the callable value: \
-         straight={straight_pv:.6}, callable={base_pv:.6}"
+        (straight_pv - 10_097_637.879_646).abs() < 1e-6,
+        "{straight_pv}"
     );
 
     // A higher hazard curve lowers PV.
@@ -521,7 +519,7 @@ fn callable_credit_term_loan_structural_baselines() {
         .unwrap()
         .amount();
     assert!(
-        stressed_pv < base_pv,
-        "higher hazard must lower PV: stressed={stressed_pv:.6}, base={base_pv:.6}"
+        (stressed_pv - 8_825_617.752_459_338).abs() < 1e-6,
+        "{stressed_pv}"
     );
 }

@@ -12,13 +12,12 @@ use finstack_quant_cashflows::{ScheduleBuildOpts, schedule_from_classified_flows
 use finstack_quant_core::cashflow::{CFKind, CashFlowAccrual, CashFlowParams};
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::math::stats::OnlineStats;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::{FxHashMap, Result};
 use finstack_quant_models::capture::{
     CapturedPath, PathRecorder, PricingEvent, path_request, publish,
 };
-use finstack_quant_models::monte_carlo::estimate::Estimate;
+use finstack_quant_models::monte_carlo::estimate::{Estimate, IndependentEstimatorAccumulator};
 use finstack_quant_models::monte_carlo::results::MoneyEstimate;
 use finstack_quant_valuations_core::results::RevolvingCreditValuationDetails;
 use std::collections::BTreeMap;
@@ -82,50 +81,25 @@ fn reconcile_expected_principal(
 /// Reduce legs in physical order. Only the first leg of the current pair
 /// must survive across visits, including across a batch boundary.
 struct PathEstimates {
-    antithetic: bool,
-    pending: Option<(f64, f64)>,
-    physical: usize,
-    pv: OnlineStats,
-    cost: OnlineStats,
+    pv: IndependentEstimatorAccumulator,
+    cost: IndependentEstimatorAccumulator,
 }
 
 impl PathEstimates {
     fn new(antithetic: bool) -> Self {
         Self {
-            antithetic,
-            pending: None,
-            physical: 0,
-            pv: OnlineStats::new(),
-            cost: OnlineStats::new(),
+            pv: IndependentEstimatorAccumulator::new(antithetic),
+            cost: IndependentEstimatorAccumulator::new(antithetic),
         }
     }
 
     fn update(&mut self, pv: f64, cost: f64) -> Result<()> {
-        self.physical += 1;
-        let (pv, cost) = if self.antithetic {
-            let Some((first_pv, first_cost)) = self.pending.take() else {
-                self.pending = Some((pv, cost));
-                return Ok(());
-            };
-            // Preserve independent_estimator_stats' exact rounding order.
-            (0.5 * first_pv + 0.5 * pv, 0.5 * first_cost + 0.5 * cost)
-        } else {
-            (pv, cost)
-        };
-        self.pv.update(pv)?;
-        self.cost.update(cost)
+        self.pv.observe(pv)?;
+        self.cost.observe(cost)
     }
 
     fn finish(self) -> Result<(Estimate, Estimate)> {
-        if self.pending.is_some() {
-            return Err(finstack_quant_core::Error::Validation(
-                "Monte Carlo statistics require complete antithetic pairs".into(),
-            ));
-        }
-        Ok((
-            Estimate::from_stats(&self.pv)?.with_num_simulated_paths(self.physical),
-            Estimate::from_stats(&self.cost)?.with_num_simulated_paths(self.physical),
-        ))
+        Ok((self.pv.finish_estimate()?, self.cost.finish_estimate()?))
     }
 }
 
@@ -571,6 +545,7 @@ impl RevolvingCreditPricer {
         // Preserve the original estimator reduction, including adjacent
         // antithetic pair means, irrespective of diagnostic selection.
         let mut stats = PathEstimates::new(run.antithetic);
+        let mut next_id = 0_usize;
         Self::visit_monte_carlo_paths(
             facility,
             market,
@@ -582,7 +557,8 @@ impl RevolvingCreditPricer {
                 Ok((pv, cost, schedule))
             },
             |(pv, cost, schedule), selected, sink| {
-                let id = stats.physical;
+                let id = next_id;
+                next_id += 1;
                 stats.update(pv.amount(), cost.amount())?;
                 if let Some(sink) = sink.filter(|s| s.includes(id)) {
                     let captured = selected.map_or_else(|| CapturedPath::new(id), |state| *state);

@@ -1,24 +1,12 @@
 //! Discount margin calculator tests.
 
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::BusinessDayConvention;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::{Error, InputError};
 use finstack_quant_valuations_core::pricer::PricingError;
 use finstack_quant_valuations_fixed_income::bond::Bond;
-use finstack_quant_valuations_fixed_income::bond::CashflowSpec;
 use finstack_quant_valuations_fixed_income::bond::DiscountMarginCalculator;
 
-/// Quote-date DM round-trips assume zero accrual. Clear T+1 settlement and
-/// holiday rolls so `as_of` is an unadjusted coupon date.
-fn prepare_dm_roundtrip_frn(mut bond: Bond) -> Bond {
-    bond.settlement_convention = None;
-    if let CashflowSpec::Floating(spec) = &mut bond.cashflow_spec {
-        spec.schedule.business_day_convention = BusinessDayConvention::Unadjusted;
-        spec.schedule.calendar_id = "weekends_only".into();
-    }
-    bond
-}
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext, MetricId};
 use std::sync::Arc;
@@ -186,78 +174,61 @@ fn test_dm_solver_convergence_across_spread_regimes() {
         .expect("insert market curve");
 
     // Base FRNs for different maturities.
-    let frn_ig = prepare_dm_roundtrip_frn(
-        Bond::floating(
-            finstack_quant_valuations_fixed_income::bond::FloatingBondParams {
-                id: "DM-CONV-IG".into(),
-                notional,
-                forward_curve_id: "USD-SOFR-3M".into(),
-                spread_bp: 150.into(),
-                issue_date: as_of,
-                maturity: maturity_ig,
-                frequency: Tenor::quarterly(),
-                quote_compounding: finstack_quant_core::math::Compounding::QUARTERLY,
-                day_count: DayCount::Act360,
-                discount_curve_id: "USD-OIS".into(),
-            },
-        )
-        .unwrap(),
-    );
-    let frn_hy = prepare_dm_roundtrip_frn(
-        Bond::floating(
-            finstack_quant_valuations_fixed_income::bond::FloatingBondParams {
-                id: "DM-CONV-HY".into(),
-                notional,
-                forward_curve_id: "USD-SOFR-3M".into(),
-                spread_bp: 300.into(),
-                issue_date: as_of,
-                maturity: maturity_hy,
-                frequency: Tenor::quarterly(),
-                quote_compounding: finstack_quant_core::math::Compounding::QUARTERLY,
-                day_count: DayCount::Act360,
-                discount_curve_id: "USD-OIS".into(),
-            },
-        )
-        .unwrap(),
-    );
-    let frn_distressed = prepare_dm_roundtrip_frn(
-        Bond::floating(
-            finstack_quant_valuations_fixed_income::bond::FloatingBondParams {
-                id: "DM-CONV-DIST".into(),
-                notional,
-                forward_curve_id: "USD-SOFR-3M".into(),
-                spread_bp: 500.into(),
-                issue_date: as_of,
-                maturity: maturity_distressed,
-                frequency: Tenor::quarterly(),
-                quote_compounding: finstack_quant_core::math::Compounding::QUARTERLY,
-                day_count: DayCount::Act360,
-                discount_curve_id: "USD-OIS".into(),
-            },
-        )
-        .unwrap(),
-    );
+    let frn_ig = Bond::floating(
+        finstack_quant_valuations_fixed_income::bond::FloatingBondParams {
+            id: "DM-CONV-IG".into(),
+            notional,
+            forward_curve_id: "USD-SOFR-3M".into(),
+            spread_bp: 150.into(),
+            issue_date: as_of,
+            maturity: maturity_ig,
+            frequency: Tenor::quarterly(),
+            quote_compounding: finstack_quant_core::math::Compounding::QUARTERLY,
+            day_count: DayCount::Act360,
+            discount_curve_id: "USD-OIS".into(),
+        },
+    )
+    .unwrap();
+    let frn_hy = Bond::floating(
+        finstack_quant_valuations_fixed_income::bond::FloatingBondParams {
+            id: "DM-CONV-HY".into(),
+            notional,
+            forward_curve_id: "USD-SOFR-3M".into(),
+            spread_bp: 300.into(),
+            issue_date: as_of,
+            maturity: maturity_hy,
+            frequency: Tenor::quarterly(),
+            quote_compounding: finstack_quant_core::math::Compounding::QUARTERLY,
+            day_count: DayCount::Act360,
+            discount_curve_id: "USD-OIS".into(),
+        },
+    )
+    .unwrap();
+    let frn_distressed = Bond::floating(
+        finstack_quant_valuations_fixed_income::bond::FloatingBondParams {
+            id: "DM-CONV-DIST".into(),
+            notional,
+            forward_curve_id: "USD-SOFR-3M".into(),
+            spread_bp: 500.into(),
+            issue_date: as_of,
+            maturity: maturity_distressed,
+            frequency: Tenor::quarterly(),
+            quote_compounding: finstack_quant_core::math::Compounding::QUARTERLY,
+            day_count: DayCount::Act360,
+            discount_curve_id: "USD-OIS".into(),
+        },
+    )
+    .unwrap();
 
-    // (target DM, bond) pairs covering IG, HY, and distressed regimes.
-    let scenarios: Vec<(f64, Bond)> = vec![
-        (0.01, frn_ig),         // 100 bp IG
-        (0.07, frn_hy),         // 700 bp HY
-        (0.20, frn_distressed), // 2000 bp distressed
-    ];
-
-    for (target_dm, base_bond) in scenarios {
-        // Price the FRN at the target DM to obtain a dirty price in currency.
-        let dirty_target =
-            finstack_quant_valuations_fixed_income::bond::pricing::quote_conversions::price_from_dm(
-                &base_bond, &market, as_of, target_dm,
-            )
-            .expect("pricing with target DM should succeed");
-
-        // Convert to a clean price quote (% of par) assuming valuation on a
-        // coupon date (zero accrual).
-        let clean_px = dirty_target / notional.amount() * 100.0;
-
-        let mut bond = base_bond.clone();
+    // Offline QuantLib 1.43 calendar worksheet. Project quarterly ACT/360
+    // SOFR (3% Dec 30 fixing, then 3% continuous) plus margin and discount
+    // each adjusted payment from Jan 2 at the quarterly USD-OIS zero + DM.
+    // Independent clean points and dirty USD include one day of accrual.
+    for (mut bond, clean_px, dirty_target, target_dm) in [
+        (frn_ig, 98.79856507593718, 988_110.6507593718, 0.01),
+        (frn_hy, 79.767958729802, 797_846.2539646866, 0.07),
+        (frn_distressed, 38.74869181117223, 387_709.1403339445, 0.20),
+    ] {
         bond.instrument_pricing_overrides =
             InstrumentPricingOverrides::default().with_quoted_clean_price_pct(clean_px);
 
@@ -283,25 +254,23 @@ fn test_dm_solver_convergence_across_spread_regimes() {
             dm
         );
 
-        // Re-price using the solved DM and verify price residual is tiny.
+        // Independently test the price direction in USD.
         let dirty_repriced =
             finstack_quant_valuations_fixed_income::bond::pricing::quote_conversions::price_from_dm(
-                &bond, &market, as_of, dm,
+                &bond, &market, as_of, target_dm,
             )
-            .expect("repricing with solved DM should succeed");
-        let price_error = (dirty_repriced - dirty_target).abs() / notional.amount();
+            .expect("pricing with contractual DM should succeed");
+        let price_error = (dirty_repriced - dirty_target).abs();
 
         assert!(
             price_error < 1e-6,
-            "Price residual should be < 1e-6 * notional, got {}",
+            "Price residual should be < USD 1e-6, got {}",
             price_error
         );
     }
 }
 
-/// Build a flat, self-consistent FRN market: the discount curve and the
-/// projection curve both sit at `rate` (quarterly compounding, Act/360), so the
-/// solved curve DM of an FRN priced at par must equal its quoted margin.
+/// Three percent quarterly discounting and a 3% continuous projection curve on ACT/360.
 fn flat_frn_market(
     as_of: finstack_quant_core::dates::Date,
     rate: f64,
@@ -310,18 +279,16 @@ fn flat_frn_market(
     use finstack_quant_core::market_data::context::MarketContext;
     use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
     use finstack_quant_core::math::interp::InterpStyle;
-    // DF(t) = (1 + rate/4)^(-4t) on the Act/360 axis. With log-linear
-    // interpolation two knots reproduce the exponential exactly, so the
-    // periodically-compounded zero rate at m=4 equals `rate` at every t.
-    let df_10y = (1.0 + rate / 4.0_f64).powf(-40.0);
-    let disc = DiscountCurve::builder("USD-OIS")
-        .base_date(as_of)
-        .day_count(DayCount::Act360)
-        .interp(InterpStyle::LogLinear)
-        .knots([(0.0, 1.0), (10.0, df_10y)])
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .expect("flat discount curve should build");
+    let disc = DiscountCurve::from_zero_rates(
+        "USD-OIS",
+        as_of,
+        &[(10.0, rate)],
+        finstack_quant_core::math::Compounding::QUARTERLY,
+        DayCount::Act360,
+        InterpStyle::LogLinear,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+    )
+    .expect("flat discount curve should build");
     let fwd = ForwardCurve::flat("USD-SOFR-3M", date!(2024 - 12 - 28), rate, DayCount::Act360)
         .expect("flat forward curve should build");
     MarketContext::new()
@@ -375,16 +342,16 @@ fn solve_dm_at_clean_price(
     result.measures["discount_margin"]
 }
 
-/// Pinned external value (Fabozzi / Bloomberg YAS convention): an FRN quoted
-/// at par on a flat curve, with the discount curve equal to the projection
-/// curve, must solve to a DM equal to its quoted margin — not zero and not
-/// its negative. Small residual tolerance covers day-count/period-compounding
-/// effects (Act/360 quarterly periods vs the m=4 zero-rate shift).
+/// A par quote is close to the contractual margin. Quarterly discounting
+/// and continuous forward projection leave a small basis difference.
 #[test]
 fn test_dm_at_par_equals_quoted_margin_on_flat_consistent_curve() {
     let as_of = date!(2025 - 01 - 01);
     let quoted_margin = 0.01; // 100 bp
     let dm = solve_dm_at_clean_price(as_of, 100, 100.0);
+    // Offline quarterly ACT/360 IRR less the 3% discount rate. The
+    // projection basis, holiday shifts and T+1 accrual make par approximate.
+    assert!((dm - 0.009937674715890826).abs() < 1e-9);
     assert!(
         (dm - quoted_margin).abs() < 2e-4,
         "FRN at par on a flat consistent curve must have DM ~= quoted margin \
@@ -400,6 +367,7 @@ fn test_dm_sign_convention_below_and_above_par() {
     let quoted_margin = 0.01; // 100 bp
 
     let dm_discount = solve_dm_at_clean_price(as_of, 100, 98.0);
+    assert!((dm_discount - 0.02034772097017859).abs() < 1e-9);
     assert!(
         dm_discount > quoted_margin,
         "FRN quoted below par must carry DM strictly above its quoted margin \
@@ -407,6 +375,7 @@ fn test_dm_sign_convention_below_and_above_par() {
     );
 
     let dm_premium = solve_dm_at_clean_price(as_of, 100, 102.0);
+    assert!((dm_premium + 0.00023576925899801426).abs() < 1e-9);
     assert!(
         dm_premium < quoted_margin,
         "FRN quoted above par must carry DM strictly below its quoted margin \
@@ -421,19 +390,8 @@ fn test_dm_sign_convention_below_and_above_par() {
     );
 }
 
-// NOTE: The old test "test_dm_requires_accrued_when_clean_price_present" was removed
-// because DM now computes accrued internally via QuoteDateContext per the fix plan.
-// DM no longer requires Accrued to be pre-populated in the metric context.
-// The test was also using a fixed-rate bond which is not valid for DM anyway.
-
-/// Issue B regression (integration): the DM solver's pricing-failure residual must
-/// never change sign across `dm = 0`. This end-to-end test confirms that a solved DM
-/// is still meaningful after the fix — the convergence test properties are validated
-/// in the unit test `dm_failure_residual_must_not_change_sign_across_zero` inside
-/// `dm.rs`.
-///
-/// This test verifies the happy path still works after the fix: a valid FRN with a
-/// healthy market converges to the correct DM and the solved DM round-trips.
+/// A three-year quote gives the same 150 bp discount margin as the
+/// independent settlement-date ACT/360 cashflow benchmark.
 #[test]
 fn test_dm_monotone_residual_does_not_break_valid_solve() {
     use finstack_quant_core::dates::{DayCount, Tenor};
@@ -444,23 +402,21 @@ fn test_dm_monotone_residual_does_not_break_valid_solve() {
     let as_of = date!(2025 - 01 - 01);
     let notional = Money::new(1_000_000.0, Currency::USD).expect("valid money fixture");
 
-    let bond = prepare_dm_roundtrip_frn(
-        Bond::floating(
-            finstack_quant_valuations_fixed_income::bond::FloatingBondParams {
-                id: "DM-MONOTONE-HAPPY-PATH".into(),
-                notional,
-                forward_curve_id: "USD-SOFR-3M".into(),
-                spread_bp: 150.into(),
-                issue_date: as_of,
-                maturity: date!(2028 - 01 - 01),
-                frequency: Tenor::quarterly(),
-                quote_compounding: finstack_quant_core::math::Compounding::QUARTERLY,
-                day_count: DayCount::Act360,
-                discount_curve_id: "USD-OIS".into(),
-            },
-        )
-        .expect("bond should build"),
-    );
+    let bond = Bond::floating(
+        finstack_quant_valuations_fixed_income::bond::FloatingBondParams {
+            id: "DM-MONOTONE-HAPPY-PATH".into(),
+            notional,
+            forward_curve_id: "USD-SOFR-3M".into(),
+            spread_bp: 150.into(),
+            issue_date: as_of,
+            maturity: date!(2028 - 01 - 01),
+            frequency: Tenor::quarterly(),
+            quote_compounding: finstack_quant_core::math::Compounding::QUARTERLY,
+            day_count: DayCount::Act360,
+            discount_curve_id: "USD-OIS".into(),
+        },
+    )
+    .expect("bond should build");
 
     let disc = DiscountCurve::builder("USD-OIS")
         .base_date(as_of)
@@ -479,15 +435,10 @@ fn test_dm_monotone_residual_does_not_break_valid_solve() {
         .insert(fwd)
         .expect("insert market curve");
 
-    // Set a clean price close to par so the DM is small and easy to solve.
-    let target_dm = 0.015_f64; // 150 bp
-    let dirty =
-        finstack_quant_valuations_fixed_income::bond::pricing::quote_conversions::price_from_dm(
-            &bond, &market, as_of, target_dm,
-        )
-        .expect("price_from_dm with target DM should succeed");
-    let clean_px = dirty / notional.amount() * 100.0;
-
+    // Same independent projection and T+1 settlement as the spread-regime
+    // cases, with the two-point log-linear OIS factor of 0.85 at year 5.
+    let target_dm = 0.015;
+    let clean_px = 99.44759336379924;
     let mut priced_bond = bond;
     priced_bond.instrument_pricing_overrides =
         InstrumentPricingOverrides::default().with_quoted_clean_price_pct(clean_px);
@@ -504,7 +455,7 @@ fn test_dm_monotone_residual_does_not_break_valid_solve() {
     let dm = result.measures["discount_margin"];
     assert!(
         (dm - target_dm).abs() < 1e-6,
-        "DM should round-trip after monotone-residual fix: target={target_dm}, got={dm}"
+        "Discount margin mismatch: target={target_dm}, got={dm}"
     );
 }
 
@@ -547,31 +498,7 @@ fn test_dm_amortizing_frn_is_supported() {
     bond.instrument_pricing_overrides =
         InstrumentPricingOverrides::default().with_quoted_clean_price_pct(99.0);
 
-    // Flat, self-consistent market: discount curve == projection curve.
-    let rate = 0.03;
-    let df_10y = (1.0 + rate / 4.0_f64).powf(-40.0);
-    let disc = finstack_quant_core::market_data::term_structures::DiscountCurve::builder("USD-OIS")
-        .base_date(as_of)
-        .day_count(finstack_quant_core::dates::DayCount::Act360)
-        .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
-        .knots([(0.0, 1.0), (10.0, df_10y)])
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .expect("discount curve should build");
-    let fwd = finstack_quant_core::market_data::term_structures::ForwardCurve::flat(
-        "USD-SOFR-3M",
-        date!(2024 - 12 - 28),
-        rate,
-        finstack_quant_core::dates::DayCount::Act360,
-    )
-    .expect("forward curve should build");
-    let market = finstack_quant_core::market_data::context::MarketContext::new()
-        .insert_series(super::sofr_3m_fixing(date!(2024 - 12 - 30), rate))
-        .insert(disc)
-        .expect("insert market curve")
-        .insert(fwd)
-        .expect("insert market curve");
-
+    let market = flat_frn_market(as_of, 0.03);
     let result = bond
         .price_with_metrics(
             &market,
@@ -582,7 +509,8 @@ fn test_dm_amortizing_frn_is_supported() {
         .expect("DM metric must solve for an amortizing FRN");
     let dm = result.measures["discount_margin"];
     assert!(
-        dm.is_finite() && dm.abs() < 0.05,
+        // Offline quarterly IRR using eight USD 62,500 instalments and USD 500,000 final principal.
+        (dm - 0.016590307229377627).abs() < 1e-9,
         "amortizing-FRN DM should be a finite, realistic spread, got {dm}"
     );
 }

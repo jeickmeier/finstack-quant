@@ -88,7 +88,7 @@ def test_typed_composite_prices_and_decomposes() -> None:
     exposure = json.loads(resolved.primitive_exposures(market, dt.date(2025, 1, 2)).to_json())
     assert [item["instrument_id"] for item in exposure["aggregates"]] == ["A", "B"]
     assert [item["net_quantity"] for item in exposure["aggregates"]] == [1.0, -1.0]
-    assert sum(float(item["gross_value"]["amount"]) for item in exposure["aggregates"]) == pytest.approx(190.0)
+    assert [float(item["gross_value"]["amount"]) for item in exposure["aggregates"]] == [100.0, 90.0]
 
 
 def test_composite_retains_signed_share_deltas_and_their_bases() -> None:
@@ -294,19 +294,29 @@ def test_composite_entry_points_price_cs01_like_price_instrument() -> None:
         "COMP", usd, Money(1e6, usd), legs(), WeightingMethod.fixed_quantity(), RebalanceRule.manual()
     )
     composite = fixed.initialize(market, base).instrument
-    expected = price_instrument(composite, market, base, metrics=["cs01"]).metrics["cs01"]
-    assert expected != 0.0
+    # Independent USD/bp worksheet on the USD-OIS input curve. Bootstrap
+    # 80/110/130 bp quotes at +/-1 bp and integrate daily ACT/360 default
+    # accrual with four-point Gauss-Legendre and the US Fed calendar.
+    priced = price_instrument(composite, market, base, metrics=["cs01"])
+    assert priced.metrics["cs01"] == pytest.approx(2_035.311799079773, rel=1e-12)
 
-    report = json.loads(composite.primitive_exposures(market, base, metrics=["cs01"]).to_json())
-    net = {row["instrument_id"]: row["net_measures"]["cs01"] for row in report["aggregates"]}
-    assert sum(net.values()) == pytest.approx(expected, rel=1e-12)
+    def check_exposures(report: dict) -> None:
+        rows = report["aggregates"]
+        assert [row["instrument_id"] for row in rows] == ["CDS-CORP-5Y", "CDS-CORP-5Y-B"]
+        assert [row["net_measures"]["cs01"] for row in rows] == pytest.approx(
+            [4_070.623598159546, -2_035.311799079773], rel=1e-12
+        )
+
+    check_exposures(json.loads(composite.primitive_exposures(market, base, metrics=["cs01"]).to_json()))
 
     observations = [{"date": base.isoformat(), "state": json.loads(market.to_json())}]
     for result in (
         history(composite, observations, metrics=["cs01"]),
         history_from_spec(fixed, observations, metrics=["cs01"]),
     ):
-        assert len(json.loads(result.to_json())) == 1
+        rows = json.loads(result.to_json())
+        assert len(rows) == 1
+        check_exposures(rows[0]["exposures"])
 
     weighted = CompositeSpec(
         "COMP",

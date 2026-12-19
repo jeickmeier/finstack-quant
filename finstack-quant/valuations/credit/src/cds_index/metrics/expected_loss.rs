@@ -70,28 +70,36 @@ mod tests {
     use super::*;
     use crate::CreditParams;
     use crate::cds_index::CdsIndexConstituent;
-    use finstack_quant_core::currency::Currency;
-    use finstack_quant_core::dates::Date;
-    use finstack_quant_core::market_data::{context::MarketContext, term_structures::HazardCurve};
-    use finstack_quant_core::money::Money;
-    use std::sync::Arc;
+    use finstack_quant_core::dates::{Date, DayCount};
+    use finstack_quant_core::market_data::{
+        context::MarketContext,
+        term_structures::{DiscountCurve, HazardCurve},
+    };
+    use finstack_quant_valuations_core::instruments::Instrument;
+    use finstack_quant_valuations_core::metrics::MetricId;
     use time::macros::date;
 
-    fn context(index: CdsIndex, market: MarketContext, as_of: Date) -> MetricContext {
-        MetricContext::new(
-            Arc::new(index),
-            Arc::new(market),
-            as_of,
-            Money::new(0.0, Currency::USD).expect("mark"),
-            MetricContext::default_config(),
-        )
+    fn expected_loss(index: &CdsIndex, market: &MarketContext, as_of: Date) -> Result<f64> {
+        Ok(index
+            .price_with_metrics(market, as_of, &[MetricId::ExpectedLoss], Default::default())?
+            .metric(MetricId::ExpectedLoss)
+            .expect("expected loss metric"))
     }
 
-    fn hazard(id: &str, rate: f64) -> HazardCurve {
+    fn market() -> MarketContext {
+        MarketContext::new()
+            .insert(
+                DiscountCurve::flat("USD-OIS", date!(2025 - 01 - 01), 0.03, DayCount::Act365F)
+                    .expect("discount curve"),
+            )
+            .expect("insert discount")
+    }
+
+    fn hazard(id: &str, rate: f64, recovery: f64) -> HazardCurve {
         HazardCurve::builder(id)
             .base_date(date!(1900 - 01 - 01))
             .knots([(100.0, 7.0), (101.0, rate)])
-            .recovery_rate(0.4)
+            .recovery_rate(recovery)
             .day_count(finstack_quant_core::dates::DayCount::Act365F)
             .build()
             .expect("hazard")
@@ -99,24 +107,29 @@ mod tests {
 
     #[test]
     fn expected_loss_single_curve_uses_conditional_pd_and_index_factor() {
-        for rate in [0.0, 0.02, 10.0] {
-            for factor in [0.0, 0.75] {
+        // USD 10m index at 40% recovery. One ACT/365F year of exponential
+        // default intensity on the 75% remaining face, or zero after exhaustion.
+        for (rate, live) in [
+            (0.0, 0.0),
+            (0.02, 89_105.970_119_601_14),
+            (10.0, 4_499_795.700_316_069),
+        ] {
+            for (factor, expected) in [(0.0, 0.0), (0.75, live)] {
                 let mut index = CdsIndex::example().expect("index");
                 index.premium_leg.end = date!(2026 - 01 - 01);
                 index.index_factor = factor;
                 index.protection_leg.recovery_rate = 0.4;
-                let market = MarketContext::new()
-                    .insert(hazard(index.protection_leg.credit_curve_id.as_str(), rate))
+                let market = market()
+                    .insert(hazard(
+                        index.protection_leg.credit_curve_id.as_str(),
+                        rate,
+                        0.4,
+                    ))
                     .expect("insert market curve");
-                let expected = index.notional.amount() * factor * 0.6 * -(-rate).exp_m1();
-                let mut ctx = context(index.clone(), market.clone(), date!(2025 - 01 - 01));
-                let actual = ExpectedLossCalculator.calculate(&mut ctx).expect("EL");
+                let actual = expected_loss(&index, &market, date!(2025 - 01 - 01)).expect("EL");
                 assert!((actual - expected).abs() < 1e-8);
-                let mut matured = context(index, market, date!(2026 - 01 - 01));
                 assert_eq!(
-                    ExpectedLossCalculator
-                        .calculate(&mut matured)
-                        .expect("matured"),
+                    expected_loss(&index, &market, date!(2026 - 01 - 01)).expect("matured"),
                     0.0
                 );
             }
@@ -127,38 +140,48 @@ mod tests {
     fn expected_loss_constituents_preserve_explicit_defaults_and_active_weights() {
         let mut index = CdsIndex::example().expect("index");
         index.premium_leg.end = date!(2026 - 01 - 01);
-        index.index_factor = 0.75;
-        index.pricing = IndexPricing::Constituents;
-        let mut first = CreditParams::new("FIRST", 0.40, "FIRST-HZ");
-        first.recovery_rate = 0.2;
-        let mut second = CreditParams::new("SECOND", 0.40, "SECOND-HZ");
-        second.recovery_rate = 0.5;
-        index.constituents = vec![
-            CdsIndexConstituent::active(first, 0.2),
-            CdsIndexConstituent::active(second, 0.6),
+        index.index_factor = 0.80;
+        let mut index = index.with_constituents(vec![
+            CdsIndexConstituent::active(CreditParams::new("FIRST", 0.20, "FIRST-HZ"), 0.2),
+            CdsIndexConstituent::active(CreditParams::new("SECOND", 0.50, "SECOND-HZ"), 0.6),
             CdsIndexConstituent {
                 credit: CreditParams::new("DEFAULTED", 0.40, "MISSING-HZ"),
                 weight: 0.2,
                 defaulted: true,
             },
-        ];
-        let market = MarketContext::new()
-            .insert(hazard("FIRST-HZ", 0.02))
+        ]);
+        let market = market()
+            .insert(hazard("FIRST-HZ", 0.02, 0.20))
             .expect("insert market curve")
-            .insert(hazard("SECOND-HZ", 0.04))
+            .insert(hazard("SECOND-HZ", 0.04, 0.50))
             .expect("insert market curve");
-        let expected = index.notional.amount()
-            * 0.75
-            * (0.25 * 0.8 * -(-0.02_f64).exp_m1() + 0.75 * 0.5 * -(-0.04_f64).exp_m1());
-        let mut ctx = context(index.clone(), market, date!(2025 - 01 - 01));
-        assert!((ExpectedLossCalculator.calculate(&mut ctx).expect("EL") - expected).abs() < 1e-8);
+        // Offline ACT/365F one-year exponential losses for USD 2m and USD 6m
+        // at 80% and 50% LGD. The remaining USD 2m was already settled.
+        let as_of = date!(2025 - 01 - 01);
+        let live = expected_loss(&index, &market, as_of).expect("live names");
+        assert!((live - 149_313.805_252_222_08).abs() < 1e-8);
+
+        index.index_factor = 0.75;
+        let error =
+            expected_loss(&index, &market, as_of).expect_err("factor below surviving weights");
+        assert!(
+            error
+                .to_string()
+                .contains("is below 1 - sum_defaulted_weights"),
+            "{error}"
+        );
         for constituent in &mut index.constituents {
             constituent.defaulted = true;
         }
-        let mut ctx = context(index, MarketContext::new(), date!(2025 - 01 - 01));
-        assert_eq!(
-            ExpectedLossCalculator.calculate(&mut ctx).expect("settled"),
-            0.0
+        let error =
+            expected_loss(&index, &market, as_of).expect_err("factor above surviving weights");
+        assert!(
+            error
+                .to_string()
+                .contains("exceeds 1 - sum_defaulted_weights"),
+            "{error}"
         );
+        index.index_factor = 0.0;
+        assert_eq!(expected_loss(&index, &market, as_of).expect("settled"), 0.0);
     }
 }

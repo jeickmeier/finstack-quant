@@ -46,14 +46,14 @@ def test_credit_assessment_text_uses_the_same_point_and_omits_incomplete_ratios(
     results = _results()
     assessment = credit_assessment(results, "2025Q4")
     assert assessment.period == "2025Q4"
-    assert assessment.leverage_ratio == 300.0 / 100.0  # debt / TTM EBITDA(=100)
-    assert assessment.interest_coverage == 100.0 / 10.0  # TTM EBITDA / TTM interest(=10)
+    assert assessment.leverage_ratio == 3.0  # debt / TTM EBITDA(=100)
+    assert assessment.interest_coverage == 10.0  # TTM EBITDA / TTM interest(=10)
     assert assessment.free_cash_flow is None  # node absent
 
     report = assessment.to_text()
 
-    assert f"Total Debt / TTM EBITDA:    {assessment.leverage_ratio:.2f}x" in report
-    assert f"TTM EBITDA / TTM Interest:  {assessment.interest_coverage:.2f}x" in report
+    assert "Total Debt / TTM EBITDA:    3.00x" in report
+    assert "TTM EBITDA / TTM Interest:  10.00x" in report
     assert credit_assessment(results, "2025Q1").to_text() == "Credit Assessment as of 2025Q1\n\n"
 
 

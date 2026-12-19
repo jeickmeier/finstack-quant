@@ -9,7 +9,6 @@ use finstack_quant_econ::{
     nowcast, predict_ardl, simulate_ardl,
 };
 use serde::Deserialize;
-use std::collections::BTreeMap;
 
 #[derive(Deserialize)]
 struct BridgeFixture {
@@ -52,70 +51,51 @@ fn close(actual: f64, expected: f64) {
     );
 }
 
-fn visible_macro_rows(releases: &[Release], max_period: i32, cutoff: i32) -> Vec<(i32, Vec<f64>)> {
-    let names = ["output", "cost", "rate"];
-    let mut latest: BTreeMap<(i32, usize), (i32, &str, f64)> = BTreeMap::new();
-    for r in releases {
-        if r.entity == "macro"
-            && r.period <= max_period
-            && r.available <= cutoff
-            && let Some(col) = names.iter().position(|n| *n == r.name)
-        {
-            latest
-                .entry((r.period, col))
-                .and_modify(|cur| {
-                    if (r.available, r.id.as_str()) > (cur.0, cur.1) {
-                        *cur = (r.available, r.id.as_str(), r.value);
-                    }
-                })
-                .or_insert((r.available, r.id.as_str(), r.value));
-        }
-    }
-    let mut by_period: BTreeMap<i32, [Option<f64>; 3]> = BTreeMap::new();
-    for ((period, col), (_, _, value)) in latest {
-        by_period.entry(period).or_default()[col] = Some(value);
-    }
-    by_period
-        .into_iter()
-        .filter_map(|(period, row)| Some((period, vec![row[0]?, row[1]?, row[2]?])))
-        .collect()
+// Dated Juniper panels at the September and December closes. References
+// use independent NumPy SVD regressions, block Gaussian conditioning and
+// a seasonal ARDL. Monetary comparisons use the QR-vs-SVD budget above.
+type Drivers = Vec<(i32, Vec<f64>)>;
+#[derive(Deserialize)]
+struct September {
+    history: Drivers,
+    fcf: Vec<(i32, f64)>,
+    innovations: Drivers,
+    base: Drivers,
+}
+#[derive(Deserialize)]
+struct Scenarios {
+    base: Vec<f64>,
+    down: Vec<f64>,
+    base_cov: Vec<f64>,
+    down_cov: Vec<f64>,
+    sep_base: Drivers,
+    sep_down: Drivers,
+    dec_hist: Drivers,
+    dec_fcf: Vec<(i32, f64)>,
+    dec_base: Drivers,
+    news: Vec<Vec<f64>>,
+    realized: Vec<Vec<f64>>,
+}
+fn september() -> September {
+    serde_json::from_str(include_str!("../data/quarterly_borrower_inputs.json")).unwrap()
+}
+fn scenarios() -> Scenarios {
+    serde_json::from_str(include_str!("../data/quarterly_forecasts.json")).unwrap()
 }
 
-fn visible_entity_series(
-    releases: &[Release],
-    entity: &str,
-    name: &str,
-    max_period: i32,
-    cutoff: i32,
-) -> BTreeMap<i32, f64> {
-    let mut latest: BTreeMap<i32, (i32, &str, f64)> = BTreeMap::new();
-    for r in releases {
-        if r.entity == entity && r.name == name && r.period <= max_period && r.available <= cutoff {
-            latest
-                .entry(r.period)
-                .and_modify(|cur| {
-                    if (r.available, r.id.as_str()) > (cur.0, cur.1) {
-                        *cur = (r.available, r.id.as_str(), r.value);
-                    }
-                })
-                .or_insert((r.available, r.id.as_str(), r.value));
-        }
+fn compare(values: &[f64], expected: &[f64], budget: f64) {
+    assert_eq!(values.len(), expected.len());
+    for (value, target) in values.iter().zip(expected) {
+        assert!((value - target).abs() <= budget, "{value} vs {target}");
     }
-    latest
-        .into_iter()
-        .map(|(period, (_, _, value))| (period, value))
-        .collect()
 }
 
 fn macro_fit_through(
     fx: &BorrowerFixture,
     decision: &DecisionFixture,
+    history: &Drivers,
     end: i32,
-) -> (
-    finstack_quant_econ::NowcastFit,
-    Vec<(i32, Vec<f64>)>,
-    finstack_quant_econ::ConditionalVarFit,
-) {
+) -> finstack_quant_econ::ConditionalVarFit {
     let targets = vec!["output".into(), "cost".into(), "rate".into()];
     let bridge = nowcast(&NowcastSpec {
         entity: "macro".into(),
@@ -135,7 +115,6 @@ fn macro_fit_through(
         factor: None,
     })
     .expect("bridge fit");
-    let macro_history = visible_macro_rows(&fx.releases, decision.origin - 1, decision.cutoff);
     let initial = InitialMoments {
         mean: bridge
             .means
@@ -144,66 +123,32 @@ fn macro_fit_through(
             .collect(),
         covariance: bridge.covariance.clone().expect("bridge covariance"),
     };
-    let var_fit = conditional_var(&ConditionalVarSpec {
+    conditional_var(&ConditionalVarSpec {
         names: targets,
-        history: macro_history.clone(),
+        history: history.clone(),
         initial: Some(initial),
         current: decision.origin,
         end,
         max_lags: fx.max_lags,
         scenarios: fx.scenarios.clone(),
     })
-    .expect("conditional var");
-    (bridge, macro_history, var_fit)
+    .expect("conditional var")
 }
 
-fn path_drivers_through(
-    macro_history: &[(i32, Vec<f64>)],
-    path: &finstack_quant_econ::MacroPath,
-    end: i32,
-) -> Vec<(i32, Vec<f64>)> {
-    let k = path.names.len();
-    let mut rows: BTreeMap<i32, Vec<f64>> = macro_history
-        .iter()
-        .filter(|(p, _)| *p < path.first)
-        .cloned()
-        .collect();
-    let n_quarters = (end - path.first + 1) as usize;
-    for step in 0..n_quarters {
-        rows.insert(
-            path.first + step as i32,
-            path.mean[step * k..(step + 1) * k].to_vec(),
-        );
-    }
-    rows.into_iter().collect()
-}
-
-fn fit_juniper_ardl(
-    releases: &[Release],
-    macro_history: &[(i32, Vec<f64>)],
-    cutoff: i32,
-    start: Option<i32>,
-) -> (ArdlFit, Vec<(i32, f64)>) {
-    let last_macro = macro_history.last().expect("macro history").0;
-    let fcf = visible_entity_series(releases, "Juniper Packaging", "fcf", last_macro, cutoff);
+fn fit_juniper_ardl(macro_history: &Drivers, fcf: &[(i32, f64)], start: Option<i32>) -> ArdlFit {
     let periods: Vec<i32> = macro_history.iter().map(|(p, _)| *p).collect();
     let x_flat: Vec<f64> = macro_history
         .iter()
         .flat_map(|(_, row)| row.iter().copied())
         .collect();
-    let y: Vec<Option<f64>> = periods.iter().map(|p| fcf.get(p).copied()).collect();
+    let y: Vec<_> = fcf.iter().map(|(_, v)| Some(*v)).collect();
     let spec = ArdlSpec {
         names: vec!["output".into(), "cost".into(), "rate".into()],
         orders: vec![ArdlOrder { p: 1, q: 0 }, ArdlOrder { p: 1, q: 1 }],
         seasonal: true,
         start,
     };
-    let fit = ardl(&x_flat, &y, &periods, &spec).expect("ardl fit");
-    let history: Vec<(i32, f64)> = periods
-        .iter()
-        .filter_map(|p| fcf.get(p).map(|&v| (*p, v)))
-        .collect();
-    (fit, history)
+    ardl(&x_flat, &y, &periods, &spec).expect("ardl fit")
 }
 
 #[test]
@@ -233,17 +178,37 @@ fn nowcast_estimates_unfinished_macro_block_and_reconciles_updates() {
     })
     .expect("sep nowcast");
     assert_eq!(sep_fit.rows.len(), 3);
-    assert!(sep_fit.means.iter().all(Option::is_some));
-    assert!(sep_fit.errors >= fx.nowcast.min_errors);
-    assert_eq!(sep_fit.error_periods.len(), sep_fit.errors);
-    let cov = sep_fit.covariance.expect("3x3 bridge covariance");
-    assert_eq!(cov.len(), 9);
-    for i in 0..3 {
-        assert!(cov[i * 3 + i] >= 0.0);
-        for j in 0..3 {
-            close(cov[i * 3 + j], cov[j * 3 + i]);
-        }
+    assert_eq!(sep_fit.errors, 49);
+    assert_eq!(sep_fit.error_periods, (8053..=8101).collect::<Vec<_>>());
+    for (row, (mean, ids)) in sep_fit.rows.iter().zip([
+        (
+            0.02172721031300204,
+            &["q61.0", "m62.01", "m62.02", "m61.01", "m61.02"][..],
+        ),
+        (
+            -0.007422584447867818,
+            &["q61.1", "m62.11", "m62.12", "m61.11", "m61.12"][..],
+        ),
+        (0.05070870678428573, &["q61.2", "m62.21", "m62.22"][..]),
+    ]) {
+        close(row.value.unwrap(), mean);
+        assert_eq!(row.equations[0].source_ids, ids);
     }
+    compare(
+        &sep_fit.covariance.unwrap(),
+        &[
+            2.6344948356637324e-5,
+            3.6145772703692437e-6,
+            -8.875218242954578e-7,
+            3.6145772703692437e-6,
+            1.1705738893969643e-5,
+            -5.9360143583509535e-8,
+            -8.875218242954578e-7,
+            -5.9360143583509535e-8,
+            1.6847249110589197e-7,
+        ],
+        1e-14,
+    );
 
     let dec = fx
         .decisions
@@ -268,10 +233,30 @@ fn nowcast_estimates_unfinished_macro_block_and_reconciles_updates() {
         factor: None,
     })
     .expect("dec nowcast");
-    let updated_rows: Vec<_> = dec_fit.rows.iter().filter_map(|r| r.update).collect();
-    assert!(!updated_rows.is_empty());
-    for u in updated_rows {
-        close(u.revision + u.news + u.refit, u.current - u.prior);
+    assert_eq!(dec_fit.rows.len(), 3);
+    for (row, [prior, news, post]) in dec_fit.rows.iter().zip([
+        [
+            0.008635610323463515,
+            -0.022174682521803216,
+            -0.013539072198339702,
+        ],
+        [
+            0.002271899740702352,
+            0.008107794119683504,
+            0.010379693860385855,
+        ],
+        [
+            0.051016528181088205,
+            -0.000927068611661995,
+            0.05008945956942621,
+        ],
+    ]) {
+        let u = row.update.unwrap();
+        close(u.prior, prior);
+        close(u.news, news);
+        close(u.current, post);
+        close(u.revision, 0.);
+        close(u.refit, 0.);
     }
 }
 
@@ -283,7 +268,9 @@ fn conditional_var_propagates_bridge_moments_and_enforces_restrictions() {
         .iter()
         .find(|d| d.id == "2025-09-30")
         .expect("sep decision");
-    let (_bridge, _history, var_fit) = macro_fit_through(&fx, sep, 8106);
+    let inputs = september();
+    let controls = scenarios();
+    let var_fit = macro_fit_through(&fx, sep, &inputs.history, 8106);
     assert!(var_fit.warnings.is_empty());
     assert_eq!(var_fit.paths.len(), 2);
     let base = &var_fit.paths[0];
@@ -293,20 +280,26 @@ fn conditional_var_propagates_bridge_moments_and_enforces_restrictions() {
     assert_eq!(base.first, 8102);
     assert_eq!(base.mean.len(), 15);
     assert_eq!(base.covariance.len(), 225);
-    assert!(base.lags >= 1 && base.lags <= fx.max_lags);
+    assert_eq!(base.lags, 1);
+    // Agreement of two block Gaussian solvers in decimal rate units.
+    compare(&base.mean, &controls.base, 1e-11);
+    compare(&base.covariance, &controls.base_cov, 1e-14);
+    compare(&downside.mean, &controls.down, 1e-11);
+    compare(&downside.covariance, &controls.down_cov, 1e-14);
     assert!(base.spectral_radius < 1.0);
     assert!(base.fixed_parameters);
     assert!(base.restrictions.is_empty());
-    assert_eq!(
-        downside.restrictions.len(),
-        fx.scenarios[0].restrictions.len()
-    );
-    for r in &downside.restrictions {
+    assert_eq!(fx.scenarios[0].restrictions.len(), 4);
+    assert_eq!(downside.restrictions.len(), 4);
+    for (r, target) in downside.restrictions.iter().zip([
+        -0.02003558009695039,
+        -0.022054825166788104,
+        0.0160769970386479,
+        0.06910647954965385,
+    ]) {
         assert!(r.residual.abs() < 1e-10, "residual = {}", r.residual);
-        if r.restriction.relative {
-            close(r.target, r.base + r.restriction.value);
-        }
-        close(r.conditioned, r.target);
+        close(r.target, target);
+        close(r.conditioned, target);
     }
 }
 
@@ -318,16 +311,33 @@ fn ardl_predict_and_simulate_ardl_compose_on_borrower_fixture() {
         .iter()
         .find(|d| d.id == "2025-09-30")
         .expect("sep decision");
-    let (_bridge, macro_history, var_fit) = macro_fit_through(&fx, sep, 8106);
-    let (fit_full, fcf_history) = fit_juniper_ardl(&fx.releases, &macro_history, sep.cutoff, None);
-    let (fit_trimmed, _) = fit_juniper_ardl(&fx.releases, &macro_history, sep.cutoff, Some(8060));
+    let inputs = september();
+    let controls = scenarios();
+    let var_fit = macro_fit_through(&fx, sep, &inputs.history, 8106);
+    let fcf_history = inputs.fcf;
+    let fit_full = fit_juniper_ardl(&inputs.history, &fcf_history, None);
+    let fit_trimmed = fit_juniper_ardl(&inputs.history, &fcf_history, Some(8060));
+    assert_eq!(fit_full.order, ArdlOrder { p: 1, q: 0 });
+    assert_eq!(fit_full.coefficients.len(), 8);
+    for (coef, expected) in fit_full.coefficients.iter().zip([
+        9528637.29791872,
+        0.02956051950363587,
+        128297382.75118613,
+        -135322919.64251056,
+        -52815624.66694434,
+        304909.7803212717,
+        868598.5391087339,
+        -295643.7003331586,
+    ]) {
+        close(*coef, expected);
+    }
     assert!(
         fit_trimmed.residuals.len() < fit_full.residuals.len()
             && fit_trimmed.residuals[0].0 >= 8060
     );
 
-    let base_drivers = path_drivers_through(&macro_history, &var_fit.paths[0], 8106);
-    let down_drivers = path_drivers_through(&macro_history, &var_fit.paths[1], 8106);
+    let base_drivers = controls.sep_base;
+    let down_drivers = controls.sep_down;
     let pred_base = predict_ardl(
         &fit_full,
         &ArdlPredictionSpec {
@@ -348,24 +358,31 @@ fn ardl_predict_and_simulate_ardl_compose_on_borrower_fixture() {
     .expect("downside prediction");
     assert_eq!(pred_base.periods, vec![8102, 8103, 8104, 8105, 8106]);
     assert_eq!(pred_down.periods, pred_base.periods);
-    assert!(pred_base.mean[1] > pred_down.mean[1]);
-
-    let pre_path_drivers: Vec<(i32, Vec<f64>)> = macro_history
-        .iter()
-        .filter(|(p, _)| *p < var_fit.paths[0].first)
-        .cloned()
-        .collect();
-    let k = var_fit.paths[0].names.len();
-    let var_n = var_fit.paths[0].n_obs;
-    let first_innov_period = pre_path_drivers.last().expect("macro rows").0 - var_n as i32 + 1;
-    let macro_innovations: Vec<(i32, Vec<f64>)> = (0..var_n)
-        .map(|i| {
-            (
-                first_innov_period + i as i32,
-                var_fit.paths[0].innovations[i * k..(i + 1) * k].to_vec(),
-            )
-        })
-        .collect();
+    // One cent in USD covers double precision solves and recursive projection.
+    compare(
+        &pred_base.mean,
+        &[
+            11924861.101634694,
+            6164987.4789035935,
+            6429543.049598668,
+            6904557.40143103,
+            7653109.178506565,
+        ],
+        0.01,
+    );
+    compare(
+        &pred_down.mean,
+        &[
+            11911595.724815324,
+            1189106.0026856866,
+            3275860.0055400357,
+            5183724.664864671,
+            6549914.339302962,
+        ],
+        0.01,
+    );
+    let pre_path_drivers = inputs.history;
+    let macro_innovations = inputs.innovations;
     let sim_spec_cfg = SimulationSpec {
         retain_draws: true,
         ..fx.simulation
@@ -419,7 +436,36 @@ fn ardl_predict_and_simulate_ardl_compose_on_borrower_fixture() {
         let nf = step.distribution.negative_frequency.expect("neg freq");
         assert!((0.0..=1.0).contains(&nf));
     }
-    assert!(sim_base.steps[1].p50.unwrap() > sim_down.steps[1].p50.unwrap());
+    // 199 PCG64 draws on streams zero and one, principal root of
+    // the correlation matrix, four-quarter residual blocks and type-7
+    // quantiles. The conditional covariance has four deterministic axes.
+    for (step, [p10, p50, p90, negative]) in [
+        (
+            &sim_base.steps[1],
+            [
+                365264.45388259576,
+                5923793.669684551,
+                12201920.396879,
+                0.08040201005025126,
+            ],
+        ),
+        (
+            &sim_down.steps[1],
+            [
+                -3753595.2953505176,
+                359883.4918236388,
+                6436815.900462049,
+                0.49246231155778897,
+            ],
+        ),
+    ] {
+        compare(
+            &[step.p10.unwrap(), step.p50.unwrap(), step.p90.unwrap()],
+            &[p10, p50, p90],
+            0.01,
+        );
+        close(step.distribution.negative_frequency.unwrap(), negative);
+    }
 }
 
 #[test]
@@ -490,22 +536,36 @@ fn explain_forecast_reconciles_grouped_update_error_and_residual_error() {
         .find(|d| d.id == "2025-12-30")
         .expect("dec decision");
 
-    let (_b_sep, macro_sep, var_sep) = macro_fit_through(&fx, sep, 8103);
-    let (fit_sep, hist_sep) = fit_juniper_ardl(&fx.releases, &macro_sep, sep.cutoff, None);
+    let inputs = september();
+    let controls = scenarios();
+    let sep_fit = macro_fit_through(&fx, sep, &inputs.history, 8103);
+    compare(&sep_fit.paths[0].mean, &controls.base[..6], 1e-11);
+    let fit_sep = fit_juniper_ardl(&inputs.history, &inputs.fcf, None);
+    let hist_sep = inputs.fcf;
     let pred_sep = predict_ardl(
         &fit_sep,
         &ArdlPredictionSpec {
             history: hist_sep.clone(),
-            drivers: path_drivers_through(&macro_sep, &var_sep.paths[0], 8103),
+            drivers: inputs.base.clone(),
             end: 8103,
         },
     )
     .expect("sep prediction");
     let f_sep = *pred_sep.mean.last().expect("q4 forecast");
 
-    let (_b_dec, macro_dec, var_dec) = macro_fit_through(&fx, dec, 8103);
-    let (fit_dec, hist_dec) = fit_juniper_ardl(&fx.releases, &macro_dec, dec.cutoff, None);
-    let drivers_dec = path_drivers_through(&macro_dec, &var_dec.paths[0], 8103);
+    let dec_fit = macro_fit_through(&fx, dec, &controls.dec_hist, 8103);
+    compare(
+        &dec_fit.paths[0].mean,
+        &[
+            -0.013539072198339702,
+            0.010379693860385855,
+            0.05008945956942621,
+        ],
+        1e-11,
+    );
+    let hist_dec = controls.dec_fcf;
+    let fit_dec = fit_juniper_ardl(&controls.dec_hist, &hist_dec, None);
+    let drivers_dec = controls.dec_base;
     let pred_dec = predict_ardl(
         &fit_dec,
         &ArdlPredictionSpec {
@@ -517,42 +577,12 @@ fn explain_forecast_reconciles_grouped_update_error_and_residual_error() {
     .expect("dec prediction");
     let f_dec = *pred_dec.mean.last().expect("dec q4 forecast");
 
-    let mut path_sep_drivers = path_drivers_through(&macro_sep, &var_sep.paths[0], 8103);
-    let mut path_revised_drivers = path_sep_drivers.clone();
-    // Apply any macro revision prior to 8101 while keeping 8102..=8103 at September forecast.
-    for (p, row) in &mut path_revised_drivers {
-        if *p <= 8101
-            && let Some((_, r)) = macro_dec.iter().find(|(dp, _)| dp == p)
-        {
-            *row = r.clone();
-        }
-    }
-    let revised_rows: Vec<Vec<f64>> = path_revised_drivers
-        .iter()
-        .map(|(_, r)| r.clone())
-        .collect();
-    let orig_rows: Vec<Vec<f64>> = path_sep_drivers.iter().map(|(_, r)| r.clone()).collect();
-    // News path adds observed 8102 outcome & 8102 realized macro while holding 8103 at September assumption.
-    let mut news_rows = revised_rows.clone();
-    let idx_8102 = path_sep_drivers
-        .iter()
-        .position(|(p, _)| *p == 8102)
-        .expect("8102 position");
-    let row_8102 = macro_dec
-        .iter()
-        .find(|(p, _)| *p == 8102)
-        .expect("released 8102 macro")
-        .1
-        .clone();
-    news_rows[idx_8102] = row_8102.clone();
-    let dec_8103_driver = drivers_dec.last().expect("dec 8103 assumption").1.clone();
-    let macro_actual_8103 = visible_macro_rows(&fx.releases, 8103, 20500)
-        .into_iter()
-        .find(|(p, _)| *p == 8103)
-        .expect("realized 8103 macro")
-        .1;
-
-    path_sep_drivers.clear();
+    // There were no changes to the pre-8102 macro data. The separate
+    // news panel adds realized Q3, keeping the September Q4 assumption.
+    let orig_rows: Vec<_> = inputs.base.into_iter().map(|(_, v)| v).collect();
+    let revised_rows = orig_rows.clone();
+    let news_rows = controls.news;
+    let dec_8103_driver = drivers_dec.last().unwrap().1.clone();
     let report = explain_forecast(&ExplanationSpec {
         target: "Juniper Packaging:fcf:USD".into(),
         period: 8103,
@@ -569,7 +599,7 @@ fn explain_forecast_reconciles_grouped_update_error_and_residual_error() {
                     history: hist_sep.iter().map(|(_, v)| *v).collect(),
                     drivers: orig_rows,
                 },
-                realized: Some(vec![row_8102, macro_actual_8103]),
+                realized: Some(controls.realized),
             }),
         }],
         update: Some(ForecastUpdate {
@@ -606,27 +636,32 @@ fn explain_forecast_reconciles_grouped_update_error_and_residual_error() {
     })
     .expect("forecast explanation");
 
-    let u = report.update.expect("grouped update breakdown");
-    close(
-        u.revisions + u.news + u.assumptions + u.refit + u.reweight + u.membership,
-        u.change,
-    );
-    close(u.forecast - report.forecast, u.change);
-    let e = report.error.expect("grouped error breakdown");
-    close(
-        e.driver_error.expect("driver error")
-            + e.residual_error.expect("residual error")
-            + e.unattributed,
-        e.first_error,
-    );
-    close(
-        e.first_error + e.revision.expect("revision"),
-        e.latest_error.expect("latest error"),
-    );
-    close(
-        report.contributions[0].residual_error,
-        e.residual_error.expect("residual error"),
-    );
+    // Frozen model, realized drivers, and refit controls from the
+    // independent seasonal regressions, with forecast minus actual signs.
+    close(report.forecast, 6164987.4789035935);
+    let u = report.update.unwrap();
+    close(u.forecast, 3919824.5478476323);
+    close(u.change, -2245162.931055961);
+    close(u.revisions, 0.);
+    close(u.news, 61342.183877880685);
+    close(u.assumptions, -2366632.894643096);
+    close(u.refit, 60127.779709253926);
+    close(u.reweight, 0.);
+    close(u.membership, 0.);
+    let e = report.error.unwrap();
+    close(e.first_error, 2164987.4789035935);
+    close(e.latest_error.unwrap(), 3164987.4789035935);
+    close(e.revision.unwrap(), 1000000.);
+    close(e.driver_error.unwrap(), 1955264.0860117283);
+    close(e.residual_error.unwrap(), 209723.39289186522);
+    close(e.unattributed, 0.);
+    let c = &report.contributions[0];
+    close(c.realized.unwrap(), 4209723.392891865);
+    close(c.news, 61342.183877880685);
+    close(c.assumptions, -2366632.894643096);
+    close(c.refit, 60127.779709253926);
+    close(c.driver_error, 1955264.0860117283);
+    close(c.residual_error, 209723.39289186522);
 }
 
 #[test]

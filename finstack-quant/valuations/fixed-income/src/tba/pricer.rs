@@ -290,24 +290,22 @@ mod tests {
 
     #[test]
     fn assumed_pool_guarantee_fee_follows_agency_family() {
-        let defaults = assumed_pool_assumptions().expect("embedded TBA assumptions");
+        // Published defaults in tba_assumptions.v1.json, fees in bp
+        // and gross coupons in decimal including the 25 bp servicing fee.
         let cases = [
-            (AgencyProgram::Fnma, defaults.agency_guarantee_fee_bp),
-            (AgencyProgram::Fhlmc, defaults.agency_guarantee_fee_bp),
-            (AgencyProgram::GnmaI, defaults.gnma_guarantee_fee_bp),
-            (AgencyProgram::GnmaII, defaults.gnma_guarantee_fee_bp),
+            (AgencyProgram::Fnma, 25.0, 0.045),
+            (AgencyProgram::Fhlmc, 25.0, 0.045),
+            (AgencyProgram::GnmaI, 6.0, 0.0431),
+            (AgencyProgram::GnmaII, 6.0, 0.0431),
         ];
-
-        for (agency, expected_fee) in cases {
+        for (agency, expected_fee, wac) in cases {
             let mut tba = AgencyTba::example().expect("AgencyTba example is valid");
             tba.agency = agency;
 
             let pool = create_assumed_pool(&tba).expect("should create pool");
             assert_eq!(pool.guarantee_fee_bp, expected_fee);
-            assert_eq!(
-                pool.wac,
-                tba.coupon + defaults.servicing_fee_bp / 10_000.0 + expected_fee / 10_000.0
-            );
+            assert_eq!(pool.servicing_fee_bp, 25.0);
+            assert!((pool.wac - wac).abs() < 1e-15);
         }
     }
 
@@ -326,18 +324,16 @@ mod tests {
     fn pre_delivery_tba_roll_reprices_the_forward_and_drives_breakeven() {
         let mut tba = AgencyTba::example().expect("TBA");
         let as_of = date!(2027 - 01 - 15);
-        let rolled = date!(2027 - 01 - 22);
         let market = create_test_market(as_of);
-        let held = market.condition(rolled).expect("held curves");
         tba.metric_pricing_overrides.theta_period = Some(Tenor::parse("1W").expect("tenor"));
         tba.metric_pricing_overrides.breakeven_config = Some(BreakevenConfig {
             target: BreakevenTarget::Ytm,
             mode: BreakevenMode::Linear,
         });
-        let opening = price_tba(&tba, &market, as_of).expect("opening mark");
-        let closing = price_tba(&tba, &held, rolled).expect("held-market mark");
-        let change = closing.checked_sub(opening).expect("currency").amount();
-        assert!(change.abs() > 1.0);
+        // Offline annuity-ratio projection for the SIFMA March 2027
+        // settlement, linear DF curve and a seven-day forward roll.
+        // USD changes use the same rounding allowance as before.
+        let change = 285.399_867_969_651_2;
         for (metric, expected) in [
             (MetricId::Theta, change),
             (MetricId::ThetaCarry, 0.0),
@@ -377,7 +373,9 @@ mod tests {
             .expect("TBA breakeven");
         assert_eq!(result.measures["carry_decomposition_degenerate"], 1.0);
         assert_eq!(result.measures["theta_period_days"], 7.0);
-        assert!((result.measures["breakeven"] * result.measures["dv01"] + change).abs() < 1e-8);
+        // Offline ±1 bp PSA-sensitive risk and linear break-even in bp.
+        assert!((result.measures["dv01"] - (-7_491.389_618_946_239)).abs() < 1e-7);
+        assert!((result.measures["breakeven"] - 0.038_097_053_081_828_15).abs() < 1e-12);
     }
 
     #[test]
@@ -497,9 +495,10 @@ mod production_mortgage_audit {
         );
         let flows = generate_cashflows(&pool, as_of, None).expect("flows");
         assert_eq!(flows[0].period_start, as_of);
-        let dirty = flows.iter().map(|cf| cf.total).sum::<f64>();
-        let expected =
-            dirty - tba.notional.amount() * (tba.trade_price / 100.0 + tba.coupon * 10.0 / 360.0);
+        // Undiscounted annuity-ratio projection on $10m, 4.5% WAC,
+        // 4% coupon and 100 PSA, net of the 98.5 invoice plus 10 days
+        // of 30/360 accrued. Tolerance covers USD summation roundoff.
+        let expected = 4_527_612.685_761_042;
         let pv = price_tba(&tba, &market, as_of).expect("pv").amount();
         assert!((pv - expected).abs() < 1e-7, "pv={pv}, expected={expected}");
     }
@@ -523,8 +522,8 @@ mod production_mortgage_audit {
         let mut pool = create_assumed_pool(&tba).expect("pool");
         // A 4.5% pool is not good delivery into a 4.0% TBA. The pool itself
         // stays internally consistent (WAC = coupon + servicing + g-fee).
-        pool.coupon = tba.coupon + 0.005;
-        pool.wac += 0.005;
+        pool.coupon = 0.045;
+        pool.wac = 0.05;
         finstack_quant_valuations_core::instruments::Instrument::validate_invariants(&pool)
             .expect("pool is valid");
         tba.assumed_pool = Some(Box::new(pool));
@@ -565,13 +564,13 @@ mod production_mortgage_audit {
     fn tba_assumed_pool_is_scaled_to_purchased_current_face() {
         let mut tba = AgencyTba::example().expect("tba");
         let mut pool = create_assumed_pool(&tba).expect("pool");
+        // The $20m pool has a 60% factor. A $10m order takes half its face.
         pool.original_face =
-            Money::new(tba.notional.amount() * 2.0 / 0.6, tba.notional.currency()).expect("money");
-        pool.current_face =
-            Money::new(tba.notional.amount() * 2.0, tba.notional.currency()).expect("money");
+            Money::new(33_333_333.333_333_336, tba.notional.currency()).expect("money");
+        pool.current_face = Money::from((20_000_000_i64, tba.notional.currency()));
         tba.assumed_pool = Some(Box::new(pool));
         let resolved = resolve_assumed_pool(&tba).expect("resolve");
         assert_eq!(resolved.current_face, tba.notional);
-        assert!((resolved.original_face.amount() * 0.6 - tba.notional.amount()).abs() < 1e-8);
+        assert!((resolved.original_face.amount() - 16_666_666.666_666_668).abs() < 1e-8);
     }
 }

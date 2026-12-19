@@ -20,20 +20,21 @@ use time::macros::date;
 
 const RF: f64 = 0.03;
 const LAMBDA: f64 = 0.02;
-const KNOTS: [f64; 5] = [0.0, 1.0, 3.0, 5.0, 10.0];
 
 /// Flat log-linear risk-free curve plus a flat zero-recovery issuer hazard
 /// curve. Both curves use Act/365F, so `rf_df(t) × S(t) = exp(-(r + λ) t)`
 /// equals the former log-linear risky discount curve on the same knots.
 fn hazard_market(spot: f64) -> MarketContext {
-    let rf = DiscountCurve::builder("USD-OIS")
-        .base_date(dates::base_date())
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .knots(KNOTS.map(|t| (t, (-RF * t).exp())))
-        .interp(InterpStyle::LogLinear)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .unwrap();
+    let rf = DiscountCurve::from_zero_rates(
+        "USD-OIS",
+        dates::base_date(),
+        &[(1.0, RF), (3.0, RF), (5.0, RF), (10.0, RF)],
+        finstack_quant_core::math::Compounding::Continuous,
+        DayCount::Act365F,
+        InterpStyle::LogLinear,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+    )
+    .unwrap();
     MarketContext::new()
         .insert(rf)
         .expect("insert market curve")
@@ -60,7 +61,7 @@ fn hazard_market(spot: f64) -> MarketContext {
 }
 
 fn credit_bond(recovery: f64) -> ConvertibleBond {
-    let mut bond = with_tree_steps(&create_convertible_with_credit(), 100);
+    let mut bond = create_convertible_with_credit();
     bond.recovery_rate = Some(recovery);
     bond
 }
@@ -71,10 +72,37 @@ fn credit_bond(recovery: f64) -> ConvertibleBond {
 /// recovery together, without pinning a previous implementation's output.
 #[test]
 fn convertible_frp_matches_european_closed_form() {
-    use finstack_quant_core::math::special_functions::norm_cdf;
     use finstack_quant_valuations_fixed_income::ConversionPolicy;
-    for spot in [50.0, 100.0, 150.0] {
-        for recovery in [0.0, 0.4, 1.0] {
+    // QuantLib 1.43 blackFormula plus the analytical zero and continuous
+    // recovery leg, 1826 ACT/365F days, 5% risky rate, 2% dividend, 25% vol.
+    // USD 0.15 accommodates discretization on the 2,000-step lattice.
+    for (spot, prices) in [
+        (
+            50.0,
+            [
+                807.187_695_765_321_3,
+                842.596_638_911_003_2,
+                895.710_053_629_525_9,
+            ],
+        ),
+        (
+            100.0,
+            [
+                1_033.546_197_205_086_6,
+                1_068.955_140_350_768_5,
+                1_122.068_555_069_291,
+            ],
+        ),
+        (
+            150.0,
+            [
+                1_404.484_831_664_771_7,
+                1_439.893_774_810_453_6,
+                1_493.007_189_528_976_1,
+            ],
+        ),
+    ] {
+        for (recovery, expected) in [0.0, 0.4, 1.0].into_iter().zip(prices) {
             let mut bond = credit_bond(recovery);
             bond.cashflow_spec =
                 finstack_quant_valuations_fixed_income::bond::CashflowSpec::default();
@@ -84,22 +112,6 @@ fn convertible_frp_matches_european_closed_form() {
             };
             bond.instrument_pricing_overrides.model_config.tree_steps = Some(2000);
             let market = hazard_market(spot);
-            let time = (bond.maturity - dates::base_date()).whole_days() as f64 / 365.0;
-            let rate = RF + LAMBDA;
-            let face = bond.notional.amount();
-            let ratio = bond.conversion.ratio.expect("ratio");
-            let strike = face / ratio;
-            let vol = market_params::VOL_STANDARD;
-            let dividend = market_params::DIV_YIELD;
-            let d1 = ((spot / strike).ln() + (rate - dividend + 0.5 * vol * vol) * time)
-                / (vol * time.sqrt());
-            let d2 = d1 - vol * time.sqrt();
-            let call = ratio
-                * (spot * (-dividend * time).exp() * norm_cdf(d1).expect("valid normal variate")
-                    - strike * (-rate * time).exp() * norm_cdf(d2).expect("valid normal variate"));
-            let expected = face * (-rate * time).exp()
-                + call
-                + recovery * face * LAMBDA / rate * (1.0 - (-rate * time).exp());
             let actual = price_convertible_bond(&bond, &market, dates::base_date())
                 .expect("FRP price")
                 .amount();

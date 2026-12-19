@@ -29,22 +29,7 @@ pub fn build_discount_curve_with_day_count(
     curve_id: &str,
     day_count: DayCount,
 ) -> DiscountCurve {
-    let builder = DiscountCurve::builder(curve_id)
-        .base_date(base_date)
-        .day_count(day_count)
-        .knots([
-            (0.0, 1.0),
-            (0.25, (-rate * 0.25).exp()),
-            (0.5, (-rate * 0.5).exp()),
-            (1.0, (-rate).exp()),
-            (2.0, (-rate * 2.0).exp()),
-            (5.0, (-rate * 5.0).exp()),
-            (10.0, (-rate * 10.0).exp()),
-        ])
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend);
-
-    builder.build().unwrap()
+    DiscountCurve::flat(curve_id, base_date, rate, day_count).expect("flat continuous curve")
 }
 
 /// Build a flat vol surface.

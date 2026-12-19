@@ -19,7 +19,6 @@ use finstack_quant_core::dates::{Date, DayCount, Tenor, TenorUnit};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve, HazardCurve};
 use finstack_quant_core::money::Money;
-use finstack_quant_valuations_core::instruments::pricing_overrides::InstrumentPricingOverrides;
 use finstack_quant_valuations_core::instruments::{Instrument, PricingOptions};
 use finstack_quant_valuations_core::metrics::MetricId;
 use finstack_quant_valuations_fixed_income::revolving_credit::{
@@ -79,11 +78,6 @@ fn drifting_stochastic(target: f64, mc_config: Option<McConfig>) -> DrawRepaySpe
     stochastic(target, 0.0, mc_config)
 }
 
-/// Two independent Monte Carlo estimators: enough for a variance estimate.
-fn two_estimators() -> InstrumentPricingOverrides {
-    InstrumentPricingOverrides::default().with_mc_paths(2)
-}
-
 fn no_credit_config() -> McConfig {
     McConfig {
         correlation_matrix: None,
@@ -113,20 +107,24 @@ fn facility(
         .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
         .fees(RevolvingCreditFees::default())
         .draw_repay_spec(draw_repay)
-        .instrument_pricing_overrides(two_estimators())
         .discount_curve_id("USD-OIS".into())
         .recovery_rate(recovery_rate)
         .build()
         .expect("facility fixture")
 }
 
-fn notional_sum(schedule: &finstack_quant_cashflows::builder::CashFlowSchedule) -> f64 {
-    schedule
+fn assert_principal_conserved(schedule: &finstack_quant_cashflows::builder::CashFlowSchedule) {
+    assert_eq!(schedule.get_notional().initial, usd(3_000_000.0));
+    let balances = schedule.outstanding_by_date().expect("principal ledger");
+    assert_eq!(balances.last().expect("terminal balance").1, usd(0.0));
+    for flow in schedule
         .get_flows()
         .iter()
         .filter(|cf| cf.get_kind() == CFKind::Notional)
-        .map(|cf| cf.get_amount().amount())
-        .sum()
+    {
+        let delta = flow.get_principal_delta().expect("funding movement");
+        assert!((flow.get_amount().amount() + delta.amount()).abs() < 1e-8);
+    }
 }
 
 /// Fix 1: the Monte Carlo grid is validated on the anchor-relative axis, so a
@@ -161,11 +159,7 @@ fn seasoned_stochastic_facility_prices_and_conserves_principal() {
         let (_, result) = super::captured(&f, &market, as_of);
         assert_eq!(result.paths.len(), 8);
         for (i, path) in result.paths.iter().enumerate() {
-            let sum = notional_sum(path.schedule.as_ref().expect("schedule"));
-            assert!(
-                (sum - drawn).abs() < 1e-6,
-                "path {i} at {as_of}: notional flows sum to {sum}, drawn = {drawn}"
-            );
+            assert_principal_conserved(path.schedule.as_ref().expect("schedule"));
             // Every period after as_of books its utilization change, so the
             // path must carry interim principal flows besides the terminal
             // repayment.
@@ -238,7 +232,6 @@ fn stochastic_facility_with_credit_curve_requires_market_anchored_process() {
         .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
         .fees(RevolvingCreditFees::default())
         .draw_repay_spec(drifting_stochastic(0.6, Some(explicit_cir)))
-        .instrument_pricing_overrides(two_estimators())
         .discount_curve_id("USD-OIS".into())
         .credit_curve_id("BORROWER-HZ".into())
         .recovery_rate(0.4)
@@ -273,7 +266,6 @@ fn stochastic_facility_with_credit_curve_requires_market_anchored_process() {
         .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
         .fees(RevolvingCreditFees::default())
         .draw_repay_spec(drifting_stochastic(0.6, Some(other_curve)))
-        .instrument_pricing_overrides(two_estimators())
         .discount_curve_id("USD-OIS".into())
         .credit_curve_id("BORROWER-HZ".into())
         .recovery_rate(0.4)
@@ -298,13 +290,10 @@ fn intra_period_resets_refix_the_coupon_in_both_engines() {
     let d_mar = date!(2025 - 03 - 01);
     let d_apr = date!(2025 - 04 - 01);
     let d_end = date!(2028 - 01 - 01);
-    let t_feb = 31.0 / 360.0;
-    let t_mar = 59.0 / 360.0;
-    let t_apr = 90.0 / 360.0;
-    let f_feb = 1.0 / (1.0 + 0.02 * t_feb);
-    let f_mar = f_feb / (1.0 + 0.04 * (t_mar - t_feb));
-    let f_apr = f_mar / (1.0 + 0.06 * (t_apr - t_mar));
-    let f_end = f_apr * (-0.08_f64 * ((d_end - d_apr).whole_days() as f64 / 360.0)).exp();
+    let f_feb = 0.998_280_738_727_746_7;
+    let f_mar = 0.995_184_608_833_597_8;
+    let f_apr = 0.990_069_251_036_575_4;
+    let f_end = 0.791_905_097_218_945_6;
     let fwd = ForwardCurve::from_dates(
         "USD-SOFR-3M",
         as_of,
@@ -353,8 +342,9 @@ fn intra_period_resets_refix_the_coupon_in_both_engines() {
         .iter()
         .find(|cf| cf.get_kind() == CFKind::Floating)
         .expect("first coupon");
-    let expected = 10_000_000.0 * (0.02 * t_feb + 0.04 * (t_mar - t_feb) + 0.06 * (t_apr - t_mar));
-    let period_start_only = 10_000_000.0 * 0.02 * t_apr;
+    // 31, 28, 31 days at 2%, 4%, 6% on $10m Act/360.
+    let expected = 100_000.0;
+    let period_start_only = 50_000.0;
     assert!(
         (first.get_amount().amount() - expected).abs() < 1e-6,
         "first coupon {} must re-fix monthly (expected {expected}, period-start-only would be \
@@ -364,7 +354,7 @@ fn intra_period_resets_refix_the_coupon_in_both_engines() {
 
     // Zero-volatility stochastic twin at 100% utilization must reproduce the
     // deterministic schedule coupon for coupon.
-    let stochastic = RevolvingCredit::builder()
+    let mut stochastic = RevolvingCredit::builder()
         .id("RC-RESET-STOCH".into())
         .commitment(usd(10_000_000.0))
         .drawn(usd(10_000_000.0))
@@ -377,11 +367,14 @@ fn intra_period_resets_refix_the_coupon_in_both_engines() {
         .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
         .fees(RevolvingCreditFees::default())
         .draw_repay_spec(drifting_stochastic(1.0, Some(no_credit_config())))
-        .instrument_pricing_overrides(two_estimators())
         .discount_curve_id("USD-OIS".into())
         .recovery_rate(0.0)
         .build()
         .expect("stochastic facility");
+    stochastic
+        .instrument_pricing_overrides
+        .model_config
+        .mc_paths = Some(2);
     let (result_details, result) = super::captured(&stochastic, &market, as_of);
     let path_coupons: Vec<f64> = result.paths[0]
         .schedule
@@ -420,7 +413,7 @@ fn intra_period_resets_refix_the_coupon_in_both_engines() {
 fn stochastic_hull_white_rates_keep_the_index_basis() {
     let as_of = COMMITMENT;
     // Continuous forward rate chosen so the 90-day Act/360 simple forward equals 5%.
-    let curve_rate = (1.0_f64 + 0.05 * 0.25).ln() / 0.25;
+    let curve_rate = 0.049_690_079_994_228_44;
     let fwd = ForwardCurve::flat("USD-SOFR-3M", as_of, curve_rate, DayCount::Act360)
         .expect("forward curve");
     let market = MarketContext::new()
@@ -440,20 +433,25 @@ fn stochastic_hull_white_rates_keep_the_index_basis() {
         util_credit_corr: None,
     };
 
-    let forward_mode = facility(
+    let mut forward_mode = facility(
         "RC-BASIS-FWD",
         3_000_000.0,
         RateSpec::Floating(term_spec(Tenor::quarterly())),
         drifting_stochastic(0.6, Some(no_credit_config())),
         0.0,
     );
-    let hw_mode = facility(
+    forward_mode
+        .instrument_pricing_overrides
+        .model_config
+        .mc_paths = Some(2);
+    let mut hw_mode = facility(
         "RC-BASIS-HW",
         3_000_000.0,
         RateSpec::Floating(term_spec(Tenor::quarterly())),
         drifting_stochastic(0.6, Some(hull_white)),
         0.0,
     );
+    hw_mode.instrument_pricing_overrides.model_config.mc_paths = Some(2);
     let (pv_fwd_details, pv_fwd) = super::captured(&forward_mode, &market, as_of);
     let (pv_hw_details, pv_hw) = super::captured(&hw_mode, &market, as_of);
     assert_eq!(pv_fwd.parameters["rate_type"], 2.0);
@@ -522,13 +520,14 @@ fn fitted_rates_report_the_as_of_grid_and_contractual_resets_separately() {
         }),
         ..no_credit_config()
     };
-    let facility = facility(
+    let mut facility = facility(
         "RC-SEASONED-HW",
         3_000_000.0,
         RateSpec::Floating(term_spec(Tenor::quarterly())),
         stochastic(0.6, 0.25, Some(config)),
         0.4,
     );
+    facility.instrument_pricing_overrides.model_config.mc_paths = Some(2);
     let plain = facility.value(&market, as_of).unwrap();
     let (details, dataset) = super::captured(&facility, &market, as_of);
     assert_eq!(details.pv.mean, plain);
@@ -622,11 +621,8 @@ fn leq_prices_the_draw_at_default() {
             .expect("facility")
     };
 
-    let d = 400_000.0;
-    let u = 600_000.0;
-    let r = 0.4;
-    let sp = (-0.20_f64).exp();
-    let plain = d * sp + r * d * (1.0 - sp);
+    // One-year 20% hazard with 40% recovery on $400k drawn.
+    let plain = 356_495.380_738_715_64;
 
     let pv_zero = build("RC-LEQ-0", 0.0)
         .value(&market, start)
@@ -638,7 +634,8 @@ fn leq_prices_the_draw_at_default() {
     );
 
     let leq = 0.5;
-    let expected = plain + (1.0 - sp) * leq * u * (r - 1.0);
+    // A further $300k is funded at default with 60% loss.
+    let expected = 323_866.916_292_752_4;
     let pv_leq = build("RC-LEQ-50", leq)
         .value(&market, start)
         .expect("price")
@@ -675,33 +672,26 @@ fn stochastic_funding_leg_conserves_cash_for_small_draws() {
         .insert(flat_discount_curve(0.03, COMMITMENT, "USD-OIS"))
         .expect("insert market curve");
     let drawn = 3_000_000.0;
-    let f = facility(
+    let mut f = facility(
         "RC-SMALL-DRAWS",
         drawn,
         RateSpec::Fixed { rate: 0.05 },
         stochastic(0.300_002, 1e-8, Some(no_credit_config())),
         0.4,
     );
+    f.instrument_pricing_overrides.model_config.mc_paths = Some(2);
     let (_, result) = super::captured(&f, &market, COMMITMENT);
-    for (i, path) in result.paths.iter().enumerate() {
-        let terminal: f64 = path
-            .schedule
-            .as_ref()
-            .expect("schedule")
+    for path in &result.paths {
+        let schedule = path.schedule.as_ref().expect("schedule");
+        let terminal = schedule
             .get_flows()
             .iter()
-            .filter(|cf| cf.get_kind() == CFKind::Notional && cf.get_date() >= MATURITY)
-            .map(|cf| cf.get_amount().amount())
-            .sum();
-        assert!(
-            terminal > drawn + 10.0,
-            "the balance drifted up: {terminal}"
-        );
-        let sum = notional_sum(path.schedule.as_ref().expect("schedule"));
-        assert!(
-            (sum - drawn).abs() < 1e-6,
-            "path {i}: notional flows sum to {sum}, drawn = {drawn}"
-        );
+            .find(|cf| cf.get_kind() == CFKind::Notional && cf.get_date() >= MATURITY)
+            .expect("terminal principal")
+            .get_amount()
+            .amount();
+        assert!(terminal > 3_000_010.0, "the balance drifted up: {terminal}");
+        assert_principal_conserved(schedule);
     }
 }
 
@@ -733,8 +723,13 @@ fn recovery_exposure_changes_after_each_deterministic_event() {
                 .expect("hazard"),
         )
         .expect("insert market curve");
-    let survival = |date: Date| (-0.12 * (date - start).whole_days() as f64 / 365.0).exp();
-    for is_draw in [true, false] {
+    // Offline USD DCF under 12% hazard, 40% recovery and unit discounts.
+    // Exposure changes Feb 1. The Mar 1 final payment rolls to Mar 3.
+    // Each valuation uses half the original microdollar difference bound.
+    for (is_draw, expected, expected_zero) in [
+        (true, -608_688.479_781_189_8, -971_501.412_223_063_6),
+        (false, 99_391_598.763_046_43, 98_985_997.938_410_71),
+    ] {
         let mut facility = RevolvingCredit::builder()
             .id("EVENT-RECOVERY".into())
             .commitment(usd(100_000_000.0))
@@ -767,16 +762,13 @@ fn recovery_exposure_changes_after_each_deterministic_event() {
             .value(&market, start)
             .expect("no recovery PV")
             .amount();
-        let probability = if is_draw {
-            survival(event_date) - survival(end)
-        } else {
-            1.0 - survival(event_date)
-        };
-        let expected = 0.4 * 100_000_000.0 * probability;
         assert!(
-            (recovered - no_recovery - expected).abs() < 1e-6,
-            "draw={is_draw}: recovery {}, expected {expected}",
-            recovered - no_recovery
+            (recovered - expected).abs() < 5e-7,
+            "draw={is_draw}, PV={recovered}"
+        );
+        assert!(
+            (no_recovery - expected_zero).abs() < 5e-7,
+            "draw={is_draw}, zero-recovery PV={no_recovery}"
         );
     }
 }

@@ -19,8 +19,7 @@ use crate::errors::core_to_py;
     module = "finstack_quant.cashflows.builder",
     frozen,
     eq,
-    hash,
-    skip_from_py_object
+    hash
 )]
 #[derive(Clone, Debug, PartialEq, Hash)]
 pub struct PyAmortizationSpec {
@@ -223,12 +222,7 @@ py_getters!(PyAmortizationSpec("AmortizationSpec", module = "finstack_quant.cash
 });
 
 #[doc = pydoc!("finstack_quant.cashflows.builder._specs.amortization", "Notional")]
-#[pyclass(
-    name = "Notional",
-    module = "finstack_quant.cashflows.builder",
-    frozen,
-    skip_from_py_object
-)]
+#[pyclass(name = "Notional", module = "finstack_quant.cashflows.builder", frozen)]
 #[derive(Clone, Debug)]
 pub struct PyNotional {
     /// Inner notional with amortization rule.

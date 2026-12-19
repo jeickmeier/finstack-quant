@@ -218,20 +218,39 @@ fn check_surface_preserves_per_expiry_local_vol_behavior() {
     let report = check_surface(&surface, &config).expect("surface check");
     assert_eq!(report.status, ArbitrageStatus::Failed);
     assert_eq!(report.vol_surface_id, "CALENDAR-BAD");
-    let local_vol_count = report
-        .violations
-        .iter()
-        .filter(|v| v.violation_type == ArbitrageType::LocalVolDensity)
-        .count();
-    assert!(local_vol_count > 0);
+    // Independent quadratic fits in log-strike give positive density at
+    // every node. Only the final time slopes are negative. K=80 at 2y
+    // maps below the 1y support, leaving four valid negative slopes.
+    // All eight distinct K/F knots on the shared 1y–2y support lose
+    // total variance. No such drop occurs from six months to one year.
     assert_eq!(
-        report
-            .counts_by_type
-            .get(&ArbitrageType::LocalVolDensity)
-            .copied()
-            .unwrap_or(0),
-        local_vol_count
+        report.counts_by_type.get(&ArbitrageType::LocalVolDensity),
+        Some(&4)
     );
+    assert_eq!(
+        report.counts_by_type.get(&ArbitrageType::CalendarSpread),
+        Some(&8)
+    );
+    assert_eq!(report.counts_by_type.len(), 2);
+    assert_eq!(report.violations.len(), 12);
+    // NumPy interpolation of the displaced strike grids, with a
+    // one-sided final derivative. Allow only interpolation roundoff.
+    for (strike, magnitude) in [
+        (90.0, 0.019725346020761245),
+        (100.0, 0.0175),
+        (110.0, 0.0175),
+        (120.0, 0.0065051903114186765),
+    ] {
+        let violation = report
+            .violations
+            .iter()
+            .find(|v| {
+                v.violation_type == ArbitrageType::LocalVolDensity && v.location.strike == strike
+            })
+            .expect("negative two-year time slope");
+        assert_eq!(violation.location.expiry, 2.0);
+        assert!((violation.magnitude - magnitude).abs() < 1e-14);
+    }
 }
 
 #[test]
@@ -344,42 +363,32 @@ fn calendar_spread_violation_detected() {
     };
     let report = check_surface(&surface, &config).expect("arbitrage check should succeed");
 
-    let calendar_violations: Vec<_> = report
-        .violations
-        .iter()
-        .filter(|v| v.violation_type == ArbitrageType::CalendarSpread)
-        .collect();
-
-    assert!(
-        !calendar_violations.is_empty(),
-        "Should detect calendar spread violation"
-    );
-
+    // With constant forwards the five cash strikes are the full set of
+    // common knots. The wings drop from 0.09 to 0.08 in total variance
+    // and all interior quotes drop from 0.0625 to 0.045.
+    assert_eq!(report.status, ArbitrageStatus::Failed);
     assert_eq!(
-        report
-            .counts_by_type
-            .get(&ArbitrageType::CalendarSpread)
-            .copied(),
-        Some(calendar_violations.len()),
-        "counts_by_type should match actual violation count"
+        report.counts_by_type.get(&ArbitrageType::CalendarSpread),
+        Some(&5)
     );
-
-    // Violation should reference T=2.0
-    assert!(
-        calendar_violations
+    assert_eq!(report.violations.len(), 5);
+    for (strike, magnitude) in [
+        (80.0, 0.01),
+        (90.0, 0.0175),
+        (100.0, 0.0175),
+        (110.0, 0.0175),
+        (120.0, 0.01),
+    ] {
+        let violation = report
+            .violations
             .iter()
-            .any(|v| (v.location.expiry - 2.0).abs() < 0.01),
-        "Calendar violation should be at T=2.0"
-    );
-
-    // Should have adjacent_expiry pointing back to T=1.0
-    assert!(
-        calendar_violations.iter().any(|v| v
-            .location
-            .adjacent_expiry
-            .is_some_and(|ae| (ae - 1.0).abs() < 0.01)),
-        "Calendar violation should reference T=1.0 as adjacent expiry"
-    );
+            .find(|v| v.location.strike == strike)
+            .expect("calendar drop at shared strike");
+        assert_eq!(violation.violation_type, ArbitrageType::CalendarSpread);
+        assert_eq!(violation.location.expiry, 2.0);
+        assert_eq!(violation.location.adjacent_expiry, Some(1.0));
+        assert!((violation.magnitude - magnitude).abs() < 1e-14);
+    }
 }
 
 #[test]
@@ -583,12 +592,11 @@ fn calendar_checks_later_only_knots_and_never_flat_wings() {
 #[test]
 fn irregular_time_stencil_recovers_quadratic_and_detects_interior_drop() {
     use crate::volatility::local_vol::{ImpliedWingPolicy, LocalVolSurface};
-    let grid = |times: &[f64], variances: &[f64]| {
-        let rows: Vec<_> = times
-            .iter()
-            .zip(variances)
-            .map(|(t, w)| vec![(w / t).sqrt(); 3])
-            .collect();
+    // The input annual vols correspond to total variances [0.01,0.04,0.25]
+    // and [0.02,0.04,0.039,0.09]. The second grid's interior derivative
+    // is -0.007272727272727273 by independent quadratic interpolation.
+    let grid = |times: &[f64], vols: &[f64]| {
+        let rows: Vec<_> = vols.iter().map(|&v| vec![v; 3]).collect();
         VolSurface::builder("IRREGULAR")
             .expiries(times)
             .secondary_values(&[90.0, 100.0, 110.0])
@@ -601,14 +609,25 @@ fn irregular_time_stencil_recovers_quadratic_and_detects_interior_drop() {
             .build()
             .expect("surface")
     };
-    let surface = grid(&[1.0, 2.0, 5.0], &[0.01, 0.04, 0.25]);
+    let surface = grid(
+        &[1.0, 2.0, 5.0],
+        &[0.1, 0.1414213562373095, 0.22360679774997896],
+    );
     let local = LocalVolSurface::from_implied_vol(&surface, &[100.0; 3], ImpliedWingPolicy::Strict)
         .expect("local");
     assert!((local.value(2.0, 100.0) - 0.2).abs() < 1e-13);
     let drift = &[100.0, 110.0, 120.0];
     assert!(LocalVolSurface::from_implied_vol(&surface, drift, ImpliedWingPolicy::Strict).is_err());
     assert!(LocalVolSurface::from_implied_vol(&surface, drift, ImpliedWingPolicy::Flat).is_ok());
-    let falling = grid(&[1.0, 2.0, 2.1, 5.0], &[0.02, 0.04, 0.039, 0.09]);
+    let falling = grid(
+        &[1.0, 2.0, 2.1, 5.0],
+        &[
+            0.1414213562373095,
+            0.1414213562373095,
+            0.13627702877384937,
+            0.1341640786499874,
+        ],
+    );
     assert!(
         LocalVolSurface::from_implied_vol(&falling, &[100.0; 4], ImpliedWingPolicy::Strict)
             .is_err()
@@ -626,7 +645,7 @@ fn irregular_time_stencil_recovers_quadratic_and_detects_interior_drop() {
         report
             .violations
             .iter()
-            .any(|f| f.location.expiry == 2.0 && (f.magnitude - 0.008 / 1.1).abs() < 1e-13)
+            .any(|f| f.location.expiry == 2.0 && (f.magnitude - 0.007272727272727273).abs() < 1e-13)
     );
 }
 

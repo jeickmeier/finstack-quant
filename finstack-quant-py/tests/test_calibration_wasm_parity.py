@@ -63,6 +63,7 @@ from finstack_quant.core.market_data import DiscountCurve, MarketContext
 from finstack_quant.models.rates.hull_white import HullWhiteParams
 from finstack_quant.valuations.instruments import CapFloor, CdsTranche, Deposit, price_instrument
 
+REFERENCE = json.loads((Path(__file__).parent / "data/calibration_risk_references.json").read_text())
 GOLDEN: dict[str, Any] = json.loads((Path(__file__).parent / "data" / "calibration_wasm_parity.json").read_text())
 HW: dict[str, Any] = GOLDEN["hull_white"]
 BASE = "2026-05-08"
@@ -317,6 +318,15 @@ def test_hull_white_piecewise_bootstrap_matches_the_shared_golden() -> None:
             config["fixed_kappa"], config["sigma_min"], config["sigma_max"], config["fit_tolerance"]
         ),
     )
+    # Independent cap strip. Price each semiannual optionlet with Bachelier,
+    # then bisect the next Hull-White bucket using lognormal bond ratios
+    # at fixed 3% mean reversion. Match the host solver precision.
+    assert report.success
+    assert params.kappa == 0.03
+    assert params.get_times() == [0.0, 0.5, 1.5]
+    assert params.get_values() == pytest.approx(
+        [0.007000194715323116, 0.008215619739868077, 0.009015288576903608], rel=1e-8
+    )
     expected = HW["piecewise"]
     assert report.success is expected["success"]
     assert params.kappa == expected["params"]["kappa"]
@@ -333,6 +343,10 @@ def test_hull_white_cap_floor_fit_matches_the_shared_golden() -> None:
     curve = discount_curve()
     quotes = cap_floor_quotes()[1:2]
     params, report = calibrate_hull_white_to_cap_floors(curve, quotes, config)
+    # The two-year cap alone gives this constant volatility.
+    assert report.success
+    assert params.kappa == 0.03
+    assert params.sigma == pytest.approx(0.007565416987476882, rel=1e-8)
     expected = HW["scalar"]
     assert report.success is expected["success"]
     assert params.kappa == expected["params"]["kappa"]
@@ -346,6 +360,12 @@ def test_hull_white_cap_floor_fit_matches_the_shared_golden() -> None:
 def test_hull_white_swaption_fit_matches_the_shared_golden() -> None:
     quotes = [SwaptionQuote.from_json(json.dumps(quote)) for quote in HW["swaption_quotes"]]
     params, report = calibrate_hull_white_to_swaptions(discount_curve(), quotes, HW["swaption_fit_tolerance"])
+    # Independent expiry-measure Gaussian coupon-bond integration,
+    # least squares on the six ATM normal volatilities. Relative precision
+    # matches the solver comparison below.
+    assert report.success
+    assert params.kappa == pytest.approx(0.06338794231178829, rel=1e-6)
+    assert params.sigma == pytest.approx(0.00846802544993166, rel=1e-6)
     expected = HW["swaptions"]
     assert report.success is expected["success"]
     assert params.kappa == pytest.approx(expected["params"]["kappa"], rel=1e-6)
@@ -457,12 +477,18 @@ def test_scalar_cap_refit_replaces_piecewise_model_in_restored_market() -> None:
         market = MarketContext.from_json(result.market.to_json())
         models = json.loads(market.to_json())["cap_floor_hw1f_models"]
         assert len(models) == 1
-        assert models[0]["volatility"]["scalar"] > 0
+        # T+2 USNY spot (Jan 6), quarterly ACT/360 SOFR forwards.
+        # Invert the quoted cap premium under the payment measure at
+        # kappa 0.0342. Reprice the Apr 2 trade with the fitted volatility.
+        assert models[0]["volatility"]["scalar"] == pytest.approx(0.01061628919006621, rel=1e-8)
         return price_instrument(cap, market, "2025-01-02", "hull_white_1f").value.amount
 
     cold = restored_price(False)
     assert cold == pytest.approx(case["expected_pv"], abs=1e-6, rel=1e-10)
-    assert restored_price(True) == pytest.approx(cold, abs=1e-7, rel=0)
+    assert cold == pytest.approx(142795.33678656412, rel=1e-10)
+    warm = restored_price(True)
+    assert warm == pytest.approx(142795.33678656412, rel=1e-10)
+    assert warm == pytest.approx(cold, abs=1e-7, rel=0)
 
 
 def _cdx_calibration_envelope() -> dict[str, Any]:
@@ -516,17 +542,17 @@ def test_student_t_fit_reprices_the_settled_quote_after_market_restoration() -> 
     spec = wire["instrument"]["spec"]
     settlement, cash = spec["upfront"]
     assert settlement == quote["settlement_date"]
-    assert float(cash["amount"]) == quote["upfront_fraction"] * float(spec["notional"]["amount"])
+    expected = REFERENCE["student_t"]
+    assert quote["upfront_fraction"] == expected["upfront_fraction"]
+    assert float(cash["amount"]) == expected["upfront_usd"]
 
     def price() -> float:
         return price_instrument(CdsTranche.from_json(json.dumps(wire)), market, step["base_date"]).value.amount
 
-    net_pv = price()
-    assert abs(net_pv) < 1e-10
+    assert price() == pytest.approx(0.0, abs=1e-10, rel=0)
     spec["upfront"] = None
-    # The protection buyer pays this upfront in five days at the fixture's flat 3% rate.
-    assert price() - net_pv == pytest.approx(float(cash["amount"]) * math.exp(-0.03 * 5 / 365), abs=1e-10, rel=0)
-    spec["index_version"] += 1
+    assert price() == pytest.approx(expected["running_pv_usd"], abs=1e-10, rel=0)
+    spec["index_version"] = 2
     with pytest.raises(ValueError, match=r"Student-t fit.*different index"):
         price()
 

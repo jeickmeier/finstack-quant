@@ -113,12 +113,10 @@ fn test_contract_size_scales_value_linearly() {
     let pv_100 = call_100.value(&market, as_of).unwrap();
     let pv_200 = call_200.value(&market, as_of).unwrap();
 
-    approx_eq(
-        pv_200.amount(),
-        pv_100.amount() * 2.0,
-        0.1, // Allow 10 cent tolerance for rounding
-        "Double contract size should double value",
-    );
+    // QuantLib 1.43 BlackCalculator USD premiums, ACT/365F over 366 days.
+    // Split the ten-cent scaling allowance across the two positions.
+    approx_eq(pv_100.amount(), 1114.00313927822, 0.025, "100 shares");
+    approx_eq(pv_200.amount(), 2228.00627855643, 0.05, "200 shares");
 }
 
 #[test]
@@ -180,7 +178,7 @@ fn test_deep_itm_call_approaches_intrinsic() {
     let market = build_standard_market(as_of, spot, 0.25, 0.05, 0.0);
 
     let pv = call.value(&market, as_of).unwrap();
-    let intrinsic = (spot - strike) * call.quantity;
+    let intrinsic = 5_000.0;
 
     // Deep ITM short-dated should be close to intrinsic
     assert!(
@@ -191,7 +189,7 @@ fn test_deep_itm_call_approaches_intrinsic() {
     );
     // But not by too much for short dated
     assert!(
-        pv.amount() < intrinsic * 1.2,
+        pv.amount() < 6_000.0,
         "Deep ITM short dated call PV ({}) should be within 20% of intrinsic ({})",
         pv.amount(),
         intrinsic

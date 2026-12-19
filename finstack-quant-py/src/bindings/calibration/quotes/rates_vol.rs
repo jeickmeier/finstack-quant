@@ -26,12 +26,7 @@ pub(crate) fn extract_pillar(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.rates_vol", "RateQuote")]
-#[pyclass(
-    name = "RateQuote",
-    module = "finstack_quant.calibration",
-    frozen,
-    skip_from_py_object
-)]
+#[pyclass(name = "RateQuote", module = "finstack_quant.calibration", frozen)]
 #[derive(Clone)]
 pub struct PyRateQuote {
     pub(crate) inner: RateQuote,
@@ -162,12 +157,7 @@ wire_methods!(
 );
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.rates_vol", "CdsQuote")]
-#[pyclass(
-    name = "CdsQuote",
-    module = "finstack_quant.calibration",
-    frozen,
-    skip_from_py_object
-)]
+#[pyclass(name = "CdsQuote", module = "finstack_quant.calibration", frozen)]
 #[derive(Clone)]
 pub struct PyCdsQuote {
     pub(crate) inner: CdsQuote,
@@ -258,12 +248,7 @@ wire_methods!(
 );
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._quotes.rates_vol", "VolQuote")]
-#[pyclass(
-    name = "VolQuote",
-    module = "finstack_quant.calibration",
-    frozen,
-    skip_from_py_object
-)]
+#[pyclass(name = "VolQuote", module = "finstack_quant.calibration", frozen)]
 #[derive(Clone)]
 pub struct PyVolQuote {
     pub(crate) inner: VolQuote,

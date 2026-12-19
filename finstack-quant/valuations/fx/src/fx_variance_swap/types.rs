@@ -235,14 +235,21 @@ impl FxVarianceSwap {
         settlement: Date,
     ) -> Result<()> {
         let dom = context.get_discount(self.domestic_discount_curve_id.as_str())?;
-        let for_curve = context.get_discount(self.foreign_discount_curve_id.as_str())?;
         let dom_base = dom.base_date();
-        let for_base = for_curve.base_date();
-        if as_of < dom_base || as_of < for_base {
+        if as_of < dom_base {
             return Err(finstack_quant_core::Error::Validation(format!(
-                "FxVarianceSwap valuation as_of date ({}) precedes curve base date (dom {}, for {}).",
-                as_of, dom_base, for_base
+                "FxVarianceSwap valuation as_of date ({as_of}) precedes domestic curve base date ({dom_base})."
             )));
+        }
+        if as_of < final_observation {
+            let for_curve = context.get_discount(self.foreign_discount_curve_id.as_str())?;
+            let for_base = for_curve.base_date();
+            if as_of < for_base {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "FxVarianceSwap valuation as_of date ({}) precedes curve base date (dom {}, for {}).",
+                    as_of, dom_base, for_base
+                )));
+            }
         }
         if settlement < final_observation {
             return Err(finstack_quant_core::Error::Validation(format!(
@@ -363,15 +370,34 @@ impl FxVarianceSwap {
         pricer::realized_fraction_by_observations(self, as_of)
     }
 
-    /// Calculate partial realized variance for the elapsed period.
-    pub fn partial_realized_variance(&self, market: &MarketContext, as_of: Date) -> Result<f64> {
+    /// Calculate partial realized variance for the elapsed period, returning `None`
+    /// before the elected estimator reaches its minimum required sample count.
+    ///
+    /// # Arguments
+    ///
+    /// * `market` - Market context holding exact historical fixings or OHLC bars.
+    /// * `as_of` - Valuation date; observations on or before `as_of` count as completed.
+    ///
+    /// # Returns
+    ///
+    /// Annualized realized variance on completed contractual samples, or `None` when the
+    /// swap has fewer completed observations than the estimator requires.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if required historical series or exact fixings are missing or invalid.
+    pub fn partial_realized_variance(
+        &self,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> Result<Option<f64>> {
         pricer::partial_realized_variance(self, market, as_of)
     }
 
     /// Expected annualized variance of the still-unfixed return samples.
     /// Uses the same Gaussian projection and annualization convention as PV,
     /// including a known partial return since the most recent fixing. Returns
-    /// zero once the final observation is fixed; unsupported OHLC forecasts
+    /// `None` once the final observation is fixed; unsupported OHLC forecasts
     /// return a validation error before that date.
     ///
     /// # Arguments
@@ -379,7 +405,16 @@ impl FxVarianceSwap {
     /// * `market` - FX spot, exact historical fixings, domestic and foreign
     ///   discount curves, and the strike-smile surface used for replication.
     /// * `as_of` - Valuation date, which must not precede the curves' base dates.
-    pub fn remaining_forward_variance(&self, market: &MarketContext, as_of: Date) -> Result<f64> {
+    ///
+    /// # Returns
+    ///
+    /// Annualized forward variance over still-unfixed return intervals, or `None` when all
+    /// scheduled observations are complete.
+    pub fn remaining_forward_variance(
+        &self,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> Result<Option<f64>> {
         pricer::remaining_forward_variance(self, market, as_of)
     }
 }

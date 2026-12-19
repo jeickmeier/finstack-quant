@@ -21,8 +21,7 @@ use crate::errors::core_to_py;
     name = "SabrParameterData",
     module = "finstack_quant.core.market_data",
     frozen,
-    eq,
-    skip_from_py_object
+    eq
 )]
 #[derive(Clone, PartialEq)]
 pub struct PySabrParameterData {
@@ -91,12 +90,7 @@ fn extract_sabr_node(obj: &Bound<'_, PyAny>, idx: usize) -> PyResult<SabrParamet
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.vol_cube", "VolCube")]
-#[pyclass(
-    name = "VolCube",
-    module = "finstack_quant.core.market_data",
-    frozen,
-    skip_from_py_object
-)]
+#[pyclass(name = "VolCube", module = "finstack_quant.core.market_data", frozen)]
 #[derive(Clone)]
 pub struct PyVolCube {
     /// Shared Rust cube.

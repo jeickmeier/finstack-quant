@@ -15,7 +15,9 @@ instrument_class!(
     /// console.log(future.terms.contracts);
     /// future.free();
     /// ```
-    JsFxFuture, "FxFuture", FxFuture
+    JsFxFuture,
+    "FxFuture",
+    FxFuture
 );
 instrument_surface!(
     JsFxFuture,
@@ -68,13 +70,19 @@ builder_class!(
     /// updated.free();
     /// initial.free();
     /// ```
-    JsFxFutureBuilder, "FxFutureBuilder", FxFutureBuilder, JsFxFuture, |b| b.build()
+    JsFxFutureBuilder,
+    "FxFutureBuilder",
+    FxFutureBuilder,
+    JsFxFuture,
+    |b| b.build()
 );
 
 to_builder_method!(
     /// Seed an independent builder from the complete listed contract.
     /// @returns Builder carrying settlement, exchange marks and market identifiers.
-    JsFxFuture, "FxFuture", JsFxFutureBuilder
+    JsFxFuture,
+    "FxFuture",
+    JsFxFutureBuilder
 );
 
 setters!(JsFxFutureBuilder, "FxFutureBuilder", {

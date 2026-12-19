@@ -1,5 +1,5 @@
 {
-  "description": "Input-only agency mortgage contracts. One remaining monthly period, zero discounting, 60000 current / 100000 original collateral face. Independent coupon and settlement arithmetic is in host tests.",
+  "description": "Input-only agency mortgage contracts. One remaining monthly period, zero discounting, 60000 current / 100000 original collateral face. See mortgage in host_valuation_references.json for the independent coupon, settlement and financing values.",
   "as_of": "2026-03-01",
   "market": {
     "schema_version": 1,

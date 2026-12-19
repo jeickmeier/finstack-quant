@@ -1,10 +1,11 @@
 //! Forward variance projection and Carr-Madan smile replication for FX variance swaps.
 
-use super::{annualization_factor, get_historical_prices_with_dates, observation_dates};
+use super::{annualization_factor, load_close_history_for_schedule, prepare_schedule};
 use crate::fx_variance_swap::FxVarianceSwap;
 use finstack_quant_core::market_data::{
     surfaces::VolSurface, term_structures::DiscountCurve, traits::Discounting,
 };
+use finstack_quant_core::math::stable_positive_log_ratio;
 use finstack_quant_core::{
     Result,
     dates::{Date, DayCountContext},
@@ -17,6 +18,10 @@ use finstack_quant_models::closed_form::bs_price;
 use finstack_quant_models::types::{OptionMarketParams, OptionType};
 use finstack_quant_models::volatility::variance_replication::carr_madan_forward_variance;
 use finstack_quant_valuations_core::instruments::Instrument;
+use finstack_quant_valuations_core::instruments::pricing::variance_observations::{
+    PendingVarianceInterval, PendingVarianceSummary, PreparedVarianceSchedule,
+    check_replication_work_cap, project_pending_close_to_close,
+};
 use std::sync::Arc;
 
 struct VarianceReplicationContext {
@@ -67,19 +72,27 @@ pub(super) fn require_close_to_close_forecast(inst: &FxVarianceSwap) -> Result<(
 /// rates. A vanilla smile alone does not identify forward log-return second
 /// moments under general stochastic volatility or stochastic rates; there is
 /// no claim that this projection supplies that missing joint distribution.
-pub(super) fn remaining_squared_returns(
+pub(super) fn project_pending_summary(
     inst: &FxVarianceSwap,
     context: &MarketContext,
     as_of: Date,
-    obs_dates: &[Date],
+    schedule: &PreparedVarianceSchedule,
     historical_prices: &[f64],
-) -> Result<(f64, usize)> {
+) -> Result<PendingVarianceSummary> {
     require_close_to_close_forecast(inst)?;
     let ctx = VarianceReplicationContext::load(inst, context, as_of)?;
-    let mut total = finstack_quant_core::math::summation::NeumaierAccumulator::new();
-    let mut count = 0;
+    check_replication_work_cap(
+        schedule.pending_intervals(),
+        ctx.surface.secondary_values().len(),
+    )?;
+
+    let mut intervals = Vec::with_capacity(schedule.pending_intervals());
     let mut prior_boundary = None;
-    for window in obs_dates.windows(2).filter(|window| window[1] > as_of) {
+    for window in schedule
+        .dates()
+        .windows(2)
+        .filter(|window| window[1] > as_of)
+    {
         let start = window[0].max(as_of);
         let end = window[1];
         let start_variation = match prior_boundary {
@@ -88,31 +101,31 @@ pub(super) fn remaining_squared_returns(
         };
         let end_variation = cumulative_variation_with_ctx(inst, &ctx, as_of, end)?;
         prior_boundary = Some((end, end_variation));
-        let raw_variation = end_variation - start_variation;
-        let tolerance = 1e-12 * end_variation.abs().max(start_variation.abs()).max(1.0);
-        if raw_variation < -tolerance {
+        let variance_increment = end_variation - start_variation;
+        if variance_increment < 0.0 {
             return Err(finstack_quant_core::Error::Validation(format!(
-                "FX variance swap '{}': negative forward variation {raw_variation} over {start} to {end}; check smile calendar consistency and replication grid",
+                "FX variance swap '{}': negative forward variation {variance_increment} over {start} to {end}; check smile calendar consistency and replication grid",
                 inst.id,
             )));
         }
-        let variation = raw_variation.max(0.0);
-        let carry = (ctx.foreign.df_between_dates(start, end)?
-            / ctx.dom.df_between_dates(start, end)?)
-        .ln();
+        let carry = stable_positive_log_ratio(
+            ctx.foreign.df_between_dates(start, end)?,
+            ctx.dom.df_between_dates(start, end)?,
+        )?;
         let partial_return = if window[0] <= as_of {
             let last_fixing = historical_prices.last().copied().ok_or_else(|| {
                 finstack_quant_core::Error::Validation("FX variance missing latest fixing".into())
             })?;
-            (ctx.spot / last_fixing).ln()
+            stable_positive_log_ratio(ctx.spot, last_fixing)?
         } else {
             0.0
         };
-        let mean = partial_return + carry - 0.5 * variation;
-        total.add(variation + mean * mean)?;
-        count += 1;
+        intervals.push(PendingVarianceInterval {
+            log_forward_ratio: partial_return + carry,
+            variance_increment,
+        });
     }
-    Ok((total.get_total()?, count))
+    project_pending_close_to_close(&intervals, annualization_factor(inst))
 }
 
 fn cumulative_variation_with_ctx(
@@ -145,17 +158,14 @@ pub(crate) fn remaining_forward_variance(
     inst: &FxVarianceSwap,
     context: &MarketContext,
     as_of: Date,
-) -> Result<f64> {
-    let dates = observation_dates(inst)?;
-    if dates.last().is_some_and(|&date| as_of >= date) {
-        return Ok(0.0);
+) -> Result<Option<f64>> {
+    let schedule = prepare_schedule(inst, as_of)?;
+    if schedule.is_complete() {
+        return Ok(None);
     }
-    let prices = get_historical_prices_with_dates(inst, context, as_of, &dates)?;
-    let (sum, count) = remaining_squared_returns(inst, context, as_of, &dates, &prices)?;
-    if count == 0 {
-        return Ok(0.0);
-    }
-    Ok(annualization_factor(inst) * sum / count as f64)
+    let prices = load_close_history_for_schedule(inst, context, as_of, &schedule)?;
+    let summary = project_pending_summary(inst, context, as_of, &schedule, &prices)?;
+    Ok(Some(summary.annualized_variance))
 }
 
 #[cfg(test)]

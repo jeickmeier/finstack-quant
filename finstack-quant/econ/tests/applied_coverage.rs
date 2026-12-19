@@ -122,8 +122,8 @@ fn calibrated_signals_have_equal_expected_loss_and_a_level_shift_breaks_both_nul
 
 #[derive(Default)]
 struct Intervals {
-    errors: Vec<f64>,
-    total_se: f64,
+    estimates: Vec<f64>,
+    standard_errors: Vec<f64>,
     covered: usize,
 }
 
@@ -132,18 +132,21 @@ impl Intervals {
         assert!(
             se.is_finite() && se > 0. && lower.is_finite() && upper.is_finite() && lower <= upper
         );
-        self.errors.push(estimate - SLOPE);
-        self.total_se += se;
+        self.estimates.push(estimate);
+        self.standard_errors.push(se);
         self.covered += usize::from(lower <= SLOPE && SLOPE <= upper);
     }
 
     fn check(&self, name: &str, level: f64, bootstrapped: bool) -> f64 {
-        let n = self.errors.len() as f64;
-        let bias = self.errors.iter().sum::<f64>() / n;
-        let sd = (self.errors.iter().map(|e| (e - bias).powi(2)).sum::<f64>() / (n - 1.)).sqrt();
-        let se = self.total_se / n;
+        let n = self.estimates.len() as f64;
+        use finstack_quant_core::math::stats::{mean, std_dev};
+        let estimate = mean(&self.estimates).unwrap().unwrap();
+        let sd = std_dev(&self.estimates).unwrap().unwrap();
+        let se = mean(&self.standard_errors).unwrap().unwrap();
         let coverage = self.covered as f64 / n;
-        eprintln!("{name} samples={n} bias={bias:.5} sd={sd:.5} se={se:.5} coverage={coverage:.4}");
+        eprintln!(
+            "{name} samples={n} estimate={estimate:.5} sd={sd:.5} se={se:.5} coverage={coverage:.4}"
+        );
         let mc = (level * (1. - level) / n).sqrt();
         let (width, scale) = if bootstrapped {
             (3.5 * mc + 0.02, 0.25)
@@ -151,8 +154,8 @@ impl Intervals {
             (4. * mc + 0.01, 0.15)
         };
         assert!(
-            sd > 0. && bias.abs() <= 5. * sd / n.sqrt(),
-            "{name} bias {bias}"
+            sd > 0. && (estimate - SLOPE).abs() <= 5. * sd / n.sqrt(),
+            "{name} estimate {estimate}"
         );
         assert!((se / sd - 1.).abs() <= scale, "{name} se {se} vs sd {sd}");
         assert!(
@@ -212,8 +215,7 @@ fn two_way_intervals_capture_both_sources_of_dependence() -> Result<()> {
         );
     }
     let sd = study.check("two-way CR1", spec.level, false);
-    let expected = (2. / N as f64 + 1. / (N * N) as f64).sqrt();
-    assert!((sd / expected - 1.).abs() < 0.15);
+    assert!((sd - 0.225).abs() < 0.03375);
     Ok(())
 }
 

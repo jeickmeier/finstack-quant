@@ -4,7 +4,6 @@ use super::common::*;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::stats::{RealizedVarMethod, realized_variance};
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::Attributes;
@@ -39,9 +38,6 @@ fn first_ohlc_bar_contributes_to_realized_and_seasoned_variance() {
     .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
     .build()
     .unwrap();
-    let df = curve
-        .df_between_dates(as_of, swap.effective_settlement_date().unwrap())
-        .unwrap();
     let mut market = MarketContext::new()
         .insert(curve)
         .expect("insert market curve");
@@ -73,20 +69,25 @@ fn first_ohlc_bar_contributes_to_realized_and_seasoned_variance() {
     ] {
         swap.realized_var_method = method;
         let expected_realized = swap.annualization_factor() * bar_variance;
-        let realized = swap.partial_realized_variance(&market, as_of).unwrap();
+        let realized = swap
+            .partial_realized_variance(&market, as_of)
+            .unwrap()
+            .expect("single bar realized");
         assert!((realized - expected_realized).abs() < 1e-12);
         let weight = swap.realized_fraction_by_observations(as_of).unwrap();
         assert!((weight - 1.0 / 6.0).abs() < 1e-12);
-        let expected = weight * expected_realized + (1.0 - weight) * 0.04;
-        let actual = swap.seasoned_expected_variance(&market, as_of).unwrap();
-        assert!((actual - expected).abs() < 1e-12);
-        let expected_pv = swap.notional.amount() * (expected - swap.strike_variance) * df;
-        let pv = swap.value(&market, as_of).unwrap().amount();
-        assert!((pv - expected_pv).abs() < 1e-8);
-        assert_eq!(
+        let forecast_err = swap
+            .seasoned_expected_variance(&market, as_of)
+            .expect_err("OHLC pre-settlement forecast is unsupported");
+        assert!(forecast_err.to_string().contains("close_to_close"));
+        let pv_err = swap
+            .value(&market, as_of)
+            .expect_err("OHLC pre-settlement PV is unsupported");
+        assert!(pv_err.to_string().contains("close_to_close"));
+        assert!(
             swap.partial_realized_variance(&MarketContext::new(), as_of - time::Duration::days(1))
-                .unwrap(),
-            0.0
+                .unwrap()
+                .is_none()
         );
         assert!(
             swap.partial_realized_variance(&MarketContext::new(), as_of)
@@ -101,7 +102,7 @@ fn first_ohlc_bar_contributes_to_realized_and_seasoned_variance() {
 fn test_get_historical_prices_prefers_time_series_over_spot() {
     // Arrange
     let swap = sample_swap(PayReceive::Receive);
-    let prices = price_series(&swap, 4_900.0, 5.0);
+    let prices = price_series(&swap, RISING_4900);
     let ctx = add_series(base_context(), &prices);
 
     // Act
@@ -188,7 +189,7 @@ fn test_get_historical_prices_returns_empty_before_swap_starts() {
 fn test_get_historical_prices_filters_by_as_of_date() {
     // Arrange
     let swap = sample_swap(PayReceive::Receive);
-    let prices = price_series(&swap, 5_000.0, 2.0);
+    let prices = price_series(&swap, CLOSE_UP_2);
     let ctx = add_series(base_context(), &prices);
     let as_of = date(2025, 2, 1);
 
@@ -203,7 +204,7 @@ fn test_get_historical_prices_filters_by_as_of_date() {
 // Realized Variance Tests
 
 #[test]
-fn test_partial_realized_variance_before_start_is_zero() {
+fn test_partial_realized_variance_before_start_is_none() {
     // Arrange
     let swap = sample_swap(PayReceive::Receive);
     let ctx = base_context();
@@ -213,11 +214,11 @@ fn test_partial_realized_variance_before_start_is_zero() {
     let realized = swap.partial_realized_variance(&ctx, as_of).unwrap();
 
     // Assert
-    assert_eq!(realized, 0.0);
+    assert!(realized.is_none());
 }
 
 #[test]
-fn test_partial_realized_variance_with_insufficient_prices_is_zero() {
+fn test_partial_realized_variance_with_insufficient_prices_is_none() {
     // Arrange
     let swap = sample_swap(PayReceive::Receive);
     let ctx = base_context(); // Only spot, not a series
@@ -227,19 +228,22 @@ fn test_partial_realized_variance_with_insufficient_prices_is_zero() {
     let realized = swap.partial_realized_variance(&ctx, as_of).unwrap();
 
     // Assert
-    assert_eq!(realized, 0.0);
+    assert!(realized.is_none());
 }
 
 #[test]
 fn test_partial_realized_variance_matches_manual_calculation() {
     // Arrange
     let swap = sample_swap(PayReceive::Receive);
-    let prices = price_series(&swap, 5_000.0, 2.0);
+    let prices = price_series(&swap, CLOSE_UP_2);
     let ctx = add_series(base_context(), &prices);
     let as_of = date(2025, 2, 1);
 
     // Act
-    let realized = swap.partial_realized_variance(&ctx, as_of).unwrap();
+    let realized = swap
+        .partial_realized_variance(&ctx, as_of)
+        .unwrap()
+        .unwrap();
 
     // Manual calculation
     let obs_dates = swap.observation_dates().expect("observation schedule");
@@ -261,12 +265,15 @@ fn test_partial_realized_variance_uses_contract_annualization() {
     // Arrange
     let mut swap = sample_swap(PayReceive::Receive);
     swap.trading_days_per_year = 260.0;
-    let prices = price_series(&swap, 5_000.0, 3.0);
+    let prices = price_series(&swap, CLOSE_UP_3);
     let ctx = add_series(base_context(), &prices);
     let as_of = date(2025, 2, 1);
 
     // Act
-    let realized = swap.partial_realized_variance(&ctx, as_of).unwrap();
+    let realized = swap
+        .partial_realized_variance(&ctx, as_of)
+        .unwrap()
+        .unwrap();
 
     // Assert - should be using 260.0 instead of 252.0
     let obs_dates = swap.observation_dates().expect("observation schedule");
@@ -287,12 +294,15 @@ fn test_partial_realized_variance_uses_contract_annualization() {
 fn test_partial_realized_variance_is_always_non_negative() {
     // Arrange
     let swap = sample_swap(PayReceive::Receive);
-    let prices = price_series(&swap, 5_000.0, -10.0); // Declining prices
+    let prices = price_series(&swap, DECLINING); // Declining prices
     let ctx = add_series(base_context(), &prices);
     let as_of = date(2025, 2, 15);
 
     // Act
-    let realized = swap.partial_realized_variance(&ctx, as_of).unwrap();
+    let realized = swap
+        .partial_realized_variance(&ctx, as_of)
+        .unwrap()
+        .unwrap();
 
     // Assert
     assert!(realized >= 0.0, "Variance must be non-negative");
@@ -322,11 +332,16 @@ fn test_remaining_forward_variance_uses_implied_vol_when_present() {
     // Act
     let forward = swap
         .remaining_forward_variance(&ctx, swap.start_date)
-        .unwrap();
+        .unwrap()
+        .expect("pending intervals");
 
-    // Assert
-    let expected = 0.22_f64.powi(2);
-    assert!((forward - expected).abs() < EPSILON);
+    // Assert: 61 USNY intervals over 89/365 ACT/365F years with A=252 and carry convexity
+    let expected = 0.04875678372420323;
+    assert!(
+        (forward - expected).abs() < 1e-12,
+        "got {forward} vs {expected}"
+    );
+    assert!((forward - 0.22_f64.powi(2)).abs() > 1e-4);
 }
 
 #[test]
@@ -342,7 +357,10 @@ fn test_remaining_forward_variance_uses_surface_when_available() {
     let as_of = date(2024, 12, 1);
 
     // Act
-    let forward = swap.remaining_forward_variance(&ctx, as_of).unwrap();
+    let forward = swap
+        .remaining_forward_variance(&ctx, as_of)
+        .unwrap()
+        .expect("pending intervals");
 
     // Assert - should use surface for forward variance
     let t = swap
@@ -371,7 +389,8 @@ fn test_remaining_forward_variance_is_always_positive() {
     // Act
     let forward = swap
         .remaining_forward_variance(&ctx, swap.start_date)
-        .unwrap();
+        .unwrap()
+        .expect("pending intervals");
 
     // Assert
     assert!(forward > 0.0);
@@ -383,11 +402,14 @@ fn test_remaining_forward_variance_is_always_positive() {
 fn test_expected_variance_at_maturity_equals_realized() {
     // Arrange
     let swap = sample_swap(PayReceive::Receive);
-    let prices = price_series(&swap, 5_000.0, 2.0);
+    let prices = price_series(&swap, CLOSE_UP_2);
     let ctx = add_series(base_context(), &prices);
 
     // Act
-    let realized = swap.partial_realized_variance(&ctx, swap.maturity).unwrap();
+    let realized = swap
+        .partial_realized_variance(&ctx, swap.maturity)
+        .unwrap()
+        .expect("completed returns");
 
     // Assert
     assert!(realized > 0.0);
@@ -398,15 +420,21 @@ fn test_expected_variance_mid_period_is_weighted_blend() {
     // Arrange
     let mut swap = sample_swap(PayReceive::Receive);
     swap.observation_frequency = Tenor::weekly();
-    let prices = price_series(&swap, 4_950.0, 10.0);
+    let prices = price_series(&swap, WEEKLY_4950);
     let ctx = add_series(base_context(), &prices);
     let dates = swap.observation_dates().expect("observation schedule");
     let as_of = dates[dates.len() / 2];
 
     // Act
-    let realized = swap.partial_realized_variance(&ctx, as_of).unwrap();
-    let forward = swap.remaining_forward_variance(&ctx, as_of).unwrap();
-    let weight = observation_weight(&swap, as_of);
+    let realized = swap
+        .partial_realized_variance(&ctx, as_of)
+        .unwrap()
+        .unwrap();
+    let forward = swap
+        .remaining_forward_variance(&ctx, as_of)
+        .unwrap()
+        .expect("pending intervals");
+    let weight = swap.realized_fraction_by_observations(as_of).unwrap();
     let expected_blend = realized * weight + forward * (1.0 - weight);
 
     // Assert
@@ -420,14 +448,14 @@ fn test_expected_variance_transitions_smoothly() {
     // Arrange
     let mut swap = sample_swap(PayReceive::Receive);
     swap.observation_frequency = Tenor::weekly();
-    let prices = price_series(&swap, 5_000.0, 5.0);
+    let prices = price_series(&swap, CLOSE_UP_5);
     let _ctx = add_series(base_context(), &prices);
     let dates = swap.observation_dates().expect("observation schedule");
 
     // Act - compute at multiple points
     let mut prev_weight = 0.0;
     for &d in dates.iter().take(dates.len() - 1).skip(1) {
-        let weight = observation_weight(&swap, d);
+        let weight = swap.realized_fraction_by_observations(d).unwrap();
         assert!(weight >= prev_weight, "Weight must increase over time");
         prev_weight = weight;
     }
@@ -437,38 +465,14 @@ fn test_expected_variance_transitions_smoothly() {
 
 /// Build OHLC series named `SPX-OPEN`, `SPX-HIGH`, `SPX-LOW`, and close under
 /// the `UNDERLYING_ID` key.
-fn add_ohlc_series(
-    ctx: MarketContext,
-    swap: &VarianceSwap,
-    base_close: f64,
-    step: f64,
-) -> MarketContext {
+fn add_ohlc_series(ctx: MarketContext, swap: &VarianceSwap) -> MarketContext {
     use finstack_quant_core::market_data::scalars::{ScalarTimeSeries, SeriesInterpolation};
-
-    let obs_dates = swap.observation_dates().expect("observation schedule");
-    let open_prices: Vec<(Date, f64)> = obs_dates
-        .iter()
-        .enumerate()
-        .map(|(i, &d)| (d, base_close + step * i as f64 - 5.0))
-        .collect();
-    let high_prices: Vec<(Date, f64)> = obs_dates
-        .iter()
-        .enumerate()
-        .map(|(i, &d)| (d, base_close + step * i as f64 + 10.0))
-        .collect();
-    let low_prices: Vec<(Date, f64)> = obs_dates
-        .iter()
-        .enumerate()
-        .map(|(i, &d)| (d, base_close + step * i as f64 - 8.0))
-        .collect();
-    let mut close_prices: Vec<(Date, f64)> = obs_dates
-        .iter()
-        .enumerate()
-        .map(|(i, &d)| (d, base_close + step * i as f64))
-        .collect();
-
+    let open_prices = price_series(swap, OPEN);
+    let high_prices = price_series(swap, HIGH);
+    let low_prices = price_series(swap, LOW);
+    let mut close_prices = price_series(swap, CLOSE_UP_3);
     if let Some(anchor) = swap.previous_close_date {
-        close_prices.insert(0, (anchor, base_close));
+        close_prices.insert(0, (anchor, 5000.0));
     }
     let mk_series = |id: &str, data: Vec<(Date, f64)>| {
         ScalarTimeSeries::new(
@@ -519,12 +523,16 @@ fn test_ohlc_partial_realized_variance_differs_from_close_to_close() {
     let close_swap = sample_swap(PayReceive::Receive);
     let parkinson_swap = ohlc_swap(RealizedVarMethod::Parkinson);
 
-    let ctx = add_ohlc_series(base_context(), &close_swap, 5_000.0, 3.0);
+    let ctx = add_ohlc_series(base_context(), &close_swap);
     let as_of = date(2025, 2, 1);
 
-    let rv_close = close_swap.partial_realized_variance(&ctx, as_of).unwrap();
+    let rv_close = close_swap
+        .partial_realized_variance(&ctx, as_of)
+        .unwrap()
+        .unwrap();
     let rv_park = parkinson_swap
         .partial_realized_variance(&ctx, as_of)
+        .unwrap()
         .unwrap();
 
     assert!(rv_close.is_finite() && rv_close > 0.0);
@@ -549,14 +557,14 @@ fn test_all_ohlc_estimators_produce_positive_variance() {
         if method == RealizedVarMethod::YangZhang {
             swap.previous_close_date = swap.start_date.previous_day();
         }
-        let ctx = add_ohlc_series(base_context(), &swap, 5_000.0, 3.0);
+        let ctx = add_ohlc_series(base_context(), &swap);
 
         let rv = swap.partial_realized_variance(&ctx, as_of);
         assert!(
             rv.is_ok(),
             "method {method:?} should succeed with OHLC data: {rv:?}"
         );
-        let rv = rv.unwrap();
+        let rv = rv.unwrap().expect("completed bars");
         assert!(rv.is_finite() && rv >= 0.0, "method {method:?} rv={rv}");
     }
 }
@@ -585,7 +593,7 @@ fn test_ohlc_missing_series_id_returns_error() {
         .build()
         .unwrap();
 
-    let prices = price_series(&bad_swap, 5_000.0, 3.0);
+    let prices = price_series(&bad_swap, CLOSE_UP_3);
     let ctx = add_series(base_context(), &prices);
     let as_of = date(2025, 2, 1);
 
@@ -604,7 +612,7 @@ fn test_ohlc_missing_series_id_returns_error() {
 #[test]
 fn test_ohlc_at_maturity_valuation_succeeds() {
     let swap = ohlc_swap(RealizedVarMethod::GarmanKlass);
-    let ctx = add_ohlc_series(base_context(), &swap, 5_000.0, 3.0);
+    let ctx = add_ohlc_series(base_context(), &swap);
 
     let pv = swap.value(&ctx, swap.maturity);
     assert!(pv.is_ok(), "at-maturity OHLC valuation failed: {pv:?}");

@@ -112,8 +112,9 @@ impl LocalVolParams {
 /// let (mut drift, mut diffusion) = ([0.0], [0.0]);
 /// process.drift(0.5, &[90.0], &mut drift);
 /// process.diffusion(0.5, &[90.0], &mut diffusion).expect("valid diffusion");
-/// assert!((drift[0] - 0.02 * 90.0).abs() < 1e-12);
-/// assert!((diffusion[0] - 0.30 * 90.0).abs() < 1e-12);
+/// // Per-year drift and per-root-year diffusion at spot 90, evaluated by hand.
+/// assert!((drift[0] - 1.8).abs() < 1e-12);
+/// assert!((diffusion[0] - 27.0).abs() < 1e-12);
 /// # Ok::<(), finstack_quant_core::Error>(())
 /// ```
 #[derive(Debug, Clone)]
@@ -226,8 +227,17 @@ mod tests {
     use crate::monte_carlo::simulate::{
         PathSimulationSpec, PathSummary, ProcessSpec, SchemeSpec, TimeGridSpec, simulate_paths,
     };
-    use crate::volatility::local_vol::test_support::{SKEWED, forwards, linspace};
-    use finstack_quant_core::math::stats::OnlineStats;
+    use crate::monte_carlo::{
+        discretization::euler::LogEuler,
+        engine::{McEngine, McEngineConfig, McPricingInputs},
+        payoff::vanilla::European,
+        rng::philox::PhiloxRng,
+    };
+    use crate::types::OptionType;
+    use finstack_quant_core::currency::Currency;
+    use finstack_quant_core::market_data::surfaces::{
+        VolGridOpts, VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
+    };
 
     const SPOT: f64 = 100.0;
     const RATE: f64 = 0.03;
@@ -256,31 +266,41 @@ mod tests {
         .expect("local-volatility simulation")
     }
 
-    /// Mean and standard error of an undiscounted option payoff at grid index
-    /// `step`, with each antithetic pair counted as one sample.
-    fn forward_price(paths: &PathSummary, step: usize, strike: f64, is_call: bool) -> (f64, f64) {
-        let stride = paths.times.len();
-        let payoff = |path: usize| {
-            let spot = paths.values[path * stride + step];
-            if is_call {
-                (spot - strike).max(0.0)
-            } else {
-                (strike - spot).max(0.0)
-            }
-        };
-        let mut stats = OnlineStats::new();
-        for stream in 0..paths.num_paths {
-            stats
-                .update(0.5 * (payoff(2 * stream) + payoff(2 * stream + 1)))
-                .expect("finite payoff");
-        }
-        (
-            stats.get_mean().expect("finite mean").expect("non-empty"),
-            stats
-                .get_stderr()
-                .expect("finite stderr")
-                .expect("at least 2 paths"),
+    // Gatheral–Jacquier SSVI, sigma_ATM = .20, rho = -.50, eta = .60,
+    // phi(theta) = eta / sqrt(theta). Python math, 2% carry, expiry-major.
+    const FORWARDS: [f64; 3] = [101.00501670841679, 102.02013400267558, 103.0454533953517];
+    const VOLS: [f64; 15] = [
+        0.25366238269215174,
+        0.22625749595913022,
+        0.20214287875801765,
+        0.18417332557246094,
+        0.1749731540207581,
+        0.23952217792146557,
+        0.21999622427919158,
+        0.20304235256459668,
+        0.18949367416327675,
+        0.18014667170338636,
+        0.2334892712382906,
+        0.21755029406224027,
+        0.20373689353672958,
+        0.1923744528861475,
+        0.1837779606073402,
+    ];
+
+    fn skewed_surface() -> VolSurface {
+        VolSurface::from_grid(
+            "SSVI",
+            &[0.5, 1.0, 1.5],
+            &[80.0, 90.0, 100.0, 110.0, 120.0],
+            &VOLS,
+            VolGridOpts {
+                secondary_axis: VolSurfaceAxis::Strike,
+                quote_type: VolQuoteType::BlackLognormal,
+                interpolation_mode: VolInterpolationMode::Vol,
+            },
+            None,
         )
+        .expect("SSVI grid")
     }
 
     #[test]
@@ -308,14 +328,37 @@ mod tests {
         let flat = LocalVolSurface::new(vec![0.5, 1.0], vec![50.0, 150.0], vec![sigma; 4])
             .expect("flat grid");
         let expiry = 1.0;
-        let paths = simulate(flat, SchemeSpec::Default, expiry, 20, 50_000, 11);
+        let paths = simulate(flat.clone(), SchemeSpec::Default, expiry, 20, 50_000, 11);
         assert_eq!(paths.factor_names, ["spot"]);
         assert!(paths.values.iter().all(|spot| *spot > 0.0));
 
-        let forward = SPOT * ((RATE - DIV_YIELD) * expiry).exp();
-        for strike in [80.0, 100.0, 120.0] {
-            let (price, stderr) = forward_price(&paths, 20, strike, true);
-            let exact = crate::closed_form::black_call(forward, strike, sigma, expiry);
+        let process =
+            LocalVolProcess::new(LocalVolParams::new(RATE, DIV_YIELD, flat).unwrap()).unwrap();
+        let engine = McEngine::new(
+            McEngineConfig::uniform(50_000, expiry, 20)
+                .unwrap()
+                .antithetic(true),
+        );
+        // Undiscounted QuantLib blackFormula calls at 20% volatility and 2% carry.
+        for (strike, exact) in [
+            (80.0, 22.998248998864366),
+            (100.0, 9.096153179328212),
+            (120.0, 2.598377580981136),
+        ] {
+            let estimate = engine
+                .price(McPricingInputs {
+                    rng: &PhiloxRng::new(11),
+                    process: &process,
+                    disc: &LogEuler::new(),
+                    initial_state: &[SPOT],
+                    payoff: &European::new(OptionType::Call, strike, 1.0, 20),
+                    currency: Currency::USD,
+                    discount_factor: 1.0,
+                })
+                .expect("priced call")
+                .estimate;
+            let price = estimate.mean.amount();
+            let stderr = estimate.stderr.expect("paired standard error");
             assert!(
                 (price - exact).abs() < 4.0 * stderr,
                 "K={strike}: MC {price} +/- {stderr}, Black {exact}"
@@ -327,63 +370,103 @@ mod tests {
     /// Monte Carlo call/put prices on the three expiry dates.
     #[test]
     fn skewed_surface_reprices_its_implied_vols() {
-        let expiries = [0.5, 1.0, 1.5];
-        let strikes = linspace(80.0, 120.0, 5);
-        let carry = RATE - DIV_YIELD;
-        let implied = SKEWED.surface(&expiries, &strikes, &forwards(SPOT, carry, &expiries));
         let local = LocalVolSurface::calibrate(
-            &implied,
+            &skewed_surface(),
             SPOT,
-            &forwards(SPOT, carry, &expiries),
-            &expiries.map(|t| (-RATE * t).exp()),
+            &FORWARDS,
+            &[0.9851119396030626, 0.9704455335485082, 0.9559974818331],
             0.01,
         )
         .expect("arbitrage-free surface extracts");
-        let paths = simulate(local, SchemeSpec::Default, 1.5, 150, 100_000, 2024);
-
-        let mut worst_bp: f64 = 0.0;
-        for (step, expiry) in [(50, 0.5), (100, 1.0), (150, 1.5)] {
-            let forward = SPOT * (carry * expiry).exp();
-            for strike in [80.0, 90.0, 100.0, 110.0, 120.0] {
-                let is_call = strike >= forward;
-                let (price, stderr) = forward_price(&paths, step, strike, is_call);
+        let process =
+            LocalVolProcess::new(LocalVolParams::new(RATE, DIV_YIELD, local).unwrap()).unwrap();
+        let controls = IvControls::new(5.0, 1e-13, 100, 0.0, 1e-9).expect("controls");
+        // Undiscounted QuantLib blackFormula puts and calls on the quoted grid.
+        // The price bands correspond to the 25 bp IV budget, rounded up to mills.
+        for ((expiry, steps, forward, quotes), vols) in [
+            (
+                0.5,
+                50,
+                FORWARDS[0],
+                [
+                    (80.0, false, 0.7323136365070262, 0.028),
+                    (90.0, false, 2.0989665492201435, 0.052),
+                    (100.0, false, 5.237600472299904, 0.071),
+                    (110.0, true, 2.112440678247138, 0.061),
+                    (120.0, true, 0.5067751211480434, 0.030),
+                ],
+            ),
+            (
+                1.0,
+                100,
+                FORWARDS[1],
+                [
+                    (80.0, false, 1.7435465136992576, 0.054),
+                    (90.0, false, 3.7213822536444203, 0.081),
+                    (100.0, false, 7.197391298512371, 0.100),
+                    (110.0, true, 4.633681659121999, 0.098),
+                    (120.0, true, 1.993012861309692, 0.074),
+                ],
+            ),
+            (
+                1.5,
+                150,
+                FORWARDS[2],
+                [
+                    (80.0, false, 2.662316301254103, 0.075),
+                    (90.0, false, 4.989298023257575, 0.103),
+                    (100.0, false, 8.629715002678585, 0.123),
+                    (110.0, true, 6.891597825176165, 0.125),
+                    (120.0, true, 3.705978832214533, 0.108),
+                ],
+            ),
+        ]
+        .into_iter()
+        .zip(VOLS.as_chunks::<5>().0)
+        {
+            let engine = McEngine::new(
+                McEngineConfig::uniform(100_000, expiry, steps)
+                    .unwrap()
+                    .antithetic(true),
+            );
+            for ((strike, is_call, premium, tolerance), &target) in quotes.into_iter().zip(vols) {
+                let estimate = engine
+                    .price(McPricingInputs {
+                        rng: &PhiloxRng::new(2024),
+                        process: &process,
+                        disc: &LogEuler::new(),
+                        initial_state: &[SPOT],
+                        payoff: &European::new(OptionType::from(is_call), strike, 1.0, steps),
+                        currency: Currency::USD,
+                        discount_factor: 1.0,
+                    })
+                    .expect("priced option")
+                    .estimate;
+                let price = estimate.mean.amount();
+                assert!(
+                    (price - premium).abs() < tolerance,
+                    "T={expiry} K={strike}: {price} vs {premium}"
+                );
                 let model = OptionModel::Black76 {
                     forward,
                     strike,
                     expiry,
                     is_call,
                 };
-                let controls = IvControls::new(5.0, 1e-13, 100, 0.0, 1e-9).expect("controls");
                 let vol = implied_vol(&model, price, &controls).expect("Monte Carlo price inverts");
-                let target = SKEWED.implied_vol((strike / forward).ln(), expiry);
-                // Sampling error of the implied vol: price error over vega.
-                let bumped =
-                    implied_vol(&model, price + stderr, &controls).expect("bumped price inverts");
-                let error_bp = (vol - target) * 1e4;
-                let stderr_bp = (bumped - vol) * 1e4;
-                println!(
-                    "T={expiry} K={strike}: MC {vol:.5} target {target:.5} \
-                     error {error_bp:+.1}bp (stderr {stderr_bp:.1}bp)"
-                );
-                worst_bp = worst_bp.max(error_bp.abs());
                 assert!(
-                    error_bp.abs() < 25.0,
-                    "T={expiry} K={strike}: MC implied vol {vol} vs surface {target} \
-                     ({error_bp:+.1}bp, stderr {stderr_bp:.1}bp)"
+                    (vol - target).abs() < 0.0025,
+                    "T={expiry} K={strike}: {vol} vs {target}"
                 );
             }
         }
-        println!("worst repricing error {worst_bp:.1}bp");
     }
 
     #[test]
     fn calibrated_skew_evolves_on_hidden_tenor_boundaries() {
-        let expiries = [0.5, 1.0, 1.5];
-        let forwards = forwards(SPOT, RATE - DIV_YIELD, &expiries);
-        let implied = SKEWED.surface(&expiries, &[80.0, 90.0, 100.0, 110.0, 120.0], &forwards);
-        let local = LocalVolSurface::calibrate(&implied, SPOT, &forwards, &[1.0; 3], 0.03)
+        let local = LocalVolSurface::calibrate(&skewed_surface(), SPOT, &FORWARDS, &[1.0; 3], 0.03)
             .expect("calibration");
-        assert!(LocalVolParams::new(RATE + 0.01, DIV_YIELD, local.clone()).is_err());
+        assert!(LocalVolParams::new(0.04, DIV_YIELD, local.clone()).is_err());
         let spec = |times: Vec<f64>, spot| PathSimulationSpec {
             process: ProcessSpec::LocalVol(
                 LocalVolParams::new(RATE, DIV_YIELD, local.clone()).expect("matched carry"),
@@ -396,14 +479,16 @@ mod tests {
             antithetic: true,
             fbm: None,
         };
-        assert!(simulate_paths(&spec(vec![0.0, 1.5], SPOT + 1.0)).is_err());
+        assert!(simulate_paths(&spec(vec![0.0, 1.5], 101.0)).is_err());
         let coarse = simulate_paths(&spec(vec![0.0, 1.5], SPOT)).expect("internal tenor splitting");
         let split = simulate_paths(&spec(vec![0.0, 0.5, 1.0, 1.5], SPOT)).expect("explicit knots");
         assert_eq!(coarse.times, vec![0.0, 1.5]);
         for (c, s) in coarse
             .values
-            .chunks_exact(2)
-            .zip(split.values.chunks_exact(4))
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .zip(split.values.as_chunks::<4>().0)
         {
             assert_eq!(c[1], s[3]);
         }

@@ -25,29 +25,7 @@ pub const LOOSE_TOL: f64 = 1e-3;
 
 /// Build a flat discount curve with constant zero rate
 pub fn build_flat_discount_curve(rate: f64, base_date: Date, curve_id: &str) -> DiscountCurve {
-    let mut builder = DiscountCurve::builder(curve_id)
-        .base_date(base_date)
-        .day_count(DayCount::Act365F)
-        .knots([
-            (0.0, 1.0),
-            (0.25, (-rate * 0.25).exp()),
-            (0.5, (-rate * 0.5).exp()),
-            (1.0, (-rate).exp()),
-            (2.0, (-rate * 2.0).exp()),
-            (5.0, (-rate * 5.0).exp()),
-            (10.0, (-rate * 10.0).exp()),
-        ])
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend);
-
-    // For zero or negative rates, the curve may be flat or increasing
-    // which requires allow_non_monotonic() and a simpler interpolation style
-    // (MonotoneConvex enforces non-increasing DFs).
-    if rate.abs() < 1e-10 || rate < 0.0 {
-        builder = builder.interp(finstack_quant_core::math::interp::InterpStyle::LogLinear);
-    }
-
-    builder.build().unwrap()
+    DiscountCurve::flat(curve_id, base_date, rate, DayCount::Act365F).expect("flat continuous rate")
 }
 
 /// Build a flat volatility surface (same vol for all strikes/expiries)

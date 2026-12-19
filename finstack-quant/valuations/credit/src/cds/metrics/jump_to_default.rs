@@ -178,57 +178,84 @@ mod tests {
         let protection_start = date!(2025 - 02 - 01);
         // A wholly forward contract owes nothing on default before start, but
         // an earlier premium start still creates a default-accrual obligation.
-        for premium_start in [date!(2025 - 01 - 01), protection_start] {
-            for (side, mark) in [
-                (PayReceive::Pay, 250_000.0),
-                (PayReceive::Receive, -250_000.0),
-            ] {
-                let mut cds = contract(premium_start, protection_start);
-                cds.side = side;
-                let mut ctx = context(cds, date!(2025 - 01 - 31), mark);
-                let accrued = if premium_start < protection_start {
-                    10_000_000.0 * 0.01 * 30.0 / 360.0
-                } else {
-                    0.0
-                };
-                let expected_jtd = if mark > 0.0 { -accrued } else { accrued };
-                assert!(
-                    (JumpToDefaultCalculator.calculate(&mut ctx).expect("JTD") - expected_jtd)
-                        .abs()
-                        < 1e-8
-                );
-                assert_eq!(
-                    JumpToDefaultLgdOnlyCalculator
-                        .calculate(&mut ctx)
-                        .expect("LGD"),
-                    0.0
-                );
-                assert_eq!(
-                    DefaultExposureCalculator
-                        .calculate(&mut ctx)
-                        .expect("exposure"),
-                    -mark
-                );
-            }
+        // Thirty days of 100 bp premium on USD 10m ACT/360, signed by side.
+        for (premium_start, side, mark, expected_jtd, exposure) in [
+            (
+                date!(2025 - 01 - 01),
+                PayReceive::Pay,
+                250_000.0,
+                -8_333.333_333_333_334,
+                -250_000.0,
+            ),
+            (
+                date!(2025 - 01 - 01),
+                PayReceive::Receive,
+                -250_000.0,
+                8_333.333_333_333_334,
+                250_000.0,
+            ),
+            (
+                protection_start,
+                PayReceive::Pay,
+                250_000.0,
+                0.0,
+                -250_000.0,
+            ),
+            (
+                protection_start,
+                PayReceive::Receive,
+                -250_000.0,
+                0.0,
+                250_000.0,
+            ),
+        ] {
+            let mut cds = contract(premium_start, protection_start);
+            cds.side = side;
+            let mut ctx = context(cds, date!(2025 - 01 - 31), mark);
+            assert!(
+                (JumpToDefaultCalculator.calculate(&mut ctx).expect("JTD") - expected_jtd).abs()
+                    < 1e-8
+            );
+            assert_eq!(
+                JumpToDefaultLgdOnlyCalculator
+                    .calculate(&mut ctx)
+                    .expect("LGD"),
+                0.0
+            );
+            assert_eq!(
+                DefaultExposureCalculator
+                    .calculate(&mut ctx)
+                    .expect("exposure"),
+                exposure
+            );
         }
     }
 
     #[test]
     fn default_payout_uses_inclusive_start_and_exclusive_end() {
         let start = date!(2025 - 02 - 01);
-        for (as_of, eligible) in [
-            (date!(2025 - 01 - 31), false),
-            (start, true),
-            (date!(2025 - 02 - 02), true),
-            (date!(2026 - 09 - 19), true),
-            (date!(2026 - 09 - 20), false),
-            (date!(2026 - 09 - 21), false),
+        // USD 6m gross loss and USD 250k mark inside the interval. Outside
+        // it, there is no protection, even with an unsettled rolled coupon.
+        let covered = [
+            (PayReceive::Pay, 250_000.0, 6_000_000.0, 5_750_000.0),
+            (PayReceive::Receive, -250_000.0, -6_000_000.0, -5_750_000.0),
+        ];
+        let uncovered = [
+            (PayReceive::Pay, 250_000.0, 0.0, -250_000.0),
+            (PayReceive::Receive, -250_000.0, 0.0, 250_000.0),
+        ];
+        for (as_of, cases) in [
+            (date!(2025 - 01 - 31), uncovered),
+            (start, covered),
+            (date!(2025 - 02 - 02), covered),
+            (date!(2026 - 09 - 19), covered),
+            (date!(2026 - 09 - 20), uncovered),
+            (date!(2026 - 09 - 21), uncovered),
         ] {
-            for (side, sign) in [(PayReceive::Pay, 1.0), (PayReceive::Receive, -1.0)] {
+            for (side, mark, payout, exposure) in cases {
                 let mut cds = contract(start, start);
                 cds.side = side;
-                let mut ctx = context(cds, as_of, sign * 250_000.0);
-                let payout = if eligible { sign * 6_000_000.0 } else { 0.0 };
+                let mut ctx = context(cds, as_of, mark);
                 assert_eq!(
                     JumpToDefaultLgdOnlyCalculator
                         .calculate(&mut ctx)
@@ -239,9 +266,9 @@ mod tests {
                     DefaultExposureCalculator
                         .calculate(&mut ctx)
                         .expect("exposure"),
-                    payout - sign * 250_000.0
+                    exposure
                 );
-                if !eligible {
+                if payout == 0.0 {
                     // September 20 is Sunday: a pending rolled coupon does not
                     // extend the period over which a credit event is covered.
                     assert_eq!(
@@ -256,14 +283,16 @@ mod tests {
     #[test]
     fn current_protection_retains_accrued_premium_and_position_sign() {
         let start = date!(2025 - 01 - 01);
-        let expected = 6_000_000.0 - 10_000_000.0 * 0.01 * 31.0 / 360.0;
-        for (side, sign) in [(PayReceive::Pay, 1.0), (PayReceive::Receive, -1.0)] {
+        // USD 6m protection less 31 days accrued at 100 bp ACT/360.
+        for (side, expected) in [
+            (PayReceive::Pay, 5_991_388.888_888_889),
+            (PayReceive::Receive, -5_991_388.888_888_889),
+        ] {
             let mut cds = contract(start, start);
             cds.side = side;
             let mut ctx = context(cds, date!(2025 - 02 - 01), 0.0);
             assert!(
-                (JumpToDefaultCalculator.calculate(&mut ctx).expect("JTD") - sign * expected).abs()
-                    < 1e-8
+                (JumpToDefaultCalculator.calculate(&mut ctx).expect("JTD") - expected).abs() < 1e-8
             );
         }
     }

@@ -148,8 +148,14 @@ def half_life_interval(y: SeriesInput, spec: HalfLifeSpec) -> HalfLifeInterval:
     >>> from finstack_quant import econ
     >>> spread = [10, 12, 13, 17, 15, 19, 22, 21, 24, 22, 20, 23, 17, 19, 15, 16]
     >>> result = econ.half_life_interval(spread, {"seed": 42})
-    >>> round(result["phi"], 4) == round(econ.mean_reversion(spread)["phi"], 4)
-    True
+    >>> # OLS slope from the 15 lagged pairs, including a constant.
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(
+    ...     [result["phi"], econ.mean_reversion(spread)["phi"]],
+    ...     [0.6180811808118073, 0.6180811808118073],
+    ...     atol=1e-10,
+    ...     rtol=0,
+    ... )
     """
     ...
 
@@ -190,8 +196,11 @@ def ou_fit(y: SeriesInput, time_step: float) -> OuFit:
     >>> from finstack_quant import econ
     >>> spread = [10, 12, 13, 17, 15, 19, 22, 21, 24, 22, 20, 23, 17, 19, 15, 16]
     >>> model = econ.ou_fit(spread, time_step=1.0)
-    >>> model["speed"] > 0 and model["half_life"] > 0
-    True
+    >>> # Continuous-time equivalent of the AR(1) slope 0.6180811808118073.
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(
+    ...     [model["speed"], model["half_life"]], [0.4811354696145811, 1.4406486828235685], atol=1e-10, rtol=0
+    ... )
     """
     ...
 
@@ -236,8 +245,9 @@ def engle_granger(y: SeriesInput, x: SeriesInput, spec: EngleGrangerSpec) -> Eng
     >>> y = [1, 3, 2, 2, 5, 7, 6, 8, 6, 5, 7, 9]
     >>> x = [3, 2, 4, 2, 3, 6, 7, 7, 6, 4, 5, 8]
     >>> test = econ.engle_granger(y, x, {"lags": 0, "regression": "constant"})
-    >>> round(test["p_value"], 4)
-    0.0039
+    >>> # MacKinnon response surface at residual t = -4.18388906846.
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(test["p_value"], 0.0038582602148638694, atol=1e-10, rtol=0)
     """
     ...
 
@@ -281,8 +291,9 @@ def johansen(x: MatrixInput, spec: JohansenSpec) -> JohansenTest:
     >>> x = [3, 2, 4, 2, 3, 6, 7, 7, 6, 4, 5, 8]
     >>> data = [[a, b] for a, b in zip(y, x)]
     >>> fit = econ.johansen(data, {"names": ["y", "x"], "lags": 2, "regression": "constant"})
-    >>> round(fit["eigenvalues"][0], 4)
-    0.5496
+    >>> # Largest squared canonical correlation after projecting off lagged differences.
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(fit["eigenvalues"][0], 0.5495771546514374, atol=1e-10, rtol=0)
     """
     ...
 
@@ -374,7 +385,6 @@ def spread_study(data: MatrixInput, spec: SpreadStudySpec) -> SpreadStudy:
     Examples
     --------
     >>> from finstack_quant import econ
-    >>> spread = [10, 12, 13, 17, 15, 19, 22, 21, 24, 22, 20, 23, 17, 19, 15, 16]
     >>> spec = {
     ...     "lags": 1,
     ...     "bandwidth": 2,
@@ -383,7 +393,72 @@ def spread_study(data: MatrixInput, spec: SpreadStudySpec) -> SpreadStudy:
     ...     "regression": "constant",
     ...     "interval": {"seed": 42},
     ... }
-    >>> rows = [[2 * i + spread[i % 16], i + (i * 7) % 3] for i in range(64)]
+    >>> rows = [
+    ...     [10, 0],
+    ...     [14, 2],
+    ...     [17, 4],
+    ...     [23, 3],
+    ...     [23, 5],
+    ...     [29, 7],
+    ...     [34, 6],
+    ...     [35, 8],
+    ...     [40, 10],
+    ...     [40, 9],
+    ...     [40, 11],
+    ...     [45, 13],
+    ...     [41, 12],
+    ...     [45, 14],
+    ...     [43, 16],
+    ...     [46, 15],
+    ...     [42, 17],
+    ...     [46, 19],
+    ...     [49, 18],
+    ...     [55, 20],
+    ...     [55, 22],
+    ...     [61, 21],
+    ...     [66, 23],
+    ...     [67, 25],
+    ...     [72, 24],
+    ...     [72, 26],
+    ...     [72, 28],
+    ...     [77, 27],
+    ...     [73, 29],
+    ...     [77, 31],
+    ...     [75, 30],
+    ...     [78, 32],
+    ...     [74, 34],
+    ...     [78, 33],
+    ...     [81, 35],
+    ...     [87, 37],
+    ...     [87, 36],
+    ...     [93, 38],
+    ...     [98, 40],
+    ...     [99, 39],
+    ...     [104, 41],
+    ...     [104, 43],
+    ...     [104, 42],
+    ...     [109, 44],
+    ...     [105, 46],
+    ...     [109, 45],
+    ...     [107, 47],
+    ...     [110, 49],
+    ...     [106, 48],
+    ...     [110, 50],
+    ...     [113, 52],
+    ...     [119, 51],
+    ...     [119, 53],
+    ...     [125, 55],
+    ...     [130, 54],
+    ...     [131, 56],
+    ...     [136, 58],
+    ...     [136, 57],
+    ...     [136, 59],
+    ...     [141, 61],
+    ...     [137, 60],
+    ...     [141, 62],
+    ...     [139, 64],
+    ...     [142, 63],
+    ... ]
     >>> study = econ.spread_study(
     ...     rows, {"names": ["y", "x"], "periods": list(range(64)), "train_end": 31, "report": spec}
     ... )

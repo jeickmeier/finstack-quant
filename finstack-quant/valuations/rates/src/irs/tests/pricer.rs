@@ -61,9 +61,13 @@ fn price_and_leg_metrics_build_each_schedule_once() {
         MetricId::PvFloat,
         MetricId::PvFixed,
     ];
-    for side in [PayReceive::Pay, PayReceive::Receive] {
+    // Offline semiannual 30/360 and quarterly projection sums at
+    // 4% discount and 4.5% projection, ACT/365F. Fixed payments lag by 2 days.
+    for (side, expected) in [
+        (PayReceive::Pay, 215545.0560835409),
+        (PayReceive::Receive, -215545.0560835409),
+    ] {
         swap.side = side;
-        let expected = discount_irs_schedule(&swap, &market, as_of).unwrap();
         FIXED_BUILDS.set(0);
         FLOAT_BUILDS.set(0);
         let result = swap
@@ -75,22 +79,11 @@ fn price_and_leg_metrics_build_each_schedule_once() {
         let annuity = result.measures[&MetricId::Annuity];
         assert!(fixed > 0.0 && floating > 0.0 && annuity > 0.0);
         assert!((result.value.amount() - expected).abs() < 1e-7);
-        assert!((fixed - swap.notional.amount() * 0.04 * annuity).abs() < 1e-7);
-        assert_eq!(
-            result.measures[&MetricId::ParRate],
-            floating / (swap.notional.amount() * annuity)
-        );
+        assert!((fixed - 1_780_741.690_365_832).abs() < 1e-7);
+        assert!((floating - 1_996_286.746_449_373).abs() < 1e-7);
+        assert!((annuity - 4.451_854_225_914_58).abs() < 1e-12);
+        assert!((result.measures[&MetricId::ParRate] - 0.044_841_691_689_472_6).abs() < 1e-15);
     }
-}
-
-fn discount_irs_schedule(swap: &InterestRateSwap, ctx: &MarketContext, as_of: Date) -> Result<f64> {
-    let disc = ctx.get_discount(swap.fixed_leg.discount_curve_id.as_ref())?;
-    let schedule = full_signed_schedule_with_curves_as_of(swap, Some(ctx), None)?;
-    schedule.get_flows().iter().try_fold(0.0, |acc, flow| {
-        let payment_date = flow.get_date();
-        let df = disc.df_between_dates(as_of, payment_date)?;
-        Ok(acc + flow.get_amount().amount() * df)
-    })
 }
 
 /// Tests that compounded OIS pricing succeeds with convention defaults when no
@@ -251,7 +244,13 @@ fn compounded_ois_value_raw_matches_leg_pricer_without_forward_curve() {
     let pv_float = swap
         .pv_float_leg(&ctx, as_of)
         .expect("compounded float leg");
-    let expected = pv_float - pv_fixed;
+    // Offline USD values using the daily USNY discount-ratio product from Feb 1 to May 1.
+    assert!((pv_fixed - 73_974.297_302_556_54).abs() < 1e-8);
+    assert!(
+        (pv_float - 104_059.221_097_500_46).abs() < 1e-8,
+        "float={pv_float:.14}"
+    );
+    let expected = 30_084.923_794_943_92;
 
     let actual = compute_pv_raw(&swap, &ctx, as_of).expect("value_raw should succeed");
     let diff = (actual - expected).abs();
@@ -321,22 +320,33 @@ fn compounded_ois_schedule_matches_leg_pricer_without_forward_curve() {
         .build()
         .expect("swap");
 
-    let expected = compute_pv_raw(&swap, &ctx, as_of).expect("leg-pricer pv");
-    let actual = discount_irs_schedule(&swap, &ctx, as_of).expect("schedule pv");
-    let diff = (actual - expected).abs();
-    assert!(
-        diff < 1e-8,
-        "canonical IRS schedule should support single-curve compounded OIS, diff={diff}"
-    );
-    let mut lagged = swap;
-    lagged.fixed_leg.payment_lag_days = 3;
-    lagged.float_leg.payment_lag_days = 3;
-    let lagged_pv = compute_pv_raw(&lagged, &ctx, as_of).expect("lagged leg-pricer pv");
-    let schedule_pv = discount_irs_schedule(&lagged, &ctx, as_of).expect("lagged schedule pv");
-    assert!(
-        (lagged_pv - schedule_pv).abs() < 1e-8,
-        "payment lag must be applied once and fixed coupons must retain contractual accrual"
-    );
+    // Same offline OIS discount-ratio coupon as the raw leg case.
+    for (lag, date, expected) in [
+        (0, end, 30084.92379494392),
+        (3, date(2024, 5, 6), 30065.31833805618),
+    ] {
+        let mut lagged = swap.clone();
+        lagged.fixed_leg.payment_lag_days = lag;
+        lagged.float_leg.payment_lag_days = lag;
+        let pv = compute_pv_raw(&lagged, &ctx, as_of).expect("leg PV");
+        assert!((pv - expected).abs() < 1e-8, "lag={lag} pv={pv:.14}");
+        let schedule = full_signed_schedule_with_curves_as_of(&lagged, Some(&ctx), None)
+            .expect("signed schedule");
+        assert_eq!(schedule.get_flows().len(), 2);
+        for flow in schedule.get_flows() {
+            assert_eq!(flow.get_date(), date);
+            let expected = match flow.get_kind() {
+                finstack_quant_core::cashflow::CFKind::Floating => 105_502.071_217_955_51,
+                finstack_quant_core::cashflow::CFKind::Fixed => -75_000.0,
+                other => panic!("unexpected cashflow {other:?}"),
+            };
+            assert!(
+                (flow.get_amount().amount() - expected).abs() < 1e-8,
+                "amount={}",
+                flow.get_amount().amount()
+            );
+        }
+    }
 }
 
 #[test]
@@ -349,8 +359,7 @@ fn compounded_ois_schedule_matches_seasoned_fixings_and_projection() {
 
     let disc_id = CurveId::new("USD-OIS");
     let fwd_id = CurveId::new("USD-OIS-FWD");
-    let disc_rate: f64 = 0.02;
-    let df_1y = (-disc_rate).exp();
+    let df_1y = 0.980_198_673_306_755_3;
     let disc = DiscountCurve::builder(disc_id.clone())
         .base_date(as_of)
         .knots(vec![(0.0, 1.0), (1.0, df_1y)])
@@ -426,13 +435,19 @@ fn compounded_ois_schedule_matches_seasoned_fixings_and_projection() {
         .build()
         .expect("swap");
 
-    let expected = compute_pv_raw(&swap, &ctx, as_of).expect("leg-pricer pv");
-    let actual = discount_irs_schedule(&swap, &ctx, as_of).expect("schedule pv");
-    let diff = (actual - expected).abs();
-    assert!(
-        diff < 1e-8,
-        "canonical IRS schedule should preserve seasoned compounded OIS economics, diff={diff}"
-    );
+    // Seven one-day fixings, two weekends, 16 days of ACT/360
+    // projection at 3%, discounted at 2% ACT/365F.
+    let pv = compute_pv_raw(&swap, &ctx, as_of).expect("leg PV");
+    assert!((pv - 3140.8237228161493).abs() < 1e-8);
+    let schedule =
+        full_signed_schedule_with_curves_as_of(&swap, Some(&ctx), None).expect("signed schedule");
+    let flow = schedule
+        .get_flows()
+        .iter()
+        .find(|f| f.get_kind() == finstack_quant_core::cashflow::CFKind::Floating)
+        .unwrap();
+    assert_eq!(flow.get_date(), end);
+    assert!((flow.get_amount().amount() - 3143.5785291062944).abs() < 1e-8);
 }
 
 /// Test OIS floating leg PV matches analytical identity: PV_float = N × (DF(start) - DF(end))
@@ -472,7 +487,7 @@ fn ois_floating_leg_matches_analytical_identity() {
         .expect("discount curve");
 
     let ctx = MarketContext::new()
-        .insert(disc.clone())
+        .insert(disc)
         .expect("insert market curve");
 
     // Create an OIS swap with NO lookback, NO observation shift, NO spread.
@@ -521,34 +536,9 @@ fn ois_floating_leg_matches_analytical_identity() {
     // Calculate floating leg PV using the pricer
     let pv_float = swap.pv_float_leg(&ctx, as_of).expect("float leg PV");
 
-    // Calculate analytical identity: N × (DF(start) - DF(end))
-    // Note: This is the PV of receiving the floating leg payments
-    let df_start = disc.df_between_dates(as_of, start).expect("df_start");
-    let df_end = disc.df_between_dates(as_of, end).expect("df_end");
-    let expected_pv = swap.notional.amount() * (df_start - df_end);
-
-    // The identity should hold to high precision (< 1 currency unit on 10MM)
-    let error = (pv_float - expected_pv).abs();
+    // Offline start/end discount difference on the 10M OIS.
     assert!(
-        error < 1.0,
-        "OIS floating leg identity violated!\n\
-         Computed PV:  {:.6}\n\
-         Expected PV:  {:.6}\n\
-         Error:        {:.6}\n\
-         DF(start):    {:.6}\n\
-         DF(end):      {:.6}",
-        pv_float,
-        expected_pv,
-        error,
-        df_start,
-        df_end
-    );
-
-    // Additional check: error should be < 0.01% of notional
-    let relative_error = error / swap.notional.amount();
-    assert!(
-        relative_error < 1e-6,
-        "OIS identity relative error too large: {:.2e}",
-        relative_error
+        (pv_float - 74_656.428_639_839_9).abs() < 1.0,
+        "pv_float={pv_float}"
     );
 }

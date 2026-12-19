@@ -354,7 +354,6 @@ from finstack_quant._wire._common import (
     NotionalExchange as NotionalExchange,
     OidEirSpec as OidEirSpec,
     OidPolicy as OidPolicy,
-    OpenUnitIntervalF64Wire as OpenUnitIntervalF64Wire,
     OptionType as OptionType,
     OtcMarginSpec as OtcMarginSpec,
     OveradvancePolicy as OveradvancePolicy,
@@ -474,6 +473,7 @@ from finstack_quant._wire._common import (
     SwapNotional as SwapNotional,
     SwapPriority as SwapPriority,
     Swaption as Swaption,
+    TailConfidenceF64Wire as TailConfidenceF64Wire,
     TargetOcSpec as TargetOcSpec,
     Tarn as Tarn,
     TbaTerm as TbaTerm,
@@ -3272,17 +3272,16 @@ class VarResultDict(TypedDict):
 
     confidence_level: float
     """
-    Confidence level used
+    Confidence level used, strictly in `(0.5, 1)`
     """
-    expected_shortfall: float
+    expected_shortfall: NotRequired[float | None]
     """
-    Expected Shortfall (CVaR) at specified confidence level.
+    Expected Shortfall (CVaR) at specified confidence level (`None` when the
+    scenario distribution is empty).
 
-    Same loss convention as [`Self::var`]. The conditional tail
-    expectation: the average signed P&L over the worst `(1 - α)` fraction
-    of the distribution, computed as the mean of the interpolated quantile
-    function over `[0, 1 - α]`. By construction
-    `expected_shortfall <= var` (ES lies at or beyond VaR in the loss tail).
+    Same signed P&L convention as [`Self::var`], computed as the mean of
+    exactly the lowest `1 - confidence_level` empirical mass without zero
+    clipping. By construction `expected_shortfall <= var`.
     """
     num_scenarios: int
     """
@@ -3290,17 +3289,20 @@ class VarResultDict(TypedDict):
     """
     pnl_distribution: list[float]
     """
-    Full P&L distribution from historical simulation (sorted, worst first)
+    Full P&L distribution from historical simulation (sorted ascending, worst first)
     """
-    var: float
+    tail_mass: float
     """
-    Value-at-Risk at specified confidence level.
+    Tail mass `(1 - confidence_level) * num_scenarios` in observation units
+    """
+    var: NotRequired[float | None]
+    """
+    Value-at-Risk at specified confidence level (`None` when the scenario
+    distribution is empty).
 
-    Loss convention (workspace-wide): follows the P&L sign, so losses are
-    reported as **negative** numbers (zero for all-gain distributions),
-    matching `analytics::value_at_risk` and the portfolio risk engines.
-    The signed P&L at the `(1 - α)` quantile of the distribution, computed
-    by linear interpolation between bracketing order statistics.
+    Follows the signed P&L convention without zero clipping: negative
+    values represent losses, and positive values are preserved on all-gain
+    distributions.
     """
 
 class WaterfallDistribution(TypedDict):
@@ -5205,7 +5207,6 @@ __all__ = [
     "OasResult",
     "OidEirSpec",
     "OidPolicy",
-    "OpenUnitIntervalF64Wire",
     "OptionType",
     "OtcMarginSpec",
     "OveradvancePolicy",
@@ -5353,6 +5354,7 @@ __all__ = [
     "SwapPriority",
     "Swaption",
     "SwaptionConventions",
+    "TailConfidenceF64Wire",
     "TargetOcSpec",
     "Tarn",
     "TbaTerm",

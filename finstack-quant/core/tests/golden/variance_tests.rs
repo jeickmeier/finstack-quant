@@ -17,7 +17,7 @@ struct VarianceInputs {
     close: Vec<f64>,
     annualization_factor: f64,
     previous_close: Option<f64>,
-    method: String,
+    method: RealizedVarMethod,
 }
 
 /// Expected output for variance tests.
@@ -34,16 +34,6 @@ struct VarianceCase {
     expected: VarianceExpected,
 }
 
-fn method_from_str(s: &str) -> RealizedVarMethod {
-    match s.to_lowercase().as_str() {
-        "parkinson" => RealizedVarMethod::Parkinson,
-        "garman_klass" => RealizedVarMethod::GarmanKlass,
-        "rogers_satchell" => RealizedVarMethod::RogersSatchell,
-        "yang_zhang" => RealizedVarMethod::YangZhang,
-        _ => RealizedVarMethod::CloseToClose,
-    }
-}
-
 #[test]
 fn test_realized_variance_golden() {
     let path = golden_path!("data/realized_variance.json");
@@ -54,12 +44,19 @@ fn test_realized_variance_golden() {
     assert_eq!(suite.meta.suite_id, "realized_variance");
     assert!(!suite.meta.reference_source.name.is_empty());
     assert!(!suite.meta.generated.at.is_empty());
-    assert!(!suite.meta.generated.by.is_empty());
+    assert_eq!(
+        suite.meta.generated.by,
+        "scripts.golden.reference.realized_variance_reference"
+    );
+    assert_eq!(
+        suite.meta.generated.command.as_deref(),
+        Some("uv run --no-sync python -m scripts.golden.reference.realized_variance_reference")
+    );
     assert_eq!(suite.meta.status, "certified");
-    assert!(!suite.cases.is_empty(), "Suite should have test cases");
+    assert_eq!(suite.cases.len(), 4);
 
     for case in &suite.cases {
-        let method = method_from_str(&case.inputs.method);
+        let method = case.inputs.method;
         let result = realized_variance_ohlc(
             &case.inputs.open,
             &case.inputs.high,

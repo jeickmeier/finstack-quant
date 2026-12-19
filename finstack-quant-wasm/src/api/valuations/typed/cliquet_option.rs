@@ -19,7 +19,9 @@ instrument_class!(
     /// console.log(future.id);
     /// future.free();
     /// ```
-    JsCliquetOption, "CliquetOption", CliquetOption
+    JsCliquetOption,
+    "CliquetOption",
+    CliquetOption
 );
 instrument_surface!(
     JsCliquetOption,
@@ -102,13 +104,19 @@ builder_class!(
     /// updated.free();
     /// initial.free();
     /// ```
-    JsCliquetOptionBuilder, "CliquetOptionBuilder", CliquetOptionBuilder, JsCliquetOption, |b| b.build()
+    JsCliquetOptionBuilder,
+    "CliquetOptionBuilder",
+    CliquetOptionBuilder,
+    JsCliquetOption,
+    |b| b.build()
 );
 
 to_builder_method!(
     /// Seed an independent builder from the complete contract.
     /// @returns Builder carrying contractual terms, settlement state and market identifiers.
-    JsCliquetOption, "CliquetOption", JsCliquetOptionBuilder
+    JsCliquetOption,
+    "CliquetOption",
+    JsCliquetOptionBuilder
 );
 
 setters!(JsCliquetOptionBuilder, "CliquetOptionBuilder", {

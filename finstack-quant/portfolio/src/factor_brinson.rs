@@ -93,7 +93,7 @@
 //!   Quantitative Special Issue 2023, 216-223. `docs/REFERENCES.md#jeet-partani-2023`
 //!
 
-use crate::brinson::check_weights_sum;
+use crate::carino::check_weights_sum;
 use crate::error::{Error, Result};
 use finstack_quant_core::math::summation::NeumaierAccumulator;
 use serde::{Deserialize, Serialize};
@@ -440,20 +440,41 @@ mod tests {
         let sectors = vec![
             SectorPeriod {
                 sector: "Energy".into(),
-                portfolio_weight: -0.30,
-                benchmark_weight: 0.30,
-                portfolio_return: 0.02,
-                benchmark_return: 0.02,
+                portfolio_weight: finstack_quant_core::wire::DecimalWire(
+                    rust_decimal::Decimal::new(-3, 1),
+                ),
+                benchmark_weight: finstack_quant_core::wire::DecimalWire(
+                    rust_decimal::Decimal::new(3, 1),
+                ),
+                portfolio_return: Some(0.02),
+                benchmark_return: Some(0.02),
             },
             SectorPeriod {
                 sector: "Healthcare".into(),
-                portfolio_weight: 1.30,
-                benchmark_weight: 0.70,
-                portfolio_return: (1.25 * 0.05 + 0.05 * 0.01) / 1.30,
-                benchmark_return: 0.31 / 7.0,
+                portfolio_weight: finstack_quant_core::wire::DecimalWire(
+                    rust_decimal::Decimal::new(13, 1),
+                ),
+                benchmark_weight: finstack_quant_core::wire::DecimalWire(
+                    rust_decimal::Decimal::new(7, 1),
+                ),
+                portfolio_return: Some((1.25 * 0.05 + 0.05 * 0.01) / 1.30),
+                benchmark_return: Some(0.31 / 7.0),
             },
         ];
-        let bf = brinson_fachler(&sectors).expect("valid BF inputs");
+        let cfg = crate::brinson::BrinsonPeriodConfig {
+            start: time::macros::date!(2025 - 01 - 01),
+            end: time::macros::date!(2025 - 04 - 01),
+            currency: finstack_quant_core::currency::Currency::USD,
+            basis: crate::fi_attribution::FiReportingBasis {
+                portfolio_series_id: "PORT".into(),
+                benchmark_series_id: "BENCH".into(),
+                return_policy: "total_return".into(),
+                valuation: "eod".into(),
+                fx: "USD".into(),
+                fees: "gross".into(),
+            },
+        };
+        let bf = brinson_fachler(&sectors, &cfg).expect("valid BF inputs");
 
         close(bf.total_allocation, r.allocation, 1e-12, "BF allocation");
         // This is the one place classical BF and factor-Brinson

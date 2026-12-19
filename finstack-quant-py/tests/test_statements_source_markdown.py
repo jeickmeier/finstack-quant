@@ -62,7 +62,7 @@ def test_a_parsed_three_statement_document_imports() -> None:
     assert result.get("net_income", "2024Q2") == 120_000.0
     assert result.get("total_debt", "2025Q2") == 2_000_000.0
     assert result.get("total_debt", "2024Q4") == 2_050_000.0
-    assert result.get("fin.gross_margin", "2025Q2") == pytest.approx(570 / 1300)
+    assert result.get("fin.gross_margin", "2025Q2") == pytest.approx(0.43846153846153846)
     assert str(result.get_money("revenue", "2025Q2").currency) == "USD"
 
     # A dash is the zero the mapping states; repeated labels stay apart; a

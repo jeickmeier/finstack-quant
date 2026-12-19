@@ -1018,7 +1018,11 @@ mod tests {
 
     fn with_bases(horizon: u32) -> ForecastEvaluationSpec {
         let mut spec = two_models(horizon);
-        for (s, forecasts) in spec.schedule.iter().zip(spec.forecasts.chunks_exact_mut(2)) {
+        for (s, forecasts) in spec
+            .schedule
+            .iter()
+            .zip(spec.forecasts.as_chunks_mut::<2>().0)
+        {
             let period = s.origin - 1;
             let id = if let Some(release) = spec.actuals.iter().find(|r| r.period == period) {
                 release.id.clone()
@@ -1078,7 +1082,9 @@ mod tests {
         let mut spec = two_models(1);
         for (i, (row, outcome)) in spec
             .forecasts
-            .chunks_exact_mut(2)
+            .as_chunks_mut::<2>()
+            .0
+            .iter_mut()
             .zip(&mut spec.actuals)
             .enumerate()
         {
@@ -1092,7 +1098,13 @@ mod tests {
         assert_eq!(calibration.intercept, Some(1.0));
         assert_eq!(calibration.slope, Some(0.0));
         assert_eq!(group.comparisons[0].mean_difference, -2.);
-        for (row, outcome) in spec.forecasts.chunks_exact_mut(2).zip(&mut spec.actuals) {
+        for (row, outcome) in spec
+            .forecasts
+            .as_chunks_mut::<2>()
+            .0
+            .iter_mut()
+            .zip(&mut spec.actuals)
+        {
             row[0].value = Some(1.);
             row[1].value = Some(2.);
             outcome.value = 1e18;
@@ -1107,7 +1119,13 @@ mod tests {
     #[test]
     fn unavailable_tests_leave_descriptive_results_intact() {
         let mut spec = two_models(1);
-        for (row, y) in spec.forecasts.chunks_exact_mut(2).zip(&spec.actuals) {
+        for (row, y) in spec
+            .forecasts
+            .as_chunks_mut::<2>()
+            .0
+            .iter_mut()
+            .zip(&spec.actuals)
+        {
             row[0].value = Some(y.value);
             row[1].value = Some(y.value);
         }

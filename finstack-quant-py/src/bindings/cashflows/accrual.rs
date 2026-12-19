@@ -18,8 +18,7 @@ use crate::errors::core_to_py;
 #[pyclass(
     name = "ExCouponRule",
     module = "finstack_quant.cashflows.accrual",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone, Debug)]
 pub struct PyExCouponRule {
@@ -89,8 +88,7 @@ py_getters!(PyExCouponRule("ExCouponRule", module = "finstack_quant.cashflows.ac
 #[pyclass(
     name = "AccrualConfig",
     module = "finstack_quant.cashflows.accrual",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone, Debug)]
 pub struct PyAccrualConfig {
@@ -132,8 +130,7 @@ py_getters!(PyAccrualConfig("AccrualConfig", module = "finstack_quant.cashflows.
 #[pyclass(
     name = "AccrualIndex",
     module = "finstack_quant.cashflows.accrual",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone, Debug)]
 pub struct PyAccrualIndex {

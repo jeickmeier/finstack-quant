@@ -38,7 +38,8 @@ use crate::types::NodeId;
 ///
 /// let mut evaluator = Evaluator::new();
 /// let result = evaluator.evaluate(&model)?;
-/// assert!(result.get("gross_profit", &PeriodId::quarter(2025, 1).expect("valid period fixture")).is_some());
+/// assert_eq!(result.get("gross_profit", &PeriodId::quarter(2025, 1).expect("quarter")), Some(60000.0));
+/// assert_eq!(result.get("gross_profit", &PeriodId::quarter(2025, 2).expect("quarter")), Some(63000.0));
 /// # Ok(())
 /// # }
 /// ```

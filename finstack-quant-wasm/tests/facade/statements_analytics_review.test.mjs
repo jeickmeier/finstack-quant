@@ -24,7 +24,13 @@ test('backtesting rejects non-finite observations and arithmetic overflow', () =
     assert.throws(() => statements_analytics.backtestForecast([value], [0]), /finite/);
     assert.throws(() => statements_analytics.backtestForecast([0], [value]), /finite/);
   }
-  assert.throws(() => statements_analytics.backtestForecast([1e200], [0]), /overflow/);
+  assert.throws(
+    () => statements_analytics.backtestForecast([Number.MAX_VALUE], [-Number.MAX_VALUE]),
+    /overflow/
+  );
+  const huge = statements_analytics.backtestForecast([1e200], [0]);
+  assert.equal(huge.mae, 1e200);
+  assert.equal(huge.rmse, 1e200);
 });
 
 test('exit-multiple DCF sensitivity has no terminal growth shock', () => {

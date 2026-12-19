@@ -15,9 +15,9 @@
 //!
 //! // 1. Store a spot quote as a scalar
 //! let spot = MarketScalar::price(finstack_quant_core::money::Money::new(101.5, Currency::USD).expect("valid money fixture"));
-//! if let Some(m) = spot.get_price() {
-//!     assert_eq!(m.currency(), Currency::USD);
-//! }
+//! let m = spot.get_price().expect("currency price");
+//! assert_eq!(m.currency(), Currency::USD);
+//! assert_eq!(m.amount(), 101.5);
 //!
 //! // 2. Build a small time series with linear interpolation
 //! let ts = ScalarTimeSeries::new(

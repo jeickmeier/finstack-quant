@@ -1,8 +1,8 @@
 //! Tier 4: Realistic end-user multi-stage application workloads.
 //!
-//! 9 end-to-end financial and quantitative pipelines exercising public `finstack_quant_core` APIs.
+//! End-to-end financial and quantitative pipelines exercising public `finstack_quant_core` APIs.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::str::FromStr;
 use std::sync::Arc;
 
@@ -30,8 +30,9 @@ use finstack_quant_core::market_data::surfaces::{
 };
 use finstack_quant_core::market_data::term_structures::{
     BaseCorrelationCurve, CreditIndexData, DiscountCurve, ForwardCurve, HazardCurve,
-    InflationCurve, PriceCurve, PriceCurveKind,
+    InflationCurve, NelsonSiegelModel, ParametricCurve, PriceCurve, PriceCurveKind,
 };
+use finstack_quant_core::math::Compounding;
 use finstack_quant_core::math::interp::{
     ExtrapolationPolicy, InterpStyle, Interpolator, LogLinearStrategy, MonotoneConvexStrategy,
     PiecewiseQuadraticForwardStrategy,
@@ -40,14 +41,13 @@ use finstack_quant_core::math::linalg::{
     NearestCorrelationOpts, cholesky_correlation, factor_correlation_matrix, ledoit_wolf_shrinkage,
     nearest_correlation, symmetric_eigen, validate_correlation_matrix, validate_covariance_matrix,
 };
-use finstack_quant_core::math::random::{Pcg64Rng, SobolRng};
+use finstack_quant_core::math::random::SobolRng;
 use finstack_quant_core::math::solver_multi::{LevenbergMarquardtSolver, LmTerminationReason};
 use finstack_quant_core::math::stats::{
     OnlineStats, correlation, empirical_tail_mean, expected_shortfall, mean, quantile, variance,
 };
 use finstack_quant_core::math::summation::neumaier_sum;
 use finstack_quant_core::math::time_grid::TimeGrid;
-use finstack_quant_core::math::{Compounding, round_half_away};
 use finstack_quant_core::money::fx::{FxConversionPolicy, FxMatrix, SimpleFxProvider};
 use finstack_quant_core::money::{FormatOpts, Money};
 use finstack_quant_core::parallel::try_map_ordered;
@@ -61,35 +61,6 @@ fn assert_close(actual: f64, expected: f64, tol: f64, label: &str) {
         diff <= tol,
         "{label}: actual={actual:.16e}, expected={expected:.16e}, diff={diff:.3e} > tol={tol:.3e}"
     );
-}
-
-/// Midpoint-order Brownian bridge path `W(ts[0..=n])` from `n` standard normals.
-fn bridge_path(z: &[f64], ts: &[f64]) -> Vec<f64> {
-    fn visit(l: usize, r: usize, order: &mut Vec<usize>) {
-        if r - l > 1 {
-            let m = (l + r) / 2;
-            order.push(m);
-            visit(l, m, order);
-            visit(m, r, order);
-        }
-    }
-    let (n, mut w) = (z.len(), vec![0.0; z.len() + 1]);
-    if n == 0 {
-        return w;
-    }
-    w[n] = z[0] * ts[n].sqrt();
-    let mut order = Vec::with_capacity(n - 1);
-    visit(0, n, &mut order);
-    let mut placed = BTreeSet::from([0_usize, n]);
-    for (k, i) in order.into_iter().enumerate() {
-        let l = *placed.range(..i).next_back().expect("left neighbour");
-        let r = *placed.range(i + 1..).next().expect("right neighbour");
-        let (a, b, span) = (ts[i] - ts[l], ts[r] - ts[i], ts[r] - ts[l]);
-        w[i] = (a.min(b).sqrt() * (a.max(b) / span).sqrt())
-            .mul_add(z[k + 1], (b / span) * w[l] + (a / span) * w[r]);
-        placed.insert(i);
-    }
-    w
 }
 
 #[test]
@@ -106,22 +77,26 @@ fn t4_30y_bond_swap_schedule_npv_xirr_keyrate_ladder_and_canonical_digest() {
         .expect("sched");
     assert_eq!(sched.get_payment_dates().len(), 60);
 
-    let notional = 10_000_000.0_f64;
-    let coupon = 0.045_f64;
+    // QuantLib NYSE modified-following payment dates and explicit semiannual
+    // contractual amounts. Day counts and rounding are separate production calls.
+    let payments: Vec<(String, f64)> =
+        serde_json::from_str(include_str!("../math/fixtures/nyse_30y.json")).expect("30Y payments");
+    assert_eq!(payments.len(), 60);
     let mut flows = Vec::with_capacity(60);
-    for (i, w) in sched.get_dates().windows(2).enumerate() {
+    for (i, (date, amount)) in payments.into_iter().enumerate() {
+        let w = &sched.get_dates()[i..=i + 1];
         let yf = DayCount::Thirty360
             .year_fraction(w[0], w[1], DayCountContext::default())
             .expect("30/360");
-        let mut amt = notional * coupon * yf;
-        if i + 1 == 60 {
-            amt += notional;
-        }
-        let rounded = Money::new(amt, Currency::USD)
-            .expect("m")
+        assert_close(yf, 0.5, 1e-14, "semiannual accrual");
+        let d = sched.get_payment_dates()[i];
+        assert_eq!(d.to_string(), date);
+        let rounded = Money::new(amount, Currency::USD)
+            .expect("money")
             .round(2, RoundingMode::Bankers)
-            .expect("rnd");
-        flows.push((sched.get_payment_dates()[i], rounded));
+            .expect("round");
+        assert_eq!(rounded.amount(), amount);
+        flows.push((d, rounded));
     }
 
     let pillars = [
@@ -153,18 +128,17 @@ fn t4_30y_bond_swap_schedule_npv_xirr_keyrate_ladder_and_canonical_digest() {
 
     let pv0 = npv(&disc, as_of, &flows, false).expect("pv0");
     let mut xirr_flows = Vec::with_capacity(61);
-    xirr_flows.push((as_of, -pv0.amount()));
+    // Decimal Hagan–West forward integrals over ACT/365F times. The raw
+    // PV tolerance allows sub-cent accumulation error over all 60 payments.
+    assert_close(pv0.amount(), 9_335_950.519_654_073, 1e-6, "base PV");
+    xirr_flows.push((as_of, -9_335_950.519_654_073));
     for &(d, m) in &flows {
         xirr_flows.push((d, m.amount()));
     }
     let y = xirr(&xirr_flows).expect("xirr");
-    let repriced: f64 = flows
-        .iter()
-        .map(|&(d, m)| m.amount() / (1.0 + y).powf((d - as_of).whole_days() as f64 / 365.0))
-        .sum();
-    assert_close(repriced, pv0.amount(), 1e-4, "xirr repricing");
+    // Independent Decimal bisection on the fixed initial price.
+    assert_close(y, 0.049836459834409444, 1e-11, "annual yield");
 
-    // Parallel 1bp DV01.
     let par_ctx = base_ctx
         .bump([MarketBump::DiscountCurve {
             id: CurveId::new("USD-OIS"),
@@ -178,16 +152,20 @@ fn t4_30y_bond_swap_schedule_npv_xirr_keyrate_ladder_and_canonical_digest() {
         false,
     )
     .expect("pv_par");
-    let par_dv01 = pv_par.amount() - pv0.amount();
-    assert!(
-        par_dv01 < -10_000.0,
-        "30Y bond DV01 must be strongly negative"
-    );
-
+    assert_close(pv_par.amount(), 9_320_924.570_395_447, 1e-6, "parallel PV");
     // 7-bucket key-rate ladder: compare immutable bump vs reusable scratch in-place + revert.
     let buckets = [1.0, 2.0, 5.0, 10.0, 15.0, 20.0, 30.0];
     let mut scratch = base_ctx.clone();
-    let mut krd_sum = 0.0;
+    // Independently discounted payments under each triangular 1 bp shift.
+    let bucket_pvs = [
+        9_335_902.139_887_046,
+        9_335_739.823_074_222,
+        9_335_178.354_314_152,
+        9_334_567.831_950_74,
+        9_334_323.712_273_76,
+        9_333_435.195_872_34,
+        9_327_478.287_059_633,
+    ];
     for i in 0..buckets.len() {
         let spec = BumpSpec::triangular_key_rate_bucket_bp(
             buckets[..i].last().copied(),
@@ -226,13 +204,8 @@ fn t4_30y_bond_swap_schedule_npv_xirr_keyrate_ladder_and_canonical_digest() {
             buckets[i]
         );
         scratch.revert_scratch_bump(tok).expect("revert");
-        krd_sum += pv_imm.amount() - pv0.amount();
+        assert_close(pv_imm.amount(), bucket_pvs[i], 1e-6, "bucket PV");
     }
-    let rel_err = ((krd_sum - par_dv01) / par_dv01).abs();
-    assert!(
-        rel_err < 5e-3,
-        "KRD sum {krd_sum} vs parallel {par_dv01}, rel={rel_err}"
-    );
     assert_eq!(content_hash(&scratch).expect("reverted"), base_hash);
 }
 
@@ -275,26 +248,54 @@ fn t4_multicurrency_fx_portfolio_aggregation_shock_and_reporting() {
             .expect("ins");
     }
 
+    // Decimal one-year continuous discounting, FX conversion via quoted USD
+    // crosses and a 2% EUR/USD shock. Values are native PV, EUR PV, shocked EUR.
     let positions = [
-        ("USD-OIS", Currency::USD, 1_000_000_i64, 0.045, 1.0 / 1.0850),
-        ("EUR-OIS", Currency::EUR, 800_000, 0.030, 1.0),
-        ("GBP-OIS", Currency::GBP, 500_000, 0.042, 1.2650 / 1.0850),
+        (
+            "USD-OIS",
+            Currency::USD,
+            1_000_000_i64,
+            955_997.481_833_099_9,
+            881_103.669_892_258,
+            863_827.127_345_350_9,
+        ),
+        (
+            "EUR-OIS",
+            Currency::EUR,
+            800_000,
+            776_356.426_838_806_6,
+            776_356.426_838_806_6,
+            776_356.426_838_806_6,
+        ),
+        (
+            "GBP-OIS",
+            Currency::GBP,
+            500_000,
+            479_434.890_286_242_3,
+            558_972.475_771_517_5,
+            548_012.231_148_546_6,
+        ),
         (
             "JPY-OIS",
             Currency::JPY,
             120_000_000,
-            0.005,
-            1.0 / (152.50 * 1.0850),
+            119_401_497.503_121_88,
+            721_622.709_091_920_4,
+            707_473.244_207_765_1,
         ),
-        ("BHD-OIS", Currency::BHD, 250_000, 0.050, 2.65252 / 1.0850),
+        (
+            "BHD-OIS",
+            Currency::BHD,
+            250_000,
+            237_807.356_125_178_5,
+            581_372.136_653_602_2,
+            569_972.682_993_727_7,
+        ),
     ];
 
-    let t_yr = (d_settle - as_of).whole_days() as f64 / 365.0;
     let mut native_map: BTreeMap<Currency, Money> = BTreeMap::new();
     let mut eur_total = Money::zero(Currency::EUR);
-    let mut eur_by_ccy: BTreeMap<Currency, Money> = BTreeMap::new();
-    let mut expected_eur_total = 0.0_f64;
-    for (cid, ccy, notional, rate, fx_to_eur) in positions {
+    for (cid, ccy, notional, expected_native, expected_eur, _) in positions {
         let curve = ctx.get_discount(cid).expect("c");
         let pv = npv(
             curve.as_ref(),
@@ -303,7 +304,6 @@ fn t4_multicurrency_fx_portfolio_aggregation_shock_and_reporting() {
             false,
         )
         .expect("npv");
-        let expected_native = notional as f64 * (-rate * t_yr).exp();
         assert_close(
             pv.amount(),
             expected_native,
@@ -314,20 +314,17 @@ fn t4_multicurrency_fx_portfolio_aggregation_shock_and_reporting() {
         let conv = ctx
             .convert_money(pv, Currency::EUR, as_of, FxConversionPolicy::CashflowDate)
             .expect("conv");
-        let expected_eur = expected_native * fx_to_eur;
         assert_close(
             conv.amount.amount(),
             expected_eur,
             1e-5,
             &format!("eur converted pv {ccy}"),
         );
-        expected_eur_total += expected_eur;
-        eur_by_ccy.insert(ccy, conv.amount);
         eur_total = eur_total.checked_add(conv.amount).expect("add");
     }
     assert_close(
         eur_total.amount(),
-        expected_eur_total,
+        3_519_427.418_248_105,
         1e-4,
         "analytical eur portfolio total",
     );
@@ -389,25 +386,26 @@ fn t4_multicurrency_fx_portfolio_aggregation_shock_and_reporting() {
             policy: FxConversionPolicy::CashflowDate,
         }])
         .expect("shock");
-    for (ccy, &native_pv) in &native_map {
+    let mut shocked_total = Money::zero(Currency::EUR);
+    for (_, ccy, _, _, _, expected) in positions {
         let new_eur = shocked
             .convert_money(
-                native_pv,
+                native_map[&ccy],
                 Currency::EUR,
                 as_of,
                 FxConversionPolicy::CashflowDate,
             )
             .expect("sconv")
-            .amount
-            .amount();
-        let old_eur = eur_by_ccy[ccy].amount();
-        let factor = if *ccy == Currency::EUR {
-            1.0
-        } else {
-            1.0 / 1.02
-        };
-        assert_close(new_eur, old_eur * factor, 1e-5, &format!("shock {ccy}"));
+            .amount;
+        assert_close(new_eur.amount(), expected, 1e-5, &format!("shock {ccy}"));
+        shocked_total = shocked_total.checked_add(new_eur).expect("add");
     }
+    assert_close(
+        shocked_total.amount(),
+        3_465_641.712_534_196_7,
+        1e-4,
+        "shocked EUR total",
+    );
     let after_snap =
         serde_json::to_value(MarketContextState::try_from(&ctx).expect("s")).expect("v");
     assert_eq!(base_snap, after_snap);
@@ -515,7 +513,7 @@ fn t4_cross_asset_credit_vol_horizon_conditioning_and_snapshot_audit() {
         .expect("hier");
 
     let mut ctx = MarketContext::new()
-        .insert(dc.clone())
+        .insert(dc)
         .expect("dc")
         .insert(fc)
         .expect("fc")
@@ -548,7 +546,7 @@ fn t4_cross_asset_credit_vol_horizon_conditioning_and_snapshot_audit() {
             .expect("d")
             .df_on_date(fut)
             .expect("d"),
-        dc.df_on_date(fut).expect("f") / dc.df_on_date(horizon).expect("h"),
+        0.9290025125320758,
         1e-12,
         "conditioned df",
     );
@@ -605,7 +603,7 @@ fn t4_cross_asset_credit_vol_horizon_conditioning_and_snapshot_audit() {
     assert_eq!(content_hash(&reloaded).expect("rdigest"), digest);
     assert_eq!(
         reloaded.get_surface("EQ-VOL").expect("v").vols()[2].to_bits(),
-        (0.22_f64 * 1.05).to_bits()
+        0.231_f64.to_bits()
     );
     assert_eq!(
         reloaded
@@ -633,51 +631,51 @@ fn t4_cross_asset_credit_vol_horizon_conditioning_and_snapshot_audit() {
 }
 
 #[test]
-fn t4_qmc_32d_correlated_portfolio_mc_risk_pipeline() {
-    let run_mc = || -> (f64, f64, f64, f64, f64, Vec<f64>) {
-        let n_assets = 4_usize;
-        let steps = 8_usize;
-        let dim = n_assets * steps;
-        let paths = 2_048_usize;
-        let r = 0.03_f64;
-        let sigmas = [0.18, 0.22, 0.25, 0.15];
-        let corr = [
-            1.0, 0.5, 0.3, 0.2, 0.5, 1.0, 0.4, 0.25, 0.3, 0.4, 1.0, 0.35, 0.2, 0.25, 0.35, 1.0,
-        ];
-        let factor = cholesky_correlation(&corr, n_assets, 1e-12).expect("fac");
-        let grid = TimeGrid::uniform(1.0, steps).expect("grid");
-        let mut sobol = SobolRng::new(dim, Some(2026)).expect("sobol");
-        let mut z_all = vec![0.0; paths * dim];
-        sobol.fill_std_normals(&mut z_all).expect("fill");
+fn t4_qmc_32d_correlation_and_scenario_statistics() {
+    let n_assets = 4_usize;
+    let steps = 8_usize;
+    let dim = n_assets * steps;
+    let paths = 2_048_usize;
+    let corr = [
+        1.0, 0.5, 0.3, 0.2, 0.5, 1.0, 0.4, 0.25, 0.3, 0.4, 1.0, 0.35, 0.2, 0.25, 0.35, 1.0,
+    ];
+    let factor = cholesky_correlation(&corr, n_assets, 1e-12).expect("fac");
+    let grid = TimeGrid::uniform(1.0, steps).expect("grid");
+    let mut sobol = SobolRng::new(dim, Some(2026)).expect("sobol");
+    let mut z_all = vec![0.0; paths * dim];
+    sobol.fill_std_normals(&mut z_all).expect("fill");
 
-        let mut w_asset = vec![vec![0.0; steps + 1]; n_assets];
-        let mut pnls = Vec::with_capacity(paths);
-        let mut ind_dw = [0.0; 4];
-        let mut corr_dw = [0.0; 4];
-
-        for p in 0..paths {
-            let base = p * dim;
-            for (a, w) in w_asset.iter_mut().enumerate() {
-                *w = bridge_path(
-                    &z_all[base + a * steps..base + (a + 1) * steps],
-                    grid.times(),
-                );
-            }
-            let mut log_s = [0.0; 4];
-            for s in 0..steps {
-                let dt = grid.dts()[s];
-                for a in 0..n_assets {
-                    ind_dw[a] = w_asset[a][s + 1] - w_asset[a][s];
-                }
-                factor.apply(&ind_dw, &mut corr_dw).expect("apply");
-                for a in 0..n_assets {
-                    log_s[a] += (r - 0.5 * sigmas[a] * sigmas[a]) * dt + sigmas[a] * corr_dw[a];
-                }
-            }
-            let terminal: f64 = log_s.iter().map(|&ls| 25.0 * ls.exp()).sum();
-            pnls.push(terminal - 100.0);
+    assert_eq!(
+        grid.times(),
+        &[0.0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1.0]
+    );
+    assert_eq!(grid.dts(), &[0.125; 8]);
+    let mut cols = [Vec::new(), Vec::new(), Vec::new(), Vec::new()];
+    for normals in z_all.chunks_exact(n_assets) {
+        let mut draw = [0.0; 4];
+        factor.apply(normals, &mut draw).expect("correlated draw");
+        for (col, value) in cols.iter_mut().zip(draw) {
+            col.push(value);
         }
-
+    }
+    for (i, x) in cols.iter().enumerate() {
+        assert_eq!(x.len(), 16384);
+        for (j, y) in cols.iter().enumerate() {
+            assert_close(
+                correlation(x, y).expect("correlation").expect("sample"),
+                corr[i * n_assets + j],
+                0.03,
+                "Sobol correlation",
+            );
+        }
+    }
+    // NumPy PCG64 seed 2026, four correlated one-year lognormal assets at
+    // 25 each, drift 3% and volatilities 18%, 22%, 25%, 15%. Statistics
+    // use sample variance, R-7 quantile and a fractional 5% lower tail.
+    let pnls: Vec<f64> = serde_json::from_str(include_str!("../math/fixtures/pnl_2048.json"))
+        .expect("scenario returns");
+    assert_eq!(pnls.len(), paths);
+    let run_stats = || {
         // Split across 4 chunks and merge OnlineStats.
         let chunk_sz = paths / 4;
         let mut merged = OnlineStats::new();
@@ -694,11 +692,18 @@ fn t4_qmc_32d_correlated_portfolio_mc_risk_pipeline() {
         let mut copy = pnls.clone();
         let var95 = quantile(&mut copy, 0.05).expect("q").expect("s");
         let es95 = expected_shortfall(&pnls, 0.95).expect("es");
-        (m, v, ci, var95, es95, pnls)
+        (m, v, ci, var95, es95)
     };
-
-    let (m1, v1, ci1, var1, es1, pnls1) = run_mc();
-    let (m2, v2, _ci2, var2, es2, _) = run_mc();
+    let (m1, v1, ci1, var1, es1) = run_stats();
+    let (m2, v2, ci2, var2, es2) = run_stats();
+    assert_eq!(ci1.to_bits(), ci2.to_bits());
+    assert_close(m1, 3.1720582084183713, 1e-11, "mean");
+    assert_close(v1, 231.6346678286384, 1e-10, "variance");
+    // Student t critical value at 2047 degrees of freedom, Cornish–Fisher
+    // expansion through inverse degrees of freedom cubed.
+    assert_close(ci1, 0.6595409423789771, 1e-10, "95% half width");
+    assert_close(var1, -18.983661568211037, 1e-11, "5% quantile");
+    assert_close(es1, -23.649579018040953, 1e-11, "expected shortfall");
     assert_eq!(m1.to_bits(), m2.to_bits());
     assert_eq!(v1.to_bits(), v2.to_bits());
     assert_eq!(var1.to_bits(), var2.to_bits());
@@ -706,40 +711,33 @@ fn t4_qmc_32d_correlated_portfolio_mc_risk_pipeline() {
 
     assert_close(
         m1,
-        mean(&pnls1).expect("bm").expect("s"),
+        mean(&pnls).expect("bm").expect("s"),
         1e-11,
         "online vs batch mean",
     );
     assert_close(
         v1,
-        variance(&pnls1).expect("bv").expect("s"),
+        variance(&pnls).expect("bv").expect("s"),
         1e-10,
         "online vs batch var",
     );
     assert_close(
-        neumaier_sum(pnls1.iter().copied()).expect("s") / pnls1.len() as f64,
-        m1,
-        1e-11,
-        "neumaier",
+        neumaier_sum(pnls.iter().copied()).expect("s"),
+        6496.3752108408235,
+        1e-10,
+        "sum",
     );
-    let mut sorted_pnls1 = pnls1;
-    sorted_pnls1.sort_by(f64::total_cmp);
-    assert_eq!(
-        es1.to_bits(),
-        empirical_tail_mean(&sorted_pnls1, 1.0 - 0.95)
-            .expect("etm")
-            .to_bits()
+    let mut sorted = pnls;
+    sorted.sort_by(f64::total_cmp);
+    assert_close(
+        empirical_tail_mean(&sorted, 0.05).expect("tail"),
+        -23.649579018040953,
+        1e-11,
+        "sorted lower tail",
     );
     assert!(
         es1 <= var1,
         "coherent tail ordering ES={es1} <= VaR_5%={var1}"
-    );
-
-    // Discounted expected terminal value ≈ 100.0 within 3 * stderr (CI half-width covers ~1.96 stderr).
-    let disc_ev = (100.0 + m1) * (-0.03_f64).exp();
-    assert!(
-        (disc_ev - 100.0).abs() <= 1.6 * ci1,
-        "martingale check: disc_ev={disc_ev}, ci={ci1}"
     );
 }
 
@@ -747,49 +745,32 @@ fn t4_qmc_32d_correlated_portfolio_mc_risk_pipeline() {
 fn t4_lm_nonlinear_parametric_discount_curve_calibration() {
     let tenors = [0.25, 0.5, 1.0, 2.0, 3.0, 5.0, 7.0, 10.0, 15.0, 20.0];
     let truth = [0.045, -0.015, 0.02, 1.8];
-    let ns_rate = |p: &[f64], t: f64| -> f64 {
-        let u = t / p[3];
-        let e = (-u).exp();
-        let f1 = (1.0 - e) / u;
-        let f2 = f1 - e;
-        p[0] + p[1] * f1 + p[2] * f2
+    // Decimal Nelson–Siegel discounts at the calibration and holdout tenors.
+    // Core exposes the model and the solver. The callback only compares a
+    // production discount to a quote, leaving parameter validation to the model.
+    let targets = [
+        0.9919669846654738,
+        0.9830373510474419,
+        0.9633281657816921,
+        0.9204712207519185,
+        0.8772462112659682,
+        0.7967432808787034,
+        0.7254593368205834,
+        0.6324260244000162,
+        0.5046320516675374,
+        0.40292941254319525,
+    ];
+    let curve = |p: &[f64]| -> finstack_quant_core::Result<ParametricCurve> {
+        ParametricCurve::builder("NS")
+            .base_date(date!(2025 - 01 - 15))
+            .day_count(DayCount::Act365F)
+            .model(NelsonSiegelModel::ns(p[0], p[1], p[2], p[3])?)
+            .build()
     };
-    let targets: Vec<f64> = tenors
-        .iter()
-        .map(|&t| {
-            Compounding::Continuous
-                .df_from_rate(ns_rate(&truth, t), t)
-                .expect("df")
-        })
-        .collect();
-
     let res_fn = |p: &[f64], r: &mut [f64]| -> finstack_quant_core::Result<()> {
-        if p[3] <= 1e-6 {
-            return Err(Error::Validation("tau must be positive".to_string()));
-        }
+        let fitted = curve(p)?;
         for (i, &t) in tenors.iter().enumerate() {
-            let df = (-ns_rate(p, t) * t).exp();
-            r[i] = df - targets[i];
-        }
-        Ok(())
-    };
-    let jac_fn = |p: &[f64], j: &mut [f64]| -> finstack_quant_core::Result<()> {
-        for (i, &t) in tenors.iter().enumerate() {
-            let u = t / p[3];
-            let e = (-u).exp();
-            let f1 = (1.0 - e) / u;
-            let f2 = f1 - e;
-            let rate = p[0] + p[1] * f1 + p[2] * f2;
-            let df = (-rate * t).exp();
-            let df1_du = (u * e - (1.0 - e)) / (u * u);
-            let df2_du = df1_du + e;
-            let du_dtau = -t / (p[3] * p[3]);
-            let dr_dtau = (p[1] * df1_du + p[2] * df2_du) * du_dtau;
-            let row = i * 4;
-            j[row] = -t * df;
-            j[row + 1] = -t * df * f1;
-            j[row + 2] = -t * df * f2;
-            j[row + 3] = -t * df * dr_dtau;
+            r[i] = fitted.df(t)? - targets[i];
         }
         Ok(())
     };
@@ -799,33 +780,22 @@ fn t4_lm_nonlinear_parametric_discount_curve_calibration() {
     let fd = lm
         .solve_least_squares(res_fn, &init, tenors.len())
         .expect("fd");
-    let an = lm
-        .solve_least_squares_with_jacobian(res_fn, jac_fn, &init, tenors.len())
-        .expect("an");
     assert_eq!(
         fd.stats.termination_reason,
         LmTerminationReason::ConvergedResidualNorm
     );
-    assert_eq!(
-        an.stats.termination_reason,
-        LmTerminationReason::ConvergedResidualNorm
-    );
-    assert!(an.stats.residual_evals < fd.stats.residual_evals);
-    assert!(an.stats.final_residual_norm < 1e-10);
-    for (k, &t_val) in truth.iter().enumerate() {
-        assert_close(fd.params[k], t_val, 1e-7, "fd param");
-        assert_close(an.params[k], t_val, 1e-7, "an param");
+    assert!(fd.stats.final_residual_norm < 1e-10);
+    for (&actual, expected) in fd.params.iter().zip(truth) {
+        assert_close(actual, expected, 1e-7, "fit parameter");
     }
-
+    let fitted = curve(&fd.params).expect("fitted curve");
     let mut knots = vec![0.0];
     knots.extend_from_slice(&tenors);
     let mut vals = vec![1.0];
-    for &t in &tenors {
-        vals.push(
-            Compounding::Continuous
-                .df_from_rate(ns_rate(&an.params, t), t)
-                .expect("df"),
-        );
+    for (&t, expected) in tenors.iter().zip(targets) {
+        let df = fitted.df(t).expect("df");
+        assert_close(df, expected, 1e-10, "quote");
+        vals.push(df);
     }
     let ll = Interpolator::<LogLinearStrategy>::new(
         knots.clone().into_boxed_slice(),
@@ -854,10 +824,18 @@ fn t4_lm_nonlinear_parametric_discount_curve_calibration() {
     let mut max_err_pqf = 0.0_f64;
     let mut max_diff_mc_ll = 0.0_f64;
     let mut max_diff_pqf_ll = 0.0_f64;
-    for t in [0.75, 4.0, 8.5, 12.5] {
-        let d_true = Compounding::Continuous
-            .df_from_rate(ns_rate(&truth, t), t)
-            .expect("true df");
+    for (t, d_true) in [
+        (0.75, 0.9734311071562103),
+        (4.0, 0.8358089289284061),
+        (8.5, 0.6771193525584404),
+        (12.5, 0.5648187869815257),
+    ] {
+        assert_close(
+            fitted.df(t).expect("holdout"),
+            d_true,
+            1e-10,
+            "holdout discount",
+        );
         let d_ll = ll.interp(t).expect("ll");
         let d_mc = mc.interp(t).expect("mc");
         let d_pqf = pqf.interp(t).expect("pqf");
@@ -892,36 +870,59 @@ fn t4_lm_nonlinear_parametric_discount_curve_calibration() {
 }
 
 #[test]
+fn t4_lm_explicit_jacobian_and_numerical_derivatives() {
+    // Rosenbrock residuals have a known zero at (1,1). This isolates the
+    // solver's analytic-Jacobian contract from financial calibration.
+    let f = |p: &[f64], r: &mut [f64]| {
+        r.copy_from_slice(&[10.0 * (p[1] - p[0] * p[0]), 1.0 - p[0]]);
+        Ok(())
+    };
+    let j = |p: &[f64], j: &mut [f64]| {
+        j.copy_from_slice(&[-20.0 * p[0], 10.0, -1.0, 0.0]);
+        Ok(())
+    };
+    let lm = LevenbergMarquardtSolver::new(1e-11, 1e-12, 100).expect("lm");
+    let init = [0.8, 0.64];
+    let fd = lm.solve_least_squares(f, &init, 2).expect("numerical");
+    let an = lm
+        .solve_least_squares_with_jacobian(f, j, &init, 2)
+        .expect("analytical");
+    assert!(an.stats.residual_evals < fd.stats.residual_evals);
+    for fit in [an, fd] {
+        assert_eq!(
+            fit.stats.termination_reason,
+            LmTerminationReason::ConvergedResidualNorm
+        );
+        assert!(fit.stats.final_residual_norm < 1e-10);
+        assert_close(fit.params[0], 1.0, 1e-7, "x");
+        assert_close(fit.params[1], 1.0, 1e-7, "y");
+    }
+}
+
+#[test]
 fn t4_multi_asset_risk_matrix_repair_shrinkage_and_shock_generation() {
     let t = 60_usize;
     let n = 16_usize;
-    let mut rng = Pcg64Rng::new(9001, 3);
-    let mut panel = vec![0.0; t * n];
-    for row in 0..t {
-        let f1 = rng.normal(0.0, 0.015).expect("f1");
-        let f2 = rng.normal(0.0, 0.010).expect("f2");
-        for col in 0..n {
-            let eps = rng.normal(0.0, 0.012).expect("e");
-            let b1 = 0.4 + 0.04 * col as f64;
-            let b2 = if col % 2 == 0 { 0.3 } else { -0.2 };
-            panel[row * n + col] = b1 * f1 + b2 * f2 + eps;
-        }
+    // NumPy PCG64, seed 9001. Independent Ledoit–Wolf covariance uses a
+    // population covariance and Frobenius norms of centered outer products.
+    #[derive(serde::Deserialize)]
+    struct Panel {
+        panel: Vec<f64>,
+        shrinkage: f64,
+        covariance: Vec<f64>,
+        correlation: Vec<f64>,
+        repaired: Vec<f64>,
     }
-
-    let lw = ledoit_wolf_shrinkage(&panel, t, n).expect("lw");
-    validate_covariance_matrix(&lw.covariance, n).expect("valid cov");
-    let mut corr = vec![0.0; n * n];
-    for i in 0..n {
-        for j in 0..n {
-            corr[i * n + j] = if i == j {
-                1.0
-            } else {
-                lw.covariance[i * n + j]
-                    / (lw.covariance[i * n + i] * lw.covariance[j * n + j]).sqrt()
-            };
-        }
+    let data: Panel = serde_json::from_str(include_str!("../math/fixtures/shrinkage_16.json"))
+        .expect("factor panel");
+    let lw = ledoit_wolf_shrinkage(&data.panel, t, n).expect("lw");
+    validate_covariance_matrix(&lw.covariance, n).expect("valid");
+    assert_close(lw.shrinkage, data.shrinkage, 1e-13, "shrinkage intensity");
+    assert_eq!(lw.covariance.len(), data.covariance.len());
+    for (&actual, expected) in lw.covariance.iter().zip(data.covariance) {
+        assert_close(actual, expected, 1e-16, "shrunk covariance");
     }
-
+    let corr = data.correlation;
     // Trader-edited off-diagonal block defect creating mild non-PSD matrix.
     let mut broken = corr;
     broken[1] = 0.95;
@@ -935,6 +936,12 @@ fn t4_multi_asset_risk_matrix_repair_shrinkage_and_shock_generation() {
     let repaired =
         nearest_correlation(&broken, n, NearestCorrelationOpts::default()).expect("repair");
     validate_correlation_matrix(&repaired, n).expect("repaired valid");
+    // Independent NumPy eigendecomposition and Higham projection to
+    // convergence. Allow for the production solver's 1e-10 stopping threshold.
+    assert_eq!(repaired.len(), data.repaired.len());
+    for (&actual, &expected) in repaired.iter().zip(&data.repaired) {
+        assert_close(actual, expected, 1e-9, "repaired correlation");
+    }
     let (eigs, _) = symmetric_eigen(&repaired, n).expect("eig");
     assert!(eigs.iter().all(|&ev| ev >= -1e-10));
 
@@ -947,36 +954,35 @@ fn t4_multi_asset_risk_matrix_repair_shrinkage_and_shock_generation() {
     let mut cols: Vec<Vec<f64>> = (0..n).map(|_| Vec::with_capacity(n_shocks)).collect();
     let mut shock = vec![0.0; n];
     let mut port_vals = Vec::with_capacity(n_shocks);
-    let w = 1.0 / n as f64;
     for p in 0..n_shocks {
         let z = &zs[p * n..(p + 1) * n];
         factor.apply(z, &mut shock).expect("apply");
-        if p < 4 {
-            let fm = factor.factor_matrix();
-            for i in 0..n {
-                let dense: f64 = (0..n).map(|j| fm[i * n + j] * z[j]).sum();
-                assert_eq!(shock[i].to_bits(), dense.to_bits(), "bit-exact apply");
-            }
+        for (col, &value) in cols.iter_mut().zip(&shock) {
+            col.push(value);
         }
-        let mut port = 0.0;
-        for i in 0..n {
-            cols[i].push(shock[i]);
-            port += w * shock[i];
-        }
-        port_vals.push(port);
+        port_vals.push(mean(&shock).expect("mean").expect("equal exposures"));
     }
 
     for i in 0..n {
         for j in (i + 1)..n {
             let emp = correlation(&cols[i], &cols[j]).expect("c").expect("s");
-            assert_close(emp, repaired[i * n + j], 0.04, &format!("pair ({i},{j})"));
+            assert_close(
+                emp,
+                data.repaired[i * n + j],
+                0.04,
+                &format!("pair ({i},{j})"),
+            );
         }
     }
-    let analytic_port_var: f64 = (0..n)
-        .map(|i| (0..n).map(|j| w * w * repaired[i * n + j]).sum::<f64>())
-        .sum();
+    // NumPy equal-exposure quadratic form. The absolute tolerance equals
+    // the original 5% sampling budget over 2048 Sobol shocks.
     let emp_port_var = variance(&port_vals).expect("pv").expect("s");
-    assert!(((emp_port_var - analytic_port_var) / analytic_port_var).abs() < 0.05);
+    assert_close(
+        emp_port_var,
+        0.4493788141777658,
+        0.02246894070888829,
+        "portfolio variance",
+    );
 }
 
 #[test]
@@ -988,8 +994,15 @@ fn t4_fiscal_period_ltm_expr_dag_financial_model_pipeline() {
     assert_eq!(plan.iter().filter(|p| p.is_actual).count(), 12);
     assert_eq!(plan.iter().filter(|p| !p.is_actual).count(), 4);
 
-    let q_rev: Vec<f64> = (0..16).map(|i| 100.0 + 5.0 * i as f64).collect();
-    let q_ebitda: Vec<f64> = (0..16).map(|i| 22.0 + 1.5 * i as f64).collect();
+    // Explicit quarterly reports and independent trailing-four-quarter totals.
+    let q_rev = [
+        100.0, 105.0, 110.0, 115.0, 120.0, 125.0, 130.0, 135.0, 140.0, 145.0, 150.0, 155.0, 160.0,
+        165.0, 170.0, 175.0,
+    ];
+    let q_ebitda = [
+        22.0, 23.5, 25.0, 26.5, 28.0, 29.5, 31.0, 32.5, 34.0, 35.5, 37.0, 38.5, 40.0, 41.5, 43.0,
+        44.5,
+    ];
     let idx_by_id: BTreeMap<_, usize> = plan.iter().enumerate().map(|(i, p)| (p.id, i)).collect();
 
     let mut ltm_rev = Vec::with_capacity(16);
@@ -1003,8 +1016,10 @@ fn t4_fiscal_period_ltm_expr_dag_financial_model_pipeline() {
             ltm_ebitda.push(f64::NAN);
         } else {
             assert!(win.is_complete() && win.slots.len() == 4);
-            let r_sum: f64 = win.slots.iter().map(|id| q_rev[idx_by_id[id]]).sum();
-            let e_sum: f64 = win.slots.iter().map(|id| q_ebitda[idx_by_id[id]]).sum();
+            let r_sum: f64 =
+                neumaier_sum(win.slots.iter().map(|id| q_rev[idx_by_id[id]])).expect("LTM revenue");
+            let e_sum: f64 = neumaier_sum(win.slots.iter().map(|id| q_ebitda[idx_by_id[id]]))
+                .expect("LTM earnings");
             ltm_rev.push(r_sum);
             ltm_ebitda.push(e_sum);
         }
@@ -1035,11 +1050,27 @@ fn t4_fiscal_period_ltm_expr_dag_financial_model_pipeline() {
         .eval(&ctx, &[&ltm_rev, &ltm_ebitda], 16)
         .expect("eval");
 
-    assert_eq!(&margins[..3], &[0.0, 0.0, 0.0]);
-    for i in 3..16 {
-        let exp = round_half_away((ltm_ebitda[i] / ltm_rev[i]).clamp(0.0, 1.0), 4).expect("rnd");
-        assert_eq!(margins[i].to_bits(), exp.to_bits(), "q{i} margin");
-    }
+    assert_eq!(
+        &ltm_rev[3..],
+        &[
+            430.0, 450.0, 470.0, 490.0, 510.0, 530.0, 550.0, 570.0, 590.0, 610.0, 630.0, 650.0,
+            670.0
+        ]
+    );
+    assert_eq!(
+        &ltm_ebitda[3..],
+        &[
+            97.0, 103.0, 109.0, 115.0, 121.0, 127.0, 133.0, 139.0, 145.0, 151.0, 157.0, 163.0,
+            169.0
+        ]
+    );
+    assert_eq!(
+        &margins[..],
+        &[
+            0.0, 0.0, 0.0, 0.2256, 0.2289, 0.2319, 0.2347, 0.2373, 0.2396, 0.2418, 0.2439, 0.2458,
+            0.2475, 0.2492, 0.2508, 0.2522
+        ]
+    );
     assert_eq!(
         content_hash(&plan).expect("h1"),
         content_hash(&plan).expect("h2")
@@ -1077,14 +1108,15 @@ fn t4_market_context_state_contract_limits_and_canonical_sha256_pipeline() {
     let base = date!(2025 - 01 - 01);
     let build_large = |flip_tags: bool| -> MarketContext {
         let mut c = MarketContext::new();
-        for i in 0..16_usize {
-            let dc = DiscountCurve::flat(
-                format!("DISC-{i:02}"),
-                base,
-                0.03 + 0.001 * i as f64,
-                DayCount::Act365F,
-            )
-            .expect("dc");
+        for (i, rate) in [
+            0.03, 0.031, 0.032, 0.033, 0.034, 0.035, 0.036, 0.037, 0.038, 0.039, 0.040, 0.041,
+            0.042, 0.043, 0.044, 0.045,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let dc = DiscountCurve::flat(format!("DISC-{i:02}"), base, rate, DayCount::Act365F)
+                .expect("dc");
             c.insert_mut(dc).expect("ins");
         }
         let d0 = c.get_discount("DISC-00").expect("d0");
@@ -1132,14 +1164,26 @@ fn t4_market_context_state_contract_limits_and_canonical_sha256_pipeline() {
 }
 
 #[test]
-fn t4_parallel_try_map_ordered_deterministic_batch_valuation_and_error_parity() {
+fn t4_parallel_try_map_ordered_schedule_expressions_and_error_parity() {
+    // Independent 65-digit Decimal totals for 64 rows per task. The quoted
+    // ACT/360 and ACT/365F fractions use the unadjusted first accrual period.
+    #[derive(serde::Deserialize)]
+    struct Panel {
+        multipliers: Vec<f64>,
+        tasks: Vec<(String, f64, f64, f64)>,
+    }
+    let panel: Panel =
+        serde_json::from_str(include_str!("../math/fixtures/schedule_parallel.json"))
+            .expect("schedule cases");
+    assert_eq!(panel.multipliers.len(), 64);
+    assert_eq!(panel.tasks.len(), 128);
     let expr = CompiledExpr::new(Expr::bin_op(
         BinOp::Mul,
-        Expr::column("yf"),
+        Expr::bin_op(BinOp::Mul, Expr::column("yf"), Expr::column("multiplier")),
         Expr::bin_op(BinOp::Div, Expr::column("spread"), Expr::column("scale")),
     ))
     .expect("compile");
-    let ctx = SimpleContext::new(["yf", "spread", "scale"]).expect("ctx");
+    let ctx = SimpleContext::new(["yf", "spread", "scale", "multiplier"]).expect("ctx");
 
     let eval_task = |idx: usize, inject_fail: bool| -> finstack_quant_core::Result<f64> {
         if inject_fail {
@@ -1148,7 +1192,7 @@ fn t4_parallel_try_map_ordered_deterministic_batch_valuation_and_error_parity() 
                     let _ = calendar_by_id_strict("missing_cal_19")?;
                 }
                 47 => {
-                    let _ = expr.eval(&ctx, &[&[1.0], &[0.01], &[0.0]], 1)?;
+                    let _ = expr.eval(&ctx, &[&[1.0], &[0.01], &[0.0], &[1.0]], 1)?;
                 }
                 83 => {
                     let _ = Rate::from_str("bad%%")?;
@@ -1177,7 +1221,8 @@ fn t4_parallel_try_map_ordered_deterministic_batch_valuation_and_error_parity() 
             .grid(GridMode::Natural)
             .adjust_with(BusinessDayConvention::ModifiedFollowing, cal_id)
             .build()?;
-        let spread = Rate::from_str(&format!("{}bp", 50 + (idx % 40)))?.as_decimal();
+        let (quote, scale, accrual, _) = &panel.tasks[idx];
+        let spread = Rate::from_str(quote)?.as_decimal();
         let dc = if idx.is_multiple_of(2) {
             DayCount::Act360
         } else {
@@ -1188,10 +1233,17 @@ fn t4_parallel_try_map_ordered_deterministic_batch_valuation_and_error_parity() 
             sched.get_dates()[1],
             DayCountContext::default(),
         )?;
-        let yfs: Vec<f64> = (0..64).map(|r| base_yf * (1.0 + 0.01 * r as f64)).collect();
-        let spreads = vec![spread; 64];
-        let scales = vec![1.0 + 0.001 * idx as f64; 64];
-        let rows = expr.eval(&ctx, &[&yfs, &spreads, &scales], 64)?;
+        assert_close(base_yf, *accrual, 1e-15, "first accrual");
+        let rows = expr.eval(
+            &ctx,
+            &[
+                &[base_yf; 64],
+                &[spread; 64],
+                &[*scale; 64],
+                &panel.multipliers,
+            ],
+            64,
+        )?;
         neumaier_sum(rows)
     };
 
@@ -1201,6 +1253,12 @@ fn t4_parallel_try_map_ordered_deterministic_batch_valuation_and_error_parity() 
     let parallel = try_map_ordered(0..128_usize, |i| eval_task(i, false)).expect("parallel");
     assert_eq!(parallel.len(), serial.len());
     for i in 0..128 {
+        assert_close(
+            parallel[i],
+            panel.tasks[i].3,
+            1e-14,
+            "schedule expression sum",
+        );
         assert_eq!(
             parallel[i].to_bits(),
             serial[i].to_bits(),

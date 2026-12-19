@@ -17,8 +17,7 @@ type PenaltySteps<'py> = Vec<(Bound<'py, PyAny>, f64)>;
 #[pyclass(
     module = "finstack_quant.valuations.instruments",
     name = "BalloonSpec",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyBalloonSpec {
@@ -90,8 +89,7 @@ crate::bindings::macros::py_getters!(PyBalloonSpec("BalloonSpec", module = "fins
 #[pyclass(
     module = "finstack_quant.valuations.instruments",
     name = "PrepaymentPenalty",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyPrepaymentPenalty {
@@ -249,8 +247,7 @@ crate::bindings::macros::py_getters!(PyPrepaymentPenalty("PrepaymentPenalty", mo
 #[pyclass(
     module = "finstack_quant.valuations.instruments",
     name = "SpecialServicingSpec",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PySpecialServicingSpec {
@@ -294,8 +291,7 @@ crate::bindings::macros::py_getters!(PySpecialServicingSpec("SpecialServicingSpe
 #[pyclass(
     module = "finstack_quant.valuations.instruments",
     name = "LiquidationSpec",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyLiquidationSpec {

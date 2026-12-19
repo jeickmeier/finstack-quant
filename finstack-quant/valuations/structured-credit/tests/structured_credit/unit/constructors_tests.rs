@@ -1,7 +1,6 @@
 //! Tests for structured credit constructors and behavioral overrides.
 
 use finstack_quant_cashflows::builder::RateSpec;
-use finstack_quant_cashflows::builder::annual_to_monthly;
 use finstack_quant_cashflows::builder::{DefaultModelSpec, PrepaymentModelSpec};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, Tenor};
@@ -125,44 +124,41 @@ fn per_type_constructors_set_expected_assumptions() {
     // embedded registry's deal profiles
     // (`data/assumptions/structured_credit_assumptions.v1.json`).
     let (p, t) = (|| pool.clone(), || tranches.clone());
+    // Equivalent monthly decimal rates for annual 2%, 2%, 0.5% and 0.6%
+    // CDR. Computed offline from monthly survival, with 1e-12 for float noise.
     let cases = [
         (
             StructuredCredit::new_standard(finstack_quant_valuations_structured_credit::structured_credit::DealType::Abs, finstack_quant_valuations_structured_credit::structured_credit::StandardDealParams { id: "ABS".into(), pool: p(), tranches: t(), closing_date: closing, maturity: legal, discount_curve_id: "USD-OIS".into(), calendar_id: None }),
             DealType::Abs,
             Tenor::monthly(),
-            0.02,
+            0.001_682_142_552_740,
         ),
         (
             StructuredCredit::new_standard(finstack_quant_valuations_structured_credit::structured_credit::DealType::Clo, finstack_quant_valuations_structured_credit::structured_credit::StandardDealParams { id: "CLO".into(), pool: AssetPool { deal_type: DealType::Clo, ..p() }, tranches: t(), closing_date: closing, maturity: legal, discount_curve_id: "USD-OIS".into(), calendar_id: None }),
             DealType::Clo,
             Tenor::quarterly(),
-            0.02,
+            0.001_682_142_552_740,
         ),
         (
             StructuredCredit::new_standard(finstack_quant_valuations_structured_credit::structured_credit::DealType::Cmbs, finstack_quant_valuations_structured_credit::structured_credit::StandardDealParams { id: "CMBS".into(), pool: AssetPool { deal_type: DealType::Cmbs, ..p() }, tranches: t(), closing_date: closing, maturity: legal, discount_curve_id: "USD-OIS".into(), calendar_id: None }),
             DealType::Cmbs,
             Tenor::monthly(),
-            0.005,
+            0.000_417_624_589_193,
         ),
         (
             StructuredCredit::new_standard(finstack_quant_valuations_structured_credit::structured_credit::DealType::Rmbs, finstack_quant_valuations_structured_credit::structured_credit::StandardDealParams { id: "RMBS".into(), pool: AssetPool { deal_type: DealType::Rmbs, ..p() }, tranches: t(), closing_date: closing, maturity: legal, discount_curve_id: "USD-OIS".into(), calendar_id: None }),
             DealType::Rmbs,
             Tenor::monthly(),
-            0.006,
+            0.000_501_380_294_002,
         ),
     ];
 
-    for (sc, deal_type, expected_frequency, expected_cdr) in cases {
+    for (sc, deal_type, expected_frequency, expected_mdr) in cases {
         let sc = sc.expect("valid structured-credit dates");
 
         assert_eq!(sc.deal_type, deal_type);
         assert_eq!(sc.frequency, expected_frequency);
-        assert!(
-            (sc.credit_model.default_spec.mdr(1).unwrap()
-                - finstack_quant_cashflows::builder::annual_to_monthly(expected_cdr).unwrap())
-            .abs()
-                < 1e-12
-        );
+        assert!((sc.credit_model.default_spec.mdr(1).unwrap() - expected_mdr).abs() < 1e-12);
     }
 }
 
@@ -250,15 +246,12 @@ fn test_prepayment_spec_shapes_drive_monthly_rates() {
 
     sc.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.12);
     let cpr_rate = sc.credit_model.prepayment_spec.smm(1).unwrap();
-    assert!((cpr_rate - annual_to_monthly(0.12).unwrap()).abs() < 1e-12);
+    assert!((cpr_rate - 0.010_596_241_035_319).abs() < 1e-12);
 
     sc.credit_model.prepayment_spec = PrepaymentModelSpec::psa(2.0);
-    // PSA standard: CPR ramps linearly to 6% over the first 30 months.
-    let seasoning = 3;
-    let base_cpr = (seasoning as f64 / 30.0) * 0.06;
-    let expected = annual_to_monthly(base_cpr * 2.0).unwrap();
-    let psa_rate = sc.credit_model.prepayment_spec.smm(seasoning).unwrap();
-    assert!((psa_rate - expected).abs() < 1e-12);
+    // 200% PSA in month three implies annual CPR of 1.2%.
+    let psa_rate = sc.credit_model.prepayment_spec.smm(3).unwrap();
+    assert!((psa_rate - 0.001_005_542_539_128).abs() < 1e-12);
 }
 
 #[test]
@@ -281,29 +274,16 @@ fn test_default_spec_shapes_drive_monthly_rates() {
 
     sc.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.12);
     let cdr_rate = sc.credit_model.default_spec.mdr(1).unwrap();
-    assert!((cdr_rate - annual_to_monthly(0.12).unwrap()).abs() < 1e-12);
+    assert!((cdr_rate - 0.010_596_241_035_319).abs() < 1e-12);
 
     sc.credit_model.default_spec = DefaultModelSpec::sda(1.5);
 
-    // Canonical PSA SDA shape (`finstack_quant_cashflows::builder::SDA_PEAK_CDR`): CDR peaks at
-    // 0.6% in month 30, plateaus through month 60 and declines to 0.03%.
-    let sda_peak_month: u32 = 30;
-    let sda_peak_cdr: f64 = 0.006;
-    let sda_terminal_cdr: f64 = 0.0003;
-    let plateau_seasoning = sda_peak_month + 1;
-    let plateau_cdr = sda_peak_cdr * 1.5;
-    let expected_plateau = 1.0 - (1.0 - plateau_cdr).powf(1.0 / 12.0);
-    let plateau_rate = sc.credit_model.default_spec.mdr(plateau_seasoning).unwrap();
-    assert!((plateau_rate - expected_plateau).abs() < 1e-12);
-
-    // Months 61-120 decline linearly from the peak to the terminal CDR;
-    // month 90 sits halfway through the decline.
-    let decline_seasoning = 90;
-    let frac = f64::from(decline_seasoning - 60) / 60.0;
-    let decline_cdr = (sda_peak_cdr - frac * (sda_peak_cdr - sda_terminal_cdr)) * 1.5;
-    let expected_decline = 1.0 - (1.0 - decline_cdr).powf(1.0 / 12.0);
-    let decline_rate = sc.credit_model.default_spec.mdr(decline_seasoning).unwrap();
-    assert!((decline_rate - expected_decline).abs() < 1e-12);
+    // At 150% SDA the plateau and mid-decline CDRs are 0.9% and
+    // 0.4725%. Compare their monthly equivalents calculated offline.
+    let plateau = sc.credit_model.default_spec.mdr(31).unwrap();
+    let decline = sc.credit_model.default_spec.mdr(90).unwrap();
+    assert!((plateau - 0.000_753_111_656_632).abs() < 1e-12);
+    assert!((decline - 0.000_394_605_297_878).abs() < 1e-12);
 }
 
 #[test]

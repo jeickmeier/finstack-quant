@@ -20,19 +20,7 @@ use finstack_quant_valuations::metrics::MetricId;
 use time::macros::date;
 
 fn build_flat_discount(rate: f64, base_date: Date, curve_id: &str) -> DiscountCurve {
-    DiscountCurve::builder(curve_id)
-        .base_date(base_date)
-        .day_count(DayCount::Act360)
-        .knots([
-            (0.0, 1.0),
-            (1.0, (-rate).exp()),
-            (5.0, (-rate * 5.0).exp()),
-            (10.0, (-rate * 10.0).exp()),
-        ])
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .unwrap()
+    DiscountCurve::flat(curve_id, base_date, rate, DayCount::Act360).expect("flat discount curve")
 }
 
 fn build_flat_hazard(
@@ -87,7 +75,7 @@ fn test_regional_cds_lifecycle_fixtures_na_eu_asia() {
         let detected = ConventionRegistry::try_global()
             .expect("CDS registry")
             .primary_cds_family(currency)
-            .unwrap_or(CdsConvention::IsdaNa);
+            .expect("primary CDS family must be registered");
         assert_eq!(detected, expected_convention);
         assert_eq!(
             detected.get_spec().expect("CDS registry").day_count,
@@ -155,7 +143,7 @@ fn test_par_spread_approximation() {
     let par_spread = *result.measures.get("par_spread").unwrap();
 
     // Expected: 0.01 × 0.6 × 10_000 = 60 bp
-    let expected_triangle_bp = hazard_rate * (1.0 - recovery) * 10_000.0;
+    let expected_triangle_bp = 60.0;
     assert!(
         (par_spread - expected_triangle_bp).abs() < 15.0,
         "Par spread={:.2} bp should be close to credit triangle {:.2} bp (|diff|<15bp)",
@@ -399,10 +387,10 @@ fn test_hazard_rate_sensitivity_monotonic() {
         assert!(
             npvs[i].1 > npvs[i - 1].1,
             "Protection buyer NPV should increase with hazard rate: \
-             {:.3}% NPV={:.0} <= {:.3}% NPV={:.0}",
-            npvs[i - 1].0 * 100.0,
+             {:.5} NPV={:.0} <= {:.5} NPV={:.0}",
+            npvs[i - 1].0,
             npvs[i - 1].1,
-            npvs[i].0 * 100.0,
+            npvs[i].0,
             npvs[i].1
         );
     }
@@ -448,10 +436,10 @@ fn test_recovery_rate_sensitivity_monotonic() {
         assert!(
             npvs[i].1 < npvs[i - 1].1,
             "Protection buyer NPV should decrease with recovery rate: \
-             {:.0}% NPV={:.0} >= {:.0}% NPV={:.0}",
-            npvs[i - 1].0 * 100.0,
+             {:.2} NPV={:.0} >= {:.2} NPV={:.0}",
+            npvs[i - 1].0,
             npvs[i - 1].1,
-            npvs[i].0 * 100.0,
+            npvs[i].0,
             npvs[i].1
         );
     }
@@ -508,24 +496,8 @@ fn test_expected_loss_formula_validation() {
 
     let expected_loss = *result.measures.get("expected_loss").unwrap();
 
-    // Calculate time to maturity using the hazard curve's time axis (what ExpectedLoss uses).
-    let hazard = market.get_hazard("CORP_HAZARD").unwrap();
-    let t_maturity = hazard
-        .day_count()
-        .year_fraction(
-            as_of,
-            end,
-            finstack_quant_core::dates::DayCountContext::default(),
-        )
-        .unwrap();
-
-    // Theoretical undiscounted expected loss:
-    // EL = Notional × (1 - S(T)) × LGD
-    // S(T) = exp(-hazard_rate × T)
-    let survival_prob = (-hazard_rate * t_maturity).exp();
-    let pd = 1.0 - survival_prob;
-    let lgd = 1.0 - recovery;
-    let theoretical_el = notional * pd * lgd;
+    // Closed-form survival at 2% for 1,827 ACT/365F days, USD 6m LGD.
+    let theoretical_el = 571_570.420_774_739_8;
 
     // Industry standard: < 0.5% tolerance for this simple formula
     let rel_error = ((expected_loss - theoretical_el) / theoretical_el).abs();
@@ -580,7 +552,7 @@ fn test_jump_to_default_equals_lgd_times_notional() {
 
     let jtd = *result.measures.get("jump_to_default").unwrap();
 
-    let expected_jtd = notional * (1.0 - recovery);
+    let expected_jtd = 6_000_000.0; // USD 10m original face, 40% recovery.
 
     // Should match closely
     assert!(
@@ -632,7 +604,7 @@ fn test_survival_probability_decreases_over_time() {
 
     // Risky PV01 reflects survival-weighted annuity
     // Should be less than risk-free annuity due to default risk
-    let risk_free_pv01_approx = 10_000_000.0 / 10000.0 * 4.3; // Approximate 5Y annuity
+    let risk_free_pv01_approx = 4_300.0; // Approximate 5Y annuity
 
     assert!(
         risky_pv01_t0 < risk_free_pv01_approx,

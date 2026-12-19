@@ -45,8 +45,10 @@ fn usd(values: &[(PeriodId, f64)]) -> Vec<(PeriodId, AmountOrScalar)> {
 }
 
 fn quarters(values: [f64; 8]) -> Vec<(PeriodId, f64)> {
-    (0..8)
-        .map(|i| (q(2024 + i / 4, (i % 4 + 1) as u8), values[i as usize]))
+    [2024, 2025]
+        .into_iter()
+        .flat_map(|year| (1..=4).map(move |slot| q(year, slot)))
+        .zip(values)
         .collect()
 }
 
@@ -215,7 +217,7 @@ fn a_declared_method_applies_with_an_empty_spec() {
     close(annual.get("revenue", &year), 460.0);
     close(annual.get("ebitda", &year), 115.0);
     close(annual.get("tagged_balance", &year), 4.0);
-    let summed_ratio = 10.0 / 100.0 + 20.0 / 110.0 + 30.0 / 120.0 + 40.0 / 130.0;
+    let summed_ratio = 0.8395104895104895; // Q1–Q4 tagged ratios summed independently
     close(annual.get("tagged_ratio", &year), summed_ratio);
 }
 
@@ -223,8 +225,12 @@ fn a_declared_method_applies_with_an_empty_spec() {
 /// lines on the mixed builder, the others on `ModelBuilder::rollup`.
 #[test]
 fn lines_built_through_the_builder_roll_up_with_their_declared_method() {
-    let quarter_values: Vec<(PeriodId, f64)> =
-        (1..=4).map(|i| (q(2024, i), f64::from(i) * 10.0)).collect();
+    let quarter_values = [
+        (q(2024, 1), 10.),
+        (q(2024, 2), 20.),
+        (q(2024, 3), 30.),
+        (q(2024, 4), 40.),
+    ];
     let scalars: Vec<(PeriodId, AmountOrScalar)> = quarter_values
         .iter()
         .map(|(period, value)| (*period, AmountOrScalar::scalar(*value)))
@@ -439,12 +445,12 @@ fn quarterly_results_roll_up_to_annual_flows_balances_and_ratios() {
     close(annual.get("ltm_ebitda", &y2025), 280.0);
 
     // Ratios are re-evaluated on the annual figures.
-    close(annual.get("margin", &y2024), 200.0 / 460.0);
-    close(annual.get("margin", &y2025), 280.0 / 620.0);
-    close(annual.get("leverage", &y2025), 380.0 / 280.0);
+    close(annual.get("margin", &y2024), 0.43478260869565216);
+    close(annual.get("margin", &y2025), 0.45161290322580644);
+    close(annual.get("leverage", &y2025), 1.3571428571428572);
     // `lag` steps back one year at the annual frequency.
     assert!(annual.get("growth", &y2024).is_none());
-    close(annual.get("growth", &y2025), 620.0 / 460.0 - 1.0);
+    close(annual.get("growth", &y2025), 0.34782608695652173);
 
     assert_eq!(annual.meta.num_periods, 2);
     assert_eq!(
@@ -716,9 +722,9 @@ fn bundled_ratio_metrics_roll_up_as_ratios() {
     close(annual.get("gross_profit", &year), 184.0);
     close(annual.get("ebitda", &year), 112.0);
     // Ratios are recomputed on the annual inputs.
-    close(annual.get("fin.gross_margin", &year), 184.0 / 460.0);
+    close(annual.get("fin.gross_margin", &year), 0.4);
     close(annual.get("fin.debt_to_equity", &year), 2.0);
-    close(annual.get("fin.debt_to_ebitda", &year), 460.0 / 112.0);
+    close(annual.get("fin.debt_to_ebitda", &year), 4.107142857142857);
 }
 
 /// Every bundled metric declares how it rolls up: currency flows sum,

@@ -6,13 +6,13 @@
  * pinned in `golden/cashflows_parity.json`, and
  * `finstack-quant-py/tests/test_cashflows_wasm_parity.py` asserts the Python
  * twins against the same file, so both hosts are held to one set of numbers.
- * Regenerate deliberately with
- * `UPDATE_PARITY_GOLDEN=1 node --test tests/facade/cashflows_parity.test.mjs`, then
- * `npx prettier --write tests/facade/golden`.
+ * This read-only file checks the wire format. Independently calculated
+ * references below check the actual contractual amounts.
  */
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { createWireCodec } from '../../codec/codec.mjs';
 import init, { cashflows, core } from '../../index.js';
 
 await init({
@@ -20,8 +20,10 @@ await init({
 });
 
 const GOLDEN = new URL('./golden/cashflows_parity.json', import.meta.url);
+const references = JSON.parse(
+  readFileSync(new URL('./golden/cashflows_independent.json', import.meta.url), 'utf8')
+);
 const MARKET_JSON = readFileSync(new URL('./golden/parity_market.json', import.meta.url), 'utf8');
-const UPDATE = process.env.UPDATE_PARITY_GOLDEN === '1';
 
 const usd = (amount) => ({ amount, currency: 'USD' });
 const fixedSpec = {
@@ -54,18 +56,7 @@ const floatingSpec = {
 };
 const ISSUE = '2025-01-15';
 const MATURITY = '2027-01-15';
-// The quarters `build_periods("2025Q1..2027Q1")` yields in Python.
-const periods = Array.from({ length: 9 }, (_, index) => {
-  const year = 2025 + Math.floor(index / 4);
-  const quarter = index % 4;
-  const month = (value) => String(value).padStart(2, '0');
-  return {
-    id: `${year}Q${quarter + 1}`,
-    start: `${year}-${month(quarter * 3 + 1)}-01`,
-    end: quarter === 3 ? `${year + 1}-01-01` : `${year}-${month(quarter * 3 + 4)}-01`,
-    is_actual: false,
-  };
-});
+const periods = core.buildPeriods('2025Q1..2027Q1').periods;
 
 const bond = () =>
   cashflows.CashFlowSchedule.builder()
@@ -246,9 +237,7 @@ const cases = {
   'schedule.with_notional': () =>
     withBond((schedule) => json(schedule.withNotional(cashflows.notionalPar(2_000_000, 'USD')))),
   'schedule.calendar_year_ladder': () =>
-    withBond((schedule) =>
-      schedule.calendarYearLadder(schedule.getFlows().map((_, index) => index + 0.5))
-    ),
+    withBond((schedule) => schedule.calendarYearLadder([0.5, 1.5, 2.5, 3.5, 4.5, 5.5])),
   'schedule.from_parts_and_from_flows': () =>
     withBond((schedule) => {
       const flows = schedule.getFlows();
@@ -429,26 +418,38 @@ const cases = {
     };
   },
   // --- specs ---------------------------------------------------------------------
-  'specs.amortization': () => [
-    { linear_to: { final_notional: usd('250000') } },
-    {
-      step_remaining: {
-        schedule: [
-          ['2026-01-15', usd('750000')],
-          ['2027-01-15', usd('0')],
-        ],
+  // The WASM API accepts plain wire objects for these enum variants.
+  // Use the production Notional constructor to read back each amortization.
+  'specs.amortization': () =>
+    [
+      { linear_to: { final_notional: usd('250000') } },
+      {
+        step_remaining: {
+          schedule: [
+            ['2026-01-15', usd('750000')],
+            ['2027-01-15', usd('0')],
+          ],
+        },
       },
-    },
-    cashflows.amortizationSpecPercentOfOriginalPerPeriod('0.05'),
-    cashflows.amortizationSpecPercentOfRemainingPerPeriod('0.1'),
-    { linear_between: { start: '2025-07-15', end: '2027-01-15' } },
-    { custom_principal: { items: [['2026-01-15', usd('250000')]] } },
-  ],
-  'specs.coupon_fee_floating': () => [
-    { split: { cash_fraction: '0.6', pik_fraction: '0.4' } },
-    { undrawn: { commitment: usd('5000000') } },
-    { fixed: { date: '2025-03-01', amount: usd('25000') } },
-    {
+      cashflows.amortizationSpecPercentOfOriginalPerPeriod('0.05'),
+      cashflows.amortizationSpecPercentOfRemainingPerPeriod('0.1'),
+      { linear_between: { start: '2025-07-15', end: '2027-01-15' } },
+      { custom_principal: { items: [['2026-01-15', usd('250000')]] } },
+    ].map((amort) => cashflows.notionalNew(usd('1000000'), amort).amort),
+  'specs.coupon_fee_floating': () => {
+    // These wire-only coupon and fee variants have no constructor handles.
+    // Decode the complete documents against the published bundled schemas.
+    const fixed = createWireCodec(cashflows.schema.get('coupon_specs.schema.json', 'bundled'));
+    const floating = createWireCodec(
+      cashflows.schema.get('floating_coupon_spec.schema.json', 'bundled')
+    );
+    const fees = createWireCodec(cashflows.schema.get('fee_specs.schema.json', 'bundled'));
+    const split = fixed.validator.parse({
+      ...fixedSpec,
+      coupon_type: { split: { cash_fraction: '0.6', pik_fraction: '0.4' } },
+    }).coupon_type;
+    const fixedFee = fees.validator.parse({ fixed: { date: '2025-03-01', amount: usd('25000') } });
+    const periodicFee = fees.validator.parse({
       periodic_bp: {
         base: { undrawn: { commitment: usd('5000000') } },
         bp: '37.5',
@@ -458,15 +459,34 @@ const cases = {
         calendar_id: 'usny',
         stub: 'short_front',
       },
-    },
-    'act_360',
-    { compounded_in_arrears: { lookback_days: 5 } },
-    { compounded_with_observation_shift: { shift_days: 2 } },
-    { compounded_with_rate_cutoff: { cutoff_days: 3 } },
-    cashflows.floatingRateSpecSofr('150'),
-    cashflows.floatingRateSpecSonia('25.5'),
-    cashflows.floatingRateSpecEuribor3m('-10'),
-  ],
+    });
+    const conventions = [
+      { compounded_in_arrears: { lookback_days: 5 } },
+      { compounded_with_observation_shift: { shift_days: 2 } },
+      { compounded_with_rate_cutoff: { cutoff_days: 3 } },
+    ].map(
+      (compounding) =>
+        floating.validator.parse({
+          ...floatingSpec,
+          rate_spec: {
+            ...cashflows.floatingRateSpecSofr('0'),
+            index_day_count: 'act_360',
+            compounding,
+          },
+        }).rate_spec
+    );
+    return [
+      split,
+      periodicFee.periodic_bp.base,
+      fixedFee,
+      periodicFee,
+      conventions[0].index_day_count,
+      ...conventions.map((rate) => rate.compounding),
+      cashflows.floatingRateSpecSofr('150'),
+      cashflows.floatingRateSpecSonia('25.5'),
+      cashflows.floatingRateSpecEuribor3m('-10'),
+    ];
+  },
   'specs.notional': () => [
     cashflows.notionalPar(1_000_000.005, 'USD'),
     cashflows.notionalPar(5, 'JPY').initial.currency,
@@ -545,19 +565,126 @@ const cases = {
     ),
 };
 
-const golden = UPDATE ? {} : JSON.parse(readFileSync(GOLDEN, 'utf8'));
+const golden = JSON.parse(readFileSync(GOLDEN, 'utf8'));
 
 for (const [name, compute] of Object.entries(cases)) {
   test(`cashflows parity golden: ${name}`, () => {
     // Round-trip through JSON so `undefined` and key order compare as on the wire.
     const actual = JSON.parse(JSON.stringify(compute()));
-    if (UPDATE) golden[name] = actual;
-    else assert.deepEqual(actual, golden[name]);
+    assert.deepEqual(actual, golden[name]);
   });
 }
 
+test('cashflows with fixed, stepped and capitalizing coupons match signed USD schedules', () => {
+  // The cash ledger and independent assumptions are in cashflows_independent.json.
+  for (const [key, amounts] of Object.entries(references.amounts)) {
+    assert.deepEqual(
+      cases[key]().flows.map((flow) => flow.amount.amount),
+      amounts,
+      key
+    );
+  }
+  assert.deepEqual(cases['builder.prepayment_events'](), references.prepayments);
+  assert.deepEqual(cases['schedule.calendar_year_ladder'](), references.ladder);
+  assert.deepEqual(cases['schedule.outstanding_by_date'](), [
+    { date: ISSUE, amount: usd('1000000') },
+    { date: MATURITY, amount: usd('0') },
+  ]);
+  assert.deepEqual(cases['builder.treasury_first_coupon'](), {
+    accrual_end: '2025-08-31',
+    payment: '2025-09-02',
+    amount: usd('2062500'),
+  });
+  assert.deepEqual(cases.materialize_fixings()[0].observations, [['2025-01-03', 0.03]]);
+  const aggregation = cases.aggregation();
+  assert.deepEqual(aggregation.checked, usd('150.25'));
+  assert.deepEqual(aggregation.get_amount, [{ amount: '75', currency: 'EUR' }, null, null]);
+  assert.deepEqual(aggregation.ladder, [
+    { year: 2025, principal: 50, non_principal: 100.25, pv: 147.5 },
+    { year: 2026, principal: 0, non_principal: 75, pv: 70.125 },
+  ]);
+});
+
+test('accrual index uses contractual 30/360 day counts and seven-day ex-coupon period', () => {
+  // The full USD 30,000 coupon spans 180 days. Independent fractions
+  // at 0, 90, 175 and 166 days, the latter under the US bond convention.
+  const result = cases.accrual();
+  assert.deepEqual(result.amount, usd('15000'));
+  for (const [rows, amounts] of [
+    [result.index, [0, 15000, 29166.666666666668, 27666.666666666668]],
+    [result.index_ex_coupon, [15000, -833.3333333333334]],
+  ]) {
+    assert.equal(rows.length, amounts.length);
+    for (const [index, expected] of amounts.entries()) {
+      assert.equal(rows[index].currency, 'USD');
+      assert.ok(Math.abs(Number(rows[index].amount) - expected) < references.usd_abs_tol);
+    }
+  }
+  assert.equal(result.ex_date_calendar_days, '2025-07-08');
+  assert.equal(result.ex_date_business_days, '2025-07-03');
+  assert.deepEqual(result.is_ex_coupon, [false, true, true, false, false, true, true]);
+});
+
+test('projected coupons match independent USD-SOFR-3M amounts through both builders', () => {
+  // 60-digit Decimal log-linear projection on the supplied curve. QuantLib
+  // US SOFR T+2 Modified Following, 150 bp margin, ACT/360. USD 1e-8 allows
+  // for binary64 factor division on a USD 1m balance.
+  const amounts = [
+    13805.548490204457, 14278.372467708612, 14761.70191361098, 15098.015513947976,
+    15041.66430628133, 15363.577897162784, 15700.002234519969, 15862.674976005615,
+  ];
+  // January 2026 switches either a 6% quarterly 30/360 coupon to SOFR
+  // or the floating margin from 150 bp to 250 bp.
+  const [stepped, window] = cases['builder.float_margin_steps_and_floating_window']();
+  for (const [schedule, expected] of [
+    [cases['builder.floating_with_market'](), amounts],
+    [cases.build_cashflow_schedule(), amounts],
+    [window, amounts],
+    [
+      stepped,
+      [
+        13805.548490204457, 14278.372467708612, 14761.70191361098, 15098.015513947976,
+        17541.664306281327, 17891.35567494056, 18255.557790075523, 18418.23053156117,
+      ],
+    ],
+    [
+      cases['builder.fixed_to_float'](),
+      [
+        15000, 15000, 15000, 15000, 15041.66430628133, 15363.577897162784, 15700.002234519969,
+        15862.674976005615,
+      ],
+    ],
+  ]) {
+    const coupons = schedule.flows.filter(
+      (flow) => flow.kind === 'floating' || flow.kind === 'fixed'
+    );
+    assert.equal(coupons.length, expected.length);
+    for (const [i, amount] of expected.entries()) {
+      assert.ok(Math.abs(Number(coupons[i].amount.amount) - amount) < references.usd_abs_tol);
+    }
+  }
+});
+
+test('monthly default, prepayment and recovery curves match independent tables', () => {
+  for (const [actual, expected] of [
+    [cases['specs.default_model']().mdr, references.mdr],
+    [cases['specs.prepayment_model']().smm, references.smm],
+    [cases['specs.recovery_model']().recovery_rate, references.recovery_rate],
+  ]) {
+    assert.equal(actual.length, expected.length);
+    for (const [i, row] of expected.entries()) {
+      assert.equal(actual[i].length, row.length);
+      for (const [j, value] of row.entries()) {
+        assert.ok(
+          Math.abs(actual[i][j] - value) < references.rate_abs_tol,
+          `row ${i}, column ${j}`
+        );
+      }
+    }
+  }
+});
+
 test('cashflows parity golden: file is complete', () => {
-  if (UPDATE) writeFileSync(GOLDEN, `${JSON.stringify(golden, null, 2)}\n`);
   assert.deepEqual(Object.keys(golden).sort(), Object.keys(cases).sort());
 });
 
@@ -1055,9 +1182,10 @@ test('explicit observation cutoff requires and consumes post-anchor fixings', ()
 });
 
 test('annual ICMA stub respects the contractual February roll', () => {
-  for (const [endOfMonth, nominalDays] of [
-    [false, 366],
-    [true, 365],
+  // One year plus 243 days of the 366- or 365-day first ICMA period.
+  for (const [endOfMonth, nominalStart, expectedAmount] of [
+    [false, '2024-02-28', 8319672.131147541],
+    [true, '2024-02-29', 8328767.123287671],
   ]) {
     const schedule = cashflows.CashFlowSchedule.builder()
       .principal(usd('100000000'), '2024-06-30', '2027-02-28')
@@ -1072,13 +1200,9 @@ test('annual ICMA stub respects the contractual February roll', () => {
       })
       .build();
     const stub = json(schedule).flows.find((flow) => flow.kind === 'stub');
-    assert.deepEqual(stub.accrual.nominal_dates, [
-      endOfMonth ? '2024-02-29' : '2024-02-28',
-      '2025-02-28',
-      '2026-02-28',
-    ]);
+    assert.deepEqual(stub.accrual.nominal_dates, [nominalStart, '2025-02-28', '2026-02-28']);
     assert.equal(stub.accrual.context.coupon_period, null);
-    assert.ok(Math.abs(Number(stub.amount.amount) - 5000000 * (1 + 243 / nominalDays)) < 0.005);
+    assert.ok(Math.abs(Number(stub.amount.amount) - expectedAmount) < 0.005);
   }
 });
 

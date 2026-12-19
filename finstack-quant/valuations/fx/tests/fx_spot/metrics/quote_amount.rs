@@ -60,10 +60,17 @@ fn test_quote_amount_default_notional() {
 #[test]
 fn test_quote_amount_various_rates() {
     let market = MarketContext::new();
-    let rates = vec![0.5, 1.0, 1.2, 1.5, 2.0, 100.0];
+    let rates = [
+        (0.5, 500_000.0),
+        (1.0, 1_000_000.0),
+        (1.2, 1_200_000.0),
+        (1.5, 1_500_000.0),
+        (2.0, 2_000_000.0),
+        (100.0, 100_000_000.0),
+    ];
     let notional = 1_000_000.0;
 
-    for rate in rates {
+    for (rate, expected) in rates {
         let fx = eurusd_with_notional(notional, rate);
         let result = fx
             .price_with_metrics(
@@ -75,7 +82,6 @@ fn test_quote_amount_various_rates() {
             .unwrap();
 
         let quote_amt = result.value.amount();
-        let expected = notional * rate;
 
         approx_eq(
             quote_amt,
@@ -226,12 +232,7 @@ fn test_quote_amount_conversion_relationship() {
         .unwrap();
 
     let quote_amt = result.value.amount();
-    let spot_rate = fx.quoted_spot.unwrap();
-
-    // Base amount is the notional
-    let base_amt = fx.notional.amount();
-
-    let expected_quote = base_amt * spot_rate;
+    let expected_quote = 1_524_147.035_52;
     approx_eq(
         quote_amt,
         expected_quote,

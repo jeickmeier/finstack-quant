@@ -2,34 +2,28 @@
 
 use finstack_quant_cashflows::builder::FloatingLegCompounding;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::DayCountContext;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::ScalarTimeSeries;
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
-use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::{CurveId, InstrumentId};
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_rates::irs::InterestRateSwap;
-use finstack_quant_valuations_rates::{FixedLegSpec, FloatLegSpec, add_payment_delay};
+use finstack_quant_valuations_rates::{FixedLegSpec, FloatLegSpec};
 use finstack_quant_valuations_test_support::date::date;
 
 #[test]
 fn compounded_ois_seasoned_uses_fixings_and_projection() {
     use finstack_quant_core::dates::{BusinessDayConvention, DateExt, DayCount, Tenor};
 
-    // Use August 2024 dates: no NYSE holidays between Aug 1 and Aug 30, so
-    // weekday stepping (used by the hand-computed expected value) and NYSE
-    // business-day stepping (used by the pricer after M-10 calendar defaulting)
-    // produce identical daily schedules and the two valuations agree.
+    // August 1–30 has no intervening New York holidays.
     let as_of = date(2024, 8, 14);
     let start = date(2024, 8, 1);
     let end = date(2024, 8, 30);
 
     let disc_id = CurveId::new("USD-OIS");
     let fwd_id = CurveId::new("USD-OIS-FWD");
-    let disc_rate: f64 = 0.02;
-    let df_1y = (-disc_rate).exp();
+    let df_1y = 0.980_198_673_306_755_3; // continuous 2%
     let disc = DiscountCurve::builder(disc_id.clone())
         .base_date(as_of)
         .knots(vec![(0.0, 1.0), (1.0, df_1y)])
@@ -60,7 +54,7 @@ fn compounded_ois_seasoned_uses_fixings_and_projection() {
     .expect("fixings series");
 
     let ctx = MarketContext::new()
-        .insert(disc.clone())
+        .insert(disc)
         .expect("insert market curve")
         .insert(fwd)
         .expect("insert market curve")
@@ -107,26 +101,9 @@ fn compounded_ois_seasoned_uses_fixings_and_projection() {
 
     let pv = swap.value(&ctx, as_of).expect("seasoned OIS PV");
 
-    let mut acc = 1.0;
-    let mut day = start;
-    while day < end {
-        let next = day.add_weekdays(1).expect("valid date shift");
-        let step_end = if next > end { end } else { next };
-        let dcf = DayCount::Act360
-            .year_fraction(day, step_end, DayCountContext::default())
-            .expect("dcf");
-        if day < as_of {
-            acc *= 1.0 + fixing_rate * dcf;
-        } else {
-            // ForwardCurve::flat models continuous growth exp(fwd_rate * dcf).
-            acc *= (fwd_rate * dcf).exp();
-        }
-        day = step_end;
-    }
-
-    let payment_date = add_payment_delay(end, 0, None).expect("payment delay");
-    let df = disc.df_between_dates(as_of, payment_date).expect("df");
-    let expected = 1_000_000.0 * (acc - 1.0) * df;
+    // Offline USD PV with seven one-day and two weekend fixings at
+    // 5%, 16 days of 3% ACT/360 projection and 2% ACT/365F discount.
+    let expected = 3_140.823_722_816_149_3;
 
     let diff = (pv.amount() - expected).abs();
     // Allow small tolerance for day count/business day handling differences

@@ -14,6 +14,7 @@ use finstack_quant_core::Result;
 use finstack_quant_core::dates::{Date, PeriodId};
 use finstack_quant_core::math::random::Pcg64Rng;
 use finstack_quant_core::math::special_functions::norm_cdf;
+use finstack_quant_core::math::stats::OnlineStats;
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use serde::{Deserialize, Serialize};
 
@@ -871,8 +872,7 @@ fn mc_breach_probabilities(
     let seed = config.random_seed.unwrap_or(DEFAULT_MC_SEED);
     let n_units = mc_sample_units(config);
 
-    let mut sum = vec![0.0_f64; n_dates];
-    let mut sum_sq = vec![0.0_f64; n_dates];
+    let mut stats = vec![OnlineStats::new(); n_dates];
 
     for unit in 0..n_units {
         let mut rng = Pcg64Rng::new(seed, unit as u64);
@@ -905,23 +905,15 @@ fn mc_breach_probabilities(
             } else {
                 hit_pos
             };
-            sum[k] += unit_value;
-            sum_sq[k] += unit_value * unit_value;
+            stats[k].update(unit_value)?;
         }
     }
 
-    let n = n_units as f64;
     let mut probs = Vec::with_capacity(n_dates);
     let mut stderrs = Vec::with_capacity(n_dates);
-    for k in 0..n_dates {
-        let mean = sum[k] / n;
-        let variance = if n_units > 1 {
-            ((sum_sq[k] - n * mean * mean) / (n - 1.0)).max(0.0)
-        } else {
-            0.0
-        };
-        probs.push(mean);
-        stderrs.push((variance / n).sqrt());
+    for col in &stats {
+        probs.push(col.get_mean()?.unwrap_or(0.0));
+        stderrs.push(col.get_stderr()?.unwrap_or(0.0));
     }
     Ok((probs, stderrs))
 }

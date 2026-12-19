@@ -314,8 +314,7 @@ wire_methods!(
 #[pyclass(
     name = "ExerciseBoundaryPoint",
     module = "finstack_quant.models.monte_carlo",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 pub(super) struct PyExerciseBoundaryPoint {
     inner: ExerciseBoundaryPoint,
@@ -347,8 +346,7 @@ py_getters!(PyExerciseBoundaryPoint("ExerciseBoundaryPoint", module = "finstack_
 #[pyclass(
     name = "LsmcResult",
     module = "finstack_quant.models.monte_carlo",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 pub(super) struct PyLsmcResult {
     inner: LsmcResult,

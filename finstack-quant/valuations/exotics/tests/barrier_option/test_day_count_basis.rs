@@ -57,27 +57,15 @@ fn test_down_and_out_call_same_day_count_basis() {
         build_market_with_day_count(as_of, spot, vol, rate, div_yield, DayCount::Act360);
     let pv_360 = option.value(&market_360, as_of).unwrap();
 
-    // The ACT/360 discount curve still gives a positive PV near the vanilla call.
-    let lower_bound = spot * 0.04;
-    let upper_bound = spot * 0.08;
+    // QuantLib 1.43 AnalyticBarrierEngine, continuous monitoring,
+    // 182 ACT/365F variance days with each discount curve's dated DF.
     assert!(
-        (lower_bound..=upper_bound).contains(&pv_360.amount()),
-        "Down-and-out call PV {} should be in [{lower_bound}, {upper_bound}]",
-        pv_360.amount()
+        (pv_365.amount() - 6.87437874036624).abs() < 1e-9,
+        "ACT/365F {pv_365}"
     );
-
-    // The prices should differ slightly due to different discount factor calculation
-    // ACT/360 will give slightly more discounting for the same calendar period
-    // since it uses fewer days in the denominator (360 vs 365)
-    let diff_pct = ((pv_365.amount() - pv_360.amount()) / pv_365.amount()).abs();
-
-    // Difference should be small but measurable (typically < 1% for short maturities)
     assert!(
-        diff_pct < 0.02,
-        "Day count basis difference should be small: {}% between {} and {}",
-        diff_pct * 100.0,
-        pv_365.amount(),
-        pv_360.amount()
+        (pv_360.amount() - 6.892701472425013).abs() < 1e-9,
+        "ACT/360 {pv_360}"
     );
 }
 
@@ -188,18 +176,14 @@ fn test_vol_lookup_uses_correct_time_basis() {
 
     let pv_365_market = option_365.value(&market_365, as_of).unwrap();
 
-    // The instrument with ACT/365F day count should query the vol surface at t≈0.499
-    // regardless of what day count the discount curve uses
-    // So both should pick approximately 20% vol and produce similar values
-    // (with small difference due to discount factor calculation)
-    let rel_diff = ((pv_365.amount() - pv_365_market.amount()) / pv_365.amount()).abs();
-
+    // QuantLib 1.43 AnalyticBarrierEngine using the interpolated 19.97260274%
+    // ACT/365F quote and each of the two dated discount factors.
     assert!(
-        rel_diff < 0.02, // Less than 2% relative difference
-        "Vol lookup should use instrument day count, not curve day count. \
-         PV with ACT/360 curve: {}, PV with ACT/365F curve: {}, rel diff: {:.4}%",
-        pv_365.amount(),
-        pv_365_market.amount(),
-        rel_diff * 100.0
+        (pv_365.amount() - 6.885275679938041).abs() < 1e-9,
+        "ACT/360 {pv_365}"
+    );
+    assert!(
+        (pv_365_market.amount() - 6.866948345339021).abs() < 1e-9,
+        "ACT/365F {pv_365_market}"
     );
 }

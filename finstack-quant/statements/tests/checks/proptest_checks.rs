@@ -7,7 +7,7 @@ use finstack_quant_statements::builder::ModelBuilder;
 use finstack_quant_statements::checks::builtins::{
     BalanceSheetArticulation, NonFiniteCheck, SignConventionCheck,
 };
-use finstack_quant_statements::checks::{Check, CheckContext};
+use finstack_quant_statements::checks::{Check, CheckContext, CheckResult};
 use finstack_quant_statements::evaluator::Evaluator;
 use finstack_quant_statements::types::{AmountOrScalar, NodeId};
 use proptest::prelude::*;
@@ -17,74 +17,75 @@ fn q1() -> PeriodId {
     PeriodId::quarter(2025, 1).expect("valid period fixture")
 }
 
+fn declaration_order() -> impl Strategy<Value = [usize; 3]> {
+    prop::sample::select(vec![
+        [0, 1, 2],
+        [0, 2, 1],
+        [1, 0, 2],
+        [1, 2, 0],
+        [2, 0, 1],
+        [2, 1, 0],
+    ])
+}
+
+fn check_balance_sheet(observations: [f64; 3], order: [usize; 3], tolerance: f64) -> CheckResult {
+    let mut builder = ModelBuilder::new("proptest");
+    builder.periods("2025Q1..Q1", None).unwrap();
+    let ids = ["total_assets", "total_liabilities", "total_equity"];
+    for index in order {
+        builder.value_scalar(ids[index], &[(q1(), observations[index])]);
+    }
+    let model = builder.build().unwrap();
+    let results = Evaluator::new().evaluate(&model).unwrap();
+    BalanceSheetArticulation {
+        assets_nodes: vec![NodeId::new("total_assets")],
+        liabilities_nodes: vec![NodeId::new("total_liabilities")],
+        equity_nodes: vec![NodeId::new("total_equity")],
+        tolerance: Some(tolerance),
+    }
+    .execute(&CheckContext::new(&model, &results))
+    .unwrap()
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_failure_persistence(
         WithSource("proptest-regressions")
     ))]
 
-    // Balance-sheet articulation
+    // Assets, liabilities and equity are independently specified. Changing
+    // node declaration order must preserve the signed residual at every scale.
     #[test]
     fn balance_sheet_always_passes_when_balanced(
-        a in 1.0f64..1e9,
-        l_frac in 0.0f64..1.0,
+        order in declaration_order(),
+        rows in prop::sample::select(vec![
+            [1., 0., 1.],
+            [1., 1., 0.],
+            [100., 60., 40.],
+            [100., 150., -50.],
+            [1234.5, 234.25, 1000.25],
+            [999_999_999., 800_000_000., 199_999_999.],
+        ]),
     ) {
-        let l = a * l_frac;
-        let e = a - l;
-
-        let model = {
-            let mut model_builder = ModelBuilder::new("proptest");
-            model_builder.periods("2025Q1..Q1", None).unwrap();
-            model_builder.value("total_assets", &[(q1(), AmountOrScalar::scalar(a))]);
-            model_builder.value("total_liabilities", &[(q1(), AmountOrScalar::scalar(l))]);
-            model_builder.value("total_equity", &[(q1(), AmountOrScalar::scalar(e))]);
-            model_builder.build().unwrap()
-        };
-
-        let mut ev = Evaluator::new();
-        let results = ev.evaluate(&model).unwrap();
-
-        let check = BalanceSheetArticulation {
-            assets_nodes: vec![NodeId::new("total_assets")],
-            liabilities_nodes: vec![NodeId::new("total_liabilities")],
-            equity_nodes: vec![NodeId::new("total_equity")],
-            tolerance: Some(1e-6),
-        };
-
-        let ctx = CheckContext::new(&model, &results);
-        let result = check.execute(&ctx).unwrap();
-        prop_assert!(result.passed(), "Expected pass for A={a}, L={l}, E={e}");
+        let result = check_balance_sheet(rows, order, 1e-6);
+        prop_assert!(result.passed(), "Expected pass for {rows:?}");
+        prop_assert_eq!(result.comparisons.len(), 1);
+        prop_assert_eq!(result.comparisons[0].difference.value(), 0.0);
     }
 
     #[test]
     fn balance_sheet_always_fails_when_imbalanced(
-        a in 1.0f64..1e12,
-        l in 0.0f64..1e12,
-        gap in 1.0f64..1e6,
+        order in declaration_order(),
+        (rows, gap) in prop::sample::select(vec![
+            ([1., 0., 2.], -1.),
+            ([100., 60., 39.], 1.),
+            ([100., 150., -49.], -1.),
+            ([999_999_999_999., 900_000_000_000., 100_000_999_998.], -999_999.),
+        ]),
     ) {
-        let e = a - l + gap; // intentional imbalance of `gap`
-
-        let model = {
-            let mut model_builder = ModelBuilder::new("proptest");
-            model_builder.periods("2025Q1..Q1", None).unwrap();
-            model_builder.value("total_assets", &[(q1(), AmountOrScalar::scalar(a))]);
-            model_builder.value("total_liabilities", &[(q1(), AmountOrScalar::scalar(l))]);
-            model_builder.value("total_equity", &[(q1(), AmountOrScalar::scalar(e))]);
-            model_builder.build().unwrap()
-        };
-
-        let mut ev = Evaluator::new();
-        let results = ev.evaluate(&model).unwrap();
-
-        let check = BalanceSheetArticulation {
-            assets_nodes: vec![NodeId::new("total_assets")],
-            liabilities_nodes: vec![NodeId::new("total_liabilities")],
-            equity_nodes: vec![NodeId::new("total_equity")],
-            tolerance: Some(0.5),
-        };
-
-        let ctx = CheckContext::new(&model, &results);
-        let result = check.execute(&ctx).unwrap();
+        let result = check_balance_sheet(rows, order, 0.5);
         prop_assert!(!result.passed(), "Expected fail for gap={gap}");
+        prop_assert_eq!(result.comparisons.len(), 1);
+        prop_assert_eq!(result.comparisons[0].difference.value(), gap);
     }
 
     // Non-finite values

@@ -122,14 +122,13 @@ mod tests {
             OptionType::Call,
         )
         .expect("option");
-        let curve = DiscountCurve::builder("USD-OIS")
-            .base_date(date!(2025 - 01 - 01))
-            .knots([(0.0, 1.0), (3.0, 1.0)])
-            .day_count(finstack_quant_core::dates::DayCount::Act365F)
-            .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-            .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-            .build()
-            .expect("discount curve");
+        let curve = DiscountCurve::flat(
+            "USD-OIS",
+            date!(2025 - 01 - 01),
+            0.0,
+            finstack_quant_core::dates::DayCount::Act365F,
+        )
+        .expect("discount curve");
         let surface = VolSurface::builder("EQ-VOL")
             .expiry_clock(
                 finstack_quant_valuations_test_support::volatility::act365f_clock(date!(
@@ -171,48 +170,17 @@ mod tests {
         (option, market)
     }
 
-    fn price(option: &EquityOption, market: &MarketContext, model: ModelKey) -> f64 {
-        crate::EQUITY
-            .pricers()
-            .price_with_metrics(
-                option,
-                model,
-                market,
-                date!(2025 - 01 - 01),
-                &[],
-                PricingOptions::default(),
-            )
-            .expect("PV")
-            .value
-            .amount()
-    }
-
     #[test]
     fn selected_heston_greeks_differentiate_selected_price() {
         let (mut option, market) = fixture();
         let model = ModelKey::HestonFourier;
-        let base = price(&option, &market, model);
-        // Independent smaller spot difference checks convergence, rather than
-        // simply reproducing the calculator's chosen bump.
-        let up = price(
-            &option,
-            &market.clone().insert_price(
-                "EQ-SPOT",
-                MarketScalar::unitless(100.01).expect("valid scalar"),
-            ),
-            model,
-        );
-        let down = price(
-            &option,
-            &market.clone().insert_price(
-                "EQ-SPOT",
-                MarketScalar::unitless(99.99).expect("valid scalar"),
-            ),
-            model,
-        );
-        let delta = (up - down) / 0.02;
-        let gamma = (up - 2.0 * base + down) / 0.0001;
-        for bump in [0.01, 0.001] {
+        // QuantLib 1.43 AnalyticHestonEngine (192-point Gauss-Laguerre),
+        // independently evaluated on the two requested spot grids. Compare
+        // the USD/share and USD/share² results at the integration precision.
+        for (bump, delta, gamma) in [
+            (0.01, 0.6401454491072402, 0.023332853608558857),
+            (0.001, 0.6404142253707423, 0.023327042693743746),
+        ] {
             option
                 .metric_pricing_overrides
                 .bump_config
@@ -232,8 +200,21 @@ mod tests {
                         PricingOptions::default(),
                     )
                     .expect("Heston Greeks");
-                assert!((result.measures[&MetricId::Delta] - delta).abs() < 5e-4);
-                assert!((result.measures[&MetricId::Gamma] - gamma).abs() < 1e-4);
+                assert!(
+                    (result.value.amount() - 6.961815303708687).abs() < 1e-6,
+                    "PV {}",
+                    result.value.amount()
+                );
+                assert!(
+                    (result.measures[&MetricId::Delta] - delta).abs() < 1e-6,
+                    "delta {:?}",
+                    result.measures
+                );
+                assert!(
+                    (result.measures[&MetricId::Gamma] - gamma).abs() < 1e-6,
+                    "gamma {:?}",
+                    result.measures
+                );
                 assert_eq!(
                     result.measures[&MetricId::Vega],
                     0.0,
@@ -252,13 +233,10 @@ mod tests {
                 PricingOptions::default(),
             )
             .expect("native Greeks");
-        assert_eq!(
-            native.measures[&MetricId::Delta],
-            crate::equity_option::pricing::compute_greeks(&option, &market, date!(2025 - 01 - 01))
-                .expect("native delta")
-                .delta
-        );
-        assert!((native.measures[&MetricId::Delta] - delta).abs() > 0.05);
+        // QuantLib BlackCalculator for the auxiliary flat 20% surface.
+        assert!((native.measures[&MetricId::Delta] - 0.5398278372770291).abs() < 1e-9);
+        assert!((native.measures[&MetricId::Gamma] - 0.01984762737385059).abs() < 1e-9);
+        assert!((native.measures[&MetricId::Vega] - 0.3969525474770118).abs() < 1e-9);
     }
 
     #[test]
@@ -267,7 +245,7 @@ mod tests {
         let config = &mut option.instrument_pricing_overrides.model_config;
         config.mc_paths = Some(512);
         config.mc_seed_scenario = Some("greeks_crn".into());
-        // A tenth of a cent per share and 0.1% of time value for each stencil price.
+        // A tenth of a cent per share and 0.1% of time value per stencil price.
         config.rough_heston_fourier =
             Some(RoughHestonControls::new(1e-3, 1e-3).expect("valid rough Heston controls"));
         for (name, value) in [
@@ -284,35 +262,45 @@ mod tests {
             market =
                 market.insert_price(name, MarketScalar::unitless(value).expect("valid scalar"));
         }
-        // This is a dispatch/CRN regression, not a statistical certification
-        // of each model: all three stencil prices use the same sampled paths.
-        for model in [
-            ModelKey::MonteCarloHeston,
-            ModelKey::RoughHestonFourier,
-            ModelKey::MonteCarloRoughHeston,
-            ModelKey::MonteCarloRoughBergomi,
+        // Verified by `scripts/golden/reference/exotics_equity_mc_reference.py`
+        // (`verify_rbergomi_and_selected_model`): Philox4x32-10 stream
+        // 4803100025750112026 (512 paths, QE-M Heston 252 steps, hybrid
+        // Volterra Heston and BLP Bergomi 100 steps) and Lewis Fourier inversion
+        // (128 Legendre nodes, 1,024 fractional Adams steps).
+        for (model, price, delta, gamma, price_tol, greek_tol) in [
+            (
+                ModelKey::MonteCarloHeston,
+                7.3250337937676715,
+                0.6343949059136706,
+                0.016213055039647983,
+                1e-9,
+                1e-9,
+            ),
+            (
+                ModelKey::RoughHestonFourier,
+                7.575068903628221,
+                0.5976909621602431,
+                0.020938842227394616,
+                1e-3,
+                1e-5,
+            ),
+            (
+                ModelKey::MonteCarloRoughHeston,
+                7.46213122727415,
+                0.583820664606868,
+                0.02214178596473637,
+                1e-9,
+                1e-9,
+            ),
+            (
+                ModelKey::MonteCarloRoughBergomi,
+                8.156114272679806,
+                0.6635158076398842,
+                0.01523232335519964,
+                1e-9,
+                1e-9,
+            ),
         ] {
-            let base = price(&option, &market, model);
-            if model == ModelKey::RoughHestonFourier {
-                // Independent unit-spot premium from the model's fractional reference.
-                assert!((base - 100.0 * 0.075750688498).abs() < 1e-3);
-            }
-            let up = price(
-                &option,
-                &market.clone().insert_price(
-                    "EQ-SPOT",
-                    MarketScalar::unitless(101.0).expect("valid scalar"),
-                ),
-                model,
-            );
-            let down = price(
-                &option,
-                &market.clone().insert_price(
-                    "EQ-SPOT",
-                    MarketScalar::unitless(99.0).expect("valid scalar"),
-                ),
-                model,
-            );
             let result = crate::EQUITY
                 .pricers()
                 .price_with_metrics(
@@ -324,13 +312,20 @@ mod tests {
                     PricingOptions::default(),
                 )
                 .expect("selected model Greeks");
+            let pv = result.value.amount();
+            let actual_delta = result.measures[&MetricId::Delta];
+            let actual_gamma = result.measures[&MetricId::Gamma];
             assert!(
-                (result.measures[&MetricId::Delta] - (up - down) / 2.0).abs() < 1e-9,
-                "delta lost {model:?} dispatch or common random numbers"
+                (pv - price).abs() < price_tol,
+                "{model:?} PV {pv}, delta {actual_delta}, gamma {actual_gamma}"
             );
             assert!(
-                (result.measures[&MetricId::Gamma] - (up - 2.0 * base + down)).abs() < 1e-9,
-                "gamma lost {model:?} dispatch or common random numbers"
+                (actual_delta - delta).abs() < greek_tol,
+                "{model:?} delta {actual_delta}"
+            );
+            assert!(
+                (actual_gamma - gamma).abs() < greek_tol,
+                "{model:?} gamma {actual_gamma}"
             );
         }
     }
@@ -353,26 +348,34 @@ mod tests {
                 .measures[&MetricId::Theta]
         };
         let calendar = theta(&option);
-        assert!(calendar.abs() > 1e-6);
+        // QuantLib 1.43 AnalyticHestonEngine rolls over 1 and 7 days,
+        // USD per reporting day for daily theta and USD for period theta.
+        assert!(
+            (calendar - (-0.009357351017865945)).abs() < 1e-6,
+            "daily {calendar}"
+        );
         option.metric_pricing_overrides.theta_day_basis =
             Some(finstack_quant_valuations_core::instruments::pricing_overrides::ThetaDayBasis::Trading252);
         let trading = theta(&option);
-        assert!((trading / calendar - 365.0 / 252.0).abs() < 1e-12);
+        assert!(
+            (trading - (-0.013553306037782023)).abs() < 1e-6,
+            "trading {trading}"
+        );
         // A longer theta period reports the roll-forward PV change over that
         // horizon instead of the analytic per-day rate.
         option.metric_pricing_overrides.theta_period =
             Some(finstack_quant_core::dates::Tenor::weekly());
         let weekly = theta(&option);
         assert!(
-            (5.0..9.0).contains(&(weekly / calendar)),
-            "weekly theta {weekly} should be about seven calendar days of {calendar}"
+            (weekly - (-0.06571415018686277)).abs() < 1e-6,
+            "weekly {weekly}"
         );
 
         option.expiry = date!(2025 - 01 - 02);
         let last_day = theta(&option);
         assert!(
-            last_day.is_finite() && last_day < 0.0,
-            "last live day theta must not require a future expiry observation"
+            (last_day - (-0.41719434477352546)).abs() < 1e-6,
+            "last live day {last_day}"
         );
     }
 }

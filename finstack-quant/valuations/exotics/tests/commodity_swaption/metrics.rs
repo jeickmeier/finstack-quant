@@ -77,7 +77,14 @@ fn test_commodity_swaption_dv01_and_bucketed_dv01() -> finstack_quant_core::Resu
     let dv01 = *res.get(&MetricId::Dv01).expect("dv01");
     let bucketed = *res.get(&MetricId::BucketedDv01).expect("bucketed_dv01");
 
-    assert!(dv01.is_finite(), "DV01 should be finite, got {dv01}");
+    // QuantLib 1.43 BlackCalculator on the 165-day ATM forward.
+    // Twelve contractual payments at 10,000 units, 3% ACT/365F.
+    // USD 1e-6 permits accumulation of discount-factor rounding.
+    assert!(
+        (pv.amount() - 32705.13838446301).abs() < 1e-6,
+        "NG price {pv:?}"
+    );
+    assert!((dv01 - (-3.39089786038598)).abs() < 1e-6, "NG DV01 {dv01}");
     assert!(
         bucketed.is_finite(),
         "BucketedDv01 aggregate should be finite, got {bucketed}"
@@ -91,7 +98,7 @@ fn test_commodity_swaption_dv01_and_bucketed_dv01() -> finstack_quant_core::Resu
 }
 
 #[test]
-fn commodity_swaption_zero_vol_greeks_are_unavailable_and_the_regular_limit_matches_price_shifts()
+fn commodity_swaption_zero_vol_greeks_are_unavailable_and_regular_limit_matches_annuity()
 -> finstack_quant_core::Result<()> {
     use finstack_quant_valuations_core::instruments::{
         GreekBumps, OptionGreekKind, OptionGreeksProvider, OptionGreeksRequest,
@@ -101,69 +108,71 @@ fn commodity_swaption_zero_vol_greeks_are_unavailable_and_the_regular_limit_matc
         base_pv: None,
         bumps: GreekBumps::default(),
     };
-    for kind in [OptionType::Call, OptionType::Put] {
-        for f in [2.0, 3.5, 5.0] {
-            for quote_vol in [false, true] {
-                let (mut option, base_market, as_of) = ng_swaption();
-                option.option_type = kind;
+    // USD from the same discounted payment stream. Extreme forwards
+    // have delta equal to the signed annuity or zero at 3% volatility
+    // to much better than 1e-4. ATM is the zero-vol cusp.
+    for (kind, f, intrinsic, regular) in [
+        (OptionType::Call, 2.0, 0.0, Some(0.0)),
+        (OptionType::Call, 3.5, 0.0, None),
+        (
+            OptionType::Call,
+            5.0,
+            174480.96909098348,
+            Some(116320.64606065565),
+        ),
+        (
+            OptionType::Put,
+            2.0,
+            174480.96909098348,
+            Some(-116320.64606065565),
+        ),
+        (OptionType::Put, 3.5, 0.0, None),
+        (OptionType::Put, 5.0, 0.0, Some(0.0)),
+    ] {
+        for quote_vol in [false, true] {
+            let (mut option, base_market, as_of) = ng_swaption();
+            option.option_type = kind;
+            option
+                .instrument_pricing_overrides
+                .market_quotes
+                .implied_volatility = quote_vol.then_some(0.0);
+            let market = base_market
+                .insert(flat_price_curve("NG-FORWARD", as_of, f, 2.0))
+                .expect("insert market curve")
+                .insert_surface(flat_vol_surface(
+                    "NG-VOL",
+                    &[0.5, 1.0],
+                    &[2.0, 3.5, 5.0],
+                    0.0,
+                ));
+            let pv = option.value(&market, as_of)?.amount();
+            assert!((pv - intrinsic).abs() < 1e-6, "{kind:?} at {f}: {pv}");
+            let greeks = option.option_greeks(&market, as_of, &request)?;
+            assert!(greeks.delta.is_none() && greeks.gamma.is_none() && greeks.vega.is_none());
+            if let Some(delta) = regular {
+                // At this extreme the price slope still has its economic limit,
+                // but the nonzero gamma and vega cannot fit in a complete bundle.
                 option
                     .instrument_pricing_overrides
                     .market_quotes
-                    .implied_volatility = quote_vol.then_some(0.0);
-                let market = base_market
-                    .clone()
-                    .insert(flat_price_curve("NG-FORWARD", as_of, f, 2.0))
-                    .expect("insert market curve")
-                    .insert_surface(flat_vol_surface(
-                        "NG-VOL",
-                        &[0.5, 1.0],
-                        &[2.0, 3.5, 5.0],
-                        0.0,
-                    ));
-                // Pin the exact resolved forward for the documented ATM policy,
-                // avoiding floating point noise in the weighted average.
-                if f == 3.5 {
-                    option.fixed_price = option.forward_swap_rate(&market, as_of)?;
-                }
-                let greeks = option.option_greeks(&market, as_of, &request)?;
-                assert!(greeks.delta.is_none() && greeks.gamma.is_none() && greeks.vega.is_none());
-                if f != 3.5 {
-                    let up_market = market
-                        .clone()
-                        .insert(flat_price_curve("NG-FORWARD", as_of, f + 0.0001, 2.0))
-                        .expect("insert market curve");
-                    let down_market = market
-                        .clone()
-                        .insert(flat_price_curve("NG-FORWARD", as_of, f - 0.0001, 2.0))
-                        .expect("insert market curve");
-                    let price_delta =
-                        |option: &CommoditySwaption| -> finstack_quant_core::Result<f64> {
-                            Ok((option.value(&up_market, as_of)?.amount()
-                                - option.value(&down_market, as_of)?.amount())
-                                / 0.0002)
-                        };
-                    let fd = price_delta(&option)?;
-                    // At this extreme the price slope still has its economic limit,
-                    // but the nonzero gamma and vega cannot fit in a complete bundle.
-                    option
-                        .instrument_pricing_overrides
-                        .market_quotes
-                        .implied_volatility = Some(1e-10);
-                    assert!((price_delta(&option)? - fd).abs() < 1e-4);
-                    assert!(option.option_greeks(&market, as_of, &request).is_err());
+                    .implied_volatility = Some(1e-10);
+                assert!((option.value(&market, as_of)?.amount() - intrinsic).abs() < 1e-6);
+                assert!(option.option_greeks(&market, as_of, &request).is_err());
 
-                    // At 3% vol both forwards are still over 17 standard deviations
-                    // from the strike, and all three Greeks remain representable.
-                    option
-                        .instrument_pricing_overrides
-                        .market_quotes
-                        .implied_volatility = Some(0.03);
-                    let limit = option
-                        .option_greeks(&market, as_of, &request)?
-                        .delta
-                        .expect("regular delta");
-                    assert!((limit - fd).abs() < 1e-4, "regular limit={limit}, fd={fd}");
-                }
+                // At 3% vol both forwards are still over 17 standard deviations
+                // from the strike, and all three Greeks remain representable.
+                option
+                    .instrument_pricing_overrides
+                    .market_quotes
+                    .implied_volatility = Some(0.03);
+                let limit = option
+                    .option_greeks(&market, as_of, &request)?
+                    .delta
+                    .expect("regular delta");
+                assert!(
+                    (limit - delta).abs() < 1e-4,
+                    "regular delta {limit} expected {delta}"
+                );
             }
         }
     }

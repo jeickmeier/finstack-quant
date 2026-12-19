@@ -46,10 +46,11 @@ def pca(x: MatrixInput, spec: PcaSpec) -> PcaFit:
     Returns
     -------
     PcaFit
-        Training means, scales and numerical rank, loadings by variable and component,
-        scores by observation and component, and residuals in the original units.
-        Retained singular values, eigenvalues and fractions of full sample variance
-        follow descending component order.
+        Training means, two-part centering origins/offsets (``center_origins``,
+        ``center_offsets``), scales and numerical rank, loadings by variable and
+        component, scores by observation and component, and residuals in the
+        original units. Retained singular values, eigenvalues and fractions of
+        full sample variance follow descending component order.
 
     Raises
     ------
@@ -70,8 +71,8 @@ def pca(x: MatrixInput, spec: PcaSpec) -> PcaFit:
     >>> from finstack_quant import econ
     >>> spec = {"names": ["a", "b"], "standardize": False, "components": 1}
     >>> fit = econ.pca([[-1, -2], [0, 0], [1, 2]], spec)
-    >>> round(fit["eigenvalues"][0], 4)
-    5.0
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(fit["eigenvalues"][0], 5.0, atol=1e-10, rtol=0)
     """
     ...
 
@@ -116,8 +117,9 @@ def project_pca(
     >>> spec = {"names": ["a", "b"], "standardize": False, "components": 1}
     >>> fit = econ.pca([[-1, -2], [0, 0], [1, 2]], spec)
     >>> scores = econ.project_pca(fit, [[2, 4]], ["a", "b"])
-    >>> round(scores[0][0] ** 2, 4)
-    20.0
+    >>> # The loading points along (1, 2), so the score has positive sign.
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(scores[0][0], 4.47213595499958, atol=1e-10, rtol=0)
     """
     ...
 
@@ -156,8 +158,8 @@ def reconstruct_pca(fit: PcaFit, scores: MatrixInput) -> list[list[float]]:
     >>> from finstack_quant import econ
     >>> spec = {"names": ["a", "b"], "standardize": True, "threshold": 0.95}
     >>> fit = econ.pca([[1, 2], [2, 4], [3, 6]], spec)
-    >>> [round(v, 4) for v in econ.reconstruct_pca(fit, [[0]])[0]]
-    [2.0, 4.0]
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(econ.reconstruct_pca(fit, [[0]])[0], [2.0, 4.0], atol=1e-10, rtol=0)
     """
     ...
 
@@ -293,8 +295,8 @@ def arima(
     --------
     >>> from finstack_quant import econ
     >>> spec = {"p": 0, "d": 1, "q": 0, "intercept": True, "select_p": False, "horizon": 2}
-    >>> [round(v, 3) for v in econ.arima([1, 3, 4, 7, 9], spec)["forecasts"]]
-    [11.0, 13.0]
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(econ.arima([1, 3, 4, 7, 9], spec)["forecasts"], [11.0, 13.0], atol=1e-10, rtol=0)
     """
     ...
 
@@ -397,8 +399,10 @@ def kalman(
     ...     "horizon": 1,
     ... }
     >>> fit = econ.kalman([4, None], spec)
-    >>> fit["observed"], round(fit["forecast_covariance"][0], 6)
-    (1, 4.25)
+    >>> fit["observed"]
+    1
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(fit["forecast_covariance"][0], 4.25, atol=1e-10, rtol=0)
     """
     ...
 
@@ -445,8 +449,8 @@ def leontief(
     ...     "final_demand": [75, 30],
     ...     "demand_shock": [7.8, 0],
     ... }
-    >>> [round(v, 5) for v in econ.leontief(spec)["output_change"]]
-    [10.0, 2.0]
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(econ.leontief(spec)["output_change"], [10.0, 2.0], atol=1e-10, rtol=0)
     """
     ...
 
@@ -491,8 +495,8 @@ def balance(
     ...     "row_targets": [3, 7],
     ...     "column_targets": [4, 6],
     ... }
-    >>> [round(v, 3) for v in econ.balance(spec)["transactions"][0]]
-    [1.2, 1.8]
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(econ.balance(spec)["transactions"][0], [1.2, 1.8], atol=1e-10, rtol=0)
     """
     ...
 
@@ -532,8 +536,10 @@ def decompose(
     >>> from finstack_quant import econ
     >>> base = {"sectors": ["A"], "transactions": [[10]], "final_demand": [90]}
     >>> current = {"sectors": ["A"], "transactions": [[12]], "final_demand": [108]}
-    >>> round(econ.decompose({"base": base, "current": current})["change"][0], 4)
-    20.0
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(
+    ...     econ.decompose({"base": base, "current": current})["change"][0], 20.0, atol=1e-10, rtol=0
+    ... )
     """
     ...
 
@@ -584,8 +590,8 @@ def equilibrium(
     ...     "innovations": [1, 0, 0],
     ...     "horizon": 3,
     ... }
-    >>> [round(v, 3) for v in econ.equilibrium(spec)["simulation"]]
-    [10.3, 10.24, 10.192]
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(econ.equilibrium(spec)["simulation"], [10.3, 10.24, 10.192], atol=1e-10, rtol=0)
     """
     ...
 

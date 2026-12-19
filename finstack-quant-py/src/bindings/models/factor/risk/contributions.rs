@@ -50,8 +50,8 @@ wire_methods!(
 py_getters!(PyFactorContribution("FactorContribution", module = "finstack_quant.models.factor.risk._contributions") |s| {
     factor_id -> String = s.inner.factor_id.as_str().to_owned();
     absolute_risk -> f64 = s.inner.absolute_risk;
-    relative_risk -> f64 = s.inner.relative_risk;
-    marginal_risk -> f64 = s.inner.marginal_risk;
+    relative_risk -> Option<f64> = s.inner.relative_risk;
+    marginal_risk -> Option<f64> = s.inner.marginal_risk;
 });
 
 serde_repr!(PyFactorContribution, "FactorContribution");
@@ -296,7 +296,7 @@ wire_methods!(
 py_getters!(PyPositionVarContribution("PositionVarContribution", module = "finstack_quant.models.factor.risk._contributions") |s| {
     position_id -> String = s.inner.position_id.as_str().to_owned();
     component_var -> f64 = s.inner.component_var;
-    relative_var -> f64 = s.inner.relative_var;
+    relative_var -> Option<f64> = s.inner.relative_var;
     marginal_var -> Option<f64> = s.inner.marginal_var;
     incremental_var -> Option<f64> = s.inner.incremental_var;
 });
@@ -344,7 +344,7 @@ wire_methods!(
 py_getters!(PyPositionEsContribution("PositionEsContribution", module = "finstack_quant.models.factor.risk._contributions") |s| {
     position_id -> String = s.inner.position_id.as_str().to_owned();
     component_es -> f64 = s.inner.component_es;
-    relative_es -> f64 = s.inner.relative_es;
+    relative_es -> Option<f64> = s.inner.relative_es;
     marginal_es -> Option<f64> = s.inner.marginal_es;
 });
 
@@ -390,9 +390,12 @@ wire_methods!(
 
 py_getters!(PyPositionRiskDecomposition("PositionRiskDecomposition", module = "finstack_quant.models.factor.risk._contributions") |s| {
     method -> PyResult<String> = crate::bindings::extract::label(&s.inner.method);
+    raw_portfolio_var -> f64 = s.inner.raw_portfolio_var;
+    raw_portfolio_es -> f64 = s.inner.raw_portfolio_es;
     portfolio_var -> f64 = s.inner.portfolio_var;
     portfolio_es -> f64 = s.inner.portfolio_es;
     confidence -> f64 = s.inner.confidence;
+    tail_mass -> Option<f64> = s.inner.tail_mass;
     n_positions -> usize = s.inner.n_positions;
     euler_residual -> Option<f64> = s.inner.euler_residual;
     var_contributions -> Vec<PyPositionVarContribution> = s

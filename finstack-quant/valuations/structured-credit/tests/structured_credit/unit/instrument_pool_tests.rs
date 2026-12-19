@@ -2,6 +2,7 @@
 //! funding of draws, replenishment, and call/put exercise policies.
 
 use finstack_quant_cashflows::CashflowScheduleSource;
+use finstack_quant_cashflows::aggregation::aggregate_cashflows_checked;
 use finstack_quant_cashflows::builder::RateSpec;
 use finstack_quant_cashflows::builder::{DefaultModelSpec, PrepaymentModelSpec};
 use finstack_quant_core::cashflow::CFKind;
@@ -70,6 +71,7 @@ pub(crate) struct DealSpec {
     pub(crate) closing: Date,
     pub(crate) maturity: Date,
     pub(crate) senior: f64,
+    pub(crate) senior_coupon: f64,
     pub(crate) equity: f64,
 }
 
@@ -80,7 +82,6 @@ pub(crate) fn deal_with(spec: DealSpec) -> StructuredCredit {
     pool.instruments = Some(spec.collateral);
     pool.reserve_account = usd(spec.reserve);
     pool.reserve_target = spec.reserve_target.map(usd);
-    // Attachment order (equity first) is what the stochastic validator expects.
     let tranches = TrancheStructure::new(vec![
         Tranche::new(
             "EQ",
@@ -98,7 +99,9 @@ pub(crate) fn deal_with(spec: DealSpec) -> StructuredCredit {
             100.0,
             TrancheSeniority::Senior,
             usd(spec.senior),
-            RateSpec::Fixed { rate: 0.05 },
+            RateSpec::Fixed {
+                rate: spec.senior_coupon,
+            },
             spec.maturity,
         )
         .expect("senior"),
@@ -113,28 +116,24 @@ pub(crate) fn deal_with(spec: DealSpec) -> StructuredCredit {
             closing_date: spec.closing,
             maturity: spec.maturity,
             discount_curve_id: "USD-OIS".into(),
-            calendar_id: None,
+            calendar_id: Some("nyse".into()),
         },
     )
-    .expect("valid structured-credit dates")
-    .with_calendar_id("nyse");
+    .expect("valid structured-credit dates");
     deal.credit_model.prepayment_spec = PrepaymentModelSpec::constant_cpr(0.0);
     deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.0);
     deal
 }
 
-pub(crate) fn totals(run: &SimulationRun) -> (f64, f64) {
-    let interest: f64 = run
+fn note_cash(run: &SimulationRun) -> f64 {
+    let flows: Vec<_> = run
         .tranches
         .values()
-        .map(|r| r.total_interest.amount())
-        .sum();
-    let principal: f64 = run
-        .tranches
-        .values()
-        .map(|r| r.total_principal.amount())
-        .sum();
-    (interest, principal)
+        .flat_map(|tranche| tranche.cashflows.iter().copied())
+        .collect();
+    aggregate_cashflows_checked(&flows, Currency::USD)
+        .expect("note cash")
+        .amount()
 }
 
 pub(crate) fn market_with_curves(base: Date) -> MarketContext {
@@ -159,6 +158,32 @@ pub(crate) fn market_with_curves(base: Date) -> MarketContext {
         )
 }
 
+// Net lender cash from the standalone schedule includes the USD 10m
+// opening draw returned over the life. References below use independent
+// Act/360 event slices on USD 10m, 15m and 12m (60, 457 and 579 days),
+// with 6% fixed, 25 bp undrawn, 10 bp usage and 5 bp on the commitment.
+// The pass-through deals also release USD 50m of reserve.
+fn assert_standalone_cash(
+    facility: &RevolvingCredit,
+    market: &MarketContext,
+    closing: Date,
+    expected: f64,
+) {
+    let schedule = facility
+        .raw_cashflow_schedule(market, closing)
+        .expect("standalone schedule");
+    let flows: Vec<_> = schedule
+        .get_flows()
+        .iter()
+        .map(|cf| (cf.get_date(), cf.get_amount()))
+        .collect();
+    let actual = aggregate_cashflows_checked(&flows, Currency::USD).expect("standalone cash");
+    assert!(
+        (actual.amount() - expected).abs() < 1.0,
+        "standalone cash {actual} vs USD {expected}"
+    );
+}
+
 /// A pool of one revolver, with a reserve at least equal to its commitment
 /// and a pass-through waterfall, distributes exactly the facility's own
 /// interest and fees, and returns every dollar of drawn balance and reserve.
@@ -169,29 +194,7 @@ fn single_revolver_pool_reproduces_the_standalone_schedule() {
     let facility = fixed_revolver(closing, maturity);
     let market = MarketContext::new();
 
-    let standalone = facility
-        .raw_cashflow_schedule(&market, closing)
-        .expect("standalone schedule");
-    let expected_interest: f64 = standalone
-        .get_flows()
-        .iter()
-        .filter(|cf| cf.get_date() > closing)
-        .filter(|cf| {
-            matches!(
-                cf.get_kind(),
-                CFKind::Fixed
-                    | CFKind::Floating
-                    | CFKind::Fee
-                    | CFKind::CommitmentFee
-                    | CFKind::UsageFee
-                    | CFKind::FacilityFee
-                    | CFKind::LcFee
-                    | CFKind::FrontingFee
-            )
-        })
-        .map(|cf| cf.get_amount().amount())
-        .sum();
-    assert!(expected_interest > 0.0);
+    assert_standalone_cash(&facility, &market, closing, 12_797_154.166_667);
 
     let deal = deal_with(DealSpec {
         collateral: InstrumentCollateral {
@@ -203,6 +206,7 @@ fn single_revolver_pool_reproduces_the_standalone_schedule() {
         closing,
         maturity,
         senior: 9_000_000.0,
+        senior_coupon: 0.05,
         equity: 1_000_000.0,
     });
     let run = deal.run_simulation(&market, closing).expect("pool run");
@@ -218,14 +222,13 @@ fn single_revolver_pool_reproduces_the_standalone_schedule() {
     .expect("deal value");
     assert!(pv.amount().is_finite() && pv.amount() > 0.0);
 
-    let (interest, principal) = totals(&run);
+    let distributed = note_cash(&run);
     // Total cash to the notes = facility interest and fees + drawn balance
     // repaid + reserve released at deal end.
-    let expected_total = expected_interest + 10_000_000.0 + 50_000_000.0;
+    let expected_total = 62_797_154.166_667;
     assert!(
-        (interest + principal - expected_total).abs() < 1.0,
-        "tranche cash {} vs facility cash {expected_total}",
-        interest + principal
+        (distributed - expected_total).abs() < 1.0,
+        "tranche cash {distributed} vs facility cash {expected_total}"
     );
 
     let d = &run.diagnostics;
@@ -264,6 +267,7 @@ fn revolver_repayments_replenish_the_reserve_toward_target() {
         closing,
         maturity,
         senior: 9_000_000.0,
+        senior_coupon: 0.05,
         equity: 1_000_000.0,
     });
     let run = deal.run_simulation(&market, closing).expect("pool run");
@@ -282,16 +286,8 @@ fn revolver_repayments_replenish_the_reserve_toward_target() {
         usd(50_000_000.0)
     );
     // Replenished cash is released at deal end, so total note cash is unchanged.
-    let (interest, principal) = totals(&run);
-    let standalone_interest: f64 = fixed_revolver(closing, maturity)
-        .raw_cashflow_schedule(&market, closing)
-        .expect("schedule")
-        .get_flows()
-        .iter()
-        .filter(|cf| cf.get_date() > closing && !matches!(cf.get_kind(), CFKind::Notional))
-        .map(|cf| cf.get_amount().amount())
-        .sum();
-    assert!((interest + principal - (standalone_interest + 60_000_000.0)).abs() < 1.0);
+    let distributed = note_cash(&run);
+    assert!((distributed - 62_797_154.166_667).abs() < 1.0);
 }
 
 /// A mixed pool (fixed, floating and callable bonds, a delayed-draw term loan
@@ -309,22 +305,7 @@ fn mixed_pool_funds_draws_and_exercises_calls() {
             Bond::example_callable().expect("callable bond"),
         ],
         term_loans: vec![TermLoan::example_floating_with_ddtl().expect("ddtl")],
-        revolvers: vec![{
-            let mut facility = fixed_revolver(closing, date!(2027 - 01 - 15));
-            facility.draw_repay_spec = DrawRepaySpec::Deterministic(vec![
-                DrawRepayEvent {
-                    date: date!(2024 - 03 - 01),
-                    amount: usd(5_000_000.0),
-                    is_draw: true,
-                },
-                DrawRepayEvent {
-                    date: date!(2025 - 06 - 01),
-                    amount: usd(3_000_000.0),
-                    is_draw: false,
-                },
-            ]);
-            facility
-        }],
+        revolvers: vec![fixed_revolver(closing, date!(2027 - 01 - 15))],
         call_exercise: policy,
         ..Default::default()
     };
@@ -336,6 +317,7 @@ fn mixed_pool_funds_draws_and_exercises_calls() {
             closing,
             maturity,
             senior: 11_700_000.0,
+            senior_coupon: 0.05,
             equity: 1_300_000.0,
         })
     };
@@ -360,16 +342,13 @@ fn mixed_pool_funds_draws_and_exercises_calls() {
         );
     }
 
-    // Calling the 4% bond at 103 in 2027 forgoes seven years of coupon for a
-    // 3% premium, so the notes receive less cash in total under first-call.
-    let (ic, pc) = totals(&contractual);
-    let (if_, pf) = totals(&first_call);
-    assert!(
-        if_ + pf < ic + pc,
-        "first call {} vs contractual {}",
-        if_ + pf,
-        ic + pc
-    );
+    // Offline ACT/360 ledger with QuantLib 1.43 SOFR dates. Start at USD
+    // 43m of par plus reserve. Project 4% simple three-month fixings and
+    // amortize 1% of drawn original par per quarter on the delayed draw.
+    // Charge 25 bp on usage and 50 bp on undrawn (20m, 10m, 5m, then zero).
+    // The 2027 call on the 5% bond adds USD 30k and removes 14 USD 25k coupons.
+    assert!((note_cash(&contractual) - 54_347_950.390_410_69).abs() < 1e-6);
+    assert!((note_cash(&first_call) - 54_027_950.390_410_69).abs() < 1e-6);
 }
 
 fn callable_eight_percent_bond(calls: Vec<CallPut>, puts: Vec<CallPut>) -> Bond {
@@ -430,6 +409,7 @@ fn exercise_policies_redeem_when_they_should() {
             closing,
             maturity,
             senior: 900_000.0,
+            senior_coupon: 0.05,
             equity: 100_000.0,
         });
         deal.run_simulation(&market, closing).expect("run")
@@ -509,6 +489,7 @@ fn unfundable_draw_calendar_fails_at_preparation() {
         closing,
         maturity: date!(2031 - 01 - 15),
         senior: 9_000_000.0,
+        senior_coupon: 0.05,
         equity: 1_000_000.0,
     });
     let err = deal
@@ -559,14 +540,9 @@ fn principal_funds_the_draw_first_and_then_the_senior_coupon_shortfall() {
             closing,
             maturity,
             senior: 9_000_000.0,
+            senior_coupon: 0.20,
             equity: 1_000_000.0,
         });
-        // A 20% senior coupon the facility's quarterly interest cannot cover.
-        for tranche in deal.tranches.tranches.iter_mut() {
-            if tranche.id.as_str() == "A" {
-                tranche.coupon = RateSpec::Fixed { rate: 0.20 };
-            }
-        }
         deal.principal_covers_senior_interest = covers;
         deal
     };
@@ -578,11 +554,14 @@ fn principal_funds_the_draw_first_and_then_the_senior_coupon_shortfall() {
         .expect("separate");
     let first = date!(2024 - 04 - 01);
     let on = |flows: &[(Date, Money)]| -> f64 {
-        flows
+        let period: Vec<_> = flows
             .iter()
+            .copied()
             .filter(|(date, _)| *date == first)
-            .map(|(_, amount)| amount.amount())
-            .sum()
+            .collect();
+        aggregate_cashflows_checked(&period, Currency::USD)
+            .expect("first-period cash")
+            .amount()
     };
 
     for run in [&funded, &separate] {
@@ -591,7 +570,7 @@ fn principal_funds_the_draw_first_and_then_the_senior_coupon_shortfall() {
         assert_eq!(d.draws_from_principal, usd(5_000_000.0));
         assert_eq!(d.unfunded_draws, usd(0.0));
     }
-    let a_coupon = 9_000_000.0 * 0.20 * 91.0 / 360.0;
+    let a_coupon = 455_000.0; // USD 9m at 20% for 91 Act/360 days.
     let a = &funded.tranches["A"];
     // Later periods collect no principal at all, so only the first period's
     // coupon can be topped up.
@@ -605,30 +584,17 @@ fn principal_funds_the_draw_first_and_then_the_senior_coupon_shortfall() {
         "A's first coupon is whole: {} vs {a_coupon}",
         on(&a.interest_flows)
     );
-    let deferred = on(&separate.tranches["A"].deferred_flows);
-    assert!(
-        deferred > 0.0,
-        "with separate accounts the facility interest cannot cover the coupon"
-    );
-    // Cash to A on the first date is the same either way: the top-up only
-    // reclassifies principal as coupon.
-    let funded_cash = on(&a.interest_flows) + on(&a.principal_flows);
-    let separate_cash =
-        on(&separate.tranches["A"].interest_flows) + on(&separate.tranches["A"].principal_flows);
-    assert!(
-        (funded_cash - separate_cash).abs() < 1.0,
-        "funded {funded_cash} vs separate {separate_cash}"
-    );
-    assert!(
-        (on(&a.principal_flows) - (on(&separate.tranches["A"].principal_flows) - deferred)).abs()
-            < 1.0,
-        "A's principal is reduced by exactly the coupon shortfall"
-    );
-    // 8M repaid less the 5M draw leaves 3M of principal for the period.
-    assert!(
-        (separate_cash - (on(&separate.tranches["A"].interest_flows) + 3_000_000.0)).abs() < 1.0,
-        "the period's principal proceeds are the repayment net of the draw"
-    );
+    // The facility earns USD 151,179.17 over 45 days at USD 10m,
+    // 15 at USD 2m and 31 at USD 7m, including commitment and usage fees.
+    // The USD 3m net repayment tops up only the combined account.
+    let separate_a = &separate.tranches["A"];
+    assert!((on(&separate_a.interest_flows) - 151_179.166_667).abs() < 1.0);
+    assert!((on(&separate_a.deferred_flows) - 303_820.833_333).abs() < 1.0);
+    assert!((on(&separate_a.principal_flows) - 3_000_000.0).abs() < 1.0);
+    assert!((on(&a.principal_flows) - 2_696_179.166_667).abs() < 1.0);
+    for note in [a, separate_a] {
+        assert!((on(&note.cashflows) - 3_151_179.166_667).abs() < 1.0);
+    }
 }
 
 /// Dated terms flow through the pool seam: a revolver with a commitment step
@@ -652,39 +618,14 @@ fn stepped_revolver_pool_reproduces_the_standalone_schedule() {
     facility.validate().expect("stepped facility");
     let market = MarketContext::new();
 
-    let standalone = facility
-        .raw_cashflow_schedule(&market, closing)
-        .expect("standalone schedule");
-    let expected_interest: f64 = standalone
-        .get_flows()
-        .iter()
-        .filter(|cf| cf.get_date() > closing)
-        .filter(|cf| {
-            matches!(
-                cf.get_kind(),
-                CFKind::Fixed
-                    | CFKind::Floating
-                    | CFKind::Fee
-                    | CFKind::CommitmentFee
-                    | CFKind::UsageFee
-                    | CFKind::FacilityFee
-                    | CFKind::LcFee
-                    | CFKind::FrontingFee
-            )
-        })
-        .map(|cf| cf.get_amount().amount())
-        .sum();
-    let flat = fixed_revolver(closing, maturity)
-        .raw_cashflow_schedule(&market, closing)
-        .expect("flat schedule")
-        .get_flows()
-        .iter()
-        .filter(|cf| cf.get_date() > closing && !matches!(cf.get_kind(), CFKind::Notional))
-        .map(|cf| cf.get_amount().amount())
-        .sum::<f64>();
-    assert!(
-        (expected_interest - flat).abs() > 1.0,
-        "the steps must change the facility's cash: stepped {expected_interest} vs flat {flat}"
+    // USD 50k reduction fee, 549 days at the lower commitment and
+    // 365 days at a 100 bp higher coupon, independently accrued.
+    assert_standalone_cash(&facility, &market, closing, 12_877_320.833_333);
+    assert_standalone_cash(
+        &fixed_revolver(closing, maturity),
+        &market,
+        closing,
+        12_797_154.166_667,
     );
 
     let deal = deal_with(DealSpec {
@@ -697,15 +638,15 @@ fn stepped_revolver_pool_reproduces_the_standalone_schedule() {
         closing,
         maturity,
         senior: 9_000_000.0,
+        senior_coupon: 0.05,
         equity: 1_000_000.0,
     });
     let run = deal.run_simulation(&market, closing).expect("pool run");
-    let (interest, principal) = totals(&run);
-    let expected_total = expected_interest + 10_000_000.0 + 50_000_000.0;
+    let distributed = note_cash(&run);
+    let expected_total = 62_877_320.833_333;
     assert!(
-        (interest + principal - expected_total).abs() < 1.0,
-        "tranche cash {} vs facility cash {expected_total}",
-        interest + principal
+        (distributed - expected_total).abs() < 1.0,
+        "tranche cash {distributed} vs facility cash {expected_total}"
     );
 }
 
@@ -731,22 +672,22 @@ fn revolver_with_letters_of_credit_pool_reproduces_the_standalone_schedule() {
         .expect("facility with letters of credit");
     let market = MarketContext::new();
 
-    let standalone = facility
+    // USD 4m of letters of credit for 1,096 Act/360 days earns
+    // 200 bp plus 12.5 bp fronting and reduces the undrawn fee base.
+    assert_standalone_cash(&facility, &market, closing, 13_025_487.50);
+    let schedule = facility
         .raw_cashflow_schedule(&market, closing)
-        .expect("standalone schedule");
-    let lc_fees: f64 = standalone
-        .get_flows()
-        .iter()
-        .filter(|cf| matches!(cf.get_kind(), CFKind::LcFee | CFKind::FrontingFee))
-        .map(|cf| cf.get_amount().amount())
-        .sum();
-    assert!(lc_fees > 0.0, "the LC sublimit must generate fees");
-    let expected_interest: f64 = standalone
-        .get_flows()
-        .iter()
-        .filter(|cf| cf.get_date() > closing && !matches!(cf.get_kind(), CFKind::Notional))
-        .map(|cf| cf.get_amount().amount())
-        .sum();
+        .expect("LC schedule");
+    for kind in [CFKind::LcFee, CFKind::FrontingFee] {
+        assert_eq!(
+            schedule
+                .get_flows()
+                .iter()
+                .filter(|cf| cf.get_kind() == kind && cf.get_amount().amount() > 0.0)
+                .count(),
+            12
+        );
+    }
 
     let deal = deal_with(DealSpec {
         collateral: InstrumentCollateral {
@@ -758,14 +699,14 @@ fn revolver_with_letters_of_credit_pool_reproduces_the_standalone_schedule() {
         closing,
         maturity,
         senior: 9_000_000.0,
+        senior_coupon: 0.05,
         equity: 1_000_000.0,
     });
     let run = deal.run_simulation(&market, closing).expect("pool run");
-    let (interest, principal) = totals(&run);
-    let expected_total = expected_interest + 10_000_000.0 + 50_000_000.0;
+    let distributed = note_cash(&run);
+    let expected_total = 63_025_487.50;
     assert!(
-        (interest + principal - expected_total).abs() < 1.0,
-        "tranche cash {} vs facility cash {expected_total}",
-        interest + principal
+        (distributed - expected_total).abs() < 1.0,
+        "tranche cash {distributed} vs facility cash {expected_total}"
     );
 }

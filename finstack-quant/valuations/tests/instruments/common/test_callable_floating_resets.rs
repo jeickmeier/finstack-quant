@@ -4,10 +4,10 @@
 //! Stochastic factors are sampled with a deterministic seed so paired cases
 //! share random numbers. Two identities anchor the tests:
 //!
-//! - **FRN invariance**: for an option-free floater with zero rate/credit
-//!   correlation, rate volatility does not change the value of a forward-set
-//!   floating leg beyond Monte Carlo tolerance.
-//! - **Optionality breaks the invariance the right way**: an all-in cap is
+//! - **Payment timing**: with independent credit, a term fixing has its
+//!   forward expectation when paid on index maturity. Paying it earlier
+//!   introduces a convexity adjustment even without caps or floors.
+//! - **Coupon optionality and correlation**. An all-in cap is
 //!   a short caplet strip (PV falls as rate vol rises), an all-in floor is
 //!   a long floorlet strip (PV rises), and a non-zero rate/credit
 //!   correlation moves PV through the coupon/survival-discount covariance
@@ -25,7 +25,7 @@ use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCu
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::{CurveId, InstrumentId};
 use finstack_quant_valuations::instruments::fixed_income::bond::{
-    Bond, CallPut, CallPutSchedule, CashflowSpec,
+    Bond, BondSettlementConvention, CallPut, CallPutSchedule, CashflowSpec,
 };
 use finstack_quant_valuations::instruments::fixed_income::term_loan::{
     LoanCall, LoanCallSchedule, LoanCallType, TermLoan, TermLoanTreePricer,
@@ -40,19 +40,16 @@ fn as_of() -> Date {
 }
 
 fn discount_curve() -> DiscountCurve {
-    DiscountCurve::builder("USD-OIS")
-        .base_date(as_of())
-        .knots([
-            (0.0, 1.0),
-            (1.0, (-0.04_f64).exp()),
-            (5.0, (-0.20_f64).exp()),
-            (10.0, (-0.40_f64).exp()),
-        ])
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .unwrap()
+    DiscountCurve::from_zero_rates(
+        "USD-OIS",
+        as_of(),
+        &[(1.0, 0.04), (5.0, 0.04), (10.0, 0.04)],
+        finstack_quant_core::math::Compounding::Continuous,
+        finstack_quant_core::dates::DayCount::Act365F,
+        finstack_quant_core::math::interp::InterpStyle::MonotoneConvex,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+    )
+    .unwrap()
 }
 
 fn index_curve() -> ForwardCurve {
@@ -85,33 +82,39 @@ fn market() -> MarketContext {
         .expect("insert market curve")
 }
 
-/// Quarterly USD-SOFR-3M + 200 bp floater on the rates-credit path.
-///
-/// Zero reset lag keeps the first (current) period's observation exactly on
-/// the valuation date — a known fixing that must stay deterministic — while
-/// every later reset is a future observation.
+/// Quarterly USD-SOFR-3M + 200 bp, with US corporate settlement.
+fn credit_frn(id: &str, maturity: Date, reset_lag_days: Option<i32>) -> Bond {
+    Bond::builder()
+        .id(InstrumentId::new(id))
+        .notional(Money::from((1_000_000_i64, Currency::USD)))
+        .issue_date(as_of())
+        .maturity(maturity)
+        .cashflow_spec(
+            CashflowSpec::floating(
+                CurveId::from("USD-SOFR-3M"),
+                200.0,
+                Tenor::quarterly(),
+                DayCount::Act360,
+                reset_lag_days,
+            )
+            .expect("floating coupon"),
+        )
+        .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
+        .settlement_convention(BondSettlementConvention {
+            settlement_days: 1,
+            ex_coupon_calendar_id: Some("usny".into()),
+            ..Default::default()
+        })
+        .discount_curve_id(CurveId::from("USD-OIS"))
+        .credit_curve_id_opt(Some(CurveId::from("USD-HAZ")))
+        .build()
+        .expect("credit-risky floating note")
+}
+
+/// Zero contractual reset lag. January 1 is a holiday, so the opening
+/// fixing is on January 2, with the three-month index starting January 6.
 fn floating_credit_bond() -> Bond {
-    let mut bond = Bond::fixed(
-        "FRN-CREDIT-RESETS",
-        Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
-        finstack_quant_core::types::Rate::from_decimal(0.06).expect("valid rate fixture"),
-        as_of(),
-        date!(2030 - 01 - 01),
-        finstack_quant_core::dates::StubKind::ShortFront,
-        "USD-OIS",
-    )
-    .unwrap();
-    bond.cashflow_spec = CashflowSpec::floating(
-        CurveId::from("USD-SOFR-3M"),
-        200.0,
-        Tenor::quarterly(),
-        DayCount::Act360,
-        Some(0),
-    )
-    .unwrap();
-    bond.quote_compounding = finstack_quant_core::math::Compounding::QUARTERLY;
-    bond.credit_curve_id = Some(CurveId::from("USD-HAZ"));
-    bond
+    credit_frn("FRN-CREDIT-RESETS", date!(2030 - 01 - 01), Some(0))
 }
 
 fn with_all_in_cap(mut bond: Bond, cap_bp: i64) -> Bond {
@@ -135,76 +138,124 @@ fn with_all_in_floor(mut bond: Bond, floor_bp: i64) -> Bond {
 }
 
 fn price(bond: &Bond, sigma: Option<f64>, hazard_vol: Option<f64>, rho: Option<f64>) -> f64 {
-    price_estimate(bond, sigma, hazard_vol, rho).0
+    valuation(bond, &market(), sigma, hazard_vol, rho)
+        .value
+        .amount()
 }
 
-fn price_estimate(
+fn valuation(
     bond: &Bond,
+    market: &MarketContext,
     sigma: Option<f64>,
     hazard_vol: Option<f64>,
     rho: Option<f64>,
-) -> (f64, f64) {
+) -> finstack_quant_valuations::results::ValuationResult {
     let mut bond = bond.clone();
     bond.instrument_pricing_overrides.model_config.hw1f_sigma = sigma;
     bond.instrument_pricing_overrides.model_config.hazard_sigma = hazard_vol;
     bond.instrument_pricing_overrides
         .model_config
         .rate_credit_correlation = rho;
-    bond.instrument_pricing_overrides.model_config.mc_paths = Some(512);
-    let result = finstack_quant_valuations::pricer::STANDARD
+    finstack_quant_valuations::pricer::STANDARD
         .pricers()
         .price_with_metrics(
             &bond,
             ModelKey::RatesCredit,
-            &market(),
+            market,
             as_of(),
             &[],
             Default::default(),
         )
-        .unwrap();
-    let standard_error = match &result.details {
-        Some(ValuationDetails::MonteCarlo(details)) => {
-            details.standard_error.expect("sampling error")
-        }
-        _ => 0.0,
-    };
-    (result.value.amount(), standard_error)
+        .unwrap()
 }
 
-fn monte_carlo_tolerance(left_standard_error: f64, right_standard_error: f64) -> f64 {
-    let combined = left_standard_error.hypot(right_standard_error);
-    (4.0 * combined).max(0.05)
+fn check_frn_prices(
+    bond: &Bond,
+    market: &MarketContext,
+    flat_rate_pv: f64,
+    volatile_rate_pv: f64,
+    max_rate_only_se: f64,
+    max_credit_se: f64,
+) {
+    let deterministic = valuation(bond, market, Some(0.0), None, None);
+    assert!(
+        (deterministic.value.amount() - flat_rate_pv).abs() <= 1e-6,
+        "deterministic PV {:?}, expected {flat_rate_pv}",
+        deterministic.value
+    );
+
+    // Independent credit leaves the same marginal discount and survival
+    // curves. Check every sampled route against its own reference and bound
+    // reported MC standard error against the offline 20,000-path budget
+    // from `scripts/golden/reference/frn_resets_reference.py`.
+    for (sigma, hazard_vol, expected, max_se) in [
+        (0.012, None, volatile_rate_pv, max_rate_only_se),
+        (0.0, Some(0.02), flat_rate_pv, max_credit_se),
+        (0.012, Some(0.02), volatile_rate_pv, max_credit_se),
+    ] {
+        let result = valuation(bond, market, Some(sigma), hazard_vol, None);
+        let Some(ValuationDetails::MonteCarlo(details)) = &result.details else {
+            panic!("stochastic floater must report Monte Carlo diagnostics");
+        };
+        let standard_error = details.standard_error.expect("sampling error");
+        assert!(
+            standard_error.is_finite() && standard_error >= 0.0 && standard_error <= max_se,
+            "MC standard_error out of offline budget for sigma={sigma}, hazard_vol={hazard_vol:?}: \
+             SE={standard_error} > max_se={max_se}"
+        );
+        let tolerance = (4.0 * standard_error).min(4.0 * max_se).max(0.05);
+        assert!(
+            (result.value.amount() - expected).abs() <= tolerance,
+            "sigma={sigma}, hazard_vol={hazard_vol:?}, PV={:?}, expected={expected}, SE={standard_error}",
+            result.value
+        );
+    }
 }
 
-/// Option-free floater, zero correlation: expected PV is invariant to the
-/// short-rate volatility, with and without a stochastic hazard factor. The
-/// stochastic bullet path is sampled, so the comparison uses the reported
-/// sampling error rather than requiring exact pathwise equality.
+#[test]
+fn frn_pv_reflects_term_sofr_payment_timing() {
+    // QuantLib 1.43 SOFR and Federal Reserve dates, ACT/360 coupons.
+    // Verified by `scripts/golden/reference/frn_resets_reference.py`.
+    // The 20 payments precede their T+2 index maturities by 1 to 6 days.
+    // Independent flat-rate USD PV components: coupons 252999.55412734,
+    // principal 704417.85022669 and continuous recovery 50671.22567542.
+    // Under the Ho-Lee payment measure the index growth factor is tilted
+    // by exp(sigma² * fixing_time * index_tenor * (index_end - payment)),
+    // with ACT/365F times. At 1.2% this adds USD 11.21776035 in aggregate.
+    check_frn_prices(
+        &floating_credit_bond(),
+        &market(),
+        1_008_088.630_029_46,
+        1_008_099.847_789_81,
+        10.0,
+        350.0,
+    );
+}
+
 #[test]
 fn frn_pv_invariant_to_rate_vol_without_correlation() {
-    let bond = floating_credit_bond();
+    use finstack_quant_core::market_data::scalars::{
+        ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
+    };
 
-    let deterministic = price(&bond, Some(0.0), None, None);
-    let (stochastic_rates, stochastic_rates_se) = price_estimate(&bond, Some(0.012), None, None);
-    let rates_tolerance = monte_carlo_tolerance(stochastic_rates_se, 0.0);
-    assert!(
-        (stochastic_rates - deterministic).abs() <= rates_tolerance,
-        "option-free FRN PV must not move with rate vol at rho = 0: \
-         sigma=0 -> {deterministic:.6}, sigma=0.012 -> {stochastic_rates:.6}, \
-         MC standard error -> {stochastic_rates_se:.6}, \
-         tolerance -> {rates_tolerance:.6}"
+    // Standard two-business-day reset lag. The first rate is known and the
+    // March 28 fixing covers April 1 to July 1, paid exactly on July 1.
+    let bond = credit_frn("FRN-ALIGNED", date!(2025 - 07 - 01), None);
+    let market = market().insert_series(
+        ScalarTimeSeries::new(
+            "FIXING:USD-SOFR-3M",
+            vec![(date!(2024 - 12 - 30), 0.04)],
+            None,
+            SeriesInterpolation::Step,
+            SeriesExtrapolation::Error,
+        )
+        .expect("published term fixing"),
     );
-
-    let (both_factors, both_factors_se) = price_estimate(&bond, Some(0.012), Some(0.02), None);
-    let (credit_only, credit_only_se) = price_estimate(&bond, Some(0.0), Some(0.02), None);
-    let independent_factors_tolerance = monte_carlo_tolerance(both_factors_se, credit_only_se);
-    assert!(
-        (both_factors - credit_only).abs() <= independent_factors_tolerance,
-        "with independent factors the rate vol still must not move an \
-         option-free FRN: credit-only -> {credit_only:.6}, \
-         both -> {both_factors:.6}, combined MC tolerance -> \
-         {independent_factors_tolerance:.6}"
-    );
+    // Same independent calculation with no payment adjustment (verified by
+    // `scripts/golden/reference/frn_resets_reference.py`): USD 29306.95354883
+    // coupons, 965883.23311618 principal, 5848.58860866 recovery.
+    let reference = 1_001_038.775_273_66;
+    check_frn_prices(&bond, &market, reference, reference, 1.0, 10.0);
 }
 
 /// An all-in cap makes the holder short a caplet strip: rate volatility
@@ -236,16 +287,10 @@ fn floored_frn_gains_value_under_rate_vol() {
     );
 }
 
-/// With both factors stochastic and no caps or floors, the rate/credit
-/// correlation moves the floater through two channels: the risky-discount
-/// covariance `E[S·D]` on every booked cashflow (present for fixed bonds
-/// too, positive correlation richens), and the coupon-specific covariance
-/// carried by the folded increments (negative for positive correlation;
-/// its sign is pinned in isolation by the lattice test
-/// `pure_forward_increment_folds_to_zero_without_correlation`). The total
-/// must move in both correlation directions — the discount-node channel
-/// alone cancels for an option-free floater (see the invariance test), so
-/// a flat response would mean the covariance machinery is dead.
+/// Rate/credit correlation affects both survival-weighted discounting
+/// and the conditional coupon fixing. With the same reset and payment
+/// dates in each scenario, reversing the correlation should put the two
+/// values on opposite sides of the independent-factors price.
 #[test]
 fn correlation_moves_floating_pv() {
     let bond = floating_credit_bond();
@@ -264,7 +309,8 @@ fn correlation_moves_floating_pv() {
          rho=-0.4 -> {negative:.4}"
     );
     assert!(
-        (positive - independent) * (negative - independent) < 0.0,
+        (positive < independent && independent < negative)
+            || (negative < independent && independent < positive),
         "opposite correlations must move the floater in opposite directions: \
          rho=-0.4 -> {negative:.4}, rho=0 -> {independent:.4}, \
          rho=0.4 -> {positive:.4}"
@@ -352,9 +398,8 @@ fn price_loan(loan: &TermLoan, sigma: Option<f64>) -> finstack_quant_core::Resul
         .map(|m| m.amount())
 }
 
-/// The FRN invariance holds for the term-loan engine too: an option-free
-/// floating loan with zero rate/credit correlation must not move with the
-/// short-rate volatility.
+/// The term-loan tree folds projected coupons at the coupon-period
+/// boundary. Its independent-factor price should be invariant to rate vol.
 #[test]
 fn floating_loan_pv_invariant_to_rate_vol_without_correlation() {
     let loan = floating_credit_loan(CouponType::Cash);
@@ -418,9 +463,10 @@ fn floating_pik_loan_rejected_only_under_stochastic_rates() {
     );
 }
 
-/// The OAS solve runs the fold on every objective evaluation; solving at
-/// the loan's own model price must land near zero (the residual is the
-/// clean/dirty accrued conversion, same as the fixed-rate baseline).
+/// With flat 4% continuous financing and projection, 400 bp spread and
+/// 3% hazard, the quarterly survival-weighted coupons, principal and 40%
+/// recovery give an indicative clean quote of 109.3% of par. The original
+/// 50 bp budget allows for settlement, accrual and lattice effects.
 #[test]
 fn floating_loan_oas_solves_under_stochastic_rates() {
     let mut loan = floating_credit_loan(CouponType::Cash);
@@ -428,17 +474,13 @@ fn floating_loan_oas_solves_under_stochastic_rates() {
     let market = market();
     let pricer = TermLoanTreePricer;
 
-    let pv = pricer
-        .price_callable(&loan, &market, as_of())
-        .unwrap()
-        .amount();
-    let clean_px = 100.0 * pv / loan.notional_limit.amount();
+    let clean_px = 109.3;
     let oas_bp = pricer
         .calculate_oas(&loan, &market, as_of(), clean_px)
         .unwrap();
     assert!(
         oas_bp.is_finite() && oas_bp.abs() < 50.0,
-        "OAS re-solved at the model's own price must be near zero, got {oas_bp:.4} bp"
+        "OAS at the independent quote must be near zero, got {oas_bp:.4} bp"
     );
 }
 

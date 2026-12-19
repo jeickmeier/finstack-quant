@@ -27,8 +27,7 @@ use finstack_quant_valuations::instruments::fixed_income::structured_credit::Tra
 #[pyclass(
     module = "finstack_quant.valuations.instruments",
     name = "Tranche",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyTranche {
@@ -120,8 +119,7 @@ serde_getters!(
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._structured_credit.tranche", "TrancheBuilder")]
 #[pyclass(
     module = "finstack_quant.valuations.instruments",
-    name = "TrancheBuilder",
-    skip_from_py_object
+    name = "TrancheBuilder"
 )]
 pub struct PyTrancheBuilder {
     inner: Option<TrancheBuilder>,

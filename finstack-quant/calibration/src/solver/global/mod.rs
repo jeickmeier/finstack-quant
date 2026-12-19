@@ -10,5 +10,5 @@ mod optimize;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use diagnostics::compute_condition_number;
+pub(crate) use diagnostics::compute_dense_jacobian_conditioning;
 pub(crate) use optimize::{optimize, optimize_with_multi_start};

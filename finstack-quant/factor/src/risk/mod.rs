@@ -39,6 +39,5 @@ pub use types::{
 #[cfg(test)]
 pub(super) use kernel::historical_sample_pnls;
 use kernel::{
-    PreparedHistoricalScenarios, matvec_square, signed_sigma_multiplier, tail_multipliers,
-    validated_variance,
+    PreparedHistoricalScenarios, signed_sigma_multiplier, tail_multipliers, verify_conservation,
 };

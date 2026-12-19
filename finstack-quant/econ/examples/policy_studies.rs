@@ -111,9 +111,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .events
         .iter()
         .filter(|event| event.event_time >= 0)
-        .map(|event| event.effect.estimate)
+        .map(|event| (event.event_time, event.effect.estimate))
         .collect();
-    for (actual, expected) in event_effects.iter().zip([6.0, 8.0, 6.0]) {
+    assert_eq!(event_effects.len(), 3);
+    for ((time, actual), (index, expected)) in
+        event_effects.iter().zip([(0, 6.0), (1, 8.0), (2, 6.0)])
+    {
+        assert_eq!(*time, index);
         close(*actual, expected);
     }
     close(did_fit.simple.estimate, 6.8);

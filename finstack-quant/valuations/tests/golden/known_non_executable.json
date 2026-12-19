@@ -8,14 +8,14 @@
         {
           "metric": "embedded_option_value",
           "reason": "The captured S23 yields do not determine the discount factors between pillars or the full OAS lattice conventions.",
-          "evidence": "The unrounded May 1 holder value is approximately USD -19504.69 versus USD -19800 from the May 5 OAS1 settlement display on USD 1 million face.",
-          "max_abs_diff": 300.0
+          "evidence": "On the unadjusted coupon schedule the unrounded May 1 holder value is approximately USD -19533.71 versus USD -19800 from the May 5 OAS1 settlement display on USD 1 million face.",
+          "max_abs_diff": 266.3
         },
         {
           "metric": "option_free_ytm",
           "reason": "The dated S23 discount factors, spread compounding and full exercise conventions underlying the OAS1 screen are unavailable.",
-          "evidence": "At the same solved OAS the straight bond has yield 8.822193% versus the 8.815% OAS1 option-free yield.",
-          "max_abs_diff": 7.1928e-05
+          "evidence": "At the same solved OAS the straight bond on the unadjusted coupon schedule has yield 8.82160% versus the 8.815% OAS1 option-free yield.",
+          "max_abs_diff": 6.599e-05
         }
       ]
     },
@@ -40,6 +40,18 @@
           "reason": "The normal analytic vega at this strike differs beyond the effect of rounding the displayed volatility. The Black Vol matrix uses a different shock.",
           "evidence": "SWPM 144508.00 versus 144483.74033 USD per 0.01 normal volatility. The 103.965 to 103.975 bp interval gives 144481.50 to 144485.98.",
           "max_abs_diff": 24.26
+        }
+      ]
+    },
+    {
+      "path": "pricing/quantlib/variance_swap/spx_variance_swap_1y_skew_quantlib.json",
+      "description": "QuantLib continuous log-contract fair variance vs ADR 15 contractual discrete return schedule",
+      "metrics": [
+        {
+          "metric": "variance_expected",
+          "reason": "QuantLib ReplicatingVarianceSwapEngine prices the continuous log-contract fair variance (2/T), whereas ADR 15 (15-variance-swap.md) prices the contractual discrete close-to-close squared log-return schedule (252/N * sum(Q_i + (c_i - Q_i/2)^2)) over the 251 USNY return intervals in 2026-04-30..2027-04-30.",
+          "evidence": "QuantLib continuous fair variance 0.0507165476287 vs Finstack 251-interval USNY expectation 0.0509352125577 (252/251 scaling +2.0206e-4, discrete carry convexity +1.18e-6, daily strip interpolation +1.54e-5; abs_diff 2.186649e-4).",
+          "max_abs_diff": 0.00022
         }
       ]
     }

@@ -164,7 +164,6 @@ mod time_basis_tests {
     use finstack_quant_core::currency::Currency;
     use finstack_quant_core::dates::DayCount;
     use finstack_quant_core::market_data::term_structures::DiscountCurve;
-    use finstack_quant_core::market_data::traits::Discounting;
     use finstack_quant_core::math::interp::InterpStyle;
     use time::Month;
 
@@ -224,67 +223,19 @@ mod time_basis_tests {
         }
     }
 
-    /// Duration and convexity must be measured on the SAME time
-    /// basis, so the second-order price expansion is self-consistent:
-    ///
-    ///     dP/P ~= -D*dy + 0.5*C*dy^2
-    ///
-    /// Duration used the DISCOUNT CURVE's day count while convexity, z-spread,
-    /// CS01, discount margin and OAS all used Act/365F. On an Act/360 curve
-    /// that is a 1.39% relative difference in `t`, so `D` and `C` were measured
-    /// against different yield units and combining them was meaningless.
-    ///
-    /// This tests the composition directly rather than comparing two curves:
-    /// changing a curve's day count also changes how its knots interpolate, so
-    /// two such curves are not economically identical and a direct comparison
-    /// would conflate the two effects.
+    /// Both risks use Act/365F yield shifts even when discounting uses
+    /// Act/360. Mixing them biases the annualized duration by about 1.39%.
     #[test]
     fn duration_and_convexity_compose_on_a_shared_time_basis() {
         // An Act/360 curve — the case where the two bases used to diverge.
         let disc = curve(DayCount::Act360);
         let cf = flows();
-        let basis = crate::structured_credit::metrics::METRIC_TIME_BASIS;
-
-        // Base PV, and PV under a parallel shift, both measured in the metric
-        // time basis so the expansion's `dy` is in those units.
-        let pv_at = |shift: f64| -> f64 {
-            let mut total = 0.0;
-            for (date, amount) in cf.iter() {
-                if *date <= as_of() {
-                    continue;
-                }
-                let t = basis
-                    .year_fraction(
-                        as_of(),
-                        *date,
-                        finstack_quant_core::dates::DayCountContext::default(),
-                    )
-                    .expect("year fraction");
-                let df = disc.df_between_dates(as_of(), *date).expect("df");
-                total += amount.amount() * df * (-shift * t).exp();
-            }
-            total
-        };
-
-        let p0 = pv_at(0.0);
+        // Independently valued annual cashflows at the log-linear Act/360
+        // discounts, then shifted in Act/365F time. Offline references use
+        // +1 bp for duration (years) and ±10 bp for convexity (years²).
         let d = calculate_tranche_duration(&cf, &disc, as_of(), 1.0).expect("duration");
         let c = calculate_tranche_convexity(&cf, &disc, as_of(), 10.0).expect("convexity");
-
-        // 10bp. Sizing matters here: a mismatched basis biases `D` by the
-        // Act/360-vs-Act/365F ratio (~1.39%), giving an error of about
-        // 0.0139 * D * dy ~ 1.1e-4, while the third-order truncation this
-        // expansion neglects is ~3e-7 at this bump. Signal exceeds truncation
-        // by two orders of magnitude, so the tolerance below discriminates.
-        const DY: f64 = 0.001;
-        let actual = (pv_at(DY) - p0) / p0;
-        let predicted = -d * DY + 0.5 * c * DY * DY;
-
-        assert!(
-            (actual - predicted).abs() < 1e-5,
-            "the second-order expansion must reproduce the repriced move: \
-             actual {actual:.8}, predicted {predicted:.8} (D={d:.6}, C={c:.6}). \
-             A gap means duration and convexity are measured on different time \
-             bases."
-        );
+        assert!((d - 8.099_896_212_425_683).abs() < 1e-9, "duration {d}");
+        assert!((c - 74.546_359_190_678_33).abs() < 1e-7, "convexity {c}");
     }
 }

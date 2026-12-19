@@ -121,15 +121,16 @@ def test_implied_vol_lookup_recovers_atm_at_atm_strike() -> None:
     surface = _example_surface()
     forward = 1.20
     atm_vol = 0.09  # pillar at expiry 1.0
-    # ATM DNS strike: K_ATM = F * exp(0.5 * sigma^2 * T)
-    k_atm = forward * math.exp(0.5 * atm_vol * atm_vol * 1.0)
+    # QuantLib BlackDeltaCalculator, delta-neutral straddle at 9%.
+    k_atm = 1.204869854799488
     vol = get_fx_delta_vol(surface, 1.0, k_atm, forward)
     assert math.isclose(vol, atm_vol, abs_tol=1e-9)
 
 
 def test_to_vol_surface_conversion_roundtrip() -> None:
     surface = _example_surface()
-    delivery_forwards = [1.20 * math.exp((0.05 - 0.03) * t) for t in surface.expiries]
+    # 5% domestic and 3% foreign continuous rates at 3, 6 and 12 months.
+    delivery_forwards = [1.206015025031281, 1.2120602005010015, 1.2242416080321068]
     strike_surface = materialize_fx_delta_surface(surface, delivery_forwards, "total_variance")
     assert isinstance(strike_surface, VolSurface)
     assert strike_surface.interpolation_mode == "total_variance"
@@ -141,14 +142,15 @@ def test_static_delta_strike_roundtrip() -> None:
     forward = 1.20
     vol = 0.08
     expiry = 1.0
-    # call delta 0.50 maps to a strike near the ATM DNS — converting back
-    # should recover (approximately) the original delta.
+    # NormalDist inverse CDF, forward delta and unsigned puts at the host boundary.
     strike = delta_to_strike(True, 0.50, forward, vol, expiry)
-    delta = strike_to_delta(True, strike, forward, vol, expiry)
+    assert strike == pytest.approx(1.2038461505588463, abs=1e-12)
+    delta = strike_to_delta(True, 1.2038461505588463, forward, vol, expiry)
     assert math.isclose(delta, 0.50, abs_tol=1e-9)
 
     put_strike = delta_to_strike(False, 0.25, forward, vol, expiry)
-    put_delta = strike_to_delta(False, put_strike, forward, vol, expiry)
+    assert put_strike == pytest.approx(1.140609053021432, abs=1e-12)
+    put_delta = strike_to_delta(False, 1.140609053021432, forward, vol, expiry)
     assert put_strike < forward
     assert math.isclose(put_delta, 0.25, abs_tol=1e-9)
 

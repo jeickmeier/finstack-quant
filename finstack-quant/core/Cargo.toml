@@ -17,10 +17,10 @@ serde_json = { workspace = true, features = ["raw_value"] }
 sha2 = { workspace = true }
 thiserror = { workspace = true }
 time = { workspace = true, features = ["macros", "formatting", "parsing", "serde", "serde-human-readable"] }
-smallvec = { version = "1.15", features = ["serde", "const_generics"] }
-phf = { version = "0.13", features = ["macros"], default-features = false }
+smallvec = { version = "1.16", features = ["serde", "const_generics"] }
+phf = { version = "0.14", features = ["macros"], default-features = false }
 rustc-hash = { workspace = true }
-lru = { version = "0.18", default-features = false }
+lru = { version = "0.19", default-features = false }
 indexmap = { workspace = true, features = ["serde"] }
 rust_decimal = { workspace = true }
 schemars = { workspace = true }
@@ -32,7 +32,7 @@ num-rational = "0.4"
 num-traits = "0.2"
 tracing = { version = "0.1", default-features = false, features = ["attributes"] }
 
-jsonschema = { version = "0.28", default-features = false }
+jsonschema = { version = "0.66", default-features = false }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 time = { workspace = true, features = ["wasm-bindgen"] }
@@ -40,7 +40,7 @@ time = { workspace = true, features = ["wasm-bindgen"] }
 # rayon has no working thread pool on single-threaded wasm32; `parallel` is
 # serial there, so the dependency is native-only.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-rayon = "1.11"
+rayon = "1.12"
 
 [[bin]]
 name = "gen_core_schemas"
@@ -55,9 +55,9 @@ serde_json = { workspace = true }
 [dev-dependencies]
 tempfile = "3.27"
 criterion = { workspace = true }
-proptest = "1.11.0"
+proptest = "1.12.0"
 # Reference implementation the inlined `Pcg64Rng` generator is pinned against.
-rand_pcg = "0.9"
+rand_pcg = "0.10"
 finstack-quant-test-utils = { path = "../test-utils", version = "0.11.0" }
 
 [[bench]]

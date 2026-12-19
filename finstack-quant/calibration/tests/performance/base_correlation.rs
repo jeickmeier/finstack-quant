@@ -1,20 +1,89 @@
-//! Manual numerical records for the frozen five-knot calibration benchmark.
+//! Numerical controls for the frozen five-knot calibration benchmark.
 //!
-//! This ignored exporter uses the target's canonical quote preparation. It
-//! supplies the seven deterministic contracts consumed by the credit-side
-//! error-budget exporter, and records local sensitivities at two fixed steps.
+//! The seven contracts also supply the credit-side error-budget exporter.
+//! Export only after checking the production marks and risk measures.
 
 use super::*;
 use crate::api::{engine, schema::StepParams};
 use finstack_quant_core::canonical::content_hash;
-use finstack_quant_core::dates::Date;
+use finstack_quant_core::currency::Currency;
 use finstack_quant_core::types::InstrumentId;
 use finstack_quant_valuations_credit::cds_tranche::CdsTranche;
 use serde::Serialize;
-use serde_json::{Value, json};
+use serde_json::json;
 
 const BENCHMARK: &str = "calibration_base_correlation_full_plan_5_knots";
-const CORRELATION_STEPS: [f64; 2] = [1e-4, 5e-5];
+
+// Independent worksheet from the 05_cdx_base_correlation market quotes.
+// Bootstrap linear ACT/365F discount factors from spot deposits and annual
+// ACT/360 OIS, T+2 payments. Solve clean CDS par spreads with piecewise
+// constant ACT/360 hazards, half-day default accrual, T+3 rebate and four
+// Gauss-Legendre points per day. Dates use QuantLib US settlement and NYSE.
+// The live full plan recalibrates both prerequisites. The isolated credit
+// benchmark has historical dependency curves and different risk values.
+// Solve each equity cap by bisection against the upfront, using a 125-name
+// conditional binomial distribution, 40% recovery, Gaussian common factor,
+// ACT/360 premium and survival-weighted default timing. A 224-node
+// Gauss-Legendre rule over [-10, 10] agrees with 160 nodes within USD 6e-15.
+// Columns are trade, USD notional, PV, signed premium PV per bp and PV change
+// per one percentage point parallel correlation shift (symmetric +/- 0.01).
+// Quoted trades are at par including the contractual upfront.
+const CONTROLS: [(&str, f64, f64, f64, f64); 7] = [
+    (
+        "CDX-IG-46-0-3",
+        0.03,
+        0.0,
+        -8.605998625310877e-06,
+        -0.0002623673565738949,
+    ),
+    (
+        "CDX-IG-46-3-7",
+        0.04,
+        0.0,
+        -1.668829692714521e-05,
+        -0.0001192694860473542,
+    ),
+    (
+        "CDX-IG-46-7-10",
+        0.03,
+        0.0,
+        -1.357691750687776e-05,
+        4.918799053365923e-05,
+    ),
+    (
+        "CDX-IG-46-10-15",
+        0.05,
+        0.0,
+        -2.324858381121069e-05,
+        0.0001235454751057701,
+    ),
+    (
+        "CDX-IG-46-15-30",
+        0.15,
+        0.0,
+        -7.080414523460212e-05,
+        0.0001876832759759917,
+    ),
+    (
+        "calibration_off_grid_0_5",
+        0.03,
+        0.01633282470949724,
+        -9.97633840381622e-6,
+        -0.0002178184723981621,
+    ),
+    (
+        "calibration_off_grid_5_12",
+        0.03,
+        0.003598093335274185,
+        -1.349343300646484e-05,
+        3.450520771716356e-05,
+    ),
+];
+// The credit benchmark allocates USD 1e-9 for finite-pool integration
+// on a USD 1 pool, also bounding a half-difference of shocked PVs.
+// One basis point of running premium accrues for less than six years.
+const USD_LIMIT: f64 = 1e-9;
+const PREMIUM_BP_LIMIT: f64 = 6e-13;
 
 #[derive(Serialize)]
 struct ControlCase {
@@ -24,64 +93,7 @@ struct ControlCase {
     instrument: CdsTranche,
 }
 
-fn values(cases: &[ControlCase], market: &MarketContext, as_of: Date) -> Vec<f64> {
-    let pricer = CdsTranchePricer::new();
-    cases
-        .iter()
-        .map(|case| {
-            let notional = case.instrument.notional.amount();
-            assert!(notional.is_finite() && notional > 0.0);
-            let value = pricer
-                .price_tranche(&case.instrument, market, as_of)
-                .expect("calibration control price");
-            assert_eq!(value.currency(), case.instrument.notional.currency());
-            let normalized = value.amount() / notional;
-            assert!(normalized.is_finite());
-            normalized
-        })
-        .collect()
-}
-
-fn bumped_market(
-    market: &MarketContext,
-    params: &BaseCorrelationParams,
-    knot: usize,
-    offset: f64,
-) -> MarketContext {
-    let index = market
-        .get_credit_index(&params.index_id)
-        .expect("calibrated index");
-    let original = index.base_correlation_curve();
-    let mut correlations = original.correlations().to_vec();
-    correlations[knot] += offset;
-    assert!((0.0..0.999).contains(&correlations[knot]));
-    let curve = Arc::new(
-        BaseCorrelationCurve::builder(original.id().as_str())
-            .knots(
-                original
-                    .detachment_points()
-                    .iter()
-                    .copied()
-                    .zip(correlations),
-            )
-            .build()
-            .expect("single-knot correlation stencil"),
-    );
-    let updated_index = index
-        .to_builder()
-        .base_correlation_curve(Arc::clone(&curve))
-        .build()
-        .expect("updated stencil index");
-    market
-        .clone()
-        .insert(curve)
-        .expect("insert market curve")
-        .insert_credit_index(&params.index_id, updated_index)
-        .expect("stencil market")
-}
-
 #[test]
-#[ignore = "manual B4/BC6 calibration control export; root archives its JSON"]
 fn base_correlation_performance_control_export() {
     let envelope = crate::api::validate::parse_envelope(include_str!(
         "../../examples/market_bootstrap/05_cdx_base_correlation.json"
@@ -116,7 +128,8 @@ fn base_correlation_performance_control_export() {
         .step_reports
         .get(&step.id)
         .expect("fit report");
-    let solver_tolerance = envelope.plan.settings.solver.tolerance();
+    let solver_tolerance = 1e-12;
+    assert_eq!(envelope.plan.settings.solver.tolerance(), solver_tolerance);
     assert!(report.max_residual <= solver_tolerance);
     let market =
         MarketContext::try_from(result.result.final_market.clone()).expect("calibrated market");
@@ -140,7 +153,7 @@ fn base_correlation_performance_control_export() {
     let build_ctx = target.build_ctx();
     let overrides = target.build_overrides();
     let mut cases: Vec<_> = prepared
-        .into_iter()
+        .iter()
         .map(|prepared| ControlCase {
             id: prepared.quote.id.as_str().to_string(),
             role: "quoted",
@@ -169,54 +182,73 @@ fn base_correlation_performance_control_export() {
             instrument,
         });
     }
-    let baseline_values = values(&cases, &market, params.base_date);
-    for (case, value) in cases.iter().zip(&baseline_values).take(5) {
-        let residual = report
-            .residuals
-            .get(&case.id)
-            .expect("canonical quote residual");
-        assert_eq!(value.to_bits(), residual.to_bits());
-    }
     let index = market
         .get_credit_index(&params.index_id)
         .expect("calibrated index");
     let curve = index.base_correlation_curve();
-    assert_eq!(curve.len(), 5);
+    // Decimal correlation controls from the same five bisections.
+    // Use the calibration suite's 1e-6 absolute convention for fitted
+    // correlations, allowing for integration error in the thin senior cap.
+    assert_eq!(curve.detachment_points(), &[3., 7., 10., 15., 30.]);
+    assert_eq!(curve.correlations().len(), 5);
+    for (actual, expected) in curve.correlations().iter().zip([
+        0.20052377909159846,
+        0.2108983824024776,
+        0.2192996820705005,
+        0.2310297692832179,
+        0.24102156597075608,
+    ]) {
+        assert!(
+            (actual - expected).abs() < 1e-6,
+            "correlation {actual} vs {expected}"
+        );
+    }
     assert!(curve.validate_shape().is_monotonic);
-    let stencils: Vec<Value> = CORRELATION_STEPS
-        .into_iter()
-        .map(|h| {
-            let mut jacobian = vec![vec![0.0; curve.len()]; cases.len()];
-            let mut columns = Vec::with_capacity(curve.len());
-            for (knot, detachment_percent) in curve.detachment_points().iter().enumerate() {
-                let up = values(
-                    &cases,
-                    &bumped_market(&market, params, knot, h),
-                    params.base_date,
-                );
-                let down = values(
-                    &cases,
-                    &bumped_market(&market, params, knot, -h),
-                    params.base_date,
-                );
-                for ((row, up), down) in jacobian.iter_mut().zip(&up).zip(&down) {
-                    row[knot] = (up - down) / (2.0 * h);
-                    assert!(row[knot].is_finite());
-                }
-                columns.push(json!({
-                    "knot": knot,
-                    "detachment_percent": detachment_percent,
-                    "up_normalized_pvs": up,
-                    "down_normalized_pvs": down,
-                }));
-            }
-            json!({
-                "step_absolute_correlation": h,
-                "jacobian_normalized_pv_per_absolute_correlation": jacobian,
-                "columns": columns,
-            })
-        })
-        .collect();
+    for quote in &prepared {
+        let residual = target
+            .calculate_residual(curve, quote)
+            .expect("quote residual");
+        assert!(residual.abs() <= solver_tolerance);
+        assert_eq!(
+            residual.to_bits(),
+            report.residuals[quote.quote.id.as_str()].to_bits()
+        );
+    }
+    assert_eq!(cases.len(), CONTROLS.len());
+    let mut measurements = Vec::with_capacity(cases.len());
+    for (case, (id, notional, pv, premium_bp, corr01)) in cases.iter().zip(CONTROLS) {
+        let instrument = &case.instrument;
+        assert_eq!(case.id, id);
+        assert_eq!(instrument.notional.currency(), Currency::USD);
+        assert_eq!(instrument.notional.amount(), notional);
+        let pricer =
+            CdsTranchePricer::for_tranche(instrument, &market).expect("tranche pricing model");
+        let mark = pricer
+            .price_tranche(instrument, &market, params.base_date)
+            .expect("mark");
+        let premium = pricer
+            .calculate_premium_pv01(instrument, &market, params.base_date)
+            .expect("running spread risk");
+        let correlation = pricer
+            .calculate_correlation_delta(instrument, &market, params.base_date)
+            .expect("correlation risk");
+        assert_eq!(mark.currency(), Currency::USD);
+        assert!((mark.amount() - pv).abs() <= USD_LIMIT, "{id} PV {mark}");
+        assert!(
+            (premium - premium_bp).abs() <= PREMIUM_BP_LIMIT,
+            "{id} premium PV01 {premium}"
+        );
+        assert!(
+            (correlation - corr01).abs() <= USD_LIMIT,
+            "{id} correlation01 {correlation}"
+        );
+        measurements.push(json!({
+            "id": case.id,
+            "pv_usd": mark.amount(),
+            "premium_pv01_usd_per_bp": premium,
+            "correlation01_usd_per_percentage_point": correlation,
+        }));
+    }
     let fixture = json!({
         "schema_version": 1,
         "benchmark": BENCHMARK,
@@ -239,11 +271,10 @@ fn base_correlation_performance_control_export() {
             "hazard": content_hash(index.index_credit_curve().as_ref()).expect("hazard hash"),
         },
         "case_order": cases.iter().map(|case| &case.id).collect::<Vec<_>>(),
-        "normalized_pvs": baseline_values,
-        "normalized_pv_bits": baseline_values.iter().map(|value| value.to_bits()).collect::<Vec<_>>(),
+        "measurements": measurements,
         "solver_tolerance": solver_tolerance,
-        "sensitivity_convention": "central difference of PV/tranche notional per 1.0 absolute correlation; local diagnostic only, not a certified derivative envelope",
-        "stencils": stencils,
     });
-    eprintln!("FQ_CALIBRATION_DIAGNOSTIC {record}");
+    if std::env::var_os("FQ_CALIBRATION_DIAGNOSTIC").is_some() {
+        eprintln!("FQ_CALIBRATION_DIAGNOSTIC {record}");
+    }
 }

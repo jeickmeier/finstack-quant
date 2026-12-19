@@ -101,11 +101,12 @@ test('actual opening dates and day-count contexts control CAGR', () => {
     kind: 'returns',
     ticker_names: ['A'],
   });
-  const expected = Math.expm1((Math.log1p(0.1) * 365) / 366);
+  // 366 calendar days ACT/365F, 252 NYSE trading sessions BUS/252.
+  const expected = 0.09971358593414137;
   assert.ok(Math.abs(p.cagr()[0] - expected) < 1e-12);
   assert.throws(() => p.cagr('bus_252'));
   const ctx = new core.DayCountContext('nyse');
-  assert.ok(Number.isFinite(p.cagr('bus_252', ctx)[0]));
+  assert.ok(Math.abs(p.cagr('bus_252', ctx)[0] - 0.1) < 1e-12);
   ctx.free();
   p.free();
 });
@@ -168,5 +169,20 @@ test('summary numeric conversion leaves literal sentinel-like ticker text untouc
   assert.ok(
     Number.isNaN(summary.columns.find((column) => column.name === 'r_squared').data.values[0])
   );
+  p.free();
+});
+
+test('analytics financial parameters reject booleans while preserving genuine boolean switches', () => {
+  assert.throws(() => analytics.sharpe([0.01, 0.02], false, 12));
+  assert.throws(() => analytics.sharpe([0.01, 0.02], 0, true));
+  assert.throws(() =>
+    analytics.constrainedLeastSquares([true, false], 1, [0.01, 0.02], [0.5, 0.5])
+  );
+  assert.throws(() => analytics.constrainedLeastSquares([1, 2], true, [0.01, 0.02], [0.5, 0.5]));
+  const p = complete();
+  assert.equal(p.meanReturn(true).length, 1);
+  assert.equal(p.volatility(false).length, 1);
+  assert.throws(() => p.sharpe(false));
+  assert.throws(() => p.rollingVolatility(0, true));
   p.free();
 });

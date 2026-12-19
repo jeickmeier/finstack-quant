@@ -8,37 +8,58 @@ import { schema } from './econ/schema.js';
  * arrays in one common order and use the Rust schema's field names in specs.
  * @example
  * ```typescript
- * import init, { econ } from "finstack-quant-wasm";
+ * import init, { core, econ } from "finstack-quant-wasm";
  * await init();
  * const fit = econ.linear(new Float64Array([-2, -1, 0, 1, 2]), [0, 0, 2, 3, 5], {
  *   names: ["x"], intercept: true, covariance: "hc0", level: 0.95
  * });
  * const forecast = econ.predict(fit, [[0], [1]], ["x"]);
  * const table = econ.coefficientTable(fit);
- * console.log(forecast.mean, table.columns.map((column) => column.name));
+ * if (table.columns.length !== 8) throw new Error("missing coefficients");
+ * const check = (value: number, target: number) => {
+ *   if (!(Math.abs(value - target) < 1e-8)) throw new Error("unexpected estimate");
+ * };
+ * check(forecast.mean[0], 2);
+ * check(forecast.mean[1], 3.3);
  * const spread = [10, 12, 13, 17, 15, 19, 22, 21, 24, 22, 20, 23, 17, 19, 15, 16];
  * const test = econ.adf(spread, { lags: 1, regression: "constant" });
- * console.log(test.p_value, econ.hurst(spread, 4).exponent, econ.meanReversion(spread).half_life);
+ * // OLS, MacKinnon constant-case p-value and log increment dispersion slope.
+ * check(test.p_value, 0.33222042737733815);
+ * check(econ.hurst(spread, 4).exponent, 0.45602317694649647);
+ * const { half_life: halfLife } = econ.meanReversion(spread);
+ * if (halfLife === null || halfLife === undefined) throw new Error("expected a half-life");
+ * check(halfLife, 1.4406486828235685);
+ * const mean = (data: Float64Array | number[]) => {
+ *   const value = core.mean(data);
+ *   if (value === undefined) throw new Error("empty sample");
+ *   return value;
+ * };
  * const average = econ.metricTest(spread, null,
- *   sample => sample.reduce((sum, x) => sum + x, 0) / sample.length,
+ *   mean,
  *   { seed: 42, block_length: 2, null_value: 18 }
  * );
- * console.log(average.estimate, average.p_value);
+ * // 999 circular block draws, seed 42. Columns are spread and spread gap.
+ * check(average.estimate, 17.8125);
+ * check(average.p_value, 0.903);
  * const family = econ.jointMetricTest(
- *   spread.map((v, i) => [v, i]),
+ *   [[10, 10], [12, 11], [13, 11], [17, 14], [15, 11], [19, 14], [22, 16], [21, 14], [24, 16], [22, 13], [20, 10], [23, 12], [17, 5], [19, 6], [15, 1], [16, 1]],
  *   rows => ({
- *     meanSpread: rows.reduce((sum, row) => sum + row[0], 0) / rows.length,
- *     meanGap: rows.reduce((sum, row) => sum + row[0] - row[1], 0) / rows.length,
+ *     meanSpread: mean(rows.map(row=>row[0])),
+ *     meanGap: mean(rows.map(row=>row[1])),
  *   }),
- *   { names: ["a", "b"], seed: 42, block_length: 2 }
+ *   { names: ["spread", "gap"], seed: 42, block_length: 2 }
  * );
- * console.log(family.metrics.map(test => [test.name, test.adjusted_p_value]));
+ * check(family.metrics[0].estimate, 10.3125);
+ * check(family.metrics[1].estimate, 17.8125);
+ * check(family.metrics[0].adjusted_p_value, 0.001);
+ * check(family.metrics[1].adjusted_p_value, 0.001);
  * const comparison = econ.sharpeTest(
  *   [0.02, -0.01, 0.01, 0.03, -0.02, 0.01, 0.01, -0.01],
  *   [-0.01, -0.02, 0.01, 0.01, 0.01, 0.02, 0.01, -0.02],
  *   { periods_per_year: 12, bandwidth: 1, level: 0.95 }
  * );
- * console.log(comparison.difference, comparison.p_value);
+ * check(comparison.difference, 0.7458084010846013);
+ * check(comparison.p_value, 0.5931696916599634);
  * ```
  */
 export const econ = {
@@ -132,7 +153,6 @@ export const econ = {
   johansen: wasm.johansen,
   reversionReport: wasm.reversionReport,
   spreadStudy: wasm.spreadStudy,
-  markovSwitching: wasm.markovSwitching,
   archLm: wasm.archLm,
   distributionFit: wasm.distributionFit,
   garch: wasm.garch,

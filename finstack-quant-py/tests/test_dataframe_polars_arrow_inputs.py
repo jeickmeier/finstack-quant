@@ -133,7 +133,8 @@ def test_scenario_pnl_empty_dataframe_has_float64_schema() -> None:
 
 
 def test_twrr_linked_accepts_series_dataframe_polars_and_arrow() -> None:
-    expected = twrr_linked([0.05, 0.03], horizon_years=1.0).cumulative
+    dates = ["2024-01-01", "2024-07-01", "2025-01-01"]
+    expected = twrr_linked([0.05, 0.03], valuation_dates=dates).cumulative
     pa_tbl = pa.table({"r": [0.05, 0.03]})
     pl_df = pl.DataFrame({"r": [0.05, 0.03]})
     pd_df = pd.DataFrame({"r": [0.05, 0.03]})
@@ -142,7 +143,7 @@ def test_twrr_linked_accepts_series_dataframe_polars_and_arrow() -> None:
     arr = np.array([0.05, 0.03], dtype=np.float64)
 
     for candidate in ([0.05, 0.03], arr, pd_ser, pl_ser, pd_df, pl_df, pa_tbl):
-        assert twrr_linked(candidate, horizon_years=1.0).cumulative == pytest.approx(expected)
+        assert twrr_linked(candidate, valuation_dates=dates).cumulative == pytest.approx(expected)
 
 
 def test_mwr_xirr_accepts_pandas_series_dataframe_polars_and_arrow() -> None:
@@ -159,19 +160,37 @@ def test_mwr_xirr_accepts_pandas_series_dataframe_polars_and_arrow() -> None:
         assert mwr_xirr(candidate) == pytest.approx(0.1, rel=1e-6)
 
 
+def _brinson_cfg(start: str = "2025-01-01", end: str = "2025-04-01") -> dict[str, object]:
+    return {
+        "start": start,
+        "end": end,
+        "currency": "USD",
+        "basis": {
+            "portfolio_series_id": "PORT",
+            "benchmark_series_id": "BENCH",
+            "return_policy": "total_return",
+            "valuation": "dirty settlement",
+            "fx": "native USD",
+            "fees": "net of fees",
+        },
+    }
+
+
 def test_brinson_linked_tidy_frame_list_of_frames_and_carino_link_typed() -> None:
+    c1 = _brinson_cfg("2025-01-01", "2025-04-01")
+    c2 = _brinson_cfg("2025-04-01", "2025-07-01")
     p1 = [
         {
             "sector": "Tech",
-            "portfolio_weight": 0.7,
-            "benchmark_weight": 0.5,
+            "portfolio_weight": "0.7",
+            "benchmark_weight": "0.5",
             "portfolio_return": 0.10,
             "benchmark_return": 0.06,
         },
         {
             "sector": "Energy",
-            "portfolio_weight": 0.3,
-            "benchmark_weight": 0.5,
+            "portfolio_weight": "0.3",
+            "benchmark_weight": "0.5",
             "portfolio_return": 0.04,
             "benchmark_return": 0.05,
         },
@@ -179,23 +198,23 @@ def test_brinson_linked_tidy_frame_list_of_frames_and_carino_link_typed() -> Non
     p2 = [
         {
             "sector": "Tech",
-            "portfolio_weight": 0.6,
-            "benchmark_weight": 0.5,
+            "portfolio_weight": "0.6",
+            "benchmark_weight": "0.5",
             "portfolio_return": 0.02,
             "benchmark_return": 0.03,
         },
         {
             "sector": "Energy",
-            "portfolio_weight": 0.4,
-            "benchmark_weight": 0.5,
+            "portfolio_weight": "0.4",
+            "benchmark_weight": "0.5",
             "portfolio_return": -0.01,
             "benchmark_return": 0.00,
         },
     ]
-    baseline = brinson_linked([p1, p2])
+    baseline = brinson_linked([{"config": c1, "sectors": p1}, {"config": c2, "sectors": p2}])
 
     # carino_link fast-path with typed BrinsonPeriodResult objects
-    typed_linked = carino_link([brinson_fachler(p1), brinson_fachler(p2)])
+    typed_linked = carino_link([brinson_fachler(p1, c1), brinson_fachler(p2, c2)])
     assert typed_linked.to_json() == baseline.to_json()
 
     # list of DataFrames (pandas, Polars, Arrow)
@@ -203,27 +222,32 @@ def test_brinson_linked_tidy_frame_list_of_frames_and_carino_link_typed() -> Non
     pl_list = [pl.DataFrame(p1), pl.DataFrame(p2)]
     pa_list = [pa.Table.from_pylist(p1), pa.Table.from_pylist(p2)]
     for candidate in (pd_list, pl_list, pa_list):
-        assert brinson_linked(candidate).linked_allocation == pytest.approx(baseline.linked_allocation)
+        assert brinson_linked(candidate, configs=[c1, c2]).linked_allocation == pytest.approx(
+            baseline.linked_allocation
+        )
 
     # Single tidy DataFrame with "period" column
     tidy_rows = [dict(row, period="2025Q1") for row in p1] + [dict(row, period="2025Q2") for row in p2]
     for tidy in (pd.DataFrame(tidy_rows), pl.DataFrame(tidy_rows), pa.Table.from_pylist(tidy_rows)):
-        assert brinson_linked(tidy).linked_selection == pytest.approx(baseline.linked_selection)
+        assert brinson_linked(tidy, configs={"2025Q1": c1, "2025Q2": c2}).linked_selection == pytest.approx(
+            baseline.linked_selection
+        )
 
 
 def test_native_brinson_rows_do_not_require_pyarrow(monkeypatch: pytest.MonkeyPatch) -> None:
+    cfg = _brinson_cfg("2025-01-01", "2025-04-01")
     rows = [
         {
             "sector": "Tech",
-            "portfolio_weight": 0.7,
-            "benchmark_weight": 0.5,
+            "portfolio_weight": "0.7",
+            "benchmark_weight": "0.5",
             "portfolio_return": 0.10,
             "benchmark_return": 0.06,
         },
         {
             "sector": "Energy",
-            "portfolio_weight": 0.3,
-            "benchmark_weight": 0.5,
+            "portfolio_weight": "0.3",
+            "benchmark_weight": "0.5",
             "portfolio_return": 0.04,
             "benchmark_return": 0.05,
         },
@@ -233,12 +257,12 @@ def test_native_brinson_rows_do_not_require_pyarrow(monkeypatch: pytest.MonkeyPa
     with pa.ipc.new_stream(sink, table.schema) as writer:
         writer.write_table(table)
     native_table = ArrowTable.from_ipc(sink.getvalue().to_pybytes())
-    direct = brinson_fachler(rows).to_json()
-    linked = brinson_linked([rows]).to_json()
+    direct = brinson_fachler(rows, cfg).to_json()
+    linked = brinson_linked([{"config": cfg, "sectors": rows}]).to_json()
 
     monkeypatch.setitem(sys.modules, "pyarrow", None)
-    assert brinson_fachler(native_table).to_json() == direct
-    assert brinson_linked([native_table]).to_json() == linked
+    assert brinson_fachler(native_table, cfg).to_json() == direct
+    assert brinson_linked([native_table], configs=[cfg]).to_json() == linked
 
 
 def test_sa_ccr_trade_from_dataframe_handles_nat_nan_polars_and_arrow() -> None:
@@ -378,15 +402,29 @@ def test_compiled_features_match_for_pandas_and_polars_columns() -> None:
         return {
             "rank": features.transform_cross_sectional(values, dates, "rank"),
             "diff": features.transform_timeseries(values, assets, dates, "diff"),
-            "grouped": features.transform_cross_sectional_grouped(values, dates, frame["group"], "zscore"),
+            "grouped": features.transform_cross_sectional(values, dates, "zscore", groups=frame["group"]),
             "neutralize": features.neutralize(values, dates, factor),
             "rolling_beta": features.transform_timeseries_pairwise(
                 values, frame["other"], assets, dates, "rolling_beta", window
             ),
             "rolling_residual": features.rolling_regression_residual(values, factor, assets, dates, window),
             "risk_weights": features.risk_scaled_weights(values, dates, frame["vol"]),
-            "rank_weights": features.rank_to_weights(values, dates),
-            "neutralized_zscore": features.neutralize_and_zscore(values, dates, factor),
+            "rank_weights": features.transform_panel(
+                features.PanelTransformSpec(
+                    values,
+                    [
+                        {"name": "rank", "family": "cross_sectional", "op": "rank"},
+                        {
+                            "name": "weights",
+                            "family": "cross_sectional",
+                            "op": "long_short_weights",
+                            "input": "rank",
+                        },
+                    ],
+                    time_key=dates,
+                )
+            ).get_column("weights"),
+            "neutralized_zscore": features.neutralize(values, dates, factor, {"output": "zscore"}),
         }
 
     assert transform(polars_frame) == transform(pandas_frame)
@@ -474,17 +512,40 @@ def test_analytics_accepts_pyarrow_and_finstack_arrow_table() -> None:
 
 def test_portfolio_polars_arrow_and_series_paths() -> None:
     # allocate_weights with covariance DataFrame / Arrow
-    s1 = StrategyAllocationInput("A", risk_budget=0.5)
-    s2 = StrategyAllocationInput("B", risk_budget=0.5)
+    s1 = StrategyAllocationInput("A", risk_budget="0.5")
+    s2 = StrategyAllocationInput("B", risk_budget="0.5")
     cov_list = [[0.04, 0.01], [0.01, 0.09]]
-    base_alloc = allocate_weights(WeightAllocationSpec("risk_budget", 1000.0, [s1, s2], covariance=cov_list)).to_json()
+    rb_ctrl = {"tolerance": 1e-10, "max_sweeps": 1000}
+
+    def _cov_prov(values: object) -> dict[str, object]:
+        return {"strategy_ids": ["A", "B"], "values": values, "horizon": "annual", "source": "sample"}
+
+    base_alloc = allocate_weights(
+        WeightAllocationSpec(
+            "risk_budget",
+            "1000",
+            [s1, s2],
+            capital_decimal_places=2,
+            covariance=_cov_prov(cov_list),
+            risk_budget_controls=rb_ctrl,
+        )
+    ).to_json()
     for cov in (
         pd.DataFrame(cov_list),
         pl.DataFrame({"a": [0.04, 0.01], "b": [0.01, 0.09]}),
         pa.table({"a": [0.04, 0.01], "b": [0.01, 0.09]}),
     ):
         assert (
-            allocate_weights(WeightAllocationSpec("risk_budget", 1000.0, [s1, s2], covariance=cov)).to_json()
+            allocate_weights(
+                WeightAllocationSpec(
+                    "risk_budget",
+                    "1000",
+                    [s1, s2],
+                    capital_decimal_places=2,
+                    covariance=_cov_prov(cov),
+                    risk_budget_controls=rb_ctrl,
+                )
+            ).to_json()
             == base_alloc
         )
 
@@ -508,10 +569,11 @@ def test_portfolio_polars_arrow_and_series_paths() -> None:
     assert factor_brinson_attribution(fb_in, pl.Series("fr", [0.02])).active_return == pytest.approx(0.0)
 
     # grid_carino_link fast-path
-    port = pl.DataFrame([{"cell": "0-3", "sector": "GOVT", "weight": 1.0, "total_return": 0.02}])
-    bench = pa.Table.from_pylist([{"cell": "0-3", "sector": "GOVT", "weight": 1.0, "total_return": 0.01}])
-    g1 = grid_attribution(port, bench)
-    assert grid_carino_link([g1, g1]).linked_selection == pytest.approx(0.0203, abs=1e-4)
+    port = pl.DataFrame([{"cell": "0-3", "sector": "GOVT", "weight": "1.0", "total_return": 0.02}])
+    bench = pa.Table.from_pylist([{"cell": "0-3", "sector": "GOVT", "weight": "1.0", "total_return": 0.01}])
+    g1 = grid_attribution(port, bench, _brinson_cfg("2025-01-01", "2025-04-01"))
+    g2 = grid_attribution(port, bench, _brinson_cfg("2025-04-01", "2025-07-01"))
+    assert grid_carino_link([g1, g2]).linked_selection == pytest.approx(0.0203, abs=1e-4)
 
     # FactorModel factor_stress & factor_stress_pnl with dict, Series, Polars, Arrow
     cfg = json.dumps({
@@ -691,8 +753,8 @@ def test_covenants_series_polars_and_arrow_inputs() -> None:
 def test_models_polars_and_arrow_inputs() -> None:
     # CreditCalibrator.from_dataframe + decompose_levels
     spreads_pl = pl.DataFrame({
-        "dt": [dt.date(2024, 1, 1), dt.date(2024, 2, 1)],
-        "A": [0.010, 0.0101],
+        "dt": [dt.date(2024, 1, 1), dt.date(2024, 2, 1), dt.date(2024, 3, 1)],
+        "A": [0.010, 0.0101, 0.0103],
     })
     tags_pl = pl.DataFrame({"issuer": ["A"], "rating": ["IG"]})
     cfg = {
@@ -701,10 +763,11 @@ def test_models_polars_and_arrow_inputs() -> None:
         "covariance_strategy": "diagonal",
         "bucket_weighting": "equal",
     }
+    generic_series = [0.010, 0.0101, 0.0103]
     model_pl = CreditCalibrator.from_dataframe(
         spreads_pl,
         tags_pl,
-        pl.Series("g", [0.010, 0.0101]),
+        pl.Series("g", generic_series),
         {"name": "G", "series_id": "G"},
         config=cfg,
         date_col="dt",
@@ -714,14 +777,14 @@ def test_models_polars_and_arrow_inputs() -> None:
     tags_pd = tags_pl.to_pandas()
     for tags in (tags_pd, tags_pd.set_index("issuer")):
         model_pd = CreditCalibrator.from_dataframe(
-            spreads_pd, tags, [0.010, 0.0101], {"name": "G", "series_id": "G"}, config=cfg
+            spreads_pd, tags, generic_series, {"name": "G", "series_id": "G"}, config=cfg
         )
         assert model_pd.n_issuers == model_pl.n_issuers
 
     model_pa = CreditCalibrator.from_dataframe(
         spreads_pl.to_arrow(),
         tags_pl.to_arrow(),
-        [0.010, 0.0101],
+        generic_series,
         {"name": "G", "series_id": "G"},
         config=cfg,
     )
@@ -730,7 +793,7 @@ def test_models_polars_and_arrow_inputs() -> None:
         CreditCalibrator.from_dataframe(
             spreads_pl.to_arrow().to_reader(),
             tags_pl.to_arrow().to_reader(),
-            [0.010, 0.0101],
+            generic_series,
             {"name": "G", "series_id": "G"},
             config=cfg,
         ).n_issuers

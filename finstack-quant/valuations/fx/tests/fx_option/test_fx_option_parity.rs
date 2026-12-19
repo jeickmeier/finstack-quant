@@ -1,7 +1,7 @@
 //! QuantLib parity tests for FX option pricing (Garman-Kohlhagen).
 //!
 //! Tests a EURUSD call:
-//! - S=1.10, K=1.10, r_d=5%, r_f=3%, σ=10%, T=0.5
+//! - S=1.10, K=1.10, r_d=5%, r_f=3%, σ=10%, T=181 ACT/365F days
 //!
 //! Validates:
 //! 1. GK price matches known reference
@@ -16,7 +16,7 @@ use finstack_quant_core::market_data::surfaces::{
 };
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::money::Money;
-use finstack_quant_core::money::fx::{FxConversionPolicy, FxMatrix, FxProvider};
+use finstack_quant_core::money::fx::{FxMatrix, SimpleFxProvider};
 use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::{CurveId, InstrumentId};
 use finstack_quant_models::types::OptionType;
@@ -32,53 +32,25 @@ const STRIKE: f64 = 1.10;
 const R_D: f64 = 0.05; // USD domestic rate
 const R_F: f64 = 0.03; // EUR foreign rate
 const VOL: f64 = 0.10;
-const T: f64 = 0.5;
 
 const BASE: Currency = Currency::EUR;
 const QUOTE: Currency = Currency::USD;
 
-// Known GK call price for ATM with these params:
-// d1 = [ln(1) + (0.05 - 0.03 + 0.005)*0.5] / (0.1*sqrt(0.5))
-//    = [0 + 0.0125] / 0.07071
-//    = 0.17678
-// d2 = d1 - 0.07071 = 0.10607
-// N(0.17678) ≈ 0.5702, N(0.10607) ≈ 0.5422
-// C = 1.10 * e^{-0.03*0.5} * 0.5702 - 1.10 * e^{-0.05*0.5} * 0.5422
-//   = 1.10 * 0.9851 * 0.5702 - 1.10 * 0.9753 * 0.5422
-//   = 0.61799 - 0.58176
-//   ≈ 0.03623
-const EXPECTED_GK_CALL_APPROX: f64 = 0.0362;
-
-struct StaticFxProvider {
-    rate: f64,
-}
-
-impl FxProvider for StaticFxProvider {
-    fn rate(
-        &self,
-        from: Currency,
-        to: Currency,
-        _on: Date,
-        _policy: FxConversionPolicy,
-    ) -> finstack_quant_core::Result<f64> {
-        if from == to {
-            return Ok(1.0);
-        }
-        if from == BASE && to == QUOTE {
-            Ok(self.rate)
-        } else if from == QUOTE && to == BASE {
-            Ok(1.0 / self.rate)
-        } else {
-            Ok(1.0)
-        }
-    }
-}
-
+// QuantLib 1.43 BlackCalculator, USD per EUR and spot delta per EUR.
+// Analytic references allow only floating-point evaluation differences.
 fn create_market(as_of: Date) -> MarketContext {
     let domestic_disc = DiscountCurve::builder("USD-OIS")
         .base_date(as_of)
         .day_count(DayCount::Act365F)
-        .knots([(0.0, 1.0), (1.0, (-R_D).exp())])
+        .knots([
+            (0.0, 1.0),
+            (
+                1.0,
+                finstack_quant_core::math::Compounding::Continuous
+                    .df_from_rate(R_D, 1.0)
+                    .expect("continuous zero rate"),
+            ),
+        ])
         .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
@@ -87,7 +59,15 @@ fn create_market(as_of: Date) -> MarketContext {
     let foreign_disc = DiscountCurve::builder("EUR-OIS")
         .base_date(as_of)
         .day_count(DayCount::Act365F)
-        .knots([(0.0, 1.0), (1.0, (-R_F).exp())])
+        .knots([
+            (0.0, 1.0),
+            (
+                1.0,
+                finstack_quant_core::math::Compounding::Continuous
+                    .df_from_rate(R_F, 1.0)
+                    .expect("continuous zero rate"),
+            ),
+        ])
         .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
@@ -109,7 +89,11 @@ fn create_market(as_of: Date) -> MarketContext {
         .build()
         .expect("vol surface should build");
 
-    let fx = FxMatrix::new(Arc::new(StaticFxProvider { rate: SPOT }), None);
+    let provider = SimpleFxProvider::new();
+    provider
+        .set_quotes(&[(BASE, QUOTE, SPOT)])
+        .expect("EUR/USD quote");
+    let fx = FxMatrix::new(Arc::new(provider), None);
 
     MarketContext::new()
         .insert(domestic_disc)
@@ -163,27 +147,9 @@ fn test_fx_put_call_parity() {
         .expect("put pricing should succeed")
         .amount();
 
-    let relative_error = ((call_pv - EXPECTED_GK_CALL_APPROX) / EXPECTED_GK_CALL_APPROX).abs();
-    assert!(
-        relative_error < 0.15,
-        "GK call price should match reference. Expected ~{:.4}, got {:.4}, error = {:.2}%",
-        EXPECTED_GK_CALL_APPROX,
-        call_pv,
-        relative_error * 100.0
-    );
-
-    // Expected: C - P = S*e^(-r_f*T) - K*e^(-r_d*T)
-    let expected_diff = SPOT * (-R_F * T).exp() - STRIKE * (-R_D * T).exp();
-    let actual_diff = call_pv - put_pv;
-
-    let parity_error = (actual_diff - expected_diff).abs();
-    assert!(
-        parity_error < 0.005,
-        "FX put-call parity violated. C - P = {:.6}, expected = {:.6}, error = {:.8}",
-        actual_diff,
-        expected_diff,
-        parity_error
-    );
+    assert!((call_pv - 0.035_937_291_275_664_605).abs() < 1e-10);
+    assert!((put_pv - 0.025_241_924_746_166_634).abs() < 1e-10);
+    assert!((call_pv - put_pv - 0.010_695_366_529_497_97).abs() < 1e-10);
 }
 
 /// Test: Call and put prices are non-negative.
@@ -240,37 +206,9 @@ fn test_fx_delta_conventions() {
         )
         .expect("put metrics");
 
-    if let (Some(&call_delta), Some(&put_delta)) = (
-        call_result.measures.get(MetricId::Delta.as_str()),
-        put_result.measures.get(MetricId::Delta.as_str()),
-    ) {
-        // Call delta should be positive
-        assert!(
-            call_delta > 0.0,
-            "FX call delta should be positive, got {:.4}",
-            call_delta
-        );
-
-        // Put delta should be negative
-        assert!(
-            put_delta < 0.0,
-            "FX put delta should be negative, got {:.4}",
-            put_delta
-        );
-
-        // Delta parity: call_delta + |put_delta| ≈ e^{-r_f*T}
-        // (for per-unit notional = 1)
-        let expected_sum = (-R_F * T).exp();
-        let actual_sum = call_delta + put_delta.abs();
-        let sum_error = (actual_sum - expected_sum).abs();
-
-        // Loose tolerance due to FD approximation of delta
-        assert!(
-            sum_error < 0.10,
-            "Delta parity: |call_delta| + |put_delta| should ≈ e^(-r_f*T) = {:.4}. Got {:.4}, error = {:.4}",
-            expected_sum,
-            actual_sum,
-            sum_error
-        );
-    }
+    let call_delta = call_result.metric(MetricId::Delta).expect("call delta");
+    let put_delta = put_result.metric(MetricId::Delta).expect("put delta");
+    assert!((call_delta - 0.561_457_090_446_907_4).abs() < 1e-10);
+    assert!((put_delta + 0.423_776_308_800_176_97).abs() < 1e-10);
+    assert!((call_delta - put_delta - 0.985_233_399_247_084_4).abs() < 1e-10);
 }

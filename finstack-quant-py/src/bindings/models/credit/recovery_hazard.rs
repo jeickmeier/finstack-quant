@@ -15,8 +15,7 @@ use pyo3::prelude::*;
     name = "DynamicRecoverySpec",
     module = "finstack_quant.models.credit",
     frozen,
-    eq,
-    skip_from_py_object
+    eq
 )]
 #[derive(Clone, PartialEq)]
 pub(crate) struct PyDynamicRecoverySpec {
@@ -132,8 +131,7 @@ wire_methods!(
     name = "EndogenousHazardSpec",
     module = "finstack_quant.models.credit",
     frozen,
-    eq,
-    skip_from_py_object
+    eq
 )]
 #[derive(Clone, PartialEq)]
 pub(crate) struct PyEndogenousHazardSpec {

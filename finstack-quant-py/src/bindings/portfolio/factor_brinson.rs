@@ -19,8 +19,7 @@ use crate::errors::{core_to_py, portfolio_to_py};
 #[pyclass(
     name = "FactorBrinsonResult",
     module = "finstack_quant.portfolio",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyFactorBrinsonResult {

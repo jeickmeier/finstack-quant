@@ -7,7 +7,6 @@ in Rust and ``tests/facade/margin_xva.test.mjs`` in WASM.
 from __future__ import annotations
 
 from datetime import date
-import math
 
 import pytest
 
@@ -21,7 +20,7 @@ from finstack_quant.margin import (
     compute_fva,
 )
 
-DEFAULT_PROB = 1.0 - math.exp(-0.04)
+# Two years of independent 2% continuous hazard and flat discount factors.
 
 
 def _profile() -> ExposureProfile:
@@ -56,17 +55,16 @@ def test_unilateral_legs_match_the_rust_closed_forms() -> None:
     profile = _profile()
 
     cva = compute_cva(profile, hazard, discount, 0.40)
-    assert cva.cva == pytest.approx(0.6 * 1e6 * DEFAULT_PROB, abs=1e-6)
     assert cva.cva == pytest.approx(23_526.336_508_606, abs=1e-6)
     assert cva.total_xva == cva.cva
     assert cva.dva is None
     assert cva.fva is None
 
-    assert compute_dva(profile, hazard, discount, 0.40) == pytest.approx(0.6 * 5e5 * DEFAULT_PROB, abs=1e-6)
+    assert compute_dva(profile, hazard, discount, 0.40) == pytest.approx(11763.168254303, abs=1e-6)
     assert compute_fva(profile, discount, 50.0, 25.0) == pytest.approx(7_500.0, abs=1e-6)
 
     bilateral = compute_bilateral_xva(profile, hazard, hazard, discount, 0.40, 0.40)
-    assert bilateral.cva < cva.cva  # first-to-default weighting lowers the bilateral leg
+    assert bilateral.cva == pytest.approx(23065.096084009318, abs=1e-6)
 
 
 def test_unilateral_legs_reject_invalid_inputs() -> None:

@@ -23,7 +23,7 @@ num-complex = "0.4"
 matrixmultiply = { version = "0.3", features = ["cgemm"] }
 half = { version = "2", default-features = false, features = ["num-traits"] }
 regex = { version = "1", default-features = false, features = ["std", "perf", "unicode"] }
-getrandom = { version = "0.3", features = ["std"] }
+getrandom = { version = "0.4", features = ["std", "sys_rng"] }
 either = { version = "1", default-features = false, features = ["use_std"] }
 fastrand = "2"
 bit-set = "0.8"

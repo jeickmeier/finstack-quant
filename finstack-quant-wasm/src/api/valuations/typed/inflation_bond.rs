@@ -19,7 +19,9 @@ instrument_class!(
     /// console.log(bond.realCoupon);
     /// bond.free();
     /// ```
-    JsInflationLinkedBond, "InflationLinkedBond", InflationLinkedBond
+    JsInflationLinkedBond,
+    "InflationLinkedBond",
+    InflationLinkedBond
 );
 instrument_surface!(
     JsInflationLinkedBond,
@@ -111,8 +113,11 @@ builder_class!(
     /// const builder = valuations.instruments.InflationLinkedBond.builder().id("TIPS");
     /// builder.free();
     /// ```
-    JsInflationLinkedBondBuilder, "InflationLinkedBondBuilder", InflationLinkedBondBuilder,
-    JsInflationLinkedBond, |b| b.build()
+    JsInflationLinkedBondBuilder,
+    "InflationLinkedBondBuilder",
+    InflationLinkedBondBuilder,
+    JsInflationLinkedBond,
+    |b| b.build()
 );
 setters!(JsInflationLinkedBondBuilder, "InflationLinkedBondBuilder", {
     /// Set the bond's id.

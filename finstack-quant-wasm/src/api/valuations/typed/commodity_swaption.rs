@@ -18,7 +18,9 @@ instrument_class!(
     /// console.log(future.id);
     /// future.free();
     /// ```
-    JsCommoditySwaption, "CommoditySwaption", CommoditySwaption
+    JsCommoditySwaption,
+    "CommoditySwaption",
+    CommoditySwaption
 );
 instrument_surface!(
     JsCommoditySwaption,
@@ -95,13 +97,19 @@ builder_class!(
     /// updated.free();
     /// initial.free();
     /// ```
-    JsCommoditySwaptionBuilder, "CommoditySwaptionBuilder", CommoditySwaptionBuilder, JsCommoditySwaption, |b| b.build()
+    JsCommoditySwaptionBuilder,
+    "CommoditySwaptionBuilder",
+    CommoditySwaptionBuilder,
+    JsCommoditySwaption,
+    |b| b.build()
 );
 
 to_builder_method!(
     /// Seed an independent builder from the complete contract.
     /// @returns Builder carrying contractual terms, settlement state and market identifiers.
-    JsCommoditySwaption, "CommoditySwaption", JsCommoditySwaptionBuilder
+    JsCommoditySwaption,
+    "CommoditySwaption",
+    JsCommoditySwaptionBuilder
 );
 
 setters!(JsCommoditySwaptionBuilder, "CommoditySwaptionBuilder", {

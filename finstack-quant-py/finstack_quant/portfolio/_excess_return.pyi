@@ -199,8 +199,8 @@ class ExcessReturnResult(_FactoryOnly):
     >>> table = cell_returns_from_reference(reference, "UST", {"width": 2.0})
     >>> positions = [{"id": "B1", "weight": 1.0, "duration": 1.0, "total_return": 0.03}]
     >>> result = excess_returns(positions, table)
-    >>> round(result.portfolio_excess_return, 4)
-    0.01
+    >>> abs(result.portfolio_excess_return - 0.01) < 1e-12
+    True
     """
 
     @property
@@ -605,7 +605,7 @@ def excess_returns(
     >>> table = cell_returns_from_reference(reference, "UST", {"width": 2.0})
     >>> positions = [{"id": "B1", "weight": 1.0, "duration": 1.0, "total_return": 0.03}]
     >>> result = excess_returns(positions, table)
-    >>> round(result.portfolio_excess_return, 4)
-    0.01
+    >>> abs(result.portfolio_excess_return - 0.01) < 1e-12
+    True
     """
     ...

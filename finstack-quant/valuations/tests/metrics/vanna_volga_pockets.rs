@@ -2,19 +2,15 @@
 //!
 //! These tests are intentionally small and deterministic:
 //! - Exercise the calculators through the standard registry (public API).
-//! - Validate results against an explicit finite-difference reference implementation.
+//! - Validate results against offline European option references in the reported units.
 
 use crate::metrics::option_support::{equity_option_european_call, fx_option_european_call};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
-use finstack_quant_core::market_data::bumps::{
-    BumpMode, BumpSpec, BumpType, BumpUnits, MarketBump,
-};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::MarketScalar;
 use finstack_quant_core::money::Money;
-use finstack_quant_core::money::fx::{FxConversionPolicy, FxMatrix, FxProvider};
-use finstack_quant_core::types::CurveId;
+use finstack_quant_core::money::fx::{FxMatrix, SimpleFxProvider};
 use finstack_quant_valuations::instruments::Instrument;
 use finstack_quant_valuations::instruments::equity::equity_option::{
     EquityOption, EquityOptionExercise,
@@ -25,44 +21,6 @@ use finstack_quant_valuations_test_support::date::date;
 use finstack_quant_valuations_test_support::discount_forward_curves::flat_discount_with_tenor;
 use finstack_quant_valuations_test_support::volatility::{act365f_clock, flat_vol_surface};
 use std::sync::Arc;
-
-const SPOT_BUMP_FRACTION: f64 = 0.01;
-const VOL_BUMP_FRACTION: f64 = 0.01;
-
-fn bump_scalar_price(
-    context: &MarketContext,
-    price_id: &str,
-    bump_fraction: f64,
-) -> finstack_quant_core::Result<MarketContext> {
-    let current = context.get_price(price_id)?;
-    let bumped_value = if let Some(v) = current.get_unitless() {
-        MarketScalar::unitless(v * (1.0 + bump_fraction))?
-    } else if let Some(m) = current.get_price() {
-        MarketScalar::price(
-            Money::new(m.amount() * (1.0 + bump_fraction), m.currency())
-                .expect("valid money fixture"),
-        )
-    } else {
-        panic!("unsupported MarketScalar variant");
-    };
-    Ok(context.clone().insert_price(price_id, bumped_value))
-}
-
-fn bump_surface_vol_absolute(
-    context: &MarketContext,
-    vol_surface_id: &str,
-    bump_abs: f64,
-) -> finstack_quant_core::Result<MarketContext> {
-    context.bump([MarketBump::VolSurface {
-        id: CurveId::from(vol_surface_id),
-        spec: BumpSpec {
-            mode: BumpMode::Additive,
-            units: BumpUnits::Fraction,
-            value: bump_abs,
-            bump_type: BumpType::Parallel,
-        },
-    }])
-}
 
 fn approx_eq(actual: f64, expected: f64, tol: f64) {
     let diff = (actual - expected).abs();
@@ -100,30 +58,8 @@ fn equity_option(as_of: Date, expiry: Date, strike: f64) -> EquityOption {
         .expect("equity option should build for vanna/volga tests")
 }
 
-fn equity_delta_fd(
-    opt: &EquityOption,
-    curves: &MarketContext,
-    as_of: Date,
-    spot_bump_decimal: f64,
-) -> finstack_quant_core::Result<f64> {
-    // Central delta via bump-and-reprice.
-    let curves_up = bump_scalar_price(curves, &opt.spot_id, spot_bump_decimal)?;
-    let curves_dn = bump_scalar_price(curves, &opt.spot_id, -spot_bump_decimal)?;
-    let pv_up = opt.value(&curves_up, as_of)?.amount();
-    let pv_dn = opt.value(&curves_dn, as_of)?.amount();
-
-    // Convert bump_fraction into absolute spot bump for denominator.
-    let spot_scalar = curves.get_price(&opt.spot_id)?;
-    let spot = spot_scalar
-        .get_unitless()
-        .or_else(|| spot_scalar.get_price().map(|m| m.amount()))
-        .expect("spot scalar");
-    let h = spot * spot_bump_decimal;
-    Ok((pv_up - pv_dn) / (2.0 * h))
-}
-
 #[test]
-fn equity_vanna_and_volga_match_reference_fd() -> finstack_quant_core::Result<()> {
+fn equity_vanna_and_volga_match_offline_references() -> finstack_quant_core::Result<()> {
     let as_of = date(2025, 1, 2);
     let expiry = date(2025, 7, 2);
     let spot = 100.0;
@@ -137,8 +73,8 @@ fn equity_vanna_and_volga_match_reference_fd() -> finstack_quant_core::Result<()
 
     let pv = opt.value(&market, as_of)?;
     let mut ctx = MetricContext::new(
-        Arc::new(opt.clone()),
-        Arc::new(market.clone()),
+        Arc::new(opt),
+        Arc::new(market),
         as_of,
         pv,
         MetricContext::default_config(),
@@ -149,35 +85,15 @@ fn equity_vanna_and_volga_match_reference_fd() -> finstack_quant_core::Result<()
     let vanna = *res.get(&MetricId::Vanna).expect("vanna present");
     let volga = *res.get(&MetricId::Volga).expect("volga present");
 
-    // Reference finite differences using the same bump convention:
-    // - Spot: ±1% (relative)
-    // - Vol: absolute +/- 1 vol point
-    let vol_bump_abs = VOL_BUMP_FRACTION;
-    let delta_sigma = vol_bump_abs;
-
-    let curves_vol_up =
-        bump_surface_vol_absolute(&market, opt.vol_surface_id.as_str(), vol_bump_abs)?;
-    let curves_vol_dn =
-        bump_surface_vol_absolute(&market, opt.vol_surface_id.as_str(), -vol_bump_abs)?;
-
-    let spot_bump_decimal = SPOT_BUMP_FRACTION;
-    let delta_up = equity_delta_fd(&opt, &curves_vol_up, as_of, spot_bump_decimal)?;
-    let delta_dn = equity_delta_fd(&opt, &curves_vol_dn, as_of, spot_bump_decimal)?;
-    // Vanna is reported per **vol point** on the σ axis (consistent with
-    // Vega), so normalize by the bump width expressed in vol points.
-    let vanna_ref = (delta_up - delta_dn) / (2.0 * delta_sigma * 100.0);
-
-    let pv_up = opt.value(&curves_vol_up, as_of)?.amount();
-    let pv_0 = opt.value(&market, as_of)?.amount();
-    let pv_dn = opt.value(&curves_vol_dn, as_of)?.amount();
-    // Volga is reported per **vol point squared** (consistent with vega, which
-    // is per vol point), so normalize by the bump expressed in vol points.
-    let volga_width = delta_sigma * 100.0;
-    let volga_ref = (pv_up - 2.0 * pv_0 + pv_dn) / (volga_width * volga_width);
-
-    // Tolerances: these are FD-vs-FD comparisons, so keep them tight but not brittle.
-    approx_eq(vanna, vanna_ref, 5e-8);
-    approx_eq(volga, volga_ref, 5e-4);
+    // Offline Black–Scholes, 181 ACT/365F days, 100 shares, 1% spot
+    // and one vol point. Tolerances cover cancellation near zero vanna.
+    approx_eq(vanna, 0.000_352_907_617_894_970_8, 5e-8);
+    // The volga reference is the same three-price stencil, so only binary64
+    // cancellation separates the two: premiums of a few hundred USD carry
+    // about 1e-13 each, far inside 1e-9. That is the budget the generic
+    // stencil tests in `core/fd_greeks.rs` use, and it resolves this
+    // 1.7e-5 value to four significant digits.
+    approx_eq(volga, 0.000_017_199_573_449_033_778, 1e-9);
     Ok(())
 }
 
@@ -207,37 +123,15 @@ fn equity_vanna_and_volga_are_zero_when_expired() -> finstack_quant_core::Result
 
 // -------------------- FX option vanna/volga --------------------
 
-struct TestFx {
-    spot: f64,
-}
-impl FxProvider for TestFx {
-    fn rate(
-        &self,
-        from: Currency,
-        to: Currency,
-        _on: Date,
-        _policy: FxConversionPolicy,
-    ) -> finstack_quant_core::Result<f64> {
-        // Support EUR/USD and USD/EUR for tests.
-        if from == Currency::EUR && to == Currency::USD {
-            Ok(self.spot)
-        } else if from == Currency::USD && to == Currency::EUR {
-            Ok(1.0 / self.spot)
-        } else if from == to {
-            Ok(1.0)
-        } else {
-            Err(finstack_quant_core::Error::Validation(
-                "FX rate not found".to_string(),
-            ))
-        }
-    }
-}
-
 fn fx_market(as_of: Date, spot: f64, vol: f64, r_d: f64, r_f: f64) -> MarketContext {
     let expiries = [0.25, 0.5, 1.0, 2.0];
     let strikes = [0.9, 1.0, 1.1, 1.2, 1.3];
 
-    let fx = FxMatrix::new(Arc::new(TestFx { spot }), None);
+    let provider = Arc::new(SimpleFxProvider::new());
+    provider
+        .set_quotes(&[(Currency::EUR, Currency::USD, spot)])
+        .expect("EUR/USD");
+    let fx = FxMatrix::new(provider, None);
     MarketContext::new()
         .insert_fx(fx)
         .insert(flat_discount_with_tenor("USD-OIS", as_of, r_d, 5.0))
@@ -248,7 +142,7 @@ fn fx_market(as_of: Date, spot: f64, vol: f64, r_d: f64, r_f: f64) -> MarketCont
 }
 
 #[test]
-fn fx_vanna_and_volga_match_reference_fd() -> finstack_quant_core::Result<()> {
+fn fx_vanna_and_volga_match_offline_references() -> finstack_quant_core::Result<()> {
     let as_of = date(2025, 1, 2);
     let expiry = date(2025, 7, 2);
 
@@ -273,8 +167,8 @@ fn fx_vanna_and_volga_match_reference_fd() -> finstack_quant_core::Result<()> {
     let pv = opt.value(&market, as_of)?;
 
     let mut ctx = MetricContext::new(
-        Arc::new(opt.clone()),
-        Arc::new(market.clone()),
+        Arc::new(opt),
+        Arc::new(market),
         as_of,
         pv,
         MetricContext::default_config(),
@@ -285,37 +179,12 @@ fn fx_vanna_and_volga_match_reference_fd() -> finstack_quant_core::Result<()> {
     let vanna = *res.get(&MetricId::Vanna).expect("vanna present");
     let volga = *res.get(&MetricId::Volga).expect("volga present");
 
-    // Scalar vanna/volga shift the entire effective volatility quote by one
-    // absolute vol point; interpolation must not dilute a nearest-node bump.
-    let delta_sigma = VOL_BUMP_FRACTION;
-    let curves_up = bump_surface_vol_absolute(&market, opt.vol_surface_id.as_str(), delta_sigma)?;
-    let curves_dn = bump_surface_vol_absolute(&market, opt.vol_surface_id.as_str(), -delta_sigma)?;
-
-    let metrics = [MetricId::Delta, MetricId::Vega];
-    let result_up = opt.price_with_metrics(
-        &curves_up,
-        as_of,
-        &metrics,
-        finstack_quant_valuations::instruments::PricingOptions::default(),
-    )?;
-    let result_dn = opt.price_with_metrics(
-        &curves_dn,
-        as_of,
-        &metrics,
-        finstack_quant_valuations::instruments::PricingOptions::default(),
-    )?;
-    let delta_up = result_up.measures[&MetricId::Delta];
-    let delta_dn = result_dn.measures[&MetricId::Delta];
-    // Vanna is reported per **vol point** on the σ axis (consistent with
-    // Vega), so scale the per-decimal-vol difference quotient by 0.01.
-    let vanna_ref = (delta_up - delta_dn) / (2.0 * delta_sigma) * 0.01;
-
-    let vega_up = result_up.measures[&MetricId::Vega];
-    let vega_dn = result_dn.measures[&MetricId::Vega];
-    let volga_ref = (vega_up - vega_dn) / (2.0 * delta_sigma) * 0.01;
-
-    approx_eq(vanna, vanna_ref, 1e-10);
-    approx_eq(volga, volga_ref, 1e-10);
+    // Offline Garman–Kohlhagen Greeks at 11% and 13% over 181 ACT/365F
+    // days. Vanna is EUR delta per vol point, volga USD per point squared.
+    // Subtracting large deltas loses precision, so the vanna reference
+    // uses a 60-digit normal CDF series before conversion to binary64.
+    approx_eq(vanna, -2_467.575_643_107_725, 1e-10);
+    approx_eq(volga, 3.066_606_953_591_417_6, 1e-10);
     Ok(())
 }
 

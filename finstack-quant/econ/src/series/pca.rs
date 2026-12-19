@@ -4,11 +4,18 @@ use crate::{check_names, check_workspace};
 use finstack_quant_core::{
     Error, Result,
     math::{
-        stats::{mean, std_dev},
+        linalg::{BoundedSvd, ScaledFloat, SvdOptions},
+        stats::{
+            CenterScale, mean,
+            pca::{
+                TwoPartCenter, centered_contrasts, full_spectrum_variance_shares,
+                orient_tied_subspaces, project_row_centered, reconstruct_row_centered,
+            },
+        },
         summation::neumaier_sum,
     },
 };
-use nalgebra::{DMatrix, linalg::SVD};
+use nalgebra::DMatrix;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -42,6 +49,10 @@ pub struct PcaFit {
     pub components: usize,
     /// Training arithmetic means in original series units.
     pub means: Vec<f64>,
+    /// Training centering origins in original series units.
+    pub center_origins: Vec<f64>,
+    /// Training centering offsets relative to `center_origins` in original series units.
+    pub center_offsets: Vec<f64>,
     /// Training sample standard deviations, or ones for centring alone.
     pub scales: Vec<f64>,
     /// Orthonormal directions indexed by series, then retained component.
@@ -81,26 +92,34 @@ fn finite(value: f64) -> Result<f64> {
     }
 }
 
-fn normalize(matrix: &mut DMatrix<f64>, standardize: bool) -> Result<(Vec<f64>, Vec<f64>)> {
+fn normalize(
+    matrix: &mut DMatrix<f64>,
+    standardize: bool,
+) -> Result<(Vec<f64>, Vec<TwoPartCenter>, Vec<f64>)> {
     let mut means = Vec::with_capacity(matrix.ncols());
+    let mut centers = Vec::with_capacity(matrix.ncols());
     let mut scales = Vec::with_capacity(matrix.ncols());
     for (j, mut column) in matrix.column_iter_mut().enumerate() {
         let values = column.as_mut_slice();
         if values.is_empty() {
             return Err(Error::Validation("Empty PCA column".into()));
         }
-        let (shifted, center, unit) = crate::scale::center_scaled(values)?;
+        let cs = CenterScale::fit(values)?;
+        let center = TwoPartCenter::from_center_scale(&cs)?;
+        let mean_val = center.mean()?;
         let scale = if standardize {
-            let s = std_dev(&shifted)?.filter(|&s| s > 0.0).ok_or_else(|| {
+            let s = cs.sample_std()?.filter(|&s| s > 0.0).ok_or_else(|| {
                 Error::Validation(format!("PCA cannot standardize constant column {j}"))
             })?;
-            for (dst, &src) in values.iter_mut().zip(&shifted) {
-                *dst = finite(src / s)?;
+            for dst in values.iter_mut() {
+                *dst = finite(cs.standardize_sample(*dst)?.ok_or_else(|| {
+                    Error::Validation(format!("PCA cannot standardize constant column {j}"))
+                })?)?;
             }
-            finite(s * unit)?
+            finite(s)?
         } else {
-            for (dst, &src) in values.iter_mut().zip(&shifted) {
-                *dst = finite(src * unit)?;
+            for dst in values.iter_mut() {
+                *dst = finite(cs.centered(*dst)?)?;
             }
             1.0
         };
@@ -112,10 +131,11 @@ fn normalize(matrix: &mut DMatrix<f64>, standardize: bool) -> Result<(Vec<f64>, 
                 "PCA cannot resolve centring of column {j} at this precision"
             )));
         }
-        means.push(center);
+        means.push(mean_val);
+        centers.push(center);
         scales.push(scale);
     }
-    Ok((means, scales))
+    Ok((means, centers, scales))
 }
 
 fn select(spec: &PcaSpec, shares: &[f64], rank: usize) -> Result<usize> {
@@ -140,66 +160,7 @@ fn select(spec: &PcaSpec, shares: &[f64], rank: usize) -> Result<usize> {
     }
 }
 
-// Use the first maximum in input order when roundoff obscures a tie.
-fn pivot(magnitudes: &[f64]) -> usize {
-    let mut best = 0;
-    for (i, &value) in magnitudes.iter().enumerate().skip(1) {
-        if value > magnitudes[best] * (1.0 + 64.0 * f64::EPSILON) {
-            best = i;
-        }
-    }
-    best
-}
-
-// Choose a basis for a fully retained tied eigenspace using projected input
-// axes. Compute only the diagonal and one column at a time of the projector,
-// avoiding a series-by-series matrix when there are many more columns than rows.
-fn orient_tied(axes: &mut DMatrix<f64>, start: usize, end: usize) -> Result<()> {
-    let block = axes.columns(start, end - start).into_owned();
-    let mut diagonal: Vec<_> = block.row_iter().map(|row| row.norm_squared()).collect();
-    for j in start..end {
-        let anchor = pivot(&diagonal);
-        let mut vector = &block * block.row(anchor).transpose();
-        for _ in 0..2 {
-            for prior in axes.columns(start, j - start).column_iter() {
-                vector.axpy(-prior.dot(&vector), &prior, 1.0);
-            }
-        }
-        let norm = finite(vector.norm())?;
-        if norm <= f64::EPSILON {
-            return Err(Error::Internal(
-                "PCA could not orient a tied eigenspace".into(),
-            ));
-        }
-        vector.unscale_mut(norm);
-        for (d, v) in diagonal.iter_mut().zip(vector.iter()) {
-            *d -= v * v;
-        }
-        axes.set_column(j, &vector);
-    }
-    Ok(())
-}
-
-fn orient(axes: &mut DMatrix<f64>, spectrum: &[f64], tolerance: f64) -> Result<()> {
-    let mut first = 0;
-    while first < axes.ncols() {
-        let mut end = first + 1;
-        while end < axes.ncols() && spectrum[end - 1] - spectrum[end] <= tolerance {
-            end += 1;
-        }
-        if end - first > 1 {
-            orient_tied(axes, first, end)?;
-        }
-        for mut column in axes.columns_mut(first, end - first).column_iter_mut() {
-            let magnitudes: Vec<_> = column.iter().map(|v| v.abs()).collect();
-            if column[pivot(&magnitudes)] < 0.0 {
-                column.scale_mut(-1.0);
-            }
-        }
-        first = end;
-    }
-    Ok(())
-}
+// Remaining PCA logic lives in Core.
 
 /// Estimate principal components from training rows by centred thin SVD.
 ///
@@ -233,20 +194,44 @@ pub fn pca(x: &[f64], spec: &PcaSpec) -> Result<PcaFit> {
     check_workspace(x.len().saturating_mul(20))?;
     check_names(&spec.names, false)?;
     let mut matrix = DMatrix::from_row_slice(n, p, x);
-    let (means, scales) = normalize(&mut matrix, spec.standardize)?;
+    let (means, centers, scales) = normalize(&mut matrix, spec.standardize)?;
+    let contrasts = centered_contrasts(&matrix, 0);
     // Keep the long dimension on the rows. In a wide panel the left
     // singular vectors of the transpose are the desired series directions.
-    let wide = p > n;
-    let data = if wide { matrix.transpose() } else { matrix };
+    let wide = p > contrasts.nrows();
+    let data = if wide {
+        contrasts.transpose()
+    } else {
+        contrasts
+    };
     // Deflate a numerically zero diagonal before the final two-by-two
     // rotation. A unit-roundoff cutoff alone can divide by roundoff on
     // proportional columns, corrupting even the leading singular value.
     let precision = 8.0 * f64::EPSILON * n.max(p) as f64;
-    let svd = SVD::try_new(data, wide, !wide, precision, 1000).ok_or_else(|| {
-        Error::Internal("PCA singular value decomposition did not converge".into())
-    })?;
-    let spectrum = svd.singular_values.as_slice();
-    let largest = finite(spectrum[0])?;
+    let svd = BoundedSvd::compute(
+        data,
+        SvdOptions {
+            compute_u: wide,
+            compute_v_t: !wide,
+            eps: precision,
+            max_iters: 1000,
+            common_scale: true,
+        },
+    )?;
+    let spectrum: Vec<f64> = svd
+        .singular_values()
+        .iter()
+        .map(|&s| ScaledFloat::normalize(s, svd.exponent()).to_f64())
+        .collect::<Result<_>>()?;
+    let largest =
+        finite(spectrum.first().copied().ok_or_else(|| {
+            Error::Validation("PCA needs variation in at least one series".into())
+        })?)?;
+    if largest <= 0.0 {
+        return Err(Error::Validation(
+            "PCA needs variation in at least one series".into(),
+        ));
+    }
     let tolerance = precision * largest;
     let rank = spectrum.iter().take_while(|&&s| s > tolerance).count();
     if rank == 0 {
@@ -259,11 +244,7 @@ pub fn pca(x: &[f64], spec: &PcaSpec) -> Result<PcaFit> {
             "PCA cannot resolve column centring at this precision".into(),
         ));
     }
-    let mut shares: Vec<_> = spectrum.iter().map(|s| (s / largest).powi(2)).collect();
-    let total = neumaier_sum(shares.iter().copied())?;
-    for share in &mut shares {
-        *share /= total;
-    }
+    let mut shares = full_spectrum_variance_shares(&spectrum)?;
     let k = select(spec, &shares, rank)?;
     if k < rank && spectrum[k - 1] - spectrum[k] <= tolerance {
         return Err(Error::Validation(
@@ -282,12 +263,14 @@ pub fn pca(x: &[f64], spec: &PcaSpec) -> Result<PcaFit> {
         })
         .collect::<Result<_>>()?;
     let mut axes = if wide {
-        svd.u.map(|u| u.columns(0, k).into_owned())
+        svd.u().map(|u| u.columns(0, k).into_owned())
     } else {
-        svd.v_t.map(|v_t| v_t.rows(0, k).transpose())
+        svd.v_t().map(|v_t| v_t.rows(0, k).transpose())
     }
     .ok_or_else(|| Error::Internal("PCA SVD omitted loading vectors".into()))?;
-    orient(&mut axes, spectrum, tolerance)?;
+    orient_tied_subspaces(&mut axes, &spectrum, tolerance, 64.0 * f64::EPSILON)?;
+    let center_origins = centers.iter().map(|c| c.origin).collect();
+    let center_offsets = centers.iter().map(|c| c.offset).collect();
     let mut fit = PcaFit {
         names: spec.names.clone(),
         standardize: spec.standardize,
@@ -295,6 +278,8 @@ pub fn pca(x: &[f64], spec: &PcaSpec) -> Result<PcaFit> {
         rank,
         components: k,
         means,
+        center_origins,
+        center_offsets,
         scales,
         loadings: axes
             .row_iter()
@@ -329,6 +314,14 @@ pub fn pca(x: &[f64], spec: &PcaSpec) -> Result<PcaFit> {
 }
 
 impl PcaFit {
+    fn centers(&self) -> Result<Vec<TwoPartCenter>> {
+        self.center_origins
+            .iter()
+            .zip(&self.center_offsets)
+            .map(|(&origin, &offset)| Ok(TwoPartCenter { origin, offset }))
+            .collect()
+    }
+
     fn validate(&self) -> Result<()> {
         let k = self.components;
         let p = self.names.len();
@@ -345,6 +338,10 @@ impl PcaFit {
             || self.rank >= self.n_obs
             || self.means.len() != p
             || self.means.iter().any(|x| !x.is_finite())
+            || self.center_origins.len() != p
+            || self.center_origins.iter().any(|x| !x.is_finite())
+            || self.center_offsets.len() != p
+            || self.center_offsets.iter().any(|x| !x.is_finite())
             || self.scales.len() != p
             || self
                 .scales
@@ -370,6 +367,21 @@ impl PcaFit {
                 "Inconsistent PCA fit dimensions, scales or spectrum".into(),
             ));
         }
+        for (j, (&mean_val, (&origin, &offset))) in self
+            .means
+            .iter()
+            .zip(self.center_origins.iter().zip(&self.center_offsets))
+            .enumerate()
+        {
+            let combined = TwoPartCenter { origin, offset }.mean().map_err(|_| {
+                Error::Validation(format!("Inconsistent PCA two-part center at column {j}"))
+            })?;
+            if (mean_val - combined).abs() > 4.0 * f64::EPSILON * combined.abs().max(1.0) {
+                return Err(Error::Validation(
+                    "PCA means must match two-part center origins and offsets".into(),
+                ));
+            }
+        }
         for i in 0..k {
             for j in 0..=i {
                 let product = neumaier_sum(self.loadings.iter().map(|row| row[i] * row[j]))?;
@@ -382,27 +394,24 @@ impl PcaFit {
     }
 
     fn project(&self, row: &[f64]) -> Result<Vec<f64>> {
-        (0..self.components)
-            .map(|j| {
-                neumaier_sum(
-                    self.loadings
-                        .iter()
-                        .enumerate()
-                        .map(|(i, axis)| ((row[i] - self.means[i]) / self.scales[i]) * axis[j]),
-                )
-            })
-            .collect()
+        let centers = self.centers()?;
+        project_row_centered(
+            row,
+            &centers,
+            self.standardize.then_some(self.scales.as_slice()),
+            &self.loadings,
+            self.components,
+        )
     }
 
     fn reconstruct(&self, scores: &[f64]) -> Result<Vec<f64>> {
-        self.loadings
-            .iter()
-            .enumerate()
-            .map(|(i, axis)| {
-                let value = neumaier_sum(axis.iter().zip(scores).map(|(v, s)| v * s))?;
-                finite(value.mul_add(self.scales[i], self.means[i]))
-            })
-            .collect()
+        let centers = self.centers()?;
+        reconstruct_row_centered(
+            scores,
+            &centers,
+            self.standardize.then_some(self.scales.as_slice()),
+            &self.loadings,
+        )
     }
 }
 

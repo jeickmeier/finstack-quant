@@ -13,8 +13,7 @@ use pyo3::prelude::*;
 #[pyclass(
     name = "StructuredCreditTranche",
     module = "finstack_quant.valuations.instruments",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyStructuredCreditTranche {

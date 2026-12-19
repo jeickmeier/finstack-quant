@@ -1,6 +1,7 @@
 //! Validated return means, sample risk and explicitly selected reward ratios.
 
 use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
+use finstack_quant_core::math::stats::{self, ScaledRatioOutcome};
 use finstack_quant_core::math::summation::{NeumaierAccumulator, neumaier_sum};
 use finstack_quant_core::validation::validate_f64_positive;
 use finstack_quant_core::{Error, Result};
@@ -92,96 +93,29 @@ pub(crate) fn cagr(
             "invalid computed CAGR year fraction".into(),
         ));
     }
-    if returns.is_empty() || years == 0.0 {
+    let Some((log_growth, terminal)) =
+        finstack_quant_core::math::growth::compound_log_growth_with_status(returns)?
+    else {
         return Ok(f64::NAN);
-    }
-    let log_growth = crate::returns::WealthEngine::log_growth_of(returns);
-    let result = finite_result((log_growth / years).exp_m1(), "CAGR")?;
-    if result == 0.0 && log_growth != 0.0 {
-        return Err(Error::Internal("nonzero CAGR underflowed".into()));
-    }
-    Ok(result)
+    };
+    finstack_quant_core::math::growth::annualize_log_growth(log_growth, terminal, years, "CAGR")
 }
 
-/// Centered moments in scaled units; raw squares need never be representable.
-struct ScaledMoments {
-    scale: f64,
-    sum: f64,
-    count: f64,
-    sd: f64,
-}
-
-impl ScaledMoments {
-    fn new(values: &[f64]) -> Result<Self> {
-        if values.iter().any(|x| !x.is_finite()) {
-            return Err(Error::Validation(
-                "statistical observations must be finite".into(),
-            ));
+fn map_ratio_outcome(outcome: ScaledRatioOutcome) -> f64 {
+    match outcome {
+        ScaledRatioOutcome::Insufficient => f64::NAN,
+        ScaledRatioOutcome::ZeroDispersion { numerator_sign } => {
+            zero_denom_ratio(f64::from(numerator_sign))
         }
-        let scale = values.iter().fold(0.0_f64, |s, x| s.max(x.abs()));
-        let scale = if scale == 0.0 { 1.0 } else { scale };
-        let Some(&origin) = values.first() else {
-            return Ok(Self {
-                scale,
-                sum: f64::NAN,
-                count: 0.0,
-                sd: f64::NAN,
-            });
-        };
-        let n = values.len() as f64;
-        let offset = |x: f64| {
-            let difference = x - origin;
-            if difference.is_finite() {
-                difference / scale
-            } else {
-                x / scale - origin / scale
-            }
-        };
-        let mean_offset = neumaier_sum(values.iter().map(|&x| offset(x) / n))?;
-        let sd = if values.len() < 2 {
-            f64::NAN
-        } else {
-            (neumaier_sum(values.iter().map(|&x| {
-                let d = offset(x) - mean_offset;
-                d * d
-            }))? / (n - 1.0))
-                .sqrt()
-        };
-        if values.len() >= 2
-            && sd == 0.0
-            && values
-                .iter()
-                .any(|&x| x.partial_cmp(&origin) != Some(core::cmp::Ordering::Equal))
-        {
-            return Err(Error::Internal(
-                "positive sample dispersion was lost numerically".into(),
-            ));
-        }
-        Ok(Self {
-            scale,
-            sum: neumaier_sum(values.iter().map(|&x| x / scale))?,
-            count: n,
-            sd,
-        })
-    }
-
-    fn mean(&self) -> Result<f64> {
-        if self.sum.is_nan() {
-            return Ok(f64::NAN);
-        }
-        scaled_product(self.scale, self.sum, 1.0 / self.count, "arithmetic mean")
+        ScaledRatioOutcome::Finite(val) => val,
     }
 }
 
 /// Stable mean and centered sample SD of arbitrary finite arithmetic observations.
 pub(crate) fn mean_sample_sd(values: &[f64]) -> Result<(f64, f64)> {
-    let moments = ScaledMoments::new(values)?;
-    let sd = if values.len() < 2 {
-        f64::NAN
-    } else {
-        scaled_product(moments.scale, moments.sd, 1.0, "sample standard deviation")?
-    };
-    Ok((moments.mean()?, sd))
+    let mean = stats::mean(values)?.unwrap_or(f64::NAN);
+    let sd = stats::std_dev(values)?.unwrap_or(f64::NAN);
+    Ok((mean, sd))
 }
 
 /// Stable arithmetic mean, with linear annualization only when requested.
@@ -190,19 +124,9 @@ pub(crate) fn mean_return(returns: &[f64], annualize: bool, ann_factor: f64) -> 
     if annualize {
         validate_f64_positive(ann_factor, "observation frequency")?;
     }
-    let moments = ScaledMoments::new(returns)?;
-    if returns.is_empty() {
-        return Ok(f64::NAN);
-    }
-    scaled_product(
-        moments.scale,
-        moments.sum,
-        if annualize {
-            ann_factor / moments.count
-        } else {
-            1.0 / moments.count
-        },
-        "arithmetic mean",
+    Ok(
+        stats::scaled_mean_excess(returns, 0.0, if annualize { ann_factor } else { 1.0 })?
+            .unwrap_or(f64::NAN),
     )
 }
 
@@ -225,8 +149,8 @@ fn fast_history_mean_dx_sd(returns: &[f64]) -> Result<Option<(f64, f64, f64, f64
     let mut abs_dx = 0.0_f64;
 
     let mid = &returns[1..len - 1];
-    let mut chunks = mid.chunks_exact(8);
-    for c in &mut chunks {
+    let (chunks, chunks_rem) = mid.as_chunks::<8>();
+    for c in chunks {
         let r0 = c[0];
         let r1 = c[1];
         let r2 = c[2];
@@ -258,7 +182,7 @@ fn fast_history_mean_dx_sd(returns: &[f64]) -> Result<Option<(f64, f64, f64, f64
         abs_dx += ((d0.abs() + d1.abs()) + (d2.abs() + d3.abs()))
             + ((d4.abs() + d5.abs()) + (d6.abs() + d7.abs()));
     }
-    for &r in chunks.remainder() {
+    for &r in chunks_rem {
         ok &= (r > -1.0) & (r < 1e100);
         let d = r - origin;
         if acc_dx.add(d).is_err() {
@@ -298,8 +222,8 @@ fn fast_history_mean_dx_sd(returns: &[f64]) -> Result<Option<(f64, f64, f64, f64
     let mut sr1 = 0.0_f64;
     let mut sr2 = 0.0_f64;
     let mut sr3 = 0.0_f64;
-    let mut chunks2 = returns.chunks_exact(8);
-    for c in &mut chunks2 {
+    let (chunks2, chunks2_rem) = returns.as_chunks::<8>();
+    for c in chunks2 {
         let d0 = (c[0] - origin) - mean_dx;
         let d1 = (c[1] - origin) - mean_dx;
         let d2 = (c[2] - origin) - mean_dx;
@@ -321,7 +245,7 @@ fn fast_history_mean_dx_sd(returns: &[f64]) -> Result<Option<(f64, f64, f64, f64
         sr2 += d2 + d6;
         sr3 += d3 + d7;
     }
-    for &r in chunks2.remainder() {
+    for &r in chunks2_rem {
         let d = (r - origin) - mean_dx;
         sq0 = d.mul_add(d, sq0);
         sr0 += d;
@@ -368,95 +292,21 @@ pub fn volatility(returns: &[f64], periods_per_year: f64) -> Result<f64> {
         }
     }
     validate_history(returns)?;
-    if returns.len() < 2 {
-        return Ok(f64::NAN);
-    }
-    let moments = ScaledMoments::new(returns)?;
-    scaled_product(
-        moments.scale,
-        moments.sd,
-        periods_per_year.sqrt(),
-        "volatility",
-    )
+    Ok(stats::scaled_std_dev(returns, true, periods_per_year.sqrt())?.unwrap_or(f64::NAN))
 }
 
-/// Represent a mean difference without materializing a potentially overflowing sum.
-fn scaled_mean_difference(values: &[f64], reference: f64) -> Result<(f64, f64, f64)> {
-    let scale = values
-        .iter()
-        .map(|&x| (x - reference).abs())
-        .fold(0.0_f64, f64::max);
-    let scale = if scale.is_finite() && scale > 0.0 {
-        scale
-    } else {
-        values
-            .iter()
-            .fold(reference.abs(), |s, x| s.max(x.abs()))
-            .max(f64::MIN_POSITIVE)
-    };
-    let mean = neumaier_sum(values.iter().map(|&x| {
-        let difference = x - reference;
-        if difference.is_finite() {
-            difference / scale
-        } else {
-            x / scale - reference / scale
-        }
-    }))?;
-    Ok((scale, mean, values.len() as f64))
-}
-
-fn scaled_product(scale: f64, value: f64, multiplier: f64, metric: &str) -> Result<f64> {
-    if value == 0.0 {
-        return Ok(0.0);
-    }
-    let first = value * multiplier;
-    let second = scale * multiplier;
-    let direct = if first.is_finite() && first.abs() >= f64::MIN_POSITIVE {
-        scale * first
-    } else if second.is_finite() && second >= f64::MIN_POSITIVE {
-        value * second
-    } else {
-        f64::NAN
-    };
-    let output = if direct.is_finite() && direct != 0.0 {
-        direct
-    } else {
-        (scale.ln() + value.abs().ln() + multiplier.ln())
-            .exp()
-            .copysign(value)
-    };
-    if output == 0.0 {
-        return Err(Error::Internal(format!("{metric} underflowed")));
-    }
-    finite_result(output, metric)
-}
-
-fn scaled_ratio(ns: f64, n: f64, ds: f64, d: f64, multiplier: f64, metric: &str) -> Result<f64> {
+fn quotient_checked(n: f64, d: f64, metric: &str) -> Result<f64> {
     if d == 0.0 {
-        return Ok(super::zero_denom_ratio(n));
+        return Ok(zero_denom_ratio(n));
     }
     if n == 0.0 {
         return Ok(0.0);
     }
-    let reward = n * multiplier;
-    let period_ratio = reward / d;
-    let relative_scale = ns / ds;
-    let direct = period_ratio * relative_scale;
-    let value = if reward.is_finite()
-        && reward.abs() >= f64::MIN_POSITIVE
-        && period_ratio.is_finite()
-        && period_ratio.abs() >= f64::MIN_POSITIVE
-        && relative_scale.is_finite()
-        && relative_scale >= f64::MIN_POSITIVE
-        && direct.is_finite()
-        && direct != 0.0
-    {
-        direct
-    } else {
-        (n.abs().ln() - d.ln() + ns.ln() - ds.ln() + multiplier.ln())
-            .exp()
-            .copysign(n)
-    };
+    let direct = n / d;
+    if direct.is_finite() && direct != 0.0 {
+        return Ok(direct);
+    }
+    let value = (n.abs().ln() - d.ln()).exp().copysign(n);
     if value == 0.0 {
         return Err(Error::Internal(format!("{metric} underflowed")));
     }
@@ -497,19 +347,8 @@ pub fn sharpe(returns: &[f64], risk_free_rate: f64, periods_per_year: f64) -> Re
         }
     }
     validate_history(returns)?;
-    if returns.len() < 2 {
-        return Ok(f64::NAN);
-    }
-    let moments = ScaledMoments::new(returns)?;
-    let (scale, excess, count) = scaled_mean_difference(returns, cash)?;
-    scaled_ratio(
-        scale,
-        excess,
-        moments.scale,
-        moments.sd,
-        periods_per_year.sqrt() / count,
-        "Sharpe",
-    )
+    let outcome = stats::excess_risk_ratio(returns, cash, true, periods_per_year.sqrt())?;
+    Ok(map_ratio_outcome(outcome))
 }
 
 /// Maximum loss from a running unit-wealth peak, including exact terminal zero.
@@ -535,50 +374,11 @@ pub fn max_drawdown(returns: &[f64]) -> Result<f64> {
     ))
 }
 
-fn downside_scaled(returns: &[f64], mar: f64) -> Result<(f64, f64)> {
-    if !mar.is_finite() {
-        return Err(Error::Validation("MAR must be finite".into()));
-    }
-    let scale = returns
-        .iter()
-        .filter(|&&x| x < mar)
-        .map(|&x| (mar - x).abs())
-        .fold(0.0_f64, f64::max);
-    if scale == 0.0 {
-        return Ok((1.0, 0.0));
-    }
-    let scale = if scale.is_finite() {
-        scale
-    } else {
-        returns.iter().fold(mar.abs(), |s, x| s.max(x.abs()))
-    };
-    let ss = neumaier_sum(returns.iter().filter(|&&x| x < mar).map(|&x| {
-        let difference = mar - x;
-        let d = if difference.is_finite() {
-            difference / scale
-        } else {
-            mar / scale - x / scale
-        };
-        d * d / returns.len() as f64
-    }));
-    let rms = ss?.sqrt();
-    if rms == 0.0 {
-        return Err(Error::Internal(
-            "positive downside risk was lost numerically".into(),
-        ));
-    }
-    Ok((scale, rms))
-}
-
 /// All-observation annualized shortfall RMS; explicit MAR is in observation-period units.
 pub(crate) fn downside_deviation(returns: &[f64], mar: f64, ann_factor: f64) -> Result<f64> {
     validate_history(returns)?;
     validate_f64_positive(ann_factor, "observation frequency")?;
-    let (scale, rms) = downside_scaled(returns, mar)?;
-    if returns.is_empty() {
-        return Ok(f64::NAN);
-    }
-    scaled_product(scale, rms, ann_factor.sqrt(), "downside deviation")
+    Ok(stats::downside_deviation_scaled(returns, mar, ann_factor.sqrt())?.unwrap_or(f64::NAN))
 }
 
 /// Annualized mean reward above MAR per unit of full-sample shortfall RMS.
@@ -601,41 +401,79 @@ pub(crate) fn downside_deviation(returns: &[f64], mar: f64, ann_factor: f64) -> 
 pub fn sortino(returns: &[f64], mar: f64, periods_per_year: f64) -> Result<f64> {
     validate_history(returns)?;
     validate_f64_positive(periods_per_year, "observation frequency")?;
-    let (den_scale, denominator) = downside_scaled(returns, mar)?;
-    if returns.len() < 2 {
-        return Ok(f64::NAN);
-    }
-    let (num_scale, numerator, count) = scaled_mean_difference(returns, mar)?;
-    scaled_ratio(
-        num_scale,
-        numerator,
-        den_scale,
-        denominator,
-        periods_per_year.sqrt() / count,
-        "Sortino",
-    )
+    let outcome = stats::downside_risk_ratio(returns, mar, periods_per_year.sqrt())?;
+    Ok(map_ratio_outcome(outcome))
+}
+
+/// Annualized `(sortino, downside_deviation)` computed from a shared downside scan.
+pub(crate) fn sortino_and_downside(
+    returns: &[f64],
+    mar: f64,
+    ann_factor: f64,
+) -> Result<(f64, f64)> {
+    validate_history(returns)?;
+    validate_f64_positive(ann_factor, "observation frequency")?;
+    let (downside, outcome) = stats::downside_deviation_and_ratio(returns, mar, ann_factor.sqrt())?;
+    Ok((map_ratio_outcome(outcome), downside.unwrap_or(f64::NAN)))
 }
 
 /// Observation-period geometric mean on the validated investment domain.
 pub(crate) fn geometric_mean(returns: &[f64]) -> Result<f64> {
     validate_history(returns)?;
-    if returns.is_empty() {
+    let Some((log_growth, terminal)) =
+        finstack_quant_core::math::growth::compound_log_growth_with_status(returns)?
+    else {
         return Ok(f64::NAN);
-    }
-    let log_growth = crate::returns::WealthEngine::log_growth_of(returns);
-    let value = finite_result(
-        (log_growth / returns.len() as f64).exp_m1(),
+    };
+    finstack_quant_core::math::growth::annualize_log_growth(
+        log_growth,
+        terminal,
+        returns.len() as f64,
+        "geometric mean",
+    )
+}
+
+/// Shared ACT/365F CAGR and geometric mean reusing one log-growth evaluation.
+pub(crate) fn cagr_and_geom_mean(
+    returns: &[f64],
+    holding_period: Option<(Date, Date)>,
+) -> Result<(f64, f64)> {
+    validate_history(returns)?;
+    let Some((log_growth, terminal)) =
+        finstack_quant_core::math::growth::compound_log_growth_with_status(returns)?
+    else {
+        return Ok((f64::NAN, f64::NAN));
+    };
+    let geom = finstack_quant_core::math::growth::annualize_log_growth(
+        log_growth,
+        terminal,
+        returns.len() as f64,
         "geometric mean",
     )?;
-    if value == 0.0 && log_growth != 0.0 {
-        return Err(Error::Internal("nonzero geometric mean underflowed".into()));
-    }
-    if value <= -1.0 && returns.last().is_none_or(|&r| r > -1.0) {
-        return Err(Error::Internal(
-            "positive geometric growth collapsed to terminal zero".into(),
-        ));
-    }
-    Ok(value)
+    let cagr_val = match holding_period {
+        None => f64::NAN,
+        Some((start, end)) => {
+            if start >= end {
+                return Err(Error::Validation(
+                    "CAGR opening must precede closing".into(),
+                ));
+            }
+            let years = DayCount::Act365F.year_fraction(start, end, DayCountContext::default())?;
+            if !years.is_finite() || years < 0.0 {
+                return Err(Error::Internal(
+                    "invalid computed CAGR year fraction".into(),
+                ));
+            }
+            if years == 0.0 {
+                f64::NAN
+            } else {
+                finstack_quant_core::math::growth::annualize_log_growth(
+                    log_growth, terminal, years, "CAGR",
+                )?
+            }
+        }
+    };
+    Ok((cagr_val, geom))
 }
 
 /// Empirical unannualized gain/shortfall ratio above an explicit finite threshold.
@@ -678,7 +516,7 @@ pub(crate) fn omega_ratio(returns: &[f64], threshold: f64) -> Result<f64> {
     if losses == 0.0 {
         return Ok(super::zero_denom_ratio(gains));
     }
-    scaled_ratio(1.0, gains, 1.0, losses, 1.0, "Omega")
+    quotient_checked(gains, losses, "Omega")
 }
 
 /// Arithmetic net-return sum per unit of negative-return magnitude, without annualization.
@@ -701,7 +539,7 @@ pub(crate) fn gain_to_pain(returns: &[f64]) -> Result<f64> {
         }
         return Ok(super::zero_denom_ratio(net));
     }
-    scaled_ratio(1.0, net, 1.0, losses, 1.0, "gain-to-pain")
+    quotient_checked(net, losses, "gain-to-pain")
 }
 
 /// Observation-period excess mean over the independently valid negative CF quantile.
@@ -718,15 +556,12 @@ pub(crate) fn modified_sharpe(
     if returns.len() < 4 || cf.is_nan() || cf >= 0.0 {
         return Ok(f64::NAN);
     }
-    let (scale, numerator, count) = scaled_mean_difference(returns, cash)?;
-    scaled_ratio(
-        scale,
-        numerator,
-        cf.abs(),
-        1.0,
-        1.0 / count,
-        "modified Sharpe",
-    )
+    let inv_cf = 1.0 / cf.abs();
+    if inv_cf.is_finite() && inv_cf > 0.0 {
+        return Ok(stats::scaled_mean_excess(returns, cash, inv_cf)?.unwrap_or(f64::NAN));
+    }
+    let mean_excess = stats::scaled_mean_excess(returns, cash, 1.0)?.unwrap_or(f64::NAN);
+    quotient_checked(mean_excess, cf.abs(), "modified Sharpe")
 }
 
 /// `numerator / 0.0` with signed infinity for nonzero finite numerators and
@@ -762,20 +597,20 @@ mod tests {
     #[test]
     fn independent_extreme_scale_reference_values() {
         let tiny = volatility(&[1e-200, -1e-200], 1.0).unwrap();
-        assert!((tiny / 1e-200 - 2.0_f64.sqrt()).abs() < 1e-14);
-        assert!((sharpe(&[0.0, 1e308], 0.0, 12.0).unwrap() - 6.0_f64.sqrt()).abs() < 1e-14);
+        assert!((tiny - 1.414213562373095e-200).abs() < 1e-214);
+        assert!((sharpe(&[0.0, 1e308], 0.0, 12.0).unwrap() - 2.449489742783178).abs() < 1e-14);
         assert!(volatility(&[0.0, 1e308], 12.0).is_err());
         assert!(mean_return(&[0.0, 1e308], true, 12.0).is_err());
         assert_eq!(mean_return(&[1e308, 1e308], false, 1.0).unwrap(), 1e308);
         let smallest = f64::from_bits(1);
         let scaled_mean = mean_return(&[smallest, 0.0], true, 1e308).unwrap();
-        assert!((scaled_mean / (smallest * 1e308) - 0.5).abs() < 1e-14);
+        assert!((scaled_mean - 2.4703282292062327e-16).abs() < 4.9e-30);
     }
 
     #[test]
     fn signed_cancellation_preserves_a_resolved_nonzero_reward() {
         let returns = [1.0, 1e-20, -1.0];
-        let expected_mean = 1e-20 / 3.0;
+        let expected_mean = 3.3333333333333333e-21;
         assert!((mean_return(&returns, false, 1.0).unwrap() / expected_mean - 1.0).abs() < 1e-14);
         assert!((sharpe(&returns, 0.0, 1.0).unwrap() / expected_mean - 1.0).abs() < 1e-14);
         assert!((gain_to_pain(&returns).unwrap() / 1e-20 - 1.0).abs() < 1e-14);
@@ -786,14 +621,14 @@ mod tests {
         let smallest = f64::from_bits(1);
         let returns = [1.0, smallest, -1.0];
         assert!(mean_return(&returns, false, 1.0).is_err());
-        let expected_mean = smallest * (1e308 / 3.0);
+        let expected_mean = 1.6468854861374884e-16;
         let actual_mean = mean_return(&returns, true, 1e308).unwrap();
         assert!((actual_mean / expected_mean - 1.0).abs() < 1e-14);
         assert!(sharpe(&returns, 0.0, 1.0).is_err());
-        let expected_sharpe = smallest * (1e154 / 3.0);
+        let expected_sharpe = 1.6468854861374885e-170;
         let actual_sharpe = sharpe(&returns, 0.0, 1e308).unwrap();
         assert!((actual_sharpe / expected_sharpe - 1.0).abs() < 1e-14);
-        let expected_sortino = smallest * (1e154 / 3.0_f64.sqrt());
+        let expected_sortino = 2.8524893362379e-170;
         let actual_sortino = sortino(&returns, 0.0, 1e308).unwrap();
         assert!((actual_sortino / expected_sortino - 1.0).abs() < 1e-14);
     }

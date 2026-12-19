@@ -10,7 +10,6 @@
 use super::test_utils::*;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_valuations::instruments::Instrument;
-use finstack_quant_valuations::instruments::credit_derivatives::constants::isda::STANDARD_RECOVERY_SENIOR;
 use finstack_quant_valuations::metrics::MetricId;
 use finstack_quant_valuations_test_support::assertions::assert_positive;
 use time::macros::date;
@@ -62,11 +61,12 @@ fn test_metric_par_spread() {
     let par_spread = *result.measures.get("par_spread").unwrap();
 
     assert_positive(par_spread, "Par spread metric");
-    let expected = flat_hazard_par_spread_bp(STANDARD_HAZARD_RATE, STANDARD_RECOVERY_SENIOR);
+    // Flat credit triangle at 1.5% intensity and 40% recovery gives 90 bp.
+    // Keep the 15% band for discrete premiums and settlement timing.
     in_range(
         par_spread,
-        expected * 0.85,
-        expected * 1.15,
+        76.5,
+        103.5,
         "Par spread near flat-hazard analytic",
     );
 }

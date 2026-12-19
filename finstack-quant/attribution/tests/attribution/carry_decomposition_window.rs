@@ -32,7 +32,12 @@ fn zero_coupon_maturity_and_amortization_preserve_principal_without_income() {
     let market = MarketContext::new()
         .insert(flat_disc("USD-OIS", t0, 0.04))
         .expect("insert market curve");
-    for amortizing in [false, true] {
+    // USD 1m due tomorrow, or USD 500k tomorrow and USD 500k in
+    // 366 days. Continuous 4% on ACT/365F, also the yield clock.
+    for (amortizing, principal, mtm, total) in [
+        (false, 1_000_000.0, -999_890.416963564, 109.583036436),
+        (true, 500_000.0, -499_839.916488239, 160.083511761),
+    ] {
         let mut spec =
             CashflowSpec::fixed(0.0, Tenor::semi_annual(), DayCount::Act365F).expect("zero coupon");
         if amortizing {
@@ -61,11 +66,7 @@ fn zero_coupon_maturity_and_amortization_preserve_principal_without_income() {
         let cash = collect_period_cash(instrument.as_ref(), &market, t0, t1, Currency::USD)
             .expect("period cash");
         assert_eq!(cash.income.amount(), 0.0);
-        assert_eq!(
-            cash.total.amount(),
-            if amortizing { 500_000.0 } else { 1_000_000.0 }
-        );
-
+        assert_eq!(cash.total.amount(), principal);
         for method in [
             AttributionMethod::Parallel,
             AttributionMethod::Waterfall(finstack_quant_attribution::default_waterfall_order()),
@@ -90,21 +91,15 @@ fn zero_coupon_maturity_and_amortization_preserve_principal_without_income() {
                 0.0,
                 "principal must not become coupon income"
             );
-            let partition = coupon.amount()
-                + detail.pull_to_par.map_or(0.0, |m| m.amount())
-                + detail
-                    .roll_down
-                    .as_ref()
-                    .map_or(0.0, |line| line.total.amount());
-            assert!((partition - attribution.carry.amount()).abs() < 1e-8);
-            assert!(attribution.carry.amount() > 0.0 && attribution.carry.amount() < 1_000.0);
-            let raw = attribution.mark_to_market_pnl.expect("raw PV change");
             assert!(
-                (raw.checked_add(cash.total).expect("total return").amount()
-                    - attribution.total_pnl.amount())
-                .abs()
-                    < 1e-8
+                (detail.pull_to_par.unwrap().amount() - total).abs() < 1e-6,
+                "{detail:?}"
             );
+            assert!(detail.roll_down.as_ref().unwrap().total.amount().abs() < 1e-6);
+            assert!((detail.total.amount() - total).abs() < 1e-8);
+            assert!((attribution.carry.amount() - total).abs() < 1e-8);
+            assert!((attribution.mark_to_market_pnl.unwrap().amount() - mtm).abs() < 1e-8);
+            assert!((attribution.total_pnl.amount() - total).abs() < 1e-8);
             assert!(attribution.residual.amount().abs() < 0.01);
         }
     }
@@ -112,7 +107,16 @@ fn zero_coupon_maturity_and_amortization_preserve_principal_without_income() {
 
 fn flat_disc(id: &str, as_of: finstack_quant_core::dates::Date, rate: f64) -> DiscountCurve {
     let tenors = [0.0, 0.5, 1.0, 2.0, 3.0, 5.0, 10.0];
-    let knots: Vec<(f64, f64)> = tenors.iter().map(|&t| (t, (-rate * t).exp())).collect();
+    let knots: Vec<(f64, f64)> = tenors
+        .iter()
+        .map(|&t| {
+            (
+                t,
+                finstack_quant_core::cashflow::flat_discount_factor(rate, t)
+                    .expect("valid continuous zero quote"),
+            )
+        })
+        .collect();
     DiscountCurve::builder(id)
         .base_date(as_of)
         .knots(knots)
@@ -160,10 +164,16 @@ fn inter_coupon_window_coupon_income_is_accrued_and_roll_down_small() {
             .copied()
             .unwrap()
     };
-    let delta_accrued = accrued(t1) - accrued(t0);
+    // US 30/360 from Sep 15, T+1 settlement, 121 and 154 days at USD 425,000 per year.
     assert!(
-        delta_accrued > 30_000.0,
-        "sanity: Δaccrued should be ~a month of 4.25% on $10M, got {delta_accrued}"
+        (accrued(t0) - 142_847.222222222).abs() < 1e-6,
+        "{}",
+        accrued(t0)
+    );
+    assert!(
+        (accrued(t1) - 181_805.555555556).abs() < 1e-6,
+        "{}",
+        accrued(t1)
     );
 
     let attribution = attribute_pnl(
@@ -186,33 +196,17 @@ fn inter_coupon_window_coupon_income_is_accrued_and_roll_down_small() {
         .carry_detail
         .as_ref()
         .expect("carry detail present");
-    let coupon = cd
-        .coupon_income
-        .as_ref()
-        .map(|l| l.total.amount())
-        .unwrap_or(0.0);
-    let roll = cd
-        .roll_down
-        .as_ref()
-        .map(|l| l.total.amount())
-        .unwrap_or(0.0);
-    let ptp = cd.pull_to_par.map(|m| m.amount()).unwrap_or(0.0);
-    let carry_total = cd.total.amount();
-
-    // coupon income ≈ Δaccrued (was 0 before the fix)
+    // Independent US settlement schedule, ACT/365F discount at 4%,
+    // flat Street YTM solved at T+1 (4.0002694% continuous on 30/360).
+    // A cent allows for cashflow rounding and the numerical yield solve.
+    assert!((cd.coupon_income.as_ref().unwrap().total.amount() - 38_958.333333333).abs() < 1e-6);
     assert!(
-        (coupon - delta_accrued).abs() < 0.02 * delta_accrued.abs() + 1.0,
-        "coupon_income ({coupon:.2}) should ≈ Δaccrued ({delta_accrued:.2})"
+        (cd.total.amount() - 38_450.949549358).abs() < 0.01,
+        "{cd:?}"
     );
-    // roll_down small, NOT the old millions
     assert!(
-        roll.abs() < carry_total.abs(),
-        "roll_down ({roll:.2}) should be small vs carry_total ({carry_total:.2})"
+        (cd.pull_to_par.unwrap().amount() + 1_119.19254108).abs() < 0.01,
+        "{cd:?}"
     );
-    // partition: coupon_income + pull_to_par + roll_down ≈ carry_total
-    let sum = coupon + ptp + roll;
-    assert!(
-        (sum - carry_total).abs() < 1.0,
-        "partition coupon+ptp+roll ({sum:.4}) should ≈ carry_total ({carry_total:.4})"
-    );
+    assert!((cd.roll_down.as_ref().unwrap().total.amount() - 611.80875711).abs() < 0.01);
 }

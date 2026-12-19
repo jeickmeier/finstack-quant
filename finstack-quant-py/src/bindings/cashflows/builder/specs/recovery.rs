@@ -11,8 +11,7 @@ use crate::errors::core_to_py;
 #[pyclass(
     name = "RecoveryModelSpec",
     module = "finstack_quant.cashflows.builder",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone, Debug)]
 pub struct PyRecoveryModelSpec {

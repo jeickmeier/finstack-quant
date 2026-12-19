@@ -1105,8 +1105,11 @@ class FrtbSbaEngine:
     >>> from finstack_quant.margin import FrtbSbaEngine, FrtbSensitivities
     >>> sensitivities = FrtbSensitivities("USD")
     >>> sensitivities.add_girr_delta("USD", "USD-OIS", "5Y", 100_000.0)
-    >>> round(FrtbSbaEngine(scenarios=["medium"]).calculate(sensitivities).total, 2)
-    110000.0
+    >>> # MAR21 USD five-year single-tenor GIRR charge.
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(
+    ...     FrtbSbaEngine(scenarios=["medium"]).calculate(sensitivities).total, 110_000.0, atol=1e-10, rtol=0
+    ... )
     """
 
     def __init__(
@@ -1221,8 +1224,9 @@ class FrtbSbaResult(_FactoryOnly):
     >>> sens = FrtbSensitivities("USD")
     >>> sens.add_girr_delta("USD", "USD-OIS", "5Y", 100_000.0)
     >>> result = FrtbSbaEngine().calculate(sens)
-    >>> result.total > 0.0
-    True
+    >>> # MAR21 USD five-year single-tenor GIRR charge.
+    >>> import numpy as np
+    >>> np.testing.assert_allclose(result.total, 110_000.0, atol=1e-10, rtol=0)
     >>> result.binding_scenario in {"low", "medium", "high"}
     True
     """

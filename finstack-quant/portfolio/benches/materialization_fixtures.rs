@@ -2,7 +2,7 @@
 
 use finstack_quant_cashflows::builder::AmortizationSpec;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, DayCount, Tenor};
+use finstack_quant_core::dates::{DayCount, Tenor};
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::IndexId;
 use finstack_quant_portfolio::{
@@ -16,7 +16,6 @@ use finstack_quant_valuations::instruments::json_loader::{InstrumentEnvelope, In
 use finstack_quant_valuations::instruments::rates::cms_swap::{CmsSwap, FundingLegSpec};
 use finstack_quant_valuations::instruments::{Instrument, MarketDependencies, PayReceive};
 use indexmap::IndexMap;
-use time::Month;
 use time::macros::date;
 
 /// Number of artifacts in the unique-instrument acceptance fixture.
@@ -184,29 +183,40 @@ fn fixture_name(kind: FixtureKind) -> &'static str {
 }
 
 fn amortizing_bond(index: usize) -> Bond {
-    let notional_amount = 1_000_000.0 + index as f64;
+    let notional_amount = 1_000_000.;
     let maturity = date!(2035 - 01 - 01);
-    let schedule = (1..=20)
-        .map(|step| {
-            let (year, month) = if step % 2 == 1 {
-                (2025 + step / 2, Month::July)
-            } else {
-                (2025 + step / 2, Month::January)
-            };
-            let schedule_date =
-                Date::from_calendar_date(year, month, 1).expect("valid schedule date");
-            let remaining = notional_amount * (20 - step) as f64 / 20.0;
-            (
-                schedule_date,
-                Money::new(remaining, Currency::USD).expect("valid money fixture"),
-            )
-        })
-        .collect();
     let coupon = 0.03 + (index % 200) as f64 / 100_000.0;
     let cashflows = CashflowSpec::amortizing(
         CashflowSpec::fixed(coupon, Tenor::semi_annual(), DayCount::Thirty360)
             .expect("finite benchmark coupon"),
-        AmortizationSpec::StepRemaining { schedule },
+        // Signed term sheet. USD 1m amortizes in twenty semiannual USD 50k instalments.
+        AmortizationSpec::StepRemaining {
+            schedule: [
+                (date!(2025 - 07 - 01), 950000_i64),
+                (date!(2026 - 01 - 01), 900000_i64),
+                (date!(2026 - 07 - 01), 850000_i64),
+                (date!(2027 - 01 - 01), 800000_i64),
+                (date!(2027 - 07 - 01), 750000_i64),
+                (date!(2028 - 01 - 01), 700000_i64),
+                (date!(2028 - 07 - 01), 650000_i64),
+                (date!(2029 - 01 - 01), 600000_i64),
+                (date!(2029 - 07 - 01), 550000_i64),
+                (date!(2030 - 01 - 01), 500000_i64),
+                (date!(2030 - 07 - 01), 450000_i64),
+                (date!(2031 - 01 - 01), 400000_i64),
+                (date!(2031 - 07 - 01), 350000_i64),
+                (date!(2032 - 01 - 01), 300000_i64),
+                (date!(2032 - 07 - 01), 250000_i64),
+                (date!(2033 - 01 - 01), 200000_i64),
+                (date!(2033 - 07 - 01), 150000_i64),
+                (date!(2034 - 01 - 01), 100000_i64),
+                (date!(2034 - 07 - 01), 50000_i64),
+                (date!(2035 - 01 - 01), 0_i64),
+            ]
+            .into_iter()
+            .map(|(when, amount)| (when, Money::from((amount, Currency::USD))))
+            .collect(),
+        },
     );
     Bond::builder()
         .id(format!("BOND-{index:05}").into())

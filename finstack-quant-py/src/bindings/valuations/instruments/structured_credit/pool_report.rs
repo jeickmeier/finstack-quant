@@ -13,8 +13,7 @@ use crate::bindings::core::money::PyMoney;
 #[pyclass(
     module = "finstack_quant.valuations.instruments",
     name = "PoolConcentrationEntry",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyPoolConcentrationEntry {
@@ -45,8 +44,7 @@ crate::bindings::macros::py_getters!(PyPoolConcentrationEntry("PoolConcentration
 #[pyclass(
     module = "finstack_quant.valuations.instruments",
     name = "PoolReport",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyPoolReport {

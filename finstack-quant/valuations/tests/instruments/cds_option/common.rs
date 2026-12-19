@@ -68,17 +68,13 @@ pub fn replayable_market(as_of: Date, spread_bp: f64) -> MarketContext {
             pillars: &pillars,
             recovery_rate: STANDARD_RECOVERY_SENIOR,
             cds_valuation_convention: None,
+            quote_doc_clause:
+                finstack_quant_valuations::market::conventions::ids::CdsDocClause::IsdaNa,
             doc_clause: None,
         },
     )
     .expect("hazard calibration should succeed");
     source.insert(hazard).expect("insert market curve")
-}
-
-/// Convert basis points (f64) to a Decimal rate.
-/// e.g., 100.0 bp -> Decimal 0.01
-fn bp_to_decimal(bp: f64) -> Decimal {
-    Decimal::try_from(bp / 10000.0).expect("valid decimal from bp")
 }
 
 /// Test builder for `CdsOption`. Strikes are accepted in basis points for
@@ -98,7 +94,7 @@ pub struct CdsOptionBuilder {
     realized_loss: Option<f64>,
     coupon_bp: Option<f64>,
     protection_start_convention: ProtectionStartConvention,
-    knockout: Option<bool>,
+    knockout: bool,
 }
 
 impl CdsOptionBuilder {
@@ -118,7 +114,7 @@ impl CdsOptionBuilder {
             realized_loss: None,
             coupon_bp: None,
             protection_start_convention: ProtectionStartConvention::Forward,
-            knockout: None,
+            knockout: true,
         }
     }
 
@@ -195,7 +191,7 @@ impl CdsOptionBuilder {
     pub fn with_index(mut self, factor: f64) -> Self {
         self.is_index = true;
         self.index_factor = Some(factor);
-        self.knockout = Some(false);
+        self.knockout = false;
         self
     }
 
@@ -215,7 +211,7 @@ impl CdsOptionBuilder {
     }
 
     pub fn knockout(mut self, knockout: bool) -> Self {
-        self.knockout = Some(knockout);
+        self.knockout = knockout;
         self
     }
 
@@ -231,9 +227,14 @@ impl CdsOptionBuilder {
             Some(pct) => CdsOptionStrike::CleanPricePct(
                 Decimal::try_from(pct).expect("valid clean-price strike"),
             ),
-            None => CdsOptionStrike::Spread(bp_to_decimal(self.strike_bp)),
+            None => {
+                let rate = finstack_quant_core::types::Rate::from_bp(self.strike_bp)
+                    .expect("valid spread");
+                CdsOptionStrike::Spread(
+                    Decimal::try_from(rate.as_decimal()).expect("decimal spread"),
+                )
+            }
         };
-        let index_factor = self.index_factor.unwrap_or(1.0);
         let mut builder = CdsOption::builder()
             .id(self.id.into())
             .strike(strike)
@@ -243,14 +244,18 @@ impl CdsOptionBuilder {
             .notional(self.notional)
             .settlement(finstack_quant_valuations::instruments::SettlementType::Cash)
             .protection_start_convention(self.protection_start_convention)
-            .knockout(self.knockout.unwrap_or(!self.is_index))
             .recovery_rate(STANDARD_RECOVERY_SENIOR)
             .discount_curve_id("USD-OIS".into())
             .credit_curve_id("HZ-SN".into())
             .vol_surface_id("CDS-OPT-VOL".into())
-            .underlying_is_index(self.is_index)
-            .index_factor(index_factor)
-            .realized_loss(self.realized_loss.unwrap_or(0.0));
+            .knockout(self.knockout)
+            .underlying_is_index(self.is_index);
+        if let Some(factor) = self.index_factor {
+            builder = builder.index_factor(factor);
+        }
+        if let Some(loss) = self.realized_loss {
+            builder = builder.realized_loss(loss);
+        }
         if let Some(f0) = self.strike_index_factor {
             builder = builder.strike_index_factor(f0);
         }

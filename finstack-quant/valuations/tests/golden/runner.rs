@@ -104,7 +104,10 @@ pub fn run_fixture(fixture: &GoldenFixture) -> Result<Vec<ComparisonResult>, Str
         .collect()
 }
 
-/// Run one golden fixture from disk, write a CSV comparison report, and return failures.
+/// Run one golden fixture from disk, write a CSV comparison report, and return every comparison.
+///
+/// The caller decides which mismatches fail: the pricing walk in `pricing.rs`
+/// fails on each one that `known_non_executable.json` does not list.
 pub fn run_golden_at_path(path: &Path) -> Result<Vec<ComparisonResult>, String> {
     crate::golden::walk::validate_fixture(path)
         .map_err(|err| format!("validate fixture {path:?}: {err}"))?;
@@ -263,8 +266,11 @@ mod tests {
 
         let csv = std::fs::read_to_string(&report_path).expect("CSV report should exist");
         assert!(csv.contains("runner,fixture,metric,actual,expected,abs_diff,rel_diff,abs_tolerance,rel_tolerance,passed,tolerance_reason"));
-        assert!(csv.contains("rust,pricing/quantlib/deposit/usd_deposit_3m.json,npv,"));
-        assert!(csv.contains(",true,"));
+        let row = csv
+            .lines()
+            .find(|row| row.starts_with("rust,pricing/quantlib/deposit/usd_deposit_3m.json,npv,"))
+            .expect("deposit NPV row");
+        assert!(row.contains(",true,"), "{row}");
     }
 
     #[test]

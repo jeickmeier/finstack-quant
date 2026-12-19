@@ -18,8 +18,7 @@ use crate::errors::core_to_py;
 #[pyclass(
     name = "PositionRiskSource",
     module = "finstack_quant.models.factor.risk",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub(super) struct PyPositionRiskSource {
@@ -68,8 +67,7 @@ impl PyPositionRiskSource {
 #[pyclass(
     name = "PositionRiskBudget",
     module = "finstack_quant.models.factor.risk",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub(super) struct PyPositionRiskBudget {
@@ -107,8 +105,7 @@ impl PyPositionRiskBudget {
 #[pyclass(
     name = "PositionRiskRequest",
     module = "finstack_quant.models.factor.risk",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 pub(super) struct PyPositionRiskRequest {
     inner: PositionRiskRequest,

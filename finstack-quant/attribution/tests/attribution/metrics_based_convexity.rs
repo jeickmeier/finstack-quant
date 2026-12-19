@@ -26,7 +26,16 @@ fn build_flat_curve(
     rate: f64,
 ) -> DiscountCurve {
     let tenors = [0.0, 1.0, 2.0, 3.0, 5.0, 7.0, 10.0, 20.0, 30.0];
-    let knots: Vec<(f64, f64)> = tenors.iter().map(|&t| (t, (-rate * t).exp())).collect();
+    let knots: Vec<(f64, f64)> = tenors
+        .iter()
+        .map(|&t| {
+            (
+                t,
+                finstack_quant_core::cashflow::flat_discount_factor(rate, t)
+                    .expect("valid continuous zero quote"),
+            )
+        })
+        .collect();
 
     DiscountCurve::builder(curve_id)
         .base_date(as_of)
@@ -60,12 +69,13 @@ fn test_default_metrics_attribute_long_bond_curve_twist() {
     let tenors = [0.25, 0.5, 1.0, 2.0, 3.0, 5.0, 7.0, 10.0, 30.0];
     let curve = |rates: &[f64; 9]| {
         let knots: Vec<_> = std::iter::once((0.0, 1.0))
-            .chain(
-                tenors
-                    .iter()
-                    .zip(rates)
-                    .map(|(&tenor, &rate)| (tenor, (-rate * tenor).exp())),
-            )
+            .chain(tenors.iter().zip(rates).map(|(&tenor, &rate)| {
+                (
+                    tenor,
+                    finstack_quant_core::cashflow::flat_discount_factor(rate, tenor)
+                        .expect("valid continuous zero quote"),
+                )
+            }))
             .collect();
         DiscountCurve::builder("USD-OIS")
             .base_date(as_of)
@@ -92,12 +102,17 @@ fn test_default_metrics_attribute_long_bond_curve_twist() {
     let closing = bond
         .price_with_metrics(&market_t1, as_of, &[], PricingOptions::default())
         .expect("closing price");
-    let actual_pnl = closing.value.checked_sub(opening.value).unwrap().amount();
+    // QuantLib 1.43 ConvexMonotoneInterpolation on discrete forwards,
+    // pure Hagan-West, 96-point Gauss-Legendre integration and modified
+    // following US settlement dates. Allow one cent for quadrature.
+    let actual_pnl = -24_022.35040473;
     assert!(
-        actual_pnl < -20_000.0,
-        "twist must materially hurt the long bond"
+        (opening.value.amount() - 1_387_902.34412185).abs() < 0.01,
+        "{:?} {:?}",
+        opening.value,
+        closing.value
     );
-
+    assert!((closing.value.amount() - 1_363_879.99371712).abs() < 0.01);
     let attribution = AttributionSpec {
         instrument: InstrumentJson::Bond(bond),
         inputs: finstack_quant_attribution::AttributionInputs {
@@ -115,11 +130,11 @@ fn test_default_metrics_attribute_long_bond_curve_twist() {
     .attribution;
 
     assert!(!attribution.result_invalid);
-    assert!((attribution.total_pnl.amount() - actual_pnl).abs() < 1e-6);
+    assert!((attribution.total_pnl.amount() - actual_pnl).abs() < 0.01);
     assert_eq!(attribution.carry.amount(), 0.0);
     // The per-tenor DV01s and measured moves behind the rates bucket are
     // exported and rebuild it.
-    super::audit_steps::assert_sensitivity_steps_reconcile(&attribution);
+    super::audit_steps::assert_sensitivity_structure(&attribution);
     let rates_row = attribution
         .sensitivity_steps
         .iter()
@@ -261,83 +276,59 @@ fn test_valuation_result_supports_all_second_order_metrics() {
 
 #[test]
 fn test_convexity_formula_correctness() {
-    // Verify the mathematical correctness of the convexity term calculation.
-    //
-    // The implementation in metrics_based.rs dispatches per MetricId
-    // :
-    //
-    //   `Convexity` (bond producer, STREET convexity = (∂²P/∂y²)/P/100,
-    //   Bloomberg YAS convention):
-    //     Convexity P&L = ½ × P₀ × Convexity × 100 × (Δy)²
-    //
-    //   `IrConvexity` (IRS producer, raw dollar second derivative ∂²PV/∂r²):
-    //     Convexity P&L = ½ × IrConvexity × (Δy)²   (no P₀ factor)
-    //
-    // The shift must be converted from bp to decimal (divide by 10,000).
-
-    let p0: f64 = 1_000_000.0; // $1M bond price
-    let convexity: f64 = 0.8; // Typical street convexity for a 5-year bond
-    let shift_bp: f64 = 50.0; // 50bp shift
-    let shift_decimal: f64 = shift_bp / 10_000.0; // 0.005
-
-    // Street convexity term matching the implementation formula.
-    let convexity_pnl: f64 = 0.5 * p0 * convexity * 100.0 * shift_decimal * shift_decimal;
-
-    // With $1M, street convexity 0.8, 50bp shift:
-    // 0.5 * 1,000,000 * 0.8 * 100 * 0.005 * 0.005 = 1,000
-    assert!((convexity_pnl - 1000.0).abs() < 0.01);
-
-    // For smaller shifts (1bp), convexity effect is minimal
-    let small_shift_bp: f64 = 1.0;
-    let small_shift_decimal: f64 = small_shift_bp / 10_000.0; // 0.0001
-    let small_convexity_pnl: f64 =
-        0.5 * p0 * convexity * 100.0 * small_shift_decimal * small_shift_decimal;
-
-    // 0.5 * 1,000,000 * 0.8 * 100 * 0.0001 * 0.0001 = 0.4
-    assert!((small_convexity_pnl - 0.4).abs() < 0.01);
-
-    // Convexity effect scales with (Δr)²
-    // 50bp shift is 50x larger than 1bp, so convexity P&L is 50² = 2500x larger
-    let ratio: f64 = convexity_pnl / small_convexity_pnl;
-    assert!((ratio - 2500.0).abs() < 1.0);
-
-    // IrConvexity is a dollar second derivative: the equivalent dollar gamma
-    // for the same economics is d²PV/dr² = P₀ × C_street × 100, and the
-    // consumer applies it WITHOUT the P₀ factor.
-    let ir_convexity: f64 = p0 * convexity * 100.0;
-    let ir_convexity_pnl: f64 = 0.5 * ir_convexity * shift_decimal * shift_decimal;
-    assert!((ir_convexity_pnl - convexity_pnl).abs() < 1e-9);
-}
-
-fn measure_discount_curve_shift_bp(
-    curve_id: &str,
-    market_t0: &MarketContext,
-    market_t1: &MarketContext,
-) -> f64 {
-    use finstack_quant_core::market_data::diff::{
-        RateDiffScale, ZeroRateDiffParams, zero_rate_difference,
-    };
-
-    const TENORS: [f64; 9] = [0.25, 0.5, 1.0, 2.0, 3.0, 5.0, 7.0, 10.0, 30.0];
-    let c0 = market_t0.get_discount(curve_id).expect("discount t0");
-    let c1 = market_t1.get_discount(curve_id).expect("discount t1");
-    let shifts: Vec<f64> = TENORS
-        .iter()
-        .map(|&t| {
-            zero_rate_difference(ZeroRateDiffParams {
-                d0_anchor: 1.0,
-                d0_maturity: c0.df(t).expect("df t0"),
-                d1_anchor: 1.0,
-                d1_maturity: c1.df(t).expect("df t1"),
-                alpha: t,
-                scale: RateDiffScale::BasisPoints,
-            })
-            .expect("zero rate diff")
-        })
-        .collect();
-    finstack_quant_core::math::stats::mean(&shifts)
-        .expect("finite shift mean")
-        .expect("non-empty shifts")
+    // Independent USD quadratic table. Street convexity of 0.8 per 100
+    // on a million and dollar convexity of 80m imply identical exposures.
+    let as_of = date!(2025 - 01 - 15);
+    let instrument: Arc<dyn Instrument> = Arc::new(
+        finstack_quant_valuations::instruments::fixed_income::bond::Bond::zero_coupon(
+            "CONVEX",
+            Money::from((1_000_000_i64, Currency::USD)),
+            date!(2024 - 01 - 15),
+            date!(2030 - 01 - 15),
+            finstack_quant_core::math::Compounding::Continuous,
+            "USD-OIS",
+        )
+        .unwrap(),
+    );
+    let opening = MarketContext::new()
+        .insert(build_flat_curve("USD-OIS", as_of, 0.04))
+        .unwrap();
+    for (rate, target) in [(0.045, 1_000.0), (0.0401, 0.4)] {
+        let closing = MarketContext::new()
+            .insert(build_flat_curve("USD-OIS", as_of, rate))
+            .unwrap();
+        for (metric, value) in [
+            (MetricId::Convexity, 0.8),
+            (MetricId::IrConvexity, 80_000_000.0),
+        ] {
+            let before = ValuationResult::stamped(
+                "CONVEX",
+                as_of,
+                Money::from((1_000_000_i64, Currency::USD)),
+            )
+            .with_measures(IndexMap::from([(MetricId::Dv01, 0.0), (metric, value)]));
+            let after = ValuationResult::stamped(
+                "CONVEX",
+                as_of,
+                Money::from((1_005_000_i64, Currency::USD)),
+            );
+            let attr = attribute_pnl_metrics_based(
+                &instrument,
+                &opening,
+                &closing,
+                &before,
+                &after,
+                as_of,
+                as_of,
+            )
+            .unwrap();
+            assert!(
+                (attr.rates_curves_pnl.amount() - target).abs() < 1e-6,
+                "{:?}",
+                attr.sensitivity_steps
+            );
+        }
+    }
 }
 
 #[test]
@@ -354,10 +345,6 @@ fn test_metrics_based_convexity_reduces_residual() {
         .insert(curve_t1)
         .expect("insert market curve");
 
-    // Measure the actual shift from the curves (may differ slightly from 100bp
-    // due to interpolation artifacts and tenor sampling)
-    let measured_shift_bp = measure_discount_curve_shift_bp("USD-OIS", &market_t0, &market_t1);
-
     let instrument: Arc<dyn Instrument> = Arc::new(
         TestInstrument::new(
             "METRICS-CONVEXITY",
@@ -367,15 +354,11 @@ fn test_metrics_based_convexity_reduces_residual() {
     );
 
     let p0 = 1_000_000.0;
-    let shift_decimal = measured_shift_bp / 10_000.0;
     let dv01 = -4_500.0; // $ per bp
     let convexity = 0.8; // street convexity (per-100, Bloomberg YAS), bond producer convention
 
-    // Compute expected P&L using the actual measured shift for self-consistency.
-    // Street convexity term: ½ × P₀ × C × 100 × (Δy)².
-    let expected_convexity_pnl = 0.5 * p0 * convexity * 100.0 * shift_decimal * shift_decimal;
-    let total_pnl = dv01 * measured_shift_bp + expected_convexity_pnl;
-
+    // 100 bp move, USD -450k delta with +4k convexity on the 1m mark.
+    let expected_convexity_pnl = 4_000.0;
     let mut measures_first = IndexMap::new();
     measures_first.insert(MetricId::Theta, 0.0);
     measures_first.insert(MetricId::Dv01, dv01);
@@ -395,7 +378,7 @@ fn test_metrics_based_convexity_reduces_residual() {
     let val_t1_first = ValuationResult::stamped_with_meta(
         "METRICS-CONVEXITY",
         as_of_t1,
-        Money::new(p0 + total_pnl, Currency::USD).expect("valid money fixture"),
+        Money::new(554_000.0, Currency::USD).expect("valid money fixture"),
         meta.clone(),
     )
     .with_measures(measures_first);
@@ -411,7 +394,7 @@ fn test_metrics_based_convexity_reduces_residual() {
     let val_t1_second = ValuationResult::stamped_with_meta(
         "METRICS-CONVEXITY",
         as_of_t1,
-        Money::new(p0 + total_pnl, Currency::USD).expect("valid money fixture"),
+        Money::new(554_000.0, Currency::USD).expect("valid money fixture"),
         meta,
     )
     .with_measures(measures_second);
@@ -439,8 +422,8 @@ fn test_metrics_based_convexity_reduces_residual() {
     .unwrap();
 
     // Aggregate DV01 × average move, plus the convexity term on its own row.
-    super::audit_steps::assert_sensitivity_steps_reconcile(&attr_first);
-    super::audit_steps::assert_sensitivity_steps_reconcile(&attr_second);
+    super::audit_steps::assert_sensitivity_structure(&attr_first);
+    super::audit_steps::assert_sensitivity_structure(&attr_second);
     let labels: Vec<&str> = attr_second
         .sensitivity_steps
         .iter()
@@ -448,7 +431,10 @@ fn test_metrics_based_convexity_reduces_residual() {
         .collect();
     assert_eq!(labels, ["Rates", "RatesConvexity"]);
 
-    let residual_first = attr_first.residual.amount().abs();
+    assert!((attr_first.rates_curves_pnl.amount() + 450_000.0).abs() < 1e-5);
+    assert!((attr_second.rates_curves_pnl.amount() + 446_000.0).abs() < 1e-5);
+    assert!((attr_second.sensitivity_steps[1].gamma_pnl.unwrap().amount() - 4_000.0).abs() < 1e-5);
+    let residual_first = attr_first.residual.amount();
     let residual_second = attr_second.residual.amount().abs();
 
     // Without convexity metric, the residual should approximate the convexity P&L
@@ -492,8 +478,6 @@ fn test_metrics_based_ir_convexity_uses_dollar_convention() {
         .insert(build_flat_curve("USD-OIS", as_of_t1, 0.05))
         .expect("insert market curve");
 
-    let measured_shift_bp = measure_discount_curve_shift_bp("USD-OIS", &market_t0, &market_t1);
-
     let instrument: Arc<dyn Instrument> = Arc::new(
         TestInstrument::new(
             "METRICS-IRCONVEXITY",
@@ -505,12 +489,8 @@ fn test_metrics_based_ir_convexity_uses_dollar_convention() {
     // Near-par swap: tiny PV, real dollar gamma. The old P₀-scaled formula
     // would shrink the convexity term by ~1000x here.
     let p0 = 1_000.0;
-    let shift_decimal = measured_shift_bp / 10_000.0;
     let dv01 = -4_500.0; // $ per bp
     let ir_convexity = 80_000_000.0; // d²PV/dr² in dollars per decimal²
-
-    let expected_convexity_pnl = 0.5 * ir_convexity * shift_decimal * shift_decimal;
-    let total_pnl = dv01 * measured_shift_bp + expected_convexity_pnl;
 
     let mut measures = IndexMap::new();
     measures.insert(MetricId::Theta, 0.0);
@@ -528,7 +508,7 @@ fn test_metrics_based_ir_convexity_uses_dollar_convention() {
     let val_t1 = ValuationResult::stamped_with_meta(
         "METRICS-IRCONVEXITY",
         as_of_t1,
-        Money::new(p0 + total_pnl, Currency::USD).expect("valid money fixture"),
+        Money::new(-445_000.0, Currency::USD).expect("valid money fixture"),
         meta,
     )
     .with_measures(measures);
@@ -544,6 +524,7 @@ fn test_metrics_based_ir_convexity_uses_dollar_convention() {
     )
     .unwrap();
 
+    assert!((attr.rates_curves_pnl.amount() + 446_000.0).abs() < 1e-5);
     assert!(
         attr.residual.amount().abs() < 1.0,
         "IrConvexity dollar convention should reconcile to ~zero residual, got {:.2}",

@@ -21,9 +21,7 @@ fn build(v: Value) -> CashFlowSchedule {
         .expect("valid economics")
 }
 fn date(s: &str) -> finstack_quant_core::dates::Date {
-    serde_json::from_value::<cf::CashflowScheduleBuildSpec>(spec(s, "2030-01-01"))
-        .expect("date")
-        .issue_date
+    finstack_quant_core::dates::parse_iso_date(s).expect("date")
 }
 fn accrued_json(raw: &str, as_of: &str, config: Option<&str>) -> finstack_quant_core::Result<f64> {
     let schedule: CashFlowSchedule = serde_json::from_str(raw).expect("schedule JSON");
@@ -33,6 +31,8 @@ fn accrued_json(raw: &str, as_of: &str, config: Option<&str>) -> finstack_quant_
     cf::accrual::accrued_interest_amount(&schedule, date(as_of), &config)
         .map(|money| money.amount())
 }
+// Offline date counts and Decimal coupon ledgers are stated in raw
+// units. The 1e-8 USD budget allows f64 conversion at million-dollar scale.
 fn close(actual: f64, expected: f64) {
     assert!(
         (actual - expected).abs() < 1e-8,
@@ -44,22 +44,28 @@ fn close(actual: f64, expected: f64) {
 fn act365l_balance_segments_preserve_the_full_coupon_denominator() {
     use finstack_quant_core::dates::DayCount;
     use finstack_quant_core::market_data::{context::MarketContext, term_structures::ForwardCurve};
-    for (issue, maturity, balance_change, frequency, first_days, last_days) in [
+    for (issue, maturity, balance_change, frequency, mat_factor, ledger) in [
         (
             "2023-03-01",
             "2024-03-01",
             "2023-06-01",
             json!({"count":1,"unit":"years"}),
-            92.0,
-            274.0,
+            0.9090909090909091,
+            [
+                (0.25136612021857924, 25136.612021857924),
+                (0.7486338797814208, 37431.69398907104),
+            ],
         ),
         (
             "2023-12-01",
             "2024-03-01",
             "2023-12-15",
             json!({"count":3,"unit":"months"}),
-            14.0,
-            77.0,
+            0.9757398027192749,
+            [
+                (0.03825136612021858, 3825.136612021858),
+                (0.2103825136612022, 10519.125683060109),
+            ],
         ),
     ] {
         for floating in [false, true] {
@@ -70,10 +76,8 @@ fn act365l_balance_segments_preserve_the_full_coupon_denominator() {
                 "date":balance_change, "payment_date":balance_change, "kind":"amortization",
                 "delta":{"amount":"-500000","currency":"USD"}
             }]);
-            // Both contractual coupons use ACT/365L's 366-day denominator, so a factor curve
-            // targeting P(maturity) = 1 / (1 + 0.1 * total_days / 366) projects 10% exactly.
-            let total_days = first_days + last_days;
-            let mat_factor = 1.0 / (1.0 + 0.1 * total_days / 366.0);
+            // The independent deposit factors are quoted at 10% on
+            // ACT/365L. Both coupons use a 366-day denominator.
             let curve = ForwardCurve::from_dates(
                 "TERM",
                 date(issue),
@@ -103,13 +107,12 @@ fn act365l_balance_segments_preserve_the_full_coupon_denominator() {
                 .build(Some(&market), None)
                 .expect("coupon schedule");
             let coupons: Vec<_> = schedule.coupons().collect();
-            assert_eq!(coupons.len(), 2);
-            close(coupons[0].get_accrual_factor(), first_days / 366.0);
-            close(coupons[1].get_accrual_factor(), last_days / 366.0);
-            close(
-                coupons.iter().map(|flow| flow.get_amount().amount()).sum(),
-                1_000_000.0 * 0.1 * first_days / 366.0 + 500_000.0 * 0.1 * last_days / 366.0,
-            );
+            assert_eq!(coupons.len(), ledger.len());
+            for (coupon, (fraction, amount)) in coupons.iter().zip(ledger) {
+                assert_eq!(coupon.get_date(), date(maturity));
+                assert!((coupon.get_accrual_factor() - fraction).abs() < 1e-12);
+                close(coupon.get_amount().amount(), amount);
+            }
         }
     }
 }
@@ -117,7 +120,7 @@ fn act365l_balance_segments_preserve_the_full_coupon_denominator() {
 #[test]
 fn act365l_periodic_fees_use_actual_stub_boundaries_for_every_balance_segment() {
     use finstack_quant_core::dates::{DayCount, DayCountContext, Tenor};
-    for (issue, maturity, change, stub, frequency, denominator) in [
+    for (issue, maturity, change, stub, frequency, point, weighted) in [
         // The ICMA reference includes Feb 29, but this short coupon does not.
         (
             "2024-03-01",
@@ -125,7 +128,13 @@ fn act365l_periodic_fees_use_actual_stub_boundaries_for_every_balance_segment() 
             "2024-06-01",
             "short_front",
             Tenor::annual(),
-            365.0,
+            // 92 + 214 actual days, 365-day basis. The fee is 100 bp
+            // on USD 1m at opening and USD 500k after the repayment.
+            [(0.8383561643835616, 8383.561643835616)],
+            [
+                (0.25205479452054796, 2520.5479452054797),
+                (0.5863013698630137, 2931.5068493150684),
+            ],
         ),
         // A long first coupon begins before its adjacent ICMA reference.
         (
@@ -134,7 +143,13 @@ fn act365l_periodic_fees_use_actual_stub_boundaries_for_every_balance_segment() 
             "2024-01-15",
             "long_front",
             Tenor::annual(),
-            365.0,
+            // 45 + 352 actual days, 365-day basis. The fee is 100 bp
+            // on USD 1m at opening and USD 500k after the repayment.
+            [(1.0876712328767124, 10876.712328767124)],
+            [
+                (0.1232876712328767, 1232.876712328767),
+                (0.9643835616438357, 4821.917808219178),
+            ],
         ),
         // The first balance segment ends before the full coupon's leap day.
         (
@@ -143,7 +158,13 @@ fn act365l_periodic_fees_use_actual_stub_boundaries_for_every_balance_segment() 
             "2023-06-01",
             "short_front",
             Tenor::annual(),
-            366.0,
+            // 92 + 274 actual days, 366-day basis. The fee is 100 bp
+            // on USD 1m at opening and USD 500k after the repayment.
+            [(1.0, 10000.0)],
+            [
+                (0.25136612021857924, 2513.6612021857923),
+                (0.7486338797814208, 3743.1693989071036),
+            ],
         ),
         // A non-annual coupon crosses into a leap year after the first segment.
         (
@@ -152,10 +173,19 @@ fn act365l_periodic_fees_use_actual_stub_boundaries_for_every_balance_segment() 
             "2023-12-15",
             "short_front",
             Tenor::quarterly(),
-            366.0,
+            // 14 + 77 actual days, 366-day basis. The fee is 100 bp
+            // on USD 1m at opening and USD 500k after the repayment.
+            [(0.24863387978142076, 2486.3387978142077)],
+            [
+                (0.03825136612021858, 382.5136612021858),
+                (0.2103825136612022, 1051.9125683060108),
+            ],
         ),
     ] {
-        for basis in ["point_in_time", "time_weighted_average"] {
+        for (basis, expected) in [
+            ("point_in_time", point.as_slice()),
+            ("time_weighted_average", weighted.as_slice()),
+        ] {
             let mut value = spec(issue, maturity);
             value["coupon_program"] = json!([]);
             value["fees"] = json!([{"periodic_bp":{
@@ -173,24 +203,11 @@ fn act365l_periodic_fees_use_actual_stub_boundaries_for_every_balance_segment() 
                 .iter()
                 .filter(|flow| flow.get_kind() == CFKind::Fee)
                 .collect();
-            assert_eq!(fees.len(), if basis == "point_in_time" { 1 } else { 2 });
-            let full_days = (date(maturity) - date(issue)).whole_days() as f64;
-            let first_days = (date(change) - date(issue)).whole_days() as f64;
-            let expected_amount = if basis == "point_in_time" {
-                10_000.0 * full_days / denominator
-            } else {
-                10_000.0 * first_days / denominator
-                    + 5_000.0 * (full_days - first_days) / denominator
-            };
-            close(
-                fees.iter().map(|flow| flow.get_amount().amount()).sum(),
-                expected_amount,
-            );
-            close(
-                fees.iter().map(|flow| flow.get_accrual_factor()).sum(),
-                full_days / denominator,
-            );
-            for flow in fees {
+            assert_eq!(fees.len(), expected.len());
+            for (flow, (fraction, cash)) in fees.iter().zip(expected) {
+                assert_eq!(flow.get_date(), date(maturity));
+                assert!((flow.get_accrual_factor() - fraction).abs() < 1e-12);
+                close(flow.get_amount().amount(), *cash);
                 let accrual = flow.get_accrual().as_ref().expect("fee accrual metadata");
                 assert_eq!(
                     accrual.get_context().get_coupon_period(),
@@ -222,10 +239,7 @@ fn b13_adjusted_payment_does_not_delay_amortization_interest_base() {
     v["coupon_program"][0]["spec"]["business_day_convention"] = json!("following");
     let schedule = build(v);
     let last_coupon = schedule.coupons().last().expect("last quarterly coupon");
-    close(
-        last_coupon.get_amount().amount(),
-        250_000.0 * 0.05 * 92.0 / 365.0,
-    );
+    close(last_coupon.get_amount().amount(), 3150.6849315068494);
     let replay: CashFlowSchedule =
         serde_json::from_str(&serde_json::to_string(&schedule).expect("serialize schedule"))
             .expect("restore schedule");
@@ -258,11 +272,11 @@ fn b14_midperiod_draw_accrues_from_its_event_date() {
         "settlement_cash":{"amount":"-1000000","currency":"USD"}, "kind":"notional"
     }]);
     let schedule = build(v);
-    let interest: f64 = schedule
-        .coupons()
-        .map(|flow| flow.get_amount().amount())
-        .sum();
-    close(interest, 1_000_000.0 * 0.1 * 59.0 / 360.0);
+    // No interest before the draw and 59 ACT/360 days from the event date.
+    let coupons: Vec<_> = schedule.coupons().collect();
+    assert_eq!(coupons.len(), 2);
+    close(coupons[0].get_amount().amount(), 0.0);
+    close(coupons[1].get_amount().amount(), 16388.88888888889);
     let draw = schedule
         .get_flows()
         .iter()
@@ -287,10 +301,7 @@ fn b13_preceding_final_payment_includes_contractual_pik() {
         .find(|flow| flow.get_kind() == CFKind::Notional && flow.get_amount().amount() > 0.0)
         .expect("final redemption");
     assert!(redemption.get_date() < date("2024-03-31"));
-    close(
-        redemption.get_amount().amount(),
-        1_000_000.0 * (1.0 + 0.1 * 90.0 / 360.0),
-    );
+    close(redemption.get_amount().amount(), 1_025_000.0);
 }
 
 #[test]
@@ -310,7 +321,7 @@ fn b14_overnight_principal_events_preserve_cumulative_rate_clock() {
         "date":"2025-01-07", "payment_date":"2025-01-07", "kind":"amortization",
         "delta":{"amount":"-500000","currency":"USD"}
     }]);
-    let cont_rate = 360.0 * (0.1_f64 / 360.0).ln_1p();
+    let cont_rate = 0.09998611368259186;
     let curve = ForwardCurve::flat(
         "RFR",
         date("2025-01-06"),
@@ -331,14 +342,12 @@ fn b14_overnight_principal_events_preserve_cumulative_rate_clock() {
         .expect("coupon");
     // Sterling RFR working-group NCCR convention: weight each increment of
     // the original period's cumulative compounded rate by that day's balance.
-    let first = 0.1 / 360.0;
-    let second = first * (1.0 + first);
-    let expected = 1_000_000.0 * first + 500_000.0 * second;
-    let amount: f64 = schedule
-        .coupons()
-        .map(|flow| flow.get_amount().amount())
-        .sum();
-    close(amount, expected);
+    // At 10% per ACT/360 day the second segment earns on USD 500k
+    // with one day's prior growth. Smaller same-date cash sorts first.
+    let coupons: Vec<_> = schedule.coupons().collect();
+    assert_eq!(coupons.len(), 2);
+    close(coupons[0].get_amount().amount(), 138.92746913580248);
+    close(coupons[1].get_amount().amount(), 277.77777777777777);
 }
 
 #[test]
@@ -400,8 +409,8 @@ fn short_back_icma_uses_forward_quasi_coupon() {
     v["coupon_program"][0]["spec"]["day_count"] = json!("act_act_isma");
     let s = build(v);
     let coupon = s.coupons().next().expect("stub");
-    close(coupon.get_accrual_factor(), 74.0 / 89.0 / 4.0);
-    close(coupon.get_amount().amount(), 100000.0 * 74.0 / 89.0 / 4.0);
+    close(coupon.get_accrual_factor(), 0.20786516853932585);
+    close(coupon.get_amount().amount(), 20786.516853932586);
 }
 #[test]
 fn accrued_and_ex_coupon_follow_payment_date() {
@@ -411,16 +420,59 @@ fn accrued_and_ex_coupon_follow_payment_date() {
     let raw = serde_json::to_string(&build(v)).expect("serialize");
     close(
         accrued_json(&raw, "2025-07-02", None).expect("AI"),
-        100000.0 * 181.0 / 360.0,
+        50277.77777777778,
     );
     close(accrued_json(&raw, "2025-07-03", None).expect("AI"), 0.0);
     let ex = json!({"ex_coupon":{"days_before_coupon":7,"calendar_id":null}}).to_string();
     close(
         accrued_json(&raw, "2025-06-25", Some(&ex)).expect("cum"),
-        100000.0 * 175.0 / 360.0,
+        48611.11111111111,
     );
     assert!(accrued_json(&raw, "2025-06-26", Some(&ex)).expect("ex-date") < 0.0);
     assert!(accrued_json(&raw, "2025-06-27", Some(&ex)).expect("ex") < 0.0);
+}
+#[test]
+fn accrued_after_payments_drops_the_coupon_booked_ahead_of_its_payment_date() {
+    // 1,000 at 5% semiannual ACT/365F from Thursday 2027-07-01 to 2028-07-01.
+    // The first period ends on Saturday 2028-01-01 and its coupon is paid on
+    // Monday 2028-01-03 (Following, weekends only).
+    let mut v = spec("2027-07-01", "2028-07-01");
+    v["notional"]["initial"]["amount"] = json!("1000");
+    let coupon = &mut v["coupon_program"][0]["spec"];
+    coupon["rate"] = json!("0.05");
+    coupon["frequency"]["count"] = json!(6);
+    coupon["day_count"] = json!("act_365f");
+    coupon["business_day_convention"] = json!("following");
+    let schedule = build(v);
+    let first = schedule.coupons().next().expect("first coupon");
+    let accrual = first.get_accrual().as_ref().expect("accrual metadata");
+    assert_eq!(accrual.get_start(), date("2027-07-01"));
+    assert_eq!(accrual.get_end(), date("2028-01-01"));
+    assert_eq!(first.get_date(), date("2028-01-03"));
+
+    let index = cf::accrual::AccrualIndex::build(&schedule, &cf::accrual::AccrualConfig::default())
+        .expect("accrual index");
+    let as_of = date("2028-01-02");
+    // Hand arithmetic, 1e-12 USD for f64 roundoff on a 25 USD amount.
+    // Unpaid first coupon: 2027-07-01 to 2028-01-01 is 184 days.
+    // Second period: 2028-01-01 to 2028-01-02 is 1 day.
+    // 1000 x 0.05 x (184 + 1) / 365 = 25.34246575342466.
+    let unpaid = index.accrued_at(as_of).expect("accrued").amount();
+    assert!(
+        (unpaid - 25.342_465_753_424_66).abs() < 1e-12,
+        "unpaid={unpaid}"
+    );
+    // The first coupon is booked through its 2028-01-03 payment date, which
+    // leaves the one day of the second period:
+    // 1000 x 0.05 x 1 / 365 = 0.136986301369863.
+    let booked = index
+        .accrued_after_payments(as_of, date("2028-01-03"))
+        .expect("accrued after booked coupon")
+        .amount();
+    assert!(
+        (booked - 0.136_986_301_369_863).abs() < 1e-12,
+        "booked={booked}"
+    );
 }
 #[test]
 fn bus252_accrual_retains_calendar() {
@@ -430,7 +482,7 @@ fn bus252_accrual_retains_calendar() {
     // January 2025 has 23 weekdays under the explicitly weekends-only calendar.
     close(
         accrued_json(&raw, "2025-02-01", None).expect("calendar retained"),
-        100000.0 * 23.0 / 252.0,
+        9126.984126984127,
     );
 }
 #[test]
@@ -494,6 +546,8 @@ fn overnight_replay_is_independent_of_weekend_checkpoints() {
     let replay = on
         .advance(&mut a, date("2025-01-07"), |_| Ok(0.05))
         .expect("final");
+    // A Friday three-day deposit followed by Monday at 5% ACT/360.
+    assert!((direct.projected_rate - 0.050005208333333336).abs() < 1e-13);
     assert!((direct.projected_rate - replay.projected_rate).abs() < 1e-13);
 }
 
@@ -586,10 +640,7 @@ fn terminal_window_payment_lag_redeems_final_pik() {
             .find(|f| f.get_kind() == CFKind::Notional && f.get_amount().amount() > 0.0)
             .expect("redemption");
         assert_eq!(redemption.get_date(), date("2025-07-03"));
-        close(
-            redemption.get_amount().amount(),
-            1_000_000.0 * (1.0 + 0.1 * 91.0 / 360.0),
-        );
+        close(redemption.get_amount().amount(), 1025277.7777777778);
         close(
             s.outstanding_by_date()
                 .expect("balances")
@@ -604,7 +655,10 @@ fn terminal_window_payment_lag_redeems_final_pik() {
 
 #[test]
 fn february_rate_and_payment_boundaries_are_not_termination() {
-    for payment_window in [false, true] {
+    for (payment_window, kind, cash, delta) in [
+        (false, CFKind::Fixed, 50_000.0, None),
+        (true, CFKind::Pik, 0.0, Some(50_000.0)),
+    ] {
         let mut v = spec("2024-08-31", "2025-08-31");
         v["coupon_program"][0]["spec"]["frequency"]["count"] = json!(6);
         v["coupon_program"][0]["spec"]["day_count"] = json!("30e_360_isda");
@@ -627,13 +681,12 @@ fn february_rate_and_payment_boundaries_are_not_termination() {
             .iter()
             .find(|f| f.get_date() == date("2025-02-28"))
             .expect("February coupon");
-        // A PIK coupon's value is its explicit capitalization, not cash.
-        let value = if coupon.get_kind() == finstack_quant_core::cashflow::CFKind::Pik {
-            coupon.get_principal_delta().expect("PIK delta").amount()
-        } else {
-            coupon.get_amount().amount()
-        };
-        close(value, 50_000.0);
+        assert_eq!(coupon.get_kind(), kind);
+        close(coupon.get_amount().amount(), cash);
+        assert_eq!(
+            coupon.get_principal_delta().map(|amount| amount.amount()),
+            delta
+        );
         assert_eq!(
             coupon
                 .get_accrual()
@@ -698,20 +751,27 @@ fn floating_coupon_and_periodic_fee_emit_their_icma_long_stub_grid() {
 
 #[test]
 fn accrued_interest_preserves_icma_long_stub_reference_on_roundtrip() {
-    for (stub, issue, maturity, as_of) in [
-        ("long_back", "2025-01-15", "2025-10-15", "2025-07-15"),
-        ("long_front", "2025-01-15", "2025-10-15", "2025-04-15"),
+    for (stub, issue, maturity, as_of, expected) in [
+        (
+            "long_back",
+            "2025-01-15",
+            "2025-10-15",
+            "2025-07-15",
+            50_000.0,
+        ),
+        (
+            "long_front",
+            "2025-01-15",
+            "2025-10-15",
+            "2025-04-15",
+            24725.274725274724,
+        ),
     ] {
         let mut v = spec(issue, maturity);
         v["coupon_program"][0]["spec"]["frequency"]["count"] = json!(6);
         v["coupon_program"][0]["spec"]["day_count"] = json!("act_act_isma");
         v["coupon_program"][0]["spec"]["stub"] = json!(stub);
         let raw = serde_json::to_string(&build(v)).expect("serialize");
-        let expected = if stub == "long_back" {
-            50_000.0
-        } else {
-            100_000.0 * 90.0 / 182.0 / 2.0
-        };
         close(accrued_json(&raw, as_of, None).expect("accrued"), expected);
     }
 }
@@ -725,11 +785,11 @@ fn accrued_interest_preserves_february_termination_on_roundtrip() {
     let raw = serde_json::to_string(&build(v)).expect("serialize");
     close(
         accrued_json(&raw, "2025-01-31", None).expect("accrued"),
-        100_000.0 * 150.0 / 360.0,
+        41666.666666666664,
     );
     close(
         accrued_json(&raw, "2025-02-28", None).expect("unpaid coupon"),
-        100_000.0 * 178.0 / 360.0,
+        49444.444444444445,
     );
     close(
         accrued_json(&raw, "2025-03-04", None).expect("paid coupon"),
@@ -742,7 +802,7 @@ fn abs_to_smm_follows_the_absolute_prepayment_ramp() {
     close(cf::builder::abs_to_smm(0.015, 1).expect("month 1"), 0.015);
     close(
         cf::builder::abs_to_smm(0.015, 11).expect("month 11"),
-        0.015 / (1.0 - 0.015 * 10.0),
+        0.01764705882352941,
     );
 }
 
@@ -777,7 +837,9 @@ mod slice1_regressions {
                 Date::from_calendar_date(2025, Month::February, 15).unwrap(),
                 Date::from_calendar_date(2025, Month::July, 1).unwrap(),
                 Tenor::semi_annual(),
-                1.0_f64,
+                StubKind::None,
+                1.0,
+                [0.24861878453038674, 0.7513812154696132],
             ),
             (
                 DayCount::Thirty360,
@@ -785,7 +847,9 @@ mod slice1_regressions {
                 Date::from_calendar_date(2025, Month::February, 15).unwrap(),
                 Date::from_calendar_date(2025, Month::February, 28).unwrap(),
                 Tenor::monthly(),
-                28.0 / 360.0,
+                StubKind::ShortFront,
+                0.07777777777777778,
+                [0.041666666666666664, 0.03611111111111111],
             ),
             (
                 DayCount::ThirtyE360Isda,
@@ -793,7 +857,9 @@ mod slice1_regressions {
                 Date::from_calendar_date(2025, Month::February, 15).unwrap(),
                 Date::from_calendar_date(2025, Month::February, 28).unwrap(),
                 Tenor::monthly(),
-                28.0 / 360.0,
+                StubKind::ShortFront,
+                0.07777777777777778,
+                [0.041666666666666664, 0.03611111111111111],
             ),
             (
                 DayCount::Act365L,
@@ -801,7 +867,9 @@ mod slice1_regressions {
                 Date::from_calendar_date(2024, Month::February, 10).unwrap(),
                 Date::from_calendar_date(2024, Month::April, 15).unwrap(),
                 Tenor::quarterly(),
-                91.0 / 366.0,
+                StubKind::None,
+                0.24863387978142076,
+                [0.07103825136612021, 0.17759562841530055],
             ),
             (
                 DayCount::ActActIsma,
@@ -809,7 +877,9 @@ mod slice1_regressions {
                 Date::from_calendar_date(2025, Month::March, 1).unwrap(),
                 Date::from_calendar_date(2025, Month::July, 15).unwrap(),
                 Tenor::semi_annual(),
-                0.5_f64,
+                StubKind::None,
+                0.5,
+                [0.12430939226519337, 0.3756906077348066],
             ),
             (
                 DayCount::Bus252,
@@ -817,15 +887,25 @@ mod slice1_regressions {
                 Date::from_calendar_date(2025, Month::February, 12).unwrap(),
                 Date::from_calendar_date(2025, Month::April, 2).unwrap(),
                 Tenor::quarterly(),
-                64.0 / 252.0,
+                StubKind::None,
+                0.25396825396825395,
+                [0.11507936507936507, 0.1388888888888889],
             ),
         ];
 
-        for (day_count, issue, mid_draw, maturity, frequency, expected_full_yf) in cases {
+        for (
+            day_count,
+            issue,
+            mid_draw,
+            maturity,
+            frequency,
+            stub,
+            expected_full_yf,
+            expected_segments,
+        ) in cases
+        {
             let mut params = schedule_params(day_count, frequency);
-            if matches!(day_count, DayCount::Thirty360 | DayCount::ThirtyE360Isda) {
-                params.stub = StubKind::ShortFront;
-            }
+            params.stub = stub;
             let bullet = CashFlowSchedule::builder()
                 .principal(Money::from((1_000_000_i64, Currency::USD)), issue, maturity)
                 .fixed_cf(FixedCouponSpec {
@@ -835,12 +915,9 @@ mod slice1_regressions {
                 })
                 .build(None)
                 .unwrap();
-            let full_yf: f64 = bullet
-                .get_flows()
-                .iter()
-                .filter(|f| matches!(f.get_kind(), CFKind::Fixed | CFKind::Stub))
-                .map(|f| f.get_accrual_factor())
-                .sum();
+            let coupons: Vec<_> = bullet.coupons().collect();
+            assert_eq!(coupons.len(), 1);
+            let full_yf = coupons[0].get_accrual_factor();
             assert!(
                 (full_yf - expected_full_yf).abs() < 1e-12,
                 "{day_count:?} bullet yf {full_yf} vs {expected_full_yf}"
@@ -862,16 +939,14 @@ mod slice1_regressions {
                 .build(None)
                 .unwrap();
 
-            let split_yf: f64 = split
-                .get_flows()
-                .iter()
-                .filter(|f| matches!(f.get_kind(), CFKind::Fixed | CFKind::Stub))
-                .map(|f| f.get_accrual_factor())
-                .sum();
-            assert!(
-                (split_yf - full_yf).abs() < 1e-12,
-                "{day_count:?} subinterval sum {split_yf} != full {full_yf}"
-            );
+            let segments: Vec<_> = split.coupons().collect();
+            assert_eq!(segments.len(), expected_segments.len());
+            for (row, expected) in segments.iter().zip(expected_segments) {
+                assert!(
+                    (row.get_accrual_factor() - expected).abs() < 1e-12,
+                    "{day_count:?} {row:?}"
+                );
+            }
         }
     }
 
@@ -944,7 +1019,12 @@ mod slice1_regressions {
             .get_principal_delta()
             .unwrap()
             .amount_decimal();
-        assert_eq!(cash_part + pik_part, total_cash_only);
+        // The 181-day ACT/360 fraction has shortest decimal spelling
+        // 0.5027777777777778. Offline Decimal allocation at 33.3% cash,
+        // with the principal stock posted to its 23 fractional digits.
+        assert_eq!(total_cash_only, dec!(4577.76058934375020233195975));
+        assert_eq!(cash_part, dec!(1524.3942762514688173765426));
+        assert_eq!(pik_part, dec!(3053.36631309228138495541715));
         assert_ne!(cash_part, Decimal::ZERO);
         assert_ne!(pik_part, Decimal::ZERO);
     }
@@ -1110,13 +1190,19 @@ mod slice2_regressions {
             .build(None)
             .unwrap();
 
-        let q2_amort: f64 = floored
+        let mut repayments = floored
             .get_flows()
             .iter()
-            .filter(|f| f.get_date() == q2 && f.get_kind() == CFKind::Amortization)
-            .map(|f| f.get_amount().amount())
-            .sum();
-        assert!((q2_amort - 50_000.0).abs() < 1e-9);
+            .filter(|f| f.get_date() == q2 && f.get_kind() == CFKind::Amortization);
+        assert_eq!(
+            repayments
+                .next()
+                .expect("trimmed payment")
+                .get_amount()
+                .amount(),
+            50_000.0
+        );
+        assert!(repayments.next().is_none());
         assert!(floored.get_flows().iter().any(|f| f.get_date() == maturity
             && f.get_kind() == CFKind::Notional
             && (f.get_amount().amount() - 400_000.0).abs() < 1e-9));
@@ -1173,19 +1259,22 @@ mod slice2_regressions {
             .build(None)
             .unwrap();
 
-        let amort_on = |date: Date| -> f64 {
-            sched
-                .get_flows()
-                .iter()
-                .filter(|f| f.get_date() == date && f.get_kind() == CFKind::Amortization)
-                .map(|f| f.get_amount().amount())
-                .sum()
-        };
-        assert!((amort_on(q1) - 250_000.0).abs() < 1e-6);
-        // After Q1 (250k) and mid_prepay (300k), 450k remains over 3 boundaries [q2, q3, maturity].
-        assert!((amort_on(q2) - 150_000.0).abs() < 1e-6);
-        assert!((amort_on(q3) - 150_000.0).abs() < 1e-6);
-        assert!((amort_on(maturity) - 150_000.0).abs() < 1e-6);
+        let rows: Vec<_> = sched
+            .get_flows()
+            .iter()
+            .filter(|row| row.get_kind() == CFKind::Amortization)
+            .map(|row| (row.get_date(), row.get_amount().amount()))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                (q1, 250_000.0),
+                (mid_prepay, 300_000.0),
+                (q2, 150_000.0),
+                (q3, 150_000.0),
+                (maturity, 150_000.0)
+            ]
+        );
     }
 
     #[test]
@@ -1314,7 +1403,7 @@ mod slice3_regressions {
             .base_date(d(2025, Month::January, 10))
             .day_count(DayCount::Act360)
             .index_tenor(Tenor::quarterly())
-            .knots([(0.0, 1.0), (2.0, (-0.08_f64).exp())])
+            .knots([(0.0, 1.0), (2.0, 0.9231163463866358)])
             .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
             .build()
@@ -1363,7 +1452,7 @@ mod slice3_regressions {
         let fwd_err = ForwardCurve::builder("USD-SOFR-3M")
             .base_date(base)
             .day_count(DayCount::Act360)
-            .knots([(0.0, 1.0), (1.0 / 360.0, (-0.04_f64 / 360.0).exp())])
+            .knots([(0.0, 1.0), (0.002777777777777778, 0.9998888950614998)])
             .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Error)
             .build()
@@ -1435,7 +1524,7 @@ mod slice3_regressions {
             .base_date(base)
             .day_count(DayCount::Act360)
             .index_tenor(Tenor::quarterly())
-            .knots([(0.0, 1.0), (1.0, (-0.05_f64).exp())])
+            .knots([(0.0, 1.0), (1.0, 0.951229424500714)])
             .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
             .build()
@@ -1446,14 +1535,17 @@ mod slice3_regressions {
 
         // `Simple` compounding matches `None`.
         let r_none = RateSpec::Floating(base_term_spec(Some(Tenor::quarterly()), None))
-            .rate_for_period(start, end, 91.0 / 360.0, base, &market)
+            .rate_for_period(start, end, 0.25277777777777777, base, &market)
             .unwrap();
         let r_simple = RateSpec::Floating(base_term_spec(
             Some(Tenor::quarterly()),
             Some(FloatingLegCompounding::Simple),
         ))
-        .rate_for_period(start, end, 91.0 / 360.0, base, &market)
+        .rate_for_period(start, end, 0.25277777777777777, base, &market)
         .unwrap();
+        // Apr 4 to Jul 7 (Jul 4 holiday) is 94 ACT/360 days on a
+        // 5% continuous deposit plus the contractual 100 bp.
+        assert!((r_none - 0.06032781393312599).abs() < 1e-12);
         assert!((r_none - r_simple).abs() < 1e-12);
 
         // Mismatched `index_tenor` fails.
@@ -1462,19 +1554,19 @@ mod slice3_regressions {
                 Some(Tenor::semi_annual()),
                 Some(FloatingLegCompounding::Simple),
             ))
-            .rate_for_period(start, end, 91.0 / 360.0, base, &market)
+            .rate_for_period(start, end, 0.25277777777777777, base, &market)
             .is_err()
         );
 
         let empty = MarketContext::new();
         assert!(
             RateSpec::Floating(base_term_spec(None, Some(FloatingLegCompounding::Simple)))
-                .rate_for_period(start, end, 91.0 / 360.0, base, &empty)
+                .rate_for_period(start, end, 0.25277777777777777, base, &empty)
                 .is_err()
         );
         assert!(
             RateSpec::Floating(base_term_spec(None, None))
-                .rate_for_period(start, end, 91.0 / 360.0, end, &market)
+                .rate_for_period(start, end, 0.25277777777777777, end, &market)
                 .is_err()
         );
     }
@@ -1498,7 +1590,7 @@ mod slice3_regressions {
             .expect("valid schedule fixture")
         };
         let s1 = s(0.03);
-        let s2 = s(0.03 + 1e-13);
+        let s2 = s(0.0300000000001);
         let err = materialize_fixings(
             &MarketContext::new(),
             [&s1, &s2],
@@ -1769,7 +1861,7 @@ mod slice4_regressions {
         // Beyond the curve plateau (month 3), incremental default is 0.0 -> Ok(0.0) even at zero survival.
         assert_eq!(spec.mdr_with_survival(3, 0.0).unwrap(), 0.0);
         // Intrinsic survival at month 2: cum_def(1) = 0.02, cum_def(2) = 0.04 => 0.02 / (1.0 - 0.02).
-        close(spec.mdr(2).unwrap(), 0.02 / 0.98);
+        close(spec.mdr(2).unwrap(), 0.02040816326530612);
     }
 
     #[test]
@@ -2023,7 +2115,11 @@ mod slice6_regressions {
 
 #[test]
 fn annual_icma_coupon_retains_contractual_february_roll() {
-    for (end_of_month, nominal_days) in [(false, 366.0), (true, 365.0)] {
+    // 243 days of USD 5m annual coupon in nominal years of 366 and 365 days.
+    for (end_of_month, accrued, coupon_cash) in [
+        (false, 3319672.131147541, 8319672.131147541),
+        (true, 3328767.1232876712, 8328767.123287671),
+    ] {
         let mut value = spec("2024-06-30", "2027-02-28");
         value["notional"]["initial"]["amount"] = json!("100000000");
         let coupon = &mut value["coupon_program"][0]["spec"];
@@ -2044,11 +2140,8 @@ fn annual_icma_coupon_retains_contractual_february_roll() {
         let wire = serde_json::to_string(&schedule).expect("serialize schedule");
         close(
             accrued_json(&wire, "2025-02-28", None).expect("accrued after partial nominal year"),
-            5_000_000.0 * 243.0 / nominal_days,
+            accrued,
         );
-        close(
-            first.get_amount().amount(),
-            5_000_000.0 * (1.0 + 243.0 / nominal_days),
-        );
+        close(first.get_amount().amount(), coupon_cash);
     }
 }

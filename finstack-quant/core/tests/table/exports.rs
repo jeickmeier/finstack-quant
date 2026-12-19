@@ -328,9 +328,9 @@ fn fx_matrix_quote_tables_export_each_quote_store() {
 
 #[test]
 fn fx_matrix_quote_tables_propagate_state_capture_errors() {
-    struct ComputedFx;
+    struct UnrevisionedProvider;
 
-    impl FxProvider for ComputedFx {
+    impl FxProvider for UnrevisionedProvider {
         fn rate(
             &self,
             _from: Currency,
@@ -338,15 +338,24 @@ fn fx_matrix_quote_tables_propagate_state_capture_errors() {
             _on: Date,
             _policy: FxConversionPolicy,
         ) -> finstack_quant_core::Result<f64> {
-            Ok(1.0)
+            Err(finstack_quant_core::Error::Internal(
+                "unexpected quote lookup during state capture".into(),
+            ))
         }
     }
 
-    let matrix = FxMatrix::new(Arc::new(ComputedFx), None);
-    assert!(matrix.quotes_table().is_err());
-    assert!(matrix.provider_quotes_table().is_err());
-    assert!(matrix.pinned_quotes_table().is_err());
-    assert!(matrix.provider_pinned_quotes_table().is_err());
+    let matrix = FxMatrix::new(Arc::new(UnrevisionedProvider), None);
+    for result in [
+        matrix.quotes_table(),
+        matrix.provider_quotes_table(),
+        matrix.pinned_quotes_table(),
+        matrix.provider_pinned_quotes_table(),
+    ] {
+        assert!(
+            matches!(result, Err(finstack_quant_core::Error::Validation(message))
+            if message.contains("provider that reports a revision"))
+        );
+    }
 }
 
 #[test]

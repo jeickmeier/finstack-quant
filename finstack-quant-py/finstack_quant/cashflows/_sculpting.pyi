@@ -428,7 +428,6 @@ def sculpt_debt(
     ...         "payment_lag_days": 0,
     ...     },
     ... }
-    >>> round(sculpt_debt(req).min_dscr, 2)
-    1.3
+    >>> assert abs(sculpt_debt(req).min_dscr - 1.3) < 1e-10
     """
     ...

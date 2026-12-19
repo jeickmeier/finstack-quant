@@ -42,8 +42,9 @@ fn hc0_reference_and_row_permutation() {
         close(fit.covariance[0][1], -0.016);
         close(fit.covariance[1][0], -0.016);
         close(fit.covariance[1][1], 0.0266);
+        assert_eq!(fit.residuals.len(), 5);
         for (residual, i) in fit.residuals.iter().zip(order) {
-            close(*residual, y[i] - 2. - 1.3 * x[i]);
+            close(*residual, [0.6, -0.7, 0., -0.3, 0.4][i]);
         }
     }
 }
@@ -136,15 +137,27 @@ fn intercept_only_influence_agrees_with_deleting_each_observation() {
     let mut design = spec(Covariance::Classical);
     design.names.clear();
     let fit = linear(&[], &y, &design).unwrap();
-    for i in 0..y.len() {
+    // Exact leave-one-out means. The full sample mean is 5 and
+    // its classical covariance is 3.8 under four residual degrees of freedom.
+    close(fit.coefficients[0], 5.);
+    close(fit.covariance[0][0], 3.8);
+    let distances = fit.cooks_distance.as_ref().unwrap();
+    assert_eq!(distances.len(), 5);
+    for (i, (mean, distance)) in [
+        (6., 0.2631578947368421),
+        (5.75, 0.14802631578947367),
+        (5.25, 0.01644736842105263),
+        (4.75, 0.01644736842105263),
+        (3.25, 0.805921052631579),
+    ]
+    .into_iter()
+    .enumerate()
+    {
         let mut reduced = y.to_vec();
         reduced.remove(i);
         let deleted = linear(&[], &reduced, &design).unwrap();
-        let change = deleted.coefficients[0] - fit.coefficients[0];
-        close(
-            fit.cooks_distance.as_ref().unwrap()[i].unwrap(),
-            change * change / fit.covariance[0][0],
-        );
+        close(deleted.coefficients[0], mean);
+        close(distances[i].unwrap(), distance);
     }
 }
 
@@ -166,8 +179,8 @@ fn mean_prediction_matches_predict_lm_and_hc0_quadratic_form() {
     spec.covariance = Covariance::Hc0;
     let fit = linear(&x, &y, &spec).unwrap();
     let pred = predict(&fit, &[-2., 2.], &spec.names).unwrap();
-    close(pred.std_errors[0].powi(2), 0.044 + 4. * (0.016 + 0.0266));
-    close(pred.std_errors[1].powi(2), 0.044 + 4. * (-0.016 + 0.0266));
+    close(pred.std_errors[0], 0.463033476111609);
+    close(pred.std_errors[1], 0.29393876913398137);
 }
 
 #[test]
@@ -177,7 +190,7 @@ fn prediction_distinguishes_a_constant_from_a_named_slope_and_rejects_corrupt_in
     spec.names = vec!["intercept".into()];
     let mut fit = linear(&[1., 2., 3.], &[1., 2., 4.], &spec).unwrap();
     let result = predict(&fit, &[2.], &spec.names).unwrap();
-    close(result.mean[0], 2. * 17. / 14.);
+    close(result.mean[0], 2.4285714285714284);
     assert!(predict(&fit, &[], &[]).is_err());
     assert!(predict(&fit, &[1.], &["x".into()]).is_err());
     assert!(predict(&fit, &[f64::NAN], &spec.names).is_err());
@@ -322,7 +335,7 @@ fn published_native_fit_can_be_reloaded_without_the_original_design() {
     let columns = ["x".to_owned()];
     let result = predict(&fit, &[0., 2.], &columns).unwrap();
     close(result.mean[1], 4.6);
-    close(result.std_errors[1].powi(2), 0.0864);
+    close(result.std_errors[1], 0.29393876913398137);
     close(result.lower[0], fit.lower[0].unwrap());
     fit.std_errors[0] *= 1.000001;
     assert!(predict(&fit, &[1.], &columns).is_err());
@@ -344,8 +357,8 @@ fn prediction_rejects_indefinite_and_unresolved_covariance_and_scales_before_squ
     model.intercept = false;
     let fit = linear(&x, &y, &model).unwrap();
     let pred = predict(&fit, &[1e-200, 1e200], &model.names).unwrap();
-    close(pred.std_errors[0] / 1e-200, fit.std_errors[0]);
-    close(pred.std_errors[1] / 1e200, fit.std_errors[0]);
+    assert!((pred.std_errors[0] - 7.393240155709809e-201).abs() < 1e-211);
+    assert!((pred.std_errors[1] - 7.393240155709809e+199).abs() < 1e189);
 }
 
 #[test]
@@ -403,7 +416,10 @@ fn two_way_covariance_counts_intersections_and_rejects_indefinite_estimates() {
     assert_eq!(fit.reference_df, 1);
     assert_eq!(fit.intersection_count, Some(4));
     model.covariance = Covariance::Cr1TwoWay;
-    close(linear(&[], &y, &model).unwrap().covariance[0][0], 2. / 3.);
+    close(
+        linear(&[], &y, &model).unwrap().covariance[0][0],
+        0.6666666666666666,
+    );
     // With alternating outcomes both marginal sums vanish, while cells
     // remain nonzero. A negative variance cannot be used for inference.
     let err = linear(&[], &[0., 2., 2., 0.], &model).unwrap_err();

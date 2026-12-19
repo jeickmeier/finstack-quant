@@ -476,6 +476,59 @@ pub struct CusumTest {
 ///
 /// Rejects unsupported designs, inconsistent residuals, exact fits and
 /// malformed sample or coefficient counts.
+pub(crate) fn cusum_from_residuals(residuals: &[f64], residual_df: usize) -> Result<CusumTest> {
+    let n = residuals.len();
+    if n < 3 || residual_df == 0 || residual_df >= n || residuals.iter().any(|u| !u.is_finite()) {
+        return Err(Error::Validation(
+            "CUSUM requires finite chronological OLS residuals and positive residual degrees of freedom".into(),
+        ));
+    }
+    let scale = crate::max_abs(residuals);
+    if scale == 0. {
+        return Err(Error::Validation(
+            "constant residuals do not identify CUSUM".into(),
+        ));
+    }
+    let mut sum = NeumaierAccumulator::new();
+    let mut peak = 0.0_f64;
+    for residual in residuals {
+        sum.add(residual / scale)?;
+        peak = peak.max(sum.get_total()?.abs());
+    }
+    let rss = neumaier_sum(residuals.iter().map(|u| (u / scale).powi(2)))?;
+    let denominator = (rss * (n as f64 / residual_df as f64)).sqrt();
+    // The fitted intercept pins the bridge endpoint to zero. Check in
+    // statistic units, allowing for solve noise and independent rounding
+    // of each residual to 12 significant digits in published fit examples.
+    let tolerance = f64::EPSILON.sqrt() + 5e-12 * (n as f64).sqrt();
+    if sum.get_total()?.abs() > tolerance * denominator {
+        return Err(Error::Validation(
+            "CUSUM requires residuals orthogonal to the fitted intercept".into(),
+        ));
+    }
+    let statistic = peak / denominator;
+    Ok(CusumTest {
+        n_obs: n,
+        statistic,
+        p_value: bridge_survival(statistic),
+    })
+}
+
+/// Test whether OLS residuals accumulate too far from zero across time.
+///
+/// The sum of residuals crosses zero only if the regression includes an
+/// intercept. Rejects fits with weighted or reordered rows, collinearity,
+/// constant residuals or too few residual degrees of freedom.
+///
+/// # Arguments
+///
+/// * `fit` - Unweighted [`LinearFit`] containing chronological residuals and
+///   a fitted intercept.
+///
+/// # Errors
+///
+/// Rejects unsupported designs, inconsistent residuals, exact fits and
+/// malformed sample or coefficient counts.
 pub fn cusum_test(fit: &LinearFit) -> Result<CusumTest> {
     check_terms(fit)?;
     let n = fit.n_obs;
@@ -492,35 +545,7 @@ pub fn cusum_test(fit: &LinearFit) -> Result<CusumTest> {
     {
         return Err(Error::Validation("CUSUM requires chronological unweighted OLS residuals with an intercept and positive residual variation".into()));
     }
-    let scale = crate::max_abs(&fit.residuals);
-    if scale == 0. {
-        return Err(Error::Validation(
-            "constant residuals do not identify CUSUM".into(),
-        ));
-    }
-    let mut sum = NeumaierAccumulator::new();
-    let mut peak = 0.0_f64;
-    for residual in &fit.residuals {
-        sum.add(residual / scale)?;
-        peak = peak.max(sum.get_total()?.abs());
-    }
-    let rss = neumaier_sum(fit.residuals.iter().map(|u| (u / scale).powi(2)))?;
-    let denominator = (rss * (n as f64 / fit.residual_df as f64)).sqrt();
-    // The fitted intercept pins the bridge endpoint to zero. Check in
-    // statistic units, allowing for solve noise and independent rounding
-    // of each residual to 12 significant digits in published fit examples.
-    let tolerance = f64::EPSILON.sqrt() + 5e-12 * (n as f64).sqrt();
-    if sum.get_total()?.abs() > tolerance * denominator {
-        return Err(Error::Validation(
-            "CUSUM requires residuals orthogonal to the fitted intercept".into(),
-        ));
-    }
-    let statistic = peak / denominator;
-    Ok(CusumTest {
-        n_obs: n,
-        statistic,
-        p_value: bridge_survival(statistic),
-    })
+    cusum_from_residuals(&fit.residuals, fit.residual_df)
 }
 
 // The two equivalent Kolmogorov expansions converge in complementary

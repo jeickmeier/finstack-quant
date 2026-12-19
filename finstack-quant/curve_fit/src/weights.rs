@@ -75,17 +75,18 @@ mod tests {
         let weights = [1.0, 2.0, 3.0, 4.0];
         let summary = summarize(&weights);
         // (1 + 2 + 3 + 4)^2 / (1 + 4 + 9 + 16)
-        assert!((summary.effective_sample_size - 100.0 / 30.0).abs() < 1e-12);
+        assert!((summary.effective_sample_size - 3.3333333333333335).abs() < 1e-12);
     }
 
     #[test]
     fn the_effective_sample_size_does_not_depend_on_the_weight_scale() {
-        let weights = [1.0, 2.0, 3.0, 4.0];
-        let base = summarize(&weights).effective_sample_size;
-        for scale in [1e-200, 1e-9, 1e9, 1e200] {
-            let scaled: Vec<f64> = weights.iter().map(|weight| weight * scale).collect();
-            let value = summarize(&scaled).effective_sample_size;
-            assert!((value - base).abs() < 1e-12, "scale {scale}: {value}");
+        for weights in [
+            [1e-200, 2e-200, 3e-200, 4e-200],
+            [1e-9, 2e-9, 3e-9, 4e-9],
+            [1e9, 2e9, 3e9, 4e9],
+            [1e200, 2e200, 3e200, 4e200],
+        ] {
+            assert!((summarize(&weights).effective_sample_size - 3.3333333333333335).abs() < 1e-12);
         }
     }
 
@@ -101,17 +102,16 @@ mod tests {
         let weights = [1.0e6, 2.0e6, 3.0e6, 4.0e6];
         let summary = summarize(&weights);
         let fitted = fitting_weights(&effective(), &weights, summary);
-        let total: f64 = fitted.iter().sum();
-        assert!((total - 100.0 / 30.0).abs() < 1e-12);
-        for (fitted, raw) in fitted.iter().zip(weights) {
-            assert!((fitted / fitted_first(&weights, summary) - raw / 1.0e6).abs() < 1e-12);
+        assert_eq!(fitted.len(), 4);
+        for (actual, expected) in fitted.iter().zip([
+            0.3333333333333333,
+            0.6666666666666666,
+            1.,
+            1.3333333333333333,
+        ]) {
+            assert!((actual - expected).abs() < 1e-12);
         }
     }
-
-    fn fitted_first(weights: &[f64], summary: WeightSummary) -> f64 {
-        fitting_weights(&effective(), weights, summary)[0]
-    }
-
     #[test]
     fn no_rows_summarize_to_zero() {
         let summary = summarize(&[]);

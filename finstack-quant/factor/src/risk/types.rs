@@ -15,10 +15,10 @@ use serde::{Deserialize, Serialize};
 /// * [`RiskMeasure::VaR`] and [`RiskMeasure::ExpectedShortfall`] — **non-positive**
 ///   (losses reported as negative numbers; see [`RiskMeasure`] for details).
 ///
-/// [`FactorContribution::relative_risk`] is always a dimensionless share and
-/// stays non-negative for a long-risk portfolio because numerator and denominator
-/// carry the same sign.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+/// [`FactorContribution::relative_risk`] is always a dimensionless share (`None`
+/// when total portfolio risk is verified zero) and stays non-negative for a
+/// long-risk portfolio because numerator and denominator carry the same sign.
+#[derive(Debug, Clone, PartialEq, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RiskDecomposition {
     /// Total portfolio risk under the selected `measure`. Sign follows the
@@ -136,13 +136,110 @@ pub struct FactorContribution {
     /// Absolute contribution of the factor to the chosen risk measure.
     /// Sign follows the measure's convention.
     pub absolute_risk: f64,
-    /// Contribution expressed as a share of total portfolio risk. Dimensionless,
-    /// non-negative for standard long-risk portfolios (signs of numerator and
-    /// denominator cancel).
-    pub relative_risk: f64,
-    /// Marginal sensitivity of portfolio risk to the factor. Same sign
-    /// convention as `absolute_risk`.
-    pub marginal_risk: f64,
+    /// Contribution expressed as a share of total portfolio risk, or `None`
+    /// when total portfolio risk is verified zero. Dimensionless, non-negative
+    /// for standard long-risk portfolios (signs of numerator and denominator cancel).
+    pub relative_risk: Option<f64>,
+    /// Marginal sensitivity of portfolio risk to the factor, or `None` for
+    /// transformed measures (`Volatility`, `VaR`, `ExpectedShortfall`) when total
+    /// portfolio risk is verified zero. For `Variance`, `2 * (Σ b)_j` remains
+    /// defined (`Some`) even at zero portfolio variance.
+    pub marginal_risk: Option<f64>,
+}
+
+#[derive(Deserialize)]
+#[serde(remote = "RiskDecomposition", deny_unknown_fields)]
+struct RiskDecompositionWire {
+    total_risk: f64,
+    measure: RiskMeasure,
+    factor_contributions: Vec<FactorContribution>,
+    residual_risk: f64,
+    position_factor_contributions: Vec<PositionFactorContribution>,
+    position_residual_contributions: Vec<PositionResidualContribution>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    unmodelled_risk: Vec<UnmodelledRisk>,
+}
+
+impl<'de> Deserialize<'de> for RiskDecomposition {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        let value = RiskDecompositionWire::deserialize(deserializer)?;
+        value.validate().map_err(serde::de::Error::custom)?;
+        Ok(value)
+    }
+}
+
+impl RiskDecomposition {
+    /// Validate numerical finiteness and sign consistency of a deserialized decomposition.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`finstack_quant_core::Error::Validation`] for invalid measures, non-finite
+    /// metrics or contributions, sign mismatches with `measure`, or defined shares/transformed
+    /// marginals at zero total risk.
+    pub fn validate(&self) -> finstack_quant_core::Result<()> {
+        self.measure.validate()?;
+        if !self.total_risk.is_finite() || !self.residual_risk.is_finite() {
+            return Err(finstack_quant_core::Error::Validation(
+                "RiskDecomposition totals must be finite".into(),
+            ));
+        }
+        let sign_ok = match self.measure {
+            RiskMeasure::Variance | RiskMeasure::Volatility => {
+                self.total_risk >= 0.0 && self.residual_risk >= 0.0
+            }
+            RiskMeasure::VaR { .. } | RiskMeasure::ExpectedShortfall { .. } => {
+                self.total_risk <= 0.0 && self.residual_risk <= 0.0
+            }
+        };
+        if !sign_ok {
+            return Err(finstack_quant_core::Error::Validation(
+                "RiskDecomposition totals violate the risk measure sign convention".into(),
+            ));
+        }
+        for fc in &self.factor_contributions {
+            if !fc.absolute_risk.is_finite()
+                || fc.relative_risk.is_some_and(|v| !v.is_finite())
+                || fc.marginal_risk.is_some_and(|v| !v.is_finite())
+            {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "RiskDecomposition: non-finite contribution fields for factor {}",
+                    fc.factor_id.as_str()
+                )));
+            }
+            if self.total_risk == 0.0 {
+                if fc.relative_risk.is_some() {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "RiskDecomposition: relative_risk must be None at zero total risk (factor {})",
+                        fc.factor_id.as_str()
+                    )));
+                }
+                if !matches!(self.measure, RiskMeasure::Variance) && fc.marginal_risk.is_some() {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "RiskDecomposition: marginal_risk must be None for {:?} at zero total risk (factor {})",
+                        self.measure,
+                        fc.factor_id.as_str()
+                    )));
+                }
+            }
+        }
+        for pfc in &self.position_factor_contributions {
+            if !pfc.risk_contribution.is_finite() {
+                return Err(finstack_quant_core::Error::Validation(
+                    "RiskDecomposition: non-finite position_factor_contributions entry".into(),
+                ));
+            }
+        }
+        for prc in &self.position_residual_contributions {
+            if !prc.residual_variance.is_finite() {
+                return Err(finstack_quant_core::Error::Validation(
+                    "RiskDecomposition: non-finite position_residual_contributions entry".into(),
+                ));
+            }
+        }
+        Ok(())
+    }
 }
 
 /// Contribution of a single position to a specific factor bucket.

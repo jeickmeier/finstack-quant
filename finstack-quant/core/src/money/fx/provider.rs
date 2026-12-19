@@ -160,52 +160,20 @@ pub struct FxProviderSnapshot {
 /// ## Using the trait
 ///
 /// ```rust
-/// use finstack_quant_core::money::fx::{FxConversionPolicy, FxProvider};
+/// use finstack_quant_core::money::fx::{FxConversionPolicy, FxProvider, SimpleFxProvider};
 /// use finstack_quant_core::currency::Currency;
-/// use finstack_quant_core::dates::Date;
-/// use time::Month;
+/// use finstack_quant_core::money::Money;
+/// use time::macros::date;
 ///
-/// fn convert_amount<P: FxProvider>(
-///     provider: &P,
-///     amount: f64,
-///     from: Currency,
-///     to: Currency,
-///     on: Date,
-/// ) -> finstack_quant_core::Result<f64> {
-///     let rate = provider.rate(from, to, on, FxConversionPolicy::CashflowDate)?;
-///     Ok(amount * rate)
-/// }
-/// ```
-///
-/// ## Implementing the trait
-///
-/// ```rust
-/// use finstack_quant_core::money::fx::{FxConversionPolicy, FxProvider};
-/// use finstack_quant_core::currency::Currency;
-/// use finstack_quant_core::dates::Date;
-/// use time::Month;
-///
-/// struct StaticFx;
-/// impl FxProvider for StaticFx {
-///     fn rate(
-///         &self,
-///         _from: Currency,
-///         _to: Currency,
-///         _on: Date,
-///         _policy: FxConversionPolicy,
-///     ) -> finstack_quant_core::Result<f64> {
-///         Ok(1.25)
-///     }
-/// }
-///
-/// let trade_date = Date::from_calendar_date(2024, Month::January, 10).expect("Valid date");
-/// let quote = StaticFx.rate(
-///     Currency::EUR,
-///     Currency::USD,
-///     trade_date,
-///     FxConversionPolicy::CashflowDate,
-/// ).expect("FX rate lookup should succeed");
+/// let provider = SimpleFxProvider::new();
+/// provider.set_quotes(&[(Currency::EUR, Currency::USD, 1.25)])?;
+/// let source: &dyn FxProvider = &provider;
+/// let quote = source.rate(Currency::EUR, Currency::USD, date!(2024-01-10), FxConversionPolicy::CashflowDate)?;
 /// assert_eq!(quote, 1.25);
+/// let amount = Money::from((100_i64, Currency::EUR));
+/// let converted = amount.convert_at_rate_f64(Currency::USD, quote)?;
+/// assert_eq!(converted, Money::from((125_i64, Currency::USD)));
+/// # Ok::<(), finstack_quant_core::Error>(())
 /// ```
 pub trait FxProvider: Send + Sync {
     /// Return an FX rate to convert `from` → `to` applicable on `on` per `policy`.

@@ -22,7 +22,7 @@ fn validate(instance: &Value, schema: &Value) -> Result<(), String> {
     let errors: Vec<String> = validator
         .iter_errors(instance)
         .map(|error| {
-            let path = error.instance_path.to_string();
+            let path = error.instance_path().to_string();
             if path.is_empty() {
                 error.to_string()
             } else {

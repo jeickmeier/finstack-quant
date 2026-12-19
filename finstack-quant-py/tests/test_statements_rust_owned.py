@@ -33,6 +33,7 @@ from finstack_quant.statements_analytics import (
     DcfShockReport,
     DependencyTracer,
     DependencyTree,
+    EquityBridge,
     ForecastMetrics,
     GoalSeekResult,
     GoalSeekSpec,
@@ -58,15 +59,8 @@ def usd(amount: float) -> dict[str, str]:
     return {"amount": str(amount), "currency": "USD"}
 
 
-def quarter(q: int, year: int = 2025) -> dict[str, object]:
-    start_month = (q - 1) * 3 + 1
-    end_year, end_month = (year + 1, 1) if q == 4 else (year, start_month + 3)
-    return {
-        "id": f"{year}Q{q}",
-        "start": f"{year}-{start_month:02d}-01",
-        "end": f"{end_year}-{end_month:02d}-01",
-        "is_actual": False,
-    }
+Q1 = {"id": "2025Q1", "start": "2025-01-01", "end": "2025-04-01", "is_actual": False}
+Q2 = {"id": "2025Q2", "start": "2025-04-01", "end": "2025-07-01", "is_actual": False}
 
 
 def goal_seek_model() -> FinancialModelSpec:
@@ -74,7 +68,7 @@ def goal_seek_model() -> FinancialModelSpec:
         "id": "goal-seek",
         "source_snapshot": "goal-seek-test-forecast",
         "schema_version": 1,
-        "periods": {"calendar": "gregorian", "periods": [quarter(1)]},
+        "periods": {"calendar": "gregorian", "periods": [Q1]},
         "nodes": {
             "revenue": {"node_id": "revenue", "node_type": "value", "values": {"2025Q1": 100}},
             "profit": {"node_id": "profit", "node_type": "calculated", "formula_text": "revenue * 0.5"},
@@ -84,15 +78,18 @@ def goal_seek_model() -> FinancialModelSpec:
 
 
 def dcf_model() -> FinancialModelSpec:
-    def annual(year: int) -> dict[str, object]:
-        return {"id": str(year), "start": f"{year}-01-01", "end": f"{year + 1}-01-01", "is_actual": False}
-
     document = json.dumps({
         "id": "dcf",
         "source_snapshot": "dcf-test-forecast",
         "schema_version": 1,
         "meta": {"currency": "USD"},
-        "periods": {"calendar": "gregorian", "periods": [annual(2025), annual(2026)]},
+        "periods": {
+            "calendar": "gregorian",
+            "periods": [
+                {"id": "2025", "start": "2025-01-01", "end": "2026-01-01", "is_actual": False},
+                {"id": "2026", "start": "2026-01-01", "end": "2027-01-01", "is_actual": False},
+            ],
+        },
         "nodes": {
             "ufcf": {"node_id": "ufcf", "node_type": "value", "values": {"2025": usd(100), "2026": usd(110)}},
             "ebitda": {"node_id": "ebitda", "node_type": "value", "values": {"2025": usd(50), "2026": usd(60)}},
@@ -123,14 +120,16 @@ def test_goal_seek_returns_the_rust_result_with_one_update_model_owner() -> None
     assert updated.solved_value == pytest.approx(120.0)
     assert updated.model is not None
     wire = json.loads(updated.to_json())
-    assert wire["achieved_value"] == pytest.approx(wire["target_value"])
+    assert wire["target_value"] == 60.0
+    assert wire["achieved_value"] == pytest.approx(60.0, abs=1e-12)
     assert wire["solved_run"]["run_id"] != wire["original_run"]["run_id"]
     # Solve diagnostics: the residual of the reported driver, its tolerance and the evaluation count.
     assert updated.target_tolerance == pytest.approx(1e-7)
     assert abs(updated.residual) <= updated.target_tolerance
     assert updated.evaluations >= 3
     solved = Evaluator().evaluate(updated.model)
-    assert solved.get("profit", "2025Q1") - 60.0 == pytest.approx(updated.residual, abs=1e-12)
+    assert solved.get("profit", "2025Q1") == pytest.approx(60.0, abs=1e-12)
+    assert updated.residual == pytest.approx(0.0, abs=1e-12)
     restored = GoalSeekResult.from_json(updated.to_json())
     assert (restored.residual, restored.evaluations, restored.achieved_value) == (
         updated.residual,
@@ -182,10 +181,10 @@ def test_goal_seek_returns_the_rust_result_with_one_update_model_owner() -> None
         )
 
 
-def _dcf_request(net_debt: float = 0.0, options: DcfOptions | None = None) -> CorporateDcfRequest:
+def _dcf_request(options: DcfOptions) -> CorporateDcfRequest:
     return CorporateDcfRequest(
         cut=StatementValuationCut("2025-01-01", "2025-01-01", "USD"),
-        inputs=DcfInputs(wacc=0.1, terminal_value=EXIT_MULTIPLE, net_debt_override=net_debt),
+        inputs=DcfInputs(wacc=0.1, terminal_value=EXIT_MULTIPLE),
         projection=DcfProjection(terminal_date="2026-12-31"),
         options=options,
     )
@@ -199,17 +198,23 @@ def test_dcf_shocks_take_the_rust_dcf_options() -> None:
         "terminal": {"parameter": "exit_multiple", "shocks": {"kind": "absolute", "low": "1", "high": "1"}},
     }
 
-    explicit = dcf_sensitivity_on_results(model, results, _dcf_request(), shocks)
-    request = _dcf_request(options=DcfOptions(exit_multiple_metric_node="ebitda"))
+    # The forecast has no balance sheet. Supply the dated claims directly.
+    claims = EquityBridge(total_debt=0.0, cash=0.0)
+    explicit = dcf_sensitivity_on_results(model, results, _dcf_request(DcfOptions(equity_bridge=claims)), shocks)
+    request = _dcf_request(DcfOptions(equity_bridge=claims, exit_multiple_metric_node="ebitda"))
     by_node = dcf_sensitivity_on_results(model, results, request, shocks)
-    assert by_node.baseline_enterprise_value.amount != explicit.baseline_enterprise_value.amount
+    # Eight turns of 999 or the final 60 of EBITDA, with the 364/729-day cashflows below.
+    assert explicit.baseline_enterprise_value.amount == pytest.approx(6789.427910516, abs=1e-8)
+    assert by_node.baseline_enterprise_value.amount == pytest.approx(578.7329482387905, abs=1e-8)
 
     pair = next(pair for pair in by_node.pairs if pair.parameter_id == "exit_multiple")
     assert (pair.low.level, pair.high.level) == (7, 9)
     low, high = pair.low.change, pair.high.change
     assert low is not None
     assert high is not None
-    assert low.amount < 0 < high.amount
+    # One turn of 60 EBITDA, discounted at 10% for 729 ACT/365.25 days.
+    assert low.amount == pytest.approx(-49.606189795, abs=1e-8)
+    assert high.amount == pytest.approx(49.606189795, abs=1e-8)
     restored = DcfShockReport.from_json(by_node.to_json())
     assert restored.to_json() == by_node.to_json()
     assert pickle.loads(pickle.dumps(by_node)).to_json() == by_node.to_json()  # noqa: S301
@@ -220,28 +225,35 @@ def test_dcf_shocks_take_the_rust_dcf_options() -> None:
 
 
 def test_evaluate_dcf_exports_the_working_behind_enterprise_value() -> None:
-    result = evaluate_dcf(dcf_model(), _dcf_request(net_debt=25.0))
+    request = _dcf_request(DcfOptions(equity_bridge=EquityBridge(total_debt=25.0, cash=0.0)))
+    result = evaluate_dcf(dcf_model(), request)
     assert result.wacc == 0.1
     rows = result.periods
     assert [row["period_id"] for row in rows] == ["2025", "2026"]
     assert [row["date"] for row in rows] == ["2025-12-31", "2026-12-31"]
     assert [row["free_cash_flow"] for row in rows] == [100.0, 110.0]
-    for row in rows:
-        assert row["discount_factor"] == pytest.approx(1.1 ** -row["discount_years"], rel=1e-14)
-        assert row["present_value"] == pytest.approx(row["free_cash_flow"] * row["discount_factor"], rel=1e-14)
-    # Rows sum to the explicit PV; explicit PV plus terminal PV is enterprise value.
-    explicit = sum(row["present_value"] for row in rows)
-    assert result.pv_explicit.amount == pytest.approx(explicit, abs=0.01)
-    assert explicit + result.terminal_value_pv.amount == pytest.approx(result.enterprise_value.amount, abs=0.02)
-    # The undiscounted terminal value (multiple x metric) discounts to its PV.
-    assert result.terminal_value.amount == pytest.approx(8.0 * 999.0)
-    assert result.terminal_value.amount / 1.1**result.terminal_discount_years == pytest.approx(
-        result.terminal_value_pv.amount, abs=0.01
-    )
+    # Hand worksheet, ACT/365.25, 364 and 729 days from January 1.
+    # Use binary precision for raw rows, sub-cent precision for money.
+    for row, years, factor, pv in zip(
+        rows,
+        [0.9965776865160849, 1.995893223819302],
+        [0.909387485924007, 0.8267698299091351],
+        [90.9387485924007, 90.94468129000485],
+        strict=True,
+    ):
+        assert row["discount_years"] == pytest.approx(years, rel=1e-14)
+        assert row["discount_factor"] == pytest.approx(factor, rel=1e-14)
+        assert row["present_value"] == pytest.approx(pv, rel=1e-14)
+    assert result.pv_explicit.amount == pytest.approx(181.883429882, abs=1e-8)
+    assert result.enterprise_value.amount == pytest.approx(6789.427910516, abs=1e-8)
+    assert result.terminal_value.amount == 7992.0
+    assert result.terminal_discount_years == pytest.approx(1.995893223819302, rel=1e-14)
+    assert result.terminal_value_pv.amount == pytest.approx(6607.544480634, abs=1e-8)
     # Gross debt and cash are reported separately and net to net debt.
     bridge = result.equity_bridge
     assert (bridge.total_debt, bridge.cash) == (25.0, 0.0)
-    assert bridge.total_debt - bridge.cash == pytest.approx(result.net_debt.amount)
+    assert result.net_debt.amount == 25.0
+    assert result.equity_value.amount == pytest.approx(6764.427910516, abs=1e-8)
 
     frame = result.to_pandas()
     assert result.to_polars().height == 1
@@ -254,7 +266,7 @@ def test_evaluate_dcf_exports_the_working_behind_enterprise_value() -> None:
         "cash",
         "terminal_discount_years",
     ]
-    assert frame["pv_explicit"].iloc[0] == pytest.approx(explicit, abs=0.01)
+    assert frame["pv_explicit"].iloc[0] == pytest.approx(181.883429882, abs=1e-8)
     restored = type(result).from_json(result.to_json())
     assert [row["period_id"] for row in restored.periods] == ["2025", "2026"]
     assert [row["present_value"] for row in restored.periods] == pytest.approx([row["present_value"] for row in rows])
@@ -265,7 +277,7 @@ def test_explain_formula_reports_the_cell_source() -> None:
     document = json.dumps({
         "id": "explain",
         "schema_version": 1,
-        "periods": {"calendar": "gregorian", "periods": [{**quarter(1), "is_actual": True}, quarter(2)]},
+        "periods": {"calendar": "gregorian", "periods": [{**Q1, "is_actual": True}, Q2]},
         "nodes": {
             "revenue": {
                 "node_id": "revenue",
@@ -293,8 +305,8 @@ def test_explain_formula_reports_the_cell_source() -> None:
     profit = explain_formula(model, results, "gross_profit", "2025Q2")
     assert profit.source == "formula"
     assert [(step.component, step.operation) for step in profit.breakdown] == [("revenue", "+"), ("cogs", "-")]
-    signed = sum(step.value if step.operation == "+" else -step.value for step in profit.breakdown)
-    assert signed == pytest.approx(profit.final_value)
+    assert [step.value for step in profit.breakdown] == [105.0, 42.0]
+    assert profit.final_value == 63.0
     # Any other formula lists its components without an operation.
     cogs = explain_formula(model, results, "cogs", "2025Q2")
     assert [(step.component, step.operation) for step in cogs.breakdown] == [("revenue", None)]
@@ -348,7 +360,7 @@ def test_non_finite_values_use_the_nan_sentinel() -> None:
     document = json.dumps({
         "id": "lag",
         "schema_version": 1,
-        "periods": {"calendar": "gregorian", "periods": [quarter(1), quarter(2)]},
+        "periods": {"calendar": "gregorian", "periods": [Q1, Q2]},
         "nodes": {
             "revenue": {"node_id": "revenue", "node_type": "value", "values": {"2025Q1": 100, "2025Q2": 110}},
             "lagged": {"node_id": "lagged", "node_type": "calculated", "formula_text": "lag(revenue, 1)"},

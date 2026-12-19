@@ -11,7 +11,6 @@ use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, StubKind
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::MarketScalar;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
-use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
 use finstack_quant_valuations_core::instruments::GreekBumps;
 use time::Month;
@@ -160,8 +159,8 @@ fn deep_itm_convertible_matches_parity_on_non_flat_curve() {
         .base_date(issue)
         .knots([
             (0.0, 1.0),
-            (1.0, (-0.02_f64).exp()),
-            (5.0, (-0.04_f64 * 5.0).exp()),
+            (1.0, 0.980_198_673_306_755_3),
+            (5.0, 0.818_730_753_077_981_8),
         ])
         .interp(finstack_quant_core::math::interp::InterpStyle::Linear)
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
@@ -187,7 +186,7 @@ fn deep_itm_convertible_matches_parity_on_non_flat_curve() {
             MarketScalar::unitless(0.0).expect("valid scalar"),
         );
 
-    let expected = 10.0 * 5000.0;
+    let expected = 50_000.0;
     let price = price_convertible_bond(&bond, &market, issue)
         .expect("should price")
         .amount();
@@ -228,8 +227,8 @@ fn dividend_protection_restores_parity_independent_of_yield() {
             .base_date(issue)
             .knots([
                 (0.0, 1.0),
-                (1.0, (-0.02_f64).exp()),
-                (5.0, (-0.04_f64 * 5.0).exp()),
+                (1.0, 0.980_198_673_306_755_3),
+                (5.0, 0.818_730_753_077_981_8),
             ])
             .interp(finstack_quant_core::math::interp::InterpStyle::Linear)
             .day_count(finstack_quant_core::dates::DayCount::Act365F)
@@ -253,7 +252,7 @@ fn dividend_protection_restores_parity_independent_of_yield() {
             )
     };
 
-    let expected = 10.0 * 5000.0;
+    let expected = 50_000.0;
 
     // Full protection: price pins to parity regardless of dividend yield.
     for adjustment in [
@@ -283,10 +282,8 @@ fn dividend_protection_restores_parity_independent_of_yield() {
     let unprotected = price_convertible_bond(&bond, &market, issue)
         .expect("should price")
         .amount();
-    let ttm = DayCount::Act365F
-        .year_fraction(issue, bond.maturity, Default::default())
-        .expect("year fraction");
-    let dragged = expected * (-0.06 * ttm).exp();
+    // Independent prepaid equity forward for 1,826 ACT/365F days.
+    let dragged = 37_034.822_617_635_08;
     assert!(
         unprotected < 0.8 * expected,
         "unprotected convertible with q=6% must sit materially below parity \
@@ -313,12 +310,12 @@ fn test_convertible_bond_pricing() {
     let market_context = create_test_market_context();
     let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
 
-    let price = price_convertible_bond(&with_tree_steps(&bond, 50), &market_context, as_of);
+    let price = price_convertible_bond(&bond, &market_context, as_of);
 
     assert!(price.is_ok());
     let price = price.expect("should succeed");
 
-    let conversion_value = 150.0 * 10.0;
+    let conversion_value = 1_500.0;
     assert!(price.amount() >= conversion_value);
     assert!(price.amount() > 1000.0 && price.amount() < 2000.0);
 }
@@ -386,9 +383,25 @@ fn capture_convertible_hold_reconciles_risky_cash_and_recovery() {
             ..TreeWindow::default()
         }),
     };
-    for model in [
-        ConvertibleModel::DefaultableEquity,
-        ConvertibleModel::TsiveriotisFernandes,
+    // Independent one-period CRR benchmarks from the lowest node at step
+    // 49. The last 37 ACT/365F days carry USD 1,000 and a 184-day coupon.
+    // TF discounts cash at a 3.6% spread. The defaultable model uses
+    // 6% survival hazard and continuous 40% recovery of principal.
+    for (model, risky_df, recovery, continuation, probabilities) in [
+        (
+            ConvertibleModel::DefaultableEquity,
+            0.992_876_786_394_077_1,
+            Some(2.424_201_438_226_216_3),
+            1_020.326_923_270_181_4,
+            [0.487_162_002_235_322_6, 0.512_837_997_764_677_4],
+        ),
+        (
+            ConvertibleModel::TsiveriotisFernandes,
+            0.995_295_273_954_042_4,
+            None,
+            1_020.382_168_530_418_2,
+            [0.525_659_643_936_677_3, 0.474_340_356_063_322_7],
+        ),
     ] {
         let price = || price_convertible_bond_with_model(&bond, &market, as_of, model);
         let (pv, capture) = with_capture(Some(&request), price).unwrap();
@@ -398,44 +411,35 @@ fn capture_convertible_hold_reconciles_risky_cash_and_recovery() {
         let hold = tree
             .nodes
             .iter()
-            .find(|n| {
-                n.step == 49 && n.decision.as_deref() == Some("hold") && n.cash_value > Some(0.)
-            })
+            .find(|node| node.step == 49 && node.index == 0)
             .expect("debt continuation");
-        let mut total = 0.;
-        let mut cash = 0.;
-        for edge in tree
-            .edges
-            .iter()
-            .filter(|e| e.step == hold.step && e.parent == hold.index)
-        {
+        assert_eq!(hold.decision.as_deref(), Some("hold"));
+        assert_eq!(hold.cashflow, Some(0.0));
+        assert!((hold.discount_factor.unwrap() - 0.998_934_055_486_733_3).abs() < 1e-14);
+        assert!((hold.survival_probability.unwrap() - 0.993_936_267_304_747_4).abs() < 1e-14);
+        assert!((hold.cash_discount_factor.unwrap() - risky_df).abs() < 1e-14);
+        if let Some(expected) = recovery {
+            assert!((hold.recovery.unwrap() - expected).abs() < 1e-9);
+        } else {
+            assert!(hold.recovery.is_none());
+        }
+        assert!((hold.continuation.unwrap() - continuation).abs() < 1e-9);
+        assert!((hold.cash_value.unwrap() - continuation).abs() < 1e-9);
+        for (index, expected_probability) in probabilities.into_iter().enumerate() {
+            let edge = tree
+                .edges
+                .iter()
+                .find(|edge| edge.step == 49 && edge.parent == 0 && edge.child == index)
+                .expect("terminal transition");
+            assert!((edge.probability - expected_probability).abs() < 1e-12);
             let child = tree
                 .nodes
                 .iter()
-                .find(|n| n.step == 50 && n.index == edge.child)
-                .unwrap();
-            total += edge.probability * child.value.unwrap();
-            cash += edge.probability * child.cash_value.unwrap();
+                .find(|node| node.step == 50 && node.index == index)
+                .expect("terminal state");
+            assert!((child.value.unwrap() - 1_025.205_479_452_054_8).abs() < 1e-9);
+            assert!((child.cash_value.unwrap() - 1_025.205_479_452_054_8).abs() < 1e-9);
         }
-        let risk_free = hold.discount_factor.unwrap();
-        let survival = hold.survival_probability.unwrap();
-        let risky = hold.cash_discount_factor.unwrap();
-        assert!(risky < risk_free);
-        let expected = match model {
-            ConvertibleModel::TsiveriotisFernandes => {
-                assert_eq!(risky, risk_free * survival.powf(0.6));
-                assert_eq!(hold.recovery, None);
-                (total - cash) * risk_free + cash * risky
-            }
-            ConvertibleModel::DefaultableEquity => {
-                assert_eq!(risky, risk_free * survival);
-                assert!(hold.recovery.unwrap() > 0.);
-                total * risky + hold.recovery.unwrap()
-            }
-        };
-        assert!((hold.continuation.unwrap() - expected).abs() < 1e-9);
-        let expected_cash = cash * risky + hold.recovery.unwrap_or(0.) + hold.cashflow.unwrap();
-        assert!((hold.cash_value.unwrap() - expected_cash).abs() < 1e-9);
     }
 }
 
@@ -466,12 +470,7 @@ fn test_convertible_greeks_calculation() {
     let market_context = create_test_market_context();
 
     let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
-    let greeks = calculate_convertible_greeks(
-        &with_tree_steps(&bond, 50),
-        &market_context,
-        GreekBumps::default(),
-        as_of,
-    );
+    let greeks = calculate_convertible_greeks(&bond, &market_context, GreekBumps::default(), as_of);
 
     assert!(greeks.is_ok());
     let greeks = greeks.expect("should succeed");
@@ -527,17 +526,14 @@ fn theta_rolls_the_discount_curve() {
         calculate_convertible_greeks(&bond, &market, GreekBumps::default(), as_of).expect("greeks");
     assert!(greeks.theta.is_finite(), "theta must be finite");
 
-    let next_day = as_of.next_day().expect("next day");
-    let base_price = greeks.price;
-    let rolled_market = market.condition(next_day).expect("market condition");
-    let rolled_price = price_convertible_bond(&bond, &rolled_market, next_day)
-        .expect("rolled price")
-        .amount();
-    let expected_theta = rolled_price - base_price;
+    // Independent NumPy CRR lattice, 80 steps with Euler-Maclaurin
+    // correction, 2% dividends and linear discount factors. One-day
+    // conditioned USD prices are 1,562.3637721201085 and 1,562.4556983379505.
+    let expected_theta = 0.091_926_217_842_001_28;
 
     assert!(
         (greeks.theta - expected_theta).abs() < 1e-10,
-        "theta {} should equal the explicit rolled-market theta {expected_theta}",
+        "theta {} should match the rolled reference {expected_theta}",
         greeks.theta
     );
 }
@@ -551,7 +547,7 @@ fn test_accrued_interest() {
         calculate_accrued_interest(&bond, &MarketContext::new(), mid).expect("should compute");
     // The canonical schedule-driven linear engine gives N × r × elapsed year
     // fraction: 1000 × 5% × 90/365 from Jan 1 through Apr 1.
-    let expected = 1_000.0 * 0.05 * 90.0 / 365.0;
+    let expected = 12.328_767_123_287_67;
     assert!(
         (accrued - expected).abs() < 1e-10,
         "accrued={accrued}, expected={expected}"
@@ -615,8 +611,7 @@ fn test_mandatory_conversion_forced_at_loss() {
     // The forced conversion at maturity itself is pinned one day before
     // maturity in `convertible_exact_maturity_matches_terminal_coupon_and_exercise_policy`.
     // Before maturity: should be below straight bond floor due to forced conversion risk
-    let price_before =
-        price_convertible_bond(&with_tree_steps(&bond, 50), &market, issue).expect("should price");
+    let price_before = price_convertible_bond(&bond, &market, issue).expect("should price");
 
     assert!(
         price_before.amount() < 1000.0,
@@ -655,9 +650,6 @@ fn call_branch_does_not_force_disallowed_conversion() {
     // tree, so `conversion_allowed` is false at every node.
     bond.conversion.policy = ConversionPolicy::UponEvent(ConversionEvent::ChangeOfControl);
     // Callable for the whole life at 102% of par.
-    bond.instrument_pricing_overrides
-        .market_quotes
-        .implied_volatility = Some(0.01);
     bond.call_put = Some(CallPutSchedule {
         calls: vec![CallPut {
             start: issue,
@@ -695,29 +687,9 @@ fn call_branch_does_not_force_disallowed_conversion() {
             MarketScalar::unitless(0.02).expect("valid scalar"),
         );
 
-    let price =
-        price_convertible_bond(&with_tree_steps(&bond, 60), &market, as_of).expect("should price");
-
-    let conversion_value = 10.0 * 5000.0; // ratio × spot = 50,000
-    let call_price = 1000.0 * 1.02; // 102% of par = 1,020
-
-    // The bond must be valued as a callable straight bond: nowhere near
-    // the conversion value, and capped around the call price (plus the
-    // PV of coupons until the call).
-    assert!(
-        price.amount() < conversion_value / 10.0,
-        "callable non-convertible bond priced at {} — far too close to the \
-         conversion value {conversion_value}; the call branch is forcing a \
-         disallowed conversion",
-        price.amount()
-    );
-    // Sanity: it should be a sensible callable-bond value, near the call
-    // price (the issuer calls the deep-premium bond), well under 2× par.
-    assert!(
-        price.amount() > 0.0 && price.amount() < 2.0 * call_price,
-        "callable straight-bond value out of range: {}",
-        price.amount()
-    );
+    // Immediate cash call at 102% of USD 1,000, no accrued interest on issue.
+    let price = price_convertible_bond(&bond, &market, as_of).expect("should price");
+    assert!((price.amount() - 1_020.0).abs() < 1e-9, "{price}");
 }
 
 #[test]
@@ -778,11 +750,11 @@ fn test_thirty_360_day_count_corporate_convention() {
     let market = create_test_market_context();
     let as_of = issue;
 
-    let price = price_convertible_bond(&with_tree_steps(&bond, 50), &market, as_of)
-        .expect("30/360 should price successfully");
+    let price =
+        price_convertible_bond(&bond, &market, as_of).expect("30/360 should price successfully");
 
     // Same economics as Act365F, should be in similar range
-    let conversion_value = 150.0 * 10.0;
+    let conversion_value = 1_500.0;
     assert!(price.amount() >= conversion_value);
     assert!(
         price.amount() > 1000.0 && price.amount() < 2000.0,
@@ -818,7 +790,7 @@ fn mandatory_variable_inverted_bounds_rejected_at_pricing() {
     let market = create_test_market_context();
     let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
 
-    let err = price_convertible_bond(&with_tree_steps(&bond, 50), &market, as_of)
+    let err = price_convertible_bond(&bond, &market, as_of)
         .expect_err("inverted bounds must be rejected");
     let msg = format!("{err}");
     assert!(
@@ -912,22 +884,20 @@ fn put_at_maturity_floors_terminal_payoff() {
         price_pct_of_par: 105.0, // accreting put above par at maturity
         make_whole: None,
     });
-    puttable_bond
-        .instrument_pricing_overrides
-        .market_quotes
-        .implied_volatility = Some(0.01);
     puttable_bond.call_put = Some(schedule);
     let pv_puttable = price_convertible_bond(&puttable_bond, &market, as_of)
         .expect("puttable bond prices")
         .amount();
 
-    // The put lifts the maturity payoff from 1000 to 1050; discounted at the
-    // curve (~1% for ~4.6y) the uplift is close to 50 * DF ≈ 47-48.
-    let uplift = pv_puttable - pv_plain;
+    // Independent 200-step CRR integration at the quoted 25% volatility.
+    // The payoff includes the 105% terminal floor only in the second case.
     assert!(
-        uplift > 40.0 && uplift < 50.0,
-        "maturity put at 105 must lift PV by ~PV(50); got uplift {uplift} \
-         (plain {pv_plain}, puttable {pv_puttable})"
+        (pv_plain - 1_198.180_444_076_193_7).abs() < 1e-9,
+        "{pv_plain}"
+    );
+    assert!(
+        (pv_puttable - 1_245.876_391_662_011).abs() < 1e-9,
+        "{pv_puttable}"
     );
 }
 
@@ -955,12 +925,7 @@ fn theta_propagates_market_roll_failure() {
         "fixture must fail to condition"
     );
 
-    let result = calculate_convertible_greeks(
-        &with_tree_steps(&bond, 50),
-        &market,
-        GreekBumps::default(),
-        as_of,
-    );
+    let result = calculate_convertible_greeks(&bond, &market, GreekBumps::default(), as_of);
     assert!(result.is_err(), "theta hid a roll failure: {result:?}");
 }
 
@@ -1045,7 +1010,7 @@ fn atm_credit_risky_case(spot: f64) -> (ConvertibleBond, MarketContext) {
     bond.recovery_rate = Some(0.0);
     let ois = DiscountCurve::builder("USD-OIS")
         .base_date(issue)
-        .knots([(0.0, 1.0), (10.0, (-0.03_f64 * 10.0).exp())])
+        .knots([(0.0, 1.0), (10.0, 0.740_818_220_681_717_9)])
         .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -1091,7 +1056,7 @@ fn pv_is_continuous_and_delta_bounded_at_conversion_price() {
             .amount()
     };
 
-    let below = price_at(100.0 - 1e-4);
+    let below = price_at(99.9999);
     let at = price_at(100.0);
     // Local slope is ~7 per unit spot, so an honest step of 1e-4 moves PV by
     // ~1e-3; the boundary flip used to move it by several units.
@@ -1219,7 +1184,12 @@ fn convertible_forced_delivery_overrides_put_and_retains_risky_coupon() {
     use time::macros::date;
     let as_of = date!(2025 - 01 - 01);
     let event = date!(2025 - 07 - 01);
-    for hazard in [0.0, 0.1] {
+    // The USD 25 coupon survives 181 ACT/365F days. The 10-share
+    // conversion claim is worth USD 500 in both hazard scenarios.
+    for (hazard, expected_cash, expected_total) in [
+        (0.0, 25.0, 525.0),
+        (0.1, 23.790_510_525_970_38, 523.790_510_525_970_4),
+    ] {
         let market = lifecycle_market(as_of, 50.0)
             .insert(
                 HazardCurve::flat("CREDIT", as_of, hazard, 0.0, DayCount::Act365F)
@@ -1267,9 +1237,8 @@ fn convertible_forced_delivery_overrides_put_and_retains_risky_coupon() {
                     steps,
                     time_to_maturity: inputs.time_to_maturity,
                     model: super::ConvertibleModel::DefaultableEquity,
-                    recovery_rate: bond.recovery_rate.unwrap_or(0.0),
+                    recovery_rate: bond.recovery_rate.expect("explicit credit inputs"),
                 };
-                let expected_cash = 25.0 * (-hazard * 181.0 / 365.0).exp();
                 let (total, cash) = engine
                     .price(CreditTreeMarketInputs {
                         spot: 50.0,
@@ -1279,10 +1248,7 @@ fn convertible_forced_delivery_overrides_put_and_retains_risky_coupon() {
                     })
                     .expect("forced price");
                 assert!((cash - expected_cash).abs() < 1e-8, "cash={cash}");
-                assert!(
-                    (total - 500.0 - expected_cash).abs() < 1e-7,
-                    "total={total}"
-                );
+                assert!((total - expected_total).abs() < 1e-7, "total={total}");
             }
         }
     }
@@ -1294,13 +1260,18 @@ fn convertible_exact_maturity_matches_terminal_coupon_and_exercise_policy() {
     use time::macros::date;
     let maturity = date!(2026 - 01 - 01);
     let cases = [
-        (ConversionPolicy::Voluntary, 150.0, None, 1500.0),
-        (ConversionPolicy::Voluntary, 50.0, Some(110.0), 1100.0),
+        (ConversionPolicy::Voluntary, 150.0, None, [1500.0, 1525.0]),
+        (
+            ConversionPolicy::Voluntary,
+            50.0,
+            Some(110.0),
+            [1100.0, 1125.0],
+        ),
         (
             ConversionPolicy::MandatoryOn(maturity),
             50.0,
             Some(110.0),
-            500.0,
+            [500.0, 525.0],
         ),
         (
             ConversionPolicy::MandatoryVariable {
@@ -1310,7 +1281,7 @@ fn convertible_exact_maturity_matches_terminal_coupon_and_exercise_policy() {
             },
             50.0,
             Some(110.0),
-            500.0,
+            [500.0, 525.0],
         ),
         (
             ConversionPolicy::Window {
@@ -1319,11 +1290,11 @@ fn convertible_exact_maturity_matches_terminal_coupon_and_exercise_policy() {
             },
             150.0,
             None,
-            1000.0,
+            [1000.0, 1025.0],
         ),
     ];
-    for (policy, spot, put_pct, ex_coupon) in cases {
-        for pays_coupon in [false, true] {
+    for (policy, spot, put_pct, payoffs) in cases {
+        for (pays_coupon, payoff) in [false, true].into_iter().zip(payoffs) {
             let mut bond = lifecycle_bond();
             bond.conversion.policy = policy.clone();
             if !pays_coupon {
@@ -1340,18 +1311,13 @@ fn convertible_exact_maturity_matches_terminal_coupon_and_exercise_policy() {
             });
             // One day before maturity the lattice prices the terminal payoff;
             // on maturity day it has settled (holder view), so the value is 0.
-            let payoff = ex_coupon + if pays_coupon { 25.0 } else { 0.0 };
             for (as_of, expected) in [
                 (maturity - time::Duration::days(1), payoff),
                 (maturity, 0.0),
             ] {
-                let price = price_convertible_bond(
-                    &with_tree_steps(&bond, 20),
-                    &lifecycle_market(as_of, spot),
-                    as_of,
-                )
-                .expect("terminal payoff")
-                .amount();
+                let price = price_convertible_bond(&bond, &lifecycle_market(as_of, spot), as_of)
+                    .expect("terminal payoff")
+                    .amount();
                 assert!(
                     (price - expected).abs() < 1e-7,
                     "as_of={as_of}, policy={policy:?}: {price} vs {expected}"
@@ -1379,7 +1345,6 @@ fn maturity_day_pv_excludes_the_flows_paid_that_day() {
     use finstack_quant_valuations_core::metrics::MetricId;
     use time::macros::date;
 
-    let rate: f64 = 0.05;
     let maturity = date!(2026 - 01 - 01);
     let market = |as_of: Date| {
         lifecycle_market(as_of, 5.0)
@@ -1387,7 +1352,7 @@ fn maturity_day_pv_excludes_the_flows_paid_that_day() {
             .insert(
                 DiscountCurve::builder("USD-OIS")
                     .base_date(as_of)
-                    .knots([(0.0, 1.0), (10.0, (-rate * 10.0).exp())])
+                    .knots([(0.0, 1.0), (10.0, 0.606_530_659_712_633_4)])
                     .day_count(DayCount::Act365F)
                     .interp(InterpStyle::LogLinear)
                     .extrapolation(ExtrapolationPolicy::Extend)
@@ -1396,7 +1361,7 @@ fn maturity_day_pv_excludes_the_flows_paid_that_day() {
             )
             .expect("insert curve")
     };
-    let mut bond = with_tree_steps(&lifecycle_bond(), 20);
+    let mut bond = lifecycle_bond();
     bond.metric_pricing_overrides = bond
         .metric_pricing_overrides
         .clone()
@@ -1406,7 +1371,8 @@ fn maturity_day_pv_excludes_the_flows_paid_that_day() {
     let opening = price_convertible_bond(&bond, &market(day_before), day_before)
         .expect("day-before PV")
         .amount();
-    let expected_opening = 1025.0 * (-rate / 365.0).exp();
+    // Present value of USD 1,025 one day before payment at 5% ACT/365F.
+    let expected_opening = 1_024.859_598_657_845_7;
     assert!(
         (opening - expected_opening).abs() < 1e-6,
         "{opening} vs {expected_opening}"
@@ -1427,7 +1393,7 @@ fn maturity_day_pv_excludes_the_flows_paid_that_day() {
         )
         .expect("theta")
         .measures["theta"];
-    let expected_theta = 1025.0 - expected_opening;
+    let expected_theta = 0.140_401_342_154_286_57;
     assert!(
         (theta - expected_theta).abs() < 1e-6,
         "{theta} vs {expected_theta}"
@@ -1456,7 +1422,7 @@ fn convertible_amortization_and_pik_follow_the_live_debt_schedule() {
         .insert(
             DiscountCurve::builder("USD-OIS")
                 .base_date(as_of)
-                .knots([(0.0, 1.0), (10.0, (-1.0_f64).exp())])
+                .knots([(0.0, 1.0), (10.0, 0.367_879_441_171_442_33)])
                 .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
                 .day_count(finstack_quant_core::dates::DayCount::Act365F)
                 .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -1464,7 +1430,13 @@ fn convertible_amortization_and_pik_follow_the_live_debt_schedule() {
                 .expect("discount curve"),
         )
         .expect("insert market curve");
-    for pik in [false, true] {
+    // Analytical USD values at 10% risk free and 7% hazard. Continuous
+    // recovery applies to USD 100 in year one and the post-payment balance
+    // (50 cash or 55 PIK) in year two. Columns are 0% and 40% recovery.
+    for (pik, prices) in [
+        (false, [77.771_756_967_949_67, 81.432_879_349_699_14]),
+        (true, [89.463_669_439_939, 93.233_410_816_610_4]),
+    ] {
         let CashflowSpec::Fixed(mut spec) = create_test_bond().cashflow_spec else {
             unreachable!("fixed fixture")
         };
@@ -1487,7 +1459,7 @@ fn convertible_amortization_and_pik_follow_the_live_debt_schedule() {
                 fraction: rust_decimal::Decimal::new(5, 1),
             },
         );
-        for recovery in [0.0, 0.4] {
+        for (recovery, expected) in [0.0, 0.4].into_iter().zip(prices) {
             let hazard = 0.07;
             bond.credit_curve_id = Some("CREDIT".into());
             bond.recovery_rate = Some(recovery);
@@ -1504,17 +1476,6 @@ fn convertible_amortization_and_pik_follow_the_live_debt_schedule() {
                     .expect("hazard"),
                 )
                 .expect("insert market curve");
-            let k = 0.1 + hazard;
-            let (first, last, second_balance) = if pik {
-                (55.0, 60.5, 55.0)
-            } else {
-                (50.0, 50.0, 50.0)
-            };
-            let expected = first * (-k).exp()
-                + last * (-2.0 * k).exp()
-                + recovery * hazard / k
-                    * (100.0 * (1.0 - (-k).exp())
-                        + second_balance * ((-k).exp() - (-2.0 * k).exp()));
             let actual = price_convertible_bond(&bond, &market, as_of)
                 .expect("amortizing price")
                 .amount();
@@ -1607,7 +1568,7 @@ fn convertible_clean_price_excludes_cash_paid_before_settlement() {
         .insert(
             DiscountCurve::builder("USD-OIS")
                 .base_date(as_of)
-                .knots([(0.0, 1.0), (10.0, (-0.5_f64).exp())])
+                .knots([(0.0, 1.0), (10.0, 0.606_530_659_712_633_4)])
                 .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
                 .day_count(finstack_quant_core::dates::DayCount::Act365F)
                 .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -1617,13 +1578,9 @@ fn convertible_clean_price_excludes_cash_paid_before_settlement() {
         .expect("insert market curve");
     let settle = settlement_date(&bond, as_of).expect("settlement");
     assert_eq!(settle, date!(2025 - 07 - 02));
-    let discount = market.get_discount("USD-OIS").expect("curve");
-    let expected_dirty = 1025.0
-        * discount
-            .df_between_dates(settle, bond.maturity)
-            .expect("DF");
-    let expected_clean =
-        expected_dirty - calculate_accrued_interest(&bond, &market, as_of).expect("accrued");
+    // USD 1,025 discounted 183 ACT/365F days from settlement at 5%,
+    // less one day of 30/360 accrued interest.
+    let expected_clean = 999.485_301_185_045_2;
     let result = bond
         .price_with_metrics(
             &market,
@@ -1726,7 +1683,7 @@ fn tf_deep_in_the_money_price_ignores_the_credit_spread() {
     // At a share price of 10,000 the holder converts at once: the claim is all
     // equity, so no credit spread applies.
     let bond = create_test_bond();
-    let conversion_value = 10.0 * 10_000.0;
+    let conversion_value = 100_000.0;
     for hazard in [None, Some((0.03, 0.0)), Some((0.20, 0.4))] {
         let price = tf_price(&bond, 10_000.0, hazard);
         assert!(
@@ -1740,9 +1697,9 @@ fn tf_deep_in_the_money_price_ignores_the_credit_spread() {
 fn tf_price_falls_with_the_spread_and_recovery_scales_it() {
     let bond = create_test_bond();
     let at_the_money = 100.0;
-    let prices: Vec<f64> = [0.0_f64, 0.01, 0.03, 0.08]
+    let prices: Vec<f64> = [1e-12, 0.01, 0.03, 0.08]
         .iter()
-        .map(|&hazard| tf_price(&bond, at_the_money, Some((hazard.max(1e-12), 0.0))))
+        .map(|&hazard| tf_price(&bond, at_the_money, Some((hazard, 0.0))))
         .collect();
     assert!(
         prices.windows(2).all(|pair| pair[1] < pair[0]),
@@ -1768,12 +1725,12 @@ fn tf_price_lies_between_the_bond_floor_and_the_credit_free_price() {
     // r + s, so it is worth more than the same bond with every node treated as
     // cash and less than with no spread at all.
     let bond = create_test_bond();
-    for spot in [60.0, 100.0, 140.0] {
+    for (spot, conversion) in [(60.0, 600.0), (100.0, 1000.0), (140.0, 1400.0)] {
         let risky = tf_price(&bond, spot, Some((0.05, 0.0)));
         let credit_free = tf_price(&bond, spot, None);
         assert!(risky < credit_free, "spot {spot}: {risky} vs {credit_free}");
         assert!(
-            risky > 10.0 * spot,
+            risky > conversion,
             "spot {spot}: {risky} below conversion value"
         );
     }

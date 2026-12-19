@@ -7,10 +7,9 @@ use crate::{
     AdfRegression, Alternative, ArchLmSpec, DeflatedSharpeSpec, DistributionFamily,
     DistributionSpec, EngleGrangerSpec, FamaMacBethSpec, ForwardReturns, ForwardSpec, GarchFit,
     GarchSpec, HacKernel, HalfLifeSpec, JohansenSpec, JohansenTest, JointMetricSpec,
-    JointMetricTest, KpssRegression, KpssSpec, MarkovFit, MetricValues, PValueAdjustment,
-    ReturnRelease, ReversionSpec, RiskModel, RiskReplaySpec, RiskSpec, RollingSpec, SelectionSpec,
-    SelectionTest, SignalRelease, SignalSpec, SpreadStudy, SpreadStudySpec, VolatilitySpec,
-    WaldSpec,
+    JointMetricTest, KpssRegression, KpssSpec, MetricValues, PValueAdjustment, ReturnRelease,
+    ReversionSpec, RiskModel, RiskReplaySpec, RiskSpec, RollingSpec, SelectionSpec, SelectionTest,
+    SignalRelease, SignalSpec, SpreadStudy, SpreadStudySpec, VolatilitySpec, WaldSpec,
 };
 use finstack_quant_core::Result;
 
@@ -43,11 +42,19 @@ pub(super) fn joint_fit() -> Result<JointMetricTest> {
         |sample| {
             let n = RETURNS.len() as f64;
             let active = sample
-                .chunks_exact(2)
+                .as_chunks::<2>()
+                .0
+                .iter()
                 .map(|row| row[0] - row[1])
                 .sum::<f64>()
                 / n;
-            let fund = sample.chunks_exact(2).map(|row| row[0]).sum::<f64>() / n;
+            let fund = sample
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|row| row[0])
+                .sum::<f64>()
+                / n;
             Ok(MetricValues::Named(
                 [("active".into(), active), ("fund".into(), fund)].into(),
             ))
@@ -240,10 +247,6 @@ pub(super) fn distribution_spec() -> DistributionSpec {
         seed: 42,
         replications: 99,
     }
-}
-
-pub(super) fn markov_fit() -> Result<MarkovFit> {
-    crate::markov_switching(&RESIDUALS)
 }
 
 pub(super) fn garch_fit() -> Result<GarchFit> {

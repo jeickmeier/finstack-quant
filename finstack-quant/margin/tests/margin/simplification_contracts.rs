@@ -126,12 +126,20 @@ fn published_simm_wire_examples_are_accepted_by_the_calculator() {
     let as_of =
         finstack_quant_core::dates::Date::from_calendar_date(2025, time::Month::January, 15)
             .expect("valid date");
-    for example in schema["examples"].as_array().expect("published examples") {
-        let wire: SimmSensitivitiesJson =
-            serde_json::from_value(example.clone()).expect("decode wire example");
-        let sensitivities: SimmSensitivities = wire.into();
-        calculator
-            .calculate_from_sensitivities(&sensitivities, Currency::USD, as_of)
-            .expect("example accepted by model");
-    }
+    let examples = schema["examples"].as_array().expect("published examples");
+    assert_eq!(examples.len(), 1);
+    let example = &examples[0];
+    let wire: SimmSensitivitiesJson =
+        serde_json::from_value(example.clone()).expect("decode wire example");
+    let sensitivities: SimmSensitivities = wire.into();
+    let result = calculator
+        .calculate_from_sensitivities(&sensitivities, Currency::USD, as_of)
+        .expect("example accepted by model");
+    // SIMM v2.6 D/G/I/K worksheet for the published wire example. IR 5Y/10Y
+    // weighted USD +750k/-480k (rho .95), residual equity, regular FX.
+    // IR/equity, IR/FX, equity/FX correlations .07, .14, .39. Cent tolerance.
+    assert!((result.breakdown["IR_Delta"].amount() - 330000.0).abs() < 0.01);
+    assert_eq!(result.breakdown["Equity_Delta"].amount(), 12_500_000.0);
+    assert_eq!(result.breakdown["FX_Delta"].amount(), 2_960_000.0);
+    assert!((result.amount.amount() - 13958205.615336092).abs() < 0.01);
 }

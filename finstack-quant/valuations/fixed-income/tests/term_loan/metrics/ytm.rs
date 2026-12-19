@@ -147,7 +147,7 @@ fn test_ytm_quoted_price_applies_to_outstanding_not_commitment() {
     let amort = AmortizationSpec::CustomPrincipal {
         items: vec![(
             date!(2026 - 01 - 01),
-            Money::new(0.3 * commitment, Currency::USD).expect("valid money fixture"),
+            Money::new(3_000_000.0, Currency::USD).expect("valid money fixture"),
         )],
     };
 

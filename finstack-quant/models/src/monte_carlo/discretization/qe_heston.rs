@@ -7,10 +7,6 @@
 
 use super::super::process::heston::HestonProcess;
 use super::super::traits::{Discretization, PathState, StateKey, StepInterval};
-#[cfg(test)]
-use super::qe_common::qe_regime;
-#[cfg(test)]
-use super::qe_common::qe_step_variance;
 use super::qe_common::{QeStepConstants, qe_regime_from_constants};
 
 /// QE discretization for Heston model.
@@ -89,27 +85,6 @@ impl QeHeston {
             prepared_process_id: None,
             prepared_steps: Vec::new(),
         })
-    }
-    /// One QE step of the Heston variance process.
-    ///
-    /// Thin wrapper around [`qe_step_variance`] that plugs in the instance's
-    /// ψ threshold. See `qe_common` for the algorithm, references,
-    /// and the numerical safeguards that are shared with `QeCir`.
-    /// (Production stepping goes through [`qe_regime`] directly so the spot
-    /// leg can reuse the regime for the K0* correction; this wrapper remains
-    /// for tests.)
-    #[cfg(test)]
-    #[inline]
-    fn step_variance(
-        &self,
-        v_t: f64,
-        kappa: f64,
-        theta: f64,
-        vol_of_vol: f64,
-        dt: f64,
-        z_v: f64,
-    ) -> f64 {
-        qe_step_variance(v_t, kappa, theta, vol_of_vol, dt, z_v, self.psi_c).expect("QE sample")
     }
 
     /// Keep the ordinary QE-M arithmetic, but avoid losing either half

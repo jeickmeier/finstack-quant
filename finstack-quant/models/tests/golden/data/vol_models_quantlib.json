@@ -1383,7 +1383,6 @@
     {
       "model": "heston",
       "id": "heston_vov0.3_rho-0.5_k80_t1",
-      "skip": false,
       "comment": "passes after Kahl-Jaeckel truncation fix (put rel err ~2.2e-8)",
       "spot": 100.0,
       "strike": 80.0,
@@ -1556,7 +1555,6 @@
     {
       "model": "heston",
       "id": "heston_vov0.5_rho-0.9_k80_t1",
-      "skip": false,
       "comment": "passes after Kahl-Jaeckel truncation fix (put rel err ~1.6e-8)",
       "spot": 100.0,
       "strike": 80.0,
@@ -1577,7 +1575,6 @@
     {
       "model": "heston",
       "id": "heston_vov0.5_rho-0.9_k100_t1",
-      "skip": false,
       "comment": "passes after Kahl-Jaeckel truncation fix (rel err ~2e-9)",
       "spot": 100.0,
       "strike": 100.0,
@@ -1598,7 +1595,6 @@
     {
       "model": "heston",
       "id": "heston_vov0.5_rho-0.9_k120_t1",
-      "skip": false,
       "comment": "passes after Kahl-Jaeckel truncation fix (call rel err ~4.6e-8)",
       "spot": 100.0,
       "strike": 120.0,

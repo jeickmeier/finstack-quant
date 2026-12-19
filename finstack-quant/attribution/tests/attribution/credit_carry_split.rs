@@ -25,7 +25,19 @@ use time::Month;
 fn flat_discount(base: Date, r: f64) -> DiscountCurve {
     DiscountCurve::builder("USD-OIS")
         .base_date(base)
-        .knots([(0.0, 1.0), (1.0, (-r).exp()), (30.0, (-r * 30.0).exp())])
+        .knots([
+            (0.0, 1.0),
+            (
+                1.0,
+                finstack_quant_core::cashflow::flat_discount_factor(r, 1.0)
+                    .expect("valid continuous zero quote"),
+            ),
+            (
+                30.0,
+                finstack_quant_core::cashflow::flat_discount_factor(r, 30.0)
+                    .expect("valid continuous zero quote"),
+            ),
+        ])
         .interp(InterpStyle::LogLinear)
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -84,14 +96,16 @@ fn rate_bump_bp_config_reaches_metrics_based_pricing() {
     let default_rates = default_run.attribution.rates_curves_pnl.amount();
     let bumped_rates = bumped_run.attribution.rates_curves_pnl.amount();
 
+    // USNY-adjusted semiannual USD 25,000 payments and USD 1m
+    // principal. Central key-rate differences on each ACT/365F payment,
+    // plus Street convexity 64.56133792 from 3.025961512% T+1 yield.
+    // A cent allows for yield and sensitivity solver roundoff.
     assert!(
-        default_rates.abs() > 1.0,
-        "fixture must produce a material rates P&L, got {default_rates}"
+        (default_rates + 8_619.71000194).abs() < 0.01,
+        "{default_rates}, {bumped_rates}"
     );
     assert!(
-        (default_rates - bumped_rates).abs() > 1e-6,
-        "rate_bump_bp override must change the FD bump the pricer uses: \
-         rates P&L identical ({default_rates} vs {bumped_rates}) — the \
-         config knob is inert"
+        (bumped_rates + 8_634.48164741).abs() < 0.01,
+        "{bumped_rates}"
     );
 }

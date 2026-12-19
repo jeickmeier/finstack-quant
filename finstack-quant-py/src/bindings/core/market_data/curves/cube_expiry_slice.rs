@@ -14,8 +14,7 @@ use crate::errors::core_to_py;
 #[pyclass(
     name = "VolCubeExpirySlice",
     module = "finstack_quant.core.market_data",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyVolCubeExpirySlice {

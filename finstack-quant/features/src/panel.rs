@@ -1,16 +1,34 @@
 //! JSON and typed-spec orchestration for panel transform pipelines.
 //!
 //! [`transform_panel_json`] accepts a UTF-8 JSON [`PanelTransformSpec`] and returns
-//! a JSON object mapping operation names to output columns.
+//! a JSON [`PanelTransformResult`] (`{"columns": [...]}`) preserving operation order.
 //! [`transform_panel`] is the typed Rust entry point and preserves
 //! operation order in [`PanelTransformResult`].
 
-use crate::{CrossSectionalOp, TimeSeriesOp, transform_cross_sectional, transform_timeseries};
+use crate::cross_sectional::ResolvedCrossSectionalOp;
+use crate::index::{entity_runs, partition_by, sorted_indices};
+use crate::timeseries::ops::ResolvedTimeSeriesOp;
+use crate::{CrossSectionalOp, TimeSeriesOp};
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use finstack_quant_core::{Error, Result};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use std::collections::BTreeSet;
+
+fn deserialize_non_null_optional_value<'de, D>(
+    deserializer: D,
+) -> std::result::Result<Option<Value>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let value = Value::deserialize(deserializer)?;
+    if value.is_null() {
+        return Err(serde::de::Error::custom(
+            "panel operation 'params' must be a JSON object when provided, not null",
+        ));
+    }
+    Ok(Some(value))
+}
 
 /// Apply a list of named panel transforms from a JSON specification.
 ///
@@ -52,32 +70,73 @@ pub fn transform_panel_json(spec_json: &str) -> Result<String> {
 /// operation name is reserved or duplicated, `input` names an unknown or
 /// not-yet-evaluated column, or an operation cannot be evaluated.
 pub fn transform_panel(spec: &PanelTransformSpec) -> Result<PanelTransformResult> {
+    if let Some(entity) = spec.entity.as_ref() {
+        crate::types::validate_lengths(spec.values.len(), &[("entity", entity.len())])?;
+    }
+    if let Some(order) = spec.order.as_ref() {
+        crate::types::validate_lengths(spec.values.len(), &[("order", order.len())])?;
+    }
+    if let Some(time_key) = spec.time_key.as_ref() {
+        crate::types::validate_lengths(spec.values.len(), &[("time_key", time_key.len())])?;
+    }
     validate_operation_names(&spec.operations)?;
+    let needs_ts = spec
+        .operations
+        .iter()
+        .any(|op| matches!(op, PanelOperation::Timeseries { .. }));
+    let needs_cs = spec
+        .operations
+        .iter()
+        .any(|op| matches!(op, PanelOperation::CrossSectional { .. }));
+
+    let ts_plan = if needs_ts {
+        let entity = spec.entity.as_ref().ok_or_else(|| {
+            Error::Validation(
+                "panel transform entity is required for time-series operations".to_string(),
+            )
+        })?;
+        let order = spec.order.as_ref().ok_or_else(|| {
+            Error::Validation(
+                "panel transform order is required for time-series operations".to_string(),
+            )
+        })?;
+        let indices = sorted_indices(entity, order);
+        Some((entity, indices))
+    } else {
+        None
+    };
+    let runs = ts_plan
+        .as_ref()
+        .map(|(entity, indices)| entity_runs(entity, indices));
+
+    let cs_partitions = if needs_cs {
+        let time_key = spec.time_key.as_ref().ok_or_else(|| {
+            Error::Validation(
+                "panel transform time_key is required for cross-sectional operations".to_string(),
+            )
+        })?;
+        Some(partition_by(time_key.iter().map(String::as_str)))
+    } else {
+        None
+    };
+
     let mut columns = Vec::with_capacity(spec.operations.len());
     for operation in &spec.operations {
         let source = resolve_input(spec, &columns, operation)?;
         let output = match operation {
             PanelOperation::Timeseries { op, params, .. } => {
-                let entity = spec.entity.as_ref().ok_or_else(|| {
-                    Error::Validation(
-                        "panel transform entity is required for time-series operations".to_string(),
-                    )
+                let prepared = ResolvedTimeSeriesOp::resolve(*op, params.as_ref())?;
+                let runs = runs.as_deref().ok_or_else(|| {
+                    Error::Internal("missing prepared time-series entity runs".into())
                 })?;
-                let order = spec.order.as_ref().ok_or_else(|| {
-                    Error::Validation(
-                        "panel transform order is required for time-series operations".to_string(),
-                    )
-                })?;
-                transform_timeseries(source, entity, order, *op, params.as_ref())?
+                prepared.apply_runs(source, runs)?
             }
             PanelOperation::CrossSectional { op, params, .. } => {
-                let time_key = spec.time_key.as_ref().ok_or_else(|| {
-                    Error::Validation(
-                        "panel transform time_key is required for cross-sectional operations"
-                            .to_string(),
-                    )
+                let prepared = ResolvedCrossSectionalOp::resolve(*op, params.as_ref())?;
+                let partitions = cs_partitions.as_ref().ok_or_else(|| {
+                    Error::Internal("missing prepared cross-sectional partitions".into())
                 })?;
-                transform_cross_sectional(source, time_key, *op, params.as_ref())?
+                prepared.apply_partitions(source, partitions)?
             }
         };
         columns.push(PanelTransformColumn {
@@ -167,7 +226,11 @@ pub enum PanelOperation {
         /// Operation to evaluate.
         op: TimeSeriesOp,
         /// Optional operation parameters.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[serde(
+            default,
+            deserialize_with = "deserialize_non_null_optional_value",
+            skip_serializing_if = "Option::is_none"
+        )]
         params: Option<Value>,
         /// Source column. `None` (default) uses the previous operation output,
         /// or the raw `values` column for the first operation. May name
@@ -182,7 +245,11 @@ pub enum PanelOperation {
         /// Operation to evaluate.
         op: CrossSectionalOp,
         /// Optional operation parameters.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[serde(
+            default,
+            deserialize_with = "deserialize_non_null_optional_value",
+            skip_serializing_if = "Option::is_none"
+        )]
         params: Option<Value>,
         /// Source column. `None` (default) uses the previous operation output,
         /// or the raw `values` column for the first operation. May name
@@ -221,13 +288,71 @@ pub struct PanelTransformColumn {
 
 /// Ordered result columns from a panel transform pipeline.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields)]
+#[serde(try_from = "PanelTransformResultWire")]
 pub struct PanelTransformResult {
     /// Output columns in the same order as requested operations.
     pub columns: Vec<PanelTransformColumn>,
 }
 
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct PanelTransformResultWire {
+    columns: Vec<PanelTransformColumn>,
+}
+
+impl TryFrom<PanelTransformResultWire> for PanelTransformResult {
+    type Error = Error;
+
+    fn try_from(wire: PanelTransformResultWire) -> Result<Self> {
+        let result = Self {
+            columns: wire.columns,
+        };
+        result.validate()?;
+        Ok(result)
+    }
+}
+
 impl PanelTransformResult {
+    /// Validate restored or manually constructed result columns.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Validation`] if any column name is blank, reserved (`values`), or
+    /// duplicated, if column lengths differ, or if any present cell is non-finite.
+    pub fn validate(&self) -> Result<()> {
+        let mut names = BTreeSet::new();
+        let expected_len = self.columns.first().map_or(0, |col| col.values.len());
+        for col in &self.columns {
+            if col.name.trim().is_empty() {
+                return Err(Error::Validation(
+                    "panel transform result column name must not be empty".to_string(),
+                ));
+            }
+            if col.name == "values" {
+                return Err(Error::Validation(
+                    "panel transform result column name must not be the reserved name 'values'"
+                        .to_string(),
+                ));
+            }
+            if !names.insert(col.name.as_str()) {
+                return Err(Error::Validation(format!(
+                    "duplicate panel transform result column name '{}'",
+                    col.name
+                )));
+            }
+            if col.values.len() != expected_len {
+                return Err(Error::Validation(format!(
+                    "panel transform result column '{}' length {} does not match {}",
+                    col.name,
+                    col.values.len(),
+                    expected_len
+                )));
+            }
+            crate::types::validate_output(&col.values)?;
+        }
+        Ok(())
+    }
+
     /// Look up an output column by name.
     ///
     /// # Arguments
@@ -251,8 +376,9 @@ impl PanelTransformResult {
     /// # Errors
     ///
     /// Returns a validation error if column names are blank or duplicated, or
-    /// the columns have unequal lengths.
+    /// the columns have unequal lengths or non-finite cells.
     pub fn to_table(&self) -> Result<TableEnvelope> {
+        self.validate()?;
         let columns = self
             .columns
             .iter()

@@ -1,6 +1,5 @@
-use super::inputs::{gbm_schedule, live_inputs, paired_moments};
+use super::inputs::{gbm_schedule, live_inputs};
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_models::monte_carlo::payoff::asian::Asian;
 use finstack_quant_models::monte_carlo::pricer::path_dependent::{
     PathDependentPricer, PathDependentPricerConfig,
@@ -33,48 +32,17 @@ fn date(year: i32, month: u8, day: u8) -> Date {
         .expect("valid date")
 }
 
-/// Independent closed-form geometric-average Asian price on actual fixing
-/// times: `ln G` is normal with mean `ln S + (r - q - σ²/2)·mean(tᵢ)` and
-/// variance `σ²·ΣᵢΣⱼ min(tᵢ, tⱼ)/N²`, priced as Black-76 on `E[G]`.
-#[allow(clippy::too_many_arguments)]
-fn geometric_asian_on_times(
-    spot: f64,
-    strike: f64,
-    div_yield: f64,
-    vol: f64,
-    t_expiry: f64,
-    rate: f64,
-    times: &[f64],
-    option_type: OptionType,
-) -> f64 {
-    let n = times.len() as f64;
-    let drift = rate - div_yield - 0.5 * vol * vol;
-    let mu = spot.ln() + times.iter().map(|t| drift * t).sum::<f64>() / n;
-    let min_sum: f64 = times
-        .iter()
-        .flat_map(|a| times.iter().map(move |b| a.min(*b)))
-        .sum();
-    let var = vol * vol * min_sum / (n * n);
-    (-rate * t_expiry).exp()
-        * finstack_quant_models::closed_form::black76_price(
-            (mu + 0.5 * var).exp(),
-            strike,
-            var.sqrt(),
-            1.0,
-            option_type,
-        )
-        .expect("valid geometric Asian inputs")
-}
-
 fn market(as_of: Date, spot: f64, vol: f64, rate: f64, div_yield: f64) -> MarketContext {
-    let discount = DiscountCurve::builder("USD-OIS")
-        .base_date(as_of)
-        .day_count(DayCount::Act365F)
-        .knots([(0.0, 1.0), (5.0, (-rate * 5.0).exp())])
-        .interp(InterpStyle::LogLinear)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .expect("discount curve");
+    let discount = DiscountCurve::from_zero_rates(
+        "USD-OIS",
+        as_of,
+        &[(5.0, rate)],
+        finstack_quant_core::math::Compounding::Continuous,
+        DayCount::Act365F,
+        InterpStyle::LogLinear,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+    )
+    .expect("discount curve");
 
     let vol_surface = VolSurface::builder("SPX-VOL")
         .secondary_axis(VolSurfaceAxis::Strike)
@@ -104,14 +72,16 @@ fn market(as_of: Date, spot: f64, vol: f64, rate: f64, div_yield: f64) -> Market
 }
 
 fn market_without_vol(as_of: Date, spot: f64, rate: f64, div_yield: f64) -> MarketContext {
-    let discount = DiscountCurve::builder("USD-OIS")
-        .base_date(as_of)
-        .day_count(DayCount::Act365F)
-        .knots([(0.0, 1.0), (5.0, (-rate * 5.0).exp())])
-        .interp(InterpStyle::LogLinear)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .expect("discount curve");
+    let discount = DiscountCurve::from_zero_rates(
+        "USD-OIS",
+        as_of,
+        &[(5.0, rate)],
+        finstack_quant_core::math::Compounding::Continuous,
+        DayCount::Act365F,
+        InterpStyle::LogLinear,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+    )
+    .expect("discount curve");
 
     MarketContext::new()
         .insert(discount)
@@ -176,40 +146,14 @@ fn geometric_pricer_matches_kemna_vorst_call_benchmark() {
         OptionType::Call,
         expiry,
         strike,
-        fixing_dates.clone(),
+        fixing_dates,
     );
 
     let pv = option.value(&market, as_of).expect("asian pv").amount();
 
-    let t = option
-        .day_count
-        .year_fraction(as_of, expiry, DayCountContext::default())
-        .expect("year fraction");
-    // Benchmark on the ACTUAL fixing times (calendar quarters are not
-    // exactly uniform under ACT/365F), matching the pricer's schedule-
-    // aware formula.
-    let times: Vec<f64> = fixing_dates
-        .iter()
-        .map(|d| {
-            option
-                .day_count
-                .year_fraction(as_of, *d, DayCountContext::default())
-                .expect("year fraction")
-        })
-        .collect();
-    let expected = geometric_asian_on_times(
-        spot,
-        strike,
-        div_yield,
-        vol,
-        t,
-        rate,
-        &times,
-        OptionType::Call,
-    );
-    let expected_money = Money::new(expected, Currency::USD)
-        .expect("valid money fixture")
-        .amount();
+    // Offline Kemna-Vorst USD call, dated Act/365F fixings at days
+    // 90,181,273,365. Roundoff tolerance for the analytic price.
+    let expected_money = 6.708_019_814_447_597;
 
     assert!((pv - expected_money).abs() < 1e-12);
 }
@@ -239,7 +183,7 @@ fn asian_honours_mc_antithetic() {
         OptionType::Call,
         expiry,
         strike,
-        fixing_dates.clone(),
+        fixing_dates,
     );
     option.instrument_pricing_overrides.model_config.mc_paths = Some(20_000);
 
@@ -254,21 +198,8 @@ fn asian_honours_mc_antithetic() {
     let plain = pv_with(false);
     let antithetic = pv_with(true);
 
-    let t = option
-        .day_count
-        .year_fraction(as_of, expiry, DayCountContext::default())
-        .expect("year fraction");
-    let times: Vec<f64> = fixing_dates
-        .iter()
-        .map(|d| {
-            option
-                .day_count
-                .year_fraction(as_of, *d, DayCountContext::default())
-                .expect("year fraction")
-        })
-        .collect();
-    let reference =
-        geometric_asian_on_times(spot, strike, 0.0, vol, t, rate, &times, OptionType::Call);
+    // Same Kemna-Vorst benchmark as the analytic call.
+    let reference = 6.708_019_814_447_597;
 
     assert_ne!(
         plain.to_bits(),
@@ -301,37 +232,13 @@ fn geometric_pricer_matches_kemna_vorst_put_benchmark() {
         OptionType::Put,
         expiry,
         strike,
-        fixing_dates.clone(),
+        fixing_dates,
     );
 
     let pv = option.value(&market, as_of).expect("asian pv").amount();
 
-    let t = option
-        .day_count
-        .year_fraction(as_of, expiry, DayCountContext::default())
-        .expect("year fraction");
-    let times: Vec<f64> = fixing_dates
-        .iter()
-        .map(|d| {
-            option
-                .day_count
-                .year_fraction(as_of, *d, DayCountContext::default())
-                .expect("year fraction")
-        })
-        .collect();
-    let expected = geometric_asian_on_times(
-        spot,
-        strike,
-        div_yield,
-        vol,
-        t,
-        rate,
-        &times,
-        OptionType::Put,
-    );
-    let expected_money = Money::new(expected, Currency::USD)
-        .expect("valid money fixture")
-        .amount();
+    // Offline Kemna-Vorst USD put at days 151 and 365 with 1% dividends.
+    let expected_money = 12.801499012366174;
 
     assert!((pv - expected_money).abs() < 1e-12);
 }
@@ -365,22 +272,8 @@ fn turnbull_wakeman_respects_fully_realized_average_payoff() {
     let market = market(as_of, 100.0, 0.20, 0.05, 0.0);
     let pv = option.value(&market, as_of).expect("asian pv").amount();
 
-    let average = [102.0, 101.0, 103.0, 104.0, 100.0, 105.0]
-        .iter()
-        .sum::<f64>()
-        / fixing_dates.len() as f64;
-    let payoff = (average - 100.0).max(0.0);
-    let df = market
-        .get_discount("USD-OIS")
-        .expect("discount")
-        .df(option
-            .day_count
-            .year_fraction(as_of, expiry, DayCountContext::default())
-            .expect("year fraction"))
-        .expect("df");
-    let expected_money = Money::new(payoff * df, Currency::USD)
-        .expect("valid money fixture")
-        .amount();
+    // USD 2.50 locked in, paid 183 days later at 5% continuous.
+    let expected_money = 2.438107780668132;
 
     assert!((pv - expected_money).abs() < 1e-12);
 }
@@ -407,7 +300,7 @@ fn mc_pricer_expired_uses_realized_arithmetic_average() {
         .expect("expired MC price")
         .amount();
 
-    let expected = ((90.0_f64 + 110.0 + 120.0) / 3.0 - 100.0).max(0.0);
+    let expected = 6.666666666666667;
     assert!((pv - expected).abs() < 1e-12);
 }
 
@@ -582,20 +475,8 @@ fn turnbull_wakeman_all_fixings_past_put_discounts_deterministic_payoff() {
         .value
         .amount();
 
-    let average =
-        [92.0, 95.0, 97.0, 96.0, 94.0, 98.0].iter().sum::<f64>() / fixing_dates.len() as f64;
-    let payoff = (100.0 - average).max(0.0);
-    let df = market
-        .get_discount("USD-OIS")
-        .expect("discount")
-        .df(option
-            .day_count
-            .year_fraction(as_of, expiry, DayCountContext::default())
-            .expect("year fraction"))
-        .expect("df");
-    let expected = Money::new(payoff * df, Currency::USD)
-        .expect("valid money fixture")
-        .amount();
+    // Six observed levels give a put payout of 14/3 due in 183 days.
+    let expected = 4.551134523913851;
 
     assert!((pv - expected).abs() < 1e-12);
 }
@@ -638,35 +519,9 @@ fn turnbull_wakeman_negative_effective_strike_call_uses_forward_average_branch()
         .value
         .amount();
 
-    let disc_curve = market.get_discount("USD-OIS").expect("discount");
-    let df_expiry = disc_curve
-        .df(option
-            .day_count
-            .year_fraction(as_of, expiry, DayCountContext::default())
-            .expect("year fraction"))
-        .expect("df");
-    let spot = 100.0;
-    let q = 0.01;
-    let sum_past = [250.0, 240.0, 260.0, 255.0].iter().sum::<f64>();
-    let n = fixing_dates.len() as f64;
-    let mut sum_fwd = 0.0;
-    for date in fixing_dates.iter().copied().filter(|d| *d > as_of) {
-        let t_i = option
-            .day_count
-            .year_fraction(as_of, date, DayCountContext::default())
-            .expect("fixing year fraction");
-        let df_i = disc_curve
-            .df_between_dates(as_of, date)
-            .expect("date-based discount factor");
-        sum_fwd += spot * (-q * t_i).exp() / df_i;
-    }
-    let expected_avg = (sum_past + sum_fwd) / n;
-    let expected = Money::new(
-        (expected_avg - option.strike).max(0.0) * df_expiry,
-        Currency::USD,
-    )
-    .expect("valid money fixture")
-    .amount();
+    // Four observed and six outstanding levels. Offline discounted
+    // forward average with 4% net carry, 5% payment rate, Act/365F.
+    let expected = 59.691200627333494;
 
     assert!((pv - expected).abs() < 1e-12);
 }
@@ -814,10 +669,12 @@ fn w04_well_separated_fixings_keep_base_grid() {
 fn w05_compensated_moments_are_accurate_with_large_offset() {
     // Values with a huge offset: naive Σ(x-mean)² loses precision badly.
     let offset = 1e9;
-    let xs: Vec<f64> = (0..10_000).map(|i| offset + (i % 7) as f64).collect();
-    let ys: Vec<f64> = (0..10_000).map(|i| offset + (i % 5) as f64).collect();
-
-    let moments = paired_moments(&xs, &ys);
+    let mut moments = finstack_quant_core::math::stats::OnlineCovariance::new();
+    for i in 0..10_000 {
+        moments
+            .update(offset + (i % 7) as f64, offset + (i % 5) as f64)
+            .expect("finite observations");
+    }
     let var_x = moments
         .get_variance_x()
         .expect("finite variance_x")
@@ -827,19 +684,10 @@ fn w05_compensated_moments_are_accurate_with_large_offset() {
         .expect("finite covariance")
         .expect("at least two observations");
 
-    // Reference variance of the repeating pattern 0..7 (independent of the
-    // offset). Compute it directly on the de-offset values.
-    let centered: Vec<f64> = xs.iter().map(|v| v - offset).collect();
-    let ref_mean = centered.iter().sum::<f64>() / centered.len() as f64;
-    let ref_var = centered.iter().map(|v| (v - ref_mean).powi(2)).sum::<f64>()
-        / (centered.len() as f64 - 1.0);
-
-    assert!(
-        (var_x - ref_var).abs() < 1e-6,
-        "compensated variance {var_x} must match reference {ref_var} \
-         despite the 1e9 offset"
-    );
-    assert!(cov.is_finite(), "compensated covariance must be finite");
+    // Sample moments of the 10,000 integer residues (statistics.variance
+    // and statistics.covariance, evaluated offline before adding the offset).
+    assert!((var_x - 4.000_199_659_965_997).abs() < 1e-6);
+    assert!((cov - 0.000_100_010_001_000_100_01).abs() < 1e-6);
 }
 
 #[test]
@@ -847,13 +695,23 @@ fn coincident_model_times_preserve_all_asian_fixings() {
     let as_of = date(2025, 1, 1);
     let expiry = date(2025, 1, 31);
     let curves = market(as_of, 100.0, 0.0, 0.0, 0.0);
-    for averaging in [AveragingMethod::Arithmetic, AveragingMethod::Geometric] {
-        for option_type in [OptionType::Call, OptionType::Put] {
-            let strike = if option_type == OptionType::Call {
-                95.0
-            } else {
-                105.0
-            };
+    // Deterministic unit USD amounts from the three contractual fixings.
+    for (averaging, call, put) in [
+        (
+            AveragingMethod::Arithmetic,
+            1.6666666666666667,
+            8.333333333333334,
+        ),
+        (
+            AveragingMethod::Geometric,
+            1.5489384605630363,
+            8.451061539436964,
+        ),
+    ] {
+        for (option_type, strike, expected) in [
+            (OptionType::Call, 95.0, call),
+            (OptionType::Put, 105.0, put),
+        ] {
             let mut option = asian_option(
                 averaging,
                 option_type,
@@ -863,16 +721,6 @@ fn coincident_model_times_preserve_all_asian_fixings() {
             );
             option.day_count = DayCount::ThirtyE360;
             option.past_fixings = vec![(as_of, 90.0)];
-            option.instrument_pricing_overrides.model_config.mc_paths = Some(16);
-            let average = match averaging {
-                AveragingMethod::Arithmetic => (90.0 + 100.0 + 100.0) / 3.0,
-                AveragingMethod::Geometric => ((90.0_f64.ln() + 2.0 * 100.0_f64.ln()) / 3.0).exp(),
-            };
-            let expected = if option_type == OptionType::Call {
-                average - strike
-            } else {
-                strike - average
-            };
             let actual = crate::EXOTICS
                 .pricers()
                 .price_with_metrics(
@@ -926,15 +774,14 @@ fn geometric_asian_uses_dated_forward_and_separate_payment_discount() {
     let as_of = date(2025, 1, 1);
     let fixing = date(2025, 7, 2);
     let expiry = date(2026, 1, 1);
-    let mut option = asian_option(
+    let option = asian_option(
         AveragingMethod::Geometric,
         OptionType::Call,
         expiry,
         95.0,
         vec![fixing],
     );
-    option.instrument_pricing_overrides.model_config.mc_paths = Some(16);
-    for terminal_df in [0.9, 0.8] {
+    for (terminal_df, expected) in [(0.9, 4.5), (0.8, 4.0)] {
         let curve = DiscountCurve::builder("USD-OIS")
             .base_date(as_of)
             .day_count(DayCount::Act365F)
@@ -946,7 +793,6 @@ fn geometric_asian_uses_dated_forward_and_separate_payment_discount() {
         let curves = market(as_of, 100.0, 0.0, 0.0, 0.0)
             .insert(curve)
             .expect("insert market curve");
-        let expected = 5.0 * terminal_df;
         let actual = AsianOptionAnalyticalGeometricPricer
             .price_dyn(&option, &curves, as_of)
             .expect("analytical")
@@ -976,14 +822,11 @@ fn coincident_asian_times_retain_each_dated_forward() {
     let expiry = date(2025, 1, 31);
     let earlier = date(2025, 1, 30);
     let curves = market(as_of, 100.0, 0.0, 0.05, 0.0);
-    let discount = curves.get_discount("USD-OIS").expect("curve");
-    let first = 100.0 / discount.df_between_dates(as_of, earlier).expect("first DF");
-    let second = 100.0 / discount.df_between_dates(as_of, expiry).expect("second DF");
-    let payment_df = discount
-        .df_between_dates(as_of, expiry)
-        .expect("payment DF");
-    assert_ne!(first, second);
-    for averaging in [AveragingMethod::Arithmetic, AveragingMethod::Geometric] {
+    // Dated 29- and 30-day forwards at 5%, observed 90, payment on day 30.
+    for (averaging, expected) in [
+        (AveragingMethod::Arithmetic, 1.9286759246875498),
+        (AveragingMethod::Geometric, 1.8019775383052619),
+    ] {
         let mut option = asian_option(
             averaging,
             OptionType::Call,
@@ -993,12 +836,6 @@ fn coincident_asian_times_retain_each_dated_forward() {
         );
         option.day_count = DayCount::ThirtyE360;
         option.past_fixings = vec![(as_of, 90.0)];
-        option.instrument_pricing_overrides.model_config.mc_paths = Some(16);
-        let average = match averaging {
-            AveragingMethod::Arithmetic => (90.0 + first + second) / 3.0,
-            AveragingMethod::Geometric => ((90.0_f64.ln() + first.ln() + second.ln()) / 3.0).exp(),
-        };
-        let expected = (average - 95.0) * payment_df;
         let actual = crate::EXOTICS
             .pricers()
             .price_with_metrics(
@@ -1045,14 +882,12 @@ fn heston_asian_preserves_coincident_dates_and_dated_forwards() {
             "HESTON_V0",
             MarketScalar::unitless(1e-20).expect("valid scalar"),
         );
-    let discount = curves.get_discount("USD-OIS").expect("curve");
-    let first = 100.0 / discount.df_between_dates(as_of, earlier).expect("first DF");
-    let second = 100.0 / discount.df_between_dates(as_of, expiry).expect("second DF");
-    let payment_df = discount
-        .df_between_dates(as_of, expiry)
-        .expect("payment DF");
     let pricer = crate::exotics::asian_option::heston_mc_pricer::AsianOptionHestonMcPricer::new();
-    for averaging in [AveragingMethod::Arithmetic, AveragingMethod::Geometric] {
+    // Dated 29- and 30-day forwards at 5%, observed 90, payment on day 30.
+    for (averaging, expected) in [
+        (AveragingMethod::Arithmetic, 1.9286759246875498),
+        (AveragingMethod::Geometric, 1.8019775383052619),
+    ] {
         let mut option = asian_option(
             averaging,
             OptionType::Call,
@@ -1062,12 +897,6 @@ fn heston_asian_preserves_coincident_dates_and_dated_forwards() {
         );
         option.day_count = DayCount::ThirtyE360;
         option.past_fixings = vec![(as_of, 90.0)];
-        option.instrument_pricing_overrides.model_config.mc_paths = Some(16);
-        let average = match averaging {
-            AveragingMethod::Arithmetic => (90.0 + first + second) / 3.0,
-            AveragingMethod::Geometric => ((90.0_f64.ln() + first.ln() + second.ln()) / 3.0).exp(),
-        };
-        let expected = (average - 95.0) * payment_df;
         let actual = pricer
             .price_dyn(&option, &curves, as_of)
             .expect("Heston MC")
@@ -1096,26 +925,10 @@ fn positive_vol_coincident_fixing_control_matches_log_moment_oracle_and_mc() {
     option.day_count = DayCount::ThirtyE360;
     option.past_fixings = vec![(as_of, 90.0)];
     let curves = market(as_of, 100.0, sigma, 0.04, 0.0);
-    let discount = curves.get_discount("USD-OIS").expect("curve");
-    let df = discount
-        .df_between_dates(as_of, expiry)
-        .expect("payment DF");
-    let f1 = 100.0 / discount.df_between_dates(as_of, first).expect("first DF");
-    let f2 = 100.0 / df;
-    let t = 29.0 / 360.0;
-    // Both future fixings share the same Brownian increment: their sum
-    // has variance 4*sigma^2*T, rather than 2*sigma^2*T.
-    let variance = 4.0 * sigma * sigma * t / 9.0;
-    let mean_log = (90.0_f64.ln() + f1.ln() + f2.ln()) / 3.0 - sigma * sigma * t / 3.0;
-    let expected_g = (mean_log + 0.5 * variance).exp();
-    let d2 = (mean_log - option.strike.ln()) / variance.sqrt();
-    let expected = df
-        * (expected_g
-            * finstack_quant_core::math::special_functions::norm_cdf(d2 + variance.sqrt())
-                .expect("valid normal variate")
-            - option.strike
-                * finstack_quant_core::math::special_functions::norm_cdf(d2)
-                    .expect("valid normal variate"));
+    // Joint normal log average with both model times at 29/360
+    // and Act/365F discounting on the distinct calendar dates.
+    let t = 0.080_555_555_555_555_56;
+    let expected = 3.4307470967392892;
     let (bs, params) = live_inputs(&option, &curves, as_of).expect("dated inputs");
     let (grid, drift, multipliers) = gbm_schedule(&bs, &params.projected_fixings).expect("grid");
     assert_eq!(grid.fixing_steps, [1, 1]);
@@ -1125,8 +938,9 @@ fn positive_vol_coincident_fixing_control_matches_log_moment_oracle_and_mc() {
         (control - expected).abs() < 1e-12,
         "control={control}, oracle={expected}"
     );
-    let process = GbmProcess::new(GbmParams::new(-df.ln() / t, 0.0, sigma).expect("GBM"))
-        .with_drift_schedule(std::sync::Arc::new(drift));
+    let process =
+        GbmProcess::new(GbmParams::new(bs.r_eff().expect("rate"), bs.q, bs.sigma).expect("GBM"))
+            .with_drift_schedule(std::sync::Arc::new(drift));
     let payoff = Asian::with_history(
         finstack_quant_models::types::OptionType::Call,
         option.strike,
@@ -1139,14 +953,19 @@ fn positive_vol_coincident_fixing_control_matches_log_moment_oracle_and_mc() {
     .with_fixing_multipliers(&multipliers)
     .expect("dated scaling");
     let config = PathDependentPricerConfig {
-        num_paths: 40_000,
         seed: 20260930,
-        use_parallel: false,
         antithetic: false,
         ..Default::default()
     };
     let result = PathDependentPricer::new(config)
-        .price(&process, 100.0, grid.time_grid, &payoff, Currency::USD, df)
+        .price(
+            &process,
+            bs.spot,
+            grid.time_grid,
+            &payoff,
+            Currency::USD,
+            bs.df,
+        )
         .expect("MC")
         .estimate;
     assert!(
@@ -1176,14 +995,12 @@ fn nonflat_multifixing_geometric_asian_matches_joint_normal_moment_oracle() {
         .insert(curve)
         .expect("insert market curve");
     // For two distinct observations, Cov(log S1, log S2)=sigma^2*t1.
-    let f1 = 100.0 * (-q * t1).exp() / 0.99;
-    let f2 = 100.0 * (-q * t2).exp() / 0.90;
-    let mean_log = 0.5 * (f1.ln() + f2.ln()) - 0.25 * sigma * sigma * (t1 + t2);
-    let variance = 0.25 * sigma * sigma * (3.0 * t1 + t2);
-    let expected_g = (mean_log + 0.5 * variance).exp();
-    let d2 = (mean_log - 100.0_f64.ln()) / variance.sqrt();
-    let d1 = d2 + variance.sqrt();
-    for option_type in [OptionType::Call, OptionType::Put] {
+    // Offline joint lognormal average at 91, 273 days with 1% yield
+    // and 0.85 payment discount. USD per option.
+    for (option_type, expected) in [
+        (OptionType::Call, 8.620307391229208),
+        (OptionType::Put, 4.520177540513837),
+    ] {
         let option = asian_option(
             AveragingMethod::Geometric,
             option_type,
@@ -1191,25 +1008,6 @@ fn nonflat_multifixing_geometric_asian_matches_joint_normal_moment_oracle() {
             100.0,
             vec![date(2025, 4, 2), date(2025, 10, 1)],
         );
-        let expected = 0.85
-            * match option_type {
-                OptionType::Call => {
-                    expected_g
-                        * finstack_quant_core::math::special_functions::norm_cdf(d1)
-                            .expect("valid normal variate")
-                        - 100.0
-                            * finstack_quant_core::math::special_functions::norm_cdf(d2)
-                                .expect("valid normal variate")
-                }
-                OptionType::Put => {
-                    100.0
-                        * finstack_quant_core::math::special_functions::norm_cdf(-d2)
-                            .expect("valid normal variate")
-                        - expected_g
-                            * finstack_quant_core::math::special_functions::norm_cdf(-d1)
-                                .expect("valid normal variate")
-                }
-            };
         let actual = AsianOptionAnalyticalGeometricPricer
             .price_dyn(&option, &curves, as_of)
             .expect("analytic")
@@ -1400,10 +1198,10 @@ fn fully_observed_claim_uses_only_payment_discount_in_every_engine() {
         .build()
         .expect("curve");
     let curves = MarketContext::new().insert(curve).expect("curve only");
-    let df = 0.90_f64.powf(1.0 / 365.0);
-    for (method, average) in [
-        (AveragingMethod::Arithmetic, 110.5),
-        (AveragingMethod::Geometric, 110.0),
+    // Realized USD claim before and on payment, one Act/365F day apart.
+    for (method, expected, due) in [
+        (AveragingMethod::Arithmetic, 262.42423796163166, 262.5),
+        (AveragingMethod::Geometric, 249.92784567774441, 250.0),
     ] {
         let first = date(2025, 1, 1);
         let mut inst = asian_option(method, OptionType::Call, expiry, 100.0, vec![first, as_of]);
@@ -1427,7 +1225,6 @@ fn fully_observed_claim_uses_only_payment_discount_in_every_engine() {
                     .expect("fixed claim")
                     .value
                     .amount();
-                let expected = 25.0 * (average - 100.0) * df;
                 assert!(
                     (actual - expected).abs() < 1e-11,
                     "{clock:?} {method:?} {key:?}: {actual} vs {expected}"
@@ -1437,7 +1234,7 @@ fn fully_observed_claim_uses_only_payment_discount_in_every_engine() {
                     .expect("settlement")
                     .value
                     .amount();
-                assert!((at_payment - 25.0 * (average - 100.0)).abs() < 1e-11);
+                assert!((at_payment - due).abs() < 1e-11);
             }
         }
     }
@@ -1458,7 +1255,6 @@ fn pending_fixing_at_zero_model_time_is_not_an_observation() {
         );
         option.day_count = DayCount::ThirtyE360;
         option.past_fixings = vec![(as_of, 110.0)];
-        option.instrument_pricing_overrides.model_config.mc_paths = Some(16);
         for pricer in [
             &AsianOptionSemiAnalyticalTwPricer as &dyn Pricer,
             &AsianOptionMcPricer::new(),
@@ -1478,7 +1274,7 @@ fn single_fixing_prices_include_one_discount_factor() {
     let expiry = date(2026, 1, 1);
     let curves = market(as_of, 100.0, 0.20, 0.03, 0.03);
     // QuantLib black76_f100_k100_v0.2_t1 in settlement units.
-    let expected = 7.965_567_455_405_8 * 0.970_445_533_548_508_2;
+    let expected = 7.730149359277918;
     for averaging in [AveragingMethod::Arithmetic, AveragingMethod::Geometric] {
         let option = asian_option(averaging, OptionType::Call, expiry, 100.0, vec![expiry]);
         let pv = option.value(&curves, as_of).expect("one fixing").amount();
@@ -1509,7 +1305,6 @@ fn arithmetic_uses_dated_carry_on_both_sides_of_the_support_boundary_and_in_mc()
         110.0,
         vec![first, expiry],
     );
-    option.instrument_pricing_overrides.model_config.mc_paths = Some(16);
     let check = |inst: &AsianOption, expected: f64| {
         let analytic = inst.value(&curves, as_of).expect("analytic").amount();
         let mc = AsianOptionMcPricer::new()
@@ -1524,12 +1319,15 @@ fn arithmetic_uses_dated_carry_on_both_sides_of_the_support_boundary_and_in_mc()
     check(&option, 1.40);
     option.fixing_dates.insert(0, as_of);
     option.past_fixings = vec![(as_of, 150.0)];
-    for strike in [50.0 - 1e-6, 50.0, 50.0 + 1e-6, 120.0] {
+    // USD values at and around a zero effective strike, 0.81 payment DF.
+    for (strike, expected) in [
+        (49.999999, 60.333334143333346),
+        (50.0, 60.33333333333335),
+        (50.000001, 60.33333252333335),
+        (120.0, 3.6333333333333435),
+    ] {
         option.strike = strike;
-        check(
-            &option,
-            0.81 * ((150.0 + 100.0 + 100.0 / 0.81) / 3.0 - strike),
-        );
+        check(&option, expected);
     }
 }
 
@@ -1552,9 +1350,9 @@ fn single_fixing_mc_control_recovers_exact_discounted_premium_for_nonunit_quanti
     // Both simulated payoffs are identical. The adjusted estimator should
     // recover the exact one-year premium, discounted at the two-year payment.
     // Black F=100, K=110, sigma=0.2 and put-call parity.
-    for (side, premium) in [
-        (OptionType::Call, 4.292_010_941_409_885),
-        (OptionType::Put, 14.292_010_941_409_885),
+    for (side, expected) in [
+        (OptionType::Call, 127.0435238657326),
+        (OptionType::Put, 423.0435238657326),
     ] {
         let mut option = asian_option(
             AveragingMethod::Arithmetic,
@@ -1564,16 +1362,20 @@ fn single_fixing_mc_control_recovers_exact_discounted_premium_for_nonunit_quanti
             vec![fixing],
         );
         option.quantity = 37.0;
-        option.instrument_pricing_overrides.model_config.mc_paths = Some(256);
-        let actual = AsianOptionMcPricer::new()
-            .price_internal(&option, &curves, as_of)
-            .expect("adjusted estimator")
-            .amount();
-        let expected = 37.0 * 0.8 * premium;
-        assert!(
-            (actual - expected).abs() < 1e-10,
-            "{side:?}: {actual} vs {expected}"
-        );
+        // Exercise both the standard parallel estimator and the serial
+        // arithmetic control variate selected for 128–1023 unpaired paths.
+        for paths in [None, Some(256)] {
+            option.instrument_pricing_overrides.model_config.mc_paths = paths;
+            let actual = AsianOptionMcPricer::new()
+                .price_dyn(&option, &curves, as_of)
+                .expect("adjusted estimator")
+                .value
+                .amount();
+            assert!(
+                (actual - expected).abs() < 1e-10,
+                "{side:?} paths={paths:?}: {actual} vs {expected}"
+            );
+        }
     }
 }
 
@@ -1596,7 +1398,6 @@ fn capture_keeps_arithmetic_price_and_records_the_matching_geometric_control() {
             90.0,
             vec![date(2025, 4, 2), date(2025, 7, 2), date(2025, 10, 2)],
         );
-        option.instrument_pricing_overrides.model_config.mc_paths = Some(64);
         option
             .instrument_pricing_overrides
             .model_config

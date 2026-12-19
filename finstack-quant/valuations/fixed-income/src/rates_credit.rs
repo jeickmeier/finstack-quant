@@ -282,15 +282,9 @@ mod tests {
 
         assert_eq!(targets.discount_factors[0], 1.0);
         assert_eq!(targets.survival_probabilities[0], 1.0);
-        let expected_df = discount
-            .df_between_dates(origin, end)
-            .expect("conditional df");
-        let survival = hazard
-            .survival_at_dates(&[origin, end])
-            .expect("survival dates");
-        let expected_survival = survival[1] / survival[0];
-        assert!((targets.discount_factors[4] - expected_df).abs() < 1.0e-12);
-        assert!((targets.survival_probabilities[4] - expected_survival).abs() < 1.0e-12);
+        // One ACT/365F year at 4% continuous and 3% constant intensity.
+        assert!((targets.discount_factors[4] - 0.960_789_439_152_323_2).abs() < 1e-12);
+        assert!((targets.survival_probabilities[4] - 0.970_445_533_548_508_2).abs() < 1e-12);
         assert_eq!(targets.recovery_rate, 0.4);
     }
 
@@ -317,30 +311,24 @@ mod tests {
         let daily = build_daily_bond_rates_credit_targets(&discount, &hazard, origin, end, 2)
             .expect("daily targets");
         assert_eq!(daily.times.len(), 4);
-        assert!((daily.times[3] - 3.0 / 365.0).abs() < 1.0e-15);
+        assert!((daily.times[3] - 0.008_219_178_082_191_78).abs() < 1.0e-15);
 
         let subdaily = build_daily_bond_rates_credit_targets(&discount, &hazard, origin, end, 4)
             .expect("subdaily targets");
         // ceil(4 / 3) = two steps per day, hence six intervals.
         assert_eq!(subdaily.times.len(), 7);
-        assert!((subdaily.times[2] - 1.0 / 365.0).abs() < 1.0e-15);
+        assert!((subdaily.times[2] - 0.002_739_726_027_397_26).abs() < 1.0e-15);
     }
 
     #[test]
     fn continuous_recovery_weight_matches_closed_form_and_stable_limits() {
-        let rate: f64 = -0.015;
-        let hazard_rate: f64 = 0.015;
-        let dt: f64 = 0.25;
-        let discount = (-rate * dt).exp();
-        let survival = (-hazard_rate * dt).exp();
-        let zero_denominator = continuous_frp_weight(discount, survival).expect("weight");
-        assert!((zero_denominator - hazard_rate * dt).abs() < 1.0e-12);
-
+        // Offline continuous recovery integral, one quarter at 1.5%
+        // hazard and rates of -1.5% (removable singularity) and 4%.
+        let survival = 0.996_257_022_469_171;
+        let at_limit = continuous_frp_weight(1.003_757_040_047_308_4, survival).expect("weight");
+        assert!((at_limit - 0.00375).abs() < 1e-12);
         assert_eq!(continuous_frp_weight(0.99, 1.0).expect("zero hazard"), 0.0);
-        let positive =
-            continuous_frp_weight((-0.04_f64 * dt).exp(), survival).expect("positive weight");
-        let expected =
-            hazard_rate * (1.0 - (-(0.04 + hazard_rate) * dt).exp()) / (0.04 + hazard_rate);
-        assert!((positive - expected).abs() < 1.0e-12);
+        let positive = continuous_frp_weight(0.990_049_833_749_168_1, survival).expect("weight");
+        assert!((positive - 0.003_724_336_508_988).abs() < 1e-12);
     }
 }

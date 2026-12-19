@@ -6078,11 +6078,6 @@ For effective interest rate (EIR) amortization schedules, see [`OidEirSpec`](cra
   pro-rated across draws by draw size
 """
 
-OpenUnitIntervalF64Wire: TypeAlias = float
-"""
-Finite JSON number in the open interval `(0, 1)`.
-"""
-
 OptionType: TypeAlias = Literal["call", "put"]
 """
 Option payoff direction used by analytical and numerical model engines.
@@ -9658,6 +9653,11 @@ TableColumnRole: TypeAlias = Literal["dimension", "index", "measure", "attribute
 Optional semantic hint for a column.
 """
 
+TailConfidenceF64Wire: TypeAlias = float
+"""
+Finite JSON number in the open interval `(0.5, 1)`.
+"""
+
 class TargetOcSpec(TypedDict):
     """
     Targeted overcollateralization amortization (auto and consumer ABS).
@@ -10622,6 +10622,48 @@ Volatility model for a systematic factor or an issuer's idiosyncratic adder.
 
 The `Sample` variant stores a single variance estimate; `Ewma` additionally
 persists the smoothing parameter used at calibration time.
+"""
+
+Ewma1 = TypedDict(
+    "Ewma1",
+    {
+        "lambda": float,
+    },
+)
+
+class VolModelChoiceEwma(TypedDict):
+    """
+    RiskMetrics exponentially weighted moving-average variance.
+
+    Uncentered (zero-mean) squared moves, no demeaning step — see the
+    enum-level docs above. Implemented by `ewma_variance`. `lambda` must
+    be in the open interval `(0, 1)`; validated by
+    `validate_calibration_config`.
+
+    # References
+
+    - Longerstaey, J., & Spencer, M. (1996). *RiskMetrics — Technical
+      Document* (4th ed.). J.P. Morgan/Reuters. §5.2. `docs/REFERENCES.md#jpmorgan1996RiskMetrics`
+    """
+
+    ewma: Ewma1
+
+VolModelChoice: TypeAlias = Literal["sample"] | VolModelChoiceEwma
+"""
+Volatility model selector for the per-factor variance forecast.
+
+`Sample` is the plain (unbiased) sample variance. `Ewma` is the RiskMetrics
+finite-window exponentially weighted variance estimator (Longerstaey &
+Spencer, 1996, §5.2): both are fully supported by the calibrator.
+
+The two differ in centering: `Sample` demeans the series before squaring
+(the usual `Var(x) = E[(x − x̄)²]`), while `Ewma` does not — it recurses
+directly on squared observations (`σ²_t = λσ²_{t−1} + (1−λ)r²_{t−1}`),
+matching the RiskMetrics convention of treating financial return series as
+zero-mean. Both estimators always operate on factor and adder *moves*:
+under [`PanelSpace::Levels`] the calibrator first-differences the peeled
+level series before estimating variance, so the zero-mean convention is
+sound in either panel space.
 """
 
 VolQuoteType: TypeAlias = Literal["black_lognormal", "shifted_black_lognormal", "normal"]
@@ -13756,31 +13798,32 @@ class FactorContributionDict(TypedDict):
     """
     Identifier of the factor being reported.
     """
-    marginal_risk: float
+    marginal_risk: NotRequired[float | None]
     """
-    Marginal sensitivity of portfolio risk to the factor. Same sign
-    convention as `absolute_risk`.
+    Marginal sensitivity of portfolio risk to the factor, or `None` for
+    transformed measures (`Volatility`, `VaR`, `ExpectedShortfall`) when total
+    portfolio risk is verified zero. For `Variance`, `2 * (Σ b)_j` remains
+    defined (`Some`) even at zero portfolio variance.
     """
-    relative_risk: float
+    relative_risk: NotRequired[float | None]
     """
-    Contribution expressed as a share of total portfolio risk. Dimensionless,
-    non-negative for standard long-risk portfolios (signs of numerator and
-    denominator cancel).
+    Contribution expressed as a share of total portfolio risk, or `None`
+    when total portfolio risk is verified zero. Dimensionless, non-negative
+    for standard long-risk portfolios (signs of numerator and denominator cancel).
     """
 
 class FactorCorrelationMatrix(TypedDict):
     """
-    Static factor correlation matrix `ρ` for the covariance decomposition
-    `Σ(t) = D(t) · ρ · D(t)` where `D(t)` is the diagonal vol matrix.
+    Static factor correlation matrix `ρ` derived from the calibrated covariance matrix.
 
     `factor_ids` defines the row/column ordering; `data[i][j]` is
-    `ρ_{factor_ids[i], factor_ids[j]}`. The matrix must be square, symmetric,
-    and have unit diagonal.
+    `Some(ρ_{i, j})` when both axes have strictly positive variance, and `None`
+    when either axis has zero variance (undefined Pearson correlation).
     """
 
-    data: list[list[float]]
+    data: list[list[float | None]]
     """
-    Row-major correlation data. `data[i]` is row `i`.
+    Row-major correlation entries (`None` when either axis has zero variance).
     """
     factor_ids: list[Id]
     """
@@ -17131,9 +17174,9 @@ class VarConfig(TypedDict):
     [`crate::metrics::risk::MarketHistory`].
     """
 
-    confidence_level: NotRequired[OpenUnitIntervalF64Wire]
+    confidence_level: NotRequired[TailConfidenceF64Wire]
     """
-    Confidence level (e.g., 0.95 for 95% VaR, 0.99 for 99% VaR)
+    Confidence level strictly in `(0.5, 1)` (e.g., 0.95 for 95% VaR, 0.99 for 99% VaR)
     """
     method: NotRequired[VarMethod]
     """
@@ -17601,6 +17644,56 @@ Corporate ABL borrowing-base specification capping drawable availability on a
 [`RevolvingCredit`](super::RevolvingCredit).
 """
 
+class CovarianceCalibrationDiagnostics(TypedDict):
+    """
+    Provenance, PSD repair metrics, and pre-regularization diagnostics for covariance estimation.
+    """
+
+    annualization_factor: float
+    """
+    Annualization multiplier applied once (`252.0`, `12.0`, or `4.0`).
+    """
+    max_repair_distance: NotRequired[float | None]
+    """
+    Configured maximum allowed Frobenius projection distance for repair strategies.
+    """
+    observation_count: int
+    """
+    Number of aligned bp-change observations used to estimate covariance and variances.
+    """
+    observation_span: NotRequired[DateRange | None]
+    """
+    Date span `(first_move_date, last_move_date)` of the aligned bp-change panel.
+    """
+    pre_ridge_correlation: NotRequired[FactorCorrelationMatrix | None]
+    """
+    Sample (or repaired) Pearson correlation before diagonal ridge addition.
+    """
+    repair_applied: bool
+    """
+    Whether nearest-correlation PSD projection ran on the sample correlation matrix.
+    """
+    repair_distance: NotRequired[float | None]
+    """
+    Actual Frobenius projection distance `||rho_repaired - rho_raw||_F` when projection ran.
+    """
+    shrinkage_intensity: NotRequired[float | None]
+    """
+    Estimated Ledoit–Wolf shrinkage intensity `delta*` in `[0, 1]`, when `strategy == "ledoit_wolf"`.
+    """
+    standalone_factor_variances: NotRequired[dict[str, float]]
+    """
+    Standalone annualized marginal factor variances (`Sample` or `Ewma`) for diagnostics.
+    """
+    strategy: str
+    """
+    Elected covariance strategy (`"diagonal"`, `"full_sample_repaired"`, `"ridge"`, or `"ledoit_wolf"`).
+    """
+    vol_model: VolModelChoice
+    """
+    Marginal variance estimator selected on the panel.
+    """
+
 class CovenantDict(TypedDict):
     """
     Financial covenant specification with test frequency and consequences.
@@ -17790,6 +17883,10 @@ class CreditCalibrationDiagnostics(TypedDict):
     One entry per hierarchy level: `BTreeMap<bucket_path, member_count>`.
     Counts every issuer assigned to the bucket regardless of
     [`IssuerBetaMode`]; the same full-membership count gates fold-up.
+    """
+    covariance: NotRequired[CovarianceCalibrationDiagnostics | None]
+    """
+    Covariance assembly diagnostics, repair distance, and estimator metadata.
     """
     fold_ups: list[FoldUpRecord]
     """
@@ -29408,13 +29505,13 @@ class CreditFactorModelDict(TypedDict):
     """
     static_correlation: FactorCorrelationMatrix
     """
-    Correlation estimate retained from covariance calibration.
+    Correlation estimate derived from the authoritative covariance matrix.
 
-    `config.covariance` is authoritative for both point-in-time risk and
-    horizon forecasts. Under ridge this correlation precedes the diagonal
-    ridge addition; under Ledoit-Wolf it is derived from the shrunk
-    covariance. Combining it with the unregularized `vol_state.factors`
-    does not generally reconstruct the selected covariance estimator.
+    Both `static_correlation` and `vol_state.factors` reflect the final
+    `config.covariance` (including after ridge or Ledoit-Wolf shrinkage).
+    Zero-variance axes map to `None`. Diagnostic `pre_ridge_correlation`
+    and `standalone_factor_variances` are preserved separately in
+    `diagnostics.covariance`.
     """
     use_returns_or_levels: PanelSpace
     """
@@ -29422,7 +29519,12 @@ class CreditFactorModelDict(TypedDict):
     """
     vol_state: VolState
     """
-    EWMA or sample vol state at the anchor date.
+    Factor variances derived from `config.covariance` and issuer residual
+    variances at the anchor date.
+
+    `vol_state.factors` mirrors the diagonal of `config.covariance`;
+    standalone pre-regularization Sample/EWMA factor variances are recorded
+    in `diagnostics.covariance.standalone_factor_variances`.
     """
 
 class Expr(TypedDict):
@@ -30962,6 +31064,7 @@ __all__ = [
     "CorrelationStructure",
     "CorrelationWire",
     "CouponType",
+    "CovarianceCalibrationDiagnostics",
     "Covenant",
     "CovenantBreach",
     "CovenantConsequence",
@@ -31266,7 +31369,6 @@ __all__ = [
     "ObservationCutoff",
     "OidEirSpec",
     "OidPolicy",
-    "OpenUnitIntervalF64Wire",
     "OptionType",
     "OtcMarginSpec",
     "OveradvancePolicy",
@@ -31450,6 +31552,7 @@ __all__ = [
     "TableColumnData",
     "TableColumnRole",
     "TableEnvelope",
+    "TailConfidenceF64Wire",
     "TargetOcSpec",
     "Tarn",
     "TaylorAttributionConfig",
@@ -31503,6 +31606,7 @@ __all__ = [
     "VolCube",
     "VolInterpolationMode",
     "VolModel",
+    "VolModelChoice",
     "VolQuoteType",
     "VolState",
     "VolSurface",

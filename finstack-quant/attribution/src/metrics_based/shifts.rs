@@ -723,7 +723,7 @@ fn measure_inflation_curve_tenor_shifts_bp(
             alpha: t,
             scale: RateDiffScale::Decimal,
         })?;
-        let r0 = (i0_m / i0_a).ln() / t;
+        let r0 = finstack_quant_core::math::stable_positive_log_ratio(i0_m, i0_a)? / t;
         if !r0.is_finite() {
             return Err(Error::Validation(format!(
                 "baseline annual CPI log-growth overflowed at tenor {t} for '{curve_id}'"

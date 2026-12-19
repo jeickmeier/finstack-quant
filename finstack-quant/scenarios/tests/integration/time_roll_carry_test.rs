@@ -21,10 +21,6 @@ use finstack_quant_scenarios::{
 use finstack_quant_valuations::instruments::Instrument;
 use time::macros::date;
 
-fn df(days: f64) -> f64 {
-    0.96_f64.powf(days / 365.0)
-}
-
 fn curve(id: &str, base: Date) -> DiscountCurve {
     DiscountCurve::builder(id)
         .base_date(base)
@@ -125,8 +121,7 @@ fn fx_forward_settling_on_the_roll_date_carries_only_its_pv_move() {
     let mut forward = FxForward::example().expect("forward");
     forward.maturity = date!(2025 - 06 - 18);
     let report = roll_1w(&mut market, as_of, Box::new(forward));
-    let expected = 20_000.0 * (1.0 - df(7.0));
-    assert!((expected - 15.65).abs() < 5e-3, "hand value {expected}");
+    let expected = 15.651623792585223;
     assert_carry(&report, "EURUSD-FWD-6M", Currency::USD, expected);
 }
 
@@ -144,8 +139,7 @@ fn forward_start_deposit_carry_counts_the_draw_it_rolls_out_of_pv() {
     deposit.maturity = date!(2024 - 04 - 04);
     let mut market = usd_market(as_of);
     let report = roll_1w(&mut market, as_of, Box::new(deposit.clone()));
-    let expected = 101_137.5 * df(86.0) - 100_000.0 - (101_137.5 * df(93.0) - 100_000.0 * df(2.0));
-    assert!((expected - 56.025).abs() < 1e-3, "hand value {expected}");
+    let expected = 56.02496502593567;
     assert_carry(&report, deposit.id.as_str(), Currency::USD, expected);
 }
 
@@ -175,8 +169,7 @@ fn repo_starting_on_the_valuation_date_carries_its_interest_not_its_notional() {
         MarketScalar::price(Money::from((11_000_i64, Currency::USD))),
     );
     let report = roll_1w(&mut market, as_of, Box::new(repo));
-    let repayment = 1_000_000.0 * (1.0 + 0.05 * 91.0 / 360.0);
-    let expected = repayment * (df(84.0) - df(91.0));
+    let expected = 785.0620095776533;
     assert_carry(&report, "REPO-1W", Currency::USD, expected);
 }
 
@@ -211,9 +204,7 @@ fn when_issued_bond_carry_has_no_purchase_draw() {
         .expect("bond");
     let mut market = usd_market(as_of);
     let report = roll_1w(&mut market, as_of, Box::new(bond));
-    let long_df = |years: f64| 0.96 * (0.8_f64 / 0.96).powf((years - 1.0) / 4.0);
-    let pv0 = 5.0 * long_df(369.0 / 365.0) + 105.0 * long_df(734.0 / 365.0);
-    let expected = pv0 * (1.0 / df(7.0) - 1.0);
+    let expected = 0.07914814019190906;
     assert_carry(&report, "WI-BOND", Currency::USD, expected);
 }
 
@@ -224,6 +215,7 @@ fn option_and_market(
     as_of: Date,
     expiry: Date,
     spot: f64,
+    expiries: [f64; 2],
 ) -> (
     finstack_quant_valuations::instruments::equity::equity_option::EquityOption,
     MarketContext,
@@ -232,7 +224,6 @@ fn option_and_market(
         VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
     };
     use finstack_quant_valuations::instruments::equity::equity_option::EquityOption;
-    let expiry_years = (expiry - as_of).whole_days() as f64 / 365.0;
     let mut option = EquityOption::example().expect("option");
     option.strike = 100.0;
     option.expiry = expiry;
@@ -245,7 +236,7 @@ fn option_and_market(
     .expect("clock");
     let surface = VolSurface::builder("EQUITY-VOL")
         .expiry_clock(clock)
-        .expiries(&[0.25_f64.min(expiry_years / 2.0), expiry_years])
+        .expiries(&expiries)
         .secondary_values(&[50.0, 150.0])
         .secondary_axis(VolSurfaceAxis::Strike)
         .quote_type(VolQuoteType::BlackLognormal)
@@ -273,14 +264,8 @@ fn option_and_market(
     (option, market)
 }
 
-/// Black-Scholes call on 100 shares, struck at 100, zero rates and dividends.
-fn call_100(spot: f64, years: f64, vol: f64) -> f64 {
-    use finstack_quant_core::math::special_functions::norm_cdf_unchecked as n;
-    let d1 = ((spot / 100.0).ln() + 0.5 * vol * vol * years) / (vol * years.sqrt());
-    let d2 = d1 - vol * years.sqrt();
-    100.0 * (spot * n(d1) - 100.0 * n(d2))
-}
-
+// Fixed Black-Scholes controls computed offline with the standard normal CDF,
+// 100 shares, strike 100, zero rates and dividends, ACT/365F.
 #[test]
 fn equity_option_carry_holds_the_opening_vol() {
     // Expiry 182 days out, at the 30% knot. A week later 175 days remain,
@@ -289,7 +274,12 @@ fn equity_option_carry_holds_the_opening_vol() {
     // Master values t1 on the unrolled surface, whose clock is anchored on
     // t0, so the option fails at t1 and lands in `failed_instruments`.
     let as_of = date!(2025 - 01 - 01);
-    let (mut option, mut market) = option_and_market(as_of, date!(2025 - 07 - 02), 100.0);
+    let (mut option, mut market) = option_and_market(
+        as_of,
+        date!(2025 - 07 - 02),
+        100.0,
+        [0.25, 0.4986301369863014],
+    );
     option.metric_pricing_overrides.theta_period =
         Some(finstack_quant_core::dates::Tenor::parse("1W").expect("1W"));
     let theta = option
@@ -302,7 +292,7 @@ fn equity_option_carry_holds_the_opening_vol() {
         .expect("theta")
         .measures["theta"];
     let report = roll_1w(&mut market, as_of, Box::new(option));
-    let expected = call_100(100.0, 175.0 / 365.0, 0.30) - call_100(100.0, 182.0 / 365.0, 0.30);
+    let expected = -16.32170362855163;
     assert_carry(&report, "SPX-CALL-4500", Currency::USD, expected);
     assert!((theta - expected).abs() < 1e-6, "theta {theta}");
 }
@@ -314,8 +304,13 @@ fn option_expiring_inside_the_roll_is_valued_at_expiry() {
     // and the roll ends its life there:
     //   carry = 1,000 - C(3d, 30%)
     let as_of = date!(2025 - 01 - 01);
-    let (option, mut market) = option_and_market(as_of, date!(2025 - 01 - 04), 110.0);
+    let (option, mut market) = option_and_market(
+        as_of,
+        date!(2025 - 01 - 04),
+        110.0,
+        [0.00410958904109589, 0.00821917808219178],
+    );
     let report = roll_1w(&mut market, as_of, Box::new(option));
-    let expected = 1_000.0 - call_100(110.0, 3.0 / 365.0, 0.30);
+    let expected = -0.01639616681222833;
     assert_carry(&report, "SPX-CALL-4500", Currency::USD, expected);
 }

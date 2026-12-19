@@ -17,7 +17,9 @@ instrument_class!(
     /// console.log(future.id);
     /// future.free();
     /// ```
-    JsRangeAccrual, "RangeAccrual", RangeAccrual
+    JsRangeAccrual,
+    "RangeAccrual",
+    RangeAccrual
 );
 instrument_surface!(
     JsRangeAccrual,
@@ -58,13 +60,19 @@ builder_class!(
     /// updated.free();
     /// initial.free();
     /// ```
-    JsRangeAccrualBuilder, "RangeAccrualBuilder", RangeAccrualBuilder, JsRangeAccrual, |b| b.build()
+    JsRangeAccrualBuilder,
+    "RangeAccrualBuilder",
+    RangeAccrualBuilder,
+    JsRangeAccrual,
+    |b| b.build()
 );
 
 to_builder_method!(
     /// Seed an independent builder from the complete contract.
     /// @returns Builder carrying contractual terms, settlement state and market identifiers.
-    JsRangeAccrual, "RangeAccrual", JsRangeAccrualBuilder
+    JsRangeAccrual,
+    "RangeAccrual",
+    JsRangeAccrualBuilder
 );
 
 setters!(JsRangeAccrualBuilder, "RangeAccrualBuilder", {

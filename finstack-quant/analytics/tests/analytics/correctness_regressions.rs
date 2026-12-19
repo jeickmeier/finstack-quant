@@ -62,12 +62,11 @@ fn multi_factor_regression_rejects_non_finite_rescaled_coefficients() {
 
 #[test]
 fn multi_factor_regression_computes_finite_large_residual_volatility() {
-    let scale = 1e200;
     let dates = (1..=5).map(|day| d(2024, Month::January, day)).collect();
     let perf = Performance::new(&crate::support::returns_panel(
         d(2023, Month::December, 31),
         dates,
-        vec![vec![3.0 * scale, scale, 3.0 * scale, scale, 3.0 * scale]],
+        vec![vec![3e200, 1e200, 3e200, 1e200, 3e200]],
         vec!["PORT".into()],
         None,
         PeriodKind::Daily,
@@ -79,11 +78,11 @@ fn multi_factor_regression_computes_finite_large_residual_volatility() {
         .expect("squared residual overflow must not reject representable statistics");
     // The factor is orthogonal to centered returns. The fitted intercept is
     // 2.2 * scale and SSR is 4.8 * scale^2, with three residual degrees of freedom.
-    assert_close(fit.alpha / scale, 2.2 * 252.0);
-    assert!(fit.betas[0].abs() / scale < 1e-12);
+    assert!((fit.alpha - 5.544e202).abs() < 1e188);
+    assert!(fit.betas[0].abs() < 1e188);
     assert_close(fit.r_squared, 0.0);
-    assert_close(fit.adjusted_r_squared, -1.0 / 3.0);
-    assert_close(fit.residual_vol / scale, (4.8_f64 / 3.0 * 252.0).sqrt());
+    assert_close(fit.adjusted_r_squared, -0.3333333333333333);
+    assert!((fit.residual_vol - 2.0079840636817812e+201).abs() < 1e188);
 }
 
 #[test]
@@ -317,14 +316,13 @@ fn benchmark_relative_metrics_use_overlapping_dates_only() {
     assert_close(greeks.beta, 2.0);
     assert_close(greeks.r_squared, 1.0);
     assert_close(greeks.adjusted_r_squared, 1.0);
-    assert!(perf.treynor(0.0).unwrap()[1].is_finite());
+    assert_close(perf.treynor(0.0).unwrap()[1], 0.24);
     assert_close(
         perf.correlation_matrix().expect("psd correlation").matrix[0][1],
         1.0,
     );
 
-    let expected_up_capture = ((1.02_f64 * 1.04_f64 * 1.06_f64).powf(12.0 / 3.0) - 1.0)
-        / ((1.01_f64 * 1.02_f64 * 1.03_f64).powf(12.0 / 3.0) - 1.0);
+    let expected_up_capture = 2.235875258764262;
     assert_close(perf.up_capture().unwrap()[1], expected_up_capture);
 }
 
@@ -395,10 +393,7 @@ fn drawdown_cache_refreshes_across_repeated_date_window_resets() {
     let refreshed = perf.get_drawdown_series();
     let refreshed_port = &refreshed[0];
     assert_eq!(refreshed_port.len(), 1);
-    assert!(
-        refreshed_port[0] < 0.0,
-        "cache should refresh when the active date window changes"
-    );
+    assert_close(refreshed_port[0], -0.15384615384615385);
     assert_eq!(
         perf.max_drawdown().unwrap(),
         vec![refreshed_port[0]],
@@ -476,14 +471,14 @@ fn performance_calmar_matches_cagr_over_absolute_max_drawdown() {
     let max_dd = perf.max_drawdown().unwrap()[0];
     assert_close(max_dd, -0.244);
 
-    let expected_cagr = 0.898128_f64.powf(365.0 / 5.0) - 1.0;
+    let expected_cagr = -0.9996076341159954; // Actual/365 over five days
     let cagr = perf
         .cagr(CagrDayCount::default(), DayCountContext::default())
         .expect("valid CAGR")[0];
     assert_close(cagr, expected_cagr);
 
     let calmar = perf.calmar().expect("valid Calmar")[0];
-    assert_close(calmar, cagr / max_dd.abs());
+    assert_close(calmar, -4.096752598836047);
 }
 
 #[test]
@@ -888,7 +883,7 @@ fn performance_regression_outputs_are_nan_for_constant_benchmark() {
     assert!(beta.ci_lower.is_nan());
     assert!(beta.ci_upper.is_nan());
     assert!(perf.treynor(0.0).unwrap()[0].is_nan());
-    let annual_arithmetic_cash = (0.02_f64.ln_1p() / 252.0).exp_m1() * 252.0;
+    let annual_arithmetic_cash = 0.01980340538014764;
     assert!((perf.m_squared(0.02).unwrap()[0] - annual_arithmetic_cash).abs() < 1e-14);
     assert!(perf.r_squared().unwrap()[0].is_nan());
 
@@ -959,7 +954,7 @@ fn return_panel_requires_actual_opening_and_explicit_metric_context() {
     assert!(perf.mean_return(true).is_err());
     assert!(perf.sharpe(0.0).is_err());
     assert!(perf.beta().is_err());
-    let expected = 1.1_f64.powf(365.0 / 8.0) - 1.0;
+    let expected = 76.36441756990038; // Actual/365 over eight days.
     assert_close(
         perf.cagr(CagrDayCount::default(), DayCountContext::default())
             .unwrap()[0],

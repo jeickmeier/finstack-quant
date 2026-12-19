@@ -133,3 +133,39 @@ impl Pricer for BondPricer {
             .map_err(|error| PricingError::from_core(error, self.error_context(bond)))
     }
 }
+
+#[cfg(test)]
+impl BondPricer {
+    // Keep the registry's custom-dispatch path observable while delegating
+    // all model validation and pricing to the ordinary bond adapter.
+    pub(crate) fn record_dates(
+        self,
+        dates: std::sync::Arc<std::sync::Mutex<Vec<Date>>>,
+    ) -> impl Pricer {
+        struct Recording(BondPricer, std::sync::Arc<std::sync::Mutex<Vec<Date>>>);
+        impl Pricer for Recording {
+            fn key(&self) -> PricerKey {
+                self.0.key()
+            }
+            fn price_dyn(
+                &self,
+                instrument: &dyn Instrument,
+                market: &MarketContext,
+                as_of: Date,
+            ) -> std::result::Result<ValuationResult, PricingError> {
+                self.1.lock().unwrap().push(as_of);
+                self.0.price_dyn(instrument, market, as_of)
+            }
+            fn price_raw_dyn(
+                &self,
+                instrument: &dyn Instrument,
+                market: &MarketContext,
+                as_of: Date,
+            ) -> std::result::Result<f64, PricingError> {
+                self.1.lock().unwrap().push(as_of);
+                self.0.price_raw_dyn(instrument, market, as_of)
+            }
+        }
+        Recording(self, dates)
+    }
+}

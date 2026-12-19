@@ -28,16 +28,15 @@ pub fn flat_price_curve(id: &str, as_of: Date, price: f64, tenor_years: f64) -> 
 /// * `id` - Curve identifier the market context is keyed by.
 /// * `as_of` - Curve base date.
 /// * `spot` - Spot price in the commodity's quote units; the near knot.
-/// * `carry_rate` - Continuously compounded annual cost of carry, as a decimal; the far knot is `spot * exp(carry_rate * tenor_years)`.
+/// * `far_price` - Quoted forward price at the far knot, in the same units as spot.
 /// * `tenor_years` - Time of the far knot in years from `as_of`.
 pub fn contango_price_curve(
     id: &str,
     as_of: Date,
     spot: f64,
-    carry_rate: f64,
+    far_price: f64,
     tenor_years: f64,
 ) -> PriceCurve {
-    let far_price = spot * (carry_rate * tenor_years).exp();
     PriceCurve::builder(id)
         .kind(finstack_quant_core::market_data::term_structures::PriceCurveKind::Price)
         .day_count(finstack_quant_core::dates::DayCount::Act365F)

@@ -7,6 +7,8 @@ The crate is standalone from `finstack-quant-valuations` so consumers can share
 CSA terms, IM/VM engines, registry-backed defaults, and capital helpers without
 pulling in the instrument stack.
 
+Shared calculation ownership is indexed in [`ARCHITECTURE.md`](../../ARCHITECTURE.md#calculation-index).
+
 ## Position in the stack
 
 Depends only on `finstack-quant-core` (plus `serde`, `serde_json`, `time`,
@@ -83,8 +85,11 @@ sensitivities.add_equity_delta("AAPL", 100_000.0);
 
 let as_of = Date::from_calendar_date(2025, Month::January, 15).expect("valid date");
 let result = calc.calculate_from_sensitivities(&sensitivities, Currency::USD, as_of)?;
-assert!(result.amount.amount() >= 0.0);
-assert!(result.breakdown.contains_key("IR_Delta"));
+// ISDA SIMM v2.6 D, G and K. Weights 60 bp and 50%, correlation 7%.
+// Allow one cent of rounding in the correlated USD amount.
+assert_eq!(result.breakdown["IR_Delta"].amount(), 3_000_000.0);
+assert_eq!(result.breakdown["Equity_Delta"].amount(), 5_000_000.0);
+assert!((result.amount.amount() - 6008327.554319921).abs() < 0.01);
 # Ok::<(), finstack_quant_core::Error>(())
 ```
 
@@ -111,6 +116,8 @@ let as_of = Date::from_calendar_date(2025, Month::January, 15).expect("valid dat
 
 let result = calc.calculate(exposure, posted, as_of)?;
 assert!(result.requires_call());
+assert_eq!(result.collect_amount, Money::from((2_000_000_i64, Currency::USD)));
+assert_eq!(result.post_amount, Money::zero(Currency::USD));
 # Ok::<(), finstack_quant_core::Error>(())
 ```
 

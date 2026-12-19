@@ -77,6 +77,27 @@ pub enum Error {
     /// Structured portfolio materialization diagnostics.
     #[error("Portfolio materialization failed: {}", .0.summary())]
     MaterializationFailed(Box<finstack_quant_core::contract::ValidationReport>),
+
+    /// A numerical calculation exceeded finite representable range or
+    /// positive weights/capitals underflowed or overflowed target bounds.
+    #[error("Numerical range error: {0}")]
+    NumericalRange(String),
+
+    /// An iterative portfolio solver failed to meet its convergence
+    /// tolerance within the configured sweep budget.
+    #[error(
+        "Risk-budget solver did not converge within {max_sweeps} sweeps (after {sweeps} sweeps, max relative error {max_relative_error:.3e} > tolerance {tolerance:.3e})"
+    )]
+    SolverExhausted {
+        /// Number of sweeps completed.
+        sweeps: usize,
+        /// Configured maximum sweep count.
+        max_sweeps: usize,
+        /// Achieved worst relative risk-share error across active sleeves.
+        max_relative_error: f64,
+        /// Requested relative convergence tolerance.
+        tolerance: f64,
+    },
 }
 
 impl Error {
@@ -138,6 +159,7 @@ impl Error {
             Error::InvalidInput(_)
             | Error::ContractLimitExceeded { .. }
             | Error::MaterializationFailed(_) => ErrorKind::Validation,
+            Error::NumericalRange(_) | Error::SolverExhausted { .. } => ErrorKind::Computation,
         }
     }
 
@@ -177,6 +199,40 @@ impl Error {
             what: what.into(),
             found,
             limit,
+        }
+    }
+
+    /// Create a numerical-range failure, distinct from caller validation
+    /// errors and solver iteration exhaustion.
+    ///
+    /// # Arguments
+    ///
+    /// * `msg` - Description of the overflow, underflow, or range violation.
+    pub fn numerical_range(msg: impl Into<String>) -> Self {
+        Self::NumericalRange(msg.into())
+    }
+
+    /// Create a solver-exhaustion error when cyclic coordinate descent fails
+    /// to achieve the caller's tolerance within the sweep cap.
+    ///
+    /// # Arguments
+    ///
+    /// * `sweeps` - Number of sweeps executed before stopping.
+    /// * `max_sweeps` - Caller-configured maximum sweep budget.
+    /// * `max_relative_error` - Maximum relative risk-share error achieved.
+    /// * `tolerance` - Caller-configured relative error tolerance.
+    #[must_use]
+    pub fn solver_exhausted(
+        sweeps: usize,
+        max_sweeps: usize,
+        max_relative_error: f64,
+        tolerance: f64,
+    ) -> Self {
+        Self::SolverExhausted {
+            sweeps,
+            max_sweeps,
+            max_relative_error,
+            tolerance,
         }
     }
 }
@@ -248,6 +304,14 @@ mod tests {
             (
                 Error::contract_limit_exceeded("bytes", 2, 1),
                 ErrorKind::Validation,
+            ),
+            (
+                Error::numerical_range("positive weight underflowed"),
+                ErrorKind::Computation,
+            ),
+            (
+                Error::solver_exhausted(10, 10, 1e-3, 1e-10),
+                ErrorKind::Computation,
             ),
         ];
         for (error, kind) in cases {

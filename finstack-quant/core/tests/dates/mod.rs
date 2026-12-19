@@ -9,7 +9,7 @@
 //!
 //! # Test Organization
 //!
-//! - `common`: Shared test helpers (TestCal, make_date, DAYCOUNT_TOLERANCE)
+//! - `common`: Shared date, calendar and tolerance helpers
 //! - `calendars`: Built-in regional calendar holiday tests
 //! - `adjustment`: Business day convention tests
 //! - `registry`: free calendar lookup and resolution tests

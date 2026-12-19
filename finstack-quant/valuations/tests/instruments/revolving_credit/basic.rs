@@ -16,20 +16,22 @@ use finstack_quant_valuations::metrics::MetricId;
 use time::macros::date;
 
 fn build_flat_discount_curve(rate: f64, base_date: Date, curve_id: &str) -> DiscountCurve {
-    DiscountCurve::builder(curve_id)
-        .base_date(base_date)
-        .day_count(DayCount::Act360)
-        .knots([
-            (0.0, 1.0),
-            (1.0, (-rate).exp()),
-            (5.0, (-rate * 5.0).exp()),
-            (10.0, (-rate * 10.0).exp()),
-            (30.0, (-rate * 30.0).exp()),
-        ])
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .unwrap()
+    DiscountCurve::from_zero_rates(
+        curve_id,
+        base_date,
+        &[
+            (0.0, rate),
+            (1.0, rate),
+            (5.0, rate),
+            (10.0, rate),
+            (30.0, rate),
+        ],
+        finstack_quant_core::math::Compounding::Continuous,
+        DayCount::Act360,
+        finstack_quant_core::math::interp::InterpStyle::MonotoneConvex,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+    )
+    .expect("valid discount fixture")
 }
 
 #[test]
@@ -387,10 +389,6 @@ fn test_revolving_credit_cs01_stochastic_without_credit_curve_errors() {
                 mc_config: None,
             },
         )))
-        .instrument_pricing_overrides(
-            finstack_quant_valuations::instruments::pricing_overrides::InstrumentPricingOverrides::default()
-                .with_mc_paths(16),
-        )
         .discount_curve_id("USD-OIS".into())
         // No credit_curve_id → CS01 must error, not read 0.0.
         .recovery_rate(0.0)
@@ -659,16 +657,11 @@ fn test_overdraw_validation() {
         .recovery_rate(0.0)
         .build();
 
-    assert!(result.is_err(), "Construction should reject an overdraw");
-
-    if let Err(e) = result {
-        let err_msg = format!("{}", e);
-        assert!(
-            err_msg.contains("exceed commitment") || err_msg.contains("Validation"),
-            "Error should mention exceeding commitment, got: {}",
-            err_msg
-        );
-    }
+    assert!(matches!(
+        result,
+        Err(finstack_quant_core::Error::Validation(message))
+            if message.contains("Draw on 2025-03-01 would exceed commitment limit")
+    ));
 }
 
 #[test]
@@ -723,13 +716,14 @@ fn test_deterministic_with_credit_risk() {
     let disc_curve = build_flat_discount_curve(0.04, val_date, "USD-OIS");
 
     // Hazard curve: 99% survival at 1Y, 92% at 5Y (moderate credit quality)
-    let hazard_curve = HazardCurve::builder("BORROWER-A")
-        .base_date(val_date)
-        .recovery_rate(0.40)
-        .knots(vec![(1.0, 0.99), (2.0, 0.975), (3.0, 0.96), (5.0, 0.92)])
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .build()
-        .unwrap();
+    let hazard_curve = HazardCurve::from_survival_probs(
+        "BORROWER-A",
+        val_date,
+        &[(1.0, 0.99), (2.0, 0.975), (3.0, 0.96), (5.0, 0.92)],
+        0.40,
+        DayCount::Act365F,
+    )
+    .expect("borrower survival quotes");
 
     let mut market = MarketContext::new();
     market = market.insert(disc_curve).expect("insert market curve");
@@ -747,18 +741,11 @@ fn test_deterministic_with_credit_risk() {
         npv_risk_free.amount()
     );
 
-    // The difference should be material (at least 5% reduction due to 8% default prob over 5Y)
-    let credit_adjustment_pct =
-        (npv_risk_free.amount() - npv_risky.amount()) / npv_risk_free.amount() * 100.0;
-    assert!(
-        credit_adjustment_pct > 3.0,
-        "Credit adjustment should be material (>3%), got {:.2}%",
-        credit_adjustment_pct
-    );
-
-    println!("Risk-free NPV: ${:.2}", npv_risk_free.amount());
-    println!("Risky NPV: ${:.2}", npv_risky.amount());
-    println!("Credit adjustment: {:.2}%", credit_adjustment_pct);
+    // Independent quarterly ACT/365F cash ledger with modified-following
+    // weekend payments (QuantLib 1.43). Flat continuous 4% ACT/360, log-linear
+    // survival and 40% of drawn principal on a monthly recovery grid. USD.
+    assert!((npv_risk_free.amount() - 3_282_484.821_135_736).abs() < 1e-6);
+    assert!((npv_risky.amount() - 3_142_511.189_759_51).abs() < 1e-6);
 }
 
 #[test]
@@ -776,7 +763,6 @@ fn test_deterministic_stochastic_convergence_with_credit_risk() {
     let maturity_date = date!(2030 - 01 - 01); // 5 year term
     let commitment = Money::new(10_000_000.0, Currency::USD).expect("valid money fixture");
     let drawn = Money::new(3_000_000.0, Currency::USD).expect("valid money fixture"); // 30% utilization
-    let initial_util = drawn.amount() / commitment.amount();
 
     // Create deterministic facility with hazard curve
     let facility_det = RevolvingCredit::builder()
@@ -816,7 +802,7 @@ fn test_deterministic_stochastic_convergence_with_credit_risk() {
 
     let stoch_spec = StochasticUtilizationSpec {
         utilization_process: UtilizationProcess::MeanReverting {
-            theta: initial_util,
+            theta: 0.30,
             kappa: 100.0, // Very high kappa = stays at target
             sigma: 1e-6,  // Near-zero sigma
             spread_sensitivity: 0.0,
@@ -824,7 +810,7 @@ fn test_deterministic_stochastic_convergence_with_credit_risk() {
         mc_config: Some(mc_config),
     };
 
-    let mut facility_stoch = RevolvingCredit::builder()
+    let facility_stoch = RevolvingCredit::builder()
         .id("RC-STOCH".into())
         .commitment(commitment)
         .drawn(drawn)
@@ -837,11 +823,6 @@ fn test_deterministic_stochastic_convergence_with_credit_risk() {
         .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
         .fees(RevolvingCreditFees::flat(50.0, 0.0, 0.0).unwrap())
         .draw_repay_spec(DrawRepaySpec::Stochastic(Box::new(stoch_spec)))
-        .instrument_pricing_overrides(
-            finstack_quant_valuations::instruments::pricing_overrides::InstrumentPricingOverrides::default()
-                .with_mc_paths(1_000)
-                .with_mc_antithetic(true),
-        )
         .discount_curve_id("USD-OIS".into())
         .recovery_rate(0.4)
         .build()
@@ -849,13 +830,14 @@ fn test_deterministic_stochastic_convergence_with_credit_risk() {
 
     // Create market
     let disc_curve = build_flat_discount_curve(0.04, val_date, "USD-OIS");
-    let hazard_curve = HazardCurve::builder("BORROWER-A")
-        .base_date(val_date)
-        .recovery_rate(0.40)
-        .knots(vec![(1.0, 0.99), (2.0, 0.975), (3.0, 0.96), (5.0, 0.92)])
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .build()
-        .unwrap();
+    let hazard_curve = HazardCurve::from_survival_probs(
+        "BORROWER-A",
+        val_date,
+        &[(1.0, 0.99), (2.0, 0.975), (3.0, 0.96), (5.0, 0.92)],
+        0.40,
+        DayCount::Act365F,
+    )
+    .expect("borrower survival quotes");
 
     let mut market = MarketContext::new();
     market = market.insert(disc_curve).expect("insert market curve");
@@ -863,27 +845,27 @@ fn test_deterministic_stochastic_convergence_with_credit_risk() {
 
     // Price both facilities
     let npv_det = facility_det.value(&market, val_date).unwrap();
-    // At this volatility the paired estimator cancels the linear term.
-    // Its residual sampling error is positive but the interval rounds shut.
-    let paired = facility_stoch.value(&market, val_date);
-    assert!(
-        matches!(paired, Err(finstack_quant_core::Error::Validation(message))
-        if message.contains("interval must strictly bracket"))
-    );
-    // Keep the same inputs and seed with independent legs to preserve a
-    // representable uncertainty estimate for the near-deterministic comparison.
-    facility_stoch
-        .instrument_pricing_overrides
-        .model_config
-        .mc_antithetic = Some(false);
-    let npv_stoch = facility_stoch.value(&market, val_date).unwrap();
+    let npv_stoch = facility_stoch
+        .value(&market, val_date)
+        .expect("default stochastic pricing");
+    // Same independently prepared ledger as above at 5.5%. The 2.5%
+    // convergence bound allows the market-anchored CIR term structure
+    // to differ from the piecewise deterministic survival curve.
+    let expected = 3_207_668.773_381_228;
+    assert!((npv_det.amount() - expected).abs() < 1e-6);
+    assert!((npv_stoch.amount() - expected).abs() < 0.025 * expected);
 
-    let diff = (npv_stoch.amount() - npv_det.amount()).abs();
-    let pct_diff = diff / npv_det.amount().abs() * 100.0;
-
-    assert!(
-        pct_diff < 2.5,
-        "Deterministic and stochastic should converge as volatility approaches zero (got {:.2}% difference)",
-        pct_diff
-    );
+    // Antithetic sampling is a separate validation case. At this volatility
+    // it cancels the linear term and the positive-error interval rounds shut.
+    let paired = facility_stoch.to_builder()
+        .instrument_pricing_overrides(
+            finstack_quant_valuations::instruments::pricing_overrides::InstrumentPricingOverrides::default()
+                .with_mc_antithetic(true),
+        )
+        .build().expect("paired estimator fixture");
+    assert!(matches!(
+        paired.value(&market, val_date),
+        Err(finstack_quant_core::Error::Validation(message))
+            if message.contains("interval must strictly bracket")
+    ));
 }

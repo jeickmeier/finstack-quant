@@ -34,17 +34,7 @@ fn maturity() -> Date {
 }
 
 fn market() -> MarketContext {
-    let knots: Vec<(f64, f64)> = (0..=10)
-        .map(|i| (f64::from(i), (-0.05 * f64::from(i)).exp()))
-        .collect();
-    let curve = DiscountCurve::builder("USD-OIS")
-        .base_date(close())
-        .knots(knots)
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .expect("curve");
+    let curve = DiscountCurve::flat("USD-OIS", close(), 0.05, DayCount::Act365F).expect("curve");
     MarketContext::new()
         .insert(curve)
         .expect("insert market curve")
@@ -53,7 +43,7 @@ fn market() -> MarketContext {
 /// Monthly ABS: ten 1M five-year 8% bullets (30/360), senior class `senior`
 /// at 4%, equity for the rest, no fees, zero recovery paid immediately.
 fn abs(
-    senior: f64,
+    (senior, equity): (f64, f64),
     cpr: f64,
     cdr: f64,
     initial_reserve: f64,
@@ -70,23 +60,19 @@ fn abs(
         ));
     }
     pool.reserve_account = usd(initial_reserve);
-    let tranches = TrancheStructure::new(vec![
-        Tranche::new(
+    let tranches = TrancheStructure::from_balances(vec![
+        Tranche::from_balance(
             "A",
-            0.0,
-            senior / 100_000.0,
             TrancheSeniority::Senior,
             usd(senior),
             RateSpec::Fixed { rate: 0.04 },
             maturity(),
         )
         .expect("A"),
-        Tranche::new(
+        Tranche::from_balance(
             "E",
-            senior / 100_000.0,
-            100.0,
             TrancheSeniority::Equity,
-            usd(10_000_000.0 - senior),
+            usd(equity),
             RateSpec::Fixed { rate: 0.0 },
             maturity(),
         )
@@ -134,7 +120,7 @@ fn two_pct_of_current_with_one_pct_floor() -> ReserveTarget {
 #[test]
 fn replenishment_fills_the_reserve_from_excess_interest_to_the_target() {
     let deal = abs(
-        9_000_000.0,
+        (9_000_000.0, 1_000_000.0),
         0.0,
         0.0,
         0.0,
@@ -142,17 +128,11 @@ fn replenishment_fills_the_reserve_from_excess_interest_to_the_target() {
     );
     let run = simulate(&deal);
     let periods = &run.diagnostics.periods;
-    // Pool interest is 30/360 (66,667 a month); the notes accrue Act/360, so
-    // the excess is read off the senior's actual coupon.
-    let excess = |period: usize| {
-        10_000_000.0 * 0.08 / 12.0 - run.tranches["A"].interest_flows[period].1.amount()
-    };
-    let monthly_excess = excess(0);
-    assert!(
-        (periods[0].reserve_balance.amount() - monthly_excess).abs() < 1.0,
-        "period 1 captures the whole excess: {}",
-        periods[0].reserve_balance.amount()
-    );
+    // January and July each have 31 ACT/360 note accrual days against
+    // USD 66,666.666667 of 30/360 collateral interest. The dollar tolerance
+    // bounds allocation rounding on the ten loan rows.
+    assert!((run.tranches["A"].interest_flows[0].1.amount() - 31_000.0).abs() < 1.0);
+    assert!((periods[0].reserve_balance.amount() - 35_666.666_667).abs() < 1.0);
     assert!(
         (periods[5].reserve_balance.amount() - 200_000.0).abs() < 1.0,
         "the target is reached by period 6: {}",
@@ -176,7 +156,7 @@ fn replenishment_fills_the_reserve_from_excess_interest_to_the_target() {
         .map(|(_, amount)| amount.amount())
         .expect("August residual");
     assert!(
-        (august_equity - excess(6)).abs() < 1.0,
+        (august_equity - 35_666.666_667).abs() < 1.0,
         "once the target is met the excess reaches equity: {august_equity}"
     );
 }
@@ -187,7 +167,7 @@ fn replenishment_fills_the_reserve_from_excess_interest_to_the_target() {
 #[test]
 fn excess_above_the_target_is_released_and_the_target_amortizes_to_its_floor() {
     let releasing = abs(
-        9_000_000.0,
+        (9_000_000.0, 1_000_000.0),
         0.30,
         0.0,
         500_000.0,
@@ -200,43 +180,28 @@ fn excess_above_the_target_is_released_and_the_target_amortizes_to_its_floor() {
         "the 300k above target is released in period 1: {}",
         periods[0].reserve_balance.amount()
     );
-    let monthly_excess =
-        10_000_000.0 * 0.08 / 12.0 - run.tranches["A"].interest_flows[0].1.amount();
     let first_equity = run.tranches["E"].interest_flows[0].1.amount();
     assert!(
-        (first_equity - (300_000.0 + monthly_excess)).abs() < 1.0,
+        (first_equity - 335_666.666_667).abs() < 1.0,
         "equity receives the release plus the period's excess: {first_equity}"
     );
-    // 2% of the amortizing pool falls below the 1%-of-original floor once the
-    // pool is under 5M; the balance tracks the target down and never below
-    // the floor.
-    // The target is resolved on the pool balance at the period's opening
-    // (the previous period's closing balance).
-    let floor_hit = periods
-        .windows(2)
-        .find(|pair| pair[0].pool_balance.amount() < 5_000_000.0)
-        .expect("the pool amortizes below 5M at 30% CPR");
-    assert!(
-        (floor_hit[1].reserve_balance.amount() - 100_000.0).abs() < 1.0,
-        "at the floor the reserve holds 1% of the original pool: {}",
-        floor_hit[1].reserve_balance.amount()
-    );
-    let above_floor = periods
-        .windows(2)
-        .find(|pair| pair[0].pool_balance.amount() < 8_000_000.0)
-        .expect("period with the pool under 8M");
-    assert!(
-        (above_floor[1].reserve_balance.amount() - 0.02 * above_floor[0].pool_balance.amount())
-            .abs()
-            < 1.0,
-        "above the floor the reserve tracks 2% of the opening pool: {} vs {}",
-        above_floor[1].reserve_balance.amount(),
-        0.02 * above_floor[0].pool_balance.amount()
-    );
+    // A monthly 30% CPR survival schedule leaves USD 7,883,735.163105
+    // after eight months. After 24 months it leaves USD 4,900,000,
+    // so the next target uses the fixed USD 100,000 floor.
+    assert!((periods[7].pool_balance.amount() - 7_883_735.163_105).abs() < 1.0);
+    assert!((periods[8].reserve_balance.amount() - 157_674.703_262).abs() < 1.0);
+    assert!((periods[23].pool_balance.amount() - 4_900_000.0).abs() < 1.0);
+    assert!((periods[24].reserve_balance.amount() - 100_000.0).abs() < 1.0);
 
     let mut keeping = ReserveAccountSpec::new(two_pct_of_current_with_one_pct_floor());
     keeping.release_excess = false;
-    let kept = simulate(&abs(9_000_000.0, 0.30, 0.0, 500_000.0, keeping));
+    let kept = simulate(&abs(
+        (9_000_000.0, 1_000_000.0),
+        0.30,
+        0.0,
+        500_000.0,
+        keeping,
+    ));
     assert!(
         (kept.diagnostics.periods[0].reserve_balance.amount() - 500_000.0).abs() < 1.0,
         "without release the balance stays put: {}",
@@ -250,7 +215,7 @@ fn excess_above_the_target_is_released_and_the_target_amortizes_to_its_floor() {
 #[test]
 fn final_date_principal_shortfall_is_covered_by_the_reserve() {
     let covering = abs(
-        9_800_000.0,
+        (9_800_000.0, 200_000.0),
         0.0,
         0.01,
         0.0,
@@ -259,24 +224,14 @@ fn final_date_principal_shortfall_is_covered_by_the_reserve() {
     let covered = simulate(&covering);
     let mut releasing = ReserveAccountSpec::new(ReserveTarget::Fixed(usd(200_000.0)));
     releasing.covers_principal_at_final = false;
-    let released = simulate(&abs(9_800_000.0, 0.0, 0.01, 0.0, releasing));
+    let released = simulate(&abs((9_800_000.0, 200_000.0), 0.0, 0.01, 0.0, releasing));
 
-    let a_covered = covered.tranches["A"].total_principal.amount();
-    let a_released = released.tranches["A"].total_principal.amount();
-    assert!(
-        a_released < 9_800_000.0 - 100_000.0,
-        "defaults leave the senior short of its 9.8M without the reserve: {a_released}"
-    );
-    assert!(
-        (a_covered - a_released - 200_000.0).abs() < 1.0,
-        "the 200k reserve retires senior principal at legal final: {a_covered} vs {a_released}"
-    );
-    let e_covered = covered.tranches["E"].total_principal.amount();
-    let e_released = released.tranches["E"].total_principal.amount();
-    assert!(
-        (e_released - e_covered - 200_000.0).abs() < 1.0,
-        "without the cover the reserve reaches the residual holder: {e_released} vs {e_covered}"
-    );
+    // Five years of 1% CDR with zero recovery return USD 9,509,900.499.
+    // The fixed reserve is released only on legal final.
+    assert!((covered.tranches["A"].total_principal.amount() - 9_709_900.499).abs() < 1.0);
+    assert!((released.tranches["A"].total_principal.amount() - 9_509_900.499).abs() < 1.0);
+    assert_eq!(covered.tranches["E"].total_principal.amount(), 0.0);
+    assert!((released.tranches["E"].total_principal.amount() - 200_000.0).abs() < 1.0);
 }
 
 #[test]

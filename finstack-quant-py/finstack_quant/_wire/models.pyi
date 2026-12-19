@@ -115,6 +115,7 @@ from finstack_quant._wire._common import (
     CorrelationStructure as CorrelationStructure,
     CorrelationWire as CorrelationWire,
     CouponType as CouponType,
+    CovarianceCalibrationDiagnostics as CovarianceCalibrationDiagnostics,
     CreditCalibrationDiagnostics as CreditCalibrationDiagnostics,
     CreditFactorModel as CreditFactorModel,
     CreditFactorModelSchema as CreditFactorModelSchema,
@@ -241,6 +242,7 @@ from finstack_quant._wire._common import (
     UnmodelledReason as UnmodelledReason,
     UnmodelledRisk as UnmodelledRisk,
     VolModel as VolModel,
+    VolModelChoice as VolModelChoice,
     VolState as VolState,
 )
 
@@ -564,6 +566,25 @@ class CheckCoverage(TypedDict):
     Outcome for this family; any criterion breach takes precedence.
     """
 
+class CorrelationRepairConfig(TypedDict):
+    """
+    Controls for nearest-correlation PSD projection under
+    [`CovarianceStrategy::FullSampleRepaired`] and [`CovarianceStrategy::Ridge`].
+    """
+
+    max_distance: NotRequired[float]
+    """
+    Maximum allowed Frobenius distance `||rho_repaired - rho_raw||_F`.
+    """
+    max_iter: NotRequired[int]
+    """
+    Maximum Higham alternating-projection iterations (must be `>= 1`).
+    """
+    tol: NotRequired[float]
+    """
+    Frobenius convergence tolerance in `(0, 1)`.
+    """
+
 class CosConfig(TypedDict):
     """
     COS method configuration.
@@ -602,6 +623,58 @@ CovarianceStrategy: TypeAlias = (
 """
 Strategy for assembling the factor covariance matrix.
 """
+
+class CreditCalibrationConfig(TypedDict):
+    """
+    Configuration for the deterministic credit factor-model calibrator.
+    """
+
+    beta_shrinkage: NotRequired[BetaShrinkage]
+    """
+    Optional shrinkage applied to OLS β estimates.
+    """
+    bucket_weighting: NotRequired[BucketWeighting]
+    """
+    Bucket-mean weighting. Default [`BucketWeighting::Dts`].
+
+    [`BucketWeighting::Dts`] requires [`super::inputs::CreditCalibrationInputs::spread_durations`].
+    """
+    correlation_repair: NotRequired[CorrelationRepairConfig]
+    """
+    Nearest-correlation PSD projection limits and maximum distance cap.
+    """
+    covariance_strategy: NotRequired[CovarianceStrategy]
+    """
+    Covariance assembly strategy.
+    """
+    hierarchy: NotRequired[CreditHierarchySpec]
+    """
+    Hierarchy specification (broadest → narrowest).
+    """
+    min_bucket_size_per_level: NotRequired[BucketSizeThresholds]
+    """
+    Per-level minimum-bucket-size thresholds.
+    """
+    panel_frequency: NotRequired[PanelFrequency]
+    """
+    Regular observation frequency of the history panel.
+
+    Derives the annualization used for variance and Ledoit-Wolf
+    (`252` / `12` / `4`). The panel dates must form a complete regular
+    grid of this frequency from `dates[0]`.
+    """
+    policy: NotRequired[IssuerBetaPolicy]
+    """
+    Issuer-beta classification policy.
+    """
+    use_returns_or_levels: NotRequired[PanelSpace]
+    """
+    Whether to differentiate the panel before peeling.
+    """
+    vol_model: NotRequired[VolModelChoice]
+    """
+    Vol-model choice for the per-factor variance forecast (sample or EWMA).
+    """
 
 class CreditConversionFactor(TypedDict):
     """
@@ -2472,9 +2545,10 @@ class PositionEsContributionDict(TypedDict):
     """
     Position identifier.
     """
-    relative_es: float
+    relative_es: NotRequired[float | None]
     """
-    Component ES as a fraction of total portfolio ES.
+    Component ES as a fraction of total portfolio ES, or `None` when
+    `portfolio_es` is zero.
     """
 
 class PositionRiskBudgetDict(TypedDict):
@@ -2585,11 +2659,12 @@ class PositionVarContributionDict(TypedDict):
     """
     Position identifier.
     """
-    relative_var: float
+    relative_var: NotRequired[float | None]
     """
-    Component VaR as a fraction of total portfolio VaR.
+    Component VaR as a fraction of total portfolio VaR, or `None` when
+    `portfolio_var` is zero.
 
-    `relative_var = component_var / portfolio_var`. Sums to 1.0.
+    `relative_var = component_var / portfolio_var`. Sums to 1.0 when defined.
     A negative value indicates the position is a diversifier.
     """
 
@@ -3064,48 +3139,6 @@ class ViolationLocation(TypedDict):
     Strike, log-moneyness, or the secondary-axis coordinate of a volatility bound violation.
     """
 
-Ewma = TypedDict(
-    "Ewma",
-    {
-        "lambda": float,
-    },
-)
-
-class VolModelChoiceEwma(TypedDict):
-    """
-    RiskMetrics exponentially weighted moving-average variance.
-
-    Uncentered (zero-mean) squared moves, no demeaning step — see the
-    enum-level docs above. Implemented by `ewma_variance`. `lambda` must
-    be in the open interval `(0, 1)`; validated by
-    `validate_calibration_config`.
-
-    # References
-
-    - Longerstaey, J., & Spencer, M. (1996). *RiskMetrics — Technical
-      Document* (4th ed.). J.P. Morgan/Reuters. §5.2. `docs/REFERENCES.md#jpmorgan1996RiskMetrics`
-    """
-
-    ewma: Ewma
-
-VolModelChoice: TypeAlias = Literal["sample"] | VolModelChoiceEwma
-"""
-Volatility model selector for the per-factor variance forecast.
-
-`Sample` is the plain (unbiased) sample variance. `Ewma` is the RiskMetrics
-finite-window exponentially weighted variance estimator (Longerstaey &
-Spencer, 1996, §5.2): both are fully supported by the calibrator.
-
-The two differ in centering: `Sample` demeans the series before squaring
-(the usual `Var(x) = E[(x − x̄)²]`), while `Ewma` does not — it recurses
-directly on squared observations (`σ²_t = λσ²_{t−1} + (1−λ)r²_{t−1}`),
-matching the RiskMetrics convention of treating financial return series as
-zero-mean. Both estimators always operate on factor and adder *moves*:
-under [`PanelSpace::Levels`] the calibrator first-differences the peeled
-level series before estimating variance, so the zero-mean convention is
-sound in either panel space.
-"""
-
 class ShiftedLognormal(TypedDict):
     shift: float
     """
@@ -3230,7 +3263,9 @@ class YieldPanelDict(TypedDict):
 
 Loading: TypeAlias = int
 
-MeanChangeItem: TypeAlias = int
+MeanOffsetItem: TypeAlias = int
+
+MeanOriginItem: TypeAlias = int
 
 Score: TypeAlias = int
 
@@ -3243,9 +3278,13 @@ class YieldPcaDict(TypedDict):
     """
     Loadings matrix: N tenors x K components (columns are eigenvectors).
     """
-    mean_change: tuple[list[float], MeanChangeItem, None] | list[list[float] | MeanChangeItem | None]
+    mean_offset: tuple[list[float], MeanOffsetItem, None] | list[list[float] | MeanOffsetItem | None]
     """
-    Mean yield change vector (length N), subtracted before PCA.
+    Centered offsets relative to `mean_origin` in decimal yield units (length N).
+    """
+    mean_origin: tuple[list[float], MeanOriginItem, None] | list[list[float] | MeanOriginItem | None]
+    """
+    Shifted centering origins in decimal yield units (length N).
     """
     scores: tuple[list[float], Score, Score] | list[list[float] | Score]
     """
@@ -3280,6 +3319,14 @@ class YieldPcaViewDict(TypedDict):
     mean_change: list[float]
     """
     Column means subtracted from the yield changes before PCA (one per tenor).
+    """
+    mean_offset: list[float]
+    """
+    Centered offsets relative to `mean_origin` in decimal yield units (one per tenor).
+    """
+    mean_origin: list[float]
+    """
+    Shifted centering origins in decimal yield units (one per tenor).
     """
     scores: list[list[float]]
     """
@@ -3399,54 +3446,6 @@ class CollateralPieceDict(TypedDict):
     haircut: float
     """
     Liquidation haircut in \\[0, 1\\]. Applied as: liquidation_value = book_value * (1 - haircut).
-    """
-
-class CreditCalibrationConfig(TypedDict):
-    """
-    Configuration for the deterministic credit factor-model calibrator.
-    """
-
-    beta_shrinkage: NotRequired[BetaShrinkage]
-    """
-    Optional shrinkage applied to OLS β estimates.
-    """
-    bucket_weighting: NotRequired[BucketWeighting]
-    """
-    Bucket-mean weighting. Default [`BucketWeighting::Dts`].
-
-    [`BucketWeighting::Dts`] requires [`super::inputs::CreditCalibrationInputs::spread_durations`].
-    """
-    covariance_strategy: NotRequired[CovarianceStrategy]
-    """
-    Covariance assembly strategy.
-    """
-    hierarchy: NotRequired[CreditHierarchySpec]
-    """
-    Hierarchy specification (broadest → narrowest).
-    """
-    min_bucket_size_per_level: NotRequired[BucketSizeThresholds]
-    """
-    Per-level minimum-bucket-size thresholds.
-    """
-    panel_frequency: NotRequired[PanelFrequency]
-    """
-    Regular observation frequency of the history panel.
-
-    Derives the annualization used for variance and Ledoit-Wolf
-    (`252` / `12` / `4`). The panel dates must form a complete regular
-    grid of this frequency from `dates[0]`.
-    """
-    policy: NotRequired[IssuerBetaPolicy]
-    """
-    Issuer-beta classification policy.
-    """
-    use_returns_or_levels: NotRequired[PanelSpace]
-    """
-    Whether to differentiate the panel before peeling.
-    """
-    vol_model: NotRequired[VolModelChoice]
-    """
-    Vol-model choice for the per-factor variance forecast (sample or EWMA).
     """
 
 class CreditCalibrationInputs(TypedDict):
@@ -3908,18 +3907,37 @@ class PositionRiskDecompositionDict(TypedDict):
     """
     portfolio_es: float
     """
-    Total portfolio Expected Shortfall.
+    Total portfolio Expected Shortfall (loss-clipped at zero for historical tails).
 
     Same loss convention as [`Self::portfolio_var`]; ES lies at or
     beyond VaR in the loss tail (`portfolio_es <= portfolio_var`).
     """
     portfolio_var: float
     """
-    Total portfolio VaR.
+    Total portfolio VaR (loss-clipped at zero for historical tails).
 
     Loss convention (workspace-wide): VaR follows the P&L sign, so
     losses are reported as **negative** numbers, matching the
     factor-level engines and `analytics::value_at_risk`.
+    """
+    raw_portfolio_es: float
+    """
+    Unclipped signed tail mean ES P&L before loss clamping (`min(raw, 0)`).
+
+    Equals [`Self::portfolio_es`] in parametric mode. Preserves positive
+    signed gain tails in historical mode when [`Self::portfolio_es`] is `0.0`.
+    """
+    raw_portfolio_var: float
+    """
+    Unclipped signed boundary VaR P&L before loss clamping (`min(raw, 0)`).
+
+    Equals [`Self::portfolio_var`] in parametric mode. Preserves positive
+    signed gain tails in historical mode when [`Self::portfolio_var`] is `0.0`.
+    """
+    tail_mass: NotRequired[float | None]
+    """
+    Empirical tail mass `(1 - confidence) * n_scenarios` in observation
+    equivalents (`None` in parametric mode).
     """
     var_contributions: list[PositionVarContribution]
     """
@@ -4338,10 +4356,12 @@ __all__ = [
     "ClosedUnitIntervalF64Wire",
     "CollateralPiece",
     "CopulaSpec",
+    "CorrelationRepairConfig",
     "CorrelationStructure",
     "CorrelationWire",
     "CosConfig",
     "CouponType",
+    "CovarianceCalibrationDiagnostics",
     "CovarianceStrategy",
     "CreditCalibrationConfig",
     "CreditCalibrationDiagnostics",

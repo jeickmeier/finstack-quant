@@ -1813,7 +1813,7 @@ export interface AnalyticsSchemaNamespace {
  *   [0.01, 0.02],
  *   [0.5, 0.5]
  * );
- * console.log(factorReturns[0]);
+ * if (!(Math.abs(factorReturns[0] - (0.01)) < 1e-12)) throw new Error("unexpected estimate");
  * ```
  */
 export interface AnalyticsNamespace {
@@ -1837,7 +1837,7 @@ export interface AnalyticsNamespace {
    * ```typescript
    * import init, { analytics } from "finstack-quant-wasm";
    * await init();
-   * console.log(analytics.constrainedLeastSquares([1, 2], 1, [0.01, 0.02], [0.5, 0.5])[0]); // 0.01
+   * if (!(Math.abs(analytics.constrainedLeastSquares([1, 2], 1, [0.01, 0.02], [0.5, 0.5])[0] - (0.01)) < 1e-12)) throw new Error("unexpected estimate"); // 0.01
    * ```
    */
   readonly constrainedLeastSquares: typeof wasm.constrainedLeastSquares;
@@ -1859,7 +1859,7 @@ export interface AnalyticsNamespace {
    * import init, { analytics } from "finstack-quant-wasm";
    * await init();
    * const result = analytics.multiFactorGreeks([0.03, 0.01, 0.05], [[0.01, 0, 0.02]], 12, "excess");
-   * console.log(result.betas[0]); // 2
+   * if (!(Math.abs(result.betas[0] - (2)) < 1e-12)) throw new Error("unexpected estimate"); // 2
    * ```
    */
   readonly multiFactorGreeks: typeof wasm.multiFactorGreeks;
@@ -1890,7 +1890,7 @@ export interface AnalyticsNamespace {
    * ```typescript
    * import init, { analytics } from "finstack-quant-wasm";
    * await init();
-   * console.log(analytics.maxDrawdown([0.1, -1])); // -1
+   * if (!(Math.abs(analytics.maxDrawdown([0.1, -1]) - (-1)) < 1e-12)) throw new Error("unexpected estimate"); // -1
    * ```
    */
   readonly maxDrawdown: typeof wasm.maxDrawdown;
@@ -1906,7 +1906,7 @@ export interface AnalyticsNamespace {
    * ```typescript
    * import init, { analytics } from "finstack-quant-wasm";
    * await init();
-   * console.log(analytics.sharpe([0.02, 0, -0.01], 0, 12));
+   * if (!(Math.abs(analytics.sharpe([0.02, 0, -0.01], 0, 12) - (0.7559289460184544)) < 1e-12)) throw new Error("unexpected estimate");
    * ```
    */
   readonly sharpe: typeof wasm.sharpe;
@@ -1921,7 +1921,7 @@ export interface AnalyticsNamespace {
    * ```typescript
    * import init, { analytics } from "finstack-quant-wasm";
    * await init();
-   * console.log(analytics.sortino([0.02, 0, -0.01], 0, 12)); // 2
+   * if (!(Math.abs(analytics.sortino([0.02, 0, -0.01], 0, 12) - (2)) < 1e-12)) throw new Error("unexpected estimate"); // 2
    * ```
    */
   readonly sortino: typeof wasm.sortino;
@@ -1935,7 +1935,7 @@ export interface AnalyticsNamespace {
    * ```typescript
    * import init, { analytics } from "finstack-quant-wasm";
    * await init();
-   * console.log(analytics.volatility([0.01, -0.01], 12));
+   * if (!(Math.abs(analytics.volatility([0.01, -0.01], 12) - (0.04898979485566356)) < 1e-12)) throw new Error("unexpected estimate");
    * ```
    */
   readonly volatility: typeof wasm.volatility;
@@ -1948,12 +1948,13 @@ export interface AnalyticsNamespace {
  * The Python `finstack_quant.<crate>.schema` functions return the same documents as JSON text.
  * @example
  * ```typescript
- * import init, { core } from "finstack-quant-wasm";
+ * import init, { attribution } from "finstack-quant-wasm";
  * await init();
- * const paths = core.schema.index().artifacts.map((row) => row.path);
- * const document = core.schema.get("period_plan.schema.json");
- * const failures = core.schema.validate("period_plan.schema.json", {});
- * console.log(paths.length, document.title, failures[0]?.message);
+ * const schema = attribution.schema;
+ * const file = "attribution_inputs.schema.json";
+ * if (!schema.index().artifacts.some((row) => row.path.endsWith(file))) throw new Error("Missing schema");
+ * if (schema.get(file).title !== "Finstack Quant Shared Attribution Inputs") throw new Error("Wrong document");
+ * if (schema.validate(file, {}).length === 0) throw new Error("Missing required fields accepted");
  * ```
  */
 export interface AttributionSchemaNamespace {
@@ -2189,12 +2190,13 @@ export interface AttributionNamespace {
  * The Python `finstack_quant.<crate>.schema` functions return the same documents as JSON text.
  * @example
  * ```typescript
- * import init, { core } from "finstack-quant-wasm";
+ * import init, { calibration } from "finstack-quant-wasm";
  * await init();
- * const paths = core.schema.index().artifacts.map((row) => row.path);
- * const document = core.schema.get("period_plan.schema.json");
- * const failures = core.schema.validate("period_plan.schema.json", {});
- * console.log(paths.length, document.title, failures[0]?.message);
+ * const schema = calibration.schema;
+ * const file = "hull_white_swaption_quote.schema.json";
+ * if (!schema.index().artifacts.some((row) => row.path.endsWith(file))) throw new Error("Missing schema");
+ * if (schema.get(file).title !== "Hull-White Swaption Quote") throw new Error("Wrong document");
+ * if (schema.validate(file, {}).length === 0) throw new Error("Missing required fields accepted");
  * ```
  */
 export interface CalibrationSchemaNamespace {
@@ -2405,10 +2407,10 @@ export interface CalibrationNamespace {
    * Per-quote fit rows of a calibration report.
    *
    * The same projection as Python `CalibrationReport.to_arrow()`. Without
-   * recorded diagnostics, each residual produces a row with no quote value
-   * and a `NaN` sensitivity.
+   * recorded diagnostics, each residual produces a row with omitted `quote_value`,
+   * omitted `sensitivity`, and `sensitivity_unavailable_reason: "not_computed"`.
    * @param report - Calibration report returned by `calibrationResultStepReport` or a calibrator (object or JSON).
-   * @returns One `QuoteQuality` row per quote: `quote_label`, `quote_value` (the market quote in its native units, when recorded), `residual` (signed error in the report's declared units; the target is zero) and `sensitivity`.
+   * @returns One `QuoteQuality` row per quote: `quote_label`, `quote_value` (the market quote in its native units, when recorded), `residual` (signed error in the report's declared units; the target is zero), signed `sensitivity` (when computed), and `sensitivity_unavailable_reason` (when unavailable).
    * @throws `TypeError` for invalid host shapes or `FinstackError` with `kind: "validation"` if the report does not match the schema.
    */
   readonly calibrationReportQuoteRows: typeof wasm.calibrationReportQuoteRows;
@@ -3413,7 +3415,9 @@ export interface CashflowsNamespace {
  *   { debt_to_ebitda: 4.5, interest_coverage: 3, fixed_charge_coverage: 2, capex: 1e7 },
  *   "2026-03-31"
  * );
- * console.log(Object.values(reports).every((report) => report.passed));
+ * for (const id of ["max_debt_ebitda", "min_interest_coverage", "min_fcc", "max_capex"]) {
+ *   if (reports[id]?.passed !== true) throw new Error(id);
+ * }
  * engine.free();
  * ```
  */
@@ -3772,37 +3776,58 @@ export interface EconSchemaNamespace {
  * arrays in one common order and use the Rust schema's field names in specs.
  * @example
  * ```typescript
- * import init, { econ } from "finstack-quant-wasm";
+ * import init, { core, econ } from "finstack-quant-wasm";
  * await init();
  * const fit = econ.linear(new Float64Array([-2, -1, 0, 1, 2]), [0, 0, 2, 3, 5], {
  *   names: ["x"], intercept: true, covariance: "hc0", level: 0.95
  * });
  * const forecast = econ.predict(fit, [[0], [1]], ["x"]);
  * const table = econ.coefficientTable(fit);
- * console.log(forecast.mean, table.columns.map((column) => column.name));
+ * if (table.columns.length !== 8) throw new Error("missing coefficients");
+ * const check = (value: number, target: number) => {
+ *   if (!(Math.abs(value - target) < 1e-8)) throw new Error("unexpected estimate");
+ * };
+ * check(forecast.mean[0], 2);
+ * check(forecast.mean[1], 3.3);
  * const spread = [10, 12, 13, 17, 15, 19, 22, 21, 24, 22, 20, 23, 17, 19, 15, 16];
  * const test = econ.adf(spread, { lags: 1, regression: "constant" });
- * console.log(test.p_value, econ.hurst(spread, 4).exponent, econ.meanReversion(spread).half_life);
+ * // OLS, MacKinnon constant-case p-value and log increment dispersion slope.
+ * check(test.p_value, 0.33222042737733815);
+ * check(econ.hurst(spread, 4).exponent, 0.45602317694649647);
+ * const { half_life: halfLife } = econ.meanReversion(spread);
+ * if (halfLife === null || halfLife === undefined) throw new Error("expected a half-life");
+ * check(halfLife, 1.4406486828235685);
+ * const mean = (data: Float64Array | number[]) => {
+ *   const value = core.mean(data);
+ *   if (value === undefined) throw new Error("empty sample");
+ *   return value;
+ * };
  * const average = econ.metricTest(spread, null,
- *   sample => sample.reduce((sum, x) => sum + x, 0) / sample.length,
+ *   mean,
  *   { seed: 42, block_length: 2, null_value: 18 }
  * );
- * console.log(average.estimate, average.p_value);
+ * // 999 circular block draws, seed 42. Columns are spread and spread gap.
+ * check(average.estimate, 17.8125);
+ * check(average.p_value, 0.903);
  * const family = econ.jointMetricTest(
- *   spread.map((v, i) => [v, i]),
+ *   [[10, 10], [12, 11], [13, 11], [17, 14], [15, 11], [19, 14], [22, 16], [21, 14], [24, 16], [22, 13], [20, 10], [23, 12], [17, 5], [19, 6], [15, 1], [16, 1]],
  *   rows => ({
- *     meanSpread: rows.reduce((sum, row) => sum + row[0], 0) / rows.length,
- *     meanGap: rows.reduce((sum, row) => sum + row[0] - row[1], 0) / rows.length,
+ *     meanSpread: mean(rows.map(row=>row[0])),
+ *     meanGap: mean(rows.map(row=>row[1])),
  *   }),
- *   { names: ["a", "b"], seed: 42, block_length: 2 }
+ *   { names: ["spread", "gap"], seed: 42, block_length: 2 }
  * );
- * console.log(family.metrics.map(test => [test.name, test.adjusted_p_value]));
+ * check(family.metrics[0].estimate, 10.3125);
+ * check(family.metrics[1].estimate, 17.8125);
+ * check(family.metrics[0].adjusted_p_value, 0.001);
+ * check(family.metrics[1].adjusted_p_value, 0.001);
  * const comparison = econ.sharpeTest(
  *   [0.02, -0.01, 0.01, 0.03, -0.02, 0.01, 0.01, -0.01],
  *   [-0.01, -0.02, 0.01, 0.01, 0.01, 0.02, 0.01, -0.02],
  *   { periods_per_year: 12, bandwidth: 1, level: 0.95 }
  * );
- * console.log(comparison.difference, comparison.p_value);
+ * check(comparison.difference, 0.7458084010846013);
+ * check(comparison.p_value, 0.5931696916599634);
  * ```
  */
 export interface EconNamespace {
@@ -3998,8 +4023,8 @@ export interface EconNamespace {
   readonly news: typeof wasm.news;
   /**
    * Fit a two-state Markov switching regression with changing means and variances.
-   * @param spec - Chronological response levels, explanatory rows and autoregressive settings on a common time grid.
-   * @returns State estimates, transition probabilities and separate filtered and retrospective probabilities.
+   * @param spec - Chronological response levels, explanatory rows, lag count and initial training length (`train_rows`). Supports intercept-only series with `names: []`, `x: []`, `lags: 0`.
+   * @returns State estimates ordered by increasing conditional mean at training averages (variance breaking ties), expected durations in periods, transition probabilities, and predicted, filtered (non-lookahead), and retrospective smoothed (full-sample including holdout) probabilities.
    * @throws Error - Throws for malformed inputs, incompatible samples, nonfinite arithmetic or an unresolved fit.
    */
   readonly regime: typeof wasm.regime;
@@ -4509,13 +4534,6 @@ export interface EconNamespace {
    */
   readonly spreadStudy: typeof wasm.spreadStudy;
   /**
-   * Fit two Gaussian regimes with distinct means and variances.
-   * @param y - At least eight consecutive finite observations in chronological order. For a historical decision, fit only through the information cutoff and take the last filtered probability.
-   * @returns Regime parameters in increasing variance order, transition probabilities, expected durations in periods, filtered probabilities and retrospective smoothed probabilities.
-   * @throws Error - Throws for insufficient observations, unidentified regimes, nonconvergence or numerical failure.
-   */
-  readonly markovSwitching: typeof wasm.markovSwitching;
-  /**
    * Test for serial dependence of squared innovations using Engle's ARCH LM statistic.
    * @param residuals - Finite residuals at consecutive equally spaced periods, oldest first.
    * @param spec - Positive lag order and the fitted parameter count fit_df to subtract from the effective sample size (default zero).
@@ -4667,60 +4685,38 @@ export interface EconNamespace {
  *   ["2026-01-01", "2026-01-02", "2026-01-03"],
  *   "diff"
  * );
- * console.log(changes);
+ * if (changes.length !== 3 || changes[0] !== null || changes[1] !== 2 || changes[2] !== 3) throw new Error("unexpected differences");
  * ```
  */
 export interface FeaturesNamespace {
   /**
    * Remove cross-sectional exposure effects by OLS residualization.
    *
-   * Equal-weighted OLS. A singular or underdetermined design in any time
-   * partition fails the call and names that `timeKey`.
+   * Equal-weighted OLS via Core SVD projection. A zero-width design
+   * (`exposures` empty and `fit_intercept = false`) or a singular or
+   * underdetermined design in any time partition fails the call and names that
+   * `timeKey`. Under default `output = "residual"`, preserves representable raw
+   * residuals without per-row clamping. Under `output = "zscore"` (requires
+   * `fit_intercept = true`), suppresses whole-vector numerical roundoff in
+   * centered scaled coordinates before z-scoring.
    *
    * # Errors
    *
    * Rejects values that cannot be decoded into the declared arrays or JSON
-   * parameters, unequal row counts, exposure columns whose lengths differ from
-   * `values`, a non-boolean `fit_intercept`, a singular or underdetermined
-   * cross-section, non-finite arithmetic, or a result that cannot be serialized to JavaScript.
+   * parameters (including explicit `null` `params`), unequal row counts,
+   * exposure columns whose lengths differ from `values`, a non-boolean
+   * `fit_intercept`, invalid `output` or `output = "zscore"` with
+   * `fit_intercept = false`, an empty design (`exposures` empty with
+   * `fit_intercept = false`), a singular or underdetermined cross-section,
+   * non-finite arithmetic or unrepresentable residuals, or a result that cannot
+   * be serialized to JavaScript.
    * @param values - Numeric observations in the shape and order required by the selected transformation.
    * @param timeKey - Cross-sectional time key shared by values evaluated in the same slice.
    * @param exposures - Factor-exposure matrix aligned with the supplied observations.
-   * @param params - Operation-specific parameter object defining transformation settings.
+   * @param params - Optional operation parameters (`fit_intercept` boolean, `output`: `"residual"` | `"zscore"`); omitted or undefined uses defaults and explicit null fails.
    * @returns Transformed values aligned one-for-one with the input `values` rows.
    */
   readonly neutralize: typeof wasm.neutralize;
-  /**
-   * Neutralize a signal and z-score residuals.
-   *
-   * Equal-weighted OLS always includes an intercept so z-scoring preserves
-   * neutrality to the supplied exposures.
-   *
-   * # Errors
-   *
-   * Rejects inputs that cannot be decoded into the declared arrays, unequal row
-   * counts, exposure columns whose lengths differ from `values`, a singular or
-   * underdetermined cross-section, non-finite arithmetic, or a result that cannot
-   * be serialized to JavaScript.
-   * @param values - Numeric signal observations, with null or non-finite inputs treated as missing, aligned with the partition and exposure columns.
-   * @param timeKey - String partition keys grouping observations into independent cross-sections; exact equal strings select the same partition.
-   * @param exposures - Column-major numeric factor exposures, each column aligned with `values`; rows missing any exposure are excluded from the fit.
-   * @returns Transformed values aligned one-for-one with the input `values` rows.
-   */
-  readonly neutralizeAndZscore: typeof wasm.neutralizeAndZscore;
-  /**
-   * Convert ranks into long/short weights.
-   *
-   * # Errors
-   *
-   * Rejects inputs that cannot be decoded into the declared arrays, unequal
-   * `values` and `time_key` lengths, non-finite arithmetic, or a result that cannot be serialized to
-   * JavaScript.
-   * @param values - Numeric observations in the shape and order required by the selected transformation.
-   * @param timeKey - Cross-sectional time key shared by values evaluated in the same slice.
-   * @returns Transformed values aligned one-for-one with the input `values` rows.
-   */
-  readonly rankToWeights: typeof wasm.rankToWeights;
   /**
    * Convert a signal to dollar-neutral inverse-risk-scaled weights per timestamp.
    *
@@ -4744,7 +4740,8 @@ export interface FeaturesNamespace {
    *
    * `window` spans rows including missing rows; `min_periods <= window` counts
    * complete rows within it. Missing current responses or exposures yield null.
-   * The scaled SVD fit is independent of exposure units.
+   * The scaled SVD fit is independent of exposure units and preserves
+   * representable raw residuals without per-row clamping.
    *
    * Rank-deficient windows emit `null` for that row. That is intentional and
    * unlike `neutralize`, which fails the call.
@@ -4753,13 +4750,15 @@ export interface FeaturesNamespace {
    *
    * Rejects values that cannot be decoded into the declared arrays or JSON
    * parameters, unequal row counts, exposure columns whose lengths differ from
-   * `values`, malformed `window`, `min_periods`, or `fit_intercept` parameters,
-   * non-finite arithmetic, or a result that cannot be serialized to JavaScript.
+   * `values`, an empty design (`exposures` empty with `fit_intercept = false`),
+   * malformed `window`, `min_periods`, or `fit_intercept` parameters,
+   * non-finite arithmetic or unrepresentable residuals, or a result that cannot
+   * be serialized to JavaScript.
    * @param values - Numeric observations in the shape and order required by the selected transformation.
    * @param exposures - Factor-exposure matrix aligned with the supplied observations.
    * @param entity - Entity identifier used to group ordered time-series observations.
    * @param order - Observation-order key used to sort each entity time series.
-   * @param params - Operation-specific parameter object defining transformation settings.
+   * @param params - Operation-specific parameter object defining transformation settings; omitted or undefined uses defaults and explicit null fails.
    * @returns Transformed values aligned one-for-one with the input `values` rows.
    */
   readonly rollingRegressionResidual: typeof wasm.rollingRegressionResidual;
@@ -4787,7 +4786,7 @@ export interface FeaturesNamespace {
    * @param entity - String entity identifiers grouping observations into independent time series.
    * @param order - Lexicographic order keys within each entity; temporal keys require a common timezone and fixed precision.
    * @param op - Snake_case TimeSeriesOp selector accepted by timeSeriesOpValues; parsed by the canonical Rust enum.
-   * @param params - Optional operation parameters; omitted or null uses Rust defaults and unknown keys fail validation. `rolling_sharpe` accepts optional `risk_free` (default `0.0`) in the same units as the input return series, with no annualization.
+   * @param params - Optional operation parameters; omitted or undefined uses Rust defaults, explicit null fails, and unknown keys fail validation. `rolling_sharpe` accepts optional `risk_free` (default `0.0`) in the same units as the input return series, with no annualization.
    * @returns Transformed values aligned one-for-one with the input `values` rows.
    */
   readonly transformTimeseries: typeof wasm.transformTimeseries;
@@ -4809,12 +4808,12 @@ export interface FeaturesNamespace {
    * @param entity - String entity identifiers grouping observations into independent time series.
    * @param order - Lexicographic order keys within each entity; temporal keys require a common timezone and fixed precision.
    * @param op - Snake_case PairwiseOp selector accepted by pairwiseOpValues; parsed by the canonical Rust enum.
-   * @param params - Optional rolling parameters; window counts entity rows, min_periods counts complete pairs and cannot exceed window.
+   * @param params - Optional rolling parameters; window counts entity rows, min_periods counts complete pairs and cannot exceed window. Omitted or undefined uses defaults and explicit null fails.
    * @returns Transformed values aligned one-for-one with the input `values` rows.
    */
   readonly transformTimeseriesPairwise: typeof wasm.transformTimeseriesPairwise;
   /**
-   * Transform a cross-section per timestamp.
+   * Transform a cross-section per timestamp, optionally within subgroups.
    *
    * `cap_weights` enforces final `0 < max_abs <= 1` with zero net and unit gross.
    * Each demeaned-signal side must support gross 0.5 at the cap; otherwise it
@@ -4823,33 +4822,18 @@ export interface FeaturesNamespace {
    * # Errors
    *
    * Rejects values that cannot be decoded into the declared arrays or JSON
-   * parameters, unequal `values` and `time_key` lengths, an unsupported `op`,
-   * malformed operation parameters, non-finite arithmetic, or a result that cannot be serialized to
+   * parameters, unequal `values`, `time_key`, and `groups` lengths, an
+   * unsupported `op`, malformed operation parameters (including explicit `null`
+   * `params`), non-finite arithmetic, or a result that cannot be serialized to
    * JavaScript.
    * @param values - Numeric observations aligned with time_key; null and non-finite inputs are missing.
    * @param timeKey - String partition keys; equal keys select the same cross-section.
    * @param op - Snake_case CrossSectionalOp selector accepted by crossSectionalOpValues; parsed by the canonical Rust enum.
-   * @param params - Optional operation parameters; omitted or null uses Rust defaults and unknown keys fail validation.
+   * @param params - Optional operation parameters; omitted or undefined uses Rust defaults, explicit null fails, and unknown keys fail validation.
+   * @param groups - Optional nullable subgroup labels aligned with values; transforms run independently for each `(timeKey, group)` pair when provided.
    * @returns Transformed values aligned one-for-one with the input `values` rows.
    */
   readonly transformCrossSectional: typeof wasm.transformCrossSectional;
-  /**
-   * Transform a cross-section within each time/group sub-partition.
-   *
-   * # Errors
-   *
-   * Rejects values that cannot be decoded into the declared arrays or JSON
-   * parameters, unequal `values`, `time_key`, and `groups` lengths, an
-   * unsupported `op`, malformed operation parameters, or a result that cannot
-   * be serialized to JavaScript.
-   * @param values - Numeric observations aligned with both key columns; null and non-finite inputs are missing.
-   * @param timeKey - String timestamp partition keys; equal keys select the same cross-section.
-   * @param groups - String subgroup labels aligned with values; transforms run independently for each time_key and group pair.
-   * @param op - Snake_case CrossSectionalOp selector accepted by crossSectionalOpValues; parsed by the canonical Rust enum.
-   * @param params - Optional operation parameters; omitted or null uses Rust defaults and unknown keys fail validation.
-   * @returns Transformed values aligned one-for-one with the input `values` rows.
-   */
-  readonly transformCrossSectionalGrouped: typeof wasm.transformCrossSectionalGrouped;
   /**
    * Apply a JSON panel transform pipeline.
    *
@@ -7523,12 +7507,13 @@ export interface ModelsNamespace {
  * The Python `finstack_quant.<crate>.schema` functions return the same documents as JSON text.
  * @example
  * ```typescript
- * import init, { core } from "finstack-quant-wasm";
+ * import init, { margin } from "finstack-quant-wasm";
  * await init();
- * const paths = core.schema.index().artifacts.map((row) => row.path);
- * const document = core.schema.get("period_plan.schema.json");
- * const failures = core.schema.validate("period_plan.schema.json", {});
- * console.log(paths.length, document.title, failures[0]?.message);
+ * const schema = margin.schema;
+ * const file = "im_collateral_result.schema.json";
+ * if (!schema.index().artifacts.some((row) => row.path.endsWith(file))) throw new Error("Missing schema");
+ * if (schema.get(file).title !== "ImCollateralResult") throw new Error("Wrong document");
+ * if (schema.validate(file, {}).length === 0) throw new Error("Missing required fields accepted");
  * ```
  */
 export interface MarginSchemaNamespace {
@@ -7572,7 +7557,9 @@ export interface MarginSchemaNamespace {
  * await init();
  * const csa = margin.csaSpecUsdRegulatory();
  * const vm = new margin.VmCalculator(csa).calculate( 1_000_000, 0, "USD", "2026-01-02");
- * console.log(vm.collect_amount.amount); // exact decimal string
+ * // Zero threshold and collateral leave the full USD exposure to collect.
+ * if (!margin.vmResultRequiresCall(vm) || vm.collect_amount.amount !== "1000000" ||
+ *     vm.post_amount.amount !== "0") throw new Error("Unexpected VM call");
  * ```
  */
 export interface MarginNamespace {
@@ -7657,7 +7644,13 @@ export interface MarginNamespace {
    *   hz, hz, df, 0.4, 0.4,
    *   JSON.stringify({ funding_spread_bp: 50.0 }),
    * );
-   * result.total_xva; // CVA - DVA + FVA + MVA
+   * // Annual default increments, average endpoint discount and survival
+   * // factors, 60% LGD and 50bp funding. Allow one microdollar for roundoff.
+   * if (!(Math.abs(result.cva - 23065.096084009285) < 1e-6 && result.dva === 0 &&
+   *       result.fva != null && Math.abs(result.fva - 9610.777048091612) < 1e-6 &&
+   *       result.mva === undefined && Math.abs(result.total_xva - 32675.873132100896) < 1e-6)) {
+   *   throw new Error("Unexpected bilateral adjustments in USD");
+   * }
    * ```
    *
    * @example
@@ -7677,7 +7670,13 @@ export interface MarginNamespace {
    *   hz, hz, df, 0.4, 0.4,
    *   JSON.stringify({ funding_spread_bp: 50.0 }),
    * );
-   * result.total_xva; // CVA - DVA + FVA + MVA
+   * // Annual default increments, average endpoint discount and survival
+   * // factors, 60% LGD and 50bp funding. Allow one microdollar for roundoff.
+   * if (!(Math.abs(result.cva - 22395.17126052159) < 1e-6 && result.dva === 0 &&
+   *       result.fva != null && Math.abs(result.fva - 9331.632400522332) < 1e-6 &&
+   *       result.mva === undefined && Math.abs(result.total_xva - 31726.803661043923) < 1e-6)) {
+   *   throw new Error("Unexpected bilateral adjustments in USD");
+   * }
    * ```
    */
   readonly computeBilateralXva: typeof wasm.computeBilateralXva;
@@ -9864,18 +9863,20 @@ export interface ValuationsNamespace {
    *
    * Mirrors Rust `pricer::calculate_var`: every instrument
    * is repriced under every `historyJson` scenario, the per-scenario P&Ls are
-   * summed across instruments, and VaR / ES are read off that single portfolio
-   * distribution (R type-7 linear-interpolated quantile), so offsetting
-   * positions diversify. Quote-recalibrated shocks (credit spreads) use the
-   * same recalibration provider as `priceInstrument`.
-   * @param instrumentsJson - Array of plain `finstack_quant.instrument/1` envelope objects, or one JSON string holding that array; nested JSON strings are rejected. The whole inventory is capped at 16 MiB; an empty array returns zero VaR and ES.
+   * summed across instruments in reporting currency, VaR is read as the signed
+   * R type-7 linear-interpolated quantile at `1 - confidence_level`, and
+   * expected shortfall is the signed mean of exactly the lowest
+   * `1 - confidence_level` empirical probability mass without zero clipping, so
+   * offsetting positions diversify. Quote-recalibrated shocks (credit spreads)
+   * use the same recalibration provider as `priceInstrument`.
+   * @param instrumentsJson - Array of plain `finstack_quant.instrument/1` envelope objects, or one JSON string holding that array; nested JSON strings are rejected. The whole inventory is capped at 16 MiB; an empty array requires an explicit `reporting_currency` in `config` and validated scenarios, yielding zero P&L per scenario (or `null` tails when `historyJson` has zero scenarios).
    * @param marketJson - Unshocked base market (JSON string or plain object) every scenario perturbs.
    * @param historyJson - `MarketHistory` (JSON string or plain object); a non-empty portfolio needs at least one scenario.
    * @param asOf - ISO-8601 valuation date for the base and every scenario revaluation.
-   * @param config - Optional `VarConfig` (JSON string or plain object): `confidence_level` (decimal in `(0, 1)`), `method` (`"full_revaluation"` or `"taylor_approximation"`) and `reporting_currency` (required for mixed-currency portfolios). Omit for the Rust default: 95%, full revaluation, natural currency.
+   * @param config - Optional `VarConfig` (JSON string or plain object): `confidence_level` (decimal strictly in `(0.5, 1)`), `method` (`"full_revaluation"` or `"taylor_approximation"`) and `reporting_currency` (required for mixed-currency or empty portfolios). Omit for the Rust default: 95%, full revaluation, natural currency.
    * @param model - Optional model key applied to every instrument; omit or `"default"` for each instrument's canonical pricing path.
-   * @returns `VarResult` plain object: `var`, `expected_shortfall` (losses negative), the worst-first `pnl_distribution`, `num_scenarios` and `confidence_level`.
-   * @throws Error - Throws with kind `validation` if an envelope, the market, history, config, `asOf` or `model` is invalid, the confidence level is outside `(0, 1)`, a non-empty portfolio has no scenarios, or a mixed-currency portfolio has no reporting currency; kind `not_found` if required market data is missing; kind `invalid_type` for a wrong argument type; and kind `computation` if a scenario revaluation fails.
+   * @returns `VarResult` plain object: signed `var` and `expected_shortfall` (`null` for an empty distribution), ascending `pnl_distribution`, `num_scenarios`, `confidence_level`, and `tail_mass`.
+   * @throws Error - Throws with kind `validation` if an envelope, the market, history, config, `asOf` or `model` is invalid, the confidence level is outside `(0.5, 1)`, a non-empty portfolio has no scenarios, or a mixed-currency or empty portfolio has no reporting currency; kind `not_found` if required market data is missing; kind `invalid_type` for a wrong argument type; and kind `computation` if a scenario revaluation fails.
    */
   readonly calculateVar: typeof wasm.calculateVar;
   /**
@@ -11141,9 +11142,11 @@ export interface StatementsNamespace {
  * ```typescript
  * import init, { statements_analytics } from "finstack-quant-wasm";
  * await init();
- * console.log(
- *   statements_analytics.wacc({ equity_weight: '0.6', cost_of_equity: 0.1, debt_weight: '0.4', cost_of_debt: 0.05, tax_rate: 0.25 })
- * );
+ * const wacc = statements_analytics.wacc({
+ *   equity_weight: '0.6', cost_of_equity: 0.1, debt_weight: '0.4', cost_of_debt: 0.05, tax_rate: 0.25,
+ * });
+ * // Six percentage points from equity and 1.5 from after-tax debt.
+ * if (!(Math.abs(wacc - 0.075) < 1e-12)) throw new Error("Unexpected WACC");
  * ```
  */
 export interface StatementsAnalyticsNamespace {
@@ -12436,12 +12439,13 @@ export interface StatementsAnalyticsNamespace {
  * The Python `finstack_quant.<crate>.schema` functions return the same documents as JSON text.
  * @example
  * ```typescript
- * import init, { core } from "finstack-quant-wasm";
+ * import init, { portfolio } from "finstack-quant-wasm";
  * await init();
- * const paths = core.schema.index().artifacts.map((row) => row.path);
- * const document = core.schema.get("period_plan.schema.json");
- * const failures = core.schema.validate("period_plan.schema.json", {});
- * console.log(paths.length, document.title, failures[0]?.message);
+ * const schema = portfolio.schema;
+ * const file = "credit_allocation.schema.json";
+ * if (!schema.index().artifacts.some((row) => row.path.endsWith(file))) throw new Error("Missing schema");
+ * if (schema.get(file).title !== "CreditAllocation") throw new Error("Wrong document");
+ * if (schema.validate(file, {}).length === 0) throw new Error("Missing required fields accepted");
  * ```
  */
 export interface PortfolioSchemaNamespace {
@@ -12629,16 +12633,17 @@ export interface PortfolioNamespace {
   /**
    * Compute a single-period Brinson-Fachler attribution from sector JSON.
    *
-   * Accepts a JSON array of `SectorPeriod` objects and returns a structured
-   * `BrinsonPeriodResult` object.
-   * @param sectors - Sector-classification JSON.
+   * Accepts an array of `SectorPeriod` objects and a `BrinsonPeriodConfig`
+   * reporting window/basis, and returns a structured `BrinsonPeriodResult`.
+   * @param sectors - Array (or JSON text) of `SectorPeriod` objects with decimal-string weights summing exactly to `"1"` on each side.
+   * @param config - `BrinsonPeriodConfig` (`start`, `end`, `currency`, `basis`) as a JS object or JSON string.
    *
    * # Errors
    *
-   * Throws a JavaScript exception if `sectors` is malformed, contains no
-   * sectors or a non-finite weight or return, portfolio or benchmark weights do
-   * not sum to one, or the result cannot be converted to a JavaScript value.
-   * @returns Returns a plain structured JavaScript object; `JSON.stringify` it for a JSON string (integer-like map keys enumerate in numeric order, so it is not byte-identical to the Rust wire JSON).
+   * Throws a JavaScript exception if `sectors` or `config` is malformed, dates or
+   * basis are invalid, weights do not sum to exact `"1"`, active-side returns
+   * disagree with zero/nonzero weights, or the result cannot be serialized.
+   * @returns Returns a plain structured JavaScript object (`BrinsonPeriodResult`).
    */
   readonly brinsonFachler: typeof wasm.brinsonFachler;
   /**
@@ -12662,23 +12667,17 @@ export interface PortfolioNamespace {
   /**
    * Attribute each period with Brinson-Fachler and Carino-link the results.
    *
-   * Binds Rust `brinson_linked`: the multi-period Brinson-Fachler report in one
-   * call, identical to `carinoLink(periods.map(brinsonFachler))`. Returns a
-   * structured `CarinoLinkedAttribution` object with every period's sector
-   * allocation, selection and interaction (`periods`), the linked effects by
-   * sector (`linked_sectors`) and by effect (`linked_allocation`,
-   * `linked_selection`, `linked_interaction`), and the compounded portfolio and
-   * benchmark returns; the linked effects sum to the compounded active return.
-   * @param periods - Chronological array of periods (or its JSON text), each an array of `SectorPeriod` objects (`sector`, `portfolio_weight`, `benchmark_weight`, `portfolio_return`, `benchmark_return`). Weights are decimal fractions summing to one on each side; returns are decimal period returns (`0.015` is +1.5 %). Every period lists the same sectors in the same order; a sector absent on one side keeps a zero weight, and its return on that side is ignored (an unheld sector has no selection or interaction effect).
+   * Binds Rust `brinson_linked`: returns a structured `CarinoLinkedAttribution`
+   * object with every period's decomposition (`periods`), compounded portfolio,
+   * benchmark and active returns, and linked effects.
+   * @param periods - Chronological, contiguous array of `BrinsonAttributionSource` objects (`{ config, sectors }`, or JSON text) with matching currency, basis, and ordered sector labels.
    *
    * # Errors
    *
-   * Throws a JavaScript exception if `periods` is malformed or a row has an
-   * unknown field, there are no periods, a period fails Brinson-Fachler (no
-   * sectors, a non-finite input, or weights not summing to one; the message
-   * names the zero-based period), the sector ordering changes between periods,
-   * or a period return is at most `-1` (kind `validation`).
-   * @returns Returns a plain structured JavaScript object; `JSON.stringify` it for a JSON string (integer-like map keys enumerate in numeric order, so it is not byte-identical to the Rust wire JSON).
+   * Throws a JavaScript exception if `periods` is malformed or empty, dates have
+   * gaps/overlaps, currency or basis differs, sector weights fail exact `1`
+   * sums, sector ordering changes, or any period return is at or below `-1`.
+   * @returns Returns a plain structured JavaScript object (`CarinoLinkedAttribution`).
    */
   readonly brinsonLinked: typeof wasm.brinsonLinked;
   /**
@@ -12705,7 +12704,7 @@ export interface PortfolioNamespace {
    *   basis: { portfolio_series_id: "portfolio", benchmark_series_id: "benchmark", return_policy: "reinvested", valuation: "dirty", fx: "native", fees: "net" },
    *   sectors: ["Credit"],
    * });
-   * console.log(report.active_return); // 0
+   * if (report.active_return !== 0) throw new Error("Identical holdings must have zero active return");
    * ```
    */
   readonly campisiAttribution: typeof wasm.campisiAttribution;
@@ -12801,23 +12800,17 @@ export interface PortfolioNamespace {
    * Binds Rust `grid_attribution` (Dynkin, Hyman & Vankudre 1998, Appendix A):
    * decomposes active return into a per-cell curve (positioning) effect, a
    * within-cell sector allocation effect, and a security-selection residual
-   * per (cell, sector). Returns a structured `GridAttributionResult` object
-   * (`JSON.stringify` it to chain into `gridCarinoLink`) whose
-   * `total_curve`, `total_sector` and `total_selection` sum to
-   * `active_return` to floating-point precision for well-conditioned inputs;
-   * among accepted inputs, the reconciliation residual grows the closer any
-   * bucket's net weight sits to the near-zero-net-weight rejection boundary
-   * (see the Rust module docs for measured magnitudes).
-   * @param portfolio - Canonical JSON array of `GridPosition` objects (`cell`, `sector`, `weight`, `total_return`) for the portfolio side; weights must sum to 1.
-   * @param benchmark - Canonical JSON array of `GridPosition` objects for the benchmark side; same weight-sum requirement.
+   * per (cell, sector) in widened rational arithmetic.
+   * @param portfolio - Canonical JSON array of `GridPosition` objects (`cell`, `sector`, `weight`, `total_return`) with decimal-string weights summing exactly to `"1"`.
+   * @param benchmark - Canonical JSON array of `GridPosition` objects for the benchmark side; same exact weight-sum requirement.
+   * @param config - `GridAttributionConfig` (`start`, `end`, `currency`, `basis`) as a JS object or JSON string.
    *
    * # Errors
    *
-   * Throws a JavaScript exception if either JSON input is malformed, a weight or
-   * return is non-finite, either side's weights do not sum to one, a cell or
-   * cell-sector bucket has a zero or near-zero net weight relative to gross
-   * weight, or the result cannot be converted to a JavaScript value.
-   * @returns Returns a plain structured JavaScript object; `JSON.stringify` it for a JSON string (integer-like map keys enumerate in numeric order, so it is not byte-identical to the Rust wire JSON).
+   * Throws a JavaScript exception if any input is malformed, dates or basis are
+   * invalid, a return is non-finite, weights do not sum to exact `"1"`, a
+   * bucket nets to zero or near zero relative to gross weight, or outputs fail bounds.
+   * @returns Returns a plain structured JavaScript object (`GridAttributionResult`).
    */
   readonly gridAttribution: typeof wasm.gridAttribution;
   /**
@@ -12874,17 +12867,17 @@ export interface PortfolioNamespace {
    */
   readonly twrrModifiedDietz: typeof wasm.twrrModifiedDietz;
   /**
-   * Geometrically link TWRR sub-period returns from returns JSON.
-   * @param returns - Numeric return-series JSON.
-   * @param horizonYears - Full elapsed horizon in 365-day calendar years; must be finite (`NaN` or `Infinity` throws). Below one year, including zero and negative values, the linked return is not annualised (`annualised` mirrors `cumulative` and `is_annualised` is false).
+   * Geometrically link TWRR sub-period returns over a contiguous valuation-date grid.
+   * @param returns - Nonempty numeric sub-period return-series JSON (`r > -1`, with exact `-1` admitted only in the final period).
+   * @param valuationDates - Strictly increasing ISO-8601 boundary dates (`valuationDates.length === returns.length + 1`). Annualised ACT/365F return is populated only from the first calendar anniversary (`start.add_months(12)`).
    *
    * # Errors
    *
-   * Throws a JavaScript exception if `returns` is malformed, `horizonYears`
-   * is `NaN` or infinite, the return series is invalid (non-finite sub-period return or return at most -1, non-positive compounded
-   * growth factor), or the linked result cannot be converted to a JavaScript
-   * value.
-   * @returns Linked time-weighted return object, including the annualized rate over `horizonYears`.
+   * Throws a JavaScript exception if `returns` or `valuationDates` is malformed,
+   * `returns` is empty, `valuationDates` has the wrong length or is not strictly
+   * increasing, any return is invalid or non-final `-1`, or compounded/annualised
+   * growth overflows or underflows to `-1` without a terminal loss.
+   * @returns Linked time-weighted return object (`LinkedReturn`), including optional `annualised` rate and `terminal_loss` status.
    */
   readonly twrrLinked: typeof wasm.twrrLinked;
   /**
@@ -13269,19 +13262,26 @@ export interface PortfolioNamespace {
   readonly computePnlProfiles: typeof wasm.computePnlProfiles;
   readonly PortfolioBuilder: typeof wasm.PortfolioBuilder;
   /**
-   * Allocate strategy weights from a `WeightAllocationSpec`.
+   * Allocate strategy weights and exact capital amounts from a `WeightAllocationSpec`.
    *
    * Returns the `WeightAllocationResult` object (`scheme`, per-strategy
-   * `allocations` and portfolio `diagnostics`). A spec that allocates without
-   * error is valid.
-   * @param spec - `WeightAllocationSpec` object or JSON selecting the allocation scheme, the strategy inputs and any covariance data the scheme needs.
+   * `allocations` with exact canonical `capital` strings and `capital_f64`
+   * presentation views, and portfolio/solver `diagnostics`). Exact fixed weights
+   * and risk budgets sum strictly to `1`; inverse-volatility weights require
+   * aligned sample metadata; risk budgeting uses deterministic cyclic coordinate
+   * descent on strictly positive-definite active correlation blocks while
+   * admitting singular inactive sleeves.
+   * @param spec - `WeightAllocationSpec` object or JSON selecting the allocation scheme, exact `total_capital`, explicit `capital_decimal_places`, strategy inputs, and required provenance metadata.
    * @returns The `WeightAllocationResult`.
    *
    * # Errors
    *
    * Throws a `TypeError` (kind `invalid_type`) if `spec` is not a JSON string
-   * or plain object, and a `FinstackError` (kind `validation`) if it does not
-   * match the `WeightAllocationSpec` schema or violates a scheme invariant.
+   * or plain object, a `FinstackError` with kind `validation` if it violates
+   * the `WeightAllocationSpec` schema, scheme separation, aligned sample rules,
+   * exact sum checks, or active-block positive definiteness, and a
+   * `FinstackError` with kind `computation` if positive weights/capitals
+   * overflow or underflow or risk-budget solver sweeps are exhausted.
    */
   readonly allocateWeights: typeof wasm.allocateWeights;
   /**
@@ -13317,7 +13317,9 @@ export interface PortfolioNamespace {
    *     { ...loan, id: "B", funded: 0, min_funded: 0, max_funded: 5_000_000 },
    *   ],
    * });
-   * console.log(review.action, review.position_id, Math.round(review.amount)); // buy B 1500000
+   * // USD 150,000 of stress capacity at a 10% loss rate, checked to one cent.
+   * if (review.action !== "buy" || review.position_id !== "B" ||
+   *     !(Math.abs(review.amount - 1_500_000) < 0.01)) throw new Error("Unexpected credit allocation");
    * ```
    */
   readonly creditAllocation: typeof wasm.creditAllocation;
@@ -13707,12 +13709,13 @@ export interface PortfolioNamespace {
  * The Python `finstack_quant.<crate>.schema` functions return the same documents as JSON text.
  * @example
  * ```typescript
- * import init, { core } from "finstack-quant-wasm";
+ * import init, { scenarios } from "finstack-quant-wasm";
  * await init();
- * const paths = core.schema.index().artifacts.map((row) => row.path);
- * const document = core.schema.get("period_plan.schema.json");
- * const failures = core.schema.validate("period_plan.schema.json", {});
- * console.log(paths.length, document.title, failures[0]?.message);
+ * const schema = scenarios.schema;
+ * const file = "horizon_summary.schema.json";
+ * if (!schema.index().artifacts.some((row) => row.path.endsWith(file))) throw new Error("Missing schema");
+ * if (schema.get(file).title !== "HorizonSummary") throw new Error("Wrong document");
+ * if (schema.validate(file, {}).length === 0) throw new Error("Missing required fields accepted");
  * ```
  */
 export interface ScenariosSchemaNamespace {

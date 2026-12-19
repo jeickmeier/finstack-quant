@@ -96,7 +96,7 @@ fn max_leverage_breaches_when_above_threshold() {
     let report = &reports["max_debt_ebitda"];
     assert!(!report.passed);
     assert_eq!(report.actual_value, Some(5.0));
-    assert!(report.headroom.expect("max leverage headroom") < 0.0);
+    assert!((report.headroom.expect("max leverage headroom") + 0.1111111111111111).abs() < 1e-14);
 }
 
 #[test]
@@ -226,7 +226,7 @@ fn headroom_positive_when_passing_max_covenant() {
     let report = &reports["max_debt_ebitda"];
     assert!(report.passed);
     let headroom = report.headroom.unwrap();
-    assert!(headroom > 0.0);
+    assert!((headroom - 0.3333333333333333).abs() < 1e-14);
 }
 
 #[test]
@@ -296,13 +296,13 @@ fn is_covenant_breached_at_least() {
 #[test]
 fn headroom_for_at_most_positive_when_below() {
     let hr = headroom_for(Some(BoundKind::AtMost), 3.0, 4.5);
-    assert!(hr > 0.0);
+    assert!((hr - 0.3333333333333333).abs() < 1e-14);
 }
 
 #[test]
 fn headroom_for_at_least_positive_when_above() {
     let hr = headroom_for(Some(BoundKind::AtLeast), 3.0, 2.0);
-    assert!(hr > 0.0);
+    assert_eq!(hr, 0.5);
 }
 
 #[test]

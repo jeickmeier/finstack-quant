@@ -8,12 +8,7 @@ use pyo3::prelude::*;
 use pyo3::types::PyModule;
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._results", "PortfolioResult")]
-#[pyclass(
-    name = "PortfolioResult",
-    module = "finstack_quant.portfolio",
-    frozen,
-    skip_from_py_object
-)]
+#[pyclass(name = "PortfolioResult", module = "finstack_quant.portfolio", frozen)]
 #[derive(Clone)]
 pub struct PyPortfolioResult {
     pub(crate) inner: finstack_quant_portfolio::PortfolioResult,

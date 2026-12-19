@@ -28,8 +28,8 @@ use finstack_quant_core::market_data::term_structures::DiscountCurve as CoreDisc
 use finstack_quant_core::math::interp::InterpStyle;
 use finstack_quant_core::money::Money;
 use rust_decimal::Decimal;
-use rust_decimal::prelude::ToPrimitive;
 use time::Month;
+use time::macros::date;
 
 #[test]
 fn linear_vs_step_parity() {
@@ -63,35 +63,13 @@ fn linear_vs_step_parity() {
         .fixed_cf(fixed.clone());
     let s1 = b1.build(None).unwrap();
 
-    let sched = finstack_quant_cashflows::builder::build_periods(
-        finstack_quant_cashflows::builder::BuildPeriodsParams {
-            start: issue,
-            end: maturity,
-            frequency: Tenor::quarterly(),
-            stub: StubKind::None,
-            business_day_convention: BusinessDayConvention::Following,
-            calendar_id: "weekends_only",
-            end_of_month: false,
-            day_count: DayCount::Act365F,
-            payment_lag_days: 0,
-            reset_lag_days: None,
-            adjust_accrual_dates: false,
-            roll_rule: finstack_quant_cashflows::builder::RollRule::None,
-        },
-    )
-    .unwrap();
-    let delta = init.amount() / (sched.len()) as f64;
-    let mut remaining = init.amount();
-    let mut pairs: Vec<(Date, Money)> = Vec::new();
-    for period in &sched {
-        let d = period.payment_date;
-        remaining = (remaining - delta).max(0.0);
-        pairs.push((
-            d,
-            Money::new(remaining, Currency::USD).expect("valid money fixture"),
-        ));
-    }
-
+    // Four equal USD 250 installments on the contractual quarterly dates.
+    let pairs = vec![
+        (date!(2025 - 04 - 15), Money::from((750_i64, Currency::USD))),
+        (date!(2025 - 07 - 15), Money::from((500_i64, Currency::USD))),
+        (date!(2025 - 10 - 15), Money::from((250_i64, Currency::USD))),
+        (maturity, Money::zero(Currency::USD)),
+    ];
     let mut b2 = CashFlowSchedule::builder();
     let _ = b2
         .principal(init, issue, maturity)
@@ -99,7 +77,25 @@ fn linear_vs_step_parity() {
         .fixed_cf(fixed);
     let s2 = b2.build(None).unwrap();
 
-    assert_eq!(s1.get_flows().len(), s2.get_flows().len());
+    // ACT/365F coupons on the opening balances of 1000, 750, 500, 250.
+    let ledger = [
+        (issue, CFKind::Notional, -1000.0),
+        (date!(2025 - 04 - 15), CFKind::Fixed, 12.32876712328767),
+        (date!(2025 - 04 - 15), CFKind::Amortization, 250.0),
+        (date!(2025 - 07 - 15), CFKind::Fixed, 9.349315068493151),
+        (date!(2025 - 07 - 15), CFKind::Amortization, 250.0),
+        (date!(2025 - 10 - 15), CFKind::Fixed, 6.301369863013699),
+        (date!(2025 - 10 - 15), CFKind::Amortization, 250.0),
+        (maturity, CFKind::Fixed, 3.1506849315068495),
+        (maturity, CFKind::Amortization, 250.0),
+    ];
+    for schedule in [&s1, &s2] {
+        assert_eq!(schedule.get_flows().len(), ledger.len());
+        for (row, (day, kind, cash)) in schedule.get_flows().iter().zip(ledger) {
+            assert_eq!((row.get_date(), row.get_kind()), (day, kind));
+            assert!((row.get_amount().amount() - cash).abs() < 1e-10);
+        }
+    }
     for (a, b) in s1.get_flows().iter().zip(s2.get_flows().iter()) {
         assert_eq!(a.get_date(), b.get_date());
         assert_eq!(a.get_kind(), b.get_kind());
@@ -146,7 +142,7 @@ fn pik_capitalization_increases_outstanding() {
         .unwrap()
         .1
         .amount();
-    assert!(last_before > init.amount());
+    assert!((last_before - 1049.5890410958905).abs() < 1e-10);
 }
 
 #[test]
@@ -355,27 +351,23 @@ fn ordering_invariants_within_date() {
     let s = b.build(None).unwrap();
 
     // Same-date order: Fixed/Stub -> Amortization -> PIK -> Notional
-    let mut by_date: finstack_quant_core::FxHashMap<Date, Vec<CFKind>> =
-        finstack_quant_core::FxHashMap::default();
-    for cf in s.get_flows() {
-        by_date
-            .entry(cf.get_date())
-            .or_default()
-            .push(cf.get_kind());
-    }
-
-    for (_d, kinds) in by_date {
-        let mut sorted = kinds.clone();
-        sorted.sort_by_key(|k| match k {
-            CFKind::Fixed | CFKind::Stub | CFKind::Floating => 0,
-            CFKind::Fee => 1,
-            CFKind::Amortization => 2,
-            CFKind::Pik => 3,
-            CFKind::Notional => 4,
-            _ => 5,
-        });
-        assert_eq!(kinds, sorted);
-    }
+    let first = date!(2025 - 04 - 15);
+    assert_eq!(
+        s.get_flows()
+            .iter()
+            .map(|cf| (cf.get_date(), cf.get_kind()))
+            .collect::<Vec<_>>(),
+        [
+            (issue, CFKind::Notional),
+            (first, CFKind::Fixed),
+            (first, CFKind::Amortization),
+            (first, CFKind::Pik),
+            (maturity, CFKind::Fixed),
+            (maturity, CFKind::Amortization),
+            (maturity, CFKind::Pik),
+            (maturity, CFKind::Notional),
+        ]
+    );
 }
 
 #[test]
@@ -417,11 +409,8 @@ fn fixed_schedule_npv_equals_sum_cashflows() {
     )
     .unwrap();
 
-    let expected = schedule
-        .get_flows()
-        .iter()
-        .filter(|cf| cf.get_date() > issue)
-        .fold(0.0, |sum, cf| sum + cf.get_amount().amount());
+    // One ACT/365F year at 5% on USD 1m, excluding the issue exchange.
+    let expected = 1_050_000.0;
     assert!(
         (pv.amount() - expected).abs() < financial_tolerance(init.amount()),
         "PV should equal sum of cashflows: {} vs {}",
@@ -609,49 +598,18 @@ fn outstanding_by_date_dedup_and_values() {
 
     let end_by_date = s.outstanding_by_date().unwrap();
 
-    let unique_dates: std::collections::BTreeSet<Date> =
-        s.get_flows().iter().map(|cf| cf.get_date()).collect();
-    assert_eq!(end_by_date.len(), unique_dates.len());
-    for ((d1, _), d2) in end_by_date.iter().zip(unique_dates.iter()) {
-        assert_eq!(d1, d2);
+    // First quarter has 90 ACT/365F days of 6% capitalization and a
+    // USD 2,500 repayment. Maturity settles the residual principal.
+    let ledger = [
+        (issue, 10_000.0),
+        (date!(2025 - 04 - 15), 7647.945205479452),
+        (maturity, 0.0),
+    ];
+    assert_eq!(end_by_date.len(), ledger.len());
+    for ((day, balance), (expected_day, expected_amount)) in end_by_date.iter().zip(ledger) {
+        assert_eq!(*day, expected_day);
+        assert!((balance.amount() - expected_amount).abs() < 1e-10);
     }
-
-    for (i, (d, m)) in end_by_date.iter().enumerate() {
-        assert!(
-            m.amount() >= -0.01,
-            "Outstanding should be non-negative, got {} at {:?}",
-            m.amount(),
-            d
-        );
-
-        // At maturity (last date), outstanding should be 0 after redemption
-        if i == end_by_date.len() - 1 {
-            assert!(
-                m.amount().abs() < 0.01,
-                "Outstanding at maturity should be 0 after redemption, got {}",
-                m.amount()
-            );
-        }
-    }
-
-    if let Some((d, m)) = end_by_date.first() {
-        assert_eq!(*d, issue);
-        assert!(
-            (m.amount() - init.amount()).abs() < financial_tolerance(init.amount()),
-            "Outstanding at issue should be initial notional {}, got {}",
-            init.amount(),
-            m.amount()
-        );
-    }
-
-    let first_outstanding = end_by_date.first().map(|(_, m)| m.amount()).unwrap_or(0.0);
-    let last_outstanding = end_by_date.last().map(|(_, m)| m.amount()).unwrap_or(0.0);
-    assert!(
-        last_outstanding < first_outstanding,
-        "Outstanding should decrease from {} to {} over the life",
-        first_outstanding,
-        last_outstanding
-    );
 }
 
 #[test]
@@ -661,7 +619,7 @@ fn outstanding_by_date_includes_prepayment() {
         vec![{
             let cash = Money::new(250.0, Currency::USD).expect("valid money fixture");
             CashFlowParams::new(prepay_date, None, cash, CFKind::PrePayment, 0.0, None)
-                .with_principal(cash.checked_neg(), prepay_date)
+                .with_principal(Money::from((-250_i64, Currency::USD)), prepay_date)
                 .build()
                 .expect("valid cashflow")
         }],
@@ -779,7 +737,7 @@ fn outstanding_by_date_replays_explicit_deltas_without_an_issue_date() {
         vec![{
             let cash = Money::new(250.0, Currency::USD).expect("valid money fixture");
             CashFlowParams::new(prepay_date, None, cash, CFKind::PrePayment, 0.0, None)
-                .with_principal(cash.checked_neg(), prepay_date)
+                .with_principal(Money::from((-250_i64, Currency::USD)), prepay_date)
                 .build()
                 .expect("valid cashflow")
         }],
@@ -892,7 +850,7 @@ fn stub_period_thirty360_produces_proportional_accrual() {
     let init = Money::new(1_000_000.0, Currency::USD).expect("valid money fixture");
 
     let mut b = CashFlowSchedule::builder();
-    let _ = b.principal(init, issue, maturity).fixed_cf(fixed.clone());
+    let _ = b.principal(init, issue, maturity).fixed_cf(fixed);
     let schedule = b.build(None).unwrap();
 
     let coupon_flows: Vec<&CashFlow> = schedule
@@ -901,54 +859,23 @@ fn stub_period_thirty360_produces_proportional_accrual() {
         .filter(|cf| cf.get_kind() == CFKind::Fixed || cf.get_kind() == CFKind::Stub)
         .collect();
 
-    let stubs: Vec<&&CashFlow> = coupon_flows
-        .iter()
-        .filter(|cf| cf.get_kind() == CFKind::Stub)
-        .collect();
-    let regular: Vec<&&CashFlow> = coupon_flows
-        .iter()
-        .filter(|cf| cf.get_kind() == CFKind::Fixed)
-        .collect();
-
-    assert!(!stubs.is_empty(), "Should have at least one stub period");
-    assert!(
-        !regular.is_empty(),
-        "Should have at least one regular period"
-    );
-
-    // Regular semi-annual coupon should be approximately 3% of notional (6% / 2)
-    // Stub period should be smaller due to shorter accrual period
-    let regular_amount = regular[0].get_amount().amount();
-    let stub_amount = stubs[0].get_amount().amount();
-
-    let expected_regular =
-        init.amount() * fixed.rate.to_f64().unwrap_or(0.0) * regular[0].get_accrual_factor();
-
-    // Regular should match notional * rate * accrual_factor
-    // Using financial_tolerance for $1M notional (allows ~$10 variance)
-    assert!(
-        (regular_amount - expected_regular).abs() < financial_tolerance(1_000_000.0),
-        "Regular coupon should be ~{:.2} ± ${:.2}, got {}",
-        expected_regular,
-        financial_tolerance(1_000_000.0),
-        regular_amount
-    );
-
-    let expected_stub =
-        init.amount() * fixed.rate.to_f64().unwrap_or(0.0) * stubs[0].get_accrual_factor();
-
-    assert!(
-        (stub_amount - expected_stub).abs() < financial_tolerance(1_000_000.0),
-        "Stub coupon should be ~{:.2} ± ${:.2}, got {}",
-        expected_stub,
-        financial_tolerance(1_000_000.0),
-        stub_amount
-    );
-
-    assert!(
-        (stubs[0].get_accrual_factor() - regular[0].get_accrual_factor()).abs() > 1e-6,
-        "Stub and regular accrual factors should differ"
-    );
+    // Five 30/360 days followed by two regular half-years at 6%.
+    let expected = [
+        (
+            date!(2025 - 02 - 17),
+            CFKind::Stub,
+            0.013888888888888888,
+            833.3333333333334,
+        ),
+        (date!(2025 - 08 - 15), CFKind::Fixed, 0.5, 30_000.0),
+        (date!(2026 - 02 - 16), CFKind::Fixed, 0.5, 30_000.0),
+    ];
+    assert_eq!(coupon_flows.len(), expected.len());
+    for (coupon, (day, kind, fraction, cash)) in coupon_flows.iter().zip(expected) {
+        assert_eq!((coupon.get_date(), coupon.get_kind()), (day, kind));
+        assert!((coupon.get_accrual_factor() - fraction).abs() < 1e-12);
+        assert!((coupon.get_amount().amount() - cash).abs() < 1e-8);
+    }
 }
 
 /// Golden value test: coupon amounts with known expected values
@@ -1020,7 +947,7 @@ fn coupon_amount_golden_values() {
         );
 
         assert!(
-            (coupon.get_accrual_factor() - 0.5).abs() < 0.01,
+            (coupon.get_accrual_factor() - 0.5).abs() < 1e-12,
             "Accrual factor should be ~0.5 for semi-annual, got {}",
             coupon.get_accrual_factor()
         );
@@ -1081,18 +1008,18 @@ fn cashflow_conservation_bond_principal() {
     let _ = b.principal(init, issue, maturity).fixed_cf(fixed);
     let schedule = b.build(None).unwrap();
 
-    let principal_sum: f64 = schedule
+    let principal: Vec<_> = schedule
         .get_flows()
         .iter()
         .filter(|cf| matches!(cf.get_kind(), CFKind::Notional | CFKind::Amortization))
-        .map(|cf| cf.get_amount().amount())
-        .sum();
-
-    // For a bullet bond: initial funding (-notional) + final principal (+notional) = 0
-    assert!(
-        principal_sum.abs() < financial_tolerance(notional_amt),
-        "Principal conservation violated: sum of principal flows = {} (should be ~0 for bullet)",
-        principal_sum
+        .map(|cf| (cf.get_date(), cf.get_kind(), cf.get_amount().amount()))
+        .collect();
+    assert_eq!(
+        principal,
+        [
+            (issue, CFKind::Notional, -1_000_000.0),
+            (maturity, CFKind::Notional, 1_000_000.0)
+        ]
     );
 }
 
@@ -1132,20 +1059,26 @@ fn cashflow_conservation_amortizing_bond_principal() {
         .amortization(AmortizationSpec::LinearTo { final_notional });
     let schedule = b.build(None).unwrap();
 
-    let principal_sum: f64 = schedule
+    let principal: Vec<_> = schedule
         .get_flows()
         .iter()
         .filter(|cf| matches!(cf.get_kind(), CFKind::Notional | CFKind::Amortization))
-        .map(|cf| cf.get_amount().amount())
-        .sum();
-
-    // For amortizing to zero: initial funding + sum(amortization) + final = 0
-    assert!(
-        principal_sum.abs() < financial_tolerance(notional_amt),
-        "Amortizing conservation violated: sum of principal flows = {} (should be ~0)",
-        principal_sum
+        .map(|cf| (cf.get_date(), cf.get_kind(), cf.get_amount().amount()))
+        .collect();
+    assert_eq!(
+        principal,
+        [
+            (issue, CFKind::Notional, -1_000_000.0),
+            (date!(2025 - 04 - 15), CFKind::Amortization, 125_000.0),
+            (date!(2025 - 07 - 15), CFKind::Amortization, 125_000.0),
+            (date!(2025 - 10 - 15), CFKind::Amortization, 125_000.0),
+            (date!(2026 - 01 - 15), CFKind::Amortization, 125_000.0),
+            (date!(2026 - 04 - 15), CFKind::Amortization, 125_000.0),
+            (date!(2026 - 07 - 15), CFKind::Amortization, 125_000.0),
+            (date!(2026 - 10 - 15), CFKind::Amortization, 125_000.0),
+            (date!(2027 - 01 - 15), CFKind::Amortization, 125_000.0)
+        ]
     );
-
     for (date, balance) in schedule.outstanding_by_date().expect("outstanding path") {
         assert!(
             balance.amount() >= -financial_tolerance(notional_amt),
@@ -1183,24 +1116,20 @@ fn npv_decreases_with_higher_discount_rate() {
     let _ = b.principal(init, issue, maturity).fixed_cf(fixed);
     let schedule = b.build(None).unwrap();
 
-    let build_curve = |rate: f64| {
+    let build_curve = |half_year: f64, year: f64| {
         CoreDiscCurve::builder("USD-OIS")
             .base_date(issue)
             .day_count(DayCount::Act365F)
-            .knots([
-                (0.0, 1.0),
-                (0.5, (-rate * 0.5).exp()),
-                (1.0, (-rate * 1.0).exp()),
-            ])
+            .knots([(0.0, 1.0), (0.5, half_year), (1.0, year)])
             .interp(InterpStyle::Linear)
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
             .build()
             .unwrap()
     };
 
-    let curve_3pct = build_curve(0.03);
-    let curve_5pct = build_curve(0.05);
-    let curve_7pct = build_curve(0.07);
+    let curve_3pct = build_curve(0.9851119396030626, 0.9704455335485082);
+    let curve_5pct = build_curve(0.9753099120283326, 0.951229424500714);
+    let curve_7pct = build_curve(0.9656054162575665, 0.9323938199059483);
 
     let npv_3pct = finstack_quant_core::cashflow::npv(
         &curve_3pct,
@@ -1225,6 +1154,11 @@ fn npv_decreases_with_higher_discount_rate() {
     .unwrap();
 
     // Monotonicity: higher discount rate = lower NPV
+    // Linear discount-factor interpolation at day 181 and par plus the
+    // 184-day final coupon at year one. USD 1e-8 allows conversion noise.
+    assert!((npv_3pct.amount() - 1019334.4907786788).abs() < 1e-8);
+    assert!((npv_5pct.amount() - 999392.991475902).abs() < 1e-8);
+    assert!((npv_7pct.amount() - 979843.9858015804).abs() < 1e-8);
     assert!(
         npv_3pct.amount() > npv_5pct.amount(),
         "NPV at 3% ({}) should be greater than NPV at 5% ({})",
@@ -1343,19 +1277,22 @@ fn pik_then_redemption_on_lagged_payment_date() {
     let _ = builder.principal(init, issue, maturity).fixed_cf(fixed);
     let schedule = builder.build(None).expect("PIK lagged schedule");
 
-    let pik_total: f64 = schedule
+    // Economic PIK dates precede settlement by the two-day lag.
+    let postings: Vec<_> = schedule
         .get_flows()
         .iter()
         .filter(|cf| cf.get_kind() == CFKind::Pik)
-        .map(|cf| cf.get_principal_delta().expect("PIK delta").amount())
-        .sum();
-    let last_pik_date = schedule
-        .get_flows()
-        .iter()
-        .filter(|cf| cf.get_kind() == CFKind::Pik)
-        .map(|cf| cf.get_date())
-        .max()
-        .expect("PIK flows");
+        .collect();
+    let expected = [
+        (date!(2025 - 07 - 17), 49.58904109589041),
+        (maturity, 52.91079001688873),
+    ];
+    assert_eq!(postings.len(), expected.len());
+    for (posting, (day, delta)) in postings.iter().zip(expected) {
+        assert_eq!(posting.get_date(), day);
+        assert_eq!(posting.get_balance_date(), Some(day));
+        assert!((posting.get_principal_delta().expect("PIK delta").amount() - delta).abs() < 1e-10);
+    }
     let redemption = schedule
         .get_flows()
         .iter()
@@ -1364,14 +1301,13 @@ fn pik_then_redemption_on_lagged_payment_date() {
 
     // PIK capitalizes at the final accrual end (record CORE-CONVENTIONS-015
     // #6); only the redemption cash settles on the lagged payment date.
-    assert_eq!(last_pik_date, maturity);
     assert_eq!(redemption.get_date(), redemption_date);
     assert!(
-        (redemption.get_amount().amount() - (init.amount() + pik_total)).abs()
+        (redemption.get_amount().amount() - 1102.4998311127792).abs()
             < financial_tolerance(init.amount()),
         "redemption should equal post-PIK outstanding: got {} expected {}",
         redemption.get_amount().amount(),
-        init.amount() + pik_total
+        1102.4998311127792
     );
     let path = schedule.outstanding_by_date().unwrap();
     let final_outstanding = path.last().expect("outstanding path").1.amount();
@@ -1519,7 +1455,17 @@ fn principal_exchange_none_is_coupon_only() {
         .iter()
         .filter(|cf| cf.get_kind() == CFKind::Fixed)
         .collect();
-    assert_eq!(exchanged_coupons.len(), none_coupons.len());
+    let reference = [
+        (date!(2025 - 07 - 15), 24794.520547945205),
+        (maturity, 25205.479452054795),
+    ];
+    for coupons in [&exchanged_coupons, &none_coupons] {
+        assert_eq!(coupons.len(), reference.len());
+        for (coupon, (day, amount)) in coupons.iter().zip(reference) {
+            assert_eq!(coupon.get_date(), day);
+            assert!((coupon.get_amount().amount() - amount).abs() < 1e-8);
+        }
+    }
     for (left, right) in exchanged_coupons.iter().zip(none_coupons.iter()) {
         assert_eq!(left.get_date(), right.get_date());
         assert!(

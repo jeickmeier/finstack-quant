@@ -18,8 +18,7 @@ use crate::errors::{core_to_py, portfolio_to_py};
 #[pyclass(
     name = "FiAttributionResult",
     module = "finstack_quant.portfolio",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyFiAttributionResult {
@@ -83,8 +82,7 @@ tabular_methods!(
 #[pyclass(
     name = "FiCarinoLinkedResult",
     module = "finstack_quant.portfolio",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyFiCarinoLinkedResult {
@@ -136,12 +134,7 @@ use finstack_quant_portfolio::fi_attribution::{
 };
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._fi_attribution", "FiQuote")]
-#[pyclass(
-    name = "FiQuote",
-    module = "finstack_quant.portfolio",
-    frozen,
-    skip_from_py_object
-)]
+#[pyclass(name = "FiQuote", module = "finstack_quant.portfolio", frozen)]
 struct PyFiQuote {
     inner: FiQuote,
 }
@@ -167,12 +160,7 @@ impl PyFiQuote {
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._fi_attribution", "FiQuoteLeg")]
-#[pyclass(
-    name = "FiQuoteLeg",
-    module = "finstack_quant.portfolio",
-    frozen,
-    skip_from_py_object
-)]
+#[pyclass(name = "FiQuoteLeg", module = "finstack_quant.portfolio", frozen)]
 struct PyFiQuoteLeg {
     inner: FiQuoteLeg,
 }
@@ -208,12 +196,7 @@ impl PyFiQuoteLeg {
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._fi_attribution", "FiReportingBasis")]
-#[pyclass(
-    name = "FiReportingBasis",
-    module = "finstack_quant.portfolio",
-    frozen,
-    skip_from_py_object
-)]
+#[pyclass(name = "FiReportingBasis", module = "finstack_quant.portfolio", frozen)]
 struct PyFiReportingBasis {
     inner: FiReportingBasis,
 }
@@ -256,8 +239,7 @@ impl PyFiReportingBasis {
 #[pyclass(
     name = "FiAttributionConfig",
     module = "finstack_quant.portfolio",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 struct PyFiAttributionConfig {
     inner: FiAttributionConfig,
@@ -302,8 +284,7 @@ impl PyFiAttributionConfig {
 #[pyclass(
     name = "FiPositionSnapshot",
     module = "finstack_quant.portfolio",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 struct PyFiPositionSnapshot {
     inner: FiPositionSnapshot,

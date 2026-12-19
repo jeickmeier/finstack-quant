@@ -7,7 +7,6 @@ use finstack_quant_core::market_data::surfaces::{
     VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
 };
 use finstack_quant_core::market_data::term_structures::ForwardCurve;
-use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::CurveId;
 use finstack_quant_valuations_core::instruments::Instrument;
@@ -210,14 +209,9 @@ fn future_dated_premium_reduces_holder_npv() {
     let gross = cap.value(&market, as_of).expect("gross value");
     cap.premium = Some((payment_date, Money::from((25_000_i64, Currency::USD))));
     let net = cap.value(&market, as_of).expect("net value");
-    let discount = market
-        .get_discount(CurveId::new("TEST-DISC"))
-        .expect("discount curve");
-    let premium_pv = 25_000.0
-        * discount
-            .df_between_dates(as_of, payment_date)
-            .expect("premium discount factor");
-    assert!((net.amount() - (gross.amount() - premium_pv)).abs() < 1.0e-8);
+    // Offline DCF (2026-12-16) using TEST-DISC's ACT/365F
+    // monotone-convex interpolation to day 31. USD premium PV.
+    assert!((gross.amount() - net.amount() - 24_893.392_048_451_078).abs() < 1e-8);
 }
 
 /// The registered default-model (Black76) pricer must report the same

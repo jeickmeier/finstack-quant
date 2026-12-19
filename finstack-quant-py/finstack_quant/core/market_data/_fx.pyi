@@ -381,8 +381,7 @@ class FxPairConvention:
         Examples
         --------
         >>> from finstack_quant.core.market_data import FxPairConvention
-        >>> round(FxPairConvention("EUR", "USD", 0.0001).rate_points(50.0), 6)
-        0.005
+        >>> assert abs(FxPairConvention("EUR", "USD", 0.0001).rate_points(50.0) - 0.005) < 1e-12
         """
         ...
 
@@ -414,8 +413,7 @@ def invert_fx_rate(rate: float) -> float:
     Examples
     --------
     >>> from finstack_quant.core.market_data import invert_fx_rate
-    >>> round(invert_fx_rate(1.10), 5)
-    0.90909
+    >>> assert abs(invert_fx_rate(1.10) - 0.9090909090909091) < 1e-12
 
     """
     ...
@@ -440,8 +438,7 @@ class FxMatrix:
     >>> from finstack_quant.core.market_data import FxMatrix
     >>> matrix = FxMatrix("USD")
     >>> matrix.set_quotes([("EUR", "USD", 1.1), ("GBP", "USD", 1.25)])
-    >>> round(matrix.rate("EUR", "GBP", datetime.date(2025, 1, 1), "cashflow_date").rate, 4)
-    0.88
+    >>> assert abs(matrix.rate("EUR", "GBP", datetime.date(2025, 1, 1), "cashflow_date").rate - 0.88) < 1e-12
     >>> matrix.quotes().to_dict()["base"]
     ['EUR', 'GBP']
 

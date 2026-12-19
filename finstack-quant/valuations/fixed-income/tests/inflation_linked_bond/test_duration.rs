@@ -99,16 +99,16 @@ fn test_real_duration_at_maturity() {
 
     let as_of = ilb.maturity;
 
-    // Act - duration calculation at maturity may fail or return small value
-    let dur_result = ilb.real_duration(as_of, 1.0);
-
-    // Assert - either errors gracefully or returns small value
-    if let Ok(dur) = dur_result {
-        assert!(dur < 1.0); // Should be small
-    } else {
-        // Acceptable to error at maturity
-        assert!(dur_result.is_err());
-    }
+    let error = ilb
+        .real_duration(as_of, 1.0)
+        .expect_err("no remaining real cashflows");
+    assert!(
+        matches!(
+            error,
+            finstack_quant_core::Error::Input(finstack_quant_core::InputError::TooFewPoints)
+        ),
+        "{error}"
+    );
 }
 
 #[test]

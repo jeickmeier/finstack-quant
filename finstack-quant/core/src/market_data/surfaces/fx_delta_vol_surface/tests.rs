@@ -83,7 +83,7 @@ fn checked_wing_recovery_and_interpolation_handle_cancellation_and_subnormals() 
         (1.0_f64.next_up(), -2.5, 0.25),
     )
     .expect("single-rounded wing interpolation");
-    let expected = 5.0 * f64::from_bits((1023 - 55) << 52);
+    let expected = 1.3877787807814457e-16;
     assert_eq!(call_mid, expected);
 }
 

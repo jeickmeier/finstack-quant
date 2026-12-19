@@ -4,7 +4,7 @@
 //! - Black-Scholes, Black-76, and Bachelier batch pricing, Greeks, and implied volatility
 //! - Closed-form exotics (discrete geometric and arithmetic Asian, continuous barrier, lookback, quanto)
 //! - Analytic Hull-White 1F ZCB options and 20Y quarterly cap/floor
-//! - Hull-White 1F Monte Carlo TARN and LSMC callable-note engines (`Hw1fMcPricer`, `Hw1fLsmcPricer`)
+//! - Hull-White 1F term-forward observations and LSMC account-unit exercise (`Hw1fMcPricer`, `Hw1fLsmcPricer`)
 //! - Dynamic term-structure models (`DieboldLi`, `YieldPca`)
 //!
 //! Fixtures and numerical/determinism preflights run only for selected
@@ -16,7 +16,6 @@ use finstack_quant_core::dates::DayCount;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
-use finstack_quant_core::math::special_functions::norm_cdf;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::BarrierType;
 use finstack_quant_models::closed_form::{
@@ -39,7 +38,6 @@ use finstack_quant_models::rates::hw1f::{
 };
 use finstack_quant_models::types::{OptionMarketParams, OptionType};
 use nalgebra::DMatrix;
-use std::f64::consts::PI;
 use std::hint::black_box;
 use std::sync::Arc;
 
@@ -59,168 +57,136 @@ fn check_vec_bitwise_eq(a: &[f64], b: &[f64]) {
     );
 }
 
-/// Independent Black-Scholes formula using core `norm_cdf` (never calls `models::closed_form::bs_price`).
-fn independent_bs(
-    spot: f64,
-    strike: f64,
-    rate: f64,
-    div: f64,
-    vol: f64,
-    t: f64,
-    is_call: bool,
-) -> f64 {
-    let vol_sqrt_t = vol * t.sqrt();
-    let d1 = ((spot / strike).ln() + (rate - div + 0.5 * vol * vol) * t) / vol_sqrt_t;
-    let d2 = d1 - vol_sqrt_t;
-    let disc_s = spot * (-div * t).exp();
-    let disc_k = strike * (-rate * t).exp();
-    if is_call {
-        disc_s * norm_cdf(d1).expect("cdf d1") - disc_k * norm_cdf(d2).expect("cdf d2")
-    } else {
-        disc_k * norm_cdf(-d2).expect("cdf -d2") - disc_s * norm_cdf(-d1).expect("cdf -d1")
+// QuantLib 1.43 Black, Bachelier, analytic barrier, European Greeks,
+// quanto-adjusted Black and Hull-White bond-option grids. Greeks use
+// per-day theta and per-percentage-point vega/rhos. Lookbacks use a
+// 96-node integral of the reflected Brownian maximum/minimum tails.
+#[derive(serde::Deserialize)]
+struct References {
+    call: Vec<[f64; 7]>,
+    put: Vec<[f64; 7]>,
+    iv: Vec<(f64, f64, bool, f64)>,
+    black: Vec<f64>,
+    bach: Vec<f64>,
+    quanto: Vec<f64>,
+    barriers: Vec<f64>,
+    lookback: Vec<f64>,
+    asian: Vec<[f64; 2]>,
+    hw: Vec<(f64, f64, f64, f64, f64)>,
+    hw_prices: Vec<f64>,
+}
+fn reference() -> References {
+    serde_json::from_str(include_str!("support/closed.json")).expect("independent price grids")
+}
+
+fn check_prices(prices: &[f64], targets: &[f64], tolerance: f64) {
+    assert_eq!(prices.len(), targets.len());
+    for (value, target) in prices.iter().zip(targets) {
+        assert!(
+            (value - target).abs() < tolerance,
+            "price {value} vs {target}"
+        );
     }
+}
+
+#[derive(serde::Deserialize)]
+struct Panel {
+    levels: Vec<f64>,
+    eigenvalues: Vec<f64>,
+    shares: Vec<f64>,
+}
+
+fn yields() -> Panel {
+    // Offline 250x10 Nelson-Siegel panel with lambda=.7308. PCA
+    // controls use NumPy eigvalsh of the first-difference covariance.
+    serde_json::from_str(include_str!("support/yield_panel.json")).expect("historical yields")
 }
 
 fn build_dtsm_panel() -> YieldPanel {
     let tenors = vec![0.25, 0.5, 1.0, 2.0, 3.0, 5.0, 7.0, 10.0, 20.0, 30.0];
-    let n_dates = 250_usize;
-    let n_tenors = tenors.len();
-    let lambda = 0.7308_f64;
-
-    let loadings: Vec<(f64, f64)> = tenors
-        .iter()
-        .map(|&tau| {
-            let lt = lambda * tau;
-            let slope = (1.0 - (-lt).exp()) / lt;
-            let curv = slope - (-lt).exp();
-            (slope, curv)
-        })
-        .collect();
-
-    let mut data = DMatrix::zeros(n_dates, n_tenors);
-    let mut b0 = 0.045_f64;
-    let mut b1 = -0.015_f64;
-    let mut b2 = 0.008_f64;
-    for i in 0..n_dates {
-        let t = i as f64;
-        b0 = 0.045 + 0.92 * (b0 - 0.045) + 0.0012 * (t * 0.71).sin() + 0.0005 * (t * 1.93).cos();
-        b1 = -0.015 + 0.85 * (b1 + 0.015) + 0.0010 * (t * 1.13).cos() - 0.0004 * (t * 2.41).sin();
-        b2 = 0.008 + 0.78 * (b2 - 0.008) + 0.0015 * (t * 1.57).sin() + 0.0006 * (t * 0.43).cos();
-        for (j, &(slope, curv)) in loadings.iter().enumerate() {
-            let noise = 1e-4 * (((i * 7 + j * 13) as f64) * 0.61).sin();
-            data[(i, j)] = b0 + b1 * slope + b2 * curv + noise;
-        }
-    }
+    let data = DMatrix::from_row_slice(250, 10, &yields().levels);
     YieldPanel::new(data, tenors, None).expect("valid 250x10 YieldPanel")
 }
 
+// Observe the raw production three-month forward at every event. The
+// integrated TARN and callable range-accrual benchmarks live in
+// valuations/exotics/benches/rate_exotics_pricing.rs.
 #[derive(Clone)]
-struct TarnPayoff {
+struct ForwardObservation {
     coeffs: Arc<[PeriodForwardCoeffs]>,
-    notional: f64,
-    target_cap: f64,
-    accrual: f64,
-    event_idx: usize,
-    acc_coupons: f64,
-    pv: f64,
-    redeemed: bool,
+    index: usize,
+    observed: Option<f64>,
 }
-
-impl TarnPayoff {
+impl ForwardObservation {
     fn new(coeffs: Arc<[PeriodForwardCoeffs]>) -> Self {
         Self {
             coeffs,
-            notional: 100.0,
-            target_cap: 15.0,
-            accrual: 0.25,
-            event_idx: 0,
-            acc_coupons: 0.0,
-            pv: 0.0,
-            redeemed: false,
+            index: 0,
+            observed: None,
         }
     }
 }
 
-impl Payoff for TarnPayoff {
+fn require_bank(state: &PathState) -> finstack_quant_core::Result<f64> {
+    state
+        .get_key(StateKey::BankAccount)
+        .filter(|b| b.is_finite() && *b > 0.0)
+        .ok_or_else(|| finstack_quant_core::Error::Validation("bank account required".into()))
+}
+
+impl Payoff for ForwardObservation {
     fn on_event(&mut self, state: &mut PathState) -> finstack_quant_core::Result<()> {
-        if self.event_idx >= self.coeffs.len() {
-            return Ok(());
-        }
-        if self.redeemed {
-            self.event_idx += 1;
-            return Ok(());
-        }
-        let r = state.get_key(StateKey::ShortRate).unwrap_or(0.0);
-        let bank = state.get_key(StateKey::BankAccount).unwrap_or(1.0);
-        let fwd = self.coeffs[self.event_idx].simple_forward(r);
-        let raw_coupon = self.notional * (0.08 - 1.5 * fwd).max(0.0) * self.accrual;
-        if self.acc_coupons + raw_coupon >= self.target_cap {
-            let capped = (self.target_cap - self.acc_coupons).max(0.0);
-            self.pv += (capped + self.notional) / bank;
-            self.acc_coupons = self.target_cap;
-            self.redeemed = true;
-        } else {
-            self.pv += raw_coupon / bank;
-            self.acc_coupons += raw_coupon;
-            if self.event_idx + 1 == self.coeffs.len() {
-                self.pv += self.notional / bank;
-            }
-        }
-        self.event_idx += 1;
+        require_bank(state)?;
+        let short = state
+            .get_key(StateKey::ShortRate)
+            .filter(|r| r.is_finite())
+            .ok_or_else(|| finstack_quant_core::Error::Validation("short rate required".into()))?;
+        let coeff = self
+            .coeffs
+            .get(self.index)
+            .ok_or_else(|| finstack_quant_core::Error::Validation("unexpected fixing".into()))?;
+        self.observed = Some(coeff.simple_forward(short));
+        self.index += 1;
         Ok(())
     }
-
     fn value(&self, currency: Currency) -> finstack_quant_core::Result<Money> {
-        Money::new(self.pv, currency)
+        let observed = self
+            .observed
+            .filter(|_| self.index == self.coeffs.len())
+            .ok_or_else(|| finstack_quant_core::Error::Validation("missing final fixing".into()))?;
+        Money::new(observed, currency)
     }
-
     fn reset(&mut self) {
-        self.event_idx = 0;
-        self.acc_coupons = 0.0;
-        self.pv = 0.0;
-        self.redeemed = false;
+        self.observed = None;
+        self.index = 0;
     }
 }
 
+// A terminal claim of 100 bank-account units has a fixed value of 100
+// in numeraire units. The issuer may buy it back at 100 cash. The
+// production harness discounts the exercise cash and fits the policy.
 #[derive(Clone)]
-struct CallableNotePayoff {
+struct AccountUnits {
     basis: ShortRateBasis,
-    cashflow_pvs: [f64; 13],
-    event_idx: usize,
 }
-
-impl CallableNotePayoff {
+impl AccountUnits {
     fn new() -> Self {
         Self {
-            basis: ShortRateBasis::new(2).expect("valid quadratic short-rate basis"),
-            cashflow_pvs: [0.0; 13],
-            event_idx: 0,
+            basis: ShortRateBasis::new(2).expect("quadratic basis"),
         }
     }
 }
-
-impl Payoff for CallableNotePayoff {
+impl Payoff for AccountUnits {
     fn on_event(&mut self, state: &mut PathState) -> finstack_quant_core::Result<()> {
-        if self.event_idx < self.cashflow_pvs.len() {
-            let bank = state.get_key(StateKey::BankAccount).unwrap_or(1.0);
-            let cf = if self.event_idx == 12 { 101.25 } else { 1.25 };
-            self.cashflow_pvs[self.event_idx] = cf / bank;
-            self.event_idx += 1;
-        }
+        require_bank(state)?;
         Ok(())
     }
-
     fn value(&self, currency: Currency) -> finstack_quant_core::Result<Money> {
-        Money::new(self.cashflow_pvs.iter().sum(), currency)
+        Money::new(100.0, currency)
     }
-
-    fn reset(&mut self) {
-        self.cashflow_pvs = [0.0; 13];
-        self.event_idx = 0;
-    }
+    fn reset(&mut self) {}
 }
-
-impl ExerciseBoundaryPayoff for CallableNotePayoff {
+impl ExerciseBoundaryPayoff for AccountUnits {
     fn intrinsic_at(
         &self,
         _exercise_idx: usize,
@@ -229,20 +195,8 @@ impl ExerciseBoundaryPayoff for CallableNotePayoff {
     ) -> finstack_quant_core::Result<Money> {
         Money::new(100.0, currency)
     }
-
     fn continuation_basis(&self, _exercise_idx: usize, _t_years: f64, short_rate: f64) -> Vec<f64> {
         self.basis.row(short_rate)
-    }
-
-    fn value_after(
-        &self,
-        exercise_idx: usize,
-        currency: Currency,
-    ) -> finstack_quant_core::Result<Money> {
-        Money::new(
-            self.cashflow_pvs[(exercise_idx + 1)..].iter().sum(),
-            currency,
-        )
     }
 }
 
@@ -276,31 +230,19 @@ fn bench_closed_form_batch(c: &mut Criterion) {
         let puts = bs_price_many(&put_mkt, None, Some(&strikes)).expect("BS puts");
         let calls_rep = bs_price_many(&call_mkt, None, Some(&strikes)).expect("BS calls repeat");
         let puts_rep = bs_price_many(&put_mkt, None, Some(&strikes)).expect("BS puts repeat");
-        let disc_s = spot * (-div * t).exp();
-        let df = (-rate * t).exp();
-        for ((&k, &c_px), &p_px) in strikes.iter().zip(&calls).zip(&puts) {
-            let parity = disc_s - k * df;
-            assert!(c_px.is_finite() && p_px.is_finite());
-            assert!(((c_px - p_px) - parity).abs() < 1e-11);
-            let ref_c = independent_bs(spot, k, rate, div, vol, t, true);
-            let ref_p = independent_bs(spot, k, rate, div, vol, t, false);
-            assert!(
-                (c_px - ref_c).abs() < 1e-10,
-                "BS call mismatch at K={k}: {c_px} vs {ref_c}"
-            );
-            assert!(
-                (p_px - ref_p).abs() < 1e-10,
-                "BS put mismatch at K={k}: {p_px} vs {ref_p}"
-            );
+        let controls = reference();
+        assert_eq!(calls.len(), 128);
+        assert_eq!(puts.len(), 128);
+        for (values, targets) in [(&calls, &controls.call), (&puts, &controls.put)] {
+            assert_eq!(values.len(), targets.len());
+            for (got, row) in values.iter().zip(targets) {
+                assert!((got - row[0]).abs() < 1e-11);
+            }
         }
-        // Non-tautological ATM check with strictly positive time value.
         let atm_c = bs_price_many(&call_mkt, None, Some(&[spot])).expect("BS ATM call")[0];
         let atm_p = bs_price_many(&put_mkt, None, Some(&[spot])).expect("BS ATM put")[0];
-        let ref_atm_c = independent_bs(spot, spot, rate, div, vol, t, true);
-        let ref_atm_p = independent_bs(spot, spot, rate, div, vol, t, false);
-        let call_intrinsic = (disc_s - spot * df).max(0.0);
-        assert!(atm_c > call_intrinsic + 5.0 && atm_p > 5.0);
-        assert!((atm_c - ref_atm_c).abs() < 1e-10 && (atm_p - ref_atm_p).abs() < 1e-10);
+        assert!((atm_c - 9.227_005_508_154_061).abs() < 1e-10);
+        assert!((atm_p - 6.330_080_627_549_918).abs() < 1e-10);
         assert!(calls.windows(2).all(|w| w[0] + 1e-12 >= w[1]));
         assert!(puts.windows(2).all(|w| w[0] <= w[1] + 1e-12));
         check_vec_bitwise_eq(&calls, &calls_rep);
@@ -346,14 +288,31 @@ fn bench_closed_form_batch(c: &mut Criterion) {
             .expect("BS call greeks repeat");
         let pg2 = bs_greeks_many(&put_mkt, None, Some(&strikes), DEFAULT_THETA_DAYS_PER_YEAR)
             .expect("BS put greeks repeat");
-        let eq_div = (-div * t).exp();
-        for (((c_opt, p_opt), c_rep), p_rep) in cg1.iter().zip(&pg1).zip(&cg2).zip(&pg2) {
+        let controls = reference();
+        assert_eq!(cg1.len(), controls.call.len());
+        assert_eq!(pg1.len(), controls.put.len());
+        for (i, (((c_opt, p_opt), c_rep), p_rep)) in
+            cg1.iter().zip(&pg1).zip(&cg2).zip(&pg2).enumerate()
+        {
             let cg = c_opt.expect("call greeks regular domain");
             let pg = p_opt.expect("put greeks regular domain");
             let cr = c_rep.expect("call greeks repeat");
             let pr = p_rep.expect("put greeks repeat");
             assert!(cg.is_valid() && pg.is_valid());
-            assert!(((cg.get_delta() - pg.get_delta()) - eq_div).abs() < 1e-12);
+            for (greeks, row) in [(cg, controls.call[i]), (pg, controls.put[i])] {
+                check_prices(
+                    &[
+                        greeks.get_delta(),
+                        greeks.get_gamma(),
+                        greeks.get_vega(),
+                        greeks.get_theta(),
+                        greeks.get_rho_r(),
+                        greeks.get_rho_q(),
+                    ],
+                    &row[1..],
+                    1e-12,
+                );
+            }
             assert!((cg.get_gamma() - pg.get_gamma()).abs() < 1e-12);
             assert!((cg.get_vega() - pg.get_vega()).abs() < 1e-12);
             for (got, rep) in [(cg, cr), (pg, pr)] {
@@ -365,35 +324,11 @@ fn bench_closed_form_batch(c: &mut Criterion) {
                 assert_eq!(got.get_rho_q().to_bits(), rep.get_rho_q().to_bits());
             }
         }
-        // Central finite-difference sanity check at ATM.
-        let eps_s = 1e-4_f64;
-        let eps_v = 1e-4_f64;
-        let atm_g = bs_greeks_many(&call_mkt, None, Some(&[100.0]), DEFAULT_THETA_DAYS_PER_YEAR)
-            .expect("ATM greeks")[0]
-            .expect("ATM greeks valid");
-        let up_s = bs_price(&OptionMarketParams {
-            spot: spot + eps_s,
-            ..call_mkt.clone()
-        })
-        .expect("up spot");
-        let dn_s = bs_price(&OptionMarketParams {
-            spot: spot - eps_s,
-            ..call_mkt.clone()
-        })
-        .expect("dn spot");
-        assert!((atm_g.get_delta() - (up_s - dn_s) / (2.0 * eps_s)).abs() < 1e-5);
-        let up_v = bs_price(&OptionMarketParams {
-            volatility: vol + eps_v,
-            ..call_mkt.clone()
-        })
-        .expect("up vol");
-        let dn_v = bs_price(&OptionMarketParams {
-            volatility: vol - eps_v,
-            ..call_mkt.clone()
-        })
-        .expect("dn vol");
-        assert!((atm_g.get_vega() - ((up_v - dn_v) / (2.0 * eps_v)) * 0.01).abs() < 1e-5);
-
+        let atm = bs_greeks_many(&call_mkt, None, Some(&[100.0]), DEFAULT_THETA_DAYS_PER_YEAR)
+            .expect("ATM Greeks")[0]
+            .expect("regular domain");
+        assert!((atm.get_delta() - 0.586_851_146_134_764_9).abs() < 1e-12);
+        assert!((atm.get_vega() - 0.379_011_575_100_174_2).abs() < 1e-12);
         b.iter(|| {
             let c_out = bs_greeks_many(
                 black_box(&call_mkt),
@@ -420,33 +355,10 @@ fn bench_closed_form_batch(c: &mut Criterion) {
         let rate = 0.05_f64;
         let div = 0.02_f64;
         let t = 1.0_f64;
-        let strikes = linspace(75.0, 125.0, 64);
-        let items: Vec<(f64, f64, OptionType, f64)> = strikes
-            .into_iter()
-            .enumerate()
-            .map(|(i, k)| {
-                let opt = if i % 2 == 0 {
-                    OptionType::Call
-                } else {
-                    OptionType::Put
-                };
-                let sigma = 0.16 + 0.16 * (i as f64 / 63.0);
-                let price = bs_price(&OptionMarketParams {
-                    spot,
-                    strike: k,
-                    rate,
-                    dividend_yield: div,
-                    volatility: sigma,
-                    time_to_expiry: t,
-                    option_type: opt,
-                })
-                .expect("BS price");
-                (k, price, opt, sigma)
-            })
-            .collect();
-
+        let items = reference().iv;
+        assert_eq!(items.len(), 64);
         let controls = IvControls::new(5.0, 1e-15, 150, 0.0, 1e-9).expect("controls");
-        let solve = |xs: &[(f64, f64, OptionType, f64)]| -> Vec<f64> {
+        let solve = |xs: &[(f64, f64, bool, f64)]| -> Vec<f64> {
             xs.iter()
                 .map(|&(k, px, opt, _)| {
                     implied_vol(
@@ -456,7 +368,7 @@ fn bench_closed_form_batch(c: &mut Criterion) {
                             rate,
                             div_yield: div,
                             expiry: t,
-                            is_call: opt == OptionType::Call,
+                            is_call: opt,
                             theta_days_per_year: None,
                         },
                         px,
@@ -498,14 +410,8 @@ fn bench_closed_form_batch(c: &mut Criterion) {
 
         let out1 = eval(&strikes);
         let out2 = eval(&strikes);
-        for (i, &k) in strikes.iter().enumerate() {
-            let c_px = out1[2 * i];
-            let p_px = out1[2 * i + 1];
-            assert!(c_px.is_finite() && p_px.is_finite());
-            assert!(((c_px - p_px) - (forward - k)).abs() < 1e-12);
-        }
-        // Non-tautological ATM Black-76 closed-form check with strictly positive time value.
-        let atm_b76_ref = forward * (2.0 * norm_cdf(0.5 * vol * t.sqrt()).expect("cdf ATM") - 1.0);
+        check_prices(&out1, &reference().black, 1e-12);
+        let atm_b76_ref = 8.759_062_508_463_362;
         let atm_b76_c =
             black76_price(forward, forward, vol, t, OptionType::Call).expect("Black76 ATM c");
         let atm_b76_p =
@@ -544,14 +450,8 @@ fn bench_closed_form_batch(c: &mut Criterion) {
 
         let out1 = eval(&strikes);
         let out2 = eval(&strikes);
-        for (i, &k) in strikes.iter().enumerate() {
-            let c_px = out1[2 * i];
-            let p_px = out1[2 * i + 1];
-            assert!(c_px.is_finite() && p_px.is_finite());
-            assert!(((c_px - p_px) - (forward - k)).abs() < 1e-13);
-        }
-        // Non-tautological ATM Bachelier closed-form check: vol_n * sqrt(T / (2*pi)).
-        let atm_bach_ref = vol_n * (t / (2.0 * PI)).sqrt();
+        check_prices(&out1, &reference().bach, 1e-13);
+        let atm_bach_ref = 0.004_231_421_876_608_172;
         let atm_bach_c = bachelier_price(forward, forward, vol_n, t, OptionType::Call)
             .expect("Bachelier ATM call");
         let atm_bach_p = bachelier_price(forward, forward, vol_n, t, OptionType::Put)
@@ -587,28 +487,28 @@ fn bench_closed_form_exotics(c: &mut Criterion) {
                 time_to_expiry: 1.0,
                 option_type: OptionType::Call,
             };
-            let fixture = |count: usize| AsianPriceParams {
+            let controls = reference();
+            assert_eq!(controls.asian.len(), 252);
+            let fixture = |rows: &[[f64; 2]]| AsianPriceParams {
                 strike: market.strike,
                 option_type: market.option_type,
                 averaging,
                 volatility: market.volatility,
                 payment_time: market.time_to_expiry,
-                payment_df: (-market.rate * market.time_to_expiry).exp(),
+                payment_df: 0.951_229_424_500_714,
                 observed_fixings: vec![],
-                projected_fixings: (1..=count)
-                    .map(|i| {
-                        let time = market.time_to_expiry * i as f64 / count as f64;
-                        let forward =
-                            market.spot * ((market.rate - market.dividend_yield) * time).exp();
-                        AsianProjection { time, forward }
-                    })
+                projected_fixings: rows
+                    .iter()
+                    .map(|&[time, forward]| AsianProjection { time, forward })
                     .collect(),
             };
-            let single = asian_option_price(&fixture(1)).expect("single Asian fixing");
+            let single =
+                asian_option_price(&fixture(&controls.asian[251..])).expect("single Asian fixing");
+            assert!((single - 9.227_005_508_154_061).abs() < 1e-12);
             let vanilla = bs_price(&market).expect("BS call");
             assert!((single - vanilla).abs() < 1e-12);
 
-            let params = fixture(252);
+            let params = fixture(&controls.asian);
             let price = asian_option_price(&params).expect("Asian benchmark");
             assert_eq!(
                 price.to_bits(),
@@ -618,43 +518,12 @@ fn bench_closed_form_exotics(c: &mut Criterion) {
             );
             assert!(price > 0.0 && price < vanilla);
 
-            // Independent references for equally spaced fixings and flat carry.
-            let rows = &params.projected_fixings;
-            let n = rows.len() as f64;
-            let variance = market.volatility.powi(2);
-            let (mean, log_variance) = match averaging {
-                AveragingMethod::Geometric => {
-                    let log_mean = market.spot.ln()
-                        + (market.rate - market.dividend_yield - 0.5 * variance)
-                            * market.time_to_expiry
-                            * (n + 1.0)
-                            / (2.0 * n);
-                    let v = variance * market.time_to_expiry * (n + 1.0) * (2.0 * n + 1.0)
-                        / (6.0 * n * n);
-                    ((log_mean + 0.5 * v).exp(), v)
-                }
-                AveragingMethod::Arithmetic => {
-                    let mean = rows.iter().map(|row| row.forward).sum::<f64>() / n;
-                    let mut covariance_sum = 0.0;
-                    for x in rows {
-                        for y in rows {
-                            covariance_sum +=
-                                x.forward * y.forward * (variance * x.time.min(y.time)).exp_m1();
-                        }
-                    }
-                    (mean, (covariance_sum / (n * mean).powi(2)).ln_1p())
-                }
+            // Offline Gaussian log-average and first two arithmetic
+            // moments from the 252x252 covariance matrix, priced by QuantLib.
+            let expected = match averaging {
+                AveragingMethod::Geometric => 5.002_015_851_972_226,
+                AveragingMethod::Arithmetic => 5.210_536_038_691_15,
             };
-            let expected = params.payment_df
-                * independent_bs(
-                    mean,
-                    market.strike,
-                    0.0,
-                    0.0,
-                    log_variance.sqrt(),
-                    1.0,
-                    true,
-                );
             assert!(
                 (price - expected).abs() < 1e-10,
                 "{name}: {price} vs {expected}"
@@ -699,42 +568,10 @@ fn bench_closed_form_exotics(c: &mut Criterion) {
         let out1 = eval(&specs);
         let out2 = eval(&specs);
         assert_eq!(out1.len(), 64);
-        for (pair_idx, pair) in out1.chunks_exact(2).enumerate() {
-            let (p, _, opt) = specs[pair_idx * 2];
-            assert!(
-                pair[0].is_finite() && pair[0] > 0.0,
-                "knock-out must be strictly positive, got {}",
-                pair[0]
-            );
-            assert!(
-                pair[1].is_finite() && pair[1] > 0.0,
-                "knock-in must be strictly positive, got {}",
-                pair[1]
-            );
-            let vanilla = bs_price(&OptionMarketParams {
-                spot: p.spot,
-                strike: p.strike,
-                rate: p.rate,
-                dividend_yield: p.div_yield,
-                volatility: p.vol,
-                time_to_expiry: p.time,
-                option_type: opt,
-            })
-            .expect("BS vanilla");
-            assert!(
-                ((pair[0] + pair[1]) - vanilla).abs() < 1e-11,
-                "barrier in-out parity violation: {} + {} vs {}",
-                pair[0],
-                pair[1],
-                vanilla
-            );
-        }
-        // Independent Reiner-Rubinstein reflection checks (Down-and-In/Out call, Up-and-In/Out put).
-        let mu_exp = 2.0 * (rate - div - 0.5 * vol * vol) / (vol * vol);
+        check_prices(&out1,&reference().barriers,1e-11);
         let atm_down = BarrierParams::new(spot, 100.0, 80.0, t, rate, div, vol);
-        let c_di_ref = (80.0 / spot).powf(mu_exp)
-            * independent_bs(80.0 * 80.0 / spot, 100.0, rate, div, vol, t, true);
-        let c_do_ref = independent_bs(spot, 100.0, rate, div, vol, t, true) - c_di_ref;
+        let c_di_ref=0.093_699_071_655_927_96;
+        let c_do_ref=9.133_306_436_498_124;
         let c_di_got = barrier_price(&atm_down, BarrierType::DownAndIn, OptionType::Call);
         let c_do_got = barrier_price(&atm_down, BarrierType::DownAndOut, OptionType::Call);
         assert!(c_di_ref > 0.01 && c_do_ref > 5.0);
@@ -743,9 +580,8 @@ fn bench_closed_form_exotics(c: &mut Criterion) {
             "Reiner-Rubinstein down call mismatch: DI={c_di_got} vs {c_di_ref}, DO={c_do_got} vs {c_do_ref}"
         );
         let atm_up = BarrierParams::new(spot, 100.0, 125.0, t, rate, div, vol);
-        let p_ui_ref = (125.0 / spot).powf(mu_exp)
-            * independent_bs(125.0 * 125.0 / spot, 100.0, rate, div, vol, t, false);
-        let p_uo_ref = independent_bs(spot, 100.0, rate, div, vol, t, false) - p_ui_ref;
+        let p_ui_ref=0.077_317_880_674_496_74;
+        let p_uo_ref=6.252_762_746_875_409;
         let p_ui_got = barrier_price(&atm_up, BarrierType::UpAndIn, OptionType::Put);
         let p_uo_got = barrier_price(&atm_up, BarrierType::UpAndOut, OptionType::Put);
         assert!(p_ui_ref > 0.01 && p_uo_ref > 5.0);
@@ -792,53 +628,7 @@ fn bench_closed_form_exotics(c: &mut Criterion) {
         let out1 = eval(&tuples);
         let out2 = eval(&tuples);
         assert_eq!(out1.len(), 64);
-        for (chunk, &(k, r, q, vol, s_max, s_min)) in out1.chunks_exact(4).zip(&tuples) {
-            assert!(chunk.iter().all(|&v| v.is_finite() && v >= 0.0));
-            let bs_c = bs_price(&OptionMarketParams {
-                spot,
-                strike: k,
-                rate: r,
-                dividend_yield: q,
-                volatility: vol,
-                time_to_expiry: t,
-                option_type: OptionType::Call,
-            })
-            .expect("BS call");
-            let bs_p = bs_price(&OptionMarketParams {
-                spot,
-                strike: k,
-                rate: r,
-                dividend_yield: q,
-                volatility: vol,
-                time_to_expiry: t,
-                option_type: OptionType::Put,
-            })
-            .expect("BS put");
-            let bs_c_min = bs_price(&OptionMarketParams {
-                spot,
-                strike: s_min,
-                rate: r,
-                dividend_yield: q,
-                volatility: vol,
-                time_to_expiry: t,
-                option_type: OptionType::Call,
-            })
-            .expect("BS call at s_min");
-            let bs_p_max = bs_price(&OptionMarketParams {
-                spot,
-                strike: s_max,
-                rate: r,
-                dividend_yield: q,
-                volatility: vol,
-                time_to_expiry: t,
-                option_type: OptionType::Put,
-            })
-            .expect("BS put at s_max");
-            assert!(chunk[0] > bs_c);
-            assert!(chunk[1] > bs_p);
-            assert!(chunk[2] > bs_c_min);
-            assert!(chunk[3] > bs_p_max);
-        }
+        check_prices(&out1, &reference().lookback, 1e-8);
         check_vec_bitwise_eq(&out1, &out2);
 
         b.iter(|| black_box(eval(black_box(&tuples))));
@@ -881,15 +671,7 @@ fn bench_closed_form_exotics(c: &mut Criterion) {
 
         let out1 = eval(&strikes);
         let out2 = eval(&strikes);
-        let df_dom = (-r_dom * t).exp();
-        let adj_fwd_spot = spot * ((r_for - div - rho * vol_s * vol_fx) * t).exp();
-        for (i, &k) in strikes.iter().enumerate() {
-            let c_px = out1[2 * i];
-            let p_px = out1[2 * i + 1];
-            let parity = df_dom * (adj_fwd_spot - k);
-            assert!(c_px.is_finite() && p_px.is_finite());
-            assert!(((c_px - p_px) - parity).abs() < 1e-11);
-        }
+        check_prices(&out1, &reference().quanto, 1e-11);
         // Uncorrelated domestic-equals-foreign limit matches BS.
         let atm_mkt = OptionMarketParams {
             spot,
@@ -903,6 +685,7 @@ fn bench_closed_form_exotics(c: &mut Criterion) {
         let bs_atm = bs_price(&atm_mkt).expect("BS ATM");
         let q_limit = quanto_option_price(&atm_mkt, r_dom, vol_fx, 0.0).unwrap();
         assert!((q_limit - bs_atm).abs() < 1e-11);
+        assert!((q_limit - 9.523_537_533_277_045).abs() < 1e-11);
         check_vec_bitwise_eq(&out1, &out2);
 
         b.iter(|| black_box(eval(black_box(&strikes))));
@@ -917,22 +700,11 @@ fn bench_rates_hull_white_analytic(c: &mut Criterion) {
     // 1. bond_option_64
     group.throughput(Throughput::Elements(64));
     group.bench_function("bond_option_64", |b| {
-        let rate = 0.035_f64;
         let kappa = 0.05_f64;
         let sigma = 0.012_f64;
-        let cases: Vec<(f64, f64, f64, f64, f64)> = (0..32)
-            .map(|i| {
-                let expiry = 0.5 + 7.5 * (i as f64 / 31.0);
-                let maturity = expiry + 2.0 + 8.0 * ((i % 4) as f64 / 3.0);
-                let p0_exp = (-rate * expiry).exp();
-                let p0_mat = (-rate * maturity).exp();
-                let fwd_bond = p0_mat / p0_exp;
-                let moneyness = 0.95 + 0.10 * ((i % 8) as f64 / 7.0);
-                let strike = fwd_bond * moneyness;
-                (expiry, maturity, p0_exp, p0_mat, strike)
-            })
-            .collect();
-
+        let controls=reference();
+        let cases=controls.hw;
+        assert_eq!(cases.len(),32);
         let eval = |xs: &[(f64, f64, f64, f64, f64)]| -> Vec<f64> {
             let mut out = Vec::with_capacity(xs.len() * 2);
             for &(expiry, maturity, p0_exp, p0_mat, strike) in xs {
@@ -945,24 +717,13 @@ fn bench_rates_hull_white_analytic(c: &mut Criterion) {
 
         let out1 = eval(&cases);
         let out2 = eval(&cases);
-        for (i, &(_, _, p0_exp, p0_mat, strike)) in cases.iter().enumerate() {
-            let c_px = out1[2 * i];
-            let p_px = out1[2 * i + 1];
-            assert!(c_px.is_finite() && c_px >= 0.0 && p_px.is_finite() && p_px >= 0.0);
-            assert!(((c_px - p_px) - (p0_mat - strike * p0_exp)).abs() < 1e-13);
-        }
-        // Independent ATM bond-option closed-form check with strictly positive time value.
-        let atm_exp = 2.0_f64;
-        let atm_mat = 5.0_f64;
-        let atm_p0_exp = (-rate * atm_exp).exp();
-        let atm_p0_mat = (-rate * atm_mat).exp();
-        let atm_strike = atm_p0_mat / atm_p0_exp;
-        let atm_vol = hw_bond_vol(kappa, sigma, 0.0, atm_exp, atm_mat).expect("bond volatility");
-        let b_ind = (1.0 - (-kappa * (atm_mat - atm_exp)).exp()) / kappa;
-        let vol_ind = b_ind * sigma * ((1.0 - (-2.0 * kappa * atm_exp).exp()) / (2.0 * kappa)).sqrt();
-        assert!((atm_vol - vol_ind).abs() < 1e-13);
-        let expected_atm_bond_opt =
-            atm_p0_mat * (2.0 * norm_cdf(0.5 * vol_ind).expect("cdf bond ATM") - 1.0);
+        check_prices(&out1,&controls.hw_prices,1e-13);
+        let atm_p0_exp=0.932_393_819_905_948_3;
+        let atm_p0_mat=0.839_457_020_769_207_4;
+        let atm_strike=0.900_324_522_586_265_6;
+        let atm_vol=hw_bond_vol(kappa,sigma,0.0,2.0,5.0).expect("bond volatility");
+        assert!((atm_vol-0.045_009_019_757_892_65).abs()<1e-13);
+        let expected_atm_bond_opt=0.015_072_018_866_133_24;
         let atm_bond_c = hw1f_zcb_option_price(atm_p0_exp, atm_p0_mat, atm_strike, atm_vol, true).expect("ATM bond call");
         let atm_bond_p = hw1f_zcb_option_price(atm_p0_exp, atm_p0_mat, atm_strike, atm_vol, false).expect("ATM bond put");
         assert!(expected_atm_bond_opt > 1e-4);
@@ -987,9 +748,9 @@ fn bench_rates_hull_white_analytic(c: &mut Criterion) {
             .extrapolation(ExtrapolationPolicy::Extend)
             .knots([
                 (0.0, 1.0),
-                (5.0, (-0.175_f64).exp()),
-                (10.0, (-0.38_f64).exp()),
-                (25.0, (-1.00_f64).exp()),
+                (5.0, 0.839_457_020_769_207_4),
+                (10.0, 0.683_861_409_212_355_8),
+                (25.0, 0.367_879_441_171_442_33),
             ])
             .build()
             .expect("valid USD-OIS discount curve");
@@ -1016,20 +777,10 @@ fn bench_rates_hull_white_analytic(c: &mut Criterion) {
             .expect("20Y cap repeat");
         let floor = hw1f_cap_floor_price(&params, &df_fn, &df_fn, &periods, strike, false)
             .expect("20Y floor");
-        let swap_pv: f64 = periods
-            .iter()
-            .map(|&(_, t_start, t_end, _, tau)| {
-                let p_s = model_curve.get_df(t_start).expect("df start");
-                let p_e = model_curve.get_df(t_end).expect("df end");
-                p_s - (1.0 + strike * tau) * p_e
-            })
-            .sum();
-        assert!(cap1.is_finite() && cap1 > 0.0 && floor.is_finite() && floor > 0.0);
-        assert!(
-            ((cap1 - floor) - swap_pv).abs() < 1e-12,
-            "HW1F cap-floor parity mismatch: {} vs {swap_pv}",
-            cap1 - floor
-        );
+        // Independent 80 caplet/floorlet strip. Piecewise OU variances
+        // integrated to each reset, QuantLib Black on the discount ratio.
+        assert!((cap1 - 0.112_929_960_317_278_23).abs() < 1e-12);
+        assert!((floor - 0.120_492_948_933_232_17).abs() < 1e-12);
         assert_eq!(cap1.to_bits(), cap2.to_bits());
 
         b.iter(|| {
@@ -1053,18 +804,17 @@ fn bench_rates_hull_white_analytic(c: &mut Criterion) {
 fn bench_rates_hw1f_engines(c: &mut Criterion) {
     let mut group = c.benchmark_group("rates_hw1f_engines");
 
-    // 1. mc_tarn_2048_20q
+    // 1. mc_forwards_2048_20q
     group.throughput(Throughput::Elements(2_048));
-    group.bench_function("mc_tarn_2048_20q", |b| {
+    group.bench_function("mc_forwards_2048_20q", |b| {
         let as_of = time::macros::date!(2025 - 01 - 01);
-        let rate = 0.03_f64;
         let curve = Arc::new(
             DiscountCurve::builder("USD-OIS")
                 .base_date(as_of)
                 .day_count(DayCount::Act365F)
                 .interp(InterpStyle::LogLinear)
                 .extrapolation(ExtrapolationPolicy::Extend)
-                .knots([(0.0, 1.0), (10.0, (-10.0 * rate).exp())])
+                .knots([(0.0, 1.0), (10.0, 0.740_818_220_681_717_9)])
                 .build()
                 .expect("flat discount curve"),
         );
@@ -1106,12 +856,12 @@ fn bench_rates_hw1f_engines(c: &mut Criterion) {
         };
 
         let est1 = pricer
-            .price(|| TarnPayoff::new(Arc::clone(&coeffs)), None)
-            .expect("HW1F MC TARN")
+            .price(|| ForwardObservation::new(Arc::clone(&coeffs)), None)
+            .expect("HW1F MC forward")
             .estimate;
         let est2 = pricer
-            .price(|| TarnPayoff::new(Arc::clone(&coeffs)), None)
-            .expect("HW1F MC TARN repeat")
+            .price(|| ForwardObservation::new(Arc::clone(&coeffs)), None)
+            .expect("HW1F MC forward repeat")
             .estimate;
         assert_eq!(est1.num_paths, 1_024);
         assert_eq!(est1.num_simulated_paths, 2_048);
@@ -1121,7 +871,10 @@ fn bench_rates_hw1f_engines(c: &mut Criterion) {
         );
         assert!(est1.ci_95.expect("sampled HW1F estimate").0.amount() <= est1.mean.amount());
         assert!(est1.mean.amount() <= est1.ci_95.expect("sampled HW1F estimate").1.amount());
-        assert!(est1.mean.amount() > 100.0 * (-rate * 5.0).exp() && est1.mean.amount() < 115.0);
+        // Gaussian exponential moment for the last quarterly forward.
+        // 1,024 antithetic pairs and four substeps per quarter.
+        assert!((est1.mean.amount() - 0.032_538_314_438_167_15).abs() < 0.000_05);
+        assert!(est1.stderr.expect("forward SE") < 0.000_009);
         assert_eq!(est1.mean.amount().to_bits(), est2.mean.amount().to_bits());
         assert_eq!(
             est1.stderr.expect("sampled HW1F estimate").to_bits(),
@@ -1188,53 +941,35 @@ fn bench_rates_hw1f_engines(c: &mut Criterion) {
             currency: Currency::USD,
         };
         let det_est = det_pricer
-            .price(|| TarnPayoff::new(Arc::clone(&det_coeffs)), None)
-            .expect("det HW1F TARN")
+            .price(|| ForwardObservation::new(Arc::clone(&det_coeffs)), None)
+            .expect("deterministic HW1F forward")
             .estimate;
-        let simple_fwd = (rate * 0.25).exp_m1() / 0.25;
-        let cpn = 100.0 * (0.08 - 1.5 * simple_fwd).max(0.0) * 0.25;
-        let mut expected_det = 0.0_f64;
-        let mut acc = 0.0_f64;
-        for (idx, &t) in event_times.iter().enumerate() {
-            let df = (-rate * t).exp();
-            if acc + cpn >= 15.0 {
-                expected_det += ((15.0 - acc).max(0.0) + 100.0) * df;
-                break;
-            }
-            expected_det += cpn * df;
-            acc += cpn;
-            if idx + 1 == event_times.len() {
-                expected_det += 100.0 * df;
-            }
-        }
-        assert!(
-            (det_est.mean.amount() - expected_det).abs() < 1e-4,
-            "deterministic TARN mismatch: {} vs {expected_det}",
-            det_est.mean.amount()
-        );
-
+        // Flat 3% continuous to three-month simple at vanishing sigma.
+        assert!((det_est.mean.amount() - 0.030_112_781_778_135_755).abs() < 1e-10);
         b.iter(|| {
             black_box(
                 black_box(&pricer)
-                    .price(|| TarnPayoff::new(Arc::clone(black_box(&coeffs))), None)
-                    .expect("bench: HW1F MC TARN")
+                    .price(
+                        || ForwardObservation::new(Arc::clone(black_box(&coeffs))),
+                        None,
+                    )
+                    .expect("bench: HW1F MC forward")
                     .estimate,
             )
         });
     });
 
-    // 2. lsmc_callable_2048_12q
+    // 2. lsmc_account_units_2048_12q
     group.throughput(Throughput::Elements(4_096));
-    group.bench_function("lsmc_callable_2048_12q", |b| {
+    group.bench_function("lsmc_account_units_2048_12q", |b| {
         let as_of = time::macros::date!(2025 - 01 - 01);
-        let rate = 0.03_f64;
         let curve = Arc::new(
             DiscountCurve::builder("USD-OIS")
                 .base_date(as_of)
                 .day_count(DayCount::Act365F)
                 .interp(InterpStyle::LogLinear)
                 .extrapolation(ExtrapolationPolicy::Extend)
-                .knots([(0.0, 1.0), (10.0, (-10.0 * rate).exp())])
+                .knots([(0.0, 1.0), (10.0, 0.740_818_220_681_717_9)])
                 .build()
                 .expect("flat discount curve"),
         );
@@ -1268,11 +1003,11 @@ fn bench_rates_hw1f_engines(c: &mut Criterion) {
         };
 
         let est1 = pricer
-            .price(CallableNotePayoff::new, None)
+            .price(AccountUnits::new, None)
             .expect("HW1F LSMC")
             .estimate;
         let est2 = pricer
-            .price(CallableNotePayoff::new, None)
+            .price(AccountUnits::new, None)
             .expect("HW1F LSMC repeat")
             .estimate;
         assert_eq!(est1.num_paths, 1_024);
@@ -1283,15 +1018,11 @@ fn bench_rates_hw1f_engines(c: &mut Criterion) {
         );
         assert!(est1.ci_95.expect("sampled HW1F estimate").0.amount() <= est1.mean.amount());
         assert!(est1.mean.amount() <= est1.ci_95.expect("sampled HW1F estimate").1.amount());
-        let v_straight: f64 = (1..=13)
-            .map(|i| 1.25 * (-rate * 0.25 * i as f64).exp())
-            .sum::<f64>()
-            + 100.0 * (-rate * 3.25).exp();
-        let v_first_call = (1.25 + 100.0) * (-rate * 0.25).exp();
-        assert!(est1.mean.amount() > 90.0 && est1.mean.amount() < v_straight);
-        assert!(
-            est1.mean.amount() <= v_first_call + 6.0 * est1.stderr.expect("sampled HW1F estimate")
-        );
+        // Exact integrated OU paths, quadratic continuation fit trained
+        // on 80,000 independent NumPy paths and valued on 240,000.
+        // Five unpaired sampling errors cover this smaller training panel.
+        assert!((est1.mean.amount() - 91.321_4).abs() < 0.41);
+        assert!(est1.stderr.expect("LSMC SE") < 0.09);
         assert_eq!(est1.mean.amount().to_bits(), est2.mean.amount().to_bits());
         assert_eq!(
             est1.stderr.expect("sampled HW1F estimate").to_bits(),
@@ -1325,7 +1056,7 @@ fn bench_rates_hw1f_engines(c: &mut Criterion) {
         b.iter(|| {
             black_box(
                 black_box(&pricer)
-                    .price(CallableNotePayoff::new, None)
+                    .price(AccountUnits::new, None)
                     .expect("bench: HW1F LSMC callable")
                     .estimate,
             )
@@ -1400,19 +1131,14 @@ fn bench_rates_dtsm(c: &mut Criterion) {
         assert!(ev1[0] > 0.0);
         assert!(ev1.iter().all(|&v| v.is_finite() && v >= 0.0));
         assert!(ev1.windows(2).all(|w| w[0] + 1e-14 >= w[1]));
-        let ve_sum: f64 = pca1.variance_explained().iter().sum();
-        assert!((ve_sum - 1.0).abs() < 1e-12);
+        let controls = yields();
+        check_prices(ev1, &controls.eigenvalues, 1e-14);
+        check_prices(pca1.variance_explained(), &controls.shares, 1e-12);
         let cum_last = *pca1.cumulative_variance().last().expect("nonempty cumvar");
         assert!((cum_last - 1.0).abs() < 1e-12);
         let load1 = pca1.loadings();
         let load2 = pca2.loadings();
-        let ortho_err = (load1.transpose() * load1 - DMatrix::identity(10, 10))
-            .abs()
-            .max();
-        assert!(
-            ortho_err < 1e-11,
-            "PCA loadings not orthonormal: {ortho_err:e}"
-        );
+        assert!(load1.is_orthogonal(1e-11));
         assert!(
             ev1.iter()
                 .map(|v| v.to_bits())

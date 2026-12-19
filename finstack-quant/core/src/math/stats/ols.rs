@@ -1,11 +1,13 @@
-//! Ordinary least-squares regression on a complete numeric panel.
+//! Ordinary least-squares regression and reusable SVD design projections.
 
 use super::{frexp_exp, ldexp, mean};
-use crate::math::summation::neumaier_sum;
+use crate::math::linalg::{BoundedSvd, RankCutoff, SvdOptions};
+use crate::math::summation::{neumaier_sum, scaled_norm};
 use crate::table::{TableColumn, TableColumnData, TableColumnRole, TableEnvelope};
 use crate::{Error, Result};
-use nalgebra::{DMatrix, DVector, linalg::SVD};
+use nalgebra::{DMatrix, DVector};
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 
 /// Fit of a full-rank linear regression with one residual per input row.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -54,8 +56,68 @@ impl OlsResult {
     }
 }
 
+/// Rank-admission and scaling policy for [`PreparedDesign`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DesignRankPolicy {
+    /// Centered `ldexp`-scaled slopes only with orthogonal intercept and `8 * EPSILON * n * sigma_max` cutoff.
+    CoreOls,
+    /// Centered max-deviation column scaling with an explicit intercept column in the SVD and `EPSILON * max(n, p) * sigma_max` cutoff.
+    ExplicitInterceptMaxDim,
+}
+
+/// Configuration for building a [`PreparedDesign`] from a predictor matrix.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DesignOptions {
+    /// Estimate a constant term.
+    pub intercept: bool,
+    /// Scaling and singular-value rank cutoff rule.
+    pub rank_policy: DesignRankPolicy,
+    /// Allow exact saturated fits (`n_obs == n_terms`) in addition to overdetermined designs.
+    pub allow_saturated: bool,
+}
+
+impl DesignOptions {
+    /// Core OLS design options with `CoreOls` scaling/cutoff and optional intercept.
+    ///
+    /// # Arguments
+    ///
+    /// * `intercept` - Whether to include a fitted constant term.
+    #[must_use]
+    pub const fn core_ols(intercept: bool) -> Self {
+        Self {
+            intercept,
+            rank_policy: DesignRankPolicy::CoreOls,
+            allow_saturated: false,
+        }
+    }
+}
+
+impl Default for DesignOptions {
+    fn default() -> Self {
+        Self::core_ols(true)
+    }
+}
+
+/// Residual projection on a [`PreparedDesign`] without materializing raw slopes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ProjectedResiduals {
+    /// Observed minus fitted response in original input units.
+    pub residuals: Vec<f64>,
+    /// Residuals in centered/scaled response coordinates (`2^-response_exponent * residual`).
+    pub scaled_residuals: Vec<f64>,
+    /// Euclidean norm of the whitened/centered scaled response.
+    pub scaled_target_norm: f64,
+    /// Euclidean norm of the projected whitened/centered fitted response.
+    pub scaled_fitted_norm: f64,
+    /// Euclidean norm of the whitened/centered scaled residuals.
+    pub scaled_residual_norm: f64,
+    /// Common power-of-two exponent extracted when scaling the response.
+    pub response_exponent: i32,
+}
+
 /// Weights divided by their maximum. The same normalization and centring
 /// apply to the design, outcome, coefficient map and leverage.
+#[derive(Clone, Debug)]
 struct RowWeights {
     relative: Option<Vec<f64>>,
     sum: f64,
@@ -100,19 +162,44 @@ impl RowWeights {
         }
         Ok(mean(values)?.unwrap_or_default())
     }
+
+    fn whiten_slice(&self, values: &[f64]) -> Vec<f64> {
+        match &self.relative {
+            Some(w) => values
+                .iter()
+                .zip(w)
+                .map(|(&v, &wt)| v * wt.sqrt())
+                .collect(),
+            None => values.to_vec(),
+        }
+    }
+
+    fn unwhiten_slice(&self, values: &[f64]) -> Vec<f64> {
+        match &self.relative {
+            Some(w) => values
+                .iter()
+                .zip(w)
+                .map(|(&v, &wt)| v / wt.sqrt())
+                .collect(),
+            None => values.to_vec(),
+        }
+    }
 }
 
 /// In scaled units the column mean is the sum of these two offsets. Keep
 /// them separate so a large level cannot round away the mean displacement.
+#[derive(Clone, Copy, Debug)]
 struct ColumnScaling {
     exponent: i32,
     scaled_origin: f64,
     mean_displacement: f64,
+    divisor: f64,
 }
 
 fn scaled_column(
     values: impl Iterator<Item = f64> + Clone,
     center: bool,
+    max_dev_normalize: bool,
     weights: &RowWeights,
 ) -> Result<(Vec<f64>, ColumnScaling)> {
     let (low, high) = values
@@ -132,18 +219,30 @@ fn scaled_column(
     let mut scaled: Vec<_> = values.map(|x| ldexp(x - origin, -exponent)).collect();
     let mean_displacement = if center { weights.mean(&scaled)? } else { 0.0 };
     scaled.iter_mut().for_each(|x| *x -= mean_displacement);
+    let divisor = if max_dev_normalize {
+        scaled.iter().fold(0.0_f64, |m, v| m.max(v.abs()))
+    } else {
+        1.0
+    };
+    if max_dev_normalize && divisor <= 0.0 {
+        return Err(Error::Validation("OLS design is rank deficient".into()));
+    }
+    if max_dev_normalize {
+        scaled.iter_mut().for_each(|x| *x /= divisor);
+    }
     Ok((
         scaled,
         ColumnScaling {
             exponent,
             scaled_origin: ldexp(origin, -exponent),
             mean_displacement,
+            divisor,
         },
     ))
 }
 
-/// Thin factors of the centred (if requested), scaled and whitened slopes.
-/// The constant is orthogonal to these columns and handled analytically.
+/// Thin factors of the scaled and whitened design matrix.
+#[derive(Clone, Debug)]
 struct Factors {
     u: DMatrix<f64>,
     v_t: DMatrix<f64>,
@@ -152,61 +251,498 @@ struct Factors {
 }
 
 impl Factors {
-    fn solve(
-        design: &DMatrix<f64>,
-        response: &DVector<f64>,
-        weights: &RowWeights,
-    ) -> Result<(Self, DVector<f64>)> {
+    fn decompose(design: &DMatrix<f64>, weights: &RowWeights, policy: RankCutoff) -> Result<Self> {
         let n = design.nrows();
-        if design.ncols() == 0 {
-            return Ok((
-                Self {
-                    u: DMatrix::zeros(n, 0),
-                    v_t: DMatrix::zeros(0, 0),
-                    singular: DVector::zeros(0),
-                    cutoff: 0.0,
-                },
-                DVector::zeros(0),
-            ));
+        let cols = design.ncols();
+        if cols == 0 {
+            return Ok(Self {
+                u: DMatrix::zeros(n, 0),
+                v_t: DMatrix::zeros(0, 0),
+                singular: DVector::zeros(0),
+                cutoff: 0.0,
+            });
         }
         let mut x = design.clone();
-        let mut y = response.clone();
         if let Some(w) = &weights.relative {
             for (i, &weight) in w.iter().enumerate() {
                 let root = weight.sqrt();
                 x.row_mut(i).scale_mut(root);
-                y[i] *= root;
             }
         }
-        let svd = SVD::try_new(x, true, true, f64::EPSILON, 1000).ok_or_else(|| {
-            Error::Internal("Least-squares singular value decomposition did not converge".into())
+        let svd = BoundedSvd::compute(x, SvdOptions::thin())?;
+        let cutoff = svd.check_full_column_rank(policy)?;
+        let u = svd.u().cloned().ok_or_else(|| {
+            Error::Internal("Least-squares SVD lost left singular vectors".into())
         })?;
-        let cutoff = 8.0 * f64::EPSILON * n as f64 * svd.singular_values[0];
-        if svd.singular_values.iter().any(|value| *value <= cutoff) {
-            return Err(Error::Validation("OLS design is rank deficient".into()));
+        let v_t = svd.v_t().cloned().ok_or_else(|| {
+            Error::Internal("Least-squares SVD lost right singular vectors".into())
+        })?;
+        let singular = DVector::from_vec(svd.singular_values().to_vec());
+        Ok(Self {
+            u,
+            v_t,
+            singular,
+            cutoff,
+        })
+    }
+
+    fn project_scaled_coords(&self, y_w: &[f64]) -> Result<Vec<f64>> {
+        let k = self.singular.len();
+        let mut coords = Vec::with_capacity(k);
+        for j in 0..k {
+            let col = self.u.column(j);
+            let dot = neumaier_sum(col.iter().zip(y_w).map(|(&u_ij, &y_i)| u_ij * y_i))?;
+            coords.push(dot);
         }
-        let slopes = svd
-            .solve(&y, cutoff)
-            .map_err(|error| Error::Internal(format!("Least-squares solve failed: {error}")))?;
-        let (Some(u), Some(v_t)) = (svd.u, svd.v_t) else {
-            return Err(Error::Internal(
-                "Least-squares SVD lost its requested factors".into(),
-            ));
-        };
-        Ok((
-            Self {
-                u,
-                v_t,
-                singular: svd.singular_values,
-                cutoff,
-            },
-            slopes,
-        ))
+        Ok(coords)
+    }
+
+    fn fitted_from_coords(&self, u_t_y: &[f64]) -> Result<Vec<f64>> {
+        let n = self.u.nrows();
+        let k = self.singular.len();
+        let mut fitted = Vec::with_capacity(n);
+        for i in 0..n {
+            let val = neumaier_sum((0..k).map(|j| self.u[(i, j)] * u_t_y[j]))?;
+            fitted.push(val);
+        }
+        Ok(fitted)
+    }
+
+    fn solve_from_coords(&self, u_t_y: &[f64]) -> Result<Vec<f64>> {
+        let k = self.singular.len();
+        if k == 0 {
+            return Ok(Vec::new());
+        }
+        let inv_sigma_y: Vec<f64> = u_t_y
+            .iter()
+            .zip(self.singular.iter())
+            .map(|(&c, &s)| c / s)
+            .collect();
+        let cols = self.v_t.ncols();
+        let mut solution = Vec::with_capacity(cols);
+        for col in 0..cols {
+            let val = neumaier_sum((0..k).map(|j| self.v_t[(j, col)] * inv_sigma_y[j]))?;
+            solution.push(val);
+        }
+        Ok(solution)
     }
 }
 
 fn representation_error() -> Error {
     Error::Internal("Least-squares fit cannot be represented consistently in original units".into())
+}
+
+/// Prepared, full-rank scaled design matrix factorized once by bounded thin SVD.
+///
+/// Supports rank checking without a dummy response, residual-only projections
+/// (even when raw slopes would overflow), and multi-response least-squares solves.
+#[derive(Clone, Debug)]
+pub struct PreparedDesign {
+    n_obs: usize,
+    n_features: usize,
+    options: DesignOptions,
+    weights: RowWeights,
+    scales: Vec<ColumnScaling>,
+    design: DMatrix<f64>,
+    factors: Arc<Factors>,
+}
+
+impl PreparedDesign {
+    /// Prepare, scale, factorize, and verify full column rank for a predictor matrix.
+    ///
+    /// # Arguments
+    ///
+    /// * `x_row_major` - Finite predictors with observations in rows and features in columns, flattened row-major.
+    /// * `n_obs` - Number of observations (rows).
+    /// * `n_features` - Number of predictor columns (`0` permits an intercept-only design when `options.intercept` is true).
+    /// * `weights` - Optional finite positive analytic observation weights in row order.
+    /// * `options` - Intercept, rank cutoff policy, and saturated-fit admission settings.
+    ///
+    /// # Errors
+    ///
+    /// - Returns [`Error::Validation`] if dimensions are invalid or underdetermined,
+    ///   inputs are nonfinite, weights are nonpositive, or the scaled design is rank deficient.
+    /// - Returns [`Error::Internal`] if the bounded SVD fails to converge or drops factors.
+    pub fn new(
+        x_row_major: &[f64],
+        n_obs: usize,
+        n_features: usize,
+        weights: Option<&[f64]>,
+        options: DesignOptions,
+    ) -> Result<Self> {
+        let terms = n_features.saturating_add(usize::from(options.intercept));
+        let enough_rows = if options.allow_saturated {
+            n_obs >= terms
+        } else {
+            n_obs > terms
+        };
+        if terms == 0 || !enough_rows || n_obs.checked_mul(n_features) != Some(x_row_major.len()) {
+            return Err(Error::Validation(
+                "OLS requires a matching response and a rectangular design with sufficient degrees of freedom"
+                    .into(),
+            ));
+        }
+        if x_row_major.iter().any(|value| !value.is_finite()) {
+            return Err(Error::Validation("OLS inputs must be finite".into()));
+        }
+        let weights = RowWeights::new(weights, n_obs)?;
+        let (max_dev_norm, rank_policy, explicit_intercept) = match options.rank_policy {
+            DesignRankPolicy::CoreOls => (
+                false,
+                RankCutoff::RowsEps {
+                    factor: 8.0,
+                    floor: 0.0,
+                },
+                false,
+            ),
+            DesignRankPolicy::ExplicitInterceptMaxDim => (
+                true,
+                RankCutoff::MaxDimEps { factor: 1.0 },
+                options.intercept,
+            ),
+        };
+        let design_cols = n_features + usize::from(explicit_intercept);
+        let mut design = DMatrix::zeros(n_obs, design_cols);
+        let col_offset = usize::from(explicit_intercept);
+        if explicit_intercept {
+            design.column_mut(0).fill(1.0);
+        }
+        let mut scales = Vec::with_capacity(n_features);
+        for col in 0..n_features {
+            let (column, scale) = scaled_column(
+                x_row_major.chunks_exact(n_features).map(|row| row[col]),
+                options.intercept,
+                max_dev_norm,
+                &weights,
+            )?;
+            design.column_mut(col + col_offset).copy_from_slice(&column);
+            scales.push(scale);
+        }
+        let factors = Factors::decompose(&design, &weights, rank_policy)?;
+        Ok(Self {
+            n_obs,
+            n_features,
+            options,
+            weights,
+            scales,
+            design,
+            factors: Arc::new(factors),
+        })
+    }
+
+    /// Number of observations (rows) in the prepared design.
+    #[must_use]
+    pub const fn n_obs(&self) -> usize {
+        self.n_obs
+    }
+
+    /// Number of predictor features (excluding any intercept).
+    #[must_use]
+    pub const fn n_features(&self) -> usize {
+        self.n_features
+    }
+
+    /// Total number of model terms (`n_features + usize::from(intercept)`).
+    #[must_use]
+    pub const fn n_terms(&self) -> usize {
+        self.n_features + if self.options.intercept { 1 } else { 0 }
+    }
+
+    /// Absolute rank cutoff evaluated on the prepared scaled design's singular values.
+    #[must_use]
+    pub fn cutoff(&self) -> f64 {
+        self.factors.cutoff
+    }
+
+    /// Singular values of the prepared scaled design in nonincreasing order.
+    #[must_use]
+    pub fn singular_values(&self) -> &[f64] {
+        self.factors.singular.as_slice()
+    }
+
+    /// Project a finite response vector onto the orthogonal complement without reconstructing slopes.
+    ///
+    /// Preserves small differences at large levels and succeeds on extreme predictor
+    /// scales (`±1e-310`) where raw regression slopes would overflow binary64.
+    ///
+    /// # Arguments
+    ///
+    /// * `y` - Finite response slice of length [`n_obs`](Self::n_obs).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Validation`] if `y` has wrong length or nonfinite entries,
+    /// and [`Error::Internal`] if residuals overflow when scaled back to response units.
+    pub fn project_residuals(&self, y: &[f64]) -> Result<ProjectedResiduals> {
+        if y.len() != self.n_obs || y.iter().any(|v| !v.is_finite()) {
+            return Err(Error::Validation(
+                "OLS projection requires one finite response per observation".into(),
+            ));
+        }
+        let (y_scaled, y_scale) = scaled_column(
+            y.iter().copied(),
+            self.options.intercept,
+            false,
+            &self.weights,
+        )?;
+        let y_w = self.weights.whiten_slice(&y_scaled);
+        let scaled_target_norm = scaled_norm(&y_w)?;
+
+        if self.n_obs == self.n_terms() {
+            return Ok(ProjectedResiduals {
+                residuals: vec![0.0; self.n_obs],
+                scaled_residuals: vec![0.0; self.n_obs],
+                scaled_target_norm,
+                scaled_fitted_norm: scaled_target_norm,
+                scaled_residual_norm: 0.0,
+                response_exponent: y_scale.exponent,
+            });
+        }
+
+        if self.factors.singular.is_empty() {
+            let mut residuals = Vec::with_capacity(self.n_obs);
+            for &s in &y_scaled {
+                let r = ldexp(s, y_scale.exponent);
+                if !r.is_finite() {
+                    return Err(representation_error());
+                }
+                residuals.push(r);
+            }
+            return Ok(ProjectedResiduals {
+                residuals,
+                scaled_residuals: y_scaled,
+                scaled_target_norm,
+                scaled_fitted_norm: 0.0,
+                scaled_residual_norm: scaled_target_norm,
+                response_exponent: y_scale.exponent,
+            });
+        }
+
+        let coords = self.factors.project_scaled_coords(&y_w)?;
+        let fitted_w = self.factors.fitted_from_coords(&coords)?;
+        let scaled_fitted_norm = scaled_norm(&fitted_w)?;
+        let errors_w: Vec<f64> = y_w.iter().zip(&fitted_w).map(|(&r, &f)| r - f).collect();
+        let scaled_residual_norm = scaled_norm(&errors_w)?;
+        let scaled_residuals = self.weights.unwhiten_slice(&errors_w);
+        let mut residuals = Vec::with_capacity(self.n_obs);
+        for &e in &scaled_residuals {
+            let r = ldexp(e, y_scale.exponent);
+            if !r.is_finite() {
+                return Err(representation_error());
+            }
+            residuals.push(r);
+        }
+        Ok(ProjectedResiduals {
+            residuals,
+            scaled_residuals,
+            scaled_target_norm,
+            scaled_fitted_norm,
+            scaled_residual_norm,
+            response_exponent: y_scale.exponent,
+        })
+    }
+
+    /// Solve the least-squares fit against `y`, reconstructing original-unit coefficients.
+    ///
+    /// # Arguments
+    ///
+    /// * `y` - Finite response slice of length [`n_obs`](Self::n_obs).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Validation`] if `y` has wrong length or nonfinite entries,
+    /// and [`Error::Internal`] if coefficients or residuals lose material precision in input units.
+    pub fn solve(&self, y: &[f64]) -> Result<LeastSquares> {
+        if y.len() != self.n_obs || y.iter().any(|v| !v.is_finite()) {
+            return Err(Error::Validation(
+                "OLS solve requires one finite response per observation".into(),
+            ));
+        }
+        let (target_vec, y_scale) = scaled_column(
+            y.iter().copied(),
+            self.options.intercept,
+            false,
+            &self.weights,
+        )?;
+        let y_w = self.weights.whiten_slice(&target_vec);
+        let coords = self.factors.project_scaled_coords(&y_w)?;
+        let svd_slopes = self.factors.solve_from_coords(&coords)?;
+
+        let explicit_intercept = matches!(
+            self.options.rank_policy,
+            DesignRankPolicy::ExplicitInterceptMaxDim
+        ) && self.options.intercept;
+        let slope_offset = usize::from(explicit_intercept);
+        let design_slopes = if svd_slopes.is_empty() {
+            Vec::new()
+        } else {
+            svd_slopes[slope_offset..].to_vec()
+        };
+        let intercept_shift = if explicit_intercept && !svd_slopes.is_empty() {
+            svd_slopes[0]
+        } else {
+            0.0
+        };
+
+        let terms = self.n_terms();
+        let mut coefficients = Vec::with_capacity(terms);
+        if self.options.intercept {
+            let offsets = [
+                y_scale.scaled_origin,
+                y_scale.mean_displacement,
+                intercept_shift,
+            ];
+            let contributions =
+                design_slopes
+                    .iter()
+                    .zip(&self.scales)
+                    .flat_map(|(&slope, scale)| {
+                        let s = slope / scale.divisor;
+                        [-s * scale.scaled_origin, -s * scale.mean_displacement]
+                    });
+            let constant = neumaier_sum(offsets.into_iter().chain(contributions))?;
+            coefficients.push(ldexp(constant, y_scale.exponent));
+        }
+        coefficients.extend(
+            design_slopes
+                .iter()
+                .zip(&self.scales)
+                .map(|(&slope, scale)| {
+                    ldexp(slope / scale.divisor, y_scale.exponent - scale.exponent)
+                }),
+        );
+
+        let target = DVector::from_vec(target_vec);
+        let svd_slopes_vec = DVector::from_vec(svd_slopes);
+        let errors = if self.design.ncols() == 0 {
+            target.clone()
+        } else {
+            &target - &self.design * &svd_slopes_vec
+        };
+        let residuals: Vec<f64> = errors.iter().map(|&e| ldexp(e, y_scale.exponent)).collect();
+
+        let total_norm = scaled_norm(&y_w)?;
+        let errors_w = self.weights.whiten_slice(errors.as_slice());
+        let residual_norm = scaled_norm(&errors_w)?;
+        let explained_norm = scaled_norm(&coords)?;
+
+        let fit = LeastSquares {
+            coefficients,
+            residuals,
+            scales: self.scales.clone(),
+            weights: self.weights.clone(),
+            factors: Arc::clone(&self.factors),
+            intercept: self.options.intercept,
+            explicit_intercept,
+            response_exponent: y_scale.exponent,
+            total_norm,
+            explained_norm,
+            residual_norm,
+        };
+        fit.check_reconstruction(&self.design, &target, &y_scale)?;
+        Ok(fit)
+    }
+
+    /// Diagonal of the weighted projection in observation order, including any intercept.
+    #[must_use]
+    pub fn leverage(&self) -> Vec<f64> {
+        let add_orth_constant = self.options.intercept
+            && !matches!(
+                self.options.rank_policy,
+                DesignRankPolicy::ExplicitInterceptMaxDim
+            );
+        self.factors
+            .u
+            .row_iter()
+            .enumerate()
+            .map(|(i, row)| {
+                let constant = if add_orth_constant {
+                    self.weights.share(i)
+                } else {
+                    0.0
+                };
+                row.norm_squared() + constant
+            })
+            .collect()
+    }
+
+    /// Derivatives of each fitted coefficient with respect to original responses.
+    ///
+    /// Entry `j * n_obs + i` is the derivative of coefficient `j` with respect to
+    /// response `i`, incorporating analytic observation weights when present.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Internal`] if sensitivities cannot be represented in original predictor units.
+    pub fn coefficient_weights(&self) -> Result<Vec<f64>> {
+        let n = self.n_obs;
+        let explicit_intercept = matches!(
+            self.options.rank_policy,
+            DesignRankPolicy::ExplicitInterceptMaxDim
+        ) && self.options.intercept;
+        let orth_intercept = self.options.intercept && !explicit_intercept;
+        let terms = self.n_terms();
+        let mut map = DMatrix::zeros(n, terms);
+        if !self.factors.singular.is_empty() {
+            let mut transform = self.factors.v_t.clone();
+            for (j, &sigma) in self.factors.singular.iter().enumerate() {
+                transform.row_mut(j).unscale_mut(sigma);
+            }
+            let start_col = usize::from(orth_intercept);
+            let cols = terms - start_col;
+            map.columns_mut(start_col, cols)
+                .gemm(1.0, &self.factors.u, &transform, 0.0);
+            if let Some(weights) = &self.weights.relative {
+                for (i, w) in weights.iter().enumerate() {
+                    map.row_mut(i).scale_mut(w.sqrt());
+                }
+            }
+        }
+        let slope_start = usize::from(self.options.intercept);
+        if self.options.intercept {
+            if orth_intercept {
+                for mut column in map.column_iter_mut().skip(slope_start) {
+                    let sum = neumaier_sum(column.iter().copied())?;
+                    for (i, v) in column.iter_mut().enumerate() {
+                        *v -= self.weights.share(i) * sum;
+                    }
+                }
+                for i in 0..n {
+                    let terms_iter = self.scales.iter().enumerate().flat_map(|(j, scale)| {
+                        let slope = map[(i, slope_start + j)] / scale.divisor;
+                        [
+                            -slope * scale.scaled_origin,
+                            -slope * scale.mean_displacement,
+                        ]
+                    });
+                    map[(i, 0)] =
+                        neumaier_sum(std::iter::once(self.weights.share(i)).chain(terms_iter))?;
+                }
+            } else {
+                for i in 0..n {
+                    let terms_iter = self.scales.iter().enumerate().flat_map(|(j, scale)| {
+                        let slope = map[(i, slope_start + j)] / scale.divisor;
+                        [
+                            -slope * scale.scaled_origin,
+                            -slope * scale.mean_displacement,
+                        ]
+                    });
+                    let base = map[(i, 0)] + self.weights.share(i);
+                    map[(i, 0)] = neumaier_sum(std::iter::once(base).chain(terms_iter))?;
+                }
+            }
+        }
+        for (mut column, scale) in map.column_iter_mut().skip(slope_start).zip(&self.scales) {
+            for v in column.iter_mut() {
+                let restored = ldexp(*v / scale.divisor, -scale.exponent);
+                if !restored.is_finite() || (restored == 0.0 && *v != 0.0) {
+                    return Err(representation_error());
+                }
+                *v = restored;
+            }
+        }
+        Ok(map.data.into())
+    }
 }
 
 /// A checked full-rank least-squares fit retaining the thin factors needed
@@ -218,12 +754,13 @@ pub struct LeastSquares {
     residuals: Vec<f64>,
     scales: Vec<ColumnScaling>,
     weights: RowWeights,
-    factors: Factors,
+    factors: Arc<Factors>,
     intercept: bool,
-    // Scaled sums used by the unweighted OLS summary only.
+    explicit_intercept: bool,
     response_exponent: i32,
-    total_ss: f64,
-    rss: f64,
+    total_norm: f64,
+    explained_norm: f64,
+    residual_norm: f64,
 }
 
 impl LeastSquares {
@@ -253,63 +790,18 @@ impl LeastSquares {
         intercept: bool,
         weights: Option<&[f64]>,
     ) -> Result<Self> {
-        let n = y.len();
-        let terms = n_features.saturating_add(usize::from(intercept));
-        if terms == 0 || n <= terms || n.checked_mul(n_features) != Some(x_row_major.len()) {
-            return Err(Error::Validation("OLS requires a matching response and a rectangular design with positive residual degrees of freedom".into()));
-        }
-        if x_row_major.iter().chain(y).any(|value| !value.is_finite()) {
-            return Err(Error::Validation("OLS inputs must be finite".into()));
-        }
-        let weights = RowWeights::new(weights, n)?;
-        let (target, y_scale) = scaled_column(y.iter().copied(), intercept, &weights)?;
-        let target = DVector::from_vec(target);
-        let mut design = DMatrix::zeros(n, n_features);
-        let mut scales = Vec::with_capacity(n_features);
-        for col in 0..n_features {
-            let (column, scale) = scaled_column(
-                x_row_major.chunks_exact(n_features).map(|row| row[col]),
-                intercept,
-                &weights,
-            )?;
-            design.column_mut(col).copy_from_slice(&column);
-            scales.push(scale);
-        }
-        let (factors, slopes) = Factors::solve(&design, &target, &weights)?;
-        let total_ss = target.norm_squared();
-        let mut coefficients = Vec::with_capacity(terms);
-        if intercept {
-            let offsets = [y_scale.scaled_origin, y_scale.mean_displacement];
-            let contributions = slopes.iter().zip(&scales).flat_map(|(&slope, scale)| {
-                [
-                    -slope * scale.scaled_origin,
-                    -slope * scale.mean_displacement,
-                ]
-            });
-            let constant = neumaier_sum(offsets.into_iter().chain(contributions))?;
-            coefficients.push(ldexp(constant, y_scale.exponent));
-        }
-        coefficients.extend(
-            slopes
-                .iter()
-                .zip(&scales)
-                .map(|(&slope, scale)| ldexp(slope, y_scale.exponent - scale.exponent)),
-        );
-        let errors = &target - &design * &slopes;
-        let residuals = errors.iter().map(|&e| ldexp(e, y_scale.exponent)).collect();
-        let fit = Self {
-            coefficients,
-            residuals,
-            scales,
+        let design = PreparedDesign::new(
+            x_row_major,
+            y.len(),
+            n_features,
             weights,
-            factors,
-            intercept,
-            response_exponent: y_scale.exponent,
-            total_ss,
-            rss: errors.norm_squared(),
-        };
-        fit.check_reconstruction(&design, &target, &y_scale)?;
-        Ok(fit)
+            DesignOptions {
+                intercept,
+                rank_policy: DesignRankPolicy::CoreOls,
+                allow_saturated: false,
+            },
+        )?;
+        design.solve(y)
     }
 
     // Check what callers will actually receive. A nonzero scaled slope
@@ -323,11 +815,13 @@ impl LeastSquares {
         y_scale: &ColumnScaling,
     ) -> Result<()> {
         let tol = 32.0 * f64::EPSILON * self.coefficients.len() as f64;
-        let slopes: Vec<_> = self.coefficients[usize::from(self.intercept)..]
+        let slope_start = usize::from(self.intercept);
+        let slopes: Vec<_> = self.coefficients[slope_start..]
             .iter()
             .zip(&self.scales)
-            .map(|(&slope, scale)| ldexp(slope, scale.exponent - y_scale.exponent))
+            .map(|(&slope, scale)| ldexp(slope, scale.exponent - y_scale.exponent) * scale.divisor)
             .collect();
+        let col_offset = usize::from(self.explicit_intercept);
         let mut discrepancy = 0.0_f64;
         let mut scale = 0.0_f64;
         for (i, &y) in target.iter().enumerate() {
@@ -335,7 +829,7 @@ impl LeastSquares {
             let mut diff = e - y;
             let mut magnitude = y.abs() + e.abs();
             for (j, &slope) in slopes.iter().enumerate() {
-                let term = slope * design[(i, j)];
+                let term = slope * design[(i, j + col_offset)];
                 diff += term;
                 magnitude += term.abs();
             }
@@ -354,10 +848,10 @@ impl LeastSquares {
                 -y_scale.scaled_origin,
                 -y_scale.mean_displacement,
             ];
-            let contributions = slopes
-                .iter()
-                .zip(&self.scales)
-                .flat_map(|(&slope, x)| [slope * x.scaled_origin, slope * x.mean_displacement]);
+            let contributions = slopes.iter().zip(&self.scales).flat_map(|(&slope, x)| {
+                let s = slope / x.divisor;
+                [s * x.scaled_origin, s * x.mean_displacement]
+            });
             let terms = offsets.into_iter().chain(contributions);
             let bound = terms.clone().fold(scale, |m, term| m.max(term.abs()));
             if !bound.is_finite() || neumaier_sum(terms)?.abs() > tol * bound {
@@ -367,21 +861,119 @@ impl LeastSquares {
         Ok(())
     }
 
+    /// Number of observations used in the fit.
+    #[must_use]
+    pub fn n_obs(&self) -> usize {
+        self.residuals.len()
+    }
+
+    /// Total number of fitted parameters (including intercept if present).
+    #[must_use]
+    pub fn n_terms(&self) -> usize {
+        self.coefficients.len()
+    }
+
+    /// Residual degrees of freedom (`n_obs - n_terms`).
+    #[must_use]
+    pub fn residual_dof(&self) -> usize {
+        self.residuals.len().saturating_sub(self.coefficients.len())
+    }
+
     /// Coefficients in original units, with the intercept first when fitted,
     /// then slopes in predictor order.
+    #[must_use]
     pub fn coefficients(&self) -> &[f64] {
         &self.coefficients
     }
 
     /// Observed minus fitted values in original response units and row order.
+    #[must_use]
     pub fn residuals(&self) -> &[f64] {
         &self.residuals
     }
 
     /// Absolute rank cutoff on the scaled, whitened slope singular values.
     /// Zero for an intercept-only fit where no singular values are needed.
+    #[must_use]
     pub fn cutoff(&self) -> f64 {
         self.factors.cutoff
+    }
+
+    /// Coefficient of determination `R²`, centered when an intercept is fitted.
+    ///
+    /// Uses explained variation when `residual_norm / total_norm > 1 / √2` to avoid
+    /// catastrophic cancellation near `R² = 0`, and returns `None` when total response
+    /// variation is zero.
+    #[must_use]
+    pub fn r_squared(&self) -> Option<f64> {
+        if self.total_norm <= 0.0 {
+            return None;
+        }
+        let rel_resid = self.residual_norm / self.total_norm;
+        let r2 = if rel_resid > std::f64::consts::FRAC_1_SQRT_2 {
+            let rel_expl = self.explained_norm / self.total_norm;
+            rel_expl * rel_expl
+        } else {
+            (1.0 - rel_resid) * (1.0 + rel_resid)
+        };
+        Some(r2.clamp(0.0, 1.0))
+    }
+
+    /// Adjusted coefficient of determination accounting for residual degrees of freedom.
+    ///
+    /// Returns `None` when total variation is zero or residual degrees of freedom are zero.
+    #[must_use]
+    pub fn adj_r_squared(&self) -> Option<f64> {
+        let r2 = self.r_squared()?;
+        let dof = self.residual_dof();
+        if dof == 0 {
+            return None;
+        }
+        let total_dof = (self.n_obs() - usize::from(self.intercept)) as f64;
+        let one_minus_r2 = if self.residual_norm / self.total_norm > std::f64::consts::FRAC_1_SQRT_2
+        {
+            1.0 - r2
+        } else {
+            let rel_resid = self.residual_norm / self.total_norm;
+            rel_resid * rel_resid
+        };
+        Some(1.0 - one_minus_r2 * (total_dof / dof as f64))
+    }
+
+    /// Residual standard error `sqrt(RSS / residual_dof)` in response units.
+    ///
+    /// Returns `Ok(None)` when `residual_dof == 0`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Internal`] if the standard error overflows binary64 in original units.
+    pub fn residual_std_error(&self) -> Result<Option<f64>> {
+        let dof = self.residual_dof();
+        if dof == 0 {
+            return Ok(None);
+        }
+        let se = ldexp(
+            self.residual_norm / (dof as f64).sqrt(),
+            self.response_exponent,
+        );
+        if !se.is_finite() {
+            return Err(representation_error());
+        }
+        Ok(Some(se))
+    }
+
+    /// Unweighted residual sum of squares `Σ e_i²` in original response units.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Internal`] if nonzero residuals overflow or underflow out of
+    /// the positive finite binary64 range when squared and summed.
+    pub fn rss(&self) -> Result<f64> {
+        let mut acc = crate::math::summation::ScaledSumOfSquares::new();
+        for &e in &self.residuals {
+            acc.add(e)?;
+        }
+        acc.sum_of_squares()
     }
 
     /// Derivatives of each fitted coefficient with respect to the original
@@ -394,15 +986,15 @@ impl LeastSquares {
     pub fn coefficient_weights(&self) -> Result<Vec<f64>> {
         let n = self.residuals.len();
         let base = usize::from(self.intercept);
-        // nalgebra's column-major n × k storage is the desired k × n
-        // coefficient-major layout. Build U Σ⁻¹ Vᵀ directly in its slope block.
         let mut map = DMatrix::zeros(n, self.coefficients.len());
-        if !self.scales.is_empty() {
+        if !self.factors.singular.is_empty() {
             let mut transform = self.factors.v_t.clone();
             for (j, &sigma) in self.factors.singular.iter().enumerate() {
                 transform.row_mut(j).unscale_mut(sigma);
             }
-            map.columns_mut(base, self.scales.len())
+            let start_col = usize::from(self.intercept && !self.explicit_intercept);
+            let cols = self.coefficients.len() - start_col;
+            map.columns_mut(start_col, cols)
                 .gemm(1.0, &self.factors.u, &transform, 0.0);
             if let Some(weights) = &self.weights.relative {
                 for (i, w) in weights.iter().enumerate() {
@@ -411,28 +1003,41 @@ impl LeastSquares {
             }
         }
         if self.intercept {
-            // Differentiate the weighted centring of the response before
-            // reconstructing the constant in the original feature basis.
-            for mut column in map.column_iter_mut().skip(base) {
-                let sum = neumaier_sum(column.iter().copied())?;
-                for (i, v) in column.iter_mut().enumerate() {
-                    *v -= self.weights.share(i) * sum;
+            if !self.explicit_intercept {
+                for mut column in map.column_iter_mut().skip(base) {
+                    let sum = neumaier_sum(column.iter().copied())?;
+                    for (i, v) in column.iter_mut().enumerate() {
+                        *v -= self.weights.share(i) * sum;
+                    }
                 }
-            }
-            for i in 0..n {
-                let terms = self.scales.iter().enumerate().flat_map(|(j, scale)| {
-                    let slope = map[(i, base + j)];
-                    [
-                        -slope * scale.scaled_origin,
-                        -slope * scale.mean_displacement,
-                    ]
-                });
-                map[(i, 0)] = neumaier_sum(std::iter::once(self.weights.share(i)).chain(terms))?;
+                for i in 0..n {
+                    let terms = self.scales.iter().enumerate().flat_map(|(j, scale)| {
+                        let slope = map[(i, base + j)] / scale.divisor;
+                        [
+                            -slope * scale.scaled_origin,
+                            -slope * scale.mean_displacement,
+                        ]
+                    });
+                    map[(i, 0)] =
+                        neumaier_sum(std::iter::once(self.weights.share(i)).chain(terms))?;
+                }
+            } else {
+                for i in 0..n {
+                    let terms = self.scales.iter().enumerate().flat_map(|(j, scale)| {
+                        let slope = map[(i, base + j)] / scale.divisor;
+                        [
+                            -slope * scale.scaled_origin,
+                            -slope * scale.mean_displacement,
+                        ]
+                    });
+                    let base_val = map[(i, 0)] + self.weights.share(i);
+                    map[(i, 0)] = neumaier_sum(std::iter::once(base_val).chain(terms))?;
+                }
             }
         }
         for (mut column, scale) in map.column_iter_mut().skip(base).zip(&self.scales) {
             for v in column.iter_mut() {
-                let restored = ldexp(*v, -scale.exponent);
+                let restored = ldexp(*v / scale.divisor, -scale.exponent);
                 if !restored.is_finite() || (restored == 0.0 && *v != 0.0) {
                     return Err(representation_error());
                 }
@@ -445,13 +1050,15 @@ impl LeastSquares {
     /// Diagonal of the weighted projection in observation order, including
     /// the intercept contribution where applicable. Uses only the thin left
     /// singular vectors and the normalized observation weights.
+    #[must_use]
     pub fn leverage(&self) -> Vec<f64> {
+        let add_orth_constant = self.intercept && !self.explicit_intercept;
         self.factors
             .u
             .row_iter()
             .enumerate()
             .map(|(i, row)| {
-                let constant = if self.intercept {
+                let constant = if add_orth_constant {
                     self.weights.share(i)
                 } else {
                     0.0
@@ -490,16 +1097,11 @@ pub fn ols(
         return Err(Error::Validation("OLS requires a matching response and a rectangular design with positive residual degrees of freedom".into()));
     }
     let fit = LeastSquares::fit(x_row_major, n_features, y, add_intercept, None)?;
-    if fit.total_ss == 0.0 {
-        return Err(Error::Validation(
-            "OLS response total variation must be positive".into(),
-        ));
-    }
-    let residual_dof = (n_obs - fit.coefficients.len()) as f64;
-    let r_squared = 1.0 - fit.rss / fit.total_ss;
-    let adj_r_squared = 1.0
-        - (fit.rss / fit.total_ss) * ((n_obs - usize::from(add_intercept)) as f64 / residual_dof);
-    let residual_std_error = ldexp((fit.rss / residual_dof).sqrt(), fit.response_exponent);
+    let r_squared = fit
+        .r_squared()
+        .ok_or_else(|| Error::Validation("OLS response total variation must be positive".into()))?;
+    let adj_r_squared = fit.adj_r_squared().ok_or_else(representation_error)?;
+    let residual_std_error = fit.residual_std_error()?.ok_or_else(representation_error)?;
     if !r_squared.is_finite() || !adj_r_squared.is_finite() || !residual_std_error.is_finite() {
         return Err(representation_error());
     }
@@ -519,7 +1121,9 @@ pub fn ols(
 
 #[cfg(test)]
 mod tests {
-    use super::{LeastSquares, ols};
+    use super::{DesignOptions, DesignRankPolicy, LeastSquares, PreparedDesign, ols};
+    use crate::math::linalg::{BoundedSvd, RankCutoff, SvdOptions};
+    use nalgebra::DMatrix;
 
     fn close(actual: &[f64], expected: &[f64]) {
         assert_eq!(actual.len(), expected.len());
@@ -530,9 +1134,11 @@ mod tests {
 
     #[test]
     fn unrepresentable_perfect_fit_is_a_computation_error() {
-        for exponent in [600, -600] {
-            let x = 2.0_f64.powi(exponent);
-            let y = 2.0_f64.powi(-exponent);
+        // Exact powers of two, with exponents 600 and -600.
+        for (x, y) in [
+            (4.149515568880993e180, 2.409919865102884e-181),
+            (2.409919865102884e-181, 4.149515568880993e180),
+        ] {
             let error = ols(&[x, -x], 2, 1, &[y, -y], false).unwrap_err();
             assert_eq!(error.kind(), crate::ErrorKind::Computation);
         }
@@ -540,17 +1146,27 @@ mod tests {
 
     #[test]
     fn scaled_reconstruction_distinguishes_subnormal_slopes_and_roundoff() {
-        let x = 2.0_f64.powi(600);
-        let y = 2.0_f64.powi(-474);
+        // 2^600 and 2^-474 give the smallest positive binary64 slope.
+        let x = 4.149515568880993e180;
+        let y = 2.0501330894674953e-143;
         let fit = ols(&[x, -x], 2, 1, &[y, -y], false).unwrap();
         assert_eq!(fit.coefficients[0].to_bits(), 1);
         // A nonzero rounded slope is just as misleading when it loses a third
         // of the signal. A genuinely orthogonal outcome is admissible.
-        assert!(ols(&[x, -x], 2, 1, &[1.5 * y, -1.5 * y], false).is_err());
+        assert!(
+            ols(
+                &[x, -x],
+                2,
+                1,
+                &[3.075199634201243e-143, -3.075199634201243e-143],
+                false
+            )
+            .is_err()
+        );
         let zero = ols(&[x, -x], 2, 1, &[y, y], false).unwrap();
         assert_eq!(zero.coefficients, [0.0]);
         for residual in zero.residuals {
-            assert!((residual / y - 1.0).abs() <= 4.0 * f64::EPSILON);
+            assert!((residual - y).abs() <= 1.8208839675781755e-158);
         }
         let tiny = f64::from_bits(1);
         assert!(LeastSquares::fit(&[], 0, &[0.0, tiny], true, None).is_err());
@@ -573,6 +1189,7 @@ mod tests {
             let fit = LeastSquares::fit(&x, 1, &y, true, None).unwrap();
             close(fit.coefficients(), &[y[0], 0.0]);
             close(fit.residuals(), &[0.0; 3]);
+            assert!(fit.r_squared().is_none());
             assert!(ols(&x, 3, 1, &y, true).is_err());
         }
         let fit = LeastSquares::fit(&[], 0, &x, true, Some(&[1.0, 1.0, 2.0])).unwrap();
@@ -588,16 +1205,49 @@ mod tests {
     fn analytic_weights_cover_the_intercept_residuals_and_derivatives() {
         let x = [0.0, 1.0, 2.0, 3.0];
         let y = [1.0, 2.0, 3.0, 7.0];
-        for scale in [1e-300, 1.0, 1e300] {
-            let w = [scale, 2.0 * scale, 2.0 * scale, scale];
+        // Exact weighted normal equations give numerators [3, 20] over 11
+        // for the fit and [19, 14, 14, 19] over 33 for the leverages.
+        for w in [
+            [1e-300, 2e-300, 2e-300, 1e-300],
+            [1., 2., 2., 1.],
+            [1e300, 2e300, 2e300, 1e300],
+        ] {
             let fit = LeastSquares::fit(&x, 1, &y, true, Some(&w)).unwrap();
             assert!(fit.cutoff() > 0.0);
-            close(fit.coefficients(), &[3.0 / 11.0, 20.0 / 11.0]);
-            close(fit.residuals(), &[8.0, -1.0, -10.0, 14.0].map(|v| v / 11.0));
-            close(&fit.leverage(), &[19.0, 14.0, 14.0, 19.0].map(|v| v / 33.0));
+            close(
+                fit.coefficients(),
+                &[0.2727272727272727, 1.8181818181818181],
+            );
+            close(
+                fit.residuals(),
+                &[
+                    0.7272727272727273,
+                    -0.09090909090909091,
+                    -0.9090909090909091,
+                    1.2727272727272727,
+                ],
+            );
+            close(
+                &fit.leverage(),
+                &[
+                    0.5757575757575758,
+                    0.42424242424242425,
+                    0.42424242424242425,
+                    0.5757575757575758,
+                ],
+            );
             close(
                 &fit.coefficient_weights().unwrap(),
-                &[19.0, 20.0, 2.0, -8.0, -9.0, -6.0, 6.0, 9.0].map(|v| v / 33.0),
+                &[
+                    0.5757575757575758,
+                    0.6060606060606061,
+                    0.06060606060606061,
+                    -0.24242424242424243,
+                    -0.2727272727272727,
+                    -0.18181818181818182,
+                    0.18181818181818182,
+                    0.2727272727272727,
+                ],
             );
         }
     }
@@ -605,63 +1255,67 @@ mod tests {
     #[test]
     fn two_column_sensitivities_recover_each_unit_response_fit() {
         let x = [7.0, -6.0, 8.0, -5.0, 10.0, -7.0, 9.0, -3.0, 8.0, -2.0];
-        let weights = [1.0, 4.0, 3.0, 7.0, 2.0];
-        for intercept in [true, false] {
-            for w in [None, Some(weights.as_slice())] {
-                let model = LeastSquares::fit(&x, 2, &[1.0; 5], intercept, w).unwrap();
-                let map = model.coefficient_weights().unwrap();
-                let leverage = model.leverage();
-                for i in 0..5 {
-                    let mut unit = [0.0; 5];
-                    unit[i] = 1.0;
-                    let fit = LeastSquares::fit(&x, 2, &unit, intercept, w).unwrap();
-                    let column: Vec<_> = map.chunks_exact(5).map(|row| row[i]).collect();
-                    close(&column, fit.coefficients());
-                    close(&[leverage[i]], &[1.0 - fit.residuals()[i]]);
-                }
+        // NumPy 2.5.1 solve on the weighted normal equations, with one unit
+        // response per column. The two diagonal controls are H and I - H.
+        #[derive(serde::Deserialize)]
+        struct Case {
+            intercept: bool,
+            weights: Option<[f64; 5]>,
+            sensitivity: Vec<f64>,
+            leverage: [f64; 5],
+            residual: [f64; 5],
+        }
+        let cases: [Case; 4] =
+            serde_json::from_str(include_str!("../../../tests/data/ols_unit_responses.json"))
+                .unwrap();
+        for case in cases {
+            let w = case.weights.as_ref().map(|weights| weights.as_slice());
+            let model = LeastSquares::fit(&x, 2, &[1.0; 5], case.intercept, w).unwrap();
+            close(&model.coefficient_weights().unwrap(), &case.sensitivity);
+            close(&model.leverage(), &case.leverage);
+            for i in 0..5 {
+                let mut unit = [0.0; 5];
+                unit[i] = 1.0;
+                let fit = LeastSquares::fit(&x, 2, &unit, case.intercept, w).unwrap();
+                let column: Vec<_> = case
+                    .sensitivity
+                    .as_chunks::<5>()
+                    .0
+                    .iter()
+                    .map(|row| row[i])
+                    .collect();
+                close(fit.coefficients(), &column);
+                close(&[fit.residuals()[i]], &[case.residual[i]]);
             }
         }
     }
 
     #[test]
     fn rescaled_predictor_matches_six_r_lm_fits() {
-        // Base R 4.6.1 lm.fit on this panel, with and without a constant.
-        // The first slope below is quoted for scale 1.
-        let y: Vec<_> = (1..=37)
-            .map(|j| f64::from(2 * j + (13 * j) % 7 - 3 * ((7 * j) % 11) + (j * j) % 17))
-            .collect();
-        for scale in [1e-4, 1.0, 1e4] {
-            let x: Vec<_> = (1..=37)
-                .flat_map(|j| {
-                    [
-                        scale * f64::from(j - 20),
-                        f64::from((j * j) % 17 - 8),
-                        f64::from((7 * j) % 11 - 5),
-                    ]
-                })
-                .collect();
-            for (constant, slopes) in [
-                (
-                    Some(36.1189506784645),
-                    [1.9844430375613182, 0.9635675208378439, -3.0568512508398915],
-                ),
-                (
-                    None,
-                    [1.6497419818337697, 0.5953341865750199, -2.5622733251598877],
-                ),
-            ] {
-                let fit = ols(&x, y.len(), 3, &y, constant.is_some()).unwrap();
-                let mut actual = fit.coefficients;
-                actual[0] *= scale;
-                close(&actual, &slopes);
-                close(fit.intercept.as_slice(), constant.as_slice());
-                for ((row, response), error) in x.chunks_exact(3).zip(&y).zip(fit.residuals) {
-                    let predicted = constant.unwrap_or_default()
-                        + row[0] / scale * slopes[0]
-                        + row[1] * slopes[1]
-                        + row[2] * slopes[2];
-                    assert!((response - predicted - error).abs() < 2e-12);
-                }
+        // Base R 4.6.1 lm.fit estimates quoted in each design's original
+        // units. The first slope and its 1e-13 tolerance are tabulated for
+        // predictor scales 1e-4, 1 and 1e4. NumPy 2.5.1 lstsq on the
+        // unscaled panel gives the common residuals for each intercept choice.
+        #[derive(serde::Deserialize)]
+        struct Case {
+            x: Vec<f64>,
+            y: Vec<f64>,
+            intercept: Option<f64>,
+            slopes: [f64; 3],
+            first_slope_tolerance: f64,
+            residuals: Vec<f64>,
+        }
+        let cases: [Case; 6] =
+            serde_json::from_str(include_str!("../../../tests/data/ols_rescaled.json")).unwrap();
+        for case in cases {
+            let fit = ols(&case.x, 37, 3, &case.y, case.intercept.is_some()).unwrap();
+            assert!((fit.coefficients[0] - case.slopes[0]).abs() < case.first_slope_tolerance);
+            close(&fit.coefficients[1..], &case.slopes[1..]);
+            close(fit.intercept.as_slice(), case.intercept.as_slice());
+            assert_eq!(fit.residuals.len(), 37);
+            assert_eq!(case.residuals.len(), 37);
+            for (error, expected) in fit.residuals.iter().zip(case.residuals) {
+                assert!((error - expected).abs() < 2e-12);
             }
         }
     }
@@ -683,12 +1337,27 @@ mod tests {
 
     #[test]
     fn centered_fit_preserves_small_differences_at_large_levels() {
-        let x = [1e16, 1e16 + 2.0, 1e16 + 4.0, 1e16 + 6.0];
-        for response_origin in [0.0, -4e15] {
-            let y = [0.0, 1.0, 2.0, 3.0].map(|y| response_origin + y);
+        let x = [
+            1e16,
+            10_000_000_000_000_002.,
+            10_000_000_000_000_004.,
+            10_000_000_000_000_006.,
+        ];
+        for (y, intercept) in [
+            ([0., 1., 2., 3.], -5e15),
+            (
+                [
+                    -4e15,
+                    -3_999_999_999_999_999.,
+                    -3_999_999_999_999_998.,
+                    -3_999_999_999_999_997.,
+                ],
+                -9e15,
+            ),
+        ] {
             let fit = ols(&x, 4, 1, &y, true).unwrap();
             assert!((fit.coefficients[0] - 0.5).abs() <= f64::EPSILON);
-            assert!((fit.intercept.unwrap() - (response_origin - 5e15)).abs() <= 3.0);
+            assert!((fit.intercept.unwrap() - intercept).abs() <= 3.0);
             assert!((fit.r_squared - 1.0).abs() <= f64::EPSILON);
             assert!(fit.residuals.iter().all(|e| e.abs() < 1e-14));
         }
@@ -697,13 +1366,170 @@ mod tests {
     #[test]
     fn power_of_two_scaling_handles_full_range_and_through_origin_fits() {
         let x = [-f64::MAX, 0.0, f64::MAX];
-        let y = x.map(|x| x * 0.25);
+        let y = [-4.4942328371557893e307, 0., 4.4942328371557893e307];
         for center in [false, true] {
             let fit = ols(&x, 3, 1, &y, center).unwrap();
             assert!((fit.coefficients[0] - 0.25).abs() < 1e-15);
             assert_eq!(fit.intercept, center.then_some(0.0));
         }
         let fit = ols(&[2.0, 3.0, 4.0], 3, 1, &[1.0, 2.0, 3.0], false).unwrap();
-        assert!((fit.coefficients[0] - 20.0 / 29.0).abs() < 1e-15);
+        assert!((fit.coefficients[0] - 0.6896551724137931).abs() < 1e-15);
+    }
+
+    #[test]
+    fn saturated_projection_yields_zero_residuals_while_inference_rejects() {
+        let design = PreparedDesign::new(
+            &[1.0, 2.0],
+            2,
+            1,
+            None,
+            DesignOptions {
+                intercept: true,
+                rank_policy: DesignRankPolicy::CoreOls,
+                allow_saturated: true,
+            },
+        )
+        .unwrap();
+        let proj = design.project_residuals(&[2.0, 1.0]).unwrap();
+        assert_eq!(proj.residuals, [0.0, 0.0]);
+        assert!(LeastSquares::fit(&[1.0, 2.0], 1, &[2.0, 1.0], true, None).is_err());
+    }
+
+    #[test]
+    fn extreme_scale_projection_survives_when_slopes_overflow() {
+        let design = PreparedDesign::new(
+            &[-1e-310, 1e-310],
+            2,
+            1,
+            None,
+            DesignOptions {
+                intercept: false,
+                rank_policy: DesignRankPolicy::CoreOls,
+                allow_saturated: false,
+            },
+        )
+        .unwrap();
+        assert!(design.solve(&[-1.0, 1.0]).is_err());
+        let proj2 = design.project_residuals(&[-1.0, 1.0]).unwrap();
+        assert!(
+            proj2
+                .residuals
+                .iter()
+                .all(|r| r.abs() <= 4.0 * f64::EPSILON)
+        );
+
+        let design3 = PreparedDesign::new(
+            &[-1e-310, 0.0, 1e-310],
+            3,
+            1,
+            None,
+            DesignOptions {
+                intercept: false,
+                rank_policy: DesignRankPolicy::CoreOls,
+                allow_saturated: false,
+            },
+        )
+        .unwrap();
+        let proj = design3.project_residuals(&[-1.0, 1.0, 1.0]).unwrap();
+        // Slopes overflow to inf in original units, so `solve` fails while projection succeeds.
+        assert!(design3.solve(&[-1.0, 1.0, 1.0]).is_err());
+        assert!((proj.residuals[1] - 1.0).abs() < 1e-15);
+        assert!((proj.residuals[0] - 0.0).abs() < 1e-15);
+        assert!((proj.residuals[2] - 0.0).abs() < 1e-15);
+    }
+
+    #[test]
+    fn near_collinearity_sweep_matches_normalized_singular_spectra() {
+        let x_base = [-1.0, -1.0, 1.0, 1.0, -1.0, -1.0, 1.0, 1.0];
+        let d_base = [-1.0, 1.0, -1.0, 1.0, -1.0, 1.0, -1.0, 1.0];
+        for k in 44..=49 {
+            let eps_k = 2.0_f64.powi(-k);
+            let x_mat: Vec<f64> = x_base
+                .iter()
+                .zip(&d_base)
+                .flat_map(|(&x, &d)| [x, x + eps_k * d])
+                .collect();
+
+            let core_res = PreparedDesign::new(
+                &x_mat,
+                8,
+                2,
+                None,
+                DesignOptions {
+                    intercept: true,
+                    rank_policy: DesignRankPolicy::CoreOls,
+                    allow_saturated: false,
+                },
+            );
+            let feat_res = PreparedDesign::new(
+                &x_mat,
+                8,
+                2,
+                None,
+                DesignOptions {
+                    intercept: true,
+                    rank_policy: DesignRankPolicy::ExplicitInterceptMaxDim,
+                    allow_saturated: true,
+                },
+            );
+
+            // Column-L2 normalized design (Analytics style).
+            let mut l2 = DMatrix::zeros(8, 2);
+            for c in 0..2 {
+                let col: Vec<f64> = x_mat.as_chunks::<2>().0.iter().map(|r| r[c]).collect();
+                let nrm = col.iter().map(|v| v * v).sum::<f64>().sqrt();
+                for (r, &v) in col.iter().enumerate() {
+                    l2[(r, c)] = v / nrm;
+                }
+            }
+            let l2_svd = BoundedSvd::compute(l2, SvdOptions::thin_analytics()).unwrap();
+            let l2_ok = l2_svd
+                .check_full_column_rank(RankCutoff::MaxDimEps { factor: 1.0 })
+                .is_ok();
+
+            if k <= 44 {
+                assert!(core_res.is_ok(), "CoreOls should admit k={k}");
+            }
+            if k >= 46 {
+                assert!(core_res.is_err(), "CoreOls rejects k={k}");
+            }
+            if k <= 47 {
+                assert!(feat_res.is_ok(), "Features should admit k={k}");
+                assert!(l2_ok, "L2 SVD should admit k={k}");
+            } else if k == 49 {
+                assert!(feat_res.is_err(), "Features rejects k={k}");
+                assert!(!l2_ok, "L2 SVD rejects k={k}");
+            }
+        }
+    }
+
+    #[test]
+    fn small_r_squared_and_extreme_response_descriptive_summary_survive() {
+        let fit =
+            LeastSquares::fit(&[-1.0, 0.0, 1.0], 1, &[1.0, -2.0, 1.0 + 1e-9], true, None).unwrap();
+        let r2 = fit.r_squared().unwrap();
+        assert!((r2 - 8.33333471e-20).abs() < 1e-25, "r2={r2}");
+
+        let large = ols(&[-1.0, 0.0, 1.0], 3, 1, &[0.0, 3e160, 0.0], true).unwrap();
+        assert!((large.r_squared - 0.0).abs() < 1e-15);
+        assert!((large.adj_r_squared + 1.0).abs() < 1e-15);
+        assert!(large.residual_std_error.is_finite());
+        assert!(large.residual_std_error > 1e160);
+    }
+
+    #[test]
+    fn prepared_design_reuses_factorization_across_rescaled_responses() {
+        let x = [0.0, 1.0, 2.0, 3.0];
+        let design = PreparedDesign::new(&x, 4, 1, None, DesignOptions::default()).unwrap();
+        let f1 = design.solve(&[1.0, 3.0, 5.0, 7.0]).unwrap();
+        let f2 = design.solve(&[1e20, 3e20, 5e20, 7e20]).unwrap();
+        close(f1.coefficients(), &[1.0, 2.0]);
+        close(
+            &f2.coefficients()
+                .iter()
+                .map(|v| v * 1e-20)
+                .collect::<Vec<_>>(),
+            &[1.0, 2.0],
+        );
     }
 }

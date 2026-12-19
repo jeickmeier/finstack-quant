@@ -8,31 +8,16 @@ use finstack_quant_core::market_data::term_structures::{
     BaseCorrelationCurve, DiscountCurve, ForwardCurve, HazardCurve, InflationCurve,
 };
 use finstack_quant_core::math::interp::InterpStyle;
-use finstack_quant_core::money::fx::{FxConversionPolicy, FxMatrix, FxProvider};
+use finstack_quant_core::money::fx::{FxMatrix, SimpleFxProvider};
 use std::sync::Arc;
 use time::macros::date;
 
-struct StaticFxProvider;
-
-impl FxProvider for StaticFxProvider {
-    fn rate(
-        &self,
-        from: Currency,
-        to: Currency,
-        _on: Date,
-        _policy: FxConversionPolicy,
-    ) -> finstack_quant_core::Result<f64> {
-        match (from, to) {
-            (a, b) if a == b => Ok(1.0),
-            (Currency::USD, Currency::EUR) => Ok(0.9),
-            (Currency::EUR, Currency::USD) => Ok(1.0 / 0.9),
-            _ => Ok(1.0),
-        }
-    }
-}
-
 fn sample_fx_matrix() -> FxMatrix {
-    FxMatrix::new(Arc::new(StaticFxProvider), None)
+    let provider = SimpleFxProvider::new();
+    provider
+        .set_quotes(&[(Currency::USD, Currency::EUR, 0.9)])
+        .unwrap();
+    FxMatrix::new(Arc::new(provider), None)
 }
 
 #[test]
@@ -113,7 +98,7 @@ fn restoring_credit_curves_preserves_complete_canonical_index_dependencies() {
         &index.issuer_credit_curves().expect("issuer curves")["ISSUER"],
         &restored.get_hazard("ISSUER-HAZ").expect("restored issuer"),
     ));
-    assert!((index.index_credit_curve().sp(5.0).expect("sp") - (-0.1_f64).exp()).abs() < 1e-14);
+    assert!((index.index_credit_curve().sp(5.0).expect("sp") - 0.9048374180359595).abs() < 1e-14);
     let json = serde_json::to_string(&restored).expect("consistent restored snapshot");
     let _: MarketContext = serde_json::from_str(&json).expect("restored market roundtrip");
 
@@ -148,8 +133,8 @@ fn create_test_forward_curve(id: &str, base_date: Date) -> ForwardCurve {
         .base_date(base_date)
         .knots(vec![
             (0.0, 1.0),
-            (1.0, (-0.025_f64).exp()),
-            (5.0, (-0.15_f64).exp()),
+            (1.0, 0.9753099120283326),
+            (5.0, 0.8607079764250578),
         ])
         .interp(InterpStyle::LogLinear)
         .day_count(finstack_quant_core::dates::DayCount::Act360)

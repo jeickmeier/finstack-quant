@@ -49,7 +49,24 @@ fn bench_historical_tail_threshold(c: &mut Criterion) {
             source: PositionRiskSource::Historical { pnls },
             budget: None,
         };
-
+        // Independent sine-series sum by scenario. Sort 4,000 scenarios and
+        // retain the 200 worst for expected shortfall and P0's tail share.
+        let (var, es, p0) = match n {
+            400 => (
+                -277862.73151736904,
+                -280320.35064093495,
+                -171.58684425332896,
+            ),
+            500 => (-278204.11527881486, -280162.6504389808, 173.15413268049593),
+            600 => (-244092.1598190465, -245775.0134786531, 500.0272846633543),
+            _ => unreachable!("unknown size"),
+        };
+        let checked = position_risk_report(&request)
+            .expect("historical risk")
+            .decomposition;
+        assert!((checked.portfolio_var - var).abs() < 1e-7);
+        assert!((checked.portfolio_es - es).abs() < 1e-7);
+        assert!((checked.es_contributions[0].component_es - p0).abs() < 1e-7);
         group.bench_with_input(
             BenchmarkId::new(
                 "historical_position_risk_report",

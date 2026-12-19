@@ -9,7 +9,6 @@ from finstack_quant._wire.econ import (
     DistributionSpec,
     GarchFit,
     GarchSpec,
-    MarkovFit,
     RiskBacktest,
     RiskReplay,
     RiskReplaySpec,
@@ -99,46 +98,6 @@ def distribution_fit(y: SeriesInput, spec: DistributionSpec) -> DistributionFit:
     >>> y = [-1, 0, 1, 0, -1, 1, 10, -11, 8, -9, 10, -6, 1, -1, 0, 1, -1, 0, 8, -11, 11, -9, 8, -9]
     >>> fit = econ.distribution_fit(y, {"family": "normal", "seed": 42, "replications": 19})
     >>> fit["n_obs"], fit["scale"] > 0
-    (24, True)
-    """
-    ...
-
-def markov_switching(y: SeriesInput) -> MarkovFit:
-    """Fit two Gaussian regimes with switching means and variances.
-
-    Parameters
-    ----------
-    y : SeriesInput
-        At least eight finite, nonconstant observations at consecutive periods, oldest first.
-        Fit each historical window separately and use the last filtered probability at each
-        decision. Earlier filtered rows still depend on full-window parameter estimates.
-
-    Returns
-    -------
-    MarkovFit
-        Regime means and variances ordered by increasing variance, transition probabilities,
-        durations in observation periods, log likelihood and filtered and smoothed probabilities.
-        Smoothed probabilities use future observations.
-
-    Raises
-    ------
-    TypeError
-        The observation series or an element has an incompatible type.
-    ValueError
-        The sample is masked, nonfinite, constant or too short to identify two regimes.
-    RuntimeError
-        Optimization fails to identify distinct regimes or the likelihood cannot be evaluated.
-
-    Sources
-    -------
-    docs/REFERENCES.md#econ-finance
-
-    Examples
-    --------
-    >>> from finstack_quant import econ
-    >>> y = [-1, 0, 1, 0, -1, 1, 10, -11, 8, -9, 10, -6, 1, -1, 0, 1, -1, 0, 8, -11, 11, -9, 8, -9]
-    >>> fit = econ.markov_switching(y)
-    >>> len(fit["filtered"]), fit["variances"][0] <= fit["variances"][1]
     (24, True)
     """
     ...

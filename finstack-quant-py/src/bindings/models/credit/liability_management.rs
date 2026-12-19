@@ -19,8 +19,7 @@ use pyo3::types::{PyList, PyModule};
     name = "ExchangeOfferAnalysis",
     module = "finstack_quant.models.credit.liability_management",
     frozen,
-    eq,
-    skip_from_py_object
+    eq
 )]
 #[derive(Clone, Debug, PartialEq)]
 pub struct PyExchangeOfferAnalysis {
@@ -61,8 +60,7 @@ wire_methods!(
     name = "LeverageImpact",
     module = "finstack_quant.models.credit.liability_management",
     frozen,
-    eq,
-    skip_from_py_object
+    eq
 )]
 #[derive(Clone, Debug, PartialEq)]
 pub struct PyLeverageImpact {
@@ -102,8 +100,7 @@ wire_methods!(
     name = "LmeAnalysis",
     module = "finstack_quant.models.credit.liability_management",
     frozen,
-    eq,
-    skip_from_py_object
+    eq
 )]
 #[derive(Clone, Debug, PartialEq)]
 pub struct PyLmeAnalysis {

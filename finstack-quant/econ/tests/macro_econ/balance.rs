@@ -107,17 +107,16 @@ fn signed_gras_recovers_all_negative_lines_and_mixed_signs() {
     close(&fit.transactions[0], &[4., -1., 0.]);
     close(&fit.transactions[1], &[0., -6., 1.]);
     close(&fit.transactions[2], &[-0.5, 0., 0.]);
-    for (i, row) in spec.transactions.iter().enumerate() {
-        for (j, &prior) in row.iter().enumerate() {
-            let factor = fit.row_factors[i] * fit.column_factors[j];
-            let expected = if prior >= 0.0 {
-                prior * factor
-            } else {
-                prior / factor
-            };
-            close(&[fit.transactions[i][j]], &[expected]);
-        }
-    }
+    // Signed scaling has a free normalization. These native factors
+    // use alternating row then column solves starting at unit weights.
+    close(
+        &fit.row_factors,
+        &[2.377078695501213, 0.5942696738752474, 1.188539347750634],
+    );
+    close(
+        &fit.column_factors,
+        &[1.68273772659284, 0.8413688632964913, 0.42068443164825114],
+    );
     assert!(fit.max_error <= 1e-12);
 }
 

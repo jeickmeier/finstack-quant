@@ -1,16 +1,12 @@
 //! Market standards and industry benchmark tests for FX Spot.
 
 use super::super::common::*;
-use finstack_quant_core::FxHashMap;
+
 use finstack_quant_core::{
-    currency::Currency,
-    market_data::context::MarketContext,
-    money::{Money, fx::FxMatrix},
-    types::InstrumentId,
+    currency::Currency, market_data::context::MarketContext, money::Money, types::InstrumentId,
 };
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_fx::fx_spot::FxSpot;
-use std::sync::Arc;
 
 #[test]
 fn test_standard_major_currency_pairs() {
@@ -19,12 +15,12 @@ fn test_standard_major_currency_pairs() {
     let as_of = test_date();
 
     let pairs = vec![
-        (Currency::EUR, Currency::USD, "EURUSD", 1.20),
-        (Currency::GBP, Currency::USD, "GBPUSD", 1.40),
-        (Currency::USD, Currency::JPY, "USDJPY", 110.0),
+        (Currency::EUR, Currency::USD, "EURUSD", 1_200_000.0),
+        (Currency::GBP, Currency::USD, "GBPUSD", 1_400_000.0),
+        (Currency::USD, Currency::JPY, "USDJPY", 110_000_000.0),
     ];
 
-    for (base, quote, name, expected_rate) in pairs {
+    for (base, quote, name, expected_pv) in pairs {
         let fx = FxSpot::builder()
             .id(InstrumentId::new(name))
             .base_currency(base)
@@ -39,7 +35,6 @@ fn test_standard_major_currency_pairs() {
         let pv = fx.value(&market, as_of).unwrap();
         assert_eq!(pv.currency(), quote);
 
-        let expected_pv = 1_000_000.0 * expected_rate;
         approx_eq(pv.amount(), expected_pv, LARGE_EPSILON, name);
     }
 }
@@ -51,17 +46,16 @@ fn test_standard_notional_sizes() {
     let rate = 1.20;
 
     let notionals = vec![
-        (1_000_000.0, "Standard"),
-        (5_000_000.0, "Large"),
-        (10_000_000.0, "Very Large"),
-        (100_000.0, "Small"),
+        (1_000_000.0, "Standard", 1_200_000.0),
+        (5_000_000.0, "Large", 6_000_000.0),
+        (10_000_000.0, "Very Large", 12_000_000.0),
+        (100_000.0, "Small", 120_000.0),
     ];
 
-    for (notional, desc) in notionals {
+    for (notional, desc, expected) in notionals {
         let fx = eurusd_with_notional(notional, rate);
         let pv = fx.value(&market, test_date()).unwrap();
 
-        let expected = notional * rate;
         approx_eq(pv.amount(), expected, LARGE_EPSILON, desc);
     }
 }
@@ -94,7 +88,9 @@ fn test_cross_rate_consistency() {
     let eur_usd_rate = eur_usd.value(&market, as_of).unwrap().amount(); // 1.20
     let gbp_usd_rate = gbp_usd.value(&market, as_of).unwrap().amount(); // 1.40
 
-    let expected_eur_gbp = eur_usd_rate / gbp_usd_rate; // 1.20 / 1.40
+    approx_eq(eur_usd_rate, 1.20, LARGE_EPSILON, "EUR/USD");
+    approx_eq(gbp_usd_rate, 1.40, LARGE_EPSILON, "GBP/USD");
+    let expected_eur_gbp = 0.857_142_857_142_857_1;
 
     let eur_gbp = FxSpot::builder()
         .id(InstrumentId::new("EURGBP"))
@@ -141,8 +137,13 @@ fn test_inverse_pair_consistency() {
     let eur_usd_rate = eur_usd.value(&market, as_of).unwrap().amount();
     let usd_eur_rate = usd_eur.value(&market, as_of).unwrap().amount();
 
-    let product = eur_usd_rate * usd_eur_rate;
-    approx_eq(product, 1.0, LARGE_EPSILON, "Inverse pair consistency");
+    approx_eq(eur_usd_rate, 1.20, LARGE_EPSILON, "EUR/USD");
+    approx_eq(
+        usd_eur_rate,
+        0.833_333_333_333_333_4,
+        LARGE_EPSILON,
+        "USD/EUR",
+    );
 }
 
 #[test]
@@ -157,10 +158,8 @@ fn test_pip_value_calculation() {
     let fx_plus_pip = eurusd_with_notional(100_000.0, 1.2001);
     let pv2 = fx_plus_pip.value(&market, test_date()).unwrap().amount();
 
-    let pip_value = pv2 - pv1;
-
-    // 1 pip on 100k notional = 10 USD
-    approx_eq(pip_value, 10.0, LARGE_EPSILON, "Standard pip value");
+    approx_eq(pv1, 120_000.0, LARGE_EPSILON, "USD base amount");
+    approx_eq(pv2, 120_010.0, LARGE_EPSILON, "USD amount one pip higher");
 }
 
 #[test]
@@ -172,27 +171,22 @@ fn test_basis_point_sensitivity() {
     let pv_base = fx.value(&market, test_date()).unwrap().amount();
 
     // 1 bp change in rate
-    let fx_shifted = eurusd_with_notional(1_000_000.0, 1.20 * 1.0001);
+    let fx_shifted = eurusd_with_notional(1_000_000.0, 1.20012);
     let pv_shifted = fx_shifted.value(&market, test_date()).unwrap().amount();
 
-    let sensitivity = pv_shifted - pv_base;
-
-    // Expected: 1M * 1.20 * 0.0001 = 120
-    approx_eq(sensitivity, 120.0, LARGE_EPSILON, "Basis point sensitivity");
+    approx_eq(pv_base, 1_200_000.0, LARGE_EPSILON, "USD base amount");
+    approx_eq(
+        pv_shifted,
+        1_200_120.0,
+        LARGE_EPSILON,
+        "USD amount one bp higher",
+    );
 }
 
 #[test]
 fn test_triangular_arbitrage_absence() {
     // Verify no triangular arbitrage: EUR/USD * USD/JPY = EUR/JPY
-    // Need to add EUR/JPY to the mock provider
-    let mut rates = FxHashMap::default();
-    rates.insert((Currency::EUR, Currency::USD), 1.20);
-    rates.insert((Currency::USD, Currency::JPY), 110.0);
-    rates.insert((Currency::EUR, Currency::JPY), 1.20 * 110.0); // 132.0
-
-    let provider = MockFxProvider { rates };
-    let fx_matrix = FxMatrix::new(Arc::new(provider), None);
-    let market = MarketContext::new().insert_fx(fx_matrix);
+    let market = market_with_fx_matrix();
     let as_of = test_date();
 
     let eur_usd = FxSpot {
@@ -211,7 +205,8 @@ fn test_triangular_arbitrage_absence() {
     .unwrap()
     .amount();
 
-    let eur_jpy_implied = eur_usd * usd_jpy;
+    approx_eq(eur_usd, 1.20, LARGE_EPSILON, "EUR/USD");
+    approx_eq(usd_jpy, 110.0, LARGE_EPSILON, "USD/JPY");
 
     let eur_jpy = FxSpot::builder()
         .id(InstrumentId::new("EURJPY"))
@@ -227,10 +222,5 @@ fn test_triangular_arbitrage_absence() {
         .unwrap()
         .amount();
 
-    approx_eq(
-        eur_jpy,
-        eur_jpy_implied,
-        LARGE_EPSILON,
-        "No triangular arbitrage",
-    );
+    approx_eq(eur_jpy, 132.0, LARGE_EPSILON, "No triangular arbitrage");
 }

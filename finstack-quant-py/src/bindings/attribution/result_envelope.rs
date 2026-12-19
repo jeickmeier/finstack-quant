@@ -9,8 +9,7 @@ use pyo3::prelude::*;
 #[pyclass(
     name = "AttributionResultEnvelope",
     module = "finstack_quant.attribution",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub(crate) struct PyAttributionResultEnvelope {

@@ -16,7 +16,9 @@ use finstack_quant_valuations_rates::cap_floor::RateOptionType;
 use finstack_quant_valuations_rates::inflation_cap_floor::InflationCapFloor;
 use finstack_quant_valuations_test_support::inflation::{flat_inflation_curve, simple_index};
 use finstack_quant_valuations_test_support::test_helpers::flat_discount_curve_with_day_count;
-use finstack_quant_valuations_test_support::volatility::flat_vol_surface;
+use finstack_quant_valuations_test_support::volatility::{
+    flat_vol_surface, flat_vol_surface_with_quote_type,
+};
 use rust_decimal::Decimal;
 use time::Month;
 
@@ -63,43 +65,56 @@ fn build_market(as_of: Date, vol: f64) -> MarketContext {
 
 #[test]
 fn risk_uses_selected_model_and_declared_bump_units() {
-    use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump};
     use finstack_quant_core::market_data::surfaces::VolQuoteType;
     use finstack_quant_valuations_core::pricer::ModelKey;
     use time::macros::date;
 
     let as_of = date!(2025 - 01 - 02);
-    for (model, quote_type, inflation, strike, sigma) in [
-        (ModelKey::Normal, VolQuoteType::Normal, -0.01, 0.0, 0.02),
+    // Independent Bachelier and Black-76 USD references: ACT/365F
+    // expiry 2 years, payment January 4, 2027. Offline central shocks
+    // of 1 vol point and 1bp inflation. Gamma is USD per decimal rate².
+    for (model, quote_type, inflation, strike, sigma, premium, vega, inflation01, gamma) in [
+        (
+            ModelKey::Normal,
+            VolQuoteType::Normal,
+            -0.01,
+            0.0,
+            0.02,
+            33_536.394_577_137_966,
+            24_971.227_907_053_897,
+            173.805_574_810_387_04,
+            63_646_115.489_245_854,
+        ),
         (
             ModelKey::Black76,
             VolQuoteType::BlackLognormal,
             0.025,
             0.025,
             0.20,
+            13_505.167_651_357_726,
+            670.763_175_259_006_9,
+            267.178_690_575_520_7,
+            268_304_330.991_122_7,
         ),
     ] {
-        let market_at_vol = |vol| {
-            MarketContext::new()
-                .insert(flat_discount_curve_with_day_count(
-                    0.02,
-                    as_of,
-                    "USD-OIS",
-                    DayCount::Act365F,
-                )).expect("insert market curve")
-                .insert(flat_inflation_curve("US-CPI-U", as_of, 300.0, inflation).unwrap()).expect("insert market curve")
-                .insert_inflation_index(simple_index("US-CPI-U", as_of, 300.0, Currency::USD))
-                .insert_surface(
-                    finstack_quant_valuations_test_support::volatility::flat_vol_surface_with_quote_type(
-                        "US-CPI-VOL",
-                        &[1.0, 5.0],
-                        &[strike],
-                        vol,
-                        quote_type,
-                    ),
-                )
-        };
-        let market = market_at_vol(sigma);
+        let market = MarketContext::new()
+            .insert(flat_discount_curve_with_day_count(
+                0.02,
+                as_of,
+                "USD-OIS",
+                DayCount::Act365F,
+            ))
+            .expect("insert market curve")
+            .insert(flat_inflation_curve("US-CPI-U", as_of, 300.0, inflation).unwrap())
+            .expect("insert market curve")
+            .insert_inflation_index(simple_index("US-CPI-U", as_of, 300.0, Currency::USD))
+            .insert_surface(flat_vol_surface_with_quote_type(
+                "US-CPI-VOL",
+                &[1.0, 5.0],
+                &[strike],
+                sigma,
+                quote_type,
+            ));
         let mut option = build_caplet();
         option.strike = Decimal::try_from(strike).unwrap();
         let options = PricingOptions::default().with_model(model);
@@ -125,22 +140,11 @@ fn risk_uses_selected_model_and_declared_bump_units() {
             .unwrap();
         assert_eq!(result.value, price_only.value);
 
-        let price =
-            |market: &MarketContext| option.npv_raw_with_model(market, as_of, model).unwrap();
-        let vega =
-            (price(&market_at_vol(sigma + 0.01)) - price(&market_at_vol(sigma - 0.01))) / 2.0;
-        let bumped = |amount| {
-            market
-                .bump([MarketBump::InflationCurve {
-                    id: option.inflation_index_id.clone(),
-                    spec: BumpSpec::inflation_shift_pct(amount),
-                }])
-                .unwrap()
-        };
-        let up = price(&bumped(0.01));
-        let down = price(&bumped(-0.01));
-        let inflation01 = (up - down) / 2.0;
-        let gamma = (up - 2.0 * price(&market) + down) / 1e-8;
+        assert!(
+            (result.value.amount() - premium).abs() < 1e-7,
+            "{model:?} premium {:?}",
+            result.value
+        );
         for (metric, expected) in [
             (MetricId::Vega, vega),
             (MetricId::Inflation01, inflation01),
@@ -159,15 +163,24 @@ fn risk_uses_selected_model_and_declared_bump_units() {
 fn risk_retains_custom_registered_pricing_dispatch() {
     use finstack_quant_core::market_data::surfaces::VolQuoteType;
     use finstack_quant_valuations_core::pricer::{
-        InstrumentType, ModelKey, Pricer, PricerKey, PricingError, PricingErrorContext,
+        InstrumentType, ModelKey, Pricer, PricerKey, PricingError,
     };
     use finstack_quant_valuations_core::results::ValuationResult;
     use time::macros::date;
 
-    struct ScaledNormalPricer;
-    impl Pricer for ScaledNormalPricer {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+
+    // Observe dispatch without changing inputs, pricing or the returned values.
+    struct ObservedPricer {
+        production: &'static dyn Pricer,
+        raw_calls: Arc<AtomicUsize>,
+    }
+    impl Pricer for ObservedPricer {
         fn key(&self) -> PricerKey {
-            PricerKey::new(InstrumentType::InflationCapFloor, ModelKey::Normal)
+            self.production.key()
         }
 
         fn price_dyn(
@@ -176,12 +189,7 @@ fn risk_retains_custom_registered_pricing_dispatch() {
             market: &MarketContext,
             as_of: Date,
         ) -> Result<ValuationResult, PricingError> {
-            let amount = self.price_raw_dyn(instrument, market, as_of)?;
-            Ok(ValuationResult::stamped(
-                instrument.id(),
-                as_of,
-                Money::new(amount, Currency::USD).unwrap(),
-            ))
+            self.production.price_dyn(instrument, market, as_of)
         }
 
         fn price_raw_dyn(
@@ -190,61 +198,57 @@ fn risk_retains_custom_registered_pricing_dispatch() {
             market: &MarketContext,
             as_of: Date,
         ) -> Result<f64, PricingError> {
-            let option = instrument
-                .as_any()
-                .downcast_ref::<InflationCapFloor>()
-                .unwrap();
-            option
-                .npv_raw_with_model(market, as_of, ModelKey::Normal)
-                .map(|amount| 3.0 * amount)
-                .map_err(|error| {
-                    PricingError::model_failure_with_context(
-                        error.to_string(),
-                        PricingErrorContext::default(),
-                    )
-                })
+            self.raw_calls.fetch_add(1, Ordering::Relaxed);
+            self.production.price_raw_dyn(instrument, market, as_of)
         }
     }
 
     let as_of = date!(2025 - 01 - 02);
-    let market = build_market(as_of, 0.02).insert_surface(
-        finstack_quant_valuations_test_support::volatility::relabel_quote_type(
-            &flat_vol_surface("US-CPI-VOL", &[1.0, 5.0], &[0.025], 0.02),
-            VolQuoteType::Normal,
-        )
-        .expect("valid quote convention"),
-    );
+    let market = build_market(as_of, 0.02).insert_surface(flat_vol_surface_with_quote_type(
+        "US-CPI-VOL",
+        &[1.0, 5.0],
+        &[0.025],
+        0.02,
+        VolQuoteType::Normal,
+    ));
     let option = build_caplet();
-    let metrics = [
-        MetricId::Vega,
-        MetricId::Inflation01,
-        MetricId::InflationConvexity,
-    ];
-    let reference = option
-        .price_with_metrics(
-            &market,
-            as_of,
-            &metrics,
-            PricingOptions::default().with_model(ModelKey::Normal),
-        )
-        .unwrap();
-    let mut registry = finstack_quant_valuations_rates::RATES.pricers().clone();
-    registry.replace(ScaledNormalPricer);
-    let custom = registry
-        .price_with_metrics(
-            &option,
+    let pricers = finstack_quant_valuations_rates::RATES.pricers();
+    let production = pricers
+        .get_pricer(PricerKey::new(
+            InstrumentType::InflationCapFloor,
             ModelKey::Normal,
-            &market,
-            as_of,
-            &metrics,
-            PricingOptions::default(),
-        )
-        .unwrap();
-    assert!((custom.value.amount() - 3.0 * reference.value.amount()).abs() < 1e-7);
-    for metric in metrics {
-        let expected = 3.0 * reference.measures[metric.as_str()];
+        ))
+        .expect("registered Normal pricer");
+    let raw_calls = Arc::new(AtomicUsize::new(0));
+    let mut registry = pricers.clone();
+    registry.replace(ObservedPricer {
+        production,
+        raw_calls: Arc::clone(&raw_calls),
+    });
+    // Bachelier ATM references for the same 2y fixing and January 4 payment.
+    for (metric, expected) in [
+        (MetricId::Vega, 27_100.399_608_074_65_f64),
+        (MetricId::Inflation01, 240.171_038_232_052_52),
+        (MetricId::InflationConvexity, 67_750_928.444_729_66),
+    ] {
+        raw_calls.store(0, Ordering::Relaxed);
+        let custom = registry
+            .price_with_metrics(
+                &option,
+                ModelKey::Normal,
+                &market,
+                as_of,
+                std::slice::from_ref(&metric),
+                PricingOptions::default(),
+            )
+            .unwrap();
+        assert!(
+            raw_calls.load(Ordering::Relaxed) > 0,
+            "{metric:?} bypassed the registered pricer"
+        );
+        assert!((custom.value.amount() - 54_200.799_216_149_31).abs() < 1e-7);
         let actual = custom.measures[metric.as_str()];
-        assert!((actual - expected).abs() < 1e-7 * expected.abs().max(1.0));
+        assert!((actual - expected).abs() < 1e-7 * expected.abs());
     }
 }
 
@@ -265,21 +269,8 @@ fn vega_is_per_vol_point() {
         .unwrap();
     let vega = *result.measures.get("vega").unwrap();
 
-    let bump = 0.01;
-    let pv_up = caplet
-        .value(&build_market(as_of, vol + bump), as_of)
-        .unwrap()
-        .amount();
-    let pv_down = caplet
-        .value(&build_market(as_of, vol - bump), as_of)
-        .unwrap()
-        .amount();
-    let expected = (pv_up - pv_down) / 2.0;
-
-    assert!(
-        expected.abs() > 1.0,
-        "test setup must have non-trivial vega, got reference {expected}"
-    );
+    // Offline Black-76 premiums at 1% and 3% lognormal volatility.
+    let expected: f64 = 677.436_598_409_654_6;
     assert!(
         (vega - expected).abs() <= 1e-6 * expected.abs().max(1.0),
         "vega must be per vol point: metric={vega}, reference={expected} \
@@ -362,7 +353,11 @@ fn test_dv01_and_bucketed_dv01_reconcile() {
     let dv01 = *result.measures.get("dv01").unwrap();
     let bucketed = *result.measures.get("bucketed_dv01").unwrap();
 
-    assert!(dv01.is_finite(), "DV01 should be finite, got {dv01}");
+    // Parallel one-bp sensitivity on the ACT/365F payment horizon.
+    assert!(
+        (dv01 - (-0.271_737_416_659_843_47)).abs() < 1e-6,
+        "DV01 {dv01}"
+    );
     assert!(
         bucketed.is_finite(),
         "BucketedDv01 aggregate should be finite, got {bucketed}"
@@ -408,44 +403,33 @@ fn test_cap_value_falls_and_floor_rises_with_strike() {
     );
 }
 
-/// Cap−Floor put-call parity holds within the model: `Cap(K) − Floor(K) =
-/// DF·N·τ·(F − K)`, where `F` is the CPI-curve ratio forward supplied to the
-/// quote model. Option quote volatility does not change that forward.
-///
-/// The clean, model-agnostic way to confirm parity (i.e. that the optionality
-/// time value cancels and only the linear forward leg survives) is to difference
-/// across strikes: the shared `F` cancels, leaving
-/// `[Cap(K1) − Floor(K1)] − [Cap(K2) − Floor(K2)] = DF·N·τ·(K2 − K1)`, which is
-/// independent of volatility. We assert that this strike-difference matches
-/// across two very different vols.
+/// Independent Black-76 premiums for both sides of each parity pair,
+/// 2-year maturity with weekend-adjusted payment. Offline premiums retain
+/// the same strike spread across volatility scenarios.
 #[test]
 fn test_cap_floor_parity_strike_difference_is_vol_independent() {
     let as_of = Date::from_calendar_date(2025, Month::January, 2).unwrap();
-    let (k1, k2) = (0.02, 0.03);
-
-    let strike_diff = |vol: f64| -> f64 {
+    for (vol, strike, cap_ref, floor_ref) in [
+        (0.02, 0.02, 24_017.103_823_205_13, 0.0),
+        (0.02, 0.03, 3.170_070_953_082_219e-8, 24_017.103_823_236_81),
+        (0.05, 0.02, 24_018.759_508_121_77, 1.655_684_916_641_345_4),
+        (0.05, 0.03, 14.574_868_438_398_584, 24_031.678_691_643_512),
+    ] {
         let market = build_market(as_of, vol);
-        let v = |ty: RateOptionType, k: f64| {
-            build_option(ty, k).value(&market, as_of).unwrap().amount()
-        };
-        let parity_k1 = v(RateOptionType::Caplet, k1) - v(RateOptionType::Floorlet, k1);
-        let parity_k2 = v(RateOptionType::Caplet, k2) - v(RateOptionType::Floorlet, k2);
-        parity_k1 - parity_k2
-    };
-
-    let diff_low_vol = strike_diff(0.02);
-    let diff_high_vol = strike_diff(0.05);
-
-    // = DF·N·τ·(K2 − K1) > 0; the common forward and option time value cancel.
-    assert!(
-        diff_low_vol.abs() > 1.0,
-        "strike-difference should be a material forward-leg value, got {diff_low_vol}"
-    );
-    assert!(
-        (diff_low_vol - diff_high_vol).abs() <= 1e-6 * diff_low_vol.abs().max(1.0),
-        "Cap−Floor put-call parity: the strike-difference must be vol-independent \
-         2% vol {diff_low_vol}, 5% vol {diff_high_vol}"
-    );
+        for (ty, expected) in [
+            (RateOptionType::Caplet, cap_ref),
+            (RateOptionType::Floorlet, floor_ref),
+        ] {
+            let actual = build_option(ty, strike)
+                .value(&market, as_of)
+                .unwrap()
+                .amount();
+            assert!(
+                (actual - expected).abs() < 1e-6,
+                "{ty:?} at strike {strike}, vol {vol}: {actual} vs {expected}"
+            );
+        }
+    }
 }
 
 #[test]
@@ -472,7 +456,9 @@ fn vega_uses_implied_vol_override_and_handles_low_vol_surfaces() {
         .measures
         .get("vega")
         .unwrap();
-    assert!((override_vega - surface_vega).abs() < 1e-6 * surface_vega.abs().max(1.0));
+    // The same ATM Black-76 sensitivity applies to both quote sources.
+    assert!((override_vega - 670.763_175_259_006_9).abs() < 1e-6);
+    assert!((surface_vega - 670.763_175_259_006_9).abs() < 1e-6);
 
     let low_vol_market = MarketContext::new()
         .insert(flat_discount_curve_with_day_count(
@@ -485,15 +471,13 @@ fn vega_uses_implied_vol_override_and_handles_low_vol_surfaces() {
         .insert(flat_inflation_curve("US-CPI-U", as_of, 300.0, 0.025).unwrap())
         .expect("insert market curve")
         .insert_inflation_index(simple_index("US-CPI-U", as_of, 300.0, Currency::USD))
-        .insert_surface(
-            finstack_quant_valuations_test_support::volatility::flat_vol_surface_with_quote_type(
-                "US-CPI-VOL",
-                &[1.0, 5.0],
-                &[0.025],
-                0.005,
-                VolQuoteType::Normal,
-            ),
-        );
+        .insert_surface(flat_vol_surface_with_quote_type(
+            "US-CPI-VOL",
+            &[1.0, 5.0],
+            &[0.025],
+            0.005,
+            VolQuoteType::Normal,
+        ));
     let low_vol_vega = *build_caplet()
         .price_with_metrics(
             &low_vol_market,

@@ -1,22 +1,22 @@
 """Typed cashflows surface: Python results against the cross-host goldens.
 
 ``finstack-quant-wasm/tests/facade/cashflows_parity.test.mjs`` computes every
-case below through the WASM facade and pins the values in
+case below through the WASM facade and checks the read-only baseline in
 ``finstack-quant-wasm/tests/facade/golden/cashflows_parity.json``. The same
 inputs go through the Python bindings here and must give the same JSON, so
-both hosts are held to one set of numbers. Decimal strings (``Money``) compare
-exactly; floats compare to 1e-12 relative, the native-vs-wasm32 allowance of
-INVARIANTS.md §2.1.
+both hosts are held to the same wire contract. Decimal strings compare exactly.
+Floating fields use the 1e-12 native versus wasm32 allowance of INVARIANTS.md
+§2.1. Independent controls are separate from those host comparisons.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
 import datetime as dt
+from decimal import Decimal
 import json
 import math
 from pathlib import Path
-import re
 from typing import Any
 
 import pytest
@@ -56,6 +56,7 @@ from finstack_quant.core.money import Money
 
 GOLDEN_DIR = Path(__file__).parents[2] / "finstack-quant-wasm/tests/facade/golden"
 GOLDEN: dict[str, Any] = json.loads((GOLDEN_DIR / "cashflows_parity.json").read_text())
+REFERENCES = json.loads((GOLDEN_DIR / "cashflows_independent.json").read_text())
 MARKET_JSON = (GOLDEN_DIR / "parity_market.json").read_text()
 
 ISSUE = dt.date(2025, 1, 15)
@@ -150,9 +151,6 @@ def dated(pairs: list[tuple[dt.date, Money]]) -> list[dict[str, Any]]:
     return [{"date": date.isoformat(), "amount": wire(amount)} for date, amount in pairs]
 
 
-DECIMAL = re.compile(r"-?\d+(\.\d+)?")
-
-
 def assert_same(actual: Any, expected: Any, path: str = "$") -> None:
     """Structural equality with a 1e-12 relative allowance on floats."""
     if isinstance(expected, dict):
@@ -165,12 +163,6 @@ def assert_same(actual: Any, expected: Any, path: str = "$") -> None:
         assert len(actual) == len(expected), path
         for index, (left, right) in enumerate(zip(actual, expected, strict=True)):
             assert_same(left, right, f"{path}[{index}]")
-    elif isinstance(expected, str) and isinstance(actual, str) and DECIMAL.fullmatch(expected):
-        # Exact-decimal text of an f64 result (``Money.amount``): same allowance as a float.
-        assert DECIMAL.fullmatch(actual), path
-        assert math.isclose(float(actual), float(expected), rel_tol=1e-12, abs_tol=1e-12), (
-            f"{path}: {actual} != {expected}"
-        )
     elif isinstance(expected, bool) or expected is None or isinstance(expected, str):
         assert actual == expected, path
     else:
@@ -289,7 +281,7 @@ def _accessors() -> Any:
 
 def _ladder() -> Any:
     schedule = bond()
-    frame = schedule.calendar_year_ladder([index + 0.5 for index in range(len(schedule.get_flows()))])
+    frame = schedule.calendar_year_ladder([0.5, 1.5, 2.5, 3.5, 4.5, 5.5])
     return frame.to_records()
 
 
@@ -628,8 +620,8 @@ def test_period_lookup_preserves_exact_labels_and_empty_buckets() -> None:
             _ = aggregation[missing]
 
 
-@pytest.mark.parametrize(("end_of_month", "nominal_days"), [(False, 366), (True, 365)])
-def test_annual_icma_coupon_retains_contractual_february_roll(end_of_month: bool, nominal_days: int) -> None:
+@pytest.mark.parametrize(("end_of_month", "expected"), [(False, 8319672.131147541), (True, 8328767.123287671)])
+def test_annual_icma_coupon_retains_contractual_february_roll(end_of_month: bool, expected: float) -> None:
     schedule = (
         CashFlowSchedule
         .builder()
@@ -650,25 +642,113 @@ def test_annual_icma_coupon_retains_contractual_february_roll(end_of_month: bool
     dates = stub["accrual"]["nominal_dates"]
     assert dates == ["2024-02-29" if end_of_month else "2024-02-28", "2025-02-28", "2026-02-28"]
     assert stub["accrual"]["context"]["coupon_period"] is None
-    assert float(stub["amount"]["amount"]) == pytest.approx(5_000_000 * (1 + 243 / nominal_days), rel=0, abs=0.005)
+    assert Decimal(stub["amount"]["amount"]) == pytest.approx(Decimal(str(expected)), abs=Decimal("0.005"))
+
+
+@pytest.mark.parametrize("name", sorted(REFERENCES["amounts"]))
+def test_contractual_schedule_amounts(name: str) -> None:
+    assert [row["amount"]["amount"] for row in CASES[name]()["flows"]] == REFERENCES["amounts"][name]
+
+
+def test_principal_and_aggregation_references() -> None:
+    assert _prepayment_events() == REFERENCES["prepayments"]
+    assert _ladder() == REFERENCES["ladder"]
+    assert CASES["schedule.outstanding_by_date"]() == [
+        {"date": "2025-01-15", "amount": {"amount": "1000000", "currency": "USD"}},
+        {"date": "2027-01-15", "amount": {"amount": "0", "currency": "USD"}},
+    ]
+    actual = _aggregation()
+    assert actual["checked"] == {"amount": "150.25", "currency": "USD"}
+    assert actual["get_amount"] == [{"amount": "75", "currency": "EUR"}, None, None]
+    assert actual["ladder"] == [
+        {"year": 2025, "non_principal": 100.25, "principal": 50, "pv": 147.5},
+        {"year": 2026, "non_principal": 75, "principal": 0, "pv": 70.125},
+    ]
+
+
+def test_coupon_and_ex_coupon_accrual_controls() -> None:
+    # ACT/ACT ICMA regular half-year coupon, Labor Day postpones payment.
+    assert _treasury_first_coupon() == {
+        "accrual_end": "2025-08-31",
+        "payment": "2025-09-02",
+        "amount": {"amount": "2062500", "currency": "USD"},
+    }
+    # 6% 30/360 on USD 1m at 0, 90, 175 and 166 days. The last five
+    # days of the first period are owed by the seller when ex-coupon.
+    actual = _accrual()
+    assert actual["amount"] == {"amount": "15000", "currency": "USD"}
+    for key, amounts in [
+        ("index", ["0", "15000", "29166.66666666666666667", "27666.66666666666666667"]),
+        ("index_ex_coupon", ["15000", "-833.33333333333333333"]),
+    ]:
+        for row, amount in zip(actual[key], amounts, strict=True):
+            assert row["currency"] == "USD"
+            assert Decimal(row["amount"]) == pytest.approx(Decimal(amount), abs=Decimal("1e-10"))
 
 
 @pytest.mark.parametrize(
-    ("reset", "expected_index"),
+    ("case", "field"),
+    [("specs.default_model", "mdr"), ("specs.prepayment_model", "smm"), ("specs.recovery_model", "recovery_rate")],
+)
+def test_monthly_rates(case: str, field: str) -> None:
+    for row, reference in zip(CASES[case]()[field], REFERENCES[field], strict=True):
+        assert row == pytest.approx(reference, abs=REFERENCES["rate_abs_tol"])
+
+
+def test_coupon_rows_against_independent_schedules() -> None:
+    # QuantLib 1.43 US SOFR T+2, modified-following 3M periods and ACT/360
+    # applied to 60-digit Decimal log-linear forward factors. The margin
+    # steps from 150 to 250 basis points on 15 January 2026.
+    projected = [
+        "13805.548490204457",
+        "14278.372467708612",
+        "14761.70191361098",
+        "15098.015513947976",
+        "15041.66430628133",
+        "15363.577897162784",
+        "15700.002234519969",
+        "15862.674976005615",
+    ]
+    stepped, window = _margin_steps()
+    for schedule, expected in [
+        (CASES["builder.floating_with_market"](), projected),
+        (_build_cashflow_schedule(), projected),
+        (window, projected),
+        (
+            stepped,
+            [*projected[:4], "17541.664306281327", "17891.35567494056", "18255.557790075523", "18418.23053156117"],
+        ),
+        (CASES["builder.fixed_to_float"](), ["15000", "15000", "15000", "15000", *projected[4:]]),
+    ]:
+        rows = schedule["flows"]
+        assert rows[0]["amount"] == {"amount": "-1000000", "currency": "USD"}
+        assert rows[-1]["amount"] == {"amount": "1000000", "currency": "USD"}
+        for row, amount in zip(rows[1:-1], expected, strict=True):
+            assert row["amount"]["currency"] == "USD"
+            assert Decimal(row["amount"]["amount"]) == pytest.approx(
+                Decimal(amount), abs=Decimal(str(REFERENCES["usd_abs_tol"]))
+            )
+    assert [f.amount.amount for f in bond().coupons()] == pytest.approx([30000.0, 30000.0, 30000.0, 30000.0], abs=1e-9)
+
+
+@pytest.mark.parametrize(
+    ("reset", "expected_index", "expected_amount"),
     [
         # USNY spot + 2 and 3M modified following; the January 2026 maturity
         # rolls past the Martin Luther King Jr. holiday.
-        (dt.date(2025, 1, 15), 0.04022219396081805),  # Jan 17 to Apr 17, 2025
-        (dt.date(2025, 10, 15), 0.04407919114153533),  # Oct 17, 2025 to Jan 20, 2026
+        (dt.date(2025, 1, 15), 0.04022219396081805, 13805.548490204514),  # Jan 17 to Apr 17, 2025
+        (dt.date(2025, 10, 15), 0.04407919114153533, 15098.015513947917),  # Oct 17, 2025 to Jan 20, 2026
     ],
 )
-def test_term_projection_uses_the_benchmark_spot_interval(reset: dt.date, expected_index: float) -> None:
+def test_term_projection_uses_the_benchmark_spot_interval(
+    reset: dt.date, expected_index: float, expected_amount: float
+) -> None:
     """Check the fixture against QuantLib log-linear projection factors and ACT/360."""
     flows = builder().floating_cf(floating()).build(market()).get_flows()
     coupon = next(flow for flow in flows if flow.kind == CFKind.FLOATING and flow.reset_date == reset)
     assert coupon.accrual is not None
     assert coupon.accrual.projected_index_rate == pytest.approx(expected_index, abs=1e-13, rel=0)
-    assert coupon.amount.amount == pytest.approx(1_000_000 * coupon.accrual_factor * (expected_index + 0.015))
+    assert coupon.amount.amount == pytest.approx(expected_amount, abs=1e-8)
 
 
 def test_historical_coupon_uses_contractual_index_after_projection_curve_replacement() -> None:
@@ -680,7 +760,7 @@ def test_historical_coupon_uses_contractual_index_after_projection_curve_replace
     mkt = MarketContext.from_json(json.dumps(snapshot))
     mkt.insert_series(ScalarTimeSeries("FIXING:PROXY", [(ISSUE, 0.05)], "step", "error"))
 
-    def coupon(projection: str) -> float:
+    def coupon(projection: str) -> Decimal:
         spec = json.loads(json.dumps(FLOATING_SPEC))
         spec["rate_spec"].update(index_id="CONTRACT", forward_curve_id=projection, spread_bp="0")
         schedule = (
@@ -691,7 +771,7 @@ def test_historical_coupon_uses_contractual_index_after_projection_curve_replace
             .build_as_of(mkt, dt.date(2025, 2, 1))
         )
         row = next(row for row in json.loads(schedule.to_json())["flows"] if row["kind"] == "floating")
-        return float(row["amount"]["amount"])
+        return Decimal(row["amount"]["amount"])
 
     with pytest.raises(ValueError, match="CONTRACT"):
         coupon("PROXY")

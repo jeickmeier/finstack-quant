@@ -4,7 +4,13 @@
 
 #[path = "support/checked_calibration.rs"]
 mod checked;
-use checked::checked_calibrate;
+use checked::{checked_calibrate, checked_market};
+
+#[path = "support/ois.rs"]
+mod ois;
+
+#[path = "support/fras.rs"]
+mod fras;
 
 use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
 use finstack_quant_calibration::CalibrationConfig;
@@ -36,18 +42,10 @@ use std::hint::black_box;
 use std::sync::Arc;
 use time::Month;
 
-/// Extract the QuoteId of each MarketQuote (mirror of cal_utils::quote_set_ids).
 fn quote_set_ids(quotes: &[MarketQuote]) -> Vec<QuoteId> {
     quotes
         .iter()
-        .map(|q| match q {
-            MarketQuote::Rates(q) => q.id().clone(),
-            MarketQuote::Cds(q) => q.id().clone(),
-            MarketQuote::CdsTranche(q) => q.id().clone(),
-            MarketQuote::Inflation(q) => q.id().clone(),
-            MarketQuote::Vol(q) => q.id().clone(),
-            MarketQuote::Xccy(q) => q.id().clone(),
-        })
+        .map(|quote| QuoteId::new(quote.id()))
         .collect()
 }
 
@@ -108,15 +106,15 @@ fn bench_discount_and_forward_steps(c: &mut Criterion) {
         RateQuote::Fra {
             id: QuoteId::new("FRA-3x6"),
             index: IndexId::new("USD-SOFR-3M"),
-            start: Pillar::Date(base_date + time::Duration::days(90)),
-            end: Pillar::Date(base_date + time::Duration::days(180)),
+            start: Pillar::Date(time::macros::date!(2025 - 04 - 01)),
+            end: Pillar::Date(time::macros::date!(2025 - 07 - 01)),
             rate: 0.047,
         },
         RateQuote::Fra {
             id: QuoteId::new("FRA-6x9"),
             index: IndexId::new("USD-SOFR-3M"),
-            start: Pillar::Date(base_date + time::Duration::days(180)),
-            end: Pillar::Date(base_date + time::Duration::days(270)),
+            start: Pillar::Date(time::macros::date!(2025 - 07 - 01)),
+            end: Pillar::Date(time::macros::date!(2025 - 10 - 01)),
             rate: 0.048,
         },
     ];
@@ -137,7 +135,7 @@ fn bench_discount_and_forward_steps(c: &mut Criterion) {
     let fwd_ids = quote_set_ids(&fwd_mq);
 
     c.bench_function("calibration_discount_step", |b| {
-        b.iter(|| {
+        let prepare = || {
             let mut quote_sets: FxHashMap<String, Vec<QuoteId>> = FxHashMap::default();
             quote_sets.insert("disc".to_string(), disc_ids.clone());
             let plan = CalibrationPlan {
@@ -151,21 +149,23 @@ fn bench_discount_and_forward_steps(c: &mut Criterion) {
                 }],
                 settings: settings.clone(),
             };
-            let envelope = CalibrationEnvelope {
+            CalibrationEnvelope {
                 schema: finstack_quant_calibration::api::schema::CalibrationSchema::CURRENT,
                 schema_url: None,
                 market_data: disc_data.clone(),
                 prior_market: Vec::new(),
                 plan,
-            };
-            checked_calibrate(black_box(&envelope))
-        })
+            }
+        };
+        let market = checked_market(&prepare());
+        ois::check_ois(&market);
+        b.iter(|| checked_calibrate(black_box(&prepare())))
     });
 
     c.bench_function("calibration_discount_then_forward_steps", |b| {
         let mut combined_data = disc_data.clone();
         combined_data.extend(quotes_to_data(&fwd_mq));
-        b.iter(|| {
+        let prepare = || {
             let mut quote_sets: FxHashMap<String, Vec<QuoteId>> = FxHashMap::default();
             quote_sets.insert("disc".to_string(), disc_ids.clone());
             quote_sets.insert("fwd".to_string(), fwd_ids.clone());
@@ -187,23 +187,43 @@ fn bench_discount_and_forward_steps(c: &mut Criterion) {
                 ],
                 settings: settings.clone(),
             };
-            let envelope = CalibrationEnvelope {
+            CalibrationEnvelope {
                 schema: finstack_quant_calibration::api::schema::CalibrationSchema::CURRENT,
                 schema_url: None,
                 market_data: combined_data.clone(),
                 prior_market: Vec::new(),
                 plan,
-            };
-            checked_calibrate(black_box(&envelope))
-        })
+            }
+        };
+        let market = checked_market(&prepare());
+        ois::check_ois(&market);
+        fras::check_fras(&market);
+        b.iter(|| checked_calibrate(black_box(&prepare())))
     });
 }
 
-/// Benchmark residual normalization fix (Phase 1.4).
-///
-/// Tests that calibration with different notionals produces similar performance.
-/// This validates that the fix (pv / residual_notional) doesn't introduce
-/// significant overhead compared to the broken (pv / 1.0) version.
+// Same T+2, linear ACT/360 deposit worksheet as the OIS case. The
+// 365-day maturity rolls from New Year to Jan 2. Two solver residuals
+// cover spot and maturity.
+fn check_deposits(market: &MarketContext, id: &str) {
+    use time::macros::date;
+    let curve = market.get_discount(id).expect("deposit curve");
+    for (date, expected) in [
+        (date!(2025 - 01 - 31), 0.9962640099626402),
+        (date!(2025 - 04 - 01), 0.9887537945712228),
+        (date!(2025 - 06 - 30), 0.9775178339302297),
+        (date!(2026 - 01 - 02), 0.9548567523575009),
+    ] {
+        let factor = curve.df_on_date(date).expect("discount factor");
+        assert!(
+            (factor - expected).abs() < 2e-8,
+            "{id} {date}: {factor} vs {expected}"
+        );
+    }
+}
+
+/// The discount target owns its fixed USD 1m residual normalization.
+/// Exercise the same deposit strip through the two production solvers.
 fn bench_residual_normalization(c: &mut Criterion) {
     let base_date = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let settings = CalibrationConfig::default();
@@ -240,86 +260,56 @@ fn bench_residual_normalization(c: &mut Criterion) {
 
     let disc_mq: Vec<MarketQuote> = make_quotes().into_iter().map(MarketQuote::Rates).collect();
 
-    // Benchmark with notional = 1.0 (small notional)
-    c.bench_function("calibration_residual_notional_1.0", |b| {
-        let disc_step = StepParams::Discount(DiscountCurveParams {
-            curve_id: "USD-OIS-small".into(),
-            currency: Currency::USD,
-            base_date,
-            method: CalibrationMethod::Bootstrap,
-            interpolation: Default::default(),
-            extrapolation: finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
-            overnight_projection: None,
-            pricing_forward_id: None,
-            conventions: Default::default(),
+    for (label, method) in [
+        ("bootstrap", CalibrationMethod::Bootstrap),
+        (
+            "global",
+            CalibrationMethod::GlobalSolve {
+                use_analytical_jacobian: true,
+            },
+        ),
+    ] {
+        c.bench_function(&format!("calibration_deposit_residuals/{label}"), |b| {
+            let disc_step = StepParams::Discount(DiscountCurveParams {
+                curve_id: "USD-OIS".into(),
+                currency: Currency::USD,
+                base_date,
+                method: method.clone(),
+                interpolation: Default::default(),
+                extrapolation: finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+                overnight_projection: None,
+                pricing_forward_id: None,
+                conventions: Default::default(),
+            });
+            let disc_ids = quote_set_ids(&disc_mq);
+            let disc_data = quotes_to_data(&disc_mq);
+            let prepare = || {
+                let mut quote_sets: FxHashMap<String, Vec<QuoteId>> = FxHashMap::default();
+                quote_sets.insert("disc".to_string(), disc_ids.clone());
+                let plan = CalibrationPlan {
+                    id: format!("deposit_residuals_{label}"),
+                    description: None,
+                    quote_sets: quote_sets.into_iter().collect(),
+                    steps: vec![CalibrationStep {
+                        id: "disc".to_string(),
+                        quote_set: "disc".to_string(),
+                        params: disc_step.clone(),
+                    }],
+                    settings: settings.clone(),
+                };
+                CalibrationEnvelope {
+                    schema: finstack_quant_calibration::api::schema::CalibrationSchema::CURRENT,
+                    schema_url: None,
+                    market_data: disc_data.clone(),
+                    prior_market: Vec::new(),
+                    plan,
+                }
+            };
+            let market = checked_market(&prepare());
+            check_deposits(&market, "USD-OIS");
+            b.iter(|| checked_calibrate(black_box(&prepare())))
         });
-        let disc_ids = quote_set_ids(&disc_mq);
-        let disc_data = quotes_to_data(&disc_mq);
-        b.iter(|| {
-            let mut quote_sets: FxHashMap<String, Vec<QuoteId>> = FxHashMap::default();
-            quote_sets.insert("disc".to_string(), disc_ids.clone());
-            let plan = CalibrationPlan {
-                id: "residual_notional_small".to_string(),
-                description: None,
-                quote_sets: quote_sets.into_iter().collect(),
-                steps: vec![CalibrationStep {
-                    id: "disc".to_string(),
-                    quote_set: "disc".to_string(),
-                    params: disc_step.clone(),
-                }],
-                settings: settings.clone(),
-            };
-            let envelope = CalibrationEnvelope {
-                schema: finstack_quant_calibration::api::schema::CalibrationSchema::CURRENT,
-                schema_url: None,
-                market_data: disc_data.clone(),
-                prior_market: Vec::new(),
-                plan,
-            };
-            checked_calibrate(black_box(&envelope))
-        })
-    });
-
-    // Benchmark with notional = 1_000_000.0 (large notional)
-    // Should have similar performance to small notional after normalization fix
-    c.bench_function("calibration_residual_notional_1M", |b| {
-        let disc_step = StepParams::Discount(DiscountCurveParams {
-            curve_id: "USD-OIS-large".into(),
-            currency: Currency::USD,
-            base_date,
-            method: CalibrationMethod::Bootstrap,
-            interpolation: Default::default(),
-            extrapolation: finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
-            overnight_projection: None,
-            pricing_forward_id: None,
-            conventions: Default::default(),
-        });
-        let disc_ids = quote_set_ids(&disc_mq);
-        let disc_data = quotes_to_data(&disc_mq);
-        b.iter(|| {
-            let mut quote_sets: FxHashMap<String, Vec<QuoteId>> = FxHashMap::default();
-            quote_sets.insert("disc".to_string(), disc_ids.clone());
-            let plan = CalibrationPlan {
-                id: "residual_notional_large".to_string(),
-                description: None,
-                quote_sets: quote_sets.into_iter().collect(),
-                steps: vec![CalibrationStep {
-                    id: "disc".to_string(),
-                    quote_set: "disc".to_string(),
-                    params: disc_step.clone(),
-                }],
-                settings: settings.clone(),
-            };
-            let envelope = CalibrationEnvelope {
-                schema: finstack_quant_calibration::api::schema::CalibrationSchema::CURRENT,
-                schema_url: None,
-                market_data: disc_data.clone(),
-                prior_market: Vec::new(),
-                plan,
-            };
-            checked_calibrate(black_box(&envelope))
-        })
-    });
+    }
 }
 
 fn load_example(json: &str) -> CalibrationEnvelope {
@@ -359,37 +349,120 @@ fn rate_quote_risk_fixture() -> (MarketContext, Date, Vec<ForwardRateAgreement>)
     (market, as_of, fras)
 }
 
+// Two consecutive 90 day simple cash rates on ACT/360, with their
+// independently compounded factors for production short-rate replay.
+// The linked projection uses the strip's ACT/365F curve clock.
+fn cash_market() -> MarketContext {
+    use finstack_quant_core::market_data::term_structures::{
+        DiscountCurve, ForwardCurve, ShortRatePeriod, ShortRateQuotes,
+    };
+    use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
+    use time::macros::date;
+    let base = date!(2026 - 05 - 08);
+    let start = date!(2026 - 08 - 06);
+    let end = date!(2026 - 11 - 04);
+    let discount = DiscountCurve::from_dates(
+        "USD-OIS",
+        base,
+        &[(start, 0.987776268675145), (end, 0.9755814999260692)],
+        DayCount::Act365F,
+        InterpStyle::PiecewiseQuadraticForward,
+        ExtrapolationPolicy::Error,
+        None,
+    )
+    .expect("cash strip");
+    let forward = ForwardCurve::from_discount_curve(
+        "USD-SOFR-3M",
+        &discount,
+        Some(finstack_quant_core::dates::Tenor::quarterly()),
+    )
+    .to_builder_with_id("USD-SOFR-3M")
+    .short_rate_quotes(ShortRateQuotes {
+        currency: Currency::USD,
+        discount_curve_id: "USD-OIS".into(),
+        basis: None,
+        periods: vec![
+            ShortRatePeriod {
+                start: base,
+                end: start,
+                rate: 0.0495,
+            },
+            ShortRatePeriod {
+                start,
+                end,
+                rate: 0.05,
+            },
+        ],
+    })
+    .build()
+    .expect("dated cash quotes");
+    MarketContext::new()
+        .insert(discount)
+        .expect("discount")
+        .insert(forward)
+        .expect("projection")
+}
+
+// Independent ACT/360 worksheet for the Aug 6 to Nov 4 FRA. The example
+// projects on PCHIP factors chained from the May 12, Aug 12 and Nov 12
+// resets, with log-linear discounting at upfront settlement. Parallel
+// +/-1 bp zero shifts use ACT/360 projection and ACT/365F discount clocks.
+// The cash strip reprices both simple quotes +/-1 bp, reporting the gain
+// on a decline. This exercises actual replay on each provider configuration.
+// The 1e-8 per-unit solver budget corresponds to USD 0.10 on USD 10m.
+fn check_fra_risk(
+    results: &[finstack_quant_valuations_core::results::ValuationResult],
+    expected_pv: f64,
+    expected_dv01: f64,
+) {
+    assert_eq!(results.len(), 4);
+    for result in results {
+        assert_eq!(result.value.currency(), Currency::USD);
+        let pv = result.value.amount();
+        let dv01 = result.measures[&MetricId::Dv01];
+        assert!((pv - expected_pv).abs() < 0.10, "FRA PV {pv}");
+        assert!((dv01 - expected_dv01).abs() < 0.10, "FRA DV01 {dv01}");
+    }
+}
+
 fn bench_rate_quote_risk_cache(c: &mut Criterion) {
     let mut group = c.benchmark_group("rate_quote_risk_portfolio");
     group.sample_size(10);
-    // Uncached: every FRA gets its own provider, so no recalibration is shared
-    // across the portfolio (DV01 is quote-space and needs a provider).
-    group.bench_function("4_fras_uncached", |b| {
-        let (market, as_of, fras) = rate_quote_risk_fixture();
-        b.iter(|| {
-            fras.iter()
-                .map(|fra| {
-                    fra.price_with_metrics(
-                        black_box(&market),
-                        black_box(as_of),
-                        black_box(&[MetricId::Dv01]),
-                        PricingOptions::default().with_recalibration_provider(Arc::new(
-                            CachedRecalibrationProvider::default(),
-                        )),
-                    )
-                })
-                .collect::<Result<Vec<_>, _>>()
-                .expect("uncached FRA DV01 should price")
-        })
-    });
-    group.bench_function("4_fras_batch_cached", |b| {
-        let (market, as_of, fras) = rate_quote_risk_fixture();
-        b.iter_batched(
-            || {
+    let (market, as_of, fras) = rate_quote_risk_fixture();
+    for (label, market, pv, dv01) in [
+        ("direct", market, 7158.554404900133, 246.43318776417846),
+        (
+            "replay",
+            cash_market(),
+            7316.861249445525,
+            -243.53402663890938,
+        ),
+    ] {
+        group.bench_function(format!("{label}/4_fras_uncached"), |b| {
+            let price = || {
+                fras.iter()
+                    .map(|fra| {
+                        fra.price_with_metrics(
+                            black_box(&market),
+                            black_box(as_of),
+                            black_box(&[MetricId::Dv01]),
+                            PricingOptions::default().with_recalibration_provider(Arc::new(
+                                CachedRecalibrationProvider::default(),
+                            )),
+                        )
+                    })
+                    .collect::<Result<Vec<_>, _>>()
+                    .expect("uncached FRA DV01 should price")
+            };
+            check_fra_risk(&price(), pv, dv01);
+            b.iter(price)
+        });
+        group.bench_function(format!("{label}/4_fras_batch_cached"), |b| {
+            let setup = || {
                 PricingOptions::default()
                     .with_recalibration_provider(Arc::new(CachedRecalibrationProvider::default()))
-            },
-            |options| {
+            };
+            let price = |options: PricingOptions| {
                 fras.iter()
                     .map(|fra| {
                         fra.price_with_metrics(
@@ -401,10 +474,11 @@ fn bench_rate_quote_risk_cache(c: &mut Criterion) {
                     })
                     .collect::<Result<Vec<_>, _>>()
                     .expect("cached FRA DV01 should price")
-            },
-            BatchSize::SmallInput,
-        )
-    });
+            };
+            check_fra_risk(&price(setup()), pv, dv01);
+            b.iter_batched(setup, price, BatchSize::SmallInput)
+        });
+    }
     group.finish();
 }
 

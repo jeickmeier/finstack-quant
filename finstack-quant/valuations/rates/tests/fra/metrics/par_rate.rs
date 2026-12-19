@@ -240,7 +240,7 @@ fn test_par_rate_different_day_counts() {
 #[test]
 fn test_par_rate_negative_rate_environment() {
     let disc = build_flat_discount_curve(-0.01, BASE_DATE, "USD_OIS");
-    let fwd = build_flat_forward_curve(-0.01, BASE_DATE, "USD_LIBOR_3M");
+    let fwd = build_flat_forward_curve(NEGATIVE_ONE_PERCENT, BASE_DATE, "USD_LIBOR_3M");
     let market = MarketContext::new()
         .insert(disc)
         .expect("insert market curve")

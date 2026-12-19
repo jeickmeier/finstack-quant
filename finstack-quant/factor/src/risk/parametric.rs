@@ -2,6 +2,7 @@
 
 use super::types::{FactorContribution, PositionFactorContribution, RiskDecomposition};
 use crate::{FactorCovarianceMatrix, RiskMeasure, SensitivityMatrix};
+use finstack_quant_core::math::{linalg::symmetric_quadratic_form, summation::scaled_sum};
 
 /// Reject sensitivity matrices that contain non-finite deltas.
 ///
@@ -60,41 +61,20 @@ fn validate_factor_axes(
     validate_finite_sensitivities(sensitivities)
 }
 
-fn portfolio_exposures(sensitivities: &SensitivityMatrix) -> Vec<f64> {
-    let mut exposures = vec![0.0; sensitivities.n_factors()];
-
-    for row in sensitivities
-        .as_slice()
-        .chunks_exact(sensitivities.n_factors())
-    {
-        for (exposure, delta) in exposures.iter_mut().zip(row.iter()) {
-            *exposure += *delta;
+fn portfolio_exposures(sensitivities: &SensitivityMatrix) -> finstack_quant_core::Result<Vec<f64>> {
+    let n_pos = sensitivities.position_ids().len();
+    let n_factors = sensitivities.n_factors();
+    let data = sensitivities.as_slice();
+    let mut exposures = Vec::with_capacity(n_factors);
+    let mut column = Vec::with_capacity(n_pos);
+    for factor_idx in 0..n_factors {
+        column.clear();
+        for pos_idx in 0..n_pos {
+            column.push(data[pos_idx * n_factors + factor_idx]);
         }
+        exposures.push(scaled_sum(&column)?);
     }
-
-    exposures
-}
-
-pub(super) fn scale_for_measure(
-    measure: &RiskMeasure,
-    variance: f64,
-) -> finstack_quant_core::Result<(f64, f64)> {
-    measure.validate()?;
-    let variance = super::validated_variance(variance)?;
-    let sigma = variance.sqrt();
-
-    let scaled = match super::signed_sigma_multiplier(*measure)? {
-        None => (variance, 1.0),
-        Some(multiplier) => {
-            if sigma > 0.0 {
-                (sigma * multiplier, multiplier * sigma.recip())
-            } else {
-                (0.0, 0.0)
-            }
-        }
-    };
-
-    Ok(scaled)
+    Ok(exposures)
 }
 
 /// Decompose the requested portfolio risk measure into factor and residual components.
@@ -153,69 +133,74 @@ pub fn decompose_factors(
         });
     }
 
-    let exposures = portfolio_exposures(sensitivities);
-    let cov_times_exposure = super::matvec_square(covariance.as_slice(), &exposures);
-    let component_variance: Vec<f64> = exposures
-        .iter()
-        .zip(cov_times_exposure.iter())
-        .map(|(exposure, covariance_exposure)| exposure * covariance_exposure)
-        .collect();
-    let variance: f64 = component_variance.iter().sum();
+    let exposures = portfolio_exposures(sensitivities)?;
+    let quad = symmetric_quadratic_form(covariance.as_slice(), &exposures)?;
+    let mult = super::signed_sigma_multiplier(*measure)?;
+    let total_risk = match mult {
+        None => quad.variance_f64()?,
+        Some(m) => quad.scaled_total(m)?,
+    };
 
-    let (total_risk, scale) = scale_for_measure(measure, variance)?;
     let factor_ids = covariance.factor_ids();
+    let n_factors = factor_ids.len();
+    let mut factor_abs = Vec::with_capacity(n_factors);
+    let mut factor_contributions = Vec::with_capacity(n_factors);
+    for (j, factor_id) in factor_ids.iter().enumerate() {
+        let absolute_risk = match mult {
+            None => quad.variance_component(j)?,
+            Some(m) => quad.scaled_component(j, m)?,
+        };
+        let relative_risk = quad.relative_share(j)?;
+        let marginal_risk = match mult {
+            None => Some(quad.variance_marginal(j)?),
+            Some(m) => quad.scaled_marginal(j, m)?,
+        };
+        factor_abs.push(absolute_risk);
+        factor_contributions.push(FactorContribution {
+            factor_id: factor_id.clone(),
+            absolute_risk,
+            relative_risk,
+            marginal_risk,
+        });
+    }
 
-    let factor_contributions = factor_ids
-        .iter()
-        .zip(component_variance.iter().zip(cov_times_exposure.iter()))
-        .map(
-            |(factor_id, (factor_component_variance, marginal_component_variance))| {
-                let absolute_risk = factor_component_variance * scale;
-                let relative_risk = if total_risk.abs() > 0.0 {
-                    absolute_risk / total_risk
-                } else {
-                    0.0
-                };
-                let marginal_multiplier = if matches!(measure, RiskMeasure::Variance) {
-                    2.0
-                } else {
-                    1.0
-                };
-                let marginal_risk = marginal_component_variance * scale * marginal_multiplier;
+    super::verify_conservation(total_risk, &factor_abs, "parametric factor risk")?;
 
-                FactorContribution {
-                    factor_id: factor_id.clone(),
-                    absolute_risk,
-                    relative_risk,
-                    marginal_risk,
-                }
-            },
-        )
-        .collect();
-
-    let position_factor_contributions = sensitivities
+    let n_pos = sensitivities.position_ids().len();
+    let mut position_factor_contributions = Vec::with_capacity(n_pos * n_factors);
+    for (position_id, row) in sensitivities
         .position_ids()
         .iter()
-        .zip(
-            sensitivities
-                .as_slice()
-                .chunks_exact(sensitivities.n_factors()),
-        )
-        .flat_map(|(position_id, row)| {
-            factor_ids
-                .iter()
-                .zip(row.iter().zip(cov_times_exposure.iter()))
-                .map(
-                    move |(factor_id, (delta, covariance_exposure))| PositionFactorContribution {
-                        position_id: position_id.clone(),
-                        factor_id: factor_id.clone(),
-                        risk_contribution: delta * covariance_exposure * scale,
-                    },
-                )
-        })
-        .collect();
+        .zip(sensitivities.as_slice().chunks_exact(n_factors))
+    {
+        for (j, (factor_id, &delta)) in factor_ids.iter().zip(row.iter()).enumerate() {
+            let risk_contribution = match mult {
+                None => quad.position_variance_contribution(delta, j)?,
+                Some(m) => quad.position_scaled_contribution(delta, j, m)?,
+            };
+            position_factor_contributions.push(PositionFactorContribution {
+                position_id: position_id.clone(),
+                factor_id: factor_id.clone(),
+                risk_contribution,
+            });
+        }
+    }
 
-    Ok(RiskDecomposition {
+    let mut factor_pos_terms = Vec::with_capacity(n_pos);
+    for (j, fc) in factor_contributions.iter().enumerate() {
+        factor_pos_terms.clear();
+        for pos_idx in 0..n_pos {
+            factor_pos_terms
+                .push(position_factor_contributions[pos_idx * n_factors + j].risk_contribution);
+        }
+        super::verify_conservation(
+            fc.absolute_risk,
+            &factor_pos_terms,
+            "position-to-factor risk",
+        )?;
+    }
+
+    let result = RiskDecomposition {
         total_risk,
         measure: *measure,
         factor_contributions,
@@ -223,12 +208,14 @@ pub fn decompose_factors(
         position_factor_contributions,
         position_residual_contributions: Vec::new(),
         unmodelled_risk: Vec::new(),
-    })
+    };
+    result.validate()?;
+    Ok(result)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{decompose_factors, scale_for_measure};
+    use super::decompose_factors;
     use crate::SensitivityMatrix;
     use crate::{FactorCovarianceMatrix, FactorId, RiskMeasure};
 
@@ -274,32 +261,21 @@ mod tests {
         Ok((sensitivities, covariance))
     }
 
-    /// All four measures supported today must scale without panicking.
+    /// Support all four risk measures and reject invalid confidence.
     #[test]
-    fn scale_for_measure_supports_all_current_risk_measures() {
+    fn decompose_factors_supports_all_risk_measures_and_rejects_bad_confidence() -> TestResult {
+        let (sensitivities, covariance) = test_setup()?;
         for measure in [
             RiskMeasure::Variance,
             RiskMeasure::Volatility,
             RiskMeasure::VaR { confidence: 0.99 },
             RiskMeasure::ExpectedShortfall { confidence: 0.975 },
         ] {
-            let scaled = scale_for_measure(&measure, 4.0);
-            assert!(
-                scaled.is_ok(),
-                "supported measure {measure:?} must not error"
-            );
+            decompose_factors(&sensitivities, &covariance, &measure)?;
         }
-    }
-
-    /// An out-of-range confidence must be a typed error, not a panic.
-    ///
-    /// `RiskMeasure` is non-exhaustive and defined in another crate, so future
-    /// variants must also degrade to an error rather than reaching a panic.
-    #[test]
-    fn scale_for_measure_rejects_invalid_confidence_without_panicking() {
-        let measure = RiskMeasure::VaR { confidence: 1.5 };
-        let result = scale_for_measure(&measure, 4.0);
-        assert!(result.is_err(), "confidence outside (0.5, 1) must error");
+        let bad = RiskMeasure::VaR { confidence: 1.5 };
+        assert!(decompose_factors(&sensitivities, &covariance, &bad).is_err());
+        Ok(())
     }
 
     #[test]
@@ -348,16 +324,16 @@ mod tests {
 
         assert!((rates.absolute_risk - 550.0).abs() < 1e-10);
         assert!((credit.absolute_risk - 375.0).abs() < 1e-10);
-        assert!((rates.relative_risk - (550.0 / 925.0)).abs() < 1e-10);
-        assert!((credit.relative_risk - (375.0 / 925.0)).abs() < 1e-10);
-        assert!((rates.marginal_risk - 11.0).abs() < 1e-10);
-        assert!((credit.marginal_risk - 15.0).abs() < 1e-10);
+        assert!((rates.relative_risk.unwrap() - (550.0 / 925.0)).abs() < 1e-10);
+        assert!((credit.relative_risk.unwrap() - (375.0 / 925.0)).abs() < 1e-10);
+        assert!((rates.marginal_risk.unwrap() - 11.0).abs() < 1e-10);
+        assert!((credit.marginal_risk.unwrap() - 15.0).abs() < 1e-10);
         assert!((result.residual_risk).abs() < 1e-12);
 
         let sum_relative: f64 = result
             .factor_contributions
             .iter()
-            .map(|contribution| contribution.relative_risk)
+            .map(|contribution| contribution.relative_risk.unwrap())
             .sum();
         assert!((sum_relative - 1.0).abs() < 1e-12);
 
@@ -420,8 +396,8 @@ mod tests {
 
         assert!((rates.absolute_risk - (550.0 / sigma)).abs() < 1e-10);
         assert!((credit.absolute_risk - (375.0 / sigma)).abs() < 1e-10);
-        assert!((rates.marginal_risk - (5.5 / sigma)).abs() < 1e-10);
-        assert!((credit.marginal_risk - (7.5 / sigma)).abs() < 1e-10);
+        assert!((rates.marginal_risk.unwrap() - (5.5 / sigma)).abs() < 1e-10);
+        assert!((credit.marginal_risk.unwrap() - (7.5 / sigma)).abs() < 1e-10);
 
         Ok(())
     }
@@ -455,7 +431,7 @@ mod tests {
         assert!(rates.absolute_risk < 0.0);
         // Relative share is preserved as a non-negative fraction because total
         // and component share the same sign.
-        assert!((rates.relative_risk - (550.0 / 925.0)).abs() < 1e-10);
+        assert!((rates.relative_risk.unwrap() - (550.0 / 925.0)).abs() < 1e-10);
 
         Ok(())
     }
@@ -494,7 +470,8 @@ mod tests {
     }
 
     #[test]
-    fn test_parametric_zero_risk_portfolio_has_no_nan_relative_risk() -> TestResult {
+    fn test_parametric_zero_risk_portfolio_leaves_shares_and_transformed_marginals_undefined()
+    -> TestResult {
         let sensitivities = SensitivityMatrix::zeros(
             vec!["cash".into()],
             vec![FactorId::new("Rates"), FactorId::new("Credit")],
@@ -503,13 +480,20 @@ mod tests {
             vec![FactorId::new("Rates"), FactorId::new("Credit")],
             vec![0.04, 0.0, 0.0, 0.09],
         )?;
-        let result = decompose_factors(&sensitivities, &covariance, &RiskMeasure::Variance)?;
+        let var_res = decompose_factors(&sensitivities, &covariance, &RiskMeasure::Variance)?;
+        assert_eq!(var_res.total_risk, 0.0);
+        for contribution in &var_res.factor_contributions {
+            assert_eq!(contribution.absolute_risk, 0.0);
+            assert_eq!(contribution.relative_risk, None);
+            assert_eq!(contribution.marginal_risk, Some(0.0));
+        }
 
-        assert!((result.total_risk).abs() < 1e-12);
-        for contribution in &result.factor_contributions {
-            assert!((contribution.absolute_risk).abs() < 1e-12);
-            assert!((contribution.relative_risk).abs() < 1e-12);
-            assert!(!contribution.relative_risk.is_nan());
+        let vol_res = decompose_factors(&sensitivities, &covariance, &RiskMeasure::Volatility)?;
+        assert_eq!(vol_res.total_risk, 0.0);
+        for contribution in &vol_res.factor_contributions {
+            assert_eq!(contribution.absolute_risk, 0.0);
+            assert_eq!(contribution.relative_risk, None);
+            assert_eq!(contribution.marginal_risk, None);
         }
 
         Ok(())
@@ -571,6 +555,58 @@ mod tests {
 
         // Portfolio variance = (10+10)^2 * 0.04 = 16.0.
         assert!((result.total_risk - 16.0).abs() < 1e-10);
+
+        Ok(())
+    }
+
+    #[test]
+    fn slice31_cancellation_permutations_tiny_vol_and_signed_allocations() -> TestResult {
+        // 1. All 6 permutations of [1e16, 1, -1e16] with all-ones covariance recover unit risk.
+        let ids = vec![FactorId::new("A"), FactorId::new("B"), FactorId::new("C")];
+        let ones = FactorCovarianceMatrix::new(ids.clone(), vec![1.0; 9])?;
+        let base = [1.0e16, 1.0, -1.0e16];
+        let perms = [
+            [base[0], base[1], base[2]],
+            [base[0], base[2], base[1]],
+            [base[1], base[0], base[2]],
+            [base[1], base[2], base[0]],
+            [base[2], base[0], base[1]],
+            [base[2], base[1], base[0]],
+        ];
+        for b in perms {
+            let mut sens = SensitivityMatrix::zeros(vec!["P".into()], ids.clone());
+            for (j, &v) in b.iter().enumerate() {
+                sens.set_delta(0, j, v);
+            }
+            let vol = decompose_factors(&sens, &ones, &RiskMeasure::Volatility)?;
+            assert!((vol.total_risk - 1.0).abs() < 1e-14);
+            let var95 = decompose_factors(&sens, &ones, &RiskMeasure::var(0.95)?)?;
+            assert!((var95.total_risk - (-1.6448536269514724)).abs() < 1e-12);
+            let es95 = decompose_factors(&sens, &ones, &RiskMeasure::expected_shortfall(0.95)?)?;
+            assert!((es95.total_risk - (-2.062712807507425)).abs() < 1e-12);
+        }
+
+        // 2. Recover volatility 1e-200 when requested alone.
+        let single_id = vec![FactorId::new("F")];
+        let unit_cov = FactorCovarianceMatrix::new(single_id.clone(), vec![1.0])?;
+        let mut tiny_sens = SensitivityMatrix::zeros(vec!["P".into()], single_id);
+        tiny_sens.set_delta(0, 0, 1.0e-200);
+        let tiny_vol = decompose_factors(&tiny_sens, &unit_cov, &RiskMeasure::Volatility)?;
+        assert_eq!(tiny_vol.total_risk, 1.0e-200);
+        assert!(decompose_factors(&tiny_sens, &unit_cov, &RiskMeasure::Variance).is_err());
+
+        // 3. Signed allocations +2.4 and -0.6 sum to 1.8 for [2, -1] with 0.8 correlation.
+        let pair_ids = vec![FactorId::new("F1"), FactorId::new("F2")];
+        let pair_cov = FactorCovarianceMatrix::new(pair_ids.clone(), vec![1.0, 0.8, 0.8, 1.0])?;
+        let mut pair_sens = SensitivityMatrix::zeros(vec!["P".into()], pair_ids);
+        pair_sens.set_delta(0, 0, 2.0);
+        pair_sens.set_delta(0, 1, -1.0);
+        let pair_var = decompose_factors(&pair_sens, &pair_cov, &RiskMeasure::Variance)?;
+        assert!((pair_var.total_risk - 1.8).abs() < 1e-14);
+        assert!((pair_var.factor_contributions[0].absolute_risk - 2.4).abs() < 1e-14);
+        assert!((pair_var.factor_contributions[1].absolute_risk - (-0.6)).abs() < 1e-14);
+        assert!((pair_var.factor_contributions[0].marginal_risk.unwrap() - 2.4).abs() < 1e-14);
+        assert!((pair_var.factor_contributions[1].marginal_risk.unwrap() - 1.2).abs() < 1e-14);
 
         Ok(())
     }

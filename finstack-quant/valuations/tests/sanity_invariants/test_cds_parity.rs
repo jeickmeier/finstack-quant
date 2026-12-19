@@ -1,14 +1,11 @@
-//! QuantLib parity tests for Credit Default Swap pricing.
+//! Five-year North American CDS with a 100 bp coupon and 40% recovery.
 //!
-//! Tests a 5Y CDS:
-//! - Running spread: 100bp
-//! - Recovery: 40%
-//! - Flat hazard rate: ~167bp (≈ 100 / (1 - 0.4) / 100)
-//!
-//! Validates:
-//! 1. Par spread is close to 100bp for the matching hazard rate
-//! 2. CS01 ≈ risky_annuity × 1bp
-//! 3. Buy protection + sell protection = 0 (at same spread)
+//! Independent numerical integration over quarterly periods gives
+//! USD 457,192.08 protection and 4.62275990 years of clean risky annuity.
+//! Inputs are 166.7 bp hazard, linear discount factors from 2% continuous
+//! zero rates, USNY Following coupons, ACT/360 with inclusive maturity,
+//! half-day default accrual and a one-day rebate at T+3. References are
+//! rounded to a cent and 0.001 bp, respectively.
 
 use crate::instruments::test_support::credit as credit_support;
 use finstack_quant_core::currency::Currency;
@@ -23,7 +20,6 @@ use time::Month;
 
 const NOTIONAL: f64 = 10_000_000.0;
 const SPREAD_BP: f64 = 100.0;
-const RECOVERY: f64 = 0.40;
 
 // Flat hazard rate consistent with 100bp spread and 40% recovery:
 // spread ≈ hazard_rate × (1 - recovery)
@@ -32,17 +28,24 @@ const HAZARD_RATE: f64 = 0.01667;
 
 /// Build a flat discount curve.
 fn flat_discount_curve(as_of: Date, rate: f64) -> DiscountCurve {
-    let tenors = [0.0, 1.0, 2.0, 3.0, 5.0, 7.0, 10.0];
-    let knots: Vec<(f64, f64)> = tenors.iter().map(|&t| (t, (-rate * t).exp())).collect();
-
-    DiscountCurve::builder("USD-OIS")
-        .base_date(as_of)
-        .knots(knots)
-        .interp(InterpStyle::Linear)
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .expect("discount curve should build")
+    DiscountCurve::from_zero_rates(
+        "USD-OIS",
+        as_of,
+        &[
+            (0.0, rate),
+            (1.0, rate),
+            (2.0, rate),
+            (3.0, rate),
+            (5.0, rate),
+            (7.0, rate),
+            (10.0, rate),
+        ],
+        finstack_quant_core::math::Compounding::Continuous,
+        finstack_quant_core::dates::DayCount::Act365F,
+        InterpStyle::Linear,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+    )
+    .expect("discount curve should build")
 }
 
 /// Build a flat hazard (credit) curve from constant hazard rate.
@@ -76,8 +79,7 @@ fn create_5y_cds_buy(
     as_of: Date,
 ) -> finstack_quant_valuations::instruments::credit_derivatives::cds::CreditDefaultSwap {
     let start = as_of;
-    let maturity = Date::from_calendar_date(as_of.year() + 5, as_of.month(), as_of.day())
-        .expect("valid maturity");
+    let maturity = Date::from_calendar_date(2030, Month::March, 20).expect("valid maturity");
 
     credit_support::cds_buy_protection(
         "CDS-QLPARITY-5Y-BUY",
@@ -96,8 +98,7 @@ fn create_5y_cds_sell(
     as_of: Date,
 ) -> finstack_quant_valuations::instruments::credit_derivatives::cds::CreditDefaultSwap {
     let start = as_of;
-    let maturity = Date::from_calendar_date(as_of.year() + 5, as_of.month(), as_of.day())
-        .expect("valid maturity");
+    let maturity = Date::from_calendar_date(2030, Month::March, 20).expect("valid maturity");
 
     credit_support::cds_sell_protection(
         "CDS-QLPARITY-5Y-SELL",
@@ -111,10 +112,7 @@ fn create_5y_cds_sell(
     .expect("CDS construction should succeed")
 }
 
-/// Test: Par spread should be close to the running spread when hazard rate is consistent.
-///
-/// With hazard_rate = spread / (1 - recovery), the par spread should be approximately
-/// equal to the running spread (100bp).
+/// The clean par spread includes adjusted coupons and accrual on default.
 #[test]
 fn test_cds_par_spread_consistency() {
     let as_of = Date::from_calendar_date(2025, Month::March, 20).expect("valid IMM date");
@@ -126,22 +124,11 @@ fn test_cds_par_spread_consistency() {
         .price_with_metrics(&market, as_of, &metrics, credit_support::pricing_options())
         .expect("pricing with metrics should succeed");
 
-    if let Some(&par_spread_bp) = result.measures.get(MetricId::ParSpread.as_str()) {
-        // Tolerance: 30bp. The approximation spread ≈ h×(1-R) is first-order
-        // and the ISDA schedule conventions affect the exact par spread.
-        assert!(
-            (par_spread_bp - SPREAD_BP).abs() < 30.0,
-            "Par spread should be close to running spread. Expected ~{:.0}bp, got {:.2}bp",
-            SPREAD_BP,
-            par_spread_bp
-        );
-    }
+    let par_spread_bp = result.measures[&MetricId::ParSpread];
+    assert!((par_spread_bp - 98.900).abs() < 0.0005, "{par_spread_bp}");
 }
 
-/// Test: CDS PV should be small at par spread.
-///
-/// When the running spread equals the par spread, the CDS should have
-/// near-zero market value.
+/// The 100 bp contract trades slightly above par spread.
 #[test]
 fn test_cds_pv_near_zero_at_par() {
     let as_of = Date::from_calendar_date(2025, Month::March, 20).expect("valid IMM date");
@@ -150,14 +137,8 @@ fn test_cds_pv_near_zero_at_par() {
 
     let pv = cds.value(&market, as_of).expect("pricing should succeed");
 
-    // Tolerance: PV ratio must stay below 5% of notional when priced near par.
-    let pv_ratio = (pv.amount() / NOTIONAL).abs();
-    assert!(
-        pv_ratio < 0.05,
-        "CDS PV at par should be small relative to notional. PV = {:.2}, ratio = {:.4}%",
-        pv.amount(),
-        pv_ratio * 100.0
-    );
+    assert_eq!(pv.currency(), Currency::USD);
+    assert!((pv.amount() - (-5_083.91)).abs() < 0.005, "{pv:?}");
 }
 
 /// Test: Buy protection + sell protection should cancel out.
@@ -177,23 +158,14 @@ fn test_cds_buy_sell_symmetry() {
         .expect("sell pricing")
         .amount();
 
-    let sum = (pv_buy + pv_sell).abs();
-    let magnitude = pv_buy.abs().max(pv_sell.abs()).max(1.0);
-
-    // Tolerance: buy/sell symmetry must hold within 2% of the larger leg magnitude.
-    assert!(
-        sum < magnitude * 0.02,
-        "Buy + Sell should cancel. buy_pv = {:.2}, sell_pv = {:.2}, sum = {:.2}",
-        pv_buy,
-        pv_sell,
-        sum
-    );
+    assert!((pv_buy - (-5_083.91)).abs() < 0.005, "buyer {pv_buy}");
+    assert!((pv_sell - 5_083.91).abs() < 0.005, "seller {pv_sell}");
 }
 
 /// Test: CS01 should be approximately risky_annuity × 1bp.
 ///
 /// CS01 measures the PV change for a 1bp change in credit spread.
-/// For a protection buyer, CS01 < 0 (spread widening benefits protection buyer).
+/// Spread widening benefits a protection buyer, giving positive CS01.
 #[test]
 fn test_cds_cs01_vs_risky_annuity() {
     let as_of = Date::from_calendar_date(2025, Month::March, 20).expect("valid IMM date");
@@ -209,34 +181,21 @@ fn test_cds_cs01_vs_risky_annuity() {
     let market = source.insert(hazard).expect("insert market curve");
     let cds = create_5y_cds_buy(as_of);
 
-    let metrics = vec![MetricId::Cs01, MetricId::RiskyAnnuity];
+    let metrics = [MetricId::Cs01, MetricId::RiskyAnnuity, MetricId::RiskyPv01];
     let result = cds
         .price_with_metrics(&market, as_of, &metrics, credit_support::pricing_options())
         .expect("pricing with metrics should succeed");
 
-    if let (Some(&cs01), Some(&risky_annuity)) = (
-        result.measures.get(MetricId::Cs01.as_str()),
-        result.measures.get(MetricId::RiskyAnnuity.as_str()),
-    ) {
-        // CS01 should be negative for buy protection (spread widening = gain)
-        // Risky annuity should be positive
-
-        // The approximate relationship: |CS01| ≈ risky_annuity × notional × 0.0001
-        let expected_cs01_approx = risky_annuity * NOTIONAL * 0.0001;
-
-        if expected_cs01_approx.abs() > 1.0 {
-            // Tolerance band: 0.3x to 3.0x because CS01 uses a finite-difference market bump
-            // while the risky-annuity relationship is only a first-order approximation.
-            let ratio = cs01.abs() / expected_cs01_approx.abs();
-            assert!(
-                ratio > 0.3 && ratio < 3.0,
-                "CS01 should be approximately risky_annuity × notional × 1bp. CS01 = {:.2}, expected ≈ {:.2}, ratio = {:.2}",
-                cs01,
-                expected_cs01_approx,
-                ratio
-            );
-        }
-    }
+    let cs01 = result.measures[&MetricId::Cs01];
+    let risky_annuity = result.measures[&MetricId::RiskyAnnuity];
+    let risky_pv01 = result.measures[&MetricId::RiskyPv01];
+    // Offline flat-hazard quarterly benchmark: 5Y, 2% continuous discount,
+    // 166.67 bp hazard and ACT/360 coupons. Allow 5% for the exact calendar,
+    // par-curve calibration, accrual on default and finite spread shock.
+    assert!((risky_annuity - 4.61).abs() < 0.23, "{risky_annuity}");
+    assert!((risky_pv01 - 4_610.0).abs() < 230.0, "{risky_pv01}");
+    assert!((cs01 - 4_610.0).abs() < 230.0, "{cs01}");
+    assert!((cs01 - risky_pv01).abs() < 230.0, "{cs01} vs {risky_pv01}");
 }
 
 /// Test: CDS value bounds.
@@ -252,20 +211,9 @@ fn test_cds_value_bounds() {
 
     let pv = cds.value(&market, as_of).expect("pricing").amount();
 
-    // Protection buyer PV should be bounded
-    let max_protection = NOTIONAL * (1.0 - RECOVERY);
-    let max_premium = NOTIONAL * (SPREAD_BP / 10_000.0) * 5.0; // rough max premium
-
-    assert!(
-        pv > -max_premium * 2.0,
-        "CDS PV lower bound violated. PV = {:.2}, max_premium ≈ {:.2}",
-        pv,
-        max_premium
-    );
-    assert!(
-        pv < max_protection * 2.0,
-        "CDS PV upper bound violated. PV = {:.2}, max_protection ≈ {:.2}",
-        pv,
-        max_protection
-    );
+    // USD 10m protection at 40% recovery caps the contingent payment
+    // at USD 6m. The USD 500k five-year premium budget includes an extra
+    // USD 10k for ACT/360 accrual and payment-date adjustments.
+    assert!(pv > -510_000.0, "CDS PV below premium bound: {pv}");
+    assert!(pv < 6_000_000.0, "CDS PV above protection bound: {pv}");
 }

@@ -955,15 +955,6 @@
       "type_name": "LogitSpec"
     },
     {
-      "$id": "https://finstack_quant.dev/schemas/econ/1/markov_fit.schema.json",
-      "bytes": 6685,
-      "kind": "output",
-      "path": "schemas/econ/1/markov_fit.schema.json",
-      "summary": "Regime parameters, transition probabilities and filtered and smoothed state probabilities.",
-      "title": "MarkovFit",
-      "type_name": "MarkovFit"
-    },
-    {
       "$id": "https://finstack_quant.dev/schemas/econ/1/mean_reversion.schema.json",
       "bytes": 1528,
       "kind": "output",
@@ -1127,7 +1118,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/pca_fit.schema.json",
-      "bytes": 4246,
+      "bytes": 4857,
       "kind": "output",
       "path": "schemas/econ/1/pca_fit.schema.json",
       "summary": "Training means and scales, loadings, scores, residuals and retained variance.",
@@ -1334,7 +1325,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/regime_fit.schema.json",
-      "bytes": 8016,
+      "bytes": 8436,
       "kind": "output",
       "path": "schemas/econ/1/regime_fit.schema.json",
       "summary": "State estimates, transition probabilities and separate filtered and retrospective probabilities.",

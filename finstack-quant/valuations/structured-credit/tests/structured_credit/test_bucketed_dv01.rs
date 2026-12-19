@@ -1,8 +1,16 @@
-//! StructuredCredit BucketedDv01 smoke tests
+//! Structured credit key-rate and credit-spread sensitivities.
+//!
+//! Offline Python reference with QuantLib 1.43 NYSE Following dates.
+//! From 2025-01-01, project the USD 5m note at 3.5% ACT/360 on
+//! opening par, 1.5% ABS speed from month 12 and 2% annual CDR.
+//! Pay 45% recoveries after 12 months. Discount at 4% ACT/365F.
+//! DV01 uses the central change for a 1 bp triangular yield shock.
+//! CS01 allocates the 1 bp widening P&L by payment tenor. All amounts
+//! are USD. The 1e-6 USD tolerance covers subtraction of million-dollar PVs.
 
 use finstack_quant_cashflows::builder::RateSpec;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::Date;
+use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::money::Money;
@@ -13,24 +21,6 @@ use finstack_quant_valuations_structured_credit::structured_credit::{
     AssetPool, DealType, PoolAsset, StructuredCredit, Tranche, TrancheStructure,
 };
 use time::Month;
-
-fn flat_discount_curve(rate: f64, base: Date) -> DiscountCurve {
-    DiscountCurve::builder("USD-OIS")
-        .base_date(base)
-        .knots(vec![
-            (0.0, 1.0),
-            (0.5, (-rate * 0.5).exp()),
-            (1.0, (-rate).exp()),
-            (2.0, (-rate * 2.0).exp()),
-            (5.0, (-rate * 5.0).exp()),
-            (10.0, (-rate * 10.0).exp()),
-        ])
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .unwrap()
-}
 
 fn create_simple_pool() -> AssetPool {
     let mut pool = AssetPool::new("POOL", DealType::Abs, Currency::USD);
@@ -58,8 +48,7 @@ fn create_simple_tranches() -> TrancheStructure {
     TrancheStructure::new(vec![senior]).unwrap()
 }
 
-#[test]
-fn test_structured_credit_bucketed_dv01_computed() {
+fn inputs() -> (StructuredCredit, MarketContext, Date) {
     let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let maturity = Date::from_calendar_date(2030, Month::December, 31).unwrap();
 
@@ -72,121 +61,104 @@ fn test_structured_credit_bucketed_dv01_computed() {
             closing_date: Date::from_calendar_date(2024, Month::January, 1).unwrap(),
             maturity,
             discount_curve_id: "USD-OIS".into(),
-            calendar_id: None,
+            calendar_id: Some("nyse".into()),
         },
     )
-    .expect("valid structured-credit dates")
-    .with_calendar_id("nyse");
+    .expect("valid structured-credit dates");
 
+    let curve = DiscountCurve::from_zero_rates(
+        "USD-OIS",
+        as_of,
+        &[
+            (0.0, 0.04),
+            (0.5, 0.04),
+            (1.0, 0.04),
+            (2.0, 0.04),
+            (5.0, 0.04),
+            (10.0, 0.04),
+        ],
+        finstack_quant_core::math::Compounding::Continuous,
+        DayCount::Act365F,
+        finstack_quant_core::math::interp::InterpStyle::MonotoneConvex,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+    )
+    .expect("discount curve");
     let market = MarketContext::new()
-        .insert(flat_discount_curve(0.04, as_of))
+        .insert(curve)
         .expect("insert market curve");
+    (sc, market, as_of)
+}
 
+#[test]
+fn test_structured_credit_bucketed_dv01_computed() {
+    let (sc, market, as_of) = inputs();
     let result = sc
         .price_with_metrics(
             &market,
             as_of,
             &[MetricId::BucketedDv01],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
+            Default::default(),
         )
-        .unwrap();
-
-    // BucketedDv01 should be present
-    assert!(
-        result.measures.contains_key("bucketed_dv01"),
-        "BucketedDv01 should be computed"
-    );
-
-    let bucketed_dv01 = *result.measures.get("bucketed_dv01").unwrap();
-    assert!(
-        bucketed_dv01.is_finite(),
-        "BucketedDv01 should be finite, got {}",
-        bucketed_dv01
-    );
+        .expect("bucketed DV01");
+    assert_eq!(result.metric_series(&MetricId::BucketedDv01).len(), 11);
+    assert!((result.value.amount() - 4_859_306.628_070_747).abs() < 1e-6);
+    assert!((result.measures["bucketed_dv01"] - (-1_015.640_217_717_325_3)).abs() < 1e-6);
+    for (tenor, expected) in [
+        ("3m", -8.963_127_948_938_903),
+        ("6m", -25.743_862_525_587_45),
+        ("1y", -100.984_096_151_202_01),
+        ("2y", -214.407_309_889_078_25),
+        ("3y", -476.754_909_598_678_86),
+        ("5y", -188.786_371_894_769_08),
+        ("7y", -0.000_539_709_070_717_516_5),
+        ("10y", 0.0),
+        ("15y", 0.0),
+        ("20y", 0.0),
+        ("30y", 0.0),
+    ] {
+        let key = format!("bucketed_dv01::USD-OIS::{tenor}");
+        assert!(
+            (result.measures[key.as_str()] - expected).abs() < 1e-6,
+            "{key}"
+        );
+    }
 }
 
-/// Key-rate (bucketed) z-spread CS01 must reconcile to the parallel CS01.
-///
-/// StructuredCredit has no credit curve; `BucketedCs01` attributes the parallel
-/// 1bp z-spread shock to standard tenor buckets via triangular allocation by
-/// cashflow year fraction. Because each cashflow's weights sum to 1, the
-/// per-bucket CS01s sum to exactly the parallel z-spread CS01.
 #[test]
 fn test_structured_credit_bucketed_cs01_reconciles_to_parallel() {
-    let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
-    let maturity = Date::from_calendar_date(2030, Month::December, 31).unwrap();
-
-    let mut sc = StructuredCredit::new_standard(
-        finstack_quant_valuations_structured_credit::structured_credit::DealType::Abs,
-        finstack_quant_valuations_structured_credit::structured_credit::StandardDealParams {
-            id: "TEST_ABS".into(),
-            pool: create_simple_pool(),
-            tranches: create_simple_tranches(),
-            closing_date: Date::from_calendar_date(2024, Month::January, 1).unwrap(),
-            maturity,
-            discount_curve_id: "USD-OIS".into(),
-            calendar_id: None,
-        },
-    )
-    .expect("valid structured-credit dates")
-    .with_calendar_id("nyse");
-
-    let market = MarketContext::new()
-        .insert(flat_discount_curve(0.04, as_of))
-        .expect("insert market curve");
-    let model_price = *sc
-        .price_with_metrics(
-            &market,
-            as_of,
-            &[MetricId::CleanPricePct],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .expect("model clean quote should compute")
-        .measures
-        .get("clean_price_pct")
-        .expect("clean quote should be returned");
-    sc.instrument_pricing_overrides
-        .market_quotes
-        .quoted_clean_price_pct = Some(model_price);
-
+    let (sc, market, as_of) = inputs();
     let result = sc
         .price_with_metrics(
             &market,
             as_of,
             &[MetricId::Cs01, MetricId::BucketedCs01],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
+            Default::default(),
         )
-        .unwrap();
-
-    let cs01 = *result
-        .measures
-        .get("cs01")
-        .expect("parallel Cs01 should be computed");
-    let bucketed = *result
-        .measures
-        .get("bucketed_cs01")
-        .expect("BucketedCs01 should be computed");
-
-    assert!(
-        cs01.is_finite() && bucketed.is_finite(),
-        "CS01 metrics must be finite (cs01={cs01}, bucketed={bucketed})"
-    );
-    // Triangular cashflow weights sum to 1 → the bucketed series sums to the
-    // parallel z-spread CS01 (the same per-cashflow sum, just partitioned).
-    assert!(
-        (bucketed - cs01).abs() <= 1e-6 + 1e-7 * cs01.abs(),
-        "bucketed CS01 ({bucketed}) must reconcile to parallel CS01 ({cs01})"
-    );
-
-    // The per-tenor series must also be present and sum to the same total.
-    let series_sum: f64 = result
-        .measures
-        .iter()
-        .filter(|(k, _)| k.as_str().starts_with("bucketed_cs01::"))
-        .map(|(_, v)| *v)
-        .sum();
-    assert!(
-        (series_sum - cs01).abs() <= 1e-6 + 1e-7 * cs01.abs(),
-        "per-tenor bucketed_cs01 series ({series_sum}) must sum to parallel CS01 ({cs01})"
-    );
+        .expect("credit sensitivity at model value");
+    assert_eq!(result.metric_series(&MetricId::BucketedCs01).len(), 11);
+    for key in ["cs01", "cs01::TEST_ABS", "bucketed_cs01"] {
+        assert!(
+            (result.measures[key] - (-1_015.494_286_989_793_2)).abs() < 1e-6,
+            "{key}"
+        );
+    }
+    for (tenor, expected) in [
+        ("3m", -8.963_009_573_037_645),
+        ("6m", -25.743_062_947_530_38),
+        ("1y", -100.977_820_942_445_77),
+        ("2y", -214.385_145_882_110_4),
+        ("3y", -476.674_848_368_590_5),
+        ("5y", -188.749_859_702_018_1),
+        ("7y", -0.000_539_574_018_118_542_7),
+        ("10y", 0.0),
+        ("15y", 0.0),
+        ("20y", 0.0),
+        ("30y", 0.0),
+    ] {
+        let key = format!("bucketed_cs01::TEST_ABS::{tenor}");
+        assert!(
+            (result.measures[key.as_str()] - expected).abs() < 1e-6,
+            "{key}"
+        );
+    }
 }

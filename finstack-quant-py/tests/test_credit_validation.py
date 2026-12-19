@@ -1,7 +1,6 @@
 """Credit APIs reject non-finite inputs without panicking."""
 
 import json
-import math
 import pickle
 
 import pytest
@@ -32,11 +31,16 @@ def test_lgd_typed_surface() -> None:
     stats = credit.lgd.seniority_recovery_stats("senior_secured", "moodys_recovery_1982_2023")
     assert isinstance(stats, credit.lgd.BetaRecovery)
     assert stats.mean == pytest.approx(0.52)
-    assert stats.mean_lgd == pytest.approx(1.0 - stats.mean)
-    assert credit.lgd.BetaRecovery.from_json(stats.to_json()).alpha == pytest.approx(stats.alpha)
-    assert pickle.loads(pickle.dumps(stats)).beta_param == pytest.approx(stats.beta_param)  # noqa: S301 - trusted in-process round trip
-    assert stats.sample_seeded(3, 42) == credit.lgd.BetaRecovery(stats.mean, stats.std_dev).sample_seeded(3, 42)
-    assert stats.quantile(0.5) == pytest.approx(credit.lgd.BetaRecovery(stats.mean, stats.std_dev).quantile(0.5))
+    # Moody's senior secured moments imply Beta(1.556672, 1.436928).
+    # The median comes from independent quadrature of that beta density.
+    assert stats.std_dev == pytest.approx(0.25)
+    assert stats.mean_lgd == pytest.approx(0.48)
+    assert credit.lgd.BetaRecovery.from_json(stats.to_json()).alpha == pytest.approx(1.556672)
+    assert pickle.loads(pickle.dumps(stats)).beta_param == pytest.approx(1.436928)  # noqa: S301 - trusted in-process round trip
+    explicit = credit.lgd.BetaRecovery(0.52, 0.25)
+    assert stats.sample_seeded(3, 42) == explicit.sample_seeded(3, 42)
+    assert stats.quantile(0.5) == pytest.approx(0.5249681074088641, abs=1e-10)
+    assert explicit.quantile(0.5) == pytest.approx(0.5249681074088641, abs=1e-10)
 
     wire = {
         "collateral": [{"collateral_type": "real_estate", "book_value": 80.0, "haircut": 0.30}],
@@ -44,13 +48,6 @@ def test_lgd_typed_surface() -> None:
         "workout_years": 2.0,
         "discount_rate": 0.05,
     }
-    result = credit.lgd.WorkoutLgd.from_json(json.dumps(wire)).evaluate(100.0)
-    assert isinstance(result, credit.lgd.WorkoutLgdResult)
-    expected_net = 48.0 / (1.05 * 1.05)
-    assert result.net_recovery == pytest.approx(expected_net)
-    assert result.lgd == pytest.approx(1.0 - expected_net / 100.0)
-    assert result.recovery_rate == pytest.approx(1.0 - result.lgd)
-
     model = (
         credit.lgd.WorkoutLgd
         .builder()
@@ -60,15 +57,24 @@ def test_lgd_typed_surface() -> None:
         .costs(credit.lgd.WorkoutCosts(0.05, 0.03))
         .build()
     )
-    assert model.evaluate(100.0) == result
     assert model.collateral[0].liquidation_value == pytest.approx(56.0)
-    assert credit.lgd.WorkoutLgd.from_json(model.to_json()).evaluate(100.0).lgd == pytest.approx(result.lgd)
+    # 56 collateral proceeds less 8 costs, collected in two years at 5% annual discount.
+    for workout in (
+        credit.lgd.WorkoutLgd.from_json(json.dumps(wire)),
+        model,
+        credit.lgd.WorkoutLgd.from_json(model.to_json()),
+    ):
+        result = workout.evaluate(100.0)
+        assert isinstance(result, credit.lgd.WorkoutLgdResult)
+        assert result.net_recovery == pytest.approx(43.537414965986394, abs=1e-12)
+        assert result.lgd == pytest.approx(0.564625850340136, abs=1e-12)
+        assert result.recovery_rate == pytest.approx(0.43537414965986395, abs=1e-12)
     with pytest.raises(ValueError, match="unknown variant `real-estate`"):
         credit.lgd.CollateralPiece("real-estate", 1.0, 0.0)
 
     floor = credit.lgd.DownturnLgd.regulatory_floor(0.05, 0.25)
     assert floor.method == "regulatory_floor"
-    assert floor.adjust(0.10) == pytest.approx(credit.lgd.DownturnLgd.regulatory_floor(0.05, 0.25).adjust(0.10))
+    assert floor.adjust(0.10) == pytest.approx(0.25)
     assert credit.lgd.DownturnLgd.from_registry_id("basel_unsecured").method == "regulatory_floor"
     assert pickle.loads(pickle.dumps(floor)).adjust(0.10) == pytest.approx(0.25)  # noqa: S301 - trusted in-process round trip
 
@@ -117,8 +123,12 @@ def test_structural_spec_constructors_and_equality() -> None:
     assert model == credit.MertonModel.from_json(model.to_json())
     series = model.default_probabilities([1.0, 2.0])
     assert series.index == ["1", "2"]
-    assert series.to_list()[0] == pytest.approx(model.default_probability(1.0))
-    assert series.to_pandas().iloc[0] == pytest.approx(model.default_probability(1.0))
+    # Terminal lognormal default probabilities, using NormalDist for each horizon.
+    probabilities = [0.16662853244597006, 0.23049693425568518]
+    assert series.to_list() == pytest.approx(probabilities)
+    assert series.to_pandas().tolist() == pytest.approx(probabilities)
+    assert model.default_probability(1.0) == pytest.approx(probabilities[0])
+    assert model.default_probability(2.0) == pytest.approx(probabilities[1])
     paths = model.simulate_paths(3, 4, 1.0, 7, False)
     assert paths.values_per_path == 5
     frame = paths.to_pandas()
@@ -129,7 +139,7 @@ def test_structural_spec_constructors_and_equality() -> None:
     assert (
         table.get_factor("B") == credit.RatingFactorTable.from_registry_id("moodys_standard").get_factor("B") == 2720.0
     )
-    assert credit.RatingFactorTable.from_json(table.to_json()).default_factor == table.default_factor
+    assert credit.RatingFactorTable.from_json(table.to_json()).default_factor == 3650.0
 
 
 def test_generator_matrix_exposes_extraction_diagnostics() -> None:
@@ -140,10 +150,10 @@ def test_generator_matrix_exposes_extraction_diagnostics() -> None:
 
     transition = credit.migration.TransitionMatrix(scale, [0.9, 0.1, 0.0, 1.0], 1.0)
     extracted = credit.migration.GeneratorMatrix.from_transition_matrix(transition)
-    assert math.isfinite(extracted.regularization_l1)
-    assert math.isfinite(extracted.round_trip_error)
-    assert extracted.regularization_l1 >= 0.0
-    assert extracted.round_trip_error >= 0.0
+    # For the two-state absorbing chain the intensity is minus log of annual survival.
+    assert extracted.intensity("A", "D") == pytest.approx(0.10536051565782628, abs=1e-12)
+    assert extracted.regularization_l1 == pytest.approx(0.0, abs=1e-12)
+    assert extracted.round_trip_error == pytest.approx(0.0, abs=1e-12)
 
 
 def test_credit_registry_ids_are_exact_and_recovery_calibration_is_explicit() -> None:

@@ -1,7 +1,7 @@
 use super::*;
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::dates::BusinessDayConvention;
-use finstack_quant_core::dates::{DayCount, DayCountContext, StubKind, Tenor};
+use finstack_quant_core::dates::{DayCount, StubKind, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::fixings::fixing_series_id;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
@@ -135,44 +135,34 @@ fn ois_economics_mode_omits_only_projected_fixings() {
         )
         .expect("insert market curve");
 
-    for (label, compounding, raw_dates, exported_dates) in [
+    // Independent decimal worksheet. Linear ACT/365F DFs, ACT/360 accrual
+    // over Jan 2–10 and a 4% fixed coupon discounted to the Jan 14 payment.
+    // The cutoff holds the Jan 7 overnight observation for both final days.
+    const AMOUNT_TOLERANCE_USD: f64 = 1e-5;
+    let jan2 = (date!(2025 - 01 - 02), 0.039_456_378_781_236_3);
+    let jan3 = (date!(2025 - 01 - 03), 0.039_469_356_430_215_985);
+    let jan6 = (date!(2025 - 01 - 06), 0.039_473_684_210_526_314);
+    let jan7 = (date!(2025 - 01 - 07), 0.039_478_012_940_015_35);
+    let jan8 = (date!(2025 - 01 - 08), 0.039_482_342_618_995_39);
+    let jan9 = (date!(2025 - 01 - 09), 0.039_486_673_247_778_874);
+    for (label, compounding, rate, coupon_usd, pv_usd, raw_fixings, exported_fixings) in [
         (
             "eligible",
             FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },
-            vec![
-                date!(2025 - 01 - 02),
-                date!(2025 - 01 - 03),
-                date!(2025 - 01 - 06),
-                date!(2025 - 01 - 07),
-                date!(2025 - 01 - 08),
-                date!(2025 - 01 - 09),
-            ],
-            vec![
-                date!(2025 - 01 - 02),
-                date!(2025 - 01 - 03),
-                date!(2025 - 01 - 06),
-                date!(2025 - 01 - 07),
-                date!(2025 - 01 - 08),
-                date!(2025 - 01 - 09),
-            ],
+            0.039_486_673_247_778_874,
+            8_774.816_277_284_195,
+            -113.922_598_307_241_78,
+            vec![jan2, jan3, jan6, jan7, jan8, jan9],
+            vec![jan2, jan3, jan6, jan7, jan8, jan9],
         ),
         (
             "cutoff",
             FloatingLegCompounding::CompoundedWithRateCutoff { cutoff_days: 2 },
-            vec![
-                date!(2025 - 01 - 02),
-                date!(2025 - 01 - 03),
-                date!(2025 - 01 - 06),
-                date!(2025 - 01 - 07),
-                date!(2025 - 01 - 07),
-                date!(2025 - 01 - 07),
-            ],
-            vec![
-                date!(2025 - 01 - 02),
-                date!(2025 - 01 - 03),
-                date!(2025 - 01 - 06),
-                date!(2025 - 01 - 07),
-            ],
+            0.039_485_048_252_871_004,
+            8_774.455_167_304_666,
+            -114.283_233_402_412_52,
+            vec![jan2, jan3, jan6, jan7, jan7, jan7],
+            vec![jan2, jan3, jan6, jan7],
         ),
     ] {
         irs.float_leg.compounding = compounding;
@@ -186,58 +176,41 @@ fn ois_economics_mode_omits_only_projected_fixings() {
         assert!(economics.get_meta().projected_fixings.is_empty());
         assert_eq!(economics.get_flows().len(), 1);
         assert_eq!(full.get_flows().len(), 1);
-        let actual = &economics.get_flows()[0];
-        let expected = &full.get_flows()[0];
-        assert_eq!(actual.get_date(), date!(2025 - 01 - 14));
-        assert_eq!(actual.get_date(), expected.get_date());
-        assert_eq!(actual.get_kind(), CFKind::Floating);
-        assert_eq!(actual.get_kind(), expected.get_kind());
-        assert_eq!(actual.get_amount().currency(), Currency::USD);
-        assert_eq!(
-            actual.get_amount().currency(),
-            expected.get_amount().currency()
-        );
-        assert_eq!(actual.get_accrual_factor(), expected.get_accrual_factor());
-        let actual_rate = actual.get_rate().expect("coupon rate");
-        let expected_rate = expected.get_rate().expect("coupon rate");
-        assert!((actual_rate - expected_rate).abs() <= 1e-12);
+        for flow in [&economics.get_flows()[0], &full.get_flows()[0]] {
+            assert_eq!(flow.get_date(), date!(2025 - 01 - 14));
+            assert_eq!(flow.get_kind(), CFKind::Floating);
+            assert_eq!(flow.get_amount().currency(), Currency::USD);
+            assert!((flow.get_accrual_factor() - 0.022_222_222_222_222_223).abs() <= 1e-12);
+            assert!((flow.get_rate().expect("coupon rate") - rate).abs() <= 1e-12);
+            assert!((flow.get_amount().amount() - coupon_usd).abs() <= AMOUNT_TOLERANCE_USD);
+        }
+        let amount_error = (economics.get_flows()[0].get_amount().amount()
+            - full.get_flows()[0].get_amount().amount())
+        .abs();
+        assert!(amount_error <= AMOUNT_TOLERANCE_USD);
+        let pv = irs.value(&market, as_of).expect("economics-only value");
         assert!(
-            ((1.0 + actual_rate * actual.get_accrual_factor())
-                - (1.0 + expected_rate * expected.get_accrual_factor()))
-            .abs()
-                <= 1e-12
+            (pv.amount() - pv_usd).abs() <= AMOUNT_TOLERANCE_USD,
+            "{label} {pv}"
         );
-        let amount_error = (actual.get_amount().amount() - expected.get_amount().amount()).abs();
-        assert!(amount_error <= irs.notional.amount() * 1e-12);
-        assert_eq!(
-            full.get_meta()
-                .projected_fixings
-                .iter()
-                .map(|fixing| fixing.date)
-                .collect::<Vec<_>>(),
-            raw_dates
-        );
-        assert!(full.get_meta().projected_fixings.iter().all(|fixing| {
-            fixing.series_id == fixing_series_id(irs.float_leg.index_id.as_str())
-                && fixing.value.is_some_and(f64::is_finite)
-        }));
-        let mut expected_fixings = full.get_meta().projected_fixings.clone();
-        expected_fixings.dedup();
-        let _ = irs.value(&market, as_of).expect("economics-only value");
         let after = irs.cashflow_schedule(&market, as_of).expect("full export");
-        assert_eq!(after.get_meta().projected_fixings, expected_fixings);
+        for (observed, expected) in [
+            (&full.get_meta().projected_fixings, raw_fixings),
+            (&after.get_meta().projected_fixings, exported_fixings),
+        ] {
+            assert_eq!(observed.len(), expected.len());
+            for (fixing, (date, expected_rate)) in observed.iter().zip(expected) {
+                assert_eq!(
+                    fixing.series_id,
+                    fixing_series_id(irs.float_leg.index_id.as_str())
+                );
+                assert_eq!(fixing.date, date);
+                assert!((fixing.value.expect("projected fixing") - expected_rate).abs() <= 1e-12);
+            }
+        }
         assert_eq!(
             serde_json::to_value(&before).expect("serialize before export"),
             serde_json::to_value(&after).expect("serialize after export")
-        );
-        assert_eq!(
-            after
-                .get_meta()
-                .projected_fixings
-                .iter()
-                .map(|fixing| fixing.date)
-                .collect::<Vec<_>>(),
-            exported_dates
         );
         eprintln!(
             "FQ_OIS_DIAGNOSTIC {}",
@@ -250,7 +223,7 @@ fn ois_economics_mode_omits_only_projected_fixings() {
                     "public_export": after,
                     "coupon_amount_error_usd": amount_error,
                     "factor_and_rate_bound": 1e-12,
-                    "coupon_amount_bound_usd": irs.notional.amount() * 1e-12,
+                    "coupon_amount_bound_usd": AMOUNT_TOLERANCE_USD,
                 },
             })
         );
@@ -336,7 +309,7 @@ fn matured_term_swap_keeps_its_unsettled_payment_and_expires_without_curves() {
         .insert(disc)
         .expect("insert discount")
         .insert_series(fixing);
-    let expected = swap.notional.amount() * 0.06 * 90.0 / 360.0;
+    let expected = 150_000.0; // 6% annual fixing on USD 10M for 90 ACT/360 days
     assert!(
         (swap
             .pv_float_leg(&market, maturity)
@@ -349,13 +322,15 @@ fn matured_term_swap_keeps_its_unsettled_payment_and_expires_without_curves() {
 
 #[test]
 fn act365l_fixed_leg_classifies_actual_coupons_without_a_synthetic_period() {
-    for (start, end, frequency, stub, denominator, kind) in [
+    // Offline ACT/365L fractions and USD 5% coupon on 1M.
+    for (start, end, frequency, stub, expected_accrual, expected_usd, kind) in [
         (
             date!(2023 - 03 - 01),
             date!(2024 - 03 - 01),
             Tenor::annual(),
             StubKind::ShortFront,
-            366.0,
+            1.0,
+            50_000.0,
             CFKind::Fixed,
         ),
         (
@@ -363,7 +338,8 @@ fn act365l_fixed_leg_classifies_actual_coupons_without_a_synthetic_period() {
             date!(2025 - 01 - 01),
             Tenor::annual(),
             StubKind::ShortFront,
-            365.0,
+            0.8383561643835616,
+            41917.808219178085,
             CFKind::Stub,
         ),
         (
@@ -371,7 +347,8 @@ fn act365l_fixed_leg_classifies_actual_coupons_without_a_synthetic_period() {
             date!(2025 - 01 - 01),
             Tenor::annual(),
             StubKind::LongFront,
-            365.0,
+            1.0876712328767124,
+            54383.56164383562,
             CFKind::Stub,
         ),
         (
@@ -379,7 +356,8 @@ fn act365l_fixed_leg_classifies_actual_coupons_without_a_synthetic_period() {
             date!(2024 - 03 - 01),
             Tenor::quarterly(),
             StubKind::ShortFront,
-            366.0,
+            0.24863387978142076,
+            12431.693989071038,
             CFKind::Fixed,
         ),
     ] {
@@ -397,9 +375,8 @@ fn act365l_fixed_leg_classifies_actual_coupons_without_a_synthetic_period() {
         let flows = schedule.get_flows();
         assert_eq!(flows.len(), 1);
         assert_eq!(flows[0].get_kind(), kind);
-        let expected_accrual = (end - start).whole_days() as f64 / denominator;
         assert!((flows[0].get_accrual_factor() - expected_accrual).abs() < 1e-14);
-        assert!((flows[0].get_amount().amount() - 50_000.0 * expected_accrual).abs() < 1e-8);
+        assert!((flows[0].get_amount().amount() - expected_usd).abs() < 1e-8);
     }
 }
 
@@ -487,77 +464,53 @@ fn compounded_irs_spread_uses_holiday_adjusted_accrual_fraction() {
 
     let schedule = float_leg_schedule_with_curves_as_of(&irs, Some(&market), Some(as_of), true)
         .expect("compounded schedule");
-    let total_accrual: f64 = schedule
-        .get_flows()
-        .iter()
-        .map(|flow| flow.get_accrual_factor())
-        .sum();
-    let total_amount: f64 = schedule
-        .get_flows()
-        .iter()
-        .map(|flow| flow.get_amount().amount())
-        .sum();
-    let expected_accrual = DayCount::Act360
-        .year_fraction(
-            date!(2025 - 01 - 02),
-            date!(2025 - 07 - 07),
-            DayCountContext::default(),
-        )
-        .expect("adjusted accrual");
-
-    assert!((total_accrual - expected_accrual).abs() < 1.0e-15);
-    assert!((total_amount - 1_000_000.0 * 0.01 * expected_accrual).abs() < 1.0e-9);
-}
-
-/// Total backward shift (in business days) applied to overnight observation
-/// dates.
-///
-/// `CompoundedInArrears` applies lookback semantics; ISDA 2021 observation
-/// shift is the separate `CompoundedWithObservationShift` variant.
-fn compounded_total_shift_days(compounding: FloatingLegCompounding) -> Result<i32> {
-    match compounding {
-        FloatingLegCompounding::CompoundedInArrears { lookback_days } => {
-            Ok(-i32::try_from(lookback_days).unwrap_or(i32::MAX))
-        }
-        FloatingLegCompounding::CompoundedWithObservationShift { shift_days } => {
-            Ok(-i32::try_from(shift_days).unwrap_or(i32::MAX))
-        }
-        FloatingLegCompounding::CompoundedWithRateCutoff { .. }
-        | FloatingLegCompounding::Simple
-        | FloatingLegCompounding::SimpleAverage => Ok(0),
+    // The short front stub ends Jan 6 after adjustment. July 4
+    // moves to July 7. Both ACT/360 coupons earn 100 bp on USD 1M.
+    let flows = schedule.get_flows();
+    assert_eq!(flows.len(), 2);
+    for (flow, (accrual, usd)) in flows.iter().zip([
+        (0.011111111111111112, 111.11111111111111),
+        (0.5055555555555555, 5055.555555555556),
+    ]) {
+        assert!(
+            (flow.get_accrual_factor() - accrual).abs() < 1e-15,
+            "accrual={}",
+            flow.get_accrual_factor()
+        );
+        assert!((flow.get_amount().amount() - usd).abs() < 5e-10);
     }
 }
 
-/// Whether the day-count-fraction weights follow the shifted observation dates
-/// (ISDA 2021 observation shift) rather than the original accrual dates
-/// (lookback).
-fn uses_observation_shift_dcf(compounding: FloatingLegCompounding) -> bool {
-    matches!(
-        compounding,
-        FloatingLegCompounding::CompoundedWithObservationShift { .. }
-    )
-}
-
-/// The in-module compounding loop must agree with the canonical-schedule
-/// builder: a lookback shifts observations only, while an observation
-/// shift moves the day-count-fraction weights with them.
+/// A lookback leaves accrual weights on their contractual dates.
 #[test]
-fn loop_shift_semantics_match_builder() {
-    // Lookback: backward shift, DCF anchored to the accrual dates.
-    let lookback_only = FloatingLegCompounding::CompoundedInArrears { lookback_days: 5 };
-    assert_eq!(
-        compounded_total_shift_days(lookback_only).expect("lookback-only is valid"),
-        -5
-    );
-    assert!(!uses_observation_shift_dcf(lookback_only));
-
-    // Observation shift: backward shift, DCF follows the observations.
-    let shift_only = FloatingLegCompounding::CompoundedWithObservationShift { shift_days: 2 };
-    assert_eq!(
-        compounded_total_shift_days(shift_only).expect("shift-only is valid"),
-        -2
-    );
-    assert!(uses_observation_shift_dcf(shift_only));
+fn overnight_shift_semantics_follow_the_production_schedule() {
+    use finstack_quant_cashflows::builder::OvernightObservationSchedule;
+    let calendar = finstack_quant_core::dates::calendar_by_id_strict("weekends_only").unwrap();
+    let start = date!(2025 - 01 - 10);
+    let end = date!(2025 - 01 - 13);
+    for (method, fixing, weight_start, weight_end, days) in [
+        (
+            FloatingLegCompounding::CompoundedInArrears { lookback_days: 5 },
+            date!(2025 - 01 - 03),
+            start,
+            end,
+            3,
+        ),
+        (
+            FloatingLegCompounding::CompoundedWithObservationShift { shift_days: 2 },
+            date!(2025 - 01 - 08),
+            date!(2025 - 01 - 08),
+            date!(2025 - 01 - 09),
+            1,
+        ),
+    ] {
+        let schedule = OvernightObservationSchedule::compile(start, end, method, calendar).unwrap();
+        let row = &schedule.observations()[0];
+        assert_eq!(row.observation_date, fixing);
+        assert_eq!(row.weight_start, weight_start);
+        assert_eq!(row.weight_end, weight_end);
+        assert_eq!(row.weight_days, days);
+    }
 }
 
 /// W-13: A single-curve OIS leg with a non-zero rate cut-off must NOT be
@@ -590,9 +543,9 @@ fn single_curve_ois_rate_cutoff_differs_from_no_cutoff() {
         .base_date(as_of)
         .knots(vec![
             (0.0, 1.0),
-            (0.10, (-0.02f64 * 0.10).exp()),
-            (0.25, (-0.08f64 * 0.25).exp()),
-            (1.0, (-0.08f64).exp()),
+            (0.10, 0.998_001_998_667_333_1),
+            (0.25, 0.980_198_673_306_755_3),
+            (1.0, 0.923_116_346_386_635_8),
         ])
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
@@ -660,16 +613,10 @@ fn single_curve_ois_rate_cutoff_differs_from_no_cutoff() {
         float_leg_schedule_with_curves_as_of(&swap_cutoff, Some(&ctx), Some(as_of), true)
             .expect("cutoff schedule");
 
-    let pv_no_cutoff: f64 = sched_no_cutoff
-        .get_flows()
-        .iter()
-        .map(|f| f.get_amount().amount())
-        .sum();
-    let pv_cutoff: f64 = sched_cutoff
-        .get_flows()
-        .iter()
-        .map(|f| f.get_amount().amount())
-        .sum();
+    assert_eq!(sched_no_cutoff.get_flows().len(), 1);
+    assert_eq!(sched_cutoff.get_flows().len(), 1);
+    let pv_no_cutoff = sched_no_cutoff.get_flows()[0].get_amount().amount();
+    let pv_cutoff = sched_cutoff.get_flows()[0].get_amount().amount();
 
     assert!(
         (pv_no_cutoff - pv_cutoff).abs() > 1.0,

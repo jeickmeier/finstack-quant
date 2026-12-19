@@ -1,11 +1,12 @@
 /**
  * Facade tests for the margin surface bound for Python parity (slice P3).
  *
- * Expected values come from `finstack-quant-py/tests/data/margin_wasm_parity.json`,
+ * Wire parity values come from `finstack-quant-py/tests/data/margin_wasm_parity.json`,
  * the Python outputs for the same inputs
  * (`finstack-quant-py/tests/test_margin_wasm_parity.py` pins Python to the
  * same file), so every case is a cross-host golden: both hosts call the same
- * Rust entry point.
+ * Rust entry point. Separate numerical checks below use independent
+ * schedules, SIMM worksheets and dated funding integrals.
  *
  * Requires the wasm-pack web build: npm run build (mise run wasm-build).
  */
@@ -438,7 +439,8 @@ test('FundingConfig, profile and decay twins match Python', () => {
         im_values: [10, 8, 5],
       })
     ),
-    [0, 31 / 365, 1]
+    // ACT/365F ledger at 0, 31 and 365 elapsed days.
+    [0, 0.08493150684931507, 1]
   );
   throwsKind(() => margin.imProfileTimes({ ...im, im_values: [10] }), 'validation');
   throwsKind(
@@ -515,6 +517,36 @@ test('SimmSensitivities and SimmCalculator match Python', () => {
   assert.equal(new margin.SimmCalculator('v2_6', 5).mporDays, simm.calculator_mpor_override);
   const im = calculator.calculateFromSensitivities(sens, 'USD', '2025-01-15');
   close(wire(im), simm.im, 'im');
+
+  // Independent SIMM 2.6 ten-day worksheet. USD 5Y/10Y weights 60,
+  // correlation .95. No concentration. Credit weights 90 and 1300,
+  // equity 50, crude 29 and EUR 7.4. Equity curvature uses 365 days
+  // and the squared .995 normal quantile. Apply the six-class correlation
+  // matrix to delta + vega + curvature before taking the portfolio norm.
+  close(im.amount.amount, '3176639.57864463', 'SIMM USD');
+  assert.equal(im.amount.currency, 'USD');
+  for (const [component, expected] of Object.entries({
+    IR_Delta: 1897366.5961010277,
+    IR_Vega: 920,
+    Credit_Qualifying_Delta: 270000,
+    Credit_Qualifying_Vega: 380,
+    Credit_NonQualifying_Delta: 1950000,
+    Credit_NonQualifying_Vega: 152,
+    Equity_Delta: 500000,
+    Equity_Vega: 216,
+    equity_Curvature: 127.24459234835199,
+    Commodity_Delta: 58000,
+    Commodity_Vega: 61.05,
+    FX_Delta: 37000,
+    FX_Vega: 82.08,
+  })) {
+    close(margin.imResultBreakdownAmount(im, component), expected, component);
+  }
+  assert.equal(sens.totalIrDelta(), 30000);
+  assert.equal(sens.totalEquityDelta(), 10000);
+  assert.equal(sens.scaled(2).totalIrDelta(), 60000);
+  assert.equal(inEur.totalIrDelta(), 27000);
+  assert.equal(merged.totalIrDelta(), 60000);
   assert.deepEqual(margin.imResultBreakdownKeys(im), simm.breakdown_keys);
   close(margin.imResultBreakdownAmount(im, 'IR_Delta'), simm.breakdown_ir_delta, 'IR_Delta');
   assert.equal(margin.imResultBreakdownAmount(im, 'nope'), undefined);
@@ -545,6 +577,15 @@ test('imProfileFromSimm and computeMva match Python', () => {
   };
   const profile = margin.imProfileFromSimm(calculator, sens, projection);
   close(profile, golden.mva.profile, 'profile');
+  // ACT/365F elapsed years 0, 1, 2 and 4. Five-year linear runoff of
+  // the independent SIMM worksheet leaves 100%, 80%, 60% and 20%.
+  assert.deepEqual(profile.dates, projection.dates);
+  assert.deepEqual([...margin.imProfileTimes(profile)], [0, 1, 2, 4]);
+  close(
+    profile.im_values,
+    [3176639.57864463, 2541311.6629157043, 1905983.7471867779, 635327.9157289258],
+    'projected USD IM'
+  );
 
   const discount = core.DiscountCurve.flat('USD-OIS', '2025-01-01', 0.03, 'act_365f');
   const hazard = core.HazardCurve.flat('BANK', '2025-01-01', 0.02, 0.4, 'act_365f');
@@ -559,16 +600,26 @@ test('imProfileFromSimm and computeMva match Python', () => {
     () => margin.computeMva(profile, spreads, discount),
     /Choose a hazard curve or null/
   );
-  close(
-    margin.computeMva(profile, spreads, discount, null),
-    golden.mva.without_survival,
-    'null survival'
-  );
-  close(
-    margin.computeMva(JSON.stringify(profile), spreads, discount, hazard),
-    golden.mva.with_survival,
-    'with_survival'
-  );
+  const base = margin.computeMva(profile, spreads, discount, null);
+  const risky = margin.computeMva(JSON.stringify(profile), spreads, discount, hazard);
+  close(base, golden.mva.without_survival, 'null survival');
+  close(risky, golden.mva.with_survival, 'with_survival');
+
+  // Four-point Gauss-Legendre integration of linearly interpolated IM,
+  // dated spread (50 to 80 bp over 1826 days), 3% discount and, for
+  // the second row, 2% survival. Quadrature is exact for these products.
+  for (const [result, total, costs] of [
+    [base, 43050.18474253569, [14900.985469111089, 12518.00849081836, 15631.190782606242]],
+    [risky, 41677.46211859361, [14756.878799227623, 12152.99287439145, 14767.590444974536]],
+  ]) {
+    close(result.average_im, 1905983.7471867779, 'time-weighted IM');
+    close(result.mva, total, 'USD funding cost');
+    close(
+      result.intervals.map((interval) => interval.contribution),
+      costs,
+      'interval costs'
+    );
+  }
   throwsKind(
     () =>
       margin.imProfileFromSimm(calculator, sens, {
@@ -583,6 +634,8 @@ test('ScheduleImCalculator matches Python', () => {
   const expected = golden.schedule_im;
   const schedule = margin.ScheduleImCalculator.fromRegistryId('bcbs_iosco');
   close(schedule.rate('interest_rate', 5.0), expected.rate, 'rate');
+  assert.equal(schedule.rate('interest_rate', 5), 0.04);
+  assert.equal(schedule.rate('credit', 3), 0.05);
   close(
     {
       mpor_days: schedule.mporDays,
@@ -598,25 +651,27 @@ test('ScheduleImCalculator matches Python', () => {
     expected.from_registry_rate,
     'from_registry_rate'
   );
-  close(
-    wire(schedule.calculateForNotional(1_000_000, 'USD', 'interest_rate', 5.0, '2025-01-15')),
-    expected.for_notional,
-    'for_notional'
+  const single = schedule.calculateForNotional(
+    1_000_000,
+    'USD',
+    'interest_rate',
+    5.0,
+    '2025-01-15'
   );
-  close(
-    wire(
-      schedule.calculateNettingSetWithNgr(
-        [
-          [2e6, 1e8, 'interest_rate', 5.0],
-          [-1.5e6, 8e7, 'credit', 3.0],
-        ],
-        'USD',
-        '2025-01-15'
-      )
-    ),
-    expected.ngr,
-    'ngr'
+  close(wire(single), expected.for_notional, 'for_notional');
+  assert.equal(single.amount.amount, '40000');
+  const netted = schedule.calculateNettingSetWithNgr(
+    [
+      [2e6, 1e8, 'interest_rate', 5.0],
+      [-1.5e6, 8e7, 'credit', 3.0],
+    ],
+    'USD',
+    '2025-01-15'
   );
+  close(wire(netted), expected.ngr, 'ngr');
+  // BCBS-IOSCO gross IM USD 8m, net-to-gross replacement cost .25.
+  // The resulting 55% charge is USD 4.4m.
+  assert.equal(netted.amount.amount, '4400000');
   assert.equal(schedule.calculateNettingSetWithNgr([], 'USD', '2025-01-15'), undefined);
   throwsKind(() => margin.ScheduleImCalculator.fromRegistryId('nope'), 'not_found');
 });
@@ -641,11 +696,10 @@ test('HaircutImCalculator matches Python', () => {
     'from_schedule_haircut'
   );
   close(haircut.eligibleCollateral, expected.eligible_collateral, 'eligible_collateral');
-  close(
-    wire(haircut.calculateForCollateral(10_000_000, 'USD', 'cash', true, '2025-01-15')),
-    expected.for_collateral,
-    'for_collateral'
-  );
+  const cash = haircut.calculateForCollateral(10_000_000, 'USD', 'cash', true, '2025-01-15');
+  close(wire(cash), expected.for_collateral, 'for_collateral');
+  assert.equal(haircut.haircutFor('cash'), 0);
+  assert.equal(cash.amount.amount, '800000'); // BCBS 8% currency mismatch
   throwsKind(
     () => haircut.calculateForCollateral(10_000_000, 'USD', 'cash', 'yes', '2025-01-15'),
     'invalid_type'
@@ -659,6 +713,12 @@ test('VmCalculator and the VmResult twins match Python', () => {
   assert.equal(calc.csa.id, expected.csa_id);
   const result = calc.calculate(1_000_000, 0, 'USD', '2024-06-17');
   close(result, expected.result, 'result');
+  // USD regulatory CSA, zero threshold, no opening collateral and
+  // USD 500k minimum transfer. Amounts are from the desk's perspective.
+  assert.deepEqual(result.collect_amount, { amount: '1000000', currency: 'USD' });
+  assert.deepEqual(result.post_amount, { amount: '0', currency: 'USD' });
+  assert.equal(result.settlement_date, '2024-06-18');
+  assert.equal(margin.vmResultRequiresCall(result), true);
   close(margin.vmResultNetMargin(result), expected.net_margin, 'net_margin');
   assert.equal(margin.vmResultRequiresCall(result), expected.requires_call);
 
@@ -684,7 +744,19 @@ test('VmCalculator and the VmResult twins match Python', () => {
     expected.calls,
     'calls'
   );
-  assert.deepEqual(calc.marginCallDates('2024-06-17', '2024-06-21'), expected.call_dates);
+  // Cumulative held balances are USD 1m, USD 2.5m and USD .5m.
+  // Juneteenth rolls the third call to June 20, plus one settlement day.
+  assert.deepEqual(
+    calls.map((call) => [call.call_date, call.settlement_date, call.call_type, call.amount.amount]),
+    [
+      ['2024-06-17', '2024-06-18', 'variation_margin_collect', '1000000'],
+      ['2024-06-18', '2024-06-20', 'variation_margin_collect', '1500000'],
+      ['2024-06-20', '2024-06-21', 'variation_margin_post', '2000000'],
+    ]
+  );
+  const dates = calc.marginCallDates('2024-06-17', '2024-06-21');
+  assert.deepEqual(dates, expected.call_dates);
+  assert.deepEqual(dates, ['2024-06-17', '2024-06-18', '2024-06-20', '2024-06-21']);
   throwsKind(() => calc.calculate(1_000_000, 0, 'EUR', '2024-06-17'), 'validation');
   throwsKind(() => new margin.VmCalculator({ id: 'x' }), 'validation');
 });
@@ -847,8 +919,10 @@ test('standalone SIMM nets opposing contractual sensitivities before calculating
   receiver.instrument.spec.side = 'receive';
   const single = valuations.calculateSimm([payer], snapshot, asOf);
   const net = valuations.calculateSimm([payer, receiver], snapshot, asOf);
-  assert.ok(Number(single.amount.amount) > 0);
-  assert.ok(Number(net.amount.amount) < 1e-5);
+  // Independent QuantLib 1.43 Fed/SOFR schedule, central 1 bp zero-rate
+  // shocks and SIMM 2.6 D.2 aggregation. Half-cent finite-difference allowance.
+  assert.ok(Math.abs(Number(single.amount.amount) - 274886.4753431628) <= 0.005);
+  assert.ok(Math.abs(Number(net.amount.amount)) < 1e-5);
   assert.throws(() => valuations.calculateSimm([], snapshot, asOf), /empty/);
   assert.throws(() => valuations.calculateSimm([payer], snapshot, asOf, null, 0), /MPOR/);
 });
@@ -877,6 +951,7 @@ test('typed margin authoring validates agreement terms and the default-risk posi
   });
   const sens = new margin.FrtbSensitivities('USD');
   sens.addDrcPosition(position);
-  assert.ok(new margin.FrtbSbaEngine().calculate(sens).drc > 0);
+  // MAR22, unhedged A-rated senior unsecured, 75% LGD and 3% weight.
+  assert.equal(new margin.FrtbSbaEngine().calculate(sens).drc, 22500);
   assert.throws(() => margin.drcPosition({ ...position, maturity_years: -1 }), /maturity/);
 });

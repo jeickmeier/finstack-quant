@@ -74,7 +74,7 @@ def _trajectories(
     if grid != "observed":
         raise ValueError("A separate simulation grid requires a PathDataset.")
     times = np.asarray(paths.times)
-    rows = [(str(i), times, values) for i, values in enumerate(paths.to_numpy()[:count])]
+    rows = [(str(i), times, np.asarray(values, dtype=np.float64)) for i, values in enumerate(paths.to_numpy()[:count])]
     return paths.factor_names, rows, f"{len(rows)} of {paths.num_simulated_paths:,}"
 
 

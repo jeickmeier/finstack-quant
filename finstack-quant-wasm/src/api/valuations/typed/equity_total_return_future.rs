@@ -18,7 +18,9 @@ instrument_class!(
     /// console.log(future.id);
     /// future.free();
     /// ```
-    JsEquityTotalReturnFuture, "EquityTotalReturnFuture", EquityTotalReturnFuture
+    JsEquityTotalReturnFuture,
+    "EquityTotalReturnFuture",
+    EquityTotalReturnFuture
 );
 instrument_surface!(
     JsEquityTotalReturnFuture,
@@ -84,7 +86,11 @@ builder_class!(
     /// updated.free();
     /// initial.free();
     /// ```
-    JsEquityTotalReturnFutureBuilder, "EquityTotalReturnFutureBuilder", EquityTotalReturnFutureBuilder, JsEquityTotalReturnFuture, |b| b.build()
+    JsEquityTotalReturnFutureBuilder,
+    "EquityTotalReturnFutureBuilder",
+    EquityTotalReturnFutureBuilder,
+    JsEquityTotalReturnFuture,
+    |b| b.build()
 );
 
 setters!(JsEquityTotalReturnFutureBuilder, "EquityTotalReturnFutureBuilder", {

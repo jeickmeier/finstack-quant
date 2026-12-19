@@ -201,6 +201,7 @@ pub(crate) fn bootstrap(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use finstack_quant_core::math::{stats::LeastSquares, summation::neumaier_sum};
 
     #[test]
     fn resamples_complete_unbalanced_groups_and_keeps_term_order() {
@@ -213,13 +214,21 @@ mod tests {
         let mut sizes = [0; 5];
         let mut run = || {
             bootstrap(&[10., 20., 30.], &[1., 2., 3.], 1, &spec, 2, 0, |x, y| {
-                assert!(x.iter().zip(y).all(|(a, b)| *a == 10.0 * b));
+                assert_eq!(x.len(), y.len());
+                assert!(
+                    x.iter()
+                        .zip(y)
+                        .all(|(&a, &b)| [(10., 1.), (20., 2.), (30., 3.)].contains(&(a, b)))
+                );
                 assert_eq!(
                     y.iter().filter(|&&z| z == 1.).count(),
                     y.iter().filter(|&&z| z == 3.).count()
                 );
                 sizes[y.len()] += 1;
-                Ok(vec![y.len() as f64, 2.0 * y.len() as f64])
+                Ok(vec![
+                    neumaier_sum(y.iter().copied())?,
+                    neumaier_sum(x.iter().copied())?,
+                ])
             })
             .unwrap()
         };
@@ -227,8 +236,8 @@ mod tests {
         assert_eq!(a, run());
         assert!(sizes[2..].iter().all(|&v| v > 0));
         assert_eq!(a.cluster_count, Some(2));
-        assert_eq!(a.lower, Some(vec![2., 4.]));
-        assert_eq!(a.upper, Some(vec![4., 8.]));
+        assert_eq!(a.lower, Some(vec![4., 40.]));
+        assert_eq!(a.upper, Some(vec![8., 80.]));
         assert_eq!(a.failed, 0);
     }
 
@@ -236,23 +245,23 @@ mod tests {
     fn exactly_five_percent_failures_still_allow_percentiles() {
         let spec: BootstrapSpec = serde_json::from_str(r#"{"seed":34,"replications":20}"#).unwrap();
         assert_eq!(spec.level, 0.95);
-        for failures in [1, 2] {
-            let mut i = 0;
-            let fit = bootstrap(&[], &[0., 1.], 0, &spec, 1, 0, |_, y| {
-                i += 1;
-                assert_eq!(y.len(), 2);
-                if i <= failures {
-                    return Err(Error::Validation("insufficient variation".into()));
-                }
-                Ok(vec![i as f64])
+        // NumPy PCG64, seed 34. The first binary design loses rank on
+        // draw 19 and the second on draws 1 and 18. Remaining control
+        // slopes are independent SVD fits, with type-7 tail percentiles.
+        for (x, failures) in [([1., 1., 1., 0., 0.], 1), ([1., 1., 0., 0., 0.], 2)] {
+            let mut calls = 0;
+            let fit = bootstrap(&x, &[2., -1., 4., 3., -2.], 1, &spec, 1, 0, |x, y| {
+                calls += 1;
+                let ols = LeastSquares::fit(x, 1, y, true, None)?;
+                Ok(vec![ols.coefficients()[1]])
             })
             .unwrap();
             assert_eq!(fit.failed, failures);
-            assert_eq!(i, 20);
+            assert_eq!(calls, 20);
             if failures == 1 {
-                assert!((fit.lower.unwrap()[0] - 2.45).abs() < 1e-12);
-                assert!((fit.upper.unwrap()[0] - 19.55).abs() < 1e-12);
-                assert!((fit.std_errors.unwrap()[0] - (190.0_f64 / 6.).sqrt()).abs() < 1e-12);
+                assert!((fit.lower.unwrap()[0] + 3.325).abs() < 1e-12);
+                assert!((fit.upper.unwrap()[0] - 4.2625).abs() < 1e-12);
+                assert!((fit.std_errors.unwrap()[0] - 2.4748819387571253).abs() < 1e-12);
             } else {
                 assert!(fit.std_errors.is_none() && fit.upper.is_none() && fit.lower.is_none());
             }

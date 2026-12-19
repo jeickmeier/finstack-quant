@@ -23,8 +23,7 @@ use pyo3::prelude::*;
 #[pyclass(
     module = "finstack_quant.statements_analytics",
     name = "CapitalStructureTranche",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyCapitalStructureTranche {
@@ -73,8 +72,7 @@ serde_repr!(PyCapitalStructureTranche, "CapitalStructureTranche");
 #[pyclass(
     module = "finstack_quant.statements_analytics",
     name = "MaturityWallBucket",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyMaturityWallBucket {
@@ -101,8 +99,7 @@ serde_repr!(PyMaturityWallBucket, "MaturityWallBucket");
 #[pyclass(
     module = "finstack_quant.statements_analytics",
     name = "CapitalStructureSummary",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyCapitalStructureSummary {

@@ -14,7 +14,6 @@ use finstack_quant_econ::{
     fixed_effects, nowcast, pca, quantile, robust, simulate_ardl,
 };
 use serde::Deserialize;
-use std::collections::BTreeMap;
 use std::hint::black_box;
 
 fn panels(c: &mut Criterion) {
@@ -110,11 +109,34 @@ fn bootstrap(c: &mut Criterion) {
     let fit_huber = || {
         robust(black_box(&x), black_box(&y), black_box(&huber)).expect("valid clustered bootstrap")
     };
-    // A failed resample can shorten the work. Check usable intervals before timing.
-    for uncertainty in [fit_tail().uncertainty, fit_huber().uncertainty] {
+    // Independent HiGHS quantile LP and NumPy Huber weighted SVD with
+    // PCG64 seed 42. Allow 1e-6 for the iterative solver stopping rules.
+    let left = fit_tail();
+    let center = fit_huber();
+    assert!((left.coefficients[0][0] - 0.46179834841551864).abs() < 1e-6);
+    assert!((center.coefficients[0] - 0.94637717483267).abs() < 1e-6);
+    for (uncertainty, se, lo, hi) in [
+        (
+            left.uncertainty,
+            0.04386442249194374,
+            0.3750561352764674,
+            0.5418942096823555,
+        ),
+        (
+            center.uncertainty,
+            0.05563415455231098,
+            0.8601257111521069,
+            1.0411105679552777,
+        ),
+    ] {
         let summary = uncertainty.expect("requested bootstrap");
         assert_eq!(summary.replications, 99);
-        assert_eq!(summary.std_errors.expect("estimable errors").len(), 3);
+        assert_eq!(summary.failed, 0);
+        let errors = summary.std_errors.expect("estimable errors");
+        assert_eq!(errors.len(), 3);
+        assert!((errors[0] - se).abs() < 1e-6);
+        assert!((summary.lower.unwrap()[0] - lo).abs() < 1e-6);
+        assert!((summary.upper.unwrap()[0] - hi).abs() < 1e-6);
     }
     c.bench_function("quantile_bootstrap", |b| b.iter(fit_tail));
     c.bench_function("robust_bootstrap", |b| b.iter(fit_huber));
@@ -184,20 +206,19 @@ fn forecast_kernels(c: &mut Criterion) {
     };
     let bridge_fit = nowcast(&bridge).expect("bridge fit");
 
-    let mut macro_rows: BTreeMap<i32, [Option<f64>; 3]> = BTreeMap::new();
-    for r in &fixture.releases {
-        if r.entity == "macro"
-            && r.period <= 8101
-            && r.available <= cutoff
-            && let Some(idx) = ["output", "cost", "rate"].iter().position(|k| *k == r.name)
-        {
-            macro_rows.entry(r.period).or_default()[idx] = Some(r.value);
-        }
+    // Complete as-of September panel (8040..8101) shared with
+    // the Juniper holdout. SVD and block Gaussian worksheet controls.
+    #[derive(Deserialize)]
+    struct Panel {
+        history: Vec<(i32, Vec<f64>)>,
+        fcf: Vec<(i32, f64)>,
     }
-    let macro_history: Vec<(i32, Vec<f64>)> = macro_rows
-        .iter()
-        .filter_map(|(&p, row)| Some((p, vec![row[0]?, row[1]?, row[2]?])))
-        .collect();
+    let panel: Panel =
+        serde_json::from_str(include_str!("../tests/data/quarterly_borrower_inputs.json")).unwrap();
+    let macro_history = panel.history;
+    assert_eq!(macro_history.len(), 62);
+    assert_eq!(panel.fcf.len(), 62);
+    assert!((bridge_fit.means[0].unwrap() - 0.02172721031300204).abs() < 1e-11);
     let var_spec = ConditionalVarSpec {
         names: vec!["output".into(), "cost".into(), "rate".into()],
         history: macro_history.clone(),
@@ -212,21 +233,13 @@ fn forecast_kernels(c: &mut Criterion) {
     };
     let var_fit = conditional_var(&var_spec).expect("conditional var");
 
-    let mut fcf_by_period: BTreeMap<i32, f64> = BTreeMap::new();
-    for r in &fixture.releases {
-        if r.entity == "Juniper Packaging" && r.name == "fcf" && r.available <= cutoff {
-            fcf_by_period.insert(r.period, r.value);
-        }
-    }
+    assert!((var_fit.paths[1].mean[3] + 0.02003558009695039).abs() < 1e-11);
     let periods: Vec<i32> = macro_history.iter().map(|(p, _)| *p).collect();
     let x_flat: Vec<f64> = macro_history
         .iter()
         .flat_map(|(_, v)| v.iter().copied())
         .collect();
-    let y_vec: Vec<Option<f64>> = periods
-        .iter()
-        .map(|p| fcf_by_period.get(p).copied())
-        .collect();
+    let y_vec: Vec<_> = panel.fcf.iter().map(|(_, v)| Some(*v)).collect();
     let ardl_spec = ArdlSpec {
         names: vec!["output".into(), "cost".into(), "rate".into()],
         orders: vec![ArdlOrder { p: 1, q: 0 }, ArdlOrder { p: 1, q: 1 }],
@@ -234,14 +247,12 @@ fn forecast_kernels(c: &mut Criterion) {
         start: None,
     };
     let ardl_fit = ardl(&x_flat, &y_vec, &periods, &ardl_spec).expect("ardl fit");
-    let last_fcf = *fcf_by_period.last_key_value().expect("last fcf").0;
+    assert_eq!(panel.fcf.last().unwrap().0, 8101);
+    assert!((ardl_fit.coefficients[1] - 0.02956051950363587).abs() < 1e-10);
     let sim_spec = ArdlSimulationSpec {
         fit: ardl_fit.clone(),
-        history: fcf_by_period.into_iter().collect(),
-        drivers: macro_history
-            .into_iter()
-            .filter(|(p, _)| *p < var_fit.paths[0].first)
-            .collect(),
+        history: panel.fcf,
+        drivers: macro_history,
         path: var_fit.paths[1].clone(),
         end: 8106,
         macro_innovations: None,
@@ -251,8 +262,9 @@ fn forecast_kernels(c: &mut Criterion) {
             retain_draws: false,
         },
     };
-    assert_eq!(last_fcf, 8101);
-    let _ = simulate_ardl(&sim_spec).expect("ardl simulation");
+    // NumPy PCG64, 49 draws with a four-quarter block, cents in USD.
+    let sim = simulate_ardl(&sim_spec).expect("ardl simulation");
+    assert!((sim.steps[1].p50.unwrap() - 864983.0050045522).abs() < 0.01);
 
     let mut group = c.benchmark_group("forecast_kernels");
     group.sample_size(10);

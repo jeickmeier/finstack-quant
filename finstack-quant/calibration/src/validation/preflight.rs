@@ -375,15 +375,19 @@ mod tests {
         }
     }
 
-    fn build_flat_discount_curve(rate: f64, base_date: Date, curve_id: &str) -> DiscountCurve {
+    fn build_flat_discount_curve(
+        factors: [f64; 3],
+        base_date: Date,
+        curve_id: &str,
+    ) -> DiscountCurve {
         DiscountCurve::builder(curve_id)
             .base_date(base_date)
             .day_count(finstack_quant_core::dates::DayCount::Act365F)
             .knots([
                 (0.0, 1.0),
-                (1.0, (-rate).exp()),
-                (5.0, (-rate * 5.0).exp()),
-                (10.0, (-rate * 10.0).exp()),
+                (1.0, factors[0]),
+                (5.0, factors[1]),
+                (10.0, factors[2]),
             ])
             .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -465,7 +469,11 @@ mod tests {
             .build()
             .expect("credit index");
         let ctx = MarketContext::new()
-            .insert(build_flat_discount_curve(0.03, base_date, "USD-OIS"))
+            .insert(build_flat_discount_curve(
+                [0.9704455335485082, 0.8607079764250578, 0.7408182206817179],
+                base_date,
+                "USD-OIS",
+            ))
             .expect("insert market curve")
             .insert(hazard)
             .expect("insert market curve")
@@ -535,9 +543,17 @@ mod tests {
             .build()
             .expect("credit index");
         let ctx = MarketContext::new()
-            .insert(build_flat_discount_curve(0.03, base_date, "USD-OIS"))
+            .insert(build_flat_discount_curve(
+                [0.9704455335485082, 0.8607079764250578, 0.7408182206817179],
+                base_date,
+                "USD-OIS",
+            ))
             .expect("insert market curve")
-            .insert(build_flat_discount_curve(0.025, base_date, "USD-ALT"))
+            .insert(build_flat_discount_curve(
+                [0.9753099120283326, 0.8824969025845955, 0.7788007830714049],
+                base_date,
+                "USD-ALT",
+            ))
             .expect("insert market curve")
             .insert(hazard)
             .expect("insert market curve")
@@ -584,7 +600,7 @@ mod tests {
                 discount_curve_id: Some("USD-OIS".into()),
                 target_expiries: vec![0.5, 1.0],
                 target_strikes: vec![80.0, 90.0, 100.0, 110.0, 120.0],
-                spot_override: Some(100.0),
+                spot_override: None,
                 dividend_yield_override: None,
             }),
         };
@@ -592,7 +608,7 @@ mod tests {
         let err = preflight_step(
             &step,
             &[],
-            &MarketContext::new(),
+            &crate::test_support::spx_market(),
             &CalibrationConfig::default(),
         )
         .expect_err("SVI preflight should require the configured discount curve");
@@ -635,11 +651,11 @@ mod tests {
             discount_curve_id: None,
             target_expiries: vec![0.5, 1.0],
             target_strikes: vec![0.0, 90.0, 100.0, 110.0, 120.0],
-            spot_override: Some(100.0),
+            spot_override: None,
             dividend_yield_override: None,
         };
 
-        let err = validate_svi_surface_step(&params, &MarketContext::new())
+        let err = validate_svi_surface_step(&params, &crate::test_support::spx_market())
             .expect_err("non-positive target strike should fail preflight");
         assert!(err.to_string().to_lowercase().contains("strike"));
     }

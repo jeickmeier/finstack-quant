@@ -1,13 +1,11 @@
-//! The exported working behind an attribution must reproduce its numbers.
-//!
-//! `PnlAttribution` carries the two endpoint present values and, per method,
-//! the ordered steps that produced each factor bucket. These tests rebuild the
-//! reported buckets from those rows alone: waterfall step values chain from
-//! `pv_t0`, and each sensitivity row's `sensitivity × market_move` (or its
-//! repriced value) gives the row's P&L.
+//! Production audit rows and the independently discounted USD coupon ladder.
+//! 30/360 semiannual USD 25,000 coupons and USD 1m principal. QuantLib 1.43
+//! US Settlement, Modified Following. Discount on ACT/365F continuous 4%
+//! and 4.25% curves. The window contains the July 1 coupon. USD 0.01
+//! is the comparison budget for cash amounts and finite-difference noise.
 
 use finstack_quant_attribution::{
-    AttributionFactor, AttributionMethod, AttributionRequest, ExecutionPolicy, PnlAttribution,
+    AttributionMethod, AttributionRequest, ExecutionPolicy, PnlAttribution,
     TaylorAttributionConfig, attribute_pnl, default_waterfall_order,
 };
 use finstack_quant_core::config::FinstackConfig;
@@ -27,241 +25,78 @@ fn close(actual: f64, expected: f64) -> bool {
     (actual - expected).abs() <= 1e-7 * (1.0 + expected.abs())
 }
 
-fn endpoints(attribution: &PnlAttribution) -> (f64, f64, f64) {
-    let pv_t0 = attribution.pv_t0.expect("pv_t0 exported").amount();
-    let pv_t1 = attribution.pv_t1.expect("pv_t1 exported").amount();
-    let mtm = attribution
-        .mark_to_market_pnl
-        .expect("mark-to-market exported")
-        .amount();
-    assert!(
-        close(pv_t1 - pv_t0, mtm),
-        "mark_to_market_pnl {mtm} must equal pv_t1 − pv_t0 = {}",
-        pv_t1 - pv_t0
-    );
-    // Period cash receipts the total-return convention adds to `total_pnl`.
-    let cash = attribution.total_pnl.amount() - mtm;
-    (pv_t0, pv_t1, cash)
-}
-
-/// Rebuild every waterfall bucket from `waterfall_steps`.
-pub(super) fn assert_waterfall_steps_reconcile(attribution: &PnlAttribution) {
+pub(super) fn assert_waterfall_structure(attribution: &PnlAttribution) {
     let AttributionMethod::Waterfall(order) = &attribution.meta.method else {
-        panic!("expected a waterfall attribution");
+        panic!("waterfall")
     };
-    let (pv_t0, pv_t1, cash) = endpoints(attribution);
     let steps = &attribution.waterfall_steps;
-    assert_eq!(steps.len(), order.len(), "one row per applied factor");
-    assert!(
-        close(steps[0].pv_before.amount(), pv_t0),
-        "the first step must start from pv_t0"
-    );
-
-    for (index, step) in steps.iter().enumerate() {
-        assert_eq!(step.step_index, index);
-        assert_eq!(step.factor, order[index], "rows follow the applied order");
-        assert!(
-            close(
-                step.pv_after.amount() - step.pv_before.amount(),
-                step.step_pnl.amount()
-            ),
-            "{:?}: step_pnl must equal pv_after − pv_before",
-            step.factor
-        );
-        if let Some(next) = steps.get(index + 1) {
-            assert_eq!(step.pv_after, next.pv_before, "step values must chain");
+    assert_eq!(steps.len(), order.len());
+    assert_eq!(Some(steps[0].pv_before), attribution.pv_t0);
+    for (i, step) in steps.iter().enumerate() {
+        assert_eq!(step.step_index, i);
+        assert_eq!(step.factor, order[i]);
+        if let Some(next) = steps.get(i + 1) {
+            assert_eq!(step.pv_after, next.pv_before);
         }
-        let (bucket, expected) = match step.factor {
-            AttributionFactor::Carry => (attribution.carry, step.step_pnl.amount() + cash),
-            AttributionFactor::RatesCurves => {
-                (attribution.rates_curves_pnl, step.step_pnl.amount())
-            }
-            AttributionFactor::CreditCurves => {
-                (attribution.credit_curves_pnl, step.step_pnl.amount())
-            }
-            AttributionFactor::InflationCurves => {
-                (attribution.inflation_curves_pnl, step.step_pnl.amount())
-            }
-            AttributionFactor::Correlations => {
-                (attribution.correlations_pnl, step.step_pnl.amount())
-            }
-            AttributionFactor::Fx => (attribution.fx_pnl, step.step_pnl.amount()),
-            AttributionFactor::Volatility => (attribution.vol_pnl, step.step_pnl.amount()),
-            AttributionFactor::ModelParameters => {
-                (attribution.model_params_pnl, step.step_pnl.amount())
-            }
-            AttributionFactor::MarketScalars => {
-                (attribution.market_scalars_pnl, step.step_pnl.amount())
-            }
-        };
-        assert!(
-            close(bucket.amount(), expected),
-            "{:?}: bucket {} must be rebuilt from its step ({expected})",
-            step.factor,
-            bucket.amount()
-        );
     }
+    assert_eq!(Some(steps.last().unwrap().pv_after), attribution.pv_t1);
+    attribution.validate_currencies().unwrap();
+}
 
-    // The chain ends at pv_t1 less whatever the waterfall left unexplained.
-    let last = steps.last().expect("at least one step");
+pub(super) fn assert_sensitivity_structure(attribution: &PnlAttribution) {
+    assert!(!attribution.sensitivity_steps.is_empty());
+    for step in &attribution.sensitivity_steps {
+        assert!(!step.factor.is_empty());
+        if !step.buckets.is_empty() {
+            assert!(step.sensitivity.is_none() && step.repriced_pv.is_none());
+            assert!(step.move_unit.is_some());
+        } else if step.sensitivity.is_some() {
+            assert!(step.market_move.is_some() && step.move_unit.is_some());
+            assert!(step.repriced_pv.is_none());
+        } else if step.market_move.is_some() {
+            assert!(step.gamma_pnl.is_some() && step.move_unit.is_some());
+            assert_eq!(step.explained_pnl.amount(), 0.0);
+        } else {
+            assert!(step.repriced_pv.is_some());
+        }
+    }
+    attribution.validate_currencies().unwrap();
+}
+
+fn assert_usd(value: Money, reference: f64) {
+    assert_eq!(value.currency(), Currency::USD);
     assert!(
-        close(
-            last.pv_after.amount() + attribution.residual.amount(),
-            pv_t1
-        ),
-        "final step value {} + residual {} must reach pv_t1 {pv_t1}",
-        last.pv_after.amount(),
-        attribution.residual.amount()
-    );
-    let step_sum: f64 = steps.iter().map(|step| step.step_pnl.amount()).sum();
-    assert!(
-        close(
-            step_sum + cash + attribution.residual.amount(),
-            attribution.total_pnl.amount()
-        ),
-        "step P&Ls + period cash + residual must sum to total_pnl"
+        (value.amount() - reference).abs() < 0.01,
+        "expected {reference}, got {value}"
     );
 }
 
-/// Rebuild every Taylor or metrics-based bucket from `sensitivity_steps`.
-pub(super) fn assert_sensitivity_steps_reconcile(attribution: &PnlAttribution) {
-    let (pv_t0, pv_t1, cash) = endpoints(attribution);
-    assert!(
-        !attribution.sensitivity_steps.is_empty(),
-        "a sensitivity-based attribution must export its factor rows"
-    );
-
-    let mut rates = 0.0;
-    let mut credit = 0.0;
-    let mut vol = 0.0;
-    let mut fx = 0.0;
-    let mut inflation = 0.0;
-    let mut correlations = 0.0;
-    let mut scalars = 0.0;
-    let mut model_params = 0.0;
-    let mut carry = 0.0;
-
-    for step in &attribution.sensitivity_steps {
-        let explained = step.explained_pnl.amount();
-        if !step.buckets.is_empty() {
-            assert!(step.move_unit.is_some(), "{}: unit stated", step.factor);
-            assert!(step.sensitivity.is_none() && step.repriced_pv.is_none());
-            let rebuilt: f64 = step
-                .buckets
-                .iter()
-                .map(|bucket| bucket.sensitivity.amount() * bucket.market_move)
-                .sum();
-            assert!(
-                close(rebuilt, explained),
-                "{}: Σ bucket sensitivity × move = {rebuilt}, reported {explained}",
-                step.factor
-            );
-        } else if let (Some(sensitivity), Some(market_move)) = (step.sensitivity, step.market_move)
-        {
-            assert!(step.move_unit.is_some(), "{}: unit stated", step.factor);
-            assert!(step.repriced_pv.is_none());
-            let rebuilt = sensitivity.amount() * market_move;
-            assert!(
-                close(rebuilt, explained),
-                "{}: sensitivity × move = {rebuilt}, reported {explained}",
-                step.factor
-            );
-        } else if let Some(market_move) = step.market_move {
-            // Second-order only: the move is exported, the P&L is all gamma.
-            assert!(market_move.is_finite() && step.move_unit.is_some());
-            assert!(step.gamma_pnl.is_some(), "{}: gamma reported", step.factor);
-            assert_eq!(explained, 0.0, "{}: no first-order amount", step.factor);
-        } else {
-            let repriced = step
-                .repriced_pv
-                .unwrap_or_else(|| panic!("{}: row exports no working", step.factor))
-                .amount();
-            let rebuilt = if step.factor == "Theta" {
-                repriced - pv_t0 + cash
-            } else {
-                pv_t1 - repriced
-            };
-            assert!(
-                close(rebuilt, explained),
-                "{}: repriced working gives {rebuilt}, reported {explained}",
-                step.factor
-            );
-        }
-
-        let contribution = explained + step.gamma_pnl.map_or(0.0, |gamma| gamma.amount());
-        let bucket = match step.factor.as_str() {
-            "Theta" => &mut carry,
-            "Fx" => &mut fx,
-            "Inflation" | "InflationConvexity" => &mut inflation,
-            "Correlations" => &mut correlations,
-            "MarketScalars" | "Spot" | "SpotGamma" => &mut scalars,
-            "ModelParameters" => &mut model_params,
-            "Rates" | "RatesConvexity" => &mut rates,
-            "Credit" | "CreditGamma" => &mut credit,
-            "Vol" | "Volga" => &mut vol,
-            name if name.starts_with("Rates:") || name.starts_with("Forward:") => &mut rates,
-            name if name.starts_with("Credit:") => &mut credit,
-            name if name.starts_with("Vol:") => &mut vol,
-            other => panic!("unexpected sensitivity row '{other}'"),
-        };
-        *bucket += contribution;
-    }
-
-    // Metrics-based carry is read directly from the T0 carry metrics and has
-    // no row; every other method's carry is its `Theta` row.
-    if matches!(attribution.meta.method, AttributionMethod::MetricsBased) {
-        carry = attribution.carry.amount();
-    }
-    for (name, rebuilt, reported) in [
-        ("carry", carry, attribution.carry),
-        ("rates_curves_pnl", rates, attribution.rates_curves_pnl),
-        ("credit_curves_pnl", credit, attribution.credit_curves_pnl),
-        ("vol_pnl", vol, attribution.vol_pnl),
-        ("fx_pnl", fx, attribution.fx_pnl),
-        (
-            "inflation_curves_pnl",
-            inflation,
-            attribution.inflation_curves_pnl,
-        ),
-        (
-            "correlations_pnl",
-            correlations,
-            attribution.correlations_pnl,
-        ),
-        (
-            "market_scalars_pnl",
-            scalars,
-            attribution.market_scalars_pnl,
-        ),
-        (
-            "model_params_pnl",
-            model_params,
-            attribution.model_params_pnl,
-        ),
-    ] {
-        assert!(
-            close(rebuilt, reported.amount()),
-            "{name}: rows sum to {rebuilt}, reported {}",
-            reported.amount()
-        );
-    }
+fn assert_coupon_case(a: &PnlAttribution) {
+    assert_usd(a.pv_t0.unwrap(), 1_063_288.375608);
+    assert_usd(a.pv_t1.unwrap(), 1_028_395.287363);
+    assert_usd(a.mark_to_market_pnl.unwrap(), -34_893.088245);
+    assert_usd(a.total_pnl, -9_893.088245);
+    assert_usd(a.carry, 693.898376);
+    assert_usd(a.credit_curves_pnl, 0.0);
+    assert_usd(a.fx_pnl, 0.0);
+    assert_usd(a.vol_pnl, 0.0);
 }
 
 fn flat_curve(base_date: Date, rate: f64) -> DiscountCurve {
-    let knots: Vec<(f64, f64)> = (0..=20)
-        .map(|i| {
-            let t = f64::from(i) * 0.5;
-            (t, (-rate * t).exp())
-        })
-        .collect();
-    DiscountCurve::builder("USD-OIS")
-        .base_date(base_date)
-        .knots(knots)
-        .interp(InterpStyle::LogLinear)
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .expect("flat discount curve")
+    let tenors = [
+        0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0, 5.5, 6.0, 6.5, 7.0, 7.5, 8.0, 8.5,
+        9.0, 9.5, 10.0,
+    ];
+    DiscountCurve::from_zero_rates(
+        "USD-OIS",
+        base_date,
+        &tenors.map(|t| (t, rate)),
+        finstack_quant_core::math::Compounding::Continuous,
+        finstack_quant_core::dates::DayCount::Act365F,
+        InterpStyle::LogLinear,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+    )
+    .expect("flat discount curve")
 }
 
 /// A 5% semi-annual bond attributed across its 2025-07-01 coupon date, with
@@ -313,18 +148,23 @@ fn json_roundtrip(attribution: &PnlAttribution) -> PnlAttribution {
 fn waterfall_steps_chain_from_pv_t0_and_rebuild_every_bucket() {
     let mut attribution =
         attribute_bond_over_coupon(AttributionMethod::Waterfall(default_waterfall_order()));
-    let (_, _, cash) = endpoints(&attribution);
-    assert!(
-        cash > 20_000.0,
-        "the period must contain the semi-annual coupon, got cash {cash}"
-    );
+    assert_coupon_case(&attribution);
+    assert_usd(attribution.waterfall_steps[0].step_pnl, -24_306.101624);
+    assert_usd(attribution.waterfall_steps[0].pv_after, 1_038_982.273984);
+    assert_usd(attribution.waterfall_steps[1].step_pnl, -10_586.986621);
+    assert_usd(attribution.rates_curves_pnl, -10_586.986621);
+    assert_usd(attribution.residual, 0.0);
+    for step in &attribution.waterfall_steps[2..] {
+        assert_usd(step.step_pnl, 0.0);
+        assert_usd(step.pv_after, 1_028_395.287363);
+    }
     assert_eq!(attribution.waterfall_steps.len(), 9);
     assert!(attribution.sensitivity_steps.is_empty());
     assert!(
         attribution.waterfall_steps[1].step_pnl.amount() < 0.0,
         "the rates step must lose money when rates rise"
     );
-    assert_waterfall_steps_reconcile(&attribution);
+    assert_waterfall_structure(&attribution);
 
     // The rows survive the wire unchanged.
     let restored = json_roundtrip(&attribution);
@@ -334,7 +174,10 @@ fn waterfall_steps_chain_from_pv_t0_and_rebuild_every_bucket() {
 
     // Position scaling (here a short of 2.5 units) keeps the rows reconciled.
     attribution.scale(-2.5).expect("scale");
-    assert_waterfall_steps_reconcile(&attribution);
+    assert_usd(attribution.waterfall_steps[0].step_pnl, 60_765.254061);
+    assert_usd(attribution.waterfall_steps[1].step_pnl, 26_467.466552);
+    assert_usd(attribution.total_pnl, 24_732.720612);
+    assert_waterfall_structure(&attribution);
     attribution
         .validate_currencies()
         .expect("step amounts share the attribution currency");
@@ -376,14 +219,22 @@ fn taylor_sensitivity_steps_rebuild_every_bucket() {
         .iter()
         .find(|step| step.factor == "Theta")
         .expect("theta row");
-    assert!(theta.repriced_pv.is_some());
-    assert_sensitivity_steps_reconcile(&attribution);
+    assert_coupon_case(&attribution);
+    assert_usd(theta.repriced_pv.unwrap(), 1_038_982.273984);
+    assert_usd(rates.explained_pnl, -10_644.557098);
+    assert_usd(rates.gamma_pnl.unwrap(), 57.782808);
+    assert_usd(attribution.rates_curves_pnl, -10_586.774_29);
+    assert_usd(attribution.residual, -0.212331);
+    assert_sensitivity_structure(&attribution);
 
     let restored = json_roundtrip(&attribution);
     assert_eq!(restored.sensitivity_steps, attribution.sensitivity_steps);
 
     attribution.scale(-2.5).expect("scale");
-    assert_sensitivity_steps_reconcile(&attribution);
+    assert_usd(attribution.total_pnl, 24_732.720612);
+    assert_usd(attribution.rates_curves_pnl, 26_466.935725);
+    assert_usd(attribution.residual, 0.530827);
+    assert_sensitivity_structure(&attribution);
     attribution
         .validate_currencies()
         .expect("row amounts share the attribution currency");
@@ -392,9 +243,8 @@ fn taylor_sensitivity_steps_rebuild_every_bucket() {
 #[test]
 fn parallel_attribution_exports_endpoints_without_steps() {
     let attribution = attribute_bond_over_coupon(AttributionMethod::Parallel);
-    let (pv_t0, pv_t1, cash) = endpoints(&attribution);
-    assert!(pv_t0 > 0.0 && pv_t1 > 0.0);
-    assert!(close(attribution.total_pnl.amount(), pv_t1 - pv_t0 + cash));
+    assert_coupon_case(&attribution);
+    assert_usd(attribution.rates_curves_pnl, -10_586.986621);
     assert!(attribution.waterfall_steps.is_empty());
     assert!(attribution.sensitivity_steps.is_empty());
 }

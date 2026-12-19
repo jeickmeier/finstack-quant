@@ -20,12 +20,12 @@ fn par(value: f64) -> BumpSpec {
     }
 }
 
-/// Parallel relative shock; `fraction = 0.1` scales every level by 1.1.
-fn pct(fraction: f64) -> BumpSpec {
+/// Parallel relative shock in percentage points.
+fn pct(percent: f64) -> BumpSpec {
     BumpSpec {
         mode: BumpMode::Multiplicative,
         units: BumpUnits::Percent,
-        value: fraction * 100.0,
+        value: percent,
         bump_type: BumpType::Parallel,
     }
 }
@@ -45,21 +45,20 @@ fn signed_price_shocks_preserve_zero_identity_and_native_units() {
         .knots([(0.0, -10.0), (1.0, -5.0), (2.0, 5.0)])
         .build()
         .unwrap();
-    for t in [0.0, 0.25, 1.0, 1.5, 2.0] {
+    // Linear POWER knots, USD per unit. Columns are base, minus USD 2 and plus 10%.
+    for (t, base, lower, higher) in [
+        (0., -10., -12., -11.),
+        (0.25, -8.75, -10.75, -9.625),
+        (1., -5., -7., -5.5),
+        (1.5, 0., -2., 0.),
+        (2., 5., 3., 5.5),
+    ] {
+        assert_eq!(curve.price(t).unwrap(), base);
         for bumped in [curve.apply_bump(par(0.0)), curve.apply_bump(pct(0.0))] {
-            assert_eq!(bumped.unwrap().price(t).unwrap(), curve.price(t).unwrap());
+            assert_eq!(bumped.unwrap().price(t).unwrap(), base);
         }
-        assert!(
-            (curve.apply_bump(par(-2.0)).unwrap().price(t).unwrap()
-                - (curve.price(t).unwrap() - 2.0))
-                .abs()
-                < 1e-12
-        );
-        assert!(
-            (curve.apply_bump(pct(0.1)).unwrap().price(t).unwrap() - curve.price(t).unwrap() * 1.1)
-                .abs()
-                < 1e-12
-        );
+        assert!((curve.apply_bump(par(-2.0)).unwrap().price(t).unwrap() - lower).abs() < 1e-12);
+        assert!((curve.apply_bump(pct(10.0)).unwrap().price(t).unwrap() - higher).abs() < 1e-12);
     }
     for invalid in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
         assert!(curve.apply_bump(par(invalid)).is_err());
@@ -75,7 +74,7 @@ fn signed_price_shocks_preserve_zero_identity_and_native_units() {
         .build()
         .unwrap();
     assert!(vol_index.apply_bump(par(-11.0)).is_err());
-    assert!(vol_index.apply_bump(pct(-2.0)).is_err());
+    assert!(vol_index.apply_bump(pct(-200.0)).is_err());
 }
 
 #[test]
@@ -122,35 +121,53 @@ fn price_and_cpi_condition_keeps_original_clocks_and_levels() {
 fn derived_fx_shocks_preserve_dates_policies_and_reciprocals() {
     // Date- and policy-dependent pivot legs, held as scoped quotes so the
     // state can be frozen (record CORE-CONVENTIONS-013 #11).
-    let dates = [base(), Date::from_ordinal_date(2025, 182).unwrap()];
-    let policies = [
-        FxConversionPolicy::CashflowDate,
-        FxConversionPolicy::PeriodEnd,
+    // EUR/USD and GBP/USD scoped quotes and independently evaluated
+    // triangular crosses after a 10% EUR/GBP shock, in both directions.
+    let quotes = [
+        (
+            base(),
+            FxConversionPolicy::CashflowDate,
+            1.101,
+            1.25,
+            0.9688800000000001,
+            1.0321195607299147,
+        ),
+        (
+            base(),
+            FxConversionPolicy::PeriodEnd,
+            1.101,
+            1.3,
+            0.9316153846153845,
+            1.0734043431591116,
+        ),
+        (
+            Date::from_ordinal_date(2025, 182).unwrap(),
+            FxConversionPolicy::CashflowDate,
+            1.282,
+            1.25,
+            1.1281600000000003,
+            0.8863990923273294,
+        ),
+        (
+            Date::from_ordinal_date(2025, 182).unwrap(),
+            FxConversionPolicy::PeriodEnd,
+            1.282,
+            1.3,
+            1.0847692307692307,
+            0.9218550560204227,
+        ),
     ];
     let matrix = FxMatrix::new(
         Arc::new(finstack_quant_core::money::fx::SimpleFxProvider::new()),
         Some(Currency::USD),
     );
-    for on in dates {
-        for policy in policies {
-            let gbp_usd = if policy == FxConversionPolicy::PeriodEnd {
-                1.3
-            } else {
-                1.25
-            };
-            matrix
-                .set_quote_on(
-                    Currency::EUR,
-                    Currency::USD,
-                    on,
-                    policy,
-                    1.1 + f64::from(on.ordinal()) / 1000.0,
-                )
-                .unwrap();
-            matrix
-                .set_quote_on(Currency::GBP, Currency::USD, on, policy, gbp_usd)
-                .unwrap();
-        }
+    for (on, policy, eur, gbp, _, _) in quotes {
+        matrix
+            .set_quote_on(Currency::EUR, Currency::USD, on, policy, eur)
+            .unwrap();
+        matrix
+            .set_quote_on(Currency::GBP, Currency::USD, on, policy, gbp)
+            .unwrap();
     }
     let bumped = matrix
         .with_bumped_rate(
@@ -166,20 +183,11 @@ fn derived_fx_shocks_preserve_dates_policies_and_reciprocals() {
     // The frozen scenario holds only quotes, so it captures and restores.
     let restored = FxMatrix::from_state(&bumped.get_serializable_state().unwrap()).unwrap();
     for fx in [&bumped, &restored] {
-        for on in dates {
-            for policy in policies {
-                let query = FxQuery::new(Currency::EUR, Currency::GBP, on, policy);
-                let reverse = FxQuery::new(Currency::GBP, Currency::EUR, on, policy);
-                // Each orientation is its own baseline route, shocked once.
-                assert_eq!(
-                    fx.rate(query).unwrap().rate,
-                    matrix.rate(query).unwrap().rate * 1.1
-                );
-                assert_eq!(
-                    fx.rate(reverse).unwrap().rate,
-                    matrix.rate(reverse).unwrap().rate / 1.1
-                );
-            }
+        for (on, policy, _, _, forward, inverse) in quotes {
+            let query = FxQuery::new(Currency::EUR, Currency::GBP, on, policy);
+            let reverse = FxQuery::new(Currency::GBP, Currency::EUR, on, policy);
+            assert_eq!(fx.rate(query).unwrap().rate, forward);
+            assert_eq!(fx.rate(reverse).unwrap().rate, inverse);
         }
         // No leg is quoted outside those scopes, so the pair stays unpriced.
         let other = Date::from_ordinal_date(2025, 300).unwrap();

@@ -19,27 +19,27 @@ cargo.binstall_native = true
 # Listed before `rust` so these precede $CARGO_HOME/bin on PATH: a
 # `cargo install`ed copy must not shadow the pinned one.
 # `github:` because the aqua registry picks the x86_64 asset on Apple Silicon.
-"github:wasm-bindgen/wasm-pack" = "0.15.0"
+"github:wasm-bindgen/wasm-pack" = "0.15.2"
 # wasm-pack uses this only when it equals the `wasm-bindgen` crate in
 # Cargo.lock; otherwise it downloads its own. Bump it with the lockfile.
 "github:wasm-bindgen/wasm-bindgen" = "0.2.130"
 # `wasm-opt` for the size-optimized web package (`wasm-pkg`).
-"aqua:WebAssembly/binaryen" = "130"
-uv = "0.10.11"
+"aqua:WebAssembly/binaryen" = "134.a"
+uv = "0.14.0"
 # The exact stable toolchain (keep in sync with rust-toolchain.toml), plus
 # nightly for the rustdoc JSON used by `rust-doc` checks.
 rust = [
-  { version = "1.97.1", components = "clippy,rustfmt", targets = "wasm32-unknown-unknown", profile = "minimal" },
+  { version = "1.100.1", components = "clippy,rustfmt", targets = "wasm32-unknown-unknown", profile = "minimal" },
   { version = "nightly", profile = "minimal" },
 ]
-node = "24"
-python = "3.14.8"
-"cargo:cargo-nextest" = "0.9.143"
-"cargo:cargo-llvm-cov" = "0.9.0"
-"cargo:cargo-deny" = "0.20.2"
-"github:obi1kenobi/cargo-semver-checks" = "0.50.0"
-"cargo:maturin" = "1.14.1"
-"aqua:google/osv-scanner" = "2.3.5"
+node = "26"
+python = "3.14.9"
+"cargo:cargo-nextest" = "0.9.154"
+"cargo:cargo-llvm-cov" = "0.9.4"
+"cargo:cargo-deny" = "0.22.3"
+"github:obi1kenobi/cargo-semver-checks" = "0.52.0"
+"cargo:maturin" = "1.16.0"
+"aqua:google/osv-scanner" = "2.8.0"
 
 [env]
 # Everything lives in the user's profile (%USERPROFILE% / %LOCALAPPDATA% on
@@ -48,17 +48,17 @@ python = "3.14.8"
 CARGO_HOME = '{% if env.CARGO_HOME is defined %}{{ env.CARGO_HOME }}{% elif os() == "windows" %}{{ env.USERPROFILE }}\.cargo{% else %}{{ env.HOME }}/.cargo{% endif %}'
 RUSTUP_HOME = '{% if env.RUSTUP_HOME is defined %}{{ env.RUSTUP_HOME }}{% elif os() == "windows" %}{{ env.USERPROFILE }}\.rustup{% else %}{{ env.HOME }}/.rustup{% endif %}'
 # Builds use the pinned stable toolchain, not the nightly installed above.
-RUSTUP_TOOLCHAIN = "1.97.1"
+RUSTUP_TOOLCHAIN = "1.100.1"
 # uv and PyO3 use the mise-installed Python above (same version). uv takes the
-# first 3.14.8 on PATH, where mise puts its own, never a uv-managed one, and
+# first 3.14.9 on PATH, where mise puts its own, never a uv-managed one, and
 # never downloads its own; outside mise it finds none and says so.
 # UV_PYTHON is a version, not a path: a path acts like `--python` and overrides
 # the active venv, so `uv pip` (which `maturin develop` runs) would install
 # into the mise interpreter instead of .venv.
-UV_PYTHON = "{{ env.UV_PYTHON | default(value='3.14.8') }}"
+UV_PYTHON = "{{ env.UV_PYTHON | default(value='3.14.9') }}"
 UV_PYTHON_PREFERENCE = "{{ env.UV_PYTHON_PREFERENCE | default(value='only-system') }}"
 UV_PYTHON_DOWNLOADS = "{{ env.UV_PYTHON_DOWNLOADS | default(value='never') }}"
-PYO3_PYTHON = '{% if env.PYO3_PYTHON is defined %}{{ env.PYO3_PYTHON }}{% elif os() == "windows" %}{{ xdg_data_home }}\mise\installs\python\3.14.8\python.exe{% else %}{{ xdg_data_home }}/mise/installs/python/3.14.8/bin/python{% endif %}'
+PYO3_PYTHON = '{% if env.PYO3_PYTHON is defined %}{{ env.PYO3_PYTHON }}{% elif os() == "windows" %}{{ xdg_data_home }}\mise\installs\python\3.14.9\python.exe{% else %}{{ xdg_data_home }}/mise/installs/python/3.14.9/bin/python{% endif %}'
 
 # ─────────────────────────────────────────────────────────────────
 # Aggregates
@@ -532,16 +532,6 @@ description = "Regenerate Python wire TypedDict stubs (a stage of gen-write)"
 hide = true
 run = "uv run --no-sync python scripts/generate_python_wire_types.py"
 
-[tasks.gen-write-schema-parity]
-description = "Regenerate the cross-host WASM schema parity golden (a stage of gen-write)"
-hide = true
-run = "UPDATE_SCHEMA_PARITY_GOLDEN=1 node --test --test-timeout=60000 finstack-quant-wasm/tests/facade/schema_parity.test.mjs"
-
-[tasks.gen-write-facade-surface]
-description = "Regenerate the WASM facade surface snapshot (a stage of gen-write)"
-hide = true
-run = "UPDATE_FACADE_SURFACE=1 node --test --test-timeout=60000 finstack-quant-wasm/tests/facade/surface.test.mjs"
-
 [tasks.gen-write]
 # The one regeneration command: every checked-in generated file, in dependency
 # order. Each artifact's check lives where its inputs are built: gen-check
@@ -569,12 +559,8 @@ run = [
   # packages; `index.d.ts` is generated over wasm-bindgen's declarations.
   { task = "wasm-build-dev" },
   "node finstack-quant-wasm/scripts/gen-facade-dts.mjs",
-  # Both snapshot updaters format with Prettier in-memory and write only when
-  # changed, to disjoint files (`schema_parity.golden.json` and `facade-surface.json`).
-  { tasks = [
-    "gen-write-schema-parity",
-    "gen-write-facade-surface",
-  ] },
+  # Export transport metadata separately from the read-only tests.
+  "node finstack-quant-wasm/scripts/gen-facade-snapshots.mjs",
   # Last, so every file written above is listed.
   "uv run --no-sync python scripts/generation_digest.py --write-manifest",
 ]

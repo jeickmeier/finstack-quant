@@ -2001,7 +2001,6 @@
       "linear",
       "localProjection",
       "logit",
-      "markovSwitching",
       "meanReversion",
       "metricTest",
       "migration",
@@ -2335,9 +2334,6 @@
   "econ.spreadStudy": {
     "kind": "function"
   },
-  "econ.markovSwitching": {
-    "kind": "function"
-  },
   "econ.archLm": {
     "kind": "function"
   },
@@ -2395,17 +2391,14 @@
       "crossSectionalOpParamKeys",
       "crossSectionalOpValues",
       "neutralize",
-      "neutralizeAndZscore",
       "pairwiseOpParamKeys",
       "pairwiseOpValues",
       "panelTransformResultGetColumn",
-      "rankToWeights",
       "riskScaledWeights",
       "rollingRegressionResidual",
       "timeSeriesOpParamKeys",
       "timeSeriesOpValues",
       "transformCrossSectional",
-      "transformCrossSectionalGrouped",
       "transformPanel",
       "transformPanelJson",
       "transformTimeseries",
@@ -2413,12 +2406,6 @@
     ]
   },
   "features.neutralize": {
-    "kind": "function"
-  },
-  "features.neutralizeAndZscore": {
-    "kind": "function"
-  },
-  "features.rankToWeights": {
     "kind": "function"
   },
   "features.riskScaledWeights": {
@@ -2434,9 +2421,6 @@
     "kind": "function"
   },
   "features.transformCrossSectional": {
-    "kind": "function"
-  },
-  "features.transformCrossSectionalGrouped": {
     "kind": "function"
   },
   "features.transformPanelJson": {
@@ -3822,6 +3806,8 @@
       "eigenvalues",
       "loadings",
       "meanChange",
+      "meanOffset",
+      "meanOrigin",
       "numComponents",
       "scores",
       "tenors",

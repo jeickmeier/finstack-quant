@@ -69,8 +69,6 @@ fn upfront_index_replays_each_implied_spread_for_rate_and_recovery_risk() {
 
 #[test]
 fn dv01_rebootstraps_calibrated_index_hazard_from_unchanged_spreads() {
-    use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump};
-
     let start = date!(2025 - 01 - 01);
     let end = date!(2030 - 01 - 01);
     let as_of = start;
@@ -85,23 +83,44 @@ fn dv01_rebootstraps_calibrated_index_hazard_from_unchanged_spreads() {
         crate::instruments::test_support::credit::pricing_options(),
     );
 
-    let pv_at = |bp: f64| {
-        let bumped = ctx
-            .bump([MarketBump::DiscountCurve {
-                id: "USD-OIS".into(),
-                spec: BumpSpec::parallel_bp(bp),
-            }])
-            .expect("discount bump");
-        let hazard = crate::instruments::test_support::credit::calibrated_hazard_curve(
-            &bumped, as_of, "HZ-INDEX", "INDEX", "USD-OIS",
+    // The single-name and index calculators must both replay the same
+    // unchanged CDS quotes. Generic discount-only risk holds credit fixed.
+    let cds = idx.to_synthetic_cds().expect("CDS");
+    let single = cds
+        .price_with_metrics(
+            &ctx,
+            as_of,
+            &[MetricId::Dv01],
+            crate::instruments::test_support::credit::pricing_options(),
         )
-        .expect("re-bootstrap on bumped discount");
-        idx.value_raw(&bumped.insert(hazard).expect("insert market curve"), as_of)
-            .expect("pv")
+        .expect("CDS risk");
+    // Independent secant fit to unchanged 100 bp CDS quotes at 2.99%
+    // and 3.01%, 12-point Gauss-Legendre coupon quadrature, QuantLib 1.43
+    // US Settlement dates. USD/bp, allowing for bootstrap roundoff.
+    let single_dv01 = single.metric(MetricId::Dv01).expect("single-name DV01");
+    let expected: f64 = -0.068_090_410_011_7;
+    assert!((single_dv01 - expected).abs() < 1e-6);
+    assert!((dv01 - expected).abs() < 1e-6);
+    use finstack_quant_valuations_core::metrics::sensitivities::dv01::{
+        Dv01CalculatorConfig, UnifiedDv01Calculator,
     };
-    let expected = (pv_at(1.0) - pv_at(-1.0)) / 2.0;
-    assert!(expected.abs() > 1e-6, "fixture must carry rate risk");
-    relative_eq(dv01, expected, 1e-6, "index DV01 with hazard replay");
+    use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
+    use std::sync::Arc;
+    let mut context = MetricContext::new(
+        Arc::new(cds),
+        Arc::new(ctx),
+        as_of,
+        single.value,
+        MetricContext::default_config(),
+    );
+    let frozen = UnifiedDv01Calculator::new(Dv01CalculatorConfig::parallel_discount_only())
+        .calculate(&mut context)
+        .expect("pure discount risk");
+    assert!(
+        (dv01 - frozen).abs() > 1e-6 * dv01.abs(),
+        "index hazard must replay"
+    );
+    relative_eq(dv01, single_dv01, 1e-6, "index DV01 with hazard replay");
 }
 
 #[test]
@@ -135,19 +154,10 @@ fn test_dv01_scales_with_notional() {
     let dv01_10mm = *result_10mm.measures.get("dv01").unwrap();
     let dv01_20mm = *result_20mm.measures.get("dv01").unwrap();
 
-    assert!(dv01_10mm.is_finite(), "DV01 should be finite");
-    assert!(
-        dv01_10mm.abs() > 1.0,
-        "DV01 magnitude should be non-trivial for $10MM notional, got {dv01_10mm}"
-    );
-    assert_linear_scaling(
-        dv01_10mm,
-        10_000_000.0,
-        dv01_20mm,
-        20_000_000.0,
-        "DV01",
-        0.01,
-    );
+    // Independent 12-point coupon integration with 1.5% ACT/365F
+    // hazard and 2.99% / 3.01% ACT/360 discount rates, USD per bp.
+    assert!((dv01_10mm - 17.812_390_43).abs() < 1e-6);
+    assert!((dv01_20mm - 35.624_780_86).abs() < 1e-6);
 }
 
 #[test]
@@ -296,7 +306,17 @@ fn bucketed_cs01_quote_single_curve_uses_each_off_grid_replay_quote_once() {
         .iter()
         .filter(|(key, _)| key.as_str().starts_with(prefix))
         .collect();
-    let bucket_sum: f64 = buckets.iter().map(|(_, value)| **value).sum();
+    // Independent ACT/360 secant bootstrap, 12-point coupon quadrature
+    // and individual +/-1 bp pillar shocks. One cent for solver residuals.
+    let bucket_sum = result.measures["bucketed_cs01"];
+    let series_sum: f64 = buckets.iter().map(|(_, v)| **v).sum();
+    let total_tol = 1e-6_f64.max(1e-10 * bucket_sum.abs());
+    assert!(
+        (series_sum - bucket_sum).abs() <= total_tol,
+        "Bucketed CS01 stored total ({bucket_sum}) must equal per-pillar sum ({series_sum})"
+    );
+    assert!((bucket_sum - 4_440.400_338_615).abs() < 0.01);
+    assert!((result.measures["bucketed_cs01::HZ-INDEX::49m"] + 14.724_681_067).abs() < 0.01);
 
     assert_eq!(
         buckets.len(),
@@ -430,11 +450,25 @@ fn bucketed_cs01_quote_constituents_use_each_off_grid_replay_quote_once() {
     };
     let hz1_buckets = curve_buckets("HZ1");
     let hz2_buckets = curve_buckets("HZ2");
-    let bucket_sum: f64 = hz1_buckets
+    // Same independent quote bootstrap, equally weighted HZ1 and HZ2.
+    let bucket_sum = result.measures["bucketed_cs01"];
+    let series_sum: f64 = hz1_buckets
         .iter()
-        .chain(&hz2_buckets)
-        .map(|(_, value)| **value)
+        .chain(hz2_buckets.iter())
+        .map(|(_, v)| **v)
         .sum();
+    assert_eq!(
+        result.metric_series(&MetricId::BucketedCs01).len(),
+        hz1_buckets.len() + hz2_buckets.len()
+    );
+    let total_tol = 1e-6_f64.max(1e-10 * bucket_sum.abs());
+    assert!(
+        (series_sum - bucket_sum).abs() <= total_tol,
+        "Bucketed CS01 stored total ({bucket_sum}) must equal constituent bucket sum ({series_sum})"
+    );
+    assert!((bucket_sum - 4_431.486_589_12).abs() < 0.01);
+    assert!((result.measures["bucketed_cs01::HZ1::49m"] + 7.362_340_533).abs() < 0.01);
+    assert!((result.measures["bucketed_cs01::HZ2::49m"] + 8.808_459_012).abs() < 0.01);
 
     assert_eq!(hz1_buckets.len(), expected_per_curve);
     assert_eq!(hz2_buckets.len(), expected_per_curve);
@@ -518,17 +552,28 @@ fn test_bucketed_cs01_reconciles_to_parallel_constituents() {
         "BucketedCs01 total vs parallel Cs01 (constituents)",
     );
 
-    let series_sum: f64 = result
-        .measures
-        .iter()
-        .filter(|(k, _)| k.as_str().starts_with("bucketed_cs01::"))
-        .map(|(_, v)| *v)
-        .sum();
-    relative_eq(
-        series_sum,
-        cs01,
-        0.02,
-        "per-tenor series vs parallel Cs01 (constituents)",
+    // Four independently shocked quotes for each of five equal names.
+    // Same secant bootstrap and quadrature as the single-curve case.
+    assert!((cs01 - 4_499.873_579_536).abs() < 0.01);
+    assert!((bucketed - 4_499.873_095_795).abs() < 0.01);
+    for issuer in ["HZ1", "HZ2", "HZ3", "HZ4", "HZ5"] {
+        let prefix = format!("bucketed_cs01::{issuer}::");
+        assert_eq!(
+            result
+                .measures
+                .iter()
+                .filter(|(id, value)| id.as_str().starts_with(&prefix) && value.is_finite())
+                .count(),
+            4
+        );
+    }
+    let series = result.metric_series(&MetricId::BucketedCs01);
+    assert_eq!(series.len(), 20);
+    let series_sum: f64 = series.iter().map(|(_, v)| *v).sum();
+    let total_tol = 1e-6_f64.max(1e-10 * bucketed.abs());
+    assert!(
+        (series_sum - bucketed).abs() <= total_tol,
+        "Bucketed CS01 stored total ({bucketed}) must equal constituent bucket sum ({series_sum})"
     );
 }
 
@@ -631,14 +676,10 @@ fn test_recovery01_scales_with_notional() {
         .get("recovery01")
         .unwrap();
 
-    assert_linear_scaling(
-        rec01_10mm,
-        10_000_000.0,
-        rec01_20mm,
-        20_000_000.0,
-        "Recovery01",
-        0.05,
-    );
+    // Independent secant bootstrap at 39% and 41% recovery, 12-point
+    // ACT/360 coupon quadrature. Signed USD per recovery point.
+    assert!((rec01_10mm - 0.001_191_732_338).abs() < 1e-6);
+    assert!((rec01_20mm - 0.002_383_464_676).abs() < 1e-6);
 }
 
 #[test]
@@ -736,9 +777,6 @@ fn recovery01_skips_defaulted_constituents_without_curves() {
 
 #[test]
 fn parallel_cs01_uses_the_configured_credit_spread_bump() {
-    use finstack_quant_core::types::CurveId;
-    use finstack_quant_valuations::recalibration::QuoteBump;
-
     let start = date!(2025 - 01 - 01);
     let end = date!(2030 - 01 - 01);
     let as_of = start;
@@ -762,27 +800,35 @@ fn parallel_cs01_uses_the_configured_credit_spread_bump() {
         crate::instruments::test_support::credit::pricing_options().with_config(&config),
     );
 
-    let hazard = ctx.get_hazard("HZ-INDEX").expect("index hazard");
-    let discount_id = CurveId::new("USD-OIS");
-    let pv_at = |bp: f64| {
-        let bumped = finstack_quant_calibration::recalibration::bump_hazard_spreads(
-            &hazard,
+    let single = idx
+        .to_synthetic_cds()
+        .expect("CDS")
+        .price_with_metrics(
             &ctx,
-            &QuoteBump::ParallelBp(bp),
-            &discount_id,
-            None,
-            None,
-        )
-        .expect("re-bootstrap");
-        idx.value(
-            &ctx.clone().insert(bumped).expect("insert market curve"),
             as_of,
+            &[MetricId::Cs01],
+            crate::instruments::test_support::credit::pricing_options().with_config(&config),
         )
-        .expect("pv")
-        .amount()
-    };
-    let expected = (pv_at(bump_bp) - pv_at(-bump_bp)) / (2.0 * bump_bp);
-    relative_eq(cs01, expected, 1e-9, "parallel CS01 at the configured bump");
+        .expect("configured CDS risk")
+        .metric(MetricId::Cs01)
+        .expect("50 bp CDS CS01");
+    let standard = metric(
+        &idx,
+        &ctx,
+        as_of,
+        MetricId::Cs01,
+        crate::instruments::test_support::credit::pricing_options(),
+    );
+    assert!(
+        (cs01 - standard).abs() > 1e-9 * cs01.abs(),
+        "fixture must detect an ignored bump size"
+    );
+    // Independent secant bootstrap and 12-point coupon quadrature at
+    // +/-1 bp and +/-50 bp, both normalized to signed USD per bp.
+    assert!((standard - 4_499.873_579_536).abs() < 0.01);
+    assert!((cs01 - 4_501.122_771_766).abs() < 0.01);
+    assert!((single - 4_501.122_771_766).abs() < 0.01);
+    relative_eq(cs01, single, 1e-9, "parallel CS01 at the configured bump");
 }
 
 #[test]

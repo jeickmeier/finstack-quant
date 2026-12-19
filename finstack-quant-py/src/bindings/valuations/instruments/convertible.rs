@@ -29,8 +29,7 @@ use finstack_quant_valuations::instruments::fixed_income::convertible::Convertib
 #[pyclass(
     module = "finstack_quant.valuations.instruments",
     name = "ConversionSpec",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyConversionSpec {
@@ -107,8 +106,7 @@ crate::bindings::macros::py_getters!(PyConversionSpec("ConversionSpec", module =
 #[pyclass(
     module = "finstack_quant.valuations.instruments",
     name = "CallPutSchedule",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyCallPutSchedule {

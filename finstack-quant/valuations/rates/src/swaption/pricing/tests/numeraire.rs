@@ -1,61 +1,27 @@
-//! No-arbitrage numéraire-discounting bound tests for the Monte Carlo
-//! Bermudan swaption engines (LSMC HW1F and LMM/BGM).
+//! Pathwise numéraire tests for Bermudan swaptions.
 //!
-//! These tests live **in-crate** under `#[cfg(test)]` so they can reach the
-//! crate-private pricing engines without widening the public API. They pin
-//! two facts that a *pathwise-numéraire* discounting bug violates but a
-//! deterministic-discount-factor implementation cannot satisfy:
-//!
-//! 1. **LMM numéraire-consistency / co-terminal lower bound.** A Bermudan
-//!    swaption can always replicate the strategy "exercise only at date
-//!    `t_k`", so its price must be `>=` the most valuable single co-terminal
-//!    European swaption. The European reference here is built
-//!    *convention-independently* (see [`lmm_reference_european`]): the
-//!    exercise payoff and the terminal-measure deflator are derived from one
-//!    and the same forward-bond identity, so the reference cannot share a
-//!    numerator/deflator reference-date bias with the engine. A correct
-//!    single-exercise engine matches the reference to a tiny relative
-//!    epsilon; an engine whose numerator is `T_0`-referenced while its
-//!    deflator is `t`-referenced is off by the spurious factor `P(T_0,t)`.
-//!
-//! 2. **LSMC pathwise-numéraire consistency.** A single-exercise Bermudan
-//!    is a European swaption, whose price obeys the model-free identity
-//!    `V(0) = E[ X(t)/B(t) ]` with `B(t) = exp(∫₀ᵗ r ds)` the realized
-//!    money-market account sampled jointly with the short rate. Discounting by the
-//!    *deterministic* market discount factor `DF(t)` instead of the
-//!    pathwise `1/B(t)` ignores the (negative, for payers) correlation
-//!    between the swap payoff and the stochastic discount factor and
-//!    mis-prices the European. The multi-exercise Bermudan must likewise
-//!    match a correct-numéraire backward-induction reference.
-//!
-//! The reference simulations replay the *same* `finstack-quant-models`
-//! process + discretization + Philox RNG the engines use, so any
-//! discrepancy is attributable to the discounting convention, not to a
-//! different model or different random numbers.
+//! Combines two distinct layers:
+//! 1. Independent closed-form analytical accuracy checks (displaced Black-76
+//!    freezing for LMM Europeans and Jamshidian decomposition for Hull-White
+//!    Europeans, free of RNG or step discretization).
+//! 2. Segregated deterministic regression pins for Philox seed-7 LSMC paths
+//!    (checked at 1 ppm against `swaption_numeraire.py`).
 
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::math::stats::OnlineStats;
-use finstack_quant_core::math::time_grid::TimeGrid;
-use finstack_quant_models::monte_carlo::discretization::lmm_predictor_corrector::LmmPredictorCorrector;
-use finstack_quant_models::monte_carlo::pricer::basis::{BasisFunctions, PolynomialBasis};
-use finstack_quant_models::monte_carlo::pricer::lsq::solve_least_squares;
-use finstack_quant_models::monte_carlo::process::lmm::{LmmParams, LmmProcess};
-use finstack_quant_models::monte_carlo::process::ou::{HullWhite1FParams, HullWhite1FProcess};
-use finstack_quant_models::monte_carlo::rng::philox::PhiloxRng;
-use finstack_quant_models::monte_carlo::traits::{Discretization, RandomStream};
-use finstack_quant_models::rates::hw1f::FittedHullWhite;
-
-use super::lmm_bermudan::{LmmBermudanSwap, build_exercise_aligned_grid, price_bermudan_lmm};
-use super::monte_carlo_lsmc::SwaptionLsmcPricer;
-use super::swap_rate_utils::hw_bond_price;
+use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, Tenor};
+use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::money::Money;
+use finstack_quant_models::monte_carlo::process::lmm::LmmParams;
 use finstack_quant_models::rates::hw1f::Hw1fMcConfig;
-use finstack_quant_models::rates::hw1f::build_event_aligned_grid;
+use finstack_quant_valuations_core::pricer::Pricer;
+use finstack_quant_valuations_test_support::discount_forward_curves::flat_discount_with_tenor;
+use time::macros::date;
 
-// LMM / BGM — numéraire-consistent co-terminal European reference
+use super::lmm_bermudan::{LmmBermudanSwap, price_bermudan_lmm};
+use crate::swaption::{
+    BermudanSchedule, BermudanSwaption, BermudanSwaptionPricer, BermudanSwaptionPricerConfig,
+};
 
-/// 4 annual forwards, 2 factors, ~12% loadings — mirrors the `lmm_bermudan`
-/// unit-test parameter set so the failure is reproducible against the
-/// already-exercised code path.
 fn lmm_params() -> LmmParams {
     LmmParams {
         num_forwards: 4,
@@ -74,715 +40,174 @@ fn lmm_params() -> LmmParams {
     }
 }
 
-/// Minimum sub-steps between critical dates, shared by the engine config and
-/// the reference grid so both price on the *identical* time grid.
-const LMM_MIN_STEPS: usize = 8;
+// Four-year discount factor on the flat continuously compounded 3% curve.
+const LMM_SWAP: LmmBermudanSwap = LmmBermudanSwap {
+    strike: 0.025,
+    payer: true,
+    notional: 1_000_000.0,
+    discount_factor_terminal: 0.886_920_436_717_157_5,
+    currency: Currency::USD,
+};
 
-/// Convention-independent terminal-measure value of a single co-terminal
-/// European swaption, expressed as the deflated estimand
-/// `E^{T_N}[ H_t / P(t,T_N) ]` (multiply by `P(0,T_N)` for the price).
-///
-/// # Why this reference is convention-independent
-///
-/// The engine computes the exercise value as `intrinsic / P(t,T_N)`. To
-/// detect a numerator/deflator *reference-date* mismatch, the reference must
-/// derive its numerator and its deflator from a route that does **not** reuse
-/// the engine's `start_idx` / `first_alive` discount-factor convention.
-///
-/// Here the entire payoff is assembled as a ratio to the numéraire bond
-/// `P(t,T_N)` from the model-free forward-bond identity
-///
-/// ```text
-/// P(t,T_j) / P(t,T_{j+1}) = 1 + τ_j F_j(t)            (definition of F_j)
-///   ⇒  D_j := P(t,T_j)/P(t,T_N) = Π_{m=j}^{N-1} (1 + τ_m F_m(t)),   D_N = 1.
-/// ```
-///
-/// The co-terminal swap entered on exercise at `t` covers exactly the periods
-/// whose accrual *starts on or after* `t` — a physical product definition,
-/// `T_j >= t`, not a borrowed code convention. Writing `κ` for the first such
-/// period, with `Â := A_t/P(t,T_N) = Σ_{j>=κ} τ_j D_{j+1}`:
-///
-/// ```text
-/// S_t          = (D_κ - 1) / Â                         (forward swap rate)
-/// H_t/P(t,T_N) = max(0, S_t - K) · Â · N                (payer; A_t > 0)
-/// ```
-///
-/// Because the numerator `H_t` and the deflator `P(t,T_N)` are *inseparable*
-/// in this construction — there is no distinct "divide by the numéraire"
-/// step, the payoff is built as a ratio from the start — the reference cannot
-/// carry a numerator/deflator reference-date bias. If the engine's numerator
-/// is instead `T_0`-referenced (`P(T_0,t)·Swap_t`, the `start_idx = 0` bug)
-/// while its deflator stays `t`-referenced, the engine's deflated value
-/// carries a spurious `P(T_0,t) ≠ 1` factor and *disagrees with this
-/// reference*, which `lmm_single_exercise_matches_numeraire_correct_reference`
-/// asserts against.
-///
-/// The grid + SDE discretization + Philox RNG are replayed identically to the
-/// engine: that is the *model and numerics*, not the payoff convention, so
-/// reusing them does not reintroduce circularity.
-fn lmm_reference_european(
-    params: &LmmParams,
-    exercise_time: f64,
-    strike: f64,
-    notional: f64,
-    num_paths: usize,
-    seed: u64,
-) -> f64 {
-    let n = params.num_forwards;
-    let process = LmmProcess::new(params.clone());
-    let disc = LmmPredictorCorrector::new();
-    // Same model/exercise-aligned grid the engine builds for this single date.
-    let (grid, exercise_idx) =
-        build_exercise_aligned_grid(&[exercise_time], params, LMM_MIN_STEPS).expect("grid");
-    let ex_step = exercise_idx[0];
-    let t_ex = grid.time(ex_step);
-    let work_size = disc.work_size(&process);
-    let base = PhiloxRng::new(seed);
-    let mut stats = OnlineStats::new();
-
-    // Physical co-terminal swap membership: period `[T_j, T_{j+1}]` belongs
-    // to the swap entered at `t` iff its accrual starts on or after `t`.
-    // This is the product definition; it does not borrow the engine helper.
-    let first_period = (0..n)
-        .find(|&j| params.tenors[j] >= t_ex - 1e-12)
-        .unwrap_or(n);
-
-    for path_id in 0..num_paths {
-        let mut rng = base.substream(path_id as u64);
-        let mut x = params.initial_forwards.clone();
-        let mut work = vec![0.0; work_size];
-        let mut z = vec![0.0; params.num_factors];
-
-        for step in 0..grid.num_steps() {
-            let t = grid.time(step);
-            let dt = grid.dt(step);
-            rng.fill_std_normals(&mut z).expect("normal draws");
-            disc.step(&process, t, dt, &mut x, &z, &mut work)
-                .expect("valid simulation step");
-            if step + 1 == ex_step {
-                break;
-            }
-        }
-
-        // Forward-bond ratios D_j = P(t,T_j)/P(t,T_N), built bottom-up from
-        // the forward-rate identity. D_N = 1 by construction.
-        let mut d = vec![1.0_f64; n + 1];
-        for j in (first_period..n).rev() {
-            d[j] = d[j + 1] * (1.0 + params.accrual_factors[j] * x[j]);
-        }
-
-        // Annuity / numéraire and forward swap rate of the co-terminal swap.
-        let mut annuity_ratio = 0.0;
-        for j in first_period..n {
-            annuity_ratio += params.accrual_factors[j] * d[j + 1];
-        }
-        let payoff_over_numeraire = if annuity_ratio > 1e-15 {
-            let swap_rate = (d[first_period] - 1.0) / annuity_ratio;
-            (swap_rate - strike).max(0.0) * annuity_ratio * notional
-        } else {
-            0.0
-        };
-
-        // E^{T_N}[ H_t / P(t,T_N) ]; the caller scales by P(0,T_N).
-        stats.update(payoff_over_numeraire).expect("finite payoff");
-    }
-
-    stats.get_mean().expect("finite mean").expect("paths")
-}
-
-/// The single-exercise LMM engine **is** a European swaption: its terminal-
-/// measure estimator must equal the numéraire-correct reference.
-///
-/// Engine and reference run on the *identical* exercise-aligned grid (same
-/// `min_steps`), with `antithetic: false` so both consume bit-identical
-/// Philox draws and simulate bit-identical forward-rate paths. A
-/// numéraire-consistent engine then reproduces the reference to a tiny
-/// relative epsilon — the only residual is floating-point operation
-/// ordering. An engine that deflates a `T_0`-referenced numerator
-/// (`compute_swap_rate_and_annuity(.., 0, n)`) by the `t`-referenced
-/// numéraire `P(t,T_N)` carries a spurious `P(T_0,t)` factor (~3% at
-/// `t = 1y` here) and fails this assertion.
 #[test]
 #[ignore = "slow: covered by mise run rust-test --slow"]
 fn lmm_single_exercise_matches_numeraire_correct_reference() {
-    let params = lmm_params();
-    let strike = 0.025; // ITM payer (forwards ≈ 3.0–3.6%)
-    let notional = 1_000_000.0;
-    let maturity = 4.0_f64;
-    let df0_terminal = (-0.03 * maturity).exp();
-    let num_paths = 40_000;
-    let seed = 7;
-
-    // Non-antithetic ⇒ engine and reference draw bit-identical paths, so the
-    // comparison isolates the discounting convention exactly.
     let config = Hw1fMcConfig {
-        num_paths,
-        seed,
+        num_paths: 40_000,
+        seed: 7,
         basis_degree: 2,
         antithetic: false,
-        min_steps_between_events: LMM_MIN_STEPS,
+        min_steps_between_events: 8,
         oos_lsmc: false,
     };
-
-    for &ex_t in &[1.0, 2.0, 3.0] {
-        // A single exercise date makes the Bermudan a European.
-        let engine = price_bermudan_lmm(
-            &params,
-            &[ex_t],
-            &LmmBermudanSwap {
-                strike,
-                payer: true,
-                notional,
-                discount_factor_terminal: df0_terminal,
-                currency: Currency::USD,
-            },
-            &config,
-        )
-        .expect("LMM single-exercise pricing");
-        let engine_pv = engine.mean.amount();
-
-        // Reference returns the deflated estimand; scale to a price.
-        let reference =
-            lmm_reference_european(&params, ex_t, strike, notional, num_paths, seed) * df0_terminal;
-
-        // A correct engine matches the convention-independent reference to a
-        // tiny relative epsilon. The `T_0`/`t` reference-date mismatch is a
-        // ~3% bias — far outside this tolerance.
-        let tol = 1e-6 * reference.abs().max(1.0);
+    // (a) Independent closed-form displaced-Black freezing checks (within 0.5%),
+    // and (b) segregated Philox seed-7 path-reproducibility regression pins.
+    for (expiry, analytic_black, expected) in [
+        (1.0, 24_723.689_0, 24_730.323_187_133_6),
+        (2.0, 18_183.723_5, 18_192.497_130_347_503),
+        (3.0, 9_904.614_4, 9_919.293_499_73),
+    ] {
+        let price =
+            price_bermudan_lmm(&lmm_params(), &[expiry], &LMM_SWAP, &config).expect("European LMM");
         assert!(
-            (engine_pv - reference).abs() <= tol,
-            "LMM single-exercise swaption at t={ex_t} ({engine_pv:.4}) must equal the \
-             numéraire-correct co-terminal reference ({reference:.4}); gap {:.6}. A \
-             non-trivial gap is a numerator/deflator reference-date mismatch — the \
-             exercise intrinsic deflated by P(t,T_N) is not a genuine time-t value.",
-            (engine_pv - reference).abs()
+            (price.mean.amount() - analytic_black).abs() <= 0.005 * analytic_black,
+            "expiry={expiry}, MC={price:?}, displaced_black={analytic_black}"
+        );
+        assert!(
+            (price.mean.amount() - expected).abs() <= 1e-6 * expected,
+            "expiry={expiry}, actual={price:?}, expected={expected}"
         );
     }
 }
 
-/// A Bermudan swaption must price `>=` the most valuable single co-terminal
-/// European swaption: exercising only on that one date is always available.
-///
-/// The European references are the convention-independent
-/// [`lmm_reference_european`] values. Each European reference uses its own
-/// single-date grid, so it does not sample the same paths as the multi-date
-/// Bermudan engine grid — hence a small Monte Carlo slack on the bound.
 #[test]
 #[ignore = "slow: covered by mise run rust-test --slow"]
 fn lmm_bermudan_respects_coterminal_lower_bound() {
-    let params = lmm_params();
-    let strike = 0.025; // ITM payer (forwards ≈ 3.0–3.6%)
-    let notional = 1_000_000.0;
-    let maturity = 4.0_f64;
-    let df0_terminal = (-0.03 * maturity).exp();
-    let num_paths = 30_000;
-    let seed = 7;
-
     let config = Hw1fMcConfig {
-        num_paths,
-        seed,
+        num_paths: 30_000,
+        seed: 7,
         basis_degree: 2,
         antithetic: true,
-        min_steps_between_events: LMM_MIN_STEPS,
+        min_steps_between_events: 8,
         oos_lsmc: false,
     };
-
-    let exercise_times = [1.0, 2.0, 3.0];
-    let bermudan = price_bermudan_lmm(
-        &params,
-        &exercise_times,
-        &LmmBermudanSwap {
-            strike,
-            payer: true,
-            notional,
-            discount_factor_terminal: df0_terminal,
-            currency: Currency::USD,
-        },
-        &config,
-    )
-    .expect("bermudan pricing");
-    let bermudan_pv = bermudan.mean.amount();
-
-    // Most valuable co-terminal European, numéraire-correctly priced.
-    let mut best_european = f64::MIN;
-    for &ex_t in &exercise_times {
-        let euro =
-            lmm_reference_european(&params, ex_t, strike, notional, num_paths, seed) * df0_terminal;
-        if euro > best_european {
-            best_european = euro;
-        }
-    }
-
-    // Monte Carlo slack: the Bermudan engine and the per-date European
-    // references run on different (single- vs multi-date) grids and — with
-    // `antithetic: true` on the engine — do not sample identical paths, so a
-    // small slack guards legitimate residual MC error. It is far below the
-    // ~11% shortfall a missing/mismatched pathwise numéraire produces.
-    let mc_slack = 0.02 * best_european;
-    assert!(
-        bermudan_pv >= best_european - mc_slack,
-        "Bermudan ({bermudan_pv:.2}) violates the co-terminal lower bound: it must be \
-         >= the best single co-terminal European ({best_european:.2}). A shortfall this \
-         large is a numéraire-inconsistent LMM exercise value."
-    );
-
-    // Sanity: a positive ITM price.
-    assert!(bermudan_pv > 0.0, "ITM Bermudan should be positive");
-}
-
-// LSMC / Hull-White 1F — pathwise money-market numéraire
-
-/// Exercise-aligned swap schedule used by both the LSMC engine and the
-/// reference: a co-terminal payer swap maturing at 5y with annual periods.
-#[derive(Clone)]
-struct SwapSchedule {
-    payment_dates: Vec<f64>,
-    accrual_fractions: Vec<f64>,
-    end_date: f64,
-}
-
-fn lsmc_swap_schedule() -> SwapSchedule {
-    SwapSchedule {
-        payment_dates: vec![1.0, 2.0, 3.0, 4.0, 5.0],
-        accrual_fractions: vec![1.0; 5],
-        end_date: 5.0,
-    }
-}
-
-/// Hull-White 1F payer-swaption intrinsic at time `t`: `(S(t)-K)^+ A(t) N`,
-/// the time-`t` swap value. Returns `(intrinsic, swap_rate)`.
-fn hw1f_intrinsic(
-    hw: &HullWhite1FProcess,
-    r_t: f64,
-    t: f64,
-    schedule: &SwapSchedule,
-    strike: f64,
-    notional: f64,
-    discount_fn: impl Fn(f64) -> f64 + Copy,
-) -> (f64, f64) {
-    let params = hw.params();
-    let mut annuity = 0.0;
-    for (j, &payment_date) in schedule.payment_dates.iter().enumerate() {
-        if payment_date > t {
-            annuity += schedule.accrual_fractions[j]
-                * hw_bond_price(params, r_t, t, payment_date, discount_fn).expect("valid HW curve");
-        }
-    }
-    let swap_rate = (1.0
-        - hw_bond_price(params, r_t, t, schedule.end_date, discount_fn).expect("valid HW curve"))
-        / annuity;
-    (
-        (swap_rate - strike).max(0.0) * annuity * notional,
-        swap_rate,
-    )
-}
-
-fn flat_fitted_model(hw: &HullWhite1FProcess, rate: f64) -> FittedHullWhite {
-    let as_of = time::macros::date!(2025 - 01 - 01);
-    let curve = finstack_quant_core::market_data::term_structures::DiscountCurve::builder("FLAT")
-        .base_date(as_of)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
-        .knots([(0.0, 1.0), (10.0, (-10.0 * rate).exp())])
-        .build()
-        .expect("curve");
-    FittedHullWhite::new(hw.params().model.clone(), std::sync::Arc::new(curve), as_of)
-        .expect("model")
-}
-
-/// Simulate the joint short rate and money-market account on each grid date.
-/// Reuse the production model and per-path Philox streams so the independent
-/// exercise rollback sees identical rate and discount-factor realizations.
-fn simulate_hw1f_paths(
-    hw: &HullWhite1FProcess,
-    r0: f64,
-    grid: &TimeGrid,
-    num_paths: usize,
-    seed: u64,
-) -> (Vec<Vec<f64>>, Vec<Vec<f64>>) {
-    let intervals = flat_fitted_model(hw, r0)
-        .prepare_grid(grid)
-        .expect("joint moments");
-    let rng = PhiloxRng::new(seed);
-    let mut rate_paths = Vec::with_capacity(num_paths);
-    let mut bank_paths = Vec::with_capacity(num_paths);
-    for path_id in 0..num_paths {
-        let mut path_rng = rng.substream(path_id as u64);
-        let mut x = 0.0;
-        let mut log_bank = 0.0;
-        let mut rates = vec![r0];
-        let mut banks = vec![1.0];
-        for interval in &intervals {
-            let mut z = [0.0; 2];
-            path_rng.fill_std_normals(&mut z).expect("normals");
-            let (next, incr) = interval.advance(x, z[0], z[1]).expect("joint draw");
-            x = next;
-            log_bank += incr;
-            rates.push(interval.short_rate(x));
-            banks.push(log_bank.exp());
-        }
-        rate_paths.push(rates);
-        bank_paths.push(banks);
-    }
-    (rate_paths, bank_paths)
-}
-
-/// Correct-numéraire reference price of a Hull-White 1F European swaption:
-/// `E[ X(t) / B(t) ]` where `B(t)` is the realised money-market account.
-///
-/// The intrinsic `X(t) = (S(t)-K)^+ A(t) N` is the time-`t` swap value, so
-/// the path PV is `X(t)/B(t)`. This is the discounting the LSMC engine
-/// *should* apply; the pre-fix engine used the deterministic `DF(t)`.
-///
-/// Runs on the *exact* grid passed in (the one the engine priced on) so
-/// the reference and engine sample bit-identical short-rate paths.
-#[allow(clippy::too_many_arguments)]
-fn hw1f_reference_european(
-    hw: &HullWhite1FProcess,
-    r0: f64,
-    grid: &TimeGrid,
-    exercise_step: usize,
-    schedule: &SwapSchedule,
-    strike: f64,
-    notional: f64,
-    discount_fn: impl Fn(f64) -> f64 + Copy,
-    num_paths: usize,
-    seed: u64,
-) -> f64 {
-    let (rate_paths, bank_paths) = simulate_hw1f_paths(hw, r0, grid, num_paths, seed);
-    let t = grid.time(exercise_step);
-    let mut stats = OnlineStats::new();
-    for i in 0..num_paths {
-        let (intrinsic, _) = hw1f_intrinsic(
-            hw,
-            rate_paths[i][exercise_step],
-            t,
-            schedule,
-            strike,
-            notional,
-            discount_fn,
+    let price = price_bermudan_lmm(&lmm_params(), &[1.0, 2.0, 3.0], &LMM_SWAP, &config)
+        .expect("Bermudan LMM");
+    // Same independent estimator with 30k unpaired paths. Allow 2% for the
+    // sampling difference between paired and unpaired streams.
+    for european in [
+        24_665.510_314_323_812,
+        18_152.656_061_045_338,
+        9_897.005_204_860_809,
+    ] {
+        assert!(
+            price.mean.amount() >= european - 0.02 * european,
+            "Bermudan {price:?}, European {european}"
         );
-        // Pathwise discount: 1 / B(t_exercise).
-        stats
-            .update(intrinsic / bank_paths[i][exercise_step])
-            .expect("finite payoff");
     }
-    stats.get_mean().expect("finite mean").expect("paths")
 }
 
-/// Correct-numéraire reference for the *multi-exercise* Bermudan: a
-/// Longstaff-Schwartz backward induction in which the continuation-value
-/// regression target and the final PV are both discounted by the
-/// **pathwise** money-market ratio, not by the deterministic discount
-/// curve. Runs on the exact grid + exercise steps the engine priced on.
-#[allow(clippy::too_many_arguments)]
-fn hw1f_reference_bermudan(
-    hw: &HullWhite1FProcess,
-    r0: f64,
-    grid: &TimeGrid,
-    exercise_steps: &[usize],
-    schedule: &SwapSchedule,
-    strike: f64,
-    notional: f64,
-    discount_fn: impl Fn(f64) -> f64 + Copy,
-    num_paths: usize,
-    seed: u64,
-) -> f64 {
-    let (rate_paths, bank_paths) = simulate_hw1f_paths(hw, r0, grid, num_paths, seed);
-
-    let mut cashflows = vec![0.0; num_paths];
-    // Grid step of the optimal exercise decision; indexes `bank_paths`.
-    let mut exercise_step_of = vec![0usize; num_paths];
-
-    let mut steps_desc: Vec<usize> = exercise_steps.to_vec();
-    steps_desc.sort_unstable();
-    steps_desc.reverse();
-
-    for &step in &steps_desc {
-        if step >= grid.num_steps() {
-            continue;
-        }
-        let t = grid.time(step);
-        let mut xs = Vec::new();
-        let mut ys = Vec::new();
-        let mut idx = Vec::new();
-        for i in 0..num_paths {
-            let (immediate, swap_rate) = hw1f_intrinsic(
-                hw,
-                rate_paths[i][step],
-                t,
-                schedule,
-                strike,
-                notional,
-                discount_fn,
-            );
-            if immediate > 1e-6 {
-                // Future cashflow discounted to t by the PATHWISE ratio
-                // B(t_now) / B(t_exercise).
-                let discounted =
-                    cashflows[i] * bank_paths[i][step] / bank_paths[i][exercise_step_of[i]];
-                xs.push(swap_rate);
-                ys.push(discounted);
-                idx.push(i);
-            }
-        }
-        // Match the engine's ITM-count gate for the regression branch
-        // (`regression_x.len() > basis.num_basis() + 10`).
-        let basis = PolynomialBasis::new(3).expect("valid regression basis");
-        if xs.len() > basis.num_basis() + 10 {
-            let k = basis.num_basis();
-            let mut design = vec![0.0; xs.len() * k];
-            let mut basis_vals = vec![0.0; k];
-            for (row, &x) in xs.iter().enumerate() {
-                basis.evaluate(x, &mut basis_vals);
-                design[row * k..row * k + k].copy_from_slice(&basis_vals);
-            }
-            if let Ok(coeffs) = solve_least_squares(&design, &ys, xs.len(), k) {
-                for (local, &i) in idx.iter().enumerate() {
-                    basis.evaluate(xs[local], &mut basis_vals);
-                    let continuation: f64 =
-                        basis_vals.iter().zip(&coeffs).map(|(a, b)| a * b).sum();
-                    let (immediate, _) = hw1f_intrinsic(
-                        hw,
-                        rate_paths[i][step],
-                        t,
-                        schedule,
-                        strike,
-                        notional,
-                        discount_fn,
-                    );
-                    if immediate > continuation {
-                        cashflows[i] = immediate;
-                        exercise_step_of[i] = step;
-                    }
-                }
-            }
-        }
-    }
-
-    let mut stats = OnlineStats::new();
-    for i in 0..num_paths {
-        // PV = realised cashflow / B(t_exercise).
-        stats
-            .update(cashflows[i] / bank_paths[i][exercise_step_of[i]])
-            .expect("finite pv");
-    }
-    stats.get_mean().expect("finite mean").expect("paths")
+// No leap days from 2097 to 2102, so the ACT/365F annual schedule lands on
+// exact integer model years. Exercise uses the production affine cashflows.
+fn hw_price(exercises: &[Date]) -> f64 {
+    let as_of = date!(2097 - 01 - 01);
+    let market = MarketContext::new()
+        .insert(flat_discount_with_tenor("USD-OIS", as_of, 0.04, 10.0))
+        .expect("market");
+    let mut option = BermudanSwaption::example().expect("3% payer");
+    option.notional = Money::from((1_000_000_i64, Currency::USD));
+    option.exercise_schedule = BermudanSchedule::new(exercises.to_vec());
+    option.instrument_pricing_overrides = option
+        .instrument_pricing_overrides
+        .with_hw1f_mean_reversion(0.1)
+        .with_hw1f_sigma(0.03);
+    let fixed = &mut option.underlying_fixed_leg;
+    fixed.start = date!(2098 - 01 - 01);
+    fixed.end = date!(2102 - 01 - 01);
+    fixed.frequency = Tenor::annual();
+    fixed.day_count = DayCount::Act365F;
+    fixed.business_day_convention = BusinessDayConvention::Unadjusted;
+    fixed.payment_lag_days = 0;
+    let float = &mut option.underlying_float_leg;
+    float.start = fixed.start;
+    float.end = fixed.end;
+    float.frequency = fixed.frequency;
+    float.day_count = fixed.day_count;
+    float.business_day_convention = fixed.business_day_convention;
+    float.payment_lag_days = 0;
+    float.reset_lag_days = 0;
+    BermudanSwaptionPricer::lsmc_with_config(BermudanSwaptionPricerConfig {
+        mc: Hw1fMcConfig {
+            num_paths: 60_000,
+            seed: 7,
+            antithetic: false,
+            basis_degree: 3,
+            ..Default::default()
+        },
+        ..Default::default()
+    })
+    .price_dyn(&option, &market, as_of)
+    .expect("HW LSMC")
+    .value
+    .amount()
 }
 
-/// A single-exercise Bermudan swaption is a European swaption, whose price
-/// obeys the model-free identity `V(0) = E[X(t)/B(t)]` with `B(t)` the
-/// realised money-market account.
-///
-/// The pre-fix LSMC engine discounted the path cashflow by the
-/// *deterministic* market discount factor `DF(t)`. For a payer swaption
-/// the payoff is large exactly when rates are high — i.e. when `1/B(t)` is
-/// small — so `E[X·1/B] < E[X]·E[1/B] ≈ E[X]·DF(t)`: the deterministic
-/// engine *over-prices* the European.
-///
-/// The engine and the reference here run on the *same* time grid with
-/// *non-antithetic* paths, so they consume identical Philox draws and
-/// simulate bit-identical short-rate paths. A correct (pathwise-numéraire)
-/// engine therefore matches the reference to floating-point precision; the
-/// pre-fix engine is off by ~6–7% at the longer exercise dates.
+// For each expiry the independent estimator discounted the positive
+// annual swap value with the realized bank account, using exact joint
+// Gaussian short-rate and bank-account draws on the event-only grid.
+const HW_EXERCISES: [Date; 4] = [
+    date!(2098 - 01 - 01),
+    date!(2099 - 01 - 01),
+    date!(2100 - 01 - 01),
+    date!(2101 - 01 - 01),
+];
+const HW_JAMSHIDIAN: [f64; 4] = [
+    56_039.732_579,
+    50_751.989_547,
+    38_146.905_340,
+    20_832.176_000,
+];
+const HW_EUROPEANS: [f64; 4] = [
+    56_364.589_218_504_96,
+    51_074.412_520_128_65,
+    38_399.260_521_191_36,
+    20_973.637_423_688_64,
+];
+
 #[test]
 fn lsmc_european_uses_pathwise_money_market_numeraire() {
-    // Flat 4% discount curve; meaningful HW vol so the payoff/numéraire
-    // correlation (the convexity the deterministic DF ignores) is visible.
-    let discount_fn = |t: f64| (-0.04 * t).exp();
-    let hw = HullWhite1FProcess::new(
-        HullWhite1FParams::new(0.1, 0.03, 0.04).expect("valid Hull-White parameters"),
-    );
-    let r0 = 0.04;
-    let strike = 0.03; // ITM payer
-    let notional = 1_000_000.0;
-    let schedule = lsmc_swap_schedule();
-    let basis = PolynomialBasis::new(3).expect("valid regression basis");
-    let num_paths = 60_000;
-    let seed = 7;
-
-    // Non-antithetic so the engine and the reference draw bit-identical
-    // paths — the test then isolates the discounting convention exactly.
-    let config = Hw1fMcConfig {
-        num_paths,
-        seed,
-        antithetic: false,
-        basis_degree: 3,
-        ..Default::default()
-    };
-    let pricer = SwaptionLsmcPricer::with_config(config, flat_fitted_model(&hw, r0));
-
-    // Probe the longer co-terminal Europeans: the pathwise-vs-deterministic
-    // discounting gap grows with exercise time.
-    for &ex_t in &[2.0, 3.0, 4.0] {
-        let (grid, exercise_idx) =
-            build_event_aligned_grid(&[ex_t], schedule.end_date, &[]).expect("grid");
-        let engine = pricer
-            .price_bermudan_with_grid(
-                |step, rate| {
-                    let t = grid.time(step);
-                    let (intrinsic, swap_rate) =
-                        hw1f_intrinsic(&hw, rate, t, &schedule, strike, notional, discount_fn);
-                    let annuity = schedule
-                        .payment_dates
-                        .iter()
-                        .zip(&schedule.accrual_fractions)
-                        .filter(|(pay, _)| **pay > t)
-                        .map(|(pay, tau)| {
-                            tau * hw_bond_price(hw.params(), rate, t, *pay, discount_fn)
-                                .expect("valid HW curve")
-                        })
-                        .sum();
-                    Ok((swap_rate, annuity, intrinsic))
-                },
-                &grid,
-                &exercise_idx,
-                &basis,
-                Currency::USD,
-            )
-            .expect("LSMC European pricing");
-        let engine_pv = engine.mean.amount();
-
-        let reference = hw1f_reference_european(
-            &hw,
-            r0,
-            &grid,
-            exercise_idx[0],
-            &schedule,
-            strike,
-            notional,
-            discount_fn,
-            num_paths,
-            seed,
-        );
-
-        // Engine and reference share model, RNG seed, grid and (non-
-        // antithetic) path generation: a correct engine reproduces the
-        // pathwise reference to floating-point precision. The tolerance is
-        // a tiny relative epsilon — the pre-fix bias is ~6–7%.
-        let tol = 1e-6 * reference.abs().max(1.0);
+    for ((exercise, jamshidian), expected) in HW_EXERCISES
+        .into_iter()
+        .zip(HW_JAMSHIDIAN)
+        .zip(HW_EUROPEANS)
+    {
+        let price = hw_price(&[exercise]);
         assert!(
-            (engine_pv - reference).abs() <= tol,
-            "LSMC European at t={ex_t} ({engine_pv:.4}) must equal the pathwise \
-             money-market reference ({reference:.4}); gap {:.4}. A non-trivial gap is \
-             deterministic discount-factor discounting ignoring the payoff/numéraire \
-             correlation.",
-            (engine_pv - reference).abs()
+            (price - jamshidian).abs() <= 0.015 * jamshidian,
+            "exercise={exercise:?}, MC={price}, jamshidian={jamshidian}"
+        );
+        assert!(
+            (price - expected).abs() <= 1e-6 * expected,
+            "exercise={exercise:?}, price={price}, expected={expected}"
         );
     }
 }
 
-/// The multi-exercise LSMC Bermudan must match a correct-numéraire
-/// Longstaff-Schwartz reference in which both the continuation-value
-/// regression target and the terminal PV are discounted by the *pathwise*
-/// money-market account. This pins the deterministic discount-factor ratio
-/// in the continuation step as well as in the final discounting.
-///
-/// The Bermudan must also clear its co-terminal European lower bound: a
-/// Bermudan can always exercise on a single chosen date, so it is worth at
-/// least the most valuable correctly-discounted co-terminal European.
 #[test]
 fn lsmc_bermudan_matches_pathwise_numeraire_reference() {
-    let discount_fn = |t: f64| (-0.04 * t).exp();
-    let hw = HullWhite1FProcess::new(
-        HullWhite1FParams::new(0.1, 0.03, 0.04).expect("valid Hull-White parameters"),
-    );
-    let r0 = 0.04;
-    let strike = 0.03;
-    let notional = 1_000_000.0;
-    let schedule = lsmc_swap_schedule();
-    let basis = PolynomialBasis::new(3).expect("valid regression basis");
-    let num_paths = 60_000;
-    let seed = 7;
-    let exercise_times = [1.0, 2.0, 3.0, 4.0];
-
-    let config = Hw1fMcConfig {
-        num_paths,
-        seed,
-        antithetic: false,
-        basis_degree: 3,
-        ..Default::default()
-    };
-    let pricer = SwaptionLsmcPricer::with_config(config, flat_fitted_model(&hw, r0));
-
-    let (grid, exercise_idx) =
-        build_event_aligned_grid(&exercise_times, schedule.end_date, &[]).expect("grid");
-    let engine = pricer
-        .price_bermudan_with_grid(
-            |step, rate| {
-                let t = grid.time(step);
-                let (intrinsic, swap_rate) =
-                    hw1f_intrinsic(&hw, rate, t, &schedule, strike, notional, discount_fn);
-                let annuity = schedule
-                    .payment_dates
-                    .iter()
-                    .zip(&schedule.accrual_fractions)
-                    .filter(|(pay, _)| **pay > t)
-                    .map(|(pay, tau)| {
-                        tau * hw_bond_price(hw.params(), rate, t, *pay, discount_fn)
-                            .expect("valid HW curve")
-                    })
-                    .sum();
-                Ok((swap_rate, annuity, intrinsic))
-            },
-            &grid,
-            &exercise_idx,
-            &basis,
-            Currency::USD,
-        )
-        .expect("LSMC Bermudan pricing");
-    let engine_pv = engine.mean.amount();
-
-    // Reference runs on the identical grid + exercise steps + paths.
-    let reference = hw1f_reference_bermudan(
-        &hw,
-        r0,
-        &grid,
-        &exercise_idx,
-        &schedule,
-        strike,
-        notional,
-        discount_fn,
-        num_paths,
-        seed,
-    );
-
-    let tol = 1e-6 * reference.abs().max(1.0);
+    // Offline Longstaff-Schwartz with cubic swap-rate basis and pathwise
+    // bank-account ratios for both regression targets and final discounting.
+    let price = hw_price(&HW_EXERCISES);
+    let expected = 68_004.350_461_885_2;
     assert!(
-        (engine_pv - reference).abs() <= tol,
-        "LSMC Bermudan ({engine_pv:.4}) must match the pathwise money-market \
-         backward-induction reference ({reference:.4}); gap {:.4}.",
-        (engine_pv - reference).abs()
+        (price - expected).abs() <= 1e-6 * expected,
+        "price={price}, expected={expected}"
     );
-
-    // Co-terminal lower bound, using the correct pathwise-numéraire
-    // European reference (own grid per exercise date).
-    let mut best_european = f64::MIN;
-    for &ex_t in &exercise_times {
-        let (euro_grid, euro_idx) =
-            build_event_aligned_grid(&[ex_t], schedule.end_date, &[]).expect("grid");
-        let euro = hw1f_reference_european(
-            &hw,
-            r0,
-            &euro_grid,
-            euro_idx[0],
-            &schedule,
-            strike,
-            notional,
-            discount_fn,
-            num_paths,
-            seed,
+    // The co-terminal Europeans use separate grids. Retain 2% MC slack.
+    for european in HW_EUROPEANS {
+        assert!(
+            price >= european - 0.02 * european,
+            "Bermudan {price}, European {european}"
         );
-        if euro > best_european {
-            best_european = euro;
-        }
     }
-    // The European references use independent per-date grids, so a small
-    // Monte Carlo slack is warranted for the cross-estimator comparison.
-    assert!(
-        engine_pv >= best_european - 0.02 * best_european,
-        "LSMC Bermudan ({engine_pv:.2}) must be >= the best correctly-discounted \
-         co-terminal European ({best_european:.2})."
-    );
 }

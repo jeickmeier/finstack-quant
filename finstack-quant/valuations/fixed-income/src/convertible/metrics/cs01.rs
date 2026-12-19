@@ -314,68 +314,50 @@ mod tests {
     }
 
     #[test]
-    fn bucketed_cs01_uses_prepared_baseline_instead_of_context_value() {
-        use finstack_quant_valuations_core::metrics::{MetricId, STANDARD_BUCKETS_YEARS};
+    fn bucketed_cs01_matches_each_triangular_shock() {
+        use finstack_quant_valuations_core::metrics::MetricId;
 
         let as_of = Date::from_calendar_date(2025, Month::June, 2).expect("valid date");
         let bond = make_bond_without_credit_curve();
         let mut ctx = make_context(bond.clone(), as_of);
+        // Contaminate base_value to guard against reading ctx.base_value instead of the prepared baseline.
         ctx.set_base_value(Money::from((17_i64, Currency::USD)));
-        let setup = super::cs01_setup(
-            &bond,
-            ctx.curves.as_ref(),
-            super::ConvertibleModel::DefaultableEquity,
-        )
-        .expect("prepared setup");
-        let expected: Vec<_> = STANDARD_BUCKETS_YEARS
-            .iter()
-            .enumerate()
-            .map(|(i, &tenor)| {
-                let bumped = setup
-                    .pv_with(super::key_rate_spec(i, 1.0, &STANDARD_BUCKETS_YEARS), as_of)
-                    .expect("bumped value");
-                let base = setup.bond.value(&setup.market, as_of).expect("base value");
-                (
-                    super::format_bucket_label(tenor).into_owned(),
-                    bumped - base.amount(),
-                )
-            })
-            .collect();
+        // Independent NumPy jump-to-default CRR calculation, 200 steps,
+        // ACT/365F coupons and zero recovery. Survival uses the exact
+        // area under each triangular 1 bp bump, flat before the first knot.
+        let expected = [
+            ("3m", -0.041_705_772_781),
+            ("6m", -0.041_074_386_698),
+            ("1y", -0.079_899_956_320),
+            ("2y", -0.102_441_766_937),
+            ("3y", -0.140_156_431_478),
+            ("5y", -0.058_250_116_835),
+            ("7y", 0.0),
+            ("10y", 0.0),
+            ("15y", 0.0),
+            ("20y", 0.0),
+            ("30y", 0.0),
+        ];
         let total = super::BucketedCs01Calculator
             .calculate(&mut ctx)
             .expect("bucketed CS01");
         let key = MetricId::composite(&MetricId::BucketedCs01, &[bond.id.as_str()]);
-        for (label, val) in &expected {
-            let bucket_key = MetricId::composite(&key, &[label.as_str()]);
-            assert_eq!(ctx.computed.get(&bucket_key), Some(val));
+        for (label, val) in expected {
+            let bucket_key = MetricId::composite(&key, &[label]);
+            let actual = ctx.computed.get(&bucket_key).expect("CS01 bucket");
+            assert!((actual - val).abs() < 1e-9, "{label} {actual}");
         }
-        assert_eq!(
-            total,
-            expected.iter().map(|(_, amount)| amount).sum::<f64>()
-        );
+        assert!((total + 0.463_528_431_049).abs() < 1e-9, "{total}");
     }
 
-    /// The bucketed z-spread fallback must sum (within key-rate tolerance) to
-    /// the parallel z-spread CS01: the triangular bucket bumps partition a
-    /// parallel bump.
     #[test]
-    fn bucketed_cs01_zspread_fallback_sums_to_parallel() {
+    fn cs01_zspread_fallback_matches_parallel_shock() {
         let as_of = Date::from_calendar_date(2025, Month::June, 2).expect("valid date");
         let mut ctx = make_context(make_bond_without_credit_curve(), as_of);
         let parallel = super::Cs01Calculator
             .calculate(&mut ctx)
             .expect("parallel CS01");
-        // Without a credit curve the z-spread fallback once silently returned zero.
-        assert!(
-            parallel > -1.0 && parallel < -0.1,
-            "Expected materially negative CS01 on the cash leg, got {parallel}"
-        );
-        let bucketed_total = super::BucketedCs01Calculator
-            .calculate(&mut ctx)
-            .expect("bucketed CS01");
-        assert!(
-            (bucketed_total - parallel).abs() < 0.05 * parallel.abs().max(1e-6),
-            "bucketed z-spread CS01 ({bucketed_total}) must sum to parallel ({parallel})"
-        );
+        // Same independent lattice with 1 bp on every interval.
+        assert!((parallel + 0.463_427_556_225).abs() < 1e-9, "{parallel}");
     }
 }

@@ -15,24 +15,57 @@ from finstack_quant._wire.portfolio import TwrrPeriod
 
 class LinkedReturn(_FactoryOnly):
     """
-    Result of geometrically linking TWRR sub-period returns.
+    Result of geometrically linking TWRR sub-period returns over a valuation-date grid.
 
-    Returned by :func:`twrr_linked`. For horizons below one year
-    :attr:`annualised` mirrors :attr:`cumulative` (GIPS 2020 reports such
-    horizons cumulatively).
+    Returned by :func:`twrr_linked`. For horizons before the first calendar
+    anniversary of ``start``, :attr:`annualised` is ``None`` and
+    :attr:`is_annualised` is ``False`` (GIPS 2020 reports such horizons
+    cumulatively).
 
     Examples
     --------
     >>> from finstack_quant.portfolio import twrr_linked
-    >>> result = twrr_linked([0.05, 0.03], horizon_years=1.0)
-    >>> (round(result.cumulative, 4), result.num_periods)
-    (0.0815, 2)
+    >>> result = twrr_linked([0.05, 0.03], ["2024-01-01", "2024-07-01", "2025-01-01"])
+    >>> (round(result.cumulative, 4), result.is_annualised, result.num_periods)
+    (0.0815, True, 2)
     """
+
+    @property
+    def start(self) -> datetime.date:
+        """
+        Opening valuation date of the linked return sequence.
+
+        Returns
+        -------
+        datetime.date
+            The stored start date from the canonical Rust result.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def end(self) -> datetime.date:
+        """
+        Closing valuation date of the linked return sequence.
+
+        Returns
+        -------
+        datetime.date
+            The stored end date from the canonical Rust result.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
 
     @property
     def cumulative(self) -> float:
         """
-        Cumulative return over the full horizon.
+        Cumulative return over ``[start, end]``.
 
         Returns
         -------
@@ -46,14 +79,14 @@ class LinkedReturn(_FactoryOnly):
         ...
 
     @property
-    def annualised(self) -> float:
+    def annualised(self) -> float | None:
         """
-        Annualised return; mirrors ``cumulative`` below one year.
+        Annualised return under ACT/365F, or ``None`` before the first calendar anniversary.
 
         Returns
         -------
-        float
-            The stored value from the canonical Rust result.
+        float | None
+            Annualised decimal return when :attr:`is_annualised` is ``True``, else ``None``.
 
         Notes
         -----
@@ -64,18 +97,34 @@ class LinkedReturn(_FactoryOnly):
     @property
     def is_annualised(self) -> bool:
         """
-        Whether :attr:`annualised` was annualised over the horizon.
+        Whether :attr:`annualised` is populated over ``[start, end]``.
 
         Returns
         -------
         bool
-            ``True`` when ``horizon_years`` was at least one year; ``False``
-            for shorter or non-positive horizons, where :attr:`annualised`
-            mirrors :attr:`cumulative` (GIPS 2020 reports them cumulatively).
+            ``True`` when ``end`` reaches or passes the first calendar
+            anniversary of ``start``; ``False`` for shorter horizons (where
+            :attr:`annualised` is ``None``).
 
         Notes
         -----
         This accessor does not raise; it returns the stored or derived value.
+        """
+        ...
+
+    @property
+    def terminal_loss(self) -> bool:
+        """
+        Whether the return sequence ended with a terminal ``-100%`` sub-period.
+
+        Returns
+        -------
+        bool
+            ``True`` when the final sub-period return was ``-1.0``.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
         """
         ...
 
@@ -99,8 +148,9 @@ class LinkedReturn(_FactoryOnly):
         """
         Single-row :class:`~finstack_quant.core.table.ArrowTable` view of the linked return.
 
-        Columns: ``cumulative``, ``annualised``, ``is_annualised``, ``num_periods``. The schema is pinned, so an empty result keeps the
-        same dtypes as a populated one.
+        Columns: ``start``, ``end``, ``cumulative``, ``annualised``,
+        ``is_annualised``, ``terminal_loss``, ``num_periods``. The schema is
+        pinned, so an empty result keeps the same dtypes as a populated one.
 
         Returns
         -------
@@ -207,7 +257,7 @@ class LinkedReturn(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.portfolio import LinkedReturn
-        >>> doc = '{"cumulative": 0.0815, "annualised": 0.0815, "is_annualised": true, "num_periods": 2}'
+        >>> doc = '{"start":"2024-01-01","end":"2025-01-01","cumulative":0.0815,"annualised":0.081268,"is_annualised":true,"terminal_loss":false,"num_periods":2}'
         >>> LinkedReturn.from_json(doc).num_periods
         2
         """
@@ -265,39 +315,45 @@ def twrr_modified_dietz(period: TwrrPeriod) -> float:
 
 def twrr_linked(
     returns: Sequence[float] | npt.NDArray[np.float64] | pd.Series | pl.Series | pd.DataFrame | pl.DataFrame | Any,
-    horizon_years: float,
+    valuation_dates: Sequence[datetime.date | str] | Any,
 ) -> LinkedReturn:
     """
-    Geometrically link TWRR sub-period returns over a horizon.
+    Geometrically link TWRR sub-period returns over a contiguous valuation-date grid.
 
     Parameters
     ----------
     returns : Sequence[float] | numpy.ndarray | pandas.Series | polars.Series | pandas.DataFrame | polars.DataFrame | Any
-        Sub-period decimal returns supplied as a sequence, 1-D NumPy array,
-        ``pandas.Series``, ``polars.Series``, or single-column DataFrame /
-        Arrow table (e.g. from Modified Dietz).
-    horizon_years : float
-        Full elapsed horizon in 365-day calendar years; must be finite.
-        Horizons of at least one year are annualized; shorter ones, including
-        zero and negative values, are reported cumulatively.
+        Nonempty sub-period decimal returns supplied as a sequence, 1-D NumPy
+        array, ``pandas.Series``, ``polars.Series``, or single-column DataFrame
+        / Arrow table (``r > -1``, with exact ``-1.0`` admitted only in the
+        final sub-period).
+    valuation_dates : Sequence[datetime.date | str] | Any
+        Strictly increasing sequence of boundary dates spanning ``returns``
+        (``len(valuation_dates) == len(returns) + 1``). Annualised ACT/365F
+        return is populated only from the first calendar anniversary of the
+        start date.
 
     Returns
     -------
     LinkedReturn
-        Typed result with ``cumulative``, ``annualised``,
-        ``is_annualised`` and ``num_periods``; use serialize with ``to_json()`` for the wire string.
+        Typed result with ``start``, ``end``, ``cumulative``, ``annualised``,
+        ``is_annualised``, ``terminal_loss``, and ``num_periods``; call
+        ``to_json()`` for the canonical wire string.
 
     Raises
     ------
     ValueError
-        If ``returns`` is malformed, ``horizon_years`` is NaN or
-        infinite, any sub-period return is non-finite or at most -1, or the
-        compounded growth factor is non-positive.
+        If ``returns`` is empty or malformed, ``valuation_dates`` has the wrong
+        length or is not strictly increasing, any sub-period return is invalid or
+        non-final ``-1.0``, or compounded/annualised growth overflows or
+        underflows to ``-1.0`` without a terminal loss.
+    TypeError
+        If ``valuation_dates`` is not a sequence of date-like objects or ISO strings.
 
     Examples
     --------
     >>> from finstack_quant.portfolio import twrr_linked
-    >>> result = twrr_linked([0.05, 0.03], horizon_years=1.0)
+    >>> result = twrr_linked([0.05, 0.03], ["2021-01-01", "2022-01-01", "2023-01-01"])
     >>> round(result.cumulative, 4)
     0.0815
     """

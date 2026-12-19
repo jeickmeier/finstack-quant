@@ -84,10 +84,11 @@ def test_distribution_uses_signed_historical_var_and_fractional_es() -> None:
     confidence = 0.75
     ax = plots.return_distribution(perf, ticker="Fund", confidence=confidence, bins=6, ax=Figure().subplots())
     assert len(ax.patches) == 6
-    assert sum(bar.get_height() for bar in ax.patches) == len(perf.get_returns_for_ticker("Fund"))
+    assert [bar.get_height() for bar in ax.patches] == [1, 1, 1, 1, 1, 1]
     var, es = [line.get_xdata()[0] for line in ax.lines]
-    assert var == perf.value_at_risk(confidence)["Fund"]
-    assert es == perf.expected_shortfall(confidence)["Fund"]
+    # R-7 lower quartile between -4% and -2%. The worst 1.5 observations are -8% and half of -4%.
+    assert var == pytest.approx(-0.035, abs=1e-14)
+    assert es == pytest.approx(-0.06666666666666667, abs=1e-14)
     assert es < var < 0
     assert "%" in ax.xaxis.get_major_formatter()(0.1)
     with pytest.raises(AnalyticsError):

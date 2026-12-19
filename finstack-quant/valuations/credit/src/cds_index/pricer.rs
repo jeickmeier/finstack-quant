@@ -696,14 +696,53 @@ mod tests {
                 .expect("valid par spread");
         assert!(at_par.npv(&market, as_of)?.amount().abs() < 1e-6);
 
-        let pv = index.npv(&market, as_of)?;
+        // Exact flat-intensity integrals on USD 8m outstanding, ACT/360
+        // default accrual with half-day bias and the Dec 21 rebate.
+        for (label, actual, expected) in [
+            (
+                "protection",
+                index.pv_protection_leg(&market, as_of)?.amount(),
+                268_572.187_660_433_1,
+            ),
+            (
+                "full premium",
+                index.pv_premium_leg(&market, as_of)?.amount(),
+                147_231.871_978_349_17,
+            ),
+            (
+                "clean PV01",
+                index.risky_pv01(&market, as_of)?,
+                2_260.610_635_370_419_5,
+            ),
+            (
+                "par spread in bp",
+                index.par_spread(&market, as_of)?,
+                118.805_150_899_604_34,
+            ),
+            (
+                "buyer NPV",
+                index.npv(&market, as_of)?.amount(),
+                132_935.549_538_207_97,
+            ),
+        ] {
+            assert!((actual - expected).abs() < 1e-6, "{label} {actual}");
+        }
         index.side = PayReceive::Receive;
-        assert_eq!(index.npv(&market, as_of)?, pv.checked_neg());
+        let seller = index.npv(&market, as_of)?.amount();
+        assert!((seller + 132_935.549_538_207_97).abs() < 1e-6, "{seller}");
         index.upfront = Some((settlement, Money::from((50_000_i64, Currency::USD))));
         let mut booked = index.to_synthetic_cds()?;
         booked.upfront = index.upfront;
-        let expected = npv_full(&booked, disc.as_ref(), &hazard, as_of)?;
-        assert!((index.npv(&market, as_of)?.amount() - expected).abs() < 1e-6);
+        let booked_npv = npv_full(&booked, disc.as_ref(), &hazard, as_of)?;
+        let index_npv = index.npv(&market, as_of)?.amount();
+        assert!(
+            (booked_npv + 82_956.093_261_811_24).abs() < 1e-6,
+            "{booked_npv}"
+        );
+        assert!(
+            (index_npv + 82_956.093_261_811_24).abs() < 1e-6,
+            "{index_npv}"
+        );
         Ok(())
     }
 
@@ -719,9 +758,12 @@ mod tests {
         let flows = index.to_synthetic_cds()?.dated_cashflows(&market, close)?;
         let &(due, coupon) = flows.first().expect("earned coupon");
         assert_eq!(due, payment);
-        assert!(coupon.amount() < 0.0);
+        // 91 ACT/360 days at 60 bp on USD 10m.
+        assert!((coupon.amount() + 15_166.666_666_666_666).abs() < 1e-6);
         let mut new_trade = index.clone();
         new_trade.premium_leg.start = payment;
+        assert!((index.par_spread(&market, close)? - 118.806_820_633_500_2).abs() < 1e-9);
+        assert!((index.risky_pv01(&market, close)? - 2_816.200_348_602_931).abs() < 1e-9);
         assert_eq!(
             index.par_spread(&market, close)?,
             new_trade.par_spread(&market, close)?
@@ -731,7 +773,7 @@ mod tests {
             new_trade.risky_pv01(&market, close)?
         );
         assert!(index.npv(&market, close)?.amount() < new_trade.npv(&market, close)?.amount());
-        new_trade.upfront = Some((payment, coupon.abs()));
+        new_trade.upfront = Some((payment, Money::new(15_166.666_666_666_666, Currency::USD)?));
         let mut compare = |as_of, include_today| -> Result<f64> {
             index.include_valuation_date_cashflows = include_today;
             new_trade.include_valuation_date_cashflows = include_today;
@@ -740,10 +782,20 @@ mod tests {
             assert!((actual - expected).abs() < 1e-6);
             Ok(actual)
         };
-        compare(close, false)?;
+        // The flat-hazard clean mark excludes the earned premium. On the
+        // preceding close the USD coupon is still discounted one day.
+        let prior = compare(close, false)?;
         let ex_coupon = compare(payment, false)?;
         let cum_coupon = compare(payment, true)?;
-        assert!(cum_coupon < ex_coupon);
+        assert!((prior - 150_446.368_625_741_4).abs() < 1e-6, "{prior}");
+        assert!(
+            (ex_coupon - 165_472.321_934_815_76).abs() < 1e-6,
+            "{ex_coupon}"
+        );
+        assert!(
+            (cum_coupon - 150_305.655_268_149_1).abs() < 1e-6,
+            "{cum_coupon}"
+        );
         Ok(())
     }
 
@@ -754,11 +806,13 @@ mod tests {
         let trade = date(2025, 5, 8);
         let market = sample_market(trade);
         let mut index = CdsIndex::example()?;
-        let clean = index.npv(&market, trade)?.amount();
+        let clean = 245_130.547_090_872_25;
+        let actual = index.npv(&market, trade)?.amount();
+        assert!((actual - clean).abs() < 1e-6, "{actual}");
         index.valuation_convention = CdsValuationConvention::BloombergCdswCleanFullPremium;
         assert!((index.npv(&market, trade)?.amount() - clean).abs() < 1e-6);
 
-        index.protection_leg.recovery_rate += f64::EPSILON;
+        index.protection_leg.recovery_rate = 0.400_000_000_000_000_24;
         assert!((index.npv(&market, trade)?.amount() - clean).abs() < 1e-6);
         index.protection_leg.recovery_rate = 0.35;
         assert!(index.npv(&market, trade).is_err());
@@ -772,12 +826,20 @@ mod tests {
         let mut index = CdsIndex::example()?;
         index.protection_leg.settlement_delay = 3;
         let delayed = index.npv(&market, as_of)?.amount();
+        // Offline Decimal integration, 3 business days after default per
+        // the QuantLib Federal Reserve calendar for both contingent legs.
+        assert!((delayed - 166_041.724_329_494_68).abs() < 1e-6, "{delayed}");
         let synthetic = index.to_synthetic_cds()?;
         let disc = market.get_discount("USD-OIS")?;
         let hazard = market.get_hazard("CDX.NA.IG.HAZARD")?;
         assert!((delayed - npv_full(&synthetic, disc.as_ref(), &hazard, as_of)?).abs() < 1e-6);
         index.protection_leg.settlement_delay = 0;
-        assert!((index.npv(&market, as_of)?.amount() - delayed).abs() > 1.0);
+        let immediate = index.npv(&market, as_of)?.amount();
+        assert!(
+            (immediate - 166_169.436_922_759_95).abs() < 1e-6,
+            "{immediate}"
+        );
+        assert!(immediate > delayed);
         Ok(())
     }
 
@@ -800,11 +862,13 @@ mod tests {
         ];
 
         let mut resolved = Vec::new();
+        let mut cds = index.to_synthetic_cds().expect("index contract");
         let count = for_each_constituent(&index, |position| {
+            position.apply_to_cds(&index, &mut cds)?;
             resolved.push((
-                position.credit_curve_id.clone(),
+                cds.protection_leg.credit_curve_id.clone(),
                 position.weight_effective,
-                index.notional.amount() * index.index_factor * position.weight_effective,
+                cds.notional,
             ));
             Ok(())
         })
@@ -813,7 +877,7 @@ mod tests {
         assert_eq!(count, 1);
         assert_eq!(resolved[0].0.as_str(), "LIVE-HAZARD");
         assert!((resolved[0].1 - 1.0).abs() < 1e-12);
-        assert!((resolved[0].2 - index.notional.amount() * index.index_factor).abs() < 1e-8);
+        assert_eq!(resolved[0].2, Money::from((6_000_000_i64, Currency::USD)));
     }
 
     #[test]
@@ -842,8 +906,18 @@ mod tests {
             .npv(&market, as_of)
             .expect("receive npv with upfront");
 
-        assert!((pay_with_upfront.amount() - (pay_base.amount() - upfront.amount())).abs() < 1e-8);
-        assert!((receive_total.amount() - (receive_base.amount() + upfront.amount())).abs() < 1e-8);
+        // Forward-starting 60 bp CDX. Independent 32-node Gauss-Legendre
+        // integration of 2% exponential defaults and ACT/360 accrual.
+        // The forward CDS convention samples 3% discount factors on the
+        // nearest civil day at 25 steps/year and each curve knot, with
+        // log-linear discounting between dates. Upfront is USD 125,000.
+        assert!(
+            (pay_base.amount() - 293_763.978_758_010_8).abs() < 1e-8,
+            "{pay_base:?}"
+        );
+        assert!((pay_with_upfront.amount() - 168_763.978_758_010_8).abs() < 1e-8);
+        assert!((receive_base.amount() + 293_763.978_758_010_8).abs() < 1e-8);
+        assert!((receive_total.amount() + 168_763.978_758_010_8).abs() < 1e-8);
     }
 
     #[test]
@@ -873,22 +947,28 @@ mod tests {
             .iter()
             .map(|cf| cf.get_amount().amount())
             .collect();
-        let ladder_total: f64 = schedule
-            .calendar_year_ladder(&amounts)
-            .expect("ladder")
-            .iter()
-            .map(|row| row.non_principal + row.principal)
-            .sum();
-        let cash_total: f64 = amounts.iter().sum();
-        assert!((ladder_total - cash_total).abs() < 1e-6);
+        // Offline expected cash by payment year. The projection starts
+        // January 1, samples 2% exponential survival on adjusted quarterly
+        // dates and credits half a coupon on a mid-period default.
+        let expected = [
+            (2024, 69_935.600_085_267_4),
+            (2025, 57_765.137_864_749_99),
+            (2026, 56_156.914_897_419_13),
+            (2027, 55_047.949_905_277_31),
+            (2028, 54_254.408_219_723_7),
+            (2029, 52_885.070_160_260_05),
+        ];
+        let ladder = schedule.calendar_year_ladder(&amounts).expect("ladder");
+        assert_eq!(ladder.len(), expected.len());
+        for (row, (year, amount)) in ladder.iter().zip(expected) {
+            assert_eq!(row.year, year);
+            assert_eq!(row.principal, 0.0);
+            assert!((row.non_principal - amount).abs() < 1e-6, "{row:?}");
+        }
     }
 
     #[test]
-    fn npv_close_to_discounted_projected_schedule() {
-        // The cashflow schedule is an informational mid-period Riemann
-        // projection while the priced NPV uses the ISDA Standard Model
-        // integration via `CdsPricer`. They should agree to a few percent
-        // for benign curves but are not numerically identical.
+    fn npv_and_discounted_projected_schedule_match_their_respective_references() {
         let as_of = date(2024, 1, 1);
         let market = sample_market(as_of);
         let index = CdsIndex::example().expect("example");
@@ -896,61 +976,104 @@ mod tests {
             .build_projected_schedule(&market, as_of)
             .expect("projected schedule should build");
         let discount = market.get_discount("USD-OIS").expect("discount curve");
-        let discounted_total = schedule
+        let flows: Vec<_> = schedule
             .get_flows()
             .iter()
-            .try_fold(Money::from((0_i64, Currency::USD)), |acc, flow| {
-                let df = discount.df_between_dates(as_of, flow.get_date())?;
-                acc.checked_add(flow.get_amount().checked_mul_f64(df)?)
-            })
-            .expect("discounted projected rows should sum");
+            .map(|flow| (flow.get_date(), flow.get_amount()))
+            .collect();
+        let discounted_total =
+            finstack_quant_core::cashflow::npv(discount.as_ref(), as_of, &flows, false)
+                .expect("discounted projected rows should sum");
         let npv = index.npv(&market, as_of).expect("index npv");
 
-        let denom = npv.amount().abs().max(discounted_total.amount().abs());
-        let rel_err = (npv.amount() - discounted_total.amount()).abs() / denom.max(1.0);
-        // The Riemann-style schedule projection samples survival at coupon dates
-        // and assumes a midpoint default; the priced NPV uses ISDA Standard
-        // Model integration plus (when applicable) Bloomberg-CDSW clean-price
-        // accrued add-back. A ~10% gap is expected for a 5y IG-style index.
+        // The Jan 1 projection discounts midpoint flows at 3%, whereas
+        // the forward contract integrates defaults from March 20.
         assert!(
-            rel_err < 0.15,
-            "schedule projection should approximate ISDA NPV within 15%: \
-             npv={:.4}, schedule={:.4}, rel_err={:.4}",
-            npv.amount(),
-            discounted_total.amount(),
-            rel_err
+            (npv.amount() - 293_763.978_758_010_8).abs() < 1e-6,
+            "{npv:?}"
+        );
+        assert!(
+            (discounted_total.amount() - 319_552.865_135_939_9).abs() < 1e-6,
+            "{discounted_total:?}"
         );
     }
 
+    fn check_index_legs(index: &CdsIndex, market: &MarketContext, as_of: Date) {
+        // The sample index and both constituents have the same flat hazard.
+        // Quotes use the forward CDS quadrature described in the upfront test.
+        let synthetic = index.to_synthetic_cds().expect("synthetic CDS");
+        let disc = market.get_discount("USD-OIS").expect("discount curve");
+        let hazard = market.get_hazard("CDX.NA.IG.HAZARD").expect("index hazard");
+        for (label, actual, expected) in [
+            (
+                "synthetic NPV",
+                npv_full(&synthetic, disc.as_ref(), &hazard, as_of).expect("CDS NPV"),
+                293_763.978_758_010_8,
+            ),
+            (
+                "synthetic protection",
+                pv_protection_leg(&synthetic, disc.as_ref(), &hazard, as_of)
+                    .expect("CDS protection")
+                    .amount(),
+                593_766.303_945_168,
+            ),
+            (
+                "synthetic premium",
+                pv_premium_leg(&synthetic, disc.as_ref(), &hazard, as_of)
+                    .expect("CDS premium")
+                    .amount(),
+                300_002.325_187_157_24,
+            ),
+            (
+                "index NPV",
+                index.npv(market, as_of).expect("NPV").amount(),
+                293_763.978_758_010_8,
+            ),
+            (
+                "index protection",
+                index
+                    .pv_protection_leg(market, as_of)
+                    .expect("protection")
+                    .amount(),
+                593_766.303_945_168,
+            ),
+            (
+                "index premium",
+                index
+                    .pv_premium_leg(market, as_of)
+                    .expect("premium")
+                    .amount(),
+                300_002.325_187_157_24,
+            ),
+            (
+                "par spread in bp",
+                index.par_spread(market, as_of).expect("par spread"),
+                118.752_340_384_311_1,
+            ),
+        ] {
+            assert!((actual - expected).abs() < 1e-6, "{label} {actual}");
+        }
+        let mut at_par = index.clone();
+        at_par.premium_leg.coupon_bp =
+            rust_decimal::Decimal::try_from(index.par_spread(market, as_of).expect("par spread"))
+                .expect("par coupon");
+        assert!(at_par.npv(market, as_of).expect("par NPV").amount().abs() < 1e-6);
+        let premium = at_par.pv_premium_leg(market, as_of).expect("par premium");
+        assert!((premium.amount() - 593_766.303_945_168).abs() < 1e-6);
+    }
+
     #[test]
-    fn leg_decomposition_matches_npv_single_curve() {
-        // Verify npv ≈ ±(pv_protection - pv_premium) - upfront_adjustment
-        // for the single-curve mode. This is the core consistency property
-        // that the dual-pathway design previously violated.
+    fn single_curve_legs_match_synthetic_cds_and_balance_at_par() {
         let as_of = date(2024, 1, 1);
-        let market = sample_market(as_of);
-        let index = CdsIndex::example().expect("example"); // Pay by default
-
-        let npv = index.npv(&market, as_of).expect("npv");
-        let pv_prot = index
-            .pv_protection_leg(&market, as_of)
-            .expect("pv protection");
-        let pv_prem = index.pv_premium_leg(&market, as_of).expect("pv premium");
-
-        // Pay: NPV = protection - premium
-        let recomposed = pv_prot.amount() - pv_prem.amount();
-        assert!(
-            (npv.amount() - recomposed).abs() < 1e-6,
-            "Pay leg decomposition: npv={:.6}, prot={:.6}, prem={:.6}, recomposed={:.6}",
-            npv.amount(),
-            pv_prot.amount(),
-            pv_prem.amount(),
-            recomposed
+        check_index_legs(
+            &CdsIndex::example().expect("example"),
+            &sample_market(as_of),
+            as_of,
         );
     }
 
     #[test]
-    fn leg_decomposition_matches_npv_constituents() {
+    fn constituent_legs_match_synthetic_cds_and_balance_at_par() {
         let as_of = date(2024, 1, 1);
         let mut market = sample_market(as_of);
         // Add per-constituent hazard curves (re-use the index curve id for
@@ -995,21 +1118,7 @@ mod tests {
             },
         ];
 
-        let npv = index.npv(&market, as_of).expect("npv");
-        let pv_prot = index
-            .pv_protection_leg(&market, as_of)
-            .expect("pv protection");
-        let pv_prem = index.pv_premium_leg(&market, as_of).expect("pv premium");
-
-        let recomposed = pv_prot.amount() - pv_prem.amount();
-        assert!(
-            (npv.amount() - recomposed).abs() < 1e-6,
-            "Constituents leg decomposition: npv={:.6}, prot={:.6}, prem={:.6}, recomposed={:.6}",
-            npv.amount(),
-            pv_prot.amount(),
-            pv_prem.amount(),
-            recomposed
-        );
+        check_index_legs(&index, &market, as_of);
     }
 
     #[test]

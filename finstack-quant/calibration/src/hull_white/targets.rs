@@ -184,10 +184,8 @@ pub(super) fn quote_fit_report(
     );
     fit.metadata.extend(report.metadata);
     if let Some(condition) = report.diagnostics.as_ref().and_then(|d| d.condition_number) {
-        fit.metadata.insert(
-            "optimizer_normal_matrix_condition".into(),
-            condition.to_string(),
-        );
+        fit.metadata
+            .insert("optimizer_jacobian_condition".into(), condition.to_string());
     }
     fit.metadata
         .insert("optimizer_termination".into(), report.convergence_reason);

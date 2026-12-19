@@ -8,8 +8,7 @@ use pyo3::prelude::*;
 #[pyclass(
     module = "finstack_quant.valuations.instruments",
     name = "StandardDealParams",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyStandardDealParams {

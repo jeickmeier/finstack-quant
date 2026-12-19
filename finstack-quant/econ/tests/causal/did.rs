@@ -56,10 +56,9 @@ fn two_period_contrast_has_analytic_unit_influence_interval() {
     // Mean changes are 4 and 2. Entity contributions are 1, −1, −1/2 and 1/2.
     close(fit.simple.estimate, 2.0);
     assert!(fit.simple.unavailable.is_none());
-    close(fit.simple.std_error.unwrap(), 2.5_f64.sqrt());
-    let radius = 1.959963984540054 * 2.5_f64.sqrt();
-    close(fit.simple.lower.unwrap(), 2.0 - radius);
-    close(fit.simple.upper.unwrap(), 2.0 + radius);
+    close(fit.simple.std_error.unwrap(), 1.5811388300841898);
+    close(fit.simple.lower.unwrap(), -1.0989751615228083);
+    close(fit.simple.upper.unwrap(), 5.098975161522808);
     assert_eq!(fit.cells[1].effect, fit.simple);
     assert_eq!(fit.events[1].effect, fit.simple);
     assert_eq!(
@@ -159,7 +158,7 @@ fn staggered_paths_distinguish_simple_dynamic_and_twfe() {
     // Even with no within-group dispersion the estimated group shares vary.
     assert!(fit.events[2].effect.std_error.is_none());
     assert!(fit.simple.std_error.is_none());
-    for (label, expected) in [("event(0)", 8.), ("simple", 2.0 * 1.68_f64.powi(2))] {
+    for (label, expected) in [("event(0)", 8.), ("simple", 5.6448)] {
         let i = fit.names.iter().position(|name| name == label).unwrap();
         close(fit.covariance[i][i], expected);
     }
@@ -186,37 +185,10 @@ fn staggered_paths_distinguish_simple_dynamic_and_twfe() {
 
     let (y, treated, spec) = study([2, 1, 1], false);
     let unequal = did(&y, &treated, &spec).expect("unequal cohorts");
-    close(unequal.simple.estimate, 46. / 8.);
-    close(unequal.events[2].effect.estimate, 14. / 3.);
-    close(unequal.cells[1].event_weight, 2. / 3.);
-    close(unequal.cells[1].simple_weight, 2. / 8.);
-}
-
-// Independent case-weight perturbation. Refit all contrasts, including the
-// composition of each event time and of the set of treated observations.
-fn weighted_study(y: &[f64], weights: &[f64]) -> Vec<f64> {
-    let average = |begin: usize, end: usize, base: usize, t: usize| {
-        let denominator = weights[begin..end].iter().sum::<f64>();
-        (begin..end)
-            .map(|i| (y[4 * i + t] - y[4 * i + base]) * weights[i])
-            .sum::<f64>()
-            / denominator
-    };
-    let mut out = Vec::new();
-    for (begin, end, base) in [(0, 7, 0), (7, 18, 1)] {
-        for t in 0..4 {
-            out.push(average(begin, end, base, t) - average(18, 31, base, t));
-        }
-    }
-    let a = weights[..7].iter().sum::<f64>();
-    let b = weights[7..18].iter().sum::<f64>();
-    out.push(out[4]);
-    out.push(0.0);
-    out.push((a * out[1] + b * out[6]) / (a + b));
-    out.push((a * out[2] + b * out[7]) / (a + b));
-    out.push(out[3]);
-    out.push((a * (out[1] + out[2] + out[3]) + b * (out[6] + out[7])) / (3. * a + 2. * b));
-    out
+    close(unequal.simple.estimate, 5.75);
+    close(unequal.events[2].effect.estimate, 4.666666666666667);
+    close(unequal.cells[1].event_weight, 0.6666666666666666);
+    close(unequal.cells[1].simple_weight, 0.25);
 }
 
 #[derive(Deserialize)]
@@ -280,8 +252,10 @@ fn noisy_study_matches_r_interactions_and_case_weight_inference() {
 fn noisy_joint_covariance_matches_independent_case_weight_derivatives() {
     let (y, treated, spec) = study([7, 11, 13], true);
     let fit = did(&y, &treated, &spec).expect("noisy panel");
-    let mut weights = vec![1.0; 31];
-    let expected = weighted_study(&y, &weights);
+    // Offline derivative reference from tests/golden/did.R, which
+    // perturbs each entity weight in all 14 contrasts at two step sizes.
+    let suite = load_suite_from_str::<DidReference>(include_str!("../golden/did.json")).unwrap();
+    let case = &suite.cases[0];
     let observed: Vec<_> = fit
         .cells
         .iter()
@@ -289,30 +263,13 @@ fn noisy_joint_covariance_matches_independent_case_weight_derivatives() {
         .chain(fit.events.iter().map(|e| &e.effect))
         .chain([&fit.simple])
         .collect();
-    assert_eq!(observed.len(), expected.len());
-    let mut covariance = vec![vec![0.0; expected.len()]; expected.len()];
-    let step = 0.0001;
-    for unit in 0..31 {
-        weights[unit] = 1.0 + step;
-        let plus = weighted_study(&y, &weights);
-        weights[unit] = 1.0 - step;
-        let minus = weighted_study(&y, &weights);
-        weights[unit] = 1.0;
-        let derivative: Vec<_> = plus
-            .iter()
-            .zip(&minus)
-            .map(|(p, m)| (p - m) / (2. * step))
-            .collect();
-        for (row, a) in covariance.iter_mut().zip(&derivative) {
-            for (entry, b) in row.iter_mut().zip(&derivative) {
-                *entry += a * b;
-            }
-        }
-    }
+    assert_eq!(observed.len(), case.estimates.len());
+    assert_eq!(fit.covariance.len(), 14);
     for (i, effect) in observed.iter().enumerate() {
-        close(effect.estimate, expected[i]);
-        close(effect.std_error.unwrap().powi(2), covariance[i][i]);
-        for (j, &value) in covariance[i].iter().enumerate() {
+        close(effect.estimate, case.estimates[i]);
+        close(effect.std_error.unwrap(), case.std_errors[i]);
+        assert_eq!(fit.covariance[i].len(), 14);
+        for (j, &value) in case.covariance[i].iter().enumerate() {
             close(fit.covariance[i][j], value);
             assert_eq!(fit.covariance[i][j], fit.covariance[j][i]);
         }

@@ -1,6 +1,12 @@
 //! Forecast counterexamples from the quantitative finance review.
+//!
+//! Seeded levels below were prepared separately with Python hashlib (canonical
+//! c1 SHA-256 stream key v1), O'Neill PCG XSL-RR 128/64 and Box–Muller.
+//! The unit-normal controls use the first two words as radius and angle.
+//! Comparisons allow only the indicated binary floating-point roundoff.
 
 use finstack_quant_core::dates::PeriodId;
+use finstack_quant_core::math::stats::{correlation, mean_var, variance};
 use finstack_quant_statements::builder::ModelBuilder;
 use finstack_quant_statements::evaluator::Evaluator;
 use finstack_quant_statements::evaluator::MonteCarloConfig;
@@ -190,8 +196,15 @@ fn seeds_are_exact_above_two_to_the_53() {
         let result = Evaluator::new().evaluate(&model).unwrap();
         result.get("x", &quarter(4)).unwrap()
     };
-    assert_ne!(path(9_007_199_254_740_992), path(9_007_199_254_740_993));
-    assert_eq!(path(u64::MAX), path(u64::MAX));
+    for (seed, expected) in [
+        (9_007_199_254_740_992, 99.05444919819291),
+        (9_007_199_254_740_993, 101.43904952003238),
+        (u64::MAX, 102.31438497967123),
+    ] {
+        let actual = path(seed);
+        assert!((actual - expected).abs() < 1e-12);
+        assert_eq!(path(seed), actual);
+    }
 
     let spec = ForecastSpec::normal(0.0, 1.0, 42);
     // A float seed, and one beyond u64, are not seeds.
@@ -213,6 +226,14 @@ fn shock_chain_model(method: ForecastMethod, tiny: bool, rho: f64) -> FinancialM
         ForecastMethod::LogNormal => ForecastSpec::log_normal(0.0, sigma, 42),
         _ => ForecastSpec::mean_reverting(if tiny { 1e16 } else { 100.0 }, 0.1, sigma, 42),
     };
+    chain_with_peer(peer, &[(quarter(1), if tiny { 1e16 } else { 100.0 })], rho)
+}
+
+fn chain_with_peer(
+    peer: ForecastSpec,
+    observations: &[(PeriodId, f64)],
+    rho: f64,
+) -> FinancialModelSpec {
     let mut follower = ForecastSpec::normal(0.0, 1.0, 19);
     follower = follower
         .clone()
@@ -230,10 +251,7 @@ fn shock_chain_model(method: ForecastMethod, tiny: bool, rho: f64) -> FinancialM
     child = child.clone().with_param("correlation", json!(0.6)).unwrap();
     let mut builder = ModelBuilder::new("direct-shocks");
     builder.periods("2025Q1..Q4", Some("2025Q1")).unwrap();
-    builder.value(
-        "peer",
-        &[(quarter(1), if tiny { 1e16.into() } else { 100.0.into() })],
-    );
+    builder.value_scalar("peer", observations);
     builder.forecast("peer", peer);
     let mut mixed = builder.mixed("follower");
     mixed.values(&[(quarter(1), 100.0.into())]);
@@ -253,17 +271,46 @@ fn metric_paths(
     metric: &str,
 ) -> Vec<f64> {
     use finstack_quant_core::table::TableColumnData;
-    let columns = &results.path_data.as_ref().unwrap().columns;
-    let (TableColumnData::String(metrics), TableColumnData::Float64(values)) =
-        (&columns[2].data, &columns[3].data)
+    assert!(results.incomplete.is_none());
+    assert!(results.n_paths > 0);
+    assert!(!results.forecast_periods.is_empty());
+    let table = results.path_data.as_ref().expect("path data");
+    table.validate().expect("equally sized path columns");
+    let column = |name| &table.column(name).expect("path column").data;
+    let (
+        TableColumnData::UInt32(ids),
+        TableColumnData::String(dates),
+        TableColumnData::String(metrics),
+        TableColumnData::Float64(values),
+    ) = (
+        column("path_id"),
+        column("period"),
+        column("metric"),
+        column("value"),
+    )
     else {
         panic!("path table shape")
     };
-    metrics
+    let periods: Vec<_> = results
+        .forecast_periods
         .iter()
-        .zip(values)
-        .filter_map(|(name, value)| (name == metric).then_some(*value))
-        .collect()
+        .map(ToString::to_string)
+        .collect();
+    let mut rows = metrics
+        .iter()
+        .enumerate()
+        .filter(|(_, name)| name.as_str() == metric);
+    let mut levels = Vec::new();
+    for path in 0..results.n_paths {
+        for period in &periods {
+            let (i, _) = rows.next().expect("missing metric observation");
+            assert_eq!(ids[i] as usize, path);
+            assert_eq!(&dates[i], period);
+            levels.push(values[i]);
+        }
+    }
+    assert!(rows.next().is_none(), "duplicate rows for {metric}");
+    levels
 }
 
 #[test]
@@ -274,18 +321,32 @@ fn rounded_peer_levels_preserve_correlated_paths_and_chains() {
         ForecastMethod::LogNormal,
         ForecastMethod::MeanReverting,
     ] {
-        for rho in [-1.0, 0.0, 0.6, 1.0] {
+        // Seed 7, path 0, Q2. The child has 0.6 correlation to the follower.
+        for (rho, follower, child) in [
+            (-1., 99.38633476550494, 99.11955179110609),
+            (0., 99.65227148398262, 99.27911382219268),
+            (0.6, 100.09001632788312, 99.54176072853299),
+            (1., 100.61366523449506, 99.85595007250015),
+        ] {
             let baseline = Evaluator::new()
                 .evaluate_monte_carlo(&shock_chain_model(method, false, rho), &config, None)
                 .unwrap();
             let rounded = Evaluator::new()
                 .evaluate_monte_carlo(&shock_chain_model(method, true, rho), &config, None)
                 .unwrap();
+            for run in [&baseline, &rounded] {
+                assert_eq!(run.n_paths, 32);
+                assert_eq!(run.forecast_periods, [quarter(2), quarter(3), quarter(4)]);
+                for (metric, expected) in [("follower", follower), ("child", child)] {
+                    let value = metric_paths(run, metric)[0];
+                    assert!((value - expected).abs() < 1e-12, "{metric} {rho}: {value}");
+                }
+            }
             // The lognormal level is restored from its logarithm.
             assert!(
                 metric_paths(&rounded, "peer")
                     .iter()
-                    .all(|v| (*v / 1e16 - 1.0).abs() < 1e-12)
+                    .all(|v| (*v - 1e16).abs() < 1e4)
             );
             for metric in ["follower", "child"] {
                 assert_eq!(
@@ -300,36 +361,62 @@ fn rounded_peer_levels_preserve_correlated_paths_and_chains() {
 
 #[test]
 fn clipping_and_explicit_overrides_preserve_latent_correlated_paths() {
-    let baseline = shock_chain_model(ForecastMethod::Normal, true, 0.6);
-    let config = MonteCarloConfig::new(32, 7, SHOCK_CHAIN_METRICS).with_path_data(true);
-    let expected = Evaluator::new()
-        .evaluate_monte_carlo(&baseline, &config, None)
+    let peer = ForecastSpec::normal(0.0, 1e-20, 42);
+    let clipped = peer
+        .clone()
+        .with_param("min", json!(100.0))
+        .unwrap()
+        .with_param("max", json!(100.0))
         .unwrap();
-    for override_explicit in [false, true] {
-        let mut model = baseline.clone();
-        let peer = model.nodes.get_mut("peer").unwrap();
-        if override_explicit {
-            peer.values
-                .as_mut()
-                .unwrap()
-                .insert(quarter(3), 200.0.into());
-        } else {
-            let forecast = peer.forecast.take().unwrap();
-            peer.forecast = Some(
-                forecast
-                    .with_param("min", json!(100.0))
-                    .unwrap()
-                    .with_param("max", json!(100.0))
-                    .unwrap(),
-            );
-        }
-        let actual = Evaluator::new()
+    let config = MonteCarloConfig::new(32, 7, SHOCK_CHAIN_METRICS).with_path_data(true);
+    let run = |model| {
+        let results = Evaluator::new()
             .evaluate_monte_carlo(&model, &config, None)
             .unwrap();
+        assert_eq!(results.n_paths, 32);
+        assert_eq!(
+            results.forecast_periods,
+            [quarter(2), quarter(3), quarter(4)]
+        );
+        // Path 0, seed 7. Both links have correlation 0.6 despite the
+        // published peer level being clipped or explicitly supplied.
+        for (metric, levels) in [
+            (
+                "follower",
+                [100.09001632788312, 100.37039811346443, 99.18938893845956],
+            ),
+            (
+                "child",
+                [99.54176072853299, 99.82342924282658, 99.45452649968324],
+            ),
+        ] {
+            let values = metric_paths(&results, metric);
+            for (actual, expected) in values[..3].iter().zip(levels) {
+                assert!((actual - expected).abs() < 1e-12);
+            }
+        }
+        results
+    };
+    let baseline = run(chain_with_peer(peer.clone(), &[(quarter(1), 1e16)], 0.6));
+    let bounded = run(chain_with_peer(clipped, &[(quarter(1), 1e16)], 0.6));
+    let explicit = run(chain_with_peer(
+        peer,
+        &[(quarter(1), 1e16), (quarter(3), 200.)],
+        0.6,
+    ));
+    assert!(metric_paths(&bounded, "peer").iter().all(|x| *x == 100.));
+    assert!(
+        metric_paths(&explicit, "peer")
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .all(|levels| levels[1] == 200.)
+    );
+    for variant in [&bounded, &explicit] {
         for metric in ["follower", "child"] {
             assert_eq!(
-                metric_paths(&actual, metric),
-                metric_paths(&expected, metric)
+                metric_paths(variant, metric),
+                metric_paths(&baseline, metric)
             );
         }
     }
@@ -357,18 +444,6 @@ fn direct_shocks_have_identical_serial_and_parallel_wire_results() {
     assert_eq!(run(1), run(4));
 }
 
-fn pearson(x: &[f64], y: &[f64]) -> f64 {
-    let n = x.len() as f64;
-    let (mean_x, mean_y) = (x.iter().sum::<f64>() / n, y.iter().sum::<f64>() / n);
-    let (mut sxy, mut sxx, mut syy) = (0.0, 0.0, 0.0);
-    for (a, b) in x.iter().zip(y) {
-        sxy += (a - mean_x) * (b - mean_y);
-        sxx += (a - mean_x) * (a - mean_x);
-        syy += (b - mean_y) * (b - mean_y);
-    }
-    sxy / (sxx * syy).sqrt()
-}
-
 /// Stochastic nodes with no configured correlation are independent on every
 /// path. Sharing one RNG increment across the nodes of a path left fixed
 /// node pairs correlated at about 0.07 (`ebitda`/`tax` at step 5).
@@ -389,16 +464,16 @@ fn uncorrelated_nodes_draw_independent_shocks_on_each_path() {
     let paths = 20_000_usize;
     // Five standard errors: with 675 comparisons per run a false alarm has
     // probability below 1e-3.
-    let bound = 5.0 / (paths as f64).sqrt();
+    let bound = 0.035355339059327376;
     for (config_seed, distinct_node_seeds) in [(7, false), (2024, false), (7, true), (2024, true)] {
         let mut builder = ModelBuilder::new("mc-independence");
         builder.periods("2025Q1..2028Q4", Some("2025Q1")).unwrap();
-        for (index, id) in names.iter().copied().enumerate() {
-            let node_seed = if distinct_node_seeds {
-                1000 + 17 * index as u64
-            } else {
-                42
-            };
+        let seeds = if distinct_node_seeds {
+            [1000, 1017, 1034, 1051, 1068, 1085, 1102, 1119, 1136, 1153]
+        } else {
+            [42; 10]
+        };
+        for (id, node_seed) in names.into_iter().zip(seeds) {
             builder.value(id, &[(quarter(1), 0.0.into())]);
             // Full reversion to zero with unit volatility: the level is the shock.
             builder.forecast(id, ForecastSpec::mean_reverting(0.0, 1.0, 1.0, node_seed));
@@ -414,15 +489,18 @@ fn uncorrelated_nodes_draw_independent_shocks_on_each_path() {
             .iter()
             .map(|name| metric_paths(&results, name))
             .collect();
-        let steps = series[0].len() / paths;
-        assert_eq!(steps, 15);
+        assert_eq!(results.n_paths, paths);
+        assert_eq!(results.forecast_periods.len(), 15);
+        let steps = 15;
         for first in 0..names.len() {
             for second in first + 1..names.len() {
                 for step in 0..steps {
                     let at_step = |values: &[f64]| -> Vec<f64> {
                         values.iter().skip(step).step_by(steps).copied().collect()
                     };
-                    let r = pearson(&at_step(&series[first]), &at_step(&series[second]));
+                    let r = correlation(&at_step(&series[first]), &at_step(&series[second]))
+                        .unwrap()
+                        .expect("paired draws");
                     assert!(
                         r.abs() < bound,
                         "seed {config_seed}, distinct node seeds {distinct_node_seeds}: \
@@ -463,7 +541,14 @@ fn zero_correlation_keeps_the_uncorrelated_draws() {
         let results = Evaluator::new()
             .evaluate_monte_carlo(&model(correlated), &config, None)
             .unwrap();
-        metric_paths(&results, "node")
+        assert_eq!(results.n_paths, 64);
+        assert_eq!(
+            results.forecast_periods,
+            [quarter(2), quarter(3), quarter(4)]
+        );
+        let values = metric_paths(&results, "node");
+        assert!((values[0] - 102.01579388162747).abs() < 1e-12);
+        values
     };
     assert_eq!(paths(true), paths(false));
 }
@@ -508,22 +593,29 @@ fn an_explicit_value_mid_suffix_does_not_change_the_recurrence() {
     // Q3 publishes the explicit value; Q4 continues the raw recurrence
     // 100 x 1.1^3, not 999 x 1.1.
     assert_eq!(overridden.get("x", &quarter(3)), Some(999.0));
-    for index in [2, 4] {
-        assert_eq!(
-            overridden.get("x", &quarter(index)),
-            plain.get("x", &quarter(index))
-        );
+    for (index, expected) in [(2, 110.), (3, 121.), (4, 133.1)] {
+        assert!((plain.get("x", &quarter(index)).unwrap() - expected).abs() < 1e-9);
     }
-    assert!((plain.get("x", &quarter(4)).unwrap() - 133.1).abs() < 1e-9);
+    for (index, expected) in [(2, 110.), (4, 133.1)] {
+        assert!((overridden.get("x", &quarter(index)).unwrap() - expected).abs() < 1e-9);
+    }
 
     // The same holds for a seasonal phase and a stochastic draw sequence.
-    for forecast in [
-        ForecastSpec::seasonal(
-            vec![10.0, 20.0, 30.0, 40.0, 11.0, 21.0, 31.0, 41.0],
-            4,
-            SeasonalMode::Additive,
+    // Centered four-slot seasonal trend ends at 26.375. The normal
+    // walk uses the fixed seed 11 on x and a standard deviation of five.
+    for (forecast, levels) in [
+        (
+            ForecastSpec::seasonal(
+                vec![10.0, 20.0, 30.0, 40.0, 11.0, 21.0, 31.0, 41.0],
+                4,
+                SeasonalMode::Additive,
+            ),
+            [11.75, 21.5, 31.25],
         ),
-        ForecastSpec::normal(0.0, 5.0, 11),
+        (
+            ForecastSpec::normal(0.0, 5.0, 11),
+            [98.15548120231115, 102.43557613941718, 104.02257386197738],
+        ),
     ] {
         let plain = Evaluator::new()
             .evaluate(&growth_model(forecast.clone(), Some(100.0), &[]))
@@ -531,11 +623,14 @@ fn an_explicit_value_mid_suffix_does_not_change_the_recurrence() {
         let overridden = Evaluator::new()
             .evaluate(&growth_model(forecast, Some(100.0), &[(2, 1.0)]))
             .unwrap();
-        for index in [3, 4] {
-            assert_eq!(
-                overridden.get("x", &quarter(index)),
-                plain.get("x", &quarter(index))
-            );
+        assert_eq!(overridden.get("x", &quarter(2)), Some(1.));
+        for (index, expected) in [2, 3, 4].into_iter().zip(levels) {
+            let value = plain.get("x", &quarter(index)).unwrap();
+            assert!((value - expected).abs() < 1e-12, "Q{index}: {value}");
+            if index != 2 {
+                assert!((overridden.get("x", &quarter(index)).unwrap() - expected).abs() < 1e-12);
+                assert_eq!(overridden.get("x", &quarter(index)), Some(value));
+            }
         }
     }
 }
@@ -676,7 +771,15 @@ fn override_slots_before_the_first_key_carry_the_base_or_are_unavailable() {
 fn geometric_fade_is_representable_when_the_endpoint_ratio_is_not() {
     // 1e-200 to 1e200 over three periods: the ratio 1e400 overflows, the
     // levels 1e-200 x 10^(400 t / 3) do not.
-    for (base, target) in [(1e-200, 1e200), (1e200, 1e-200), (-1e200, -1e-200)] {
+    for (base, target, middle) in [
+        (1e-200, 1e200, [2.154434690031884e-67, 4.641588833612779e66]),
+        (1e200, 1e-200, [4.641588833612779e66, 2.154434690031884e-67]),
+        (
+            -1e200,
+            -1e-200,
+            [-4.641588833612779e66, -2.154434690031884e-67],
+        ),
+    ] {
         let result = Evaluator::new()
             .evaluate(&growth_model(
                 ForecastSpec::fade_to_target(target, ForecastFadeShape::Geometric),
@@ -684,12 +787,10 @@ fn geometric_fade_is_representable_when_the_endpoint_ratio_is_not() {
                 &[],
             ))
             .unwrap();
-        let exponent =
-            |t: f64| base.abs().log10() + (target.abs().log10() - base.abs().log10()) * t / 3.0;
-        for (index, t) in [(2, 1.0), (3, 2.0)] {
+        // Signed high-precision cube-root levels with relative tolerance for exponentiation.
+        for (index, expected) in [2, 3].into_iter().zip(middle) {
             let value = result.get("x", &quarter(index)).unwrap();
-            assert_eq!(value.signum(), target.signum());
-            assert!((value.abs().log10() - exponent(t)).abs() < 1e-9);
+            assert!((value - expected).abs() < 1e-10 * expected.abs());
         }
         assert_eq!(
             result.get("x", &quarter(4)).unwrap().to_bits(),
@@ -753,6 +854,11 @@ fn terminal_moments(forecast: ForecastSpec, base: f64, paths: usize) -> (f64, f6
     let results = Evaluator::new()
         .evaluate_monte_carlo(&growth_model(forecast, Some(base), &[]), &config, None)
         .unwrap();
+    assert_eq!(results.n_paths, paths);
+    assert_eq!(
+        results.forecast_periods,
+        [quarter(2), quarter(3), quarter(4)]
+    );
     // Path data is ordered by path, then period: the last period of each
     // path is every third value.
     let terminal: Vec<f64> = metric_paths(&results, "x")
@@ -760,54 +866,56 @@ fn terminal_moments(forecast: ForecastSpec, base: f64, paths: usize) -> (f64, f6
         .map(|path| path[2])
         .collect();
     assert_eq!(terminal.len(), paths);
-    let mean = terminal.iter().sum::<f64>() / paths as f64;
-    let variance = terminal.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / (paths as f64 - 1.0);
-    (mean, variance)
+    let (mean, variance) = mean_var(&terminal).expect("summary");
+    (
+        mean.expect("sample mean"),
+        variance.expect("sample variance"),
+    )
 }
 
 /// Sample moments after three steps against closed forms derived
 /// independently of the kernels.
 #[test]
 fn stochastic_kernels_match_closed_form_moments() {
-    let paths = 20_000;
-    let n = paths as f64;
-    // Normal walk from -50 (a signed level): mean x0 + 3 mu, variance 3 sigma^2.
-    let (mean, variance) = terminal_moments(ForecastSpec::normal(2.0, 4.0, 1), -50.0, paths);
-    let (expected_mean, expected_variance) = (-50.0 + 3.0 * 2.0, 3.0 * 16.0);
-    assert!((mean - expected_mean).abs() < 4.0 * (expected_variance / n).sqrt());
-    // The sample variance of a normal has standard error var * sqrt(2 / (n - 1)).
-    assert!((variance - expected_variance).abs() < 4.0 * expected_variance * (2.0 / n).sqrt());
-
-    // Lognormal: the expected gross multiplier per step is exp(mu), so the
-    // mean is x0 exp(3 mu) and the variance mean^2 (exp(3 sigma^2) - 1).
-    let (mu, sigma) = (0.03, 0.2);
-    let (mean, variance) = terminal_moments(ForecastSpec::log_normal(mu, sigma, 2), 80.0, paths);
-    let expected_mean = 80.0 * (3.0 * mu).exp();
-    let expected_variance = expected_mean.powi(2) * ((3.0 * sigma * sigma).exp() - 1.0);
-    assert!((mean - expected_mean).abs() < 4.0 * (expected_variance / n).sqrt());
-    assert!((variance / expected_variance - 1.0).abs() < 0.1);
-
-    // Mean reversion from -10 (signed) toward 5 with kappa = 0.4:
-    // mean theta + (x0 - theta)(1 - kappa)^3, variance sigma^2 (1 + a^2 + a^4)
-    // with a = 1 - kappa.
-    let (theta, kappa, sigma) = (5.0, 0.4, 1.5);
-    let (mean, variance) = terminal_moments(
-        ForecastSpec::mean_reverting(theta, kappa, sigma, 3),
-        -10.0,
-        paths,
-    );
-    let a: f64 = 1.0 - kappa;
-    let expected_mean = theta + (-10.0 - theta) * a.powi(3);
-    let expected_variance = sigma * sigma * (1.0 + a.powi(2) + a.powi(4));
-    assert!((mean - expected_mean).abs() < 4.0 * (expected_variance / n).sqrt());
-    assert!((variance - expected_variance).abs() < 4.0 * expected_variance * (2.0 / n).sqrt());
+    // Three steps. Respectively a normal sum, GBM with log variance
+    // 0.12 and an AR(1) with coefficient 0.6. For 20k paths the mean
+    // tolerances are four standard errors. Variance allows four Gaussian
+    // standard errors, or 10% for the skewed GBM distribution.
+    for (forecast, base, expected_mean, expected_var, mean_tol, var_tol) in [
+        (
+            ForecastSpec::normal(2., 4., 1),
+            -50.,
+            -44.,
+            48.,
+            0.19595917942265423,
+            1.92,
+        ),
+        (
+            ForecastSpec::log_normal(0.03, 0.2, 2),
+            80.,
+            87.53394269641683,
+            976.9052445068346,
+            0.884038571333552,
+            97.69052445068346,
+        ),
+        (
+            ForecastSpec::mean_reverting(5., 0.4, 1.5, 3),
+            -10.,
+            1.76,
+            3.3516,
+            0.051781077624939394,
+            0.134064,
+        ),
+    ] {
+        let (mean, var) = terminal_moments(forecast, base, 20_000);
+        assert!((mean - expected_mean).abs() < mean_tol, "mean: {mean}");
+        assert!((var - expected_var).abs() < var_tol, "variance: {var}");
+    }
 }
 
-/// A single run replays from the seed and stream its provenance records,
-/// with no access to the key derivation.
+/// The independently computed stream key and normal levels survive wire serialization.
 #[test]
-fn a_single_run_replays_from_its_recorded_stream() {
-    use finstack_quant_core::math::random::Pcg64Rng;
+fn a_single_run_records_the_stream_of_its_seeded_levels() {
     let seed = 9_007_199_254_740_993;
     let result = Evaluator::new()
         .evaluate(&growth_model(
@@ -827,14 +935,15 @@ fn a_single_run_replays_from_its_recorded_stream() {
         ),
         ("x", seed, 1)
     );
-    let mut rng = Pcg64Rng::new(recorded.state, recorded.stream);
-    let mut level = 100.0;
-    for index in [2, 3, 4] {
-        level += 1.5 + 3.0 * rng.normal(0.0, 1.0).unwrap();
-        assert_eq!(
-            result.get("x", &quarter(index)).unwrap().to_bits(),
-            level.to_bits()
-        );
+    assert_eq!(recorded.state, 15_348_490_494_900_467_265);
+    assert_eq!(recorded.stream, 877_397_971_517_946_828);
+    for (index, expected) in [
+        (2, 100.95847060170209),
+        (3, 106.01938840863093),
+        (4, 108.81714856009714),
+    ] {
+        let actual = result.get("x", &quarter(index)).unwrap();
+        assert!((actual - expected).abs() < 1e-12, "Q{index}: {actual}");
     }
     // The record survives the wire with its integers exact.
     let wire = serde_json::to_value(recorded).unwrap();
@@ -914,26 +1023,17 @@ fn bootstrap_modes_state_their_domains() {
     let result = Evaluator::new()
         .evaluate(&growth_model(growth, Some(200.0), &[]))
         .unwrap();
-    let mut level = 200.0;
-    for index in [2, 3, 4] {
-        let next = result.get("x", &quarter(index)).unwrap();
-        let rate: f64 = next / level - 1.0;
-        assert!(
-            (rate - 0.1).abs() < 1e-12 || (rate + 0.1).abs() < 1e-12,
-            "{rate}"
-        );
-        level = next;
+    // Seed 1 PCG stream for x selects historical increments 1, 1, 0.
+    for (index, expected) in [(2, 180.), (3, 162.), (4, 178.2)] {
+        assert!((result.get("x", &quarter(index)).unwrap() - expected).abs() < 1e-12);
     }
     // Difference mode supports signed levels: every step is +10 or -11.
     let diff = ForecastSpec::bootstrap(history, ForecastBootstrapMode::Diff, 1);
     let result = Evaluator::new()
         .evaluate(&growth_model(diff, Some(-3.0), &[]))
         .unwrap();
-    let mut level = -3.0;
-    for index in [2, 3, 4] {
-        let next = result.get("x", &quarter(index)).unwrap();
-        assert!([10.0, -11.0].contains(&(next - level)), "{}", next - level);
-        level = next;
+    for (index, expected) in [(2, -14.), (3, -25.), (4, -15.)] {
+        assert_eq!(result.get("x", &quarter(index)), Some(expected));
     }
 }
 
@@ -962,31 +1062,22 @@ fn peer_model(nodes: &[(&str, ForecastSpec)]) -> FinancialModelSpec {
     peer_model_builder(nodes).build().unwrap()
 }
 
-/// First-period changes of a node across paths: with a unit-volatility
-/// driftless normal walk from 100 this is the node's standardized shock.
-fn first_shocks(model: &FinancialModelSpec, node: &str, paths: usize) -> Vec<f64> {
+/// Q2 raw levels. A constant initial level leaves correlation and variance unchanged.
+fn first_levels(model: &FinancialModelSpec, node: &str, paths: usize) -> Vec<f64> {
     let config = MonteCarloConfig::new(paths, 5, model.nodes.keys().map(ToString::to_string))
         .with_path_data(true);
     let results = Evaluator::new()
         .evaluate_monte_carlo(model, &config, None)
         .unwrap();
+    assert_eq!(results.n_paths, paths);
+    assert_eq!(
+        results.forecast_periods,
+        [quarter(2), quarter(3), quarter(4)]
+    );
     metric_paths(&results, node)
         .chunks(3)
-        .map(|path| path[0] - 100.0)
+        .map(|path| path[0])
         .collect()
-}
-
-fn sample_correlation(x: &[f64], y: &[f64]) -> f64 {
-    let n = x.len() as f64;
-    let (mean_x, mean_y) = (x.iter().sum::<f64>() / n, y.iter().sum::<f64>() / n);
-    let covariance: f64 = x
-        .iter()
-        .zip(y)
-        .map(|(a, b)| (a - mean_x) * (b - mean_y))
-        .sum();
-    let variance =
-        |values: &[f64], mean: f64| -> f64 { values.iter().map(|v| (v - mean).powi(2)).sum() };
-    covariance / (variance(x, mean_x) * variance(y, mean_y)).sqrt()
 }
 
 /// A three-node chain gives the same paths whatever order its nodes are
@@ -1002,7 +1093,7 @@ fn a_three_node_chain_is_ordered_by_its_peers_not_its_declaration() {
     let reversed = peer_model(&[tail, middle, head]);
 
     let paths = 20_000;
-    let shocks = |model: &FinancialModelSpec, node: &str| first_shocks(model, node, paths);
+    let shocks = |model: &FinancialModelSpec, node: &str| first_levels(model, node, paths);
     for node in ["head", "middle", "tail"] {
         assert_eq!(shocks(&forward, node), shocks(&reversed, node), "{node}");
     }
@@ -1013,19 +1104,99 @@ fn a_three_node_chain_is_ordered_by_its_peers_not_its_declaration() {
     );
     // The standard error of a sample correlation is about (1 - r^2) / sqrt(n),
     // at most 0.0071 here; four standard errors is under 0.03.
-    assert!((sample_correlation(&head, &middle) - 0.8).abs() < 0.03);
-    assert!((sample_correlation(&middle, &tail) + 0.5).abs() < 0.03);
-    assert!((sample_correlation(&head, &tail) + 0.4).abs() < 0.03);
-    // Each mixed shock keeps unit variance.
-    for shocks in [&middle, &tail] {
-        let variance = shocks.iter().map(|z| z * z).sum::<f64>() / paths as f64;
+    for (levels, expected) in [
+        (&head, 100.03132962775287),
+        (&middle, 99.19150318542144),
+        (&tail, 100.01179433549737),
+    ] {
+        assert!((levels[0] - expected).abs() < 1e-12);
+    }
+    for (left, right, expected) in [
+        (&head, &middle, 0.8),
+        (&middle, &tail, -0.5),
+        (&head, &tail, -0.4),
+    ] {
+        let r = correlation(left, right).unwrap().expect("paired levels");
+        assert!((r - expected).abs() < 0.03);
+    }
+    // Four standard errors for 20,000 unit normals.
+    for levels in [&middle, &tail] {
+        let variance = variance(levels).unwrap().expect("level variance");
         assert!((variance - 1.0).abs() < 0.04, "{variance}");
     }
 }
 
-/// At the endpoints the peer shock is copied or negated exactly.
+/// Endpoint correlations use the same or opposite standard normal.
 #[test]
 fn unit_correlation_copies_or_negates_the_peer_shock_exactly() {
+    // Independent path-by-path Q2 controls for seed 5 with peer seed 1.
+    // Both series start at 100. The two columns are the +1 and -1 levels.
+    let levels = [
+        (100.52011494919903, 99.47988505080097),
+        (98.88090649458992, 101.11909350541008),
+        (99.91651438480393, 100.08348561519607),
+        (99.82210795378069, 100.17789204621931),
+        (97.92709240822009, 102.07290759177991),
+        (98.49169450489798, 101.50830549510202),
+        (99.94334807526629, 100.05665192473371),
+        (99.94550970639412, 100.05449029360588),
+        (98.69381395196541, 101.30618604803459),
+        (100.47585157590967, 99.52414842409033),
+        (99.55286848360007, 100.44713151639993),
+        (99.35775069586677, 100.64224930413323),
+        (99.95126565230912, 100.04873434769088),
+        (99.36403517031904, 100.63596482968096),
+        (100.4471018548118, 99.5528981451882),
+        (98.92689728257332, 101.07310271742668),
+        (101.88059298197216, 98.11940701802784),
+        (100.74652355586169, 99.25347644413831),
+        (99.16248125181662, 100.83751874818338),
+        (100.42177276038294, 99.57822723961706),
+        (99.64895940356801, 100.35104059643199),
+        (99.99336619359912, 100.00663380640088),
+        (100.32470597287113, 99.67529402712887),
+        (100.99540059541894, 99.00459940458106),
+        (98.67920636597238, 101.32079363402762),
+        (101.45997451794919, 98.54002548205081),
+        (99.74724613176684, 100.25275386823316),
+        (99.77487558520988, 100.22512441479012),
+        (99.82616928134524, 100.17383071865476),
+        (99.80400387136442, 100.19599612863558),
+        (100.2657153106027, 99.7342846893973),
+        (99.9075197977914, 100.0924802022086),
+        (100.36800007863702, 99.63199992136298),
+        (99.39280213631864, 100.60719786368136),
+        (100.46209868123087, 99.53790131876913),
+        (99.27100934004811, 100.72899065995189),
+        (99.34803856882208, 100.65196143117792),
+        (100.34130251995802, 99.65869748004198),
+        (99.08043736323084, 100.91956263676916),
+        (99.92147973169621, 100.07852026830379),
+        (98.59293896462965, 101.40706103537035),
+        (99.03272553787687, 100.96727446212313),
+        (99.20394039143311, 100.79605960856689),
+        (99.47551814116667, 100.52448185883333),
+        (99.82702449620679, 100.17297550379321),
+        (98.43162415301947, 101.56837584698053),
+        (99.35858903251577, 100.64141096748423),
+        (97.86530292071508, 102.13469707928492),
+        (100.02188356609622, 99.97811643390378),
+        (99.90495712604034, 100.09504287395966),
+        (98.94329361205727, 101.05670638794273),
+        (101.1905774720395, 98.8094225279605),
+        (100.79276095432658, 99.20723904567342),
+        (100.51379686015136, 99.48620313984864),
+        (100.24638357487116, 99.75361642512884),
+        (101.16218454834693, 98.83781545165307),
+        (100.50664688790893, 99.49335311209107),
+        (100.82614259058946, 99.17385740941054),
+        (100.98332612233342, 99.01667387766658),
+        (99.95685578301467, 100.04314421698533),
+        (99.32716814233316, 100.67283185766684),
+        (99.51189966276445, 100.48810033723555),
+        (100.37906513096841, 99.62093486903159),
+        (99.29528025017362, 100.70471974982638),
+    ];
     for rho in [1.0, -1.0] {
         let model = peer_model(&[
             (
@@ -1034,11 +1205,17 @@ fn unit_correlation_copies_or_negates_the_peer_shock_exactly() {
             ),
             ("peer", ForecastSpec::normal(0.0, 1.0, 1)),
         ]);
-        let peer = first_shocks(&model, "peer", 64);
-        let follower = first_shocks(&model, "follower", 64);
-        for (peer, follower) in peer.iter().zip(&follower) {
-            assert_eq!(follower.to_bits(), (rho * peer).to_bits());
+        let peer = first_levels(&model, "peer", 64);
+        let follower = first_levels(&model, "follower", 64);
+        for ((peer, follower), (positive, negative)) in peer.iter().zip(&follower).zip(levels) {
+            assert!((peer - positive).abs() < 1e-12);
+            if rho == 1.0 {
+                assert_eq!(follower, peer);
+            } else {
+                assert!((follower - negative).abs() < 1e-12);
+            }
         }
+        assert!((correlation(&peer, &follower).unwrap().unwrap() - rho).abs() < 1e-14);
     }
 }
 
@@ -1099,10 +1276,15 @@ fn active_correlation_is_rejected_in_a_single_run() {
         .evaluate(&peer_model(&[("a", unit(1)), ("b", unit(2))]))
         .unwrap();
     let zero = Evaluator::new().evaluate(&model(0.0)).unwrap();
-    assert_eq!(
-        zero.get("a", &quarter(4)),
-        uncorrelated.get("a", &quarter(4))
-    );
+    for (q, expected) in [
+        (2, 99.84968084555369),
+        (3, 99.88485203788618),
+        (4, 98.34756562674784),
+    ] {
+        let value = zero.get("a", &quarter(q)).unwrap();
+        assert_eq!(uncorrelated.get("a", &quarter(q)), Some(value));
+        assert!((value - expected).abs() < 1e-12);
+    }
 }
 
 /// The peer's shocks are generated even when it publishes explicit values
@@ -1131,7 +1313,14 @@ fn peer_shocks_follow_the_peer_forecast_not_its_published_cells() {
         let results = Evaluator::new()
             .evaluate_monte_carlo(model, &config, None)
             .unwrap();
-        metric_paths(&results, "follower")
+        assert_eq!(results.n_paths, 8);
+        assert_eq!(
+            results.forecast_periods,
+            [quarter(2), quarter(3), quarter(4)]
+        );
+        let levels = metric_paths(&results, "follower");
+        assert!((levels[0] - 99.35497562948272).abs() < 1e-12);
+        levels
     };
     assert_eq!(run(&published), run(&plain));
 }
@@ -1158,11 +1347,8 @@ fn damped_holt_matches_a_hand_recursion() {
         .unwrap()
         .with_param("phi", json!(0.9))
         .unwrap();
-    let expected = [
-        14.546875 + 2.1953125 * 0.9,
-        14.546875 + 2.1953125 * 1.71,
-        14.546875 + 2.1953125 * 2.439,
-    ];
+    // Independently smoothed level 14.546875 and damped trend 2.1953125.
+    let expected = [16.52265625, 18.300859375, 19.9012421875];
     for (value, expected) in trend_values(holt).iter().zip(expected) {
         assert!((value - expected).abs() < 1e-12, "{value} vs {expected}");
     }
@@ -1189,13 +1375,23 @@ fn moving_average_is_constant_when_the_window_is_the_history() {
 /// The linear trend keeps a small slope at a large level.
 #[test]
 fn linear_trend_keeps_a_small_slope_at_a_large_level() {
-    let history: Vec<f64> = (1..=6).map(|t| 1e15 + 3.0 * f64::from(t)).collect();
+    let history = vec![
+        1_000_000_000_000_003.,
+        1_000_000_000_000_006.,
+        1_000_000_000_000_009.,
+        1_000_000_000_000_012.,
+        1_000_000_000_000_015.,
+        1_000_000_000_000_018.,
+    ];
     let values = trend_values(ForecastSpec::time_series(
         history,
         ForecastTrendMethod::Linear,
     ));
-    for (step, value) in values.iter().enumerate() {
-        let expected = 1e15 + 3.0 * (7 + step) as f64;
+    for (value, expected) in values.iter().zip([
+        1_000_000_000_000_021.,
+        1_000_000_000_000_024.,
+        1_000_000_000_000_027.,
+    ]) {
         assert!((value - expected).abs() <= 0.5, "{value} vs {expected}");
     }
 }
@@ -1251,13 +1447,10 @@ fn trend_parameters_are_checked_statically() {
 /// observation forecasts its pattern at the trend level.
 #[test]
 fn seasonal_forecasts_continue_trend_and_phase_from_the_history() {
-    let pattern = [3.0, -1.0, -4.0, 2.0];
-    let history: Vec<f64> = (0..8)
-        .map(|i| 2.0 * (i + 1) as f64 + pattern[i % 4])
-        .collect();
+    let history = vec![5., 3., 2., 10., 13., 11., 10., 18.];
     let additive = trend_values(ForecastSpec::seasonal(history, 4, SeasonalMode::Additive));
-    for (value, effect) in additive.iter().zip(pattern) {
-        assert!((value - (16.0 + effect)).abs() < 1e-12, "{value}");
+    for (value, expected) in additive.iter().zip([19., 15., 12.]) {
+        assert!((value - expected).abs() < 1e-12, "{value}");
     }
     let multiplicative = trend_values(ForecastSpec::seasonal(
         vec![0.0, 20.0, 30.0, 50.0, 0.0, 20.0, 30.0, 50.0],

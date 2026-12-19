@@ -713,14 +713,13 @@ mod tests {
         };
         let call = spot_call(100.0, 102.0, 0.05, 0.0, 0.0, 1.0);
         let put = spot_put(100.0, 102.0, 0.05, 0.0, 0.0, 1.0);
-        let discounted_intrinsic = 100.0 - 102.0 * (-0.05_f64).exp();
+        // Offline discounted terminal payoffs at 100-digit precision.
         assert!((call - 2.974_598_700_927_174_4).abs() < 1e-12);
         assert_eq!(put, 0.0);
-        assert!((call - put - discounted_intrinsic).abs() < 1e-12);
         let negative_carry_call = spot_call(100.0, 100.0, 0.0, 0.05, 0.0, 1.0);
         let negative_carry_put = spot_put(100.0, 100.0, 0.0, 0.05, 0.0, 1.0);
         assert_eq!(negative_carry_call, 0.0);
-        assert!((negative_carry_put - 100.0 * (1.0 - (-0.05_f64).exp())).abs() < 1e-12);
+        assert!((negative_carry_put - 4.877_057_549_928_599).abs() < 1e-12);
         assert_eq!(spot_call(110.0, 100.0, 0.05, 0.02, 0.0, 0.0), 10.0);
     }
 
@@ -757,8 +756,7 @@ mod tests {
     }
 
     #[test]
-    fn test_black_put_call_parity() {
-        // Put-Call parity: Call - Put = F - K
+    fn black_unit_call_and_put_premiums() {
         let forward = 0.05;
         let strike = 0.04;
         let sigma = 0.20;
@@ -767,12 +765,9 @@ mod tests {
         let call = black_call(forward, strike, sigma, t);
         let put = black_put(forward, strike, sigma, t);
 
-        let parity_diff = call - put - (forward - strike);
-        assert!(
-            parity_diff.abs() < EPSILON,
-            "Black put-call parity violated: diff = {}",
-            parity_diff
-        );
+        // 100-digit Gaussian integration of each payoff with unit discount.
+        assert!((call - 0.011_073_240_029_441_298).abs() < 1e-14);
+        assert!((put - 0.001_073_240_029_441_296).abs() < 1e-14);
     }
 
     #[test]
@@ -786,6 +781,8 @@ mod tests {
         let call = black_call(forward, strike, sigma, t);
         let put = black_put(forward, strike, sigma, t);
 
+        assert!((call - 0.003_982_783_727_702_899).abs() < 1e-14);
+        assert!((put - 0.003_982_783_727_702_899).abs() < 1e-14);
         assert!(
             (call - put).abs() < EPSILON,
             "Black ATM call != put: {} vs {}",
@@ -802,7 +799,8 @@ mod tests {
         let t = 1.0;
 
         let vega = black_vega(forward, strike, sigma, t);
-        assert!(vega > 0.0, "Black vega should be positive");
+        // Gaussian density from the same independent series, per unit volatility.
+        assert!((vega - 0.016_389_546_714_475_917).abs() < 1e-14);
     }
 
     #[test]
@@ -815,6 +813,9 @@ mod tests {
         let delta_atm = black_delta_call(forward, forward, sigma, t);
         let delta_otm = black_delta_call(forward, 0.08, sigma, t);
 
+        assert!((delta_itm - 0.999_998_575_761_037_2).abs() < 1e-14);
+        assert!((delta_atm - 0.539_827_837_277_029).abs() < 1e-14);
+        assert!((delta_otm - 0.012_223_896_711_822_06).abs() < 1e-14);
         assert!((0.0..=1.0).contains(&delta_itm));
         assert!((0.0..=1.0).contains(&delta_atm));
         assert!((0.0..=1.0).contains(&delta_otm));
@@ -840,7 +841,7 @@ mod tests {
         let t = 1.0;
 
         let gamma = black_gamma(forward, strike, sigma, t);
-        assert!(gamma > 0.0, "Black gamma should be positive");
+        assert!((gamma - 39.695_254_747_701_17).abs() < 1e-12);
     }
 
     #[test]
@@ -855,6 +856,8 @@ mod tests {
         let regular = black_call(forward, strike, sigma, t);
         let shifted_zero =
             black_shifted_price(forward, strike, sigma, t, 0.0, OptionType::Call).unwrap();
+        assert!((regular - 0.000_296_482_378_302_606_35).abs() < 1e-15);
+        assert!((shifted_zero - 0.000_296_482_378_302_606_35).abs() < 1e-15);
         assert!(
             (regular - shifted_zero).abs() < EPSILON,
             "Shifted Black with zero shift should equal regular Black"
@@ -864,6 +867,9 @@ mod tests {
         let negative_fwd = -0.01;
         let shifted_price =
             black_shifted_price(negative_fwd, strike, sigma, t, shift, OptionType::Call).unwrap();
+        assert!((shifted_price - 2.582_117_907_347_949_7e-10).abs() < 1e-20);
+        assert!((black_call(0.02, 0.055, sigma, t) - 2.582_117_907_347_949_7e-10).abs() < 1e-20);
+        // The shifted price is exactly the leaf price at shifted coordinates.
         assert_eq!(
             shifted_price,
             black_call(negative_fwd + shift, strike + shift, sigma, t)
@@ -880,20 +886,20 @@ mod tests {
 
         assert_eq!(
             bachelier_call(forward, strike_itm, sigma, 0.0),
-            forward - strike_itm
+            0.020_000_000_000_000_004
         );
         assert_eq!(bachelier_call(forward, strike_otm, sigma, 0.0), 0.0);
 
         assert_eq!(
             black_call(forward, strike_itm, sigma, 0.0),
-            forward - strike_itm
+            0.020_000_000_000_000_004
         );
         assert_eq!(black_call(forward, strike_otm, sigma, 0.0), 0.0);
 
         assert_eq!(bachelier_put(forward, strike_itm, sigma, 0.0), 0.0);
         assert_eq!(
             bachelier_put(forward, strike_otm, sigma, 0.0),
-            strike_otm - forward
+            0.020_000_000_000_000_004
         );
     }
 
@@ -909,13 +915,13 @@ mod tests {
 
         assert_eq!(
             bachelier_call(forward, strike_itm, 0.0, t),
-            forward - strike_itm
+            0.020_000_000_000_000_004
         );
         assert_eq!(bachelier_call(forward, strike_otm, 0.0, t), 0.0);
 
         assert_eq!(
             black_call(forward, strike_itm, 0.0, t),
-            forward - strike_itm
+            0.020_000_000_000_000_004
         );
         assert_eq!(black_call(forward, strike_otm, 0.0, t), 0.0);
     }

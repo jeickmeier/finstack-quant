@@ -38,7 +38,7 @@ pub fn collect_failures(
 fn is_union_failure(kind: &ValidationErrorKind) -> bool {
     matches!(
         kind,
-        ValidationErrorKind::AnyOf | ValidationErrorKind::OneOfNotValid
+        ValidationErrorKind::AnyOf { .. } | ValidationErrorKind::OneOfNotValid { .. }
     )
 }
 
@@ -81,13 +81,13 @@ fn schema_node_at(
     let mut current = root.clone();
     for segment in location {
         match segment {
-            LocationSegment::Property("$ref") => {
+            LocationSegment::Property(name) if name == "$ref" => {
                 let target = current.get("$ref")?.as_str()?;
                 let (next_base, node) = follow_reference(target, &base, resolve)?;
                 base = next_base;
                 current = node;
             }
-            LocationSegment::Property(name) => current = current.get(name)?.clone(),
+            LocationSegment::Property(name) => current = current.get(name.as_ref())?.clone(),
             LocationSegment::Index(position) => current = current.get(position)?.clone(),
         }
     }
@@ -120,13 +120,13 @@ fn expand_failure(
     build: &dyn Fn(&Value) -> Result<jsonschema::Validator>,
 ) -> Vec<Failure> {
     let here = Failure {
-        pointer: error.instance_path.to_string(),
+        pointer: error.instance_path().to_string(),
         message: error.to_string(),
     };
-    if depth == 0 || !is_union_failure(&error.kind) {
+    if depth == 0 || !is_union_failure(error.kind()) {
         return vec![here];
     }
-    let Some((base, node)) = schema_node_at(root, &error.schema_path, resolve) else {
+    let Some((base, node)) = schema_node_at(root, error.evaluation_path(), resolve) else {
         return vec![here];
     };
     let Some(branches) = node.as_array() else {
@@ -136,25 +136,23 @@ fn expand_failure(
         return vec![here];
     }
 
+    let instance: &Value = error.instance();
     if let Some(allowed) = const_union_values(branches) {
         return vec![Failure {
             pointer: here.pointer,
-            message: format!("{} is not one of [{}]", error.instance, allowed.join(", ")),
+            message: format!("{instance} is not one of [{}]", allowed.join(", ")),
         }];
     }
 
-    let candidates = match tagged_candidates(branches, &error.instance) {
+    let candidates = match tagged_candidates(branches, instance) {
         None => branches.iter().collect::<Vec<_>>(),
         Some(candidates) if candidates.is_empty() => {
-            return vec![
-                unknown_tag_failure(branches, &error.instance, &here.pointer).unwrap_or(here),
-            ];
+            return vec![unknown_tag_failure(branches, instance, &here.pointer).unwrap_or(here)];
         }
         Some(candidates) => candidates,
     };
 
-    let Some(best) =
-        best_branch_failures(&candidates, &base, &error.instance, depth, resolve, build)
+    let Some(best) = best_branch_failures(&candidates, &base, instance, depth, resolve, build)
     else {
         return vec![here];
     };

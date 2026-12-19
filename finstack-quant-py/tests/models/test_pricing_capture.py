@@ -2,7 +2,6 @@
 
 from collections.abc import Awaitable, Iterator
 import json
-import math
 import pickle
 import sys
 
@@ -67,7 +66,6 @@ def test_sample_matches_all_for_same_pricing_stream(parallel: bool) -> None:
         assert path["times"] == GRID["times"]
         assert path["states"][0] == CALL["spot"]
         assert path["payoffs"][-1] == path["settlement"]
-        assert path["pv"] == pytest.approx(path["settlement"] * math.exp(-CALL["rate"]))
     assert np.array_equal(paths.to_numpy(), all_paths.to_numpy()[ids])
     assert paths.mask().all()
     assert paths.mask().shape == (3, 4)
@@ -75,10 +73,28 @@ def test_sample_matches_all_for_same_pricing_stream(parallel: bool) -> None:
     assert paths.distribution["count"] == 3
     assert paths.distribution["population"] == "retained_paths"
     assert paths.distribution["currency"] == paths.currency == "USD"
-    assert paths.distribution["median"] == pytest.approx(outcomes.pv.median())
-    assert paths.distribution["percentile_25"] == pytest.approx(outcomes.pv.quantile(0.25))
-    assert paths.distribution["percentile_75"] == pytest.approx(outcomes.pv.quantile(0.75))
-    assert all_paths.outcomes_table().to_pandas().pv.mean() == pytest.approx(result.estimate.mean.amount)
+    # Independent NumPy replay of Philox4x32-10 (seed 71, counters 0..9),
+    # midpoint Box-Muller normals and exact GBM on GRID. USD PVs, linear
+    # quantiles on retained paths 2, 3 and 5, and full-population mean.
+    assert all_paths.outcomes_table().to_pandas().pv.tolist() == pytest.approx(
+        [
+            8.638136160473167,
+            1.4764425672388275,
+            4.8894021528710025,
+            13.311123337210816,
+            13.04494406819325,
+            23.977861270638936,
+            0.0,
+            16.407721408066628,
+            36.72891676972739,
+            21.941704796655678,
+        ],
+        abs=1e-11,
+    )
+    assert paths.distribution["median"] == pytest.approx(13.311123337210816, abs=1e-11)
+    assert paths.distribution["percentile_25"] == pytest.approx(9.10026274504091, abs=1e-11)
+    assert paths.distribution["percentile_75"] == pytest.approx(18.644492303924876, abs=1e-11)
+    assert result.estimate.mean.amount == pytest.approx(14.041625253107568, abs=1e-11)
     assert MonteCarloResult.from_json(result.to_json()).to_json() == result.to_json()
     assert pickle.loads(pickle.dumps(paths)).to_json() == paths.to_json()  # noqa: S301 - trusted round trip
 

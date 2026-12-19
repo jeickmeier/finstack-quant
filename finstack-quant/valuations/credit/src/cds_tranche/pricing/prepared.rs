@@ -134,7 +134,7 @@ impl ProjectedDiscountedRow {
         }
     }
 }
-fn default_date(as_of: Date, start: Date, end: Date, fraction: f64) -> Date {
+pub(super) fn default_date(as_of: Date, start: Date, end: Date, fraction: f64) -> Date {
     let period_days = (end - start).whole_days().max(0);
     let offset_days = (fraction * period_days as f64).round() as i64;
     start

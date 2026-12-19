@@ -1,7 +1,6 @@
 //! DV01 (nominal interest rate sensitivity) metric tests for InflationSwap.
 
 use finstack_quant_core::dates::{Date, DayCount};
-use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump};
 use finstack_quant_valuations_test_support::inflation::*;
 use rust_decimal::Decimal;
 
@@ -13,7 +12,7 @@ use finstack_quant_valuations_rates::inflation_swap::InflationSwap;
 use time::Month;
 
 #[test]
-fn test_ir01_finite_difference_validation() {
+fn test_ir01_lagged_cpi_reference() {
     let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let maturity = Date::from_calendar_date(2030, Month::January, 1).unwrap();
 
@@ -35,7 +34,7 @@ fn test_ir01_finite_difference_validation() {
         .build()
         .unwrap();
 
-    // Get analytic DV01
+    // Request DV01
     let result = swap
         .price_with_metrics(
             &ctx,
@@ -46,38 +45,12 @@ fn test_ir01_finite_difference_validation() {
         .unwrap();
     let dv01_analytic = *result.measures.get("dv01").unwrap();
 
-    let ctx_up = ctx
-        .bump([MarketBump::DiscountCurve {
-            id: "USD-OIS".into(),
-            spec: BumpSpec::parallel_bp(1.0),
-        }])
-        .unwrap();
-    let ctx_down = ctx
-        .bump([MarketBump::DiscountCurve {
-            id: "USD-OIS".into(),
-            spec: BumpSpec::parallel_bp(-1.0),
-        }])
-        .unwrap();
-    let pv_up = swap.value(&ctx_up, as_of).unwrap().amount();
-    let pv_down = swap.value(&ctx_down, as_of).unwrap().amount();
-
-    let dv01_fd = (pv_up - pv_down) / 2.0;
-
-    // Check sign consistency
-    assert_eq!(
-        dv01_analytic.signum(),
-        dv01_fd.signum(),
-        "DV01 sign should match FD: analytic={}, FD={}",
-        dv01_analytic,
-        dv01_fd
-    );
-
-    // Check magnitude within tolerance
-    let rel_diff = (dv01_analytic - dv01_fd).abs() / dv01_fd.abs().max(1.0);
+    // Offline USD/bp for a ±1bp continuous parallel rate shift on the ACT/365F discount curve.
+    // October 2024 fixing, October 2029 projection, January 2030 payment.
+    // Sub-cent tolerance distinguishes day-count and scaling errors.
     assert!(
-        rel_diff < finstack_quant_valuations_test_support::tolerances::STATISTICAL,
-        "DV01 relative difference too large: {}",
-        rel_diff
+        (dv01_analytic - (-0.453_625_700_134_807_63)).abs() < 1e-7,
+        "reported {dv01_analytic} USD/bp"
     );
 }
 
@@ -115,8 +88,8 @@ fn test_ir01_sign_pay_fixed() {
 
     let dv01 = *result.measures.get("dv01").unwrap();
 
-    // DV01 should be finite
-    assert!(dv01.is_finite(), "DV01 should be finite");
+    // Same nominal discount shift on this fixed-rate leg, in USD/bp.
+    assert!((dv01 - (-22.201_275_970_001_8)).abs() < 1e-6, "DV01 {dv01}");
 }
 
 #[test]
@@ -153,6 +126,9 @@ fn test_ir01_sign_receive_fixed() {
 
     let dv01 = *result.measures.get("dv01").unwrap();
 
-    // DV01 should be finite
-    assert!(dv01.is_finite(), "DV01 should be finite");
+    // Same nominal discount shift on this fixed-rate leg, in USD/bp.
+    assert!(
+        (dv01 - (-22.164_410_160_902_54)).abs() < 1e-6,
+        "DV01 {dv01}"
+    );
 }

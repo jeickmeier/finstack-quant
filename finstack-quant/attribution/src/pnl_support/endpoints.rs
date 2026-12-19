@@ -84,8 +84,21 @@ pub(crate) fn volatility_expiry_times(
     Ok((resolve(opening)?, resolve(closing)?))
 }
 
-/// The instrument's market dependencies with each declared credit index
-/// resolved to the hazard curves its pricing consumes.
+/// Commodity instruments declare their forward prices in the same slot
+/// as projected interest rates. A price curve is restored by MarketScalars
+/// and has no rate DV01. Leave undeclared or missing curves in the rate
+/// family so that an absent projection still surfaces a valuation error.
+pub(crate) fn rate_forwards<'a>(
+    deps: &'a MarketDependencies,
+    market: &'a MarketContext,
+) -> impl Iterator<Item = &'a finstack_quant_core::types::CurveId> {
+    deps.curves
+        .forward_curves
+        .iter()
+        .filter(|id| market.curve(id).and_then(|curve| curve.price()).is_none())
+}
+
+/// Expand credit indices to their underlying hazards for attribution.
 ///
 /// A credit index carries either a complete issuer-curve pool or one index
 /// hazard curve; those curves are appended to `curves.credit_curves` so every
@@ -130,17 +143,23 @@ pub(crate) fn attribution_dependencies(
 pub(crate) struct InstrumentFactorUse(MarketRestoreFlags);
 
 impl InstrumentFactorUse {
-    pub(crate) fn of(instrument: &dyn Instrument) -> Self {
-        match instrument.market_dependencies() {
-            Ok(deps) => Self::from_deps(&deps, instrument),
+    pub(crate) fn of(instrument: &dyn Instrument, market: &MarketContext) -> Self {
+        match attribution_dependencies(instrument, market) {
+            Ok(deps) => Self::from_deps(&deps, instrument, market),
             Err(_) => Self(MarketRestoreFlags::all()),
         }
     }
 
-    pub(super) fn from_deps(deps: &MarketDependencies, instrument: &dyn Instrument) -> Self {
+    pub(crate) fn from_deps(
+        deps: &MarketDependencies,
+        instrument: &dyn Instrument,
+        market: &MarketContext,
+    ) -> Self {
+        let rate_count = rate_forwards(deps, market).count();
+        let price_forwards = deps.curves.forward_curves.len() > rate_count;
         let families = [
             (
-                !deps.curves.discount_curves.is_empty() || !deps.curves.forward_curves.is_empty(),
+                !deps.curves.discount_curves.is_empty() || rate_count > 0,
                 MarketRestoreFlags::RATES,
             ),
             (
@@ -160,7 +179,7 @@ impl InstrumentFactorUse {
                 MarketRestoreFlags::VOL,
             ),
             (
-                !deps.market_scalar_ids.is_empty(),
+                !deps.market_scalar_ids.is_empty() || price_forwards,
                 MarketRestoreFlags::SCALARS,
             ),
         ];

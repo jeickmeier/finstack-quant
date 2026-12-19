@@ -79,27 +79,36 @@ def test_diagnostics_jacobian_follows_the_solver_method() -> None:
         jacobian = diagnostics.jacobian
         assert jacobian is not None
         assert len(jacobian) == len(diagnostics.per_quote)
+        assert diagnostics.numerical_rank is not None
+        assert diagnostics.conditioning_unavailable_reason is None
         for row, quote in zip(jacobian, diagnostics.per_quote, strict=True):
-            assert quote.sensitivity == max(abs(value) for value in row)
+            present = [value for value in row if value is not None]
+            assert present
+            assert quote.sensitivity == max(present, key=abs)
+            assert quote.sensitivity_unavailable_reason is None
 
 
 def test_diagnostics_jacobian_round_trips_and_reproduces_the_sensitivities() -> None:
     rows = [
         {"quote_label": "A", "quote_value": 0.04, "residual": 1e-10, "sensitivity": 5.0},
-        {"quote_label": "B", "quote_value": 0.05, "residual": -2e-10, "sensitivity": 8.0},
+        {"quote_label": "B", "quote_value": 0.05, "residual": -2e-10, "sensitivity": -8.0},
     ]
     diagnostics = CalibrationDiagnostics.from_json(
         json.dumps({
             "per_quote": rows,
             "condition_number": 12.5,
+            "numerical_rank": 2,
             "jacobian": [[5.0, -0.5], [1.0, -8.0]],
             "max_residual": 2e-10,
             "rms_residual": 1.5e-10,
         })
     )
     assert diagnostics.jacobian == [[5.0, -0.5], [1.0, -8.0]]
+    assert diagnostics.numerical_rank == 2
+    assert diagnostics.conditioning_unavailable_reason is None
     for row, quote in zip(diagnostics.jacobian, diagnostics.per_quote, strict=True):
-        assert quote.sensitivity == max(abs(value) for value in row)
+        present = [value for value in row if value is not None]
+        assert quote.sensitivity == max(present, key=abs)
     assert json.loads(diagnostics.to_json())["jacobian"] == diagnostics.jacobian
 
 

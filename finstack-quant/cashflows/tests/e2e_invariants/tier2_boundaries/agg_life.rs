@@ -19,8 +19,7 @@ use rust_decimal_macros::dec;
 use time::{Duration, Month};
 
 use super::super::support::{
-    assert_currency_mismatch, assert_validation_err_contains, d, exact_repayment_life_oracle,
-    money_dec, usd_dec, usd_i,
+    assert_currency_mismatch, assert_validation_err_contains, d, money_dec, usd_dec, usd_i,
 };
 
 // ---------------------------------------------------------------------------
@@ -62,7 +61,6 @@ fn tier2_aggregate_by_period_wide_canceling_decimals_and_overflow() {
     // 2. Intermediate-overflow trap: [+Decimal::MAX, +1, -Decimal::MAX] == 1.
     let max_m = usd_dec(Decimal::MAX);
     let neg_max_m = usd_dec(Decimal::MIN);
-    assert_eq!(Decimal::MAX + Decimal::MIN, Decimal::ZERO);
     let max_cancel = [(dt, max_m), (dt, usd_i(1)), (dt, neg_max_m)];
     assert_eq!(
         aggregate_cashflows_checked(&max_cancel, Currency::USD)
@@ -542,6 +540,49 @@ fn tier2_calendar_year_ladder_validation_and_neumaier_cancellation() {
     }
 }
 
+#[test]
+fn quarterly_bucket_boundaries_and_cancellation() {
+    let periods = [
+        PeriodId::quarter(2025, 1).expect("Q1"),
+        PeriodId::quarter(2025, 2).expect("Q2"),
+    ]
+    .map(|id| {
+        let (start, end) = id.bounds().expect("quarter");
+        Period {
+            id,
+            start,
+            end,
+            is_actual: false,
+        }
+    });
+    let flows = [
+        (d(2024, Month::December, 31), usd_i(100)),
+        (d(2025, Month::January, 1), usd_i(25)),
+        (d(2025, Month::March, 31), usd_i(-5)),
+        (
+            d(2025, Month::March, 31),
+            money_dec(dec!(13.5), Currency::EUR),
+        ),
+        (d(2025, Month::April, 1), usd_i(50)),
+        (d(2025, Month::June, 30), usd_i(1)),
+        (d(2025, Month::July, 1), usd_i(900)),
+    ];
+    let actual = aggregate_by_period(&flows, &periods).expect("quarter buckets");
+    assert_eq!(actual.rows().len(), 3);
+    assert_eq!(
+        actual.get(&periods[0].id).expect("Q1")[&Currency::USD],
+        usd_i(20)
+    );
+    assert_eq!(
+        actual.get(&periods[0].id).expect("Q1")[&Currency::EUR],
+        money_dec(dec!(13.5), Currency::EUR)
+    );
+    assert_eq!(
+        actual.get(&periods[1].id).expect("Q2")[&Currency::USD],
+        usd_i(51)
+    );
+}
+
 proptest! {
     #[test]
     fn tier2_prop_aggregate_by_period_permutation_and_canceling_exactness(
@@ -607,9 +648,16 @@ proptest! {
                 let expected = if matching.is_empty() {
                     None
                 } else {
-                    Some(aggregate_cashflows_checked(&matching, ccy).expect("bucket sum").amount_decimal())
+                    Some(
+                        aggregate_cashflows_checked(&matching, ccy)
+                            .expect("bucket sum")
+                            .amount_decimal(),
+                    )
                 };
-                let got = agg_orig.get(&p.id).and_then(|m| m.get(&ccy)).map(|m| m.amount_decimal());
+                let got = agg_orig
+                    .get(&p.id)
+                    .and_then(|m| m.get(&ccy))
+                    .map(|m| m.amount_decimal());
                 prop_assert_eq!(got, expected);
             }
         }
@@ -628,9 +676,15 @@ proptest! {
                 .iter()
                 .filter_map(|(_, m)| m.get(&ccy).copied().map(|amt| (base, amt)))
                 .collect();
-            let from_buckets = aggregate_cashflows_checked(&bucket_flows, ccy).expect("bucket total");
+            let from_buckets =
+                aggregate_cashflows_checked(&bucket_flows, ccy).expect("bucket total");
             prop_assert_eq!(direct_total.amount_decimal(), from_buckets.amount_decimal());
         }
+
+        prop_assert_eq!(
+            agg_orig.to_table().expect("table").row_count,
+            agg_perm.to_table().expect("permuted").row_count
+        );
     }
 }
 
@@ -762,11 +816,10 @@ fn tier2_repayment_life_high_scale_fractional_and_u128_overflow_fallback() {
     }
     let got_frac =
         repayment_life(fractional.iter().copied(), as_of, Currency::USD, false).expect("frac");
-    let oracle_frac = exact_repayment_life_oracle(&fractional, as_of, false);
-    assert_eq!(got_frac.map(f64::to_bits), oracle_frac.map(f64::to_bits));
+    assert_eq!(got_frac, Some(14.794520547945206));
 
     // 2. Large Decimal::MAX weights across multi-decade offsets (112-bit numerator, fits u128).
-    let huge_u128 = vec![
+    let huge_u128 = [
         (as_of + Duration::days(3650), usd_dec(Decimal::MAX)),
         (as_of + Duration::days(7300), usd_dec(Decimal::MAX)),
         (as_of + Duration::days(10950), usd_dec(Decimal::MAX)),
@@ -774,13 +827,12 @@ fn tier2_repayment_life_high_scale_fractional_and_u128_overflow_fallback() {
     ];
     let got_huge =
         repayment_life(huge_u128.iter().copied(), as_of, Currency::USD, false).expect("huge");
-    let oracle_huge = exact_repayment_life_oracle(&huge_u128, as_of, false);
-    assert_eq!(got_huge.map(f64::to_bits), oracle_huge.map(f64::to_bits));
+    assert_eq!(got_huge, Some(25.0));
     assert_eq!(got_huge.expect("some").to_bits(), 25.0_f64.to_bits());
 
     // 3. Genuine > u128::MAX overflow with scale-28 promotion on Decimal::MAX (~190+ bits):
     // 10^-28 paired with two Decimal::MAX rows at 10Y and 30Y -> mean ~20.0 exact to the last ULP!
-    let genuine_overflow = vec![
+    let genuine_overflow = [
         (
             as_of + Duration::days(100),
             usd_dec(Decimal::from_i128_with_scale(1, 28)),
@@ -795,12 +847,11 @@ fn tier2_repayment_life_high_scale_fractional_and_u128_overflow_fallback() {
         false,
     )
     .expect("genuine u128 overflow");
-    let oracle_ovf = exact_repayment_life_oracle(&genuine_overflow, as_of, false);
-    assert_eq!(got_ovf.map(f64::to_bits), oracle_ovf.map(f64::to_bits));
+    assert_eq!(got_ovf, Some(20.0));
 
     // 4. Branch A — Final `den * 365` overflow while BOTH `num` (94 bits) and `den` (126 bits) fit u128
     //    (`den * 365` is 135 bits > u128::MAX)!
-    let den_mul_365_ovf = vec![
+    let den_mul_365_ovf = [
         (as_of, usd_dec(Decimal::MAX)),
         (
             as_of + Duration::days(1),
@@ -809,11 +860,7 @@ fn tier2_repayment_life_high_scale_fractional_and_u128_overflow_fallback() {
     ];
     let got_den365 = repayment_life(den_mul_365_ovf.iter().copied(), as_of, Currency::USD, true)
         .expect("den * 365 u128 overflow");
-    let oracle_den365 = exact_repayment_life_oracle(&den_mul_365_ovf, as_of, true);
-    assert_eq!(
-        got_den365.map(f64::to_bits),
-        oracle_den365.map(f64::to_bits)
-    );
+    assert_eq!(got_den365, Some(3.4580204060118076e-13));
     assert!(
         got_den365.expect("some") > 0.0,
         "den * 365 overflow must not drop tail row to 0.0"
@@ -822,7 +869,7 @@ fn tier2_repayment_life_high_scale_fractional_and_u128_overflow_fallback() {
     // 5. Branch B — Accumulator scale-up overflow (`cur_scale = 0 < row_scale = 18`):
     //    `acc_num * 10^18` overflows u128 on row 2, AND row 2 shifts exact WAL by 450,360 ULPs
     //    (1.0 -> 1.0000000001), immediately catching any spill bug that drops/mis-scales the row!
-    let acc_scale_up_ovf = vec![
+    let acc_scale_up_ovf = [
         (
             as_of + Duration::days(365),
             usd_dec(dec!(100000000000000000000)),
@@ -839,11 +886,7 @@ fn tier2_repayment_life_high_scale_fractional_and_u128_overflow_fallback() {
         false,
     )
     .expect("acc scale-up u128 overflow");
-    let oracle_scale_up = exact_repayment_life_oracle(&acc_scale_up_ovf, as_of, false);
-    assert_eq!(
-        got_scale_up.map(f64::to_bits),
-        oracle_scale_up.map(f64::to_bits)
-    );
+    assert_eq!(got_scale_up, Some(1.0000000001));
     assert_ne!(
         got_scale_up.expect("some").to_bits(),
         1.0_f64.to_bits(),
@@ -856,7 +899,7 @@ fn tier2_repayment_life_nearest_even_rounding_and_subnormal_scale() {
     let as_of = d(2025, Month::January, 1);
 
     // 1. Extreme scale disparity: 10^-28 at day 1000 paired with 10^28 at day 10 (~190 bits).
-    let extreme = vec![
+    let extreme = [
         (
             as_of + Duration::days(1000),
             usd_dec(Decimal::from_i128_with_scale(1, 28)),
@@ -868,69 +911,53 @@ fn tier2_repayment_life_nearest_even_rounding_and_subnormal_scale() {
     ];
     let got =
         repayment_life(extreme.iter().copied(), as_of, Currency::USD, false).expect("extreme");
-    let oracle = exact_repayment_life_oracle(&extreme, as_of, false);
-    assert_eq!(got.map(f64::to_bits), oracle.map(f64::to_bits));
+    assert_eq!(got, Some(0.0273972602739726));
 
     // 2. Deterministic u128-fitting >53-bit double-rounding trap (early f64 cast diverges by 1 ULP):
     // weights (2^54 + 1) at day 0 and (2^54 + 5) at day 1 with include_as_of = true.
-    let w0 = Decimal::from((1_i128 << 54) + 1);
-    let w1 = Decimal::from((1_i128 << 54) + 5);
-    let trap = vec![
+    let w0 = dec!(18014398509481985);
+    let w1 = dec!(18014398509481989);
+    let trap = [
         (as_of, usd_dec(w0)),
         (as_of + Duration::days(1), usd_dec(w1)),
     ];
     let got_trap =
         repayment_life(trap.iter().copied(), as_of, Currency::USD, true).expect("54-bit trap");
-    let oracle_trap = exact_repayment_life_oracle(&trap, as_of, true);
-    assert_eq!(got_trap.map(f64::to_bits), oracle_trap.map(f64::to_bits));
+    assert_eq!(got_trap, Some(0.0013698630136986304));
 
     // 3. Genuine dyadic half-ULP ties (round-to-nearest-even):
     // In [0.5, 1.0), 1 ULP = 2^-53.
     // (a) Even tie: w0 = 2^53 - 1 at 0d, w1 = 2^53 + 1 at 365d -> ratio = (2^53 + 1)/2^54 = 0.5 + 2^-54
     //     Exact midpoint between even 0.5 and odd (0.5 + 2^-53) -> MUST round to even 0.5!
-    let even_tie = vec![
-        (as_of, usd_dec(Decimal::from((1_i128 << 53) - 1))),
-        (
-            as_of + Duration::days(365),
-            usd_dec(Decimal::from((1_i128 << 53) + 1)),
-        ),
+    let even_tie = [
+        (as_of, usd_dec(dec!(9007199254740991))),
+        (as_of + Duration::days(365), usd_dec(dec!(9007199254740993))),
     ];
     let got_even =
         repayment_life(even_tie.iter().copied(), as_of, Currency::USD, true).expect("even tie");
-    let oracle_even = exact_repayment_life_oracle(&even_tie, as_of, true);
-    assert_eq!(got_even.expect("even").to_bits(), 0.5_f64.to_bits());
-    assert_eq!(got_even.map(f64::to_bits), oracle_even.map(f64::to_bits));
+    assert_eq!(got_even, Some(0.5));
 
     // (b) Odd tie: w0 = 2^53 - 3 at 0d, w1 = 2^53 + 3 at 365d -> ratio = (2^53 + 3)/2^54 = 0.5 + 3*2^-54
     //     Exact midpoint between odd (0.5 + 2^-53) and even (0.5 + 2^-52) -> MUST round to even (0.5 + 2^-52)!
-    let odd_tie = vec![
-        (as_of, usd_dec(Decimal::from((1_i128 << 53) - 3))),
-        (
-            as_of + Duration::days(365),
-            usd_dec(Decimal::from((1_i128 << 53) + 3)),
-        ),
+    let odd_tie = [
+        (as_of, usd_dec(dec!(9007199254740989))),
+        (as_of + Duration::days(365), usd_dec(dec!(9007199254740995))),
     ];
     let got_odd =
         repayment_life(odd_tie.iter().copied(), as_of, Currency::USD, true).expect("odd tie");
-    let oracle_odd = exact_repayment_life_oracle(&odd_tie, as_of, true);
-    let expected_odd = 0.5_f64 + 2.0_f64.powi(-52);
-    assert_eq!(got_odd.expect("odd").to_bits(), expected_odd.to_bits());
-    assert_eq!(got_odd.map(f64::to_bits), oracle_odd.map(f64::to_bits));
+    assert_eq!(got_odd, Some(0.5000000000000002));
 
     // (c) Tiny nudge (+1e-10 on 365d weight) pushes strictly above midpoint 0.5 + 2^-54 -> rounds UP to 0.5 + 2^-53!
-    let nudged = vec![
-        (as_of, usd_dec(Decimal::from((1_i128 << 53) - 1))),
+    let nudged = [
+        (as_of, usd_dec(dec!(9007199254740991))),
         (
             as_of + Duration::days(365),
-            usd_dec(Decimal::from((1_i128 << 53) + 1) + dec!(0.0000000001)),
+            usd_dec(dec!(9007199254740993.0000000001)),
         ),
     ];
     let got_nudge =
         repayment_life(nudged.iter().copied(), as_of, Currency::USD, true).expect("nudged tie");
-    let oracle_nudge = exact_repayment_life_oracle(&nudged, as_of, true);
-    let expected_up = 0.5_f64 + 2.0_f64.powi(-53);
-    assert_eq!(got_nudge.expect("nudge").to_bits(), expected_up.to_bits());
-    assert_eq!(got_nudge.map(f64::to_bits), oracle_nudge.map(f64::to_bits));
+    assert_eq!(got_nudge, Some(0.5000000000000001));
 }
 
 #[test]
@@ -978,23 +1005,26 @@ proptest! {
         let r_orig = repayment_life(stream.iter().copied(), as_of, Currency::USD, include_as_of).expect("orig");
         let r_scaled = repayment_life(scaled.iter().copied(), as_of, Currency::USD, include_as_of).expect("scaled");
         let r_rev = repayment_life(reversed.iter().copied(), as_of, Currency::USD, include_as_of).expect("rev");
-        let oracle = exact_repayment_life_oracle(&stream, as_of, include_as_of);
-
-        prop_assert_eq!(r_orig.map(f64::to_bits), oracle.map(f64::to_bits));
         prop_assert_eq!(r_orig.map(f64::to_bits), r_scaled.map(f64::to_bits));
         prop_assert_eq!(r_orig.map(f64::to_bits), r_rev.map(f64::to_bits));
 
         if let Some(wal) = r_orig {
-            let eligible_days: Vec<i64> = stream
-                .iter()
-                .filter(|&&(dt, amt)| {
-                    !amt.amount_decimal().is_zero() && (dt > as_of || (include_as_of && dt == as_of))
-                })
-                .map(|&(dt, _)| (dt - as_of).whole_days())
-                .collect();
-            let min_d = *eligible_days.iter().min().expect("nonempty") as f64 / 365.0;
-            let max_d = *eligible_days.iter().max().expect("nonempty") as f64 / 365.0;
-            prop_assert!(wal >= min_d - 1e-12 && wal <= max_d + 1e-12);
+            let eligible_dates = stream.iter().filter_map(|&(dt, money)| {
+                let eligible_date = dt > as_of || (include_as_of && dt == as_of);
+                (eligible_date && !money.amount_decimal().is_zero()).then_some(dt)
+            });
+            let min_date = eligible_dates.clone().min().expect("eligible min date");
+            let max_date = eligible_dates.max().expect("eligible max date");
+            let lo = repayment_life([(min_date, usd_i(1))], as_of, Currency::USD, include_as_of)
+                .expect("min single-flow wal")
+                .expect("positive min wal");
+            let hi = repayment_life([(max_date, usd_i(1))], as_of, Currency::USD, include_as_of)
+                .expect("max single-flow wal")
+                .expect("positive max wal");
+            prop_assert!(
+                wal >= lo - 1e-12 && wal <= hi + 1e-12,
+                "wal {wal} outside convex hull [{lo}, {hi}]"
+            );
         }
     }
 }

@@ -1,4 +1,10 @@
-//! Tests for the surrounding crate component and its documented behavior.
+//! FX routing, quote authority, persistence and shock tests.
+//!
+//! Outright, reciprocal, cross and shock controls were prepared offline
+//! with 60-digit Decimal using each scenario's dated quotes. Decimal rate
+//! tolerances allow binary64 rounding at the pivot and shock steps.
+//! Exact controls use binary64 inputs rounded once per operation where
+//! the API promises bit-for-bit preservation.
 //!
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
@@ -10,31 +16,31 @@ use finstack_quant_core::money::fx::{
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-struct StaticFx {
-    rate: f64,
+fn quoted_provider(quotes: &[(Currency, Currency, f64)]) -> Arc<SimpleFxProvider> {
+    let provider = SimpleFxProvider::new();
+    provider.set_quotes(quotes).expect("valid provider quotes");
+    Arc::new(provider)
 }
 
-impl FxProvider for StaticFx {
-    fn get_revision(&self) -> Option<u64> {
-        Some(0)
-    }
-
-    fn rate(
-        &self,
-        _from: Currency,
-        _to: Currency,
-        _on: Date,
-        _policy: FxConversionPolicy,
-    ) -> finstack_quant_core::Result<f64> {
-        Ok(self.rate)
-    }
-}
-
-/// Quotes USD/EUR and derives EUR/USD as its reciprocal. Each orientation is
-/// cached under its own ordered query, so a cache warmed from either direction
-/// serves exactly the provider's bits for each.
-struct ReciprocalFx {
-    usd_eur: f64,
+fn eur_usd_observations(
+    config: FxConfig,
+    observations: &[(u8, FxConversionPolicy, f64)],
+) -> FxMatrix {
+    let provider_pinned_quotes = observations
+        .iter()
+        .map(|&(day, policy, value)| {
+            let on = Date::from_calendar_date(2025, time::Month::January, day).unwrap();
+            (Currency::EUR, Currency::USD, on, policy, value)
+        })
+        .collect();
+    FxMatrix::from_state(&finstack_quant_core::money::fx::FxMatrixState {
+        config,
+        provider_pinned_quotes,
+        provider_quotes: vec![],
+        quotes: vec![],
+        pinned_quotes: vec![],
+    })
+    .expect("dated provider quotes")
 }
 
 #[test]
@@ -118,7 +124,10 @@ fn mutable_provider_refreshes_warmed_base_while_bumped_scenario_stays_frozen() {
         .set_quotes(&[(Currency::EUR, Currency::USD, 1.2)])
         .expect("updated rate");
     // The shock froze its baseline (record 013 #11): it keeps 1.1 * 1.01.
-    for (matrix, expected) in [(matrix, 1.2), (bumped, 1.1 * 1.01)] {
+    for (matrix, (expected, reverse)) in [
+        (matrix, (1.2, 0.833_333_333_333_333_4)),
+        (bumped, (1.111, 0.900_090_009_000_900_1)),
+    ] {
         let context = MarketContext::new().insert_fx(matrix);
         // Snapshot before another lookup: persistence and a warmed live matrix
         // must describe the same updated market state.
@@ -135,7 +144,7 @@ fn mutable_provider_refreshes_warmed_base_while_bumped_scenario_stays_frozen() {
                     FxConversionPolicy::CashflowDate,
                 ))
                 .expect("updated reciprocal");
-            assert!((inverse.rate - 1.0 / expected).abs() < 1e-12);
+            assert!((inverse.rate - reverse).abs() < 1e-12);
         }
     }
 }
@@ -204,39 +213,43 @@ fn mutable_provider_refresh_reaches_the_base_matrix_but_not_frozen_bumps() {
 
     // The base matrix sees the provider update; each bump froze the
     // provider's 1.1 at construction (record 013 #11).
-    for (matrix, eur_factor, gbp_factor, provider_eur) in [
-        (&matrix, 1.0, 1.0, 1.2),
-        (&eur_bumped, 1.01, 1.0, 1.1),
-        (&gbp_bumped, 1.0, 1.01, 1.1),
+    use FxConversionPolicy::{CashflowDate, PeriodEnd};
+    for (matrix, pinned, observed, sterling) in [
+        (
+            &matrix,
+            (1.5, 0.666_666_666_666_666_6),
+            (1.2, 0.833_333_333_333_333_4),
+            (1.4, 0.714_285_714_285_714_3),
+        ),
+        (
+            &eur_bumped,
+            (1.515, 0.660_066_006_600_660_1),
+            (1.111, 0.900_090_009_000_900_1),
+            (1.4, 0.714_285_714_285_714_3),
+        ),
+        (
+            &gbp_bumped,
+            (1.5, 0.666_666_666_666_666_6),
+            (1.1, 0.909_090_909_090_909_1),
+            (1.414, 0.707_213_578_500_707_2),
+        ),
     ] {
-        assert!(
-            (matrix.rate(live_query).expect("provider rate").rate - provider_eur * eur_factor)
-                .abs()
-                < 1e-12
-        );
-        for date in [on, later] {
-            for policy in [
-                FxConversionPolicy::CashflowDate,
-                FxConversionPolicy::PeriodEnd,
-            ] {
-                let eur_expected = if date == on && policy == FxConversionPolicy::CashflowDate {
-                    1.5
-                } else {
-                    provider_eur
-                } * eur_factor;
-                for (from, expected) in [
-                    (Currency::EUR, eur_expected),
-                    (Currency::GBP, 1.4 * gbp_factor),
-                ] {
-                    let direct = matrix
-                        .rate(FxQuery::new(from, Currency::USD, date, policy))
-                        .expect("preserved authority");
-                    let reciprocal = matrix
-                        .rate(FxQuery::new(Currency::USD, from, date, policy))
-                        .expect("preserved reciprocal");
-                    assert!((direct.rate - expected).abs() < 1e-12);
-                    assert!((reciprocal.rate - 1.0 / expected).abs() < 1e-12);
-                }
+        assert!((matrix.rate(live_query).expect("provider rate").rate - observed.0).abs() < 1e-12);
+        for (date, policy, euro) in [
+            (on, CashflowDate, pinned),
+            (on, PeriodEnd, observed),
+            (later, CashflowDate, observed),
+            (later, PeriodEnd, observed),
+        ] {
+            for (from, (expected, reverse)) in [(Currency::EUR, euro), (Currency::GBP, sterling)] {
+                let direct = matrix
+                    .rate(FxQuery::new(from, Currency::USD, date, policy))
+                    .expect("preserved authority");
+                let reciprocal = matrix
+                    .rate(FxQuery::new(Currency::USD, from, date, policy))
+                    .expect("preserved reciprocal");
+                assert!((direct.rate - expected).abs() < 1e-12);
+                assert!((reciprocal.rate - reverse).abs() < 1e-12);
             }
         }
     }
@@ -282,8 +295,18 @@ fn mutable_provider_refreshes_base_crosses_but_not_frozen_cross_bumps() {
         .set_quotes(&[(Currency::EUR, Currency::USD, 1.2)])
         .expect("update first pivot leg");
     // The bump froze the provider's first leg 1.1 (record 013 #11).
-    for (matrix, factor, first_leg) in [(&matrix, 1.0, 1.2), (&bumped, 1.01, 1.1)] {
-        let expected = first_leg * 0.8 * factor;
+    for (matrix, (expected, reverse), inverse_leg) in [
+        (
+            &matrix,
+            (0.96, 1.041_666_666_666_666_7),
+            0.833_333_333_333_333_4,
+        ),
+        (
+            &bumped,
+            (0.888_8, 1.125_112_511_251_125),
+            0.909_090_909_090_909_1,
+        ),
+    ] {
         let cross = matrix
             .rate(FxQuery::new(
                 Currency::EUR,
@@ -301,7 +324,7 @@ fn mutable_provider_refreshes_base_crosses_but_not_frozen_cross_bumps() {
             ))
             .expect("updated inverse cross");
         assert!((cross.rate - expected).abs() < 1e-12);
-        assert!((inverse.rate - 1.0 / expected).abs() < 1e-12);
+        assert!((inverse.rate - reverse).abs() < 1e-12);
         assert!(
             (matrix
                 .rate(FxQuery::new(
@@ -312,7 +335,7 @@ fn mutable_provider_refreshes_base_crosses_but_not_frozen_cross_bumps() {
                 ))
                 .expect("inverse leg")
                 .rate
-                - 1.0 / first_leg)
+                - inverse_leg)
                 .abs()
                 < 1e-12
         );
@@ -330,12 +353,12 @@ fn providers_without_revisions_do_not_cache_observations() {
             _: Date,
             _: FxConversionPolicy,
         ) -> finstack_quant_core::Result<f64> {
-            Ok(self.0.load(Ordering::Relaxed) as f64 / 100.0)
+            Ok([1.1, 1.2][self.0.load(Ordering::Relaxed)])
         }
     }
 
     let on = Date::from_ordinal_date(2025, 1).expect("date");
-    let provider = Arc::new(LiveFx(AtomicUsize::new(110)));
+    let provider = Arc::new(LiveFx(AtomicUsize::new(0)));
     assert_eq!(provider.get_revision(), None);
     let matrix = FxMatrix::new(Arc::clone(&provider) as Arc<dyn FxProvider>, None);
     let query = FxQuery::new(
@@ -348,7 +371,7 @@ fn providers_without_revisions_do_not_cache_observations() {
     // A live provider cannot be frozen, so a shock is refused rather than
     // sharing the live feed (record 013 #11).
     assert!(matrix.with_bumped_rate(query, 0.01).is_err());
-    provider.0.store(120, Ordering::Relaxed);
+    provider.0.store(1, Ordering::Relaxed);
     assert_eq!(matrix.rate(query).expect("updated live rate").rate, 1.2);
     let context = finstack_quant_core::market_data::context::MarketContext::new().insert_fx(matrix);
     assert!(context.copy().is_err());
@@ -520,34 +543,11 @@ fn unversioned_provider_snapshot_quotes_are_rejected() {
     assert!(market.copy().is_err());
 }
 
-impl FxProvider for ReciprocalFx {
-    fn get_revision(&self) -> Option<u64> {
-        Some(0)
-    }
-
-    fn rate(
-        &self,
-        from: Currency,
-        to: Currency,
-        _on: Date,
-        _policy: FxConversionPolicy,
-    ) -> finstack_quant_core::Result<f64> {
-        match (from, to) {
-            (Currency::USD, Currency::EUR) => Ok(self.usd_eur),
-            (Currency::EUR, Currency::USD) => Ok(self.usd_eur.recip()),
-            _ => Err(finstack_quant_core::InputError::NotFound {
-                id: format!("FX:{from}->{to}"),
-            }
-            .into()),
-        }
-    }
-}
-
 #[test]
 fn explicit_convert_and_add() {
     let usd = Money::new(100.0, Currency::USD).expect("valid money fixture");
     let eur = Money::new(90.0, Currency::EUR).expect("valid money fixture");
-    let prov = StaticFx { rate: 1.2 }; // EUR→USD 1.2 for test
+    let prov = quoted_provider(&[(Currency::EUR, Currency::USD, 1.2)]); // EUR→USD 1.2 for test
     let d = Date::from_calendar_date(2025, time::Month::January, 1).unwrap();
 
     // Convert EUR to USD, then add
@@ -560,6 +560,7 @@ fn explicit_convert_and_add() {
         )
         .unwrap();
     let eur_in_usd = eur.convert_at_rate_f64(Currency::USD, rate).unwrap();
+    assert_eq!(eur_in_usd.amount(), 108.0);
     let sum = usd.checked_add(eur_in_usd).unwrap();
     // Expected: 100 + 90*1.2 = 208
     assert!((sum.amount() - 208.0).abs() < 1e-9);
@@ -571,32 +572,12 @@ fn closure_check_matrix() {
     // We force triangulation via USD pivot:
     // USD->EUR = 0.9, USD->GBP = 0.75, GBP->USD = 1/0.75
     // => GBP->EUR = GBP->USD * USD->EUR = 1.2
-    struct Prov;
-    impl FxProvider for Prov {
-        fn rate(
-            &self,
-            from: Currency,
-            to: Currency,
-            _on: Date,
-            _policy: FxConversionPolicy,
-        ) -> finstack_quant_core::Result<f64> {
-            match (from, to) {
-                (Currency::USD, Currency::EUR) => Ok(0.9),
-                (Currency::USD, Currency::GBP) => Ok(0.75),
-                (Currency::GBP, Currency::USD) => Ok(1.0 / 0.75),
-                _ => Err(finstack_quant_core::InputError::NotFound {
-                    id: format!("FX:{from}->{to}"),
-                }
-                .into()),
-            }
-        }
-
-        fn get_revision(&self) -> Option<u64> {
-            Some(0)
-        }
-    }
-    let cfg = FxConfig::new(Some(Currency::USD));
-    let m = FxMatrix::with_config(Arc::new(Prov), cfg).expect("valid FxConfig");
+    let provider = quoted_provider(&[
+        (Currency::USD, Currency::EUR, 0.9),
+        (Currency::USD, Currency::GBP, 0.75),
+        (Currency::GBP, Currency::USD, 1.333_333_333_333_333_3),
+    ]);
+    let m = FxMatrix::new(provider, Some(Currency::USD));
     let d = Date::from_calendar_date(2025, time::Month::January, 1).unwrap();
 
     // Direct quote (not triangulated)
@@ -633,8 +614,7 @@ fn closure_check_matrix() {
         ))
         .unwrap();
     assert!(!usd_gbp.triangulated);
-    let lhs = usd_gbp.rate * gbp_eur.rate;
-    assert!((lhs - usd_eur.rate).abs() < 1e-12);
+    assert_eq!(usd_gbp.rate, 0.75);
 }
 
 #[test]
@@ -642,7 +622,7 @@ fn fx_quote_updates_invalidate_cached_crosses() {
     let date = Date::from_calendar_date(2025, time::Month::January, 2).unwrap();
     let other_date = Date::from_calendar_date(2025, time::Month::January, 3).unwrap();
     let policy = FxConversionPolicy::CashflowDate;
-    for update in ["batch", "pinned"] {
+    for (update, other_expected) in [("batch", 0.96), ("pinned", 0.88)] {
         let matrix = FxMatrix::new(Arc::new(SimpleFxProvider::new()), Some(Currency::USD));
         matrix
             .set_quotes(&[(Currency::GBP, Currency::USD, 1.25)])
@@ -679,7 +659,7 @@ fn fx_quote_updates_invalidate_cached_crosses() {
         }
         for (from, to, expected) in [
             (Currency::EUR, Currency::GBP, 0.96),
-            (Currency::GBP, Currency::EUR, 1.0 / 0.96),
+            (Currency::GBP, Currency::EUR, 1.041_666_666_666_666_7),
         ] {
             let after = matrix
                 .rate(FxQuery::new(
@@ -700,8 +680,7 @@ fn fx_quote_updates_invalidate_cached_crosses() {
                 FxConversionPolicy::CashflowDate,
             ))
             .unwrap();
-        let expected = if update == "pinned" { 0.88 } else { 0.96 };
-        assert!((other.rate - expected).abs() < 1e-12);
+        assert!((other.rate - other_expected).abs() < 1e-12);
         assert_eq!(
             matrix
                 .rate(FxQuery::new(
@@ -787,41 +766,16 @@ fn fx_quote_update_prevents_inflight_cross_from_repopulating_cache() {
 
 #[test]
 fn fx_matrix_cache_distinguishes_query_date_and_policy() {
-    struct DatePolicyFx;
-
-    impl FxProvider for DatePolicyFx {
-        fn get_revision(&self) -> Option<u64> {
-            Some(0)
-        }
-
-        fn rate(
-            &self,
-            from: Currency,
-            to: Currency,
-            on: Date,
-            policy: FxConversionPolicy,
-        ) -> finstack_quant_core::Result<f64> {
-            assert_eq!(from, Currency::EUR);
-            assert_eq!(to, Currency::USD);
-
-            let jan_1 = Date::from_calendar_date(2025, time::Month::January, 1).unwrap();
-            let jan_2 = Date::from_calendar_date(2025, time::Month::January, 2).unwrap();
-
-            match (on, policy) {
-                (d, FxConversionPolicy::CashflowDate) if d == jan_1 => Ok(1.10),
-                (d, FxConversionPolicy::CashflowDate) if d == jan_2 => Ok(1.20),
-                (d, FxConversionPolicy::PeriodEnd) if d == jan_1 => Ok(1.15),
-                (d, FxConversionPolicy::PeriodEnd) if d == jan_2 => Ok(1.25),
-                _ => Err(finstack_quant_core::InputError::NotFound {
-                    id: format!("FX:{from}->{to}@{on:?}/{policy:?}"),
-                }
-                .into()),
-            }
-        }
-    }
-
-    let matrix =
-        FxMatrix::with_config(Arc::new(DatePolicyFx), FxConfig::new(None)).expect("valid FxConfig");
+    use FxConversionPolicy::{CashflowDate, PeriodEnd};
+    let matrix = eur_usd_observations(
+        FxConfig::new(None),
+        &[
+            (1, CashflowDate, 1.10),
+            (2, CashflowDate, 1.20),
+            (1, PeriodEnd, 1.15),
+            (2, PeriodEnd, 1.25),
+        ],
+    );
     let jan_1 = Date::from_calendar_date(2025, time::Month::January, 1).unwrap();
     let jan_2 = Date::from_calendar_date(2025, time::Month::January, 2).unwrap();
 
@@ -853,27 +807,24 @@ fn fx_matrix_cache_distinguishes_query_date_and_policy() {
     assert!((cashflow_jan_1.rate - 1.10).abs() < 1e-12);
     assert!((cashflow_jan_2.rate - 1.20).abs() < 1e-12);
     assert!((period_end_jan_1.rate - 1.15).abs() < 1e-12);
+    assert_eq!(
+        matrix
+            .rate(FxQuery::new(Currency::EUR, Currency::USD, jan_2, PeriodEnd))
+            .unwrap()
+            .rate,
+        1.25
+    );
 }
 
 #[test]
 fn fx_matrix_set_quote_on_overrides_only_the_seeded_date() {
-    // Date-aware provider: rate ramps by one cent per day from 2025-01-01.
-    struct RampFx;
-    impl FxProvider for RampFx {
-        fn rate(
-            &self,
-            _from: Currency,
-            _to: Currency,
-            on: Date,
-            _policy: FxConversionPolicy,
-        ) -> finstack_quant_core::Result<f64> {
-            let base = Date::from_calendar_date(2025, time::Month::January, 1).unwrap();
-            Ok(1.10 + (on - base).whole_days() as f64 * 0.01)
-        }
-    }
-
-    let matrix =
-        FxMatrix::with_config(Arc::new(RampFx), FxConfig::new(None)).expect("valid FxConfig");
+    let matrix = eur_usd_observations(
+        FxConfig::new(None),
+        &[
+            (1, FxConversionPolicy::CashflowDate, 1.10),
+            (2, FxConversionPolicy::CashflowDate, 1.11),
+        ],
+    );
     let jan_1 = Date::from_calendar_date(2025, time::Month::January, 1).unwrap();
     let jan_2 = Date::from_calendar_date(2025, time::Month::January, 2).unwrap();
 
@@ -916,39 +867,46 @@ fn fx_matrix_set_quote_on_overrides_only_the_seeded_date() {
     );
 }
 
+const JANUARY_OBSERVATIONS: [(u8, FxConversionPolicy, f64); 28] = [
+    (1, FxConversionPolicy::CashflowDate, 1.10),
+    (2, FxConversionPolicy::CashflowDate, 1.11),
+    (3, FxConversionPolicy::CashflowDate, 1.12),
+    (4, FxConversionPolicy::CashflowDate, 1.13),
+    (5, FxConversionPolicy::CashflowDate, 1.14),
+    (6, FxConversionPolicy::CashflowDate, 1.15),
+    (7, FxConversionPolicy::CashflowDate, 1.16),
+    (8, FxConversionPolicy::CashflowDate, 1.17),
+    (9, FxConversionPolicy::CashflowDate, 1.18),
+    (10, FxConversionPolicy::CashflowDate, 1.19),
+    (11, FxConversionPolicy::CashflowDate, 1.20),
+    (12, FxConversionPolicy::CashflowDate, 1.21),
+    (13, FxConversionPolicy::CashflowDate, 1.22),
+    (14, FxConversionPolicy::CashflowDate, 1.23),
+    (15, FxConversionPolicy::CashflowDate, 1.24),
+    (16, FxConversionPolicy::CashflowDate, 1.25),
+    (17, FxConversionPolicy::CashflowDate, 1.26),
+    (18, FxConversionPolicy::CashflowDate, 1.27),
+    (19, FxConversionPolicy::CashflowDate, 1.28),
+    (20, FxConversionPolicy::CashflowDate, 1.29),
+    (21, FxConversionPolicy::CashflowDate, 1.30),
+    (22, FxConversionPolicy::CashflowDate, 1.31),
+    (23, FxConversionPolicy::CashflowDate, 1.32),
+    (24, FxConversionPolicy::CashflowDate, 1.33),
+    (25, FxConversionPolicy::CashflowDate, 1.34),
+    (26, FxConversionPolicy::CashflowDate, 1.35),
+    (27, FxConversionPolicy::CashflowDate, 1.36),
+    (28, FxConversionPolicy::CashflowDate, 1.37),
+];
+
 #[test]
 fn fx_matrix_pinned_quote_survives_cache_pressure() {
-    // Date-aware provider so a pinned fixing is distinguishable from the
-    // provider's answer on the same date.
-    struct RampFx;
-    impl FxProvider for RampFx {
-        fn get_revision(&self) -> Option<u64> {
-            Some(0)
-        }
-
-        fn rate(
-            &self,
-            _from: Currency,
-            _to: Currency,
-            on: Date,
-            _policy: FxConversionPolicy,
-        ) -> finstack_quant_core::Result<f64> {
-            let base = Date::from_calendar_date(2025, time::Month::January, 1).unwrap();
-            Ok(1.10 + (on - base).whole_days() as f64 * 0.01)
-        }
-    }
-
-    // Tiny LRU: any pinned fixing sharing the provider-observed cache would be
-    // evicted after two unrelated lookups.
-    let matrix = FxMatrix::with_config(
-        Arc::new(RampFx),
+    let matrix = eur_usd_observations(
         FxConfig {
             pivot_currency: None,
             cache_capacity: 2,
         },
-    )
-    .expect("valid FxConfig");
-
+        &JANUARY_OBSERVATIONS,
+    );
     let jan_1 = Date::from_calendar_date(2025, time::Month::January, 1).unwrap();
     matrix
         .set_quote_on(
@@ -998,7 +956,7 @@ fn fx_matrix_pinned_quote_survives_cache_pressure() {
         ))
         .unwrap();
     assert!(
-        (rev.rate - 1.0 / 9.99).abs() < 1e-12,
+        (rev.rate - 0.100_100_100_100_100_09).abs() < 1e-12,
         "pinned reciprocal served, got {}",
         rev.rate
     );
@@ -1011,35 +969,13 @@ fn fx_matrix_explicit_quote_survives_cache_pressure() {
     // cache and could be silently dropped past `cache_capacity` distinct pairs,
     // after which the matrix would fall through to the provider and return a
     // *different* rate — a silent mispricing.
-    struct RampFx;
-    impl FxProvider for RampFx {
-        fn get_revision(&self) -> Option<u64> {
-            Some(0)
-        }
-
-        fn rate(
-            &self,
-            _from: Currency,
-            _to: Currency,
-            on: Date,
-            _policy: FxConversionPolicy,
-        ) -> finstack_quant_core::Result<f64> {
-            let base = Date::from_calendar_date(2025, time::Month::January, 1).unwrap();
-            Ok(1.10 + (on - base).whole_days() as f64 * 0.01)
-        }
-    }
-
-    // Tiny cache: a pair-global quote on the bounded store would be evicted by a
-    // couple of unrelated lookups.
-    let matrix = FxMatrix::with_config(
-        Arc::new(RampFx),
+    let matrix = eur_usd_observations(
         FxConfig {
             pivot_currency: None,
             cache_capacity: 2,
         },
-    )
-    .expect("valid FxConfig");
-
+        &JANUARY_OBSERVATIONS,
+    );
     // Pin a constant, date-independent peg.
     matrix
         .set_quotes(&[(Currency::EUR, Currency::USD, 9.99)])
@@ -1078,7 +1014,7 @@ fn fx_matrix_explicit_quote_survives_cache_pressure() {
 #[test]
 fn fx_matrix_try_with_config_rejects_zero_capacity() {
     let err = FxMatrix::with_config(
-        Arc::new(StaticFx { rate: 1.0 }),
+        quoted_provider(&[(Currency::EUR, Currency::USD, 1.0)]),
         FxConfig {
             pivot_currency: Some(Currency::USD),
             cache_capacity: 0,
@@ -1092,23 +1028,7 @@ fn fx_matrix_try_with_config_rejects_zero_capacity() {
 
 #[test]
 fn fx_matrix_set_quote_rejects_invalid_rates_without_mutating_state() {
-    struct MissingFx;
-    impl FxProvider for MissingFx {
-        fn rate(
-            &self,
-            from: Currency,
-            to: Currency,
-            _on: Date,
-            _policy: FxConversionPolicy,
-        ) -> finstack_quant_core::Result<f64> {
-            Err(finstack_quant_core::InputError::NotFound {
-                id: format!("FX:{from}->{to}"),
-            }
-            .into())
-        }
-    }
-
-    let matrix = FxMatrix::new(Arc::new(MissingFx), None);
+    let matrix = FxMatrix::new(Arc::new(SimpleFxProvider::new()), None);
 
     let err = matrix
         .set_quotes(&[(Currency::GBP, Currency::USD, 0.0)])
@@ -1171,7 +1091,8 @@ fn with_bumped_rate_invalidates_cached_crosses() {
         .unwrap()
         .rate;
 
-    assert!(bumped_cross > original_cross);
+    assert!((original_cross - 1.125).abs() < 1e-12);
+    assert!((bumped_cross - 1.2375).abs() < 1e-12);
 }
 
 #[test]
@@ -1179,10 +1100,25 @@ fn bumped_quote_providers_survive_context_snapshots_in_both_directions_and_cross
     use finstack_quant_core::market_data::context::MarketContext;
 
     let on = Date::from_ordinal_date(2025, 1).expect("date");
-    for (from, to) in [
-        (Currency::EUR, Currency::USD),
-        (Currency::USD, Currency::EUR),
-        (Currency::EUR, Currency::GBP),
+    for (from, to, baseline, (expected, reverse)) in [
+        (
+            Currency::EUR,
+            Currency::USD,
+            1.1,
+            (1.21, 0.826_446_280_991_735_6),
+        ),
+        (
+            Currency::USD,
+            Currency::EUR,
+            0.909_090_909_090_909_1,
+            (1.0, 1.0),
+        ),
+        (
+            Currency::EUR,
+            Currency::GBP,
+            0.846_153_846_153_846_1,
+            (0.930_769_230_769_230_8, 1.074_380_165_289_256_2),
+        ),
     ] {
         let provider = SimpleFxProvider::new();
         provider
@@ -1192,6 +1128,8 @@ fn bumped_quote_providers_survive_context_snapshots_in_both_directions_and_cross
             ])
             .expect("snapshot quotes");
         let matrix = FxMatrix::new(Arc::new(provider), Some(Currency::USD));
+        let query = FxQuery::new(from, to, on, FxConversionPolicy::CashflowDate);
+        assert!((matrix.rate(query).expect("base").rate - baseline).abs() < 1e-12);
         let bumped = matrix
             .with_bumped_rate(
                 finstack_quant_core::money::fx::FxQuery::new(
@@ -1203,10 +1141,7 @@ fn bumped_quote_providers_survive_context_snapshots_in_both_directions_and_cross
                 0.1,
             )
             .expect("FX shock");
-        let expected = bumped
-            .rate(FxQuery::new(from, to, on, FxConversionPolicy::CashflowDate))
-            .expect("rate")
-            .rate;
+        assert!((bumped.rate(query).expect("shock").rate - expected).abs() < 1e-12);
         let context = MarketContext::new().insert_fx(bumped);
         let json = serde_json::to_string(&context).expect("context snapshot");
         let restored: MarketContext = serde_json::from_str(&json).expect("restore context");
@@ -1234,7 +1169,7 @@ fn bumped_quote_providers_survive_context_snapshots_in_both_directions_and_cross
                 ))
                 .expect("inverse")
                 .rate
-                    - 1.0 / expected)
+                    - reverse)
                     .abs()
                     < 1e-12
             );
@@ -1334,7 +1269,7 @@ fn derived_bump_snapshot_respects_explicit_source_legs() {
         ))
         .expect("restored cross")
         .rate;
-    assert!((actual - 1.2 / 1.3 * 1.1).abs() < 1e-12);
+    assert!((actual - 1.015_384_615_384_615_3).abs() < 1e-12);
 }
 
 #[test]
@@ -1342,10 +1277,25 @@ fn bumped_global_quotes_and_derived_crosses_survive_context_snapshots() {
     use finstack_quant_core::market_data::context::MarketContext;
 
     let on = Date::from_ordinal_date(2025, 1).expect("date");
-    for (from, to) in [
-        (Currency::EUR, Currency::USD),
-        (Currency::USD, Currency::EUR),
-        (Currency::EUR, Currency::GBP),
+    for (from, to, baseline, (expected, reverse)) in [
+        (
+            Currency::EUR,
+            Currency::USD,
+            1.1,
+            (1.21, 0.826_446_280_991_735_6),
+        ),
+        (
+            Currency::USD,
+            Currency::EUR,
+            0.909_090_909_090_909_1,
+            (1.0, 1.0),
+        ),
+        (
+            Currency::EUR,
+            Currency::GBP,
+            0.846_153_846_153_846_1,
+            (0.930_769_230_769_230_8, 1.074_380_165_289_256_2),
+        ),
     ] {
         let matrix = FxMatrix::new(Arc::new(SimpleFxProvider::new()), Some(Currency::USD));
         matrix
@@ -1354,11 +1304,8 @@ fn bumped_global_quotes_and_derived_crosses_survive_context_snapshots() {
                 (Currency::GBP, Currency::USD, 1.3),
             ])
             .expect("authoritative quotes");
-        let expected = matrix
-            .rate(FxQuery::new(from, to, on, FxConversionPolicy::CashflowDate))
-            .expect("rate")
-            .rate
-            * 1.1;
+        let query = FxQuery::new(from, to, on, FxConversionPolicy::CashflowDate);
+        assert!((matrix.rate(query).expect("base").rate - baseline).abs() < 1e-12);
         let bumped = matrix
             .with_bumped_rate(
                 finstack_quant_core::money::fx::FxQuery::new(
@@ -1386,7 +1333,7 @@ fn bumped_global_quotes_and_derived_crosses_survive_context_snapshots() {
             (fx.rate(FxQuery::new(to, from, on, FxConversionPolicy::CashflowDate))
                 .expect("inverse")
                 .rate
-                - 1.0 / expected)
+                - reverse)
                 .abs()
                 < 1e-12
         );
@@ -1443,33 +1390,29 @@ fn global_cross_bump_persists_when_reference_date_has_a_direct_pinned_target() {
     let json = serde_json::to_string(&MarketContext::new().insert_fx(bumped)).expect("snapshot");
     let restored: MarketContext = serde_json::from_str(&json).expect("restore");
     let fx = restored.fx_required().expect("FX");
-    for on in [reference, later] {
-        for policy in [
-            FxConversionPolicy::CashflowDate,
-            FxConversionPolicy::PeriodEnd,
-        ] {
-            let expected = if on == reference && policy == FxConversionPolicy::CashflowDate {
-                2.2
-            } else {
-                0.968
-            };
-            assert!(
-                (fx.rate(FxQuery::new(Currency::EUR, Currency::GBP, on, policy))
-                    .expect("restored cross")
-                    .rate
-                    - expected)
-                    .abs()
-                    < 1e-12
-            );
-            assert!(
-                (fx.rate(FxQuery::new(Currency::GBP, Currency::EUR, on, policy))
-                    .expect("restored inverse")
-                    .rate
-                    - 1.0 / expected)
-                    .abs()
-                    < 1e-12
-            );
-        }
+    use FxConversionPolicy::{CashflowDate, PeriodEnd};
+    for (on, policy, (expected, reverse)) in [
+        (reference, CashflowDate, (2.2, 0.454_545_454_545_454_53)),
+        (reference, PeriodEnd, (0.968, 1.033_057_851_239_669_3)),
+        (later, CashflowDate, (0.968, 1.033_057_851_239_669_3)),
+        (later, PeriodEnd, (0.968, 1.033_057_851_239_669_3)),
+    ] {
+        assert!(
+            (fx.rate(FxQuery::new(Currency::EUR, Currency::GBP, on, policy))
+                .expect("restored cross")
+                .rate
+                - expected)
+                .abs()
+                < 1e-12
+        );
+        assert!(
+            (fx.rate(FxQuery::new(Currency::GBP, Currency::EUR, on, policy))
+                .expect("restored inverse")
+                .rate
+                - reverse)
+                .abs()
+                < 1e-12
+        );
     }
 }
 
@@ -1485,10 +1428,86 @@ fn bumped_pinned_crosses_retain_each_date_policy_and_quote_authority() {
         FxConversionPolicy::CashflowDate,
         FxConversionPolicy::PeriodEnd,
     ];
-    for first_leg_source in ["global", "provider", "pinned", "direct_provider"] {
-        for (from, to) in [
-            (Currency::EUR, Currency::GBP),
-            (Currency::GBP, Currency::EUR),
+    // Each table has EUR/GBP and GBP/EUR rows. Columns follow the
+    // four dated scopes below. Each entry gives the base, shocked and
+    // opposite-direction shocked quote from the independent worksheet.
+    let global = [
+        [
+            (0.5, 0.55, 1.818_181_818_181_818_1),
+            (0.781, 0.859_1, 1.164_008_846_467_233_1),
+            (0.88, 0.968, 1.033_057_851_239_669_3),
+            (0.891, 0.980_1, 1.020_304_050_607_080_8),
+        ],
+        [
+            (2.0, 2.2, 0.454_545_454_545_454_53),
+            (1.280_409_731_113_956_4, 1.408_450_704_225_352, 0.71),
+            (1.136_363_636_363_636_5, 1.25, 0.8),
+            (1.122_334_455_667_789, 1.234_567_901_234_567_8, 0.81),
+        ],
+    ];
+    let pinned = [
+        [
+            (0.5, 0.55, 1.818_181_818_181_818_1),
+            (0.859_1, 0.945_01, 1.058_189_860_424_757_5),
+            (1.04, 1.144, 0.874_125_874_125_874_2),
+            (1.061_1, 1.167_21, 0.856_743_859_288_388_6),
+        ],
+        [
+            (2.0, 2.2, 0.454_545_454_545_454_53),
+            (1.164_008_846_467_233_1, 1.280_409_731_113_956_4, 0.781),
+            (
+                0.961_538_461_538_461_6,
+                1.057_692_307_692_307_7,
+                0.945_454_545_454_545_4,
+            ),
+            (
+                0.942_418_245_217_227_4,
+                1.036_660_069_738_95,
+                0.964_636_363_636_363_6,
+            ),
+        ],
+    ];
+    let direct = [
+        [
+            (0.5, 0.55, 1.818_181_818_181_818_1),
+            (1.5, 1.65, 0.606_060_606_060_606_1),
+            (1.5, 1.65, 0.606_060_606_060_606_1),
+            (1.5, 1.65, 0.606_060_606_060_606_1),
+        ],
+        [
+            (2.0, 2.2, 0.454_545_454_545_454_53),
+            (
+                0.666_666_666_666_666_6,
+                0.733_333_333_333_333_3,
+                1.363_636_363_636_363_5,
+            ),
+            (
+                0.666_666_666_666_666_6,
+                0.733_333_333_333_333_3,
+                1.363_636_363_636_363_5,
+            ),
+            (
+                0.666_666_666_666_666_6,
+                0.733_333_333_333_333_3,
+                1.363_636_363_636_363_5,
+            ),
+        ],
+    ];
+    let scopes = [
+        (dates[0], policies[0], 1.2, 0.7),
+        (dates[0], policies[1], 1.21, 0.71),
+        (dates[1], policies[0], 1.3, 0.8),
+        (dates[1], policies[1], 1.31, 0.81),
+    ];
+    for (first_leg_source, [eur_gbp, gbp_eur]) in [
+        ("global", global),
+        ("provider", pinned),
+        ("pinned", pinned),
+        ("direct_provider", direct),
+    ] {
+        for (from, to, controls) in [
+            (Currency::EUR, Currency::GBP, eur_gbp),
+            (Currency::GBP, Currency::EUR, gbp_eur),
         ] {
             let provider = SimpleFxProvider::new();
             if matches!(first_leg_source, "provider" | "direct_provider") {
@@ -1510,18 +1529,15 @@ fn bumped_pinned_crosses_retain_each_date_policy_and_quote_authority() {
                     .set_quotes(&[(Currency::EUR, Currency::USD, 1.1)])
                     .expect("global pivot leg");
             }
-            for (date_index, &on) in dates.iter().enumerate() {
-                for (policy_index, &policy) in policies.iter().enumerate() {
-                    let offset = date_index as f64 * 0.1 + policy_index as f64 * 0.01;
-                    if first_leg_source != "global" {
-                        matrix
-                            .set_quote_on(Currency::EUR, Currency::USD, on, policy, 1.2 + offset)
-                            .expect("scoped first leg");
-                    }
+            for (on, policy, first, second) in scopes {
+                if first_leg_source != "global" {
                     matrix
-                        .set_quote_on(Currency::USD, Currency::GBP, on, policy, 0.7 + offset)
-                        .expect("scoped second leg");
+                        .set_quote_on(Currency::EUR, Currency::USD, on, policy, first)
+                        .expect("scoped first leg");
                 }
+                matrix
+                    .set_quote_on(Currency::USD, Currency::GBP, on, policy, second)
+                    .expect("scoped second leg");
             }
             // The reference date is a direct pinned target rather than a
             // triangulated cross. Other scopes must still retain their shock,
@@ -1529,17 +1545,12 @@ fn bumped_pinned_crosses_retain_each_date_policy_and_quote_authority() {
             matrix
                 .set_quote_on(Currency::GBP, Currency::EUR, dates[0], policies[0], 2.0)
                 .expect("direct scoped cross");
-            let expected: Vec<_> = dates
-                .iter()
-                .flat_map(|&on| policies.iter().map(move |&policy| (on, policy)))
-                .map(|(on, policy)| {
-                    let rate = matrix
-                        .rate(FxQuery::new(from, to, on, policy))
-                        .expect("source scoped rate")
-                        .rate;
-                    (on, policy, rate * 1.1)
-                })
-                .collect();
+            for ((on, policy, _, _), (baseline, _, _)) in scopes.into_iter().zip(controls) {
+                let raw = matrix
+                    .rate(FxQuery::new(from, to, on, policy))
+                    .expect("source scoped rate");
+                assert!((raw.rate - baseline).abs() < 1e-12);
+            }
             let bumped = matrix
                 .with_bumped_rate(
                     finstack_quant_core::money::fx::FxQuery::new(
@@ -1555,13 +1566,12 @@ fn bumped_pinned_crosses_retain_each_date_policy_and_quote_authority() {
             let json = serde_json::to_string(&context).expect("snapshot");
             let restored: MarketContext = serde_json::from_str(&json).expect("restore");
             let fx = restored.fx_required().expect("restored FX");
-            for (on, policy, expected) in expected {
+            for ((on, policy, _, _), (_, expected, reverse)) in scopes.into_iter().zip(controls) {
                 let query = FxQuery::new(from, to, on, policy);
                 let inverse = FxQuery::new(to, from, on, policy);
                 assert!((fx.rate(query).expect("scoped rate").rate - expected).abs() < 1e-12);
                 assert!(
-                    (fx.rate(inverse).expect("scoped reciprocal").rate - 1.0 / expected).abs()
-                        < 1e-12
+                    (fx.rate(inverse).expect("scoped reciprocal").rate - reverse).abs() < 1e-12
                 );
             }
             fx.set_quote_on(to, from, dates[1], policies[0], 4.0)
@@ -1661,7 +1671,7 @@ fn shocked_scoped_crosses_are_frozen_against_later_provider_quotes() {
 fn fx_bumps_reject_overflowing_static_scopes_outside_the_reference_date() {
     let reference = Date::from_ordinal_date(2025, 1).expect("reference date");
     let later = Date::from_ordinal_date(2025, 182).expect("later scope");
-    for (first, second) in [(1e300, 1e300), (f64::MAX / 2.0, 0.8)] {
+    for (first, second) in [(1e300, 1e300), (8.988465674311579e+307, 0.8)] {
         // Provider baseline legs remain below the exceptional pinned scope.
         let provider = SimpleFxProvider::new();
         provider
@@ -1767,7 +1777,10 @@ fn overflowing_shock_fails_at_construction_and_frozen_shocks_ignore_later_update
     provider
         .set_quotes(&[(Currency::EUR, Currency::USD, f64::MAX)])
         .expect("finite positive provider update");
-    assert_eq!(bumped.rate(query).expect("frozen rate").rate, 1.1 * 1.1);
+    assert_eq!(
+        bumped.rate(query).expect("frozen rate").rate,
+        1.210_000_000_000_000_2
+    );
     let state = bumped.get_serializable_state().expect("frozen state");
     assert!(serde_json::to_string(&state).is_ok());
 }
@@ -1860,38 +1873,6 @@ fn triangulation_missing_leg_only_queries_provider_once_per_leg() {
     );
 }
 
-/// Provider for triangulation tests: serves only the listed legs, errors on
-/// everything else (in particular the EUR→GBP cross itself).
-struct LegFx {
-    /// `(from, to, rate)` legs the provider can serve.
-    legs: Vec<(Currency, Currency, f64)>,
-}
-
-impl FxProvider for LegFx {
-    fn get_revision(&self) -> Option<u64> {
-        Some(0)
-    }
-
-    fn rate(
-        &self,
-        from: Currency,
-        to: Currency,
-        _on: Date,
-        _policy: FxConversionPolicy,
-    ) -> finstack_quant_core::Result<f64> {
-        self.legs
-            .iter()
-            .find(|(f, t, _)| *f == from && *t == to)
-            .map(|(_, _, r)| *r)
-            .ok_or_else(|| {
-                finstack_quant_core::InputError::NotFound {
-                    id: format!("FX:{from}->{to}"),
-                }
-                .into()
-            })
-    }
-}
-
 #[test]
 fn fx_triangulation_honors_pinned_leg() {
     // Provider knows both pivot legs; a pinned EUR→USD fixing must override the
@@ -1899,12 +1880,10 @@ fn fx_triangulation_honors_pinned_leg() {
     // lookups — otherwise the cross contradicts the pinned fixing (internal
     // triangular arbitrage on the same date/policy).
     let matrix = FxMatrix::with_config(
-        Arc::new(LegFx {
-            legs: vec![
-                (Currency::EUR, Currency::USD, 1.10),
-                (Currency::USD, Currency::GBP, 0.80),
-            ],
-        }),
+        quoted_provider(&[
+            (Currency::EUR, Currency::USD, 1.10),
+            (Currency::USD, Currency::GBP, 0.80),
+        ]),
         FxConfig::new(Some(Currency::USD)),
     )
     .expect("valid FxConfig");
@@ -1929,8 +1908,8 @@ fn fx_triangulation_honors_pinned_leg() {
         ))
         .unwrap();
 
-    let pinned_product = 1.25 * 0.80;
-    let provider_product = 1.10 * 0.80;
+    let pinned_product = 1.0;
+    let provider_product = 0.88;
     assert!(
         (cross.rate - pinned_product).abs() < 1e-12,
         "cross must use the pinned leg: expected {pinned_product}, got {}",
@@ -1951,7 +1930,7 @@ fn fx_triangulation_honors_pinned_leg() {
             FxConversionPolicy::CashflowDate,
         ))
         .unwrap();
-    assert!((cross.rate - leg.rate * 0.80).abs() < 1e-12);
+    assert!((leg.rate - 1.25).abs() < 1e-12);
 }
 
 #[test]
@@ -1959,9 +1938,7 @@ fn fx_triangulation_succeeds_when_leg_exists_only_as_pinned_quote() {
     // Provider has no EUR→USD leg at all; the pinned fixing must be enough for
     // triangulation to succeed.
     let matrix = FxMatrix::with_config(
-        Arc::new(LegFx {
-            legs: vec![(Currency::USD, Currency::GBP, 0.80)],
-        }),
+        quoted_provider(&[(Currency::USD, Currency::GBP, 0.80)]),
         FxConfig::new(Some(Currency::USD)),
     )
     .expect("valid FxConfig");
@@ -1986,7 +1963,7 @@ fn fx_triangulation_succeeds_when_leg_exists_only_as_pinned_quote() {
         ))
         .unwrap();
     assert!(
-        (cross.rate - 1.25 * 0.80).abs() < 1e-12,
+        (cross.rate - 1.0).abs() < 1e-12,
         "triangulation must succeed via the pinned leg, got {}",
         cross.rate
     );
@@ -2000,12 +1977,10 @@ fn fx_triangulated_flag_is_stable_across_repeat_queries() {
     // query hit the observed cache and flipped to `triangulated: false`.
     // Stamped metadata must not depend on call history.
     let matrix = FxMatrix::with_config(
-        Arc::new(LegFx {
-            legs: vec![
-                (Currency::EUR, Currency::USD, 1.10),
-                (Currency::USD, Currency::GBP, 0.80),
-            ],
-        }),
+        quoted_provider(&[
+            (Currency::EUR, Currency::USD, 1.10),
+            (Currency::USD, Currency::GBP, 0.80),
+        ]),
         FxConfig::new(Some(Currency::USD)),
     )
     .expect("valid FxConfig");
@@ -2026,7 +2001,7 @@ fn fx_triangulated_flag_is_stable_across_repeat_queries() {
         "repeat lookup must stamp the same provenance as the first"
     );
     assert!((first.rate - second.rate).abs() < 1e-15);
-    assert!((first.rate - 1.10 * 0.80).abs() < 1e-12);
+    assert!((first.rate - 0.88).abs() < 1e-12);
 }
 
 #[test]
@@ -2082,8 +2057,8 @@ fn with_bumped_rate_preserves_fx_term_structure() {
         .unwrap()
         .rate;
 
-    assert!((r1 - 1.10 * 1.01).abs() < 1e-12, "d1 bumped 1%, got {r1}");
-    assert!((r2 - 1.20 * 1.01).abs() < 1e-12, "d2 bumped 1%, got {r2}");
+    assert!((r1 - 1.111).abs() < 1e-12, "d1 bumped 1%, got {r1}");
+    assert!((r2 - 1.212).abs() < 1e-12, "d2 bumped 1%, got {r2}");
     assert!(
         (r1 - r2).abs() > 1e-6,
         "bump must not flatten the FX term structure"
@@ -2092,7 +2067,10 @@ fn with_bumped_rate_preserves_fx_term_structure() {
 
 #[test]
 fn with_bumped_rate_rejects_invalid_bumps() {
-    let matrix = FxMatrix::new(Arc::new(StaticFx { rate: 1.1 }), None);
+    let matrix = FxMatrix::new(
+        quoted_provider(&[(Currency::EUR, Currency::USD, 1.1)]),
+        None,
+    );
     let d = Date::from_calendar_date(2025, time::Month::January, 1).unwrap();
     for bad in [f64::NAN, f64::INFINITY, -1.0, -2.0] {
         assert!(
@@ -2114,7 +2092,10 @@ fn with_bumped_rate_rejects_invalid_bumps() {
 
 #[test]
 fn set_quotes_is_atomic_on_invalid_entry() {
-    let matrix = FxMatrix::new(Arc::new(StaticFx { rate: 1.10 }), None);
+    let matrix = FxMatrix::new(
+        quoted_provider(&[(Currency::EUR, Currency::USD, 1.10)]),
+        None,
+    );
     let d = Date::from_calendar_date(2025, time::Month::January, 1).unwrap();
 
     let err = matrix.set_quotes(&[
@@ -2140,7 +2121,10 @@ fn set_quotes_is_atomic_on_invalid_entry() {
 
 #[test]
 fn pinned_quote_outranks_pair_global_in_either_orientation() {
-    let matrix = FxMatrix::new(Arc::new(StaticFx { rate: 1.10 }), None);
+    let matrix = FxMatrix::new(
+        quoted_provider(&[(Currency::EUR, Currency::USD, 1.10)]),
+        None,
+    );
     let d = Date::from_calendar_date(2025, time::Month::January, 1).unwrap();
 
     matrix
@@ -2180,8 +2164,7 @@ fn pinned_quote_outranks_pair_global_in_either_orientation() {
         .unwrap()
         .rate;
     assert_eq!(
-        reverse,
-        1.0 / 1.30,
+        reverse, 0.769_230_769_230_769_2,
         "the pinned reciprocal outranks the global direct quote"
     );
 }
@@ -2260,24 +2243,8 @@ fn reciprocal_of_subnormal_rate_is_rejected() {
     // a pinned 1e-320 passed input checks but
     // its reciprocal overflowed to +inf. The reciprocal OUTPUT must be
     // validated (finite, positive).
-    struct MissingFx;
-    impl FxProvider for MissingFx {
-        fn rate(
-            &self,
-            from: Currency,
-            to: Currency,
-            _on: Date,
-            _policy: FxConversionPolicy,
-        ) -> finstack_quant_core::Result<f64> {
-            Err(finstack_quant_core::InputError::NotFound {
-                id: format!("FX:{from}->{to}"),
-            }
-            .into())
-        }
-    }
-
-    let matrix =
-        FxMatrix::with_config(Arc::new(MissingFx), FxConfig::new(None)).expect("valid FxConfig");
+    let matrix = FxMatrix::with_config(Arc::new(SimpleFxProvider::new()), FxConfig::new(None))
+        .expect("valid FxConfig");
     matrix
         .set_quotes(&[(Currency::EUR, Currency::USD, 1e-320)])
         .expect("subnormal but positive quote is accepted at insert");
@@ -2305,7 +2272,13 @@ fn fx_observed_cache_is_order_independent_across_directions() {
     let date = Date::from_calendar_date(2025, time::Month::January, 1).unwrap();
     let rate = 31.528_877_897_691_935;
 
-    let first = FxMatrix::new(Arc::new(ReciprocalFx { usd_eur: rate }), None);
+    let first = FxMatrix::new(
+        quoted_provider(&[
+            (Currency::USD, Currency::EUR, rate),
+            (Currency::EUR, Currency::USD, 0.031_716_954_953_008_48),
+        ]),
+        None,
+    );
     let _ = first
         .rate(FxQuery::new(
             Currency::EUR,
@@ -2331,7 +2304,13 @@ fn fx_observed_cache_is_order_independent_across_directions() {
         ))
         .unwrap();
 
-    let second = FxMatrix::new(Arc::new(ReciprocalFx { usd_eur: rate }), None);
+    let second = FxMatrix::new(
+        quoted_provider(&[
+            (Currency::USD, Currency::EUR, rate),
+            (Currency::EUR, Currency::USD, 0.031_716_954_953_008_48),
+        ]),
+        None,
+    );
     let _ = second
         .rate(FxQuery::new(
             Currency::USD,
@@ -2357,6 +2336,8 @@ fn fx_observed_cache_is_order_independent_across_directions() {
         ))
         .unwrap();
 
+    assert_eq!(first_forward.rate, 0.031_716_954_953_008_48);
+    assert_eq!(first_reverse.rate, rate);
     assert_eq!(first_forward.rate, second_forward.rate);
     assert_eq!(first_reverse.rate, second_reverse.rate);
     assert_eq!(first_forward.triangulated, second_forward.triangulated);
@@ -2374,7 +2355,13 @@ fn fx_cold_and_warm_lookups_agree_bit_exactly() {
         (Currency::EUR, Currency::USD),
         (Currency::USD, Currency::EUR),
     ] {
-        let matrix = FxMatrix::new(Arc::new(ReciprocalFx { usd_eur: rate }), None);
+        let matrix = FxMatrix::new(
+            quoted_provider(&[
+                (Currency::USD, Currency::EUR, rate),
+                (Currency::EUR, Currency::USD, 0.031_716_954_953_008_48),
+            ]),
+            None,
+        );
         let cold = matrix
             .rate(FxQuery::new(
                 from,
@@ -2441,7 +2428,7 @@ mod fx_pinned_precedence {
             .expect("reverse")
             .rate;
         assert_eq!(forward, 1.3);
-        assert_eq!(reverse, 1.0 / 1.3);
+        assert_eq!(reverse, 0.769_230_769_230_769_2);
         matrix
             .set_quotes(&[(Currency::USD, Currency::GBP, 0.8)])
             .expect("pivot leg");
@@ -2454,7 +2441,7 @@ mod fx_pinned_precedence {
             ))
             .expect("cross");
         assert!(
-            (cross.rate - 1.3 * 0.8).abs() < 1e-12,
+            (cross.rate - 1.04).abs() < 1e-12,
             "pivot legs must use the pinned fixing first: {}",
             cross.rate
         );
@@ -2513,7 +2500,7 @@ mod fx_pinned_precedence {
         let restored = MarketContext::try_from(state).expect("restore");
         for (from, to, expected) in [
             (Currency::EUR, Currency::USD, 1.3),
-            (Currency::USD, Currency::EUR, 1.0 / 1.3),
+            (Currency::USD, Currency::EUR, 0.769_230_769_230_769_2),
         ] {
             let rate = restored
                 .fx_required()
@@ -2770,34 +2757,17 @@ mod fx_resolution_rules {
 
     #[test]
     fn directed_provider_quotes_are_cached_literally_in_both_orientations() {
-        struct Directed;
-        impl FxProvider for Directed {
-            fn rate(
-                &self,
-                from: Currency,
-                to: Currency,
-                _on: Date,
-                _policy: FxConversionPolicy,
-            ) -> finstack_quant_core::Result<f64> {
-                match (from, to) {
-                    (Currency::EUR, Currency::USD) => Ok(2.0),
-                    (Currency::USD, Currency::EUR) => Ok(0.6),
-                    _ => Err(InputError::NotFound {
-                        id: format!("FX:{from}->{to}"),
-                    }
-                    .into()),
-                }
-            }
-
-            fn get_revision(&self) -> Option<u64> {
-                Some(0)
-            }
-        }
         for warm_first in [
             query(Currency::EUR, Currency::USD),
             query(Currency::USD, Currency::EUR),
         ] {
-            let matrix = FxMatrix::new(Arc::new(Directed), None);
+            let matrix = FxMatrix::new(
+                super::quoted_provider(&[
+                    (Currency::EUR, Currency::USD, 2.0),
+                    (Currency::USD, Currency::EUR, 0.6),
+                ]),
+                None,
+            );
             matrix.rate(warm_first).expect("warm");
             for _ in 0..2 {
                 let forward = matrix.rate(query(Currency::EUR, Currency::USD));
@@ -2913,16 +2883,20 @@ mod fx_state_and_shock_rules {
             .rate
     }
 
-    fn assert_shocked(base: &FxMatrix, shocked: &FxMatrix, from: Currency, to: Currency, f: f64) {
-        for (on, policy) in scopes() {
+    // Fixed pairs are ordered by D1, D2, OTHER and by cashflow then
+    // period-end policy within each date. Both directions are independent.
+    fn assert_shocked(shocked: &FxMatrix, from: Currency, to: Currency, controls: [(f64, f64); 6]) {
+        let dates = scopes();
+        assert_eq!(dates.len(), controls.len());
+        for ((on, policy), (forward, reverse)) in dates.into_iter().zip(controls) {
             assert_eq!(
                 rate(shocked, from, to, on, policy),
-                rate(base, from, to, on, policy) * f,
+                forward,
                 "{from}->{to} {on} {policy}"
             );
             assert_eq!(
                 rate(shocked, to, from, on, policy),
-                rate(base, to, from, on, policy) / f,
+                reverse,
                 "{to}->{from} {on} {policy}"
             );
         }
@@ -2933,16 +2907,28 @@ mod fx_state_and_shock_rules {
         let base = layered_matrix();
         let reference = FxQuery::new(Currency::EUR, Currency::USD, D1, POLICIES[0]);
         let shocked = base.with_bumped_rate(reference, 0.1).expect("stored pair");
-        assert_shocked(&base, &shocked, Currency::EUR, Currency::USD, 1.1);
+        assert_shocked(
+            &shocked,
+            Currency::EUR,
+            Currency::USD,
+            [
+                (2.0, 0.5),
+                (2.2, 0.545_454_545_454_545_4),
+                (2.2, 0.545_454_545_454_545_4),
+                (2.2, 0.545_454_545_454_545_4),
+                (2.2, 0.545_454_545_454_545_4),
+                (2.2, 0.545_454_545_454_545_4),
+            ],
+        );
         // The record's example: independently supplied 2 and 0.6 stay
         // independent (2.2 and 0.6 / 1.1), not 2.2 and 1 / 2.2.
         assert_eq!(
             rate(&shocked, Currency::EUR, Currency::USD, OTHER, POLICIES[0]),
-            2.0 * 1.1
+            2.2
         );
         assert_eq!(
             rate(&shocked, Currency::USD, Currency::EUR, OTHER, POLICIES[0]),
-            0.6 / 1.1
+            0.545_454_545_454_545_4
         );
         // Unrelated stored quotes do not move.
         for (on, policy) in scopes() {
@@ -2956,7 +2942,19 @@ mod fx_state_and_shock_rules {
         let shocked = base
             .with_bumped_rate(reference, -0.05)
             .expect("pivot-derived pair");
-        assert_shocked(&base, &shocked, Currency::GBP, Currency::EUR, 0.95);
+        assert_shocked(
+            &shocked,
+            Currency::GBP,
+            Currency::EUR,
+            [
+                (0.653_125, 1.531_100_478_468_899_7),
+                (0.712_499_999_999_999_9, 1.684_210_526_315_789_6),
+                (0.712_499_999_999_999_9, 1.684_210_526_315_789_6),
+                (0.741, 1.619_433_198_380_566_8),
+                (0.712_499_999_999_999_9, 1.684_210_526_315_789_6),
+                (0.712_499_999_999_999_9, 1.684_210_526_315_789_6),
+            ],
+        );
     }
 
     #[test]
@@ -2983,13 +2981,38 @@ mod fx_state_and_shock_rules {
                 );
             }
         }
+        assert_shocked(
+            &once,
+            Currency::GBP,
+            Currency::EUR,
+            [
+                (0.756_250_000_000_000_1, 1.322_314_049_586_777),
+                (0.825_000_000_000_000_1, 1.454_545_454_545_454_6),
+                (0.825_000_000_000_000_1, 1.454_545_454_545_454_6),
+                (0.858_000_000_000_000_1, 1.398_601_398_601_398_3),
+                (0.825_000_000_000_000_1, 1.454_545_454_545_454_6),
+                (0.825_000_000_000_000_1, 1.454_545_454_545_454_6),
+            ],
+        );
         let twice = once
             .with_bumped_rate(
                 FxQuery::new(Currency::GBP, Currency::EUR, D1, POLICIES[0]),
                 0.1,
             )
             .expect("second shock");
-        assert_shocked(&once, &twice, Currency::GBP, Currency::EUR, 1.1);
+        assert_shocked(
+            &twice,
+            Currency::GBP,
+            Currency::EUR,
+            [
+                (0.831_875_000_000_000_1, 1.202_103_681_442_524_3),
+                (0.907_500_000_000_000_2, 1.322_314_049_586_777),
+                (0.907_500_000_000_000_2, 1.322_314_049_586_777),
+                (0.943_800_000_000_000_2, 1.271_455_816_910_362),
+                (0.907_500_000_000_000_2, 1.322_314_049_586_777),
+                (0.907_500_000_000_000_2, 1.322_314_049_586_777),
+            ],
+        );
     }
 
     #[test]
@@ -3036,7 +3059,19 @@ mod fx_state_and_shock_rules {
         let same = base
             .with_bumped_rate(reference, 0.0)
             .expect("identity scenario");
-        assert_shocked(&base, &same, Currency::EUR, Currency::USD, 1.0);
+        assert_shocked(
+            &same,
+            Currency::EUR,
+            Currency::USD,
+            [
+                (1.818_181_818_181_818_1, 0.55),
+                (2.0, 0.6),
+                (2.0, 0.6),
+                (2.0, 0.6),
+                (2.0, 0.6),
+                (2.0, 0.6),
+            ],
+        );
     }
 
     #[test]

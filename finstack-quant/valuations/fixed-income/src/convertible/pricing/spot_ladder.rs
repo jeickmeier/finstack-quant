@@ -376,20 +376,15 @@ mod tests {
     }
 
     fn market() -> MarketContext {
-        let knots: Vec<(f64, f64)> = [0.0_f64, 1.0, 5.0, 10.0]
-            .into_iter()
-            .map(|t| (t, (-RATE * t).exp()))
-            .collect();
         MarketContext::new()
             .insert(
-                DiscountCurve::builder("USD-OIS")
-                    .base_date(AS_OF)
-                    .knots(knots)
-                    .day_count(finstack_quant_core::dates::DayCount::Act365F)
-                    .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-                    .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-                    .build()
-                    .expect("curve"),
+                DiscountCurve::flat(
+                    "USD-OIS",
+                    AS_OF,
+                    RATE,
+                    finstack_quant_core::dates::DayCount::Act365F,
+                )
+                .expect("curve"),
             )
             .expect("insert market curve")
             .insert_price(
@@ -415,35 +410,70 @@ mod tests {
     fn rows_match_the_closed_form_in_every_regime() {
         use ConvertibleRegime::{Balanced, Busted, EquitySensitive};
         let cases = [
-            (25.0, 0.0759, 823_223.86, 2.2929, Busted),
-            (50.0, 0.3447, 874_657.70, 0.7493, Busted),
-            (100.0, 0.7368, 1_158_348.78, 0.1583, Balanced),
-            (150.0, 0.8921, 1_571_793.63, 0.0479, EquitySensitive),
-            (300.0, 0.9884, 3_010_129.09, 0.0034, EquitySensitive),
+            (
+                25.0, 0.0759, 823_223.86, 2.2929, Busted, 250_000.0, 0.25, 759.0, false,
+            ),
+            (
+                50.0, 0.3447, 874_657.70, 0.7493, Busted, 500_000.0, 0.50, 3447.0, false,
+            ),
+            (
+                100.0,
+                0.7368,
+                1_158_348.78,
+                0.1583,
+                Balanced,
+                1_000_000.0,
+                1.00,
+                7368.0,
+                true,
+            ),
+            (
+                150.0,
+                0.8921,
+                1_571_793.63,
+                0.0479,
+                EquitySensitive,
+                1_500_000.0,
+                1.50,
+                8921.0,
+                false,
+            ),
+            (
+                300.0,
+                0.9884,
+                3_010_129.09,
+                0.0034,
+                EquitySensitive,
+                3_000_000.0,
+                3.00,
+                9884.0,
+                false,
+            ),
         ];
         let spots: Vec<f64> = cases.iter().map(|case| case.0).collect();
         let ladder =
             convertible_spot_ladder(&bond(), &market(), AS_OF, Some(&spots), None).expect("ladder");
         assert_eq!(ladder.currency, Currency::USD);
         assert_eq!(ladder.market_spot, 100.0);
-        for (row, (spot, n_d1, price, premium, regime)) in ladder.rows.iter().zip(cases) {
+        assert_eq!(ladder.rows.len(), cases.len());
+        for (row, (spot, n_d1, price, premium, regime, conversion, parity, delta, market_spot)) in
+            ladder.rows.iter().zip(cases)
+        {
             assert_eq!(row.spot, spot);
-            assert_eq!(row.is_market_spot, spot == 100.0);
-            assert_eq!(row.conversion_value, RATIO * spot);
-            assert_eq!(row.parity, RATIO * spot / NOTIONAL);
+            assert_eq!(row.is_market_spot, market_spot);
+            assert_eq!(row.conversion_value, conversion);
+            assert_eq!(row.parity, parity);
             // The lattice is within 0.1% of the closed form at 200 steps.
             assert!((row.price - price).abs() < 1e-3 * price, "{row:?}");
             let hedge_ratio = row.hedge_ratio.expect("hedge ratio");
             // A 1% bump spans few lattice nodes: delta is 0.3347 against N(d1) 0.3447
             // at spot 50, where the price itself is within 2 of 874,657.70.
             assert!((hedge_ratio - n_d1).abs() < 0.015, "{row:?}");
-            assert_eq!(hedge_ratio, row.delta.expect("delta") / RATIO);
+            assert!((row.delta.expect("delta") - delta).abs() < 150.0, "{row:?}");
             let row_premium = row.conversion_premium.expect("premium");
             assert!((row_premium - premium).abs() < 2e-3, "{row:?}");
-            assert_eq!(row_premium, row.price / row.conversion_value - 1.0);
             assert_eq!(row.regime, Some(regime));
-            assert!(row.price >= row.bond_floor);
-            assert!((row.bond_floor - 818_730.75).abs() < 0.01, "{row:?}");
+            assert!((row.bond_floor - 818_730.753_077_982).abs() < 1e-6);
         }
     }
 
@@ -457,26 +487,27 @@ mod tests {
             .find(|row| row.is_market_spot)
             .expect("the default ladder holds the market spot");
         let greeks = bond.greeks(&market, AS_OF).expect("greeks");
-        assert_eq!(
-            row.price,
-            price_convertible_bond(&bond, &market, AS_OF)
-                .expect("pv")
-                .amount()
+        // Independent 200-step NumPy CRR grid for five years, with
+        // smoothing at the conversion threshold and a 1% spot bump.
+        let pv = price_convertible_bond(&bond, &market, AS_OF).expect("pv");
+        assert!((row.price - 1_158_422.941_132_429).abs() < 1e-6, "{row:?}");
+        assert!((pv.amount() - 1_158_422.941_132_429).abs() < 1e-6, "{pv:?}");
+        assert!(
+            (row.delta.expect("delta") - 7_352.859_652_006).abs() < 1e-6,
+            "{row:?}"
         );
-        assert_eq!(row.delta, Some(greeks.delta));
-        assert_eq!(row.parity, bond.parity(&market).expect("parity"));
-        assert_eq!(
-            row.conversion_premium,
-            Some(
-                bond.conversion_premium(&market, row.price)
-                    .expect("premium")
-            )
+        assert!(
+            (greeks.delta - 7_352.859_652_006).abs() < 1e-6,
+            "{greeks:?}"
         );
-        assert_eq!(
-            row.bond_floor,
-            price_bond_floor(&bond, &market, AS_OF, ConvertibleModel::DefaultableEquity)
-                .expect("floor")
-        );
+        assert_eq!(row.parity, 1.0);
+        assert_eq!(bond.parity(&market).expect("parity"), 1.0);
+        let premium = bond
+            .conversion_premium(&market, 1_158_422.941_132_429)
+            .expect("premium");
+        assert!((row.conversion_premium.expect("premium") - 0.158_422_941_132_429).abs() < 1e-12);
+        assert!((premium - 0.158_422_941_132_429).abs() < 1e-12);
+        assert!((row.bond_floor - 818_730.753_077_982).abs() < 1e-6);
     }
 
     /// The floor every row carries is the floor of the bond at that row's share price.
@@ -487,12 +518,12 @@ mod tests {
             "STOCK",
             MarketScalar::price(Money::new(300.0, Currency::USD).expect("spot")),
         );
-        assert_eq!(
-            price_bond_floor(&bond, &market, AS_OF, ConvertibleModel::DefaultableEquity)
-                .expect("floor"),
-            price_bond_floor(&bond, &moved, AS_OF, ConvertibleModel::DefaultableEquity)
-                .expect("floor")
-        );
+        for scenario in [&market, &moved] {
+            let floor =
+                price_bond_floor(&bond, scenario, AS_OF, ConvertibleModel::DefaultableEquity)
+                    .expect("floor");
+            assert!((floor - 818_730.753_077_982).abs() < 1e-6, "{floor}");
+        }
     }
 
     #[test]

@@ -8,26 +8,29 @@
 //! 3. **Additivity**: P&L of portfolio = sum of individual P&Ls
 //! 4. **Sign conventions**: Rates up → bond value down
 //!
+//! Bond controls use independently discounted semiannual cash ladders with QuantLib 1.43
+//! US Federal Reserve (usny) ModifiedFollowing payment dates, 30/360 accruals and linear
+//! ACT/365F discount factors.
 //! Uses proptest for property-based testing to discover edge cases.
 
 use finstack_quant_attribution::{
     AttributionMethod, AttributionRequest, ExecutionPolicy, attribute_pnl,
 };
-use finstack_quant_core::Result;
 use finstack_quant_core::config::FinstackConfig;
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::{Date, create_date};
+use finstack_quant_core::dates::create_date;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::math::interp::InterpStyle;
 use finstack_quant_core::money::Money;
-use finstack_quant_core::types::Attributes;
 use finstack_quant_valuations::instruments::Instrument;
+use finstack_quant_valuations::instruments::composite::{
+    CompositeLegSpec, CompositeSpec, RebalanceRule, WeightingMethod,
+};
 use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
-use finstack_quant_valuations::pricer::InstrumentType;
-use finstack_quant_valuations::results::ValuationResult;
+use finstack_quant_valuations::instruments::json_loader::InstrumentJson;
 use proptest::prelude::*;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 use time::Month;
 
 /// Helper to build a flat discount curve.
@@ -37,7 +40,16 @@ fn build_flat_curve(
     rate: f64,
 ) -> DiscountCurve {
     let tenors = [0.0, 1.0, 2.0, 3.0, 5.0, 7.0, 10.0, 20.0, 30.0];
-    let knots: Vec<(f64, f64)> = tenors.iter().map(|&t| (t, (-rate * t).exp())).collect();
+    let knots: Vec<(f64, f64)> = tenors
+        .iter()
+        .map(|&t| {
+            (
+                t,
+                finstack_quant_core::cashflow::flat_discount_factor(rate, t)
+                    .expect("valid continuous zero quote"),
+            )
+        })
+        .collect();
 
     DiscountCurve::builder(curve_id)
         .base_date(as_of)
@@ -47,157 +59,6 @@ fn build_flat_curve(
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
         .unwrap()
-}
-
-#[derive(Clone)]
-struct ScaledInstrument {
-    id: String,
-    inner: Arc<dyn Instrument>,
-    scale: f64,
-}
-
-impl ScaledInstrument {
-    fn new(id: &str, inner: Arc<dyn Instrument>, scale: f64) -> Self {
-        Self {
-            id: id.to_string(),
-            inner,
-            scale,
-        }
-    }
-}
-
-impl Instrument for ScaledInstrument {
-    fn includes_valuation_date_cashflows(&self) -> bool {
-        true
-    }
-    fn id(&self) -> &str {
-        &self.id
-    }
-
-    fn key(&self) -> InstrumentType {
-        self.inner.key()
-    }
-
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
-        self
-    }
-
-    fn attributes(&self) -> &Attributes {
-        static ATTRS: OnceLock<Attributes> = OnceLock::new();
-        ATTRS.get_or_init(Attributes::default)
-    }
-
-    fn attributes_mut(&mut self) -> &mut Attributes {
-        unreachable!("ScaledInstrument::attributes_mut should not be called in tests")
-    }
-
-    fn clone_box(&self) -> Box<dyn Instrument> {
-        Box::new(self.clone())
-    }
-
-    fn market_dependencies(
-        &self,
-    ) -> finstack_quant_core::Result<finstack_quant_valuations::instruments::MarketDependencies>
-    {
-        self.inner.market_dependencies()
-    }
-
-    fn base_value(&self, market: &MarketContext, as_of: Date) -> Result<Money> {
-        let base = self.inner.value(market, as_of)?;
-        Ok(Money::new(base.amount() * self.scale, base.currency()).expect("valid money fixture"))
-    }
-
-    fn price_with_metrics(
-        &self,
-        market: &MarketContext,
-        as_of: Date,
-        _metrics: &[finstack_quant_valuations::metrics::MetricId],
-        _options: finstack_quant_valuations::instruments::PricingOptions,
-    ) -> std::result::Result<ValuationResult, finstack_quant_valuations::pricer::PricingError> {
-        let value = self.value(market, as_of)?;
-        Ok(ValuationResult::stamped(self.id(), as_of, value))
-    }
-}
-
-#[derive(Clone)]
-struct CompositeInstrument {
-    id: String,
-    left: Arc<dyn Instrument>,
-    right: Arc<dyn Instrument>,
-}
-
-impl CompositeInstrument {
-    fn new(id: &str, left: Arc<dyn Instrument>, right: Arc<dyn Instrument>) -> Self {
-        Self {
-            id: id.to_string(),
-            left,
-            right,
-        }
-    }
-}
-
-impl Instrument for CompositeInstrument {
-    fn includes_valuation_date_cashflows(&self) -> bool {
-        true
-    }
-    fn id(&self) -> &str {
-        &self.id
-    }
-
-    fn key(&self) -> InstrumentType {
-        self.left.key()
-    }
-
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
-        self
-    }
-
-    fn attributes(&self) -> &Attributes {
-        static ATTRS: OnceLock<Attributes> = OnceLock::new();
-        ATTRS.get_or_init(Attributes::default)
-    }
-
-    fn attributes_mut(&mut self) -> &mut Attributes {
-        unreachable!("CompositeInstrument::attributes_mut should not be called in tests")
-    }
-
-    fn clone_box(&self) -> Box<dyn Instrument> {
-        Box::new(self.clone())
-    }
-
-    fn market_dependencies(
-        &self,
-    ) -> finstack_quant_core::Result<finstack_quant_valuations::instruments::MarketDependencies>
-    {
-        let mut deps = self.left.market_dependencies()?;
-        deps.merge(self.right.market_dependencies()?);
-        Ok(deps)
-    }
-
-    fn base_value(&self, market: &MarketContext, as_of: Date) -> Result<Money> {
-        let left_val = self.left.value(market, as_of)?;
-        let right_val = self.right.value(market, as_of)?;
-        left_val.checked_add(right_val)
-    }
-
-    fn price_with_metrics(
-        &self,
-        market: &MarketContext,
-        as_of: Date,
-        _metrics: &[finstack_quant_valuations::metrics::MetricId],
-        _options: finstack_quant_valuations::instruments::PricingOptions,
-    ) -> std::result::Result<ValuationResult, finstack_quant_valuations::pricer::PricingError> {
-        let value = self.value(market, as_of)?;
-        Ok(ValuationResult::stamped(self.id(), as_of, value))
-    }
 }
 
 // Zero Change Identity Tests
@@ -265,15 +126,13 @@ fn test_zero_market_change_identity() {
         attribution.fx_pnl.amount()
     );
 
-    // Total P&L should equal carry (approximately)
-    let non_carry_pnl = attribution.total_pnl.amount() - attribution.carry.amount();
-    assert!(
-        non_carry_pnl.abs() < 100.0, // Allow small residual
-        "Non-carry P&L should be near zero, got {} (total={}, carry={})",
-        non_carry_pnl,
-        attribution.total_pnl.amount(),
-        attribution.carry.amount()
-    );
+    // QuantLib US settlement calendar, USD 25,000 semiannual coupons
+    // and USD 1m principal. Linear DF interpolation on the quoted grid,
+    // then condition at one day. Rounded to one ten-thousandth of a dollar.
+    let value = bond_instrument.value(&market, as_of_t0).unwrap();
+    assert!((value.amount() - 1_044_566.53427354).abs() < 0.0001);
+    assert!((attribution.carry.amount() - 112.22586326).abs() < 0.0001);
+    assert!((attribution.total_pnl.amount() - 112.22586326).abs() < 0.0001);
 }
 
 // Sign Convention Tests
@@ -406,16 +265,19 @@ fn test_long_short_net_zero_invariant() {
     let issue = create_date(2025, Month::January, 1).unwrap();
     let maturity = create_date(2030, Month::January, 1).unwrap();
 
-    let bond = Bond::fixed(
-        "LONG-SHORT-BOND",
-        Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
-        finstack_quant_core::types::Rate::from_decimal(0.05).expect("valid rate fixture"),
-        issue,
-        maturity,
-        finstack_quant_core::dates::StubKind::ShortFront,
-        "USD-OIS",
-    )
-    .unwrap();
+    let bond_with_id = |id: &str| {
+        Bond::fixed(
+            id,
+            Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
+            finstack_quant_core::types::Rate::from_decimal(0.05).expect("valid rate fixture"),
+            issue,
+            maturity,
+            finstack_quant_core::dates::StubKind::ShortFront,
+            "USD-OIS",
+        )
+        .unwrap()
+    };
+    let bond = bond_with_id("LONG-SHORT-BOND");
 
     let curve_t0 = build_flat_curve("USD-OIS", as_of_t0, 0.04);
     let curve_t1 = build_flat_curve("USD-OIS", as_of_t1, 0.05);
@@ -428,10 +290,25 @@ fn test_long_short_net_zero_invariant() {
         .expect("insert market curve");
 
     let config = FinstackConfig::default();
+    // The short book is a production fixed-quantity composite holding minus
+    // one unit of the same bond terms, as two half-unit lots (a composite needs
+    // two legs). It is attributed on its own, below.
+    let short_book: Arc<dyn Instrument> = Arc::new(
+        CompositeSpec::new(
+            "SHORT-BOOK",
+            Currency::USD,
+            Money::from((1_000_000_i64, Currency::USD)),
+            ["SHORT-LOT-1", "SHORT-LOT-2"]
+                .map(|id| CompositeLegSpec::new(id, InstrumentJson::Bond(bond_with_id(id)), -0.5))
+                .into(),
+            WeightingMethod::FixedQuantity,
+            RebalanceRule::Manual,
+        )
+        .initialize_fixed(as_of_t0)
+        .expect("fixed short quantity")
+        .instrument,
+    );
     let long: Arc<dyn Instrument> = Arc::new(bond);
-    let short: Arc<dyn Instrument> =
-        Arc::new(ScaledInstrument::new("SHORT-BOND", Arc::clone(&long), -1.0));
-
     let long_attr = attribute_pnl(
         &AttributionMethod::Parallel,
         &AttributionRequest {
@@ -440,36 +317,63 @@ fn test_long_short_net_zero_invariant() {
         },
     )
     .unwrap();
-
     let short_attr = attribute_pnl(
         &AttributionMethod::Parallel,
         &AttributionRequest {
             execution_policy: ExecutionPolicy::Parallel,
-            ..AttributionRequest::new(&short, &market_t0, &market_t1, as_of_t0, as_of_t1, &config)
+            ..AttributionRequest::new(
+                &short_book,
+                &market_t0,
+                &market_t1,
+                as_of_t0,
+                as_of_t1,
+                &config,
+            )
         },
     )
     .unwrap();
-
-    let total_sum = long_attr.total_pnl.amount() + short_attr.total_pnl.amount();
+    // The independently attributed short book carries the same control with
+    // the opposite sign, and a book holding both nets to zero in every bucket.
     assert!(
-        total_sum.abs() < 0.01,
+        (short_attr.total_pnl.amount() - 45_342.559_32).abs() < 0.01,
+        "{}",
+        short_attr.total_pnl
+    );
+    assert!((short_attr.rates_curves_pnl.amount() - 45_454.785_18).abs() < 0.01);
+    let mut hedged = long_attr.clone();
+    hedged.accumulate(short_attr).unwrap();
+    assert!(
+        hedged.total_pnl.amount().abs() < 0.01,
         "Long + short total P&L should net to zero, got {}",
-        total_sum
+        hedged.total_pnl
     );
-
-    let rates_sum = long_attr.rates_curves_pnl.amount() + short_attr.rates_curves_pnl.amount();
     assert!(
-        rates_sum.abs() < 0.01,
+        hedged.rates_curves_pnl.amount().abs() < 0.01,
         "Long + short rates P&L should net to zero, got {}",
-        rates_sum
+        hedged.rates_curves_pnl
+    );
+    assert!(
+        hedged.carry.amount().abs() < 0.01,
+        "Long + short carry should net to zero, got {}",
+        hedged.carry
     );
 
-    let carry_sum = long_attr.carry.amount() + short_attr.carry.amount();
+    // The production attribution scaler gives the same short from the long
+    // result, and the two quantities are exact opposites.
+    let mut short = long_attr.clone();
+    short.scale(-1.0).unwrap();
     assert!(
-        carry_sum.abs() < 0.01,
-        "Long + short carry should net to zero, got {}",
-        carry_sum
+        (short.total_pnl.amount() - 45_342.559_32).abs() < 0.01,
+        "{}",
+        short.total_pnl
     );
+    assert!((short.rates_curves_pnl.amount() - 45_454.785_18).abs() < 0.01);
+    let mut book = long_attr;
+    assert!((book.total_pnl.amount() + 45_342.559_32).abs() < 0.01);
+    book.accumulate(short).unwrap();
+    assert_eq!(book.total_pnl.amount(), 0.0);
+    assert_eq!(book.rates_curves_pnl.amount(), 0.0);
+    assert_eq!(book.carry.amount(), 0.0);
 }
 
 #[test]
@@ -512,14 +416,33 @@ fn test_portfolio_additivity_invariant() {
         .expect("insert market curve");
 
     let config = FinstackConfig::default();
+    let composite: Arc<dyn Instrument> = Arc::new(
+        CompositeSpec::new(
+            "PORTFOLIO-BOOK",
+            Currency::USD,
+            Money::from((3_000_000_i64, Currency::USD)),
+            [
+                CompositeLegSpec::new(
+                    "PORTFOLIO-BOND-A",
+                    InstrumentJson::Bond(bond_a.clone()),
+                    1.0,
+                ),
+                CompositeLegSpec::new(
+                    "PORTFOLIO-BOND-B",
+                    InstrumentJson::Bond(bond_b.clone()),
+                    1.0,
+                ),
+            ]
+            .into(),
+            WeightingMethod::FixedQuantity,
+            RebalanceRule::Manual,
+        )
+        .initialize_fixed(as_of_t0)
+        .expect("fixed-quantity portfolio composite")
+        .instrument,
+    );
     let inst_a: Arc<dyn Instrument> = Arc::new(bond_a);
     let inst_b: Arc<dyn Instrument> = Arc::new(bond_b);
-    let portfolio: Arc<dyn Instrument> = Arc::new(CompositeInstrument::new(
-        "PORTFOLIO-AB",
-        Arc::clone(&inst_a),
-        Arc::clone(&inst_b),
-    ));
-
     let attr_a = attribute_pnl(
         &AttributionMethod::Parallel,
         &AttributionRequest {
@@ -538,35 +461,74 @@ fn test_portfolio_additivity_invariant() {
     )
     .unwrap();
 
-    let attr_portfolio = attribute_pnl(
+    let composite_attr = attribute_pnl(
         &AttributionMethod::Parallel,
         &AttributionRequest {
             execution_policy: ExecutionPolicy::Parallel,
             ..AttributionRequest::new(
-                &portfolio, &market_t0, &market_t1, as_of_t0, as_of_t1, &config,
+                &composite, &market_t0, &market_t1, as_of_t0, as_of_t1, &config,
             )
         },
     )
     .unwrap();
 
-    let total_sum = attr_a.total_pnl.amount() + attr_b.total_pnl.amount();
+    // Semiannual 4% 2029 and 6% 2032 cash ladders on a 3.5% to 4.5% move.
     assert!(
-        (attr_portfolio.total_pnl.amount() - total_sum).abs() < 0.01,
-        "Portfolio total P&L should equal sum of components, portfolio={}, sum={}",
-        attr_portfolio.total_pnl.amount(),
-        total_sum
+        (attr_a.total_pnl.amount() + 36_568.787_34).abs() < 0.01,
+        "{}",
+        attr_a.total_pnl
     );
-
-    let rates_sum = attr_a.rates_curves_pnl.amount() + attr_b.rates_curves_pnl.amount();
     assert!(
-        (attr_portfolio.rates_curves_pnl.amount() - rates_sum).abs() < 0.01,
-        "Portfolio rates P&L should equal sum of components, portfolio={}, sum={}",
-        attr_portfolio.rates_curves_pnl.amount(),
-        rates_sum
+        (attr_b.total_pnl.amount() + 130_850.190_35).abs() < 0.01,
+        "{}",
+        attr_b.total_pnl
+    );
+    assert!(
+        (composite_attr.total_pnl.amount() + 167_418.977_69).abs() < 0.01,
+        "{}",
+        composite_attr.total_pnl
+    );
+    assert!(
+        (composite_attr.rates_curves_pnl.amount() + 167_732.424_70).abs() < 0.01,
+        "{}",
+        composite_attr.rates_curves_pnl
+    );
+    assert!(
+        (composite_attr.carry.amount() - 313.447_01).abs() < 0.01,
+        "{}",
+        composite_attr.carry
+    );
+    let mut book = attr_a;
+    book.accumulate(attr_b).unwrap();
+    assert!(
+        (book.total_pnl.amount() + 167_418.977_69).abs() < 0.01,
+        "{}",
+        book.total_pnl
+    );
+    assert!(
+        (book.rates_curves_pnl.amount() + 167_732.424_70).abs() < 0.01,
+        "{}",
+        book.rates_curves_pnl
+    );
+    assert!(
+        (composite_attr.total_pnl.amount() - book.total_pnl.amount()).abs() < 0.01,
+        "composite {} vs sum {}",
+        composite_attr.total_pnl,
+        book.total_pnl
+    );
+    assert!(
+        (composite_attr.rates_curves_pnl.amount() - book.rates_curves_pnl.amount()).abs() < 0.01,
+        "composite rates {} vs sum {}",
+        composite_attr.rates_curves_pnl,
+        book.rates_curves_pnl
+    );
+    assert!(
+        (composite_attr.carry.amount() - book.carry.amount()).abs() < 0.01,
+        "composite carry {} vs sum {}",
+        composite_attr.carry,
+        book.carry
     );
 }
-
-// Property-Based Tests
 
 proptest! {
     // Fixed RNG seed per the repo testing standard (deterministic runs;
@@ -613,13 +575,15 @@ proptest! {
         let attribution = attribute_pnl(&AttributionMethod::Parallel, &AttributionRequest { execution_policy: ExecutionPolicy::Parallel, ..AttributionRequest::new(&bond_instrument, &market, &market, as_of_t0, as_of_t1, &config) })
         .unwrap();
 
-        // With an unchanged flat continuous curve, one day of carry for the
-        // whole bond position is the position value accreting at the flat
-        // rate: carry ≈ V(t0) × r / 365. Measured 2026-08-12 across proptest
-        // samples, carry/anchor ∈ [0.981, 1.009] (spread is day-count and
-        // pull-to-par noise), so pin a [0.85, 1.15] band. The old bound
-        // (`carry >= -1.0`) was satisfied by carry = 0.0 — the exact
-        // regression `carry_decomposition_window.rs` exists to catch.
+        prop_assert!(attribution.carry.amount() > 0.0);
+        prop_assert!(attribution.residual_within_tolerance(None, None));
+
+        // Magnitude band, not only the sign. On an unchanged flat continuous
+        // curve one day of carry is the production position value accreting
+        // at the quoted flat rate, V(t0) × r / 365. Measured 2026-08-12 over
+        // this strategy, carry / anchor lies in [0.981, 1.009] (day-count and
+        // pull-to-par), so a [0.85, 1.15] band is wide of every sample and
+        // still fails a carry that is zero, doubled or off by the accrual.
         let value_t0 = bond_instrument.value(&market, as_of_t0).unwrap().amount();
         let anchor = value_t0 * flat_rate / 365.0;
         let carry = attribution.carry.amount();
@@ -640,17 +604,16 @@ proptest! {
     /// P&L from rate changes (in absolute terms).
     #[test]
     fn prop_rates_pnl_increases_with_maturity(
-        rate_shift_bp in 10i32..100i32,
+        closing_rate in 0.041f64..0.050f64,
     ) {
         let as_of_t0 = create_date(2025, Month::January, 15).unwrap();
         let as_of_t1 = create_date(2025, Month::January, 16).unwrap();
         let issue = create_date(2025, Month::January, 1).unwrap();
 
         let base_rate = 0.04f64;
-        let rate_shift = (rate_shift_bp as f64) / 10_000.0;
 
         let curve_t0 = build_flat_curve("USD-OIS", as_of_t0, base_rate);
-        let curve_t1 = build_flat_curve("USD-OIS", as_of_t1, base_rate + rate_shift);
+        let curve_t1 = build_flat_curve("USD-OIS", as_of_t1, closing_rate);
 
         let market_t0 = MarketContext::new().insert(curve_t0).expect("insert market curve");
         let market_t1 = MarketContext::new().insert(curve_t1).expect("insert market curve");
@@ -691,61 +654,74 @@ proptest! {
         );
     }
 
-    /// Property: Rates P&L should scale approximately linearly with rate change magnitude
-    /// for small moves (first-order approximation).
-    #[test]
-    fn prop_rates_pnl_scales_with_rate_change(
-        base_shift_bp in 5i32..20i32,
-    ) {
-        let as_of_t0 = create_date(2025, Month::January, 15).unwrap();
-        let as_of_t1 = create_date(2025, Month::January, 16).unwrap();
+}
 
-        let issue = create_date(2025, Month::January, 1).unwrap();
-        let maturity = create_date(2030, Month::January, 1).unwrap();
-
-        let bond = Bond::fixed(
-            "PROP-SCALING-TEST",
-            Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"),
-            finstack_quant_core::types::Rate::from_decimal(0.05).expect("valid rate fixture"),
-            issue,
-            maturity,
-            finstack_quant_core::dates::StubKind::ShortFront,
-            "USD-OIS",
-        )
+/// The 5-19 bp scenarios and each doubled move are priced independently.
+/// The opening USD 1,044,566.534274 grows by 112.225863 over one day.
+/// Compare each signed rate move to the discounted cash ladder at its
+/// closing rate. A cent accommodates the recorded quote precision.
+#[test]
+fn rates_pnl_scales_with_rate_change() {
+    use time::macros::date;
+    let as_of_t0 = date!(2025 - 01 - 15);
+    let as_of_t1 = date!(2025 - 01 - 16);
+    let bond = Bond::fixed(
+        "SCALING-TEST",
+        Money::from((1_000_000_i64, Currency::USD)),
+        finstack_quant_core::types::Rate::from_decimal(0.05).unwrap(),
+        date!(2025 - 01 - 01),
+        date!(2030 - 01 - 01),
+        finstack_quant_core::dates::StubKind::ShortFront,
+        "USD-OIS",
+    )
+    .unwrap();
+    let instrument: Arc<dyn Instrument> = Arc::new(bond);
+    let config = FinstackConfig::default();
+    let opening = MarketContext::new()
+        .insert(build_flat_curve("USD-OIS", as_of_t0, 0.04))
         .unwrap();
-
-        let base_rate = 0.04f64;
-        let small_shift = (base_shift_bp as f64) / 10_000.0;
-        let large_shift = small_shift * 2.0;
-
-        let curve_t0 = build_flat_curve("USD-OIS", as_of_t0, base_rate);
-        let curve_small = build_flat_curve("USD-OIS", as_of_t1, base_rate + small_shift);
-        let curve_large = build_flat_curve("USD-OIS", as_of_t1, base_rate + large_shift);
-
-        let market_t0 = MarketContext::new().insert(curve_t0).expect("insert market curve");
-        let market_small = MarketContext::new().insert(curve_small).expect("insert market curve");
-        let market_large = MarketContext::new().insert(curve_large).expect("insert market curve");
-
-        let config = FinstackConfig::default();
-        let bond_instrument: Arc<dyn Instrument> = Arc::new(bond);
-
-        let attr_small = attribute_pnl(&AttributionMethod::Parallel, &AttributionRequest { execution_policy: ExecutionPolicy::Parallel, ..AttributionRequest::new(&bond_instrument, &market_t0, &market_small, as_of_t0, as_of_t1, &config) })
-        .unwrap();
-
-        let attr_large = attribute_pnl(&AttributionMethod::Parallel, &AttributionRequest { execution_policy: ExecutionPolicy::Parallel, ..AttributionRequest::new(&bond_instrument, &market_t0, &market_large, as_of_t0, as_of_t1, &config) })
-        .unwrap();
-
-        let pnl_small = attr_small.rates_curves_pnl.amount().abs();
-        let pnl_large = attr_large.rates_curves_pnl.amount().abs();
-
-        // For small moves, P&L should scale roughly 2x (with some convexity adjustment)
-        // Allow 20% deviation from perfect 2x scaling due to convexity
-        let ratio = pnl_large / pnl_small;
-        prop_assert!(
-            ratio > 1.6 && ratio < 2.4,
-            "P&L scaling ratio should be near 2.0, got {} (small={:.2}, large={:.2})",
-            ratio, pnl_small, pnl_large
-        );
+    for (small, first, large, second) in [
+        (0.0405, -2319.12995446, 0.0410, -4638.71027074),
+        (0.0406, -2783.49083773, 0.0412, -5564.98705202),
+        (0.0407, -3247.62920201, 0.0414, -6490.37637030),
+        (0.0408, -3711.54515631, 0.0416, -7414.87909486),
+        (0.0409, -4175.23880959, 0.0418, -8338.49609414),
+        (0.0410, -4638.71027074, 0.0420, -9261.22823571),
+        (0.0411, -5101.95964861, 0.0422, -10183.07638626),
+        (0.0412, -5564.98705202, 0.0424, -11104.04141166),
+        (0.0413, -6027.79258968, 0.0426, -12024.12417690),
+        (0.0414, -6490.37637030, 0.0428, -12943.32554613),
+        (0.0415, -6952.73850250, 0.0430, -13861.64638262),
+        (0.0416, -7414.87909486, 0.0432, -14779.08754881),
+        (0.0417, -7876.79825592, 0.0434, -15695.64990629),
+        (0.0418, -8338.49609414, 0.0436, -16611.33431577),
+        (0.0419, -8799.97271795, 0.0438, -17526.14163714),
+    ] {
+        for (rate, reference) in [(small, first), (large, second)] {
+            let closing = MarketContext::new()
+                .insert(build_flat_curve("USD-OIS", as_of_t1, rate))
+                .unwrap();
+            let result = attribute_pnl(
+                &AttributionMethod::Parallel,
+                &AttributionRequest {
+                    execution_policy: ExecutionPolicy::Parallel,
+                    ..AttributionRequest::new(
+                        &instrument,
+                        &opening,
+                        &closing,
+                        as_of_t0,
+                        as_of_t1,
+                        &config,
+                    )
+                },
+            )
+            .unwrap();
+            assert!(
+                (result.rates_curves_pnl.amount() - reference).abs() < 0.01,
+                "{rate}: {}",
+                result.rates_curves_pnl
+            );
+        }
     }
 }
 
@@ -801,6 +777,12 @@ fn test_small_notional_edge_case() {
     )
     .unwrap();
 
+    assert!(
+        (attribution.total_pnl.amount() + 4.53425593).abs() < 0.004,
+        "{}",
+        attribution.total_pnl
+    );
+    assert!((attribution.rates_curves_pnl.amount() + 4.54547852).abs() < 0.004);
     // Should still compute without error
     assert!(attribution.total_pnl.amount().is_finite());
     assert!(attribution.rates_curves_pnl.amount().is_finite());
@@ -866,21 +848,15 @@ fn test_large_notional_edge_case() {
     assert!(attribution.total_pnl.amount().is_finite());
     assert!(attribution.rates_curves_pnl.amount().is_finite());
 
-    // For $1B notional, 10bp move should produce ~$4-5M loss
-    // (DV01 ≈ $470k per bp for this 5Y bond with $1B notional).
-    // Measured 2026-08-12: rates_pnl = −4,696,301.6. Two-sided band ±~25%
-    // around that: the old lower-bound-only check let a doubled DV01 (or any
-    // upward blow-up) pass.
-    let rates_pnl_abs = attribution.rates_curves_pnl.amount().abs();
     assert!(
-        rates_pnl_abs > 3_500_000.0,
-        "Large notional should produce significant P&L (measured ~−4.70M), got {}",
-        attribution.rates_curves_pnl.amount()
+        (attribution.rates_curves_pnl.amount() + 4_638_710.270_7).abs() < 1.0,
+        "{}",
+        attribution.rates_curves_pnl
     );
     assert!(
-        rates_pnl_abs < 6_000_000.0,
-        "Large-notional rates P&L blew past the expected ~4.70M scale, got {}",
-        attribution.rates_curves_pnl.amount()
+        (attribution.total_pnl.amount() + 4_526_484.407_5).abs() < 1.0,
+        "{}",
+        attribution.total_pnl
     );
 }
 
@@ -935,6 +911,13 @@ fn test_extreme_rate_levels() {
     .unwrap();
 
     assert!(
+        (attribution_low.total_pnl.amount() - 2814.30997).abs() < 0.01,
+        "{}",
+        attribution_low.total_pnl
+    );
+    assert!((attribution_low.rates_curves_pnl.amount() - 2810.90244).abs() < 0.01);
+    assert!((attribution_low.carry.amount() - 3.40753).abs() < 0.01);
+    assert!(
         attribution_low.total_pnl.amount().is_finite(),
         "Attribution should compute with very low rates"
     );
@@ -966,6 +949,13 @@ fn test_extreme_rate_levels() {
     )
     .unwrap();
 
+    assert!(
+        (attribution_high.total_pnl.amount() + 26633.13329).abs() < 0.01,
+        "{}",
+        attribution_high.total_pnl
+    );
+    assert!((attribution_high.rates_curves_pnl.amount() + 26879.74428).abs() < 0.01);
+    assert!((attribution_high.carry.amount() - 246.61099).abs() < 0.01);
     assert!(
         attribution_high.total_pnl.amount().is_finite(),
         "Attribution should compute with high rates"
@@ -1030,29 +1020,15 @@ fn test_near_maturity_edge_case() {
     // Should compute without error
     assert!(attribution.total_pnl.amount().is_finite());
 
-    // Near-maturity bond should have low but NON-ZERO rates sensitivity:
-    // ~16 days of duration on $1M with a 100bp move gives DV01 ≈ $4.5/bp,
-    // i.e. a few hundred dollars. Measured 2026-08-12: rates_pnl = −489.7.
-    // Band [200, 1000]: the old upper-only bound of 5000 (11× the true value)
-    // was satisfied by a zeroed rates factor.
-    let near_maturity_rates_abs = attribution.rates_curves_pnl.amount().abs();
+    // USD 1,025,000 due Feb 3, Modified Following.
     assert!(
-        near_maturity_rates_abs < 1000.0,
-        "Near-maturity bond should have low rates sensitivity (measured ~−490), got {}",
-        attribution.rates_curves_pnl.amount()
+        (attribution.rates_curves_pnl.amount() + 483.02615).abs() < 0.01,
+        "{}",
+        attribution.rates_curves_pnl
     );
     assert!(
-        near_maturity_rates_abs > 200.0,
-        "Near-maturity bond rates P&L collapsed (measured ~−490), got {}",
-        attribution.rates_curves_pnl.amount()
+        (attribution.total_pnl.amount() + 373.12725).abs() < 0.01,
+        "{}",
+        attribution.total_pnl
     );
 }
-
-finstack_quant_valuations::impl_empty_cashflow_provider!(
-    ScaledInstrument,
-    finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
-);
-finstack_quant_valuations::impl_empty_cashflow_provider!(
-    CompositeInstrument,
-    finstack_quant_cashflows::builder::CashflowRepresentation::NoResidual
-);

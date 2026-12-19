@@ -1,7 +1,7 @@
 /**
  * Cross-host golden for the `curve_fit` namespace.
  *
- * Expected values come from
+ * Wire parity values come from
  * `finstack-quant-py/tests/data/curve_fit_wasm_parity.json`, which holds the
  * Python outputs of one synthetic fit, of the same rows fitted jointly with a
  * shared term, of that joint fit held to constraints, and of the first fit
@@ -10,7 +10,8 @@
  * cross-host golden: both hosts call the same Rust entry point.
  *
  * Structure, order, strings and error kinds are compared exactly. Numbers
- * are compared at the tolerance the file states.
+ * are compared at the tolerance the file states. Numerical controls below
+ * come from separate spline and constrained optimization calculations.
  *
  * Requires the wasm-pack web build: npm run build (mise run wasm-build).
  */
@@ -32,6 +33,43 @@ const GOLDEN = JSON.parse(
 );
 const EXPECTED = GOLDEN.expected;
 const RELATIVE = GOLDEN.tolerance.relative;
+// Independent SciPy natural cubic cardinal splines and exact two-point
+// Gauss integration of squared curvature. Use Kish-normalized weights and
+// sector contrasts orthogonal to weighted shares. Freeze weighted MAD after
+// five Huber steps. Solve the constrained dual by nonnegative least squares.
+// The support knots are [1,2,3,5,7,9,11] and [2,3,5,7] by midpoint counts.
+// A 1e-5 bp absolute bound allows 1e-8 relative solver stopping error and
+// propagation through extrapolation for spreads around 100 to 200 bp.
+const controls = {
+  independent: [
+    93.02976142233256, 112.391985077737, 141.7971303305187, 171.0043346360221, 205.3549820110021,
+    222.18579286850544,
+  ],
+  joint: [
+    94.03211983883403, 111.48570311760142, 141.69606695815008, 170.5608787836322,
+    205.90309794974996, 221.90690567819772,
+  ],
+  support: [
+    92.84299743348342, 112.37741562082778, 141.78937099375787, 171.2260362369883,
+    204.95680616592398, 222.8804086314721,
+  ],
+  constrained: [
+    90.21006039589783, 109.37795522875732, 142.96541760325903, 178.48239489918632,
+    205.77184222814097, 223.73411998877611,
+  ],
+};
+
+function checkLevels(model, reference) {
+  const values = model.predict(GOLDEN.probe);
+  assert.equal(values.length, reference.length);
+  values.forEach((value, i) => {
+    assert.ok(
+      Math.abs(value - reference[i]) <= 1e-5,
+      `row ${i} expected ${reference[i]} received ${value}`
+    );
+  });
+}
+
 // The error kind each Python exception type corresponds to.
 const KINDS = { KeyError: 'not_found', ValueError: 'validation' };
 // A message without the prefix that names its kind.
@@ -101,6 +139,7 @@ test('predict returns the Python predictions', () => {
   const model = curve_fit.fit(GOLDEN.spec, GOLDEN.data);
   try {
     assertMatches(model.predict(GOLDEN.probe), EXPECTED.predicted);
+    checkLevels(model, controls.independent);
     assertMatches(model.predict(JSON.stringify(GOLDEN.probe)), EXPECTED.predicted);
   } finally {
     model.free();
@@ -141,6 +180,7 @@ test('a joint fit with a shared term returns the Python results', () => {
     assertMatches(diagnostics, EXPECTED.joint.diagnostics);
     assert.equal(typeof diagnostics.shared_degrees_of_freedom, 'number');
     assertMatches(model.predict(GOLDEN.probe), EXPECTED.joint.predicted);
+    checkLevels(model, controls.joint);
     const curve = model.publish(GOLDEN.as_of);
     try {
       assertMatches(JSON.parse(curve.toJson()), EXPECTED.joint.published);
@@ -161,6 +201,7 @@ test('a fit on support knots returns the Python results', () => {
   try {
     assertMatches(model.getDiagnostics(), EXPECTED.support.diagnostics);
     assertMatches(model.predict(GOLDEN.probe), EXPECTED.support.predicted);
+    checkLevels(model, controls.support);
     const curve = model.publish(GOLDEN.as_of);
     try {
       assertMatches(JSON.parse(curve.toJson()), EXPECTED.support.published);
@@ -207,12 +248,17 @@ test('a constrained fit returns the Python results', () => {
         ['utility_premium', 'enforced'],
       ]
     );
-    const binding = diagnostics.constraints
-      .flatMap((summary) => summary.rows)
-      .filter((row) => row.binding).length;
-    assert.ok(binding > 0);
-    assert.equal(diagnostics.cohorts[0].binding_rows, binding);
+    // The optimal gap holds at the five early rating-grid points
+    // and the sector premium binds. No monotonicity row binds.
+    assert.deepEqual(
+      diagnostics.constraints.map((summary) =>
+        summary.rows.filter((row) => row.binding).map((row) => row.high_x)
+      ),
+      [[1.5, 1.6, 2.1, 2.6, 3], [], [], [4]]
+    );
+    assert.equal(diagnostics.cohorts[0].binding_rows, 6);
     assertMatches(model.predict(GOLDEN.probe), EXPECTED.constrained.predicted);
+    checkLevels(model, controls.constrained);
     const curve = model.publish(GOLDEN.as_of);
     try {
       assertMatches(JSON.parse(curve.toJson()), EXPECTED.constrained.published);

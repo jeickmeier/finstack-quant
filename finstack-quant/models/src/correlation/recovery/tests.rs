@@ -29,7 +29,9 @@ fn invalid_recovery_inputs_fail_every_construction_path() {
     }
     for corr in [-1.0, 1.0] {
         let model = CorrelatedRecovery::new(0.4, 0.5, corr).expect("boundary inputs");
-        assert!(model.expected_recovery().is_finite());
+        // Independent composite Gauss-Legendre logistic-normal integration.
+        assert!((model.expected_recovery() - 0.44034219193628366).abs() < 1e-10);
+        assert_eq!(model.conditional_recovery(0.0).unwrap(), 0.4);
     }
 }
 
@@ -75,16 +77,19 @@ fn test_recovery_spec_clamping() {
 
 #[test]
 fn test_recovery_spec_build() {
-    let specs = vec![
-        RecoverySpec::constant(0.40).expect("valid constant recovery"),
-        RecoverySpec::market_correlated(0.40, 0.25, 0.40)
-            .expect("valid market-correlated recovery"),
+    // Offline logistic-normal integrals, 192 panels of order 24.
+    let specs = [
+        (RecoverySpec::constant(0.40).unwrap(), 0.4, 0.4),
+        (
+            RecoverySpec::market_correlated(0.40, 0.25, 0.40).unwrap(),
+            0.4179341099624816,
+            0.41579596812139974,
+        ),
     ];
-
-    for spec in specs {
+    for (spec, expected, conditional) in specs {
         let model = spec.build().expect("valid recovery model");
-        assert!(model.expected_recovery() >= 0.0);
-        assert!(model.expected_recovery() <= 1.0);
+        assert!((model.expected_recovery() - expected).abs() < 1e-10);
+        assert!((model.conditional_recovery(0.0).unwrap() - conditional).abs() < 1e-10);
         assert!(!model.model_name().is_empty());
     }
 }

@@ -18,7 +18,7 @@ fn flat_discount(
     id: &'static str,
     base: Date,
 ) -> finstack_quant_core::market_data::term_structures::DiscountCurve {
-    // Use a very small rate to create a nearly flat but valid (decreasing) curve
+    // Flat continuous one-basis-point rate on ACT/360.
     flat_discount_curve(0.0001, base, id)
 }
 
@@ -72,18 +72,27 @@ fn imm_20th_schedule_for_index_synthetic() {
     .into_iter()
     .map(|(date, _)| date)
     .collect();
-    // Internal coupon dates (excluding first and last) should be near the 20th.
-    for d in schedule_dates
-        .iter()
-        .skip(1)
-        .take(schedule_dates.len().saturating_sub(2))
-    {
-        assert!(
-            (18..=23).contains(&d.day()),
-            "ISDA coupon dates should be near the 20th (got day {})",
-            d.day()
-        );
-    }
+    // QuantLib UnitedStates::FederalReserve schedule, quarterly twentieth rolls and
+    // the adjusted short final stub.
+    use time::macros::date;
+    assert_eq!(
+        schedule_dates,
+        [
+            date!(2025 - 03 - 20),
+            date!(2025 - 06 - 20),
+            date!(2025 - 09 - 22),
+            date!(2025 - 12 - 22),
+            date!(2026 - 03 - 20),
+            date!(2026 - 06 - 22),
+            date!(2026 - 09 - 21),
+            date!(2026 - 12 - 21),
+            date!(2027 - 03 - 22),
+            date!(2027 - 06 - 21),
+            date!(2027 - 09 - 20),
+            date!(2027 - 12 - 20),
+            date!(2028 - 01 - 03)
+        ]
+    );
 }
 
 #[test]
@@ -113,7 +122,7 @@ fn index_factor_scales_pv() {
 
     let cons: Vec<CdsIndexConstituent> = names
         .iter()
-        .map(|(n, hid)| CdsIndexConstituent::active(CreditParams::new(*n, 0.40, *hid), 1.0 / 5.0))
+        .map(|(n, hid)| CdsIndexConstituent::active(CreditParams::new(*n, 0.40, *hid), 0.2))
         .collect();
 
     let preset = CdsIndexParams::cdx_na_ig(42, 1, 100.0);
@@ -155,7 +164,12 @@ fn index_factor_scales_pv() {
 
     let pv_base = idx_base.value(&ctx, as_of).unwrap().amount();
     let pv_scaled = idx_scaled.value(&ctx, as_of).unwrap().amount();
-    // PV should scale approximately with index_factor. Allow small numerical tolerance.
-    let ratio = pv_scaled / (pv_base * 0.8);
-    assert!((ratio - 1.0).abs() < 5e-6);
+    // Independent 44-digit Decimal default integration for five equal
+    // issuers, 2% ACT/365F hazard, 40% recovery and the schedule above.
+    // The two outstanding balances are USD 10m and USD 8m.
+    assert!((pv_base - 54_178.843_976_692_11).abs() < 1e-6, "{pv_base}");
+    assert!(
+        (pv_scaled - 43_343.075_181_353_68).abs() < 1e-6,
+        "{pv_scaled}"
+    );
 }

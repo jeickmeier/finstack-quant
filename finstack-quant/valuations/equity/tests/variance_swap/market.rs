@@ -10,7 +10,7 @@ use finstack_quant_core::market_data::term_structures::DiscountCurve;
 pub(super) fn build_market(as_of: Date) -> MarketContext {
     let curve = DiscountCurve::builder("USD-OIS")
         .base_date(as_of)
-        .knots([(0.0, 1.0), (1.0, (-0.03_f64).exp())])
+        .knots([(0.0, 1.0), (1.0, 0.970_445_533_548_508_2)])
         .day_count(finstack_quant_core::dates::DayCount::Act365F)
         .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)

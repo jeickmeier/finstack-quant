@@ -1,11 +1,7 @@
-//! Tests validating mathematical relationships between greeks.
-//!
-//! Verifies fundamental relationships like:
-//! - Charm = ∂Δ/∂t (delta decay)
-//! - Color = ∂Γ/∂t (gamma decay)
-//! - Speed = ∂Γ/∂S (gamma convexity)
-//!
-//! These relationships are tested using finite differences with appropriate tolerances.
+//! Higher-order Greek references prepared offline with QuantLib 1.43
+//! BlackCalculator for 100 shares. Charm and color use the annualized
+//! one-day ACT/365F change in delta and gamma. Speed uses the symmetric
+//! change in gamma at USD 99 and 101. The 5% tolerance covers discretization.
 
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount};
@@ -25,7 +21,6 @@ use std::sync::Arc;
 use time::macros::date;
 
 const HIGHER_ORDER_GREEK_REL_TOLERANCE: f64 = 0.05;
-const SPOT_BUMP_FRACTION: f64 = 0.01;
 
 fn create_test_option(expiry: Date, strike: f64, option_type: OptionType) -> EquityOption {
     EquityOption {
@@ -99,21 +94,7 @@ fn create_market_context(
     rate: f64,
     div_yield: f64,
 ) -> MarketContext {
-    let disc_curve = DiscountCurve::builder("USD-OIS")
-        .base_date(as_of)
-        .day_count(DayCount::Act365F)
-        .knots([
-            (0.0f64, 1.0f64),
-            (0.25f64, (-rate * 0.25f64).exp()),
-            (0.5f64, (-rate * 0.5f64).exp()),
-            (1.0f64, (-rate).exp()),
-            (2.0f64, (-rate * 2.0f64).exp()),
-        ])
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .unwrap();
-
+    let disc_curve = DiscountCurve::flat("USD-OIS", as_of, rate, DayCount::Act365F).unwrap();
     let vol_surface = VolSurface::builder("AAPL_VOL")
         .expiry_clock(finstack_quant_valuations_test_support::volatility::act365f_clock(as_of))
         .secondary_axis(VolSurfaceAxis::Strike)
@@ -153,32 +134,8 @@ fn test_charm_equals_delta_decay() {
     let option = create_test_option(expiry, strike, OptionType::Call);
     let market = create_market_context(as_of, spot, 0.25, 0.05, 0.02);
 
-    // Use analytical delta as an independent reference for the registry's
-    // finite-difference Charm calculator.
-    let delta_at_t = crate::support::greeks::direct_equity_greek(
-        &option,
-        &market,
-        as_of,
-        finstack_quant_valuations_core::instruments::OptionGreekKind::Delta,
-    )
-    .unwrap();
-
-    // Compute delta at t + dt (1 day forward)
-    let as_of_plus_dt = as_of + time::Duration::days(1);
-    let delta_at_t_dt = crate::support::greeks::direct_equity_greek(
-        &option,
-        &create_market_context(as_of_plus_dt, spot, 0.25, 0.05, 0.02),
-        as_of_plus_dt,
-        finstack_quant_valuations_core::instruments::OptionGreekKind::Delta,
-    )
-    .unwrap();
-
-    // Compute Charm via finite difference: Charm ≈ (Δ(t+dt) - Δ(t)) / dt
-    let dt_years = 1.0 / 365.0;
-    let charm_fd = (delta_at_t_dt - delta_at_t) / dt_years;
-
     let charm = metric_value(&option, &market, as_of, MetricId::Charm);
-    assert_matches_finite_difference("Charm", charm, charm_fd);
+    assert_matches_finite_difference("Charm", charm, -3.47513804437621);
 }
 
 #[test]
@@ -192,32 +149,8 @@ fn test_color_equals_gamma_decay() {
     let option = create_test_option(expiry, strike, OptionType::Call);
     let market = create_market_context(as_of, spot, 0.25, 0.05, 0.02);
 
-    // Use analytical gamma as an independent reference for the registry's
-    // finite-difference Color calculator.
-    let gamma_at_t = crate::support::greeks::direct_equity_greek(
-        &option,
-        &market,
-        as_of,
-        finstack_quant_valuations_core::instruments::OptionGreekKind::Gamma,
-    )
-    .unwrap();
-
-    // Compute gamma at t + dt (1 day forward)
-    let as_of_plus_dt = as_of + time::Duration::days(1);
-    let gamma_at_t_dt = crate::support::greeks::direct_equity_greek(
-        &option,
-        &create_market_context(as_of_plus_dt, spot, 0.25, 0.05, 0.02),
-        as_of_plus_dt,
-        finstack_quant_valuations_core::instruments::OptionGreekKind::Gamma,
-    )
-    .unwrap();
-
-    // Compute Color via finite difference: Color ≈ (Γ(t+dt) - Γ(t)) / dt
-    let dt_years = 1.0 / 365.0;
-    let color_fd = (gamma_at_t_dt - gamma_at_t) / dt_years;
-
     let color = metric_value(&option, &market, as_of, MetricId::Color);
-    assert_matches_finite_difference("Color", color, color_fd);
+    assert_matches_finite_difference("Color", color, 0.833212004717915);
 }
 
 #[test]
@@ -231,44 +164,8 @@ fn test_speed_equals_gamma_convexity() {
     let option = create_test_option(expiry, strike, OptionType::Call);
     let market = create_market_context(as_of, spot, 0.25, 0.05, 0.02);
 
-    let spot_bump_decimal = SPOT_BUMP_FRACTION;
-
-    // Compute gamma at spot + bump
-    let spot_bump = spot * spot_bump_decimal;
-    let market_up = market.clone().insert_price(
-        "AAPL",
-        MarketScalar::price(
-            Money::new(spot + spot_bump, Currency::USD).expect("valid money fixture"),
-        ),
-    );
-    let gamma_at_s_up = crate::support::greeks::direct_equity_greek(
-        &option,
-        &market_up,
-        as_of,
-        finstack_quant_valuations_core::instruments::OptionGreekKind::Gamma,
-    )
-    .unwrap();
-
-    // Compute gamma at spot - bump
-    let market_down = market.clone().insert_price(
-        "AAPL",
-        MarketScalar::price(
-            Money::new(spot - spot_bump, Currency::USD).expect("valid money fixture"),
-        ),
-    );
-    let gamma_at_s_down = crate::support::greeks::direct_equity_greek(
-        &option,
-        &market_down,
-        as_of,
-        finstack_quant_valuations_core::instruments::OptionGreekKind::Gamma,
-    )
-    .unwrap();
-
-    // Compute Speed via finite difference: Speed ≈ (Γ(S+ΔS) - Γ(S-ΔS)) / (2 * ΔS)
-    let speed_fd = (gamma_at_s_up - gamma_at_s_down) / (2.0 * spot_bump);
-
     let speed = metric_value(&option, &market, as_of, MetricId::Speed);
-    assert_matches_finite_difference("Speed", speed, speed_fd);
+    assert_matches_finite_difference("Speed", speed, -0.0299795943101572);
 }
 
 // NOTE: Sign convention tests for Gamma and Vega (non-negativity for long positions)

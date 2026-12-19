@@ -22,8 +22,7 @@ use crate::errors::{diagnostics_to_py, materialization_to_py, type_error};
 #[pyclass(
     name = "InstrumentArtifactCache",
     module = "finstack_quant.portfolio",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyInstrumentArtifactCache {
@@ -66,8 +65,7 @@ py_getters!(PyInstrumentArtifactCache("InstrumentArtifactCache", module = "finst
 #[pyclass(
     name = "MaterializationReport",
     module = "finstack_quant.portfolio",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyMaterializationReport {

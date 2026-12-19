@@ -20,7 +20,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/features/1/panel_transform_result.schema.json",
-      "bytes": 1714,
+      "bytes": 1632,
       "kind": "output",
       "path": "schemas/features/1/panel_transform_result.schema.json",
       "summary": "Ordered result columns from a panel transform pipeline.",

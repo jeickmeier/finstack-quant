@@ -5,7 +5,7 @@ use finstack_quant_core::dates::PeriodId;
 use finstack_quant_core::dates::{FiscalConfig, Period, build_fiscal_periods, build_periods};
 use finstack_quant_core::money::Money;
 use finstack_quant_statements::builder::ModelBuilder;
-use finstack_quant_statements::capital_structure::{CapitalStructureCashflows, CashflowBreakdown};
+use finstack_quant_statements::capital_structure::CapitalStructureCashflows;
 use finstack_quant_statements::dsl::parse_and_compile;
 use finstack_quant_statements::evaluator::EvaluationContext;
 use finstack_quant_statements::evaluator::Evaluator;
@@ -114,19 +114,31 @@ fn fiscal_daily_offsets_cross_leap_and_nonleap_fiscal_years() {
 
 #[test]
 fn growth_rate_annualizes_quarterly_and_monthly_observations() {
-    for (range, frequency) in [("2024Q1..2025Q1", 4), ("2024M1..2025M1", 12)] {
+    // Independently quoted histories ending at 101, with prior closes 100, 99.
+    // Fixed references use effective compounding over one year, one slot,
+    // and two slots respectively (four or twelve slots per year).
+    for (range, frequency, history, expected) in [
+        (
+            "2024Q1..2025Q1",
+            4,
+            vec![80., 92., 99., 100., 101.],
+            [0.2625, 0.04060401, 0.04081216202428295],
+        ),
+        (
+            "2024M1..2025M1",
+            12,
+            vec![
+                80., 82., 84., 86., 88., 90., 92., 94., 96., 98., 99., 100., 101.,
+            ],
+            [0.2625, 0.12682503013196977, 0.1275013618464209],
+        ),
+    ] {
         let periods = build_periods(range, None).unwrap().into_periods();
+        assert_eq!(periods.len(), history.len());
         let values: Vec<_> = periods
             .iter()
-            .enumerate()
-            .map(|(index, period)| {
-                (
-                    period.id,
-                    AmountOrScalar::scalar(
-                        100.0 * 1.4641_f64.powf(index as f64 / frequency as f64),
-                    ),
-                )
-            })
+            .zip(history)
+            .map(|(period, amount)| (period.id, AmountOrScalar::scalar(amount)))
             .collect();
         let model = {
             let mut model_builder = ModelBuilder::new("annual-growth");
@@ -147,8 +159,11 @@ fn growth_rate_annualizes_quarterly_and_monthly_observations() {
         };
         let result = Evaluator::new().evaluate(&model).unwrap();
         let final_period = periods.last().unwrap().id;
-        for node in ["one_year", "one_period", "expression"] {
-            close(result.get(node, &final_period).unwrap(), 0.4641);
+        for (node, reference) in ["one_year", "one_period", "expression"]
+            .into_iter()
+            .zip(expected)
+        {
+            close(result.get(node, &final_period).unwrap(), reference);
         }
     }
 }
@@ -172,19 +187,27 @@ fn daily_and_weekly_growth_use_actual_365_fixed_between_period_end_dates() {
     let calendar_daily = build_periods("2023D365..2024D2", None)
         .unwrap()
         .into_periods();
-    for periods in [fiscal_weekly, fiscal_daily, calendar_daily] {
-        let origin = periods[0].end.previous_day().unwrap();
+    // ACT/365F reference closes 100, 100.1 and 100.3. FY2024 W52,
+    // W53 and FY2025 W1 close on Sep 28, Sep 30 and Oct 7 (2 then 7 days).
+    // Daily pairs span one day even across a fiscal or calendar year end.
+    for (periods, history, expected) in [
+        (
+            fiscal_weekly,
+            vec![100., 100.1, 100.3],
+            vec![0.20010470936061253, 0.10968655628474533],
+        ),
+        (fiscal_daily, vec![100., 100.1], vec![0.4402513134295205]),
+        (
+            calendar_daily,
+            vec![100., 100.1, 100.3],
+            vec![0.4402513134295205, 1.072059740047652],
+        ),
+    ] {
+        assert_eq!(periods.len(), history.len());
         let values: Vec<_> = periods
             .iter()
-            .map(|period| {
-                // Actual/365 Fixed, computed here from the day count alone.
-                let days = (period.end.previous_day().unwrap() - origin).whole_days();
-                let years = days as f64 / 365.0;
-                (
-                    period.id,
-                    AmountOrScalar::scalar(100.0 * 1.2_f64.powf(years)),
-                )
-            })
+            .zip(history)
+            .map(|(period, amount)| (period.id, AmountOrScalar::scalar(amount)))
             .collect();
         let model = {
             let mut model_builder = ModelBuilder::new("dated-growth");
@@ -196,35 +219,63 @@ fn daily_and_weekly_growth_use_actual_365_fixed_between_period_end_dates() {
             model_builder.build().unwrap()
         };
         let result = Evaluator::new().evaluate(&model).unwrap();
-        for period in periods.iter().skip(1) {
-            close(result.get("growth", &period.id).unwrap(), 0.2);
+        for (period, reference) in periods.iter().skip(1).zip(expected) {
+            close(result.get("growth", &period.id).unwrap(), reference);
         }
     }
 }
 
-fn snapshot(period: PeriodId, value: f64) -> CapitalStructureCashflows {
-    let mut breakdown = CashflowBreakdown::with_currency(Currency::USD);
-    breakdown.interest_expense_cash = Money::new(value, Currency::USD).unwrap();
-    let mut snapshot = CapitalStructureCashflows::new();
-    snapshot.reporting_currency = Some(Currency::USD);
-    snapshot.totals.insert(period, breakdown.clone());
-    snapshot
-        .totals_by_currency
-        .insert(Currency::USD, snapshot.totals.clone());
-    snapshot
-        .by_instrument
-        .entry("LOAN".to_string())
-        .or_default()
-        .insert(period, breakdown);
-    snapshot
-}
+// Standalone formula contexts have one snapshot per month and no statement
+// rows. USD 12,000 with monthly 30/360 coupons stepping from 1% to 6% pays
+// USD 10, 20, 30, 40, 50 and 60 in January through June.
+fn coupon_context() -> EvaluationContext {
+    use finstack_quant_core::dates::{DayCount, Tenor};
+    use finstack_quant_core::math::Compounding;
+    use finstack_quant_valuations::instruments::fixed_income::bond::{Bond, CashflowSpec};
+    use time::macros::date;
 
-#[test]
-fn parser_produced_cs_references_work_in_historical_functions() {
-    let periods = build_periods("2025M1..M6", None).unwrap().into_periods();
-    let current = periods.last().unwrap().id;
-    // A standalone capital-structure context need not also manufacture empty
-    // statement rows for every cashflow snapshot.
+    let issue = date!(2024 - 12 - 10);
+    let coupons = CashflowSpec::step_up(
+        0.01,
+        vec![
+            (date!(2025 - 01 - 10), 0.02),
+            (date!(2025 - 02 - 10), 0.03),
+            (date!(2025 - 03 - 10), 0.04),
+            (date!(2025 - 04 - 10), 0.05),
+            (date!(2025 - 05 - 10), 0.06),
+        ],
+        Tenor::monthly(),
+        DayCount::Thirty360,
+    )
+    .unwrap();
+    let bond = Bond::builder()
+        .id("LOAN".into())
+        .notional(Money::from((12_000_i64, Currency::USD)))
+        .issue_date(issue)
+        .maturity(date!(2025 - 12 - 10))
+        .cashflow_spec(coupons)
+        .quote_compounding(Compounding::MONTHLY)
+        .discount_curve_id("USD-OIS".into())
+        .instrument_pricing_overrides(Default::default())
+        .attributes(Default::default())
+        .build()
+        .unwrap();
+
+    let mut snapshots = IndexMap::new();
+    for (month, interest) in [(1, 10.), (2, 20.), (3, 30.), (4, 40.), (5, 50.), (6, 60.)] {
+        let period = PeriodId::month(2025, month).unwrap();
+        let snapshot = crate::support::bond_flows(
+            [("LOAN", bond.clone())],
+            &format!("2025M{month}..M{month}"),
+            issue,
+        );
+        close(
+            snapshot.totals[&period].interest_expense_cash.amount(),
+            interest,
+        );
+        snapshots.insert(period, snapshot);
+    }
+    let current = PeriodId::month(2025, 6).unwrap();
     let mut context = EvaluationContext::new(
         current,
         &finstack_quant_core::dates::PeriodPlan::new(
@@ -235,15 +286,14 @@ fn parser_produced_cs_references_work_in_historical_functions() {
         Arc::new(IndexMap::new()),
         Arc::new(IndexMap::new()),
     );
-    context.historical_capital_structure_cashflows = Arc::new(
-        periods
-            .iter()
-            .take(5)
-            .enumerate()
-            .map(|(index, period)| (period.id, snapshot(period.id, (index + 1) as f64 * 10.0)))
-            .collect(),
-    );
-    context.capital_structure_cashflows = Some(snapshot(current, 60.0));
+    context.capital_structure_cashflows = Some(snapshots.shift_remove(&current).unwrap());
+    context.historical_capital_structure_cashflows = Arc::new(snapshots);
+    context
+}
+
+#[test]
+fn parser_produced_cs_references_work_in_historical_functions() {
+    let mut context = coupon_context();
     for reference in ["cs.interest_expense.total", "cs.interest_expense.LOAN"] {
         for (formula, expected) in [
             (format!("ytd({reference})"), 210.0),
@@ -272,27 +322,10 @@ fn parser_produced_cs_references_work_in_historical_functions() {
 
 #[test]
 fn cashflow_period_aggregates_resolve_only_the_requested_window() {
-    let current = PeriodId::month(2025, 6).unwrap();
+    let mut context = coupon_context();
     let old = PeriodId::month(2024, 12).unwrap();
-    let mut context = EvaluationContext::new(
-        current,
-        &finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            Vec::new(),
-        )
-        .expect("empty plan"),
-        Arc::new(IndexMap::new()),
-        Arc::new(IndexMap::new()),
-    );
-    let mut snapshots: IndexMap<_, _> = (1..=5)
-        .map(|month| {
-            let period = PeriodId::month(2025, month).unwrap();
-            (period, snapshot(period, f64::from(month) * 10.0))
-        })
-        .collect();
-    snapshots.insert(old, CapitalStructureCashflows::new());
-    context.historical_capital_structure_cashflows = Arc::new(snapshots);
-    context.capital_structure_cashflows = Some(snapshot(current, 60.0));
+    Arc::make_mut(&mut context.historical_capital_structure_cashflows)
+        .insert(old, CapitalStructureCashflows::new());
 
     for reference in ["cs.interest_expense.total", "cs.interest_expense.LOAN"] {
         for (formula, expected) in [
@@ -683,5 +716,23 @@ fn month_to_quarter_windows_follow_the_fiscal_quarter() {
     assert!(
         error.to_string().contains("fiscal plan uses ytd()"),
         "{error}"
+    );
+}
+
+#[test]
+fn growth_rate_survives_two_year_extreme_ratio() {
+    let mut builder = ModelBuilder::new("extreme-growth");
+    builder.periods("2023..2025", None).unwrap();
+    let ids = [2023, 2024, 2025].map(|year| PeriodId::annual(year).unwrap());
+    builder.value_scalar("x", &[(ids[0], 1e-200), (ids[2], 1e200)]);
+    builder.compute("cagr", "growth_rate(x, 2)").unwrap();
+    let result = Evaluator::new()
+        .evaluate(&builder.build().unwrap())
+        .unwrap();
+    let cagr = result.get("cagr", &ids[2]).unwrap();
+    assert!(cagr.is_finite(), "expected finite CAGR, got {cagr}");
+    assert!(
+        (cagr / 1e200 - 1.0).abs() < 1e-12,
+        "expected ~1e200 CAGR from 1e-200 to 1e200 over 2 years, got {cagr}"
     );
 }

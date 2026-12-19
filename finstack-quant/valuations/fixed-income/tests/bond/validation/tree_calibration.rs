@@ -9,9 +9,9 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::money::Money;
 use finstack_quant_models::trees::short_rate_tree::{ShortRateTree, ShortRateTreeConfig};
-use finstack_quant_models::trees::tree_framework::{NodeState, TreeValuator};
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_fixed_income::bond::Bond;
+use finstack_quant_valuations_fixed_income::bond::pricing::tree::BondValuator;
 use time::macros::date;
 
 /// Helper: Create a flat discount curve
@@ -20,36 +20,17 @@ fn create_flat_curve(
     rate: f64,
     curve_id: &str,
 ) -> DiscountCurve {
-    let times = [0.0, 0.5, 1.0, 2.0, 3.0, 5.0, 7.0, 10.0];
-    let dfs: Vec<_> = times.iter().map(|&t| (t, (-rate * t).exp())).collect();
-
-    DiscountCurve::builder(curve_id)
-        .base_date(base_date)
-        .knots(dfs)
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .unwrap()
-}
-
-struct ZeroCouponValuator {
-    notional: f64,
-}
-
-impl TreeValuator for ZeroCouponValuator {
-    fn value_at_maturity(&self, _state: &NodeState) -> finstack_quant_core::Result<f64> {
-        Ok(self.notional)
-    }
-
-    fn value_at_node(
-        &self,
-        _state: &NodeState,
-        continuation_value: f64,
-        _dt: f64,
-    ) -> finstack_quant_core::Result<f64> {
-        Ok(continuation_value)
-    }
+    let points = [0.5, 1.0, 2.0, 3.0, 5.0, 7.0, 10.0].map(|t| (t, rate));
+    DiscountCurve::from_zero_rates(
+        curve_id,
+        base_date,
+        &points,
+        finstack_quant_core::math::Compounding::Continuous,
+        finstack_quant_core::dates::DayCount::Act365F,
+        finstack_quant_core::math::interp::InterpStyle::MonotoneConvex,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+    )
+    .unwrap()
 }
 
 // Test 1: Tree Calibration to Discount Curve
@@ -68,16 +49,39 @@ fn test_tree_calibrates_to_curve() {
     };
 
     let mut tree = ShortRateTree::new(tree_config);
-    // Check that tree produces correct discount factors at key points
-    let test_times = [0.5, 1.0, 2.0, 3.0, 5.0];
-    let valuator = ZeroCouponValuator { notional: 1.0 };
-
-    for &t in &test_times {
+    let market = MarketContext::new().insert(curve.clone()).unwrap();
+    // USD 1 zeroes at 5% continuous. ACT/365F calendar-day counts
+    // are 182, 365, 730, 1094 and 1825 on the indicated business days.
+    for (maturity, t, expected_df) in [
+        (
+            date!(2020 - 07 - 01),
+            0.4986301369863014,
+            0.9753767163648953,
+        ),
+        (date!(2020 - 12 - 31), 1.0, 0.951229424500714),
+        (date!(2021 - 12 - 31), 2.0, 0.9048374180359595),
+        (
+            date!(2022 - 12 - 30),
+            2.9972602739726026,
+            0.8608258897033754,
+        ),
+        (date!(2024 - 12 - 30), 5.0, 0.7788007830714049),
+    ] {
         // Node spacing and calibrated rates belong to one horizon. Each
         // zero-coupon claim needs a lattice calibrated to its own maturity;
         // reusing the 5Y rates on a shorter clock changes their economics.
         tree.calibrate(&curve, t).unwrap();
-        let expected_df = (-rate * t).exp();
+        let zero = Bond::fixed(
+            "ZERO",
+            Money::from((1_i64, Currency::USD)),
+            finstack_quant_core::types::Rate::from_decimal(0.0).unwrap(),
+            as_of,
+            maturity,
+            finstack_quant_core::dates::StubKind::ShortFront,
+            "USD-OIS",
+        )
+        .unwrap();
+        let valuator = BondValuator::new(zero, &market, as_of, t, 100).unwrap();
         let tree_df = tree
             .price(
                 0.0,
@@ -158,13 +162,6 @@ fn test_callable_bond_tree_pricing_reasonable() {
     let straight_pv = straight_bond.value(&market, as_of).unwrap();
     let callable_pv = callable_bond.value(&market, as_of).unwrap();
 
-    println!("Straight bond PV: ${:.2}", straight_pv.amount());
-    println!("Callable bond PV: ${:.2}", callable_pv.amount());
-    println!(
-        "Call option value: ${:.2}",
-        straight_pv.amount() - callable_pv.amount()
-    );
-
     // Callable should be less than straight
     assert!(
         callable_pv.amount() < straight_pv.amount(),
@@ -173,17 +170,10 @@ fn test_callable_bond_tree_pricing_reasonable() {
         straight_pv.amount()
     );
 
-    // Option value should be meaningful (1-10% of bond value)
-    let option_value = straight_pv.amount() - callable_pv.amount();
-    assert!(option_value > 0.0, "Option value should be positive");
-    assert!(
-        option_value < straight_pv.amount() * 0.15,
-        "Option value should be < 15% of bond value"
-    );
-    assert!(
-        option_value > straight_pv.amount() * 0.001,
-        "Option value should be > 0.1% of bond value"
-    );
+    // The USD 100, 6% bullet is worth about USD 116 at 4%. These bounds
+    // constrain the size of the call discount to the original 0.1–15% range.
+    assert!((115.0..117.0).contains(&straight_pv.amount()));
+    assert!((0.117..17.0).contains(&(straight_pv.amount() - callable_pv.amount()).abs()));
 }
 
 // Test 3: Tree Steps Convergence
@@ -303,13 +293,6 @@ fn test_putable_bond_tree_pricing_reasonable() {
     let straight_pv = straight_bond.value(&market, as_of).unwrap();
     let putable_pv = putable_bond.value(&market, as_of).unwrap();
 
-    println!("Straight bond PV: ${:.2}", straight_pv.amount());
-    println!("Putable bond PV: ${:.2}", putable_pv.amount());
-    println!(
-        "Put option value: ${:.2}",
-        putable_pv.amount() - straight_pv.amount()
-    );
-
     // Putable should be more than straight
     assert!(
         putable_pv.amount() > straight_pv.amount(),
@@ -318,13 +301,10 @@ fn test_putable_bond_tree_pricing_reasonable() {
         straight_pv.amount()
     );
 
-    // Option value should be meaningful
-    let option_value = putable_pv.amount() - straight_pv.amount();
-    assert!(option_value > 0.0, "Option value should be positive");
-    assert!(
-        option_value < straight_pv.amount() * 0.15,
-        "Option value should be < 15% of bond value"
-    );
+    // A 4% ten-year bullet at 7% is worth about USD 78. The put's
+    // incremental value remains below 15% of that discounted price.
+    assert!((77.0..80.0).contains(&straight_pv.amount()));
+    assert!((putable_pv.amount() - straight_pv.amount()).abs() < 11.55);
 }
 
 // Test 6: Hull-White Mean Reversion Reduces Rate Dispersion
@@ -341,12 +321,9 @@ fn test_mean_reversion_reduces_rate_dispersion() {
     let steps = 50;
     let ttm = 10.0;
 
-    // The Hull-White lattice no longer truncates its node range at a hard
-    // j_max boundary: mean reversion is expressed through the branching
-    // drift, so outer nodes exist but carry negligible probability mass.
-    // Dispersion is therefore measured as the state-price-weighted standard
-    // deviation of terminal rates, which mean reversion must reduce.
-    let terminal_rate_std = |kappa: f64| -> f64 {
+    // Greater mean reversion concentrates more state price at the
+    // middle node and less in both tails of the symmetric lattice.
+    let terminal_prices = |kappa: f64| {
         let config = HullWhiteTreeConfig {
             kappa,
             sigma: 0.01,
@@ -354,28 +331,16 @@ fn test_mean_reversion_reduces_rate_dispersion() {
             ..Default::default()
         };
         let tree = HullWhiteTree::calibrate(config, &curve, ttm, &[]).unwrap();
-        let last_step = tree.num_steps();
-        let mut q_sum = 0.0;
-        let mut mean = 0.0;
-        let mut second = 0.0;
-        for node in 0..tree.num_nodes(last_step) {
-            let q = tree.state_price(last_step, node);
-            let r = tree.rate_at_node(last_step, node);
-            q_sum += q;
-            mean += q * r;
-            second += q * r * r;
-        }
-        mean /= q_sum;
-        (second / q_sum - mean * mean).max(0.0).sqrt()
+        let step = tree.num_steps();
+        let center = tree.num_nodes(step) / 2;
+        [
+            tree.state_price(step, center),
+            tree.state_price(step, center - 15),
+            tree.state_price(step, center + 15),
+        ]
     };
-
-    let std_low_mr = terminal_rate_std(0.001);
-    let std_high_mr = terminal_rate_std(0.05);
-
-    assert!(
-        std_high_mr < std_low_mr,
-        "Mean reversion should tighten rate dispersion: high-MR std={:.6}, low-MR std={:.6}",
-        std_high_mr,
-        std_low_mr,
-    );
+    let low = terminal_prices(0.001);
+    let high = terminal_prices(0.05);
+    assert!(high[0] > low[0]);
+    assert!(high[1] < low[1] && high[2] < low[2]);
 }

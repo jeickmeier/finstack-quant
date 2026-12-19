@@ -115,9 +115,12 @@ fn closed_risk_wires_reject_unknown_fields() {
     assert_rejects_unknown_at::<RiskBudgetResult>(budget, "/positions/0");
 
     let pos_decomp = json!({
+        "raw_portfolio_var": -1.0,
+        "raw_portfolio_es": -1.2,
         "portfolio_var": -1.0,
         "portfolio_es": -1.2,
         "confidence": 0.95,
+        "tail_mass": null,
         "method": "parametric",
         "var_contributions": [{
             "position_id": "A",

@@ -126,11 +126,14 @@ fn test_commodity_spread_option_dv01_and_bucketed_dv01() -> finstack_quant_core:
 
 #[test]
 fn commodity_spread_vega_bumps_each_market_surface_once() -> finstack_quant_core::Result<()> {
-    use finstack_quant_core::market_data::bumps::{
-        BumpMode, BumpSpec, BumpType, BumpUnits, MarketBump,
-    };
+    // Offline Kirk central differences, USD per vol point, F1=100, F2=80,
+    // K=5, 30% vol, 0.3 correlation, Act/365F. A shared surface moves once.
     for shared_surface in [false, true] {
-        for bump in [0.005, 0.01, 0.02] {
+        for (bump, expected) in [
+            (0.005, 232.71392907108748),
+            (0.01, 232.67605006642043),
+            (0.02, 232.52416931712287),
+        ] {
             let (mut option, market, as_of) = spread_call();
             option.quantity = 1000.0;
             if shared_surface {
@@ -142,33 +145,15 @@ fn commodity_spread_vega_bumps_each_market_surface_once() -> finstack_quant_core
             let pv = option.value(&market, as_of)?;
             let mut context = MetricContext::new(
                 Arc::new(option.clone()),
-                Arc::new(market.clone()),
+                Arc::new(market),
                 as_of,
                 pv,
                 MetricContext::default_config(),
             );
-            context.set_metric_pricing_overrides(Some(option.metric_pricing_overrides.clone()));
+            context.set_metric_pricing_overrides(Some(option.metric_pricing_overrides));
             let actual = finstack_quant_valuations_exotics::EXOTICS
                 .metrics()
                 .compute(&[MetricId::Vega], &mut context)?[&MetricId::Vega];
-            let shock = |shift| {
-                let mut ids = vec![option.leg1_vol_surface_id.clone()];
-                if !shared_surface {
-                    ids.push(option.leg2_vol_surface_id.clone());
-                }
-                market.bump(ids.into_iter().map(|id| MarketBump::VolSurface {
-                    id,
-                    spec: BumpSpec {
-                        bump_type: BumpType::Parallel,
-                        mode: BumpMode::Additive,
-                        units: BumpUnits::Fraction,
-                        value: shift,
-                    },
-                }))
-            };
-            let expected = (option.value(&shock(bump)?, as_of)?.amount()
-                - option.value(&shock(-bump)?, as_of)?.amount())
-                / (2.0 * bump * 100.0);
             assert!(
                 (actual - expected).abs() < 1e-8,
                 "actual={actual}, expected={expected}"

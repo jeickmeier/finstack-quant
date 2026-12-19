@@ -135,10 +135,49 @@ pub struct FittedSlice {
     pub max_relative_quote_error: Option<f64>,
 }
 
+/// Machine-readable reason why a sensitivity derivative or conditioning measure is unavailable.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum DiagnosticUnavailableReason {
+    /// Diagnostics were not computed for this item (for example, `compute_diagnostics` disabled or sequential bootstrap conditioning).
+    NotComputed,
+    /// One or more finite-difference pricing or curve-build probes returned an error.
+    ProbeFailed,
+    /// Finite-difference step collapsed in binary64 arithmetic or parameter bounds are fixed (`lower == upper`).
+    CollapsedStep,
+    /// Some free-column probes succeeded while at least one required entry remained missing.
+    IncompleteProbes,
+    /// Active weighted Jacobian has fewer positive-weight rows than free columns.
+    Underdetermined,
+    /// Active weighted Jacobian is identically zero (`sigma_max == 0`).
+    ZeroMatrix,
+    /// Active weighted Jacobian has numerical rank strictly below its free column count.
+    RankDeficient,
+    /// Numerical decomposition or output conversion failed finiteness or validation checks.
+    NumericalFailure,
+}
+
+impl DiagnosticUnavailableReason {
+    /// Canonical lowercase snake_case label matching serialized wire output.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::NotComputed => "not_computed",
+            Self::ProbeFailed => "probe_failed",
+            Self::CollapsedStep => "collapsed_step",
+            Self::IncompleteProbes => "incomplete_probes",
+            Self::Underdetermined => "underdetermined",
+            Self::ZeroMatrix => "zero_matrix",
+            Self::RankDeficient => "rank_deficient",
+            Self::NumericalFailure => "numerical_failure",
+        }
+    }
+}
+
 /// Per-quote quality metrics from a calibration run.
 ///
-/// Captures the market quote, the residual left after calibration and a local
-/// sensitivity measure for a single calibration instrument.
+/// Captures the market quote, the residual left after calibration, a local
+/// signed sensitivity measure, and any typed unavailability reason.
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct QuoteQuality {
@@ -157,10 +196,15 @@ pub struct QuoteQuality {
     /// instrument PV per unit notional or a decimal volatility difference.
     /// The calibration target is zero.
     pub residual: f64,
-    /// Absolute residual derivative for the solved bootstrap knot, or the
-    /// largest absolute derivative across global-fit parameters. `NaN` when
-    /// no sensitivity was recorded.
-    pub sensitivity: f64,
+    /// Signed residual derivative for the solved bootstrap knot, or the signed
+    /// entry `J[i][j*]` with maximum magnitude across free global-fit parameters
+    /// (breaking ties by lowest column index). `None` when unavailable rather than
+    /// a `NaN` or fabricated `0.0` sentinel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sensitivity: Option<f64>,
+    /// Typed reason [`Self::sensitivity`] is `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sensitivity_unavailable_reason: Option<DiagnosticUnavailableReason>,
 }
 
 /// Calibration diagnostics providing condition number, residual analysis, and fit quality.
@@ -174,30 +218,33 @@ pub struct QuoteQuality {
 pub struct CalibrationDiagnostics {
     /// Per-quote quality metrics for each calibration instrument.
     pub per_quote: Vec<QuoteQuality>,
-    /// Condition number of the weighted Jacobian's normal equations (J^T * W * J).
-    /// `W` contains the configured residual weights; unweighted fits use identity.
+    /// Two-norm condition number `κ₂(W^{1/2} J) = σ_max / σ_min` of the active
+    /// weighted Jacobian (positive-weight rows, free parameters) over a
+    /// resolved full-rank basis. `W` contains configured residual weights.
     ///
-    /// A high condition number (e.g., > 1e10) indicates an ill-conditioned
-    /// calibration problem where small changes in market data can produce
-    /// large changes in calibrated parameters.
+    /// Absent when conditioning is unavailable or the active Jacobian is not full rank.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub condition_number: Option<f64>,
-    /// Finite-difference Jacobian of the residuals at the solution.
-    ///
-    /// `jacobian[i][j]` is the derivative of the residual of quote `i` with
-    /// respect to solved parameter `j`: rows follow [`Self::per_quote`] order,
-    /// columns follow the solved parameters in knot order (for curve targets,
-    /// the knot values at increasing knot times). Entries are in the report's
-    /// residual units per unit of the solved parameter, and are unweighted;
-    /// [`Self::condition_number`] is computed from this matrix with the
-    /// residual weights applied. `per_quote[i].sensitivity` equals
-    /// `max_j |jacobian[i][j]|`.
-    ///
-    /// Present only for global (simultaneous) solves in which every parameter
-    /// bump could be priced. Absent for sequential bootstraps, which solve one
-    /// knot per quote and build no full Jacobian.
+    /// Numerical rank of the active weighted Jacobian at the explicit relative
+    /// singular-value cutoff, when SVD completed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub jacobian: Option<Vec<Vec<f64>>>,
+    pub numerical_rank: Option<usize>,
+    /// Typed reason [`Self::condition_number`] is `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conditioning_unavailable_reason: Option<DiagnosticUnavailableReason>,
+    /// Finite-difference Jacobian of the residuals evaluated on the final
+    /// calibrated artifact.
+    ///
+    /// `jacobian[i][j]` is the signed derivative of the residual of quote `i` with
+    /// respect to parameter `j`: rows follow [`Self::per_quote`] order,
+    /// columns follow the parameters in knot order. Entries are unweighted
+    /// derivatives in residual units per unit parameter; independently valid
+    /// columns remain `Some` even if another column failed.
+    ///
+    /// Absent (`None`) for sequential bootstraps, which solve one knot per
+    /// quote and build no full Jacobian.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub jacobian: Option<Vec<Vec<Option<f64>>>>,
     /// Maximum absolute residual across all quotes.
     pub max_residual: f64,
     /// Root mean square residual across all quotes.
@@ -208,19 +255,23 @@ impl CalibrationDiagnostics {
     /// Compute basic diagnostics from a vector of residuals.
     ///
     /// This is a lightweight computation that does not require the Jacobian.
-    /// The condition number and the Jacobian are left as `None`.
+    /// The condition number, rank, and Jacobian are left as `None`.
     pub(crate) fn from_residuals(residuals: &[f64]) -> Self {
-        let n = residuals.len();
         let max_residual = residuals.iter().map(|r| r.abs()).fold(0.0_f64, f64::max);
-        let rms_residual = if n > 0 {
-            (residuals.iter().map(|r| r * r).sum::<f64>() / n as f64).sqrt()
-        } else {
-            0.0
-        };
+        let rms_residual = finstack_quant_core::math::summation::scaled_rms(residuals)
+            .unwrap_or_else(|_| {
+                if residuals.is_empty() {
+                    0.0
+                } else {
+                    (residuals.iter().map(|r| r * r).sum::<f64>() / residuals.len() as f64).sqrt()
+                }
+            });
 
         Self {
             per_quote: Vec::new(),
             condition_number: None,
+            numerical_rank: None,
+            conditioning_unavailable_reason: Some(DiagnosticUnavailableReason::NotComputed),
             jacobian: None,
             max_residual,
             rms_residual,
@@ -284,12 +335,13 @@ fn compute_residual_diagnostics(residuals: &BTreeMap<String, f64>) -> ResidualDi
     let mut has_penalty = false;
 
     let mut max_abs_all = 0.0_f64;
-    let mut sum_sq_all = 0.0_f64;
+    let mut ssq_all = finstack_quant_core::math::summation::ScaledSumOfSquares::new();
+    let mut has_nan_all = false;
+    let mut has_inf_all = false;
     let mut n_all = 0usize;
 
     let mut max_abs_valid = 0.0_f64;
-    let mut sum_sq_valid = 0.0_f64;
-    let mut n_valid = 0usize;
+    let mut ssq_valid = finstack_quant_core::math::summation::ScaledSumOfSquares::new();
 
     for &r in residuals.values() {
         n_all += 1;
@@ -297,20 +349,24 @@ fn compute_residual_diagnostics(residuals: &BTreeMap<String, f64>) -> ResidualDi
         if abs > max_abs_all {
             max_abs_all = abs;
         }
-        sum_sq_all += r * r;
+        if r.is_nan() {
+            has_nan_all = true;
+        } else if !r.is_finite() || ssq_all.add(r).is_err() {
+            has_inf_all = true;
+        }
 
         let is_penalty = !r.is_finite() || abs >= penalty_abs_min;
         has_penalty |= is_penalty;
 
         if !is_penalty {
-            n_valid += 1;
             if abs > max_abs_valid {
                 max_abs_valid = abs;
             }
-            sum_sq_valid += r * r;
+            let _ = ssq_valid.add(r);
         }
     }
 
+    let n_valid = ssq_valid.count();
     let max_residual = if n_valid > 0 {
         max_abs_valid
     } else {
@@ -320,9 +376,13 @@ fn compute_residual_diagnostics(residuals: &BTreeMap<String, f64>) -> ResidualDi
     let rmse = if n_all == 0 {
         0.0
     } else if n_valid > 0 {
-        (sum_sq_valid / n_valid as f64).sqrt()
+        ssq_valid.rms().unwrap_or(f64::INFINITY)
+    } else if has_nan_all {
+        f64::NAN
+    } else if has_inf_all {
+        f64::INFINITY
     } else {
-        (sum_sq_all / n_all as f64).sqrt()
+        ssq_all.rms().unwrap_or(f64::INFINITY)
     };
 
     ResidualDiagnostics {
@@ -481,7 +541,10 @@ fn quote_quality_table(
                 TableColumnData::NullableFloat64(quote_values),
             ),
             TableColumn::new("residual", TableColumnData::Float64(residuals)),
-            TableColumn::new("sensitivity", TableColumnData::Float64(sensitivities)),
+            TableColumn::new(
+                "sensitivity",
+                TableColumnData::NullableFloat64(sensitivities),
+            ),
         ],
         Default::default(),
     )
@@ -491,7 +554,7 @@ impl CalibrationDiagnostics {
     /// Export per-quote calibration diagnostics as a columnar [`finstack_quant_core::table::TableEnvelope`].
     ///
     /// Columns are `quote_id`, nullable `quote_value` (`None` becomes Arrow null
-    /// rather than `NaN`), `residual`, and `sensitivity`.
+    /// rather than `NaN`), `residual`, and nullable `sensitivity`.
     ///
     /// # Errors
     ///
@@ -506,8 +569,8 @@ impl CalibrationDiagnostics {
 impl CalibrationReport {
     /// Export per-quote calibration residuals and diagnostics as a columnar [`finstack_quant_core::table::TableEnvelope`].
     ///
-    /// Uses [`Self::quote_rows`] and represents missing quote values as Arrow nulls
-    /// (`NullableFloat64`) rather than `NaN`.
+    /// Uses [`Self::quote_rows`] and represents missing quote values and unavailable
+    /// sensitivities as Arrow nulls (`NullableFloat64`) rather than `NaN`.
     ///
     /// # Errors
     ///
@@ -523,8 +586,8 @@ impl CalibrationReport {
     /// Returns the diagnostic rows (`quote_value`, `residual`, `sensitivity`)
     /// when `CalibrationConfig::compute_diagnostics` populated them. Otherwise
     /// it returns one row per entry of [`Self::residuals`], ordered by quote
-    /// id, carrying the signed residual with no quote value and `NaN` for the
-    /// sensitivity that was not recorded.
+    /// id, carrying the signed residual with `None` for quote value and
+    /// sensitivity and `NotComputed` as the unavailability reason.
     pub fn quote_rows(&self) -> Vec<QuoteQuality> {
         if let Some(diagnostics) = &self.diagnostics
             && !diagnostics.per_quote.is_empty()
@@ -537,7 +600,8 @@ impl CalibrationReport {
                 quote_label: id.clone(),
                 quote_value: None,
                 residual: *residual,
-                sensitivity: f64::NAN,
+                sensitivity: None,
+                sensitivity_unavailable_reason: Some(DiagnosticUnavailableReason::NotComputed),
             })
             .collect()
     }
@@ -606,19 +670,31 @@ impl CalibrationReport {
         self.max_residual_ratio = Some(self.max_residual);
         self.rmse_ratio = Some(self.rmse);
         let mut max_raw = 0.0_f64;
-        let mut sum_sq = 0.0_f64;
+        let mut ssq = finstack_quant_core::math::summation::ScaledSumOfSquares::new();
+        let mut has_nan = false;
+        let mut has_inf = false;
         let mut n_total = 0usize;
         for step in step_reports.values() {
             max_raw = max_raw.max(step.max_residual);
             let n = step.residuals.len();
-            sum_sq += step.rmse * step.rmse * n as f64;
             n_total += n;
+            if n > 0 {
+                if step.rmse.is_nan() {
+                    has_nan = true;
+                } else if !step.rmse.is_finite() || ssq.add_repeated(step.rmse, n).is_err() {
+                    has_inf = true;
+                }
+            }
         }
         self.max_residual = max_raw;
         self.rmse = if n_total == 0 {
             0.0
+        } else if has_nan {
+            f64::NAN
+        } else if has_inf {
+            f64::INFINITY
         } else {
-            (sum_sq / n_total as f64).sqrt()
+            ssq.rms().unwrap_or(f64::INFINITY)
         };
         self
     }

@@ -443,7 +443,7 @@ mod delegation_tests {
         let usd_curve = DiscountCurve::builder("USD-OIS")
             .base_date(as_of)
             .day_count(DayCount::Act365F)
-            .knots([(0.0, 1.0), (1.0, (-0.03_f64).exp())])
+            .knots([(0.0, 1.0), (1.0, 0.970_445_533_548_508_2)])
             .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
             .build()
@@ -451,7 +451,7 @@ mod delegation_tests {
         let eur_curve = DiscountCurve::builder("EUR-OIS")
             .base_date(as_of)
             .day_count(DayCount::Act365F)
-            .knots([(0.0, 1.0), (1.0, (-0.01_f64).exp())])
+            .knots([(0.0, 1.0), (1.0, 0.990_049_833_749_168_1)])
             .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
             .build()
@@ -511,11 +511,10 @@ mod delegation_tests {
         let option = build_option(expiry);
         let market = build_market(as_of);
 
-        // Price the option at sigma=0.15 (the vol surface value), then recover
-        // implied vol with the solver's canonical self-seeding path.
+        // QuantLib 1.43 Garman-Kohlhagen call, 15% volatility, 366 ACT/365F days.
+        let target_price = 82_837.193_474_097_48;
         let pv = compute_pv(&option, &market, as_of).expect("pv");
-        let target_price = pv.amount();
-
+        assert!((pv.amount() - target_price).abs() < 1e-8);
         let implied = implied_vol(&option, &market, as_of, target_price).expect("implied vol");
         assert!(
             (implied - 0.15).abs() < 1e-6,
@@ -569,8 +568,6 @@ mod delegation_tests {
     fn deliverable_put_call_parity_and_local_rho_use_booked_dates() {
         use crate::FxSpotBasis;
         use crate::fx_option::{FxOptionDelivery, FxOptionPosition};
-        use finstack_quant_core::market_data::bumps::BumpSpec;
-        use finstack_quant_core::market_data::traits::Discounting;
 
         let as_of = date!(2025 - 01 - 02);
         let spot_date = date!(2025 - 01 - 06);
@@ -606,14 +603,11 @@ mod delegation_tests {
                 .amount()
         };
 
-        let domestic = market.get_discount("USD-OIS").expect("discount curve");
-        let foreign = market.get_discount("EUR-OIS").expect("base curve");
-        let cash_spot = 1.2 * domestic.df_between_dates(as_of, spot_date).unwrap()
-            / foreign.df_between_dates(as_of, spot_date).unwrap();
-        let parity = call.notional.amount()
-            * (cash_spot * foreign.df_between_dates(as_of, delivery).unwrap()
-                - call.strike * domestic.df_between_dates(as_of, delivery).unwrap());
-        assert!((pv(&call, &market) - pv(&put, &market) - parity).abs() < 1e-7);
+        // QuantLib 1.43 BlackCalculator using 181 days of volatility and 186
+        // days of log-linear discounting. EUR/USD spot settles on January 6.
+        assert!((pv(&call, &market) - 62_005.189_350_520_68).abs() < 1e-7);
+        assert!((pv(&put, &market) - 38_422.535_985_007_55).abs() < 1e-7);
+        assert!((pv(&call, &market) - pv(&put, &market) - 23_582.653_365_513_13).abs() < 1e-7);
 
         let mut sold = call.clone();
         sold.delivery = FxOptionDelivery::Physical {
@@ -628,23 +622,9 @@ mod delegation_tests {
         assert_eq!(greeks.delta, -sold_greeks.delta);
         assert_eq!(greeks.rho_domestic_bp, -sold_greeks.rho_domestic_bp);
 
-        for (curve, analytic) in [
-            (&call.domestic_discount_curve_id, greeks.rho_domestic_bp),
-            (&call.foreign_discount_curve_id, greeks.rho_foreign_bp),
-        ] {
-            let shocked_pv = |bp| {
-                let mut shocked = market.clone();
-                shocked
-                    .apply_curve_bump_in_place(curve, BumpSpec::parallel_bp(bp))
-                    .expect("rate bump");
-                pv(&call, &shocked)
-            };
-            let central = (shocked_pv(1.0) - shocked_pv(-1.0)) / 2.0;
-            assert!(
-                (analytic - central).abs() < 1e-4,
-                "{curve}: {analytic} versus {central}"
-            );
-        }
+        // USD per bp including the four-day spot-settlement adjustment.
+        assert!((greeks.rho_domestic_bp - 32.000_367_815_702_454).abs() < 1e-4);
+        assert!((greeks.rho_foreign_bp + 35.160_084_314_112_55).abs() < 1e-4);
     }
 
     #[test]
@@ -689,7 +669,7 @@ mod delegation_tests {
         assert_eq!(g.delta_premium_adjusted_forward, 1_000_000.0);
         option.delta_convention.premium_currency = Currency::EUR;
         let g = compute_greeks(&option, &market, as_of).unwrap();
-        assert!((g.delta_premium_adjusted_forward - 1_000_000.0 / 1.2).abs() < 1e-9);
+        assert!((g.delta_premium_adjusted_forward - 833_333.333_333_333_4).abs() < 1e-9);
         option.expiry = date!(2026 - 01 - 01);
         option.strike = 0.0;
         let g = compute_greeks(&option, &market, as_of).unwrap();
@@ -697,7 +677,10 @@ mod delegation_tests {
         assert_eq!(g.delta_forward, 1_000_000.0);
         assert_eq!(g.delta_premium_adjusted_forward, 0.0);
         assert_eq!(g.delta_premium_adjusted_spot, 0.0);
-        assert!((g.rho_foreign_bp + pv * 0.0001).abs() < 1e-8);
+        // Zero-strike call delivers EUR 1m after a year. USD PV and
+        // foreign rho per bp at 1% continuous EUR interest and 1.20 spot.
+        assert!((pv - 1_188_059.800_499_001_8).abs() < 1e-8);
+        assert!((g.rho_foreign_bp + 118.805_980_049_900_17).abs() < 1e-8);
         option.option_type = OptionType::Put;
         let g = compute_greeks(&option, &market, as_of).unwrap();
         assert_eq!(g.delta_forward, 0.0);
@@ -742,20 +725,13 @@ mod delegation_tests {
             .day_count
             .year_fraction(as_of, expiry, DayCountContext::default())
             .expect("year fraction");
-        let df_dom = market
-            .get_discount("USD-OIS")
-            .expect("usd")
-            .df(t)
-            .expect("df");
-        let df_for = market
-            .get_discount("EUR-OIS")
-            .expect("eur")
-            .df(t)
-            .expect("df");
-        let cirp_fwd = 1.20 * df_for / df_dom;
-
-        let expected_vol = get_fx_delta_vol(&fx_delta, t, option.strike, cirp_fwd)
-            .expect("expected fx delta vol at CIRP forward");
+        // Offline 92-day forward at 2% continuous carry. Inverting 25-delta
+        // strikes and interpolating from the delta-neutral ATM gives 11.71145%.
+        let cirp_fwd = 1.206_064_588_311_000_4;
+        let expected_vol = 0.117_114_537_688_479_3;
+        let queried =
+            get_fx_delta_vol(&fx_delta, t, option.strike, cirp_fwd).expect("forward smile");
+        assert!((queried - expected_vol).abs() < 1e-12);
         let wrong_expiry_as_fwd_vol = get_fx_delta_vol(&fx_delta, t, option.strike, t)
             .expect("vol if expiry were passed as forward");
         assert!(
@@ -772,7 +748,10 @@ mod delegation_tests {
         );
 
         let pv = compute_pv(&option, &market, as_of).expect("fx option pv from fx delta surface");
-        let recovered = implied_vol(&option, &market, as_of, pv.amount()).expect("implied vol");
+        // QuantLib 1.43 Black call at the independently interpolated smile vol.
+        let premium = 11_915.524_118_282_325;
+        assert!((pv.amount() - premium).abs() < 1e-8);
+        let recovered = implied_vol(&option, &market, as_of, premium).expect("implied vol");
         assert!((recovered - expected_vol).abs() < 1e-6);
     }
 
@@ -781,10 +760,6 @@ mod delegation_tests {
         use finstack_quant_core::dates::{DayCountContextState, VolatilityClock};
         use finstack_quant_core::market_data::surfaces::FxDeltaVolSurface;
         use finstack_quant_core::money::fx::CurrencyPair;
-        use finstack_quant_valuations_core::instruments::pricing_overrides::{
-            InstrumentPricingOverrides, MarketQuoteOverrides,
-        };
-
         let as_of = date!(2025 - 01 - 02);
         let expiry = date!(2025 - 02 - 01); // 30 calendar days
         let mut option = build_option(expiry);
@@ -875,16 +850,10 @@ mod delegation_tests {
         let market_ok = build_market(as_of).insert_fx_delta_vol_surface(bridged);
         let pv_bridged = compute_pv(&option, &market_ok, as_of).expect("bridged pv");
 
-        let mut override_opt = option;
-        override_opt.instrument_pricing_overrides = InstrumentPricingOverrides {
-            market_quotes: MarketQuoteOverrides {
-                implied_volatility: Some(0.20 * (360.0_f64 / 365.0).sqrt()),
-                ..Default::default()
-            },
-            ..Default::default()
-        };
-        let pv_override = compute_pv(&override_opt, &market_ok, as_of).expect("override pv");
-        assert!((pv_bridged.amount() - pv_override.amount()).abs() < 1e-10);
+        // Garman-Kohlhagen USD call on EUR 1m, evaluated offline using
+        // normal CDFs and 30 ACT/365F days of variance and discounting.
+        // The option clock is ACT/360. USD 1e-8 allows for CDF roundoff.
+        assert!((pv_bridged.amount() - 28_396.675_670_902_76).abs() < 1e-8);
     }
 
     #[test]

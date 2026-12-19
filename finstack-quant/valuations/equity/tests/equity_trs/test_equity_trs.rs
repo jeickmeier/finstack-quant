@@ -11,7 +11,6 @@ use finstack_quant_core::dates::DayCount;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::MarketScalar;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
-use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::{CurveId, PriceId};
 use finstack_quant_valuations_core::instruments::{
@@ -239,44 +238,76 @@ fn test_equity_trs_cashflow_provider_emits_financing_flows() {
     );
 }
 
-/// The exported schedule nets both legs on the pricing engine, so it
-/// reprices `base_value` exactly for either side and either financing
-/// compounding convention.
+/// Independent USD cashflows and PV for the USD 10m trade at 50 bp.
+/// QuantLib 1.43 log-linear projection and discount factors, ACT/360
+/// financing. The first term rate runs Jan 6 to Apr 7 on the short
+/// front stub. Overnight accrual runs Jan 6 to Apr 2.
 #[test]
-fn test_equity_trs_cashflow_schedule_reprices_base_value() {
+fn test_equity_trs_cashflow_schedule_and_pv() {
+    use finstack_quant_cashflows::builder::FloatingLegCompounding::{CompoundedInArrears, Simple};
     let market = create_market_context();
     let as_of = as_of_date();
-    let discount = market.get_discount("USD-OIS").expect("discount curve");
-    for side in [PayReceive::Receive, PayReceive::Pay] {
-        for compounding in [
-            finstack_quant_cashflows::builder::FloatingLegCompounding::Simple,
-            finstack_quant_cashflows::builder::FloatingLegCompounding::CompoundedInArrears {
-                lookback_days: 0,
-            },
-        ] {
-            let mut trs = TestEquityTrsBuilder::new()
-                .spread_bp(50.0)
-                .side(side)
-                .build();
-            trs.financing_leg.compounding = compounding;
-            let pv = trs.value(&market, as_of).expect("pv").amount();
-            let schedule = trs
-                .cashflow_schedule(&market, as_of)
-                .expect("schedule should build");
-            let mut exported = 0.0;
-            for cf in schedule.get_flows() {
-                exported += cf.get_amount().amount()
-                    * discount
-                        .as_ref()
-                        .df_between_dates(as_of, cf.get_date())
-                        .expect("df");
-            }
-            approx_eq(
-                exported,
-                pv,
-                1e-6,
-                &format!("{side:?} {compounding:?} exported flows must reprice base_value"),
-            );
+    let dates = [d(2025, 4, 2), d(2025, 7, 2), d(2025, 10, 2), d(2026, 1, 2)];
+    for (side, compounding, expected_pv, amounts) in [
+        (
+            PayReceive::Receive,
+            Simple,
+            -65192.6954744482,
+            [
+                -13417.769323026,
+                -15986.5402287822,
+                -17690.3548186609,
+                -18966.9496894658,
+            ],
+        ),
+        (
+            PayReceive::Receive,
+            CompoundedInArrears { lookback_days: 0 },
+            -63706.7148781576,
+            [
+                -11924.424031568,
+                -15986.5402287822,
+                -17690.3548186609,
+                -18966.9496894658,
+            ],
+        ),
+        (
+            PayReceive::Pay,
+            Simple,
+            65192.6954744482,
+            [
+                13417.769323026,
+                15986.5402287822,
+                17690.3548186609,
+                18966.9496894658,
+            ],
+        ),
+        (
+            PayReceive::Pay,
+            CompoundedInArrears { lookback_days: 0 },
+            63706.7148781576,
+            [
+                11924.424031568,
+                15986.5402287822,
+                17690.3548186609,
+                18966.9496894658,
+            ],
+        ),
+    ] {
+        let mut trs = TestEquityTrsBuilder::new()
+            .spread_bp(50.0)
+            .side(side)
+            .build();
+        trs.financing_leg.compounding = compounding;
+        let pv = trs.value(&market, as_of).expect("pv").amount();
+        approx_eq(pv, expected_pv, 1e-6, "TRS PV");
+        let schedule = trs.cashflow_schedule(&market, as_of).expect("schedule");
+        let flows = schedule.get_flows();
+        assert_eq!(flows.len(), dates.len());
+        for ((cf, date), amount) in flows.iter().zip(dates).zip(amounts) {
+            assert_eq!(cf.get_date(), date);
+            assert_eq!(cf.get_amount().currency(), USD);
+            approx_eq(cf.get_amount().amount(), amount, 1e-6, "net TRS payment");
         }
     }
 }
@@ -302,14 +333,22 @@ fn test_equity_trs_npv_equals_legs_difference() {
         "Total return leg PV must be finite"
     );
 
-    // Assert - NPV = TR leg - Financing leg (for receive side)
-    let expected_npv = tr_pv.checked_sub(fin_pv).unwrap();
-    assert_money_approx_eq(
-        npv,
-        expected_npv,
+    // Same independent log-linear curves and schedule, 25 bp spread.
+    assert_eq!(npv.currency(), USD);
+    assert_eq!(fin_pv.currency(), USD);
+    approx_eq(
+        tr_pv.amount(),
+        198901.421044414,
         TOLERANCE_CENTS,
-        "NPV should equal TR leg PV minus financing leg PV",
+        "total return",
     );
+    approx_eq(
+        fin_pv.amount(),
+        239202.027156975,
+        TOLERANCE_CENTS,
+        "financing",
+    );
+    approx_eq(npv.amount(), -40300.6061125603, TOLERANCE_CENTS, "net PV");
 }
 
 #[test]
@@ -358,10 +397,19 @@ fn test_equity_trs_sensitivity_to_spot_price() {
     );
     let npv_bumped = trs.value(&market_bumped, as_of).unwrap();
 
-    // Assert - With locked initial level, spot changes affect forward prices
-    // Both should be finite, but may be equal if initial_level dominates
-    assert!(npv_base.amount().is_finite());
-    assert!(npv_bumped.amount().is_finite());
+    // The first reset lies ahead, so the proportional returns are spot-neutral.
+    approx_eq(
+        npv_base.amount(),
+        -40300.6061125603,
+        TOLERANCE_CENTS,
+        "base PV",
+    );
+    approx_eq(
+        npv_bumped.amount(),
+        -40300.6061125603,
+        TOLERANCE_CENTS,
+        "higher spot",
+    );
 }
 
 #[test]
@@ -373,7 +421,6 @@ fn test_equity_trs_sensitivity_to_dividend_yield() {
         .side(PayReceive::Receive)
         .build();
 
-    let _div_base = 0.015;
     let div_higher = 0.025; // Higher dividend yield
 
     // Act
@@ -385,17 +432,18 @@ fn test_equity_trs_sensitivity_to_dividend_yield() {
     );
     let npv_bumped = trs.value(&market_bumped, as_of).unwrap();
 
-    // A gross total-return swap passes through price + dividends. Higher q
-    // lowers the equity forward and raises the dividend leg by approximately
-    // the same amount, so NPV is not required to fall.
-    assert!(npv_base.amount().is_finite());
-    assert!(npv_bumped.amount().is_finite());
-    let notional = trs.notional.amount();
-    assert!(
-        (npv_bumped.amount() - npv_base.amount()).abs() / notional < 0.02,
-        "gross TRS NPV should stay near dividend-neutral, base={} bumped={}",
+    // At zero withholding the change in dividends offsets price carry.
+    approx_eq(
         npv_base.amount(),
-        npv_bumped.amount()
+        -40300.6061125603,
+        TOLERANCE_CENTS,
+        "base PV",
+    );
+    approx_eq(
+        npv_bumped.amount(),
+        -40300.6061125603,
+        TOLERANCE_CENTS,
+        "higher yield",
     );
 }
 
@@ -632,12 +680,17 @@ fn test_equity_trs_notional_scaling() {
     let npv_1m = trs_1m.value(&market, as_of).unwrap();
     let npv_10m = trs_10m.value(&market, as_of).unwrap();
 
-    // Assert - NPV should scale approximately linearly with notional
     approx_eq(
-        npv_10m.amount() / npv_1m.amount(),
-        10.0,
-        0.01, // 1% tolerance for rounding
-        "NPV should scale linearly with notional",
+        npv_1m.amount(),
+        -4030.06061125603,
+        TOLERANCE_CENTS,
+        "USD 1m",
+    );
+    approx_eq(
+        npv_10m.amount(),
+        -40300.6061125603,
+        TOLERANCE_CENTS,
+        "USD 10m",
     );
 }
 

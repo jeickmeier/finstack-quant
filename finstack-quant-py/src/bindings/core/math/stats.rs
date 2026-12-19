@@ -19,8 +19,7 @@ fn extract_series(data: &Bound<'_, PyAny>) -> PyResult<Vec<f64>> {
     name = "OlsResult",
     module = "finstack_quant.core.math.stats",
     frozen,
-    eq,
-    skip_from_py_object
+    eq
 )]
 #[derive(PartialEq)]
 struct PyOlsResult {

@@ -5,10 +5,10 @@ use super::numerics::pow2_normal;
 use super::{MAX_EXACT_COUNT, frexp_exp, ldexp, normalize_zero};
 use crate::math::interp::exact_f64_eq;
 use crate::math::summation::NeumaierAccumulator;
-use num_traits::ToPrimitive;
+use num_traits::{ToPrimitive, Zero};
 
 #[inline]
-fn scale_by_neg_exp(x: f64, exp: i32, inv_scale: Option<f64>) -> f64 {
+pub(super) fn scale_by_neg_exp(x: f64, exp: i32, inv_scale: Option<f64>) -> f64 {
     if let Some(inv) = inv_scale {
         let y = x * inv;
         if y == 0.0 && x != 0.0 { 0.0 } else { y }
@@ -18,7 +18,7 @@ fn scale_by_neg_exp(x: f64, exp: i32, inv_scale: Option<f64>) -> f64 {
 }
 
 /// Fused single-pass validation, constant check, and range summary.
-enum SliceScan {
+pub(super) enum SliceScan {
     Empty,
     Constant(f64),
     Varying {
@@ -29,7 +29,7 @@ enum SliceScan {
     },
 }
 
-fn scan_slice(xs: &[f64]) -> crate::Result<SliceScan> {
+pub(super) fn scan_slice(xs: &[f64]) -> crate::Result<SliceScan> {
     if xs.len() > MAX_EXACT_COUNT {
         return Err(crate::Error::Validation(format!(
             "Sample count {} exceeds maximum exact count {MAX_EXACT_COUNT}",
@@ -88,18 +88,19 @@ fn scan_slice(xs: &[f64]) -> crate::Result<SliceScan> {
     }
 }
 
-struct ScaledSliceMoments {
+#[derive(Clone, Copy)]
+pub(super) struct ScaledSliceMoments {
     origin: f64,
-    exp: i32,
+    pub(super) exp: i32,
     mean_z: f64,
     sum_r: f64,
-    ss_z: f64,
+    pub(super) ss_z: f64,
     origin_overflow: bool,
 }
 
 /// Compute shifted, power-of-two scaled compensated mean and centered second moment
 /// for a validated non-constant finite slice of length >= 2 using pre-scanned bounds.
-fn scaled_slice_moments_from_scan(
+pub(super) fn scaled_slice_moments_from_scan(
     xs: &[f64],
     first: f64,
     max_diff: f64,
@@ -808,4 +809,705 @@ pub fn correlation(x: &[f64], y: &[f64]) -> crate::Result<Option<f64>> {
         return super::exact::pearson(x, y);
     }
     Ok(Some(normalize_zero(r)))
+}
+
+#[derive(Clone, Copy, Debug)]
+struct ScaledCenterState {
+    origin: f64,
+    exp: i32,
+    mean_z: f64,
+    ss_z: f64,
+}
+
+impl ScaledCenterState {
+    fn from_moments(m: ScaledSliceMoments) -> Self {
+        Self {
+            origin: m.origin,
+            exp: m.exp,
+            mean_z: m.mean_z,
+            ss_z: m.ss_z,
+        }
+    }
+
+    fn centered_scaled(&self, x: f64) -> crate::Result<f64> {
+        if !x.is_finite() {
+            return Err(crate::InputError::NonFiniteValue {
+                kind: crate::NonFiniteKind::classify(x),
+            }
+            .into());
+        }
+        let diff = x - self.origin;
+        let z = if diff.is_finite() {
+            ldexp(diff, -self.exp) - self.mean_z
+        } else {
+            (ldexp(x, -self.exp) - ldexp(self.origin, -self.exp)) - self.mean_z
+        };
+        if !z.is_finite() {
+            return Err(crate::Error::Internal(
+                "centered coordinate overflowed finite binary64 range".into(),
+            ));
+        }
+        Ok(normalize_zero(z))
+    }
+}
+
+/// Fitted two-part center `(origin, displacement, 2^exp)` and centered second
+/// moment for overflow-safe centering, standardization, inverse mapping, and
+/// reference comparison without collapsing a large level into a single `f64`.
+#[derive(Clone, Debug)]
+pub struct CenterScale {
+    origin: f64,
+    exp: i32,
+    mean_z: f64,
+    ss_z: f64,
+    count: usize,
+    is_constant: bool,
+    /// Precomputed physical mean when requested or exact fallback is needed.
+    exact_mean_cache: f64,
+}
+
+impl CenterScale {
+    /// Fit a two-part center and scale transform over a nonempty finite slice.
+    ///
+    /// Uses `0.0_f64.clamp(min, max)` as the origin when observations vary,
+    /// keeping zero-spanning samples unshifted and avoiding cancellation or
+    /// difference overflow on large offsets.
+    ///
+    /// # Arguments
+    ///
+    /// * `xs` - Nonempty slice of finite binary64 observations to fit.
+    ///
+    /// # Errors
+    ///
+    /// * Returns [`crate::Error::Validation`] if `xs` is empty or exceeds `2^53`.
+    /// * Returns [`crate::Error::Input`] with [`crate::InputError::NonFiniteValue`]
+    ///   when any observation in `xs` is `NaN` or infinite.
+    /// * Returns [`crate::Error::Internal`] if scaled centered moments cannot
+    ///   be formed within finite binary64 precision.
+    pub fn fit(xs: &[f64]) -> crate::Result<Self> {
+        let scan = scan_slice(xs)?;
+        match scan {
+            SliceScan::Empty => Err(crate::Error::Validation(
+                "cannot fit center and scale on an empty slice".into(),
+            )),
+            SliceScan::Constant(c) => Ok(Self {
+                origin: c,
+                exp: 0,
+                mean_z: 0.0,
+                ss_z: 0.0,
+                count: xs.len(),
+                is_constant: true,
+                exact_mean_cache: c,
+            }),
+            SliceScan::Varying { max_abs, .. } => {
+                let lo = xs.iter().copied().fold(f64::INFINITY, f64::min);
+                let hi = xs.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+                let origin = 0.0_f64.clamp(lo, hi);
+                let max_diff = (hi - origin).max(origin - lo);
+                let m = scaled_slice_moments_from_scan(xs, origin, max_diff, false)?;
+                let exact_mean_cache = mean_from_scan(xs, max_abs)?;
+                Ok(Self {
+                    origin: m.origin,
+                    exp: m.exp,
+                    mean_z: m.mean_z,
+                    ss_z: m.ss_z,
+                    count: xs.len(),
+                    is_constant: false,
+                    exact_mean_cache,
+                })
+            }
+        }
+    }
+
+    /// Number of observations used to fit this transform.
+    #[must_use]
+    pub const fn count(&self) -> usize {
+        self.count
+    }
+
+    /// Whether all training observations were identical.
+    #[must_use]
+    pub const fn is_constant(&self) -> bool {
+        self.is_constant
+    }
+
+    /// Shift origin in input units.
+    #[must_use]
+    pub const fn origin(&self) -> f64 {
+        self.origin
+    }
+
+    /// Binary power-of-two exponent `exp` such that scaled coordinates are
+    /// `(x - origin) * 2^-exp - mean_z`.
+    #[must_use]
+    pub const fn exp(&self) -> i32 {
+        self.exp
+    }
+
+    /// Mean displacement in scaled coordinates `(mean - origin) * 2^-exp`.
+    #[must_use]
+    pub const fn mean_scaled(&self) -> f64 {
+        self.mean_z
+    }
+
+    /// Physical arithmetic mean in input units.
+    #[must_use]
+    pub const fn mean(&self) -> f64 {
+        self.exact_mean_cache
+    }
+
+    /// Centered coordinate `(x - mean) * 2^-exp` computed in shifted scaled
+    /// space without rounding the physical mean first.
+    ///
+    /// # Arguments
+    ///
+    /// * `x` - Finite observation in input units.
+    ///
+    /// # Errors
+    ///
+    /// * Returns [`crate::Error::Input`] with [`crate::InputError::NonFiniteValue`]
+    ///   when `x` is `NaN` or infinite.
+    /// * Returns [`crate::Error::Internal`] if the scaled coordinate overflows.
+    pub fn centered_scaled(&self, x: f64) -> crate::Result<f64> {
+        if !x.is_finite() {
+            return Err(crate::InputError::NonFiniteValue {
+                kind: crate::NonFiniteKind::classify(x),
+            }
+            .into());
+        }
+        if self.is_constant {
+            let d = x - self.origin;
+            if !d.is_finite() {
+                return Err(crate::Error::Internal(
+                    "centered difference overflowed finite binary64 range".into(),
+                ));
+            }
+            return Ok(normalize_zero(d));
+        }
+        let state = ScaledCenterState {
+            origin: self.origin,
+            exp: self.exp,
+            mean_z: self.mean_z,
+            ss_z: self.ss_z,
+        };
+        state.centered_scaled(x)
+    }
+
+    /// Centered deviation `x - mean` in input units.
+    ///
+    /// # Arguments
+    ///
+    /// * `x` - Finite observation in input units.
+    ///
+    /// # Errors
+    ///
+    /// * Returns [`crate::Error::Input`] with [`crate::InputError::NonFiniteValue`]
+    ///   when `x` is `NaN` or infinite.
+    /// * Returns [`crate::Error::Internal`] if the centered value overflows.
+    pub fn centered(&self, x: f64) -> crate::Result<f64> {
+        let z = self.centered_scaled(x)?;
+        let val = ldexp(z, self.exp);
+        if !val.is_finite() {
+            return Err(crate::Error::Internal(
+                "centered deviation overflowed finite binary64 range".into(),
+            ));
+        }
+        Ok(normalize_zero(val))
+    }
+
+    /// Population standard deviation in scaled coordinates (`2^-exp` units).
+    #[must_use]
+    pub fn population_std_scaled(&self) -> Option<f64> {
+        if self.count == 0 {
+            None
+        } else if self.is_constant {
+            Some(0.0)
+        } else {
+            Some((self.ss_z / self.count as f64).sqrt())
+        }
+    }
+
+    /// Unbiased sample standard deviation in scaled coordinates (`2^-exp` units).
+    /// Returns `None` when `count < 2`.
+    #[must_use]
+    pub fn sample_std_scaled(&self) -> Option<f64> {
+        if self.count < 2 {
+            None
+        } else if self.is_constant {
+            Some(0.0)
+        } else {
+            Some((self.ss_z / (self.count - 1) as f64).sqrt())
+        }
+    }
+
+    /// Population standard deviation (`n` denominator) in input units.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`crate::Error::Internal`] if a non-constant sample's standard
+    /// deviation overflows or underflows out of the positive finite range.
+    pub fn population_std(&self) -> crate::Result<Option<f64>> {
+        let Some(sd_z) = self.population_std_scaled() else {
+            return Ok(None);
+        };
+        if self.is_constant {
+            return Ok(Some(0.0));
+        }
+        let sd = ldexp(sd_z, self.exp);
+        if !sd.is_finite() || sd <= 0.0 {
+            return Err(crate::Error::Internal(
+                "Population standard deviation overflowed or underflowed out of the positive finite range"
+                    .into(),
+            ));
+        }
+        Ok(Some(sd))
+    }
+
+    /// Unbiased sample standard deviation (`n - 1` denominator) in input units.
+    /// Returns `Ok(None)` when `count < 2`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`crate::Error::Internal`] if a non-constant sample's standard
+    /// deviation overflows or underflows out of the positive finite range.
+    pub fn sample_std(&self) -> crate::Result<Option<f64>> {
+        let Some(sd_z) = self.sample_std_scaled() else {
+            return Ok(None);
+        };
+        if self.is_constant {
+            return Ok(Some(0.0));
+        }
+        let sd = ldexp(sd_z, self.exp);
+        if !sd.is_finite() || sd <= 0.0 {
+            return Err(crate::Error::Internal(
+                "Sample standard deviation overflowed or underflowed out of the positive finite range"
+                    .into(),
+            ));
+        }
+        Ok(Some(sd))
+    }
+
+    fn standardize_with(&self, x: f64, sd_z: Option<f64>) -> crate::Result<Option<f64>> {
+        if !x.is_finite() {
+            return Err(crate::InputError::NonFiniteValue {
+                kind: crate::NonFiniteKind::classify(x),
+            }
+            .into());
+        }
+        let Some(sd_z) = sd_z else {
+            return Ok(None);
+        };
+        if self.is_constant || sd_z <= 0.0 {
+            return Ok(None);
+        }
+        let z = self.centered_scaled(x)? / sd_z;
+        if !z.is_finite() {
+            return Err(crate::Error::Internal(
+                "standardized score overflowed finite binary64 range".into(),
+            ));
+        }
+        Ok(Some(normalize_zero(z)))
+    }
+
+    /// Standardize `x` using the population standard deviation (`(x - mean) / pop_std`)
+    /// directly in scaled coordinates. Returns `Ok(None)` when dispersion is zero.
+    ///
+    /// # Arguments
+    ///
+    /// * `x` - Finite observation in input units.
+    ///
+    /// # Errors
+    ///
+    /// * Returns [`crate::Error::Input`] with [`crate::InputError::NonFiniteValue`]
+    ///   when `x` is `NaN` or infinite.
+    /// * Returns [`crate::Error::Internal`] if the standardized score overflows.
+    pub fn standardize_population(&self, x: f64) -> crate::Result<Option<f64>> {
+        self.standardize_with(x, self.population_std_scaled())
+    }
+
+    /// Standardize `x` using the sample standard deviation (`(x - mean) / sample_std`)
+    /// directly in scaled coordinates. Returns `Ok(None)` when `count < 2` or
+    /// dispersion is zero.
+    ///
+    /// # Arguments
+    ///
+    /// * `x` - Finite observation in input units.
+    ///
+    /// # Errors
+    ///
+    /// * Returns [`crate::Error::Input`] with [`crate::InputError::NonFiniteValue`]
+    ///   when `x` is `NaN` or infinite.
+    /// * Returns [`crate::Error::Internal`] if the standardized score overflows.
+    pub fn standardize_sample(&self, x: f64) -> crate::Result<Option<f64>> {
+        self.standardize_with(x, self.sample_std_scaled())
+    }
+
+    fn inverse_with(&self, z: f64, sd_z: Option<f64>) -> crate::Result<f64> {
+        if !z.is_finite() {
+            return Err(crate::InputError::NonFiniteValue {
+                kind: crate::NonFiniteKind::classify(z),
+            }
+            .into());
+        }
+        if self.is_constant {
+            return Ok(self.origin);
+        }
+        let sd_z = sd_z.ok_or_else(|| {
+            crate::Error::Validation(
+                "inverse standardization requires at least two observations for sample scale"
+                    .into(),
+            )
+        })?;
+        let val = self.origin + ldexp(self.mean_z + z * sd_z, self.exp);
+        if !val.is_finite() {
+            return Err(crate::Error::Internal(
+                "inverse standardized coordinate overflowed finite binary64 range".into(),
+            ));
+        }
+        Ok(normalize_zero(val))
+    }
+
+    /// Invert a population-standardized score `z` back to input units
+    /// (`origin + 2^exp * (mean_z + z * pop_std_z)`).
+    ///
+    /// # Arguments
+    ///
+    /// * `z` - Finite standardized score.
+    ///
+    /// # Errors
+    ///
+    /// * Returns [`crate::Error::Input`] with [`crate::InputError::NonFiniteValue`]
+    ///   when `z` is `NaN` or infinite.
+    /// * Returns [`crate::Error::Internal`] if the restored value overflows.
+    pub fn inverse_population(&self, z: f64) -> crate::Result<f64> {
+        self.inverse_with(z, self.population_std_scaled())
+    }
+
+    /// Invert a sample-standardized score `z` back to input units
+    /// (`origin + 2^exp * (mean_z + z * sample_std_z)`).
+    ///
+    /// # Arguments
+    ///
+    /// * `z` - Finite standardized score.
+    ///
+    /// # Errors
+    ///
+    /// * Returns [`crate::Error::Input`] with [`crate::InputError::NonFiniteValue`]
+    ///   when `z` is `NaN` or infinite.
+    /// * Returns [`crate::Error::Validation`] when `count < 2`.
+    /// * Returns [`crate::Error::Internal`] if the restored value overflows.
+    pub fn inverse_sample(&self, z: f64) -> crate::Result<f64> {
+        self.inverse_with(z, self.sample_std_scaled())
+    }
+
+    /// Compute `(mean - reference) / std` directly in shifted scaled coordinates
+    /// without first rounding the physical mean.
+    ///
+    /// Returns `Ok(None)` when dispersion is zero or `sample` is true with `count < 2`.
+    ///
+    /// # Arguments
+    ///
+    /// * `reference` - Finite reference level in input units.
+    /// * `sample` - If `true`, divide by unbiased sample SD (`n - 1`); if `false`,
+    ///   divide by population SD (`n`).
+    ///
+    /// # Errors
+    ///
+    /// * Returns [`crate::Error::Input`] with [`crate::InputError::NonFiniteValue`]
+    ///   when `reference` is `NaN` or infinite.
+    /// * Returns [`crate::Error::Internal`] if the ratio overflows or nonzero
+    ///   mean difference underflows.
+    pub fn standardized_diff_from_reference(
+        &self,
+        reference: f64,
+        sample: bool,
+    ) -> crate::Result<Option<f64>> {
+        if !reference.is_finite() {
+            return Err(crate::InputError::NonFiniteValue {
+                kind: crate::NonFiniteKind::classify(reference),
+            }
+            .into());
+        }
+        let sd_z = if sample {
+            self.sample_std_scaled()
+        } else {
+            self.population_std_scaled()
+        };
+        let Some(sd_z) = sd_z else {
+            return Ok(None);
+        };
+        if self.is_constant || sd_z <= 0.0 {
+            return Ok(None);
+        }
+        let ref_diff = self.origin - reference;
+        let num_z = if ref_diff.is_finite() {
+            ldexp(ref_diff, -self.exp) + self.mean_z
+        } else {
+            (ldexp(self.origin, -self.exp) - ldexp(reference, -self.exp)) + self.mean_z
+        };
+        let res = num_z / sd_z;
+        if !res.is_finite() {
+            return Err(crate::Error::Internal(
+                "standardized difference from reference overflowed finite binary64 range".into(),
+            ));
+        }
+        if res == 0.0 && (ref_diff != 0.0 || self.mean_z != 0.0) {
+            if exact_f64_eq(self.exact_mean_cache, reference) {
+                return Ok(Some(0.0));
+            }
+            let sd_phys = ldexp(sd_z, self.exp);
+            let fallback = (self.exact_mean_cache - reference) / sd_phys;
+            if !fallback.is_finite()
+                || (fallback == 0.0 && !exact_f64_eq(self.exact_mean_cache, reference))
+            {
+                return Err(crate::Error::Internal(
+                    "standardized difference from reference underflowed".into(),
+                ));
+            }
+            return Ok(Some(normalize_zero(fallback)));
+        }
+        Ok(Some(normalize_zero(res)))
+    }
+}
+
+/// Fitted intercept-model simple linear regression `y = alpha + beta * x` in
+/// shifted, power-of-two scaled coordinates with exact rational cancellation
+/// recovery and centered prediction.
+#[derive(Clone, Debug)]
+pub struct SimpleLinearFit {
+    mx: ScaledCenterState,
+    my: ScaledCenterState,
+    y_constant: bool,
+    slope_scaled: f64,
+    exact_slope: Option<f64>,
+    count: usize,
+}
+
+impl SimpleLinearFit {
+    /// Fit an intercept-model simple linear regression `y = alpha + beta * x`.
+    ///
+    /// Returns `Ok(None)` when `x.len() < 2` or the predictor `x` is constant.
+    /// When `y` is constant and `x` varies, returns a fit with exact slope `0.0`.
+    ///
+    /// # Arguments
+    ///
+    /// * `x` - Finite predictor series, paired element-by-element with `y`.
+    /// * `y` - Finite response series, matching `x.len()`.
+    ///
+    /// # Errors
+    ///
+    /// * Returns [`crate::Error::Input`] with [`crate::InputError::DimensionMismatch`]
+    ///   if `x.len() != y.len()`.
+    /// * Returns [`crate::Error::Input`] with [`crate::InputError::NonFiniteValue`]
+    ///   when any observation in `x` or `y` is `NaN` or infinite.
+    /// * Returns [`crate::Error::Validation`] if `x.len()` exceeds `2^53`.
+    /// * Returns [`crate::Error::Internal`] if scaled moment computation or exact
+    ///   cancellation slope recovery cannot be represented.
+    pub fn fit(x: &[f64], y: &[f64]) -> crate::Result<Option<Self>> {
+        if x.len() != y.len() {
+            return Err(crate::InputError::DimensionMismatch.into());
+        }
+        let sx = scan_slice(x)?;
+        let sy = scan_slice(y)?;
+        if x.len() < 2 {
+            return Ok(None);
+        }
+        let SliceScan::Varying {
+            first: fx,
+            max_diff: mdx,
+            diff_overflow: ox,
+            ..
+        } = sx
+        else {
+            return Ok(None);
+        };
+        let mx_raw = scaled_slice_moments_from_scan(x, fx, mdx, ox)?;
+        let mx = ScaledCenterState::from_moments(mx_raw);
+        let SliceScan::Varying {
+            first: fy,
+            max_diff: mdy,
+            diff_overflow: oy,
+            ..
+        } = sy
+        else {
+            let SliceScan::Constant(cy) = sy else {
+                return Ok(None);
+            };
+            return Ok(Some(Self {
+                mx,
+                my: ScaledCenterState {
+                    origin: cy,
+                    exp: 0,
+                    mean_z: 0.0,
+                    ss_z: 0.0,
+                },
+                y_constant: true,
+                slope_scaled: 0.0,
+                exact_slope: Some(0.0),
+                count: x.len(),
+            }));
+        };
+        let my_raw = scaled_slice_moments_from_scan(y, fy, mdy, oy)?;
+        let n = x.len() as f64;
+        let inv_x = pow2_normal(-mx_raw.exp);
+        let inv_y = pow2_normal(-my_raw.exp);
+        let mut acc_cp = NeumaierAccumulator::new();
+        for (&xi, &yi) in x.iter().zip(y.iter()) {
+            let rx = scale_by_neg_exp(xi - mx_raw.origin, mx_raw.exp, inv_x) - mx_raw.mean_z;
+            let ry = scale_by_neg_exp(yi - my_raw.origin, my_raw.exp, inv_y) - my_raw.mean_z;
+            acc_cp.add(rx * ry)?;
+        }
+        let cp_z = acc_cp.get_total()? - (mx_raw.sum_r * my_raw.sum_r) / n;
+        if !cp_z.is_finite() {
+            return Err(crate::Error::Internal(
+                "Paired co-moment overflowed to a non-finite value".into(),
+            ));
+        }
+        let my = ScaledCenterState::from_moments(my_raw);
+        let denom = mx.ss_z.sqrt() * my.ss_z.sqrt();
+        if !denom.is_finite() || denom <= 0.0 || cp_z.abs() <= f64::EPSILON.sqrt() * denom {
+            let pair = super::exact::exact_pair(x, y)?;
+            let slope = if pair.sxy.is_zero() {
+                0.0
+            } else {
+                super::exact::rational_to_f64(&(pair.sxy / pair.sxx))?
+            };
+            return Ok(Some(Self {
+                mx,
+                my,
+                y_constant: false,
+                slope_scaled: 0.0,
+                exact_slope: Some(normalize_zero(slope)),
+                count: x.len(),
+            }));
+        }
+        Ok(Some(Self {
+            mx,
+            my,
+            y_constant: false,
+            slope_scaled: cp_z / mx.ss_z,
+            exact_slope: None,
+            count: x.len(),
+        }))
+    }
+
+    /// Number of paired observations used in this fit.
+    #[must_use]
+    pub const fn count(&self) -> usize {
+        self.count
+    }
+
+    /// Fitted slope `Cov(x, y) / Var(x)` restored into input units.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`crate::Error::Internal`] if a nonzero slope overflows or
+    /// underflows outside the finite binary64 range.
+    pub fn slope(&self) -> crate::Result<f64> {
+        if let Some(exact) = self.exact_slope {
+            return Ok(exact);
+        }
+        let Some(exp_diff) = self.my.exp.checked_sub(self.mx.exp) else {
+            return Err(crate::Error::Internal(
+                "Regression slope exponent difference overflowed".into(),
+            ));
+        };
+        let s = ldexp(self.slope_scaled, exp_diff);
+        if !s.is_finite() || (s == 0.0 && self.slope_scaled != 0.0) {
+            return Err(crate::Error::Internal(
+                "Regression slope outside finite binary64 range".into(),
+            ));
+        }
+        Ok(normalize_zero(s))
+    }
+
+    /// Predict `y` at `x_new` in centered coordinates without requiring the
+    /// physical intercept `mean_y - slope * mean_x` to fit in binary64.
+    ///
+    /// # Arguments
+    ///
+    /// * `x_new` - Finite predictor value at which to evaluate the fitted line.
+    ///
+    /// # Errors
+    ///
+    /// * Returns [`crate::Error::Input`] with [`crate::InputError::NonFiniteValue`]
+    ///   when `x_new` is `NaN` or infinite.
+    /// * Returns [`crate::Error::Internal`] if the fitted value overflows.
+    pub fn predict(&self, x_new: f64) -> crate::Result<f64> {
+        if !x_new.is_finite() {
+            return Err(crate::InputError::NonFiniteValue {
+                kind: crate::NonFiniteKind::classify(x_new),
+            }
+            .into());
+        }
+        if self.y_constant {
+            return Ok(self.my.origin);
+        }
+        let dx_z = self.mx.centered_scaled(x_new)?;
+        let y_hat = if let Some(slope) = self.exact_slope {
+            let dx = ldexp(dx_z, self.mx.exp);
+            let dy = slope * dx;
+            self.my.origin + (ldexp(self.my.mean_z, self.my.exp) + dy)
+        } else {
+            let dy_z = self.slope_scaled * dx_z;
+            self.my.origin + ldexp(self.my.mean_z + dy_z, self.my.exp)
+        };
+        if !y_hat.is_finite() {
+            return Err(crate::Error::Internal(
+                "Centered regression prediction overflowed finite binary64 range".into(),
+            ));
+        }
+        Ok(normalize_zero(y_hat))
+    }
+
+    /// Return `true` when `Var(x) <= rel_tol * Var(y)` in scaled coordinates,
+    /// without forming raw variances that could overflow or underflow.
+    ///
+    /// Returns `false` when `y` is constant (`Var(y) == 0`) and `x` varies.
+    ///
+    /// # Arguments
+    ///
+    /// * `rel_tol` - Non-negative relative variance threshold (`Var(x) / Var(y) <= rel_tol`).
+    #[must_use]
+    pub fn is_degenerate_regressor(&self, rel_tol: f64) -> bool {
+        if self.y_constant || self.my.ss_z <= 0.0 {
+            return false;
+        }
+        let ratio_z = self.mx.ss_z / self.my.ss_z;
+        let exp_diff = 2_i64 * (i64::from(self.mx.exp) - i64::from(self.my.exp));
+        if exp_diff < -1074 {
+            return 0.0 <= rel_tol;
+        }
+        if exp_diff > 1023 {
+            return false;
+        }
+        ldexp(ratio_z, exp_diff as i32) <= rel_tol
+    }
+}
+
+/// Batch intercept-model OLS slope `Cov(x, y) / Var(x)` over equal-length
+/// finite series with scaled arithmetic and exact rational recovery on
+/// cancellation.
+///
+/// Returns `Ok(None)` when `x.len() < 2` or `x` is constant, and `Ok(Some(0.0))`
+/// when `y` is constant while `x` varies.
+///
+/// # Arguments
+///
+/// * `x` - Finite predictor observations, paired element-by-element with `y`.
+/// * `y` - Finite response observations, matching `x.len()`.
+///
+/// # Errors
+///
+/// * Returns [`crate::Error::Input`] with [`crate::InputError::DimensionMismatch`]
+///   if `x.len() != y.len()`.
+/// * Returns [`crate::Error::Input`] with [`crate::InputError::NonFiniteValue`]
+///   when any observation in `x` or `y` is `NaN` or infinite.
+/// * Returns [`crate::Error::Validation`] if `x.len()` exceeds `2^53`.
+/// * Returns [`crate::Error::Internal`] if a nonzero slope overflows or
+///   underflows outside the finite binary64 range.
+pub fn simple_slope(x: &[f64], y: &[f64]) -> crate::Result<Option<f64>> {
+    SimpleLinearFit::fit(x, y)?
+        .map(|fit| fit.slope())
+        .transpose()
 }

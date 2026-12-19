@@ -96,3 +96,78 @@ pub(super) fn thirty_e_360_isda_days(start: Date, end: Date, end_is_termination_
     };
     synthetic_days_ymd(y1, m1, d1_adj, y2, m2, d2_adj)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde::Deserialize;
+
+    #[derive(Deserialize)]
+    struct Suite {
+        cases: Vec<Case>,
+    }
+
+    #[derive(Deserialize)]
+    struct Case {
+        id: String,
+        convention: String,
+        start_date: String,
+        end_date: String,
+        #[serde(default)]
+        end_is_termination_date: Option<bool>,
+        expected: Expected,
+    }
+
+    #[derive(Deserialize)]
+    struct Expected {
+        #[serde(default)]
+        days: Option<i64>,
+    }
+
+    fn parse_date(s: &str) -> Date {
+        let mut parts = s.split('-');
+        let y: i32 = parts.next().unwrap().parse().unwrap();
+        let m: u8 = parts.next().unwrap().parse().unwrap();
+        let d: u8 = parts.next().unwrap().parse().unwrap();
+        Date::from_calendar_date(y, Month::try_from(m).unwrap(), d).unwrap()
+    }
+
+    // Read daycount_quantlib.json directly so all expected.days values stay
+    // continuously enforced against the QuantLib fixture without drift.
+    #[test]
+    fn quantlib_synthetic_days() {
+        use Thirty360Variant::{European, IsdaBondBasis, Italian, UsEom};
+        let suite: Suite = serde_json::from_str(include_str!(
+            "../../../tests/golden/data/daycount_quantlib.json"
+        ))
+        .expect("parse daycount_quantlib.json");
+        let mut checked = 0usize;
+        for case in suite.cases {
+            if !case.convention.starts_with("30") {
+                continue;
+            }
+            let expected = case
+                .expected
+                .days
+                .unwrap_or_else(|| panic!("{} missing expected.days", case.id));
+            let start = parse_date(&case.start_date);
+            let end = parse_date(&case.end_date);
+            let actual = match case.convention.as_str() {
+                "30_360" => thirty_360_days(start, end, UsEom),
+                "30_360_isda" => thirty_360_days(start, end, IsdaBondBasis),
+                "30e_360" => thirty_360_days(start, end, European),
+                "30_360_it" => thirty_360_days(start, end, Italian),
+                "30e_360_isda" => thirty_e_360_isda_days(
+                    start,
+                    end,
+                    case.end_is_termination_date
+                        .expect("30e_360_isda requires end_is_termination_date"),
+                ),
+                other => panic!("unexpected 30/360 convention {other}"),
+            };
+            assert_eq!(actual, expected, "case {}", case.id);
+            checked += 1;
+        }
+        assert_eq!(checked, 18);
+    }
+}

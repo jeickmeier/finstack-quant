@@ -15,8 +15,7 @@ Examples
 ...     market_equity_to_total_liabilities=1.5,
 ...     sales_to_total_assets=1.0,
 ... )
->>> round(scoring.altman_z_score(ratios).score, 3)
-3.055
+>>> assert abs(scoring.altman_z_score(ratios).score - 3.055) < 1e-10
 
 """
 

@@ -18,7 +18,7 @@ fn test_implied_vol_round_trip() {
         let pv = option.value(&market, as_of).unwrap().amount();
 
         // Solve for implied vol
-        let mut option_for_solve = option.clone();
+        let mut option_for_solve = option;
         option_for_solve
             .instrument_pricing_overrides
             .market_quotes
@@ -111,7 +111,7 @@ fn test_implied_vol_moneyness_independence() {
 
         let pv = option.value(&market, as_of).unwrap().amount();
 
-        let mut option_solve = option.clone();
+        let mut option_solve = option;
         option_solve
             .instrument_pricing_overrides
             .market_quotes

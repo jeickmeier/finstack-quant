@@ -24,17 +24,25 @@ use time::Month;
 
 /// Build a flat discount curve at a given rate.
 fn flat_curve(id: &str, as_of: Date, rate: f64) -> DiscountCurve {
-    let tenors = [0.0, 0.25, 0.5, 1.0, 2.0, 3.0, 5.0, 7.0, 10.0];
-    let knots: Vec<(f64, f64)> = tenors.iter().map(|&t| (t, (-rate * t).exp())).collect();
-
-    DiscountCurve::builder(id)
-        .base_date(as_of)
-        .knots(knots)
-        .interp(InterpStyle::Linear)
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .expect("flat curve should build")
+    DiscountCurve::from_zero_rates(
+        id,
+        as_of,
+        &[
+            (0.25, rate),
+            (0.5, rate),
+            (1., rate),
+            (2., rate),
+            (3., rate),
+            (5., rate),
+            (7., rate),
+            (10., rate),
+        ],
+        finstack_quant_core::math::Compounding::Continuous,
+        finstack_quant_core::dates::DayCount::Act365F,
+        InterpStyle::Linear,
+        finstack_quant_core::math::interp::ExtrapolationPolicy::Extend,
+    )
+    .expect("flat curve should build")
 }
 
 /// Build a flat forward curve at a given rate.
@@ -76,12 +84,12 @@ fn create_5y_swap(
     )
 }
 
-/// Test: At par rate, PV should be approximately zero.
-///
-/// If the fixed rate equals the market forward rate, the swap should have
-/// near-zero PV. For a flat curve at 4%, the par rate should be close to 4%.
+// Independent 5Y USD 10m references using QuantLib's US settlement
+// and SOFR calendars. Semiannual 30/360 fixed leg, quarterly ACT/360
+// floating leg with 2-day spot and 3M tenor. Discount factors use
+// linear interpolation and projection factors use log-linear.
 #[test]
-fn test_irs_par_rate_self_consistent() {
+fn test_irs_flat_curve_pv() {
     let as_of = Date::from_calendar_date(2025, Month::January, 15).expect("valid date");
     let market_rate = 0.04;
     let market = test_market(as_of, market_rate);
@@ -92,25 +100,12 @@ fn test_irs_par_rate_self_consistent() {
 
     let pv = swap.value(&market, as_of).expect("pricing should succeed");
 
-    // For a flat curve at 4%, a swap with 4% fixed should have PV near zero.
-    // The PV won't be exactly zero due to day count convention differences
-    // between fixed (30/360) and floating (Act/360), but should be small
-    // relative to notional.
-    let notional = 10_000_000.0;
-    let pv_pct_notional = (pv.amount() / notional).abs();
-
     assert!(
-        pv_pct_notional < 0.02, // Within 2% of notional
-        "At par, PV should be small relative to notional. PV = {:.2}, ratio = {:.4}%",
-        pv.amount(),
-        pv_pct_notional * 100.0
+        (pv.amount() - 18_984.454_057_523_515).abs() < 1e-5,
+        "{pv:?}"
     );
 }
 
-/// Test: DV01 should be approximately notional × modified_duration × 0.0001.
-///
-/// For a 5Y swap at par, the modified duration is approximately 4.5 years.
-/// DV01 ≈ 10M × 4.5 × 0.0001 ≈ $4,500
 #[test]
 fn test_irs_dv01_magnitude() {
     let as_of = Date::from_calendar_date(2025, Month::January, 15).expect("valid date");
@@ -135,13 +130,8 @@ fn test_irs_dv01_magnitude() {
         .get(MetricId::Dv01.as_str())
         .expect("DV01 should be computed");
 
-    // DV01 should be approximately 4,000-5,000 for a 5Y $10M swap
-    let dv01_abs = dv01.abs();
-    assert!(
-        dv01_abs > 1_000.0 && dv01_abs < 10_000.0,
-        "DV01 should be in reasonable range for 5Y $10M swap, got {:.2}",
-        dv01_abs
-    );
+    // Signed USD/bp for simultaneous central 1 bp continuous shifts.
+    assert!((dv01 - 4_575.060_589_964_385).abs() < 1e-5, "{dv01}");
 }
 
 /// Test: Par rate should be close to 4% for a flat 4% curve environment.
@@ -164,15 +154,11 @@ fn test_irs_par_rate_flat_curve() {
         )
         .expect("pricing with metrics should succeed");
 
-    if let Some(&par_rate) = result.measures.get(MetricId::ParRate.as_str()) {
-        // Par rate should be close to the market rate (within 10bp due to day count convention differences)
-        assert!(
-            (par_rate - market_rate).abs() < 0.001,
-            "Par rate should be close to market rate. Expected ~{:.4}, got {:.4}",
-            market_rate,
-            par_rate
-        );
-    }
+    let par_rate = result.measures[MetricId::ParRate.as_str()];
+    assert!(
+        (par_rate - 0.040_423_055_241_922_64).abs() < 1e-10,
+        "{par_rate}"
+    );
 }
 
 /// Test: Pay-fixed and receive-fixed should have opposite PVs.
@@ -190,15 +176,9 @@ fn test_irs_pay_receive_symmetry() {
     let pv_pay = pay_fixed.value(&market, as_of).expect("pricing").amount();
     let pv_recv = recv_fixed.value(&market, as_of).expect("pricing").amount();
 
-    // PVs should be approximately equal in magnitude but opposite in sign
-    let sum = (pv_pay + pv_recv).abs();
-    let magnitude = pv_pay.abs().max(pv_recv.abs());
-
+    assert!((pv_pay - 243_357.682_140_524_03).abs() < 1e-5, "{pv_pay}");
     assert!(
-        sum < magnitude * 0.01,
-        "Pay + Receive should cancel. pay_pv = {:.2}, recv_pv = {:.2}, sum = {:.2}",
-        pv_pay,
-        pv_recv,
-        sum
+        (pv_recv - (-243_357.682_140_524_03)).abs() < 1e-5,
+        "{pv_recv}"
     );
 }

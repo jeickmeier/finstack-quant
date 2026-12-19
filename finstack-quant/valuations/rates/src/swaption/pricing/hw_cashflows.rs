@@ -563,14 +563,17 @@ mod tests {
         };
         let (t, kappa, sigma) = (1.0, 0.03, 0.01);
         let as_of = time::macros::date!(2025 - 01 - 01);
-        let discount_fn = |u: f64| (-0.04 * u - 0.02 * (u - t).max(0.0)).exp();
         let curve =
             finstack_quant_core::market_data::term_structures::DiscountCurve::builder("KINK")
                 .base_date(as_of)
                 .day_count(finstack_quant_core::dates::DayCount::Act365F)
                 .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
                 .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-                .knots([(0.0, 1.0), (t, discount_fn(t)), (4.0, discount_fn(4.0))])
+                .knots([
+                    (0.0, 1.0),
+                    (t, 0.9607894391523232),
+                    (4.0, 0.8025187979624785),
+                ])
                 .build()
                 .expect("dated curve");
         let params = HullWhiteCalibrationParams { kappa, sigma };
@@ -584,19 +587,71 @@ mod tests {
             .prepare_affine(t, params, &forward)
             .expect("prepare affine");
 
-        for r_t in [-0.01, 0.02, 0.04, 0.075] {
+        // Offline affine bonds (Brigo & Mercurio, 2006 §3.3.1,
+        // 2026-12-16), using the 4% left forward at the curve kink.
+        // Each row pins the decimal swap rate, annuity and USD exercise.
+        for (r_t, bonds, rate, annuity, exercise) in [
+            (
+                -0.01,
+                [
+                    1.,
+                    0.9892683448022472,
+                    0.977141547388163,
+                    0.9637229528041684,
+                ],
+                0.014880683441640579,
+                2.9301328449945787,
+                0.,
+            ),
+            (
+                0.02,
+                [
+                    1.,
+                    0.9604588680304802,
+                    0.9218624766198895,
+                    0.8842457707609659,
+                ],
+                0.04434038355484597,
+                2.766567115411336,
+                64748.28180286341,
+            ),
+            (
+                0.04,
+                [
+                    1.,
+                    0.9417201786282012,
+                    0.8867582617299549,
+                    0.834936634713392,
+                ],
+                0.06447433018665852,
+                2.663415075071548,
+                598584.6982128185,
+            ),
+            (
+                0.075,
+                [
+                    1.,
+                    0.9098028878586955,
+                    0.8285117615718652,
+                    0.755169493093056,
+                ],
+                0.10068811466719607,
+                2.493484142523617,
+                1463378.832772611,
+            ),
+        ] {
             let direct = flows
                 .evaluate(
                     t,
                     kappa,
                     sigma,
                     |maturity| {
-                        let b = -(-kappa * (maturity - t)).exp_m1() / kappa;
-                        let var = sigma * sigma * -(-2.0 * kappa * t).exp_m1() / (2.0 * kappa);
-                        // The fitted endpoint at this knot uses the left instantaneous forward, 4%.
-                        let price = discount_fn(maturity) / discount_fn(t)
-                            * ((0.04 - r_t) * b - 0.5 * b * b * var).exp();
-                        Ok::<_, finstack_quant_core::Error>(price)
+                        Ok::<_, std::convert::Infallible>(
+                            bonds[[1., 2., 3., 4.]
+                                .iter()
+                                .position(|&t| t == maturity)
+                                .expect("fixture maturity")],
+                        )
                     },
                     terms,
                 )
@@ -604,9 +659,11 @@ mod tests {
             let cached = prepared
                 .evaluate_rate(r_t, terms)
                 .expect("prepared evaluate");
-            assert!((cached.0 - direct.0).abs() < 1e-12);
-            assert!((cached.1 - direct.1).abs() < 1e-12);
-            assert!((cached.2 - direct.2).abs() < 1e-8);
+            for actual in [direct, cached] {
+                assert!((actual.0 - rate).abs() < 1e-12);
+                assert!((actual.1 - annuity).abs() < 1e-12);
+                assert!((actual.2 - exercise).abs() < 1e-8);
+            }
         }
     }
 
@@ -618,10 +675,18 @@ mod tests {
             notional: 1_000_000.0,
             option_type: OptionType::Call,
         };
-        let mut prices = Vec::new();
-        for lag in [0.0, 1.0] {
-            let start = exercise + lag;
-            let end = start + 1.0;
+        // One-period par-yield cash claims discounted on a 5% flat
+        // continuous curve, immediate and deferred by one year (USD).
+        for (start, end, start_df, end_df, expected) in [
+            (0.5, 1.5, 1., 0.951229424500714, 29_745.987_009_271_714),
+            (
+                1.5,
+                2.5,
+                0.951229424500714,
+                0.9048374180359595,
+                28_295.258_104_035_25,
+            ),
+        ] {
             let flows = HwSwaptionCashflows {
                 fixed: vec![(end, 1.0)],
                 payoff: PayoffAnnuity::ParYield {
@@ -637,33 +702,35 @@ mod tests {
                     exercise,
                     0.1,
                     0.0,
-                    |date| Ok::<_, std::convert::Infallible>((-0.05 * (date - exercise)).exp()),
+                    |date| {
+                        Ok::<_, std::convert::Infallible>(if date == start {
+                            start_df
+                        } else {
+                            assert_eq!(date, end);
+                            end_df
+                        })
+                    },
                     terms,
                 )
                 .expect("valid exercise bonds")
                 .2;
-            let rate = 0.05_f64.exp_m1();
-            let expected = 1_000_000.0 * (rate - 0.02) / (1.0 + rate) * (-0.05 * lag).exp();
             assert!((actual - expected).abs() < 1e-8);
-            prices.push(actual);
         }
-        assert!((prices[1] / prices[0] - (-0.05_f64).exp()).abs() < 1e-12);
     }
 
     #[test]
     fn deferred_floating_payment_matches_integrated_gaussian_covariance() {
         let (t, start, end, pay) = (1.0_f64, 2.0_f64, 3.0_f64, 3.2_f64);
         let (kappa, sigma) = (0.05_f64, 0.02_f64);
-        let bond = |maturity: f64| (-0.03 * (maturity - t)).exp();
         let terms = HwExerciseTerms {
             strike: 0.0,
             notional: 1.0,
             option_type: OptionType::Call,
         };
-        // Integrate the Brownian loading products directly. Under the payment
-        // measure, the log coupon ratio shifts by minus its covariance with
-        // the end-to-payment discounting integral.
-        for compounded in [false, true] {
+        // Offline midpoint integration of the Brownian loading products
+        // (20,000 panels, 2026-12-16). Unit payoff at 3% continuous.
+        for (compounded, expected) in [(false, 0.029377763156843845), (true, 0.029341237945945692)]
+        {
             let flows = HwSwaptionCashflows {
                 fixed: vec![(pay, 1.0)],
                 payoff: PayoffAnnuity::FixedLeg,
@@ -672,31 +739,19 @@ mod tests {
                 compounded,
                 cash_settlement_time: start,
             };
-            let last = if compounded { end } else { start };
-            let n = 20_000;
-            let du = (last - t) / f64::from(n);
-            let covariance: f64 = (0..n)
-                .map(|i| {
-                    let u = t + (f64::from(i) + 0.5) * du;
-                    let coupon_loading = if compounded {
-                        sigma * ((-kappa * (start.max(u) - u)).exp() - (-kappa * (end - u)).exp())
-                            / kappa
-                    } else {
-                        sigma * ((-kappa * (start - u)).exp() - (-kappa * (end - u)).exp()) / kappa
-                    };
-                    let delay_loading =
-                        sigma * ((-kappa * (end - u)).exp() - (-kappa * (pay - u)).exp()) / kappa;
-                    coupon_loading * delay_loading * du
-                })
-                .sum();
-            let expected =
-                (bond(start) / bond(end) * (-covariance).exp() - 1.0 + 0.001) * bond(pay);
             let actual = flows
                 .evaluate(
                     t,
                     kappa,
                     sigma,
-                    |maturity| Ok::<_, std::convert::Infallible>(bond(maturity)),
+                    |maturity| {
+                        Ok::<_, std::convert::Infallible>(match maturity {
+                            2. => 0.9704455335485082,
+                            3. => 0.9417645335842487,
+                            3.2 => 0.9361308642916188,
+                            _ => unreachable!("unknown cashflow maturity"),
+                        })
+                    },
                     terms,
                 )
                 .expect("valid exercise bonds")

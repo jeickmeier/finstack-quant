@@ -10,7 +10,21 @@ pub(super) fn wide(c: &mut Criterion) {
     let names: Vec<_> = (0..WIDTH).map(|i| format!("x{i}")).collect();
     let holdout: Vec<_> = (0..ROWS * WIDTH).map(|i| (i as f64 * 0.13).cos()).collect();
     let mut group = c.benchmark_group("quantile_prediction");
-    for (case, intercept) in [("augmented", true), ("borrowed", false)] {
+    // Group deciles are the 2nd, 6th and 10th order statistics.
+    // NumPy matrix products at the first, middle and final holdout
+    // observations. Allow 1e-5 for accumulated LP error over 64 terms.
+    for (case, intercept, values) in [
+        (
+            "augmented",
+            true,
+            [-52.88021750927925, -287.1200043224276, 264.35714681398855],
+        ),
+        (
+            "borrowed",
+            false,
+            [375.2760658020319, 503.72226814150235, -488.06088219300364],
+        ),
+    ] {
         let spec = QuantileSpec {
             names: names.clone(),
             intercept,
@@ -35,6 +49,9 @@ pub(super) fn wide(c: &mut Criterion) {
         let out = predict();
         assert_eq!(out.predictions.len(), spec.quantiles.len());
         assert!(out.predictions.iter().all(|v| v.len() == ROWS));
+        for ((q, row), expected) in [(0, 0), (4, 2048), (8, 4095)].into_iter().zip(values) {
+            assert!((out.predictions[q][row] - expected).abs() < 1e-5);
+        }
         group.bench_function(case, |b| b.iter(predict));
     }
     group.finish();

@@ -20,7 +20,6 @@ serde_json = { workspace = true }
 [dev-dependencies]
 criterion = { workspace = true }
 indexmap = { workspace = true }
-nalgebra = { version = "0.35", default-features = false, features = ["std"] }
 
 [[bin]]
 name = "gen_curve_fit_schemas"

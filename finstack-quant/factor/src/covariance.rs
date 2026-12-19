@@ -194,24 +194,17 @@ impl FactorCovarianceMatrix {
             "correlation index ({i}, {j}) out of bounds for {} factors",
             self.n
         );
-        let stdev_i = self.stdevs[i];
-        let stdev_j = self.stdevs[j];
-        if stdev_i <= 0.0 || stdev_j <= 0.0 {
-            return 0.0;
+        if i == j {
+            return if self.variance_at(i) > 0.0 { 1.0 } else { 0.0 };
         }
-        let cov = self.data[i * self.n + j];
-        if self.variance_at(i).to_bits() == self.variance_at(j).to_bits() {
-            return cov / self.variance_at(i);
+        match finstack_quant_core::math::linalg::covariance_pair_correlation(
+            self.data[i * self.n + j],
+            self.variance_at(i),
+            self.variance_at(j),
+        ) {
+            Ok(Some(rho)) => rho,
+            _ => 0.0,
         }
-        let scale = stdev_i * stdev_j;
-        let rho = if scale.is_normal() {
-            cov / scale
-        } else {
-            (cov / stdev_i.min(stdev_j)) / stdev_i.max(stdev_j)
-        };
-        // The constructor verified the covariance. Rounded standard deviations
-        // can put its normalized value one ulp beyond an exact endpoint.
-        rho.clamp(-1.0, 1.0)
     }
 
     /// Return the variance for a factor, or `0.0` if the factor is unknown.
@@ -367,16 +360,36 @@ mod tests {
         vec![FactorId::new("Rates"), FactorId::new("Credit")]
     }
 
+    fn valid_two_factor_covariance() -> impl Strategy<Value = (f64, f64, f64)> {
+        prop::sample::select(vec![
+            (1.0e-10, 1.0e-10, 9.99e-11),
+            (1.0e-10, 0.01, 9.99e-7),
+            (1.0e-6, 1.0, 9.99e-4),
+            (0.01, 1.0, 9.99e-2),
+            (0.25, 0.64, 0.3996),
+            (1.0, 1.0, 0.999),
+        ])
+        .prop_flat_map(|(va, vb, limit)| (Just(va), Just(vb), (-limit)..=limit))
+    }
+
+    fn invalid_two_factor_covariance() -> impl Strategy<Value = (f64, f64, f64)> {
+        prop::sample::select(vec![
+            (1.0e-6, 1.0e-6, 1.001e-6, 2.0e-6),
+            (1.0e-6, 1.0, 1.001e-3, 0.5),
+            (0.01, 1.0, 0.1001, 0.5),
+            (0.25, 0.64, 0.4004, 0.6),
+            (1.0, 1.0, 1.001, 2.0),
+        ])
+        .prop_flat_map(|(va, vb, lo, hi)| (Just(va), Just(vb), prop_oneof![lo..hi, (-hi)..(-lo)]))
+    }
+
     proptest! {
         #![proptest_config(ProptestConfig::with_cases(96))]
 
         #[test]
         fn two_factor_psd_covariance_accepts_valid_correlation(
-            variance_a in 1.0e-10_f64..1.0,
-            variance_b in 1.0e-10_f64..1.0,
-            correlation in -0.999_f64..0.999,
+            (variance_a, variance_b, covariance) in valid_two_factor_covariance(),
         ) {
-            let covariance = correlation * (variance_a * variance_b).sqrt();
             let matrix = FactorCovarianceMatrix::new(
                 two_factor_ids(),
                 vec![variance_a, covariance, covariance, variance_b],
@@ -385,19 +398,14 @@ mod tests {
 
             prop_assert!((matrix.variance(&FactorId::new("Rates")) - variance_a).abs() < 1e-12);
             prop_assert!((matrix.variance(&FactorId::new("Credit")) - variance_b).abs() < 1e-12);
-            prop_assert!((matrix.correlation(&FactorId::new("Rates"), &FactorId::new("Credit")) - correlation).abs() < 1e-10);
+            prop_assert_eq!(matrix.covariance_at(0, 1), covariance);
+            prop_assert!(matrix.correlation_at(0, 1).abs() < 1.0);
         }
 
         #[test]
         fn two_factor_covariance_rejects_out_of_bounds_correlation(
-            variance_a in 1.0e-6_f64..1.0,
-            variance_b in 1.0e-6_f64..1.0,
-            // Keep the excess away from the marginally-indefinite corner:
-            // the pivoted-Cholesky PSD test has a numerical tolerance, so
-            // |rho| = 1 + 1e-6 can be accepted as PSD-within-tolerance.
-            excess in 1.0e-3_f64..1.0,
+            (variance_a, variance_b, covariance) in invalid_two_factor_covariance(),
         ) {
-            let covariance = (1.0 + excess) * (variance_a * variance_b).sqrt();
             let result = FactorCovarianceMatrix::new(
                 two_factor_ids(),
                 vec![variance_a, covariance, covariance, variance_b],
@@ -407,6 +415,39 @@ mod tests {
         }
     }
 
+    #[test]
+    fn known_two_factor_correlations() {
+        // Exact variance and covariance tuples across equal and 1e-6:1.0 scale
+        // ratios, including near-boundary |rho| = 0.9999 and 1.001.
+        for (a, b, c, rho) in [
+            (1e-10, 0.01, -9.99e-7, -0.999),
+            (1e-10, 1e-10, 9.99e-11, 0.999),
+            (1e-6, 1e-6, 9.999e-7, 0.9999),
+            (1e-6, 1e-6, -9.999e-7, -0.9999),
+            (1e-6, 1.0, 9.999e-4, 0.9999),
+            (1e-6, 1.0, -9.999e-4, -0.9999),
+            (1.0, 1.0, 0.9999, 0.9999),
+            (1.0, 1.0, -0.9999, -0.9999),
+            (0.16, 0.09, -0.06, -0.5),
+            (0.04, 0.09, 0.0, 0.0),
+        ] {
+            let m = FactorCovarianceMatrix::new(two_factor_ids(), vec![a, c, c, b]).unwrap();
+            assert!((m.correlation_at(0, 1) - rho).abs() < 1e-10);
+        }
+        for (a, b, c) in [
+            (0.04, 0.09, -0.061),
+            (0.16, 0.09, 0.121),
+            (1e-6, 0.01, 0.00011),
+            (1e-6, 1e-6, 1.001e-6),
+            (1e-6, 1e-6, -1.001e-6),
+            (1e-6, 1.0, 1.001e-3),
+            (1e-6, 1.0, -1.001e-3),
+            (1.0, 1.0, 1.001),
+            (1.0, 1.0, -1.001),
+        ] {
+            assert!(FactorCovarianceMatrix::new(two_factor_ids(), vec![a, c, c, b]).is_err());
+        }
+    }
     #[test]
     fn test_variance_accessor() {
         let rates = FactorId::new("Rates");
@@ -425,15 +466,15 @@ mod tests {
         assert!((covariance.variance_at(1) - 0.09).abs() < 1e-12);
         assert!((covariance.covariance(&rates, &credit) - 0.01).abs() < 1e-12);
         assert!((covariance.covariance_at(0, 1) - 0.01).abs() < 1e-12);
-        assert!((covariance.correlation(&rates, &credit) - 1.0 / 6.0).abs() < 1e-10);
-        assert!((covariance.correlation_at(0, 1) - 1.0 / 6.0).abs() < 1e-10);
+        assert!((covariance.correlation(&rates, &credit) - 0.16666666666666666).abs() < 1e-10);
+        assert!((covariance.correlation_at(0, 1) - 0.16666666666666666).abs() < 1e-10);
     }
 
     #[test]
     fn exact_cauchy_boundary_reports_unit_correlation() -> finstack_quant_core::Result<()> {
-        for sign in [-1.0, 1.0] {
+        for (sign, cross) in [(-1.0, -36.0), (1.0, 36.0)] {
             let ids = two_factor_ids();
-            let cross = sign * 36.0;
+
             let covariance =
                 FactorCovarianceMatrix::new(ids.clone(), vec![18.0, cross, cross, 72.0])?;
             assert_eq!(covariance.correlation(&ids[0], &ids[1]), sign);

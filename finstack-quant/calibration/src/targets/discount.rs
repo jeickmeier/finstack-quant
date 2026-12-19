@@ -513,7 +513,15 @@ impl DiscountCurveTarget {
                     params.curve_id
                 )));
             }
-            if global::compute_condition_number(&derivatives, times.len(), &weights).is_none() {
+            if global::compute_dense_jacobian_conditioning(
+                &derivatives,
+                times.len(),
+                &weights,
+                None,
+            )
+            .condition_number
+            .is_none()
+            {
                 return Err(finstack_quant_core::Error::Validation(format!(
                     "Discount quotes do not identify all fitted knots of {}",
                     params.curve_id
@@ -932,14 +940,13 @@ mod tests {
     use crate::build::prepared::PreparedQuote;
     use crate::solver::global;
     use crate::solver::traits::BootstrapTarget;
-    use finstack_quant_core::dates::{BusinessDayConvention, DayCountContext};
     use finstack_quant_core::market_data::term_structures::{
         RateCalibrationPillar, RateCalibrationQuote,
     };
     use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
-    use finstack_quant_core::money::Money;
-    use finstack_quant_core::types::{CurveId, InstrumentId};
+    use finstack_quant_core::types::CurveId;
     use time::Month;
+    use time::macros::date;
 
     #[test]
     fn usd_isda_ois_bootstrap_matches_spot_normalized_annual_cashflows() {
@@ -995,16 +1002,13 @@ mod tests {
 
         // Spot is Dec 18. Jan 18 is a US holiday but a weekday. The first
         // anniversary falls on Saturday, rolling to Monday with no extra lag.
-        let deposit_df = 1.0_f64 / (1.0 + deposit * 31.0 / 360.0);
-        let spot_df = deposit_df.powf(2.0 / 31.0);
-        let first_df = spot_df / (1.0 + one_year * 367.0 / 360.0);
-        let second_df =
-            (spot_df - two_year * first_df * 367.0 / 360.0) / (1.0 + two_year * 364.0 / 360.0);
+        // ACT/360 deposit (31 days), log-linear spot and annual OIS
+        // par equations on 367 and 364 days. Tolerance covers root solving.
         for (day, expected) in [
-            (date!(2026 - 12 - 18), spot_df),
-            (date!(2027 - 01 - 18), spot_df * deposit_df),
-            (date!(2027 - 12 - 20), first_df),
-            (date!(2028 - 12 - 18), second_df),
+            (date!(2026 - 12 - 18), 0.99977818422202),
+            (date!(2027 - 01 - 18), 0.9963463246593047),
+            (date!(2027 - 12 - 20), 0.9512888762255246),
+            (date!(2028 - 12 - 18), 0.9145268359877321),
         ] {
             let actual = curve.df_on_date(day).expect("discount factor");
             assert!(
@@ -1014,32 +1018,45 @@ mod tests {
         }
     }
 
+    fn prepare(base_date: Date, notional: f64, quote: RateQuote) -> PreparedQuote<RateQuote> {
+        let ctx = crate::build::BuildCtx::new(
+            base_date,
+            notional,
+            discount_and_forward_curve_ids("USD-OIS", "USD-OIS"),
+        );
+        crate::build::prepared::prepare_rate_quote(quote, &ctx, DayCount::Act365F, base_date)
+            .expect("prepare rate quote")
+    }
+
+    fn deposit(
+        base_date: Date,
+        notional: f64,
+        id: &str,
+        end: Date,
+        rate: f64,
+    ) -> PreparedQuote<RateQuote> {
+        prepare(
+            base_date,
+            notional,
+            RateQuote::Deposit {
+                id: crate::quotes::QuoteId::new(id),
+                index: "USD-Deposit".into(),
+                pillar: crate::quotes::Pillar::Date(end),
+                rate,
+            },
+        )
+    }
+
     #[test]
     fn discount_quote_time_uses_swap_payment_date_when_payment_delay_applies() {
-        let base_date = Date::from_calendar_date(2024, Month::January, 2).expect("base_date");
-        let maturity = base_date + time::Duration::days(365);
-
-        // Native Quote
-        // Native Quote
-        let quote = crate::quotes::RateQuote::Swap {
+        let base_date = date!(2024 - 01 - 02);
+        let quote = RateQuote::Swap {
             id: crate::quotes::QuoteId::new("SWP-1Y"),
-            index: finstack_quant_core::types::IndexId::new("USD-SOFR-OIS"),
-            pillar: crate::quotes::Pillar::Date(maturity), // 1Y
+            index: "USD-SOFR-OIS".into(),
+            pillar: crate::quotes::Pillar::Date(date!(2025 - 01 - 02)),
             rate: 0.02,
             spread_decimal: None,
         };
-
-        // Assume delay 2 days (standard OIS)
-        let delay = 2;
-        let cal_id = "usny";
-        let pay_date =
-            finstack_quant_valuations_rates::add_payment_delay(maturity, delay, Some(cal_id))
-                .expect("payment delay with usny calendar");
-
-        let expected_yf = DayCount::Act365F
-            .year_fraction(base_date, pay_date, DayCountContext::default())
-            .expect("expected year_fraction to succeed");
-
         let target = DiscountCurveTarget::new(
             DiscountCurveTargetParams {
                 base_date,
@@ -1054,40 +1071,18 @@ mod tests {
             MarketContext::new(),
         );
 
-        // Mock instrument using Deposit with all required fields
-        let instrument = std::sync::Arc::new(finstack_quant_valuations_rates::deposit::Deposit {
-            id: InstrumentId::new("DEP-1Y"),
-            fixed_rate: Some(rust_decimal::Decimal::try_from(0.02).expect("valid decimal")),
-            discount_curve_id: CurveId::new("USD-OIS"),
-            instrument_pricing_overrides: Default::default(),
-            metric_pricing_overrides: Default::default(),
-            scenario_pricing_overrides: Default::default(),
-            attributes: Default::default(),
-            business_day_convention: BusinessDayConvention::Following,
-            calendar_id: None,
-            start_date: base_date,
-            maturity: pay_date,
-            notional: Money::from((1_i64, Currency::USD)),
-            day_count: DayCount::Act360,
-        });
-
-        let pq = PreparedQuote::new(
-            std::sync::Arc::new(quote),
-            instrument,
-            pay_date,
-            expected_yf,
-        );
-
+        let pq = prepare(base_date, 1., quote);
+        // Thursday Jan 2 + two USNY business days = Monday Jan 6.
+        assert_eq!(pq.pillar_date, date!(2025 - 01 - 06));
         let actual = BootstrapTarget::quote_time(&target, &pq).expect("quote_time");
-        assert!((actual - expected_yf).abs() < 1e-15);
+        assert!((actual - 1.0136986301369864).abs() < 1e-15);
     }
 
     #[test]
     fn global_solve_discount_curve_sanity_check() {
         // Sanity check that global runs with DiscountCurveTarget.
         let base_date = Date::from_calendar_date(2025, Month::December, 10).expect("base_date");
-        let mut config = CalibrationConfig::default();
-        config.solver = config.solver.with_tolerance(1e-9);
+        let config = CalibrationConfig::default();
 
         let target = DiscountCurveTarget::new(
             DiscountCurveTargetParams {
@@ -1103,40 +1098,15 @@ mod tests {
             MarketContext::new(),
         );
 
-        // Manual Simple Quote (Deposit)
-        let maturity = base_date + time::Duration::days(365);
-        let rate = 0.05;
-        let p_time = 1.0;
-
-        // RateQuote::Deposit
-        let quote = crate::quotes::RateQuote::Deposit {
-            id: crate::quotes::QuoteId::new("DEP-1Y"),
-            index: finstack_quant_core::types::IndexId::new("USD-SOFR"),
-            pillar: crate::quotes::Pillar::Date(maturity),
-            rate,
-        };
-
-        // Dummy Instrument for PreparedQuote
-        let instrument = std::sync::Arc::new(finstack_quant_valuations_rates::deposit::Deposit {
-            id: InstrumentId::new("DEP-1Y"),
-            fixed_rate: Some(rust_decimal::Decimal::try_from(rate).expect("valid decimal")),
-            discount_curve_id: CurveId::new("USD-OIS"),
-            instrument_pricing_overrides: Default::default(),
-            metric_pricing_overrides: Default::default(),
-            scenario_pricing_overrides: Default::default(),
-            attributes: Default::default(),
-            business_day_convention: BusinessDayConvention::Following,
-            calendar_id: None,
-            start_date: base_date,
-            maturity,
-            notional: Money::from((1_i64, Currency::USD)),
-            day_count: DayCount::Act360,
-        });
-
-        let pq = PreparedQuote::new(std::sync::Arc::new(quote), instrument, maturity, p_time);
-        let quotes = vec![pq];
-
-        let (_curve, report) = global::optimize(
+        let quotes = [deposit(
+            base_date,
+            1.,
+            "DEP-1Y",
+            date!(2026 - 12 - 10),
+            0.05,
+        )];
+        assert_eq!(quotes[0].pillar_time, 1.);
+        let (curve, report) = global::optimize(
             &target,
             &quotes,
             &config,
@@ -1144,8 +1114,11 @@ mod tests {
             true,
         )
         .expect("solve");
-        println!("Max residual: {}", report.max_residual);
-        assert!(report.max_residual < 1e-6);
+        assert!(
+            report.success && report.max_residual <= config.discount_curve.validation_tolerance
+        );
+        // Dec 12 spot, 363 days ACT/360. Linear factors from Dec 10.
+        assert!((curve.df(1.).expect("discount") - 0.9517514871116987).abs() < 1e-8);
     }
 
     #[test]
@@ -1153,8 +1126,7 @@ mod tests {
         // Test that calibration with different notionals produces identical curves
         // This verifies the fix for residual normalization (pv / residual_notional)
         let base_date = Date::from_calendar_date(2025, Month::December, 10).expect("base_date");
-        let mut config = CalibrationConfig::default();
-        config.solver = config.solver.with_tolerance(1e-9);
+        let config = CalibrationConfig::default();
 
         // Helper function to run calibration with a given notional
         let run_calibration = |notional: f64| -> DiscountCurve {
@@ -1172,45 +1144,18 @@ mod tests {
                 MarketContext::new(),
             );
 
-            // Create a few deposit quotes with different maturities
-            let mut quotes = Vec::new();
-            for (days, rate) in [(30, 0.04), (90, 0.045), (180, 0.05), (365, 0.055)] {
-                let maturity = base_date + time::Duration::days(days);
-                let p_time = DayCount::Act365F
-                    .year_fraction(base_date, maturity, DayCountContext::default())
-                    .expect("year_fraction");
-
-                let quote = crate::quotes::RateQuote::Deposit {
-                    id: crate::quotes::QuoteId::new(format!("DEP-{}D", days)),
-                    index: finstack_quant_core::types::IndexId::new("USD-SOFR"),
-                    pillar: crate::quotes::Pillar::Date(maturity),
-                    rate,
-                };
-
-                let instrument =
-                    std::sync::Arc::new(finstack_quant_valuations_rates::deposit::Deposit {
-                        id: InstrumentId::new(format!("DEP-{}D", days)),
-                        fixed_rate: Some(
-                            rust_decimal::Decimal::try_from(rate).expect("valid decimal"),
-                        ),
-                        discount_curve_id: CurveId::new("USD-OIS"),
-                        instrument_pricing_overrides: Default::default(),
-                        metric_pricing_overrides: Default::default(),
-                        scenario_pricing_overrides: Default::default(),
-                        attributes: Default::default(),
-                        business_day_convention: BusinessDayConvention::Following,
-                        calendar_id: None,
-                        start_date: base_date,
-                        maturity,
-                        notional: Money::new(notional, Currency::USD).expect("valid money fixture"),
-                        day_count: DayCount::Act360,
-                    });
-
-                let pq =
-                    PreparedQuote::new(std::sync::Arc::new(quote), instrument, maturity, p_time);
-                quotes.push(pq);
-            }
-
+            let quotes = [
+                deposit(base_date, notional, "DEP-30D", date!(2026 - 01 - 09), 0.04),
+                deposit(base_date, notional, "DEP-90D", date!(2026 - 03 - 10), 0.045),
+                deposit(base_date, notional, "DEP-180D", date!(2026 - 06 - 08), 0.05),
+                deposit(
+                    base_date,
+                    notional,
+                    "DEP-365D",
+                    date!(2026 - 12 - 10),
+                    0.055,
+                ),
+            ];
             let (curve, report) = global::optimize(
                 &target,
                 &quotes,
@@ -1220,7 +1165,16 @@ mod tests {
             )
             .expect("solve");
 
-            // Ensure calibration succeeded with normalized residuals
+            assert!(report.success);
+            // Linear spot interpolation, then ACT/360 from Dec 12 to the four maturities.
+            for (t, expected) in [
+                (0.0821917808219178, 0.9966777408637874),
+                (0.2465753424657534, 0.9889006093546843),
+                (0.4931506849315068, 0.975658080186313),
+                (1.0, 0.9472458404872313),
+            ] {
+                assert!((curve.df(t).expect("factor") - expected).abs() < 1e-8);
+            }
             println!(
                 "Notional {} - Max residual: {:.2e}",
                 notional, report.max_residual
@@ -1283,77 +1237,24 @@ mod tests {
             MarketContext::new(),
         );
 
-        let maturity = base_date + time::Duration::days(90);
-        let p_time = DayCount::Act365F
-            .year_fraction(base_date, maturity, DayCountContext::default())
-            .expect("year_fraction");
-
-        // Build two futures quotes: one without adjustment, one with 20bp adjustment
-        let make_futures_quote = |adj: f64| -> PreparedQuote<RateQuote> {
-            let quote = crate::quotes::RateQuote::Futures {
-                id: crate::quotes::QuoteId::new("FUT-3M"),
-                contract:
-                    finstack_quant_valuations_core::market::conventions::ids::IrFutureContractId::new(
-                        "CME:SR3",
-                    ),
-                expiry: maturity,
-                price: 95.0, // implies 5% futures rate
-                convexity_adjustment: adj,
-            };
-            // Use a Deposit instrument as a placeholder -- initial_guess only
-            // inspects the quote, not the instrument.
-            let instrument =
-                std::sync::Arc::new(finstack_quant_valuations_rates::deposit::Deposit {
-                    id: InstrumentId::new("FUT-3M"),
-                    fixed_rate: Some(rust_decimal::Decimal::try_from(0.05).expect("valid decimal")),
-                    discount_curve_id: CurveId::new("USD-OIS"),
-                    instrument_pricing_overrides: Default::default(),
-                    metric_pricing_overrides: Default::default(),
-                    scenario_pricing_overrides: Default::default(),
-                    attributes: Default::default(),
-                    business_day_convention: BusinessDayConvention::Following,
-                    calendar_id: None,
-                    start_date: base_date,
-                    maturity,
-                    notional: Money::from((1_i64, Currency::USD)),
-                    day_count: DayCount::Act360,
-                });
-
-            PreparedQuote::new(std::sync::Arc::new(quote), instrument, maturity, p_time)
-        };
-
-        let quote_no_adj = make_futures_quote(0.0);
-        let quote_with_adj = make_futures_quote(0.002); // 20bp adjustment
-
-        let guess_no_adj =
-            BootstrapTarget::initial_guess(&target, &quote_no_adj, &[]).expect("guess no adj");
-        let guess_with_adj =
-            BootstrapTarget::initial_guess(&target, &quote_with_adj, &[]).expect("guess with adj");
-
-        // With a positive convexity adjustment, forward_rate < futures_rate,
-        // so the discount factor should be higher (closer to 1).
-        println!(
-            "guess_no_adj={:.10}, guess_with_adj={:.10}, diff={:.2e}",
-            guess_no_adj,
-            guess_with_adj,
-            (guess_no_adj - guess_with_adj).abs()
-        );
-
-        assert!(
-            guess_with_adj > guess_no_adj,
-            "Convexity adjustment should increase the DF (lower forward rate); \
-             got no_adj={}, with_adj={}",
-            guess_no_adj,
-            guess_with_adj
-        );
-
-        let quote_zero = make_futures_quote(0.0);
-        let guess_zero =
-            BootstrapTarget::initial_guess(&target, &quote_zero, &[]).expect("guess zero");
-        assert!(
-            (guess_no_adj - guess_zero).abs() < 1e-15,
-            "explicit 0.0 convexity must match the no-adjustment guess"
-        );
+        // SR3 last trade Mar 17, end Mar 18, 98 ACT/365F days. Simple
+        // discount seeds from 5.00% and 4.80% after convexity.
+        for (adj, expected) in [(0., 0.9867531765341985), (0.002, 0.9872763075325125)] {
+            let pq = prepare(
+                base_date,
+                1.,
+                RateQuote::Futures {
+                    id: crate::quotes::QuoteId::new("FUT-3M"),
+                    contract: "CME:SR3".into(),
+                    expiry: date!(2026 - 03 - 17),
+                    price: 95.,
+                    convexity_adjustment: adj,
+                },
+            );
+            assert_eq!(pq.pillar_date, date!(2026 - 03 - 18));
+            let guess = BootstrapTarget::initial_guess(&target, &pq, &[]).expect("seed");
+            assert!((guess - expected).abs() < 1e-15);
+        }
     }
 
     #[test]

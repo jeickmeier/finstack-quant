@@ -21,7 +21,7 @@ use crate::{
     ForwardSpec, GarchFit, GarchSpec, GmmFit, GmmSpec, HalfLifeInterval, HalfLifeSpec, HurstFit,
     InstrumentTest, IoFit, IoSpec, IvFit, IvSpec, JohansenSpec, JohansenTest, JointMetricSpec,
     JointMetricTest, KalmanFit, KalmanSpec, KpssSpec, KpssTest, LagSelection, LinearFit,
-    LinearSpec, LogitFit, LogitSpec, MarkovFit, MeanReversion, MetricSpec, MetricTest, NowcastFit,
+    LinearSpec, LogitFit, LogitSpec, MeanReversion, MetricSpec, MetricTest, NowcastFit,
     NowcastSpec, OuFit, PanelDependence, PcaFit, PcaSpec, Prediction, QuantileFit,
     QuantilePrediction, QuantileSpec, RdFit, RdSpec, ReversionReport, ReversionSpec, RiskBacktest,
     RiskReplay, RiskReplaySpec, RiskSpec, RobustFit, RobustSpec, RollingFit, RollingSpec, Sample,
@@ -1148,13 +1148,6 @@ pub const ARTIFACTS: &[SchemaArtifact] = &[
         Input,
         "Binary logit predictor labels, intercept and optional ridge penalty.",
         regression::logit_spec()
-    ),
-    econ_schema!(
-        MarkovFit,
-        "markov_fit",
-        Output,
-        "Regime parameters, transition probabilities and filtered and smoothed state probabilities.",
-        finance::markov_fit()?
     ),
     econ_schema!(
         MeanReversion,

@@ -16,12 +16,12 @@ from __future__ import annotations
 from collections.abc import Sequence
 import datetime
 import json
-import math
 from pathlib import Path
+from typing import Any
 
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.dates import DayCount, Tenor
-from finstack_quant.core.market_data import ForwardCurve
+from finstack_quant.core.market_data import DiscountCurve, ForwardCurve, MarketContext
 from finstack_quant.core.money import Money
 from finstack_quant.valuations.instruments import (
     AssetPool,
@@ -65,20 +65,11 @@ def projection_curve(
     day_count: str = "act_360",
     index_tenor: str = "3M",
 ) -> ForwardCurve:
-    """Log-linear projection curve from continuously-compounded zero-rate pillars.
-
-    A ``t = 0`` pillar is dropped (the curve prepends ``(0, 1)``); one pillar
-    gives a flat curve.
-    """
-    return ForwardCurve(
-        id=curve_id,
-        base_date=base_date,
-        knots=[(t, math.exp(-r * t)) for t, r in zero_rates if t > 0.0],
-        interp="log_linear",
-        extrapolation="extend",
-        day_count=day_count,
-        index_tenor=index_tenor,
+    """Project the exact ACT and index conventions from production zero-rate factors."""
+    discount = DiscountCurve.from_zero_rates(
+        curve_id, base_date, zero_rates, "continuous", day_count, "log_linear", "extend"
     )
+    return ForwardCurve.from_discount_curve(curve_id, discount, index_tenor)
 
 
 def canonical_structured_credit_json(*, calendar_id: str = "nyse") -> str:
@@ -419,3 +410,37 @@ def build_structured_credit() -> StructuredCredit:
             discount_curve_id="USD-SOFR-DISC",
         ),
     )
+
+
+ROOT = Path(__file__).resolve().parents[2]
+INVENTORY = ROOT / "finstack-quant/valuations/tests/instruments/pricing-cases.json"
+CASES = {row["type"]: row for row in json.loads(INVENTORY.read_text())["cases"]}
+
+
+def pricing_source(kind: str, field: str) -> dict:
+    """Load the reference pricing input, including its registry patches."""
+    case = CASES[kind]
+    source = case[field + "Source"]
+    value = json.loads((ROOT / source["path"]).read_text())
+    for key in source["pointer"]:
+        value = value[key]
+    for patch in case[field + "Patches"]:
+        node = value
+        *parents, key = patch["path"]
+        for parent in parents:
+            node = node[parent]
+        node[key] = patch["value"]
+    return value
+
+
+def pricing_inputs(kind: str) -> tuple[dict, MarketContext, str, str]:
+    request = CASES[kind]["request"]
+    market = MarketContext.from_json(json.dumps(pricing_source(kind, "market")))
+    return pricing_source(kind, "instrument"), market, request["asOf"], request["model"]
+
+
+def typed_pricing_inputs(cls: type) -> tuple[Any, MarketContext, str, str]:
+    """Load the catalogue trade and matching request for this public typed class."""
+    kind = json.loads(cls.example().to_json())["instrument"]["type"]
+    envelope, market, day, model = pricing_inputs(kind)
+    return cls.from_json(json.dumps(envelope)), market, day, model

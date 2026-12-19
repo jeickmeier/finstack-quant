@@ -29,6 +29,20 @@ pub(super) fn validate_calibration_config(config: &CreditCalibrationConfig) -> R
         validate_f64_open_unit_interval(lambda, "CreditCalibrator: ewma lambda")?;
     }
 
+    if config.correlation_repair.max_iter == 0 {
+        return Err(validation_err(
+            "CreditCalibrator: correlation_repair.max_iter must be >= 1",
+        ));
+    }
+    validate_f64_open_unit_interval(
+        config.correlation_repair.tol,
+        "CreditCalibrator: correlation_repair.tol",
+    )?;
+    validate_f64_non_negative(
+        config.correlation_repair.max_distance,
+        "CreditCalibrator: correlation_repair.max_distance",
+    )?;
+
     // Custom dimension keys join into dotted dimension paths inside factor
     // IDs; a '.' inside the key would mis-segment those paths the same way a
     // dotted tag value would.
@@ -54,6 +68,12 @@ pub(super) fn validate_calibration_inputs(
         return Err(validation_err(
             "CreditCalibrator: history_panel.dates is empty",
         ));
+    }
+    if dates.len() < 3 {
+        return Err(validation_err(format!(
+            "CreditCalibrator: history_panel requires at least 3 dates to form 2 aligned bp-change observations, got {}",
+            dates.len()
+        )));
     }
     if inputs.generic_factor.values.len() != dates.len() {
         return Err(validation_err(format!(

@@ -719,7 +719,7 @@ mod tests {
         // Note: Q1 actual has cash_flow = 20 -> Q1 ending_cash = 50.
         // Wait: Q2..Q4 starts from Q1 ending_cash = 50!
         // So 50 + 3 * (100*(1+h/100) - 80) = 0 => 300*(1+h/100) = 190 => 1+h/100 = 19/30 => h = -36.666667%.
-        let expected_h = (190.0 / 300.0 - 1.0) * 100.0;
+        let expected_h = -36.666666666666664;
         let spec = GoalSeekSpec {
             driver: GoalSeekDriver::ForecastPath {
                 node: "ebitda".into(),
@@ -761,27 +761,31 @@ mod tests {
         let q3 = PeriodId::quarter(2025, 3).unwrap();
         let q4 = PeriodId::quarter(2025, 4).unwrap();
 
-        let mut flt_bond = Bond::example().unwrap();
-        flt_bond.id = InstrumentId::new("FLT-FRN");
-        flt_bond.notional = Money::new(10_000_000.0, Currency::USD).unwrap();
-        flt_bond.issue_date = base_date;
-        flt_bond.maturity = date!(2027 - 12 - 15);
-        flt_bond.discount_curve_id = CurveId::new("USD-OIS");
-        flt_bond.cashflow_spec = CashflowSpec::floating(
+        let coupon = CashflowSpec::floating(
             "USD-SOFR-3M",
             300.0,
             Tenor::quarterly(),
             DayCount::Act360,
             Some(0),
         )
-        .unwrap();
+        .expect("floating coupon resetting at the accrual start");
+        let flt_bond = Bond::builder()
+            .id(InstrumentId::new("FLT-FRN"))
+            .notional(Money::new(10_000_000.0, Currency::USD).expect("notional"))
+            .issue_date(base_date)
+            .maturity(date!(2027 - 12 - 15))
+            .cashflow_spec(coupon)
+            .quote_compounding(finstack_quant_core::math::Compounding::QUARTERLY)
+            .discount_curve_id(CurveId::new("USD-OIS"))
+            .build()
+            .expect("floating rate note");
 
         let ois = DiscountCurve::builder("USD-OIS")
             .base_date(base_date)
             .day_count(DayCount::Act365F)
             .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
             .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-            .knots([(0.0, 1.0), (5.0, (-0.04_f64 * 5.0).exp())])
+            .knots([(0.0, 1.0), (5.0, 0.8187307530779818)])
             .build()
             .unwrap();
         let sofr = ForwardCurve::flat("USD-SOFR-3M", base_date, 0.04, DayCount::Act360).unwrap();
@@ -832,11 +836,15 @@ mod tests {
             update_model: false,
         };
         let solved = goal_seek(&model, &spec, &market).unwrap();
-        assert!(
-            solved.solved_value.value() > 400.0 && solved.solved_value.value() < 600.0,
-            "expected ~480-520bp SOFR shock to hit DSCR=1.0x, got {}bp",
-            solved.solved_value.value()
-        );
+        // Decimal worksheet, USD 10m. Q2 has 92 ACT/360 coupon days
+        // and a 93-day SOFR deposit (March 19 to June 20 after the
+        // Juneteenth roll), making it the binding quarter. At 300k
+        // interest, deduct the 300bp margin from the annualized coupon
+        // and convert this simple rate over the 93-day index window.
+        // Required continuous rate 8.6419427759%, base 4%. A 1e-4
+        // tolerance on coverage corresponds to at most 0.12bp here.
+        let shock = solved.solved_value.value();
+        assert!((shock - 464.1942775902904).abs() < 0.12, "{shock} bp");
         assert!((solved.achieved_value.value() - 1.0).abs() <= 1e-4);
     }
 }

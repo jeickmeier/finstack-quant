@@ -15,25 +15,45 @@ on the straight bond's settlement price at the same fitted OAS.
 
 | Measure | Finstack | Bloomberg |
 | --- | ---: | ---: |
-| OAS | 476.9354 bp | 477.1 bp |
-| Holder option value in USD | −19,504.69 as of May 1 | −19,800 at May 5 settlement |
-| Option-free yield | 8.82219% | 8.815% |
+| OAS | 476.9576 bp | 477.1 bp |
+| Holder option value in USD | −19,533.71 as of May 1 | −19,800 at May 5 settlement |
+| Option-free yield | 8.82160% | 8.815% |
 
 The table rounds for readability. The comparisons use the native results
 at full precision. The holder value and option-free yield remain outside
 the original USD 10 and 0.000005 decimal yield tolerances respectively.
+The [discrepancy ledger](../../../../known_non_executable.json) bounds both
+gaps at the values measured on the unadjusted schedule (USD 266.3 and
+0.00006599); a larger gap fails, and so does either metric once it passes.
 The holder value compares different dates, so the residual includes the
 effect of settlement. The [fixture check](../../../../../../../../scripts/tests/test_bloomberg_rates_fixtures.py)
 pins the screen references and checks the callable YTM and OAS directly.
 
+## Payment dates and display precision
+
+The [YAS payment schedule](screenshots/bhccn_10_2032_callable__cashflows.png),
+[YAS present values](screenshots/bhccn_10_2032_callable__present_values.png)
+and [ASW cashflows](screenshots/bhccn_10_2032_callable__asw_cashflows.png)
+all show April 15 and October 15, 2028 and April 15, 2029. These weekend
+payments require unadjusted dates. Using Following had produced a
+May 1 holder value of −USD 19,504.69 and an option-free yield of 8.82219%.
+
+The option display has 0.01 price-point resolution, or USD 100 on this face.
+Half a tick exceeds the USD 10 acceptance tolerance. As a separate check,
+discounting twelve semiannual coupons of 5 per 100 and par at the rounding
+endpoints of 8.815% (8.8145% and 8.8155%) with 160/180 of the first period
+remaining gives straight clean prices of 105.38474 and 105.38003. Compared
+with 103.3975, the implied settlement holder value lies between −USD 19,872.38
+and −USD 19,825.32. Even at settlement, that interval misses the narrow
+−USD 19,800 ± 10 test band. The screen can display both rounded values.
+
 ## Additional Bloomberg data needed
 
-Even at a fixed 477.1 bp spread, the straight clean price is 105.34079.
-The discrepancy therefore survives removal of the call rights. Obtain the
-dated S23 discount factors, pillar quote type, interpolation, compounding
-and coupon payment adjustments. The reconstruction currently interprets
-the displayed yields as semiannual zeros and interpolates log discount
-factors linearly.
+Obtain the full-precision straight price and option value on the same date,
+dated S23 discount factors, pillar quote type, interpolation and spread
+compounding. The reconstruction treats the displayed yields as semiannual
+zeros and interpolates log discount factors linearly. The unadjusted
+payments are visible on YAS and ASW. Confirm the corresponding OAS1 setting.
 
 The [call terms](screenshots/bhccn_10_2032_callable__call_schedule.png)
 allow partial calls and require at least ten days' notice. The current

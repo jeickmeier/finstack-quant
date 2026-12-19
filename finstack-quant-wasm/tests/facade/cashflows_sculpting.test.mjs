@@ -11,14 +11,26 @@ const requests = JSON.parse(
   readFileSync(new URL('./golden/sculpting_requests.json', import.meta.url), 'utf8')
 );
 
-for (const [name, fees] of [
-  ['lagged', '273.96'],
-  ['tied', '49.34'],
-]) {
+const references = JSON.parse(
+  readFileSync(new URL('./golden/sculpting_references.json', import.meta.url), 'utf8')
+);
+
+function assertPeriods(periods, expected, tolerance) {
+  assert.equal(periods.length, expected.length);
+  for (const [index, { end, ...amounts }] of expected.entries()) {
+    const period = periods[index];
+    assert.equal(period.accrual_end, end);
+    for (const [field, usd] of Object.entries(amounts)) {
+      assert.equal(period[field].currency, 'USD');
+      assert.ok(Math.abs(Number(period[field].amount) - usd) < tolerance, `${end} ${field}`);
+    }
+  }
+}
+
+for (const name of ['lagged', 'tied']) {
   test(`sculptDebt assigns ${name} cashflows to their earning periods`, () => {
     const { periods, schedule } = cashflows.sculptDebt(requests[name]);
-    const totalFees = periods.reduce((total, p) => total + Number(p.fees.amount), 0);
-    assert.equal(totalFees.toFixed(2), fees);
+    assertPeriods(periods, references[name], 1e-9);
     if (name === 'lagged') {
       assert.equal(periods[0].payment_date, '2025-04-17');
       assert.equal(schedule.flows.find((row) => row.kind === 'fee').date, '2025-04-15');
@@ -48,15 +60,16 @@ test('sculptDebt preserves opt-in capitalization when replayed from signed terms
   const request = requests.capitalizing;
   const result = cashflows.sculptDebt(request);
   const first = result.periods[0];
-  assert.ok(Math.abs(Number(first.capitalized_interest.amount) - 12.0348128122427) < 1e-12);
-  assert.ok(Math.abs(Number(first.interest.amount) - 20 / 1.3) < 1e-12);
+  assertPeriods(result.periods, references.capitalizing, 1e-12);
   assert.ok(result.periods.every((p) => Math.abs(p.actual_dscr - 1.3) < 1e-12));
   const pik = result.schedule.flows.find((row) => row.kind === 'pik');
   assert.deepEqual(pik.principal_delta, first.capitalized_interest);
   assert.equal(Number(pik.amount.amount), 0);
   assert.deepEqual(result.amortization.sculpted.items[0], [
-    first.accrual_end,
-    { amount: `-${first.capitalized_interest.amount}`, currency: 'USD' },
+    // Exact signed posting on binary64 sized principal 391.7061170979726,
+    // 7% annual coupon and decimal service 15.384615384615383.
+    '2026-01-01',
+    { amount: '-12.034812812242699', currency: 'USD' },
   ]);
   const builder = cashflows.CashFlowSchedule.builder();
   const replay = builder
@@ -82,7 +95,8 @@ test('sculptDebt defers the entire fractional coupon at balance precision', () =
   request.cfads[1][1].amount = '0';
   const { periods, schedule } = cashflows.sculptDebt(request);
   assert.equal(Number(periods[1].total_debt_service.amount), 0);
-  assert.ok(Number(periods[1].capitalized_interest.amount) > 0);
+  // Offline 6% ACT/360 backward discount of the two remaining USD 32k payments.
+  assert.ok(Math.abs(Number(periods[1].capitalized_interest.amount) - 934.61419039686) < 1e-9);
   assert.deepEqual(periods[1].closing_balance, periods[2].opening_balance);
   const pik = schedule.flows.find((row) => row.kind === 'pik');
   assert.deepEqual(pik.principal_delta, periods[1].capitalized_interest);

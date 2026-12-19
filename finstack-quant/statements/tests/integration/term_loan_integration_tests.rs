@@ -117,17 +117,12 @@ fn term_loan_capital_structure_evaluates_with_market() {
     let q2_interest = result
         .get("tl_interest", &q2)
         .expect("Q2 term loan interest should evaluate");
-    assert!(
-        q2_interest > 0.0,
-        "expected non-zero Q2 term loan interest, got {q2_interest}"
-    );
+    // April 1 pays 90 ACT/360 days at 8% on the USD 5m bullet.
+    assert!((q2_interest - 100_000.0).abs() < 1e-8);
 
     let q1 = finstack_quant_core::dates::PeriodId::quarter(2025, 1).expect("valid period fixture");
     let q1_balance = result
         .get("tl_balance", &q1)
         .expect("Q1 term loan balance should evaluate");
-    assert!(
-        q1_balance > 0.0,
-        "expected non-zero Q1 term loan debt balance, got {q1_balance}"
-    );
+    assert_eq!(q1_balance, 5_000_000.0);
 }

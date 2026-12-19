@@ -13,7 +13,7 @@ use finstack_quant_cashflows::{ScheduleBuildOpts, schedule_from_classified_flows
 use finstack_quant_core::cashflow::{CFKind, CashFlow, CashFlowParams};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{
-    BusinessDayConvention, Date, DateExt, DayCount, Period, PeriodId, StubKind, Tenor,
+    BusinessDayConvention, Date, DateExt, DayCount, Period, StubKind, Tenor, build_periods,
 };
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
@@ -93,8 +93,8 @@ pub(super) fn make_forward_market(base: Date) -> MarketContext {
         .index_tenor(Tenor::quarterly())
         .knots([
             (0.0, 1.0),
-            (10.0, (-0.045_f64 * 10.0).exp()),
-            (40.0, (-0.045_f64 * 40.0).exp()),
+            (10.0, 0.6376281516217733),
+            (40.0, 0.16529888822158653),
         ])
         .interp(InterpStyle::LogLinear)
         .extrapolation(ExtrapolationPolicy::Extend)
@@ -107,13 +107,8 @@ pub(super) fn make_forward_market(base: Date) -> MarketContext {
 
 pub(super) fn make_sloped_monthly_forward_market(base: Date, index_id: &str) -> MarketContext {
     let curve_base = base + time::Duration::days(-45);
-    let knots: Vec<(f64, f64)> = (0..=35)
-        .map(|year| {
-            let t = f64::from(year);
-            let df = (-(0.03 * t + 0.04 * t * t / 70.0)).exp();
-            (t, df)
-        })
-        .collect();
+    let knots: Vec<(f64, f64)> =
+        serde_json::from_str(include_str!("../data/sloped_monthly.json")).unwrap();
     let fwd = ForwardCurve::builder(index_id)
         .base_date(curve_base)
         .day_count(DayCount::Act360)
@@ -130,15 +125,14 @@ pub(super) fn make_sloped_monthly_forward_market(base: Date, index_id: &str) -> 
 
 pub(super) fn make_neg_amort_monthly_forward_market(base: Date, index_id: &str) -> MarketContext {
     let curve_base = base + time::Duration::days(-45);
-    let df_1y = (-0.02_f64).exp();
     let knots = [
         (0.0, 1.0),
-        (1.0, df_1y),
-        (2.0, df_1y * (-0.075_f64 * 1.0).exp()),
-        (5.0, df_1y * (-0.075_f64 * 4.0).exp()),
-        (10.0, df_1y * (-0.075_f64 * 9.0).exp()),
-        (20.0, df_1y * (-0.075_f64 * 19.0).exp()),
-        (35.0, df_1y * (-0.075_f64 * 34.0).exp()),
+        (1.0, 0.9801986733067553),
+        (2.0, 0.9093729344682314),
+        (5.0, 0.7261490370736909),
+        (10.0, 0.49907444798513595),
+        (20.0, 0.23574607655586352),
+        (35.0, 0.0765355454239115),
     ];
     let fwd = ForwardCurve::builder(index_id)
         .base_date(curve_base)
@@ -405,35 +399,13 @@ pub(super) fn build_fixed_with_periodic_fee(base: Date, years: i32) -> CashFlowS
         .unwrap()
 }
 
-pub(super) fn make_quarterly_periods(base: Date, n_quarters: u32) -> Vec<Period> {
-    let mut periods = Vec::with_capacity(n_quarters as usize);
-    let mut year = base.year();
-    let mut q = ((base.month() as u8 - 1) / 3) + 1;
-
-    for _ in 0..n_quarters {
-        let start_month = (q - 1) * 3 + 1;
-        let end_month = q * 3;
-        let end_year = if end_month == 12 { year + 1 } else { year };
-        let end_m = if end_month == 12 { 1 } else { end_month + 1 };
-
-        let start =
-            Date::from_calendar_date(year, Month::try_from(start_month).unwrap(), 1).unwrap();
-        let end = Date::from_calendar_date(end_year, Month::try_from(end_m).unwrap(), 1).unwrap();
-
-        periods.push(Period {
-            id: PeriodId::quarter(year, q).expect("valid period fixture"),
-            start,
-            end,
-            is_actual: true,
-        });
-
-        q += 1;
-        if q > 4 {
-            q = 1;
-            year += 1;
-        }
-    }
-    periods
+pub(super) fn make_quarterly_periods(n_quarters: u32) -> Vec<Period> {
+    let (range, end) = match n_quarters {
+        20 => ("2025Q1..2029Q4", "2029Q4"),
+        40 => ("2025Q1..2034Q4", "2034Q4"),
+        _ => panic!("unknown quarterly workload"),
+    };
+    build_periods(range, Some(end)).unwrap().into_periods()
 }
 
 pub(super) fn make_dated_flows(n: usize, base: Date) -> Vec<(Date, Money)> {
@@ -488,20 +460,6 @@ pub(super) fn make_fractional_repayments(base: Date, n: usize) -> Vec<(Date, Mon
             (date, amount)
         })
         .collect()
-}
-
-pub(super) fn heterogeneous_schedule_row_count(count: usize) -> usize {
-    (0..count)
-        .map(|i| {
-            let years = 3 + (i % 5);
-            let periods = years * if i % 2 == 0 { 4 } else { 2 };
-            match i % 3 {
-                0 => periods + 2,
-                1 => 2 * periods + 1,
-                _ => 2 * periods + 2,
-            }
-        })
-        .sum()
 }
 
 pub(super) fn make_heterogeneous_multicurrency_schedules(
@@ -580,14 +538,21 @@ pub(super) fn make_heterogeneous_multicurrency_schedules(
 }
 
 pub(super) fn make_amortizing_schedule(base: Date, n_periods: usize) -> CashFlowSchedule {
-    let per = 1_000_000.0 / n_periods as f64;
+    let (cash, principal) = match n_periods {
+        40 => (25_000.0, -25_000.0),
+        80 => (12_500.0, -12_500.0),
+        160 => (6_250.0, -6_250.0),
+        320 => (3_125.0, -3_125.0),
+        _ => panic!("unknown amortization workload"),
+    };
+    let amount = Money::new(cash, Currency::USD).expect("valid repayment");
+    let delta = Money::new(principal, Currency::USD).expect("valid principal delta");
     let flows: Vec<CashFlow> = (0..n_periods)
         .map(|i| {
             let days = ((i + 1) as i64) * 90;
             let date = base + time::Duration::days(days);
-            let amount = Money::new(per, Currency::USD).expect("valid repayment");
             CashFlowParams::new(date, None, amount, CFKind::Amortization, 0.25, None)
-                .with_principal(amount.checked_neg(), date)
+                .with_principal(delta, date)
                 .build()
                 .expect("valid cashflow")
         })

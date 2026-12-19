@@ -15,8 +15,7 @@ use finstack_quant_valuations::instruments::fixed_income::structured_credit::{
 #[pyclass(
     module = "finstack_quant.valuations.instruments",
     name = "EligibilityRule",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyEligibilityRule {
@@ -76,8 +75,7 @@ crate::bindings::macros::py_getters!(PyEligibilityRule("EligibilityRule", module
 #[pyclass(
     module = "finstack_quant.valuations.instruments",
     name = "AdvanceRate",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyAdvanceRate {
@@ -133,8 +131,7 @@ crate::bindings::macros::py_getters!(PyAdvanceRate("AdvanceRate", module = "fins
 #[pyclass(
     module = "finstack_quant.valuations.instruments",
     name = "ConcentrationLimit",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyConcentrationLimit {
@@ -183,8 +180,7 @@ crate::bindings::macros::py_getters!(PyConcentrationLimit("ConcentrationLimit", 
 #[pyclass(
     module = "finstack_quant.valuations.instruments",
     name = "BorrowingBaseRules",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone)]
 pub struct PyBorrowingBaseRules {

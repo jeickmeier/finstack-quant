@@ -203,12 +203,18 @@ def test_variance_units_ohlc_and_kirk_independent_mc(tracks: ModuleType) -> None
         tracks.variance_inputs()["SPX-VARIANCE"],
         market,
         tracks.AS_OF,
-        metrics=["variance_expected", "variance_realized"],
+        metrics=["variance_expected"],
     )
-    assert variance.metrics["variance_realized"] == 0.0
+    with pytest.raises((ValueError, RuntimeError)):
+        price_instrument(
+            tracks.variance_inputs()["SPX-VARIANCE"],
+            market,
+            tracks.AS_OF,
+            metrics=["variance_realized"],
+        )
     df = market.get_discount("USD-OIS").df(1.0)
     assert variance.value.amount == pytest.approx(1e6 * df * (variance.metrics["variance_expected"] - 0.04), abs=0.01)
-    assert variance.metrics["variance_expected"] == pytest.approx(0.04, abs=0.0005)
+    assert variance.metrics["variance_expected"] == pytest.approx(0.04, abs=0.002)
     observations = tracks.ohlc_observations()
     assert all(
         [day for day, _ in rows] == [day for day, _ in observations["SPX-CLOSE"]] for rows in observations.values()

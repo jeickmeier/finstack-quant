@@ -25,8 +25,7 @@ use crate::errors::core_to_py;
     module = "finstack_quant.cashflows.builder",
     frozen,
     eq,
-    hash,
-    skip_from_py_object
+    hash
 )]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct PyCouponType {
@@ -78,8 +77,7 @@ py_py_getters!(PyCouponType("CouponType", module = "finstack_quant.cashflows.bui
     module = "finstack_quant.cashflows.builder",
     frozen,
     eq,
-    hash,
-    skip_from_py_object
+    hash
 )]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct PyFloatingLegCompounding {
@@ -169,8 +167,7 @@ serde_repr!(
     module = "finstack_quant.cashflows.builder",
     frozen,
     eq,
-    hash,
-    skip_from_py_object
+    hash
 )]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct PyOvernightIndexConstraintApplication {
@@ -194,8 +191,7 @@ label_enum!(
 #[pyclass(
     name = "FixedCouponSpec",
     module = "finstack_quant.cashflows.builder",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone, Debug)]
 pub struct PyFixedCouponSpec {
@@ -251,8 +247,7 @@ py_getters!(PyFixedCouponSpec("FixedCouponSpec", module = "finstack_quant.cashfl
 #[pyclass(
     name = "FloatingRateSpec",
     module = "finstack_quant.cashflows.builder",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone, Debug)]
 pub struct PyFloatingRateSpec {
@@ -376,8 +371,7 @@ py_getters!(PyFloatingRateSpec("FloatingRateSpec", module = "finstack_quant.cash
 #[pyclass(
     name = "FloatingCouponSpec",
     module = "finstack_quant.cashflows.builder",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone, Debug)]
 pub struct PyFloatingCouponSpec {
@@ -433,8 +427,7 @@ py_getters!(PyFloatingCouponSpec("FloatingCouponSpec", module = "finstack_quant.
 #[pyclass(
     name = "StepUpCouponSpec",
     module = "finstack_quant.cashflows.builder",
-    frozen,
-    skip_from_py_object
+    frozen
 )]
 #[derive(Clone, Debug)]
 pub struct PyStepUpCouponSpec {

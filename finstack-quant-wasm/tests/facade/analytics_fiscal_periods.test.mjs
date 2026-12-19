@@ -28,14 +28,14 @@ for (const example of cases) {
       ticker_names: ['FUND'],
     });
     const fiscal = new core.FiscalConfig(example.start_month, example.start_day);
-    for (const [frequency, groups] of Object.entries(example.groups)) {
-      const expected = groups.map(
-        (group) => group.reduce((wealth, index) => wealth * (1 + example.returns[index]), 1) - 1
-      );
+    // Decimal gross products and unweighted bucket means from the shared
+    // calendar worksheet. 1e-12 allows binary64 rounding.
+    assert.deepEqual(Object.keys(example.stats.full), Object.keys(example.groups));
+    for (const [frequency, expected] of Object.entries(example.stats.full)) {
       const stats = perf.periodStats(0, frequency, fiscal);
-      close(stats.best, Math.max(...expected));
-      close(stats.worst, Math.min(...expected));
-      close(stats.avg_return, expected.reduce((sum, value) => sum + value, 0) / expected.length);
+      close(stats.best, expected.best);
+      close(stats.worst, expected.worst);
+      close(stats.avg_return, expected.avg_return);
     }
     fiscal.free();
     perf.free();
@@ -72,8 +72,7 @@ test('fiscal aggregation preserves ragged active-window alignment', () => {
   });
   perf.resetDateRange(example.dates[1], example.dates.at(-2));
   assert.deepEqual(perf.getActiveDatesForTicker(1), example.dates.slice(1, -1));
-  const expected =
-    example.returns.slice(1, -1).reduce((wealth, value) => wealth * (1 + value), 1) - 1;
+  const expected = example.stats.trimmed.monthly.avg_return;
   const usFederal = new core.FiscalConfig(10, 1);
   close(perf.periodStats(1, 'monthly', usFederal).avg_return, expected);
   usFederal.free();

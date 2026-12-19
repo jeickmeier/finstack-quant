@@ -256,9 +256,8 @@ mod tests {
                 .expect("valid Merton model"),
             0.40,
         )
-        .expect("valid Merton MC config")
-        .steps_per_year(4);
-        let mut bond = Bond::fixed(
+        .expect("valid Merton MC config");
+        let bond = Bond::fixed(
             "MERTON_OPTION_GUARD",
             Money::from((100_i64, Currency::USD)),
             Rate::from_decimal(0.05).expect("valid rate fixture"),
@@ -267,65 +266,48 @@ mod tests {
             StubKind::ShortFront,
             "USD-OIS",
         )
-        .expect("valid bond");
-        bond = bond.with_merton_mc_config(config.clone());
-        bond.instrument_pricing_overrides = bond
-            .instrument_pricing_overrides
-            .clone()
-            .with_mc_paths(32)
-            .with_mc_antithetic(false);
+        .expect("valid bond")
+        .with_merton_mc_config(config.clone());
         (bond, config)
     }
 
-    /// The Merton pricer seeds from `model_config.mc_seed_scenario` through
-    /// `derive_seed(instrument_id, label)` instead of a fixed registry seed.
-    /// Reference: the same estimator run with the former fixed seed (42) must
-    /// agree within four combined standard errors, and a different label must
-    /// select different random streams.
+    // Offline terminal Merton valuation per 100 for the cash bond at
+    // 2025-01-15. Default probability at the 2029-01-16 payment is
+    // 0.0334942824. Five antithetic standard errors at 5,000 pairs.
+    const CASH_BOND_PRICE: f64 = 105.526_374_650_762_2;
+    const CASH_BOND_TOLERANCE: f64 = 0.49;
+
     #[test]
     fn merton_seed_comes_from_model_config_scenario() {
-        let (mut bond, config) = test_bond_and_config();
-        bond.instrument_pricing_overrides.model_config.mc_paths = Some(2_000);
-        let as_of = date!(2025 - 01 - 15);
+        use finstack_quant_models::capture::PathRequest;
 
-        let base = bond
-            .price_merton_mc(&config, 0.03, as_of, None)
-            .expect("base");
-        let mut relabelled = bond.clone();
-        relabelled
+        let (bond, config) = test_bond_and_config();
+        let mut alternate = bond.clone();
+        alternate
             .instrument_pricing_overrides
             .model_config
             .mc_seed_scenario = Some("alt".to_string());
-        let alt = relabelled
-            .price_merton_mc(&config, 0.03, as_of, None)
-            .expect("relabelled");
-        assert_ne!(
-            base.clean_price_pct.to_bits(),
-            alt.clean_price_pct.to_bits(),
-            "mc_seed_scenario must select the random streams"
-        );
-
-        let fixed_seed = bond
-            .price_merton_mc_with_run(
-                &config,
-                &super::super::MertonMcRun {
-                    capture: None,
-                    num_paths: 2_000,
-                    seed: 42,
-                    antithetic: false,
-                },
-                0.03,
-                as_of,
-            )
-            .expect("fixed seed");
-        assert_eq!(base.num_paths, 2_000);
-        let tol = 4.0 * base.standard_error.hypot(fixed_seed.standard_error);
-        assert!(
-            (base.clean_price_pct - fixed_seed.clean_price_pct).abs() <= tol,
-            "derived-seed price {} vs fixed-seed price {} exceeds 4 standard errors {tol}",
-            base.clean_price_pct,
-            fixed_seed.clean_price_pct
-        );
+        // Retain one path to inspect run metadata after full pricing. The
+        // two seeds are offline FNV-1a vectors for MERTON_OPTION_GUARD,
+        // byte 0xff and the respective scenario label ("base" or "alt").
+        let capture = PathRequest::sample(1, 7);
+        for (instrument, seed) in [
+            (bond, 11_558_596_989_893_990_542_u64),
+            (alternate, 7_031_158_804_343_954_046_u64),
+        ] {
+            let result = instrument
+                .price_merton_mc(&config, 0.03, date!(2025 - 01 - 15), Some(&capture))
+                .expect("scenario price");
+            assert_eq!(result.num_paths, 5_000);
+            assert_eq!(result.num_simulated_paths, 10_000);
+            assert!(
+                (result.clean_price_pct - CASH_BOND_PRICE).abs() < CASH_BOND_TOLERANCE,
+                "clean price was {}",
+                result.clean_price_pct
+            );
+            let paths = result.capture.unwrap().paths.unwrap();
+            assert_eq!(paths.run.unwrap().seed, Some(seed));
+        }
     }
 
     fn test_market() -> MarketContext {
@@ -333,7 +315,7 @@ mod tests {
             .insert(
                 DiscountCurve::builder("USD-OIS")
                     .base_date(date!(2025 - 01 - 15))
-                    .knots([(0.0, 1.0), (10.0, (-0.03_f64 * 10.0).exp())])
+                    .knots([(0.0, 1.0), (10.0, 0.7408182206817179)])
                     .day_count(finstack_quant_core::dates::DayCount::Act365F)
                     .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
                     .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -376,7 +358,16 @@ mod tests {
                 .benchmark_pik_schedule(PikSchedule::Uniform(PikMode::Cash))
                 .expect("cash benchmark"),
         );
-        assert_eq!(missing.value, elected.value);
+        // Offline Gauss–Legendre integration over the eight dated lognormal
+        // asset observations, splitting each integral at the leverage and
+        // terminal default thresholds. An independent 500,000-pair run
+        // estimates a 0.113 USD standard error at the default 5,000 pairs.
+        for value in [missing.value, elected.value] {
+            assert!(
+                (value.amount() - 116.527_289_743_34).abs() < 0.57,
+                "toggle PV was {value}"
+            );
+        }
         assert!(missing.get_metric("path_pv_dispersion_fraction").is_some());
         assert!(missing.get_metric("unexpected_loss").is_none());
         for key in ["expected_loss", "expected_shortfall_95"] {
@@ -393,20 +384,18 @@ mod tests {
             0.40,
         )
         .expect("valid Merton MC config")
-        .steps_per_year(12)
     }
 
     fn flat_act365_market(base: finstack_quant_core::dates::Date, rate: f64) -> MarketContext {
         MarketContext::new()
             .insert(
-                DiscountCurve::builder("USD-OIS")
-                    .base_date(base)
-                    .day_count(finstack_quant_core::dates::DayCount::Act365F)
-                    .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
-                    .knots([(0.0, 1.0), (30.0, (-rate * 30.0).exp())])
-                    .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-                    .build()
-                    .expect("valid discount curve"),
+                DiscountCurve::flat(
+                    "USD-OIS",
+                    base,
+                    rate,
+                    finstack_quant_core::dates::DayCount::Act365F,
+                )
+                .expect("valid discount curve"),
             )
             .expect("insert market curve")
     }
@@ -425,7 +414,7 @@ mod tests {
         let as_of = date!(2025 - 04 - 14);
         let r = 0.04;
         let market = flat_act365_market(as_of, r);
-        let mut bond = Bond::fixed(
+        let bond = Bond::fixed(
             "MERTON_SEASONED",
             Money::from((100_i64, Currency::USD)),
             Rate::from_decimal(0.05).expect("valid rate"),
@@ -434,30 +423,12 @@ mod tests {
             StubKind::None,
             "USD-OIS",
         )
-        .expect("valid bond");
-        bond = bond.with_merton_mc_config(default_free_config());
-        bond.instrument_pricing_overrides = bond
-            .instrument_pricing_overrides
-            .clone()
-            .with_mc_paths(8)
-            .with_mc_antithetic(false);
+        .expect("valid bond")
+        .with_merton_mc_config(default_free_config());
 
-        let coupon_dates = [
-            date!(2025 - 07 - 14),
-            date!(2026 - 01 - 14),
-            date!(2026 - 07 - 14),
-            date!(2027 - 01 - 14),
-            date!(2027 - 07 - 14),
-            date!(2028 - 01 - 14),
-            date!(2028 - 07 - 14),
-        ];
-        let df = |d: finstack_quant_core::dates::Date| {
-            (-r * (d - as_of).whole_days() as f64 / 365.0).exp()
-        };
-        let dirty_pv: f64 = coupon_dates.iter().map(|&d| 2.5 * df(d)).sum::<f64>()
-            + 100.0 * df(date!(2028 - 07 - 14));
-        // Accrued at 2025-04-14 under 30/360: 90/180 of a 2.5 coupon.
-        let accrued = 1.25;
+        let dirty_pv = 104.13133133161215;
+        // Accrued at April 14 is USD 1.25 per 100 under 30/360.
+        let clean_pv = 102.88133133161215;
 
         let pv = crate::FIXED_INCOME
             .pricers()
@@ -476,18 +447,11 @@ mod tests {
             (pv - dirty_pv).abs() < 1e-6,
             "Merton PV {pv} must equal hand dirty PV {dirty_pv}"
         );
-        // The old engine paid only the post-as_of fraction of the next coupon.
-        assert!((pv - (dirty_pv - accrued * df(coupon_dates[0]))).abs() > 1.0);
-
         let direct = bond
             .price_merton_mc(&default_free_config(), r, as_of, None)
             .expect("direct Merton pricing");
-        assert!(
-            (direct.dirty_price_pct - direct.clean_price_pct - accrued).abs() < 1e-9,
-            "dirty − clean must equal accrued: {} − {}",
-            direct.dirty_price_pct,
-            direct.clean_price_pct
-        );
+        assert!((direct.dirty_price_pct - dirty_pv).abs() < 1e-9);
+        assert!((direct.clean_price_pct - clean_pv).abs() < 1e-9);
     }
 
     /// W1.3: ACT/ACT (ICMA) bonds need the coupon frequency in the day-count
@@ -497,7 +461,7 @@ mod tests {
     fn uk_gilt_merton_price_succeeds_and_matches_discount_pv_without_default_risk() {
         let as_of = date!(2025 - 04 - 14);
         let market = flat_act365_market(as_of, 0.04);
-        let mut gilt = Bond::with_convention(
+        let gilt = Bond::with_convention(
             "UKT_MERTON",
             Money::from((100_i64, Currency::GBP)),
             Rate::from_decimal(0.04).expect("valid rate"),
@@ -506,13 +470,8 @@ mod tests {
             crate::BondConvention::UkGilt,
             "USD-OIS",
         )
-        .expect("valid gilt");
-        gilt = gilt.with_merton_mc_config(default_free_config());
-        gilt.instrument_pricing_overrides = gilt
-            .instrument_pricing_overrides
-            .clone()
-            .with_mc_paths(8)
-            .with_mc_antithetic(false);
+        .expect("valid gilt")
+        .with_merton_mc_config(default_free_config());
 
         let merton = crate::FIXED_INCOME
             .pricers()
@@ -540,10 +499,11 @@ mod tests {
             .expect("discount PV")
             .value
             .amount();
-        assert!(
-            (merton - discount).abs() < 1e-6,
-            "default-free Merton {merton} vs discount {discount}"
-        );
+        // Ten GBP 2 ICMA coupons and par at maturity. Independent QuantLib
+        // UK settlement dates, ACT/365F discounting at a continuous 4%.
+        let dirty_pv = 100.223_602_756_941_92;
+        assert!((merton - dirty_pv).abs() < 1e-6, "{merton}");
+        assert!((discount - dirty_pv).abs() < 1e-6, "{discount}");
     }
 
     fn assert_option_guidance(message: &str) {
@@ -561,7 +521,7 @@ mod tests {
         let direct = straight
             .price_merton_mc(&config, 0.03, as_of, None)
             .expect("straight Merton pricing remains supported");
-        assert!(direct.clean_price_pct.is_finite());
+        assert!((direct.clean_price_pct - CASH_BOND_PRICE).abs() < CASH_BOND_TOLERANCE);
         let registered_straight = crate::FIXED_INCOME
             .pricers()
             .price_with_metrics(
@@ -573,7 +533,7 @@ mod tests {
                 PricingOptions::default(),
             )
             .expect("registered straight Merton pricing remains supported");
-        assert!(registered_straight.value.amount().is_finite());
+        assert!((registered_straight.value.amount() - CASH_BOND_PRICE).abs() < CASH_BOND_TOLERANCE);
 
         let mut callable = straight.clone();
         callable.call_put = Some(CallPutSchedule {
@@ -640,7 +600,12 @@ mod tests {
             CaptureRequest, PathRequest, with_capture, with_path_chunks,
         };
         use std::{cell::Cell, rc::Rc};
-        let (bond, config) = test_bond_and_config();
+        let (mut bond, config) = test_bond_and_config();
+        // Check exactly 32 single-leg trajectories on both capture routes.
+        bond.instrument_pricing_overrides = bond
+            .instrument_pricing_overrides
+            .with_mc_paths(32)
+            .with_mc_antithetic(false);
         let as_of = date!(2025 - 01 - 15);
         let market = test_market();
         let request = CaptureRequest {
@@ -689,7 +654,11 @@ mod tests {
     fn capture_preserves_merton_legs_and_ordered_economics() {
         use finstack_quant_models::capture::PathRequest;
         let (mut bond, config) = test_bond_and_config();
-        bond.instrument_pricing_overrides.model_config.mc_antithetic = Some(true);
+        // The same estimator count with paired legs must capture 64 paths.
+        bond.instrument_pricing_overrides = bond
+            .instrument_pricing_overrides
+            .with_mc_paths(32)
+            .with_mc_antithetic(true);
         let as_of = date!(2025 - 01 - 15);
         let price = |capture| {
             bond.price_merton_mc(&config, 0.03, as_of, capture)
@@ -707,6 +676,9 @@ mod tests {
         );
         assert_eq!(plain.path_statistics, result.path_statistics);
         let paths = result.capture.unwrap().paths.unwrap();
+        paths
+            .validate()
+            .expect("consistent price and cashflow capture");
         assert!(paths.is_complete());
         assert_eq!(paths.as_of, Some(as_of));
         assert_eq!(paths.paths.len(), 64);
@@ -717,20 +689,42 @@ mod tests {
             assert_eq!(path.dates.len(), path.times.len());
             assert_eq!(path.states.len(), 3 * path.times.len());
             assert_eq!(path.payoffs.last(), Some(&Some(path.pv)));
-            assert!(path.cashflows.iter().all(|c| c.payment_date.is_some()
-                && c.payment_date == path.dates[c.step]
-                && c.discount_factor == Some((-0.03 * c.time).exp())));
+            let factors = path
+                .bank_discounts
+                .as_ref()
+                .expect("dated discount factors");
+            assert!(!factors.is_empty());
+            for &(day, df) in factors {
+                let t = finstack_quant_core::dates::DayCount::Act365F
+                    .year_fraction(as_of, day, Default::default())
+                    .expect("valid day count");
+                assert!(
+                    (df - (-0.03 * t).exp()).abs() < 1e-12,
+                    "bank discount on {day} = {df} vs exp(-0.03 * {t})"
+                );
+            }
+            let mut summed_pv = 0.0;
+            for flow in &path.cashflows {
+                let date = flow.payment_date.expect("payment date");
+                assert_eq!(Some(date), path.dates[flow.step]);
+                let expected_df = (-0.03 * flow.time).exp();
+                assert!(
+                    (flow.discount_factor.expect("df") - expected_df).abs() < 1e-12,
+                    "flow df {:?} vs {expected_df}",
+                    flow.discount_factor
+                );
+                let (_, df) = factors
+                    .iter()
+                    .find(|(day, _)| *day == date)
+                    .expect("payment factor");
+                assert_eq!(flow.discount_factor, Some(*df));
+                summed_pv += flow.amount.amount() * expected_df;
+            }
             assert!(
-                path.bank_discounts
-                    .as_ref()
-                    .is_some_and(|factors| !factors.is_empty())
+                (summed_pv - path.pv).abs() < 1e-9,
+                "sum(flow * df) = {summed_pv} vs path.pv = {}",
+                path.pv
             );
-            let pv = path
-                .cashflows
-                .iter()
-                .map(|c| c.amount.amount() * (-0.03 * c.time).exp())
-                .sum::<f64>();
-            assert!((pv - path.pv).abs() < 1e-9);
         }
     }
 }

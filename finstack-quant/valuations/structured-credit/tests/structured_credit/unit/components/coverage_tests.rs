@@ -502,7 +502,7 @@ fn test_ic_breach_requires_principal_paydown() {
     let cure = result
         .cure_amount
         .expect("IC breach should calculate a cure amount");
-    let expected = (1_250_000.0 - 1_000_000.0 / 1.20) / (0.05 / 4.0);
+    let expected = 33_333_333.333_333_33;
     assert!(
         (cure.amount() - expected).abs() < 1.0,
         "IC cure must be the de-levering paydown {expected:.2}, got {:.2}. \
@@ -510,13 +510,19 @@ fn test_ic_breach_requires_principal_paydown() {
         cure.amount()
     );
 
-    // Sanity: paying down exactly the cure must clear the test.
-    let due_after = (100_000_000.0 - cure.amount()) * 0.05 / 4.0;
-    assert!(
-        1_000_000.0 / due_after >= 1.20 - 1e-9,
-        "after the cure the IC ratio {:.4} must meet the 1.20 requirement",
-        1_000_000.0 / due_after
+    // Re-evaluate the known post-cure senior balance at the trigger.
+    let mut balances = finstack_quant_core::FxHashMap::default();
+    balances.insert(
+        "SENIOR".to_string(),
+        Money::new(66_666_666.666_666_66, Currency::USD).expect("post-cure balance"),
     );
+    let cured = test
+        .evaluate(&TestContext {
+            tranche_balances: Some(&balances),
+            ..context
+        })
+        .expect("post-cure coverage");
+    assert!((cured.ratio - 1.20).abs() < 1e-9);
 }
 
 // Edge Cases Tests

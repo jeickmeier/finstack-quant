@@ -145,8 +145,6 @@ mod tests {
     use super::*;
     use crate::bond::BondSettlementConvention;
     use crate::bond::CashflowSpec;
-    use crate::bond::pricing::quote_conversions::price_from_oas;
-    use crate::bond::pricing::tree::{TreePricer, bond_tree_settings};
     use crate::bond::{CallPut, CallPutSchedule, ProtectionWindow, ReturnFloorSpec};
     use finstack_quant_core::dates::Date;
     use finstack_quant_core::market_data::context::MarketContext;
@@ -350,224 +348,81 @@ mod tests {
         assert!(result.measures["ytm"] > 0.0);
     }
 
-    #[test]
-    fn test_straight_bond_returns_zero() {
-        let bond = create_straight_bond();
-        let market = create_test_market();
-        let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("Valid date");
-
-        let calc = EmbeddedOptionValueCalculator;
-        let base_value = bond.value(&market, as_of).expect("Should price");
-
+    fn standalone_eov(bond: Bond, market: MarketContext) -> f64 {
+        let as_of = time::macros::date!(2025 - 01 - 01);
+        let base = bond.value(&market, as_of).expect("bond value");
         let mut context = MetricContext::new(
             Arc::new(bond),
             Arc::new(market),
             as_of,
-            base_value,
+            base,
             MetricContext::default_config(),
         );
-        let option_value = calc.calculate(&mut context).expect("Should calculate");
-
-        assert!(
-            option_value.abs() < 1e-10,
-            "Straight bond should have zero option value, got {}",
-            option_value
-        );
-    }
-
-    #[test]
-    fn test_callable_bond_positive_option_value() {
-        let bond = create_callable_bond();
-        let market = create_test_market();
-        let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("Valid date");
-
-        let calc = EmbeddedOptionValueCalculator;
-        let base_value = bond.value(&market, as_of).expect("Should price");
-
-        let mut context = MetricContext::new(
-            Arc::new(bond),
-            Arc::new(market),
-            as_of,
-            base_value,
-            MetricContext::default_config(),
-        );
-        let option_value = calc.calculate(&mut context).expect("Should calculate");
-
-        assert!(
-            option_value < 0.0,
-            "Callable bond holder option value should be negative, got {}",
-            option_value
-        );
-    }
-
-    #[test]
-    fn straight_leg_uses_the_optioned_bond_short_rate_model() {
-        use crate::bond::pricing::tree::bond_tree_config;
-
-        let bond = create_callable_bond();
-        let market = create_test_market();
-        let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("Valid date");
-        let base_value = bond.value(&market, as_of).expect("Should price");
-        let mut context = MetricContext::new(
-            Arc::new(bond.clone()),
-            Arc::new(market.clone()),
-            as_of,
-            base_value,
-            MetricContext::default_config(),
-        );
-        let option_value = EmbeddedOptionValueCalculator
+        EmbeddedOptionValueCalculator
             .calculate(&mut context)
-            .expect("Should calculate");
-
-        // Reference: the same Hull-White lattice values the callable and the
-        // same bond with an unexercisable call (strike 10,000% of par), which
-        // is the straight bond on that lattice. Identical lattices and
-        // cashflows leave only floating-point noise.
-        let pricer = TreePricer::with_config(bond_tree_config(&bond, &market).expect("config"));
-        let callable = pricer
-            .price_at_oas(&bond, &market, as_of, 0.0)
-            .expect("callable");
-        let mut never_called = bond.clone();
-        if let Some(schedule) = never_called.call_put.as_mut() {
-            for call in &mut schedule.calls {
-                call.price_pct_of_par = 10_000.0;
-            }
-        }
-        let straight = pricer
-            .price_at_oas(&never_called, &market, as_of, 0.0)
-            .expect("straight on the same lattice");
-        assert!(
-            (option_value - (callable - straight)).abs() < 1e-9 * bond.notional.amount(),
-            "option value {option_value} must equal the same-lattice decomposition {}",
-            callable - straight
-        );
+            .expect("standalone EOV")
     }
 
     #[test]
-    fn test_putable_bond_positive_option_value() {
-        let bond = create_putable_bond();
-        let market = create_test_market();
-        let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("Valid date");
-
-        let calc = EmbeddedOptionValueCalculator;
-        let base_value = bond.value(&market, as_of).expect("Should price");
-
-        let mut context = MetricContext::new(
-            Arc::new(bond),
-            Arc::new(market),
-            as_of,
-            base_value,
-            MetricContext::default_config(),
+    fn straight_bond_returns_zero() {
+        assert_eq!(
+            standalone_eov(create_straight_bond(), create_test_market()),
+            0.0
         );
-        let option_value = calc.calculate(&mut context).expect("Should calculate");
+    }
 
+    // (a) Independent closed-form Jamshidian accuracy check (hw_base.py:
+    // call -52.45712015714582, put 1.1883125198652351), and (b) segregated
+    // 100-step Hull–White lattice regression pin (hw_reference.py).
+    #[test]
+    fn callable_and_putable_holder_values_use_the_configured_rate_model() {
+        let call = standalone_eov(create_callable_bond(), create_test_market());
+        let put = standalone_eov(create_putable_bond(), create_test_market());
         assert!(
-            option_value > 0.0,
-            "Putable bond should have positive put option value, got {}",
-            option_value
+            (call - -52.457_120_157_145_82).abs() < 0.02,
+            "Jamshidian call: {call}"
         );
+        assert!(
+            (put - 1.188_312_519_865_235_1).abs() < 0.02,
+            "Jamshidian put: {put}"
+        );
+        assert!((call - -52.465_023_883_960_85).abs() < 1e-9, "{call}");
+        assert!((put - 1.195_917_935_250_145_2).abs() < 1e-9, "{put}");
     }
 
     #[test]
     fn floor_only_bond_has_option_value_against_fully_straight_leg() {
-        let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
         let mut bond = create_straight_bond();
         bond.return_floor = Some(
             ReturnFloorSpec::moic(1.0).window(ProtectionWindow::Between {
-                start: Date::from_calendar_date(2027, Month::January, 1).expect("valid date"),
-                end: Date::from_calendar_date(2027, Month::January, 2).expect("valid date"),
+                start: time::macros::date!(2027 - 01 - 01),
+                end: time::macros::date!(2027 - 01 - 02),
             }),
         );
-        let market = create_test_market();
-        let optioned = price_from_oas(
-            &bond,
-            &market,
-            as_of,
-            finstack_quant_valuations_core::pricer::ModelKey::Tree,
-            0.0,
-        )
-        .expect("floor-only price");
-        let mut straight = bond.clone();
-        straight.call_put = None;
-        straight.return_floor = None;
-        let straight_price = price_from_oas(
-            &straight,
-            &market,
-            as_of,
-            finstack_quant_valuations_core::pricer::ModelKey::Tree,
-            0.0,
-        )
-        .expect("fully straight price");
-
-        let base_value = bond.value(&market, as_of).expect("base price");
-        let mut context = MetricContext::new(
-            Arc::new(bond),
-            Arc::new(market),
-            as_of,
-            base_value,
-            MetricContext::default_config(),
-        );
-        let actual = EmbeddedOptionValueCalculator
-            .calculate(&mut context)
-            .expect("floor-only embedded option value");
-
-        assert!(
-            actual.abs() > 1.0e-6,
-            "a binding return floor must not be classified as a straight bond"
-        );
-        assert!(
-            (actual - (optioned - straight_price)).abs() < 1.0e-8,
-            "straight leg must remove call_put and return_floor: actual={actual}, expected={}",
-            optioned - straight_price
-        );
+        // Same state-price calculation with both days of par protection.
+        let actual = standalone_eov(bond, create_test_market());
+        assert!((actual - -52.455_639_915_759_974).abs() < 1e-8, "{actual}");
     }
 
     #[test]
     fn standalone_eov_normalizes_equivalent_clean_and_dirty_quotes() {
-        let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
-        let market = create_test_market();
-        let mut clean_bond = create_callable_bond();
-        clean_bond
+        let mut clean = create_callable_bond();
+        clean
             .instrument_pricing_overrides
             .market_quotes
             .quoted_clean_price_pct = Some(100.0);
-        clean_bond
-            .instrument_pricing_overrides
-            .model_config
-            .tree_steps = Some(16);
-        let quote_context =
-            crate::bond::pricing::settlement::QuoteDateContext::new(&clean_bond, &market, as_of)
-                .expect("quote context");
-        let dirty_amount = quote_context.dirty_from_clean_pct(100.0, clean_bond.notional.amount());
-        let mut dirty_bond = clean_bond.clone();
-        dirty_bond
+        let mut dirty = create_callable_bond();
+        // Jan 3 settlement, two days of ACT/365F accrued on USD 1,000.
+        dirty
             .instrument_pricing_overrides
             .market_quotes
-            .quoted_clean_price_pct = None;
-        dirty_bond
-            .instrument_pricing_overrides
-            .market_quotes
-            .quoted_dirty_price_currency = Some(dirty_amount);
+            .quoted_dirty_price_currency = Some(1_000.273_972_602_739_7);
 
-        let calculate = |bond: Bond| {
-            let base_value = bond.value(&market, as_of).expect("quoted base value");
-            let mut context = MetricContext::new(
-                Arc::new(bond),
-                Arc::new(market.clone()),
-                as_of,
-                base_value,
-                MetricContext::default_config(),
-            );
-            EmbeddedOptionValueCalculator
-                .calculate(&mut context)
-                .expect("standalone EOV")
-        };
-        let from_clean = calculate(clean_bond);
-        let from_dirty = calculate(dirty_bond);
-        assert!(
-            (from_clean - from_dirty).abs() < 1.0e-8,
-            "equivalent settlement clean and dirty quotes must resolve the same OAS: clean={from_clean}, dirty={from_dirty}"
-        );
+        // The independent clean-price solve at conditioned settlement gives 0.010760426685381984 OAS.
+        for bond in [clean, dirty] {
+            let actual = standalone_eov(bond, create_test_market());
+            assert!((actual - -26.919_997_583_734_133).abs() < 1e-8, "{actual}");
+        }
     }
 
     #[test]
@@ -578,8 +433,7 @@ mod tests {
         bond.instrument_pricing_overrides = InstrumentPricingOverrides::default()
             .with_quoted_oas(0.0025)
             .with_hw1f_sigma(0.0)
-            .with_hazard_sigma(0.0)
-            .with_tree_steps(16);
+            .with_hazard_sigma(0.0);
         let market = create_test_market()
             .insert(
                 HazardCurve::builder("USD-CREDIT")
@@ -591,32 +445,10 @@ mod tests {
                     .expect("valid hazard curve"),
             )
             .expect("insert market curve");
-        let pricer = TreePricer::rates_credit(bond_tree_settings(&bond));
-        let optioned = pricer
-            .price_at_oas(&bond, &market, as_of, 25.0)
-            .expect("optioned rates-credit price");
-        let mut straight = bond.clone();
-        straight.call_put = None;
-        let bullet = pricer
-            .price_at_oas(&straight, &market, as_of, 25.0)
-            .expect("straight rates-credit price");
-
-        let base_value = bond.value(&market, as_of).expect("base price");
-        let mut context = MetricContext::new(
-            Arc::new(bond),
-            Arc::new(market),
-            as_of,
-            base_value,
-            MetricContext::default_config(),
-        );
-        let actual = EmbeddedOptionValueCalculator
-            .calculate(&mut context)
-            .expect("embedded option value");
-
-        assert!(
-            (actual - (optioned - bullet)).abs() < 1e-8,
-            "both legs must retain the same hazard/recovery model: actual={actual}, expected={}",
-            optioned - bullet
-        );
+        // Deterministic limit. Independent analytic pricing at the par call
+        // with 2% constant hazard, continuous recovery of 40% of principal
+        // and a 25 bp spread on the log-linear OIS factors.
+        let actual = standalone_eov(bond, market);
+        assert!((actual - -10.883_184_326_674_204).abs() < 1e-8, "{actual}");
     }
 }
