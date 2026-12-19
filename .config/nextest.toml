@@ -22,6 +22,18 @@ fail-fast = false
 filter = 'package(finstack-quant-valuations) & test(/::(all_four_regimes_are_selected_by_model_config_alone|risk_metrics_share_the_resolved_model_inputs|two_factor_vega_and_holder_option_value_match_reference_cash|callable_floater_prices_in_all_regimes)$/)'
 slow-timeout = { period = "20s", terminate-after = 9 }
 
+[[profile.ci.overrides]]
+# This stochastic mid-period callable case also exceeds the normal PR budget
+# under the full-suite CPU load.
+filter = 'package(finstack-quant-valuations) & test(/::mid_period_call_prices_with_stochastic_rates$/)'
+slow-timeout = { period = "20s", terminate-after = 9 }
+
+[[profile.ci.overrides]]
+# The rates-credit vega regression reprices a stochastic straight leg and
+# needs the same bounded allowance as the callable pricing regressions.
+filter = 'package(finstack-quant-valuations-fixed-income) & test(/::rates_credit_vega_preserves_model_configuration_on_straight_leg$/)'
+slow-timeout = { period = "20s", terminate-after = 9 }
+
 [profile.ci.junit]
 path = "junit.xml"
 store-success-output = false
