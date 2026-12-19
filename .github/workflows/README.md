@@ -51,7 +51,7 @@ runs under nextest's `slow` profile, locally and in CI, which kills a test at
 | `release.yml` | push of a `vX.Y.Z` or `vX.Y.Z-rc.N` tag | Version metadata check, both tiers, the upstream check, publish checks, and semver. If all pass, `build-artifacts.yml`, then the GitHub Release (a pre-release for `-rc.N`), and `pages.yml` for numbered `vX.Y.Z` releases. |
 | `build-artifacts.yml` | called by `nightly.yml` and `release.yml` | Wheels, sdist and WASM packages, stamped with the caller's version. |
 | `backport.yml` | pull request into `master` merged or labeled | A cherry-pick pull request into each `release/X.Y` named by a `backport release/X.Y` label. |
-| `pages.yml` | push to `master`; manual; called by `release.yml` | Builds the full static documentation site (`mise run docs-site-pages`) and deploys it to GitHub Pages. |
+| `pages.yml` | push to `master`; manual; called by `release.yml` | Builds the full static documentation site (`mise run docs-site-build`) and deploys it to GitHub Pages. |
 
 ### checks.yml
 
@@ -328,9 +328,10 @@ on manual dispatch, and when called by `release.yml` after a numbered `vX.Y.Z`
 release publishes. It uses `actions/configure-pages` to supply
 `NEXT_PUBLIC_BASE_PATH`, owns the `docs-pages` `Swatinem/rust-cache` key (saved
 on `master`, read-only on release tags), installs nightly after the cache step
-so daily updates do not churn the key, and runs `mise run docs-site-pages`
-(curriculum manifest, references, complete Rust/Python/WASM API docs, Next.js
-static export, `.nojekyll`, and subpath link checks) before uploading
+so daily updates do not churn the key, and runs `mise run docs-site-build`
+(release Python extension build, executed companion labs and lesson snippets,
+curriculum/evidence checks, references, complete Rust/Python/WASM API docs,
+Next.js static export, `.nojekyll`, and subpath link checks) before uploading
 `docs-site/out` and deploying with `actions/deploy-pages`. Concurrency on the
 `pages` group lives on the `deploy` job (not workflow-level) so `release.yml`
 can call it cleanly. The `github-pages` environment allows both `master`

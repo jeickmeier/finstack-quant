@@ -37,9 +37,31 @@ export default async function DomainReferencePage({
       data.root.python?.items.length ||
       data.root.wasm?.items.length,
   );
+  const toc = [
+    ...(data.root.rust?.items ?? []).map((item) => ({
+      title: `Rust · ${item.name}`,
+      url: `#${item.id}`,
+      depth: 2,
+    })),
+    ...(data.root.python?.items ?? []).map((item) => ({
+      title: `Python · ${item.name}`,
+      url: `#${item.id}`,
+      depth: 2,
+    })),
+    ...(data.root.wasm?.items ?? []).map((item) => ({
+      title: `WASM · ${item.name}`,
+      url: `#${item.id}`,
+      depth: 2,
+    })),
+  ];
 
   return (
-    <DocsPage full breadcrumb={{ enabled: false }} footer={{ enabled: false }}>
+    <DocsPage
+      toc={toc}
+      full={toc.length === 0}
+      breadcrumb={{ enabled: false }}
+      footer={{ enabled: false }}
+    >
       <div id="main-content" className="api-header">
         <nav className="api-breadcrumb" aria-label="Breadcrumb">
           <Link href="/reference">API Reference</Link>
@@ -110,9 +132,22 @@ export default async function DomainReferencePage({
             />
           </div>
           <div id="api-symbols-root">
-            <ApiLanguageSection language="rust" data={data.root.rust} />
-            <ApiLanguageSection language="python" data={data.root.python} />
-            <ApiLanguageSection language="wasm" data={data.root.wasm} />
+            <ApiLanguageSection
+              language="rust"
+              data={data.root.rust}
+              complete={index.rust_complete}
+              hasSubmodules={data.modules.length > 0}
+            />
+            <ApiLanguageSection
+              language="python"
+              data={data.root.python}
+              hasSubmodules={data.modules.length > 0}
+            />
+            <ApiLanguageSection
+              language="wasm"
+              data={data.root.wasm}
+              hasSubmodules={data.modules.length > 0}
+            />
           </div>
         </section>
       )}

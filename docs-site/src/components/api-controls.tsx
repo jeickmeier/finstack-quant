@@ -88,6 +88,32 @@ export function ApiFilterBox({
       const matched = !normalized || text.includes(normalized);
       node.hidden = !matched;
       if (matched) visible += 1;
+
+      const memberDetails = node.querySelectorAll<HTMLDetailsElement>('details.api-details');
+      for (const details of memberDetails) {
+        if (!normalized) {
+          if (details.dataset.wasOpen !== undefined) {
+            details.open = details.dataset.wasOpen === 'true';
+            delete details.dataset.wasOpen;
+          }
+          continue;
+        }
+        const members = details.querySelectorAll<HTMLElement>('.api-member');
+        const hasMemberMatch =
+          matched &&
+          Array.from(members).some((member) =>
+            (member.textContent?.toLowerCase() ?? '').includes(normalized),
+          );
+        if (hasMemberMatch) {
+          if (details.dataset.wasOpen === undefined) {
+            details.dataset.wasOpen = String(details.open);
+          }
+          details.open = true;
+        } else if (details.dataset.wasOpen !== undefined) {
+          details.open = details.dataset.wasOpen === 'true';
+          delete details.dataset.wasOpen;
+        }
+      }
     }
     setMatchCount(normalized ? visible : null);
   }, [query, targetSelector, itemSelector]);

@@ -26,8 +26,14 @@ function buildApiSearchIndexes() {
       structuredData: {
         headings: rootItems.map((item) => ({ id: item.id, content: item.name })),
         contents: rootItems
-          .filter((item) => item.summary)
-          .map((item) => ({ heading: item.id, content: `${item.name}: ${item.summary}` })),
+          .filter((item) => item.summary || item.members?.length)
+          .map((item) => {
+            const memberNames = item.members?.length
+              ? ` — ${item.members.map((m) => m.name).join(', ')}`
+              : '';
+            const body = item.summary ? `: ${item.summary}` : '';
+            return { heading: item.id, content: `${item.name}${body}${memberNames}` };
+          }),
       },
     });
 
@@ -45,8 +51,14 @@ function buildApiSearchIndexes() {
         structuredData: {
           headings: modItems.map((item) => ({ id: item.id, content: item.name })),
           contents: modItems
-            .filter((item) => item.summary)
-            .map((item) => ({ heading: item.id, content: `${item.name}: ${item.summary}` })),
+            .filter((item) => item.summary || item.members?.length)
+            .map((item) => {
+              const memberNames = item.members?.length
+                ? ` — ${item.members.map((m) => m.name).join(', ')}`
+                : '';
+              const body = item.summary ? `: ${item.summary}` : '';
+              return { heading: item.id, content: `${item.name}${body}${memberNames}` };
+            }),
         },
       });
     }

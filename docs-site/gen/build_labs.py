@@ -7,6 +7,8 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 import json
 import os
 from pathlib import Path
+import posixpath
+import re
 import shutil
 import subprocess
 import sys
@@ -59,10 +61,48 @@ def published_notebooks() -> set[str]:
     return {name for lesson in curriculum(SITE) for name in lesson_notebook_names(lesson)}
 
 
+def _normalized_base_path() -> str:
+    stripped = os.environ.get("NEXT_PUBLIC_BASE_PATH", "").strip().strip("/")
+    return f"/{stripped}" if stripped else ""
+
+
+_LAB_ANCHOR_RE = re.compile(r'<a\b([^>]*?)href="([^"]+)"([^>]*)>(.*?)</a>', re.IGNORECASE | re.DOTALL)
+_EXTERNAL_LAB_PREFIXES = ("http://", "https://", "mailto:", "#", "data:")
+
+
+def _rewrite_lab_html_links(html: str, relative: str, published: set[str], base_path: str) -> str:
+    """Prefix root-relative site links and normalize relative `.ipynb` links in exported lab HTML."""
+    prefix = f"/{base_path.strip('/')}" if base_path.strip("/") else ""
+    nb_dir = posixpath.dirname(relative.replace("\\", "/"))
+
+    def replace(match: re.Match[str]) -> str:
+        before, href, after, inner = match.groups()
+        if href.startswith(_EXTERNAL_LAB_PREFIXES):
+            return match.group(0)
+        has_target = "target=" in before.lower() or "target=" in after.lower()
+        target_attr = "" if has_target else ' target="_top"'
+        if ".ipynb" in href:
+            path_part, sep, frag = href.partition("#")
+            if path_part.endswith(".ipynb"):
+                resolved = posixpath.normpath(posixpath.join(nb_dir, path_part) if nb_dir else path_part)
+                if resolved in published:
+                    slug = resolved.removesuffix(".ipynb")
+                    anchor = f"#{frag}" if sep else ""
+                    return f'<a{before}href="{prefix}/labs/{slug}/{anchor}"{target_attr}{after}>{inner}</a>'
+                return f"{inner} (<code>{href}</code>)"
+        if href.startswith("/"):
+            new_href = f"{prefix}{href}" if prefix and href != prefix and not href.startswith(prefix + "/") else href
+            return f'<a{before}href="{new_href}"{target_attr}{after}>{inner}</a>'
+        return match.group(0)
+
+    return _LAB_ANCHOR_RE.sub(replace, html)
+
+
 def lab_provenance() -> dict:
     """Bind every result to the runner, builder and strict execution policy."""
     return {
         "execution_policy": LAB_EXECUTION_POLICY,
+        "base_path": _normalized_base_path(),
         "runner_sha256": digest(NOTEBOOKS / "run_all_notebooks.py"),
         "builder_sha256": digest(Path(__file__).resolve()),
         "publication_filter_sha256": digest(Path(publication_source.__file__).resolve()),
@@ -732,8 +772,6 @@ def export_notebook(
 
     slug = str(Path(relative).with_suffix(""))
     asset = SITE / "public" / "lab-assets" / slug
-    base_prefix = os.environ.get("NEXT_PUBLIC_BASE_PATH", "").strip().strip("/")
-    url_prefix = f"/{base_prefix}" if base_prefix else ""
     title = next(
         (
             cell.source.splitlines()[0].lstrip("# ")
@@ -745,6 +783,8 @@ def export_notebook(
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         html, _ = HTMLExporter(template_name="lab").from_notebook_node(notebook)
+        published = published_notebooks() if (SITE / "curriculum.toml").is_file() else set()
+        html = _rewrite_lab_html_links(html, relative, published, _normalized_base_path())
         markdown, resources = MarkdownExporter().from_notebook_node(
             notebook, resources={"unique_key": asset.name, "output_files_dir": asset.name + "_files"}
         )
@@ -755,8 +795,8 @@ def export_notebook(
         + json.dumps("Executed Python lab with complete source and rich results.")
         + "\n---\n\n"
         + f'<LabHtml src="/lab-assets/{slug}.html" />\n\n'
-        + f"[Download executed notebook]({url_prefix}/lab-assets/{slug}.ipynb) · "
-        + f"[Download Markdown]({url_prefix}/lab-assets/{slug}.md)\n"
+        + f"[Download executed notebook](/lab-assets/{slug}.ipynb) · "
+        + f"[Download Markdown](/lab-assets/{slug}.md)\n"
     )
     _install_lab_artifacts(path, relative, html, markdown, resources, lab_page)
     return {
@@ -775,6 +815,8 @@ def execute_notebook_copy(
 ) -> subprocess.CompletedProcess[str]:
     """Run one copied notebook through the original strict notebook runner."""
     worker_env = execution_environment(BUILD) if env is None else env.copy()
+    # Jupyter kernels render plt.show() inline; Agg raises NonGuiException warnings under strict mode.
+    worker_env["MPLBACKEND"] = "module://matplotlib_inline.backend_inline"
     return subprocess.run(
         [
             sys.executable,

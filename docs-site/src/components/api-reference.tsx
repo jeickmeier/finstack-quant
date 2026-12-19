@@ -45,9 +45,9 @@ export function ApiCompletenessBanner({ index }: { index: ApiIndex }) {
   );
 }
 
-function MemberRow({ member }: { member: ApiMember }) {
+function MemberRow({ member, parentId }: { member: ApiMember; parentId: string }) {
   return (
-    <div className="api-member">
+    <div id={`${parentId}-${member.name}`} className="api-member">
       <div className="api-member-head">
         <span className="api-kind">{member.kind}</span>
         <code>{member.signature}</code>
@@ -88,7 +88,8 @@ export function ApiSymbolCard({
   codeLang: string;
 }) {
   const twins = item.twins ? Object.entries(item.twins) : [];
-  const filterText = `${item.name} ${item.summary} ${item.signature} ${language}`.toLowerCase();
+  const memberNames = item.members?.map((m) => m.name).join(' ') ?? '';
+  const filterText = `${item.name} ${item.summary} ${item.signature} ${memberNames} ${language}`.toLowerCase();
 
   return (
     <article
@@ -178,7 +179,11 @@ export function ApiSymbolCard({
           <summary>Members ({item.members.length})</summary>
           <div className="api-members">
             {item.members.map((member) => (
-              <MemberRow key={`${member.kind}-${member.name}`} member={member} />
+              <MemberRow
+                key={`${member.kind}-${member.name}`}
+                member={member}
+                parentId={item.id}
+              />
             ))}
           </div>
         </details>
@@ -190,9 +195,13 @@ export function ApiSymbolCard({
 export function ApiLanguageSection({
   language,
   data,
+  complete = true,
+  hasSubmodules = false,
 }: {
   language: ApiLanguage;
   data: ApiModuleLanguageData | null;
+  complete?: boolean;
+  hasSubmodules?: boolean;
 }) {
   if (!data) return null;
   const codeLang = language === 'wasm' ? 'typescript' : language;
@@ -211,11 +220,13 @@ export function ApiLanguageSection({
       </div>
       {data.summary && <p className="api-section-summary">{data.summary}</p>}
       {data.items.length === 0 ? (
-        <p className="api-empty-note">
-          {language === 'rust'
-            ? 'No item signatures loaded yet. Run `mise run docs-site-api` to generate full Rustdoc JSON.'
-            : 'No public symbols directly exported at this path.'}
-        </p>
+        hasSubmodules ? null : (
+          <p className="api-empty-note">
+            {language === 'rust' && !complete
+              ? 'No item signatures loaded yet. Run `mise run docs-site-api` to generate full Rustdoc JSON.'
+              : 'No public symbols directly exported at this path.'}
+          </p>
+        )
       ) : (
         <div className="api-symbol-list">
           {data.items.map((item) => (
