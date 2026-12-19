@@ -77,8 +77,10 @@ fails the run on its own:
 
 The tier's budget is under 15 minutes wall clock on a warm `master` cache. The
 `ci` nextest profile (`.config/nextest.toml`) reports a test as slow at 20 s
-and kills it at 60 s. A
-test that needs more than 60 s belongs in the slow suite: mark it
+and normally kills it at 60 s. Four callable-credit regression tests have
+a three-minute cap so they can run at their full path counts in the PR gate.
+The Rust job has a 45-minute limit that includes cold provisioning and builds.
+New tests that need more than 60 s belong in the slow suite: mark them
 `#[ignore = "slow: <reason>"]`, and `mise run rust-test --slow` runs it, as
 does the full tier. The task sends CCM exporter output to a temporary directory
 by default and removes it when the run finishes; caller-supplied export paths

@@ -246,7 +246,7 @@ jobs:
 
   # ============================================
   # Test Rust — uninstrumented cargo nextest lib and integration tests under
-  # the `ci` profile, which reports tests slow at 20 s and kills them at 60 s.
+  # the `ci` profile, which reports tests slow at 20 s and normally kills at 60 s.
   # Skipped under `fast-tests-in-full-tier`: Rust coverage in full-checks.yml
   # runs the same tests, and the ignored Rust suite there saves this job's cache.
   # ============================================
@@ -254,7 +254,8 @@ jobs:
     name: Test Rust
     if: ${{ !inputs.fast-tests-in-full-tier }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # Include toolchain provisioning and a cold test build as well as execution.
+    timeout-minutes: 45
     needs: prime-cache
 
     env:

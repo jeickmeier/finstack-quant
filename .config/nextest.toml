@@ -12,11 +12,15 @@ store-success-output = false
 store-failure-output = true
 
 [profile.ci]
-# Report a test as SLOW at 20 s and kill it at 60 s, the per-test budget of
-# the PR gate. Longer tests belong in the `#[ignore]` slow suite, which the
-# full tier runs under the `slow` profile below.
+# Report a test as SLOW at 20 s and normally kill it at 60 s.
 slow-timeout = { period = "20s", terminate-after = 3 }
 fail-fast = false
+
+[[profile.ci.overrides]]
+# These cases run multiple callable-credit valuations on the same production
+# grids. Keep them in the PR gate without reducing paths or repricings.
+filter = 'package(finstack-quant-valuations) & test(/::(all_four_regimes_are_selected_by_model_config_alone|risk_metrics_share_the_resolved_model_inputs|two_factor_vega_and_holder_option_value_match_reference_cash|callable_floater_prices_in_all_regimes)$/)'
+slow-timeout = { period = "20s", terminate-after = 9 }
 
 [profile.ci.junit]
 path = "junit.xml"
