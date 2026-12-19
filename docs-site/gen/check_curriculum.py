@@ -27,6 +27,7 @@ from common import (
     lesson_labs,
     lesson_notebook_names,
     lesson_notebooks,
+    load_notebook_cached,
     notebook_closure,
     notebook_dependencies,
     read_lab_report,
@@ -35,6 +36,7 @@ from common import (
     write_json,
 )
 from materialize_notebook_blocks import materialize_lesson
+from mdx_utils import visible_mdx
 from run_lesson_snippets import (
     canonical_execution_blocks,
     canonical_validation_manifest,
@@ -265,27 +267,7 @@ def validate_fixture_sources(manifest: dict, fixture_ids: set[str]) -> list[str]
     return errors
 
 
-def _visible_mdx(text: str) -> str:
-    """Mask fenced code and comments while preserving source offsets."""
-
-    def mask(value: str) -> str:
-        return "".join(character if character in "\r\n" else " " for character in value)
-
-    visible = []
-    fence = None
-    for line in text.splitlines(keepends=True):
-        match = re.match(r"^ {0,3}(`{3,}+|~{3,}+)(.*)$", line.rstrip("\r\n"))
-        if fence is None:
-            if match:
-                fence = match[1]
-                visible.append(mask(line))
-            else:
-                visible.append(line)
-        else:
-            visible.append(mask(line))
-            if match and match[1][0] == fence[0] and len(match[1]) >= len(fence) and not match[2].strip():
-                fence = None
-    return re.sub(r"\{/\*.*?\*/\}|<!--.*?-->", lambda match: mask(match[0]), "".join(visible), flags=re.S)
+_visible_mdx = visible_mdx
 
 
 def validate_fixture_builds(record: dict, body: str, fixture_sources: dict) -> list[str]:
@@ -311,7 +293,11 @@ def validate_fixture_builds(record: dict, body: str, fixture_sources: dict) -> l
 
     introduced = record.get("introduces", [])
     build_counts = Counter(fixture for fixture, _, _ in builds)
-    first_block = body.find("notebook-block")
+    visible_no_comments = visible_mdx(body, mask_comments=False)
+    marker_match = re.search(r"(?:<!--|\{/\*)\s*notebook-block\b", visible_no_comments)
+    exec_match = re.search(r"<ExecutedOutput\b", visible)
+    positions = [m.start() for m in (marker_match, exec_match) if m is not None]
+    first_block = min(positions) if positions else -1
     for fixture in introduced:
         if build_counts[fixture] != 1:
             errors.append(f"{identifier}: fixture {fixture} needs exactly one visible FixtureBuild")
@@ -382,11 +368,12 @@ def _shared_export_sources(notebook_root: Path) -> dict[str, str]:
     return exports
 
 
-def _shared_source_imports(notebook: dict, notebook_root: Path) -> set[str]:
+def _shared_source_imports(notebook: dict, notebook_root: Path, exports: dict[str, str] | None = None) -> set[str]:
     """Return concrete ``_shared`` Python sources imported by one notebook."""
     sources = set()
     init_source = "_shared/__init__.py"
-    exports = _shared_export_sources(notebook_root)
+    if exports is None:
+        exports = _shared_export_sources(notebook_root)
     for cell in notebook.get("cells", []):
         source = _notebook_source(cell)
         if cell.get("cell_type") != "code" or not source.strip():
@@ -525,7 +512,7 @@ def validate_instrument_fixture_usage(records: list[dict], notebook_root: Path =
             record, graph, by_id, include_examples=True
         ):
             for relative in sorted(notebook_closure([mapped], notebook_root)):
-                notebook = json.loads(contained(notebook_root, relative).read_text())
+                notebook = load_notebook_cached(contained(notebook_root, relative))
                 imported, unknown = _instrument_fixture_imports(notebook)
                 for name in sorted(unknown):
                     if name in _INLINE_ONLY_INSTRUMENT_NAMES:
@@ -551,6 +538,7 @@ def validate_shared_source_usage(records: list[dict], manifest: dict, notebook_r
     for fixture, paths in manifest.get("fixture_sources", {}).items():
         for source in paths:
             owners.setdefault(source, set()).add(fixture)
+    exports = _shared_export_sources(notebook_root)
     for record in records:
         lesson_id = record["id"]
         available_lessons = {lesson_id, *_dependency_closure(graph, graph.get(lesson_id, []))}
@@ -558,8 +546,8 @@ def validate_shared_source_usage(records: list[dict], manifest: dict, notebook_r
             fixture for available in available_lessons for fixture in by_id.get(available, {}).get("fixtures", [])
         }
         for relative in sorted(notebook_closure(lesson_notebook_names(record), notebook_root)):
-            notebook = json.loads(contained(notebook_root, relative).read_text())
-            for source in sorted(_shared_source_imports(notebook, notebook_root)):
+            notebook = load_notebook_cached(contained(notebook_root, relative))
+            for source in sorted(_shared_source_imports(notebook, notebook_root, exports)):
                 source_owners = owners.get(source, set())
                 if not source_owners:
                     errors.append(f"{lesson_id}: {relative} imports unowned shared source {source}")
@@ -636,7 +624,7 @@ def validate_track_fixture_calls(records: list[dict], notebook_root: Path = NOTE
     }
     notebooks = {name for record in records for name in lesson_notebook_names(record)}
     for relative in sorted(notebooks):
-        notebook = json.loads(contained(notebook_root, relative).read_text())
+        notebook = load_notebook_cached(contained(notebook_root, relative))
         modules, direct = _shared_imports(notebook, "analyst_tracks")
         if not modules and not direct:
             continue
@@ -672,7 +660,7 @@ def validate_book_stage_calls(records: list[dict], notebook_root: Path = NOTEBOO
     owners = {fixture: record["id"] for record in records for fixture in record.get("introduces", [])}
     notebooks = {name for record in records for name in lesson_notebook_names(record)}
     for relative in sorted(notebooks):
-        notebook = json.loads(contained(notebook_root, relative).read_text())
+        notebook = load_notebook_cached(contained(notebook_root, relative))
         modules, direct = _shared_imports(notebook, "analyst_book")
         if not modules and not direct:
             continue
@@ -714,7 +702,7 @@ def _lab_notebook_stage_errors(
 ) -> list[str]:
     """Validate one lab notebook or recursively exposed dependency."""
     errors = []
-    notebook = json.loads(contained(notebook_root, exposed_relative).read_text())
+    notebook = load_notebook_cached(contained(notebook_root, exposed_relative))
     track_modules, track_direct = _shared_imports(notebook, "analyst_tracks")
     book_modules, book_direct = _shared_imports(notebook, "analyst_book")
     location = (
@@ -841,10 +829,12 @@ def check_evidence(
     lab_evidence: dict,
     fixture_hash: str,
     runtime: dict | None = None,
+    provenance: dict | None = None,
 ) -> list[str]:
     """Reject missing or stale execution output for snippets and companion labs."""
     identifier = record["id"]
     current_runtime = runtime_identity() if runtime is None else runtime
+    current_provenance = snippet_provenance() if provenance is None else provenance
     errors = []
     for notebook in lesson_labs(record):
         lab = lab_evidence.get(notebook, {})
@@ -866,7 +856,7 @@ def check_evidence(
         or captured.get("fixtures_sha256") != fixture_hash
         or captured.get("notebooks_sha256") != lesson_notebooks(record)
         or captured.get("runtime") != current_runtime
-        or any(captured.get(key) != value for key, value in snippet_provenance().items())
+        or any(captured.get(key) != value for key, value in current_provenance.items())
     )
     if evidence_stale:
         errors.append(f"{identifier}: missing, failed or stale snippet evidence")
@@ -882,7 +872,11 @@ def check_evidence(
 
 
 def check(
-    site: Path = SITE, check_api: bool = False, require_evidence: bool = False, skip_evidence: bool = False
+    site: Path = SITE,
+    check_api: bool = False,
+    require_evidence: bool = False,
+    skip_evidence: bool = False,
+    skip_lab_report: bool = False,
 ) -> tuple[list[str], list[dict]]:
     """Validate the authored curriculum and return its frontend projection.
 
@@ -906,13 +900,14 @@ def check(
     projected = []
     lab_report = read_lab_report(site / ".build")
     lab_evidence = lab_entries_by_notebook(lab_report)
-    if require_evidence:
+    if require_evidence and not skip_lab_report:
         from build_labs import lab_report_errors
 
         errors.extend(lab_report_errors(lab_report))
     references = reference_anchors((REPO / "docs" / "REFERENCES.md").read_text())
     fixture_hash = fixture_digest()
     runtime = None if skip_evidence else runtime_identity()
+    provenance = None if skip_evidence else snippet_provenance()
     expected_ids = (
         {f"1.{n}" for n in range(1, 6)}
         | {f"2.{n}" for n in range(1, 9)}
@@ -930,7 +925,10 @@ def check(
             if not ID_PATTERN.fullmatch(identifier):
                 raise ValueError(f"Invalid lesson ID {identifier}")
             path = contained(site / "content" / "learn", record["path"])
-            materialize_lesson(record, content_root=site / "content" / "learn", notebook_root=NOTEBOOKS)
+            if not skip_evidence:
+                materialize_lesson(
+                    record, content_root=site / "content" / "learn", notebook_root=NOTEBOOKS, check_only=True
+                )
             metadata, body = frontmatter(path)
             errors.extend(check_metadata(record, metadata, references, fixture_ids, check_api))
             errors.extend(validate_fixture_builds(record, body, manifest.get("fixture_sources", {})))
@@ -945,12 +943,15 @@ def check(
             if metadata.get("status") == "published":
                 if not lesson_labs(record):
                     errors.append(f"{identifier}: published lesson has no lab")
+                visible_body = _visible_mdx(body)
                 sections = ["DeskContext", "Standard", "BuildIt", "LabCard", "Exercise", "CheckYourself"]
-                positions = [body.find(f"<{section}") for section in sections]
+                positions = [visible_body.find(f"<{section}") for section in sections]
                 if min(positions) < 0 or positions != sorted(positions):
                     errors.append(f"{identifier}: missing or out-of-order required lesson sections")
             if (metadata.get("status") == "published" and not skip_evidence) or require_evidence:
-                errors.extend(check_evidence(record, path, blocks, site, lab_evidence, fixture_hash, runtime))
+                errors.extend(
+                    check_evidence(record, path, blocks, site, lab_evidence, fixture_hash, runtime, provenance)
+                )
             projected.append({**record, **metadata})
         except (ValueError, TypeError, OSError, KeyError, SyntaxError) as error:
             errors.append(f"{identifier}: {error}")
@@ -961,6 +962,11 @@ def main() -> int:
     """Validate the manifest and emit the site reader's generated JSON."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check-api", action="store_true")
+    parser.add_argument(
+        "--skip-lab-report",
+        action="store_true",
+        help="skip re-running lab_report_errors when an earlier gate stage already verified it",
+    )
     evidence = parser.add_mutually_exclusive_group()
     evidence.add_argument("--require-evidence", action="store_true")
     evidence.add_argument(
@@ -970,7 +976,10 @@ def main() -> int:
     )
     args = parser.parse_args()
     errors, records = check(
-        check_api=args.check_api, require_evidence=args.require_evidence, skip_evidence=args.skip_evidence
+        check_api=args.check_api,
+        require_evidence=args.require_evidence,
+        skip_evidence=args.skip_evidence,
+        skip_lab_report=args.skip_lab_report,
     )
     if errors:
         print("\n".join(errors), file=sys.stderr)

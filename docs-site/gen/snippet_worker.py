@@ -178,17 +178,26 @@ def restrict_notebook_access(allowed_root: Path) -> set[str]:
     return violations
 
 
-def main() -> None:
-    """Execute the supplied sequence and capture designated block outputs."""
-    request = json.loads(Path(sys.argv[1]).read_text())
-    lesson_id = require_segments(request)
+def _verify_worker_runtime(request: dict) -> None:
+    """Confirm the worker interpreter and loaded extension match the parent snapshot."""
     expected = request["expected_runtime"]
     if Path(sys.executable).resolve() != Path(expected["python_executable"]):
         raise RuntimeError("Snippet worker interpreter does not match the recorded runtime")
     extension = __import__("finstack_quant.finstack_quant", fromlist=["finstack_quant"])
-    extension_sha256 = hashlib.sha256(Path(extension.__file__).read_bytes()).hexdigest()
-    if extension_sha256 != expected["extension_sha256"]:
-        raise RuntimeError("Snippet worker loaded a different finstack extension")
+    extension_file = Path(extension.__file__)
+    expected_stat = request.get("expected_extension_stat")
+    stat = extension_file.stat()
+    if expected_stat != [stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns]:
+        extension_sha256 = hashlib.sha256(extension_file.read_bytes()).hexdigest()
+        if extension_sha256 != expected["extension_sha256"]:
+            raise RuntimeError("Snippet worker loaded a different finstack extension")
+
+
+def main() -> None:
+    """Execute the supplied sequence and capture designated block outputs."""
+    request = json.loads(Path(sys.argv[1]).read_text())
+    lesson_id = require_segments(request)
+    _verify_worker_runtime(request)
     warnings.simplefilter("error")
     notebook_violations = restrict_notebook_access(Path(request["allowed_notebook_root"]))
     publish_assets = request.get("publish_assets", True)

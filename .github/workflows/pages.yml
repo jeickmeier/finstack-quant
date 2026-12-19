@@ -1,0 +1,113 @@
+name: Pages
+
+# Build and deploy the full static documentation site (Analyst Program lessons,
+# unified Rust/Python/WASM API reference, setup, bibliography, and search) to
+# GitHub Pages via `mise run docs-site-pages`. Triggered on pushes to master,
+# manual dispatch, and called by release.yml on every numbered release.
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# No workflow-level `concurrency`: as a called workflow it would share the
+# caller's group; `deploy` owns the `pages` group below.
+
+env:
+  UV_PYTHON_DOWNLOADS: never
+
+jobs:
+  build:
+    name: Build docs site
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+
+    env:
+      CARGO_BUILD_JOBS: 4
+      CARGO_INCREMENTAL: 0
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS: "-C debuginfo=0 -C strip=symbols"
+      # Avoids rust-lld SIGBUS on large wasm-bindgen describe-export lists (LLVM #195482).
+      CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS: "-C debuginfo=0"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up swap space
+        uses: pierotofy/set-swap-space@fc79b3f67fa8a838184ce84a674ca12238d2c761 # v1.0 line, master @ 2025-05-08
+        with:
+          swap-size-gb: 10
+
+      - name: Provision toolchain (mise)
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          cache: true
+          cache_save: false
+        env:
+          # Avoid concurrent rustup component fetches racing on ~/.rustup/downloads/*.partial.
+          MISE_JOBS: "1"
+
+      # Keeps the runner image's preinstalled stable out of the rust-cache key.
+      - name: Remove the runner image's Rust toolchain
+        run: rustup toolchain uninstall stable
+
+      # Before installing nightly so daily nightly updates do not churn the cache key.
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: docs-pages
+          save-if: ${{ github.ref == 'refs/heads/master' }}
+
+      - name: Ensure nightly for rustdoc JSON
+        run: rustup toolchain install nightly --profile minimal
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          save-cache: false
+
+      - name: Set up Python environment
+        run: |
+          uv venv --python 3.14
+          echo "${{ github.workspace }}/.venv/bin" >> $GITHUB_PATH
+          uv sync --locked --no-build --no-install-project
+
+      - name: Install WASM dependencies
+        run: npm ci --ignore-scripts
+        working-directory: finstack-quant-wasm
+
+      - name: Configure GitHub Pages
+        id: pages
+        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+
+      - name: Build documentation site
+        env:
+          NEXT_PUBLIC_BASE_PATH: ${{ steps.pages.outputs.base_path }}
+        run: mise run docs-site-pages
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: docs-site/out
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency:
+      group: "pages"
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

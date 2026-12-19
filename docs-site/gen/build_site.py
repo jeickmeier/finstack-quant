@@ -37,8 +37,16 @@ def main() -> int:
         [sys.executable, str(SITE / "gen" / "build_labs.py"), *extra],
         [sys.executable, str(SITE / "gen" / "verify_prerequisites.py")],
         [sys.executable, str(SITE / "gen" / "check_coverage.py")],
-        [sys.executable, str(SITE / "gen" / "check_curriculum.py"), "--check-api", "--require-evidence"],
+        [
+            sys.executable,
+            str(SITE / "gen" / "check_curriculum.py"),
+            "--check-api",
+            "--require-evidence",
+            "--skip-lab-report",
+        ],
+        [sys.executable, str(SITE / "gen" / "build_api_docs.py"), "--require-complete"],
         ["npm", "run", "build"],
+        [sys.executable, "-c", "from pathlib import Path; Path('out/.nojekyll').write_text('', encoding='utf-8')"],
         [sys.executable, str(SITE / "gen" / "check_links.py")],
     ]
     report = {"started_utc": datetime.now(UTC).isoformat(), "status": "running", "stages": []}

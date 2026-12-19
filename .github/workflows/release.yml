@@ -14,6 +14,8 @@ name: Release
 #      (everything above `## Itemized changes`), and the release is
 #      marked latest; a candidate is a pre-release whose notes list the pull
 #      requests since the previous tag and the master commits it leaves out.
+#   4. Docs, for numbered releases only: republish the full documentation site
+#      to GitHub Pages (pages.yml).
 #
 # A failed gate leaves the tag without a release. Fix forward, then delete and
 # re-push the tag (or push the next patch version or candidate).
@@ -261,3 +263,14 @@ jobs:
           overwrite_files: true
           prerelease: ${{ env.PRERELEASE == 'true' }}
           make_latest: ${{ env.PRERELEASE == 'true' && 'false' || 'true' }}
+
+  # ── Docs ────────────────────────────────────────────────────────
+  pages:
+    name: Publish Docs Site
+    needs: [version, publish]
+    if: needs.version.outputs.prerelease == 'false'
+    uses: ./.github/workflows/pages.yml
+    permissions:
+      contents: read
+      pages: write
+      id-token: write

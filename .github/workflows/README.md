@@ -48,9 +48,10 @@ runs under nextest's `slow` profile, locally and in CI, which kills a test at
 | `full-checks.yml` | manual on any branch; called by `nightly.yml` and `release.yml` | The full tier: Rust and Python coverage, SonarQube (`master` only), docs and doctests, and the slow Rust and Python suites. |
 | `pr.yml` | pull request into `master` or `release/**` | The fast tier, the upstream check for release branches, then the `PR gate` check the rulesets require. |
 | `nightly.yml` | daily 06:00 UTC; manual | Both tiers, then, if `master` moved, `build-artifacts.yml` at `X.Y.Z-dev.YYYYMMDDHHMM`, and the rolling `nightly` pre-release. |
-| `release.yml` | push of a `vX.Y.Z` or `vX.Y.Z-rc.N` tag | Version metadata check, both tiers, the upstream check, publish checks, and semver. If all pass, `build-artifacts.yml`, then the GitHub Release (a pre-release for `-rc.N`). |
+| `release.yml` | push of a `vX.Y.Z` or `vX.Y.Z-rc.N` tag | Version metadata check, both tiers, the upstream check, publish checks, and semver. If all pass, `build-artifacts.yml`, then the GitHub Release (a pre-release for `-rc.N`), and `pages.yml` for numbered `vX.Y.Z` releases. |
 | `build-artifacts.yml` | called by `nightly.yml` and `release.yml` | Wheels, sdist and WASM packages, stamped with the caller's version. |
 | `backport.yml` | pull request into `master` merged or labeled | A cherry-pick pull request into each `release/X.Y` named by a `backport release/X.Y` label. |
+| `pages.yml` | push to `master`; manual; called by `release.yml` | Builds the full static documentation site (`mise run docs-site-pages`) and deploys it to GitHub Pages. |
 
 ### checks.yml
 
@@ -312,8 +313,28 @@ the `master` commits the candidate leaves out
 list of pull requests since the previous tag. Artifacts are attached to the
 GitHub Release only; nothing is pushed to crates.io, PyPI, or npm.
 
+**Publish Docs Site** runs after `publish` for numbered `vX.Y.Z` releases only
+(skipped for `-rc.N` pre-releases): it calls `pages.yml` to rebuild and
+republish the full documentation site to GitHub Pages.
+
 A failed gate leaves the tag without a release. Fix forward, then delete and
 re-push the tag, or tag the next patch version or candidate.
+
+### pages.yml
+
+Builds and deploys `docs-site/` to GitHub Pages
+(`https://jeickmeier.github.io/finstack-quant/`) on every push to `master`,
+on manual dispatch, and when called by `release.yml` after a numbered `vX.Y.Z`
+release publishes. It uses `actions/configure-pages` to supply
+`NEXT_PUBLIC_BASE_PATH`, owns the `docs-pages` `Swatinem/rust-cache` key (saved
+on `master`, read-only on release tags), installs nightly after the cache step
+so daily updates do not churn the key, and runs `mise run docs-site-pages`
+(curriculum manifest, references, complete Rust/Python/WASM API docs, Next.js
+static export, `.nojekyll`, and subpath link checks) before uploading
+`docs-site/out` and deploying with `actions/deploy-pages`. Concurrency on the
+`pages` group lives on the `deploy` job (not workflow-level) so `release.yml`
+can call it cleanly. The `github-pages` environment allows both `master`
+(branch) and `v*.*.*` (tag) deployments.
 
 ## Issue templates
 
