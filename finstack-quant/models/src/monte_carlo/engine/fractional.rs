@@ -321,8 +321,17 @@ where
             batch.fbm_gen.num_steps()
         )));
     }
+    if let Some(process_h) = batch.process.hurst_exponent() {
+        let gen_h = batch.fbm_gen.hurst();
+        if !gen_h.is_finite() || (gen_h - process_h).abs() > 1e-12 {
+            return Err(Error::Validation(format!(
+                "Volterra generator Hurst exponent ({gen_h}) must match process Hurst exponent ({process_h})"
+            )));
+        }
+    }
     let gen_dt = batch.fbm_gen.dt();
-    let dt_tol = 1e-12 * gen_dt.abs().max(1.0);
+    let t_end = batch.time_grid.time(num_steps);
+    let dt_tol = (1e-12 * gen_dt.abs()).max(16.0 * f64::EPSILON * t_end.abs());
     for step in 0..num_steps {
         let grid_dt = batch.time_grid.dt(step);
         if !grid_dt.is_finite() || (grid_dt - gen_dt).abs() > dt_tol {
@@ -341,12 +350,45 @@ where
     if batch.num_paths == 0 {
         return Ok(Vec::new());
     }
+    if batch.num_paths > super::MAX_NUM_PATHS {
+        return Err(Error::Validation(format!(
+            "fractional batch path count ({}) exceeds maximum {}",
+            batch.num_paths,
+            super::MAX_NUM_PATHS
+        )));
+    }
     // Even chunk sizes guarantee `start * normals_per_path` is always even
     // regardless of whether `num_steps` is odd or even.
     let chunk_size = (batch.num_paths / 64).clamp(128, 4096) & !1;
     let chunk_count = batch.num_paths.div_ceil(chunk_size);
-    let chunk_results =
-        finstack_quant_core::parallel::try_map_ordered(0..chunk_count, |chunk_idx| {
+    const MAX_FRACTIONAL_BATCH_WORKSPACE_BYTES: u64 = 512 * 1024 * 1024;
+    #[cfg(not(target_arch = "wasm32"))]
+    let workers = std::thread::available_parallelism()
+        .map(usize::from)
+        .unwrap_or(1)
+        .min(chunk_count) as u64;
+    #[cfg(target_arch = "wasm32")]
+    let workers = 1_u64;
+    let result_bytes = if chunk_count == 1 {
+        (batch.num_paths as u64).saturating_mul(8)
+    } else {
+        (batch.num_paths as u64).saturating_mul(16).saturating_add(
+            (chunk_count as u64).saturating_mul(std::mem::size_of::<Vec<f64>>() as u64),
+        )
+    };
+    let scratch_elems = (batch.process.dim() as u64)
+        .saturating_add(batch.disc.work_size(batch.process) as u64)
+        .saturating_add(fbm_normals_per_path as u64)
+        .saturating_add((num_steps as u64).saturating_mul(3));
+    let worker_bytes = workers.saturating_mul(scratch_elems.saturating_mul(8));
+    if result_bytes.saturating_add(worker_bytes) > MAX_FRACTIONAL_BATCH_WORKSPACE_BYTES {
+        return Err(Error::Validation(format!(
+            "fractional batch workspace exceeds {MAX_FRACTIONAL_BATCH_WORKSPACE_BYTES} bytes"
+        )));
+    }
+    let chunk_results = finstack_quant_core::parallel::try_map_ordered(
+        0..chunk_count,
+        |chunk_idx| {
             let start = chunk_idx * chunk_size;
             let end = (start + chunk_size).min(batch.num_paths);
             let offset = (start as u64)
@@ -387,6 +429,12 @@ where
                     work.fill(0.0);
                 }
                 node.reset(0, batch.time_grid.time(0));
+                if payoff.needs_uniform_at(node.step) {
+                    return Err(Error::Validation(
+                        "batch Philox fractional runner does not support uniform-consuming payoffs"
+                            .into(),
+                    ));
+                }
                 super::simulation::dispatch(batch.process, &state, &mut node, &mut payoff, None)?;
                 for step in 1..=num_steps {
                     let index = step - 1;
@@ -407,6 +455,12 @@ where
                         &mut work,
                         &mut node,
                     )?;
+                    if payoff.needs_uniform_at(node.step) {
+                        return Err(Error::Validation(
+                            "batch Philox fractional runner does not support uniform-consuming payoffs"
+                                .into(),
+                        ));
+                    }
                     super::simulation::dispatch(
                         batch.process,
                         &state,
@@ -422,10 +476,15 @@ where
                 values.push(amount);
             }
             Ok(values)
-        })?;
+        },
+    )?;
 
+    let mut chunks = chunk_results;
+    if chunks.len() == 1 {
+        return Ok(chunks.pop().unwrap_or_default());
+    }
     let mut out = Vec::with_capacity(batch.num_paths);
-    for chunk in chunk_results {
+    for chunk in chunks {
         out.extend(chunk);
     }
     Ok(out)
@@ -657,5 +716,179 @@ mod tests {
         assert!(run(1, None, 2).is_err());
         assert!(run(1, Some(1), 2).is_err());
         assert!(run(2, Some(1), 2).is_err());
+    }
+
+    #[test]
+    fn batch_philox_matches_serial_across_chunks_and_odd_even_steps() {
+        use crate::monte_carlo::rng::volterra::RiemannLiouvilleVolterra;
+
+        let process = rough_bergomi();
+        let mut disc = RoughBergomiEuler::new();
+        let num_paths = 135; // > 128 so chunk 1 has a nonzero offset and partial tail.
+        let seed = 314_159_u64;
+        for num_steps in [5_usize, 6] {
+            let grid = TimeGrid::uniform(1.0, num_steps).unwrap();
+            disc.prepare(&process, &grid);
+            let fbm_gen = RiemannLiouvilleVolterra::new(1.0, num_steps, 0.1).unwrap();
+            let batch = FractionalBatch {
+                time_grid: &grid,
+                process: &process,
+                disc: &disc,
+                fbm_gen: &fbm_gen,
+                initial_state: &[100.0],
+                currency: Currency::USD,
+                seed,
+                num_paths,
+            };
+            let payoff_template = Forward::long(0.0, 1.0, num_steps);
+            let batch_values = simulate_fractional_batch_philox(&batch, &payoff_template).unwrap();
+            assert_eq!(batch_values.len(), num_paths);
+
+            let mut rng = PhiloxRng::with_stream(seed, 0);
+            let mut fbm_normals = vec![0.0; num_steps * fbm_gen.normals_per_step()];
+            let mut fbm_increments = vec![0.0; num_steps];
+            let mut driving_normals = vec![0.0; num_steps];
+            let mut state = [0.0];
+            let mut z = [0.0; 3];
+            let mut work = [0.0];
+            let mut serial_payoff = Forward::long(0.0, 1.0, num_steps);
+            for (path_idx, &got) in batch_values.iter().enumerate() {
+                rng.fill_std_normals(&mut fbm_normals).unwrap();
+                fbm_gen.generate(&fbm_normals, &mut fbm_increments);
+                fbm_gen.driving_normals_into(&fbm_normals, &mut driving_normals);
+                let path = FractionalPath {
+                    time_grid: &grid,
+                    process: &process,
+                    disc: &disc,
+                    initial_state: &[100.0],
+                    currency: Currency::USD,
+                    fbm_increments: &fbm_increments,
+                    fbm_z_index: 1,
+                    aux: Some((2, &driving_normals)),
+                };
+                let expected = simulate_path_fractional(
+                    &mut rng,
+                    &path,
+                    &mut serial_payoff,
+                    &mut state,
+                    &mut z,
+                    &mut work,
+                    None,
+                )
+                .unwrap();
+                assert_eq!(
+                    got.to_bits(),
+                    expected.to_bits(),
+                    "steps={num_steps}, path={path_idx}: batch={got} != serial={expected}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn batch_philox_rejects_mismatched_hurst_dt_paths_and_runtime_uniform_requests() {
+        use crate::monte_carlo::rng::volterra::RiemannLiouvilleVolterra;
+
+        #[derive(Clone, Default)]
+        struct ResetUniformPayoff {
+            armed: bool,
+        }
+
+        impl Payoff for ResetUniformPayoff {
+            fn reset(&mut self) {
+                self.armed = true;
+            }
+            fn needs_uniform_at(&self, step: usize) -> bool {
+                self.armed && step == 1
+            }
+            fn on_event(&mut self, _state: &mut PathState) -> Result<()> {
+                Ok(())
+            }
+            fn value(&self, currency: Currency) -> Result<finstack_quant_core::money::Money> {
+                finstack_quant_core::money::Money::new(0.0, currency)
+            }
+        }
+
+        let process = rough_bergomi();
+        let disc = RoughBergomiEuler::new();
+        let grid = TimeGrid::uniform(1.0, 4).unwrap();
+        let payoff = Forward::long(0.0, 1.0, 4);
+
+        // Mismatched Hurst exponent (H=0.4 generator vs H=0.1 process).
+        let wrong_h = RiemannLiouvilleVolterra::new(1.0, 4, 0.4).unwrap();
+        assert!(
+            simulate_fractional_batch_philox(
+                &FractionalBatch {
+                    time_grid: &grid,
+                    process: &process,
+                    disc: &disc,
+                    fbm_gen: &wrong_h,
+                    initial_state: &[100.0],
+                    currency: Currency::USD,
+                    seed: 1,
+                    num_paths: 4,
+                },
+                &payoff,
+            )
+            .is_err()
+        );
+
+        // Short-step dt mismatch (1e-14 vs 5e-13).
+        let tiny_grid = TimeGrid::uniform(2e-12, 4).unwrap();
+        let tiny_gen = RiemannLiouvilleVolterra::new(4e-14, 4, 0.1).unwrap();
+        assert!(
+            simulate_fractional_batch_philox(
+                &FractionalBatch {
+                    time_grid: &tiny_grid,
+                    process: &process,
+                    disc: &disc,
+                    fbm_gen: &tiny_gen,
+                    initial_state: &[100.0],
+                    currency: Currency::USD,
+                    seed: 1,
+                    num_paths: 4,
+                },
+                &payoff,
+            )
+            .is_err()
+        );
+
+        // Path count exceeding MAX_NUM_PATHS.
+        let ok_gen = RiemannLiouvilleVolterra::new(1.0, 4, 0.1).unwrap();
+        assert!(
+            simulate_fractional_batch_philox(
+                &FractionalBatch {
+                    time_grid: &grid,
+                    process: &process,
+                    disc: &disc,
+                    fbm_gen: &ok_gen,
+                    initial_state: &[100.0],
+                    currency: Currency::USD,
+                    seed: 1,
+                    num_paths: super::super::MAX_NUM_PATHS + 1,
+                },
+                &payoff,
+            )
+            .is_err()
+        );
+
+        // Uniform request enabled only after `reset()`.
+        let dynamic_payoff = ResetUniformPayoff::default();
+        assert!(
+            simulate_fractional_batch_philox(
+                &FractionalBatch {
+                    time_grid: &grid,
+                    process: &process,
+                    disc: &disc,
+                    fbm_gen: &ok_gen,
+                    initial_state: &[100.0],
+                    currency: Currency::USD,
+                    seed: 1,
+                    num_paths: 4,
+                },
+                &dynamic_payoff,
+            )
+            .is_err()
+        );
     }
 }

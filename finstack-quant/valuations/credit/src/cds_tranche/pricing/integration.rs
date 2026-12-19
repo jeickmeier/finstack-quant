@@ -646,17 +646,37 @@ mod tests {
 
     #[test]
     fn lobatto9_integrates_polynomials_up_to_degree_14() {
-        for deg in 0..=14_i32 {
-            let mut f = |x: f64| -> Result<[f64; 1]> { Ok([x.powi(deg)]) };
+        // Exact integrals of x^deg over [-1, 1] for deg = 0..=14.
+        const EXACT_MONOMIAL_INTEGRALS: [f64; 15] = [
+            2.0,
+            0.0,
+            0.666_666_666_666_666_6,
+            0.0,
+            0.4,
+            0.0,
+            0.285_714_285_714_285_7,
+            0.0,
+            0.222_222_222_222_222_2,
+            0.0,
+            0.181_818_181_818_181_82,
+            0.0,
+            0.153_846_153_846_153_85,
+            0.0,
+            0.133_333_333_333_333_33,
+        ];
+        for (deg, &exact) in EXACT_MONOMIAL_INTEGRALS.iter().enumerate() {
+            let deg_i32 = deg as i32;
+            let mut f = |x: f64| -> Result<[f64; 1]> { Ok([x.powi(deg_i32)]) };
             let mut evals = 2_usize;
-            let (est, _) =
-                lobatto9_rule(&mut f, -1.0, 1.0, [(-1.0_f64).powi(deg)], [1.0], &mut evals)
-                    .expect("lobatto9");
-            let exact = if deg % 2 == 1 {
-                0.0
-            } else {
-                2.0 / (deg + 1) as f64
-            };
+            let (est, _) = lobatto9_rule(
+                &mut f,
+                -1.0,
+                1.0,
+                [(-1.0_f64).powi(deg_i32)],
+                [1.0],
+                &mut evals,
+            )
+            .expect("lobatto9");
             assert!(
                 (est[0] - exact).abs() < 1e-14,
                 "deg {deg}: got {}, expected {exact}",

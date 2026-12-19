@@ -1672,4 +1672,64 @@ mod tests {
             &[1.0, 2.0],
         );
     }
+
+    #[test]
+    fn coefficient_weight_column_matches_full_matrix_across_designs() {
+        let x = [1.0, 0.5, 2.0, -1.0, 3.0, 1.5, 4.0, 0.0, 5.0, 2.5];
+        let y = [1.2, 2.9, 3.1, 4.8, 7.0];
+        let w = [1.0, 2.0, 0.5, 1.5, 3.0];
+        let n = 5;
+        let k = 2;
+
+        let configs = [
+            (false, DesignRankPolicy::CoreOls, None),
+            (true, DesignRankPolicy::CoreOls, None),
+            (true, DesignRankPolicy::ExplicitInterceptMaxDim, None),
+            (false, DesignRankPolicy::CoreOls, Some(&w[..])),
+            (true, DesignRankPolicy::CoreOls, Some(&w[..])),
+            (
+                true,
+                DesignRankPolicy::ExplicitInterceptMaxDim,
+                Some(&w[..]),
+            ),
+        ];
+        for (intercept, rank_policy, weights) in configs {
+            let options = DesignOptions {
+                intercept,
+                rank_policy,
+                allow_saturated: false,
+            };
+            let design = PreparedDesign::new(&x, n, k, weights, options).unwrap();
+            let full_design = design.coefficient_weights().unwrap();
+            let terms = design.n_terms();
+            for col in 0..terms {
+                let got = design.coefficient_weight_column(col).unwrap();
+                let expected = &full_design[col * n..(col + 1) * n];
+                assert_eq!(got.len(), n);
+                for (a, b) in got.iter().zip(expected) {
+                    assert!((a - b).abs() < 1e-13, "design col {col}: {a} != {b}");
+                }
+            }
+            assert!(matches!(
+                design.coefficient_weight_column(terms),
+                Err(crate::Error::Validation(_))
+            ));
+
+            if matches!(rank_policy, DesignRankPolicy::CoreOls) {
+                let fit = LeastSquares::fit(&x, k, &y, intercept, weights).unwrap();
+                let full_fit = fit.coefficient_weights().unwrap();
+                for col in 0..terms {
+                    let got = fit.coefficient_weight_column(col).unwrap();
+                    let expected = &full_fit[col * n..(col + 1) * n];
+                    for (a, b) in got.iter().zip(expected) {
+                        assert!((a - b).abs() < 1e-13, "fit col {col}: {a} != {b}");
+                    }
+                }
+                assert!(matches!(
+                    fit.coefficient_weight_column(terms),
+                    Err(crate::Error::Validation(_))
+                ));
+            }
+        }
+    }
 }

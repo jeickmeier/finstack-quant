@@ -137,20 +137,23 @@ pub(crate) fn bootstrap(
     #[cfg(not(target_arch = "wasm32"))]
     let max_batch = (workers.saturating_mul(4)).min(spec.replications).max(1);
 
-    let run_draw = |indices: &[usize]| -> Option<Vec<f64>> {
-        let mut draw_x = Vec::with_capacity(indices.len() * width);
-        let mut draw_y = Vec::with_capacity(indices.len());
-        for &i in indices {
-            draw_x.extend_from_slice(&x[i * width..(i + 1) * width]);
-            draw_y.push(y[i]);
-        }
-        match fit(&draw_x, &draw_y) {
-            Ok(values) if values.len() == terms && values.iter().all(|v| v.is_finite()) => {
-                Some(values)
+    let run_draw =
+        |indices: &[usize], draw_x: &mut Vec<f64>, draw_y: &mut Vec<f64>| -> Option<Vec<f64>> {
+            draw_x.clear();
+            draw_y.clear();
+            draw_x.reserve(indices.len().saturating_mul(width));
+            draw_y.reserve(indices.len());
+            for &i in indices {
+                draw_x.extend_from_slice(&x[i * width..(i + 1) * width]);
+                draw_y.push(y[i]);
             }
-            _ => None,
-        }
-    };
+            match fit(draw_x, draw_y) {
+                Ok(values) if values.len() == terms && values.iter().all(|v| v.is_finite()) => {
+                    Some(values)
+                }
+                _ => None,
+            }
+        };
 
     let mut failed = 0;
     let mut record = |outcome: Option<Vec<f64>>| {
@@ -190,45 +193,108 @@ pub(crate) fn bootstrap(
             use rayon::prelude::*;
             let mut batch: Vec<Vec<usize>> = Vec::with_capacity(max_batch);
             let mut batch_max_len = 0_usize;
-            let mut batch_total_indices = 0_usize;
-            for _ in 0..spec.replications {
-                let mut indices = Vec::with_capacity(y.len());
-                fill_draw(&mut rng, &mut indices)?;
-                let next_max = batch_max_len.max(indices.len());
-                let next_total = batch_total_indices.saturating_add(indices.len());
-                if !batch.is_empty()
-                    && (batch.len() >= max_batch || !batch_fits(workers, next_max, next_total))
-                {
-                    let outcomes: Vec<Option<Vec<f64>>> =
-                        batch.par_iter().map(|d| run_draw(d)).collect();
+            let mut batch_total_cap = 0_usize;
+            let mut serial_dx = Vec::new();
+            let mut serial_dy = Vec::new();
+            let flush = |batch: &mut Vec<Vec<usize>>,
+                         batch_max_len: &mut usize,
+                         batch_total_cap: &mut usize,
+                         extra_live_cap: usize,
+                         record: &mut dyn FnMut(Option<Vec<f64>>),
+                         serial_dx: &mut Vec<f64>,
+                         serial_dy: &mut Vec<f64>| {
+                if batch.is_empty() {
+                    return;
+                }
+                let live_indices = batch_total_cap.saturating_add(extra_live_cap);
+                if batch_fits(workers, *batch_max_len, live_indices) {
+                    let max_len = *batch_max_len;
+                    let outcomes: Vec<Option<Vec<f64>>> = batch
+                        .par_iter()
+                        .map_init(
+                            || {
+                                (
+                                    Vec::with_capacity(max_len.saturating_mul(width)),
+                                    Vec::with_capacity(max_len),
+                                )
+                            },
+                            |(dx, dy), d| run_draw(d, dx, dy),
+                        )
+                        .collect();
                     for outcome in outcomes {
                         record(outcome);
                     }
-                    batch.clear();
-                    batch_max_len = 0;
-                    batch_total_indices = 0;
+                } else {
+                    for d in batch.iter() {
+                        record(run_draw(d, serial_dx, serial_dy));
+                    }
                 }
-                if batch_fits(workers, indices.len(), indices.len()) {
+                batch.clear();
+                *batch_max_len = 0;
+                *batch_total_cap = 0;
+            };
+            for _ in 0..spec.replications {
+                // Flush proactively before allocating the next index buffer so
+                // pending draws cannot overlap an over-budget parallel fit.
+                if !batch.is_empty()
+                    && (batch.len() >= max_batch
+                        || !batch_fits(
+                            workers,
+                            batch_max_len.max(y.len()),
+                            batch_total_cap.saturating_add(y.len()),
+                        ))
+                {
+                    flush(
+                        &mut batch,
+                        &mut batch_max_len,
+                        &mut batch_total_cap,
+                        0,
+                        &mut record,
+                        &mut serial_dx,
+                        &mut serial_dy,
+                    );
+                }
+                let mut indices = Vec::with_capacity(y.len());
+                fill_draw(&mut rng, &mut indices)?;
+                let cap = indices.capacity();
+                let next_max = batch_max_len.max(indices.len());
+                let next_total_cap = batch_total_cap.saturating_add(cap);
+                if !batch.is_empty() && !batch_fits(workers, next_max, next_total_cap) {
+                    flush(
+                        &mut batch,
+                        &mut batch_max_len,
+                        &mut batch_total_cap,
+                        cap,
+                        &mut record,
+                        &mut serial_dx,
+                        &mut serial_dy,
+                    );
+                }
+                if batch_fits(workers, indices.len(), cap) {
                     batch_max_len = batch_max_len.max(indices.len());
-                    batch_total_indices = batch_total_indices.saturating_add(indices.len());
+                    batch_total_cap = batch_total_cap.saturating_add(cap);
                     batch.push(indices);
                 } else {
-                    record(run_draw(&indices));
+                    record(run_draw(&indices, &mut serial_dx, &mut serial_dy));
                 }
             }
-            if !batch.is_empty() {
-                let outcomes: Vec<Option<Vec<f64>>> =
-                    batch.par_iter().map(|d| run_draw(d)).collect();
-                for outcome in outcomes {
-                    record(outcome);
-                }
-            }
+            flush(
+                &mut batch,
+                &mut batch_max_len,
+                &mut batch_total_cap,
+                0,
+                &mut record,
+                &mut serial_dx,
+                &mut serial_dy,
+            );
         }
     } else {
         let mut indices = Vec::with_capacity(y.len());
+        let mut draw_x = Vec::with_capacity(y.len().saturating_mul(width));
+        let mut draw_y = Vec::with_capacity(y.len());
         for _ in 0..spec.replications {
             fill_draw(&mut rng, &mut indices)?;
-            record(run_draw(&indices));
+            record(run_draw(&indices, &mut draw_x, &mut draw_y));
         }
     }
     let mut result = BootstrapFit {

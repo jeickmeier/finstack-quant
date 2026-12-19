@@ -531,7 +531,7 @@ impl Problem {
                 let vi = v[i];
                 let di = d[i];
                 let si = s[i];
-                let wi = 1.0 / (si / ui + di / vi);
+                let wi = 1.0 / (ui / si + vi / di);
                 if !wi.is_finite() || wi <= 0.0 {
                     return None;
                 }
@@ -967,4 +967,27 @@ pub fn predict_quantile(
         crossings: crossings(&predictions, fit)?,
         predictions,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn frisch_newton_solves_two_predictor_median_regression() {
+        // Non-collinear 2-predictor noisy median regression; exact LP solution
+        // verified independently via Mehrotra Frisch-Newton with u/s + v/d weights.
+        let x = [
+            0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 1.0, 2.0, 1.0, 1.0, 2.0, 3.0, 0.5, 0.5, 3.0,
+        ];
+        let y = [1.1, 2.8, 0.55, 2.65, 4.4, 2.02, 6.7, 0.6];
+        let rows = regression::design(&x, y.len(), 2, true).expect("design");
+        let problem = Problem::new(&rows, &y, 3, true).expect("problem");
+        let solved = problem
+            .try_frisch_newton(0.5, &rows, &y, true)
+            .expect("Frisch-Newton should converge directly");
+        for (got, expected) in solved.beta.iter().zip([1.018, 1.972, -0.468]) {
+            assert!((got - expected).abs() < 1e-7, "{got} != {expected}");
+        }
+    }
 }

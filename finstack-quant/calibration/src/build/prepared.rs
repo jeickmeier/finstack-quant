@@ -531,4 +531,107 @@ mod tests {
         assert_eq!(prepared.pillar_date, explicit_maturity);
         assert!(prepared.pillar_time > 2.0);
     }
+
+    #[test]
+    fn compiled_ois_swap_matches_production_and_rejects_ineligible_terms() {
+        use finstack_quant_core::dates::BusinessDayConvention;
+        use finstack_quant_core::market_data::term_structures::DiscountCurve;
+
+        let as_of = Date::from_calendar_date(2025, Month::January, 10).expect("valid date");
+        let mut curve_ids = FxHashMap::default();
+        curve_ids.insert("discount".to_string(), "USD-OIS".to_string());
+        curve_ids.insert("forward".to_string(), "USD-OIS".to_string());
+        let ctx = BuildCtx::new(as_of, 1_000_000.0, curve_ids);
+        let quote = RateQuote::Swap {
+            id: QuoteId::new("USD-SOFR-OIS-SWAP-2Y"),
+            index: finstack_quant_core::types::IndexId::new("USD-SOFR-OIS"),
+            pillar: Pillar::Tenor(
+                finstack_quant_core::dates::Tenor::new(
+                    2,
+                    finstack_quant_core::dates::TenorUnit::Years,
+                )
+                .expect("valid tenor"),
+            ),
+            rate: 0.0450,
+            spread_decimal: Some(0.0025),
+        };
+        let prepared =
+            prepare_rate_quote(quote, &ctx, DayCount::Act365F, as_of).expect("prepared ois swap");
+        let base_swap = prepared
+            .instrument
+            .as_any()
+            .downcast_ref::<InterestRateSwap>()
+            .expect("expected IRS")
+            .clone();
+
+        let disc = DiscountCurve::flat("USD-OIS", as_of, 0.042, DayCount::Act365F).expect("curve");
+        let market = MarketContext::new().insert(disc).expect("market");
+
+        // Eligible swap with nonzero spread and payment lag compiles and matches production PV.
+        let mut eligible = base_swap;
+        eligible.float_leg.payment_lag_days = 2;
+        eligible.fixed_leg.payment_lag_days = 2;
+        let compiled = CompiledOisSwap::try_compile(&eligible, as_of)
+            .expect("compile ok")
+            .expect("eligible OIS swap must compile");
+        let fast_pv = compiled
+            .pv_raw(&market, as_of)
+            .expect("fast path active")
+            .expect("fast pv ok");
+        let prod_pv = eligible.value_raw(&market, as_of).expect("prod pv ok");
+        assert!(
+            (fast_pv - prod_pv).abs() < 1e-6,
+            "fast_pv={fast_pv} != prod_pv={prod_pv}"
+        );
+
+        // Lookback > 0 must decline.
+        let mut lookback = eligible.clone();
+        lookback.float_leg.compounding =
+            FloatingLegCompounding::CompoundedInArrears { lookback_days: 2 };
+        assert!(
+            CompiledOisSwap::try_compile(&lookback, as_of)
+                .expect("ok")
+                .is_none()
+        );
+
+        // Historical accrual starting on/before as_of must decline.
+        assert!(
+            CompiledOisSwap::try_compile(&eligible, eligible.float_leg.start)
+                .expect("ok")
+                .is_none()
+        );
+
+        // Separate forward curve must decline.
+        let mut two_curve = eligible.clone();
+        two_curve.float_leg.forward_curve_id = CurveId::new("USD-SOFR-FWD");
+        assert!(
+            CompiledOisSwap::try_compile(&two_curve, as_of)
+                .expect("ok")
+                .is_none()
+        );
+
+        // Nonzero scenario price shock must decline.
+        let mut shocked = eligible.clone();
+        shocked
+            .scenario_pricing_overrides
+            .scenario_price_shock_decimal = Some(0.01);
+        assert!(
+            CompiledOisSwap::try_compile(&shocked, as_of)
+                .expect("ok")
+                .is_none()
+        );
+
+        // Unadjusted weekend boundary must decline.
+        let mut weekend = eligible;
+        weekend.adjust_float_accrual_dates = false;
+        weekend.float_leg.business_day_convention = BusinessDayConvention::Unadjusted;
+        weekend.float_leg.start =
+            Date::from_calendar_date(2025, Month::January, 18).expect("saturday");
+        weekend.float_leg.end = Date::from_calendar_date(2026, Month::January, 18).expect("sunday");
+        assert!(
+            CompiledOisSwap::try_compile(&weekend, as_of)
+                .expect("ok")
+                .is_none()
+        );
+    }
 }

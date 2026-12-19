@@ -643,4 +643,67 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn test_fill_strided_normals_slot0_matches_fill_std_normals_and_stream_state() {
+        for spare_start in [false, true] {
+            for stride in [1_usize, 2, 3, 4] {
+                for len in [0_usize, 1, 2, 3, 4, 5, 7, 8] {
+                    let mut fast = PhiloxRng::with_stream(1234, 9);
+                    let mut ref_rng = PhiloxRng::with_stream(1234, 9);
+                    if spare_start {
+                        let mut one = [0.0; 1];
+                        fast.fill_std_normals(&mut one).unwrap();
+                        ref_rng.fill_std_normals(&mut one).unwrap();
+                    }
+                    let mut got = vec![0.0; len];
+                    fast.fill_strided_normals_slot0(stride, &mut got).unwrap();
+
+                    let mut all = vec![0.0; len * stride];
+                    ref_rng.fill_std_normals(&mut all).unwrap();
+                    for (i, &val) in got.iter().enumerate() {
+                        assert_eq!(
+                            val.to_bits(),
+                            all[i * stride].to_bits(),
+                            "spare={spare_start}, stride={stride}, len={len}, i={i}"
+                        );
+                    }
+
+                    let mut tail_fast = [0.0; 5];
+                    let mut tail_ref = [0.0; 5];
+                    fast.fill_std_normals(&mut tail_fast).unwrap();
+                    ref_rng.fill_std_normals(&mut tail_ref).unwrap();
+                    for (a, b) in tail_fast.iter().zip(&tail_ref) {
+                        assert_eq!(
+                            a.to_bits(),
+                            b.to_bits(),
+                            "tail mismatch spare={spare_start}, stride={stride}, len={len}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn test_at_normal_offset_matches_sequential_stream_and_rejects_odd() {
+        for odd in [1_u64, 3, 99, 1001] {
+            assert!(PhiloxRng::at_normal_offset(77, 5, odd).is_none());
+        }
+        for offset in [0_u64, 2, 4, 100, 1002] {
+            let mut jumped = PhiloxRng::at_normal_offset(77, 5, offset).unwrap();
+            let mut seq = PhiloxRng::with_stream(77, 5);
+            let mut skip = vec![0.0; offset as usize];
+            if !skip.is_empty() {
+                seq.fill_std_normals(&mut skip).unwrap();
+            }
+            let mut a = [0.0; 6];
+            let mut b = [0.0; 6];
+            jumped.fill_std_normals(&mut a).unwrap();
+            seq.fill_std_normals(&mut b).unwrap();
+            for (x, y) in a.iter().zip(&b) {
+                assert_eq!(x.to_bits(), y.to_bits(), "offset={offset}");
+            }
+        }
+    }
 }

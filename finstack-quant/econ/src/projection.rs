@@ -1398,25 +1398,54 @@ mod tests {
     }
 
     #[test]
-    fn circular_block_sums_matches_naive_across_shapes() {
-        let width = 3;
-        for (n, len) in [(5, 3), (7, 1), (7, 7), (11, 4)] {
-            let data: Vec<f64> = (0..n * width)
-                .map(|i| ((i * 17 + 3) % 29) as f64 - 14.0)
-                .collect();
-            let got = circular_block_sums(&data, n, width, len);
-            for start in 0..n {
-                for j in 0..width {
-                    let expected: f64 = (0..len)
-                        .map(|offset| data[((start + offset) % n) * width + j])
-                        .sum();
-                    assert_eq!(
-                        got[start * width + j],
-                        expected,
-                        "mismatch for n={n}, len={len}, start={start}, col={j}"
-                    );
-                }
-            }
+    fn circular_block_sums_matches_fixed_references() {
+        const WIDTH: usize = 2;
+        let cases: &[(usize, usize, &[f64], &[f64])] = &[
+            (
+                5,
+                3,
+                &[-11.0, 6.0, -6.0, 11.0, -1.0, -13.0, 4.0, -8.0, 9.0, -3.0],
+                &[-18.0, 4.0, -3.0, -10.0, 12.0, -24.0, 2.0, -5.0, -8.0, 14.0],
+            ),
+            (
+                7,
+                1,
+                &[
+                    -11.0, 6.0, -6.0, 11.0, -1.0, -13.0, 4.0, -8.0, 9.0, -3.0, 14.0, 2.0, -10.0,
+                    7.0,
+                ],
+                &[
+                    -11.0, 6.0, -6.0, 11.0, -1.0, -13.0, 4.0, -8.0, 9.0, -3.0, 14.0, 2.0, -10.0,
+                    7.0,
+                ],
+            ),
+            (
+                7,
+                7,
+                &[
+                    -11.0, 6.0, -6.0, 11.0, -1.0, -13.0, 4.0, -8.0, 9.0, -3.0, 14.0, 2.0, -10.0,
+                    7.0,
+                ],
+                &[
+                    -1.0, 2.0, -1.0, 2.0, -1.0, 2.0, -1.0, 2.0, -1.0, 2.0, -1.0, 2.0, -1.0, 2.0,
+                ],
+            ),
+            (
+                11,
+                4,
+                &[
+                    -11.0, 6.0, -6.0, 11.0, -1.0, -13.0, 4.0, -8.0, 9.0, -3.0, 14.0, 2.0, -10.0,
+                    7.0, -5.0, 12.0, 0.0, -12.0, 5.0, -7.0, 10.0, -2.0,
+                ],
+                &[
+                    -14.0, -4.0, 6.0, -13.0, 26.0, -22.0, 17.0, -2.0, 8.0, 18.0, -1.0, 9.0, -10.0,
+                    0.0, 10.0, -9.0, 4.0, -15.0, -2.0, 8.0, -8.0, 2.0,
+                ],
+            ),
+        ];
+        for &(n, len, data, expected) in cases {
+            let got = circular_block_sums(data, n, WIDTH, len);
+            assert_eq!(got.as_slice(), expected, "mismatch for n={n}, len={len}");
         }
     }
 }

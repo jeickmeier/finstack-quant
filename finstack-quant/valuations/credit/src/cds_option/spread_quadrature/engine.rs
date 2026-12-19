@@ -720,7 +720,7 @@ fn build_dated_log_hazard_nodes(
     Some(nodes)
 }
 
-fn try_dated_price_in_log_hazard(ctx: &ForwardCdsContext) -> Result<Option<f64>> {
+pub(super) fn try_dated_price_in_log_hazard(ctx: &ForwardCdsContext) -> Result<Option<f64>> {
     let SpreadStates::Dated(schedule) = &ctx.states else {
         return Ok(None);
     };

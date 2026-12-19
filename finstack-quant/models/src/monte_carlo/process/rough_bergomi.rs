@@ -240,6 +240,10 @@ impl StochasticProcess for RoughBergomiProcess {
         true
     }
 
+    fn hurst_exponent(&self) -> Option<f64> {
+        Some(self.params.hurst.get_value())
+    }
+
     fn dedicated_scheme(&self) -> Option<&'static str> {
         Some("rough_bergomi_euler")
     }

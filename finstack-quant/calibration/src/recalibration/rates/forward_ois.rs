@@ -350,28 +350,10 @@ pub(crate) fn bump_single_ois_market_via_rate_quote_shock(
     curve_id: &CurveId,
     bump: &QuoteBump,
 ) -> finstack_quant_core::Result<MarketContext> {
-    bump.validate()?;
-    if let QuoteBump::RateQuoteBp {
-        curve_id: target, ..
-    } = bump
-        && target != curve_id
-    {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "rate quote bump targets {target}, but this replay owns {curve_id}"
-        )));
-    }
-    let discount = market.get_discount(curve_id.as_str())?;
-    let discount_cal = required_discount_rate_calibration(discount.as_ref())?;
-
-    if !matches!(&discount_cal.role, RateCalibrationCurveRole::LinkedOvernight { discount_curve_id, .. } if discount_curve_id == curve_id)
-    {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "Single OIS replay requires an explicit overnight projection bound to discount source {curve_id}"
-        )));
-    }
-
-    let bumped = bump_discount_curve_from_rate_calibration(&discount, discount_cal, market, bump)?;
-    market.clone().insert(bumped)
+    let cache = RateRecalibrationCache::default();
+    let bumped =
+        bump_single_ois_market_via_rate_quote_shock_cached(&cache, market, curve_id, bump)?;
+    Ok(Arc::unwrap_or_clone(bumped))
 }
 
 pub(crate) fn bump_single_ois_market_via_rate_quote_shock_cached(
