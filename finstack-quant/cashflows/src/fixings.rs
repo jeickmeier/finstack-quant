@@ -208,6 +208,36 @@ pub fn materialize_fixings<'a>(
     fill_crossed_fixings(market, observations, old_date, new_date, true)
 }
 
+/// Materialize raw reset observations crossed by a realized-forward market roll.
+///
+/// Existing exact-date observations already stored in `market` take precedence
+/// over every supplied projection and are retained unchanged.
+///
+/// # Arguments
+///
+/// * `market` - Immutable pre-roll market; existing exact-date observations
+///   take precedence over every projection and are retained unchanged.
+/// * `observations` - Opening projections keyed by fixing series and value date,
+///   expressed as raw index quotes before any spread, gearing or strike.
+/// * `old_date` - Opening valuation date. Each benchmark's publication
+///   calendar, lag and same-day release marker define the opening information set.
+/// * `new_date` - Closing valuation date on or after `old_date`. The roll carries
+///   the opening benchmark release phases to this date. An equal date returns a clone.
+///
+/// # Errors
+///
+/// Returns a validation error for a backward window, malformed fixing-series
+/// identifiers, unavailable or non-finite crossed projections, or inconsistent
+/// projections of the same index/date. The input market is never mutated.
+pub fn materialize_fixing_observations(
+    market: &MarketContext,
+    observations: &[ProjectedFixing],
+    old_date: Date,
+    new_date: Date,
+) -> Result<MarketContext> {
+    fill_crossed_fixings(market, observations, old_date, new_date, true)
+}
+
 /// Freeze opening projections for repricing the same contract on a later date.
 ///
 /// Exact observations already published at the opening cutoff remain authoritative.

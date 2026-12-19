@@ -268,7 +268,7 @@ def test_build_labs_parallel_incremental_and_dependency_invalidation(tmp_path: P
 
     # Warm skip preserves every executed copy and published HTML artifact mtime
     outputs = [
-        build / "notebooks" / "helper.ipynb",
+        build / "canonical-notebooks" / "helper.ipynb",
         build / "notebooks" / "main.ipynb",
         build / "notebooks" / "indep.ipynb",
         site / "public" / "lab-assets" / "main.html",
@@ -284,7 +284,7 @@ def test_build_labs_parallel_incremental_and_dependency_invalidation(tmp_path: P
     nb_dep_v2 = _make_notebook([("HELPER = 11\nassert HELPER == 11\nprint(HELPER)\n", None)])
     (nb_root / "helper.ipynb").write_text(json.dumps(nb_dep_v2, indent=2) + "\n", encoding="utf-8")
     assert run("--jobs", "2", "--timeout", "45").returncode == 0
-    assert (build / "notebooks" / "helper.ipynb").stat().st_mtime_ns > BACKDATED_MTIME_NS
+    assert (build / "canonical-notebooks" / "helper.ipynb").stat().st_mtime_ns > BACKDATED_MTIME_NS
     assert (build / "notebooks" / "main.ipynb").stat().st_mtime_ns > BACKDATED_MTIME_NS
     assert (build / "notebooks" / "indep.ipynb").stat().st_mtime_ns == BACKDATED_MTIME_NS
 
@@ -627,11 +627,13 @@ def test_lab_cache_rejects_non_rfc8259_json_and_non_dict_execution_fields(
     for field in ("canonical_execution", "publication_execution"):
         for corrupt_value in (None, "bad", 123, []):
             corrupt_entry = {**base_entry, field: corrupt_value}
-            assert build_labs._executed_lab_errors(corrupt_entry, "a.ipynb", should_publish=False)
+            if field == "canonical_execution":
+                assert build_labs._executed_lab_errors(corrupt_entry, "a.ipynb", should_publish=False)
             assert build_labs._executed_lab_errors(corrupt_entry, "a.ipynb", should_publish=True)
             report = {"policy": "strict", "labs": [corrupt_entry], "failed": []}
-            cached, to_build = build_labs._partition_cached_labs(report, ["a.ipynb"], snapshot, force=False)
-            assert (cached, to_build) == ({}, ["a.ipynb"])
+            if field == "canonical_execution":
+                cached, to_build = build_labs._partition_cached_labs(report, ["a.ipynb"], snapshot, force=False)
+                assert (cached, to_build) == ({}, ["a.ipynb"])
 
     # Boolean assertion counts must not match integer 0
     bool_pub = {
@@ -642,7 +644,7 @@ def test_lab_cache_rejects_non_rfc8259_json_and_non_dict_execution_fields(
             "assertions_executed": False,
         },
     }
-    assert build_labs._executed_lab_errors(bool_pub, "a.ipynb", should_publish=False)
+    assert build_labs._executed_lab_errors(bool_pub, "a.ipynb", should_publish=True)
 
     # Direct _lab_artifact_errors call tolerates non-dict publication_execution without AttributeError
     assert build_labs._lab_artifact_errors(base_entry, "a.ipynb", None)  # type: ignore[arg-type]

@@ -774,6 +774,22 @@ impl finstack_quant_valuations_core::instruments::Instrument for EquityOption {
         Ok(Some(Box::new(observed)))
     }
 
+    fn horizon_observed_state(
+        &self,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: Date,
+        rolled_date: Date,
+        model: finstack_quant_valuations_core::pricer::ModelKey,
+        hold_opening_vol: bool,
+    ) -> finstack_quant_core::Result<
+        Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>>,
+    > {
+        if !hold_opening_vol && rolled_date < self.expiry {
+            return Ok(None);
+        }
+        self.theta_observed_state(market, as_of, rolled_date, model)
+    }
+
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();
 }
 

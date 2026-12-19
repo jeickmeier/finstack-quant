@@ -10,6 +10,7 @@ import shlex
 import sys
 
 from common import CONTENT, NOTEBOOKS, cell_source as raw_cell_source, contained, curriculum, lesson_notebook_names
+from mdx_utils import iter_markdown_fences
 from publication_source import assertion_count, without_assertions
 from run_lesson_snippets import extract_blocks
 
@@ -106,22 +107,15 @@ def render_notebook_blocks(text: str, record: dict, notebook_root: Path = NOTEBO
     output = []
     opening = None
     seen = set()
-    fence = None
     canonical_build_has_assertion = False
     notebook_cache: dict[str, dict] = {}
-    for line in text.splitlines(keepends=True):
+    for _line_number, line, in_fence, _info in iter_markdown_fences(text):
         stripped = line.rstrip("\r\n")
-        marker = MARKER.fullmatch(stripped)
-        if fence is not None:
-            closing = re.match(r"^ {0,3}(`{3,}|~{3,})\s*$", stripped)
-            if closing and closing[1][0] == fence[0] and len(closing[1]) >= len(fence):
-                fence = None
+        if in_fence:
             if opening is None:
                 output.append(line)
             continue
-        fence_start = re.match(r"^ {0,3}(`{3,}|~{3,})", stripped)
-        if fence_start:
-            fence = fence_start[1]
+        marker = MARKER.fullmatch(stripped)
         if marker is None:
             if MARKER_START.match(stripped):
                 raise ValueError(f"{record['id']}: malformed notebook-block marker")

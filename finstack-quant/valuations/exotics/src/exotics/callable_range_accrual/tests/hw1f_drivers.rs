@@ -1,7 +1,6 @@
 //! End-to-end HW1F pricing and capture with the production note payoff.
 //!
-//! Verified by `scripts/golden/reference/exotics_equity_mc_reference.py`
-//! (`verify_hw1f_exotics`) using Random123 Philox4x32-10 (seed 42), midpoint
+//! Regression pin using Random123 Philox4x32-10 (seed 42), midpoint
 //! uniforms, Box-Muller pairs, NumPy HW1F Cholesky, and disjoint quadratic
 //! LSMC continuation fits. Tolerances allow up to 1e-12 for unit values and
 //! 1e-7 on millions for binary64 accumulation and regression rounding.

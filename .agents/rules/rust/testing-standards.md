@@ -63,7 +63,7 @@ These standards apply to all Rust crates in the Finstack Quant workspace (`finst
 
 ### Structure, naming, and style
 
-- **Unit tests**: a `#[cfg(test)] mod tests`, inline, in the sibling file `tests.rs` or in a file under `tests/`; no other sibling name (enforced by `scripts/check_lint_suppressions.py`). Name tests descriptively (behavior‑oriented, not ticket IDs). Integration tests live under the crate's `tests/`.
+- **Unit tests**: a `#[cfg(test)] mod tests`, inline, in the sibling file `tests.rs` or in a file under `tests/`; no other sibling name (enforced by `scripts/checks/check_lint_suppressions.py`). Name tests descriptively (behavior‑oriented, not ticket IDs). Integration tests live under the crate's `tests/`.
 - **Integration tests**: Use the existing Cargo target at `tests/<name>.rs` or `tests/<name>/main.rs`. Register one module per scenario or cohesive feature area.
 - **Golden tests**: suffix files or directories with the source (e.g., `*_bloomberg.rs`, `*_quantlib.rs`) and include data provenance notes.
 - **Helpers**: Common test helpers live in `tests/common/` or `tests/support/`. Cargo treats a top-level `tests/common.rs` as a separate test binary. Keep shared helpers independent of private internals.

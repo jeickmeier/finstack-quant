@@ -193,6 +193,17 @@ impl FxDeltaVolSurface {
         self.expiry_clock.as_ref()
     }
 
+    /// Attach or replace the source volatility clock without transforming stored quotes.
+    ///
+    /// # Arguments
+    ///
+    /// * `clock` - Volatility clock defining the reference date and day-count convention
+    ///   used to map option expiry dates to grid expiry times.
+    pub fn with_expiry_clock(mut self, clock: VolatilityClock) -> Self {
+        self.expiry_clock = Some(clock);
+        self
+    }
+
     fn validate(
         expiries: &[f64],
         atm_vols: &[f64],

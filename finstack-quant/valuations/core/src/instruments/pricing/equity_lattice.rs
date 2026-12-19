@@ -1,9 +1,28 @@
-//! Exact date placement for homogeneous Leisen–Reimer equity and commodity trees.
+//! Exact date placement (and bounded nearest-node fallback) for homogeneous equity and commodity trees.
 use crate::instruments::pricing_overrides::ModelConfig;
 use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
 use finstack_quant_core::{Error, Result};
+use finstack_quant_models::trees::binomial_tree::BinomialMethod;
 
-/// Select the least admissible odd step count at or above the owner's target.
+/// Prepared uniform binomial lattice step count, branching method, and event nodes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AlignedLattice {
+    /// Total number of time steps on the lattice.
+    pub steps: usize,
+    /// Branching method selected for the lattice (`LeisenReimer` or `Crr`).
+    pub method: BinomialMethod,
+    /// Lattice step indices corresponding to each input event date, in input order.
+    pub nodes: Vec<usize>,
+}
+
+/// Select the least admissible lattice step count at or above the owner's target.
+///
+/// Uses an exact odd Leisen–Reimer grid whenever the rational date horizon
+/// permits an odd base step count within `tree_node_budget`. When the exact
+/// base step count is even and fits within budget, selects an exact even-step
+/// Cox–Ross–Rubinstein lattice. If exact placement exceeds the work budget,
+/// snaps event dates onto distinct nearest interior nodes of the odd
+/// Leisen–Reimer target grid.
 ///
 /// # Arguments
 ///
@@ -17,9 +36,10 @@ use finstack_quant_core::{Error, Result};
 ///
 /// # Errors
 ///
-/// Returns a validation error if no compatible odd count fits the work limit,
-/// distinct dates collapse on the clock, or a date or clock conversion is invalid.
-pub fn aligned_lr_nodes(
+/// Returns a validation error if even the fallback odd target exceeds the work
+/// limit, distinct dates collapse on the clock or snapped grid, or a date or
+/// clock conversion is invalid.
+pub fn aligned_lattice_nodes(
     config: &ModelConfig,
     default_steps: usize,
     as_of: Date,
@@ -27,7 +47,7 @@ pub fn aligned_lr_nodes(
     clock: DayCount,
     dates: &[Date],
     deterministic: bool,
-) -> Result<(usize, Vec<usize>)> {
+) -> Result<AlignedLattice> {
     let target = config.tree_steps.unwrap_or(default_steps);
     let budget = config.tree_node_budget.unwrap_or(10_000_000);
     if target == 0
@@ -105,6 +125,14 @@ pub fn aligned_lr_nodes(
             "distinct contractual dates collapse on the selected option clock".into(),
         ));
     }
+    let work_for = |steps: usize| -> u128 {
+        let n = steps as u128;
+        if deterministic {
+            n + 1
+        } else {
+            (n + 1) * (n + 2) / 2
+        }
+    };
     let mut gcd = horizon;
     for mut event in event_ticks.iter().copied() {
         while event != 0 {
@@ -113,34 +141,73 @@ pub fn aligned_lr_nodes(
     }
     let base = usize::try_from(horizon / gcd)
         .map_err(|_| Error::Validation("LR alignment exceeds supported step count".into()))?;
-    if base.is_multiple_of(2) {
-        return Err(Error::Validation(format!(
-            "required date cannot align on any odd LR grid: {dates:?}, clock {clock:?}"
-        )));
-    }
-    let mut multiple = target.div_ceil(base);
-    if multiple.is_multiple_of(2) {
-        multiple += 1;
-    }
-    let count = multiple
-        .checked_mul(base)
-        .ok_or_else(|| Error::Validation("LR step count exceeds representable range".into()))?;
-    let n = count as u128;
-    let work = if deterministic {
-        n + 1
+    let (method, multiple) = if base.is_multiple_of(2) {
+        (BinomialMethod::Crr, target.div_ceil(base).max(1))
     } else {
-        n.div_ceil(2) * (n + 2)
+        let mut m = target.div_ceil(base);
+        if m.is_multiple_of(2) {
+            m += 1;
+        }
+        (BinomialMethod::LeisenReimer, m)
     };
-    if work > budget as u128 {
+    if let Some(count) = multiple.checked_mul(base)
+        && work_for(count) <= budget as u128
+    {
+        let n = count as u128;
+        let nodes = event_ticks
+            .iter()
+            .map(|&t| (u128::from(t) * n / u128::from(horizon)) as usize)
+            .collect();
+        return Ok(AlignedLattice {
+            steps: count,
+            method,
+            nodes,
+        });
+    }
+
+    // Exact alignment exceeded the budget; snap to nearest nodes on the odd LR target grid.
+    let odd_target = if target.is_multiple_of(2) {
+        target + 1
+    } else {
+        target
+    };
+    if work_for(odd_target) > budget as u128 {
         return Err(Error::Validation(format!(
             "no exactly aligned LR grid within {budget} node evaluations: dates {dates:?}, clock {clock:?}, target {target}"
         )));
     }
-    let nodes = event_ticks
+    let n = odd_target as u128;
+    let h = u128::from(horizon);
+    let nodes: Vec<usize> = dates
         .iter()
-        .map(|&t| (u128::from(t) * n / u128::from(horizon)) as usize)
+        .copied()
+        .zip(event_ticks.iter().copied())
+        .map(|(date, t)| {
+            if date == as_of {
+                0
+            } else if date == expiry {
+                odd_target
+            } else {
+                let raw = ((u128::from(t) * n + h / 2) / h) as usize;
+                raw.clamp(1, odd_target.saturating_sub(1))
+            }
+        })
         .collect();
-    Ok((count, nodes))
+    let mut snapped_chronology: Vec<_> = dates.iter().copied().zip(nodes.iter().copied()).collect();
+    snapped_chronology.sort_by_key(|&(date, _)| date);
+    if snapped_chronology
+        .windows(2)
+        .any(|p| p[0].0 != p[1].0 && p[0].1 >= p[1].1)
+    {
+        return Err(Error::Validation(format!(
+            "distinct contractual dates collapse when snapped onto {odd_target}-step LR grid: {dates:?}, clock {clock:?}"
+        )));
+    }
+    Ok(AlignedLattice {
+        steps: odd_target,
+        method: BinomialMethod::LeisenReimer,
+        nodes,
+    })
 }
 
 #[cfg(test)]
@@ -154,10 +221,11 @@ mod tests {
         let jan30 = date!(2025 - 01 - 30);
         let jan31 = date!(2025 - 01 - 31);
         assert!(
-            aligned_lr_nodes(&cfg, 201, jan30, jan31, DayCount::ThirtyE360, &[], true).is_err()
+            aligned_lattice_nodes(&cfg, 201, jan30, jan31, DayCount::ThirtyE360, &[], true)
+                .is_err()
         );
         assert!(
-            aligned_lr_nodes(
+            aligned_lattice_nodes(
                 &cfg,
                 201,
                 jan30,
@@ -169,7 +237,7 @@ mod tests {
             .is_err()
         );
         assert!(
-            aligned_lr_nodes(
+            aligned_lattice_nodes(
                 &cfg,
                 201,
                 date!(2025 - 01 - 01),
@@ -183,25 +251,69 @@ mod tests {
     }
 
     #[test]
-    fn act_act_across_leap_year_uses_exact_year_fractions() {
+    fn act_act_across_leap_year_uses_exact_even_crr_grid() {
         let cfg = ModelConfig {
             tree_steps: Some(3),
             tree_node_budget: Some(usize::MAX),
             ..Default::default()
         };
         // One year before and one year after January 1, 2024 is exactly half
-        // the two-year ISDA clock, although the calendar day counts differ.
-        assert!(
-            aligned_lr_nodes(
-                &cfg,
-                201,
-                date!(2023 - 01 - 01),
-                date!(2025 - 01 - 01),
-                DayCount::ActAct,
-                &[date!(2024 - 01 - 01)],
-                true
-            )
-            .is_err()
+        // the two-year ISDA clock, selecting an exact even-step CRR lattice.
+        let lattice = aligned_lattice_nodes(
+            &cfg,
+            201,
+            date!(2023 - 01 - 01),
+            date!(2025 - 01 - 01),
+            DayCount::ActAct,
+            &[date!(2024 - 01 - 01)],
+            true,
+        )
+        .expect("exact even CRR grid");
+        assert_eq!(
+            lattice,
+            AlignedLattice {
+                steps: 4,
+                method: BinomialMethod::Crr,
+                nodes: vec![2],
+            }
         );
+    }
+
+    #[test]
+    fn odd_base_selects_exact_leisen_reimer_and_over_budget_snaps_to_odd_lr() {
+        let as_of = date!(2025 - 01 - 01);
+        let expiry = date!(2025 - 01 - 04);
+        let event = date!(2025 - 01 - 02);
+        let cfg = ModelConfig {
+            tree_steps: Some(9),
+            tree_node_budget: Some(1_000),
+            ..Default::default()
+        };
+        let lr =
+            aligned_lattice_nodes(&cfg, 201, as_of, expiry, DayCount::Act365F, &[event], false)
+                .expect("odd LR grid");
+        assert_eq!(lr.method, BinomialMethod::LeisenReimer);
+        assert_eq!(lr.steps, 9);
+        assert_eq!(lr.nodes, vec![3]);
+
+        // Force exact even base (364 days, mid at 182) over a tight budget so fallback snaps.
+        let tight = ModelConfig {
+            tree_steps: Some(201),
+            tree_node_budget: Some(20_600),
+            ..Default::default()
+        };
+        let snapped = aligned_lattice_nodes(
+            &tight,
+            201,
+            date!(2025 - 01 - 01),
+            date!(2025 - 12 - 31),
+            DayCount::Act365F,
+            &[date!(2025 - 07 - 02)],
+            false,
+        )
+        .expect("snapped odd LR fallback");
+        assert_eq!(snapped.method, BinomialMethod::LeisenReimer);
+        assert_eq!(snapped.steps, 201);
+        assert_eq!(snapped.nodes, vec![101]);
     }
 }

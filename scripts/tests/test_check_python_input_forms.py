@@ -9,7 +9,7 @@ import sys
 
 import pytest
 
-_SCRIPT_PATH = Path(__file__).parents[1] / "check_python_input_forms.py"
+_SCRIPT_PATH = Path(__file__).parents[1] / "checks" / "check_python_input_forms.py"
 _SPEC = importlib.util.spec_from_file_location("check_python_input_forms", _SCRIPT_PATH)
 assert _SPEC is not None
 assert _SPEC.loader is not None

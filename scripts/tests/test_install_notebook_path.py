@@ -6,7 +6,7 @@ import importlib.util
 from pathlib import Path
 import sys
 
-_SCRIPT_PATH = Path(__file__).parents[1] / "install_notebook_path.py"
+_SCRIPT_PATH = Path(__file__).parents[1] / "ci" / "install_notebook_path.py"
 _SPEC = importlib.util.spec_from_file_location("install_notebook_path", _SCRIPT_PATH)
 assert _SPEC is not None
 assert _SPEC.loader is not None

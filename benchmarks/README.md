@@ -46,7 +46,7 @@ runs do not recreate the historical campaign.
 Both fixtures are regenerated deterministically before every run:
 
 ```bash
-scripts/materialization_bench.sh fixtures
+scripts/benchmarks/materialization_bench.sh fixtures
 ```
 
 That runs `cargo run --release -p finstack-quant-portfolio --example
@@ -64,7 +64,7 @@ not match the sealed baseline is rejected before any comparison.
 One command produces the result set:
 
 ```bash
-scripts/materialization_bench.sh record
+scripts/benchmarks/materialization_bench.sh record
 ```
 
 It regenerates fixtures, verifies baseline provenance, runs release Rust,
@@ -78,17 +78,17 @@ Individual stages:
 
 | Step | Does |
 | --- | --- |
-| `scripts/materialization_bench.sh rust-baseline` | Establishes and seals the Rust baseline. Fails before measuring if one already exists. |
-| `scripts/materialization_bench.sh python-baseline` | Same for the Python baseline. |
-| `scripts/materialization_bench.sh rust-compare` | Fresh Criterion run compared against the checked-in Rust baseline at a 10% median gate. |
-| `scripts/materialization_bench.sh python-compare` | Fresh release-Python run compared against the Python baseline at the same gate. |
-| `scripts/materialization_bench.sh wasm` | Regenerates fixtures, builds the Node WASM target, and benchmarks materialization only. |
-| `scripts/materialization_bench.sh doc-check` | Verifies the record digest, toolchain lines, and every baseline path/identity/hash — runs no measurement. Part of `all-doc` and the CI Documentation workflow. |
+| `scripts/benchmarks/materialization_bench.sh rust-baseline` | Establishes and seals the Rust baseline. Fails before measuring if one already exists. |
+| `scripts/benchmarks/materialization_bench.sh python-baseline` | Same for the Python baseline. |
+| `scripts/benchmarks/materialization_bench.sh rust-compare` | Fresh Criterion run compared against the checked-in Rust baseline at a 10% median gate. |
+| `scripts/benchmarks/materialization_bench.sh python-compare` | Fresh release-Python run compared against the Python baseline at the same gate. |
+| `scripts/benchmarks/materialization_bench.sh wasm` | Regenerates fixtures, builds the Node WASM target, and benchmarks materialization only. |
+| `scripts/benchmarks/materialization_bench.sh doc-check` | Verifies the record digest, toolchain lines, and every baseline path/identity/hash — runs no measurement. Part of `all-doc` and the CI Documentation workflow. |
 
 Baselines are immutable by design. Replacing one requires the explicit opt-in:
 
 ```bash
-FQ_REPLACE_MATERIALIZATION_BASELINE=1 scripts/materialization_bench.sh rust-baseline
+FQ_REPLACE_MATERIALIZATION_BASELINE=1 scripts/benchmarks/materialization_bench.sh rust-baseline
 ```
 
 `FQ_MATERIALIZATION_P95_SAMPLES` defaults to 100 in every step above and must be
@@ -107,7 +107,7 @@ Nothing below writes to this directory.
 | Where | Harness | Run with |
 | --- | --- | --- |
 | Manifest-declared targets under `finstack-quant/*/benches/` | Criterion | `mise run rust-bench`, or `mise run rust-bench-crate -- <package> <bench>` for one target |
-| `finstack-quant-py/benchmarks/bench_bindings.py` | pytest-benchmark | `mise run python-bench` (all), `scripts/materialization_bench.sh python` (portfolio only) |
+| `finstack-quant-py/benchmarks/bench_bindings.py` | pytest-benchmark | `mise run python-bench` (all), `scripts/benchmarks/materialization_bench.sh python` (portfolio only) |
 | `finstack-quant-wasm/benchmarks/bench.mjs` | Node | `npm --prefix finstack-quant-wasm run bench` |
 
 Criterion timing is deliberately short by default; override with

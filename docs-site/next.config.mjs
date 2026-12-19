@@ -13,6 +13,7 @@ export const config = {
   reactStrictMode: true,
   // `next dev` otherwise writes AGENTS.md and CLAUDE.md into docs-site/.
   agentRules: false,
+  experimental: { agentUpgrade: false },
 };
 
 export default withMDX(config);

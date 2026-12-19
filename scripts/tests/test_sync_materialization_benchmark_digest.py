@@ -9,7 +9,7 @@ import sys
 
 import pytest
 
-_SCRIPT_PATH = Path(__file__).parents[1] / "sync_materialization_benchmark_digest.py"
+_SCRIPT_PATH = Path(__file__).parents[1] / "benchmarks" / "sync_materialization_benchmark_digest.py"
 _SPEC = importlib.util.spec_from_file_location("sync_materialization_benchmark_digest", _SCRIPT_PATH)
 assert _SPEC is not None
 assert _SPEC.loader is not None

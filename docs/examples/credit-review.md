@@ -148,10 +148,10 @@ Both refer to this replay only.
 ## Measure analyst coverage
 
 Use the [sample ledger](credit-coverage.csv) to exercise the
-[coverage report](../../scripts/measure_credit_coverage.py).
+[coverage report](../../scripts/ci/measure_credit_coverage.py).
 
 ```sh
-uv run --no-sync python scripts/measure_credit_coverage.py docs/examples/credit-coverage.csv
+uv run --no-sync python scripts/ci/measure_credit_coverage.py docs/examples/credit-coverage.csv
 ```
 
 The example accepts 340 of 400 baseline minutes in the blind replay

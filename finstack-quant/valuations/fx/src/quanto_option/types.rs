@@ -448,6 +448,22 @@ impl finstack_quant_valuations_core::instruments::Instrument for QuantoOption {
         Ok(Some(Box::new(held)))
     }
 
+    fn horizon_observed_state(
+        &self,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: Date,
+        rolled_date: Date,
+        model: finstack_quant_valuations_core::pricer::ModelKey,
+        hold_opening_vol: bool,
+    ) -> finstack_quant_core::Result<
+        Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>>,
+    > {
+        if !hold_opening_vol {
+            return Ok(None);
+        }
+        self.theta_observed_state(market, as_of, rolled_date, model)
+    }
+
     fn market_dependencies(
         &self,
     ) -> finstack_quant_core::Result<finstack_quant_valuations_core::instruments::MarketDependencies>

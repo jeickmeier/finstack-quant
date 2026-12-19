@@ -48,9 +48,10 @@ runs under nextest's `slow` profile, locally and in CI, which kills a test at
 | `full-checks.yml` | manual on any branch; called by `nightly.yml` and `release.yml` | The full tier: Rust and Python coverage, SonarQube (`master` only), docs and doctests, and the slow Rust and Python suites. |
 | `pr.yml` | pull request into `master` or `release/**` | The fast tier, the upstream check for release branches, then the `PR gate` check the rulesets require. |
 | `nightly.yml` | daily 06:00 UTC; manual | Both tiers, then, if `master` moved, `build-artifacts.yml` at `X.Y.Z-dev.YYYYMMDDHHMM`, and the rolling `nightly` pre-release. |
-| `release.yml` | push of a `vX.Y.Z` or `vX.Y.Z-rc.N` tag | Version metadata check, both tiers, the upstream check, publish checks, and semver. If all pass, `build-artifacts.yml`, then the GitHub Release (a pre-release for `-rc.N`). |
+| `release.yml` | push of a `vX.Y.Z` or `vX.Y.Z-rc.N` tag | Version metadata check, both tiers, the upstream check, publish checks, and semver. If all pass, `build-artifacts.yml`, then the GitHub Release (a pre-release for `-rc.N`), and `pages.yml` for numbered `vX.Y.Z` releases. |
 | `build-artifacts.yml` | called by `nightly.yml` and `release.yml` | Wheels, sdist and WASM packages, stamped with the caller's version. |
 | `backport.yml` | pull request into `master` merged or labeled | A cherry-pick pull request into each `release/X.Y` named by a `backport release/X.Y` label. |
+| `pages.yml` | push to `master`; manual; called by `release.yml` | Builds the full static documentation site (`mise run docs-site-build`) and deploys it to GitHub Pages. |
 
 ### checks.yml
 
@@ -71,7 +72,7 @@ fails the run on its own:
   restores Test Rust's Rust cache read-only.
 - **Test Rust** (`rust-test`) runs under `NEXTEST_PROFILE=ci`. **Test Rust**,
   **Test Python** (`python-test`) and **Test WASM** (`wasm-test`) write Job
-  Summaries with `scripts/ci_report.py`.
+  Summaries with `scripts/ci/ci_report.py`.
 - **Test Python** then runs `python-examples`: every example notebook, executed
   on a copy against the extension the tests built.
 
@@ -178,7 +179,7 @@ A new push to a pull request cancels that pull request's run in progress;
 `pr.yml` owns the `concurrency` group because `checks.yml` cannot.
 
 Pull requests into `release/**` also run **Upstream check**
-(`scripts/check_release_upstream.py check`): every commit the pull request adds
+(`scripts/release/check_release_upstream.py check`): every commit the pull request adds
 must have a counterpart on `master` — the same patch, a
 `(cherry picked from commit <sha>)` trailer naming a `master` commit, or a
 `(#N)` reference to a pull request squash-merged on `master`. A change made only
@@ -230,7 +231,7 @@ matches a `nightly` tag. Download the latest with
 ### build-artifacts.yml
 
 Called with a `version` input by `nightly.yml` and `release.yml`. Each job
-first runs `scripts/stamp_version.py <version>` in its own checkout: it writes
+first runs `scripts/release/stamp_version.py <version>` in its own checkout: it writes
 the version into the workspace `Cargo.toml`, every intra-workspace path
 dependency requirement, and `finstack-quant-wasm/package.json` and its
 lockfile. Nothing is committed; when the version already matches, nothing
@@ -242,7 +243,7 @@ locally; it is also how `master` is bumped after a release branch is cut.
   macos-arm64 (GitHub `macos-15`), and windows-x64 for CPython 3.12, 3.13,
   and 3.14. Every wheel except linux-arm64 (build-only until a native arm64
   runner is selected) is installed and smoke-tested with
-  `scripts/smoke_python_wheel.py`.
+  `scripts/release/smoke_python_wheel.py`.
 - **Source dist**: `maturin sdist`.
 - **WASM / npm**: `mise run wasm-pkg` (the size-optimized web package and the
   Node package), then the npm tarball plus one archive per target.
@@ -289,7 +290,7 @@ Gates. Everything except `version` starts after `version` passes, in parallel:
 | Version metadata | inline check | The `Cargo.toml` workspace version and the `finstack-quant-wasm/package.json` version are on the tag's `X.Y` line; the tag itself sets the built version. For `vX.Y.Z` only: `changelog/X.Y.Z.md` exists with an `## Itemized changes` section. |
 | Checks | `uses: ./.github/workflows/checks.yml` | The fast tier. |
 | Full checks | `uses: ./.github/workflows/full-checks.yml` | The full tier: coverage, docs and doctests, and the slow Rust and Python suites (SonarQube skipped off `master`). |
-| Upstream check | `scripts/check_release_upstream.py check origin/master <tag commit>` | The tagged commit carries nothing `master` lacks. A tag on `master` passes trivially. |
+| Upstream check | `scripts/release/check_release_upstream.py check origin/master <tag commit>` | The tagged commit carries nothing `master` lacks. A tag on `master` passes trivially. |
 | Rust Publish Checks | `mise run rust-publish-checks` | Publish order and first-crate dry run. |
 | Semver Checks | `cargo semver-checks check-release` | `finstack-quant-core`, `finstack-quant-valuations`, `finstack-quant-portfolio`, with the tag's `X.Y.Z` stamped in, against the previous `vX.Y.Z` tag reachable from the release commit (release candidates excluded). |
 
@@ -304,12 +305,33 @@ so a candidate's wheels are `X.Y.ZrcN` and its npm package `X.Y.Z-rc.N`.
 GitHub Release marked latest, with the release notes file as its body. For
 `vX.Y.Z-rc.N` it creates a pre-release, never marked latest, whose body lists
 the `master` commits the candidate leaves out
-(`scripts/check_release_upstream.py missing`), followed by GitHub's generated
+(`scripts/release/check_release_upstream.py missing`), followed by GitHub's generated
 list of pull requests since the previous tag. Artifacts are attached to the
 GitHub Release only; nothing is pushed to crates.io, PyPI, or npm.
 
+**Publish Docs Site** runs after `publish` for numbered `vX.Y.Z` releases only
+(skipped for `-rc.N` pre-releases): it calls `pages.yml` to rebuild and
+republish the full documentation site to GitHub Pages.
+
 A failed gate leaves the tag without a release. Fix forward, then delete and
 re-push the tag, or tag the next patch version or candidate.
+
+### pages.yml
+
+Builds and deploys `docs-site/` to GitHub Pages
+(`https://jeickmeier.github.io/finstack-quant/`) on every push to `master`,
+on manual dispatch, and when called by `release.yml` after a numbered `vX.Y.Z`
+release publishes. It uses `actions/configure-pages` to supply
+`NEXT_PUBLIC_BASE_PATH`, owns the `docs-pages` `Swatinem/rust-cache` key (saved
+on `master`, read-only on release tags), installs nightly after the cache step
+so daily updates do not churn the key, and runs `mise run docs-site-build`
+(release Python extension build, executed companion labs and lesson snippets,
+curriculum/evidence checks, references, complete Rust/Python/WASM API docs,
+Next.js static export, `.nojekyll`, and subpath link checks) before uploading
+`docs-site/out` and deploying with `actions/deploy-pages`. Concurrency on the
+`pages` group lives on the `deploy` job (not workflow-level) so `release.yml`
+can call it cleanly. The `github-pages` environment allows both `master`
+(branch) and `v*.*.*` (tag) deployments.
 
 ## Issue templates
 
@@ -336,5 +358,5 @@ Local equivalents:
   `rust-publish-checks` and `cargo semver-checks check-release` against the
   previous release tag.
 - Benchmarks are not run in CI. Use `mise run rust-bench` or
-  `mise run rust-bench-crate`, and `scripts/materialization_bench.sh` for the
+  `mise run rust-bench-crate`, and `scripts/benchmarks/materialization_bench.sh` for the
   materialization record.

@@ -241,6 +241,30 @@ impl finstack_quant_valuations_core::instruments::Instrument for CallableRangeAc
         ))
     }
 
+    fn theta_observed_state(
+        &self,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: finstack_quant_core::dates::Date,
+        rolled_date: finstack_quant_core::dates::Date,
+        _model: finstack_quant_valuations_core::pricer::ModelKey,
+    ) -> finstack_quant_core::Result<
+        Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>>,
+    > {
+        let Some(terms) = self.range_accrual.rolled_for_theta(
+            market,
+            as_of,
+            rolled_date,
+            "CallableRangeAccrual",
+            &self.id,
+        )?
+        else {
+            return Ok(None);
+        };
+        let mut observed = self.clone();
+        observed.range_accrual = terms;
+        Ok(Some(Box::new(observed)))
+    }
+
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();
 }
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 import importlib.util
 from pathlib import Path
 
-_SCRIPT_PATH = Path(__file__).parents[1] / "check_python_api_input_docs.py"
+_SCRIPT_PATH = Path(__file__).parents[1] / "checks" / "check_python_api_input_docs.py"
 _SPEC = importlib.util.spec_from_file_location("check_python_api_input_docs", _SCRIPT_PATH)
 assert _SPEC is not None
 assert _SPEC.loader is not None

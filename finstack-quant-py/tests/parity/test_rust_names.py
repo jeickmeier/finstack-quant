@@ -81,7 +81,7 @@ CRATES_BY_DOMAIN = {
 
 def _load_mask_non_code() -> Callable[[str], str]:
     module_name = "_finstack_rust_source"
-    spec = importlib.util.spec_from_file_location(module_name, ROOT / "scripts/rust_source.py")
+    spec = importlib.util.spec_from_file_location(module_name, ROOT / "scripts/checks/rust_source.py")
     assert spec is not None
     assert spec.loader is not None
     module = importlib.util.module_from_spec(spec)

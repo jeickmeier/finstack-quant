@@ -2,8 +2,7 @@
 //!
 //! Validate the actual observations supplied by the production roll and
 //! its zero-cash theta decomposition. Independent references for the
-//! autocallable and cliquet tests are computed by
-//! `scripts/golden/reference/theta_observed_fixings_reference.py` (converged
+//! autocallable and cliquet tests use fixed regression pins (converged
 //! 2,000,000-path antithetic GBM for the autocallable, and exact closed-form
 //! Black-Scholes call-spread expectations for the cliquet, using production
 //! default MC settings).
@@ -149,8 +148,7 @@ fn autocallable_theta_records_strike_level_and_fixing_inside_the_roll() {
     // The held spot meets the first call barrier exactly. Redemption
     // settles on March 29, leaving no note value after the roll.
     assert_eq!(pv, 0.0);
-    // Converged 2M-path independent GBM reference from
-    // `scripts/golden/reference/theta_observed_fixings_reference.py`
+    // Converged 2M-path GBM regression pin
     // (100k-path production MC SE ~ 2.49 USD; 6-SE tolerance = 15 USD).
     let expected = -103_140.095_400_504_01_f64;
     assert!((theta - expected).abs() <= 15.0, "{theta}");
@@ -169,8 +167,7 @@ fn cliquet_theta_records_the_held_spot_for_a_reset_on_the_valuation_date() {
     option.initial_level = Some(95.0);
     option.past_fixings.clear();
     let (observed, theta, pv) = check_one_day_roll(&option, as_of, date!(2024 - 03 - 30));
-    // Closed-form Black-Scholes call-spread reference from
-    // `scripts/golden/reference/theta_observed_fixings_reference.py`
+    // Closed-form Black-Scholes call-spread target
     // (100k-path production MC SE ~ 5.73 USD).
     let expected_pv = 10_816.498_849_073_478_f64;
     let expected_theta = -1.615_470_408_900_364_4_f64;

@@ -499,8 +499,7 @@ fn capture_commodity_mc_reconciles_per_unit_quotes_to_position_value() {
     assert_eq!(data.factors[1].unit, "log_spot_quote");
     assert_eq!(data.parameters["quantity"], option.quantity);
     assert_eq!(data.parameters["multiplier"], option.multiplier);
-    // Verified by `scripts/golden/reference/exotics_equity_mc_reference.py`
-    // (`verify_commodity_spot_mc`) via independent Philox4x32-10 seed-71
+    // Deterministic regression pin via Philox4x32-10 seed-71
     // Schwartz-Smith simulation, strike 75, and 3% continuous discount.
     let unit_pvs = [
         20.07640389536164,

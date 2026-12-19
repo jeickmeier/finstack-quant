@@ -23,7 +23,7 @@ resolve the stated scope question explicitly.
    [INVARIANTS.md section 7.2](../../INVARIANTS.md#72-deprecation-policy) follows
    [ADR 0004](project/0004-development-compatibility.md): approved development
    replacements remove obsolete paths. The
-   [annotation checker](../../scripts/check_deprecated_annotations.py) still
+   [annotation checker](../../scripts/checks/check_deprecated_annotations.py) still
    runs in `rust-doc`; its docstring and diagnostics now describe it as an
    annotation-format check rather than the replacement policy, and no library
    `#[deprecated]` attribute currently exists. Still open: decide whether its
@@ -368,7 +368,7 @@ resolve the stated scope question explicitly.
   re-exports, helper visibility, construction entry points, and parameter
   grouping. Preserve intentional umbrella module mounts and distinguish
   purposeful input variants from redundant aliases. Review the
-  [public-path checker](../../scripts/check_single_path.py) and its invocation
+  [public-path checker](../../scripts/checks/check_single_path.py) and its invocation
   coverage: reporting duplicates and detecting lost items in comparison mode
   do not establish full enforcement of the standard. Propose changes to
   established public contracts within explicitly authorized scope; recording

@@ -10,7 +10,7 @@ import sys
 
 import pytest
 
-_SCRIPT_PATH = Path(__file__).parents[1] / "check_criterion_regressions.py"
+_SCRIPT_PATH = Path(__file__).parents[1] / "benchmarks" / "check_criterion_regressions.py"
 sys.path.insert(0, str(_SCRIPT_PATH.parent))
 _SPEC = importlib.util.spec_from_file_location("check_criterion_regressions", _SCRIPT_PATH)
 assert _SPEC is not None

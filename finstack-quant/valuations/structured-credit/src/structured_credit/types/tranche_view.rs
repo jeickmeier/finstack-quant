@@ -161,6 +161,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for StructuredCreditTranch
         let flows = (self.deal)
             .tranche_cashflows(&self.tranche_id, context, as_of)?
             .detailed_flows;
+        let projected_fixings = self.deal.collect_projected_fixings(context, as_of)?;
         schedule_from_classified_flows(
             flows,
             self.deal.deal_type.schedule_day_count(),
@@ -169,6 +170,7 @@ impl finstack_quant_cashflows::CashflowScheduleSource for StructuredCreditTranch
                 meta: finstack_quant_cashflows::builder::CashFlowMeta {
                     representation:
                         finstack_quant_cashflows::builder::CashflowRepresentation::Projected,
+                    projected_fixings,
                     ..Default::default()
                 },
             },

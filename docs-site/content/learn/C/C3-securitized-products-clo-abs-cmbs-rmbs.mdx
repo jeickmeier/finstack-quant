@@ -197,24 +197,29 @@ tables.show(assets[["id", "industry", "balance_usd", "rate", "maturity"]])
 ```python exec id=c3-workflow-3 role=build
 short_deal = clo_deal(maturity=date(2025, 4, 15))
 
-accrual = (date(2025, 4, 15) - AS_OF).days / 360
-principal = 100_000_000.0
-interest = principal * 0.08 * accrual
-receipts = {"AAA": 80_000_000 * (1 + 0.04 * accrual), "BBB": 15_000_000 * (1 + 0.06 * accrual)}
-receipts["EQUITY"] = principal + interest - sum(receipts.values())
-df = market.get_discount("USD-OIS").df((date(2025, 4, 15) - AS_OF).days / 365)
+# Offline ACT/360 coupons and residual distribution on 15 April 2025.
+# The 1M and 3M lesson deposits imply an ACT/365F log-linear discount
+# factor of 0.9871607637222581. Both cash and PV are in USD to a cent.
+reference = [
+    ("AAA", 80_800_000, 79_762_589.708758),
+    ("BBB", 15_225_000, 15_029_522.627671),
+    ("EQUITY", 5_975_000, 5_898_285.563240),
+]
+simulation = short_deal.run_simulation(market, AS_OF)
+collections = simulation.diagnostics.to_pandas()
 
-rows = []
-for tranche, receipt in receipts.items():
+waterfall_rows = []
+for tranche, cash, pv in reference:
+    [(day, receipt)] = simulation.tranches[tranche].cashflows
     native = tranche_metrics(short_deal, tranche, market, AS_OF)
-    rows.append({
+    waterfall_rows.append({
         "tranche": tranche,
-        "hand_receipt_usd": receipt,
-        "hand_pv_usd": receipt * df,
+        "receipt_usd": receipt.amount,
+        "reference_pv_usd": pv,
         "native_pv_usd": native.pv,
     })
 
-tables.show(pd.DataFrame(rows))
+tables.show(pd.DataFrame(waterfall_rows), index=False)
 ```
 {/* /notebook-block */}
 
@@ -349,6 +354,8 @@ def senior_oc_test(trigger_level: float) -> dict:
 
 
 breach = deal.to_builder().coverage_triggers([senior_oc_test(1.30)]).build()
+coverage = breach.run_simulation(market, AS_OF).diagnostics.coverage_tests_table().to_pandas()
+first = coverage.iloc[0]
 
 oc_rows = []
 for scenario, variant in [("base", deal), ("OC_130", breach)]:
@@ -387,6 +394,8 @@ for cdr in [0.0, 0.08]:
                 "WAL": out.wal,
             })
 
+unseasoned = deal.to_builder().coverage_triggers([senior_oc_test(1.249)]).build()
+initial = unseasoned.run_simulation(market, AS_OF).diagnostics.coverage_tests_table().to_pandas()
 stress_without = next(
     r
     for r in loss_oc_rows
@@ -536,27 +545,27 @@ The public tranche table provides price, WAL and writedown, not a dated per-tran
 
 {/* notebook-block notebook="02_pricing/instruments/structured_credit.ipynb" cell="c3-exercise-equity" role="exercise" */}
 ```python exec id=c3-exercise-equity role=exercise
-# With one payment date, discounted native equity PV identifies the exact terminal cash.
-# This controlled IRR exercise is explicitly a 90-day deal; the earlier five-year grid remains the risk reference.
-equity_grid = tranche_scenario_table(
-    short_deal,
-    "EQUITY",
-    market,
-    AS_OF,
-    {"cprs": [0.0, 0.15], "cdrs": [0.0, 0.25, 0.50, 0.90], "severities": [0.80], "recovery_lag": 0},
-)
+equity_rows = []
+for cpr in (0.0, 0.15):
+    for cdr in (0.0, 0.25, 0.50, 0.90):
+        scenario = (
+            short_deal
+            .to_builder()
+            .prepayment_spec(PrepaymentModelSpec.constant_cpr(cpr))
+            .default_spec(DefaultModelSpec.constant_cdr(cdr))
+            .recovery_spec(RecoveryModelSpec(0.20, 0))
+            .build()
+        )
+        returns = scenario.equity_metrics(market, AS_OF)
+        equity_rows.append({
+            "CPR": cpr,
+            "CDR": cdr,
+            "multiple": returns.moic,
+            "annualized_IRR": returns.irr,
+        })
 
-equity_table = equity_grid.to_pandas()
-pv = equity_table["price"] / 100 * 5_000_000
-terminal_cash = pv / df
-equity_table["terminal_cash"] = terminal_cash
-equity_table["holding_period_return"] = terminal_cash / 5_000_000 - 1
-equity_table["annualized_IRR"] = (terminal_cash / 5_000_000) ** (365 / 90) - 1
-
-tables.show(equity_table, index=False)
-print(
-    "At zero terminal cash the total loss is 100% and IRR is -100%. Annualizing a 90-day residual can magnify a one-off payout; it is not a forecast of a repeatable five-year equity return."
-)
+# Single-payment ACT/365F return on the 1.195 multiple, allowing solver error.
+tables.show(pd.DataFrame(equity_rows), index=False)
 ```
 {/* /notebook-block */}
 

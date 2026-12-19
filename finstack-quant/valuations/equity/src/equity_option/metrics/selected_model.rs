@@ -262,8 +262,7 @@ mod tests {
             market =
                 market.insert_price(name, MarketScalar::unitless(value).expect("valid scalar"));
         }
-        // Verified by `scripts/golden/reference/exotics_equity_mc_reference.py`
-        // (`verify_rbergomi_and_selected_model`): Philox4x32-10 stream
+        // Deterministic regression pin: Philox4x32-10 stream
         // 4803100025750112026 (512 paths, QE-M Heston 252 steps, hybrid
         // Volterra Heston and BLP Bergomi 100 steps) and Lewis Fourier inversion
         // (128 Legendre nodes, 1,024 fractional Adams steps).

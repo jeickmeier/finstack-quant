@@ -295,7 +295,7 @@ jobs:
 
       - name: Report Rust test results
         if: always()
-        run: python3 scripts/ci_report.py rust
+        run: python3 scripts/ci/ci_report.py rust
 
   # ============================================
   # Test Python — maturin build + the fast pytest suite, then every example
@@ -364,7 +364,7 @@ jobs:
 
       - name: Report Python test results
         if: always()
-        run: python3 scripts/ci_report.py python
+        run: python3 scripts/ci/ci_report.py python
 
   # ============================================
   # Test WASM — wasm-pack build + test
@@ -425,4 +425,4 @@ jobs:
 
       - name: Report WASM test results
         if: always()
-        run: python3 scripts/ci_report.py wasm
+        run: python3 scripts/ci/ci_report.py wasm

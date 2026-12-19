@@ -187,8 +187,7 @@ for when in timeline:
         )
         period_begin, segment_start, factor, period_flows = nav, nav, 1.0, []
 
-years = (end_date - start_date).days / 365.0
-linked = twrr_linked(returns, years)
+linked = twrr_linked(returns, history_dates)
 book_performance = Performance.from_returns(
     pd.DataFrame(
         {"BOOK": returns, "BENCH": [period["benchmark_return"] for period in history]},
@@ -455,7 +454,7 @@ usd_ois_buckets = [point["total"] for point in usd_ois]
 # The source history has a withdrawal followed by a subscription, so `mwr_xirr` rejects it
 # (more than one sign change; lesson 3.1 shows the rejection). Report the flow-weighted
 # Modified Dietz return instead, linked over the same three periods.
-linked_dietz = twrr_linked(dietz_returns, years).cumulative
+linked_dietz = twrr_linked(dietz_returns, history_dates).cumulative
 
 kpi_values = {
     "NAV USD": float(report_nav),

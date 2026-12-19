@@ -96,7 +96,7 @@ a trait:
   needs a provider fails with `recalibration_provider_missing` when none is
   attached, and inside `calibration` only `recalibration/provider.rs` and its
   re-export name the provider, so a fit cannot attach one;
-  `scripts/check_recalibration_boundary.py` enforces that.
+  `scripts/checks/check_recalibration_boundary.py` enforces that.
 
 One rule outside the Cargo workspace:
 
@@ -105,7 +105,7 @@ One rule outside the Cargo workspace:
   `finstack-quant-py/` or `finstack-quant-wasm/` reads it back, so the engine
   builds and tests without it ([ADR 0017](docs/decisions/project/0017-library-first-product.md)).
   Input that an engine test and the docs site both need lives in the engine
-  tree. `scripts/check_docs_boundary.py` enforces that.
+  tree. `scripts/checks/check_docs_boundary.py` enforces that.
 
 ## Cross-cutting invariants
 

@@ -6,13 +6,13 @@ use finstack_quant_core::dates::{Date, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::money::Money;
-use finstack_quant_models::trees::binomial_tree::{BinomialTree, LatticeExercise};
+use finstack_quant_models::trees::binomial_tree::{BinomialMethod, BinomialTree, LatticeExercise};
 use finstack_quant_models::types::OptionMarketParams;
 use finstack_quant_models::types::{ExerciseStyle, OptionType};
 use finstack_quant_valuations_core::impl_instrument_base;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::instruments::SettlementType;
-use finstack_quant_valuations_core::instruments::pricing::equity_lattice::aligned_lr_nodes;
+use finstack_quant_valuations_core::instruments::pricing::equity_lattice::aligned_lattice_nodes;
 
 pub(super) struct CommoditySpotOptionInputs {
     pub(super) forward: f64,
@@ -135,7 +135,7 @@ impl Instrument for CommoditySpotOption {
                         .collect(),
                     _ => Vec::new(),
                 };
-                let (steps, nodes) = aligned_lr_nodes(
+                let lattice = aligned_lattice_nodes(
                     &self.instrument_pricing_overrides.model_config,
                     201,
                     as_of,
@@ -153,13 +153,17 @@ impl Instrument for CommoditySpotOption {
                     time_to_expiry: inputs.t,
                     option_type: self.option_type,
                 };
-                let rights: Vec<_> = nodes.into_iter().collect();
+                let rights: Vec<_> = lattice.nodes.into_iter().collect();
                 let exercise = if self.exercise_style == ExerciseStyle::American {
                     LatticeExercise::American
                 } else {
                     LatticeExercise::Bermudan(&rights)
                 };
-                let premium = BinomialTree::new(steps).price_at_nodes(&params, exercise, &[])?;
+                let tree = match lattice.method {
+                    BinomialMethod::LeisenReimer => BinomialTree::new(lattice.steps),
+                    BinomialMethod::Crr => BinomialTree::crr(lattice.steps),
+                };
+                let premium = tree.price_at_nodes(&params, exercise, &[])?;
                 finstack_quant_models::capture::update_tree(|tree| {
                     tree.quantity = Some(self.quantity * self.multiplier);
                     tree.currency = Some(self.underlying.currency.to_string());

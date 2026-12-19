@@ -7,7 +7,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 import re
 
-from scripts.rust_source import split_top_level as _split_top_level
+from scripts.checks.rust_source import split_top_level as _split_top_level
 
 from . import registries
 from .models import (

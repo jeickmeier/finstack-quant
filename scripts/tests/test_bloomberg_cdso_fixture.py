@@ -2,7 +2,7 @@
 
 import json
 
-from scripts.golden.cdx_market import IG46, _series47_fixtures
+from scripts.golden.bloomberg.cdx_market import IG46, _series47_fixtures
 
 
 def _spec(ticket):

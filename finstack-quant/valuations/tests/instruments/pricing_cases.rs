@@ -170,8 +170,7 @@ impl PvReference {
     }
 }
 
-// 48-digit Decimal schedules with QuantLib 1.43 US payment dates
-// (`scripts/golden/reference/facility_reference.py`).
+// Regression pins for US payment-date schedules.
 // Unadjusted ACT/360 quarters, 20% CPR, 2% CDR, 60% recovery after 12 months.
 // The facility reinvests prepayments at par until Jan 2026, then pays down.
 // The 40-period senior note uses principal to cover interest shortfalls.

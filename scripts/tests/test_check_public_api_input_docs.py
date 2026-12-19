@@ -1,4 +1,4 @@
-"""Unit and negative tests for scripts/check_public_api_input_docs.py (F16)."""
+"""Unit and negative tests for scripts/checks/check_public_api_input_docs.py (F16)."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from scripts import check_public_api_input_docs as checker
+from scripts.checks import check_public_api_input_docs as checker
 
 
 def _fn_item(

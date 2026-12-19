@@ -231,7 +231,6 @@
     "notebook": "02_pricing/instruments/structured_products_foundations.ipynb",
     "cell_ids": [
       "structured-note-redemption",
-      "structured-rate-coupon-arithmetic",
       "clo-loans",
       "clo-notes",
       "two-asset-deal",
@@ -303,11 +302,6 @@
       {
         "notebook": "02_pricing/instruments/structured_products_foundations.ipynb",
         "id": "structured-note-redemption",
-        "role": "build"
-      },
-      {
-        "notebook": "02_pricing/instruments/structured_products_foundations.ipynb",
-        "id": "structured-rate-coupon-arithmetic",
         "role": "build"
       },
       {

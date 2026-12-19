@@ -9,7 +9,7 @@ import sys
 
 import pytest
 
-_SCRIPT_PATH = Path(__file__).parents[1] / "stamp_version.py"
+_SCRIPT_PATH = Path(__file__).parents[1] / "release" / "stamp_version.py"
 _SPEC = importlib.util.spec_from_file_location("stamp_version", _SCRIPT_PATH)
 assert _SPEC is not None
 assert _SPEC.loader is not None

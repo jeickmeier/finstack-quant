@@ -6,7 +6,7 @@ import importlib.util
 from pathlib import Path
 import sys
 
-_SCRIPT_PATH = Path(__file__).parents[1] / "check_recalibration_boundary.py"
+_SCRIPT_PATH = Path(__file__).parents[1] / "checks" / "check_recalibration_boundary.py"
 _SPEC = importlib.util.spec_from_file_location("check_recalibration_boundary", _SCRIPT_PATH)
 assert _SPEC is not None
 assert _SPEC.loader is not None

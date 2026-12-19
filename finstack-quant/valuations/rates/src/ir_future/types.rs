@@ -1008,6 +1008,33 @@ impl finstack_quant_valuations_core::instruments::Instrument for InterestRateFut
         Some(self.terms.last_trading_date)
     }
 
+    fn theta_observed_state(
+        &self,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: finstack_quant_core::dates::Date,
+        rolled_date: finstack_quant_core::dates::Date,
+        _model: finstack_quant_valuations_core::pricer::ModelKey,
+    ) -> finstack_quant_core::Result<
+        Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>>,
+    > {
+        if self.terms.settlement_price.is_some()
+            || as_of > self.terms.last_trading_date
+            || rolled_date <= self.terms.last_trading_date
+            || rolled_date > self.terms.settlement_date
+        {
+            return Ok(None);
+        }
+        let mark = if let Some(q) = self.terms.quoted_price {
+            q
+        } else {
+            let ltd_market = market.condition_from(as_of, self.terms.last_trading_date)?;
+            self.model_price(&ltd_market, self.terms.last_trading_date)?
+        };
+        let mut observed = self.clone();
+        observed.terms.settlement_price = Some(mark);
+        Ok(Some(Box::new(observed)))
+    }
+
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();
 }
 
