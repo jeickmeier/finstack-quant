@@ -77,8 +77,11 @@ fails the run on its own:
 
 The tier's budget is under 15 minutes wall clock on a warm `master` cache. The
 `ci` nextest profile (`.config/nextest.toml`) reports a test as slow at 20 s
-and kills it at 60 s. A
-test that needs more than 60 s belongs in the slow suite: mark it
+and normally kills it at 60 s. Five callable-pricing regressions and one
+rates-credit vega test have a three-minute cap so they run at full path counts
+in the PR gate. The Rust job has a 45-minute limit that includes cold
+provisioning and builds.
+New tests that need more than 60 s belong in the slow suite: mark them
 `#[ignore = "slow: <reason>"]`, and `mise run rust-test --slow` runs it, as
 does the full tier. The task sends CCM exporter output to a temporary directory
 by default and removes it when the run finishes; caller-supplied export paths
@@ -124,10 +127,10 @@ one step of `mise run all --full`:
 
 - **Rust coverage** (`rust-test --coverage`) and **Python coverage**
   (`python-test --coverage`) are CI-only; they upload `coverage/rust/lcov.info`
-  and `coverage/python/coverage.xml`. Rust coverage uses nextest's `coverage`
-  profile: the same non-ignored tests as the fast tier, with a 10-minute
-  per-test cap for instrumentation overhead. The fast tier retains its
-  60-second cap; the coverage job also retains its 90-minute wall-clock limit.
+  and `coverage/python/coverage.xml`. Rust coverage uses an optimized Cargo
+  `coverage` profile with dev assertions. Nextest runs the same non-ignored
+  tests as the fast tier, with a 10-minute per-test cap instead of 60 seconds.
+  The coverage job has a 120-minute limit for the build, tests, and LCOV export.
 - **SonarQube** (`SonarSource/sonarqube-scan-action`) runs on `master` only,
   after both coverage jobs, so it is skipped in a release run and on a
   dispatched branch. It only scans: it imports the two coverage artifacts, runs
