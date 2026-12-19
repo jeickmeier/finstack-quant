@@ -6,7 +6,7 @@ import argparse
 import ast
 from collections import Counter
 from collections.abc import Iterator
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 import hashlib
@@ -21,7 +21,6 @@ import subprocess
 import sys
 import tempfile
 import time
-from typing import NoReturn
 
 import common
 from common import (
@@ -37,6 +36,7 @@ from common import (
     default_jobs,
     digest,
     execution_environment,
+    extension_stat,
     fixture_digest,
     frontmatter,
     lesson_notebook_names,
@@ -45,6 +45,7 @@ from common import (
     runtime_identity,
     write_json,
 )
+from mdx_utils import iter_markdown_fences, reject_json_constant, visible_mdx
 import publication_source
 from publication_source import (
     assertion_count,
@@ -106,13 +107,20 @@ def extract_blocks(text: str, source: str = "<lesson>") -> list[Block]:
     info = ""
     lines: list[str] = []
     start = 0
-    for number, line in enumerate(text.splitlines(), 1):
-        match = re.match(r"^ {0,3}(`{3,}+|~{3,}+)(.*)$", line)
+    for number, raw_line, in_fence, fence_info in iter_markdown_fences(text):
+        line = raw_line.rstrip("\r\n")
         if fence is None:
-            if match:
-                fence, info, start = match[1], match[2].strip(), number + 1
+            if in_fence:
+                fence, info, start = line.lstrip()[:3], fence_info, number + 1
                 lines = []
+                # Track exact opening fence delimiter for closing detection.
+                match = re.match(r"^ {0,3}(`{3,}+|~{3,}+)", line)
+                if match:
+                    fence = match[1]
             continue
+        if not in_fence:
+            continue
+        match = re.match(r"^ {0,3}(`{3,}+|~{3,}+)(.*)$", line)
         if match and match[1][0] == fence[0] and len(match[1]) >= len(fence) and not match[2].strip():
             words = shlex.split(info)
             if words and words[0].lower() in {"python", "python3", "py"} and words[:2] != ["python", "exec"]:
@@ -229,18 +237,7 @@ def canonical_validation_manifest(blocks: list[Block], executed: set[str] | None
 
 def validate_output_references(text: str, lesson_id: str, blocks: list[Block], source: str = "<lesson>") -> None:
     """Require one literal output reference to this lesson for every displayed block."""
-    prose = []
-    fence = None
-    for line in text.splitlines():
-        match = re.match(r"^ {0,3}(`{3,}+|~{3,}+)(.*)$", line)
-        if fence is None:
-            if match:
-                fence = match[1]
-            else:
-                prose.append(line)
-        elif match and match[1][0] == fence[0] and len(match[1]) >= len(fence) and not match[2].strip():
-            fence = None
-    visible = re.sub(r"\{/\*.*?\*/\}|<!--.*?-->", "", "\n".join(prose), flags=re.S)
+    visible = visible_mdx(text)
     tags = re.findall(r"<ExecutedOutput\b([^>]*)>", visible, re.S)
     if len(tags) != len(re.findall(r"<ExecutedOutput\b", visible)):
         raise ValueError(f"{source}: malformed ExecutedOutput component")
@@ -287,6 +284,7 @@ def run_process(
         "blocks": [asdict(block) for block in blocks],
         "capture": capture,
         "expected_runtime": runtime_identity() if expected_runtime is None else expected_runtime,
+        "expected_extension_stat": extension_stat(),
         "publish_assets": publish_assets,
         "allowed_notebook_root": str(notebook_root.resolve()),
     }
@@ -536,9 +534,7 @@ def validate_snippet_assets(identifier: str, captured_blocks: list[dict], site: 
     return errors
 
 
-def _reject_json_constant(token: str) -> NoReturn:
-    """Reject non-standard JSON tokens such as NaN and Infinity."""
-    raise ValueError(f"Non-standard JSON constant: {token}")
+_reject_json_constant = reject_json_constant
 
 
 def _is_valid_duration(value: object) -> bool:
@@ -864,10 +860,20 @@ def main() -> int:
         provenance=snippet_provenance(),
         env=execution_environment(BUILD),
     )
+
+    def _estimated_weight(record: dict) -> float:
+        cached = _load_cached_lesson_json(BUILD / "snippets" / f"{record['id']}.json")
+        if cached is not None and _is_valid_duration(cached.get("duration_seconds")):
+            return float(cached["duration_seconds"])
+        path = CONTENT / record["path"]
+        return float(path.stat().st_size) if path.is_file() else 0.0
+
+    # Schedule heaviest lessons first to avoid tail stragglers in parallel pools.
+    ordered_records = sorted(records, key=_estimated_weight, reverse=True)
     outcomes: dict[str, tuple[str, int | None, str | None, bool, str | None]] = {}
-    effective_jobs = min(jobs, len(records))
+    effective_jobs = min(jobs, len(ordered_records))
     if effective_jobs <= 1:
-        for record in records:
+        for record in ordered_records:
             outcome = _run_lesson_worker(record, args.timeout, args.require_all, args.force, context)
             outcomes[record["id"]] = outcome
             _format_outcome(*outcome)
@@ -875,9 +881,9 @@ def main() -> int:
         with ProcessPoolExecutor(max_workers=effective_jobs) as pool:
             futures = [
                 pool.submit(_run_lesson_worker, record, args.timeout, args.require_all, args.force, context)
-                for record in records
+                for record in ordered_records
             ]
-            for future in futures:
+            for future in as_completed(futures):
                 outcome = future.result()
                 outcomes[outcome[0]] = outcome
                 _format_outcome(*outcome)
