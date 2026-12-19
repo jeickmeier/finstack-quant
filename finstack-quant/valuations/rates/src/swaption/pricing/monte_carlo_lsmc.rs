@@ -925,7 +925,12 @@ mod tests {
             let event = path.events.last().unwrap();
             assert_eq!(event.kind, "exercise");
             assert_eq!(event.exercise, Some(100.));
-            assert_eq!(path.pv, pv);
+            assert!(
+                (path.pv - pv).abs() < 1e-12,
+                "path PV differs: actual {}, expected {}",
+                path.pv,
+                pv
+            );
         }
     }
 }

@@ -107,7 +107,7 @@ Run from the workspace root. The last command writes every comparison and return
 ```sh
 mise run python-build
 mise run rust-test-filter -- finstack-quant-valuations cds_option --integration valuations
-GOLDEN_FIXTURE_FILTER=pricing/bloomberg/cds_option/ mise run rust-test-filter -- finstack-quant-valuations golden_pricing_fixtures_from_existing_json_files --integration valuations --slow
+GOLDEN_FIXTURE_FILTER=pricing/bloomberg/cds_option/ mise run rust-test-filter -- finstack-quant-valuations golden_pricing_fixtures_bloomberg --integration valuations --slow
 uv run --no-sync pytest -n 0 -q scripts/tests/test_bloomberg_cdso_fixture.py scripts/tests/test_cdx_market.py
 mise run rust-test-filter -- finstack-quant-valuations cds_runner_returns_unmodified_instrument_results --integration valuations
 uv run --no-sync pytest -n 0 -q finstack-quant-py/tests/golden/test_pricing.py -k 'bloomberg/cds_option'

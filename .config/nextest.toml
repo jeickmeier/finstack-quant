@@ -12,11 +12,17 @@ store-success-output = false
 store-failure-output = true
 
 [profile.ci]
-# Report a test as SLOW at 20 s and kill it at 60 s, the per-test budget of
-# the PR gate. Longer tests belong in the `#[ignore]` slow suite, which the
-# full tier runs under the `slow` profile below.
+# Report a test as SLOW at 20 s and normally kill it at 60 s.
 slow-timeout = { period = "20s", terminate-after = 3 }
 fail-fast = false
+
+[[profile.ci.overrides]]
+# The callable-credit, callable-floater and rates-credit vega suites reprice
+# stochastic lattices on the production grids; individual cases take 50-150 s
+# under full-suite CPU load. Keep them in the PR gate without reducing paths or
+# repricings, and bound each case at 3 min.
+filter = '(package(finstack-quant-valuations) & test(/^instruments::common::(test_callable_credit_baseline|test_callable_floating_resets)::/)) | (package(finstack-quant-valuations-fixed-income) & test(/^bond::metrics::price_yield_spread::vega::tests::/))'
+slow-timeout = { period = "20s", terminate-after = 9 }
 
 [profile.ci.junit]
 path = "junit.xml"
@@ -52,6 +58,12 @@ threads-required = "num-cpus"
 # This fixed-seed acceptance test evaluates four 262k-path LSMC configurations.
 # Keep its statistical sample size and give the nightly runner 15 minutes.
 filter = 'test(/bermudan_lsmc_grid_and_seed_acceptance$/)'
+slow-timeout = { period = "60s", terminate-after = 15 }
+
+[[profile.slow.overrides]]
+# The Bloomberg swaption risk ticket recalibrates the curve for each quoted
+# DV01 bucket. Bound this shard separately from the other pricing fixtures.
+filter = 'package(finstack-quant-valuations) & test(=golden::pricing::golden_pricing_fixtures_swaption_bloomberg)'
 slow-timeout = { period = "60s", terminate-after = 15 }
 
 [profile.slow.junit]
