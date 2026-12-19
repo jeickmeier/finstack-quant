@@ -555,6 +555,56 @@ impl finstack_quant_valuations_core::instruments::Instrument for BondFuture {
         Some(self.terms.settlement_date)
     }
 
+    fn projected_fixing_observations(
+        &self,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: finstack_quant_core::dates::Date,
+    ) -> finstack_quant_core::Result<Vec<finstack_quant_cashflows::fixings::ProjectedFixing>> {
+        if self.terms.quoted_price.is_some() || self.terms.settlement_price.is_some() {
+            return Ok(Vec::new());
+        }
+        let Some(ctd) = &self.ctd_bond else {
+            return Ok(Vec::new());
+        };
+        ctd.projected_fixing_observations(market, as_of)
+    }
+
+    fn period_cash_override(
+        &self,
+        _curves: &finstack_quant_core::market_data::context::MarketContext,
+        _start_date: finstack_quant_core::dates::Date,
+        end_date: finstack_quant_core::dates::Date,
+        base_currency: finstack_quant_core::currency::Currency,
+    ) -> finstack_quant_core::Result<Option<finstack_quant_valuations_core::metrics::PeriodCash>>
+    {
+        if end_date < self.delivery_start {
+            let zero = Money::from((0_i64, base_currency));
+            return Ok(Some(finstack_quant_valuations_core::metrics::PeriodCash {
+                total: zero,
+                income: zero,
+            }));
+        }
+        Ok(None)
+    }
+
+    fn theta_observed_state(
+        &self,
+        _market: &finstack_quant_core::market_data::context::MarketContext,
+        _as_of: finstack_quant_core::dates::Date,
+        rolled_date: finstack_quant_core::dates::Date,
+        _model: finstack_quant_valuations_core::pricer::ModelKey,
+    ) -> finstack_quant_core::Result<
+        Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>>,
+    > {
+        if rolled_date >= self.delivery_start {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "BondFuture theta horizon reaches physical delivery on {}; use the typed delivery result",
+                self.delivery_start
+            )));
+        }
+        Ok(None)
+    }
+
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();
 }
 

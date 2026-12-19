@@ -245,7 +245,7 @@ fn compute_theta_breakdown(context: &mut crate::metrics::MetricContext) -> Resul
     // and written into the market before its curves condition onto `rolled_date`.
     let rolled_market = context
         .fixings_held_market(rolled_date)?
-        .condition(rolled_date)?;
+        .condition_from(context.as_of, rolled_date)?;
     let model = context
         .pricing_model()
         .unwrap_or_else(|| context.instrument.default_model());

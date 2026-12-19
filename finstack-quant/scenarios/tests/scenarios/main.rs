@@ -1,6 +1,7 @@
 //! Integration tests for `finstack-quant-scenarios`.
 
 mod canonical_contract;
+mod horizon_theta_parity;
 mod par_cds_bump;
 mod production_historical_roll_audit;
 mod report_serialization;

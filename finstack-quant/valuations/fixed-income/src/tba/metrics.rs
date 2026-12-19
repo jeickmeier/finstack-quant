@@ -47,7 +47,7 @@ impl MetricCalculator for ThetaCalculator {
                     tba.id
                 )));
             }
-            let held = context.curves.condition(rolled)?;
+            let held = context.curves.condition_from(context.as_of, rolled)?;
             let closing = context.reprice_money(&held, rolled)?;
             (
                 closing.checked_sub(context.base_value)?.amount(),

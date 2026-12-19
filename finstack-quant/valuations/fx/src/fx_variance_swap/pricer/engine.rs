@@ -33,7 +33,7 @@ pub(crate) fn compute_pv(
     inst.payoff(expected_var)?.checked_mul_f64(df)
 }
 
-pub(super) fn prepare_schedule(
+pub(crate) fn prepare_schedule(
     inst: &FxVarianceSwap,
     as_of: Date,
 ) -> Result<PreparedVarianceSchedule> {
@@ -76,11 +76,35 @@ pub(super) fn load_close_history_for_schedule(
     schedule: &PreparedVarianceSchedule,
 ) -> Result<Vec<f64>> {
     let close_id = inst.close_series_or_pair_id();
-    let closes = load_close_history(schedule, context, &close_id, as_of)?;
-    if !closes.is_empty() || schedule.completed_dates().is_empty() {
-        return Ok(closes);
+    if inst.theta_observations.is_empty() {
+        let closes = load_close_history(schedule, context, &close_id, as_of)?;
+        if !closes.is_empty() || schedule.completed_dates().is_empty() {
+            return Ok(closes);
+        }
+        return Ok(vec![inst.spot_rate(context, as_of)?]);
     }
-    Ok(vec![inst.spot_rate(context, as_of)?])
+    let series = context.get_series(&close_id).ok();
+    schedule
+        .completed_dates()
+        .iter()
+        .map(|&date| {
+            if let Some(val) = series.and_then(|s| s.get_value_exact(date).ok()) {
+                return Ok(val);
+            }
+            if let Some(val) = inst
+                .theta_observations
+                .iter()
+                .find_map(|&(d, v)| (d == date).then_some(v))
+            {
+                return Ok(val);
+            }
+            Err(finstack_quant_core::Error::Validation(format!(
+                "variance schedule has {} past observation dates but no historical price data \
+                 is available in series '{close_id}' before/at {as_of}",
+                schedule.completed_dates().len()
+            )))
+        })
+        .collect()
 }
 
 /// Load aligned OHLC histories from the market context for OHLC-based estimators.

@@ -116,10 +116,14 @@ fn cashflow_failure_excludes_instrument_from_carry() {
     }
     let instruments: Vec<Box<dyn Instrument>> = vec![Box::new(FxSwap::example().expect("FX swap"))];
     let rolled = market.condition(end).expect("condition");
+    let provider =
+        finstack_quant_calibration::recalibration::CachedRecalibrationProvider::default();
     let markets = RollMarkets {
         opening: &market,
         projected: &market,
         rolled: &rolled,
+        hazard_rolls: &[],
+        provider: &provider,
     };
     let (instrument_carry, total_carry, failed_instruments) =
         calculate_instrument_pnl(&instruments, &markets, start, end);

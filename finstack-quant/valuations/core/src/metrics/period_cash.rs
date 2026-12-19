@@ -88,6 +88,11 @@ pub fn collect_period_cash(
     end_date: Date,
     base_currency: Currency,
 ) -> Result<PeriodCash> {
+    if let Some(cash) =
+        instrument.period_cash_override(curves, start_date, end_date, base_currency)?
+    {
+        return Ok(cash);
+    }
     if let Some(cash) = component_cash(instrument, curves, start_date, end_date, base_currency)? {
         return Ok(cash);
     }
@@ -137,6 +142,11 @@ pub(crate) fn collect_period_cash_cached(
 ) -> Result<PeriodCash> {
     let curves = std::sync::Arc::clone(&context.curves);
     let instrument = std::sync::Arc::clone(&context.instrument);
+    if let Some(cash) =
+        instrument.period_cash_override(&curves, start_date, end_date, base_currency)?
+    {
+        return Ok(cash);
+    }
     if let Some(cash) = component_cash(
         instrument.as_ref(),
         &curves,

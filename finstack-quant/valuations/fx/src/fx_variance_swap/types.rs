@@ -155,6 +155,10 @@ pub struct FxVarianceSwap {
         finstack_quant_valuations_core::instruments::pricing_overrides::ScenarioPricingOverrides,
     /// Attributes for scenario selection and tagging
     pub attributes: Attributes,
+    /// Held opening FX spot levels for scheduled close observations crossed during a horizon roll.
+    #[serde(skip)]
+    #[builder(skip)]
+    pub(crate) theta_observations: Vec<(Date, f64)>,
 }
 
 finstack_quant_valuations_core::validate_on_deserialize!(FxVarianceSwap);
@@ -434,6 +438,42 @@ impl Instrument for FxVarianceSwap {
 
     fn expiry(&self) -> Option<Date> {
         self.effective_settlement_date().ok()
+    }
+
+    fn theta_observed_state(
+        &self,
+        market: &MarketContext,
+        as_of: Date,
+        rolled_date: Date,
+        _model: finstack_quant_valuations_core::pricer::ModelKey,
+    ) -> Result<Option<Box<dyn Instrument>>> {
+        if self.realized_var_method.requires_ohlc() {
+            return Ok(None);
+        }
+        let rolled_schedule = pricer::prepare_schedule(self, rolled_date)?;
+        let close_id = self.close_series_or_pair_id();
+        let series = market.get_series(&close_id).ok();
+        let missing: Vec<Date> = rolled_schedule
+            .completed_dates()
+            .iter()
+            .copied()
+            .filter(|&date| {
+                date >= as_of
+                    && date <= rolled_date
+                    && !self.theta_observations.iter().any(|&(d, _)| d == date)
+                    && series.is_none_or(|s| s.get_value_exact(date).is_err())
+            })
+            .collect();
+        if missing.is_empty() {
+            return Ok(None);
+        }
+        let spot = self.spot_rate(market, as_of)?;
+        let mut observed = self.clone();
+        observed
+            .theta_observations
+            .extend(missing.into_iter().map(|date| (date, spot)));
+        observed.theta_observations.sort_by_key(|(date, _)| *date);
+        Ok(Some(Box::new(observed)))
     }
 
     fn market_dependencies(

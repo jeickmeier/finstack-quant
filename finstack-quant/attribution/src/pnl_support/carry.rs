@@ -16,28 +16,27 @@ use finstack_quant_valuations::instruments::fixed_income::bond::pricing::quote_c
 };
 use finstack_quant_valuations::instruments::{Instrument, PricingOptions};
 use finstack_quant_valuations::metrics::{MetricId, collect_period_cash};
-use finstack_quant_valuations::pricer::InstrumentType;
 
-/// For an opening volatility snapshot, use the equity or FX option's opening effective
-/// quote or the swaption's opening cube coordinates, as in theta. Price the
-/// remaining term using the other inputs from the hybrid market.
+/// Price `instrument` at `as_of_t1` on `market` using the horizon observation
+/// state derived from `opening_market`. When `hold_opening_vol` is `true`,
+/// instruments that freeze opening volatility (equity/FX/quanto options and
+/// swaptions) hold their opening coordinates across the roll, matching theta;
+/// when `false`, volatility moves pass through unchanged.
 pub(crate) fn horizon_value(
     instrument: &dyn Instrument,
     market: &MarketContext,
-    opening_vol_market: Option<&MarketContext>,
+    opening_market: &MarketContext,
+    hold_opening_vol: bool,
     as_of_t0: Date,
     as_of_t1: Date,
 ) -> Result<Money> {
-    if matches!(
-        instrument.key(),
-        InstrumentType::EquityOption | InstrumentType::FxOption | InstrumentType::Swaption
-    ) && as_of_t1 > as_of_t0
-        && let Some(opening) = opening_vol_market
-        && let Some(held) = instrument.theta_observed_state(
-            opening,
+    if as_of_t1 > as_of_t0
+        && let Some(held) = instrument.horizon_observed_state(
+            opening_market,
             as_of_t0,
             as_of_t1,
             instrument.default_model(),
+            hold_opening_vol,
         )?
     {
         return held.value(market, as_of_t1);
@@ -177,7 +176,7 @@ pub(crate) fn opening_rolled_to(
     if as_of_t1 <= as_of_t0 {
         return Ok(opening.clone());
     }
-    opening.condition(as_of_t1)
+    opening.condition_from(as_of_t0, as_of_t1)
 }
 
 /// Keep the opening curves, realize their projected resets through the closing
@@ -195,9 +194,14 @@ pub(crate) fn frozen_market_at_horizon(
     if as_of_t0 == as_of_t1 {
         return Ok(opening.clone());
     }
-    let schedule = instrument.cashflow_schedule(opening, as_of_t0)?;
-    finstack_quant_cashflows::fixings::project_fixings(opening, &schedule, as_of_t0, as_of_t1)?
-        .condition(as_of_t1)
+    let observations = instrument.projected_fixing_observations(opening, as_of_t0)?;
+    finstack_quant_cashflows::fixings::project_fixing_observations(
+        opening,
+        &observations,
+        as_of_t0,
+        as_of_t1,
+    )?
+    .condition_from(as_of_t0, as_of_t1)
 }
 
 /// Gather the repricing-based pieces of the carry decomposition over `[as_of_t0, as_of_t1]`,

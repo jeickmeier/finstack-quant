@@ -246,7 +246,7 @@ impl FutureOptionTerms {
                 };
                 params.validate()?;
                 // The dated option owns the work target; the raw LR tree takes a literal odd count.
-                let (steps, _) = crate::instruments::pricing::equity_lattice::aligned_lr_nodes(
+                let lattice = crate::instruments::pricing::equity_lattice::aligned_lattice_nodes(
                     model_config,
                     default_steps,
                     as_of,
@@ -255,7 +255,7 @@ impl FutureOptionTerms {
                     &[],
                     false,
                 )?;
-                BinomialTree::new(steps).price_american(&params, &[])
+                BinomialTree::new(lattice.steps).price_american(&params, &[])
             }
             FutureOptionModel::Normal => {
                 let steps = model_config.tree_steps.unwrap_or(default_steps);

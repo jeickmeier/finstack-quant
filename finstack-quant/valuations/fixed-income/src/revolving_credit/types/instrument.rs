@@ -505,6 +505,79 @@ impl finstack_quant_valuations_core::instruments::Instrument for RevolvingCredit
         crate::revolving_credit::RevolvingCreditPricer::price(self, curves, as_of)
     }
 
+    fn theta_observed_state(
+        &self,
+        _market: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: Date,
+        rolled_date: Date,
+        _model: finstack_quant_valuations_core::pricer::ModelKey,
+    ) -> finstack_quant_core::Result<
+        Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>>,
+    > {
+        let old_anchor = self.issue_date.max(as_of);
+        let new_anchor = self.issue_date.max(rolled_date);
+        if new_anchor <= old_anchor {
+            return Ok(None);
+        }
+        // Leave invalid opening facilities alone so normal validation reports them.
+        let det_events = match &self.draw_repay_spec {
+            DrawRepaySpec::Deterministic(events) => {
+                if events.iter().any(|e| e.date <= old_anchor) {
+                    return Ok(None);
+                }
+                events.as_slice()
+            }
+            DrawRepaySpec::Stochastic(_) => &[],
+        };
+        if self
+            .lc
+            .as_ref()
+            .is_some_and(|lc| lc.events.iter().any(|e| e.date <= old_anchor))
+        {
+            return Ok(None);
+        }
+        // Wait if term-out already happened inside the roll; don't corrupt state.
+        let has_crossed_event = det_events
+            .iter()
+            .any(|e| e.date > old_anchor && e.date <= new_anchor)
+            || self.lc.as_ref().is_some_and(|lc| {
+                lc.events
+                    .iter()
+                    .any(|e| e.date > old_anchor && e.date <= new_anchor)
+            })
+            || self
+                .commitment_steps
+                .iter()
+                .any(|s| s.date > old_anchor && s.date <= new_anchor)
+            || self.borrowing_base.as_ref().is_some_and(|bb| {
+                bb.step_dates(self.issue_date)
+                    .into_iter()
+                    .any(|d| d > old_anchor && d <= new_anchor)
+            });
+        if !has_crossed_event {
+            return Ok(None);
+        }
+        if self
+            .term_out
+            .as_ref()
+            .is_some_and(|spec| spec.conversion_date <= new_anchor)
+        {
+            return Ok(None);
+        }
+        let (new_drawn, _) =
+            self.replay_deterministic_trajectory(det_events, old_anchor, new_anchor)?;
+        let mut observed = self.clone();
+        observed.drawn = new_drawn;
+        if let DrawRepaySpec::Deterministic(ref mut events) = observed.draw_repay_spec {
+            events.retain(|e| e.date > new_anchor);
+        }
+        if let Some(ref mut lc) = observed.lc {
+            lc.outstanding = self.lc_outstanding_at(new_anchor);
+            lc.events.retain(|e| e.date > new_anchor);
+        }
+        Ok(Some(Box::new(observed)))
+    }
+
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();
 }
 
