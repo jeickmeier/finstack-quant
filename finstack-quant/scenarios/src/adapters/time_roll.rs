@@ -166,45 +166,31 @@ pub(crate) fn apply_time_roll_forward(
 
     // Condition curves onto `new_date` (`discount`, `forward`, `parametric`, and
     // `hazard` condition onto `new_date`, while `inflation`, `price`, and `basis_spread`
-    // remain frozen per CORE-MARKET-20). Vol surfaces, FX spot, and fixings stay static.
-    let schedules = ctx.instruments.as_ref().map_or_else(
-        || Ok(Vec::new()),
-        |instruments| {
-            instruments
-                .iter()
-                .map(|instrument| {
-                    instrument
-                        .cashflow_schedule(ctx.market, old_date)
-                        .map_err(|error| {
-                            Error::Validation(format!(
-                                "pre-roll fixing projection for '{}' failed: {error}",
-                                instrument.id()
-                            ))
-                        })
-                })
-                .collect::<Result<Vec<_>>>()
-        },
-    )?;
-    let projected_market = finstack_quant_cashflows::fixings::materialize_fixings(
-        ctx.market, &schedules, old_date, new_date,
-    )?;
-    let mut rolled_market = projected_market.condition(new_date)?;
-    for (hazard_id, discount_id) in &hazard_rolls {
-        use finstack_quant_valuations::recalibration::{
-            HazardRecalibrationAction, HazardRecalibrationRequest,
-        };
-        let rebuilt = provider.rebuild_hazard_curve(&HazardRecalibrationRequest {
-            hazard: ctx.market.get_hazard(hazard_id)?,
-            source_market: std::sync::Arc::new(ctx.market.clone()),
-            target_market: std::sync::Arc::new(rolled_market.clone()),
-            discount_curve_id: discount_id.clone(),
-            doc_clause: None,
-            cds_valuation_convention: None,
-            deal_quote_override: None,
-            action: HazardRecalibrationAction::TimeRollReplay,
-        })?;
-        rolled_market.insert_mut(rebuilt.as_ref().clone())?;
+    // remain frozen per CORE-MARKET-20). Carry evaluates on the pre-reanchored market
+    // (holding opening vol coordinates); dated volatility clocks anchored on `old_date`
+    // re-anchor onto `new_date` when committing `ctx.market`. FX spot and fixings stay static.
+    let mut pre_roll_observations = Vec::new();
+    if let Some(instruments) = ctx.instruments.as_ref() {
+        for instrument in instruments.iter() {
+            let obs = instrument
+                .projected_fixing_observations(ctx.market, old_date)
+                .map_err(|error| {
+                    Error::Validation(format!(
+                        "pre-roll fixing projection for '{}' failed: {error}",
+                        instrument.id()
+                    ))
+                })?;
+            pre_roll_observations.extend(obs);
+        }
     }
+    let projected_market = finstack_quant_cashflows::fixings::materialize_fixing_observations(
+        ctx.market,
+        &pre_roll_observations,
+        old_date,
+        new_date,
+    )?;
+    let mut rolled_market = projected_market.condition_from(old_date, new_date)?;
+    replay_hazard_rolls(provider, ctx.market, &mut rolled_market, &hazard_rolls)?;
 
     // Carry uses PV(t0) and period cash on the pre-roll market, and the
     // theta rolled value on the rolled market.
@@ -214,12 +200,15 @@ pub(crate) fn apply_time_roll_forward(
                 opening: ctx.market,
                 projected: &projected_market,
                 rolled: &rolled_market,
+                hazard_rolls: &hazard_rolls,
+                provider,
             };
             calculate_instrument_pnl(instruments, &markets, old_date, new_date)
         } else {
             (Vec::new(), IndexMap::new(), Vec::new())
         };
 
+    reanchor_volatility_clocks(&mut rolled_market, old_date, new_date)?;
     *ctx.market = rolled_market;
     ctx.as_of = new_date;
 
@@ -247,6 +236,98 @@ enum InstrumentPnlRow {
     Failed(String, String),
 }
 
+/// Re-anchor dated volatility clocks anchored on `old_date` onto `new_date`.
+fn reanchor_volatility_clocks(
+    market: &mut MarketContext,
+    old_date: Date,
+    new_date: Date,
+) -> Result<()> {
+    if new_date == old_date {
+        return Ok(());
+    }
+    let mut updated_surfaces = Vec::new();
+    for (_, surface) in market.surfaces_iter() {
+        if let Some(clock) = surface.expiry_clock()
+            && clock.get_reference_date() == old_date
+        {
+            let rolled_clock = finstack_quant_core::dates::VolatilityClock::new(
+                new_date,
+                clock.get_day_count(),
+                clock.get_context().clone(),
+            )?;
+            updated_surfaces.push(surface.as_ref().clone().with_expiry_clock(rolled_clock));
+        }
+    }
+    for surface in updated_surfaces {
+        market.insert_surface_mut(surface);
+    }
+
+    let mut updated_cubes = Vec::new();
+    for (_, cube) in market.vol_cubes_iter() {
+        if let Some(clock) = cube.expiry_clock()
+            && clock.get_reference_date() == old_date
+        {
+            let rolled_clock = finstack_quant_core::dates::VolatilityClock::new(
+                new_date,
+                clock.get_day_count(),
+                clock.get_context().clone(),
+            )?;
+            updated_cubes.push(cube.as_ref().clone().with_expiry_clock(rolled_clock));
+        }
+    }
+    for cube in updated_cubes {
+        market.insert_vol_cube_mut(cube);
+    }
+
+    let mut updated_fx = Vec::new();
+    for (_, surface) in market.fx_delta_vol_surfaces_iter() {
+        if let Some(clock) = surface.expiry_clock()
+            && clock.get_reference_date() == old_date
+        {
+            let rolled_clock = finstack_quant_core::dates::VolatilityClock::new(
+                new_date,
+                clock.get_day_count(),
+                clock.get_context().clone(),
+            )?;
+            updated_fx.push(surface.as_ref().clone().with_expiry_clock(rolled_clock));
+        }
+    }
+    for surface in updated_fx {
+        market.insert_fx_delta_vol_surface_mut(surface);
+    }
+
+    Ok(())
+}
+
+/// Replay calibrated hazard curves onto `target_market` using quotes from `source_market`.
+fn replay_hazard_rolls(
+    provider: &dyn finstack_quant_valuations::recalibration::RecalibrationProvider,
+    source_market: &MarketContext,
+    target_market: &mut MarketContext,
+    hazard_rolls: &[(
+        finstack_quant_core::types::CurveId,
+        finstack_quant_core::types::CurveId,
+    )],
+) -> Result<()> {
+    use finstack_quant_valuations::recalibration::{
+        HazardRecalibrationAction, HazardRecalibrationRequest,
+    };
+    for (hazard_id, discount_id) in hazard_rolls {
+        let rebuilt = provider.rebuild_hazard_curve(&HazardRecalibrationRequest {
+            hazard: source_market.get_hazard(hazard_id)?,
+            source_market: std::sync::Arc::new(source_market.clone()),
+            target_market: std::sync::Arc::new(target_market.clone()),
+            discount_curve_id: discount_id.clone(),
+            doc_clause: None,
+            cds_valuation_convention: None,
+            deal_quote_override: None,
+            action: HazardRecalibrationAction::TimeRollReplay,
+        })?;
+        target_market.insert_mut(rebuilt.as_ref().clone())?;
+    }
+    Ok(())
+}
+
 /// Markets one roll values instruments on.
 struct RollMarkets<'a> {
     /// Unrolled market at `old_date`: PV(t0), observation state and period cash.
@@ -257,6 +338,13 @@ struct RollMarkets<'a> {
     projected: &'a MarketContext,
     /// Fully rolled market at `new_date`.
     rolled: &'a MarketContext,
+    /// Hazard/discount pairs replayed on capped-expiry markets.
+    hazard_rolls: &'a [(
+        finstack_quant_core::types::CurveId,
+        finstack_quant_core::types::CurveId,
+    )],
+    /// Quote-recalibration service used for capped-expiry hazard replay.
+    provider: &'a dyn finstack_quant_valuations::recalibration::RecalibrationProvider,
 }
 
 fn one_instrument_pnl(
@@ -294,12 +382,19 @@ fn instrument_carry(
         // Nothing is left to roll, as in theta.
         return Money::new(0.0, pv_old.currency()).map_err(|err| err.to_string());
     }
-    let capped;
+    let mut capped;
     let rolled = if end < new_date {
         capped = markets
             .projected
-            .condition(end)
+            .condition_from(old_date, end)
             .map_err(|err| format!("market roll to last payment failed: {err}"))?;
+        replay_hazard_rolls(
+            markets.provider,
+            markets.opening,
+            &mut capped,
+            markets.hazard_rolls,
+        )
+        .map_err(|err| format!("hazard replay to last payment failed: {err}"))?;
         &capped
     } else {
         markets.rolled
@@ -380,8 +475,8 @@ fn fold_instrument_pnl_rows(rows: Vec<InstrumentPnlRow>) -> InstrumentPnlResult 
 ///   instrument with the observation state theta holds over the roll (the
 ///   opening spot, the opening volatility of an equity option or swaption),
 ///   valued on the rolled market. A capped instrument is valued on the
-///   fixings-projected market conditioned onto `end`, without the hazard
-///   replay.
+///   fixings-projected market conditioned onto `end` with calibrated hazard
+///   curves replayed.
 /// - Period cash is
 ///   [`collect_period_cash`](finstack_quant_valuations::metrics::collect_period_cash)
 ///   on the opening market: the instrument's same-day settlement rule sets

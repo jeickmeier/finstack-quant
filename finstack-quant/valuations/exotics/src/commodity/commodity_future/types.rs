@@ -375,6 +375,74 @@ impl finstack_quant_valuations_core::instruments::Instrument for CommodityFuture
         Some(self.terms.settlement_date)
     }
 
+    fn theta_observed_state(
+        &self,
+        market: &MarketContext,
+        as_of: Date,
+        rolled_date: Date,
+        _model: finstack_quant_valuations_core::pricer::ModelKey,
+    ) -> finstack_quant_core::Result<
+        Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>>,
+    > {
+        let mut observed = self.clone();
+        let mut changed = false;
+        let curve = market.get_price_curve(self.forward_curve_id.as_str()).ok();
+        match &mut observed.fixing {
+            CommodityFutureFixing::Single {
+                observation_date,
+                realized_price,
+            } => {
+                if realized_price.is_none()
+                    && *observation_date >= as_of
+                    && *observation_date < rolled_date
+                {
+                    let price = market
+                        .get_price_curve(self.forward_curve_id.as_str())?
+                        .price_on_date(*observation_date)?;
+                    *realized_price = Some(price);
+                    changed = true;
+                }
+            }
+            CommodityFutureFixing::ArithmeticAverage {
+                fixing_dates,
+                past_fixings,
+            } => {
+                let mut added = false;
+                for &date in fixing_dates.iter() {
+                    if date >= as_of
+                        && date < rolled_date
+                        && !past_fixings.iter().any(|(d, _)| *d == date)
+                    {
+                        let price = match curve.as_ref() {
+                            Some(c) => c.price_on_date(date)?,
+                            None => market
+                                .get_price_curve(self.forward_curve_id.as_str())?
+                                .price_on_date(date)?,
+                        };
+                        past_fixings.push((date, price));
+                        added = true;
+                    }
+                }
+                if added {
+                    past_fixings.sort_by_key(|(d, _)| *d);
+                    changed = true;
+                }
+            }
+        }
+        if observed.terms.settlement_price.is_none()
+            && as_of <= observed.terms.last_trading_date
+            && rolled_date > observed.terms.last_trading_date
+            && rolled_date <= observed.terms.settlement_date
+        {
+            let mark = observed.mark_price(market, observed.terms.last_trading_date)?;
+            observed.terms.settlement_price = Some(mark);
+            changed = true;
+        }
+        Ok(changed.then(|| {
+            Box::new(observed) as Box<dyn finstack_quant_valuations_core::instruments::Instrument>
+        }))
+    }
+
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();
 }
 

@@ -1166,27 +1166,39 @@ impl finstack_quant_valuations_core::instruments::Instrument for Swaption {
 
     fn theta_observed_state(
         &self,
-        market: &MarketContext,
+        _market: &MarketContext,
         as_of: Date,
         rolled_date: Date,
         _model: finstack_quant_valuations_core::pricer::ModelKey,
     ) -> Result<Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>>> {
         // Hold dated volatility at its opening coordinates while model time rolls.
         if rolled_date >= self.expiry
-            || (self.sabr_params.is_some()
-                && self
-                    .instrument_pricing_overrides
-                    .market_quotes
-                    .implied_volatility
-                    .is_none())
-            || (market.get_vol_cube(self.vol_surface_id.as_str()).is_err()
-                && self.normal_surface_clock(market).is_none())
+            || self
+                .instrument_pricing_overrides
+                .market_quotes
+                .implied_volatility
+                .is_some()
+            || self.sabr_params.is_some()
         {
             return Ok(None);
         }
         let mut rolled = self.clone();
         rolled.theta_vol_source_date = Some(as_of);
         Ok(Some(Box::new(rolled)))
+    }
+
+    fn horizon_observed_state(
+        &self,
+        market: &MarketContext,
+        as_of: Date,
+        rolled_date: Date,
+        model: finstack_quant_valuations_core::pricer::ModelKey,
+        hold_opening_vol: bool,
+    ) -> Result<Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>>> {
+        if !hold_opening_vol {
+            return Ok(None);
+        }
+        self.theta_observed_state(market, as_of, rolled_date, model)
     }
 
     fn market_dependencies(

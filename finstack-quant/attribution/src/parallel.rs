@@ -389,7 +389,8 @@ pub(crate) fn attribute_pnl_parallel(request: &AttributionRequest<'_>) -> Result
     let val_carry = crate::pnl_support::horizon_value(
         instrument_t0.as_ref(),
         &frozen,
-        Some(market_t0),
+        market_t0,
+        true,
         as_of_t0,
         as_of_t1,
     )?;
@@ -474,9 +475,8 @@ pub(crate) fn attribute_pnl_parallel(request: &AttributionRequest<'_>) -> Result
         let reprice = crate::pnl_support::horizon_value(
             instrument.as_ref(),
             &market_with_t0,
-            spec.flags
-                .contains(MarketRestoreFlags::VOL)
-                .then_some(market_t0),
+            market_t0,
+            spec.flags.contains(MarketRestoreFlags::VOL),
             as_of_t0,
             as_of_t1,
         )?;
@@ -568,7 +568,8 @@ pub(crate) fn attribute_pnl_parallel(request: &AttributionRequest<'_>) -> Result
         let val_both = crate::pnl_support::horizon_value(
             priced.as_ref(),
             &market_combined,
-            flags.contains(MarketRestoreFlags::VOL).then_some(market_t0),
+            market_t0,
+            flags.contains(MarketRestoreFlags::VOL),
             as_of_t0,
             as_of_t1,
         )?;

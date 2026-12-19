@@ -611,7 +611,8 @@ impl<'a> WaterfallContext<'a> {
         crate::pnl_support::horizon_value(
             instrument,
             market,
-            holds_opening_vol.then_some(self.source_market),
+            self.source_market,
+            holds_opening_vol,
             self.as_of_t0,
             self.as_of_t1,
         )

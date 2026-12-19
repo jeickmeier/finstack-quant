@@ -1,0 +1,898 @@
+//! Parity between valuations `Theta`, scenario `TimeRollForward`,
+//! `compute_horizon_return`, and P&L attribution across horizon-rolled
+//! instruments, scheduleless physical deliveries, capped-expiry hazard replay,
+//! and volatility-shock isolation.
+
+use finstack_quant_attribution::{AttributionMethod, default_waterfall_order};
+use finstack_quant_calibration::{
+    api::{engine, schema::CalibrationEnvelope},
+    recalibration::CachedRecalibrationProvider,
+};
+use finstack_quant_core::config::FinstackConfig;
+use finstack_quant_core::currency::Currency;
+use finstack_quant_core::dates::{Date, DayCount, DayCountContextState, Tenor, VolatilityClock};
+use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::market_data::scalars::{
+    MarketScalar, ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
+};
+use finstack_quant_core::market_data::surfaces::{
+    VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
+};
+use finstack_quant_core::market_data::term_structures::{
+    DiscountCurve, ForwardCurve, PriceCurve, PriceCurveKind,
+};
+use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
+use finstack_quant_core::money::Money;
+use finstack_quant_core::types::{Attributes, CurveId, InstrumentId};
+use finstack_quant_models::types::{ExerciseStyle, OptionType};
+use finstack_quant_scenarios::{
+    ExecutionContext, OperationSpec, RollForwardReport, ScenarioEngine, ScenarioSpec, TimeRollMode,
+    compute_horizon_return,
+};
+use finstack_quant_valuations::instruments::credit_derivatives::cds::CreditDefaultSwap;
+use finstack_quant_valuations::instruments::equity::equity_future::EquityFuture;
+use finstack_quant_valuations::instruments::equity::equity_option::EquityOption;
+use finstack_quant_valuations::instruments::equity::variance_swap::VarianceSwap;
+use finstack_quant_valuations::instruments::equity::vol_index_future::VolatilityIndexFuture;
+use finstack_quant_valuations::instruments::exotics::range_accrual::RangeAccrual;
+use finstack_quant_valuations::instruments::fixed_income::bond::Bond;
+use finstack_quant_valuations::instruments::fixed_income::bond_future::{
+    BondFuture, BondFutureSpecs, DeliverableBond,
+};
+use finstack_quant_valuations::instruments::fixed_income::fi_trs::FiIndexTotalReturnSwap;
+use finstack_quant_valuations::instruments::fixed_income::revolving_credit::RevolvingCredit;
+use finstack_quant_valuations::instruments::fixed_income::tba::AgencyTba;
+use finstack_quant_valuations::instruments::fx::fx_variance_swap::FxVarianceSwap;
+use finstack_quant_valuations::instruments::rates::swaption::Swaption;
+use finstack_quant_valuations::instruments::{
+    Instrument, ListedFutureTerms, Position, PricingOptions,
+};
+use finstack_quant_valuations::metrics::MetricId;
+use std::sync::Arc;
+use time::macros::date;
+
+fn flat_disc(id: &str, base: Date, df_1y: f64) -> DiscountCurve {
+    DiscountCurve::builder(id)
+        .base_date(base)
+        .day_count(DayCount::Act365F)
+        .knots([
+            (0.0, 1.0),
+            (1.0, df_1y),
+            (5.0, df_1y.powi(5)),
+            (10.0, df_1y.powi(10)),
+        ])
+        .interp(InterpStyle::LogLinear)
+        .extrapolation(ExtrapolationPolicy::Extend)
+        .build()
+        .expect("discount curve")
+}
+
+fn flat_fwd(id: &str, base: Date, rate: f64) -> ForwardCurve {
+    ForwardCurve::builder(id)
+        .index_tenor(Tenor::quarterly())
+        .base_date(base)
+        .day_count(DayCount::Act360)
+        .interp(InterpStyle::Linear)
+        .extrapolation(ExtrapolationPolicy::Flat)
+        .knots([
+            (0.0, 1.0),
+            (1.0, (-rate).exp()),
+            (5.0, (-5.0 * rate).exp()),
+            (10.0, (-10.0 * rate).exp()),
+        ])
+        .build()
+        .expect("forward curve")
+}
+
+fn fixing_series(id: &str, date: Date, rate: f64) -> ScalarTimeSeries {
+    ScalarTimeSeries::new(
+        id,
+        vec![(date, rate)],
+        Some(Currency::USD),
+        SeriesInterpolation::Step,
+        SeriesExtrapolation::Flat,
+    )
+    .expect("fixing series")
+}
+
+fn flat_vol_surface(id: &str, clock_date: Date, expiries: &[f64], vol: f64) -> VolSurface {
+    let clock = VolatilityClock::new(
+        clock_date,
+        DayCount::Act365F,
+        DayCountContextState::default(),
+    )
+    .expect("clock");
+    let mut builder = VolSurface::builder(id)
+        .expiry_clock(clock)
+        .expiries(expiries)
+        .secondary_values(&[0.01, 0.05, 0.5, 1.0, 1.5, 50.0, 100.0, 150.0, 5000.0])
+        .secondary_axis(VolSurfaceAxis::Strike)
+        .quote_type(VolQuoteType::BlackLognormal)
+        .interpolation_mode(VolInterpolationMode::Vol);
+    for _ in expiries {
+        builder = builder.row(&[vol, vol, vol, vol, vol, vol, vol, vol, vol]);
+    }
+    builder.build().expect("vol surface")
+}
+
+fn roll_scenario(period: &str) -> ScenarioSpec {
+    ScenarioSpec {
+        id: format!("roll_{period}"),
+        name: None,
+        description: None,
+        operations: vec![OperationSpec::TimeRollForward {
+            period: period.to_string(),
+            apply_shocks: false,
+            roll_mode: TimeRollMode::CalendarDays,
+        }],
+        priority: 0,
+        resolution_mode: Default::default(),
+    }
+}
+
+fn apply_roll(
+    market: &mut MarketContext,
+    as_of: Date,
+    period: &str,
+    instruments: &mut Vec<Box<dyn Instrument>>,
+) -> RollForwardReport {
+    let scenario = roll_scenario(period);
+    let mut ctx = ExecutionContext {
+        market,
+        model: None,
+        instruments: Some(instruments),
+        calendar: None,
+        as_of,
+    };
+    ScenarioEngine::default()
+        .apply(&scenario, &mut ctx)
+        .expect("apply time roll")
+        .time_roll
+        .expect("time roll report")
+}
+
+fn valuation_theta(
+    instrument: &dyn Instrument,
+    market: &MarketContext,
+    as_of: Date,
+    period: &str,
+) -> f64 {
+    let mut cloned = instrument.clone_box();
+    cloned
+        .get_metric_pricing_overrides_mut()
+        .expect("instrument supports metric pricing overrides")
+        .theta_period = Some(Tenor::parse(period).expect("valid tenor"));
+    cloned
+        .price_with_metrics(
+            market,
+            as_of,
+            &[MetricId::Theta],
+            PricingOptions::default()
+                .with_recalibration_provider(Arc::new(CachedRecalibrationProvider::default())),
+        )
+        .expect("valuation theta")
+        .measures["theta"]
+}
+
+fn assert_theta_parity(
+    name: &str,
+    inst: Arc<dyn Instrument>,
+    market: &MarketContext,
+    as_of: Date,
+    period: &str,
+) {
+    let theta = valuation_theta(inst.as_ref(), market, as_of, period);
+    let mut roll_market = market.clone();
+    let mut portfolio = vec![inst.clone_box()];
+    let report = apply_roll(&mut roll_market, as_of, period, &mut portfolio);
+    assert!(
+        report.failed_instruments.is_empty(),
+        "{name}: time roll failed: {:?}",
+        report.failed_instruments
+    );
+    let roll_carry = report
+        .instrument_carry
+        .iter()
+        .find(|(id, _)| id == inst.id())
+        .map(|(_, m)| m.amount())
+        .unwrap_or_else(|| panic!("{name}: missing carry row"));
+    assert!(
+        (roll_carry - theta).abs() < 1e-5,
+        "{name}: time roll carry {roll_carry} != theta {theta}"
+    );
+
+    let horizon = compute_horizon_return(
+        &inst,
+        market,
+        as_of,
+        &roll_scenario(period),
+        Some(AttributionMethod::Parallel),
+        Some(FinstackConfig::default()),
+        None,
+    )
+    .unwrap_or_else(|e| panic!("{name}: compute_horizon_return failed: {e}"));
+    assert!(
+        (horizon.attribution.carry.amount() - theta).abs() < 1e-5,
+        "{name}: horizon carry {} != theta {theta}",
+        horizon.attribution.carry.amount()
+    );
+    assert!(
+        horizon.attribution.residual.amount().abs() < 1e-5,
+        "{name}: horizon residual {} too large",
+        horizon.attribution.residual.amount()
+    );
+}
+
+#[test]
+fn zero_shock_roll_and_horizon_match_theta_across_fixed_instruments() {
+    let as_of = date!(2024 - 01 - 01);
+
+    // 1. Settlement-dated curve (base > as_of) with short 1D roll on a Bond.
+    let settle = date!(2024 - 01 - 04);
+    let bond = Arc::new(Bond::example().expect("bond"));
+    let settle_market = MarketContext::new()
+        .insert(flat_disc("USD-TREASURY", settle, 0.96))
+        .expect("market");
+    let settle_theta = valuation_theta(bond.as_ref(), &settle_market, as_of, "1D");
+    assert!(settle_theta.is_finite());
+    assert_theta_parity("bond_settlement_dated", bond, &settle_market, as_of, "1D");
+
+    // 2. RangeAccrual crossing observations at 6M.
+    let range = Arc::new(RangeAccrual::example().expect("range accrual"));
+    let range_market = MarketContext::new()
+        .insert(flat_disc("USD-OIS", as_of, 0.96))
+        .expect("disc")
+        .insert_surface(flat_vol_surface("SPX-VOL", as_of, &[0.25, 1.0, 2.0], 0.20))
+        .insert_price(
+            "SPX-SPOT",
+            MarketScalar::price(Money::new(100.0, Currency::USD).expect("spot")),
+        )
+        .insert_price("SPX-DIV", MarketScalar::unitless(0.01).expect("div"));
+    assert_theta_parity("range_accrual_6m", range, &range_market, as_of, "6M");
+
+    // 3. VarianceSwap crossing close observations without a market price series.
+    let mut vs = VarianceSwap::example().expect("variance swap");
+    vs.start_date = as_of;
+    vs.maturity = date!(2025 - 01 - 01);
+    let vs_market = MarketContext::new()
+        .insert(flat_disc("USD-OIS", as_of, 0.96))
+        .expect("disc")
+        .insert_surface(flat_vol_surface("SPX-VOL", as_of, &[0.25, 1.0, 2.0], 0.20))
+        .insert_price(
+            "SPX",
+            MarketScalar::price(Money::new(100.0, Currency::USD).expect("spot")),
+        )
+        .insert_price("SPX-DIVYIELD", MarketScalar::unitless(0.01).expect("div"));
+    assert_theta_parity("variance_swap_1m", Arc::new(vs), &vs_market, as_of, "1M");
+
+    // 4. FxVarianceSwap crossing close observations without a market price series.
+    let mut fx_vs = FxVarianceSwap::example().expect("fx variance swap");
+    fx_vs.start_date = as_of;
+    fx_vs.maturity = date!(2025 - 01 - 01);
+    let fx_vs_market = MarketContext::new()
+        .insert(flat_disc("USD-OIS", as_of, 0.96))
+        .expect("usd")
+        .insert(flat_disc("EUR-OIS", as_of, 0.97))
+        .expect("eur")
+        .insert_surface(flat_vol_surface(
+            "EURUSD-VOL",
+            as_of,
+            &[0.25, 1.0, 2.0],
+            0.12,
+        ))
+        .insert_price("EURUSD", MarketScalar::unitless(1.10).expect("fx spot"));
+    assert_theta_parity(
+        "fx_variance_swap_1m",
+        Arc::new(fx_vs),
+        &fx_vs_market,
+        as_of,
+        "1M",
+    );
+
+    // 5. FiIndexTotalReturnSwap crossing reset boundaries.
+    let mut fi_trs = FiIndexTotalReturnSwap::example().expect("fi trs");
+    fi_trs.initial_level = Some(100.0);
+    let fi_market = MarketContext::new()
+        .insert(flat_disc("USD-OIS", as_of, 0.96))
+        .expect("disc")
+        .insert(flat_fwd("USD-SOFR-3M", as_of, 0.04))
+        .expect("fwd")
+        .insert_price(
+            "US-CORP-INDEX",
+            MarketScalar::unitless(100.0).expect("index"),
+        )
+        .insert_price(
+            "US-CORP-YIELD",
+            MarketScalar::unitless(0.05).expect("yield"),
+        )
+        .insert_price(
+            "US-CORP-DURATION",
+            MarketScalar::unitless(5.0).expect("dur"),
+        )
+        .insert_price(
+            "US-CORP-SPREAD-DURATION",
+            MarketScalar::unitless(4.5).expect("sdur"),
+        )
+        .insert_series(fixing_series(
+            "FIXING:USD-SOFR-3M",
+            date!(2023 - 12 - 28),
+            0.04,
+        ));
+    assert_theta_parity("fi_trs_6m", Arc::new(fi_trs), &fi_market, as_of, "6M");
+
+    // 6. RevolvingCredit crossing scheduled draw/repay events.
+    let revolver = Arc::new(RevolvingCredit::example().expect("revolver"));
+    let rc_market = MarketContext::new()
+        .insert(flat_disc("USD-OIS", as_of, 0.96))
+        .expect("disc")
+        .insert(flat_fwd("USD-SOFR-3M", as_of, 0.04))
+        .expect("fwd")
+        .insert_series(fixing_series(
+            "FIXING:USD-SOFR-3M",
+            date!(2023 - 12 - 28),
+            0.04,
+        ));
+    assert_theta_parity("revolving_credit_6m", revolver, &rc_market, as_of, "6M");
+
+    // 7. EquityFuture crossing last_trading_date and landing on settlement_date.
+    let eq_fut = EquityFuture::builder()
+        .id(InstrumentId::new("ES-FUT-PARITY"))
+        .underlying_ticker("SPX".to_string())
+        .underlying_currency(Currency::USD)
+        .terms(
+            ListedFutureTerms::new(
+                2.0,
+                50.0,
+                Currency::USD,
+                4800.0,
+                date!(2024 - 06 - 28),
+                date!(2024 - 07 - 01),
+                Position::Long,
+            )
+            .expect("terms"),
+        )
+        .spot_id("SPX-SPOT".into())
+        .discount_curve_id(CurveId::new("USD-OIS"))
+        .attributes(Attributes::new())
+        .build()
+        .expect("equity future");
+    let eq_fut_market = MarketContext::new()
+        .insert(flat_disc("USD-OIS", as_of, 0.96))
+        .expect("disc")
+        .insert_price(
+            "SPX-SPOT",
+            MarketScalar::price(Money::new(4800.0, Currency::USD).expect("spot")),
+        );
+    assert_theta_parity(
+        "equity_future_6m",
+        Arc::new(eq_fut),
+        &eq_fut_market,
+        as_of,
+        "6M",
+    );
+
+    // Post-settlement EquityFuture: Theta and TimeRollForward both cap at settlement_date.
+    let eq_fut_capped = EquityFuture::builder()
+        .id(InstrumentId::new("ES-FUT-CAPPED"))
+        .underlying_ticker("SPX".to_string())
+        .underlying_currency(Currency::USD)
+        .terms(
+            ListedFutureTerms::new(
+                2.0,
+                50.0,
+                Currency::USD,
+                4800.0,
+                date!(2024 - 03 - 15),
+                date!(2024 - 03 - 18),
+                Position::Long,
+            )
+            .expect("terms"),
+        )
+        .spot_id("SPX-SPOT".into())
+        .discount_curve_id(CurveId::new("USD-OIS"))
+        .attributes(Attributes::new())
+        .build()
+        .expect("capped equity future");
+    let capped_theta = valuation_theta(&eq_fut_capped, &eq_fut_market, as_of, "6M");
+    let mut capped_roll_market = eq_fut_market;
+    let mut capped_portfolio: Vec<Box<dyn Instrument>> = vec![Box::new(eq_fut_capped)];
+    let capped_report = apply_roll(&mut capped_roll_market, as_of, "6M", &mut capped_portfolio);
+    assert!(
+        capped_report.failed_instruments.is_empty(),
+        "equity_future_capped_6m: {:?}",
+        capped_report.failed_instruments
+    );
+    let capped_carry = capped_report
+        .instrument_carry
+        .iter()
+        .find(|(id, _)| id == "ES-FUT-CAPPED")
+        .map(|(_, m)| m.amount())
+        .expect("equity_future_capped_6m: missing carry row");
+    assert!(
+        (capped_carry - capped_theta).abs() < 1e-5,
+        "equity_future_capped_6m: time roll carry {capped_carry} != theta {capped_theta}"
+    );
+
+    // 8. VolatilityIndexFuture crossing last_trading_date and landing on settlement_date.
+    let vix_fut = VolatilityIndexFuture::builder()
+        .id(InstrumentId::new("VIX-FUT-PARITY"))
+        .terms(
+            ListedFutureTerms::new(
+                5.0,
+                1000.0,
+                Currency::USD,
+                18.0,
+                date!(2024 - 06 - 28),
+                date!(2024 - 07 - 01),
+                Position::Long,
+            )
+            .expect("terms"),
+        )
+        .vol_index_curve_id(CurveId::new("VIX"))
+        .attributes(Attributes::new())
+        .build()
+        .expect("vix future");
+    let vix_curve = PriceCurve::builder("VIX")
+        .day_count(DayCount::Act365F)
+        .interp(InterpStyle::Linear)
+        .kind(PriceCurveKind::VolIndex)
+        .base_date(as_of)
+        .knots([(0.0, 17.5), (0.5, 19.0), (1.0, 20.0)])
+        .extrapolation(ExtrapolationPolicy::Flat)
+        .build()
+        .expect("vix curve");
+    let vix_market = MarketContext::new().insert(vix_curve).expect("vix market");
+    assert_theta_parity(
+        "vol_index_future_6m",
+        Arc::new(vix_fut),
+        &vix_market,
+        as_of,
+        "6M",
+    );
+
+    // 9. Swaption with a 2D VolSurface rolled inside expiry.
+    let swaption_as_of = date!(2026 - 01 - 15);
+    let swaption = Arc::new(Swaption::example().expect("swaption"));
+    let swaption_market = MarketContext::new()
+        .insert(flat_disc("USD-OIS", swaption_as_of, 0.96))
+        .expect("disc")
+        .insert_surface(flat_vol_surface(
+            "USD-SWPNVOL",
+            swaption_as_of,
+            &[0.25, 1.0, 2.0],
+            0.25,
+        ));
+    assert_theta_parity(
+        "swaption_2d_6m",
+        Arc::clone(&swaption) as Arc<dyn Instrument>,
+        &swaption_market,
+        swaption_as_of,
+        "6M",
+    );
+
+    // Rolled past a 2D VolSurface's minimum grid expiry: theta and TimeRollForward
+    // hold the opening 1.0Y coordinate instead of failing on the 0.75Y grid floor.
+    let swaption_floor_market = MarketContext::new()
+        .insert(flat_disc("USD-OIS", swaption_as_of, 0.96))
+        .expect("disc")
+        .insert_surface(flat_vol_surface(
+            "USD-SWPNVOL",
+            swaption_as_of,
+            &[0.75, 1.0, 2.0],
+            0.25,
+        ));
+    let floor_theta = valuation_theta(
+        swaption.as_ref(),
+        &swaption_floor_market,
+        swaption_as_of,
+        "6M",
+    );
+    let mut floor_roll_market = swaption_floor_market;
+    let mut floor_portfolio = vec![swaption.clone_box()];
+    let floor_report = apply_roll(
+        &mut floor_roll_market,
+        swaption_as_of,
+        "6M",
+        &mut floor_portfolio,
+    );
+    assert!(
+        floor_report.failed_instruments.is_empty(),
+        "swaption_2d_floor_6m: time roll failed: {:?}",
+        floor_report.failed_instruments
+    );
+    let floor_carry = floor_report
+        .instrument_carry
+        .iter()
+        .find(|(id, _)| id == swaption.id())
+        .map(|(_, m)| m.amount())
+        .expect("swaption_2d_floor_6m: missing carry row");
+    assert!(
+        (floor_carry - floor_theta).abs() < 1e-5,
+        "swaption_2d_floor_6m: time roll carry {floor_carry} != theta {floor_theta}"
+    );
+
+    // 10. Bermudan EquityOption whose remaining dates require even-step CRR alignment.
+    let mut berm = EquityOption::example().expect("equity option");
+    berm.strike = 100.0;
+    berm.exercise_style = ExerciseStyle::Bermudan;
+    berm.exercise_dates = Some(vec![
+        date!(2024 - 04 - 01),
+        date!(2024 - 07 - 01),
+        date!(2024 - 10 - 01),
+    ]);
+    berm.expiry = date!(2025 - 01 - 01);
+    berm.option_type = OptionType::Put;
+    berm.div_yield_id = None;
+    let berm_market = MarketContext::new()
+        .insert(flat_disc("USD-OIS", as_of, 0.96))
+        .expect("disc")
+        .insert_surface(flat_vol_surface(
+            "EQUITY-VOL",
+            as_of,
+            &[0.5, 1.0, 2.0],
+            0.20,
+        ))
+        .insert_price(
+            "EQUITY-SPOT",
+            MarketScalar::price(Money::new(100.0, Currency::USD).expect("spot")),
+        );
+    assert_theta_parity(
+        "bermudan_equity_option_1d",
+        Arc::new(berm),
+        &berm_market,
+        as_of,
+        "1D",
+    );
+}
+
+#[test]
+fn portfolio_time_roll_handles_scheduleless_instruments_per_instrument() {
+    let as_of = date!(2025 - 03 - 10);
+    let bond = Bond::example().expect("bond");
+    let ctd = bond.clone();
+
+    let pre_bf = BondFuture::builder()
+        .id(InstrumentId::new("TY-PRE"))
+        .terms(
+            ListedFutureTerms::new(
+                1.0,
+                1000.0,
+                Currency::USD,
+                105.0,
+                date!(2025 - 06 - 20),
+                date!(2025 - 06 - 30),
+                Position::Long,
+            )
+            .expect("terms"),
+        )
+        .delivery_start(date!(2025 - 06 - 02))
+        .contract_specs(BondFutureSpecs::ust_10y())
+        .deliverable_basket(vec![DeliverableBond {
+            bond_id: ctd.id.clone(),
+            conversion_factor: 0.85,
+        }])
+        .ctd_bond(ctd.clone())
+        .discount_curve_id(CurveId::new("USD-OIS"))
+        .attributes(Attributes::new())
+        .build()
+        .expect("pre bond future");
+
+    let post_bf = BondFuture::builder()
+        .id(InstrumentId::new("TY-POST"))
+        .terms(
+            ListedFutureTerms::new(
+                1.0,
+                1000.0,
+                Currency::USD,
+                105.0,
+                date!(2025 - 03 - 20),
+                date!(2025 - 03 - 31),
+                Position::Long,
+            )
+            .expect("terms"),
+        )
+        .delivery_start(date!(2025 - 03 - 14))
+        .contract_specs(BondFutureSpecs::ust_10y())
+        .deliverable_basket(vec![DeliverableBond {
+            bond_id: ctd.id.clone(),
+            conversion_factor: 0.85,
+        }])
+        .ctd_bond(ctd)
+        .discount_curve_id(CurveId::new("USD-OIS"))
+        .attributes(Attributes::new())
+        .build()
+        .expect("post bond future");
+
+    let tba = AgencyTba::example().expect("tba");
+    let mut market = MarketContext::new()
+        .insert(flat_disc("USD-OIS", as_of, 0.96))
+        .expect("disc")
+        .insert(flat_disc("USD-TREASURY", as_of, 0.96))
+        .expect("treasury");
+    let mut portfolio: Vec<Box<dyn Instrument>> = vec![
+        Box::new(bond.clone()),
+        Box::new(pre_bf),
+        Box::new(post_bf),
+        Box::new(tba.clone()),
+    ];
+    let report = apply_roll(&mut market, as_of, "7D", &mut portfolio);
+    let carried: Vec<&str> = report
+        .instrument_carry
+        .iter()
+        .map(|(id, _)| id.as_str())
+        .collect();
+    assert!(
+        carried.contains(&bond.id()),
+        "missing bond carry: {carried:?}"
+    );
+    assert!(
+        carried.contains(&"TY-PRE"),
+        "missing TY-PRE carry: {carried:?}; failed: {:?}",
+        report.failed_instruments
+    );
+    assert!(
+        carried.contains(&tba.id()),
+        "missing TBA carry: {carried:?}"
+    );
+    assert_eq!(
+        report.failed_instruments.len(),
+        1,
+        "{:?}",
+        report.failed_instruments
+    );
+    assert_eq!(report.failed_instruments[0].0, "TY-POST");
+    assert!(
+        report.failed_instruments[0]
+            .1
+            .contains("theta horizon reaches physical delivery"),
+        "{:?}",
+        report.failed_instruments
+    );
+}
+
+#[test]
+fn capped_expiry_time_roll_replays_calibrated_hazard_curve_like_theta() {
+    let envelope: CalibrationEnvelope = serde_json::from_str(include_str!(
+        "../../../calibration/examples/market_bootstrap/03_single_name_hazard.json"
+    ))
+    .expect("calibration inputs");
+    let calibrated = engine::calibrate(&envelope).expect("calibrate");
+    let mut market = MarketContext::try_from(calibrated.result.final_market).expect("market");
+    let as_of = market
+        .get_hazard("ISSUER-A-CDS")
+        .expect("hazard")
+        .base_date();
+
+    let mut cds = CreditDefaultSwap::example().expect("cds");
+    cds.protection_leg.credit_curve_id = CurveId::new("ISSUER-A-CDS");
+    cds.premium_leg.discount_curve_id = CurveId::new("USD-OIS");
+    cds.premium_leg.start = as_of;
+    cds.premium_leg.end = as_of + time::Duration::days(15);
+
+    let theta = valuation_theta(&cds, &market, as_of, "1M");
+    let mut portfolio: Vec<Box<dyn Instrument>> = vec![Box::new(cds)];
+    let report = apply_roll(&mut market, as_of, "1M", &mut portfolio);
+    assert!(
+        report.failed_instruments.is_empty(),
+        "{:?}",
+        report.failed_instruments
+    );
+    let carry = report.instrument_carry[0].1.amount();
+    assert!(
+        (carry - theta).abs() < 1e-5,
+        "capped hazard replay carry {carry} != theta {theta}"
+    );
+}
+
+#[test]
+fn attribution_isolates_vol_shock_without_masking_on_rolled_instruments() {
+    let as_of = date!(2024 - 01 - 01);
+    let vol_shock_scenario = ScenarioSpec {
+        id: "roll_1m_vol_up".into(),
+        name: None,
+        description: None,
+        operations: vec![
+            OperationSpec::TimeRollForward {
+                period: "1M".into(),
+                apply_shocks: true,
+                roll_mode: TimeRollMode::CalendarDays,
+            },
+            OperationSpec::VolSurfaceParallelPct {
+                vol_surface_id: CurveId::new("EQUITY-VOL"),
+                pct: 25.0,
+            },
+        ],
+        priority: 0,
+        resolution_mode: Default::default(),
+    };
+    let mut option = EquityOption::example().expect("option");
+    option.strike = 100.0;
+    option.expiry = date!(2025 - 01 - 01);
+    option.div_yield_id = None;
+    let opt_market = MarketContext::new()
+        .insert(flat_disc("USD-OIS", as_of, 0.96))
+        .expect("disc")
+        .insert_surface(flat_vol_surface(
+            "EQUITY-VOL",
+            as_of,
+            &[0.5, 1.0, 2.0],
+            0.20,
+        ))
+        .insert_price(
+            "EQUITY-SPOT",
+            MarketScalar::price(Money::new(100.0, Currency::USD).expect("spot")),
+        );
+    let opt_arc: Arc<dyn Instrument> = Arc::new(option);
+    for method in [
+        AttributionMethod::Parallel,
+        AttributionMethod::Waterfall(default_waterfall_order()),
+    ] {
+        let res = compute_horizon_return(
+            &opt_arc,
+            &opt_market,
+            as_of,
+            &vol_shock_scenario,
+            Some(method.clone()),
+            Some(FinstackConfig::default()),
+            None,
+        )
+        .expect("equity option horizon return");
+        assert!(
+            res.attribution.vol_pnl.amount() > 0.0,
+            "{method:?} vol_pnl must be positive under +5% vol shock, got {}",
+            res.attribution.vol_pnl
+        );
+    }
+
+    let range_scenario = ScenarioSpec {
+        id: "roll_1m_range_vol_up".into(),
+        name: None,
+        description: None,
+        operations: vec![
+            OperationSpec::TimeRollForward {
+                period: "1M".into(),
+                apply_shocks: true,
+                roll_mode: TimeRollMode::CalendarDays,
+            },
+            OperationSpec::VolSurfaceParallelPct {
+                vol_surface_id: CurveId::new("SPX-VOL"),
+                pct: 25.0,
+            },
+        ],
+        priority: 0,
+        resolution_mode: Default::default(),
+    };
+    let range: Arc<dyn Instrument> = Arc::new(RangeAccrual::example().expect("range"));
+    let range_market = MarketContext::new()
+        .insert(flat_disc("USD-OIS", as_of, 0.96))
+        .expect("disc")
+        .insert_surface(flat_vol_surface("SPX-VOL", as_of, &[0.25, 1.0, 2.0], 0.20))
+        .insert_price(
+            "SPX-SPOT",
+            MarketScalar::price(Money::new(100.0, Currency::USD).expect("spot")),
+        )
+        .insert_price("SPX-DIV", MarketScalar::unitless(0.01).expect("div"));
+    for method in [
+        AttributionMethod::Parallel,
+        AttributionMethod::Waterfall(default_waterfall_order()),
+    ] {
+        let res = compute_horizon_return(
+            &range,
+            &range_market,
+            as_of,
+            &range_scenario,
+            Some(method.clone()),
+            Some(FinstackConfig::default()),
+            None,
+        )
+        .expect("range accrual horizon return");
+        assert!(
+            res.attribution.vol_pnl.amount().abs() > 1.0,
+            "{method:?} range vol_pnl must reflect +5% vol shock, got {}",
+            res.attribution.vol_pnl
+        );
+    }
+
+    let swaption_as_of = date!(2026 - 01 - 15);
+    let swaption_scenario = ScenarioSpec {
+        id: "roll_1m_swaption_vol_up".into(),
+        name: None,
+        description: None,
+        operations: vec![
+            OperationSpec::TimeRollForward {
+                period: "1M".into(),
+                apply_shocks: true,
+                roll_mode: TimeRollMode::CalendarDays,
+            },
+            OperationSpec::VolSurfaceParallelPct {
+                vol_surface_id: CurveId::new("USD-SWPNVOL"),
+                pct: 25.0,
+            },
+        ],
+        priority: 0,
+        resolution_mode: Default::default(),
+    };
+    let swaption = Swaption::example().expect("swaption");
+    let swaption_market = MarketContext::new()
+        .insert(flat_disc("USD-OIS", swaption_as_of, 0.96))
+        .expect("disc")
+        .insert_surface(flat_vol_surface(
+            "USD-SWPNVOL",
+            swaption_as_of,
+            &[0.5, 1.0, 2.0],
+            0.25,
+        ));
+    let swaption_arc: Arc<dyn Instrument> = Arc::new(swaption);
+    for method in [
+        AttributionMethod::Parallel,
+        AttributionMethod::Waterfall(default_waterfall_order()),
+    ] {
+        let res = compute_horizon_return(
+            &swaption_arc,
+            &swaption_market,
+            swaption_as_of,
+            &swaption_scenario,
+            Some(method.clone()),
+            Some(FinstackConfig::default()),
+            None,
+        )
+        .expect("swaption horizon return");
+        assert!(
+            res.attribution.vol_pnl.amount() > 0.0,
+            "{method:?} swaption vol_pnl must be positive under +5% vol shock, got {}",
+            res.attribution.vol_pnl
+        );
+    }
+
+    // Also verify TimeRollForward + tenor-bucketed VolSurfaceBucketPct on the re-anchored clock.
+    // `2024-02-01` -> `2025-02-01` spans 366 days (leap year), so include `366.0 / 365.0`
+    // in the test surface grid.
+    let bucket_market = MarketContext::new()
+        .insert(flat_disc("USD-OIS", as_of, 0.96))
+        .expect("disc")
+        .insert_surface(flat_vol_surface(
+            "EQUITY-VOL",
+            as_of,
+            &[0.5, 366.0 / 365.0, 2.0],
+            0.20,
+        ))
+        .insert_price(
+            "EQUITY-SPOT",
+            MarketScalar::price(Money::new(100.0, Currency::USD).expect("spot")),
+        );
+    let bucket_scenario = ScenarioSpec {
+        id: "roll_1m_bucket_vol_up".into(),
+        name: None,
+        description: None,
+        operations: vec![
+            OperationSpec::TimeRollForward {
+                period: "1M".into(),
+                apply_shocks: true,
+                roll_mode: TimeRollMode::CalendarDays,
+            },
+            OperationSpec::VolSurfaceBucketPct {
+                vol_surface_id: CurveId::new("EQUITY-VOL"),
+                tenors: Some(vec!["1Y".into()]),
+                strikes: Some(vec![100.0]),
+                pct: 25.0,
+            },
+        ],
+        priority: 0,
+        resolution_mode: Default::default(),
+    };
+    let bucket_res = compute_horizon_return(
+        &opt_arc,
+        &bucket_market,
+        as_of,
+        &bucket_scenario,
+        Some(AttributionMethod::Parallel),
+        Some(FinstackConfig::default()),
+        None,
+    )
+    .expect("equity option bucketed horizon return");
+    assert!(
+        bucket_res.attribution.vol_pnl.amount() > 0.0,
+        "bucketed vol_pnl must be positive under +25% 1Y ATM vol shock, got {}",
+        bucket_res.attribution.vol_pnl
+    );
+}

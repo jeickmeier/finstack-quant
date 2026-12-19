@@ -130,6 +130,26 @@ impl CurveStorage {
         }
     }
 
+    pub(crate) fn condition_storage_from(
+        &self,
+        from_date: crate::dates::Date,
+        reference_date: crate::dates::Date,
+    ) -> Result<Self> {
+        let is_future_base = |src_base: crate::dates::Date| {
+            from_date <= reference_date && reference_date < src_base && from_date < src_base
+        };
+        match self {
+            Self::Discount(curve) if is_future_base(curve.source_base_date()) => Ok(self.clone()),
+            Self::Forward(curve) if is_future_base(curve.source_base_date()) => Ok(self.clone()),
+            Self::Hazard(curve) if is_future_base(curve.source_base_date()) => Ok(self.clone()),
+            Self::Parametric(curve) if is_future_base(curve.source_base_date()) => Ok(self.clone()),
+            Self::Price(curve) if is_future_base(curve.base_date()) => {
+                Ok(Self::Price(Arc::clone(curve)))
+            }
+            _ => self.condition_storage(reference_date),
+        }
+    }
+
     /// Apply a bump to this curve storage, preserving the original ID.
     ///
     /// # Special Cases

@@ -35,8 +35,19 @@ struct Branches {
     log_small: f64,
 }
 
+/// Branch-parameterization method for a uniform binomial lattice.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum BinomialMethod {
+    /// Leisen–Reimer (Peizer–Pratt inversion), requiring an odd step count.
+    #[default]
+    LeisenReimer,
+    /// Cox–Ross–Rubinstein (symmetric log steps), supporting even or odd step counts.
+    Crr,
+}
+
 /// Parameters for direct bit-pinned vanilla binomial backward induction.
 struct VanillaInductParams<'a> {
+    recorder_name: &'static str,
     steps: usize,
     time_to_maturity: f64,
     rate: f64,
@@ -171,11 +182,13 @@ impl VanillaInductParams<'_> {
     }
 }
 
-/// Leisen-Reimer binomial tree for option pricing.
+/// Binomial tree for option pricing (Leisen–Reimer or Cox–Ross–Rubinstein).
 #[derive(Debug, Clone)]
 pub struct BinomialTree {
-    /// Number of time steps
+    /// Number of time steps.
     pub steps: usize,
+    /// Lattice branching method.
+    method: BinomialMethod,
 }
 
 impl BinomialTree {
@@ -185,7 +198,60 @@ impl BinomialTree {
     ///
     /// * `steps` - Literal positive interval count; Leisen–Reimer requires an odd count.
     pub fn new(steps: usize) -> Self {
-        Self { steps }
+        Self {
+            steps,
+            method: BinomialMethod::LeisenReimer,
+        }
+    }
+
+    /// Create a fixed-size Cox–Ross–Rubinstein lattice supporting even or odd step counts.
+    ///
+    /// # Arguments
+    ///
+    /// * `steps` - Literal positive interval count.
+    pub fn crr(steps: usize) -> Self {
+        Self {
+            steps,
+            method: BinomialMethod::Crr,
+        }
+    }
+
+    /// Return the branching method configured for this lattice.
+    pub fn method(&self) -> BinomialMethod {
+        self.method
+    }
+
+    /// Cox–Ross–Rubinstein factors for admitted inputs with positive volatility.
+    fn calculate_crr_parameters(&self, r: f64, sigma: f64, t: f64, q: f64) -> Result<Branches> {
+        let dt = t / self.steps as f64;
+        let log_up = sigma * dt.sqrt();
+        let log_down = -log_up;
+        let up = log_up.exp();
+        let down = log_down.exp();
+        let growth = ((r - q) * dt).exp();
+        let p_up = (growth - down) / (up - down);
+        let p_down = 1.0 - p_up;
+        if !log_up.is_finite()
+            || !log_down.is_finite()
+            || log_up <= log_down
+            || !p_up.is_finite()
+            || !p_down.is_finite()
+            || p_up <= 0.0
+            || p_up >= 1.0
+        {
+            return Err(Error::Validation(
+                "CRR branches must be distinct and yield risk-neutral probabilities in (0, 1)"
+                    .into(),
+            ));
+        }
+        let log_small = p_up.min(p_down).ln();
+        Ok(Branches {
+            log_up,
+            log_down,
+            p_up,
+            p_down,
+            log_small,
+        })
     }
 
     /// Leisen–Reimer factors for admitted inputs with positive volatility.
@@ -266,7 +332,7 @@ impl BinomialTree {
         let flat_df = (-params.rate * dt).exp();
         let Branches { p_up, p_down, .. } = params.factors;
         let ud_ratio = up_factor / down_factor;
-        let mut capture = TreeRecorder::new("leisen_reimer", steps, |step| step + 1);
+        let mut capture = TreeRecorder::new(params.recorder_name, steps, |step| step + 1);
         let spots = |step| {
             let mut spot = params.escrowed_spot * down_factor.powi(step as i32);
             move |_| {
@@ -396,7 +462,7 @@ impl BinomialTree {
         let log_weights = Some((log_p, log_q));
         let log_p = log_p + log_discount;
         let log_q = log_q + log_discount;
-        let mut capture = TreeRecorder::new("leisen_reimer", params.steps, |step| step + 1);
+        let mut capture = TreeRecorder::new(params.recorder_name, params.steps, |step| step + 1);
         let mut values = vec![f64::NEG_INFINITY; params.steps + 1];
         for step in (0..=params.steps).rev() {
             if step < params.steps {
@@ -530,7 +596,9 @@ impl BinomialTree {
         exercise: LatticeExercise<'_>,
         dividends: &[(usize, f64)],
     ) -> Result<f64> {
-        if self.steps.is_multiple_of(2) {
+        if self.steps == 0
+            || (self.method == BinomialMethod::LeisenReimer && self.steps.is_multiple_of(2))
+        {
             return Err(Error::Validation(
                 "a positive step count and odd Leisen–Reimer grid are required".into(),
             ));
@@ -619,7 +687,11 @@ impl BinomialTree {
             // Compare each exercise value at time zero. The undiscounted
             // forward spot need not fit even when the premium does.
             let mut pv = 0.0_f64;
-            let capture = TreeRecorder::new("leisen_reimer_deterministic", self.steps, |_| 1);
+            let det_name = match self.method {
+                BinomialMethod::LeisenReimer => "leisen_reimer_deterministic",
+                BinomialMethod::Crr => "crr_deterministic",
+            };
+            let capture = TreeRecorder::new(det_name, self.steps, |_| 1);
             let mut retained = Vec::new();
             let mut best_after = 0.0_f64;
             for (step, &right) in rights.iter().enumerate() {
@@ -708,16 +780,29 @@ impl BinomialTree {
             return Ok(pv);
         }
 
-        let factors = self.calculate_parameters(
-            escrowed_spot,
-            market_params.strike,
-            market_params.rate,
-            market_params.volatility,
-            market_params.time_to_expiry,
-            market_params.dividend_yield,
-        )?;
+        let factors = match self.method {
+            BinomialMethod::LeisenReimer => self.calculate_parameters(
+                escrowed_spot,
+                market_params.strike,
+                market_params.rate,
+                market_params.volatility,
+                market_params.time_to_expiry,
+                market_params.dividend_yield,
+            )?,
+            BinomialMethod::Crr => self.calculate_crr_parameters(
+                market_params.rate,
+                market_params.volatility,
+                market_params.time_to_expiry,
+                market_params.dividend_yield,
+            )?,
+        };
+        let recorder_name = match self.method {
+            BinomialMethod::LeisenReimer => "leisen_reimer",
+            BinomialMethod::Crr => "crr",
+        };
 
         let params = VanillaInductParams {
+            recorder_name,
             steps: self.steps,
             time_to_maturity: market_params.time_to_expiry,
             rate: market_params.rate,

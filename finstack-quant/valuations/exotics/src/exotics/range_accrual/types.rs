@@ -552,6 +552,55 @@ impl RangeAccrualTerms {
             BoundsType::RelativeToInitialSpot => initial_spot * self.upper_bound,
         }
     }
+
+    /// Advance historical observation counters across `(as_of, rolled_date]`
+    /// using the held opening underlying level from `market`.
+    pub(crate) fn rolled_for_theta(
+        &self,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: Date,
+        rolled_date: Date,
+        label: &str,
+        id: &InstrumentId,
+    ) -> finstack_quant_core::Result<Option<Self>> {
+        self.validate_historical_observations(label, id, as_of)?;
+        let obs_le_rolled = self
+            .observation_dates
+            .iter()
+            .filter(|&&d| d <= rolled_date)
+            .count();
+        let existing_total = self.total_past_observations.unwrap_or(0);
+        if obs_le_rolled <= existing_total {
+            return Ok(None);
+        }
+        let delta = obs_le_rolled - existing_total;
+        let level = if self.index_id.is_none() {
+            let expected = self
+                .quanto
+                .as_ref()
+                .map_or(self.notional.currency(), |q| q.asset_currency);
+            let spot = finstack_quant_valuations_core::instruments::pricing::market_inputs::scalar_price_amount(
+                market.get_price(&self.spot_id)?,
+                expected,
+            )?;
+            finstack_quant_core::validation::validate_f64_positive(spot, label)?;
+            spot
+        } else {
+            finstack_quant_valuations_core::instruments::pricing::market_inputs::get_unitless_scalar_strict(
+                market,
+                self.spot_id.as_str(),
+                label,
+            )?
+        };
+        let lower = self.effective_lower_bound(level);
+        let upper = self.effective_upper_bound(level);
+        let in_range = (lower..=upper).contains(&level);
+        let mut rolled = self.clone();
+        rolled.total_past_observations = Some(existing_total + delta);
+        rolled.past_observations_in_range =
+            Some(self.past_observations_in_range.unwrap_or(0) + if in_range { delta } else { 0 });
+        Ok(Some(rolled))
+    }
 }
 
 impl finstack_quant_valuations_core::instruments::Instrument for RangeAccrual {
@@ -598,6 +647,26 @@ impl finstack_quant_valuations_core::instruments::Instrument for RangeAccrual {
     ) -> finstack_quant_core::Result<finstack_quant_core::money::Money> {
         self.validate()?;
         crate::exotics::range_accrual::pricer::compute_pv(self, market, as_of)
+    }
+
+    fn theta_observed_state(
+        &self,
+        market: &finstack_quant_core::market_data::context::MarketContext,
+        as_of: Date,
+        rolled_date: Date,
+        _model: finstack_quant_valuations_core::pricer::ModelKey,
+    ) -> finstack_quant_core::Result<
+        Option<Box<dyn finstack_quant_valuations_core::instruments::Instrument>>,
+    > {
+        let Some(terms) =
+            self.terms
+                .rolled_for_theta(market, as_of, rolled_date, "RangeAccrual", &self.id)?
+        else {
+            return Ok(None);
+        };
+        let mut observed = self.clone();
+        observed.terms = terms;
+        Ok(Some(Box::new(observed)))
     }
 
     finstack_quant_valuations_core::impl_focused_pricing_overrides!();

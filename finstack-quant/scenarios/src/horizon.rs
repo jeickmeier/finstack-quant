@@ -279,10 +279,10 @@ impl HorizonAnalysis {
             let (horizon_date, _) =
                 crate::adapters::time_roll::resolve_roll_dates(as_of_t0, period, mode, calendar)?;
             if horizon_date > as_of_t0 {
-                let schedule = instrument.cashflow_schedule(market_t0, as_of_t0)?;
-                market_t1 = finstack_quant_cashflows::fixings::materialize_fixings(
+                let observations = instrument.projected_fixing_observations(market_t0, as_of_t0)?;
+                market_t1 = finstack_quant_cashflows::fixings::materialize_fixing_observations(
                     market_t0,
-                    [&schedule],
+                    &observations,
                     as_of_t0,
                     horizon_date,
                 )?;
@@ -324,10 +324,29 @@ impl HorizonAnalysis {
         as_of_t1: Date,
     ) -> crate::Result<(Money, Money, PnlAttribution)> {
         let pricing_options = self.pricing_options();
+        let prepared_endpoints = if as_of_t1 > as_of_t0 {
+            instrument
+                .horizon_observed_state(
+                    market_t0,
+                    as_of_t0,
+                    as_of_t1,
+                    instrument.default_model(),
+                    false,
+                )?
+                .map(|rolled_inst| -> crate::Result<(Money, Money)> {
+                    let val_t0 = instrument.value(market_t0, as_of_t0)?;
+                    let val_t1 = rolled_inst.value(market_t1, as_of_t1)?;
+                    Ok((val_t0, val_t1))
+                })
+                .transpose()?
+        } else {
+            None
+        };
         let request = AttributionRequest {
             execution_policy: ExecutionPolicy::Parallel,
             strict_validation: false,
             pricing_options: Some(&pricing_options),
+            prepared_endpoints,
             ..AttributionRequest::new(
                 instrument,
                 market_t0,

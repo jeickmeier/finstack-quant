@@ -13,10 +13,10 @@ use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::units::DECIMAL_TO_PERCENT;
 use finstack_quant_core::money::Money;
 use finstack_quant_models::closed_form::{bs_greeks, bs_price};
-use finstack_quant_models::trees::binomial_tree::{BinomialTree, LatticeExercise};
+use finstack_quant_models::trees::binomial_tree::{BinomialMethod, BinomialTree, LatticeExercise};
 use finstack_quant_models::types::ExerciseStyle;
 use finstack_quant_models::types::{OptionMarketParams, OptionType};
-use finstack_quant_valuations_core::instruments::pricing::equity_lattice::aligned_lr_nodes;
+use finstack_quant_valuations_core::instruments::pricing::equity_lattice::aligned_lattice_nodes;
 use finstack_quant_valuations_core::instruments::{
     Instrument, OptionGreekKind, OptionGreeks, SettlementType,
 };
@@ -807,7 +807,7 @@ impl PreparedEquityTree {
                     .filter(|date| *date >= as_of && *date < inst.expiry),
             );
         }
-        let (steps, nodes) = aligned_lr_nodes(
+        let lattice = aligned_lattice_nodes(
             &inst.instrument_pricing_overrides.model_config,
             201,
             as_of,
@@ -816,6 +816,7 @@ impl PreparedEquityTree {
             &dates,
             deterministic,
         )?;
+        let nodes = lattice.nodes;
         let dividends = live
             .iter()
             .zip(&nodes)
@@ -825,8 +826,12 @@ impl PreparedEquityTree {
         // the trading opportunity immediately before an interior transfer.
         let rights =
             (inst.exercise_style == ExerciseStyle::Bermudan).then(|| nodes[live.len()..].to_vec());
+        let tree = match lattice.method {
+            BinomialMethod::LeisenReimer => BinomialTree::new(lattice.steps),
+            BinomialMethod::Crr => BinomialTree::crr(lattice.steps),
+        };
         Ok(Self {
-            tree: BinomialTree::new(steps),
+            tree,
             rights,
             dividends,
         })
