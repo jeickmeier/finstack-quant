@@ -140,6 +140,31 @@ impl PreparedHeterogeneousPool {
                 }
                 checked_convolution_grid(count, max_grid_index)?;
             }
+            let unit = weights[0] * exposures[0];
+            if let PoolPayoff::Cap(cap) = payoff
+                && unit > 0.0
+                && cap >= 0.0
+            {
+                let k_below = ((cap / unit).floor() as usize).min(count);
+                if k_below < count / 2 {
+                    let pmf = RefCell::new(vec![0.0; k_below + 1]);
+                    return integrate(&|factors| {
+                        let mut pmf = pmf.borrow_mut();
+                        default_count_pmf_prefix(
+                            &mut pmf,
+                            k_below,
+                            (0..count).map(|i| conditional_p(i, factors)),
+                        )?;
+                        let shortfall = finstack_quant_core::math::summation::neumaier_sum(
+                            pmf.iter().enumerate().map(|(k, &mass)| {
+                                let loss = k as f64 * unit;
+                                mass * (cap - loss).max(0.0)
+                            }),
+                        )?;
+                        Ok(cap - shortfall)
+                    });
+                }
+            }
             let points = checked_count_points(count)?;
             let pmf = RefCell::new(vec![0.0; points]);
             return integrate(&|factors| {
@@ -201,6 +226,43 @@ impl PreparedHeterogeneousPool {
         // equal-increment group defaulted have the same payoff. Keep all
         // such states exactly whenever their product fits the work limits.
         if let Some(groups) = CountGroups::prepare(weights, exposures, max_points) {
+            if let PoolPayoff::Cap(cap) = payoff
+                && cap >= 0.0
+            {
+                let group_defs: Vec<(f64, Vec<usize>, usize)> = groups
+                    .by_increment
+                    .iter()
+                    .map(|(&bits, names)| {
+                        let inc = f64::from_bits(bits);
+                        let k_max = if inc > 0.0 {
+                            ((cap / inc).ceil() as usize)
+                                .saturating_sub(1)
+                                .min(names.len())
+                        } else {
+                            names.len()
+                        };
+                        (inc, names.clone(), k_max)
+                    })
+                    .collect();
+                let group_pmfs: Vec<Vec<f64>> = group_defs
+                    .iter()
+                    .map(|(_, _, k_max)| vec![0.0; k_max + 1])
+                    .collect();
+                let pmfs_cell = RefCell::new(group_pmfs);
+                return integrate(&|factors| {
+                    let mut pmfs = pmfs_cell.borrow_mut();
+                    for (pmf, (_, names, k_max)) in pmfs.iter_mut().zip(&group_defs) {
+                        default_count_pmf_prefix(
+                            pmf,
+                            *k_max,
+                            names.iter().map(|&i| conditional_p(i, factors)),
+                        )?;
+                    }
+                    let mut acc = finstack_quant_core::math::summation::NeumaierAccumulator::new();
+                    enumerate_cap_shortfall(&group_defs, &pmfs, 0, 1.0, 0.0, cap, &mut acc)?;
+                    Ok(cap - acc.get_total()?)
+                });
+            }
             let mut payoffs = vec![0.0; groups.states];
             let mut stride = 1;
             for (&bits, names) in &groups.by_increment {
@@ -369,6 +431,70 @@ fn checked_count_points(count: usize) -> Result<usize> {
         )));
     }
     Ok(points)
+}
+
+/// Overwrite `pmf[0..=k_max]` with the truncated Poisson-binomial prefix PMF.
+///
+/// Entries beyond `k_max` never contribute to `pmf[0..=k_max]`, so capping the
+/// inner loop at `k_max` is algebraically exact and skips `p == 0.0` issuers.
+fn default_count_pmf_prefix(
+    pmf: &mut [f64],
+    k_max: usize,
+    probabilities: impl Iterator<Item = Result<f64>>,
+) -> Result<()> {
+    pmf[0] = 1.0;
+    let mut active = 0usize;
+    for p in probabilities {
+        let p = p?;
+        if p == 0.0 {
+            continue;
+        }
+        let survival = 1.0 - p;
+        let upper = active.min(k_max);
+        if active < k_max {
+            pmf[active + 1] = pmf[active] * p;
+        }
+        for k in (1..=upper).rev() {
+            pmf[k] = pmf[k] * survival + pmf[k - 1] * p;
+        }
+        pmf[0] *= survival;
+        if active < k_max {
+            active += 1;
+        }
+    }
+    for slot in &mut pmf[active + 1..=k_max] {
+        *slot = 0.0;
+    }
+    Ok(())
+}
+
+/// Accumulate `P(s) * (cap - L(s))` over only the group-count tuples with `L(s) < cap`.
+fn enumerate_cap_shortfall(
+    groups: &[(f64, Vec<usize>, usize)],
+    pmfs: &[Vec<f64>],
+    depth: usize,
+    prob: f64,
+    loss: f64,
+    cap: f64,
+    acc: &mut finstack_quant_core::math::summation::NeumaierAccumulator,
+) -> Result<()> {
+    if depth == groups.len() {
+        return acc.add(prob * (cap - loss));
+    }
+    let inc = groups[depth].0;
+    let pmf = &pmfs[depth];
+    for (k, &mass) in pmf.iter().enumerate() {
+        let next_loss = loss + k as f64 * inc;
+        if next_loss >= cap {
+            break;
+        }
+        let next_prob = prob * mass;
+        if next_prob == 0.0 {
+            continue;
+        }
+        enumerate_cap_shortfall(groups, pmfs, depth + 1, next_prob, next_loss, cap, acc)?;
+    }
+    Ok(())
 }
 
 /// Overwrite an N+1 scratch buffer with the exact Poisson-binomial PMF.

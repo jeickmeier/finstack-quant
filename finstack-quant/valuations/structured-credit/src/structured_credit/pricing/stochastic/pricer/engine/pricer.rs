@@ -106,6 +106,12 @@ pub(crate) struct PreparedRun {
     /// Deal asset correlation loading instrument-collateral spread shocks on
     /// the systematic factor.
     pub(crate) asset_correlation: f64,
+    /// Precomputed Philox stream IDs for per-name default draws, indexed by pool asset.
+    pub(crate) default_stream_ids: Option<std::sync::Arc<[u64]>>,
+    /// Precomputed Philox stream IDs for per-name recovery draws, indexed by pool asset.
+    pub(crate) recovery_stream_ids: Option<std::sync::Arc<[u64]>>,
+    /// Precomputed Philox stream ID for shared copula mixing draws.
+    pub(crate) mixing_stream_id: u64,
 }
 
 impl StochasticPricer {
@@ -146,8 +152,12 @@ impl StochasticPricer {
             })?;
         let prepay_model = PreparedPrepayment::new(&self.config.tree_config.prepay_spec)?;
         let copula_rho = self.copula_rho();
-        if copula_rho.is_some() && instrument.pool.instruments.is_none() {
+        let (default_stream_ids, recovery_stream_ids) = if copula_rho.is_some()
+            && instrument.pool.instruments.is_none()
+        {
             let mut ids = std::collections::HashSet::with_capacity(instrument.pool.assets.len());
+            let mut default_ids = Vec::with_capacity(instrument.pool.assets.len());
+            let mut recovery_ids = Vec::with_capacity(instrument.pool.assets.len());
             for asset in &instrument.pool.assets {
                 let id = asset.id.as_str();
                 if id.trim().is_empty() || !ids.insert(id) {
@@ -155,8 +165,22 @@ impl StochasticPricer {
                         "copula pool requires unique nonempty asset IDs, got '{id}'"
                     )));
                 }
+                default_ids.push(finstack_quant_models::monte_carlo::seed::derive_stream_id(
+                    id, "default",
+                ));
+                recovery_ids.push(finstack_quant_models::monte_carlo::seed::derive_stream_id(
+                    id, "recovery",
+                ));
             }
-        }
+            (
+                Some(std::sync::Arc::from(default_ids)),
+                Some(std::sync::Arc::from(recovery_ids)),
+            )
+        } else {
+            (None, None)
+        };
+        let mixing_stream_id =
+            finstack_quant_models::monte_carlo::seed::derive_stream_id("", "mixing");
         let factor_kappa = self.factor_mean_reversion();
         let instrument_schedules = if instrument.pool.instruments.is_some() {
             Some(PreparedInstrumentSchedules::prepare(
@@ -179,6 +203,9 @@ impl StochasticPricer {
             sim,
             instrument_schedules,
             asset_correlation,
+            default_stream_ids,
+            recovery_stream_ids,
+            mixing_stream_id,
         })
     }
 
@@ -252,12 +279,44 @@ impl StochasticPricer {
             })?;
         let per_name_simulator = self.per_name_simulator()?;
         let mut recorder = self.recorder(instrument, prepared, total_paths, antithetic)?;
-        let mut collector = ScenarioCollector::new(
-            instrument,
-            total_paths,
+        let track_option_cost = self.tracks_option_cost(prepared);
+        let pricing_mode = StructuredCreditPricingMode::MonteCarlo {
+            num_paths,
             antithetic,
-            self.tracks_option_cost(prepared),
-        )?;
+        };
+        if !self.has_stochastic_rates()
+            && per_name_simulator.is_none()
+            && prepared.instrument_schedules.is_none()
+            && recorder.is_none()
+        {
+            // Fully deterministic inputs produce an identical outcome on every
+            // path, so evaluate once and finalize exact constant statistics.
+            let factors = self.monte_carlo_path_factors(instrument, 0, antithetic)?;
+            let shocks = self.path_shocks_from_factors(
+                instrument,
+                &factors,
+                (0, antithetic),
+                prepared,
+                None,
+            )?;
+            let output = self.price_path(
+                instrument,
+                context,
+                prepared,
+                shocks,
+                None,
+                (0, antithetic, None),
+            )?;
+            return ScenarioCollector::finalize_constant(
+                instrument,
+                output,
+                total_paths,
+                track_option_cost,
+                pricing_mode,
+            );
+        }
+        let mut collector =
+            ScenarioCollector::new(instrument, total_paths, antithetic, track_option_cost)?;
 
         // Prepare the selection before entering Rayon. Workers only receive
         // immutable requests. Only the calling thread publishes diagnostics.

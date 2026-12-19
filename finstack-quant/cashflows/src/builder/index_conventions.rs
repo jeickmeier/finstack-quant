@@ -430,6 +430,54 @@ pub fn term_reset_date(
     )
 }
 
+/// Pre-resolved benchmark publication calendar and lag for repeated daily lookups.
+#[derive(Clone, Copy)]
+pub struct RatePublication(Option<&'static ResolvedIndex>);
+
+impl RatePublication {
+    /// Resolve the publication schedule for `index_id` once outside a daily loop.
+    ///
+    /// # Arguments
+    ///
+    /// * `index_id` - Exact benchmark identifier in the rate-index convention registry.
+    ///   Unregistered custom series are treated as value-date publications.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the global index convention registry fails to load.
+    pub fn resolve(index_id: &str) -> Result<Self> {
+        Ok(Self(index(index_id)?))
+    }
+
+    /// Earliest publication date for `value_date`.
+    ///
+    /// # Arguments
+    ///
+    /// * `value_date` - Business date used to key the underlying fixing.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for missing required publication calendar coverage.
+    #[inline]
+    pub fn date(self, value_date: Date) -> Result<Date> {
+        rate_publication_date_with(self.0, value_date)
+    }
+
+    /// Whether every observation in `[first_obs_start, window_end)` is guaranteed
+    /// to publish strictly after `as_of` when publication lag is non-negative.
+    ///
+    /// # Arguments
+    ///
+    /// * `first_obs_start` - Adjusted start date of the first observation.
+    /// * `window_end` - Exclusive upper bound of the observation window.
+    /// * `as_of` - Valuation date to compare against.
+    #[inline]
+    pub fn always_after(self, first_obs_start: Date, window_end: Date, as_of: Date) -> bool {
+        let lag = self.0.map_or(0, |entry| entry.publication_lag_days);
+        lag >= 0 && first_obs_start > as_of && window_end > first_obs_start
+    }
+}
+
 /// Earliest publication date for a benchmark value date.
 ///
 /// # Arguments

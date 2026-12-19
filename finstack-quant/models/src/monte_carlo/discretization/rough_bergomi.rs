@@ -65,6 +65,7 @@ struct PreparedRoughBergomiStep {
     dt: f64,
     sqrt_dt: f64,
     xi_t: f64,
+    sqrt_xi_t: f64,
     convexity: f64,
 }
 
@@ -92,12 +93,22 @@ fn step_with_constants(
     let d_y = z[1]; // RL Volterra increment ΔỸ for this step (pre-generated)
     let z_drive = z[2]; // Unit-variance driving Brownian normal Z̃ = ΔW̃/√dt
 
-    let v_t = super::rough_level_with_convexity(c.xi_t, eta, work[0], c.t, c.convexity, 1.0)?;
+    if !c.xi_t.is_finite() || c.xi_t < 0.0 {
+        return Err(finstack_quant_core::Error::Validation(
+            "rBergomi forward variance must be finite and non-negative".into(),
+        ));
+    }
+    let sqrt_v_t =
+        super::rough_level_with_convexity(c.sqrt_xi_t, eta, work[0], c.t, c.convexity, 0.5)?;
+    let mut v_t = sqrt_v_t * sqrt_v_t;
+    if !v_t.is_finite() || (v_t == 0.0 && sqrt_v_t > 0.0) {
+        v_t = super::rough_level_with_convexity(c.xi_t, eta, work[0], c.t, c.convexity, 1.0)?;
+    }
 
     let z_correlated = rho * z_drive + sqrt_one_minus_rho_sq * z_indep;
 
     let drift = (params.r - params.q - 0.5 * v_t) * c.dt;
-    let diffusion = v_t.sqrt() * c.sqrt_dt * z_correlated;
+    let diffusion = sqrt_v_t * c.sqrt_dt * z_correlated;
     let next_spot = x[0] * (drift + diffusion).exp();
 
     let next_history = work[0] + d_y;
@@ -157,11 +168,16 @@ impl Discretization<RoughBergomiProcess> for RoughBergomiEuler {
                 self.prepared = None;
                 return;
             };
+            if !xi_t.is_finite() || xi_t < 0.0 {
+                self.prepared = None;
+                return;
+            }
             steps.push(PreparedRoughBergomiStep {
                 t,
                 dt,
                 sqrt_dt: dt.sqrt(),
                 xi_t,
+                sqrt_xi_t: xi_t.sqrt(),
                 convexity: 0.5 * eta * eta * t.powf(two_h),
             });
         }
@@ -205,11 +221,13 @@ impl Discretization<RoughBergomiProcess> for RoughBergomiEuler {
         let h = params.hurst.get_value();
         let eta = params.eta;
         let rho = params.rho;
+        let xi_t = params.xi.get_value(t)?;
         let c = PreparedRoughBergomiStep {
             t,
             dt,
             sqrt_dt: dt.sqrt(),
-            xi_t: params.xi.get_value(t)?,
+            xi_t,
+            sqrt_xi_t: xi_t.sqrt(),
             convexity: 0.5 * eta * eta * t.powf(2.0 * h),
         };
         let sqrt_one_minus_rho_sq = (1.0 - rho * rho).max(0.0).sqrt();

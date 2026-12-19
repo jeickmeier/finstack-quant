@@ -67,7 +67,7 @@ pub(crate) struct PathLoop<'a, P, D> {
     pub(crate) currency: Currency,
 }
 
-#[inline(never)]
+#[inline]
 fn fill_shocks_hook<R: RandomStream>(
     rng: &mut R,
     z: &mut [f64],

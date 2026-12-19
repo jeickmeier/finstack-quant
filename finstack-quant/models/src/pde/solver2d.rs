@@ -188,6 +188,14 @@ impl Solver2D {
                 &mut ctx,
             )?;
         }
+        fill_boundaries_with_ratios(
+            problem,
+            &self.grid,
+            &ratios,
+            &mut u_full,
+            &u_int,
+            *levels.last().unwrap_or(&0.0),
+        );
 
         Ok(PdeSolution2D {
             grid: self.grid.clone(),

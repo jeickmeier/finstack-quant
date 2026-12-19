@@ -117,6 +117,112 @@ impl PhiloxRng {
         }
     }
 
+    /// Create a stream positioned at an even `normal_offset` from block 0.
+    ///
+    /// When `idx == 4` and `spare_normal == None`, each Box–Muller pair consumes
+    /// one Philox counter block (2 normals). Returns `None` if `normal_offset`
+    /// is odd.
+    #[inline]
+    pub fn at_normal_offset(seed: u64, stream_id: u64, normal_offset: u64) -> Option<Self> {
+        if !normal_offset.is_multiple_of(2) {
+            return None;
+        }
+        Some(Self {
+            key: seed,
+            stream_id,
+            counter: normal_offset / 2,
+            idx: 4,
+            block: [0; 4],
+            spare_normal: None,
+        })
+    }
+
+    /// Return the first standard normal draw of `(seed, stream_id)`.
+    ///
+    /// Bit-identical to `PhiloxRng::with_stream(seed, stream_id).next_std_normal()`
+    /// while skipping the unused sine component of the Box–Muller pair and
+    /// avoiding stream-state setup.
+    ///
+    /// # Arguments
+    ///
+    /// * `seed` - 64-bit Philox key identifying the simulation or path seed.
+    /// * `stream_id` - 64-bit substream identifier selecting an independent stream.
+    #[inline]
+    pub fn first_std_normal(seed: u64, stream_id: u64) -> finstack_quant_core::Result<f64> {
+        const SCALE: f64 = 1.0 / (1u64 << 52) as f64;
+        let mut rng = Self::with_stream(seed, stream_id);
+        rng.generate_block();
+        let b = rng.block;
+        let w0 = ((b[1] as u64) << 32) | (b[0] as u64);
+        let w1 = ((b[3] as u64) << 32) | (b[2] as u64);
+        let u1 = ((w0 >> 12) as f64 + 0.5) * SCALE;
+        let u2 = ((w1 >> 12) as f64 + 0.5) * SCALE;
+        let radius = (-2.0 * (-u1).ln_1p()).sqrt();
+        let z = radius * (std::f64::consts::TAU * u2).cos();
+        if z.is_finite() {
+            Ok(z)
+        } else {
+            Err(finstack_quant_core::Error::Internal(
+                "Philox Box–Muller normal draw was non-finite".into(),
+            ))
+        }
+    }
+
+    /// Generate one aligned Philox 4×32-10 block and transform directly to a
+    /// Box–Muller normal pair without redundant unit-interval validation.
+    #[inline(always)]
+    fn next_aligned_normal_pair(&mut self) -> (f64, f64) {
+        const SCALE: f64 = 1.0 / (1u64 << 52) as f64;
+        self.generate_block();
+        let b = self.block;
+        self.idx = 4;
+        let w0 = ((b[1] as u64) << 32) | (b[0] as u64);
+        let w1 = ((b[3] as u64) << 32) | (b[2] as u64);
+        let u1 = ((w0 >> 12) as f64 + 0.5) * SCALE;
+        let u2 = ((w1 >> 12) as f64 + 0.5) * SCALE;
+        let radius = (-2.0 * (-u1).ln_1p()).sqrt();
+        let (sin, cos) = (std::f64::consts::TAU * u2).sin_cos();
+        (radius * cos, radius * sin)
+    }
+
+    /// Fill `out` with slot 0 of consecutive `stride`-wide `fill_std_normals`
+    /// draws, skipping completely unused intermediate Box–Muller blocks.
+    ///
+    /// Bit-identical to calling `fill_std_normals(&mut [0.0; stride])` and
+    /// keeping only element `0` on every iteration.
+    pub(crate) fn fill_strided_normals_slot0(
+        &mut self,
+        stride: usize,
+        out: &mut [f64],
+    ) -> finstack_quant_core::Result<()> {
+        if stride == 3 && self.idx == 4 && self.spare_normal.is_none() {
+            let (pairs, rem) = out.as_chunks_mut::<2>();
+            for chunk in pairs {
+                // Step 2k: B_{3k}.0 is kept; B_{3k}.1 and B_{3k+1}.0 are discarded;
+                // B_{3k+1}.1 becomes the spare for step 2k+1.
+                let (z0, _) = self.next_aligned_normal_pair();
+                let (_, z1) = self.next_aligned_normal_pair();
+                // Step 2k+1: emits B_{3k+1}.1 from spare, and B_{3k+2} is completely dead.
+                self.counter = self.counter.wrapping_add(1);
+                chunk[0] = z0;
+                chunk[1] = z1;
+            }
+            if let Some(last) = rem.first_mut() {
+                let (z0, _) = self.next_aligned_normal_pair();
+                let (_, z1) = self.next_aligned_normal_pair();
+                self.spare_normal = Some(z1);
+                *last = z0;
+            }
+            return Ok(());
+        }
+        let mut scratch = smallvec::SmallVec::<[f64; 8]>::from_elem(0.0, stride);
+        for slot in out {
+            self.fill_std_normals(&mut scratch)?;
+            *slot = scratch[0];
+        }
+        Ok(())
+    }
+
     /// Create a stream positioned at the requested uniform draw.
     ///
     /// Each `fill_u01` scalar consumes two consecutive 32-bit words. Philox is
@@ -255,13 +361,13 @@ impl PhiloxRng {
         )
     }
 
-    #[inline(never)]
+    #[inline]
     fn next_normal_pair(&mut self) -> finstack_quant_core::Result<(f64, f64)> {
         let (u1, u2) = self.next_u01_pair();
         box_muller(u1, u2)
     }
 
-    #[inline(never)]
+    #[inline]
     fn fill_std_normals_slice(&mut self, out: &mut [f64]) -> finstack_quant_core::Result<()> {
         let mut i = 0;
         if let Some(first) = out.first_mut()
@@ -269,6 +375,22 @@ impl PhiloxRng {
         {
             *first = spare;
             i = 1;
+        }
+
+        if self.idx == 4 {
+            let tail = &mut out[i..];
+            let (pairs, rem) = tail.as_chunks_mut::<2>();
+            for chunk in pairs {
+                let (z1, z2) = self.next_aligned_normal_pair();
+                chunk[0] = z1;
+                chunk[1] = z2;
+            }
+            if let Some(last) = rem.first_mut() {
+                let (z1, z2) = self.next_aligned_normal_pair();
+                *last = z1;
+                self.spare_normal = Some(z2);
+            }
+            return Ok(());
         }
 
         while i < out.len() {
@@ -507,5 +629,18 @@ mod tests {
 
         assert_eq!(odd[0], even[0]);
         assert_eq!(next_from_odd, even[1]);
+    }
+
+    #[test]
+    fn test_first_std_normal_matches_next_std_normal_bit_exact() {
+        for seed in [0_u64, 1, 42, 0xdead_beef_cafe_babe] {
+            for stream in [0_u64, 7, 12345, u64::MAX] {
+                let fast = PhiloxRng::first_std_normal(seed, stream).unwrap();
+                let slow = PhiloxRng::with_stream(seed, stream)
+                    .next_std_normal()
+                    .unwrap();
+                assert_eq!(fast.to_bits(), slow.to_bits());
+            }
+        }
     }
 }

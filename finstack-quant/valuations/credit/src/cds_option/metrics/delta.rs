@@ -79,6 +79,7 @@ pub(super) struct ForwardHedge<'a> {
     cds: CreditDefaultSwap,
     as_of: Date,
     exercise: Exercise,
+    schedule: Arc<crate::cds::IsdaCdsSchedule>,
     bump_bp: f64,
 }
 
@@ -103,15 +104,21 @@ impl<'a> ForwardHedge<'a> {
             )));
         }
         let cds = synthetic_underlying_cds(option, as_of)?;
+        let discount = curves.get_discount(&option.discount_curve_id)?;
+        let schedule = Arc::new(crate::cds_option::spread_quadrature::prepare(
+            option, &cds, &discount, as_of,
+        )?);
+        let exercise = Exercise::for_risk(option, &cds, curves, as_of)?;
         Ok(Some(Self {
             option,
             provider,
             market: Arc::new(curves.clone()),
-            discount: curves.get_discount(&option.discount_curve_id)?,
+            discount,
             hazard,
-            exercise: Exercise::for_risk(option, &cds, curves, as_of)?,
             cds,
             as_of,
+            exercise,
+            schedule,
             bump_bp,
         }))
     }
@@ -129,11 +136,11 @@ impl<'a> ForwardHedge<'a> {
                 deal_quote_override: None,
                 action,
             })?;
-        ForwardCdsContext::with_exercise(
+        ForwardCdsContext::with_shared_schedule(
             self.option,
             &self.discount,
             &bumped,
-            &self.cds,
+            Arc::clone(&self.schedule),
             self.as_of,
             self.exercise,
         )

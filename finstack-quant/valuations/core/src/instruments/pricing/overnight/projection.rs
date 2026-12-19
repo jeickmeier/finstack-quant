@@ -477,6 +477,17 @@ fn project_coupon(
         None
     };
 
+    let publication = finstack_quant_cashflows::builder::RatePublication::resolve(input.fixing_id)?;
+    let first_obs_start = adjust(
+        window_start,
+        BusinessDayConvention::Preceding,
+        input.fixing_calendar,
+    )?;
+    let all_future_projected = lookback_days == 0
+        && cutoff.is_none()
+        && publication.always_after(first_obs_start, window_end, input.as_of);
+    let mut prev_disc_df: Option<(Date, f64)> = None;
+
     let mut compound_factor = 1.0_f64;
     let mut factor_derivative = 0.0_f64;
     let mut factor_second_derivative = 0.0_f64;
@@ -490,11 +501,7 @@ fn project_coupon(
         // Only the first step can start on a holiday. The quoted overnight
         // interval stays whole even when the coupon ends partway through it.
         let mut obs_start = if date == window_start {
-            adjust(
-                date,
-                BusinessDayConvention::Preceding,
-                input.fixing_calendar,
-            )?
+            first_obs_start
         } else {
             date
         };
@@ -544,24 +551,44 @@ fn project_coupon(
             yf
         };
 
-        let release =
-            finstack_quant_cashflows::builder::rate_publication_date(input.fixing_id, obs_start)?;
-        let fixing = finstack_quant_cashflows::builder::observed_published_fixing(
-            obs_start,
-            release,
-            input.fixings,
-            input.fixing_id,
-            input.as_of,
-            input.published_today,
-        )?;
+        let fixing = if all_future_projected {
+            None
+        } else {
+            let release = publication.date(obs_start)?;
+            finstack_quant_cashflows::builder::observed_published_fixing(
+                obs_start,
+                release,
+                input.fixings,
+                input.fixing_id,
+                input.as_of,
+                input.published_today,
+            )?
+        };
         let (rate, rate_sensitivity) = match fixing {
             Some(rate) => (rate, 0.0),
-            None => (
-                input
-                    .curve
-                    .projected_rate(obs_start, obs_end, rate_accrual_year_fraction)?,
-                1.0,
-            ),
+            None => {
+                let projected = match input.curve {
+                    OvernightProjectionCurve::Discount(disc) => {
+                        let df_start = match prev_disc_df {
+                            Some((prev_date, df)) if prev_date == obs_start => df,
+                            _ => disc.df_on_date(obs_start)?,
+                        };
+                        let df_end = disc.df_on_date(obs_end)?;
+                        prev_disc_df = Some((obs_end, df_end));
+                        let rel_df = df_end / df_start;
+                        if !rel_df.is_finite() || rel_df <= 0.0 {
+                            return Err(finstack_quant_core::Error::Validation(format!(
+                                "Invalid relative discount factor from {obs_start} to {obs_end}: {rel_df}"
+                            )));
+                        }
+                        (1.0 / rel_df - 1.0) / rate_accrual_year_fraction
+                    }
+                    curve @ OvernightProjectionCurve::Forward(_) => {
+                        curve.projected_rate(obs_start, obs_end, rate_accrual_year_fraction)?
+                    }
+                };
+                (projected, 1.0)
+            }
         };
         if !rate.is_finite() {
             return Err(finstack_quant_core::Error::Validation(format!(

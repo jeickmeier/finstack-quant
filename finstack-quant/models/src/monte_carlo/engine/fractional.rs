@@ -29,7 +29,6 @@
 use crate::capture::{CapturedPath, PathRecorder};
 use crate::monte_carlo::engine::simulation::{PathBuffers, PathLoop, Trace};
 use crate::monte_carlo::engine::{McEngine, NoiseHook, run_path_loop};
-#[cfg(test)]
 use crate::monte_carlo::traits::PathState;
 use crate::monte_carlo::traits::{Discretization, Payoff, RandomStream, StochasticProcess};
 use finstack_quant_core::currency::Currency;
@@ -241,6 +240,195 @@ where
         }
     }
     Ok(amount)
+}
+
+/// Inputs for batch-parallel fractional simulation driven by [`PhiloxRng`](crate::monte_carlo::rng::philox::PhiloxRng).
+pub struct FractionalBatch<'a, P, D> {
+    /// Simulation time grid shared across all paths.
+    pub time_grid: &'a TimeGrid,
+    /// Fractional stochastic process (must use injected noise without engine correlation).
+    pub process: &'a P,
+    /// Prepared discretization compatible with `process`.
+    pub disc: &'a D,
+    /// Fractional noise generator producing `(fbm_increments, driving_normals)`.
+    pub fbm_gen: &'a crate::monte_carlo::rng::volterra::RiemannLiouvilleVolterra,
+    /// Initial state vector matching `process.dim()`.
+    pub initial_state: &'a [f64],
+    /// Payoff currency.
+    pub currency: Currency,
+    /// Seed for the single logical Philox stream consumed sequentially across paths.
+    pub seed: u64,
+    /// Number of independent paths to simulate.
+    pub num_paths: usize,
+}
+
+/// Run `num_paths` rough-Bergomi-style fractional paths in deterministic even-sized
+/// parallel chunks using exact O(1) Philox counter-jumping and skipping dead
+/// `B_{3k+2}` Box–Muller blocks.
+///
+/// # Arguments
+///
+/// * `batch` - Shared grid, process, prepared discretization, noise generator,
+///   initial state, currency, Philox seed, and path count.
+/// * `payoff_template` - Cloned once per chunk and reset before each path.
+///
+/// # Errors
+///
+/// Propagates validation or simulation errors from the lowest-index failing path.
+pub fn simulate_fractional_batch_philox<P, D, F>(
+    batch: &FractionalBatch<'_, P, D>,
+    payoff_template: &F,
+) -> Result<Vec<f64>>
+where
+    P: StochasticProcess + Sync,
+    D: Discretization<P> + Sync,
+    F: Payoff + Sync,
+{
+    use crate::monte_carlo::rng::fbm::FractionalNoiseGenerator;
+    use crate::monte_carlo::rng::philox::PhiloxRng;
+    let num_steps = batch.time_grid.num_steps();
+    let num_factors = batch.process.num_factors();
+    let fbm_normals_per_path = num_steps * batch.fbm_gen.normals_per_step();
+    let normals_per_path = (fbm_normals_per_path + num_steps * num_factors) as u64;
+    McEngine::validate_scheme_pairing(batch.process, batch.disc)?;
+    if !batch.process.requires_injected_noise()
+        || (!batch.disc.applies_correlation_internally()
+            && batch.process.factor_correlation().is_some())
+    {
+        return Err(Error::Validation(
+            "fractional paths require a process using injected noise without engine-side correlation"
+                .into(),
+        ));
+    }
+    batch.process.validate_initial_state(batch.initial_state)?;
+    batch.process.validate_time_grid(batch.time_grid)?;
+    batch.disc.validate_grid(batch.process, batch.time_grid)?;
+    payoff_template.validate_events(batch.time_grid)?;
+    if batch.disc.coupled_noise_slots() != Some((1, 2)) {
+        return Err(Error::Validation(
+            "batch Philox fractional runner requires coupled noise slots (1, 2)".into(),
+        ));
+    }
+    if num_steps == 0 || num_factors != 3 || batch.fbm_gen.normals_per_step() != 2 {
+        return Err(Error::Validation(
+            "batch Philox fractional runner requires positive steps, 3 factors, and 2 normals/step"
+                .into(),
+        ));
+    }
+    if batch.fbm_gen.num_steps() != num_steps {
+        return Err(Error::Validation(format!(
+            "Volterra generator step count ({}) must match time grid steps ({num_steps})",
+            batch.fbm_gen.num_steps()
+        )));
+    }
+    let gen_dt = batch.fbm_gen.dt();
+    let dt_tol = 1e-12 * gen_dt.abs().max(1.0);
+    for step in 0..num_steps {
+        let grid_dt = batch.time_grid.dt(step);
+        if !grid_dt.is_finite() || (grid_dt - gen_dt).abs() > dt_tol {
+            return Err(Error::Validation(format!(
+                "time grid step {step} dt ({grid_dt}) does not match uniform Volterra generator dt ({gen_dt})"
+            )));
+        }
+    }
+    // Check whether any step requests a uniform; if so fall back to serial.
+    let uses_uniforms = (0..=num_steps).any(|s| payoff_template.needs_uniform_at(s));
+    if uses_uniforms {
+        return Err(Error::Validation(
+            "batch Philox fractional runner does not support uniform-consuming payoffs".into(),
+        ));
+    }
+    if batch.num_paths == 0 {
+        return Ok(Vec::new());
+    }
+    // Even chunk sizes guarantee `start * normals_per_path` is always even
+    // regardless of whether `num_steps` is odd or even.
+    let chunk_size = (batch.num_paths / 64).clamp(128, 4096) & !1;
+    let chunk_count = batch.num_paths.div_ceil(chunk_size);
+    let chunk_results =
+        finstack_quant_core::parallel::try_map_ordered(0..chunk_count, |chunk_idx| {
+            let start = chunk_idx * chunk_size;
+            let end = (start + chunk_size).min(batch.num_paths);
+            let offset = (start as u64)
+                .checked_mul(normals_per_path)
+                .ok_or_else(|| {
+                    Error::Validation("Philox normal offset overflow in fractional batch".into())
+                })?;
+            let mut rng = PhiloxRng::at_normal_offset(batch.seed, 0, offset).ok_or_else(|| {
+                Error::Validation("Philox batch chunk offset must be even".into())
+            })?;
+            let mut state = vec![0.0; batch.process.dim()];
+            let mut z = [0.0; 3];
+            let mut work = vec![0.0; batch.disc.work_size(batch.process)];
+            let mut fbm_normals = vec![0.0; fbm_normals_per_path];
+            let mut fbm_increments = vec![0.0; num_steps];
+            let mut driving_normals = vec![0.0; num_steps];
+            let mut spot_normals = vec![0.0; num_steps];
+            let mut payoff = payoff_template.clone();
+            let mut node = PathState::new(0, 0.0);
+            let mut values = Vec::with_capacity(end - start);
+
+            for _ in start..end {
+                rng.fill_std_normals(&mut fbm_normals)?;
+                batch.fbm_gen.generate(&fbm_normals, &mut fbm_increments);
+                batch
+                    .fbm_gen
+                    .driving_normals_into(&fbm_normals, &mut driving_normals);
+                rng.fill_strided_normals_slot0(3, &mut spot_normals)?;
+
+                if fbm_increments.iter().any(|v| !v.is_finite())
+                    || driving_normals.iter().any(|v| !v.is_finite())
+                {
+                    return Err(Error::Validation("fractional noise must be finite".into()));
+                }
+                payoff.reset();
+                state.copy_from_slice(batch.initial_state);
+                if !work.is_empty() {
+                    work.fill(0.0);
+                }
+                node.reset(0, batch.time_grid.time(0));
+                super::simulation::dispatch(batch.process, &state, &mut node, &mut payoff, None)?;
+                for step in 1..=num_steps {
+                    let index = step - 1;
+                    node.reset(step, batch.time_grid.time(step));
+                    z[0] = spot_normals[index];
+                    z[1] = fbm_increments[index];
+                    z[2] = driving_normals[index];
+                    let interval = crate::monte_carlo::traits::StepInterval {
+                        index,
+                        t: batch.time_grid.time(index),
+                        dt: batch.time_grid.dt(index),
+                    };
+                    batch.disc.step_at_with_state(
+                        interval,
+                        batch.process,
+                        &mut state,
+                        &z,
+                        &mut work,
+                        &mut node,
+                    )?;
+                    super::simulation::dispatch(
+                        batch.process,
+                        &state,
+                        &mut node,
+                        &mut payoff,
+                        None,
+                    )?;
+                }
+                let amount = payoff.value_amount(batch.currency)?;
+                if !amount.is_finite() {
+                    return Err(Error::Validation("non-finite fractional payoff".into()));
+                }
+                values.push(amount);
+            }
+            Ok(values)
+        })?;
+
+    let mut out = Vec::with_capacity(batch.num_paths);
+    for chunk in chunk_results {
+        out.extend(chunk);
+    }
+    Ok(out)
 }
 
 #[cfg(test)]

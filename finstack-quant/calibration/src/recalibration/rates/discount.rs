@@ -94,17 +94,27 @@ impl From<&QuoteBump> for RateBumpKey {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub(super) struct DiscountSourceKey {
+    pub(super) source_market_hash: String,
+    pub(super) source_curve_hash: String,
+    pub(super) recipe_hash: String,
+}
+
+pub(super) struct ValidatedDiscountSource {
+    pub(super) quotes: Vec<RateQuote>,
+    pub(super) params: DiscountCurveParams,
+    pub(super) cfg: CalibrationConfig,
+    pub(super) bindings: Vec<RateQuoteBinding>,
+    pub(super) unbumped: DiscountCurve,
+}
+
 /// Batch-local cache for rate-curve recalibrations used by quote-shock risk.
-///
-/// Keys include the complete source snapshot and recipe identities, so a
-/// provider may safely serve multiple immutable markets. Per-key locks
-/// allow unrelated curve sets and bump scenarios to calibrate concurrently,
-/// while identical portfolio requests share the in-flight result. Failed
-/// calibrations are not cached.
 #[derive(Default)]
 pub(crate) struct RateRecalibrationCache {
     pub(super) market: KeyedOnceCache<RateMarketRecalibrationKey, MarketContext>,
     pub(super) discount: KeyedOnceCache<DiscountRateRecalibrationKey, DiscountCurve>,
+    pub(super) discount_sources: KeyedOnceCache<DiscountSourceKey, ValidatedDiscountSource>,
 }
 
 pub(super) fn solve_discount_curve(
@@ -113,13 +123,24 @@ pub(super) fn solve_discount_curve(
     base_context: &MarketContext,
     config: &CalibrationConfig,
 ) -> finstack_quant_core::Result<DiscountCurve> {
+    solve_discount_curve_with_seed(quotes, params, base_context, config, None)
+}
+
+pub(super) fn solve_discount_curve_with_seed(
+    quotes: &[RateQuote],
+    params: &DiscountCurveParams,
+    base_context: &MarketContext,
+    config: &CalibrationConfig,
+    seed: Option<&DiscountCurve>,
+) -> finstack_quant_core::Result<DiscountCurve> {
     #[cfg(test)]
     DISCOUNT_CALIBRATION_RUNS.with(|runs| runs.set(runs.get() + 1));
     let market_quotes: Vec<_> = quotes.iter().cloned().map(MarketQuote::Rates).collect();
     for quote in &market_quotes {
         quote.validate()?;
     }
-    let (curve, report) = DiscountCurveTarget::solve(params, &market_quotes, base_context, config)?;
+    let (curve, report) =
+        DiscountCurveTarget::solve_with_seed(params, &market_quotes, base_context, config, seed)?;
 
     super::super::ensure_replay_fit_accepted(params.curve_id.as_str(), &report)?;
     Ok(curve)
@@ -278,24 +299,54 @@ pub(crate) fn bump_discount_curve_from_rate_calibration_cached(
     context: &MarketContext,
     bump: &QuoteBump,
 ) -> finstack_quant_core::Result<Arc<DiscountCurve>> {
+    if let QuoteBump::RateQuoteBp { curve_id, .. } = bump
+        && curve_id != curve.id()
+    {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "rate quote bump targets {curve_id}, but this replay owns {}",
+            curve.id()
+        )));
+    }
     bump.validate()?;
-    let key = DiscountRateRecalibrationKey {
+    let source_key = DiscountSourceKey {
         source_market_hash: finstack_quant_core::canonical::content_hash(context)?,
         source_curve_hash: finstack_quant_core::canonical::content_hash(curve)?,
         recipe_hash: finstack_quant_core::canonical::content_hash(calibration)?,
+    };
+    let key = DiscountRateRecalibrationKey {
+        source_market_hash: source_key.source_market_hash.clone(),
+        source_curve_hash: source_key.source_curve_hash.clone(),
+        recipe_hash: source_key.recipe_hash.clone(),
         bump: bump.into(),
     };
     cache.discount.get_or_compute(key, || {
-        bump_discount_curve_from_rate_calibration(curve, calibration, context, bump)
+        let validated = cache.discount_sources.get_or_compute(source_key, || {
+            validate_discount_source(curve, calibration, context)
+        })?;
+        let quotes = RateQuoteShock::Bucket(bump).apply(
+            curve.id(),
+            validated.quotes.clone(),
+            &validated.bindings,
+        )?;
+        let bumped = solve_discount_curve_with_seed(
+            &quotes,
+            &validated.params,
+            context,
+            &validated.cfg,
+            Some(&validated.unbumped),
+        )?;
+        bumped
+            .to_builder_with_id(curve.id().clone())
+            .fx_policy_opt(curve.fx_policy().map(str::to_owned))
+            .build()
     })
 }
 
-pub(super) fn bump_discount_with_shock(
+fn validate_discount_source(
     curve: &DiscountCurve,
     calibration: &RateCalibrationRecipe,
     context: &MarketContext,
-    bump: RateQuoteShock<'_>,
-) -> finstack_quant_core::Result<DiscountCurve> {
+) -> finstack_quant_core::Result<ValidatedDiscountSource> {
     ensure_recipe_has_quotes(curve.id(), calibration)?;
     let quotes = rate_quotes_from_recipe(calibration, curve.id())?;
 
@@ -328,12 +379,31 @@ pub(super) fn bump_discount_with_shock(
             cfg.discount_curve.validation_tolerance,
         )?;
     }
-    let quotes = bump.apply(
-        curve.id(),
+    let bindings = original_execution(calibration)?.bindings.clone();
+    Ok(ValidatedDiscountSource {
         quotes,
-        &original_execution(calibration)?.bindings,
+        params,
+        cfg,
+        bindings,
+        unbumped,
+    })
+}
+
+pub(super) fn bump_discount_with_shock(
+    curve: &DiscountCurve,
+    calibration: &RateCalibrationRecipe,
+    context: &MarketContext,
+    bump: RateQuoteShock<'_>,
+) -> finstack_quant_core::Result<DiscountCurve> {
+    let validated = validate_discount_source(curve, calibration, context)?;
+    let quotes = bump.apply(curve.id(), validated.quotes, &validated.bindings)?;
+    let bumped = solve_discount_curve_with_seed(
+        &quotes,
+        &validated.params,
+        context,
+        &validated.cfg,
+        Some(&validated.unbumped),
     )?;
-    let bumped = solve_discount_curve(&quotes, &params, context, &cfg)?;
     bumped
         .to_builder_with_id(curve.id().clone())
         .fx_policy_opt(curve.fx_policy().map(str::to_owned))

@@ -260,6 +260,86 @@ impl ForwardCdsContext {
         Self::from_schedule(option, disc, surv, schedule, as_of, exercise)
     }
 
+    pub(crate) fn with_shared_schedule(
+        option: &CdsOption,
+        disc: &DiscountCurve,
+        surv: &HazardCurve,
+        schedule: Arc<Schedule>,
+        as_of: Date,
+        exercise: Exercise,
+    ) -> Result<Self> {
+        let Exercise {
+            strike_cash,
+            sigma,
+            coupon,
+        } = exercise;
+        if !(0.0..=crate::cds_option::types::MAX_IMPLIED_VOL).contains(&sigma) {
+            return Err(Error::Validation(
+                "CDS option volatility must be in [0, 5]".into(),
+            ));
+        }
+        let lgd = 1.0 - option.recovery_rate;
+        if !(lgd > 0.0 && lgd <= 1.0) {
+            return Err(Error::Validation(
+                "CDS option recovery must be in [0, 1)".into(),
+            ));
+        }
+        let df_to_settlement = disc.df_between_dates(
+            as_of,
+            option.exercise_settlement_date.unwrap_or(option.expiry),
+        )?;
+        let (survival_to_expiry, front_end_protection) = front_end(option, disc, surv, as_of)?;
+        let legs = schedule.value(surv)?;
+        let expiry_in_settlement = if option.is_cdx_market() {
+            schedule.settlement_df.recip()
+        } else {
+            1.0
+        };
+        let (states, no_default_annuity, max_protection) = if option.is_cdx_market() {
+            let horizon = (option.underlying_maturity - option.expiry).whole_days() as f64 / 360.0;
+            let ratio = disc.df_between_dates(option.expiry, option.underlying_maturity)?;
+            let log_discount = -ratio.ln();
+            (
+                SpreadStates::CdxMarket {
+                    horizon,
+                    log_discount,
+                    expiry_in_settlement,
+                },
+                expiry_in_settlement * horizon * survival_integral(log_discount),
+                lgd * expiry_in_settlement * ratio.max(1.0),
+            )
+        } else {
+            let annuity = schedule.no_default_annuity;
+            let bound = schedule.max_protection;
+            (SpreadStates::Dated(schedule), annuity, bound)
+        };
+        Ok(Self {
+            lgd,
+            t_expiry: option.time_to_expiry(as_of)?,
+            sigma,
+            df_to_settlement,
+            survival_to_expiry,
+            forward_par_spread: legs.protection / legs.annuity,
+            bootstrapped_l_at_expiry: legs.annuity,
+            states,
+            no_default_annuity,
+            max_protection,
+            coupon,
+            strike: option.strike,
+            strike_cash: strike_cash * expiry_in_settlement,
+            option_type: option.option_type,
+            scale: if option.underlying_is_index {
+                option.index_factor
+            } else {
+                1.0
+            },
+            realized_loss: option.realized_loss * expiry_in_settlement,
+            front_end_protection,
+            is_index: option.underlying_is_index,
+            knockout: option.knockout,
+        })
+    }
+
     pub(crate) fn with_exercise(
         option: &CdsOption,
         disc: &DiscountCurve,
@@ -269,7 +349,7 @@ impl ForwardCdsContext {
         exercise: Exercise,
     ) -> Result<Self> {
         let schedule = prepare(option, cds, disc, as_of)?;
-        Self::from_schedule(option, disc, surv, schedule, as_of, exercise)
+        Self::with_shared_schedule(option, disc, surv, Arc::new(schedule), as_of, exercise)
     }
 
     fn from_schedule(
@@ -467,6 +547,9 @@ impl ForwardCdsContext {
             }
             return Ok(self.discounted_payoff(self.intrinsic(target).max(0.0)));
         }
+        if let Some(pv) = try_dated_price_in_log_hazard(self)? {
+            return Ok(pv);
+        }
         price_with_calibrated_mean(self, calibrate_lognormal_mean(self)?, self.t_expiry)
     }
 
@@ -577,6 +660,264 @@ fn exercise_crossings(exercise: impl Fn(f64) -> Result<f64>) -> Result<Vec<f64>>
         previous = next;
     }
     Ok(splits)
+}
+
+struct LogHazardNode {
+    weight_d_lns_dx: f64,
+    log_spread: f64,
+    swap_value: f64,
+}
+
+fn build_dated_log_hazard_nodes(
+    schedule: &Schedule,
+    coupon: f64,
+    scale: f64,
+    width: f64,
+    guess_log_m: f64,
+) -> Option<Vec<LogHazardNode>> {
+    let s_guess = guess_log_m.exp().max(1e-12);
+    let h_center = schedule.fit_with_hazard(s_guess).ok()?.1;
+    if !h_center.is_finite() || h_center <= 0.0 {
+        return None;
+    }
+    let log_h_center = h_center.ln();
+    let half_span = (LIMIT + 2.0) * width + 0.5;
+    let x_lo = (log_h_center - half_span).max(-45.0);
+    let x_hi = (log_h_center + half_span).min(4.0);
+    if x_lo.partial_cmp(&x_hi) != Some(std::cmp::Ordering::Less) {
+        return None;
+    }
+    let grid =
+        finstack_quant_core::math::integration::gauss_legendre_grid(x_lo, x_hi, 16, 16).ok()?;
+    let mut nodes = Vec::with_capacity(grid.len());
+    for (x, weight) in grid {
+        let h = x.exp();
+        let (legs, dp_dh, da_dh) = schedule.flat_legs_with_deriv(h);
+        if !legs.protection.is_finite()
+            || !legs.annuity.is_finite()
+            || legs.annuity <= 0.0
+            || legs.protection <= 0.0
+        {
+            return None;
+        }
+        let s = legs.protection / legs.annuity;
+        let ds_dh =
+            (dp_dh * legs.annuity - legs.protection * da_dh) / (legs.annuity * legs.annuity);
+        let d_lns_dx = (h / s) * ds_dh;
+        if !d_lns_dx.is_finite() || d_lns_dx <= 0.0 {
+            return None;
+        }
+        let swap_value = (s - coupon) * legs.annuity;
+        if !swap_value.is_finite() || swap_value.abs() > scale * 1.01 {
+            return None;
+        }
+        nodes.push(LogHazardNode {
+            weight_d_lns_dx: weight * d_lns_dx,
+            log_spread: s.ln(),
+            swap_value,
+        });
+    }
+    Some(nodes)
+}
+
+fn try_dated_price_in_log_hazard(ctx: &ForwardCdsContext) -> Result<Option<f64>> {
+    let SpreadStates::Dated(schedule) = &ctx.states else {
+        return Ok(None);
+    };
+    if !schedule.is_non_increasing_df {
+        return Ok(None);
+    }
+    let target = ctx.checked_target()?;
+    if target <= ctx.zero_mark() {
+        return Ok(Some(ctx.discounted_payoff(ctx.intrinsic(target).max(0.0))));
+    }
+    let lo = ctx.intrinsic(ctx.zero_mark());
+    let hi = ctx.intrinsic(ctx.max_protection);
+    let bound = lo.max(hi);
+    if bound <= 0.0 {
+        return Ok(Some(ctx.discounted_payoff(0.0)));
+    }
+    if lo.min(hi) >= 0.0 {
+        return Ok(Some(ctx.discounted_payoff(ctx.intrinsic(target).max(0.0))));
+    }
+    let scale = (-ctx.zero_mark()).max(ctx.max_protection);
+    let width = ctx.sigma * ctx.t_expiry.sqrt();
+    if width <= 0.0 || !width.is_finite() {
+        return Ok(None);
+    }
+    let guess_log_m = ((target - ctx.zero_mark()) / ctx.no_default_annuity).ln();
+    if !guess_log_m.is_finite() {
+        return Ok(None);
+    }
+    let Some(nodes) = build_dated_log_hazard_nodes(schedule, ctx.coupon, scale, width, guess_log_m)
+    else {
+        return Ok(None);
+    };
+    let eval_moments = |log_m: f64| -> (f64, f64, f64) {
+        let location = log_m - 0.5 * width * width;
+        let inv_w = 1.0 / width;
+        let mut norm = 0.0;
+        let mut val = 0.0;
+        let mut dval = 0.0;
+        for node in &nodes {
+            let z = (node.log_spread - location) * inv_w;
+            if z.abs() > LIMIT {
+                continue;
+            }
+            let w_pdf = node.weight_d_lns_dx * inv_w * norm_pdf_unchecked(z);
+            norm += w_pdf;
+            let contrib = w_pdf * node.swap_value;
+            val += contrib;
+            dval += contrib * z * inv_w;
+        }
+        (norm, val, dval)
+    };
+    let mut log_m = guess_log_m;
+    let mut converged = false;
+    for _ in 0..25 {
+        let (norm, val, dval) = eval_moments(log_m);
+        if (norm - 1.0).abs() > 1e-12 || !val.is_finite() || !dval.is_finite() {
+            return Ok(None);
+        }
+        let resid = (val - target) / scale;
+        if resid.abs() <= 1e-14 {
+            converged = true;
+            break;
+        }
+        let deriv = dval / scale;
+        if deriv.abs() <= 1e-16 {
+            return Ok(None);
+        }
+        let step = (resid / deriv).clamp(-2.0, 2.0);
+        if step.abs() <= 1e-13 && resid.abs() <= 1e-13 {
+            converged = true;
+            break;
+        }
+        log_m -= step;
+    }
+    if !converged {
+        return Ok(None);
+    }
+    let m = log_m.exp();
+    if !m.is_finite() || m <= 0.0 {
+        return Ok(None);
+    }
+    let (norm, val, _) = eval_moments(log_m);
+    if (norm - 1.0).abs() > 1e-12
+        || ((val - target) / scale).abs() + INTEGRATION_BUDGET + TAIL > FIT_BUDGET
+    {
+        return Ok(None);
+    }
+    let location = m.ln() - 0.5 * width * width;
+    let candidate_spread = match (ctx.strike, ctx.strike_cash, ctx.realized_loss) {
+        (CdsOptionStrike::Spread(k), _, 0.0) => Some(k.as_f64()),
+        (CdsOptionStrike::CleanPricePct(_), 0.0, 0.0) => Some(ctx.coupon),
+        _ => None,
+    };
+    let verified_crossing_spread = if let Some(k_f64) = candidate_spread
+        && k_f64 > 0.0
+    {
+        match ctx.swap_value_per_n(k_f64) {
+            Ok(v) if ctx.intrinsic(v).abs() <= 1e-12 * scale => Some(k_f64),
+            _ => None,
+        }
+    } else {
+        None
+    };
+    let splits = match verified_crossing_spread {
+        Some(k_f64) => {
+            let z_star = (k_f64.ln() - location) / width;
+            if z_star.abs() < LIMIT {
+                vec![z_star]
+            } else {
+                Vec::new()
+            }
+        }
+        None => {
+            let exercise = |z: f64| -> Result<f64> {
+                Ok(ctx.intrinsic(ctx.swap_value_per_n((location + width * z).exp())?))
+            };
+            let Ok(detected) = exercise_crossings(exercise) else {
+                return Ok(None);
+            };
+            let Ok(expected) = expectation(bound, &detected, |z| Ok(exercise(z)?.max(0.0))) else {
+                return Ok(None);
+            };
+            return Ok(Some(ctx.discounted_payoff(expected)));
+        }
+    };
+    if splits.is_empty() {
+        let Ok(mid_swap) = ctx.swap_value_per_n(location.exp()) else {
+            return Ok(None);
+        };
+        let mid_val = ctx.intrinsic(mid_swap);
+        return Ok(Some(ctx.discounted_payoff(if mid_val > 0.0 {
+            ctx.intrinsic(target).max(0.0)
+        } else {
+            0.0
+        })));
+    }
+    let z_star = splits[0];
+    let log_s_star = location + width * z_star;
+    let Ok((_, h_star)) = schedule.fit_with_hazard(log_s_star.exp()) else {
+        return Ok(None);
+    };
+    let Ok((_, h_lo)) = schedule.fit_with_hazard((location - LIMIT * width).exp()) else {
+        return Ok(None);
+    };
+    let Ok((_, h_hi)) = schedule.fit_with_hazard((location + LIMIT * width).exp()) else {
+        return Ok(None);
+    };
+    if !h_star.is_finite()
+        || h_star <= 0.0
+        || !h_lo.is_finite()
+        || h_lo <= 0.0
+        || !h_hi.is_finite()
+        || h_hi <= 0.0
+    {
+        return Ok(None);
+    }
+    let x_star = h_star.ln();
+    let x_lo = h_lo.ln().min(x_star);
+    let x_hi = h_hi.ln().max(x_star);
+    let span = (x_hi - x_lo).max(1e-30);
+    let mut sum = NeumaierAccumulator::default();
+    let inv_w = 1.0 / width;
+    for (left, right) in [(x_lo, x_star), (x_star, x_hi)] {
+        if right <= left {
+            continue;
+        }
+        let budget = (INTEGRATION_BUDGET * 0.1) * (right - left) / span;
+        let Ok(val) = gauss_legendre_integrate_adaptive(
+            |x| {
+                let h = x.exp();
+                let (legs, dp_dh, da_dh) = schedule.flat_legs_with_deriv(h);
+                if legs.annuity <= 0.0 || legs.protection <= 0.0 {
+                    return Ok(0.0);
+                }
+                let s = legs.protection / legs.annuity;
+                let z = (s.ln() - location) * inv_w;
+                if z.abs() > LIMIT {
+                    return Ok(0.0);
+                }
+                let ds_dh = (dp_dh * legs.annuity - legs.protection * da_dh)
+                    / (legs.annuity * legs.annuity);
+                let d_lns_dx = (h / s) * ds_dh;
+                let payoff = ctx.intrinsic((s - ctx.coupon) * legs.annuity).max(0.0);
+                Ok((payoff / bound) * d_lns_dx * inv_w * norm_pdf_unchecked(z))
+            },
+            left,
+            right,
+            16,
+            budget,
+            32,
+            100_000,
+        ) else {
+            return Ok(None);
+        };
+        sum.add(val)?;
+    }
+    Ok(Some(ctx.discounted_payoff(sum.get_total()? * bound)))
 }
 
 /// Integrate the holder payoff, splitting at detected exercise crossings.

@@ -176,12 +176,113 @@ impl Scale {
 // two sets of bound multipliers are positive and negative residual parts.
 // This needs n variables and at most n*(k+2) stored matrix entries.
 struct Problem {
-    constraints: CscMatrix<f64>,
+    scaled: Vec<f64>,
+    y_norm: Vec<f64>,
     objective: Vec<f64>,
     predictors: Vec<Scale>,
     response: Scale,
     center: f64,
     typical: f64,
+}
+
+/// Solve a symmetric positive-definite `k × k` system `A x = b` via Cholesky
+/// factorization, with closed-form paths for `k == 1` and `k == 2`.
+struct SymFactor {
+    k: usize,
+    /// Lower-triangular Cholesky factor stored row-major (`k × k`).
+    chol: Vec<f64>,
+}
+
+impl SymFactor {
+    fn factor(a: &[f64], k: usize) -> Option<Self> {
+        if k == 1 {
+            let d = a[0];
+            if !(d > 0.0 && d.is_finite()) {
+                return None;
+            }
+            return Some(Self {
+                k,
+                chol: vec![d.sqrt()],
+            });
+        }
+        if k == 2 {
+            let a00 = a[0];
+            let a10 = a[2];
+            let a11 = a[3];
+            let det = a00 * a11 - a10 * a10;
+            if !(a00 > 0.0 && a11 > 0.0 && det > 0.0 && det.is_finite()) {
+                return None;
+            }
+            return Some(Self {
+                k,
+                chol: vec![a00, a10, a11, det],
+            });
+        }
+        let mut chol = vec![0.0_f64; k * k];
+        for i in 0..k {
+            for j in 0..=i {
+                let mut sum = a[i * k + j];
+                for p in 0..j {
+                    sum -= chol[i * k + p] * chol[j * k + p];
+                }
+                if i == j {
+                    if !(sum > 0.0 && sum.is_finite()) {
+                        return None;
+                    }
+                    chol[i * k + i] = sum.sqrt();
+                } else {
+                    let v = sum / chol[j * k + j];
+                    if !v.is_finite() {
+                        return None;
+                    }
+                    chol[i * k + j] = v;
+                }
+            }
+        }
+        Some(Self { k, chol })
+    }
+
+    fn solve(&self, b: &[f64], out: &mut [f64]) -> bool {
+        let k = self.k;
+        if k == 1 {
+            let v = b[0] / (self.chol[0] * self.chol[0]);
+            out[0] = v;
+            return v.is_finite();
+        }
+        if k == 2 {
+            let (a00, a10, a11, det) = (self.chol[0], self.chol[1], self.chol[2], self.chol[3]);
+            out[0] = (a11 * b[0] - a10 * b[1]) / det;
+            out[1] = (a00 * b[1] - a10 * b[0]) / det;
+            return out[0].is_finite() && out[1].is_finite();
+        }
+        for i in 0..k {
+            let mut sum = b[i];
+            for p in 0..i {
+                sum -= self.chol[i * k + p] * out[p];
+            }
+            out[i] = sum / self.chol[i * k + i];
+        }
+        for i in (0..k).rev() {
+            let mut sum = out[i];
+            for p in i + 1..k {
+                sum -= self.chol[p * k + i] * out[p];
+            }
+            out[i] = sum / self.chol[i * k + i];
+        }
+        out.iter().all(|v| v.is_finite())
+    }
+}
+
+struct RawQuantileSolution<'a> {
+    beta_scaled: &'a [f64],
+    dual_a: &'a [f64],
+    pos: &'a [f64],
+    neg: &'a [f64],
+    r_prim: f64,
+    r_dual: f64,
+    obj_val: f64,
+    obj_val_dual: f64,
+    iterations: u32,
 }
 
 impl Problem {
@@ -206,16 +307,34 @@ impl Problem {
                     .reduce(f64::min)
                     .unwrap_or(1.0)
             });
-        let objective = y.iter().map(|&v| -response.normalize(v)).collect();
+        let y_norm: Vec<f64> = y.iter().map(|&v| response.normalize(v)).collect();
+        let objective = y_norm.iter().map(|&v| -v).collect();
+        let mut scaled = Vec::with_capacity(n * k);
+        for row in rows.chunks_exact(k) {
+            for (&v, scale) in row.iter().zip(&predictors) {
+                scaled.push(scale.normalize(v));
+            }
+        }
+        // Apply Core's full-rank policy independently of the response.
+        PreparedDesign::new(&scaled, n, k, None, DesignOptions::core_ols(false))?;
+        Ok(Self {
+            scaled,
+            y_norm,
+            objective,
+            predictors,
+            response,
+            center,
+            typical,
+        })
+    }
+
+    fn build_clarabel_constraints(&self, n: usize, k: usize) -> CscMatrix<f64> {
         let mut ptr = Vec::with_capacity(n + 1);
         let mut index = Vec::with_capacity(n * (k + 2));
         let mut values = Vec::with_capacity(n * (k + 2));
-        let mut scaled = Vec::with_capacity(n * k);
         ptr.push(0);
-        for (i, row) in rows.chunks_exact(k).enumerate() {
-            for (j, (&v, scale)) in row.iter().zip(&predictors).enumerate() {
-                let x = scale.normalize(v);
-                scaled.push(x);
+        for (i, row) in self.scaled.chunks_exact(k).enumerate() {
+            for (j, &x) in row.iter().enumerate() {
                 if x != 0.0 {
                     index.push(j);
                     values.push(x);
@@ -225,16 +344,7 @@ impl Problem {
             values.extend([1.0, -1.0]);
             ptr.push(values.len());
         }
-        // Apply Core's full-rank policy independently of the response.
-        PreparedDesign::new(&scaled, n, k, None, DesignOptions::core_ols(false))?;
-        Ok(Self {
-            constraints: CscMatrix::new(k + 2 * n, n, ptr, index, values),
-            objective,
-            predictors,
-            response,
-            center,
-            typical,
-        })
+        CscMatrix::new(k + 2 * n, n, ptr, index, values)
     }
 
     fn coefficients(&self, beta: &[f64], intercept: bool) -> Result<Vec<f64>> {
@@ -263,6 +373,325 @@ impl Problem {
         Ok(coefficients)
     }
 
+    fn verify_solution(
+        &self,
+        tau: f64,
+        rows: &[f64],
+        y: &[f64],
+        intercept: bool,
+        raw: RawQuantileSolution<'_>,
+    ) -> Result<SolvedQuantile> {
+        let n = y.len();
+        let beta = self.coefficients(raw.beta_scaled, intercept)?;
+        let fitted = regression::fitted(rows, &beta)?;
+        let mut residuals = Vec::with_capacity(n);
+        let mut feasibility = raw.r_prim.max(raw.r_dual);
+        for (i, &prediction) in fitted.iter().enumerate() {
+            let residual = y[i] - prediction;
+            let bound = if residual >= 0.0 { tau } else { tau - 1.0 };
+            let slack = (residual * (raw.dual_a[i] - bound)).abs();
+            let scale = (y[i] - self.center).abs().max(self.typical);
+            if slack > CHECK_TOLERANCE * scale {
+                return Err(Error::Internal(format!(
+                    "quantile {tau} has unresolved complementary slackness at row {i}"
+                )));
+            }
+            let positive = raw.pos[i];
+            let negative = raw.neg[i];
+            feasibility = feasibility
+                .max(-positive)
+                .max(-negative)
+                .max(raw.dual_a[i] - tau)
+                .max(tau - 1.0 - raw.dual_a[i])
+                .max((residual / self.response.span - (positive - negative)).abs());
+            residuals.push(residual);
+        }
+        let loss = check_loss(&residuals, tau)?;
+        let normalized = loss / self.response.span;
+        let gap = (normalized + raw.obj_val).abs();
+        let objective_error = gap.max((normalized + raw.obj_val_dual).abs());
+        if !objective_error.is_finite()
+            || objective_error > CHECK_TOLERANCE * (1.0 + normalized)
+            || feasibility > CHECK_TOLERANCE
+            || !(gap * self.response.span).is_finite()
+        {
+            return Err(Error::Internal(format!(
+                "quantile {tau} failed feasibility or duality checks"
+            )));
+        }
+        Ok(SolvedQuantile {
+            beta,
+            fitted,
+            residuals,
+            iterations: raw.iterations,
+            loss,
+            duality_gap: gap * self.response.span,
+            feasibility,
+        })
+    }
+
+    /// Portnoy–Koenker (1997) Frisch–Newton Mehrotra predictor–corrector solver
+    /// forming only the tiny `k × k` normal matrix `Xᵀ W X`. Returns `None` on
+    /// any numerical difficulty or if verification does not meet `CHECK_TOLERANCE`,
+    /// letting the caller fall back to Clarabel.
+    fn try_frisch_newton(
+        &self,
+        tau: f64,
+        rows: &[f64],
+        y: &[f64],
+        intercept: bool,
+    ) -> Option<SolvedQuantile> {
+        const MAX_ITERS: usize = 60;
+        const STEP_DAMP: f64 = 0.9995;
+        let n = self.y_norm.len();
+        let k = self.predictors.len();
+        let x = &self.scaled;
+        let y_n = &self.y_norm;
+        let one_minus_tau = 1.0 - tau;
+        let tol = 1e-11_f64.min(1e-3 * tau.min(one_minus_tau));
+
+        let mut x_sum = vec![0.0_f64; k];
+        for row in x.chunks_exact(k) {
+            for j in 0..k {
+                x_sum[j] += row[j];
+            }
+        }
+        let target_d: Vec<f64> = x_sum.iter().map(|&s| one_minus_tau * s).collect();
+
+        // Warm-start beta from unweighted OLS via normal equations.
+        let mut h = vec![0.0_f64; k * k];
+        let mut rhs = vec![0.0_f64; k];
+        for (i, row) in x.chunks_exact(k).enumerate() {
+            let yi = y_n[i];
+            for j in 0..k {
+                let xij = row[j];
+                rhs[j] += xij * yi;
+                for m in 0..=j {
+                    h[j * k + m] += xij * row[m];
+                }
+            }
+        }
+        let mut beta = vec![0.0_f64; k];
+        if !SymFactor::factor(&h, k)?.solve(&rhs, &mut beta) {
+            return None;
+        }
+
+        let pad = 0.01_f64;
+        let mut u = vec![0.0_f64; n];
+        let mut v = vec![0.0_f64; n];
+        let mut d = vec![one_minus_tau; n];
+        let mut s = vec![tau; n];
+        for (i, row) in x.chunks_exact(k).enumerate() {
+            let mut xb = 0.0_f64;
+            for j in 0..k {
+                xb += row[j] * beta[j];
+            }
+            let r = y_n[i] - xb;
+            if r >= 0.0 {
+                u[i] = r + pad;
+                v[i] = pad;
+            } else {
+                u[i] = pad;
+                v[i] = -r + pad;
+            }
+        }
+
+        let mut w = vec![0.0_f64; n];
+        let mut f_vec = vec![0.0_f64; n];
+        let mut r_a = vec![0.0_f64; k];
+        let mut d_beta = vec![0.0_f64; k];
+        let mut d_d_aff = vec![0.0_f64; n];
+        let mut d_u_aff = vec![0.0_f64; n];
+        let mut d_v_aff = vec![0.0_f64; n];
+        let mut d_d = vec![0.0_f64; n];
+        let mut d_u = vec![0.0_f64; n];
+        let mut d_v = vec![0.0_f64; n];
+
+        let max_step = |vals: &[f64], deltas: &[f64], neg_deltas: bool| -> f64 {
+            let mut alpha = 1.0_f64;
+            for (&val, &del) in vals.iter().zip(deltas) {
+                let step = if neg_deltas { -del } else { del };
+                if step < 0.0 {
+                    alpha = alpha.min(-val / step);
+                }
+            }
+            alpha
+        };
+
+        for iter in 1..=MAX_ITERS {
+            let mut gap_sum = 0.0_f64;
+            let mut p_obj = 0.0_f64;
+            let mut d_obj = 0.0_f64;
+            r_a.copy_from_slice(&target_d);
+            h.fill(0.0);
+            rhs.fill(0.0);
+
+            for (i, row) in x.chunks_exact(k).enumerate() {
+                let ui = u[i];
+                let vi = v[i];
+                let di = d[i];
+                let si = s[i];
+                let wi = 1.0 / (si / ui + di / vi);
+                if !wi.is_finite() || wi <= 0.0 {
+                    return None;
+                }
+                w[i] = wi;
+                gap_sum += ui * si + vi * di;
+                p_obj += tau * ui + one_minus_tau * vi;
+                d_obj += y_n[i] * (di - one_minus_tau);
+                for j in 0..k {
+                    r_a[j] -= row[j] * di;
+                }
+            }
+            let r_dual_norm = r_a.iter().fold(0.0_f64, |m, &val| m.max(val.abs()));
+            let mu = gap_sum / (2.0 * n as f64);
+            let rel_gap = (p_obj - d_obj).abs() / (1.0 + p_obj.abs());
+            if mu <= tol && r_dual_norm <= tol && rel_gap <= tol {
+                let dual_a: Vec<f64> = d.iter().map(|&di| di - one_minus_tau).collect();
+                let mut r_prim_max = 0.0_f64;
+                for (i, row) in x.chunks_exact(k).enumerate() {
+                    let mut xb = 0.0_f64;
+                    for j in 0..k {
+                        xb += row[j] * beta[j];
+                    }
+                    r_prim_max = r_prim_max.max((y_n[i] - xb - (u[i] - v[i])).abs());
+                }
+                return self
+                    .verify_solution(
+                        tau,
+                        rows,
+                        y,
+                        intercept,
+                        RawQuantileSolution {
+                            beta_scaled: &beta,
+                            dual_a: &dual_a,
+                            pos: &u,
+                            neg: &v,
+                            r_prim: r_prim_max,
+                            r_dual: r_dual_norm,
+                            obj_val: -d_obj,
+                            obj_val_dual: -p_obj,
+                            iterations: iter as u32,
+                        },
+                    )
+                    .ok();
+            }
+
+            // Build H = Xᵀ W X and affine RHS = Xᵀ W (y - X beta) - r_a.
+            for (i, row) in x.chunks_exact(k).enumerate() {
+                let wi = w[i];
+                let mut xb = 0.0_f64;
+                for j in 0..k {
+                    xb += row[j] * beta[j];
+                }
+                let fi = y_n[i] - xb;
+                f_vec[i] = fi;
+                let wfi = wi * fi;
+                for j in 0..k {
+                    let xij = row[j];
+                    rhs[j] += xij * wfi;
+                    let wxij = wi * xij;
+                    for m in 0..=j {
+                        h[j * k + m] += wxij * row[m];
+                    }
+                }
+            }
+            for j in 0..k {
+                rhs[j] -= r_a[j];
+            }
+            let factor = SymFactor::factor(&h, k)?;
+            if !factor.solve(&rhs, &mut d_beta) {
+                return None;
+            }
+            for (i, row) in x.chunks_exact(k).enumerate() {
+                let mut xdb = 0.0_f64;
+                for j in 0..k {
+                    xdb += row[j] * d_beta[j];
+                }
+                let ddi = w[i] * (f_vec[i] - xdb);
+                d_d_aff[i] = ddi;
+                d_u_aff[i] = u[i] * (ddi / s[i] - 1.0);
+                d_v_aff[i] = -v[i] * (ddi / d[i] + 1.0);
+            }
+            let ap_aff = max_step(&u, &d_u_aff, false)
+                .min(max_step(&v, &d_v_aff, false))
+                .min(1.0);
+            let ad_aff = max_step(&d, &d_d_aff, false)
+                .min(max_step(&s, &d_d_aff, true))
+                .min(1.0);
+            let mut aff_gap = 0.0_f64;
+            for i in 0..n {
+                let un = u[i] + ap_aff * d_u_aff[i];
+                let vn = v[i] + ap_aff * d_v_aff[i];
+                let dn = d[i] + ad_aff * d_d_aff[i];
+                let sn = s[i] - ad_aff * d_d_aff[i];
+                aff_gap += un * sn + vn * dn;
+            }
+            let mu_aff = aff_gap / (2.0 * n as f64);
+            let ratio = if mu > 0.0 {
+                (mu_aff / mu).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let sigma_mu = ratio * ratio * ratio * mu;
+
+            // Corrector step reusing the same Cholesky factor.
+            rhs.fill(0.0);
+            for (i, row) in x.chunks_exact(k).enumerate() {
+                let mut xb = 0.0_f64;
+                for j in 0..k {
+                    xb += row[j] * beta[j];
+                }
+                // delta_s_aff = -delta_d_aff
+                let cu = sigma_mu + d_u_aff[i] * d_d_aff[i];
+                let cv = sigma_mu - d_v_aff[i] * d_d_aff[i];
+                let fi = (y_n[i] - xb) - cu / s[i] + cv / d[i];
+                f_vec[i] = fi;
+                let wfi = w[i] * fi;
+                for j in 0..k {
+                    rhs[j] += row[j] * wfi;
+                }
+            }
+            for j in 0..k {
+                rhs[j] -= r_a[j];
+            }
+            if !factor.solve(&rhs, &mut d_beta) {
+                return None;
+            }
+            for (i, row) in x.chunks_exact(k).enumerate() {
+                let mut xdb = 0.0_f64;
+                for j in 0..k {
+                    xdb += row[j] * d_beta[j];
+                }
+                let ddi = w[i] * (f_vec[i] - xdb);
+                d_d[i] = ddi;
+                let cu = sigma_mu + d_u_aff[i] * d_d_aff[i];
+                let cv = sigma_mu - d_v_aff[i] * d_d_aff[i];
+                d_u[i] = (cu - u[i] * s[i] + u[i] * ddi) / s[i];
+                d_v[i] = (cv - v[i] * d[i] - v[i] * ddi) / d[i];
+            }
+            let ap =
+                (STEP_DAMP * max_step(&u, &d_u, false).min(max_step(&v, &d_v, false))).min(1.0);
+            let ad = (STEP_DAMP * max_step(&d, &d_d, false).min(max_step(&s, &d_d, true))).min(1.0);
+            if !(ap > 0.0 && ad > 0.0 && ap.is_finite() && ad.is_finite()) {
+                return None;
+            }
+            for j in 0..k {
+                beta[j] += ap * d_beta[j];
+            }
+            for i in 0..n {
+                u[i] += ap * d_u[i];
+                v[i] += ap * d_v[i];
+                d[i] += ad * d_d[i];
+                s[i] -= ad * d_d[i];
+                if !(u[i] > 0.0 && v[i] > 0.0 && d[i] > 0.0 && s[i] > 0.0) {
+                    return None;
+                }
+            }
+        }
+        None
+    }
+
     fn solve_coefficients(
         &self,
         tau: f64,
@@ -270,8 +699,12 @@ impl Problem {
         y: &[f64],
         intercept: bool,
     ) -> Result<SolvedQuantile> {
+        if let Some(solved) = self.try_frisch_newton(tau, rows, y, intercept) {
+            return Ok(solved);
+        }
         let n = y.len();
         let k = self.predictors.len();
+        let constraints = self.build_clarabel_constraints(n, k);
         let mut bounds = vec![0.0; k];
         bounds.resize(k + n, tau);
         bounds.resize(k + 2 * n, 1.0 - tau);
@@ -290,7 +723,7 @@ impl Problem {
         let mut solver = DefaultSolver::new(
             &CscMatrix::zeros((n, n)),
             &self.objective,
-            &self.constraints,
+            &constraints,
             &bounds,
             &cones,
             settings,
@@ -315,54 +748,23 @@ impl Problem {
             )));
         }
 
-        let beta = self.coefficients(&result.z[..k], intercept)?;
-        let fitted = regression::fitted(rows, &beta)?;
-        let mut residuals = Vec::with_capacity(n);
-        let mut feasibility = result.r_prim.max(result.r_dual);
-        for (i, &prediction) in fitted.iter().enumerate() {
-            let residual = y[i] - prediction;
-            // Complementarity in local shifted response units so neither a large
-            // shared offset nor a single huge outlier masks a wrong quantile.
-            let bound = if residual >= 0.0 { tau } else { tau - 1.0 };
-            let slack = (residual * (result.x[i] - bound)).abs();
-            let scale = (y[i] - self.center).abs().max(self.typical);
-            if slack > CHECK_TOLERANCE * scale {
-                return Err(Error::Internal(format!(
-                    "quantile {tau} has unresolved complementary slackness at row {i}"
-                )));
-            }
-            let positive = result.z[k + i];
-            let negative = result.z[k + n + i];
-            feasibility = feasibility
-                .max(-positive)
-                .max(-negative)
-                .max(result.x[i] - tau)
-                .max(tau - 1.0 - result.x[i])
-                .max((residual / self.response.span - (positive - negative)).abs());
-            residuals.push(residual);
-        }
-        let loss = check_loss(&residuals, tau)?;
-        let normalized = loss / self.response.span;
-        let gap = (normalized + result.obj_val).abs();
-        let objective_error = gap.max((normalized + result.obj_val_dual).abs());
-        if !objective_error.is_finite()
-            || objective_error > CHECK_TOLERANCE * (1.0 + normalized)
-            || feasibility > CHECK_TOLERANCE
-            || !(gap * self.response.span).is_finite()
-        {
-            return Err(Error::Internal(format!(
-                "quantile {tau} failed feasibility or duality checks"
-            )));
-        }
-        Ok(SolvedQuantile {
-            beta,
-            fitted,
-            residuals,
-            iterations: result.iterations,
-            loss,
-            duality_gap: gap * self.response.span,
-            feasibility,
-        })
+        self.verify_solution(
+            tau,
+            rows,
+            y,
+            intercept,
+            RawQuantileSolution {
+                beta_scaled: &result.z[..k],
+                dual_a: &result.x,
+                pos: &result.z[k..k + n],
+                neg: &result.z[k + n..k + 2 * n],
+                r_prim: result.r_prim,
+                r_dual: result.r_dual,
+                obj_val: result.obj_val,
+                obj_val_dual: result.obj_val_dual,
+                iterations: result.iterations,
+            },
+        )
     }
 
     fn solve(&self, tau: f64, rows: &[f64], y: &[f64], fit: &mut QuantileFit) -> Result<()> {

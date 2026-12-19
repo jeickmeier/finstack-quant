@@ -57,6 +57,22 @@ fn moments(b: f64) -> (f64, f64) {
     (mass, first)
 }
 
+/// Derivatives of `m0(b) = ∫₀¹ exp(-b u) du` and `m1(b) = ∫₀¹ u exp(-b u) du`
+/// with respect to `b`.
+fn moments_deriv(b: f64) -> (f64, f64) {
+    if b < 1e-3 {
+        let dm0 = -0.5 + b * (1.0 / 3.0 + b * (-0.125 + b * (1.0 / 30.0 - b / 144.0)));
+        let dm1 = -1.0 / 3.0 + b * (0.25 + b * (-0.1 + b * (1.0 / 36.0 - b / 168.0)));
+        (dm0, dm1)
+    } else {
+        let (_m0, m1) = moments(b);
+        let dm0 = -m1;
+        let e = (-b).exp();
+        let m2 = (2.0 * m1 - e) / b;
+        (dm0, -m2)
+    }
+}
+
 #[derive(Default)]
 struct DefaultLegs {
     hazard: NeumaierAccumulator,
@@ -72,9 +88,10 @@ impl DefaultLegs {
         &mut self,
         surv: &HazardCurve,
         times: (f64, f64),
-        discounts: (f64, f64),
+        log_dfs: (f64, f64),
         accruals: (f64, f64),
         covered: bool,
+        knot_cursor: &mut usize,
     ) -> Result<()> {
         let (start, end) = times;
         if end < start || accruals.1 < accruals.0 {
@@ -86,12 +103,17 @@ impl DefaultLegs {
             return Ok(());
         }
         let knots = surv.knots();
-        let first = knots.partition_point(|&t| t <= start);
-        let last = knots.partition_point(|&t| t < end);
+        while *knot_cursor < knots.len() && knots[*knot_cursor] <= start {
+            *knot_cursor += 1;
+        }
+        let first = *knot_cursor;
+        let mut last = first;
+        while last < knots.len() && knots[last] < end {
+            last += 1;
+        }
         let mut left = start;
         let mut a = accruals.0;
-        let left_log_df = discounts.0.ln();
-        let log_change = discounts.1.ln() - left_log_df;
+        let (left_log_df, log_change) = log_dfs;
         let mut d = left_log_df;
         for right in knots[first..last].iter().copied().chain([end]) {
             let u = (right - start) / (end - start);
@@ -115,6 +137,7 @@ impl DefaultLegs {
             a = next_a;
             d = next_d;
         }
+        *knot_cursor = last;
         Ok(())
     }
 }
@@ -128,14 +151,23 @@ pub(crate) fn discounted_default_mass(
     let mut defaults = DefaultLegs::default();
     let mut day = as_of;
     let mut time = hazard_time(surv, day)?;
-    let mut df = 1.0;
+    let mut log_df = 0.0_f64;
+    let mut knot_cursor = 0usize;
     while day < expiry {
         day = next(day)?;
         let end = hazard_time(surv, day)?;
         let next_df = disc.df_between_dates(as_of, day)?;
-        defaults.add_day(surv, (time, end), (df, next_df), (0.0, 0.0), true)?;
+        let next_log_df = next_df.ln();
+        defaults.add_day(
+            surv,
+            (time, end),
+            (log_df, next_log_df - log_df),
+            (0.0, 0.0),
+            true,
+            &mut knot_cursor,
+        )?;
         time = end;
-        df = next_df;
+        log_df = next_log_df;
     }
     defaults.mass.get_total()
 }
@@ -152,6 +184,8 @@ struct CoverageDay {
     date: Date,
     covered: bool,
     discounts: (f64, f64),
+    log_df0: f64,
+    log_df_change: f64,
     accruals: (f64, f64),
     scheduled: f64,
 }
@@ -167,6 +201,7 @@ pub struct IsdaCdsSchedule {
     pub(crate) earned_annuity: f64,
     accrued: f64,
     delayed: bool,
+    pub(crate) is_non_increasing_df: bool,
     pub(crate) no_default_annuity: f64,
     pub(crate) max_protection: f64,
 }
@@ -305,6 +340,8 @@ impl IsdaCdsSchedule {
         let mut max_df = 0.0_f64;
         let mut close = expiry;
 
+        let mut is_non_increasing_df = true;
+        let mut prev_spot_df: Option<(Date, f64, f64)> = None;
         for period in periods {
             // Standard intermediate periods end exclusively on their adjusted
             // dates. The last coupon includes unadjusted maturity, even if paid later.
@@ -343,15 +380,32 @@ impl IsdaCdsSchedule {
             while day < end {
                 let tomorrow = next(day)?;
                 let next_tau = accrual(tomorrow)?;
-                let dfs = if let Some(cal) = calendar {
+                let (dfs, log_df0, log_df_change) = if let Some(cal) = calendar {
                     let pay = day.add_business_days(i32::from(lag), cal)?;
                     let df = disc.df_between_dates(expiry, pay)?;
-                    (df, df)
+                    let log_df = df.ln();
+                    if let Some((_, prev_df, _)) = prev_spot_df
+                        && df > prev_df
+                    {
+                        is_non_increasing_df = false;
+                    }
+                    prev_spot_df = Some((pay, df, log_df));
+                    ((df, df), log_df, 0.0)
                 } else {
-                    (
-                        disc.df_between_dates(expiry, close)?,
-                        disc.df_between_dates(expiry, day)?,
-                    )
+                    let (df_close, log_close) = match prev_spot_df {
+                        Some((d, df, l)) if d == close => (df, l),
+                        _ => {
+                            let df = disc.df_between_dates(expiry, close)?;
+                            (df, df.ln())
+                        }
+                    };
+                    let df_day = disc.df_between_dates(expiry, day)?;
+                    let log_day = df_day.ln();
+                    if df_day > df_close {
+                        is_non_increasing_df = false;
+                    }
+                    prev_spot_df = Some((day, df_day, log_day));
+                    ((df_close, df_day), log_close, log_day - log_close)
                 };
                 if next_tau < tau {
                     return Err(Error::Validation("CDS accrual clock reversed".into()));
@@ -365,6 +419,8 @@ impl IsdaCdsSchedule {
                         .protection_effective_date
                         .is_none_or(|start| close >= start),
                     discounts: dfs,
+                    log_df0,
+                    log_df_change,
                     // The bias applies only to default accrual, never to
                     // surviving coupons or the settlement-date rebate.
                     accruals: (tau + accrual_bias, next_tau + accrual_bias),
@@ -396,6 +452,7 @@ impl IsdaCdsSchedule {
             earned_annuity,
             accrued,
             delayed: lag > 0,
+            is_non_increasing_df,
             no_default_annuity,
             max_protection,
         })
@@ -408,12 +465,24 @@ impl IsdaCdsSchedule {
             ));
         }
         validate_recovery_consistency(self.recovery, surv)?;
-        let mut time = hazard_time(surv, self.expiry)?;
+        let day_count = surv.day_count();
+        let src_base = surv.source_base_date();
+        let dc_ctx = surv.day_count_context();
+        let base_time = day_count.year_fraction(src_base, surv.base_date(), dc_ctx)?;
+        let mut time = day_count.year_fraction(src_base, self.expiry, dc_ctx)? - base_time;
         let mut defaults = DefaultLegs::default();
         let mut scheduled = NeumaierAccumulator::new();
+        let mut knot_cursor = 0usize;
         for day in &self.days {
-            let t = hazard_time(surv, day.date)?;
-            defaults.add_day(surv, (time, t), day.discounts, day.accruals, day.covered)?;
+            let t = day_count.year_fraction(src_base, day.date, dc_ctx)? - base_time;
+            defaults.add_day(
+                surv,
+                (time, t),
+                (day.log_df0, day.log_df_change),
+                day.accruals,
+                day.covered,
+                &mut knot_cursor,
+            )?;
             if day.scheduled > 0.0 {
                 let survival = (-defaults.hazard.get_total()?).exp();
                 scheduled.add(day.scheduled * survival)?;
@@ -446,37 +515,82 @@ impl IsdaCdsSchedule {
         })
     }
 
-    /// Fit a flat ACT/365F intensity to a decimal par spread. A trial clean
-    /// annuity can cross zero when the first default pays after the rebate.
-    /// Solve in cash, without dividing by that trial annuity.
-    pub(crate) fn fit(&self, spread: f64) -> Result<Delivered> {
+    /// Fit a flat ACT/365F intensity to a decimal par spread, returning both
+    /// the fitted delivered legs and the flat daily hazard rate.
+    pub(crate) fn fit_with_hazard(&self, spread: f64) -> Result<(Delivered, f64)> {
         if !spread.is_finite() || spread < 0.0 {
             return Err(Error::Validation("Invalid CDS exercise spread".into()));
         }
         if spread == 0.0 {
-            return Ok(Delivered {
-                protection: 0.0,
-                annuity: self.no_default_annuity,
-            });
+            return Ok((
+                Delivered {
+                    protection: 0.0,
+                    annuity: self.no_default_annuity,
+                },
+                0.0,
+            ));
         }
-        // A flat ACT/365F intensity gives the same hazard increment each
-        // civil day. Search in log multiples of the credit triangle seed.
         let seed = spread / (365.0 * (1.0 - self.recovery));
-        let legs = |x: f64| self.flat_legs(seed * x.exp());
-        let root = BrentSolver::new(1e-13, 100)?.solve(
-            |x| {
-                let trial = legs(x);
-                Ok(trial.protection / spread - trial.annuity)
-            },
-            0.0,
-            -700.0,
-            700.0,
-            0.05,
-            6,
-        )?;
-        let fitted = legs(root);
-        // A very small clean annuity loses precision in the subtraction
-        // of accrued. Check both legs before taking A = P/s at par.
+        let mut x = 0.0_f64;
+        let mut fitted = None;
+        for _ in 0..20 {
+            let h = seed * x.exp();
+            if !h.is_finite() || h <= 0.0 {
+                break;
+            }
+            let (legs, dp_dh, da_dh) = self.flat_legs_with_deriv(h);
+            let f = legs.protection / spread - legs.annuity;
+            let df_dx = (dp_dh / spread - da_dh) * h;
+            if !f.is_finite() {
+                break;
+            }
+            let scale = legs.protection.abs() / spread + legs.annuity.abs() + self.accrued;
+            let tol_check =
+                1e-10 * (legs.protection / spread).abs() + 16.0 * f64::EPSILON * self.accrued;
+            if f.abs() <= tol_check.min(1e-13 * scale.max(1.0)) {
+                fitted = Some((legs, h));
+                break;
+            }
+            if !df_dx.is_finite() || df_dx.abs() <= 1e-18 * scale.max(1.0) {
+                break;
+            }
+            let step = (f / df_dx).clamp(-10.0, 10.0);
+            let next_x = (x - step).clamp(-700.0, 700.0);
+            if (next_x - x).abs() <= 1e-13 {
+                let next_h = seed * next_x.exp();
+                let cand = self.flat_legs(next_h);
+                let cand_ann = cand.protection / spread;
+                let cand_tol = 1e-10 * cand_ann + 16.0 * f64::EPSILON * self.accrued;
+                if cand_ann.is_finite()
+                    && cand_ann > 0.0
+                    && cand.annuity.is_finite()
+                    && (cand_ann - cand.annuity).abs() <= cand_tol
+                {
+                    fitted = Some((cand, next_h));
+                }
+                break;
+            }
+            x = next_x;
+        }
+        let (fitted, hazard) = match fitted {
+            Some(pair) => pair,
+            None => {
+                let legs = |x: f64| self.flat_legs(seed * x.exp());
+                let root = BrentSolver::new(1e-13, 100)?.solve(
+                    |x| {
+                        let trial = legs(x);
+                        Ok(trial.protection / spread - trial.annuity)
+                    },
+                    0.0,
+                    -700.0,
+                    700.0,
+                    0.05,
+                    6,
+                )?;
+                let h = seed * root.exp();
+                (legs(root), h)
+            }
+        };
         let annuity = fitted.protection / spread;
         let tolerance = 1e-10 * annuity + 16.0 * f64::EPSILON * self.accrued;
         if !annuity.is_finite()
@@ -488,18 +602,96 @@ impl IsdaCdsSchedule {
                 "Dated CDS failed to reprice exercise spread {spread}"
             )));
         }
-        Ok(Delivered { annuity, ..fitted })
+        Ok((Delivered { annuity, ..fitted }, hazard))
+    }
+
+    /// Fit a flat ACT/365F intensity to a decimal par spread. A trial clean
+    /// annuity can cross zero when the first default pays after the rebate.
+    /// Solve in cash, without dividing by that trial annuity.
+    pub(crate) fn fit(&self, spread: f64) -> Result<Delivered> {
+        self.fit_with_hazard(spread).map(|(legs, _)| legs)
+    }
+
+    /// Evaluate flat-intensity legs and their exact derivatives with respect to
+    /// daily hazard intensity `h` (per civil day).
+    pub(crate) fn flat_legs_with_deriv(&self, hazard: f64) -> (Delivered, f64, f64) {
+        let q = (-hazard).exp();
+        let dq = -q;
+        let mut mass = 0.0;
+        let mut dmass = 0.0;
+        let mut premium = 0.0;
+        let mut dpremium = 0.0;
+        if self.delayed {
+            let default = -(-hazard).exp_m1();
+            let ddefault = q;
+            let m1 = moments(hazard).1;
+            let dm1 = moments_deriv(hazard).1;
+            let first = hazard * m1;
+            let dfirst = m1 + hazard * dm1;
+            for day in self.days.iter().rev() {
+                let (a, b) = day.accruals;
+                let df = day.discounts.0;
+                dmass = dq * mass + q * dmass;
+                mass = if day.covered { df } else { 0.0 } + q * mass;
+                let p_inc = df * (a * default + (b - a) * first);
+                let dp_inc = df * (a * ddefault + (b - a) * dfirst);
+                dpremium = dp_inc + dq * (day.scheduled + premium) + q * dpremium;
+                premium = p_inc + q * (day.scheduled + premium);
+            }
+            let prot_raw = mass * default;
+            let dprot_raw = dmass * default + mass * ddefault;
+            mass = prot_raw;
+            dmass = dprot_raw;
+        } else {
+            for day in self.days.iter().rev() {
+                let dz = day.log_df_change - hazard;
+                let (m0, m1) = moments(dz.abs());
+                let (dm0_abs, dm1_abs) = moments_deriv(dz.abs());
+                let sign = if dz > 0.0 { -1.0 } else { 1.0 };
+                let dm0 = dm0_abs * sign;
+                let dm1 = dm1_abs * sign;
+                let (a, b) = day.accruals;
+                let (df, ddf, start, end) = if dz > 0.0 {
+                    let df = day.discounts.1 * q;
+                    (df, -df, b, a)
+                } else {
+                    (day.discounts.0, 0.0, a, b)
+                };
+                let weight = hazard * df;
+                let dweight = df + hazard * ddf;
+                let m_inc = if day.covered { weight * m0 } else { 0.0 };
+                let dm_inc = if day.covered {
+                    dweight * m0 + weight * dm0
+                } else {
+                    0.0
+                };
+                dmass = dm_inc + dq * mass + q * dmass;
+                mass = m_inc + q * mass;
+                let mom = start * m0 + (end - start) * m1;
+                let dmom = start * dm0 + (end - start) * dm1;
+                let p_inc = weight * mom;
+                let dp_inc = dweight * mom + weight * dmom;
+                dpremium = dp_inc + dq * (day.scheduled + premium) + q * dpremium;
+                premium = p_inc + q * (day.scheduled + premium);
+            }
+        }
+        let inv_settle = (1.0 - self.recovery) / self.settlement_df;
+        let inv_ann = 1.0 / self.settlement_df;
+        (
+            Delivered {
+                protection: mass * inv_settle,
+                annuity: premium * inv_ann - self.accrued,
+            },
+            dmass * inv_settle,
+            dpremium * inv_ann,
+        )
     }
 
     fn flat_legs(&self, hazard: f64) -> Delivered {
         let q = (-hazard).exp();
         let mut mass = 0.0;
         let mut premium = 0.0;
-        // Reverse accumulation multiplies each day's cash flows by survival
-        // to its opening. Scheduled coupons require survival to the close.
         if self.delayed {
-            // Default DF is constant within each day. Both moments are
-            // common across days, including weekends and holiday clusters.
             let default = -(-hazard).exp_m1();
             let first = hazard * moments(hazard).1;
             for day in self.days.iter().rev() {
@@ -510,11 +702,9 @@ impl IsdaCdsSchedule {
             }
             mass *= default;
         } else {
-            // Immediate payments use the same log-linear intraday discount
-            // as the live curve. Integrate from the larger endpoint.
             for day in self.days.iter().rev() {
                 let (left, right) = day.discounts;
-                let dz = right.ln() - left.ln() - hazard;
+                let dz = day.log_df_change - hazard;
                 let (m0, m1) = moments(dz.abs());
                 let (a, b) = day.accruals;
                 let (df, start, end) = if dz > 0.0 {

@@ -7,16 +7,199 @@ use crate::build::xccy::build_xccy_instrument;
 use crate::quotes::CdsQuote;
 use crate::quotes::RateQuote;
 use crate::quotes::XccyQuote;
-use finstack_quant_cashflows::builder::FloatingLegCompounding;
+use finstack_quant_cashflows::builder::{FloatingLegCompounding, build_periods};
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_valuations_core::instruments::Instrument;
+use finstack_quant_core::math::summation::NeumaierAccumulator;
+use finstack_quant_core::math::units::ONE_BASIS_POINT;
+use finstack_quant_core::types::CurveId;
+use finstack_quant_valuations_core::instruments::pricing::overnight::{
+    adjust_overnight_accrual_boundaries, resolve_overnight_fixing_calendar,
+};
+use finstack_quant_valuations_core::instruments::{Instrument, PayReceive};
 use finstack_quant_valuations_rates::deposit::Deposit;
 use finstack_quant_valuations_rates::fra::ForwardRateAgreement;
 use finstack_quant_valuations_rates::ir_future::InterestRateFuture;
+use finstack_quant_valuations_rates::irs::InterestRateSwap;
 use std::fmt;
 use std::sync::Arc;
+
+/// Precompiled single-curve compounded-in-arrears (`lookback_days == 0`) OIS swap
+/// evaluator for calibration residual and Jacobian hot loops.
+///
+/// Exploits the exact telescoping identity `∏ DF(d_i)/DF(d_{i+1}) = DF(start)/DF(end)`
+/// when every future accrual starts strictly after `compiled_as_of` and there is
+/// no separate forward curve or fixing override.
+struct CompiledOisSwap {
+    compiled_as_of: Date,
+    curve_id: CurveId,
+    side: PayReceive,
+    notional: f64,
+    spread: f64,
+    /// Future fixed-leg `(payment_date, unsigned_amount)` flows.
+    fixed_flows: Vec<(Date, f64)>,
+    /// Future floating-leg `(accrual_start, accrual_end, payment_date, accrual_yf)` periods.
+    float_periods: Vec<(Date, Date, Date, f64)>,
+}
+
+impl CompiledOisSwap {
+    fn try_compile(swap: &InterestRateSwap, as_of: Date) -> Result<Option<Self>> {
+        let fixed = &swap.fixed_leg;
+        let float = &swap.float_leg;
+        if fixed.payment_lag_days < 0
+            || float.payment_lag_days < 0
+            || float.reset_lag_days < 0
+            || float.discount_curve_id != fixed.discount_curve_id
+            || float.forward_curve_id != fixed.discount_curve_id
+            || swap
+                .scenario_pricing_overrides
+                .scenario_price_shock_decimal
+                .is_some_and(|shock| shock != 0.0)
+            || !matches!(
+                float.compounding,
+                FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 }
+            )
+        {
+            return Ok(None);
+        }
+        let notional = swap.notional.amount();
+        let fixed_rate = fixed.rate.as_f64();
+        let spread = float.spread_bp.as_f64() * ONE_BASIS_POINT;
+        if !notional.is_finite() || !fixed_rate.is_finite() || !spread.is_finite() {
+            return Ok(None);
+        }
+        let cal_id = float
+            .fixing_calendar_id
+            .as_deref()
+            .or(float.calendar_id.as_deref());
+        let cal = resolve_overnight_fixing_calendar(
+            cal_id,
+            swap.notional.currency(),
+            &format!("compounded RFR swap '{}'", swap.id),
+        )?;
+        let fixed_sched = build_periods(fixed.schedule_params(swap.adjust_fixed_accrual_dates))?;
+        let mut fixed_flows = Vec::with_capacity(fixed_sched.len());
+        for period in fixed_sched {
+            if period.payment_date > as_of {
+                fixed_flows.push((
+                    period.payment_date,
+                    notional * fixed_rate * period.accrual_year_fraction,
+                ));
+            }
+        }
+        let float_sched = build_periods(float.schedule_params(
+            float.calendar_or_weekends(),
+            None,
+            swap.adjust_float_accrual_dates,
+        ))?;
+        let final_period_end = float_sched.last().map(|p| p.accrual_end);
+        let mut float_periods = Vec::with_capacity(float_sched.len());
+        for period in float_sched {
+            if period.payment_date <= as_of {
+                continue;
+            }
+            let (accrual_start, accrual_end) = adjust_overnight_accrual_boundaries(
+                period.accrual_start,
+                period.accrual_end,
+                float.business_day_convention,
+                cal,
+            )?;
+            if accrual_end <= accrual_start {
+                continue;
+            }
+            if accrual_start <= as_of
+                || !cal.is_business_day(accrual_start)?
+                || !cal.is_business_day(accrual_end)?
+            {
+                return Ok(None);
+            }
+            let coupon_period = if float.day_count == DayCount::Act365L {
+                (period.accrual_start, period.accrual_end)
+            } else {
+                (accrual_start, accrual_end)
+            };
+            let ctx = DayCountContext {
+                calendar: Some(cal),
+                frequency: Some(float.frequency),
+                coupon_period: Some(coupon_period),
+                end_is_termination_date: Some(Some(period.accrual_end) == final_period_end),
+                ..DayCountContext::default()
+            };
+            let accrual_yf = float
+                .day_count
+                .year_fraction(accrual_start, accrual_end, ctx)?;
+            if !accrual_yf.is_finite() || accrual_yf <= 0.0 {
+                return Ok(None);
+            }
+            float_periods.push((accrual_start, accrual_end, period.payment_date, accrual_yf));
+        }
+        if float_periods.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(Self {
+            compiled_as_of: as_of,
+            curve_id: fixed.discount_curve_id.clone(),
+            side: swap.side,
+            notional,
+            spread,
+            fixed_flows,
+            float_periods,
+        }))
+    }
+
+    fn pv_raw(&self, context: &MarketContext, as_of: Date) -> Option<Result<f64>> {
+        if self.compiled_as_of != as_of || context.get_forward(self.curve_id.as_str()).is_ok() {
+            return None;
+        }
+        let disc = context.get_discount(self.curve_id.as_str()).ok()?;
+        let eval = || -> Result<f64> {
+            let df_as_of = disc.df_on_date(as_of)?;
+            if !df_as_of.is_finite() || df_as_of <= 0.0 {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "Invalid discount factor on valuation date {as_of}: {df_as_of}"
+                )));
+            }
+            let mut fixed_pv = NeumaierAccumulator::new();
+            for &(pay_date, amount) in &self.fixed_flows {
+                let df_pay = disc.df_on_date(pay_date)? / df_as_of;
+                fixed_pv.add(amount * df_pay)?;
+            }
+            let mut float_pv = NeumaierAccumulator::new();
+            let mut prev_end: Option<(Date, f64)> = None;
+            for &(accrual_start, accrual_end, payment_date, accrual_yf) in &self.float_periods {
+                let df_start = match prev_end {
+                    Some((d, df)) if d == accrual_start => df,
+                    _ => disc.df_on_date(accrual_start)?,
+                };
+                let df_end = disc.df_on_date(accrual_end)?;
+                prev_end = Some((accrual_end, df_end));
+                let rel_df = df_end / df_start;
+                if !rel_df.is_finite() || rel_df <= 0.0 {
+                    return Err(finstack_quant_core::Error::Validation(format!(
+                        "Overnight discount identity requires a positive DF ratio for \
+                         {accrual_start} -> {accrual_end}, got {rel_df}"
+                    )));
+                }
+                let coupon =
+                    self.notional * (1.0 / rel_df - 1.0) + self.notional * self.spread * accrual_yf;
+                let df_pay = if payment_date == accrual_end {
+                    df_end / df_as_of
+                } else {
+                    disc.df_on_date(payment_date)? / df_as_of
+                };
+                float_pv.add(coupon * df_pay)?;
+            }
+            let fixed = fixed_pv.get_total()?;
+            let floating = float_pv.get_total()?;
+            Ok(match self.side {
+                PayReceive::Pay => floating - fixed,
+                PayReceive::Receive => fixed - floating,
+            })
+        };
+        Some(eval())
+    }
+}
 
 /// A quote accompanied by its constructed instrument and precomputed time pillar.
 ///
@@ -56,6 +239,8 @@ pub(crate) struct PreparedQuote<Q> {
     /// This value is calculated once during construction and reused by calibration solvers
     /// for sorting, grouping, and time-axis calculations.
     pub(crate) pillar_time: f64,
+    /// Optional precompiled evaluator for eligible single-curve OIS swaps.
+    compiled_ois_swap: Option<Arc<CompiledOisSwap>>,
 }
 
 impl<Q: fmt::Debug> fmt::Debug for PreparedQuote<Q> {
@@ -89,6 +274,7 @@ impl<Q> PreparedQuote<Q> {
             instrument,
             pillar_date,
             pillar_time,
+            compiled_ois_swap: None,
         }
     }
 }
@@ -126,6 +312,11 @@ impl PreparedQuote<RateQuote> {
         {
             return deposit.npv_raw(context, as_of);
         }
+        if let Some(compiled) = self.compiled_ois_swap.as_deref()
+            && let Some(result) = compiled.pv_raw(context, as_of)
+        {
+            return result;
+        }
         self.instrument.value_raw(context, as_of)
     }
 }
@@ -162,17 +353,21 @@ pub(crate) fn prepare_rate_quote(
             quote.id()
         )));
     }
+    let compiled_ois_swap = if matches!(quote, RateQuote::Swap { .. })
+        && let Some(swap) = instrument.as_any().downcast_ref::<InterestRateSwap>()
+    {
+        CompiledOisSwap::try_compile(swap, base_date)?.map(Arc::new)
+    } else {
+        None
+    };
     let instrument: Arc<dyn Instrument> = instrument.into();
 
     let pillar_time =
         curve_day_count.year_fraction(base_date, maturity_date, DayCountContext::default())?;
 
-    Ok(PreparedQuote::new(
-        Arc::new(quote),
-        instrument,
-        maturity_date,
-        pillar_time,
-    ))
+    let mut prepared = PreparedQuote::new(Arc::new(quote), instrument, maturity_date, pillar_time);
+    prepared.compiled_ois_swap = compiled_ois_swap;
+    Ok(prepared)
 }
 
 /// Prepare an XCCY basis-swap quote into an instrument + pillar time.

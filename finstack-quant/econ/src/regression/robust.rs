@@ -4,10 +4,7 @@ use crate::regression::bootstrap::bootstrap;
 use crate::{
     BootstrapFit, BootstrapSpec, check_names, check_workspace, regression, with_intercept_name,
 };
-use finstack_quant_core::{
-    Error, Result,
-    math::stats::{LeastSquares, median},
-};
+use finstack_quant_core::{Error, Result, math::stats::LeastSquares};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -73,22 +70,29 @@ pub struct RobustFit {
     pub uncertainty: Option<BootstrapFit>,
 }
 
-fn response_mad(y: &[f64], intercept: bool) -> Result<f64> {
-    let center = if intercept {
-        median(y)?.ok_or_else(|| Error::Validation("robust needs observations".into()))?
-    } else {
-        0.0
-    };
-    let devs: Vec<f64> = y.iter().map(|&v| (v - center).abs()).collect();
-    median(&devs)?.ok_or_else(|| Error::Validation("robust needs observations".into()))
+fn checked_median(values: &[f64]) -> Result<f64> {
+    finstack_quant_core::math::stats::median(values)?
+        .ok_or_else(|| Error::Validation("robust needs observations".into()))
+}
+
+fn response_mad(y: &[f64], intercept: bool, scratch: &mut Vec<f64>) -> Result<f64> {
+    let center = if intercept { checked_median(y)? } else { 0.0 };
+    scratch.clear();
+    scratch.extend(y.iter().map(|&v| (v - center).abs()));
+    checked_median(scratch)
 }
 
 // The median is taken around the model's target, zero. Reweight from the final
 // residuals too, so the reported weights correspond to the reported scale.
-fn reweight(residuals: &[f64], ref_scale: f64, spec: &RobustSpec) -> Result<(f64, Vec<f64>)> {
-    let mut weights: Vec<_> = residuals.iter().map(|v| v.abs()).collect();
-    let mad =
-        median(&weights)?.ok_or_else(|| Error::Validation("robust needs observations".into()))?;
+fn reweight_into(
+    residuals: &[f64],
+    ref_scale: f64,
+    spec: &RobustSpec,
+    weights: &mut Vec<f64>,
+) -> Result<f64> {
+    weights.clear();
+    weights.extend(residuals.iter().map(|v| v.abs()));
+    let mad = checked_median(weights)?;
     if mad <= 8.0 * f64::EPSILON * residuals.len() as f64 * ref_scale {
         return Err(Error::Validation(
             "robust residual scale is zero or numerically unresolved".into(),
@@ -98,7 +102,7 @@ fn reweight(residuals: &[f64], ref_scale: f64, spec: &RobustSpec) -> Result<(f64
     if !scale.is_finite() {
         return Err(Error::Internal("robust residual scale overflowed".into()));
     }
-    for w in &mut weights {
+    for w in weights.iter_mut() {
         *w = if *w == 0.0 {
             1.0
         } else {
@@ -108,7 +112,7 @@ fn reweight(residuals: &[f64], ref_scale: f64, spec: &RobustSpec) -> Result<(f64
             return Err(Error::Internal("robust weight underflowed".into()));
         }
     }
-    Ok((scale, weights))
+    Ok(scale)
 }
 
 fn workspace_per_row(terms: usize) -> usize {
@@ -124,24 +128,32 @@ struct IrlsOutcome {
     iterations: usize,
 }
 
-fn solve_irls(x: &[f64], y: &[f64], spec: &RobustSpec) -> Result<IrlsOutcome> {
+fn solve_irls_inner(
+    x: &[f64],
+    y: &[f64],
+    spec: &RobustSpec,
+    build_outputs: bool,
+) -> Result<IrlsOutcome> {
+    let n = y.len();
     let width = spec.names.len();
     let terms = width + usize::from(spec.intercept);
-    check_workspace(y.len().saturating_mul(workspace_per_row(terms)))?;
-    let rows = regression::design(x, y.len(), width, spec.intercept)?;
-    let ref_scale = response_mad(y, spec.intercept)?;
-    let (mut previous, (mut scale, mut weights)) = {
+    check_workspace(n.saturating_mul(workspace_per_row(terms)))?;
+    let rows = regression::design(x, n, width, spec.intercept)?;
+    let mut mad_scratch = Vec::with_capacity(n);
+    let ref_scale = response_mad(y, spec.intercept, &mut mad_scratch)?;
+    let mut weights = Vec::with_capacity(n);
+    let mut next_weights = Vec::with_capacity(n);
+    let (mut previous, mut scale) = {
         let initial = LeastSquares::fit(x, width, y, spec.intercept, None)?;
-        (
-            regression::fitted(&rows, initial.coefficients())?,
-            reweight(initial.residuals(), ref_scale, spec)?,
-        )
+        let fitted_init = regression::fitted(&rows, initial.coefficients())?;
+        let scale = reweight_into(initial.residuals(), ref_scale, spec, &mut weights)?;
+        (fitted_init, scale)
     };
     for iterations in 1..=spec.max_iterations {
         let update = LeastSquares::fit(x, width, y, spec.intercept, Some(&weights))?;
         let next = update.residuals();
         let fitted = regression::fitted(&rows, update.coefficients())?;
-        let (next_scale, next_weights) = reweight(next, ref_scale, spec)?;
+        let next_scale = reweight_into(next, ref_scale, spec, &mut next_weights)?;
         // An outlier can inflate the raw residual norm and hide a material
         // change in the fitted response. Measure both changes in MAD units.
         let threshold = spec.tolerance * scale;
@@ -154,20 +166,36 @@ fn solve_irls(x: &[f64], y: &[f64], spec: &RobustSpec) -> Result<IrlsOutcome> {
             return Ok(IrlsOutcome {
                 coefficients: update.coefficients().to_vec(),
                 scale: next_scale,
-                fitted,
-                residuals: next.to_vec(),
-                weights: next_weights,
+                fitted: if build_outputs { fitted } else { Vec::new() },
+                residuals: if build_outputs {
+                    next.to_vec()
+                } else {
+                    Vec::new()
+                },
+                weights: if build_outputs {
+                    next_weights
+                } else {
+                    Vec::new()
+                },
                 iterations,
             });
         }
         previous = fitted;
         scale = next_scale;
-        weights = next_weights;
+        std::mem::swap(&mut weights, &mut next_weights);
     }
     Err(Error::Internal(format!(
         "robust failed to converge after {} iterations",
         spec.max_iterations
     )))
+}
+
+fn solve_irls(x: &[f64], y: &[f64], spec: &RobustSpec) -> Result<IrlsOutcome> {
+    solve_irls_inner(x, y, spec, true)
+}
+
+fn solve_irls_coefficients(x: &[f64], y: &[f64], spec: &RobustSpec) -> Result<Vec<f64>> {
+    Ok(solve_irls_inner(x, y, spec, false)?.coefficients)
 }
 
 fn estimate(x: &[f64], y: &[f64], spec: &RobustSpec) -> Result<RobustFit> {
@@ -226,7 +254,7 @@ pub fn robust(x: &[f64], y: &[f64], spec: &RobustSpec) -> Result<RobustFit> {
             options,
             fit.names.len(),
             workspace_per_row(fit.names.len()),
-            |sample_x, sample_y| Ok(solve_irls(sample_x, sample_y, spec)?.coefficients),
+            |sample_x, sample_y| solve_irls_coefficients(sample_x, sample_y, spec),
         )?);
     }
     Ok(fit)
