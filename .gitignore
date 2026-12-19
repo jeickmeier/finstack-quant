@@ -137,8 +137,8 @@ docs/audits/
 .worktrees/
 .worktree/
 
-.superpowers/*
-.vscode/*
+.superpowers/
+.vscode/
 
 docs/reviews/
 

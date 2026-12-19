@@ -310,40 +310,16 @@ ignore = [
 [tool.ruff.lint.per-file-ignores]
 "**/*.pyi" = ["ALL"]
 "**/test_*.py" = ["S101"]
-"**/*_test.py" = ["S101"]
-"finstack-quant-py/tests/**/*.py" = ["S101", "S110", "S102", "C901", "PLR0915", "D100", "D101", "D102", "D103", "RUF001"]
-"finstack-quant-py/benches/**/*.py" = ["PLR0915"]
-"finstack-quant-py/benchmarks/**/*.py" = ["T201", "D100", "D101", "D102", "D103", "ANN", "S101"]
-"scripts/**/*.py" = ["T201", "C901", "PLR0915", "PERF401", "ANN", "BLE001", "S112", "PTH", "G004", "TRY401"]
+"finstack-quant-py/tests/**/*.py" = ["S101", "S102", "C901", "PLR0915", "D100", "D101", "D102", "D103", "RUF001"]
+"finstack-quant-py/benchmarks/**/*.py" = ["D102", "ANN", "S101"]
+"scripts/**/*.py" = ["T201", "C901", "PLR0915", "PERF401", "ANN", "BLE001", "S112"]
 # Documentation CLIs execute reviewed repository code using argument arrays, never a shell.
 "docs-site/gen/**/*.py" = ["T201", "S603"]
 "docs-site/gen/snippet_worker.py" = ["S102"] # Executing displayed Python is this worker's purpose.
 "docs-site/tests/**/*.py" = ["D103"]
 # Golden-fixture generation tooling (committed for provenance/regeneration, not library code).
 # N813: `import QuantLib as ql` is the universal QuantLib idiom.
-"finstack-quant/models/tests/golden/data/*.py" = ["T201", "ANN", "D103", "S101", "ERA001", "E402", "EXE001", "N813", "RUF046", "C408", "PLR0915", "C901"]
-# Calendar lunar-festival table generation tooling (committed for provenance/regeneration, not library code).
-"finstack-quant/core/data/*.py" = ["T201", "ANN", "D103", "S101", "EXE001"]
-".windsurf/skills/**/scripts/**/*.py" = ["T201"]
-"finstack-quant-py/examples/**/*.py" = [
-    "D100", "D101", "D103", "D205",  # Missing docstrings - examples are self-documenting
-    "ANN",  # Type annotations - examples prioritize readability
-    "T201",  # print() is expected in examples
-    "EXE001",  # Shebang without executable - fine for examples
-    "ERA001",  # Commented code can be instructional
-    "B007",  # Unused loop variables in demos
-    "E402",  # Import order less strict in examples
-    "PLW2901",  # Loop variable overwrites ok in demos
-    "BLE001",  # Blind except ok in examples
-    "S603", "S607",  # Subprocess security - examples are trusted
-    "ARG001",  # Unused arguments in example functions
-    "F401",  # Unused imports may be for demonstration
-    "PTH118", "PTH123",  # pathlib style not required
-    "C901", "PLR0915",  # Complexity limits relaxed
-    "E741",  # Ambiguous variable names in math examples
-    "RUF001",  # Unicode characters (math symbols)
-    "S112",  # try-except-continue ok in examples
-]
+"finstack-quant/models/tests/golden/data/*.py" = ["T201", "ANN", "D103", "S101", "ERA001", "E402", "EXE001", "N813", "RUF046", "C408"]
 
 # Configuration for pydocstyle (D rules)
 [tool.ruff.lint.pydocstyle]
