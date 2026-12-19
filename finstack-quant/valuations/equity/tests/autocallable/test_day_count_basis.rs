@@ -1,8 +1,6 @@
 //! Autocallable discounting with a fixed ACT/365F observation clock.
 //!
-//! Independent USD references verified by
-//! `scripts/golden/reference/exotics_equity_mc_reference.py`
-//! (`verify_autocall_day_count`) via NumPy Philox4x32-10 replay for
+//! Deterministic USD regression pins via Philox4x32-10 replay for
 //! AUTO_DC_TEST and the named scenarios (100,000 antithetic pairs).
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]

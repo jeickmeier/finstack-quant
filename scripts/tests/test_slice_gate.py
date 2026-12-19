@@ -8,13 +8,12 @@ from __future__ import annotations
 
 from pathlib import Path
 import re
-import sys
 import tomllib
 
 import pytest
 import yaml
 
-from scripts import slice_gate
+from scripts.ci import slice_gate
 
 ROOT = Path(__file__).resolve().parents[2]
 TASKS = tomllib.loads((ROOT / "mise.toml").read_text(encoding="utf-8"))["tasks"]
@@ -55,7 +54,7 @@ def test_every_stage_task_exists() -> None:
         ("finstack-quant-wasm/tests/scripts/prepare_schema.test.mjs", ["lint", "wasm-test", "gen-check"]),
         ("docs-site/content/docs/index.mdx", ["lint"]),
         # The notebooks read neither the WASM facade nor the checkers.
-        ("scripts/check_loc.py", ["lint", "gen-check", "python-test"]),
+        ("scripts/checks/check_loc.py", ["lint", "gen-check", "python-test"]),
         ("docs/decisions/financial/README.md", ["lint"]),
         ("INVARIANTS.md", ["lint"]),
         (".agents/rules/selective-test-running.mdc", ["lint"]),
@@ -76,7 +75,7 @@ def test_one_path_selects_its_stages(path: str, expected: list[str]) -> None:
         ".github/workflows/checks.yml",
         ".config/nextest.toml",
         "finstack-quant-wasm/package-lock.json",
-        "scripts/slice_gate.py",
+        "scripts/ci/slice_gate.py",
         "some-new-directory/file.txt",
         "unknown.cfg",
     ],
@@ -107,8 +106,7 @@ def test_selection_is_the_union_in_run_order_with_reasons() -> None:
 
 def test_every_tree_the_retired_key_check_reads_is_checked_by_lint() -> None:
     """Every CONTRACT_ROOTS x CONTRACT_SUFFIXES path selects lint and matches the schema-residue hook."""
-    sys.path.insert(0, str(ROOT / "scripts"))
-    from check_schema_residue import CONTRACT_ROOTS, CONTRACT_SUFFIXES
+    from scripts.codegen.check_schema_residue import CONTRACT_ROOTS, CONTRACT_SUFFIXES
 
     pre_commit = yaml.safe_load((ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8"))
     residue_hooks = [
@@ -177,7 +175,7 @@ def test_execution_groups_parallelize_independent_stages() -> None:
 
 def test_lint_runs_the_hooks_on_changed_files_or_everywhere_when_they_would_miss() -> None:
     """Hooks see the changed files; a deletion, build input or manifest runs the full Lint stage."""
-    existing = ["AGENTS.md", "scripts/check_loc.py"]
+    existing = ["AGENTS.md", "scripts/checks/check_loc.py"]
     full = ["mise", "run", "pre-commit-run"]
     assert slice_gate.lint_command(existing)[-3:] == ["--files", *existing]
     assert slice_gate.lint_command([*existing, "no/such/file.rs"]) == full

@@ -5242,7 +5242,7 @@ and migration mechanisms are tracked in
 [FOLLOW_UPS.md](docs/decisions/FOLLOW_UPS.md#implementation-and-lifecycle-follow-up).
 
 **Evidence status: legacy enforcement remains.** The
-[annotation checker](scripts/check_deprecated_annotations.py) still runs from
+[annotation checker](scripts/checks/check_deprecated_annotations.py) still runs from
 `rust-doc`; its annotation-format checks do not implement the accepted
 development replacement policy. Its remaining reconciliation is tracked in
 [FOLLOW_UPS.md](docs/decisions/FOLLOW_UPS.md#reconciliation-items).

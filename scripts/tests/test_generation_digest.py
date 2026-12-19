@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-_SCRIPT_PATH = Path(__file__).parents[1] / "generation_digest.py"
+_SCRIPT_PATH = Path(__file__).parents[1] / "codegen" / "generation_digest.py"
 _SPEC = importlib.util.spec_from_file_location("generation_digest", _SCRIPT_PATH)
 assert _SPEC is not None
 assert _SPEC.loader is not None

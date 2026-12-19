@@ -163,7 +163,7 @@ This is the one suite here that uses the shared `Expectation` type, so
 `GoldenAssert::expected` reads the tolerance out of the fixture.
 The original fixture used engine-generated targets. On 17 December 2026
 the four targets were recomputed independently with decimal logarithms at
-60 significant digits (`uv run --no-sync python -m scripts.golden.reference.realized_variance_reference`)
+60 significant digits (`uv run --no-sync python -m scripts.golden.academic.realized_variance_reference`)
 and rounded once to binary64. The first three
 estimators average their two supplied OHLC bars. Apply
 the fixture's annualization factor in each case. For Yang–Zhang use

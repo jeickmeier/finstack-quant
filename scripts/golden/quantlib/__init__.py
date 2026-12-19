@@ -1,6 +1,6 @@
-"""Native QuantLib fixture generators.
+"""Native QuantLib fixture generators and engine-backed references.
 
-Two families share this package:
+Two generator families share ``generate.py``:
 
 - **pricing** — ``finstack_quant.golden/1`` fixtures under
   ``valuations/tests/golden/data/pricing/quantlib/``
@@ -8,6 +8,10 @@ Two families share this package:
 - **attribution** — T0/T1 + expected attribution JSON under
   ``valuations/tests/data/quantlib_parity/``
   (``uv run python -m scripts.golden.quantlib.generate --family attribution --product all [--check]``)
+
+Single-purpose QuantLib-engine scripts live beside it:
+``lr_quantlib_reference.py``, ``implied_vol_reference.py``, and
+``bermudan_hw1f_greeks.py``.
 
 Schemas and scenarios differ on purpose; do not merge the fixture sets.
 """

@@ -200,14 +200,14 @@ correlation-delta bounds. They are checked only on the sealed target
 change that moves them is caught only by running the slow regression on that
 target.
 
-The [independent oracle generator](../scripts/golden/valuation_tranche_reference.py)
+The [independent oracle generator](../scripts/golden/academic/valuation_tranche_reference.py)
 documents its pinned NumPy/SciPy invocation. It consumes a reviewed Rust
 numerical diagnostic export, not the instrument-input fixture directly.
 With that reviewed export saved as `reviewed-export.json`, generate separate
 candidate outputs without overwriting the sealed fixture:
 
 ```bash
-uv run --no-project --with scipy==1.18.1 --with numpy==2.5.1 python scripts/golden/valuation_tranche_reference.py --input reviewed-export.json --output target/valuation-oracle/pins.json
+uv run --no-project --with scipy==1.18.1 --with numpy==2.5.1 python scripts/golden/academic/valuation_tranche_reference.py --input reviewed-export.json --output target/valuation-oracle/pins.json
 ```
 
 Full regeneration is expensive and distinct from the slow regression. The

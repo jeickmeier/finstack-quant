@@ -408,13 +408,13 @@ their links are deliberately slow. Use the scoped Rust tasks and the dev-profile
 Every profile is incremental, release and bench included: a rebuild reuses the
 front-end and codegen work of unchanged crates, while fat LTO still runs in full
 at link time. CI sets `CARGO_INCREMENTAL=0` because its build cache does not
-restore `target/incremental`. `python3 scripts/clean_workspace.py --incremental`
+restore `target/incremental`. `python3 scripts/ci/clean_workspace.py --incremental`
 reclaims the incremental caches.
 
 Benchmarks are measurement tasks and stay outside `mise run all`, nextest,
 `rust-fix`, and `rust-lint`. `rust-fmt` still formats bench sources. CI does not
 run them; use `mise run rust-bench` or `mise run rust-bench-crate` to measure locally.
-`scripts/materialization_bench.sh` runs the portfolio materialization
+`scripts/benchmarks/materialization_bench.sh` runs the portfolio materialization
 benchmarks in all three languages; see
 [`benchmarks/MATERIALIZATION_BENCHMARKS.md`](benchmarks/MATERIALIZATION_BENCHMARKS.md).
 

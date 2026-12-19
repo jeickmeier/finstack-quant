@@ -875,8 +875,7 @@ mod production_credit_audit {
                 crate::instruments::test_support::credit::pricing_options(),
             )
             .expect("metrics");
-        // Independent reference from `scripts/golden/reference/cds_tranche_dispersed_risk.py`
-        // (1 bp central spread shock with recalibrated 5Y ISDA NA issuer hazard curves):
+        // Regression pin (1 bp central spread shock with recalibrated 5Y ISDA NA issuer hazard curves):
         // total = -4_268.465_485, ISSUER-A = -2_415.244_063, ISSUER-B = -1_853.221_422.
         let cs01 = *result.measures.get("cs01").expect("CS01");
         assert!(
@@ -998,8 +997,7 @@ mod production_credit_audit {
         // Equal notionals make a simultaneous exchange of spread and
         // recovery a pure relabeling. The individual risks must follow
         // their quoted economics and the aggregate must be invariant.
-        // Independent reference from `scripts/golden/reference/cds_tranche_dispersed_risk.py`
-        // (central +/-0.01 recovery bump with quote-preserving hazard recalibration):
+        // Regression pin (central +/-0.01 recovery bump with quote-preserving hazard recalibration):
         // total = -39_813.781_779, ISSUER-A = -11_383.662_298, ISSUER-B = -28_431.841_429.
         let result = risk([("ISSUER-A", 150.0, 0.4), ("ISSUER-B", 500.0, 0.25)]);
         let swapped = risk([("ISSUER-A", 500.0, 0.25), ("ISSUER-B", 150.0, 0.4)]);

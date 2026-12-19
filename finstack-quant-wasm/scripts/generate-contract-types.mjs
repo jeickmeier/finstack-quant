@@ -10,7 +10,7 @@
 // another crate's artifact becomes a type import of that crate's module. A
 // name defined twice with different assertions is a generator error. The
 // barrels (`<crate>/index.ts`, `index.ts`) are written by
-// `scripts/sync_generated_ts_index.py`.
+// `scripts/codegen/sync_generated_ts_index.py`.
 //
 // A name that several crate bundles define is declared once, in
 // `types/generated/_common.ts`, when every bundle defines it with the same

@@ -7,7 +7,7 @@ import json
 import pytest
 
 from finstack_quant.valuations.instruments import price_instrument
-from scripts.golden.cdx_market import IG46, _calibrate, _rows
+from scripts.golden.bloomberg.cdx_market import IG46, _calibrate, _rows
 
 
 @pytest.mark.parametrize("path", sorted(IG46.parent.glob("cdx_*.json")), ids=lambda path: path.stem)

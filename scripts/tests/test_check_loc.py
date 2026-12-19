@@ -6,7 +6,7 @@ import importlib.util
 from pathlib import Path
 import sys
 
-_SCRIPT_PATH = Path(__file__).parents[1] / "check_loc.py"
+_SCRIPT_PATH = Path(__file__).parents[1] / "checks" / "check_loc.py"
 _SPEC = importlib.util.spec_from_file_location("check_loc", _SCRIPT_PATH)
 assert _SPEC is not None
 assert _SPEC.loader is not None
@@ -67,7 +67,7 @@ def test_strips_test_only_items_but_not_cfg_not_test(tmp_path: Path) -> None:
 
 def test_ci_fails_only_above_the_hard_limit(tmp_path: Path, monkeypatch, capsys) -> None:
     """`--ci` exits 1 for a file over the hard limit and 0 for one between the limits."""
-    monkeypatch.setattr(_MODULE, "__file__", str(tmp_path / "scripts" / "check_loc.py"))
+    monkeypatch.setattr(_MODULE, "__file__", str(tmp_path / "scripts" / "checks" / "check_loc.py"))
     _write(tmp_path / "finstack-quant/core/src/big.rs", "fn f() {}\n" * 1500)
     assert _MODULE.main(["--ci"]) == 0
     assert "1 Rust source file(s) between 1000 and 2000 lines" in capsys.readouterr().out

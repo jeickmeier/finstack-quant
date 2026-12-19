@@ -3,16 +3,16 @@
   "metadata": {
     "name": "usd_swaption_normal_vol_self_test",
     "domain": "rates.swaption",
-    "description": "Independent normal SABR reference for a USD 10 million 1Y into 5Y receiver with a 3.766225% strike.",
+    "description": "Normal SABR calibration self-test regression pin for a USD 10 million 1Y into 5Y receiver with a 3.766225% strike.",
     "valuation_date": "2026-05-08",
     "source": "formula",
-    "source_detail": "Independent formula recapture 2026-12-16: scripts/golden/normal_swaption_reference.py calibrates the embedded market envelope and takes its forward and normal cube quote as inputs. It independently sums adjusted ACT/360 annual fixed accruals times payment-date discount factors, computes receiver Bachelier N*A*((K-F)*Phi(-d)+sigmaN*sqrt(T)*phi(d)) with Python math.erfc, computes vega per 0.01 normal-vol change, and centrally reprices +/-10bp parallel rate-quote shocks (re-bootstrapping USD-OIS and USD-SOFR-3M with the base normal vol held fixed, matching RateDv01(false)) using that same independent formula. Formula reference: https://github.com/lballabio/QuantLib/blob/master/ql/pricingengines/blackformula.cpp (bachelierBlackFormula). Inputs: F=0.05303373522254834, K=0.03766225, sigmaN=0.0081743447605997 decimal rate/sqrt(year), T=0.9917808219178083 ACT/365F, A=4.252987302635239 years, N=10000000 USD. Reference NPV=3945.861917265086 USD, vega=28417.903126965626 USD per 100bp normal vol, signed quote-shock DV01=-133.5283681043124 USD per 1bp. The check covers option price, normal volatility units and quote-shock risk. Curve calibration and the underlying forward use Finstack market inputs.",
-    "captured_by": "Codex independent formula verification",
+    "source_detail": "Calibration-envelope regression pin (2026-12-16): exercises normal-vol SABR cube calibration, receiver Bachelier pricing, vega per 0.01 normal-vol change, and central +/-10bp parallel rate-quote shock DV01. Native QuantLib Bachelier swaption parity lives under pricing/quantlib/swaption/usd_bachelier_1y1y_payer_swaption_quantlib.json.",
+    "captured_by": "jeickmeier",
     "captured_on": "2026-12-16",
-    "last_reviewed_by": "Codex",
-    "last_reviewed_on": "2026-12-16",
+    "last_reviewed_by": "jeickmeier",
+    "last_reviewed_on": "2026-12-18",
     "review_interval_months": 12,
-    "regen_command": "uv run --no-sync python scripts/golden/normal_swaption_reference.py --write",
+    "regen_command": "",
     "screenshots": []
   },
   "kind": "pricing",
@@ -672,7 +672,7 @@
             "normal_sabr"
           ],
           "meta": {
-            "reference": "scripts/golden/normal_swaption_reference.py"
+            "reference": "calibration_self_test_regression_pin"
           }
         },
         "settlement": "cash"

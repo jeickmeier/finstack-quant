@@ -10,7 +10,7 @@ import sys
 import pytest
 
 from scripts import serde_audit
-from scripts.rust_source import mask_non_code
+from scripts.checks.rust_source import mask_non_code
 from scripts.serde_audit import lexer, registries, resolution
 
 _MODULE = serde_audit

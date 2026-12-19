@@ -277,7 +277,7 @@ The calibration envelope entry points (`calibrate`, `validateCalibration`,
 `dryRun`) throw `CalibrationEnvelopeError`, whose `kind` is the Rust execution
 category (`strict_load`, `solver_not_converged`, …) alongside the failing `stage`,
 `step_id`, `solver_diagnostics` and strict-load `diagnostics`. No export throws a bare string:
-`scripts/check_wasm_boundary.py` (run by `mise run wasm-lint`) rejects any
+`scripts/checks/check_wasm_boundary.py` (run by `mise run wasm-lint`) rejects any
 binding error that bypasses `crate::utils::to_js_err`.
 
 **Money.** `new core.Money(amount, currency)` takes a finite JavaScript `number`,
@@ -448,7 +448,7 @@ From the repository root:
 ```bash
 mise run wasm-build   # development web build (fast dev profile) -> pkg/
 mise run wasm-pkg     # web + node targets, release -> pkg/ and pkg-node/
-python3 scripts/clean_workspace.py --wasm   # remove wasm-pack output and wasm32 artifacts
+python3 scripts/ci/clean_workspace.py --wasm   # remove wasm-pack output and wasm32 artifacts
 ```
 
 Package-local equivalents:

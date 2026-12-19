@@ -23,7 +23,7 @@
 - `.pyi` stubs in `finstack-quant-py/finstack_quant/` carry the Python types and are the single source of Python docstrings: `build.rs` compiles each stub docstring into the runtime `__doc__`, and converted PyO3 owners take it with `#[doc = pydoc!("<module>", "<qualname>")]` instead of `///` prose (`finstack-quant-py/tests/test_runtime_docs.py` checks runtime == stub); structural parity tests live under `finstack-quant-py/tests/parity`, with behavioral parity tests alongside runtime tests such as `finstack-quant-py/tests/test_core_parity.py`
 - Parity contract: `finstack-quant-py/parity_contract.toml`
 - Example notebooks in `finstack-quant-py/examples/notebooks/`; runner script: `run_all_notebooks.py`
-- The docs site in `docs-site/` reads the engine; nothing under `finstack-quant/`, `finstack-quant-py/` or `finstack-quant-wasm/` may name that directory (enforced by `scripts/check_docs_boundary.py`). Input an engine test and the docs site both need lives in the engine tree
+- The docs site in `docs-site/` reads the engine; nothing under `finstack-quant/`, `finstack-quant-py/` or `finstack-quant-wasm/` may name that directory (enforced by `scripts/checks/check_docs_boundary.py`). Input an engine test and the docs site both need lives in the engine tree
 - This repository ships no UI components. An application that presents engine results uses the contract layer of the WASM package: the schema-generated types (`finstack-quant-wasm/types`), the schema-checking JSON codec (`finstack-quant-wasm/codec`) and the `schema` API, whose `"bundled"` profile is the self-contained schema the codec takes
 
 ## Build and Tooling
@@ -52,10 +52,10 @@
 ## Clippy Strictness
 
 - `#![deny(clippy::unwrap_used)]`, `#![deny(clippy::panic)]`, `#![forbid(unsafe_code)]` in binding crate
-- `too_many_arguments` threshold is 7, with no suppression outside `#[cfg(test)]`: a function with more inputs takes a params struct, and a Python or WASM entry point takes one params object (enforced by `scripts/check_lint_suppressions.py`)
+- `too_many_arguments` threshold is 7, with no suppression outside `#[cfg(test)]`: a function with more inputs takes a params struct, and a Python or WASM entry point takes one params object (enforced by `scripts/checks/check_lint_suppressions.py`)
 - `-D missing_docs` is enabled; all public struct fields need doc comments
 - `doc_overindented_list_items`: list item continuations use 2-space indent, not aligned to preceding text
-- `#[allow]`/`#[expect]` of `dead_code`, `unused_imports`, `clippy::expect_used`, `clippy::unwrap_used`, `clippy::too_many_arguments` or `missing_docs` is not permitted outside `#[cfg(test)]`: delete the item, `cfg`-gate it, or propagate the error (enforced by `scripts/check_lint_suppressions.py`). Fix any other lint before reaching for `#[allow(...)]`
+- `#[allow]`/`#[expect]` of `dead_code`, `unused_imports`, `clippy::expect_used`, `clippy::unwrap_used`, `clippy::too_many_arguments` or `missing_docs` is not permitted outside `#[cfg(test)]`: delete the item, `cfg`-gate it, or propagate the error (enforced by `scripts/checks/check_lint_suppressions.py`). Fix any other lint before reaching for `#[allow(...)]`
 
 ## Public API Documentation Contract
 

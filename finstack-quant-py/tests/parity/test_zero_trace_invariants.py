@@ -440,7 +440,7 @@ def test_no_legacy_runtime_documentation() -> None:
         macros,
     )
 
-    checker_path = ROOT / "scripts/check_pyo3_no_inline_docs.py"
+    checker_path = ROOT / "scripts/checks/check_pyo3_no_inline_docs.py"
     module_name = "_finstack_check_pyo3_no_inline_docs"
     spec = importlib.util.spec_from_file_location(module_name, checker_path)
     assert spec is not None
@@ -492,13 +492,13 @@ def test_no_retired_exemptions() -> None:
     assert not (PYTHON / "wire_coerced_keys.toml").exists()
     assert not (PYTHON / "tests/test_wire_coerced_keys.py").exists()
     assert not (ROOT / "scripts/lint_suppressions_backlog.txt").exists()
-    lint_check = (ROOT / "scripts/check_lint_suppressions.py").read_text(encoding="utf-8")
+    lint_check = (ROOT / "scripts/checks/check_lint_suppressions.py").read_text(encoding="utf-8")
     assert re.search(r"\b(?:load_backlog|apply_backlog)\b", lint_check) is None
     repr_exemptions = _assigned(PYTHON / "tests/test_repr.py", "NO_REPR")
     assert repr_exemptions is None or not ast.literal_eval(repr_exemptions)
     parity = PYTHON / "tests/parity/test_parity_ledger.py"
     assert re.search(r"\bPROPERTY_CHECKED_PREFIXES\b", parity.read_text(encoding="utf-8")) is None
-    checker = ROOT / "scripts/check_python_input_forms.py"
+    checker = ROOT / "scripts/checks/check_python_input_forms.py"
     assert _assigned(checker, "TEXT_PARAMETERS") is None
     assert _assigned(checker, "_READ_BY_HAND") is None
     named = _assigned(checker, "JSON_NAMED")
@@ -507,10 +507,10 @@ def test_no_retired_exemptions() -> None:
     untyped = _assigned(checker, "UNTYPED_DICTS")
     assert isinstance(untyped, ast.Dict)
     assert len(untyped.keys) == 2
-    prover = ROOT / "scripts/prove_python_wire_host_types.py"
+    prover = ROOT / "scripts/codegen/prove_python_wire_host_types.py"
     assert _assigned(prover, "RECIPES") is None
     assert re.search(r"\bdef\s+recipe_instances\b", prover.read_text(encoding="utf-8")) is None
-    wire_gen = ROOT / "scripts/generate_python_wire_types.py"
+    wire_gen = ROOT / "scripts/codegen/generate_python_wire_types.py"
     overlays = _assigned(wire_gen, "SCALAR_OVERLAYS")
     assert isinstance(overlays, ast.Dict)
     assert "Date" not in ast.literal_eval(overlays)

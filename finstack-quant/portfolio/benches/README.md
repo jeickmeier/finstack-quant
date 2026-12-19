@@ -171,10 +171,10 @@ Environment variables it reads:
 The release workflow drives it through mise rather than by hand:
 
 ```bash
-scripts/materialization_bench.sh fixtures        # regenerate deterministic fixtures
-scripts/materialization_bench.sh rust-compare    # compare against the checked-in baseline
-scripts/materialization_bench.sh rust-baseline   # re-establish the baseline (guarded)
-scripts/materialization_bench.sh doc-check       # verify tracked digests and baselines
+scripts/benchmarks/materialization_bench.sh fixtures        # regenerate deterministic fixtures
+scripts/benchmarks/materialization_bench.sh rust-compare    # compare against the checked-in baseline
+scripts/benchmarks/materialization_bench.sh rust-baseline   # re-establish the baseline (guarded)
+scripts/benchmarks/materialization_bench.sh doc-check       # verify tracked digests and baselines
 ```
 
 The tracked record lives in

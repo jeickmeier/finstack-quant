@@ -6,7 +6,7 @@ import importlib.util
 from pathlib import Path
 import sys
 
-_SCRIPT_PATH = Path(__file__).parents[1] / "check_lint_suppressions.py"
+_SCRIPT_PATH = Path(__file__).parents[1] / "checks" / "check_lint_suppressions.py"
 _SPEC = importlib.util.spec_from_file_location("check_lint_suppressions", _SCRIPT_PATH)
 assert _SPEC is not None
 assert _SPEC.loader is not None
@@ -129,7 +129,7 @@ def test_rejects_sibling_test_files_other_than_tests_rs(tmp_path: Path) -> None:
 def test_report_mode_does_not_fail(tmp_path: Path, monkeypatch, capsys) -> None:
     """`--report` lists findings with exit 0; without it the same findings exit 1."""
     _write(tmp_path / "finstack-quant/core/src/lib.rs", "#[allow(unused_imports)]\nuse a::b;\n")
-    monkeypatch.setattr(_MODULE, "__file__", str(tmp_path / "scripts" / "check_lint_suppressions.py"))
+    monkeypatch.setattr(_MODULE, "__file__", str(tmp_path / "scripts" / "checks" / "check_lint_suppressions.py"))
     assert _MODULE.main(["--report"]) == 0
     assert _MODULE.main([]) == 1
     assert "suppresses unused_imports" in capsys.readouterr().out

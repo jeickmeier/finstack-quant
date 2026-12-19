@@ -1,0 +1,896 @@
+# Origin of every test data file across all ledgered directories.
+# `scripts/checks/check_fixture_origins.py` enforces this ledger recursively with
+# `[unverified]` and the retired `[generator.*]` table banned. Valid tables:
+# `[inputs]`, `[vendor]`, `[earlier]`, `[regression_pin]`,
+# `[external_generator.<name>]`, and `[cited_formula.<name>]`.
+
+[cited_formula.cms_floorlet]
+script = "scripts/golden/academic/cms_floorlet_reference.py"
+files = [
+    "finstack-quant/valuations/tests/golden/data/pricing/regression_goldens/cms_option/usd_10y_cms_floorlet_atm_hagan_ref.json",
+]
+
+[cited_formula.realized_variance_reference]
+script = "scripts/golden/academic/realized_variance_reference.py"
+files = [
+    "finstack-quant/core/tests/golden/data/realized_variance.json",
+]
+
+[cited_formula.sabr_smile_reference]
+script = "scripts/golden/academic/sabr_smile_reference.py"
+files = [
+    "finstack-quant/models/tests/data/market_data/sabr/beta0_normal_smile.json",
+    "finstack-quant/models/tests/data/market_data/sabr/beta1_smile.json",
+    "finstack-quant/models/tests/data/market_data/sabr/beta_half_smile.json",
+]
+
+[external_generator.core_calendar_quantlib]
+script = "finstack-quant/core/tests/golden/generate_calendar_quantlib.py"
+files = [
+    "finstack-quant/core/tests/golden/data/calendar_quantlib.json",
+]
+
+[external_generator.core_daycount_quantlib]
+script = "finstack-quant/core/tests/golden/generate_daycount_quantlib.py"
+files = [
+    "finstack-quant/core/tests/golden/data/daycount_quantlib.json",
+]
+
+[external_generator.core_schedule_quantlib]
+script = "finstack-quant/core/tests/golden/generate_schedule_quantlib.py"
+files = [
+    "finstack-quant/core/tests/golden/data/schedule_quantlib.json",
+]
+
+[external_generator.curve_fit_reference]
+script = "finstack-quant/curve_fit/tests/data/reference/generate.R"
+files = [
+    "finstack-quant/curve_fit/tests/data/reference/categorical_fit.json",
+    "finstack-quant/curve_fit/tests/data/reference/constrained_fit.json",
+    "finstack-quant/curve_fit/tests/data/reference/huber_fit.json",
+    "finstack-quant/curve_fit/tests/data/reference/joint_fit.json",
+    "finstack-quant/curve_fit/tests/data/reference/serving_curve.json",
+    "finstack-quant/curve_fit/tests/data/reference/spline_fit.json",
+]
+
+[external_generator.econ_ardl]
+script = "finstack-quant/econ/tests/golden/ardl.R"
+files = [
+    "finstack-quant/econ/tests/golden/ardl.json",
+]
+
+[external_generator.econ_arima]
+script = "finstack-quant/econ/tests/golden/arima.R"
+files = [
+    "finstack-quant/econ/tests/golden/arima.json",
+]
+
+[external_generator.econ_conditional]
+script = "finstack-quant/econ/tests/golden/conditional.R"
+files = [
+    "finstack-quant/econ/tests/golden/conditional.json",
+]
+
+[external_generator.econ_did]
+script = "finstack-quant/econ/tests/golden/did.R"
+files = [
+    "finstack-quant/econ/tests/golden/did.json",
+]
+
+[external_generator.econ_finance]
+script = "finstack-quant/econ/tests/golden/finance.py"
+files = [
+    "finstack-quant/econ/tests/golden/finance.json",
+]
+
+[external_generator.econ_forecast_inference]
+script = "finstack-quant/econ/tests/golden/forecast_inference.R"
+files = [
+    "finstack-quant/econ/tests/golden/forecast_inference.json",
+]
+
+[external_generator.econ_investment_cases]
+script = "finstack-quant/econ/tests/golden/investment_cases.py"
+files = [
+    "finstack-quant/econ/tests/golden/investment_cases.json",
+]
+
+[external_generator.econ_io]
+script = "finstack-quant/econ/tests/golden/io.R"
+files = [
+    "finstack-quant/econ/tests/golden/io.json",
+]
+
+[external_generator.econ_iv_gmm]
+script = "finstack-quant/econ/tests/golden/iv_gmm.py"
+files = [
+    "finstack-quant/econ/tests/golden/gmm.json",
+    "finstack-quant/econ/tests/golden/iv.json",
+]
+
+[external_generator.econ_kalman]
+script = "finstack-quant/econ/tests/golden/kalman.R"
+files = [
+    "finstack-quant/econ/tests/golden/kalman.json",
+]
+
+[external_generator.econ_linear]
+script = "finstack-quant/econ/tests/golden/linear.R"
+files = [
+    "finstack-quant/econ/tests/golden/linear.json",
+]
+
+[external_generator.econ_logit]
+script = "finstack-quant/econ/tests/golden/logit.R"
+files = [
+    "finstack-quant/econ/tests/golden/logit.json",
+]
+
+[external_generator.econ_panel]
+script = "finstack-quant/econ/tests/golden/panel.R"
+files = [
+    "finstack-quant/econ/tests/golden/panel.json",
+]
+
+[external_generator.econ_pca]
+script = "finstack-quant/econ/tests/golden/pca.R"
+files = [
+    "finstack-quant/econ/tests/golden/pca.json",
+]
+
+[external_generator.econ_quantile]
+script = "finstack-quant/econ/tests/golden/quantile.R"
+files = [
+    "finstack-quant/econ/tests/golden/quantile.json",
+]
+
+[external_generator.econ_rd]
+script = "finstack-quant/econ/tests/golden/rd.R"
+files = [
+    "finstack-quant/econ/tests/golden/rd.json",
+]
+
+[external_generator.econ_robust]
+script = "finstack-quant/econ/tests/golden/robust.R"
+files = [
+    "finstack-quant/econ/tests/golden/robust.json",
+]
+
+[external_generator.econ_series]
+script = "finstack-quant/econ/tests/golden/series.R"
+files = [
+    "finstack-quant/econ/tests/golden/series.json",
+]
+
+[external_generator.econ_structural]
+script = "finstack-quant/econ/tests/golden/structural.R"
+files = [
+    "finstack-quant/econ/tests/golden/structural.json",
+]
+
+[external_generator.econ_two_way]
+script = "finstack-quant/econ/tests/golden/two_way.R"
+files = [
+    "finstack-quant/econ/tests/golden/two_way.json",
+]
+
+[external_generator.econ_var]
+script = "finstack-quant/econ/tests/golden/var.R"
+files = [
+    "finstack-quant/econ/tests/golden/var.json",
+]
+
+[external_generator.econ_vintages]
+script = "finstack-quant/econ/tests/golden/vintages.R"
+files = [
+    "finstack-quant/econ/tests/golden/vintages.json",
+]
+
+[external_generator.econ_volatility]
+script = "finstack-quant/econ/tests/golden/volatility.py"
+files = [
+    "finstack-quant/econ/tests/golden/volatility.json",
+]
+
+[external_generator.lr_quantlib]
+script = "scripts/golden/quantlib/lr_quantlib_reference.py"
+files = [
+    "finstack-quant/models/tests/fixtures/production_lr_quantlib.json",
+]
+
+[external_generator.quantlib]
+script = "scripts/golden/quantlib/generate.py"
+files = [
+    "finstack-quant/valuations/tests/data/quantlib_parity/bond_5pct_10y_usd.json",
+    "finstack-quant/valuations/tests/data/quantlib_parity/fx_forward_1y_eurusd.json",
+    "finstack-quant/valuations/tests/data/quantlib_parity/irs_5y_usd.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/asian_option/spx_arithmetic_asian_call_1y_monte_carlo_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/asian_option/spx_arithmetic_asian_call_1y_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/asian_option/spx_geometric_asian_call_1y_monte_carlo_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/asian_option/spx_geometric_asian_call_1y_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/asian_option/spx_heston_geometric_asian_call_1y_monte_carlo_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/barrier_option/spx_down_out_call_1y_monte_carlo_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/barrier_option/spx_down_out_call_1y_pde_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/barrier_option/spx_down_out_call_1y_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/barrier_option/spx_heston_down_out_call_1y_monte_carlo_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/basis_swap/usd_basis_swap_1m3m_5y_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/bermudan_swaption/usd_hull_white_5nc1_bermudan_payer_swaption_monte_carlo_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/bermudan_swaption/usd_hull_white_5nc1_bermudan_payer_swaption_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/bond/usd_amortizing_4pct_2031_analytics_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/bond/usd_fixed_10y_risk_free_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/bond/usd_fixed_5pct_2035_seasoned_analytics_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/bond/usd_fixed_5y_hazard_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/bond/usd_fixed_callable_8y_oas_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/bond/usd_floating_5y_hazard_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/bond/usd_floating_5y_risk_free_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/bond/usd_zero_coupon_2032_analytics_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/bond_future/ust_10y_bond_future_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/cap_floor/usd_bachelier_floorlet_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/cap_floor/usd_black_cap_1y_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/cap_floor/usd_black_caplet_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/cap_floor/usd_hull_white_cap_2y_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/cds/cds_quantlib_flat_hazard_decomposition.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/cds/cds_quantlib_flat_hazard_forward_start.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/cds_index/cds_index_quantlib_flat_hazard_single_curve.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/cds_option/cds_option_quantlib_single_name_front_end_protection.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/cds_tranche/homogeneous_gaussian_3_7_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/cliquet_option/spx_additive_cliquet_1y_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/cms_option/usd_cms10y_caplet_1y_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/cms_spread_option/usd_cms10y2y_spread_call_1y_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/cms_swap/usd_cms10y_swap_2y_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/commodity_asian_option/wti_arithmetic_asian_call_1y_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/commodity_forward/wti_forward_6m_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/commodity_future/iron_ore_average_future_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/commodity_future_option/wti_future_call_dec26_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/commodity_spot_option/wti_black76_call_1y_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/commodity_spread_option/crack_spread_kirk_call_1y_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/commodity_spread_option/crack_spread_kirk_put_1y_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/commodity_swap/natgas_swap_3m_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/commodity_swaption/wti_swaption_black76_call_6m_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/commodity_swaption/wti_swaption_black76_put_6m_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/convertible/usd_convertible_zero_coupon_3y_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/deposit/usd_deposit_3m.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/equity_future/spx_future_3m_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/equity_future_option/spx_future_put_sep26_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/equity_option/spx_american_atm_call_high_dividend_1y_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/equity_option/spx_american_atm_put_1y_pde_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/equity_option/spx_american_atm_put_1y_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/equity_option/spx_atm_call_1y_pde_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/equity_option/spx_atm_call_1y_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/equity_option/spx_atm_call_two_cash_dividends_1y_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/equity_option/spx_bermudan_atm_put_1y_quarterly_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/equity_option/spx_heston_atm_call_1y_monte_carlo_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/equity_option/spx_heston_atm_call_1y_pde_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/equity_option/spx_heston_atm_call_1y_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/equity_option/spx_heston_otm_put_1y_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/equity_total_return_future/sx5e_total_return_future_dec27_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/equity_total_return_swap/spx_total_return_swap_6m_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/fra/usd_fra_3x6_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/fx_barrier_option/eurusd_up_in_call_rebate_at_expiry_3m_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/fx_barrier_option/eurusd_up_out_call_3m_monte_carlo_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/fx_barrier_option/eurusd_up_out_call_3m_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/fx_barrier_option/eurusd_up_out_call_rebate_at_hit_3m_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/fx_digital_option/eurusd_cash_digital_call_3m_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/fx_forward/eurusd_1y_forward_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/fx_future/eurusd_future_dec26_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/fx_future_option/eurusd_future_call_dec26_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/fx_option/eurusd_atm_call_3m_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/fx_spot/eurusd_spot_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/fx_swap/eurusd_fx_swap_3m_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/fx_touch_option/eurusd_down_one_touch_at_expiry_6m_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/fx_touch_option/eurusd_up_no_touch_6m_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/fx_touch_option/eurusd_up_one_touch_at_hit_6m_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/fx_variance_swap/eurusd_variance_swap_1y_skew_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/inflation_cap_floor/usd_yoy_inflation_cap_black_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/inflation_cap_floor/usd_yoy_inflation_floor_normal_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/inflation_linked_bond/usd_inflation_linked_bond_5y_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/inflation_swap/usd_zc_inflation_swap_5y_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/interest_rate_future_option/sofr_future_put_dec26_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/ir_future/sofr_3m_quarterly_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/irs/usd_sofr_ois_5y_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/irs/usd_term_sofr_5y_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/lookback_option/spx_fixed_lookback_call_1y_monte_carlo_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/lookback_option/spx_fixed_lookback_call_1y_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/lookback_option/spx_floating_lookback_call_1y_monte_carlo_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/lookback_option/spx_floating_lookback_call_1y_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/market_envelope_smoke/usd_deposit_3m_envelope.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/ndf/usdcny_ndf_6m_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/quanto_option/nky_usd_quanto_call_1y_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/range_accrual/spx_range_accrual_1y_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/repo/usd_term_repo_4w_seasoned_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/swaption/usd_bachelier_1y1y_payer_swaption_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/swaption/usd_black_1y1y_payer_swaption_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/swaption/usd_hull_white_1y5y_payer_swaption_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/term_loan/usd_fixed_amortizing_term_loan_3y_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/trs_fixed_income_index/us_corp_trs_6m_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/variance_swap/spx_variance_swap_1y_skew_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/volatility_index_future/vix_future_sep26_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/volatility_index_future_option/vix_future_call_aug26_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/xccy_swap/usdeur_xccy_swap_5y_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/quantlib/yoy_inflation_swap/usd_yoy_inflation_swap_3y_quantlib.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/regression_goldens/convertible/usd_convertible_tf_atm_3y.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/regression_goldens/convertible/usd_convertible_tf_itm_3y.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/regression_goldens/convertible/usd_convertible_tf_otm_3y.json",
+]
+
+[external_generator.quantlib_implied_vol]
+script = "scripts/golden/quantlib/implied_vol_reference.py"
+files = [
+    "finstack-quant/models/tests/fixtures/quantlib_implied_vol.json",
+]
+
+[external_generator.registry_snapshot]
+script = "finstack-quant/valuations/tests/valuations/registry_snapshot.rs"
+files = [
+    "finstack-quant/valuations/tests/data/registry_snapshot.json",
+]
+
+[external_generator.tranche_loss]
+script = "scripts/golden/academic/tranche_loss_reference.py"
+files = [
+    "finstack-quant/valuations/credit/tests/fixtures/production_tranche_loss_reference.json",
+]
+
+[external_generator.wasm_facade_snapshots]
+script = "finstack-quant-wasm/scripts/gen-facade-snapshots.mjs"
+files = [
+    "finstack-quant-wasm/tests/facade/schema_parity.golden.json",
+]
+
+[vendor]
+files = [
+    "finstack-quant/core/tests/data/sobol_directions.csv",
+    "finstack-quant/core/tests/data/sobol_joe_kuo_d2_40.txt",
+    "finstack-quant/core/tests/dates/fixtures/japan_public_holidays.csv",
+    "finstack-quant/core/tests/dates/fixtures/japan_service_holidays.csv",
+    "finstack-quant/core/tests/dates/fixtures/published_sessions.csv",
+    "finstack-quant/core/tests/dates/fixtures/published_weekday_closures.csv",
+    "finstack-quant/valuations/tests/golden/data/pricing/bloomberg/bond/bhccn_10_2032_callable_bloomberg.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/bloomberg/bond/ibm_eur_2034_callable_bloomberg.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/bloomberg/cap_floor/usd_cap_5y_atm_black.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/bloomberg/cap_floor/usd_cap_5y_atm_black__cashflows.csv",
+    "finstack-quant/valuations/tests/golden/data/pricing/bloomberg/cds/cds_5y_par_spread.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/bloomberg/cds_index/cdx_hy_47_cbbt_bid.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/bloomberg/cds_index/cdx_hy_47_manual.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/bloomberg/cds_index/cdx_ig_47_cbbt_ask.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/bloomberg/cds_index/cdx_ig_47_manual.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/bloomberg/cds_option/cdx_hy_47_01_receiver_99_8950px_mar27.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/bloomberg/cds_option/cdx_hy_47_02_receiver_99_8950px_mar27.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/bloomberg/cds_option/cdx_hy_47_03_receiver_105_0924px_mar27.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/bloomberg/cds_option/cdx_hy_47_07_receiver_atm_mar27.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/bloomberg/cds_option/cdx_hy_47_08_payer_atm_mar27.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/bloomberg/cds_option/cdx_hy_47_09_payer_100px_mar27.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/bloomberg/cds_option/cdx_hy_47_10_receiver_100px_mar27.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/bloomberg/cds_option/cdx_ig_46_payer_atm_jun26.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/bloomberg/cds_option/cdx_ig_47_01_payer_67_1961bp_jan27.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/bloomberg/cds_option/cdx_ig_47_02_receiver_67_1961bp_jan27.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/bloomberg/cds_option/cdx_ig_47_03_receiver_67_1961bp_mar27.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/bloomberg/cds_option/cdx_ig_47_04_payer_67_2033bp_mar27.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/bloomberg/cds_option/cdx_ig_47_05_payer_100bp_mar27.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/bloomberg/cds_option/cdx_ig_47_06_receiver_100bp_mar27.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/bloomberg/cds_option/cdx_ig_47_10_receiver_atm_mar27.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/bloomberg/cds_option/cdx_ig_47_17_payer_atm_mar27.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/bloomberg/cds_option/cdx_ig_47_18_receiver_100bp_jan27.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/bloomberg/cds_option/cdx_ig_47_19_payer_100bp_jan27.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/bloomberg/cds_option/cdx_ig_47_20_receiver_atm_mar27.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/bloomberg/cds_option/cdx_ig_47_21_receiver_atm_mar27.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/bloomberg/fra/cashflows.csv",
+    "finstack-quant/valuations/tests/golden/data/pricing/bloomberg/fra/eur_fra_2x5_20261216.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/bloomberg/fra/usd_fra_2x5_20261216.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/bloomberg/fra/usd_fra_2x5_5pct_20261216.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/bloomberg/fra/usd_fra_2x5_par_20261216.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/bloomberg/fra/usd_fra_3x6.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/bloomberg/fra/usd_fra_3x6_20261216.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/bloomberg/irs/usd_sofr_5y_receive_fixed_swpm.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/bloomberg/swaption/usd_swaption_1y_into_5y_payer_5pct_20261216.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/bloomberg/swaption/usd_swaption_1y_into_5y_payer_atm_20261216.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/bloomberg/swaption/usd_swaption_1y_into_5y_receiver_20261216_2144.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/bloomberg/swaption/usd_swaption_1y_into_5y_receiver_atm_20260502.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/bloomberg/swaption/usd_swaption_1y_into_5y_receiver_atm_20261216.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/bloomberg/swaption/usd_swaption_2y_into_5y_receiver_atm_20261216.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/regression_goldens/barrier_option/dow_call_degenerate_bs.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/regression_goldens/cds_tranche/hw2004_t7_rho10_equity_0_3.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/regression_goldens/cds_tranche/hw2004_t7_rho10_junior_mezz_3_6.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/regression_goldens/cds_tranche/hw2004_t7_rho10_senior_mezz_6_10.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/regression_goldens/cds_tranche/hw2004_t7_rho10_super_senior_10_100.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/regression_goldens/cds_tranche/hw2004_t7_rho30_equity_0_3.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/regression_goldens/cds_tranche/hw2004_t7_rho30_junior_mezz_3_6.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/regression_goldens/cds_tranche/hw2004_t7_rho30_senior_mezz_6_10.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/regression_goldens/cds_tranche/hw2004_t7_rho30_super_senior_10_100.json",
+]
+
+[inputs]
+files = [
+    "finstack-quant-py/tests/data/models_parity_inputs.json",
+    "finstack-quant-py/tests/data/sparse_vega.json",
+    "finstack-quant-py/tests/fixtures/currency_ladder.json",
+    "finstack-quant-py/tests/fixtures/merton_report_parity_inputs.json",
+    "finstack-quant-py/tests/fixtures/statements_parity_inputs.json",
+    "finstack-quant-wasm/tests/facade/golden/sculpting_requests.json",
+    "finstack-quant-wasm/tests/facade/statements_negative_swap.fixture.json",
+    "finstack-quant-wasm/tests/typescript/tsconfig.esnext-disposable.json",
+    "finstack-quant-wasm/tests/typescript/tsconfig.libcheck.json",
+    "finstack-quant-wasm/tests/typescript/tsconfig.nodenext.json",
+    "finstack-quant/analytics/tests/data/beta_sample.json",
+    "finstack-quant/analytics/tests/data/performance_prices.json",
+    "finstack-quant/attribution/tests/attribution/json_examples/bond_attribution_parallel.example.json",
+    "finstack-quant/attribution/tests/fixtures/production_convertible_credit.json",
+    "finstack-quant/attribution/tests/fixtures/production_gross_carry.json",
+    "finstack-quant/cashflows/benches/data/credit_inputs.json",
+    "finstack-quant/cashflows/benches/data/fixings_overnight.json",
+    "finstack-quant/cashflows/benches/data/fixings_term.json",
+    "finstack-quant/cashflows/benches/data/replay_inputs.json",
+    "finstack-quant/cashflows/benches/data/sloped_monthly.json",
+    "finstack-quant/cashflows/tests/cashflows/examples/amortization_linear_to.example.json",
+    "finstack-quant/cashflows/tests/cashflows/examples/amortization_step_remaining.example.json",
+    "finstack-quant/cashflows/tests/cashflows/examples/coupon_type_cash.example.json",
+    "finstack-quant/cashflows/tests/cashflows/examples/coupon_type_split.example.json",
+    "finstack-quant/cashflows/tests/cashflows/examples/default_model_constant.example.json",
+    "finstack-quant/cashflows/tests/cashflows/examples/default_model_sda_100.example.json",
+    "finstack-quant/cashflows/tests/cashflows/examples/fee_spec_fixed.example.json",
+    "finstack-quant/cashflows/tests/cashflows/examples/fee_spec_periodic_bp.example.json",
+    "finstack-quant/cashflows/tests/cashflows/examples/fee_tier.example.json",
+    "finstack-quant/cashflows/tests/cashflows/examples/fixed_coupon_spec.example.json",
+    "finstack-quant/cashflows/tests/cashflows/examples/floating_coupon_spec.example.json",
+    "finstack-quant/cashflows/tests/cashflows/examples/floating_rate_spec.example.json",
+    "finstack-quant/cashflows/tests/cashflows/examples/notional_par.example.json",
+    "finstack-quant/cashflows/tests/cashflows/examples/notional_percent_per_period.example.json",
+    "finstack-quant/cashflows/tests/cashflows/examples/prepayment_model_constant.example.json",
+    "finstack-quant/cashflows/tests/cashflows/examples/prepayment_model_psa_100.example.json",
+    "finstack-quant/cashflows/tests/cashflows/examples/recovery_model_standard.example.json",
+    "finstack-quant/cashflows/tests/cashflows/examples/schedule_params_usd_act360.example.json",
+    "finstack-quant/core/benches/data/canonical_inputs.json",
+    "finstack-quant/core/benches/data/close_inputs.json",
+    "finstack-quant/core/benches/data/cpi_inputs.json",
+    "finstack-quant/core/benches/data/discount_inputs.json",
+    "finstack-quant/core/benches/data/lm_inputs.json",
+    "finstack-quant/core/benches/data/ohlc_inputs.json",
+    "finstack-quant/core/benches/data/ols_inputs.json",
+    "finstack-quant/core/benches/data/price_inputs.json",
+    "finstack-quant/core/benches/data/projection_inputs.json",
+    "finstack-quant/core/tests/data/canonical/market_context_state.json",
+    "finstack-quant/core/tests/math/fixtures/nyse_30y.json",
+    "finstack-quant/core/tests/math/fixtures/ohlc.json",
+    "finstack-quant/core/tests/math/fixtures/online_pairs.json",
+    "finstack-quant/core/tests/math/fixtures/pnl_2048.json",
+    "finstack-quant/curve_fit/tests/data/model_spec.json",
+    "finstack-quant/econ/tests/data/quarterly_mixed_panel.json",
+    "finstack-quant/econ/tests/golden/host_rejections.json",
+    "finstack-quant/econ/tests/golden/investment_methods.json",
+    "finstack-quant/factor/benches/support/covariance_lags.json",
+    "finstack-quant/factor/benches/support/credit_panel.json",
+    "finstack-quant/factor/benches/support/credit_t1.json",
+    "finstack-quant/factor/benches/support/legacy_credit.json",
+    "finstack-quant/factor/tests/data/canonical/credit_factor_model.json",
+    "finstack-quant/factor/tests/data/canonical/factor_model_config.json",
+    "finstack-quant/factor/tests/data/double_beta.json",
+    "finstack-quant/factor/tests/data/monthly_credit.json",
+    "finstack-quant/factor/tests/data/peer_credit.json",
+    "finstack-quant/models/src/rates/dtsm/fixtures/clean.csv",
+    "finstack-quant/models/src/rates/dtsm/fixtures/dated.csv",
+    "finstack-quant/models/src/rates/dtsm/fixtures/long.csv",
+    "finstack-quant/models/src/rates/dtsm/fixtures/three_factor.csv",
+    "finstack-quant/models/src/rates/dtsm/fixtures/three_factor_vectorized.csv",
+    "finstack-quant/portfolio/tests/data/canonical/portfolio_materialization.json",
+    "finstack-quant/portfolio/tests/data/simm_margin_without_bucketed_credit.json",
+    "finstack-quant/scenarios/tests/data/canonical/scenario.json",
+    "finstack-quant/scenarios/tests/data/templates_built.json",
+    "finstack-quant/statements-analytics/tests/data/agency_style_rating_scales.json",
+    "finstack-quant/statements/tests/data/canonical/financial_model.json",
+    "finstack-quant/statements/tests/data/source/label_variants.json",
+    "finstack-quant/statements/tests/data/source/three_statements.mapping.json",
+    "finstack-quant/statements/tests/data/wire_admission.json",
+    "finstack-quant/tests/fixtures/credit_review_vintages.json",
+    "finstack-quant/valuations/fixed-income/tests/term_loan/quarterly_resets.json",
+    "finstack-quant/valuations/tests/data/canonical/calibration.json",
+    "finstack-quant/valuations/tests/data/canonical/instrument.json",
+    "finstack-quant/valuations/tests/fixtures/revolver_act360.json",
+    "finstack-quant/valuations/tests/golden/known_non_executable.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/agency_cmo.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/agency_mbs_passthrough.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/agency_tba.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/asian_option.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/asset_backed_facility.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/autocallable.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/barrier_option.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/basis_swap.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/basket.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/bermudan_swaption.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/bond.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/bond_future.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/callable_range_accrual.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/cap_floor.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/cds_index.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/cds_option.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/cds_tranche.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/cliquet_option.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/cms_option.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/cms_spread_option.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/cms_swap.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/commodity_asian_option.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/commodity_forward.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/commodity_future.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/commodity_future_option.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/commodity_spot_option.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/commodity_spread_option.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/commodity_swap.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/commodity_swaption.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/composite.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/convertible_bond.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/credit_default_swap.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/deposit.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/discounted_cash_flow.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/dollar_roll.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/equity.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/equity_future.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/equity_future_option.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/equity_option.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/equity_total_return_future.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/forward_rate_agreement.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/fx_barrier_option.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/fx_digital_option.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/fx_forward.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/fx_future.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/fx_future_option.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/fx_option.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/fx_spot.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/fx_swap.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/fx_touch_option.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/fx_variance_swap.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/inflation_cap_floor.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/inflation_linked_bond.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/inflation_swap.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/interest_rate_future.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/interest_rate_future_option.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/interest_rate_swap.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/levered_real_estate_equity.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/lookback_option.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/ndf.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/private_markets_fund.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/quanto_option.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/range_accrual.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/real_estate_asset.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/repo.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/revolving_credit.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/snowball.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/structured_credit.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/structured_credit_tranche.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/swaption.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/tarn.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/term_loan.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/trs_equity.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/trs_fixed_income_index.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/variance_swap.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/volatility_index_future.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/volatility_index_future_option.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/xccy_swap.json",
+    "finstack-quant/valuations/tests/instruments/json_examples/yoy_inflation_swap.json",
+    "finstack-quant/valuations/tests/instruments/pricing-cases.json",
+    "finstack-quant/valuations/tests/instruments/pricing-market.json",
+    "scripts/tests/fixtures/residue_prefilter_positives.json",
+]
+
+[regression_pin]
+files = [
+    "finstack-quant-py/tests/data/analyst_barrier.json",
+    "finstack-quant-py/tests/data/analyst_references.json",
+    "finstack-quant-py/tests/data/calibration_risk_references.json",
+    "finstack-quant-py/tests/data/core_independent.json",
+    "finstack-quant-py/tests/data/credit_factor_references.json",
+    "finstack-quant-py/tests/data/curve_fit_controls.json",
+    "finstack-quant-py/tests/data/models_credit_independent.json",
+    "finstack-quant-py/tests/data/models_independent.json",
+    "finstack-quant-py/tests/data/monte_carlo_references.json",
+    "finstack-quant-py/tests/fixtures/lookback_default.json",
+    "finstack-quant-py/tests/fixtures/merton_report_parity_expected.json",
+    "finstack-quant-py/tests/fixtures/pnl_bucket_shares.json",
+    "finstack-quant-py/tests/fixtures/risk_budget_from_decomposition.json",
+    "finstack-quant-py/tests/fixtures/term_loan_cross_host.json",
+    "finstack-quant-wasm/tests/facade/golden/cashflows_independent.json",
+    "finstack-quant-wasm/tests/facade/golden/portfolio_losses.json",
+    "finstack-quant-wasm/tests/facade/golden/sculpting_references.json",
+    "finstack-quant/analytics/tests/data/accessor_returns.json",
+    "finstack-quant/analytics/tests/data/performance_metrics.json",
+    "finstack-quant/analytics/tests/data/rolling_greeks.csv",
+    "finstack-quant/analytics/tests/data/rolling_ols.csv",
+    "finstack-quant/analytics/tests/data/rolling_risk.csv",
+    "finstack-quant/analytics/tests/data/rolling_sortino.csv",
+    "finstack-quant/calibration/benches/support/credit_smiles.json",
+    "finstack-quant/calibration/tests/fixtures/flat_calendar.json",
+    "finstack-quant/calibration/tests/fixtures/svi_calendar.json",
+    "finstack-quant/calibration/tests/fixtures/svi_surface.json",
+    "finstack-quant/calibration/tests/fixtures/vol_calendar.json",
+    "finstack-quant/cashflows/benches/data/accrued.json",
+    "finstack-quant/cashflows/benches/data/amortization.json",
+    "finstack-quant/cashflows/benches/data/balances.json",
+    "finstack-quant/cashflows/benches/data/buckets.json",
+    "finstack-quant/cashflows/benches/data/bullet_lookback.json",
+    "finstack-quant/cashflows/benches/data/bullet_overnight.json",
+    "finstack-quant/cashflows/benches/data/bullet_term.json",
+    "finstack-quant/cashflows/benches/data/credit.json",
+    "finstack-quant/cashflows/benches/data/cumulative.json",
+    "finstack-quant/cashflows/benches/data/fees.json",
+    "finstack-quant/cashflows/benches/data/fixed.json",
+    "finstack-quant/cashflows/benches/data/ladders.json",
+    "finstack-quant/cashflows/benches/data/level.json",
+    "finstack-quant/cashflows/benches/data/monthly.json",
+    "finstack-quant/cashflows/benches/data/overnight_fresh.json",
+    "finstack-quant/cashflows/benches/data/overnight_historical.json",
+    "finstack-quant/cashflows/benches/data/overnight_mixed.json",
+    "finstack-quant/cashflows/benches/data/pik_monthly.json",
+    "finstack-quant/cashflows/benches/data/pik_quarterly.json",
+    "finstack-quant/cashflows/benches/data/quarters.json",
+    "finstack-quant/cashflows/benches/data/replay.json",
+    "finstack-quant/cashflows/benches/data/term_fresh.json",
+    "finstack-quant/cashflows/benches/data/term_historical.json",
+    "finstack-quant/cashflows/benches/data/term_mixed.json",
+    "finstack-quant/cashflows/benches/data/tiers.json",
+    "finstack-quant/cashflows/benches/data/timing.json",
+    "finstack-quant/cashflows/src/builder/tests/adjusted_periods.json",
+    "finstack-quant/cashflows/tests/e2e_invariants/fixtures/bus252.in",
+    "finstack-quant/cashflows/tests/e2e_invariants/fixtures/leap_period.in",
+    "finstack-quant/cashflows/tests/e2e_invariants/fixtures/mortgage.in",
+    "finstack-quant/cashflows/tests/e2e_invariants/fixtures/pool.csv",
+    "finstack-quant/cashflows/tests/e2e_invariants/fixtures/pool_dates.in",
+    "finstack-quant/cashflows/tests/e2e_invariants/fixtures/quarterly_service.in",
+    "finstack-quant/cashflows/tests/e2e_invariants/fixtures/step_bond.in",
+    "finstack-quant/cashflows/tests/performance/support/accrual_reference.json",
+    "finstack-quant/core/benches/data/binomial.json",
+    "finstack-quant/core/benches/data/calendar_2025.json",
+    "finstack-quant/core/benches/data/calendar_2151.json",
+    "finstack-quant/core/benches/data/correlation_apply.json",
+    "finstack-quant/core/benches/data/curves.json",
+    "finstack-quant/core/benches/data/expression.json",
+    "finstack-quant/core/benches/data/fractions.json",
+    "finstack-quant/core/benches/data/interp20.json",
+    "finstack-quant/core/benches/data/interp50.json",
+    "finstack-quant/core/benches/data/joint_days.json",
+    "finstack-quant/core/benches/data/linear.json",
+    "finstack-quant/core/benches/data/linear_correlation.json",
+    "finstack-quant/core/benches/data/linear_ledoit.json",
+    "finstack-quant/core/benches/data/lm.json",
+    "finstack-quant/core/benches/data/normal.json",
+    "finstack-quant/core/benches/data/ols.json",
+    "finstack-quant/core/benches/data/quadrature.json",
+    "finstack-quant/core/benches/data/rates.json",
+    "finstack-quant/core/benches/data/returns.json",
+    "finstack-quant/core/benches/data/schedules.json",
+    "finstack-quant/core/benches/data/shocks.json",
+    "finstack-quant/core/benches/data/sobol_plain.json",
+    "finstack-quant/core/benches/data/sobol_plain_512.json",
+    "finstack-quant/core/benches/data/sobol_scrambled.json",
+    "finstack-quant/core/benches/data/sobol_scrambled_512.json",
+    "finstack-quant/core/src/money/tests/decimal_arithmetic.csv",
+    "finstack-quant/core/tests/data/cholesky_many.json",
+    "finstack-quant/core/tests/data/cholesky_pivoted.json",
+    "finstack-quant/core/tests/data/ols_rescaled.json",
+    "finstack-quant/core/tests/data/ols_unit_responses.json",
+    "finstack-quant/core/tests/data/sobol_first_midpoints.csv",
+    "finstack-quant/core/tests/data/sobol_forty_two_normals.csv",
+    "finstack-quant/core/tests/data/sobol_forty_two_words.csv",
+    "finstack-quant/core/tests/data/sobol_prefix.csv",
+    "finstack-quant/core/tests/data/sobol_raw_normals.csv",
+    "finstack-quant/core/tests/data/sobol_raw_words.csv",
+    "finstack-quant/core/tests/data/sobol_states_0.csv",
+    "finstack-quant/core/tests/data/sobol_states_105112.csv",
+    "finstack-quant/core/tests/data/sobol_states_2147483645.csv",
+    "finstack-quant/core/tests/data/sobol_states_5112.csv",
+    "finstack-quant/core/tests/data/sobol_zero_normals.csv",
+    "finstack-quant/core/tests/data/sobol_zero_words.csv",
+    "finstack-quant/core/tests/market_data/curves/monotone_convex_forwards.json",
+    "finstack-quant/core/tests/math/fixtures/beta_pairs.json",
+    "finstack-quant/core/tests/math/fixtures/binomial_pmf.json",
+    "finstack-quant/core/tests/math/fixtures/conditional_normal.json",
+    "finstack-quant/core/tests/math/fixtures/conditional_probabilities.json",
+    "finstack-quant/core/tests/math/fixtures/expr_parallel.json",
+    "finstack-quant/core/tests/math/fixtures/expressions.json",
+    "finstack-quant/core/tests/math/fixtures/joins.json",
+    "finstack-quant/core/tests/math/fixtures/negative.json",
+    "finstack-quant/core/tests/math/fixtures/poisson_midpoint_counts.json",
+    "finstack-quant/core/tests/math/fixtures/regimes.json",
+    "finstack-quant/core/tests/math/fixtures/regions.json",
+    "finstack-quant/core/tests/math/fixtures/schedule_parallel.json",
+    "finstack-quant/core/tests/math/fixtures/shrinkage_16.json",
+    "finstack-quant/core/tests/math/fixtures/shrinkage_8.json",
+    "finstack-quant/core/tests/math/fixtures/stressed.json",
+    "finstack-quant/curve_fit/benches/data/fit.json",
+    "finstack-quant/curve_fit/benches/data/scale.json",
+    "finstack-quant/curve_fit/tests/data/checks/huber.json",
+    "finstack-quant/curve_fit/tests/data/checks/medians_17.json",
+    "finstack-quant/curve_fit/tests/data/checks/medians_29.json",
+    "finstack-quant/curve_fit/tests/data/checks/medians_41.json",
+    "finstack-quant/curve_fit/tests/data/checks/monotone.json",
+    "finstack-quant/curve_fit/tests/data/checks/natural_basis.json",
+    "finstack-quant/curve_fit/tests/data/checks/orders.json",
+    "finstack-quant/curve_fit/tests/data/checks/pivots.json",
+    "finstack-quant/curve_fit/tests/data/checks/robust_spline.json",
+    "finstack-quant/curve_fit/tests/data/checks/serving.json",
+    "finstack-quant/curve_fit/tests/data/checks/small_qp.json",
+    "finstack-quant/curve_fit/tests/data/checks/spline_qp.json",
+    "finstack-quant/econ/tests/data/investment_credit.json",
+    "finstack-quant/econ/tests/data/investment_credit_downside.json",
+    "finstack-quant/econ/tests/data/investment_fit_controls.json",
+    "finstack-quant/econ/tests/data/quarterly_borrower_inputs.json",
+    "finstack-quant/econ/tests/data/quarterly_factor_releases.json",
+    "finstack-quant/econ/tests/data/quarterly_forecasts.json",
+    "finstack-quant/econ/tests/data/quarterly_lag_archive.json",
+    "finstack-quant/factor/tests/data/monthly_covariance.json",
+    "finstack-quant/margin/tests/fixtures/simm_v26_detail.json",
+    "finstack-quant/margin/tests/fixtures/xva_rows.json",
+    "finstack-quant/models/benches/support/closed.json",
+    "finstack-quant/models/benches/support/execution.json",
+    "finstack-quant/models/benches/support/fbm128.json",
+    "finstack-quant/models/benches/support/fbm64.json",
+    "finstack-quant/models/benches/support/fourier.json",
+    "finstack-quant/models/benches/support/heat.json",
+    "finstack-quant/models/benches/support/migration.json",
+    "finstack-quant/models/benches/support/paths.json",
+    "finstack-quant/models/benches/support/pool.json",
+    "finstack-quant/models/benches/support/tree.json",
+    "finstack-quant/models/benches/support/volatility.json",
+    "finstack-quant/models/benches/support/yield_panel.json",
+    "finstack-quant/models/src/credit/merton/tests/inactive_paired_paths.csv",
+    "finstack-quant/models/src/credit/merton/tests/inactive_single_paths.csv",
+    "finstack-quant/models/src/credit/merton/tests/paired_paths.csv",
+    "finstack-quant/models/src/credit/merton/tests/poisson_1000.csv",
+    "finstack-quant/models/src/credit/merton/tests/poisson_700.csv",
+    "finstack-quant/models/src/credit/merton/tests/poisson_746.csv",
+    "finstack-quant/models/src/credit/merton/tests/single_paths.csv",
+    "finstack-quant/models/src/credit/migration/fixtures/generator.csv",
+    "finstack-quant/models/src/credit/migration/fixtures/six_month.csv",
+    "finstack-quant/models/src/credit/migration/fixtures/three_year.csv",
+    "finstack-quant/models/src/monte_carlo/discretization/tests/hw1f_rebuild.txt",
+    "finstack-quant/models/src/monte_carlo/discretization/tests/hw1f_schedules.txt",
+    "finstack-quant/models/src/monte_carlo/simulate/tests/references/bergomi.txt",
+    "finstack-quant/models/src/monte_carlo/simulate/tests/references/gbm.txt",
+    "finstack-quant/models/src/monte_carlo/simulate/tests/references/gbm_short.txt",
+    "finstack-quant/models/src/monte_carlo/simulate/tests/references/lmm.txt",
+    "finstack-quant/models/src/monte_carlo/simulate/tests/references/multi_brownian_rank.txt",
+    "finstack-quant/models/src/rates/dtsm/fixtures/forecast.csv",
+    "finstack-quant/models/src/rates/dtsm/fixtures/pca_changes.csv",
+    "finstack-quant/models/src/rates/dtsm/fixtures/three_factor_changes.csv",
+    "finstack-quant/models/src/rates/dtsm/fixtures/var_roots.csv",
+    "finstack-quant/models/src/rates/hw1f/tests/rate_traces.json",
+    "finstack-quant/models/src/trees/tests/kink_call.txt",
+    "finstack-quant/models/src/trees/tests/kink_ramp.txt",
+    "finstack-quant/models/src/volatility/tests/sabr_chi.json",
+    "finstack-quant/models/src/volatility/tests/sabr_fits.json",
+    "finstack-quant/models/src/volatility/tests/sabr_gradients.json",
+    "finstack-quant/models/src/volatility/tests/sabr_jacobians.json",
+    "finstack-quant/models/src/volatility/tests/sabr_prepared.json",
+    "finstack-quant/models/src/volatility/tests/sabr_seams.json",
+    "finstack-quant/models/src/volatility/tests/sabr_stability.json",
+    "finstack-quant/models/src/volatility/tests/ssvi.json",
+    "finstack-quant/models/src/volatility/tests/ssvi_samples.json",
+    "finstack-quant/models/src/volatility/tests/svi_density.json",
+    "finstack-quant/models/tests/fixtures/credit_paired_residuals.json",
+    "finstack-quant/models/tests/fixtures/credit_student_t_mixing.json",
+    "finstack-quant/models/tests/fixtures/dtsm_serde_yields.json",
+    "finstack-quant/models/tests/fixtures/hull_white_states.json",
+    "finstack-quant/models/tests/fixtures/lmm_cases.json",
+    "finstack-quant/models/tests/fixtures/lmm_drift.json",
+    "finstack-quant/models/tests/fixtures/lmm_fixings.json",
+    "finstack-quant/models/tests/fixtures/lmm_innovations.json",
+    "finstack-quant/models/tests/fixtures/lmm_paths.json",
+    "finstack-quant/models/tests/fixtures/lmm_paths_remaining.json",
+    "finstack-quant/models/tests/fixtures/sabr_cube_quotes.json",
+    "finstack-quant/models/tests/fixtures/schwartz_smith_moments.json",
+    "finstack-quant/models/tests/fixtures/sobol_bridge.json",
+    "finstack-quant/portfolio/tests/fixtures/book_rollup.json",
+    "finstack-quant/portfolio/tests/fixtures/cdx_payments.json",
+    "finstack-quant/portfolio/tests/fixtures/fnma_payments.json",
+    "finstack-quant/valuations/credit/tests/fixtures/tranche_calibration_reference.json",
+    "finstack-quant/valuations/credit/tests/fixtures/tranche_count_reference.json",
+    "finstack-quant/valuations/credit/tests/fixtures/tranche_distribution.json",
+    "finstack-quant/valuations/credit/tests/fixtures/tranche_performance_reference.json",
+    "finstack-quant/valuations/credit/tests/fixtures/tranche_recovery_dispersion_reference.json",
+    "finstack-quant/valuations/exotics/src/exotics/callable_range_accrual/tests/path_references.json",
+    "finstack-quant/valuations/exotics/tests/performance/asian_option.json",
+    "finstack-quant/valuations/exotics/tests/performance/commodity_asian_history.json",
+    "finstack-quant/valuations/exotics/tests/performance/commodity_asian_option.json",
+    "finstack-quant/valuations/fixed-income/src/bond/pricing/tests/return_floor.json",
+    "finstack-quant/valuations/fixed-income/tests/inflation_linked_bond/uk_rpi.json",
+    "finstack-quant/valuations/fixed-income/tests/inflation_linked_bond/us_cpi_u.json",
+    "finstack-quant/valuations/fixed-income/tests/performance/cashflow_accrual_references.json",
+    "finstack-quant/valuations/fixed-income/tests/performance/mc_oas_references.json",
+    "finstack-quant/valuations/rates/tests/irs/validation/ois_reference.json",
+    "finstack-quant/valuations/rates/tests/performance/lmm_caplet_pvs.json",
+    "finstack-quant/valuations/rates/tests/performance/lmm_consumer.json",
+    "finstack-quant/valuations/structured-credit/src/cmo/tests/accrual_cashflows.json",
+    "finstack-quant/valuations/structured-credit/tests/structured_credit/unit/mortgage_pool.in",
+    "finstack-quant/valuations/tests/fixtures/host_valuation_references.json",
+    "finstack-quant/valuations/tests/fixtures/usd_cap_5y_atm_black__hw1f.csv",
+    "finstack-quant/valuations/tests/golden/data/pricing/regression_goldens/bond_future/ust_ty_10y_front_month.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/regression_goldens/cds/usd_5y_cds_self_test.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/regression_goldens/cds_tranche/cdx_ig_5y_3_7_mezz.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/regression_goldens/convertible/conv_bond_atm_3y.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/regression_goldens/convertible/conv_bond_distressed.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/regression_goldens/equity_future/spx_es_3m.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/regression_goldens/equity_option/aapl_equity_svi_self_test.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/regression_goldens/equity_option/aapl_equity_vol_self_test.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/regression_goldens/equity_option/bs_atm_call_1y.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/regression_goldens/equity_option/bs_itm_put.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/regression_goldens/equity_option/bs_otm_call_25d.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/regression_goldens/equity_option/bs_short_dated_1m.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/regression_goldens/equity_option/bs_with_dividend_yield.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/regression_goldens/fx_option/gk_eurusd_25d_call.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/regression_goldens/fx_option/gk_eurusd_atm_3m.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/regression_goldens/fx_option/gk_eurusd_otm_call_6m.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/regression_goldens/fx_option/gk_usdjpy_atm_1y.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/regression_goldens/fx_swap/eurusd_fx_swap_3m.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/regression_goldens/inflation_linked_bond/inflation_linked_bond_5y.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/regression_goldens/inflation_swap/inflation_zc_swap_5y.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/regression_goldens/inflation_swap/usd_5y_zcis_self_test.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/regression_goldens/ir_future/sofr_1m_serial.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/regression_goldens/ir_future/sofr_3m_quarterly.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/regression_goldens/irs/usd_5y_term_irs_self_test.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/regression_goldens/structured_credit/abs_credit_card_senior.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/regression_goldens/structured_credit/clo_mezzanine_base_case.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/regression_goldens/swaption/usd_swaption_normal_vol_self_test.json",
+    "finstack-quant/valuations/tests/golden/data/pricing/regression_goldens/term_loan/term_loan_b_5y_floating.json",
+]
+
+[earlier]
+files = [
+    "finstack-quant-py/tests/data/agency_style_rating_scales.json",
+    "finstack-quant-py/tests/data/analytics_wasm_parity.json",
+    "finstack-quant-py/tests/data/attribution_bond.json",
+    "finstack-quant-py/tests/data/attribution_wasm_parity.json",
+    "finstack-quant-py/tests/data/calibration_wasm_parity.json",
+    "finstack-quant-py/tests/data/core_wasm_parity.json",
+    "finstack-quant-py/tests/data/curve_fit_wasm_parity.json",
+    "finstack-quant-py/tests/data/features_wasm_parity.json",
+    "finstack-quant-py/tests/data/instrument_bond_result.json",
+    "finstack-quant-py/tests/data/keyword_dataclass_golden.json",
+    "finstack-quant-py/tests/data/margin_wasm_parity.json",
+    "finstack-quant-py/tests/data/models_parity_golden.json",
+    "finstack-quant-py/tests/data/scenarios_wasm_parity.json",
+    "finstack-quant-py/tests/fixtures/application_report_effective_as_of.json",
+    "finstack-quant-py/tests/fixtures/attribution_baseline.json",
+    "finstack-quant-py/tests/fixtures/bond_quote_set_field_units.json",
+    "finstack-quant-py/tests/fixtures/equity_metrics_field_units.json",
+    "finstack-quant-py/tests/fixtures/metric_coordinates.json",
+    "finstack-quant-py/tests/fixtures/metrics_for_instrument.json",
+    "finstack-quant-py/tests/fixtures/pool_report_field_units.json",
+    "finstack-quant-py/tests/fixtures/price_driver_fields.json",
+    "finstack-quant-py/tests/fixtures/scenario_table_field_units.json",
+    "finstack-quant-py/tests/fixtures/simulation_field_units.json",
+    "finstack-quant-py/tests/fixtures/statements_parity_expected.json",
+    "finstack-quant-py/tests/fixtures/tornado_full_grid.json",
+    "finstack-quant-py/tests/fixtures/tranche_metric_field_units.json",
+    "finstack-quant-py/tests/fixtures/tranche_solve_field_units.json",
+    "finstack-quant-wasm/tests/facade/golden/cashflows_parity.json",
+    "finstack-quant-wasm/tests/facade/golden/covenants_parity.json",
+    "finstack-quant-wasm/tests/facade/golden/parity_market.json",
+    "finstack-quant-wasm/tests/facade/valuations_parity.golden.json",
+    "finstack-quant/analytics/tests/data/api_invariants_data.json",
+    "finstack-quant/analytics/tests/data/fiscal_buckets.json",
+    "finstack-quant/econ/tests/golden/crossed_medians.json",
+    "finstack-quant/models/tests/fixtures/sabr_derivative_references.json",
+    "finstack-quant/models/tests/golden/data/merton_reference.json",
+    "finstack-quant/models/tests/golden/data/vol_models_quantlib.json",
+    "finstack-quant/portfolio/tests/fixtures/host_parity.json",
+    "finstack-quant/statements-analytics/tests/checks/golden/three_statement_report.json",
+    "finstack-quant/tests/fixtures/credit_review.json",
+    "finstack-quant/valuations/credit/tests/fixtures/credit_performance_baseline.json",
+    "finstack-quant/valuations/credit/tests/fixtures/student_t_two_name_calibration.json",
+    "finstack-quant/valuations/credit/tests/fixtures/student_t_unresolved_calibration.json",
+    "finstack-quant/valuations/credit/tests/fixtures/valuation_b4_calibration.json",
+    "finstack-quant/valuations/credit/tests/fixtures/valuation_b4_tranche_reference.json",
+    "finstack-quant/valuations/credit/tests/fixtures/valuation_b4_tranches.json",
+    "finstack-quant/valuations/tests/fixtures/cds_index_upfront_risk.json",
+    "finstack-quant/valuations/tests/fixtures/cds_schedule.json",
+    "finstack-quant/valuations/tests/fixtures/composite_spread_quantity.json",
+    "finstack-quant/valuations/tests/fixtures/production_cds_option.json",
+    "finstack-quant/valuations/tests/fixtures/production_cds_premium.json",
+    "finstack-quant/valuations/tests/fixtures/production_convertible.json",
+    "finstack-quant/valuations/tests/fixtures/production_credit_tranche.json",
+    "finstack-quant/valuations/tests/fixtures/production_equity.json",
+    "finstack-quant/valuations/tests/fixtures/production_hw.json",
+    "finstack-quant/valuations/tests/fixtures/production_icma.json",
+    "finstack-quant/valuations/tests/fixtures/production_inflation.json",
+    "finstack-quant/valuations/tests/fixtures/production_mortgage.json",
+    "finstack-quant/valuations/tests/fixtures/production_quanto_range.json",
+    "finstack-quant/valuations/tests/fixtures/production_structured_credit.json",
+    "finstack-quant/valuations/tests/fixtures/valuation_binding_regressions.json",
+]

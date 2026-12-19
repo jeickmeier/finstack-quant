@@ -18,8 +18,8 @@ Run with verbose output::
 
 Save and compare a portfolio baseline::
 
-    scripts/materialization_bench.sh python-baseline
-    scripts/materialization_bench.sh python-compare
+    scripts/benchmarks/materialization_bench.sh python-baseline
+    scripts/benchmarks/materialization_bench.sh python-compare
 """
 
 from __future__ import annotations

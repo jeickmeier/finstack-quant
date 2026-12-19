@@ -401,8 +401,7 @@ fn bench_commodity_spot_option_greeks(c: &mut Criterion) {
 
 // Asian option benchmarks
 
-// Verified by `scripts/golden/reference/exotics_equity_mc_reference.py`
-// (`verify_commodity_asian`). Use the original per-position tolerance.
+// Regression pins for commodity Asian pricing. Use the original per-position tolerance.
 fn assert_asian_call(case: &str, value: &finstack_quant_core::money::Money) {
     let references: serde_json::Value = serde_json::from_str(include_str!(
         "../tests/performance/commodity_asian_option.json"

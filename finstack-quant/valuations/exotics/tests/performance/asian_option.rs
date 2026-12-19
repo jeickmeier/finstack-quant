@@ -1,7 +1,6 @@
 //! Fixed per-unit USD references for the captured-path accuracy panel.
 //!
-//! Verified by `scripts/golden/reference/exotics_equity_mc_reference.py`
-//! (`verify_equity_asian_mc`), using independent Philox4x32-10 GBM draws,
+//! Deterministic regression pin using Philox4x32-10 GBM draws,
 //! arithmetic and geometric payouts, compensated two-pass moments, OLS
 //! residuals, and the exact Kemna-Vorst geometric control at 25% vol and
 //! 5% continuous carry.

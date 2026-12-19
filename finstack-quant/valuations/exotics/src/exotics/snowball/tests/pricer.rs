@@ -210,8 +210,7 @@ fn snowball_capture_fixes_today_and_reconciles_cashflows_without_states() {
         let principal = path.cashflows.last().unwrap();
         assert_eq!(principal.component, "redemption");
         assert_eq!(principal.payment_date, note.payment_dates.last().copied());
-        // Verified by `scripts/golden/reference/exotics_equity_mc_reference.py`
-        // (`verify_hw1f_exotics`) via independent Philox4x32-10 and HW1F
+        // Deterministic Philox4x32-10 and HW1F regression pin
         // Cholesky + bond reconstruction for the eight paths.
         let (pv, second, third) = [
             (1031715.0038714408, 31477.151076858354, 32523.955740845617),
