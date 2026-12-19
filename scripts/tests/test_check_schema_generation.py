@@ -234,7 +234,7 @@ def test_default_bin_dir_resolves_relative_root_for_ancestor_config(
         return _Done()
 
     monkeypatch.setattr(_MODULE.subprocess, "run", _fake_run)
-    assert _MODULE.default_bin_dir(Path(".")) == parent_target / "debug"
+    assert _MODULE.default_bin_dir(Path()) == parent_target / "debug"
     assert called
 
 
