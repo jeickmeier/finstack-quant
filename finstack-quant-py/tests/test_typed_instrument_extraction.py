@@ -390,7 +390,6 @@ def test_attribution_typed_equal_envelope(cls: type) -> None:
     )
     expected_errors = {
         CapFloor: "requires fixings for index 'USD-SOFR-3M' on 2023-12-29",
-        EquityOption: "equity volatility surface 'EQUITY-VOL' expiry_clock is anchored on 2023-12-28",
     }
     _assert_same(
         lambda: attribute_pnl(instrument, inputs),
