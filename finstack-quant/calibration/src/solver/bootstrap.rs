@@ -22,9 +22,10 @@ struct SortedQuote {
 }
 
 /// Context for resolving what to do when no bracket is found.
-struct NoBracketContext<'a, Q> {
+struct NoBracketContext<'a> {
     time: f64,
-    quote: &'a Q,
+    /// Residual key of the quote being solved, as reported in diagnostics.
+    quote_label: &'a str,
     diag: &'a BracketDiagnostics,
     validation_tolerance: f64,
     /// When `true`, a no-sign-change-bracket best point that reprices within
@@ -177,7 +178,7 @@ fn normalize_scan_points(mut points: Vec<f64>, initial_guess: f64, time: f64) ->
 /// bracketed root; rejecting it would spuriously fail well-converged calibrations. That
 /// case is accepted. The hard failure is reserved for the true item-10 defect: no
 /// sign-change bracket at all.
-fn resolve_no_bracket<Q: std::fmt::Debug>(ctx: NoBracketContext<'_, Q>) -> Result<(f64, bool)> {
+fn resolve_no_bracket(ctx: NoBracketContext<'_>) -> Result<(f64, bool)> {
     if let (Some(best_x), Some(best_f)) = (ctx.diag.best_point, ctx.diag.best_value) {
         let within_tol = best_f.is_finite() && best_f.abs() <= ctx.validation_tolerance;
 
@@ -211,11 +212,11 @@ fn resolve_no_bracket<Q: std::fmt::Debug>(ctx: NoBracketContext<'_, Q>) -> Resul
         };
         return Err(finstack_quant_core::Error::Calibration {
             message: format!(
-                "Bootstrap failed at t={:.6} (quote={:?}): no converged root — {} \
+                "Bootstrap failed at t={:.6} (quote {}): no converged root — {} \
                  (best |residual|={:.3e}, tolerance={:.3e}, sign_change_bracket={}, \
                  scan_bounds=[{:.3e}, {:.3e}])",
                 ctx.time,
-                ctx.quote,
+                ctx.quote_label,
                 detail,
                 best_f.abs(),
                 ctx.validation_tolerance,
@@ -372,8 +373,15 @@ where
         let quote = &quotes[sq.original_idx];
         let time = sq.time;
 
-        let (solved_value, eval_count, is_approximate) =
-            solve_single_knot(target, quote, &knots, time, config, validation_tolerance)?;
+        let (solved_value, eval_count, is_approximate) = solve_single_knot(
+            target,
+            quote,
+            &target.residual_key(quote, index),
+            &knots,
+            time,
+            config,
+            validation_tolerance,
+        )?;
 
         if is_approximate {
             approximate_knot_times.push(time);
@@ -470,6 +478,7 @@ where
 fn solve_single_knot<T>(
     target: &T,
     quote: &T::Quote,
+    quote_label: &str,
     knots: &[(f64, f64)],
     time: f64,
     config: &CalibrationConfig,
@@ -564,7 +573,7 @@ where
         // bracketed best point exists within tolerance).
         Some(_) | None => resolve_no_bracket(NoBracketContext {
             time,
-            quote,
+            quote_label,
             diag: &diag,
             validation_tolerance,
             allow_approximate: target.allow_approximate_knots(),
