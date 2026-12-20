@@ -230,9 +230,8 @@ Existing host paths include [Python](../../../../finstack-quant-py/src/bindings/
 [models schemas](../../../../finstack-quant/models/src/schema/registry.rs),
 [Python tests](../../../../finstack-quant-py/tests/test_models_liquidity.py),
 [WASM tests](../../../../finstack-quant-wasm/tests/wasm/wasm_models_liquidity.rs),
-the [liquidity lesson](../../../../docs-site/content/learn/4/4.4-portfolio-construction-and-liquidity.mdx)
 and the [liquidity notebook](../../../../finstack-quant-py/examples/notebooks/05_portfolio/liquidity_risk.ipynb).
-The lesson's lot example changes only volume units; the full cost model
+The notebook's lot example changes only volume units; the full cost model
 requires changing the price and trade quantity units as well. The
 notebook's synthetic-wrapper coefficients are multipliers, despite its
 gamma and eta labels. These source checks did not execute product tests.

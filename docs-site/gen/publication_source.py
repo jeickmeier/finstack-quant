@@ -6,8 +6,6 @@ import ast
 from collections import defaultdict
 from typing import Any
 
-from common import cell_source
-
 _MUTATING_ASSERT_METHODS = {
     "__delitem__",
     "__setitem__",
@@ -40,6 +38,12 @@ _MUTATING_ASSERT_METHODS = {
     "writelines",
 }
 _MUTATING_ASSERT_FUNCTIONS = {"delattr", "eval", "exec", "input", "open", "print", "setattr"}
+
+
+def cell_source(cell: Any) -> str:
+    """Return a notebook cell source as text."""
+    source = cell.get("source", "")
+    return "".join(source) if isinstance(source, list) else str(source)
 
 
 def assertion_count(source: str, filename: str = "<python>") -> int:

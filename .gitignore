@@ -72,8 +72,6 @@ htmlcov/
 **/coverage/
 !**/src/**/coverage/
 !**/src/**/coverage/**
-!/docs-site/coverage/
-!/docs-site/coverage/*.json
 **/docs/_build/
 .hypothesis/
 .hypothesis/constants/
@@ -91,9 +89,8 @@ dmypy.json
 /docs-site/.next/
 /docs-site/.source/
 /docs-site/out/
-/docs-site/content/labs/
-/docs-site/public/lab-assets/
-/docs-site/public/snippet-assets/
+/docs-site/content/notebooks/
+/docs-site/public/notebook-assets/
 /docs-site/public/references.html
 /docs-site/tsconfig.tsbuildinfo
 
@@ -147,8 +144,7 @@ docs/reviews/
 instrument_tearsheet.html
 
 # Ephemeral clean notebook execution trees
-/docs-site/.lab-run-*/
-/docs-site/.snippet-publication-*/
+/docs-site/.notebook-run-*/
 
 .plans/
 .playwright-mcp/

@@ -65,3 +65,21 @@ def test_assertion_filter_removes_entire_validation_lines_without_trailing_space
 
     assert published == "def answer():\n    value = 42\n    return value\n"
     assert all(line == line.rstrip() for line in published.splitlines())
+
+
+def test_remove_notebook_assertions_suppresses_exposed_trailing_expr() -> None:
+    """Stripping trailing asserts appends ';' only when it newly exposes a trailing expression."""
+    import publication_source
+
+    nb = {
+        "cells": [
+            {"cell_type": "code", "source": "ax.set_xticks([0, 1])\nassert ax.has_data()\n"},
+            {"cell_type": "code", "source": "x = 1\nassert x == 1\n"},
+            {"cell_type": "code", "source": "assert True\nax.set_title('ok')\n"},
+        ]
+    }
+    removed = publication_source.remove_notebook_assertions(nb, "demo.ipynb")
+    assert removed == 3
+    assert nb["cells"][0]["source"].strip() == "ax.set_xticks([0, 1]);"
+    assert nb["cells"][1]["source"].strip() == "x = 1"
+    assert nb["cells"][2]["source"].strip() == "ax.set_title('ok')"

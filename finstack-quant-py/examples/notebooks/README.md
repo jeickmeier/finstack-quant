@@ -72,9 +72,10 @@ Restart the kernel after installing or moving the checkout. A relative
 `sys.path` insert (`".."` from a level directory, `"../.."` from a deep-dive
 subdirectory) still works and is unnecessary once that path file is present.
 
-## Curriculum structure
+## Reading order
 
-Two tiers:
+[`index.toml`](index.toml) lists every notebook once, by level and in reading
+order. Two tiers:
 
 - **Overview notebooks** sit directly in each numbered level directory and are
   meant to be read in order.
@@ -94,9 +95,8 @@ no `data/` folder beside the notebooks, and the style test fails if one appears
 outputs that notebooks write, tracked so a change in them shows in review.
 
 Reuse across notebooks goes through the example-only `_shared` package, which sits
-deliberately outside the public `finstack_quant` API. A lesson cell loads from it
-what an earlier lesson built in view; a cell outside a lesson does not use it
-(see the style rules below).
+deliberately outside the public `finstack_quant` API. It is being removed: new cells build what
+they need from the library.
 
 | Module | What notebooks load from it |
 |--------|-----------------------------|
@@ -145,8 +145,9 @@ when every floating-point value is a decimal rate. For a custom report or
 matrix, use `tables.style` or `tables.heatmap` and supply a distinct stable
 `table_uuid` to `to_html` so the output is reproducible.
 
-Notebook cells are copied into the curriculum lessons, so they are formatted and
-held to a short style. `mise run python-fmt` formats every code cell and sorts
+Each notebook is published as a page with its results, so its cells are formatted
+and held to a short style. Write inline maths as `$...$` and amounts as `USD 1m`:
+a dollar sign starts maths. `mise run python-fmt` formats every code cell and sorts
 its imports under [`ruff.toml`](ruff.toml); `mise run python-lint` checks them.
 
 `finstack-quant-py/tests/test_notebook_style.py` adds the rules a formatter
@@ -155,10 +156,10 @@ cannot apply:
 | Rule | What it asks |
 |------|--------------|
 | `layout` | A paragraph (lines with no blank line between them) holds at most 8 top-level statements. Put a blank line between the steps of a cell: inputs, build, compute, check, show. Imports are not counted. |
-| `load` | A lesson cell builds the instrument, book, market or model it teaches with the typed API. It calls `_shared` only for plain data (quotes, history, panels), which the test lists in `PLAIN_DATA`. |
-| `reference-load` | A cell outside a lesson uses nothing from `_shared`, plain data included, so it runs from the installed library alone. Not held to it: `multi_asset_portfolio_at_scale`, which loads the instrument factories, and a check cell, whose id ends in `-parity` or `-check` and which asserts that what a lesson builds equals what a helper returns. |
+| `shared-read` | A cell uses nothing from `_shared`, so it runs from the installed library alone. Not held to it: `multi_asset_portfolio_at_scale`, which loads the instrument factories, and a check cell, whose id ends in `-parity` or `-check` and which asserts. |
+| `maths` | Inline maths is `$...$`. JupyterLab shows the backslash form as plain text. |
 | `input-file` | No file in a `data` folder beside the notebooks: type the input into the cell. |
-| `exec` | No `exec(...)` of another notebook's code: call the library, or load what an earlier lesson built. |
+| `exec` | No `exec(...)` of another notebook's code: call the library, or build the object in the cell. |
 | `json-round-trip` | No `T.from_json(json.dumps(d))`: build the object with its typed constructor or builder. |
 | `first-of-list` | No `.to_list()[0]`: look the value up by its label, or take the row from `to_pandas()`. |
 | `quote-bump` | No `+=` on a quote dict's `rate` or `spread_bp`: use `CalibrationEnvelope.bump_quotes_bp`. |
@@ -171,15 +172,6 @@ Cells that do not meet a rule yet are named in
 cell id and rule. The test fails for a site that is not listed and for an entry
 that no longer matches, so the list only shrinks: fix the cell, then delete its
 entry or lower its `count`.
-
-A lesson page shows a lesson cell without its `assert` statements, so whatever
-only an `assert` used would be left on the page with no reader. The lesson
-site's own test, `test_lesson_page_residue.py`, fails on a `pass`, an import or
-a name that no block of the page reads. In the notebook cell, print the hand
-figure beside the library's number, write a value used once inside its
-`assert`, or turn a branch that only asserts into one conditional `assert`.
-A lesson page runs its lesson cells alone, so an `assert` they need stays in a
-lesson cell.
 
 ## Level 1 — Foundations (`01_foundations/`)
 

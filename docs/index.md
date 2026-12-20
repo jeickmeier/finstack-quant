@@ -12,7 +12,7 @@ notes.
 - [`finstack-quant-py/README.md`](../finstack-quant-py/README.md): Python package
   overview, build commands, imports, stubs, parity checks, and common pitfalls.
 - [`finstack-quant-py/examples/notebooks/README.md`](../finstack-quant-py/examples/notebooks/README.md):
-  notebook curriculum from foundations through pricing, analytics, statement
+  notebooks from foundations through pricing, analytics, statement
   modeling, portfolio scenarios, Monte Carlo, margin, XVA, and capstone
   workflows.
 
@@ -40,7 +40,7 @@ notes.
 
 ## Tutorials And Examples
 
-The notebook curriculum is the main tutorial path:
+The notebooks are the main tutorial path:
 
 1. `01_foundations`: money, dates, calendars, schedules, market data, curves,
    math, and configuration.
@@ -58,7 +58,7 @@ The notebook curriculum is the main tutorial path:
 8. `08_capstone`: end-to-end credit portfolio workflow.
 9. `09_reporting` combines [notebook charts](../finstack-quant-py/finstack_quant/reporting/README.md) with result tables.
 
-Run the full curriculum from the repository root:
+Run them all from the repository root:
 
 ```bash
 mise run python-examples

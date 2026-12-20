@@ -414,7 +414,7 @@ Full surface: `finstack_quant/**/*.pyi`.
 | `tests/parity/` | Contract topology, return shapes, covenant bindings |
 | `tests/golden/` | Per-instrument pricing goldens; fixtures are the Rust crate's own JSON under `finstack-quant/valuations/tests/golden/data/pricing/{regression_goldens,quantlib,bloomberg}` |
 | `benchmarks/` | `pytest-benchmark` suites (marked `perf`) |
-| `examples/notebooks/` | Layered notebook curriculum ([index](examples/notebooks/README.md)) |
+| `examples/notebooks/` | Example notebooks, in reading order ([index](examples/notebooks/README.md)) |
 | `DOCS_STYLE.md` | Docstring/stub requirements for contributors |
 
 ## Verification

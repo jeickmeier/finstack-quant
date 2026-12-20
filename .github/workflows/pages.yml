@@ -1,7 +1,7 @@
 name: Pages
 
-# Build and deploy the full static documentation site (executed companion labs,
-# executed lesson snippet outputs, unified Rust/Python/WASM API reference, setup,
+# Build and deploy the full static documentation site (executed notebooks,
+# unified Rust/Python/WASM API reference, setup,
 # bibliography, and search) to GitHub Pages via `mise run docs-site-build`.
 # Triggered on pushes to master, manual dispatch, and called by release.yml on
 # every numbered release.

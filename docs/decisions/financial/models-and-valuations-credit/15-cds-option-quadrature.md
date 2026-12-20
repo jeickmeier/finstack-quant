@@ -373,7 +373,7 @@ and [strike](../../../../finstack-quant/valuations/credit/src/cds_option/strike.
 implement the current pricing model.
 [Python](../../../../finstack-quant-py/src/bindings/valuations/instruments/credit/cds_option.rs),
 [WASM](../../../../finstack-quant-wasm/src/api/valuations/typed/credit/cds_option.rs)
-and the [index credit lesson](../../../../docs-site/content/learn/C/C4-index-credit-cdx-tranches-and-credit-index-options.mdx)
+and the [index credit notebook](../../../../finstack-quant-py/examples/notebooks/02_pricing/instruments/credit_index_and_options.ipynb)
 expose the current product and model. The inline tests and
 [parameter tests](../../../../finstack-quant/valuations/credit/tests/cds_option/test_parameters.rs)
 locate regression evidence. The

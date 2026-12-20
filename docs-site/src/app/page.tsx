@@ -11,14 +11,12 @@ import { LanguagePills } from '@/components/api-reference';
 import { BrandLink } from '@/components/brand';
 import { SiteControls } from '@/components/site-controls';
 import { getApiIndex } from '@/lib/api-docs';
-import { getLessonLabs, getLessons, groups } from '@/lib/curriculum';
+import { getLevels, getNotebooks, notebookHref, plainTitle } from '@/lib/notebooks';
 
 export default function OverviewPage() {
-  const lessons = getLessons();
-  const published = lessons.filter((lesson) => lesson.status === 'published').length;
-  const labCount = new Set(lessons.flatMap(getLessonLabs)).size;
+  const levels = getLevels();
+  const notebooks = getNotebooks();
   const apiIndex = getApiIndex();
-  const trackCount = groups.filter((group) => ['C', 'V'].includes(group.id)).length;
 
   return (
     <div className="program-shell">
@@ -26,8 +24,7 @@ export default function OverviewPage() {
         <BrandLink />
         <nav aria-label="Main navigation">
           <Link href="/reference">API Reference</Link>
-          <a href="#curriculum">Analyst Program</a>
-          <Link href="/labs">Labs</Link>
+          <Link href="/notebooks">Notebooks</Link>
           <Link href="/docs/setup">Setup</Link>
         </nav>
         <SiteControls />
@@ -48,13 +45,12 @@ export default function OverviewPage() {
               One deterministic financial engine across Rust, Python, and WebAssembly.
             </p>
             <p className="hero-detail">
-              Start with the Analyst Program for end-to-end market conventions and verified
-              workflows, or jump straight into the unified API reference for crate, module, and
-              symbol signatures.
+              Start with the notebooks for worked examples, market conventions and charts, or go
+              straight to the API reference for crate, module and symbol signatures.
             </p>
             <div className="hero-actions">
-              <Link className="primary-link" href="/learn/1.1">
-                Start the Analyst Program <ArrowRight size={18} aria-hidden="true" />
+              <Link className="primary-link" href={notebookHref(notebooks[0].slug)}>
+                Open the first notebook <ArrowRight size={18} aria-hidden="true" />
               </Link>
               <Link className="secondary-link" href="/reference">
                 Browse API Reference <Code2 size={18} aria-hidden="true" />
@@ -71,18 +67,18 @@ export default function OverviewPage() {
               <span>Rust · Python · WASM</span>
             </div>
             <div className="pathway-cards">
-              <Link href="/learn/1.1" className="pathway-card">
+              <Link href="/notebooks" className="pathway-card">
                 <div className="pathway-head">
                   <BookOpen size={18} aria-hidden="true" />
-                  <strong>Analyst Program</strong>
-                  <span>{String(lessons.length).padStart(2, '0')} units</span>
+                  <strong>Notebooks</strong>
+                  <span>{notebooks.length} notebooks</span>
                 </div>
                 <p>
-                  Guided lessons from money and curves to structured credit, risk, scenarios,
-                  margin, and capstone PM reports.
+                  Worked examples from money and curves to structured credit, portfolio risk,
+                  scenarios, margin and reporting.
                 </p>
                 <span className="pathway-cta">
-                  Open lesson 1.1 <ArrowRight size={14} aria-hidden="true" />
+                  Browse the notebooks <ArrowRight size={14} aria-hidden="true" />
                 </span>
               </Link>
 
@@ -110,8 +106,8 @@ export default function OverviewPage() {
 
         <div className="program-facts" aria-label="Documentation at a glance">
           <div>
-            <strong>{lessons.length}</strong>
-            <span>learning units</span>
+            <strong>{notebooks.length}</strong>
+            <span>notebooks</span>
           </div>
           <div>
             <strong>{apiIndex.domains.length}</strong>
@@ -122,28 +118,17 @@ export default function OverviewPage() {
             <span>languages (Rust · Python · WASM)</span>
           </div>
           <div>
-            <strong>{String(labCount).padStart(2, '0')}</strong>
-            <span>companion labs</span>
-          </div>
-          <div className="publication-fact">
-            <span className="publication-dot" />
-            <span>
-              <strong>
-                {published} of {lessons.length} published
-              </strong>
-              <small>
-                {String(trackCount).padStart(2, '0')} specialist tracks
-              </small>
-            </span>
+            <strong>{String(levels.length).padStart(2, '0')}</strong>
+            <span>levels, in reading order</span>
           </div>
         </div>
 
         <section
           id="api-reference"
-          className="curriculum-section api-home-section"
+          className="levels-section api-home-section"
           aria-labelledby="api-home-title"
         >
-          <div className="curriculum-heading">
+          <div className="levels-heading">
             <div>
               <p className="section-eyebrow">API Reference</p>
               <h2 id="api-home-title">Direct lookup for builders.</h2>
@@ -186,76 +171,51 @@ export default function OverviewPage() {
         </section>
 
         <section
-          id="curriculum"
-          className="curriculum-section"
-          aria-labelledby="curriculum-title"
+          id="notebooks"
+          className="levels-section"
+          aria-labelledby="notebooks-title"
         >
-          <div className="curriculum-heading">
+          <div className="levels-heading">
             <div>
-              <p className="section-eyebrow">The Analyst Program</p>
-              <h2 id="curriculum-title">Your course of work.</h2>
+              <p className="section-eyebrow">Notebooks</p>
+              <h2 id="notebooks-title">Learn by working an example.</h2>
             </div>
             <p>
-              Follow the common core, then deepen your practice in credit or volatility. Every
-              lesson connects the market standard to a working calculation.
+              Read the levels in order, or open the instrument you need. Every page shows its
+              inputs, code and results.
             </p>
           </div>
-          <div className="curriculum-layout">
-            <nav className="curriculum-rail" aria-label="Jump to a curriculum part">
-              <span className="section-eyebrow">In this program</span>
-              {groups.map((group) => (
-                <a key={group.id} href={`#part-${group.id}`}>
-                  <span>{group.label}</span>
+          <div className="levels-layout">
+            <nav className="levels-rail" aria-label="Jump to a level">
+              <span className="section-eyebrow">Levels</span>
+              {levels.map((level, index) => (
+                <a key={level.title} href={`#level-${index + 1}`}>
+                  <span>{level.title}</span>
                   <ArrowDown size={13} aria-hidden="true" />
                 </a>
               ))}
-              <Link className="rail-labs" href="/labs">
-                <FlaskConical size={16} aria-hidden="true" />
-                Browse the labs
-              </Link>
             </nav>
-            <div className="curriculum-groups">
-              {groups.map((group) => {
-                const items = lessons.filter((lesson) => lesson.part === group.id);
-                return (
-                  <section
-                    className="curriculum-group"
-                    id={`part-${group.id}`}
-                    key={group.id}
-                  >
-                    <div className="group-heading">
-                      <p className="section-eyebrow">
-                        {group.label}
-                        <span>
-                          {items.length} {items.length === 1 ? 'unit' : 'units'}
-                        </span>
-                      </p>
-                      <h3>{group.title}</h3>
-                      <p>{group.description}</p>
-                    </div>
-                    <ol className="lesson-list">
-                      {items.map((lesson) => (
-                        <li key={lesson.id}>
-                          <Link href={`/learn/${lesson.id}`}>
-                            <span className="lesson-number">
-                              {lesson.id === 'capstone' ? '↗' : lesson.id}
-                            </span>
-                            <span className="lesson-name">{lesson.title}</span>
-                            <span className={`status status-${lesson.status}`}>
-                              {lesson.status}
-                            </span>
-                            <ArrowUpRight
-                              className="lesson-arrow"
-                              size={17}
-                              aria-hidden="true"
-                            />
+            <div className="levels-groups">
+              {levels.map((level, index) => (
+                <section className="levels-group" id={`level-${index + 1}`} key={level.title}>
+                  <div className="group-heading">
+                    <h3>{level.title}</h3>
+                    <p>{level.summary}</p>
+                  </div>
+                  <ol className="level-list">
+                    {level.groups.flatMap((group) =>
+                      group.notebooks.map((notebook) => (
+                        <li key={notebook.slug}>
+                          <Link href={notebookHref(notebook.slug)}>
+                            <span className="level-item">{plainTitle(notebook.title)}</span>
+                            <ArrowUpRight className="level-arrow" size={17} aria-hidden="true" />
                           </Link>
                         </li>
-                      ))}
-                    </ol>
-                  </section>
-                );
-              })}
+                      )),
+                    )}
+                  </ol>
+                </section>
+              ))}
             </div>
           </div>
         </section>
@@ -270,8 +230,8 @@ export default function OverviewPage() {
             </h2>
             <p>
               Dates, units, market conventions, and model assumptions belong beside every
-              number. Run the labs, complete the exercises, and learn to explain what changes
-              the result—and what does not.
+              number. Run the notebooks, change an input, and learn to explain what moves the
+              result and what does not.
             </p>
             <Link href="/docs/setup">
               Prepare your workspace <ArrowRight size={17} aria-hidden="true" />

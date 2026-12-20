@@ -315,7 +315,6 @@ ignore = [
 "scripts/**/*.py" = ["T201", "C901", "PLR0915", "PERF401", "ANN", "BLE001", "S112"]
 # Documentation CLIs execute reviewed repository code using argument arrays, never a shell.
 "docs-site/gen/**/*.py" = ["T201", "S603"]
-"docs-site/gen/snippet_worker.py" = ["S102"] # Executing displayed Python is this worker's purpose.
 "docs-site/tests/**/*.py" = ["D103"]
 # Golden-fixture generation tooling (committed for provenance/regeneration, not library code).
 # N813: `import QuantLib as ql` is the universal QuantLib idiom.

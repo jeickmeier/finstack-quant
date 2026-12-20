@@ -74,7 +74,7 @@ finstack-quant/
 │   └── tests/                    # umbrella-level integration tests
 ├── finstack-quant-py/            # PyO3 bindings; builds the `finstack_quant` package
 ├── finstack-quant-wasm/          # wasm-bindgen bindings + hand-written JS facade (macros/: plain_docs)
-├── docs-site/                    # the analyst program's documentation reader
+├── docs-site/                    # notebook pages and API reference
 ├── benchmarks/                   # materialization benchmark fixtures and notes
 ├── docs/                         # references, contracts, serde policy, design notes
 ├── scripts/                      # generation and check scripts driven by mise tasks
@@ -204,9 +204,9 @@ See [`finstack-quant-wasm/README.md`](finstack-quant-wasm/README.md).
 
 ### Docs site
 
-[`docs-site/`](docs-site/README.md) is the static documentation reader for the
-analyst program. It executes the Python curriculum against a freshly built
-extension at publish time.
+[`docs-site/`](docs-site/README.md) is the static documentation site: every
+example notebook with its results, and the API reference. It runs the notebooks
+against a freshly built extension at publish time.
 
 ## Conventions
 
@@ -284,7 +284,7 @@ factor registry at `models.factor.schema`.
 Regenerate with `mise run gen-write`; check for drift with
 `mise run gen-check`.
 
-## Notebook curriculum
+## Notebooks
 
 The Python notebooks are the main tutorial path, organized in nine levels:
 
@@ -309,7 +309,7 @@ The Python notebooks are the main tutorial path, organized in nine levels:
 
 Start at
 [`finstack-quant-py/examples/notebooks/README.md`](finstack-quant-py/examples/notebooks/README.md).
-Execute the whole curriculum with:
+Run them all with:
 
 ```bash
 mise run python-examples
@@ -388,7 +388,7 @@ every checker to the convention it enforces and the stage that runs it.
 | `mise run wasm-test-built` | Rerun Node facade tests against the already built WASM package |
 | `mise run docs-site-install` | Install everything the docs site needs, from a fresh clone |
 | `mise run docs-site-dev` | Serve the docs site at <http://localhost:3000> |
-| `mise run docs-site-build` | Execute every lesson and notebook, check the evidence, and export the static site |
+| `mise run docs-site-build` | Run every notebook, build the API docs, and export the static site |
 | `mise run rust-test --coverage` | `rust-test` with HTML and LCOV (`coverage/rust/lcov.info`) coverage reports; `--slow` runs the ignored tests |
 | `mise run python-test --all --coverage` | Full Python suite with HTML and Cobertura (`coverage/python/coverage.xml`) coverage reports |
 | `mise run wheel-local` | Build a Python wheel for the current platform |

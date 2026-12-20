@@ -1,6 +1,6 @@
 import { createSearchAPI } from 'fumadocs-core/search/server';
 import { getApiDomain, getApiIndex } from '@/lib/api-docs';
-import { docsSource, labSource, lessonSource } from '@/lib/source';
+import { docsSource, notebookSource } from '@/lib/source';
 
 export const dynamic = 'force-static';
 export const revalidate = false;
@@ -68,7 +68,7 @@ function buildApiSearchIndexes() {
 
 export const { staticGET: GET } = createSearchAPI('advanced', {
   indexes: [
-    ...[...lessonSource.getPages(), ...docsSource.getPages(), ...labSource.getPages()].map(
+    ...[...docsSource.getPages(), ...notebookSource.getPages()].map(
       (page) => ({
         id: page.url,
         title: page.data.title,

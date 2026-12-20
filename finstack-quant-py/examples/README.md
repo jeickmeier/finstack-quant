@@ -13,14 +13,14 @@ mise run python-build
 
 ```
 examples/
-  notebooks/   layered Jupyter curriculum (01_foundations ... 09_reporting)
+  notebooks/   Jupyter notebooks in reading order (01_foundations ... 09_reporting)
   scripts/     standalone .py examples, each runnable on its own
   reports/     committed Markdown output produced by a script
 ```
 
 ## `notebooks/`
 
-A nine-level curriculum from core types through pricing, analytics, statement
+Nine levels of notebooks, from core types through pricing, analytics, statement
 modeling, portfolio, scenarios, advanced quant, a capstone, and reporting, plus
 an example-only `_shared/` helper package.
 
@@ -127,7 +127,7 @@ Consequence: if you rename a binding, update the examples in the same change.
 
 ## See also
 
-- [`notebooks/README.md`](notebooks/README.md) — the notebook curriculum
+- [`notebooks/README.md`](notebooks/README.md) — the notebook guide
 - [`../README.md`](../README.md) — the Python package overview
 - [`../tests/README.md`](../tests/README.md) — the test suite that guards these
   examples

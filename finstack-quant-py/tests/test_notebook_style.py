@@ -1,8 +1,8 @@
-"""Enforce how example notebook cells are written.
+r"""Enforce how example notebook cells are written.
 
-The notebooks are teaching material and their cells are copied into the
-curriculum lessons, so a code cell is held to four rules, a markdown cell to
-one and the notebook folders to one:
+The notebooks are teaching material and each is published as a page, so a code
+cell is held to three rules, a markdown cell to two and the notebook folders to
+one:
 
 * **Idioms.** A cell does not use a long form the library has a short form
   for (``IDIOMS``). The helper package ``_shared`` is held to this rule too,
@@ -11,14 +11,12 @@ one and the notebook folders to one:
 * **Layout.** A paragraph, a run of lines with no blank line in it, holds at
   most ``MAX_PARAGRAPH_STATEMENTS`` of the cell's top-level statements. A loop
   or a function with its body is one statement; imports are not counted.
-* **Loads.** A lesson cell builds what it teaches. It does not call a
-  ``_shared`` helper for a finished object; helpers that return plain data
-  (``PLAIN_DATA``) are not loads.
-* **Reference cells.** A cell outside a lesson uses nothing from ``_shared``,
-  plain data included, so it runs from the installed library alone. Two kinds
-  of cell are not held to it: every cell of ``LOADS_ANYWHERE``, and a check
-  cell, whose id ends in ``-parity`` or ``-check`` and which asserts that what
-  a lesson builds equals what a helper returns.
+* **Shared reads.** A cell uses nothing from ``_shared``, so a notebook runs from
+  the installed library alone and shows what it uses. Two kinds of cell are not
+  held to it: every cell of ``LOADS_ANYWHERE``, and a check cell, whose id ends
+  in ``-parity`` or ``-check`` and which asserts.
+* **Maths.** Inline maths is written ``$...$``. JupyterLab shows the
+  ``\(...\)`` form as plain text.
 * **Inputs.** A notebook's inputs are on the page. A file in a ``data`` folder
   beside the notebooks is a site.
 * **Names in prose.** A call a markdown cell writes in backticks
@@ -51,16 +49,16 @@ SITES_FILE: Final = Path(__file__).with_name("notebook_style_sites.toml")
 MAX_PARAGRAPH_STATEMENTS: Final = 8
 
 LAYOUT: Final = "layout"
-LOAD: Final = "load"
-REFERENCE_LOAD: Final = "reference-load"
+SHARED_READ: Final = "shared-read"
+MATHS: Final = "maths"
 INPUT_FILE: Final = "input-file"
 MARKDOWN_NAME: Final = "markdown-name"
 
-# The one notebook outside every lesson that loads `_shared` in any cell: it reads the
+# The one notebook that loads `_shared` in any cell: it reads the
 # instrument factories for its 3,000 positions.
 LOADS_ANYWHERE: Final = frozenset({"05_portfolio/multi_asset_portfolio_at_scale.ipynb"})
 
-# The id of a cell that checks a lesson's build against a helper ends in one of these.
+# The id of a cell that checks a build against a helper ends in one of these.
 CHECK_CELL_SUFFIXES: Final = ("-parity", "-check")
 
 # A call written in backticks in prose: `name(` or `Owner.name(`.
@@ -104,23 +102,13 @@ IDIOMS: Final[dict[str, tuple[re.Pattern[str], str]]] = {
     ),
     "exec": (
         re.compile(r"(?<![\w.])exec\("),
-        "call the library, or load what an earlier lesson built",
+        "call the library, or build the object in the cell",
     ),
 }
 
-# `_shared` functions that hand back plain data. Every other `_shared` function
-# called from a lesson cell is a load.
-PLAIN_DATA: Final = frozenset({
-    "borrower_data",
-    "expected_metrics",
-    "history_events",
-    "history_quotes",
-    "liquidity_panel",
-    "ohlc_observations",
-    "performance_history",
-    "position_factor_panel",
-    "risk_panel",
-})
+# Backslash maths delimiters outside code.
+BACKSLASH_MATHS: Final = re.compile(r"\\[(\[]")
+CODE_IN_PROSE: Final = re.compile(r"```.*?```|`[^`\n]*`", re.DOTALL)
 
 Site = tuple[str, str, str]
 """Notebook path below the notebook root, cell id, rule."""
@@ -178,30 +166,10 @@ def shared_names(trees: list[ast.Module]) -> dict[str, str | None]:
     return names
 
 
-def loader_calls(tree: ast.Module, names: Mapping[str, str | None]) -> int:
-    """Count calls in one cell to ``_shared`` functions that are not plain data."""
-    found = 0
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.Call):
-            continue
-        target = node.func
-        function = None
-        if isinstance(target, ast.Name):
-            function = names.get(target.id)
-        elif isinstance(target, ast.Attribute) and isinstance(target.value, ast.Name):
-            module = target.value.id
-            if module in names and names[module] is None:
-                function = target.attr
-        if function is not None and function not in PLAIN_DATA:
-            found += 1
-    return found
-
-
 def shared_reads(tree: ast.Module, names: Mapping[str, str | None]) -> int:
     """Count the reads in one cell of names the notebook binds from ``_shared``.
 
-    The import line is not a read: a cell that only imports a helper for the
-    lesson cells below it uses nothing.
+    The import line is not a read: a cell that only imports a helper uses nothing.
     """
     return sum(
         isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) and node.id in names for node in ast.walk(tree)
@@ -209,7 +177,7 @@ def shared_reads(tree: ast.Module, names: Mapping[str, str | None]) -> int:
 
 
 def is_check_cell(cell: Mapping[str, Any], tree: ast.Module) -> bool:
-    """Whether a cell outside a lesson compares a build with its helper: its id says so and it asserts."""
+    """Whether a cell compares a build with its helper: its id says so and it asserts."""
     return cell["id"].endswith(CHECK_CELL_SUFFIXES) and any(isinstance(node, ast.Assert) for node in ast.walk(tree))
 
 
@@ -259,10 +227,8 @@ def scan_notebook(notebook: Mapping[str, Any], name: str) -> Counter[Site]:
     for (cell, source), tree in zip(cells, trees, strict=True):
         found = idiom_counts(source)
         found[LAYOUT] = long_paragraphs(source)
-        if "analyst_program" in cell.get("metadata", {}):
-            found[LOAD] = loader_calls(tree, names)
-        elif name not in LOADS_ANYWHERE and not is_check_cell(cell, tree):
-            found[REFERENCE_LOAD] = shared_reads(tree, names)
+        if name not in LOADS_ANYWHERE and not is_check_cell(cell, tree):
+            found[SHARED_READ] = shared_reads(tree, names)
         for rule, count in found.items():
             if count:
                 sites[name, cell["id"], rule] = count
@@ -273,6 +239,9 @@ def scan_notebook(notebook: Mapping[str, Any], name: str) -> Counter[Site]:
             count = unknown_calls("".join(cell["source"]), known)
             if count:
                 sites[name, cell["id"], MARKDOWN_NAME] = count
+            count = len(BACKSLASH_MATHS.findall(CODE_IN_PROSE.sub("", "".join(cell["source"]))))
+            if count:
+                sites[name, cell["id"], MATHS] = count
     return sites
 
 
@@ -341,10 +310,10 @@ def problems(found: Mapping[Site, int], listed: Mapping[Site, int]) -> list[str]
 def _advice(rule: str) -> str:
     if rule == LAYOUT:
         return f"Put a blank line between the steps: at most {MAX_PARAGRAPH_STATEMENTS} statements in a paragraph."
-    if rule == LOAD:
-        return "Build the object in the cell; `_shared` hands lesson cells plain data only."
-    if rule == REFERENCE_LOAD:
-        return "A cell outside a lesson builds what it needs from the library; it uses nothing from `_shared`."
+    if rule == SHARED_READ:
+        return "Build what the cell needs from the library; use nothing from `_shared`."
+    if rule == MATHS:
+        return "Write inline maths as `$...$` and display maths as `$$...$$`."
     if rule == INPUT_FILE:
         return "Type the inputs into the cell that reads them and delete the file."
     if rule == MARKDOWN_NAME:
@@ -358,10 +327,9 @@ def test_notebooks_match_the_site_list() -> None:
     assert not found, "Notebook style:\n" + "\n".join(found)
 
 
-def _notebook(source: str, *, lesson: bool = False, setup: str = "") -> dict[str, Any]:
-    metadata = {"analyst_program": {"id": "planted", "lesson": "0.0", "role": "main"}} if lesson else {}
+def _notebook(source: str, *, setup: str = "") -> dict[str, Any]:
     cells = [{"cell_type": "code", "id": "setup", "metadata": {}, "source": setup}] if setup else []
-    return {"cells": [*cells, {"cell_type": "code", "id": "planted", "metadata": metadata, "source": source}]}
+    return {"cells": [*cells, {"cell_type": "code", "id": "planted", "metadata": {}, "source": source}]}
 
 
 @pytest.mark.parametrize(
@@ -426,47 +394,24 @@ def test_a_block_is_one_statement() -> None:
 
 
 @pytest.mark.parametrize(
-    ("setup", "source"),
-    [
-        ("from _shared.analyst_book import build_market", "market = build_market('base')"),
-        ("from _shared import analyst_tracks as tracks", "deal = tracks.clo_deal()"),
-        ("import _shared.analyst_tracks as tracks", "deal = tracks.clo_deal()"),
-        ("from _shared.analyst_book import instruments as load", "cds = load('base')['ACME-CDS']"),
-    ],
-)
-def test_a_helper_load_in_a_lesson_cell_is_a_site(setup: str, source: str) -> None:
-    """A lesson cell that calls a `_shared` loader is a site, however the helper was imported."""
-    found = scan_notebook(_notebook(source, lesson=True, setup=setup), "planted.ipynb")
-
-    assert found == {("planted.ipynb", "planted", LOAD): 1}
-
-
-def test_plain_data_in_a_lesson_cell_is_not_a_load() -> None:
-    """A lesson cell may load plain data; an import alone, in any cell, uses nothing."""
-    data = _notebook(
-        "quotes = history_quotes()", lesson=True, setup="from _shared.analyst_history import history_quotes"
-    )
-
-    assert not scan_notebook(data, "planted.ipynb")
-
-
-@pytest.mark.parametrize(
     ("setup", "source", "reads"),
     [
         ("from _shared.analyst_book import build_market", "market = build_market('base')", 1),
         ("from _shared.analyst_history import history_quotes", "a = history_quotes()\nb = history_quotes()", 2),
         ("from _shared import analyst_tracks as tracks", "deal = tracks.clo_deal()", 1),
+        ("import _shared.analyst_tracks as tracks", "deal = tracks.clo_deal()", 1),
+        ("from _shared.analyst_book import instruments as load", "cds = load('base')['ACME-CDS']", 1),
         ("from _shared import REPOSITORY_ROOT", "path = REPOSITORY_ROOT / 'examples'", 1),
     ],
 )
-def test_a_helper_read_outside_a_lesson_is_a_site(setup: str, source: str, reads: int) -> None:
-    """A cell outside a lesson that reads any `_shared` name is a site, plain data included."""
+def test_a_shared_read_is_a_site(setup: str, source: str, reads: int) -> None:
+    """A cell that reads any `_shared` name is a site, however it was imported and plain data included."""
     found = scan_notebook(_notebook(source, setup=setup), "planted.ipynb")
 
-    assert found == {("planted.ipynb", "planted", REFERENCE_LOAD): reads}
+    assert found == {("planted.ipynb", "planted", SHARED_READ): reads}
 
 
-def test_check_cells_and_the_listed_notebook_are_not_reference_loads() -> None:
+def test_check_cells_and_the_listed_notebook_may_read_shared() -> None:
     """A check cell asserts a build equals its helper; one notebook loads helpers in every cell."""
     setup = {
         "cell_type": "code",
@@ -486,10 +431,10 @@ def test_check_cells_and_the_listed_notebook_are_not_reference_loads() -> None:
 
     # The id alone does not make a check cell, and neither does an assert alone.
     assert scan_notebook(notebook("usd-corp-parity", load), "planted.ipynb") == {
-        ("planted.ipynb", "usd-corp-parity", REFERENCE_LOAD): 1
+        ("planted.ipynb", "usd-corp-parity", SHARED_READ): 1
     }
     assert scan_notebook(notebook("planted", compare), "planted.ipynb") == {
-        ("planted.ipynb", "planted", REFERENCE_LOAD): 1
+        ("planted.ipynb", "planted", SHARED_READ): 1
     }
 
 
@@ -537,6 +482,14 @@ def test_a_call_in_prose_resolves_to_the_library_the_notebook_or_the_listed_name
     assert not scan_notebook(_prose(not_a_call), "planted.ipynb")
 
 
+def test_backslash_maths_is_a_site_outside_code() -> None:
+    """JupyterLab does not render it; the same characters in code are left alone."""
+    found = scan_notebook(_prose(r"The factor \\(D(T)\\) is a price."), "planted.ipynb")
+
+    assert found == {("planted.ipynb", "planted", MATHS): 1}
+    assert not scan_notebook(_prose(r"The factor $D(T)$, and the pattern `\\(x`."), "planted.ipynb")
+
+
 def test_the_list_fails_for_a_new_site_and_for_a_stale_entry() -> None:
     """An unlisted site, a fixed site still listed, and a changed count each fail."""
     site = ("planted.ipynb", "planted", LAYOUT)
@@ -554,7 +507,7 @@ def test_the_list_fails_for_a_new_site_and_for_a_stale_entry() -> None:
     assert not problems({site: 2}, {site: 2})
 
 
-@pytest.mark.parametrize("rule", [*IDIOMS, LAYOUT, LOAD, REFERENCE_LOAD, INPUT_FILE, MARKDOWN_NAME])
+@pytest.mark.parametrize("rule", [*IDIOMS, LAYOUT, SHARED_READ, MATHS, INPUT_FILE, MARKDOWN_NAME])
 def test_every_rule_says_what_to_do_instead(rule: str) -> None:
     """A new site of any rule fails with advice, not with a lookup error."""
     (line,) = problems({("planted.ipynb", "planted", rule): 1}, {})

@@ -1,0 +1,333 @@
+# Reading order of the example notebooks.
+# Every notebook appears once, as its path below this directory without `.ipynb`.
+# tests/test_notebook_index.py fails if one is missing.
+
+[[level]]
+title = "Foundations"
+summary = "Money, dates, rates and curves, and the conventions behind every calculation."
+
+[[level.group]]
+title = "Start here"
+notebooks = [
+  "01_foundations/core_types_and_money",
+  "01_foundations/dates_calendars_schedules",
+  "01_foundations/market_data_and_curves",
+]
+
+[[level.group]]
+title = "Dates and schedules"
+notebooks = [
+  "01_foundations/dates/day_count_conventions",
+  "01_foundations/dates/holiday_calendars",
+  "01_foundations/dates/schedule_building",
+]
+
+[[level.group]]
+title = "Market data"
+notebooks = [
+  "01_foundations/market_data/discount_curves",
+  "01_foundations/market_data/forward_curves",
+  "01_foundations/market_data/hazard_curves",
+  "01_foundations/market_data/inflation_curves",
+  "01_foundations/market_data/price_curves",
+  "01_foundations/market_data/volatility_index_curves",
+  "01_foundations/market_data/fx_matrix",
+  "01_foundations/market_data/vol_surfaces",
+  "01_foundations/market_data/sabr_volatility",
+  "01_foundations/market_data/dynamic_term_structure",
+]
+
+[[level.group]]
+title = "Calibration and settings"
+notebooks = [
+  "01_foundations/market_bootstrap_tour",
+  "01_foundations/math_toolkit",
+  "01_foundations/registry_defaults_and_overrides",
+]
+
+[[level]]
+title = "Pricing and risk"
+summary = "Price an instrument, read its risk and explain its profit and loss."
+
+[[level.group]]
+title = "Overview"
+notebooks = [
+  "02_pricing/pricing_fundamentals",
+  "02_pricing/pricing_across_asset_classes",
+  "02_pricing/instrument_metrics",
+  "02_pricing/risk_ladders",
+  "02_pricing/pnl_attribution",
+  "02_pricing/composite_risk",
+  "02_pricing/breakeven_targets",
+]
+
+[[level.group]]
+title = "Bonds and rates"
+notebooks = [
+  "02_pricing/instruments/bonds_and_fixed_income",
+  "02_pricing/instruments/bond_risk",
+  "02_pricing/instruments/complex_cashflows",
+  "02_pricing/instruments/inflation_linked",
+  "02_pricing/instruments/rates_derivatives",
+  "02_pricing/instruments/exotic_rates",
+  "02_pricing/instruments/repo_and_financing",
+]
+
+[[level.group]]
+title = "Bond and rates diagnostics"
+notebooks = [
+  "02_pricing/bond_oas_tree",
+  "02_pricing/fixed_income_diagnostics",
+  "02_pricing/payment_diagnostics",
+  "02_pricing/rates_diagnostics",
+  "02_pricing/financing_and_delivery",
+]
+
+[[level.group]]
+title = "Credit"
+notebooks = [
+  "02_pricing/instruments/credit_derivatives",
+  "02_pricing/instruments/credit_index_and_options",
+  "02_pricing/instruments/credit_events_and_restructuring",
+  "02_pricing/instruments/loans_and_credit_facilities",
+]
+
+[[level.group]]
+title = "Credit diagnostics"
+notebooks = [
+  "02_pricing/credit_spread_risk",
+  "02_pricing/credit_derivative_diagnostics",
+]
+
+[[level.group]]
+title = "Structured credit"
+notebooks = [
+  "02_pricing/instruments/structured_products_foundations",
+  "02_pricing/instruments/structured_credit",
+  "02_pricing/instruments/loan_pool_tranching",
+]
+
+[[level.group]]
+title = "Structured credit diagnostics"
+notebooks = [
+  "02_pricing/structured_credit_diagnostics",
+  "02_pricing/securitized_diagnostics",
+]
+
+[[level.group]]
+title = "Equity, volatility and listed"
+notebooks = [
+  "02_pricing/instruments/equity_and_options",
+  "02_pricing/instruments/fourier_pricing",
+  "02_pricing/instruments/convertible_bonds",
+  "02_pricing/instruments/futures_and_listed_options",
+  "02_pricing/instruments/vix_and_variance",
+  "02_pricing/instruments/total_return_and_variance_swaps",
+]
+
+[[level.group]]
+title = "Option diagnostics"
+notebooks = [
+  "02_pricing/option_diagnostics",
+  "02_pricing/derivative_diagnostics",
+  "02_pricing/model_dynamics",
+]
+
+[[level.group]]
+title = "FX and commodities"
+notebooks = [
+  "02_pricing/instruments/fx_instruments",
+  "02_pricing/instruments/commodities",
+]
+
+[[level.group]]
+title = "Private markets"
+notebooks = [
+  "02_pricing/private_market_diagnostics",
+]
+
+[[level]]
+title = "Performance and analytics"
+summary = "Measure returns, find what drove them and study signals."
+
+[[level.group]]
+title = "Returns and risk"
+notebooks = [
+  "03_analytics/performance_analytics",
+  "03_analytics/risk_and_factor_analytics",
+  "03_analytics/portfolio_returns_and_attribution",
+  "03_analytics/return_contribution",
+  "03_analytics/factor_sensitivity",
+]
+
+[[level.group]]
+title = "Signals and curves"
+notebooks = [
+  "03_analytics/feature_transforms",
+  "03_analytics/curve_fitting",
+  "03_analytics/curves_and_features",
+  "03_analytics/breakeven_analysis",
+  "03_analytics/diagnostic_plots",
+]
+
+[[level]]
+title = "Financial statements"
+summary = "Model a company, test its covenants and value it."
+
+[[level.group]]
+title = "Modeling"
+notebooks = [
+  "04_statement_modeling/statement_modeling",
+  "04_statement_modeling/source_to_standard",
+  "04_statement_modeling/statement_analytics",
+  "04_statement_modeling/capital_diagnostics",
+]
+
+[[level.group]]
+title = "Company models"
+notebooks = [
+  "04_statement_modeling/models/three_statement_model",
+  "04_statement_modeling/models/normalization_and_adjustments",
+  "04_statement_modeling/models/real_estate_and_roll_forward_templates",
+  "04_statement_modeling/models/dcf_valuation",
+  "04_statement_modeling/models/comparable_company_analysis",
+  "04_statement_modeling/models/lbo_analysis",
+]
+
+[[level.group]]
+title = "Credit models"
+notebooks = [
+  "04_statement_modeling/models/credit_analysis",
+  "04_statement_modeling/models/covenant_monitoring",
+  "04_statement_modeling/models/debt_waterfall",
+  "04_statement_modeling/models/credit_scoring_and_pd",
+  "04_statement_modeling/models/ecl_ifrs9_and_cecl",
+]
+
+[[level]]
+title = "Portfolios"
+summary = "Build a book, value it and manage its risk."
+
+[[level.group]]
+title = "Portfolio workflows"
+notebooks = [
+  "05_portfolio/portfolio_construction_and_valuation",
+  "05_portfolio/portfolio_risk_decomposition",
+  "05_portfolio/portfolio_optimization",
+  "05_portfolio/liquidity_risk",
+  "05_portfolio/credit_factor_hierarchy",
+  "05_portfolio/historical_replay",
+  "05_portfolio/horizon_total_return",
+  "05_portfolio/json_workflows",
+  "05_portfolio/multi_asset_portfolio_at_scale",
+]
+
+[[level]]
+title = "Scenarios"
+summary = "Describe a market move once, then see what it does."
+
+[[level.group]]
+title = "Scenarios and stress"
+notebooks = [
+  "06_scenarios/scenarios_and_stress_testing",
+  "06_scenarios/rate_scenarios",
+  "06_scenarios/credit_scenarios",
+  "06_scenarios/composite_stress_tests",
+  "06_scenarios/scenario_impact_analysis",
+]
+
+[[level]]
+title = "Advanced methods"
+summary = "Simulation, correlation, margin, capital and econometrics."
+
+[[level.group]]
+title = "Monte Carlo"
+notebooks = [
+  "07_advanced_quant/monte_carlo_simulation",
+]
+
+[[level.group]]
+title = "Monte Carlo in depth"
+notebooks = [
+  "07_advanced_quant/monte_carlo/stochastic_processes",
+  "07_advanced_quant/monte_carlo/discretization_schemes",
+  "07_advanced_quant/monte_carlo/black_scholes_benchmarks",
+  "07_advanced_quant/monte_carlo/exotic_payoffs_and_pricers",
+  "07_advanced_quant/monte_carlo/pricing_capture",
+]
+
+[[level.group]]
+title = "Correlation and credit models"
+notebooks = [
+  "07_advanced_quant/correlation_and_credit_models",
+]
+
+[[level.group]]
+title = "Correlation in depth"
+notebooks = [
+  "07_advanced_quant/correlation/portfolio_default_simulation",
+  "07_advanced_quant/correlation/recovery_modeling",
+  "07_advanced_quant/correlation/clo_tranche_modeling",
+  "07_advanced_quant/correlation/structural_credit_models",
+]
+
+[[level.group]]
+title = "Margin and capital"
+notebooks = [
+  "07_advanced_quant/margin_and_exposure",
+  "07_advanced_quant/margin_collateral_and_xva",
+  "07_advanced_quant/regulatory_capital",
+]
+
+[[level.group]]
+title = "Econometrics"
+notebooks = [
+  "07_advanced_quant/econ/revenue_drivers",
+  "07_advanced_quant/econ/borrower_regression",
+  "07_advanced_quant/econ/issuer_fundamentals",
+  "07_advanced_quant/econ/borrower_credit",
+  "07_advanced_quant/econ/forecast_selection",
+  "07_advanced_quant/econ/credit_relative_value",
+  "07_advanced_quant/econ/changing_exposures",
+  "07_advanced_quant/econ/manager_selection",
+  "07_advanced_quant/econ/selection_and_rotation",
+  "07_advanced_quant/econ/macro_releases",
+  "07_advanced_quant/econ/sector_scenarios",
+]
+
+[[level.group]]
+title = "Econometric studies"
+notebooks = [
+  "07_advanced_quant/quarterly_borrower",
+  "07_advanced_quant/vintage_forecast",
+  "07_advanced_quant/policy_studies",
+  "07_advanced_quant/econometric_diagnostics",
+  "07_advanced_quant/finance_research",
+]
+
+[[level]]
+title = "Capstones"
+summary = "Complete workflows from market inputs to a decision."
+
+[[level.group]]
+title = "Capstones"
+notebooks = [
+  "08_capstone/credit_review",
+  "08_capstone/end_to_end_credit_portfolio_workflow",
+  "08_capstone/end_to_end_volatility_portfolio_workflow",
+]
+
+[[level]]
+title = "Reporting"
+summary = "Turn results into charts and tables a portfolio manager can use."
+
+[[level.group]]
+title = "Reports"
+notebooks = [
+  "09_reporting/performance_and_benchmark",
+  "09_reporting/portfolio_and_risk",
+  "09_reporting/instrument_and_attribution",
+  "09_reporting/statements_and_credit",
+  "09_reporting/dcf_and_scenarios",
+  "09_reporting/pm_decisions",
+]

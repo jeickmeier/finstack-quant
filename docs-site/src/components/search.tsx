@@ -26,7 +26,7 @@ export default function ProgramSearch(props: SharedProps) {
       <SearchDialogContent>
         <SearchDialogHeader>
           <SearchDialogIcon />
-          <SearchDialogInput placeholder="Search lessons, API symbols, and labs…" />
+          <SearchDialogInput placeholder="Search notebooks and API symbols…" />
           <SearchDialogClose />
         </SearchDialogHeader>
         {query.error ? (
@@ -37,7 +37,7 @@ export default function ProgramSearch(props: SharedProps) {
           <SearchDialogList items={query.data !== 'empty' ? query.data : null} />
         )}
         <SearchDialogFooter>
-          <span>Search the Analyst Program and Rust / Python / WASM API reference</span>
+          <span>Search the notebooks and the Rust / Python / WASM API reference</span>
         </SearchDialogFooter>
       </SearchDialogContent>
     </SearchDialog>

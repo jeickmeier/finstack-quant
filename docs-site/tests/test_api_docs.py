@@ -9,7 +9,6 @@ import subprocess
 
 import build_api_docs as api_docs
 import build_references
-import check_curriculum
 import check_links
 import pytest
 
@@ -290,38 +289,6 @@ def test_check_links_enforces_base_path(tmp_path: Path) -> None:
     errors = check_links.check(tmp_path, base_path="/docs")
     assert any("missing base path /docs" in err and "/missing-prefix/" in err for err in errors)
     assert not any("/docs/ok/" in err for err in errors)
-
-
-def test_check_curriculum_is_read_only_and_uses_visible_mdx(monkeypatch: pytest.MonkeyPatch) -> None:
-    """check_curriculum passes check_only=True when not skipping evidence and ignores commented/fenced tags."""
-    calls: list[bool] = []
-
-    def spy_materialize(*_args: object, check_only: bool = False, **_kwargs: object) -> bool:
-        calls.append(check_only)
-        return False
-
-    monkeypatch.setattr(check_curriculum, "materialize_lesson", spy_materialize)
-    monkeypatch.setattr(check_curriculum, "runtime_identity", lambda: {"python": "test"})
-    monkeypatch.setattr(check_curriculum, "check_evidence", lambda *_args, **_kwargs: [])
-    errors, _records = check_curriculum.check(skip_evidence=False)
-    assert errors == []
-    assert calls
-    assert all(calls)
-
-    # Verify validate_fixture_builds ignores prose mention of "notebook-block".
-    body = (
-        "This prose explains notebook-block syntax.\n\n"
-        '<FixtureBuild fixture="foundations" sources="a.py">\n\nDetails.\n\n</FixtureBuild>\n\n'
-        '{/* notebook-block notebook="x.ipynb" cell="c1" role="build" */}\n'
-    )
-    assert (
-        check_curriculum.validate_fixture_builds(
-            {"id": "1.1", "introduces": ["foundations"]},
-            body,
-            {"foundations": ["a.py"]},
-        )
-        == []
-    )
 
 
 def test_extract_wasm_api_runs_against_real_repo() -> None:
@@ -638,45 +605,3 @@ def test_extract_python_api_accepts_relative_path(monkeypatch: pytest.MonkeyPatc
     py_domains = api_docs.extract_python_api(Path("finstack-quant-py/finstack_quant"))
     assert "analytics" in py_domains
     assert "models" in py_domains
-
-
-def test_remove_notebook_assertions_suppresses_exposed_trailing_expr() -> None:
-    """Stripping trailing asserts appends ';' only when it newly exposes a trailing expression."""
-    import publication_source
-
-    nb = {
-        "cells": [
-            {"cell_type": "code", "source": "ax.set_xticks([0, 1])\nassert ax.has_data()\n"},
-            {"cell_type": "code", "source": "x = 1\nassert x == 1\n"},
-            {"cell_type": "code", "source": "assert True\nax.set_title('ok')\n"},
-        ]
-    }
-    removed = publication_source.remove_notebook_assertions(nb, "demo.ipynb")
-    assert removed == 3
-    assert nb["cells"][0]["source"].strip() == "ax.set_xticks([0, 1]);"
-    assert nb["cells"][1]["source"].strip() == "x = 1"
-    assert nb["cells"][2]["source"].strip() == "ax.set_title('ok')"
-
-
-def test_rewrite_lab_html_links() -> None:
-    """Exported lab HTML prefixes root-relative site links and handles .ipynb links safely."""
-    import build_labs
-
-    html = (
-        '<p><a href="/learn/3.6">Lesson 3.6</a> '
-        '<a href="/finstack-quant/learn/1.1">Already prefixed</a> '
-        '<a href="other.ipynb">Published</a> '
-        '<a href="../03_analytics/unpub.ipynb">Unpublished</a> '
-        '<a href="https://example.com/paper">External</a></p>'
-    )
-    out = build_labs._rewrite_lab_html_links(
-        html,
-        "08_capstone/main.ipynb",
-        {"08_capstone/other.ipynb"},
-        "/finstack-quant",
-    )
-    assert '<a href="/finstack-quant/learn/3.6" target="_top">Lesson 3.6</a>' in out
-    assert '<a href="/finstack-quant/learn/1.1" target="_top">Already prefixed</a>' in out
-    assert '<a href="/finstack-quant/labs/08_capstone/other/" target="_top">Published</a>' in out
-    assert "Unpublished (<code>../03_analytics/unpub.ipynb</code>)" in out
-    assert '<a href="https://example.com/paper">External</a>' in out

@@ -329,8 +329,7 @@ release publishes. It uses `actions/configure-pages` to supply
 `NEXT_PUBLIC_BASE_PATH`, owns the `docs-pages` `Swatinem/rust-cache` key (saved
 on `master`, read-only on release tags), installs nightly after the cache step
 so daily updates do not churn the key, and runs `mise run docs-site-build`
-(release Python extension build, executed companion labs and lesson snippets,
-curriculum/evidence checks, references, complete Rust/Python/WASM API docs,
+(release Python extension build, executed notebooks, references, complete Rust/Python/WASM API docs,
 Next.js static export, `.nojekyll`, and subpath link checks) before uploading
 `docs-site/out` and deploying with `actions/deploy-pages`. Concurrency on the
 `pages` group lives on the `deploy` job (not workflow-level) so `release.yml`

@@ -17,6 +17,15 @@
   osv-scanner 2.8. Ruff's newly stable `PLR0917` is ignored alongside
   `PLR0913`.
 
+### Notebooks replace the documentation site's lessons
+
+- **Every example notebook is a page** on the documentation site, with its
+  results, under `/notebooks/`. Search covers their text. The reading order is
+  `finstack-quant-py/examples/notebooks/index.toml`.
+- **The Analyst Program lessons and companion labs are removed**, with their
+  curriculum manifest, contracts, coverage files and generators. `/learn` and
+  `/labs` addresses no longer exist.
+
 ### Rate conversions, curve tables and overnight fixing detail
 
 - **`Compounding`** converts rates in Python and WASM: `df_from_rate`,

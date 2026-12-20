@@ -1,9 +1,8 @@
 import type * as PageTree from 'fumadocs-core/page-tree';
 import { getApiIndex } from './api-docs';
-import { getLessons, groups } from './curriculum';
+import { getLevels, notebookHref, plainTitle } from './notebooks';
 
 export function getNavigation(): PageTree.Root {
-  const lessons = getLessons();
   const apiIndex = getApiIndex();
 
   return {
@@ -11,6 +10,27 @@ export function getNavigation(): PageTree.Root {
     children: [
       { type: 'page', name: 'Overview', url: '/' },
       { type: 'page', name: 'Set up your workspace', url: '/docs/setup' },
+      {
+        type: 'folder',
+        name: 'Notebooks',
+        defaultOpen: true,
+        index: { type: 'page', name: 'All notebooks', url: '/notebooks' },
+        children: getLevels().map((level): PageTree.Folder => ({
+          type: 'folder',
+          name: level.title,
+          defaultOpen: false,
+          children: level.groups.flatMap((group): PageTree.Node[] => [
+            { type: 'separator', name: group.title },
+            ...group.notebooks.map(
+              (notebook): PageTree.Item => ({
+                type: 'page',
+                name: plainTitle(notebook.title),
+                url: notebookHref(notebook.slug),
+              }),
+            ),
+          ]),
+        })),
+      },
       {
         type: 'folder',
         name: 'API Reference',
@@ -33,29 +53,6 @@ export function getNavigation(): PageTree.Root {
           };
         }),
       },
-      {
-        type: 'folder',
-        name: 'Analyst Program',
-        defaultOpen: false,
-        children: groups.map((group): PageTree.Folder => ({
-          type: 'folder',
-          name: `${group.label} · ${group.title}`,
-          defaultOpen: false,
-          children: lessons
-            .filter((lesson) => lesson.part === group.id)
-            .map((lesson) => ({
-              type: 'page',
-              name: (
-                <span className="nav-lesson">
-                  <span>{lesson.id === 'capstone' ? '↗' : lesson.id}</span>
-                  <span>{lesson.title}</span>
-                </span>
-              ),
-              url: `/learn/${lesson.id}`,
-            })),
-        })),
-      },
-      { type: 'page', name: 'Companion labs', url: '/labs' },
     ],
   };
 }

@@ -12,13 +12,13 @@ from common import BUILD, SITE, write_json
 
 
 def main() -> int:
-    """Execute lessons and labs before checking their publication evidence."""
+    """Run the notebooks, build the API pages, export the site and check its links."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--jobs", type=int, default=None, help="Parallel worker processes for lessons and labs")
+    parser.add_argument("--jobs", type=int, default=None, help="Notebooks to run at once")
     parser.add_argument(
         "--force",
         action="store_true",
-        help="Re-execute every lesson and notebook even when verified outputs are current",
+        help="Run every notebook, even when its results are current",
     )
     args = parser.parse_args()
     if args.jobs is not None and args.jobs < 1:
@@ -31,19 +31,8 @@ def main() -> int:
         extra.append("--force")
 
     commands = [
-        [sys.executable, str(SITE / "gen" / "build_labs.py"), "--check-sources"],
         [sys.executable, str(SITE / "gen" / "build_references.py")],
-        [sys.executable, str(SITE / "gen" / "run_lesson_snippets.py"), "--require-all", *extra],
-        [sys.executable, str(SITE / "gen" / "build_labs.py"), *extra],
-        [sys.executable, str(SITE / "gen" / "verify_prerequisites.py")],
-        [sys.executable, str(SITE / "gen" / "check_coverage.py")],
-        [
-            sys.executable,
-            str(SITE / "gen" / "check_curriculum.py"),
-            "--check-api",
-            "--require-evidence",
-            "--skip-lab-report",
-        ],
+        [sys.executable, str(SITE / "gen" / "build_notebooks.py"), *extra],
         [sys.executable, str(SITE / "gen" / "build_api_docs.py"), "--require-complete"],
         ["npm", "run", "build"],
         [sys.executable, "-c", "from pathlib import Path; Path('out/.nojekyll').write_text('', encoding='utf-8')"],

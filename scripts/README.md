@@ -143,7 +143,7 @@ These tests also pin generated files; `gen-write` refreshes each one:
 | `finstack-quant-wasm` `npm run test:dts` | Consumer programs compile against the declarations under ES2020, ESNext disposable and NodeNext, and with `skipLibCheck: false`. | `wasm-test` (PR) |
 | `finstack-quant-wasm/scripts/consumer-check.mjs` | The packed npm tarball installs into a fresh project and its facade and codec import and agree on the engine's own schema and example. | `wasm-consumer-check` (local; `npm consumer check` job of `build-artifacts.yml`) |
 | `finstack-quant-wasm/scripts/check-typescript-examples.mjs` | Every documented TypeScript/JavaScript sample type-checks. | `wasm-doc` (nightly) |
-| `docs-site/gen/check_{coverage,curriculum,links}.py` | Lesson coverage, curriculum dependencies and evidence, and links in the static export. | `docs-site-build` (local) |
+| `docs-site/gen/check_links.py` | Links and fragments in the static export. | `docs-site-build` (local) |
 
 The WASM-side Rust tests `tests/wasm/boundary_signatures.rs` (exports take `JsValue`
 arguments) and `tests/wasm/return_shapes.rs` (no serializer bypass, no JSON parsing

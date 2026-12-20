@@ -1229,18 +1229,18 @@ usage = 'arg "<tarball>" help="The npm tarball from `npm pack` in finstack-quant
 run = 'cd "$MISE_ORIGINAL_CWD" && node "$MISE_PROJECT_ROOT/finstack-quant-wasm/scripts/consumer-check.mjs" "${usage_tarball?}"'
 
 # ─────────────────────────────────────────────────────────────────
-# Analyst documentation site (docs-site)
+# Documentation site (docs-site)
 # ─────────────────────────────────────────────────────────────────
 
 [tasks.docs-site-install]
-# Everything `docs-site-dev` needs, from a fresh clone. Lessons render without
-# executed output until `docs-site-build` produces it; full Rust/WASM API
+# Everything `docs-site-dev` needs, from a fresh clone. Notebook pages show code
+# without results until `docs-site-build` runs the notebooks; full Rust/WASM API
 # signatures are added by `docs-site-api`.
-description = "Install the docs site: dependencies, curriculum manifest, references, and API index"
+description = "Install the docs site: dependencies, notebook pages, references, and API index"
 run = [
   { task = "python-sync" },
   "npm --prefix docs-site ci --ignore-scripts",
-  "uv run --no-sync python docs-site/gen/check_curriculum.py --skip-evidence",
+  "uv run --no-sync python docs-site/gen/build_notebooks.py --no-run",
   "uv run --no-sync python docs-site/gen/build_references.py",
   "uv run --no-sync python docs-site/gen/build_api_docs.py",
 ]
@@ -1266,7 +1266,7 @@ uv run --no-sync python docs-site/gen/build_api_docs.py --require-complete
 [tasks.docs-site-dev]
 description = "Serve the docs site at http://localhost:3000"
 run = '''
-if [ ! -f docs-site/.build/curriculum.json ] || [ ! -d docs-site/node_modules ]; then
+if [ ! -f docs-site/.build/notebook-index.json ] || [ ! -d docs-site/node_modules ]; then
   echo "The docs site is not installed. Run: mise run docs-site-install" >&2
   exit 1
 fi
@@ -1274,15 +1274,15 @@ npm --prefix docs-site run dev
 '''
 
 [tasks.docs-site-build]
-# Rebuild the Python extension from the current checkout before executing lessons
-# and notebooks. Local builds default to the fast dev profile and reuse verified
+# Rebuild the Python extension from the current checkout before running the
+# notebooks. Local builds default to the fast dev profile and reuse verified
 # incremental outputs; pass `--release` (or set `CI` / `FQ_DOCS_SITE_RELEASE=1`)
 # for an optimized release publication build and `--force` to ignore cached runs.
-description = "Publication gate: build API docs, execute every lesson and notebook, check evidence and links, export the static site"
+description = "Publication gate: run every notebook, build the API docs, export the static site and check its links"
 usage = '''
 flag "--release" help="Build the Python extension with --release (fat LTO) for publication"
-flag "--force" help="Re-execute every lesson and notebook instead of reusing verified cached outputs"
-flag "--jobs <jobs>" help="Parallel worker count for lessons and notebooks"
+flag "--force" help="Run every notebook instead of reusing current results"
+flag "--jobs <jobs>" help="Notebooks to run at once"
 '''
 run = '''
 set -eu
