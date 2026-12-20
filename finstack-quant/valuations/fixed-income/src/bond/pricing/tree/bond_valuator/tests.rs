@@ -341,9 +341,62 @@ fn exercise_candidates_are_window_ends_interior_events_and_month_ends() {
 }
 
 #[test]
+fn a_call_on_a_holiday_coupon_date_settles_on_the_coupon_payment_node() {
+    // 15 January 2029 is Martin Luther King Jr. Day on the usny calendar, so
+    // the coupon of that date is paid, and the call settles, on the 16th.
+    let as_of = date!(2025 - 01 - 15);
+    let mut bond = Bond::fixed(
+        "HOLIDAY-CALL",
+        Money::from((100_i64, Currency::USD)),
+        finstack_quant_core::types::Rate::from_decimal(0.05).expect("valid rate fixture"),
+        date!(2024 - 01 - 15),
+        date!(2030 - 01 - 15),
+        finstack_quant_core::dates::StubKind::ShortFront,
+        "USD-OIS",
+    )
+    .expect("bond");
+    assert_eq!(bond.cashflow_spec.schedule().calendar_id.as_str(), "usny");
+    bond.call_put = Some(CallPutSchedule {
+        calls: vec![CallPut {
+            start: date!(2029 - 01 - 15),
+            end: date!(2029 - 01 - 15),
+            price_pct_of_par: 100.0,
+            make_whole: None,
+        }],
+        puts: vec![],
+    });
+    let curve = DiscountCurve::builder("USD-OIS")
+        .base_date(as_of)
+        .day_count(DayCount::Act365F)
+        .knots([(0.0, 1.0), (10.0, 0.67)])
+        .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .build()
+        .expect("curve");
+    let market = MarketContext::new()
+        .insert(curve)
+        .expect("insert market curve");
+    let schedule = bond
+        .full_cashflow_schedule(&market, as_of)
+        .expect("schedule");
+
+    let (times, prepared) =
+        BondValuator::mandatory_grid_times_and_data(&bond, &schedule, as_of, DayCount::Act365F)
+            .expect("grid");
+
+    assert_eq!(prepared.exercise_dates, vec![date!(2029 - 01 - 16)]);
+    let shortest_gap = times
+        .windows(2)
+        .map(|pair| pair[1] - pair[0])
+        .fold(f64::INFINITY, f64::min);
+    assert!(shortest_gap > 0.4, "near-duplicate grid times: {times:?}");
+}
+
+#[test]
 fn explicit_grid_day_count_controls_event_mapping_when_curve_basis_differs() {
     let as_of = date!(2024 - 01 - 01);
-    let exercise = date!(2024 - 06 - 29);
+    // A Friday, so the call settles on its contractual date.
+    let exercise = date!(2024 - 06 - 28);
     let maturity = date!(2025 - 01 - 01);
     let mut bond = Bond::fixed(
         "ACT365F-GRID",
@@ -378,8 +431,8 @@ fn explicit_grid_day_count_controls_event_mapping_when_curve_basis_differs() {
     let horizon = DayCount::Act365F
         .year_fraction(as_of, maturity, DayCountContext::default())
         .expect("ACT/365F horizon");
-    // The exercise time is 180/365 = 0.49315. On the curve's ACT/360
-    // basis it would be 0.5, which would snap to step 2 on this grid.
+    // The exercise time is 179/365 = 0.49041. On the curve's ACT/360
+    // basis it would be 179/360 = 0.49722, which would snap to step 2.
     let grid = vec![0.0, 0.49, 0.497, horizon];
 
     let schedule = bond.full_cashflow_schedule(&market, as_of).unwrap();

@@ -203,12 +203,24 @@ fn callable_bond_tree_prices_are_bit_pinned() {
     // values, re-pinned on macOS when the lattices began kink-correcting the
     // macOS and Linux libm produce nearby bit patterns for these prices. Keep
     // the accepted bounds tight around the observed values on both platforms.
+    //
+    // Re-pinned on macOS when holiday exercise began settling on the next
+    // business day: the New Year 2027-01-01 call settles Monday 2027-01-04
+    // beside that day's coupon. The lattices fell by about USD 20 to
+    // 1,045.75-1,048.07 (bond-pricer BDT 1,047.76 with its step search aligned
+    // to the settlement date), below the USD 1,048.86 holder value if every path is
+    // called (the old values exceeded it). QuantLib 1.44.1 60-step trees give
+    // 1,045.67 (Hull-White with no reversion), 1,046.66 and 1,047.12 (Black-
+    // Karasinski with no and 3% reversion, fitted to the spread curve). The
+    // Hull-White value fell by USD 0.248, against USD 0.255 in QuantLib for
+    // the same date shift.
+    // The Linux bounds are not yet re-observed.
     const PIN_BOUNDS: [(u64, u64); 5] = [
-        (4_652_395_791_007_824_952, 4_652_395_791_007_824_954),
-        (4_652_417_818_941_976_141, 4_652_417_818_941_976_143),
-        (4_652_420_475_582_229_162, 4_652_420_475_582_229_164),
-        (4_652_412_799_842_323_956, 4_652_412_799_842_323_958),
-        (4_652_317_669_490_802_256, 4_652_317_669_490_802_261),
+        (4_652_314_062_403_719_575, 4_652_314_062_403_719_577),
+        (4_652_323_155_517_882_488, 4_652_323_155_517_882_490),
+        (4_652_324_286_871_007_263, 4_652_324_286_871_007_265),
+        (4_652_322_927_094_764_551, 4_652_322_927_094_764_553),
+        (4_652_316_577_323_931_156, 4_652_316_577_323_931_161),
     ];
     let got: [u64; 5] = bits.try_into().expect("five tree prices");
     assert!(

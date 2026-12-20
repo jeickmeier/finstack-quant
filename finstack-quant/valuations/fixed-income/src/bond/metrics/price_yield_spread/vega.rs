@@ -400,9 +400,12 @@ mod tests {
         assert!((quote_context.accrued_at_quote_date - 27.833_333_333_333_332).abs() < 1e-10);
 
         // Independent state-price integration on the default Hull-White
-        // grid with QuantLib US payment dates. Solving at conditioned settlement
-        // gives 0.017019077892995685 OAS. At that spread the Jan 15 call costs
-        // the holder USD 1.057991517 and 21.481581928 at 0% and 2% sigma.
+        // grid with QuantLib US payment dates (hw_settle_reference.py). The
+        // Saturday Jan 15 call settles Tuesday 2028-01-18 (after Martin Luther
+        // King Day) at USD 1,000, beside that day's coupon. Solving at
+        // conditioned settlement gives 0.016969894698781227 OAS. At that
+        // spread the call costs the holder USD 1.544272421 and 21.664312043
+        // at 0% and 2% sigma.
         for quote in [
             model.clone().with_quoted_clean_price_pct(100.0),
             model.with_quoted_dirty_price_currency(1_027.833_333_333_333_3),
@@ -419,7 +422,7 @@ mod tests {
                 .expect("standalone vega");
             let vega = result.measures[&MetricId::EmbeddedOptionVega];
             assert!(
-                (vega - (-10.211_795_205_425_945)).abs() < 1e-8,
+                (vega - (-10.060_019_811_247_283)).abs() < 1e-8,
                 "vega {vega}"
             );
         }

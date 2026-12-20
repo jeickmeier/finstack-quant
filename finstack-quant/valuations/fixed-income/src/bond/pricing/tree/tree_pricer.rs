@@ -299,16 +299,17 @@ impl TreePricer {
             return self.config.tree_steps;
         }
 
-        // Window endpoints drive the step-count alignment. Interior coupon
-        // dates are also exercise dates (see `BondValuator::
-        // exercise_candidates`) but fall on the regular coupon grid, which
-        // uniform steps already approximate well.
+        // Window endpoints drive the step-count alignment, at the dates on
+        // which those exercises settle. Interior coupon dates are also
+        // exercise dates (see `BondValuator::exercise_candidates`) but fall on
+        // the regular coupon grid, which uniform steps already approximate well.
         let exercise_times: Vec<f64> = call_put
             .calls
             .iter()
             .flat_map(|call| [call.start, call.end])
             .chain(call_put.puts.iter().flat_map(|put| [put.start, put.end]))
             .filter(|date| *date > as_of && *date < bond.maturity)
+            .filter_map(|date| BondValuator::exercise_settlement(bond, date).ok())
             .filter_map(|date| {
                 day_count
                     .year_fraction(
@@ -792,7 +793,7 @@ mod tests {
     }
 
     #[test]
-    fn rates_only_tree_prices_maturity_exercise_before_rolled_cash_and_inverts_oas() {
+    fn rates_only_tree_settles_maturity_exercise_with_rolled_cash_and_inverts_oas() {
         let issue = time::macros::date!(2024 - 03 - 01);
         let maturity = time::macros::date!(2025 - 03 - 01); // Saturday
         let as_of = maturity;
@@ -869,20 +870,29 @@ mod tests {
         let callable_pv = pricer
             .price_at_oas(&with_call(90.0), &market, as_of, 0.0)
             .expect("maturity callable price");
-        // USD 105 due two ACT/365F days after contractual maturity.
-        // Exercise today pays the clean strike plus USD 5 accrued.
+        // USD 105 due two ACT/365F days after contractual maturity, at 3%
+        // continuous. Exercise on the Saturday maturity settles on Monday
+        // beside the final USD 5 coupon, so it pays the clean strike plus
+        // USD 5 two days out: 95 and 115 times exp(-0.03 * 2 / 365)
+        // (rolled_maturity.py).
         assert!(
             (bullet_pv - 104.98274114460231).abs() < 1e-10,
             "{bullet_pv}"
         );
-        assert!((callable_pv - 95.0).abs() < 1e-10, "{callable_pv}");
+        assert!(
+            (callable_pv - 94.984_384_845_116_38).abs() < 1e-10,
+            "{callable_pv}"
+        );
         let puttable_pv = pricer
             .price_at_oas(&with_put(110.0), &market, as_of, 0.0)
             .expect("maturity puttable price");
-        assert!((puttable_pv - 115.0).abs() < 1e-10, "{puttable_pv}");
+        assert!(
+            (puttable_pv - 114.981_097_444_088_26).abs() < 1e-10,
+            "{puttable_pv}"
+        );
 
-        // A par call pays USD 105 immediately. Holding the rolled payment
-        // at 3% continuous plus 125 bp gives the lower settlement value.
+        // A par call pays USD 105 on the Monday, as the rolled payment does,
+        // so both discount at 3% continuous plus 125 bp.
         let mut quoted = with_call(100.0);
         let dirty = pricer
             .price_at_oas(&quoted, &market, as_of, 125.0)

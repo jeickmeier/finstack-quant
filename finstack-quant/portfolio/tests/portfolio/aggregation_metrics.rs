@@ -1026,8 +1026,14 @@ fn opposite_callable_bonds_separate_workout_and_curve_risk() {
     assert_eq!(groups.len(), 2);
     assert_eq!(groups[0].basis.shock, ShockBasis::WorkoutYield);
     assert_eq!(groups[1].basis.shock, ShockBasis::CallableOas);
-    assert!((groups[0].total + 432.662567).abs() < 1e-5);
-    assert!((groups[1].total - 346.027595).abs() < 1e-5);
+    // The Friday 2027-01-01 (New Year) call settles Monday 2027-01-04 at par,
+    // beside that day's coupon. Offline 100-step Hull-White lattice: the
+    // workout line is the Street-yield DV01 of the lattice value at the T+1
+    // quote date (portfolio_workout_dv01.py); the callable-OAS line is the
+    // central 1 bp curve-bump difference of the lattice value
+    // (portfolio_callable_dv01.py).
+    assert!((groups[0].total + 432.594296).abs() < 1e-5);
+    assert!((groups[1].total - 345.226938).abs() < 1e-5);
     for bp in [1.0, -1.0] {
         let shocked = market
             .bump([MarketBump::DiscountCurve {

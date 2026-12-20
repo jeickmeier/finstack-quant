@@ -541,20 +541,21 @@ fn test_embedded_option_value_uses_solved_oas_and_holder_sign() {
     let oas = result.measures["oas"];
     let actual = result.measures["embedded_option_value"];
 
-    // (a) Independent closed-form Jamshidian accuracy check (hw_base.py, with
-    // USD 25,000 accrued on Saturday call ahead of Monday payment -> 1.43 bp
-    // OAS / ~96 USD call discretization offset vs 100-step lattice), and
-    // (b) 100-step Hull–White lattice regression pin (hw_reference.py).
+    // The Saturday 2028-01-01 call settles Monday 2028-01-03 at USD 1,000,000,
+    // beside that day's coupon (no accrued: the coupon is paid on settlement).
+    // (a) Independent closed-form Jamshidian accuracy check (hw_base_settle.py;
+    // 1.43 bp OAS / ~96 USD call discretization offset vs 100-step lattice),
+    // and (b) 100-step Hull–White lattice regression pin (hw_settle_reference.py).
     assert!(
-        (oas - 0.003_831_703_799_059_750_3).abs() < 2e-4,
+        (oas - 0.003_808_555_291_963_126_3).abs() < 2e-4,
         "Jamshidian OAS check: {oas}"
     );
     assert!(
-        (actual - -79_001.401_599_004_98).abs() < 150.0,
+        (actual - -79_156.904_923_580_82).abs() < 150.0,
         "Jamshidian call check: {actual}"
     );
-    assert!((oas - 0.003_817_377_093_587_538).abs() < 1e-11, "{oas}");
-    assert!((actual - -79_097.640_428_040_09).abs() < 1e-6, "{actual}");
+    assert!((oas - 0.003_794_214_450_947_897).abs() < 1e-11, "{oas}");
+    assert!((actual - -79_253.253_489_151_44).abs() < 1e-6, "{actual}");
 }
 
 #[test]
@@ -630,9 +631,10 @@ fn test_embedded_option_value_uses_as_of_oas_pricing_basis() {
             Default::default(),
         )
         .expect("same-day settlement");
-    // Segregated 84-step BDT lattice reproducibility pin (bdt_reference.py,
-    // 65 bp OAS, USD 1,025,000 dirty strike).
-    let expected = -32_529.921_049_319_57;
+    // Segregated 84-step BDT lattice reproducibility pin (bdt_settle_reference.py,
+    // 65 bp OAS). The Sunday 2028-01-02 call settles Monday 2028-01-03 at
+    // USD 1,000,000, beside the coupon paid that day.
+    let expected = -51_685.556_042_585_03;
     assert!((same_day.measures["embedded_option_value"] - expected).abs() < 1e-6);
 
     assert!(
@@ -696,13 +698,15 @@ fn embedded_option_vega_in_usd_per_vol_point_for_callable_and_straight_bonds() {
         .expect("bond vega should be registered");
 
     assert!(!result.measures.contains_key("vega"));
-    // (a) Independent closed-form Jamshidian vega at 30 bp OAS (hw_base.py:
-    // -17,510.53 USD), and (b) 100-step lattice regression pin (hw_reference.py).
+    // The Saturday 2028-01-01 call settles Monday 2028-01-03 at USD 1,000,000,
+    // beside that day's coupon. (a) Independent closed-form Jamshidian vega at
+    // 30 bp OAS (hw_base_settle.py: -17,475.03 USD), and (b) 100-step lattice
+    // regression pin (hw_settle_reference.py).
     assert!(
-        (vega - -17_510.531_690_379_49).abs() < 60.0,
+        (vega - -17_475.033_226_503_874).abs() < 60.0,
         "Jamshidian vega check: {vega}"
     );
-    assert!((vega - -17_550.144_394_284_66).abs() < 1e-6, "{vega}");
+    assert!((vega - -17_514.727_672_628_578).abs() < 1e-6, "{vega}");
     let mut straight = bond.clone();
     straight.call_put = None;
     let straight_result = straight
@@ -784,10 +788,11 @@ fn test_callable_bond_oas_and_vega_use_explicit_bdt_tree_path() {
 
     let oas = result.measures["oas"];
     let vega = result.measures["embedded_option_vega"];
-    // Segregated 42-step BDT lattice reproducibility pin (bdt_quotes_reference.py).
-    // Jan 2 settlement dirty USD 1,030,138.888888889.
-    assert!((oas - 0.013_839_554_679_288_31).abs() < 1e-10, "{oas}");
-    assert!((vega - -632.833_084_202_229_7).abs() < 1e-6, "{vega}");
+    // Segregated 42-step BDT lattice reproducibility pin (bdt_settle_reference.py).
+    // Jan 2 settlement dirty USD 1,030,138.888888889. The Saturday 2028-01-01
+    // call settles Monday 2028-01-03 at USD 1,000,000, beside that day's coupon.
+    assert!((oas - 0.009_422_583_672_239_616).abs() < 1e-10, "{oas}");
+    assert!((vega - -451.167_348_886_774_56).abs() < 1e-6, "{vega}");
 }
 
 #[test]
@@ -859,13 +864,14 @@ fn callable_bond_vega_reports_usd_per_point_for_both_requested_bumps() {
     let vega_half_point = vega_with_bump(&bond, &market, as_of, 0.005);
     let vega_one_point = vega_with_bump(&bond, &market, as_of, 0.01);
     // This test exercises the public bump parameter itself. Segregated 42-step
-    // BDT lattice reproducibility pins (bdt_quotes_reference.py).
+    // BDT lattice reproducibility pins (bdt_settle_reference.py; the Saturday
+    // call settles Monday 2028-01-03 at USD 1,000,000 beside that day's coupon).
     assert!(
-        (vega_half_point - -632.855_622_174_547_5).abs() < 1e-6,
+        (vega_half_point - -451.790_469_082_006_9).abs() < 1e-6,
         "{vega_half_point}"
     );
     assert!(
-        (vega_one_point - -632.833_084_202_229_7).abs() < 1e-6,
+        (vega_one_point - -451.167_348_886_774_56).abs() < 1e-6,
         "{vega_one_point}"
     );
 }
@@ -1005,8 +1011,11 @@ fn test_callable_bond_value_uses_same_bdt_tree_dispatch_as_oas_pricer() {
     let canonical_tree_value = price_from_oas(&bond, &market, as_of, ModelKey::Tree, 0.0)
         .expect("canonical tree value should price");
 
-    // Segregated 42-step BDT lattice reproducibility pin (bdt_quotes_reference.py).
-    let expected = 1_081_317.428_911_39;
+    // Segregated 42-step BDT lattice reproducibility pin (bdt_settle_reference.py).
+    // The Saturday 2028-01-01 call settles Monday 2028-01-03 at USD 1,000,000,
+    // beside that day's coupon. The value stays below USD 1,061,102.25, the
+    // holder's value if every path is called (cap.py).
+    let expected = 1_060_176.634_964_534_5;
     assert!(
         (direct_value.amount() - expected).abs() < 1e-6,
         "{direct_value}"

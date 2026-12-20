@@ -4,7 +4,9 @@ use super::BondValuator;
 use crate::bond::Bond;
 use finstack_quant_cashflows::builder::CashFlowSchedule;
 use finstack_quant_core::Result;
-use finstack_quant_core::dates::{Date, DateExt, DayCount, DayCountContext};
+use finstack_quant_core::dates::{
+    BusinessDayConvention, Date, DateExt, DayCount, DayCountContext, adjust, calendar_by_id_strict,
+};
 use time::Duration;
 
 pub(crate) struct PreparedTreeScheduleData {
@@ -54,6 +56,28 @@ impl BondValuator {
             }
     }
 
+    /// Date on which an exercise with contractual date `contract_date` settles:
+    /// the next business day under the bond's calendar when the contractual
+    /// date is a holiday, otherwise the date itself.
+    ///
+    /// A call or put that falls on a holiday is paid on the next business day
+    /// with no further interest, so the tree discounts its payoff from that day
+    /// and places it on the node of the coupon paid the same day. Accrued
+    /// interest and outstanding principal stay on the contractual date.
+    ///
+    /// # Arguments
+    ///
+    /// * `bond` - Contract whose schedule names the holiday calendar.
+    /// * `contract_date` - Exercise date written in the call or put schedule.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Err` if the bond's calendar ID is not registered.
+    pub(crate) fn exercise_settlement(bond: &Bond, contract_date: Date) -> Result<Date> {
+        let calendar = calendar_by_id_strict(bond.cashflow_spec.schedule().calendar_id.as_str())?;
+        adjust(contract_date, BusinessDayConvention::Following, calendar)
+    }
+
     /// Collect the bond's mandatory tree-grid times (year fractions from
     /// `as_of`): all future cashflow dates plus every call/put exercise
     /// date. Used to calibrate a Hull-White tree whose grid passes exactly
@@ -79,12 +103,11 @@ impl BondValuator {
         let mut exercise_dates = Vec::new();
         if let Some(ref call_put) = bond.call_put {
             for opt in call_put.calls.iter().chain(call_put.puts.iter()) {
-                exercise_dates.extend(Self::right_exercise_dates(
-                    opt,
-                    as_of,
-                    bond.maturity,
-                    &event_dates,
-                ));
+                for contract_date in
+                    Self::right_exercise_dates(opt, as_of, bond.maturity, &event_dates)
+                {
+                    exercise_dates.push(Self::exercise_settlement(bond, contract_date)?);
+                }
             }
             exercise_dates.sort_unstable();
             exercise_dates.dedup();

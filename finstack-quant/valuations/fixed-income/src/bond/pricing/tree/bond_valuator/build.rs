@@ -291,15 +291,20 @@ impl BondValuator {
                 for exercise_date in
                     Self::right_exercise_dates(call, as_of, bond.maturity, &event_dates)
                 {
+                    let settlement_date = Self::exercise_settlement(&bond, exercise_date)?;
                     let exercise_time = grid_day_count.year_fraction(
                         as_of,
-                        exercise_date,
+                        settlement_date,
                         DayCountContext::default(),
                     )?;
                     let step = Self::nearest_step(&time_steps, exercise_time);
                     let outstanding = exercise_outstanding(exercise_date);
                     let floor_price = outstanding * (call.price_pct_of_par / 100.0);
-                    let accrued_on_call = accrual_index.accrued_at(exercise_date)?.amount();
+                    // Interest accrues to the contractual date; a coupon paid by the
+                    // settlement date is paid on this node beside the exercise.
+                    let accrued_on_call = accrual_index
+                        .accrued_after_payments(exercise_date, settlement_date)?
+                        .amount();
                     let clean_call_price = if let (Some(spec), Some(reference_curve)) =
                         (&call.make_whole, &make_whole_reference)
                     {
@@ -316,12 +321,12 @@ impl BondValuator {
                     };
                     let dirty_call_price = clean_call_price + accrued_on_call;
                     call_barriers_by_date
-                        .entry(exercise_date)
+                        .entry(settlement_date)
                         .and_modify(|existing| *existing = existing.min(dirty_call_price))
                         .or_insert(dirty_call_price);
                     let call_price = Self::value_at_step_time(
                         dirty_call_price,
-                        exercise_date,
+                        settlement_date,
                         step,
                         &step_discount_factors,
                         discount_curve.as_ref(),
@@ -343,24 +348,29 @@ impl BondValuator {
                 for exercise_date in
                     Self::right_exercise_dates(put, as_of, bond.maturity, &event_dates)
                 {
+                    let settlement_date = Self::exercise_settlement(&bond, exercise_date)?;
                     let exercise_time = grid_day_count.year_fraction(
                         as_of,
-                        exercise_date,
+                        settlement_date,
                         DayCountContext::default(),
                     )?;
                     let step = Self::nearest_step(&time_steps, exercise_time);
                     // Use outstanding principal at exercise step, not original notional
                     let outstanding = exercise_outstanding(exercise_date);
                     let clean_put_price = outstanding * (put.price_pct_of_par / 100.0);
-                    let accrued_on_put = accrual_index.accrued_at(exercise_date)?.amount();
+                    // Interest accrues to the contractual date; a coupon paid by the
+                    // settlement date is paid on this node beside the exercise.
+                    let accrued_on_put = accrual_index
+                        .accrued_after_payments(exercise_date, settlement_date)?
+                        .amount();
                     let dirty_put_price = clean_put_price + accrued_on_put;
                     put_barriers_by_date
-                        .entry(exercise_date)
+                        .entry(settlement_date)
                         .and_modify(|existing| *existing = existing.max(dirty_put_price))
                         .or_insert(dirty_put_price);
                     let put_price = Self::value_at_step_time(
                         dirty_put_price,
-                        exercise_date,
+                        settlement_date,
                         step,
                         &step_discount_factors,
                         discount_curve.as_ref(),

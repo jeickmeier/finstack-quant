@@ -63,16 +63,24 @@ fn callable_bond(call_price_pct: f64, model_config: serde_json::Value) -> Bond {
 }
 
 fn bdt_config() -> serde_json::Value {
+    bdt_config_with_steps(TREE_STEPS)
+}
+
+fn bdt_config_with_steps(tree_steps: usize) -> serde_json::Value {
     serde_json::json!({
-        "tree_steps": TREE_STEPS,
+        "tree_steps": tree_steps,
         "tree_model": "black_derman_toy",
         "bdt_sigma": SIGMA,
     })
 }
 
 fn bk_config(kappa: f64) -> serde_json::Value {
+    bk_config_with_steps(kappa, TREE_STEPS)
+}
+
+fn bk_config_with_steps(kappa: f64, tree_steps: usize) -> serde_json::Value {
     serde_json::json!({
-        "tree_steps": TREE_STEPS,
+        "tree_steps": tree_steps,
         "tree_model": "black_karasinski",
         "bk_sigma": SIGMA,
         "bk_mean_reversion": kappa,
@@ -95,37 +103,52 @@ fn price_and_oas(bond: &Bond) -> (f64, f64) {
 #[test]
 fn bdt_callable_price_and_oas_are_unchanged() {
     let (price, oas) = price_and_oas(&callable_bond(100.0, bdt_config()));
-    assert!((price - 1_068_306.763_454_557).abs() < 1e-6, "{price}");
-    assert!((oas - 0.011_722_356_574).abs() < 1e-10, "{oas}");
+    // The Saturday 2028-01-01 call settles Monday 2028-01-03 at USD 1,000,000,
+    // beside that day's coupon. Independent BDT lattice whose step count comes
+    // from the same alignment search run on the settlement date: 233 steps
+    // valued Jan 1, 366 valued Jan 2 for the T+1 quote
+    // (bdt_bk200_settle_reference.py). The price stays below
+    // USD 1,061,102.25, the holder's value if every path is called.
+    assert!((price - 1_060_122.288_185_007_2).abs() < 1e-6, "{price}");
+    assert!((oas - 0.009_404_135_382_120_336).abs() < 1e-10, "{oas}");
 }
 
 /// As κ → 0 the trinomial Black-Karasinski lattice tends to the binomial
-/// Black-Derman-Toy one. Measured at 200 steps, σ = 20%:
+/// Black-Derman-Toy one. The trinomial-versus-binomial discretization residual
+/// left at small κ shrinks with the step count, so this test prices on
+/// `CONVERGENCE_STEPS` nominal steps (the exercise-alignment search then picks
+/// the final count) to keep that residual below the gaps it compares.
+/// Measured at σ = 20%:
 ///
-/// | κ | price − BDT | relative | OAS − BDT |
-/// |---|-------------|----------|-----------|
-/// | 1e-2 | 186.62 | 1.75e-4 | 1.055 bp |
-/// | 1e-3 | 21.09 | 1.97e-5 | 0.087 bp |
-/// | 1e-4 | 2.61 | 2.45e-6 | −0.012 bp |
+/// | κ | price − BDT (relative) | OAS − BDT |
+/// |---|------------------------|-----------|
+/// | 1e-2 | 1.40e-4 | 0.907 bp |
+/// | 1e-3 | 1.28e-5 | 0.090 bp |
+/// | 1e-4 | 7.97e-7 | 0.006 bp |
 ///
-/// The residual at κ = 1e-4 is the trinomial-versus-binomial discretization
-/// difference (it stays near 0.02 bp of OAS as κ shrinks further), so the
-/// bounds below are twice the measured gaps rather than zero.
+/// The bounds below are those of the 200-step version of this test, which
+/// measured 2.45e-6 and 0.012 bp at κ = 1e-4.
 #[test]
 fn black_karasinski_callable_converges_to_bdt_as_mean_reversion_vanishes() {
-    let (bdt_price, bdt_oas) = price_and_oas(&callable_bond(100.0, bdt_config()));
+    const CONVERGENCE_STEPS: usize = 800;
+    let (bdt_price, bdt_oas) = price_and_oas(&callable_bond(
+        100.0,
+        bdt_config_with_steps(CONVERGENCE_STEPS),
+    ));
 
     let gaps: Vec<(f64, f64)> = [1e-2, 1e-3, 1e-4]
         .into_iter()
         .map(|kappa| {
-            let (price, oas) = price_and_oas(&callable_bond(100.0, bk_config(kappa)));
+            let (price, oas) = price_and_oas(&callable_bond(
+                100.0,
+                bk_config_with_steps(kappa, CONVERGENCE_STEPS),
+            ));
             (
                 ((price - bdt_price) / bdt_price).abs(),
                 ((oas - bdt_oas) * 1e4).abs(),
             )
         })
         .collect();
-
     for pair in gaps.windows(2) {
         assert!(
             pair[1].0 < pair[0].0 && pair[1].1 < pair[0].1,

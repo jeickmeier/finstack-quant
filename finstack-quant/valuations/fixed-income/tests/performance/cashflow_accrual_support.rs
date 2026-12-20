@@ -222,13 +222,22 @@ pub(super) fn pik_loan(amortizing: bool) -> TermLoan {
 // on the bond and ACT/360 on the loan, with contractual start dates and
 // entitlement up to the adjusted payment. The loan tree has 100 equal
 // steps from Jan 2, 2025. Its 101% calls use 5% continuous ACT/360 carry
-// from the nearest calendar day to the actual step time.
+// from the nearest calendar day to the actual step time. A bond call
+// dated on a weekend or holiday settles on the next Federal Reserve
+// business day at 100 plus interest accrued to the call date on coupons
+// paid after settlement; the settlement node holds the lowest such price
+// of the calls settling there. A call settling after contractual maturity
+// sits on the terminal maturity node, carried back on the curve
+// (windowed_settlement.py).
 #[derive(serde::Deserialize)]
 pub(super) struct Query {
     pub date: String,
     pub cash_usd: f64,
     pub active_rows: Vec<usize>,
     pub dirty_usd: Option<f64>,
+    pub settlement: Option<String>,
+    pub node_date: Option<String>,
+    pub node_call_usd: Option<f64>,
     pub step: Option<usize>,
     pub timed_usd: Option<f64>,
 }
@@ -241,6 +250,17 @@ pub(super) struct References {
     pub bond_calls: Vec<Query>,
     pub loan_calls: Vec<Query>,
     pub loan_coupons: Vec<f64>,
+}
+
+/// Date of an ISO `YYYY-MM-DD` reference string.
+pub(super) fn iso_date(text: &str) -> Date {
+    let parts: Vec<i32> = text
+        .split('-')
+        .map(|part| part.parse().expect("numeric date part"))
+        .collect();
+    let month = time::Month::try_from(u8::try_from(parts[1]).expect("month")).expect("month");
+    Date::from_calendar_date(parts[0], month, u8::try_from(parts[2]).expect("day"))
+        .expect("reference date")
 }
 
 pub(super) fn references() -> References {

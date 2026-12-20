@@ -46,6 +46,12 @@
   commodity option takes its volatility from the model parameters and its
   forward from the price curve, so the volatility surface and spot do not move
   its price.
+- **Bond trees settle a call or put that falls on a holiday on the next
+  business day**, on the bond's calendar. Accrued interest runs to the
+  contractual date and leaves out the coupon paid that day, which the tree pays
+  beside the exercise. Uniform-grid trees (Ho-Lee, BDT, Black-Karasinski) no
+  longer pay that coupon twice, which had put their callable prices above the
+  holder's maximum; their step search aligns to the settlement dates.
 
 ### Notebooks replace the documentation site's lessons
 

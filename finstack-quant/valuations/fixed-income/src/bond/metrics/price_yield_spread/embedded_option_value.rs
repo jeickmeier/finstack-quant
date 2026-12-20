@@ -399,9 +399,12 @@ mod tests {
                 end: time::macros::date!(2027 - 01 - 02),
             }),
         );
-        // Same state-price calculation with both days of par protection.
+        // Same state-price calculation with both days of par protection. The
+        // Saturday 2027-01-02 date settles Monday 2027-01-04 (WeekendsOnly)
+        // with one day of coupon accrued to the contractual date
+        // (hw_settle_reference.py, two-day line).
         let actual = standalone_eov(bond, create_test_market());
-        assert!((actual - -52.455_639_915_759_974).abs() < 1e-8, "{actual}");
+        assert!((actual - -52.562_256_880_877_555).abs() < 1e-8, "{actual}");
     }
 
     #[test]

@@ -50,17 +50,21 @@ fn actual_windowed_bond_record() -> Value {
         let reference = &references.bond_calls[ordinal];
         let expected_ai = reference.cash_usd;
         support::close(ai, expected_ai, support::AI_BOUND_USD);
-        let time = discount.day_count().year_fraction(as_of, date, DayCountContext::default()).expect("exercise time");
-        // The production Hull-White grid includes each exercise date.
+        let node_date = support::iso_date(reference.node_date.as_deref().expect("bond call node reference"));
+        let time = discount.day_count().year_fraction(as_of, node_date, DayCountContext::default()).expect("exercise time");
+        // The production Hull-White grid includes each exercise settlement
+        // date up to contractual maturity, its last node.
         let step = tree.time_grid().iter().position(|&t| (t-time).abs() < 1e-12)
-            .expect("exercise date present on the prepared grid");
-        let actual = valuator.call_vec[step].expect("call at selector date");
-        let expected = reference.dirty_usd.expect("bond dirty call reference");
+            .expect("exercise settlement date present on the prepared grid");
+        let actual = valuator.call_vec[step].expect("call at settlement node");
+        let expected = reference.node_call_usd.expect("bond settled call reference");
         support::close(actual, expected, support::AI_BOUND_USD);
         json!({
-            "ordinal": ordinal, "date": date.to_string(), "curve_time": support::scalar(time),
+            "ordinal": ordinal, "date": date.to_string(),
+            "settlement": reference.settlement, "node_date": node_date.to_string(),
+            "curve_time": support::scalar(time),
             "cash_accrued": support::scalar(ai), "independent_cash_accrued": support::scalar(expected_ai),
-            "actual_stored_call": support::scalar(actual), "independent_dirty_call": support::scalar(expected),
+            "actual_stored_call": support::scalar(actual), "independent_settled_call": support::scalar(expected),
         })
     }).collect();
     let grid: Vec<_> = tree
@@ -81,7 +85,15 @@ fn actual_windowed_bond_record() -> Value {
             "outstanding_principal": support::scalar(valuator.outstanding_principal_vec[step])})
         })
         .collect();
-    assert_eq!(valuator.call_vec.iter().flatten().count(), dates.len());
+    let settlement_nodes: std::collections::BTreeSet<_> = references
+        .bond_calls
+        .iter()
+        .map(|reference| reference.node_date.as_deref())
+        .collect();
+    assert_eq!(
+        valuator.call_vec.iter().flatten().count(),
+        settlement_nodes.len()
+    );
     let prepared_price = prepared.price(0.0).expect("prepared zero-OAS price").amount;
     let public_price = fi::bond::pricing::quote_conversions::price_from_oas(
         &bond,

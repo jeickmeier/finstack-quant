@@ -2,6 +2,11 @@
 //!
 //! For single-factor exercise windows, a separate Hull–White PDE with 16
 //! steps per day and daily exercise supplies the one-cent convergence targets.
+//! In those targets an exercise dated on a weekend or holiday settles on the
+//! next Federal Reserve business day, and its strike drops any coupon paid by
+//! settlement, which is paid beside the exercise: clean plus interest accrued
+//! to the contractual date on later coupons, and for the return floors the
+//! larger of that and the floor amount net of coupons paid by settlement.
 //! The rates-credit control integrates the joint state probabilities with
 //! 2% hazard, 40% recovery, +0.25 correlation and a quadratic exercise policy.
 //! The USD 0.084 allowance covers six independently estimated standard errors
@@ -144,7 +149,7 @@ fn fixtures() -> [ExerciseCase; 6] {
     [
         ExerciseCase {
             bond: par_call,
-            expected_pv: 109.154_166_159_514_38,
+            expected_pv: 109.145_956_686_505_46,
             tolerance: 0.01,
             first: date!(2030 - 01 - 01),
             kind: Call,
@@ -153,7 +158,7 @@ fn fixtures() -> [ExerciseCase; 6] {
         },
         ExerciseCase {
             bond: step_down,
-            expected_pv: 109.509_104_998_244_4,
+            expected_pv: 109.494_318_990_574_04,
             tolerance: 0.01,
             first: date!(2027 - 01 - 01),
             kind: Call,
@@ -162,7 +167,7 @@ fn fixtures() -> [ExerciseCase; 6] {
         },
         ExerciseCase {
             bond: put,
-            expected_pv: 104.768_602_022_458_61,
+            expected_pv: 104.766_692_597_424_28,
             tolerance: 0.01,
             first: date!(2028 - 01 - 01),
             kind: Put,
@@ -171,7 +176,7 @@ fn fixtures() -> [ExerciseCase; 6] {
         },
         ExerciseCase {
             bond: moic,
-            expected_pv: 101.566_389_494_876_52,
+            expected_pv: 101.564_204_628_472_35,
             tolerance: 0.01,
             first: date!(2026 - 01 - 01),
             kind: Call,
@@ -180,7 +185,7 @@ fn fixtures() -> [ExerciseCase; 6] {
         },
         ExerciseCase {
             bond: xirr,
-            expected_pv: 104.697_580_854_739_29,
+            expected_pv: 104.693_749_067_245_05,
             tolerance: 0.01,
             first: date!(2027 - 01 - 01),
             kind: Call,
