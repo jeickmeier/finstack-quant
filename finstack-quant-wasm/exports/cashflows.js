@@ -126,6 +126,7 @@ export const cashflows = {
   floatingLegCompoundingSofrObservationShift: wasm.floatingLegCompoundingSofrObservationShift,
   floatingLegCompoundingSoniaObservationShift: wasm.floatingLegCompoundingSoniaObservationShift,
   floatingRateSpecEuribor3m: wasm.floatingRateSpecEuribor3m,
+  floatingRateSpecOvernightFixings: wasm.floatingRateSpecOvernightFixings,
   floatingRateSpecSofr: wasm.floatingRateSpecSofr,
   floatingRateSpecSonia: wasm.floatingRateSpecSonia,
   floatingRateSpecValidate: wasm.floatingRateSpecValidate,

@@ -11,6 +11,7 @@ use crate::market_data::surfaces::{
 use crate::market_data::term_structures::{
     BaseCorrelationCurve, DiscountCurve, ForwardCurve, HazardCurve, InflationCurve, PriceCurve,
 };
+use crate::math::Compounding;
 use crate::money::fx::{FxConversionPolicy, FxMatrix, FxRateResult};
 use crate::table::{TableColumn, TableColumnData, TableEnvelope};
 
@@ -326,6 +327,44 @@ impl DiscountCurve {
     /// Returns a validation error if table construction fails.
     pub fn to_table(&self) -> Result<TableEnvelope> {
         f64_table([("t", self.knots().to_vec()), ("df", self.dfs().to_vec())])
+    }
+
+    /// Tabulate discount factors, zero rates and the forwards between maturities.
+    ///
+    /// # Arguments
+    ///
+    /// * `times` - Strictly increasing, positive maturities in years on the
+    ///   curve's own day count.
+    /// * `compounding` - Convention in which `zero_rate` is quoted.
+    ///
+    /// # Returns
+    ///
+    /// One row per maturity with columns `t`, `df`, `zero_rate` and
+    /// `forward_rate`. Rates are annual decimals. `forward_rate` is
+    /// continuously compounded from the previous row, or from the base date in
+    /// the first row.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if a maturity is not finite, positive and
+    /// later than the one before it, or if the curve cannot be evaluated there.
+    pub fn rate_table(&self, times: &[f64], compounding: Compounding) -> Result<TableEnvelope> {
+        let starts = std::iter::once(0.0).chain(times.iter().copied());
+        let forwards = starts
+            .zip(times)
+            .map(|(start, &end)| self.forward(start, end))
+            .collect::<Result<_>>()?;
+        let dfs = times.iter().map(|&t| self.df(t)).collect::<Result<_>>()?;
+        let zeros = times
+            .iter()
+            .map(|&t| self.zero_rate(t, compounding))
+            .collect::<Result<_>>()?;
+        f64_table([
+            ("t", times.to_vec()),
+            ("df", dfs),
+            ("zero_rate", zeros),
+            ("forward_rate", forwards),
+        ])
     }
 }
 

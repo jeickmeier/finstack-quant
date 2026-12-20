@@ -50,6 +50,7 @@ mod floating_replay;
 pub(crate) mod index_conventions;
 mod orchestrator;
 mod overnight;
+mod overnight_fixings;
 pub(crate) mod periods;
 mod pipeline;
 mod rate_helpers;
@@ -75,6 +76,7 @@ pub use overnight::{
     OvernightObservationSchedule, OvernightObservationSlice, OvernightRateAccumulator,
     OvernightRateConstraints, OvernightRateReplay, overnight_day_count_basis,
 };
+pub use overnight_fixings::{OvernightFixing, OvernightFixings};
 pub use periods::{
     BuildPeriodsParams, SchedulePeriod, build_periods, build_single_period, compute_reset_date,
     contractual_accrual, period_accrual, schedule_cashflow_accrual, term_reset_starts,

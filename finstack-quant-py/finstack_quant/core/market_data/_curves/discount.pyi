@@ -441,6 +441,43 @@ class DiscountCurve:
         """
         ...
 
+    def rate_table(self, times: Sequence[float], compounding: Compounding | str) -> ArrowTable:
+        """
+        Tabulate discount factors, zero rates and the forwards between maturities.
+
+        Parameters
+        ----------
+        times : Sequence[float]
+            Strictly increasing, positive maturities in years on the curve's
+            day count.
+        compounding : Compounding | str
+            Convention in which ``zero_rate`` is quoted, such as ``"continuous"``.
+
+        Returns
+        -------
+        ArrowTable
+            One row per maturity with columns ``t``, ``df``, ``zero_rate`` and
+            ``forward_rate``. Rates are annual decimals. ``forward_rate`` is
+            continuously compounded from the previous row, or from the base date
+            in the first row.
+
+        Raises
+        ------
+        TypeError
+            If a maturity is not a real number.
+        ValueError
+            If a maturity is not finite, positive and later than the one before,
+            the compounding label is unknown, or the curve cannot be evaluated.
+
+        Examples
+        --------
+        >>> from finstack_quant.core.market_data import DiscountCurve
+        >>> curve = DiscountCurve.flat("USD-OIS", "2025-01-15", 0.04, "act_365f")
+        >>> curve.rate_table([1.0, 5.0], "continuous").column_names()
+        ['t', 'df', 'zero_rate', 'forward_rate']
+        """
+        ...
+
     def to_arrow(self) -> ArrowTable:
         """
         Export knots as an :class:`~finstack_quant.core.table.ArrowTable`.

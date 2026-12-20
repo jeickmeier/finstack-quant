@@ -138,6 +138,7 @@ const EXPORTED_KEYS = [
   'floatingLegCompoundingSofrObservationShift',
   'floatingLegCompoundingSoniaObservationShift',
   'floatingRateSpecEuribor3m',
+  'floatingRateSpecOvernightFixings',
   'floatingRateSpecSofr',
   'floatingRateSpecSonia',
   'floatingRateSpecValidate',

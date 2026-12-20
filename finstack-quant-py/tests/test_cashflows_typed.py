@@ -2034,3 +2034,22 @@ def test_nonfinite_projected_fixing_cannot_be_saved_as_absent() -> None:
         CashFlowMeta(projected_fixings=[fixing])
     with pytest.raises(ValueError, match="unknown field"):
         ProjectedFixing.from_json('{"series_id":"FIXING:X","date":"2025-03-04","unknown":true}')
+
+
+def test_overnight_fixings_match_wasm() -> None:
+    from finstack_quant.cashflows.builder import FloatingRateSpec
+    from finstack_quant.core.market_data import MarketContext, ScalarTimeSeries
+
+    days = [(6, 0.039), (7, 0.0405), (8, 0.042), (9, 0.0435), (10, 0.045)]
+    market = MarketContext()
+    market.insert_series(
+        ScalarTimeSeries("FIXING:USD-SOFR", [(dt.date(2025, 1, day), rate) for day, rate in days], "step", "error")
+    )
+    spec = FloatingRateSpec.sofr("0")
+    table = spec.overnight_fixings("2025-01-06", "2025-01-13", market, "2025-01-14").to_pandas()
+    assert table["weight_days"].tolist() == [1, 1, 1, 1, 3]
+    assert table["published"].all()
+    # Offline 40-digit Decimal replay.
+    assert table["accrued_return"].iloc[-1] == pytest.approx(0.0008335839765070544, abs=1e-15)
+    with pytest.raises(ValueError, match="overnight compounding"):
+        FloatingRateSpec.euribor_3m("0").overnight_fixings("2025-01-06", "2025-01-13", market, "2025-01-14")

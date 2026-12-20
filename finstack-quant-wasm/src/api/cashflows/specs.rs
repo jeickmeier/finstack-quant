@@ -7,8 +7,9 @@
 //! here: constructors return the canonical wire value, and methods take it as
 //! their first argument.
 
+use crate::api::core::market_context::JsMarketContext;
 use crate::utils::input::{js_currency, js_f64, js_f64_seq, js_uint};
-use crate::utils::wire::{js_decimal, js_opt_wire, js_wire};
+use crate::utils::wire::{js_date, js_decimal, js_opt_wire, js_wire};
 use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_cashflows::builder::{
     AmortizationSpec, CouponType, DefaultModelSpec, FeeSpec, FloatingLegCompounding,
@@ -169,6 +170,42 @@ macro_rules! spread_float_specs {
             }
         )+
     };
+}
+
+/// List the overnight fixings behind one accrual period and how they compound.
+///
+/// Uses the observation calendar, lookback, observation shift, lockout and daily
+/// index bounds that the cashflow builder applies.
+///
+/// @param spec - `FloatingRateSpec` wire object with overnight compounding, `overnight_basis` and `fixing_calendar_id`.
+/// @param accrualStart - ISO-8601 inclusive start of the coupon accrual period.
+/// @param accrualEnd - ISO-8601 exclusive end of the coupon accrual period.
+/// @param market - Supplies `FIXING:{index_id}` for published dates and the spec's forward curve for later ones.
+/// @param asOf - ISO-8601 valuation date separating published from projected fixings.
+/// @returns `TableEnvelope` with columns `observation_date`, `weight_start`, `weight_end`, `weight_days`, `rate`, `published`, `growth_factor` and `accrued_return`, one row per fixing. The last `accrued_return` is the index part of the coupon return, before spread, gearing, all-in bounds and period-level index bounds.
+/// @throws `TypeError` for a mistyped argument; `FinstackError` (kind `validation`) when the spec does not compound an overnight rate, the dates are reversed or a published fixing is missing, and (kind `not_found`) when a projected fixing has no forward curve.
+#[wasm_bindgen(
+    js_name = floatingRateSpecOvernightFixings,
+    unchecked_return_type = "TableEnvelope"
+)]
+pub fn floating_rate_spec_overnight_fixings(
+    #[wasm_bindgen(unchecked_param_type = "generated.cashflows.FloatingRateSpec")] spec: JsValue,
+    #[wasm_bindgen(js_name = "accrualStart", unchecked_param_type = "string")]
+    accrual_start: JsValue,
+    #[wasm_bindgen(js_name = "accrualEnd", unchecked_param_type = "string")] accrual_end: JsValue,
+    market: &JsMarketContext,
+    #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
+) -> Result<JsValue, JsValue> {
+    let table = js_wire::<FloatingRateSpec>(&spec, "spec")?
+        .overnight_fixings(
+            js_date(&accrual_start, "accrualStart")?,
+            js_date(&accrual_end, "accrualEnd")?,
+            market.inner(),
+            js_date(&as_of, "asOf")?,
+        )
+        .and_then(|fixings| fixings.to_table())
+        .map_err(to_js_err)?;
+    to_js_value(&table)
 }
 
 // --- Validation ------------------------------------------------------------------

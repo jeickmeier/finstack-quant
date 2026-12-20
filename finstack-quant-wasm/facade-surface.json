@@ -406,6 +406,7 @@
       "floatingLegCompoundingSofrObservationShift",
       "floatingLegCompoundingSoniaObservationShift",
       "floatingRateSpecEuribor3m",
+      "floatingRateSpecOvernightFixings",
       "floatingRateSpecSofr",
       "floatingRateSpecSonia",
       "floatingRateSpecValidate",
@@ -579,6 +580,9 @@
     "kind": "function"
   },
   "cashflows.floatingRateSpecEuribor3m": {
+    "kind": "function"
+  },
+  "cashflows.floatingRateSpecOvernightFixings": {
     "kind": "function"
   },
   "cashflows.floatingRateSpecSofr": {
@@ -757,7 +761,10 @@
       "cfKindIsPrincipalLike",
       "choleskyDecomposition",
       "choleskySolve",
+      "compoundingConvertRate",
+      "compoundingDfFromRate",
       "compoundingPeriodic",
+      "compoundingRateFromDf",
       "correlation",
       "covariance",
       "createDate",
@@ -1386,7 +1393,7 @@
     "kind": "class",
     "constructor": true,
     "statics": ["flat", "fromDates", "fromJson", "fromZeroRates"],
-    "methods": ["df", "dfBetweenDates", "forward", "free", "toJson", "zeroRate"],
+    "methods": ["df", "dfBetweenDates", "forward", "free", "rateTable", "toJson", "zeroRate"],
     "getters": [
       "baseDate",
       "calendarId",
@@ -1810,7 +1817,16 @@
   "core.neumaierSum": {
     "kind": "function"
   },
+  "core.compoundingConvertRate": {
+    "kind": "function"
+  },
+  "core.compoundingDfFromRate": {
+    "kind": "function"
+  },
   "core.compoundingPeriodic": {
+    "kind": "function"
+  },
+  "core.compoundingRateFromDf": {
     "kind": "function"
   },
   "core.cashFlowGetBalanceDate": {

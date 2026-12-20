@@ -188,6 +188,153 @@ fn tier1_overnight_all_four_methods_incremental_matches_oneshot() {
 }
 
 #[test]
+fn tier1_overnight_fixings_show_weights_and_accrued_return() {
+    let start = d(2025, Month::January, 6); // Monday
+    let end = d(2025, Month::January, 20);
+    let history = [
+        (6, 0.039),
+        (7, 0.0405),
+        (8, 0.042),
+        (9, 0.0435),
+        (10, 0.045),
+        (13, 0.0495),
+        (14, 0.051),
+        (15, 0.03),
+        (16, 0.0315),
+        (17, 0.033),
+    ]
+    .map(|(day, rate)| (d(2025, Month::January, day), rate))
+    .to_vec();
+    let market = MarketContext::new().insert_series(
+        ScalarTimeSeries::new(
+            "FIXING:TEST-ON",
+            history,
+            None,
+            SeriesInterpolation::Step,
+            SeriesExtrapolation::Error,
+        )
+        .expect("fixing history"),
+    );
+    let spec = |method, floor_bp: Option<Decimal>, cap_bp: Option<Decimal>| FloatingRateSpec {
+        index_id: "TEST-ON".into(),
+        forward_curve_id: "TEST-ON".into(),
+        fixing_calendar_id: Some("weekends_only".into()),
+        compounding: Some(method),
+        index_floor_bp: floor_bp,
+        index_cap_bp: cap_bp,
+        ..FloatingRateSpec::sofr(dec!(0))
+    };
+    let in_arrears = FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 };
+
+    // Returns come from an offline 40-digit Decimal replay of the same ten fixings.
+    for (method, floor_bp, cap_bp, expected) in [
+        (in_arrears, None, None, 0.0015593867277851988),
+        (
+            in_arrears,
+            Some(dec!(350)),
+            Some(dec!(450)),
+            0.0015705122123468855,
+        ),
+        (
+            FloatingLegCompounding::SimpleAverage,
+            None,
+            None,
+            0.0015583333333333333,
+        ),
+    ] {
+        let rows = spec(method, floor_bp, cap_bp)
+            .overnight_fixings(start, end, &market, end)
+            .expect("published fixings")
+            .rows;
+        assert_eq!(
+            rows.iter().map(|row| row.weight_days).collect::<Vec<_>>(),
+            [1, 1, 1, 1, 3, 1, 1, 1, 1, 3]
+        );
+        assert!(rows.iter().all(|row| row.published));
+        let last = rows.last().expect("ten rows");
+        assert_eq!(last.weight_end, end);
+        assert!((last.accrued_return - expected).abs() < 1e-15, "{method:?}");
+    }
+
+    let rows = spec(in_arrears, None, None)
+        .overnight_fixings(start, end, &market, end)
+        .expect("published fixings")
+        .rows;
+    let friday = rows[4];
+    assert_eq!(friday.observation_date, d(2025, Month::January, 10));
+    assert!((friday.growth_factor - 1.000375).abs() < 1e-15);
+    assert!((friday.accrued_return - 0.0008335839765070544).abs() < 1e-15);
+}
+
+#[test]
+fn tier1_overnight_fixings_agree_with_the_built_coupon() {
+    let start = d(2025, Month::January, 6);
+    let end = d(2025, Month::January, 13);
+    let as_of = d(2025, Month::January, 9);
+    let history = (1..=8)
+        .map(|day| (d(2025, Month::January, day), 0.043))
+        .collect();
+    let market = flat_forward_market("USD-SOFR", as_of, 0.05, DayCount::Act360).insert_series(
+        ScalarTimeSeries::new(
+            "FIXING:USD-SOFR",
+            history,
+            None,
+            SeriesInterpolation::Step,
+            SeriesExtrapolation::Error,
+        )
+        .expect("fixing history"),
+    );
+    let spec = FloatingRateSpec::sofr(dec!(0));
+    let rows = spec
+        .overnight_fixings(start, end, &market, as_of)
+        .expect("published and projected fixings")
+        .rows;
+    assert!(rows.first().is_some_and(|row| row.published));
+    assert!(rows.last().is_some_and(|row| !row.published));
+
+    let mut builder = CashFlowSchedule::builder();
+    let _ = builder
+        .principal(usd_i(1_000_000), start, end)
+        .floating_cf(FloatingCouponSpec {
+            rate_spec: spec,
+            coupon_type: CouponType::Cash,
+            schedule: ScheduleParams {
+                frequency: Tenor::weekly(),
+                day_count: DayCount::Act360,
+                business_day_convention: BusinessDayConvention::Unadjusted,
+                calendar_id: "weekends_only".into(),
+                stub: StubKind::None,
+                end_of_month: false,
+                payment_lag_days: 0,
+                adjust_accrual_dates: false,
+                roll_rule: RollRule::None,
+            },
+        });
+    let schedule = builder.build_as_of(&market, as_of).expect("weekly coupon");
+    let coupon = schedule
+        .coupons()
+        .next()
+        .expect("one coupon")
+        .get_amount()
+        .amount();
+    let accrued = rows.last().expect("rows").accrued_return;
+    assert!((coupon - 1_000_000.0 * accrued).abs() < 0.01);
+}
+
+#[test]
+fn tier1_overnight_fixings_reject_term_rates_and_missing_history() {
+    let start = d(2025, Month::January, 6);
+    let end = d(2025, Month::January, 13);
+    let market = MarketContext::new();
+    FloatingRateSpec::euribor_3m(dec!(0))
+        .overnight_fixings(start, end, &market, end)
+        .expect_err("term rate has no daily fixings");
+    FloatingRateSpec::sofr(dec!(0))
+        .overnight_fixings(start, end, &market, end)
+        .expect_err("published fixing is missing");
+}
+
+#[test]
 fn tier1_registered_overnight_indices_publication_lags_and_aliases() {
     // Check the registry size alongside the overnight and term alias lists.
     let raw: serde_json::Value =

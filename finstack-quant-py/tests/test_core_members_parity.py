@@ -12,7 +12,8 @@ import datetime as dt
 import pytest
 
 from finstack_quant.core.dates import DayCount, DayCountContext, Tenor
-from finstack_quant.core.market_data import HazardCurve, VolCube
+from finstack_quant.core.market_data import DiscountCurve, HazardCurve, VolCube
+from finstack_quant.core.math import Compounding
 from finstack_quant.core.math.stats import log_returns, realized_variance, realized_variance_ohlc
 from finstack_quant.core.types import Bps, Rate
 
@@ -115,3 +116,29 @@ def test_realized_variance_includes_the_opening_gap() -> None:
         with pytest.raises(ValueError, match="previous_close"):
             realized_variance_ohlc(bars, bars, bars, bars, method, 252.0)
     assert realized_variance_ohlc([110.0], [110.0], [110.0], [110.0], "yang_zhang", 252.0, 100.0) is None
+
+
+def test_compounding_conversions_match_wasm() -> None:
+    # Offline Decimal values for 5% over two years.
+    for convention, df in [
+        (Compounding.simple(), 0.9090909090909091),
+        (Compounding.annual(), 0.9070294784580499),
+        (Compounding.semi_annual(), 0.905950644799755),
+    ]:
+        assert convention.df_from_rate(0.05, 2.0) == pytest.approx(df, abs=1e-15)
+        assert convention.rate_from_df(df, 2.0) == pytest.approx(0.05, abs=1e-14)
+    assert Compounding.semi_annual().convert_rate(0.05, 2.0, Compounding.annual()) == pytest.approx(0.050625, abs=1e-15)
+    with pytest.raises(ValueError, match="strictly positive finite t"):
+        Compounding.annual().rate_from_df(0.9, 0.0)
+
+
+def test_discount_curve_rate_table_matches_wasm() -> None:
+    curve = DiscountCurve.from_zero_rates(
+        "USD-OIS", "2025-01-02", [(1.0, 0.04), (5.0, 0.05)], "continuous", "act_365f", "log_linear", "extend"
+    )
+    table = curve.rate_table([1.0, 5.0], "continuous").to_pandas()
+    assert list(table.columns) == ["t", "df", "zero_rate", "forward_rate"]
+    assert table["df"].tolist() == pytest.approx([0.9607894391523232, 0.7788007830714049], abs=1e-12)
+    assert table["forward_rate"].tolist() == pytest.approx([0.04, 0.0525], abs=1e-12)
+    with pytest.raises(ValueError, match="t2 > t1"):
+        curve.rate_table([2.0, 1.0], "continuous")

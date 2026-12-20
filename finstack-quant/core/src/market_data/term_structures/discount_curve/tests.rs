@@ -1,7 +1,9 @@
 use super::*;
 use crate::dates::calendar_by_id_strict;
 use crate::dates::{Date, DayCount};
+use crate::math::Compounding;
 use crate::math::interp::{ExtrapolationPolicy, InterpStyle};
+use crate::table::TableColumnData;
 
 // Independently rounded continuous discount factors at 0, 3m, 1y, 5y and 30y.
 // The 1e-12 allowance includes extrapolation from the one-year pillar.
@@ -38,6 +40,49 @@ fn flat_curve_uses_continuous_rate_at_all_maturities() {
             assert!((curve.df(t).expect("df") - df).abs() < 1e-12);
         }
         assert!((curve.forward(2., 9.).expect("flat forward") - rate).abs() < 1e-12);
+    }
+}
+
+#[test]
+fn rate_table_reports_factors_zeros_and_forwards() {
+    let base = Date::from_calendar_date(2025, time::Month::January, 2).expect("valid base date");
+    // Continuous zeros of 4% at 1y and 5% at 5y imply a 5.25% forward between them.
+    let curve = DiscountCurve::from_zero_rates(
+        "USD-OIS",
+        base,
+        &[(1.0, 0.04), (5.0, 0.05)],
+        Compounding::Continuous,
+        DayCount::Act365F,
+        InterpStyle::LogLinear,
+        ExtrapolationPolicy::Extend,
+    )
+    .expect("curve");
+    let table = curve
+        .rate_table(&[1.0, 5.0], Compounding::Continuous)
+        .expect("rate table");
+    for (name, expected) in [
+        ("t", [1.0, 5.0]),
+        ("df", [0.9607894391523232, 0.7788007830714049]),
+        ("zero_rate", [0.04, 0.05]),
+        ("forward_rate", [0.04, 0.0525]),
+    ] {
+        let Some(TableColumnData::Float64(values)) = table
+            .columns
+            .iter()
+            .find(|c| c.name == name)
+            .map(|c| &c.data)
+        else {
+            panic!("missing column {name}");
+        };
+        assert_eq!(values.len(), 2);
+        for (value, reference) in values.iter().zip(expected) {
+            assert!((value - reference).abs() < 1e-12, "{name}");
+        }
+    }
+    for invalid in [&[0.0, 1.0][..], &[2.0, 1.0], &[1.0, 1.0], &[f64::NAN]] {
+        curve
+            .rate_table(invalid, Compounding::Continuous)
+            .expect_err("maturities must be positive and increasing");
     }
 }
 

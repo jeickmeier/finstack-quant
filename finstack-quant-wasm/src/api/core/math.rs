@@ -3,6 +3,7 @@
 
 use std::num::NonZeroU32;
 
+use super::curve_args::js_compounding;
 use crate::utils::input::{js_f64, js_f64_seq, js_opt_f64, js_opt_string, js_uint};
 use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_core::math::{Compounding, linalg, special_functions, stats, summation};
@@ -824,4 +825,64 @@ pub fn compounding_periodic(
         ))
     })?;
     to_js_value(&Compounding::Periodic(count))
+}
+
+/// Discount factor for a rate quoted in a compounding convention.
+///
+/// @param compounding - Typed convention from compoundingPeriodic or a Rust label such as "continuous", "simple", "periodic(2)" or "semi_annual".
+/// @param rate - Annual rate as a decimal (`0.05` is 5%).
+/// @param t - Non-negative maturity in years.
+/// @returns Value today of 1 paid at `t`.
+/// @throws `TypeError` for a mistyped argument; `FinstackError` (kind `validation`) for an unknown label, a non-finite input, a negative `t`, or a rate below the lowest the convention allows.
+#[wasm_bindgen(js_name = compoundingDfFromRate)]
+pub fn compounding_df_from_rate(
+    #[wasm_bindgen(unchecked_param_type = "Compounding | string")] compounding: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "number")] rate: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "number")] t: JsValue,
+) -> Result<f64, JsValue> {
+    js_compounding(&compounding)?
+        .df_from_rate(js_f64(&rate, "rate")?, js_f64(&t, "t")?)
+        .map_err(to_js_err)
+}
+
+/// Rate in a compounding convention that reproduces a discount factor.
+///
+/// @param compounding - Typed convention from compoundingPeriodic or a Rust label such as "continuous", "simple", "periodic(2)" or "semi_annual".
+/// @param df - Positive discount factor.
+/// @param t - Positive maturity in years.
+/// @returns Annual rate as a decimal.
+/// @throws `TypeError` for a mistyped argument; `FinstackError` (kind `validation`) for an unknown label, or a `df` or `t` that is not finite and positive.
+#[wasm_bindgen(js_name = compoundingRateFromDf)]
+pub fn compounding_rate_from_df(
+    #[wasm_bindgen(unchecked_param_type = "Compounding | string")] compounding: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "number")] df: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "number")] t: JsValue,
+) -> Result<f64, JsValue> {
+    js_compounding(&compounding)?
+        .rate_from_df(js_f64(&df, "df")?, js_f64(&t, "t")?)
+        .map_err(to_js_err)
+}
+
+/// Restate a rate in another compounding convention, at the same discount factor.
+///
+/// @param compounding - Convention `rate` is quoted in: a typed value from compoundingPeriodic or a Rust label.
+/// @param rate - Annual rate as a decimal.
+/// @param t - Non-negative maturity in years. It matters only when either side is simple.
+/// @param to - Target convention: a typed value from compoundingPeriodic or a Rust label.
+/// @returns Equivalent annual rate in `to`, as a decimal.
+/// @throws `TypeError` for a mistyped argument; `FinstackError` (kind `validation`) for an unknown label, a non-finite input, a negative `t`, or a rate outside either convention's domain.
+#[wasm_bindgen(js_name = compoundingConvertRate)]
+pub fn compounding_convert_rate(
+    #[wasm_bindgen(unchecked_param_type = "Compounding | string")] compounding: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "number")] rate: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "number")] t: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "Compounding | string")] to: JsValue,
+) -> Result<f64, JsValue> {
+    js_compounding(&compounding)?
+        .convert_rate(
+            js_f64(&rate, "rate")?,
+            js_f64(&t, "t")?,
+            &js_compounding(&to)?,
+        )
+        .map_err(to_js_err)
 }

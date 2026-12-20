@@ -206,6 +206,105 @@ class Compounding:
         """
         ...
 
+    def df_from_rate(self, rate: float, t: float) -> float:
+        """
+        Discount factor for a rate quoted in this convention.
+
+        Parameters
+        ----------
+        rate : float
+            Annual rate as a decimal (``0.05`` is 5%).
+        t : float
+            Non-negative maturity in years.
+
+        Returns
+        -------
+        float
+            Value today of 1 paid at ``t``.
+
+        Raises
+        ------
+        TypeError
+            If ``rate`` or ``t`` is not a real number.
+        ValueError
+            If an input is not finite, ``t`` is negative, or the rate is below
+            the lowest this convention allows.
+
+        Examples
+        --------
+        >>> from finstack_quant.core.math import Compounding
+        >>> round(Compounding.simple().df_from_rate(0.05, 2.0), 6)
+        0.909091
+        """
+        ...
+
+    def rate_from_df(self, df: float, t: float) -> float:
+        """
+        Rate in this convention that reproduces a discount factor.
+
+        Parameters
+        ----------
+        df : float
+            Positive discount factor.
+        t : float
+            Positive maturity in years.
+
+        Returns
+        -------
+        float
+            Annual rate as a decimal.
+
+        Raises
+        ------
+        TypeError
+            If ``df`` or ``t`` is not a real number.
+        ValueError
+            If ``df`` or ``t`` is not finite and positive, or the rate cannot be
+            represented.
+
+        Examples
+        --------
+        >>> from finstack_quant.core.math import Compounding
+        >>> round(Compounding.annual().rate_from_df(1 / 1.05**2, 2.0), 6)
+        0.05
+        """
+        ...
+
+    def convert_rate(self, rate: float, t: float, to: Compounding | str) -> float:
+        """
+        Restate a rate from this convention in another, at the same discount factor.
+
+        Parameters
+        ----------
+        rate : float
+            Annual rate in this convention, as a decimal.
+        t : float
+            Non-negative maturity in years. It matters only when either side is
+            simple.
+        to : Compounding | str
+            Target convention or its label, such as ``"continuous"``.
+
+        Returns
+        -------
+        float
+            Equivalent annual rate in ``to``, as a decimal.
+
+        Raises
+        ------
+        TypeError
+            If an argument has the wrong type.
+        ValueError
+            If the label is unknown, an input is not finite, ``t`` is negative,
+            or the rate is outside either convention's domain.
+
+        Examples
+        --------
+        >>> from finstack_quant.core.math import Compounding
+        >>> round(Compounding.semi_annual().convert_rate(0.05, 2.0, Compounding.annual()), 6)
+        0.050625
+        """
+        ...
+
     @staticmethod
     def from_json(json: str) -> Compounding:
         """

@@ -188,6 +188,24 @@ impl PyDiscountCurve {
     ) -> PyResult<f64> {
         self.inner.forward(t1, t2).map_err(core_to_py)
     }
+
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.discount", "DiscountCurve.rate_table")]
+    #[pyo3(text_signature = "($self, times, compounding)")]
+    fn rate_table(
+        &self,
+        times: Vec<Bound<'_, PyAny>>,
+        compounding: &Bound<'_, PyAny>,
+    ) -> PyResult<PyArrowTable> {
+        let times = times
+            .iter()
+            .map(|t| extract_real_f64(t, "times"))
+            .collect::<PyResult<Vec<_>>>()?;
+        let table = self
+            .inner
+            .rate_table(&times, extract_compounding(compounding)?)
+            .map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&table)
+    }
 }
 
 serde_repr!(PyDiscountCurve, "DiscountCurve", arc);

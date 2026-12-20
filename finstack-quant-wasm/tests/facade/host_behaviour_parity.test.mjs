@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import init, { core, models, portfolio, valuations } from '../../index.js';
+import init, { cashflows, core, models, portfolio, valuations } from '../../index.js';
 
 await init({
   module_or_path: readFileSync(new URL('../../pkg/finstack_quant_wasm_bg.wasm', import.meta.url)),
@@ -72,6 +72,47 @@ test('compoundingPeriodic validates positive integers and emits wire form', () =
   assert.deepEqual(core.compoundingPeriodic(12), { periodic: 12 });
   throwsKind(() => core.compoundingPeriodic(0), 'validation');
   throwsKind(() => core.compoundingPeriodic(-1), 'invalid_type');
+});
+
+test('compounding conversions match Python', () => {
+  const close = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-14, `${actual}`);
+  // Offline Decimal values for 5% over two years.
+  close(core.compoundingDfFromRate('simple', 0.05, 2), 0.9090909090909091);
+  close(core.compoundingDfFromRate(core.compoundingPeriodic(2), 0.05, 2), 0.905950644799755);
+  close(core.compoundingRateFromDf('simple', 0.9090909090909091, 2), 0.05);
+  close(core.compoundingConvertRate('semi_annual', 0.05, 2, core.compoundingPeriodic(1)), 0.050625);
+  throwsKind(() => core.compoundingRateFromDf('simple', 0.9, 0), 'validation');
+});
+
+test('rateTable and overnight fixings match Python', () => {
+  const column = (table, name) => table.columns.find((entry) => entry.name === name).data.values;
+  const curve = core.DiscountCurve.fromZeroRates(
+    'USD-OIS',
+    '2025-01-02',
+    [1, 0.04, 5, 0.05],
+    'continuous',
+    'act_365f',
+    'log_linear',
+    'extend'
+  );
+  const forwards = column(curve.rateTable([1, 5], 'continuous'), 'forward_rate');
+  assert.ok(Math.abs(forwards[1] - 0.0525) < 1e-12);
+
+  const market = new core.MarketContext();
+  const fixings = [6, 7, 8, 9, 10].map((day, index) => [
+    `2025-01-${String(day).padStart(2, '0')}`,
+    [0.039, 0.0405, 0.042, 0.0435, 0.045][index],
+  ]);
+  market.insertSeries(new core.ScalarTimeSeries('FIXING:USD-SOFR', fixings, 'step', 'error'));
+  const table = cashflows.floatingRateSpecOvernightFixings(
+    cashflows.floatingRateSpecSofr('0'),
+    '2025-01-06',
+    '2025-01-13',
+    market,
+    '2025-01-14'
+  );
+  assert.deepEqual([...column(table, 'weight_days')], [1, 1, 1, 1, 3]);
+  assert.ok(Math.abs(column(table, 'accrued_return').at(-1) - 0.0008335839765070544) < 1e-15);
 });
 
 test('sensitivityMatrix accessors read the wire matrix and reject out-of-range indices', () => {

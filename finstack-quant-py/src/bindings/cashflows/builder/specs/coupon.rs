@@ -11,8 +11,10 @@ use pyo3::prelude::*;
 use super::*;
 use crate::bindings::core::dates::daycount::PyDayCount;
 use crate::bindings::core::dates::tenor::PyTenor;
+use crate::bindings::core::market_data::context::PyMarketContext;
 use crate::bindings::core::money::decimal_to_py;
-use crate::bindings::date_utils::date_to_py;
+use crate::bindings::core::table::PyArrowTable;
+use crate::bindings::date_utils::{date_to_py, py_to_date};
 use crate::bindings::extract::{
     date_decimal_pairs, decimal_bps_from_any, decimal_from_any, decimal_opt_to_py,
     fields_with_decimal_from_py,
@@ -314,6 +316,28 @@ impl PyFloatingRateSpec {
         Ok(Self {
             inner: FloatingRateSpec::euribor_3m(decimal_bps_from_any(spread_bp)?),
         })
+    }
+
+    #[doc = pydoc!("finstack_quant.cashflows.builder._specs.coupon", "FloatingRateSpec.overnight_fixings")]
+    #[pyo3(text_signature = "($self, accrual_start, accrual_end, market, as_of)")]
+    fn overnight_fixings(
+        &self,
+        accrual_start: &Bound<'_, PyAny>,
+        accrual_end: &Bound<'_, PyAny>,
+        market: PyRef<'_, PyMarketContext>,
+        as_of: &Bound<'_, PyAny>,
+    ) -> PyResult<PyArrowTable> {
+        let table = self
+            .inner
+            .overnight_fixings(
+                py_to_date(accrual_start)?,
+                py_to_date(accrual_end)?,
+                &market.inner,
+                py_to_date(as_of)?,
+            )
+            .and_then(|fixings| fixings.to_table())
+            .map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 
     #[doc = pydoc!("finstack_quant.cashflows.builder._specs.coupon", "FloatingRateSpec.validate")]

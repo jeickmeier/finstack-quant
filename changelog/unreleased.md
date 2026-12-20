@@ -17,6 +17,18 @@
   osv-scanner 2.8. Ruff's newly stable `PLR0917` is ignored alongside
   `PLR0913`.
 
+### Rate conversions, curve tables and overnight fixing detail
+
+- **`Compounding`** converts rates in Python and WASM: `df_from_rate`,
+  `rate_from_df` and `convert_rate` (WASM `core.compoundingDfFromRate`,
+  `compoundingRateFromDf`, `compoundingConvertRate`).
+- **`DiscountCurve.rate_table(times, compounding)`** (WASM `rateTable`)
+  tabulates discount factors, zero rates and the forwards between maturities.
+- **`FloatingRateSpec.overnight_fixings(accrual_start, accrual_end, market,
+  as_of)`** (WASM `cashflows.floatingRateSpecOvernightFixings`) lists each
+  overnight fixing of an accrual period with its day weight, growth factor and
+  accrued return, using the cashflow builder's own arithmetic.
+
 ### Pricing and analytics corrections from the December 2026 test review
 
 These production changes came in with the test rewrite and were accepted on

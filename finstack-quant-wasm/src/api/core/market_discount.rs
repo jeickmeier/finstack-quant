@@ -363,6 +363,26 @@ impl JsDiscountCurve {
         }
     }
 
+    /// Tabulate discount factors, zero rates and the forwards between maturities.
+    ///
+    /// @param times - Strictly increasing, positive maturities in years on the curve's day count.
+    /// @param compounding - Convention in which `zero_rate` is quoted: a typed value from compoundingPeriodic or a Rust label such as "continuous".
+    /// @returns `TableEnvelope` with columns `t`, `df`, `zero_rate` and `forward_rate`, one row per maturity. Rates are annual decimals; `forward_rate` is continuously compounded from the previous row, or from the base date in the first row.
+    /// @throws `TypeError` for a mistyped argument; `FinstackError` (kind `validation`) for maturities that are not finite, positive and increasing, or an unknown compounding label.
+    #[wasm_bindgen(js_name = rateTable, unchecked_return_type = "TableEnvelope")]
+    pub fn rate_table(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "NumericArray")] times: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "Compounding | string")] compounding: JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let times = js_f64_seq(&times, "times")?;
+        let table = self
+            .inner
+            .rate_table(&times, js_compounding(&compounding)?)
+            .map_err(to_js_err)?;
+        crate::utils::to_js_value(&table)
+    }
+
     /// Forward discount factor between two dates, `df(toDate) / df(fromDate)`
     /// (Rust `DiscountCurve::df_between_dates`).
     ///

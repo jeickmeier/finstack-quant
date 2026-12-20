@@ -1635,6 +1635,27 @@ export interface CoreNamespace {
    */
   readonly neumaierSum: typeof wasm.neumaierSum;
   /**
+   * Restate a rate in another compounding convention, at the same discount factor.
+   *
+   * @param compounding - Convention `rate` is quoted in: a typed value from compoundingPeriodic or a Rust label.
+   * @param rate - Annual rate as a decimal.
+   * @param t - Non-negative maturity in years. It matters only when either side is simple.
+   * @param to - Target convention: a typed value from compoundingPeriodic or a Rust label.
+   * @returns Equivalent annual rate in `to`, as a decimal.
+   * @throws `TypeError` for a mistyped argument; `FinstackError` (kind `validation`) for an unknown label, a non-finite input, a negative `t`, or a rate outside either convention's domain.
+   */
+  readonly compoundingConvertRate: typeof wasm.compoundingConvertRate;
+  /**
+   * Discount factor for a rate quoted in a compounding convention.
+   *
+   * @param compounding - Typed convention from compoundingPeriodic or a Rust label such as "continuous", "simple", "periodic(2)" or "semi_annual".
+   * @param rate - Annual rate as a decimal (`0.05` is 5%).
+   * @param t - Non-negative maturity in years.
+   * @returns Value today of 1 paid at `t`.
+   * @throws `TypeError` for a mistyped argument; `FinstackError` (kind `validation`) for an unknown label, a non-finite input, a negative `t`, or a rate below the lowest the convention allows.
+   */
+  readonly compoundingDfFromRate: typeof wasm.compoundingDfFromRate;
+  /**
    * Construct a periodic compounding convention (`{ periodic: periodsPerYear }`).
    *
    * Twin of Python `Compounding.periodic` (Rust `Compounding::Periodic`).
@@ -1655,6 +1676,16 @@ export interface CoreNamespace {
    * @throws `TypeError` (kind `invalid_type`) if `periodsPerYear` is not a non-negative 32-bit integer, and `FinstackError` (kind `validation`) if `periodsPerYear` is `0`.
    */
   readonly compoundingPeriodic: typeof wasm.compoundingPeriodic;
+  /**
+   * Rate in a compounding convention that reproduces a discount factor.
+   *
+   * @param compounding - Typed convention from compoundingPeriodic or a Rust label such as "continuous", "simple", "periodic(2)" or "semi_annual".
+   * @param df - Positive discount factor.
+   * @param t - Positive maturity in years.
+   * @returns Annual rate as a decimal.
+   * @throws `TypeError` for a mistyped argument; `FinstackError` (kind `validation`) for an unknown label, or a `df` or `t` that is not finite and positive.
+   */
+  readonly compoundingRateFromDf: typeof wasm.compoundingRateFromDf;
   /**
    * Date on which a principal row changes the outstanding balance.
    *
@@ -3110,6 +3141,21 @@ export interface CashflowsNamespace {
    * @throws If `spreadBp` is not a string (kind `invalid_type`) or not a decimal number (kind `validation`).
    */
   readonly floatingRateSpecEuribor3m: typeof wasm.floatingRateSpecEuribor3m;
+  /**
+   * List the overnight fixings behind one accrual period and how they compound.
+   *
+   * Uses the observation calendar, lookback, observation shift, lockout and daily
+   * index bounds that the cashflow builder applies.
+   *
+   * @param spec - `FloatingRateSpec` wire object with overnight compounding, `overnight_basis` and `fixing_calendar_id`.
+   * @param accrualStart - ISO-8601 inclusive start of the coupon accrual period.
+   * @param accrualEnd - ISO-8601 exclusive end of the coupon accrual period.
+   * @param market - Supplies `FIXING:{index_id}` for published dates and the spec's forward curve for later ones.
+   * @param asOf - ISO-8601 valuation date separating published from projected fixings.
+   * @returns `TableEnvelope` with columns `observation_date`, `weight_start`, `weight_end`, `weight_days`, `rate`, `published`, `growth_factor` and `accrued_return`, one row per fixing. The last `accrued_return` is the index part of the coupon return, before spread, gearing, all-in bounds and period-level index bounds.
+   * @throws `TypeError` for a mistyped argument; `FinstackError` (kind `validation`) when the spec does not compound an overnight rate, the dates are reversed or a published fixing is missing, and (kind `not_found`) when a projected fixing has no forward curve.
+   */
+  readonly floatingRateSpecOvernightFixings: typeof wasm.floatingRateSpecOvernightFixings;
   /**
    * USD SOFR floating-rate specification (curve `USD-SOFR`, compounded in arrears).
    *

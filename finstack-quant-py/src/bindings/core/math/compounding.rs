@@ -2,7 +2,7 @@
 
 use std::num::NonZeroU32;
 
-use crate::bindings::dataframe_utils::integer;
+use crate::bindings::dataframe_utils::{integer, real};
 use crate::bindings::macros::{typed_or_label, wire_methods};
 use crate::bindings::pydoc::pydoc;
 use crate::errors::{core_to_py, value_error};
@@ -94,6 +94,39 @@ impl PyCompounding {
             value_error("compounding periods_per_year must be a strictly positive integer")
         })?;
         Ok(Self::from_inner(Compounding::Periodic(count)))
+    }
+
+    #[doc = pydoc!("finstack_quant.core.math._compounding", "Compounding.df_from_rate")]
+    #[pyo3(text_signature = "($self, rate, t)")]
+    fn df_from_rate(
+        &self,
+        #[pyo3(from_py_with = real)] rate: f64,
+        #[pyo3(from_py_with = real)] t: f64,
+    ) -> PyResult<f64> {
+        self.inner.df_from_rate(rate, t).map_err(core_to_py)
+    }
+
+    #[doc = pydoc!("finstack_quant.core.math._compounding", "Compounding.rate_from_df")]
+    #[pyo3(text_signature = "($self, df, t)")]
+    fn rate_from_df(
+        &self,
+        #[pyo3(from_py_with = real)] df: f64,
+        #[pyo3(from_py_with = real)] t: f64,
+    ) -> PyResult<f64> {
+        self.inner.rate_from_df(df, t).map_err(core_to_py)
+    }
+
+    #[doc = pydoc!("finstack_quant.core.math._compounding", "Compounding.convert_rate")]
+    #[pyo3(text_signature = "($self, rate, t, to)")]
+    fn convert_rate(
+        &self,
+        #[pyo3(from_py_with = real)] rate: f64,
+        #[pyo3(from_py_with = real)] t: f64,
+        to: &Bound<'_, PyAny>,
+    ) -> PyResult<f64> {
+        self.inner
+            .convert_rate(rate, t, &extract_compounding(to)?)
+            .map_err(core_to_py)
     }
 
     fn __str__(&self) -> String {

@@ -8,6 +8,8 @@ from typing import Any
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.types import Bps, Rate
 from finstack_quant.core.dates import DayCount, Tenor
+from finstack_quant.core.market_data import MarketContext
+from finstack_quant.core.table import ArrowTable
 from finstack_quant.cashflows.builder._specs.schedule import ScheduleParams
 
 class CouponType(_FactoryOnly):
@@ -674,6 +676,63 @@ class FloatingRateSpec:
         ValueError
             If the reset lag is negative or a floor exceeds its
             corresponding cap.
+        """
+        ...
+
+    def overnight_fixings(
+        self,
+        accrual_start: datetime.date | str,
+        accrual_end: datetime.date | str,
+        market: MarketContext,
+        as_of: datetime.date | str,
+    ) -> ArrowTable:
+        """
+        List the overnight fixings behind one accrual period and how they compound.
+
+        Uses the observation calendar, lookback, observation shift, lockout and
+        daily index bounds that the cashflow builder applies.
+
+        Parameters
+        ----------
+        accrual_start : datetime.date | str
+            Inclusive start of the coupon accrual period.
+        accrual_end : datetime.date | str
+            Exclusive end of the coupon accrual period.
+        market : MarketContext
+            Supplies ``FIXING:{index_id}`` for published dates and the spec's
+            forward curve for later ones.
+        as_of : datetime.date | str
+            Valuation date separating published from projected fixings.
+
+        Returns
+        -------
+        ArrowTable
+            One row per fixing: ``observation_date``, ``weight_start``,
+            ``weight_end``, ``weight_days`` (three for a normal Friday), ``rate``
+            (annual decimal after daily index bounds), ``published``,
+            ``growth_factor`` and ``accrued_return``. The last ``accrued_return``
+            is the index part of the coupon return; spread, gearing, all-in
+            bounds and period-level index bounds are not included.
+
+        Raises
+        ------
+        TypeError
+            If a date or the market has the wrong type.
+        ValueError
+            If the spec does not compound an overnight rate, has no
+            ``overnight_basis`` or ``fixing_calendar_id``, the dates are reversed,
+            or a published fixing is missing.
+        KeyError
+            If a later fixing needs a forward curve the market does not hold.
+
+        Examples
+        --------
+        >>> from finstack_quant.cashflows.builder import FloatingRateSpec
+        >>> from finstack_quant.core.market_data import ForwardCurve, MarketContext
+        >>> market = MarketContext().insert(ForwardCurve.flat("USD-SOFR", "2025-01-06", 0.05, "act_360"))
+        >>> table = FloatingRateSpec.sofr("0").overnight_fixings("2025-01-06", "2025-01-13", market, "2025-01-06")
+        >>> table.to_pandas()["weight_days"].tolist()
+        [1, 1, 1, 1, 3]
         """
         ...
 

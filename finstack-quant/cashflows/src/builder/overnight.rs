@@ -25,6 +25,7 @@ use std::sync::Arc;
 
 use super::compiler::FloatSchedule;
 use super::index_conventions::ResolvedTermConventions;
+use super::overnight_fixings::OvernightFixing;
 use super::periods::{SchedulePeriod, compute_reset_date};
 use super::rate_helpers::{
     FloatingRateParams, apply_bp_bounds, calculate_floating_rate, observed_published_fixing,
@@ -250,6 +251,40 @@ impl OvernightObservationSchedule {
     /// accrual window returns an empty slice.
     pub fn observations(&self) -> &[OvernightObservationSlice] {
         &self.observations
+    }
+
+    /// Accrue the full period one observation at a time, keeping each step.
+    ///
+    /// Shares the arithmetic of [`Self::advance`]. The callback returns the raw
+    /// annual rate and whether it is a published fixing.
+    pub(crate) fn accrue_each<F>(
+        &self,
+        day_count_basis: f64,
+        constraints: OvernightRateConstraints,
+        mut observation_rate: F,
+    ) -> Result<Vec<OvernightFixing>>
+    where
+        F: FnMut(&OvernightObservationSlice) -> Result<(f64, bool)>,
+    {
+        let mut core = self.accumulator(day_count_basis, constraints)?.core;
+        self.observations
+            .iter()
+            .map(|slice| {
+                let (raw_rate, published) = observation_rate(slice)?;
+                let rate = core.constrain_daily(raw_rate);
+                core.add(raw_rate, rate, slice.weight_days)?;
+                Ok(OvernightFixing {
+                    observation_date: slice.observation_date,
+                    weight_start: slice.weight_start,
+                    weight_end: slice.weight_end,
+                    weight_days: slice.weight_days,
+                    rate,
+                    published,
+                    growth_factor: 1.0 + rate * f64::from(slice.weight_days) / day_count_basis,
+                    accrued_return: core.accrued_return(),
+                })
+            })
+            .collect()
     }
 
     pub(crate) fn accrual_period(&self) -> (Date, Date) {
@@ -521,6 +556,20 @@ impl AccumulatorCore {
         }
         self.observed_any = true;
         Ok(())
+    }
+
+    /// Index return accrued so far, after any daily bounds.
+    fn accrued_return(&self) -> f64 {
+        let accumulator = if self.daily_constraints {
+            self.constrained_accumulator
+        } else {
+            self.projected_accumulator
+        };
+        if self.is_simple {
+            accumulator / self.day_count_basis
+        } else {
+            accumulator - 1.0
+        }
     }
 
     #[inline]
