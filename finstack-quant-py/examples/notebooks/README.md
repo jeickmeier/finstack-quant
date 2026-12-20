@@ -182,6 +182,7 @@ entry or lower its `count`.
 | `dates_calendars_schedules.ipynb` | Day counts, `Tenor`, `adjust`, `Schedule`, fiscal periods |
 | `market_data_and_curves.ipynb` | Discount, forward, hazard and price curves in one `MarketContext`, and a bond priced on it |
 | `market_bootstrap_tour.ipynb` | Fitting USD-OIS to quotes, residuals, moving and removing a quote, interpolation, SR3 futures |
+| `calibration_plans.ipynb` | Saving and reloading an envelope, `dry_run`, the step dependency graph, load and fit errors |
 | `math_toolkit.ipynb` | Correlated draws, statistics, the normal distribution, compensated summation |
 | `registry_defaults_and_overrides.ipynb` | `FinstackConfig` sections for risk bump sizes and buckets, and rating scales |
 

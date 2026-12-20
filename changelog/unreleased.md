@@ -37,6 +37,8 @@
   market data, in place of a dictionary tagged `inflation_fixings`.
 - **`plots.forward_curve(..., until=...)`** draws a projection curve past its
   last knot to show its extrapolation.
+- **Bootstrap failures** name the quote that could not be fitted by its ID
+  (`quote ACME-CDS-5Y`) instead of printing its internal structure.
 
 ### Notebooks replace the documentation site's lessons
 
@@ -61,6 +63,11 @@
   does not teach sit in a collapsed `setup` cell that shows its quotes; a style
   rule keeps every copy of a setup cell identical. `price_curves` and
   `volatility_index_curves` are merged into `market_data/price_and_vix_curves`.
+- **New Foundations notebook `calibration_plans`:** save and reload an
+  envelope, check it with `dry_run`, read the step dependency graph, and read
+  load and fit errors. The FX, schedule, SABR and maths notebooks gain forward
+  points and pips, calendar reporting periods, an SVI fit, and a hedge solved
+  with `cholesky_solve`.
 
 ### Rate conversions, curve tables and overnight fixing detail
 

@@ -40,6 +40,7 @@ notebooks = [
 title = "Calibration and settings"
 notebooks = [
   "01_foundations/market_bootstrap_tour",
+  "01_foundations/calibration_plans",
   "01_foundations/math_toolkit",
   "01_foundations/registry_defaults_and_overrides",
 ]
