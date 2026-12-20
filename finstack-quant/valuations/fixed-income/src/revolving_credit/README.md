@@ -466,9 +466,9 @@ Registered for `InstrumentType::RevolvingCredit` in `metrics/mod.rs`:
   `valuations.instruments.priceInstrument` and the other generic entry points.
 
 Notebooks:
-[`loans_and_credit_facilities.ipynb`](../../../../../../finstack-quant-py/examples/notebooks/02_pricing/instruments/loans_and_credit_facilities.ipynb)
+[`revolvers.ipynb`](../../../../../../finstack-quant-py/examples/notebooks/02_pricing/credit/revolvers.ipynb)
 and, for pools of facilities tranched into notes,
-[`loan_pool_tranching.ipynb`](../../../../../../finstack-quant-py/examples/notebooks/02_pricing/instruments/loan_pool_tranching.ipynb).
+[`loan_pool_tranching.ipynb`](../../../../../../finstack-quant-py/examples/notebooks/02_pricing/structured/loan_pool_tranching.ipynb).
 
 ## Limitations
 

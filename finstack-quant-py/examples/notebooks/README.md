@@ -204,17 +204,10 @@ Deep dives:
 | [Instrument metrics](02_pricing/instrument_metrics.ipynb) | Compare clean and dirty prices, carry, Greeks, two-factor repricing grids and calendar futures strips |
 | [Composite risk](02_pricing/composite_risk.ipynb) | Change a bond hedge and compare net carry, theta, breakeven and the tail of the combined P&L distribution |
 | [Breakeven](02_pricing/breakeven.ipynb) | Find the spread, rate, FX, NAV or discount-rate move that offsets a position's carry |
-| [Financing and delivery](02_pricing/financing_and_delivery.ipynb) | Explain a TBA or bond future’s pre-delivery mark and reprice a facility against collateral hazard curves |
 | [Option time decay and model risk](02_pricing/derivative_diagnostics.ipynb) | Reconcile cap and CDS option theta, then examine vanna and volga on a range accrual |
 | [Spot and rate shock ladders](02_pricing/risk_ladders.ipynb) | Reprice an equity option and a bond across shocks and inspect P&L, delta and gamma |
-| [Credit spread risk](02_pricing/credit_spread_risk.ipynb) | Compare parallel CS01 and tenor buckets for cash bonds, credit-index TRS, structured deals and notes |
-| [Payment schedules](02_pricing/payment_diagnostics.ipynb) | Inspect principal, fees, resets, accrued interest and gross versus net payments |
 | [Option trees and exercise](02_pricing/option_diagnostics.ipynb) | Trace American exercise, node values, conditional probabilities, callable bonds, FX smiles and discounted outcomes |
 | [Model dynamics](02_pricing/model_dynamics.ipynb) | Follow joint Heston states, mean reversion, observation counts and early exercise along pricing paths |
-| [Bonds, loans and convertibles](02_pricing/fixed_income_diagnostics.ipynb) | Inspect price versus yield or spread, relative value, callable exits, carry breakevens and the conversion floor |
-| [Credit derivatives](02_pricing/credit_derivative_diagnostics.ipynb) | Compare premium and protection legs, par spreads, tranche losses and option smiles |
-| [Mortgages and facilities](02_pricing/securitized_diagnostics.ipynb) | Explore prepayments, seasoning, defaults and recoveries, excess spread, drawdowns and revolver utilization |
-| [Funds, property and baskets](02_pricing/private_market_diagnostics.ipynb) | Inspect LP returns, multiples, settlements, NOI, financing coverage and constituent risk |
 
 Deep dives:
 
@@ -223,8 +216,13 @@ Deep dives:
   financing.
 - `rates/` (4): swaps, caps and swaptions, exotic rates, bond futures.
 - `fx_commodity/` (3): FX instruments, commodity curves, commodity options.
-- `instruments/` (13): credit, structured, equity and volatility notebooks,
-  reworked in the next pass.
+- `credit/` (5): credit default swaps, credit events and restructuring, credit
+  index and options, term loans, revolvers.
+- `structured/` (6): CLO, CLO fees and reinvestment, seasoned CLO and CMBS, ABS
+  and RMBS, loan pool tranching, agency MBS.
+- `equity/` (7): equity options, listed options, Fourier pricing, convertible
+  bonds, equity-linked notes, variance and VIX, total return swaps.
+- `private/` (1): private markets.
 
 ## Level 3 — Performance and risk analytics (`03_analytics/`)
 
@@ -334,7 +332,7 @@ Use the [chart guide](../../finstack_quant/reporting/README.md) to find the func
 
 ## Further chart examples
 
-- [Derivatives and simulation](02_pricing/derivative_diagnostics.ipynb) and [structured credit](02_pricing/structured_credit_diagnostics.ipynb)
+- [Derivatives and simulation](02_pricing/derivative_diagnostics.ipynb) and [CLO](02_pricing/structured/clo.ipynb)
 - [Curves and panel features](03_analytics/curves_and_features.ipynb)
 - [Credit losses, recovery and capital](04_statement_modeling/capital_diagnostics.ipynb)
 - [Econometrics](07_advanced_quant/econometric_diagnostics.ipynb) and [margin, XVA and regulatory risk](07_advanced_quant/margin_and_exposure.ipynb)

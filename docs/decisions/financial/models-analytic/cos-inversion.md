@@ -296,7 +296,7 @@ Numerical Fourier quadrature is implemented for Heston in a separate API. Increa
 The live [Python](../../../../finstack-quant-py/src/bindings/models/fourier.rs)
 and [WASM](../../../../finstack-quant-wasm/src/api/models/fourier.rs) wrappers
 call the three scalar variants. The
-[notebook](../../../../finstack-quant-py/examples/notebooks/02_pricing/instruments/equity_and_options.ipynb)
+[notebook](../../../../finstack-quant-py/examples/notebooks/02_pricing/equity/equity_options.ipynb)
 uses the existing explicit n_terms field. The
 [COS references](../../../REFERENCES.md#cos-payoff-window-and-series)
 distinguish finite series, window and coefficient errors.

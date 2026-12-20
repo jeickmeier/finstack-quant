@@ -13,7 +13,7 @@ history or override can produce a different set of results.
   key for a reported measure. Inspect `result.metric_units()` first.
   For a sensitivity slice, pass a series of marks and `metric=` to
   `price_profile`. Use `metric_grid` for two independent scenario axes.
-- [Priced cashflows](../../examples/notebooks/02_pricing/payment_diagnostics.ipynb).
+- [Priced cashflows](../../examples/notebooks/02_pricing/fixed_income/complex_cashflows.ipynb).
   Use `instrument_cashflows` and select one settlement currency in
   `cashflow_profile`, `cashflow_ladder` or `cashflow_buckets`. For reporting
   currency PV, use the [FX swap example](../../examples/notebooks/02_pricing/fx_commodity/fx_instruments.ipynb).
@@ -31,7 +31,7 @@ history or override can produce a different set of results.
   Call `risk_ladder` once and pass the same table to `gamma_ladder`,
   `delta_ladder` and `pnl_ladder`. Start each reprice from the original
   position and market. The callback chooses the risk factor.
-- [Credit spread risk](../../examples/notebooks/02_pricing/credit_spread_risk.ipynb).
+- [Credit spread risk](../../examples/notebooks/02_pricing/credit/credit_default_swaps.ipynb).
   Use `cs01` for the signed parallel change and `bucketed_cs01` for tenor
   sensitivity. A single spread contribution is not a tenor curve.
 - [Bond OAS](../../examples/notebooks/02_pricing/fixed_income/callable_bonds_and_oas.ipynb).
@@ -71,11 +71,11 @@ keys need different inputs from the reference cases.
 | Pairs | What to request | Example and interpretation |
 |---:|---|---|
 | 14 | `breakeven` | [Choose the risk factor](../../examples/notebooks/02_pricing/breakeven.ipynb). Use `price` for equity, commodity futures and equity total return futures, `fx` for spot, FX futures and NDFs, and `vol_index` for a volatility future. Use `wacc`, `discount_rate`, `nav` and `basket_mark` for DCF, property, funds and baskets. Use `ytm` for TBA, bond futures and a bond composite. |
-| 15 | `carry_total`, `coupon_income`, `pull_to_par`, `roll_down`, `funding_cost` | [Delivery contracts](../../examples/notebooks/02_pricing/financing_and_delivery.ipynb) assign the pre-delivery mark change to roll-down. CTD financing already enters the futures mark. [Composite carry](../../examples/notebooks/02_pricing/composite_risk.ipynb) combines signed leg amounts in reporting currency over a matching horizon. |
+| 15 | `carry_total`, `coupon_income`, `pull_to_par`, `roll_down`, `funding_cost` | [Delivery contracts](../../examples/notebooks/02_pricing/structured/agency_mbs.ipynb) assign the pre-delivery mark change to roll-down. CTD financing already enters the futures mark. [Composite carry](../../examples/notebooks/02_pricing/composite_risk.ipynb) combines signed leg amounts in reporting currency over a matching horizon. |
 | 10 | TBA theta and horizon, plus `theta_carry` and `theta_roll_down` for TBA, cap/floor, CDS option and composite | [Compare theta bridges](../../examples/notebooks/02_pricing/derivative_diagnostics.ipynb). A cap premium crossing the horizon contributes signed cash. The daily analytical CDS option roll ages the exercise clock. Keep delivery rolls before settlement. |
 | 2 | Composite and CDS option `theta_period_days` | Request the horizon alone. The [spread trade](../../examples/notebooks/02_pricing/composite_risk.ipynb) has one common calendar horizon. Daily CDS option theta shortens the ACT/365F diffusion clock by one day while holding the dated cash flows fixed. In a joint request the horizon belongs to theta. |
 | 2 | Composite `hvar` and `expected_shortfall` | [Reprice the holdings jointly](../../examples/notebooks/02_pricing/composite_risk.ipynb) for every historical shock. Taking the tail after combining scenario P&L preserves the hedge. |
-| 2 | Facility `hazard01` and `bucketed_hazard01` | [Inspect lender exposure](../../examples/notebooks/02_pricing/financing_and_delivery.ipynb) with collateral tied to issuer curves. Bump each distinct hazard curve and read the tenor labels. A pool with only fixed default assumptions lacks this exposure. |
+| 2 | Facility `hazard01` and `bucketed_hazard01` | [Inspect lender exposure](../../examples/notebooks/02_pricing/structured/abs_and_rmbs.ipynb) with collateral tied to issuer curves. Bump each distinct hazard curve and read the tenor labels. A pool with only fixed default assumptions lacks this exposure. |
 | 2 | Range accrual `vanna` and `volga` | [Sweep spot and volatility](../../examples/notebooks/02_pricing/derivative_diagnostics.ipynb) at fixed corridor bounds. Use the last observation as expiry and retain the separate payment date for discounting. |
 
 ### Choosing supplemental inputs
@@ -97,7 +97,7 @@ keys need different inputs from the reference cases.
   implied volatility on a single caplet and LP IRR after capital calls.
   Some runs used illustrative quotes, proxy curves or model prices.
   The revolving facility’s `price_from_dm` is a clean price per 100 of
-  drawn principal at settlement. The [financed-property example](../../examples/notebooks/02_pricing/private_market_diagnostics.ipynb)
+  drawn principal at settlement. The [financed-property example](../../examples/notebooks/02_pricing/private/private_markets.ipynb)
   separates the purchase outlay used for investment returns from cash
   earned while holding the property.
 

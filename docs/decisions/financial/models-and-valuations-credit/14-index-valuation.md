@@ -239,7 +239,7 @@ caller boundaries.
 [Python](../../../../finstack-quant-py/src/bindings/valuations/typed_credit/cds_index.rs),
 [WASM](../../../../finstack-quant-wasm/src/api/valuations/typed/credit.rs),
 [valuation schemas](../../../../finstack-quant/valuations/src/schema.rs)
-and the [index credit notebook](../../../../finstack-quant-py/examples/notebooks/02_pricing/instruments/credit_index_and_options.ipynb)
+and the [index credit notebook](../../../../finstack-quant-py/examples/notebooks/02_pricing/credit/credit_index_and_options.ipynb)
 expose the current choices. The [index tests](../../../../finstack-quant/valuations/credit/tests/cds_index)
 and inline pricer tests cover live weights, upfront signs and comparison
 with production single-name valuation. The existing loose comparison of

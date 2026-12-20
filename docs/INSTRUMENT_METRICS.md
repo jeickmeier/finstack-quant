@@ -68,7 +68,7 @@ a 1 bp widening. The applicable basis depends on the contract and model.
 `hazard01` and `bucketed_hazard01` directly bump intensities. These
 diagnostics have no portfolio total. `recovery01` holds quoted spreads
 constant while recalibrating after a recovery change. See the
-[spread risk examples](../finstack-quant-py/examples/notebooks/02_pricing/credit_spread_risk.ipynb).
+[spread risk examples](../finstack-quant-py/examples/notebooks/02_pricing/credit/credit_default_swaps.ipynb).
 
 A finite value alone does not validate the shock, units or position sizing.
 The last column gives review priorities. Dynamic coordinates and measures

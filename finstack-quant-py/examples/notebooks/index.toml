@@ -91,53 +91,36 @@ notebooks = [
 ]
 
 [[level.group]]
-title = "Bond and rates diagnostics"
-notebooks = [
-  "02_pricing/fixed_income_diagnostics",
-  "02_pricing/payment_diagnostics",
-  "02_pricing/financing_and_delivery",
-]
-
-[[level.group]]
 title = "Credit"
 notebooks = [
-  "02_pricing/instruments/credit_derivatives",
-  "02_pricing/instruments/credit_index_and_options",
-  "02_pricing/instruments/credit_events_and_restructuring",
-  "02_pricing/instruments/loans_and_credit_facilities",
-]
-
-[[level.group]]
-title = "Credit diagnostics"
-notebooks = [
-  "02_pricing/credit_spread_risk",
-  "02_pricing/credit_derivative_diagnostics",
+  "02_pricing/credit/credit_default_swaps",
+  "02_pricing/credit/credit_events_and_restructuring",
+  "02_pricing/credit/credit_index_and_options",
+  "02_pricing/credit/term_loans",
+  "02_pricing/credit/revolvers",
 ]
 
 [[level.group]]
 title = "Structured credit"
 notebooks = [
-  "02_pricing/instruments/structured_products_foundations",
-  "02_pricing/instruments/structured_credit",
-  "02_pricing/instruments/loan_pool_tranching",
+  "02_pricing/structured/clo",
+  "02_pricing/structured/clo_fees_and_reinvestment",
+  "02_pricing/structured/seasoned_clo_and_cmbs",
+  "02_pricing/structured/abs_and_rmbs",
+  "02_pricing/structured/loan_pool_tranching",
+  "02_pricing/structured/agency_mbs",
 ]
 
 [[level.group]]
-title = "Structured credit diagnostics"
+title = "Equity and volatility"
 notebooks = [
-  "02_pricing/structured_credit_diagnostics",
-  "02_pricing/securitized_diagnostics",
-]
-
-[[level.group]]
-title = "Equity, volatility and listed"
-notebooks = [
-  "02_pricing/instruments/equity_and_options",
-  "02_pricing/instruments/fourier_pricing",
-  "02_pricing/instruments/convertible_bonds",
-  "02_pricing/instruments/futures_and_listed_options",
-  "02_pricing/instruments/vix_and_variance",
-  "02_pricing/instruments/total_return_and_variance_swaps",
+  "02_pricing/equity/equity_options",
+  "02_pricing/equity/listed_options",
+  "02_pricing/equity/fourier_pricing",
+  "02_pricing/equity/convertible_bonds",
+  "02_pricing/equity/equity_linked_notes",
+  "02_pricing/equity/variance_and_vix",
+  "02_pricing/equity/total_return_swaps",
 ]
 
 [[level.group]]
@@ -151,7 +134,7 @@ notebooks = [
 [[level.group]]
 title = "Private markets"
 notebooks = [
-  "02_pricing/private_market_diagnostics",
+  "02_pricing/private/private_markets",
 ]
 
 [[level]]

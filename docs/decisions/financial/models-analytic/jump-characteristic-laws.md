@@ -283,8 +283,8 @@ and [schema registry](../../../../finstack-quant/models/src/schema/registry.rs).
 The [Python](../../../../finstack-quant-py/src/bindings/models/fourier.rs) and
 [WASM](../../../../finstack-quant-wasm/src/api/models/fourier.rs) modules
 expose the scalar pricing entries. The
-[Fourier pricing notebook](../../../../finstack-quant-py/examples/notebooks/02_pricing/instruments/fourier_pricing.ipynb)
-and [equity options notebook](../../../../finstack-quant-py/examples/notebooks/02_pricing/instruments/equity_and_options.ipynb)
+[Fourier pricing notebook](../../../../finstack-quant-py/examples/notebooks/02_pricing/equity/fourier_pricing.ipynb)
+and [equity options notebook](../../../../finstack-quant-py/examples/notebooks/02_pricing/equity/equity_options.ipynb)
 use those entries. See the [model-law references](../../../REFERENCES.md#normalized-jump-characteristic-laws).
 
 ## Follow-up tracking

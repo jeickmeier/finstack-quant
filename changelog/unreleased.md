@@ -95,6 +95,11 @@
   more setup cells (`setup-acme-credit`, `setup-usd-sofr`, `setup-eur-fx`,
   `setup-spx-options`) and `setup-commodity-curves` supply market inputs the
   pages do not teach.
+- **Pricing level, second pass.** Credit, structured credit, equity and private
+  markets move into `02_pricing/credit/` (5 notebooks), `02_pricing/structured/`
+  (6), `02_pricing/equity/` (7) and `02_pricing/private/` (1), replacing the
+  thirteen remaining `instruments/` notebooks and eight diagnostics notebooks,
+  whose charts now sit beside the instruments they describe.
 
 ### Rate conversions, curve tables and overnight fixing detail
 
