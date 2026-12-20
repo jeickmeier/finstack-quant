@@ -22,7 +22,7 @@
   ],
   "properties": {
     "asw_market": {
-      "description": "Asset swap market spread (decimal). `None` under the same rule as\n`asw_par`, including on a plain floating-rate note, which the `asw_market`\nmetric alone would still value.",
+      "description": "Par-par asset swap spread at the quoted price (decimal), as on a\nBloomberg ASW screen. `None` under the same rule as\n`asw_par`, including on a plain floating-rate note, which the `asw_market`\nmetric alone would still value.",
       "format": "double",
       "type": [
         "number",
@@ -30,7 +30,7 @@
       ]
     },
     "asw_par": {
-      "description": "Asset swap par spread (decimal). `None` unless the bond has a fixed coupon\nand no custom cashflows, or custom cashflows with a floating specification.",
+      "description": "Asset swap spread at a price of par (decimal): the coupon less the par\nswap rate, independent of the quote. `None` unless the bond has a fixed\ncoupon and no custom cashflows, or custom cashflows with a floating\nspecification.",
       "format": "double",
       "type": [
         "number",

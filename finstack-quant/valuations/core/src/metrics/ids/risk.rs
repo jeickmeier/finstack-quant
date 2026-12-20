@@ -73,6 +73,9 @@ impl MetricId {
     ///
     /// Measures the change in present value for a **1bp parallel shift** of the
     /// relevant rates curve set under the instrument's pricing convention.
+    /// When those curves carry calibration recipes, the shift moves every
+    /// calibration quote by 1bp and refits the curves (shock basis
+    /// `rate_quote`); otherwise it shifts their zero rates (`direct_rate`).
     ///
     /// Units: currency per 1bp.
     ///
@@ -85,7 +88,10 @@ impl MetricId {
     /// # Note
     ///
     /// Distinct from:
-    /// - `Pv01`: swap-style PV change for a 1bp curve bump under its documented convention
+    /// - `Pv01`: swap-style PV change for a 1bp curve bump under its documented
+    ///   convention. For a swap it shifts each curve's zero rates, so on fitted
+    ///   curves it differs from `Dv01` by the gap between a quote move and a
+    ///   zero-rate move.
     /// - `YieldDv01`: sensitivity to the instrument's own quoted yield, not a market-curve bump
     pub const Dv01: Self = Self(Cow::Borrowed("dv01"));
 

@@ -2254,7 +2254,7 @@
         },
         {
           "const": "monte_carlo_schwartz_smith",
-          "description": "Monte Carlo with Schwartz-Smith two-factor commodity model.\n\nUsed for: commodity options requiring mean-reverting short-term dynamics.",
+          "description": "Monte Carlo with Schwartz-Smith two-factor commodity model.\n\nUsed for: commodity options requiring mean-reverting short-term dynamics.\nVolatility comes from the registered Schwartz-Smith parameters, not from\nthe option's volatility surface, and the simulated forward is pinned to\nthe market price curve, so neither the surface nor the spot price (with\nthe curve held fixed) changes this model's price.",
           "type": "string"
         },
         {

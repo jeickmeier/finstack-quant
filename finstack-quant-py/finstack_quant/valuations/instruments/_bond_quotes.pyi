@@ -307,7 +307,7 @@ class BondQuoteSet(_FactoryOnly):
     @property
     def asw_par(self) -> float | None:
         """
-        Asset swap par spread as a decimal; ``None`` unless the bond has a fixed coupon and no custom cashflows, or custom cashflows with a floating specification.
+        Asset swap spread at a price of par as a decimal: the coupon less the par swap rate, independent of the quote; ``None`` unless the bond has a fixed coupon and no custom cashflows, or custom cashflows with a floating specification.
 
         Returns
         -------
@@ -323,7 +323,7 @@ class BondQuoteSet(_FactoryOnly):
     @property
     def asw_market(self) -> float | None:
         """
-        Asset swap market spread as a decimal; ``None`` under the same rule as ``asw_par``, including on a plain floating-rate note.
+        Par-par asset swap spread at the quoted price as a decimal, as on a Bloomberg ASW screen; ``None`` under the same rule as ``asw_par``, including on a plain floating-rate note.
 
         Returns
         -------

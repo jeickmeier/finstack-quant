@@ -472,6 +472,10 @@ pub enum ModelKey {
     /// Monte Carlo with Schwartz-Smith two-factor commodity model.
     ///
     /// Used for: commodity options requiring mean-reverting short-term dynamics.
+    /// Volatility comes from the registered Schwartz-Smith parameters, not from
+    /// the option's volatility surface, and the simulated forward is pinned to
+    /// the market price curve, so neither the surface nor the spot price (with
+    /// the curve held fixed) changes this model's price.
     MonteCarloSchwartzSmith = 31,
     /// Static replication via a portfolio of vanilla options.
     ///

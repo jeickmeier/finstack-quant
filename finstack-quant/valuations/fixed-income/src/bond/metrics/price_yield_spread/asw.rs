@@ -17,10 +17,13 @@ use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext, MetricId};
 use rust_decimal::prelude::ToPrimitive;
 
-/// Asset swap par spread calculator using discount-curve annuity approximation.
+/// Asset swap spread at a price of par.
 ///
-/// Par ASW is the spread such that the PV of fixed coupons at `(df * (1 + s*α))`
-/// equals par. Uses the closed-form approximation: `asw_par ≈ coupon - par_swap_rate`.
+/// The coupon less the par swap rate on the bond's fixed-leg schedule
+/// (`asw_par = coupon - par_swap_rate`), or, with an ASW forward curve, the
+/// fixed leg against the projected floating leg. This is the par-par spread
+/// of a bond bought at 100, so it does not read the market quote; the spread
+/// at the bond's market price is [`AssetSwapMarketCalculator`].
 ///
 /// # Dependencies
 ///

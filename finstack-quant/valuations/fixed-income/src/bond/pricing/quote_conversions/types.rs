@@ -31,10 +31,13 @@ pub struct BondQuoteSet {
     pub discount_margin: Option<f64>,
     /// Option-adjusted spread (decimal), from the bond's tree model.
     pub oas: Option<f64>,
-    /// Asset swap par spread (decimal). `None` unless the bond has a fixed coupon
-    /// and no custom cashflows, or custom cashflows with a floating specification.
+    /// Asset swap spread at a price of par (decimal): the coupon less the par
+    /// swap rate, independent of the quote. `None` unless the bond has a fixed
+    /// coupon and no custom cashflows, or custom cashflows with a floating
+    /// specification.
     pub asw_par: Option<f64>,
-    /// Asset swap market spread (decimal). `None` under the same rule as
+    /// Par-par asset swap spread at the quoted price (decimal), as on a
+    /// Bloomberg ASW screen. `None` under the same rule as
     /// `asw_par`, including on a plain floating-rate note, which the `asw_market`
     /// metric alone would still value.
     pub asw_market: Option<f64>,

@@ -1118,7 +1118,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/results/1/bond_quote_set.schema.json",
-      "bytes": 3895,
+      "bytes": 4024,
       "kind": "output",
       "path": "schemas/results/1/bond_quote_set.schema.json",
       "summary": "Every price, yield and spread quote of a bond, solved from any one of them.",
@@ -1388,7 +1388,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json",
-      "bytes": 193162,
+      "bytes": 193433,
       "kind": "output",
       "path": "schemas/results/1/valuation_result.schema.json",
       "summary": "PV plus requested measures, with rounding and FX policy stamps.",

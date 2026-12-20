@@ -15,6 +15,11 @@ use finstack_quant_valuations_core::results::ValuationResult;
 
 /// Commodity option pricer using Monte Carlo with Schwartz-Smith dynamics.
 ///
+/// Volatility comes from the registered Schwartz-Smith parameters and the
+/// simulated forward is pinned to the market price curve, so the option's
+/// volatility surface is not read and, with the curve held fixed, neither is
+/// the spot level.
+///
 /// This pricer is registered under `ModelKey::MonteCarloSchwartzSmith` and
 /// reports the estimator standard error, path counts, seed and time grid in
 /// `ValuationDetails::MonteCarlo`. Parameters come from registration, with

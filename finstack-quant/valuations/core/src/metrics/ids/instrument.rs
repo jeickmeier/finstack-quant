@@ -158,10 +158,16 @@ impl MetricId {
     /// Discount margin for floating-rate bonds (decimal; 0.01 = 100 bp)
     pub const DiscountMargin: Self = Self(Cow::Borrowed("discount_margin"));
 
-    /// Par asset swap spread (market-standard ASW quote)
+    /// Par asset swap spread at a price of par: the coupon less the par
+    /// swap rate on the bond's fixed-leg schedule (or, with an ASW forward curve, the
+    /// fixed leg against the projected floating leg). It does not read the
+    /// market quote. For the par-par spread at the bond's market price, as on a
+    /// Bloomberg ASW screen, use `ASWMarket`.
     pub const ASWPar: Self = Self(Cow::Borrowed("asw_par"));
 
-    /// Market (price-based) asset swap spread
+    /// Par-par asset swap spread at the bond's market price (the quote when one
+    /// is set, otherwise the model price): the running coupon-against-par term
+    /// plus the upfront `1 - dirty/notional`, both over the floating annuity.
     pub const ASWMarket: Self = Self(Cow::Borrowed("asw_market"));
 
     // Basket/ETF Metrics

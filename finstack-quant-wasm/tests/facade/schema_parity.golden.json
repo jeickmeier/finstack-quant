@@ -5567,7 +5567,7 @@
             "$id": "https://finstack_quant.dev/schemas/results/1/bond_quote_set.schema.json",
             "type_name": "BondQuoteSet",
             "kind": "output",
-            "bytes": 3895
+            "bytes": 4024
           },
           {
             "path": "schemas/results/1/bond_workout_ladder.schema.json",
@@ -5777,7 +5777,7 @@
             "$id": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json",
             "type_name": "ValuationResult",
             "kind": "output",
-            "bytes": 193162
+            "bytes": 193433
           },
           {
             "path": "schemas/results/1/var_result.schema.json",
@@ -11719,7 +11719,7 @@
             "$id": "https://finstack_quant.dev/schemas/results/1/bond_quote_set.schema.json",
             "type_name": "BondQuoteSet",
             "kind": "output",
-            "bytes": 3895
+            "bytes": 4024
           },
           {
             "domain": "valuations",
@@ -11959,7 +11959,7 @@
             "$id": "https://finstack_quant.dev/schemas/results/1/valuation_result.schema.json",
             "type_name": "ValuationResult",
             "kind": "output",
-            "bytes": 193162
+            "bytes": 193433
           },
           {
             "domain": "valuations",
