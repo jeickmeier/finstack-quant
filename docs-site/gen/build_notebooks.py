@@ -17,7 +17,6 @@ import common
 from common import BUILD, NOTEBOOKS, SITE
 import nbformat
 import notebook_page
-from publication_source import remove_notebook_assertions
 
 INDEX = NOTEBOOKS / "index.toml"
 RUNNER = NOTEBOOKS / "run_all_notebooks.py"
@@ -118,7 +117,6 @@ def write_pages(levels: list[dict], *, executed: bool) -> None:
     for name in names:
         source = read_source(name)
         notebooks[name] = nbformat.read(EXECUTED / name, as_version=4) if executed else source
-        remove_notebook_assertions(notebooks[name], name)
     titles = {name: notebook_page.title(notebook, name) for name, notebook in notebooks.items()}
     for output in (PAGES, ASSETS):
         shutil.rmtree(output, ignore_errors=True)

@@ -44,7 +44,7 @@ and assumptions. Check the units in each notebook before combining results.
 | --- | --- | --- |
 | [Macro releases](macro_releases.ipynb) | Attribute changes to revisions, news and refitting. Check how many independent dates support a shock response. | `dynamic_factor`, `factor_nowcast`, `news`, `local_projection`, `panel_projection` |
 | [Forecast vintages](../vintage_forecast.ipynb) | Compare the same holdout under different time-series models. | `arima`, `select_lags`, `var`, `kalman`, `evaluate_forecasts` |
-| [Policy studies](../policy_studies.ipynb) | Check identification, correlated residuals, event-time support and assignment at a cutoff. | `fixed_effects`, `anderson_rubin`, `iv`, `gmm`, `panel_dependence`, `did`, `rd`, `coefficient_table`, `predict`, `schema.get`, `schema.validate` |
+| [Policy studies](../policy_studies.ipynb) | Check identification, correlated residuals, event-time support and assignment at a cutoff. | `fixed_effects`, `anderson_rubin`, `iv`, `gmm`, `panel_dependence`, `did`, `rd`, `coefficient_table`, `predict`, `schema.get` |
 | [Sector scenarios](sector_scenarios.ipynb) | Reconcile supply and demand, propagate a shock and compare operating decisions under alternative restart costs. | `balance`, `leontief`, `equilibrium`, `bellman` |
 | [Econometric diagnostics](../econometric_diagnostics.ipynb) | Follow a monthly investment review from growth shocks through sector demand and portfolio volatility. | `select_lags`, `var`, `kalman`, `evaluate_forecasts`, `explain_forecast`, `decompose`, `pca`, `garch`, `volatility_forecast`, `regime`, `linear`, `did` |
 

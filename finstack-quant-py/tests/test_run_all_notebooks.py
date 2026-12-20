@@ -113,52 +113,6 @@ def test_run_notebook_reports_success(module: ModuleType, tmp_path: Path) -> Non
     assert elapsed >= 0
 
 
-def test_run_notebook_records_reachable_assertion_coverage(module: ModuleType, tmp_path: Path) -> None:
-    """Saved build copies record every assertion location reached by the kernel."""
-    notebook = tmp_path / "covered.ipynb"
-    _write_notebook(notebook, "value = 42\nassert value == 42\nprint(value)")
-
-    ok, message, _elapsed = module.run_notebook(notebook, timeout=30, save_outputs=True)
-
-    assert ok is True, message
-    executed = nbformat.read(notebook, as_version=4)
-    assert executed.metadata["finstack_execution"] == {
-        "assertions_total": 1,
-        "assertions_executed": 1,
-        "assertion_locations": ["1:2:0"],
-    }
-    assert executed.cells[0].source == "value = 42\nassert value == 42\nprint(value)"
-
-
-def test_run_notebook_rejects_unreachable_assertion(module: ModuleType, tmp_path: Path) -> None:
-    """An assertion that never runs cannot support notebook publication."""
-    notebook = tmp_path / "unreachable.ipynb"
-    _write_notebook(notebook, "if False:\n    assert False\nprint('no validation')")
-    before = notebook.read_bytes()
-
-    ok, message, _elapsed = module.run_notebook(notebook, timeout=30, save_outputs=True)
-
-    assert ok is False
-    assert "did not execute every assertion statement" in message
-    assert notebook.read_bytes() == before
-
-
-def test_run_notebook_rejects_swallowed_assertion_failure(module: ModuleType, tmp_path: Path) -> None:
-    """A caught AssertionError cannot be reported as a successful validation check."""
-    notebook = tmp_path / "swallowed.ipynb"
-    _write_notebook(
-        notebook,
-        "try:\n    assert False, 'failed check'\nexcept AssertionError:\n    pass\nprint('continued')",
-    )
-    before = notebook.read_bytes()
-
-    ok, message, _elapsed = module.run_notebook(notebook, timeout=30, save_outputs=True)
-
-    assert ok is False
-    assert "did not execute every assertion statement" in message
-    assert notebook.read_bytes() == before
-
-
 def test_run_notebook_uses_ipc_transport(module: ModuleType, tmp_path: Path) -> None:
     """Notebook kernels use local IPC and can import the shared example package."""
     notebook = tmp_path / "ipc_transport.ipynb"
@@ -279,18 +233,6 @@ def test_execution_tags_cannot_hide_failures(module: ModuleType, tmp_path: Path,
     path.write_text(nbformat.writes(notebook))
     ok, _, _ = module.run_notebook(path, timeout=30)
     assert not ok
-
-
-def test_optimized_environment_keeps_notebook_assertions(
-    module: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The kernel must enforce checks even when its caller is optimized."""
-    monkeypatch.setenv("PYTHONOPTIMIZE", "1")
-    path = tmp_path / "optimized.ipynb"
-    _write_notebook(path, "assert 2 + 2 == 5")
-    ok, message, _ = module.run_notebook(path, timeout=30)
-    assert not ok
-    assert "AssertionError" in message
 
 
 def test_vol_surfaces_notebook_runs_successfully(module: ModuleType) -> None:

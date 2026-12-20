@@ -2,9 +2,9 @@
 
 Layered Jupyter notebooks covering the `finstack_quant` Python API, from core
 types through pricing, analytics, statement modeling, portfolio and scenario
-workflows, advanced quant methods, and reporting. They double as the executable
-regression suite for the Python surface: `mise run python-examples` runs every
-one of them.
+workflows, advanced quant methods, and reporting. `mise run python-examples` runs every one of them and fails on
+an error, a warning or `stderr` output. The notebooks show results; they do not
+check them.
 
 ## Prerequisites
 
@@ -156,7 +156,8 @@ cannot apply:
 | Rule | What it asks |
 |------|--------------|
 | `layout` | A paragraph (lines with no blank line between them) holds at most 8 top-level statements. Put a blank line between the steps of a cell: inputs, build, compute, check, show. Imports are not counted. |
-| `shared-read` | A cell uses nothing from `_shared`, so it runs from the installed library alone. Not held to it: `multi_asset_portfolio_at_scale`, which loads the instrument factories, and a check cell, whose id ends in `-parity` or `-check` and which asserts. |
+| `shared-read` | A cell uses nothing from `_shared`, so it runs from the installed library alone. Not held to it: `multi_asset_portfolio_at_scale`, which loads the instrument factories. |
+| `no-check` | No `assert`, `np.testing`, `pd.testing` or `raise AssertionError`: show the result, and put a check on it in the test suite. |
 | `maths` | Inline maths is `$...$`. JupyterLab shows the backslash form as plain text. |
 | `input-file` | No file in a `data` folder beside the notebooks: type the input into the cell. |
 | `exec` | No `exec(...)` of another notebook's code: call the library, or build the object in the cell. |

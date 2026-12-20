@@ -25,6 +25,9 @@
 - **The Analyst Program lessons and companion labs are removed**, with their
   curriculum manifest, contracts, coverage files and generators. `/learn` and
   `/labs` addresses no longer exist.
+- **The notebooks show results and check nothing.** Assertions, parity cells
+  and acceptance gates are gone, and a style rule keeps them out. Checks on the
+  library belong to the test suites.
 
 ### Rate conversions, curve tables and overnight fixing detail
 

@@ -7,12 +7,10 @@ Uses nbclient to run each notebook programmatically.
 from __future__ import annotations
 
 import argparse
-import ast
 from concurrent.futures import ProcessPoolExecutor, as_completed
 import functools
 import hashlib
 import importlib
-import json
 import os
 from pathlib import Path
 import sys
@@ -26,64 +24,6 @@ import nbformat
 from traitlets.config import Config
 
 NOTEBOOKS_DIR = Path(__file__).resolve().parent
-_ASSERTION_MARKER = "__FINSTACK_ASSERTION_COVERAGE__="
-
-
-class _AssertionInstrumenter(ast.NodeTransformer):
-    """Record a stable location immediately after each assertion succeeds."""
-
-    def __init__(self, cell_number: int) -> None:
-        self.cell_number = cell_number
-        self.locations: set[str] = set()
-
-    def visit_Assert(self, node: ast.Assert) -> list[ast.stmt]:
-        """Insert one execution marker without changing the assertion itself."""
-        self.generic_visit(node)
-        location = f"{self.cell_number}:{node.lineno}:{node.col_offset}"
-        self.locations.add(location)
-        marker = ast.Expr(
-            value=ast.Call(
-                func=ast.Name(id="__finstack_record_assertion__", ctx=ast.Load()),
-                args=[ast.Constant(value=location)],
-                keywords=[],
-            )
-        )
-        return [node, ast.copy_location(marker, node)]
-
-
-def _instrument_assertions(notebook: nbformat.NotebookNode) -> tuple[list[str], set[str]]:
-    """Instrument assertion statements and return authored sources plus expected hits."""
-    sources = [cell.source for cell in notebook.cells]
-    expected: set[str] = set()
-    for cell_number, cell in enumerate(notebook.cells, start=1):
-        if cell.cell_type != "code" or not cell.source.strip():
-            continue
-        tree = ast.parse(cell.source, filename=f"notebook-cell-{cell_number}")
-        instrumenter = _AssertionInstrumenter(cell_number)
-        tree = instrumenter.visit(tree)
-        expected.update(instrumenter.locations)
-        if instrumenter.locations:
-            cell.source = ast.unparse(ast.fix_missing_locations(tree)) + "\n"
-    return sources, expected
-
-
-def _assertion_hits(output_cell: nbformat.NotebookNode) -> set[str]:
-    """Decode the private assertion coverage emitted by the final guard cell."""
-    payloads = []
-    for output in output_cell.get("outputs", []):
-        if output.output_type != "stream" or output.get("name") != "stdout":
-            continue
-        payloads.extend(
-            line.removeprefix(_ASSERTION_MARKER)
-            for line in str(output.get("text", "")).splitlines()
-            if line.startswith(_ASSERTION_MARKER)
-        )
-    if len(payloads) != 1:
-        raise ValueError("Notebook assertion coverage guard did not return exactly one result")
-    hits = json.loads(payloads[0])
-    if not isinstance(hits, list) or not all(isinstance(item, str) for item in hits):
-        raise TypeError("Notebook assertion coverage result must be a list of locations")
-    return set(hits)
 
 
 def _configure_pythonpath(notebook_root: Path = NOTEBOOKS_DIR) -> None:
@@ -192,8 +132,7 @@ def run_notebook(
                     config=config,
                     force_raise_errors=True,
                 )
-                authored_sources, expected_assertions = _instrument_assertions(nb)
-                # Financial acceptance assertions must run even under an optimized caller.
+                # The guard below uses assert, so the kernel must not run optimized.
                 kernel_env = os.environ.copy()
                 kernel_env["PYTHONOPTIMIZE"] = "0"
                 kernel_env["FINSTACK_EXPECTED_PYTHON"] = str(Path(sys.executable).resolve())
@@ -205,7 +144,7 @@ def run_notebook(
                 )
                 # Configure warnings around each authored cell, after Jupyter has
                 # booted and before it shuts down. This keeps kernel lifecycle
-                # deprecations separate from warnings caused by lesson code. The
+                # deprecations separate from warnings caused by notebook code. The
                 # same guard proves the kernel uses this interpreter and extension.
                 guard = nbformat.v4.new_code_cell(
                     "import hashlib as _finstack_hashlib\n"
@@ -214,9 +153,6 @@ def run_notebook(
                     "from pathlib import Path as _FinstackPath\n"
                     "import sys as _finstack_sys\n"
                     "import warnings as _finstack_warnings\n"
-                    "__finstack_assertion_hits__ = set()\n"
-                    "def __finstack_record_assertion__(location):\n"
-                    "    __finstack_assertion_hits__.add(location)\n"
                     "_finstack_allowed_notebook_root = _FinstackPath(\n"
                     "    _finstack_os.environ['FINSTACK_ALLOWED_NOTEBOOK_ROOT']\n"
                     ").resolve()\n"
@@ -259,33 +195,11 @@ def run_notebook(
                     "get_ipython().events.register('pre_run_cell', _finstack_warning_start)\n"
                     "get_ipython().events.register('post_run_cell', _finstack_warning_end)"
                 )
-                coverage = nbformat.v4.new_code_cell(
-                    "import json as _finstack_json\n"
-                    f"print('{_ASSERTION_MARKER}' + "
-                    "_finstack_json.dumps(sorted(__finstack_assertion_hits__)))"
-                )
                 nb.cells.insert(0, guard)
-                nb.cells.append(coverage)
                 try:
                     client.execute(env=kernel_env)
-                    hits = _assertion_hits(nb.cells[-1])
-                    if hits != expected_assertions:
-                        missing = sorted(expected_assertions - hits)
-                        unexpected = sorted(hits - expected_assertions)
-                        raise ValueError(
-                            "Notebook did not execute every assertion statement: "
-                            f"missing={missing[:20]}, unexpected={unexpected[:20]}"
-                        )
                 finally:
-                    del nb.cells[-1]
                     del nb.cells[0]
-                    for cell, source in zip(nb.cells, authored_sources, strict=True):
-                        cell.source = source
-                nb.metadata["finstack_execution"] = {
-                    "assertions_total": len(expected_assertions),
-                    "assertions_executed": len(hits),
-                    "assertion_locations": sorted(hits),
-                }
             finally:
                 if previous_ipython_dir is None:
                     os.environ.pop("IPYTHONDIR", None)

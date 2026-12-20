@@ -1,7 +1,7 @@
 r"""Enforce how example notebook cells are written.
 
 The notebooks are teaching material and each is published as a page, so a code
-cell is held to three rules, a markdown cell to two and the notebook folders to
+cell is held to four rules, a markdown cell to two and the notebook folders to
 one:
 
 * **Idioms.** A cell does not use a long form the library has a short form
@@ -12,9 +12,10 @@ one:
   most ``MAX_PARAGRAPH_STATEMENTS`` of the cell's top-level statements. A loop
   or a function with its body is one statement; imports are not counted.
 * **Shared reads.** A cell uses nothing from ``_shared``, so a notebook runs from
-  the installed library alone and shows what it uses. Two kinds of cell are not
-  held to it: every cell of ``LOADS_ANYWHERE``, and a check cell, whose id ends
-  in ``-parity`` or ``-check`` and which asserts.
+  the installed library alone and shows what it uses. ``LOADS_ANYWHERE`` is not
+  held to it.
+* **No checks.** A cell shows its result. It does not assert it: checks belong in
+  the test suite.
 * **Maths.** Inline maths is written ``$...$``. JupyterLab shows the
   ``\(...\)`` form as plain text.
 * **Inputs.** A notebook's inputs are on the page. A file in a ``data`` folder
@@ -51,15 +52,23 @@ MAX_PARAGRAPH_STATEMENTS: Final = 8
 LAYOUT: Final = "layout"
 SHARED_READ: Final = "shared-read"
 MATHS: Final = "maths"
+NO_CHECK: Final = "no-check"
 INPUT_FILE: Final = "input-file"
 MARKDOWN_NAME: Final = "markdown-name"
+
+# What to do about a site of each rule; an idiom's advice is in `IDIOMS`.
+ADVICE: Final = {
+    LAYOUT: f"Put a blank line between the steps: at most {MAX_PARAGRAPH_STATEMENTS} statements in a paragraph.",
+    SHARED_READ: "Build what the cell needs from the library; use nothing from `_shared`.",
+    NO_CHECK: "Show the result; a check on it belongs in the test suite.",
+    MATHS: "Write inline maths as `$...$` and display maths as `$$...$$`.",
+    INPUT_FILE: "Type the inputs into the cell that reads them and delete the file.",
+    MARKDOWN_NAME: "Name a call the library or the notebook's code has; maths notation goes in `PROSE_NAMES`.",
+}
 
 # The one notebook that loads `_shared` in any cell: it reads the
 # instrument factories for its 3,000 positions.
 LOADS_ANYWHERE: Final = frozenset({"05_portfolio/multi_asset_portfolio_at_scale.ipynb"})
-
-# The id of a cell that checks a build against a helper ends in one of these.
-CHECK_CELL_SUFFIXES: Final = ("-parity", "-check")
 
 # A call written in backticks in prose: `name(` or `Owner.name(`.
 CALL_IN_PROSE: Final = re.compile(r"`([A-Za-z_][\w.]*)\(")
@@ -176,9 +185,14 @@ def shared_reads(tree: ast.Module, names: Mapping[str, str | None]) -> int:
     )
 
 
-def is_check_cell(cell: Mapping[str, Any], tree: ast.Module) -> bool:
-    """Whether a cell compares a build with its helper: its id says so and it asserts."""
-    return cell["id"].endswith(CHECK_CELL_SUFFIXES) and any(isinstance(node, ast.Assert) for node in ast.walk(tree))
+def checks(tree: ast.Module) -> int:
+    """Count the assertions in one cell, in any of the usual forms."""
+    return sum(
+        isinstance(node, ast.Assert)
+        or (isinstance(node, ast.Raise) and node.exc is not None and "AssertionError" in ast.unparse(node.exc))
+        or (isinstance(node, ast.Attribute) and node.attr == "testing" and ast.unparse(node.value) in {"np", "pd"})
+        for node in ast.walk(tree)
+    )
 
 
 @cache
@@ -227,7 +241,8 @@ def scan_notebook(notebook: Mapping[str, Any], name: str) -> Counter[Site]:
     for (cell, source), tree in zip(cells, trees, strict=True):
         found = idiom_counts(source)
         found[LAYOUT] = long_paragraphs(source)
-        if name not in LOADS_ANYWHERE and not is_check_cell(cell, tree):
+        found[NO_CHECK] = checks(tree)
+        if name not in LOADS_ANYWHERE:
             found[SHARED_READ] = shared_reads(tree, names)
         for rule, count in found.items():
             if count:
@@ -308,17 +323,7 @@ def problems(found: Mapping[Site, int], listed: Mapping[Site, int]) -> list[str]
 
 
 def _advice(rule: str) -> str:
-    if rule == LAYOUT:
-        return f"Put a blank line between the steps: at most {MAX_PARAGRAPH_STATEMENTS} statements in a paragraph."
-    if rule == SHARED_READ:
-        return "Build what the cell needs from the library; use nothing from `_shared`."
-    if rule == MATHS:
-        return "Write inline maths as `$...$` and display maths as `$$...$$`."
-    if rule == INPUT_FILE:
-        return "Type the inputs into the cell that reads them and delete the file."
-    if rule == MARKDOWN_NAME:
-        return "Name a call the library or the notebook's code has; maths notation goes in `PROSE_NAMES`."
-    return f"Instead, {IDIOMS[rule][1]}."
+    return ADVICE.get(rule) or f"Instead, {IDIOMS[rule][1]}."
 
 
 def test_notebooks_match_the_site_list() -> None:
@@ -362,7 +367,7 @@ def test_a_planted_long_form_in_a_helper_module_is_a_site(tmp_path: Path) -> Non
 
 def test_a_comparison_is_not_an_override_write() -> None:
     """Reading or comparing the override entry is not a write."""
-    source = 'assert spec["instrument_pricing_overrides"] == {}'
+    source = 'empty = spec["instrument_pricing_overrides"] == {}'
     assert not scan_notebook(_notebook(source), "planted.ipynb")
 
 
@@ -411,31 +416,25 @@ def test_a_shared_read_is_a_site(setup: str, source: str, reads: int) -> None:
     assert found == {("planted.ipynb", "planted", SHARED_READ): reads}
 
 
-def test_check_cells_and_the_listed_notebook_may_read_shared() -> None:
-    """A check cell asserts a build equals its helper; one notebook loads helpers in every cell."""
-    setup = {
-        "cell_type": "code",
-        "id": "setup",
-        "metadata": {},
-        "source": "from _shared.analyst_book import instruments",
-    }
-    compare = "assert bond.to_json() == instruments('base')['USD-CORP'].to_json()"
-    load = "bond = instruments('base')['USD-CORP']"
+def test_the_listed_notebook_may_read_shared() -> None:
+    """One notebook loads its instrument factories from the helpers."""
+    notebook = _notebook("bond = fixed_bond(0)", setup="from _shared.instrument_fixtures import fixed_bond")
 
-    def notebook(cell_id: str, source: str) -> dict[str, Any]:
-        return {"cells": [setup, {"cell_type": "code", "id": cell_id, "metadata": {}, "source": source}]}
+    assert not scan_notebook(notebook, next(iter(LOADS_ANYWHERE)))
 
-    assert not scan_notebook(notebook("usd-corp-parity", compare), "planted.ipynb")
-    assert not scan_notebook(notebook("dated-window-check", compare), "planted.ipynb")
-    assert not scan_notebook(notebook("planted", load), next(iter(LOADS_ANYWHERE)))
 
-    # The id alone does not make a check cell, and neither does an assert alone.
-    assert scan_notebook(notebook("usd-corp-parity", load), "planted.ipynb") == {
-        ("planted.ipynb", "usd-corp-parity", SHARED_READ): 1
-    }
-    assert scan_notebook(notebook("planted", compare), "planted.ipynb") == {
-        ("planted.ipynb", "planted", SHARED_READ): 1
-    }
+@pytest.mark.parametrize(
+    "source",
+    [
+        "assert price > 0",
+        "np.testing.assert_allclose(price, 98.5)",
+        "pd.testing.assert_frame_equal(left, right)",
+        "raise AssertionError('wrong price')",
+    ],
+)
+def test_a_check_is_a_site(source: str) -> None:
+    """A notebook shows its results; it does not test them."""
+    assert scan_notebook(_notebook(source), "planted.ipynb") == {("planted.ipynb", "planted", NO_CHECK): 1}
 
 
 def test_a_data_file_beside_a_notebook_is_a_site(tmp_path: Path) -> None:
@@ -507,7 +506,7 @@ def test_the_list_fails_for_a_new_site_and_for_a_stale_entry() -> None:
     assert not problems({site: 2}, {site: 2})
 
 
-@pytest.mark.parametrize("rule", [*IDIOMS, LAYOUT, SHARED_READ, MATHS, INPUT_FILE, MARKDOWN_NAME])
+@pytest.mark.parametrize("rule", [*IDIOMS, LAYOUT, SHARED_READ, NO_CHECK, MATHS, INPUT_FILE, MARKDOWN_NAME])
 def test_every_rule_says_what_to_do_instead(rule: str) -> None:
     """A new site of any rule fails with advice, not with a lookup error."""
     (line,) = problems({("planted.ipynb", "planted", rule): 1}, {})
