@@ -153,17 +153,9 @@ fn cashflow_validation_works() {
     let date = Date::from_calendar_date(2025, Month::January, 15).expect("Valid test date");
     let amount = Money::from((100_i64, Currency::USD));
 
-    let cf = CashFlow {
-        date,
-        reset_date: None,
-        amount,
-        kind: CFKind::Fixed,
-        accrual_factor: 0.0,
-        rate: None,
-        accrual: None,
-        principal_delta: None,
-        principal_date: None,
-    };
+    let cf = CashFlowParams::new(date, None, amount, CFKind::Fixed, 0.0, None)
+        .build()
+        .expect("classified cashflow");
     assert_eq!(cf.date, date);
     assert_eq!(cf.amount, amount);
     assert_eq!(cf.kind, CFKind::Fixed);
@@ -194,76 +186,46 @@ fn cashflow_kinds_construct_correctly() {
     let date = Date::from_calendar_date(2025, Month::March, 1).expect("Valid test date");
     let amt = Money::from((1_000_i64, Currency::EUR));
 
-    let princ = CashFlow {
-        date,
-        reset_date: None,
-        amount: amt,
-        kind: CFKind::Notional,
-        accrual_factor: 0.0,
-        rate: None,
-        accrual: None,
-        principal_delta: Some(amt.checked_neg()),
-        principal_date: Some(date),
-    };
+    let princ = CashFlowParams::new(date, None, amt, CFKind::Notional, 0.0, None)
+        .with_principal(Money::from((-1_000_i64, Currency::EUR)), date)
+        .build()
+        .expect("classified cashflow");
     assert_eq!(princ.kind, CFKind::Notional);
     assert!(princ.validate().is_ok());
 
-    let fee = CashFlow {
-        date,
-        reset_date: None,
-        amount: amt,
-        kind: CFKind::Fee,
-        accrual_factor: 0.0,
-        rate: None,
-        accrual: None,
-        principal_delta: None,
-        principal_date: None,
-    };
+    let fee = CashFlowParams::new(date, None, amt, CFKind::Fee, 0.0, None)
+        .build()
+        .expect("classified cashflow");
     assert_eq!(fee.kind, CFKind::Fee);
     assert!(fee.validate().is_ok());
 
     // PIK is a noncash balance event: zero cash, explicit capitalization.
-    let pik = CashFlow {
+    let pik = CashFlowParams::new(
         date,
-        reset_date: None,
-        amount: Money::zero(amt.currency()),
-        kind: CFKind::Pik,
-        accrual_factor: 0.0,
-        rate: None,
-        accrual: None,
-        principal_delta: Some(amt),
-        principal_date: Some(date),
-    };
+        None,
+        Money::zero(amt.currency()),
+        CFKind::Pik,
+        0.0,
+        None,
+    )
+    .with_principal(amt, date)
+    .build()
+    .expect("classified cashflow");
     assert_eq!(pik.kind, CFKind::Pik);
     assert!(pik.validate().is_ok());
 
-    let amort = CashFlow {
-        date,
-        reset_date: None,
-        amount: amt,
-        kind: CFKind::Amortization,
-        accrual_factor: 0.0,
-        rate: None,
-        accrual: None,
-        principal_delta: Some(amt.checked_neg()),
-        principal_date: Some(date),
-    };
+    let amort = CashFlowParams::new(date, None, amt, CFKind::Amortization, 0.0, None)
+        .with_principal(Money::from((-1_000_i64, Currency::EUR)), date)
+        .build()
+        .expect("classified cashflow");
     assert_eq!(amort.kind, CFKind::Amortization);
     assert!(amort.validate().is_ok());
 
     // Zero amounts validate (floored coupons are legitimate).
     let zero = Money::from((0_i64, Currency::EUR));
-    let zero_cf = CashFlow {
-        date,
-        reset_date: None,
-        amount: zero,
-        kind: CFKind::Fixed,
-        accrual_factor: 0.0,
-        rate: None,
-        accrual: None,
-        principal_delta: None,
-        principal_date: None,
-    };
+    let zero_cf = CashFlowParams::new(date, None, zero, CFKind::Fixed, 0.0, None)
+        .build()
+        .expect("classified cashflow");
     assert!(zero_cf.validate().is_ok());
 }
 
@@ -361,107 +323,66 @@ fn margin_cashflow_kinds_construct_correctly() {
     let amt = Money::from((1_000_000_i64, Currency::USD));
 
     // Initial margin posting
-    let im_post = CashFlow {
-        date,
-        reset_date: None,
-        amount: amt,
-        kind: CFKind::InitialMarginPost,
-        accrual_factor: 0.0,
-        rate: None,
-        accrual: None,
-        principal_delta: None,
-        principal_date: None,
-    };
+    let im_post = CashFlowParams::new(date, None, amt, CFKind::InitialMarginPost, 0.0, None)
+        .build()
+        .expect("classified cashflow");
     assert_eq!(im_post.kind, CFKind::InitialMarginPost);
     assert!(im_post.validate().is_ok());
 
     // Initial margin return
-    let im_return = CashFlow {
-        date,
-        reset_date: None,
-        amount: amt,
-        kind: CFKind::InitialMarginReturn,
-        accrual_factor: 0.0,
-        rate: None,
-        accrual: None,
-        principal_delta: None,
-        principal_date: None,
-    };
+    let im_return = CashFlowParams::new(date, None, amt, CFKind::InitialMarginReturn, 0.0, None)
+        .build()
+        .expect("classified cashflow");
     assert_eq!(im_return.kind, CFKind::InitialMarginReturn);
     assert!(im_return.validate().is_ok());
 
     // Variation margin received
-    let vm_receive = CashFlow {
-        date,
-        reset_date: None,
-        amount: amt,
-        kind: CFKind::VariationMarginReceive,
-        accrual_factor: 0.0,
-        rate: None,
-        accrual: None,
-        principal_delta: None,
-        principal_date: None,
-    };
+    let vm_receive =
+        CashFlowParams::new(date, None, amt, CFKind::VariationMarginReceive, 0.0, None)
+            .build()
+            .expect("classified cashflow");
     assert_eq!(vm_receive.kind, CFKind::VariationMarginReceive);
     assert!(vm_receive.validate().is_ok());
 
     // Variation margin paid
-    let vm_pay = CashFlow {
-        date,
-        reset_date: None,
-        amount: amt,
-        kind: CFKind::VariationMarginPay,
-        accrual_factor: 0.0,
-        rate: None,
-        accrual: None,
-        principal_delta: None,
-        principal_date: None,
-    };
+    let vm_pay = CashFlowParams::new(date, None, amt, CFKind::VariationMarginPay, 0.0, None)
+        .build()
+        .expect("classified cashflow");
     assert_eq!(vm_pay.kind, CFKind::VariationMarginPay);
     assert!(vm_pay.validate().is_ok());
 
     // Margin interest
-    let margin_int = CashFlow {
+    let margin_int = CashFlowParams::new(
         date,
-        reset_date: None,
-        amount: Money::from((5_000_i64, Currency::USD)),
-        kind: CFKind::MarginInterest,
-        accrual_factor: 0.25,
-        rate: Some(0.05),
-        accrual: None,
-        principal_delta: None,
-        principal_date: None,
-    };
+        None,
+        Money::from((5_000_i64, Currency::USD)),
+        CFKind::MarginInterest,
+        0.25,
+        Some(0.05),
+    )
+    .build()
+    .expect("classified cashflow");
     assert_eq!(margin_int.kind, CFKind::MarginInterest);
     assert!(margin_int.validate().is_ok());
 
     // Collateral substitution in
-    let sub_in = CashFlow {
-        date,
-        reset_date: None,
-        amount: amt,
-        kind: CFKind::CollateralSubstitutionIn,
-        accrual_factor: 0.0,
-        rate: None,
-        accrual: None,
-        principal_delta: None,
-        principal_date: None,
-    };
+    let sub_in = CashFlowParams::new(date, None, amt, CFKind::CollateralSubstitutionIn, 0.0, None)
+        .build()
+        .expect("classified cashflow");
     assert_eq!(sub_in.kind, CFKind::CollateralSubstitutionIn);
     assert!(sub_in.validate().is_ok());
 
     // Collateral substitution out
-    let sub_out = CashFlow {
+    let sub_out = CashFlowParams::new(
         date,
-        reset_date: None,
-        amount: amt,
-        kind: CFKind::CollateralSubstitutionOut,
-        accrual_factor: 0.0,
-        rate: None,
-        accrual: None,
-        principal_delta: None,
-        principal_date: None,
-    };
+        None,
+        amt,
+        CFKind::CollateralSubstitutionOut,
+        0.0,
+        None,
+    )
+    .build()
+    .expect("classified cashflow");
     assert_eq!(sub_out.kind, CFKind::CollateralSubstitutionOut);
     assert!(sub_out.validate().is_ok());
 }

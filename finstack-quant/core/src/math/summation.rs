@@ -24,6 +24,33 @@
 //! - Higham, N. J. (1993). "The Accuracy of Floating Point Summation."
 //!   *SIAM Journal on Scientific Computing*, 14(4), 783-799. `docs/REFERENCES.md#higham-accuracy-and-stability`
 
+/// Rounded sum and its residual. Requires a finite sum and finite intermediates.
+///
+/// # Arguments
+///
+/// * `a` - First finite addend.
+/// * `b` - Second finite addend, in either order of magnitude.
+#[inline]
+pub(crate) fn two_sum(a: f64, b: f64) -> (f64, f64) {
+    let s = a + b;
+    let bb = s - a;
+    let err = (a - (s - bb)) + (b - bb);
+    (s, err)
+}
+
+/// Rounded product and its fused residual, exact when both are representable.
+///
+/// # Arguments
+///
+/// * `a` - First finite factor.
+/// * `b` - Second finite factor. The caller checks for overflow and underflow.
+#[inline]
+pub(crate) fn two_prod(a: f64, b: f64) -> (f64, f64) {
+    let p = a * b;
+    let err = a.mul_add(b, -p);
+    (p, err)
+}
+
 /// Kahan compensated summation – improves numerical stability while preserving a fixed iteration order. `docs/REFERENCES.md#kahan-1965`
 ///
 /// Best for sequences where all values have the same sign. For mixed-sign values,

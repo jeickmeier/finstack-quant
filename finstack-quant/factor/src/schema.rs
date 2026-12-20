@@ -251,7 +251,25 @@ fn example_levels() -> [LevelsAtDate; 2] {
     use crate::credit::hierarchy::HierarchyDimension;
     use time::macros::date;
 
+    use crate::credit::decomposition::SnapshotIssuer;
+    use crate::credit::hierarchy::{IssuerBetas, IssuerTags};
+    let issuer = SnapshotIssuer {
+        tags: IssuerTags([("rating".into(), "ig".into())].into()),
+        betas: IssuerBetas {
+            pc: 1.0,
+            levels: vec![1.0],
+        },
+        folded: vec![false],
+        proxy_source: None,
+        spread_duration: None,
+    };
     let snapshot = |date, generic, bucket, residual: f64| LevelsAtDate {
+        basis: "example-frozen-credit-model".into(),
+        issuers: [
+            ("ACME".into(), issuer.clone()),
+            ("BOREAS".into(), issuer.clone()),
+        ]
+        .into(),
         date,
         generic,
         by_level: vec![LevelValuesAtDate {

@@ -214,23 +214,23 @@ test('stored expiry and hierarchy indices cannot silently select another grid ro
     [0.002],
     {}
   );
-  const levels = models.factor.credit.LevelsAtDate.fromJson(
-    JSON.stringify({
-      date: '2025-01-01',
-      generic: 100,
-      by_level: [{ level_index: 0, dimension: 'rating', values: { IG: 10 } }],
-      adder: {},
-    })
+  const { config, inputs } = JSON.parse(
+    readFileSync(
+      new URL('../../../finstack-quant/factor/tests/data/credit_host_cases.json', import.meta.url),
+      'utf8'
+    )
   );
-  const deltas = models.factor.credit.PeriodDecomposition.fromJson(
-    JSON.stringify({
-      from: '2025-01-01',
-      to: '2025-01-02',
-      d_generic: 1,
-      by_level: [{ level_index: 0, dimension: 'rating', deltas: { IG: 2 } }],
-      d_adder: {},
-    })
+  const { CreditCalibrator, decomposeLevels, decomposePeriod } = models.factor.credit;
+  const calibrator = new CreditCalibrator(config);
+  const model = calibrator.calibrate(inputs);
+  const levels = decomposeLevels(model, inputs.as_of_spreads, 0.01, '2025-01-01');
+  const end = decomposeLevels(
+    model,
+    { 'ISSUER-A': 0.0112, 'ISSUER-B': 0.0112 },
+    0.01,
+    '2025-01-02'
   );
+  const deltas = decomposePeriod(levels, end);
   try {
     assert.deepEqual(levels.levelValues(0), { IG: 10 });
     assert.deepEqual(deltas.levelDeltas(0), { IG: 2 });
@@ -245,7 +245,10 @@ test('stored expiry and hierarchy indices cannot silently select another grid ro
   } finally {
     surface.free();
     levels.free();
+    end.free();
     deltas.free();
+    model.free();
+    calibrator.free();
   }
 });
 

@@ -5,6 +5,7 @@
 //! The probability scores use the binary Brier loss and natural logarithms.
 
 use crate::check_workspace;
+use finstack_quant_core::math::elementary;
 use finstack_quant_core::{
     Error, Result, dates::Date, math::summation::neumaier_sum, wire::DateWire,
 };
@@ -404,9 +405,9 @@ fn summarize(
         Some(
             neumaier_sum(observations().map(|row| {
                 if row.event_date.is_some() {
-                    -row.probability.ln()
+                    -elementary::log(row.probability)
                 } else {
-                    -(-row.probability).ln_1p()
+                    -elementary::log1p(-row.probability)
                 }
             }))? / count as f64,
         )
@@ -630,6 +631,17 @@ mod tests {
         let censored = evaluate_events(&spec).unwrap();
         assert_eq!(censored.decisions[2].exclusion.as_deref(), Some("censored"));
         assert_eq!(censored.overall, tied.overall);
+    }
+
+    #[test]
+    fn rare_non_event_preserves_the_log_loss_below_unit_spacing() {
+        // A certain event and a non-event at p=1e-17. The mean negative
+        // log likelihood rounds to 5e-18 (120-digit decimal reference).
+        let mut spec = event_example();
+        spec.rows[0].probability = 1.0;
+        spec.rows[1].probability = 1e-17;
+        let result = evaluate_events(&spec).unwrap();
+        assert_eq!(result.overall.log_loss, Some(5e-18));
     }
 
     #[test]

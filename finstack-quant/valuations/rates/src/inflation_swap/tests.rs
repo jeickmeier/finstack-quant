@@ -178,7 +178,26 @@ fn inflation_theta_collects_settlement_cash_and_adjusted_final_payment() {
 }
 
 #[test]
-fn projected_index_ratio_uses_inflation_curve_anchor_date() {
+fn fixed_leg_preserves_tiny_positive_and_negative_quotes() {
+    // One exact ACT/365F year and a unit discount factor. Signed coupon
+    // amounts in USD are exact decimal notional times quoted rate.
+    let start = d(2025, Month::January, 1);
+    let maturity = d(2026, Month::January, 1);
+    let market = MarketContext::new()
+        .insert(sample_discount_curve(start))
+        .unwrap();
+    let mut swap = sample_swap(start, maturity);
+    swap.notional = Money::from((1_000_000_000_000_000_i64, Currency::USD));
+    for (quote, expected) in [(Decimal::new(1, 17), 0.01), (Decimal::new(-1, 17), -0.01)] {
+        swap.fixed_rate = quote;
+        swap.validate().unwrap();
+        let pv = swap.pv_fixed_leg(&market, start).unwrap();
+        assert!((pv.amount() - expected).abs() < 1e-17);
+    }
+}
+
+#[test]
+fn par_rate_uses_inflation_curve_anchor_date() {
     let curve_base = d(2024, Month::January, 1);
     let discount_base = d(2024, Month::June, 1);
     let start = d(2024, Month::March, 1);
@@ -192,16 +211,11 @@ fn projected_index_ratio_uses_inflation_curve_anchor_date() {
         .expect("insert market curve")
         .insert_inflation_index(flat_historical_index());
 
-    let ratio = swap
-        .projected_index_ratio(&market, discount_base)
-        .expect("ratio should compute");
-    // 425 ACT/365F days of 10% annual CPI growth from the January anchor.
-    let expected = 1.117_369_884_887_510_7;
-
-    assert!(
-        (ratio - expected).abs() < 1e-10,
-        "expected ratio {expected}, got {ratio}"
-    );
+    // 425 ACT/365F days of 10% CPI growth, one year of fixed accrual.
+    let par = swap.par_rate(&market, discount_base).expect("par rate");
+    assert!((par - 0.117_369_884_887_510_7).abs() < 1e-10);
+    let inflation_pv = swap.pv_inflation_leg(&market, discount_base).expect("PV");
+    assert!((inflation_pv.amount() - 117_369.884_887_510_7).abs() < 1e-4);
 }
 
 #[test]

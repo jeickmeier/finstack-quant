@@ -38,6 +38,37 @@
         }
       ]
     },
+    "IssuerBetas": {
+      "additionalProperties": false,
+      "description": "Factor beta loadings for a single issuer.\n\n`pc` is the loading on the generic (PC) factor.\n`levels[i]` is the loading on the bucket factor at hierarchy level `i`.\n\nConsult the ordered loading decisions for provenance. A fitted zero\nand a skipped hierarchy level both have zero systematic exposure.",
+      "properties": {
+        "levels": {
+          "description": "Betas on each hierarchy-level factor, in spec order.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "pc": {
+          "description": "Beta on the generic credit PC factor.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "pc",
+        "levels"
+      ],
+      "type": "object"
+    },
+    "IssuerTags": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "description": "Flat key-value taxonomy tags for an issuer.\n\nUses `BTreeMap` so that serialization is deterministic and two artifacts\nbuilt from identical inputs produce byte-identical JSON.",
+      "type": "object"
+    },
     "LevelValuesAtDate": {
       "additionalProperties": false,
       "description": "Per-level bucket values produced by a single decomposition.\n\nThe `values` map is keyed by the dotted bucket path (e.g. `\"IG.EU.FIN\"`),\nmatching the convention used elsewhere in the credit hierarchy artifact.",
@@ -67,6 +98,48 @@
         "values"
       ],
       "type": "object"
+    },
+    "SnapshotIssuer": {
+      "additionalProperties": false,
+      "description": "Frozen issuer metadata needed to identify each level's contributors.",
+      "properties": {
+        "betas": {
+          "$ref": "#/$defs/IssuerBetas",
+          "description": "Applied generic and per-level loadings."
+        },
+        "folded": {
+          "description": "Structural exclusions in model order, independent of estimated zeros.",
+          "items": {
+            "type": "boolean"
+          },
+          "type": "array"
+        },
+        "proxy_source": {
+          "description": "Authorization source for an issuer outside the calibrated universe.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "spread_duration": {
+          "description": "Sourced spread duration in years for DTS weighting.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "tags": {
+          "$ref": "#/$defs/IssuerTags",
+          "description": "Model or explicitly authorized taxonomy."
+        }
+      },
+      "required": [
+        "tags",
+        "betas",
+        "folded"
+      ],
+      "type": "object"
     }
   },
   "$id": "https://finstack_quant.dev/schemas/models/1/levels_at_date.schema.json",
@@ -79,6 +152,7 @@
         "ACME": 12.5,
         "BOREAS": -12.5
       },
+      "basis": "example-frozen-credit-model",
       "by_level": [
         {
           "dimension": "rating",
@@ -89,7 +163,41 @@
         }
       ],
       "date": "2024-06-01",
-      "generic": 102.0
+      "generic": 102.0,
+      "issuers": {
+        "ACME": {
+          "betas": {
+            "levels": [
+              1.0
+            ],
+            "pc": 1.0
+          },
+          "folded": [
+            false
+          ],
+          "proxy_source": null,
+          "spread_duration": null,
+          "tags": {
+            "rating": "ig"
+          }
+        },
+        "BOREAS": {
+          "betas": {
+            "levels": [
+              1.0
+            ],
+            "pc": 1.0
+          },
+          "folded": [
+            false
+          ],
+          "proxy_source": null,
+          "spread_duration": null,
+          "tags": {
+            "rating": "ig"
+          }
+        }
+      }
     }
   ],
   "properties": {
@@ -100,6 +208,10 @@
       },
       "description": "Per-issuer residual after peeling generic + every level.",
       "type": "object"
+    },
+    "basis": {
+      "description": "Content identity of the frozen credit model.",
+      "type": "string"
     },
     "by_level": {
       "description": "Per-level bucket values, in hierarchy spec order.",
@@ -116,9 +228,18 @@
       "description": "Generic (PC) factor value at `date`. Equal to the input\n`observed_generic` and propagated unchanged.",
       "format": "double",
       "type": "number"
+    },
+    "issuers": {
+      "additionalProperties": {
+        "$ref": "#/$defs/SnapshotIssuer"
+      },
+      "description": "Resolved assignments of observed issuers, including admitted proxies.",
+      "type": "object"
     }
   },
   "required": [
+    "basis",
+    "issuers",
     "date",
     "generic",
     "by_level",

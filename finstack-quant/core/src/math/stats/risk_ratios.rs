@@ -7,7 +7,7 @@ use super::numerics::pow2_normal;
 use super::{frexp_exp, ldexp, normalize_zero};
 use crate::math::interp::exact_f64_eq;
 use crate::math::summation::NeumaierAccumulator;
-use num_traits::{ToPrimitive, Zero};
+use num_traits::Zero;
 
 /// Outcome of a scaled excess-return / risk ratio (`(mean - reference) * mult / risk`).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -60,62 +60,25 @@ pub(crate) fn scaled_mul_to_f64(
 }
 
 #[cold]
-fn exact_excess_sum(xs: &[f64], reference: f64) -> crate::Result<num_rational::BigRational> {
-    use num_bigint::BigInt;
-    use num_rational::BigRational;
-
-    let sum_xs = super::exact::dyadic_sum(xs);
-    let count = BigRational::from_integer(BigInt::from(xs.len()));
-    let r = super::exact::rational(reference)?;
-    Ok(sum_xs - count * r)
+fn exact_excess_components(xs: &[f64], reference: f64) -> crate::Result<(f64, i32)> {
+    let scaled = super::exact::exact_excess_mean(xs, reference)?;
+    Ok((scaled.significand(), scaled.exponent()))
 }
 
 #[inline]
-fn sign_of_rational(val: &num_rational::BigRational) -> i8 {
-    use num_traits::{Signed, Zero};
-    if val.is_zero() {
+fn numerator_sign(mantissa: f64) -> i8 {
+    if mantissa == 0.0 {
         0
-    } else if val.is_positive() {
+    } else if mantissa > 0.0 {
         1
     } else {
         -1
     }
 }
 
-/// Normalize a nonzero `BigRational` into `(mantissa_in_[0.5, 2), binary_exponent)`.
-#[cold]
-fn rational_frexp(val: &num_rational::BigRational) -> crate::Result<(f64, i32)> {
-    use num_rational::BigRational;
-    use num_traits::Zero;
-
-    if val.is_zero() {
-        return Ok((0.0, 0));
-    }
-    let numer = val.numer();
-    let denom = val.denom();
-    let n_bits = numer.bits() as i32;
-    let d_bits = denom.bits() as i32;
-    let q_bits = n_bits - d_bits;
-    let scaled = if q_bits >= 0 {
-        BigRational::new(numer.clone(), denom << (q_bits as usize))
-    } else {
-        BigRational::new(numer << ((-q_bits) as usize), denom.clone())
-    };
-    let mant = scaled.to_f64().ok_or_else(|| {
-        crate::Error::Internal("exact statistical quantity could not be scaled".into())
-    })?;
-    Ok((mant, q_bits))
-}
-
-/// Compute `((mean(xs) - reference) / n)` in binary-scaled form `(mant, exp)`,
+/// Compute `mean(xs) - reference` in binary-scaled form `(mant, exp)`,
 /// returning `Ok((0.0, 0))` only when exact excess is zero.
 fn scaled_excess_mean_components(xs: &[f64], reference: f64) -> crate::Result<(f64, i32)> {
-    if !reference.is_finite() {
-        return Err(crate::InputError::NonFiniteValue {
-            kind: crate::NonFiniteKind::classify(reference),
-        }
-        .into());
-    }
     let max_scale = xs
         .iter()
         .fold(reference.abs(), |s, &x| s.max(x.abs()))
@@ -147,11 +110,7 @@ fn scaled_excess_mean_components(xs: &[f64], reference: f64) -> crate::Result<(f
             return Ok((mm, exp + em));
         }
     }
-    let exact = exact_excess_sum(xs, reference)? / num_bigint::BigInt::from(xs.len());
-    if exact.is_zero() {
-        return Ok((0.0, 0));
-    }
-    rational_frexp(&exact)
+    exact_excess_components(xs, reference)
 }
 
 /// Compute `((sum(x_i - reference) / n) * multiplier)` without premature rounding.
@@ -180,24 +139,18 @@ pub fn scaled_mean_excess(
             "multiplier must be finite and non-negative (got {multiplier})"
         )));
     }
-    match scan_slice(xs)? {
-        SliceScan::Empty => {
-            if !reference.is_finite() {
-                return Err(crate::InputError::NonFiniteValue {
-                    kind: crate::NonFiniteKind::classify(reference),
-                }
-                .into());
-            }
-            Ok(None)
+    let scan = scan_slice(xs)?;
+    if !reference.is_finite() {
+        return Err(crate::InputError::NonFiniteValue {
+            kind: crate::NonFiniteKind::classify(reference),
         }
+        .into());
+    }
+    match scan {
+        SliceScan::Empty => Ok(None),
+        _ if multiplier == 0.0 => Ok(Some(0.0)),
         SliceScan::Constant(c) => {
-            if !reference.is_finite() {
-                return Err(crate::InputError::NonFiniteValue {
-                    kind: crate::NonFiniteKind::classify(reference),
-                }
-                .into());
-            }
-            if multiplier == 0.0 || exact_f64_eq(c, reference) {
+            if exact_f64_eq(c, reference) {
                 return Ok(Some(0.0));
             }
             let diff = c - reference;
@@ -206,18 +159,11 @@ pub fn scaled_mean_excess(
                 return scaled_mul_to_f64(md.abs(), ed, multiplier, "mean excess")
                     .map(|v| Some(normalize_zero(v.copysign(diff))));
             }
-            let exact = exact_excess_sum(xs, reference)? / num_bigint::BigInt::from(xs.len());
-            if exact.is_zero() {
-                return Ok(Some(0.0));
-            }
-            let (mant, exp_e) = rational_frexp(&exact)?;
+            let (mant, exp_e) = exact_excess_components(xs, reference)?;
             scaled_mul_to_f64(mant.abs(), exp_e, multiplier, "mean excess")
                 .map(|v| Some(normalize_zero(v.copysign(mant))))
         }
         SliceScan::Varying { .. } => {
-            if multiplier == 0.0 {
-                return Ok(Some(0.0));
-            }
             let (mant, exp_e) = scaled_excess_mean_components(xs, reference)?;
             if mant == 0.0 {
                 return Ok(Some(0.0));
@@ -294,6 +240,49 @@ pub fn excess_risk_ratio(
     sample: bool,
     multiplier: f64,
 ) -> crate::Result<ScaledRatioOutcome> {
+    excess_risk_ratio_with_error(xs, reference, sample, multiplier).map(|(outcome, _)| outcome)
+}
+
+// For zero origin the extremes alone contribute at least 1/8 to the
+// centered sum of squares. Even population SD exceeds 2^-10 for n <= 2^16.
+// Retain the computed-SD guard as an explicit assumption of the proof.
+fn supports_ratio_bound(origin: f64, count: usize, sd: f64) -> bool {
+    origin == 0.0 && count <= 65_536 && sd.is_finite() && sd >= 1.0 / 1024.0
+}
+
+// Apply epsilon first so the
+// unscaled coefficient cannot overflow at a finite ratio or multiplier.
+fn relative_radius(ratio: f64) -> f64 {
+    ((12.0 * f64::EPSILON) * ratio.abs()).next_up()
+}
+
+/// Evaluate the scaled ratio with an optional absolute forward-error bound.
+///
+/// The bound encloses the real ratio for the supplied inputs, in ratio
+/// units, with allowance for rounding a square-root multiplier. Nonzero
+/// results require a normal ratio, zero fitted origin, at most 65,536
+/// observations and scaled dispersion of at least 2⁻¹⁰ for certification.
+/// A missing bound cannot certify a projection. Exact cancellation and a
+/// zero multiplier have zero error. Zero risk retains the numerator sign.
+///
+/// # Arguments
+///
+/// * `xs` - Finite observations, equally weighted in chronological order.
+/// * `reference` - Finite periodic hurdle in the same units as the observations.
+/// * `sample` - Use sample dispersion when true and population dispersion otherwise.
+/// * `multiplier` - Finite nonnegative factor, typically the square root of
+///   observations per year.
+///
+/// # Errors
+///
+/// Rejects invalid inputs and unrepresentable nonzero ratios under the
+/// same contract as [`excess_risk_ratio`].
+pub fn excess_risk_ratio_with_error(
+    xs: &[f64],
+    reference: f64,
+    sample: bool,
+    multiplier: f64,
+) -> crate::Result<(ScaledRatioOutcome, Option<f64>)> {
     if !reference.is_finite() {
         return Err(crate::InputError::NonFiniteValue {
             kind: crate::NonFiniteKind::classify(reference),
@@ -305,11 +294,15 @@ pub fn excess_risk_ratio(
             "multiplier must be finite and non-negative (got {multiplier})"
         )));
     }
-    let _scan = scan_slice(xs)?;
-    if xs.is_empty() || (sample && xs.len() < 2) {
-        return Ok(ScaledRatioOutcome::Insufficient);
+    if xs.is_empty() {
+        return Ok((ScaledRatioOutcome::Insufficient, None));
     }
+    // Fit owns the validation scan. A singleton must still be checked for
+    // finiteness before returning the insufficient-sample outcome.
     let cs = CenterScale::fit(xs)?;
+    if sample && cs.count() < 2 {
+        return Ok((ScaledRatioOutcome::Insufficient, None));
+    }
     if cs.is_constant() {
         let sign = if exact_f64_eq(cs.origin(), reference) {
             0
@@ -318,34 +311,37 @@ pub fn excess_risk_ratio(
         } else {
             -1
         };
-        return Ok(ScaledRatioOutcome::ZeroDispersion {
-            numerator_sign: sign,
-        });
+        return Ok((
+            ScaledRatioOutcome::ZeroDispersion {
+                numerator_sign: sign,
+            },
+            None,
+        ));
     }
     let Some(sd_z) = (if sample {
         cs.sample_std_scaled()
     } else {
         cs.population_std_scaled()
     }) else {
-        return Ok(ScaledRatioOutcome::Insufficient);
+        return Ok((ScaledRatioOutcome::Insufficient, None));
     };
-    if sd_z <= 0.0 {
-        let exact = exact_excess_sum(xs, reference)?;
-        return Ok(ScaledRatioOutcome::ZeroDispersion {
-            numerator_sign: sign_of_rational(&exact),
-        });
+    if !sd_z.is_finite() || sd_z <= 0.0 {
+        return Err(crate::Error::Internal(
+            "varying observations lost positive finite scaled dispersion".into(),
+        ));
     }
     if multiplier == 0.0 {
-        return Ok(ScaledRatioOutcome::Finite(0.0));
+        return Ok((ScaledRatioOutcome::Finite(0.0), Some(0.0)));
     }
 
+    let bounded = supports_ratio_bound(cs.origin(), xs.len(), sd_z);
     let ref_diff = cs.origin() - reference;
     let num_z = if ref_diff.is_finite() {
-        ldexp(ref_diff, -cs.exp()) + cs.mean_scaled()
+        ldexp(ref_diff, -cs.exponent()) + cs.mean_scaled()
     } else {
-        (ldexp(cs.origin(), -cs.exp()) - ldexp(reference, -cs.exp())) + cs.mean_scaled()
+        (ldexp(cs.origin(), -cs.exponent()) - ldexp(reference, -cs.exponent())) + cs.mean_scaled()
     };
-    let max_term = ldexp(ref_diff.abs(), -cs.exp()).max(cs.mean_scaled().abs()) + 1.0;
+    let max_term = ldexp(ref_diff.abs(), -cs.exponent()).max(cs.mean_scaled().abs()) + 1.0;
     let need_exact = num_z == 0.0
         || num_z.abs() <= 1e-6 * max_term
         || !num_z.is_finite()
@@ -355,19 +351,27 @@ pub fn excess_risk_ratio(
         let (mm, em) = super::frexp(multiplier);
         let ratio = ldexp((num_z / sd_z) * mm, em);
         if ratio.is_finite() && ratio != 0.0 {
-            return Ok(ScaledRatioOutcome::Finite(normalize_zero(ratio)));
+            // A compensated mean contributes an additive error, including
+            // the case where the reference nearly cancels the mean.
+            let error = (bounded && ratio.is_normal()).then(|| {
+                let condition = (1.0 + (cs.mean_scaled().abs() / sd_z).next_up()).next_up();
+                // Scaling this normal factor by 4ε is exact. Round the
+                // remaining operations outward even at subnormal scale.
+                let additive = ((4.0 * f64::EPSILON * condition) * multiplier).next_up();
+                (relative_radius(ratio) + additive).next_up()
+            });
+            return Ok((ScaledRatioOutcome::Finite(ratio), error));
         }
     }
 
-    let exact_num = exact_excess_sum(xs, reference)? / num_bigint::BigInt::from(xs.len());
-    if exact_num.is_zero() {
-        return Ok(ScaledRatioOutcome::Finite(0.0));
+    let (mant_n, exp_n) = exact_excess_components(xs, reference)?;
+    if mant_n == 0.0 {
+        return Ok((ScaledRatioOutcome::Finite(0.0), Some(0.0)));
     }
-    let (mant_n, exp_n) = rational_frexp(&exact_num)?;
     let (ms, es) = super::frexp(sd_z);
     let (mm, em) = super::frexp(multiplier);
     let Some(total_exp) = exp_n
-        .checked_sub(cs.exp() + es)
+        .checked_sub(cs.exponent() + es)
         .and_then(|d| d.checked_add(em))
     else {
         return Err(crate::Error::Internal(
@@ -380,7 +384,10 @@ pub fn excess_risk_ratio(
             "excess risk ratio is outside the finite nonzero binary64 range".into(),
         ));
     }
-    Ok(ScaledRatioOutcome::Finite(normalize_zero(ratio)))
+    // Here the grid eliminated numerator cancellation before rounding
+    // the significand. No additive cash-subtraction term remains.
+    let error = (bounded && ratio.is_normal()).then(|| relative_radius(ratio));
+    Ok((ScaledRatioOutcome::Finite(ratio), error))
 }
 
 fn scaled_downside_rms(xs: &[f64], mar: f64) -> crate::Result<Option<(f64, i32)>> {
@@ -390,22 +397,19 @@ fn scaled_downside_rms(xs: &[f64], mar: f64) -> crate::Result<Option<(f64, i32)>
         }
         .into());
     }
-    let scan = scan_slice(xs)?;
-    if matches!(scan, SliceScan::Empty) {
-        return Ok(None);
-    }
-    let max_shortfall = xs
-        .iter()
-        .filter(|&&x| x < mar)
-        .map(|&x| (mar - x).abs())
-        .fold(0.0_f64, f64::max);
-    if max_shortfall == 0.0 {
+    let (lo, max_abs) = match scan_slice(xs)? {
+        SliceScan::Empty => return Ok(None),
+        SliceScan::Constant(c) => (c, c.abs()),
+        SliceScan::Varying { lo, max_abs, .. } => (lo, max_abs),
+    };
+    if lo >= mar {
         return Ok(Some((0.0, 0)));
     }
+    let max_shortfall = mar - lo;
     let exp = if max_shortfall.is_finite() {
         frexp_exp(max_shortfall)
     } else {
-        frexp_exp(xs.iter().fold(mar.abs(), |s, &x| s.max(x.abs())))
+        frexp_exp(max_abs.max(mar.abs()))
     };
     let inv_scale = pow2_normal(-exp);
     let n = xs.len() as f64;
@@ -456,15 +460,8 @@ fn downside_ratio_from_rms(
     }
     let (mant_n, exp_n) = scaled_excess_mean_components(xs, mar)?;
     if rms_z == 0.0 {
-        let sign = if mant_n == 0.0 {
-            0
-        } else if mant_n > 0.0 {
-            1
-        } else {
-            -1
-        };
         return Ok(ScaledRatioOutcome::ZeroDispersion {
-            numerator_sign: sign,
+            numerator_sign: numerator_sign(mant_n),
         });
     }
     if mant_n == 0.0 || multiplier == 0.0 {
@@ -587,4 +584,31 @@ pub fn downside_risk_ratio(
         return Ok(ScaledRatioOutcome::Insufficient);
     };
     downside_ratio_from_rms(xs, mar, multiplier, rms_z, den_exp)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::supports_ratio_bound;
+
+    #[test]
+    fn scaled_dispersion_guard_is_inclusive() {
+        // These neighboring words cannot be reached by a qualifying fit
+        // (see supports_ratio_bound), so exercise the actual guard directly.
+        assert!(!supports_ratio_bound(
+            0.,
+            65_536,
+            f64::from_bits(0x3f4f_ffff_ffff_ffff)
+        ));
+        assert!(supports_ratio_bound(
+            0.,
+            65_536,
+            f64::from_bits(0x3f50_0000_0000_0000)
+        ));
+        assert!(supports_ratio_bound(
+            0.,
+            65_536,
+            f64::from_bits(0x3f50_0000_0000_0001)
+        ));
+        assert!(!supports_ratio_bound(0., 65_536, f64::INFINITY));
+    }
 }

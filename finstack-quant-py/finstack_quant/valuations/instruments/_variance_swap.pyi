@@ -11,7 +11,12 @@ from finstack_quant.core.dates import DayCount
 from finstack_quant.core.dates import Tenor
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
-from finstack_quant._wire.valuations import InstrumentPricingOverrides, ScenarioPricingOverrides
+from finstack_quant._wire.valuations import (
+    InstrumentPricingOverrides,
+    ScenarioPricingOverrides,
+    VariancePayment,
+    VariancePublication,
+)
 
 class VarianceSwap(_FactoryOnly):
     """Contract exchanging realized variance for an agreed variance strike.
@@ -19,8 +24,22 @@ class VarianceSwap(_FactoryOnly):
     Examples
     --------
     >>> from finstack_quant.valuations.instruments import VarianceSwap
-    >>> isinstance(VarianceSwap.example(), VarianceSwap)
-    True
+    >>> contract = (
+    ...     VarianceSwap
+    ...     .example()
+    ...     .to_builder()
+    ...     .publication({
+    ...         "as_of": "2024-01-02",
+    ...         "phase": "released",
+    ...         "source": "official",
+    ...         "version": "final",
+    ...         "basis": "raw",
+    ...     })
+    ...     .payment({"status": "unpaid"})
+    ...     .build()
+    ... )
+    >>> contract.payment["status"]
+    'unpaid'
     """
 
     @staticmethod
@@ -417,17 +436,53 @@ class VarianceSwap(_FactoryOnly):
         ...
 
     @property
-    def settlement_date(self) -> date | None:
-        """Read the contract's settlement date.
+    def settlement_date(self) -> date:
+        """Read the contractual payment date.
 
         Returns
         -------
-        date | None
-            Optional cash-settlement date. Defaults to the adjusted final observation date.
+        date
+            Cash-settlement date on or after the final adjusted observation.
 
         Notes
         -----
         This property does not raise.
+        """
+        ...
+
+    @property
+    def publication(self) -> VariancePublication:
+        """Read the official fixing authority and cutoff.
+
+        Returns
+        -------
+        VariancePublication
+            ISO ``as_of`` date, phase (``before_close``, ``unpublished`` or ``released``),
+            source, version and price basis matching the fixing series. The valuation
+            date must equal the cutoff on a scheduled observation day. Only released
+            observations qualify. The caller attests to the supplied publication identity.
+
+        Raises
+        ------
+        ValueError
+            If the stored terms cannot be serialized.
+        """
+        ...
+
+    @property
+    def payment(self) -> VariancePayment:
+        """Read the payment state independent of the due date.
+
+        Returns
+        -------
+        VariancePayment
+            Status ``unpaid``, ``discharged`` with date, or ``residual`` with
+            signed money amount and due date.
+
+        Raises
+        ------
+        ValueError
+            If the stored terms cannot be serialized.
         """
         ...
 
@@ -573,7 +628,7 @@ class VarianceSwap(_FactoryOnly):
         Returns
         -------
         str | None
-            Series ID for close prices. Defaults to spot_id when absent.
+            Exact closing series ID, defaulting to the spot identifier. Each eligible close needs matching authority.
 
         Notes
         -----
@@ -850,13 +905,57 @@ class VarianceSwapBuilder(_FactoryOnly):
         """
         ...
 
-    def settlement_date(self, value: date | str | None) -> VarianceSwapBuilder:
-        """Set the contract's settlement date.
+    def settlement_date(self, value: date | str) -> VarianceSwapBuilder:
+        """Set the contractual payment date.
 
         Parameters
         ----------
-        value : date | str | None
-            Optional cash-settlement date. Defaults to the adjusted final observation date.
+        value : date | str
+            Cash-settlement date on or after the final adjusted observation.
+
+        Returns
+        -------
+        VarianceSwapBuilder
+            Active builder carrying the supplied value.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be converted or the builder has been consumed.
+        """
+        ...
+
+    def publication(self, value: VariancePublication) -> VarianceSwapBuilder:
+        """Set the official fixing authority and cutoff.
+
+        Parameters
+        ----------
+        value : VariancePublication
+            ISO ``as_of`` date, phase (``before_close``, ``unpublished`` or ``released``),
+            source, version and price basis matching the fixing series. The valuation
+            date must equal the cutoff on a scheduled observation day. Only released
+            observations qualify. The caller attests to the supplied publication identity.
+
+        Returns
+        -------
+        VarianceSwapBuilder
+            Active builder carrying the supplied value.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be converted or the builder has been consumed.
+        """
+        ...
+
+    def payment(self, value: VariancePayment) -> VarianceSwapBuilder:
+        """Set the payment state independent of the due date.
+
+        Parameters
+        ----------
+        value : VariancePayment
+            Status ``unpaid``, ``discharged`` with date, or ``residual`` with
+            signed money amount and due date.
 
         Returns
         -------
@@ -1056,7 +1155,7 @@ class VarianceSwapBuilder(_FactoryOnly):
         Parameters
         ----------
         value : str | None
-            Series ID for close prices. Defaults to spot_id when absent.
+            Exact closing series ID, defaulting to the spot identifier. Each eligible close needs matching authority.
 
         Returns
         -------

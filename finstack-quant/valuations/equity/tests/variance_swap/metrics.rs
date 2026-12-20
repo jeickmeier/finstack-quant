@@ -3,18 +3,15 @@
 use super::common::*;
 use finstack_quant_core::dates::Tenor;
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::traits::Discounting;
-use finstack_quant_core::math::stats::realized_variance;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::instruments::PayReceive;
 use finstack_quant_valuations_core::metrics::MetricId;
 
 /// Metric tests that value after inception use a complete realized history.
 fn base_context() -> MarketContext {
-    let swap = sample_swap(PayReceive::Receive);
     add_series(
         super::common::base_context(),
-        &price_series(&swap, RISING_4900),
+        &price_series(DAILY_DATES, RISING_4900),
     )
 }
 
@@ -42,7 +39,7 @@ fn test_variance_notional_returns_correct_amount() {
         .unwrap();
 
     // Assert
-    assert_eq!(notional, swap.notional.amount());
+    assert_eq!(notional, 1_000_000.);
 }
 
 #[test]
@@ -67,7 +64,7 @@ fn test_strike_vol_is_square_root_of_strike_variance() {
         .unwrap();
 
     // Assert
-    assert!((strike_vol - swap.strike_variance.sqrt()).abs() < EPSILON);
+    assert!((strike_vol - 0.20).abs() < EPSILON);
 }
 
 #[test]
@@ -98,7 +95,8 @@ fn test_time_to_maturity_before_maturity_is_positive() {
 #[test]
 fn test_time_to_maturity_at_maturity_is_zero() {
     // Arrange
-    let swap = sample_swap(PayReceive::Receive);
+    let mut swap = sample_swap(PayReceive::Receive);
+    swap.publication.as_of = swap.maturity;
     let ctx = base_context();
 
     // Act
@@ -122,7 +120,7 @@ fn test_time_to_maturity_at_maturity_is_zero() {
 #[test]
 fn test_time_to_maturity_decreases_over_time() {
     // Arrange
-    let swap = sample_swap(PayReceive::Receive);
+    let mut swap = sample_swap(PayReceive::Receive);
     let ctx = base_context();
     let dates = [
         date(2024, 12, 1),
@@ -136,6 +134,7 @@ fn test_time_to_maturity_decreases_over_time() {
     let ttms: Vec<f64> = dates
         .iter()
         .map(|&d| {
+            swap.publication.as_of = d;
             swap.price_with_metrics(
                 &ctx,
                 d,
@@ -158,9 +157,10 @@ fn test_time_to_maturity_decreases_over_time() {
 #[test]
 fn test_realized_variance_before_start_is_unavailable() {
     // Arrange
-    let swap = sample_swap(PayReceive::Receive);
+    let mut swap = sample_swap(PayReceive::Receive);
     let ctx = base_context();
     let as_of = date(2024, 12, 1);
+    swap.publication.as_of = as_of;
 
     // Act
     let result = swap.price_with_metrics(
@@ -178,13 +178,7 @@ fn test_realized_variance_before_start_is_unavailable() {
 fn test_realized_variance_matches_series_calculation() {
     // Arrange
     let swap = sample_swap(PayReceive::Receive);
-    let prices: Vec<(finstack_quant_core::dates::Date, f64)> = swap
-        .observation_dates()
-        .expect("observation schedule")
-        .into_iter()
-        .map(|d| (d, 4_900.0 + (d.ordinal() as f64 % 30.0)))
-        .collect();
-    let ctx = add_series(base_context(), &prices);
+    let ctx = base_context();
     let as_of = date(2025, 2, 1);
 
     // Act
@@ -201,27 +195,17 @@ fn test_realized_variance_matches_series_calculation() {
         .get(MetricId::RealizedVariance.as_str())
         .unwrap();
 
-    // Assert - RealizedVarianceCalculator uses swap's annualization (252 trading days for equity)
-    let annualization_factor = swap.annualization_factor();
-
-    let used_prices: Vec<f64> = prices
-        .iter()
-        .filter(|(d, _)| *d >= swap.start_date && *d <= as_of)
-        .map(|(_, p)| *p)
-        .collect();
-    let manual = realized_variance(&used_prices, Some(annualization_factor))
-        .expect("valid close prices")
-        .expect("observed return");
-
-    assert!((rv - manual).abs() < EPSILON);
+    // USNY through January 31, twenty log returns on 4900..5000, A=252.
+    assert!((rv - 0.00025714283527400336).abs() < EPSILON);
 }
 
 #[test]
 fn test_expected_variance_before_start_uses_implied_vol() {
     // Arrange
-    let swap = with_implied_volatility(sample_swap(PayReceive::Receive), 0.22);
+    let mut swap = with_implied_volatility(sample_swap(PayReceive::Receive), 0.22);
     let ctx = base_context_without_vol();
     let as_of = date(2024, 12, 1);
+    swap.publication.as_of = as_of;
 
     // Act
     let result = swap
@@ -237,121 +221,132 @@ fn test_expected_variance_before_start_uses_implied_vol() {
         .get(MetricId::ExpectedVariance.as_str())
         .unwrap();
 
-    // Assert
-    let expected = swap
-        .remaining_forward_variance(&ctx, as_of)
-        .unwrap()
-        .expect("pending intervals");
-    assert!((ev - expected).abs() < 1e-12);
-    assert!((ev - 0.22_f64.powi(2)).abs() < 1e-3);
+    // Independent discrete lognormal reference on 61 USNY intervals
+    // including the dated carry of the December-base discount fixture.
+    assert!((ev - 0.04875678372420323).abs() < 1e-12);
 }
 
 #[test]
 fn test_expected_variance_blends_realized_and_forward_mid_period() {
-    // Arrange
-    let mut swap = sample_swap(PayReceive::Receive);
-    swap.observation_frequency = Tenor::weekly();
-    let prices: Vec<(finstack_quant_core::dates::Date, f64)> = swap
-        .observation_dates()
-        .expect("observation schedule")
-        .into_iter()
-        .map(|d| (d, 4_950.0 + (d.ordinal() as f64 % 20.0)))
-        .collect();
-    let as_of = swap.start_date + time::Duration::days(28);
-    let ctx = add_unitless(
-        add_series(base_context(), &prices),
-        format!("{}_IMPL_VOL", UNDERLYING_ID),
-        0.23,
-    );
-
-    // Act
+    let (swap, market, as_of) = weekly_case();
     let result = swap
         .price_with_metrics(
-            &ctx,
+            &market,
             as_of,
-            &[MetricId::ExpectedVariance],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
+            &[MetricId::ExpectedVariance, MetricId::VarianceVega],
+            Default::default(),
         )
         .unwrap();
-    let ev = *result
-        .measures
-        .get(MetricId::ExpectedVariance.as_str())
-        .unwrap();
-
-    // Assert - the metric is the seasoned mark-to-market expected variance: the
-    // day-count time-weighted blend of realized-to-date and remaining forward
-    // variance that the swap is actually priced on (W-33). It must equal that
-    // shared quantity end-to-end through `price_with_metrics`.
-    let expected = swap
-        .seasoned_expected_variance(&ctx, as_of)
-        .expect("seasoned expected variance");
-    assert!((ev - expected).abs() < LOOSE_EPSILON);
-}
-
-// Vega and Variance Vega Tests
-
-#[test]
-fn test_vega_matches_finite_difference_reprice() {
-    // Arrange
-    let mut swap = sample_swap(PayReceive::Receive);
-    swap.observation_frequency = Tenor::weekly();
-    swap = with_implied_volatility(swap, 0.25);
-    let as_of = swap.start_date + time::Duration::days(21);
-    let ctx = base_context();
-
-    // Act
-    let result = swap
-        .price_with_metrics(
-            &ctx,
-            as_of,
-            &[MetricId::Vega],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-    let vega = *result.measures.get(MetricId::Vega.as_str()).unwrap();
-
-    // Assert against central finite difference on the active implied_volatility override (per +0.01 vol)
-    let h = 0.01;
-    let pv_up = with_implied_volatility(swap.clone(), 0.25 + h)
-        .value(&ctx, as_of)
-        .unwrap()
-        .amount();
-    let pv_down = with_implied_volatility(swap, 0.25 - h)
-        .value(&ctx, as_of)
-        .unwrap()
-        .amount();
-    let expected = (pv_up - pv_down) / (2.0 * h * 100.0);
-
-    assert!((vega - expected).abs() < LOOSE_EPSILON);
-}
-
-/// Full-reprice surface vega (`GenericFdVega`) matches direct +/-0.01 surface shifts.
-#[test]
-fn test_vega_and_variance_vega_track_full_reprice_sensitivities() {
-    let mut swap = sample_swap(PayReceive::Receive);
-    swap.observation_frequency = Tenor::weekly();
-    let as_of = swap.start_date + time::Duration::days(21);
-    let ctx = base_context();
-
-    let opts = finstack_quant_valuations_core::instruments::PricingOptions::default();
-    let vega = swap
-        .price_with_metrics(&ctx, as_of, &[MetricId::Vega], opts.clone())
-        .unwrap()
-        .measures[MetricId::Vega.as_str()];
-    let variance_vega = swap
-        .price_with_metrics(&ctx, as_of, &[MetricId::VarianceVega], opts)
-        .unwrap()
-        .measures[MetricId::VarianceVega.as_str()];
-
-    let forward_vol = swap
-        .remaining_forward_variance(&ctx, as_of)
-        .unwrap()
-        .unwrap()
-        .sqrt();
-    let approx = variance_vega * 2.0 * forward_vol * 0.01;
+    // Seven of thirteen weekly returns complete. Six remain, including the
+    // partial move from 5020 to 5000, with payment 40 days away at 2%.
     assert!(
-        vega > 0.0 && (vega - approx).abs() / vega.abs() < 0.05,
-        "surface FD vega ({vega}) must stay aligned in scale with variance_vega * 2σ * 0.01 ({approx})"
+        (result.measures[MetricId::ExpectedVariance.as_str()] - 0.017710672063585613).abs()
+            < EPSILON
+    );
+    assert!(
+        (result.measures[MetricId::VarianceVega.as_str()] - 460527.97817343625).abs()
+            < LOOSE_EPSILON
+    );
+}
+
+#[test]
+fn annual_flat_quote_risk_includes_carry_and_discount_exactly_once() {
+    use finstack_quant_valuations_core::metrics::{MetricAggregation, MetricBasis, ShockBasis};
+
+    let mut swap = with_implied_volatility(sample_swap(PayReceive::Receive), 0.25);
+    swap.maturity = date(2026, 1, 2);
+    swap.settlement_date = swap.maturity;
+    swap.observation_frequency = Tenor::annual();
+    let as_of = swap.start_date;
+    let market = add_series(constant_rate_market(as_of), &[(as_of, 5000.)]);
+    // ACT/365F one year at flat 2%. Independent Black lognormal moments
+    // with volatility 24%, 25%, 26% and zero rates 1.99%, 2%, 2.01%.
+    for (side, pv, vega, variance_vega, dv01) in [
+        (
+            PayReceive::Receive,
+            22178.526543992375,
+            4956.3745915756135,
+            980198.6733067553,
+            -4.42330066426257,
+        ),
+        (
+            PayReceive::Pay,
+            -22178.526543992375,
+            -4956.3745915756135,
+            -980198.6733067553,
+            4.42330066426257,
+        ),
+    ] {
+        swap.side = side;
+        let result = swap
+            .price_with_metrics(
+                &market,
+                as_of,
+                &[
+                    MetricId::VarianceVega,
+                    MetricId::Vega,
+                    MetricId::Dv01,
+                    MetricId::BucketedDv01,
+                ],
+                Default::default(),
+            )
+            .unwrap();
+        assert!((result.value.amount() - pv).abs() < LOOSE_EPSILON);
+        for (id, target) in [
+            (MetricId::Vega, vega),
+            (MetricId::VarianceVega, variance_vega),
+            (MetricId::Dv01, dv01),
+            (MetricId::BucketedDv01, dv01),
+        ] {
+            let actual = result.measures[id.as_str()];
+            assert!(
+                (actual - target).abs() < LOOSE_EPSILON,
+                "{id:?} got {actual} vs {target}"
+            );
+        }
+        assert!((result.measures["bucketed_dv01::USD_OIS::1y"] - dv01).abs() < LOOSE_EPSILON);
+    }
+    // The curve also supplies forward carry. Both the parallel and bucket
+    // reprices therefore measure direct curve risk, with no rates held fixed.
+    for id in [MetricId::Dv01, MetricId::BucketedDv01] {
+        assert_eq!(
+            swap.family()
+                .metrics()
+                .metric_basis_in_market(&id, &swap, &market),
+            Some(MetricBasis::new(
+                MetricAggregation::NativeMoney,
+                ShockBasis::DirectRate,
+            ))
+        );
+    }
+}
+
+#[test]
+fn surface_quote_risk_reflects_the_actual_strike_grid() {
+    let mut swap = sample_swap(PayReceive::Receive);
+    swap.maturity = date(2026, 1, 2);
+    swap.settlement_date = swap.maturity;
+    swap.observation_frequency = Tenor::annual();
+    let as_of = swap.start_date;
+    let market = add_series(
+        with_flat_surface(constant_rate_market(as_of), 0.20),
+        &[(as_of, 5000.)],
+    );
+    // Offline Black prices from erfc at 19%, 20%, 21% on the seven
+    // quoted strikes, 64 trapezoids per flat wing and log-anchor correction.
+    let result = swap
+        .price_with_metrics(
+            &market,
+            as_of,
+            &[MetricId::Vega, MetricId::VarianceVega],
+            Default::default(),
+        )
+        .unwrap();
+    assert!((result.value.amount() - 4638.192491161891).abs() < LOOSE_EPSILON);
+    assert!((result.measures[MetricId::Vega.as_str()] - 3999.051973436676).abs() < LOOSE_EPSILON);
+    assert!(
+        (result.measures[MetricId::VarianceVega.as_str()] - 980198.6733067553).abs()
+            < LOOSE_EPSILON
     );
 }
 
@@ -360,7 +355,7 @@ fn test_vega_sign_matches_swap_side() {
     // Arrange
     let receive = sample_swap(PayReceive::Receive);
     let pay = sample_swap(PayReceive::Pay);
-    let ctx = add_unitless(base_context(), format!("{}_IMPL_VOL", UNDERLYING_ID), 0.25);
+    let ctx = with_flat_surface(base_context(), 0.25);
     let as_of = receive.start_date;
 
     // Act
@@ -389,53 +384,18 @@ fn test_vega_sign_matches_swap_side() {
 }
 
 #[test]
-fn test_variance_vega_matches_formula() {
-    // Arrange
-    let mut swap = sample_swap(PayReceive::Receive);
-    swap.observation_frequency = Tenor::weekly();
-    let as_of = swap.start_date + time::Duration::days(21);
-    let ctx = base_context();
-
-    // Act
-    let result = swap
-        .price_with_metrics(
-            &ctx,
-            as_of,
-            &[MetricId::VarianceVega],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-    let var_vega = *result
-        .measures
-        .get(MetricId::VarianceVega.as_str())
-        .unwrap();
-
-    // Assert
-    // Variance vega weights by the unobserved share of contractual samples,
-    // the same weight `compute_pv` gives forward variance.
-    let remaining_fraction = 1.0 - swap.realized_fraction_by_observations(as_of).unwrap();
-    let df = ctx
-        .get_discount(DISC_ID)
-        .unwrap()
-        .df_between_dates(as_of, swap.maturity)
-        .unwrap();
-    let expected = df * swap.notional.amount() * remaining_fraction * swap.side.sign();
-
-    assert!((var_vega - expected).abs() < LOOSE_EPSILON);
-}
-
-#[test]
 fn test_vega_decreases_as_maturity_approaches() {
     // Arrange
     let mut swap = sample_swap(PayReceive::Receive);
     swap.observation_frequency = Tenor::weekly();
-    let ctx = add_unitless(base_context(), format!("{}_IMPL_VOL", UNDERLYING_ID), 0.25);
+    let ctx = with_flat_surface(base_context(), 0.25);
     let dates = swap.observation_dates().expect("observation schedule");
 
     // Act
     let vegas: Vec<f64> = dates
         .iter()
         .map(|&d| {
+            swap.publication.as_of = d;
             swap.price_with_metrics(
                 &ctx,
                 d,
@@ -459,46 +419,11 @@ fn test_vega_decreases_as_maturity_approaches() {
 // DV01 Tests
 
 #[test]
-fn test_dv01_matches_bump_and_reprice() {
-    // Arrange
-    let swap = sample_swap(PayReceive::Receive);
-    let as_of = date(2025, 1, 10);
-    let ctx = add_unitless(base_context(), format!("{}_IMPL_VOL", UNDERLYING_ID), 0.20);
-
-    // Act
-    let result = swap
-        .price_with_metrics(
-            &ctx,
-            as_of,
-            &[MetricId::Dv01],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
-        )
-        .unwrap();
-    let dv01 = *result.measures.get(MetricId::Dv01.as_str()).unwrap();
-
-    // Assert - use bump-and-reprice validation
-    // Bump the discount curve by 1bp and verify DV01 matches the PV change
-    use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump};
-
-    let base_pv = swap.value(&ctx, as_of).unwrap().amount();
-    let bumped_ctx = ctx
-        .bump([MarketBump::DiscountCurve {
-            id: swap.discount_curve_id.clone(),
-            spec: BumpSpec::parallel_bp(1.0),
-        }])
-        .unwrap();
-    let bumped_pv = swap.value(&bumped_ctx, as_of).unwrap().amount();
-    let expected_dv01 = bumped_pv - base_pv;
-
-    // DV01 should match the actual PV change from a 1bp bump
-    assert!((dv01 - expected_dv01).abs() < LOOSE_EPSILON);
-}
-
-#[test]
 fn test_dv01_at_maturity_is_zero() {
     // Arrange
-    let swap = sample_swap(PayReceive::Receive);
-    let prices = price_series(&swap, CLOSE_UP_3);
+    let mut swap = sample_swap(PayReceive::Receive);
+    swap.publication.as_of = swap.maturity;
+    let prices = price_series(DAILY_DATES, CLOSE_UP_3);
     let ctx = add_series(base_context(), &prices);
 
     // Act
@@ -519,7 +444,7 @@ fn test_dv01_at_maturity_is_zero() {
 #[test]
 fn test_dv01_decreases_as_maturity_approaches() {
     // Arrange
-    let swap = with_implied_volatility(sample_swap(PayReceive::Receive), 0.22);
+    let mut swap = with_implied_volatility(sample_swap(PayReceive::Receive), 0.22);
     let ctx = base_context();
     let dates = [
         date(2024, 12, 1),
@@ -532,6 +457,7 @@ fn test_dv01_decreases_as_maturity_approaches() {
     let dv01s: Vec<f64> = dates
         .iter()
         .map(|&d| {
+            swap.publication.as_of = d;
             swap.price_with_metrics(
                 &ctx,
                 d,
@@ -557,9 +483,10 @@ fn test_dv01_decreases_as_maturity_approaches() {
 #[test]
 fn test_all_metrics_pre_start() {
     // Arrange
-    let swap = sample_swap(PayReceive::Receive);
+    let mut swap = sample_swap(PayReceive::Receive);
     let ctx = base_context();
     let as_of = date(2024, 12, 1);
+    swap.publication.as_of = as_of;
 
     // Act
     let result = swap
@@ -629,13 +556,11 @@ fn test_all_metrics_mid_period() {
     // Arrange
     let mut swap = sample_swap(PayReceive::Receive);
     swap.observation_frequency = Tenor::weekly();
-    let prices = price_series(&swap, CLOSE_UP_5);
-    let ctx = add_series(
-        add_unitless(base_context(), format!("{}_IMPL_VOL", UNDERLYING_ID), 0.23),
-        &prices,
-    );
+    let prices = price_series(WEEKLY_DATES, CLOSE_UP_5);
+    let ctx = add_series(with_flat_surface(base_context(), 0.23), &prices);
     let dates = swap.observation_dates().expect("observation schedule");
     let as_of = dates[dates.len() / 2];
+    swap.publication.as_of = as_of;
 
     // Act
     let result = swap
@@ -665,53 +590,97 @@ fn test_all_metrics_mid_period() {
     assert!(result.measures[MetricId::RealizedVariance.as_str()] >= 0.0);
 }
 
-/// Variance vega is dPV/d(forward variance). On a weekend-skipping daily
-/// schedule the observation-count and day-count weights differ, so a central
-/// difference of the PV pins which one the metric uses.
 #[test]
-fn test_variance_vega_matches_pv_finite_difference_on_daily_schedule() {
-    let swap = with_implied_volatility(sample_swap(PayReceive::Receive), 0.25);
-    let as_of = swap.start_date + time::Duration::days(45);
-    let sigma: f64 = 0.25;
-    let bump = 1e-4;
-    // (PV, forward variance) at a given implied vol; the FD divides by the
-    // realized change in forward variance so it is exact in that coordinate.
-    let pv_and_variance = |vol: f64| {
-        let bumped = with_implied_volatility(swap.clone(), vol);
-        let ctx = base_context();
-        (
-            bumped.value(&ctx, as_of).unwrap().amount(),
-            bumped
-                .remaining_forward_variance(&ctx, as_of)
-                .unwrap()
-                .expect("pending intervals"),
-        )
-    };
-    let ctx = base_context();
-    let variance_vega = swap
+fn daily_variance_vega_uses_return_count() {
+    let mut swap = with_implied_volatility(sample_swap(PayReceive::Receive), 0.25);
+    let as_of = date(2025, 1, 31);
+    swap.publication.as_of = as_of;
+    let market = add_series(
+        constant_rate_market(as_of),
+        &price_series(DAILY_DATES, RISING_4900),
+    );
+    // 41 of 61 intervals pending, 60 days to payment at flat two percent.
+    let result = swap
         .price_with_metrics(
-            &ctx,
+            &market,
             as_of,
             &[MetricId::VarianceVega],
-            finstack_quant_valuations_core::instruments::PricingOptions::default(),
+            Default::default(),
         )
-        .unwrap()
-        .measures[MetricId::VarianceVega.as_str()];
-    let (pv_up, var_up) = pv_and_variance(sigma + bump);
-    let (pv_down, var_down) = pv_and_variance(sigma - bump);
-    assert!(var_up > var_down);
-    let fd = (pv_up - pv_down) / (var_up - var_down);
+        .unwrap();
     assert!(
-        (variance_vega - fd).abs() <= LOOSE_EPSILON * fd.abs(),
-        "variance_vega ({variance_vega}) must equal dPV/dvariance ({fd})"
+        (result.measures[MetricId::VarianceVega.as_str()] - 669925.029784555).abs() < LOOSE_EPSILON
     );
-    let final_observation = swap.final_observation_date().unwrap();
-    let year_fraction = |end: finstack_quant_core::dates::Date| {
-        swap.day_count
-            .year_fraction(swap.start_date, end, Default::default())
-            .unwrap()
-    };
-    let day_count_weight = 1.0 - year_fraction(as_of) / year_fraction(final_observation);
-    let sample_weight = 1.0 - swap.realized_fraction_by_observations(as_of).unwrap();
-    assert!((day_count_weight - sample_weight).abs() > 1e-3);
+}
+
+#[test]
+fn fixed_equity_settlement_retains_discount_risk_only() {
+    use finstack_quant_core::dates::DayCount;
+    use finstack_quant_core::market_data::term_structures::DiscountCurve;
+    use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
+    let mut swap = sample_swap(PayReceive::Receive);
+    let today = swap.maturity;
+    swap.publication.as_of = today;
+    swap.settlement_date = date(2026, 4, 1);
+    let discount = DiscountCurve::builder(DISC_ID)
+        .base_date(today)
+        .day_count(DayCount::Act365F)
+        .knots([(0., 1.), (1., 0.99)])
+        .interp(InterpStyle::LogLinear)
+        .extrapolation(ExtrapolationPolicy::Extend)
+        .build()
+        .unwrap();
+    let market = add_series(
+        MarketContext::new().insert(discount).unwrap(),
+        &price_series(DAILY_DATES, CLOSE_UP_3),
+    );
+    // 61 USNY +3 log returns. USD -39912.48312041929 fixed for
+    // payment in one year, factor .99, centered discount bumps of 1bp.
+    let result = swap
+        .price_with_metrics(
+            &market,
+            today,
+            &[
+                MetricId::ExpectedVariance,
+                MetricId::Vega,
+                MetricId::VarianceVega,
+                MetricId::Dv01,
+                MetricId::BucketedDv01,
+            ],
+            Default::default(),
+        )
+        .unwrap();
+    assert!((result.value.amount() + 39513.358289215095).abs() < 1e-7);
+    let export =
+        finstack_quant_valuations_core::instruments::cashflow_export::instrument_cashflows(
+            &swap,
+            &market,
+            "2025-04-01",
+            "discounting",
+        )
+        .unwrap();
+    assert_eq!(export.flows.len(), 1);
+    let row = &export.flows[0];
+    assert_eq!(
+        row.kind,
+        finstack_quant_core::cashflow::CFKind::DerivativeSettlement
+    );
+    assert!((row.amount + 39912.48312041929).abs() < 1e-7);
+    assert!((row.discount_factor - 0.99).abs() < 1e-15);
+    assert!((row.pv + 39513.358289215095).abs() < 1e-7);
+    assert!((export.total_pv + 39513.358289215095).abs() < 1e-7);
+    assert_eq!(row.settlement_source.as_ref().unwrap().id, swap.id.as_str());
+    assert!(
+        (result.measures[MetricId::ExpectedVariance.as_str()] - 0.00008751687958070907).abs()
+            < 1e-15
+    );
+    assert_eq!(result.measures[MetricId::VarianceVega.as_str()], 0.);
+    assert_eq!(result.measures[MetricId::Vega.as_str()], 0.);
+    for key in ["dv01", "bucketed_dv01", "bucketed_dv01::USD_OIS::1y"] {
+        let actual = result.measures[key];
+        assert!(
+            (actual - 3.9513358355079506).abs() < 1e-8,
+            "{key} got {actual}"
+        );
+    }
 }

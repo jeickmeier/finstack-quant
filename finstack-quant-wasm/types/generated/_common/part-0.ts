@@ -1,5 +1,5 @@
 // Generated from the finstack-quant crates' shared JSON schemas by scripts/generate-contract-types.mjs. Do not edit.
-import type { BasketPricingConfig, BermudanSchedule, BondFuture, BootstrapParams, BoundsParams, CallableRangeAccrual, CapFloor, CashReconciliation, CdsIndex, CdsOption, CdsTranche, CheyetteRoughVolParams, CirParams, CliquetOption, CmsOption, CmsSpreadOption, CmsSwap, CommodityAsianOption, CommodityForward, CommodityFuture, CommodityFutureOption, CommoditySpotOption, CommoditySpreadOption, CommoditySwap, CommoditySwaption, CompositeInstrument, CreditDefaultSwap, CreditHierarchicalConfig, CurvePctParams, Deposit, DiscountCurveTransform, DiscountedCashFlow, DistributionParams, Equity, EquityFuture, EquityFutureOption, EquityOption, EquityTotalReturnFuture, EquityTotalReturnSwap, Expr, FadeToTargetParams, FiIndexTotalReturnSwap, FiscalConfig, ForwardCurveTransform, ForwardVarianceCurve, FundingPeriod, FxBarrierOption, FxDigitalOption, FxForward, FxFuture, FxFutureOption, FxOption, FxSpot, FxSwap, FxTouchOption, FxVarianceSwap, GbmParams, GrowthPctParams, HazardCalibrationRecipe, HazardConditionSource, HierarchicalConfig, HullWhite1FParams, HurstExponent, InflationSeries, InterestRateFuture, InterestRateFutureOption, LeveredRealEstateEquity, LocalVolSurface, LookbackOption, MappingRule, MeanRevertingParams, MissingValueCheck, Ndf, NonFiniteCheck, OverrideParams, PiecewiseLinearAdjustment, PrivateMarketsFund, QuantoOption, RangeAccrual, RateCalibrationRecipe, RealEstateAsset, Repo, RetainedEarningsReconciliation, SeasonalParams, ShortRateQuotes, SignConventionCheck, Snowball, SobolProfile, StructuredCredit, StructuredCreditTranche, Tarn, TimeSeriesParams, VarianceSwap, VolatilityIndexFuture, VolatilityIndexFutureOption } from './part-1.js';
+import type { BasketPricingConfig, BermudanSwaption, BondFuture, BootstrapParams, BoundsParams, CallableRangeAccrual, CapFloor, CashReconciliation, CdsIndex, CdsOption, CdsTranche, CheyetteRoughVolParams, CirParams, CliquetOption, CmsOption, CmsSpreadOption, CmsSwap, CommodityAsianOption, CommodityForward, CommodityFuture, CommodityFutureOption, CommoditySpotOption, CommoditySpreadOption, CommoditySwap, CommoditySwaption, CompositeInstrument, CreditCalibrationConfig, CreditCalibrationInputs, CreditDefaultSwap, CreditHierarchicalConfig, CurvePctParams, Deposit, DiscountCurveTransform, DiscountedCashFlow, DistributionParams, Equity, EquityFuture, EquityFutureOption, EquityOption, EquityTotalReturnFuture, EquityTotalReturnSwap, Expr, FadeToTargetParams, FiIndexTotalReturnSwap, FiscalConfig, ForwardCurveTransform, ForwardVarianceCurve, FundingPeriod, FxBarrierOption, FxDigitalOption, FxForward, FxFuture, FxFutureOption, FxOption, FxSpot, FxSwap, FxTouchOption, FxVarianceSwap, GbmParams, GrowthPctParams, HazardCalibrationRecipe, HazardConditionSource, HierarchicalConfig, HullWhite1FParams, HurstExponent, InflationSeries, InterestRateFuture, InterestRateFutureOption, LeveredRealEstateEquity, LocalVolSurface, LookbackOption, MappingRule, MeanRevertingParams, MissingValueCheck, Ndf, NonFiniteCheck, OverrideParams, PiecewiseLinearAdjustment, PrivateMarketsFund, QuantoOption, RangeAccrual, RateCalibrationRecipe, RealEstateAsset, Repo, RetainedEarningsReconciliation, SeasonalParams, ShortRateQuotes, SignConventionCheck, Snowball, SobolProfile, StructuredCredit, StructuredCreditTranche, Swaption, Tarn, TimeSeriesParams, VarianceSwap, VolatilityIndexFuture, VolatilityIndexFutureOption } from './part-1.js';
 
 /**
  * Exact decimal encoded only as a JSON string.
@@ -188,13 +188,36 @@ export type AdderVolSource =
   | {
       bucket_peer_proxy: {
         /**
+         * Number of issuers with measured, non-overridden history in the bucket.
+         */
+        eligible_count: number;
+        /**
          * Dotted bucket path used as proxy (e.g. `"IG.EU.FIN"`).
          */
         peer_bucket: string;
+        /**
+         * Why the issuer did not qualify for a history estimate.
+         */
+        reason: ResidualUnavailable;
       };
     }
-  | "caller_supplied"
-  | "default";
+  | {
+      global_peer_proxy: {
+        /**
+         * Number of issuers with measured, non-overridden history in the pool.
+         */
+        eligible_count: number;
+        /**
+         * Why the issuer did not qualify for a history estimate.
+         */
+        reason: ResidualUnavailable;
+      };
+    }
+  | "caller_supplied";
+/**
+ * Reason the issuer cannot supply an independent residual volatility estimate.
+ */
+export type ResidualUnavailable = "singleton" | "insufficient_history";
 /**
  * Servicer advancing policy for missed principal and interest.
  */
@@ -3758,6 +3781,35 @@ export type CdsOptionStrike =
  */
 export type LookbackType = "fixed_strike" | "floating_strike";
 /**
+ * Evidence of the outstanding claim, separate from the observation cutoff.
+ */
+export type VariancePayment =
+  | {
+      status: "unpaid";
+    }
+  | {
+      /**
+       * Effective date of the discharge.
+       */
+      date: DateWire;
+      status: "discharged";
+    }
+  | {
+      /**
+       * Outstanding signed amount in the contractual settlement currency.
+       */
+      amount: Money;
+      /**
+       * Agreed date of payment for the residual amount.
+       */
+      due: DateWire;
+      status: "residual";
+    };
+/**
+ * Event state at the information cutoff on a scheduled observation date.
+ */
+export type VariancePhase = "before_close" | "unpublished" | "released";
+/**
  * Methods for calculating realized variance from price series.
  */
 export type RealizedVarMethod = "close_to_close" | "parkinson" | "garman_klass" | "rogers_satchell" | "yang_zhang";
@@ -4683,6 +4735,23 @@ export type BasketExpense =
       type: "accrued";
     };
 /**
+ * OLS β shrinkage rule.
+ */
+export type BetaShrinkage =
+  | "none"
+  | {
+      toward_one: {
+        /**
+         * Shrinkage weight in `[0, 1]`.
+         */
+        alpha: number;
+      };
+    };
+/**
+ * How a published loading was selected.
+ */
+export type BetaSource = "fitted" | "elected" | "folded" | "unit_proxy" | "supplied";
+/**
  * What a bootstrap resamples from its historical series.
  */
 export type ForecastBootstrapMode = "growth" | "diff";
@@ -4821,20 +4890,16 @@ export type CheckOutcome = "pass" | "fail" | "incomplete" | "unevaluated";
  */
 export type FormulaCheckMode = "predicate" | "residual";
 /**
- * Volatility model selector for the per-factor variance forecast.
+ * Estimator for issuer residuals and standalone factor variances.
  *
- * `Sample` is the plain (unbiased) sample variance. `Ewma` is the RiskMetrics
- * finite-window exponentially weighted variance estimator (Longerstaey &
- * Spencer, 1996, §5.2): both are fully supported by the calibrator.
+ * Sample variance divides the sum of squared, demeaned changes by n−1.
+ * Zero-mean EWMA divides the sum of squared changes weighted by λ^age by
+ * the sum of those same finite-window weights. The newest observation
+ * has age zero. Both estimators require at least two aligned bp changes.
+ * Under [`PanelSpace::Levels`] these are differences of peeled levels.
  *
- * The two differ in centering: `Sample` demeans the series before squaring
- * (the usual `Var(x) = E[(x − x̄)²]`), while `Ewma` does not — it recurses
- * directly on squared observations (`σ²_t = λσ²_{t−1} + (1−λ)r²_{t−1}`),
- * matching the RiskMetrics convention of treating financial return series as
- * zero-mean. Both estimators always operate on factor and adder *moves*:
- * under [`PanelSpace::Levels`] the calibrator first-differences the peeled
- * level series before estimating variance, so the zero-mean convention is
- * sound in either panel space.
+ * The final covariance supplies published marginals and forecasts. They
+ * may differ from standalone estimates after ridge or shrinkage.
  */
 export type VolModelChoice =
   | "sample"
@@ -4846,6 +4911,21 @@ export type VolModelChoice =
         lambda: number;
       };
     };
+/**
+ * Strategy for assembling the factor covariance matrix.
+ */
+export type CovarianceStrategy =
+  | "diagonal"
+  | {
+      ridge: {
+        /**
+         * Ridge regularisation in annualized **bp²**; must be `>= 0`.
+         */
+        alpha: number;
+      };
+    }
+  | "full_sample_repaired"
+  | "ledoit_wolf";
 /**
  * Consequence of covenant breach
  */
@@ -5088,6 +5168,58 @@ export type HierarchyDimension =
       custom: string;
     };
 /**
+ * Observation frequency of a complete, regular credit history panel.
+ *
+ * Annualization used for sample/EWMA variance and Ledoit-Wolf covariance
+ * is derived from this enum (`252` / `12` / `4`). There is no free
+ * annualization float.
+ */
+export type PanelFrequency = "daily" | "monthly" | "quarterly";
+/**
+ * Calibration policy governing which issuers receive a per-issuer regression.
+ *
+ * - `Dynamic` — apply a minimum-history threshold and honour per-issuer overrides.
+ * - `GloballyOff` — every issuer is treated as `BucketOnly`; no per-issuer
+ *   regression is run.  Useful for simpler factor models or data-sparse periods.
+ */
+export type IssuerBetaPolicy =
+  | {
+      dynamic: {
+        /**
+         * Minimum number of monthly return observations needed to attempt OLS.
+         *
+         * Default is 24 months.
+         */
+        min_history: number;
+        /**
+         * Per-issuer overrides that can force or suppress per-issuer regression.
+         *
+         * Keys without an entry default to [`IssuerBetaOverride::Auto`].
+         */
+        overrides: {
+          [k: string]: IssuerBetaOverride;
+        };
+      };
+    }
+  | "globally_off";
+/**
+ * Per-issuer regression behavior override supplied by the user before calibration.
+ *
+ * This is the *input* override; the *resolved* outcome is [`IssuerBetaMode`].
+ *
+ * - `Auto` — let the calibration decide based on `min_history`.
+ * - `ForceIssuerBeta` — always run per-issuer regression regardless of history.
+ * - `ForceBucketOnly` — never run per-issuer regression for this issuer.
+ */
+export type IssuerBetaOverride = "auto" | "force_issuer_beta" | "force_bucket_only";
+/**
+ * Whether the calibrator works in price-difference (return) or raw-level space.
+ *
+ * `Returns` (the default) matches the spec's reference math: `r_i(t) =
+ * S_i(t) - S_i(t-1)` and the generic factor is differenced the same way.
+ */
+export type PanelSpace = "returns" | "levels";
+/**
  * Broad classification of a risk factor.
  */
 export type FactorType =
@@ -5230,61 +5362,37 @@ export type RiskMeasure =
  */
 export type UnmatchedPolicy = "strict" | "warn";
 /**
- * Observation frequency of a complete, regular credit history panel.
- *
- * Annualization used for sample/EWMA variance and Ledoit-Wolf covariance
- * is derived from this enum (`252` / `12` / `4`). There is no free
- * annualization float.
- */
-export type PanelFrequency = "daily" | "monthly" | "quarterly";
-/**
- * Calibration policy governing which issuers receive a per-issuer regression.
- *
- * - `Dynamic` — apply a minimum-history threshold and honour per-issuer overrides.
- * - `GloballyOff` — every issuer is treated as `BucketOnly`; no per-issuer
- *   regression is run.  Useful for simpler factor models or data-sparse periods.
- */
-export type IssuerBetaPolicy =
-  | {
-      dynamic: {
-        /**
-         * Minimum number of monthly return observations needed to attempt OLS.
-         *
-         * Default is 24 months.
-         */
-        min_history: number;
-        /**
-         * Per-issuer overrides that can force or suppress per-issuer regression.
-         *
-         * Keys without an entry default to [`IssuerBetaOverride::Auto`].
-         */
-        overrides: {
-          [k: string]: IssuerBetaOverride;
-        };
-      };
-    }
-  | "globally_off";
-/**
- * Per-issuer regression behavior override supplied by the user before calibration.
- *
- * This is the *input* override; the *resolved* outcome is [`IssuerBetaMode`].
- *
- * - `Auto` — let the calibration decide based on `min_history`.
- * - `ForceIssuerBeta` — always run per-issuer regression regardless of history.
- * - `ForceBucketOnly` — never run per-issuer regression for this issuer.
- */
-export type IssuerBetaOverride = "auto" | "force_issuer_beta" | "force_bucket_only";
-/**
  * Sole supported credit-factor-model contract marker.
  */
 export type CreditFactorModelSchema = "finstack_quant.credit_factor_model/1";
 /**
- * Whether the calibrator works in price-difference (return) or raw-level space.
+ * Origin of the published issuer rows and covariance.
  *
- * `Returns` (the default) matches the spec's reference math: `r_i(t) =
- * S_i(t) - S_i(t-1)` and the generic factor is differenced the same way.
+ * A supplied model declares its coefficients directly. Only a replayable
+ * calibration may claim fitted loadings or calibrated covariance diagnostics.
  */
-export type PanelSpace = "returns" | "levels";
+export type CreditModelSource =
+  | "supplied"
+  | {
+      calibrated_v1: {
+        /**
+         * Canonical digest of the actual observed dates and sampling frequency.
+         */
+        calendar_id: string;
+        /**
+         * Effective estimator choices, weighting and proxy authorizations.
+         */
+        config: CreditCalibrationConfig;
+        /**
+         * Canonical digest of input observations, overrides and effective settings.
+         */
+        input_id: string;
+        /**
+         * Original decimal spread observations and dated cross-section.
+         */
+        inputs: CreditCalibrationInputs;
+      };
+    };
 /**
  * Volatility model for a systematic factor or an issuer's idiosyncratic adder.
  *
@@ -7489,9 +7597,9 @@ export interface ModelConfig {
   /**
    * Hull-White 1F mean-reversion speed override (κ), in annualised units.
    *
-   * Companion to [`Self::hw1f_sigma`]. The two values must be supplied
-   * together unless the market context contains a complete pre-fitted
-   * scalar pair or volatility schedule. Typical values: 0.01–0.10.
+   * Companion to [`Self::hw1f_sigma`] or, on supported paths,
+   * [`Self::hw1f_sigma_schedule`]. Omit both model inputs to use a
+   * complete pre-fitted market model. Typical values range from 0.01 to 0.10.
    */
   hw1f_mean_reversion?: number | null;
   /**
@@ -7505,11 +7613,13 @@ export interface ModelConfig {
    * A value of 0.20 (a typical lognormal swaption vol) would be approximately
    * 13–40× too large and would produce a wildly mis-priced HW tree.
    *
-   * This override is valid only with [`Self::hw1f_mean_reversion`]. Pricing
-   * requires a complete, positive, finite parameter pair (or a complete
-   * pre-fitted pair/schedule in the market context), except for the
-   * explicit zero the bond lattices accept (below); partial inputs are
-   * rejected and no volatility surface is queried.
+   * Supply this override with [`Self::hw1f_mean_reversion`]. Pricing
+   * requires a complete finite pair or a complete pre-fitted market
+   * model. Explicit cap and floor inputs admit zero volatility and
+   * zero mean reversion. A scalar cap or floor override conflicts with
+   * a fitted volatility schedule for the same discount curve, projection
+   * curve and index. Other models require positive parameters
+   * except for the deterministic bond cases below.
    *
    * This is the only short-rate volatility input of both bond lattices:
    * the rates-only Hull-White tree (callable bond without
@@ -7527,9 +7637,10 @@ export interface ModelConfig {
   /**
    * Optional piecewise-constant Hull-White short-rate volatility schedule.
    *
-   * When supplied, this replaces the scalar [`Self::hw1f_sigma`] override.
-   * The schedule is left-continuous, starts at time zero, and carries
-   * absolute annual short-rate volatilities.
+   * The schedule is right-continuous and starts at time zero. Each knot
+   * sets the absolute annual short-rate volatility until the next knot.
+   * For caps and floors, supply it with [`Self::hw1f_mean_reversion`]
+   * and omit [`Self::hw1f_sigma`]. Times are ACT/365F years from valuation.
    */
   hw1f_sigma_schedule?: PiecewiseConstantCurve | null;
   /**
@@ -9789,8 +9900,7 @@ export interface CashFlowSchedule {
  * Represents a monetary flow at a specific date with metadata
  * for proper classification and risk calculation.
  *
- * Deserialization validates the row (record CORE-CONVENTIONS-015 #10), so no
- * wire format can create an invalid cashflow.
+ * Deserialization validates the row (record CORE-CONVENTIONS-015 #10).
  */
 export interface CashFlow {
   /**
@@ -9843,6 +9953,10 @@ export interface CashFlow {
    * Optional index reset date (for floating coupons).
    */
   reset_date?: DateWire | null;
+  /**
+   * Optional fixing provenance for derivative settlements.
+   */
+  settlement_source?: SettlementSource | null;
 }
 /**
  * Contractual accrual metadata attached to one cashflow.
@@ -9928,6 +10042,40 @@ export interface DayCountContextState {
    * Optional coupon frequency, required for ACT/ACT ISMA.
    */
   frequency?: Tenor | null;
+}
+/**
+ * Official observations supporting a fixed derivative settlement.
+ */
+export interface SettlementSource {
+  /**
+   * Publication authority and level adjustments for the observed values.
+   */
+  authority: SeriesAuthority;
+  /**
+   * Information cutoff for the observation set.
+   */
+  cutoff: DateWire;
+  /**
+   * Contract identifier for the observed payoff.
+   */
+  id: string;
+}
+/**
+ * Publication identity shared by the observations in an official series.
+ */
+export interface SeriesAuthority {
+  /**
+   * Level basis, including any corporate action or quote adjustments.
+   */
+  basis: string;
+  /**
+   * Publisher or benchmark administrator.
+   */
+  source: string;
+  /**
+   * Approved publication revision.
+   */
+  version: string;
 }
 /**
  * Metadata shared by an entire cashflow schedule.
@@ -13762,179 +13910,4 @@ export interface ForwardRateAgreement {
    * Business-day adjusted accrual start and upfront payment date.
    */
   start_date: DateWire;
-}
-/**
- * European swaption instrument
- *
- * # Exercise lifecycle boundary
- *
- * `Instrument::value` prices the option claim through expiry. At expiry it
- * returns model-free intrinsic value; after expiry it returns zero. For
- * physical settlement, trade lifecycle infrastructure must materialize the
- * delivered [`InterestRateSwap`] from `underlying_fixed_leg`,
- * `underlying_float_leg`, `notional`, and `option_type`. This instrument does
- * not retain an exercised swap position after expiry.
- */
-export interface Swaption {
-  /**
-   * Attributes for scenario selection and grouping
-   */
-  attributes: Attributes;
-  /**
-   * Cash settlement annuity method (only used when settlement = Cash).
-   *
-   * - `CollateralizedCashPrice` (default): Actual collateral-discounted fixed-leg annuity
-   * - `ParYield`: Legacy flat-yield cash annuity
-   * - `IsdaParPar`: Legacy par-par annuity from the discount curve
-   * - `ZeroCoupon`: Single discount to swap maturity
-   */
-  cash_settlement_method: CashSettlementMethod;
-  /**
-   * Option expiry date
-   */
-  expiry: DateWire;
-  /**
-   * Unique instrument identifier
-   */
-  id: Id;
-  /**
-   * Instrument-owned pricing inputs.
-   */
-  instrument_pricing_overrides?: InstrumentPricingOverrides;
-  /**
-   * Metric-time pricing configuration.
-   */
-  metric_pricing_overrides?: MetricPricingOverrides;
-  /**
-   * Notional amount of underlying swap
-   */
-  notional: Money;
-  /**
-   * Option type (payer or receiver swaption)
-   */
-  option_type: OptionType;
-  /**
-   * Optional SABR volatility model parameters
-   */
-  sabr_params?: SabrParameters | null;
-  /**
-   * Scenario-only pricing adjustments.
-   */
-  scenario_pricing_overrides?: ScenarioPricingOverrides;
-  /**
-   * Settlement method (physical or cash)
-   */
-  settlement: SettlementType;
-  /**
-   * Complete fixed leg of the underlying swap.
-   */
-  underlying_fixed_leg: FixedLegSpec;
-  /**
-   * Complete floating leg of the underlying swap.
-   */
-  underlying_float_leg: FloatLegSpec;
-  /**
-   * Volatility model (Black or Normal)
-   */
-  vol_model: VolatilityModel;
-  /**
-   * Volatility source ID for option pricing. A dated SABR cube needs an
-   * ACT/365F expiry clock anchored at the valuation date.
-   */
-  vol_surface_id: Id;
-}
-/**
- * Parameters of a SABR backbone, with an optional signed rate displacement.
- */
-export interface SabrParameters {
-  /**
-   * Initial volatility level, strictly positive.
-   */
-  alpha: number;
-  /**
-   * CEV exponent in the closed interval `[0, 1]`.
-   */
-  beta: number;
-  /**
-   * Volatility of volatility, nonnegative; zero is the deterministic-volatility limit.
-   */
-  nu: number;
-  /**
-   * Forward-volatility correlation in the open interval `(-1, 1)`.
-   */
-  rho: number;
-  /**
-   * Optional finite displacement applied to forward and strike.
-   */
-  shift?: number | null;
-}
-/**
- * Bermudan swaption with multiple exercise dates.
- *
- * A Bermudan swaption gives the holder the right to enter into an interest rate
- * swap at any of a set of predetermined exercise dates. This is the most common
- * type of exotic swaption in the market, used extensively for:
- *
- * - Callable bond hedging
- * - Mortgage prepayment risk management
- * - Structured product hedging
- *
- * # Pricing Methods
- *
- * Bermudan swaptions require numerical methods for pricing:
- * - **Hull-White Tree** (default): Industry standard, calibrated to swaption
- *   volatility. Official PV and risk use this path unless a caller selects
- *   [`finstack_quant_valuations_core::pricer::ModelKey::MonteCarloHullWhite1F`].
- * - **LSMC**: Longstaff-Schwartz Monte Carlo, opt-in for path-dependent
- *   validation and model comparison.
- */
-export interface BermudanSwaption {
-  /**
-   * Attributes for scenario selection and tagging
-   */
-  attributes: Attributes;
-  /**
-   * Bermudan exercise schedule
-   */
-  exercise_schedule: BermudanSchedule;
-  /**
-   * Unique instrument identifier
-   */
-  id: Id;
-  /**
-   * Instrument-owned pricing inputs.
-   */
-  instrument_pricing_overrides?: InstrumentPricingOverrides;
-  /**
-   * Metric-time pricing configuration.
-   */
-  metric_pricing_overrides?: MetricPricingOverrides;
-  /**
-   * Notional amount of underlying swap
-   */
-  notional: Money;
-  /**
-   * Option type (payer = Call, receiver = Put)
-   */
-  option_type: OptionType;
-  /**
-   * Scenario-only pricing adjustments.
-   */
-  scenario_pricing_overrides?: ScenarioPricingOverrides;
-  /**
-   * Settlement method (physical or cash)
-   */
-  settlement: SettlementType;
-  /**
-   * Complete fixed leg of the underlying swap.
-   */
-  underlying_fixed_leg: FixedLegSpec;
-  /**
-   * Complete floating leg of the underlying swap.
-   */
-  underlying_float_leg: FloatLegSpec;
-  /**
-   * Volatility surface ID for calibration
-   */
-  vol_surface_id: Id;
 }

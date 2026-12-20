@@ -37,6 +37,7 @@ mod bond;
 
 /// Bond future tests - Treasury and government bond futures
 mod bond_future;
+mod vendor_bond;
 
 // Interest Rate Derivatives
 

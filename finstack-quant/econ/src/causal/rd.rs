@@ -2,6 +2,7 @@
 //!
 //! Calonico, Cattaneo and Titiunik (2014), Econometrica 82, sections 2 and 3.2.
 
+use finstack_quant_core::math::elementary;
 use finstack_quant_core::math::{stats::LeastSquares, summation::neumaier_sum};
 use finstack_quant_core::{Error, Result};
 use schemars::JsonSchema;
@@ -180,10 +181,15 @@ pub fn rd(score: &[f64], y: &[f64], treatment: Option<&[f64]>, spec: &RdSpec) ->
     for side in [&left, &right] {
         for (main, pilot) in side.linear.scores.iter().zip(&side.pilot.scores) {
             let corrected = (-side.moment).mul_add(pilot.weight, main.weight);
-            std_error = std_error.hypot(checked(main.weight * main.residual(ratio) / denominator)?);
-            robust_std_error =
-                robust_std_error.hypot(checked(corrected * pilot.residual(ratio) / denominator)?);
-            first_stage = first_stage.hypot(checked(main.weight * main.d)?);
+            std_error = elementary::hypot(
+                std_error,
+                checked(main.weight * main.residual(ratio) / denominator)?,
+            );
+            robust_std_error = elementary::hypot(
+                robust_std_error,
+                checked(corrected * pilot.residual(ratio) / denominator)?,
+            );
+            first_stage = elementary::hypot(first_stage, checked(main.weight * main.d)?);
         }
     }
     let (lower, upper) = interval(estimate, std_error, critical)?;

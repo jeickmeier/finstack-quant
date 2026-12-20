@@ -328,17 +328,35 @@ mod tests {
 
     #[test]
     fn covariance_validation_is_scale_and_axis_order_invariant() {
-        for scale in [1e-8_f64, 1e-4, 1.0, 1e4, 1e8] {
-            for base in [
-                [1.0, 2.0, 2.0, 4.0],
-                [1e-6, 0.1, 0.1, 1e4],
-                [1e4, 0.1, 0.1, 1e-6],
-            ] {
-                let data: Vec<f64> = base.iter().map(|v| v * scale).collect();
-                assert!(validate_covariance_matrix(&data, 2).is_ok());
-            }
-            let indefinite: Vec<f64> = [1.0, 3.0, 3.0, 1.0].iter().map(|v| v * scale).collect();
-            assert!(validate_covariance_matrix(&indefinite, 2).is_err());
+        // Rank-one pairs [2^-20, 2^-3, 2^14] at exact binary scales
+        // 2^-26, 2^-13, 1, 2^13 and 2^26, plus a 1:4 variance ratio.
+        for [low, cov, high] in [
+            [1.4210854715202004e-14, 1.862645149230957e-9, 0.000244140625],
+            [1.1641532182693481e-10, 0.0000152587890625, 2.],
+            [0.00000095367431640625, 0.125, 16384.],
+            [0.0078125, 1024., 134217728.],
+            [64., 8388608., 1099511627776.],
+            [1e-8, 2e-8, 4e-8],
+            [1e-4, 2e-4, 4e-4],
+            [1., 2., 4.],
+            [1e4, 2e4, 4e4],
+            [1e8, 2e8, 4e8],
+        ] {
+            validate_covariance_matrix(&[low, cov, cov, high], 2).unwrap();
+            validate_covariance_matrix(&[high, cov, cov, low], 2).unwrap();
+        }
+        for [variance, cov] in [[1e-8, 3e-8], [1e-4, 3e-4], [1., 3.], [1e4, 3e4], [1e8, 3e8]] {
+            assert!(validate_covariance_matrix(&[variance, cov, cov, variance], 2).is_err());
+        }
+    }
+
+    #[test]
+    fn decimal_boundary_rejects_rounded_up_covariance_in_either_order() {
+        // Binary64 0.1 exceeds one tenth while binary64 1e-6 is below
+        // one millionth. Thus the exact determinant is negative even
+        // when the normalized correlation rounds to one.
+        for data in [[1e-6, 0.1, 0.1, 1e4], [1e4, 0.1, 0.1, 1e-6]] {
+            assert!(validate_covariance_matrix(&data, 2).is_err());
         }
     }
 

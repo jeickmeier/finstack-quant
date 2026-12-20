@@ -124,3 +124,19 @@ fn shared_fx_option_inputs_can_source_spot_from_scalar_id() {
 
     assert_eq!(inputs.spot, 1.1);
 }
+
+#[test]
+fn forward_carry_preserves_common_discount_shifts() {
+    // EUR/USD December 2026, spot 1.1, 230 days on ACT/365F. For each
+    // binary64 DF pair (base, +1 bp, -1 bp), exact rational evaluation
+    // of spot × EUR DF / USD DF rounds to 0x3ff1c4639aded9df.
+    for (foreign, domestic) in [
+        (0.9843700115058918, 0.9751095264702878),
+        (0.9843079846649371, 0.9750480831483612),
+        (0.9844320422555103, 0.9751709736641073),
+    ] {
+        let rate = super::cip_forward_from_dfs(1.1, foreign, domestic, "EUR/USD")
+            .expect("positive factors");
+        assert_eq!(rate, 1.11044655319494);
+    }
+}

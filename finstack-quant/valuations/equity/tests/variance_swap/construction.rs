@@ -27,6 +27,9 @@ fn test_builder_creates_valid_swap_with_all_required_fields() {
         .strike_variance(DEFAULT_STRIKE_VAR)
         .start_date(start)
         .maturity(end)
+        .settlement_date(end)
+        .publication(VariancePublication::released(start))
+        .payment(VariancePayment::Unpaid)
         .observation_frequency(Tenor::daily())
         .observation_calendar_id("USNY".into())
         .realized_var_method(RealizedVarMethod::CloseToClose)
@@ -103,7 +106,15 @@ fn test_different_realized_variance_methods_are_supported() {
     for method in methods {
         let mut swap = sample_swap(PayReceive::Receive);
         swap.realized_var_method = method;
-        assert_eq!(swap.realized_var_method, method);
+        if method != RealizedVarMethod::CloseToClose {
+            swap.open_series_id = Some("SPX-OPEN".into());
+            swap.high_series_id = Some("SPX-HIGH".into());
+            swap.low_series_id = Some("SPX-LOW".into());
+        }
+        if method == RealizedVarMethod::YangZhang {
+            swap.previous_close_date = Some(date(2024, 12, 31));
+        }
+        swap.validate_invariants().unwrap();
     }
 }
 
@@ -167,4 +178,36 @@ fn test_clone_produces_independent_copy() {
     // Assert
     assert_eq!(original.strike_variance, DEFAULT_STRIKE_VAR);
     assert_eq!(cloned.strike_variance, 0.09);
+}
+
+#[test]
+fn payment_and_publication_evidence_cannot_be_omitted_or_inferred() {
+    let swap = sample_swap(PayReceive::Receive);
+    for field in ["settlement_date", "publication", "payment"] {
+        let mut payload = serde_json::to_value(&swap).unwrap();
+        payload.as_object_mut().unwrap().remove(field).unwrap();
+        assert!(
+            serde_json::from_value::<VarianceSwap>(payload).is_err(),
+            "{field}"
+        );
+    }
+}
+
+#[test]
+fn paid_flag_does_not_override_a_late_adjusted_final_observation() {
+    let mut swap = sample_swap(PayReceive::Receive);
+    swap.maturity = date(2025, 1, 18);
+    swap.settlement_date = swap.maturity;
+    swap.payment = VariancePayment::Discharged {
+        date: swap.maturity,
+    };
+    // USNY settlement on Saturday precedes the first available fixing
+    // following the Martin Luther King Jr. Day long weekend.
+    assert!(
+        swap.value(
+            &finstack_quant_core::market_data::context::MarketContext::new(),
+            date(2025, 1, 22)
+        )
+        .is_err()
+    );
 }

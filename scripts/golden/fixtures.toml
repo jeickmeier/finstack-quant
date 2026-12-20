@@ -198,6 +198,18 @@ files = [
     "finstack-quant/models/tests/fixtures/production_lr_quantlib.json",
 ]
 
+[external_generator.spx_intervals]
+script = "scripts/golden/quantlib/variance.py"
+files = [
+    "finstack-quant/valuations/tests/fixtures/spx_variance_intervals.csv",
+]
+
+[external_generator.vendor_swaption]
+script = "scripts/golden/quantlib/vendor_swaption.py"
+files = [
+    "finstack-quant/valuations/tests/fixtures/vendor_swaption.json",
+]
+
 [external_generator.quantlib]
 script = "scripts/golden/quantlib/generate.py"
 files = [
@@ -401,6 +413,9 @@ files = [
 
 [inputs]
 files = [
+    "finstack-quant/analytics/tests/data/price_returns.csv",
+    "finstack-quant/analytics/tests/data/w60_inputs.csv",
+    "finstack-quant/models/benches/support/quadratic500.json",
     "finstack-quant-py/tests/data/models_parity_inputs.json",
     "finstack-quant-py/tests/data/sparse_vega.json",
     "finstack-quant-py/tests/fixtures/currency_ladder.json",
@@ -463,6 +478,7 @@ files = [
     "finstack-quant/factor/benches/support/legacy_credit.json",
     "finstack-quant/factor/tests/data/canonical/credit_factor_model.json",
     "finstack-quant/factor/tests/data/canonical/factor_model_config.json",
+    "finstack-quant/factor/tests/data/dominant_credit.json",
     "finstack-quant/factor/tests/data/double_beta.json",
     "finstack-quant/factor/tests/data/monthly_credit.json",
     "finstack-quant/factor/tests/data/peer_credit.json",
@@ -572,6 +588,16 @@ files = [
 
 [regression_pin]
 files = [
+    # Independently evaluated binary64 and rational controls.
+    "finstack-quant/analytics/tests/data/derived_v2.json",
+    "finstack-quant/analytics/tests/data/risk_v2.json",
+    "finstack-quant/analytics/tests/data/risk_v2_changes.csv",
+    "finstack-quant/analytics/tests/data/risk_v2_seed_changes.csv",
+    "finstack-quant/analytics/tests/data/risk_v2_manifest.json",
+    "finstack-quant/analytics/tests/data/risk_v2_cash.csv",
+    "finstack-quant/core/tests/data/effective_rates.csv",
+    "finstack-quant/core/tests/data/effective_rates.bounds.csv",
+    "finstack-quant/core/tests/data/ratio_certificates_v1.json",
     "finstack-quant-py/tests/data/analyst_barrier.json",
     "finstack-quant-py/tests/data/analyst_references.json",
     "finstack-quant-py/tests/data/calibration_risk_references.json",
@@ -591,10 +617,14 @@ files = [
     "finstack-quant-wasm/tests/facade/golden/sculpting_references.json",
     "finstack-quant/analytics/tests/data/accessor_returns.json",
     "finstack-quant/analytics/tests/data/performance_metrics.json",
+    "finstack-quant/analytics/tests/data/rolling_frequency.csv",
     "finstack-quant/analytics/tests/data/rolling_greeks.csv",
     "finstack-quant/analytics/tests/data/rolling_ols.csv",
+    "finstack-quant/analytics/tests/data/rolling_price_targets.csv",
+    "finstack-quant/analytics/tests/data/rolling_prices.csv",
     "finstack-quant/analytics/tests/data/rolling_risk.csv",
     "finstack-quant/analytics/tests/data/rolling_sortino.csv",
+    "finstack-quant/analytics/tests/data/rolling_w60.csv",
     "finstack-quant/calibration/benches/support/credit_smiles.json",
     "finstack-quant/calibration/tests/fixtures/flat_calendar.json",
     "finstack-quant/calibration/tests/fixtures/svi_calendar.json",
@@ -707,6 +737,9 @@ files = [
     "finstack-quant/curve_fit/tests/data/checks/serving.json",
     "finstack-quant/curve_fit/tests/data/checks/small_qp.json",
     "finstack-quant/curve_fit/tests/data/checks/spline_qp.json",
+    # Offline NumPy and HiGHS bootstrap references. See econ/tests/data/bootstrap.md.
+    "finstack-quant/econ/tests/data/bootstrap.json",
+    "finstack-quant/econ/tests/data/bootstrap_variants.json",
     "finstack-quant/econ/tests/data/investment_credit.json",
     "finstack-quant/econ/tests/data/investment_credit_downside.json",
     "finstack-quant/econ/tests/data/investment_fit_controls.json",
@@ -714,6 +747,59 @@ files = [
     "finstack-quant/econ/tests/data/quarterly_factor_releases.json",
     "finstack-quant/econ/tests/data/quarterly_forecasts.json",
     "finstack-quant/econ/tests/data/quarterly_lag_archive.json",
+    # Offline rational and Decimal benchmark controls. See credit_controls/README.md.
+    "finstack-quant/factor/benches/support/credit_controls/distinct_off50.json",
+    "finstack-quant/factor/benches/support/credit_controls/distinct_off500.json",
+    "finstack-quant/factor/benches/support/credit_controls/distinct_off500_internal.json",
+    "finstack-quant/factor/benches/support/credit_controls/distinct_off50_internal.json",
+    "finstack-quant/factor/benches/support/credit_controls/distinct_on50.json",
+    "finstack-quant/factor/benches/support/credit_controls/distinct_on500.json",
+    "finstack-quant/factor/benches/support/credit_controls/distinct_on500_internal.json",
+    "finstack-quant/factor/benches/support/credit_controls/distinct_on50_internal.json",
+    "finstack-quant/factor/benches/support/credit_controls/dominant.json",
+    "finstack-quant/factor/benches/support/credit_controls/dominant_internal.json",
+    "finstack-quant/factor/benches/support/credit_controls/dts50.json",
+    "finstack-quant/factor/benches/support/credit_controls/dts50_internal.json",
+    "finstack-quant/factor/benches/support/credit_controls/ewma_equal.json",
+    "finstack-quant/factor/benches/support/credit_controls/ewma_equal_internal.json",
+    "finstack-quant/factor/benches/support/credit_controls/ewma_recent.json",
+    "finstack-quant/factor/benches/support/credit_controls/ewma_recent_internal.json",
+    "finstack-quant/factor/benches/support/credit_controls/legacy.json",
+    "finstack-quant/factor/benches/support/credit_controls/legacy25.json",
+    "finstack-quant/factor/benches/support/credit_controls/legacy25_internal.json",
+    "finstack-quant/factor/benches/support/credit_controls/legacy_internal.json",
+    "finstack-quant/factor/benches/support/credit_controls/mixed50.json",
+    "finstack-quant/factor/benches/support/credit_controls/mixed50_internal.json",
+    "finstack-quant/factor/benches/support/credit_controls/off100.json",
+    "finstack-quant/factor/benches/support/credit_controls/off100_internal.json",
+    "finstack-quant/factor/benches/support/credit_controls/off200.json",
+    "finstack-quant/factor/benches/support/credit_controls/off200_internal.json",
+    "finstack-quant/factor/benches/support/credit_controls/off25.json",
+    "finstack-quant/factor/benches/support/credit_controls/off25_internal.json",
+    "finstack-quant/factor/benches/support/credit_controls/off50.json",
+    "finstack-quant/factor/benches/support/credit_controls/off500.json",
+    "finstack-quant/factor/benches/support/credit_controls/off500_internal.json",
+    "finstack-quant/factor/benches/support/credit_controls/off50_internal.json",
+    "finstack-quant/factor/benches/support/credit_controls/on200.json",
+    "finstack-quant/factor/benches/support/credit_controls/on200_internal.json",
+    "finstack-quant/factor/benches/support/credit_controls/on25.json",
+    "finstack-quant/factor/benches/support/credit_controls/on25_internal.json",
+    "finstack-quant/factor/benches/support/credit_controls/on50.json",
+    "finstack-quant/factor/benches/support/credit_controls/on500.json",
+    "finstack-quant/factor/benches/support/credit_controls/on500_internal.json",
+    "finstack-quant/factor/benches/support/credit_controls/on50_internal.json",
+    "finstack-quant/factor/benches/support/credit_controls/period.json",
+    "finstack-quant/factor/benches/support/credit_controls/shallow50.json",
+    "finstack-quant/factor/benches/support/credit_controls/shallow50_internal.json",
+    "finstack-quant/factor/benches/support/credit_controls/short200.json",
+    "finstack-quant/factor/benches/support/credit_controls/short200_internal.json",
+    "finstack-quant/factor/benches/support/credit_controls/short50.json",
+    "finstack-quant/factor/benches/support/credit_controls/short500.json",
+    "finstack-quant/factor/benches/support/credit_controls/short500_internal.json",
+    "finstack-quant/factor/benches/support/credit_controls/short50_internal.json",
+    "finstack-quant/factor/benches/support/credit_controls/sparse.json",
+    "finstack-quant/factor/benches/support/credit_controls/sparse_internal.json",
+    "finstack-quant/factor/tests/data/credit_host_cases.json",
     "finstack-quant/factor/tests/data/monthly_covariance.json",
     "finstack-quant/margin/tests/fixtures/simm_v26_detail.json",
     "finstack-quant/margin/tests/fixtures/xva_rows.json",
@@ -723,6 +809,8 @@ files = [
     "finstack-quant/models/benches/support/fbm64.json",
     "finstack-quant/models/benches/support/fourier.json",
     "finstack-quant/models/benches/support/heat.json",
+    # Offline NumPy and R samples. See models/benches/README.md.
+    "finstack-quant/models/benches/support/mc_reference.json",
     "finstack-quant/models/benches/support/migration.json",
     "finstack-quant/models/benches/support/paths.json",
     "finstack-quant/models/benches/support/pool.json",
@@ -776,6 +864,8 @@ files = [
     "finstack-quant/models/tests/fixtures/sabr_cube_quotes.json",
     "finstack-quant/models/tests/fixtures/schwartz_smith_moments.json",
     "finstack-quant/models/tests/fixtures/sobol_bridge.json",
+    "finstack-quant/portfolio/tests/data/linked_return_status.json",
+    "finstack-quant/portfolio/tests/fixtures/allocation_cases.json",
     "finstack-quant/portfolio/tests/fixtures/book_rollup.json",
     "finstack-quant/portfolio/tests/fixtures/cdx_payments.json",
     "finstack-quant/portfolio/tests/fixtures/fnma_payments.json",
@@ -798,7 +888,9 @@ files = [
     "finstack-quant/valuations/rates/tests/performance/lmm_consumer.json",
     "finstack-quant/valuations/structured-credit/src/cmo/tests/accrual_cashflows.json",
     "finstack-quant/valuations/structured-credit/tests/structured_credit/unit/mortgage_pool.in",
+    "finstack-quant/valuations/tests/fixtures/variance_observations_host.json",
     "finstack-quant/valuations/tests/fixtures/host_valuation_references.json",
+    "finstack-quant/valuations/tests/fixtures/vendor_bond.json",
     "finstack-quant/valuations/tests/fixtures/usd_cap_5y_atm_black__hw1f.csv",
     "finstack-quant/valuations/tests/golden/data/pricing/regression_goldens/bond_future/ust_ty_10y_front_month.json",
     "finstack-quant/valuations/tests/golden/data/pricing/regression_goldens/cds/usd_5y_cds_self_test.json",

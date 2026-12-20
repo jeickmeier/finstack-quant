@@ -110,12 +110,18 @@ pub(crate) fn resolve_optioned_coupon(
             OvernightSpreadCompounding::Exclude => 0.0,
             OvernightSpreadCompounding::Include => spread,
         };
+        // A realized-forward theta scenario may carry a later fixing vintage.
+        // This affects publication lookup only, never pricing or discount time.
+        let cutoff = market
+            .get_fixings_known_through()
+            .unwrap_or(as_of)
+            .max(as_of);
         let projection = project_overnight_coupon(OvernightCouponProjectionInput {
-            published_today: market.get_fixing_published(cap_floor.contractual_index(), as_of),
+            published_today: market.get_fixing_published(cap_floor.contractual_index(), cutoff),
             curve: projection_curve,
             fixings,
             fixing_id: cap_floor.contractual_index(),
-            as_of,
+            as_of: cutoff,
             accrual_start: period.accrual_start,
             accrual_end: period.accrual_end,
             end_is_termination_date: None,

@@ -11,6 +11,7 @@ use crate::returns::{
     comp_sum, comp_total_prevalidated, excess_returns, finite_result, validate_cash,
 };
 use finstack_quant_core::dates::{Date, FiscalConfig, PeriodKind};
+use finstack_quant_core::math::elementary::{expm1, log1p};
 use finstack_quant_core::math::summation::NeumaierAccumulator;
 
 impl Performance {
@@ -119,13 +120,13 @@ impl Performance {
                     // Preserve adjacent large growth factors before taking logarithms.
                     let relative_move = (p - b) / (1.0 + b);
                     let log_ratio = if relative_move.is_finite() && relative_move > -1.0 {
-                        relative_move.ln_1p()
+                        log1p(relative_move)
                     } else {
-                        p.ln_1p() - b.ln_1p()
+                        log1p(p) - log1p(b)
                     };
                     relative_log_growth.add(log_ratio)?;
                     finite_result(
-                        relative_log_growth.get_total()?.exp_m1(),
+                        expm1(relative_log_growth.get_total()?),
                         "cumulative relative wealth",
                     )
                 })

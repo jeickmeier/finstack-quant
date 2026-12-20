@@ -61,3 +61,7 @@ tree contract models the exercise windows and strikes. Confirm the OAS1
 notice, partial exercise and lattice settings before attributing the
 remaining difference to exercise modeling. Both screen comparisons remain
 unresolved.
+
+## Independent follow-up
+
+The [bond controls](../../../../../../../../docs/vendor-reconciliation/bond.md) separate the settlement yield inversion from the option-free price. The [grid experiment](../../../../../../../../docs/vendor-reconciliation/bond-grid.md) records why exact event placement and strict exercise could not be deployed against this snapshot. B1 and B2 retain their original observations and limits.

@@ -200,7 +200,7 @@ pub fn aligned_lattice_nodes(
         .any(|p| p[0].0 != p[1].0 && p[0].1 >= p[1].1)
     {
         return Err(Error::Validation(format!(
-            "distinct contractual dates collapse when snapped onto {odd_target}-step LR grid: {dates:?}, clock {clock:?}"
+            "distinct contractual dates collapse when snapped onto {odd_target}-step LR grid after exact alignment exceeded {budget} node evaluations: {dates:?}, clock {clock:?}"
         )));
     }
     Ok(AlignedLattice {

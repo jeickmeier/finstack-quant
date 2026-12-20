@@ -31,14 +31,23 @@ import polars as pl
 
 from finstack_quant.core.table import ArrowTable, LabeledSeries
 from finstack_quant.models.factor import FactorCovarianceMatrix, FactorModelConfig
-from finstack_quant._wire.models import CreditCalibrationConfig, CreditCalibrationInputs
+from finstack_quant._wire.models import (
+    CreditCalibrationConfig,
+    CreditCalibrationDiagnostics,
+    CreditCalibrationInputs,
+    FactorCorrelationMatrix,
+    IssuerProxy,
+)
 
 class CreditFactorModel(_FactoryOnly):
     """
     Calibrated credit factor hierarchy artifact.
 
-    Produced by :class:`CreditCalibrator` or loaded via :meth:`from_json`. All
-    fields are read-only; mutations require re-calibration.
+    Produced by :class:`CreditCalibrator` or loaded via :meth:`from_json`.
+    Calibrated JSON carries the original decimal inputs and effective
+    configuration under ``source.calibrated_v1``. Restoration replays the
+    calibration. Externally authored models use ``source="supplied"`` and
+    cannot claim calibrated covariance diagnostics.
 
     Examples
     --------
@@ -78,7 +87,8 @@ class CreditFactorModel(_FactoryOnly):
         Raises
         ------
         ValueError
-            If the JSON is malformed, a credit horizon is not one year, or the model fails structural validation.
+            If the JSON is malformed, a credit horizon is not one year, or
+            the model fails structural validation or calibration replay.
 
         Examples
         --------
@@ -93,12 +103,12 @@ class CreditFactorModel(_FactoryOnly):
 
     def to_json(self) -> str:
         """
-        Serialize this model to pretty-printed JSON.
+        Serialize this model to canonical JSON with its source and loading records.
 
         Returns
         -------
         str
-            JSON suitable for storage or transmission.
+            A complete model including decimal input history when calibrated.
 
         Raises
         ------
@@ -295,13 +305,13 @@ class CreditFactorModel(_FactoryOnly):
         ...
 
     @property
-    def diagnostics(self) -> dict[str, Any]:
+    def diagnostics(self) -> CreditCalibrationDiagnostics:
         """
         Structured calibration diagnostics.
 
         Returns
         -------
-        dict[str, Any]
+        CreditCalibrationDiagnostics
             Canonical serde fields: ``mode_counts``, ``bucket_sizes_per_level``,
             ``fold_ups``, ``tag_taxonomy``, optional ``r_squared_histogram``, and
             optional ``covariance`` (carrying ``strategy``, ``observation_count``,
@@ -317,13 +327,13 @@ class CreditFactorModel(_FactoryOnly):
         ...
 
     @property
-    def static_correlation(self) -> dict[str, Any]:
+    def static_correlation(self) -> FactorCorrelationMatrix:
         """
         Static factor correlation matrix derived from the calibrated covariance matrix.
 
         Returns
         -------
-        dict[str, Any]
+        FactorCorrelationMatrix
             ``{"factor_ids": [...], "data": [[float | None, ...], ...]}`` with
             unit diagonal on positive-variance axes and ``None`` on zero-variance axes.
 
@@ -344,10 +354,12 @@ class CreditFactorModel(_FactoryOnly):
             ``issuer_id``, ``tags`` (JSON-encoded string), ``mode``
             (``"issuer_beta"`` / ``"bucket_only"``), ``beta_pc``,
             ``beta_levels`` (JSON-encoded float array aligned with
-            ``level_names()``; ``0.0`` marks a folded level),
+            ``level_names()``), ``loadings`` (JSON decisions, generic first,
+            distinguishing fitted zeros from folded levels),
             ``adder_at_anchor`` (bp), ``adder_vol_annualized`` (bp per
-            square-root year), ``adder_vol_source``, ``r_squared`` and
-            ``n_obs`` (null / ``NaN`` for bucket-only rows) and
+            square-root year), ``adder_vol_source`` (source name, with peer
+            counts and reasons available in :meth:`to_json`), ``r_squared`` and
+            ``n_obs`` (null / ``NaN`` when no generic regression ran) and
             ``spread_duration`` (years).
 
         Raises
@@ -386,10 +398,12 @@ class CreditFactorModel(_FactoryOnly):
             ``issuer_id``, ``tags`` (JSON-encoded string), ``mode``
             (``"issuer_beta"`` / ``"bucket_only"``), ``beta_pc``,
             ``beta_levels`` (JSON-encoded float array aligned with
-            ``level_names()``; ``0.0`` marks a folded level),
+            ``level_names()``), ``loadings`` (JSON decisions, generic first,
+            distinguishing fitted zeros from folded levels),
             ``adder_at_anchor`` (bp), ``adder_vol_annualized`` (bp per
-            square-root year), ``adder_vol_source``, ``r_squared`` and
-            ``n_obs`` (``NaN`` for bucket-only rows) and ``spread_duration``
+            square-root year), ``adder_vol_source`` (source name, with peer
+            counts and reasons available in :meth:`to_json`), ``r_squared`` and
+            ``n_obs`` (``NaN`` when no generic regression ran) and ``spread_duration``
             (years).
 
         Raises
@@ -550,7 +564,11 @@ class CreditCalibrator:
             ``covariance_strategy="full_sample_repaired"``,
             ``beta_shrinkage="none"``, ``use_returns_or_levels="returns"``,
             ``panel_frequency="monthly"``, ``bucket_weighting="dts"``).
-            ``None`` selects the all-defaults configuration.
+            An unavailable dynamic fit needs ``allow_unit_beta_proxy=True``.
+            Peer estimates for residual risk require ``min_residual_peers``
+            of at least two issuers with their own historical estimates.
+            Global pooling also needs ``allow_global_residual_proxy=True``.
+            ``None`` selects the defaults, which permit neither proxy.
 
         Raises
         ------
@@ -569,20 +587,24 @@ class CreditCalibrator:
             ``CreditCalibrationInputs`` as a dict:
             ``history_panel`` (``dates`` + per-issuer decimal spread lists),
             ``issuer_tags``, ``generic_factor``, ``as_of``, ``as_of_spreads``
-            and optional ``idiosyncratic_overrides`` / ``spread_durations``.
+            and ``idiosyncratic_overrides`` (empty dict if unused).
+            Include positive ``spread_durations`` in years for DTS weighting.
             Spreads are decimal (``0.01`` = 100 bp). Overrides are decimal
             spread volatility per square-root year (``0.001`` = 10 bp/√year).
 
         Returns
         -------
         CreditFactorModel
-            Calibrated hierarchy artifact.
+            Calibrated hierarchy artifact. Its JSON issuer rows identify
+            the source of residual volatility and list loading decisions in
+            generic-then-hierarchy order.
 
         Raises
         ------
         ValueError
             If ``inputs`` is structurally invalid or calibration rejects the
-            panel (irregular grid, missing tags, bad EWMA lambda, ...).
+            panel, including an unavailable fit or residual estimate with
+            no authorized proxy or override.
 
         Examples
         --------
@@ -622,13 +644,16 @@ class CreditCalibrator:
         ``CreditCalibrationInputs::from_panel`` anchors the run at the last
         index date (the only anchor calibration accepts) with the last row as
         the anchor spreads, then :meth:`calibrate` runs under ``config``.
+        This constructor supplies no residual volatility overrides. Use
+        :meth:`calibrate` with explicit inputs to provide those overrides.
 
         Parameters
         ----------
         spreads : pd.DataFrame | pl.DataFrame | Any
             Decimal spreads (``0.01`` = 100 bp) in a pandas ``DataFrame``,
             Polars ``DataFrame``, or Arrow table with one column per issuer and
-            ``NaN`` / ``null`` marking gaps. Dates come from the pandas index,
+            no gaps. Calibration rejects ``NaN`` and ``null`` observations.
+            Dates come from the pandas index,
             ``date_col``, or a unique Polars/Arrow date column. The last date
             becomes the model's ``as_of``.
         tags : Mapping[str, Mapping[str, str]] | pd.DataFrame | pl.DataFrame | Any
@@ -693,13 +718,13 @@ class CreditCalibrator:
         ...
 
     @property
-    def config(self) -> dict[str, Any]:
+    def config(self) -> CreditCalibrationConfig:
         """
         The calibration configuration as a dict (canonical serde fields).
 
         Returns
         -------
-        dict[str, Any]
+        CreditCalibrationConfig
             ``CreditCalibrationConfig`` with every field populated.
 
         Notes
@@ -713,6 +738,9 @@ class CreditCalibrator:
 class LevelsAtDate(_FactoryOnly):
     """
     Decomposed credit spread levels at a single observation date.
+
+    The JSON snapshot records the frozen model basis and the issuer rows
+    used for the peel, including the source for each proxy.
 
     Examples
     --------
@@ -756,8 +784,12 @@ class LevelsAtDate(_FactoryOnly):
 
         Examples
         --------
-        >>> LevelsAtDate.from_json('{"date":"2024-01-01","generic":0.0,"by_level":[],"adder":{}}').date
-        '2024-01-01'
+        >>> from finstack_quant.models.factor.credit import LevelsAtDate
+        >>> try:
+        ...     LevelsAtDate.from_json('{"date":"2024-01-01","generic":0.0,"by_level":[],"adder":{}}')
+        ... except ValueError as exc:
+        ...     "missing field" in str(exc)
+        True
         """
         ...
 
@@ -1045,7 +1077,7 @@ class PeriodDecomposition(_FactoryOnly):
 
         Examples
         --------
-        >>> payload = '{"from":"2024-01-01","to":"2024-01-02","d_generic":0.0,"by_level":[],"d_adder":{}}'
+        >>> payload = '{"from":"2024-01-01","to":"2024-01-02","d_generic":0.0,"by_level":[],"d_adder":{},"entered_issuers":[],"exited_issuers":[]}'
         >>> PeriodDecomposition.from_json(payload).from_date
         '2024-01-01'
         """
@@ -1481,7 +1513,7 @@ def decompose_levels(
     observed_spreads: Mapping[str, float] | pd.Series | pd.DataFrame | pl.DataFrame | Any,
     observed_generic: float,
     as_of: datetime.date | str,
-    runtime_tags: Mapping[str, Mapping[str, str]] | pd.DataFrame | pl.DataFrame | Any | None = None,
+    proxies: Mapping[str, IssuerProxy] | None = None,
 ) -> LevelsAtDate:
     """
     Decompose observed issuer spreads into hierarchy levels and adders.
@@ -1498,10 +1530,14 @@ def decompose_levels(
         Generic (PC) factor value at ``as_of``, decimal.
     as_of : datetime.date | str
         Observation date, either a date-like object or an ISO 8601 string.
-    runtime_tags : Mapping[str, Mapping[str, str]] | pd.DataFrame | pl.DataFrame | Any | None
-        ``{issuer_id: {dimension_key: tag}}`` for issuers not present in the
-        model — a dict, a ``pandas.DataFrame`` indexed by issuer, a Polars or
-        Arrow table keyed by ``"issuer"``/``"issuer_id"`` or first column.
+    proxies : Mapping[str, IssuerProxy] | None
+        Explicit issuer-ID map for new names. Each entry needs hierarchy
+        ``tags``, finite ``betas`` (a ``pc`` value and a ``levels`` list in
+        hierarchy order) on declared factor axes, and a nonblank ``source``.
+        DTS weighting requires a positive ``spread_duration`` in years.
+        Calibrated rows take precedence. Omit for calibrated names and
+        proxies already in the matching configuration. Conflicting
+        authorizations fail.
 
     Returns
     -------
@@ -1511,10 +1547,10 @@ def decompose_levels(
     Raises
     ------
     KeyError
-        If an issuer has no model row and no ``runtime_tags`` entry.
+        If an issuer has no model row and no proxy.
     ValueError
         If a spread is not a finite decimal in ``(-0.5, 2.0)``, an issuer is
-        missing a required hierarchy tag, or a DTS weight cannot be formed.
+        missing a required hierarchy tag, a proxy is invalid, or a DTS weight cannot be formed.
     RuntimeError
         If the model artifact is internally inconsistent.
 
@@ -1556,7 +1592,8 @@ def decompose_period(
     Returns
     -------
     PeriodDecomposition
-        Bucket and adder deltas between the two dates.
+        Deltas in bp for common issuers and buckets. The JSON output lists
+        entered and exited issuers and buckets and changes in membership.
 
     Raises
     ------

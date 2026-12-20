@@ -35,6 +35,7 @@ from typing import Any
 import datetime
 
 from finstack_quant._factory_only import _FactoryOnly
+from finstack_quant._wire.cashflows import SettlementSource
 from finstack_quant.core.money import Money
 from finstack_quant.core.dates import DayCount, DayCountContext
 
@@ -633,6 +634,23 @@ class CashFlow:
         Money or None
             Positive increases outstanding; None means derive from kind and amount.
             Access does not raise domain errors.
+        """
+        ...
+
+    @property
+    def settlement_source(self) -> SettlementSource | None:
+        """Read the provenance of a fixed derivative settlement.
+
+        Returns
+        -------
+        SettlementSource or None
+            Contract identifier, observation cutoff and publication authority.
+            Absent on rows without settlement evidence.
+
+        Raises
+        ------
+        ValueError
+            If the recorded provenance cannot be serialized.
         """
         ...
 

@@ -8,6 +8,9 @@ export type {
   AttributeFilter,
   AveragingMethod,
   BaseVolatility,
+  BetaShrinkage,
+  BetaSource,
+  BucketSizeThresholds,
   BucketWeighting,
   BumpSizeConfig,
   BumpUnits,
@@ -25,15 +28,20 @@ export type {
   CirParams,
   ClosedUnitIntervalF64Wire,
   CopulaSpec,
+  CorrelationRepairConfig,
   CorrelationStructure,
   CorrelationWire,
   CouponType,
   CovarianceCalibrationDiagnostics,
+  CovarianceStrategy,
+  CreditCalibrationConfig,
   CreditCalibrationDiagnostics,
+  CreditCalibrationInputs,
   CreditFactorModel,
   CreditFactorModelSchema,
   CreditHierarchicalConfig,
   CreditHierarchySpec,
+  CreditModelSource,
   CreditStateVariable,
   Currency,
   CurveType,
@@ -71,9 +79,11 @@ export type {
   FoldUpRecord,
   ForwardVarianceCurve,
   GbmParams,
+  GenericFactorSeries,
   GenericFactorSpec,
   HierarchicalConfig,
   HierarchyDimension,
+  HistoryPanel,
   HullWhite1FParams,
   HullWhiteCalibrationParams,
   HurstExponent,
@@ -84,11 +94,14 @@ export type {
   IssuerBetaPolicy,
   IssuerBetaRow,
   IssuerBetas,
+  IssuerProxy,
+  IssuerTagPanel,
   IssuerTags,
   LevelAnchor,
   LevelPaymentResetPolicy,
   LevelsAtAnchor,
   LeverageHazardMap,
+  LoadingDecision,
   LocalVolGridKind,
   LocalVolSurface,
   MappingRule,
@@ -125,6 +138,7 @@ export type {
   RecoverySpec,
   RecoveryWaterfallResult,
   ResidualContributionSource,
+  ResidualUnavailable,
   RiskDecomposition,
   RiskMeasure,
   RollRule,
@@ -134,6 +148,8 @@ export type {
   Sampling,
   SchemeSpec,
   SeedWire,
+  SeriesAuthority,
+  SettlementSource,
   SobolConstruction,
   SobolProfile,
   StochasticDefaultSpec,
@@ -169,19 +185,6 @@ export type ArbitrageStatus = "failed" | "incomplete" | "passed";
 export type ArbitrageType =
   "butterfly" | "vertical_spread" | "volatility_bounds" | "premium_bounds" | "calendar_spread" | "local_vol_density";
 /**
- * OLS β shrinkage rule.
- */
-export type BetaShrinkage =
-  | "none"
-  | {
-      toward_one: {
-        /**
-         * Shrinkage weight in `[0, 1]`.
-         */
-        alpha: number;
-      };
-    };
-/**
  * Collateral asset class with associated liquidation haircut.
  *
  * Haircuts represent the discount from book value realized in a
@@ -190,21 +193,6 @@ export type BetaShrinkage =
  */
 export type WorkoutCollateralType =
   "cash" | "securities" | "receivables" | "inventory" | "equipment" | "real_estate" | "intellectual_property" | "other";
-/**
- * Strategy for assembling the factor covariance matrix.
- */
-export type CovarianceStrategy =
-  | "diagonal"
-  | {
-      ridge: {
-        /**
-         * Ridge regularisation in annualized **bp²**; must be `>= 0`.
-         */
-        alpha: number;
-      };
-    }
-  | "full_sample_repaired"
-  | "ledoit_wolf";
 /**
  * Zone classification across all scoring models.
  *
@@ -1072,17 +1060,6 @@ export interface BsGreeks {
   vega: number;
 }
 /**
- * Per-level minimum-bucket-size thresholds used to gate fold-up of sparse
- * hierarchy buckets.
- */
-export interface BucketSizeThresholds {
-  /**
-   * Threshold per hierarchy level. Levels beyond `per_level.len()` use the
-   * default of 5.
-   */
-  per_level: number[];
-}
-/**
  * A single piece of collateral in the recovery waterfall.
  */
 export interface CollateralPiece {
@@ -1100,24 +1077,6 @@ export interface CollateralPiece {
   haircut: number;
 }
 /**
- * Controls for nearest-correlation PSD projection under
- * [`CovarianceStrategy::FullSampleRepaired`] and [`CovarianceStrategy::Ridge`].
- */
-export interface CorrelationRepairConfig {
-  /**
-   * Maximum allowed Frobenius distance `||rho_repaired - rho_raw||_F`.
-   */
-  max_distance?: number;
-  /**
-   * Maximum Higham alternating-projection iterations (must be `>= 1`).
-   */
-  max_iter?: number;
-  /**
-   * Frobenius convergence tolerance in `(0, 1)`.
-   */
-  tol?: number;
-}
-/**
  * COS method configuration.
  */
 export interface CosConfig {
@@ -1133,166 +1092,6 @@ export interface CosConfig {
    * Positive absolute tolerance in discounted premium units per underlying.
    */
   price_abs_tol: number;
-}
-/**
- * Configuration for the deterministic credit factor-model calibrator.
- */
-export interface CreditCalibrationConfig {
-  /**
-   * Optional shrinkage applied to OLS β estimates.
-   */
-  beta_shrinkage?: BetaShrinkage;
-  /**
-   * Bucket-mean weighting. Default [`BucketWeighting::Dts`].
-   *
-   * [`BucketWeighting::Dts`] requires [`super::inputs::CreditCalibrationInputs::spread_durations`].
-   */
-  bucket_weighting?: _common.BucketWeighting;
-  /**
-   * Nearest-correlation PSD projection limits and maximum distance cap.
-   */
-  correlation_repair?: CorrelationRepairConfig;
-  /**
-   * Covariance assembly strategy.
-   */
-  covariance_strategy?: CovarianceStrategy;
-  /**
-   * Hierarchy specification (broadest → narrowest).
-   */
-  hierarchy?: _common.CreditHierarchySpec;
-  /**
-   * Per-level minimum-bucket-size thresholds.
-   */
-  min_bucket_size_per_level?: BucketSizeThresholds;
-  /**
-   * Regular observation frequency of the history panel.
-   *
-   * Derives the annualization used for variance and Ledoit-Wolf
-   * (`252` / `12` / `4`). The panel dates must form a complete regular
-   * grid of this frequency from `dates[0]`.
-   */
-  panel_frequency?: _common.PanelFrequency;
-  /**
-   * Issuer-beta classification policy.
-   */
-  policy?: _common.IssuerBetaPolicy;
-  /**
-   * Whether to differentiate the panel before peeling.
-   */
-  use_returns_or_levels?: _common.PanelSpace;
-  /**
-   * Vol-model choice for the per-factor variance forecast (sample or EWMA).
-   */
-  vol_model?: _common.VolModelChoice;
-}
-/**
- * Typed issuer histories, tags, generic factor series, anchor date, and overrides for one credit calibration run.
- */
-export interface CreditCalibrationInputs {
-  /**
-   * Calibration anchor date (must appear in `history_panel.dates`).
-   */
-  as_of: _common.DateWire;
-  /**
-   * Issuer spreads at `as_of` in decimal units (level space).
-   */
-  as_of_spreads: {
-    [k: string]: number;
-  };
-  /**
-   * Generic factor series + spec.
-   */
-  generic_factor: GenericFactorSeries;
-  /**
-   * Complete regular issuer-spread history in decimal units.
-   */
-  history_panel: HistoryPanel;
-  /**
-   * Optional annualized idiosyncratic volatility overrides, in decimal
-   * spread per square-root year (`0.001` means 10 bp per square-root year).
-   *
-   * Caller-supplied values take precedence over history, peer-proxy, and
-   * global-default adder-vol estimates. Values must be finite and
-   * non-negative; calibration converts them to the model's bp units.
-   */
-  idiosyncratic_overrides: {
-    [k: string]: number;
-  };
-  /**
-   * Per-issuer hierarchy tags (point-in-time).
-   */
-  issuer_tags: IssuerTagPanel;
-  /**
-   * Option-adjusted spread duration in **years** (`> 0`) per issuer.
-   *
-   * Required when
-   * [`CreditCalibrationConfig::bucket_weighting`][super::config::CreditCalibrationConfig::bucket_weighting]
-   * is [`BucketWeighting::Dts`][super::config::BucketWeighting::Dts].
-   * The historical peel weights each date by contemporaneous DTS
-   * (`SD × panel spread_bp` at that date); the anchor uses as-of DTS.
-   * Persisted on each
-   * [`IssuerBetaRow`][crate::credit::hierarchy::IssuerBetaRow] so
-   * decompose can rebuild DTS from the current spread. The duration is a
-   * single value across the calibration window (no per-date duration
-   * series).
-   */
-  spread_durations?: {
-    [k: string]: number;
-  };
-}
-/**
- * Generic (PC) factor reference and aligned values.
- */
-export interface GenericFactorSeries {
-  /**
-   * Reference (name + series_id) embedded into the artifact.
-   */
-  spec: _common.GenericFactorSpec;
-  /**
-   * Generic factor values aligned with [`HistoryPanel::dates`].
-   *
-   * Decimal units (`0.01` = 100 bp), same convention as issuer spreads.
-   */
-  values: number[];
-}
-/**
- * Issuer-spread history aligned to a complete regular date grid.
- *
- * `dates` is the sorted observation grid. `spreads[issuer]` has length
- * `dates.len()`. Every entry must be `Some(decimal_spread)` — gaps and
- * `None` are rejected at calibration. Callers pass **decimal** spreads
- * (`0.01` = 100 bp).
- *
- * Every spread must lie in the open decimal band `(-0.5, 2.0)` — i.e.
- * below 20,000 bp. Deeply distressed quotes at or above 200% running-spread
- * equivalents are rejected as looking like basis points; such names must be
- * excluded from the calibration universe.
- */
-export interface HistoryPanel {
-  /**
-   * Observation dates (sorted ascending).
-   */
-  dates: _common.DateWire[];
-  /**
-   * Per-issuer decimal spread series aligned with [`dates`][Self::dates].
-   *
-   * Each vector must be fully observed (`Some` at every date). Values are
-   * decimal (`0.01` = 100 bp), converted to bp at calibrate entry.
-   */
-  spreads: {
-    [k: string]: (number | null)[];
-  };
-}
-/**
- * Point-in-time issuer tags at the calibration `as_of`.
- */
-export interface IssuerTagPanel {
-  /**
-   * Tag map keyed by issuer.
-   */
-  tags: {
-    [k: string]: _common.IssuerTags;
-  };
 }
 /**
  * Credit Conversion Factor (CCF) for off-balance-sheet exposures.
@@ -2196,6 +1995,10 @@ export interface LevelValuesAtDate {
  */
 export interface LevelValuesDelta {
   /**
+   * Continuing buckets with a change in contributing issuers.
+   */
+  changed_membership: string[];
+  /**
    * Bucket → `(to.values[bucket] - from.values[bucket])`. Only buckets
    * present in **both** snapshots are included.
    */
@@ -2206,6 +2009,14 @@ export interface LevelValuesDelta {
    * Dimension for this level.
    */
   dimension: _common.HierarchyDimension;
+  /**
+   * Buckets present only at the end of the period.
+   */
+  entered_buckets: string[];
+  /**
+   * Buckets present only at the start of the period.
+   */
+  exited_buckets: string[];
   /**
    * Zero-based level index, mirroring [`LevelValuesAtDate::level_index`].
    */
@@ -2222,6 +2033,10 @@ export interface LevelsAtDate {
     [k: string]: number;
   };
   /**
+   * Content identity of the frozen credit model.
+   */
+  basis: string;
+  /**
    * Per-level bucket values, in hierarchy spec order.
    */
   by_level: LevelValuesAtDate[];
@@ -2234,6 +2049,37 @@ export interface LevelsAtDate {
    * `observed_generic` and propagated unchanged.
    */
   generic: number;
+  /**
+   * Resolved assignments of observed issuers, including admitted proxies.
+   */
+  issuers: {
+    [k: string]: SnapshotIssuer;
+  };
+}
+/**
+ * Frozen issuer metadata needed to identify each level's contributors.
+ */
+export interface SnapshotIssuer {
+  /**
+   * Applied generic and per-level loadings.
+   */
+  betas: _common.IssuerBetas;
+  /**
+   * Structural exclusions in model order, independent of estimated zeros.
+   */
+  folded: boolean[];
+  /**
+   * Authorization source for an issuer outside the calibrated universe.
+   */
+  proxy_source?: string | null;
+  /**
+   * Sourced spread duration in years for DTS weighting.
+   */
+  spread_duration?: number | null;
+  /**
+   * Model or explicitly authorized taxonomy.
+   */
+  tags: _common.IssuerTags;
 }
 /**
  * Gross-leverage impact of a liability management exercise.
@@ -2863,6 +2709,14 @@ export interface PeriodDecomposition {
    * `to.generic - from.generic`.
    */
   d_generic: number;
+  /**
+   * Issuers appearing only at the end of the period.
+   */
+  entered_issuers: _common.Id[];
+  /**
+   * Issuers appearing only at the start of the period.
+   */
+  exited_issuers: _common.Id[];
   /**
    * Earlier snapshot date.
    */

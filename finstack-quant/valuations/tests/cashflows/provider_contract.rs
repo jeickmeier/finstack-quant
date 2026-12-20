@@ -430,22 +430,22 @@ mod empty_schedule_contract {
     }
 
     #[test]
+    fn contingent_variance_is_unavailable_before_inception() {
+        let as_of = d(2023, 12, 29);
+        let market = MarketContext::new();
+        let equity = VarianceSwap::example().unwrap();
+        let fx = FxVarianceSwap::example().unwrap();
+        assert!(equity.cashflow_schedule(&market, as_of).is_err());
+        assert!(fx.cashflow_schedule(&market, as_of).is_err());
+        assert!(equity.dated_cashflows(&market, as_of).is_err());
+        assert!(fx.dated_cashflows(&market, as_of).is_err());
+    }
+
+    #[test]
     fn placeholder_products_emit_empty_placeholder_schedules() {
         let as_of = d(2025, 1, 1);
         let market = MarketContext::new();
 
-        verify_empty_schedule_surface(
-            &VarianceSwap::example().expect("variance swap example"),
-            &market,
-            as_of,
-            CashflowRepresentation::Placeholder,
-        );
-        verify_empty_schedule_surface(
-            &FxVarianceSwap::example().expect("example"),
-            &market,
-            as_of,
-            CashflowRepresentation::Placeholder,
-        );
         verify_empty_schedule_surface(
             &InterestRateFutureOption::example().expect("interest-rate future option example"),
             &market,

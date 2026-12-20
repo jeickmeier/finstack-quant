@@ -8,6 +8,7 @@ use finstack_quant_core::dates::{
 };
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::scalars::{InflationLag, SeriesInterpolation};
+use finstack_quant_core::math::{growth, proportional_change};
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::{CalendarId, CurveId, InstrumentId};
@@ -198,7 +199,7 @@ impl InflationSwap {
         )
     }
 
-    /// Calculate the projected index ratio I(T_mat - Lag) / I(T_start - Lag).
+    /// Resolve both CPI levels before computing proportional or annualized growth.
     ///
     /// The shared resolver applies contractual lag once and uses the explicitly
     /// selected observation snapshot, independently of the valuation date.
@@ -208,11 +209,11 @@ impl InflationSwap {
     /// Returns an error if:
     /// - Inflation curve is not found
     /// - Base CPI (start index) is non-positive
-    pub(crate) fn projected_index_ratio(
+    fn projected_index_levels(
         &self,
         curves: &MarketContext,
         discount_base: Date,
-    ) -> finstack_quant_core::Result<f64> {
+    ) -> finstack_quant_core::Result<(f64, f64)> {
         let i_start = if let Some(base) = self.base_cpi {
             base
         } else {
@@ -225,7 +226,7 @@ impl InflationSwap {
 
         let i_maturity_projected = self.cpi_value(curves, discount_base, self.maturity)?;
 
-        Ok(i_maturity_projected / i_start)
+        Ok((i_start, i_maturity_projected))
     }
 
     /// Get the adjusted payment date based on business day convention and calendar.
@@ -266,13 +267,7 @@ impl InflationSwap {
         }
         let disc = market.get_discounting(self.discount_curve_id.as_str())?;
 
-        // Use instrument day count for accrual period
-        let tau_accrual = self.fixed_accrual()?;
-
-        let fixed_rate = self.fixed_rate.as_f64();
-        let fixed_payment = self
-            .notional
-            .checked_mul_f64((1.0 + fixed_rate).powf(tau_accrual) - 1.0)?;
+        let fixed_payment = self.fixed_leg_amount()?;
 
         // Date-based DF from as_of to payment: correct when the curve base
         // date differs from as_of.
@@ -325,11 +320,17 @@ impl InflationSwap {
         Ok((periods.len() - 1) as f64 + first_fraction)
     }
 
+    fn fixed_growth(&self) -> finstack_quant_core::Result<f64> {
+        let accrual = self.fixed_accrual()?;
+        // A convention can assign zero accrual to a short date interval.
+        if accrual == 0.0 {
+            return Ok(0.0);
+        }
+        growth::compound_rate(self.fixed_rate.as_f64(), accrual)
+    }
+
     fn fixed_leg_amount(&self) -> finstack_quant_core::Result<Money> {
-        let tau_accrual = self.fixed_accrual()?;
-        let fixed_rate = self.fixed_rate.as_f64();
-        self.notional
-            .checked_mul_f64((1.0 + fixed_rate).powf(tau_accrual) - 1.0)
+        self.notional.checked_mul_f64(self.fixed_growth()?)
     }
 
     /// Calculate PV of the inflation leg.
@@ -354,8 +355,7 @@ impl InflationSwap {
             return Ok(Money::from((0_i64, self.notional.currency())));
         }
         let disc = market.get_discounting(self.discount_curve_id.as_str())?;
-        let index_ratio = self.projected_index_ratio(market, as_of)?;
-        let inflation_payment = self.notional.checked_mul_f64(index_ratio - 1.0)?;
+        let inflation_payment = self.inflation_leg_amount(market, as_of)?;
 
         // Date-based DF from as_of to payment: correct when the curve base
         // date differs from as_of.
@@ -369,8 +369,9 @@ impl InflationSwap {
         curves: &MarketContext,
         as_of: Date,
     ) -> finstack_quant_core::Result<Money> {
-        let index_ratio = self.projected_index_ratio(curves, as_of)?;
-        self.notional.checked_mul_f64(index_ratio - 1.0)
+        let (start, end) = self.projected_index_levels(curves, as_of)?;
+        self.notional
+            .checked_mul_f64(proportional_change(start, end)?)
     }
 
     /// Fixed rate that sets the swap's present value to zero (par real rate / breakeven).
@@ -391,9 +392,8 @@ impl InflationSwap {
         market: &MarketContext,
         as_of: Date,
     ) -> finstack_quant_core::Result<f64> {
-        let index_ratio = self.projected_index_ratio(market, as_of)?;
-
-        if index_ratio <= 0.0 {
+        let (start, end) = self.projected_index_levels(market, as_of)?;
+        if end <= 0.0 {
             return Err(finstack_quant_core::InputError::NonPositiveValue.into());
         }
 
@@ -405,7 +405,7 @@ impl InflationSwap {
             )));
         }
 
-        Ok(index_ratio.powf(1.0 / tau) - 1.0)
+        growth::annualize_positive_ratio(start, end, tau, "InflationSwap par_rate")
     }
 
     /// Raw (unrounded `f64`) present value of the swap from the holder's
@@ -420,12 +420,9 @@ impl InflationSwap {
         let disc = market.get_discounting(self.discount_curve_id.as_str())?;
         let df = disc.as_ref().df_between_dates(as_of, payment_date)?;
 
-        let tau_accrual = self.fixed_accrual()?;
-        let fixed_rate = self.fixed_rate.as_f64();
-        let fixed_pv = self.notional.amount() * ((1.0 + fixed_rate).powf(tau_accrual) - 1.0) * df;
-
-        let index_ratio = self.projected_index_ratio(market, as_of)?;
-        let inflation_pv = self.notional.amount() * (index_ratio - 1.0) * df;
+        let fixed_pv = self.notional.amount() * self.fixed_growth()? * df;
+        let (start, end) = self.projected_index_levels(market, as_of)?;
+        let inflation_pv = self.notional.amount() * proportional_change(start, end)? * df;
 
         Ok(match self.side {
             PayReceive::Receive => fixed_pv - inflation_pv,

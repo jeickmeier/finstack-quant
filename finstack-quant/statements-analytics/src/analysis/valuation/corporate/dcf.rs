@@ -4,6 +4,7 @@ use super::types::*;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, PeriodId};
 use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::math::Compounding;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::InstrumentId;
@@ -245,14 +246,14 @@ pub(super) fn evaluate_dcf_from_results_impl(
         .zip(&dcf.flows)
         .map(|(period_id, (date, amount))| {
             let discount_years = dcf.explicit_flow_discount_years(*date)?;
-            let compounding = (1.0 + dcf.wacc).powf(discount_years);
+            let discount_factor = Compounding::ANNUAL.df_from_rate(dcf.wacc, discount_years)?;
             Ok(DcfPeriodRow {
                 period_id: *period_id,
                 date: *date,
                 free_cash_flow: amount.amount(),
                 discount_years,
-                discount_factor: 1.0 / compounding,
-                present_value: amount.amount() / compounding,
+                discount_factor,
+                present_value: amount.amount() * discount_factor,
             })
         })
         .collect::<Result<Vec<_>>>()?;

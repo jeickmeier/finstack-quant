@@ -7,7 +7,6 @@ use crate::types::PositionId;
 use finstack_quant_factor::CREDIT_GENERIC_FACTOR_ID;
 use finstack_quant_factor::RiskMeasure;
 use finstack_quant_factor::credit::hierarchy::{CreditFactorModel, dimension_key};
-use finstack_quant_factor::parse_bucket_factor_id;
 use finstack_quant_factor::risk::RiskDecomposition;
 
 /// Aggregated credit risk grouped by hierarchy level.
@@ -58,7 +57,11 @@ pub struct PositionVolContribution {
 /// # Arguments
 ///
 /// * `decomposition` - Factor and residual contributions to aggregate.
-/// * `model` - Credit factor model whose hierarchy supplies level names.
+///   Each factor appears once in the aggregate, with case-sensitive hierarchy
+///   dimensions. Position contributions must use those same identifiers.
+/// * `model` - Validated credit model whose hierarchy supplies level names.
+///   When it has a covariance axis, contributions must use those factor IDs.
+///   A supplied hierarchy without factors only classifies external results.
 /// * `by_position` - Whether to include position-level contribution rows.
 ///
 /// # Returns
@@ -78,6 +81,8 @@ pub fn build_credit_vol_report(
     model: &CreditFactorModel,
     by_position: bool,
 ) -> Result<CreditVolReport> {
+    model.validate()?;
+    decomposition.validate()?;
     let mut by_level: Vec<LevelVolContribution> = model
         .hierarchy
         .levels
@@ -90,13 +95,31 @@ pub fn build_credit_vol_report(
         .collect();
 
     let mut generic = 0.0;
+    let mut reported = BTreeSet::new();
     for contribution in &decomposition.factor_contributions {
         let id = contribution.factor_id.as_str();
+        if !reported.insert(id) {
+            return Err(Error::invalid_input(format!(
+                "duplicate credit vol report factor '{id}'"
+            )));
+        }
+        if !model.config.factors.is_empty()
+            && !model
+                .vol_state
+                .factors
+                .contains_key(&contribution.factor_id)
+        {
+            return Err(Error::invalid_input(format!(
+                "credit vol report factor '{id}' is absent from the model covariance axis"
+            )));
+        }
         if id == CREDIT_GENERIC_FACTOR_ID {
             generic += contribution.absolute_risk;
             continue;
         }
-        let output = parse_bucket_factor_id(&contribution.factor_id)
+        let output = model
+            .hierarchy
+            .parse_bucket_factor_id(&contribution.factor_id)
             .and_then(|(level, bucket)| by_level.get_mut(level).map(|output| (output, bucket)));
         let Some((output, bucket)) = output else {
             return Err(Error::invalid_input(format!(
@@ -107,6 +130,15 @@ pub fn build_credit_vol_report(
         };
         output.total += contribution.absolute_risk;
         *output.by_bucket.entry(bucket.to_owned()).or_insert(0.0) += contribution.absolute_risk;
+    }
+
+    for contribution in &decomposition.position_factor_contributions {
+        if !reported.contains(contribution.factor_id.as_str()) {
+            return Err(Error::invalid_input(format!(
+                "position '{}' contributes to an unreported factor '{}'",
+                contribution.position_id, contribution.factor_id
+            )));
+        }
     }
 
     let residual_variance: f64 = decomposition
@@ -169,6 +201,7 @@ mod tests {
     fn two_level_model() -> CreditFactorModel {
         serde_json::from_value(serde_json::json!({
             "schema": "finstack_quant.credit_factor_model/1",
+            "source": "supplied",
             "as_of": "2024-03-29",
             "calibration_window": {"start": "2022-03-29", "end": "2024-03-29"},
             "policy": "globally_off",
@@ -224,6 +257,10 @@ mod tests {
             "usd_rates",
             "credit::levelX::rating::IG",
             "credit::level2::a.b.c::x.y.z",
+            "credit::level0::Sector::IG",
+            "credit::level1::rating.region::IG.EU",
+            "credit::level1::Region.Rating::IG.EU",
+            "credit::generic",
         ] {
             let error = build_credit_vol_report(&decomposition_with(factor_id), &model, false)
                 .expect_err("unattributable credit factor must be rejected");
@@ -234,12 +271,50 @@ mod tests {
         }
 
         let report = build_credit_vol_report(
-            &decomposition_with("credit::level1::rating.region::IG.EU"),
+            &decomposition_with("credit::level1::Rating.Region::IG.EU"),
             &model,
             false,
         )
         .expect("known credit bucket");
         assert_eq!(report.by_level[1].by_bucket["IG.EU"], 0.6);
+    }
+
+    #[test]
+    fn credit_vol_report_checks_position_factors_against_aggregate() {
+        let model = two_level_model();
+        let mut decomposition = decomposition_with("credit::level0::Rating::IG");
+        decomposition.position_factor_contributions.push(
+            finstack_quant_factor::risk::PositionFactorContribution {
+                position_id: "POS1".into(),
+                factor_id: finstack_quant_factor::FactorId::new("credit::level0::Rating::OTHER"),
+                risk_contribution: 0.6,
+            },
+        );
+        let error = build_credit_vol_report(&decomposition, &model, true).unwrap_err();
+        assert!(error.to_string().contains("OTHER"));
+    }
+
+    #[test]
+    fn calibrated_report_requires_factors_on_the_calibrated_axis() {
+        let model = CreditFactorModel::from_json(include_str!(
+            "../../../factor/tests/data/canonical/credit_factor_model.json"
+        ))
+        .unwrap();
+        for id in [
+            "credit::level0::Sector::IG",
+            "credit::level0::Rating::OTHER",
+        ] {
+            let err = build_credit_vol_report(&decomposition_with(id), &model, false)
+                .expect_err("undeclared axis");
+            assert!(err.to_string().contains(id));
+        }
+        let report = build_credit_vol_report(
+            &decomposition_with("credit::level0::Rating::IG"),
+            &model,
+            false,
+        )
+        .unwrap();
+        assert_eq!(report.by_level[0].by_bucket["IG"], 0.6);
     }
 
     #[test]

@@ -9,12 +9,78 @@
 
 use finstack_quant_core::Result;
 use finstack_quant_core::schema::{SchemaArtifact, example};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::{
     CrossSectionalOp, PairwiseOp, PanelOperation, PanelTransformResult, PanelTransformSpec,
     TimeSeriesOp, transform_panel,
 };
+
+// Keep the operation selectors and key lists on the runtime enums. Grouping
+// operations with identical parameter shapes keeps the bundled schema small.
+pub(crate) fn timeseries_params(schema: &mut schemars::Schema) {
+    parameter_constraints(
+        schema,
+        TimeSeriesOp::ALL
+            .iter()
+            .map(|op| (op.name(), op.param_keys(), false)),
+    );
+}
+
+pub(crate) fn cross_sectional_params(schema: &mut schemars::Schema) {
+    parameter_constraints(
+        schema,
+        CrossSectionalOp::ALL
+            .iter()
+            .map(|op| (op.name(), op.param_keys(), *op == CrossSectionalOp::Clip)),
+    );
+}
+
+fn parameter_constraints(
+    schema: &mut schemars::Schema,
+    ops: impl Iterator<Item = (String, &'static [&'static str], bool)>,
+) {
+    let mut groups = std::collections::BTreeMap::<_, Vec<String>>::new();
+    for (name, keys, absolute_clip) in ops {
+        groups.entry((keys, absolute_clip)).or_default().push(name);
+    }
+    let mut rules = Vec::new();
+    for ((keys, absolute_clip), names) in groups {
+        let mut properties = serde_json::Map::new();
+        let mut required = Vec::new();
+        for &key in keys {
+            let bound = match key {
+                "window" | "min_periods" | "periods" | "buckets" => {
+                    json!({"type":"integer", "minimum":1, "maximum":crate::types::MAX_PORTABLE_INT_PARAM})
+                }
+                "sigma" | "threshold" => json!({"minimum":0}),
+                "max_abs" => json!({"exclusiveMinimum":0,"maximum":1}),
+                "span" => json!({"minimum":1}),
+                "half_life" => json!({"exclusiveMinimum":0}),
+                "quantile" | "upper" | "lower" if !absolute_clip => {
+                    json!({"minimum":0,"maximum":1})
+                }
+                _ => json!({}),
+            };
+            if matches!(key, "half_life" | "span") {
+                required.push(key);
+            }
+            properties.insert(key.to_owned(), bound);
+        }
+        // The field's numeric map constrains every member, including clip
+        // levels. Ordering and min_periods <= window need the resolved defaults.
+        rules.push(json!({
+            "if": {"properties":{"op":{"enum":names}}},
+            "then": {
+                "required": if required.is_empty() { vec![] } else { vec!["params"] },
+                "properties":{"params":{
+                    "properties":properties, "additionalProperties":false, "required":required
+                }}
+            }
+        }));
+    }
+    schema.insert("allOf".into(), Value::Array(rules));
+}
 
 /// Three trading days of closing prices for two tickers, piped through daily
 /// returns and then a cross-sectional z-score of those returns per day.

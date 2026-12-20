@@ -231,7 +231,7 @@
           ]
         },
         "hw1f_mean_reversion": {
-          "description": "Hull-White 1F mean-reversion speed override (κ), in annualised units.\n\nCompanion to [`Self::hw1f_sigma`]. The two values must be supplied\ntogether unless the market context contains a complete pre-fitted\nscalar pair or volatility schedule. Typical values: 0.01–0.10.",
+          "description": "Hull-White 1F mean-reversion speed override (κ), in annualised units.\n\nCompanion to [`Self::hw1f_sigma`] or, on supported paths,\n[`Self::hw1f_sigma_schedule`]. Omit both model inputs to use a\ncomplete pre-fitted market model. Typical values range from 0.01 to 0.10.",
           "format": "double",
           "type": [
             "number",
@@ -239,7 +239,7 @@
           ]
         },
         "hw1f_sigma": {
-          "description": "Hull-White 1F short-rate absolute volatility override (σ), in annual decimal units.\n\nThis is the **short-rate** σ used directly in the HW1F stochastic differential\nequation `dr = [θ(t) − κr] dt + σ dW`. It is **not** an option implied\nvolatility (Black/Normal) and must not be confused with `implied_volatility`.\n\nTypical values: 0.005–0.015 (50–150 bp/year annualised short-rate vol).\nA value of 0.20 (a typical lognormal swaption vol) would be approximately\n13–40× too large and would produce a wildly mis-priced HW tree.\n\nThis override is valid only with [`Self::hw1f_mean_reversion`]. Pricing\nrequires a complete, positive, finite parameter pair (or a complete\npre-fitted pair/schedule in the market context), except for the\nexplicit zero the bond lattices accept (below); partial inputs are\nrejected and no volatility surface is queried.\n\nThis is the only short-rate volatility input of both bond lattices:\nthe rates-only Hull-White tree (callable bond without\n`credit_curve_id`) and the **rates-credit** callable path. Neither\nreads `implied_volatility`, which is an option quote; the rates-credit\npath rejects it outright. On both bond lattices an explicit `0.0`\nselects deterministic rates (the rates-only tree still requires a\npositive `hw1f_mean_reversion`); it is the only rates-only setting\nthat prices floating coupons. The rates-credit mean reversion is\nadditionally capped by\n[`KAPPA_MAX`](finstack_quant_models::trees::two_factor_rates_credit::KAPPA_MAX);\nHull-White trees on other paths keep their own wider range.",
+          "description": "Hull-White 1F short-rate absolute volatility override (σ), in annual decimal units.\n\nThis is the **short-rate** σ used directly in the HW1F stochastic differential\nequation `dr = [θ(t) − κr] dt + σ dW`. It is **not** an option implied\nvolatility (Black/Normal) and must not be confused with `implied_volatility`.\n\nTypical values: 0.005–0.015 (50–150 bp/year annualised short-rate vol).\nA value of 0.20 (a typical lognormal swaption vol) would be approximately\n13–40× too large and would produce a wildly mis-priced HW tree.\n\nSupply this override with [`Self::hw1f_mean_reversion`]. Pricing\nrequires a complete finite pair or a complete pre-fitted market\nmodel. Explicit cap and floor inputs admit zero volatility and\nzero mean reversion. A scalar cap or floor override conflicts with\na fitted volatility schedule for the same discount curve, projection\ncurve and index. Other models require positive parameters\nexcept for the deterministic bond cases below.\n\nThis is the only short-rate volatility input of both bond lattices:\nthe rates-only Hull-White tree (callable bond without\n`credit_curve_id`) and the **rates-credit** callable path. Neither\nreads `implied_volatility`, which is an option quote; the rates-credit\npath rejects it outright. On both bond lattices an explicit `0.0`\nselects deterministic rates (the rates-only tree still requires a\npositive `hw1f_mean_reversion`); it is the only rates-only setting\nthat prices floating coupons. The rates-credit mean reversion is\nadditionally capped by\n[`KAPPA_MAX`](finstack_quant_models::trees::two_factor_rates_credit::KAPPA_MAX);\nHull-White trees on other paths keep their own wider range.",
           "format": "double",
           "type": [
             "number",
@@ -255,7 +255,7 @@
               "type": "null"
             }
           ],
-          "description": "Optional piecewise-constant Hull-White short-rate volatility schedule.\n\nWhen supplied, this replaces the scalar [`Self::hw1f_sigma`] override.\nThe schedule is left-continuous, starts at time zero, and carries\nabsolute annual short-rate volatilities."
+          "description": "Optional piecewise-constant Hull-White short-rate volatility schedule.\n\nThe schedule is right-continuous and starts at time zero. Each knot\nsets the absolute annual short-rate volatility until the next knot.\nFor caps and floors, supply it with [`Self::hw1f_mean_reversion`]\nand omit [`Self::hw1f_sigma`]. Times are ACT/365F years from valuation."
         },
         "hw1f_training_groups": {
           "description": "Additional independent base streams for fitting a callable HW1F issuer policy. Defaults to the pricing group count.",

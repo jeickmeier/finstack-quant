@@ -47,6 +47,7 @@ fn calibrated_anchor_matches_decompose_levels_for_single_level_case() {
         panel_frequency: PanelFrequency::Monthly,
         bucket_weighting: BucketWeighting::Equal,
         correlation_repair: Default::default(),
+        ..CreditCalibrationConfig::default()
     };
     let model = CreditCalibrator::new(config)
         .calibrate(CreditCalibrationInputs {
@@ -61,7 +62,7 @@ fn calibrated_anchor_matches_decompose_levels_for_single_level_case() {
             },
             as_of,
             as_of_spreads: as_of_spreads.clone(),
-            idiosyncratic_overrides: BTreeMap::new(),
+            idiosyncratic_overrides: BTreeMap::from([(IssuerId::new("ACME"), 0.001)]),
             spread_durations: BTreeMap::new(),
         })
         .expect("calibration succeeds");

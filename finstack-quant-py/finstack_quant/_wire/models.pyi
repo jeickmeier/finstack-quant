@@ -95,6 +95,9 @@ from finstack_quant._wire._common import (
     AttributeFilter as AttributeFilter,
     AveragingMethod as AveragingMethod,
     BaseVolatility as BaseVolatility,
+    BetaShrinkage as BetaShrinkage,
+    BetaSource as BetaSource,
+    BucketSizeThresholds as BucketSizeThresholds,
     BucketWeighting as BucketWeighting,
     BumpSizeConfig as BumpSizeConfig,
     BumpUnits as BumpUnits,
@@ -112,15 +115,20 @@ from finstack_quant._wire._common import (
     CirParams as CirParams,
     ClosedUnitIntervalF64Wire as ClosedUnitIntervalF64Wire,
     CopulaSpec as CopulaSpec,
+    CorrelationRepairConfig as CorrelationRepairConfig,
     CorrelationStructure as CorrelationStructure,
     CorrelationWire as CorrelationWire,
     CouponType as CouponType,
     CovarianceCalibrationDiagnostics as CovarianceCalibrationDiagnostics,
+    CovarianceStrategy as CovarianceStrategy,
+    CreditCalibrationConfig as CreditCalibrationConfig,
     CreditCalibrationDiagnostics as CreditCalibrationDiagnostics,
+    CreditCalibrationInputs as CreditCalibrationInputs,
     CreditFactorModel as CreditFactorModel,
     CreditFactorModelSchema as CreditFactorModelSchema,
     CreditHierarchicalConfig as CreditHierarchicalConfig,
     CreditHierarchySpec as CreditHierarchySpec,
+    CreditModelSource as CreditModelSource,
     CreditStateVariable as CreditStateVariable,
     Currency as Currency,
     CurveType as CurveType,
@@ -158,9 +166,11 @@ from finstack_quant._wire._common import (
     FoldUpRecord as FoldUpRecord,
     ForwardVarianceCurve as ForwardVarianceCurve,
     GbmParams as GbmParams,
+    GenericFactorSeries as GenericFactorSeries,
     GenericFactorSpec as GenericFactorSpec,
     HierarchicalConfig as HierarchicalConfig,
     HierarchyDimension as HierarchyDimension,
+    HistoryPanel as HistoryPanel,
     HullWhite1FParams as HullWhite1FParams,
     HullWhiteCalibrationParams as HullWhiteCalibrationParams,
     HurstExponent as HurstExponent,
@@ -171,11 +181,14 @@ from finstack_quant._wire._common import (
     IssuerBetaPolicy as IssuerBetaPolicy,
     IssuerBetaRow as IssuerBetaRow,
     IssuerBetas as IssuerBetas,
+    IssuerProxy as IssuerProxy,
+    IssuerTagPanel as IssuerTagPanel,
     IssuerTags as IssuerTags,
     LevelAnchor as LevelAnchor,
     LevelPaymentResetPolicy as LevelPaymentResetPolicy,
     LevelsAtAnchor as LevelsAtAnchor,
     LeverageHazardMap as LeverageHazardMap,
+    LoadingDecision as LoadingDecision,
     LocalVolGridKind as LocalVolGridKind,
     LocalVolSurface as LocalVolSurface,
     MappingRule as MappingRule,
@@ -212,6 +225,7 @@ from finstack_quant._wire._common import (
     RecoverySpec as RecoverySpec,
     RecoveryWaterfallResult as RecoveryWaterfallResult,
     ResidualContributionSource as ResidualContributionSource,
+    ResidualUnavailable as ResidualUnavailable,
     RiskDecomposition as RiskDecomposition,
     RiskMeasure as RiskMeasure,
     RollRule as RollRule,
@@ -221,6 +235,8 @@ from finstack_quant._wire._common import (
     Sampling as Sampling,
     SchemeSpec as SchemeSpec,
     SeedWire as SeedWire,
+    SeriesAuthority as SeriesAuthority,
+    SettlementSource as SettlementSource,
     SobolConstruction as SobolConstruction,
     SobolProfile as SobolProfile,
     StochasticDefaultSpec as StochasticDefaultSpec,
@@ -466,24 +482,6 @@ class BetaRecoveryDict(TypedDict):
     mean: float
     std_dev: float
 
-class TowardOne(TypedDict):
-    alpha: float
-    """
-    Shrinkage weight in `[0, 1]`.
-    """
-
-class BetaShrinkageTowardOne(TypedDict):
-    """
-    Convex shrinkage toward 1.0: `β ← (1 - α) · β_fit + α · 1.0`.
-    """
-
-    toward_one: TowardOne
-
-BetaShrinkage: TypeAlias = Literal["none"] | BetaShrinkageTowardOne
-"""
-OLS β shrinkage rule.
-"""
-
 class BrownianParams(TypedDict):
     """
     Parameters for one-dimensional Brownian motion with drift.
@@ -528,18 +526,6 @@ class BsGreeksDict(TypedDict):
     Vega per percentage point (0.01) of volatility.
     """
 
-class BucketSizeThresholds(TypedDict):
-    """
-    Per-level minimum-bucket-size thresholds used to gate fold-up of sparse
-    hierarchy buckets.
-    """
-
-    per_level: list[int]
-    """
-    Threshold per hierarchy level. Levels beyond `per_level.len()` use the
-    default of 5.
-    """
-
 class CheckCoverage(TypedDict):
     """
     Coverage and financial verdict for one selected family of probes.
@@ -566,25 +552,6 @@ class CheckCoverage(TypedDict):
     Outcome for this family; any criterion breach takes precedence.
     """
 
-class CorrelationRepairConfig(TypedDict):
-    """
-    Controls for nearest-correlation PSD projection under
-    [`CovarianceStrategy::FullSampleRepaired`] and [`CovarianceStrategy::Ridge`].
-    """
-
-    max_distance: NotRequired[float]
-    """
-    Maximum allowed Frobenius distance `||rho_repaired - rho_raw||_F`.
-    """
-    max_iter: NotRequired[int]
-    """
-    Maximum Higham alternating-projection iterations (must be `>= 1`).
-    """
-    tol: NotRequired[float]
-    """
-    Frobenius convergence tolerance in `(0, 1)`.
-    """
-
 class CosConfig(TypedDict):
     """
     COS method configuration.
@@ -601,79 +568,6 @@ class CosConfig(TypedDict):
     price_abs_tol: float
     """
     Positive absolute tolerance in discounted premium units per underlying.
-    """
-
-class Ridge(TypedDict):
-    alpha: float
-    """
-    Ridge regularisation in annualized **bp²**; must be `>= 0`.
-    """
-
-class CovarianceStrategyRidge(TypedDict):
-    """
-    Sample correlation (PSD-repaired if needed) plus diagonal ridge:
-    Σ = D·ρ·D + α·I. Requires `alpha >= 0`. See design spec §4.1.
-    """
-
-    ridge: Ridge
-
-CovarianceStrategy: TypeAlias = (
-    Literal["diagonal"] | CovarianceStrategyRidge | Literal["full_sample_repaired"] | Literal["ledoit_wolf"]
-)
-"""
-Strategy for assembling the factor covariance matrix.
-"""
-
-class CreditCalibrationConfig(TypedDict):
-    """
-    Configuration for the deterministic credit factor-model calibrator.
-    """
-
-    beta_shrinkage: NotRequired[BetaShrinkage]
-    """
-    Optional shrinkage applied to OLS β estimates.
-    """
-    bucket_weighting: NotRequired[BucketWeighting]
-    """
-    Bucket-mean weighting. Default [`BucketWeighting::Dts`].
-
-    [`BucketWeighting::Dts`] requires [`super::inputs::CreditCalibrationInputs::spread_durations`].
-    """
-    correlation_repair: NotRequired[CorrelationRepairConfig]
-    """
-    Nearest-correlation PSD projection limits and maximum distance cap.
-    """
-    covariance_strategy: NotRequired[CovarianceStrategy]
-    """
-    Covariance assembly strategy.
-    """
-    hierarchy: NotRequired[CreditHierarchySpec]
-    """
-    Hierarchy specification (broadest → narrowest).
-    """
-    min_bucket_size_per_level: NotRequired[BucketSizeThresholds]
-    """
-    Per-level minimum-bucket-size thresholds.
-    """
-    panel_frequency: NotRequired[PanelFrequency]
-    """
-    Regular observation frequency of the history panel.
-
-    Derives the annualization used for variance and Ledoit-Wolf
-    (`252` / `12` / `4`). The panel dates must form a complete regular
-    grid of this frequency from `dates[0]`.
-    """
-    policy: NotRequired[IssuerBetaPolicy]
-    """
-    Issuer-beta classification policy.
-    """
-    use_returns_or_levels: NotRequired[PanelSpace]
-    """
-    Whether to differentiate the panel before peeling.
-    """
-    vol_model: NotRequired[VolModelChoice]
-    """
-    Vol-model choice for the per-factor variance forecast (sample or EWMA).
     """
 
 class CreditConversionFactor(TypedDict):
@@ -1141,22 +1035,6 @@ class GbmEuropeanFdSpec(TypedDict):
 
 Datum: TypeAlias = int
 
-class GenericFactorSeries(TypedDict):
-    """
-    Generic (PC) factor reference and aligned values.
-    """
-
-    spec: GenericFactorSpec
-    """
-    Reference (name + series_id) embedded into the artifact.
-    """
-    values: list[float]
-    """
-    Generic factor values aligned with [`HistoryPanel::dates`].
-
-    Decimal units (`0.01` = 100 bp), same convention as issuer spreads.
-    """
-
 class HestonMcSettings(TypedDict):
     """
     Monte Carlo run settings of the Heston European pricer.
@@ -1211,33 +1089,6 @@ class HestonParamsDict(TypedDict):
     Vol-of-vol.
     """
 
-class HistoryPanel(TypedDict):
-    """
-    Issuer-spread history aligned to a complete regular date grid.
-
-    `dates` is the sorted observation grid. `spreads[issuer]` has length
-    `dates.len()`. Every entry must be `Some(decimal_spread)` — gaps and
-    `None` are rejected at calibration. Callers pass **decimal** spreads
-    (`0.01` = 100 bp).
-
-    Every spread must lie in the open decimal band `(-0.5, 2.0)` — i.e.
-    below 20,000 bp. Deeply distressed quotes at or above 200% running-spread
-    equivalents are rejected as looking like basis points; such names must be
-    excluded from the calibration universe.
-    """
-
-    dates: list[DateWire]
-    """
-    Observation dates (sorted ascending).
-    """
-    spreads: dict[str, list[float | None]]
-    """
-    Per-issuer decimal spread series aligned with [`dates`][Self::dates].
-
-    Each vector must be fully observed (`Some` at every date). Values are
-    decimal (`0.01` = 100 bp), converted to bp at calibrate entry.
-    """
-
 class HullWhiteParamsDict(TypedDict):
     """
     Hull-White parameters with piecewise-constant short-rate volatility.
@@ -1270,16 +1121,6 @@ class ImpactEstimateDict(TypedDict):
     total_cost: float
     """
     Total expected impact in currency.
-    """
-
-class IssuerTagPanel(TypedDict):
-    """
-    Point-in-time issuer tags at the calibration `as_of`.
-    """
-
-    tags: dict[str, IssuerTags]
-    """
-    Tag map keyed by issuer.
     """
 
 class IvControls(TypedDict):
@@ -1402,6 +1243,10 @@ class LevelValuesDelta(TypedDict):
     Per-level bucket-value deltas produced by [`decompose_period`].
     """
 
+    changed_membership: list[str]
+    """
+    Continuing buckets with a change in contributing issuers.
+    """
     deltas: dict[str, float]
     """
     Bucket → `(to.values[bucket] - from.values[bucket])`. Only buckets
@@ -1411,32 +1256,17 @@ class LevelValuesDelta(TypedDict):
     """
     Dimension for this level.
     """
+    entered_buckets: list[str]
+    """
+    Buckets present only at the end of the period.
+    """
+    exited_buckets: list[str]
+    """
+    Buckets present only at the start of the period.
+    """
     level_index: int
     """
     Zero-based level index, mirroring [`LevelValuesAtDate::level_index`].
-    """
-
-class LevelsAtDateDict(TypedDict):
-    """
-    Snapshot of all hierarchy-level factor values at a single date, produced from observed issuer spreads.
-    """
-
-    adder: dict[str, float]
-    """
-    Per-issuer residual after peeling generic + every level.
-    """
-    by_level: list[LevelValuesAtDate]
-    """
-    Per-level bucket values, in hierarchy spec order.
-    """
-    date: DateWire
-    """
-    Date the spreads were observed.
-    """
-    generic: float
-    """
-    Generic (PC) factor value at `date`. Equal to the input
-    `observed_generic` and propagated unchanged.
     """
 
 class LeverageImpactDict(TypedDict):
@@ -2413,6 +2243,8 @@ PeriodDecompositionDict = TypedDict(
         "by_level": list[LevelValuesDelta],
         "d_adder": dict[str, float],
         "d_generic": float,
+        "entered_issuers": list[Id],
+        "exited_issuers": list[Id],
         "from": DateWire,
         "to": DateWire,
     },
@@ -2966,6 +2798,32 @@ class SimulatedPathsDict(TypedDict):
     num_steps: int
     times: list[float]
 
+class SnapshotIssuer(TypedDict):
+    """
+    Frozen issuer metadata needed to identify each level's contributors.
+    """
+
+    betas: IssuerBetas
+    """
+    Applied generic and per-level loadings.
+    """
+    folded: list[bool]
+    """
+    Structural exclusions in model order, independent of estimated zeros.
+    """
+    proxy_source: NotRequired[str | None]
+    """
+    Authorization source for an issuer outside the calibrated universe.
+    """
+    spread_duration: NotRequired[float | None]
+    """
+    Sourced spread duration in years for DTS weighting.
+    """
+    tags: IssuerTags
+    """
+    Model or explicitly authorized taxonomy.
+    """
+
 class SpreadVolatilityRelative(TypedDict):
     """
     Decimal relative spread standard deviation.
@@ -3448,56 +3306,6 @@ class CollateralPieceDict(TypedDict):
     Liquidation haircut in \\[0, 1\\]. Applied as: liquidation_value = book_value * (1 - haircut).
     """
 
-class CreditCalibrationInputs(TypedDict):
-    """
-    Typed issuer histories, tags, generic factor series, anchor date, and overrides for one credit calibration run.
-    """
-
-    as_of: DateWire
-    """
-    Calibration anchor date (must appear in `history_panel.dates`).
-    """
-    as_of_spreads: dict[str, float]
-    """
-    Issuer spreads at `as_of` in decimal units (level space).
-    """
-    generic_factor: GenericFactorSeries
-    """
-    Generic factor series + spec.
-    """
-    history_panel: HistoryPanel
-    """
-    Complete regular issuer-spread history in decimal units.
-    """
-    idiosyncratic_overrides: dict[str, float]
-    """
-    Optional annualized idiosyncratic volatility overrides, in decimal
-    spread per square-root year (`0.001` means 10 bp per square-root year).
-
-    Caller-supplied values take precedence over history, peer-proxy, and
-    global-default adder-vol estimates. Values must be finite and
-    non-negative; calibration converts them to the model's bp units.
-    """
-    issuer_tags: IssuerTagPanel
-    """
-    Per-issuer hierarchy tags (point-in-time).
-    """
-    spread_durations: NotRequired[dict[str, float]]
-    """
-    Option-adjusted spread duration in **years** (`> 0`) per issuer.
-
-    Required when
-    [`CreditCalibrationConfig::bucket_weighting`][super::config::CreditCalibrationConfig::bucket_weighting]
-    is [`BucketWeighting::Dts`][super::config::BucketWeighting::Dts].
-    The historical peel weights each date by contemporaneous DTS
-    (`SD × panel spread_bp` at that date); the anchor uses as-of DTS.
-    Persisted on each
-    [`IssuerBetaRow`][crate::credit::hierarchy::IssuerBetaRow] so
-    decompose can rebuild DTS from the current spread. The duration is a
-    single value across the calibration window (no per-date duration
-    series).
-    """
-
 class CreditScoreRequestOhlsonOScore(TypedDict):
     """
     [`ohlson_o_score`]: Ohlson O-Score logistic model.
@@ -3734,6 +3542,37 @@ class GeneratorMatrixDict(TypedDict):
     regularization_l1: NotRequired[float]
     round_trip_error: NotRequired[float]
     scale: RatingScale
+
+class LevelsAtDateDict(TypedDict):
+    """
+    Snapshot of all hierarchy-level factor values at a single date, produced from observed issuer spreads.
+    """
+
+    adder: dict[str, float]
+    """
+    Per-issuer residual after peeling generic + every level.
+    """
+    basis: str
+    """
+    Content identity of the frozen credit model.
+    """
+    by_level: list[LevelValuesAtDate]
+    """
+    Per-level bucket values, in hierarchy spec order.
+    """
+    date: DateWire
+    """
+    Date the spreads were observed.
+    """
+    generic: float
+    """
+    Generic (PC) factor value at `date`. Equal to the input
+    `observed_generic` and propagated unchanged.
+    """
+    issuers: dict[str, SnapshotIssuer]
+    """
+    Resolved assignments of observed issuers, including admitted proxies.
+    """
 
 class LiquidityProfileDict(TypedDict):
     """
@@ -4334,6 +4173,7 @@ __all__ = [
     "BaseVolatility",
     "BetaRecovery",
     "BetaShrinkage",
+    "BetaSource",
     "BrownianParams",
     "BsGreeks",
     "BucketSizeThresholds",
@@ -4372,6 +4212,7 @@ __all__ = [
     "CreditFactorModelSchema",
     "CreditHierarchicalConfig",
     "CreditHierarchySpec",
+    "CreditModelSource",
     "CreditScoreReport",
     "CreditScoreRequest",
     "CreditState",
@@ -4450,6 +4291,7 @@ __all__ = [
     "IssuerBetaPolicy",
     "IssuerBetaRow",
     "IssuerBetas",
+    "IssuerProxy",
     "IssuerTagPanel",
     "IssuerTags",
     "IvControls",
@@ -4470,6 +4312,7 @@ __all__ = [
     "LmeTerms",
     "LmeType",
     "LmmParams",
+    "LoadingDecision",
     "LocalVolGridKind",
     "LocalVolParams",
     "LocalVolSurface",
@@ -4547,6 +4390,7 @@ __all__ = [
     "RecoverySpec",
     "RecoveryWaterfallResult",
     "ResidualContributionSource",
+    "ResidualUnavailable",
     "RiskBudgetResult",
     "RiskDecomposition",
     "RiskMeasure",
@@ -4566,7 +4410,10 @@ __all__ = [
     "SeedWire",
     "SeniorityCalibration",
     "SeniorityClass",
+    "SeriesAuthority",
+    "SettlementSource",
     "SimulatedPaths",
+    "SnapshotIssuer",
     "SobolConstruction",
     "SobolProfile",
     "SpreadVolatility",

@@ -132,7 +132,7 @@ fn ir_convexity_with_a_linked_projection_matches_a_single_discount_source_bump()
 
     // Offline ACT/360 quarterly cashflows at 4%, with adjusted SOFR
     // daily discount-ratio products. USD per decimal rate squared, 1 bp central stencil.
-    let expected = 23_786_640.245_816_67_f64;
+    let expected = 23_786_637.968_641_996_f64;
     let actual = metric(&swap, &market, as_of, MetricId::IrConvexity, "ir_convexity");
     assert_eq!(
         metric(

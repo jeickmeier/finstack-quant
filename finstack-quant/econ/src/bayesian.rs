@@ -9,6 +9,7 @@ use crate::{
     VarSpec, check_names, check_workspace,
     series::var::{self, ROOT_LIMIT},
 };
+use finstack_quant_core::math::elementary;
 use finstack_quant_core::{
     Error, Result,
     math::{
@@ -259,7 +260,8 @@ fn training_scales(x: &[f64], k: usize) -> Result<Vec<f64>> {
             let s: Vec<_> = x.chunks_exact(k).map(|row| row[i]).collect();
             let n = s.len() - 1;
             let ar = LeastSquares::fit(&s[..n], 1, &s[1..], true, None)?;
-            let sd = ar.residuals().iter().copied().fold(0.0, f64::hypot) / (n as f64).sqrt();
+            let sd =
+                ar.residuals().iter().copied().fold(0.0, elementary::hypot) / (n as f64).sqrt();
             let spread = s.iter().map(|y| (y - s[0]).abs()).fold(0., f64::max);
             if !sd.is_finite() || sd <= 32. * f64::EPSILON * spread {
                 return Err(Error::Validation(
@@ -308,7 +310,7 @@ fn posterior(x: &[f64], spec: &BvarSpec, scales: &[f64], tightness: f64) -> Resu
     }
     for j in 0..width {
         let lag = (j / k + 1) as f64;
-        let root = scales[j % k] * lag.powf(spec.decay) / tightness;
+        let root = scales[j % k] * elementary::pow(lag, spec.decay) / tightness;
         if !root.is_finite() || root <= 0. {
             return Err(numerical());
         }
@@ -320,7 +322,7 @@ fn posterior(x: &[f64], spec: &BvarSpec, scales: &[f64], tightness: f64) -> Resu
     for j in 0..k {
         augmented[(n + m + j, m + j)] = scales[j];
     }
-    let log_prior = neumaier_sum((0..m).map(|j| augmented[(n + j, j)].ln()))?;
+    let log_prior = neumaier_sum((0..m).map(|j| elementary::log(augmented[(n + j, j)])))?;
     let upper = augmented.qr().unpack_r();
     let rx = upper.view((0, 0), (m, m)).into_owned();
     let ry = upper.view((m, m), (k, k)).into_owned();
@@ -335,10 +337,10 @@ fn posterior(x: &[f64], spec: &BvarSpec, scales: &[f64], tightness: f64) -> Resu
             .collect::<Result<Vec<_>>>()?;
         neumaier_sum(terms)
     };
-    let evidence = -0.5 * (n * k) as f64 * std::f64::consts::PI.ln()
-        + k as f64 * (log_prior - neumaier_sum(rx.diagonal().iter().map(|x| x.ln()))?)
-        + df0 as f64 * neumaier_sum(scales.iter().map(|s| s.ln()))?
-        - df as f64 * neumaier_sum(ry.diagonal().iter().map(|x| x.ln()))?
+    let evidence = -0.5 * (n * k) as f64 * elementary::log(std::f64::consts::PI)
+        + k as f64 * (log_prior - neumaier_sum(rx.diagonal().iter().map(|x| elementary::log(*x)))?)
+        + df0 as f64 * neumaier_sum(scales.iter().map(|s| elementary::log(*s)))?
+        - df as f64 * neumaier_sum(ry.diagonal().iter().map(|x| elementary::log(*x)))?
         + gamma(df)?
         - gamma(df0)?;
     Ok(Posterior {

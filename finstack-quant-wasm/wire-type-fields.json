@@ -103,7 +103,16 @@
   ],
   "Aggregation": [],
   "AllNodes": [],
-  "AllocationCovarianceProvenance": ["horizon", "source", "strategy_ids", "values"],
+  "AllocationCovarianceProvenance": [
+    "column_ids",
+    "currency",
+    "cutoff",
+    "horizon",
+    "return_basis",
+    "source",
+    "strategy_ids",
+    "values"
+  ],
   "AllocationDiagnostics": [
     "capital_decimal_places",
     "leverage",
@@ -115,7 +124,15 @@
     "weights_sum"
   ],
   "AllocationMode": [],
-  "AllocationSampleProvenance": ["currency", "dates", "return_basis"],
+  "AllocationSampleProvenance": [
+    "currency",
+    "cutoff",
+    "dates",
+    "fees",
+    "flows",
+    "return_basis",
+    "sampling"
+  ],
   "AllocationSampleSummary": [
     "currency",
     "end_date",
@@ -637,6 +654,7 @@
   "BetaRecovery": ["alpha", "beta_param", "mean", "std_dev"],
   "BetaResult": ["beta", "ci_lower", "ci_upper", "confidence_level", "n_obs", "std_err"],
   "BetaShrinkage": [],
+  "BetaSource": [],
   "BinOp": [],
   "Bond": [
     "attributes",
@@ -1227,7 +1245,8 @@
     "principal_date",
     "principal_delta",
     "rate",
-    "reset_date"
+    "reset_date",
+    "settlement_source"
   ],
   "CashFlowAccrual": [
     "context",
@@ -1319,6 +1338,7 @@
     "pv",
     "rate",
     "reset_date",
+    "settlement_source",
     "survival_probability",
     "year_fraction"
   ],
@@ -2342,12 +2362,15 @@
     "turnover"
   ],
   "CreditCalibrationConfig": [
+    "allow_global_residual_proxy",
+    "allow_unit_beta_proxy",
     "beta_shrinkage",
     "bucket_weighting",
     "correlation_repair",
     "covariance_strategy",
     "hierarchy",
     "min_bucket_size_per_level",
+    "min_residual_peers",
     "panel_frequency",
     "policy",
     "use_returns_or_levels",
@@ -2469,6 +2492,7 @@
     "panel_frequency",
     "policy",
     "schema",
+    "source",
     "static_correlation",
     "use_returns_or_levels",
     "vol_state"
@@ -2479,6 +2503,7 @@
     "hierarchy",
     "horizon_years",
     "issuer_betas",
+    "proxies",
     "require_issuer_id"
   ],
   "CreditHierarchySpec": ["levels"],
@@ -2526,6 +2551,7 @@
     "stochastic_prepay_spec",
     "stochastic_recovery_spec"
   ],
+  "CreditModelSource": [],
   "CreditOpportunity": [
     "as_of",
     "commitment_ratio",
@@ -4609,6 +4635,7 @@
     "close_series_id",
     "day_count",
     "domestic_discount_curve_id",
+    "fixing_value_lag_days",
     "foreign_discount_curve_id",
     "high_series_id",
     "id",
@@ -4621,7 +4648,9 @@
     "observation_end_of_month",
     "observation_frequency",
     "open_series_id",
+    "payment",
     "previous_close_date",
+    "publication",
     "quote_calendar_id",
     "quote_currency",
     "realized_var_method",
@@ -5232,12 +5261,14 @@
     "fit_quality",
     "issuer_id",
     "level_fit_quality",
+    "loadings",
     "mode",
     "spread_duration",
     "tags"
   ],
   "IssuerBetas": ["levels", "pc"],
   "IssuerEffect": ["count", "issuer", "offset", "sector", "weight"],
+  "IssuerProxy": ["betas", "source", "spread_duration", "tags"],
   "IssuerTagPanel": ["tags"],
   "IssuerTags": [],
   "ItemCoverage": [
@@ -5428,10 +5459,17 @@
   "LevelPaymentResetPolicy": [],
   "LevelPnl": ["by_bucket", "level_name", "total"],
   "LevelValuesAtDate": ["dimension", "level_index", "values"],
-  "LevelValuesDelta": ["deltas", "dimension", "level_index"],
+  "LevelValuesDelta": [
+    "changed_membership",
+    "deltas",
+    "dimension",
+    "entered_buckets",
+    "exited_buckets",
+    "level_index"
+  ],
   "LevelVolContribution": ["by_bucket", "level_name", "total"],
   "LevelsAtAnchor": ["by_level", "pc"],
-  "LevelsAtDate": ["adder", "by_level", "date", "generic"],
+  "LevelsAtDate": ["adder", "basis", "by_level", "date", "generic", "issuers"],
   "LeverageHazardMap": [],
   "LeverageImpact": [
     "leverage_reduction",
@@ -5595,6 +5633,7 @@
     "vol_values"
   ],
   "LoadPhase": [],
+  "LoadingDecision": ["aligned_count", "applied", "raw_slope", "reason", "source"],
   "LoanCall": ["call_type", "date", "price_pct_of_par"],
   "LoanCallSchedule": ["calls"],
   "LoanCallType": [],
@@ -6607,7 +6646,15 @@
   "PeriodBasis": [],
   "PeriodCalendar": [],
   "PeriodDateConvention": [],
-  "PeriodDecomposition": ["by_level", "d_adder", "d_generic", "from", "to"],
+  "PeriodDecomposition": [
+    "by_level",
+    "d_adder",
+    "d_generic",
+    "entered_issuers",
+    "exited_issuers",
+    "from",
+    "to"
+  ],
   "PeriodDiagnostics": [
     "coverage_tests",
     "credit_enhancement",
@@ -7646,6 +7693,7 @@
   "ResettingSide": [],
   "ResidualContributionSource": ["kind"],
   "ResidualDependence": ["max_absolute_correlation", "n_obs", "pairs"],
+  "ResidualUnavailable": [],
   "ResidualUnits": [],
   "ResidualWeightingScheme": [],
   "ResolutionMode": [],
@@ -7987,7 +8035,14 @@
   "SampleRow": ["available", "entity", "id", "period", "period_end", "revision", "values"],
   "SampleSpec": ["as_of", "data_cutoff", "lag", "lead", "names", "peers", "rows", "units"],
   "Sampling": ["type"],
-  "ScalarTimeSeries": ["currency", "extrapolation", "id", "interpolation", "observations"],
+  "ScalarTimeSeries": [
+    "authority",
+    "currency",
+    "extrapolation",
+    "id",
+    "interpolation",
+    "observations"
+  ],
   "Scenario": ["name", "restrictions"],
   "ScenarioAttributionView": [
     "contract_pnl",
@@ -8174,8 +8229,10 @@
   ],
   "SensitivityTarget": ["kind"],
   "SerialMomentTest": ["p_value", "pairs", "statistic", "unavailable"],
+  "SeriesAuthority": ["basis", "source", "version"],
   "SeriesExtrapolation": [],
   "SeriesInterpolation": [],
+  "SettlementSource": ["authority", "cutoff", "id"],
   "SettlementType": [],
   "Severity": [],
   "SharpeSpec": ["bandwidth", "level", "periods_per_year"],
@@ -8304,6 +8361,7 @@
   "SimulationSpec": ["replications", "retain_draws", "seed"],
   "SkipReason": [],
   "SkippedMetric": ["metric_id", "position_id", "value"],
+  "SnapshotIssuer": ["betas", "folded", "proxy_source", "spread_duration", "tags"],
   "Snowball": [
     "attributes",
     "coupon_cap",
@@ -9069,6 +9127,9 @@
   ],
   "VarSpec": ["horizon", "intercept", "lags", "names"],
   "VarianceConfig": ["baseline_label", "comparison_label", "metrics", "periods"],
+  "VariancePayment": ["status"],
+  "VariancePhase": [],
+  "VariancePublication": ["as_of", "basis", "phase", "source", "version"],
   "VarianceRatio": ["adjusted_p_value", "horizon", "p_value", "ratio", "statistic"],
   "VarianceRatioTest": ["n_obs", "tests"],
   "VarianceReport": ["baseline_label", "comparison_label", "rows"],
@@ -9091,7 +9152,9 @@
     "observation_end_of_month",
     "observation_frequency",
     "open_series_id",
+    "payment",
     "previous_close_date",
+    "publication",
     "realized_var_method",
     "scenario_pricing_overrides",
     "settlement_date",
@@ -9301,7 +9364,7 @@
     "recipients",
     "tests"
   ],
-  "WeightAllocationResult": ["allocations", "diagnostics", "scheme"],
+  "WeightAllocationResult": ["allocations", "diagnostics", "scheme", "source"],
   "WeightAllocationSpec": [
     "capital_decimal_places",
     "covariance",

@@ -20,7 +20,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/cashflow/1/cashflow_schedule.schema.json",
-      "bytes": 73953,
+      "bytes": 75665,
       "kind": "output",
       "path": "schemas/cashflow/1/cashflow_schedule.schema.json",
       "summary": "Ordered classified cashflows with their notional, day count and schedule metadata.",
@@ -119,7 +119,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/cashflow/1/sculpted_debt_result.schema.json",
-      "bytes": 85272,
+      "bytes": 86984,
       "kind": "output",
       "path": "schemas/cashflow/1/sculpted_debt_result.schema.json",
       "summary": "Sized principal, binding constraint, CustomPrincipal amortization, materialized CashFlowSchedule, and per-period DSCR diagnostics.",

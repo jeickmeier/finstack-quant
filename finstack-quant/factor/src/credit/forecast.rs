@@ -2,6 +2,7 @@
 
 use crate::credit::hierarchy::CreditFactorModel;
 use crate::{FactorCovarianceMatrix, FactorModelConfig, MatchingConfig, RiskMeasure};
+use finstack_quant_core::math::scaled::ScaledFloat;
 use finstack_quant_core::types::IssuerId;
 use finstack_quant_core::validation::validate_f64_non_negative;
 use finstack_quant_core::{Error, Result};
@@ -39,7 +40,12 @@ impl<'a> FactorCovarianceForecast<'a> {
         validate_f64_non_negative(years, "forecast years")?;
         self.model.validate()?;
         let covariance = &self.model.config.covariance;
-        let data = covariance.as_slice().iter().map(|v| v * years).collect();
+        let horizon = ScaledFloat::new(years);
+        let data = covariance
+            .as_slice()
+            .iter()
+            .map(|&v| ScaledFloat::new(v).mul_scaled(horizon).checked_value())
+            .collect::<Result<Vec<_>>>()?;
         FactorCovarianceMatrix::new(covariance.factor_ids().to_vec(), data)
     }
 
@@ -54,17 +60,14 @@ impl<'a> FactorCovarianceForecast<'a> {
     /// # Errors
     ///
     /// Rejects missing issuer state, invalid horizons and invalid annual or
-    /// scaled variances, including malformed issuer state at zero years.
+    /// unrepresentable volatility, including malformed issuer state at zero years.
     pub fn idiosyncratic_vol(&self, issuer_id: &IssuerId, years: f64) -> Result<f64> {
         validate_f64_non_negative(years, "forecast years")?;
-        self.model.validate_annual_basis()?;
-        let variance = self.model.annual_issuer_variance(issuer_id)? * years;
-        if !variance.is_finite() {
-            return Err(Error::Validation(format!(
-                "invalid idiosyncratic variance {variance} for issuer {issuer_id}"
-            )));
-        }
-        Ok(variance.sqrt())
+        self.model.validate()?;
+        ScaledFloat::new(self.model.annual_issuer_variance(issuer_id)?)
+            .mul_scaled(ScaledFloat::new(years))
+            .sqrt()?
+            .checked_value()
     }
 
     /// Build a validated portfolio configuration for the requested horizon.
@@ -155,8 +158,9 @@ mod tests {
         factor_vols.insert(rates, VolModel::Sample { variance: 0.04 });
         factor_vols.insert(credit, VolModel::Sample { variance: 0.04 });
 
-        CreditFactorModel {
+        CreditFactorModel::try_from(crate::credit::hierarchy::CreditModelData {
             schema: CreditFactorModelSchema::CURRENT,
+            source: crate::credit::hierarchy::CreditModelSource::Supplied,
             as_of: create_date(2024, Month::March, 29).expect("valid date"),
             calibration_window: DateRange {
                 start: create_date(2022, Month::March, 29).expect("valid date"),
@@ -201,7 +205,8 @@ mod tests {
                 tag_taxonomy: BTreeMap::new(),
                 covariance: None,
             },
-        }
+        })
+        .expect("valid supplied credit model")
     }
 
     #[test]
@@ -303,27 +308,29 @@ mod tests {
         }
     }
 
-    fn issuer_fixture(vol: f64, variance: f64) -> (CreditFactorModel, IssuerId) {
-        let mut model: CreditFactorModel = serde_json::from_str(include_str!(
+    fn issuer_fixture(decimal_vol: f64) -> (CreditFactorModel, IssuerId) {
+        use crate::credit::{calibration::CreditCalibrator, hierarchy::CreditModelSource};
+        let model: CreditFactorModel = serde_json::from_str(include_str!(
             "../../tests/data/canonical/credit_factor_model.json"
         ))
         .unwrap();
-        let MatchingConfig::CreditHierarchical(credit) = &mut model.config.matching else {
-            unreachable!("canonical credit config")
-        };
         let issuer = model.issuer_betas[0].issuer_id.clone();
-        model.issuer_betas[0].adder_vol_annualized = vol;
-        credit.issuer_betas[0].adder_vol_annualized = vol;
-        model
-            .vol_state
-            .idiosyncratic
-            .insert(issuer.clone(), VolModel::Sample { variance });
+        let CreditModelSource::CalibratedV1 {
+            config, mut inputs, ..
+        } = model.source.clone()
+        else {
+            unreachable!("canonical calibration")
+        };
+        inputs
+            .idiosyncratic_overrides
+            .insert(issuer.clone(), decimal_vol);
+        let model = CreditCalibrator::new(*config).calibrate(*inputs).unwrap();
         (model, issuer)
     }
 
     #[test]
     fn idiosyncratic_forecast_uses_issuer_state() {
-        let (model, issuer) = issuer_fixture(0.3, 0.09);
+        let (model, issuer) = issuer_fixture(0.00003);
         let forecast = FactorCovarianceForecast::new(&model);
 
         let vol = forecast
@@ -337,16 +344,19 @@ mod tests {
         );
     }
 
-    /// The forecast never returns a non-finite vol: an overflowing horizon
-    /// is an error, so hosts need no output check of their own.
+    /// Independent annual-volatility controls. Four years doubles the
+    /// 1e154 bp standard deviation. A 1e-16 year horizon scales 1e-154 bp
+    /// by 1e-8. Only the intermediate variances are outside binary64.
     #[test]
-    fn idiosyncratic_forecast_rejects_overflowing_horizon() {
-        let (model, issuer) = issuer_fixture(1e154, 1e308);
-        let forecast = FactorCovarianceForecast::new(&model);
-        let error = forecast
-            .idiosyncratic_vol(&issuer, 10.0)
-            .expect_err("1e308 * 10 overflows to inf");
-        assert!(error.to_string().contains("invalid idiosyncratic variance"));
+    fn idiosyncratic_forecast_retains_scale_through_the_root() {
+        for (decimal_vol, years, expected, tolerance) in
+            [(1e150, 4.0, 2e154, 4e138), (1e-158, 1e-16, 1e-162, 4e-178)]
+        {
+            let (model, issuer) = issuer_fixture(decimal_vol);
+            let forecast = FactorCovarianceForecast::new(&model);
+            let actual = forecast.idiosyncratic_vol(&issuer, years).unwrap();
+            assert!((actual - expected).abs() <= tolerance);
+        }
     }
 
     #[test]
@@ -362,7 +372,8 @@ mod tests {
                 variance: 999_999.0,
             },
         );
-        let bad_json = serde_json::to_string(&model).unwrap();
+        assert!(model.to_json().is_err());
+        let bad_json = serde_json::to_string(&*model).unwrap();
         assert!(CreditFactorModel::from_json(&bad_json).is_err());
         assert!(serde_json::from_str::<CreditFactorModel>(&bad_json).is_err());
         let forecast = FactorCovarianceForecast::new(&model);
@@ -388,7 +399,8 @@ mod tests {
         let forecast = FactorCovarianceForecast::new(&model);
         assert!(forecast.idiosyncratic_vol(issuer, 1.0).is_err());
         assert!(forecast.covariance_at(1.0).is_err());
-        assert!(CreditFactorModel::from_json(&serde_json::to_string(&model).unwrap()).is_err());
+        assert!(model.to_json().is_err());
+        assert!(CreditFactorModel::from_json(&serde_json::to_string(&*model).unwrap()).is_err());
     }
 
     #[test]
@@ -397,7 +409,7 @@ mod tests {
             "../../tests/data/canonical/credit_factor_model.json"
         ))
         .unwrap();
-        let mut config = model.config;
+        let mut config = model.config.clone();
         let MatchingConfig::CreditHierarchical(mut credit) = config.matching else {
             unreachable!("canonical credit config")
         };
@@ -432,11 +444,7 @@ mod tests {
 
     #[test]
     fn factor_model_at_preserves_annual_issuer_data_and_carries_horizon() -> Result<()> {
-        let (mut model, issuer) = issuer_fixture(10.0, 100.0);
-        model
-            .vol_state
-            .idiosyncratic
-            .insert(issuer.clone(), VolModel::Ewma { variance: 100.0 });
+        let (mut model, issuer) = issuer_fixture(0.001);
         let forecast = FactorCovarianceForecast::new(&model);
         // Independent time scaling of the canonical generic variance and
         // 10 bp annual issuer volatility. ACT/252 for the ten-day point.

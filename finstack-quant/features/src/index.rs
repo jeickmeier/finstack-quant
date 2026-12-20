@@ -44,9 +44,58 @@ pub(crate) fn trailing_windows(
 
 /// Partition row indices into sorted buckets keyed by `K`, preserving row order.
 pub(crate) fn partition_by<K: Ord>(keys: impl Iterator<Item = K>) -> BTreeMap<K, Vec<usize>> {
+    #[cfg(test)]
+    PARTITION_BUILDS.set(PARTITION_BUILDS.get() + 1);
     let mut partitions: BTreeMap<K, Vec<usize>> = BTreeMap::new();
-    for (idx, key) in keys.enumerate() {
-        partitions.entry(key).or_default().push(idx);
+    // Date-major panels usually have long runs of one key. Insert just
+    // once per run, appending any later run in the original row order.
+    let mut rows = keys.enumerate().peekable();
+    while let Some((start, key)) = rows.next() {
+        let mut end = start + 1;
+        while rows.next_if(|(_, next)| *next == key).is_some() {
+            end += 1;
+        }
+        partitions.entry(key).or_default().extend(start..end);
     }
     partitions
+}
+
+#[cfg(test)]
+thread_local! {
+    static PARTITION_BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::PARTITION_BUILDS;
+    use crate::{risk_scaled_weights, transform_panel};
+
+    #[test]
+    fn partition_builds_for_weight_routes() {
+        PARTITION_BUILDS.set(0);
+        let inputs = serde_json::from_str(
+            r#"{
+            "values":[1,2,3,4],"time_key":["a","a","b","b"],
+            "operations":[
+              {"family":"cross_sectional","name":"rank","op":"rank"},
+              {"family":"cross_sectional","name":"weights","op":"long_short_weights","input":"rank"}
+            ]}"#,
+        )
+        .unwrap();
+        let result = transform_panel(&inputs).unwrap();
+        assert_eq!(PARTITION_BUILDS.get(), 1);
+        assert_eq!(
+            result.columns[1].values,
+            [Some(-0.5), Some(0.5), Some(-0.5), Some(0.5)]
+        );
+        PARTITION_BUILDS.set(0);
+        let weights = risk_scaled_weights(
+            &[Some(1.), Some(2.), None, Some(-1.)],
+            &["a", "a", "b", "b"].map(str::to_owned),
+            &[Some(1.), Some(1.), Some(1.), Some(1.)],
+        )
+        .unwrap();
+        assert_eq!(PARTITION_BUILDS.get(), 1);
+        assert_eq!(weights, [Some(-0.5), Some(0.5), None, Some(0.0)]);
+    }
 }

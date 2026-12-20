@@ -323,13 +323,23 @@ fn one_day_theta_across_cashflow_dates_is_never_notional_sized() {
     use std::collections::BTreeSet;
     // Physical deliveries do not have a standalone schedule. The levered
     // office example supplies DCF terms but no acquisition price.
+    // Both variance examples have future observations. Neither payment
+    // can enter a contractual cash ladder until the last fixing is public.
     const SCHEDULE_ERRORS: &[(&str, &str)] = &[
         ("agency_tba", "has no standalone cashflow schedule"),
         (
             "bond_future",
             "BondFuture physical delivery cannot be represented as a standalone cashflow schedule",
         ),
+        (
+            "fx_variance_swap",
+            "payoff is contingent on unpublished observations",
+        ),
         ("levered_real_estate_equity", "purchase_price is required"),
+        (
+            "variance_swap",
+            "settlement is contingent until all official observations are available",
+        ),
     ];
     const MISSING_RESET: &str = "requires fixings for index 'USD-SOFR-3M' on 2023-12-28";
     type Payment = (&'static str, Result<f64, &'static str>);

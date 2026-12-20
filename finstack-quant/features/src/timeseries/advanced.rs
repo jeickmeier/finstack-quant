@@ -1,7 +1,7 @@
 //! Advanced rolling time-series helpers.
 
 use crate::types::{f64_param, finite};
-use finstack_quant_core::math::stats;
+use finstack_quant_core::math::{elementary, stats};
 use finstack_quant_core::{Error, Result};
 use serde_json::Value;
 
@@ -31,9 +31,12 @@ pub(super) fn exponential_decay_weights(
     values: &[Option<f64>],
     indices: &[usize],
     window: usize,
-    decay: f64,
+    log_decay: f64,
     output: &mut [Option<f64>],
 ) {
+    // Forming the decay first can round it to one and erase the
+    // difference from uniform weights. Keep its logarithm from half-life.
+    let increment = elementary::expm1(log_decay);
     for (idx, window_indices) in crate::index::trailing_windows(indices, window) {
         if finite(values[idx]).is_none() {
             continue;
@@ -42,16 +45,7 @@ pub(super) fn exponential_decay_weights(
             .iter()
             .filter(|window_idx| finite(values[**window_idx]).is_some())
             .count();
-        output[idx] = Some(if finite_count <= 1 || decay == 0.0 {
-            1.0
-        } else if (1.0 - decay).abs() == 0.0 {
-            1.0 / (finite_count as f64)
-        } else {
-            let one_minus_decay = 1.0 - decay;
-            let p = (finite_count as f64) * (-one_minus_decay).ln_1p();
-            let one_minus_pow = if p <= -745.0 { 1.0 } else { -p.exp_m1() };
-            one_minus_decay / one_minus_pow
-        });
+        output[idx] = Some(increment / elementary::expm1(finite_count as f64 * log_decay));
     }
 }
 
@@ -116,16 +110,16 @@ pub(super) fn rolling_sharpe(values: &[f64], risk_free: f64) -> Result<Option<f6
 
 pub(super) fn hampel_value(
     current: Option<f64>,
-    sample: &[f64],
+    sample: &mut [f64],
     threshold: f64,
 ) -> Result<Option<f64>> {
     let Some(current) = current else {
         return Ok(None);
     };
-    let Some(mad) = stats::scaled_median_mad(sample)? else {
+    let Some(mad) = stats::scaled_median_mad_in_place(sample)? else {
         return Ok(None);
     };
-    if mad.exceeds_scaled_threshold(current, threshold * crate::types::MAD_NORMAL_CONSISTENCY)? {
+    if mad.exceeds_scaled_threshold(current, threshold, crate::types::MAD_NORMAL_CONSISTENCY)? {
         Ok(Some(mad.median()))
     } else {
         Ok(Some(current))

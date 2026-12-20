@@ -6,10 +6,14 @@ use super::JsPortfolio;
 use crate::api::core::market_context::JsMarketContext;
 use crate::api::models::factor::credit::JsCreditFactorModel;
 use crate::utils::date::parse_iso_date;
-use crate::utils::input::{from_js_json, js_bool, js_string};
+use crate::utils::input::{
+    from_js_json, invalid_type, js_bool, js_object_prop, js_string, json_text,
+};
 use crate::utils::{to_js_err, to_js_value};
 use finstack_quant_factor::{FactorId, FactorModelConfig};
-use finstack_quant_portfolio::allocation::{self, WeightAllocationSpec};
+use finstack_quant_portfolio::allocation::{
+    self, AllocationCovarianceProvenance, WeightAllocationResult, WeightAllocationSpec,
+};
 use finstack_quant_portfolio::factor_model::{self as fm, FactorModel, PositionChange};
 use finstack_quant_portfolio::sensitivity::SensitivityMatrixJson;
 use wasm_bindgen::prelude::*;
@@ -80,7 +84,10 @@ impl JsFactorModel {
     /// Match every position's market dependencies to the configured factors.
     ///
     /// Returns the `FactorAssignmentReport`: per-position `assignments` and
-    /// the `unmatched` dependencies.
+    /// the `unmatched` dependencies. Credit matching uses the exact
+    /// `credit::issuer_id` row first. An unknown name needs an explicit
+    /// `credit_hierarchical.proxies` entry to receive systematic exposure.
+    /// A proxy supplies no issuer residual volatility or issuer attribution.
     /// @param portfolio - Built portfolio whose instrument dependencies are mapped.
     /// @param market - `core.MarketContext` handle used to resolve credit-index aggregates.
     /// @returns The `FactorAssignmentReport`.
@@ -262,33 +269,145 @@ impl JsFactorModel {
     }
 }
 
+fn check_js_sequence_len(value: &JsValue, label: &str) -> Result<Option<usize>, JsValue> {
+    if value.dyn_ref::<js_sys::DataView>().is_some() {
+        return Err(invalid_type(label, "DataView is not a JSON sequence"));
+    }
+    if js_sys::Array::is_array(value) || js_sys::ArrayBuffer::is_view(value) {
+        let width = js_object_prop(&js_sys::Object::from(value.clone()), "length")
+            .map_err(|_| invalid_type(label, "cannot read sequence length"))?;
+        return Ok(width.as_f64().map(|n| n as usize));
+    }
+    Ok(None)
+}
+
+// The strict JSON bridge copies JS arrays. Bound covariance axes, typed arrays,
+// and return histories first so oversized inputs cannot materialize in WASM memory.
+fn check_allocation_axes(value: &JsValue, path: &[&str]) -> Result<(), JsValue> {
+    let root = if path.len() > 1 && value.is_object() {
+        js_object_prop(&js_sys::Object::from(value.clone()), path[0])
+            .map_err(|_| invalid_type(path[0], "cannot read allocation property"))?
+    } else {
+        value.clone()
+    };
+    if !root.is_object() {
+        return Ok(());
+    }
+    let root_obj = js_sys::Object::from(root);
+    if let Ok(covariance) = js_object_prop(&root_obj, "covariance")
+        && covariance.is_object()
+    {
+        let cov_obj = js_sys::Object::from(covariance);
+        for axis in ["strategy_ids", "column_ids"] {
+            if let Ok(ids) = js_object_prop(&cov_obj, axis)
+                && let Some(n) = check_js_sequence_len(&ids, axis)?
+            {
+                AllocationCovarianceProvenance::check_shape(n, n).map_err(to_js_err)?;
+            }
+        }
+        if let Ok(values) = js_object_prop(&cov_obj, "values") {
+            if let Some(rows) = values.dyn_ref::<js_sys::Array>() {
+                let n = rows.length() as usize;
+                AllocationCovarianceProvenance::check_shape(n, n).map_err(to_js_err)?;
+                for row in rows.iter() {
+                    if let Some(columns) = check_js_sequence_len(&row, "covariance.values")? {
+                        AllocationCovarianceProvenance::check_shape(columns, columns)
+                            .map_err(to_js_err)?;
+                        AllocationCovarianceProvenance::check_shape(n, columns)
+                            .map_err(to_js_err)?;
+                    }
+                }
+            } else if let Some(len) = check_js_sequence_len(&values, "covariance.values")?
+                && len.saturating_mul(2 * std::mem::size_of::<f64>())
+                    > finstack_quant_core::math::MAX_WORKSPACE_BYTES
+            {
+                return Err(to_js_err(
+                    finstack_quant_portfolio::Error::contract_limit_exceeded(
+                        "allocation covariance bytes",
+                        len.saturating_mul(2 * std::mem::size_of::<f64>()),
+                        finstack_quant_core::math::MAX_WORKSPACE_BYTES,
+                    ),
+                ));
+            }
+        }
+    }
+    if let Ok(strategies) = js_object_prop(&root_obj, "strategies")
+        && let Some(rows) = strategies.dyn_ref::<js_sys::Array>()
+    {
+        let mut total_returns = 0usize;
+        for row in rows.iter() {
+            if row.is_object()
+                && let Ok(returns) = js_object_prop(&js_sys::Object::from(row), "returns")
+                && let Some(len) = check_js_sequence_len(&returns, "strategies.returns")?
+            {
+                total_returns = total_returns.saturating_add(len);
+                let bytes = total_returns.saturating_mul(2 * std::mem::size_of::<f64>());
+                if bytes > finstack_quant_core::math::MAX_WORKSPACE_BYTES {
+                    return Err(to_js_err(
+                        finstack_quant_portfolio::Error::contract_limit_exceeded(
+                            "allocation return history bytes",
+                            bytes,
+                            finstack_quant_core::math::MAX_WORKSPACE_BYTES,
+                        ),
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Allocate strategy weights and exact capital amounts from a `WeightAllocationSpec`.
 ///
-/// Returns the `WeightAllocationResult` object (`scheme`, per-strategy
+/// Returns the `WeightAllocationResult` object (complete replay `source`, `scheme`, per-strategy
 /// `allocations` with exact canonical `capital` strings and `capital_f64`
 /// presentation views, and portfolio/solver `diagnostics`). Exact fixed weights
-/// and risk budgets sum strictly to `1`; inverse-volatility weights require
-/// aligned sample metadata; risk budgeting uses deterministic cyclic coordinate
+/// and risk budgets must each sum exactly to `1` in their respective schemes.
+/// Inverse volatility requires aligned dates, sampling, cutoff date, return
+/// basis, currency and treatment of fees and flows. Risk budgeting requires
+/// both `strategy_ids` and `column_ids` in sleeve order, the covariance matrix,
+/// horizon, source, currency, return basis and cutoff date. It uses deterministic cyclic coordinate
 /// descent on strictly positive-definite active correlation blocks while
 /// admitting singular inactive sleeves.
 /// @param spec - `WeightAllocationSpec` object or JSON selecting the allocation scheme, exact `total_capital`, explicit `capital_decimal_places`, strategy inputs, and required provenance metadata.
-/// @returns The `WeightAllocationResult`.
+/// @returns The allocation with its ordered source request, exact decimal capital strings and checked diagnostics.
 ///
 /// # Errors
 ///
 /// Throws a `TypeError` (kind `invalid_type`) if `spec` is not a JSON string
 /// or plain object, a `FinstackError` with kind `validation` if it violates
 /// the `WeightAllocationSpec` schema, scheme separation, aligned sample rules,
-/// exact sum checks, or active-block positive definiteness, and a
+/// exact sum checks, matrix size or work limits, or active-block positive definiteness, and a
 /// `FinstackError` with kind `computation` if positive weights/capitals
 /// overflow or underflow or risk-budget solver sweeps are exhausted.
 #[wasm_bindgen(js_name = allocateWeights, unchecked_return_type = "WeightAllocationResult")]
 pub fn allocate_weights(
     #[wasm_bindgen(unchecked_param_type = "WeightAllocationSpec | string")] spec: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let spec: WeightAllocationSpec = from_js_json(&spec, "spec")?;
+    check_allocation_axes(&spec, &["covariance", "values"])?;
+    let spec = {
+        let text = json_text(&spec, "spec")?;
+        WeightAllocationSpec::from_json(&text).map_err(to_js_err)?
+    };
     let result = allocation::allocate_weights(&spec).map_err(to_js_err)?;
     to_js_value(&result)
+}
+
+/// Replay the original allocation once and verify every ordered row and diagnostic.
+///
+/// @param result - Allocation result or JSON text including its complete source request, ordered rows, exact decimal amounts and solver diagnostics.
+/// @returns The verified `WeightAllocationResult` object, including its source.
+/// @throws A TypeError with kind invalid_type for unsupported inputs, or a FinstackError with kind validation if decoding, size checks or replay fail.
+#[wasm_bindgen(js_name = validateWeightAllocationResult, unchecked_return_type = "WeightAllocationResult")]
+pub fn validate_weight_allocation_result(
+    #[wasm_bindgen(unchecked_param_type = "WeightAllocationResult | string")] result: JsValue,
+) -> Result<JsValue, JsValue> {
+    check_allocation_axes(&result, &["source", "covariance", "values"])?;
+    let verified = {
+        let text = json_text(&result, "result")?;
+        WeightAllocationResult::from_json(&text).map_err(to_js_err)?
+    };
+    to_js_value(&verified)
 }
 
 /// Build a credit volatility report from a risk decomposition and a credit factor model.

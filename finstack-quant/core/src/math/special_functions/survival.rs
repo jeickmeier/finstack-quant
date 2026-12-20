@@ -64,8 +64,13 @@ pub fn f_survival(x: f64, df1: usize, df2: usize) -> Result<f64> {
         // Cancel the large Stirling terms analytically near x = 1. The
         // ratios z / E[z] and (1-z) / E[1-z] are 1-b*t and 1+a*t.
         let t = (x - 1.0) / b.mul_add(x, a);
-        let geometry = a.mul_add((-b * t).ln_1p(), b * (a * t).ln_1p());
-        geometry + 0.5 * (a * b / ((a + b) * TAU)).ln() + stirling_correction(a + b)
+        let geometry = a.mul_add(
+            crate::math::elementary::log1p(-b * t),
+            b * crate::math::elementary::log1p(a * t),
+        );
+        geometry
+            + 0.5 * crate::math::elementary::log(a * b / ((a + b) * TAU))
+            + stirling_correction(a + b)
             - stirling_correction(a)
             - stirling_correction(b)
     } else {
@@ -73,7 +78,14 @@ pub fn f_survival(x: f64, df1: usize, df2: usize) -> Result<f64> {
     };
     // Large, comparable dfs near the centre can take many more updates
     // than the Student-t fraction with its fixed half shape.
-    Ok(log_regularized_beta_bounded(a, b, log_z, log_remaining, log_front, 4096)?.exp())
+    Ok(crate::math::elementary::exp(log_regularized_beta_bounded(
+        a,
+        b,
+        log_z,
+        log_remaining,
+        log_front,
+        4096,
+    )?))
 }
 
 /// Return the upper-tail probability `P(X > x)` for a central chi-squared variable.
@@ -114,7 +126,12 @@ pub fn chi_squared_survival(x: f64, df: usize) -> Result<f64> {
     if 0.25 * x > shape.mul_add(LN_2, 746.0) {
         return Ok(0.0);
     }
-    Ok(gamma_log_tail_direct(shape, 0.5 * x, x.ln() - LN_2, false)?.exp())
+    Ok(crate::math::elementary::exp(gamma_log_tail_direct(
+        shape,
+        0.5 * x,
+        crate::math::elementary::log(x) - LN_2,
+        false,
+    )?))
 }
 
 #[cfg(test)]

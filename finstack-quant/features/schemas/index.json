@@ -29,7 +29,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/features/1/panel_transform_spec.schema.json",
-      "bytes": 11991,
+      "bytes": 26347,
       "kind": "input",
       "path": "schemas/features/1/panel_transform_spec.schema.json",
       "summary": "Specification for a panel transform pipeline.",

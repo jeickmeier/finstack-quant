@@ -551,10 +551,12 @@ def spot_equity(index: int, suffix: str = "") -> tuple[Equity, str]:
 
 
 def variance_swap(index: int, suffix: str = "") -> tuple[VarianceSwap, str]:
-    """A USD 100,000 variance swap on SPX, daily close-to-close, to January 2026 to 2028.
+    """A USD 100,000 SPX variance swap starting 17 January 2025, with daily observations.
 
-    The variance strike is 0.04 to 0.055 (a volatility of 20% to 23.5%), and the swap is marked
-    at 20% implied volatility. Even indices receive variance.
+    The first close follows both dates of the 15–16 January attribution window.
+    The contracts mature in January 2026 to 2028. The variance strike is 0.04
+    to 0.055 (20% to 23.5% volatility) and the implied volatility is 20%.
+    Even indices receive variance.
     """
     strike_variance = 0.04 + 0.005 * (index % 4)
     side = "receive" if index % 2 == 0 else "pay"
@@ -564,12 +566,22 @@ def variance_swap(index: int, suffix: str = "") -> tuple[VarianceSwap, str]:
         .builder()
         .id(f"VARSWAP-{index}{suffix}")
         .underlying_ticker("SPX")
-        .spot_id("SPX")
+        .spot_id("SPX-SPOT")
+        .close_series_id("SPX")
         .vol_surface_id("SPX-VOL")
         .notional(Money(100_000, "USD"))
         .strike_variance(strike_variance)
-        .start_date(AS_OF)
+        .start_date(date(2025, 1, 17))
         .maturity(date(maturity_year, 1, 15))
+        .settlement_date(date(maturity_year, 1, 20))
+        .publication({
+            "as_of": AS_OF.isoformat(),
+            "phase": "before_close",
+            "source": "official",
+            "version": "final",
+            "basis": "raw",
+        })
+        .payment({"status": "unpaid"})
         .observation_frequency("1D")
         .observation_calendar_id("USNY")
         .realized_var_method("close_to_close")

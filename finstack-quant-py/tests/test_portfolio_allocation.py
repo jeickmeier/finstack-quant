@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 import pickle
 import subprocess
 import sys
@@ -78,15 +79,18 @@ assert allocate_weights(equal).allocations[0]['weight'] == 1.0
 
 errors = []
 for empty in ([], empty_matrix):
-    request = WeightAllocationSpec(
-        'risk_budget',
-        '100',
-        strategies,
-        capital_decimal_places=2,
-        covariance={'strategy_ids': ['a'], 'values': empty, 'horizon': 'annual', 'source': 'sample'},
-        risk_budget_controls={'tolerance': 1e-10, 'max_sweeps': 1000},
-    )
     try:
+        request = WeightAllocationSpec(
+            'risk_budget',
+            '100',
+            strategies,
+            capital_decimal_places=2,
+            covariance={
+                'strategy_ids': ['a'], 'column_ids': ['a'], 'values': empty, 'horizon': 'annual', 'source': 'sample',
+                'cutoff': '2025-01-03', 'currency': 'USD', 'return_basis': 'simple_total_return',
+            },
+            risk_budget_controls={'tolerance': 1e-10, 'max_sweeps': 1000},
+        )
         allocate_weights(request)
     except PortfolioError as error:
         errors.append(str(error))
@@ -101,7 +105,16 @@ assert len(errors) == 2 and errors[0] == errors[1]
 @pytest.mark.parametrize("values", [[[True]], np.array([[True]])])
 def test_covariance_rejects_boolean_values(values: object) -> None:
     strategies = [StrategyAllocationInput("a", risk_budget="1")]
-    cov = {"strategy_ids": ["a"], "values": values, "horizon": "annual", "source": "sample"}
+    cov = {
+        "strategy_ids": ["a"],
+        "column_ids": ["a"],
+        "values": values,
+        "horizon": "annual",
+        "source": "sample",
+        "cutoff": "2025-01-03",
+        "currency": "USD",
+        "return_basis": "simple_total_return",
+    }
     with pytest.raises(TypeError, match="covariance"):
         WeightAllocationSpec(
             "risk_budget",
@@ -117,6 +130,10 @@ def test_allocate_weights_inverse_volatility_from_dict_spec() -> None:
     sample = {
         "dates": ["2025-01-01", "2025-01-02", "2025-01-03", "2025-01-04", "2025-01-05"],
         "return_basis": "daily_simple_total_return",
+        "sampling": "daily",
+        "cutoff": "2025-01-05",
+        "fees": "net",
+        "flows": "external flows removed",
         "currency": "USD",
     }
     spec = {
@@ -219,14 +236,18 @@ def test_allocation_exact_fixed_ccd_risk_budget_and_apportionment() -> None:
         ],
         "covariance": {
             "strategy_ids": ["a", "b"],
+            "column_ids": ["a", "b"],
+            "cutoff": "2025-01-03",
+            "currency": "USD",
+            "return_basis": "simple_total_return",
             "values": [[1.0, -1.5], [-1.5, 4.0]],
             "horizon": "annual",
             "source": "sample",
         },
         "risk_budget_controls": {"tolerance": 1e-10, "max_sweeps": 1000},
     })
-    assert rb.allocations[0]["weight"] == pytest.approx(2.0 / 3.0, abs=1e-12)
-    assert rb.allocations[1]["weight"] == pytest.approx(1.0 / 3.0, abs=1e-12)
+    assert rb.allocations[0]["weight"] == pytest.approx(0.6666666666666666, abs=1e-12)
+    assert rb.allocations[1]["weight"] == pytest.approx(0.3333333333333333, abs=1e-12)
     assert rb.diagnostics["risk_budget"]["sweeps"] == 0
 
     # Singular active covariance fails validation; tight sweep cap raises RuntimeError.
@@ -241,6 +262,10 @@ def test_allocation_exact_fixed_ccd_risk_budget_and_apportionment() -> None:
             ],
             "covariance": {
                 "strategy_ids": ["a", "b"],
+                "column_ids": ["a", "b"],
+                "cutoff": "2025-01-03",
+                "currency": "USD",
+                "return_basis": "simple_total_return",
                 "values": [[1.0, 1.0], [1.0, 1.0]],
                 "horizon": "annual",
                 "source": "sample",
@@ -259,9 +284,173 @@ def test_allocation_exact_fixed_ccd_risk_budget_and_apportionment() -> None:
             ],
             "covariance": {
                 "strategy_ids": ["a", "b"],
+                "column_ids": ["a", "b"],
+                "cutoff": "2025-01-03",
+                "currency": "USD",
+                "return_basis": "simple_total_return",
                 "values": [[1.0, -0.999999], [-0.999999, 1.0]],
                 "horizon": "annual",
                 "source": "sample",
             },
             "risk_budget_controls": {"tolerance": 1e-12, "max_sweeps": 2},
         })
+
+
+_CASES = json.loads(
+    (Path(__file__).resolve().parents[2] / "finstack-quant/portfolio/tests/fixtures/allocation_cases.json").read_text(
+        encoding="utf-8"
+    )
+)
+
+
+@pytest.mark.parametrize("name", _CASES)
+def test_allocation_wire_and_replay_match_independent_cases(name: str) -> None:
+    case = _CASES[name]
+    result = allocate_weights(case["request"])
+    payload = result.to_json()
+    assert json.loads(portfolio.schema.validate("weight_allocation_result.schema.json", payload)) == []
+    for actual in (result, portfolio.WeightAllocationResult.from_json(payload)):
+        assert json.loads(actual.source.to_json()) == case["request"]
+        assert [a["weight"] for a in actual.allocations] == pytest.approx(
+            case["weights"], abs=case["weight_tolerance"], rel=0
+        )
+        assert [a["capital"] for a in actual.allocations] == case["capital"]
+        if "volatility" in case:
+            assert [a["volatility"] for a in actual.allocations] == case["volatility"]
+        if "sweeps" in case:
+            assert actual.diagnostics["risk_budget"]["sweeps"] == case["sweeps"]
+        if "residuals" in case:
+            assert [a["risk_contribution"] for a in actual.allocations] == [0.5, 0.5]
+            assert [a["risk_contribution_residual"] for a in actual.allocations] == case["residuals"]
+            assert actual.diagnostics["risk_budget"]["max_relative_error"] == case["max_relative_error"]
+
+
+def test_allocation_restoration_rejects_missing_or_inconsistent_source_and_output() -> None:
+    inverse = allocate_weights(_CASES["inverse_subnormal"]["request"]).to_json()
+    risk = allocate_weights(_CASES["risk_initial"]["request"]).to_json()
+    fixed = json.loads(allocate_weights(_CASES["fixed_ordinary"]["request"]).to_json())
+    fixed["allocations"][0]["weight"], fixed["allocations"][1]["weight"] = 0.99, 0.01
+    with pytest.raises(portfolio.PortfolioError, match="disagree"):
+        portfolio.WeightAllocationResult.from_json(json.dumps(fixed))
+
+    equal_risk = {
+        **_CASES["risk_initial"]["request"],
+        "strategies": [{"id": "a", "risk_budget": "0.5"}, {"id": "b", "risk_budget": "0.5"}],
+        "risk_budget_controls": {"tolerance": 1e-10, "max_sweeps": 10},
+    }
+    claimed = json.loads(allocate_weights(equal_risk).to_json())
+    assert claimed["diagnostics"]["risk_budget"]["max_relative_error"] == 0
+    claimed["allocations"][0]["risk_contribution"], claimed["allocations"][1]["risk_contribution"] = 0.95, 0.05
+    with pytest.raises(portfolio.PortfolioError, match="disagree"):
+        portfolio.WeightAllocationResult.from_json(json.dumps(claimed))
+
+    omitted = json.loads(inverse)
+    del omitted["source"]
+    assert json.loads(portfolio.schema.validate("weight_allocation_result.schema.json", json.dumps(omitted)))
+    with pytest.raises(ValueError, match="source"):
+        portfolio.WeightAllocationResult.from_json(json.dumps(omitted))
+
+    for wire, path, value in (
+        (inverse, ("source", "strategies", 0, "returns", 1), 1e-323),
+        (inverse, ("source", "sample", "dates", 1), "2025-01-01"),
+        (inverse, ("diagnostics", "sample", "observation_count"), 3),
+        (inverse, ("allocations", 0, "capital"), "1"),
+        (inverse, ("allocations", 0, "volatility"), 1e-323),
+        (risk, ("source", "covariance", "column_ids"), ["b", "a"]),
+        (risk, ("allocations", 0, "is_active"), False),
+        (risk, ("allocations", 0, "risk_contribution_residual"), 0),
+        (risk, ("diagnostics", "risk_budget", "sweeps"), 1),
+        (risk, ("diagnostics", "risk_budget", "max_relative_error"), 0),
+    ):
+        invalid = json.loads(wire)
+        target = invalid
+        for key in path[:-1]:
+            target = target[key]
+        target[path[-1]] = value
+        with pytest.raises(portfolio.PortfolioError):
+            portfolio.WeightAllocationResult.from_json(json.dumps(invalid))
+
+
+def test_allocation_exact_budget_and_range_errors() -> None:
+    risk = _CASES["risk_initial"]["request"]
+    with pytest.raises(RuntimeError, match="did not converge"):
+        allocate_weights({**risk, "risk_budget_controls": {"tolerance": 1e-30, "max_sweeps": 10}})
+    # Three equal nonintegral amounts at this precision require more than 96 coefficient bits.
+    with pytest.raises(RuntimeError):
+        allocate_weights({**_CASES["equal_large"]["request"], "strategies": [{"id": "a"}, {"id": "b"}, {"id": "c"}]})
+
+
+@pytest.mark.parametrize("field", ["sampling", "fees", "flows", "cutoff"])
+def test_inverse_requires_complete_provenance(field: str) -> None:
+    request = _CASES["inverse_subnormal"]["request"]
+    sample = request["sample"].copy()
+    del sample[field]
+    with pytest.raises(ValueError, match=field):
+        allocate_weights({**request, "sample": sample})
+    with pytest.raises(ValueError, match=field):
+        WeightAllocationSpec(
+            "inverse_volatility",
+            "3",
+            [
+                StrategyAllocationInput("a", returns=[0, 5e-324]),
+                StrategyAllocationInput("b", returns=[0, 1e-323]),
+            ],
+            capital_decimal_places=0,
+            sample=sample,
+        )
+
+
+@pytest.mark.parametrize("field", ["column_ids", "return_basis", "currency", "cutoff"])
+def test_covariance_requires_complete_provenance(field: str) -> None:
+    request = _CASES["risk_initial"]["request"]
+    covariance = request["covariance"].copy()
+    del covariance[field]
+    with pytest.raises(ValueError, match=field):
+        allocate_weights({**request, "covariance": covariance})
+    with pytest.raises(ValueError, match=field):
+        WeightAllocationSpec(
+            "risk_budget",
+            "100",
+            [
+                StrategyAllocationInput("a", risk_budget="0.5"),
+                StrategyAllocationInput("b", risk_budget="0.5"),
+            ],
+            capital_decimal_places=2,
+            covariance=covariance,
+            risk_budget_controls=request["risk_budget_controls"],
+        )
+
+
+def test_allocation_rejects_stale_sample_and_invalid_matrices() -> None:
+    inverse = _CASES["inverse_subnormal"]["request"]
+    with pytest.raises(portfolio.PortfolioError):
+        allocate_weights({**inverse, "sample": {**inverse["sample"], "cutoff": "2025-01-02"}})
+    risk = _CASES["risk_initial"]["request"]
+    for invalid in ({"column_ids": ["b", "a"]}, {"values": [[1, 0], [0]]}):
+        with pytest.raises(portfolio.PortfolioError):
+            allocate_weights({**risk, "covariance": {**risk["covariance"], **invalid}})
+    wide = {**risk, "covariance": {**risk["covariance"], "values": [[0] * 4096]}}
+    with pytest.raises(portfolio.PortfolioError, match="covariance axis"):
+        WeightAllocationSpec.from_json(json.dumps(wide))
+    # A scalar broadcast advertises an over-budget matrix without allocating its cells.
+    with pytest.raises(portfolio.PortfolioError, match="workspace"):
+        WeightAllocationSpec(
+            "risk_budget",
+            "100",
+            [
+                StrategyAllocationInput("a", risk_budget="0.5"),
+                StrategyAllocationInput("b", risk_budget="0.5"),
+            ],
+            capital_decimal_places=2,
+            covariance={
+                **risk["covariance"],
+                "values": np.broadcast_to(1.0, (4096, 4096)),
+            },
+            risk_budget_controls=risk["risk_budget_controls"],
+        )
+
+
+def test_malformed_1d_covariance_values_raises_value_error() -> None:
+    risk = _CASES["risk_initial"]["request"]
+    with pytest.raises(ValueError, match=r"covariance\.values"):
+        allocate_weights({**risk, "covariance": {**risk["covariance"], "values": [1.0, 2.0]}})

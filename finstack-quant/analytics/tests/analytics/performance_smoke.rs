@@ -4,8 +4,9 @@
 //! invokes most public methods with valid parameters.
 
 use finstack_quant_analytics::Performance;
-use finstack_quant_core::ErrorKind;
 use finstack_quant_core::dates::{Date, DayCountContext, FiscalConfig, PeriodKind};
+use finstack_quant_core::{Error, ErrorKind};
+use finstack_quant_test_utils::assert::matches_risk;
 use time::Month;
 
 fn calendar_days(start: Date, n: usize) -> Vec<Date> {
@@ -55,6 +56,12 @@ fn performance_facade_exercises_broad_api_surface() {
     let check_pair = |label: &str, values: &[f64]| {
         assert_eq!(values.len(), 2, "{label}");
         for (&value, expected) in values.iter().zip(references[label]) {
+            if matches!(label, "sharpe" | "volatility") {
+                assert!(
+                    matches_risk(value, expected),
+                    "{label}: {value} vs {expected}"
+                );
+            }
             assert!(
                 (value - expected).abs() < 1e-10,
                 "{label}: {value} vs {expected}"
@@ -159,8 +166,13 @@ fn performance_facade_exercises_broad_api_surface() {
     check(information_ratio[0], -0.6456606916690291);
     assert!(information_ratio[1].is_nan()); // The benchmark has zero active reward and risk.
 
-    assert!(perf.cornish_fisher_var(0.95, None).is_err());
-    assert!(perf.modified_sharpe(0.02, 0.95).is_err());
+    for error in [
+        perf.cornish_fisher_var(0.95, None).unwrap_err(),
+        perf.modified_sharpe(0.02, 0.95).unwrap_err(),
+    ] {
+        assert!(matches!(error, Error::Validation(reason)
+            if reason.contains("quantile curve is not globally nondecreasing")));
+    }
 
     let durations = perf.max_drawdown_duration().unwrap();
     assert_eq!(durations, [Some(74), Some(43)]);
@@ -178,11 +190,14 @@ fn performance_facade_exercises_broad_api_surface() {
             .all(|value| value.is_finite())
     );
     assert_eq!(rolling_volatility.dates, dates[20..]);
-    check(rolling_volatility.values[0], 0.16914650555582142);
-    check(
+    assert!(matches_risk(
+        rolling_volatility.values[0],
+        0.16914650555582142
+    ));
+    assert!(matches_risk(
         rolling_volatility.values.last().copied().unwrap(),
         0.12478930767612831,
-    );
+    ));
     let rolling_sortino = perf.rolling_sortino(0, 25, 0.0).expect("rolling sortino");
     assert_eq!(rolling_sortino.values.len(), active_lens[0] - 25 + 1);
     assert_eq!(rolling_sortino.dates.len(), rolling_sortino.values.len());
@@ -282,11 +297,11 @@ fn performance_facade_exercises_broad_api_surface() {
     assert_eq!(rolling_sharpe.dates.len(), rolling_count);
     assert!(rolling_sharpe.values.iter().all(|value| value.is_finite()));
     assert_eq!(rolling_sharpe.dates, dates[30..]);
-    check(rolling_sharpe.values[0], -1.3501437980507789);
-    check(
+    assert!(matches_risk(rolling_sharpe.values[0], -1.3501437980507789));
+    assert!(matches_risk(
         rolling_sharpe.values.last().copied().unwrap(),
         -1.1846303074493394,
-    );
+    ));
     let ref_date = *perf.get_active_dates().last().expect("last active date");
     let lookbacks = perf
         .lookback_returns(

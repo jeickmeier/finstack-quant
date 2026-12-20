@@ -278,6 +278,17 @@ fn exact_linear_combination_survives_partial_measurement_and_transition() {
             0.42857142857142855,
         ],
     );
+    // With x1 + 2 x2 fixed, the additional noisy x2 observation leaves
+    // Var(x2) = 3/13, Cov(x1,x2) = −6/13 and Var(x1) = 12/13.
+    close(
+        &fit.filtered_covariance[4..],
+        &[
+            0.9230769230769231,
+            -0.46153846153846156,
+            -0.46153846153846156,
+            0.23076923076923078,
+        ],
+    );
     assert_eq!(fit.forecast_covariance[0], 0.);
     assert!(fit.forecast_covariance[3] > 0.5);
     assert_singular(&[Some(1.), None, None, Some(0.), Some(1.), None], &spec);
@@ -366,6 +377,12 @@ fn invalid_inputs_and_unrepresentable_results_fail_before_returning_a_fit() {
     spec.measurement_covariance = vec![2.0, 3.0, 3.0, 2.0];
     assert!(kalman(&[None, None], &spec).is_err());
     spec.measurement_covariance = vec![2.0, 1.0, 0.0, 2.0];
+    assert!(kalman(&[None, None], &spec).is_err());
+    // The upper binary64 neighbor of √2 violates the exact covariance
+    // bound for variances 1 and 2, even if its rounded correlation is 1.
+    // Only calculated moments may reconcile roundoff.
+    let upper = f64::from_bits(0x3ff6_a09e_667f_3bcd);
+    spec.measurement_covariance = vec![1.0, upper, upper, 2.0];
     assert!(kalman(&[None, None], &spec).is_err());
 }
 

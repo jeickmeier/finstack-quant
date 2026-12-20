@@ -853,7 +853,10 @@ mod tests {
         assert_eq!(estimate.stderr, plain.stderr);
         let paths = result.unwrap().paths.unwrap();
         assert_eq!(paths.paths.len(), 64);
-        // Individual discounted legs of the held-out pairs above.
+        // Offline discounted legs of the held-out pairs above. Use the same USD
+        // precision as the paired estimate; the normal transform and discount
+        // calculation need not round identically across targets.
+        const PV_ABS_TOLERANCE: f64 = 1e-12;
         let expected = [
             97.44032261834835,
             96.63779160820856,
@@ -925,7 +928,12 @@ mod tests {
             let event = path.events.last().unwrap();
             assert_eq!(event.kind, "exercise");
             assert_eq!(event.exercise, Some(100.));
-            assert_eq!(path.pv, pv);
+            assert!(
+                (path.pv - pv).abs() < PV_ABS_TOLERANCE,
+                "held-out path {}: PV {} vs reference {pv}",
+                path.outcomes["simulation_path_id"],
+                path.pv
+            );
         }
     }
 }

@@ -1,6 +1,7 @@
 //! Monthly SMM/MDR conversion and lognormal shock expectation helpers.
 
-use finstack_quant_cashflows::builder::annual_to_monthly;
+use finstack_quant_cashflows::builder::{annual_to_monthly, monthly_to_annual};
+use finstack_quant_core::math::elementary;
 
 /// Convert shocked annual CPR/CDR to monthly mortality after clamping to `[0, 1]`.
 pub(crate) fn capped_annual_to_monthly(annual: f64) -> finstack_quant_core::Result<f64> {
@@ -39,28 +40,28 @@ pub(super) fn expected_shocked_smm(
     if sigma == 0.0 {
         return capped_annual_to_monthly(base_cpr);
     }
-    let lower_smm = capped_annual_to_monthly(base_cpr * (-10.0 * sigma).exp())?;
-    let upper_smm = capped_annual_to_monthly(base_cpr * (10.0 * sigma).exp())?;
+    let lower_smm = capped_annual_to_monthly(base_cpr * elementary::exp(-10.0 * sigma))?;
+    let upper_smm = capped_annual_to_monthly(base_cpr * elementary::exp(10.0 * sigma))?;
     if upper_smm == 0.0 || lower_smm >= upper_smm {
         return Ok(upper_smm);
     }
-    let log_base = base_cpr.ln();
+    let log_base = elementary::log(base_cpr);
     let lower_log = if lower_smm > 0.0 {
-        lower_smm.ln()
+        elementary::log(lower_smm)
     } else {
         // At tiny CPR, SMM = CPR / 12 to machine precision. Keeping this
         // bound in log space avoids an underflowed integration endpoint.
-        log_base - 10.0 * sigma - 12.0_f64.ln()
+        log_base - 10.0 * sigma - elementary::log(12.0)
     };
     let integral = gauss_legendre_integrate_composite(
         |log_smm| {
-            let smm = log_smm.exp();
-            let cpr = -(12.0 * (-smm).ln_1p()).exp_m1();
-            let survival = norm_cdf((log_base - cpr.ln()) / sigma)?;
+            let smm = elementary::exp(log_smm);
+            let cpr = monthly_to_annual(smm)?;
+            let survival = norm_cdf((log_base - elementary::log(cpr)) / sigma)?;
             Ok(survival * smm)
         },
         lower_log,
-        upper_smm.ln(),
+        elementary::log(upper_smm),
         16,
         4,
     )?;

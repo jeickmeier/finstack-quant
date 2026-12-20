@@ -6,8 +6,9 @@ use super::{
 };
 use crate::dates::{Date, DayCount, DayCountContext};
 use crate::market_data::bumps::{BumpSpec, BumpType};
-use crate::math::Compounding;
+use crate::math::elementary::{exp, expm1, log};
 use crate::math::interp::{ExtrapolationPolicy, Interp, InterpStyle, exact_f64_eq};
+use crate::math::{Compounding, scale_mul_exp};
 
 use std::sync::Arc;
 
@@ -685,12 +686,13 @@ fn eval_transformed_known_base(
     } else {
         base_df / normalization
     };
-    let direct = ratio * exponent.exp();
-    if direct.is_finite() && direct > 0.0 {
-        return Ok(direct);
+    if ratio.is_normal()
+        && let Ok(scaled) = scale_mul_exp(ratio, exponent)
+    {
+        return Ok(scaled);
     }
     let log_ratio = stable_positive_log_ratio(base_df, normalization)?;
-    let scaled = (log_ratio + exponent).exp();
+    let scaled = exp(log_ratio + exponent);
     if !scaled.is_finite() || scaled <= 0.0 {
         return Err(crate::Error::Validation(format!(
             "{curve_label} transformed factor overflowed or underflowed at source_t={source_time}"
@@ -741,17 +743,17 @@ pub(crate) fn simple_rate_from_factors(
     if exact_f64_eq(ell, 0.0) {
         return Ok(0.0);
     }
-    let expm1 = ell.exp_m1();
-    let rate = if expm1.is_finite() {
-        if ell < 0.0 && expm1 <= -1.0 {
+    let growth = expm1(ell);
+    let rate = if growth.is_finite() {
+        if ell < 0.0 && growth <= -1.0 {
             return Err(crate::Error::Validation(format!(
                 "{context} inverse simple growth factor rounded onto zero boundary for ell={ell}"
             )));
         }
-        expm1 / alpha
+        growth / alpha
     } else if ell > 0.0 {
         // Growth factor exp(ell) overflowed while rate expm1(ell)/alpha may still fit in f64.
-        (ell - alpha.ln()).exp() - 1.0 / alpha
+        exp(ell - log(alpha)) - 1.0 / alpha
     } else {
         f64::NAN
     };
@@ -768,7 +770,7 @@ pub(crate) fn simple_rate_from_factors(
     Ok(rate)
 }
 
-/// Compute relative factor `p_to / p_from` after endpoint admission with overflow/underflow fallback.
+/// Compute relative factor `p_to / p_from` after endpoint admission, rejecting overflow and underflow.
 #[inline]
 pub(crate) fn df_between_admitted_factors(
     p_from: f64,
@@ -786,14 +788,11 @@ pub(crate) fn df_between_admitted_factors(
     if direct.is_finite() && direct > 0.0 {
         return Ok(direct);
     }
-    let log_rel = -stable_positive_log_ratio(p_from, p_to)?;
-    let scaled = log_rel.exp();
-    if !scaled.is_finite() || scaled <= 0.0 {
-        return Err(crate::Error::Validation(format!(
-            "Invalid relative factor from {from} to {to}: {scaled}"
-        )));
-    }
-    Ok(scaled)
+    // Division of two admitted binary64 values already rounds once. A log
+    // round trip could turn a true overflow or underflow into a finite factor.
+    Err(crate::Error::Validation(format!(
+        "Invalid relative factor from {from} to {to}: {direct}"
+    )))
 }
 
 /// Define a curve-specific canonical wire struct preserving a distinct schema

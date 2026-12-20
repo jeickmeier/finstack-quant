@@ -323,6 +323,17 @@
           ],
           "description": "Reset date when the flow is a floating-rate fixing."
         },
+        "settlement_source": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SettlementSource"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Contract and fixing authority behind a settled derivative payoff, if supplied."
+        },
         "survival_probability": {
           "description": "Cumulative survival probability (hazard mode only).",
           "format": "double",
@@ -372,6 +383,54 @@
         "date",
         "native_pv",
         "pv"
+      ],
+      "type": "object"
+    },
+    "SeriesAuthority": {
+      "additionalProperties": false,
+      "description": "Publication identity shared by the observations in an official series.",
+      "properties": {
+        "basis": {
+          "description": "Level basis, including any corporate action or quote adjustments.",
+          "type": "string"
+        },
+        "source": {
+          "description": "Publisher or benchmark administrator.",
+          "type": "string"
+        },
+        "version": {
+          "description": "Approved publication revision.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source",
+        "version",
+        "basis"
+      ],
+      "type": "object"
+    },
+    "SettlementSource": {
+      "additionalProperties": false,
+      "description": "Official observations supporting a fixed derivative settlement.",
+      "properties": {
+        "authority": {
+          "$ref": "#/$defs/SeriesAuthority",
+          "description": "Publication authority and level adjustments for the observed values."
+        },
+        "cutoff": {
+          "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+          "description": "Information cutoff for the observation set."
+        },
+        "id": {
+          "description": "Contract identifier for the observed payoff.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "authority",
+        "cutoff"
       ],
       "type": "object"
     }

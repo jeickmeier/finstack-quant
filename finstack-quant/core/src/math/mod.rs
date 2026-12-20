@@ -44,6 +44,8 @@
 
 mod compounding;
 pub mod distributions;
+mod effective;
+pub mod elementary;
 pub mod fractional;
 pub mod growth;
 pub mod integration;
@@ -55,6 +57,7 @@ pub mod piecewise;
 pub mod probability;
 pub mod random;
 mod rounding;
+pub mod scaled;
 pub mod solver;
 pub mod solver_multi;
 pub mod special_functions;

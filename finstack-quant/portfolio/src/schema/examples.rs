@@ -473,7 +473,7 @@ pub(super) fn twrr_period() -> Result<Vec<Value>> {
     }))
 }
 
-/// Three annual returns linked over a three-year valuation grid.
+/// Ordinary linking and two identical displays with different terminal states.
 pub(super) fn linked_return() -> Result<Vec<Value>> {
     let grid = [
         date!(2023 - 01 - 01),
@@ -481,10 +481,21 @@ pub(super) fn linked_return() -> Result<Vec<Value>> {
         date!(2025 - 01 - 01),
         date!(2026 - 01 - 01),
     ];
-    example(&crate::performance::twrr_linked(
+    let mut cases = example(&crate::performance::twrr_linked(
         &[0.08, -0.03, 0.11],
         &grid,
-    )?)
+    )?)?;
+    let dates = [
+        date!(2021 - 01 - 01),
+        date!(2021 - 07 - 01),
+        date!(2022 - 01 - 01),
+    ];
+    for returns in [[-0.9999999990686774; 2], [0.1, -1.0]] {
+        cases.extend(example(&crate::performance::twrr_linked(
+            &returns, &dates,
+        )?)?);
+    }
+    Ok(cases)
 }
 
 pub(super) fn dated_cashflow() -> Result<Vec<Value>> {
@@ -545,6 +556,10 @@ fn weight_allocation_spec_value() -> Result<crate::allocation::WeightAllocationS
         "sample": {
             "dates": ["2025-01-01", "2025-01-02", "2025-01-03", "2025-01-04", "2025-01-05"],
             "return_basis": "daily_simple_total_return",
+            "sampling": "daily",
+            "fees": "net",
+            "flows": "external flows removed",
+            "cutoff": "2025-01-05",
             "currency": "USD"
         }
     }))

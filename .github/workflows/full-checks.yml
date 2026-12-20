@@ -64,8 +64,8 @@ jobs:
   coverage-rust:
     name: Rust coverage
     runs-on: ubuntu-24.04
-    # Coverage instrumentation slows the suite.
-    timeout-minutes: 90
+    # Cold instrumented builds, the test suite, and LCOV export share this budget.
+    timeout-minutes: 120
     needs: prime-cache
 
     env:

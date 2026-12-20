@@ -567,6 +567,15 @@ def variance_inputs() -> dict[
         .strike_variance(0.04)
         .start_date(AS_OF)
         .maturity(date(2026, 1, 15))
+        .settlement_date(date(2026, 1, 15))
+        .publication({
+            "as_of": AS_OF.isoformat(),
+            "phase": "before_close",
+            "source": "official",
+            "version": "final",
+            "basis": "raw",
+        })
+        .payment({"status": "unpaid"})
         .observation_frequency("1D")
         .observation_calendar_id("weekends_only")
         .day_count("act_365f")
@@ -952,5 +961,13 @@ def build_market(
             )
         )
         for iid, observations in ohlc_observations().items():
-            market.insert_series(ScalarTimeSeries(iid, observations, "step", "error"))
+            market.insert_series(
+                ScalarTimeSeries(
+                    iid,
+                    observations,
+                    "step",
+                    "error",
+                    authority={"source": "official", "version": "final", "basis": "raw"},
+                )
+            )
     return market

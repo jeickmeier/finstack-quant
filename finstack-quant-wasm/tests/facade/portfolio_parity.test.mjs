@@ -26,9 +26,10 @@ const { inputs, expected } = JSON.parse(
 
 /** Structural equality with a tolerance for native-vs-wasm32 float drift. */
 function assertClose(actual, wanted, path = '$') {
-  if (typeof wanted === 'string' && /^-?\d+(\.\d+)?$/.test(wanted) && typeof actual === 'string') {
-    // Money amounts are decimal strings; compare them as numbers.
-    assertClose(Number(actual), Number(wanted), path);
+  if (Number.isInteger(wanted)) {
+    // Numeric equality keeps integer and zero checks exact across JSON,
+    // whose stringify operation encodes both signed zeros as 0.
+    assert.ok(actual === wanted, `${path}: ${actual} vs ${wanted}`);
   } else if (typeof wanted === 'number') {
     assert.equal(typeof actual, 'number', path);
     const tolerance = 1e-9 * Math.max(1, Math.abs(wanted));

@@ -1,0 +1,106 @@
+{
+  "reference": "Hand-computed monthly bp changes. Generic [1,-1,0] and rating [2,-2,0] have unbiased variances 1 and 4 and covariance 2. Annualize at 12, add 0.5 bp² to the diagonal, then scale the annual matrix by one quarter. ISSUER-A has a 10 bp annual override. Before overrides the two residuals are opposite unit moves [1,-1,0] and [-1,1,0].",
+  "config": {
+    "hierarchy": { "levels": ["rating"] },
+    "min_bucket_size_per_level": { "per_level": [2] },
+    "covariance_strategy": { "ridge": { "alpha": 0.5 } },
+    "bucket_weighting": "equal"
+  },
+  "inputs": {
+    "history_panel": {
+      "dates": ["2024-01-01", "2024-02-01", "2024-03-01", "2024-04-01"],
+      "spreads": {
+        "ISSUER-A": [0.011, 0.0114, 0.011, 0.011],
+        "ISSUER-B": [0.011, 0.0112, 0.011, 0.011]
+      }
+    },
+    "issuer_tags": { "tags": { "ISSUER-A": { "rating": "IG" }, "ISSUER-B": { "rating": "IG" } } },
+    "generic_factor": { "spec": { "name": "CDX", "series_id": "cdx" }, "values": [0.01, 0.0101, 0.01, 0.01] },
+    "as_of": "2024-04-01",
+    "as_of_spreads": { "ISSUER-A": 0.011, "ISSUER-B": 0.011 },
+    "idiosyncratic_overrides": { "ISSUER-A": 0.001 }
+  },
+  "annual": [12.5, 24, 24, 48.5],
+  "quarter": [3.125, 6, 6, 12.125],
+  "pre_ridge_correlation": 1,
+  "post_ridge_correlation": 0.9747323185282742,
+  "peer_config": {
+    "hierarchy": { "levels": ["rating"] },
+    "min_bucket_size_per_level": { "per_level": [1] },
+    "covariance_strategy": "diagonal",
+    "bucket_weighting": "equal",
+    "min_residual_peers": 2
+  },
+  "peer_inputs": {
+    "history_panel": {
+      "dates": ["2024-01-01", "2024-02-01", "2024-03-01", "2024-04-01"],
+      "spreads": {
+        "ISSUER-A": [0.011, 0.0114, 0.011, 0.011],
+        "ISSUER-B": [0.011, 0.0112, 0.011, 0.011],
+        "ISSUER-C": [0.015, 0.0155, 0.015, 0.015]
+      }
+    },
+    "issuer_tags": {
+      "tags": { "ISSUER-A": { "rating": "IG" }, "ISSUER-B": { "rating": "IG" }, "ISSUER-C": { "rating": "HY" } }
+    },
+    "generic_factor": { "spec": { "name": "CDX", "series_id": "cdx" }, "values": [0.01, 0.0101, 0.01, 0.01] },
+    "as_of": "2024-04-01",
+    "as_of_spreads": { "ISSUER-A": 0.011, "ISSUER-B": 0.011, "ISSUER-C": 0.015 },
+    "idiosyncratic_overrides": {}
+  },
+  "global_peer_volatility": 3.4641016151377544,
+  "tiny_reference": "The generic changes are [0, 2^-537] bp. A flat issuer with elected generic loading one has the opposite residual. Both monthly sample variances annualize to six binary64 subnormal units. Quarterly volatility is half the square root of that annual value.",
+  "tiny_config": { "covariance_strategy": "diagonal", "bucket_weighting": "equal" },
+  "tiny_inputs": {
+    "history_panel": {
+      "dates": ["2024-01-01", "2024-02-01", "2024-03-01"],
+      "spreads": { "A": [0.01, 0.01, 0.01] }
+    },
+    "issuer_tags": { "tags": { "A": {} } },
+    "generic_factor": {
+      "spec": { "name": "CDX", "series_id": "cdx" },
+      "values": [0, 0, 2.2227587494850776e-166]
+    },
+    "as_of": "2024-03-01",
+    "as_of_spreads": { "A": 0.01 },
+    "idiosyncratic_overrides": {}
+  },
+  "tiny_variance": 3e-323,
+  "tiny_quarter_volatility": 2.7223123787726305e-162,
+  "proxies": {
+    "ISSUER-C": {
+      "tags": { "rating": "IG" },
+      "betas": { "pc": 1, "levels": [1] },
+      "source": "Analyst approval 2024-05-01",
+      "spread_duration": null
+    }
+  },
+  "fit_reference": "Generic moves [-1,0,1], issuer moves [8,10,12]. The centered slope is 2. Applying only the slope leaves [10,10,10] with RMS 10, application R² of -36.5 and zero sample volatility.",
+  "fit_config": {
+    "policy": { "dynamic": { "min_history": 2, "overrides": {} } },
+    "covariance_strategy": "diagonal",
+    "bucket_weighting": "equal"
+  },
+  "fit_inputs": {
+    "history_panel": {
+      "dates": ["2024-01-01", "2024-02-01", "2024-03-01", "2024-04-01"],
+      "spreads": { "A": [0.01, 0.0108, 0.0118, 0.013] }
+    },
+    "issuer_tags": { "tags": { "A": {} } },
+    "generic_factor": { "spec": { "name": "CDX", "series_id": "cdx" }, "values": [0.0101, 0.01, 0.01, 0.0101] },
+    "as_of": "2024-04-01",
+    "as_of_spreads": { "A": 0.013 },
+    "idiosyncratic_overrides": {}
+  },
+  "short_inputs": {
+    "history_panel": {
+      "dates": ["2024-01-01", "2024-02-01", "2024-03-01"],
+      "spreads": { "A": [0.01, 0.0108, 0.0118] }
+    },
+    "issuer_tags": { "tags": { "A": {} } },
+    "generic_factor": { "spec": { "name": "CDX", "series_id": "cdx" }, "values": [0.0101, 0.01, 0.01] },
+    "as_of": "2024-03-01",
+    "as_of_spreads": { "A": 0.0118 },
+    "idiosyncratic_overrides": {}
+  }
+}

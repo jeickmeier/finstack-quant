@@ -148,7 +148,9 @@ pub(crate) fn bootstrap(
                     sample.push(value);
                 }
             }
-            _ => failed += 1,
+            _ => {
+                failed += 1;
+            }
         }
     }
     let mut result = BootstrapFit {

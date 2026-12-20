@@ -131,13 +131,13 @@ fn near_median(values: &[f64], weights: &[f64], half: f64) -> f64 {
 ///
 /// `weights` are the cohort's observation weights, never the robustness
 /// weights, so the scale does not shrink as outliers are downweighted.
-pub(crate) fn residual_scale(residuals: &[f64], weights: &[f64]) -> f64 {
+/// The residual buffer becomes absolute deviations in the original row order.
+pub(crate) fn residual_scale(residuals: &mut [f64], weights: &[f64]) -> f64 {
     let center = weighted_median(residuals, weights);
-    let deviations: Vec<f64> = residuals
-        .iter()
-        .map(|residual| (residual - center).abs())
-        .collect();
-    MAD_TO_SIGMA * weighted_median(&deviations, weights)
+    for residual in residuals.iter_mut() {
+        *residual = (*residual - center).abs();
+    }
+    MAD_TO_SIGMA * weighted_median(residuals, weights)
 }
 
 #[cfg(test)]
@@ -289,7 +289,7 @@ mod tests {
     #[test]
     fn an_empty_input_has_a_median_of_zero() {
         assert_eq!(weighted_median(&[], &[]), 0.0);
-        assert_eq!(residual_scale(&[], &[]), 0.0);
+        assert_eq!(residual_scale(&mut [], &[]), 0.0);
     }
 
     #[test]
@@ -302,7 +302,7 @@ mod tests {
     #[test]
     fn every_row_of_one_value_has_that_value_as_its_median() {
         assert_eq!(weighted_median(&[2.5; 9], &[0.3; 9]), 2.5);
-        assert_eq!(residual_scale(&[2.5; 9], &[0.3; 9]), 0.0);
+        assert_eq!(residual_scale(&mut [2.5; 9], &[0.3; 9]), 0.0);
     }
 
     #[test]
@@ -365,20 +365,21 @@ mod tests {
 
     #[test]
     fn the_scale_equals_a_hand_computed_weighted_mad() {
-        let residuals = [-3.0, -1.0, 0.5, 2.0, 10.0];
+        let mut residuals = [-3.0, -1.0, 0.5, 2.0, 10.0];
         let weights = [1.0, 2.0, 2.0, 1.0, 1.0];
         // Weight at or below each sorted residual: 1, 3, 5, 6, 7 of 7; half
         // (3.5) is reached at 0.5, the center.
         // Deviations from 0.5: 3.5, 1.5, 0, 1.5, 9.5. At or below 0 the
         // weight is 2, and at or below 1.5 it is 5, which reaches 3.5.
-        let scale = residual_scale(&residuals, &weights);
+        let scale = residual_scale(&mut residuals, &weights);
         assert!((scale - 2.2239).abs() < 1e-15);
+        assert_eq!(residuals, [3.5, 1.5, 0., 1.5, 9.5]);
     }
 
     #[test]
     fn the_scale_is_zero_when_most_of_the_weight_fits_exactly() {
-        let residuals = [0.0, 0.0, 0.0, 4.0];
-        assert_eq!(residual_scale(&residuals, &[1.0; 4]), 0.0);
+        let mut residuals = [0.0, 0.0, 0.0, 4.0];
+        assert_eq!(residual_scale(&mut residuals, &[1.0; 4]), 0.0);
     }
 
     #[test]

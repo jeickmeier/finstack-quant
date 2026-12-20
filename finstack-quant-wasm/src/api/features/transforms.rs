@@ -243,8 +243,9 @@ pub fn rolling_regression_residual(
 /// Convert a signal to dollar-neutral inverse-risk-scaled weights per timestamp.
 ///
 /// Finite rows become `raw = signal / vol`, then `centered = raw - mean(raw)`,
-/// then `weight = centered / sum(|centered|)`. A zero centered gross
-/// emits `0.0` for those finite rows.
+/// then `weight = centered / sum(|centered|)`. Exactly proportional pairs
+/// emit zero. Ambiguous ratios are resolved from the original observations.
+/// An exhausted precision budget or unrepresentable weight fails validation.
 ///
 /// # Errors
 ///

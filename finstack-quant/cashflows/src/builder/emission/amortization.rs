@@ -9,6 +9,7 @@ use finstack_quant_core::cashflow::{CFKind, CashFlow, CashFlowParams};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::decimal::f64_to_decimal_model_value;
+use finstack_quant_core::math::elementary;
 use finstack_quant_core::money::Money;
 use rust_decimal::Decimal;
 
@@ -152,13 +153,14 @@ fn solve_exact_level_payment(
                 "LevelPayment synthetic tail rate factor 1 + {g_tail} must be finite and strictly positive"
             )));
         }
-        if g_tail.abs() < 1e-12 {
+        if g_tail == 0.0 {
             sum_d += d_k * (tail_periods as f64);
         } else {
-            let u = 1.0 / (1.0 + g_tail);
-            let u_pow = u.powi(tail_periods as i32);
-            sum_d += d_k * u * (1.0 - u_pow) / (1.0 - u);
-            d_k *= u_pow;
+            // Use the geometric sum (1 - (1+g)^-n)/g without losing
+            // small rates or treating their balloon discount as zero.
+            let log_df = -(tail_periods as f64) * elementary::log1p(g_tail);
+            sum_d += d_k * (-elementary::expm1(log_df) / g_tail);
+            d_k *= elementary::exp(log_df);
         }
     }
 

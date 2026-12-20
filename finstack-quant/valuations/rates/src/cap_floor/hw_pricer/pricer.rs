@@ -9,13 +9,9 @@ use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
 use finstack_quant_core::market_data::context::{CapFloorHullWhiteVolatility, MarketContext};
 use finstack_quant_core::money::Money;
 use finstack_quant_models::rates::hull_white::{
-    HullWhiteCalibrationParams, HullWhiteParams, TermCapletPeriod, hw_b,
-    hw1f_term_caplet_price_from_dfs_with_model,
+    HullWhiteParams, TermCapletPeriod, hw_b, hw1f_term_caplet_price_from_dfs_with_model,
 };
 use finstack_quant_valuations_core::instruments::Instrument;
-use finstack_quant_valuations_core::instruments::pricing::hw1f_params::{
-    Hw1fParamFamily, resolve_hw1f_params,
-};
 use finstack_quant_valuations_core::pricer::{
     InstrumentType, ModelKey, Pricer, PricerKey, PricingError, PricingErrorContext,
 };
@@ -27,83 +23,58 @@ use finstack_quant_valuations_core::results::ValuationResult;
 /// with a date-specific first-order normal moment match; no tree is built.
 pub(crate) struct CapFloorHullWhitePricer;
 
-/// One date-specific HW1F loading retained by the compounded-coupon moment match.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct Hw1fObservationLoading {
-    /// Observation time from valuation in ACT/365F years.
-    pub fixing_time: f64,
-    /// Coupon loading `(∂C/∂Lᵢ)(∂Lᵢ/∂x(tᵢ))`.
-    pub coupon_state_loading: f64,
-}
-
-fn hw1f_ou_covariance(
-    params: &HullWhiteParams,
-    left_time: f64,
-    right_time: f64,
-) -> finstack_quant_core::Result<f64> {
-    params.state_covariance(left_time.max(0.0), right_time.max(0.0))
-}
-
-/// Date-specific HW1F coupon state loadings for a compounded-RFR coupon,
-/// one per observation exposure of `projection`, in exposure order.
-///
-/// For each stochastic overnight observation `Lᵢ`, the shared coupon projection
-/// supplies the exact product-rule derivative `∂C/∂Lᵢ`. The affine HW1F bond
-/// ratio gives
-///
-/// `∂Lᵢ/∂x(tᵢ) = (1 + qᵢLᵢ) B(tᵢ,Tᵢ) / qᵢ`,
-///
-/// so the coupon state loading is `aᵢ = (∂C/∂Lᵢ)(∂Lᵢ/∂x(tᵢ))`. Historical
-/// observations have zero `∂C/∂Lᵢ` and therefore zero stochastic loading.
-pub(crate) fn hw1f_observation_loadings(
+/// (Fixing time, coupon state loading) in chronological order. All
+/// supported overnight conventions fix at the benchmark interval start.
+/// Lookback changes the interval, and cutoff can repeat a fixing. Neither
+/// changes the fixing time to the accrual or publication date. Hence the
+/// decay from fixing to benchmark start is exactly one.
+pub(super) fn hw1f_observation_loadings(
     as_of: Date,
     params: &HullWhiteParams,
     projection: &OptionedCouponProjection,
-) -> finstack_quant_core::Result<Vec<Hw1fObservationLoading>> {
+) -> finstack_quant_core::Result<Vec<(f64, f64)>> {
+    use finstack_quant_core::math::scaled::ScaledFloat;
     let context = DayCountContext::default();
     projection
         .observation_exposures
         .iter()
+        .filter(|exposure| exposure.coupon_forward_derivative != 0.0)
         .map(|exposure| {
-            let fixing_time = if exposure.observation_start <= as_of {
-                0.0
-            } else {
-                DayCount::Act365F.year_fraction(as_of, exposure.observation_start, context)?
-            };
-            let interval_time = DayCount::Act365F.year_fraction(
+            let alpha = exposure.rate_accrual_year_fraction;
+            let growth = exposure.projected_rate.mul_add(alpha, 1.0);
+            if exposure.observation_start < as_of
+                || exposure.observation_end <= exposure.observation_start
+                || exposure.observation_start > projection.fixing_date
+                || !alpha.is_finite()
+                || alpha <= 0.0
+                || !growth.is_finite()
+                || growth <= 0.0
+            {
+                return Err(finstack_quant_core::Error::Validation(
+                    "invalid or unresolved overnight Hull-White observation".into(),
+                ));
+            }
+            let fixing_time =
+                DayCount::Act365F.year_fraction(as_of, exposure.observation_start, context)?;
+            let interval = DayCount::Act365F.year_fraction(
                 exposure.observation_start,
                 exposure.observation_end,
                 context,
             )?;
-            let bond_state_loading = hw_b(params.kappa, 0.0, interval_time);
-            let forward_state_loading = (1.0
-                + exposure.projected_rate * exposure.rate_accrual_year_fraction)
-                * bond_state_loading
-                / exposure.rate_accrual_year_fraction;
-            Ok(Hw1fObservationLoading {
-                fixing_time,
-                coupon_state_loading: exposure.coupon_forward_derivative * forward_state_loading,
-            })
+            let loading = ScaledFloat::new(exposure.coupon_forward_derivative)
+                .mul_scaled(ScaledFloat::new(growth))
+                .mul_scaled(ScaledFloat::new(hw_b(params.kappa, 0.0, interval)))
+                .div_scaled(ScaledFloat::new(alpha))
+                .checked_value()?;
+            Ok((fixing_time, loading))
         })
         .collect()
 }
 
-/// Date-specific first-order HW1F moment match for a compounded-RFR coupon.
-///
-/// With the coupon state loadings `aᵢ` of [`hw1f_observation_loadings`], the
-/// first-order variance is the full date-specific covariance sum
-///
-/// `Var[C] = ΣᵢΣⱼ aᵢaⱼ Cov[x(tᵢ),x(tⱼ)]`,
-///
-/// with OU covariance measured from `as_of`. The returned Bachelier volatility
-/// is `sqrt(Var[C] / T_option)`, with `T_option` the ACT/365F time to the
-/// final fixing, and `0.0` once that fixing is not in the future.
-///
-/// This linearizes the compounded product and affine forward mapping at today's
-/// curve. It omits higher-order product terms and convexity/measure corrections,
-/// so it is an approximation rather than the exact term-caplet bond option.
-/// The OU covariance is the exact piecewise-volatility integral of `params`.
-pub(crate) fn hw1f_compounded_rfr_normal_vol(
+/// Date-specific first-order Normal moment match. The loadings already
+/// include annualization by the coupon accrual. This approximation omits
+/// nonlinear product terms and the payment-measure mean correction.
+pub(super) fn hw1f_compounded_rfr_normal_vol(
     as_of: Date,
     params: &HullWhiteParams,
     projection: &OptionedCouponProjection,
@@ -113,28 +84,20 @@ pub(crate) fn hw1f_compounded_rfr_normal_vol(
         projection.fixing_date,
         DayCountContext::default(),
     )?;
+    if option_time <= 0.0 {
+        return Err(finstack_quant_core::Error::Validation(
+            "stochastic overnight Hull-White coupon requires a future fixing".into(),
+        ));
+    }
     let loadings = hw1f_observation_loadings(as_of, params, projection)?;
-    let variance = loadings
-        .iter()
-        .map(|left| {
-            loadings
-                .iter()
-                .map(|right| {
-                    Ok::<f64, finstack_quant_core::Error>(
-                        left.coupon_state_loading
-                            * right.coupon_state_loading
-                            * hw1f_ou_covariance(params, left.fixing_time, right.fixing_time)?,
-                    )
-                })
-                .sum::<finstack_quant_core::Result<f64>>()
-        })
-        .sum::<finstack_quant_core::Result<f64>>()?
-        .max(0.0);
-    Ok(if option_time > 0.0 {
-        (variance / option_time).sqrt()
-    } else {
-        0.0
-    })
+    let deviation = params.weighted_state_std_dev(&loadings)?;
+    let sigma = deviation / option_time.sqrt();
+    if !sigma.is_finite() || (sigma == 0.0 && deviation != 0.0) {
+        return Err(finstack_quant_core::Error::Internal(
+            "overnight Hull-White volatility is outside numerical range".into(),
+        ));
+    }
+    Ok(sigma)
 }
 
 impl Pricer for CapFloorHullWhitePricer {
@@ -216,9 +179,8 @@ impl CapFloorHullWhitePricer {
 
         let is_cap = cap_floor.rate_option_type.is_cap();
 
-        // Resolve a complete HW1F input from either explicit overrides or
-        // pre-fitted MarketContext parameters. Missing/partial inputs fail.
-        let hw_model = resolve_capfloor_hw1f_model_params(cap_floor, market, as_of)?;
+        // Fixed or settled coupons do not consume a short-rate model.
+        let mut live_model = None;
 
         // Price each caplet/floorlet in closed form (Bachelier with the
         // HW1F-implied normal vol); no tree is built.
@@ -241,6 +203,17 @@ impl CapFloorHullWhitePricer {
             let forward = projection.forward;
             let df = resolved_inputs.discount_factor;
             if fixing_date <= as_of {
+                if projection.is_compounded_overnight
+                    && projection
+                        .observation_exposures
+                        .iter()
+                        .any(|e| e.coupon_forward_derivative != 0.0)
+                {
+                    return Err(finstack_quant_core::Error::Validation(
+                        "unpublished overnight option fixing requires a live model horizon".into(),
+                    )
+                    .into());
+                }
                 let intrinsic_rate = if is_cap {
                     (forward - strike).max(0.0)
                 } else {
@@ -249,10 +222,16 @@ impl CapFloorHullWhitePricer {
                 total_pv += notional * tau * df * intrinsic_rate;
                 continue;
             }
+            let hw_model = match &live_model {
+                Some(model) => model,
+                None => live_model.insert(resolve_capfloor_hw1f_model_params(
+                    cap_floor, market, as_of,
+                )?),
+            };
             let t_fix = resolved_inputs.time_to_fixing;
 
             let caplet_pv = if projection.is_compounded_overnight {
-                let normal_vol = hw1f_compounded_rfr_normal_vol(as_of, &hw_model, projection)?;
+                let normal_vol = hw1f_compounded_rfr_normal_vol(as_of, hw_model, projection)?;
                 crate::cap_floor::pricing::normal::price_caplet_floorlet_raw(
                     CapletFloorletInputs {
                         is_cap,
@@ -302,7 +281,7 @@ impl CapFloorHullWhitePricer {
                 notional
                     * (tau / index_alpha)
                     * hw1f_term_caplet_price_from_dfs_with_model(
-                        &hw_model,
+                        hw_model,
                         &TermCapletPeriod {
                             pf_start,
                             pf_end,
@@ -325,66 +304,55 @@ impl CapFloorHullWhitePricer {
     }
 }
 
-/// Resolve the effective Hull-White 1F (κ, σ) the cap/floor pricer uses.
-///
-/// Applies the documented precedence (complete explicit overrides, then a
-/// complete pre-fitted `MarketContext` pair). Sharing this with the vega
-/// calculator keeps the model-consistent vega bump aligned with the sigma the
-/// pricer consumes, rather than an unrelated `implied_volatility`.
-pub(crate) fn resolve_capfloor_hw1f_params(
-    cap_floor: &CapFloor,
-    market: &MarketContext,
-) -> finstack_quant_core::Result<HullWhiteCalibrationParams> {
-    resolve_hw1f_params(
-        Hw1fParamFamily::CapFloor(cap_floor.hw1f_key()),
-        &cap_floor.instrument_pricing_overrides.model_config,
-        None,
-        &format!("CapFloor {}", cap_floor.id),
-        market,
-    )
-}
-
-/// Resolve the full cap/floor HW1F model, including an explicit scheduled
-/// short-rate volatility override when supplied.
+/// Price and sigma vega share one complete parameter block. Authored
+/// parameters allow deterministic volatility and the zero-reversion limit.
+/// Fitted market parameters retain their calibration admission rules.
 pub(crate) fn resolve_capfloor_hw1f_model_params(
     cap_floor: &CapFloor,
     market: &MarketContext,
     as_of: Date,
 ) -> finstack_quant_core::Result<HullWhiteParams> {
-    if let Some(schedule) = &cap_floor
-        .instrument_pricing_overrides
-        .model_config
-        .hw1f_sigma_schedule
-    {
-        if cap_floor
-            .instrument_pricing_overrides
-            .model_config
-            .hw1f_sigma
-            .is_some()
-        {
+    let config = &cap_floor.instrument_pricing_overrides.model_config;
+    match (
+        config.hw1f_mean_reversion,
+        config.hw1f_sigma,
+        &config.hw1f_sigma_schedule,
+    ) {
+        (Some(kappa), Some(sigma), None) => {
+            if let Ok(model) = market.get_cap_floor_hw1f(&cap_floor.hw1f_key())
+                && matches!(model.volatility, CapFloorHullWhiteVolatility::Piecewise(_))
+            {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "CapFloor '{}' scalar hw1f_sigma conflicts with the fitted volatility schedule",
+                    cap_floor.id
+                )));
+            }
+            return HullWhiteParams::constant(kappa, sigma);
+        }
+        (Some(kappa), None, Some(schedule)) => {
+            return HullWhiteParams::new(kappa, schedule.clone());
+        }
+        (_, Some(_), Some(_)) => {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "CapFloor '{}' supplies both hw1f_sigma and hw1f_sigma_schedule",
                 cap_floor.id
             )));
         }
-        let kappa = cap_floor
-            .instrument_pricing_overrides
-            .model_config
-            .hw1f_mean_reversion
-            .filter(|value| value.is_finite() && *value > 0.0)
-            .ok_or_else(|| {
-                finstack_quant_core::Error::Validation(format!(
-                    "CapFloor '{}' requires hw1f_mean_reversion with hw1f_sigma_schedule",
-                    cap_floor.id
-                ))
-            })?;
-        return HullWhiteParams::new(kappa, schedule.clone());
-    }
-    let config = &cap_floor.instrument_pricing_overrides.model_config;
-    if config.hw1f_sigma.is_some() || config.hw1f_mean_reversion.is_some() {
-        return HullWhiteParams::try_from(resolve_capfloor_hw1f_params(cap_floor, market)?);
+        (None, None, None) => {}
+        _ => {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "CapFloor '{}' requires hw1f_mean_reversion with either hw1f_sigma or hw1f_sigma_schedule",
+                cap_floor.id
+            )));
+        }
     }
     let model = market.get_cap_floor_hw1f(&cap_floor.hw1f_key())?;
+    if model.base_date > as_of {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "CapFloor '{}' HW1F calibration date {} follows valuation {}",
+            cap_floor.id, model.base_date, as_of
+        )));
+    }
     match &model.volatility {
         CapFloorHullWhiteVolatility::Scalar(sigma) => {
             HullWhiteParams::constant(model.kappa, *sigma)

@@ -41,6 +41,8 @@ fn run_attribute_pnl(instrument: &JsValue, inputs: &JsValue) -> Result<Attributi
 }
 
 /// Attribute one instrument using shared market snapshots and execution options.
+/// Credit detail requires an exact issuer row. A matching proxy alone leaves
+/// credit P&L intact and records the missing detail in `meta.notes`.
 /// @param instrument - Canonical versioned instrument envelope as an object or JSON string.
 /// @param inputs - Opening and closing market states, ISO dates, method and optional model or execution controls.
 /// @returns The attribution result in its native or configured reporting currency.
@@ -55,6 +57,8 @@ pub fn attribute_pnl(
 }
 
 /// Attribute one instrument and serialize the result as canonical Rust JSON.
+/// Credit detail requires an exact issuer row. A matching proxy alone leaves
+/// credit P&L intact and records the missing detail in `meta.notes`.
 /// @param instrument - Canonical versioned instrument envelope as an object or JSON string.
 /// @param inputs - Opening and closing market states, ISO dates, method and optional model or execution controls.
 /// @returns Compact attribution JSON preserving exact decimal amounts and map order.

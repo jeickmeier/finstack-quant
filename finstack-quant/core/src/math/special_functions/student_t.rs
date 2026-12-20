@@ -9,6 +9,7 @@
 use super::beta::{HALF_LOG_2PI, inverse_beta, ln_beta_half, log_regularized_beta};
 use super::logistic::softplus_unchecked as softplus;
 use super::{norm_cdf_unchecked, standard_normal_inv_cdf};
+use crate::math::elementary;
 use crate::{Error, Result};
 use std::f64::consts::LN_2;
 
@@ -130,19 +131,19 @@ pub fn student_t_cdf(x: f64, df: f64) -> Result<f64> {
         return Ok(norm_cdf_unchecked(z));
     }
     let shape = checked_shape(df)?;
-    let log_odds = 2.0 * x.abs().ln() - df.ln();
+    let log_odds = 2.0 * elementary::log(x.abs()) - elementary::log(df);
     let log_beta_x = -softplus(log_odds);
     let log_beta_complement = -softplus(-log_odds);
     // Preserve the scaled logarithm even when the complementary argument
     // underflows before multiplication by a large shape.
     let scaled_log_beta_x = if log_odds < -700.0 {
-        -(shape.ln() + log_odds).exp()
+        -elementary::exp(elementary::log(shape) + log_odds)
     } else {
         shape * log_beta_x
     };
     let log_front = scaled_log_beta_x + 0.5 * log_beta_complement - ln_beta_half(shape)?;
     let log_mass = log_regularized_beta(shape, 0.5, log_beta_x, log_beta_complement, log_front)?;
-    let tail = (log_mass - LN_2).exp();
+    let tail = elementary::exp(log_mass - LN_2);
     Ok(if x < 0.0 { tail } else { 1.0 - tail })
 }
 
@@ -219,7 +220,12 @@ pub fn student_t_inv_cdf(p: f64, df: f64) -> Result<f64> {
     }
     let shape = checked_shape(df)?;
     let target = 2.0 * p.min(1.0 - p);
-    let (a, b, probability) = if target > 0.5 {
+    // For large shape, x = df / (df + t²) can be extremely close to
+    // one even for ordinary tail probabilities. Solve for t² / (df + t²)
+    // directly when the complementary probability is well conditioned.
+    // The floor limits the absolute half-step at 1 to 2^-49 of the tail.
+    let complementary = target > 0.5 || (shape >= 10.0 && target >= 1.0 / 32.0);
+    let (a, b, probability) = if complementary {
         (0.5, shape, 1.0 - target)
     } else {
         (shape, 0.5, target)
@@ -229,11 +235,11 @@ pub fn student_t_inv_cdf(p: f64, df: f64) -> Result<f64> {
     if !(0.0 < coordinate && coordinate < 1.0) {
         return Err(computation_error("unresolved inverse beta coordinate"));
     }
-    let log_x = coordinate.ln();
-    let log_complement = (-coordinate).ln_1p();
+    let log_x = elementary::log(coordinate);
+    let log_complement = elementary::log1p(-coordinate);
     let log_odds = log_complement - log_x;
-    let log_odds = if target > 0.5 { -log_odds } else { log_odds };
-    let quantile = (0.5 * (df.ln() + log_odds)).exp();
+    let log_odds = if complementary { -log_odds } else { log_odds };
+    let quantile = elementary::exp(0.5 * (elementary::log(df) + log_odds));
     if !quantile.is_finite() || quantile == 0.0 {
         return Err(computation_error(
             "quantile is outside the representable range",
@@ -258,11 +264,11 @@ fn log_pdf_with_scale(x: f64, df: f64, scale_denom: f64, log_norm: f64) -> Resul
     let root = scale_denom.sqrt();
     let r = ax / root;
     let penalty = if r.is_finite() && r > 1e-140 && r < 1e140 {
-        0.5 * (df + 1.0) * (r * r).ln_1p()
+        0.5 * (df + 1.0) * elementary::log1p(r * r)
     } else if r.is_finite() && r <= 1e-140 {
         0.5 * ((df + 1.0) / scale_denom) * (x * x)
     } else {
-        let log_term = softplus(2.0 * ax.ln() - scale_denom.ln());
+        let log_term = softplus(2.0 * elementary::log(ax) - elementary::log(scale_denom));
         0.5 * (df + 1.0) * log_term
     };
     let result = log_norm - penalty;
@@ -304,7 +310,7 @@ pub fn student_t_log_normalizer(df: f64) -> Result<f64> {
         let inv = shape.recip();
         -HALF_LOG_2PI - inv * (0.125 - inv * inv / 192.0)
     } else {
-        -ln_beta_half(shape)? - 0.5 * df.ln()
+        -ln_beta_half(shape)? - 0.5 * elementary::log(df)
     };
     if !result.is_finite() {
         return Err(computation_error(
@@ -365,7 +371,7 @@ pub fn student_t_unit_variance_log_normalizer(df: f64) -> Result<f64> {
             "Unit-variance Student-t requires finite degrees of freedom df > 2".into(),
         ));
     }
-    let adj = (-2.0 / df).ln_1p();
+    let adj = elementary::log1p(-2.0 / df);
     let result = if !adj.is_finite() {
         return Err(computation_error(
             "unit-variance Student-t adjustment is not representable",
@@ -431,8 +437,8 @@ pub fn student_t_unit_variance_log_pdf(z: f64, df: f64) -> Result<f64> {
 /// computation error if the moment cannot be represented.
 pub fn student_t_unit_variance_abs_moment(df: f64) -> Result<f64> {
     let log_norm = student_t_unit_variance_log_normalizer(df)?;
-    let log_ratio = (-1.0 / (df - 1.0)).ln_1p();
-    let val = (log_norm + LN_2 + log_ratio).exp();
+    let log_ratio = elementary::log1p(-1.0 / (df - 1.0));
+    let val = elementary::exp(log_norm + LN_2 + log_ratio);
     if !val.is_finite() || val <= 0.0 {
         return Err(computation_error(
             "unit-variance Student-t absolute moment is outside the representable range",

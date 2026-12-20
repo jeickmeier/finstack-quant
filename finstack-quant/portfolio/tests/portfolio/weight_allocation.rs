@@ -3,7 +3,8 @@
 
 use finstack_quant_portfolio::Error;
 use finstack_quant_portfolio::allocation::{
-    CAPITAL_ROUNDING_RULE, WeightAllocationResult, WeightAllocationSpec, allocate_weights,
+    AllocationCovarianceProvenance, CAPITAL_ROUNDING_RULE, WeightAllocationResult,
+    WeightAllocationSpec, allocate_weights,
 };
 use serde_json::{Value, json};
 
@@ -20,6 +21,10 @@ fn sample_meta(num_dates: usize) -> Value {
     json!({
         "dates": dates,
         "return_basis": "daily_simple_total_return",
+        "sampling": "daily",
+        "fees": "net",
+        "flows": "external flows removed",
+        "cutoff": "2025-01-05",
         "currency": "USD"
     })
 }
@@ -78,8 +83,8 @@ fn allocate_weights_supports_equal_fixed_and_inverse_volatility() {
     let res = allocate_json(&inverse_vol).expect("inverse vol allocation");
     let low_weight = res.allocations[0].weight;
     let high_weight = res.allocations[1].weight;
-    assert!(low_weight > high_weight);
-    assert!((low_weight + high_weight - 1.0).abs() < 1e-12);
+    assert!((low_weight - 0.9090909090909091).abs() < 1e-12);
+    assert!((high_weight - 0.09090909090909091).abs() < 1e-12);
     assert!(res.diagnostics.sample.is_some());
 }
 
@@ -116,25 +121,25 @@ fn fixed_weights_reject_inexact_sum_and_accept_28_digit_apportionment() {
 #[test]
 fn inverse_volatility_scale_invariance_across_extreme_magnitudes() {
     // Pair [0, s] and [0, 2s]: sample SDs s/sqrt(2) and s*sqrt(2) always yield weights 2/3, 1/3.
-    for scale in [1e-10_f64, 1e10, 1e160] {
+    for (scale, larger) in [(1e-10_f64, 2e-10), (1e10, 2e10), (1e160, 2e160)] {
         let spec = json!({
             "scheme": "inverse_volatility",
             "total_capital": "1000",
             "capital_decimal_places": 2,
             "strategies": [
                 {"id": "a", "returns": [0.0, scale]},
-                {"id": "b", "returns": [0.0, 2.0 * scale]}
+                {"id": "b", "returns": [0.0, larger]}
             ],
             "sample": sample_meta(3)
         });
         let res = allocate_json(&spec).expect("scale-invariant inverse volatility");
         assert!(
-            (res.allocations[0].weight - 2.0 / 3.0).abs() <= 1e-14,
+            (res.allocations[0].weight - 0.6666666666666666).abs() <= 1e-14,
             "scale={scale}: w0={}",
             res.allocations[0].weight
         );
         assert!(
-            (res.allocations[1].weight - 1.0 / 3.0).abs() <= 1e-14,
+            (res.allocations[1].weight - 0.3333333333333333).abs() <= 1e-14,
             "scale={scale}: w1={}",
             res.allocations[1].weight
         );
@@ -152,8 +157,8 @@ fn inverse_volatility_scale_invariance_across_extreme_magnitudes() {
         "sample": sample_meta(3)
     });
     let res = allocate_json(&subnormal).expect("subnormal inverse volatility");
-    assert!((res.allocations[0].weight - 2.0 / 3.0).abs() <= 1e-13);
-    assert!((res.allocations[1].weight - 1.0 / 3.0).abs() <= 1e-13);
+    assert!((res.allocations[0].weight - 0.6666666666666666).abs() <= 1e-13);
+    assert!((res.allocations[1].weight - 0.3333333333333333).abs() <= 1e-13);
 }
 
 #[test]
@@ -218,6 +223,10 @@ fn inverse_volatility_validates_singleton_dates_and_terminal_losses() {
         "sample": {
             "dates": ["2025-01-01", "2025-01-03", "2025-01-03"],
             "return_basis": "daily_simple_total_return",
+            "sampling": "daily",
+            "fees": "net",
+            "flows": "external flows removed",
+            "cutoff": "2025-01-05",
             "currency": "USD"
         }
     });
@@ -240,7 +249,10 @@ fn risk_budget_solves_equal_two_asset_scale_invariantly_at_sweep_zero() {
     // Analytic 2-asset ERC weights for [[1, -1.5], [-1.5, 4]] are w = [2/3, 1/3] regardless of scalar factor.
     // Moreover y_0 = y_1 = sqrt(0.5) already satisfies R*y equality for equal correlation diagonal (1.0),
     // so initial convergence at sweeps == 0 must succeed for both unit scale and 1e-20 scale.
-    for factor in [1.0_f64, 1e-20] {
+    for matrix in [
+        [[1.0, -1.5], [-1.5, 4.0]],
+        [[1e-20, -1.5e-20], [-1.5e-20, 4e-20]],
+    ] {
         let spec = json!({
             "scheme": "risk_budget",
             "total_capital": "1000",
@@ -251,21 +263,25 @@ fn risk_budget_solves_equal_two_asset_scale_invariantly_at_sweep_zero() {
             ],
             "covariance": {
                 "strategy_ids": ["a", "b"],
-                "values": [[1.0 * factor, -1.5 * factor], [-1.5 * factor, 4.0 * factor]],
+                "column_ids": ["a", "b"],
+                "cutoff": "2025-01-05", "return_basis": "simple total", "currency": "USD",
+                "values": matrix,
                 "horizon": "annual",
                 "source": "sample"
             },
             "risk_budget_controls": rb_controls(1e-10, 1000)
         });
         let res = allocate_json(&spec).expect("2-asset ERC solves across scales");
-        assert!((res.allocations[0].weight - 2.0 / 3.0).abs() <= 1e-12);
-        assert!((res.allocations[1].weight - 1.0 / 3.0).abs() <= 1e-12);
+        assert!((res.allocations[0].weight - 0.6666666666666666).abs() <= 1e-12);
+        assert!((res.allocations[1].weight - 0.3333333333333333).abs() <= 1e-12);
         let rb = res
             .diagnostics
             .risk_budget
             .as_ref()
             .expect("rb diagnostics");
         assert_eq!(rb.sweeps, 0);
+        assert_eq!(res.allocations[0].risk_contribution, Some(0.5));
+        assert_eq!(res.allocations[1].risk_contribution, Some(0.5));
         assert!(rb.max_relative_error <= 1e-10);
     }
 }
@@ -282,6 +298,8 @@ fn risk_budget_solves_diagonal_and_correlated_three_asset_books() {
         ],
         "covariance": {
             "strategy_ids": ["value:1", "carry:1"],
+            "column_ids": ["value:1", "carry:1"],
+            "cutoff": "2025-01-05", "return_basis": "simple total", "currency": "USD",
             "values": [[0.04, 0.0], [0.0, 0.01]],
             "horizon": "annual",
             "source": "sample"
@@ -289,9 +307,9 @@ fn risk_budget_solves_diagonal_and_correlated_three_asset_books() {
         "risk_budget_controls": rb_controls(1e-10, 1000)
     });
     let res = allocate_json(&diag).expect("diagonal risk budget");
-    let expected_first = 2.5 / (2.5 + 0.75_f64.sqrt() / 0.1);
-    assert!((res.allocations[0].weight - expected_first).abs() < 1e-12);
-    assert!((res.allocations[1].weight - (1.0 - expected_first)).abs() < 1e-12);
+    // Closed-form diagonal solution, scores proportional to sqrt(target) / SD.
+    assert!((res.allocations[0].weight - 0.22400923773979587).abs() < 1e-12);
+    assert!((res.allocations[1].weight - (1.0 - 0.22400923773979587)).abs() < 1e-12);
 
     // Three correlated asymmetric sleeves force multiple cyclic coordinate descent sweeps.
     let correlated = json!({
@@ -305,6 +323,8 @@ fn risk_budget_solves_diagonal_and_correlated_three_asset_books() {
         ],
         "covariance": {
             "strategy_ids": ["eq", "cr", "rt"],
+            "column_ids": ["eq", "cr", "rt"],
+            "cutoff": "2025-01-05", "return_basis": "simple total", "currency": "USD",
             "values": [
                 [0.0400, 0.0120, -0.0040],
                 [0.0120, 0.0225, 0.0030],
@@ -335,6 +355,8 @@ fn risk_budget_rejects_singular_active_and_accepts_singular_inactive() {
         ],
         "covariance": {
             "strategy_ids": ["a", "b"],
+            "column_ids": ["a", "b"],
+            "cutoff": "2025-01-05", "return_basis": "simple total", "currency": "USD",
             "values": [[1.0, 1.0], [1.0, 1.0]],
             "horizon": "annual",
             "source": "sample"
@@ -356,6 +378,8 @@ fn risk_budget_rejects_singular_active_and_accepts_singular_inactive() {
         ],
         "covariance": {
             "strategy_ids": ["a", "b", "c"],
+            "column_ids": ["a", "b", "c"],
+            "cutoff": "2025-01-05", "return_basis": "simple total", "currency": "USD",
             "values": [
                 [0.04, 0.0, 0.04],
                 [0.0, 0.09, 0.0],
@@ -388,6 +412,8 @@ fn risk_budget_reports_solver_exhaustion_on_near_singular_tight_budget() {
         ],
         "covariance": {
             "strategy_ids": ["a", "b"],
+            "column_ids": ["a", "b"],
+            "cutoff": "2025-01-05", "return_basis": "simple total", "currency": "USD",
             "values": [[1.0, -0.999999], [-0.999999, 1.0]],
             "horizon": "annual",
             "source": "sample"
@@ -414,6 +440,8 @@ fn risk_budget_validates_axes_symmetry_indefinite_and_controls() {
         ],
         "covariance": {
             "strategy_ids": ["index", "rate"],
+            "column_ids": ["index", "rate"],
+            "cutoff": "2025-01-05", "return_basis": "simple total", "currency": "USD",
             "values": [[10_000.0, 0.02], [0.02, 1e-8]],
             "horizon": "annual",
             "source": "sample"
@@ -438,6 +466,8 @@ fn risk_budget_validates_axes_symmetry_indefinite_and_controls() {
         ],
         "covariance": {
             "strategy_ids": ["b", "a"],
+            "column_ids": ["b", "a"],
+            "cutoff": "2025-01-05", "return_basis": "simple total", "currency": "USD",
             "values": [[1.0, 0.0], [0.0, 1.0]],
             "horizon": "annual",
             "source": "sample"
@@ -563,6 +593,10 @@ fn result_wire_roundtrip_rejects_tampered_capitals_and_weights() {
     let restored: WeightAllocationResult = serde_json::from_str(&wire).expect("valid round-trip");
     assert_eq!(restored, res);
 
+    let mut legacy: Value = serde_json::from_str(&wire).expect("report");
+    legacy.as_object_mut().expect("object").remove("source");
+    assert!(WeightAllocationResult::from_json(&legacy.to_string()).is_err());
+
     // Tamper with capital apportionment order while preserving sum = 100 -> rejected on deserialize.
     let mut tampered: Value = serde_json::from_str(&wire).unwrap();
     tampered["allocations"][0]["capital"] = json!("33.33");
@@ -571,4 +605,450 @@ fn result_wire_roundtrip_rejects_tampered_capitals_and_weights() {
         serde_json::from_value::<WeightAllocationResult>(tampered).is_err(),
         "tampered largest-remainder tie allocation must fail restoration"
     );
+}
+
+fn allocation_cases() -> Value {
+    serde_json::from_str(include_str!("../fixtures/allocation_cases.json"))
+        .expect("allocation cases")
+}
+
+#[test]
+fn independent_schemes_match_fixed_references_and_restore() {
+    // The shared fixture documents closed-form solutions, decimal remainders
+    // and Record 002's slow convergence example, independently of Rust.
+    let cases = allocation_cases();
+    for (name, case) in cases.as_object().expect("case map") {
+        let result = allocate_json(&case["request"]).expect("valid allocation");
+        let weights = case["weights"].as_array().expect("weights");
+        let tol = case["weight_tolerance"].as_f64().expect("tolerance");
+        assert_eq!(result.allocations.len(), weights.len());
+        for (index, row) in result.allocations.iter().enumerate() {
+            assert!(
+                (row.weight - weights[index].as_f64().expect("weight")).abs() <= tol,
+                "{name}"
+            );
+            assert_eq!(row.capital.0.to_string(), case["capital"][index], "{name}");
+            assert_eq!(row.volatility, case["volatility"][index].as_f64(), "{name}");
+            if case.get("residuals").is_some() {
+                assert_eq!(row.risk_contribution, Some(0.5));
+                assert_eq!(
+                    row.risk_contribution_residual,
+                    case["residuals"][index].as_f64()
+                );
+            }
+        }
+        if let Some(sweeps) = case["sweeps"].as_u64() {
+            let rb = result.diagnostics.risk_budget.as_ref().expect("risk");
+            assert_eq!(rb.sweeps as u64, sweeps, "{name}");
+            if let Some(error) = case["max_relative_error"].as_f64() {
+                assert_eq!(rb.max_relative_error, error);
+            }
+            if name == "dense_active" {
+                assert_eq!(rb.active_count, 8);
+                assert_eq!(rb.portfolio_volatility, Some(0.5863019699779287));
+                for row in &result.allocations {
+                    assert_eq!(row.risk_contribution, Some(0.125));
+                    assert_eq!(row.risk_contribution_residual, Some(0.0));
+                }
+            }
+            if name == "risk_initial" {
+                assert_eq!(result.allocations[0].relative_risk_error, Some(2e-28));
+                assert_eq!(result.allocations[1].relative_risk_error, Some(-2e-28));
+                assert_eq!(
+                    rb.portfolio_volatility,
+                    Some(std::f64::consts::FRAC_1_SQRT_2)
+                );
+            }
+        }
+        let wire = serde_json::to_string(&result).expect("serialize");
+        let restored = WeightAllocationResult::from_json(&wire).expect("restore");
+        assert_eq!(restored, result);
+        restored.validate().expect("consistent replay");
+    }
+}
+
+#[test]
+fn restoration_requires_the_full_source_and_matching_reports() {
+    let cases = allocation_cases();
+    let mut report = allocate_json(&cases["fixed_ordinary"]["request"]).expect("fixed");
+    assert_eq!(report.allocations[0].capital.0.to_string(), "50");
+    assert_eq!(report.allocations[1].capital.0.to_string(), "50");
+    report.allocations[0].weight = 0.99;
+    report.allocations[1].weight = 0.01;
+    assert!(report.validate().is_err());
+    let wire = serde_json::to_value(report).expect("serialize");
+    assert!(serde_json::from_value::<WeightAllocationResult>(wire).is_err());
+
+    let mut equal_risk = cases["risk_initial"]["request"].clone();
+    equal_risk["strategies"][0]["risk_budget"] = json!("0.5");
+    equal_risk["strategies"][1]["risk_budget"] = json!("0.5");
+    equal_risk["risk_budget_controls"]["tolerance"] = json!(1e-10);
+    let mut risk = allocate_json(&equal_risk).expect("equal risk");
+    assert_eq!(risk.allocations[0].risk_contribution_residual, Some(0.0));
+    assert_eq!(
+        risk.diagnostics
+            .risk_budget
+            .as_ref()
+            .expect("risk")
+            .max_relative_error,
+        0.0
+    );
+    risk.allocations[0].risk_contribution = Some(0.95);
+    risk.allocations[1].risk_contribution = Some(0.05);
+    assert!(risk.validate().is_err());
+    let wire = serde_json::to_value(risk).expect("serialize");
+    assert!(serde_json::from_value::<WeightAllocationResult>(wire).is_err());
+
+    for (case, path, replacement) in [
+        ("equal_large", "/source", Value::Null),
+        ("fixed_sub_ulp", "/allocations/0/capital", json!("1")),
+        ("fixed_sub_ulp", "/allocations/0/exact_weight", json!("0.5")),
+        (
+            "fixed_sub_ulp",
+            "/diagnostics/rounded_total_capital",
+            json!("2"),
+        ),
+        ("fixed_sub_ulp", "/source/capital_decimal_places", json!(2)),
+        (
+            "inverse_subnormal",
+            "/source/strategies/0/returns/1",
+            json!(0.02),
+        ),
+        (
+            "inverse_subnormal",
+            "/source/sample/dates/1",
+            json!("2025-01-04"),
+        ),
+        (
+            "inverse_subnormal",
+            "/source/sample/cutoff",
+            json!("2025-01-02"),
+        ),
+        ("inverse_subnormal", "/source/sample/flows", json!(" ")),
+        (
+            "inverse_subnormal",
+            "/allocations/0/volatility",
+            json!(0.02),
+        ),
+        (
+            "inverse_subnormal",
+            "/diagnostics/sample/observation_count",
+            json!(4),
+        ),
+        (
+            "risk_initial",
+            "/source/covariance/column_ids",
+            json!(["b", "a"]),
+        ),
+        ("risk_initial", "/source/covariance/values/1/1", json!(4)),
+        ("risk_initial", "/allocations/0/is_active", json!(false)),
+        (
+            "risk_initial",
+            "/allocations/0/target_risk_budget",
+            json!("0.5"),
+        ),
+        (
+            "risk_initial",
+            "/allocations/0/risk_contribution_residual",
+            json!(0.0),
+        ),
+        (
+            "risk_initial",
+            "/allocations/0/relative_risk_error",
+            json!(0.0),
+        ),
+        (
+            "risk_initial",
+            "/diagnostics/risk_budget/max_relative_error",
+            json!(0.0),
+        ),
+        (
+            "risk_initial",
+            "/source/risk_budget_controls/tolerance",
+            json!(1e-30),
+        ),
+        ("risk_slow", "/diagnostics/risk_budget/sweeps", json!(1)),
+        (
+            "risk_slow",
+            "/diagnostics/risk_budget/portfolio_volatility",
+            json!(0.1),
+        ),
+        (
+            "risk_slow",
+            "/diagnostics/weights_sum",
+            json!(0.9999999999999999),
+        ),
+        ("risk_slow", "/allocations/0/id", json!("b")),
+    ] {
+        let result = allocate_json(&cases[case]["request"]).expect("admitted report");
+        let mut wire = serde_json::to_value(result).expect("serialize");
+        *wire.pointer_mut(path).expect("existing field") = replacement;
+        assert!(
+            serde_json::from_value::<WeightAllocationResult>(wire).is_err(),
+            "{path}"
+        );
+    }
+}
+
+#[test]
+fn exact_budget_acceptance_and_exhaustion_use_the_authored_controls() {
+    let cases = allocation_cases();
+    let mut tight = cases["risk_initial"]["request"].clone();
+    tight["risk_budget_controls"]["tolerance"] = json!(1e-30);
+    assert!(matches!(
+        allocate_json(&tight),
+        Err(Error::SolverExhausted { max_sweeps: 10, .. })
+    ));
+    // The exact miss is just above decimal 2e-28. Its nearest display is
+    // 1.999999999999999942...e-28, below the miss, and the next binary64
+    // value is 2.000000000000000166...e-28, above it.
+    tight["risk_budget_controls"]["tolerance"] = json!(2e-28);
+    assert!(matches!(
+        allocate_json(&tight),
+        Err(Error::SolverExhausted { max_sweeps: 10, .. })
+    ));
+    tight["risk_budget_controls"]["tolerance"] = json!(2.0000000000000002e-28);
+    let accepted = allocate_json(&tight).expect("first binary64 tolerance above the miss");
+    let diagnostics = accepted.diagnostics.risk_budget.expect("risk diagnostics");
+    assert_eq!(diagnostics.sweeps, 0);
+    assert_eq!(diagnostics.max_relative_error, 2e-28);
+
+    // Record 002's full-sweep exhaustion case.
+    let mut slow = cases["risk_slow"]["request"].clone();
+    slow["covariance"]["values"] = json!([[1.0, -0.9999], [-0.9999, 1.0]]);
+    slow["risk_budget_controls"]["max_sweeps"] = json!(10000);
+    assert!(matches!(
+        allocate_json(&slow),
+        Err(Error::SolverExhausted {
+            max_sweeps: 10000,
+            ..
+        })
+    ));
+}
+
+#[test]
+fn capital_signed_ties_and_wide_final_amounts() {
+    let cases = allocation_cases();
+    let mut one = cases["equal_large"]["request"].clone();
+    one["capital_decimal_places"] = json!(2);
+    for (requested, expected) in [
+        ("1.005", "1"),
+        ("-1.005", "-1"),
+        ("1.015", "1.02"),
+        ("-1.015", "-1.02"),
+    ] {
+        one["total_capital"] = json!(requested);
+        let result = allocate_json(&one).expect("round half to even");
+        assert_eq!(result.allocations[0].capital.0.to_string(), expected);
+        assert_eq!(
+            result.diagnostics.rounded_total_capital.0.to_string(),
+            expected
+        );
+    }
+    let mut negative = cases["fixed_sub_ulp"]["request"].clone();
+    negative["total_capital"] = json!("-1");
+    let negative = allocate_json(&negative).expect("signed remainder");
+    assert_eq!(negative.allocations[0].capital.0.to_string(), "0");
+    assert_eq!(negative.allocations[1].capital.0.to_string(), "-1");
+    let mut huge = cases["equal_large"]["request"].clone();
+    huge["strategies"] = json!([{"id": "a"}, {"id": "b"}, {"id": "c"}]);
+    assert!(matches!(
+        allocate_json(&huge),
+        Err(Error::NumericalRange(_))
+    ));
+}
+
+#[test]
+fn allocation_admission_checks_histories_covariance_controls_and_zero_capital() {
+    let cases = allocation_cases();
+    for (case, path, invalid) in [
+        ("inverse_subnormal", "/strategies/1/returns", json!([])),
+        ("inverse_subnormal", "/strategies/1/returns", json!([0.1])),
+        ("inverse_subnormal", "/sample/fees", json!(" ")),
+        ("inverse_subnormal", "/sample/sampling", json!("")),
+        (
+            "risk_initial",
+            "/covariance/values",
+            json!([[1.0, 0.0], [0.0]]),
+        ),
+        ("risk_initial", "/covariance/values", json!([[1.0, 0.0]])),
+        (
+            "risk_initial",
+            "/covariance/values",
+            json!([[1.0, 1e-310], [0.0, 1.0]]),
+        ),
+        (
+            "risk_initial",
+            "/covariance/values",
+            json!([[0.0, 1e-310], [1e-310, 1.0]]),
+        ),
+        ("risk_initial", "/covariance/column_ids", json!(["a"])),
+        ("risk_initial", "/covariance/currency", json!(" ")),
+        ("risk_initial", "/strategies/1/risk_budget", json!("0.5")),
+        ("risk_initial", "/risk_budget_controls/max_sweeps", json!(0)),
+        (
+            "risk_initial",
+            "/risk_budget_controls/max_sweeps",
+            json!(10001),
+        ),
+        (
+            "risk_initial",
+            "/risk_budget_controls/tolerance",
+            json!(1.0),
+        ),
+        (
+            "risk_initial",
+            "/risk_budget_controls/tolerance",
+            json!(0.0),
+        ),
+    ] {
+        let mut source = cases[case]["request"].clone();
+        source["total_capital"] = json!("0");
+        *source.pointer_mut(path).expect("existing field") = invalid;
+        assert!(
+            matches!(allocate_json(&source), Err(Error::InvalidInput(_))),
+            "{path}"
+        );
+    }
+}
+
+#[test]
+fn covariance_dimension_guard_includes_factorization_and_replay_before_copying() {
+    // 1975 dimensions reserve 511,983,200 bytes. The next size needs
+    // 512,432,128 bytes and crosses the shared 512,000,000 byte ceiling.
+    AllocationCovarianceProvenance::check_shape(1975, 1975).expect("below workspace limit");
+    for n in [1976, 65536, usize::MAX] {
+        assert!(matches!(
+            AllocationCovarianceProvenance::check_shape(n, n),
+            Err(Error::ContractLimitExceeded { .. })
+        ));
+    }
+    for (rows, columns) in [(0, 0), (2, 1), (1, usize::MAX)] {
+        assert!(matches!(
+            AllocationCovarianceProvenance::check_shape(rows, columns),
+            Err(Error::InvalidInput(_))
+        ));
+    }
+    let mut input = allocation_cases()["risk_initial"]["request"].clone();
+    input["covariance"]["values"] = json!([vec![0.0; 1976]]);
+    assert!(serde_json::from_value::<WeightAllocationSpec>(input).is_err());
+}
+
+#[test]
+fn capital_quotas_use_the_model_scores_before_binary_display_rounding() {
+    // Equally spaced triples have sample SD equal to the spacing. Exact
+    // spacings 9/16 and 1 yield scores 1 and 9/16, hence shares 16/25 and
+    // 9/25. Renormalizing binary displays would shift 13 whole units.
+    let inverse = json!({
+        "scheme": "inverse_volatility",
+        "total_capital": "1000000000000000000",
+        "capital_decimal_places": 0,
+        "strategies": [
+            {"id": "a", "returns": [-0.5625, 0, 0.5625]},
+            {"id": "b", "returns": [1, 2, 3]}
+        ],
+        "sample": sample_meta(4)
+    });
+    let result = allocate_json(&inverse).expect("dyadic sample scales");
+    assert_eq!(result.allocations[0].volatility, Some(0.5625));
+    assert_eq!(result.allocations[1].volatility, Some(1.0));
+    assert_eq!(result.allocations[0].weight, 0.64);
+    assert_eq!(result.allocations[1].weight, 0.36);
+    assert_eq!(
+        result.allocations[0].capital.0.to_string(),
+        "640000000000000000"
+    );
+    assert_eq!(
+        result.allocations[1].capital.0.to_string(),
+        "360000000000000000"
+    );
+
+    // On this diagonal book the initial exact scores are 3/4, 1, 1/4,
+    // 1/4, 1/4. The normalized weights are 3/10, 4/10 and 1/10 each.
+    // Their binary displays cannot certify the exact risk targets at 1e-30.
+    let risk = json!({
+        "scheme": "risk_budget", "total_capital": "1000000000000000000",
+        "capital_decimal_places": 0,
+        "strategies": [
+            {"id": "a", "risk_budget": "0.5625"},
+            {"id": "b", "risk_budget": "0.25"},
+            {"id": "c", "risk_budget": "0.0625"},
+            {"id": "d", "risk_budget": "0.0625"},
+            {"id": "e", "risk_budget": "0.0625"}
+        ],
+        "covariance": {
+            "strategy_ids": ["a", "b", "c", "d", "e"],
+            "column_ids": ["a", "b", "c", "d", "e"],
+            "values": [[1,0,0,0,0], [0,0.25,0,0,0], [0,0,1,0,0], [0,0,0,1,0], [0,0,0,0,1]],
+            "currency": "USD", "return_basis": "simple total", "cutoff": "2025-01-05",
+            "horizon": "annual", "source": "sample"
+        },
+        "risk_budget_controls": rb_controls(1e-30, 1)
+    });
+    let result = allocate_json(&risk).expect("exact initial risk contributions");
+    let rb = result.diagnostics.risk_budget.as_ref().expect("risk");
+    assert_eq!(rb.sweeps, 0);
+    assert_eq!(rb.max_relative_error, 0.0);
+    assert_eq!(rb.portfolio_volatility, Some(0.4));
+    for (row, expected) in result.allocations.iter().zip([
+        "300000000000000000",
+        "400000000000000000",
+        "100000000000000000",
+        "100000000000000000",
+        "100000000000000000",
+    ]) {
+        assert_eq!(row.capital.0.to_string(), expected);
+        assert_eq!(row.risk_contribution_residual, Some(0.0));
+    }
+    result.validate().expect("precise replay");
+}
+
+#[test]
+fn inverse_volatility_rejects_unrepresentable_positive_weight_or_display_sd() {
+    let mut inverse = allocation_cases()["inverse_subnormal"]["request"].clone();
+    inverse["strategies"][1]["returns"] = json!([0.0, 1e308]);
+    assert!(matches!(
+        allocate_json(&inverse),
+        Err(Error::NumericalRange(_))
+    ));
+    // Sample SD u/sqrt(5) for one minimum subnormal among five observations
+    // lies strictly below the smallest positive display rounding interval.
+    inverse["strategies"] = json!([{"id": "only", "returns": [0, 0, 0, 0, 5e-324]}]);
+    inverse["sample"] = sample_meta(6);
+    inverse["sample"]["cutoff"] = json!("2025-01-06");
+    assert!(matches!(
+        allocate_json(&inverse),
+        Err(Error::NumericalRange(_))
+    ));
+}
+
+#[test]
+fn risk_budget_unreachable_tolerance_returns_solver_exhausted_not_limit() {
+    let spec = json!({
+        "scheme": "risk_budget",
+        "total_capital": "1000",
+        "capital_decimal_places": 2,
+        "strategies": [
+            {"id": "a", "risk_budget": "0.3333333333"},
+            {"id": "b", "risk_budget": "0.3333333333"},
+            {"id": "c", "risk_budget": "0.3333333334"}
+        ],
+        "covariance": {
+            "strategy_ids": ["a", "b", "c"],
+            "column_ids": ["a", "b", "c"],
+            "cutoff": "2025-01-03",
+            "currency": "USD",
+            "return_basis": "simple_total_return",
+            "values": [
+                [1.0, 0.2, 0.1],
+                [0.2, 2.0, 0.3],
+                [0.1, 0.3, 3.0]
+            ],
+            "horizon": "annual",
+            "source": "sample"
+        },
+        "risk_budget_controls": {"tolerance": 1e-30, "max_sweeps": 10000}
+    });
+    let err = allocate_json(&spec).expect_err("1e-30 tolerance unreachable in f64");
+    assert!(matches!(err, Error::SolverExhausted { .. }), "got {err:?}");
 }

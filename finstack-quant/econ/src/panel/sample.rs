@@ -637,86 +637,68 @@ mod tests {
     }
 
     #[test]
-    fn exhaustive_five_date_patterns_match_exact_calendar_lags_and_quantify_feature_split() {
-        // State 0 = absent date, 1 = present date with null value, 2 = present date with finite value.
-        let mut total_cases = 0usize;
-        let mut diff_count = 0usize;
-        for mask in 1..243_u32 {
-            let mut states = [0_u8; 5];
-            let mut tmp = mask;
-            for slot in &mut states {
-                *slot = (tmp % 3) as u8;
-                tmp /= 3;
-            }
-            for lag in [1_u32, 2_u32] {
-                total_cases += 1;
-                let mut rows = Vec::new();
-                for (date_idx, &st) in states.iter().enumerate() {
-                    if st == 0 {
-                        continue;
-                    }
-                    let val = if st == 2 {
-                        Some((date_idx + 1) as f64 * 10.0)
-                    } else {
-                        None
-                    };
-                    rows.push(SampleRow {
-                        id: format!("r{date_idx}"),
-                        entity: "A".into(),
-                        period: (date_idx + 1) as i32,
-                        available: (date_idx + 1) as i32,
-                        revision: 1,
-                        period_end: (date_idx + 1) as i32,
-                        values: vec![val],
-                    });
-                }
-                let spec = SampleSpec {
-                    names: vec!["x".into()],
-                    units: vec!["USD".into()],
-                    peers: vec!["A".into()],
-                    data_cutoff: 10,
-                    as_of: 10,
-                    lag,
-                    lead: 1,
-                    rows: rows.clone(),
-                };
-                let econ = sample(&spec).expect("valid pattern");
-                let econ_lags: Vec<Option<f64>> = econ.lags.iter().map(|r| r[0]).collect();
-
-                // Independent calendar reference.
-                let mut expected_econ = Vec::with_capacity(rows.len());
-                for r in &rows {
-                    let target_period = r.period - lag as i32;
-                    let found = rows
-                        .iter()
-                        .find(|cand| cand.period == target_period)
-                        .and_then(|cand| cand.values[0]);
-                    expected_econ.push(found);
-                }
-                assert_eq!(econ_lags, expected_econ);
-
-                // Independent finite-observation lag reference (Features convention).
-                let mut finite_history = Vec::new();
-                let mut obs_lags = Vec::with_capacity(rows.len());
-                for r in &rows {
-                    match r.values[0] {
-                        Some(v) => {
-                            let lagged = finite_history
-                                .len()
-                                .checked_sub(lag as usize)
-                                .map(|idx| finite_history[idx]);
-                            finite_history.push(v);
-                            obs_lags.push(lagged);
-                        }
-                        None => obs_lags.push(None),
-                    }
-                }
-                if econ_lags != obs_lags {
-                    diff_count += 1;
-                }
-            }
+    fn exact_period_lags_match_the_shared_five_date_corpus() {
+        #[derive(serde::Deserialize)]
+        struct Case {
+            id: String,
+            lag: u32,
+            periods: Vec<i32>,
+            ids: Vec<String>,
+            values: Vec<Option<f64>>,
+            calendar: Vec<Option<f64>>,
+            reasons: Vec<Option<SampleReason>>,
         }
-        assert_eq!(total_cases, 484);
-        assert_eq!(diff_count, 247);
+        let cases: Vec<Case> = serde_json::from_str(include_str!(
+            "../../../test-utils/data/five_period_lags.json"
+        ))
+        .expect("five-period corpus");
+        let mut seen = std::collections::BTreeSet::new();
+        for case in cases {
+            assert!(seen.insert(case.id.clone()));
+            assert_eq!(case.ids.len(), case.periods.len());
+            assert_eq!(case.ids.len(), case.values.len());
+            let rows = case
+                .periods
+                .iter()
+                .zip(&case.ids)
+                .zip(&case.values)
+                .map(|((&period, id), &value)| SampleRow {
+                    id: id.clone(),
+                    entity: "A".into(),
+                    period,
+                    available: period,
+                    revision: 1,
+                    period_end: period,
+                    values: vec![value],
+                })
+                .collect();
+            let actual = sample(&SampleSpec {
+                names: vec!["x".into()],
+                units: vec!["USD".into()],
+                peers: vec!["A".into()],
+                data_cutoff: 10,
+                as_of: 10,
+                lag: case.lag,
+                lead: 1,
+                rows,
+            })
+            .expect("sample exact periods");
+            assert!(
+                actual.rows.iter().map(|row| &row.id).eq(&case.ids),
+                "{}",
+                case.id
+            );
+            assert!(
+                actual.lags.iter().map(|r| r[0]).eq(case.calendar),
+                "{}",
+                case.id
+            );
+            assert!(
+                actual.lag_reasons.iter().map(|r| r[0]).eq(case.reasons),
+                "{}",
+                case.id
+            );
+        }
+        assert_eq!(seen.len(), 484);
     }
 }

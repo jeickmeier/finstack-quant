@@ -14,7 +14,7 @@ pub struct TieGroup {
 
 /// Finite observations sorted by numeric value (`-0.0` normalized to `0.0`),
 /// breaking ties deterministically by original source index.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct RankedOrder {
     entries: Vec<(usize, f64)>,
 }
@@ -41,9 +41,27 @@ impl RankedOrder {
     pub fn from_indexed(
         indexed_values: impl IntoIterator<Item = (usize, f64)>,
     ) -> crate::Result<Self> {
-        let mut entries = Vec::new();
+        let mut order = Self::default();
+        order.refill(indexed_values)?;
+        Ok(order)
+    }
+
+    /// Replace the observations while reusing this order's entry storage.
+    ///
+    /// # Arguments
+    ///
+    /// * `indexed_values` - Source indices and finite observations in one
+    ///   partition. Ties are ordered by source index. Invalid input clears
+    ///   this order and returns the same error as [Self::from_indexed].
+    pub fn refill(
+        &mut self,
+        indexed_values: impl IntoIterator<Item = (usize, f64)>,
+    ) -> crate::Result<()> {
+        let entries = &mut self.entries;
+        entries.clear();
         for (idx, val) in indexed_values {
             if !val.is_finite() {
+                entries.clear();
                 return Err(crate::InputError::NonFiniteValue {
                     kind: crate::NonFiniteKind::classify(val),
                 }
@@ -51,17 +69,18 @@ impl RankedOrder {
             }
             entries.push((idx, normalize_zero(val)));
             if entries.len() > MAX_EXACT_COUNT {
+                entries.clear();
                 return Err(crate::Error::Validation(format!(
                     "Rank observation count exceeds exact count limit {MAX_EXACT_COUNT}"
                 )));
             }
         }
-        entries.sort_by(|left, right| {
+        entries.sort_unstable_by(|left, right| {
             left.1
                 .total_cmp(&right.1)
                 .then_with(|| left.0.cmp(&right.0))
         });
-        Ok(Self { entries })
+        Ok(())
     }
 
     /// Build a deterministically sorted rank index over a dense slice of finite

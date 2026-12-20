@@ -10,6 +10,12 @@
 #![allow(clippy::unwrap_used)]
 #![allow(clippy::expect_used)]
 
+#[path = "support/credit_controls.rs"]
+mod credit_controls;
+#[path = "support/credit_lifecycle.rs"]
+mod credit_lifecycle;
+use credit_controls::Control;
+
 #[path = "support/bench_utils.rs"]
 mod bench_utils;
 #[path = "support/fixtures.rs"]
@@ -19,9 +25,12 @@ use std::hint::black_box;
 
 use bench_utils::bench_iter;
 use criterion::{BatchSize, BenchmarkId, Criterion, criterion_group, criterion_main};
-use finstack_quant_core::types::Attributes;
-use finstack_quant_factor::credit::calibration::CovarianceStrategy;
+use finstack_quant_core::types::{Attributes, IssuerId};
+use finstack_quant_factor::credit::calibration::{
+    CovarianceStrategy, CreditCalibrationConfig, CreditCalibrationInputs, CreditCalibrator,
+};
 use finstack_quant_factor::credit::decomposition::{decompose_levels, decompose_period};
+use finstack_quant_factor::credit::hierarchy::{CreditFactorModel, IssuerBetas, IssuerProxy};
 use finstack_quant_factor::{
     CurveType, FactorCovarianceMatrix, FactorId, MarketDependency, SensitivityMatrix,
 };
@@ -341,125 +350,109 @@ fn bench_cascade_matcher(c: &mut Criterion) {
 
 fn bench_credit_calibration(c: &mut Criterion) {
     let mut group = c.benchmark_group("credit_calibration");
-    group.sample_size(10);
+    if std::env::var_os("FQ_BENCH_SAMPLE_SIZE").is_none() {
+        group.sample_size(10);
+    }
 
     let book = CreditBook::representative();
-    book.check_calibration(1.);
-    group.bench_function("globally_off_full_sample/50x36x3", |b| {
-        b.iter_batched(
-            || book.inputs.clone(),
-            |inputs| {
-                black_box(
-                    finstack_quant_factor::credit::calibration::CreditCalibrator::new(
-                        book.config.clone(),
-                    )
-                    .calibrate(inputs)
-                    .unwrap(),
-                )
-            },
-            BatchSize::SmallInput,
-        )
-    });
-
-    let diagonal = book.clone().with_strategy(CovarianceStrategy::Diagonal);
-    diagonal.check_calibration(1.);
-    group.bench_function("globally_off_diagonal/50x36x3", |b| {
-        b.iter_batched(
-            || diagonal.inputs.clone(),
-            |inputs| {
-                black_box(
-                    finstack_quant_factor::credit::calibration::CreditCalibrator::new(
-                        diagonal.config.clone(),
-                    )
-                    .calibrate(inputs)
-                    .unwrap(),
-                )
-            },
-            BatchSize::SmallInput,
-        )
-    });
-
-    let ledoit = book.clone().with_strategy(CovarianceStrategy::LedoitWolf);
-    ledoit.check_calibration(1.);
-    group.bench_function("globally_off_ledoit_wolf/50x36x3", |b| {
-        b.iter_batched(
-            || ledoit.inputs.clone(),
-            |inputs| {
-                black_box(
-                    finstack_quant_factor::credit::calibration::CreditCalibrator::new(
-                        ledoit.config.clone(),
-                    )
-                    .calibrate(inputs)
-                    .unwrap(),
-                )
-            },
-            BatchSize::SmallInput,
-        )
-    });
-
-    let dts = book.clone().with_dts();
-    dts.check_calibration(1.);
-    group.bench_function("globally_off_dts/50x36x3", |b| {
-        b.iter_batched(
-            || dts.inputs.clone(),
-            |inputs| {
-                black_box(
-                    finstack_quant_factor::credit::calibration::CreditCalibrator::new(
-                        dts.config.clone(),
-                    )
-                    .calibrate(inputs)
-                    .unwrap(),
-                )
-            },
-            BatchSize::SmallInput,
-        )
-    });
-
-    let issuer_beta = book.clone().with_issuer_beta();
-    issuer_beta.check_calibration(0.4115509978124241);
-    group.bench_function("issuer_beta_full_sample/50x36x3", |b| {
-        b.iter_batched(
-            || issuer_beta.inputs.clone(),
-            |inputs| {
-                black_box(
-                    finstack_quant_factor::credit::calibration::CreditCalibrator::new(
-                        issuer_beta.config.clone(),
-                    )
-                    .calibrate(inputs)
-                    .unwrap(),
-                )
-            },
-            BatchSize::SmallInput,
-        )
-    });
+    for (case, fixture, book) in [
+        ("globally_off_full_sample/50x36x3", "off50", book.clone()),
+        (
+            "globally_off_diagonal/50x36x3",
+            "off50",
+            book.clone().with_strategy(CovarianceStrategy::Diagonal),
+        ),
+        (
+            "globally_off_ledoit_wolf/50x36x3",
+            "off50",
+            book.clone().with_strategy(CovarianceStrategy::LedoitWolf),
+        ),
+        ("globally_off_dts/50x36x3", "dts50", book.clone().with_dts()),
+        (
+            "issuer_beta_full_sample/50x36x3",
+            "on50",
+            book.clone().with_issuer_beta(),
+        ),
+    ] {
+        book.preflight(fixture);
+        let prepare = || book.inputs.clone();
+        let request = |inputs| black_box(book.request(inputs));
+        group.bench_function(case, |b| {
+            b.iter_batched(prepare, request, BatchSize::SmallInput)
+        });
+    }
+    // Time deserialization of the entire decimal request through construction
+    // of the validated model. The wire bytes are fixed outside the timer.
+    let wire = serde_json::to_string(&(&book.config, &book.inputs)).unwrap();
+    let request = || {
+        let (config, inputs): (CreditCalibrationConfig, CreditCalibrationInputs) =
+            serde_json::from_str(black_box(&wire)).unwrap();
+        CreditCalibrator::new(config).calibrate(inputs).unwrap()
+    };
+    let expected = Control::load("off50");
+    let check = |model: &CreditFactorModel| expected.check(model, &book.config, &book.inputs);
+    check(&request());
+    group.bench_function("request_json/50x36x3", |b| b.iter(request));
 
     group.finish();
 }
 
 fn bench_credit_decomposition(c: &mut Criterion) {
     let mut group = c.benchmark_group("credit_decomposition");
-    group.sample_size(20);
+    if std::env::var_os("FQ_BENCH_SAMPLE_SIZE").is_none() {
+        group.sample_size(20);
+    }
 
     let book = CreditBook::representative();
-    book.check_calibration(1.);
+    let expected = Control::load("off50");
     let model = book.calibrate();
     let as_of = book.inputs.as_of;
     let generic = *book.inputs.generic_factor.values.last().unwrap();
     let spreads = &book.inputs.as_of_spreads;
 
+    let t0 = decompose_levels(&model, spreads, generic, as_of, None).unwrap();
+    expected.snapshot(&t0);
     group.bench_function("decompose_levels/50", |b| {
         b.iter(|| {
             black_box(decompose_levels(&model, black_box(spreads), generic, as_of, None).unwrap())
         })
     });
 
-    let t0 = decompose_levels(&model, spreads, generic, as_of, None).unwrap();
     assert!((t0.generic - 95.60152120014166).abs() < 1e-10);
     assert!((t0.by_level[0].values["IG"] - 68.45140744818073).abs() < 1e-10);
     let spreads_t1 = serde_json::from_str(include_str!("support/credit_t1.json")).unwrap();
     let t1_date = as_of.next_day().expect("next day");
     let t1 = decompose_levels(&model, &spreads_t1, 0.009760152120014166, t1_date, None).unwrap();
     let check = decompose_period(&t0, &t1).unwrap();
+    #[derive(serde::Deserialize)]
+    struct Period {
+        levels: Vec<std::collections::BTreeMap<String, f64>>,
+        adder: Vec<f64>,
+        delta: Vec<std::collections::BTreeMap<String, f64>>,
+        change: Vec<f64>,
+    }
+    let reference: Period =
+        serde_json::from_str(include_str!("support/credit_controls/period.json")).unwrap();
+    assert_eq!(check.from, as_of);
+    assert_eq!(check.to, t1_date);
+    assert!(check.entered_issuers.is_empty() && check.exited_issuers.is_empty());
+    assert_eq!(check.by_level.len(), reference.delta.len());
+    assert_eq!(t1.by_level.len(), reference.levels.len());
+    for (idx, level) in check.by_level.iter().enumerate() {
+        assert!(
+            level.entered_buckets.is_empty()
+                && level.exited_buckets.is_empty()
+                && level.changed_membership.is_empty()
+        );
+        credit_controls::bucket(&t1.by_level[idx].values, &reference.levels[idx]);
+        credit_controls::bucket(&level.deltas, &reference.delta[idx]);
+    }
+    assert_eq!(check.d_adder.len(), reference.change.len());
+    assert_eq!(t1.adder.len(), reference.adder.len());
+    for (idx, id) in spreads.keys().enumerate() {
+        assert!((t1.adder[id] - reference.adder[idx]).abs() < 1e-10);
+        assert!((check.d_adder[id] - reference.change[idx]).abs() < 1e-10);
+    }
     assert!((check.d_generic - 2.).abs() < 1e-10);
     assert!((check.by_level[0].deltas["IG"] - 3.).abs() < 1e-10);
     group.bench_function("decompose_period/50", |b| {
@@ -512,13 +505,45 @@ fn bench_credit_hierarchical_matcher(c: &mut Criterion) {
 
     let unknown_dep = credit_dependency("NEWCO-HAZARD");
     let unknown_attrs = unknown_issuer_attrs();
+    assert!(matches!(
+        matcher.match_factor(&unknown_dep, &unknown_attrs),
+        Err(finstack_quant_factor::FactorMatchError::UnmatchedCreditIssuer { .. })
+    ));
+    group.bench_function("unauthorized_name/200", |b| {
+        b.iter(|| {
+            black_box(
+                matcher
+                    .match_factor(black_box(&unknown_dep), black_box(&unknown_attrs))
+                    .unwrap_err(),
+            )
+        })
+    });
+    let mut authorized = credit_hierarchical_config(200);
+    authorized.proxies.insert(
+        IssuerId::new("NEWCO"),
+        IssuerProxy {
+            tags: authorized.issuer_betas[0].tags.clone(),
+            betas: IssuerBetas {
+                pc: 1.,
+                levels: vec![1.; 3],
+            },
+            source: "credit committee".into(),
+            spread_duration: Some(5.),
+        },
+    );
+    let matcher = MatchingConfig::CreditHierarchical(authorized).build_matcher();
     let hits = matcher
         .match_factor(&unknown_dep, &unknown_attrs)
         .unwrap()
         .expect("credit hit");
     assert_eq!(hits[0].factor_id.as_str(), "credit::generic");
     assert_eq!(hits[0].beta, 1.0);
-    group.bench_function("unknown_bucket_only/200", |b| {
+    assert_eq!(hits.len(), 4);
+    assert_eq!(
+        hits[3].factor_id.as_str(),
+        "credit::level2::Rating.Region.Sector::IG.NA.FIN"
+    );
+    group.bench_function("explicit_proxy/200", |b| {
         b.iter(|| {
             black_box(
                 matcher
@@ -598,7 +623,16 @@ fn bench_sensitivity_matrix(c: &mut Criterion) {
 
 fn bench_credit_validate(c: &mut Criterion) {
     let mut group = c.benchmark_group("credit_validate");
-    let model = CreditBook::representative().calibrate();
+    let book = CreditBook::representative();
+    let expected = Control::load("off50");
+    let model = book.calibrate();
+    let json = model.to_json().unwrap();
+    let restored = CreditFactorModel::from_json(&json).unwrap();
+    expected.check(&restored, &book.config, &book.inputs);
+    assert!((restored.anchor_state.by_level[0].values["IG"] - 68.45140744818073).abs() < 1e-10);
+    group.bench_function("restore_replay/50", |b| {
+        b.iter(|| black_box(CreditFactorModel::from_json(black_box(&json)).unwrap()))
+    });
     group.bench_function("model_validate/50", |b| {
         b.iter(|| {
             model.validate().unwrap();
@@ -621,5 +655,7 @@ criterion_group!(
     bench_credit_hierarchical_matcher,
     bench_sensitivity_matrix,
     bench_credit_validate,
+    credit_lifecycle::benchmark,
+    credit_lifecycle::readers,
 );
 criterion_main!(benches);

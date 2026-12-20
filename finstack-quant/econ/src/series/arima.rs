@@ -9,6 +9,7 @@ use crate::{
     series::var::{ROOT_LIMIT, ar_radius},
     transform,
 };
+use finstack_quant_core::math::elementary;
 use finstack_quant_core::{
     Error, Result,
     math::{
@@ -207,7 +208,11 @@ fn summarize(fit: Candidate, spec: &ArimaSpec, p: usize, tolerance: f64) -> Resu
             "ARIMA innovation variance is zero or numerically unresolved".into(),
         ));
     }
-    let mean_square = neumaier_sum(fit.innovations.iter().map(|e| (e / scale).powi(2)))? / n;
+    let mean_square = neumaier_sum(
+        fit.innovations
+            .iter()
+            .map(|e| elementary::powi(e / scale, 2)),
+    )? / n;
     let variance = (scale * mean_square) * scale;
     if !variance.is_finite() || variance <= 0.0 {
         return Err(Error::Internal(
@@ -218,7 +223,7 @@ fn summarize(fit: Candidate, spec: &ArimaSpec, p: usize, tolerance: f64) -> Resu
     let inverse: Vec<_> = slopes[p..].iter().map(|v| -v).collect();
     let ma_radius = ar_radius(&inverse)?;
     let ar_radius = ar_radius(&slopes[..p])?;
-    let deviance = n * (1.0 + std::f64::consts::TAU.ln() + variance.ln());
+    let deviance = n * (1.0 + elementary::log(std::f64::consts::TAU) + elementary::log(variance));
     let count = (fit.coefficients.len() + 1) as f64;
     Ok(ArimaFit {
         spec: *spec,
@@ -230,7 +235,7 @@ fn summarize(fit: Candidate, spec: &ArimaSpec, p: usize, tolerance: f64) -> Resu
         ar_radius,
         ma_radius,
         aic: deviance + 2.0 * count,
-        bic: deviance + n.ln() * count,
+        bic: deviance + elementary::log(n) * count,
         bic_by_order: vec![],
         iterations: fit.iterations,
         forecasts: vec![],
@@ -244,7 +249,7 @@ fn unpack(raw: &[f64], q: usize) -> Vec<f64> {
     let start = raw.len() - q;
     let mut beta = raw[..start].to_vec();
     for &parameter in &raw[start..] {
-        let reflection = parameter.tanh();
+        let reflection = finstack_quant_core::math::elementary::tanh(parameter);
         let old = beta[start..].to_vec();
         for (coefficient, other) in beta[start..].iter_mut().zip(old.iter().rev()) {
             *coefficient += reflection * other;
@@ -302,7 +307,7 @@ fn score_check(x: &[f64], spec: &ArimaSpec, beta: &[f64], errors: &[f64]) -> Res
         errors
             .iter()
             .zip(fit.residuals())
-            .map(|(e, r)| (e - r).powi(2)),
+            .map(|(e, r)| elementary::powi(e - r, 2)),
     )?;
     let total = neumaier_sum(errors.iter().map(|e| e * e))?;
     if total <= 0.0 || projected > total * 1e-12 {

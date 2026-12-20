@@ -43,8 +43,7 @@ pub(super) fn finite(value: f64) -> Result<f64> {
     }
 }
 
-// Keep ordinary arithmetic exact where possible; a logarithmic rescaling is a
-// recovery path for the same product/quotient, never an estimator substitute.
+// Recover through exact arithmetic when an intermediate loses its scale.
 pub(super) fn product_ratio(a: f64, b: f64, c: f64) -> Result<f64> {
     if a == 0.0 || b == 0.0 {
         return Ok(0.0);
@@ -57,12 +56,10 @@ pub(super) fn product_ratio(a: f64, b: f64, c: f64) -> Result<f64> {
     if alternate.is_finite() && alternate != 0.0 {
         return Ok(alternate);
     }
-    let logarithm = a.abs().ln() + b.abs().ln() - c.abs().ln();
-    let value = logarithm.exp().copysign(a * b.signum() * c.signum());
-    if value == 0.0 {
-        return Err(calculation("nonzero requested result underflowed"));
+    if c == 0.0 {
+        return Err(calculation("requested result is not representable"));
     }
-    finite(value)
+    rational_output(&(rational(a)? * rational(b)? / rational(c)?))
 }
 
 pub(super) struct Centered {

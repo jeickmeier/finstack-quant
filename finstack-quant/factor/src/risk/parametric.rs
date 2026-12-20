@@ -223,22 +223,31 @@ mod tests {
 
     #[test]
     fn mixed_scale_covariance_risk_is_invariant_to_factor_order() -> TestResult {
-        for (ids, data) in [
-            (
-                vec![FactorId::new("Low"), FactorId::new("High")],
-                vec![1e-6, 0.1, 0.1, 1e4],
-            ),
-            (
-                vec![FactorId::new("High"), FactorId::new("Low")],
-                vec![1e4, 0.1, 0.1, 1e-6],
-            ),
+        // The binary64 coefficient immediately below 0.1 is the largest
+        // admissible covariance for these two rounded variances. The
+        // second pair is exactly rank one, with loadings 2^-10 and 128.
+        for (low, cov, high, expected) in [
+            (1e-6, 0.09999999999999999, 1e4, 10000.200001),
+            (0.00000095367431640625, 0.125, 16384., 16384.250000953674),
         ] {
-            let covariance = FactorCovarianceMatrix::new(ids.clone(), data)?;
-            let mut sensitivities = SensitivityMatrix::zeros(vec!["position".into()], ids);
-            sensitivities.set_delta(0, 0, 1.0);
-            sensitivities.set_delta(0, 1, 1.0);
-            let result = decompose_factors(&sensitivities, &covariance, &RiskMeasure::Variance)?;
-            assert!((result.total_risk - 10000.200001).abs() < 1e-9);
+            for (ids, data) in [
+                (
+                    vec![FactorId::new("Low"), FactorId::new("High")],
+                    vec![low, cov, cov, high],
+                ),
+                (
+                    vec![FactorId::new("High"), FactorId::new("Low")],
+                    vec![high, cov, cov, low],
+                ),
+            ] {
+                let covariance = FactorCovarianceMatrix::new(ids.clone(), data)?;
+                let mut sensitivities = SensitivityMatrix::zeros(vec!["position".into()], ids);
+                sensitivities.set_delta(0, 0, 1.0);
+                sensitivities.set_delta(0, 1, 1.0);
+                let result =
+                    decompose_factors(&sensitivities, &covariance, &RiskMeasure::Variance)?;
+                assert!((result.total_risk - expected).abs() < 1e-9);
+            }
         }
         Ok(())
     }

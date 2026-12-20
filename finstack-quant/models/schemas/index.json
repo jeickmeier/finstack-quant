@@ -2,7 +2,7 @@
   "artifacts": [
     {
       "$id": "https://finstack_quant.dev/schemas/factor_model/1/credit_calibration_config.schema.json",
-      "bytes": 18530,
+      "bytes": 18536,
       "kind": "component",
       "path": "schemas/factor_model/1/credit_calibration_config.schema.json",
       "summary": "Estimator choice and bounds for credit factor calibration.",
@@ -11,7 +11,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/factor_model/1/credit_calibration_inputs.schema.json",
-      "bytes": 8033,
+      "bytes": 8092,
       "kind": "component",
       "path": "schemas/factor_model/1/credit_calibration_inputs.schema.json",
       "summary": "Observed spread panel feeding credit factor calibration.",
@@ -20,7 +20,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/factor_model/1/credit_factor_model.schema.json",
-      "bytes": 95049,
+      "bytes": 119388,
       "kind": "input",
       "path": "schemas/factor_model/1/credit_factor_model.schema.json",
       "summary": "Calibrated credit factor hierarchy, loadable as pricing input.",
@@ -29,7 +29,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/factor_model/1/factor_model_config.schema.json",
-      "bytes": 60878,
+      "bytes": 65322,
       "kind": "input",
       "path": "schemas/factor_model/1/factor_model_config.schema.json",
       "summary": "Factor definitions, matchers and covariance settings.",
@@ -452,7 +452,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/levels_at_date.schema.json",
-      "bytes": 4016,
+      "bytes": 7521,
       "kind": "component",
       "path": "schemas/models/1/levels_at_date.schema.json",
       "summary": "Snapshot of all hierarchy-level factor values at a single date, produced from observed issuer spreads.",
@@ -542,7 +542,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/lsmc_result.schema.json",
-      "bytes": 159039,
+      "bytes": 160707,
       "kind": "output",
       "path": "schemas/models/1/lsmc_result.schema.json",
       "summary": "Least-squares Monte Carlo price estimate and fitted exercise diagnostics.",
@@ -632,7 +632,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/monte_carlo_result.schema.json",
-      "bytes": 154573,
+      "bytes": 156241,
       "kind": "output",
       "path": "schemas/models/1/monte_carlo_result.schema.json",
       "summary": "Monte Carlo pricing result with optional captured paths.",
@@ -704,7 +704,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/path_dataset.schema.json",
-      "bytes": 134926,
+      "bytes": 136594,
       "kind": "output",
       "path": "schemas/models/1/path_dataset.schema.json",
       "summary": "Actual priced trajectories and associated economic data.",
@@ -749,7 +749,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/period_decomposition.schema.json",
-      "bytes": 3894,
+      "bytes": 6544,
       "kind": "output",
       "path": "schemas/models/1/period_decomposition.schema.json",
       "summary": "Difference between two `LevelsAtDate` snapshots.",
@@ -812,7 +812,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/models/1/pricing_capture.schema.json",
-      "bytes": 148302,
+      "bytes": 149970,
       "kind": "output",
       "path": "schemas/models/1/pricing_capture.schema.json",
       "summary": "Complete base-price diagnostics or capture failure.",

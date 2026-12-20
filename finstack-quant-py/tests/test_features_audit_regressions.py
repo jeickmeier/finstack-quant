@@ -64,7 +64,7 @@ def test_panel_nonfinite_input_and_output_policies_match_direct_calls() -> None:
     assert panel_output.iloc[1] is pd.NA
     pd.testing.assert_series_equal(
         panel_output,
-        pd.Series(f.transform_cross_sectional(frame["v"], frame["t"], "rank"), index=frame.index, dtype="Float64"),
+        pd.Series(expected, index=frame.index, dtype="Float64"),
         check_names=False,
     )
     spec = {
@@ -92,9 +92,9 @@ def test_scaled_statistics_and_exact_fit_neutralization() -> None:
     ]
     for scale in (1e-7, 1.0, 1e7):
         assert f.neutralize([1.0, 0.0, 0.0], ["d"] * 3, [[scale, 2 * scale, 3 * scale]]) == pytest.approx([
-            1 / 6,
-            -1 / 3,
-            1 / 6,
+            0.16666666666666666,
+            -0.3333333333333333,
+            0.16666666666666666,
         ])
     assert f.neutralize([3.0, 5.0, 7.0], ["d"] * 3, [[1.0, 2.0, 3.0]], {"output": "zscore"}) == [0.0] * 3
     with pytest.raises(ValueError, match="fit_intercept"):
@@ -127,8 +127,6 @@ def test_risk_weights_and_caps_enforce_their_economic_constraints() -> None:
         f.risk_scaled_weights([1.0, 2.0], ["d"] * 2, [1.0, -1.0])
     capped = f.transform_cross_sectional([-10.0, -1.0, 1.0, 10.0], ["d"] * 4, "cap_weights", {"max_abs": 0.3})
     assert capped == pytest.approx([-0.3, -0.2, 0.2, 0.3])
-    assert sum(capped) == pytest.approx(0)
-    assert sum(abs(w) for w in capped) == pytest.approx(1)
     with pytest.raises(ValueError, match="infeasible"):
         f.transform_cross_sectional([-1.0, 1.0], ["d"] * 2, "cap_weights", {"max_abs": 0.3})
 

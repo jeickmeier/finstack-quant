@@ -1,6 +1,7 @@
 //! Scaled-identity Ledoit–Wolf covariance estimator.
 
 use super::square_len;
+use crate::math::scaled::ScaledFloat;
 use crate::math::stats::{MAX_EXACT_COUNT, frexp_exp, ldexp};
 use crate::math::summation::NeumaierAccumulator;
 use crate::{Error, Result};
@@ -110,37 +111,6 @@ fn weights(b: ScaledSquares, d: ScaledSquares, rows: f64) -> Result<(f64, f64)> 
     }
     let sample = difference / d2.hi;
     Ok((if ratio >= 0.5 { 1.0 - sample } else { ratio }, sample))
-}
-
-// Keep the final sample and target contributions in a common binary scale until
-// their sum has been formed. Individually they can be below the subnormal floor.
-fn weighted_covariance(
-    sample: f64,
-    exp: i32,
-    sample_weight: f64,
-    target: f64,
-    target_exp: i32,
-    delta: f64,
-) -> Result<f64> {
-    let weighted = |value: f64, units: i32, weight: f64| {
-        if value == 0.0 || weight == 0.0 {
-            return (0.0, i32::MIN / 2);
-        }
-        let ve = frexp_exp(value);
-        let we = frexp_exp(weight);
-        (ldexp(value, -ve) * ldexp(weight, -we), units + ve + we)
-    };
-    let (s, se) = weighted(sample, exp, sample_weight);
-    let (m, me) = weighted(target, target_exp, delta);
-    let e = se.max(me);
-    let scaled = ldexp(s, se - e) + ldexp(m, me - e);
-    let result = ldexp(scaled, e);
-    if !result.is_finite() || (result == 0.0 && scaled != 0.0) {
-        return Err(Error::Internal(
-            "shrunk covariance outside the representable range".into(),
-        ));
-    }
-    Ok(result)
 }
 
 /// Result of Ledoit-Wolf covariance shrinkage.
@@ -342,7 +312,7 @@ fn materialize_covariance(gram: &CenteredGram, denom: f64, label: &str) -> Resul
     Ok(covariance)
 }
 
-fn finish_ledoit_wolf(gram: CenteredGram) -> Result<LedoitWolfResult> {
+fn finish_ledoit_wolf(gram: CenteredGram, multiplier: f64) -> Result<LedoitWolfResult> {
     let n = gram.n;
     let tf = gram.t as f64;
     let s: Vec<Pair> = gram.sums.iter().map(|sum| sum.divided_by(tf)).collect();
@@ -378,18 +348,20 @@ fn finish_ledoit_wolf(gram: CenteredGram) -> Result<LedoitWolfResult> {
         }
     }
     let (shrinkage, sample_weight) = weights(gram.b, d, tf)?;
+    // The target contributes only to the diagonal. Keep both positive
+    // contributions scaled until after addition and conversion to output
+    // units. Each contribution alone can be below the subnormal floor.
+    let target = ScaledFloat::normalize(mu.hi, mu_exp).mul_scaled(ScaledFloat::new(shrinkage));
+    let sample_weight = ScaledFloat::new(sample_weight);
+    let multiplier = ScaledFloat::new(multiplier);
     for i in 0..n {
         for j in i..n {
             let exp = gram.exponents[i] + gram.exponents[j];
-            let target = if i == j { mu.hi } else { 0.0 };
-            let value = weighted_covariance(
-                s[i * n + j].hi,
-                exp,
-                sample_weight,
-                target,
-                mu_exp,
-                shrinkage,
-            )?;
+            let mut entry = ScaledFloat::normalize(s[i * n + j].hi, exp).mul_scaled(sample_weight);
+            if i == j {
+                entry = entry.add_scaled(target);
+            }
+            let value = entry.mul_scaled(multiplier).checked_value()?;
             covariance[i * n + j] = value;
             covariance[j * n + i] = value;
         }
@@ -454,7 +426,7 @@ pub fn sample_and_ledoit_wolf_covariance(
 ) -> Result<(Vec<f64>, LedoitWolfResult)> {
     let gram = centered_gram(observations, t, n, true, "ledoit_wolf_shrinkage")?;
     let sample = materialize_covariance(&gram, t as f64, "sample_covariance_matrix")?;
-    let lw = finish_ledoit_wolf(gram)?;
+    let lw = finish_ledoit_wolf(gram, 1.0)?;
     Ok((sample, lw))
 }
 
@@ -517,6 +489,34 @@ pub fn ledoit_wolf_shrinkage(
     t: usize,
     n: usize,
 ) -> crate::Result<LedoitWolfResult> {
+    ledoit_wolf_shrinkage_with_multiplier(observations, t, n, 1.0)
+}
+
+/// Apply a positive multiplier to the final Ledoit–Wolf covariance before
+/// restoring its binary exponent. The estimated shrinkage intensity is unchanged.
+///
+/// # Arguments
+///
+/// * `observations` - Complete, finite observations in row-major order.
+/// * `t` - Number of observations (rows), at least two.
+/// * `n` - Number of variables (columns), at least one.
+/// * `multiplier` - Positive finite factor converting covariance units, such as
+///   the number of observation intervals per year for annualized covariance.
+///
+/// # Errors
+///
+/// Rejects invalid inputs, excessive workspace and an unrepresentable result.
+pub fn ledoit_wolf_shrinkage_with_multiplier(
+    observations: &[f64],
+    t: usize,
+    n: usize,
+    multiplier: f64,
+) -> Result<LedoitWolfResult> {
+    if !multiplier.is_finite() || multiplier <= 0.0 {
+        return Err(Error::Validation(
+            "Ledoit-Wolf covariance multiplier must be positive and finite".into(),
+        ));
+    }
     let gram = centered_gram(observations, t, n, true, "ledoit_wolf_shrinkage")?;
-    finish_ledoit_wolf(gram)
+    finish_ledoit_wolf(gram, multiplier)
 }

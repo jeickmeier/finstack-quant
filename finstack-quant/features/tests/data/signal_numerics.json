@@ -1,0 +1,30 @@
+{
+  "source": "Binary64 inputs. Equal cross-products give flat portfolios. For a two-row portfolio only the exact sign of the determinant matters. The rounded-tie determinant is 2^-104. Symmetric pairs split unit gross equally by side. Clipped outer positions use .30 and leave .20. The subnormal tail receives .125 after capping each outer position at .375. Type-7 MAD uses exact midpoints and the normal upper quartile 0.6744897501960817. The large score is MAX times this constant divided by .75 with one final rounding. The Hampel comparison uses the exact product of the three binary64 factors. Equality retains the observation.",
+  "tolerance": "Discrete values, missingness, zero, weights and replacements are exact. Scores allow 2e-15 relative for MAD projection, division and multiplication.",
+  "cases": [
+    {"id":"proportional","op":"risk_scaled_weights","x":[0.01,0.02,0.03,0.04,0.05],"vol":[0.01,0.02,0.03,0.04,0.05],"y":[0,0,0,0,0]},
+    {"id":"extreme","op":"risk_scaled_weights","x":[1e300,1e-300],"vol":[1e300,2e-300],"y":[0.5,-0.5]},
+    {"id":"overflowing","op":"risk_scaled_weights","x":[1.7976931348623157e308,1.7976931348623157e308],"vol":[0.5,0.25],"y":[-0.5,0.5]},
+    {"id":"one-ulp","op":"risk_scaled_weights","x":[1,1.0000000000000002],"vol":[1,1],"y":[-0.5,0.5]},
+    {"id":"rounded-tie","op":"risk_scaled_weights","x":[1,1.0000000000000002],"vol":[0.9999999999999998,1],"y":[0.5,-0.5]},
+    {"id":"permuted","op":"risk_scaled_weights","x":[1.0000000000000002,1],"vol":[1,0.9999999999999998],"y":[-0.5,0.5]},
+    {"id":"subnormal","op":"risk_scaled_weights","x":[5e-324,0,-5e-324],"vol":[2,1,2],"y":[0.5,0,-0.5]},
+    {"id":"partitions","op":"risk_scaled_weights","x":[1,null,3,-1,null,2,1],"keys":["a","b","c","a","c","b","b"],"vol":[1,2,1,1,2,0,null],"y":[0.5,null,0,-0.5,null,null,null]},
+    {"id":"negative","op":"risk_scaled_weights","x":[null],"vol":[-1],"error":"validation"},
+    {"id":"cap","op":"cap_weights","x":[-10,-1,1,10],"params":{"max_abs":0.3},"y":[-0.3,-0.2,0.2,0.3]},
+    {"id":"subnormal-tail","op":"cap_weights","x":[-1,-1e-310,1e-310,1],"params":{"max_abs":0.375},"y":[-0.375,-0.125,0.125,0.375]},
+    {"id":"infeasible","op":"cap_weights","x":[-10,-1,1,10],"params":{"max_abs":0.2},"error":"validation"},
+    {"id":"pair","op":"robust_zscore","x":[0,2],"y":[-0.6744897501960817,0.6744897501960817]},
+    {"id":"translated","op":"robust_zscore","x":[10000000000000000,10000000000000002],"y":[-0.6744897501960817,0.6744897501960817]},
+    {"id":"adjacent","op":"robust_zscore","x":[0,5e-324],"y":[-0.6744897501960817,0.6744897501960817]},
+    {"id":"opposite","op":"robust_zscore","x":[-1.7976931348623157e308,1.7976931348623157e308],"y":[-0.6744897501960817,0.6744897501960817]},
+    {"id":"even-ties","op":"robust_zscore","x":[-1,0,0,1],"y":[-1.3489795003921634,0,0,1.3489795003921634]},
+    {"id":"final-scale","op":"robust_zscore","x":[-0.75,0,1.7976931348623157e308],"y":[-0.6744897501960817,0,1.6167007912833258e308]},
+    {"id":"zero-mad","op":"robust_zscore","x":[0,0,1],"y":[null,null,null]},
+    {"id":"constant","op":"robust_zscore","x":[3,3,3],"y":[0,0,0]},
+    {"id":"keep","op":"hampel_filter","x":[0,1,2],"params":{"window":3,"threshold":1.7976931348623157e308},"y":[null,null,2]},
+    {"id":"replace","op":"hampel_filter","x":[0,0.25,1.7976931348623157e308],"params":{"window":3,"threshold":1.7976931348623157e308},"y":[null,null,0.25]},
+    {"id":"original-window","op":"hampel_filter","x":[0,0,1,1],"params":{"window":3,"threshold":1.7976931348623157e308},"y":[null,null,0,1]},
+    {"id":"strict","op":"hampel_filter","x":[-1,0,1.482602218505602],"params":{"window":3,"threshold":1},"y":[null,null,1.482602218505602]}
+  ]
+}

@@ -1,11 +1,16 @@
 //! Compensated compounded growth, explicit terminal state, and range-safe annualization.
 
+// The checked effective-rate API belongs to growth.
+pub use super::effective::{compound_rate, periodic_rate, validate_cash};
+
+use super::elementary::{expm1, log1p};
+use super::stats::exact::signed_dyadic;
 use super::stats::normalize_zero;
-use super::summation::NeumaierAccumulator;
+use super::summation::{NeumaierAccumulator, two_prod, two_sum};
 use crate::{Error, Result};
 use num_bigint::BigInt;
 use num_rational::BigRational;
-use num_traits::{Float, One, ToPrimitive};
+use num_traits::{One, ToPrimitive, Zero};
 
 const EXACT_COMPOUND_MAX_LEN: usize = 2048;
 const EXACT_COMPOUND_MAX_BITS: u64 = 65_536;
@@ -19,21 +24,6 @@ pub struct CompoundedReturn {
     pub log_growth: f64,
     /// Whether an exact final `-1.0` terminal wipeout occurred.
     pub terminal: bool,
-}
-
-#[inline]
-fn two_sum(a: f64, b: f64) -> (f64, f64) {
-    let s = a + b;
-    let bb = s - a;
-    let err = (a - (s - bb)) + (b - bb);
-    (s, err)
-}
-
-#[inline]
-fn two_prod(a: f64, b: f64) -> (f64, f64) {
-    let p = a * b;
-    let err = a.mul_add(b, -p);
-    (p, err)
 }
 
 #[inline]
@@ -70,49 +60,38 @@ fn dd_compound_step(d_hi: f64, d_lo: f64, r: f64) -> Option<(f64, f64)> {
 }
 
 #[cold]
-fn exact_compound_total(returns: &[f64]) -> Option<f64> {
+fn exact_compound_total(returns: &[f64]) -> Result<Option<f64>> {
     if returns.len() > EXACT_COMPOUND_MAX_LEN {
-        return None;
+        return Ok(None);
     }
     let mut num = BigInt::one();
-    let mut den_shift: i64 = 0;
+    let mut den_shift = 0_usize;
     for &r in returns {
         if r == 0.0 {
             continue;
         }
-        let (m, e, s) = Float::integer_decode(r);
-        let exp = i64::from(e);
+        let (m, exp) = signed_dyadic(r);
         if exp >= 0 {
-            let term = BigInt::one()
-                + (BigInt::from(m) * i64::from(s)) * (BigInt::one() << (exp as usize));
-            num *= term;
+            num *= BigInt::one() + (BigInt::from(m) << (exp as usize));
         } else {
             let shift = (-exp) as usize;
-            let term = (BigInt::one() << shift) + BigInt::from(m) * i64::from(s);
-            num *= term;
-            den_shift += -exp;
+            num *= (BigInt::one() << shift) + BigInt::from(m);
+            den_shift += shift;
         }
-        if num.bits() > EXACT_COMPOUND_MAX_BITS {
-            return None;
+        if num.bits().max(den_shift as u64) > EXACT_COMPOUND_MAX_BITS {
+            return Ok(None);
         }
     }
-    let unit = if den_shift >= 0 {
-        BigInt::one() << (den_shift as usize)
-    } else {
-        BigInt::one()
-    };
-    let diff = if den_shift >= 0 {
-        num - unit
-    } else {
-        (num << ((-den_shift) as usize)) - BigInt::one()
-    };
-    let ratio = if den_shift > 0 {
-        BigRational::new(diff, BigInt::one() << (den_shift as usize))
-    } else {
-        BigRational::from_integer(diff)
-    };
-    let out = ratio.to_f64()?;
-    out.is_finite().then_some(normalize_zero(out))
+    let denominator = BigInt::one() << den_shift;
+    let ratio = BigRational::new(num - &denominator, denominator);
+    // Log-only projections remain meaningful when the total would overflow.
+    let out = ratio.to_f64().filter(|value| value.is_finite());
+    if out == Some(0.0) && !ratio.is_zero() {
+        return Err(Error::Internal(
+            "nonzero compounded return underflowed after cancellation".into(),
+        ));
+    }
+    Ok(out.map(normalize_zero))
 }
 
 /// Compensated positive log-growth state with an exact terminal-wipeout flag
@@ -151,10 +130,40 @@ impl CompoundedGrowth {
         }
     }
 
+    fn from_history(returns: &[f64]) -> Result<Self> {
+        validate_return_history(returns)?;
+        let mut state = Self::new();
+        for &r in returns {
+            state.step(r);
+        }
+        Ok(state)
+    }
+
+    // Resolve cancellations from the original binary64 factors. An invalid
+    // double-double accumulator may still carry an old, small partial sum.
+    fn refine(&self, returns: &[f64], log_growth: f64) -> Result<Option<CompoundedReturn>> {
+        let threshold = 1e-4 * self.abs_log_sum;
+        if self.abs_log_sum > 0.0
+            && (log_growth.abs() <= threshold || (self.dd_valid && self.dd_hi.abs() <= threshold))
+            && let Some(total_return) = exact_compound_total(returns)?
+        {
+            return Ok(Some(CompoundedReturn {
+                total_return,
+                log_growth: if total_return > -1.0 {
+                    log1p(total_return)
+                } else {
+                    log_growth
+                },
+                terminal: false,
+            }));
+        }
+        Ok(None)
+    }
+
     /// Apply one simple decimal period return `r >= -1.0`.
     ///
-    /// Returns in excess of `-1.0` or continuation after an earlier terminal
-    /// `-1.0` marks the state invalid.
+    /// Returns below `-1.0`, non-finite inputs, or continuation after an earlier terminal
+    /// `-1.0` mark the state invalid.
     ///
     /// # Arguments
     ///
@@ -169,7 +178,7 @@ impl CompoundedGrowth {
             self.terminal = true;
             return;
         }
-        let log_r = r.ln_1p();
+        let log_r = log1p(r);
         self.abs_log_sum += log_r.abs();
         if self.acc.add(log_r).is_err() || !self.abs_log_sum.is_finite() {
             self.invalid = true;
@@ -245,7 +254,7 @@ impl CompoundedGrowth {
         let total = if self.dd_valid {
             self.dd_hi
         } else {
-            log_growth.exp_m1()
+            expm1(log_growth)
         };
         if !total.is_finite() {
             return Err(Error::Internal(format!(
@@ -293,30 +302,18 @@ pub fn validate_return_history(returns: &[f64]) -> Result<()> {
 /// # Errors
 ///
 /// Returns [`Error::Validation`] if `returns` violates return domain rules, or
-/// [`Error::Internal`] if log-growth accumulation overflows.
+/// [`Error::Internal`] if log-growth accumulation overflows or cancellation underflows.
 pub fn compound_log_growth_with_status(returns: &[f64]) -> Result<Option<(f64, bool)>> {
-    validate_return_history(returns)?;
+    let state = CompoundedGrowth::from_history(returns)?;
     if returns.is_empty() {
         return Ok(None);
-    }
-    let mut state = CompoundedGrowth::new();
-    for &r in returns {
-        state.step(r);
     }
     if state.terminal {
         return Ok(Some((f64::NEG_INFINITY, true)));
     }
     let log_growth = state.acc.get_total()?;
-    let near_zero_cancel = state.abs_log_sum > 0.0
-        && (log_growth.abs() <= 1e-4 * state.abs_log_sum
-            || (state.dd_valid && state.dd_hi.abs() <= 1e-4 * state.abs_log_sum));
-    if near_zero_cancel && let Some(exact_total) = exact_compound_total(returns) {
-        let exact_log = if exact_total.abs() < 0.5 {
-            exact_total.ln_1p()
-        } else {
-            log_growth
-        };
-        return Ok(Some((exact_log, false)));
+    if let Some(refined) = state.refine(returns, log_growth)? {
+        return Ok(Some((refined.log_growth, false)));
     }
     Ok(Some((log_growth, false)))
 }
@@ -335,59 +332,13 @@ pub fn compound_log_growth_with_status(returns: &[f64]) -> Result<Option<(f64, b
 /// # Errors
 ///
 /// Returns [`Error::Validation`] if `returns` violates return domain rules, or
-/// [`Error::Internal`] if the final return overflows.
+/// [`Error::Internal`] if the final return overflows or cancellation underflows.
 pub fn compound_total_with_status(returns: &[f64]) -> Result<Option<CompoundedReturn>> {
-    validate_return_history(returns)?;
-    if returns.is_empty() {
-        return Ok(None);
-    }
-    let mut state = CompoundedGrowth::new();
-    for &r in returns {
-        state.step(r);
-    }
-    if state.terminal {
-        return Ok(Some(CompoundedReturn {
-            total_return: -1.0,
-            log_growth: f64::NEG_INFINITY,
-            terminal: true,
-        }));
-    }
-    let log_growth = state.acc.get_total()?;
-    let need_exact = !state.dd_valid
-        && (log_growth.abs() <= 1e-4 * state.abs_log_sum
-            || state.dd_hi.abs() <= 1e-4 * state.abs_log_sum);
-    if !state.dd_valid && !need_exact {
-        let total = log_growth.exp_m1();
-        if !total.is_finite() {
-            return Err(Error::Internal(
-                "total return calculation is not representable".into(),
-            ));
-        }
-        return Ok(Some(CompoundedReturn {
-            total_return: normalize_zero(total),
-            log_growth,
-            terminal: false,
-        }));
-    }
-    if state.dd_valid && (state.dd_hi.abs() > 1e-4 * state.abs_log_sum || state.abs_log_sum == 0.0)
+    let state = CompoundedGrowth::from_history(returns)?;
+    if !state.terminal
+        && let Some(refined) = state.refine(returns, state.acc.get_total()?)?
     {
-        return Ok(Some(CompoundedReturn {
-            total_return: normalize_zero(state.dd_hi),
-            log_growth,
-            terminal: false,
-        }));
-    }
-    if let Some(exact_total) = exact_compound_total(returns) {
-        let exact_log = if exact_total.abs() < 0.5 {
-            exact_total.ln_1p()
-        } else {
-            log_growth
-        };
-        return Ok(Some(CompoundedReturn {
-            total_return: exact_total,
-            log_growth: exact_log,
-            terminal: false,
-        }));
+        return Ok(Some(refined));
     }
     state.finish("total return")
 }
@@ -421,40 +372,23 @@ pub fn compound_cumulative(returns: &[f64]) -> Result<Vec<f64>> {
         return Ok(Vec::new());
     }
     let mut out = Vec::with_capacity(returns.len());
-    let mut acc = NeumaierAccumulator::new();
-    let mut abs_log_sum = 0.0_f64;
-    let mut d_hi = 0.0_f64;
-    let mut d_lo = 0.0_f64;
-    let mut dd_valid = true;
-
+    let mut state = CompoundedGrowth::new();
     for (i, &r) in returns.iter().enumerate() {
-        if r <= -1.0 {
+        state.step(r);
+        if state.terminal {
             out.push(-1.0);
             continue;
         }
-        let log_r = r.ln_1p();
-        abs_log_sum += log_r.abs();
-        acc.add(log_r)?;
-        if dd_valid {
-            if let Some((nh, nl)) = dd_compound_step(d_hi, d_lo, r) {
-                d_hi = nh;
-                d_lo = nl;
-            } else {
-                dd_valid = false;
-            }
-        }
-        let total = if dd_valid && d_hi.abs() > 1e-12 * abs_log_sum {
-            normalize_zero(d_hi)
+        let total = if state.dd_valid && state.dd_hi.abs() > 1e-12 * state.abs_log_sum {
+            state.dd_hi
         } else {
-            let lg = acc.get_total()?;
-            if lg.abs() <= 1e-4 * abs_log_sum {
-                if let Some(exact) = exact_compound_total(&returns[..=i]) {
-                    exact
-                } else {
-                    lg.exp_m1()
-                }
+            let lg = state.acc.get_total()?;
+            if lg.abs() <= 1e-4 * state.abs_log_sum
+                && let Some(exact) = exact_compound_total(&returns[..=i])?
+            {
+                exact
             } else {
-                lg.exp_m1()
+                expm1(lg)
             }
         };
         if !total.is_finite() {
@@ -486,6 +420,36 @@ pub fn annualize_log_growth(
     years: f64,
     metric: &str,
 ) -> Result<f64> {
+    let out = annualized_display(log_growth, terminal, years, metric)?;
+    if !terminal && out <= -1.0 {
+        return Err(Error::Internal(format!(
+            "{metric} collapsed positive growth to a terminal loss"
+        )));
+    }
+    Ok(out)
+}
+
+impl CompoundedReturn {
+    /// Annualize the retained log growth for a report carrying [Self::terminal].
+    ///
+    /// Positive remaining wealth can round to a displayed return of `-1.0`.
+    /// Keep the terminal flag alongside this value. For standalone scalar
+    /// results use [annualize_log_growth] to reject that ambiguity.
+    ///
+    /// # Arguments
+    ///
+    /// * `years` - Positive finite elapsed year fraction on the report's clock.
+    ///
+    /// # Errors
+    ///
+    /// Rejects an invalid horizon, nonfinite nonterminal log growth, overflow
+    /// or loss of a nonzero return to zero.
+    pub fn annualized_display(&self, years: f64) -> Result<f64> {
+        annualized_display(self.log_growth, self.terminal, years, "annualized return")
+    }
+}
+
+fn annualized_display(log_growth: f64, terminal: bool, years: f64, metric: &str) -> Result<f64> {
     if !years.is_finite() || years <= 0.0 {
         return Err(Error::Validation(format!(
             "{metric} requires a strictly positive finite year fraction (got {years})"
@@ -499,7 +463,7 @@ pub fn annualize_log_growth(
             "{metric} log growth is not finite"
         )));
     }
-    let out = (log_growth / years).exp_m1();
+    let out = expm1(log_growth / years);
     if !out.is_finite() {
         return Err(Error::Internal(format!(
             "{metric} calculation is not representable"
@@ -507,11 +471,6 @@ pub fn annualize_log_growth(
     }
     if out == 0.0 && log_growth != 0.0 {
         return Err(Error::Internal(format!("nonzero {metric} underflowed")));
-    }
-    if out <= -1.0 {
-        return Err(Error::Internal(format!(
-            "{metric} collapsed positive growth to a terminal loss"
-        )));
     }
     Ok(normalize_zero(out))
 }

@@ -67,7 +67,8 @@ fn credit_calibration_config_fixture() -> Value {
         "beta_shrinkage": "none",
         "use_returns_or_levels": "returns",
         "panel_frequency": "monthly",
-        "bucket_weighting": "equal"
+        "bucket_weighting": "equal",
+        "min_residual_peers": 2
     })
 }
 
@@ -268,6 +269,17 @@ fn credit_factor_model_schema_matches_nested_serde_strictness() {
     wrong_version["schema"] = json!("finstack_quant.credit_factor_model/999");
     assert!(validate(&schema, &wrong_version).is_err());
 
+    let mut unqualified = fixture.clone();
+    unqualified["issuer_betas"][0]["adder_vol_source"] = json!("default");
+    assert!(validate(&schema, &unqualified).is_err());
+
+    let mut no_decisions = fixture.clone();
+    no_decisions["issuer_betas"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("loadings");
+    assert!(validate(&schema, &no_decisions).is_err());
+
     let mut closed_nested = fixture.clone();
     closed_nested["calibration_window"]["unexpected"] = json!(true);
     assert!(validate(&schema, &closed_nested).is_err());
@@ -335,6 +347,7 @@ fn credit_calibration_schemas_reject_malformed_nested_fixtures() {
 fn credit_calibration_schema_rejects_runtime_invalid_numeric_bounds() {
     let schema = registry_schema(CREDIT_CALIBRATION_CONFIG_SCHEMA_FILENAME);
     let cases = [
+        ("single residual peer", "/min_residual_peers", json!(1)),
         (
             "ewma lambda zero",
             "/vol_model",

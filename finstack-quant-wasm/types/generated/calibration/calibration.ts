@@ -62,6 +62,7 @@ export type {
   ScalarTimeSeries,
   SchemaVersion,
   Seniority,
+  SeriesAuthority,
   SeriesExtrapolation,
   SeriesInterpolation,
   ShortRatePeriod,
@@ -621,6 +622,10 @@ export type MarketDatum =
       underlying: _common.Id;
     }
   | {
+      /**
+       * Optional publisher, revision and level basis.
+       */
+      authority?: _common.SeriesAuthority | null;
       /**
        * Optional currency
        */

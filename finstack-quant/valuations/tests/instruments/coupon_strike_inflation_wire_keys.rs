@@ -74,7 +74,7 @@ const PINNED_PV: &[(&str, PvReference)] = &[
     ),
     (
         "inflation_swap",
-        PvReference::WireAndUsd("-4080.80319999993", -4_080.803_2),
+        PvReference::WireAndUsd("-4080.8032", -4_080.803_2),
     ),
     // JPY equity carry with 60 bp total dividend and quanto adjustment,
     // 4,000 units at contractual FX, USD discounting.

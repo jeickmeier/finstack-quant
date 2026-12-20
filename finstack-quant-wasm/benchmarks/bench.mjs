@@ -1437,6 +1437,8 @@ async function main() {
   bench('analytics', 'calmar', 20000, () => {
     returnPerf.calmar();
   });
+  returnPerf.free();
+  pricePerf.free();
 
   bench('margin', 'csaSpecEurRegulatory', 2000, () => {
     w.csaSpecEurRegulatory();

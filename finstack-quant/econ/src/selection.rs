@@ -9,6 +9,7 @@ use crate::{
     regression::bootstrap::default_replications,
     series::sharpe::{influence_score, standardized_returns},
 };
+use finstack_quant_core::math::elementary;
 use finstack_quant_core::{
     Error, Result,
     math::{
@@ -90,8 +91,8 @@ pub fn deflated_sharpe(returns: &[f64], spec: &DeflatedSharpeSpec) -> Result<Def
     let n = returns.len() as f64;
     let (ratio, residuals) = standardized_returns(returns)?;
     let sharpe = ratio * ((n - 1.0) / n).sqrt();
-    let skewness = neumaier_sum(residuals.iter().map(|z| z.powi(3)))? / n;
-    let kurtosis = neumaier_sum(residuals.iter().map(|z| z.powi(4)))? / n;
+    let skewness = neumaier_sum(residuals.iter().map(|z| elementary::powi(*z, 3)))? / n;
+    let kurtosis = neumaier_sum(residuals.iter().map(|z| elementary::powi(*z, 4)))? / n;
     let threshold = if spec.effective_trials == 1 {
         0.0
     } else {
@@ -108,9 +109,9 @@ pub fn deflated_sharpe(returns: &[f64], spec: &DeflatedSharpeSpec) -> Result<Def
     let variance = neumaier_sum(
         residuals
             .iter()
-            .map(|&z| influence_score(z, sharpe).powi(2)),
+            .map(|&z| elementary::powi(influence_score(z, sharpe), 2)),
     )? / n;
-    if variance <= (64.0 * f64::EPSILON).powi(2) {
+    if variance <= elementary::powi(64.0 * f64::EPSILON, 2) {
         return Err(Error::Validation(
             "Sharpe variance cannot be resolved".into(),
         ));
@@ -302,7 +303,7 @@ fn prepare(column: &mut [f64], restart: f64, spa: bool) -> Result<Candidate> {
         difference,
         scale,
         observed,
-        recenter: !spa || observed >= -(2.0 * n.ln().ln()).sqrt(),
+        recenter: !spa || observed >= -(2.0 * elementary::log(elementary::log(n))).sqrt(),
         se,
     })
 }

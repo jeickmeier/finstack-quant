@@ -11,7 +11,7 @@ keeps benchmark runtime an explicit decision.
 
 ## Suites
 
-The 21 targets register 493 cases in source. Each is `harness = false`
+The 21 targets register 524 cases in source. Each is `harness = false`
 (Criterion owns `main`). Registration counts do not establish successful
 execution or a timing baseline.
 
@@ -34,8 +34,8 @@ execution or a timing baseline.
 | `correlation_apply`      |     8 | Allocation-excluded triangular and pivoted-dense covariance-factor application; factorization is untimed.                                                                                                                                          |
 | `binomial_pmf`           |     5 | Allocation-excluded dense binomial PMF evaluation into a reusable output buffer across ordinary and extreme-tail probabilities.                                                                                                                    |
 | `special_functions`      |    35 | Scalar and 1024-element normal `cdf`/`cdf_unchecked`/`pdf`/`log_norm_cdf`/`inv_cdf`, `erf`, `ln_gamma`, Student-t CDF/inv-CDF, chi-squared quantiles, lower/upper-tail Poisson inverse CDF, and `PiecewiseConstantCurve::integrate`.               |
-| `stats_operations`       |    48 | Compensated summation (`neumaier_sum`, `NeumaierAccumulator`, `kahan_sum`), batch moments and exact-fallback correlations, `OnlineStats` stream/merge, quantiles/ES/tail mean, `log_returns` + 5 OHLC realized-variance estimators, and dense OLS. |
-| `linalg_operations`      |    18 | Dense Cholesky factorization and solve, dense/rank-deficient pivoted `cholesky_correlation`, `symmetric_eigen`, Higham `nearest_correlation` on PSD-defective matrices, and `ledoit_wolf_shrinkage`.                                               |
+| `stats_operations`       |    72 | Centering translated, negative, subnormal and opposite-extreme samples, compensated and scaled sums and dots, sample dispersion, MAD scores and excess ratios, batch moments and exact-fallback correlations, `OnlineStats` stream/merge, quantiles/ES/tail mean, log returns, OHLC realized variance and dense OLS. |
+| `linalg_operations`      |    25 | Dense Cholesky factorization and solve, pivoted correlations, symmetric eigenvalues, nearest correlations, Ledoit-Wolf shrinkage, scaled and exact quadratic forms, prepared projections and repeated solves. |
 | `quadrature`             |    20 | `GaussHermiteQuadrature::new`/`integrate` (orders 7/15/20), Gauss-Legendre grid/composite/adaptive (orders 8/16), and scalar/pair `adaptive_simpson` on smooth Runge and damped oscillatory integrands.                                            |
 | `canonical_and_contract` |    22 | `to_canonical_bytes` and `content_hash` on small structs and 16/128-curve `MarketContextState` payloads, `check_json_limits`/`parse_json_value`, `CurveId::from` + `FxHashMap` lookup, `Rate::from_str`, and `wire` enum `Display`/`FromStr`/`serde_label`/`serde_parse`. |
 

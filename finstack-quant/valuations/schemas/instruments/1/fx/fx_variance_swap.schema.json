@@ -33,13 +33,20 @@
           "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
           "description": "Domestic currency discount curve ID"
         },
+        "fixing_value_lag_days": {
+          "default": 0,
+          "description": "Joint business days from fixing to FX value date for both benchmark and live quotes.\nZero denotes a same-day cash quote.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
         "foreign_discount_curve_id": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
           "description": "Foreign currency discount curve ID"
         },
         "high_series_id": {
           "default": null,
-          "description": "Series ID for high prices (required for Parkinson, GarmanKlass, RogersSatchell, YangZhang).\nDefaults to `spot_id` (or currency-pair string) when absent.",
+          "description": "Series ID for high prices (required for Parkinson, GarmanKlass, RogersSatchell, YangZhang).",
           "type": [
             "string",
             "null"
@@ -55,7 +62,7 @@
         },
         "low_series_id": {
           "default": null,
-          "description": "Series ID for low prices (required for Parkinson, GarmanKlass, RogersSatchell, YangZhang).\nDefaults to `spot_id` (or currency-pair string) when absent.",
+          "description": "Series ID for low prices (required for Parkinson, GarmanKlass, RogersSatchell, YangZhang).",
           "type": [
             "string",
             "null"
@@ -89,11 +96,15 @@
         },
         "open_series_id": {
           "default": null,
-          "description": "Series ID for open prices (required for Parkinson, GarmanKlass, RogersSatchell, YangZhang).\nDefaults to `spot_id` (or currency-pair string) when absent.",
+          "description": "Series ID for open prices (required for Parkinson, GarmanKlass, RogersSatchell, YangZhang).",
           "type": [
             "string",
             "null"
           ]
+        },
+        "payment": {
+          "$ref": "#/$defs/VariancePayment",
+          "description": "Evidence for the outstanding signed claim or its discharge."
         },
         "previous_close_date": {
           "anyOf": [
@@ -105,6 +116,10 @@
             }
           ],
           "description": "Contractual closing fixing immediately before the first Yang–Zhang target bar.\nResolved exactly in the same close series as the target bars."
+        },
+        "publication": {
+          "$ref": "#/$defs/VariancePublication",
+          "description": "Official benchmark authority, adjustment basis and event phase at the cutoff."
         },
         "quote_calendar_id": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
@@ -124,16 +139,8 @@
           "description": "Scenario-only pricing adjustments."
         },
         "settlement_date": {
-          "anyOf": [
-            {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Optional cash-settlement date. Defaults to the adjusted final observation date."
+          "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+          "description": "Contractual quote-currency payment date, at or after the final adjusted fixing."
         },
         "side": {
           "$ref": "#/$defs/PayReceive",
@@ -148,7 +155,7 @@
               "type": "null"
             }
           ],
-          "description": "Optional spot identifier used to look up historical series."
+          "description": "Closing series key unless overridden by `close_series_id`. The live\nquote comes from the ordered FX matrix or, without a matrix, the\nseparate market scalar under this key. The pair name is the default."
         },
         "start_date": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
@@ -178,6 +185,9 @@
         "strike_variance",
         "start_date",
         "maturity",
+        "settlement_date",
+        "publication",
+        "payment",
         "observation_frequency",
         "base_calendar_id",
         "quote_calendar_id",
@@ -239,6 +249,122 @@
         }
       ]
     },
+    "VariancePayment": {
+      "description": "Evidence of the outstanding claim, separate from the observation cutoff.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "The full contractual cash amount remains payable.",
+          "properties": {
+            "status": {
+              "const": "unpaid",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Payment or other discharge has been confirmed.",
+          "properties": {
+            "date": {
+              "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+              "description": "Effective date of the discharge."
+            },
+            "status": {
+              "const": "discharged",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "date"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Confirmed remaining claim subject to explicit payment terms.",
+          "properties": {
+            "amount": {
+              "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
+              "description": "Outstanding signed amount in the contractual settlement currency."
+            },
+            "due": {
+              "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+              "description": "Agreed date of payment for the residual amount."
+            },
+            "status": {
+              "const": "residual",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "amount",
+            "due"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "VariancePhase": {
+      "description": "Event state at the information cutoff on a scheduled observation date.",
+      "oneOf": [
+        {
+          "const": "before_close",
+          "description": "The observation event has yet to occur.",
+          "type": "string"
+        },
+        {
+          "const": "unpublished",
+          "description": "The observation event occurred but the result is unavailable.",
+          "type": "string"
+        },
+        {
+          "const": "released",
+          "description": "The benchmark administrator has released the observation.",
+          "type": "string"
+        }
+      ]
+    },
+    "VariancePublication": {
+      "additionalProperties": false,
+      "description": "Contractual fixing identity with the event state at the valuation cutoff.",
+      "properties": {
+        "as_of": {
+          "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+          "description": "Date for which the intraday release state is known."
+        },
+        "basis": {
+          "description": "Required level basis including adjustments.",
+          "type": "string"
+        },
+        "phase": {
+          "$ref": "#/$defs/VariancePhase",
+          "description": "Publication phase applicable only to observations dated `as_of`."
+        },
+        "source": {
+          "description": "Required administrator of the fixing series.",
+          "type": "string"
+        },
+        "version": {
+          "description": "Required revision of the publication.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "as_of",
+        "phase",
+        "source",
+        "version",
+        "basis"
+      ],
+      "type": "object"
+    },
     "fx_variance_swap": {
       "additionalProperties": false,
       "properties": {
@@ -271,6 +397,7 @@
           "close_series_id": null,
           "day_count": "act_365f",
           "domestic_discount_curve_id": "USD-OIS",
+          "fixing_value_lag_days": 0,
           "foreign_discount_curve_id": "EUR-OIS",
           "high_series_id": null,
           "id": "FXVAR-EURUSD-1Y",
@@ -287,10 +414,20 @@
             "unit": "days"
           },
           "open_series_id": null,
+          "payment": {
+            "status": "unpaid"
+          },
+          "publication": {
+            "as_of": "2023-12-28",
+            "basis": "raw",
+            "phase": "released",
+            "source": "official",
+            "version": "final"
+          },
           "quote_calendar_id": "USNY",
           "quote_currency": "USD",
           "realized_var_method": "close_to_close",
-          "settlement_date": null,
+          "settlement_date": "2025-01-02",
           "side": "receive",
           "spot_id": "EURUSD",
           "start_date": "2024-01-02",

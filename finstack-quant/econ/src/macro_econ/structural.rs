@@ -1,6 +1,7 @@
 //! Simultaneous linear equations with one lag and exogenous shocks.
 
 use crate::{check_names, check_workspace};
+use finstack_quant_core::math::elementary;
 use finstack_quant_core::{Error, Result, math::summation::neumaier_sum};
 use nalgebra::{DMatrix, DVector, DVectorView, linalg::Schur};
 use schemars::JsonSchema;
@@ -219,7 +220,7 @@ fn stable_radius(transition: &DMatrix<f64>) -> Result<f64> {
         .ok_or_else(|| Error::Internal("Transition Schur iteration failed to converge".into()))?;
     let mut radius = 0.0_f64;
     for root in schur.complex_eigenvalues().iter() {
-        let modulus = root.re.hypot(root.im);
+        let modulus = elementary::hypot(root.re, root.im);
         if !modulus.is_finite() {
             return Err(Error::Internal(
                 "Unrepresentable transition eigenvalue".into(),

@@ -60,6 +60,12 @@ getrandom = { version = "0.4", features = ["wasm_js"] }
 # `wasm-pack test` just built.
 num-traits = { version = "0.2", features = ["libm"] }
 
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+# Exact comparisons for the shared numerical references and error certificates.
+num-bigint = "0.4"
+num-rational = "0.4"
+sha2 = { workspace = true }
+
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 finstack-quant-test-utils = { path = "../finstack-quant/test-utils", version = "0.11.0" }
 # `boundary_signatures.rs` parses the `src/api` exports from disk (native

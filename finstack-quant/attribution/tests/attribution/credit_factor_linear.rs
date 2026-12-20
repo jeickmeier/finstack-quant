@@ -51,14 +51,16 @@ fn empty_factor_config() -> FactorModelConfig {
 }
 
 fn issuer_row(id: &str, rating: &str, region: &str, pc: f64, lv: Vec<f64>) -> IssuerBetaRow {
+    let betas = IssuerBetas { pc, levels: lv };
     IssuerBetaRow {
         issuer_id: IssuerId::new(id),
         tags: issuer_tags(rating, region),
         mode: IssuerBetaMode::IssuerBeta,
-        betas: IssuerBetas { pc, levels: lv },
+        loadings: betas.supplied_loadings(),
+        betas,
         adder_at_anchor: 0.0,
         adder_vol_annualized: 0.01,
-        adder_vol_source: AdderVolSource::Default,
+        adder_vol_source: AdderVolSource::CallerSupplied,
         fit_quality: None,
         level_fit_quality: vec![],
         spread_duration: 1.0,
@@ -66,8 +68,9 @@ fn issuer_row(id: &str, rating: &str, region: &str, pc: f64, lv: Vec<f64>) -> Is
 }
 
 fn make_model() -> CreditFactorModel {
-    CreditFactorModel {
+    CreditFactorModel::try_from(finstack_quant_factor::credit::hierarchy::CreditModelData {
         schema: finstack_quant_factor::credit::hierarchy::CreditFactorModelSchema::CURRENT,
+        source: finstack_quant_factor::credit::hierarchy::CreditModelSource::Supplied,
         as_of: create_date(2024, Month::March, 29).unwrap(),
         calibration_window: DateRange {
             start: create_date(2022, Month::March, 29).unwrap(),
@@ -97,7 +100,20 @@ fn make_model() -> CreditFactorModel {
         static_correlation: FactorCorrelationMatrix::identity(vec![]),
         vol_state: VolState {
             factors: BTreeMap::new(),
-            idiosyncratic: BTreeMap::new(),
+            idiosyncratic: std::collections::BTreeMap::from([
+                (
+                    IssuerId::new("ISSUER-A"),
+                    finstack_quant_factor::credit::hierarchy::VolModel::Sample { variance: 0.0001 },
+                ),
+                (
+                    IssuerId::new("ISSUER-B"),
+                    finstack_quant_factor::credit::hierarchy::VolModel::Sample { variance: 0.0001 },
+                ),
+                (
+                    IssuerId::new("ISSUER-C"),
+                    finstack_quant_factor::credit::hierarchy::VolModel::Sample { variance: 0.0001 },
+                ),
+            ]),
         },
         factor_histories: None,
         diagnostics: CreditCalibrationDiagnostics {
@@ -108,7 +124,8 @@ fn make_model() -> CreditFactorModel {
             tag_taxonomy: BTreeMap::new(),
             covariance: None,
         },
-    }
+    })
+    .expect("valid supplied credit model")
 }
 
 // ─────────────────────────── Tests ───────────────────────────

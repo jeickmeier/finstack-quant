@@ -35,6 +35,14 @@ pub struct FactorMatchEntry {
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum FactorMatchError {
+    /// A credit rule owns the dependency but has no authorized loading.
+    /// This stops wildcard cascade fallback. Assignment reports incomplete
+    /// coverage under Warn and fails under Strict.
+    #[error("no authorized credit loading for issuer {issuer_id:?}")]
+    UnmatchedCreditIssuer {
+        /// Optional issuer metadata, absent only when the rule allows it.
+        issuer_id: Option<String>,
+    },
     /// A required issuer tag is missing for hierarchy bucketing.
     #[error(
         "credit-hierarchical matcher: issuer tag for dimension '{dimension}' is required but missing"
@@ -58,13 +66,14 @@ pub enum FactorMatchError {
         /// Number of hierarchy levels expected.
         expected: usize,
     },
-    /// A runtime tag value read from instrument metadata contains the `'.'`
-    /// bucket-path separator, which would mis-segment bucket paths and
-    /// factor identifiers.
-    #[error(
-        "credit-hierarchical matcher: tag value {value:?} for dimension '{dimension}' \
-         contains '.', which is reserved as the bucket-path separator"
-    )]
+    /// Nonfinite credit loading or invalid explicit proxy.
+    #[error("invalid credit loading or proxy authorization for issuer {issuer_id}")]
+    InvalidCreditRow {
+        /// Issuer whose exposure cannot be emitted.
+        issuer_id: String,
+    },
+    /// The value is blank or contains a reserved path delimiter.
+    #[error("invalid credit tag value {value:?} for dimension '{dimension}'")]
     InvalidTagValue {
         /// Hierarchy dimension key whose value is invalid.
         dimension: String,
@@ -80,10 +89,19 @@ pub trait FactorMatcher: Send + Sync {
     /// Most matchers produce a single entry with `beta = 1.0`; the credit
     /// hierarchy matcher emits multiple entries per dependency.
     ///
+    /// # Arguments
+    ///
+    /// * `dependency` - Market input to match against the configured rules.
+    /// * `attributes` - Instrument metadata used for selection. Credit rules
+    ///   resolve the issuer ID against authorized loading rows.
+    ///
     /// # Errors
     ///
     /// Returns [`FactorMatchError`] when the matcher recognised the dependency
     /// but the inputs (typically issuer tags) violate the matcher's contract.
+    /// [`FactorMatchError::UnmatchedCreditIssuer`] stops cascade fallback
+    /// and lets the assignment policy determine whether to report or reject
+    /// the incomplete coverage.
     fn match_factor(
         &self,
         dependency: &MarketDependency,

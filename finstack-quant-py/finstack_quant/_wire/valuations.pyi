@@ -444,7 +444,9 @@ from finstack_quant._wire._common import (
     ScheduledFee as ScheduledFee,
     SchemaVersion as SchemaVersion,
     SeedWire as SeedWire,
+    SeriesAuthority as SeriesAuthority,
     SeriesInterpolation as SeriesInterpolation,
+    SettlementSource as SettlementSource,
     SettlementType as SettlementType,
     Severity as Severity,
     ShiftMode as ShiftMode,
@@ -511,6 +513,9 @@ from finstack_quant._wire._common import (
     ValuationDiscounts as ValuationDiscounts,
     VarConfig as VarConfig,
     VarMethod as VarMethod,
+    VariancePayment as VariancePayment,
+    VariancePhase as VariancePhase,
+    VariancePublication as VariancePublication,
     VarianceSwap as VarianceSwap,
     VmParameters as VmParameters,
     VolSurfaceExtrapolation as VolSurfaceExtrapolation,
@@ -908,6 +913,10 @@ class CashflowRow(TypedDict):
     reset_date: NotRequired[DateWire | None]
     """
     Reset date when the flow is a floating-rate fixing.
+    """
+    settlement_source: NotRequired[SettlementSource | None]
+    """
+    Contract and fixing authority behind a settled derivative payoff, if supplied.
     """
     survival_probability: NotRequired[float | None]
     """
@@ -5317,7 +5326,9 @@ __all__ = [
     "SchemaVersion",
     "SeedWire",
     "SensitivityBumps",
+    "SeriesAuthority",
     "SeriesInterpolation",
+    "SettlementSource",
     "SettlementType",
     "Severity",
     "ShiftMode",
@@ -5403,6 +5414,9 @@ __all__ = [
     "VarConfig",
     "VarMethod",
     "VarResult",
+    "VariancePayment",
+    "VariancePhase",
+    "VariancePublication",
     "VarianceSwap",
     "VmParameters",
     "VolSurfaceExtrapolation",

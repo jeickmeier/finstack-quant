@@ -14,6 +14,7 @@ use crate::solver::traits::{BootstrapTarget, GlobalSolveTarget};
 use crate::targets::setup::{
     ContextScratch, scheme_factor, sorted_knot_grid, validate_global_knot_grid,
 };
+use finstack_quant_core::math::elementary;
 
 use finstack_quant_core::Result;
 use finstack_quant_core::market_data::context::MarketContext;
@@ -320,9 +321,9 @@ impl InflationCurveTarget {
         let base_cpi = self.effective_base_cpi()?;
         let min_inflation = -0.10_f64;
         let max_inflation = 0.50_f64;
-        let cpi_lo = (base_cpi * (1.0 + min_inflation).powf(time))
+        let cpi_lo = (base_cpi * elementary::pow(1.0 + min_inflation, time))
             .max(self.config.inflation_curve.cpi_hard_min);
-        let cpi_hi = (base_cpi * (1.0 + max_inflation).powf(time))
+        let cpi_hi = (base_cpi * elementary::pow(1.0 + max_inflation, time))
             .min(self.config.inflation_curve.cpi_hard_max);
         Ok((cpi_lo, cpi_hi))
     }
@@ -403,7 +404,7 @@ impl BootstrapTarget for InflationCurveTarget {
         let t = self.quote_time(quote)?;
         let rate = quote.quote.rate();
         let base_cpi = self.effective_base_cpi()?;
-        Ok(base_cpi * (1.0 + rate).powf(t))
+        Ok(base_cpi * elementary::exp(elementary::log1p(rate) * t))
     }
 
     fn validate_knot(&self, time: f64, value: f64) -> Result<()> {
@@ -436,7 +437,7 @@ impl GlobalSolveTarget for InflationCurveTarget {
             let rate = quote.quote.rate();
 
             // Initial guess: CPI = base_cpi * (1 + rate)^t
-            let cpi_guess = base_cpi * (1.0 + rate).powf(t);
+            let cpi_guess = base_cpi * elementary::exp(elementary::log1p(rate) * t);
             let (cpi_lo, cpi_hi) = self.cpi_bounds_for_time(t)?;
             let clamped_guess = cpi_guess.clamp(cpi_lo, cpi_hi);
 

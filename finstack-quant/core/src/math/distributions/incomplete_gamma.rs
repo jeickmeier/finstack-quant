@@ -5,6 +5,7 @@
 //! [`crate::math::random::poisson_inverse_cdf`] (fixed argument, varying integer
 //! shape via [`gamma_log_tail_direct`]).
 
+use crate::math::elementary::{exp, expm1, log, log1p};
 use crate::math::summation::NeumaierAccumulator;
 use crate::{Error, Result};
 use std::f64::consts::{LN_2, TAU};
@@ -24,7 +25,7 @@ pub(crate) struct ShapeCache {
 impl ShapeCache {
     /// Build shape constants for finite `shape > 0`.
     pub(crate) fn new(shape: f64) -> Result<Self> {
-        let ln_shape = shape.ln();
+        let ln_shape = log(shape);
         let (log_gamma_one_plus, stirling_offset) = if shape < 16.0 {
             (log_gamma_one_plus(shape)?, 0.0)
         } else {
@@ -36,7 +37,7 @@ impl ShapeCache {
                     .mul_add(inverse_squared, 1.0 / 1260.0)
                     .mul_add(inverse_squared, -1.0 / 360.0)
                     .mul_add(inverse_squared, 1.0 / 12.0);
-            (0.0, 0.5 * (TAU.ln() + ln_shape) + correction)
+            (0.0, 0.5 * (log(TAU) + ln_shape) + correction)
         };
         Ok(Self {
             shape,
@@ -50,7 +51,7 @@ impl ShapeCache {
 /// Evaluate `ln P(shape, exp(log_x))` (`lower == true`) or
 /// `ln Q(shape, exp(log_x))` (`lower == false`) using a precomputed [`ShapeCache`].
 pub(crate) fn gamma_log_tail(cache: &ShapeCache, log_x: f64, lower: bool) -> Result<f64> {
-    gamma_log_tail_with_x(cache, log_x.exp(), log_x, lower)
+    gamma_log_tail_with_x(cache, exp(log_x), log_x, lower)
 }
 
 /// Evaluate `ln P(shape, x)` (`lower == true`) or `ln Q(shape, x)`
@@ -70,14 +71,14 @@ fn gamma_log_tail_with_x(cache: &ShapeCache, x: f64, log_x: f64, lower: bool) ->
         )
     } else if x <= shape {
         (
-            log_gamma_prefactor(cache, x, log_x)? + lower_gamma_series(shape, x)?.ln(),
+            log_gamma_prefactor(cache, x, log_x)? + log(lower_gamma_series(shape, x)?),
             true,
         )
     } else {
         (
             log_gamma_prefactor(cache, x, log_x)?
                 + cache.ln_shape
-                + upper_gamma_fraction(shape, x)?.ln(),
+                + log(upper_gamma_fraction(shape, x)?),
             false,
         )
     };
@@ -88,9 +89,9 @@ fn gamma_log_tail_with_x(cache: &ShapeCache, x: f64, log_x: f64, lower: bool) ->
         return Ok(log_mass);
     }
     let complement = if log_mass > -LN_2 {
-        (-log_mass.exp_m1()).ln()
+        log(-expm1(log_mass))
     } else {
-        (-log_mass.exp()).ln_1p()
+        log1p(-exp(log_mass))
     };
     if !complement.is_finite() {
         return Err(tail_error("complementary tail could not be resolved"));
@@ -112,7 +113,7 @@ fn small_gamma_correction(shape: f64, x: f64) -> Result<f64> {
         sum.add(term)?;
         let total = sum.get_total()?;
         if term.abs() <= TAIL_REL_TOL * total.abs() {
-            return Ok((shape * (x * total)).ln_1p());
+            return Ok(log1p(shape * (x * total)));
         }
     }
     Err(tail_error("small-shape correction did not converge"))

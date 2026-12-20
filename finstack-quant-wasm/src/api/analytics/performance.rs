@@ -3,7 +3,8 @@
 use crate::api::core::dates::js_opt_day_count_context;
 use crate::api::core::periods::js_opt_fiscal_config;
 use crate::utils::input::{
-    from_js_json, js_bool, js_f64, js_f64_matrix, js_f64_seq, js_opt_uint, js_string, js_uint,
+    from_js_json_with_field, js_bool, js_f64, js_f64_matrix, js_f64_seq, js_opt_uint, js_string,
+    js_uint,
 };
 use crate::utils::wire::{js_date, js_opt_date, js_opt_parse, js_parse};
 use crate::utils::{
@@ -128,7 +129,7 @@ impl JsPerformance {
     pub fn new(
         #[wasm_bindgen(unchecked_param_type = "PerformancePanel | string")] panel: JsValue,
     ) -> Result<JsPerformance, JsValue> {
-        let panel: PerformancePanel = from_js_json(&panel, "panel")?;
+        let panel: PerformancePanel = from_js_json_with_field(&panel, "panel", Some("series"))?;
         let inner = Performance::new(&panel).map_err(to_js_err)?;
         Ok(Self { inner })
     }
@@ -338,7 +339,7 @@ impl JsPerformance {
     }
 
     /// Fixed 22-metric report using owner calculations, historical VaR/ES and explicit policy inputs.
-    /// @param riskFreeRate - Required annual-effective decimal cash rate greater than -1; converted geometrically where periodic cash is used.
+    /// @param riskFreeRate - Required annual-effective decimal cash rate greater than -1; when periodic cash is required, Core rounds the geometric conversion once to nearest-even binary64.
     /// @param mar - Required finite per-observation minimum acceptable return, in the same units and periodicity as the returns.
     /// @param omegaThreshold - Required finite per-observation Omega hurdle, independent of MAR and cash.
     /// @param confidence - Required finite tail confidence strictly between 0.5 and 1.
@@ -411,7 +412,7 @@ impl JsPerformance {
     }
 
     /// Paired intercept OLS beta, annualized Jensen alpha and fit statistics.
-    /// @param riskFreeRate - Required annual-effective decimal cash rate greater than -1; converted geometrically where periodic cash is used.
+    /// @param riskFreeRate - Required annual-effective decimal cash rate greater than -1; when periodic cash is required, Core rounds the geometric conversion once to nearest-even binary64.
     /// @returns GreeksResult objects in ticker order with exact paired sample counts.
     /// @throws Error - Rejects missing benchmark/frequency, absent/invalid annual-effective cash or unrepresentable OLS/Jensen calculations. Insufficient/constant benchmark samples retain field-specific NaNs.
     #[wasm_bindgen(unchecked_return_type = "GreeksResult[]")]
@@ -427,7 +428,7 @@ impl JsPerformance {
     /// Rolling paired OLS beta and annualized Jensen alpha.
     /// @param tickerIdx - Zero-based ticker column index; must be a finite non-negative integer in range.
     /// @param window - Required positive integer observation count; overlong windows produce empty compact series.
-    /// @param riskFreeRate - Required annual-effective decimal cash rate greater than -1; converted geometrically where periodic cash is used.
+    /// @param riskFreeRate - Required annual-effective decimal cash rate greater than -1; when periodic cash is required, Core rounds the geometric conversion once to nearest-even binary64.
     /// @returns Compact right-labeled RollingGreeks with numeric NaNs in unavailable windows.
     /// @throws Error - Rejects an invalid ticker/window, missing explicit observation frequency, missing explicit benchmark, missing/invalid cash, or unrepresentable window calculations. Overlong windows return empty carriers; estimator-specific unavailable windows remain NaN.
     #[wasm_bindgen(js_name = rollingGreeks, unchecked_return_type = "RollingGreeks")]
@@ -472,7 +473,7 @@ impl JsPerformance {
     /// Total-investment panel response regression on caller-aligned already-excess factor series.
     /// @param tickerIdx - Zero-based ticker column index; must be a finite non-negative integer in range.
     /// @param factorReturns - One already-excess factor row per factor, each exactly aligned to the selected ticker active return dates.
-    /// @param riskFreeRate - Required annual-effective decimal cash rate greater than -1; converted geometrically where periodic cash is used.
+    /// @param riskFreeRate - Required annual-effective decimal cash rate greater than -1; when periodic cash is required, Core rounds the geometric conversion once to nearest-even binary64.
     /// @returns MultiFactorResult with annualized cash-adjusted alpha, raw factor slopes, fit statistics and residual sample risk.
     /// @throws Error - Rejects invalid ticker/cash, absent frequency, missing/misaligned/nonfinite factors, insufficient rows for an intercept fit, deficient normalized rank or unrepresentable coefficients/risk. Field-specific unavailable residual statistics remain NaN.
     #[wasm_bindgen(js_name = multiFactorGreeks, unchecked_return_type = "MultiFactorResult")]
@@ -557,7 +558,11 @@ impl JsPerformance {
     }
 }
 
-json_round_trip!(JsPerformance, Performance);
+json_round_trip!(
+    @impl JsPerformance, Performance, "JsonInput",
+    |json| from_js_json_with_field(&json, "json", Some("returns"))?,
+    |inner| serde_json::to_string(inner).map_err(crate::utils::to_js_err)
+);
 
 macro_rules! perf_f64_methods {
     (
@@ -750,32 +755,32 @@ perf_f64_methods!(
         /// @throws Error - Rejects a non-boolean unit selection, absent observation frequency when annualize is true, or unrepresentable requested sample risk. Fewer than two observations remain NaN.
         volatility as volatility (annualize: "annualize" => js_bool : "boolean"),
         /// Annualized arithmetic excess mean over sample volatility.
-        /// @param riskFreeRate - Required annual-effective decimal cash rate greater than -1; converted geometrically where periodic cash is used.
+        /// @param riskFreeRate - Required annual-effective decimal cash rate greater than -1; when periodic cash is required, Core rounds the geometric conversion once to nearest-even binary64.
         /// @returns Per-ticker numeric values as Float64Array in supplied ticker order; NaN denotes unavailable estimates.
         /// @throws Error - Rejects missing/invalid annual-effective cash, absent explicit observation frequency, or unrepresentable requested statistics. Unavailable or zero-over-zero estimates remain NaN; genuine nonzero-over-zero risk retains signed infinity.
         sharpe as sharpe (risk_free_rate: "riskFreeRate" => js_f64 : "number"),
         /// Annualized arithmetic excess mean divided by paired beta.
-        /// @param riskFreeRate - Required annual-effective decimal cash rate greater than -1; converted geometrically where periodic cash is used.
+        /// @param riskFreeRate - Required annual-effective decimal cash rate greater than -1; when periodic cash is required, Core rounds the geometric conversion once to nearest-even binary64.
         /// @returns Per-ticker numeric values as Float64Array in supplied ticker order; NaN denotes unavailable estimates.
         /// @throws Error - Rejects missing/invalid annual-effective cash, absent explicit observation frequency, missing selected benchmark, or unrepresentable requested statistics. Unavailable or zero-over-zero estimates remain NaN; genuine nonzero-over-zero risk retains signed infinity.
         treynor as treynor (risk_free_rate: "riskFreeRate" => js_f64 : "number"),
         /// Cash-adjusted actual-date CAGR divided by Ulcer Index.
-        /// @param riskFreeRate - Required annual-effective decimal cash rate greater than -1; converted geometrically where periodic cash is used.
+        /// @param riskFreeRate - Required annual-effective decimal cash rate greater than -1; when periodic cash is required, Core rounds the geometric conversion once to nearest-even binary64.
         /// @returns Per-ticker numeric values as Float64Array in supplied ticker order; NaN denotes unavailable estimates.
         /// @throws Error - Rejects missing/nonfinite annual-effective cash or cash at/below -1, unrepresentable actual-date CAGR/path denominators, or a finite-denominator result that cannot be represented. Empty histories and zero over zero remain NaN.
         martin_ratio as martinRatio (risk_free_rate: "riskFreeRate" => js_f64 : "number"),
         /// Cash-adjusted actual-date CAGR divided by Pain Index.
-        /// @param riskFreeRate - Required annual-effective decimal cash rate greater than -1; converted geometrically where periodic cash is used.
+        /// @param riskFreeRate - Required annual-effective decimal cash rate greater than -1; when periodic cash is required, Core rounds the geometric conversion once to nearest-even binary64.
         /// @returns Per-ticker numeric values as Float64Array in supplied ticker order; NaN denotes unavailable estimates.
         /// @throws Error - Rejects missing/nonfinite annual-effective cash or cash at/below -1, unrepresentable actual-date CAGR/path denominators, or a finite-denominator result that cannot be represented. Empty histories and zero over zero remain NaN.
         pain_ratio as painRatio (risk_free_rate: "riskFreeRate" => js_f64 : "number"),
         /// Absolute benchmark-volatility adjusted return including cash.
-        /// @param riskFreeRate - Required annual-effective decimal cash rate greater than -1; converted geometrically where periodic cash is used.
+        /// @param riskFreeRate - Required annual-effective decimal cash rate greater than -1; when periodic cash is required, Core rounds the geometric conversion once to nearest-even binary64.
         /// @returns Per-ticker numeric values as Float64Array in supplied ticker order; NaN denotes unavailable estimates.
         /// @throws Error - Rejects missing/invalid annual-effective cash, absent explicit observation frequency, missing selected benchmark, or unrepresentable requested statistics. Unavailable or zero-over-zero estimates remain NaN; genuine nonzero-over-zero risk retains signed infinity.
         m_squared as mSquared (risk_free_rate: "riskFreeRate" => js_f64 : "number"),
         /// Modified Burke: cash-adjusted CAGR over the square root of all episode-depth squares divided by drawdown-path observation count.
-        /// @param riskFreeRate - Required annual-effective decimal cash rate greater than -1; converted geometrically where periodic cash is used.
+        /// @param riskFreeRate - Required annual-effective decimal cash rate greater than -1; when periodic cash is required, Core rounds the geometric conversion once to nearest-even binary64.
         /// @returns Per-ticker numeric values as Float64Array in supplied ticker order; NaN denotes unavailable estimates.
         /// @throws Error - Rejects missing/nonfinite annual-effective cash or cash at/below -1, unrepresentable actual-date CAGR/path denominators, or a finite-denominator result that cannot be represented. Empty histories and zero over zero remain NaN.
         burke_ratio as burkeRatio (risk_free_rate: "riskFreeRate" => js_f64 : "number"),
@@ -817,13 +822,13 @@ perf_f64_methods!(
     }
     two {
         /// Observation-period arithmetic cash excess divided by the negated total-return Cornish-Fisher quantile; no annualization.
-        /// @param riskFreeRate - Required annual-effective decimal cash rate greater than -1; converted geometrically where periodic cash is used.
+        /// @param riskFreeRate - Required annual-effective decimal cash rate greater than -1; when periodic cash is required, Core rounds the geometric conversion once to nearest-even binary64.
         /// @param confidence - Required finite tail confidence strictly between 0.5 and 1.
         /// @returns Per-ticker numeric values as Float64Array in supplied ticker order; NaN denotes unavailable estimates.
         /// @throws Error - Rejects missing/invalid cash or confidence, absent explicit frequency, a globally unordered Cornish-Fisher polynomial, or unrepresentable requested results. Unavailable CF samples or nonpositive CF loss denominators remain NaN.
         modified_sharpe as modifiedSharpe (risk_free_rate: "riskFreeRate" => js_f64 : "number", confidence: "confidence" => js_f64 : "number"),
         /// Cash-adjusted actual-date CAGR divided by mean magnitude of the selected largest episode depths.
-        /// @param riskFreeRate - Required annual-effective decimal cash rate greater than -1; converted geometrically where periodic cash is used.
+        /// @param riskFreeRate - Required annual-effective decimal cash rate greater than -1; when periodic cash is required, Core rounds the geometric conversion once to nearest-even binary64.
         /// @param n - Required positive count of largest episodes; fewer observed episodes uses all available episodes.
         /// @returns Per-ticker numeric values as Float64Array in supplied ticker order; NaN denotes unavailable estimates.
         /// @throws Error - Rejects missing/invalid cash, a nonpositive/fractional episode count, or unrepresentable reward/episode-denominator calculations. Empty history and zero over zero remain NaN.
@@ -871,7 +876,7 @@ perf_rolling_methods!(
         /// Rolling annualized arithmetic cash-excess ratio.
         /// @param tickerIdx - Zero-based ticker column index; must be a finite non-negative integer in range.
         /// @param window - Required positive integer observation count; overlong windows produce empty compact series.
-        /// @param riskFreeRate - Required annual-effective decimal cash rate greater than -1; converted geometrically where periodic cash is used.
+        /// @param riskFreeRate - Required annual-effective decimal cash rate greater than -1; when periodic cash is required, Core rounds the geometric conversion once to nearest-even binary64.
         /// @returns Compact DatedSeries with right-labeled dates and numeric unavailable/zero-risk values.
         /// @throws Error - Rejects an invalid ticker/window, missing explicit observation frequency, missing/invalid cash, or unrepresentable window calculations. Overlong windows return empty carriers; estimator-specific unavailable windows remain NaN.
         rolling_sharpe as rollingSharpe (risk_free_rate: "riskFreeRate"),

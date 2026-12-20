@@ -12,6 +12,7 @@ use crate::types::{
     NodeId,
 };
 use finstack_quant_core::dates::PeriodId;
+use finstack_quant_core::math::elementary;
 use finstack_quant_core::math::random::Pcg64Rng;
 use indexmap::IndexMap;
 
@@ -120,7 +121,7 @@ fn standard_shock(rng: &mut Pcg64Rng, std_dev: f64) -> Result<f64> {
 /// strictly positive; a positive subnormal is valid.
 fn lognormal_step(log_level: &mut f64, params: &DistributionParams, z: f64) -> Option<f64> {
     *log_level += (params.mean - 0.5 * params.std_dev * params.std_dev) + params.std_dev * z;
-    let level = log_level.exp();
+    let level = elementary::exp(*log_level);
     (level.is_finite() && level > 0.0).then_some(level)
 }
 
@@ -195,7 +196,7 @@ pub(crate) fn lognormal_forecast_with_stream(
 
     let mut results = IndexMap::new();
     let mut shocks = IndexMap::new();
-    let mut log_level = base_value.ln();
+    let mut log_level = elementary::log(base_value);
 
     for period_id in forecast_periods {
         let z = standard_shock(rng, p.std_dev)?;
@@ -490,7 +491,7 @@ pub(crate) fn monte_carlo_correlated_series(
     let mut values = IndexMap::new();
     let mut z_out = IndexMap::new();
     let mut prev = base_value;
-    let mut log_level = base_value.ln();
+    let mut log_level = elementary::log(base_value);
 
     // sqrt((1 - ρ)(1 + ρ)): exact at the endpoints and never negative on
     // [-1, 1].

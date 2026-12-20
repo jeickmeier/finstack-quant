@@ -1,5 +1,6 @@
 //! Assemble independent, serial and clustered covariances from coefficient influence rows.
 use crate::{Covariance, LinearSpec};
+use finstack_quant_core::math::elementary;
 use finstack_quant_core::{
     Error, Result,
     math::{
@@ -50,7 +51,7 @@ pub(crate) fn score_bounds(
 
 // The symmetric kernel's absolute row sums are at most 2L + 1.
 pub(crate) fn hac_bound(scores: &[f64], bounds: &[f64], bandwidth: usize) -> f64 {
-    let norm = |v: &[f64]| v.iter().fold(0.0_f64, |a, x| a.hypot(*x));
+    let norm = |v: &[f64]| v.iter().fold(0.0_f64, |a, x| elementary::hypot(a, *x));
     let delta = norm(bounds);
     (2.0 * bandwidth as f64 + 1.0) * delta * (2.0 * norm(scores) + delta)
 }

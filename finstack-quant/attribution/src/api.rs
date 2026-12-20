@@ -196,6 +196,9 @@ pub fn attribute_pnl(
     request: &AttributionRequest<'_>,
 ) -> finstack_quant_core::Result<PnlAttribution> {
     pnl_support::validate_attribution_period(request.as_of_t0, request.as_of_t1)?;
+    if let Some(model) = request.credit_factor_model {
+        model.validate()?;
+    }
     let mut attribution = match method {
         AttributionMethod::Parallel => parallel::attribute_pnl_parallel(request)?,
         AttributionMethod::Waterfall(order) => {

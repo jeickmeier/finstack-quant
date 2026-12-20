@@ -202,6 +202,7 @@ impl CreditBook {
             panel_frequency: PanelFrequency::Monthly,
             bucket_weighting: BucketWeighting::Equal,
             correlation_repair: Default::default(),
+            ..CreditCalibrationConfig::default()
         };
 
         Self {
@@ -241,28 +242,61 @@ impl CreditBook {
 
     /// Fit every issuer with enough history (`min_history` = 24 returns).
     #[must_use]
-    pub fn with_issuer_beta(self) -> Self {
+    pub fn with_issuer_beta(mut self) -> Self {
+        // Regions coincide with ratings in this book. Explicitly authorize
+        // unit loadings on that non-refining second level.
+        self.config.allow_unit_beta_proxy = true;
         self.with_policy(IssuerBetaPolicy::Dynamic {
             min_history: 24,
             overrides: BTreeMap::new(),
         })
     }
 
-    /// Verify the terminal generic level in bp and the first issuer's PC
-    /// loading (offline least squares with intercept on 35 monthly moves).
-    pub fn check_calibration(&self, pc_beta: f64) {
-        let model = self.calibrate();
-        assert_eq!(model.issuer_betas.len(), self.n_issuers);
-        assert_eq!(model.issuer_betas[0].issuer_id.as_str(), "ISSUER-0000");
-        assert!((model.issuer_betas[0].betas.pc - pc_beta).abs() < 1e-10);
-        assert!((model.anchor_state.pc - 95.60152120014166).abs() < 1e-10);
+    /// Four sectors per rating group resolve both lower levels, with
+    /// two regions and two sectors per region.
+    pub(crate) fn distinct(mut self) -> Self {
+        for (i, tags) in self.inputs.issuer_tags.tags.values_mut().enumerate() {
+            tags.0
+                .insert("region".into(), ["NA", "EU"][i / 3 % 2].into());
+            tags.0
+                .insert("sector".into(), ["FIN", "UTIL"][i / 6 % 2].into());
+        }
+        self
+    }
+
+    /// Elect odd-numbered issuers and fit their even-numbered peers.
+    pub(crate) fn mixed(self) -> Self {
+        use finstack_quant_factor::credit::hierarchy::IssuerBetaOverride;
+        let overrides = self
+            .inputs
+            .issuer_tags
+            .tags
+            .keys()
+            .skip(1)
+            .step_by(2)
+            .map(|id| (id.clone(), IssuerBetaOverride::ForceBucketOnly))
+            .collect();
+        self.with_issuer_beta()
+            .with_policy(IssuerBetaPolicy::Dynamic {
+                min_history: 24,
+                overrides,
+            })
+    }
+
+    /// Qualify the whole model before measuring a cloned-input request.
+    pub(crate) fn preflight(&self, fixture: &str) -> crate::Control {
+        crate::Control::preflight(fixture, &self.config, &self.inputs, || self.calibrate()).0
+    }
+
+    pub(crate) fn request(&self, inputs: CreditCalibrationInputs) -> CreditFactorModel {
+        CreditCalibrator::new(self.config.clone())
+            .calibrate(inputs)
+            .expect("calibration fixture must succeed")
     }
 
     /// Run [`CreditCalibrator::calibrate`] on a clone of the panel.
     pub fn calibrate(&self) -> CreditFactorModel {
-        CreditCalibrator::new(self.config.clone())
-            .calibrate(self.inputs.clone())
-            .expect("calibration fixture must succeed")
+        self.request(self.inputs.clone())
     }
 }
 
@@ -275,24 +309,27 @@ pub fn credit_hierarchical_config(n_issuers: usize) -> CreditHierarchicalConfig 
             tags.insert("rating".to_owned(), rating_label(idx).to_owned());
             tags.insert("region".to_owned(), region_label(idx).to_owned());
             tags.insert("sector".to_owned(), sector_label(idx).to_owned());
+            let betas = IssuerBetas {
+                pc: 0.9,
+                levels: vec![0.85, 0.8, 0.75],
+            };
             IssuerBetaRow {
                 issuer_id: IssuerId::new(format!("ISSUER-{idx:04}")),
                 tags: IssuerTags(tags),
                 mode: IssuerBetaMode::IssuerBeta,
-                betas: IssuerBetas {
-                    pc: 0.9,
-                    levels: vec![0.85, 0.8, 0.75],
-                },
+                loadings: betas.supplied_loadings(),
+                betas,
                 adder_at_anchor: 0.0,
                 adder_vol_annualized: 0.01,
-                adder_vol_source: AdderVolSource::Default,
+                adder_vol_source: AdderVolSource::CallerSupplied,
                 fit_quality: None,
-                level_fit_quality: vec![],
+                level_fit_quality: vec![None; 3],
                 spread_duration: 5.0,
             }
         })
         .collect();
     CreditHierarchicalConfig {
+        proxies: Default::default(),
         horizon_years: 1.0,
         dependency_filter: DependencyFilter::default(),
         hierarchy,
@@ -313,7 +350,7 @@ pub fn known_issuer_attrs(idx: usize) -> Attributes {
     Attributes::default().with_meta(ISSUER_ID_META_KEY, format!("ISSUER-{idx:04}"))
 }
 
-/// Unknown issuer with a complete namespaced tag set (bucket-only path).
+/// Unknown issuer with complete tags and no implied authority.
 pub fn unknown_issuer_attrs() -> Attributes {
     Attributes::default()
         .with_meta(ISSUER_ID_META_KEY, "NEWCO")

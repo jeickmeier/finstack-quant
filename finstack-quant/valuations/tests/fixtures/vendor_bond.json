@@ -1,0 +1,85 @@
+{
+  "source": "Independent 60-digit discounted cash flows for a par call exercised in all states of the dated BDT tree at zero OAS. See docs/vendor-reconciliation/bond.md.",
+  "valuation_date": "2025-01-07",
+  "model": "tree",
+  "market": {
+    "schema_version": 1,
+    "curves": [
+      {
+        "id": "USD-OIS",
+        "base": "2025-01-07",
+        "day_count": "act_365f",
+        "interp_style": "log_linear",
+        "extrapolation": "extend",
+        "knot_points": [[0.0, 1.0], [1.0, 0.951229424500714]],
+        "rate_calibration": null,
+        "type": "discount"
+      }
+    ],
+    "credit_indices": [],
+    "dividends": [],
+    "fx": null,
+    "fx_delta_vol_surfaces": [],
+    "hierarchy": null,
+    "inflation_indices": [],
+    "prices": {},
+    "series": [],
+    "surfaces": [],
+    "vol_cubes": []
+  },
+  "instrument": {
+    "schema": "finstack_quant.instrument/1",
+    "instrument": {
+      "type": "bond",
+      "spec": {
+        "id": "USD-BDT-DAILY",
+        "notional": { "amount": "1000000", "currency": "USD" },
+        "issue_date": "2025-01-07",
+        "maturity": "2026-01-07",
+        "cashflow_spec": {
+          "fixed": {
+            "rate": "0.10",
+            "frequency": { "count": 6, "unit": "months" },
+            "day_count": "30_360",
+            "business_day_convention": "unadjusted",
+            "calendar_id": "weekends_only"
+          }
+        },
+        "quote_compounding": { "periodic": 2 },
+        "discount_curve_id": "USD-OIS",
+        "instrument_pricing_overrides": {
+          "market_quotes": { "quoted_oas": 0.0 },
+          "model_config": {
+            "tree_steps": 365,
+            "tree_model": "black_derman_toy",
+            "bdt_sigma": 0.01,
+            "oas_quote_compounding": { "periodic": 2 }
+          }
+        },
+        "call_put": {
+          "calls": [
+            {
+              "start": "2025-07-07",
+              "end": "2025-07-07",
+              "price_pct_of_par": 100.0
+            }
+          ],
+          "puts": []
+        },
+        "attributes": { "meta": {}, "tags": [] },
+        "settlement_days": 0,
+        "ex_coupon_days": 0
+      }
+    }
+  },
+  "expected": {
+    "npv": 1024285.8557040088,
+    "embedded_option_value": -23280.55696002696,
+    "option_free_ytm": 0.05062019881076124
+  },
+  "tolerances": {
+    "npv": { "abs": 0.00001 },
+    "embedded_option_value": { "abs": 0.00001 },
+    "option_free_ytm": { "abs": 1e-10 }
+  }
+}

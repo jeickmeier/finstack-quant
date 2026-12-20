@@ -19,10 +19,11 @@ stay self-contained.
 
 from __future__ import annotations
 
-from calendar import monthrange
 import datetime
 from datetime import date as dt_date, timedelta
+import json
 import math
+from pathlib import Path
 
 import pandas as pd
 import polars as pl
@@ -521,63 +522,6 @@ _LEVEL_DELTA_COLUMNS = [
 _ADDER_DELTA_COLUMNS = ["from_date", "to_date", "issuer_id", "d_adder"]
 
 
-def _add_months_eom(origin: dt_date, months: int) -> dt_date:
-    year = origin.year + (origin.month - 1 + months) // 12
-    month = (origin.month - 1 + months) % 12 + 1
-    last = monthrange(year, month)[1]
-    origin_eom = origin.day == monthrange(origin.year, origin.month)[1]
-    day = last if origin_eom else min(origin.day, last)
-    return dt_date(year, month, day)
-
-
-def _monthly_dates(n: int, end: dt_date) -> list[str]:
-    origin = _add_months_eom(end, -(n - 1))
-    return [_add_months_eom(origin, i).isoformat() for i in range(n)]
-
-
-def _hierarchy_calibration_inputs() -> dict:
-    """Synthetic 24-month panel with 6 issuers over a rating x region hierarchy.
-
-    Mirrors the fixture in ``test_credit_factor_model_bindings.py`` so the
-    calibration is known to converge for a 2-level hierarchy.
-    """
-    n = 24
-    dates = _monthly_dates(n, dt_date(2024, 3, 31))
-    generic_values = [0.0100 + 0.00005 * math.sin(i) for i in range(n)]
-
-    issuer_specs = [
-        ("ISSUER-A", "IG", "EU"),
-        ("ISSUER-B", "IG", "NA"),
-        ("ISSUER-C", "IG", "APAC"),
-        ("ISSUER-D", "HY", "EU"),
-        ("ISSUER-E", "HY", "NA"),
-        ("ISSUER-F", "HY", "APAC"),
-    ]
-
-    spreads: dict[str, list[float]] = {}
-    tags: dict[str, dict[str, str]] = {}
-    as_of_spreads: dict[str, float] = {}
-    for idx, (issuer_id, rating, region) in enumerate(issuer_specs):
-        base = 0.0100 + idx * 0.0025
-        beta_pc = 0.7 + 0.05 * idx
-        series = [base + beta_pc * (generic_values[i] - 0.0100) + 0.00001 * math.cos(idx + i * 0.5) for i in range(n)]
-        spreads[issuer_id] = series
-        tags[issuer_id] = {"rating": rating, "region": region}
-        as_of_spreads[issuer_id] = float(series[-1])
-
-    return {
-        "history_panel": {"dates": dates, "spreads": spreads},
-        "issuer_tags": {"tags": tags},
-        "generic_factor": {
-            "spec": {"name": "CDX IG 5Y", "series_id": "cdx.ig.5y"},
-            "values": generic_values,
-        },
-        "as_of": "2024-03-31",
-        "as_of_spreads": as_of_spreads,
-        "idiosyncratic_overrides": {},
-    }
-
-
 def _hierarchy_period_decomposition() -> PeriodDecomposition:
     config = {
         "policy": "globally_off",
@@ -594,7 +538,16 @@ def _hierarchy_period_decomposition() -> PeriodDecomposition:
         "panel_frequency": "monthly",
         "bucket_weighting": "equal",
     }
-    inputs = _hierarchy_calibration_inputs()
+    inputs = json.loads((Path(__file__).parent / "data" / "credit_factor_references.json").read_text())["inputs"]
+    # Singletons have no independent history after peeling their own factor.
+    inputs["idiosyncratic_overrides"] = {
+        "ISSUER-A": 0.001,
+        "ISSUER-B": 0.002,
+        "ISSUER-C": 0.003,
+        "ISSUER-D": 0.004,
+        "ISSUER-E": 0.005,
+        "ISSUER-F": 0.006,
+    }
     model = CreditCalibrator(config).calibrate(inputs)
     spreads = inputs["as_of_spreads"]
     start = decompose_levels(model, spreads, 0.0100, "2024-02-29")

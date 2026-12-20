@@ -19,6 +19,24 @@
       "num_periods": 3,
       "start": "2023-01-01",
       "terminal_loss": false
+    },
+    {
+      "annualised": -1.0,
+      "cumulative": -1.0,
+      "end": "2022-01-01",
+      "is_annualised": true,
+      "num_periods": 2,
+      "start": "2021-01-01",
+      "terminal_loss": false
+    },
+    {
+      "annualised": -1.0,
+      "cumulative": -1.0,
+      "end": "2022-01-01",
+      "is_annualised": true,
+      "num_periods": 2,
+      "start": "2021-01-01",
+      "terminal_loss": true
     }
   ],
   "properties": {
@@ -54,7 +72,7 @@
       "description": "Opening valuation date of the linked return sequence."
     },
     "terminal_loss": {
-      "description": "Whether the final sub-period terminated with an exact `-100%` loss.",
+      "description": "Whether the final sub-period terminated with an exact `-100%` loss.\nA displayed return of `-1.0` can also arise by rounding positive wealth.",
       "type": "boolean"
     }
   },

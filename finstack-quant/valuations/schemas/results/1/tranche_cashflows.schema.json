@@ -147,7 +147,7 @@
     },
     "CashFlow": {
       "additionalProperties": false,
-      "description": "A single dated cash-flow (payment or reset).\n\nRepresents a monetary flow at a specific date with metadata\nfor proper classification and risk calculation.\n\nDeserialization validates the row (record CORE-CONVENTIONS-015 #10), so no\nwire format can create an invalid cashflow.",
+      "description": "A single dated cash-flow (payment or reset).\n\nRepresents a monetary flow at a specific date with metadata\nfor proper classification and risk calculation.\n\nDeserialization validates the row (record CORE-CONVENTIONS-015 #10).",
       "properties": {
         "accrual": {
           "anyOf": [
@@ -218,6 +218,17 @@
           ],
           "default": null,
           "description": "Optional index reset date (for floating coupons)."
+        },
+        "settlement_source": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SettlementSource"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional fixing provenance for derivative settlements."
         }
       },
       "required": [
@@ -343,6 +354,54 @@
           "description": "Optional coupon frequency, required for ACT/ACT ISMA."
         }
       },
+      "type": "object"
+    },
+    "SeriesAuthority": {
+      "additionalProperties": false,
+      "description": "Publication identity shared by the observations in an official series.",
+      "properties": {
+        "basis": {
+          "description": "Level basis, including any corporate action or quote adjustments.",
+          "type": "string"
+        },
+        "source": {
+          "description": "Publisher or benchmark administrator.",
+          "type": "string"
+        },
+        "version": {
+          "description": "Approved publication revision.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source",
+        "version",
+        "basis"
+      ],
+      "type": "object"
+    },
+    "SettlementSource": {
+      "additionalProperties": false,
+      "description": "Official observations supporting a fixed derivative settlement.",
+      "properties": {
+        "authority": {
+          "$ref": "#/$defs/SeriesAuthority",
+          "description": "Publication authority and level adjustments for the observed values."
+        },
+        "cutoff": {
+          "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+          "description": "Information cutoff for the observation set."
+        },
+        "id": {
+          "description": "Contract identifier for the observed payoff.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "authority",
+        "cutoff"
+      ],
       "type": "object"
     },
     "TrancheAccrualPeriod": {

@@ -65,7 +65,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/corporate_analysis.schema.json",
-      "bytes": 87915,
+      "bytes": 87916,
       "kind": "output",
       "path": "schemas/statements_analytics/1/corporate_analysis.schema.json",
       "summary": "Unified analysis result combining statement, equity, and credit perspectives.",
@@ -200,7 +200,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/dcf_sensitivity_grid_result.schema.json",
-      "bytes": 27089,
+      "bytes": 27085,
       "kind": "output",
       "path": "schemas/statements_analytics/1/dcf_sensitivity_grid_result.schema.json",
       "summary": "Rectangular enterprise-value results and unavailable endpoints.",
@@ -227,7 +227,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/dcf_shock_report.schema.json",
-      "bytes": 26312,
+      "bytes": 26310,
       "kind": "output",
       "path": "schemas/statements_analytics/1/dcf_shock_report.schema.json",
       "summary": "Ranked DCF sensitivity pairs preserving unavailable endpoints.",

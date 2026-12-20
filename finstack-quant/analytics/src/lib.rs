@@ -31,7 +31,10 @@
 //! [`LookbackReturns`], [`CagrDayCount`]) are re-exported here because `Performance` takes or returns them.
 //!
 //! Calculation inputs such as confidence, cash, frequency, and windows are
-//! explicit.
+//! explicit. Geometric period cash uses
+//! [Core's single nearest-even rounding](finstack_quant_core::math::growth::periodic_rate)
+//! of the effective-rate conversion before any subtraction. A per-period hurdle
+//! and an annual return less annual cash retain their own units.
 //!
 //! Freestanding public exceptions are intentionally narrow:
 //! - [`sharpe`], [`sortino`], [`volatility`], and [`max_drawdown`] operate on

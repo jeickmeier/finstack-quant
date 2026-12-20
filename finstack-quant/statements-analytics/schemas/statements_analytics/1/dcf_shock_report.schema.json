@@ -933,11 +933,11 @@
         {
           "high": {
             "change": {
-              "amount": "-138.8803349570622",
+              "amount": "-138.880334957062",
               "currency": "USD"
             },
             "enterprise_value": {
-              "amount": "1110.8987737248688",
+              "amount": "1110.898773724869",
               "currency": "USD"
             },
             "level": 0.11,

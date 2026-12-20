@@ -26,7 +26,8 @@
 use finstack_quant_core::{
     Error,
     math::{
-        linalg::{BoundedSvd, ScaledFloat, SvdOptions},
+        linalg::{BoundedSvd, SvdOptions},
+        scaled::ScaledFloat,
         stats::{
             CenterScale,
             pca::{TwoPartCenter, centered_contrasts, orient_loadings, unreflect_left_vector},

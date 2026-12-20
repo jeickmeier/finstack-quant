@@ -255,11 +255,16 @@
           "2025-01-05"
         ],
         "return_basis": "daily_simple_total_return",
+        "sampling": "daily",
+        "fees": "net",
+        "flows": "external flows removed",
+        "cutoff": "2025-01-05",
         "currency": "USD"
       }
     },
     "credit_model": {
       "schema": "finstack_quant.credit_factor_model/1",
+      "source": "supplied",
       "as_of": "2024-03-29",
       "calibration_window": {
         "start": "2022-03-29",
@@ -437,13 +442,13 @@
           "marginal_risk": 0.0
         },
         {
-          "factor_id": "credit::level0::rating::IG",
+          "factor_id": "credit::level0::Rating::IG",
           "absolute_risk": 0.2,
           "relative_risk": 0.2,
           "marginal_risk": 0.0
         },
         {
-          "factor_id": "credit::level1::rating.region::IG.EU",
+          "factor_id": "credit::level1::Rating.Region::IG.EU",
           "absolute_risk": 0.3,
           "relative_risk": 0.3,
           "marginal_risk": 0.0
@@ -458,7 +463,7 @@
         },
         {
           "position_id": "POS1",
-          "factor_id": "credit::level0::rating::IG",
+          "factor_id": "credit::level0::Rating::IG",
           "risk_contribution": 0.2
         }
       ],
@@ -486,6 +491,46 @@
   },
   "expected": {
     "allocate_weights": {
+      "source": {
+        "scheme": "inverse_volatility",
+        "total_capital": "1000000",
+        "capital_decimal_places": 2,
+        "strategies": [
+          {
+            "id": "S1",
+            "returns": [
+              0.01,
+              -0.02,
+              0.015,
+              0.005
+            ]
+          },
+          {
+            "id": "S2",
+            "returns": [
+              0.002,
+              -0.001,
+              0.003,
+              0.001
+            ]
+          }
+        ],
+        "sample": {
+          "dates": [
+            "2025-01-01",
+            "2025-01-02",
+            "2025-01-03",
+            "2025-01-04",
+            "2025-01-05"
+          ],
+          "return_basis": "daily_simple_total_return",
+          "sampling": "daily",
+          "fees": "net",
+          "flows": "external flows removed",
+          "cutoff": "2025-01-05",
+          "currency": "USD"
+        }
+      },
       "scheme": "inverse_volatility",
       "allocations": [
         {
@@ -508,8 +553,8 @@
         "rounded_total_capital": "1000000",
         "capital_decimal_places": 2,
         "rounding_rule": "half_to_even_largest_remainder_input_order",
-        "weights_sum": 0.9999999999999999,
-        "leverage": 0.9999999999999999,
+        "weights_sum": 1.0,
+        "leverage": 1.0,
         "sample": {
           "start_date": "2025-01-01",
           "end_date": "2025-01-05",

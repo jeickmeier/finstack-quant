@@ -7,16 +7,10 @@
 //! - `credit::level{idx}::{dim_path}::{val_path}` for each hierarchy level the
 //!   issuer is tagged for, with its calibrated `levels[idx]` beta.
 //!
-//! Unknown issuers (no row in `issuer_betas`) are treated as `BucketOnly`:
-//! every emitted factor carries beta = 1.0. An unknown issuer with **no**
-//! hierarchy tags at all maps to the PC factor only (the documented
-//! index-proxy fallback); an unknown issuer with a *partial* tag set is a
-//! contract violation and returns
-//! [`FactorMatchError::MissingRequiredTag`] — silently truncating the
-//! hierarchy would under-map specific credit risk. Known issuers must carry a
-//! complete tag set and a beta vector matching the hierarchy depth
-//! ([`FactorMatchError::BetaShapeMismatch`] otherwise). Entries with the
-//! folded-level sentinel β = 0.0 are not emitted.
+//! Unknown issuers match only through an explicitly authorized proxy on
+//! the declared factor axis. Runtime tags never authorize exposure.
+//! A zero loading emits no hierarchy exposure. Loadings on the issuer
+//! row distinguish estimates of zero from structural folds.
 //!
 //! The matcher delegates the dependency-side gating to the existing
 //! [`DependencyFilter`]; it does not duplicate the tree-walking semantics of
@@ -28,17 +22,19 @@ use super::filter::DependencyFilter;
 use super::matchers::{FactorMatchEntry, FactorMatchError, FactorMatcher};
 use crate::FactorId;
 use crate::credit::hierarchy::{
-    CreditHierarchySpec, HierarchyDimension, IssuerBetaRow, IssuerTags, dimension_key,
+    CreditHierarchySpec, HierarchyDimension, IssuerBetaRow, IssuerBetas, IssuerProxy, IssuerTags,
+    valid_segment,
 };
 use crate::{DependencyType, MarketDependency};
-use finstack_quant_core::types::Attributes;
+use finstack_quant_core::types::{Attributes, IssuerId};
 use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Reserved key in [`Attributes::meta`] used to thread the issuer identifier
 /// from the position into the matcher.
 ///
 /// Set this key on the instrument's [`Attributes`] before calling the matcher.
-/// If the key is absent the issuer is treated as unknown (`BucketOnly`).
+/// Without the key the issuer is unmatched or rejected when required.
 pub const ISSUER_ID_META_KEY: &str = "credit::issuer_id";
 
 /// Canonical factor ID for the generic credit (PC) factor.
@@ -47,8 +43,8 @@ pub const CREDIT_GENERIC_FACTOR_ID: &str = "credit::generic";
 /// Declarative configuration for a calibrated credit-hierarchy matcher.
 ///
 /// The matcher emits PC + per-level credit factors with calibrated betas
-/// looked up from `issuer_betas`. `issuer_betas` must be sorted by
-/// `issuer_id` (binary search is used). `hierarchy` defines the level
+/// looked up from `issuer_betas`. `issuer_betas` must be unique by
+/// `issuer_id`. `hierarchy` defines the level
 /// ordering and dimension keys used to build factor IDs.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -65,16 +61,11 @@ pub struct CreditHierarchicalConfig {
     /// Issuer beta rows, sorted by `issuer_id`.
     #[serde(default)]
     pub issuer_betas: Vec<IssuerBetaRow>,
-    /// Require the [`ISSUER_ID_META_KEY`] meta key on every credit dependency.
-    ///
-    /// When `true`, a credit dependency whose attributes omit the issuer id
-    /// is rejected with [`FactorMatchError::MissingRequiredTag`] instead of
-    /// being silently downgraded to the PC-only proxy — an absent key is
-    /// usually a data-plumbing failure, and the proxy fallback drops both
-    /// hierarchy exposure and idiosyncratic risk. Calibrated artifacts set
-    /// this to `true`; hand-built configs default to `false` (`serde`
-    /// default) so index-proxy workflows without issuer identities keep
-    /// working.
+    /// Explicitly authorized loadings for issuers outside the calibrated universe.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub proxies: BTreeMap<IssuerId, IssuerProxy>,
+    /// When true, absence of the issuer ID is a missing-tag error.
+    /// Otherwise a missing identity is unmatched.
     #[serde(default, skip_serializing_if = "is_false")]
     pub require_issuer_id: bool,
 }
@@ -90,44 +81,21 @@ impl CreditHierarchicalConfig {
     ///
     /// The list is the union of `credit::generic` and every
     /// `credit::level{idx}::{dim_path}::{val_path}` that appears for any
-    /// known issuer in `issuer_betas`. The list is deduplicated and sorted
-    /// for stable output.
-    ///
-    /// # Limitations
-    ///
-    /// This method only enumerates factor IDs for issuers known to the calibrated
-    /// `issuer_betas`. If a runtime issuer with full tags is treated as `BucketOnly`,
-    /// its bucket factor IDs are not checked here.
+    /// known issuer or authorized proxy. Only nonzero level exposures emit IDs.
     #[must_use]
     pub fn enumerate_factor_ids(&self) -> Vec<FactorId> {
-        use std::collections::BTreeSet;
-        let mut ids: BTreeSet<FactorId> = BTreeSet::new();
-        ids.insert(FactorId::new(CREDIT_GENERIC_FACTOR_ID));
-        let dim_paths: Vec<String> = (0..self.hierarchy.levels.len())
-            .map(|k| dimension_path(&self.hierarchy, k))
-            .collect();
-        let mut path_buf = String::new();
-        let mut seen: BTreeSet<(usize, String)> = BTreeSet::new();
-        for row in &self.issuer_betas {
-            for level_idx in 0..self.hierarchy.levels.len() {
-                // β = 0.0 is the calibration sentinel for "level folded /
-                // skipped"; folded buckets have no factor definition or
-                // covariance row, so they are not enumerated (and the matcher
-                // emits no entry for them either).
-                if row.betas.levels.get(level_idx).copied().unwrap_or(0.0) == 0.0 {
-                    continue;
-                }
-                if !self
-                    .hierarchy
-                    .write_bucket_path(&row.tags, level_idx, &mut path_buf)
+        let mut ids = BTreeSet::from([FactorId::new(CREDIT_GENERIC_FACTOR_ID)]);
+        for (tags, betas) in self
+            .issuer_betas
+            .iter()
+            .map(|row| (&row.tags, &row.betas))
+            .chain(self.proxies.values().map(|row| (&row.tags, &row.betas)))
+        {
+            for (level, &beta) in betas.levels.iter().enumerate() {
+                if beta != 0.0
+                    && let Some(id) = bucket_factor_id(&self.hierarchy, tags, level)
                 {
-                    continue;
-                }
-                if !seen.insert((level_idx, path_buf.clone())) {
-                    continue;
-                }
-                if let Some(dim_path) = dim_paths.get(level_idx) {
-                    ids.insert(format_bucket_factor_id(level_idx, dim_path, &path_buf));
+                    ids.insert(id);
                 }
             }
         }
@@ -135,79 +103,100 @@ impl CreditHierarchicalConfig {
     }
 }
 
-/// Calibrated issuer row paired with precomputed per-level bucket factor IDs.
-#[derive(Debug, Clone)]
-struct PreparedIssuer {
-    row: IssuerBetaRow,
-    /// One slot per hierarchy level. `None` means the level is folded (`beta == 0`)
-    /// or a required hierarchy tag was absent from `row.tags`.
-    level_ids: Vec<Option<FactorId>>,
-}
+type PreparedEntries = Result<Vec<FactorMatchEntry>, FactorMatchError>;
 
-/// Calibrated credit-hierarchy matcher.
-///
-/// See the module-level docs for the semantics.
+/// Exact issuer lookup with one immutable emission list per issuer.
 #[derive(Debug, Clone)]
 pub(crate) struct CreditHierarchicalMatcher {
     dependency_filter: DependencyFilter,
-    hierarchy: CreditHierarchySpec,
     require_issuer_id: bool,
-    generic_id: FactorId,
-    issuers: Vec<PreparedIssuer>,
-    dim_paths: Vec<String>,
+    issuers: BTreeMap<String, PreparedEntries>,
 }
 
 impl CreditHierarchicalMatcher {
-    /// Creates a matcher from a calibrated config.
     #[must_use]
-    pub(crate) fn new(mut config: CreditHierarchicalConfig) -> Self {
-        config
-            .issuer_betas
-            .sort_by(|a, b| a.issuer_id.as_str().cmp(b.issuer_id.as_str()));
-        let dim_paths: Vec<String> = (0..config.hierarchy.levels.len())
-            .map(|k| dimension_path(&config.hierarchy, k))
-            .collect();
-        let mut val_path = String::new();
-        let issuers = config
-            .issuer_betas
-            .into_iter()
-            .map(|row| prepare_issuer(&config.hierarchy, &dim_paths, &mut val_path, row))
-            .collect();
+    pub(crate) fn new(config: CreditHierarchicalConfig) -> Self {
+        let mut issuers = BTreeMap::new();
+        for row in config.issuer_betas {
+            let issuer_id = row.issuer_id.to_string();
+            let entries = if issuer_id.trim().is_empty()
+                || issuers.contains_key(&issuer_id)
+                || !row.matching_loadings_valid()
+            {
+                Err(FactorMatchError::InvalidCreditRow {
+                    issuer_id: issuer_id.clone(),
+                })
+            } else {
+                prepare_issuer(&config.hierarchy, &row.issuer_id, &row.tags, &row.betas)
+            };
+            issuers.insert(issuer_id, entries);
+        }
+        for (id, proxy) in config.proxies {
+            let issuer_id = id.to_string();
+            let entries = if issuer_id.trim().is_empty()
+                || issuers.contains_key(&issuer_id)
+                || !proxy.valid_for(&config.hierarchy)
+            {
+                Err(FactorMatchError::InvalidCreditRow {
+                    issuer_id: issuer_id.clone(),
+                })
+            } else {
+                prepare_issuer(&config.hierarchy, &id, &proxy.tags, &proxy.betas)
+            };
+            issuers.insert(issuer_id, entries);
+        }
         Self {
             dependency_filter: config.dependency_filter,
-            hierarchy: config.hierarchy,
             require_issuer_id: config.require_issuer_id,
-            generic_id: FactorId::new(CREDIT_GENERIC_FACTOR_ID),
             issuers,
-            dim_paths,
         }
-    }
-
-    fn lookup_row(&self, issuer_id: &str) -> Option<&PreparedIssuer> {
-        let idx = self
-            .issuers
-            .binary_search_by(|prepared| prepared.row.issuer_id.as_str().cmp(issuer_id))
-            .ok()?;
-        self.issuers.get(idx)
     }
 }
 
 fn prepare_issuer(
     spec: &CreditHierarchySpec,
-    dim_paths: &[String],
-    val_path: &mut String,
-    row: IssuerBetaRow,
-) -> PreparedIssuer {
-    let mut level_ids = Vec::with_capacity(spec.levels.len());
-    for (level_idx, dim_path) in dim_paths.iter().enumerate() {
-        let beta = row.betas.levels.get(level_idx).copied().unwrap_or(0.0);
-        if beta == 0.0 || !spec.write_bucket_path(&row.tags, level_idx, val_path) {
-            level_ids.push(None);
+    id: &IssuerId,
+    tags: &IssuerTags,
+    betas: &IssuerBetas,
+) -> PreparedEntries {
+    if betas.levels.len() != spec.levels.len() {
+        return Err(FactorMatchError::BetaShapeMismatch {
+            issuer_id: id.to_string(),
+            actual: betas.levels.len(),
+            expected: spec.levels.len(),
+        });
+    }
+    if !betas.pc.is_finite() || betas.levels.iter().any(|v| !v.is_finite()) {
+        return Err(FactorMatchError::InvalidCreditRow {
+            issuer_id: id.to_string(),
+        });
+    }
+    let paths = spec.bucket_paths(tags).map_err(|dimension| {
+        if let Some(value) = tags.0.get(&dimension) {
+            FactorMatchError::InvalidTagValue {
+                dimension,
+                value: value.clone(),
+            }
         } else {
-            level_ids.push(Some(format_bucket_factor_id(level_idx, dim_path, val_path)));
+            FactorMatchError::MissingRequiredTag { dimension }
+        }
+    })?;
+    let mut entries = Vec::with_capacity(1 + paths.len());
+    entries.push(FactorMatchEntry {
+        factor_id: FactorId::new(CREDIT_GENERIC_FACTOR_ID),
+        beta: betas.pc,
+    });
+    for (i, (path, &beta)) in paths.iter().zip(&betas.levels).enumerate() {
+        if beta != 0.0 {
+            let factor_id = bucket_factor_id_from_path(spec, i, path).ok_or_else(|| {
+                FactorMatchError::InvalidCreditRow {
+                    issuer_id: id.to_string(),
+                }
+            })?;
+            entries.push(FactorMatchEntry { factor_id, beta });
         }
     }
-    PreparedIssuer { row, level_ids }
+    Ok(entries)
 }
 
 impl FactorMatcher for CreditHierarchicalMatcher {
@@ -236,93 +225,25 @@ impl FactorMatcher for CreditHierarchicalMatcher {
             });
         }
 
-        // Look up calibrated betas if available; otherwise fall back to 1.0.
-        let prepared = issuer_id_str.and_then(|id| self.lookup_row(id));
-
-        // A calibrated row whose beta vector disagrees with the hierarchy
-        // depth is an inconsistent config; substituting β = 1.0 silently
-        // would misstate risk.
-        if let Some(p) = prepared
-            && p.row.betas.levels.len() != self.hierarchy.levels.len()
-        {
-            return Err(FactorMatchError::BetaShapeMismatch {
-                issuer_id: p.row.issuer_id.as_str().to_owned(),
-                actual: p.row.betas.levels.len(),
-                expected: self.hierarchy.levels.len(),
-            });
-        }
-
-        // Emit PC factor first.
-        let mut entries = Vec::with_capacity(1 + self.hierarchy.levels.len());
-        let pc_beta = prepared.map_or(1.0, |p| p.row.betas.pc);
-        entries.push(FactorMatchEntry {
-            factor_id: self.generic_id.clone(),
-            beta: pc_beta,
-        });
-
-        if let Some(p) = prepared {
-            for dim in &self.hierarchy.levels {
-                if !p.row.tags.0.contains_key(dimension_key(dim)) {
-                    return Err(FactorMatchError::MissingRequiredTag {
-                        dimension: dimension_key(dim).to_owned(),
-                    });
-                }
-            }
-            for (&beta, cached) in p.row.betas.levels.iter().zip(&p.level_ids) {
-                if beta != 0.0
-                    && let Some(factor_id) = cached
-                {
-                    entries.push(FactorMatchEntry {
-                        factor_id: factor_id.clone(),
-                        beta,
-                    });
-                }
-            }
-            return Ok(Some(entries));
-        }
-
-        // Unknown issuers: tags come from instrument attributes. A complete
-        // absence of hierarchy tags is the documented PC-only proxy fallback;
-        // a *partial* tag set is treated as a contract violation just like a
-        // known issuer's missing tag — silently truncating the hierarchy
-        // would under-map specific credit risk without any signal a strict
-        // unmatched policy could observe.
-        let tags = tags_from_attributes(&self.hierarchy, attributes)?;
-        let any_hierarchy_tag_present = !tags.0.is_empty();
-
-        let mut val_path = String::new();
-        for (level_idx, dim) in self.hierarchy.levels.iter().enumerate() {
-            if !tags.0.contains_key(dimension_key(dim)) {
-                if any_hierarchy_tag_present {
-                    return Err(FactorMatchError::MissingRequiredTag {
-                        dimension: dimension_key(dim).to_owned(),
-                    });
-                }
-                break;
-            }
-
-            if self
-                .hierarchy
-                .write_bucket_path(&tags, level_idx, &mut val_path)
-            {
-                let dim_path = self.dim_paths.get(level_idx).map_or("", String::as_str);
-                entries.push(FactorMatchEntry {
-                    factor_id: format_bucket_factor_id(level_idx, dim_path, &val_path),
-                    beta: 1.0,
-                });
-            }
-        }
-
-        Ok(Some(entries))
+        // This dependency is in scope. An ordinary miss would allow a later
+        // cascade wildcard to invent unit exposure to an unrelated factor.
+        issuer_id_str
+            .and_then(|id| self.issuers.get(id))
+            .ok_or_else(|| FactorMatchError::UnmatchedCreditIssuer {
+                issuer_id: issuer_id_str.map(str::to_owned),
+            })?
+            .clone()
+            .map(Some)
     }
 }
 
-/// Dotted dimension-name path through the first `level_idx + 1` levels of
-/// the hierarchy spec, e.g. `"Rating.Region"` for level index 1.
-fn dimension_path(spec: &CreditHierarchySpec, level_idx: usize) -> String {
-    let mut out = String::new();
-    write_dimension_path(spec, level_idx, &mut out);
-    out
+fn dimension_label(dim: &HierarchyDimension) -> &str {
+    match dim {
+        HierarchyDimension::Rating => "Rating",
+        HierarchyDimension::Region => "Region",
+        HierarchyDimension::Sector => "Sector",
+        HierarchyDimension::Custom(name) => name.as_str(),
+    }
 }
 
 fn write_dimension_path(spec: &CreditHierarchySpec, level_idx: usize, out: &mut String) {
@@ -331,12 +252,7 @@ fn write_dimension_path(spec: &CreditHierarchySpec, level_idx: usize, out: &mut 
         if i > 0 {
             out.push('.');
         }
-        out.push_str(match dim {
-            HierarchyDimension::Rating => "Rating",
-            HierarchyDimension::Region => "Region",
-            HierarchyDimension::Sector => "Sector",
-            HierarchyDimension::Custom(name) => name.as_str(),
-        });
+        out.push_str(dimension_label(dim));
     }
 }
 
@@ -371,12 +287,46 @@ fn format_bucket_factor_id(level_idx: usize, dim_path: &str, val_path: &str) -> 
 /// ```
 #[must_use]
 pub fn parse_bucket_factor_id(id: &FactorId) -> Option<(usize, &str)> {
+    let (level, _, values) = parse_bucket_paths(id)?;
+    Some((level, values))
+}
+
+impl CreditHierarchySpec {
+    /// Extract a canonical bucket's index and value path only if its entire
+    /// dimension path belongs to this hierarchy.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - Factor identifier with case-sensitive dimensions. Invalid
+    ///   strings, unrelated factors and mismatched paths return `None`.
+    #[must_use]
+    pub fn parse_bucket_factor_id<'a>(&self, id: &'a FactorId) -> Option<(usize, &'a str)> {
+        let (level, dimensions, values) = parse_bucket_paths(id)?;
+        let expected = self.levels.get(..=level)?.iter().map(dimension_label);
+        dimensions
+            .split('.')
+            .eq(expected)
+            .then_some((level, values))
+    }
+}
+
+fn parse_bucket_paths(id: &FactorId) -> Option<(usize, &str, &str)> {
     let rest = id.as_str().strip_prefix("credit::level")?;
     let mut parts = rest.splitn(3, "::");
-    let level_idx = parts.next()?.parse::<usize>().ok()?;
-    let _dim_path = parts.next()?;
+    let raw = parts.next()?;
+    if !raw.bytes().all(|c| c.is_ascii_digit()) || (raw.len() > 1 && raw.starts_with('0')) {
+        return None;
+    }
+    let level_idx = raw.parse::<usize>().ok()?;
+    let dim_path = parts.next()?;
     let val_path = parts.next()?;
-    Some((level_idx, val_path))
+    if [dim_path, val_path].iter().any(|path| {
+        path.split('.').count().checked_sub(1) != Some(level_idx)
+            || !path.split('.').all(valid_segment)
+    }) {
+        return None;
+    }
+    Some((level_idx, dim_path, val_path))
 }
 
 /// Builds the canonical factor ID `credit::level{idx}::{dim_path}::{val_path}`
@@ -388,7 +338,10 @@ pub(crate) fn bucket_factor_id_from_path(
     level_idx: usize,
     val_path: &str,
 ) -> Option<FactorId> {
-    if level_idx >= spec.levels.len() {
+    if level_idx >= spec.levels.len()
+        || val_path.split('.').count() != level_idx + 1
+        || !val_path.split('.').all(valid_segment)
+    {
         return None;
     }
     let mut dim_path = String::new();
@@ -418,44 +371,6 @@ pub fn bucket_factor_id(
         return None;
     }
     bucket_factor_id_from_path(spec, level_idx, &val_path)
-}
-
-/// Meta key under which a runtime credit-hierarchy tag is read from
-/// [`Attributes::meta`]: `credit::<dimension_key>` (e.g. `credit::rating`).
-///
-/// Namespaced like [`ISSUER_ID_META_KEY`] so that generic instrument metadata
-/// using bare keys such as `"rating"` (also consumed by `AttributeFilter`)
-/// is never silently reinterpreted as a credit-hierarchy tag.
-fn credit_tag_meta_key(dim: &HierarchyDimension) -> String {
-    format!("credit::{}", dimension_key(dim))
-}
-
-/// Build an [`IssuerTags`] view from `attributes.meta` using the namespaced
-/// [`credit_tag_meta_key`] convention.
-///
-/// Used as a fallback for unknown issuers (no calibrated row). Tag values
-/// containing `'.'` are rejected: the dot is the bucket-path separator, and a
-/// dotted runtime value would mis-segment bucket paths and factor IDs
-/// (calibration enforces the same rule for calibrated issuers).
-fn tags_from_attributes(
-    spec: &CreditHierarchySpec,
-    attrs: &Attributes,
-) -> Result<IssuerTags, FactorMatchError> {
-    use std::collections::BTreeMap;
-    let mut map = BTreeMap::new();
-    for dim in &spec.levels {
-        let key = dimension_key(dim);
-        if let Some(v) = attrs.get_meta(&credit_tag_meta_key(dim)) {
-            if v.contains('.') {
-                return Err(FactorMatchError::InvalidTagValue {
-                    dimension: key.to_owned(),
-                    value: v.to_owned(),
-                });
-            }
-            map.insert(key.to_owned(), v.to_owned());
-        }
-    }
-    Ok(IssuerTags(map))
 }
 
 #[cfg(test)]

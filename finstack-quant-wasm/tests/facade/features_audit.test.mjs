@@ -54,7 +54,9 @@ test('rank, scale and regression invariants survive the published facade', () =>
       1
     );
     const r = features.neutralize([1, 0, 0], ['d', 'd', 'd'], [x]);
-    r.forEach((value, i) => close(value, [1 / 6, -1 / 3, 1 / 6][i]));
+    r.forEach((value, i) =>
+      close(value, [0.16666666666666666, -0.3333333333333333, 0.16666666666666666][i])
+    );
   }
   assert.deepEqual(
     features.neutralize([3, 5, 7], ['d', 'd', 'd'], [[1, 2, 3]], { output: 'zscore' }),
@@ -76,10 +78,6 @@ test('weights enforce positive risk, final caps and neutrality', () => {
   );
   capped.forEach((value, i) => close(value, [-0.3, -0.2, 0.2, 0.3][i]));
   assert.ok(capped.every((value) => Math.abs(value) <= 0.3));
-  close(
-    capped.reduce((a, b) => a + b, 0),
-    0
-  );
   assert.throws(
     () => features.transformCrossSectional([-1, 1], ['d', 'd'], 'cap_weights', { max_abs: 0.3 }),
     validation

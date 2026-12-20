@@ -1,0 +1,115 @@
+{
+  "as_of": "2025-01-14",
+  "bond": {
+    "schema": "finstack_quant.instrument/1",
+    "instrument": {
+      "type": "bond",
+      "spec": {
+        "id": "USD-PRINCIPAL-ONLY",
+        "notional": {"amount": "1125899906842624", "currency": "USD"},
+        "issue_date": "2024-01-15",
+        "maturity": "2027-01-15",
+        "cashflow_spec": {
+          "fixed": {
+            "coupon_type": "cash",
+            "rate": "0",
+            "frequency": {"count": 6, "unit": "months"},
+            "day_count": "30_360",
+            "business_day_convention": "modified_following",
+            "calendar_id": "usny",
+            "stub": "none",
+            "end_of_month": false,
+            "payment_lag_days": 0
+          }
+        },
+        "quote_compounding": {"periodic": 2},
+        "discount_curve_id": "USD-OIS",
+        "credit_curve_id": null,
+        "call_put": null,
+        "custom_cashflows": {
+          "flows": [
+            {
+              "date": "2024-01-15",
+              "reset_date": null,
+              "amount": {"amount": "-1125899906842624", "currency": "USD"},
+              "kind": "notional",
+              "accrual_factor": 0.0,
+              "principal_delta": {"amount": "0", "currency": "USD"},
+              "principal_date": "2024-01-15"
+            },
+            {
+              "date": "2027-01-15",
+              "reset_date": null,
+              "amount": {"amount": "1125899906842624", "currency": "USD"},
+              "kind": "notional",
+              "accrual_factor": 0.0,
+              "principal_delta": {"amount": "-1125899906842624", "currency": "USD"},
+              "principal_date": "2027-01-15"
+            }
+          ],
+          "notional": {"initial": {"amount": "1125899906842624", "currency": "USD"}, "amort": "none"},
+          "day_count": "30_360",
+          "meta": {
+            "representation": "contractual",
+            "calendar_ids": ["usny"],
+            "commitment": null,
+            "issue_date": "2024-01-15",
+            "maturity": "2027-01-15"
+          }
+        },
+        "attributes": {},
+        "settlement_days": 1,
+        "ex_coupon_days": 0,
+        "ex_coupon_calendar_id": "usny"
+      }
+    }
+  },
+  "market": {
+    "schema_version": 1,
+    "curves": [
+      {
+        "type": "discount",
+        "id": "USD-OIS",
+        "base": "2025-01-14",
+        "day_count": "act_365f",
+        "knot_points": [[0, 1], [1, 1], [3, 1]],
+        "interp_style": "log_linear",
+        "extrapolation": "extend",
+        "rate_calibration": {
+          "currency": "USD",
+          "method": "bootstrap",
+          "curve_day_count": "act_365f",
+          "ois_compounding": null,
+          "role": {"discount": {"projection_curve_id": "USD-OIS"}},
+          "quotes": [
+            {"swap": {"index_id": "USD-SOFR-OIS", "pillar": {"tenor": {"count": 1, "unit": "years"}}, "rate": 0, "spread_decimal": null}},
+            {"swap": {"index_id": "USD-SOFR-OIS", "pillar": {"tenor": {"count": 3, "unit": "years"}}, "rate": 0, "spread_decimal": null}}
+          ]
+        },
+        "fx_policy": null
+      }
+    ],
+    "fx": null,
+    "surfaces": [],
+    "prices": {},
+    "series": [],
+    "inflation_indices": [],
+    "dividends": [],
+    "credit_indices": [],
+    "fx_delta_vol_surfaces": [],
+    "vol_cubes": [],
+    "hierarchy": null
+  },
+  "yield_cases": [
+    {"dirty": 1055531162664960, "street": 0.032530992618458945, "moosmuller": 0.03333333333333333, "limit": 2e-17},
+    {"dirty": 1125899906842623.5, "street": 2.2204460492503136e-16, "moosmuller": 2.220446049250314e-16, "limit": 1e-31},
+    {"dirty": 1125899906842624.5, "street": -2.2204460492503126e-16, "moosmuller": -2.220446049250312e-16, "limit": 1e-31},
+    {"dirty": 1125899906842621, "street": 1.33226762955019e-15, "moosmuller": 1.3322676295501914e-15, "limit": 4e-31},
+    {"dirty": 1125899906842627, "street": -1.3322676295501857e-15, "moosmuller": -1.3322676295501843e-15, "limit": 4e-31}
+  ],
+  "spread_cases": [
+    {"one_year": 0.03, "three_year": 0.05, "knots": [[0, 1], [1, 0.9704811969268096], [3, 0.8608275195906062]], "expected": -0.03958423310518178, "limit": 2e-17, "input_spread": 0.015, "clean_pct": 89.78921581413387},
+    {"one_year": 1e-17, "three_year": 1e-17, "knots": [[0, 1], [1, 1], [3, 1]], "expected": -1e-17, "limit": 1e-32, "input_spread": 1e-10, "clean_pct": 99.99999998},
+    {"one_year": -1e-17, "three_year": -1e-17, "knots": [[0, 1], [1, 1], [3, 1]], "expected": 1e-17, "limit": 1e-32, "input_spread": -1e-10, "clean_pct": 100.00000002}
+  ]
+}

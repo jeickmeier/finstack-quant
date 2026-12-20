@@ -8,6 +8,10 @@
 #![allow(clippy::unwrap_used)]
 #![allow(clippy::expect_used)]
 
+#[path = "support/credit_controls.rs"]
+mod credit_controls;
+use credit_controls::Control;
+
 #[path = "support/fixtures.rs"]
 mod fixtures;
 
@@ -15,7 +19,7 @@ use std::hint::black_box;
 
 use criterion::{BatchSize, BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
 use finstack_quant_core::types::Attributes;
-use finstack_quant_factor::credit::calibration::{CovarianceStrategy, CreditCalibrator};
+use finstack_quant_factor::credit::calibration::CovarianceStrategy;
 use finstack_quant_factor::credit::decomposition::decompose_levels;
 use finstack_quant_factor::{CurveType, FactorCovarianceMatrix, MarketDependency, MatchingConfig};
 use fixtures::{
@@ -94,87 +98,85 @@ fn scaling_credit_matcher(c: &mut Criterion) {
 
 fn scaling_calibration(c: &mut Criterion) {
     let mut group = c.benchmark_group("scaling_calibration");
-    group.sample_size(10);
+    if std::env::var_os("FQ_BENCH_SAMPLE_SIZE").is_none() {
+        group.sample_size(10);
+    }
 
-    for n in [25_usize, 50, 100] {
-        let book = CreditBook::new(n, 36, 3).with_strategy(CovarianceStrategy::Diagonal);
-        book.check_calibration(1.);
+    let mut run = |case: &str, fixture: &str, book: CreditBook| {
+        let n = book.n_issuers;
+        book.preflight(fixture);
+        let prepare = || book.inputs.clone();
+        let request = |inputs| black_box(book.request(inputs));
         group.throughput(Throughput::Elements(n as u64));
-        group.bench_with_input(BenchmarkId::new("diagonal_globally_off", n), &n, |b, _| {
-            b.iter_batched(
-                || book.inputs.clone(),
-                |inputs| {
-                    black_box(
-                        CreditCalibrator::new(book.config.clone())
-                            .calibrate(inputs)
-                            .unwrap(),
-                    )
-                },
-                BatchSize::SmallInput,
-            )
+        group.bench_with_input(BenchmarkId::new(case, n), &n, |b, _| {
+            b.iter_batched(prepare, request, BatchSize::SmallInput)
         });
-    }
-
-    for n in [25_usize, 50] {
-        let book = CreditBook::new(n, 36, 3);
-        book.check_calibration(1.);
-        group.throughput(Throughput::Elements(n as u64));
-        group.bench_with_input(
-            BenchmarkId::new("full_sample_globally_off", n),
-            &n,
-            |b, _| {
-                b.iter_batched(
-                    || book.inputs.clone(),
-                    |inputs| {
-                        black_box(
-                            CreditCalibrator::new(book.config.clone())
-                                .calibrate(inputs)
-                                .unwrap(),
-                        )
-                    },
-                    BatchSize::SmallInput,
-                )
-            },
+    };
+    for n in [25_usize, 50, 100, 200, 500] {
+        run(
+            "diagonal_globally_off",
+            &format!("off{n}"),
+            CreditBook::new(n, 36, 3).with_strategy(CovarianceStrategy::Diagonal),
         );
     }
-
-    for n in [25_usize, 50] {
-        let book = CreditBook::new(n, 36, 3).with_issuer_beta();
-        book.check_calibration(0.4115509978124241);
-        group.throughput(Throughput::Elements(n as u64));
-        group.bench_with_input(
-            BenchmarkId::new("full_sample_issuer_beta", n),
-            &n,
-            |b, _| {
-                b.iter_batched(
-                    || book.inputs.clone(),
-                    |inputs| {
-                        black_box(
-                            CreditCalibrator::new(book.config.clone())
-                                .calibrate(inputs)
-                                .unwrap(),
-                        )
-                    },
-                    BatchSize::SmallInput,
-                )
-            },
+    for n in [25_usize, 50, 200, 500] {
+        run(
+            "full_sample_globally_off",
+            &format!("off{n}"),
+            CreditBook::new(n, 36, 3),
+        );
+        run(
+            "full_sample_issuer_beta",
+            &format!("on{n}"),
+            CreditBook::new(n, 36, 3).with_issuer_beta(),
         );
     }
-
+    for n in [50_usize, 500] {
+        run(
+            "distinct_globally_off",
+            &format!("distinct_off{n}"),
+            CreditBook::new(n, 36, 3).distinct(),
+        );
+        run(
+            "distinct_issuer_beta",
+            &format!("distinct_on{n}"),
+            CreditBook::new(n, 36, 3).distinct().with_issuer_beta(),
+        );
+    }
+    run(
+        "mixed_issuer_beta",
+        "mixed50",
+        CreditBook::representative().mixed(),
+    );
+    run(
+        "one_level_globally_off",
+        "shallow50",
+        CreditBook::new(50, 36, 1),
+    );
+    run(
+        "diagonal_24_months_globally_off",
+        "short50",
+        CreditBook::new(50, 24, 3).with_strategy(CovarianceStrategy::Diagonal),
+    );
     group.finish();
 }
 
 fn scaling_decompose_levels(c: &mut Criterion) {
     let mut group = c.benchmark_group("scaling_decompose_levels");
-    group.sample_size(15);
+    if std::env::var_os("FQ_BENCH_SAMPLE_SIZE").is_none() {
+        group.sample_size(15);
+    }
 
     for n in [50_usize, 200, 500] {
         let book = CreditBook::new(n, 24, 3).with_strategy(CovarianceStrategy::Diagonal);
+        let expected = book.preflight(&format!("short{n}"));
         let model = book.calibrate();
         let spreads = book.inputs.as_of_spreads.clone();
         let generic = *book.inputs.generic_factor.values.last().unwrap();
         let as_of = book.inputs.as_of;
-        let levels = decompose_levels(&model, &spreads, generic, as_of, None).unwrap();
+        let request = || decompose_levels(&model, &spreads, generic, as_of, None).unwrap();
+        let levels = request();
+        expected.snapshot(&levels);
         assert!((levels.generic - 102.892198821941).abs() < 1e-10);
         assert_eq!(levels.adder.len(), n);
         group.throughput(Throughput::Elements(n as u64));

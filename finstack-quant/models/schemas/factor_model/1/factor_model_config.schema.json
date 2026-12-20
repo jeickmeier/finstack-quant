@@ -15,13 +15,25 @@
             "bucket_peer_proxy": {
               "additionalProperties": false,
               "properties": {
+                "eligible_count": {
+                  "description": "Number of issuers with measured, non-overridden history in the bucket.",
+                  "format": "uint",
+                  "minimum": 2,
+                  "type": "integer"
+                },
                 "peer_bucket": {
                   "description": "Dotted bucket path used as proxy (e.g. `\"IG.EU.FIN\"`).",
                   "type": "string"
+                },
+                "reason": {
+                  "$ref": "#/$defs/ResidualUnavailable",
+                  "description": "Why the issuer did not qualify for a history estimate."
                 }
               },
               "required": [
-                "peer_bucket"
+                "peer_bucket",
+                "eligible_count",
+                "reason"
               ],
               "type": "object"
             }
@@ -32,13 +44,38 @@
           "type": "object"
         },
         {
-          "const": "caller_supplied",
-          "description": "Supplied directly by the caller at calibration time.",
-          "type": "string"
+          "additionalProperties": false,
+          "description": "Caller-authorized global proxy after exhausting eligible buckets.",
+          "properties": {
+            "global_peer_proxy": {
+              "additionalProperties": false,
+              "properties": {
+                "eligible_count": {
+                  "description": "Number of issuers with measured, non-overridden history in the pool.",
+                  "format": "uint",
+                  "minimum": 2,
+                  "type": "integer"
+                },
+                "reason": {
+                  "$ref": "#/$defs/ResidualUnavailable",
+                  "description": "Why the issuer did not qualify for a history estimate."
+                }
+              },
+              "required": [
+                "eligible_count",
+                "reason"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "global_peer_proxy"
+          ],
+          "type": "object"
         },
         {
-          "const": "default",
-          "description": "Hard-coded fallback default.",
+          "const": "caller_supplied",
+          "description": "Supplied directly by the caller at calibration time.",
           "type": "string"
         }
       ]
@@ -73,6 +110,36 @@
         }
       },
       "type": "object"
+    },
+    "BetaSource": {
+      "description": "How a published loading was selected.",
+      "oneOf": [
+        {
+          "const": "fitted",
+          "description": "Aligned centered regression, before optional shrinkage.",
+          "type": "string"
+        },
+        {
+          "const": "elected",
+          "description": "Explicit BucketOnly election.",
+          "type": "string"
+        },
+        {
+          "const": "folded",
+          "description": "Inactive level skipped during the peel.",
+          "type": "string"
+        },
+        {
+          "const": "unit_proxy",
+          "description": "Explicitly authorized replacement for an unidentified regression.",
+          "type": "string"
+        },
+        {
+          "const": "supplied",
+          "description": "Externally authored model with no calibration claim.",
+          "type": "string"
+        }
+      ]
     },
     "BumpSizeConfig": {
       "additionalProperties": false,
@@ -147,7 +214,7 @@
     },
     "CreditHierarchicalConfig": {
       "additionalProperties": false,
-      "description": "Declarative configuration for a calibrated credit-hierarchy matcher.\n\nThe matcher emits PC + per-level credit factors with calibrated betas\nlooked up from `issuer_betas`. `issuer_betas` must be sorted by\n`issuer_id` (binary search is used). `hierarchy` defines the level\nordering and dimension keys used to build factor IDs.",
+      "description": "Declarative configuration for a calibrated credit-hierarchy matcher.\n\nThe matcher emits PC + per-level credit factors with calibrated betas\nlooked up from `issuer_betas`. `issuer_betas` must be unique by\n`issuer_id`. `hierarchy` defines the level\nordering and dimension keys used to build factor IDs.",
       "properties": {
         "dependency_filter": {
           "$ref": "#/$defs/DependencyFilter",
@@ -170,8 +237,15 @@
           },
           "type": "array"
         },
+        "proxies": {
+          "additionalProperties": {
+            "$ref": "#/$defs/IssuerProxy"
+          },
+          "description": "Explicitly authorized loadings for issuers outside the calibrated universe.",
+          "type": "object"
+        },
         "require_issuer_id": {
-          "description": "Require the [`ISSUER_ID_META_KEY`] meta key on every credit dependency.\n\nWhen `true`, a credit dependency whose attributes omit the issuer id\nis rejected with [`FactorMatchError::MissingRequiredTag`] instead of\nbeing silently downgraded to the PC-only proxy — an absent key is\nusually a data-plumbing failure, and the proxy fallback drops both\nhierarchy exposure and idiosyncratic risk. Calibrated artifacts set\nthis to `true`; hand-built configs default to `false` (`serde`\ndefault) so index-proxy workflows without issuer identities keep\nworking.",
+          "description": "When true, absence of the issuer ID is a missing-tag error.\nOtherwise a missing identity is unmatched.",
           "type": "boolean"
         }
       },
@@ -1327,7 +1401,7 @@
       "description": "Regression quality statistics for a single issuer.\n\nOnly present for `IssuerBeta` mode; `None` for `BucketOnly`.",
       "properties": {
         "n_obs": {
-          "description": "Number of monthly observations used in the regression.",
+          "description": "Number of aligned observations used in the regression.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -1338,7 +1412,7 @@
           "type": "number"
         },
         "residual_std": {
-          "description": "Residual standard deviation of the through-origin peel residual\n`y − β x` in basis points of spread move.",
+          "description": "Root mean square of the applied through-origin peel residual\n`y − β x` in basis points of spread move.",
           "format": "double",
           "type": "number"
         }
@@ -1431,7 +1505,7 @@
           "type": "number"
         },
         "adder_vol_annualized": {
-          "description": "Annualized idiosyncratic adder volatility (for vol forecasting).",
+          "description": "Annualized idiosyncratic spread volatility in bp per square root year.",
           "format": "double",
           "type": "number"
         },
@@ -1472,6 +1546,13 @@
           },
           "type": "array"
         },
+        "loadings": {
+          "description": "Applied loading decisions, generic first and then one per hierarchy level.",
+          "items": {
+            "$ref": "#/$defs/LoadingDecision"
+          },
+          "type": "array"
+        },
         "mode": {
           "$ref": "#/$defs/IssuerBetaMode",
           "description": "Resolved regression mode for this issuer."
@@ -1491,6 +1572,7 @@
         "tags",
         "mode",
         "betas",
+        "loadings",
         "adder_at_anchor",
         "adder_vol_annualized",
         "adder_vol_source",
@@ -1501,7 +1583,7 @@
     },
     "IssuerBetas": {
       "additionalProperties": false,
-      "description": "Factor beta loadings for a single issuer.\n\n`pc` is the loading on the generic (PC) factor.\n`levels[i]` is the loading on the bucket factor at hierarchy level `i`.\n\nFor `BucketOnly` issuers every component is `1.0` by convention.\n\n# The `0.0` level-beta sentinel\n\n`levels[i] == 0.0` marks a level that was **folded** during calibration\n(the issuer's bucket was below the size threshold). The matcher and\n`enumerate_factor_ids` skip such levels. A *fitted* beta of exactly `0.0`\nis indistinguishable from the sentinel, and that is deliberate: every\nconsumer scales by the beta (exposure `= β·CS01`, stress shift `= β·shock`,\nattribution `= β·ΔL`), so skipping the level and emitting a zero-beta\nentry produce identical numbers. The degenerate-regressor guard in\ncalibration additionally maps near-zero-information fits to the unit-beta\nfallback rather than to `0.0`.",
+      "description": "Factor beta loadings for a single issuer.\n\n`pc` is the loading on the generic (PC) factor.\n`levels[i]` is the loading on the bucket factor at hierarchy level `i`.\n\nConsult the ordered loading decisions for provenance. A fitted zero\nand a skipped hierarchy level both have zero systematic exposure.",
       "properties": {
         "levels": {
           "description": "Betas on each hierarchy-level factor, in spec order.",
@@ -1523,11 +1605,85 @@
       ],
       "type": "object"
     },
+    "IssuerProxy": {
+      "additionalProperties": false,
+      "description": "Explicit authorization to include a previously uncalibrated issuer.",
+      "properties": {
+        "betas": {
+          "$ref": "#/$defs/IssuerBetas",
+          "description": "Finite applied loadings on the declared factor basis."
+        },
+        "source": {
+          "description": "Nonblank provenance of the authorization.",
+          "type": "string"
+        },
+        "spread_duration": {
+          "description": "Sourced positive spread duration in years, required for DTS snapshots.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "tags": {
+          "$ref": "#/$defs/IssuerTags",
+          "description": "Complete hierarchy assignment for the proxy."
+        }
+      },
+      "required": [
+        "tags",
+        "betas",
+        "source"
+      ],
+      "type": "object"
+    },
     "IssuerTags": {
       "additionalProperties": {
         "type": "string"
       },
       "description": "Flat key-value taxonomy tags for an issuer.\n\nUses `BTreeMap` so that serialization is deterministic and two artifacts\nbuilt from identical inputs produce byte-identical JSON.",
+      "type": "object"
+    },
+    "LoadingDecision": {
+      "additionalProperties": false,
+      "description": "One loading selection in generic-then-hierarchy order.",
+      "properties": {
+        "aligned_count": {
+          "description": "Available fit pairs, zero for decisions without a regression sample.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "applied": {
+          "description": "Final dimensionless factor coefficient.",
+          "format": "double",
+          "type": "number"
+        },
+        "raw_slope": {
+          "description": "Centered OLS slope before shrinkage, present only for a fit.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "reason": {
+          "description": "Identification failure for an authorized unit proxy.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source": {
+          "$ref": "#/$defs/BetaSource",
+          "description": "Origin of the applied coefficient."
+        }
+      },
+      "required": [
+        "source",
+        "aligned_count",
+        "applied"
+      ],
       "type": "object"
     },
     "MappingRule": {
@@ -1791,6 +1947,21 @@
       "format": "double",
       "minimum": 0.0,
       "type": "number"
+    },
+    "ResidualUnavailable": {
+      "description": "Reason the issuer cannot supply an independent residual volatility estimate.",
+      "oneOf": [
+        {
+          "const": "singleton",
+          "description": "The issuer's own active singleton factor mechanically removed its residual.",
+          "type": "string"
+        },
+        {
+          "const": "insufficient_history",
+          "description": "The aligned residual series contains fewer than two usable changes.",
+          "type": "string"
+        }
+      ]
     },
     "RiskMeasure": {
       "description": "Risk measure used when aggregating factor exposures.",

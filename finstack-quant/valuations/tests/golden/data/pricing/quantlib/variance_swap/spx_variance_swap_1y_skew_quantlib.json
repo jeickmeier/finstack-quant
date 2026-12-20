@@ -1,6 +1,6 @@
 {
   "expected": {
-    "variance_expected": 0.050716547628677736
+    "variance_expected": 0.05091971890924
   },
   "instrument": {
     "instrument": {
@@ -32,8 +32,18 @@
           "unit": "days"
         },
         "open_series_id": null,
+        "payment": {
+          "status": "unpaid"
+        },
+        "publication": {
+          "as_of": "2026-04-30",
+          "basis": "raw",
+          "phase": "before_close",
+          "source": "official",
+          "version": "final"
+        },
         "realized_var_method": "close_to_close",
-        "settlement_date": null,
+        "settlement_date": "2027-04-30",
         "side": "receive",
         "spot_id": "SPX-SPOT",
         "start_date": "2026-04-30",
@@ -2478,17 +2488,17 @@
   },
   "metadata": {
     "captured_by": "finstack-quant",
-    "captured_on": "2026-12-05",
+    "captured_on": "2026-12-20",
     "description": "One-year spot-starting variance swap replicated from a bounded skewed smile.",
     "domain": "equity.variance_swap",
     "last_reviewed_by": "finstack-quant",
-    "last_reviewed_on": "2026-12-05",
+    "last_reviewed_on": "2026-12-20",
     "name": "spx_variance_swap_1y_skew_quantlib",
     "regen_command": "uv run python -m scripts.golden.quantlib.generate --product variance_swap",
     "review_interval_months": 6,
     "screenshots": [],
     "source": "quantlib",
-    "source_detail": "QuantLib C++ 1.44 ReplicatingVarianceSwapEngine on strikes 10.0..600.0 step 0.0625, flat 4% continuous Act/365F rate, no dividends, forward 104.08107741923882. Finstack refinement: 0.0507319083556158 at strike step 1.0, 0.05072033378495271 at step 0.5. Built by scripts/golden/quantlib/cpp/variance_reference.cpp.",
+    "source_detail": "QuantLib 1.44.1 Federal Reserve calendar, 251 close intervals, 252 annualization. ACT/365F, 4% continuous, zero dividends. QuantLib Black forward premiums integrated with 128 Gauss-Legendre nodes on each side of the forward in log strike over strikes 10 to 600. See docs/vendor-reconciliation/variance.md. Separate continuous strip control from QuantLib C++ 1.44 ReplicatingVarianceSwapEngine at step 0.0625: 0.050716547628677736.",
     "valuation_date": "2026-04-30"
   },
   "model": "discounting",
@@ -2496,7 +2506,7 @@
   "tolerances": {
     "variance_expected": {
       "abs": 2.3149141326173073e-05,
-      "tolerance_reason": "Twice the change in Finstack's own fair variance when its strike step halves; the trapezoidal rule's error at the fixture step is about 4/3 of that change."
+      "tolerance_reason": "Original absolute strike quadrature allowance retained for the unit strike grid. The reference includes the discrete return convention and actual observation dates."
     }
   }
 }

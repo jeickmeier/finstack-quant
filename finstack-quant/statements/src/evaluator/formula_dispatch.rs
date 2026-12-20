@@ -19,6 +19,7 @@ use crate::evaluator::formula_aggregates::{
 };
 use crate::evaluator::value::{self, Aggregate, At, Value};
 use finstack_quant_core::expr::{BinOp, Expr, Function};
+use finstack_quant_core::math::{elementary, growth};
 
 /// Evaluate a function call.
 ///
@@ -116,7 +117,10 @@ pub(crate) fn evaluate_function(
             ) else {
                 return Ok(base);
             };
-            Ok(value::like(base, at.finite(b.powf(e), "pow()")?))
+            Ok(value::like(
+                base,
+                at.finite(elementary::pow(b, e), "pow()")?,
+            ))
         }
 
         Function::Round => {
@@ -139,10 +143,12 @@ pub(crate) fn evaluate_function(
 
         Function::Floor => unary_scalar("floor", args, context, node_id, |x| Some(x.floor())),
         Function::Ceil => unary_scalar("ceil", args, context, node_id, |x| Some(x.ceil())),
-        Function::Ln => unary_scalar("ln", args, context, node_id, |x| (x > 0.0).then(|| x.ln())),
-        Function::Exp => unary_scalar("exp", args, context, node_id, |x| Some(x.exp())),
+        Function::Ln => unary_scalar("ln", args, context, node_id, |x| {
+            (x > 0.0).then(|| elementary::log(x))
+        }),
+        Function::Exp => unary_scalar("exp", args, context, node_id, |x| Some(elementary::exp(x))),
         Function::Log10 => unary_scalar("log10", args, context, node_id, |x| {
-            (x > 0.0).then(|| x.log10())
+            (x > 0.0).then(|| elementary::log10(x))
         }),
         Function::Sqrt => unary_scalar("sqrt", args, context, node_id, |x| {
             (x >= 0.0).then(|| x.sqrt())
@@ -296,7 +302,8 @@ fn eval_annualize_rate(
                 "annualize_rate() cannot compound the rate {rate}, which is below -100%"
             )));
         }
-        (1.0 + rate).powf(factor) - 1.0
+        growth::compound_rate(rate, factor)
+            .map_err(|error| at.error(format!("annualize_rate() {error}")))?
     } else {
         rate * factor
     };

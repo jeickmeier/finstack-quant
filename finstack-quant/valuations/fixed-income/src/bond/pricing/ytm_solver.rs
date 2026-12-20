@@ -7,6 +7,7 @@ use finstack_quant_core::Result;
 use finstack_quant_core::dates::Tenor;
 use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::math::solver::BrentSolver;
+use finstack_quant_core::math::{growth, proportional_change};
 use finstack_quant_core::money::Money;
 
 use super::quote_conversions::{YieldCompounding, bond_flow_times, price_from_ytm_timed};
@@ -77,13 +78,12 @@ pub(crate) fn solve_ytm_timed(
         let (_, years, face_value) = cashflows[0];
         let fv = face_value.amount();
         if years > 0.0 && fv > 0.0 && target > 0.0 {
-            let ratio = fv / target;
             let ytm = match spec.compounding {
                 YieldCompounding::Rate(rate_comp) => rate_comp.rate_from_df(target / fv, years)?,
-                YieldCompounding::Moosmuller => (ratio - 1.0) / years,
+                YieldCompounding::Moosmuller => proportional_change(target, fv)? / years,
                 YieldCompounding::Street => {
                     let m = spec.frequency.payments_per_year()?.max(1.0);
-                    m * (ratio.powf(1.0 / (m * years)) - 1.0)
+                    m * growth::annualize_positive_ratio(target, fv, m * years, "Street yield")?
                 }
             };
             return Ok(ytm);
@@ -490,6 +490,28 @@ mod tests {
 
         let expected = 0.053380192160681794;
         assert!((ytm - expected).abs() < 1e-12);
+    }
+
+    #[test]
+    fn street_zero_coupon_retains_tiny_premium_and_discount() {
+        let face = Money::from((1_000_000_000_000_000_i64, Currency::USD));
+        let flows = [(date!(2027 - 01 - 01), 2.0, face)];
+        let spec = YtmPricingSpec {
+            day_count: DayCount::Act365F,
+            notional: face,
+            coupon_rate: 0.0,
+            compounding: YieldCompounding::Street,
+            frequency: Tenor::semi_annual(),
+        };
+        // 120-digit Decimal fourth roots of the exact face/price ratios.
+        for (price, expected) in [
+            (999_999_999_999_999_i64, 5.000000000000003e-16),
+            (1_000_000_000_000_001_i64, -4.999999999999996e-16),
+        ] {
+            let actual =
+                solve_ytm_timed(&flows, Money::from((price, Currency::USD)), spec).unwrap();
+            assert!((actual - expected).abs() < 4e-31);
+        }
     }
 
     #[test]

@@ -1245,6 +1245,45 @@ mod declining_and_dated_linear {
     }
 
     #[test]
+    fn level_payment_retains_tiny_synthetic_tail_rates() {
+        use finstack_quant_cashflows::builder::LevelPaymentResetPolicy;
+        let issue = date!(2025 - 01 - 15);
+        let maturity = date!(2025 - 04 - 15);
+        // 120-digit Decimal annuity of USD 1m over 20 equal quarters.
+        // The actual 90-day ACT/360 coupon and 19 projected coupons
+        // each have a rate of 5e-13 in the nonzero case.
+        for (rate, principal, balloon) in [
+            (Decimal::ZERO, 50_000.0, 950_000.0),
+            (
+                Decimal::new(2, 12),
+                49_999.999_999_762_5,
+                950_000.000_000_237_5,
+            ),
+        ] {
+            let mut spec = quarterly_spec();
+            spec.rate = rate;
+            let mut builder = CashFlowSchedule::builder();
+            let _ = builder
+                .principal(Money::from((1_000_000_i64, Currency::USD)), issue, maturity)
+                .amortization(AmortizationSpec::LevelPayment {
+                    start: None,
+                    end: None,
+                    final_notional: None,
+                    amortization_periods: Some(20),
+                    reset_policy: LevelPaymentResetPolicy::ReamortizeOnReset,
+                })
+                .fixed_cf(spec);
+            let schedule = builder.build(None).expect("level payment with balloon");
+            assert_cash(&schedule, CFKind::Amortization, &[(maturity, principal)]);
+            assert_cash(
+                &schedule,
+                CFKind::Notional,
+                &[(issue, -1_000_000.0), (maturity, balloon)],
+            );
+        }
+    }
+
+    #[test]
     fn level_payment_act360_and_balloon_amortization_periods_exact() {
         use finstack_quant_cashflows::builder::LevelPaymentResetPolicy;
         let issue = Date::from_calendar_date(2025, Month::January, 15).unwrap();

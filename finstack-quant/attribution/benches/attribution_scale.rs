@@ -306,28 +306,31 @@ use finstack_quant_valuations::instruments::json_loader::InstrumentJson;
 /// Each issuer has a single-level (Rating) bucket tag and a pc beta of 0.7.
 fn build_credit_model_for_n(n: usize) -> CreditFactorModel {
     let as_of = Date::from_calendar_date(2025, Month::January, 15).unwrap();
-    let issuer_betas: Vec<IssuerBetaRow> = (0..n)
+    let mut issuer_betas: Vec<IssuerBetaRow> = (0..n)
         .map(|i| {
             let rating = if i % 2 == 0 { "IG" } else { "HY" };
             let mut tags_map = BTreeMap::new();
             tags_map.insert("rating".to_owned(), rating.to_owned());
+            let betas = IssuerBetas {
+                pc: 0.7,
+                levels: vec![0.5],
+            };
             IssuerBetaRow {
                 issuer_id: IssuerId::new(format!("BENCH-BOND-{i}")),
                 tags: IssuerTags(tags_map),
                 mode: IssuerBetaMode::IssuerBeta,
-                betas: IssuerBetas {
-                    pc: 0.7,
-                    levels: vec![0.5],
-                },
+                loadings: betas.supplied_loadings(),
+                betas,
                 adder_at_anchor: 0.0,
                 adder_vol_annualized: 0.01,
-                adder_vol_source: AdderVolSource::Default,
+                adder_vol_source: AdderVolSource::CallerSupplied,
                 fit_quality: None,
                 level_fit_quality: vec![],
                 spread_duration: 1.0,
             }
         })
         .collect();
+    issuer_betas.sort_by(|left, right| left.issuer_id.cmp(&right.issuer_id));
 
     let calibration_window = DateRange {
         start: Date::from_calendar_date(2022, Month::January, 1).unwrap(),
@@ -344,8 +347,9 @@ fn build_credit_model_for_n(n: usize) -> CreditFactorModel {
         unmatched_policy: None,
     };
 
-    CreditFactorModel {
+    CreditFactorModel::try_from(finstack_quant_factor::credit::hierarchy::CreditModelData {
         schema: finstack_quant_factor::credit::hierarchy::CreditFactorModelSchema::CURRENT,
+        source: finstack_quant_factor::credit::hierarchy::CreditModelSource::Supplied,
         as_of,
         calibration_window,
         policy: IssuerBetaPolicy::GloballyOff,
@@ -371,7 +375,16 @@ fn build_credit_model_for_n(n: usize) -> CreditFactorModel {
         },
         vol_state: VolState {
             factors: BTreeMap::new(),
-            idiosyncratic: BTreeMap::new(),
+            idiosyncratic: (0..n)
+                .map(|i| {
+                    (
+                        IssuerId::new(format!("BENCH-BOND-{i}")),
+                        finstack_quant_factor::credit::hierarchy::VolModel::Sample {
+                            variance: 0.0001,
+                        },
+                    )
+                })
+                .collect(),
         },
         factor_histories: None,
         diagnostics: CreditCalibrationDiagnostics {
@@ -382,7 +395,8 @@ fn build_credit_model_for_n(n: usize) -> CreditFactorModel {
             tag_taxonomy: BTreeMap::new(),
             covariance: None,
         },
-    }
+    })
+    .expect("valid supplied credit model")
 }
 
 /// Build a bond spec with issuer ID metadata.

@@ -608,6 +608,10 @@ WEIGHT_ALLOCATION = {
     "sample": {
         "dates": ["2025-01-01", "2025-01-02", "2025-01-03", "2025-01-04", "2025-01-05"],
         "return_basis": "daily_simple_total_return",
+        "sampling": "daily",
+        "cutoff": "2025-01-05",
+        "fees": "net",
+        "flows": "external flows removed",
         "currency": "USD",
     },
 }

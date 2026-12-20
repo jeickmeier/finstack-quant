@@ -197,3 +197,139 @@ fn test_bucketed_dv01_per_curve() {
     // the difference between local key rates and the parallel shift.
     assert!((total_bucketed - (-450.694_614_969_936_14)).abs() < 1.0);
 }
+
+#[test]
+fn adjacent_projection_parallel_and_bucketed_coupon_controls() {
+    use finstack_quant_cashflows::CashflowProvider;
+    use finstack_quant_core::cashflow::CFKind;
+    use finstack_quant_core::market_data::bumps::{BumpSpec, MarketBump};
+    use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
+    use finstack_quant_valuations_core::instruments::PricingOptions;
+
+    // A single 90-day floating coupon, with reset and payment landing
+    // exactly on the first two key rates. Both projection factor signs
+    // and all eight independently shocked markets share the same swap.
+    let controls: serde_json::Value =
+        serde_json::from_str(include_str!("adjacent_projection.json")).unwrap();
+    let swap: InterestRateSwap =
+        serde_json::from_value(controls["swap"]["instrument"]["spec"].clone()).unwrap();
+    let as_of = date!(2024 - 10 - 04);
+    let markets = controls["markets"].as_object().unwrap();
+    let metrics = controls["base_metrics"].as_object().unwrap();
+    assert_eq!(markets.len(), 10);
+    assert_eq!(metrics.len(), 24);
+    let market_for = |row: &serde_json::Value| {
+        let discount = DiscountCurve::builder("USD-DISC")
+            .base_date(as_of)
+            .day_count(DayCount::Act360)
+            .knots([(0.0, 1.0), (0.5, row["df"].as_f64().unwrap())])
+            .interp(InterpStyle::LogLinear)
+            .extrapolation(ExtrapolationPolicy::Extend)
+            .build()
+            .unwrap();
+        let projection = ForwardCurve::builder("USD-TERM")
+            .base_date(as_of)
+            .day_count(DayCount::Act360)
+            .knots([
+                (0.0, 1.0),
+                (0.25, row["start"].as_f64().unwrap()),
+                (0.5, row["end"].as_f64().unwrap()),
+            ])
+            .interp(InterpStyle::LogLinear)
+            .extrapolation(ExtrapolationPolicy::Extend)
+            .build()
+            .unwrap();
+        MarketContext::new()
+            .insert(discount)
+            .unwrap()
+            .insert(projection)
+            .unwrap()
+    };
+    for (id, row) in markets {
+        let market = market_for(row);
+        let schedule = swap.cashflow_schedule(&market, as_of).unwrap();
+        let mut floating = schedule
+            .get_flows()
+            .iter()
+            .filter(|flow| flow.get_kind() == CFKind::Floating);
+        let flow = floating.next().unwrap();
+        assert!(floating.next().is_none());
+        assert_eq!(flow.get_date(), date!(2025 - 04 - 02));
+        assert!(
+            (flow.get_amount().amount() - row["coupon"].as_f64().unwrap()).abs()
+                < row["tolerance"].as_f64().unwrap(),
+            "{id}: {flow:?}"
+        );
+        let result = swap
+            .price_with_metrics(
+                &market,
+                as_of,
+                &[MetricId::PvFloat, MetricId::Dv01, MetricId::BucketedDv01],
+                PricingOptions::default(),
+            )
+            .unwrap();
+        let coupon = result.measures["pv_float"];
+        assert!(
+            (coupon - row["pv_float"].as_f64().unwrap()).abs() < row["tolerance"].as_f64().unwrap(),
+            "{id}: {coupon}"
+        );
+        assert!(
+            (result.value.amount() - row["price"].as_f64().unwrap()).abs() < 2e-10,
+            "{id}"
+        );
+        if id == "base" {
+            for (key, expected) in metrics {
+                let value = result.measures[key.as_str()];
+                let target = expected.as_f64().unwrap();
+                if target == 0.0 {
+                    assert_eq!(value, 0.0, "{key}");
+                } else if key == "dv01" {
+                    // The parallel difference subtracts two net PVs near USD -100,000.
+                    assert!((value - target).abs() < 4e-11, "{key}: {value}");
+                } else {
+                    assert!((value - target).abs() < 2e-12, "{key}: {value}");
+                }
+            }
+        }
+    }
+
+    // Independently exercise Core's continuous bump operations through
+    // the ordinary floating-leg price. The analytic DV01 is checked above.
+    let base = market_for(&markets["base"]);
+    let disc = |spec| MarketBump::DiscountCurve {
+        id: "USD-DISC".into(),
+        spec,
+    };
+    let fwd = |spec| MarketBump::ForwardCurve {
+        id: "USD-TERM".into(),
+        spec,
+    };
+    for (direction, bp) in [("up", 1.0), ("down", -1.0)] {
+        let parallel = BumpSpec::parallel_bp(bp);
+        let three = BumpSpec::triangular_key_rate_bucket_bp(None, 0.25, Some(0.5), bp);
+        let six = BumpSpec::triangular_key_rate_bucket_bp(Some(0.25), 0.5, Some(1.0), bp);
+        for (scope, bumps) in [
+            ("parallel", vec![disc(parallel), fwd(parallel)]),
+            ("forward_3m", vec![fwd(three)]),
+            ("forward_6m", vec![fwd(six)]),
+            ("discount_6m", vec![disc(six)]),
+        ] {
+            let id = format!("{scope}_{direction}");
+            let market = base.bump(bumps).unwrap();
+            let result = swap
+                .price_with_metrics(
+                    &market,
+                    as_of,
+                    &[MetricId::PvFloat],
+                    PricingOptions::default(),
+                )
+                .unwrap();
+            let coupon = result.measures["pv_float"];
+            let target = markets[&id]["continuous_float"].as_f64().unwrap();
+            // Each shocked factor rounds before division, costing up to
+            // a few binary64 units at a notional of USD 10 million.
+            let limit = if scope == "discount_6m" { 2e-23 } else { 6e-9 };
+            assert!((coupon - target).abs() < limit, "{id}: {coupon}");
+        }
+    }
+}

@@ -6,6 +6,7 @@ use finstack_quant_core::dates::{BusinessDayConvention, HolidayCalendar, Tenor};
 use finstack_quant_core::dates::{Date, PeriodId};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::math::Compounding;
+use finstack_quant_core::math::elementary;
 use finstack_quant_statements::evaluator::{Evaluator, ObservationCutoff};
 use finstack_quant_statements::types::FinancialModelSpec;
 use finstack_quant_statements::types::{AmountOrScalar, NodeSpec, NodeValueType};
@@ -340,7 +341,7 @@ pub fn update_rate_from_binding(
 
         // The projection-factor growth over the index period is the
         // convention-free accumulation; only the output quote basis annualizes it.
-        let log_growth = -curve.df_between_dates(forward_start, forward_end)?.ln();
+        let log_growth = -elementary::log(curve.df_between_dates(forward_start, forward_end)?);
         let converted = convert_continuous_rate(
             log_growth / output_accrual,
             binding.compounding,

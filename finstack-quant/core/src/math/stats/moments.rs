@@ -23,6 +23,8 @@ pub(super) enum SliceScan {
     Constant(f64),
     Varying {
         first: f64,
+        lo: f64,
+        hi: f64,
         max_abs: f64,
         max_diff: f64,
         diff_overflow: bool,
@@ -46,10 +48,8 @@ pub(super) fn scan_slice(xs: &[f64]) -> crate::Result<SliceScan> {
         .into());
     }
     let first = normalize_zero(raw_first);
-    let mut all_equal = true;
-    let mut max_abs = raw_first.abs();
-    let mut max_diff = 0.0_f64;
-    let mut diff_overflow = false;
+    let mut lo = raw_first;
+    let mut hi = raw_first;
     for &x in &xs[1..] {
         if !x.is_finite() {
             return Err(crate::InputError::NonFiniteValue {
@@ -57,33 +57,22 @@ pub(super) fn scan_slice(xs: &[f64]) -> crate::Result<SliceScan> {
             }
             .into());
         }
-        let ax = x.abs();
-        if ax > max_abs {
-            max_abs = ax;
-        }
-        if !exact_f64_eq(x, raw_first) {
-            all_equal = false;
-        }
-        if !diff_overflow {
-            let d = x - first;
-            if !d.is_finite() {
-                diff_overflow = true;
-            } else {
-                let ad = d.abs();
-                if ad > max_diff {
-                    max_diff = ad;
-                }
-            }
-        }
+        lo = lo.min(x);
+        hi = hi.max(x);
     }
-    if all_equal {
+    if exact_f64_eq(lo, hi) {
         Ok(SliceScan::Constant(first))
     } else {
+        // Subtraction of a fixed origin is monotone, even where the endpoint
+        // difference overflows. Only the extremes can determine the range.
+        let max_diff = (hi - first).max(first - lo);
         Ok(SliceScan::Varying {
             first,
-            max_abs,
+            lo,
+            hi,
+            max_abs: lo.abs().max(hi.abs()),
             max_diff,
-            diff_overflow,
+            diff_overflow: !max_diff.is_finite(),
         })
     }
 }
@@ -554,6 +543,7 @@ pub fn mean_var(xs: &[f64]) -> crate::Result<(Option<f64>, Option<f64>)> {
             max_abs,
             max_diff,
             diff_overflow,
+            ..
         } => {
             let m_val = mean_from_scan(xs, max_abs)?;
             let moments = scaled_slice_moments_from_scan(xs, first, max_diff, diff_overflow)?;
@@ -899,9 +889,9 @@ impl CenterScale {
                 is_constant: true,
                 exact_mean_cache: c,
             }),
-            SliceScan::Varying { max_abs, .. } => {
-                let lo = xs.iter().copied().fold(f64::INFINITY, f64::min);
-                let hi = xs.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+            SliceScan::Varying {
+                lo, hi, max_abs, ..
+            } => {
                 let origin = 0.0_f64.clamp(lo, hi);
                 let max_diff = (hi - origin).max(origin - lo);
                 let m = scaled_slice_moments_from_scan(xs, origin, max_diff, false)?;
@@ -940,7 +930,7 @@ impl CenterScale {
     /// Binary power-of-two exponent `exp` such that scaled coordinates are
     /// `(x - origin) * 2^-exp - mean_z`.
     #[must_use]
-    pub const fn exp(&self) -> i32 {
+    pub const fn exponent(&self) -> i32 {
         self.exp
     }
 
@@ -1027,17 +1017,26 @@ impl CenterScale {
         }
     }
 
-    /// Unbiased sample standard deviation in scaled coordinates (`2^-exp` units).
-    /// Returns `None` when `count < 2`.
+    /// Unbiased sample variance in scaled coordinates, before restoring the
+    /// squared observation scale. Multiply by the desired frequency before
+    /// restoring the power of two with exponent twice [`Self::exp`].
+    /// Returns `None` for fewer than two observations.
     #[must_use]
-    pub fn sample_std_scaled(&self) -> Option<f64> {
+    pub fn sample_variance_scaled(&self) -> Option<f64> {
         if self.count < 2 {
             None
         } else if self.is_constant {
             Some(0.0)
         } else {
-            Some((self.ss_z / (self.count - 1) as f64).sqrt())
+            Some(self.ss_z / (self.count - 1) as f64)
         }
+    }
+
+    /// Unbiased sample standard deviation in scaled coordinates (`2^-exp` units).
+    /// Returns `None` when `count < 2`.
+    #[must_use]
+    pub fn sample_std_scaled(&self) -> Option<f64> {
+        self.sample_variance_scaled().map(f64::sqrt)
     }
 
     /// Population standard deviation (`n` denominator) in input units.

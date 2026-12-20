@@ -8,6 +8,8 @@ mod arima;
 mod balance;
 #[path = "macro_econ/bellman.rs"]
 mod bellman;
+#[path = "regression/bootstrap_profile.rs"]
+mod bootstrap_profile;
 mod cointegration;
 #[path = "series/correlogram.rs"]
 mod correlogram;

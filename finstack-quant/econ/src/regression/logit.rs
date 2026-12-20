@@ -5,6 +5,7 @@ use crate::{
     regression::{design, fitted, predict},
     with_intercept_name,
 };
+use finstack_quant_core::math::elementary;
 use finstack_quant_core::{
     Error, Result,
     math::{
@@ -74,7 +75,7 @@ impl LogitSpec {
         neumaier_sum(
             beta[usize::from(self.intercept)..]
                 .iter()
-                .map(|b| 0.5 * (scale * b).powi(2)),
+                .map(|b| 0.5 * elementary::powi(scale * b, 2)),
         )
     }
 
@@ -96,12 +97,12 @@ impl LogitSpec {
             let mut target = Vec::with_capacity(y.len() + self.names.len());
             let mut weighted = Vec::with_capacity(rows.len());
             for ((row, &z), &outcome) in rows.chunks_exact(k).zip(eta).zip(y) {
-                let tail = (-0.5 * z.abs()).exp();
+                let tail = elementary::exp(-0.5 * z.abs());
                 let root = tail / (1.0 + tail * tail);
                 weighted.extend(row.iter().map(|x| root * x));
                 // (y - p) / sqrt(p (1 - p)), retaining precision even when p rounds to one.
                 let sign = 2.0 * outcome - 1.0;
-                target.push(sign * (-0.5 * sign * z).exp());
+                target.push(sign * elementary::exp(-0.5 * sign * z));
             }
             if self.ridge > 0.0 {
                 let scale = self.ridge.sqrt();
@@ -218,7 +219,7 @@ fn standard_errors(rows: &[f64], eta: &[f64], k: usize) -> Result<Vec<f64>> {
     let n = eta.len();
     let mut weighted = Vec::with_capacity(rows.len());
     for (row, &z) in rows.chunks_exact(k).zip(eta) {
-        let tail = (-0.5 * z.abs()).exp();
+        let tail = elementary::exp(-0.5 * z.abs());
         let root = tail / (1.0 + tail * tail);
         weighted.extend(row.iter().map(|x| root * x));
     }
@@ -227,7 +228,9 @@ fn standard_errors(rows: &[f64], eta: &[f64], k: usize) -> Result<Vec<f64>> {
     info.coefficient_weights()?
         .chunks_exact(n)
         .map(|column| {
-            let se = column.iter().fold(0.0_f64, |norm, &v| norm.hypot(v));
+            let se = column
+                .iter()
+                .fold(0.0_f64, |norm, &v| elementary::hypot(norm, v));
             if !se.is_finite() || se == 0.0 {
                 return Err(Error::Internal(
                     "logit information is numerically singular".into(),
@@ -319,7 +322,7 @@ pub fn logit(x: &[f64], y: &[f64], spec: &LogitSpec) -> Result<LogitFit> {
                 break;
             }
             scale *= 0.5;
-            if scale < 2.0_f64.powi(-40) {
+            if scale < elementary::powi(2.0, -40) {
                 return Err(Error::Internal("logit line search failed".into()));
             }
         }

@@ -45,8 +45,10 @@
 
 use crate::InputError;
 use crate::dates::Date;
+use crate::math::elementary::{exp, expm1, log, log1p};
 use crate::math::solver::BrentSolver;
-use crate::math::summation::NeumaierAccumulator;
+use crate::math::stable_positive_log_ratio;
+use crate::math::summation::{NeumaierAccumulator, neumaier_sum};
 
 use smallvec::SmallVec;
 
@@ -108,9 +110,9 @@ pub fn irr(cashflows: &[f64]) -> crate::Result<f64> {
         let origin = *first.get_or_insert(index);
         // Shift in integer space, then require an exact f64 offset.
         let offset = u64::try_from(index - origin).map_err(|_| period_offset_error())?;
-        terms.push((exact_time(offset)?, amount.abs().ln(), amount.signum()));
+        terms.push((exact_time(offset)?, amount.abs(), amount.signum()));
     }
-    solve_terms(&terms)
+    solve_terms(&mut terms)
 }
 
 /// Calculate XIRR for dated cashflows on the fixed ACT/365F clock.
@@ -187,11 +189,11 @@ pub fn xirr(flows: &[(Date, f64)]) -> crate::Result<f64> {
                 .map_err(|_| period_offset_error())?;
             terms.push((
                 exact_time(days)? / XIRR_DAYS_PER_YEAR,
-                amount.abs().ln(),
+                amount.abs(),
                 amount.signum(),
             ));
         }
-        return solve_terms(&terms);
+        return solve_terms(&mut terms);
     }
 
     let mut dated: SmallVec<[(Date, f64); 32]> = SmallVec::from_slice(flows);
@@ -223,13 +225,13 @@ pub fn xirr(flows: &[(Date, f64)]) -> crate::Result<f64> {
                 u64::try_from(date.to_julian_day() - orig).map_err(|_| period_offset_error())?;
             terms.push((
                 exact_time(days)? / XIRR_DAYS_PER_YEAR,
-                net.abs().ln(),
+                net.abs(),
                 net.signum(),
             ));
         }
         start = end;
     }
-    solve_terms(&terms)
+    solve_terms(&mut terms)
 }
 
 /// Reject non-finite amounts before any shortcut.
@@ -245,7 +247,8 @@ fn validate_amounts(amounts: impl IntoIterator<Item = f64>) -> crate::Result<()>
 /// An integer time offset as an exactly representable `f64`.
 fn exact_time(offset: u64) -> crate::Result<f64> {
     let time = offset as f64;
-    if time >= 2.0_f64.powi(64) || time as u64 != offset {
+    // Use a wider integer so a rounded 2^64 cannot saturate to u64::MAX.
+    if time as u128 != u128::from(offset) {
         return Err(period_offset_error());
     }
     Ok(time)
@@ -256,21 +259,18 @@ fn period_offset_error() -> crate::Error {
 }
 
 /// Overflow-safe `ln(Σ exp(log_amount))` over a non-empty slice of terms.
-fn log_sum_exp(terms: &[(f64, f64, f64)]) -> f64 {
+fn log_sum_exp(terms: &[(f64, f64, f64)]) -> crate::Result<f64> {
     let mut max_l = f64::NEG_INFINITY;
     for &(_, l, _) in terms {
         max_l = max_l.max(l);
     }
-    let mut s = 0.0;
-    for &(_, l, _) in terms {
-        s += (l - max_l).exp();
-    }
-    max_l + s.ln()
+    let s = neumaier_sum(terms.iter().map(|&(_, l, _)| exp(l - max_l)))?;
+    Ok(max_l + log(s))
 }
 
 /// Solve the prepared stream: strictly increasing times from zero, nonzero
-/// finite amounts encoded as `(time, ln|amount|, sign)`.
-fn solve_terms(terms: &[(f64, f64, f64)]) -> crate::Result<f64> {
+/// finite amounts encoded as `(time, |amount|, sign)`.
+fn solve_terms(terms: &mut [(f64, f64, f64)]) -> crate::Result<f64> {
     if terms.len() < 2 {
         return Err(InputError::TooFewPoints.into());
     }
@@ -289,12 +289,18 @@ fn solve_terms(terms: &[(f64, f64, f64)]) -> crate::Result<f64> {
             "IRR requires exactly one sign change after netting; found {sign_changes}"
         )));
     }
+    // Common scaling cancels in the residual. Take log ratios directly so
+    // neighboring large cash amounts cannot become identical rounded logs.
+    let scale = terms[0].1;
+    for (_, magnitude, _) in terms.iter_mut() {
+        *magnitude = stable_positive_log_ratio(*magnitude, scale)?;
+    }
     let rho = |log_growth: f64| scaled_residual(terms, log_growth);
 
     let min_rate = (-1.0_f64).next_up();
     let max_rate = f64::MAX;
-    let lower = min_rate.ln_1p();
-    let upper = max_rate.ln_1p();
+    let lower = log1p(min_rate);
+    let upper = log1p(max_rate);
 
     // Closed-form exact candidate for 2-flow streams (still gated by `accept`).
     if terms.len() == 2 {
@@ -313,7 +319,7 @@ fn solve_terms(terms: &[(f64, f64, f64)]) -> crate::Result<f64> {
     // The unique root always lies in [min(d/dt_max, d/dt_min), max(d/dt_max, d/dt_min)].
     let group_a = &terms[..split_idx];
     let group_b = &terms[split_idx..];
-    let diff_log = log_sum_exp(group_b) - log_sum_exp(group_a);
+    let diff_log = log_sum_exp(group_b)? - log_sum_exp(group_a)?;
     let dt_min = group_b[0].0 - group_a[group_a.len() - 1].0;
     let dt_max = group_b[group_b.len() - 1].0 - group_a[0].0;
 
@@ -373,12 +379,12 @@ fn accept(
     } else if candidate.to_bits() == upper.to_bits() {
         max_rate
     } else {
-        candidate.exp_m1()
+        expm1(candidate)
     };
     if !rate.is_finite() || rate <= -1.0 {
         return Err(unrepresentable());
     }
-    let residual = scaled_residual(terms, rate.ln_1p())?;
+    let residual = scaled_residual(terms, log1p(rate))?;
     if !(residual.is_finite() && residual.abs() <= RESIDUAL_TOLERANCE) {
         return Err(unrepresentable());
     }
@@ -404,7 +410,7 @@ fn scaled_residual(terms: &[(f64, f64, f64)], log_growth: f64) -> crate::Result<
     let mut net = NeumaierAccumulator::new();
     let mut gross = NeumaierAccumulator::new();
     for &(time, log_amount, sign) in terms {
-        let scaled = (log_amount - time * log_growth - max_log).exp();
+        let scaled = exp(log_amount - time * log_growth - max_log);
         net.add(sign * scaled)?;
         gross.add(scaled)?;
     }

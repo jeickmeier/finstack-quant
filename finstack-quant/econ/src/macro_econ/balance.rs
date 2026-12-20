@@ -5,6 +5,7 @@
 //! Polar switching follows [Dietzenbacher and Los (1998)](https://research.rug.nl/en/publications/structural-decomposition-techniques-sense-and-sensitivity/).
 
 use crate::IoSpec;
+use finstack_quant_core::math::elementary;
 use finstack_quant_core::{
     Error, Result,
     math::summation::{NeumaierAccumulator, neumaier_sum},
@@ -345,7 +346,7 @@ fn multiplier(
     // quadratic root to avoid cancellation. Pure margins are linear.
     let factor = if p > 0.0 && n > 0.0 {
         let half = 0.5 * target.abs();
-        let root = half.hypot(p.sqrt() * n.sqrt());
+        let root = elementary::hypot(half, p.sqrt() * n.sqrt());
         if target >= 0.0 {
             root / p + half / p
         } else {
@@ -523,7 +524,7 @@ pub fn decompose(spec: &DecompositionSpec) -> Result<DecompositionFit> {
                     ));
                 }
                 *effect += if ratios {
-                    0.5 * (b.ln() - a.ln())
+                    0.5 * (elementary::log(b) - elementary::log(a))
                 } else {
                     0.5 * (b - a)
                 };
@@ -533,7 +534,7 @@ pub fn decompose(spec: &DecompositionSpec) -> Result<DecompositionFit> {
     }
     if ratios {
         for effect in effects.iter_mut().flatten() {
-            *effect = effect.exp();
+            *effect = elementary::exp(*effect);
             if !effect.is_finite() || *effect == 0.0 {
                 return Err(Error::Internal(
                     "Decomposition ratio outside the finite positive range".into(),

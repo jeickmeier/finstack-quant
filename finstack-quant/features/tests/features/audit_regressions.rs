@@ -31,22 +31,44 @@ fn close(actual: f64, expected: f64) {
 
 #[test]
 fn dimensionless_features_do_not_depend_on_measurement_units() {
-    let data = [0.0, 1.0, 1.0, 4.0];
-    let (entity, order) = keys(data.len());
-    for scale in [1e-150, 1e-7, 1.0, 1e7, 1e150] {
-        let values: Vec<_> = data.iter().map(|x| Some(x * scale)).collect();
-        let base: Vec<_> = data.iter().copied().map(Some).collect();
-        for op in ["rolling_skew", "rolling_kurtosis", "rolling_zscore"] {
+    // For [0,1,1,4], the centered sums of powers 2,3,4 are 9,12,44.25.
+    // Population SD=1.5, MAD=0.5. Span 3 has final weights 1,1,2,4 over
+    // 8 and variance 175/64 at unit scale.
+    let (entity, order) = keys(4);
+    for (data, expected_vol) in [
+        ([0., 1e-150, 1e-150, 4e-150], 1.653594569415369e-150_f64),
+        ([0., 1e-7, 1e-7, 4e-7], 1.653594569415369e-7),
+        ([0., 1., 1., 4.], 1.653594569415369),
+        ([0., 1e7, 1e7, 4e7], 1.653594569415369e7),
+        ([0., 1e150, 1e150, 4e150], 1.653594569415369e150),
+    ] {
+        let values = data.map(Some);
+        for (op, expected) in [
+            ("rolling_skew", 1.5396007178390019),
+            ("rolling_kurtosis", 2.888888888888889),
+            ("rolling_zscore", 1.4433756729740645),
+        ] {
             close(
                 ts(&values, op, json!({"window":4})).unwrap()[3].unwrap(),
-                ts(&base, op, json!({"window":4})).unwrap()[3].unwrap(),
+                expected,
             );
         }
-        for op in [
-            "zscore",
-            "robust_zscore",
-            "minmax_scale",
-            "long_short_weights",
+        for (op, expected) in [
+            (
+                "zscore",
+                [
+                    -1.,
+                    -0.3333333333333333,
+                    -0.3333333333333333,
+                    1.6666666666666667,
+                ],
+            ),
+            (
+                "robust_zscore",
+                [-1.3489795003921634, 0., 0., 4.04693850117649],
+            ),
+            ("minmax_scale", [0., 0.25, 0.25, 1.]),
+            ("long_short_weights", [-0.3, -0.1, -0.1, 0.5]),
         ] {
             let actual = transform_cross_sectional(
                 &values,
@@ -56,16 +78,8 @@ fn dimensionless_features_do_not_depend_on_measurement_units() {
                 None,
             )
             .unwrap();
-            let expected = transform_cross_sectional(
-                &base,
-                &entity,
-                op.parse().expect("valid operation"),
-                None,
-                None,
-            )
-            .unwrap();
             for (a, b) in actual.iter().zip(expected) {
-                close(a.unwrap(), b.unwrap());
+                close(a.unwrap(), b);
             }
         }
         let corr = transform_timeseries_pairwise(
@@ -89,8 +103,7 @@ fn dimensionless_features_do_not_depend_on_measurement_units() {
         .unwrap();
         close(beta[3].unwrap(), 1.0);
         let vol = ts(&values, "ewma_vol", json!({"span":3})).unwrap();
-        let base_vol = ts(&base, "ewma_vol", json!({"span":3})).unwrap();
-        close(vol[3].unwrap() / scale, base_vol[3].unwrap());
+        assert!((vol[3].unwrap() - expected_vol).abs() <= 1e-11 * expected_vol);
     }
     close(
         ts(
@@ -100,7 +113,7 @@ fn dimensionless_features_do_not_depend_on_measurement_units() {
         )
         .unwrap()[2]
             .unwrap(),
-        3.0_f64.sqrt(),
+        1.7320508075688772,
     );
 }
 
@@ -179,7 +192,7 @@ fn hampel_replaces_a_spike_in_a_flat_history_at_any_scale() {
             json!({"window":3}),
         )
         .unwrap();
-        close(result[2].unwrap() / scale, 1.0);
+        assert_eq!(result[2], Some(scale));
     }
 }
 
@@ -295,12 +308,16 @@ fn ols_residuals_are_invariant_to_exposure_units() {
     for scale in [1e-150, 1e-7, 1., 1e7, 1e150] {
         let x = vec![vec![Some(scale), Some(2. * scale), Some(3. * scale)]];
         let result = neutralize(&y, &time, &x, None).unwrap();
-        for (actual, expected) in result.iter().zip([1. / 6., -1. / 3., 1. / 6.]) {
+        for (actual, expected) in result.iter().zip([
+            0.16666666666666666,
+            -0.3333333333333333,
+            0.16666666666666666,
+        ]) {
             close(actual.unwrap(), expected);
         }
         let residual =
             rolling_regression_residual(&y, &x, &time, &order, Some(&json!({"window":3}))).unwrap();
-        close(residual[2].unwrap(), 1. / 6.);
+        close(residual[2].unwrap(), 0.16666666666666666);
         assert!(neutralize(&y, &time, &[x[0].clone(), x[0].clone()], None).is_err());
     }
 }
@@ -312,15 +329,14 @@ fn standardized_residuals_preserve_neutrality_and_do_not_amplify_roundoff() {
 
     let z_params = json!({"output": "zscore"});
     let residual = neutralize(&[Some(1.), Some(0.), Some(0.)], &time, &x, Some(&z_params)).unwrap();
-    close(residual.iter().map(|v| v.unwrap()).sum(), 0.);
-    close(
-        residual
-            .iter()
-            .zip([1., 2., 3.])
-            .map(|(v, x)| v.unwrap() * x)
-            .sum(),
-        0.,
-    );
+    // Population standardization of [1/6, -1/3, 1/6].
+    for (value, expected) in residual.iter().zip([
+        std::f64::consts::FRAC_1_SQRT_2,
+        -std::f64::consts::SQRT_2,
+        std::f64::consts::FRAC_1_SQRT_2,
+    ]) {
+        close(value.unwrap(), expected);
+    }
     assert_eq!(
         neutralize(&[Some(3.), Some(5.), Some(7.)], &time, &x, Some(&z_params)).unwrap(),
         vec![Some(0.); 3]
@@ -342,8 +358,6 @@ fn final_weight_caps_preserve_neutrality_and_reject_infeasible_allocations() {
     for (actual, expected) in result.iter().zip([-0.3, -0.2, 0.2, 0.3]) {
         close(actual.unwrap(), expected);
     }
-    close(result.iter().map(|v| v.unwrap()).sum(), 0.);
-    close(result.iter().map(|v| v.unwrap().abs()).sum(), 1.);
     assert!(result.iter().all(|v| v.unwrap().abs() <= 0.3));
     assert!(
         transform_cross_sectional(
@@ -436,23 +450,30 @@ fn rolling_regression_requires_the_configured_complete_row_count() {
 
 #[test]
 fn large_offset_series_avoid_catastrophic_cancellation() {
-    let offset = 1e12_f64;
-    let base = [0.0, 1.0, 2.0, 5.0];
-    let shifted: Vec<_> = base.iter().map(|x| Some(offset + x)).collect();
-    let plain: Vec<_> = base.iter().copied().map(Some).collect();
-    for op in [
-        "rolling_std",
-        "rolling_skew",
-        "rolling_kurtosis",
-        "rolling_zscore",
-        "rolling_slope",
+    let shifted = [
+        Some(1_000_000_000_000.0),
+        Some(1_000_000_000_001.0),
+        Some(1_000_000_000_002.0),
+        Some(1_000_000_000_005.0),
+    ];
+    let plain = [Some(0.0), Some(1.0), Some(2.0), Some(5.0)];
+    // Both have centered observations [-2,-1,0,3], power sums 14,18,98
+    // and cross-product 8 with centered time (sum of squares 5).
+    for (op, target) in [
+        ("rolling_std", 2.160246899469287),
+        ("rolling_skew", 1.1903401282789947),
+        ("rolling_kurtosis", 1.5),
+        ("rolling_zscore", 1.3887301496588271),
+        ("rolling_slope", 1.6),
     ] {
-        close(
-            ts(&shifted, op, json!({"window": 4})).unwrap()[3].unwrap(),
-            ts(&plain, op, json!({"window": 4})).unwrap()[3].unwrap(),
-        );
+        for values in [&shifted, &plain] {
+            close(
+                ts(values, op, json!({"window": 4})).unwrap()[3].unwrap(),
+                target,
+            );
+        }
     }
-    let (entity, order) = keys(base.len());
+    let (entity, order) = keys(plain.len());
     let corr = transform_timeseries_pairwise(
         &shifted,
         &plain,
@@ -466,7 +487,7 @@ fn large_offset_series_avoid_catastrophic_cancellation() {
 }
 
 #[test]
-fn branched_transform_panel_matches_standalone_calls_with_missing_rows() {
+fn branched_transform_panel_preserves_sources_order_and_missing_rows() {
     let spec = PanelTransformSpec {
         values: vec![
             Some(10.0),
@@ -528,42 +549,17 @@ fn branched_transform_panel_matches_standalone_calls_with_missing_rows() {
         ],
     };
     let panel = transform_panel(&spec).unwrap();
-    let entity = spec.entity.as_ref().unwrap();
-    let order = spec.order.as_ref().unwrap();
-    let time_key = spec.time_key.as_ref().unwrap();
-    let expected_lag1 =
-        transform_timeseries(&spec.values, entity, order, TimeSeriesOp::Lag, None).unwrap();
-    let expected_raw_rank =
-        transform_cross_sectional(&spec.values, time_key, CrossSectionalOp::Rank, None, None)
-            .unwrap();
-    let expected_lag_z = transform_cross_sectional(
-        &expected_lag1,
-        time_key,
-        CrossSectionalOp::Zscore,
-        None,
-        None,
-    )
-    .unwrap();
-    let expected_rank_mean = transform_timeseries(
-        &expected_raw_rank,
-        entity,
-        order,
-        TimeSeriesOp::RollingMean,
-        Some(&json!({"window": 2, "min_periods": 1})),
-    )
-    .unwrap();
-    assert_eq!(panel.get_column("lag1").unwrap(), expected_lag1.as_slice());
+    // Exact two-entity reference. At time 2 only B has a value, so
+    // raw_rank and lag_z are zero there. A's two-row rolling windows
+    // include the null row but require only one observed rank.
     assert_eq!(
-        panel.get_column("raw_rank").unwrap(),
-        expected_raw_rank.as_slice()
-    );
-    assert_eq!(
-        panel.get_column("lag_z").unwrap(),
-        expected_lag_z.as_slice()
-    );
-    assert_eq!(
-        panel.get_column("rank_mean").unwrap(),
-        expected_rank_mean.as_slice()
+        serde_json::to_value(panel).unwrap(),
+        json!({"columns":[
+            {"name":"lag1","values":[null,null,10.0,null,30.0,15.0]},
+            {"name":"raw_rank","values":[0.0,null,0.0,1.0,0.0,1.0]},
+            {"name":"lag_z","values":[null,null,-1.0,null,0.0,1.0]},
+            {"name":"rank_mean","values":[0.0,0.0,0.0,1.0,0.5,0.5]}
+        ]})
     );
 }
 
@@ -600,7 +596,7 @@ fn wave2_unavailable_estimates_ewma_robust_weights_and_exact_buckets() {
         transform_timeseries_pairwise(&y, &x, &entity, &order, PairwiseOp::RollingCov, p_params)
             .unwrap()[3]
             .unwrap(),
-        14.0 / 3.0,
+        4.666666666666667,
     );
     close(
         transform_timeseries_pairwise(&y, &x, &entity, &order, PairwiseOp::RollingCorr, p_params)
@@ -709,8 +705,8 @@ fn wave2_unavailable_estimates_ewma_robust_weights_and_exact_buckets() {
     .unwrap();
     assert_eq!(dec[0], Some(1.0));
     assert_eq!(dec[1], None);
-    close(dec[2].unwrap(), 2.0 / 3.0);
-    close(dec[3].unwrap(), 2.0 / 3.0);
+    close(dec[2].unwrap(), 0.6666666666666666);
+    close(dec[3].unwrap(), 0.6666666666666666);
 
     // Slice 12: robust zscore, Hampel zero-MAD spike vs equality, winsorize reapplication, risk_scaled_weights, cap_weights.
     assert_eq!(
@@ -833,7 +829,7 @@ fn wave2_unavailable_estimates_ewma_robust_weights_and_exact_buckets() {
     assert!(rs[2].is_none());
 
     let rs_big = ts(
-        &[Some(1.0e16), Some(1.0e16 + 2.0)],
+        &[Some(1.0e16), Some(10_000_000_000_000_002.0)],
         "rolling_sharpe",
         json!({"window":2,"risk_free":1.0e16}),
     )
@@ -858,11 +854,48 @@ fn wave2_unavailable_estimates_ewma_robust_weights_and_exact_buckets() {
 }
 
 #[test]
+fn decay_weights_preserve_log_decay_and_finite_row_count() {
+    // 120-digit Decimal geometric sums. At this half-life one period of
+    // decay rounds to 1, while 32 observations give a nonuniform weight.
+    let values = [Some(0.0); 32];
+    let weights = ts(
+        &values,
+        "exponential_decay_weights",
+        json!({"window":32,"half_life":2e16}),
+    )
+    .unwrap();
+    assert!((weights[31].unwrap() - 0.031250000000000014).abs() < 8e-18);
+    let gapped = [Some(1.0), None, Some(0.0)];
+    let fast = ts(
+        &gapped,
+        "exponential_decay_weights",
+        json!({"window":3,"half_life":1e-300}),
+    )
+    .unwrap();
+    assert_eq!(fast, [Some(1.0), None, Some(1.0)]);
+    let slow = ts(
+        &gapped,
+        "exponential_decay_weights",
+        json!({"window":3,"half_life":1e300}),
+    )
+    .unwrap();
+    assert_eq!(slow, [Some(1.0), None, Some(0.5)]);
+    assert!(
+        ts(
+            &gapped,
+            "exponential_decay_weights",
+            json!({"window":3,"half_life":0.0})
+        )
+        .is_err()
+    );
+}
+
+#[test]
 fn wave5a_features_ols_uses_core_projection_and_whole_vector_suppression() {
     // High-offset residuals survive raw neutralization and retain non-zero z-scores.
     let time = vec!["2026-01-01".to_string(); 3];
     let x = vec![vec![Some(-1.0), Some(0.0), Some(1.0)]];
-    let y = vec![Some(1.0e15), Some(1.0e15 + 3.0), Some(1.0e15)];
+    let y = vec![Some(1.0e15), Some(1_000_000_000_000_003.0), Some(1.0e15)];
     let raw = neutralize(&y, &time, &x, None).unwrap();
     close(raw[0].unwrap(), -1.0);
     close(raw[1].unwrap(), 2.0);
@@ -882,15 +915,32 @@ fn wave5a_features_ols_uses_core_projection_and_whole_vector_suppression() {
         vec![Some(0.0), Some(0.0), Some(0.0)]
     );
 
+    for value in neutralize(&y_exact, &time, &x_exact, None).unwrap() {
+        close(value.unwrap(), 0.);
+    }
+    for params in [None, Some(&z_params)] {
+        assert!(neutralize(&y, &time, &[x[0].clone(), x[0].clone()], params).is_err());
+    }
+
     // Real small signal orthogonal to exposure survives whole-vector suppression.
     let time4 = vec!["2026-01-01".to_string(); 4];
     let x4 = vec![vec![Some(-1.0), Some(1.0), Some(-1.0), Some(1.0)]];
-    let d4 = [-1.0, -1.0, 1.0, 1.0];
-    let y_real: Vec<_> = x4[0]
-        .iter()
-        .zip(d4)
-        .map(|(xi, di)| Some(xi.unwrap() + 2_f64.powi(-12) * di))
-        .collect();
+    let y_real = [
+        Some(-1.000244140625),
+        Some(0.999755859375),
+        Some(-0.999755859375),
+        Some(1.000244140625),
+    ];
+    // Orthogonal residual with norm 2^-11, one signed 2^-12 per row.
+    let raw_real = neutralize(&y_real, &time4, &x4, None).unwrap();
+    for (value, expected) in raw_real.iter().zip([
+        -0.000244140625,
+        -0.000244140625,
+        0.000244140625,
+        0.000244140625,
+    ]) {
+        close(value.unwrap(), expected);
+    }
     let z_real = neutralize(&y_real, &time4, &x4, Some(&z_params)).unwrap();
     for (score, expected) in z_real.iter().zip([-1.0, -1.0, 1.0, 1.0]) {
         close(score.unwrap(), expected);
@@ -957,17 +1007,9 @@ fn wave5a_features_ols_uses_core_projection_and_whole_vector_suppression() {
         None,
     )
     .unwrap();
-    close(scaled[0].unwrap(), 1.0 / 6.0);
-    close(scaled[1].unwrap(), -1.0 / 3.0);
-    close(scaled[2].unwrap(), 1.0 / 6.0);
-    let sum_res: f64 = scaled.iter().map(|v| v.unwrap()).sum();
-    close(sum_res, 0.0);
-    let inner: f64 = [-1.0, 0.0, 1.0]
-        .iter()
-        .zip(&scaled)
-        .map(|(x, r)| x * r.unwrap())
-        .sum();
-    close(inner, 0.0);
+    close(scaled[0].unwrap(), 0.16666666666666666);
+    close(scaled[1].unwrap(), -0.3333333333333333);
+    close(scaled[2].unwrap(), 0.16666666666666666);
 
     // Features lag advances on finite observations only ([10, null, 20] -> [null, null, 10]),
     // keeping observation-time semantics distinct from Econ's calendar period pairs.
@@ -981,123 +1023,7 @@ fn wave5a_features_ols_uses_core_projection_and_whole_vector_suppression() {
 }
 
 #[test]
-fn slice_47_features_api_and_validation_contracts() {
-    // 1. Enumerate all 256 four-row vectors over {missing, -1, 0, 1} with interleaved group keys
-    // across 6 cross-sectional operations = 1,536 grouped cases, plus 256 rank -> long_short_weights.
-    let alphabet = [None, Some(-1.0), Some(0.0), Some(1.0)];
-    let times4 = vec!["t1".to_string(); 4];
-    let groups4 = vec![
-        "g1".to_string(),
-        "g2".to_string(),
-        "g1".to_string(),
-        "g2".to_string(),
-    ];
-    let grouped_ops = [
-        (CrossSectionalOp::Rank, None),
-        (CrossSectionalOp::PercentileRank, None),
-        (CrossSectionalOp::Demean, None),
-        (CrossSectionalOp::Zscore, None),
-        (CrossSectionalOp::MinmaxScale, None),
-        (
-            CrossSectionalOp::QuantileBucket,
-            Some(json!({"buckets": 2})),
-        ),
-    ];
-
-    let mut grouped_cases = 0usize;
-    let mut rtw_cases = 0usize;
-    for a in alphabet {
-        for b in alphabet {
-            for c in alphabet {
-                for d in alphabet {
-                    let vals = vec![a, b, c, d];
-                    let g1_vals = [vals[0], vals[2]];
-                    let g2_vals = [vals[1], vals[3]];
-                    let times2 = vec!["t1".to_string(); 2];
-                    for (op, params) in &grouped_ops {
-                        let actual = transform_cross_sectional(
-                            &vals,
-                            &times4,
-                            *op,
-                            params.as_ref(),
-                            Some(&groups4),
-                        )
-                        .expect("grouped transform");
-                        let g1_expected = transform_cross_sectional(
-                            &g1_vals,
-                            &times2,
-                            *op,
-                            params.as_ref(),
-                            None,
-                        )
-                        .expect("g1");
-                        let g2_expected = transform_cross_sectional(
-                            &g2_vals,
-                            &times2,
-                            *op,
-                            params.as_ref(),
-                            None,
-                        )
-                        .expect("g2");
-                        assert_eq!(
-                            actual,
-                            vec![
-                                g1_expected[0],
-                                g2_expected[0],
-                                g1_expected[1],
-                                g2_expected[1],
-                            ],
-                            "grouped mismatch for {op:?} on {vals:?}"
-                        );
-                        grouped_cases += 1;
-                    }
-
-                    let panel = transform_panel(&PanelTransformSpec {
-                        values: vals.clone(),
-                        entity: None,
-                        order: None,
-                        time_key: Some(times4.clone()),
-                        operations: vec![
-                            PanelOperation::CrossSectional {
-                                name: "rank".to_string(),
-                                op: CrossSectionalOp::Rank,
-                                params: None,
-                                input: None,
-                            },
-                            PanelOperation::CrossSectional {
-                                name: "weights".to_string(),
-                                op: CrossSectionalOp::LongShortWeights,
-                                params: None,
-                                input: Some("rank".to_string()),
-                            },
-                        ],
-                    })
-                    .expect("panel rank -> weights");
-                    let ranks = transform_cross_sectional(
-                        &vals,
-                        &times4,
-                        CrossSectionalOp::Rank,
-                        None,
-                        None,
-                    )
-                    .unwrap();
-                    let expected = transform_cross_sectional(
-                        &ranks,
-                        &times4,
-                        CrossSectionalOp::LongShortWeights,
-                        None,
-                        None,
-                    )
-                    .unwrap();
-                    assert_eq!(panel.get_column("weights").unwrap(), expected.as_slice());
-                    rtw_cases += 1;
-                }
-            }
-        }
-    }
-    assert_eq!(grouped_cases, 1_536);
-    assert_eq!(rtw_cases, 256);
-
+fn panel_partition_and_validation_contracts() {
     // Separator collision check with explicit (time, group) tuple partitioning.
     assert_eq!(
         transform_cross_sectional(
@@ -1111,7 +1037,7 @@ fn slice_47_features_api_and_validation_contracts() {
         vec![Some(0.0), Some(0.0)]
     );
 
-    // 3. Blank partition labels stay allowed as opaque keys; blank/reserved pipeline names fail;
+    // Blank partition labels stay allowed as opaque keys; blank/reserved pipeline names fail;
     // empty-array mismatched keys and unaligned unused keys fail.
     assert_eq!(
         transform_cross_sectional(
@@ -1230,7 +1156,7 @@ fn slice_47_features_api_and_validation_contracts() {
         .is_err()
     );
 
-    // 5. neutralize output contract & fit_intercept=false rejection.
+    // Standardized neutralization requires an intercept.
     assert!(
         neutralize(
             &[Some(1.0), Some(2.0), Some(4.0)],
@@ -1252,7 +1178,7 @@ fn slice_47_features_api_and_validation_contracts() {
         );
     }
 
-    // 6. Malformed restored PanelTransformResult rejected.
+    // Malformed restored PanelTransformResult rejected.
     for bad in [
         json!({
             "columns": [

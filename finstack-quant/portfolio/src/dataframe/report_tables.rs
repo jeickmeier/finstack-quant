@@ -777,9 +777,10 @@ impl LinkedReturn {
     ///
     /// # Errors
     ///
-    /// Returns an error if the period count exceeds the signed 64-bit column
-    /// range or the resulting columns fail table validation.
+    /// Returns an error if dates, counts, returns or flags are inconsistent,
+    /// or if the resulting columns fail table validation.
     pub fn to_table(&self) -> Result<TableEnvelope> {
+        self.validate()?;
         TableEnvelope::new(
             vec![
                 TableColumn::new("start", ColumnData::Date(vec![self.start])),

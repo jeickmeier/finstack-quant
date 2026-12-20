@@ -118,6 +118,8 @@ fn build_canonical_credit_model() -> CreditFactorModel {
         panel_frequency: PanelFrequency::Monthly,
         bucket_weighting: BucketWeighting::Dts,
         correlation_repair: Default::default(),
+        allow_unit_beta_proxy: true,
+        ..CreditCalibrationConfig::default()
     };
     CreditCalibrator::new(config)
         .calibrate(CreditCalibrationInputs {
@@ -135,7 +137,10 @@ fn build_canonical_credit_model() -> CreditFactorModel {
             },
             as_of: dates[n - 1],
             as_of_spreads,
-            idiosyncratic_overrides: BTreeMap::new(),
+            idiosyncratic_overrides: specs
+                .into_iter()
+                .map(|(id, _, _)| (IssuerId::new(id), 0.0))
+                .collect(),
             spread_durations,
         })
         .expect("canonical credit model calibrates")

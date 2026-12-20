@@ -10,6 +10,7 @@
 
 use finstack_quant_core::cashflow::xirr;
 use finstack_quant_core::dates::{Date, DayCount};
+use finstack_quant_core::math::growth;
 use finstack_quant_core::{Error, Result};
 
 /// Annual basis of an effective-rate quote.
@@ -87,7 +88,7 @@ impl YieldBasis {
         }
         let quoted = match self {
             YieldBasis::Act365F => rate,
-            YieldBasis::Act360 => (rate.ln_1p() * (360.0 / 365.0)).exp_m1(),
+            YieldBasis::Act360 => growth::compound_rate(rate, 360.0 / 365.0)?,
         };
         if !quoted.is_finite() || quoted <= -1.0 {
             return Err(Error::Validation(format!(
@@ -183,6 +184,19 @@ mod tests {
         let canonical = xirr_on_basis(&flows, YieldBasis::Act365F).expect("ACT/365F");
         assert!((canonical - 0.050_767_551_846_437_886).abs() < 1e-12);
         assert!(q < canonical);
+    }
+
+    #[test]
+    fn tiny_yields_retain_sign_on_the_act360_clock() {
+        // 120-digit Decimal, exact binary64 ACT/360 factor and rates.
+        for (annual, expected) in [
+            (1e-17, 9.863013698630137e-18),
+            (-1e-17, -9.863013698630137e-18),
+            (0.05, 0.04929845813287576),
+        ] {
+            assert_eq!(YieldBasis::Act360.from_act365f(annual).unwrap(), expected);
+            assert_eq!(YieldBasis::Act365F.from_act365f(annual).unwrap(), annual);
+        }
     }
 
     #[test]

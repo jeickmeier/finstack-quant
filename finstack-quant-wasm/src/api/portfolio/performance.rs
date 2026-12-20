@@ -11,7 +11,9 @@ use wasm_bindgen::prelude::*;
 ///
 /// Throws a JavaScript exception if `periodJson` is malformed, has unknown
 /// keys, or the return is undefined (non-positive adjusted denominator,
-/// out-of-range cashflow weight, non-finite inputs).
+/// out-of-range cashflow weight, non-finite inputs), below `-1`, an exact
+/// loss with nonzero closing value, a partial loss rounding to `-1`, or a
+/// nonzero result outside the finite nonzero binary64 range.
 /// @returns Sub-period time-weighted return as a decimal.
 #[wasm_bindgen(js_name = twrrModifiedDietz)]
 pub fn twrr_modified_dietz(
@@ -32,8 +34,10 @@ pub fn twrr_modified_dietz(
 /// Throws a JavaScript exception if `returns` or `valuationDates` is malformed,
 /// `returns` is empty, `valuationDates` has the wrong length or is not strictly
 /// increasing, any return is invalid or non-final `-1`, or compounded/annualised
-/// growth overflows or underflows to `-1` without a terminal loss.
+/// growth overflows or a nonzero annualised return underflows to zero.
 /// @returns Linked time-weighted return object (`LinkedReturn`), including optional `annualised` rate and `terminal_loss` status.
+/// Only an exact final loss sets `terminal_loss`. A cumulative or annualised
+/// return of `-1` can also result from rounding positive remaining wealth.
 #[wasm_bindgen(js_name = twrrLinked, unchecked_return_type = "LinkedReturn")]
 pub fn twrr_linked(
     #[wasm_bindgen(unchecked_param_type = "JsonInput")] returns: JsValue,

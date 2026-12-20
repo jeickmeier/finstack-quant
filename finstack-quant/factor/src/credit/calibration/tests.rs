@@ -74,7 +74,7 @@ fn ewma_variance_matches_hand_worked_recursion_and_near_one_decay() {
     // λ = 0.5, [1, 1, 3] -> (0.125 + 0.25 + 4.5)/0.875 = 39/7
     let var_recent = ewma_variance_annualized(&[1.0, 1.0, 3.0], 0.5, 1.0).unwrap();
     assert!(
-        (var_recent - 39.0 / 7.0).abs() < 1e-12,
+        (var_recent - 5.571428571428571).abs() < 1e-12,
         "expected 39/7, got {var_recent}"
     );
 
@@ -86,7 +86,7 @@ fn ewma_variance_matches_hand_worked_recursion_and_near_one_decay() {
     );
 
     // Near-one decay remains numerically stable (converges to equal-weighted r²).
-    let near_one = ewma_variance_annualized(&[1.0, 3.0], 1.0 - 1e-15, 1.0).unwrap();
+    let near_one = ewma_variance_annualized(&[1.0, 3.0], 0.999999999999999, 1.0).unwrap();
     assert!(
         (near_one - 5.0).abs() < 1e-10,
         "expected equal-weight mean square 5.0 near λ=1, got {near_one}"
@@ -126,7 +126,7 @@ fn ledoit_wolf_adapter_matches_hand_worked_example() {
 
     let (delta, cov) = ledoit_wolf_cov(&aligned, 12.0).expect("dense panel");
     assert!(
-        (delta - 17.0 / 18.0).abs() < 1e-12,
+        (delta - 0.9444444444444444).abs() < 1e-12,
         "shrinkage intensity = {delta}"
     );
     assert!((cov[0] - 30.0).abs() < 1e-12, "cov[0] = {}", cov[0]);
@@ -139,11 +139,11 @@ fn ledoit_wolf_adapter_matches_hand_worked_example() {
     assert!((corr.data[0][0].unwrap() - 1.0).abs() < 1e-15);
     assert!((corr.data[1][1].unwrap() - 1.0).abs() < 1e-15);
     assert!(
-        (corr.data[0][1].unwrap() - (-1.0 / 30.0)).abs() < 1e-12,
+        (corr.data[0][1].unwrap() - (-0.03333333333333333)).abs() < 1e-12,
         "rho = {:?}",
         corr.data[0][1]
     );
-    assert!((corr.data[1][0].unwrap() - (-1.0 / 30.0)).abs() < 1e-12);
+    assert!((corr.data[1][0].unwrap() - (-0.03333333333333333)).abs() < 1e-12);
 }
 
 #[test]
@@ -202,7 +202,19 @@ fn correlation_repair_enforces_max_distance_cap() {
     .expect("sufficiently large cap allows repair");
     assert!(applied);
     let d = dist.expect("repair distance recorded");
-    assert!(d > 0.25 && d <= 1.0, "unexpected repair distance {d}");
+    // A diagonal sign change maps this to equicorrelation -0.9.
+    // Its nearest PSD equicorrelation is -0.5, with Frobenius
+    // distance 0.4√6. The tolerance covers projection convergence.
+    assert!(
+        (d - 0.9797958971132712).abs() < 1e-8,
+        "unexpected repair distance {d}"
+    );
+    for (entry, expected) in repaired
+        .iter()
+        .zip([1., 0.5, 0.5, 0.5, 1., -0.5, 0.5, -0.5, 1.])
+    {
+        assert!((entry - expected).abs() < 1e-8);
+    }
     assert!(validate_correlation_matrix(&repaired, 3).is_ok());
 }
 
@@ -210,6 +222,9 @@ fn correlation_repair_enforces_max_distance_cap() {
 fn credit_calibration_config_default_values() {
     let config = CreditCalibrationConfig::default();
     assert_eq!(config.policy, IssuerBetaPolicy::GloballyOff);
+    assert!(!config.allow_unit_beta_proxy);
+    assert_eq!(config.min_residual_peers, None);
+    assert!(!config.allow_global_residual_proxy);
     assert!(config.hierarchy.levels.is_empty());
     assert_eq!(config.vol_model, VolModelChoice::Sample);
     // Default must retain sample factor correlation: a Diagonal default
@@ -329,6 +344,7 @@ fn credit_calibration_config_serde_roundtrip() {
         panel_frequency: PanelFrequency::Monthly,
         bucket_weighting: BucketWeighting::Equal,
         correlation_repair: Default::default(),
+        ..CreditCalibrationConfig::default()
     };
     let json = serde_json::to_string(&config).unwrap();
     let back: CreditCalibrationConfig = serde_json::from_str(&json).unwrap();
@@ -492,12 +508,14 @@ mod calibration_pipeline {
     }
 
     fn calibrate(case: PipelineCase) -> finstack_quant_core::Result<CreditFactorModel> {
-        calibrate_with_override(case, None)
+        calibrate_with_elections(case, None, false, None)
     }
 
-    fn calibrate_with_override(
+    fn calibrate_with_elections(
         case: PipelineCase,
         override_vol: Option<f64>,
+        allow_unit_beta_proxy: bool,
+        min_residual_peers: Option<usize>,
     ) -> finstack_quant_core::Result<CreditFactorModel> {
         let dates = monthly_dates(case.n_dates);
         let mut tags = BTreeMap::new();
@@ -511,6 +529,8 @@ mod calibration_pipeline {
         }
         let config = CreditCalibrationConfig {
             policy: case.policy,
+            allow_unit_beta_proxy,
+            min_residual_peers,
             hierarchy: CreditHierarchySpec {
                 levels: vec![HierarchyDimension::Rating, HierarchyDimension::Sector],
             },
@@ -524,6 +544,7 @@ mod calibration_pipeline {
             panel_frequency: PanelFrequency::Monthly,
             bucket_weighting: BucketWeighting::Equal,
             correlation_repair: Default::default(),
+            ..CreditCalibrationConfig::default()
         };
         CreditCalibrator::new(config).calibrate(CreditCalibrationInputs {
             history_panel: HistoryPanel {
@@ -547,18 +568,18 @@ mod calibration_pipeline {
         })
     }
 
-    fn wavy(n: usize, base: f64, amp: f64, frequency: f64) -> Vec<f64> {
-        (0..n)
-            .map(|i| base + amp * ((i as f64) * frequency).sin())
-            .collect()
+    fn series(index: usize) -> Vec<f64> {
+        let panel: [Vec<f64>; 7] =
+            serde_json::from_str(include_str!("../../../tests/data/monthly_credit.json")).unwrap();
+        panel[index].clone()
     }
 
     #[test]
     fn production_credit_audit_override_uses_decimal_spread_volatility() {
         use crate::credit::hierarchy::AdderVolSource;
 
-        let series = wavy(24, 0.01, 0.001, 0.7);
-        let model = calibrate_with_override(
+        let series = series(3);
+        let model = calibrate_with_elections(
             PipelineCase {
                 policy: IssuerBetaPolicy::GloballyOff,
                 thresholds: vec![1, 1],
@@ -568,6 +589,8 @@ mod calibration_pipeline {
                 as_of_idx: 23,
             },
             Some(0.001),
+            false,
+            None,
         )
         .expect("calibration");
         let row = &model.issuer_betas[0];
@@ -588,15 +611,12 @@ mod calibration_pipeline {
     /// factors must not survive into `config.factors`.
     #[test]
     fn fold_up_applies_to_bucket_only_issuers() {
-        let n = 30;
+        let n = 24;
         let model = calibrate(PipelineCase {
             policy: IssuerBetaPolicy::GloballyOff,
             thresholds: vec![5, 5],
             n_dates: n,
-            issuers: vec![
-                ("A", "TECH", wavy(n, 0.010, 0.0010, 1.1)),
-                ("B", "ENERGY", wavy(n, 0.015, 0.0008, 2.7)),
-            ],
+            issuers: vec![("A", "TECH", series(1)), ("B", "ENERGY", series(2))],
             generic: vec![0.0; n],
             as_of_idx: n - 1,
         })
@@ -618,15 +638,12 @@ mod calibration_pipeline {
     /// `GloballyOff` and actively misleading).
     #[test]
     fn bucket_sizes_count_all_members() {
-        let n = 30;
+        let n = 24;
         let model = calibrate(PipelineCase {
             policy: IssuerBetaPolicy::GloballyOff,
             thresholds: vec![1, 1],
             n_dates: n,
-            issuers: vec![
-                ("A", "TECH", wavy(n, 0.010, 0.0010, 1.1)),
-                ("B", "TECH", wavy(n, 0.015, 0.0008, 2.7)),
-            ],
+            issuers: vec![("A", "TECH", series(1)), ("B", "TECH", series(2))],
             generic: vec![0.0; n],
             as_of_idx: n - 1,
         })
@@ -659,34 +676,34 @@ mod calibration_pipeline {
     /// six real names; a threshold of 5 must NOT fold it.
     #[test]
     fn mixed_mode_bucket_above_threshold_is_not_folded() {
-        let n = 30;
+        let n = 24;
         let mut overrides = BTreeMap::new();
         overrides.insert(IssuerId::new("A"), IssuerBetaOverride::ForceIssuerBeta);
         for id in ["B", "C", "D", "E", "F"] {
             overrides.insert(IssuerId::new(id), IssuerBetaOverride::ForceBucketOnly);
         }
-        let issuers: Vec<(&'static str, &'static str, Vec<f64>)> = [
-            ("A", 1.1),
-            ("B", 0.7),
-            ("C", 1.9),
-            ("D", 2.3),
-            ("E", 0.4),
-            ("F", 3.1),
-        ]
-        .into_iter()
-        .map(|(id, frequency)| (id, "TECH", wavy(n, 0.010, 0.0010, frequency)))
-        .collect();
-        let model = calibrate(PipelineCase {
-            policy: IssuerBetaPolicy::Dynamic {
-                min_history: 5,
-                overrides,
+
+        let issuers = ["A", "B", "C", "D", "E", "F"]
+            .into_iter()
+            .zip(1..=6)
+            .map(|(id, i)| (id, "TECH", series(i)))
+            .collect();
+        let model = calibrate_with_elections(
+            PipelineCase {
+                policy: IssuerBetaPolicy::Dynamic {
+                    min_history: 5,
+                    overrides,
+                },
+                thresholds: vec![5, 5],
+                n_dates: n,
+                issuers,
+                generic: vec![0.0; n],
+                as_of_idx: n - 1,
             },
-            thresholds: vec![5, 5],
-            n_dates: n,
-            issuers,
-            generic: vec![0.0; n],
-            as_of_idx: n - 1,
-        })
+            None,
+            true,
+            None,
+        )
         .expect("calibration succeeds");
 
         assert!(
@@ -700,15 +717,12 @@ mod calibration_pipeline {
     /// into betas, vols, and correlations (look-ahead). Must be rejected.
     #[test]
     fn calibration_rejects_as_of_before_last_panel_date() {
-        let n = 30;
+        let n = 24;
         let err = calibrate(PipelineCase {
             policy: IssuerBetaPolicy::GloballyOff,
             thresholds: vec![1, 1],
             n_dates: n,
-            issuers: vec![
-                ("A", "TECH", wavy(n, 0.010, 0.0010, 1.1)),
-                ("B", "ENERGY", wavy(n, 0.015, 0.0008, 2.7)),
-            ],
+            issuers: vec![("A", "TECH", series(1)), ("B", "ENERGY", series(2))],
             generic: vec![0.0; n],
             as_of_idx: 5,
         })
@@ -720,34 +734,42 @@ mod calibration_pipeline {
         );
     }
 
-    /// When a hierarchy level does not refine its parent (all members of a
-    /// rating bucket share one sector), the level factor is identically zero
-    /// up to float noise, and the OLS slope on it explodes (observed
-    /// β ≈ ±2.6e13). The fit must detect the degenerate regressor and fall
-    /// back to the unit-beta convention.
+    /// An explicitly authorized proxy for a non-refining sector must
+    /// retain its reason and must not claim any fitted quality.
     #[test]
-    fn degenerate_level_factor_falls_back_to_unit_beta() {
-        let n = 40;
+    fn nonrefining_level_uses_an_explicit_unit_proxy() {
+        let n = 24;
         let mut overrides = BTreeMap::new();
         overrides.insert(IssuerId::new("A"), IssuerBetaOverride::ForceIssuerBeta);
         overrides.insert(IssuerId::new("B"), IssuerBetaOverride::ForceIssuerBeta);
-        let model = calibrate(PipelineCase {
-            policy: IssuerBetaPolicy::Dynamic {
-                min_history: 5,
-                overrides,
+        let model = calibrate_with_elections(
+            PipelineCase {
+                policy: IssuerBetaPolicy::Dynamic {
+                    min_history: 5,
+                    overrides,
+                },
+                thresholds: vec![1, 1],
+                n_dates: n,
+                issuers: vec![("A", "TECH", series(1)), ("B", "TECH", series(2))],
+                generic: vec![0.0; n],
+                as_of_idx: n - 1,
             },
-            thresholds: vec![1, 1],
-            n_dates: n,
-            issuers: vec![
-                ("A", "TECH", wavy(n, 0.010, 0.0010, 1.1)),
-                ("B", "TECH", wavy(n, 0.010, 0.0010, 2.7)),
-            ],
-            generic: vec![0.0; n],
-            as_of_idx: n - 1,
-        })
+            None,
+            true,
+            None,
+        )
         .expect("calibration succeeds");
 
         for row in &model.issuer_betas {
+            assert_eq!(
+                row.loadings[2].source,
+                crate::credit::hierarchy::BetaSource::UnitProxy
+            );
+            assert_eq!(
+                row.loadings[2].reason.as_deref(),
+                Some("non-refining hierarchy level")
+            );
+            assert!(row.level_fit_quality[1].is_none());
             let beta_sector = row.betas.levels[1];
             assert!(
                 (beta_sector - 1.0).abs() < 1e-12,
@@ -764,15 +786,15 @@ mod calibration_pipeline {
     /// phantom factor variance.
     #[test]
     fn levels_panel_estimates_vol_of_changes_not_levels() {
-        let n = 30;
-        let trend = |base: f64, step: f64| -> Vec<f64> {
-            (0..n).map(|i| base + (i as f64) * step).collect()
-        };
+        let n = 6;
         let dates = monthly_dates(n);
         let mut tags = BTreeMap::new();
         let mut spreads = BTreeMap::new();
         let mut as_of_spreads = BTreeMap::new();
-        for (id, series) in [("A", trend(0.010, 0.0010)), ("B", trend(0.015, 0.0010))] {
+        for (id, series) in [
+            ("A", [0.010, 0.011, 0.012, 0.013, 0.014, 0.015]),
+            ("B", [0.015, 0.016, 0.017, 0.018, 0.019, 0.020]),
+        ] {
             let issuer = IssuerId::new(id);
             tags.insert(issuer.clone(), rating_sector_tags("TECH"));
             spreads.insert(issuer.clone(), series.iter().map(|v| Some(*v)).collect());
@@ -793,6 +815,7 @@ mod calibration_pipeline {
             panel_frequency: PanelFrequency::Monthly,
             bucket_weighting: BucketWeighting::Equal,
             correlation_repair: Default::default(),
+            ..CreditCalibrationConfig::default()
         };
         let model = CreditCalibrator::new(config)
             .calibrate(CreditCalibrationInputs {
@@ -851,19 +874,24 @@ mod calibration_pipeline {
     fn singleton_bucket_adder_vol_falls_through_to_peer_proxy() {
         use crate::credit::hierarchy::AdderVolSource;
 
-        let n = 40;
-        let model = calibrate(PipelineCase {
-            policy: IssuerBetaPolicy::GloballyOff,
-            thresholds: vec![1, 1],
-            n_dates: n,
-            issuers: vec![
-                ("A", "TECH", wavy(n, 0.010, 0.0010, 1.1)),
-                ("B", "TECH", wavy(n, 0.012, 0.0008, 2.7)),
-                ("C", "ENERGY", wavy(n, 0.009, 0.0012, 0.7)),
-            ],
-            generic: wavy(n, 0.005, 0.0005, 0.4),
-            as_of_idx: n - 1,
-        })
+        let n = 24;
+        let model = calibrate_with_elections(
+            PipelineCase {
+                policy: IssuerBetaPolicy::GloballyOff,
+                thresholds: vec![1, 1],
+                n_dates: n,
+                issuers: vec![
+                    ("A", "TECH", series(1)),
+                    ("B", "TECH", series(2)),
+                    ("C", "ENERGY", series(3)),
+                ],
+                generic: series(0),
+                as_of_idx: n - 1,
+            },
+            None,
+            false,
+            Some(2),
+        )
         .expect("calibration succeeds");
 
         let row_c = model
@@ -904,7 +932,7 @@ mod calibration_pipeline {
     /// field was how a 1e13 level beta could ship without any signal).
     #[test]
     fn issuer_beta_rows_record_per_level_fit_quality() {
-        let n = 40;
+        let n = 24;
         let mut overrides = BTreeMap::new();
         overrides.insert(IssuerId::new("A"), IssuerBetaOverride::ForceIssuerBeta);
         overrides.insert(IssuerId::new("B"), IssuerBetaOverride::ForceIssuerBeta);
@@ -916,10 +944,12 @@ mod calibration_pipeline {
             thresholds: vec![1, 1],
             n_dates: n,
             issuers: vec![
-                ("A", "TECH", wavy(n, 0.010, 0.0010, 1.1)),
-                ("B", "ENERGY", wavy(n, 0.012, 0.0008, 2.7)),
+                ("A", "TECH", series(1)),
+                ("B", "ENERGY", series(2)),
+                ("C", "TECH", series(3)),
+                ("D", "ENERGY", series(4)),
             ],
-            generic: wavy(n, 0.005, 0.0005, 0.4),
+            generic: series(0),
             as_of_idx: n - 1,
         })
         .expect("calibration succeeds");
@@ -944,10 +974,10 @@ mod calibration_pipeline {
     /// double-beta issuer.
     #[test]
     fn leave_one_out_ols_recovers_double_beta() {
-        let n = 40;
+        let n = 6;
         let dates = monthly_dates(n);
-        let base = wavy(n, 0.010, 0.0010, 1.1);
-        let double: Vec<f64> = base.iter().map(|v| 2.0 * v).collect();
+        let base = vec![0.010, 0.011, 0.009, 0.011, 0.012, 0.01];
+        let double = vec![0.020, 0.022, 0.018, 0.022, 0.024, 0.02];
         let mut overrides = BTreeMap::new();
         for id in ["A", "B", "C", "D", "E", "X2"] {
             overrides.insert(IssuerId::new(id), IssuerBetaOverride::ForceIssuerBeta);
@@ -972,6 +1002,7 @@ mod calibration_pipeline {
             as_of_spreads.insert(issuer, series[n - 1]);
         }
         let config = CreditCalibrationConfig {
+            allow_unit_beta_proxy: true,
             policy: IssuerBetaPolicy::Dynamic {
                 min_history: 5,
                 overrides,
@@ -987,6 +1018,7 @@ mod calibration_pipeline {
             panel_frequency: PanelFrequency::Monthly,
             bucket_weighting: BucketWeighting::Equal,
             correlation_repair: Default::default(),
+            ..CreditCalibrationConfig::default()
         };
         let model = CreditCalibrator::new(config)
             .calibrate(CreditCalibrationInputs {
@@ -1022,7 +1054,7 @@ mod calibration_pipeline {
         );
         // Inclusive-mean OLS on the same design is 12/7 ≈ 1.71 — closer to 1.
         assert!(
-            (beta_rating - 12.0 / 7.0).abs() > 0.1,
+            (beta_rating - 1.7142857142857142).abs() > 0.1,
             "LOO β {beta_rating} must be distinguishable from the inclusive-mean 12/7"
         );
     }
@@ -1074,6 +1106,7 @@ mod calibration_pipeline {
             panel_frequency: PanelFrequency::Monthly,
             bucket_weighting: BucketWeighting::Equal,
             correlation_repair: Default::default(),
+            ..CreditCalibrationConfig::default()
         };
         let err = CreditCalibrator::new(config)
             .calibrate(CreditCalibrationInputs {
@@ -1134,6 +1167,7 @@ mod calibration_pipeline {
             panel_frequency: PanelFrequency::Monthly,
             bucket_weighting: BucketWeighting::Dts,
             correlation_repair: Default::default(),
+            ..CreditCalibrationConfig::default()
         };
         let model = CreditCalibrator::new(config)
             .calibrate(CreditCalibrationInputs {
@@ -1217,6 +1251,7 @@ mod calibration_pipeline {
             panel_frequency: PanelFrequency::Monthly,
             bucket_weighting: BucketWeighting::Dts,
             correlation_repair: Default::default(),
+            ..CreditCalibrationConfig::default()
         };
         let err = CreditCalibrator::new(config)
             .calibrate(CreditCalibrationInputs {
@@ -1283,6 +1318,7 @@ mod calibration_pipeline {
             panel_frequency: PanelFrequency::Monthly,
             bucket_weighting: BucketWeighting::Dts,
             correlation_repair: Default::default(),
+            ..CreditCalibrationConfig::default()
         };
         let model = CreditCalibrator::new(config)
             .calibrate(CreditCalibrationInputs {
@@ -1311,7 +1347,7 @@ mod calibration_pipeline {
             .get(&crate::FactorId::new("credit::level0::Rating::IG"))
             .expect("IG bucket factor history");
         // Date 0: spreads (100, 200) bp, equal SD → weights 1/3, 2/3.
-        let expected_t0 = (100.0 + 2.0 * 200.0) / 3.0;
+        let expected_t0 = 166.66666666666666;
         assert!(
             (ig[0] - expected_t0).abs() < 1e-9,
             "date-0 factor must use date-0 DTS weights ({expected_t0}), got {}",
@@ -1354,7 +1390,7 @@ mod calibration_pipeline {
         let mut tags = BTreeMap::new();
         tags.insert(issuer.clone(), rating_sector_tags("TECH"));
         let mut spreads = BTreeMap::new();
-        let series: Vec<f64> = (0..n).map(|i| 0.01 + 0.0001 * (i as f64).sin()).collect();
+        let series = series(1)[..n].to_vec();
         spreads.insert(issuer.clone(), series.iter().map(|v| Some(*v)).collect());
         let mut as_of_spreads = BTreeMap::new();
         as_of_spreads.insert(issuer, series[n - 1]);
@@ -1364,7 +1400,7 @@ mod calibration_pipeline {
                 levels: vec![HierarchyDimension::Rating, HierarchyDimension::Sector],
             },
             min_bucket_size_per_level: BucketSizeThresholds {
-                per_level: vec![1, 1],
+                per_level: vec![2, 2],
             },
             vol_model: VolModelChoice::Sample,
             covariance_strategy: CovarianceStrategy::Diagonal,
@@ -1373,6 +1409,7 @@ mod calibration_pipeline {
             panel_frequency: PanelFrequency::Daily,
             bucket_weighting: BucketWeighting::Equal,
             correlation_repair: Default::default(),
+            ..CreditCalibrationConfig::default()
         };
         CreditCalibrator::new(config).calibrate(CreditCalibrationInputs {
             history_panel: HistoryPanel {

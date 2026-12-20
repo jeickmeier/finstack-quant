@@ -4,8 +4,9 @@ use super::statistics::centered;
 use crate::{
     MeanReversion, check_level, mean_reversion,
     regression::bootstrap::{default_level, default_replications},
-    series::reversion::ar1_residuals,
+    series::reversion::{ar1_half_life, ar1_residuals},
 };
+use finstack_quant_core::math::elementary;
 use finstack_quant_core::{
     Error, Result,
     math::{random::Pcg64Rng, summation::neumaier_sum},
@@ -122,7 +123,7 @@ pub(crate) fn half_life_interval_with_fit(
     let x = centered(y)?;
     let errors = ar1_residuals(&x, fit.phi)?;
     let x_bar = neumaier_sum(x[..n].iter().copied())? / n as f64;
-    let sxx = neumaier_sum(x[..n].iter().map(|v| (v - x_bar).powi(2)))?;
+    let sxx = neumaier_sum(x[..n].iter().map(|v| elementary::powi(v - x_bar, 2)))?;
     let rss = neumaier_sum(errors.iter().map(|e| e * e))?;
     let se = (rss / (n - 2) as f64 / sxx).sqrt();
     if !se.is_finite() || se <= 0.0 {
@@ -200,23 +201,14 @@ pub(crate) fn half_life_interval_with_fit(
     };
     let shortest = 0.0_f64.clamp(phi_lower, phi_upper).abs();
     let longest = phi_lower.abs().max(phi_upper.abs());
-    let decay = |v: f64| {
-        (v < 1.).then(|| {
-            if v == 0. {
-                0.
-            } else {
-                -std::f64::consts::LN_2 / v.ln()
-            }
-        })
-    };
     Ok(HalfLifeInterval {
         n_obs: n,
         phi: fit.phi,
         phi_lower,
         phi_upper,
         half_life: fit.half_life,
-        lower: decay(shortest),
-        upper: decay(longest),
+        lower: ar1_half_life(shortest),
+        upper: ar1_half_life(longest),
         unbounded: longest == 1.,
         level: spec.level,
         seed: spec.seed,

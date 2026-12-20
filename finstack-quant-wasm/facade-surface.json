@@ -1589,6 +1589,7 @@
     "statics": ["fromJson"],
     "methods": ["free", "getValue", "getValueExact", "toJson"],
     "getters": [
+      "authority",
       "currency",
       "extrapolation",
       "firstDate",
@@ -4169,6 +4170,7 @@
       "schema",
       "twrrLinked",
       "twrrModifiedDietz",
+      "validateWeightAllocationResult",
       "valuePortfolio",
       "valuePortfolioWithMetrics"
     ]
@@ -4350,6 +4352,9 @@
     "getters": []
   },
   "portfolio.allocateWeights": {
+    "kind": "function"
+  },
+  "portfolio.validateWeightAllocationResult": {
     "kind": "function"
   },
   "portfolio.creditAllocation": {
@@ -8722,6 +8727,7 @@
       "closeSeriesId",
       "dayCount",
       "domesticDiscountCurveId",
+      "fixingValueLagDays",
       "foreignDiscountCurveId",
       "free",
       "highSeriesId",
@@ -8735,7 +8741,9 @@
       "observationEndOfMonth",
       "observationFrequency",
       "openSeriesId",
+      "payment",
       "previousCloseDate",
+      "publication",
       "quoteCalendarId",
       "quoteCurrency",
       "realizedVarMethod",
@@ -8775,7 +8783,9 @@
       "observationEndOfMonth",
       "observationFrequency",
       "openSeriesId",
+      "payment",
       "previousCloseDate",
+      "publication",
       "realizedVarMethod",
       "scenarioPricingOverrides",
       "settlementDate",
@@ -8812,7 +8822,9 @@
       "observationEndOfMonth",
       "observationFrequency",
       "openSeriesId",
+      "payment",
       "previousCloseDate",
+      "publication",
       "realizedVarMethod",
       "scenarioPricingOverrides",
       "settlementDate",
@@ -9524,6 +9536,7 @@
       "defaultModel",
       "domesticDiscountCurveId",
       "expiry",
+      "fixingValueLagDays",
       "foreignDiscountCurveId",
       "highSeriesId",
       "id",
@@ -9536,7 +9549,9 @@
       "observationEndOfMonth",
       "observationFrequency",
       "openSeriesId",
+      "payment",
       "previousCloseDate",
+      "publication",
       "quoteCalendarId",
       "quoteCurrency",
       "realizedVarMethod",

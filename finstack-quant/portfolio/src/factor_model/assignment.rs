@@ -42,6 +42,8 @@ pub struct UnmatchedEntry {
 /// Records every matched `(dependency, factor_id, beta)` triple — not just
 /// the deepest hierarchy level — so the assignment report fully represents
 /// multi-factor (e.g. credit hierarchical) assignments.
+/// A recognized credit dependency with no authorized issuer row enters the
+/// unmatched report, so the caller applies the configured coverage policy.
 ///
 /// # Errors
 ///
@@ -59,11 +61,15 @@ pub(crate) fn assign_position_factors(
     let mut unmatched = Vec::new();
 
     for dependency in dependencies {
-        let entries = matcher.match_factor(dependency, attributes).map_err(|e| {
-            crate::Error::invalid_input(format!(
-                "factor assignment failed for position '{position_id}': {e}"
-            ))
-        })?;
+        let entries = match matcher.match_factor(dependency, attributes) {
+            Ok(entries) => entries,
+            Err(finstack_quant_factor::FactorMatchError::UnmatchedCreditIssuer { .. }) => None,
+            Err(error) => {
+                return Err(crate::Error::invalid_input(format!(
+                    "factor assignment failed for position '{position_id}': {error}"
+                )));
+            }
+        };
         match entries {
             Some(entries) if !entries.is_empty() => {
                 for entry in entries {

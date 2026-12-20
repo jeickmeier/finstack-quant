@@ -273,7 +273,10 @@ impl MetricCalculator for UnifiedDv01Calculator {
         let defaults = bump_config::resolve(context)?;
         let bump_bp = defaults.rate_bump_bp;
 
-        let curves = self.collect_curves(context.instrument.as_ref(), context.curves.as_ref())?;
+        let deps = context
+            .instrument
+            .market_dependencies_at(&context.curves, context.as_of)?;
+        let curves = self.collect_sources(&deps.curves, &context.curves)?;
 
         match self.config.mode {
             Dv01ComputationMode::ParallelCombined => {
@@ -309,7 +312,14 @@ impl UnifiedDv01Calculator {
         instrument: &dyn Instrument,
         market: &MarketContext,
     ) -> finstack_quant_core::Result<Vec<(CurveId, RatesCurveKind)>> {
-        let deps = instrument.market_dependencies()?.curves;
+        self.collect_sources(&instrument.market_dependencies()?.curves, market)
+    }
+
+    fn collect_sources(
+        &self,
+        deps: &crate::instruments::InstrumentCurves,
+        market: &MarketContext,
+    ) -> finstack_quant_core::Result<Vec<(CurveId, RatesCurveKind)>> {
         let mut curves = Vec::new();
         let mut missing_curves = Vec::new();
         for (id, kind) in deps

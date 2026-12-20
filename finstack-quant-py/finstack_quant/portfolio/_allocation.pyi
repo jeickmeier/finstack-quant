@@ -219,16 +219,19 @@ class WeightAllocationSpec:
         capital_decimal_places : int
             Explicit minor-unit precision in ``0..=12`` used for half-to-even
             capital rounding and largest-remainder apportionment.
-        sample : dict[str, Any], optional
-            Required for ``"inverse_volatility"`` and forbidden otherwise; maps
-            ``"dates"`` (strictly increasing, at least 3 ISO dates or
-            ``datetime.date`` objects), ``"return_basis"``, and ``"currency"``.
-        covariance : dict[str, Any], optional
-            Required for ``"risk_budget"`` and forbidden otherwise; maps
-            ``"strategy_ids"``, ``"values"`` (square symmetric covariance matrix
-            as nested sequences, 2-D numeric array, DataFrame, or Arrow table),
-            ``"horizon"``, and ``"source"``.
-        risk_budget_controls : dict[str, Any], optional
+        sample : AllocationSampleProvenance | None, optional
+            For ``"inverse_volatility"`` only, supply ``dates`` (at least three
+            strictly increasing ISO dates or ``datetime.date`` objects),
+            ``cutoff`` (on or after the last valuation), ``sampling``,
+            ``return_basis``, ``currency``, and ``fees`` and ``flows`` labels
+            describing the treatment of charges and external cash flows.
+        covariance : AllocationCovarianceProvenance | dict[str, Any] | None, optional
+            For ``"risk_budget"`` only, supply ``strategy_ids`` (rows) and
+            ``column_ids`` in strategy order, ``values`` (a square symmetric
+            matrix of return covariances as nested sequences, a 2-D numeric
+            array, DataFrame or Arrow table), ``horizon``, ``source``,
+            ``return_basis``, ``currency`` and an ISO ``cutoff`` date.
+        risk_budget_controls : RiskBudgetControls | None, optional
             Required for ``"risk_budget"`` and forbidden otherwise; maps
             ``"tolerance"`` (strictly in ``(0, 1)``) and ``"max_sweeps"``
             (``1..=10_000``).
@@ -243,6 +246,8 @@ class WeightAllocationSpec:
             If ``scheme`` is unknown, ``total_capital`` cannot be parsed as an
             exact decimal, ``capital_decimal_places`` is negative or above 28,
             or ``sample`` / ``covariance`` / ``risk_budget_controls`` is malformed.
+        PortfolioError
+            If the covariance dimensions are empty, nonsquare or exceed the allocation workspace limit.
         """
         ...
 
@@ -277,8 +282,8 @@ class WeightAllocationSpec:
 
         Raises
         ------
-        ValueError
-            If the JSON cannot be decoded as this wire type.
+        PortfolioError
+            If the JSON cannot be decoded as this wire type or exceeds allocation limits.
 
         Examples
         --------
@@ -376,7 +381,8 @@ class WeightAllocationSpec:
         Returns
         -------
         dict[str, object] | None
-            Dates, return basis, and currency for ``"inverse_volatility"``, or ``None``.
+            Valuation dates, sampling, cutoff, return basis, currency, fees
+            and flow treatment for ``"inverse_volatility"``, or ``None``.
 
         Raises
         ------
@@ -392,8 +398,8 @@ class WeightAllocationSpec:
         Returns
         -------
         dict[str, object] | None
-            Ordered strategy IDs, matrix values, horizon, and source for
-            ``"risk_budget"``, or ``None``.
+            Ordered row and column IDs, matrix values, horizon, source, return
+            basis, currency and cutoff for ``"risk_budget"``, or ``None``.
 
         Raises
         ------
@@ -432,9 +438,28 @@ class WeightAllocationResult(_FactoryOnly):
     ...     "capital_decimal_places": 2,
     ...     "strategies": [{"id": "a"}, {"id": "b"}],
     ... }
-    >>> [row["weight"] for row in allocate_weights(spec).allocations]
+    >>> result = allocate_weights(spec)
+    >>> result.source.total_capital
+    Decimal('1000')
+    >>> [row["weight"] for row in result.allocations]
     [0.5, 0.5]
     """
+
+    @property
+    def source(self) -> WeightAllocationSpec:
+        """Return the checked inputs retained for allocation replay.
+
+        Returns
+        -------
+        WeightAllocationSpec
+            Ordered strategies, exact requested capital, precision and all
+            scheme-specific inputs, including any return history or covariance.
+
+        Notes
+        -----
+        This accessor returns a copy and does not raise.
+        """
+        ...
 
     @property
     def scheme(self) -> str:
@@ -573,8 +598,8 @@ class WeightAllocationResult(_FactoryOnly):
     def from_json(json: str) -> WeightAllocationResult:
         """Deserialize and validate a ``WeightAllocationResult`` from JSON produced by :meth:`to_json`.
 
-        Re-checks scheme consistency, solver convergence diagnostics, unit
-        sum conservation, and exact largest-remainder capital apportionment.
+        Replays the complete source request and checks the ordered rows,
+        solver diagnostics and exact capital amounts against the replay.
 
         Parameters
         ----------
@@ -588,9 +613,9 @@ class WeightAllocationResult(_FactoryOnly):
 
         Raises
         ------
-        ValueError
-            If ``json`` is malformed, fails schema validation, or violates
-            conservation or apportionment invariants.
+        PortfolioError
+            If ``json`` is malformed, omits source inputs, cannot be replayed
+            within the allocation limits or disagrees with the replay.
 
         Examples
         --------
@@ -639,7 +664,7 @@ def allocate_weights(spec: WeightAllocationSpec | WeightAllocationSpecDict) -> W
     Returns
     -------
     WeightAllocationResult
-        Typed result with ``scheme``, ``allocations`` (exact ``capital`` strings
+        Typed result with ``source``, ``scheme``, ``allocations`` (exact ``capital`` strings
         and ``capital_f64`` presentation amounts), ``diagnostics``, and tabular exits.
 
     Raises
@@ -650,7 +675,7 @@ def allocate_weights(spec: WeightAllocationSpec | WeightAllocationSpecDict) -> W
         If the wire payload is malformed or contains unknown fields.
     PortfolioError
         If scheme inputs, dates, returns, covariance PSD/PD admission, or
-        capital precision fail validation.
+        capital precision or allocation work limits fail validation.
     RuntimeError
         If positive weights/capitals overflow/underflow representable range
         or cyclic coordinate descent exhausts ``max_sweeps``.

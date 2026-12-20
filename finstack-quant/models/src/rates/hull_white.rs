@@ -5,6 +5,7 @@
 //! crate; fitted-input resolution and instrument pricing live in valuations.
 
 use finstack_quant_core::math::piecewise::PiecewiseConstantCurve;
+use finstack_quant_core::math::scaled::{ScaledFloat, ScaledSum, scaled_float_sum};
 use finstack_quant_core::{Error, Result};
 
 /// Market-scalar keys for swaption-calibrated HW1F mean reversion and volatility.
@@ -141,6 +142,20 @@ fn checked_positive(value: f64, quantity: &str) -> Result<f64> {
 fn loaded_deviation(log2_variance: f64, log2_loading: f64) -> Result<f64> {
     let vol = (0.5 * log2_variance + log2_loading).exp2();
     checked_positive(vol, "loaded standard deviation")
+}
+
+// Split the exponent before evaluating a variance or state transition.
+// A binary64 coefficient can offset underflow of the transition itself.
+fn scaled_exp2(log: f64) -> Result<ScaledFloat> {
+    if !log.is_finite() || log <= f64::from(i32::MIN) || log >= f64::from(i32::MAX) {
+        return Err(Error::Internal(
+            "Hull-White scaled exponent out of range".into(),
+        ));
+    }
+    Ok(ScaledFloat::normalize(
+        log.fract().exp2(),
+        log.trunc() as i32,
+    ))
 }
 
 impl HullWhiteParams {
@@ -292,6 +307,71 @@ impl HullWhiteParams {
             ));
         }
         self.volatility.integrate_log2(self.kappa, end, start, end)
+    }
+
+    /// Standard deviation of a weighted sum of centered short-rate states.
+    ///
+    /// Work backwards over fixing times. Each interval contributes the
+    /// variance of a fresh independent OU innovation, multiplied by the
+    /// squared exposure to that innovation. All uses of one fixing share
+    /// the same state. Keep binary exponents separate through the final
+    /// square root, including when an individual variance overflows.
+    ///
+    /// # Arguments
+    ///
+    /// * `loadings` - Pairs of nondecreasing, finite model times in years
+    ///   from valuation and finite signed coefficients multiplying the
+    ///   short rate at each time. An empty sum has zero deviation.
+    ///
+    /// # Errors
+    ///
+    /// Reject invalid model times, parameters, coefficients and numerical
+    /// range failures, including underflow of a nonzero final deviation.
+    pub fn weighted_state_std_dev(&self, loadings: &[(f64, f64)]) -> Result<f64> {
+        if !self.kappa.is_finite()
+            || self.kappa < 0.0
+            || loadings
+                .iter()
+                .any(|&(t, w)| !t.is_finite() || t < 0.0 || !w.is_finite())
+            || loadings.windows(2).any(|pair| pair[0].0 > pair[1].0)
+        {
+            return Err(Error::Validation(
+                "Hull-White requires ordered nonnegative times and finite state loadings".into(),
+            ));
+        }
+
+        let mut exposure = ScaledFloat::new(0.0);
+        let mut contributions = Vec::with_capacity(loadings.len());
+        let mut sum = ScaledSum::default();
+        let mut groups = loadings
+            .chunk_by(|a, b| a.0.total_cmp(&b.0).is_eq())
+            .rev()
+            .peekable();
+        while let Some(group) = groups.next() {
+            let end = group[0].0;
+            let start = groups.peek().map_or(0.0, |previous| previous[0].0);
+            exposure = sum.sum(
+                group
+                    .iter()
+                    .map(|&(_, w)| ScaledFloat::new(w))
+                    .chain(std::iter::once(exposure)),
+            )?;
+            if exposure.is_zero() || end == 0.0 {
+                continue;
+            }
+            if let Some(log_variance) = self.log2_state_variance_between(start, end)? {
+                contributions.push(
+                    exposure
+                        .mul_scaled(exposure)
+                        .mul_scaled(scaled_exp2(log_variance)?),
+                );
+            }
+            if start > 0.0 {
+                let decay = -self.kappa * (end - start);
+                exposure = exposure.mul_scaled(scaled_exp2(decay * std::f64::consts::LOG2_E)?);
+            }
+        }
+        scaled_float_sum(contributions)?.sqrt()?.checked_value()
     }
 
     /// Compute covariance of the centered short-rate state at two times.
@@ -918,6 +998,88 @@ mod tests {
     // Black prices and 64-point Gauss-Legendre integration of the two
     // Gaussian loadings. Tolerances allow binary64 rounding, including
     // cancellation for small premiums and finite-difference forwards.
+
+    #[test]
+    fn weighted_state_matches_piecewise_covariance_integrals() {
+        // Offline Decimal (90 and 140 digits), using the binary64 parameters.
+        // Direct double sum of pairwise covariances, each integrated over
+        // the volatility knots up to the earlier of the two fixing dates.
+        let observations = [(0.25, 0.5), (0.25, -0.125), (1.0, 1.25), (1.5, -0.25)];
+        for (kappa, expected) in [
+            (0.0, 0.014585416517878397),
+            (1e-16, 0.014585416517878397),
+            (0.05, 0.014375915606736704),
+        ] {
+            let model =
+                HullWhiteParams::piecewise(kappa, vec![0.0, 0.4, 1.3], vec![0.01, 0.015, 0.03])
+                    .unwrap();
+            let sd = model.weighted_state_std_dev(&observations).unwrap();
+            assert!((sd - expected).abs() < 1e-15, "kappa={kappa}, sd={sd}");
+        }
+    }
+
+    #[test]
+    fn weighted_state_preserves_scale_and_combines_shared_fixings() {
+        // Independent Brownian one-year standard deviations. Squaring either
+        // extreme coefficient in binary64 would lose the representable result.
+        for (sigma, weight) in [(1e-200, 1e200), (1e200, 1e-200)] {
+            let model = HullWhiteParams::constant(0.0, sigma).unwrap();
+            let sd = model.weighted_state_std_dev(&[(1.0, weight)]).unwrap();
+            assert!((sd - 1.0).abs() < 1e-13);
+        }
+        let unit = HullWhiteParams::constant(0.0, 1.0).unwrap();
+        let repeated = [(0.0, 7.0), (1.0, 1e300), (1.0, 1.0), (1.0, -1e300)];
+        assert_eq!(unit.weighted_state_std_dev(&repeated).unwrap(), 1.0);
+        assert_eq!(
+            unit.weighted_state_std_dev(&[(1.0, 8.0), (1.0, -8.0)])
+                .unwrap(),
+            0.0
+        );
+        let zero = HullWhiteParams::constant(0.3, 0.0).unwrap();
+        assert_eq!(zero.weighted_state_std_dev(&repeated).unwrap(), 0.0);
+
+        // Offline Decimal (90 and 140 digits), one year of unit OU noise,
+        // followed by 800 years of decay. exp(-800) alone underflows.
+        let faded = HullWhiteParams::piecewise(1.0, vec![0.0, 1.0], vec![1.0, 0.0]).unwrap();
+        let sd = faded
+            .weighted_state_std_dev(&[(1.0, 0.0), (801.0, 1e150)])
+            .unwrap();
+        assert!((sd - 2.4117003610161015e-198).abs() < 5e-211);
+    }
+
+    #[test]
+    fn weighted_state_requires_valid_times_loadings_and_final_range() {
+        let model = HullWhiteParams::constant(0.1, 0.02).unwrap();
+        for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            assert!(model.weighted_state_std_dev(&[(bad, 1.0)]).is_err());
+            assert!(model.weighted_state_std_dev(&[(1.0, bad)]).is_err());
+        }
+        assert!(model.weighted_state_std_dev(&[(-0.1, 1.0)]).is_err());
+        assert!(
+            model
+                .weighted_state_std_dev(&[(1.0, 1.0), (0.75, 1.0)])
+                .is_err()
+        );
+        // A single excessive decay or several individually admissible
+        // decays can cross i32::MIN in binary-exponent space. With noise
+        // confined to year one the final nonzero deviation cannot fit.
+        for kappa in [1e9, 2e9] {
+            let faded = HullWhiteParams::piecewise(kappa, vec![0.0, 1.0], vec![1.0, 0.0]).unwrap();
+            assert!(
+                faded
+                    .weighted_state_std_dev(&[(1.0, 0.0), (2.0, 0.0), (3.0, 0.0), (4.0, 1.0)])
+                    .is_err()
+            );
+        }
+        for extreme in [1e-200, 1e200] {
+            let out_of_range = HullWhiteParams::constant(0.0, extreme).unwrap();
+            assert!(
+                out_of_range
+                    .weighted_state_std_dev(&[(1.0, extreme)])
+                    .is_err()
+            );
+        }
+    }
 
     #[test]
     fn affine_coefficients_reject_invalid_discount_factors_and_forward_samples() {

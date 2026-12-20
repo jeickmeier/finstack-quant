@@ -15,6 +15,7 @@ from finstack_quant.analytics import (
     max_drawdown,
     sharpe,
     sortino,
+    volatility,
 )
 from tests.analytics_helpers import opening_date
 
@@ -62,6 +63,47 @@ def test_singleton_sharpe_agrees_with_panel_and_rolling() -> None:
     assert math.isnan(sortino([0.01], 0.0, 252.0))
     assert math.isnan(panel([0.01]).sharpe(risk_free_rate=0.0)["A"])
     assert all(math.isnan(v) for v in panel([0.01, 0.02]).rolling_sharpe(0, window=1, risk_free_rate=0.0).values)
+
+
+@pytest.mark.parametrize(
+    ("values", "expected", "tolerance"),
+    [
+        ([0.01, -0.01, 1e-20], 5.291502622129181e-18, 2e-32),
+        ([-0.01, 0.01, -1e-20], -5.291502622129181e-18, 2e-32),
+        ([0.01, -0.01, 0.0], 0.0, 0.0),
+        ([0.0, 5e-324], 11.224972160321824, 4e-14),
+        ([0.0, -5e-324], -11.224972160321824, 4e-14),
+    ],
+)
+def test_sharpe_small_rewards_keep_the_close_label(values: list[float], expected: float, tolerance: float) -> None:
+    # Decimal worksheet, exact binary64 observations, sample SD, 252 periods.
+    grid = [date(2025, 1, 2), date(2025, 1, 3), date(2025, 1, 6)]
+    perf = Performance.from_returns(
+        pd.DataFrame({"A": values}, index=grid[-len(values) :]),
+        initial_date=date(2024, 12, 31),
+        frequency="daily",
+        benchmark_ticker="A",
+    )
+    assert sharpe(values, 0.0, 252.0) == pytest.approx(expected, abs=tolerance, rel=0.0)
+    assert perf.sharpe(0.0)["A"] == pytest.approx(expected, abs=tolerance, rel=0.0)
+    rolling = perf.rolling_sharpe(0, window=len(values), risk_free_rate=0.0)
+    assert rolling.dates == [date(2025, 1, 6)]
+    assert rolling.values == pytest.approx([expected], abs=tolerance, rel=0.0)
+
+
+@pytest.mark.parametrize("values", [[0.0, 5e-324], [0.0, -5e-324]])
+def test_subnormal_annualized_volatility_is_eleven_units(values: list[float]) -> None:
+    # Rounding sqrt(126) times one least-positive subnormal gives 11 units.
+    perf = panel(values)
+    assert volatility(values, 252.0) == 5.4e-323
+    assert perf.volatility(True)["A"] == 5.4e-323
+    assert perf.rolling_volatility(0, 2).values[0] == 5.4e-323
+
+
+def test_rolling_sharpe_keeps_signed_infinities_and_undefined_windows() -> None:
+    assert panel([0.01, 0.01]).rolling_sharpe(0, 2, 0.0).values[0] == math.inf
+    assert panel([-0.01, -0.01]).rolling_sharpe(0, 2, 0.0).values[0] == -math.inf
+    assert math.isnan(panel([0.0, 0.0]).rolling_sharpe(0, 2, 0.0).values[0])
 
 
 def test_zero_drawdown_ratios_distinguish_undefined_and_infinite() -> None:

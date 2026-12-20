@@ -259,9 +259,7 @@ fn twrr_linked_geometrically_links_returns() {
     )
     .unwrap();
     assert!((get_f64(&result, "cumulative") - 0.0815).abs() < 1e-12);
-    assert!(
-        (get_f64(&result, "annualised") - (1.0815_f64.powf(365.0 / 366.0) - 1.0)).abs() < 1e-12
-    );
+    assert!((get_f64(&result, "annualised") - 0.08126851000451098).abs() < 1e-12);
     assert_eq!(as_json(&result)["is_annualised"], serde_json::json!(true));
     assert_eq!(as_json(&result)["terminal_loss"], serde_json::json!(false));
     assert_eq!(as_json(&result)["num_periods"], serde_json::json!(2));
@@ -516,7 +514,7 @@ fn portfolio_handle_exposes_spec_metadata_and_roundtrips() {
 }
 
 #[wasm_bindgen_test]
-fn twrr_modified_dietz_matches_gips_example() {
+fn twrr_modified_dietz_matches_single_contribution_example() {
     let period = serde_json::json!({
         "beginning_market_value": 10_000_000.0,
         "ending_market_value": 10_500_000.0,
@@ -529,7 +527,7 @@ fn twrr_modified_dietz_matches_gips_example() {
     });
 
     let result = twrr_modified_dietz(JsValue::from(&period.to_string())).expect("modified dietz");
-    let expected = -500_000.0 / 10_600_000.0;
+    let expected = -0.04716981132075472;
     assert!((result - expected).abs() < 1e-12);
 }
 
@@ -542,4 +540,61 @@ fn mwr_xirr_solves_money_weighted_return() {
 
     let result = mwr_xirr(JsValue::from(&cashflows.to_string())).expect("xirr");
     assert!((result - 0.10).abs() < 1e-6);
+}
+
+#[wasm_bindgen_test]
+fn allocation_checked_replay_preserves_decimal_residuals_and_subnormal_sources() {
+    use finstack_quant_portfolio::allocation::WeightAllocationResult;
+    use finstack_quant_wasm::api::portfolio::factor_model::allocate_weights;
+
+    let cases: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../finstack-quant/portfolio/tests/fixtures/allocation_cases.json"
+    ))
+    .expect("allocation references");
+    for case in cases.as_object().expect("named cases").values() {
+        let request = case["request"].to_string();
+        let live = allocate_weights(JsValue::from_str(&request)).expect("allocation");
+        let mut payload = as_json(&live);
+        let result: WeightAllocationResult =
+            serde_json::from_value(payload.clone()).expect("checked replay");
+        assert_eq!(
+            result.allocations.len(),
+            case["weights"].as_array().expect("targets").len()
+        );
+        for (index, row) in result.allocations.iter().enumerate() {
+            assert!(
+                (row.weight - case["weights"][index].as_f64().expect("weight")).abs()
+                    <= case["weight_tolerance"]
+                        .as_f64()
+                        .expect("absolute tolerance")
+            );
+            assert_eq!(
+                payload["allocations"][index]["capital"],
+                case["capital"][index]
+            );
+        }
+        if let Some(residuals) = case.get("residuals") {
+            assert_eq!(
+                result.allocations[0].risk_contribution_residual,
+                residuals[0].as_f64()
+            );
+            payload["diagnostics"]["risk_budget"]["max_relative_error"] = serde_json::json!(0.0);
+        } else {
+            payload["allocations"][0]["capital"] = serde_json::json!("-1");
+        }
+        assert!(serde_json::from_value::<WeightAllocationResult>(payload).is_err());
+    }
+}
+
+#[wasm_bindgen_test]
+fn allocation_shape_guard_checks_wasm32_addressability_before_storage() {
+    use finstack_quant_portfolio::{Error, allocation::AllocationCovarianceProvenance};
+
+    AllocationCovarianceProvenance::check_shape(1975, 1975).expect("within 512 MB workspace");
+    for dimension in [1976, 65_536, usize::MAX] {
+        assert!(matches!(
+            AllocationCovarianceProvenance::check_shape(dimension, dimension),
+            Err(Error::ContractLimitExceeded { .. })
+        ));
+    }
 }

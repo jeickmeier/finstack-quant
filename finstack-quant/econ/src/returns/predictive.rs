@@ -8,6 +8,7 @@ use crate::{
     check_names, check_workspace,
     regression::{inference::quadratic, linear::negligible_residual},
 };
+use finstack_quant_core::math::elementary;
 use finstack_quant_core::{
     Error, Result,
     math::{
@@ -121,7 +122,7 @@ fn validate(spec: &PredictiveSpec) -> Result<()> {
     let visits = n.saturating_mul(p).saturating_mul(p).saturating_mul(
         (n - spec.first_forecast)
             .saturating_add(h)
-            .saturating_add((n as f64).cbrt() as usize),
+            .saturating_add(elementary::cbrt(n as f64) as usize),
     );
     if visits > 1_000_000_000 {
         return Err(Error::Validation(
@@ -149,7 +150,7 @@ fn relative_r2(rows: &[PredictiveOrigin], bounds: &[f64]) -> Result<Option<f64>>
         return Ok(None);
     }
     let residual = |row: &PredictiveOrigin| (row.actual - row.benchmark) / scale;
-    let baseline = neumaier_sum(rows.iter().map(|r| residual(r).powi(2)))?;
+    let baseline = neumaier_sum(rows.iter().map(|r| elementary::powi(residual(r), 2)))?;
     let uncertainty = neumaier_sum(rows.iter().zip(bounds).map(|(row, &bound)| {
         let d = bound / scale;
         d * (2. * residual(row).abs() + d)
@@ -159,7 +160,7 @@ fn relative_r2(rows: &[PredictiveOrigin], bounds: &[f64]) -> Result<Option<f64>>
     }
     let error = neumaier_sum(
         rows.iter()
-            .map(|r| ((r.actual - r.forecast) / scale).powi(2)),
+            .map(|r| elementary::powi((r.actual - r.forecast) / scale, 2)),
     )?;
     let r2 = 1. - error / baseline;
     Ok(r2.is_finite().then_some(r2))
@@ -363,8 +364,8 @@ pub fn predictive(spec: &PredictiveSpec) -> Result<PredictiveFit> {
         names: spec.names.clone(),
         horizon: h,
         n_obs: m,
-        rho: 1. - (n as f64).powf(-0.95),
-        bandwidth: (n as f64).cbrt().floor() as usize,
+        rho: 1. - elementary::pow(n as f64, -0.95),
+        bandwidth: elementary::cbrt(n as f64).floor() as usize,
         coefficients: vec![],
         covariance: None,
         std_errors: None,

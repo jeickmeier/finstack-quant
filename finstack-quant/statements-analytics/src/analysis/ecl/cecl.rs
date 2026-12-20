@@ -25,6 +25,7 @@
 //! - ASC 326-20 -- Financial Instruments: Credit Losses `docs/REFERENCES.md#asc-326-cecl`
 //! - FASB Staff Q&A 2019 -- Reasonable and Supportable Forecast Periods
 
+use finstack_quant_core::math::Compounding;
 use finstack_quant_core::math::probability::{compose_conditional_pds, hazard_to_pd, pd_to_hazard};
 use finstack_quant_core::{Error, Result};
 use serde::{Deserialize, Serialize};
@@ -319,7 +320,7 @@ impl<'a> CeclEngine<'a> {
             let mut weighted_ecl = 0.0;
             for (scenario, _) in active() {
                 let lgd = scenario.lgd_override.unwrap_or(exposure.lgd);
-                let df = self.discount_factor(exposure, t_recovery);
+                let df = self.discount_factor(exposure, t_recovery)?;
                 let ead = exposure.ead_at(0.0)?;
                 weighted_ecl += super::engine::weighted_allowance(
                     scenario.weight,
@@ -365,7 +366,7 @@ impl<'a> CeclEngine<'a> {
                 survival = (survival * (1.0 - cond_mpd)).max(0.0);
 
                 let lgd = scenario.lgd_override.unwrap_or(exposure.lgd);
-                let df = self.discount_factor(exposure, t_mid);
+                let df = self.discount_factor(exposure, t_mid)?;
                 scenario_ecl += uncond_mpd * lgd * exposure.ead_at(t_mid)? * df;
             }
             weighted_ecl += super::engine::weighted_allowance(scenario.weight, scenario_ecl)?;
@@ -417,11 +418,11 @@ impl<'a> CeclEngine<'a> {
                 && exposure.qualitative_flags.has_default_evidence())
     }
 
-    fn discount_factor(&self, exposure: &Exposure, t: f64) -> f64 {
+    fn discount_factor(&self, exposure: &Exposure, t: f64) -> Result<f64> {
         if self.config.discount_expected_losses {
-            1.0 / (1.0 + exposure.eir).powf(t)
+            Compounding::ANNUAL.df_from_rate(exposure.eir, t)
         } else {
-            1.0
+            Ok(1.0)
         }
     }
 

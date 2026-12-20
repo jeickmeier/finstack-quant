@@ -94,6 +94,8 @@ rust_decimal_macros = "1.40.0"
 criterion = { version = "0.8" }
 rustc-hash = "2.1"
 libm = "0.2.16"
+num-bigint = "0.4"
+num-rational = { version = "0.4", features = ["num-bigint"] }
 arrow = { version = "60", default-features = false, features = ["ffi", "ipc"] }
 
 # Build profiles
@@ -145,6 +147,11 @@ strip = "none"
 # Pure thin wasm-bindgen glue; .cargo/config.toml sets -C debuginfo=0 on wasm32.
 opt-level = 0
 strip = "none"
+
+[profile.coverage]
+# Keep dev assertions, but optimize the instrumented pricing tests.
+inherits = "dev"
+opt-level = 2
 
 [profile.release]
 opt-level = 3

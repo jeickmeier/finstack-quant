@@ -1,10 +1,10 @@
 //! Numerically stable logarithms of positive ratios and proportional changes.
 
+use super::elementary::{LN_2_TAIL, exp, expm1, log, log1p};
 use super::interp::exact_f64_eq;
 use super::stats;
-use num_bigint::BigInt;
-use num_rational::BigRational;
-use num_traits::{Float, ToPrimitive, Zero};
+use super::stats::exact::{exact_dot, rational_to_f64};
+use num_traits::Zero;
 
 #[inline]
 fn diff_of_products(a: f64, b: f64, c: f64, d: f64) -> f64 {
@@ -12,13 +12,6 @@ fn diff_of_products(a: f64, b: f64, c: f64, d: f64) -> f64 {
     let err = (-c).mul_add(d, cd);
     let dop = a.mul_add(b, -cd);
     dop + err
-}
-
-#[inline]
-fn decode_int_exp(x: f64) -> (BigInt, i32) {
-    let (m, e, s) = Float::integer_decode(x);
-    let mant = BigInt::from(m) * i64::from(s);
-    (mant, i32::from(e))
 }
 
 #[cold]
@@ -30,57 +23,14 @@ fn exact_diff_of_products_over_product(
     den_a: f64,
     den_b: f64,
 ) -> Option<f64> {
-    if a == 0.0 || b == 0.0 {
-        let (mc, ec) = decode_int_exp(c);
-        let (md, ed) = decode_int_exp(d);
-        let (mda, eda) = decode_int_exp(den_a);
-        let (mdb, edb) = decode_int_exp(den_b);
-        let num_int = -(mc * md);
-        let den_int = mda * mdb;
-        let num_bits = num_int.bits() as i32;
-        let den_bits = den_int.bits() as i32;
-        let q_bits = num_bits - den_bits;
-        let mant = if q_bits >= 0 {
-            BigRational::new(num_int, den_int << (q_bits as usize))
-        } else {
-            BigRational::new(num_int << ((-q_bits) as usize), den_int)
-        };
-        let mant_f64 = mant.to_f64()?;
-        let val = stats::ldexp(mant_f64, (ec + ed) - (eda + edb) + q_bits);
-        return (val.is_finite() && val != 0.0).then_some(stats::normalize_zero(val));
+    // Keep the product exponents exact through division. Rounding a scaled
+    // mantissa first would round twice for a subnormal quotient.
+    let numerator = exact_dot(&[a, -c], &[b, d]).ok()?;
+    let denominator = exact_dot(&[den_a], &[den_b]).ok()?;
+    if denominator.is_zero() {
+        return None;
     }
-    let (ma, ea) = decode_int_exp(a);
-    let (mb, eb) = decode_int_exp(b);
-    let (mc, ec) = decode_int_exp(c);
-    let (md, ed) = decode_int_exp(d);
-    let (mda, eda) = decode_int_exp(den_a);
-    let (mdb, edb) = decode_int_exp(den_b);
-
-    let exp_ab = ea + eb;
-    let exp_cd = ec + ed;
-    let min_exp = exp_ab.min(exp_cd);
-    let ab_int = (ma * mb) << ((exp_ab - min_exp) as usize);
-    let cd_int = if c == 0.0 || d == 0.0 {
-        BigInt::zero()
-    } else {
-        (mc * md) << ((exp_cd - min_exp) as usize)
-    };
-    let diff_int = ab_int - cd_int;
-    if diff_int.is_zero() {
-        return Some(0.0);
-    }
-    let den_int = mda * mdb;
-    let num_bits = diff_int.bits() as i32;
-    let den_bits = den_int.bits() as i32;
-    let q_bits = num_bits - den_bits;
-    let mant = if q_bits >= 0 {
-        BigRational::new(diff_int, den_int << (q_bits as usize))
-    } else {
-        BigRational::new(diff_int << ((-q_bits) as usize), den_int)
-    };
-    let mant_f64 = mant.to_f64()?;
-    let val = stats::ldexp(mant_f64, min_exp - (eda + edb) + q_bits);
-    (val.is_finite() && val != 0.0).then_some(stats::normalize_zero(val))
+    rational_to_f64(&(numerator / denominator)).ok()
 }
 
 /// Evaluate `ln((a * b) / (c * d))` for strictly positive finite inputs with `frexp` scaling,
@@ -106,17 +56,17 @@ pub(crate) fn checked_log_cross_ratio(a: f64, b: f64, c: f64, d: f64) -> f64 {
                     return 0.0;
                 }
                 if rel > -1.0 && rel.is_finite() {
-                    let out = rel.ln_1p();
+                    let out = log1p(rel);
                     if out.is_finite() && out != 0.0 {
                         return stats::normalize_zero(out);
                     }
                 }
             }
-            return (diff / den).ln_1p();
+            return log1p(diff / den);
         }
     }
 
-    ((ma * mb) / (mc * md)).ln() + f64::from(exp_diff) * std::f64::consts::LN_2
+    log((ma * mb) / (mc * md)) + f64::from(exp_diff) * std::f64::consts::LN_2
 }
 
 /// Compute `ln((a * b) / (c * d))` with validation, exponent scaling, and exact
@@ -305,9 +255,9 @@ pub fn stable_positive_log_ratio(num: f64, den: f64) -> crate::Result<f64> {
     let ratio = if num >= 1e-290 && den >= 1e-290 {
         let q = num / den;
         if (0.5..=2.0).contains(&q) {
-            ((num - den) / den).ln_1p()
+            log1p((num - den) / den)
         } else if (1e-290..=1e290).contains(&q) {
-            q.ln()
+            log(q)
         } else {
             log_ratio_scaled(num, den)
         }
@@ -331,10 +281,10 @@ fn log_ratio_scaled(num: f64, den: f64) -> f64 {
         let n_scaled = stats::ldexp(mn, exp_diff);
         let q = n_scaled / md;
         if (0.5..=2.0).contains(&q) {
-            return ((n_scaled - md) / md).ln_1p();
+            return log1p((n_scaled - md) / md);
         }
     }
-    (mn / md).ln() + f64::from(exp_diff) * std::f64::consts::LN_2
+    log(mn / md) + f64::from(exp_diff) * std::f64::consts::LN_2
 }
 
 /// Evaluate `anchor * exp(total_log)` for strictly positive `anchor` using
@@ -360,7 +310,7 @@ pub fn scale_mul_exp(anchor: f64, total_log: f64) -> crate::Result<f64> {
         return Ok(anchor);
     }
     if total_log.abs() < 1e-4 {
-        let candidate = anchor.mul_add(total_log.exp_m1(), anchor);
+        let candidate = anchor.mul_add(expm1(total_log), anchor);
         if candidate.is_finite() && candidate > 0.0 {
             return Ok(candidate);
         }
@@ -374,8 +324,11 @@ pub fn scale_mul_exp(anchor: f64, total_log: f64) -> crate::Result<f64> {
             "scaled exponential factor overflowed or underflowed f64".into(),
         ));
     };
-    let rem = total_log - f64::from(k) * std::f64::consts::LN_2;
-    let out = stats::ldexp(ma * rem.exp(), ea + k);
+    // A single rounded k*ln(2) would lose hundreds of ulps in the restored
+    // level for large opposing anchor exponents and log increments.
+    let rem = (-k_float).mul_add(std::f64::consts::LN_2, total_log);
+    let rem = (-k_float).mul_add(LN_2_TAIL, rem);
+    let out = stats::ldexp(ma * exp(rem), ea + k);
     if !out.is_finite() || out <= 0.0 {
         return Err(crate::Error::Validation(
             "scaled exponential factor overflowed or underflowed f64".into(),

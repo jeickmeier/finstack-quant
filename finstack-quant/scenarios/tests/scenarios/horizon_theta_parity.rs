@@ -182,6 +182,17 @@ fn assert_theta_parity(
     period: &str,
 ) {
     let theta = valuation_theta(inst.as_ref(), market, as_of, period);
+    assert_roll_carry(name, inst, market, as_of, period, theta);
+}
+
+fn assert_roll_carry(
+    name: &str,
+    inst: Arc<dyn Instrument>,
+    market: &MarketContext,
+    as_of: Date,
+    period: &str,
+    expected: f64,
+) {
     let mut roll_market = market.clone();
     let mut portfolio = vec![inst.clone_box()];
     let report = apply_roll(&mut roll_market, as_of, period, &mut portfolio);
@@ -197,8 +208,8 @@ fn assert_theta_parity(
         .map(|(_, m)| m.amount())
         .unwrap_or_else(|| panic!("{name}: missing carry row"));
     assert!(
-        (roll_carry - theta).abs() < 1e-5,
-        "{name}: time roll carry {roll_carry} != theta {theta}"
+        (roll_carry - expected).abs() < 1e-5,
+        "{name}: time roll carry {roll_carry} != expected {expected}"
     );
 
     let horizon = compute_horizon_return(
@@ -212,8 +223,8 @@ fn assert_theta_parity(
     )
     .unwrap_or_else(|e| panic!("{name}: compute_horizon_return failed: {e}"));
     assert!(
-        (horizon.attribution.carry.amount() - theta).abs() < 1e-5,
-        "{name}: horizon carry {} != theta {theta}",
+        (horizon.attribution.carry.amount() - expected).abs() < 1e-5,
+        "{name}: horizon carry {} != expected {expected}",
         horizon.attribution.carry.amount()
     );
     assert!(
@@ -254,6 +265,8 @@ fn zero_shock_roll_and_horizon_match_theta_across_fixed_instruments() {
     let mut vs = VarianceSwap::example().expect("variance swap");
     vs.start_date = as_of;
     vs.maturity = date!(2025 - 01 - 01);
+    vs.settlement_date = date!(2025 - 01 - 02);
+    vs.publication.as_of = as_of;
     let vs_market = MarketContext::new()
         .insert(flat_disc("USD-OIS", as_of, 0.96))
         .expect("disc")
@@ -263,12 +276,28 @@ fn zero_shock_roll_and_horizon_match_theta_across_fixed_instruments() {
             MarketScalar::price(Money::new(100.0, Currency::USD).expect("spot")),
         )
         .insert_price("SPX-DIVYIELD", MarketScalar::unitless(0.01).expect("div"));
-    assert_theta_parity("variance_swap_1m", Arc::new(vs), &vs_market, as_of, "1M");
+    // Independent erfc Black prices on the nine strikes and 64 trapezoids
+    // per wing. ACT/365F, 251 USNY returns, 21 held close-to-close
+    // returns at zero. Initial and terminal values 98522.56464929864
+    // and 83106.69115546411, respectively.
+    let equity_carry = -15415.87349383453;
+    let theta = valuation_theta(&vs, &vs_market, as_of, "1M");
+    assert!((theta - equity_carry).abs() < 1e-5, "equity theta {theta}");
+    assert_roll_carry(
+        "variance_swap_1m",
+        Arc::new(vs),
+        &vs_market,
+        as_of,
+        "1M",
+        equity_carry,
+    );
 
     // 4. FxVarianceSwap crossing close observations without a market price series.
     let mut fx_vs = FxVarianceSwap::example().expect("fx variance swap");
     fx_vs.start_date = as_of;
     fx_vs.maturity = date!(2025 - 01 - 01);
+    fx_vs.settlement_date = date!(2025 - 01 - 02);
+    fx_vs.publication.as_of = as_of;
     let fx_vs_market = MarketContext::new()
         .insert(flat_disc("USD-OIS", as_of, 0.96))
         .expect("usd")
@@ -281,12 +310,18 @@ fn zero_shock_roll_and_horizon_match_theta_across_fixed_instruments() {
             0.12,
         ))
         .insert_price("EURUSD", MarketScalar::unitless(1.10).expect("fx spot"));
-    assert_theta_parity(
+    // Same quadrature, 247 joint-calendar returns at 12% Black.
+    // Initial and terminal values -15143.075122561491 and 21218.21802903944.
+    let fx_carry = 36361.29315160093;
+    let theta = valuation_theta(&fx_vs, &fx_vs_market, as_of, "1M");
+    assert!((theta - fx_carry).abs() < 1e-5, "fx theta {theta}");
+    assert_roll_carry(
         "fx_variance_swap_1m",
         Arc::new(fx_vs),
         &fx_vs_market,
         as_of,
         "1M",
+        fx_carry,
     );
 
     // 5. FiIndexTotalReturnSwap crossing reset boundaries.
@@ -895,4 +930,120 @@ fn attribution_isolates_vol_shock_without_masking_on_rolled_instruments() {
         "bucketed vol_pnl must be positive under +25% 1Y ATM vol shock, got {}",
         bucket_res.attribution.vol_pnl
     );
+}
+
+#[test]
+fn variance_roll_freezes_official_information_and_settles_once() {
+    use finstack_quant_valuations::metrics::collect_period_cash;
+    let start = date!(2025 - 01 - 02);
+    let next = date!(2025 - 01 - 03);
+    let last = date!(2025 - 01 - 06);
+    let due = date!(2025 - 01 - 07);
+    let after = date!(2025 - 01 - 08);
+    let mut equity = VarianceSwap::example().unwrap();
+    equity.start_date = start;
+    equity.maturity = last;
+    equity.settlement_date = due;
+    equity.publication.as_of = start;
+    let mut fx = FxVarianceSwap::example().unwrap();
+    fx.start_date = start;
+    fx.maturity = last;
+    fx.settlement_date = due;
+    fx.publication.as_of = start;
+    let official = equity.publication.authority();
+    let instruments: [(&str, Arc<dyn Instrument>); 2] =
+        [("SPX", Arc::new(equity)), ("EURUSD", Arc::new(fx))];
+    for (id, instrument) in instruments {
+        let mut surface = VolSurface::builder(format!("{id}-VOL"))
+            .expiry_clock(
+                VolatilityClock::new(start, DayCount::Act365F, DayCountContextState::default())
+                    .unwrap(),
+            )
+            .expiries(&[0.25, 1.])
+            .secondary_values(&[50., 75., 90., 100., 110., 125., 150.])
+            .secondary_axis(VolSurfaceAxis::Strike)
+            .quote_type(VolQuoteType::BlackLognormal)
+            .interpolation_mode(VolInterpolationMode::Vol);
+        for _ in 0..2 {
+            surface = surface.row(&[0.20; 7]);
+        }
+        let empty = MarketContext::new()
+            .insert(flat_disc("USD-OIS", start, 1.))
+            .unwrap()
+            .insert(flat_disc("EUR-OIS", start, 1.))
+            .unwrap()
+            .insert_price(id, MarketScalar::unitless(101.).unwrap())
+            .insert_price("SPX-DIVYIELD", MarketScalar::unitless(0.).unwrap())
+            .insert_surface(surface.build().unwrap());
+        let series = ScalarTimeSeries::new(
+            id,
+            vec![(start, 100.), (next, 102.), (last, 101.)],
+            None,
+            SeriesInterpolation::Step,
+            SeriesExtrapolation::Error,
+        )
+        .unwrap()
+        .with_authority(official.clone())
+        .unwrap();
+        let market = empty.clone().insert_series(series);
+        assert!(
+            instrument
+                .theta_observed_state(&empty, start, last, instrument.default_model())
+                .is_err()
+        );
+        assert!(
+            instrument
+                .theta_observed_state(&market, start, start, instrument.default_model())
+                .unwrap()
+                .is_none()
+        );
+        // Independent erfc Black premiums, seven strikes, 64 trapezoids per
+        // wing at 20%, zero carry. A=252, USD 1m, strike .04. The frozen
+        // live level 101 fills the Jan 3 and Jan 6 scenario closes. Neither
+        // stored future row belongs to the opening information set.
+        for (period, close, terminal, cash, pnl) in [
+            ("1D", next, 170143.57661191194, 0., -23482.613938850758),
+            ("4D", last, -27524.85540497389, 0., -221151.0459557366),
+            ("5D", due, -27524.85540497389, 0., -221151.0459557366),
+            ("6D", after, 0., -27524.85540497389, -221151.0459557366),
+        ] {
+            let theta = valuation_theta(instrument.as_ref(), &market, start, period);
+            assert!((theta - pnl).abs() < 1e-5, "{id} {period} theta {theta}");
+            let period_cash =
+                collect_period_cash(instrument.as_ref(), &market, start, close, Currency::USD)
+                    .unwrap();
+            assert!((period_cash.total.amount() - cash).abs() < 1e-7);
+            let result = compute_horizon_return(
+                &instrument,
+                &market,
+                start,
+                &roll_scenario(period),
+                Some(AttributionMethod::Parallel),
+                None,
+                None,
+            )
+            .unwrap();
+            assert!((result.initial_value.amount() - 193626.1905507627).abs() < 1e-5);
+            assert!(
+                (result.terminal_value.amount() - terminal).abs() < 1e-5,
+                "{id} {period} terminal {:?}",
+                result.terminal_value
+            );
+            assert!(
+                (result.attribution.total_pnl.amount() - pnl).abs() < 1e-5,
+                "{id} {period} pnl {:?}",
+                result.attribution.total_pnl
+            );
+        }
+        let original = market.get_series(id).unwrap();
+        assert_eq!(original.get_value_exact(next).unwrap(), 102.);
+        assert_eq!(original.get_value_exact(last).unwrap(), 101.);
+        // The subsequently released official 100, 102, 101 path gives a
+        // different payment from the held-spot projection.
+        let actual = instrument.value(&market, due).unwrap();
+        assert!((actual.amount() - 21640.685922080058).abs() < 1e-7);
+        let paid =
+            collect_period_cash(instrument.as_ref(), &market, due, after, Currency::USD).unwrap();
+        assert!((paid.total.amount() - 21640.685922080058).abs() < 1e-7);
+    }
 }

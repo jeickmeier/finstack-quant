@@ -294,14 +294,23 @@ pub(crate) fn carry_credit_decomposition(
     let pc_share_of_s = beta_pc * g_anchor;
 
     let mut level_share_of_s: Vec<f64> = vec![0.0; num_levels];
-    for (k, share) in level_share_of_s.iter_mut().enumerate() {
-        let bucket = model.hierarchy.bucket_path(&issuer_row.tags, k);
-        let lk_value = match (bucket, model.anchor_state.by_level.get(k)) {
-            (Some(b), Some(level_anchor)) => level_anchor.values.get(&b).copied().unwrap_or(0.0),
-            _ => 0.0,
-        };
-        let beta_k = issuer_row.betas.levels.get(k).copied().unwrap_or(0.0);
-        *share = beta_k * lk_value;
+    // A supplied model may have no level anchors. Where anchors exist,
+    // require the complete active path. Folded levels contribute zero.
+    for (k, anchor) in model.anchor_state.by_level.iter().enumerate() {
+        let beta = issuer_row.betas.levels[k];
+        if beta == 0.0 {
+            continue;
+        }
+        let level = model
+            .hierarchy
+            .bucket_path(&issuer_row.tags, k)
+            .and_then(|path| anchor.values.get(&path))
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation(format!(
+                    "missing credit anchor for issuer {issuer_id} at level {k}"
+                ))
+            })?;
+        level_share_of_s[k] = beta * level;
     }
     let adder_of_s = issuer_row.adder_at_anchor;
 
@@ -419,8 +428,9 @@ mod tests {
         tags.insert("rating".to_string(), "B".to_string());
         tags.insert("region".to_string(), "US".to_string());
 
-        CreditFactorModel {
+        CreditFactorModel::try_from(finstack_quant_factor::credit::hierarchy::CreditModelData {
             schema: CreditFactorModelSchema::CURRENT,
+            source: finstack_quant_factor::credit::hierarchy::CreditModelSource::Supplied,
             as_of: create_date(2024, Month::March, 29).unwrap(),
             calibration_window: DateRange {
                 start: create_date(2022, Month::March, 29).unwrap(),
@@ -438,20 +448,24 @@ mod tests {
             use_returns_or_levels: finstack_quant_factor::credit::calibration::PanelSpace::Returns,
             bucket_weighting: finstack_quant_factor::credit::calibration::BucketWeighting::Equal,
             config: empty_factor_config(),
-            issuer_betas: vec![IssuerBetaRow {
-                issuer_id: IssuerId::new("ISSUER-B"),
-                tags: IssuerTags(tags),
-                mode: IssuerBetaMode::IssuerBeta,
-                betas: IssuerBetas {
+            issuer_betas: vec![{
+                let betas = IssuerBetas {
                     pc: 1.0,
                     levels: vec![1.0, 1.0],
-                },
-                adder_at_anchor: 20.0,
-                adder_vol_annualized: 0.0,
-                adder_vol_source: AdderVolSource::Default,
-                fit_quality: None,
-                level_fit_quality: vec![],
-                spread_duration: 1.0,
+                };
+                IssuerBetaRow {
+                    issuer_id: IssuerId::new("ISSUER-B"),
+                    tags: IssuerTags(tags),
+                    mode: IssuerBetaMode::IssuerBeta,
+                    loadings: betas.supplied_loadings(),
+                    betas,
+                    adder_at_anchor: 20.0,
+                    adder_vol_annualized: 0.0,
+                    adder_vol_source: AdderVolSource::CallerSupplied,
+                    fit_quality: None,
+                    level_fit_quality: vec![],
+                    spread_duration: 1.0,
+                }
             }],
             anchor_state: LevelsAtAnchor {
                 pc: 100.0,
@@ -460,7 +474,10 @@ mod tests {
             static_correlation: FactorCorrelationMatrix::identity(vec![]),
             vol_state: VolState {
                 factors: std::collections::BTreeMap::new(),
-                idiosyncratic: std::collections::BTreeMap::new(),
+                idiosyncratic: std::collections::BTreeMap::from([(
+                    IssuerId::new("ISSUER-B"),
+                    finstack_quant_factor::credit::hierarchy::VolModel::Sample { variance: 0.0 },
+                )]),
             },
             factor_histories: None,
             diagnostics: CreditCalibrationDiagnostics {
@@ -471,7 +488,8 @@ mod tests {
                 tag_taxonomy: std::collections::BTreeMap::new(),
                 covariance: None,
             },
-        }
+        })
+        .expect("valid supplied credit model")
     }
 
     fn credit_bond(curve_id: &CurveId) -> Bond {

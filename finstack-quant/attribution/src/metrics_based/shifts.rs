@@ -6,7 +6,7 @@ use finstack_quant_core::market_data::diff::{
     zero_rate_difference,
 };
 use finstack_quant_core::market_data::term_structures::HazardCurve;
-use finstack_quant_core::math::stats;
+use finstack_quant_core::math::{elementary, stats};
 use finstack_quant_core::types::CurveId;
 
 #[inline]
@@ -732,7 +732,7 @@ fn measure_inflation_curve_tenor_shifts_bp(
         let diff_bp = if delta_r <= 0.0 && 0.0 <= delta_r {
             0.0
         } else {
-            r0.exp() * delta_r.exp_m1() * 10_000.0
+            elementary::exp(r0) * elementary::expm1(delta_r) * 10_000.0
         };
         if !diff_bp.is_finite() {
             return Err(Error::Validation(format!(

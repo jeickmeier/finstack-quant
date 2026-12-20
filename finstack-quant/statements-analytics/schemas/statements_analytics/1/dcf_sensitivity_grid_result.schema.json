@@ -947,11 +947,11 @@
         [
           {
             "change": {
-              "amount": "0.0213603173469",
+              "amount": "0.021360317347",
               "currency": "USD"
             },
             "enterprise_value": {
-              "amount": "1249.8004689992779",
+              "amount": "1249.800468999278",
               "currency": "USD"
             },
             "level": 0.01,
@@ -978,11 +978,11 @@
         [
           {
             "change": {
-              "amount": "-249.9676384399769",
+              "amount": "-249.9676384399768",
               "currency": "USD"
             },
             "enterprise_value": {
-              "amount": "999.8114702419541",
+              "amount": "999.8114702419542",
               "currency": "USD"
             },
             "level": 0.01,
@@ -990,11 +990,11 @@
           },
           {
             "change": {
-              "amount": "-138.8803349570622",
+              "amount": "-138.880334957062",
               "currency": "USD"
             },
             "enterprise_value": {
-              "amount": "1110.8987737248688",
+              "amount": "1110.898773724869",
               "currency": "USD"
             },
             "level": 0.02,

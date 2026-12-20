@@ -1,7 +1,11 @@
 use crate::{
-    PValueAdjustment, adjust_p_values, check_workspace, regression::linear::negligible_residual,
-    scaled_levels, series::correlogram::bartlett_hac, series::reversion::ar1_fit,
+    PValueAdjustment, adjust_p_values, check_workspace,
+    regression::linear::negligible_residual,
+    scaled_levels,
+    series::correlogram::bartlett_hac,
+    series::reversion::{ar1_fit, ar1_log_decay},
 };
+use finstack_quant_core::math::elementary;
 use finstack_quant_core::{
     Error, Result,
     math::{
@@ -113,10 +117,10 @@ pub fn kpss(y: &[f64], spec: &KpssSpec) -> Result<KpssTest> {
     let mut squares = NeumaierAccumulator::new();
     for &e in &residuals {
         partial.add(e)?;
-        squares.add(partial.get_total()?.powi(2))?;
+        squares.add(elementary::powi(partial.get_total()?, 2))?;
     }
     let sum = squares.get_total()?;
-    let statistic = sum / (n as f64).powi(2) / variance;
+    let statistic = sum / elementary::powi(n as f64, 2) / variance;
     if !statistic.is_finite() || statistic <= 0.0 {
         return Err(Error::Internal("Unresolved KPSS long-run variance".into()));
     }
@@ -211,10 +215,10 @@ pub fn variance_ratio(y: &[f64], horizons: &[usize]) -> Result<VarianceRatioTest
     let drift = (x[n] - x[0]) / n as f64;
     let squares: Vec<_> = x
         .windows(2)
-        .map(|w| (w[1] - w[0] - drift).powi(2))
+        .map(|w| elementary::powi(w[1] - w[0] - drift, 2))
         .collect();
     let total = neumaier_sum(squares.iter().copied())?;
-    if total <= n as f64 * (f64::EPSILON * 8.).powi(2) {
+    if total <= n as f64 * elementary::powi(f64::EPSILON * 8., 2) {
         return Err(Error::Validation(
             "Variance ratios require varying increments".into(),
         ));
@@ -222,7 +226,7 @@ pub fn variance_ratio(y: &[f64], horizons: &[usize]) -> Result<VarianceRatioTest
     let mut deltas = Vec::with_capacity(max - 1);
     for lag in 1..max {
         let products = squares[lag..].iter().zip(&squares).map(|(a, b)| a * b);
-        deltas.push(neumaier_sum(products)? / total.powi(2));
+        deltas.push(neumaier_sum(products)? / elementary::powi(total, 2));
     }
     let mut tests = Vec::with_capacity(horizons.len());
     for &horizon in horizons {
@@ -231,7 +235,7 @@ pub fn variance_ratio(y: &[f64], horizons: &[usize]) -> Result<VarianceRatioTest
             x[horizon..]
                 .iter()
                 .zip(&x)
-                .map(|(a, b)| (a - b - q * drift).powi(2)),
+                .map(|(a, b)| elementary::powi(a - b - q * drift, 2)),
         )?;
         let divisor = q * (n + 1 - horizon) as f64 * (1.0 - q / n as f64);
         let ratio = (sum / divisor) / (total / (n - 1) as f64);
@@ -239,7 +243,7 @@ pub fn variance_ratio(y: &[f64], horizons: &[usize]) -> Result<VarianceRatioTest
             deltas[..horizon - 1]
                 .iter()
                 .enumerate()
-                .map(|(j, d)| d * (2.0 * (1.0 - (j + 1) as f64 / q)).powi(2)),
+                .map(|(j, d)| d * elementary::powi(2.0 * (1.0 - (j + 1) as f64 / q), 2)),
         )?;
         let statistic = (ratio - 1.0) / variance.sqrt();
         if !statistic.is_finite() {
@@ -347,7 +351,7 @@ pub fn ou_fit(y: &[f64], time_step: f64) -> Result<OuFit> {
         return Err(Error::Validation("An OU fit needs 0 < phi < 1".into()));
     };
     let stationary_std = ar.stationary_std()?;
-    let speed = -phi.ln() / time_step;
+    let speed = -ar1_log_decay(phi) / time_step;
     let diffusion = stationary_std * speed.sqrt() * std::f64::consts::SQRT_2;
     let half_life = std::f64::consts::LN_2 / speed;
     if [speed, stationary_std, diffusion, half_life]

@@ -1,5 +1,6 @@
 //! McCracken–Ng stationarity transformations for a single numeric series.
 
+use finstack_quant_core::math::elementary;
 use finstack_quant_core::math::{
     proportional_change, scale_mul_exp, scale_mul_one_plus, stable_log_cross_ratio,
     stable_positive_log_ratio, stable_second_growth_diff, summation::NeumaierAccumulator,
@@ -91,7 +92,7 @@ pub fn transform(values: &[f64], code: u8) -> Result<Vec<f64>> {
             .windows(3)
             .map(|triple| (triple[2] - triple[1]) - (triple[1] - triple[0]))
             .collect(),
-        4 => values.iter().map(|value| value.ln()).collect(),
+        4 => values.iter().map(|value| elementary::log(*value)).collect(),
         5 => values
             .windows(2)
             .map(|pair| stable_positive_log_ratio(pair[1], pair[0]))
@@ -157,7 +158,7 @@ pub fn inverse_transform(values: &[f64], code: u8, anchors: &[f64]) -> Result<Ve
     }
     if code == 4 {
         let levels = validate_output(
-            values.iter().map(|value| value.exp()).collect(),
+            values.iter().map(|value| elementary::exp(*value)).collect(),
             "inverse values",
         )?;
         validate_positive(&levels, "inverse values")?;

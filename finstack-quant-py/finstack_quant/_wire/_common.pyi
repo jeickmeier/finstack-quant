@@ -242,26 +242,6 @@ import datetime
 
 from typing import Any, Literal, NotRequired, TypedDict
 
-class BucketPeerProxy(TypedDict):
-    peer_bucket: str
-    """
-    Dotted bucket path used as proxy (e.g. `"IG.EU.FIN"`).
-    """
-
-class AdderVolSourceBucketPeerProxy(TypedDict):
-    """
-    Proxied from the peer-bucket distribution.
-    """
-
-    bucket_peer_proxy: BucketPeerProxy
-
-AdderVolSource: TypeAlias = (
-    Literal["from_history"] | AdderVolSourceBucketPeerProxy | Literal["caller_supplied"] | Literal["default"]
-)
-"""
-Source provenance of an issuer's idiosyncratic vol estimate.
-"""
-
 class AdvancingPolicyNone(TypedDict):
     """
     The servicer advances nothing; delinquent balances simply stop paying.
@@ -971,6 +951,29 @@ class BasketExpenseNone(TypedDict):
 
     type: Literal["none"]
 
+class TowardOne(TypedDict):
+    alpha: float
+    """
+    Shrinkage weight in `[0, 1]`.
+    """
+
+class BetaShrinkageTowardOne(TypedDict):
+    """
+    Convex shrinkage toward 1.0: `β ← (1 - α) · β_fit + α · 1.0`.
+    """
+
+    toward_one: TowardOne
+
+BetaShrinkage: TypeAlias = Literal["none"] | BetaShrinkageTowardOne
+"""
+OLS β shrinkage rule.
+"""
+
+BetaSource: TypeAlias = Literal["fitted", "elected", "folded", "unit_proxy", "supplied"]
+"""
+How a published loading was selected.
+"""
+
 BinOp: TypeAlias = Literal["add", "sub", "mul", "div", "mod", "eq", "ne", "lt", "le", "gt", "ge", "and", "or"]
 """
 Binary operators for expressions.
@@ -1162,6 +1165,18 @@ the per-variant docs before interpreting a value:
 | `Nav`              | NAV01           | relative percent     |
 | `BasketMark`       | BasketMarkShock | relative percent     |
 """
+
+class BucketSizeThresholds(TypedDict):
+    """
+    Per-level minimum-bucket-size thresholds used to gate fold-up of sparse
+    hierarchy buckets.
+    """
+
+    per_level: list[int]
+    """
+    Threshold per hierarchy level. Levels beyond `per_level.len()` use the
+    default of 5.
+    """
 
 BucketWeighting: TypeAlias = Literal["equal", "dts"]
 """
@@ -1906,6 +1921,25 @@ Allows copula selection without constructing the full model,
 enabling deferred construction with market data.
 """
 
+class CorrelationRepairConfig(TypedDict):
+    """
+    Controls for nearest-correlation PSD projection under
+    [`CovarianceStrategy::FullSampleRepaired`] and [`CovarianceStrategy::Ridge`].
+    """
+
+    max_distance: NotRequired[float]
+    """
+    Maximum allowed Frobenius distance `||rho_repaired - rho_raw||_F`.
+    """
+    max_iter: NotRequired[int]
+    """
+    Maximum Higham alternating-projection iterations (must be `>= 1`).
+    """
+    tol: NotRequired[float]
+    """
+    Frobenius convergence tolerance in `(0, 1)`.
+    """
+
 class CorrelationStructureFlat(TypedDict):
     """
     Correlation structure specification.
@@ -1954,6 +1988,27 @@ stochastic structured credit modeling.
 CorrelationWire: TypeAlias = float
 """
 Finite correlation coefficient in the closed interval `[-1, 1]`.
+"""
+
+class Ridge(TypedDict):
+    alpha: float
+    """
+    Ridge regularisation in annualized **bp²**; must be `>= 0`.
+    """
+
+class CovarianceStrategyRidge(TypedDict):
+    """
+    Sample correlation (PSD-repaired if needed) plus diagonal ridge:
+    Σ = D·ρ·D + α·I. Requires `alpha >= 0`. See design spec §4.1.
+    """
+
+    ridge: Ridge
+
+CovarianceStrategy: TypeAlias = (
+    Literal["diagonal"] | CovarianceStrategyRidge | Literal["full_sample_repaired"] | Literal["ledoit_wolf"]
+)
+"""
+Strategy for assembling the factor covariance matrix.
 """
 
 class RateIncrease(TypedDict):
@@ -3596,7 +3651,7 @@ class FitQuality(TypedDict):
 
     n_obs: int
     """
-    Number of monthly observations used in the regression.
+    Number of aligned observations used in the regression.
     """
     r_squared: float
     """
@@ -3604,7 +3659,7 @@ class FitQuality(TypedDict):
     """
     residual_std: float
     """
-    Residual standard deviation of the through-origin peel residual
+    Root mean square of the applied through-origin peel residual
     `y − β x` in basis points of spread move.
     """
 
@@ -4332,6 +4387,33 @@ Built-in variants (`Rating`, `Region`, `Sector`) have canonical tag keys.
 such as `"Currency"` or `"AssetType"`.
 """
 
+class HistoryPanel(TypedDict):
+    """
+    Issuer-spread history aligned to a complete regular date grid.
+
+    `dates` is the sorted observation grid. `spreads[issuer]` has length
+    `dates.len()`. Every entry must be `Some(decimal_spread)` — gaps and
+    `None` are rejected at calibration. Callers pass **decimal** spreads
+    (`0.01` = 100 bp).
+
+    Every spread must lie in the open decimal band `(-0.5, 2.0)` — i.e.
+    below 20,000 bp. Deeply distressed quotes at or above 200% running-spread
+    equivalents are rejected as looking like basis points; such names must be
+    excluded from the calibration universe.
+    """
+
+    dates: list[DateWire]
+    """
+    Observation dates (sorted ascending).
+    """
+    spreads: dict[str, list[float | None]]
+    """
+    Per-issuer decimal spread series aligned with [`dates`][Self::dates].
+
+    Each vector must be fully observed (`Some` at every date). Values are
+    decimal (`0.01` = 100 bp), converted to bp at calibrate entry.
+    """
+
 class HullWhiteCalibrationParamsDict(TypedDict):
     """
     Validated constant-parameter Hull-White one-factor model.
@@ -4754,19 +4836,8 @@ class IssuerBetas(TypedDict):
     `pc` is the loading on the generic (PC) factor.
     `levels[i]` is the loading on the bucket factor at hierarchy level `i`.
 
-    For `BucketOnly` issuers every component is `1.0` by convention.
-
-    # The `0.0` level-beta sentinel
-
-    `levels[i] == 0.0` marks a level that was **folded** during calibration
-    (the issuer's bucket was below the size threshold). The matcher and
-    `enumerate_factor_ids` skip such levels. A *fitted* beta of exactly `0.0`
-    is indistinguishable from the sentinel, and that is deliberate: every
-    consumer scales by the beta (exposure `= β·CS01`, stress shift `= β·shock`,
-    attribution `= β·ΔL`), so skipping the level and emitting a zero-beta
-    entry produce identical numbers. The degenerate-regressor guard in
-    calibration additionally maps near-zero-information fits to the unit-beta
-    fallback rather than to `0.0`.
+    Consult the ordered loading decisions for provenance. A fitted zero
+    and a skipped hierarchy level both have zero systematic exposure.
     """
 
     levels: list[float]
@@ -4966,6 +5037,32 @@ LoadPhase: TypeAlias = Literal["parse", "version", "structure", "semantic", "has
 """
 Stage of persisted artifact loading that produced a diagnostic.
 """
+
+class LoadingDecision(TypedDict):
+    """
+    One loading selection in generic-then-hierarchy order.
+    """
+
+    aligned_count: int
+    """
+    Available fit pairs, zero for decisions without a regression sample.
+    """
+    applied: float
+    """
+    Final dimensionless factor coefficient.
+    """
+    raw_slope: NotRequired[float | None]
+    """
+    Centered OLS slope before shrinkage, present only for a fit.
+    """
+    reason: NotRequired[str | None]
+    """
+    Identification failure for an authorized unit proxy.
+    """
+    source: BetaSource
+    """
+    Origin of the applied coefficient.
+    """
 
 LocalVolGridKind: TypeAlias = Literal["explicit", "pointwise", "calibrated"]
 """
@@ -8106,6 +8203,11 @@ idiosyncratic adder is calibrated per issuer) from generic / unattributed
 residual sources used by other decomposers.
 """
 
+ResidualUnavailable: TypeAlias = Literal["singleton", "insufficient_history"]
+"""
+Reason the issuer cannot supply an independent residual volatility estimate.
+"""
+
 class ResolvedCompositeLeg(TypedDict):
     """
     Immutable resolved quantity for one top-level composite leg.
@@ -8729,6 +8831,24 @@ class SensitivityStep(TypedDict):
     key-rate and repriced rows.
     """
 
+class SeriesAuthority(TypedDict):
+    """
+    Publication identity shared by the observations in an official series.
+    """
+
+    basis: str
+    """
+    Level basis, including any corporate action or quote adjustments.
+    """
+    source: str
+    """
+    Publisher or benchmark administrator.
+    """
+    version: str
+    """
+    Approved publication revision.
+    """
+
 SeriesExtrapolation: TypeAlias = Literal["flat", "error"]
 """
 Right-tail extrapolation policy for [`ScalarTimeSeries`].
@@ -8741,6 +8861,24 @@ SeriesInterpolation: TypeAlias = Literal["step", "linear"]
 """
 Interpolation strategy for [`ScalarTimeSeries`].
 """
+
+class SettlementSource(TypedDict):
+    """
+    Official observations supporting a fixed derivative settlement.
+    """
+
+    authority: SeriesAuthority
+    """
+    Publication authority and level adjustments for the observed values.
+    """
+    cutoff: DateWire
+    """
+    Information cutoff for the observation set.
+    """
+    id: str
+    """
+    Contract identifier for the observed payoff.
+    """
 
 SettlementType: TypeAlias = Literal["physical", "cash"]
 """
@@ -10521,6 +10659,75 @@ VarMethod: TypeAlias = Literal["full_revaluation", "taylor_approximation"]
 VaR calculation method.
 """
 
+class VariancePaymentUnpaid(TypedDict):
+    """
+    The full contractual cash amount remains payable.
+    """
+
+    status: Literal["unpaid"]
+
+class VariancePaymentDischarged(TypedDict):
+    """
+    Payment or other discharge has been confirmed.
+    """
+
+    date: DateWire
+    """
+    Effective date of the discharge.
+    """
+    status: Literal["discharged"]
+
+class VariancePaymentResidual(TypedDict):
+    """
+    Confirmed remaining claim subject to explicit payment terms.
+    """
+
+    amount: Money
+    """
+    Outstanding signed amount in the contractual settlement currency.
+    """
+    due: DateWire
+    """
+    Agreed date of payment for the residual amount.
+    """
+    status: Literal["residual"]
+
+VariancePayment: TypeAlias = VariancePaymentUnpaid | VariancePaymentDischarged | VariancePaymentResidual
+"""
+Evidence of the outstanding claim, separate from the observation cutoff.
+"""
+
+VariancePhase: TypeAlias = Literal["before_close", "unpublished", "released"]
+"""
+Event state at the information cutoff on a scheduled observation date.
+"""
+
+class VariancePublication(TypedDict):
+    """
+    Contractual fixing identity with the event state at the valuation cutoff.
+    """
+
+    as_of: DateWire
+    """
+    Date for which the intraday release state is known.
+    """
+    basis: str
+    """
+    Required level basis including adjustments.
+    """
+    phase: VariancePhase
+    """
+    Publication phase applicable only to observations dated `as_of`.
+    """
+    source: str
+    """
+    Required administrator of the fixing series.
+    """
+    version: str
+    """
+    Required revision of the publication.
+    """
+
 class VmParameters(TypedDict):
     """
     Variation margin parameters.
@@ -10635,10 +10842,7 @@ class VolModelChoiceEwma(TypedDict):
     """
     RiskMetrics exponentially weighted moving-average variance.
 
-    Uncentered (zero-mean) squared moves, no demeaning step — see the
-    enum-level docs above. Implemented by `ewma_variance`. `lambda` must
-    be in the open interval `(0, 1)`; validated by
-    `validate_calibration_config`.
+    Normalized weighted squares around zero with finite decay in (0, 1).
 
     # References
 
@@ -10650,20 +10854,16 @@ class VolModelChoiceEwma(TypedDict):
 
 VolModelChoice: TypeAlias = Literal["sample"] | VolModelChoiceEwma
 """
-Volatility model selector for the per-factor variance forecast.
+Estimator for issuer residuals and standalone factor variances.
 
-`Sample` is the plain (unbiased) sample variance. `Ewma` is the RiskMetrics
-finite-window exponentially weighted variance estimator (Longerstaey &
-Spencer, 1996, §5.2): both are fully supported by the calibrator.
+Sample variance divides the sum of squared, demeaned changes by n−1.
+Zero-mean EWMA divides the sum of squared changes weighted by λ^age by
+the sum of those same finite-window weights. The newest observation
+has age zero. Both estimators require at least two aligned bp changes.
+Under [`PanelSpace::Levels`] these are differences of peeled levels.
 
-The two differ in centering: `Sample` demeans the series before squaring
-(the usual `Var(x) = E[(x − x̄)²]`), while `Ewma` does not — it recurses
-directly on squared observations (`σ²_t = λσ²_{t−1} + (1−λ)r²_{t−1}`),
-matching the RiskMetrics convention of treating financial return series as
-zero-mean. Both estimators always operate on factor and adder *moves*:
-under [`PanelSpace::Levels`] the calibrator first-differences the peeled
-level series before estimating variance, so the zero-mean convention is
-sound in either panel space.
+The final covariance supplies published marginals and forecasts. They
+may differ from standalone estimates after ridge or shrinkage.
 """
 
 VolQuoteType: TypeAlias = Literal["black_lognormal", "shifted_black_lognormal", "normal"]
@@ -11203,6 +11403,51 @@ class AblReserve(TypedDict):
     """
     Human-readable reserve name (for example `"dilution_reserve"`).
     """
+
+class BucketPeerProxy(TypedDict):
+    eligible_count: int
+    """
+    Number of issuers with measured, non-overridden history in the bucket.
+    """
+    peer_bucket: str
+    """
+    Dotted bucket path used as proxy (e.g. `"IG.EU.FIN"`).
+    """
+    reason: ResidualUnavailable
+    """
+    Why the issuer did not qualify for a history estimate.
+    """
+
+class AdderVolSourceBucketPeerProxy(TypedDict):
+    """
+    Proxied from the peer-bucket distribution.
+    """
+
+    bucket_peer_proxy: BucketPeerProxy
+
+class GlobalPeerProxy(TypedDict):
+    eligible_count: int
+    """
+    Number of issuers with measured, non-overridden history in the pool.
+    """
+    reason: ResidualUnavailable
+    """
+    Why the issuer did not qualify for a history estimate.
+    """
+
+class AdderVolSourceGlobalPeerProxy(TypedDict):
+    """
+    Caller-authorized global proxy after exhausting eligible buckets.
+    """
+
+    global_peer_proxy: GlobalPeerProxy
+
+AdderVolSource: TypeAlias = (
+    Literal["from_history"] | AdderVolSourceBucketPeerProxy | AdderVolSourceGlobalPeerProxy | Literal["caller_supplied"]
+)
+"""
+Source provenance of an issuer's idiosyncratic vol estimate.
+"""
 
 class AdvanceRateDict(TypedDict):
     """
@@ -13996,10 +14241,11 @@ class FoldUpRecord(TypedDict):
 
     folded_to: str
     """
-    Deepest surviving ancestor bucket path (e.g. `"IG.EU"`), recorded for
+    Immediate parent bucket path (e.g. `"IG.EU"`), recorded for
     diagnostics only. The member's risk is **not** re-assigned to this
-    bucket's factor — the parent level was already peeled at `k − 1`; the
-    sparse bucket's own variation moves into the issuer adder instead.
+    bucket's factor — the parent level was already peeled at `k − 1` (if
+    active); the sparse bucket's own variation moves into the issuer adder
+    instead.
     """
     issuer_id: Id
     """
@@ -14449,6 +14695,22 @@ FxOptionDelivery: TypeAlias = FxOptionDeliveryCashAtExpiry | FxOptionDeliveryPhy
 Settlement profile of the FX option.
 """
 
+class GenericFactorSeries(TypedDict):
+    """
+    Generic (PC) factor reference and aligned values.
+    """
+
+    spec: GenericFactorSpec
+    """
+    Reference (name + series_id) embedded into the artifact.
+    """
+    values: list[float]
+    """
+    Generic factor values aligned with [`HistoryPanel::dates`].
+
+    Decimal units (`0.01` = 100 bp), same convention as issuer spreads.
+    """
+
 class HierarchicalConfig(TypedDict):
     """
     Declarative configuration for a dependency-scoped hierarchical matcher.
@@ -14634,7 +14896,7 @@ class IssuerBetaRow(TypedDict):
     """
     adder_vol_annualized: float
     """
-    Annualized idiosyncratic adder volatility (for vol forecasting).
+    Annualized idiosyncratic spread volatility in bp per square root year.
     """
     adder_vol_source: AdderVolSource
     """
@@ -14665,6 +14927,10 @@ class IssuerBetaRow(TypedDict):
     folded, regressor not degenerate); `None` otherwise. Empty for
     `BucketOnly` rows.
     """
+    loadings: list[LoadingDecision]
+    """
+    Applied loading decisions, generic first and then one per hierarchy level.
+    """
     mode: IssuerBetaMode
     """
     Resolved regression mode for this issuer.
@@ -14682,6 +14948,38 @@ class IssuerBetaRow(TypedDict):
     tags: IssuerTags
     """
     Taxonomy tags used to assign the issuer to hierarchy buckets.
+    """
+
+class IssuerProxy(TypedDict):
+    """
+    Explicit authorization to include a previously uncalibrated issuer.
+    """
+
+    betas: IssuerBetas
+    """
+    Finite applied loadings on the declared factor basis.
+    """
+    source: str
+    """
+    Nonblank provenance of the authorization.
+    """
+    spread_duration: NotRequired[float | None]
+    """
+    Sourced positive spread duration in years, required for DTS snapshots.
+    """
+    tags: IssuerTags
+    """
+    Complete hierarchy assignment for the proxy.
+    """
+
+class IssuerTagPanel(TypedDict):
+    """
+    Point-in-time issuer tags at the calibration `as_of`.
+    """
+
+    tags: dict[str, IssuerTags]
+    """
+    Tag map keyed by issuer.
     """
 
 class LcEvent(TypedDict):
@@ -15269,9 +15567,9 @@ class ModelConfig(TypedDict):
     """
     Hull-White 1F mean-reversion speed override (κ), in annualised units.
 
-    Companion to [`Self::hw1f_sigma`]. The two values must be supplied
-    together unless the market context contains a complete pre-fitted
-    scalar pair or volatility schedule. Typical values: 0.01–0.10.
+    Companion to [`Self::hw1f_sigma`] or, on supported paths,
+    [`Self::hw1f_sigma_schedule`]. Omit both model inputs to use a
+    complete pre-fitted market model. Typical values range from 0.01 to 0.10.
     """
     hw1f_sigma: NotRequired[float | None]
     """
@@ -15285,11 +15583,13 @@ class ModelConfig(TypedDict):
     A value of 0.20 (a typical lognormal swaption vol) would be approximately
     13–40× too large and would produce a wildly mis-priced HW tree.
 
-    This override is valid only with [`Self::hw1f_mean_reversion`]. Pricing
-    requires a complete, positive, finite parameter pair (or a complete
-    pre-fitted pair/schedule in the market context), except for the
-    explicit zero the bond lattices accept (below); partial inputs are
-    rejected and no volatility surface is queried.
+    Supply this override with [`Self::hw1f_mean_reversion`]. Pricing
+    requires a complete finite pair or a complete pre-fitted market
+    model. Explicit cap and floor inputs admit zero volatility and
+    zero mean reversion. A scalar cap or floor override conflicts with
+    a fitted volatility schedule for the same discount curve, projection
+    curve and index. Other models require positive parameters
+    except for the deterministic bond cases below.
 
     This is the only short-rate volatility input of both bond lattices:
     the rates-only Hull-White tree (callable bond without
@@ -15307,9 +15607,10 @@ class ModelConfig(TypedDict):
     """
     Optional piecewise-constant Hull-White short-rate volatility schedule.
 
-    When supplied, this replaces the scalar [`Self::hw1f_sigma`] override.
-    The schedule is left-continuous, starts at time zero, and carries
-    absolute annual short-rate volatilities.
+    The schedule is right-continuous and starts at time zero. Each knot
+    sets the absolute annual short-rate volatility until the next knot.
+    For caps and floors, supply it with [`Self::hw1f_mean_reversion`]
+    and omit [`Self::hw1f_sigma`]. Times are ACT/365F years from valuation.
     """
     hw1f_training_groups: NotRequired[int | None]
     """
@@ -16554,6 +16855,10 @@ class ScalarTimeSeriesDict(TypedDict):
     - **Any sparse time series**: Where full curve infrastructure is overkill
     """
 
+    authority: NotRequired[SeriesAuthority | None]
+    """
+    Optional publisher, revision and level basis.
+    """
     currency: NotRequired[Currency | None]
     """
     Optional currency
@@ -17867,6 +18172,77 @@ class CoverageRulesDict(TypedDict):
     stay at par. Empty (the indenture par-value convention) by default.
     """
 
+class CreditCalibrationConfig(TypedDict):
+    """
+    Configuration for the calibrator.
+
+    Every field has a serde default (see [`Default`]), so a partial JSON
+    object such as `{"hierarchy": {...}}` deserializes with the remaining
+    fields at their defaults. Unknown fields are still rejected.
+    """
+
+    allow_global_residual_proxy: NotRequired[bool]
+    """
+    Permit the historical global pool after all bucket choices fail.
+    Requires an explicit minimum and applies the same peer count rule.
+    """
+    allow_unit_beta_proxy: NotRequired[bool]
+    """
+    Authorize a recorded unit loading only for an unavailable issuer beta fit.
+    Defaults to false. An arithmetic failure never permits a proxy.
+    """
+    beta_shrinkage: NotRequired[BetaShrinkage]
+    """
+    Optional shrinkage applied to OLS β estimates.
+    """
+    bucket_weighting: NotRequired[BucketWeighting]
+    """
+    Bucket-mean weighting. Default [`BucketWeighting::Dts`].
+
+    [`BucketWeighting::Dts`] requires [`super::inputs::CreditCalibrationInputs::spread_durations`].
+    """
+    correlation_repair: NotRequired[CorrelationRepairConfig]
+    """
+    Nearest-correlation PSD projection limits and maximum distance cap.
+    """
+    covariance_strategy: NotRequired[CovarianceStrategy]
+    """
+    Covariance assembly strategy.
+    """
+    hierarchy: NotRequired[CreditHierarchySpec]
+    """
+    Hierarchy specification (broadest → narrowest).
+    """
+    min_bucket_size_per_level: NotRequired[BucketSizeThresholds]
+    """
+    Per-level minimum-bucket-size thresholds.
+    """
+    min_residual_peers: NotRequired[int | None]
+    """
+    Minimum qualified own-history peers for residual volatility, at least two.
+    Omission disables peer estimates. Bucket search proceeds deepest first.
+    """
+    panel_frequency: NotRequired[PanelFrequency]
+    """
+    Regular observation frequency of the history panel.
+
+    Derives the annualization used for variance and Ledoit-Wolf
+    (`252` / `12` / `4`). The panel dates must form a complete regular
+    grid of this frequency from `dates[0]`.
+    """
+    policy: NotRequired[IssuerBetaPolicy]
+    """
+    Issuer-beta classification policy.
+    """
+    use_returns_or_levels: NotRequired[PanelSpace]
+    """
+    Whether to differentiate the panel before peeling.
+    """
+    vol_model: NotRequired[VolModelChoice]
+    """
+    Vol-model choice for the per-factor variance forecast (sample or EWMA).
+    """
+
 class CreditCalibrationDiagnostics(TypedDict):
     """
     Structured diagnostics attached to every calibrated artifact.
@@ -17906,7 +18282,7 @@ class CreditCalibrationDiagnostics(TypedDict):
     """
     r_squared_histogram: NotRequired[dict[str, int] | None]
     """
-    Optional histogram of per-issuer R² values (bucketed as string ranges).
+    Generic-factor application R² by range, with `(-inf,0.0)` for any negative results.
     """
     tag_taxonomy: dict[str, list[str]]
     """
@@ -17914,6 +18290,57 @@ class CreditCalibrationDiagnostics(TypedDict):
 
     Keys are dimension names (e.g. `"rating"`, `"region"`, `"sector"`);
     values are the set of distinct observed tag values.
+    """
+
+class CreditCalibrationInputs(TypedDict):
+    """
+    All inputs the calibrator needs for a single calibration run.
+    """
+
+    as_of: DateWire
+    """
+    Calibration anchor date (must equal the final panel date).
+    """
+    as_of_spreads: dict[str, float]
+    """
+    Issuer spreads at `as_of` in decimal units (level space).
+    """
+    generic_factor: GenericFactorSeries
+    """
+    Generic factor series + spec.
+    """
+    history_panel: HistoryPanel
+    """
+    Complete regular issuer-spread history in decimal units.
+    """
+    idiosyncratic_overrides: dict[str, float]
+    """
+    Optional annualized idiosyncratic volatility overrides, in decimal
+    spread per square-root year (`0.001` means 10 bp per square-root year).
+
+    Any finite nonnegative override, including zero, takes precedence.
+    Overridden issuers cannot contribute to bucket or global peer estimates.
+    Keys must identify panel issuers. The final volatility and variance
+    must be representable in bp and bp² respectively.
+    """
+    issuer_tags: IssuerTagPanel
+    """
+    Per-issuer hierarchy tags (point-in-time).
+    """
+    spread_durations: NotRequired[dict[str, float]]
+    """
+    Option-adjusted spread duration in **years** (`> 0`) per issuer.
+
+    Required when
+    [`CreditCalibrationConfig::bucket_weighting`][super::config::CreditCalibrationConfig::bucket_weighting]
+    is [`BucketWeighting::Dts`][super::config::BucketWeighting::Dts].
+    The historical peel weights each date by contemporaneous DTS
+    (`SD × panel spread_bp` at that date); the anchor uses as-of DTS.
+    Persisted on each
+    [`IssuerBetaRow`][crate::credit::hierarchy::IssuerBetaRow] so
+    decompose can rebuild DTS from the current spread. The duration is a
+    single value across the calibration window (no per-date duration
+    series).
     """
 
 class CreditCarryByLevel(TypedDict):
@@ -18074,8 +18501,8 @@ class CreditHierarchicalConfig(TypedDict):
     Declarative configuration for a calibrated credit-hierarchy matcher.
 
     The matcher emits PC + per-level credit factors with calibrated betas
-    looked up from `issuer_betas`. `issuer_betas` must be sorted by
-    `issuer_id` (binary search is used). `hierarchy` defines the level
+    looked up from `issuer_betas`. `issuer_betas` must be unique by
+    `issuer_id`. `hierarchy` defines the level
     ordering and dimension keys used to build factor IDs.
     """
 
@@ -18096,19 +18523,48 @@ class CreditHierarchicalConfig(TypedDict):
     """
     Issuer beta rows, sorted by `issuer_id`.
     """
+    proxies: NotRequired[dict[str, IssuerProxy]]
+    """
+    Explicitly authorized loadings for issuers outside the calibrated universe.
+    """
     require_issuer_id: NotRequired[bool]
     """
-    Require the [`ISSUER_ID_META_KEY`] meta key on every credit dependency.
-
-    When `true`, a credit dependency whose attributes omit the issuer id
-    is rejected with [`FactorMatchError::MissingRequiredTag`] instead of
-    being silently downgraded to the PC-only proxy — an absent key is
-    usually a data-plumbing failure, and the proxy fallback drops both
-    hierarchy exposure and idiosyncratic risk. Calibrated artifacts set
-    this to `true`; hand-built configs default to `false` (`serde`
-    default) so index-proxy workflows without issuer identities keep
-    working.
+    When true, absence of the issuer ID is a missing-tag error.
+    Otherwise a missing identity is unmatched.
     """
+
+class CalibratedV1(TypedDict):
+    calendar_id: str
+    """
+    Canonical digest of the actual observed dates and sampling frequency.
+    """
+    config: CreditCalibrationConfig
+    """
+    Effective estimator choices, weighting and proxy authorizations.
+    """
+    input_id: str
+    """
+    Canonical digest of input observations, overrides and effective settings.
+    """
+    inputs: CreditCalibrationInputs
+    """
+    Original decimal spread observations and dated cross-section.
+    """
+
+class CreditModelSourceCalibratedV1(TypedDict):
+    """
+    Version one of the aligned credit calibration method.
+    """
+
+    calibrated_v1: CalibratedV1
+
+CreditModelSource: TypeAlias = Literal["supplied"] | CreditModelSourceCalibratedV1
+"""
+Origin of the published issuer rows and covariance.
+
+A supplied model declares its coefficients directly. Only a replayable
+calibration may claim fitted loadings or calibrated covariance diagnostics.
+"""
 
 class CsaSpecDict(TypedDict):
     """
@@ -21391,10 +21847,20 @@ class VarianceSwapDict(TypedDict):
     """
     Series ID for open prices (required for Parkinson, GarmanKlass, RogersSatchell, YangZhang).
     """
+    payment: VariancePayment
+    """
+    Evidence of payment or the remaining claim.
+    """
     previous_close_date: NotRequired[DateWire | None]
     """
     Contractual closing fixing immediately before the first Yang–Zhang target bar.
     Resolved exactly in the same close series as the target bars.
+    """
+    publication: VariancePublication
+    """
+    Official observation authority and dated publication phase. Live pricing
+    and simulated closes require raw levels. Adjusted histories support
+    realized statistics and settlement when their basis matches exactly.
     """
     realized_var_method: NotRequired[RealizedVarMethod]
     """
@@ -21404,9 +21870,9 @@ class VarianceSwapDict(TypedDict):
     """
     Scenario-only pricing adjustments.
     """
-    settlement_date: NotRequired[DateWire | None]
+    settlement_date: DateWire
     """
-    Optional cash-settlement date. Defaults to the adjusted final observation date.
+    Contractual payment date on or after the last adjusted observation.
     """
     side: PayReceive
     """
@@ -26651,6 +27117,11 @@ class FxVarianceSwapDict(TypedDict):
     """
     Domestic currency discount curve ID
     """
+    fixing_value_lag_days: NotRequired[int]
+    """
+    Joint business days from fixing to FX value date for both benchmark and live quotes.
+    Zero denotes a same-day cash quote.
+    """
     foreign_discount_curve_id: Id
     """
     Foreign currency discount curve ID
@@ -26658,7 +27129,6 @@ class FxVarianceSwapDict(TypedDict):
     high_series_id: NotRequired[str | None]
     """
     Series ID for high prices (required for Parkinson, GarmanKlass, RogersSatchell, YangZhang).
-    Defaults to `spot_id` (or currency-pair string) when absent.
     """
     id: Id
     """
@@ -26671,7 +27141,6 @@ class FxVarianceSwapDict(TypedDict):
     low_series_id: NotRequired[str | None]
     """
     Series ID for low prices (required for Parkinson, GarmanKlass, RogersSatchell, YangZhang).
-    Defaults to `spot_id` (or currency-pair string) when absent.
     """
     maturity: DateWire
     """
@@ -26700,12 +27169,19 @@ class FxVarianceSwapDict(TypedDict):
     open_series_id: NotRequired[str | None]
     """
     Series ID for open prices (required for Parkinson, GarmanKlass, RogersSatchell, YangZhang).
-    Defaults to `spot_id` (or currency-pair string) when absent.
+    """
+    payment: VariancePayment
+    """
+    Evidence for the outstanding signed claim or its discharge.
     """
     previous_close_date: NotRequired[DateWire | None]
     """
     Contractual closing fixing immediately before the first Yang–Zhang target bar.
     Resolved exactly in the same close series as the target bars.
+    """
+    publication: VariancePublication
+    """
+    Official benchmark authority, adjustment basis and event phase at the cutoff.
     """
     quote_calendar_id: Id
     """
@@ -26723,9 +27199,9 @@ class FxVarianceSwapDict(TypedDict):
     """
     Scenario-only pricing adjustments.
     """
-    settlement_date: NotRequired[DateWire | None]
+    settlement_date: DateWire
     """
-    Optional cash-settlement date. Defaults to the adjusted final observation date.
+    Contractual quote-currency payment date, at or after the final adjusted fixing.
     """
     side: PayReceive
     """
@@ -26733,7 +27209,9 @@ class FxVarianceSwapDict(TypedDict):
     """
     spot_id: NotRequired[Id | None]
     """
-    Optional spot identifier used to look up historical series.
+    Closing series key unless overridden by `close_series_id`. The live
+    quote comes from the ordered FX matrix or, without a matrix, the
+    separate market scalar under this key. The pair name is the default.
     """
     start_date: DateWire
     """
@@ -28184,8 +28662,7 @@ class CashFlowDict(TypedDict):
     Represents a monetary flow at a specific date with metadata
     for proper classification and risk calculation.
 
-    Deserialization validates the row (record CORE-CONVENTIONS-015 #10), so no
-    wire format can create an invalid cashflow.
+    Deserialization validates the row (record CORE-CONVENTIONS-015 #10).
     """
 
     accrual: NotRequired[CashFlowAccrual | None]
@@ -28237,6 +28714,10 @@ class CashFlowDict(TypedDict):
     reset_date: NotRequired[DateWire | None]
     """
     Optional index reset date (for floating coupons).
+    """
+    settlement_source: NotRequired[SettlementSource | None]
+    """
+    Optional fixing provenance for derivative settlements.
     """
 
 class CashFlowMetaDict(TypedDict):
@@ -29425,24 +29906,12 @@ class ConvertibleBondDict(TypedDict):
 
 class CreditFactorModelDict(TypedDict):
     """
-    Fully self-contained credit factor model artifact.
+    Checked credit model with reusable validation and snapshot identity.
 
-    Produced by offline monthly calibration and loaded at startup by attribution,
-    risk, and vol-forecast consumers. JSON serialization is deterministic:
-    `serde_json::to_string` followed by `serde_json::from_str` must produce a
-    byte-identical round-trip.
-
-    # Schema version
-
-    [`schema`][Self::schema] is deserialized as an exact v1 marker.
-
-    # Determinism
-
-    Two `CreditFactorModel` values constructed from identical inputs serialize
-    to byte-identical JSON. This relies on:
-    - [`issuer_betas`][Self::issuer_betas] sorted by `issuer_id`.
-    - All maps using `BTreeMap`.
-    - [`crate::FactorModelConfig`] respecting its own factor ordering.
+    Calibration and deserialization establish validity. Field access borrows
+    the underlying [`CreditModelData`]. Any mutable borrow, including a nested
+    field edit, invalidates both results before the caller can make changes.
+    Construct supplied models with [`CreditFactorModel::try_from`].
     """
 
     anchor_state: LevelsAtAnchor
@@ -29477,7 +29946,7 @@ class CreditFactorModelDict(TypedDict):
     """
     Embedded factor histories (recommended for self-contained artifacts).
 
-    `None` indicates an externally-referenced history store.
+    A calibrated source can replay its panel if this derived copy is omitted.
     """
     generic_factor: GenericFactorSpec
     """
@@ -29502,6 +29971,10 @@ class CreditFactorModelDict(TypedDict):
     schema: CreditFactorModelSchema
     """
     Exact namespaced v1 schema marker.
+    """
+    source: CreditModelSource
+    """
+    Explicit source and calibration replay evidence.
     """
     static_correlation: FactorCorrelationMatrix
     """
@@ -30946,6 +31419,8 @@ __all__ = [
     "BermudanCallProvision",
     "BermudanSchedule",
     "BermudanSwaption",
+    "BetaShrinkage",
+    "BetaSource",
     "BinOp",
     "Bond",
     "BondFuture",
@@ -30959,6 +31434,7 @@ __all__ = [
     "BreakevenConfig",
     "BreakevenMode",
     "BreakevenTarget",
+    "BucketSizeThresholds",
     "BucketWeighting",
     "BuiltinCheckSpec",
     "BumpConfig",
@@ -31061,10 +31537,12 @@ __all__ = [
     "ConvertibleSettlement",
     "CopulaSpec",
     "CorporateBorrowingBaseSpec",
+    "CorrelationRepairConfig",
     "CorrelationStructure",
     "CorrelationWire",
     "CouponType",
     "CovarianceCalibrationDiagnostics",
+    "CovarianceStrategy",
     "Covenant",
     "CovenantBreach",
     "CovenantConsequence",
@@ -31081,7 +31559,9 @@ __all__ = [
     "CoverageTestSpec",
     "CoverageTestType",
     "CoverageTrigger",
+    "CreditCalibrationConfig",
     "CreditCalibrationDiagnostics",
+    "CreditCalibrationInputs",
     "CreditCarryByLevel",
     "CreditCarryDecomposition",
     "CreditDefaultSwap",
@@ -31091,6 +31571,7 @@ __all__ = [
     "CreditHierarchicalConfig",
     "CreditHierarchySpec",
     "CreditIndexState",
+    "CreditModelSource",
     "CreditParams",
     "CreditRating",
     "CreditSpreadProcessSpec",
@@ -31239,6 +31720,7 @@ __all__ = [
     "FxTouchOption",
     "FxVarianceSwap",
     "GbmParams",
+    "GenericFactorSeries",
     "GenericFactorSpec",
     "GrowthPctParams",
     "HazardCalibrationInput",
@@ -31249,6 +31731,7 @@ __all__ = [
     "HierarchyDimension",
     "HierarchyNode",
     "HierarchyNodeEntry",
+    "HistoryPanel",
     "HullWhite1FParams",
     "HullWhiteCalibrationParams",
     "HurstExponent",
@@ -31289,6 +31772,8 @@ __all__ = [
     "IssuerBetaPolicy",
     "IssuerBetaRow",
     "IssuerBetas",
+    "IssuerProxy",
+    "IssuerTagPanel",
     "IssuerTags",
     "LcEvent",
     "LetterOfCreditSpec",
@@ -31304,6 +31789,7 @@ __all__ = [
     "ListedFutureSettlement",
     "ListedFutureTerms",
     "LoadPhase",
+    "LoadingDecision",
     "LoanCall",
     "LoanCallSchedule",
     "LoanCallType",
@@ -31468,6 +31954,7 @@ __all__ = [
     "ReserveTarget",
     "ResettingSide",
     "ResidualContributionSource",
+    "ResidualUnavailable",
     "ResolvedCompositeLeg",
     "ResultsMeta",
     "RetainedEarningsReconciliation",
@@ -31504,8 +31991,10 @@ __all__ = [
     "Seniority",
     "SensitivityBucket",
     "SensitivityStep",
+    "SeriesAuthority",
     "SeriesExtrapolation",
     "SeriesInterpolation",
+    "SettlementSource",
     "SettlementType",
     "Severity",
     "ShiftMode",
@@ -31601,6 +32090,9 @@ __all__ = [
     "ValuationDiscounts",
     "VarConfig",
     "VarMethod",
+    "VariancePayment",
+    "VariancePhase",
+    "VariancePublication",
     "VarianceSwap",
     "VmParameters",
     "VolCube",

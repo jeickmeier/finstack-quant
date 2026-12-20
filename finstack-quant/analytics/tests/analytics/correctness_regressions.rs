@@ -32,7 +32,8 @@ fn treynor_propagates_invalid_cash_before_zero_beta_sentinels() {
     ))
     .unwrap();
     for cash in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, -1.0] {
-        assert!(perf.treynor(cash).is_err());
+        assert!(matches!(perf.treynor(cash),
+            Err(finstack_quant_core::Error::Validation(reason)) if reason.contains("annual-effective cash")));
     }
     let ratios = perf.treynor(0.0).unwrap();
     assert_eq!(ratios[0], 0.0);
@@ -951,9 +952,19 @@ fn return_panel_requires_actual_opening_and_explicit_metric_context() {
     assert_eq!(perf.get_frequency(), None);
     assert_eq!(perf.get_benchmark_idx(), None);
     assert_eq!(perf.mean_return(false).unwrap(), vec![0.1]);
-    assert!(perf.mean_return(true).is_err());
-    assert!(perf.sharpe(0.0).is_err());
-    assert!(perf.beta().is_err());
+    for error in [
+        perf.mean_return(true).unwrap_err(),
+        perf.sharpe(0.0).unwrap_err(),
+    ] {
+        assert!(
+            matches!(error, finstack_quant_core::Error::Validation(reason)
+            if reason.contains("observation frequency"))
+        );
+    }
+    assert!(
+        matches!(perf.beta(), Err(finstack_quant_core::Error::Validation(reason))
+        if reason.contains("explicit benchmark ticker"))
+    );
     let expected = 76.36441756990038; // Actual/365 over eight days.
     assert_close(
         perf.cagr(CagrDayCount::default(), DayCountContext::default())
@@ -961,7 +972,10 @@ fn return_panel_requires_actual_opening_and_explicit_metric_context() {
         expected,
     );
     panel.dates.remove(0);
-    assert!(Performance::new(&panel).is_err());
+    assert!(
+        matches!(Performance::new(&panel), Err(finstack_quant_core::Error::Validation(reason))
+        if reason.contains("returns or dates is empty"))
+    );
 }
 
 #[test]

@@ -4,7 +4,8 @@ use crate::{check_names, check_workspace};
 use finstack_quant_core::{
     Error, Result,
     math::{
-        linalg::{BoundedSvd, ScaledFloat, SvdOptions},
+        linalg::{BoundedSvd, SvdOptions},
+        scaled::ScaledFloat,
         stats::{
             CenterScale, mean,
             pca::{

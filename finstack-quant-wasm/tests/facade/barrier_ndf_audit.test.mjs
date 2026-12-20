@@ -239,6 +239,15 @@ test('variance swap settles every target bar including the first overnight gap',
   Object.assign(spec, {
     start_date: '2025-01-06',
     maturity: '2025-01-08',
+    settlement_date: '2025-01-08',
+    payment: { status: 'unpaid' },
+    publication: {
+      as_of: '2025-01-08',
+      phase: 'released',
+      source: 'official',
+      version: 'final',
+      basis: 'raw',
+    },
     previous_close_date: '2025-01-03',
     realized_var_method: 'yang_zhang',
     open_series_id: 'bars',
@@ -249,6 +258,7 @@ test('variance swap settles every target bar including the first overnight gap',
   f.market.series = [
     {
       id: 'bars',
+      authority: { source: 'official', version: 'final', basis: 'raw' },
       interpolation: 'step',
       extrapolation: 'error',
       observations: [

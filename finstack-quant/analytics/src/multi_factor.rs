@@ -59,7 +59,7 @@ impl ReturnKind {
             ("excess", Some(_)) => Err(finstack_quant_core::Error::Validation(
                 "excess responses do not accept a risk_free_rate".into(),
             )),
-            ("total", Some(rate)) if rate.is_finite() && rate > -1.0 => {
+            ("total", Some(rate)) if crate::returns::validate_cash(rate).is_ok() => {
                 Ok(Self::Total { risk_free_rate: rate })
             }
             ("total", _) => Err(finstack_quant_core::Error::Validation(

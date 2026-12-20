@@ -19,7 +19,7 @@
 //! other steps; the residual tenor structure of a non-parallel move lands in
 //! `curve_shape_pnl`, not in the adder.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use crate::metrics_based::shifts::{
@@ -288,7 +288,11 @@ pub(crate) fn resolve_issuer<'m>(
     instrument: &dyn Instrument,
 ) -> Option<(IssuerId, Option<&'m IssuerBetaRow>)> {
     let issuer_id = IssuerId::new(instrument.attributes().get_meta(ISSUER_ID_META_KEY)?);
-    let row = model.issuer_betas.iter().find(|r| r.issuer_id == issuer_id);
+    let row = model
+        .issuer_betas
+        .binary_search_by(|row| row.issuer_id.cmp(&issuer_id))
+        .map(|i| &model.issuer_betas[i])
+        .ok();
     Some((issuer_id, row))
 }
 
@@ -416,8 +420,12 @@ pub(crate) fn plan_credit_cascade(
         Vec::with_capacity(model.hierarchy.levels.len());
     for k in 0..model.hierarchy.levels.len() {
         let factor_id = bucket_factor_id(&model.hierarchy, &issuer_row.tags, k)
-            .map(|factor_id| factor_id.to_string())
-            .unwrap_or_default();
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation(format!(
+                    "issuer {issuer_id} has no credit factor at level {k}"
+                ))
+            })?
+            .to_string();
         let move_bp = factor_move_bp(&factor_id, market_t0, market_t1);
         scalar_level_moves.push((factor_id, move_bp));
     }
@@ -480,7 +488,7 @@ pub(crate) fn plan_credit_cascade(
             }
             for (k, (level_factor_id, move_bp)) in scalar_level_moves.iter().enumerate() {
                 if factor_id == level_factor_id {
-                    let beta_k = level_betas.get(k).copied().unwrap_or(0.0);
+                    let beta_k = level_betas[k];
                     let level_bp = beta_k * move_bp.unwrap_or(0.0);
                     explained_bp += level_bp;
                     steps.push(cascade_step(
@@ -495,15 +503,8 @@ pub(crate) fn plan_credit_cascade(
         };
 
         let mut matched_config_factor = false;
-        let mut seen_factor_ids: HashSet<&str> = HashSet::new();
+        // Model validation establishes a unique, ordered covariance axis.
         for factor in &model.config.factors {
-            if !seen_factor_ids.insert(factor.id.as_str()) {
-                tracing::warn!(
-                    factor_id = factor.id.as_str(),
-                    "duplicate factor id in CreditFactorModel.config.factors ignored"
-                );
-                continue;
-            }
             matched_config_factor |= append_factor(factor.id.as_str(), &mut steps);
         }
         if !matched_config_factor {
@@ -782,8 +783,9 @@ mod tests {
         tags.insert("rating".to_string(), "B".to_string());
         tags.insert("region".to_string(), "US".to_string());
 
-        CreditFactorModel {
+        CreditFactorModel::try_from(finstack_quant_factor::credit::hierarchy::CreditModelData {
             schema: finstack_quant_factor::credit::hierarchy::CreditFactorModelSchema::CURRENT,
+            source: finstack_quant_factor::credit::hierarchy::CreditModelSource::Supplied,
             as_of: create_date(2024, Month::March, 29).unwrap(),
             calibration_window: DateRange {
                 start: create_date(2022, Month::March, 29).unwrap(),
@@ -801,20 +803,24 @@ mod tests {
             use_returns_or_levels: finstack_quant_factor::credit::calibration::PanelSpace::Returns,
             bucket_weighting: finstack_quant_factor::credit::calibration::BucketWeighting::Equal,
             config: empty_factor_config(),
-            issuer_betas: vec![IssuerBetaRow {
-                issuer_id: IssuerId::new("ISSUER-B"),
-                tags: IssuerTags(tags),
-                mode: IssuerBetaMode::IssuerBeta,
-                betas: IssuerBetas {
+            issuer_betas: vec![{
+                let betas = IssuerBetas {
                     pc: 2.0,
                     levels: vec![3.0, 4.0],
-                },
-                adder_at_anchor: 0.0,
-                adder_vol_annualized: 0.0,
-                adder_vol_source: AdderVolSource::Default,
-                fit_quality: None,
-                level_fit_quality: vec![],
-                spread_duration: 1.0,
+                };
+                IssuerBetaRow {
+                    issuer_id: IssuerId::new("ISSUER-B"),
+                    tags: IssuerTags(tags),
+                    mode: IssuerBetaMode::IssuerBeta,
+                    loadings: betas.supplied_loadings(),
+                    betas,
+                    adder_at_anchor: 0.0,
+                    adder_vol_annualized: 0.0,
+                    adder_vol_source: AdderVolSource::CallerSupplied,
+                    fit_quality: None,
+                    level_fit_quality: vec![],
+                    spread_duration: 1.0,
+                }
             }],
             anchor_state: LevelsAtAnchor {
                 pc: 0.0,
@@ -823,7 +829,10 @@ mod tests {
             static_correlation: FactorCorrelationMatrix::identity(vec![]),
             vol_state: VolState {
                 factors: std::collections::BTreeMap::new(),
-                idiosyncratic: std::collections::BTreeMap::new(),
+                idiosyncratic: std::collections::BTreeMap::from([(
+                    IssuerId::new("ISSUER-B"),
+                    finstack_quant_factor::credit::hierarchy::VolModel::Sample { variance: 0.0 },
+                )]),
             },
             factor_histories: None,
             diagnostics: CreditCalibrationDiagnostics {
@@ -834,7 +843,8 @@ mod tests {
                 tag_taxonomy: std::collections::BTreeMap::new(),
                 covariance: None,
             },
-        }
+        })
+        .expect("valid supplied credit model")
     }
 
     fn with_factor_order(mut model: CreditFactorModel, ids: &[&str]) -> CreditFactorModel {
@@ -855,6 +865,21 @@ mod tests {
             vec![0.0; ids.len() * ids.len()],
         )
         .unwrap();
+        model.static_correlation = FactorCorrelationMatrix::new(
+            ids.iter().map(|id| FactorId::new(*id)).collect(),
+            vec![vec![None; ids.len()]; ids.len()],
+        )
+        .unwrap();
+        model.vol_state.factors = ids
+            .iter()
+            .map(|id| {
+                (
+                    FactorId::new(*id),
+                    finstack_quant_factor::credit::hierarchy::VolModel::Sample { variance: 0.0 },
+                )
+            })
+            .collect();
+        model.validate().unwrap();
         model
     }
 

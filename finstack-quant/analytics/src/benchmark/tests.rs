@@ -638,10 +638,15 @@ fn jensen_and_sharpe_agree_on_rf_when_beta_is_zero() {
     let rf_period = crate::returns::periodic_risk_free_rate(rf_annual, ann_factor).expect("cash");
     // Daily equivalent of 2% effective annual cash, sample volatility.
     assert!((rf_period - 7.858494198471285e-05).abs() < 1e-16);
+    // Independent single-rounding control from risk_v2 daily_positive.
+    assert_eq!(rf_period.to_bits(), 0x3f14_99bf_05eb_d23c);
     let alpha = jensen_alpha(mu, 0.001, 0.0, ann_factor, rf_period);
     let sharpe = crate::sharpe(&[0.0002, 0.0006], rf_annual, ann_factor).unwrap();
     assert!((alpha - 0.08099659461985237).abs() < 1e-12);
-    assert!((sharpe - 18.03937539064911).abs() < 1e-12);
+    assert!(finstack_quant_test_utils::assert::matches_risk(
+        sharpe,
+        18.03937539064911
+    ));
 }
 #[test]
 fn scaled_ols_and_rolling_keep_tiny_identifiable_variation() {

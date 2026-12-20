@@ -60,6 +60,9 @@ use finstack_quant_valuations::instruments::fixed_income::{
 };
 use finstack_quant_valuations::instruments::fx::fx_option::{FxDeltaConvention, FxOption};
 use finstack_quant_valuations::instruments::fx::fx_spot::FxSpot;
+use finstack_quant_valuations::instruments::pricing::variance_observations::{
+    VariancePayment, VariancePublication,
+};
 use finstack_quant_valuations::instruments::rates::deposit::Deposit;
 use finstack_quant_valuations::instruments::rates::inflation_swap::InflationSwap;
 use finstack_quant_valuations::instruments::rates::repo::{CollateralSpec, CollateralType, Repo};
@@ -68,7 +71,7 @@ use finstack_quant_valuations::market::conventions::{CdsConvention, CdsValuation
 use finstack_quant_valuations::results::structured_credit::TrancheSeniority;
 use rust_decimal_macros::dec;
 use std::sync::Arc;
-use time::Month;
+use time::{Month, macros::date};
 
 #[allow(clippy::expect_used, clippy::unwrap_used, dead_code, unused_imports)]
 mod rates_support {
@@ -79,16 +82,35 @@ mod rates_support {
 }
 
 /// USD NAV of the 250-position trace. Independently assembled from the
-/// 17 class subtotals documented in support/trace.rs. The tranche quadrature
+/// 17 class subtotals documented in support/trace.rs, including USD
+/// 256.050178451004 for the two daily variance swaps. The tranche quadrature
 /// and spread solves allow one cent on the aggregate.
-pub const TRACE_NAV_USD: f64 = 222_610_107.323_885_86;
+pub const TRACE_NAV_USD: f64 = 222_609_738.726_508_14;
+
+/// Independent 250-position DV01 rollup in USD per bp. Central ±1 bp
+/// continuous zero shifts, EUR 1.10 and GBP 1.25. For the two swaps,
+/// VALUATIONS-EQUITY-AND-COMPOSITION-15 replaces the terminal-strip
+/// forward-step DV01 of .10287287426934 with .140689666136765 per swap.
+/// The independent 501-return strip PVs are documented in support/trace.rs.
+pub const TRACE_DV01_USD: f64 = -79_699.530_942_669_53;
+
+/// Same 250-position reference by entity. FUND_1 and FUND_2 each hold one
+/// swap. The interval worksheet's one-sided .14071462985305 per swap is
+/// replaced with the central sensitivity. Other entity totals are unchanged.
+pub const TRACE_ENTITY_DV01_USD: &[(&str, f64)] = &[
+    ("FUND_1", -3_665.299_438_583_016),
+    ("FUND_2", -35_387.901_608_247_42),
+    ("FUND_3", -19_848.353_254_902_3),
+    ("FUND_4", 1_530.868_574_305_8),
+    ("FUND_5", -22_328.845_215_242_6),
+];
 
 /// USD NAV of the 3,000-position book. The same derivative and exotic
 /// subtotals as the trace, with 150 lots per common class and 2,074 fillers.
 /// Independent large-book subtotals are USD 12,754,282,383.88889 deposits,
 /// 12,182,299,958.21918 bonds, -10,352,736.85003 swaps, 169,875,000 equities,
 /// 26,455,731.00777 options and matching long/short CDS pairs.
-pub const LARGE_NAV_USD: f64 = 25_158_007_907.995_342;
+pub const LARGE_NAV_USD: f64 = 25_158_007_539.397_964;
 
 // Date helpers
 
@@ -408,7 +430,9 @@ pub fn build_market_context(as_of: Date, rate_shift: f64) -> MarketContext {
         finstack_quant_core::market_data::scalars::SeriesInterpolation::Step,
         finstack_quant_core::market_data::scalars::SeriesExtrapolation::Error,
     )
-    .unwrap();
+    .unwrap()
+    .with_authority(VariancePublication::released(as_of).authority())
+    .expect("official AAPL closes");
     let sofr_fixings = ScalarTimeSeries::new(
         "FIXING:USD-SOFR-3M",
         // Daily observations are fixed once published. No future fixings.
@@ -519,6 +543,39 @@ pub fn build_market_context(as_of: Date, rate_shift: f64) -> MarketContext {
 ///
 /// Remaining slots are filled with deposits.
 pub fn create_institutional_portfolio(num_positions: usize) -> Portfolio {
+    // Jan 1 is a USNY holiday. The opening close is released at T1.
+    institutional_portfolio(
+        num_positions,
+        base_date(),
+        maturity_2y(),
+        date!(2027 - 01 - 04),
+        t1_date(),
+    )
+}
+
+/// Assemble a strict cash ladder using fixed unpaid variance settlements.
+///
+/// # Arguments
+///
+/// * `num_positions` - Total book size including both USD variance positions.
+pub(crate) fn create_cashflow_portfolio(num_positions: usize) -> Portfolio {
+    // Both closes precede the Jan 1 snapshot. Cash is due the next banking day.
+    institutional_portfolio(
+        num_positions,
+        date!(2024 - 12 - 30),
+        date!(2024 - 12 - 31),
+        t1_date(),
+        base_date(),
+    )
+}
+
+fn institutional_portfolio(
+    num_positions: usize,
+    variance_start: Date,
+    variance_end: Date,
+    variance_payment: Date,
+    publication_date: Date,
+) -> Portfolio {
     let base = base_date();
     let mut builder = Portfolio::builder("INSTITUTIONAL_PORTFOLIO")
         .name("Large Investment Organization")
@@ -987,8 +1044,11 @@ pub fn create_institutional_portfolio(num_positions: usize) -> Portfolio {
             .div_yield_id_opt(Some("AAPL-DIVYIELD".into()))
             .notional(Money::new(100_000.0, Currency::USD).expect("valid money fixture"))
             .strike_variance(0.0625)
-            .start_date(base)
-            .maturity(maturity_2y())
+            .start_date(variance_start)
+            .maturity(variance_end)
+            .settlement_date(variance_payment)
+            .payment(VariancePayment::Unpaid)
+            .publication(VariancePublication::released(publication_date))
             .observation_frequency(Tenor::daily())
             .observation_calendar_id("USNY".into())
             .realized_var_method(RealizedVarMethod::CloseToClose)
@@ -1293,7 +1353,28 @@ pub fn create_institutional_portfolio(num_positions: usize) -> Portfolio {
 /// benchmark focused on portfolio attribution mechanics across instruments with
 /// complete benchmark market data.
 pub fn create_attribution_portfolio(num_positions: usize) -> Portfolio {
-    let portfolio = create_institutional_portfolio(num_positions);
+    attribution_book(create_institutional_portfolio(num_positions), num_positions)
+}
+
+/// A static replay book with two forward-starting variance swaps.
+///
+/// # Arguments
+///
+/// * `num_positions` - Requested book size before the attribution credit exclusions.
+pub(crate) fn create_replay_portfolio(num_positions: usize) -> Portfolio {
+    // A static contract has one dated publication phase. Keep the observation
+    // period after the last of the 250 snapshots so no phase is inferred.
+    let book = institutional_portfolio(
+        num_positions,
+        date!(2026 - 01 - 02),
+        maturity_2y(),
+        date!(2027 - 01 - 04),
+        base_date(),
+    );
+    attribution_book(book, num_positions)
+}
+
+fn attribution_book(portfolio: Portfolio, num_positions: usize) -> Portfolio {
     let mut builder = Portfolio::builder(format!("ATTRIBUTION_{}", num_positions))
         .name("Attribution Benchmark Portfolio")
         .base_currency(portfolio.base_currency)

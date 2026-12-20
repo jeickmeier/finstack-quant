@@ -8,6 +8,7 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::{
     DiscountCurve, ForwardCurve, RateCalibrationPillar, RateCalibrationQuote,
 };
+use finstack_quant_core::math::growth;
 use finstack_quant_valuations_core::market::conventions::ConventionRegistry;
 
 /// Fixed-leg annuity for a bond-style schedule using discount-curve discount factors.
@@ -396,8 +397,8 @@ fn interpolated_swap_quote_rate(
             .require_rate_index(index_id)?
             .default_fixed_leg_frequency
             .payments_per_year()?;
-        let restated =
-            yield_periods * ((1.0 + rate / swap_periods).powf(swap_periods / yield_periods) - 1.0);
+        let restated = yield_periods
+            * growth::compound_rate(rate / swap_periods, swap_periods / yield_periods)?;
         swap_quotes.push((time, restated));
     }
     if swap_quotes.len() < 2 {

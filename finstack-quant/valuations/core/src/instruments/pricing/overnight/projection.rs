@@ -13,6 +13,9 @@ use finstack_quant_core::market_data::fixings::fixing_series_id;
 use finstack_quant_core::market_data::scalars::ScalarTimeSeries;
 use finstack_quant_core::market_data::term_structures::ForwardCurve;
 use finstack_quant_core::market_data::traits::Discounting;
+use finstack_quant_core::math::elementary::log1p;
+use finstack_quant_core::math::scale_mul_exp;
+use finstack_quant_core::math::summation::NeumaierAccumulator;
 
 /// Curve source used to project future overnight fixings.
 #[derive(Clone, Copy)]
@@ -478,6 +481,8 @@ fn project_coupon(
     };
 
     let mut compound_factor = 1.0_f64;
+    let mut projected_log_growth = NeumaierAccumulator::new();
+    let mut prefix_factor = 1.0;
     let mut factor_derivative = 0.0_f64;
     let mut factor_second_derivative = 0.0_f64;
     let mut fixing_date = None;
@@ -569,7 +574,8 @@ fn project_coupon(
                  {rate}"
             )));
         }
-        let factor = 1.0 + (rate + input.compounded_spread) * dcf;
+        let increment = (rate + input.compounded_spread) * dcf;
+        let factor = 1.0 + increment;
         if !factor.is_finite() || factor <= 0.0 {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "Overnight compounding factor must be finite and positive for \
@@ -584,7 +590,18 @@ fn project_coupon(
                 "Overnight compound sensitivities must remain finite".into(),
             ));
         }
-        compound_factor *= factor;
+        // A forward curve supplies a simple rate from the unrounded
+        // factor difference. Preserve that increment across the projected
+        // observations. A discount projection already starts from a
+        // rounded gross DF ratio. Realized fixings are curve-independent.
+        if fixing.is_none() && matches!(input.curve, OvernightProjectionCurve::Forward(_)) {
+            projected_log_growth.add(log1p(increment))?;
+            compound_factor = scale_mul_exp(prefix_factor, projected_log_growth.get_total()?)?;
+        } else {
+            compound_factor *= factor;
+            prefix_factor = compound_factor;
+            projected_log_growth = NeumaierAccumulator::new();
+        }
         if !compound_factor.is_finite() || compound_factor <= 0.0 {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "Overnight compound product must remain finite and positive, got \

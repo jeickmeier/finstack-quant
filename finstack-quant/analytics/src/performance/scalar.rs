@@ -1,6 +1,7 @@
 //! Per-ticker metrics and the canonical fixed performance summary.
 
 use finstack_quant_core::dates::DayCountContext;
+use finstack_quant_core::math::elementary::powi;
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableColumnRole, TableEnvelope};
 use finstack_quant_core::validation::validate_tail_confidence;
 use finstack_quant_core::{Error, Result};
@@ -570,7 +571,7 @@ impl Performance {
                 let mut normalized =
                     finstack_quant_core::math::summation::NeumaierAccumulator::new();
                 for depth in depths {
-                    normalized.add((depth / scale).powi(2))?;
+                    normalized.add(powi(depth / scale, 2))?;
                 }
                 scale * (normalized.get_total()? / path.len() as f64).sqrt()
             };

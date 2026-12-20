@@ -8,7 +8,7 @@
 #[path = "bench_common.rs"]
 mod bench_common;
 
-use bench_common::{base_date, create_institutional_portfolio, create_market_context};
+use bench_common::{base_date, create_cashflow_portfolio, create_market_context};
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::currency::Currency;
@@ -41,11 +41,26 @@ fn bench_aggregate_full_cashflows(c: &mut Criterion) {
     }
 
     for num_positions in sizes {
-        let portfolio = create_institutional_portfolio(num_positions);
+        let portfolio = create_cashflow_portfolio(num_positions);
         let ladder = aggregate_full_cashflows(&portfolio, &market, &Default::default())
             .expect("native ladder");
         assert!(ladder.issues.is_empty());
         assert_eq!(ladder.position_summaries.len(), num_positions);
+        // Independent 60-digit decimal log-return reference on official raw
+        // AAPL closes of 149.98 and 149.99. Receive 252 samples/year against
+        // strike .0625 on USD 100k. Allow one micro-dollar for binary rounding.
+        let settlements: Vec<_> = ladder
+            .events
+            .iter()
+            .filter(|event| event.instrument_id.starts_with("VARSWAP_"))
+            .collect();
+        assert_eq!(settlements.len(), 2);
+        for event in settlements {
+            assert_eq!(event.kind, CFKind::DerivativeSettlement);
+            assert_eq!(event.date, time::macros::date!(2025 - 01 - 02));
+            assert_eq!(event.amount.currency(), Currency::USD);
+            assert!((event.amount.amount() + 6_249.887_977_596_557).abs() < 1e-6);
+        }
         // EUR 2mm ACT/360 for 730 days at 4%. Half-cent settlement tolerance.
         let rows = &ladder.by_position["POS_1"];
         for (kind, target) in [
@@ -83,7 +98,7 @@ fn bench_collapse_cashflows_to_base(c: &mut Criterion) {
     let mut group = c.benchmark_group("portfolio_cashflows_collapse_base");
     let market = create_market_context();
     let as_of = base_date();
-    let portfolio = create_institutional_portfolio(250);
+    let portfolio = create_cashflow_portfolio(250);
     let ladder = aggregate_full_cashflows(&portfolio, &market, &Default::default()).unwrap();
     let discount_curves = collapse_discount_curves();
     // Isolate the EUR deposit to check both date/kind aggregation

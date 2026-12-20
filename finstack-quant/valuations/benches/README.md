@@ -132,6 +132,42 @@ benchmarks belong to [`finstack-quant-models`](../../models/benches/README.md).
 Portfolio-scale risk benchmarks live in
 [`../../portfolio/benches/`](../../portfolio/benches/).
 
+## Variance swap controls
+
+Run both targets in smoke mode:
+
+```bash
+mise run rust-bench-crate -- finstack-quant-valuations-equity equity_pricing --filter '^variance_swap_pv/' --test
+mise run rust-bench-crate -- finstack-quant-valuations-fx fx_exotics_pricing --filter '^fx_variance_swap/tenor/' --test
+```
+
+Each selected case emits one JSON line containing its ID and actual preflight
+result. Setup and assertions run outside the timing loop.
+
+The [USNY](support/usny-2025-h1.txt) and [EUR/USD](support/eurusd-2024-26.txt)
+lists were enumerated outside the pricing engine from weekdays and the
+Federal Reserve and TARGET holiday dates. With valuation on 2025-01-01,
+the short and delayed one-day returns open on January 2 and July 1. The
+six-month cases run January 2 through July 1. Good Friday, Easter Monday
+and May 1 reduce the joint grid from 125 to 122 dates. Do not compare these
+cases to a historical executable that failed fixture construction.
+
+The fixed USD references use independent normal-CDF (`erfc`) option premiums
+on the quoted strike grid and 64 trapezoids per wing, with the two-sided
+anchor and exact log correction. Discount factors interpolate log-linearly
+on ACT/365F. Each projected second moment includes integrated variance and
+squared log drift, including any move from the last official fixing to spot.
+The flat equity override instead uses deterministic 28% volatility directly.
+Fixed cash uses the published squared log returns. The one-year signed DV01
+controls use central ±1 bp zero-rate shocks to the payment discount factor.
+
+The two SPX forward boundaries require 272 option calls and the six-month
+case requires 17,000. Both families test exactly one million calls and
+reject 101 expiries of 9,901 calls before pricing. One-sided grids enter the
+first integral and fail before the first option price. The Models
+`variance_replication` tests also cover a Black premium failure inside the
+upper wing and isolation across nested and concurrent requests.
+
 ## Output and execution
 
 Criterion prints a terminal summary and writes measurement data below its output

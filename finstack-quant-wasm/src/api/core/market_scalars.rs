@@ -72,17 +72,19 @@ impl JsScalarTimeSeries {
     ///   `"flat"` or `"error"`.
     /// * `currency` - ISO-4217 code of the series' unit; omitted for a
     ///   unitless series such as a rate or an index level.
+    /// * `authority` - Official source, version and price basis, absent for unqualified observations.
     ///
     /// @returns The validated `ScalarTimeSeries`.
     /// @throws `TypeError` (kind `invalid_type`) for a mistyped argument;
     /// `FinstackError` (kind `validation`) for a malformed date or pair, a
     /// non-monotonic or duplicate observation set, an unknown currency, or an
-    /// unknown interpolation/extrapolation name.
+    /// invalid authority or unknown interpolation/extrapolation name.
     /// @param id - Series identifier, the `MarketContext` lookup key.
     /// @param observations - Array of `[isoDate, value]` pairs (or its JSON text); dates must be strictly ascending and unique (empty accepted), and values must be finite.
     /// @param interpolation - Required in-range fill policy between observations: `"step"` or `"linear"`.
     /// @param extrapolation - Required right-tail policy after the last observation: `"flat"` or `"error"`.
     /// @param currency - ISO-4217 code of the series' unit; omitted for a unitless series such as a rate or an index level.
+    /// @param authority - Caller-supplied source, version and price basis, matched exactly without external verification. Omit for an unqualified series.
     #[wasm_bindgen(constructor)]
     pub fn new(
         #[wasm_bindgen(unchecked_param_type = "string")] id: JsValue,
@@ -91,6 +93,10 @@ impl JsScalarTimeSeries {
         #[wasm_bindgen(unchecked_param_type = "string")] interpolation: JsValue,
         #[wasm_bindgen(unchecked_param_type = "string")] extrapolation: JsValue,
         #[wasm_bindgen(unchecked_optional_param_type = "string | null")] currency: Option<JsValue>,
+        #[wasm_bindgen(
+            unchecked_optional_param_type = "generated.core.ScalarTimeSeries['authority'] | null"
+        )]
+        authority: Option<JsValue>,
     ) -> Result<JsScalarTimeSeries, JsValue> {
         let id = js_string(&id, "id")?;
         let observations = observations_arg(&observations)?;
@@ -101,9 +107,24 @@ impl JsScalarTimeSeries {
             .parse::<SeriesExtrapolation>()
             .map_err(to_js_err)?;
         let currency = js_opt_currency(currency.as_ref(), "currency")?;
-        RustScalarTimeSeries::new(id, observations, currency, interpolation, extrapolation)
-            .map(|inner| Self { inner })
-            .map_err(to_js_err)
+        let inner =
+            RustScalarTimeSeries::new(id, observations, currency, interpolation, extrapolation)
+                .map_err(to_js_err)?;
+        let inner = match authority {
+            Some(value) => inner
+                .with_authority(from_js_json(&value, "authority")?)
+                .map_err(to_js_err)?,
+            None => inner,
+        };
+        Ok(Self { inner })
+    }
+
+    /// Read the declared provenance of the fixing series.
+    /// @returns Official source, version and price basis, or null for unqualified observations.
+    /// @throws FinstackError if the source metadata cannot be serialized.
+    #[wasm_bindgen(getter, js_name = authority, unchecked_return_type = "generated.core.SeriesAuthority | null")]
+    pub fn authority(&self) -> Result<JsValue, JsValue> {
+        to_js_value(&self.inner.authority())
     }
 
     /// Value on a date under the series interpolation and right-tail

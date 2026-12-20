@@ -992,6 +992,29 @@ fn zero_volatility_is_the_deterministic_transition() {
 }
 
 #[test]
+fn lognormal_zero_volatility_restores_levels_over_the_entire_suffix() {
+    // Unit opening level and one eighth log drift per period. Values
+    // tabulated with 120-digit decimal exponentials at 1/8, 1/4 and 3/8.
+    let result = Evaluator::new()
+        .evaluate(&growth_model(
+            ForecastSpec::log_normal(0.125, 0.0, 9),
+            Some(1.0),
+            &[],
+        ))
+        .expect("deterministic lognormal path");
+    for (index, expected) in [
+        (2, 1.133_148_453_066_826_3),
+        (3, 1.284_025_416_687_741_4),
+        (4, 1.454_991_414_618_201_3),
+    ] {
+        let actual = result
+            .get("x", &quarter(index))
+            .expect("published forecast");
+        assert!((actual - expected).abs() <= 2.23e-16, "Q{index}: {actual}");
+    }
+}
+
+#[test]
 fn bootstrap_modes_state_their_domains() {
     use finstack_quant_statements::types::ForecastBootstrapMode;
     let history = vec![100.0, 110.0, 99.0];

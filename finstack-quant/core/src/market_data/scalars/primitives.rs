@@ -386,6 +386,35 @@ impl TimeSeriesStorage {
     }
 }
 
+/// Publication identity shared by the observations in an official series.
+#[derive(
+    Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+#[serde(deny_unknown_fields)]
+pub struct SeriesAuthority {
+    /// Publisher or benchmark administrator.
+    pub source: String,
+    /// Approved publication revision.
+    pub version: String,
+    /// Level basis, including any corporate action or quote adjustments.
+    pub basis: String,
+}
+
+impl SeriesAuthority {
+    /// Reject ambiguous or empty identifiers before publication matching.
+    pub fn validate(&self) -> Result<()> {
+        if [&self.source, &self.version, &self.basis]
+            .iter()
+            .any(|s| s.is_empty() || s.trim() != s.as_str())
+        {
+            return Err(crate::Error::Validation(
+                "series authority requires nonempty, trimmed source, version and basis".into(),
+            ));
+        }
+        Ok(())
+    }
+}
+
 /// Date-indexed time series with flexible interpolation.
 ///
 /// Provides lightweight storage for historical or forecast data with step or
@@ -442,13 +471,32 @@ impl TimeSeriesStorage {
 pub struct ScalarTimeSeries {
     id: CurveId,
     currency: Option<Currency>,
-    /// Lightweight storage: parallel arrays of dates (days since epoch) and values
+    /// Verified publisher, revision and level basis if supplied.
+    authority: Option<SeriesAuthority>,
+    /// Lightweight storage: parallel arrays of dates (days since epoch) and values.
     data: TimeSeriesStorage,
     interpolation: SeriesInterpolation,
     extrapolation: SeriesExtrapolation,
 }
 
 impl ScalarTimeSeries {
+    /// Verified publisher, revision and level basis if supplied.
+    #[must_use]
+    pub fn authority(&self) -> Option<&SeriesAuthority> {
+        self.authority.as_ref()
+    }
+
+    /// Set the official publication identity for all rows in this series.
+    ///
+    /// # Arguments
+    ///
+    /// * `authority` - Nonempty, trimmed source, version and basis to match exactly at fixing.
+    pub fn with_authority(mut self, authority: SeriesAuthority) -> Result<Self> {
+        authority.validate()?;
+        self.authority = Some(authority);
+        Ok(self)
+    }
+
     /// Create a new time series from strictly increasing `(Date, value)` observations.
     ///
     /// # Arguments
@@ -507,6 +555,7 @@ impl ScalarTimeSeries {
 
         Ok(Self {
             id: CurveId::from(raw_id),
+            authority: None,
             currency,
             data,
             interpolation,
@@ -742,6 +791,9 @@ fn from_days(days: i32) -> Date {
 #[derive(Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct ScalarTimeSeriesWire {
+    /// Optional publisher, revision and level basis.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub authority: Option<SeriesAuthority>,
     /// Series identifier
     pub id: String,
     /// Optional currency
@@ -761,6 +813,7 @@ impl From<ScalarTimeSeries> for ScalarTimeSeriesWire {
 
         ScalarTimeSeriesWire {
             id: series.id.to_string(),
+            authority: series.authority,
             currency: series.currency,
             observations,
             interpolation: series.interpolation,
@@ -773,13 +826,17 @@ impl TryFrom<ScalarTimeSeriesWire> for ScalarTimeSeries {
     type Error = crate::Error;
 
     fn try_from(state: ScalarTimeSeriesWire) -> Result<Self> {
-        Self::new(
+        let series = Self::new(
             state.id,
             state.observations,
             state.currency,
             state.interpolation,
             state.extrapolation,
-        )
+        )?;
+        match state.authority {
+            Some(authority) => series.with_authority(authority),
+            None => Ok(series),
+        }
     }
 }
 
@@ -838,18 +895,25 @@ impl Bumpable for MarketScalar {
 
 impl Bumpable for ScalarTimeSeries {
     fn apply_bump(&self, spec: BumpSpec) -> crate::Result<Self> {
-        if self
+        let reason = if self.authority.is_some() {
+            format!(
+                "ScalarTimeSeries '{}': authority-bearing series cannot be bumped",
+                self.id.as_str()
+            )
+        } else if self
             .id
             .as_str()
             .starts_with(crate::market_data::fixings::FIXING_PREFIX)
         {
-            return Err(crate::InputError::UnsupportedBump {
-                reason: format!(
-                    "ScalarTimeSeries '{}': historical fixing series cannot be bumped",
-                    self.id.as_str()
-                ),
-            }
-            .into());
+            format!(
+                "ScalarTimeSeries '{}': historical fixing series cannot be bumped",
+                self.id.as_str()
+            )
+        } else {
+            String::new()
+        };
+        if !reason.is_empty() {
+            return Err(crate::InputError::UnsupportedBump { reason }.into());
         }
         if !spec.value.is_finite() {
             return Err(crate::Error::Validation(
@@ -892,6 +956,7 @@ impl Bumpable for ScalarTimeSeries {
         }
 
         Ok(ScalarTimeSeries {
+            authority: self.authority.clone(),
             id: self.id.clone(),
             currency: self.currency,
             data: TimeSeriesStorage {
@@ -907,6 +972,31 @@ impl Bumpable for ScalarTimeSeries {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn official_series_round_trip_and_bump_protection() -> crate::Result<()> {
+        let authority = SeriesAuthority {
+            source: "ECB".into(),
+            version: "final".into(),
+            basis: "EUR/USD".into(),
+        };
+        let series = ScalarTimeSeries::new(
+            "ECB-FIX",
+            vec![(time::macros::date!(2025 - 01 - 08), 1.12)],
+            None,
+            SeriesInterpolation::Step,
+            SeriesExtrapolation::Error,
+        )?
+        .with_authority(authority.clone())?;
+        let mut wire = serde_json::to_value(&series).expect("series wire");
+        let restored: ScalarTimeSeries =
+            serde_json::from_value(wire.clone()).expect("qualified series");
+        assert_eq!(restored.authority(), Some(&authority));
+        assert!(restored.apply_bump(BumpSpec::multiplier(1.01)).is_err());
+        wire["authority"]["version"] = serde_json::json!("  ");
+        assert!(serde_json::from_value::<ScalarTimeSeries>(wire).is_err());
+        Ok(())
+    }
 
     #[test]
     fn storage_rejects_unsorted_and_duplicate_dates() {

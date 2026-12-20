@@ -2,6 +2,7 @@
 
 use super::report::{check_terms, correlations};
 use crate::{Covariance, HacKernel, LinearDesign, LinearFit, LinearSpec, TestLaw, check_workspace};
+use finstack_quant_core::math::elementary;
 use finstack_quant_core::{
     Error, Result,
     math::{
@@ -419,7 +420,7 @@ pub fn chow_test(x: &[f64], y: &[f64], split: usize, spec: &LinearSpec) -> Resul
                 .iter()
                 .chain(&after.residuals)
                 .zip(&pooled.residuals)
-                .map(|(u, r)| ((u - r) / gain_scale).powi(2)),
+                .map(|(u, r)| elementary::powi((u - r) / gain_scale, 2)),
         )?
     };
     let rss = neumaier_sum(
@@ -427,7 +428,7 @@ pub fn chow_test(x: &[f64], y: &[f64], split: usize, spec: &LinearSpec) -> Resul
             .residuals
             .iter()
             .chain(&after.residuals)
-            .map(|u| (u / rss_scale).powi(2)),
+            .map(|u| elementary::powi(u / rss_scale, 2)),
     )?;
     let denominator_df = n - 2 * df;
     let ratio = gain_scale / rss_scale;
@@ -495,7 +496,7 @@ pub(crate) fn cusum_from_residuals(residuals: &[f64], residual_df: usize) -> Res
         sum.add(residual / scale)?;
         peak = peak.max(sum.get_total()?.abs());
     }
-    let rss = neumaier_sum(residuals.iter().map(|u| (u / scale).powi(2)))?;
+    let rss = neumaier_sum(residuals.iter().map(|u| elementary::powi(u / scale, 2)))?;
     let denominator = (rss * (n as f64 / residual_df as f64)).sqrt();
     // The fitted intercept pins the bridge endpoint to zero. Check in
     // statistic units, allowing for solve noise and independent rounding
@@ -556,15 +557,15 @@ fn bridge_survival(x: f64) -> f64 {
         return 1.0;
     }
     let value = if x < 0.82 {
-        let q = -PI.powi(2) / (8. * x * x);
+        let q = -elementary::powi(PI, 2) / (8. * x * x);
         let sum = (0..6)
-            .map(|j| (q * f64::from(2 * j + 1).powi(2)).exp())
+            .map(|j| elementary::exp(q * elementary::powi(f64::from(2 * j + 1), 2)))
             .sum::<f64>();
         1. - (2. * PI).sqrt() * sum / x
     } else {
         2. * (1..=10)
             .map(|j| {
-                let term = (-2. * (x * f64::from(j)).powi(2)).exp();
+                let term = elementary::exp(-2. * elementary::powi(x * f64::from(j), 2));
                 if j % 2 == 0 { -term } else { term }
             })
             .sum::<f64>()

@@ -6,6 +6,7 @@
 
 use crate::cap_floor::CapFloor;
 use crate::cap_floor::pricing::projection::{resolve_optioned_coupon, term_index_rate};
+use finstack_quant_cashflows::builder::rate_publication_date;
 use finstack_quant_cashflows::fixings::{ProjectedFixing, project_fixing_observations};
 use finstack_quant_core::Result;
 use finstack_quant_core::dates::Date;
@@ -16,6 +17,7 @@ use finstack_quant_valuations_core::metrics::sensitivities::theta::{
     calculate_theta_date, theta_period,
 };
 use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext, MetricId};
+use finstack_quant_valuations_core::pricer::ModelKey;
 
 /// Theta calculator (bump-and-reprice with customizable period)
 pub(crate) struct ThetaCalculator;
@@ -28,7 +30,13 @@ impl MetricCalculator for ThetaCalculator {
         let limit = next_option_theta_expiry(option, &context.curves, as_of)?.unwrap_or(as_of);
         let rolled_date = calculate_theta_date(as_of, theta_period(context), Some(limit))?;
         let (cash, roll_down) = if rolled_date > as_of {
-            let (market, cash) = theta_roll(option, &context.curves, as_of, rolled_date)?;
+            let (market, cash) = theta_roll(
+                option,
+                &context.curves,
+                as_of,
+                rolled_date,
+                context.clone_pricer_dispatch().model(),
+            )?;
             let rolled = context.reprice_money(&market, rolled_date)?;
             (cash, rolled.amount() - context.base_value.amount())
         } else {
@@ -55,6 +63,7 @@ fn theta_roll(
     market: &MarketContext,
     as_of: Date,
     rolled_date: Date,
+    model: Option<ModelKey>,
 ) -> Result<(MarketContext, f64)> {
     let series_id = cap_fixing_series_id(option)?;
     let mut cash = option
@@ -66,6 +75,7 @@ fn theta_roll(
     // The publication clock determines when observations enter the closing
     // information set. A prior overnight value date can still be unpublished.
     let mut fixings = Vec::new();
+    let mut first_future = Date::MAX;
     for period in option.pricing_periods()? {
         if period.payment_date <= as_of {
             continue;
@@ -81,23 +91,20 @@ fn theta_roll(
         }
         if option.overnight_coupon.is_some() {
             let coupon = resolve_optioned_coupon(option, &period, market, as_of)?;
-            fixings.extend(
-                coupon
-                    .observation_exposures
-                    .into_iter()
-                    .filter(|obs| obs.observation_start <= rolled_date)
-                    .map(|obs| ProjectedFixing {
-                        series_id: series_id.clone(),
-                        date: obs.observation_start,
-                        value: Some(obs.projected_rate),
-                    }),
-            );
+            for obs in coupon.observation_exposures {
+                if obs.observation_start > rolled_date {
+                    first_future = first_future.min(obs.observation_start);
+                    continue;
+                }
+                fixings.push(ProjectedFixing {
+                    series_id: series_id.clone(),
+                    date: obs.observation_start,
+                    value: Some(obs.projected_rate),
+                });
+            }
         } else {
             let date = period.reset_date.unwrap_or(period.accrual_start);
-            let publication = finstack_quant_cashflows::builder::rate_publication_date(
-                option.contractual_index(),
-                date,
-            )?;
+            let publication = rate_publication_date(option.contractual_index(), date)?;
             if publication >= as_of && publication <= rolled_date {
                 fixings.push(ProjectedFixing {
                     series_id: series_id.clone(),
@@ -107,7 +114,45 @@ fn theta_roll(
             }
         }
     }
-    let rolled = project_fixing_observations(market, &fixings, as_of, rolled_date)?;
+    // The HW shock stops at the value date, even when the benchmark is
+    // published later. In this private scenario, realize the opening raw
+    // forwards through that date. Advance only the fixing vintage, keeping
+    // discounting, model time and cash settlement on the actual roll date.
+    let mut vintage = rolled_date;
+    if model == Some(ModelKey::HullWhite1F)
+        && option.overnight_coupon.is_some()
+        && let Some(last) = fixings.iter().map(|fixing| fixing.date).max()
+    {
+        let index = option.contractual_index();
+        let release = rate_publication_date(index, last)?;
+        // A custom fixing calendar can split a single benchmark release
+        // across the roll. That vintage would also reveal a future quote.
+        if first_future <= release && rate_publication_date(index, first_future)? <= release {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "overnight theta cannot split {index} publication on {release} between value dates {last} and {first_future}"
+            )));
+        }
+        if release >= rolled_date {
+            vintage = if market.get_fixing_published(index, as_of) {
+                release
+            } else {
+                release.next_day().ok_or_else(|| {
+                    finstack_quant_core::Error::Validation(
+                        "overnight theta fixing vintage out of range".into(),
+                    )
+                })?
+            };
+        }
+    }
+    let mut rolled = project_fixing_observations(market, &fixings, as_of, vintage)?;
+    if vintage > rolled_date {
+        // Preserve the opening release phase. A marker preloaded for this
+        // later date must not reveal the next, still stochastic observation.
+        if !market.get_fixing_published(option.contractual_index(), as_of) {
+            rolled = rolled.with_published_fixings(vintage, Vec::new())?;
+        }
+        rolled = rolled.with_fixings_known_through(vintage);
+    }
     Ok((rolled, cash))
 }
 
@@ -293,6 +338,146 @@ mod tests {
     }
 
     #[test]
+    fn hw_theta_realizes_only_opening_forwards_through_the_rolled_value_date() {
+        use finstack_quant_core::market_data::term_structures::DiscountCurve;
+        use finstack_quant_valuations_core::instruments::{Instrument, PricingOptions};
+
+        let opening = date!(2025 - 02 - 03);
+        let closing = date!(2025 - 02 - 04);
+        let future = date!(2025 - 02 - 05);
+        let observations = vec![(opening, 0.10), (closing, 0.20), (future, 0.30)];
+        let market = MarketContext::new()
+            .insert(
+                DiscountCurve::flat("USD-DISC", opening, 0.0, DayCount::Act365F).expect("discount"),
+            )
+            .expect("discount")
+            .insert(
+                ForwardCurve::flat("USD-PROJ", opening, 0.0, DayCount::Act360).expect("forward"),
+            )
+            .expect("projection")
+            .insert_series(
+                ScalarTimeSeries::new(
+                    "FIXING:USD-SOFR",
+                    observations.clone(),
+                    Some(Currency::USD),
+                    SeriesInterpolation::Step,
+                    SeriesExtrapolation::Error,
+                )
+                .expect("preloaded future fixings"),
+            )
+            .with_published_fixings(date!(2025 - 02 - 06), vec!["USD-SOFR".into()])
+            .expect("preloaded future release marker");
+        // Offline Decimal, 65 and 92 digits. Integrate the Gaussian positive
+        // part with zero carry and loading N B(0,1/365) per daily OU state.
+        // The first caplet loses all time value. The second goes from two
+        // correlated future states to just one after the one-day roll.
+        for (start_date, maturity, pv, theta) in [
+            (closing, future, 0.5720200844419964, -0.5720200844419964),
+            (
+                opening,
+                date!(2025 - 02 - 06),
+                1.2790057122428545,
+                -0.706_985_627_800_858,
+            ),
+        ] {
+            let mut option = CapFloor::new(crate::cap_floor::CapFloorParams {
+                id: "SOFR-HW-THETA".into(),
+                rate_option_type: RateOptionType::Caplet,
+                notional: Money::from((1_000_000_i64, Currency::USD)),
+                strike: 0.0,
+                start_date,
+                maturity,
+                frequency: None,
+                day_count: DayCount::Act360,
+                discount_curve_id: "USD-DISC".into(),
+                index_id: Some("USD-SOFR".into()),
+                forward_curve_id: "USD-PROJ".into(),
+                vol_surface_id: "UNUSED".into(),
+            })
+            .expect("caplet");
+            option.overnight_coupon = Some(OvernightCouponConvention {
+                compounding: FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },
+                payment_lag_days: 2,
+                fixing_calendar_id: Some("usny".into()),
+                payment_calendar_id: Some("usny".into()),
+                spread_compounding: OvernightSpreadCompounding::Exclude,
+            });
+            let config = &mut option.instrument_pricing_overrides.model_config;
+            config.hw1f_mean_reversion = Some(0.05);
+            config.hw1f_sigma = Some(0.01);
+            let options = PricingOptions::default().with_model(ModelKey::HullWhite1F);
+            let result = option
+                .price_with_metrics(&market, opening, &[MetricId::Theta], options.clone())
+                .expect("HW overnight theta");
+            assert!((result.value.amount() - pv).abs() < 1e-12);
+            assert!((result.metric(MetricId::Theta).expect("theta") - theta).abs() < 1e-12);
+            assert_eq!(market.get_fixings_known_through(), None);
+            assert!(market.get_fixing_published("USD-SOFR", date!(2025 - 02 - 06)));
+            assert_eq!(
+                market
+                    .get_series("FIXING:USD-SOFR")
+                    .expect("opening series")
+                    .observations(),
+                observations.as_slice()
+            );
+            // Direct pricing cannot infer a missing realization from theta
+            // or accept preloaded observations ahead of publication.
+            assert!(
+                option
+                    .price_with_metrics(&market, closing, &[], options)
+                    .is_err()
+            );
+        }
+    }
+
+    #[test]
+    fn hw_theta_rejects_a_custom_calendar_splitting_one_publication() {
+        // London opens on July 4 but SOFR does not. The custom calendar
+        // assigns both July 3 and July 4 to the July 5 SOFR publication.
+        let opening = date!(2024 - 07 - 02);
+        let closing = date!(2024 - 07 - 03);
+        let mut option = CapFloor::new(crate::cap_floor::CapFloorParams {
+            id: "SOFR-SPLIT-RELEASE".into(),
+            rate_option_type: RateOptionType::Caplet,
+            notional: Money::from((1_000_000_i64, Currency::USD)),
+            strike: 0.04,
+            start_date: closing,
+            maturity: date!(2024 - 07 - 05),
+            frequency: None,
+            day_count: DayCount::Act360,
+            discount_curve_id: "USD-DISC".into(),
+            index_id: Some("USD-SOFR".into()),
+            forward_curve_id: "USD-PROJ".into(),
+            vol_surface_id: "UNUSED".into(),
+        })
+        .expect("caplet");
+        option.overnight_coupon = Some(OvernightCouponConvention {
+            compounding: FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },
+            payment_lag_days: 2,
+            fixing_calendar_id: Some("gblo".into()),
+            payment_calendar_id: Some("usny".into()),
+            spread_compounding: OvernightSpreadCompounding::Exclude,
+        });
+        let market = MarketContext::new()
+            .insert(ForwardCurve::flat("USD-PROJ", opening, 0.04, DayCount::Act360).expect("curve"))
+            .expect("projection");
+        let error = theta_roll(
+            &option,
+            &market,
+            opening,
+            closing,
+            Some(ModelKey::HullWhite1F),
+        )
+        .expect_err("one publication cannot fix a future value date");
+        assert!(
+            error
+                .to_string()
+                .contains("cannot split USD-SOFR publication on 2024-07-05"),
+            "{error}"
+        );
+    }
+
+    #[test]
     fn overnight_theta_roll_holds_raw_fixings_and_preserves_published_history() {
         use finstack_quant_core::dates::Tenor;
         use finstack_quant_core::market_data::term_structures::DiscountCurve;
@@ -347,7 +532,7 @@ mod tests {
             .expect("Friday SOFR publication");
         let period = option.pricing_periods().expect("periods").remove(0);
         // Thursday's overnight fixing has already been released at the Friday cutoff.
-        assert!(theta_roll(&option, &market, as_of, monday).is_err());
+        assert!(theta_roll(&option, &market, as_of, monday, None).is_err());
         let with_history = market.insert_series(
             ScalarTimeSeries::new(
                 "FIXING:USD-SOFR",
@@ -364,7 +549,7 @@ mod tests {
         assert_eq!(rolled_date, date!(2024 - 01 - 10));
         assert!(resolve_optioned_coupon(&option, &period, &with_history, rolled_date).is_err());
         let (rolled, cash) =
-            theta_roll(&option, &with_history, as_of, rolled_date).expect("carry fixings");
+            theta_roll(&option, &with_history, as_of, rolled_date, None).expect("carry fixings");
         assert_eq!(cash, 0.0);
         let series = rolled
             .get_series("FIXING:USD-SOFR")

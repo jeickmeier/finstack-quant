@@ -5,10 +5,11 @@
 //! measures decay of the absolute impulse response.
 
 use crate::regression::linear::negligible_residual;
+use finstack_quant_core::math::elementary;
 use finstack_quant_core::{
     Error, Result,
     math::{
-        linalg::ScaledFloat,
+        scaled::ScaledFloat,
         stable_positive_log_ratio,
         stats::{
             exact::{exact_pair, rational_to_f64},
@@ -87,7 +88,7 @@ pub fn hurst(y: &[f64], max_lag: usize) -> Result<HurstFit> {
         }
         lag_std_dev.push(sd);
     }
-    let log_lags: Vec<_> = (1..=max_lag).map(|h| (h as f64).ln()).collect();
+    let log_lags: Vec<_> = (1..=max_lag).map(|h| elementary::log(h as f64)).collect();
     // A common shift of the logged dispersions leaves the slope unchanged
     // and retains small differences when the level units are very large.
     let log_sd = lag_std_dev
@@ -124,6 +125,25 @@ pub(crate) struct Ar1Series {
     pub(crate) scale: f64,
     pub(crate) shifted: Vec<f64>,
     pub(crate) residuals: Vec<f64>,
+}
+
+pub(crate) fn ar1_log_decay(phi: f64) -> f64 {
+    let v = phi.abs();
+    if v > 0.5 {
+        elementary::log1p(v - 1.0)
+    } else {
+        elementary::log(v)
+    }
+}
+
+pub(crate) fn ar1_half_life(phi: f64) -> Option<f64> {
+    (phi.abs() < 1.0).then(|| {
+        if phi == 0.0 {
+            0.0
+        } else {
+            -std::f64::consts::LN_2 / ar1_log_decay(phi)
+        }
+    })
 }
 
 impl Ar1Series {
@@ -189,9 +209,12 @@ pub(crate) fn ar1_fit(y: &[f64]) -> Result<Ar1Series> {
     crate::check_workspace(y.len().saturating_mul(SLOPE_WORKSPACE_PER_PAIR))?;
     let n_obs = y.len() - 1;
     let (scaled, scale) = crate::scaled_levels(y)?;
-    let origin = scaled[0];
+    // A distant first level can make distinct responses identical after
+    // translation. Fit the original pair so Core centers each axis separately.
+    // Only shift innovations, using zero whenever the levels span it.
+    let mut phi = slope(&y[..n_obs], &y[1..])?;
+    let (origin, _) = crate::scale::origin_span(&scaled)?;
     let shifted: Vec<_> = scaled.into_iter().map(|v| v - origin).collect();
-    let mut phi = slope(&shifted[..n_obs], &shifted[1..])?;
     if (phi.abs() - 1.0).abs() <= 16.0 * f64::EPSILON {
         // Rounding covariance and variance independently can put an exact
         // unit root just inside the stable region and invent a half-life.
@@ -224,18 +247,7 @@ pub(crate) fn ar1_fit(y: &[f64]) -> Result<Ar1Series> {
                 "AR(1) equilibrium outside floating-point range".into(),
             ));
         }
-        let periods = if phi == 0.0 {
-            0.0
-        } else {
-            let abs_phi = phi.abs();
-            let log_phi = if abs_phi > 0.5 {
-                (-(1.0 - abs_phi)).ln_1p()
-            } else {
-                abs_phi.ln()
-            };
-            -std::f64::consts::LN_2 / log_phi
-        };
-        (Some(center), Some(periods))
+        (Some(center), ar1_half_life(phi))
     } else {
         (None, None)
     };
@@ -284,6 +296,18 @@ fn slope(x: &[f64], y: &[f64]) -> Result<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn distant_first_level_preserves_a_small_ar_response() -> Result<()> {
+        // Two exact points (1, 0) and (0, -2^-60) give slope 2^-60,
+        // intercept -2^-60 and a shock half-life of 1/60 period.
+        let fit = mean_reversion(&[1.0, 0.0, -8.673617379884035e-19])?;
+        assert_eq!(fit.phi, 8.673617379884035e-19);
+        assert_eq!(fit.intercept, -8.673617379884035e-19);
+        assert_eq!(fit.equilibrium, Some(-8.673617379884035e-19));
+        assert!((fit.half_life.unwrap() - 0.016666666666666666).abs() < 4e-18);
+        Ok(())
+    }
 
     #[test]
     fn ar1_fit_covers_zero_negative_unit_translation_and_tiny_residuals() -> Result<()> {

@@ -448,7 +448,9 @@ def risk_scaled_weights(
     Notes
     -----
     Rows with missing ``values`` or zero/missing/non-finite volatility map
-    to ``None``. A partition with zero centered gross emits ``0.0``.
+    to ``None``. Exactly proportional pairs emit ``0.0``. Ambiguous ratios
+    are resolved from the original binary64 observations. An exhausted
+    precision budget or an unrepresentable weight raises ``ValueError``.
 
     Examples
     --------

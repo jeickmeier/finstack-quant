@@ -426,7 +426,7 @@ impl HorizonResult {
         let years = days as f64 / 365.0;
         if tr.is_finite() && tr.abs() <= 0.25 {
             finstack_quant_core::math::growth::annualize_log_growth(
-                tr.ln_1p(),
+                finstack_quant_core::math::elementary::log1p(tr),
                 false,
                 years,
                 "annualized horizon return",

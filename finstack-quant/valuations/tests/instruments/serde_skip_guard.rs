@@ -8,14 +8,14 @@ const ALLOWED: &[(&str, usize)] = &[
     // `ValuationResult::metric_seed` is pricer state handed to the metric
     // evaluation of the same request; the registry drops it before returning.
     ("core/src/results/valuation_result.rs", 1),
-    // `VarianceSwap::theta_observations` holds opening spot levels for close
-    // observations crossed during a single held-market horizon roll.
+    // `VarianceSwap::theta_observations` holds the opening volatility origin
+    // and simulated closes from one held-market horizon roll.
     ("equity/src/variance_swap/types.rs", 1),
     // `FiIndexTotalReturnSwap::theta_fixings` holds opening index levels for
     // reset boundaries crossed during a single held-market horizon roll.
     ("fixed-income/src/fi_trs/types.rs", 1),
-    // `FxVarianceSwap::theta_observations` holds opening FX spot levels for
-    // close observations crossed during a single held-market horizon roll.
+    // `FxVarianceSwap::theta_observations` holds the opening volatility origin
+    // and simulated FX closes from one held-market horizon roll.
     ("fx/src/fx_variance_swap/types.rs", 1),
     // `QuantoOption::theta_volatilities` is the admitted pair of equity and
     // FX quotes for one carry roll. Ordinary pricing resolves its own inputs.

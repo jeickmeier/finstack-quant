@@ -10,7 +10,7 @@ import pytest
 
 from finstack_quant.calibration import calibrate
 from finstack_quant.core.dates import HolidayCalendar, add_business_days
-from finstack_quant.core.market_data import MarketContext
+from finstack_quant.core.market_data import DiscountCurve, MarketContext
 from finstack_quant.valuations.instruments import CapFloor, ForwardRateAgreement, price_instrument
 
 BLOOMBERG = Path(__file__).resolve().parents[2] / "finstack-quant/valuations/tests/golden/data/pricing/bloomberg"
@@ -61,6 +61,107 @@ def test_fra_direct_risk_is_independent_of_calibration_metadata() -> None:
     assert with_recipe.metrics["bucketed_dv01"] == pytest.approx(with_recipe.metrics["dv01"], abs=1e-6, rel=0)
 
 
+@pytest.fixture
+def cutoff_market() -> MarketContext:
+    """Use an explicit one-year discount factor and the same SOFR projection curve."""
+    curve = DiscountCurve(
+        "USD-SOFR",
+        date(2026, 5, 5),
+        [(0.0, 1.0), (1.0, 0.96)],
+        interp="log_linear",
+        extrapolation="error",
+        day_count="act_365f",
+    )
+    return MarketContext().insert_discount_with_projection(
+        curve, {"index_id": "USD-SOFR", "projection_curve_id": "USD-SOFR"}
+    )
+
+
+def _cutoff_trade(option, volatility):
+    """SOFR coupon with Thursday's fixing reused for the Friday-to-Monday interval."""
+    return {
+        "schema": "finstack_quant.instrument/1",
+        "instrument": {
+            "type": "cap_floor",
+            "spec": {
+                "id": "SOFR-CUTOFF",
+                "attributes": {"tags": [], "meta": {}},
+                "rate_option_type": option,
+                "notional": {"amount": "10000000", "currency": "USD"},
+                "strike": "0.04",
+                "start_date": "2026-06-03",
+                "maturity": "2026-06-08",
+                "day_count": "act_360",
+                "frequency": {"count": 3, "unit": "months"},
+                "calendar_id": "usny",
+                "discount_curve_id": "USD-SOFR",
+                "forward_curve_id": "USD-SOFR",
+                "vol_type": "normal",
+                "vol_surface_id": "USD-SOFR",
+                "overnight_coupon": {
+                    "compounding": {"compounded_with_rate_cutoff": {"cutoff_days": 1}},
+                    "fixing_calendar_id": "sofr",
+                    "payment_calendar_id": "usny",
+                    "payment_lag_days": 2,
+                    "spread_compounding": "exclude",
+                },
+                "instrument_pricing_overrides": {"model_config": {"hw1f_mean_reversion": 0.03, **volatility}},
+            },
+        },
+    }
+
+
+@pytest.mark.parametrize(
+    ("volatility", "call", "put"),
+    [
+        ({"hw1f_sigma": 0.01}, 174.46619125464537, 136.93068384522491),
+        (
+            {"hw1f_sigma_schedule": {"times": [0.0, 0.08], "values": [0.01, 0.01]}},
+            174.46619125464537,
+            136.93068384522491,
+        ),
+        (
+            {"hw1f_sigma_schedule": {"times": [0.0, 0.08], "values": [0.01, 0.02]}},
+            178.42212176670600,
+            140.88661435728554,
+        ),
+    ],
+)
+def test_cutoff_optionlet_prices(cutoff_market, volatility, call, put) -> None:
+    """Price both sides against offline Decimal controls in docs/vendor-reconciliation/cap.md."""
+    for option, expected in (("caplet", call), ("floorlet", put)):
+        result = price_instrument(
+            _cutoff_trade(option, volatility), cutoff_market, date(2026, 5, 5), model="hull_white_1f", metrics=[]
+        )
+        assert result.price == pytest.approx(expected, abs=1e-6, rel=0), option
+
+
+def test_cutoff_optionlet_rejects_conflicting_volatility(cutoff_market) -> None:
+    """The scalar and scheduled volatility sources are mutually exclusive."""
+    volatility = {"hw1f_sigma": 0.01, "hw1f_sigma_schedule": {"times": [0.0, 0.08], "values": [0.01, 0.02]}}
+    with pytest.raises(ValueError, match="hw1f_sigma"):
+        price_instrument(
+            _cutoff_trade("caplet", volatility), cutoff_market, date(2026, 5, 5), model="hull_white_1f", metrics=[]
+        )
+
+
+def test_swpm_cap_curve_fit() -> None:
+    """Require a validated Curve 490 fit for all 26 inputs before interpreting the HW discrepancy."""
+    fixture = json.loads((BLOOMBERG / "cap_floor/usd_cap_5y_atm_black.json").read_text())
+    envelope = fixture["market"]["envelope"]
+    assert fixture["metadata"]["valuation_date"] == "2026-05-05"
+    assert envelope["plan"]["steps"][0]["base_date"] == "2026-05-01"
+    calibration = calibrate(envelope)
+    report = calibration.step_report("USD-SOFR")
+    assert calibration.success
+    assert report.success
+    assert report.validation_passed
+    assert report.residual_units == "pv_per_unit_notional"
+    assert len(report.residuals) == 26
+    assert set(report.residuals) == set(envelope["plan"]["quote_sets"]["swpm_490_rates"])
+    assert report.max_residual <= 1e-8
+
+
 def test_swpm_cap_cashflow_reconciliation() -> None:
     """Compare every native caplet with its HW1F reference and with the SWPM screen."""
     path = BLOOMBERG / "cap_floor/usd_cap_5y_atm_black.json"
@@ -97,8 +198,18 @@ def test_swpm_cap_cashflow_reconciliation() -> None:
     tol = {k: fixture["tolerances"]["npv"][k] for k in ("abs", "rel")}
     overnight = ticket.overnight_coupon
     assert overnight is not None
-    calendar = HolidayCalendar(overnight["payment_calendar_id"])
-    fixing_calendar = HolidayCalendar(overnight["fixing_calendar_id"])
+    payment_id = overnight["payment_calendar_id"]
+    fixing_id = overnight["fixing_calendar_id"]
+    payment_lag = overnight["payment_lag_days"]
+    assert isinstance(payment_id, str)
+    assert isinstance(fixing_id, str)
+    assert isinstance(payment_lag, int)
+    assert payment_id == "usny"
+    assert fixing_id == "sofr"
+    assert payment_lag == 2
+    assert overnight["compounding"] == {"compounded_with_rate_cutoff": {"cutoff_days": 1}}
+    calendar = HolidayCalendar(payment_id)
+    fixing_calendar = HolidayCalendar(fixing_id)
     previous_end = ticket.start_date
     native_total = 0.0
     residuals = {}
@@ -111,7 +222,7 @@ def test_swpm_cap_cashflow_reconciliation() -> None:
         assert (end - start).days == int(row["days"])
         assert fixing_calendar.is_business_day(start)
         assert fixing_calendar.is_business_day(end)
-        assert add_business_days(end, overnight["payment_lag_days"], calendar).isoformat() == payment
+        assert add_business_days(end, payment_lag, calendar).isoformat() == payment
         previous_end = end
         caplet = ticket.to_builder().rate_option_type("caplet").start_date(start).maturity(end).build()
         result = price_instrument(caplet, market, today, model=model, metrics=["hw_sigma_vega"])

@@ -49,14 +49,16 @@ fn empty_factor_config() -> FactorModelConfig {
 }
 
 fn issuer_row(id: &str, rating: &str, region: &str, pc: f64, lv: Vec<f64>) -> IssuerBetaRow {
+    let betas = IssuerBetas { pc, levels: lv };
     IssuerBetaRow {
         issuer_id: IssuerId::new(id),
         tags: issuer_tags(rating, region),
         mode: IssuerBetaMode::IssuerBeta,
-        betas: IssuerBetas { pc, levels: lv },
+        loadings: betas.supplied_loadings(),
+        betas,
         adder_at_anchor: 0.0,
         adder_vol_annualized: 0.01,
-        adder_vol_source: AdderVolSource::Default,
+        adder_vol_source: AdderVolSource::CallerSupplied,
         fit_quality: None,
         level_fit_quality: vec![],
         spread_duration: 1.0,
@@ -65,8 +67,9 @@ fn issuer_row(id: &str, rating: &str, region: &str, pc: f64, lv: Vec<f64>) -> Is
 
 fn make_model(levels: Vec<HierarchyDimension>) -> CreditFactorModel {
     let n = levels.len();
-    CreditFactorModel {
+    CreditFactorModel::try_from(finstack_quant_factor::credit::hierarchy::CreditModelData {
         schema: finstack_quant_factor::credit::hierarchy::CreditFactorModelSchema::CURRENT,
+        source: finstack_quant_factor::credit::hierarchy::CreditModelSource::Supplied,
         as_of: create_date(2024, Month::March, 29).unwrap(),
         calibration_window: DateRange {
             start: create_date(2022, Month::March, 29).unwrap(),
@@ -82,13 +85,7 @@ fn make_model(levels: Vec<HierarchyDimension>) -> CreditFactorModel {
         use_returns_or_levels: finstack_quant_factor::credit::calibration::PanelSpace::Returns,
         bucket_weighting: finstack_quant_factor::credit::calibration::BucketWeighting::Equal,
         config: empty_factor_config(),
-        issuer_betas: vec![issuer_row(
-            "ISSUER-A",
-            "IG",
-            "EU",
-            1.10,
-            vec![0.90; n.max(1)],
-        )],
+        issuer_betas: vec![issuer_row("ISSUER-A", "IG", "EU", 1.10, vec![0.90; n])],
         anchor_state: LevelsAtAnchor {
             pc: 0.0,
             by_level: vec![],
@@ -96,7 +93,10 @@ fn make_model(levels: Vec<HierarchyDimension>) -> CreditFactorModel {
         static_correlation: FactorCorrelationMatrix::identity(vec![]),
         vol_state: VolState {
             factors: BTreeMap::new(),
-            idiosyncratic: BTreeMap::new(),
+            idiosyncratic: std::collections::BTreeMap::from([(
+                IssuerId::new("ISSUER-A"),
+                finstack_quant_factor::credit::hierarchy::VolModel::Sample { variance: 0.0001 },
+            )]),
         },
         factor_histories: None,
         diagnostics: CreditCalibrationDiagnostics {
@@ -107,7 +107,8 @@ fn make_model(levels: Vec<HierarchyDimension>) -> CreditFactorModel {
             tag_taxonomy: BTreeMap::new(),
             covariance: None,
         },
-    }
+    })
+    .expect("valid supplied credit model")
 }
 
 fn make_bond() -> Bond {
@@ -479,6 +480,7 @@ fn parallel_model_with_unmapped_issuer_adds_diagnostic_note() {
     let bond = make_bond();
     let mut model = make_model(vec![HierarchyDimension::Rating]);
     model.issuer_betas.clear();
+    model.vol_state.idiosyncratic.clear();
 
     let spec = AttributionSpec {
         instrument: InstrumentJson::Bond(bond),
@@ -825,6 +827,15 @@ fn request_path_back_solves_credit_detail_for_linear_methods() {
         };
         let attribution = attribute_pnl(&method, &request).expect("attribution");
         check_credit(&attribution, control, IG);
+
+        let mut changed = model.clone();
+        changed.issuer_betas[0].betas.pc = 2.0;
+        let invalid = AttributionRequest {
+            credit_factor_model: Some(&changed),
+            ..request
+        };
+        let error = attribute_pnl(&method, &invalid).expect_err("mutated credit loading");
+        assert!(error.to_string().contains("ISSUER-A"));
     }
 }
 

@@ -57,6 +57,7 @@ def _two_level_model() -> CreditFactorModel:
     return CreditFactorModel.from_json(
         json.dumps({
             "schema": "finstack_quant.credit_factor_model/1",
+            "source": "supplied",
             "as_of": "2024-03-29",
             "calibration_window": {"start": "2022-03-29", "end": "2024-03-29"},
             "policy": "globally_off",
@@ -100,13 +101,13 @@ def test_build_credit_vol_report_from_typed_inputs() -> None:
                     "marginal_risk": 0.0,
                 },
                 {
-                    "factor_id": "credit::level0::rating::IG",
+                    "factor_id": "credit::level0::Rating::IG",
                     "absolute_risk": 0.20,
                     "relative_risk": 0.20,
                     "marginal_risk": 0.0,
                 },
                 {
-                    "factor_id": "credit::level1::rating.region::IG.EU",
+                    "factor_id": "credit::level1::Rating.Region::IG.EU",
                     "absolute_risk": 0.30,
                     "relative_risk": 0.30,
                     "marginal_risk": 0.0,
@@ -121,7 +122,7 @@ def test_build_credit_vol_report_from_typed_inputs() -> None:
                 },
                 {
                     "position_id": "POS1",
-                    "factor_id": "credit::level0::rating::IG",
+                    "factor_id": "credit::level0::Rating::IG",
                     "risk_contribution": 0.20,
                 },
             ],

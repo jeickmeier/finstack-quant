@@ -18,6 +18,9 @@ use finstack_quant_valuations::instruments::equity::variance_swap::VarianceSwap;
 use finstack_quant_valuations::instruments::fx::fx_variance_swap::FxVarianceSwap;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::instruments::PayReceive;
+use finstack_quant_valuations_core::instruments::pricing::variance_observations::{
+    VariancePayment, VariancePublication,
+};
 use finstack_quant_valuations_core::metrics::MetricId;
 use std::sync::Arc;
 use time::macros::date;
@@ -38,6 +41,9 @@ fn equity_and_fx_variance_swaps_match_on_identical_zero_dividend_and_foreign_rat
         .strike_variance(0.04)
         .start_date(start)
         .maturity(maturity)
+        .settlement_date(maturity)
+        .publication(VariancePublication::released(as_of))
+        .payment(VariancePayment::Unpaid)
         .observation_frequency(Tenor::quarterly())
         .observation_calendar_id("USNY".into())
         .observation_business_day_convention(BusinessDayConvention::Following)
@@ -59,6 +65,9 @@ fn equity_and_fx_variance_swaps_match_on_identical_zero_dividend_and_foreign_rat
         .strike_variance(0.04)
         .start_date(start)
         .maturity(maturity)
+        .settlement_date(maturity)
+        .publication(VariancePublication::released(as_of))
+        .payment(VariancePayment::Unpaid)
         .observation_frequency(Tenor::quarterly())
         .base_calendar_id("USNY".into())
         .quote_calendar_id("USNY".into())
@@ -76,18 +85,11 @@ fn equity_and_fx_variance_swaps_match_on_identical_zero_dividend_and_foreign_rat
 
     let dates = eq_swap.observation_dates().expect("eq schedule");
     assert_eq!(dates, fx_swap.observation_dates().expect("fx schedule"));
-    let past: Vec<_> = dates
-        .iter()
-        .copied()
-        .filter(|&d| d <= as_of)
-        .enumerate()
-        .map(|(i, d)| (d, 100.0 + 2.0 * i as f64))
-        .collect();
-    assert_eq!(past.len(), 2);
+    let past = vec![(start, 100.), (date!(2025 - 04 - 02), 102.)];
 
     let dom = DiscountCurve::builder("USD-OIS")
         .base_date(as_of)
-        .knots([(0.0, 1.0), (2.0, (-0.08_f64).exp())])
+        .knots([(0.0, 1.0), (2.0, 0.9231163463866358)])
         .day_count(DayCount::Act365F)
         .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
@@ -119,7 +121,9 @@ fn equity_and_fx_variance_swaps_match_on_identical_zero_dividend_and_foreign_rat
         SeriesInterpolation::Step,
         SeriesExtrapolation::Error,
     )
-    .expect("series");
+    .expect("series")
+    .with_authority(eq_swap.publication.authority())
+    .unwrap();
     let fx_provider = SimpleFxProvider::new();
     fx_provider
         .set_quotes(&[(Currency::EUR, Currency::USD, 105.0)])
@@ -143,7 +147,10 @@ fn equity_and_fx_variance_swaps_match_on_identical_zero_dividend_and_foreign_rat
         .partial_realized_variance(&market, as_of)
         .expect("fx realized")
         .expect("one completed return");
-    assert!((eq_realized - fx_realized).abs() < 1e-12);
+    // Annualized squared log return of 100 to 102 (quarterly).
+    for realized in [eq_realized, fx_realized] {
+        assert!((realized - 0.00156857619132561).abs() < 1e-12);
+    }
 
     let eq_fwd = eq_swap
         .remaining_forward_variance(&market, as_of)
@@ -153,13 +160,22 @@ fn equity_and_fx_variance_swaps_match_on_identical_zero_dividend_and_foreign_rat
         .remaining_forward_variance(&market, as_of)
         .expect("fx fwd")
         .expect("pending intervals");
-    assert!((eq_fwd - fx_fwd).abs() < 1e-12);
+    // Offline Black erfc quadrature on the quoted grid with flat wings,
+    // K0=105. 88 and 180 calendar days left. Live 105 versus close 102.
+    for pending in [eq_fwd, fx_fwd] {
+        assert!((pending - 0.042548449100361534).abs() < 1e-12);
+    }
 
     let eq_res = eq_swap
         .price_with_metrics(
             &market,
             as_of,
-            &[MetricId::ExpectedVariance],
+            &[
+                MetricId::ExpectedVariance,
+                MetricId::Vega,
+                MetricId::VarianceVega,
+                MetricId::Dv01,
+            ],
             Default::default(),
         )
         .expect("eq priced");
@@ -167,15 +183,30 @@ fn equity_and_fx_variance_swaps_match_on_identical_zero_dividend_and_foreign_rat
         .price_with_metrics(
             &market,
             as_of,
-            &[MetricId::ExpectedVariance],
+            &[
+                MetricId::ExpectedVariance,
+                MetricId::Vega,
+                MetricId::VarianceVega,
+                MetricId::Dv01,
+            ],
             Default::default(),
         )
         .expect("fx priced");
-    assert!(
-        (eq_res.measures[MetricId::ExpectedVariance.as_str()]
-            - fx_res.measures[MetricId::ExpectedVariance.as_str()])
-        .abs()
-            < 1e-12
-    );
-    assert!((eq_res.value.amount() - fx_res.value.amount()).abs() < 1e-6);
+    // Both quotes move under the combined FX parallel shock, leaving
+    // carry unchanged. The equity shock also moves the two forwards.
+    assert!((eq_res.measures[MetricId::Dv01.as_str()] - 3.0370571766088688).abs() < 1e-6);
+    assert!((fx_res.measures[MetricId::Dv01.as_str()] - 0.5372615494051247).abs() < 1e-6);
+    for result in [eq_res, fx_res] {
+        assert!(
+            (result.measures[MetricId::ExpectedVariance.as_str()] - 0.028888491464016227).abs()
+                < 1e-12
+        );
+        assert!((result.value.amount() + 10894.470302954844).abs() < 1e-6);
+        // Black strip shifts of one absolute vol point on all strikes and
+        // two remaining quarterly intervals of three, discounted at 4%.
+        assert!((result.measures[MetricId::Vega.as_str()] - 2529.7738999763187).abs() < 1e-6);
+        assert!(
+            (result.measures[MetricId::VarianceVega.as_str()] - 653644.8384527887).abs() < 1e-6
+        );
+    }
 }

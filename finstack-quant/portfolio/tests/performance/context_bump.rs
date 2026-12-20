@@ -86,13 +86,14 @@ fn series_record() -> Value {
     swap.discount_curve_id = CurveId::new("CCM-USD-OIS");
     swap.start_date = fixture::as_of() - Duration::days(31);
     swap.maturity = fixture::as_of() + Duration::days(30);
-    // Keep as_of (Wednesday 2025-01-01) on the observation grid so no straddling
-    // partial return ln(spot / last_close) couples SPX-CLOSE to SPX-SPOT.
+    swap.settlement_date = swap.maturity;
+    swap.publication.as_of = fixture::as_of();
     swap.observation_calendar_id = "weekends_only".into();
     swap.notional = Money::new(1000.0, Currency::USD).expect("variance notional");
     // Future variance uses the explicit 20% CCM-EQ-VOL surface.
-    // Synthetic daily closes and their independently prepared +1% / -1%
-    // inputs. Fixtures preserve the original binary precision at every date.
+    // Column zero supplies daily closes and an indicative forward path of
+    // the same shape. The last two columns are independent +/-1% targets for
+    // the indicative quotes alone. Published closes are immutable.
     let prices: [[f64; 3]; 32] = [
         [100.0, 101.0, 99.0],
         [100.26865442792976, 101.27134097220906, 99.26596788365046],
@@ -139,7 +140,23 @@ fn series_record() -> Value {
             finstack_quant_core::market_data::scalars::SeriesInterpolation::Step,
             finstack_quant_core::market_data::scalars::SeriesExtrapolation::Error,
         )
-        .expect("realized closes"),
+        .expect("realized closes")
+        .with_authority(swap.publication.authority())
+        .unwrap(),
+    );
+    let indicative: Vec<_> = (1_i64..)
+        .zip(prices)
+        .map(|(day, row)| (fixture::as_of() + Duration::days(day), row[0]))
+        .collect();
+    market.insert_series_mut(
+        ScalarTimeSeries::new(
+            "SPX-INDICATIVE",
+            indicative.clone(),
+            Some(Currency::USD),
+            finstack_quant_core::market_data::scalars::SeriesInterpolation::Step,
+            finstack_quant_core::market_data::scalars::SeriesExtrapolation::Error,
+        )
+        .expect("indicative quotes"),
     );
     assert!(market.get_price("SPX-CLOSE").is_err());
     assert!(market.curve("SPX-CLOSE").is_none());
@@ -151,10 +168,24 @@ fn series_record() -> Value {
         .expect("exact dated history");
     assert_eq!(used_closes.len(), 23);
     let positions = [("CCM-SERIES-POS".to_string(), &swap as &dyn Instrument, 1.0)];
-    let matrix = engine()
+    let rejected = engine()
         .compute_sensitivities(
             &positions,
             &[factor("SPX-CLOSE")],
+            &market,
+            fixture::as_of(),
+            Currency::USD,
+        )
+        .expect_err("official fixings must never be shocked by the factor engine");
+    assert!(matches!(
+        rejected,
+        finstack_quant_core::Error::Input(finstack_quant_core::InputError::UnsupportedBump { reason })
+            if reason.contains("SPX-CLOSE")
+    ));
+    let matrix = engine()
+        .compute_sensitivities(
+            &positions,
+            &[factor("SPX-INDICATIVE")],
             &market,
             fixture::as_of(),
             Currency::USD,
@@ -164,16 +195,19 @@ fn series_record() -> Value {
     let base = swap
         .value_raw(&market, fixture::as_of())
         .expect("variance base price");
-    // QuantLib Black option values on 80/100/120, K0=100, 64
+    // Independent Black values from erfc on 80/100/120, K0=100, 64
     // trapezoids on each flat-volatility wing, with log anchor correction.
     // 22 observed weekends_only log returns annualized at 252 and 22 pending
-    // intervals projected per interval with carry convexity.
-    // One Dec 17 close is bumped independently of the common rescalings.
+    // intervals including the move from 103.06523226201072 to live 100.
+    // Spot, rate (5%), yield (2%) and volatility (20%) are held fixed.
+    // A separately published Dec 17 correction to 114 changes two returns.
     // 1e-8 USD covers tail quadrature and normal-CDF roundoff.
-    const BASE_USD: f64 = 13.139266674403585;
+    const BASE_USD: f64 = 18.59795304305756;
     assert!((base - BASE_USD).abs() < 1e-8, "base {base}");
+    let mut revised = swap.clone();
+    revised.publication.version = "revised".into();
     let mut shock = market.clone();
-    let mut shocked = observations.clone();
+    let mut shocked = observations;
     shocked[16] = (time::macros::date!(2024 - 12 - 17), 114.);
     shock.insert_series_mut(
         ScalarTimeSeries::new(
@@ -183,36 +217,36 @@ fn series_record() -> Value {
             finstack_quant_core::market_data::scalars::SeriesInterpolation::Step,
             finstack_quant_core::market_data::scalars::SeriesExtrapolation::Error,
         )
+        .unwrap()
+        .with_authority(revised.publication.authority())
         .unwrap(),
     );
-    let shock_pv = swap.value(&shock, fixture::as_of()).unwrap();
+    assert!(swap.value(&shock, fixture::as_of()).is_err());
+    let shock_pv = revised.value(&shock, fixture::as_of()).unwrap();
     assert!(
-        (shock_pv.amount() - 164.89529995458554).abs() < 1e-8,
+        (shock_pv.amount() - 170.3539863232395).abs() < 1e-8,
         "{shock_pv:?}"
     );
     let mut endpoints = Vec::new();
     for (multiplier, column) in [(1.01, 1), (0.99, 2)] {
         let endpoint = market
             .bump([MarketBump::Series {
-                id: CurveId::new("SPX-CLOSE"),
+                id: CurveId::new("SPX-INDICATIVE"),
                 spec: BumpSpec::multiplier(multiplier),
             }])
-            .expect("series-only endpoint");
+            .expect("indicative series endpoint");
         let closes = swap
             .get_historical_prices(&endpoint, fixture::as_of())
             .expect("endpoint dated closes");
-        assert_eq!(closes.len(), used_closes.len());
-        let series = endpoint.get_series("SPX-CLOSE").expect("bumped series");
-        for ((date, _), prices) in observations.iter().zip(prices) {
-            let actual = series.get_value_exact(*date).expect("bumped close");
+        assert_eq!(closes, used_closes);
+        let series = endpoint
+            .get_series("SPX-INDICATIVE")
+            .expect("bumped series");
+        let mut indicative_bits = Vec::new();
+        for ((date, _), prices) in indicative.iter().zip(prices) {
+            let actual = series.get_value_exact(*date).expect("bumped quote");
             assert_eq!(actual.to_bits(), prices[column].to_bits());
-        }
-        for (&actual, &original) in closes.iter().zip(&used_closes) {
-            let row = prices
-                .iter()
-                .find(|row| row[0] == original)
-                .expect("fixture close");
-            assert_eq!(actual.to_bits(), row[column].to_bits());
+            indicative_bits.push(bits(actual));
         }
         let raw_price = swap
             .value_raw(&endpoint, fixture::as_of())
@@ -227,12 +261,13 @@ fn series_record() -> Value {
             .expect("public USD endpoint value");
         assert_eq!(portfolio_money.currency(), Currency::USD);
         let portfolio_price = portfolio_money.amount();
-        // Return variance is invariant under a common price rescaling.
-        // Check each repriced endpoint directly against the unscaled value.
+        // An indicative quote has no role in either published returns
+        // or the live spot carried into the first pending interval.
         assert!((raw_price - BASE_USD).abs() < 1e-8);
         assert!((portfolio_price - BASE_USD).abs() < 1e-8);
         endpoints.push(json!({
             "multiplier_bits": bits(multiplier),
+            "indicative_bits": indicative_bits,
             "used_close_bits": closes.into_iter().map(bits).collect::<Vec<_>>(),
             "raw_pv_bits": bits(raw_price),
             "currency_aware_raw_pv_bits": bits(currency_price),
@@ -242,21 +277,16 @@ fn series_record() -> Value {
             "currency": "USD",
         }));
     }
-    // Exact uniform rescaling leaves log returns unchanged. The two raw
-    // marks can differ in their last binary digits after close rounding.
-    assert!(
-        delta.abs() <= 1e-9,
-        "uniform close scaling must preserve return variance to roundoff"
-    );
+    assert_eq!(delta, 0.0, "indicative series is not a pricing input");
     json!({
-        "case_id": "context_bump_consumer/variance_series_invariance/curves_8", "role": "series_only_consumer_invariance_control_not_spot_delta",
-        "target_id": "SPX-CLOSE", "spot_id": "SPX-SPOT", "factor_bump_percent": bits(1.0),
-        "full_series": observations.iter().map(|(date,value)| json!({"date":date.to_string(),"value_bits":bits(*value)})).collect::<Vec<_>>(),
+        "case_id": "context_bump_consumer/variance_series_invariance/curves_8", "role": "indicative_series_control",
+        "target_id": "SPX-INDICATIVE", "spot_id": "SPX-SPOT", "factor_bump_percent": bits(1.0),
+        "full_series": indicative.iter().map(|(date,value)| json!({"date":date.to_string(),"value_bits":bits(*value)})).collect::<Vec<_>>(),
         "used_close_count": used_closes.len(), "used_close_bits": used_closes.into_iter().map(bits).collect::<Vec<_>>(),
         "declared_series_ids": dependencies.series_ids, "explicit_endpoint_records": endpoints,
         "endpoint_comparison_boundary": "native value_raw_with_currency and value in USD",
         "base_pv_bits": bits(base), "delta_bits": bits(delta), "currency": "USD",
-        "reference_bound": "abs(delta)<=1e-9*max(1,abs(base_pv))", "candidate_comparison_bound": "exact all numeric and structural records",
+        "reference_bound": "delta == 0", "candidate_comparison_bound": "exact all numeric and structural records",
     })
 }
 

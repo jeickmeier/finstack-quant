@@ -1,14 +1,20 @@
 //! Strategy-level capital allocation schemes with exact capital apportionment.
 
+use finstack_quant_core::math::elementary;
+
 use std::cmp::Reverse;
 use std::collections::BTreeSet;
 
+use crate::carino::decimal_to_rational;
 use crate::error::{Error, Result};
+use finstack_quant_core::decimal::decimal_to_f64_nearest;
+use finstack_quant_core::math::MAX_WORKSPACE_BYTES;
 use finstack_quant_core::math::linalg::{
-    ScaledFloat, cholesky_correlation, cholesky_decomposition, covariance_to_correlation,
-    scaled_float_sum, symmetric_quadratic_form,
+    QUADRATIC_BYTES_PER_AXIS, cholesky_correlation, cholesky_decomposition,
+    covariance_to_correlation, exact_risk_shares,
 };
-use finstack_quant_core::math::stats::std_dev;
+use finstack_quant_core::math::scaled::ScaledFloat;
+use finstack_quant_core::math::stats::{CenterScale, exact};
 use finstack_quant_core::math::summation::neumaier_sum;
 use finstack_quant_core::wire::{DateWire, DecimalWire};
 use num_rational::BigRational;
@@ -48,7 +54,16 @@ pub enum AllocationScheme {
 pub struct AllocationSampleProvenance {
     /// Strictly increasing actual valuation dates aligned across every sleeve
     /// (`len >= 3`, defining `len - 1 >= 2` return intervals).
+    #[serde(deserialize_with = "bounded_history")]
     pub dates: Vec<DateWire>,
+    /// Observation rule on the actual grid, for example "daily".
+    pub sampling: String,
+    /// Information cutoff, on or after the final valuation date.
+    pub cutoff: DateWire,
+    /// Fee treatment applied to the supplied returns.
+    pub fees: String,
+    /// External flow treatment applied to the supplied returns.
+    pub flows: String,
     /// Return convention and data source label (for example `"daily_simple_total_return"`).
     pub return_basis: String,
     /// Reporting or return currency label (for example `"USD"`).
@@ -60,13 +75,221 @@ pub struct AllocationSampleProvenance {
 #[serde(deny_unknown_fields)]
 pub struct AllocationCovarianceProvenance {
     /// Strategy identifiers matching the request `strategies` in exact length and order.
+    #[serde(deserialize_with = "bounded_axis")]
     pub strategy_ids: Vec<String>,
+    /// Ordered column identifiers, required to match the row axis exactly.
+    #[serde(deserialize_with = "bounded_axis")]
+    pub column_ids: Vec<String>,
+    /// Total-return convention underlying the covariance estimate.
+    pub return_basis: String,
+    /// Currency or cross-currency treatment of the covariance inputs.
+    pub currency: String,
+    /// Last date of information admitted to the covariance estimate.
+    pub cutoff: DateWire,
     /// Symmetric `n × n` covariance matrix values in row-major nested-list form.
+    #[serde(deserialize_with = "decode_covariance")]
     pub values: Vec<Vec<f64>>,
     /// Covariance horizon/frequency label (for example `"annual"` or `"daily_252"`).
     pub horizon: String,
     /// Covariance estimation provenance label (for example `"sample"` or `"shrinkage"`).
     pub source: String,
+}
+
+// All live matrix copies, including wire rows, retained/replayed source,
+// Option-valued correlations, both principal blocks and factorization scratch.
+const BYTES_PER_COVARIANCE_CELL: usize = 12 * size_of::<f64>();
+// See Core's exact quadratic refinement. Also reserve space for model scores,
+// exact quotas, allocation records and ordered indexes in every scheme.
+const SLEEVE_BYTES: usize = 4096;
+const MAX_SWEEP_CELLS: usize = 1_000_000_000;
+
+fn check_bytes(bytes: usize) -> Result<()> {
+    if bytes > MAX_WORKSPACE_BYTES {
+        return Err(Error::contract_limit_exceeded(
+            "allocation workspace bytes",
+            bytes,
+            MAX_WORKSPACE_BYTES,
+        ));
+    }
+    Ok(())
+}
+
+fn square_cells(n: usize) -> Result<usize> {
+    n.checked_mul(n).ok_or_else(|| {
+        Error::contract_limit_exceeded(
+            "allocation square dimension",
+            n,
+            MAX_WORKSPACE_BYTES.isqrt(),
+        )
+    })
+}
+
+impl AllocationCovarianceProvenance {
+    /// Check covariance shape and workspace before copying host input.
+    ///
+    /// # Arguments
+    ///
+    /// * `rows` - Number of ordered strategy rows, at least one.
+    /// * `columns` - Number of strategy columns in the same order, equal to `rows`.
+    ///
+    /// # Errors
+    ///
+    /// Rejects empty or nonsquare shapes and dimensions beyond the shared workspace.
+    pub fn check_shape(rows: usize, columns: usize) -> Result<()> {
+        if rows == 0 || rows != columns {
+            return Err(Error::invalid_input(
+                "allocation covariance must be nonempty and square",
+            ));
+        }
+        covariance_bytes(rows)
+            .and_then(|bytes| check_bytes(bytes.saturating_add(rows.saturating_mul(SLEEVE_BYTES))))
+    }
+}
+
+fn covariance_bytes(rows: usize) -> Result<usize> {
+    Ok(square_cells(rows)?
+        .saturating_mul(BYTES_PER_COVARIANCE_CELL)
+        .saturating_add(rows.saturating_mul(QUADRATIC_BYTES_PER_AXIS)))
+}
+
+// Bound each dimension while reading nested rows, before trusting size hints
+// or materializing an oversized matrix. The typed path checks dimensions again.
+fn decode_covariance<'de, D: Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<Vec<Vec<f64>>, D::Error> {
+    #[derive(Deserialize)]
+    struct Row(#[serde(deserialize_with = "bounded_axis")] Vec<f64>);
+    let rows: Vec<Row> = bounded_axis(d)?;
+    Ok(rows.into_iter().map(|r| r.0).collect())
+}
+
+fn max_covariance_axis() -> usize {
+    static MAX_AXIS: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *MAX_AXIS.get_or_init(|| {
+        let mut lo = 0usize;
+        let mut hi = MAX_WORKSPACE_BYTES.isqrt();
+        while lo < hi {
+            let mid = lo + (hi - lo).div_ceil(2);
+            if AllocationCovarianceProvenance::check_shape(mid, mid).is_ok() {
+                lo = mid;
+            } else {
+                hi = mid - 1;
+            }
+        }
+        lo
+    })
+}
+
+fn bounded_axis<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+    d: D,
+) -> std::result::Result<Vec<T>, D::Error> {
+    let limit = max_covariance_axis();
+    decode_list(d, |n, _| {
+        if n > limit {
+            Err(Error::contract_limit_exceeded(
+                "allocation covariance axis",
+                n,
+                limit,
+            ))
+        } else {
+            Ok(())
+        }
+    })
+}
+
+fn bounded_history<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+    d: D,
+) -> std::result::Result<Vec<T>, D::Error> {
+    decode_list(d, |n, _| check_bytes(history_bytes::<T>(n)))
+}
+
+fn history_bytes<T>(n: usize) -> usize {
+    // One wire/source copy and the retained source of the live or replayed result.
+    n.saturating_mul(2 * size_of::<T>())
+}
+
+fn strategy_bytes(row: &StrategyAllocationInput) -> usize {
+    SLEEVE_BYTES
+        .saturating_add(row.id.len().saturating_mul(4))
+        .saturating_add(history_bytes::<f64>(row.returns.len()))
+}
+
+fn bounded_strategies<'de, D: Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<Vec<StrategyAllocationInput>, D::Error> {
+    let mut bytes = 0usize;
+    decode_list(d, |_, row| {
+        bytes = bytes.saturating_add(strategy_bytes(row));
+        check_bytes(bytes)
+    })
+}
+
+fn bounded_reports<'de, D: Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<Vec<StrategyAllocation>, D::Error> {
+    let mut bytes = 0usize;
+    decode_list(d, |_, row: &StrategyAllocation| {
+        bytes = bytes
+            .saturating_add(SLEEVE_BYTES)
+            .saturating_add(row.id.len());
+        check_bytes(bytes)
+    })
+}
+
+thread_local! {
+    static DECODE_LIMIT_ERR: std::cell::Cell<Option<Error>> = const { std::cell::Cell::new(None) };
+}
+
+fn decode_json_preserving_limit<T: for<'de> Deserialize<'de>>(
+    input: &str,
+    label: &str,
+) -> Result<T> {
+    DECODE_LIMIT_ERR.with(|slot| slot.set(None));
+    let result = serde_json::from_str(input);
+    let limit = DECODE_LIMIT_ERR.with(|slot| slot.take());
+    result.map_err(|err| {
+        if let Some(limit_err) = limit {
+            limit_err
+        } else {
+            Error::invalid_input(format!("{label}: {err}"))
+        }
+    })
+}
+
+fn decode_list<'de, D, T, F>(d: D, admit: F) -> std::result::Result<Vec<T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+    F: FnMut(usize, &T) -> Result<()>,
+{
+    struct List<T, F>(F, std::marker::PhantomData<T>);
+    impl<'de, T, F> serde::de::Visitor<'de> for List<T, F>
+    where
+        T: Deserialize<'de>,
+        F: FnMut(usize, &T) -> Result<()>,
+    {
+        type Value = Vec<T>;
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("a bounded allocation input or result sequence")
+        }
+        fn visit_seq<A: serde::de::SeqAccess<'de>>(
+            mut self,
+            mut seq: A,
+        ) -> std::result::Result<Self::Value, A::Error> {
+            let mut values = Vec::new();
+            while let Some(value) = seq.next_element()? {
+                if let Err(err) = self.0(values.len() + 1, &value) {
+                    if matches!(err, Error::ContractLimitExceeded { .. }) {
+                        DECODE_LIMIT_ERR.with(|slot| slot.set(Some(err.clone())));
+                    }
+                    return Err(serde::de::Error::custom(err));
+                }
+                values.push(value);
+            }
+            Ok(values)
+        }
+    }
+    d.deserialize_seq(List(admit, std::marker::PhantomData))
 }
 
 /// Explicit convergence controls required by `risk_budget`.
@@ -90,6 +313,7 @@ pub struct StrategyAllocationInput {
     pub fixed_weight: Option<DecimalWire>,
     /// Simple total decimal returns matching `sample.dates` intervals for `inverse_volatility`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(deserialize_with = "bounded_history")]
     pub returns: Vec<f64>,
     /// Exact nonnegative target risk-budget fraction for `risk_budget`; forbidden otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -107,6 +331,7 @@ pub struct WeightAllocationSpec {
     /// Explicit decimal scale for capital apportionment (`0..=12`).
     pub capital_decimal_places: u32,
     /// Ordered strategy input rows (unique non-empty IDs).
+    #[serde(deserialize_with = "bounded_strategies")]
     pub strategies: Vec<StrategyAllocationInput>,
     /// Aligned return dates and provenance required for `inverse_volatility`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -184,7 +409,7 @@ pub struct StrategyAllocation {
     /// Achieved Euler risk-contribution share under `risk_budget`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub risk_contribution: Option<f64>,
-    /// Absolute risk-contribution residual `rc_i - b_i` under `risk_budget`.
+    /// Signed risk-contribution residual `rc_i - b_i` under `risk_budget`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub risk_contribution_residual: Option<f64>,
     /// Relative risk-contribution error `rc_i / b_i - 1` for active `risk_budget` sleeves.
@@ -223,6 +448,8 @@ pub struct AllocationDiagnostics {
 #[derive(Clone, Debug, PartialEq, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WeightAllocationResult {
+    /// Admitted specification, including histories or ordered covariance, for checked replay.
+    pub source: WeightAllocationSpec,
     /// Allocation scheme applied.
     pub scheme: AllocationScheme,
     /// Per-strategy allocation rows in input order.
@@ -234,7 +461,9 @@ pub struct WeightAllocationResult {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct WeightAllocationResultRaw {
+    source: WeightAllocationSpec,
     scheme: AllocationScheme,
+    #[serde(deserialize_with = "bounded_reports")]
     allocations: Vec<StrategyAllocation>,
     diagnostics: AllocationDiagnostics,
 }
@@ -246,6 +475,7 @@ impl<'de> Deserialize<'de> for WeightAllocationResult {
     {
         let raw = WeightAllocationResultRaw::deserialize(deserializer)?;
         let result = Self {
+            source: raw.source,
             scheme: raw.scheme,
             allocations: raw.allocations,
             diagnostics: raw.diagnostics,
@@ -274,6 +504,8 @@ impl<'de> Deserialize<'de> for WeightAllocationResult {
 ///   IDs, invalid dates/returns, zero-volatility sleeves, non-exact fixed or
 ///   risk-budget totals, asymmetric/indefinite covariance, or singular active
 ///   covariance blocks.
+/// - Returns [`Error::ContractLimitExceeded`] if checked dimensions, memory
+///   or cumulative sweep work exceed the allocation limits.
 /// - Returns [`Error::NumericalRange`] if a positive weight, solver iterate,
 ///   or apportioned capital overflows or underflows its representable domain.
 /// - Returns [`Error::SolverExhausted`] when cyclic coordinate descent fails
@@ -291,12 +523,12 @@ pub fn allocate_weights(spec: &WeightAllocationSpec) -> Result<WeightAllocationR
     let mut sample_summary = None;
     let mut risk_budget_diagnostics = None;
 
-    let (weights, shares): (Vec<f64>, Vec<BigRational>) = match spec.scheme {
-        AllocationScheme::Equal => equal_weights(spec.strategies.len())?,
+    let EffectiveWeights { weights, shares } = match spec.scheme {
+        AllocationScheme::Equal => equal_weights(spec.strategies.len()),
         AllocationScheme::Fixed => {
-            let (weights, decimals, shares) = fixed_weights(&spec.strategies)?;
+            let (effective, decimals) = fixed_weights(&spec.strategies)?;
             exact_weights = decimals.into_iter().map(Some).collect();
-            (weights, shares)
+            effective
         }
         AllocationScheme::InverseVolatility => {
             let sample = spec.sample.as_ref().ok_or_else(|| {
@@ -304,11 +536,10 @@ pub fn allocate_weights(spec: &WeightAllocationSpec) -> Result<WeightAllocationR
                     "allocation sample metadata is required for inverse_volatility",
                 )
             })?;
-            let (weights, vols, summary) = inverse_volatility_weights(&spec.strategies, sample)?;
-            let shares = shares_from_f64_weights(&weights)?;
+            let (effective, vols, summary) = inverse_volatility_weights(&spec.strategies, sample)?;
             volatilities = vols.into_iter().map(Some).collect();
             sample_summary = Some(summary);
-            (weights, shares)
+            effective
         }
         AllocationScheme::RiskBudget => {
             let covariance = spec.covariance.as_ref().ok_or_else(|| {
@@ -320,14 +551,13 @@ pub fn allocate_weights(spec: &WeightAllocationSpec) -> Result<WeightAllocationR
                 )
             })?;
             let solved = risk_budget_weights(&spec.strategies, covariance, controls)?;
-            let shares = shares_from_f64_weights(&solved.weights)?;
             target_risk_budgets = solved.target_budgets.into_iter().map(Some).collect();
             risk_contributions = solved.risk_contributions.into_iter().map(Some).collect();
             risk_residuals = solved.risk_residuals.into_iter().map(Some).collect();
             relative_errors = solved.relative_errors;
             active_flags = solved.active_flags.into_iter().map(Some).collect();
             risk_budget_diagnostics = Some(solved.diagnostics);
-            (solved.weights, shares)
+            solved.effective
         }
     };
 
@@ -341,7 +571,7 @@ pub fn allocate_weights(spec: &WeightAllocationSpec) -> Result<WeightAllocationR
     let mut allocations = Vec::with_capacity(spec.strategies.len());
     for (idx, strategy) in spec.strategies.iter().enumerate() {
         let capital = capitals[idx];
-        let capital_f64 = decimal_to_finite_f64(capital, "allocated capital")?;
+        let capital_f64 = decimal_to_f64_nearest(capital);
         allocations.push(StrategyAllocation {
             id: strategy.id.clone(),
             weight: weights[idx],
@@ -358,8 +588,13 @@ pub fn allocate_weights(spec: &WeightAllocationSpec) -> Result<WeightAllocationR
     }
 
     let weights_sum = neumaier_sum(weights.iter().copied())?;
-    let leverage = neumaier_sum(weights.iter().map(|w| w.abs()))?;
+    if (weights_sum - 1.0).abs() > SUM_CONSERVATION_TOLERANCE || weights.iter().any(|w| *w < 0.0) {
+        return Err(Error::numerical_range(
+            "allocation weights fail unit sum conservation",
+        ));
+    }
     let result = WeightAllocationResult {
+        source: spec.clone(),
         scheme: spec.scheme,
         allocations,
         diagnostics: AllocationDiagnostics {
@@ -368,12 +603,11 @@ pub fn allocate_weights(spec: &WeightAllocationSpec) -> Result<WeightAllocationR
             capital_decimal_places: spec.capital_decimal_places,
             rounding_rule: CAPITAL_ROUNDING_RULE.to_string(),
             weights_sum,
-            leverage,
+            leverage: weights_sum,
             sample: sample_summary,
             risk_budget: risk_budget_diagnostics,
         },
     };
-    result.validate()?;
     Ok(result)
 }
 
@@ -388,10 +622,11 @@ impl WeightAllocationSpec {
     /// # Errors
     ///
     /// Returns [`Error::InvalidInput`] when the text is invalid JSON or does
-    /// not satisfy the specification schema.
+    /// not satisfy the specification schema. Text exceeding the workspace
+    /// budget fails with [`Error::ContractLimitExceeded`].
     pub fn from_json(spec_json: &str) -> Result<Self> {
-        serde_json::from_str(spec_json)
-            .map_err(|err| Error::invalid_input(format!("invalid allocation JSON: {err}")))
+        check_bytes(spec_json.len())?;
+        decode_json_preserving_limit(spec_json, "invalid allocation JSON")
     }
 
     fn validate_common(&self) -> Result<()> {
@@ -406,6 +641,44 @@ impl WeightAllocationSpec {
                 self.capital_decimal_places
             )));
         }
+        let n = self.strategies.len();
+        let mut bytes = 0usize;
+        if let Some(cov) = &self.covariance {
+            AllocationCovarianceProvenance::check_shape(n, cov.values.len())?;
+            if cov.strategy_ids.len() != n
+                || cov.column_ids.len() != n
+                || cov.values.iter().any(|row| row.len() != n)
+            {
+                return Err(Error::invalid_input(
+                    "allocation covariance axes or row length disagree with strategy count",
+                ));
+            }
+            bytes = bytes.saturating_add(covariance_bytes(n)?);
+            for id in cov.strategy_ids.iter().chain(&cov.column_ids).chain([
+                &cov.source,
+                &cov.horizon,
+                &cov.currency,
+                &cov.return_basis,
+            ]) {
+                bytes = bytes.saturating_add(id.len().saturating_mul(4));
+            }
+        }
+        if let Some(sample) = &self.sample {
+            bytes = bytes.saturating_add(history_bytes::<DateWire>(sample.dates.len()));
+            for label in [
+                &sample.currency,
+                &sample.return_basis,
+                &sample.fees,
+                &sample.flows,
+                &sample.sampling,
+            ] {
+                bytes = bytes.saturating_add(label.len().saturating_mul(4));
+            }
+        }
+        for row in &self.strategies {
+            bytes = bytes.saturating_add(strategy_bytes(row));
+        }
+        check_bytes(bytes)?;
         let mut ids = BTreeSet::new();
         for strategy in &self.strategies {
             if strategy.id.trim().is_empty() {
@@ -534,386 +807,44 @@ impl WeightAllocationSpec {
 }
 
 impl WeightAllocationResult {
-    /// Validate internal consistency, conservation invariants, and exact capital apportionment.
+    /// Decode and replay a persisted allocation, requiring the complete source.
+    ///
+    /// # Arguments
+    ///
+    /// * `result_json` - UTF-8 JSON report with the original request, ordered
+    ///   allocation rows and diagnostics. Unknown fields are rejected.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::InvalidInput`] if any scheme field, strategy uniqueness,
-    /// sum conservation, solver diagnostic, or rederived capital apportionment fails.
+    /// Returns [`Error::ContractLimitExceeded`] for input beyond the workspace
+    /// budget and [`Error::InvalidInput`] for malformed or inconsistent reports.
+    pub fn from_json(result_json: &str) -> Result<Self> {
+        check_bytes(result_json.len())?;
+        decode_json_preserving_limit(result_json, "invalid allocation result JSON")
+    }
+
+    /// Replay the original bounded allocation once and compare the entire report.
+    ///
+    /// # Errors
+    ///
+    /// Returns the original admission or calculation error for an invalid source,
+    /// or [`Error::InvalidInput`] for any inconsistent reported value or row order.
     pub fn validate(&self) -> Result<()> {
-        if self.allocations.is_empty() {
-            return Err(Error::invalid_input(
-                "allocation result must contain at least one strategy",
-            ));
-        }
-        if self.diagnostics.capital_decimal_places > MAX_CAPITAL_DECIMAL_PLACES {
-            return Err(Error::invalid_input(format!(
-                "allocation capital_decimal_places must be <= {MAX_CAPITAL_DECIMAL_PLACES}"
-            )));
-        }
-        if self.diagnostics.rounding_rule != CAPITAL_ROUNDING_RULE {
-            return Err(Error::invalid_input(format!(
-                "unsupported allocation rounding_rule '{}'",
-                self.diagnostics.rounding_rule
-            )));
-        }
-        let expected_rounded = self
-            .diagnostics
-            .requested_total_capital
-            .0
-            .round_dp_with_strategy(
-                self.diagnostics.capital_decimal_places,
-                RoundingStrategy::MidpointNearestEven,
-            );
-        if self.diagnostics.rounded_total_capital.0 != expected_rounded {
-            return Err(Error::invalid_input(
-                "allocation rounded_total_capital does not match half-to-even rounding of requested_total_capital",
-            ));
-        }
-
-        let mut ids = BTreeSet::new();
-        let mut weights = Vec::with_capacity(self.allocations.len());
-        let mut sum_capital = Decimal::ZERO;
-        for row in &self.allocations {
-            if row.id.trim().is_empty() || !ids.insert(row.id.as_str()) {
-                return Err(Error::invalid_input(format!(
-                    "allocation result contains invalid or duplicate strategy id '{}'",
-                    row.id
-                )));
-            }
-            if !row.weight.is_finite() || row.weight < 0.0 {
-                return Err(Error::invalid_input(format!(
-                    "allocation weight for '{}' must be finite and nonnegative",
-                    row.id
-                )));
-            }
-            let expected_cap_f64 = decimal_to_finite_f64(row.capital.0, "allocated capital")?;
-            let normalized_cap_f64 = if row.capital_f64 == 0.0 {
-                0.0
-            } else {
-                row.capital_f64
-            };
-            if !row.capital_f64.is_finite()
-                || normalized_cap_f64.to_bits() != expected_cap_f64.to_bits()
-            {
-                return Err(Error::invalid_input(format!(
-                    "allocation capital_f64 for '{}' does not match exact capital",
-                    row.id
-                )));
-            }
-            sum_capital = sum_capital.checked_add(row.capital.0).ok_or_else(|| {
-                Error::invalid_input("allocation capitals overflow Decimal during validation")
-            })?;
-            weights.push(row.weight);
-        }
-        if sum_capital != self.diagnostics.rounded_total_capital.0 {
-            return Err(Error::invalid_input(
-                "allocation capitals do not sum to rounded_total_capital",
-            ));
-        }
-
-        let recomputed_sum = neumaier_sum(weights.iter().copied())?;
-        if !self.diagnostics.weights_sum.is_finite()
-            || !self.diagnostics.leverage.is_finite()
-            || (recomputed_sum - 1.0).abs() > SUM_CONSERVATION_TOLERANCE
-            || (self.diagnostics.weights_sum - recomputed_sum).abs() > SUM_CONSERVATION_TOLERANCE
-            || (self.diagnostics.leverage - recomputed_sum).abs() > SUM_CONSERVATION_TOLERANCE
+        if self.scheme != self.source.scheme
+            || self.allocations.len() != self.source.strategies.len()
         {
             return Err(Error::invalid_input(
-                "allocation weights_sum and leverage fail unit conservation",
+                "allocation scheme or row count differs from source",
             ));
         }
-
-        self.validate_scheme_diagnostics(&weights)?;
-        let expected_shares = self.effective_shares(&weights)?;
-        let dummy_ids: Vec<&str> = self.allocations.iter().map(|a| a.id.as_str()).collect();
-        let (recomputed_capitals, _) = apportion_capital_with_ids(
-            self.diagnostics.requested_total_capital.0,
-            self.diagnostics.capital_decimal_places,
-            &expected_shares,
-            &dummy_ids,
-        )?;
-        for (row, expected_cap) in self.allocations.iter().zip(recomputed_capitals) {
-            if row.capital.0 != expected_cap {
-                return Err(Error::invalid_input(format!(
-                    "allocation capital for '{}' does not match exact largest-remainder apportionment",
-                    row.id
-                )));
-            }
+        let expected = allocate_weights(&self.source)?;
+        if self.allocations != expected.allocations || self.diagnostics != expected.diagnostics {
+            return Err(Error::invalid_input(
+                "allocation rows or diagnostics disagree with the checked source",
+            ));
         }
         Ok(())
     }
-
-    fn validate_scheme_diagnostics(&self, weights: &[f64]) -> Result<()> {
-        match self.scheme {
-            AllocationScheme::Equal => {
-                reject_if_present(
-                    self.diagnostics.sample.is_some(),
-                    "equal",
-                    "diagnostics.sample",
-                )?;
-                reject_if_present(
-                    self.diagnostics.risk_budget.is_some(),
-                    "equal",
-                    "diagnostics.risk_budget",
-                )?;
-                let expected_w = 1.0 / (self.allocations.len() as f64);
-                for row in &self.allocations {
-                    if (row.weight - expected_w).abs() > SUM_CONSERVATION_TOLERANCE {
-                        return Err(Error::invalid_input(format!(
-                            "equal allocation weight for '{}' does not match 1/n",
-                            row.id
-                        )));
-                    }
-                    validate_unused_row_fields(row, true, true, true)?;
-                }
-            }
-            AllocationScheme::Fixed => {
-                reject_if_present(
-                    self.diagnostics.sample.is_some(),
-                    "fixed",
-                    "diagnostics.sample",
-                )?;
-                reject_if_present(
-                    self.diagnostics.risk_budget.is_some(),
-                    "fixed",
-                    "diagnostics.risk_budget",
-                )?;
-                let mut sum_exact = Decimal::ZERO;
-                for row in &self.allocations {
-                    let exact = row.exact_weight.ok_or_else(|| {
-                        Error::invalid_input(format!(
-                            "fixed allocation result '{}' missing exact_weight",
-                            row.id
-                        ))
-                    })?;
-                    if exact.0 < Decimal::ZERO {
-                        return Err(Error::invalid_input(format!(
-                            "fixed allocation '{}' has negative exact_weight",
-                            row.id
-                        )));
-                    }
-                    sum_exact = sum_exact
-                        .checked_add(exact.0)
-                        .ok_or_else(|| Error::invalid_input("fixed weights overflow Decimal"))?;
-                    validate_unused_row_fields(row, false, true, true)?;
-                }
-                if sum_exact != Decimal::ONE {
-                    return Err(Error::invalid_input("fixed exact_weights must sum to 1"));
-                }
-            }
-            AllocationScheme::InverseVolatility => {
-                let sample = self.diagnostics.sample.as_ref().ok_or_else(|| {
-                    Error::invalid_input("inverse_volatility result missing sample summary")
-                })?;
-                if sample.end_date.0 <= sample.start_date.0
-                    || sample.observation_count < 2
-                    || sample.return_basis.trim().is_empty()
-                    || sample.currency.trim().is_empty()
-                {
-                    return Err(Error::invalid_input(
-                        "inverse_volatility result has invalid sample summary",
-                    ));
-                }
-                reject_if_present(
-                    self.diagnostics.risk_budget.is_some(),
-                    "inverse_volatility",
-                    "diagnostics.risk_budget",
-                )?;
-                for row in &self.allocations {
-                    let Some(vol) = row.volatility else {
-                        return Err(Error::invalid_input(format!(
-                            "inverse_volatility result '{}' missing volatility",
-                            row.id
-                        )));
-                    };
-                    if !vol.is_finite() || vol <= 0.0 || row.weight <= 0.0 {
-                        return Err(Error::invalid_input(format!(
-                            "inverse_volatility result '{}' must have positive weight and volatility",
-                            row.id
-                        )));
-                    }
-                    validate_unused_row_fields(row, true, false, true)?;
-                }
-            }
-            AllocationScheme::RiskBudget => {
-                reject_if_present(
-                    self.diagnostics.sample.is_some(),
-                    "risk_budget",
-                    "diagnostics.sample",
-                )?;
-                let rb_diag = self.diagnostics.risk_budget.as_ref().ok_or_else(|| {
-                    Error::invalid_input("risk_budget result missing diagnostics.risk_budget")
-                })?;
-                if rb_diag.horizon.trim().is_empty()
-                    || rb_diag.source.trim().is_empty()
-                    || !rb_diag.tolerance.is_finite()
-                    || rb_diag.tolerance <= 0.0
-                    || rb_diag.tolerance >= 1.0
-                    || rb_diag.max_sweeps == 0
-                    || rb_diag.max_sweeps > MAX_RISK_BUDGET_SWEEPS
-                    || rb_diag.sweeps > rb_diag.max_sweeps
-                    || !rb_diag.max_relative_error.is_finite()
-                    || rb_diag.max_relative_error > rb_diag.tolerance
-                    || !rb_diag.risk_contributions_sum.is_finite()
-                {
-                    return Err(Error::invalid_input(
-                        "risk_budget result contains invalid solver diagnostics",
-                    ));
-                }
-                if let Some(vol) = rb_diag.portfolio_volatility
-                    && (!vol.is_finite() || vol <= 0.0)
-                {
-                    return Err(Error::invalid_input(
-                        "risk_budget portfolio_volatility must be positive when present",
-                    ));
-                }
-                let mut budget_sum = Decimal::ZERO;
-                let mut rc_vals = Vec::with_capacity(self.allocations.len());
-                let mut active_count = 0usize;
-                for (row, &w) in self.allocations.iter().zip(weights) {
-                    validate_unused_row_fields(row, true, true, false)?;
-                    let budget = row.target_risk_budget.ok_or_else(|| {
-                        Error::invalid_input(format!(
-                            "risk_budget result '{}' missing target_risk_budget",
-                            row.id
-                        ))
-                    })?;
-                    let rc = row.risk_contribution.ok_or_else(|| {
-                        Error::invalid_input(format!(
-                            "risk_budget result '{}' missing risk_contribution",
-                            row.id
-                        ))
-                    })?;
-                    let res = row.risk_contribution_residual.ok_or_else(|| {
-                        Error::invalid_input(format!(
-                            "risk_budget result '{}' missing risk_contribution_residual",
-                            row.id
-                        ))
-                    })?;
-                    let is_active = row.is_active.ok_or_else(|| {
-                        Error::invalid_input(format!(
-                            "risk_budget result '{}' missing is_active",
-                            row.id
-                        ))
-                    })?;
-                    if budget.0 < Decimal::ZERO
-                        || !rc.is_finite()
-                        || !res.is_finite()
-                        || is_active != !budget.0.is_zero()
-                    {
-                        return Err(Error::invalid_input(format!(
-                            "risk_budget row '{}' has inconsistent risk fields",
-                            row.id
-                        )));
-                    }
-                    budget_sum = budget_sum
-                        .checked_add(budget.0)
-                        .ok_or_else(|| Error::invalid_input("risk budgets overflow Decimal"))?;
-                    if is_active {
-                        active_count += 1;
-                        let rel = row.relative_risk_error.ok_or_else(|| {
-                            Error::invalid_input(format!(
-                                "active risk_budget row '{}' missing relative_risk_error",
-                                row.id
-                            ))
-                        })?;
-                        if !rel.is_finite() || w <= 0.0 || rc <= 0.0 {
-                            return Err(Error::invalid_input(format!(
-                                "active risk_budget row '{}' must have positive weight and contribution",
-                                row.id
-                            )));
-                        }
-                    } else if w != 0.0
-                        || rc != 0.0
-                        || res != 0.0
-                        || row.relative_risk_error.is_some()
-                    {
-                        return Err(Error::invalid_input(format!(
-                            "inactive risk_budget row '{}' must have zero weight and contribution",
-                            row.id
-                        )));
-                    }
-                    rc_vals.push(rc);
-                }
-                if budget_sum != Decimal::ONE || active_count != rb_diag.active_count {
-                    return Err(Error::invalid_input(
-                        "risk_budget target_risk_budget sum or active_count mismatch",
-                    ));
-                }
-                let rc_sum = neumaier_sum(rc_vals)?;
-                if (rc_sum - 1.0).abs() > SUM_CONSERVATION_TOLERANCE
-                    || (rb_diag.risk_contributions_sum - rc_sum).abs() > SUM_CONSERVATION_TOLERANCE
-                {
-                    return Err(Error::invalid_input(
-                        "risk_budget risk contributions do not sum to 1",
-                    ));
-                }
-            }
-        }
-        Ok(())
-    }
-
-    fn effective_shares(&self, weights: &[f64]) -> Result<Vec<BigRational>> {
-        match self.scheme {
-            AllocationScheme::Equal => {
-                let n = self.allocations.len() as i128;
-                Ok(vec![
-                    BigRational::new(1_i128.into(), n.into());
-                    self.allocations.len()
-                ])
-            }
-            AllocationScheme::Fixed => self
-                .allocations
-                .iter()
-                .map(|row| {
-                    let exact = row.exact_weight.ok_or_else(|| {
-                        Error::invalid_input(format!(
-                            "fixed allocation '{}' missing exact_weight",
-                            row.id
-                        ))
-                    })?;
-                    Ok(decimal_to_rational(exact.0))
-                })
-                .collect(),
-            AllocationScheme::InverseVolatility | AllocationScheme::RiskBudget => {
-                shares_from_f64_weights(weights)
-            }
-        }
-    }
-}
-
-fn validate_unused_row_fields(
-    row: &StrategyAllocation,
-    forbid_exact: bool,
-    forbid_vol: bool,
-    forbid_rb: bool,
-) -> Result<()> {
-    if forbid_exact && row.exact_weight.is_some() {
-        return Err(Error::invalid_input(format!(
-            "unexpected exact_weight on strategy '{}'",
-            row.id
-        )));
-    }
-    if forbid_vol && row.volatility.is_some() {
-        return Err(Error::invalid_input(format!(
-            "unexpected volatility on strategy '{}'",
-            row.id
-        )));
-    }
-    if forbid_rb
-        && (row.target_risk_budget.is_some()
-            || row.risk_contribution.is_some()
-            || row.risk_contribution_residual.is_some()
-            || row.relative_risk_error.is_some()
-            || row.is_active.is_some())
-    {
-        return Err(Error::invalid_input(format!(
-            "unexpected risk-budget fields on strategy '{}'",
-            row.id
-        )));
-    }
-    Ok(())
 }
 
 fn reject_if_present(present: bool, scheme: &str, field: &str) -> Result<()> {
@@ -934,15 +865,18 @@ fn reject_strategy_field(present: bool, scheme: &str, id: &str, field: &str) -> 
     Ok(())
 }
 
-fn equal_weights(len: usize) -> Result<(Vec<f64>, Vec<BigRational>)> {
+fn equal_weights(len: usize) -> EffectiveWeights {
     let w_f64 = 1.0 / (len as f64);
     let share = BigRational::new(1_i128.into(), (len as i128).into());
-    Ok((vec![w_f64; len], vec![share; len]))
+    EffectiveWeights {
+        weights: vec![w_f64; len],
+        shares: vec![share; len],
+    }
 }
 
 fn fixed_weights(
     strategies: &[StrategyAllocationInput],
-) -> Result<(Vec<f64>, Vec<DecimalWire>, Vec<BigRational>)> {
+) -> Result<(EffectiveWeights, Vec<DecimalWire>)> {
     let mut sum = Decimal::ZERO;
     let mut exact = Vec::with_capacity(strategies.len());
     let mut weights = Vec::with_capacity(strategies.len());
@@ -963,23 +897,40 @@ fn fixed_weights(
         sum = sum.checked_add(weight.0).ok_or_else(|| {
             Error::invalid_input("allocation fixed weights overflow Decimal during summation")
         })?;
-        let w_f64 = decimal_to_finite_f64(weight.0, &format!("fixed_weight '{}'", strategy.id))?;
+        let share = decimal_to_rational(weight.0);
         exact.push(weight);
-        weights.push(w_f64);
-        shares.push(decimal_to_rational(weight.0));
+        weights.push(decimal_to_f64_nearest(weight.0.normalize()));
+        shares.push(share);
     }
     if sum != Decimal::ONE {
         return Err(Error::invalid_input(format!(
             "allocation fixed weights must sum exactly to 1, got {sum}"
         )));
     }
-    Ok((weights, exact, shares))
+    Ok((EffectiveWeights { weights, shares }, exact))
 }
 
 fn inverse_volatility_weights(
     strategies: &[StrategyAllocationInput],
     sample: &AllocationSampleProvenance,
-) -> Result<(Vec<f64>, Vec<f64>, AllocationSampleSummary)> {
+) -> Result<(EffectiveWeights, Vec<f64>, AllocationSampleSummary)> {
+    if [sample.sampling.as_str(), &sample.fees, &sample.flows]
+        .iter()
+        .any(|v| v.trim().is_empty())
+    {
+        return Err(Error::invalid_input(
+            "allocation sampling, fees and flows must be nonblank",
+        ));
+    }
+    if sample
+        .dates
+        .last()
+        .is_some_and(|date| date.0 > sample.cutoff.0)
+    {
+        return Err(Error::invalid_input(
+            "allocation cutoff precedes the final valuation date",
+        ));
+    }
     if sample.return_basis.trim().is_empty() {
         return Err(Error::invalid_input(
             "allocation sample return_basis must not be empty",
@@ -1004,7 +955,7 @@ fn inverse_volatility_weights(
     }
 
     let expected_returns = sample.dates.len() - 1;
-    let mut volatilities = Vec::with_capacity(strategies.len());
+    let mut scales = Vec::with_capacity(strategies.len());
     for strategy in strategies {
         if strategy.returns.len() != expected_returns {
             return Err(Error::invalid_input(format!(
@@ -1034,7 +985,8 @@ fn inverse_volatility_weights(
                 )));
             }
         }
-        let sd = std_dev(&strategy.returns)?.ok_or_else(|| {
+        let fit = CenterScale::fit(&strategy.returns)?;
+        let sd = fit.sample_std_scaled().ok_or_else(|| {
             Error::invalid_input(format!(
                 "allocation strategy '{}' requires at least 2 returns for sample volatility",
                 strategy.id
@@ -1052,44 +1004,27 @@ fn inverse_volatility_weights(
                 strategy.id
             )));
         }
-        volatilities.push(sd);
+        scales.push(ScaledFloat::normalize(sd, fit.exponent()));
     }
 
-    let min_sd = volatilities.iter().copied().fold(f64::INFINITY, f64::min);
-    let min_scaled = ScaledFloat::new(min_sd);
-    let mut ratios = Vec::with_capacity(volatilities.len());
-    for &sd in &volatilities {
-        ratios.push(min_scaled.div_scaled(ScaledFloat::new(sd)));
-    }
-    let denom = scaled_float_sum(ratios.iter().copied())?;
-    if denom.is_zero() || denom.significand() <= 0.0 {
-        return Err(Error::numerical_range(
-            "inverse-volatility denominator collapsed to zero",
-        ));
-    }
-
-    let mut weights = Vec::with_capacity(ratios.len());
-    for (strategy, ratio) in strategies.iter().zip(ratios) {
-        let weight = ratio.div_scaled(denom).to_f64().map_err(|_| {
-            Error::numerical_range(format!(
-                "inverse-volatility weight for strategy '{}' overflows binary64",
-                strategy.id
-            ))
-        })?;
-        if !weight.is_finite() || weight <= 0.0 {
-            return Err(Error::numerical_range(format!(
-                "inverse-volatility weight for strategy '{}' underflows or overflows binary64",
-                strategy.id
-            )));
-        }
-        weights.push(weight);
-    }
-    let sum_w = neumaier_sum(weights.iter().copied())?;
-    if (sum_w - 1.0).abs() > SUM_CONSERVATION_TOLERANCE {
-        return Err(Error::numerical_range(format!(
-            "inverse-volatility weights fail unit sum conservation (sum={sum_w})"
-        )));
-    }
+    let min_sd = scales
+        .iter()
+        .copied()
+        .min_by(|a, b| {
+            a.exponent()
+                .cmp(&b.exponent())
+                .then_with(|| a.significand().total_cmp(&b.significand()))
+        })
+        .ok_or_else(|| Error::invalid_input("empty volatility sample"))?;
+    let scores: Vec<_> = scales.iter().map(|&sd| min_sd.div_scaled(sd)).collect();
+    let (effective, _) = normalize_scores(&scores)?;
+    let volatilities = scales
+        .into_iter()
+        .map(|sd| {
+            sd.checked_value()
+                .map_err(|_| Error::numerical_range("sample volatility outside binary64 range"))
+        })
+        .collect::<Result<Vec<_>>>()?;
 
     let summary = AllocationSampleSummary {
         start_date: sample.dates[0],
@@ -1098,11 +1033,11 @@ fn inverse_volatility_weights(
         return_basis: sample.return_basis.trim().to_string(),
         currency: sample.currency.trim().to_string(),
     };
-    Ok((weights, volatilities, summary))
+    Ok((effective, volatilities, summary))
 }
 
 struct SolvedRiskBudget {
-    weights: Vec<f64>,
+    effective: EffectiveWeights,
     target_budgets: Vec<DecimalWire>,
     risk_contributions: Vec<f64>,
     risk_residuals: Vec<f64>,
@@ -1126,6 +1061,16 @@ fn risk_budget_weights(
             "risk_budget_controls.max_sweeps must be in 1..={MAX_RISK_BUDGET_SWEEPS}, got {}",
             controls.max_sweeps
         )));
+    }
+    if cov_prov.column_ids != cov_prov.strategy_ids {
+        return Err(Error::invalid_input(
+            "covariance column_ids must equal strategy_ids in order",
+        ));
+    }
+    if cov_prov.return_basis.trim().is_empty() || cov_prov.currency.trim().is_empty() {
+        return Err(Error::invalid_input(
+            "covariance return_basis and currency must be nonblank",
+        ));
     }
     if cov_prov.horizon.trim().is_empty() {
         return Err(Error::invalid_input(
@@ -1196,18 +1141,7 @@ fn risk_budget_weights(
     // Whole positive-variance block must be positive semi-definite at zero pivot tolerance.
     let pos_indices: Vec<usize> = (0..n).filter(|&i| flat_cov[i * n + i] > 0.0).collect();
     let m_pos = pos_indices.len();
-    let mut r_pos = vec![0.0; m_pos * m_pos];
-    for (row_k, &i) in pos_indices.iter().enumerate() {
-        for (col_k, &j) in pos_indices.iter().enumerate() {
-            r_pos[row_k * m_pos + col_k] = if row_k == col_k {
-                1.0
-            } else {
-                corr_options[i * n + j].ok_or_else(|| {
-                    Error::invalid_input("positive-variance axis pair missing correlation")
-                })?
-            };
-        }
-    }
+    let r_pos = correlation_block(&corr_options, n, &pos_indices)?;
     cholesky_correlation(&r_pos, m_pos, 0.0).map_err(|err| {
         Error::invalid_input(format!(
             "Covariance positive-variance block is not positive semi-definite: {err}"
@@ -1216,18 +1150,11 @@ fn risk_budget_weights(
 
     // Active principal block must be strictly positive definite.
     let m = active_indices.len();
-    let mut r_active = vec![0.0; m * m];
-    for (row_k, &i) in active_indices.iter().enumerate() {
-        for (col_k, &j) in active_indices.iter().enumerate() {
-            r_active[row_k * m + col_k] = if row_k == col_k {
-                1.0
-            } else {
-                corr_options[i * n + j].ok_or_else(|| {
-                    Error::invalid_input("active risk-budget axis pair missing correlation")
-                })?
-            };
-        }
-    }
+    let r_active = if active_indices == pos_indices {
+        r_pos
+    } else {
+        correlation_block(&corr_options, n, &active_indices)?
+    };
     cholesky_decomposition(&r_active, m).map_err(|err| {
         Error::invalid_input(format!(
             "Active risk-budget covariance block must be strictly positive definite: {err}"
@@ -1238,7 +1165,7 @@ fn risk_budget_weights(
     let mut b_sqrt = Vec::with_capacity(m);
     let mut sigma_scaled = Vec::with_capacity(m);
     for &idx in &active_indices {
-        let b_f64 = decimal_to_finite_f64(budgets[idx].0, "risk_budget")?;
+        let b_f64 = decimal_to_f64_nearest(budgets[idx].0);
         if b_f64 <= 0.0 {
             return Err(Error::numerical_range(format!(
                 "positive risk_budget for '{}' underflows binary64",
@@ -1247,20 +1174,31 @@ fn risk_budget_weights(
         }
         b_active.push(b_f64);
         b_sqrt.push(b_f64.sqrt());
-        sigma_scaled.push(scaled_sqrt_positive(flat_cov[idx * n + idx])?);
+        sigma_scaled.push(ScaledFloat::new(flat_cov[idx * n + idx]).sqrt()?);
     }
 
+    let active_cov_owned = (m < n).then(|| {
+        let mut sub = Vec::with_capacity(m * m);
+        for &ri in &active_indices {
+            for &ci in &active_indices {
+                sub.push(flat_cov[ri * n + ci]);
+            }
+        }
+        sub
+    });
+    let active_cov = active_cov_owned.as_deref().unwrap_or(&flat_cov);
+
     let mut y = b_sqrt.clone();
-    let eval_initial = evaluate_ccd_iterate(
-        &flat_cov,
+    let (mut last_rel_err, initial) = evaluate_ccd_iterate(
+        active_cov,
         n,
         &active_indices,
         &budgets,
-        &b_active,
+        controls.tolerance,
         &sigma_scaled,
         &y,
     )?;
-    if eval_initial.all_active_positive && eval_initial.max_relative_error <= controls.tolerance {
+    if let Some(eval_initial) = initial {
         return Ok(build_solved_risk_budget(
             eval_initial,
             budgets,
@@ -1271,24 +1209,29 @@ fn risk_budget_weights(
         ));
     }
 
-    let mut last_rel_err = eval_initial.max_relative_error;
+    let mut components = vec![0.0; m];
+    let cells = square_cells(m)?;
+    let mut work = cells;
+    let mut best_certified_err: Option<f64> = None;
+    let mut stagnant_certifications = 0usize;
     for sweep in 1..=controls.max_sweeps {
+        work = charge_sweep(work, cells)?;
+        let mut max_delta = 0.0_f64;
         for i in 0..m {
             let row = &r_active[i * m..(i + 1) * m];
-            let mut off_terms = Vec::with_capacity(m.saturating_sub(1));
-            for (j, &val) in row.iter().enumerate() {
-                if j != i {
-                    off_terms.push(val * y[j]);
-                }
-            }
-            let c_i = neumaier_sum(off_terms)?;
+            let c_i = neumaier_sum(
+                row.iter()
+                    .zip(&y)
+                    .enumerate()
+                    .filter_map(|(j, (&val, &yj))| (j != i).then_some(val * yj)),
+            )?;
             if !c_i.is_finite() {
                 return Err(Error::numerical_range(
                     "risk-budget cyclic coordinate iterate c_i overflowed",
                 ));
             }
             let h = 0.5 * c_i;
-            let d = h.hypot(b_sqrt[i]);
+            let d = elementary::hypot(h, b_sqrt[i]);
             let y_next = if h >= 0.0 {
                 b_active[i] / (d + h)
             } else {
@@ -1299,22 +1242,28 @@ fn risk_budget_weights(
                     "risk-budget cyclic coordinate iterate y_i became non-positive or non-finite",
                 ));
             }
+            max_delta = max_delta.max((y_next - y[i]).abs());
             y[i] = y_next;
         }
 
-        let corr_rel_err = correlation_relative_error(&r_active, &b_active, &y)?;
-        if corr_rel_err <= controls.tolerance || sweep == controls.max_sweeps {
-            let eval = evaluate_ccd_iterate(
-                &flat_cov,
+        let corr_rel_err = correlation_relative_error(&r_active, &b_active, &y, &mut components)?;
+        let stagnated = max_delta == 0.0;
+        if stagnated
+            || corr_rel_err <= controls.tolerance + SUM_CONSERVATION_TOLERANCE
+            || sweep == controls.max_sweeps
+        {
+            work = charge_sweep(work, cells)?;
+            let (error, candidate) = evaluate_ccd_iterate(
+                active_cov,
                 n,
                 &active_indices,
                 &budgets,
-                &b_active,
+                controls.tolerance,
                 &sigma_scaled,
                 &y,
             )?;
-            last_rel_err = eval.max_relative_error;
-            if eval.all_active_positive && eval.max_relative_error <= controls.tolerance {
+            last_rel_err = error;
+            if let Some(eval) = candidate {
                 return Ok(build_solved_risk_budget(
                     eval,
                     budgets,
@@ -1323,6 +1272,18 @@ fn risk_budget_weights(
                     controls,
                     sweep,
                 ));
+            }
+            if stagnated {
+                break;
+            }
+            if best_certified_err.is_some_and(|prev| error >= prev) {
+                stagnant_certifications += 1;
+                if stagnant_certifications >= 2 {
+                    break;
+                }
+            } else {
+                stagnant_certifications = 0;
+                best_certified_err = Some(error);
             }
         }
     }
@@ -1335,96 +1296,82 @@ fn risk_budget_weights(
     ))
 }
 
+// Charge the actual active sweeps and full-matrix certifications separately.
+// An initially converged large book should not pay for unused sweep capacity.
+fn charge_sweep(work: usize, cells: usize) -> Result<usize> {
+    let used = work.saturating_add(cells);
+    if used > MAX_SWEEP_CELLS {
+        return Err(Error::contract_limit_exceeded(
+            "risk-budget sweep cells",
+            used,
+            MAX_SWEEP_CELLS,
+        ));
+    }
+    Ok(used)
+}
+
 struct EvaluatedCcd {
-    weights: Vec<f64>,
+    effective: EffectiveWeights,
     risk_contributions: Vec<f64>,
     risk_residuals: Vec<f64>,
     relative_errors: Vec<Option<f64>>,
     max_relative_error: f64,
     risk_contributions_sum: f64,
     portfolio_volatility: Option<f64>,
-    all_active_positive: bool,
 }
 
 fn evaluate_ccd_iterate(
-    flat_cov: &[f64],
+    active_cov: &[f64],
     n: usize,
     active_indices: &[usize],
     budgets: &[DecimalWire],
-    b_active: &[f64],
+    tolerance: f64,
     sigma_scaled: &[ScaledFloat],
     y: &[f64],
-) -> Result<EvaluatedCcd> {
+) -> Result<(f64, Option<EvaluatedCcd>)> {
     let m = active_indices.len();
-    let mut unscaled = Vec::with_capacity(m);
+    let mut active_scores = Vec::with_capacity(m);
     for k in 0..m {
-        unscaled.push(ScaledFloat::new(y[k]).div_scaled(sigma_scaled[k]));
+        active_scores.push(ScaledFloat::new(y[k]).div_scaled(sigma_scaled[k]));
     }
-    let denom = scaled_float_sum(unscaled.iter().copied())?;
-    if denom.is_zero() || denom.significand() <= 0.0 {
-        return Err(Error::numerical_range(
-            "risk-budget weight normalization denominator collapsed to zero",
-        ));
-    }
-
-    let mut weights = vec![0.0; n];
+    // Negative intermediate contributions are valid. Project only a certified
+    // solution to display weights and diagnostics, so a discarded iterate
+    // cannot spuriously fail the final report's binary64 range contract.
+    let (shares, variance) = exact_risk_shares(active_cov, &active_scores)?
+        .ok_or_else(|| Error::numerical_range("risk budget variance is zero"))?;
+    let mut errors = Vec::with_capacity(m);
+    let mut worst = BigRational::zero();
     for (k, &idx) in active_indices.iter().enumerate() {
-        let w = unscaled[k]
-            .div_scaled(denom)
-            .to_f64()
-            .map_err(|_| Error::numerical_range("risk-budget weight overflowed binary64"))?;
-        if !w.is_finite() || w <= 0.0 {
-            return Err(Error::numerical_range(
-                "risk-budget weight underflowed or overflowed binary64",
-            ));
-        }
-        weights[idx] = w;
+        let budget = decimal_to_rational(budgets[idx].0);
+        let residual = &shares[k] - &budget;
+        let relative = &residual / budget;
+        worst = worst.max(relative.abs());
+        errors.push((k, idx, residual, relative));
     }
-    let sum_w = neumaier_sum(weights.iter().copied())?;
-    if (sum_w - 1.0).abs() > SUM_CONSERVATION_TOLERANCE {
-        return Err(Error::numerical_range(format!(
-            "risk-budget weights fail unit sum conservation (sum={sum_w})"
-        )));
+    // Tolerance is strictly below one, so this exact test also guarantees
+    // positive risk contributions on every positive-budget sleeve.
+    let accepted = worst <= exact::rational(tolerance)?;
+    let report = |x: &BigRational| {
+        exact::rational_to_f64(x)
+            .map_err(|_| Error::numerical_range("risk-budget diagnostic outside binary64 range"))
+    };
+    let max_relative_error = report(&worst)?;
+    if !accepted {
+        return Ok((max_relative_error, None));
     }
-
-    let qf = symmetric_quadratic_form(flat_cov, &weights)?;
-    if qf.is_zero() {
-        return Err(Error::numerical_range(
-            "active risk-budget portfolio variance collapsed to zero",
-        ));
+    let mut scores = vec![ScaledFloat::new(0.0); n];
+    for (k, &idx) in active_indices.iter().enumerate() {
+        scores[idx] = active_scores[k];
     }
-    let portfolio_volatility = qf.volatility_f64().ok();
-
+    let (effective, denom) = normalize_scores(&scores)?;
+    let portfolio_volatility = exact::rational_sqrt(&(variance / (&denom * &denom))).ok();
     let mut risk_contributions = vec![0.0; n];
     let mut risk_residuals = vec![0.0; n];
     let mut relative_errors = vec![None; n];
-    let mut max_relative_error = 0.0_f64;
-    let mut all_active_positive = true;
-
-    for (k, &idx) in active_indices.iter().enumerate() {
-        let share = qf
-            .relative_share(idx)?
-            .ok_or_else(|| Error::numerical_range("active risk-budget risk share unavailable"))?;
-        if !share.is_finite() {
-            return Err(Error::numerical_range(
-                "active risk-budget sleeve obtained non-finite risk contribution",
-            ));
-        }
-        if share <= 0.0 {
-            all_active_positive = false;
-        }
-        let b_f64 = b_active[k];
-        let residual = share - decimal_to_finite_f64(budgets[idx].0, "risk_budget")?;
-        let rel_err = share / b_f64 - 1.0;
-        if !residual.is_finite() || !rel_err.is_finite() {
-            return Err(Error::numerical_range(
-                "risk-budget residual or relative error overflowed binary64",
-            ));
-        }
-        max_relative_error = max_relative_error.max(rel_err.abs());
-        risk_contributions[idx] = share;
-        risk_residuals[idx] = residual;
-        relative_errors[idx] = Some(rel_err);
+    for (k, idx, residual, relative) in errors {
+        risk_contributions[idx] = report(&shares[k])?;
+        risk_residuals[idx] = report(&residual)?;
+        relative_errors[idx] = Some(report(&relative)?);
     }
 
     let rc_sum = neumaier_sum(risk_contributions.iter().copied())?;
@@ -1434,32 +1381,35 @@ fn evaluate_ccd_iterate(
         )));
     }
 
-    Ok(EvaluatedCcd {
-        weights,
-        risk_contributions,
-        risk_residuals,
-        relative_errors,
+    Ok((
         max_relative_error,
-        risk_contributions_sum: rc_sum,
-        portfolio_volatility,
-        all_active_positive,
-    })
+        Some(EvaluatedCcd {
+            effective,
+            risk_contributions,
+            risk_residuals,
+            relative_errors,
+            max_relative_error,
+            risk_contributions_sum: rc_sum,
+            portfolio_volatility,
+        }),
+    ))
 }
 
-fn correlation_relative_error(r_active: &[f64], b_active: &[f64], y: &[f64]) -> Result<f64> {
+fn correlation_relative_error(
+    r_active: &[f64],
+    b_active: &[f64],
+    y: &[f64],
+    comps: &mut [f64],
+) -> Result<f64> {
     let m = b_active.len();
-    let mut comps = Vec::with_capacity(m);
-    for i in 0..m {
-        let mut row_dot_terms = Vec::with_capacity(m);
-        for j in 0..m {
-            row_dot_terms.push(r_active[i * m + j] * y[j]);
-        }
-        let ry_i = neumaier_sum(row_dot_terms)?;
+    for (i, comp) in comps.iter_mut().enumerate() {
+        let row = &r_active[i * m..(i + 1) * m];
+        let ry_i = neumaier_sum(row.iter().zip(y).map(|(a, b)| a * b))?;
         let c_i = y[i] * ry_i;
         if !c_i.is_finite() || c_i <= 0.0 {
             return Ok(f64::INFINITY);
         }
-        comps.push(c_i);
+        *comp = c_i;
     }
     let total = neumaier_sum(comps.iter().copied())?;
     if !total.is_finite() || total <= 0.0 {
@@ -1483,7 +1433,7 @@ fn build_solved_risk_budget(
 ) -> SolvedRiskBudget {
     let active_flags = target_budgets.iter().map(|b| !b.0.is_zero()).collect();
     SolvedRiskBudget {
-        weights: eval.weights,
+        effective: eval.effective,
         target_budgets,
         risk_contributions: eval.risk_contributions,
         risk_residuals: eval.risk_residuals,
@@ -1503,6 +1453,22 @@ fn build_solved_risk_budget(
     }
 }
 
+fn correlation_block(correlations: &[Option<f64>], n: usize, axes: &[usize]) -> Result<Vec<f64>> {
+    let mut block = Vec::with_capacity(square_cells(axes.len())?);
+    for &i in axes {
+        for &j in axes {
+            block.push(if i == j {
+                1.0
+            } else {
+                correlations[i * n + j].ok_or_else(|| {
+                    Error::invalid_input("positive-variance axis pair missing correlation")
+                })?
+            });
+        }
+    }
+    Ok(block)
+}
+
 fn validate_covariance_block(matrix: &[Vec<f64>], n: usize) -> Result<Vec<f64>> {
     if matrix.len() != n {
         return Err(Error::invalid_input(format!(
@@ -1510,7 +1476,7 @@ fn validate_covariance_block(matrix: &[Vec<f64>], n: usize) -> Result<Vec<f64>> 
             matrix.len()
         )));
     }
-    let mut flat = Vec::with_capacity(n * n);
+    let mut flat = Vec::with_capacity(square_cells(n)?);
     for (i, row) in matrix.iter().enumerate() {
         if row.len() != n {
             return Err(Error::invalid_input(format!(
@@ -1551,52 +1517,33 @@ fn validate_covariance_block(matrix: &[Vec<f64>], n: usize) -> Result<Vec<f64>> 
     Ok(flat)
 }
 
-fn scaled_sqrt_positive(value: f64) -> Result<ScaledFloat> {
-    if !value.is_finite() || value <= 0.0 {
-        return Err(Error::invalid_input(
-            "scaled square root requires finite positive value",
-        ));
-    }
-    let s = ScaledFloat::new(value);
-    let exp = s.exponent();
-    let half = exp.div_euclid(2);
-    let sig = if exp.rem_euclid(2) == 0 {
-        s.significand().sqrt()
-    } else {
-        (s.significand() * 2.0).sqrt()
-    };
-    Ok(ScaledFloat::normalize(sig, half))
+struct EffectiveWeights {
+    weights: Vec<f64>,
+    shares: Vec<BigRational>,
 }
 
-fn decimal_to_rational(value: Decimal) -> BigRational {
-    if value.is_zero() {
-        return BigRational::zero();
-    }
-    let denom = 10_i128.pow(value.scale());
-    BigRational::new(value.mantissa().into(), denom.into())
-}
-
-fn shares_from_f64_weights(weights: &[f64]) -> Result<Vec<BigRational>> {
-    let mut raw = Vec::with_capacity(weights.len());
-    let mut total = BigRational::zero();
-    for &w in weights {
-        if !w.is_finite() || w < 0.0 {
-            return Err(Error::invalid_input(
-                "allocation weights must be finite and nonnegative for capital apportionment",
-            ));
-        }
-        let rat = BigRational::from_float(w).ok_or_else(|| {
-            Error::numerical_range("failed to represent allocation weight as binary rational")
-        })?;
-        total += &rat;
-        raw.push(rat);
-    }
-    if total.is_zero() {
+// Preserve each model score as a dyadic fraction. Each quota and its display
+// weight have the same denominator, even if the rounded shares sum differently.
+fn normalize_scores(scores: &[ScaledFloat]) -> Result<(EffectiveWeights, BigRational)> {
+    let mut shares = scores
+        .iter()
+        .copied()
+        .map(ScaledFloat::to_rational)
+        .collect::<finstack_quant_core::Result<Vec<_>>>()?;
+    let total: BigRational = shares.iter().sum();
+    if !total.is_positive() {
         return Err(Error::numerical_range(
-            "sum of allocation weights cannot be zero",
+            "non-positive allocation score total",
         ));
     }
-    Ok(raw.into_iter().map(|r| r / &total).collect())
+    let mut weights = Vec::with_capacity(shares.len());
+    for ratio in &mut shares {
+        *ratio /= &total;
+        weights.push(exact::rational_to_f64(ratio).map_err(|_| {
+            Error::numerical_range("positive allocation weight outside binary64 range")
+        })?);
+    }
+    Ok((EffectiveWeights { weights, shares }, total))
 }
 
 fn apportion_capital_from_shares(
@@ -1604,16 +1551,6 @@ fn apportion_capital_from_shares(
     capital_decimal_places: u32,
     shares: &[BigRational],
     strategies: &[StrategyAllocationInput],
-) -> Result<(Vec<Decimal>, Decimal)> {
-    let ids: Vec<&str> = strategies.iter().map(|s| s.id.as_str()).collect();
-    apportion_capital_with_ids(requested_total, capital_decimal_places, shares, &ids)
-}
-
-fn apportion_capital_with_ids(
-    requested_total: Decimal,
-    capital_decimal_places: u32,
-    shares: &[BigRational],
-    ids: &[&str],
 ) -> Result<(Vec<Decimal>, Decimal)> {
     let rounded_total = requested_total
         .round_dp_with_strategy(
@@ -1634,85 +1571,92 @@ fn apportion_capital_with_ids(
         ));
     }
 
-    let is_negative = exact_total_units.is_negative();
-    let abs_total_units = exact_total_units.abs();
-
-    let mut floored = Vec::with_capacity(shares.len());
-    let mut remainders = Vec::with_capacity(shares.len());
-    let mut floor_sum = BigRational::zero();
-
-    for share in shares {
-        if share.is_zero() {
-            floored.push(BigRational::zero());
-            remainders.push(BigRational::zero());
-            continue;
+    let mut remaining = exact_total_units.to_integer();
+    let is_negative = remaining.is_negative();
+    let magnitude = remaining.abs();
+    let mut residual = magnitude.clone();
+    let mut quotas = Vec::with_capacity(shares.len());
+    let mut order = Vec::with_capacity(shares.len());
+    for (idx, share) in shares.iter().enumerate() {
+        if share.is_negative() {
+            return Err(Error::numerical_range("negative allocation share"));
         }
-        let exact_units = &abs_total_units * share;
-        let base_units = exact_units.trunc();
-        let rem = exact_units - &base_units;
-        floor_sum += &base_units;
-        floored.push(base_units);
-        remainders.push(rem);
+        let numerator = &magnitude * share.numer();
+        let floor = &numerator / share.denom();
+        let remainder = numerator % share.denom();
+        residual -= &floor;
+        quotas.push(floor);
+        if !remainder.is_zero() {
+            order.push((
+                Reverse(BigRational::new(remainder, share.denom().clone())),
+                idx,
+            ));
+        }
     }
 
-    let residual_units = (&abs_total_units - &floor_sum).to_usize().ok_or_else(|| {
+    let residual_units = residual.to_usize().ok_or_else(|| {
         Error::numerical_range("capital remainder units overflow usize during apportionment")
     })?;
-    let mut order: Vec<(Reverse<&BigRational>, usize)> = remainders
-        .iter()
-        .enumerate()
-        .filter(|(_, rem)| !rem.is_zero())
-        .map(|(idx, rem)| (Reverse(rem), idx))
-        .collect();
-    order.sort();
-
     if residual_units > order.len() {
         return Err(Error::numerical_range(
             "capital largest-remainder residual units exceed nonzero remainders",
         ));
     }
-    let mut bump = vec![false; shares.len()];
-    for &(_, idx) in order.iter().take(residual_units) {
-        bump[idx] = true;
+    // The index breaks exact ties. Each non-integral floor can be promoted
+    // to its ceiling at most once. Integral and zero quotas never participate.
+    order.sort_unstable();
+    for (_, idx) in order.into_iter().take(residual_units) {
+        quotas[idx] += 1u8;
     }
 
-    let one = BigRational::from_integer(1_i128.into());
     let mut capitals = Vec::with_capacity(shares.len());
-    for (idx, base_units) in floored.into_iter().enumerate() {
-        let magnitude = if bump[idx] {
-            base_units + &one
-        } else {
-            base_units
-        };
-        let signed_units = if is_negative { -magnitude } else { magnitude };
-        let mantissa = signed_units.to_i128().ok_or_else(|| {
+    for (idx, quota) in quotas.into_iter().enumerate() {
+        let mut coefficient = if is_negative { -quota } else { quota };
+        remaining -= &coefficient;
+        // Minor units may need more than 128 bits even when the amount
+        // itself fits Decimal. Remove redundant powers of ten first.
+        let mut scale = capital_decimal_places;
+        while scale > 0 && (&coefficient % 10_u8).is_zero() {
+            coefficient /= 10_u8;
+            scale -= 1;
+        }
+        let mantissa = coefficient.to_i128().ok_or_else(|| {
             Error::numerical_range(format!(
                 "apportioned capital for strategy '{}' exceeds i128 range",
-                ids[idx]
+                strategies[idx].id
             ))
         })?;
-        let capital = Decimal::try_from_i128_with_scale(mantissa, capital_decimal_places)
+        let capital = Decimal::try_from_i128_with_scale(mantissa, scale)
             .map(|value| value.normalize())
             .map_err(|err| {
                 Error::numerical_range(format!(
                     "apportioned capital for strategy '{}' exceeds Decimal range: {err}",
-                    ids[idx]
+                    strategies[idx].id
                 ))
             })?;
         capitals.push(capital);
     }
 
+    if !remaining.is_zero() {
+        return Err(Error::numerical_range(
+            "capital quotas do not close to the rounded total",
+        ));
+    }
     Ok((capitals, rounded_total))
 }
 
-fn decimal_to_finite_f64(value: Decimal, label: &str) -> Result<f64> {
-    let out = value
-        .to_f64()
-        .ok_or_else(|| Error::numerical_range(format!("{label} overflows binary64")))?;
-    if !out.is_finite() {
-        return Err(Error::numerical_range(format!(
-            "{label} is not finite in binary64"
-        )));
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn weight_allocation_work_and_history_budgets_check_replay_and_saturating_arithmetic() {
+        // Exactly 32 million f64 observations fill the shared budget with replay.
+        assert!(check_bytes(history_bytes::<f64>(32_000_000)).is_ok());
+        assert!(check_bytes(history_bytes::<f64>(32_000_001)).is_err());
+        assert!(check_bytes(history_bytes::<f64>(usize::MAX)).is_err());
+        assert!(charge_sweep(999_999_999, 1).is_ok());
+        assert!(charge_sweep(999_999_999, 2).is_err());
+        assert!(charge_sweep(usize::MAX, 1).is_err());
     }
-    Ok(if out == 0.0 { 0.0 } else { out })
 }

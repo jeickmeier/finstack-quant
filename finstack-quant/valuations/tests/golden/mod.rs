@@ -10,4 +10,6 @@ mod runner;
 mod schema;
 mod theta_horizons;
 mod tolerance;
+mod variance_strip;
+mod vendor_swaption;
 mod walk;

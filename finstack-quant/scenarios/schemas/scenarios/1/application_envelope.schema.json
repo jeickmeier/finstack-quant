@@ -4496,7 +4496,7 @@
     },
     "CashFlow": {
       "additionalProperties": false,
-      "description": "A single dated cash-flow (payment or reset).\n\nRepresents a monetary flow at a specific date with metadata\nfor proper classification and risk calculation.\n\nDeserialization validates the row (record CORE-CONVENTIONS-015 #10), so no\nwire format can create an invalid cashflow.",
+      "description": "A single dated cash-flow (payment or reset).\n\nRepresents a monetary flow at a specific date with metadata\nfor proper classification and risk calculation.\n\nDeserialization validates the row (record CORE-CONVENTIONS-015 #10).",
       "properties": {
         "accrual": {
           "anyOf": [
@@ -4567,6 +4567,17 @@
           ],
           "default": null,
           "description": "Optional index reset date (for floating coupons)."
+        },
+        "settlement_source": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SettlementSource"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional fixing provenance for derivative settlements."
         }
       },
       "required": [
@@ -15130,13 +15141,20 @@
           "$ref": "#/$defs/Id",
           "description": "Domestic currency discount curve ID"
         },
+        "fixing_value_lag_days": {
+          "default": 0,
+          "description": "Joint business days from fixing to FX value date for both benchmark and live quotes.\nZero denotes a same-day cash quote.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
         "foreign_discount_curve_id": {
           "$ref": "#/$defs/Id",
           "description": "Foreign currency discount curve ID"
         },
         "high_series_id": {
           "default": null,
-          "description": "Series ID for high prices (required for Parkinson, GarmanKlass, RogersSatchell, YangZhang).\nDefaults to `spot_id` (or currency-pair string) when absent.",
+          "description": "Series ID for high prices (required for Parkinson, GarmanKlass, RogersSatchell, YangZhang).",
           "type": [
             "string",
             "null"
@@ -15152,7 +15170,7 @@
         },
         "low_series_id": {
           "default": null,
-          "description": "Series ID for low prices (required for Parkinson, GarmanKlass, RogersSatchell, YangZhang).\nDefaults to `spot_id` (or currency-pair string) when absent.",
+          "description": "Series ID for low prices (required for Parkinson, GarmanKlass, RogersSatchell, YangZhang).",
           "type": [
             "string",
             "null"
@@ -15186,11 +15204,15 @@
         },
         "open_series_id": {
           "default": null,
-          "description": "Series ID for open prices (required for Parkinson, GarmanKlass, RogersSatchell, YangZhang).\nDefaults to `spot_id` (or currency-pair string) when absent.",
+          "description": "Series ID for open prices (required for Parkinson, GarmanKlass, RogersSatchell, YangZhang).",
           "type": [
             "string",
             "null"
           ]
+        },
+        "payment": {
+          "$ref": "#/$defs/VariancePayment",
+          "description": "Evidence for the outstanding signed claim or its discharge."
         },
         "previous_close_date": {
           "anyOf": [
@@ -15202,6 +15224,10 @@
             }
           ],
           "description": "Contractual closing fixing immediately before the first Yang–Zhang target bar.\nResolved exactly in the same close series as the target bars."
+        },
+        "publication": {
+          "$ref": "#/$defs/VariancePublication",
+          "description": "Official benchmark authority, adjustment basis and event phase at the cutoff."
         },
         "quote_calendar_id": {
           "$ref": "#/$defs/Id",
@@ -15221,16 +15247,8 @@
           "description": "Scenario-only pricing adjustments."
         },
         "settlement_date": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/DateWire"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Optional cash-settlement date. Defaults to the adjusted final observation date."
+          "$ref": "#/$defs/DateWire",
+          "description": "Contractual quote-currency payment date, at or after the final adjusted fixing."
         },
         "side": {
           "$ref": "#/$defs/PayReceive",
@@ -15245,7 +15263,7 @@
               "type": "null"
             }
           ],
-          "description": "Optional spot identifier used to look up historical series."
+          "description": "Closing series key unless overridden by `close_series_id`. The live\nquote comes from the ordered FX matrix or, without a matrix, the\nseparate market scalar under this key. The pair name is the default."
         },
         "start_date": {
           "$ref": "#/$defs/DateWire",
@@ -15275,6 +15293,9 @@
         "strike_variance",
         "start_date",
         "maturity",
+        "settlement_date",
+        "publication",
+        "payment",
         "observation_frequency",
         "base_calendar_id",
         "quote_calendar_id",
@@ -19594,7 +19615,7 @@
           ]
         },
         "hw1f_mean_reversion": {
-          "description": "Hull-White 1F mean-reversion speed override (κ), in annualised units.\n\nCompanion to [`Self::hw1f_sigma`]. The two values must be supplied\ntogether unless the market context contains a complete pre-fitted\nscalar pair or volatility schedule. Typical values: 0.01–0.10.",
+          "description": "Hull-White 1F mean-reversion speed override (κ), in annualised units.\n\nCompanion to [`Self::hw1f_sigma`] or, on supported paths,\n[`Self::hw1f_sigma_schedule`]. Omit both model inputs to use a\ncomplete pre-fitted market model. Typical values range from 0.01 to 0.10.",
           "format": "double",
           "type": [
             "number",
@@ -19602,7 +19623,7 @@
           ]
         },
         "hw1f_sigma": {
-          "description": "Hull-White 1F short-rate absolute volatility override (σ), in annual decimal units.\n\nThis is the **short-rate** σ used directly in the HW1F stochastic differential\nequation `dr = [θ(t) − κr] dt + σ dW`. It is **not** an option implied\nvolatility (Black/Normal) and must not be confused with `implied_volatility`.\n\nTypical values: 0.005–0.015 (50–150 bp/year annualised short-rate vol).\nA value of 0.20 (a typical lognormal swaption vol) would be approximately\n13–40× too large and would produce a wildly mis-priced HW tree.\n\nThis override is valid only with [`Self::hw1f_mean_reversion`]. Pricing\nrequires a complete, positive, finite parameter pair (or a complete\npre-fitted pair/schedule in the market context), except for the\nexplicit zero the bond lattices accept (below); partial inputs are\nrejected and no volatility surface is queried.\n\nThis is the only short-rate volatility input of both bond lattices:\nthe rates-only Hull-White tree (callable bond without\n`credit_curve_id`) and the **rates-credit** callable path. Neither\nreads `implied_volatility`, which is an option quote; the rates-credit\npath rejects it outright. On both bond lattices an explicit `0.0`\nselects deterministic rates (the rates-only tree still requires a\npositive `hw1f_mean_reversion`); it is the only rates-only setting\nthat prices floating coupons. The rates-credit mean reversion is\nadditionally capped by\n[`KAPPA_MAX`](finstack_quant_models::trees::two_factor_rates_credit::KAPPA_MAX);\nHull-White trees on other paths keep their own wider range.",
+          "description": "Hull-White 1F short-rate absolute volatility override (σ), in annual decimal units.\n\nThis is the **short-rate** σ used directly in the HW1F stochastic differential\nequation `dr = [θ(t) − κr] dt + σ dW`. It is **not** an option implied\nvolatility (Black/Normal) and must not be confused with `implied_volatility`.\n\nTypical values: 0.005–0.015 (50–150 bp/year annualised short-rate vol).\nA value of 0.20 (a typical lognormal swaption vol) would be approximately\n13–40× too large and would produce a wildly mis-priced HW tree.\n\nSupply this override with [`Self::hw1f_mean_reversion`]. Pricing\nrequires a complete finite pair or a complete pre-fitted market\nmodel. Explicit cap and floor inputs admit zero volatility and\nzero mean reversion. A scalar cap or floor override conflicts with\na fitted volatility schedule for the same discount curve, projection\ncurve and index. Other models require positive parameters\nexcept for the deterministic bond cases below.\n\nThis is the only short-rate volatility input of both bond lattices:\nthe rates-only Hull-White tree (callable bond without\n`credit_curve_id`) and the **rates-credit** callable path. Neither\nreads `implied_volatility`, which is an option quote; the rates-credit\npath rejects it outright. On both bond lattices an explicit `0.0`\nselects deterministic rates (the rates-only tree still requires a\npositive `hw1f_mean_reversion`); it is the only rates-only setting\nthat prices floating coupons. The rates-credit mean reversion is\nadditionally capped by\n[`KAPPA_MAX`](finstack_quant_models::trees::two_factor_rates_credit::KAPPA_MAX);\nHull-White trees on other paths keep their own wider range.",
           "format": "double",
           "type": [
             "number",
@@ -19618,7 +19639,7 @@
               "type": "null"
             }
           ],
-          "description": "Optional piecewise-constant Hull-White short-rate volatility schedule.\n\nWhen supplied, this replaces the scalar [`Self::hw1f_sigma`] override.\nThe schedule is left-continuous, starts at time zero, and carries\nabsolute annual short-rate volatilities."
+          "description": "Optional piecewise-constant Hull-White short-rate volatility schedule.\n\nThe schedule is right-continuous and starts at time zero. Each knot\nsets the absolute annual short-rate volatility until the next knot.\nFor caps and floors, supply it with [`Self::hw1f_mean_reversion`]\nand omit [`Self::hw1f_sigma`]. Times are ACT/365F years from valuation."
         },
         "hw1f_training_groups": {
           "description": "Additional independent base streams for fitting a callable HW1F issuer policy. Defaults to the pricing group count.",
@@ -24912,6 +24933,30 @@
       "pattern": "^(?:0|[1-9][0-9]{0,19})$",
       "type": "string"
     },
+    "SeriesAuthority": {
+      "additionalProperties": false,
+      "description": "Publication identity shared by the observations in an official series.",
+      "properties": {
+        "basis": {
+          "description": "Level basis, including any corporate action or quote adjustments.",
+          "type": "string"
+        },
+        "source": {
+          "description": "Publisher or benchmark administrator.",
+          "type": "string"
+        },
+        "version": {
+          "description": "Approved publication revision.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source",
+        "version",
+        "basis"
+      ],
+      "type": "object"
+    },
     "SeriesInterpolation": {
       "description": "Interpolation strategy for [`ScalarTimeSeries`].\n\n# Examples\n```rust\nuse finstack_quant_core::market_data::scalars::{\n    ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,\n};\nuse finstack_quant_core::dates::Date;\nuse time::Month;\n\nlet series = ScalarTimeSeries::new(\n    \"TS\",\n    vec![\n        (Date::from_calendar_date(2024, Month::January, 1).expect(\"Valid date\"), 100.0),\n        (Date::from_calendar_date(2024, Month::February, 1).expect(\"Valid date\"), 105.0),\n    ],\n    None,\n    SeriesInterpolation::Step,\n    SeriesExtrapolation::Error,\n)\n.expect(\"Series creation should succeed\");\nlet mid_date = Date::from_calendar_date(2024, Month::January, 15).expect(\"Valid date\");\nassert_eq!(series.get_value(mid_date).expect(\"Value lookup should succeed\"), 100.0);\n```",
       "oneOf": [
@@ -24926,6 +24971,30 @@
           "type": "string"
         }
       ]
+    },
+    "SettlementSource": {
+      "additionalProperties": false,
+      "description": "Official observations supporting a fixed derivative settlement.",
+      "properties": {
+        "authority": {
+          "$ref": "#/$defs/SeriesAuthority",
+          "description": "Publication authority and level adjustments for the observed values."
+        },
+        "cutoff": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Information cutoff for the observation set."
+        },
+        "id": {
+          "description": "Contract identifier for the observed payoff.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "authority",
+        "cutoff"
+      ],
+      "type": "object"
     },
     "SettlementType": {
       "description": "Settlement type for options",
@@ -27918,6 +27987,122 @@
         }
       ]
     },
+    "VariancePayment": {
+      "description": "Evidence of the outstanding claim, separate from the observation cutoff.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "The full contractual cash amount remains payable.",
+          "properties": {
+            "status": {
+              "const": "unpaid",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Payment or other discharge has been confirmed.",
+          "properties": {
+            "date": {
+              "$ref": "#/$defs/DateWire",
+              "description": "Effective date of the discharge."
+            },
+            "status": {
+              "const": "discharged",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "date"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Confirmed remaining claim subject to explicit payment terms.",
+          "properties": {
+            "amount": {
+              "$ref": "#/$defs/Money",
+              "description": "Outstanding signed amount in the contractual settlement currency."
+            },
+            "due": {
+              "$ref": "#/$defs/DateWire",
+              "description": "Agreed date of payment for the residual amount."
+            },
+            "status": {
+              "const": "residual",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "amount",
+            "due"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "VariancePhase": {
+      "description": "Event state at the information cutoff on a scheduled observation date.",
+      "oneOf": [
+        {
+          "const": "before_close",
+          "description": "The observation event has yet to occur.",
+          "type": "string"
+        },
+        {
+          "const": "unpublished",
+          "description": "The observation event occurred but the result is unavailable.",
+          "type": "string"
+        },
+        {
+          "const": "released",
+          "description": "The benchmark administrator has released the observation.",
+          "type": "string"
+        }
+      ]
+    },
+    "VariancePublication": {
+      "additionalProperties": false,
+      "description": "Contractual fixing identity with the event state at the valuation cutoff.",
+      "properties": {
+        "as_of": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Date for which the intraday release state is known."
+        },
+        "basis": {
+          "description": "Required level basis including adjustments.",
+          "type": "string"
+        },
+        "phase": {
+          "$ref": "#/$defs/VariancePhase",
+          "description": "Publication phase applicable only to observations dated `as_of`."
+        },
+        "source": {
+          "description": "Required administrator of the fixing series.",
+          "type": "string"
+        },
+        "version": {
+          "description": "Required revision of the publication.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "as_of",
+        "phase",
+        "source",
+        "version",
+        "basis"
+      ],
+      "type": "object"
+    },
     "VarianceSwap": {
       "additionalProperties": false,
       "description": "Variance swap instrument.\n\nA variance swap is a forward contract on realized variance with payoff:\n```text\nPayoff = Notional_variance × (σ²_realized - K²_variance)\n```\n\n# Notional Conventions\n\nVariance swaps use **variance notional** (in variance units), not vega notional.\nThe notional scales variance expressed in decimal-squared units.\n\n## Variance Notional vs Vega Notional\n\nTraders often quote positions in **vega notional** (sensitivity to 1% vol change).\nThe conversion between notional types is:\n\n```text\nNotional_variance = Notional_vega / (2 × σ_strike × 0.01)\n```\n\nwhere `σ_strike` is the strike volatility (square root of strike variance).\n\n### Example\n\nFor a variance swap with strike vol of 20% (strike variance = 0.04):\n- Vega notional of $100,000 → Variance notional = $100,000 / (2 × 0.20 × 0.01) = $25,000,000\n- If realized variance is 0.05 (22.4% vol) vs strike 0.04:\n  - Payoff = $25,000,000 × (0.05 - 0.04) = $250,000\n\n# Realized Variance Calculation\n\nUses **log returns** (not simple returns) per market standard:\n```text\nσ²_realized = (252/N) × Σ [ln(S_i / S_{i-1})]²\n```\n\nwhere 252 is the standard trading days per year for equity markets.\n\n# References\n\n- Demeterfi, K. et al. (1999). \"More Than You Ever Wanted to Know About Volatility Swaps.\" `docs/REFERENCES.md#demeterfi-1999-volatility-swaps`\n- Carr, P. & Madan, D. (1998). \"Towards a Theory of Volatility Trading.\"",
@@ -28016,6 +28201,10 @@
             "null"
           ]
         },
+        "payment": {
+          "$ref": "#/$defs/VariancePayment",
+          "description": "Evidence of payment or the remaining claim."
+        },
         "previous_close_date": {
           "anyOf": [
             {
@@ -28027,6 +28216,10 @@
           ],
           "description": "Contractual closing fixing immediately before the first Yang–Zhang target bar.\nResolved exactly in the same close series as the target bars."
         },
+        "publication": {
+          "$ref": "#/$defs/VariancePublication",
+          "description": "Official observation authority and dated publication phase. Live pricing\nand simulated closes require raw levels. Adjusted histories support\nrealized statistics and settlement when their basis matches exactly."
+        },
         "realized_var_method": {
           "$ref": "#/$defs/RealizedVarMethod",
           "default": "close_to_close",
@@ -28037,16 +28230,8 @@
           "description": "Scenario-only pricing adjustments."
         },
         "settlement_date": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/DateWire"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Optional cash-settlement date. Defaults to the adjusted final observation date."
+          "$ref": "#/$defs/DateWire",
+          "description": "Contractual payment date on or after the last adjusted observation."
         },
         "side": {
           "$ref": "#/$defs/PayReceive",
@@ -28089,6 +28274,9 @@
         "strike_variance",
         "start_date",
         "maturity",
+        "settlement_date",
+        "publication",
+        "payment",
         "observation_frequency",
         "observation_calendar_id",
         "side",

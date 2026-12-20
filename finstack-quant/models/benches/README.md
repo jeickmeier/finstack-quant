@@ -7,7 +7,7 @@ models `mc` feature, and the crate has no Cargo features.
 
 | Target | Cases | Measured work |
 | --- | ---: | --- |
-| `mc_hot_paths` | 13 | Full serial pricing, least squares, direct rough-Heston stepping and supported Sobol/bridge prices |
+| `mc_hot_paths` | 19 | Full serial pricing, least squares, direct rough-Heston stepping and supported Sobol/bridge prices |
 | `mc_scaling` | 39 | Path, step, asset, regression and LMM tenor axes, raw forward simulations and a displaced Black unit call |
 | `fourier_pricing` | 13 | COS scalar batches (Black-Scholes, Merton jump, Variance Gamma) and repeated independent scalar Heston calls |
 | `migration_matrix` | 8 | Recorded paths, empirical transition matrices, generator extraction and matrix-exponential projection |
@@ -18,7 +18,7 @@ models `mc` feature, and the crate has no Cargo features.
 | `closed_form_and_rates` | 16 | BS/Black-76/Bachelier batches, Asian/Barrier/Lookback/Quanto exotics, analytic HW1F bond options & 20Y cap, HW1F MC/LSMC engines and DTSM Diebold-Li/PCA |
 | `correlation_and_credit` | 17 | Copula conditional PD quadrature, serial/parallel portfolio loss MC, Merton calibration/PD/simulation, credit pool default/prepay, nested-MC toggle, workout LGD and recovery waterfall |
 | `mc_extended` | 24 | Parallel Rayon MC scaling, path-dependent payoffs, additional stochastic processes, LRM/CRN Greeks, `simulate_paths`, path capture and `CholeskyFbm` |
-| Total | 173 | Checked selected-case workloads |
+| Total | 179 | Checked selected-case workloads |
 
 ## Validity and timing boundaries
 
@@ -62,9 +62,57 @@ squares, PDEs, trees, volatility calibration, Fourier, closed-form, DTSM or liqu
 | `european_pricer/paths/10000` | GBM/ExactGbm call, 10,000 physical paths x252 steps | Physical paths |
 | `lsmc_pricer/estimators/5000_per_stage_physical_paths_20000` | 5,000 training and 5,000 pricing pairs, monthly Bermudan put on indices 1..=12, quadratic basis | Physical paths |
 | `lsq_regression/observations/500` | 500x3 full-rank SVD, expected beta [1,7,3] | Rows |
+| `mc_remediation/{exact,scaled,singular,invalid,mixed,held_out}` | Four-row two-column regressions. Each public solve creates its own QR workspace. | Solve attempts |
 | `heston_qe_pricer/paths/5000` | 5,000 physical Heston/QE paths x252 steps | Physical paths |
 | `rough_heston_step/steps/{100,252}` | Full [spot,variance] synthetic path, z=[.5,-.3,.2] | Triangular history terms |
 | `hw1f_pricer/paths/20000` | 20,000 physical exact-HW paths x252, short-rate strike .03 | Physical paths |
+
+### Fixed simulation controls
+
+The three original statistics cases use
+[`mc_reference.json`](support/mc_reference.json), SHA-256
+`3054c47312c0f82ec330cd1b7db0ab8003957d82fd90e56a52322114ad72e831`.
+The following references were prepared outside the benchmark in NumPy 2.5.5
+and R. Both prices are in USD for spot and strike 100, a one-year maturity,
+a continuously compounded rate of 5%, dividend yield of 2% and volatility of
+20%. The separate Black and 1,200-step CRR checks still apply.
+
+- Philox4x32-10 used the key (42, 0) and counters (block, 0, stream, 0)
+  beginning at block zero. Pair successive words little-endian, take the
+  upper 52 bits at bin midpoints and apply reflected Box–Muller to obtain
+  cosine then sine shocks. For the European call, sum all 252 shocks before
+  exponentiating terminal log spot once on each stream 0 through 9,999.
+- For the monthly put, accumulate 12 shocks and their negatives per stream.
+  The first 5,000 streams train the policy. The other 5,000 independently
+  price it. From month 11 down to month 1, NumPy `Polynomial.fit` used spot
+  and the discounted-to-origin settlement on in-the-money training legs.
+  Compare the discounted exercise proceeds to this quadratic on each leg.
+  The reference records month, eligible legs, eligible independent pairs
+  and exercised training legs. The reported sample uses pricing pair means.
+- The arrays give mean, sample standard deviation, standard error and
+  two-sided 95% Student-t endpoints (R `qt`, 9,999 and 4,999 degrees of
+  freedom). The absolute USD bounds of 1e-10 on mean and deviation allow
+  binary64 accumulation over 252 multiplicative steps and differing
+  polynomial bases. The smaller standard error has a 1e-11 budget. The
+  1e-9 interval budget includes inverse-distribution rounding. All counts
+  and exercise decisions by month must match exactly.
+
+The archived [500-row quadratic input](support/quadratic500.json), SHA-256
+`9f9063a6cd71e87f05311aa2b5d15e34579d03656fff8586b01508cb2b40001d`,
+stores row-major [1, x, x²] and response 1 + 2x + 3x² + 0.01i,
+with x = i/500 and i = 0 through 499. Thus the linear loading is 7.
+For the additional small regressions, the exact line has intercept 2
+and slope 3. Scaling both arrays by 1e300 preserves the fit. Duplicate
+columns give equal minimum-norm loadings of 2. A short response must fail
+dimension validation before any factorization. The five-call `mixed` batch
+runs exact twice, scaled, singular and invalid in that order. The held-out
+batch runs invalid, tiny, singular, exact and tiny. Tiny uses different
+predictors and a line with intercept 5 and slope -4 in 1e-300 units.
+Each call consumes and drops the full result or error inside the timer.
+
+Run `mc_hot_paths` with
+`--filter 'lsq_regression/|european_pricer/|lsmc_pricer/|mc_remediation/' --test`
+to verify the fixed simulation controls and regression cases.
 
 `mc_scaling` registers:
 

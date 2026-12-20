@@ -2,15 +2,21 @@
 
 use super::correlation::FactorCorrelationMatrix;
 use super::spec::{
-    CreditHierarchySpec, HierarchyDimension, IssuerBetaMode, IssuerBetaPolicy, IssuerBetaRow,
-    dimension_key,
+    AdderVolSource, CreditHierarchySpec, HierarchyDimension, IssuerBetaMode, IssuerBetaPolicy,
+    IssuerBetaRow, dimension_key, valid_segment,
 };
 use crate::credit::calibration::{BucketWeighting, PanelFrequency, PanelSpace, VolModelChoice};
+use crate::credit::calibration::{
+    CreditCalibrationConfig, CreditCalibrationInputs, CreditCalibrator,
+};
 use crate::{FactorId, FactorModelConfig};
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::types::IssuerId;
+use finstack_quant_core::{Error, canonical::content_hash};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::{Deref, DerefMut};
+use std::sync::OnceLock;
 
 /// Sole supported credit-factor-model contract marker.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -170,10 +176,11 @@ pub struct FoldUpRecord {
     pub level_index: usize,
     /// Bucket path before the fold-up (e.g. `"IG.EU.FIN"`).
     pub original_bucket: String,
-    /// Deepest surviving ancestor bucket path (e.g. `"IG.EU"`), recorded for
+    /// Immediate parent bucket path (e.g. `"IG.EU"`), recorded for
     /// diagnostics only. The member's risk is **not** re-assigned to this
-    /// bucket's factor — the parent level was already peeled at `k − 1`; the
-    /// sparse bucket's own variation moves into the issuer adder instead.
+    /// bucket's factor — the parent level was already peeled at `k − 1` (if
+    /// active); the sparse bucket's own variation moves into the issuer adder
+    /// instead.
     pub folded_to: String,
     /// Human-readable reason for the fold-up (e.g. `"fewer than 5 issuers"`).
     pub reason: String,
@@ -238,7 +245,7 @@ pub struct CreditCalibrationDiagnostics {
     /// folded during calibration. Stripping or editing them changes
     /// decomposition results.
     pub fold_ups: Vec<FoldUpRecord>,
-    /// Optional histogram of per-issuer R² values (bucketed as string ranges).
+    /// Generic-factor application R² by range, with `(-inf,0.0)` for any negative results.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub r_squared_histogram: Option<BTreeMap<String, usize>>,
     /// Canonical tag taxonomy observed during calibration.
@@ -264,9 +271,46 @@ pub struct GenericFactorSpec {
     pub series_id: String,
 }
 
+/// Origin of the published issuer rows and covariance.
+///
+/// A supplied model declares its coefficients directly. Only a replayable
+/// calibration may claim fitted loadings or calibrated covariance diagnostics.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum CreditModelSource {
+    /// Directly specified loadings and risk estimates without a fit.
+    Supplied,
+    /// Version one of the aligned credit calibration method.
+    CalibratedV1 {
+        /// Effective estimator choices, weighting and proxy authorizations.
+        config: Box<CreditCalibrationConfig>,
+        /// Original decimal spread observations and dated cross-section.
+        inputs: Box<CreditCalibrationInputs>,
+        /// Canonical digest of input observations, overrides and effective settings.
+        input_id: String,
+        /// Canonical digest of the actual observed dates and sampling frequency.
+        calendar_id: String,
+    },
+}
+
+impl CreditModelSource {
+    pub(crate) fn calibrated(
+        config: &CreditCalibrationConfig,
+        inputs: CreditCalibrationInputs,
+    ) -> finstack_quant_core::Result<Self> {
+        let input_id = content_hash(&(config, &inputs))?;
+        Ok(Self::CalibratedV1 {
+            input_id,
+            calendar_id: content_hash(&(config.panel_frequency, &inputs.history_panel.dates))?,
+            config: Box::new(config.clone()),
+            inputs: Box::new(inputs),
+        })
+    }
+}
+
 /// Fully self-contained credit factor model artifact.
 ///
-/// Produced by offline monthly calibration and loaded at startup by attribution,
+/// Produced by offline calibration and loaded at startup by attribution,
 /// risk, and vol-forecast consumers. JSON serialization is deterministic:
 /// `serde_json::to_string` followed by `serde_json::from_str` must produce a
 /// byte-identical round-trip.
@@ -282,11 +326,14 @@ pub struct GenericFactorSpec {
 /// - [`issuer_betas`][Self::issuer_betas] sorted by `issuer_id`.
 /// - All maps using `BTreeMap`.
 /// - [`crate::FactorModelConfig`] respecting its own factor ordering.
-#[derive(Debug, Clone, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct CreditFactorModel {
+#[schemars(inline)]
+pub struct CreditModelData {
     /// Exact namespaced v1 schema marker.
     pub schema: CreditFactorModelSchema,
+    /// Explicit source and calibration replay evidence.
+    pub source: CreditModelSource,
     /// Calibration anchor date (`as_of`).
     #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub as_of: Date,
@@ -331,45 +378,97 @@ pub struct CreditFactorModel {
     pub vol_state: VolState,
     /// Embedded factor histories (recommended for self-contained artifacts).
     ///
-    /// `None` indicates an externally-referenced history store.
+    /// A calibrated source can replay its panel if this derived copy is omitted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub factor_histories: Option<FactorHistories>,
     /// Structured calibration diagnostics for programmatic coverage checks.
     pub diagnostics: CreditCalibrationDiagnostics,
 }
 
-// Nested attribution payloads must pass the same checks as standalone artifacts.
-#[derive(Deserialize)]
-#[serde(remote = "CreditFactorModel", deny_unknown_fields)]
-struct CreditFactorModelWire {
-    schema: CreditFactorModelSchema,
-    as_of: Date,
-    calibration_window: DateRange,
-    policy: IssuerBetaPolicy,
-    generic_factor: GenericFactorSpec,
-    hierarchy: CreditHierarchySpec,
-    panel_frequency: PanelFrequency,
-    use_returns_or_levels: PanelSpace,
-    bucket_weighting: BucketWeighting,
-    config: FactorModelConfig,
-    issuer_betas: Vec<IssuerBetaRow>,
-    anchor_state: LevelsAtAnchor,
-    static_correlation: FactorCorrelationMatrix,
-    vol_state: VolState,
-    #[serde(default)]
-    factor_histories: Option<FactorHistories>,
-    diagnostics: CreditCalibrationDiagnostics,
+/// Checked credit model with reusable validation and snapshot identity.
+///
+/// Calibration and deserialization establish validity. Field access borrows
+/// the underlying [`CreditModelData`]. Any mutable borrow, including a nested
+/// field edit, invalidates both results before the caller can make changes.
+/// Construct supplied models with [`CreditFactorModel::try_from`].
+#[derive(Debug, Clone, schemars::JsonSchema)]
+#[serde(transparent)]
+pub struct CreditFactorModel {
+    data: CreditModelData,
+    #[serde(skip)]
+    verified: OnceLock<finstack_quant_core::Result<()>>,
+    #[serde(skip)]
+    basis: OnceLock<finstack_quant_core::Result<String>>,
 }
 
-impl<'de> Deserialize<'de> for CreditFactorModel {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let model = CreditFactorModelWire::deserialize(deserializer)?;
-        model.validate().map_err(serde::de::Error::custom)?;
+impl Serialize for CreditFactorModel {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.validate().map_err(serde::ser::Error::custom)?;
+        self.data.serialize(serializer)
+    }
+}
+
+impl Deref for CreditFactorModel {
+    type Target = CreditModelData;
+
+    fn deref(&self) -> &CreditModelData {
+        &self.data
+    }
+}
+
+impl DerefMut for CreditFactorModel {
+    fn deref_mut(&mut self) -> &mut CreditModelData {
+        self.verified.take();
+        self.basis.take();
+        &mut self.data
+    }
+}
+
+impl TryFrom<CreditModelData> for CreditFactorModel {
+    type Error = Error;
+
+    fn try_from(data: CreditModelData) -> Result<Self, Error> {
+        let model = Self::new(data);
+        model.validate()?;
         Ok(model)
     }
 }
 
+// Nested attribution payloads must pass the same checks as standalone artifacts.
+impl<'de> Deserialize<'de> for CreditFactorModel {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Self::try_from(CreditModelData::deserialize(deserializer)?)
+            .map_err(serde::de::Error::custom)
+    }
+}
+
 impl CreditFactorModel {
+    fn new(data: CreditModelData) -> Self {
+        Self {
+            data,
+            verified: OnceLock::new(),
+            basis: OnceLock::new(),
+        }
+    }
+
+    // Only the calibrator has just computed all derived fields from source.
+    // Manual construction and restoration must replay instead.
+    pub(in crate::credit) fn from_calibration(
+        data: CreditModelData,
+    ) -> finstack_quant_core::Result<Self> {
+        let model = Self::new(data);
+        model
+            .verified
+            .get_or_init(|| model.validate_structure())
+            .clone()?;
+        Ok(model)
+    }
+
+    pub(in crate::credit) fn snapshot_basis(&self) -> finstack_quant_core::Result<String> {
+        self.validate()?;
+        self.basis.get_or_init(|| content_hash(self)).clone()
+    }
+
     /// Names of the hierarchy levels, broadest first.
     ///
     /// Each name is the level's [`dimension_key`] (`"rating"`, `"region"`,
@@ -434,7 +533,8 @@ impl CreditFactorModel {
     /// Returns [`finstack_quant_core::Error::Validation`] if serialization
     /// fails.
     pub fn to_json(&self) -> finstack_quant_core::Result<String> {
-        serde_json::to_string(self).map_err(|error| {
+        self.validate()?;
+        serde_json::to_string(&self.data).map_err(|error| {
             finstack_quant_core::Error::Validation(format!(
                 "cannot serialize CreditFactorModel: {error}"
             ))
@@ -454,7 +554,7 @@ impl CreditFactorModel {
     }
 
     /// Annual issuer variances in bp² must agree in calibration and portfolio risk.
-    pub(crate) fn validate_annual_basis(&self) -> finstack_quant_core::Result<()> {
+    fn validate_annual_basis(&self) -> finstack_quant_core::Result<()> {
         use finstack_quant_core::Error;
         for credit in self.config.matching.credit_configs() {
             if credit.horizon_years.to_bits() != 1.0_f64.to_bits() {
@@ -477,10 +577,7 @@ impl CreditFactorModel {
         for row in &self.issuer_betas {
             let issuer = &row.issuer_id;
             let annual = self.annual_issuer_variance(issuer)?;
-            if !annual.is_finite()
-                || row.adder_vol_annualized < 0.0
-                || annual.to_bits() != row.adder_vol_annualized.powi(2).to_bits()
-            {
+            if annual.to_bits() != row.residual_variance(1.0)?.to_bits() {
                 return Err(Error::Validation(format!(
                     "issuer {issuer} annual residual variance disagrees with calibrated volatility"
                 )));
@@ -489,7 +586,13 @@ impl CreditFactorModel {
         Ok(())
     }
 
-    /// Validate the credit model artifact before use.
+    /// Validate current model state before financial use.
+    ///
+    /// Reuse the preceding result until a mutable borrow invalidates it.
+    /// For a restored or edited artifact, replay the pinned decimal panel with the
+    /// stored settings. This also checks the observation and calendar digests
+    /// and all estimated outputs. Supplied rows must declare direct loadings
+    /// and annual residuals without claiming a fit.
     ///
     /// # Errors
     ///
@@ -506,6 +609,137 @@ impl CreditFactorModel {
     ///   `config.factors` (see [`crate::FactorModelConfig::validate`]) — such
     ///   a factor would silently contribute zero risk at lookup time.
     pub fn validate(&self) -> finstack_quant_core::Result<()> {
+        self.verified
+            .get_or_init(|| self.validate_current())
+            .clone()
+    }
+
+    fn validate_current(&self) -> finstack_quant_core::Result<()> {
+        self.validate_structure()?;
+        if let CreditModelSource::CalibratedV1 { config, inputs, .. } = &self.source {
+            // Fresh calibration performs structural validation, so replay
+            // cannot recurse. Compare operative fields, leaving an omitted
+            // optional history and separately authorized runtime proxies alone.
+            let replay = CreditCalibrator::new((**config).clone()).calibrate((**inputs).clone())?;
+            if self.source != replay.source {
+                return Err(Error::Validation(
+                    "credit calibration input or calendar identity mismatch".into(),
+                ));
+            }
+            if self.as_of != replay.as_of
+                || self.calibration_window != replay.calibration_window
+                || self.generic_factor != replay.generic_factor
+                || self.policy != replay.policy
+                || self.panel_frequency != replay.panel_frequency
+                || self.use_returns_or_levels != replay.use_returns_or_levels
+                || self.bucket_weighting != replay.bucket_weighting
+                || self.hierarchy != replay.hierarchy
+                || self.issuer_betas != replay.issuer_betas
+                || self.anchor_state != replay.anchor_state
+                || self.config.factors != replay.config.factors
+                || self.config.covariance.factor_ids() != replay.config.covariance.factor_ids()
+                || self.config.covariance.as_slice() != replay.config.covariance.as_slice()
+                || self.vol_state != replay.vol_state
+                || self.static_correlation != replay.static_correlation
+                || self.diagnostics != replay.diagnostics
+                || self.factor_histories.is_some()
+                    && self.factor_histories != replay.factor_histories
+            {
+                return Err(Error::Validation(
+                    "credit model disagrees with its recorded calibration".into(),
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    fn validate_structure(&self) -> finstack_quant_core::Result<()> {
+        let settings = match &self.source {
+            CreditModelSource::CalibratedV1 { config, .. } => {
+                if !matches!(
+                    &self.config.matching,
+                    crate::MatchingConfig::CreditHierarchical(credit)
+                        if credit.require_issuer_id && credit.dependency_filter == Default::default()
+                ) {
+                    return Err(Error::Validation(
+                        "credit calibration requires a hierarchical matching view".into(),
+                    ));
+                }
+                Some(config.as_ref())
+            }
+            CreditModelSource::Supplied => None,
+        };
+        if settings.is_some() != self.diagnostics.covariance.is_some() {
+            return Err(Error::Validation(
+                "credit covariance diagnostics require a calibrated source".into(),
+            ));
+        }
+        if settings.is_none()
+            && (self.diagnostics.r_squared_histogram.is_some()
+                || !self.diagnostics.mode_counts.is_empty()
+                || !self.diagnostics.bucket_sizes_per_level.is_empty()
+                || !self.diagnostics.tag_taxonomy.is_empty())
+        {
+            return Err(Error::Validation(
+                "a supplied credit model cannot claim calibration diagnostics".into(),
+            ));
+        }
+        if self.calibration_window.start > self.calibration_window.end
+            || self.calibration_window.end != self.as_of
+            || !self.anchor_state.pc.is_finite()
+            || self.generic_factor.name.trim().is_empty()
+            || self.generic_factor.series_id.trim().is_empty()
+        {
+            return Err(Error::Validation(
+                "invalid credit calibration window, generic factor or anchor".into(),
+            ));
+        }
+        // Attribution accepts either the series alias or credit::generic.
+        // A bucket alias or two separate generic axes would double-count one move.
+        let series = FactorId::new(self.generic_factor.series_id.as_str());
+        if crate::parse_bucket_factor_id(&series).is_some()
+            || self
+                .config
+                .factors
+                .iter()
+                .filter(|f| f.id == series || f.id.as_str() == crate::CREDIT_GENERIC_FACTOR_ID)
+                .count()
+                > 1
+        {
+            return Err(Error::Validation(
+                "ambiguous generic credit factor identity".into(),
+            ));
+        }
+        if !self.anchor_state.by_level.is_empty()
+            && self.anchor_state.by_level.len() != self.hierarchy.levels.len()
+        {
+            return Err(Error::Validation(
+                "credit anchor hierarchy length mismatch".into(),
+            ));
+        }
+        for (index, level) in self.anchor_state.by_level.iter().enumerate() {
+            if level.level_index != index
+                || self.hierarchy.levels.get(index) != Some(&level.dimension)
+                || level.values.iter().any(|(path, value)| {
+                    path.split('.').count() != index + 1
+                        || path.split('.').any(|v| !valid_segment(v))
+                        || !value.is_finite()
+                })
+            {
+                return Err(Error::Validation(format!(
+                    "invalid credit anchor level {index}"
+                )));
+            }
+        }
+        let mut folded = BTreeSet::new();
+        for fold in &self.diagnostics.fold_ups {
+            if fold.level_index >= self.hierarchy.levels.len()
+                || !folded.insert((&fold.issuer_id, fold.level_index))
+                || fold.reason.trim().is_empty()
+            {
+                return Err(Error::Validation("invalid credit fold record".into()));
+            }
+        }
         // Duplicate hierarchy dimension keys. Dedup on `dimension_key` — the
         // exact key used to read tags at runtime — so `Rating` and
         // `Custom("rating")` collide here just as they do at lookup time
@@ -513,6 +747,11 @@ impl CreditFactorModel {
         let mut seen_dims: BTreeSet<&str> = BTreeSet::new();
         for dim in &self.hierarchy.levels {
             let key = dimension_key(dim);
+            if !valid_segment(key) {
+                return Err(Error::Validation(format!(
+                    "invalid hierarchy dimension {key:?}"
+                )));
+            }
             if !seen_dims.insert(key) {
                 return Err(finstack_quant_core::Error::Validation(format!(
                     "CreditFactorModel: duplicate hierarchy dimension key {key:?}"
@@ -520,49 +759,87 @@ impl CreditFactorModel {
             }
         }
 
-        // Single pass over `issuer_betas` checking:
-        // 1. Unique `issuer_id` entries.
-        // 2. Tag values used by hierarchy dimensions omit `'.'` (reserved as
-        //    the bucket-path separator).
-        // 3. `BucketOnly` rows keep conventional loadings (`1.0`, or `0.0` for
-        //    folded levels).
-        let mut seen_issuers: BTreeSet<&IssuerId> = BTreeSet::new();
+        if let Some(pair) = self
+            .issuer_betas
+            .windows(2)
+            .find(|r| r[0].issuer_id >= r[1].issuer_id)
+        {
+            return Err(Error::Validation(format!(
+                "duplicate issuer_id or unsorted rows: {} and {}",
+                pair[0].issuer_id, pair[1].issuer_id,
+            )));
+        }
+        for fold in &self.diagnostics.fold_ups {
+            let i = self
+                .issuer_betas
+                .binary_search_by(|row| row.issuer_id.cmp(&fold.issuer_id))
+                .map_err(|_| Error::Validation("fold references unknown issuer".into()))?;
+            let path = self
+                .hierarchy
+                .bucket_path(&self.issuer_betas[i].tags, fold.level_index);
+            if path.as_deref() != Some(&fold.original_bucket)
+                || fold
+                    .original_bucket
+                    .rsplit_once('.')
+                    .map_or("<root>", |p| p.0)
+                    != fold.folded_to
+            {
+                return Err(Error::Validation("inconsistent fold path".into()));
+            }
+        }
         for row in &self.issuer_betas {
-            if !seen_issuers.insert(&row.issuer_id) {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "CreditFactorModel: duplicate issuer_id {:?}",
-                    row.issuer_id.as_str()
+            let folds: Vec<bool> = (0..self.hierarchy.levels.len())
+                .map(|level| folded.contains(&(&row.issuer_id, level)))
+                .collect();
+            if row.issuer_id.as_str().trim().is_empty() {
+                return Err(Error::Validation("empty issuer identifier".into()));
+            }
+            let paths = self.hierarchy.bucket_paths(&row.tags).map_err(|key| {
+                Error::Validation(format!(
+                    "invalid or missing tag {key} for issuer {}",
+                    row.issuer_id
+                ))
+            })?;
+            row.validate_loadings(settings, &folds)?;
+            for (level, anchor) in self.anchor_state.by_level.iter().enumerate() {
+                if !folds[level] && !anchor.values.contains_key(&paths[level]) {
+                    return Err(Error::Validation(format!(
+                        "missing credit anchor for issuer {} at level {level}",
+                        row.issuer_id
+                    )));
+                }
+            }
+            if settings.is_none()
+                && row.mode == IssuerBetaMode::BucketOnly
+                && (row.betas.pc.to_bits() != 1.0_f64.to_bits()
+                    || row.betas.levels.iter().zip(&folds).any(|(&beta, &fold)| {
+                        beta.to_bits() != if fold { 0.0_f64 } else { 1.0_f64 }.to_bits()
+                    }))
+            {
+                return Err(Error::Validation(format!(
+                    "BucketOnly issuer {} requires unit betas except at folded levels",
+                    row.issuer_id
                 )));
             }
-            for dim in &self.hierarchy.levels {
-                let key = dimension_key(dim);
-                if let Some(v) = row.tags.0.get(key)
-                    && v.contains('.')
-                {
-                    return Err(finstack_quant_core::Error::Validation(format!(
-                        "CreditFactorModel: issuer {:?} tag {key:?} = {v:?} contains '.', \
-                             which is reserved as the bucket-path separator",
-                        row.issuer_id.as_str()
-                    )));
-                }
+            if settings.is_none()
+                && (row.adder_vol_source != AdderVolSource::CallerSupplied
+                    || row.fit_quality.is_some()
+                    || row.level_fit_quality.iter().any(Option::is_some))
+            {
+                return Err(Error::Validation(format!(
+                    "supplied issuer {} cannot claim a calibrated estimate",
+                    row.issuer_id
+                )));
             }
-            if row.mode == IssuerBetaMode::BucketOnly {
-                let pc_ok = (row.betas.pc - 1.0).abs() < 1e-12;
-                let levels_ok = row
-                    .betas
-                    .levels
-                    .iter()
-                    .all(|b| b.abs() < 1e-12 || (b - 1.0).abs() < 1e-12);
-                if !pc_ok || !levels_ok {
-                    return Err(finstack_quant_core::Error::Validation(format!(
-                        "CreditFactorModel: BucketOnly issuer {:?} has non-conventional \
-                         betas (pc = {}, levels = {:?}); BucketOnly betas must be 1.0 \
-                         (or 0.0 for folded levels)",
-                        row.issuer_id.as_str(),
-                        row.betas.pc,
-                        row.betas.levels
-                    )));
-                }
+            if !row.adder_at_anchor.is_finite()
+                || !row.adder_vol_annualized.is_finite()
+                || !row.spread_duration.is_finite()
+                || (self.bucket_weighting == BucketWeighting::Dts && row.spread_duration <= 0.0)
+            {
+                return Err(Error::Validation(format!(
+                    "invalid residual or duration for {}",
+                    row.issuer_id
+                )));
             }
         }
 
@@ -649,6 +926,16 @@ impl CreditFactorModel {
         )?;
         check_ids("vol_state.factors", self.vol_state.factors.keys().collect())?;
         for (i, fid) in self.config.covariance.factor_ids().iter().enumerate() {
+            // A directly supplied model need not use hierarchical matching,
+            // so its configured bucket paths also need checking here.
+            if settings.is_none()
+                && fid.as_str().starts_with("credit::level")
+                && self.hierarchy.parse_bucket_factor_id(fid).is_none()
+            {
+                return Err(Error::Validation(format!(
+                    "credit bucket factor {fid} disagrees with supplied hierarchy"
+                )));
+            }
             let cov_var = self.config.covariance.variance_at(i);
             let stored_var = match self.vol_state.factors.get(fid) {
                 Some(VolModel::Sample { variance } | VolModel::Ewma { variance }) => *variance,
@@ -658,9 +945,7 @@ impl CreditFactorModel {
                     )));
                 }
             };
-            if !stored_var.is_finite()
-                || (stored_var - cov_var).abs() > 1e-9 * (1.0 + cov_var.abs())
-            {
+            if !stored_var.is_finite() || stored_var.to_bits() != cov_var.to_bits() {
                 return Err(finstack_quant_core::Error::Validation(format!(
                     "CreditFactorModel: vol_state.factors[{fid}] = {stored_var} disagrees with config.covariance diagonal ({cov_var})"
                 )));
@@ -670,8 +955,18 @@ impl CreditFactorModel {
         // Factor histories length consistency
         if let Some(hist) = &self.factor_histories {
             let expected = hist.dates.len();
+            if expected == 0
+                || hist.dates.windows(2).any(|d| d[0] >= d[1])
+                || hist.dates[0] < self.calibration_window.start
+                || hist.dates[expected - 1] != self.as_of
+            {
+                return Err(Error::Validation(
+                    "invalid factor history observation dates".into(),
+                ));
+            }
+            check_ids("factor_histories", hist.values.keys().collect())?;
             for (fid, vals) in &hist.values {
-                if vals.len() != expected {
+                if vals.len() != expected || vals.iter().any(|v| !v.is_finite()) {
                     return Err(finstack_quant_core::Error::Validation(format!(
                         "CreditFactorModel: factor_histories[{fid}] has {} entries, expected {expected}",
                         vals.len()

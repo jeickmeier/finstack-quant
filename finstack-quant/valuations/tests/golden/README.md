@@ -43,8 +43,9 @@ GOLDEN_FIXTURE_FILTER=usd_sofr_5y \
 
 `GOLDEN_FIXTURE_FILTER` is a plain substring match against each fixture's path.
 
-The fixture walk (`golden_pricing_fixtures_from_existing_json_files`) is
-`#[ignore]`d because it prices every committed fixture, as is the
+The `golden_pricing_fixtures_*` tests split the fixture walk by source so
+nextest can schedule and time each group independently. They run only in
+the slow suite, as does the
 structured-credit DV01 repricing check in [`pricing_common.rs`](pricing_common.rs);
 the schema and discovery tests in [`walk.rs`](walk.rs) and the SABR entry point
 in [`sabr.rs`](sabr.rs) run on the default path. Every run writes a per-metric CSV
@@ -282,7 +283,7 @@ committed fixtures have not drifted.
 | Bermudan equity option (tree) | Executable | `BinomialVanillaEngine('lr', 201)` with `BermudanExercise` on quarterly dates, the same tree Finstack's `black76` model uses for Bermudan exercise; NPV and Greeks at Finstack's bump-and-reprice stencils |
 | Equity option with cash dividends | Executable | `AnalyticDividendEuropeanEngine`, the escrowed-dividend Black-Scholes model Finstack applies to `discrete_dividends`; NPV, delta, gamma, vega and rho |
 | American equity option (PDE) | Executable | `QdFpAmericanEngine` high-precision reference for the 1D PDE; BDF2 with an implicit penalty on square-root-graded time levels converges at second order, 0.4bp of price off on the production grid (QuantLib's own FD engine on the same grid is first order, at about 4.5bp) |
-| Variance swap | Executable | QuantLib C++ `ReplicatingVarianceSwapEngine` through [`scripts/golden/quantlib/cpp/variance_reference.cpp`](../../../../scripts/golden/quantlib/cpp/variance_reference.cpp) (the Python bindings have no variance swap), on a strike grid sixteen times finer than the fixture surface; Finstack's trapezoidal Carr-Madan replication on the surface grid converges to it at second order, and the band is twice the change when Finstack's strike step halves. No dividend yield: QuantLib's strip takes the forward as spot over the discount factor |
+| Variance swap | Executable | [Two independent SPX controls](../../../../docs/vendor-reconciliation/variance.md). QuantLib Black premiums integrated at every dated endpoint provide the 252/251 annualized squared returns. The original C++ strip reference checks continuous replication directly in [variance_strip.rs](variance_strip.rs). Both retain the original absolute tolerance. |
 | FX variance swap | Executable | QuantLib C++ `ReplicatingVarianceSwapEngine` (zero foreign rate, optional `dk` argument in `variance_reference.cpp`) on a bounded skewed EUR/USD smile; `trading_days_per_year` matches the weekday return count `N` so `(trading_days_per_year / N) × T = 1`. Tolerance sums twice Finstack's strike-step halving change plus twice the discrete daily mean-squared drift residual `(r_d - 0.5 × fair_var)² / N` |
 | Range accrual (equity) | Executable | `VanillaOption` + `CashOrNothingPayoff` + `AnalyticEuropeanEngine` (undiscounted per observation, discounted once at final payment date); NPV and parallel DV01 on flat volatility. Tolerance is derived from QuantLib's exact-digital vs. 1 bp finite-width call-spread difference |
 | Bond future | Executable | `BondForward` over `FixedRateBond` with matched 30/360 BondBasis curves, distinct repo financing curve, zero settlement days, an interim coupon before delivery, and a fixed conversion factor; NPV, futures price, and combined parallel DV01 |

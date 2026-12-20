@@ -272,7 +272,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/linked_return.schema.json",
-      "bytes": 2004,
+      "bytes": 2483,
       "kind": "output",
       "path": "schemas/portfolio/1/linked_return.schema.json",
       "summary": "Result of geometrically linking sub-period returns.",
@@ -515,7 +515,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/weight_allocation_result.schema.json",
-      "bytes": 11315,
+      "bytes": 19951,
       "kind": "output",
       "path": "schemas/portfolio/1/weight_allocation_result.schema.json",
       "summary": "Strategy allocation result.",
@@ -524,7 +524,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/weight_allocation_spec.schema.json",
-      "bytes": 8197,
+      "bytes": 9735,
       "kind": "input",
       "path": "schemas/portfolio/1/weight_allocation_spec.schema.json",
       "summary": "JSON specification for strategy-level allocation.",

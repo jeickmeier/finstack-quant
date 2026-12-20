@@ -304,7 +304,7 @@ pub fn hazard_to_pd(integrated_hazard: f64) -> crate::Result<f64> {
     if integrated_hazard.is_infinite() {
         return Ok(1.0);
     }
-    Ok((-(-integrated_hazard).exp_m1()).clamp(0.0, 1.0))
+    Ok((-super::elementary::expm1(-integrated_hazard)).clamp(0.0, 1.0))
 }
 
 /// Convert a default probability `p` in `[0, 1]` into its dimensionless
@@ -335,7 +335,7 @@ pub fn pd_to_hazard(pd: f64) -> crate::Result<f64> {
     if pd.to_bits() == 1.0_f64.to_bits() {
         return Ok(f64::INFINITY);
     }
-    Ok(-(-pd).ln_1p())
+    Ok(-super::elementary::log1p(-pd))
 }
 
 /// Compose two sequential conditional default probabilities `p1` and `p2`

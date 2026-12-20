@@ -15,7 +15,7 @@ use finstack_quant_portfolio::allocation::{
     StrategyAllocationInput, WeightAllocationResult, WeightAllocationSpec,
 };
 use pyo3::prelude::*;
-use pyo3::types::{PyAny, PyDict};
+use pyo3::types::{PyAny, PyDict, PyList, PyTuple};
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._allocation", "StrategyAllocationInput")]
 #[pyclass(
@@ -83,60 +83,119 @@ struct PyWeightAllocationSpec {
 
 crate::bindings::macros::serde_repr!(PyWeightAllocationSpec, "WeightAllocationSpec");
 
+// Check ordinary host dimensions before JSON encoding, numeric conversion
+// or flattening. Rust checks the resulting rows again during admission.
+fn check_covariance_shape(values: &Bound<'_, PyAny>) -> PyResult<()> {
+    if let Some(shape) = values.getattr_opt("shape")? {
+        if let Ok(dims) = shape.extract::<Vec<usize>>() {
+            if dims.len() != 2 {
+                return Err(value_error(format!(
+                    "covariance.values must be a 2-D square matrix, got {}-D shape {dims:?}",
+                    dims.len()
+                )));
+            }
+            AllocationCovarianceProvenance::check_shape(dims[0], dims[1])
+                .map_err(portfolio_to_py)?;
+        }
+    } else if values.is_instance_of::<PyList>() || values.is_instance_of::<PyTuple>() {
+        let rows = values.len()?;
+        AllocationCovarianceProvenance::check_shape(rows, rows).map_err(portfolio_to_py)?;
+        for (i, row) in values.try_iter()?.enumerate() {
+            let row = row?;
+            let cols = if row.is_instance_of::<PyList>() || row.is_instance_of::<PyTuple>() {
+                row.len()?
+            } else if let Some(shape) = row.getattr_opt("shape")?
+                && let Ok(dims) = shape.extract::<Vec<usize>>()
+                && dims.len() == 1
+            {
+                dims[0]
+            } else {
+                return Err(value_error(format!(
+                    "covariance.values row {i} must be a 1-D numeric sequence"
+                )));
+            };
+            AllocationCovarianceProvenance::check_shape(rows, cols).map_err(portfolio_to_py)?;
+        }
+    }
+    Ok(())
+}
+
+fn check_mapping_guards(spec: &Bound<'_, PyAny>) -> PyResult<()> {
+    let mapping = spec.py().import("collections.abc")?.getattr("Mapping")?;
+    if !spec.is_instance(&mapping)? {
+        return Ok(());
+    }
+    if let Ok(covariance) = spec.get_item("covariance")
+        && !covariance.is_none()
+        && covariance.is_instance(&mapping)?
+    {
+        if let Ok(values) = covariance.get_item("values") {
+            check_covariance_shape(&values)?;
+        }
+        for axis in ["strategy_ids", "column_ids"] {
+            if let Ok(ids) = covariance.get_item(axis)
+                && (ids.is_instance_of::<PyList>() || ids.is_instance_of::<PyTuple>())
+            {
+                let n = ids.len()?;
+                AllocationCovarianceProvenance::check_shape(n, n).map_err(portfolio_to_py)?;
+            }
+        }
+    }
+    if let Ok(strategies) = spec.get_item("strategies")
+        && (strategies.is_instance_of::<PyList>() || strategies.is_instance_of::<PyTuple>())
+    {
+        let mut total_returns = 0usize;
+        for row in strategies.try_iter()? {
+            let row = row?;
+            if row.is_instance(&mapping)?
+                && let Ok(returns) = row.get_item("returns")
+                && !returns.is_none()
+                && (returns.is_instance_of::<PyList>() || returns.is_instance_of::<PyTuple>())
+            {
+                total_returns = total_returns.saturating_add(returns.len()?);
+                if total_returns.saturating_mul(2 * std::mem::size_of::<f64>())
+                    > finstack_quant_core::math::MAX_WORKSPACE_BYTES
+                {
+                    return Err(portfolio_to_py(
+                        finstack_quant_portfolio::Error::contract_limit_exceeded(
+                            "allocation return history bytes",
+                            total_returns.saturating_mul(2 * std::mem::size_of::<f64>()),
+                            finstack_quant_core::math::MAX_WORKSPACE_BYTES,
+                        ),
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 fn extract_covariance_provenance(
     py: Python<'_>,
     cov: &Bound<'_, PyAny>,
 ) -> PyResult<AllocationCovarianceProvenance> {
     let Ok(dict) = cov.cast::<PyDict>() else {
         return Err(type_error(
-            "covariance must be a dict with 'strategy_ids', 'values', 'horizon', and 'source'",
+            "covariance must be a dict of matrix values and provenance",
         ));
     };
-    const ALLOWED: [&str; 4] = ["strategy_ids", "values", "horizon", "source"];
-    for key in dict.keys() {
-        let name: String = key
-            .extract()
-            .map_err(|_| type_error("covariance keys must be strings"))?;
-        if !ALLOWED.contains(&name.as_str()) {
-            return Err(value_error(format!(
-                "unknown field `{name}` in covariance; expected strategy_ids, values, horizon, source"
-            )));
-        }
-    }
-    let strategy_ids_obj = dict
-        .get_item("strategy_ids")?
-        .ok_or_else(|| value_error("covariance missing required field 'strategy_ids'"))?;
     let values_obj = dict
         .get_item("values")?
         .ok_or_else(|| value_error("covariance missing required field 'values'"))?;
-    let horizon_obj = dict
-        .get_item("horizon")?
-        .ok_or_else(|| value_error("covariance missing required field 'horizon'"))?;
-    let source_obj = dict
-        .get_item("source")?
-        .ok_or_else(|| value_error("covariance missing required field 'source'"))?;
-
-    let strategy_ids: Vec<String> = py_to_serde(py, &strategy_ids_obj, "covariance.strategy_ids")?;
-    let horizon: String = py_to_serde(py, &horizon_obj, "covariance.horizon")?;
-    let source: String = py_to_serde(py, &source_obj, "covariance.source")?;
-
-    let values =
+    // Deserialize the provenance through the Rust wire contract. Only the matrix
+    // needs host-specific conversion for NumPy, Arrow and dataframe storage.
+    let metadata = dict.copy()?;
+    metadata.set_item("values", PyList::empty(py))?;
+    let mut covariance: AllocationCovarianceProvenance = py_to_serde(py, &metadata, "covariance")?;
+    check_covariance_shape(&values_obj)?;
+    covariance.values =
         if let Some((flat, nrows, ncols)) = extract_2d_f64(&values_obj, "covariance.values")? {
-            if ncols == 0 {
-                vec![Vec::new(); nrows]
-            } else {
-                flat.chunks_exact(ncols).map(|row| row.to_vec()).collect()
-            }
+            AllocationCovarianceProvenance::check_shape(nrows, ncols).map_err(portfolio_to_py)?;
+            flat.chunks_exact(ncols).map(|row| row.to_vec()).collect()
         } else {
             extract_numeric_rows(&values_obj, "covariance.values")?
         };
-
-    Ok(AllocationCovarianceProvenance {
-        strategy_ids,
-        values,
-        horizon,
-        source,
-    })
+    Ok(covariance)
 }
 
 #[pymethods]
@@ -203,9 +262,9 @@ pub struct PyWeightAllocationResult {
 
 wire_methods!(
     PyWeightAllocationResult,
-    WeightAllocationResult,
     "WeightAllocationResult",
-    module = "finstack_quant.portfolio._allocation"
+    module = "finstack_quant.portfolio._allocation",
+    decode = decode
 );
 serde_getters!(
     PyWeightAllocationResult(
@@ -220,7 +279,18 @@ serde_getters!(
 );
 serde_repr!(PyWeightAllocationResult, "WeightAllocationResult");
 
+py_getters!(PyWeightAllocationResult("WeightAllocationResult", module = "finstack_quant.portfolio._allocation") |s| {
+    source -> PyWeightAllocationSpec = PyWeightAllocationSpec { inner: s.inner.source.clone() };
+});
+
 impl PyWeightAllocationResult {
+    fn decode(py: Python<'_>, json: &str) -> PyResult<Self> {
+        let inner = py
+            .detach(|| WeightAllocationResult::from_json(json))
+            .map_err(portfolio_to_py)?;
+        Ok(Self { inner })
+    }
+
     pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
         PyArrowTable::from_envelope(&self.inner.to_table().map_err(core_to_py)?)
     }
@@ -236,6 +306,14 @@ tabular_methods!(
 #[pyfunction]
 #[pyo3(text_signature = "(spec)")]
 fn allocate_weights(py: Python<'_>, spec: &Bound<'_, PyAny>) -> PyResult<PyWeightAllocationResult> {
+    if let Ok(typed) = spec.cast::<PyWeightAllocationSpec>() {
+        let spec_ref = &typed.get().inner;
+        let inner = py
+            .detach(|| finstack_quant_portfolio::allocation::allocate_weights(spec_ref))
+            .map_err(portfolio_to_py)?;
+        return Ok(PyWeightAllocationResult { inner });
+    }
+    check_mapping_guards(spec)?;
     let spec: WeightAllocationSpec =
         extract_typed_or_records::<PyWeightAllocationSpec, _>(py, spec, "spec", |s| {
             s.inner.clone()
@@ -262,11 +340,20 @@ wire_methods!(
     module = "finstack_quant.portfolio._allocation"
 );
 
+impl PyWeightAllocationSpec {
+    fn decode(py: Python<'_>, json: &str) -> PyResult<Self> {
+        let inner = py
+            .detach(|| WeightAllocationSpec::from_json(json))
+            .map_err(portfolio_to_py)?;
+        Ok(Self { inner })
+    }
+}
+
 wire_methods!(
     PyWeightAllocationSpec,
-    WeightAllocationSpec,
     "WeightAllocationSpec",
-    module = "finstack_quant.portfolio._allocation"
+    module = "finstack_quant.portfolio._allocation",
+    decode = decode
 );
 
 py_getters!(PyStrategyAllocationInput("StrategyAllocationInput", module = "finstack_quant.portfolio._allocation") |s| {

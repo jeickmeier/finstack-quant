@@ -901,6 +901,17 @@ fn volatility_weighting_uses_one_unit_total_pnl() -> Result<()> {
     )?;
     assert!((resolved.instrument.state.resolved_legs[0].quantity - 1.0).abs() < 1.0e-12);
     assert!((resolved.instrument.state.resolved_legs[1].quantity + 0.5).abs() < 1.0e-12);
+    // P&L observations [2, -3, 4] and [4, -6, 8] have unbiased variances
+    // 13 and 52. Offline 100-digit decimal roots of 3276 and 13104.
+    let inputs = &resolved.instrument.state.weighting_inputs;
+    assert_eq!(
+        inputs["leg.A.volatility"].to_bits(),
+        57.23635208501674_f64.to_bits()
+    );
+    assert_eq!(
+        inputs["leg.B.volatility"].to_bits(),
+        114.47270417003348_f64.to_bits()
+    );
     Ok(())
 }
 
@@ -1671,9 +1682,16 @@ fn user_defined_volatility_column_uses_annualization_factor() -> Result<()> {
         &history,
         PricingOptions::default(),
     )?;
-    // Tolerance covers only floating-point summation error.
-    assert!((resolved.instrument.state.resolved_legs[0].quantity - 26.0).abs() < 1.0e-9);
-    assert!((resolved.instrument.state.weighting_inputs["leg.A.volatility"] - 26.0).abs() < 1.0e-9);
+    assert_eq!(
+        resolved.instrument.state.resolved_legs[0]
+            .quantity
+            .to_bits(),
+        26.0_f64.to_bits()
+    );
+    assert_eq!(
+        resolved.instrument.state.weighting_inputs["leg.A.volatility"].to_bits(),
+        26.0_f64.to_bits()
+    );
     Ok(())
 }
 

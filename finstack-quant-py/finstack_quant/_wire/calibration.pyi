@@ -98,6 +98,7 @@ from finstack_quant._wire._common import (
     ScalarTimeSeries as ScalarTimeSeries,
     SchemaVersion as SchemaVersion,
     Seniority as Seniority,
+    SeriesAuthority as SeriesAuthority,
     SeriesExtrapolation as SeriesExtrapolation,
     SeriesInterpolation as SeriesInterpolation,
     ShortRatePeriod as ShortRatePeriod,
@@ -792,6 +793,10 @@ class MarketDatumFixingSeries(TypedDict):
     Generic scalar time series (CPI, historical fixings, ...).
     """
 
+    authority: NotRequired[SeriesAuthority | None]
+    """
+    Optional publisher, revision and level basis.
+    """
     currency: NotRequired[Currency | None]
     """
     Optional currency
@@ -5199,6 +5204,7 @@ __all__ = [
     "ScalarTimeSeries",
     "SchemaVersion",
     "Seniority",
+    "SeriesAuthority",
     "SeriesExtrapolation",
     "SeriesInterpolation",
     "ShortRatePeriod",

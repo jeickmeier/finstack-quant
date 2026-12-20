@@ -6,8 +6,8 @@ use crate::inflation_linked_bond::InflationLinkedBond;
 use finstack_quant_core::Result;
 use finstack_quant_core::market_data::bumps::BumpSpec;
 use finstack_quant_core::market_data::traits::Discounting;
-use finstack_quant_core::math::ZERO_TOLERANCE;
 use finstack_quant_core::math::units::ONE_BASIS_POINT;
+use finstack_quant_core::math::{Compounding, ZERO_TOLERANCE};
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::metrics::MetricCalculator;
 use finstack_quant_valuations_core::metrics::MetricContext;
@@ -84,7 +84,7 @@ impl MetricCalculator for BreakevenInflationCalculator {
         // the real yield after its Street→Annual conversion inside that method.
         let nominal_yield = if t > 0.0 {
             let df = disc_curve.df_between_dates(context.as_of, ilb.maturity)?;
-            df.powf(-1.0 / t) - 1.0
+            Compounding::ANNUAL.rate_from_df(df, t)?
         } else {
             0.0
         };

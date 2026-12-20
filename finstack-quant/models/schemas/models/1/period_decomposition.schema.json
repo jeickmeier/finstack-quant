@@ -38,10 +38,21 @@
         }
       ]
     },
+    "Id": {
+      "description": "A phantom-typed identifier that prevents mixing different kinds of IDs.\n\nThis type wraps a string identifier with a phantom type parameter to ensure\ntype safety at compile time. Different `Id<T>` types with different `T`\ncannot be compared or mixed accidentally, preventing entire classes of bugs.\n\n# Type Parameters\n\n* `T` - Phantom type tag that distinguishes this ID from IDs with different tags\n\n# Invariants\n\n- Storage uses `Arc<str>` for efficient cloning\n- The phantom marker has zero size and runtime cost\n- Two `Id<T>` values are equal if their string values are equal\n- IDs with different type tags (`Id<A>` vs `Id<B>`) cannot be compared\n\n# Examples\n\n```rust\nuse finstack_quant_core::types::{CurveId, InstrumentId};\n\n// Create IDs with different type tags\nlet curve = CurveId::from(\"USD-SOFR\");\nlet bond = InstrumentId::from(\"ISIN:US912828XG60\");\n\n// Can compare IDs of the same type\nassert_eq!(curve, CurveId::from(\"USD-SOFR\"));\nassert_ne!(curve, CurveId::from(\"EUR-ESTR\"));\n\n// Cannot compare IDs of different types (compile error):\n// let _ = curve == bond;  // Error: mismatched types\n```\n\n# Thread Safety\n\n`Id<T>` is `Send + Sync` as it wraps an `Arc<str>`. Multiple threads can\nsafely share and clone IDs with minimal synchronization overhead.",
+      "type": "string"
+    },
     "LevelValuesDelta": {
       "additionalProperties": false,
       "description": "Per-level bucket-value deltas produced by [`decompose_period`].",
       "properties": {
+        "changed_membership": {
+          "description": "Continuing buckets with a change in contributing issuers.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "deltas": {
           "additionalProperties": {
             "format": "double",
@@ -54,6 +65,20 @@
           "$ref": "#/$defs/HierarchyDimension",
           "description": "Dimension for this level."
         },
+        "entered_buckets": {
+          "description": "Buckets present only at the end of the period.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "exited_buckets": {
+          "description": "Buckets present only at the start of the period.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "level_index": {
           "description": "Zero-based level index, mirroring [`LevelValuesAtDate::level_index`].",
           "format": "uint",
@@ -62,6 +87,9 @@
         }
       },
       "required": [
+        "entered_buckets",
+        "exited_buckets",
+        "changed_membership",
         "level_index",
         "dimension",
         "deltas"
@@ -77,10 +105,13 @@
     {
       "by_level": [
         {
+          "changed_membership": [],
           "deltas": {
             "ig": -0.5
           },
           "dimension": "rating",
+          "entered_buckets": [],
+          "exited_buckets": [],
           "level_index": 0
         }
       ],
@@ -89,6 +120,8 @@
         "BOREAS": 0.5
       },
       "d_generic": -4.0,
+      "entered_issuers": [],
+      "exited_issuers": [],
       "from": "2024-05-01",
       "to": "2024-06-01"
     }
@@ -114,6 +147,20 @@
       "format": "double",
       "type": "number"
     },
+    "entered_issuers": {
+      "description": "Issuers appearing only at the end of the period.",
+      "items": {
+        "$ref": "#/$defs/Id"
+      },
+      "type": "array"
+    },
+    "exited_issuers": {
+      "description": "Issuers appearing only at the start of the period.",
+      "items": {
+        "$ref": "#/$defs/Id"
+      },
+      "type": "array"
+    },
     "from": {
       "$ref": "#/$defs/DateWire",
       "description": "Earlier snapshot date."
@@ -124,6 +171,8 @@
     }
   },
   "required": [
+    "entered_issuers",
+    "exited_issuers",
     "from",
     "to",
     "d_generic",

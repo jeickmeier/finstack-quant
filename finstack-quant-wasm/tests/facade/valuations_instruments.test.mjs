@@ -998,8 +998,7 @@ test('typed WASM setters accept JS numbers, integers, booleans, dates, nulls, cu
 
   const vs = VarianceSwap.example().toBuilder().settlementDate('2026-06-30').build();
   assert.equal(vs.settlementDate, '2026-06-30');
-  const vsCleared = vs.toBuilder().settlementDate(null).build();
-  assert.equal(vsCleared.settlementDate, null);
+  assert.throws(() => vs.toBuilder().settlementDate(null));
 
   const ef = EquityFuture.example()
     .toBuilder()
@@ -1059,4 +1058,98 @@ test('quarterly term-loan resets settle together on the semiannual date', () => 
   assert.ok(Math.abs(coupons[0].amount - 500_000) < 0.01);
   assert.ok(Math.abs(coupons[1].amount - 1_500_000) < 0.01);
   loan.free();
+});
+
+test('typed series and variance builders preserve publication, value date and payment terms', () => {
+  const { VarianceSwap, FxVarianceSwap } = valuations.instruments;
+  const authority = { source: 'admin', version: 'v2', basis: 'raw' };
+  const series = new core.ScalarTimeSeries(
+    'CLOSE',
+    [['2025-01-06', 1.1]],
+    'step',
+    'error',
+    undefined,
+    authority
+  );
+  const restored = core.ScalarTimeSeries.fromJson(series.toJson());
+  assert.deepEqual(restored.authority, authority);
+  restored.free();
+  series.free();
+  const publication = { ...authority, as_of: '2025-01-06', phase: 'before_close' };
+  const payment = { status: 'discharged', date: '2026-01-08' };
+  for (const kind of [VarianceSwap, FxVarianceSwap]) {
+    const original = kind.example();
+    const contract = original
+      .toBuilder()
+      .settlementDate('2026-01-08')
+      .publication(publication)
+      .payment(payment)
+      .build();
+    const reloaded = kind.fromJson(contract.toJson());
+    assert.deepEqual(reloaded.publication, publication);
+    assert.deepEqual(reloaded.payment, payment);
+    reloaded.free();
+    contract.free();
+    original.free();
+  }
+  const original = FxVarianceSwap.example();
+  const spot = original.toBuilder().fixingValueLagDays(2).build();
+  assert.equal(spot.fixingValueLagDays, 2);
+  spot.free();
+  original.free();
+});
+
+for (const [tag, kind] of [
+  ['variance_swap', valuations.instruments.VarianceSwap],
+  ['fx_variance_swap', valuations.instruments.FxVarianceSwap],
+]) {
+  const root = new URL('../../../finstack-quant/valuations/tests/', import.meta.url);
+  const inputs = JSON.parse(
+    readFileSync(new URL('fixtures/variance_observations_host.json', root))
+  );
+  const contract = JSON.parse(readFileSync(new URL(`instruments/json_examples/${tag}.json`, root)));
+  const spec = { ...contract.instrument.spec, ...inputs.terms };
+  for (const [label, fields] of Object.entries(inputs.invalid_terms)) {
+    test(`${tag} restore rejects ${label}`, () => {
+      const payload = { ...contract, instrument: { type: tag, spec: { ...spec, ...fields } } };
+      assert.throws(
+        () => kind.fromJson(payload),
+        (error) => error.kind === 'validation'
+      );
+    });
+  }
+}
+
+test('FX fixing value lag defaults to cash and rejects non-integer or negative lags', () => {
+  const { FxVarianceSwap } = valuations.instruments;
+  const root = new URL('../../../finstack-quant/valuations/tests/', import.meta.url);
+  const contract = JSON.parse(
+    readFileSync(new URL('instruments/json_examples/fx_variance_swap.json', root))
+  );
+  delete contract.instrument.spec.fixing_value_lag_days;
+  const cash = FxVarianceSwap.fromJson(contract);
+  assert.equal(cash.fixingValueLagDays, 0);
+  cash.free();
+  for (const lag of [null, -1, 1.5, 'two', 4_294_967_295]) {
+    contract.instrument.spec.fixing_value_lag_days = lag;
+    assert.throws(
+      () => FxVarianceSwap.fromJson(contract),
+      (error) => error.kind === 'validation'
+    );
+  }
+});
+
+test('series restoration validates provenance and preserves absent authority', () => {
+  const root = new URL('../../../finstack-quant/valuations/tests/', import.meta.url);
+  const [series] = JSON.parse(
+    readFileSync(new URL('fixtures/variance_observations_host.json', root))
+  ).market.series;
+  series.authority = null;
+  const plain = core.ScalarTimeSeries.fromJson(series);
+  assert.equal(plain.authority, null);
+  plain.free();
+  for (const field of ['source', 'version', 'basis']) {
+    series.authority = { source: 'admin', version: 'v1', basis: 'raw', [field]: ' ' };
+    assert.throws(() => core.ScalarTimeSeries.fromJson(series), /authority/);
+  }
 });

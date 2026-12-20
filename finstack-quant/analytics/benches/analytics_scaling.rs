@@ -20,6 +20,8 @@ use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_m
 use finstack_quant_analytics::Performance;
 use finstack_quant_analytics::regression::constrained_least_squares;
 use finstack_quant_core::dates::PeriodKind;
+#[path = "support/rolling.rs"]
+mod rolling;
 use finstack_quant_core::math::linalg::{
     NearestCorrelationOpts, nearest_correlation, validate_correlation_matrix,
 };
@@ -28,13 +30,31 @@ use fixtures::{
     synthetic_dates, synthetic_returns,
 };
 
+fn check_scalar(raw: &[f64], expected: f64, tolerance: f64) {
+    assert_eq!(raw.len(), 1);
+    assert!(
+        (raw[0] - expected).abs() < tolerance,
+        "{:e} vs {expected:e}",
+        raw[0]
+    );
+}
+
 fn scaling_value_at_risk(c: &mut Criterion) {
     let mut group = c.benchmark_group("scaling_value_at_risk");
-    for n in [2_500_usize, 10_000, 40_000, 100_000] {
+    // Signed R7, full sort in a 90-digit Decimal worksheet using the
+    // binary64 confidence and synthetic input words.
+    for (n, target) in [
+        (2_500, -0.01797081091823853),
+        (10_000, -0.018036087208376756),
+        (40_000, -0.017991463020010666),
+        (100_000, -0.017957909781454045),
+    ] {
         let perf = perf_from_returns(n, 42);
+        let operation = || perf.value_at_risk(0.95).expect("valid confidence");
+        check_scalar(&operation(), target, 2e-17);
         group.throughput(Throughput::Elements(n as u64));
         group.bench_with_input(BenchmarkId::from_parameter(n), &n, |b, _| {
-            b.iter(|| black_box(perf.value_at_risk(0.95).expect("valid confidence")));
+            b.iter(|| black_box(operation()));
         });
     }
     group.finish();
@@ -42,11 +62,19 @@ fn scaling_value_at_risk(c: &mut Criterion) {
 
 fn scaling_expected_shortfall(c: &mut Criterion) {
     let mut group = c.benchmark_group("scaling_expected_shortfall");
-    for n in [2_500_usize, 10_000, 40_000, 100_000] {
+    // Empirical fractional tail mass n*(1-c), same offline method as VaR.
+    for (n, target) in [
+        (2_500, -0.019032252784122277),
+        (10_000, -0.019027573045343592),
+        (40_000, -0.019001616811203475),
+        (100_000, -0.01898741615882165),
+    ] {
         let perf = perf_from_returns(n, 43);
+        let operation = || perf.expected_shortfall(0.95).expect("valid confidence");
+        check_scalar(&operation(), target, 2e-17);
         group.throughput(Throughput::Elements(n as u64));
         group.bench_with_input(BenchmarkId::from_parameter(n), &n, |b, _| {
-            b.iter(|| black_box(perf.expected_shortfall(0.95).expect("valid confidence")));
+            b.iter(|| black_box(operation()));
         });
     }
     group.finish();
@@ -88,18 +116,6 @@ fn scaling_cumulative_returns(c: &mut Criterion) {
                         .expect("representable cumulative returns"),
                 )
             });
-        });
-    }
-    group.finish();
-}
-
-fn scaling_rolling_sharpe(c: &mut Criterion) {
-    let mut group = c.benchmark_group("scaling_rolling_sharpe");
-    for n in [2_500_usize, 10_000, 40_000] {
-        let perf = perf_from_returns(n, 17);
-        group.throughput(Throughput::Elements(n as u64));
-        group.bench_with_input(BenchmarkId::from_parameter(n), &n, |b, _| {
-            b.iter(|| black_box(perf.rolling_sharpe(0, 63, 0.02).expect("rolling sharpe")));
         });
     }
     group.finish();
@@ -232,7 +248,7 @@ criterion_group!(
     scaling_expected_shortfall,
     scaling_from_returns,
     scaling_cumulative_returns,
-    scaling_rolling_sharpe,
+    rolling::scaling,
     scaling_rolling_greeks,
     scaling_correlation_matrix,
     scaling_nearest_correlation,

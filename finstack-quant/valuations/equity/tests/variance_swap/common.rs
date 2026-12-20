@@ -17,6 +17,10 @@ use finstack_quant_core::types::{CurveId, InstrumentId, PriceId};
 use finstack_quant_valuations_core::instruments::PayReceive;
 use finstack_quant_valuations_equity::variance_swap::VarianceSwap;
 
+pub use finstack_quant_valuations_core::instruments::pricing::variance_observations::{
+    VariancePayment, VariancePhase, VariancePublication,
+};
+
 pub const DISC_ID: &str = "USD_OIS";
 pub const UNDERLYING_ID: &str = "SPX";
 pub const VOL_SURFACE_ID: &str = "SPX-VOL";
@@ -44,6 +48,9 @@ pub fn sample_swap(side: PayReceive) -> VarianceSwap {
         .strike_variance(DEFAULT_STRIKE_VAR)
         .start_date(start)
         .maturity(end)
+        .settlement_date(end)
+        .publication(VariancePublication::released(start))
+        .payment(VariancePayment::Unpaid)
         .observation_frequency(Tenor::daily())
         .observation_calendar_id("USNY".into())
         .realized_var_method(RealizedVarMethod::CloseToClose)
@@ -109,34 +116,65 @@ pub fn add_series(ctx: MarketContext, prices: &[(Date, f64)]) -> MarketContext {
         SeriesInterpolation::Step,
         finstack_quant_core::market_data::scalars::SeriesExtrapolation::Error,
     )
+    .unwrap()
+    .with_authority(finstack_quant_core::market_data::scalars::SeriesAuthority {
+        source: "official".into(),
+        version: "final".into(),
+        basis: "raw".into(),
+    })
     .unwrap();
     ctx.insert_series(series)
 }
-/// Add a unitless scalar. Legacy test inputs named `*_IMPL_VOL` are converted
-/// into a full flat volatility surface so production pricing still exercises
-/// Carr–Madan replication rather than a scalar proxy.
+/// Add an explicit market scalar.
 pub fn add_unitless(ctx: MarketContext, id: impl AsRef<str>, value: f64) -> MarketContext {
-    if id.as_ref().ends_with("_IMPL_VOL") {
-        let strikes = [
-            2_500.0, 3_500.0, 4_500.0, 5_000.0, 5_500.0, 6_500.0, 7_500.0,
-        ];
-        let mut surface = VolSurface::builder(VOL_SURFACE_ID)
-            .expiries(&[0.25, 0.5, 1.0, 2.0])
-            .secondary_values(&strikes)
-            .secondary_axis(VolSurfaceAxis::Strike)
-            .quote_type(VolQuoteType::BlackLognormal)
-            .interpolation_mode(VolInterpolationMode::Vol);
-        for _ in 0..4 {
-            surface = surface.row(&[value; 7]);
-        }
-        return ctx
-            .insert_surface(surface.build().expect("flat test surface"))
-            .insert_price(
-                format!("{}-DIVYIELD", UNDERLYING_ID),
-                MarketScalar::unitless(0.0).expect("valid scalar"),
-            );
-    }
     ctx.insert_price(id, MarketScalar::unitless(value).expect("valid scalar"))
+}
+
+/// Arrange a flat Black strip, keeping any dividend and spot quotes intact.
+pub fn with_flat_surface(ctx: MarketContext, value: f64) -> MarketContext {
+    let strikes = [
+        2_500.0, 3_500.0, 4_500.0, 5_000.0, 5_500.0, 6_500.0, 7_500.0,
+    ];
+    let mut surface = VolSurface::builder(VOL_SURFACE_ID)
+        .expiries(&[0.25, 0.5, 1.0, 2.0])
+        .secondary_values(&strikes)
+        .secondary_axis(VolSurfaceAxis::Strike)
+        .quote_type(VolQuoteType::BlackLognormal)
+        .interpolation_mode(VolInterpolationMode::Vol);
+    for _ in 0..4 {
+        surface = surface.row(&[value; 7]);
+    }
+    ctx.insert_surface(surface.build().expect("flat test surface"))
+}
+
+/// Constant two-percent continuous funding with no dividends and spot 5,000.
+pub fn constant_rate_market(as_of: Date) -> MarketContext {
+    let discount = DiscountCurve::builder(DISC_ID)
+        .base_date(as_of)
+        .knots([(0.0, 1.0), (1.0, 0.9801986733067553)])
+        .day_count(DayCount::Act365F)
+        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .build()
+        .unwrap();
+    MarketContext::new()
+        .insert(discount)
+        .unwrap()
+        .insert_price(UNDERLYING_ID, MarketScalar::unitless(5000.).unwrap())
+        .insert_price("SPX-DIVYIELD", MarketScalar::unitless(0.).unwrap())
+}
+
+/// One USNY weekly stub after twelve regular intervals. Seven are complete.
+pub fn weekly_case() -> (VarianceSwap, MarketContext, Date) {
+    let as_of = date(2025, 2, 20);
+    let mut swap = with_implied_volatility(sample_swap(PayReceive::Receive), 0.20);
+    swap.observation_frequency = Tenor::weekly();
+    swap.publication.as_of = as_of;
+    let market = add_series(
+        constant_rate_market(as_of),
+        &price_series(WEEKLY_DATES, WEEKLY_4950),
+    );
+    (swap, market, as_of)
 }
 
 /// Add a volatility surface to the market context.
@@ -259,11 +297,93 @@ pub const LOW: &[f64] = &[
     5172.0, 5175.0,
 ];
 
-/// Pair each contractual observation date with its declared input quote.
-pub fn price_series(swap: &VarianceSwap, levels: &[f64]) -> Vec<(Date, f64)> {
-    let dates = swap.observation_dates().expect("observation schedule");
-    let quotes = &levels[..dates.len()];
-    dates.into_iter().zip(quotes.iter().copied()).collect()
+// Independently listed Jan 2 to April 1 USNY closes. Daily excludes
+// Jan 20 and Feb 17. Weekly uses Thursdays and a final Tuesday stub.
+pub const DAILY_DATES: &[Date] = &[
+    time::macros::date!(2025 - 01 - 02),
+    time::macros::date!(2025 - 01 - 03),
+    time::macros::date!(2025 - 01 - 06),
+    time::macros::date!(2025 - 01 - 07),
+    time::macros::date!(2025 - 01 - 08),
+    time::macros::date!(2025 - 01 - 09),
+    time::macros::date!(2025 - 01 - 10),
+    time::macros::date!(2025 - 01 - 13),
+    time::macros::date!(2025 - 01 - 14),
+    time::macros::date!(2025 - 01 - 15),
+    time::macros::date!(2025 - 01 - 16),
+    time::macros::date!(2025 - 01 - 17),
+    time::macros::date!(2025 - 01 - 21),
+    time::macros::date!(2025 - 01 - 22),
+    time::macros::date!(2025 - 01 - 23),
+    time::macros::date!(2025 - 01 - 24),
+    time::macros::date!(2025 - 01 - 27),
+    time::macros::date!(2025 - 01 - 28),
+    time::macros::date!(2025 - 01 - 29),
+    time::macros::date!(2025 - 01 - 30),
+    time::macros::date!(2025 - 01 - 31),
+    time::macros::date!(2025 - 02 - 03),
+    time::macros::date!(2025 - 02 - 04),
+    time::macros::date!(2025 - 02 - 05),
+    time::macros::date!(2025 - 02 - 06),
+    time::macros::date!(2025 - 02 - 07),
+    time::macros::date!(2025 - 02 - 10),
+    time::macros::date!(2025 - 02 - 11),
+    time::macros::date!(2025 - 02 - 12),
+    time::macros::date!(2025 - 02 - 13),
+    time::macros::date!(2025 - 02 - 14),
+    time::macros::date!(2025 - 02 - 18),
+    time::macros::date!(2025 - 02 - 19),
+    time::macros::date!(2025 - 02 - 20),
+    time::macros::date!(2025 - 02 - 21),
+    time::macros::date!(2025 - 02 - 24),
+    time::macros::date!(2025 - 02 - 25),
+    time::macros::date!(2025 - 02 - 26),
+    time::macros::date!(2025 - 02 - 27),
+    time::macros::date!(2025 - 02 - 28),
+    time::macros::date!(2025 - 03 - 03),
+    time::macros::date!(2025 - 03 - 04),
+    time::macros::date!(2025 - 03 - 05),
+    time::macros::date!(2025 - 03 - 06),
+    time::macros::date!(2025 - 03 - 07),
+    time::macros::date!(2025 - 03 - 10),
+    time::macros::date!(2025 - 03 - 11),
+    time::macros::date!(2025 - 03 - 12),
+    time::macros::date!(2025 - 03 - 13),
+    time::macros::date!(2025 - 03 - 14),
+    time::macros::date!(2025 - 03 - 17),
+    time::macros::date!(2025 - 03 - 18),
+    time::macros::date!(2025 - 03 - 19),
+    time::macros::date!(2025 - 03 - 20),
+    time::macros::date!(2025 - 03 - 21),
+    time::macros::date!(2025 - 03 - 24),
+    time::macros::date!(2025 - 03 - 25),
+    time::macros::date!(2025 - 03 - 26),
+    time::macros::date!(2025 - 03 - 27),
+    time::macros::date!(2025 - 03 - 28),
+    time::macros::date!(2025 - 03 - 31),
+    time::macros::date!(2025 - 04 - 01),
+];
+pub const WEEKLY_DATES: &[Date] = &[
+    time::macros::date!(2025 - 01 - 02),
+    time::macros::date!(2025 - 01 - 09),
+    time::macros::date!(2025 - 01 - 16),
+    time::macros::date!(2025 - 01 - 23),
+    time::macros::date!(2025 - 01 - 30),
+    time::macros::date!(2025 - 02 - 06),
+    time::macros::date!(2025 - 02 - 13),
+    time::macros::date!(2025 - 02 - 20),
+    time::macros::date!(2025 - 02 - 27),
+    time::macros::date!(2025 - 03 - 06),
+    time::macros::date!(2025 - 03 - 13),
+    time::macros::date!(2025 - 03 - 20),
+    time::macros::date!(2025 - 03 - 27),
+    time::macros::date!(2025 - 04 - 01),
+];
+
+/// Pair explicit fixing dates with their corresponding declared quotes.
+pub fn price_series(dates: &[Date], levels: &[f64]) -> Vec<(Date, f64)> {
+    assert!(dates.len() <= levels.len());
+    dates.iter().copied().zip(levels.iter().copied()).collect()
 }
 
 /// Approximate epsilon for floating point comparisons.

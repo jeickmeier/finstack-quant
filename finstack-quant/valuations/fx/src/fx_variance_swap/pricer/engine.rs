@@ -1,7 +1,6 @@
 //! FX variance swap pricing and observation engine.
 
 use crate::fx_variance_swap::FxVarianceSwap;
-use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::{
     Result, dates::Date, market_data::context::MarketContext, math::stats::RealizedVarMethod,
     money::Money,
@@ -19,25 +18,107 @@ pub(crate) fn compute_pv(
     context: &MarketContext,
     as_of: Date,
 ) -> Result<Money> {
-    let schedule = prepare_schedule(inst, as_of)?;
-    let final_observation = schedule.dates().last().copied().unwrap_or(inst.maturity);
-    let settlement_date = inst.settlement_date.unwrap_or(final_observation);
-    if as_of > settlement_date {
-        return Ok(Money::from((0_i64, inst.notional.currency())));
+    let Some((due, cash)) = claim(inst, context, as_of, true)? else {
+        return Ok(Money::from((0_i64, inst.quote_currency)));
+    };
+    if due == as_of {
+        return Ok(cash);
     }
-    inst.validate_as_of_with_dates(context, as_of, final_observation, settlement_date)?;
+    cash.checked_mul_f64(payment_factor(inst, context, as_of, due)?)
+}
 
-    let dom = context.get_discount(inst.domestic_discount_curve_id.as_str())?;
-    let expected_var = expected_variance_with_schedule(inst, context, as_of, &schedule)?;
-    let df = dom.df_between_dates(as_of, settlement_date)?;
-    inst.payoff(expected_var)?.checked_mul_f64(df)
+pub(crate) fn payment_factor(
+    inst: &FxVarianceSwap,
+    context: &MarketContext,
+    as_of: Date,
+    due: Date,
+) -> Result<f64> {
+    let dom = context.get_discounting(inst.domestic_discount_curve_id.as_str())?;
+    if as_of < dom.base_date() {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "FxVarianceSwap '{}' as_of ({as_of}) precedes domestic curve base date ({})",
+            inst.id,
+            dom.base_date()
+        )));
+    }
+    dom.df_between_dates(as_of, due)
+}
+
+pub(crate) fn outstanding_cash(
+    inst: &FxVarianceSwap,
+    context: &MarketContext,
+    as_of: Date,
+) -> Result<Option<(Date, Money)>> {
+    if !inst.theta_observations.closes.is_empty() {
+        return Err(finstack_quant_core::Error::Validation(
+            "simulated FX fixings cannot establish contractual cash".into(),
+        ));
+    }
+    claim(inst, context, as_of, false)
+}
+
+// Pricing may project unfixed samples. Contractual export never can.
+fn claim(
+    inst: &FxVarianceSwap,
+    context: &MarketContext,
+    as_of: Date,
+    project: bool,
+) -> Result<Option<(Date, Money)>> {
+    let schedule = prepare_schedule(inst, as_of)?;
+    let Some((due, residual)) = inst.payment.resolve(as_of, inst.settlement_date)? else {
+        return Ok(None);
+    };
+    if !schedule.is_complete() && (!project || residual.is_some()) {
+        validate_history(inst, context, &schedule)?;
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "FxVarianceSwap '{}' payoff is contingent on unpublished observations",
+            inst.id,
+        )));
+    }
+    let cash = if let Some(amount) = residual {
+        validate_history(inst, context, &schedule)?;
+        amount
+    } else {
+        inst.payoff(expected_variance_with_schedule(
+            inst, context, as_of, &schedule,
+        )?)?
+    };
+    Ok(Some((due, cash)))
 }
 
 pub(crate) fn prepare_schedule(
     inst: &FxVarianceSwap,
     as_of: Date,
 ) -> Result<PreparedVarianceSchedule> {
-    PreparedVarianceSchedule::prepare(observation_dates(inst)?, as_of, inst.realized_var_method)
+    PreparedVarianceSchedule::prepare(
+        inst.validated_observation_dates()?,
+        as_of,
+        inst.realized_var_method,
+        &inst.publication,
+    )
+}
+
+pub(crate) fn qualified_schedule(
+    inst: &FxVarianceSwap,
+    market: &MarketContext,
+    as_of: Date,
+) -> Result<PreparedVarianceSchedule> {
+    let schedule = prepare_schedule(inst, as_of)?;
+    validate_history(inst, market, &schedule)?;
+    Ok(schedule)
+}
+
+pub(crate) fn validate_history(
+    inst: &FxVarianceSwap,
+    market: &MarketContext,
+    schedule: &PreparedVarianceSchedule,
+) -> Result<()> {
+    if inst.realized_var_method.requires_ohlc() {
+        load_ohlc_for_schedule(inst, market, schedule)?;
+    } else {
+        load_close_history_for_schedule(inst, market, schedule)?;
+    }
+    Ok(())
 }
 
 pub(crate) fn observation_dates(inst: &FxVarianceSwap) -> Result<Vec<Date>> {
@@ -61,50 +142,36 @@ pub(crate) fn annualization_factor(inst: &FxVarianceSwap) -> f64 {
     )
 }
 
-pub(crate) fn realized_fraction_by_observations(inst: &FxVarianceSwap, as_of: Date) -> Result<f64> {
-    finstack_quant_valuations_core::instruments::pricing::variance_observations::realized_sample_fraction(
-        &observation_dates(inst)?,
-        as_of,
-        inst.realized_var_method,
-    )
-}
-
 pub(super) fn load_close_history_for_schedule(
     inst: &FxVarianceSwap,
     context: &MarketContext,
-    as_of: Date,
     schedule: &PreparedVarianceSchedule,
 ) -> Result<Vec<f64>> {
-    let close_id = inst.close_series_or_pair_id();
-    if inst.theta_observations.is_empty() {
-        let closes = load_close_history(schedule, context, &close_id, as_of)?;
-        if !closes.is_empty() || schedule.completed_dates().is_empty() {
-            return Ok(closes);
-        }
-        return Ok(vec![inst.spot_rate(context, as_of)?]);
+    let id = inst.close_series_or_pair_id();
+    let closes = load_close_history(schedule, context, &id, &inst.theta_observations.closes)
+        .map_err(|err| {
+            finstack_quant_core::Error::Validation(format!("FxVarianceSwap '{}': {err}", inst.id))
+        })?;
+    if closes.len() > inst.theta_observations.closes.len() {
+        require_quote_currency(inst, context, &id)?;
     }
-    let series = context.get_series(&close_id).ok();
-    schedule
-        .completed_dates()
-        .iter()
-        .map(|&date| {
-            if let Some(val) = series.and_then(|s| s.get_value_exact(date).ok()) {
-                return Ok(val);
-            }
-            if let Some(val) = inst
-                .theta_observations
-                .iter()
-                .find_map(|&(d, v)| (d == date).then_some(v))
-            {
-                return Ok(val);
-            }
-            Err(finstack_quant_core::Error::Validation(format!(
-                "variance schedule has {} past observation dates but no historical price data \
-                 is available in series '{close_id}' before/at {as_of}",
-                schedule.completed_dates().len()
-            )))
-        })
-        .collect()
+    Ok(closes)
+}
+
+// A dimensionless series is an outright ratio. A currency-bearing price
+// must use the quote leg of the ordered pair.
+fn require_quote_currency(inst: &FxVarianceSwap, context: &MarketContext, id: &str) -> Result<()> {
+    if context
+        .get_series(id)?
+        .currency()
+        .is_some_and(|ccy| ccy != inst.quote_currency)
+    {
+        return Err(finstack_quant_core::Error::Validation(format!(
+            "FxVarianceSwap '{}' series '{id}' must be in {}",
+            inst.id, inst.quote_currency,
+        )));
+    }
+    Ok(())
 }
 
 /// Load aligned OHLC histories from the market context for OHLC-based estimators.
@@ -117,29 +184,25 @@ pub(super) fn load_ohlc_for_schedule(
 ) -> Result<(OhlcHistory, Option<f64>)> {
     let default_close = inst.close_series_or_pair_id();
 
-    let method_label = inst.realized_var_method;
-    let inst_id = inst.id.as_str().to_owned();
-
-    let open_id = inst.open_series_id.as_deref().ok_or_else(|| {
+    let missing = |name: &str| {
         finstack_quant_core::Error::Validation(format!(
-            "FxVarianceSwap '{inst_id}': 'open_series_id' is required for \
-             realized_var_method={method_label}. Set the corresponding *_series_id field."
+            "FxVarianceSwap '{}' requires {name} for {}",
+            inst.id, inst.realized_var_method,
         ))
-    })?;
-    let high_id = inst.high_series_id.as_deref().ok_or_else(|| {
-        finstack_quant_core::Error::Validation(format!(
-            "FxVarianceSwap '{inst_id}': 'high_series_id' is required for \
-             realized_var_method={method_label}. Set the corresponding *_series_id field."
-        ))
-    })?;
-    let low_id = inst.low_series_id.as_deref().ok_or_else(|| {
-        finstack_quant_core::Error::Validation(format!(
-            "FxVarianceSwap '{inst_id}': 'low_series_id' is required for \
-             realized_var_method={method_label}. Set the corresponding *_series_id field."
-        ))
-    })?;
-
-    load_ohlc_history(
+    };
+    let open_id = inst
+        .open_series_id
+        .as_deref()
+        .ok_or_else(|| missing("open_series_id"))?;
+    let high_id = inst
+        .high_series_id
+        .as_deref()
+        .ok_or_else(|| missing("high_series_id"))?;
+    let low_id = inst
+        .low_series_id
+        .as_deref()
+        .ok_or_else(|| missing("low_series_id"))?;
+    let history = load_ohlc_history(
         schedule,
         context,
         OhlcSeriesIds {
@@ -150,6 +213,15 @@ pub(super) fn load_ohlc_for_schedule(
         },
         inst.previous_close_date,
     )
+    .map_err(|err| {
+        finstack_quant_core::Error::Validation(format!("FxVarianceSwap '{}': {err}", inst.id))
+    })?;
+    if schedule.has_started() {
+        for id in [open_id, high_id, low_id, &default_close] {
+            require_quote_currency(inst, context, id)?;
+        }
+    }
+    Ok(history)
 }
 
 pub(crate) fn partial_realized_variance(
@@ -158,13 +230,12 @@ pub(crate) fn partial_realized_variance(
     as_of: Date,
 ) -> Result<Option<f64>> {
     let schedule = prepare_schedule(inst, as_of)?;
-    partial_realized_variance_with_schedule(inst, context, as_of, &schedule)
+    partial_realized_variance_with_schedule(inst, context, &schedule)
 }
 
 pub(super) fn partial_realized_variance_with_schedule(
     inst: &FxVarianceSwap,
     context: &MarketContext,
-    as_of: Date,
     schedule: &PreparedVarianceSchedule,
 ) -> Result<Option<f64>> {
     let annualization_factor = annualization_factor(inst);
@@ -179,7 +250,7 @@ pub(super) fn partial_realized_variance_with_schedule(
             annualization_factor,
         );
     }
-    let prices = load_close_history_for_schedule(inst, context, as_of, schedule)?;
+    let prices = load_close_history_for_schedule(inst, context, schedule)?;
     evaluate_realized_variance(
         RealizedVarMethod::CloseToClose,
         VarianceObservationInput::Close(&prices),
@@ -209,12 +280,13 @@ pub(super) fn expected_variance_with_schedule(
     schedule: &PreparedVarianceSchedule,
 ) -> Result<f64> {
     if schedule.is_complete() {
-        return partial_realized_variance_with_schedule(inst, context, as_of, schedule)?
-            .ok_or_else(|| {
+        return partial_realized_variance_with_schedule(inst, context, schedule)?.ok_or_else(
+            || {
                 finstack_quant_core::Error::Validation(
                     "insufficient target bars for contractual realized variance".into(),
                 )
-            });
+            },
+        );
     }
     replication::require_close_to_close_forecast(inst)?;
     if schedule.total_samples() == 0 {
@@ -222,12 +294,7 @@ pub(super) fn expected_variance_with_schedule(
             "FX variance requires at least two distinct adjusted observations".into(),
         ));
     }
-    let prices = load_close_history_for_schedule(inst, context, as_of, schedule)?;
-    let realized = evaluate_realized_variance(
-        RealizedVarMethod::CloseToClose,
-        VarianceObservationInput::Close(&prices),
-        annualization_factor(inst),
-    )?;
+    let prices = load_close_history_for_schedule(inst, context, schedule)?;
     let pending = replication::project_pending_summary(inst, context, as_of, schedule, &prices)?;
-    blend_realized_and_pending_variance(schedule, realized, Some(&pending))
+    blend_realized_and_pending_variance(schedule, &prices, &pending)
 }

@@ -390,7 +390,6 @@ def test_attribution_typed_equal_envelope(cls: type) -> None:
     )
     expected_errors = {
         CapFloor: "requires fixings for index 'USD-SOFR-3M' on 2023-12-29",
-        EquityOption: "equity volatility surface 'EQUITY-VOL' expiry_clock is anchored on 2023-12-28",
     }
     _assert_same(
         lambda: attribute_pnl(instrument, inputs),
@@ -398,6 +397,22 @@ def test_attribution_typed_equal_envelope(cls: type) -> None:
         error=expected_errors.get(cls),
     )
     _assert_text_refused(lambda: attribute_pnl(instrument.to_json(), inputs))
+
+
+def test_equity_attribution_refuses_an_unrolled_volatility_clock() -> None:
+    instrument, market, _, _ = typed_pricing_inputs(EquityOption)
+    inputs = AttributionInputs(
+        market_t0=market,
+        market_t1=market,
+        as_of_t0=datetime.date(2023, 12, 28),
+        as_of_t1=datetime.date(2024, 1, 4),
+        method="parallel",
+    )
+    _assert_same(
+        lambda: attribute_pnl(instrument, inputs),
+        lambda: attribute_pnl(_envelope(instrument), inputs),
+        error="equity volatility surface 'EQUITY-VOL' expiry_clock is anchored on 2023-12-28, expected 2024-01-04",
+    )
 
 
 def test_attribution_many_typed_equal_envelope() -> None:

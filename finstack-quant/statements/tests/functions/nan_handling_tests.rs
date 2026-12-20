@@ -177,6 +177,22 @@ fn invalid_arithmetic_is_an_error_naming_the_node_and_period() {
 }
 
 #[test]
+fn elementary_formulas_preserve_fractional_powers_and_tiny_results() {
+    // Decimal at 120 digits on exact binary64 operands. The logarithm
+    // immediately above one and the subnormal exponential are rounded once.
+    assert_eq!(value("pow(0 - 2, 3)"), Some(-8.0));
+    assert_eq!(value("pow(0.25, 0.5)"), Some(0.5));
+    assert_eq!(value("log10(1000)"), Some(3.0));
+    assert_eq!(value("ln(2)"), Some(std::f64::consts::LN_2));
+    assert_eq!(
+        value("ln(1.0000000000000002)"),
+        Some(2.220_446_049_250_312_8e-16)
+    );
+    assert_eq!(value("exp(0 - 744)"), Some(f64::from_bits(2)));
+    assert!((value("exp(1)").expect("finite exponential") - std::f64::consts::E).abs() < 4.45e-16);
+}
+
+#[test]
 fn comparisons_are_exact() {
     assert_eq!(value("if(0.1 + 0.2 == 0.3, 1, 0)"), Some(0.0));
     assert_eq!(value("if(seed == 10, 1, 0)"), Some(1.0));
@@ -214,6 +230,33 @@ fn annualization_needs_an_explicit_positive_finite_factor() {
     assert!(failure("annualize_rate(0.02, 4, 2)").contains("0 (simple) or 1 (compound)"));
     assert!(failure("annualize_rate(0.02, 0, 1)").contains("must be positive and finite"));
     assert_eq!(value("annualize_rate(gone, 4, 1)"), None);
+}
+
+#[test]
+fn geometric_annualization_preserves_tiny_rates_and_fractional_counts() {
+    // 120-digit Decimal powers from the exact binary64 inputs, rounded once.
+    for (formula, expected) in [
+        (
+            "annualize_rate(0.00000000000000001, 252, 1)",
+            2.5200000000000035e-15,
+        ),
+        (
+            "annualize_rate(0 - 0.00000000000000001, 252, 1)",
+            -2.519999999999997e-15,
+        ),
+        ("annualize_rate(0.02, 2.5, 1)", 0.05075249378719059),
+        (
+            "annualize_rate(0 - 0.0001, 2.5, 1)",
+            -0.00024998125031250394,
+        ),
+    ] {
+        assert_eq!(value(formula), Some(expected), "{formula}");
+    }
+    let error = failure("annualize_rate(1, 1024, 1)");
+    assert!(
+        error.contains("result") && error.contains("annualize_rate()"),
+        "{error}"
+    );
 }
 
 #[test]

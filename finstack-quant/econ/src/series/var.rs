@@ -5,8 +5,9 @@
 //! Innovation covariance uses the conditional Gaussian ML divisor.
 
 use crate::{check_names, check_workspace};
+use finstack_quant_core::math::elementary;
 use finstack_quant_core::math::{
-    linalg::ScaledFloat,
+    scaled::ScaledFloat,
     special_functions::f_survival,
     stats::{DesignOptions, PreparedDesign},
     summation::neumaier_sum,
@@ -163,13 +164,13 @@ pub fn select_lags(x: &[f64], spec: &VarSpec) -> Result<LagSelection> {
         candidate.lags = lags;
         let start = (spec.lags - lags) * k;
         let fit = estimate(&x[start..], &candidate, nobs, false)?;
-        let log_det = 2.0 * neumaier_sum((0..k).map(|i| fit.impact[(i, i)].ln()))?;
+        let log_det = 2.0 * neumaier_sum((0..k).map(|i| elementary::log(fit.impact[(i, i)])))?;
         let ratio = (k * (lags * k + usize::from(spec.intercept))) as f64 / n;
         scores.push(LagScore {
             lags,
             aic: log_det + 2.0 * ratio,
-            hq: log_det + 2.0 * n.ln().ln() * ratio,
-            bic: log_det + n.ln() * ratio,
+            hq: log_det + 2.0 * elementary::log(elementary::log(n)) * ratio,
+            bic: log_det + elementary::log(n) * ratio,
         });
     }
     let best = |score: fn(&LagScore) -> f64| {
@@ -552,7 +553,7 @@ pub(crate) fn companion_eigenvalues(mut companion: DMatrix<f64>, k: usize) -> Re
         .ok_or_else(|| Error::Internal("VAR companion Schur decomposition failed".into()))?;
     let mut radius = 0.0_f64;
     for root in schur.complex_eigenvalues().iter() {
-        radius = radius.max(finite(root.re.hypot(root.im))?);
+        radius = radius.max(finite(elementary::hypot(root.re, root.im))?);
     }
     Ok(radius)
 }
@@ -736,14 +737,14 @@ fn shares(irf: &[f64], spec: &VarSpec) -> Result<Vec<f64>> {
     for response in irf.chunks_exact(k * k).take(spec.horizon) {
         // Norms retain small responses and avoid squaring large ones.
         for (norm, &value) in lengths.iter_mut().zip(response) {
-            *norm = finite(norm.hypot(value))?;
+            *norm = finite(elementary::hypot(*norm, value))?;
         }
         for row in lengths.chunks_exact(k) {
-            let norm = finite(row.iter().copied().fold(0.0, f64::hypot))?;
+            let norm = finite(row.iter().copied().fold(0.0, elementary::hypot))?;
             if norm == 0.0 {
                 return Err(singular());
             }
-            fevd.extend(row.iter().map(|v| (v / norm).powi(2)));
+            fevd.extend(row.iter().map(|v| elementary::powi(v / norm, 2)));
         }
     }
     Ok(fevd)

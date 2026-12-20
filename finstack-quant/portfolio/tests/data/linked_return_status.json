@@ -1,0 +1,47 @@
+[
+  {
+    "returns": [-0.9999999999, -0.9999999999],
+    "dates": ["2020-01-01", "2020-02-01", "2020-03-01"],
+    "expected": {"start": "2020-01-01", "end": "2020-03-01", "cumulative": -1.0, "annualised": null, "is_annualised": false, "terminal_loss": false, "num_periods": 2}
+  },
+  {
+    "returns": [-0.9999999990686774, -0.9999999990686774],
+    "dates": ["2021-01-01", "2022-01-01", "2023-01-01"],
+    "expected": {"start": "2021-01-01", "end": "2023-01-01", "cumulative": -1.0, "annualised": -0.9999999990686774, "is_annualised": true, "terminal_loss": false, "num_periods": 2}
+  },
+  {
+    "returns": [-0.9999999990686774, -0.9999999990686774],
+    "dates": ["2021-01-01", "2021-07-01", "2022-01-01"],
+    "expected": {"start": "2021-01-01", "end": "2022-01-01", "cumulative": -1.0, "annualised": -1.0, "is_annualised": true, "terminal_loss": false, "num_periods": 2}
+  },
+  {
+    "returns": [0.1, -1.0],
+    "dates": ["2021-01-01", "2021-07-01", "2022-01-01"],
+    "expected": {"start": "2021-01-01", "end": "2022-01-01", "cumulative": -1.0, "annualised": -1.0, "is_annualised": true, "terminal_loss": true, "num_periods": 2}
+  },
+  {
+    "returns": [0.1],
+    "dates": ["2023-03-01", "2024-02-29"],
+    "expected": {"start": "2023-03-01", "end": "2024-02-29", "cumulative": 0.1, "annualised": null, "is_annualised": false, "terminal_loss": false, "num_periods": 1}
+  },
+  {
+    "returns": [0.1],
+    "dates": ["2023-03-01", "2024-03-01"],
+    "expected": {"start": "2023-03-01", "end": "2024-03-01", "cumulative": 0.1, "annualised": 0.09971358593414124, "is_annualised": true, "terminal_loss": false, "num_periods": 1}
+  },
+  {
+    "returns": [0.1],
+    "dates": ["2023-03-01", "2024-03-02"],
+    "expected": {"start": "2023-03-01", "end": "2024-03-02", "cumulative": 0.1, "annualised": 0.09942880667488217, "is_annualised": true, "terminal_loss": false, "num_periods": 1}
+  },
+  {
+    "returns": [0.1],
+    "dates": ["2024-02-29", "2025-02-28"],
+    "expected": {"start": "2024-02-29", "end": "2025-02-28", "cumulative": 0.1, "annualised": 0.1, "is_annualised": true, "terminal_loss": false, "num_periods": 1}
+  },
+  {
+    "returns": [1e-17],
+    "dates": ["2021-01-01", "2022-01-01"],
+    "expected": {"start": "2021-01-01", "end": "2022-01-01", "cumulative": 1e-17, "annualised": 1e-17, "is_annualised": true, "terminal_loss": false, "num_periods": 1}
+  }
+]

@@ -55,7 +55,7 @@ fn transform_timeseries_aligns_unsorted_returns_lag_and_rolling_std() {
         Some(&json!({"window": 2, "min_periods": 2})),
     )
     .expect("rolling std");
-    assert!((rolling_std[0].expect("A std") - 2.0_f64.sqrt()).abs() < 1e-12);
+    assert!((rolling_std[0].expect("A std") - std::f64::consts::SQRT_2).abs() < 1e-12);
     assert_eq!(rolling_std[1], None);
 }
 
@@ -133,6 +133,8 @@ fn transform_timeseries_supports_mvp_rolling_and_ewma_ops() {
     .expect("ewma mean on returns");
     assert_close_options(&short_mean, &[Some(1.0), Some(2.0), Some(3.5)]);
 
+    // Final weights (1/4,1/4,1/2) give mean 3.5 and variance 11/4.
+    // The last score is 3/sqrt(11).
     let ewma_vol = transform_timeseries(
         &returns,
         &short_entity,
@@ -141,7 +143,7 @@ fn transform_timeseries_supports_mvp_rolling_and_ewma_ops() {
         ewma_params,
     )
     .expect("ewma vol");
-    assert_close_options(&ewma_vol, &[None, Some(1.0), Some(2.75_f64.sqrt())]);
+    assert_close_options(&ewma_vol, &[None, Some(1.0), Some(1.6583123951777)]);
 
     let ewma_zscore = transform_timeseries(
         &returns,
@@ -151,28 +153,7 @@ fn transform_timeseries_supports_mvp_rolling_and_ewma_ops() {
         ewma_params,
     )
     .expect("ewma zscore");
-    assert_close_options(
-        &ewma_zscore,
-        &[None, Some(1.0), Some(1.5 / 2.75_f64.sqrt())],
-    );
-
-    for idx in 0..returns.len() {
-        if let (Some(value), Some(mean), Some(vol), Some(zscore)) = (
-            returns[idx],
-            short_mean[idx],
-            ewma_vol[idx],
-            ewma_zscore[idx],
-        ) {
-            if vol == 0.0 {
-                assert_eq!(zscore, 0.0, "zero-variance zscore at idx {idx}");
-            } else {
-                assert!(
-                    ((value - mean) / vol - zscore).abs() < 1e-12,
-                    "ewma identity failed at idx {idx}"
-                );
-            }
-        }
-    }
+    assert_close_options(&ewma_zscore, &[None, Some(1.0), Some(0.9045340337332909)]);
 
     assert!("ewma".parse::<TimeSeriesOp>().is_err());
 }
@@ -344,7 +325,14 @@ fn transform_timeseries_supports_advanced_rolling_signal_ops() {
         Some(&json!({"window": 3, "half_life": 1.0})),
     )
     .expect("decay weights");
-    assert_close_options(&decay, &[Some(1.0), Some(2.0 / 3.0), Some(4.0 / 7.0)]);
+    assert_close_options(
+        &decay,
+        &[
+            Some(1.0),
+            Some(0.6666666666666666),
+            Some(0.5714285714285714),
+        ],
+    );
 }
 
 #[test]
@@ -457,8 +445,8 @@ fn transform_cross_sectional_supports_mvp_signal_cleaning_ops() {
         &minmax_scale,
         &[
             Some(0.0),
-            Some(1.0 / 3.0),
-            Some(1.0 / 3.0),
+            Some(0.3333333333333333),
+            Some(0.3333333333333333),
             Some(1.0),
             None,
             None,
@@ -736,7 +724,7 @@ fn finance_specific_timeseries_transforms_handle_pairwise_and_regression_ops() {
         Some(&json!({"window": 3, "min_periods": 3})),
     )
     .expect("rolling beta");
-    assert_close_options(&rolling_beta, &[None, None, Some(9.0 / 14.0)]);
+    assert_close_options(&rolling_beta, &[None, None, Some(0.6428571428571429)]);
 
     let residual = rolling_regression_residual(
         &[Some(1.0), Some(2.0), Some(5.0)],
@@ -746,7 +734,7 @@ fn finance_specific_timeseries_transforms_handle_pairwise_and_regression_ops() {
         Some(&json!({"window": 3, "min_periods": 3})),
     )
     .expect("rolling regression residual");
-    assert_close_options(&residual, &[None, None, Some(1.0 / 3.0)]);
+    assert_close_options(&residual, &[None, None, Some(0.3333333333333333)]);
 }
 
 #[test]

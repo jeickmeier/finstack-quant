@@ -9,6 +9,7 @@
 use crate::error::{Error, Result};
 use crate::types::{FadeToTargetParams, ForecastFadeShape};
 use finstack_quant_core::dates::PeriodId;
+use finstack_quant_core::math::elementary;
 use indexmap::IndexMap;
 
 /// Glide from `base_value` to a target level over the forecast horizon.
@@ -131,15 +132,17 @@ pub(super) fn fade_to_target(
             // Interpolate the logarithms of the magnitudes: every level lies
             // between the endpoints, so it is representable even when the
             // endpoint ratio overflows or underflows.
-            let (log_base, log_target) = (base_value.abs().ln(), target.abs().ln());
+            let (log_base, log_target) = (
+                elementary::log(base_value.abs()),
+                elementary::log(target.abs()),
+            );
             let last = forecast_periods.len() - 1;
             for (i, period_id) in forecast_periods.iter().enumerate() {
                 let value = if i == last {
                     target
                 } else {
                     let weight = (i + 1) as f64 / n;
-                    ((1.0 - weight) * log_base + weight * log_target)
-                        .exp()
+                    elementary::exp((1.0 - weight) * log_base + weight * log_target)
                         .copysign(target)
                 };
                 if !value.is_finite() || value == 0.0 {
@@ -154,7 +157,7 @@ pub(super) fn fade_to_target(
         ForecastFadeShape::Exponential => {
             for (i, period_id) in forecast_periods.iter().enumerate() {
                 let t = (i + 1) as f64;
-                let weight = (-t / half_life).exp2();
+                let weight = elementary::pow(2.0, -t / half_life);
                 let value = weight * base_value + (1.0 - weight) * target;
                 if !value.is_finite() {
                     return Err(Error::forecast(format!(

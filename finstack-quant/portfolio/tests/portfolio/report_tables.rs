@@ -1588,9 +1588,13 @@ fn linked_return_table_reports_one_summary_row() {
         ],
         1,
     );
-    let expected = 1.01 * 1.02 * 0.995 - 1.0;
+    // Decimal gross product and 731-day ACT/365F annualization.
+    let expected = 0.025049;
     assert!((opt_float(&table, "cumulative")[0].expect("cumulative") - expected).abs() < 1e-12);
-    assert_eq!(opt_float(&table, "annualised"), [linked.annualised]);
+    assert!(
+        (opt_float(&table, "annualised")[0].expect("annualised") - 0.012429902854729143).abs()
+            < 1e-12
+    );
     assert_eq!(opt_bool(&table, "is_annualised"), [Some(true)]);
     assert_eq!(opt_bool(&table, "terminal_loss"), [Some(false)]);
     assert_eq!(opt_int(&table, "num_periods"), [Some(3)]);
@@ -1615,6 +1619,10 @@ fn weight_allocation_table_exports_strategy_rows() {
         "sample": {
             "dates": ["2025-01-01", "2025-01-02", "2025-01-03", "2025-01-04", "2025-01-05"],
             "return_basis": "daily_simple_total_return",
+            "sampling": "daily",
+            "fees": "net",
+            "flows": "external flows removed",
+            "cutoff": "2025-01-05",
             "currency": "USD"
         }
     }))
@@ -1631,28 +1639,14 @@ fn weight_allocation_table_exports_strategy_rows() {
     let weights = opt_float(&table, "weight");
     let low = weights[0].expect("weight");
     let high = weights[1].expect("weight");
-    assert!(low > high);
-    assert!((low + high - 1.0).abs() < 1e-12);
-    let capital: f64 = opt_float(&table, "capital")
-        .iter()
-        .map(|c| c.expect("capital"))
-        .sum();
-    assert!((capital - 1000.0).abs() < 0.011);
-    let allocations = &result.allocations;
-    assert_eq!(
-        opt_float(&table, "volatility"),
-        allocations
-            .iter()
-            .map(|a| a.volatility.filter(|v| v.is_finite()))
-            .collect::<Vec<_>>()
-    );
-    assert_eq!(
-        opt_float(&table, "risk_contribution"),
-        allocations
-            .iter()
-            .map(|a| a.risk_contribution.filter(|v| v.is_finite()))
-            .collect::<Vec<_>>()
-    );
+    // The sample volatilities have ratio 1:10, implying exact shares 10/11, 1/11.
+    assert!((low - 0.9090909090909091).abs() < 1e-12);
+    assert!((high - 0.09090909090909091).abs() < 1e-12);
+    assert_eq!(opt_float(&table, "capital"), [Some(909.09), Some(90.91)]);
+    let sd = opt_float(&table, "volatility");
+    assert!((sd[0].expect("low") - 0.005773502691896258).abs() < 1e-16);
+    assert!((sd[1].expect("high") - 0.05773502691896258).abs() < 1e-16);
+    assert_eq!(opt_float(&table, "risk_contribution"), [None, None]);
 }
 
 // ---------------------------------------------------------------------------

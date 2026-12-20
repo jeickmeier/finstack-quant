@@ -266,22 +266,33 @@ The spec uses `serde(deny_unknown_fields)`; unrecognized keys are rejected.
   only finite rows inside the window contribute and `min_periods` of them are
   required. Callers who need business-day half-lives must resample first.
   There is no calendar-aware window implementation.
-- `params` are strict: any key an operation does not read is rejected with an
-  error naming the accepted keys.
+- Omit a panel operation's `params` object to use defaults. The schema and
+  engine reject explicit nulls, null members, unknown keys and nonnumeric
+  members. EWMA requires `span` and exponential decay requires `half_life`.
+  Rust checks `min_periods <= window` and ordered bounds after resolving
+  defaults. Column lengths and references are also checked during execution.
 - Inputs are `Option<f64>`; `None` and non-finite values are treated as missing
   and are excluded. Rolling aggregates can emit at missing rows;
   current-value transforms require a finite current observation.
 - Output length and ordering always match the input `values` column.
 - Standard deviation is sample (Bessel-corrected) for `rolling_std` and
   population for cross-sectional `zscore`.
-- Integer params (`periods`, `window`, `min_periods`) must be positive; `0` is a
-  validation error.
+- Counts (`periods`, `window`, `min_periods`, `buckets`) must be whole numbers in
+  1 through 4,294,967,295 on native and wasm32. Integer-valued JSON numbers such
+  as `1.0` are accepted. The check applies to the decoded binary64 value.
+  A nonzero fractional part is rejected without rounding to a count.
 - Dimensionless statistics use scaled calculations rather than an absolute
   variance cutoff. Exactly degenerate samples keep the documented zero result.
 - OLS uses a scaled SVD design with a relative rank threshold; exact-fit residuals
   within solver roundoff are zeroed before standardization.
-- `risk_scaled_weights` rejects negative volatility; zero or missing volatility
-  gives missing weights. All volatility estimates must use the same horizon/units.
+- `risk_scaled_weights` requires common volatility units and horizon. Negative
+  volatility is invalid even for missing signals. Zero and nonfinite estimates
+  produce missing weights. Exactly proportional pairs give zero. The calculation
+  checks indistinguishable ratios against their original binary64 inputs,
+  and rejects unresolved precision or a nonzero weight outside binary64 range.
+- Median and MAD retain both middle observations through scoring. Hampel uses
+  the original trailing window and replaces a value only when its deviation
+  strictly exceeds the band, including when the MAD is zero.
 - Operation parameters are validated even for empty or unready inputs. Arithmetic
   failures raise validation errors in Rust, `ValueError` in Python, and
   `FinstackError` with `kind="validation"` in WASM, including JSON pipelines.

@@ -459,7 +459,12 @@ fn estimate(x: &[f64], y: &[f64], spec: &QuantileSpec) -> Result<QuantileFit> {
     Ok(fit)
 }
 
-fn estimate_coefficients(x: &[f64], y: &[f64], spec: &QuantileSpec) -> Result<Vec<f64>> {
+fn estimate_coefficients(
+    x: &[f64],
+    y: &[f64],
+    spec: &QuantileSpec,
+    storage: &mut Vec<f64>,
+) -> Result<Vec<f64>> {
     let n = y.len();
     let width = spec.names.len();
     let k = width + usize::from(spec.intercept);
@@ -469,15 +474,15 @@ fn estimate_coefficients(x: &[f64], y: &[f64], spec: &QuantileSpec) -> Result<Ve
         ));
     }
     check_workspace(n.saturating_mul(workspace_per_row(k, spec.quantiles.len())))?;
-    let rows = regression::design(x, n, width, spec.intercept)?;
+    let rows = regression::design::design_into(x, n, width, spec.intercept, storage)?;
     if width == 0 {
         return Ok(empirical_coefficients(y, &spec.quantiles));
     }
-    let problem = Problem::new(&rows, y, k, spec.intercept)?;
+    let problem = Problem::new(rows, y, k, spec.intercept)?;
     let mut flat = Vec::with_capacity(k * spec.quantiles.len());
     for &tau in &spec.quantiles {
         let beta = problem
-            .solve_coefficients(tau, &rows, y, spec.intercept)?
+            .solve_coefficients(tau, rows, y, spec.intercept)?
             .beta;
         flat.extend(beta);
     }
@@ -506,6 +511,7 @@ pub fn quantile(x: &[f64], y: &[f64], spec: &QuantileSpec) -> Result<QuantileFit
     check_quantiles(&spec.quantiles)?;
     let mut fit = estimate(x, y, spec)?;
     if let Some(settings) = &spec.bootstrap {
+        let mut storage = Vec::new();
         fit.uncertainty = Some(bootstrap::bootstrap(
             x,
             y,
@@ -513,7 +519,7 @@ pub fn quantile(x: &[f64], y: &[f64], spec: &QuantileSpec) -> Result<QuantileFit
             settings,
             fit.names.len() * fit.quantiles.len(),
             workspace_per_row(fit.names.len(), fit.quantiles.len()),
-            |sample, outcomes| estimate_coefficients(sample, outcomes, spec),
+            |sample, outcomes| estimate_coefficients(sample, outcomes, spec, &mut storage),
         )?);
     }
     Ok(fit)

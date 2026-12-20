@@ -2,6 +2,51 @@ use finstack_quant_econ::{
     GarchSpec, RiskForecast, RiskModel, RiskReplaySpec, RiskSpec, risk_backtest, risk_replay,
 };
 
+#[test]
+fn migration_log_loss_distinguishes_subnormal_predictions_from_impossible_outcomes() {
+    use finstack_quant_econ::{EvaluateMigrationSpec, MigrationOutcome, evaluate_migration};
+
+    let mut spec = EvaluateMigrationSpec {
+        grades: vec!["A".into(), "B".into()],
+        horizon: 1,
+        as_of: 2,
+        rows: vec![MigrationOutcome {
+            issuer: "alpha".into(),
+            origin: 1,
+            start: 0,
+            probabilities: vec![0.125, 0.125, 0.75],
+            end: Some(2),
+            available: Some(2),
+        }],
+    };
+    // Exact category probabilities give a Brier loss of 3/32.
+    // Negative log probabilities tabulated with 120-digit Decimal on
+    // exact binary64 inputs, including the subnormal probability.
+    let ordinary = evaluate_migration(&spec).expect("mature default");
+    assert_eq!(ordinary.brier, Some(0.09375));
+    assert_eq!(ordinary.log_loss, Some(0.287_682_072_451_780_9));
+    for (probabilities, expected, tolerance) in [
+        (vec![1.0, 0.0, 1e-320], 736.827_240_890_973_9, 1.14e-13),
+        (
+            vec![1.110_223_024_625_156_5e-16, 0.0, 0.999_999_999_999_999_9],
+            1.110_223_024_625_156_5e-16,
+            2.47e-32,
+        ),
+    ] {
+        spec.rows[0].probabilities = probabilities;
+        let fit = evaluate_migration(&spec).expect("possible outcome");
+        assert_eq!(fit.impossible, 0);
+        assert!((fit.log_loss.expect("finite loss") - expected).abs() <= tolerance);
+    }
+    spec.rows[0].probabilities = vec![1.0, 0.0, 0.0];
+    let impossible = evaluate_migration(&spec).expect("impossible outcome");
+    assert_eq!(impossible.log_loss, None);
+    assert_eq!(impossible.impossible, 1);
+    assert_eq!(impossible.brier, Some(2.0));
+    spec.rows[0].probabilities = vec![1.0, 0.0, -1e-320];
+    assert!(evaluate_migration(&spec).is_err());
+}
+
 fn close(actual: Option<f64>, expected: f64) {
     let x = actual.unwrap();
     assert!((x - expected).abs() < 1e-11, "{x} vs {expected}");

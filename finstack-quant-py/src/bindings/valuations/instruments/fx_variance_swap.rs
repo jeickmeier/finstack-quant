@@ -49,6 +49,8 @@ py_getters!(PyFxVarianceSwap("FxVarianceSwap", module = "finstack_quant.valuatio
 
     observation_frequency -> PyTenor = PyTenor::from_inner(s.inner.observation_frequency);
 
+    fixing_value_lag_days -> u32 = s.inner.fixing_value_lag_days;
+
     trading_days_per_year -> f64 = s.inner.trading_days_per_year;
 
     open_series_id -> Option<String> = s.inner.open_series_id.as_ref().map(ToString::to_string);
@@ -92,9 +94,15 @@ py_builder_setters!(PyFxVarianceSwapBuilder("FxVarianceSwapBuilder", module = "f
     maturity(value: &Bound<'_, PyAny>) {
         let value = crate::bindings::date_utils::py_to_date(value)?;
     } => |b| b.maturity(value);
-    settlement_date(value: Option<&Bound<'_, PyAny>>) {
-        let value = crate::bindings::date_utils::opt_py_to_date(value)?;
-    } => |b| b.settlement_date_opt(value);
+    settlement_date(value: &Bound<'_, PyAny>) {
+        let value = crate::bindings::date_utils::py_to_date(value)?;
+    } => |b| b.settlement_date(value);
+    publication(value: &Bound<'_, PyAny>) {
+        let value = py_to_serde(value.py(), value, "publication")?;
+    } => |b| b.publication(value);
+    payment(value: &Bound<'_, PyAny>) {
+        let value = py_to_serde(value.py(), value, "payment")?;
+    } => |b| b.payment(value);
     observation_frequency(value: &Bound<'_, PyAny>) {
         let value = extract_tenor(value)?;
     } => |b| b.observation_frequency(value);
@@ -111,6 +119,7 @@ py_builder_setters!(PyFxVarianceSwapBuilder("FxVarianceSwapBuilder", module = "f
     realized_var_method(value: &Bound<'_, PyAny>) {
         let value = py_to_serde(value.py(), value, "realized_var_method")?;
     } => |b| b.realized_var_method(value);
+    fixing_value_lag_days(value: u32) => |b| b.fixing_value_lag_days(value);
     trading_days_per_year(value: f64) => |b| b.trading_days_per_year(value);
     open_series_id(value: Option<&str>) {
         let value = value.map(Into::into);
@@ -150,10 +159,9 @@ py_builder_setters!(PyFxVarianceSwapBuilder("FxVarianceSwapBuilder", module = "f
 py_py_getters!(PyFxVarianceSwap("FxVarianceSwap", module = "finstack_quant.valuations.instruments._fx_variance_swap") |s, py, 'py| {
     start_date -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.start_date);
     maturity -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.maturity);
-    settlement_date -> PyResult<Option<Bound<'py, PyAny>>> = {
-        crate::bindings::date_utils::opt_date_to_py(py, s.inner
-            .settlement_date)
-    };
+    settlement_date -> PyResult<Bound<'py, PyAny>> = crate::bindings::date_utils::date_to_py(py, s.inner.settlement_date);
+    publication -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.publication);
+    payment -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.payment);
     realized_var_method -> PyResult<Bound<'py, PyAny>> = crate::bindings::json_bridge::serde_to_py(py, &s.inner.realized_var_method);
     previous_close_date -> PyResult<Option<Bound<'py, PyAny>>> = {
         crate::bindings::date_utils::opt_date_to_py(py, s.inner

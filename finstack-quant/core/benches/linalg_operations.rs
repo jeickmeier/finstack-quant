@@ -9,9 +9,12 @@
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 use finstack_quant_core::math::linalg::{
     NearestCorrelationOpts, cholesky_correlation, cholesky_decomposition, cholesky_solve,
-    ledoit_wolf_shrinkage, nearest_correlation, symmetric_eigen, validate_correlation_matrix,
-    validate_covariance_matrix,
+    exact_risk_shares, ledoit_wolf_shrinkage, nearest_correlation, symmetric_eigen,
+    symmetric_quadratic_form, validate_correlation_matrix, validate_covariance_matrix,
 };
+use finstack_quant_core::math::scaled::ScaledFloat;
+use finstack_quant_core::math::stats::{DesignOptions, PreparedDesign};
+use num_rational::BigRational;
 use std::collections::BTreeMap;
 use std::hint::black_box;
 
@@ -291,8 +294,121 @@ fn bench_ledoit_wolf_shrinkage(c: &mut Criterion) {
     group.finish();
 }
 
+fn bench_quadratic(c: &mut Criterion) {
+    let mut group = c.benchmark_group("remediation_quadratic");
+    // 64 unit scores on I + 11' give a variance of 4160, with all
+    // signed Euler shares equal to 1/64 by permutation symmetry.
+    let mut matrix = [1.0; 4096];
+    for entry in matrix.iter_mut().step_by(65) {
+        *entry = 2.0;
+    }
+    group.bench_function("ordinary_64", |b| {
+        let scores = [1.0; 64];
+        let run =
+            || symmetric_quadratic_form(black_box(&matrix), black_box(&scores)).expect("quadratic");
+        let checked = run();
+        assert_eq!(checked.variance_f64().expect("finite"), 4160.0);
+        assert_eq!(checked.relative_share(0).expect("first"), Some(0.015625));
+        b.iter(run);
+    });
+    group.bench_function("exact_64", |b| {
+        let scores = [ScaledFloat::new(1.0); 64];
+        let run = || {
+            exact_risk_shares(black_box(&matrix), black_box(&scores))
+                .expect("exact")
+                .expect("positive")
+        };
+        let (shares, variance) = run();
+        let expected: BigRational = "1/64".parse().expect("fixed share");
+        assert_eq!(shares, vec![expected; 64]);
+        assert_eq!(variance, BigRational::from_integer(4160.into()));
+        b.iter(run);
+    });
+    group.bench_function("cancellation", |b| {
+        // Rank-one variance equals the square of the net score, one.
+        let run = || {
+            symmetric_quadratic_form(black_box(&[1.0; 9]), black_box(&[1.0e16, 1.0, -1.0e16]))
+                .expect("hedge")
+        };
+        let checked = run();
+        assert_eq!(checked.variance_f64().expect("finite"), 1.0);
+        b.iter(run);
+    });
+    group.bench_function("exact_extreme", |b| {
+        // Opposite scores at the upper exponent limit cancel, leaving
+        // unit variance. The middle Euler share therefore equals one.
+        let scores = [
+            ScaledFloat::normalize(0.5, 4096),
+            ScaledFloat::new(1.0),
+            ScaledFloat::normalize(-0.5, 4096),
+        ];
+        let run = || {
+            exact_risk_shares(black_box(&[1.0; 9]), black_box(&scores))
+                .expect("exact")
+                .expect("positive")
+        };
+        let (shares, variance) = run();
+        assert_eq!(shares[1], BigRational::from_integer(1.into()));
+        assert_eq!(variance, BigRational::from_integer(1.into()));
+        b.iter(run);
+    });
+    group.bench_function("reject_exponent", |b| {
+        let scores = [ScaledFloat::normalize(0.5, 4097)];
+        let run = || exact_risk_shares(black_box(&[1.0]), black_box(&scores));
+        assert!(matches!(
+            run(),
+            Err(finstack_quant_core::Error::Validation(_))
+        ));
+        b.iter(run);
+    });
+    group.finish();
+}
+
+fn bench_prepared_design(c: &mut Criterion) {
+    let mut group = c.benchmark_group("remediation_design");
+    // Binary indicator regression. Group means differ by two, and the
+    // within-group residuals are +1, -1 in each pair at either location.
+    let x = [0.0, 0.0, 1.0, 1.0].repeat(63);
+    let design = PreparedDesign::new(&x, 252, 1, None, DesignOptions::default()).expect("design");
+    let y = [1.0, -1.0, 3.0, 1.0].repeat(63);
+    let shifted = [
+        1_000_000_000_000_001.0,
+        999_999_999_999_999.0,
+        1_000_000_000_000_003.0,
+        1_000_000_000_000_001.0,
+    ]
+    .repeat(63);
+    let residuals = [1.0, -1.0].repeat(126);
+    group.bench_function("project_shifted", |b| {
+        let run = || {
+            design
+                .project_residuals(black_box(&shifted))
+                .expect("projection")
+        };
+        check_entries(&run().residuals, &residuals, 2e-13);
+        b.iter(run);
+    });
+    group.bench_function("solve_two_responses", |b| {
+        let run = || {
+            (
+                design.solve(black_box(&y)).expect("solve"),
+                design.solve(black_box(&shifted)).expect("shifted solve"),
+            )
+        };
+        let (first, second) = run();
+        check_entries(first.coefficients(), &[0.0, 2.0], 2e-13);
+        check_entries(second.coefficients(), &[1e15, 2.0], 2e-13);
+        check_entries(first.residuals(), &residuals, 2e-13);
+        check_entries(second.residuals(), &residuals, 2e-13);
+        b.iter(run);
+    });
+    group.finish();
+}
+
 criterion_group!(
     benches,
+    bench_quadratic,
+    bench_prepared_design,
     bench_cholesky_decomposition,
     bench_cholesky_solve,
     bench_cholesky_correlation,

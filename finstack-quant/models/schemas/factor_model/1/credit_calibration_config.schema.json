@@ -137,7 +137,7 @@
         },
         {
           "const": "ledoit_wolf",
-          "description": "Ledoit-Wolf (2004) identity-target shrinkage over complete-case\nobservations: `Σ = periods_per_year · (δ*·μ·I + (1 − δ*)·S)` with\nthe analytic optimal intensity `δ*`, and `ρ` derived from `Σ`.\n\nOnly dates where **every** factor is observed enter the estimate;\ncalibration fails with a validation error when fewer than 2 such dates\nexist (use [`CovarianceStrategy::Ridge`] or\n[`CovarianceStrategy::FullSampleRepaired`] for very sparse panels).\n\nThe resulting `config.covariance` is authoritative for point-in-time\nrisk but diverges from the vol-forecast rebuild `D·ρ·D` on both the\ndiagonal and off-diagonal, because `vol_state` variances come from a\ndifferent estimator (the configured\n[`VolModelChoice`]) over a different observation set (per-factor\nall-available rows, not the complete-case rows used here). See\n[`CreditFactorModel::static_correlation`][crate::credit::hierarchy::CreditFactorModel::static_correlation]\nfor the full explanation.\n\nReference: Ledoit, O., & Wolf, M. (2004). \"A well-conditioned estimator\nfor large-dimensional covariance matrices.\" *Journal of Multivariate\nAnalysis*, 88(2), 365–411.",
+          "description": "Ledoit-Wolf (2004) identity-target shrinkage over complete-case\nobservations: `Σ = periods_per_year · (δ*·μ·I + (1 − δ*)·S)` with\nthe analytic optimal intensity `δ*`, and `ρ` derived from `Σ`.\n\nUses the same complete panel of at least two aligned bp changes as\nthe other strategies. The final covariance determines marginals,\ncorrelations on positive-variance axes and systematic forecasts.\nThe configured [`VolModelChoice`] still governs issuer residuals.\n\nReference: Ledoit, O., & Wolf, M. (2004). \"A well-conditioned estimator\nfor large-dimensional covariance matrices.\" *Journal of Multivariate\nAnalysis*, 88(2), 365–411.",
           "type": "string"
         }
       ]
@@ -291,7 +291,7 @@
       ]
     },
     "VolModelChoice": {
-      "description": "Volatility model selector for the per-factor variance forecast.\n\n`Sample` is the plain (unbiased) sample variance. `Ewma` is the RiskMetrics\nfinite-window exponentially weighted variance estimator (Longerstaey &\nSpencer, 1996, §5.2): both are fully supported by the calibrator.\n\nThe two differ in centering: `Sample` demeans the series before squaring\n(the usual `Var(x) = E[(x − x̄)²]`), while `Ewma` does not — it recurses\ndirectly on squared observations (`σ²_t = λσ²_{t−1} + (1−λ)r²_{t−1}`),\nmatching the RiskMetrics convention of treating financial return series as\nzero-mean. Both estimators always operate on factor and adder *moves*:\nunder [`PanelSpace::Levels`] the calibrator first-differences the peeled\nlevel series before estimating variance, so the zero-mean convention is\nsound in either panel space.",
+      "description": "Estimator for issuer residuals and standalone factor variances.\n\nSample variance divides the sum of squared, demeaned changes by n−1.\nZero-mean EWMA divides the sum of squared changes weighted by λ^age by\nthe sum of those same finite-window weights. The newest observation\nhas age zero. Both estimators require at least two aligned bp changes.\nUnder [`PanelSpace::Levels`] these are differences of peeled levels.\n\nThe final covariance supplies published marginals and forecasts. They\nmay differ from standalone estimates after ridge or shrinkage.",
       "oneOf": [
         {
           "const": "sample",
@@ -300,7 +300,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "RiskMetrics exponentially weighted moving-average variance.\n\nUncentered (zero-mean) squared moves, no demeaning step — see the\nenum-level docs above. Implemented by `ewma_variance`. `lambda` must\nbe in the open interval `(0, 1)`; validated by\n`validate_calibration_config`.\n\n# References\n\n- Longerstaey, J., & Spencer, M. (1996). *RiskMetrics — Technical\n  Document* (4th ed.). J.P. Morgan/Reuters. §5.2. `docs/REFERENCES.md#jpmorgan1996RiskMetrics`",
+          "description": "RiskMetrics exponentially weighted moving-average variance.\n\nNormalized weighted squares around zero with finite decay in (0, 1).\n\n# References\n\n- Longerstaey, J., & Spencer, M. (1996). *RiskMetrics — Technical\n  Document* (4th ed.). J.P. Morgan/Reuters. §5.2. `docs/REFERENCES.md#jpmorgan1996RiskMetrics`",
           "properties": {
             "ewma": {
               "additionalProperties": false,
@@ -333,6 +333,8 @@
   "description": "Configuration for the deterministic credit factor-model calibrator.",
   "examples": [
     {
+      "allow_global_residual_proxy": false,
+      "allow_unit_beta_proxy": false,
       "beta_shrinkage": "none",
       "bucket_weighting": "dts",
       "correlation_repair": {
@@ -347,6 +349,7 @@
       "min_bucket_size_per_level": {
         "per_level": []
       },
+      "min_residual_peers": null,
       "panel_frequency": "monthly",
       "policy": "globally_off",
       "use_returns_or_levels": "returns",
@@ -354,6 +357,16 @@
     }
   ],
   "properties": {
+    "allow_global_residual_proxy": {
+      "default": false,
+      "description": "Permit the historical global pool after all bucket choices fail.\nRequires an explicit minimum and applies the same peer count rule.",
+      "type": "boolean"
+    },
+    "allow_unit_beta_proxy": {
+      "default": false,
+      "description": "Authorize a recorded unit loading only for an unavailable issuer beta fit.\nDefaults to false. An arithmetic failure never permits a proxy.",
+      "type": "boolean"
+    },
     "beta_shrinkage": {
       "$ref": "#/$defs/BetaShrinkage",
       "default": "none",
@@ -391,6 +404,16 @@
         "per_level": []
       },
       "description": "Per-level minimum-bucket-size thresholds."
+    },
+    "min_residual_peers": {
+      "default": null,
+      "description": "Minimum qualified own-history peers for residual volatility, at least two.\nOmission disables peer estimates. Bucket search proceeds deepest first.",
+      "format": "uint",
+      "minimum": 2,
+      "type": [
+        "integer",
+        "null"
+      ]
     },
     "panel_frequency": {
       "$ref": "#/$defs/PanelFrequency",

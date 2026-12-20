@@ -1,95 +1,110 @@
-use super::replication::{cumulative_variation, replicated_variance_to};
+//! Fixed analytical references for the public FX variance pricing path.
+//! The flat-Black log contract gives integrated variance σ²T. At a 0.0005
+//! strike step the trapezoidal forward kink contributes about 4.17e-8 to
+//! integrated variance at unit spot. The 1e-7 absolute budget includes both
+//! boundaries, the modeled wings and floating-point roundoff.
+
 use super::*;
 use crate::fx_variance_swap::FxVarianceSwap;
+use crate::fx_variance_swap::metrics::{
+    ExpectedVarianceCalculator, VarianceVegaCalculator, VegaCalculator,
+};
 use finstack_quant_core::currency::Currency;
-use finstack_quant_core::dates::Date;
-use finstack_quant_core::dates::DayCountContext;
+use finstack_quant_core::dates::{Date, DayCount, Tenor, VolatilityClock};
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::surfaces::{VolQuoteType, VolSurfaceAxis};
+use finstack_quant_core::market_data::scalars::{
+    ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
+};
+use finstack_quant_core::market_data::surfaces::{
+    VolInterpolationMode, VolQuoteType, VolSurface, VolSurfaceAxis,
+};
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
-use finstack_quant_core::market_data::traits::Discounting;
-use finstack_quant_core::money::Money;
+use finstack_quant_core::math::stats::RealizedVarMethod;
 use finstack_quant_core::money::fx::{FxMatrix, SimpleFxProvider};
-use finstack_quant_models::closed_form::bs_price;
-use finstack_quant_models::types::OptionMarketParams;
-use finstack_quant_models::volatility::variance_replication::carr_madan_forward_variance;
 use finstack_quant_valuations_core::instruments::Instrument;
+use finstack_quant_valuations_core::instruments::pricing::variance_observations::{
+    VariancePhase, VariancePublication,
+};
+use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
 use std::sync::Arc;
 use time::macros::date;
 
-fn build_market(as_of: Date) -> MarketContext {
-    let usd_curve = DiscountCurve::builder("USD-OIS")
-        .base_date(as_of)
-        .knots([(0.0, 1.0), (1.0, (-0.03_f64).exp())])
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+const OPEN: Date = date!(2025 - 01 - 06);
+const YEAR: Date = date!(2026 - 01 - 06);
+const TWO_YEARS: Date = date!(2027 - 01 - 06);
+
+fn contract(start: Date, maturity: Date, cutoff: Date, frequency: Tenor) -> FxVarianceSwap {
+    let mut swap = FxVarianceSwap::example().expect("example");
+    swap.start_date = start;
+    swap.maturity = maturity;
+    swap.settlement_date = maturity;
+    swap.publication = VariancePublication::released(cutoff);
+    swap.observation_frequency = frequency;
+    swap
+}
+
+fn series(id: &str, data: Vec<(Date, f64)>) -> ScalarTimeSeries {
+    ScalarTimeSeries::new(
+        id,
+        data,
+        None,
+        SeriesInterpolation::Step,
+        SeriesExtrapolation::Error,
+    )
+    .expect("series")
+    .with_authority(VariancePublication::released(OPEN).authority())
+    .expect("authority")
+}
+
+fn strip(first: f64, second: f64) -> VolSurface {
+    let strikes: Vec<_> = (1..=8000).map(|i| f64::from(i) * 0.0005).collect();
+    VolSurface::builder("EURUSD-VOL")
+        .expiries(&[1.0, 2.0])
+        .secondary_values(&strikes)
+        .secondary_axis(VolSurfaceAxis::Strike)
+        .quote_type(VolQuoteType::BlackLognormal)
+        .interpolation_mode(VolInterpolationMode::Vol)
+        .row(&vec![first; strikes.len()])
+        .row(&vec![second; strikes.len()])
         .build()
-        .expect("usd curve");
-    let eur_curve = DiscountCurve::builder("EUR-OIS")
-        .base_date(as_of)
-        .knots([(0.0, 1.0), (1.0, (-0.01_f64).exp())])
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .expect("eur curve");
+        .expect("surface")
+}
+
+fn live(spot: f64) -> FxMatrix {
     let provider = SimpleFxProvider::new();
     provider
-        .set_quotes(&[(Currency::EUR, Currency::USD, 1.10)])
-        .expect("valid rate");
-    let fx = FxMatrix::new(Arc::new(provider), None);
-    MarketContext::new()
-        .insert(usd_curve)
-        .expect("insert market curve")
-        .insert(eur_curve)
-        .expect("insert market curve")
-        .insert_fx(fx)
+        .set_quotes(&[(Currency::EUR, Currency::USD, spot)])
+        .expect("spot");
+    FxMatrix::new(Arc::new(provider), None)
 }
 
 fn zero_rate_market(as_of: Date, volatility: f64) -> MarketContext {
-    use finstack_quant_core::market_data::surfaces::{VolInterpolationMode, VolSurface};
-    let mut market = build_market(as_of);
+    let mut market = MarketContext::new();
     for id in ["USD-OIS", "EUR-OIS"] {
         market = market
             .insert(
                 DiscountCurve::builder(id)
                     .base_date(as_of)
                     .knots([(0.0, 1.0), (5.0, 1.0)])
-                    .day_count(finstack_quant_core::dates::DayCount::Act365F)
-                    .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
+                    .day_count(DayCount::Act365F)
+                    .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
                     .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
                     .build()
                     .expect("curve"),
             )
             .expect("insert market curve");
     }
-    let provider = SimpleFxProvider::new();
-    provider
-        .set_quotes(&[(Currency::EUR, Currency::USD, 1.0)])
-        .expect("spot");
-    let strikes: Vec<_> = (1..=400).map(|i| f64::from(i) * 0.01).collect();
-    let vols = vec![volatility; strikes.len()];
     market
-        .insert_fx(FxMatrix::new(Arc::new(provider), None))
-        .insert_surface(
-            VolSurface::builder("EURUSD-VOL")
-                .expiries(&[1.0, 3.0])
-                .secondary_values(&strikes)
-                .secondary_axis(VolSurfaceAxis::Strike)
-                .quote_type(VolQuoteType::BlackLognormal)
-                .interpolation_mode(VolInterpolationMode::Vol)
-                .row(&vols)
-                .row(&vols)
-                .build()
-                .expect("surface"),
-        )
+        .insert_fx(live(1.0))
+        .insert_surface(strip(volatility, volatility))
 }
 
 #[test]
 fn replication_rejects_non_black_and_non_strike_surfaces() {
     use finstack_quant_core::market_data::surfaces::VolSurface;
-    let swap = FxVarianceSwap::example().expect("swap");
+    let mut swap = FxVarianceSwap::example().expect("swap");
+    swap.publication.as_of = swap.start_date;
+    swap.publication.phase = VariancePhase::BeforeClose;
     let market = zero_rate_market(swap.start_date, 0.2);
     let base = market
         .get_surface(swap.vol_surface_id.as_str())
@@ -128,7 +143,8 @@ fn replication_rejects_non_black_and_non_strike_surfaces() {
         .expect("tenor surface"),
     ] {
         let context = market.clone().insert_surface(surface);
-        let error = replicated_variance_to(&swap, &context, swap.start_date, swap.maturity)
+        let error = swap
+            .value(&context, swap.start_date)
             .expect_err("Carr-Madan Black replication must enforce surface metadata");
         let text = error.to_string();
         assert!(
@@ -139,396 +155,13 @@ fn replication_rejects_non_black_and_non_strike_surfaces() {
 }
 
 #[test]
-fn fixed_returns_keep_the_same_denominator_before_final_fixing() {
-    use finstack_quant_core::dates::Tenor;
-    use finstack_quant_core::market_data::scalars::ScalarTimeSeries;
-    for frequency in [Tenor::daily(), Tenor::weekly(), Tenor::monthly()] {
-        for annualization in [252.0, 365.0] {
-            let mut swap = FxVarianceSwap::example().expect("example");
-            swap.start_date = date!(2025 - 01 - 08);
-            swap.maturity = if frequency == Tenor::daily() {
-                date!(2025 - 01 - 13)
-            } else {
-                date!(2025 - 05 - 08)
-            };
-            swap.observation_frequency = frequency;
-            swap.trading_days_per_year = annualization;
-            swap.strike_variance = 0.0;
-            let dates = observation_dates(&swap).expect("dates");
-            let final_date = *dates.last().expect("last");
-            let as_of = final_date - time::Duration::days(1);
-            let market = zero_rate_market(as_of, 0.00001);
-            // Exactly two known returns, +1% then -1%; all remaining
-            // historical closes and the final close are 1.0.
-            let observations: Vec<_> = dates
-                .iter()
-                .enumerate()
-                .map(|(i, &date)| (date, if i == 1 { 0.01_f64.exp() } else { 1.0 }))
-                .collect();
-            let control_observations = dates.iter().map(|&date| (date, 1.0)).collect();
-            let known = market.clone().insert_series(
-                ScalarTimeSeries::new(
-                    "EURUSD",
-                    observations,
-                    None,
-                    finstack_quant_core::market_data::scalars::SeriesInterpolation::Step,
-                    finstack_quant_core::market_data::scalars::SeriesExtrapolation::Error,
-                )
-                .expect("series"),
-            );
-            let control = market.insert_series(
-                ScalarTimeSeries::new(
-                    "EURUSD",
-                    control_observations,
-                    None,
-                    finstack_quant_core::market_data::scalars::SeriesInterpolation::Step,
-                    finstack_quant_core::market_data::scalars::SeriesExtrapolation::Error,
-                )
-                .expect("series"),
-            );
-            let before_difference = expected_variance(&swap, &known, as_of).expect("known")
-                - expected_variance(&swap, &control, as_of).expect("control");
-            let exact = annualization_factor(&swap) * 0.0002 / (dates.len() - 1) as f64;
-            assert!((before_difference - exact).abs() < 1e-12);
-            let settled = expected_variance(&swap, &known, final_date).expect("settled");
-            assert!((settled - exact).abs() < 1e-12);
-        }
-    }
-}
-
-#[test]
-fn forward_start_uses_only_the_observed_window_and_discrete_mean_correction() {
-    use finstack_quant_core::dates::Tenor;
-    use finstack_quant_core::market_data::surfaces::{VolInterpolationMode, VolSurface};
-    let as_of = date!(2025 - 01 - 06);
-    let mut swap = FxVarianceSwap::example().expect("example");
-    swap.start_date = date!(2026 - 01 - 06);
-    swap.maturity = date!(2027 - 01 - 06);
-    swap.observation_frequency = Tenor::monthly();
-    let dates = observation_dates(&swap).expect("dates");
-    let times: Vec<_> = dates
-        .iter()
-        .map(|&date| {
-            swap.day_count
-                .year_fraction(as_of, date, DayCountContext::default())
-                .expect("time")
-        })
-        .collect();
-    // Deterministic instantaneous variance: 1% until year 1, then 17%.
-    // Both intervals together imply 30% annual vol at year 2.
-    let integrated = |time: f64| 0.01 * time.min(1.0) + 0.17 * (time - 1.0).max(0.0);
-    let strikes: Vec<_> = (1..=800).map(|i| f64::from(i) * 0.005).collect();
-    let mut surface = VolSurface::builder("EURUSD-VOL")
-        .expiries(&times)
-        .secondary_values(&strikes)
-        .secondary_axis(VolSurfaceAxis::Strike)
-        .quote_type(VolQuoteType::BlackLognormal)
-        .interpolation_mode(VolInterpolationMode::Vol);
-    for &time in &times {
-        surface = surface.row(&vec![(integrated(time) / time).sqrt(); strikes.len()]);
-    }
-    let market = zero_rate_market(as_of, 0.1).insert_surface(surface.build().expect("surface"));
-    let expected = times
-        .windows(2)
-        .map(|window| {
-            let q = integrated(window[1]) - integrated(window[0]);
-            q + 0.25 * q * q
-        })
-        .sum::<f64>()
-        * annualization_factor(&swap)
-        / (dates.len() - 1) as f64;
-    let actual = expected_variance(&swap, &market, as_of).expect("forward variance");
-    assert!(
-        (actual - expected).abs() < 0.00005,
-        "{actual} vs {expected}"
-    );
-    let mut earlier = swap;
-    earlier.start_date = as_of;
-    let earlier_value = expected_variance(&earlier, &market, as_of).expect("earlier start");
-    assert!(actual > earlier_value + 0.04);
-}
-
-#[test]
-fn fx_variance_vega_reprices_the_same_sample_normalized_model() {
-    use crate::fx_variance_swap::metrics::VegaCalculator;
-    use finstack_quant_core::dates::Tenor;
-    use finstack_quant_valuations_core::metrics::bump_surface_vol_absolute;
-    use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext};
-    let as_of = date!(2025 - 01 - 06);
-    let mut swap = FxVarianceSwap::example().expect("example");
-    swap.start_date = date!(2026 - 01 - 06);
-    swap.maturity = date!(2027 - 01 - 06);
-    swap.observation_frequency = Tenor::monthly();
-    let market = zero_rate_market(as_of, 0.2);
-    let up = bump_surface_vol_absolute(&market, "EURUSD-VOL", 0.01).expect("up");
-    let down = bump_surface_vol_absolute(&market, "EURUSD-VOL", -0.01).expect("down");
-    let expected = (swap.value(&up, as_of).expect("up PV").amount()
-        - swap.value(&down, as_of).expect("down PV").amount())
-        / 2.0;
-    let base = swap.value(&market, as_of).expect("base");
-    let mut context = MetricContext::new(
-        Arc::new(swap),
-        Arc::new(market),
-        as_of,
-        base,
-        MetricContext::default_config(),
-    );
-    let actual = VegaCalculator.calculate(&mut context).expect("vega");
-    assert!((actual - expected).abs() < 1e-6);
-}
-
-#[test]
-fn negative_forward_variation_is_rejected() {
-    use finstack_quant_core::dates::Tenor;
-    use finstack_quant_core::market_data::surfaces::{VolInterpolationMode, VolSurface};
-    let as_of = date!(2025 - 01 - 06);
-    let mut swap = FxVarianceSwap::example().expect("example");
-    swap.start_date = date!(2026 - 01 - 06);
-    swap.maturity = date!(2027 - 01 - 06);
-    swap.observation_frequency = Tenor::annual();
-    let strikes: Vec<_> = (1..=400).map(|i| f64::from(i) * 0.01).collect();
-    let high = vec![0.4; strikes.len()];
-    let low = vec![0.1; strikes.len()];
-    let surface = VolSurface::builder("EURUSD-VOL")
-        .expiries(&[1.0, 2.0])
-        .secondary_values(&strikes)
-        .secondary_axis(VolSurfaceAxis::Strike)
-        .quote_type(VolQuoteType::BlackLognormal)
-        .interpolation_mode(VolInterpolationMode::Vol)
-        .row(&high)
-        .row(&low)
-        .build()
-        .expect("surface");
-    let market = zero_rate_market(as_of, 0.1).insert_surface(surface);
-    assert!(
-        expected_variance(&swap, &market, as_of)
-            .expect_err("calendar arbitrage")
-            .to_string()
-            .contains("negative forward variation")
-    );
-}
-
-#[test]
-fn ohlc_forecast_is_explicitly_unsupported_but_single_bar_realization_works() {
-    use finstack_quant_core::market_data::scalars::ScalarTimeSeries;
-    use finstack_quant_core::math::stats::RealizedVarMethod;
-    let as_of = date!(2025 - 01 - 06);
-    let mut swap = FxVarianceSwap::example().expect("example");
-    swap.start_date = as_of;
-    swap.maturity = date!(2025 - 01 - 08);
-    swap.realized_var_method = RealizedVarMethod::Parkinson;
-    swap.open_series_id = Some("OPEN".into());
-    swap.high_series_id = Some("HIGH".into());
-    swap.low_series_id = Some("LOW".into());
-    let mut market = zero_rate_market(as_of, 0.2);
-    for (name, value) in [
-        ("OPEN", 1.0),
-        ("HIGH", 1.01),
-        ("LOW", 0.99),
-        ("EURUSD", 1.0),
-    ] {
-        market = market.insert_series(
-            ScalarTimeSeries::new(
-                name,
-                vec![(as_of, value)],
-                None,
-                finstack_quant_core::market_data::scalars::SeriesInterpolation::Step,
-                finstack_quant_core::market_data::scalars::SeriesExtrapolation::Error,
-            )
-            .expect("series"),
-        );
-    }
-    let realized = partial_realized_variance(&swap, &market, as_of)
-        .expect("single bar")
-        .expect("parkinson accepts 1 bar");
-    let exact = (1.01_f64 / 0.99).ln().powi(2) * annualization_factor(&swap) / (4.0 * 2.0_f64.ln());
-    assert!((realized - exact).abs() < 1e-12);
-    assert!(
-        expected_variance(&swap, &market, as_of)
-            .expect_err("no OHLC model")
-            .to_string()
-            .contains("estimator-specific")
-    );
-}
-
-#[test]
-fn realized_fraction_uses_each_estimators_sample_count() {
-    use finstack_quant_core::math::stats::RealizedVarMethod;
-    let mut swap = FxVarianceSwap::example().expect("example");
-    swap.start_date = date!(2025 - 01 - 06);
-    swap.maturity = date!(2025 - 01 - 13);
-    let dates = observation_dates(&swap).expect("six business dates");
-    assert_eq!(dates.len(), 6);
-    for method in [
-        RealizedVarMethod::CloseToClose,
-        RealizedVarMethod::YangZhang,
-        RealizedVarMethod::Parkinson,
-        RealizedVarMethod::GarmanKlass,
-        RealizedVarMethod::RogersSatchell,
-    ] {
-        swap.realized_var_method = method;
-        let anchored = method == RealizedVarMethod::CloseToClose;
-        for (index, &date) in dates.iter().enumerate() {
-            let expected = if anchored {
-                index as f64 / 5.0
-            } else {
-                (index + 1) as f64 / 6.0
-            };
-            let actual = realized_fraction_by_observations(&swap, date).expect("fraction");
-            assert!(
-                (actual - expected).abs() < 1e-12,
-                "{method:?}: {actual} vs {expected}"
-            );
-        }
-    }
-}
-
-#[test]
-fn unfinished_return_includes_the_move_since_the_last_fixing() {
-    use finstack_quant_core::market_data::scalars::ScalarTimeSeries;
-    let as_of = date!(2025 - 01 - 12);
-    let mut swap = FxVarianceSwap::example().expect("example");
-    swap.start_date = date!(2025 - 01 - 08);
-    swap.maturity = date!(2025 - 01 - 13);
-    let dates = observation_dates(&swap).expect("dates");
-    let observations = dates
-        .iter()
-        .copied()
-        .filter(|&date| date <= as_of)
-        .map(|date| (date, 1.0))
-        .collect();
-    let provider = SimpleFxProvider::new();
-    provider
-        .set_quotes(&[(Currency::EUR, Currency::USD, 1.02)])
-        .expect("spot");
-    let market = zero_rate_market(as_of, 0.2)
-        .insert_fx(FxMatrix::new(Arc::new(provider), None))
-        .insert_series(
-            ScalarTimeSeries::new(
-                "EURUSD",
-                observations,
-                None,
-                finstack_quant_core::market_data::scalars::SeriesInterpolation::Step,
-                finstack_quant_core::market_data::scalars::SeriesExtrapolation::Error,
-            )
-            .expect("series"),
-        );
-    let q = cumulative_variation(&swap, &market, as_of, swap.maturity).expect("future variation");
-    let mean = 1.02_f64.ln() - 0.5 * q;
-    let expected = annualization_factor(&swap) * (q + mean * mean) / 3.0;
-    let actual = expected_variance(&swap, &market, as_of).expect("variance");
-    assert!((actual - expected).abs() < 1e-12);
-    let without_partial_move = annualization_factor(&swap) * (q + 0.25 * q * q) / 3.0;
-    assert!((actual - without_partial_move).abs() > 0.01);
-}
-
-#[test]
-fn fully_observed_ohlc_settlement_preserves_estimator_definitions() {
-    use finstack_quant_core::market_data::scalars::ScalarTimeSeries;
-    use finstack_quant_core::math::stats::RealizedVarMethod;
-    let mut swap = FxVarianceSwap::example().expect("example");
-    swap.start_date = date!(2025 - 01 - 06);
-    swap.maturity = date!(2025 - 01 - 09);
-    swap.open_series_id = Some("OPEN".into());
-    swap.high_series_id = Some("HIGH".into());
-    swap.low_series_id = Some("LOW".into());
-    let dates = observation_dates(&swap).expect("four bars");
-    assert_eq!(dates.len(), 4);
-    let mut market = zero_rate_market(swap.start_date, 0.2);
-    for (id, first, later) in [
-        ("OPEN", 1.0, 1.0),
-        ("EURUSD", 1.0, 1.0),
-        ("HIGH", 1.2, 1.01),
-        ("LOW", 0.8, 0.99),
-    ] {
-        let mut observations: Vec<_> = dates
-            .iter()
-            .enumerate()
-            .map(|(i, &date)| (date, if i == 0 { first } else { later }))
-            .collect();
-        if id == "EURUSD" {
-            observations.insert(0, (date!(2025 - 01 - 03), 1.0));
-        }
-        market = market.insert_series(
-            ScalarTimeSeries::new(
-                id,
-                observations,
-                None,
-                finstack_quant_core::market_data::scalars::SeriesInterpolation::Step,
-                finstack_quant_core::market_data::scalars::SeriesExtrapolation::Error,
-            )
-            .expect("series"),
-        );
-    }
-    let range_mean = ((1.2_f64 / 0.8).ln().powi(2) + 3.0 * (1.01_f64 / 0.99).ln().powi(2)) / 4.0;
-    let rs_first = 1.2_f64.ln().powi(2) + 0.8_f64.ln().powi(2);
-    let rs_later = 1.01_f64.ln().powi(2) + 0.99_f64.ln().powi(2);
-    for (method, per_period) in [
-        (
-            RealizedVarMethod::Parkinson,
-            range_mean / (4.0 * 2.0_f64.ln()),
-        ),
-        (RealizedVarMethod::GarmanKlass, 0.5 * range_mean),
-        (
-            RealizedVarMethod::RogersSatchell,
-            (rs_first + 3.0 * rs_later) / 4.0,
-        ),
-        // Four target bars follow the separately observed Friday close.
-        (
-            RealizedVarMethod::YangZhang,
-            (1.0 - 0.34 / (1.34 + 5.0 / 3.0)) * (rs_first + 3.0 * rs_later) / 4.0,
-        ),
-    ] {
-        swap.realized_var_method = method;
-        swap.previous_close_date =
-            (method == RealizedVarMethod::YangZhang).then_some(date!(2025 - 01 - 03));
-        let expected = annualization_factor(&swap) * per_period;
-        let actual = expected_variance(&swap, &market, swap.maturity).expect("settlement variance");
-        assert!(
-            (actual - expected).abs() < 1e-12,
-            "{method:?}: {actual} vs {expected}"
-        );
-        let pv = swap
-            .value(&market, swap.maturity)
-            .expect("settlement PV")
-            .amount();
-        assert!((pv - swap.payoff(expected).expect("payoff").amount()).abs() < 1e-7);
-    }
-}
-
-#[test]
-fn fx_variance_swap_pricer_compute_pv_matches_instrument_value() {
-    use finstack_quant_core::market_data::scalars::ScalarTimeSeries;
-    let swap = FxVarianceSwap::example().expect("example");
-    let as_of = date!(2025 - 01 - 02);
-    let observations = observation_dates(&swap)
-        .expect("observation schedule")
-        .into_iter()
-        .map(|date| (date, 1.10))
-        .collect();
-    let series = ScalarTimeSeries::new(
-        "EURUSD",
-        observations,
-        None,
-        finstack_quant_core::market_data::scalars::SeriesInterpolation::Step,
-        finstack_quant_core::market_data::scalars::SeriesExtrapolation::Error,
-    )
-    .expect("series");
-    let market = build_market(as_of).insert_series(series);
-
-    let via_pricer = compute_pv(&swap, &market, as_of).expect("pricer pv");
-    let via_instrument = swap.value(&market, as_of).expect("instrument pv");
-
-    assert_eq!(via_pricer, via_instrument);
-}
-
-#[test]
 fn multi_day_tenor_steps_in_business_observations() {
     use finstack_quant_core::dates::{Tenor, TenorUnit};
 
     let mut swap = FxVarianceSwap::example().expect("example");
     swap.start_date = date!(2025 - 01 - 03); // Friday
     swap.maturity = date!(2025 - 01 - 15);
+    swap.settlement_date = swap.maturity;
     swap.observation_frequency = Tenor::new(2, TenorUnit::Days).expect("valid tenor fixture");
 
     let dates = observation_dates(&swap).expect("observation schedule");
@@ -545,623 +178,562 @@ fn multi_day_tenor_steps_in_business_observations() {
     assert_eq!(annualization_factor(&swap), 26.0);
 }
 
-/// The full sample denominator is identical before and at settlement;
-/// calendar-time weights do not change already fixed return contributions.
 #[test]
-fn fx_seasoned_mtm_uses_contractual_sample_normalization() {
-    use finstack_quant_core::dates::{DayCount, Tenor};
-    use finstack_quant_core::market_data::scalars::ScalarTimeSeries;
-    use finstack_quant_core::market_data::surfaces::{VolInterpolationMode, VolSurface};
-    use finstack_quant_core::math::stats::RealizedVarMethod;
-    use finstack_quant_core::types::Attributes;
-    use finstack_quant_core::types::{CurveId, InstrumentId};
-    use finstack_quant_valuations_core::instruments::PayReceive;
-
-    let start = date!(2025 - 01 - 06); // Monday
-    let maturity = date!(2025 - 06 - 30); // Monday
-    let as_of = date!(2025 - 06 - 27); // Friday, near maturity
-
-    let swap = FxVarianceSwap::builder()
-        .id(InstrumentId::new("FXVAR-SEASONED"))
-        .base_currency(Currency::EUR)
-        .quote_currency(Currency::USD)
-        .spot_id("EURUSD".into())
-        .notional(Money::from((1_000_000_i64, Currency::USD)))
-        .strike_variance(0.04)
-        .start_date(start)
-        .maturity(maturity)
-        .observation_frequency(Tenor::daily())
-        .base_calendar_id("TARGET2".into())
-        .quote_calendar_id("USNY".into())
-        .realized_var_method(RealizedVarMethod::CloseToClose)
-        .side(PayReceive::Receive)
-        .domestic_discount_curve_id(CurveId::new("USD-OIS"))
-        .foreign_discount_curve_id(CurveId::new("EUR-OIS"))
-        .vol_surface_id(CurveId::new("EURUSD-VOL"))
-        .day_count(DayCount::Act365F)
-        .attributes(Attributes::new())
-        .build()
-        .expect("seasoned fx swap");
-
-    let count_w = realized_fraction_by_observations(&swap, as_of).expect("observation fraction");
-    // Calendar-time weight over the observation window: the counterfactual
-    // the observation-count weighting replaces.
-    let final_observation = *observation_dates(&swap)
-        .expect("observation schedule")
-        .last()
-        .expect("observation dates");
-    let time_w = swap
-        .day_count
-        .year_fraction(swap.start_date, as_of, DayCountContext::default())
-        .expect("elapsed")
-        / swap
-            .day_count
-            .year_fraction(
-                swap.start_date,
-                final_observation,
-                DayCountContext::default(),
-            )
-            .expect("window");
-    assert!(
-        (count_w - time_w).abs() > 1e-4,
-        "schedule must make count weight ({count_w}) differ from time weight ({time_w})"
-    );
-
-    // Close series over every past observation date with a non-trivial
-    // return path so realized variance != forward variance.
-    let past: Vec<Date> = observation_dates(&swap)
-        .expect("observation schedule")
-        .into_iter()
-        .filter(|&d| d <= as_of)
-        .collect();
-    let obs: Vec<(Date, f64)> = past
-        .iter()
-        .enumerate()
-        .map(|(i, &d)| (d, 1.10 * (1.0 + 0.002 * (i as f64 % 3.0 - 1.0))))
-        .collect();
-    let series = ScalarTimeSeries::new(
-        "EURUSD",
-        obs,
-        None,
-        finstack_quant_core::market_data::scalars::SeriesInterpolation::Step,
-        finstack_quant_core::market_data::scalars::SeriesExtrapolation::Error,
-    )
-    .expect("series");
-    let surface = VolSurface::builder("EURUSD-VOL")
-        .expiries(&[1.0])
-        .secondary_values(&[0.9, 1.1, 1.3])
-        .secondary_axis(VolSurfaceAxis::Strike)
-        .quote_type(VolQuoteType::BlackLognormal)
-        .interpolation_mode(VolInterpolationMode::Vol)
-        .row(&[0.12, 0.10, 0.12])
-        .build()
-        .expect("surface");
-    let market = build_market(as_of)
-        .insert_series(series)
-        .insert_surface(surface);
-
-    let pv = compute_pv(&swap, &market, as_of).expect("seasoned fx pv");
-
-    let realized = partial_realized_variance(&swap, &market, as_of)
-        .expect("realized")
-        .expect("completed returns");
-    let forward = remaining_forward_variance(&swap, &market, as_of)
-        .expect("forward")
-        .expect("pending returns");
-    let expected_var = realized * count_w + forward * (1.0 - count_w);
-    let dom = market.get_discount("USD-OIS").expect("curve");
-    // Date-based discounting, matching the pricer (item 4).
-    let df = dom
-        .df_between_dates(as_of, swap.maturity)
-        .expect("date-based df");
-    let expected_pv = swap
-        .payoff(expected_var)
-        .expect("valid payoff")
-        .checked_mul_f64(df)
-        .expect("finite discount factor");
-
-    assert!(
-        (pv.amount() - expected_pv.amount()).abs() < 1e-6,
-        "FX seasoned MTM must preserve the sample denominator: pv={} expected={}",
-        pv.amount(),
-        expected_pv.amount()
-    );
-
-    let count_var = realized * time_w + forward * (1.0 - time_w);
-    let count_pv = swap
-        .payoff(count_var)
-        .expect("valid payoff")
-        .checked_mul_f64(df)
-        .expect("finite discount factor");
-    assert!(
-        (pv.amount() - count_pv.amount()).abs() > 1e-6,
-        "FX seasoned MTM must differ from calendar-time weighting"
-    );
-}
-
-/// W39 regression: `remaining_forward_variance` must recover the GK forward
-/// via date-based discount factors. The buggy code calls `curve.df(yf(as_of,
-/// mat))`, which looks up the *spot* DF at `yf(as_of, mat)` years from the
-/// curve's `base_date` — i.e. the wrong time point on the curve's axis.
-/// The correct DF for the period `[as_of, mat]` is
-/// `curve.df_between_dates(as_of, mat)` = `df(yf(base, mat)) / df(yf(base, as_of))`.
-///
-/// These two differ whenever the curve is non-flat (i.e. the spot rate at
-/// `yf(as_of, mat)` from `base` ≠ the forward rate over `[as_of, mat]`).
-/// The fixture uses a three-knot stepped curve (r_high for [0, as_of],
-/// r_low for [as_of, mat]) so the two lookups diverge materially.
-#[test]
-fn fx_variance_swap_forward_recovery_is_date_based() {
-    use finstack_quant_core::dates::{DayCount, DayCountContext, Tenor};
-    use finstack_quant_core::market_data::surfaces::{VolInterpolationMode, VolSurface};
-    use finstack_quant_core::math::stats::RealizedVarMethod;
-    use finstack_quant_core::types::Attributes;
-    use finstack_quant_core::types::{CurveId, InstrumentId};
-    use finstack_quant_valuations_core::instruments::PayReceive;
-
-    // Three dates:
-    //   base_date  = 2025-01-02  (curve anchor)
-    //   as_of      = 2025-07-01  (~0.5y from base)
-    //   maturity   = 2026-01-02  (~1.0y from base, ~0.5y from as_of)
-    //
-    // Stepped (non-flat) curves so the spot DF at `yf(as_of, mat)` from base
-    // is materially different from the forward DF over `[as_of, mat]`:
-    //   Domestic: r_near = 10% for [base, as_of], r_far = 0% for [as_of, mat].
-    //     df_between(as_of, mat) ≈ 1.0  (zero rate going forward)
-    //     dom.df(yf(as_of,mat) ≈ 0.5) ≈ exp(-0.10*0.5) ≈ 0.951 (WRONG — reads near segment)
-    //   Foreign: r_near = 0% for [base, as_of], r_far = 10% for [as_of, mat].
-    //     df_between(as_of, mat) ≈ exp(-0.10*0.5) ≈ 0.951
-    //     for_curve.df(0.5)      ≈ 1.0             (WRONG — reads near segment)
-    //
-    //   Date-based fwd  ≈ spot * exp((r_d=0 − r_f=0.10) * 0.5) ≈ 1.10 * 0.951 ≈ 1.046
-    //   Axis-buggy  fwd ≈ spot * exp((r_d≈10% − r_f≈0%) * 0.5) ≈ 1.10 * 1.051 ≈ 1.156
-    //   Gap ≈ 0.11 >> 1e-3.
-    //
-    // Vol surface has a strong strike slope so replicated variance is
-    // sensitive to the recovered forward.
-    let curve_base = date!(2025 - 01 - 02);
-    let as_of = date!(2025 - 07 - 01);
-    let start = date!(2025 - 07 - 02);
-    let maturity = date!(2026 - 01 - 02);
-
-    // Knot times in Act365F from curve_base.
-    // t_near ≈ yf(2025-01-02, 2025-07-01) = 180/365 ≈ 0.4932
-    // t_mat  ≈ yf(2025-01-02, 2026-01-02) = 365/365 = 1.0000
-    let t_near: f64 = 0.4932;
-    let t_mat: f64 = 1.0000;
-
-    // Domestic: r_near = 10%, r_far = 0%.
-    let df_near_dom = (-0.10_f64 * t_near).exp();
-    let df_mat_dom = df_near_dom; // exp(-0 * segment) = 1, so no further discount
-
-    // Foreign: r_near = 0%, r_far = 10%.
-    let df_near_for = 1.0_f64; // exp(-0 * t_near) = 1
-    let df_mat_for = df_near_for * (-0.10_f64 * (t_mat - t_near)).exp();
-
-    let usd_curve = DiscountCurve::builder("USD-OIS")
-        .base_date(curve_base)
-        .day_count(DayCount::Act365F)
-        .knots([(0.0, 1.0), (t_near, df_near_dom), (t_mat, df_mat_dom)])
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .expect("usd curve");
-    let eur_curve = DiscountCurve::builder("EUR-OIS")
-        .base_date(curve_base)
-        .day_count(DayCount::Act365F)
-        .knots([(0.0, 1.0), (t_near, df_near_for), (t_mat, df_mat_for)])
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .expect("eur curve");
-    let provider = SimpleFxProvider::new();
-    provider
-        .set_quotes(&[(Currency::EUR, Currency::USD, 1.10)])
-        .expect("valid rate");
-    // Dense wings support Carr-Madan replication while preserving a strong slope.
-    let surface = VolSurface::builder("EURUSD-VOL")
-        .expiries(&[1.0])
-        .secondary_values(&[0.80, 0.90, 1.00, 1.10, 1.20, 1.30])
-        .secondary_axis(VolSurfaceAxis::Strike)
-        .quote_type(VolQuoteType::BlackLognormal)
-        .interpolation_mode(VolInterpolationMode::Vol)
-        .row(&[0.34, 0.30, 0.24, 0.18, 0.10, 0.05])
-        .build()
-        .expect("surface");
-    let market = MarketContext::new()
-        .insert(usd_curve)
-        .expect("insert market curve")
-        .insert(eur_curve)
-        .expect("insert market curve")
-        .insert_fx(FxMatrix::new(Arc::new(provider), None))
-        .insert_surface(surface);
-
-    let swap = FxVarianceSwap::builder()
-        .id(InstrumentId::new("FXVAR-FWD-W39"))
-        .base_currency(Currency::EUR)
-        .quote_currency(Currency::USD)
-        .spot_id("EURUSD".into())
-        .notional(Money::from((1_000_000_i64, Currency::USD)))
-        .strike_variance(0.04)
-        .start_date(start)
-        .maturity(maturity)
-        .observation_frequency(Tenor::daily())
-        .base_calendar_id("TARGET2".into())
-        .quote_calendar_id("USNY".into())
-        .realized_var_method(RealizedVarMethod::CloseToClose)
-        .side(PayReceive::Receive)
-        .domestic_discount_curve_id(CurveId::new("USD-OIS"))
-        .foreign_discount_curve_id(CurveId::new("EUR-OIS"))
-        .vol_surface_id(CurveId::new("EURUSD-VOL"))
-        .day_count(DayCount::Act365F)
-        .attributes(Attributes::new())
-        .build()
-        .expect("pre-start fx swap");
-
-    // ── Verify the fixture exposes a meaningful gap ───────────────────────
-    let dom = market.get_discount("USD-OIS").expect("usd curve");
-    let for_curve = market.get_discount("EUR-OIS").expect("eur curve");
-
-    // Correct: forward DF from as_of to maturity.
-    let df_dom_date = dom.df_between_dates(as_of, maturity).expect("date df dom");
-    let df_for_date = for_curve
-        .df_between_dates(as_of, maturity)
-        .expect("date df for");
-
-    // Buggy: spot DF at yf(as_of, mat) from base_date.
-    let t_dom_axis = dom
-        .day_count()
-        .year_fraction(as_of, maturity, DayCountContext::default())
-        .expect("yf dom");
-    let t_for_axis = for_curve
-        .day_count()
-        .year_fraction(as_of, maturity, DayCountContext::default())
-        .expect("yf for");
-    let df_dom_bug = dom.df(t_dom_axis.max(0.0)).expect("df");
-    let df_for_bug = for_curve.df(t_for_axis.max(0.0)).expect("df");
-
-    assert!(
-        (df_dom_date - df_dom_bug).abs() > 1e-3,
-        "fixture must expose domestic DF gap: date={df_dom_date} axis={df_dom_bug}"
-    );
-    assert!(
-        (df_for_date - df_for_bug).abs() > 1e-3,
-        "fixture must expose foreign DF gap: date={df_for_date} axis={df_for_bug}"
-    );
-
-    // ── Derive expected (date-based) and buggy forwards ───────────────────
-    let spot = 1.10_f64;
-    let t = swap
-        .day_count
-        .year_fraction(as_of, maturity, DayCountContext::default())
-        .expect("yf");
-    let r_d_date =
-        finstack_quant_valuations_core::instruments::pricing::discounting::zero_rate_from_df(
-            df_dom_date,
-            t,
-            "dom",
-        )
-        .expect("r_d date");
-    let r_f_date =
-        finstack_quant_valuations_core::instruments::pricing::discounting::zero_rate_from_df(
-            df_for_date,
-            t,
-            "for",
-        )
-        .expect("r_f date");
-    let fwd_expected = spot * ((r_d_date - r_f_date) * t).exp();
-
-    let r_d_bug =
-        finstack_quant_valuations_core::instruments::pricing::discounting::zero_rate_from_df(
-            df_dom_bug, t, "dom",
-        )
-        .expect("r_d bug");
-    let r_f_bug =
-        finstack_quant_valuations_core::instruments::pricing::discounting::zero_rate_from_df(
-            df_for_bug, t, "for",
-        )
-        .expect("r_f bug");
-    let fwd_bug = spot * ((r_d_bug - r_f_bug) * t).exp();
-
-    assert!(
-        (fwd_expected - fwd_bug).abs() > 1e-3,
-        "fixture must produce different GK forwards: date={fwd_expected} axis={fwd_bug}"
-    );
-
-    // ── Assert the fixed pricer uses the date-based forward ───────────────
-    // Recompute Carr-Madan with each candidate forward and assert the pricer
-    // follows the date-based one.
-    let surface_ref = market.get_surface("EURUSD-VOL").expect("surface");
-    let strikes = surface_ref.secondary_values();
-    let vol_fn = |t_exp: f64, k: f64| {
-        finstack_quant_models::volatility::get_surface_vol_clamped(&surface_ref, t_exp, k)
-    };
-    let replicate = |forward, rate, dividend_yield| {
-        carr_madan_forward_variance(
-            strikes,
-            forward,
-            rate,
-            t,
-            vol_fn,
-            |strike, volatility, option_type| {
-                bs_price(&OptionMarketParams {
-                    spot,
-                    strike,
-                    rate,
-                    dividend_yield,
-                    volatility,
-                    time_to_expiry: t,
-                    option_type,
-                })
-            },
-        )
-    };
-    let expected_variance =
-        replicate(fwd_expected, r_d_date, r_f_date).expect("date-based replication");
-    let bug_variance = replicate(fwd_bug, r_d_bug, r_f_bug).expect("axis-bug replication");
-
-    let actual = replicated_variance_to(&swap, &market, as_of, maturity)
-        .expect("forward variance must succeed");
-
-    if (expected_variance - bug_variance).abs() > 1e-8 {
-        assert!(
-            (actual - expected_variance).abs() < (actual - bug_variance).abs(),
-            "remaining_forward_variance must use date-based forward: \
-             actual={actual} date_expected={expected_variance} axis_bug={bug_variance}"
-        );
+fn fixed_closes_use_the_elected_cadence_and_independent_annualization() {
+    // Each path has one exact 1% close move. Annualized uncentered log square
+    // evaluated independently for 252, 365, 52 and 12 observations per year.
+    for (end, frequency, sessions, target) in [
+        (
+            date!(2025 - 01 - 07),
+            Tenor::daily(),
+            252.0,
+            0.024950289190052228,
+        ),
+        (
+            date!(2025 - 01 - 07),
+            Tenor::daily(),
+            365.0,
+            0.03613831569194073,
+        ),
+        (
+            date!(2025 - 01 - 13),
+            Tenor::weekly(),
+            252.0,
+            0.00514847237255046,
+        ),
+        (
+            date!(2025 - 02 - 06),
+            Tenor::monthly(),
+            252.0,
+            0.0011881090090501063,
+        ),
+    ] {
+        let mut swap = contract(OPEN, end, end, frequency);
+        swap.trading_days_per_year = sessions;
+        let market =
+            MarketContext::new().insert_series(series("EURUSD", vec![(OPEN, 1.0), (end, 1.01)]));
+        let actual = swap
+            .partial_realized_variance(&market, end)
+            .unwrap()
+            .unwrap();
+        assert!((actual - target).abs() < 1e-14, "{actual}");
+        assert_eq!(swap.remaining_forward_variance(&market, end).unwrap(), None);
     }
 }
 
-/// Item 4 regression: the terminal PV discount must be date-based. When the
-/// discount curve's `base_date` precedes `as_of`, `dom.df(yf(as_of, mat))`
-/// reads the curve at the wrong point on its time axis; the correct factor
-/// is `dom.df_between_dates(as_of, maturity)`.
 #[test]
-fn fx_variance_swap_terminal_discount_is_date_based() {
-    use finstack_quant_core::dates::{DayCount, Tenor};
-    use finstack_quant_core::market_data::surfaces::{VolInterpolationMode, VolSurface};
-    use finstack_quant_core::math::stats::RealizedVarMethod;
-    use finstack_quant_core::types::Attributes;
-    use finstack_quant_core::types::{CurveId, InstrumentId};
-    use finstack_quant_valuations_core::instruments::PayReceive;
-
-    // Curve base date is well before the valuation date (a stale-but-valid
-    // curve). `df(t)` is anchored at base_date, so feeding it
-    // `yf(as_of, maturity)` mis-discounts.
-    let curve_base = date!(2025 - 01 - 02);
-    let as_of = date!(2025 - 07 - 01);
-    let start = date!(2025 - 07 - 02);
-    let maturity = date!(2026 - 01 - 02);
-
-    let usd_curve = DiscountCurve::builder("USD-OIS")
-        .base_date(curve_base)
-        .day_count(DayCount::Act360)
-        .knots([(0.0, 1.0), (2.0, (-0.06_f64).exp())])
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .expect("usd curve");
-    let eur_curve = DiscountCurve::builder("EUR-OIS")
-        .base_date(curve_base)
-        .day_count(DayCount::Act360)
-        .knots([(0.0, 1.0), (2.0, (-0.02_f64).exp())])
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .expect("eur curve");
-    let provider = SimpleFxProvider::new();
-    provider
-        .set_quotes(&[(Currency::EUR, Currency::USD, 1.10)])
-        .expect("valid rate");
-    let surface = VolSurface::builder("EURUSD-VOL")
-        .expiries(&[1.0])
-        .secondary_values(&[0.9, 1.1, 1.3])
-        .secondary_axis(VolSurfaceAxis::Strike)
-        .quote_type(VolQuoteType::BlackLognormal)
-        .interpolation_mode(VolInterpolationMode::Vol)
-        .row(&[0.12, 0.10, 0.12])
-        .build()
-        .expect("surface");
-    let market = MarketContext::new()
-        .insert(usd_curve)
-        .expect("insert market curve")
-        .insert(eur_curve)
-        .expect("insert market curve")
-        .insert_fx(FxMatrix::new(Arc::new(provider), None))
-        .insert_surface(surface);
-
-    let swap = FxVarianceSwap::builder()
-        .id(InstrumentId::new("FXVAR-DISC"))
-        .base_currency(Currency::EUR)
-        .quote_currency(Currency::USD)
-        .spot_id("EURUSD".into())
-        .notional(Money::from((1_000_000_i64, Currency::USD)))
-        .strike_variance(0.04)
-        .start_date(start)
-        .maturity(maturity)
-        .observation_frequency(Tenor::daily())
-        .base_calendar_id("TARGET2".into())
-        .quote_calendar_id("USNY".into())
-        .realized_var_method(RealizedVarMethod::CloseToClose)
-        .side(PayReceive::Receive)
-        .domestic_discount_curve_id(CurveId::new("USD-OIS"))
-        .foreign_discount_curve_id(CurveId::new("EUR-OIS"))
-        .vol_surface_id(CurveId::new("EURUSD-VOL"))
-        .day_count(DayCount::Act365F)
-        .attributes(Attributes::new())
-        .build()
-        .expect("pre-start fx swap");
-
-    let pv = compute_pv(&swap, &market, as_of).expect("pre-start pv");
-
-    let forward = remaining_forward_variance(&swap, &market, as_of)
-        .expect("forward")
-        .expect("pre-start swap has pending forward variance");
-    let dom = market.get_discount("USD-OIS").expect("curve");
-    let df_correct = dom
-        .df_between_dates(as_of, maturity)
-        .expect("date-based df");
-    let expected_pv = swap
-        .payoff(forward)
-        .expect("valid payoff")
-        .checked_mul_f64(df_correct)
-        .expect("finite discount factor");
-    assert!(
-        (pv.amount() - expected_pv.amount()).abs() < 1e-6,
-        "terminal PV must use date-based discounting: pv={} expected={}",
-        pv.amount(),
-        expected_pv.amount()
+fn forward_start_variation_includes_the_discrete_mean_and_vega() {
+    let swap = contract(YEAR, TWO_YEARS, OPEN, Tenor::annual());
+    let market = zero_rate_market(OPEN, 0.2);
+    let pv = swap.value(&market, OPEN).expect("forward-start PV");
+    // W(2) - W(1) = .04, annual mean -0.02. Central +/-1 vol point
+    // differences of the same normal second moment give USD 4080.2.
+    assert!((pv.amount() - 400.0).abs() < 0.1, "{pv:?}");
+    let mut ctx = MetricContext::new(
+        Arc::new(swap),
+        Arc::new(market),
+        OPEN,
+        pv,
+        MetricContext::default_config(),
     );
-
-    // The buggy time-axis lookup gives a materially different factor.
-    let t_bug = swap
-        .day_count
-        .year_fraction(as_of, maturity, DayCountContext::default())
-        .expect("yf");
-    let df_bug = dom.df(t_bug.max(0.0)).expect("df");
-    assert!(
-        (df_correct - df_bug).abs() > 1e-4,
-        "fixture must expose the discount-axis bug: df_correct={df_correct} df_bug={df_bug}"
+    let expected = ExpectedVarianceCalculator.calculate(&mut ctx).unwrap();
+    assert!((expected - 0.0404).abs() < 1e-7, "{expected}");
+    let vega = VegaCalculator.calculate(&mut ctx).unwrap();
+    assert!((vega - 4080.2).abs() < 0.1, "{vega}");
+    assert_eq!(
+        VarianceVegaCalculator.calculate(&mut ctx).unwrap(),
+        1_000_000.0
     );
 }
 
 #[test]
-fn fx_variance_availability_completed_no_spot_and_work_cap() {
-    use finstack_quant_core::dates::DayCount;
-    use finstack_quant_core::market_data::scalars::ScalarTimeSeries;
-    use finstack_quant_core::market_data::surfaces::{VolInterpolationMode, VolSurface};
-    use finstack_quant_core::math::stats::RealizedVarMethod;
-
-    let mut swap = FxVarianceSwap::example().expect("example");
-    swap.start_date = date!(2025 - 01 - 06);
-    swap.maturity = date!(2025 - 01 - 10);
-    let dates = observation_dates(&swap).expect("dates");
-    assert!(dates.len() >= 4);
-
-    // Before start and with one close: partial_realized_variance returns Ok(None).
-    let pre_start_market = zero_rate_market(date!(2025 - 01 - 02), 0.2);
+fn negative_forward_variation_is_rejected() {
+    let swap = contract(YEAR, TWO_YEARS, OPEN, Tenor::annual());
+    let market = zero_rate_market(OPEN, 0.1).insert_surface(strip(0.4, 0.1));
+    let err = swap.value(&market, OPEN).expect_err("calendar arbitrage");
     assert!(
-        partial_realized_variance(&swap, &pre_start_market, date!(2025 - 01 - 02))
-            .expect("before start")
-            .is_none()
+        matches!(err, finstack_quant_core::Error::Validation(_)),
+        "{err}"
     );
-    let one_close_market = zero_rate_market(dates[0], 0.2).insert_series(
-        ScalarTimeSeries::new(
+}
+
+#[test]
+fn opening_phase_controls_the_partial_move_and_never_substitutes_live_spot() {
+    let mut swap = contract(OPEN, YEAR, OPEN, Tenor::annual());
+    let missing = zero_rate_market(OPEN, 0.2).insert_fx(live(1.02));
+    assert!(swap.value(&missing, OPEN).is_err());
+    assert!(
+        swap.realized_fraction_by_observations(&missing, OPEN)
+            .is_err()
+    );
+    let market = missing.insert_series(series("EURUSD", vec![(OPEN, 1.0)]));
+    assert_eq!(swap.partial_realized_variance(&market, OPEN).unwrap(), None);
+    assert_eq!(
+        swap.realized_fraction_by_observations(&market, OPEN)
+            .unwrap(),
+        0.0
+    );
+    // ln(1.02) offsets most of the -0.02 drift after official publication.
+    let released = swap
+        .remaining_forward_variance(&market, OPEN)
+        .unwrap()
+        .unwrap();
+    assert!((released - 0.04000003895598422).abs() < 1e-7, "{released}");
+    swap.publication.phase = VariancePhase::Unpublished;
+    assert!(swap.remaining_forward_variance(&market, OPEN).is_err());
+    swap.publication.phase = VariancePhase::BeforeClose;
+    let future = swap
+        .remaining_forward_variance(&market, OPEN)
+        .unwrap()
+        .unwrap();
+    assert!((future - 0.0404).abs() < 1e-7, "{future}");
+}
+
+#[test]
+fn seasoned_contract_keeps_completed_and_remaining_sample_denominators_distinct() {
+    let mut swap = contract(OPEN, TWO_YEARS, YEAR, Tenor::annual());
+    let market = zero_rate_market(YEAR, 0.2)
+        .insert_fx(live(1.01))
+        .insert_series(series(
             "EURUSD",
-            vec![(dates[0], 1.1)],
-            None,
-            finstack_quant_core::market_data::scalars::SeriesInterpolation::Step,
-            finstack_quant_core::market_data::scalars::SeriesExtrapolation::Error,
-        )
-        .expect("series"),
+            vec![(OPEN, 1.0), (YEAR, 1.01), (TWO_YEARS, 1.01)],
+        ));
+    // The first log square is fixed. One full-year normal second moment
+    // remains. The final stored fixing is unavailable at the middle cutoff.
+    assert_eq!(
+        swap.realized_fraction_by_observations(&market, YEAR)
+            .unwrap(),
+        0.5
     );
-    assert!(
-        partial_realized_variance(&swap, &one_close_market, dates[0])
-            .expect("single close")
-            .is_none()
+    let completed = swap
+        .partial_realized_variance(&market, YEAR)
+        .unwrap()
+        .unwrap();
+    assert!((completed - 0.00009900908408750885).abs() < 1e-16);
+    let pending = swap
+        .remaining_forward_variance(&market, YEAR)
+        .unwrap()
+        .unwrap();
+    assert!((pending - 0.0404).abs() < 1e-7, "{pending}");
+    let pv = swap.value(&market, YEAR).unwrap();
+    assert!((pv.amount() + 19750.495457956247).abs() < 0.1, "{pv:?}");
+    let mut ctx = MetricContext::new(
+        Arc::new(swap.clone()),
+        Arc::new(market.clone()),
+        YEAR,
+        pv,
+        MetricContext::default_config(),
     );
+    assert_eq!(
+        VarianceVegaCalculator.calculate(&mut ctx).unwrap(),
+        500000.0
+    );
+    let expected = ExpectedVarianceCalculator.calculate(&mut ctx).unwrap();
+    assert!((expected - 0.020249504542043755).abs() < 1e-7);
+    swap.publication = VariancePublication::released(TWO_YEARS);
+    assert_eq!(
+        swap.realized_fraction_by_observations(&market, TWO_YEARS)
+            .unwrap(),
+        1.0
+    );
+    let realized = swap
+        .partial_realized_variance(&market, TWO_YEARS)
+        .unwrap()
+        .unwrap();
+    assert!((realized - 0.000049504542043754425).abs() < 1e-16);
+}
 
-    // Completed swap with separate settlement requires no live FX spot or vol surface.
-    let final_obs = *dates.last().expect("final obs");
-    let settlement = date!(2025 - 01 - 15);
-    swap.settlement_date = Some(settlement);
-    let series = ScalarTimeSeries::new(
-        "EURUSD",
-        dates
-            .iter()
-            .enumerate()
-            .map(|(i, &d)| (d, 1.0 + 0.01 * i as f64))
-            .collect(),
-        None,
-        finstack_quant_core::market_data::scalars::SeriesInterpolation::Step,
-        finstack_quant_core::market_data::scalars::SeriesExtrapolation::Error,
-    )
-    .expect("series");
+#[test]
+fn value_dates_drive_carry_and_fixing_dates_drive_the_smile_clock() {
+    // Fri Jan 3 to adjusted Mon Jan 5 spans 367 days. T+2 value dates
+    // are Jan 7 in both years, giving exactly one year of 10% carry.
+    let start = date!(2025 - 01 - 03);
+    let mut swap = contract(start, date!(2026 - 01 - 03), start, Tenor::annual());
+    swap.settlement_date = date!(2026 - 01 - 05);
+    swap.fixing_value_lag_days = 2;
+    swap.day_count = DayCount::Act360;
     let dom = DiscountCurve::builder("USD-OIS")
-        .base_date(final_obs)
+        .base_date(date!(2025 - 01 - 01))
         .day_count(DayCount::Act365F)
-        .knots([(0.0, 1.0), (1.0, (-0.05_f64).exp())])
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
+        .knots([
+            (0.0, 1.0),
+            (1.0, 0.9048374180359595),
+            (2.0, 0.8187307530779818),
+        ])
+        .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
-        .expect("usd");
-    let completed_market = MarketContext::new()
+        .unwrap();
+    let clock = VolatilityClock::new(start, DayCount::Act365F, Default::default()).unwrap();
+    let market = zero_rate_market(start, 0.2)
         .insert(dom)
-        .expect("insert dom")
-        .insert_series(series);
+        .unwrap()
+        .insert_surface(strip(0.2, 0.2).with_expiry_clock(clock))
+        .insert_series(series("EURUSD", vec![(start, 1.0)]));
+    let pending = swap
+        .remaining_forward_variance(&market, start)
+        .unwrap()
+        .unwrap();
+    assert!((pending - 0.04660165584537437).abs() < 1e-7, "{pending}");
+}
 
+#[test]
+fn realized_ohlc_uses_target_bars_and_an_external_yang_zhang_anchor() {
+    let friday = date!(2025 - 01 - 03);
+    let tuesday = date!(2025 - 01 - 07);
+    let wednesday = date!(2025 - 01 - 08);
+    let end = date!(2025 - 01 - 09);
+    let mut swap = contract(OPEN, end, OPEN, Tenor::daily());
+    swap.open_series_id = Some("OPEN".into());
+    swap.high_series_id = Some("HIGH".into());
+    swap.low_series_id = Some("LOW".into());
+    let market = MarketContext::new()
+        .insert_series(series(
+            "OPEN",
+            vec![(OPEN, 1.), (tuesday, 1.), (wednesday, 1.), (end, 1.)],
+        ))
+        .insert_series(series(
+            "HIGH",
+            vec![(OPEN, 1.2), (tuesday, 1.01), (wednesday, 1.01), (end, 1.01)],
+        ))
+        .insert_series(series(
+            "LOW",
+            vec![(OPEN, 0.8), (tuesday, 0.99), (wednesday, 0.99), (end, 0.99)],
+        ))
+        .insert_series(series(
+            "EURUSD",
+            vec![
+                (friday, 1.),
+                (OPEN, 1.),
+                (tuesday, 1.),
+                (wednesday, 1.),
+                (end, 1.),
+            ],
+        ));
+    // Four independent range-estimator values at 252 bars/year. Flat
+    // openings and closes make the gap and open-to-close terms zero.
+    for (method, anchor, variance, cash) in [
+        (
+            RealizedVarMethod::Parkinson,
+            None,
+            3.762883420815407,
+            3722883.420815407,
+        ),
+        (
+            RealizedVarMethod::GarmanKlass,
+            None,
+            5.216464067827923,
+            5176464.067827923,
+        ),
+        (
+            RealizedVarMethod::RogersSatchell,
+            None,
+            5.268957722875704,
+            5228957.722875704,
+        ),
+        (
+            RealizedVarMethod::YangZhang,
+            Some(friday),
+            4.673133235366478,
+            4633133.235366479,
+        ),
+    ] {
+        swap.publication = VariancePublication::released(OPEN);
+        swap.realized_var_method = method;
+        swap.previous_close_date = anchor;
+        assert_eq!(
+            swap.realized_fraction_by_observations(&market, OPEN)
+                .unwrap(),
+            0.25
+        );
+        assert!(swap.value(&market, OPEN).is_err());
+        swap.publication = VariancePublication::released(end);
+        let actual = swap
+            .partial_realized_variance(&market, end)
+            .unwrap()
+            .unwrap();
+        assert!((actual - variance).abs() < 1e-12, "{method:?}: {actual}");
+        let pv = swap.value(&market, end).unwrap();
+        assert!((pv.amount() - cash).abs() < 1e-7, "{method:?}: {pv:?}");
+    }
+    swap.publication = VariancePublication::released(OPEN);
+    assert_eq!(swap.partial_realized_variance(&market, OPEN).unwrap(), None);
+    swap.previous_close_date = None;
+    assert!(swap.partial_realized_variance(&market, OPEN).is_err());
+    swap.realized_var_method = RealizedVarMethod::Parkinson;
+    let first = swap
+        .partial_realized_variance(&market, OPEN)
+        .unwrap()
+        .unwrap();
+    assert!((first - 14.942458666429914).abs() < 1e-12);
+}
+
+#[test]
+fn dense_long_forward_schedule_rejects_before_replication() {
+    let swap = contract(YEAR, TWO_YEARS, OPEN, Tenor::daily());
+    let market = zero_rate_market(OPEN, 0.2);
+    let error = swap.value(&market, OPEN).expect_err("aggregate work cap");
+    assert!(error.to_string().contains("work"), "{error}");
+}
+
+#[test]
+fn theta_simulates_only_newly_crossed_closes() {
+    let middle = date!(2025 - 01 - 07);
+    let end = date!(2025 - 01 - 08);
+    let swap = contract(OPEN, end, OPEN, Tenor::daily());
+    let market = MarketContext::new()
+        .insert_fx(live(1.0))
+        .insert_series(series(
+            "EURUSD",
+            vec![(OPEN, 1.0), (middle, 2.0), (end, 3.0)],
+        ));
+    let model = swap.default_model();
     assert!(
-        remaining_forward_variance(&swap, &completed_market, final_obs)
-            .expect("completed remaining")
+        swap.theta_observed_state(&market, OPEN, OPEN, model)
+            .unwrap()
             .is_none()
     );
-    let pv_at_final = compute_pv(&swap, &completed_market, final_obs).expect("pv without spot/vol");
-    assert!(pv_at_final.amount().is_finite() && pv_at_final.amount() != 0.0);
+    let rolled = swap
+        .theta_observed_state(&market, OPEN, end, model)
+        .unwrap()
+        .unwrap();
+    assert_eq!(rolled.value(&market, end).unwrap().amount(), -40000.0);
+    assert!(rolled.cashflow_export_terms(&market, end).is_err());
+    let cash = finstack_quant_valuations_core::metrics::collect_period_cash(
+        &swap,
+        &market,
+        OPEN,
+        date!(2025 - 01 - 09),
+        Currency::USD,
+    )
+    .unwrap();
+    assert_eq!(cash.total.amount(), -40000.0);
+    assert_eq!(cash.income.amount(), 0.0);
+    let paid = swap
+        .theta_observed_state(&market, OPEN, date!(2025 - 01 - 09), model)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        paid.value(&market, date!(2025 - 01 - 09)).unwrap().amount(),
+        0.0
+    );
+    assert_eq!(
+        market
+            .get_series("EURUSD")
+            .unwrap()
+            .get_value_exact(middle)
+            .unwrap(),
+        2.0
+    );
+    let missing = MarketContext::new().insert_fx(live(1.0));
+    assert!(
+        swap.theta_observed_state(&missing, OPEN, end, model)
+            .is_err()
+    );
+}
 
-    // Same-day unpaid cash at settlement includes factor 1.0; after settlement is zero.
-    let dom_settle = DiscountCurve::builder("USD-OIS")
-        .base_date(settlement)
+/// Independent "FX variance swap" decision, seasoned three-return case.
+/// The contractual April 6 close rolls to Monday April 7. March and April
+/// Black quotes have 27 and 59 ACT/365 days to expiry from February 7.
+/// The USD curve supplies log carries .01 and .005 against a flat EUR curve
+/// and the payment is on May 7. The absolute-strike mesh contributes O(h²)
+/// to the forward kink, with h=0.0001 and at most two strip endpoints.
+#[test]
+fn seasoned_three_return_decision_prices_the_market_and_signed_risk() {
+    use finstack_quant_core::money::Money;
+    use finstack_quant_valuations_core::metrics::sensitivities::dv01::{
+        Dv01CalculatorConfig, UnifiedDv01Calculator,
+    };
+    let as_of = date!(2025 - 02 - 07);
+    let mut swap = contract(OPEN, date!(2025 - 04 - 06), as_of, Tenor::monthly());
+    swap.settlement_date = date!(2025 - 05 - 07);
+    swap.notional = Money::from((1_000_i64, Currency::USD));
+    swap.strike_variance = 0.03;
+    let domestic = DiscountCurve::builder("USD-OIS")
+        .base_date(as_of)
         .day_count(DayCount::Act365F)
-        .knots([(0.0, 1.0), (1.0, (-0.05_f64).exp())])
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
+        .knots([
+            (0.0, 1.0),
+            (0.07397260273972603, 0.9900498337491681),
+            (0.16164383561643836, 0.9851119396030626),
+            (0.24383561643835616, 0.94),
+        ])
+        .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
         .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
         .build()
-        .expect("usd settle");
-    let settle_market = completed_market.insert(dom_settle).expect("update dom");
-    let realized_final = partial_realized_variance(&swap, &settle_market, settlement)
-        .expect("realized at settle")
-        .expect("all bars present");
-    let pv_at_settle = compute_pv(&swap, &settle_market, settlement).expect("pv on settle");
-    assert!(
-        (pv_at_settle.amount() - swap.payoff(realized_final).expect("payoff").amount()).abs()
-            < 1e-12
-    );
-    let pv_after_settle = compute_pv(&swap, &settle_market, settlement + time::Duration::days(1))
-        .expect("pv after settle");
-    assert_eq!(pv_after_settle.amount(), 0.0);
-
-    // Work cap rejects excessive pending-interval x strike replication grids before evaluating.
-    let mut big_swap = FxVarianceSwap::example().expect("example");
-    big_swap.start_date = date!(2025 - 01 - 02);
-    big_swap.maturity = date!(2025 - 10 - 31);
-    let big_dates = observation_dates(&big_swap).expect("big dates");
-    assert!(big_dates.len() > 201);
-    let strikes: Vec<f64> = (0..5_001).map(|i| 0.5 + 0.0002 * i as f64).collect();
-    let row = vec![0.15; strikes.len()];
-    let huge_surface = VolSurface::builder("EURUSD-VOL")
-        .expiries(&[1.0])
+        .unwrap();
+    let foreign = DiscountCurve::builder("EUR-OIS")
+        .base_date(as_of)
+        .day_count(DayCount::Act365F)
+        .knots([(0.0, 1.0), (1.0, 1.0)])
+        .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .build()
+        .unwrap();
+    let strikes: Vec<_> = (3500..=23500).map(|i| f64::from(i) * 0.0001).collect();
+    let surface = VolSurface::builder("EURUSD-VOL")
+        .expiries(&[0.07397260273972603, 0.16164383561643836])
         .secondary_values(&strikes)
         .secondary_axis(VolSurfaceAxis::Strike)
         .quote_type(VolQuoteType::BlackLognormal)
         .interpolation_mode(VolInterpolationMode::Vol)
-        .row(&row)
+        .row(&vec![0.36767538017276213; strikes.len()])
+        .row(&vec![0.3517510676022491; strikes.len()])
         .build()
-        .expect("huge surface");
-    let big_market = zero_rate_market(date!(2024 - 12 - 31), 0.15).insert_surface(huge_surface);
-    let cap_err = remaining_forward_variance(&big_swap, &big_market, date!(2024 - 12 - 31))
-        .expect_err("work cap must fail");
-    assert!(cap_err.to_string().contains("exceeds cap"));
-
-    // Yang-Zhang returns Ok(None) on 1 bar instead of fabricating an error or zero.
-    let mut yz_swap = swap;
-    yz_swap.realized_var_method = RealizedVarMethod::YangZhang;
-    yz_swap.open_series_id = Some("EURUSD".into());
-    yz_swap.high_series_id = Some("EURUSD".into());
-    yz_swap.low_series_id = Some("EURUSD".into());
-    let prev = date!(2025 - 01 - 03);
-    yz_swap.previous_close_date = Some(prev);
-    let yz_series = ScalarTimeSeries::new(
-        "EURUSD",
-        vec![(prev, 1.0), (dates[0], 1.01)],
-        None,
-        finstack_quant_core::market_data::scalars::SeriesInterpolation::Step,
-        finstack_quant_core::market_data::scalars::SeriesExtrapolation::Error,
-    )
-    .expect("yz series");
-    let yz_market = zero_rate_market(dates[0], 0.2).insert_series(yz_series);
-    assert!(
-        partial_realized_variance(&yz_swap, &yz_market, dates[0])
-            .expect("1 YZ bar")
-            .is_none()
+        .unwrap();
+    let market = MarketContext::new()
+        .insert(domestic)
+        .unwrap()
+        .insert(foreign)
+        .unwrap()
+        .insert_fx(live(1.0725081812542165))
+        .insert_surface(surface)
+        .insert_series(series(
+            "EURUSD",
+            vec![(OPEN, 1.0), (date!(2025 - 02 - 06), 1.030454533953517)],
+        ));
+    let realized = swap
+        .partial_realized_variance(&market, as_of)
+        .unwrap()
+        .unwrap();
+    assert!((realized - 0.0108).abs() < 1e-15);
+    let remaining = swap
+        .remaining_forward_variance(&market, as_of)
+        .unwrap()
+        .unwrap();
+    assert!((remaining - 0.13215).abs() < 1e-7, "{remaining}");
+    let pv = swap.value(&market, as_of).unwrap();
+    assert!((pv.amount() - 57.998).abs() < 0.0001, "{pv:?}");
+    let mut ctx = MetricContext::new(
+        Arc::new(swap),
+        Arc::new(market),
+        as_of,
+        pv,
+        MetricContext::default_config(),
     );
+    let expected = ExpectedVarianceCalculator.calculate(&mut ctx).unwrap();
+    assert!((expected - 0.0917).abs() < 1e-7, "{expected}");
+    let variance_vega = VarianceVegaCalculator.calculate(&mut ctx).unwrap();
+    assert!((variance_vega - 626.6666666666666).abs() < 1e-10);
+    // Analytical one-point parallel smile shock PV pair, USD 62.2418662021
+    // and 53.8744048186. Matched +/-1bp curve shifts leave FX carry fixed.
+    let smile_vega = VegaCalculator.calculate(&mut ctx).unwrap();
+    assert!(
+        (smile_vega - 4.183730691734578).abs() < 0.0001,
+        "{smile_vega}"
+    );
+    let dv01 = UnifiedDv01Calculator::new(Dv01CalculatorConfig::parallel_combined())
+        .calculate(&mut ctx)
+        .unwrap();
+    assert!((dv01 + 0.001414197808359315).abs() < 1e-8, "{dv01}");
+}
+
+#[test]
+fn unexpired_theta_rebases_only_the_held_quote_clock_even_before_the_first_close() {
+    let origin = date!(2025 - 01 - 03);
+    let swap = contract(
+        date!(2025 - 01 - 07),
+        date!(2026 - 01 - 07),
+        origin,
+        Tenor::annual(),
+    );
+    let clock = VolatilityClock::new(origin, DayCount::Act365F, Default::default()).unwrap();
+    let market =
+        zero_rate_market(origin, 0.2).insert_surface(strip(0.2, 0.2).with_expiry_clock(clock));
+    let conditioned = market.condition_from(origin, OPEN).unwrap();
+    // A stale standalone quote must fail. The held scenario preserves a
+    // full year of 20% volatility on the rebased grid, PV USD 400.
+    assert!(swap.value(&conditioned, OPEN).is_err());
+    let rolled = swap
+        .theta_observed_state(&market, origin, OPEN, swap.default_model())
+        .unwrap()
+        .expect("held source origin");
+    let pv = rolled.value(&conditioned, OPEN).unwrap();
+    assert!((pv.amount() - 400.0).abs() < 0.1, "{pv:?}");
+}
+
+#[test]
+fn every_price_must_use_the_ordered_pair_quote_leg() {
+    use finstack_quant_core::market_data::scalars::MarketScalar;
+    use finstack_quant_core::money::Money;
+    let swap = contract(OPEN, YEAR, OPEN, Tenor::annual());
+    let wrong = ScalarTimeSeries::new(
+        "EURUSD",
+        vec![(OPEN, 1.0)],
+        Some(Currency::EUR),
+        SeriesInterpolation::Step,
+        SeriesExtrapolation::Error,
+    )
+    .unwrap()
+    .with_authority(swap.publication.authority())
+    .unwrap();
+    let wrong_history = MarketContext::new().insert_series(wrong);
+    assert!(
+        swap.partial_realized_variance(&wrong_history, OPEN)
+            .is_err()
+    );
+    let wrong_live = MarketContext::new()
+        .insert_series(series("EURUSD", vec![(OPEN, 1.0)]))
+        .insert_price(
+            "EURUSD",
+            MarketScalar::price(Money::from((1_i64, Currency::EUR))),
+        );
+    assert!(
+        swap.theta_observed_state(&wrong_live, OPEN, YEAR, swap.default_model())
+            .is_err()
+    );
+}
+
+#[test]
+fn implied_volatility_override_used_by_price_vega_and_dependencies() {
+    let mut swap = contract(OPEN, YEAR, OPEN, Tenor::annual());
+    swap.publication.phase = VariancePhase::BeforeClose;
+    swap.instrument_pricing_overrides
+        .market_quotes
+        .implied_volatility = Some(0.25);
+    // Surface quotes 10% vol, which must be ignored when the 25% override is set.
+    let market = zero_rate_market(OPEN, 0.10);
+    let deps = swap.market_dependencies_at(&market, OPEN).unwrap();
+    assert!(deps.volatility_dependencies.is_empty());
+    let pv = swap.value(&market, OPEN).unwrap();
+    // Discrete log-return variance at zero carry: Q = 0.25^2 = 0.0625,
+    // E[RV] = Q + Q^2 / 4 = 0.0634765625, PV = 1e6 * (0.0634765625 - 0.04) = 23_476.5625.
+    assert!((pv.amount() - 23476.5625).abs() < 1e-6, "{pv:?}");
+    let mut ctx = MetricContext::new(
+        Arc::new(swap),
+        Arc::new(market),
+        OPEN,
+        pv,
+        MetricContext::default_config(),
+    );
+    // Central FD (h = 0.01) on 1e6 * (sigma^2 + sigma^4/4 - 0.04) per +0.01 vol:
+    // (0.26^2 + 0.26^4/4 - 0.24^2 - 0.24^4/4) / 2 * 1e6 = 5_156.5.
+    let vega = VegaCalculator.calculate(&mut ctx).unwrap();
+    assert!((vega - 5_156.5).abs() < 1e-6, "{vega}");
+    assert_eq!(
+        VarianceVegaCalculator.calculate(&mut ctx).unwrap(),
+        1_000_000.0
+    );
+}
+
+#[test]
+fn residual_payment_before_completion_rejected_by_fx_vega() {
+    use finstack_quant_core::money::Money;
+    use finstack_quant_valuations_core::instruments::pricing::variance_observations::VariancePayment;
+    let mut swap = contract(OPEN, YEAR, OPEN, Tenor::annual());
+    swap.publication.phase = VariancePhase::BeforeClose;
+    swap.payment = VariancePayment::Residual {
+        amount: Money::from((100_i64, Currency::USD)),
+        due: YEAR,
+    };
+    let market = MarketContext::new();
+    let mut ctx = MetricContext::new(
+        Arc::new(swap),
+        Arc::new(market),
+        OPEN,
+        Money::from((0_i64, Currency::USD)),
+        MetricContext::default_config(),
+    );
+    assert!(VarianceVegaCalculator.calculate(&mut ctx).is_err());
+    assert!(VegaCalculator.calculate(&mut ctx).is_err());
 }

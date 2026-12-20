@@ -1,11 +1,12 @@
 #[path = "../../../tests/variance_swap/market.rs"]
 mod market;
 
-use super::{VarianceSwap, compute_pv, spot_variance_to_date};
+use super::{VarianceSwap, compute_pv};
 use finstack_quant_core::market_data::surfaces::{
     VolGridOpts, VolQuoteType, VolSurface, VolSurfaceAxis,
 };
 use finstack_quant_valuations_core::instruments::Instrument;
+use finstack_quant_valuations_core::instruments::pricing::variance_observations::VariancePublication;
 use market::build_market;
 use time::macros::date;
 
@@ -15,7 +16,8 @@ fn replication_rejects_incompatible_surface_contracts() {
     let target = date!(2026 - 01 - 02);
     let mut swap = VarianceSwap::example().expect("swap");
     swap.vol_surface_id = "SPX-VOL".into();
-    swap.start_date = as_of;
+    swap.start_date = date!(2025 - 01 - 03);
+    swap.settlement_date = target;
     swap.maturity = target;
     let market = build_market(as_of);
     let base = market
@@ -67,7 +69,8 @@ fn replication_rejects_incompatible_surface_contracts() {
     ];
     for (surface, expected) in incompatible {
         let invalid_market = market.clone().insert_surface(surface);
-        let error = spot_variance_to_date(&swap, &invalid_market, as_of, target)
+        let error = swap
+            .seasoned_expected_variance(&invalid_market, as_of)
             .expect_err("Black replication requires unshifted Black strike surfaces");
         let message = error.to_string();
         assert!(message.contains("SPX-VOL"), "{message}");
@@ -88,4 +91,106 @@ fn variance_swap_pricer_compute_pv_matches_instrument_value() {
     let via_instrument = swap.value(&market, as_of).expect("instrument pv");
 
     assert_eq!(via_pricer, via_instrument);
+}
+
+#[test]
+fn strip_preserves_quote_clock_total_variation_on_forward_boundaries() {
+    use finstack_quant_core::dates::{DayCount, VolatilityClock};
+    let as_of = date!(2025 - 01 - 01);
+    let mut swap = VarianceSwap::example().expect("swap");
+    swap.start_date = date!(2025 - 01 - 02);
+    swap.maturity = date!(2025 - 01 - 03);
+    swap.settlement_date = swap.maturity;
+    swap.publication = VariancePublication::released(as_of);
+    let market = build_market(as_of);
+    let surface = market.get_surface("SPX-VOL").expect("strike grid");
+    let dated = |origin| {
+        surface.as_ref().clone().with_expiry_clock(
+            VolatilityClock::new(origin, DayCount::Act360, Default::default())
+                .expect("quote clock"),
+        )
+    };
+    let valid = market.clone().insert_surface(dated(as_of));
+    // Independent erfc Black premiums on both trapezoid grids, with 20%
+    // ACT/360 variation and 3% ACT/365F carry. Both expiries are positive.
+    let expected = swap
+        .seasoned_expected_variance(&valid, as_of)
+        .expect("mapped strip");
+    assert!(
+        (expected - 0.087_812_661_002_417_65).abs() < 1e-12,
+        "{expected}"
+    );
+    let pv = swap.value(&valid, as_of).expect("dated PV");
+    assert!((pv.amount() - 47_804.802_032_870_8).abs() < 1e-6, "{pv:?}");
+    let stale = market.insert_surface(dated(date!(2024 - 12 - 31)));
+    let err = swap
+        .value(&stale, as_of)
+        .expect_err("mismatched quote origin");
+    assert!(err.to_string().contains("replication clock"), "{err}");
+
+    // A roll before inception crosses no observations. A frozen grid dated
+    // at the actual opening remains usable on the new time-to-expiry axis.
+    let opening = date!(2024 - 12 - 31);
+    swap.publication = VariancePublication::released(opening);
+    let old_market = build_market(opening).insert_surface(dated(opening));
+    let rolled = swap
+        .theta_observed_state(&old_market, opening, as_of, swap.default_model())
+        .expect("roll")
+        .expect("held origin");
+    let conditioned = old_market
+        .condition_from(opening, as_of)
+        .expect("held market");
+    let rolled_pv = rolled.value(&conditioned, as_of).expect("held quote");
+    assert!(
+        (rolled_pv.amount() - 47_804.802_032_870_8).abs() < 1e-6,
+        "{rolled_pv:?}"
+    );
+    assert!(swap.value(&conditioned, as_of).is_err());
+}
+
+#[test]
+fn adjusted_history_settles_without_mixing_in_raw_spot() {
+    use finstack_quant_core::market_data::scalars::{
+        ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,
+    };
+    let start = date!(2025 - 01 - 02);
+    let end = date!(2025 - 01 - 03);
+    let mut swap = VarianceSwap::example().expect("swap");
+    swap.start_date = start;
+    swap.maturity = end;
+    swap.settlement_date = end;
+    swap.publication = VariancePublication::released(start);
+    swap.publication.basis = "adjusted".into();
+    let series = ScalarTimeSeries::new(
+        "SPX",
+        vec![(start, 50.0), (end, 50.0)],
+        None,
+        SeriesInterpolation::Step,
+        SeriesExtrapolation::Error,
+    )
+    .expect("series")
+    .with_authority(swap.publication.authority())
+    .expect("authority");
+    let market = build_market(start).insert_series(series);
+    assert_eq!(
+        swap.get_historical_prices(&market, start)
+            .expect("qualified opening"),
+        [50.0]
+    );
+    let error = swap.value(&market, start).expect_err("raw live spot");
+    assert!(error.to_string().contains("require raw equity levels"));
+    assert!(
+        swap.theta_observed_state(&market, start, end, swap.default_model())
+            .is_err()
+    );
+
+    // Two identical adjusted closes realize zero. A receive swap pays
+    // the full 4% strike on its USD 1 million variance notional.
+    swap.publication.as_of = end;
+    assert_eq!(
+        swap.value(&market, end)
+            .expect("adjusted settlement")
+            .amount(),
+        -40_000.0
+    );
 }

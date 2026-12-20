@@ -2,7 +2,7 @@
   "artifacts": [
     {
       "$id": "https://finstack_quant.dev/schemas/attribution/1/attribution.schema.json",
-      "bytes": 1314236,
+      "bytes": 1340292,
       "kind": "input",
       "path": "schemas/attribution/1/attribution.schema.json",
       "summary": "One multi-period P&L attribution run: positions, markets and method.",
@@ -11,7 +11,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/attribution/1/attribution_inputs.schema.json",
-      "bytes": 257302,
+      "bytes": 277784,
       "kind": "input",
       "path": "schemas/attribution/1/attribution_inputs.schema.json",
       "summary": "Shared attribution settings without an instrument payload.",
@@ -20,7 +20,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/attribution/1/attribution_options.schema.json",
-      "bytes": 122642,
+      "bytes": 142157,
       "kind": "input",
       "path": "schemas/attribution/1/attribution_options.schema.json",
       "summary": "Shared settings for attributing a batch against two existing market contexts.",

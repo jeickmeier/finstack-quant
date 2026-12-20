@@ -66,6 +66,7 @@ export type {
   ScalarTimeSeries,
   SchemaVersion,
   Seniority,
+  SeriesAuthority,
   SeriesExtrapolation,
   SeriesInterpolation,
   ShortRatePeriod,

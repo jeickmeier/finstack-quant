@@ -440,25 +440,30 @@ fn factor_stress_reprices_combined_credit_hierarchy_shocks() {
         factors,
         covariance,
         matching: MatchingConfig::CreditHierarchical(CreditHierarchicalConfig {
+            proxies: Default::default(),
             horizon_years: 1.0,
             dependency_filter: Default::default(),
             hierarchy: CreditHierarchySpec {
                 levels: vec![HierarchyDimension::Rating],
             },
-            issuer_betas: vec![IssuerBetaRow {
-                issuer_id: finstack_quant_core::types::IssuerId::new("ISSUER-B"),
-                tags: IssuerTags(tags),
-                mode: IssuerBetaMode::IssuerBeta,
-                betas: IssuerBetas {
+            issuer_betas: vec![{
+                let betas = IssuerBetas {
                     pc: 9.0,
                     levels: vec![11.0],
-                },
-                adder_at_anchor: 0.0,
-                adder_vol_annualized: 0.0,
-                adder_vol_source: AdderVolSource::Default,
-                fit_quality: None,
-                level_fit_quality: vec![],
-                spread_duration: 1.0,
+                };
+                IssuerBetaRow {
+                    issuer_id: finstack_quant_core::types::IssuerId::new("ISSUER-B"),
+                    tags: IssuerTags(tags),
+                    mode: IssuerBetaMode::IssuerBeta,
+                    loadings: betas.supplied_loadings(),
+                    betas,
+                    adder_at_anchor: 0.0,
+                    adder_vol_annualized: 0.0,
+                    adder_vol_source: AdderVolSource::CallerSupplied,
+                    fit_quality: None,
+                    level_fit_quality: vec![],
+                    spread_duration: 1.0,
+                }
             }],
             require_issuer_id: false,
         }),

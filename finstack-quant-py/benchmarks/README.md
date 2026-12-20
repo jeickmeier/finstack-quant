@@ -5,9 +5,9 @@ calculation work plus argument conversion, GIL handling and wrapper construction
 They do not isolate binding overhead; compare with a matching Criterion workload
 from `finstack-quant/*/benches/` only when fixtures and timing boundaries agree.
 
-Two harnesses live here: a pytest-benchmark suite for discovery, and a standalone
-CLI that emits raw latency samples for the one benchmark path that is gated
-against a checked-in baseline (portfolio materialization).
+The pytest-benchmark suite supports discovery. Standalone scripts measure panel
+transport and portfolio materialization. The materialization path has a
+checked-in regression baseline.
 
 ## Layout
 

@@ -16,7 +16,9 @@ mod bench_common;
 #[path = "support/validity.rs"]
 mod validity;
 
-use bench_common::{create_institutional_portfolio, create_market_context};
+use bench_common::{
+    TRACE_DV01_USD, TRACE_ENTITY_DV01_USD, create_institutional_portfolio, create_market_context,
+};
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 use finstack_quant_core::config::FinstackConfig;
 use finstack_quant_core::{currency::Currency, math::Compounding, money::Money};
@@ -67,7 +69,9 @@ fn check_metrics(metrics: &PortfolioMetrics, valuation: &PortfolioValuation) {
     assert_eq!(group.currency, Some(Currency::USD));
     assert_eq!(group.basis.aggregation, MetricAggregation::NativeMoney);
     // Independent full-book USD DV01 rollups (central ±1 bp continuous zero
-    // shifts, forward +1 bp for variance swaps, EUR 1.10 / GBP 1.25). A cent
+    // shifts, EUR 1.10 / GBP 1.25). Outside the shared 250-position trace,
+    // the variance references retain the +1 bp forward step (under USD .00005
+    // difference on the pair versus the central sensitivity). A cent
     // covers quadrature and spread-solve tolerances on options and tranches.
     let (expected_total, tol, expected_entities): (f64, f64, &[(&str, f64)]) =
         match valuation.position_values.len() {
@@ -102,17 +106,7 @@ fn check_metrics(metrics: &PortfolioMetrics, valuation: &PortfolioValuation) {
                     ("FUND_5", -79.137_333_860_9),
                 ],
             ),
-            250 => (
-                -79_699.530_892_742_1,
-                0.01,
-                &[
-                    ("FUND_1", -3_665.299_413_619_3),
-                    ("FUND_2", -35_387.901_583_283_7),
-                    ("FUND_3", -19_848.353_254_902_3),
-                    ("FUND_4", 1_530.868_574_305_8),
-                    ("FUND_5", -22_328.845_215_242_6),
-                ],
-            ),
+            250 => (TRACE_DV01_USD, 0.01, TRACE_ENTITY_DV01_USD),
             3_000 => (
                 -8_186_539.275_011_306,
                 0.01,

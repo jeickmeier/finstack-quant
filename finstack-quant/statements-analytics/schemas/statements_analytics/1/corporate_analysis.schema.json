@@ -1472,7 +1472,7 @@
       "equity": {
         "diluted_shares": null,
         "enterprise_value": {
-          "amount": "80859691.98580113",
+          "amount": "80859691.98580115",
           "currency": "USD"
         },
         "equity_bridge": {
@@ -1483,7 +1483,7 @@
           "total_debt": 20000000.0
         },
         "equity_value": {
-          "amount": "60859691.98580113",
+          "amount": "60859691.985801145",
           "currency": "USD"
         },
         "equity_value_per_share": null,
@@ -1530,7 +1530,7 @@
           }
         ],
         "pv_explicit": {
-          "amount": "6073938.612125605",
+          "amount": "6073938.612125606",
           "currency": "USD"
         },
         "terminal_discount_years": 0.996577686516,
@@ -1539,7 +1539,7 @@
           "currency": "USD"
         },
         "terminal_value_pv": {
-          "amount": "74785753.37367553",
+          "amount": "74785753.37367554",
           "currency": "USD"
         },
         "valuation_discount": {

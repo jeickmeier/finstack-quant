@@ -526,6 +526,17 @@ const pairwiseOp: PairwiseOp = 'rolling_corr';
 features.transformTimeseries([1, 2], ['a', 'a'], ['1', '2'], timeSeriesOp);
 features.transformCrossSectional([1, 2], ['d', 'd'], crossSectionalOp);
 features.transformCrossSectional([1, 2], ['d', 'd'], crossSectionalOp, undefined, ['g', 'g']);
+features.transformCrossSectional([1, 2], ['d', 'd'], crossSectionalOp, undefined, null);
+const panelInput = { values: [1, 2], time_key: ['d', 'd'] };
+const bucketOp = { family: 'cross_sectional', name: 'q', op: 'quantile_bucket' } as const;
+features.transformPanel({ ...panelInput, operations: [{ ...bucketOp, params: { buckets: 2 } }] });
+// @ts-expect-error A supplied panel parameter object cannot be null.
+features.transformPanel({ ...panelInput, operations: [{ ...bucketOp, params: null }] });
+features.transformPanel({
+  ...panelInput,
+  // @ts-expect-error Panel parameters cannot contain null members.
+  operations: [{ ...bucketOp, params: { buckets: null } }],
+});
 features.transformTimeseriesPairwise([1, 2], [2, 3], ['a', 'a'], ['1', '2'], pairwiseOp);
 features.neutralize([1, 0, 0], ['d', 'd', 'd'], [[1, 2, 3]], { output: 'zscore' });
 // @ts-expect-error Time-series transforms reject operation-name misspellings.

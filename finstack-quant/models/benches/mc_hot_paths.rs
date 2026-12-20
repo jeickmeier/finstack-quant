@@ -7,6 +7,11 @@
 #![allow(clippy::unwrap_used)]
 #![allow(clippy::expect_used)]
 
+#[path = "support/mc_reference.rs"]
+mod mc_reference;
+use finstack_quant_models::monte_carlo::results::Sampling;
+use mc_reference::{check_sample, preflight, reference};
+
 #[path = "support/validity.rs"]
 mod validity;
 
@@ -68,23 +73,28 @@ fn bench_european_pricer(c: &mut Criterion) {
         // The public pricer creates its fixed-count, no-capture engine inside
         // price. Keep grid construction timed, as in the original workload.
         let price = || {
-            pricer
-                .price(
-                    &process,
-                    100.0,
-                    TimeGrid::uniform(1.0, 252).expect("valid time grid"),
-                    &payoff,
-                    Currency::USD,
-                    df,
-                )
-                .expect("European pricing should succeed")
-                .estimate
+            pricer.price(
+                &process,
+                100.0,
+                TimeGrid::uniform(1.0, 252).expect("valid time grid"),
+                &payoff,
+                Currency::USD,
+                df,
+            )
         };
-        let checked = price();
-        check_estimate(&checked, n, n);
-        check_repeat(&checked, &price());
-        check_gbm(&checked);
-        b.iter(price);
+        let checked = preflight("european_pricer/paths/10000", price).expect("European price");
+        let run = checked.run.as_ref().expect("European replay metadata");
+        assert_eq!(run.seed, Some(42));
+        assert!(!run.use_parallel && !run.antithetic);
+        assert_eq!(run.num_steps, 252);
+        assert_eq!(run.chunk_size, 156);
+        assert!(checked.capture.is_none());
+        assert_eq!(checked.estimate.sampling, Sampling::Independent);
+        check_estimate(&checked.estimate, 10000, 10000);
+        check_gbm(&checked.estimate);
+        check_sample(&checked.estimate, reference().european);
+        check_repeat(&checked.estimate, &price().unwrap().estimate);
+        b.iter(|| black_box(price().expect("European price")).estimate);
     });
     group.finish();
 }
@@ -123,18 +133,48 @@ fn bench_lsmc_pricer(c: &mut Criterion) {
                 time_to_expiry: 1.0,
                 option_type: OptionType::Put,
             };
-            let price = || {
-                pricer
-                    .price_american(&market)
-                    .expect("LSMC pricing")
-                    .estimate
-            };
-            let checked = price();
-            check_estimate(&checked, n, 2 * n);
-            check_repeat(&checked, &price());
-            // Allow for policy approximation and tree convergence in this smoke test.
-            check_bermudan(&checked);
-            b.iter(price);
+            let price = || pricer.price_american(&market);
+            let checked = preflight(
+                "lsmc_pricer/estimators/5000_per_stage_physical_paths_20000",
+                price,
+            )
+            .expect("LSMC price");
+            let reference = reference();
+            assert_eq!(pricer.settings().seed, 42);
+            assert_eq!(
+                (checked.training_groups, checked.training_simulated_paths),
+                (5000, 10000)
+            );
+            assert_eq!(checked.pricing_start, Some(5000));
+            assert!(
+                checked.capture.is_none()
+                    && !checked.exercised_at_start
+                    && checked.deterministic_step.is_none()
+            );
+            assert_eq!(checked.basis_degree, 2);
+            assert_eq!(checked.rank_tolerance, 1e-10);
+            assert_eq!(checked.estimate.sampling, Sampling::Antithetic);
+            check_estimate(&checked.estimate, 5000, 10000);
+            check_bermudan(&checked.estimate);
+            check_sample(&checked.estimate, reference.bermudan);
+            assert_eq!(checked.exercise_boundary.len(), 11);
+            for (point, expected) in checked.exercise_boundary.iter().zip(reference.exercise) {
+                assert_eq!(
+                    [
+                        point.step,
+                        point.itm_paths,
+                        point.itm_groups,
+                        point.exercised_paths
+                    ],
+                    expected
+                );
+                assert!(!point.continue_only);
+                assert_eq!(point.continuation_coeffs.len(), 3);
+            }
+            let repeat = price().unwrap();
+            check_repeat(&checked.estimate, &repeat.estimate);
+            assert_eq!(checked.exercise_boundary, repeat.exercise_boundary);
+            b.iter(|| black_box(price().expect("LSMC price")).estimate);
         },
     );
     group.finish();
@@ -146,24 +186,18 @@ fn bench_lsq_regression(c: &mut Criterion) {
     group.throughput(Throughput::Elements(n as u64));
     group.bench_with_input(BenchmarkId::new("observations", n), &n, |b, &n| {
         let k = 3; // Quadratic basis: {1, x, x^2}.
-        let mut design = vec![0.0; n * k];
-        let mut y = vec![0.0; n];
-        for i in 0..n {
-            let x = i as f64 / n as f64;
-            design[i * k] = 1.0;
-            design[i * k + 1] = x;
-            design[i * k + 2] = x * x;
-            y[i] = 1.0 + 2.0 * x + 3.0 * x * x + 0.01 * i as f64;
-        }
-        let solve = || {
-            solve_least_squares(black_box(&design), black_box(&y), n, k)
-                .expect("least-squares solve should succeed")
-        };
-        let checked = solve();
-        // Exact coefficients for the fixed 500-row quadratic design.
-        check_lsq(&checked, &[1.0, 7.0, 3.0], &design, &y);
-        assert_eq!(checked, solve(), "deterministic regression must repeat");
-        b.iter(solve);
+        let (design, y): (Vec<f64>, Vec<f64>) =
+            serde_json::from_str(include_str!("support/quadratic500.json"))
+                .expect("frozen design and response");
+        let solve = || solve_least_squares(black_box(&design), black_box(&y), n, k);
+        let checked = preflight("lsq_regression/observations/500", solve).expect("quadratic solve");
+        check_lsq(&checked, &reference().quadratic, &design, &y);
+        assert_eq!(
+            checked,
+            solve().unwrap(),
+            "deterministic regression must repeat"
+        );
+        b.iter(|| solve().expect("least-squares solve should succeed"));
     });
     group.finish();
 }
@@ -390,6 +424,7 @@ criterion_group!(
     bench_european_pricer,
     bench_lsmc_pricer,
     bench_lsq_regression,
+    mc_reference::bench_regression_cases,
     bench_heston_qe_pricer,
     bench_rough_heston_step,
     bench_hw1f_pricer,

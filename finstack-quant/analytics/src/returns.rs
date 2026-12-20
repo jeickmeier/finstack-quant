@@ -4,20 +4,10 @@ use finstack_quant_core::math::growth;
 use finstack_quant_core::validation::validate_f64_positive;
 use finstack_quant_core::{Error, Result};
 
-/// Check chronological nonnegative-wealth investment returns, including a final wipeout.
-pub(crate) fn validate_history(returns: &[f64]) -> Result<()> {
-    growth::validate_return_history(returns)
-}
-
-/// Check an explicitly supplied annual-effective decimal cash rate.
-pub(crate) fn validate_cash(cash: f64) -> Result<()> {
-    if !cash.is_finite() || cash <= -1.0 {
-        return Err(Error::Validation(
-            "annual-effective cash must be finite and greater than -1".into(),
-        ));
-    }
-    Ok(())
-}
+pub(crate) use finstack_quant_core::math::growth::{
+    periodic_rate as periodic_risk_free_rate, validate_cash,
+    validate_return_history as validate_history,
+};
 
 /// Reject an unrepresentable required statistic rather than manufacture a sentinel.
 pub(crate) fn finite_result(value: f64, metric: &str) -> Result<f64> {
@@ -73,25 +63,6 @@ pub(crate) fn pairwise_returns(prices: &[f64]) -> Result<Vec<f64>> {
         prev = curr;
     }
     Ok(out)
-}
-
-/// Convert annual-effective decimal cash to one declared observation period.
-pub(crate) fn periodic_risk_free_rate(risk_free_rate: f64, ann_factor: f64) -> Result<f64> {
-    validate_cash(risk_free_rate)?;
-    validate_f64_positive(ann_factor, "observation frequency")?;
-    if ann_factor.total_cmp(&1.0).is_eq() {
-        return Ok(risk_free_rate);
-    }
-    let value = finite_result(
-        (risk_free_rate.ln_1p() / ann_factor).exp_m1(),
-        "period cash",
-    )?;
-    if value <= -1.0 || (value == 0.0 && risk_free_rate != 0.0) {
-        return Err(Error::Internal(
-            "period cash lost its positive-growth or nonzero identity".into(),
-        ));
-    }
-    Ok(value)
 }
 
 /// Arithmetic investment-minus-cash observations on an exactly aligned grid.

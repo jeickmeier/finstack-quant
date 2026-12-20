@@ -723,3 +723,57 @@ fn test_observation_shift_before_curve_base_date() {
     let pv_val = pv.unwrap().amount();
     assert!(pv_val.is_finite(), "PV should be finite");
 }
+
+#[test]
+fn projected_overnight_coupon_preserves_adjacent_daily_factor_differences() {
+    use finstack_quant_core::math::interp::ExtrapolationPolicy;
+    use finstack_quant_valuations_core::instruments::pricing::overnight::{
+        OvernightCouponProjectionInput, OvernightProjectionCurve, project_overnight_coupon_daily,
+    };
+    use time::macros::date;
+
+    let start = date!(2025 - 02 - 03);
+    let end = date!(2025 - 02 - 07);
+    let curve = ForwardCurve::from_dates(
+        "USD-SOFR-ON",
+        start,
+        &[
+            (start, 1.0),
+            (date!(2025 - 02 - 04), 0.9999999999999999),
+            (date!(2025 - 02 - 05), 0.9999999999999998),
+            (date!(2025 - 02 - 06), 0.9999999999999997),
+            (end, 0.9999999999999996),
+        ],
+        DayCount::Act360,
+        InterpStyle::LogLinear,
+        ExtrapolationPolicy::Error,
+        None,
+    )
+    .unwrap();
+    let input = OvernightCouponProjectionInput {
+        published_today: false,
+        curve: OvernightProjectionCurve::Forward(&curve),
+        fixings: None,
+        fixing_id: "USD-SOFR",
+        as_of: start,
+        accrual_start: start,
+        accrual_end: end,
+        end_is_termination_date: None,
+        day_count: DayCount::Act360,
+        coupon_frequency: None,
+        coupon_period: (start, end),
+        compounding: &FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },
+        fixing_calendar: calendar_by_id_strict("usny").unwrap(),
+        compounded_spread: 0.0,
+        need_observation_exposures: true,
+    };
+    let mut fixings = Vec::new();
+    let projection = project_overnight_coupon_daily(input, Some(&mut fixings)).unwrap();
+    assert_eq!(fixings.len(), 4);
+    assert_eq!(projection.observation_exposures.len(), 4);
+    assert_eq!(projection.fixing_date, date!(2025 - 02 - 06));
+    // Four adjacent ACT/360 overnight intervals telescope exactly to
+    // 2^51 / (2^51 - 1). The rounded gross factor is 1 + 2^-51.
+    assert_eq!(projection.compound_factor.to_bits(), 0x3ff0_0000_0000_0002);
+    assert!((projection.coupon_amount(1_000_000.0, 0.0) - 4.440892098500626e-10).abs() < 1e-24);
+}

@@ -104,7 +104,7 @@ pub(super) fn build_bucket_inventory<'a>(
 /// Folding sets `β_k = 0`: the sparse bucket gets no factor and its common
 /// variation flows into each member's idiosyncratic adder (see
 /// [`FoldUpRecord`] for the correlation-understatement caveat). `folded_to`
-/// names the deepest surviving ancestor for diagnostics only.
+/// names the immediate parent bucket path for diagnostics only.
 pub(super) fn apply_fold_up(
     inventory: &BucketInventory,
     thresholds: &BucketSizeThresholds,

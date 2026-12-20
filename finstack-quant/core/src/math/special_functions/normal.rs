@@ -1,6 +1,7 @@
 //! Error function, inverse error functions, log-Gamma, and Gaussian distribution functions.
 
-use std::f64::consts::{FRAC_1_SQRT_2, PI, SQRT_2};
+use crate::math::{elementary, stats};
+use std::f64::consts::{FRAC_1_SQRT_2, LN_2, PI, SQRT_2};
 
 /// Precomputed `0.5 * ln(2 * pi)` for log-density and asymptotic tail evaluation.
 const HALF_LN_2PI: f64 = 0.918_938_533_204_672_7;
@@ -88,7 +89,7 @@ pub fn ln_gamma(x: f64) -> crate::Result<f64> {
         return Ok(0.0);
     }
     let value = if x < 0.5 {
-        libm::lgamma(1.0 + x) - x.ln()
+        libm::lgamma(1.0 + x) - elementary::log(x)
     } else {
         libm::lgamma(x)
     };
@@ -170,6 +171,23 @@ pub fn norm_cdf_unchecked(x: f64) -> f64 {
     0.5 * libm::erfc(-x * FRAC_1_SQRT_2)
 }
 
+/// Logarithm of a positive lower-tail probability at most one half.
+/// Center the significand around one so m − 1 is exact. Restore the
+/// exponent using both parts of ln(2) before rounding the final sum.
+#[inline]
+fn log_lower_probability(p: f64) -> f64 {
+    let (mut m, mut k) = stats::frexp(p);
+    if m < FRAC_1_SQRT_2 {
+        m *= 2.0;
+        k -= 1;
+    }
+    let k = f64::from(k);
+    k.mul_add(
+        LN_2,
+        k.mul_add(elementary::LN_2_TAIL, elementary::log1p(m - 1.0)),
+    )
+}
+
 /// Natural logarithm of the standard normal cumulative probability.
 ///
 /// Evaluates `ln(P(Z <= x))` without first forming a probability that can
@@ -207,15 +225,16 @@ pub fn norm_cdf_unchecked(x: f64) -> f64 {
 pub fn log_norm_cdf(x: f64) -> crate::Result<f64> {
     validate_normal_variate(x)?;
     let value = if x >= 0.0 {
-        (-norm_cdf_unchecked(-x)).ln_1p()
+        elementary::log1p(-norm_cdf_unchecked(-x))
     } else if x > -10.0 {
-        norm_cdf_unchecked(x).ln()
+        log_lower_probability(norm_cdf_unchecked(x))
     } else {
         // Phi(-a) = phi(a)/a * (1 - 1/a² + 3/a⁴ - 15/a⁶ + ...).
         // At a >= 10 the terms reach machine precision well before their
         // asymptotic growth starts. Stop before growth even for future changes
         // to the switching point.
-        let inverse_square = (1.0 / x).powi(2);
+        let inv_x = 1.0 / x;
+        let inverse_square = inv_x * inv_x;
         let mut term = 1.0_f64;
         let mut sum = 1.0_f64;
         for order in 1..100 {
@@ -229,7 +248,7 @@ pub fn log_norm_cdf(x: f64) -> crate::Result<f64> {
             }
             term = next;
         }
-        -0.5 * x * x - (-x).ln() - HALF_LN_2PI + sum.ln()
+        -0.5 * x * x - elementary::log(-x) - HALF_LN_2PI + elementary::log(sum)
     };
     if x.is_finite() && !value.is_finite() {
         return Err(crate::Error::Internal(
@@ -305,7 +324,7 @@ pub fn norm_pdf(x: f64) -> crate::Result<f64> {
 /// * `x` - Non-NaN standard-deviation variate from a validated integration grid.
 #[doc(hidden)]
 pub fn norm_pdf_unchecked(x: f64) -> f64 {
-    INV_SQRT_2PI * (-0.5 * x * x).exp()
+    INV_SQRT_2PI * elementary::exp(-0.5 * x * x)
 }
 
 fn validate_normal_variate(x: f64) -> crate::Result<()> {
@@ -396,8 +415,8 @@ pub fn norm_pdf_with_params(x: f64, mean: f64, std_dev: f64) -> crate::Result<f6
     if standard_density.is_normal() && direct.is_normal() {
         return Ok(direct);
     }
-    let log_density = -HALF_LN_2PI - std_dev.ln() - 0.5 * z * z;
-    let density = log_density.exp();
+    let log_density = -HALF_LN_2PI - elementary::log(std_dev) - 0.5 * z * z;
+    let density = elementary::exp(log_density);
     if density.is_finite() {
         Ok(density)
     } else {
@@ -450,7 +469,7 @@ fn acklam_lower_norm_inv(p: f64) -> f64 {
         let den = ((((B[0] * r + B[1]) * r + B[2]) * r + B[3]) * r + B[4]) * r + 1.0;
         (num * q) / den
     } else {
-        let q = (-2.0 * p.ln()).sqrt();
+        let q = (-2.0 * log_lower_probability(p)).sqrt();
         let num = ((((C[0] * q + C[1]) * q + C[2]) * q + C[3]) * q + C[4]) * q + C[5];
         let den = (((D[0] * q + D[1]) * q + D[2]) * q + D[3]) * q + 1.0;
         num / den
@@ -485,7 +504,7 @@ fn erf_inv_central(y: f64) -> f64 {
         return SQRT_PI_OVER_2 * y;
     }
     let mut x = -acklam_lower_norm_inv(0.5 * (1.0 - abs_y)) * FRAC_1_SQRT_2;
-    let u = (libm::erf(x) - abs_y) * SQRT_PI_OVER_2 * (x * x).exp();
+    let u = (libm::erf(x) - abs_y) * SQRT_PI_OVER_2 * elementary::exp(x * x);
     x -= u / (1.0 + x * u);
     x.copysign(y)
 }
@@ -496,16 +515,16 @@ fn erf_inv_central(y: f64) -> f64 {
 fn erfc_inv_tail(q: f64) -> f64 {
     if q >= 1e-290 {
         let mut x = -acklam_lower_norm_inv(0.5 * q) * FRAC_1_SQRT_2;
-        let u = (libm::erfc(x) - q) * SQRT_PI_OVER_2 / (-x * x).exp();
+        let u = (libm::erfc(x) - q) * SQRT_PI_OVER_2 / elementary::exp(-x * x);
         x += u / (1.0 - x * u);
         x
     } else {
-        let ln_q = q.ln();
+        let ln_q = elementary::log(q);
         let w = -ln_q;
-        let mut x = (w - 0.5 * (PI * w).ln()).sqrt();
+        let mut x = (w - 0.5 * elementary::log(PI * w)).sqrt();
         for _ in 0..3 {
             let ex = erfcx_asymptotic(x);
-            let g = (-x).mul_add(x, -ln_q) + ex.ln();
+            let g = (-x).mul_add(x, -ln_q) + elementary::log(ex);
             let dx = g * SQRT_PI_OVER_2 * ex;
             x += dx;
             if dx.abs() <= f64::EPSILON * x {
@@ -728,4 +747,23 @@ pub fn standard_normal_inv_cdf(p: f64) -> crate::Result<f64> {
         ));
     }
     Ok(quantile)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn gaussian_tail_seed_logarithms() {
+        // Independent 100- and 170-digit natural logs of the exact binary64
+        // marginal and its neighbors in the 125-name tranche control.
+        for (probability, expected) in [
+            (0x3f89_d67d_0528_daff, 0xc011_7db9_b33f_ba49),
+            (0x3f89_d67d_0528_db00, 0xc011_7db9_b33f_ba49),
+            (0x3f89_d67d_0528_db01, 0xc011_7db9_b33f_ba48),
+        ] {
+            assert_eq!(
+                super::log_lower_probability(f64::from_bits(probability)).to_bits(),
+                expected
+            );
+        }
+    }
 }

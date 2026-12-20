@@ -13,85 +13,11 @@ use wasm_bindgen_test::*;
 
 // ---- helpers ----------------------------------------------------------------
 
-fn minimal_config_json() -> String {
-    serde_json::json!({
-        "policy": "globally_off",
-        "hierarchy": { "levels": ["rating", "region"] },
-        "min_bucket_size_per_level": { "per_level": [1, 1] },
-        "vol_model": "sample",
-        "covariance_strategy": "diagonal",
-        "beta_shrinkage": "none",
-        "use_returns_or_levels": "returns",
-        "panel_frequency": "monthly",
-        "bucket_weighting": "equal"
-    })
-    .to_string()
-}
-
-/// Build a minimal but valid `CreditCalibrationInputs` JSON.
-///
-/// 3 issuers × 24 monthly obs (2022-04-01 … 2024-03-01), same layout as the
-/// native fixture in `credit_factor_model.rs`.
-fn minimal_inputs_json() -> String {
-    // 24 regular month-end dates ending 2024-03-31.
-    let dates: Vec<String> = {
-        let end =
-            finstack_quant_core::dates::Date::from_calendar_date(2024, time::Month::March, 31)
-                .unwrap();
-        let mut d = end;
-        let mut v = Vec::with_capacity(24);
-        v.push(d.to_string());
-        for _ in 1..24 {
-            d = d
-                .replace_day(1)
-                .unwrap()
-                .checked_sub(time::Duration::days(1))
-                .unwrap();
-            v.push(d.to_string());
-        }
-        v.reverse();
-        v
-    };
-
-    let n = dates.len();
-
-    let make_series = |base: f64| -> Vec<serde_json::Value> {
-        (0..n)
-            .map(|i| serde_json::Value::from(base + 0.0005 * (i as f64).sin()))
-            .collect()
-    };
-
-    let as_of = dates.last().unwrap().clone();
-
-    serde_json::json!({
-        "history_panel": {
-            "dates": dates,
-            "spreads": {
-                "ISSUER-A": make_series(0.0150),
-                "ISSUER-B": make_series(0.0175),
-                "ISSUER-C": make_series(0.0200)
-            }
-        },
-        "issuer_tags": {
-            "tags": {
-                "ISSUER-A": { "rating": "IG", "region": "EU" },
-                "ISSUER-B": { "rating": "IG", "region": "NA" },
-                "ISSUER-C": { "rating": "HY", "region": "EU" }
-            }
-        },
-        "generic_factor": {
-            "spec": { "name": "CDX IG 5Y", "series_id": "cdx.ig.5y" },
-            "values": (0..n).map(|i| 0.0100 + 0.00005 * (i as f64).sin()).collect::<Vec<f64>>()
-        },
-        "as_of": as_of,
-        "as_of_spreads": {
-            "ISSUER-A": 0.0150,
-            "ISSUER-B": 0.0175,
-            "ISSUER-C": 0.0200
-        },
-        "idiosyncratic_overrides": { "ISSUER-A": 0.001 }
-    })
-    .to_string()
+fn host_cases() -> serde_json::Value {
+    serde_json::from_str(include_str!(
+        "../../../finstack-quant/factor/tests/data/credit_host_cases.json"
+    ))
+    .expect("shared credit reference inputs and targets")
 }
 
 // ---- tests ------------------------------------------------------------------
@@ -120,10 +46,11 @@ fn credit_factor_model_round_trips_through_json() {
 /// truncating or wrapping to another hierarchy level.
 #[wasm_bindgen_test]
 fn level_values_reject_non_integer_indices() {
-    let calibrator = JsCreditCalibrator::new(Some(JsValue::from(&minimal_config_json())))
+    let case = host_cases();
+    let calibrator = JsCreditCalibrator::new(Some(JsValue::from(case["config"].to_string())))
         .expect("JsCreditCalibrator::new must succeed");
     let model = calibrator
-        .calibrate(JsValue::from(&minimal_inputs_json()))
+        .calibrate(JsValue::from(case["inputs"].to_string()))
         .expect("calibrate must succeed on minimal inputs");
     let model_json = model.to_json().expect("to_json must succeed");
 
@@ -135,7 +62,7 @@ fn level_values_reject_non_integer_indices() {
     );
     assert_eq!(model.schema(), "finstack_quant.credit_factor_model/1");
 
-    let spreads = r#"{"ISSUER-A": 0.0150, "ISSUER-B": 0.0175, "ISSUER-C": 0.0200}"#;
+    let spreads = r#"{"ISSUER-A": 0.0150, "ISSUER-B": 0.0175}"#;
     let levels = finstack_quant_wasm::api::models::factor::credit::decompose_levels(
         &model,
         JsValue::from(spreads),
@@ -152,10 +79,11 @@ fn level_values_reject_non_integer_indices() {
 
 #[wasm_bindgen_test]
 fn covariance_forecast_returns_structured_objects() {
-    let calibrator =
-        JsCreditCalibrator::new(Some(JsValue::from(&minimal_config_json()))).expect("calibrator");
+    let case = host_cases();
+    let calibrator = JsCreditCalibrator::new(Some(JsValue::from(case["config"].to_string())))
+        .expect("calibrator");
     let model = calibrator
-        .calibrate(JsValue::from(&minimal_inputs_json()))
+        .calibrate(JsValue::from(case["inputs"].to_string()))
         .expect("model");
     let forecast = JsFactorCovarianceForecast::new(&model);
 
@@ -164,7 +92,12 @@ fn covariance_forecast_returns_structured_objects() {
         .expect("covariance");
     let covariance: serde_json::Value = serde_wasm_bindgen::from_value(covariance).unwrap();
     assert!(covariance["factor_ids"].is_array());
-    assert!(covariance["data"].is_array());
+    let values = covariance["data"].as_array().expect("quarterly covariance");
+    let target = case["quarter"].as_array().expect("fixed reference");
+    assert_eq!(values.len(), target.len());
+    for (value, expected) in values.iter().zip(target) {
+        assert!((value.as_f64().unwrap() - expected.as_f64().unwrap()).abs() < 1e-12);
+    }
 
     let config = forecast
         .factor_model_at(JsValue::from(0.25), Some(JsValue::from("\"variance\"")))
@@ -177,7 +110,13 @@ fn covariance_forecast_returns_structured_objects() {
         config["matching"]["credit_hierarchical"]["horizon_years"],
         0.25
     );
-    assert_eq!(config["covariance"], covariance);
+    let projected = config["covariance"]["data"]
+        .as_array()
+        .expect("quarterly factor model");
+    assert_eq!(projected.len(), target.len());
+    for (value, expected) in projected.iter().zip(target) {
+        assert!((value.as_f64().unwrap() - expected.as_f64().unwrap()).abs() < 1e-12);
+    }
     let residual = forecast
         .idiosyncratic_vol(JsValue::from("ISSUER-A"), JsValue::from(0.25))
         .unwrap();
@@ -195,27 +134,23 @@ fn covariance_forecast_returns_structured_objects() {
 
 #[wasm_bindgen_test]
 fn ridge_correlation_diagnostics_repair_validation_and_restore_forecast() {
-    let ridge_cfg = serde_json::json!({
-        "policy": "globally_off",
-        "hierarchy": { "levels": ["rating", "region"] },
-        "min_bucket_size_per_level": { "per_level": [1, 1] },
-        "vol_model": "sample",
-        "covariance_strategy": { "ridge": { "alpha": 0.5 } },
-        "beta_shrinkage": "none",
-        "use_returns_or_levels": "returns",
-        "panel_frequency": "monthly",
-        "bucket_weighting": "equal"
-    })
-    .to_string();
-    let calibrator =
-        JsCreditCalibrator::new(Some(JsValue::from(&ridge_cfg))).expect("ridge calibrator");
+    let case = host_cases();
+    let calibrator = JsCreditCalibrator::new(Some(JsValue::from(case["config"].to_string())))
+        .expect("ridge calibrator");
     let model = calibrator
-        .calibrate(JsValue::from(&minimal_inputs_json()))
+        .calibrate(JsValue::from(case["inputs"].to_string()))
         .expect("ridge calibrate");
     let json = model.to_json().expect("to_json");
     let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
     assert_eq!(parsed["diagnostics"]["covariance"]["strategy"], "ridge");
-    assert!(parsed["diagnostics"]["covariance"]["pre_ridge_correlation"].is_object());
+    let pre = &parsed["diagnostics"]["covariance"]["pre_ridge_correlation"];
+    assert!((pre["data"][0][1].as_f64().unwrap() - 1.0).abs() < 1e-13);
+    assert!(
+        (parsed["static_correlation"]["data"][0][1].as_f64().unwrap()
+            - case["post_ridge_correlation"].as_f64().unwrap())
+        .abs()
+            < 1e-13
+    );
 
     let restored = JsCreditFactorModel::from_json(JsValue::from(&json)).expect("restore ridge");
     let cov = JsFactorCovarianceForecast::new(&restored)
@@ -224,8 +159,9 @@ fn ridge_correlation_diagnostics_repair_validation_and_restore_forecast() {
     let cov_val: serde_json::Value = serde_wasm_bindgen::from_value(cov).unwrap();
     assert_eq!(
         cov_val["factor_ids"],
-        parsed["config"]["covariance"]["factor_ids"]
+        serde_json::json!(["credit::generic", "credit::level0::Rating::IG"])
     );
+    assert!((cov_val["data"][0].as_f64().unwrap() - 3.125).abs() < 1e-12);
 
     // Tampered static_correlation must fail on from_json.
     let mut tampered = parsed;
@@ -242,7 +178,7 @@ fn ridge_correlation_diagnostics_repair_validation_and_restore_forecast() {
     let bad_cal = JsCreditCalibrator::new(Some(JsValue::from(&bad_cfg))).expect("constructs");
     assert!(
         bad_cal
-            .calibrate(JsValue::from(&minimal_inputs_json()))
+            .calibrate(JsValue::from(case["inputs"].to_string()))
             .is_err()
     );
 }

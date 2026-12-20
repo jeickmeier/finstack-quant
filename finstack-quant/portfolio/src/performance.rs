@@ -58,7 +58,7 @@
 //!   XIRR.) `docs/REFERENCES.md#brent-1973`
 
 use finstack_quant_core::dates::{Date, DateExt, DayCount, DayCountContext};
-use finstack_quant_core::math::growth;
+use finstack_quant_core::math::{growth, stats::exact};
 use finstack_quant_core::validation::validate_sorted_strict;
 use serde::{Deserialize, Serialize};
 
@@ -121,53 +121,56 @@ pub struct DietzFlow {
 ///
 /// # Errors
 ///
-/// Returns [`finstack_quant_core::Error::Validation`] when:
+/// Returns [`finstack_quant_core::Error::Input`] for nonfinite market values
+/// or flow amounts and [`finstack_quant_core::Error::Validation`] when:
 /// - a cashflow's `fraction_of_period_remaining` is non-finite or outside
 ///   `[0, 1]` (weights are never silently clamped);
-/// - the Dietz denominator (BMV adjusted for weighted cashflows) is non-finite
-///   or non-positive — a typical sign of an error-case portfolio (zero NAV
+/// - the Dietz denominator (BMV adjusted for weighted cashflows) is
+///   non-positive — a typical sign of an error-case portfolio (zero NAV
 ///   after redemptions, or mis-specified flows) where the return is not
 ///   meaningfully defined;
-/// - the resulting return is non-finite (non-finite market values).
+/// - the exact return is below `-1`, or an exact
+///   total loss occurs with a nonzero ending value.
+///
+/// A partial loss that rounds to `-1` or a nonzero result outside the finite
+/// nonzero binary64 range raises [`finstack_quant_core::Error::Internal`].
 pub fn twrr_modified_dietz(period: &TwrrPeriod) -> finstack_quant_core::Result<f64> {
+    use finstack_quant_core::Error;
+    use num_traits::{One, Zero};
+
+    // This scalar feeds a linker where -1 means an exact loss. Preserve the
+    // original binary fractions through both flow netting and the final ratio.
+    let mut denominator = exact::rational(period.beginning_market_value)?;
+    let mut numerator = exact::rational(period.ending_market_value)? - &denominator;
     for (index, flow) in period.cashflows.iter().enumerate() {
-        if !flow.fraction_of_period_remaining.is_finite()
-            || !(0.0..=1.0).contains(&flow.fraction_of_period_remaining)
-        {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "Modified-Dietz cashflow {index} has fraction_of_period_remaining = {}; \
-                 it must be finite and within [0, 1]",
-                flow.fraction_of_period_remaining
+        if !(0.0..=1.0).contains(&flow.fraction_of_period_remaining) {
+            return Err(Error::Validation(format!(
+                "Modified-Dietz cashflow {index} requires a finite weight in [0, 1]"
             )));
         }
+        let amount = exact::rational(flow.amount)?;
+        numerator -= &amount;
+        denominator += amount * exact::rational(flow.fraction_of_period_remaining)?;
     }
-
-    let numerator = period.ending_market_value
-        - period.beginning_market_value
-        - period.cashflows.iter().map(|f| f.amount).sum::<f64>();
-
-    let denominator = period.beginning_market_value
-        + period
-            .cashflows
-            .iter()
-            .map(|f| f.fraction_of_period_remaining * f.amount)
-            .sum::<f64>();
-
-    if !denominator.is_finite() || denominator <= 0.0 {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "Modified-Dietz denominator (BMV + sum of weighted cashflows) is {denominator}; \
-             it must be finite and strictly positive for the return to be defined"
-        )));
+    if denominator <= num_rational::BigRational::zero() {
+        return Err(Error::Validation(
+            "Modified-Dietz denominator must be strictly positive".into(),
+        ));
     }
-
-    let r = numerator / denominator;
-    if !r.is_finite() {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "Modified-Dietz return is non-finite ({r}); check that beginning and ending \
-             market values and cashflow amounts are finite"
-        )));
+    let ratio = numerator / denominator;
+    let wipeout = -num_rational::BigRational::one();
+    if ratio < wipeout || (ratio == wipeout && period.ending_market_value != 0.0) {
+        return Err(Error::Validation(
+            "Modified-Dietz requires a return above -1 or exact loss with zero ending value".into(),
+        ));
     }
-    Ok(r)
+    let rounded = exact::rational_to_f64(&ratio)?;
+    if rounded <= -1.0 && ratio != wipeout {
+        return Err(Error::Internal(
+            "Modified-Dietz partial loss rounds to -1".into(),
+        ));
+    }
+    Ok(rounded)
 }
 
 /// Result of geometrically linking sub-period returns over an explicit
@@ -189,6 +192,7 @@ pub struct LinkedReturn {
     /// Whether `annualised` is populated (`end >= start.add_months(12)`).
     pub is_annualised: bool,
     /// Whether the final sub-period terminated with an exact `-100%` loss.
+    /// A displayed return of `-1.0` can also arise by rounding positive wealth.
     pub terminal_loss: bool,
     /// Number of sub-periods linked.
     pub num_periods: usize,
@@ -199,6 +203,7 @@ impl Serialize for LinkedReturn {
         &self,
         serializer: S,
     ) -> std::result::Result<S::Ok, S::Error> {
+        self.validate().map_err(serde::ser::Error::custom)?;
         Self::serialize(self, serializer)
     }
 }
@@ -214,16 +219,17 @@ impl<'de> Deserialize<'de> for LinkedReturn {
 }
 
 impl LinkedReturn {
-    fn validate(&self) -> finstack_quant_core::Result<()> {
+    pub(crate) fn validate(&self) -> finstack_quant_core::Result<()> {
         if self.start >= self.end {
             return Err(finstack_quant_core::Error::Validation(format!(
                 "LinkedReturn requires start ({}) strictly before end ({})",
                 self.start, self.end
             )));
         }
-        if self.num_periods == 0 {
+        if self.num_periods == 0 || self.num_periods > (self.end - self.start).whole_days() as usize
+        {
             return Err(finstack_quant_core::Error::Validation(
-                "LinkedReturn requires at least one period".to_string(),
+                "LinkedReturn requires at least one period and at most one per calendar day".into(),
             ));
         }
         let expected_annualised = self.end >= self.start.add_months(12)?;
@@ -244,16 +250,9 @@ impl LinkedReturn {
                 self.cumulative
             )));
         }
-        if self.terminal_loss {
-            if self.cumulative.to_bits() != (-1.0_f64).to_bits() {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "LinkedReturn with terminal_loss=true must have cumulative == -1.0 (got {})",
-                    self.cumulative
-                )));
-            }
-        } else if self.cumulative <= -1.0 {
+        if self.terminal_loss && self.cumulative.to_bits() != (-1.0_f64).to_bits() {
             return Err(finstack_quant_core::Error::Validation(format!(
-                "LinkedReturn without terminal_loss must have cumulative > -1.0 (got {})",
+                "LinkedReturn with terminal_loss=true must have cumulative == -1.0 (got {})",
                 self.cumulative
             )));
         }
@@ -266,11 +265,6 @@ impl LinkedReturn {
             if self.terminal_loss && ann.to_bits() != (-1.0_f64).to_bits() {
                 return Err(finstack_quant_core::Error::Validation(format!(
                     "LinkedReturn with terminal_loss=true must have annualised == -1.0 (got {ann})"
-                )));
-            }
-            if !self.terminal_loss && ann <= -1.0 {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "LinkedReturn without terminal_loss must have annualised > -1.0 (got {ann})"
                 )));
             }
         }
@@ -296,7 +290,8 @@ pub struct DatedCashflow {
 ///
 /// Uses compensated log-growth accumulation so tiny returns near zero survive
 /// linking and admits an exact `-1.0` return only in the final sub-period
-/// (`terminal_loss = true`).
+/// (`terminal_loss = true`). Positive residual wealth may round to a displayed
+/// cumulative or annualised return of `-1.0` while `terminal_loss` remains false.
 ///
 /// Annualisation uses Actual/365 Fixed (`end - start` days divided by 365) and
 /// is populated (`annualised = Some(...)`, `is_annualised = true`) only when
@@ -321,7 +316,7 @@ pub struct DatedCashflow {
 /// - any sub-period return is non-finite, below `-1.0`, or `-1.0` before the final interval.
 ///
 /// Returns [`finstack_quant_core::Error::Internal`] when cumulative or annualised
-/// growth overflows binary64 or underflows to `-1.0` without a terminal loss.
+/// growth overflows binary64 or a nonzero annualised return underflows to zero.
 pub fn twrr_linked(
     periods: &[f64],
     valuation_dates: &[Date],
@@ -346,12 +341,6 @@ pub fn twrr_linked(
             "TWRR linking requires at least one sub-period return".to_string(),
         ));
     };
-    if !comp.terminal && comp.total_return <= -1.0 {
-        return Err(finstack_quant_core::Error::Internal(
-            "TWRR compounded cumulative return underflowed to -1.0 without a terminal -100% loss"
-                .to_string(),
-        ));
-    }
 
     let start = valuation_dates[0];
     let end = valuation_dates[valuation_dates.len() - 1];
@@ -359,19 +348,7 @@ pub fn twrr_linked(
     let annualised = if is_annualised {
         let horizon_years =
             DayCount::Act365F.year_fraction(start, end, DayCountContext::default())?;
-        let ann = growth::annualize_log_growth(
-            comp.log_growth,
-            comp.terminal,
-            horizon_years,
-            "twrr_linked",
-        )?;
-        if !comp.terminal && ann <= -1.0 {
-            return Err(finstack_quant_core::Error::Internal(
-                "TWRR annualised return underflowed to -1.0 without a terminal -100% loss"
-                    .to_string(),
-            ));
-        }
-        Some(ann)
+        Some(comp.annualized_display(horizon_years)?)
     } else {
         None
     };
@@ -426,8 +403,7 @@ mod tests {
     use super::*;
     use time::macros::date;
 
-    /// Canonical single-period Modified-Dietz from the CFA Institute
-    /// GIPS Handbook worked example:
+    /// Independent single-period Modified-Dietz example.
     ///
     /// * BMV = 10 000 000
     /// * EMV = 10 500 000
@@ -438,7 +414,7 @@ mod tests {
     ///   `= −500_000 / 10_600_000`
     ///   `≈ −0.0471698113`.
     #[test]
-    fn modified_dietz_matches_canonical_gips_example() {
+    fn modified_dietz_matches_single_contribution_example() {
         let period = TwrrPeriod {
             beginning_market_value: 10_000_000.0,
             ending_market_value: 10_500_000.0,
@@ -448,10 +424,10 @@ mod tests {
             }],
         };
         let r = twrr_modified_dietz(&period).expect("finite return");
-        let expected = -500_000.0 / 10_600_000.0;
+        let expected = -0.04716981132075472;
         assert!(
             (r - expected).abs() < 1e-12,
-            "Modified-Dietz deviates from GIPS reference: r = {r}, expected = {expected}"
+            "Modified-Dietz result {r}, expected {expected}"
         );
     }
 
@@ -507,7 +483,7 @@ mod tests {
     ///
     /// r_1 = +5%, r_2 = +3% over 1 year total:
     ///   cumulative = 1.05 · 1.03 − 1 = 0.0815
-    ///   annualised = 0.0815 (already annual)
+    ///   annualised = 0.08126851000451098 over 366 ACT/365F days
     #[test]
     fn linked_return_two_subperiods() {
         let dates = [
@@ -518,7 +494,7 @@ mod tests {
         let linked = twrr_linked(&[0.05, 0.03], &dates).expect("finite");
         assert!((linked.cumulative - 0.0815).abs() < 1e-12);
         // 366 days over leap year 2024 under ACT/365F -> slightly below 0.0815
-        let expected_ann = 1.0815_f64.powf(365.0 / 366.0) - 1.0;
+        let expected_ann = 0.08126851000451098;
         assert!((linked.annualised.expect("annualised") - expected_ann).abs() < 1e-12);
         assert!(linked.is_annualised);
         assert!(!linked.terminal_loss);
@@ -546,7 +522,7 @@ mod tests {
         let on_anniversary =
             twrr_linked(&[0.10], &[date!(2023 - 03 - 01), date!(2024 - 03 - 01)]).expect("finite");
         assert!(on_anniversary.is_annualised);
-        let expected_ann = 1.10_f64.powf(365.0 / 366.0) - 1.0;
+        let expected_ann = 0.09971358593414124;
         assert!((on_anniversary.annualised.expect("annualised") - expected_ann).abs() < 1e-12);
 
         // One-day window is never annualised.
@@ -561,6 +537,12 @@ mod tests {
         let dates = [date!(2021 - 01 - 01), date!(2023 - 01 - 01)];
         let tiny = twrr_linked(&[1e-17], &dates).expect("tiny survives");
         assert!((tiny.cumulative - 1e-17).abs() <= 1e-32);
+        assert!((tiny.annualised.unwrap() - 5e-18).abs() <= 1e-32);
+        let lost = twrr_linked(
+            &[f64::from_bits(1)],
+            &[date!(2021 - 01 - 01), date!(2024 - 01 - 01)],
+        );
+        assert!(matches!(lost, Err(finstack_quant_core::Error::Internal(_))));
 
         // Final -100% return is admitted with terminal_loss = true.
         let wiped = twrr_linked(
@@ -584,12 +566,14 @@ mod tests {
             assert!(twrr_linked(&bad, &bad_dates).is_err());
         }
 
-        // Partial losses whose compounded cumulative return rounds to -1.0 fail.
+        // Rounded display does not turn 100 partial losses into a wipeout.
         let partial_underflow = vec![-0.999; 100];
         let partial_dates: Vec<_> = (0..=partial_underflow.len())
             .map(|i| date!(2024 - 01 - 01).saturating_add(time::Duration::days(i as i64)))
             .collect();
-        assert!(twrr_linked(&partial_underflow, &partial_dates).is_err());
+        let partial = twrr_linked(&partial_underflow, &partial_dates).expect("positive balance");
+        assert_eq!(partial.cumulative, -1.0);
+        assert!(!partial.terminal_loss);
 
         // Cumulative overflow fails cleanly.
         assert!(
@@ -614,8 +598,115 @@ mod tests {
         let round: LinkedReturn = serde_json::from_str(&json).expect("deserialize");
         assert_eq!(round, wiped);
 
-        let bad_json = json.replace("\"terminal_loss\":true", "\"terminal_loss\":false");
-        assert!(serde_json::from_str::<LinkedReturn>(&bad_json).is_err());
+        for invalid in [
+            r#"{"start":"2021-01-01","end":"2023-01-01","cumulative":0.1,"annualised":-1,"terminal_loss":true,"is_annualised":true,"num_periods":2}"#,
+            r#"{"start":"2021-01-01","end":"2023-01-01","cumulative":-1,"annualised":-0.9,"terminal_loss":true,"is_annualised":true,"num_periods":2}"#,
+            r#"{"start":"2021-01-01","end":"2023-01-01","cumulative":-1.1,"annualised":-1,"terminal_loss":false,"is_annualised":true,"num_periods":2}"#,
+            r#"{"start":"2021-01-01","end":"2021-01-02","cumulative":0.1,"annualised":null,"terminal_loss":false,"is_annualised":false,"num_periods":2}"#,
+            r#"{"start":"2021-01-01","end":"2021-01-02","cumulative":0.1,"annualised":null,"terminal_loss":false,"is_annualised":false,"num_periods":0}"#,
+            r#"{"start":"2021-01-01","end":"2021-01-01","cumulative":0.1,"annualised":null,"terminal_loss":false,"is_annualised":false,"num_periods":1}"#,
+            r#"{"start":"2021-01-01","end":"2023-01-01","cumulative":0.1,"annualised":null,"terminal_loss":false,"is_annualised":true,"num_periods":2}"#,
+            r#"{"start":"2021-01-01","end":"2023-01-01","cumulative":0.1,"annualised":null,"terminal_loss":false,"is_annualised":false,"num_periods":2}"#,
+            r#"{"start":"2021-01-01","end":"2023-01-01","cumulative":0.1,"annualised":-1.01,"terminal_loss":false,"is_annualised":true,"num_periods":2}"#,
+        ] {
+            assert!(serde_json::from_str::<LinkedReturn>(invalid).is_err());
+        }
+    }
+
+    #[test]
+    fn linked_return_rounds_display_independently_from_final_loss() {
+        use finstack_quant_core::table::TableColumnData as Column;
+
+        // Remaining growth 2^-30 squared rounds to a -1 return. Its two-year
+        // annualization is exactly -1 + 2^-30. Other ACT/365F values use a
+        // 90-digit decimal worksheet with exact binary64 input returns.
+        #[derive(Deserialize)]
+        struct Case {
+            returns: Vec<f64>,
+            dates: Vec<finstack_quant_core::wire::DateWire>,
+            expected: LinkedReturn,
+        }
+        let cases: Vec<Case> =
+            serde_json::from_str(include_str!("../tests/data/linked_return_status.json"))
+                .expect("fixed geometric and ACT/365F references");
+        for case in cases {
+            let dates = case.dates.into_iter().map(|d| d.0).collect::<Vec<_>>();
+            let linked = twrr_linked(&case.returns, &dates).expect("valid request");
+            let wire = serde_json::to_string(&linked).unwrap();
+            let restored: LinkedReturn = serde_json::from_str(&wire).unwrap();
+            assert_eq!(restored, linked);
+            let expected = case.expected;
+            assert_eq!(linked.start, expected.start);
+            assert_eq!(linked.end, expected.end);
+            assert_eq!(linked.num_periods, expected.num_periods);
+            assert_eq!(linked.terminal_loss, expected.terminal_loss);
+            assert_eq!(linked.is_annualised, expected.is_annualised);
+            assert_eq!(linked.cumulative, expected.cumulative);
+            let table = restored.to_table().expect("one-row return table");
+            let column = |name| &table.column(name).unwrap().data;
+            assert_eq!(column("start"), &Column::Date(vec![expected.start]));
+            assert_eq!(column("end"), &Column::Date(vec![expected.end]));
+            assert_eq!(
+                column("num_periods"),
+                &Column::NullableInt64(vec![Some(expected.num_periods as i64)])
+            );
+            assert_eq!(
+                column("terminal_loss"),
+                &Column::NullableBoolean(vec![Some(expected.terminal_loss)])
+            );
+            assert_eq!(
+                column("is_annualised"),
+                &Column::NullableBoolean(vec![Some(expected.is_annualised)])
+            );
+            assert_eq!(
+                column("cumulative"),
+                &Column::NullableFloat64(vec![Some(expected.cumulative)])
+            );
+            let Column::NullableFloat64(annual) = column("annualised") else {
+                unreachable!("annualised must be a nullable number")
+            };
+            assert_eq!(annual.len(), 1);
+            if let Some(value) = expected.annualised {
+                if value == -1.0 || value == 1e-17 {
+                    assert_eq!(linked.annualised, Some(value));
+                    assert_eq!(annual[0], Some(value));
+                } else {
+                    // Annualisation involves two elementary functions and a day-count division.
+                    assert!((linked.annualised.unwrap() - value).abs() <= 4e-16);
+                    assert!((annual[0].unwrap() - value).abs() <= 4e-16);
+                }
+            } else {
+                assert_eq!(linked.annualised, None);
+                assert_eq!(annual[0], None);
+            }
+        }
+    }
+
+    #[test]
+    fn scalar_returns_do_not_encode_positive_wealth_as_wipeout() {
+        let mut period = TwrrPeriod {
+            beginning_market_value: 1.0,
+            ending_market_value: 1e-20,
+            cashflows: vec![],
+        };
+        assert!(matches!(
+            twrr_modified_dietz(&period),
+            Err(finstack_quant_core::Error::Internal(_))
+        ));
+        period.ending_market_value = 0.0;
+        assert_eq!(twrr_modified_dietz(&period).unwrap(), -1.0);
+        period.cashflows.push(DietzFlow {
+            amount: 1.0,
+            fraction_of_period_remaining: 0.0,
+        });
+        assert!(twrr_modified_dietz(&period).is_err());
+        period.ending_market_value = 1.0;
+        assert!(twrr_modified_dietz(&period).is_err());
+        assert!(growth::annualize_log_growth(-60.0, false, 1.0, "CAGR").is_err());
+        assert_eq!(
+            growth::annualize_log_growth(f64::NEG_INFINITY, true, 1.0, "CAGR").unwrap(),
+            -1.0
+        );
     }
 
     /// Zero denominator (full-redemption mid-period) → validation error.

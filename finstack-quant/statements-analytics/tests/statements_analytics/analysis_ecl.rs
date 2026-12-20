@@ -42,6 +42,38 @@ fn bbb_curve() -> PdTermStructure {
 // Stage 3 measurement (IFRS 9 5.5.33 / B5.5.33)
 
 #[test]
+fn annual_effective_midpoint_discount_is_shared_by_ifrs9_and_cecl() {
+    let mut loan = exposure("one-year");
+    loan.remaining_maturity_years = 1.0;
+    let curve = bbb_curve();
+    let config = EclConfig {
+        bucket_width_years: 1.0,
+        ..EclConfig::default()
+    };
+    let result = compute_ecl_from_curve(&loan, Stage::Stage1, &curve, &config).unwrap();
+    // 120-digit Decimal. The one-year 2% loss probability and 45% LGD
+    // give USD 9000 undiscounted, discounted by sqrt(1.05) at mid-year.
+    assert_eq!(result.buckets.len(), 1);
+    assert!((result.buckets[0].discount_factor - 0.9759000729485332).abs() < 3e-16);
+    assert!((result.ecl - 8783.100656536799).abs() < 1e-10);
+    let scenario = MacroScenario {
+        id: "base".to_string(),
+        weight: finstack_quant_core::wire::DecimalWire("1.0".parse().unwrap()),
+        lgd_override: None,
+    };
+    for (discount_expected_losses, expected) in [(true, 8783.100656536799), (false, 9000.0)] {
+        let config = CeclConfig {
+            bucket_width_years: 1.0,
+            discount_expected_losses,
+            ..CeclConfig::default()
+        };
+        let engine = CeclEngine::new(config, vec![(&scenario, &curve)]).unwrap();
+        let result = engine.compute_cecl(&loan).unwrap();
+        assert!((result.ecl - expected).abs() < 1e-10);
+    }
+}
+
+#[test]
 fn negative_eir_is_rejected() {
     let mut exp = exposure("negative-eir");
     exp.eir = -0.01;

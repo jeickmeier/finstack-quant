@@ -13,7 +13,7 @@
 //!    exactly under HW1F.
 //! 2. Compounded-RFR coupons are projected from every contractual overnight
 //!    factor. Their normal volatility is moment-matched from each factor's
-//!    product derivative, affine bond loading, and pairwise OU state covariance.
+//!    product derivative, affine bond loading, and independent OU innovations.
 //! 3. The cap/floor value is the sum of all caplet/floorlet values.
 //!
 //! # References

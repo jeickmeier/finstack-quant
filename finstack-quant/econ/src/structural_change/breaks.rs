@@ -1,6 +1,7 @@
 use crate::{
     Covariance, CusumTest, LinearSpec, check_level, check_workspace, chow_test, cusum_test, linear,
 };
+use finstack_quant_core::math::elementary;
 use finstack_quant_core::{
     Error, Result,
     math::{
@@ -245,8 +246,10 @@ fn segmentation(spec: &BreaksSpec, cost: &[Vec<f64>]) -> Result<(Vec<f64>, Vec<u
         }
         let sample = n as f64;
         let penalty = ((m + 1) * k + m + 1) as f64;
-        let score = sample * ((std::f64::consts::TAU).ln() + 1. + previous[n].ln() - sample.ln())
-            + penalty * sample.ln();
+        let score = sample
+            * (elementary::log(std::f64::consts::TAU) + 1. + elementary::log(previous[n])
+                - elementary::log(sample))
+            + penalty * elementary::log(sample);
         if !score.is_finite() {
             return Err(Error::Validation(
                 "Break BIC requires positive residual variance in the partition".into(),

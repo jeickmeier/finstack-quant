@@ -397,7 +397,9 @@ export type {
   ScheduledFee,
   SchemaVersion,
   SeedWire,
+  SeriesAuthority,
   SeriesInterpolation,
+  SettlementSource,
   SettlementType,
   Severity,
   ShiftMode,
@@ -464,6 +466,9 @@ export type {
   ValuationDiscounts,
   VarConfig,
   VarMethod,
+  VariancePayment,
+  VariancePhase,
+  VariancePublication,
   VarianceSwap,
   VmParameters,
   VolSurfaceExtrapolation,
@@ -1227,6 +1232,10 @@ export interface CashflowRow {
    * Reset date when the flow is a floating-rate fixing.
    */
   reset_date?: _common.DateWire | null;
+  /**
+   * Contract and fixing authority behind a settled derivative payoff, if supplied.
+   */
+  settlement_source?: _common.SettlementSource | null;
   /**
    * Cumulative survival probability (hazard mode only).
    */

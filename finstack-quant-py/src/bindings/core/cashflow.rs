@@ -268,6 +268,7 @@ py_getters!(PyCashFlow("CashFlow", module = "finstack_quant.core.cashflow") |s| 
 
 py_py_getters!(PyCashFlow("CashFlow", module = "finstack_quant.core.cashflow") |s, py, 'py| {
     date -> PyResult<Bound<'py, PyAny>> = date_to_py(py, s.inner.get_date());
+    settlement_source -> PyResult<Option<Bound<'py, PyAny>>> = crate::bindings::json_bridge::opt_serde_to_py(py, s.inner.get_settlement_source());
     reset_date -> PyResult<Option<Bound<'py, PyAny>>> = crate::bindings::date_utils::opt_date_to_py(py, s
         .inner
         .get_reset_date());

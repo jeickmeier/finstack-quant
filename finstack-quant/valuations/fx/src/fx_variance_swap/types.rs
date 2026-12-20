@@ -7,12 +7,16 @@ use finstack_quant_core::dates::{BusinessDayConvention, Date, DayCount, Tenor};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::math::stats::RealizedVarMethod;
 use finstack_quant_core::money::Money;
-use finstack_quant_core::money::fx::FxQuery;
 use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::{CurveId, InstrumentId, PriceId};
+use finstack_quant_core::validation;
 use finstack_quant_valuations_core::impl_instrument_base;
 use finstack_quant_valuations_core::instruments::Instrument;
 use finstack_quant_valuations_core::instruments::PayReceive;
+use finstack_quant_valuations_core::instruments::pricing::variance_observations::{
+    VariancePayment, VariancePublication, VarianceTheta, validate_ohlc_terms,
+    variance_cashflow_schedule, variance_period_cash,
+};
 
 fn default_observation_business_day_convention() -> BusinessDayConvention {
     BusinessDayConvention::Following
@@ -54,7 +58,9 @@ pub struct FxVarianceSwap {
     pub base_currency: Currency,
     /// Quote currency (domestic)
     pub quote_currency: Currency,
-    /// Optional spot identifier used to look up historical series.
+    /// Closing series key unless overridden by `close_series_id`. The live
+    /// quote comes from the ordered FX matrix or, without a matrix, the
+    /// separate market scalar under this key. The pair name is the default.
     pub spot_id: Option<PriceId>,
     /// Amount in quote currency per 1.0 of annualized decimal variance.
     pub notional: Money,
@@ -66,10 +72,18 @@ pub struct FxVarianceSwap {
     /// Contractual end of the observation period.
     #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub maturity: Date,
-    /// Optional cash-settlement date. Defaults to the adjusted final observation date.
+    /// Contractual quote-currency payment date, at or after the final adjusted fixing.
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
+    pub settlement_date: Date,
+    /// Official benchmark authority, adjustment basis and event phase at the cutoff.
+    pub publication: VariancePublication,
+    /// Evidence for the outstanding signed claim or its discharge.
+    pub payment: VariancePayment,
+    /// Joint business days from fixing to FX value date for both benchmark and live quotes.
+    /// Zero denotes a same-day cash quote.
+    #[builder(default)]
     #[serde(default)]
-    #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
-    pub settlement_date: Option<Date>,
+    pub fixing_value_lag_days: u32,
     /// Observation frequency
     pub observation_frequency: Tenor,
     /// Base-currency calendar used in the joint observation calendar.
@@ -98,15 +112,12 @@ pub struct FxVarianceSwap {
     #[builder(default = finstack_quant_valuations_core::constants::TRADING_DAYS_PER_YEAR)]
     pub trading_days_per_year: f64,
     /// Series ID for open prices (required for Parkinson, GarmanKlass, RogersSatchell, YangZhang).
-    /// Defaults to `spot_id` (or currency-pair string) when absent.
     #[serde(default)]
     pub open_series_id: Option<String>,
     /// Series ID for high prices (required for Parkinson, GarmanKlass, RogersSatchell, YangZhang).
-    /// Defaults to `spot_id` (or currency-pair string) when absent.
     #[serde(default)]
     pub high_series_id: Option<String>,
     /// Series ID for low prices (required for Parkinson, GarmanKlass, RogersSatchell, YangZhang).
-    /// Defaults to `spot_id` (or currency-pair string) when absent.
     #[serde(default)]
     pub low_series_id: Option<String>,
     /// Series ID for close prices. Defaults to `spot_id` (or currency-pair string) when absent.
@@ -155,10 +166,10 @@ pub struct FxVarianceSwap {
         finstack_quant_valuations_core::instruments::pricing_overrides::ScenarioPricingOverrides,
     /// Attributes for scenario selection and tagging
     pub attributes: Attributes,
-    /// Held opening FX spot levels for scheduled close observations crossed during a horizon roll.
+    /// Held quote origin and simulated closes, kept out of the contractual representation.
     #[serde(skip)]
     #[builder(skip)]
-    pub(crate) theta_observations: Vec<(Date, f64)>,
+    pub(crate) theta_observations: VarianceTheta,
 }
 
 finstack_quant_valuations_core::validate_on_deserialize!(FxVarianceSwap);
@@ -167,42 +178,169 @@ impl FxVarianceSwap {
     /// Validate static contract invariants shared by builders, JSON, and direct
     /// instrument pricing.
     pub fn validate(&self) -> Result<()> {
+        self.validated_observation_dates().map(|_| ())
+    }
+
+    pub(crate) fn validated_observation_dates(&self) -> Result<Vec<Date>> {
+        for (label, id) in [
+            ("id", Some(self.id.as_str())),
+            ("spot_id", self.spot_id.as_deref()),
+            (
+                "domestic_discount_curve_id",
+                Some(self.domestic_discount_curve_id.as_str()),
+            ),
+            (
+                "foreign_discount_curve_id",
+                Some(self.foreign_discount_curve_id.as_str()),
+            ),
+            ("vol_surface_id", Some(self.vol_surface_id.as_str())),
+            ("base_calendar_id", Some(self.base_calendar_id.as_str())),
+            ("quote_calendar_id", Some(self.quote_calendar_id.as_str())),
+            ("open_series_id", self.open_series_id.as_deref()),
+            ("high_series_id", self.high_series_id.as_deref()),
+            ("low_series_id", self.low_series_id.as_deref()),
+            ("close_series_id", self.close_series_id.as_deref()),
+        ] {
+            if let Some(id) = id {
+                validation::validate_non_blank(id, label)?;
+            }
+        }
         if self.base_currency == self.quote_currency {
             return Err(finstack_quant_core::Error::Validation(
                 "FxVarianceSwap base and quote currencies must differ".to_string(),
             ));
         }
-        if self.notional.currency() != self.quote_currency
-            || !self.notional.amount().is_finite()
-            || self.notional.amount() <= 0.0
-        {
+        if self.notional.currency() != self.quote_currency {
             return Err(finstack_quant_core::Error::Validation(
-                "FxVarianceSwap notional must be positive, finite, and in quote currency"
-                    .to_string(),
+                "FxVarianceSwap notional must be in quote currency".into(),
             ));
         }
-        if !self.strike_variance.is_finite() || self.strike_variance < 0.0 {
-            return Err(finstack_quant_core::Error::Validation(
-                "FxVarianceSwap strike_variance must be finite and non-negative".to_string(),
-            ));
-        }
-        if self.start_date >= self.maturity {
-            return Err(finstack_quant_core::Error::Validation(
-                "FxVarianceSwap start_date must precede maturity".to_string(),
-            ));
-        }
+        validation::validate_money_gt(self.notional, 0.0, "FxVarianceSwap notional")?;
+        validation::validate_f64_non_negative(
+            self.strike_variance,
+            "FxVarianceSwap strike_variance",
+        )?;
+        validation::validate_date_range_strict(
+            self.start_date,
+            self.maturity,
+            "FX variance observation period",
+        )?;
         if self.observation_frequency.count() == 0 {
             return Err(finstack_quant_core::Error::Validation(
                 "FxVarianceSwap observation frequency must be positive".to_string(),
             ));
         }
-        if !self.trading_days_per_year.is_finite() || self.trading_days_per_year <= 0.0 {
+        validation::validate_f64_positive(
+            self.trading_days_per_year,
+            "FxVarianceSwap trading_days_per_year",
+        )?;
+        validation::validate_f64_positive(
+            self.annualization_factor(),
+            "FxVarianceSwap annualization factor",
+        )?;
+        self.publication.validate()?;
+        let dates = self.observation_dates()?;
+        let final_observation = dates.last().copied().ok_or_else(|| {
+            finstack_quant_core::Error::Validation("empty FX variance observation schedule".into())
+        })?;
+        if self.fixing_value_lag_days != 0 {
+            crate::market_inputs::spot_date_from_lag(
+                final_observation,
+                self.fixing_value_lag_days,
+                crate::market_inputs::joint_calendar(
+                    &self.base_calendar_id,
+                    &self.quote_calendar_id,
+                )?,
+            )?;
+        }
+        if final_observation > self.settlement_date {
             return Err(finstack_quant_core::Error::Validation(format!(
-                "FxVarianceSwap trading_days_per_year must be finite and positive, got {}",
-                self.trading_days_per_year
+                "FxVarianceSwap '{}' settlement date ({}) precedes final adjusted observation",
+                self.id, self.settlement_date,
             )));
         }
-        Ok(())
+        validate_ohlc_terms(self.realized_var_method, &dates, self.previous_close_date)?;
+        self.payment.validate(self.settlement_date)?;
+        if let VariancePayment::Residual { amount, .. } = &self.payment
+            && amount.currency() != self.quote_currency
+        {
+            return Err(finstack_quant_core::Error::Validation(
+                "FxVarianceSwap residual must be in quote currency".into(),
+            ));
+        }
+        Ok(dates)
+    }
+
+    fn add_history_dependencies(
+        &self,
+        deps: &mut finstack_quant_valuations_core::instruments::MarketDependencies,
+    ) {
+        deps.add_series_id(self.close_series_or_pair_id());
+        if self.realized_var_method.requires_ohlc() {
+            for id in [
+                self.open_series_id.as_deref(),
+                self.high_series_id.as_deref(),
+                self.low_series_id.as_deref(),
+            ]
+            .into_iter()
+            .flatten()
+            {
+                deps.add_series_id(id);
+            }
+        }
+    }
+
+    fn rolled(
+        &self,
+        market: &MarketContext,
+        as_of: Date,
+        rolled_date: Date,
+    ) -> Result<Option<Self>> {
+        if rolled_date < as_of {
+            return Err(finstack_quant_core::Error::Validation(
+                "FX variance cannot roll backwards".into(),
+            ));
+        }
+        let Some((due, _)) = self.payment.resolve(as_of, self.settlement_date)? else {
+            self.validate()?;
+            return Ok(None);
+        };
+        let opening = pricer::qualified_schedule(self, market, as_of)?;
+        if rolled_date == as_of {
+            return Ok(None);
+        }
+        let mut observed = self.clone();
+        observed.publication = self.publication.rolled(rolled_date);
+        observed.theta_observations.opening.get_or_insert(as_of);
+        let rolled = pricer::prepare_schedule(&observed, rolled_date)?;
+        let crossed = rolled
+            .completed_dates()
+            .strip_prefix(opening.completed_dates())
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation(
+                    "FX variance roll lost a qualified observation".into(),
+                )
+            })?;
+        if !crossed.is_empty() {
+            if self.realized_var_method.requires_ohlc() {
+                return Err(finstack_quant_core::Error::Validation(
+                    "FX variance cannot simulate an OHLC bar from a single held quote".into(),
+                ));
+            }
+            pricer::require_live_basis(self)?;
+            let spot = self.spot_rate(market, as_of)?;
+            observed
+                .theta_observations
+                .closes
+                .extend(crossed.iter().map(|&date| (date, spot)));
+        } else if opening.is_complete() && rolled_date <= due {
+            return Ok(None);
+        }
+        if rolled_date > due {
+            // Only a simulated roll assumes payment on its due date.
+            observed.payment = VariancePayment::Discharged { date: due };
+        }
+        Ok(Some(observed))
     }
 
     /// Create a canonical example FX variance swap (EUR/USD, 1Y).
@@ -216,6 +354,11 @@ impl FxVarianceSwap {
             .strike_variance(0.04)
             .start_date(time::macros::date!(2024 - 01 - 02))
             .maturity(time::macros::date!(2025 - 01 - 02))
+            .settlement_date(time::macros::date!(2025 - 01 - 02))
+            .publication(VariancePublication::released(time::macros::date!(
+                2023 - 12 - 28
+            )))
+            .payment(VariancePayment::Unpaid)
             .observation_frequency(Tenor::daily())
             .base_calendar_id("TARGET2".into())
             .quote_calendar_id("USNY".into())
@@ -231,53 +374,16 @@ impl FxVarianceSwap {
             .build()
     }
 
-    pub(crate) fn validate_as_of_with_dates(
-        &self,
-        context: &MarketContext,
-        as_of: Date,
-        final_observation: Date,
-        settlement: Date,
-    ) -> Result<()> {
-        let dom = context.get_discount(self.domestic_discount_curve_id.as_str())?;
-        let dom_base = dom.base_date();
-        if as_of < dom_base {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "FxVarianceSwap valuation as_of date ({as_of}) precedes domestic curve base date ({dom_base})."
-            )));
-        }
-        if as_of < final_observation {
-            let for_curve = context.get_discount(self.foreign_discount_curve_id.as_str())?;
-            let for_base = for_curve.base_date();
-            if as_of < for_base {
-                return Err(finstack_quant_core::Error::Validation(format!(
-                    "FxVarianceSwap valuation as_of date ({}) precedes curve base date (dom {}, for {}).",
-                    as_of, dom_base, for_base
-                )));
-            }
-        }
-        if settlement < final_observation {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "FxVarianceSwap '{}' settlement date ({settlement}) precedes final observation ({final_observation})",
-                self.id
-            )));
-        }
-        Ok(())
-    }
-
-    /// Adjusted final observation/fixing date.
+    /// Adjusted final observation date, distinct from payment.
     pub fn final_observation_date(&self) -> Result<Date> {
-        Ok(self
-            .observation_dates()?
+        self.validated_observation_dates()?
             .last()
             .copied()
-            .unwrap_or(self.maturity))
-    }
-
-    /// Cash-settlement date, defaulting to the final adjusted observation.
-    pub fn effective_settlement_date(&self) -> Result<Date> {
-        Ok(self
-            .settlement_date
-            .unwrap_or(self.final_observation_date()?))
+            .ok_or_else(|| {
+                finstack_quant_core::Error::Validation(
+                    "empty FX variance observation schedule".into(),
+                )
+            })
     }
 
     pub(crate) fn series_id(&self) -> String {
@@ -295,28 +401,39 @@ impl FxVarianceSwap {
     }
 
     pub(crate) fn spot_rate(&self, context: &MarketContext, as_of: Date) -> Result<f64> {
-        if let Some(fx) = context.fx() {
-            let rate = fx
-                .rate(FxQuery::new(
-                    self.base_currency,
-                    self.quote_currency,
-                    as_of,
-                    finstack_quant_core::money::fx::FxConversionPolicy::CashflowDate,
-                ))?
-                .rate;
-            return Ok(rate);
+        if context.fx().is_some() {
+            return crate::market_inputs::resolve_fx_spot(
+                context,
+                as_of,
+                self.base_currency,
+                self.quote_currency,
+                None,
+                "FxVarianceSwap",
+            );
         }
-        let spot_id = self.series_id();
-        let scalar = context.get_price(&spot_id).map_err(|_| {
-            finstack_quant_core::Error::Input(finstack_quant_core::InputError::NotFound {
-                id: spot_id,
-            })
-        })?;
-        Ok(finstack_quant_valuations_core::metrics::scalar_numeric_value(scalar))
+        let id = self.series_id();
+        let scalar = context.get_price(&id)?;
+        if scalar
+            .get_price()
+            .is_some_and(|cash| cash.currency() != self.quote_currency)
+        {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "FxVarianceSwap '{}' live quote '{id}' must be denominated in {}",
+                self.id, self.quote_currency,
+            )));
+        }
+        let level = finstack_quant_valuations_core::metrics::scalar_numeric_value(scalar);
+        validation::validate_f64_positive(level, "FX variance live quote")?;
+        Ok(level)
     }
 
     /// Calculate payoff given realized variance.
+    ///
+    /// # Arguments
+    ///
+    /// * `realized_variance` - Nonnegative annualized variance in squared decimal units.
     pub fn payoff(&self, realized_variance: f64) -> finstack_quant_core::Result<Money> {
+        validation::validate_f64_non_negative(realized_variance, "realized variance")?;
         let variance_diff = realized_variance - self.strike_variance;
         Money::from_model_value(
             self.notional.amount() * variance_diff * self.side.sign(),
@@ -324,20 +441,8 @@ impl FxVarianceSwap {
         )
     }
 
-    /// Get observation dates based on frequency.
-    ///
-    /// # Weekday-Aware Daily Observations
-    ///
-    /// For day-tenor observations, dates advance in business-day steps. The
-    /// calendar is read from `attributes.meta["observation_calendar_id"]`
-    /// (or `calendar_id`) and defaults to weekends-only. Non-business start
-    /// and maturity dates adjust following and preceding, respectively.
-    /// This is consistent with:
-    /// - Market data availability (FX spot rates published on weekdays)
-    /// - Annualization factor of 252 (trading days per year)
-    ///
-    /// For other frequencies (weekly, monthly), contractual calendar dates are included and
-    /// the caller should ensure alignment with market data.
+    /// Adjusted joint base and quote calendar schedule. Day tenors advance
+    /// in business days, and longer tenors retain their contractual roll.
     pub fn observation_dates(&self) -> Result<Vec<Date>> {
         pricer::observation_dates(self)
     }
@@ -363,15 +468,18 @@ impl FxVarianceSwap {
         pricer::annualization_factor(self)
     }
 
-    /// Fraction of contractual samples already observed: return intervals
-    /// for close-to-close and Yang-Zhang, independent bars for Parkinson,
-    /// Garman-Klass and Rogers-Satchell. Yang-Zhang excludes its anchor bar.
+    /// Completed fraction of adjacent return samples or complete OHLC target bars.
     ///
     /// # Arguments
     ///
-    /// * `as_of` - Valuation date; observations on this date are included.
-    pub fn realized_fraction_by_observations(&self, as_of: Date) -> Result<f64> {
-        pricer::realized_fraction_by_observations(self, as_of)
+    /// * `market` - Exact benchmark fixings matching the instrument's authority and basis.
+    /// * `as_of` - Valuation cutoff. Today's observation counts only after release.
+    pub fn realized_fraction_by_observations(
+        &self,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> Result<f64> {
+        pricer::qualified_schedule(self, market, as_of)?.realized_fraction()
     }
 
     /// Calculate partial realized variance for the elapsed period, returning `None`
@@ -380,7 +488,7 @@ impl FxVarianceSwap {
     /// # Arguments
     ///
     /// * `market` - Market context holding exact historical fixings or OHLC bars.
-    /// * `as_of` - Valuation date; observations on or before `as_of` count as completed.
+    /// * `as_of` - Valuation date. Only released observations count as completed.
     ///
     /// # Returns
     ///
@@ -437,7 +545,10 @@ impl Instrument for FxVarianceSwap {
     }
 
     fn expiry(&self) -> Option<Date> {
-        self.effective_settlement_date().ok()
+        Some(match self.payment {
+            VariancePayment::Residual { due, .. } => due,
+            _ => self.settlement_date,
+        })
     }
 
     fn theta_observed_state(
@@ -447,33 +558,99 @@ impl Instrument for FxVarianceSwap {
         rolled_date: Date,
         _model: finstack_quant_valuations_core::pricer::ModelKey,
     ) -> Result<Option<Box<dyn Instrument>>> {
-        if self.realized_var_method.requires_ohlc() {
+        Ok(self
+            .rolled(market, as_of, rolled_date)?
+            .map(|swap| Box::new(swap) as Box<dyn Instrument>))
+    }
+
+    // FX spot observations are carried by theta_observed_state, independently
+    // of the projected floating-rate fixing mechanism.
+    fn projected_fixing_observations(
+        &self,
+        _market: &MarketContext,
+        _as_of: Date,
+    ) -> Result<Vec<finstack_quant_cashflows::fixings::ProjectedFixing>> {
+        Ok(Vec::new())
+    }
+
+    fn period_cash_override(
+        &self,
+        curves: &MarketContext,
+        start_date: Date,
+        end_date: Date,
+        base_currency: Currency,
+    ) -> Result<Option<finstack_quant_valuations_core::metrics::PeriodCash>> {
+        let opening = pricer::prepare_schedule(self, start_date)?;
+        let Some((due, residual)) = self.payment.resolve(start_date, self.settlement_date)? else {
+            return Ok(None);
+        };
+        if (opening.is_complete() && self.theta_observations.closes.is_empty())
+            || residual.is_some()
+        {
+            // Let the standard period-cash collector use the contractual payment.
             return Ok(None);
         }
-        let rolled_schedule = pricer::prepare_schedule(self, rolled_date)?;
-        let close_id = self.close_series_or_pair_id();
-        let series = market.get_series(&close_id).ok();
-        let missing: Vec<Date> = rolled_schedule
-            .completed_dates()
-            .iter()
-            .copied()
-            .filter(|&date| {
-                date >= as_of
-                    && date <= rolled_date
-                    && !self.theta_observations.iter().any(|&(d, _)| d == date)
-                    && series.is_none_or(|s| s.get_value_exact(date).is_err())
-            })
-            .collect();
-        if missing.is_empty() {
-            return Ok(None);
+        if end_date <= due {
+            pricer::validate_history(self, curves, &opening)?;
+            // The closing valuation includes cash still due on the closing date.
+            let zero = Money::from((0_i64, base_currency));
+            return Ok(Some(finstack_quant_valuations_core::metrics::PeriodCash {
+                total: zero,
+                income: zero,
+            }));
         }
-        let spot = self.spot_rate(market, as_of)?;
-        let mut observed = self.clone();
-        observed
-            .theta_observations
-            .extend(missing.into_iter().map(|date| (date, spot)));
-        observed.theta_observations.sort_by_key(|(date, _)| *date);
-        Ok(Some(Box::new(observed)))
+        // Horizon cash may be simulated under held spot. Such a cash amount
+        // is never available from the contractual cashflow export.
+        let rolled = if start_date == due
+            && self.publication.phase
+                == finstack_quant_valuations_core::instruments::pricing::variance_observations::VariancePhase::BeforeClose
+        {
+            pricer::validate_history(self, curves, &opening)?;
+            let mut closed = self.clone();
+            closed.publication = self.publication.rolled(due);
+            closed.theta_observations.opening.get_or_insert(start_date);
+            let next = pricer::prepare_schedule(&closed, due)?;
+            let crossed = next
+                .completed_dates()
+                .strip_prefix(opening.completed_dates())
+                .ok_or_else(|| {
+                    finstack_quant_core::Error::Validation(
+                        "FX variance roll lost a qualified observation".into(),
+                    )
+                })?;
+            if !crossed.is_empty() {
+                if self.realized_var_method.requires_ohlc() {
+                    return Err(finstack_quant_core::Error::Validation(
+                        "FX variance cannot simulate an OHLC bar from a single held quote".into(),
+                    ));
+                }
+                pricer::require_live_basis(self)?;
+                let spot = self.spot_rate(curves, start_date)?;
+                closed
+                    .theta_observations
+                    .closes
+                    .extend(crossed.iter().map(|&date| (date, spot)));
+            }
+            Some(closed)
+        } else {
+            self.rolled(curves, start_date, due)?
+        };
+        let amount = rolled.as_ref().unwrap_or(self).base_value(curves, due)?;
+        variance_period_cash(amount, curves, due, base_currency).map(Some)
+    }
+
+    fn cashflow_export_terms(
+        &self,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> Result<finstack_quant_valuations_core::instruments::cashflow_export::CashflowExportTerms>
+    {
+        use finstack_quant_cashflows::CashflowProvider;
+        use finstack_quant_valuations_core::instruments::cashflow_export::CashflowExportTerms;
+        let mut terms = CashflowExportTerms::from_schedule(self.cashflow_schedule(market, as_of)?);
+        terms.discount_curve_id = Some(self.domestic_discount_curve_id.clone());
+        terms.reporting_currency = Some(self.quote_currency);
+        Ok(terms)
     }
 
     fn market_dependencies(
@@ -484,24 +661,8 @@ impl Instrument for FxVarianceSwap {
         deps.add_discount_curve(self.domestic_discount_curve_id.clone());
         deps.add_discount_curve(self.foreign_discount_curve_id.clone());
         let underlying_id = self.spot_id.clone();
-        if let Some(spot_id) = self.spot_id.as_deref() {
-            deps.add_market_scalar_id(spot_id);
-        }
-        if self.realized_var_method.requires_ohlc() {
-            for series_id in [
-                self.open_series_id.as_deref(),
-                self.high_series_id.as_deref(),
-                self.low_series_id.as_deref(),
-                self.close_series_id.as_deref(),
-            ]
-            .into_iter()
-            .flatten()
-            {
-                deps.add_series_id(series_id);
-            }
-        } else {
-            deps.add_series_id(self.close_series_or_pair_id());
-        }
+        deps.add_market_scalar_id(self.series_id());
+        self.add_history_dependencies(&mut deps);
         deps.add_volatility_dependency(
             finstack_quant_valuations_core::instruments::VolatilityDependency::new(
                 self.vol_surface_id.clone(),
@@ -510,6 +671,49 @@ impl Instrument for FxVarianceSwap {
             ),
         );
         deps.add_fx_pair(self.base_currency, self.quote_currency);
+        Ok(deps)
+    }
+
+    fn market_dependencies_at(
+        &self,
+        market: &MarketContext,
+        as_of: Date,
+    ) -> Result<finstack_quant_valuations_core::instruments::MarketDependencies> {
+        let schedule = pricer::prepare_schedule(self, as_of)?;
+        let mut deps = finstack_quant_valuations_core::instruments::MarketDependencies::new();
+        let Some((due, _)) = self.payment.resolve(as_of, self.settlement_date)? else {
+            return Ok(deps);
+        };
+        if !schedule.is_complete() {
+            let mut deps = self.market_dependencies()?;
+            if !schedule.has_started() {
+                deps.series_ids.clear();
+            }
+            if self
+                .instrument_pricing_overrides
+                .market_quotes
+                .implied_volatility
+                .is_some()
+            {
+                deps.volatility_dependencies.clear();
+                if !schedule.has_started() {
+                    if let Some(spot_id) = &self.spot_id {
+                        deps.market_scalar_ids.retain(|id| id != spot_id.as_str());
+                    }
+                    deps.fx_pairs.clear();
+                }
+            }
+            if market.fx().is_some() {
+                deps.market_scalar_ids.clear();
+            } else {
+                deps.fx_pairs.clear();
+            }
+            return Ok(deps);
+        }
+        self.add_history_dependencies(&mut deps);
+        if due > as_of {
+            deps.add_discount_curve(self.domestic_discount_curve_id.clone());
+        }
         Ok(deps)
     }
 
@@ -549,20 +753,16 @@ impl finstack_quant_cashflows::CashflowScheduleSource for FxVarianceSwap {
 
     fn raw_cashflow_schedule(
         &self,
-        _context: &MarketContext,
-        _as_of: Date,
+        context: &MarketContext,
+        as_of: Date,
     ) -> Result<finstack_quant_cashflows::builder::CashFlowSchedule> {
-        finstack_quant_cashflows::schedule_from_classified_flows(
-            Vec::new(),
+        variance_cashflow_schedule(
+            pricer::outstanding_cash(self, context, as_of)?,
             self.day_count,
-            finstack_quant_cashflows::ScheduleBuildOpts {
-                notional_hint: self.notional()?,
-                meta: finstack_quant_cashflows::builder::CashFlowMeta {
-                    representation:
-                        finstack_quant_cashflows::builder::CashflowRepresentation::Placeholder,
-                    ..Default::default()
-                },
-            },
+            &self.publication,
+            self.id.as_str(),
+            self.quote_currency,
+            as_of,
         )
     }
 }
@@ -612,7 +812,14 @@ mod tests {
             .notional(Money::from((100_000_i64, Currency::USD)))
             .strike_variance(0.01)
             .start_date(date(2025, Month::January, 6)) // Monday
-            .maturity(date(2025, Month::January, 10)) // Friday
+            .maturity(date(2025, Month::January, 10))
+            .settlement_date(date(2025, Month::January, 10))
+            .publication(VariancePublication::released(date(
+                2025,
+                Month::January,
+                10,
+            )))
+            .payment(VariancePayment::Unpaid) // Friday
             .observation_frequency(Tenor::new(1, TenorUnit::Days).expect("valid tenor fixture"))
             .base_calendar_id("TARGET2".into())
             .quote_calendar_id("USNY".into())
@@ -657,6 +864,13 @@ mod tests {
             .strike_variance(0.01)
             .start_date(date(2025, Month::January, 2))
             .maturity(date(2025, Month::December, 31))
+            .settlement_date(date(2025, Month::December, 31))
+            .publication(VariancePublication::released(date(
+                2025,
+                Month::December,
+                31,
+            )))
+            .payment(VariancePayment::Unpaid)
             .observation_frequency(Tenor::new(1, TenorUnit::Days).expect("valid tenor fixture"))
             .base_calendar_id("TARGET2".into())
             .quote_calendar_id("USNY".into())
@@ -695,7 +909,14 @@ mod tests {
             .notional(Money::from((100_000_i64, Currency::USD)))
             .strike_variance(0.01)
             .start_date(date(2025, Month::January, 4)) // Saturday
-            .maturity(date(2025, Month::January, 25)) // Saturday
+            .maturity(date(2025, Month::January, 25))
+            .settlement_date(date(2025, Month::January, 27))
+            .publication(VariancePublication::released(date(
+                2025,
+                Month::January,
+                25,
+            )))
+            .payment(VariancePayment::Unpaid) // Saturday
             .observation_frequency(Tenor::new(1, TenorUnit::Weeks).expect("valid tenor fixture"))
             .base_calendar_id("TARGET2".into())
             .quote_calendar_id("USNY".into())
@@ -717,32 +938,5 @@ mod tests {
 
         // Weekly observations: Jan 4, 11, 18, 25 = 4 dates
         assert_eq!(dates.len(), 4, "Weekly over 3 weeks should have 4 dates");
-    }
-
-    #[test]
-    fn test_fx_variance_swap_realized_fraction_monotonic() {
-        let swap = FxVarianceSwap::example().expect("example");
-
-        let start_frac = swap
-            .realized_fraction_by_observations(swap.start_date)
-            .expect("start fraction");
-        let mid_date = swap.start_date + time::Duration::days(90);
-        let mid_frac = swap
-            .realized_fraction_by_observations(mid_date)
-            .expect("mid fraction");
-        let end_frac = swap
-            .realized_fraction_by_observations(swap.maturity)
-            .expect("end fraction");
-
-        assert_eq!(start_frac, 0.0, "Should be 0 at start");
-        assert!(
-            mid_frac > 0.0 && mid_frac < 1.0,
-            "Should be between 0 and 1 mid-way"
-        );
-        assert_eq!(end_frac, 1.0, "Should be 1 at maturity");
-        assert!(
-            mid_frac > start_frac && end_frac > mid_frac,
-            "Realized fraction should be monotonically increasing"
-        );
     }
 }

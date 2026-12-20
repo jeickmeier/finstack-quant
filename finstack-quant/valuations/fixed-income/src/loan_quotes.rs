@@ -28,6 +28,7 @@ use finstack_quant_core::Result;
 use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
 use finstack_quant_core::market_data::traits::Discounting;
+use finstack_quant_core::math::growth;
 use finstack_quant_core::math::solver::BrentSolver;
 use finstack_quant_core::math::summation::NeumaierAccumulator;
 use finstack_quant_core::math::z_spread_discount_factor;
@@ -438,7 +439,7 @@ pub fn oid_eir_schedule_from_flows(
     let mut prev = *start_date;
     for (date, bucket) in iter {
         let yf = basis.year_fraction(prev, *date);
-        let interest_income = opening_balance * ((1.0 + effective_rate).powf(yf) - 1.0);
+        let interest_income = opening_balance * growth::compound_rate(effective_rate, yf)?;
         let closing_balance = opening_balance + interest_income - bucket.total;
         let oid_amortization = interest_income - bucket.interest;
         periods.push(OidEirPeriod {

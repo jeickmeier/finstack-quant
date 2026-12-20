@@ -78,6 +78,37 @@ fn test_dcf_evaluation_gordon_growth() {
     )
     .expect("DCF evaluation should succeed");
 
+    // Independent ACT/365.25 worksheet in 120-digit Decimal, using the
+    // exact binary64 quote of 10%. Check each reporting row before summing.
+    let expected = [
+        (
+            0.243_668_720_054_757,
+            0.977_043_494_485_75,
+            97_704.349_448_575,
+        ),
+        (
+            0.492_813_141_683_778_2,
+            0.954_115_916_505_785_6,
+            104_952.750_815_636_42,
+        ),
+        (
+            0.744_695_414_099_931_6,
+            0.931_483_265_867_549_7,
+            111_777.991_904_105_96,
+        ),
+        (
+            0.996_577_686_516_084_9,
+            0.909_387_485_924_007_1,
+            118_220.373_170_120_92,
+        ),
+    ];
+    assert_eq!(result.periods.len(), 4);
+    for (row, (years, factor, pv)) in result.periods.iter().zip(expected) {
+        assert!((row.discount_years - years).abs() < 1.12e-16);
+        assert!((row.discount_factor - factor).abs() < 2.23e-16);
+        assert!((row.present_value - pv).abs() < 4.37e-11);
+    }
+
     // ACT/365.25 worksheet, days 89/180/272/364. Annualized
     // FCFF 460,000, terminal 5,865,000, USD amounts within a cent.
     assert!((result.enterprise_value.amount() - 5766213.070282739).abs() < 0.01);

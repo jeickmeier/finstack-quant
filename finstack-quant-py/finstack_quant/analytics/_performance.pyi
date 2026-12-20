@@ -410,7 +410,7 @@ class Performance:
         Parameters
         ----------
         risk_free_rate : float
-            Explicit annual-effective decimal cash rate, finite and greater than -1; geometric per-observation conversion uses the declared frequency where required.
+            Explicit annual-effective decimal cash rate, finite and greater than -1; where required, Core converts to the observation frequency and rounds the complete geometric conversion once to nearest-even binary64.
 
         Returns
         -------
@@ -750,7 +750,7 @@ class Performance:
         Parameters
         ----------
         risk_free_rate : float
-            Explicit annual-effective decimal cash rate, finite and greater than -1; geometric per-observation conversion uses the declared frequency where required.
+            Explicit annual-effective decimal cash rate, finite and greater than -1; where required, Core converts to the observation frequency and rounds the complete geometric conversion once to nearest-even binary64.
 
         Returns
         -------
@@ -805,7 +805,7 @@ class Performance:
         Parameters
         ----------
         risk_free_rate : float
-            Explicit annual-effective decimal cash rate, finite and greater than -1; geometric per-observation conversion uses the declared frequency where required.
+            Explicit annual-effective decimal cash rate, finite and greater than -1; where required, Core converts to the observation frequency and rounds the complete geometric conversion once to nearest-even binary64.
 
         Returns
         -------
@@ -860,7 +860,7 @@ class Performance:
         Parameters
         ----------
         risk_free_rate : float
-            Explicit annual-effective decimal cash rate, finite and greater than -1; geometric per-observation conversion uses the declared frequency where required.
+            Explicit annual-effective decimal cash rate, finite and greater than -1; where required, Core converts to the observation frequency and rounds the complete geometric conversion once to nearest-even binary64.
 
         Returns
         -------
@@ -1015,7 +1015,7 @@ class Performance:
         Parameters
         ----------
         risk_free_rate : float
-            Explicit annual-effective decimal cash rate, finite and greater than -1; geometric per-observation conversion uses the declared frequency where required.
+            Explicit annual-effective decimal cash rate, finite and greater than -1; where required, Core converts to the observation frequency and rounds the complete geometric conversion once to nearest-even binary64.
 
         Returns
         -------
@@ -1038,7 +1038,7 @@ class Performance:
         Parameters
         ----------
         risk_free_rate : float
-            Explicit annual-effective decimal cash rate, finite and greater than -1; geometric per-observation conversion uses the declared frequency where required.
+            Explicit annual-effective decimal cash rate, finite and greater than -1; where required, Core converts to the observation frequency and rounds the complete geometric conversion once to nearest-even binary64.
         confidence : float
             Explicit finite decimal tail confidence strictly between 0.5 and 1; the lower-tail probability is 1 - confidence.
 
@@ -1063,7 +1063,7 @@ class Performance:
         Parameters
         ----------
         risk_free_rate : float
-            Explicit annual-effective decimal cash rate, finite and greater than -1; geometric per-observation conversion uses the declared frequency where required.
+            Explicit annual-effective decimal cash rate, finite and greater than -1; where required, Core converts to the observation frequency and rounds the complete geometric conversion once to nearest-even binary64.
         n : int
             Explicit positive number of deepest episodes; if fewer exist, all available episodes are used.
 
@@ -1088,7 +1088,7 @@ class Performance:
         Parameters
         ----------
         risk_free_rate : float
-            Explicit annual-effective decimal cash rate, finite and greater than -1; geometric per-observation conversion uses the declared frequency where required.
+            Explicit annual-effective decimal cash rate, finite and greater than -1; where required, Core converts to the observation frequency and rounds the complete geometric conversion once to nearest-even binary64.
 
         Returns
         -------
@@ -1282,7 +1282,7 @@ class Performance:
         Parameters
         ----------
         risk_free_rate : float
-            Explicit annual-effective decimal cash rate, finite and greater than -1; geometric per-observation conversion uses the declared frequency where required.
+            Explicit annual-effective decimal cash rate, finite and greater than -1; where required, Core converts to the observation frequency and rounds the complete geometric conversion once to nearest-even binary64.
 
         Returns
         -------
@@ -1309,7 +1309,7 @@ class Performance:
         window : int
             Explicit positive number of consecutive return observations; outputs begin at the first complete window.
         risk_free_rate : float
-            Explicit annual-effective decimal cash rate, finite and greater than -1; geometric per-observation conversion uses the declared frequency where required.
+            Explicit annual-effective decimal cash rate, finite and greater than -1; where required, Core converts to the observation frequency and rounds the complete geometric conversion once to nearest-even binary64.
 
         Returns
         -------
@@ -1400,7 +1400,7 @@ class Performance:
         window : int
             Explicit positive number of consecutive return observations; outputs begin at the first complete window.
         risk_free_rate : float
-            Explicit annual-effective decimal cash rate, finite and greater than -1; geometric per-observation conversion uses the declared frequency where required.
+            Explicit annual-effective decimal cash rate, finite and greater than -1; where required, Core converts to the observation frequency and rounds the complete geometric conversion once to nearest-even binary64.
 
         Returns
         -------
@@ -1498,7 +1498,7 @@ class Performance:
             Rows are selected and ordered by the ticker's active dates. Extra dates are ignored.
             Factors use the caller's units and are used without subtracting cash.
         risk_free_rate : float
-            Explicit annual-effective decimal cash rate, finite and greater than -1; geometric per-observation conversion uses the declared frequency where required.
+            Explicit annual-effective decimal cash rate, finite and greater than -1; where required, Core converts to the observation frequency and rounds the complete geometric conversion once to nearest-even binary64.
         date_col : str, optional
             Name of the date column when ``factor_returns`` is a DataFrame or Arrow table. Auto-detects a unique Polars/Arrow date or datetime column when omitted; optional for pandas ``DataFrame`` inputs; rejected if ``factor_returns`` is a sequence.
 
@@ -1616,7 +1616,7 @@ class Performance:
         Parameters
         ----------
         risk_free_rate : float
-            Explicit annual-effective decimal cash rate, finite and greater than -1; geometric per-observation conversion uses the declared frequency where required.
+            Explicit annual-effective decimal cash rate, finite and greater than -1; where required, Core converts to the observation frequency and rounds the complete geometric conversion once to nearest-even binary64.
         mar : float
             Explicit finite minimum acceptable decimal return per observation; this is not an annual rate.
         omega_threshold : float
@@ -1668,7 +1668,7 @@ class Performance:
         Parameters
         ----------
         risk_free_rate : float
-            Explicit annual-effective decimal cash rate, finite and greater than -1; geometric per-observation conversion uses the declared frequency where required.
+            Explicit annual-effective decimal cash rate, finite and greater than -1; where required, Core converts to the observation frequency and rounds the complete geometric conversion once to nearest-even binary64.
         mar : float
             Explicit finite minimum acceptable decimal return per observation; this is not an annual rate.
         omega_threshold : float
@@ -1712,7 +1712,7 @@ class Performance:
         Parameters
         ----------
         risk_free_rate : float
-            Explicit annual-effective decimal cash rate, finite and greater than -1; geometric per-observation conversion uses the declared frequency where required.
+            Explicit annual-effective decimal cash rate, finite and greater than -1; where required, Core converts to the observation frequency and rounds the complete geometric conversion once to nearest-even binary64.
         mar : float
             Explicit finite minimum acceptable decimal return per observation; this is not an annual rate.
         omega_threshold : float
@@ -1743,7 +1743,7 @@ class Performance:
         Parameters
         ----------
         risk_free_rate : float
-            Explicit annual-effective decimal cash rate, finite and greater than -1; geometric per-observation conversion uses the declared frequency where required.
+            Explicit annual-effective decimal cash rate, finite and greater than -1; where required, Core converts to the observation frequency and rounds the complete geometric conversion once to nearest-even binary64.
         mar : float
             Explicit finite minimum acceptable decimal return per observation; this is not an annual rate.
         omega_threshold : float
@@ -1774,7 +1774,7 @@ class Performance:
         Parameters
         ----------
         risk_free_rate : float
-            Explicit annual-effective decimal cash rate, finite and greater than -1; geometric per-observation conversion uses the declared frequency where required.
+            Explicit annual-effective decimal cash rate, finite and greater than -1; where required, Core converts to the observation frequency and rounds the complete geometric conversion once to nearest-even binary64.
         mar : float
             Explicit finite minimum acceptable decimal return per observation; this is not an annual rate.
         omega_threshold : float
@@ -1881,7 +1881,7 @@ def sharpe(
     returns : sequence of float, numpy.ndarray, pandas.Series or polars.Series
         Finite decimal simple investment returns in chronological order, each at least -1; an exact terminal -1 may occur only as the last observation.
     risk_free_rate : float
-        Explicit annual-effective decimal cash rate, finite and greater than -1; geometric per-observation conversion uses the declared frequency where required.
+        Explicit annual-effective decimal cash rate, finite and greater than -1; where required, Core converts to the observation frequency and rounds the complete geometric conversion once to nearest-even binary64.
     periods_per_year : float
         Explicit positive finite observation count per year; the same convention controls cash conversion and risk scaling.
 

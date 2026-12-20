@@ -34,6 +34,54 @@ function relative(actual, expected) {
   assert.ok(Math.abs(actual - expected) < 1e-12 * Math.abs(expected), String(actual));
 }
 
+test('daily Sharpe preserves small rewards, sample risk and closing dates', () => {
+  // 90-digit decimal references on binary64 inputs, annualisation 252.
+  for (const [values, expected, tolerance] of [
+    [[0.01, -0.01, 1e-20], 5.291502622129181e-18, 2e-32],
+    [[-0.01, 0.01, -1e-20], -5.291502622129181e-18, 2e-32],
+    [[0.01, -0.01, 0], 0, 0],
+    [[0, Number.MIN_VALUE], 11.224972160321824, 4e-14],
+    [[0, -Number.MIN_VALUE], -11.224972160321824, 4e-14],
+  ]) {
+    const perf = new analytics.Performance({
+      dates: ['2024-12-31', ...['2025-01-02', '2025-01-03', '2025-01-06'].slice(-values.length)],
+      series: [values],
+      kind: 'returns',
+      ticker_names: ['A'],
+      frequency: 'daily',
+      benchmark_ticker: 'A',
+    });
+    const rolling = perf.rollingSharpe(0, values.length, 0);
+    assert.deepEqual(rolling.dates, ['2025-01-06']);
+    for (const actual of [analytics.sharpe(values, 0, 252), perf.sharpe(0)[0], rolling.values[0]]) {
+      assert.ok(Math.abs(actual - expected) <= tolerance, String(actual));
+    }
+    perf.free();
+  }
+});
+
+test('annualized risk rounds to eleven subnormal units and zero risk retains its sign', () => {
+  for (const values of [
+    [0, Number.MIN_VALUE],
+    [0, -Number.MIN_VALUE],
+  ]) {
+    const perf = panel(values);
+    assert.equal(analytics.volatility(values, 252), 5.4e-323);
+    assert.equal(perf.volatility(true)[0], 5.4e-323);
+    assert.equal(perf.rollingVolatility(0, 2).values[0], 5.4e-323);
+    perf.free();
+  }
+  for (const [level, expected] of [
+    [0.01, Infinity],
+    [-0.01, -Infinity],
+    [0, NaN],
+  ]) {
+    const perf = panel([level, level]);
+    assert.equal(perf.rollingSharpe(0, 2, 0).values[0], expected);
+    perf.free();
+  }
+});
+
 test('tail metrics retain exact empirical probability mass', () => {
   const values = [-0.2, ...Array(99).fill(0)];
   close(panel(values).expectedShortfall(0.95)[0], -0.04);

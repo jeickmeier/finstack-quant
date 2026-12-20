@@ -353,6 +353,10 @@ def transform_panel(spec: PanelTransformSpec | dict[str, Any]) -> PanelTransform
 
     Operations run sequentially; each reads the previous column unless
     ``input`` selects ``"values"`` or an earlier operation name.
+    Omit ``params`` to use defaults. A supplied object must contain only
+    numeric values for the selected operation, with no explicit nulls.
+    Count parameters range from 1 to 4294967295. The engine checks
+    ``min_periods <= window`` and ordered bounds after resolving defaults.
 
     Parameters
     ----------
@@ -378,9 +382,15 @@ def transform_panel(spec: PanelTransformSpec | dict[str, Any]) -> PanelTransform
     >>> spec = {
     ...     "values": [1.0, 3.0],
     ...     "time_key": ["d", "d"],
-    ...     "operations": [{"name": "r", "family": "cross_sectional", "op": "rank"}],
+    ...     "operations": [
+    ...         {"name": "r", "family": "cross_sectional", "op": "rank"},
+    ...         {"name": "w", "family": "cross_sectional", "op": "long_short_weights", "input": "r"},
+    ...     ],
     ... }
-    >>> transform_panel(spec).get_column("r")
+    >>> panel = transform_panel(spec)
+    >>> panel.get_column("r")
     [0.0, 1.0]
+    >>> panel.get_column("w")
+    [-0.5, 0.5]
     """
     ...

@@ -1,0 +1,50 @@
+{
+  "finstack-quant/valuations/fixed-income/src/bond/metrics/price_yield_spread/embedded_option_value.rs": {
+    "base": "83e6e4432aa22587bb466c6c176f3f1411cfc149393979e686a4a6f97a81f810",
+    "candidate": "91b093fb37e443f1a36923748265d67fa0888c0f375991d5c40a166457ccfe4d"
+  },
+  "finstack-quant/valuations/fixed-income/src/bond/metrics/price_yield_spread/oas.rs": {
+    "base": "29db0bed7df7b11848c522d3b4fcd78968e627ce8c2f5dc1d13e9e3e1747da0a",
+    "candidate": "c3a1b56cdc665082ccf306f85686b93520858b3aaf032ba3e45b995da9e478b2"
+  },
+  "finstack-quant/valuations/fixed-income/src/bond/metrics/price_yield_spread/ytm.rs": {
+    "base": "89a4d42a0f1f5584861be7e2e8a29dccbe4d4ae798ec580a2d512a07a35fbd12",
+    "candidate": "e62730fb33056efdeab06202e5e2d00294042425c2293cb1435f75e1236d77ce"
+  },
+  "finstack-quant/valuations/fixed-income/src/bond/pricing/tree/mod.rs": {
+    "base": "2aa72f74ce1fb04c2be74d0bbc89c7238ef4d0ab9ad1cf8de03faf54b1ce21c2",
+    "candidate": "87447d97f002ca298b6ebd38491699558f795387d09cd493eb99b7b2f83eade2"
+  },
+  "finstack-quant/valuations/fixed-income/src/bond/pricing/tree/tree_pricer.rs": {
+    "base": "dceb196e242d7481ad1633e2ee4c92cdac72f94928c1342ad55299321030d7bc",
+    "candidate": "1bc1f92505bba36ae56670fbc08a492784bdd20892f483b7fc3b76e49a357cc0"
+  },
+  "finstack-quant/valuations/fixed-income/src/bond/pricing/tree/bond_valuator/build.rs": {
+    "base": "f8e5ae8d3ae3f8110318bb0faadfd2cd5828b36090ece6ae8be0a47efc9d0687",
+    "candidate": "2e1caf8bd6b3a721f57ebe21192ea78575a7114cb25590af1b42b60835605568"
+  },
+  "finstack-quant/valuations/fixed-income/src/bond/pricing/tree/bond_valuator/grid.rs": {
+    "base": "e08aa6e483458bfc03ec66c802a5b486022bb2f4007267f325390d4b1d37d004",
+    "candidate": "24ea9619c907066b1a780b379e48bf08b6509aa670567edb55af2d2955fd7bde"
+  },
+  "finstack-quant/valuations/fixed-income/src/bond/pricing/tree/bond_valuator/rollback.rs": {
+    "base": "8e9b151a43eb74d8204d720d996f2922a4cd68a417c7b9c8654c8088b2d708d1",
+    "candidate": "880a42ba5659830ff0eaaa1aed43f5314c3061769a20f7dafe1a0b2fcdb5a6db"
+  },
+  "finstack-quant/models/src/trees/tree_framework.rs": {
+    "base": "d004694a5f027fe455ad8b0075fb5ac364f5c0f5e67e65132c7890437c42e9a6",
+    "candidate": "c106dd74472e5455f42c39d273e2692f088ac35e0323c723604fe37336bb7cc0"
+  },
+  "finstack-quant/models/src/trees/short_rate_tree/pricing.rs": {
+    "base": "9550cd4b22f8545e1446db84dc23fc502dd2500bc6912d7de30a3904dd680206",
+    "candidate": "687fd98ffc236778a298d20c0eef6938c898b09e40127be7d59c376a086174e4"
+  },
+  "finstack-quant/valuations/tests/golden/pricing_common.rs": {
+    "base": "ba0931487477bc9cae255962376c60951ddd986cc72d9f80727e10240fb50cd1",
+    "candidate": "64fa1dd7ead45f86782ca0264f9f8a20cc639fb6f39fd1d895a155439f5854d9"
+  },
+  "finstack-quant/valuations/tests/fixtures/strict-exercise.json": {
+    "base": null,
+    "candidate": "ef8e0088c08986d71adb7d023c754fb0bf7b13cff386118676c1bbcd429ae768"
+  }
+}

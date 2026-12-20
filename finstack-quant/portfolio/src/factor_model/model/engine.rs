@@ -70,7 +70,7 @@ impl FactorModel {
         let bump_config = config.bump_config.clone().unwrap_or_default();
         let sensitivity_engine = DeltaBasedEngine::new(bump_config.clone());
         Ok(FactorModel {
-            credit_idiosyncratic_variance: credit_idiosyncratic_variance(&config.matching),
+            credit_idiosyncratic_variance: credit_idiosyncratic_variance(&config.matching)?,
             has_credit_hierarchy: !config.matching.credit_configs().is_empty(),
             factors: config.factors,
             covariance: config.covariance,
@@ -131,8 +131,14 @@ impl FactorModel {
 
             if self.unmatched_policy == UnmatchedPolicy::Strict && !position_unmatched.is_empty() {
                 let first_unmatched = &position_unmatched[0];
+                let issuer = position
+                    .instrument
+                    .attributes()
+                    .get_meta(ISSUER_ID_META_KEY)
+                    .map(|id| format!(" (issuer '{id}')"))
+                    .unwrap_or_default();
                 let message = format!(
-                    "No factor matched dependency {:?} for position '{}'",
+                    "No factor matched dependency {:?} for position '{}'{issuer}",
                     first_unmatched.dependency, first_unmatched.position_id
                 );
                 return Err(Error::invalid_input(message));
@@ -474,9 +480,8 @@ impl FactorModel {
             {
                 continue;
             }
-            // F4-4: a credit position whose issuer has no calibrated adder
-            // vol (an issuer added after calibration, or no issuer id) loads
-            // on the systematic factors but has no specific risk here.
+            // An authorized proxy may cover systematic exposure only.
+            // Report absent issuer-specific risk independently of that match.
             let issuer_meta = position
                 .instrument
                 .attributes()
@@ -687,17 +692,17 @@ fn credit_spread_error(error: finstack_quant_core::Error) -> Error {
 
 pub(super) fn credit_idiosyncratic_variance(
     matching: &MatchingConfig,
-) -> BTreeMap<finstack_quant_core::types::IssuerId, f64> {
+) -> Result<BTreeMap<finstack_quant_core::types::IssuerId, f64>> {
     let mut out = BTreeMap::new();
     for config in matching.credit_configs() {
         for row in &config.issuer_betas {
             out.insert(
                 row.issuer_id.clone(),
-                row.adder_vol_annualized.powi(2) * config.horizon_years,
+                row.residual_variance(config.horizon_years)?,
             );
         }
     }
-    out
+    Ok(out)
 }
 
 pub(super) fn credit_curve_id(

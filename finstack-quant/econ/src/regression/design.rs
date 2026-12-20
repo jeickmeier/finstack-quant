@@ -5,31 +5,59 @@ use finstack_quant_core::{Error, Result, math::summation::neumaier_sum};
 use std::borrow::Cow;
 
 pub(crate) fn design(x: &[f64], n: usize, width: usize, intercept: bool) -> Result<Cow<'_, [f64]>> {
+    let mut storage = Vec::new();
+    design_into(x, n, width, intercept, &mut storage)?;
+    Ok(if intercept {
+        Cow::Owned(storage)
+    } else {
+        Cow::Borrowed(x)
+    })
+}
+
+// Bootstrap draws reuse the augmented row storage. Without an intercept
+// keep borrowing the predictors in their original row order.
+pub(super) fn design_into<'a>(
+    x: &'a [f64],
+    n: usize,
+    width: usize,
+    intercept: bool,
+    rows: &'a mut Vec<f64>,
+) -> Result<&'a [f64]> {
     if n == 0 || n.checked_mul(width) != Some(x.len()) || x.iter().any(|v| !v.is_finite()) {
         return Err(Error::Validation(
             "a regression requires complete finite predictor rows".into(),
         ));
     }
     if !intercept {
-        return Ok(Cow::Borrowed(x));
+        return Ok(x);
     }
-    let mut rows = Vec::with_capacity(n * (width + 1));
+    rows.clear();
+    rows.reserve(n * (width + 1));
     for i in 0..n {
         rows.push(1.0);
         rows.extend_from_slice(&x[i * width..(i + 1) * width]);
     }
-    Ok(Cow::Owned(rows))
+    Ok(rows)
 }
 
 pub(crate) fn fitted(rows: &[f64], beta: &[f64]) -> Result<Vec<f64>> {
+    let mut result = Vec::new();
+    fitted_into(rows, beta, &mut result)?;
+    Ok(result)
+}
+
+pub(super) fn fitted_into(rows: &[f64], beta: &[f64], result: &mut Vec<f64>) -> Result<()> {
     if beta.is_empty() || !rows.len().is_multiple_of(beta.len()) {
         return Err(Error::Validation(
             "linear design requires nonempty aligned coefficient rows".into(),
         ));
     }
-    rows.chunks_exact(beta.len())
-        .map(|row| neumaier_sum(row.iter().zip(beta).map(|(x, b)| x * b)))
-        .collect()
+    result.clear();
+    result.reserve(rows.len() / beta.len());
+    for row in rows.chunks_exact(beta.len()) {
+        result.push(neumaier_sum(row.iter().zip(beta).map(|(x, b)| x * b))?);
+    }
+    Ok(())
 }
 
 // A saved model may carry several coefficient vectors on the same design.

@@ -1,6 +1,8 @@
 //! Panel inference, bootstrap regression, wide factors and forecast kernels.
 //! Keep the synthetic designs in sync with the WASM Econ benchmarks.
 
+#[path = "econ/estimation.rs"]
+mod estimation;
 #[path = "econ/quantile_prediction.rs"]
 mod quantile_prediction;
 #[path = "econ/research.rs"]
@@ -8,10 +10,10 @@ mod research;
 
 use criterion::{Criterion, criterion_group, criterion_main};
 use finstack_quant_econ::{
-    ArdlOrder, ArdlSimulationSpec, ArdlSpec, BootstrapSpec, BridgeRule, ConditionalVarSpec,
-    Covariance, FeSpec, FiscalPeriod, InitialMoments, MonthlyRelease, NowcastSpec, PanelIndex,
-    PcaSpec, QuantileSpec, Release, RobustSpec, Scenario, SimulationSpec, ardl, conditional_var,
-    fixed_effects, nowcast, pca, quantile, robust, simulate_ardl,
+    ArdlOrder, ArdlSimulationSpec, ArdlSpec, BridgeRule, ConditionalVarSpec, Covariance, FeSpec,
+    FiscalPeriod, InitialMoments, MonthlyRelease, NowcastSpec, PanelIndex, PcaSpec, Release,
+    Scenario, SimulationSpec, ardl, conditional_var, fixed_effects, nowcast, pca, quantile, robust,
+    simulate_ardl,
 };
 use serde::Deserialize;
 use std::hint::black_box;
@@ -65,81 +67,30 @@ fn panels(c: &mut Criterion) {
     }
 }
 
+#[path = "../tests/data/bootstrap_controls.rs"]
+mod bootstrap_controls;
+
 fn bootstrap(c: &mut Criterion) {
-    let mut x = Vec::new();
-    let mut y = Vec::new();
-    let mut issuers = Vec::new();
-    for i in 0..144 {
-        let row = f64::from(i + 1);
-        let issuer = i / 3;
-        let a = (row * 0.29).sin();
-        let b = (row * 0.41).cos();
-        let shock = 0.4 * (f64::from(issuer) * 0.37).sin() + 0.24 * (row * 0.74).cos();
-        x.extend([a, b]);
-        y.push(0.9 + 0.7 * a - 0.45 * b + shock + if i % 17 == 0 { 2.0 } else { 0.0 });
-        issuers.push(issuer);
+    for case in bootstrap_controls::cases() {
+        case.verify();
+        if case.name == "quantile_bootstrap" {
+            let spec = case.tail();
+            c.bench_function(&case.name, |b| {
+                b.iter(|| {
+                    quantile(black_box(&case.x), black_box(&case.y), black_box(&spec))
+                        .expect("valid row bootstrap")
+                })
+            });
+        } else {
+            let spec = case.huber();
+            c.bench_function(&case.name, |b| {
+                b.iter(|| {
+                    robust(black_box(&case.x), black_box(&case.y), black_box(&spec))
+                        .expect("valid clustered bootstrap")
+                })
+            });
+        }
     }
-    let names = vec!["growth".into(), "margin".into()];
-    let rows = BootstrapSpec {
-        seed: 42,
-        replications: 99,
-        level: 0.95,
-        clusters: None,
-    };
-    let tail = QuantileSpec {
-        names: names.clone(),
-        intercept: true,
-        quantiles: vec![0.10],
-        bootstrap: Some(rows.clone()),
-    };
-    let huber = RobustSpec {
-        names,
-        intercept: true,
-        tuning: 1.345,
-        tolerance: 1e-8,
-        max_iterations: 100,
-        bootstrap: Some(BootstrapSpec {
-            clusters: Some(issuers),
-            ..rows
-        }),
-    };
-    let fit_tail = || {
-        quantile(black_box(&x), black_box(&y), black_box(&tail)).expect("valid quantile bootstrap")
-    };
-    let fit_huber = || {
-        robust(black_box(&x), black_box(&y), black_box(&huber)).expect("valid clustered bootstrap")
-    };
-    // Independent HiGHS quantile LP and NumPy Huber weighted SVD with
-    // PCG64 seed 42. Allow 1e-6 for the iterative solver stopping rules.
-    let left = fit_tail();
-    let center = fit_huber();
-    assert!((left.coefficients[0][0] - 0.46179834841551864).abs() < 1e-6);
-    assert!((center.coefficients[0] - 0.94637717483267).abs() < 1e-6);
-    for (uncertainty, se, lo, hi) in [
-        (
-            left.uncertainty,
-            0.04386442249194374,
-            0.3750561352764674,
-            0.5418942096823555,
-        ),
-        (
-            center.uncertainty,
-            0.05563415455231098,
-            0.8601257111521069,
-            1.0411105679552777,
-        ),
-    ] {
-        let summary = uncertainty.expect("requested bootstrap");
-        assert_eq!(summary.replications, 99);
-        assert_eq!(summary.failed, 0);
-        let errors = summary.std_errors.expect("estimable errors");
-        assert_eq!(errors.len(), 3);
-        assert!((errors[0] - se).abs() < 1e-6);
-        assert!((summary.lower.unwrap()[0] - lo).abs() < 1e-6);
-        assert!((summary.upper.unwrap()[0] - hi).abs() < 1e-6);
-    }
-    c.bench_function("quantile_bootstrap", |b| b.iter(fit_tail));
-    c.bench_function("robust_bootstrap", |b| b.iter(fit_huber));
 }
 
 fn wide_pca(c: &mut Criterion) {
@@ -267,7 +218,9 @@ fn forecast_kernels(c: &mut Criterion) {
     assert!((sim.steps[1].p50.unwrap() - 864983.0050045522).abs() < 0.01);
 
     let mut group = c.benchmark_group("forecast_kernels");
-    group.sample_size(10);
+    if std::env::var_os("FQ_BENCH_SAMPLE_SIZE").is_none() {
+        group.sample_size(10);
+    }
     group.bench_function("nowcast", |b| {
         b.iter(|| nowcast(black_box(&bridge)).expect("bridge"))
     });
@@ -297,6 +250,7 @@ criterion_group!(
     bootstrap,
     wide_pca,
     forecast_kernels,
+    estimation::checks,
     quantile_prediction::wide,
     research::stages
 );

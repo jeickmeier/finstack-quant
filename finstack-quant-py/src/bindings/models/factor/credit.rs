@@ -25,7 +25,9 @@ use finstack_quant_factor::credit::calibration::{
     CreditCalibrationConfig, CreditCalibrationInputs, GenericFactorSeries, HistoryPanel,
     IssuerTagPanel,
 };
-use finstack_quant_factor::credit::hierarchy::{CreditFactorModel, GenericFactorSpec, IssuerTags};
+use finstack_quant_factor::credit::hierarchy::{
+    CreditFactorModel, GenericFactorSpec, IssuerProxy, IssuerTags,
+};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyMapping, PySlice, PyTuple};
 use std::collections::BTreeMap;
@@ -636,20 +638,20 @@ tabular_methods!(
 
 #[doc = pydoc!("finstack_quant.models.factor.credit", "decompose_levels")]
 #[pyfunction]
-#[pyo3(signature = (model, observed_spreads, observed_generic, as_of, runtime_tags=None))]
+#[pyo3(signature = (model, observed_spreads, observed_generic, as_of, proxies=None))]
 fn decompose_levels(
     py: Python<'_>,
     model: &PyCreditFactorModel,
     observed_spreads: &Bound<'_, PyAny>,
     observed_generic: f64,
     as_of: &Bound<'_, PyAny>,
-    runtime_tags: Option<&Bound<'_, PyAny>>,
+    proxies: Option<&Bound<'_, PyMapping>>,
 ) -> PyResult<PyLevelsAtDate> {
     let observed_spreads =
         extract_issuer_f64_map(py, observed_spreads, "observed_spreads", "spread")?;
     let date = py_to_date(as_of)?;
-    let runtime_tags: Option<BTreeMap<IssuerId, IssuerTags>> = runtime_tags
-        .map(|obj| extract_issuer_tags_map(py, obj, "runtime_tags"))
+    let proxies: Option<BTreeMap<IssuerId, IssuerProxy>> = proxies
+        .map(|obj| py_to_serde(py, mapping_dict(obj)?.as_any(), "proxies"))
         .transpose()?;
     let result = py
         .detach(|| {
@@ -658,7 +660,7 @@ fn decompose_levels(
                 &observed_spreads,
                 observed_generic,
                 date,
-                runtime_tags.as_ref(),
+                proxies.as_ref(),
             )
         })
         .map_err(decomposition_to_py)?;

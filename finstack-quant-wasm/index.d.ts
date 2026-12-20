@@ -1898,7 +1898,7 @@ export interface AnalyticsNamespace {
   /**
    * Arithmetic cash-excess mean divided by sample risk, scaled by square-root frequency.
    * @param returns - Ordered finite simple investment returns at least -1; a terminal -1 is allowed only at the end.
-   * @param riskFreeRate - Required annual-effective decimal cash rate greater than -1; geometrically converted to an observation-period rate.
+   * @param riskFreeRate - Required annual-effective decimal cash rate greater than -1; when periodic cash is required, Core rounds the geometric conversion once to nearest-even binary64.
    * @param periodsPerYear - Required finite positive observation frequency; dates are not inferred.
    * @returns Annualized Sharpe ratio; NaN for fewer than two observations or zero over zero, and signed infinity for genuine zero risk with nonzero excess.
    * @throws Error - Rejects invalid return/cash/frequency domains and unrepresentable numerical results.
@@ -2002,6 +2002,8 @@ export interface AttributionSchemaNamespace {
 export interface AttributionNamespace {
   /**
    * Attribute one instrument using shared market snapshots and execution options.
+   * Credit detail requires an exact issuer row. A matching proxy alone leaves
+   * credit P&L intact and records the missing detail in `meta.notes`.
    * @param instrument - Canonical versioned instrument envelope as an object or JSON string.
    * @param inputs - Opening and closing market states, ISO dates, method and optional model or execution controls.
    * @returns The attribution result in its native or configured reporting currency.
@@ -2010,6 +2012,8 @@ export interface AttributionNamespace {
   readonly attributePnl: typeof wasm.attributePnl;
   /**
    * Attribute one instrument and serialize the result as canonical Rust JSON.
+   * Credit detail requires an exact issuer row. A matching proxy alone leaves
+   * credit P&L intact and records the missing detail in `meta.notes`.
    * @param instrument - Canonical versioned instrument envelope as an object or JSON string.
    * @param inputs - Opening and closing market states, ISO dates, method and optional model or execution controls.
    * @returns Compact attribution JSON preserving exact decimal amounts and map order.
@@ -4686,6 +4690,19 @@ export interface EconNamespace {
  *   "diff"
  * );
  * if (changes.length !== 3 || changes[0] !== null || changes[1] !== 2 || changes[2] !== 3) throw new Error("unexpected differences");
+ * const keys = ["d", "d", "d", "d"];
+ * const grouped = features.transformCrossSectional([3, 1, 2, 5], keys, "rank", undefined, ["a", "b", "a", "b"]);
+ * if (grouped[0] !== 1 || grouped[2] !== 0) throw new Error("unexpected group ranks");
+ * const panel = features.transformPanel({
+ *   values: [1, 3], time_key: ["d", "d"],
+ *   operations: [
+ *     { family: "cross_sectional", name: "r", op: "rank" },
+ *     { family: "cross_sectional", name: "w", op: "long_short_weights", input: "r" }
+ *   ]
+ * });
+ * if (features.panelTransformResultGetColumn(panel, "w")[0] !== -0.5) throw new Error("unexpected weights");
+ * const scores = features.neutralize([3, 5, 7], ["d", "d", "d"], [[1, 2, 3]], { output: "zscore" });
+ * if (scores.some(value => value !== 0)) throw new Error("expected an exact fit");
  * ```
  */
 export interface FeaturesNamespace {
@@ -4721,8 +4738,9 @@ export interface FeaturesNamespace {
    * Convert a signal to dollar-neutral inverse-risk-scaled weights per timestamp.
    *
    * Finite rows become `raw = signal / vol`, then `centered = raw - mean(raw)`,
-   * then `weight = centered / sum(|centered|)`. A zero centered gross
-   * emits `0.0` for those finite rows.
+   * then `weight = centered / sum(|centered|)`. Exactly proportional pairs
+   * emit zero. Ambiguous ratios are resolved from the original observations.
+   * An exhausted precision budget or unrepresentable weight fails validation.
    *
    * # Errors
    *
@@ -4855,7 +4873,10 @@ export interface FeaturesNamespace {
    *
    * Typed twin of `transformPanelJson` (Rust `transform_panel`). Operations run
    * sequentially; each reads the previous column unless `input` selects
-   * `"values"` or an earlier operation name.
+   * `"values"` or an earlier operation name. Omit `params` for defaults.
+   * A supplied object accepts only numeric values for that operation.
+   * Explicit nulls fail. Counts range from 1 to 4294967295. Rust checks
+   * `min_periods <= window` and ordered bounds after resolving defaults.
    * @param spec - `PanelTransformSpec` object or JSON: `values` (`null` marks a missing row), `operations`, and the `entity` / `order` / `time_key` columns the operations need.
    * @returns `PanelTransformResult` with one `{name, values}` column per operation, in operation order, row-aligned to `spec.values`.
    *
@@ -5743,31 +5764,31 @@ export interface ModelsFactorCreditNamespace {
    * * `observed_generic` - Generic (PC) factor value at `as_of`, same decimal
    *   convention as the spreads.
    * * `as_of` - ISO-8601 valuation date for the snapshot.
-   * * `runtime_tags` - Optional JSON or plain `{issuer_id: {dim_key: tag}}` for
-   *   issuers not present in the model artifact.
+   * * `proxies` - Optional issuer-ID map of explicit tags, betas and sources
+   *   for names absent from the model. Calibrated rows take precedence.
    *
    * # Errors
    *
-   * Throws a `not_found` error if an issuer has no model row and no
-   * `runtime_tags` entry, and a `validation` error if `as_of` cannot be parsed
-   * or a spread is outside the decimal band.
+   * Throws `not_found` for an issuer with neither a model row nor a proxy.
+   * Invalid dates, decimal spreads, proxies or DTS weights throw `validation`.
+   * An inconsistent model throws `computation`.
    * @param model - Calibrated credit factor hierarchy used for the peel.
    * @param observedSpreads - JSON or plain `{issuer_id: spread}` map in decimal (`0.012` = 120 bp). Values that look like bp (e.g. `100.0`) are rejected.
    * @param observedGeneric - Generic (PC) factor value at `as_of`, same decimal convention as the spreads.
    * @param asOf - ISO-8601 valuation date for the snapshot.
-   * @param runtimeTags - Optional JSON or plain `{issuer_id: {dim_key: tag}}` for issuers not present in the model artifact.
+   * @param proxies - Optional JSON or plain issuer-ID map of `{tags, betas: {pc, levels}, source, spread_duration}`. New names need a source, declared factor axes and finite loadings. DTS weighting requires positive duration in years. Omit for calibrated names and proxies already in the matching configuration. Conflicting authorizations fail.
    * @returns Per-level factor values and residual adders at the requested date, in bp.
    */
   readonly decomposeLevels: typeof wasm.decomposeLevels;
   /**
    * Difference two `LevelsAtDate` snapshots component-wise.
    *
-   * Output buckets and issuers are restricted to those present in **both**
-   * snapshots so the linear reconciliation invariant on `ΔS_i` holds.
+   * Deltas cover common issuers and buckets on a single model basis. The JSON
+   * output also reports entries, exits and changes in bucket membership.
    *
    * # Errors
    * Throws if `from_levels.date > to_levels.date` or the snapshots disagree
-   * on hierarchy depth.
+   * on the model basis, hierarchy or continuing issuer definitions.
    * @param fromLevels - Credit-factor levels at the start of the attribution period.
    * @param toLevels - Credit-factor levels at the end of the attribution period.
    * @returns Component-wise change between two hierarchy-level snapshots.
@@ -12862,7 +12883,9 @@ export interface PortfolioNamespace {
    *
    * Throws a JavaScript exception if `periodJson` is malformed, has unknown
    * keys, or the return is undefined (non-positive adjusted denominator,
-   * out-of-range cashflow weight, non-finite inputs).
+   * out-of-range cashflow weight, non-finite inputs), below `-1`, an exact
+   * loss with nonzero closing value, a partial loss rounding to `-1`, or a
+   * nonzero result outside the finite nonzero binary64 range.
    * @returns Sub-period time-weighted return as a decimal.
    */
   readonly twrrModifiedDietz: typeof wasm.twrrModifiedDietz;
@@ -12876,8 +12899,10 @@ export interface PortfolioNamespace {
    * Throws a JavaScript exception if `returns` or `valuationDates` is malformed,
    * `returns` is empty, `valuationDates` has the wrong length or is not strictly
    * increasing, any return is invalid or non-final `-1`, or compounded/annualised
-   * growth overflows or underflows to `-1` without a terminal loss.
+   * growth overflows or a nonzero annualised return underflows to zero.
    * @returns Linked time-weighted return object (`LinkedReturn`), including optional `annualised` rate and `terminal_loss` status.
+   * Only an exact final loss sets `terminal_loss`. A cumulative or annualised
+   * return of `-1` can also result from rounding positive remaining wealth.
    */
   readonly twrrLinked: typeof wasm.twrrLinked;
   /**
@@ -13264,26 +13289,37 @@ export interface PortfolioNamespace {
   /**
    * Allocate strategy weights and exact capital amounts from a `WeightAllocationSpec`.
    *
-   * Returns the `WeightAllocationResult` object (`scheme`, per-strategy
+   * Returns the `WeightAllocationResult` object (complete replay `source`, `scheme`, per-strategy
    * `allocations` with exact canonical `capital` strings and `capital_f64`
    * presentation views, and portfolio/solver `diagnostics`). Exact fixed weights
-   * and risk budgets sum strictly to `1`; inverse-volatility weights require
-   * aligned sample metadata; risk budgeting uses deterministic cyclic coordinate
+   * and risk budgets must each sum exactly to `1` in their respective schemes.
+   * Inverse volatility requires aligned dates, sampling, cutoff date, return
+   * basis, currency and treatment of fees and flows. Risk budgeting requires
+   * both `strategy_ids` and `column_ids` in sleeve order, the covariance matrix,
+   * horizon, source, currency, return basis and cutoff date. It uses deterministic cyclic coordinate
    * descent on strictly positive-definite active correlation blocks while
    * admitting singular inactive sleeves.
    * @param spec - `WeightAllocationSpec` object or JSON selecting the allocation scheme, exact `total_capital`, explicit `capital_decimal_places`, strategy inputs, and required provenance metadata.
-   * @returns The `WeightAllocationResult`.
+   * @returns The allocation with its ordered source request, exact decimal capital strings and checked diagnostics.
    *
    * # Errors
    *
    * Throws a `TypeError` (kind `invalid_type`) if `spec` is not a JSON string
    * or plain object, a `FinstackError` with kind `validation` if it violates
    * the `WeightAllocationSpec` schema, scheme separation, aligned sample rules,
-   * exact sum checks, or active-block positive definiteness, and a
+   * exact sum checks, matrix size or work limits, or active-block positive definiteness, and a
    * `FinstackError` with kind `computation` if positive weights/capitals
    * overflow or underflow or risk-budget solver sweeps are exhausted.
    */
   readonly allocateWeights: typeof wasm.allocateWeights;
+  /**
+   * Replay the original allocation once and verify every ordered row and diagnostic.
+   *
+   * @param result - Allocation result or JSON text including its complete source request, ordered rows, exact decimal amounts and solver diagnostics.
+   * @returns The verified `WeightAllocationResult` object, including its source.
+   * @throws A TypeError with kind invalid_type for unsupported inputs, or a FinstackError with kind validation if decoding, size checks or replay fail.
+   */
+  readonly validateWeightAllocationResult: typeof wasm.validateWeightAllocationResult;
   /**
    * Choose one credit purchase or trim against the expected profit of making no trade.
    *

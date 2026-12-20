@@ -29,6 +29,7 @@ from finstack_quant.models.factor.credit import (
     decompose_period,
 )
 
+_CREDIT_CASES = Path(__file__).resolve().parents[2] / "finstack-quant/factor/tests/data/credit_host_cases.json"
 _REFERENCES = Path(__file__).parent / "data" / "credit_factor_references.json"
 
 
@@ -65,6 +66,7 @@ def _calibrate() -> CreditFactorModel:
 
 _MINIMAL_MODEL_JSON = json.dumps({
     "schema": "finstack_quant.credit_factor_model/1",
+    "source": "supplied",
     "as_of": "2024-03-29",
     "calibration_window": {
         "start": "2022-03-29",
@@ -146,6 +148,8 @@ def test_calibrated_model_level_names() -> None:
     names = model.level_names()
     assert "rating" in names
     assert "region" in names
+    decisions = json.loads(model.to_pandas().set_index("issuer_id").loc["ISSUER-A", "loadings"])
+    assert [entry["source"] for entry in decisions] == ["elected", "elected", "folded"]
     # MODB-004: level names are the keys the model's own tag maps and JSON use.
     issuer_tags = json.loads(model.to_json())["issuer_betas"][0]["tags"]
     assert all(name in issuer_tags for name in names)
@@ -272,26 +276,173 @@ def test_decompose_levels_level_index_out_of_range_raises() -> None:
 
 def test_decompose_levels_unknown_issuer_raises() -> None:
     model, _ = _simple_decompose_model_and_spreads()
-    # Supply a spread for an issuer not in the model and not in runtime_tags.
     bad = {"UNKNOWN-ISSUER": 0.0200}
     with pytest.raises(KeyError, match="UNKNOWN-ISSUER"):
         decompose_levels(model, bad, 0.0100, "2024-03-31")
 
 
-def test_decompose_levels_runtime_tags_resolves_unknown_issuer() -> None:
-    model, observed = _simple_decompose_model_and_spreads()
-    extra = dict(observed)
-    extra["RUNTIME-ISSUER"] = 0.0150
-    runtime_tags = {"RUNTIME-ISSUER": {"rating": "IG", "region": "EU"}}
-    snap = decompose_levels(
-        model,
-        extra,
-        0.0100,
-        "2024-03-31",
-        runtime_tags,
+def test_decompose_levels_requires_an_authorized_proxy_and_records_membership() -> None:
+    case = json.loads(_CREDIT_CASES.read_text())
+    model = CreditCalibrator(case["config"]).calibrate(case["inputs"])
+    start = decompose_levels(model, {"ISSUER-A": 0.011, "ISSUER-B": 0.012}, 0.01, "2024-04-01")
+    observed = {"ISSUER-A": 0.011, "ISSUER-C": 0.016}
+    with pytest.raises(ValueError, match="proxies"):
+        decompose_levels(model, observed, 0.01, "2024-05-01", proxies={"ISSUER-C": {"rating": "IG"}})
+    for invalid in ({"source": ""}, {"tags": {"rating": "HY"}}, {"betas": {"pc": 1, "levels": []}}):
+        bad = {"ISSUER-C": {**case["proxies"]["ISSUER-C"], **invalid}}
+        with pytest.raises(ValueError, match="ISSUER-C"):
+            decompose_levels(model, observed, 0.01, "2024-05-01", proxies=bad)
+    end = decompose_levels(model, observed, 0.01, "2024-05-01", proxies=MappingProxyType(case["proxies"]))
+    assert json.loads(end.to_json())["issuers"]["ISSUER-C"]["proxy_source"] == "Analyst approval 2024-05-01"
+    period = decompose_period(LevelsAtDate.from_json(start.to_json()), LevelsAtDate.from_json(end.to_json()))
+    assert period.level_deltas(0) == {"IG": 20.0}
+    assert period.d_adder() == {"ISSUER-A": -20.0}
+    delta = json.loads(period.to_json())
+    assert delta["entered_issuers"] == ["ISSUER-C"]
+    assert delta["exited_issuers"] == ["ISSUER-B"]
+    assert delta["by_level"][0]["changed_membership"] == ["IG"]
+
+
+def test_credit_snapshot_uses_calibrated_rows_and_requires_a_common_basis() -> None:
+    case = json.loads(_CREDIT_CASES.read_text())
+    model = CreditCalibrator(case["config"]).calibrate(case["inputs"])
+    observed = case["inputs"]["as_of_spreads"]
+    conflicting = {"ISSUER-A": {**case["proxies"]["ISSUER-C"], "tags": {"rating": "HY"}}}
+    start = decompose_levels(model, observed, 0.01, "2024-04-01", proxies=conflicting)
+    assert start.level_values(0) == {"IG": 10}
+    dts = CreditCalibrator({**case["config"], "bucket_weighting": "dts", "covariance_strategy": "diagonal"}).calibrate({
+        **case["inputs"],
+        "spread_durations": {"ISSUER-A": 4.0, "ISSUER-B": 5.0},
+    })
+    with pytest.raises(ValueError, match="ISSUER-C"):
+        decompose_levels(dts, {"ISSUER-A": 0.011, "ISSUER-C": 0.016}, 0.01, "2024-05-01", proxies=case["proxies"])
+    end = decompose_levels(dts, observed, 0.01, "2024-05-01")
+    with pytest.raises(ValueError, match="snapshot"):
+        decompose_period(start, end)
+
+
+def test_proxy_covers_systematic_assignment_but_cannot_supply_attribution_detail() -> None:
+    from finstack_quant.attribution import AttributionInputs, attribute_pnl
+    from finstack_quant.core.market_data import MarketContext
+    from finstack_quant.portfolio import FactorModel, Portfolio
+
+    case = json.loads(_CREDIT_CASES.read_text())
+    fixture = json.loads(
+        (
+            Path(__file__).resolve().parents[2]
+            / "finstack-quant/attribution/tests/fixtures/production_convertible_credit.json"
+        ).read_text()
     )
-    adder = snap.adder()
-    assert "RUNTIME-ISSUER" in adder
+    instrument = fixture["instrument"]
+    spec = instrument["instrument"]
+    spec["spec"]["attributes"] = {"meta": {"credit::issuer_id": "ISSUER-C", "rating": "IG"}}
+    book = Portfolio.from_json(
+        json.dumps({
+            "id": "CREDIT",
+            "base_currency": "USD",
+            "as_of": fixture["as_of_t0"],
+            "entities": {"FUND": {"id": "FUND"}},
+            "positions": [
+                {
+                    "position_id": "POS-C",
+                    "entity_id": "FUND",
+                    "instrument_id": "CONV-CREDIT-ATTR",
+                    "instrument_spec": spec,
+                    "quantity": 1,
+                    "unit": "units",
+                }
+            ],
+        })
+    )
+    market = MarketContext.from_json(json.dumps(fixture["market_t0"]))
+    model = CreditCalibrator(case["config"]).calibrate(case["inputs"])
+    uncovered = FactorModel.from_config(model.config).assign_factors(book, market)
+    credit_curve = {"credit_curve": {"id": "USD-CREDIT"}}
+    assert uncovered.assignments[0].mappings == []
+    assert credit_curve in [entry.dependency for entry in uncovered.unmatched]
+
+    # Only grant a matching authorization. The original fitted rows stay unchanged.
+    request = json.loads(model.to_json())
+    request["config"]["matching"]["credit_hierarchical"]["proxies"] = case["proxies"]
+    authorized = CreditFactorModel.from_json(json.dumps(request))
+    covered = FactorModel.from_config(authorized.config).assign_factors(book, market)
+    assert covered.assignments[0].mappings == [
+        (credit_curve, "credit::generic", 1.0),
+        (credit_curve, "credit::level0::Rating::IG", 1.0),
+    ]
+    assert credit_curve not in [entry.dependency for entry in covered.unmatched]
+    snap = decompose_levels(authorized, {"ISSUER-C": 0.016}, 0.01, "2024-05-01")
+    assert snap.level_values(0) == {"IG": 60.0}
+    result = attribute_pnl(
+        instrument,
+        AttributionInputs(
+            market,
+            MarketContext.from_json(json.dumps(fixture["market_t1"])),
+            fixture["as_of_t0"],
+            fixture["as_of_t1"],
+            "metrics_based",
+            credit_factor_model=authorized,
+        ),
+    )
+    # Independent 200-step CRR convertible reference in test_production_attribution_carry.py.
+    assert result.credit_curves_pnl == pytest.approx(-63.4956180042, abs=0.01)
+    assert result.credit_factor_detail is None
+    assert any("ISSUER-C" in note and "issuer_betas" in note for note in result.notes)
+
+
+def test_credit_fit_selection_and_application_diagnostics() -> None:
+    case = json.loads(_CREDIT_CASES.read_text())
+    cal = CreditCalibrator(case["fit_config"])
+    assert cal.config["allow_unit_beta_proxy"] is False
+    with pytest.raises(ValueError, match="issuer A"):
+        cal.calibrate(case["short_inputs"])
+    proxy = CreditCalibrator({**case["fit_config"], "allow_unit_beta_proxy": True}).calibrate(case["short_inputs"])
+    row = json.loads(proxy.to_json())["issuer_betas"][0]
+    assert row["loadings"][0]["source"] == "unit_proxy"
+    assert row["loadings"][0]["aligned_count"] == 2
+    assert row["loadings"][0]["applied"] == 1
+    assert row["loadings"][0]["reason"]
+    assert row["fit_quality"] is None
+    model = cal.calibrate(case["fit_inputs"])
+    row = json.loads(model.to_json())["issuer_betas"][0]
+    assert row["loadings"][0] == {
+        "source": "fitted",
+        "aligned_count": 3,
+        "raw_slope": 2,
+        "applied": 2,
+        "reason": None,
+    }
+    assert row["fit_quality"]["residual_std"] == 10
+    assert row["fit_quality"]["r_squared"] == pytest.approx(-36.5, abs=1e-13)
+    assert row["adder_vol_source"] == "from_history"
+    assert row["adder_vol_annualized"] == 0
+
+
+def test_monthly_subnormal_variances_survive_calibration_and_restoration() -> None:
+    case = json.loads(_CREDIT_CASES.read_text())
+    model = CreditCalibrator(case["tiny_config"]).calibrate(case["tiny_inputs"])
+    restored = CreditFactorModel.from_json(model.to_json())
+    assert restored.covariance.data == [case["tiny_variance"]]
+    state = json.loads(restored.to_json())
+    assert state["vol_state"]["idiosyncratic"]["A"]["sample"]["variance"] == case["tiny_variance"]
+    assert state["issuer_betas"][0]["adder_vol_source"] == "from_history"
+    forecast = FactorCovarianceForecast(restored)
+    assert forecast.idiosyncratic_vol("A", 0.25) == pytest.approx(case["tiny_quarter_volatility"], rel=1e-14, abs=0)
+
+
+def test_global_peers_need_explicit_permission_and_two_historical_estimates() -> None:
+    case = json.loads(_CREDIT_CASES.read_text())
+    with pytest.raises(ValueError, match="ISSUER-C"):
+        CreditCalibrator(case["peer_config"]).calibrate(case["peer_inputs"])
+    cal = CreditCalibrator({**case["peer_config"], "allow_global_residual_proxy": True})
+    with pytest.raises(ValueError, match="ISSUER-C"):
+        cal.calibrate({**case["peer_inputs"], "idiosyncratic_overrides": {"ISSUER-A": 0.0}})
+    model = cal.calibrate(case["peer_inputs"])
+    row = json.loads(model.to_json())["issuer_betas"][2]
+    assert row["issuer_id"] == "ISSUER-C"
+    assert row["adder_vol_source"] == {"global_peer_proxy": {"eligible_count": 2, "reason": "singleton"}}
+    assert row["adder_vol_annualized"] == pytest.approx(case["global_peer_volatility"], abs=1e-12)
+    assert model.to_pandas().set_index("issuer_id").loc["ISSUER-C", "adder_vol_source"] == "global_peer_proxy"
 
 
 # T4 — decompose_period
@@ -611,46 +762,69 @@ def test_factor_covariance_from_dataframe_propagates_square_table_errors() -> No
 
 
 def test_ridge_publishes_post_ridge_static_correlation_and_pre_ridge_diagnostic() -> None:
-    inp = _fixture_inputs()
-    cfg_zero = {
-        "policy": "globally_off",
-        "hierarchy": {"levels": ["rating"]},
-        "min_bucket_size_per_level": {"per_level": [1]},
-        "vol_model": "sample",
-        "covariance_strategy": {"ridge": {"alpha": 0.0}},
-        "bucket_weighting": "equal",
-    }
-    cfg_ridge = {**cfg_zero, "covariance_strategy": {"ridge": {"alpha": 0.5}}}
-    m_zero = CreditCalibrator(cfg_zero).calibrate(inp)
-    m_ridge = CreditCalibrator(cfg_ridge).calibrate(inp)
+    case = json.loads(_CREDIT_CASES.read_text())
+    model = CreditCalibrator(case["config"]).calibrate(case["inputs"])
+    assert model.covariance.data == pytest.approx(case["annual"], abs=1e-12)
+    assert model.static_correlation["data"][0][1] == pytest.approx(case["post_ridge_correlation"], abs=1e-13)
+    pre = model.diagnostics["covariance"]["pre_ridge_correlation"]
+    assert pre["data"][0][1] == pytest.approx(case["pre_ridge_correlation"], abs=1e-13)
+    restored = CreditFactorModel.from_json(model.to_json())
+    assert FactorCovarianceForecast(restored).covariance_at(0.25).data == pytest.approx(case["quarter"], abs=1e-12)
 
-    cov_mat = m_ridge.covariance
-    ids = cov_mat.factor_ids
-    corr_data = m_ridge.static_correlation["data"]
-    assert corr_data[0][1] == pytest.approx(cov_mat.correlation(ids[0], ids[1]), rel=1e-12, abs=1e-12)
 
-    pre = m_ridge.diagnostics["covariance"]["pre_ridge_correlation"]
-    assert pre["data"][0][1] == pytest.approx(m_zero.static_correlation["data"][0][1], rel=1e-12, abs=1e-12)
+@pytest.mark.parametrize("change", ["input_id", "calendar_id", "inputs", "loading", "source"])
+def test_credit_replay_rejects_tampered_evidence(change: str) -> None:
+    case = json.loads(_CREDIT_CASES.read_text())
+    model = CreditCalibrator(case["config"]).calibrate(case["inputs"])
+    payload = json.loads(model.to_json())
+    source = payload["source"]["calibrated_v1"]
+    assert source["inputs"]["history_panel"] == case["inputs"]["history_panel"]
+    if change == "loading":
+        payload["issuer_betas"][0]["loadings"][0]["source"] = "fitted"
+    elif change == "source":
+        payload["source"] = "supplied"
+    elif change == "inputs":
+        source["inputs"]["history_panel"]["spreads"]["ISSUER-A"][0] = 0.013
+    else:
+        source[change] = "invalid"
+    with pytest.raises(ValueError, match=r"identity|calibrat|loading|matching"):
+        CreditFactorModel.from_json(json.dumps(payload))
 
-    restored = CreditFactorModel.from_json(m_ridge.to_json())
-    assert FactorCovarianceForecast(restored).covariance_at(0.25).data == pytest.approx([
-        v * 0.25 for v in m_ridge.covariance.data
-    ])
+
+@pytest.mark.parametrize(
+    "field", ["source", "inputs", "config", "input_id", "calendar_id", "loadings", "adder_vol_source"]
+)
+@pytest.mark.parametrize("omit", [False, True])
+def test_calibrated_credit_requires_evidence_fields(field: str, omit: bool) -> None:
+    canonical = _CREDIT_CASES.parent / "canonical" / "credit_factor_model.json"
+    model = json.loads(canonical.read_text())
+    if field == "source":
+        target = model
+    elif field in {"loadings", "adder_vol_source"}:
+        target = model["issuer_betas"][0]
+    else:
+        target = model["source"]["calibrated_v1"]
+    if omit:
+        del target[field]
+    else:
+        target[field] = None
+    with pytest.raises(ValueError, match="invalid CreditFactorModel JSON"):
+        CreditFactorModel.from_json(json.dumps(model))
 
 
 def test_constant_changes_ewma_vs_sample_and_repair_validation() -> None:
     const_inputs = {
         "history_panel": {
             "dates": ["2024-01-31", "2024-02-29", "2024-03-31"],
-            "spreads": {"A": [0.0100, 0.0102, 0.0104], "B": [0.0120, 0.0122, 0.0124]},
+            "spreads": {"A": [0.0100, 0.0103, 0.0106], "B": [0.0120, 0.0123, 0.0126]},
         },
-        "issuer_tags": {"tags": {"A": {"rating": "IG"}, "B": {"rating": "HY"}}},
+        "issuer_tags": {"tags": {"A": {"rating": "IG"}, "B": {"rating": "IG"}}},
         "generic_factor": {
             "spec": {"name": "CDX", "series_id": "cdx"},
             "values": [0.0080, 0.0082, 0.0084],
         },
         "as_of": "2024-03-31",
-        "as_of_spreads": {"A": 0.0104, "B": 0.0124},
+        "as_of_spreads": {"A": 0.0106, "B": 0.0126},
         "idiosyncratic_overrides": {},
     }
 

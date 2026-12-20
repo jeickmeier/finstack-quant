@@ -91,7 +91,7 @@ impl GenericFactorSeries {
 }
 
 /// All inputs the calibrator needs for a single calibration run.
-#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CreditCalibrationInputs {
     /// Complete regular issuer-spread history in decimal units.
@@ -100,7 +100,7 @@ pub struct CreditCalibrationInputs {
     pub issuer_tags: IssuerTagPanel,
     /// Generic factor series + spec.
     pub generic_factor: GenericFactorSeries,
-    /// Calibration anchor date (must appear in `history_panel.dates`).
+    /// Calibration anchor date (must equal the final panel date).
     #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub as_of: Date,
     /// Issuer spreads at `as_of` in decimal units (level space).
@@ -108,9 +108,10 @@ pub struct CreditCalibrationInputs {
     /// Optional annualized idiosyncratic volatility overrides, in decimal
     /// spread per square-root year (`0.001` means 10 bp per square-root year).
     ///
-    /// Caller-supplied values take precedence over history, peer-proxy, and
-    /// global-default adder-vol estimates. Values must be finite and
-    /// non-negative; calibration converts them to the model's bp units.
+    /// Any finite nonnegative override, including zero, takes precedence.
+    /// Overridden issuers cannot contribute to bucket or global peer estimates.
+    /// Keys must identify panel issuers. The final volatility and variance
+    /// must be representable in bp and bp² respectively.
     pub idiosyncratic_overrides: BTreeMap<IssuerId, f64>,
     /// Option-adjusted spread duration in **years** (`> 0`) per issuer.
     ///

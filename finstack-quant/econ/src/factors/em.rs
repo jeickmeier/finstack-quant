@@ -2,6 +2,7 @@
 
 use super::{DynamicFactorFit, DynamicFactorSpec, FactorAggregation, Vintage, invalid};
 use crate::{KalmanFit, KalmanSpec, PcaSpec, kalman, pca};
+use finstack_quant_core::math::elementary;
 use finstack_quant_core::{
     Error, Result,
     math::stats::{mean, std_dev},
@@ -65,7 +66,7 @@ impl Estimated {
         let m = DVector::from_column_slice(&fit.smoothed_mean[t * k..(t + 1) * k]);
         let p = DMatrix::from_row_slice(k, k, &fit.smoothed_covariance[t * k * k..(t + 1) * k * k]);
         let mu = self.means[j] + self.scales[j] * loading.dot(&m);
-        let variance = self.scales[j].powi(2)
+        let variance = elementary::powi(self.scales[j], 2)
             * (loading.dot(&(p * &loading))
                 + self.system.measurement_covariance[j * (v.width + 1)]);
         if variance <= 0. {
@@ -85,9 +86,10 @@ impl Estimated {
         let mut likelihood = self.fit.log_likelihood;
         for (j, &scale) in self.scales.iter().enumerate() {
             let observed = v.cells.iter().skip(j).step_by(v.width).flatten().count();
-            likelihood -= observed as f64 * scale.ln();
-            let variance =
-                finite(scale.powi(2) * self.system.measurement_covariance[j * (v.width + 1)])?;
+            likelihood -= observed as f64 * elementary::log(scale);
+            let variance = finite(
+                elementary::powi(scale, 2) * self.system.measurement_covariance[j * (v.width + 1)],
+            )?;
             if variance <= 0. {
                 return Err(Error::Internal("Unresolved measurement variance".into()));
             }

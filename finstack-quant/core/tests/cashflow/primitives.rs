@@ -33,6 +33,7 @@ fn valid_params() -> CashFlowParams {
         rate: Some(0.05),
         accrual: None,
         principal_delta: None,
+        settlement_source: None,
         principal_date: None,
     }
 }
@@ -50,6 +51,7 @@ fn cashflow_fixed_construction() {
         rate: Some(0.05),
         accrual: None,
         principal_delta: None,
+        settlement_source: None,
         principal_date: None,
     };
 
@@ -75,6 +77,7 @@ fn cashflow_floating_construction() {
         rate: None,
         accrual: None,
         principal_delta: None,
+        settlement_source: None,
         principal_date: None,
     };
 
@@ -289,6 +292,7 @@ fn cashflow_rejects_reset_date_after_payment() {
         rate: None,
         accrual: None,
         principal_delta: None,
+        settlement_source: None,
         principal_date: None,
     };
     assert!(
@@ -311,6 +315,7 @@ fn cashflow_accepts_reset_date_before_payment() {
         rate: None,
         accrual: None,
         principal_delta: None,
+        settlement_source: None,
         principal_date: None,
     };
     assert!(
@@ -332,6 +337,7 @@ fn cashflow_accepts_reset_date_equal_to_payment() {
         rate: None,
         accrual: None,
         principal_delta: None,
+        settlement_source: None,
         principal_date: None,
     };
     assert!(
@@ -351,6 +357,7 @@ fn cashflow_accepts_no_reset_date() {
         rate: Some(0.05),
         accrual: None,
         principal_delta: None,
+        settlement_source: None,
         principal_date: None,
     };
     assert!(
@@ -372,6 +379,7 @@ fn cashflow_valid_with_all_fields_populated() {
         rate: Some(0.0325),
         accrual: None,
         principal_delta: None,
+        settlement_source: None,
         principal_date: None,
     };
     assert!(
@@ -394,6 +402,7 @@ fn cashflow_multiple_invalid_fields_first_error_wins() {
         rate: Some(f64::NAN),          // Also invalid
         accrual: None,
         principal_delta: None,
+        settlement_source: None,
         principal_date: None,
     };
     assert!(

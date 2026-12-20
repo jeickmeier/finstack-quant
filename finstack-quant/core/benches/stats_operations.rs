@@ -7,10 +7,12 @@
 
 use criterion::{BatchSize, BenchmarkId, Criterion, criterion_group, criterion_main};
 use finstack_quant_core::math::random::Pcg64Rng;
+use finstack_quant_core::math::scaled::{ScaledFloat, scaled_float_dot, scaled_float_sum};
 use finstack_quant_core::math::stats::{
-    OnlineStats, RealizedVarMethod, correlation, covariance, empirical_tail_mean, excess_kurtosis,
-    expected_shortfall, log_returns, mean, mean_var, median, ols, quantile, quantile_sorted,
-    realized_variance_ohlc, skewness, variance,
+    CenterScale, OnlineStats, RealizedVarMethod, ScaledRatioOutcome, correlation, covariance,
+    empirical_tail_mean, excess_kurtosis, excess_risk_ratio, expected_shortfall, log_returns, mean,
+    mean_var, median, ols, quantile, quantile_sorted, realized_variance_ohlc, scaled_median_mad,
+    scaled_std_dev, skewness, variance,
 };
 use finstack_quant_core::math::summation::{NeumaierAccumulator, kahan_sum, neumaier_sum};
 use std::hint::black_box;
@@ -612,8 +614,195 @@ fn bench_ols(c: &mut Criterion) {
     group.finish();
 }
 
+fn bench_centering(c: &mut Criterion) {
+    // Each triple has its midpoint last. All references are exact dyadics
+    // from the power-of-two grid in data/README.md.
+    let mut group = c.benchmark_group("center_scale");
+    for (label, triple, origin, exp, first_centered) in [
+        (
+            "translated",
+            [
+                1_000_000_000_000_004.,
+                1_000_000_000_000_000.,
+                1_000_000_000_000_002.,
+            ],
+            1_000_000_000_000_000.,
+            3,
+            0.25,
+        ),
+        ("negative", [-8., -4., -6.], -4., 3, -0.25),
+        (
+            "subnormal",
+            [f64::from_bits(3), f64::from_bits(1), f64::from_bits(2)],
+            f64::from_bits(1),
+            -1072,
+            0.25,
+        ),
+        (
+            "opposite_extremes",
+            [f64::MAX, f64::MIN, 0.],
+            0.,
+            1024,
+            0.999_999_999_999_999_9,
+        ),
+    ] {
+        for copies in [21, 84, 1365] {
+            let values = triple.repeat(copies);
+            let n = values.len();
+            group.bench_function(BenchmarkId::new(label, n), |b| {
+                let run = || CenterScale::fit(black_box(&values)).expect("valid finite sample");
+                let fit = run();
+                assert_eq!(fit.count(), n);
+                assert_eq!(fit.origin(), origin);
+                assert_eq!(fit.exponent(), exp);
+                assert_eq!(fit.mean(), triple[2]);
+                assert_eq!(
+                    fit.centered_scaled(triple[0]).expect("center"),
+                    first_centered
+                );
+                b.iter(run);
+            });
+        }
+    }
+    group.finish();
+}
+
+fn bench_remediation(c: &mut Criterion) {
+    let mut group = c.benchmark_group("remediation_stats");
+    // The balanced 252-observation panel has mean 5/2 and squared
+    // deviations summing to 315. The subnormal pair has SD u/sqrt(2).
+    let ordinary = [1.0, 2.0, 3.0, 4.0].repeat(63);
+    let tiny = [0.0, f64::from_bits(1)];
+    for (label, rows, scale, expected) in [
+        (
+            "ordinary",
+            ordinary.as_slice(),
+            1.0,
+            1.120_258_934_211_762_8,
+        ),
+        (
+            "subnormal",
+            tiny.as_slice(),
+            15.874_507_866_387_544,
+            f64::from_bits(11),
+        ),
+    ] {
+        group.bench_function(BenchmarkId::new("sample_std", label), |b| {
+            let run = || {
+                scaled_std_dev(black_box(rows), true, black_box(scale))
+                    .expect("SD")
+                    .expect("defined")
+            };
+            if expected.is_subnormal() {
+                assert_eq!(run(), expected);
+            } else {
+                assert_close(run(), expected, 2e-15, label);
+            }
+            b.iter(run);
+        });
+    }
+    // For (a,-a,b), the sample variance is a² + b²/3. The reference
+    // uses 100 decimal digits on the exact binary inputs with sqrt(252).
+    // The tiny annualized ratio is sqrt(126).
+    for (label, rows, scale, expected, tolerance) in [
+        (
+            "ordinary",
+            ordinary.as_slice(),
+            1.0,
+            2.231_626_924_501_210_6,
+            4e-15,
+        ),
+        (
+            "cancelling",
+            &[0.01, -0.01, 1e-20],
+            15.874_507_866_387_544,
+            5.291_502_622_129_181e-18,
+            1e-32,
+        ),
+        (
+            "subnormal",
+            tiny.as_slice(),
+            15.874_507_866_387_544,
+            11.224_972_160_321_824,
+            2e-14,
+        ),
+    ] {
+        group.bench_function(BenchmarkId::new("excess_ratio", label), |b| {
+            let run =
+                || excess_risk_ratio(black_box(rows), 0.0, true, black_box(scale)).expect("ratio");
+            let ScaledRatioOutcome::Finite(ratio) = run() else {
+                panic!("expected finite excess ratio")
+            };
+            assert_close(ratio, expected, tolerance, label);
+            b.iter(run);
+        });
+    }
+    // Even midpoint 2.5 with MAD 1, and the midpoint of 1 and 1+epsilon
+    // with MAD epsilon/2. The extreme sample has median zero and MAD .75.
+    for (label, rows, x, expected, tolerance) in [
+        (
+            "ordinary",
+            ordinary.as_slice(),
+            4.0,
+            1.011_734_625_294_122_6,
+            2e-15,
+        ),
+        (
+            "adjacent",
+            &[1.0, 1.000_000_000_000_000_2],
+            1.0,
+            -0.674_489_750_196_081_7,
+            1e-15,
+        ),
+        (
+            "extreme",
+            &[-0.75, 0.0, f64::MAX],
+            f64::MAX,
+            1.616_700_791_283_325_8e308,
+            3e293,
+        ),
+    ] {
+        group.bench_function(BenchmarkId::new("mad_score", label), |b| {
+            let run = || {
+                scaled_median_mad(black_box(rows))
+                    .expect("MAD")
+                    .expect("nonempty")
+                    .standardized_deviation(black_box(x), 0.674_489_750_196_081_7)
+                    .expect("score")
+                    .expect("defined")
+            };
+            assert_close(run(), expected, tolerance, label);
+            b.iter(run);
+        });
+    }
+    for (label, exponent) in [("ordinary", 1), ("cancelling", 2_001)] {
+        // Every triple sums to one, even if the two opposite outer
+        // terms exceed binary64 and the middle term initially vanishes.
+        let terms = [
+            ScaledFloat::normalize(0.5, exponent),
+            ScaledFloat::new(1.0),
+            ScaledFloat::normalize(-0.5, exponent),
+        ]
+        .repeat(84);
+        group.bench_function(BenchmarkId::new("scaled_sum", label), |b| {
+            let run = || scaled_float_sum(black_box(&terms).iter().copied()).expect("sum");
+            assert_eq!(run().checked_value().expect("finite"), 84.0);
+            b.iter(run);
+        });
+        group.bench_function(BenchmarkId::new("scaled_dot", label), |b| {
+            let factors = [2.0; 252];
+            let run = || scaled_float_dot(black_box(&factors), black_box(&terms)).expect("dot");
+            assert_eq!(run().checked_value().expect("finite"), 168.0);
+            b.iter(run);
+        });
+    }
+    group.finish();
+}
+
 criterion_group!(
     benches,
+    bench_centering,
+    bench_remediation,
     bench_summation,
     bench_batch_moments,
     bench_correlation,

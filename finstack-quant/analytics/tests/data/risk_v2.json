@@ -1,0 +1,7519 @@
+{
+  "version": 2,
+  "opening": "1900-01-01",
+  "cases": [
+    {
+      "id": "A_w2",
+      "frequency": "daily",
+      "factor": "406f800000000000",
+      "cash": "3fc999999999999a",
+      "periodic": "3f47b756d3eda9fb",
+      "width": 2,
+      "returns": [
+        [
+          "3f47b756d3eda9fb",
+          1
+        ],
+        [
+          "3f47b756d3eda9fc",
+          1
+        ]
+      ],
+      "excess": [
+        [
+          "0000000000000000",
+          1
+        ],
+        [
+          "3c00000000000000",
+          1
+        ]
+      ],
+      "sharpe": "4026732f8d0e2f77",
+      "volatility": "3c36732f8d0e2f77",
+      "period_volatility": "3bf6a09e667f3bcd",
+      "rolling_sharpe": [
+        "4026732f8d0e2f77"
+      ],
+      "rolling_volatility": [
+        "3c36732f8d0e2f77"
+      ]
+    },
+    {
+      "id": "A_w2_reverse",
+      "frequency": "daily",
+      "factor": "406f800000000000",
+      "cash": "3fc999999999999a",
+      "periodic": "3f47b756d3eda9fb",
+      "width": 2,
+      "returns": [
+        [
+          "3f47b756d3eda9fc",
+          1
+        ],
+        [
+          "3f47b756d3eda9fb",
+          1
+        ]
+      ],
+      "excess": [
+        [
+          "3c00000000000000",
+          1
+        ],
+        [
+          "0000000000000000",
+          1
+        ]
+      ],
+      "sharpe": "4026732f8d0e2f77",
+      "volatility": "3c36732f8d0e2f77",
+      "period_volatility": "3bf6a09e667f3bcd",
+      "rolling_sharpe": [
+        "4026732f8d0e2f77"
+      ],
+      "rolling_volatility": [
+        "3c36732f8d0e2f77"
+      ]
+    },
+    {
+      "id": "A_w63",
+      "frequency": "daily",
+      "factor": "406f800000000000",
+      "cash": "3fc999999999999a",
+      "periodic": "3f47b756d3eda9fb",
+      "width": 63,
+      "returns": [
+        [
+          "3f47b756d3eda9fb",
+          31
+        ],
+        [
+          "3f47b756d3eda9fc",
+          32
+        ]
+      ],
+      "excess": [
+        [
+          "0000000000000000",
+          31
+        ],
+        [
+          "3c00000000000000",
+          32
+        ]
+      ],
+      "sharpe": "4030000000000000",
+      "volatility": "3c30000000000000",
+      "period_volatility": "3bf02061446ffa9a",
+      "rolling_sharpe": [
+        "4030000000000000"
+      ],
+      "rolling_volatility": [
+        "3c30000000000000"
+      ]
+    },
+    {
+      "id": "A_w63_reverse",
+      "frequency": "daily",
+      "factor": "406f800000000000",
+      "cash": "3fc999999999999a",
+      "periodic": "3f47b756d3eda9fb",
+      "width": 63,
+      "returns": [
+        [
+          "3f47b756d3eda9fc",
+          32
+        ],
+        [
+          "3f47b756d3eda9fb",
+          31
+        ]
+      ],
+      "excess": [
+        [
+          "3c00000000000000",
+          32
+        ],
+        [
+          "0000000000000000",
+          31
+        ]
+      ],
+      "sharpe": "4030000000000000",
+      "volatility": "3c30000000000000",
+      "period_volatility": "3bf02061446ffa9a",
+      "rolling_sharpe": [
+        "4030000000000000"
+      ],
+      "rolling_volatility": [
+        "3c30000000000000"
+      ]
+    },
+    {
+      "id": "A_equal",
+      "frequency": "daily",
+      "factor": "406f800000000000",
+      "cash": "3fc999999999999a",
+      "periodic": "3f47b756d3eda9fb",
+      "width": 2,
+      "returns": [
+        [
+          "3f47b756d3eda9fb",
+          2
+        ]
+      ],
+      "excess": [
+        [
+          "0000000000000000",
+          2
+        ]
+      ],
+      "sharpe": "nan",
+      "volatility": "0000000000000000",
+      "period_volatility": "0000000000000000",
+      "rolling_sharpe": [
+        "nan"
+      ],
+      "rolling_volatility": [
+        "0000000000000000"
+      ]
+    },
+    {
+      "id": "A_above",
+      "frequency": "daily",
+      "factor": "406f800000000000",
+      "cash": "3fc999999999999a",
+      "periodic": "3f47b756d3eda9fb",
+      "width": 2,
+      "returns": [
+        [
+          "3f47b756d3eda9fc",
+          2
+        ]
+      ],
+      "excess": [
+        [
+          "3c00000000000000",
+          2
+        ]
+      ],
+      "sharpe": "inf",
+      "volatility": "0000000000000000",
+      "period_volatility": "0000000000000000",
+      "rolling_sharpe": [
+        "inf"
+      ],
+      "rolling_volatility": [
+        "0000000000000000"
+      ]
+    },
+    {
+      "id": "A_below",
+      "frequency": "daily",
+      "factor": "406f800000000000",
+      "cash": "3fc999999999999a",
+      "periodic": "3f47b756d3eda9fb",
+      "width": 2,
+      "returns": [
+        [
+          "3f47b756d3eda9fa",
+          2
+        ]
+      ],
+      "excess": [
+        [
+          "bc00000000000000",
+          2
+        ]
+      ],
+      "sharpe": "-inf",
+      "volatility": "0000000000000000",
+      "period_volatility": "0000000000000000",
+      "rolling_sharpe": [
+        "-inf"
+      ],
+      "rolling_volatility": [
+        "0000000000000000"
+      ]
+    },
+    {
+      "id": "A_cancel",
+      "frequency": "daily",
+      "factor": "406f800000000000",
+      "cash": "3fc999999999999a",
+      "periodic": "3f47b756d3eda9fb",
+      "width": 2,
+      "returns": [
+        [
+          "3f47b756d3eda9fa",
+          1
+        ],
+        [
+          "3f47b756d3eda9fc",
+          1
+        ]
+      ],
+      "excess": [
+        [
+          "bc00000000000000",
+          1
+        ],
+        [
+          "3c00000000000000",
+          1
+        ]
+      ],
+      "sharpe": "0000000000000000",
+      "volatility": "3c46732f8d0e2f77",
+      "period_volatility": "3c06a09e667f3bcd",
+      "rolling_sharpe": [
+        "0000000000000000"
+      ],
+      "rolling_volatility": [
+        "3c46732f8d0e2f77"
+      ]
+    },
+    {
+      "id": "A_cancel_positive",
+      "frequency": "daily",
+      "factor": "406f800000000000",
+      "cash": "3fc999999999999a",
+      "periodic": "3f47b756d3eda9fb",
+      "width": 2,
+      "returns": [
+        [
+          "3f47b756d3eda9fa",
+          1
+        ],
+        [
+          "3f47b756d3eda9fd",
+          1
+        ]
+      ],
+      "excess": [
+        [
+          "bc00000000000000",
+          1
+        ],
+        [
+          "3c10000000000000",
+          1
+        ]
+      ],
+      "sharpe": "400deeea11683f49",
+      "volatility": "3c50d663a9caa399",
+      "period_volatility": "3c10f876ccdf6cd9",
+      "rolling_sharpe": [
+        "400deeea11683f49"
+      ],
+      "rolling_volatility": [
+        "3c50d663a9caa399"
+      ]
+    },
+    {
+      "id": "A_cancel_negative",
+      "frequency": "daily",
+      "factor": "406f800000000000",
+      "cash": "3fc999999999999a",
+      "periodic": "3f47b756d3eda9fb",
+      "width": 2,
+      "returns": [
+        [
+          "3f47b756d3eda9f9",
+          1
+        ],
+        [
+          "3f47b756d3eda9fc",
+          1
+        ]
+      ],
+      "excess": [
+        [
+          "bc10000000000000",
+          1
+        ],
+        [
+          "3c00000000000000",
+          1
+        ]
+      ],
+      "sharpe": "c00deeea11683f49",
+      "volatility": "3c50d663a9caa399",
+      "period_volatility": "3c10f876ccdf6cd9",
+      "rolling_sharpe": [
+        "c00deeea11683f49"
+      ],
+      "rolling_volatility": [
+        "3c50d663a9caa399"
+      ]
+    },
+    {
+      "id": "A_cross",
+      "frequency": "daily",
+      "factor": "406f800000000000",
+      "cash": "3fc999999999999a",
+      "periodic": "3f47b756d3eda9fb",
+      "width": 2,
+      "returns": [
+        [
+          "3f47b756d3eda9fb",
+          2
+        ],
+        [
+          "3f47b756d3eda9fc",
+          2
+        ],
+        [
+          "3f47b756d3eda9fb",
+          1
+        ],
+        [
+          "3f47b756d3eda9fa",
+          2
+        ],
+        [
+          "3f47b756d3eda9fc",
+          1
+        ],
+        [
+          "3f47b756d3eda9fa",
+          1
+        ],
+        [
+          "3f47b756d3eda9fb",
+          2
+        ]
+      ],
+      "excess": [
+        [
+          "0000000000000000",
+          2
+        ],
+        [
+          "3c00000000000000",
+          2
+        ],
+        [
+          "0000000000000000",
+          1
+        ],
+        [
+          "bc00000000000000",
+          2
+        ],
+        [
+          "3c00000000000000",
+          1
+        ],
+        [
+          "bc00000000000000",
+          1
+        ],
+        [
+          "0000000000000000",
+          2
+        ]
+      ],
+      "sharpe": "0000000000000000",
+      "volatility": "3c3897b9ff3871d8",
+      "period_volatility": "3bf8c97ef43f7248",
+      "rolling_sharpe": [
+        "nan",
+        "4026732f8d0e2f77",
+        "inf",
+        "4026732f8d0e2f77",
+        "c026732f8d0e2f77",
+        "-inf",
+        "0000000000000000",
+        "0000000000000000",
+        "c026732f8d0e2f77",
+        "nan"
+      ],
+      "rolling_volatility": [
+        "0000000000000000",
+        "3c36732f8d0e2f77",
+        "0000000000000000",
+        "3c36732f8d0e2f77",
+        "3c36732f8d0e2f77",
+        "0000000000000000",
+        "3c46732f8d0e2f77",
+        "3c46732f8d0e2f77",
+        "3c36732f8d0e2f77",
+        "0000000000000000"
+      ]
+    },
+    {
+      "id": "B_w2",
+      "frequency": "daily",
+      "factor": "406f800000000000",
+      "cash": "3f947ae147ae147b",
+      "periodic": "3f1499bf05ebd23c",
+      "width": 2,
+      "returns": [
+        [
+          "3f1499bf05ebd23c",
+          1
+        ],
+        [
+          "3f1499bf05ebd23d",
+          1
+        ]
+      ],
+      "excess": [
+        [
+          "0000000000000000",
+          1
+        ],
+        [
+          "3bd0000000000000",
+          1
+        ]
+      ],
+      "sharpe": "4026732f8d0e2f77",
+      "volatility": "3c06732f8d0e2f77",
+      "period_volatility": "3bc6a09e667f3bcd",
+      "rolling_sharpe": [
+        "4026732f8d0e2f77"
+      ],
+      "rolling_volatility": [
+        "3c06732f8d0e2f77"
+      ]
+    },
+    {
+      "id": "B_w2_reverse",
+      "frequency": "daily",
+      "factor": "406f800000000000",
+      "cash": "3f947ae147ae147b",
+      "periodic": "3f1499bf05ebd23c",
+      "width": 2,
+      "returns": [
+        [
+          "3f1499bf05ebd23d",
+          1
+        ],
+        [
+          "3f1499bf05ebd23c",
+          1
+        ]
+      ],
+      "excess": [
+        [
+          "3bd0000000000000",
+          1
+        ],
+        [
+          "0000000000000000",
+          1
+        ]
+      ],
+      "sharpe": "4026732f8d0e2f77",
+      "volatility": "3c06732f8d0e2f77",
+      "period_volatility": "3bc6a09e667f3bcd",
+      "rolling_sharpe": [
+        "4026732f8d0e2f77"
+      ],
+      "rolling_volatility": [
+        "3c06732f8d0e2f77"
+      ]
+    },
+    {
+      "id": "B_w63",
+      "frequency": "daily",
+      "factor": "406f800000000000",
+      "cash": "3f947ae147ae147b",
+      "periodic": "3f1499bf05ebd23c",
+      "width": 63,
+      "returns": [
+        [
+          "3f1499bf05ebd23c",
+          31
+        ],
+        [
+          "3f1499bf05ebd23d",
+          32
+        ]
+      ],
+      "excess": [
+        [
+          "0000000000000000",
+          31
+        ],
+        [
+          "3bd0000000000000",
+          32
+        ]
+      ],
+      "sharpe": "4030000000000000",
+      "volatility": "3c00000000000000",
+      "period_volatility": "3bc02061446ffa9a",
+      "rolling_sharpe": [
+        "4030000000000000"
+      ],
+      "rolling_volatility": [
+        "3c00000000000000"
+      ]
+    },
+    {
+      "id": "B_w63_reverse",
+      "frequency": "daily",
+      "factor": "406f800000000000",
+      "cash": "3f947ae147ae147b",
+      "periodic": "3f1499bf05ebd23c",
+      "width": 63,
+      "returns": [
+        [
+          "3f1499bf05ebd23d",
+          32
+        ],
+        [
+          "3f1499bf05ebd23c",
+          31
+        ]
+      ],
+      "excess": [
+        [
+          "3bd0000000000000",
+          32
+        ],
+        [
+          "0000000000000000",
+          31
+        ]
+      ],
+      "sharpe": "4030000000000000",
+      "volatility": "3c00000000000000",
+      "period_volatility": "3bc02061446ffa9a",
+      "rolling_sharpe": [
+        "4030000000000000"
+      ],
+      "rolling_volatility": [
+        "3c00000000000000"
+      ]
+    },
+    {
+      "id": "B_equal",
+      "frequency": "daily",
+      "factor": "406f800000000000",
+      "cash": "3f947ae147ae147b",
+      "periodic": "3f1499bf05ebd23c",
+      "width": 2,
+      "returns": [
+        [
+          "3f1499bf05ebd23c",
+          2
+        ]
+      ],
+      "excess": [
+        [
+          "0000000000000000",
+          2
+        ]
+      ],
+      "sharpe": "nan",
+      "volatility": "0000000000000000",
+      "period_volatility": "0000000000000000",
+      "rolling_sharpe": [
+        "nan"
+      ],
+      "rolling_volatility": [
+        "0000000000000000"
+      ]
+    },
+    {
+      "id": "B_above",
+      "frequency": "daily",
+      "factor": "406f800000000000",
+      "cash": "3f947ae147ae147b",
+      "periodic": "3f1499bf05ebd23c",
+      "width": 2,
+      "returns": [
+        [
+          "3f1499bf05ebd23d",
+          2
+        ]
+      ],
+      "excess": [
+        [
+          "3bd0000000000000",
+          2
+        ]
+      ],
+      "sharpe": "inf",
+      "volatility": "0000000000000000",
+      "period_volatility": "0000000000000000",
+      "rolling_sharpe": [
+        "inf"
+      ],
+      "rolling_volatility": [
+        "0000000000000000"
+      ]
+    },
+    {
+      "id": "B_below",
+      "frequency": "daily",
+      "factor": "406f800000000000",
+      "cash": "3f947ae147ae147b",
+      "periodic": "3f1499bf05ebd23c",
+      "width": 2,
+      "returns": [
+        [
+          "3f1499bf05ebd23b",
+          2
+        ]
+      ],
+      "excess": [
+        [
+          "bbd0000000000000",
+          2
+        ]
+      ],
+      "sharpe": "-inf",
+      "volatility": "0000000000000000",
+      "period_volatility": "0000000000000000",
+      "rolling_sharpe": [
+        "-inf"
+      ],
+      "rolling_volatility": [
+        "0000000000000000"
+      ]
+    },
+    {
+      "id": "B_cancel",
+      "frequency": "daily",
+      "factor": "406f800000000000",
+      "cash": "3f947ae147ae147b",
+      "periodic": "3f1499bf05ebd23c",
+      "width": 2,
+      "returns": [
+        [
+          "3f1499bf05ebd23b",
+          1
+        ],
+        [
+          "3f1499bf05ebd23d",
+          1
+        ]
+      ],
+      "excess": [
+        [
+          "bbd0000000000000",
+          1
+        ],
+        [
+          "3bd0000000000000",
+          1
+        ]
+      ],
+      "sharpe": "0000000000000000",
+      "volatility": "3c16732f8d0e2f77",
+      "period_volatility": "3bd6a09e667f3bcd",
+      "rolling_sharpe": [
+        "0000000000000000"
+      ],
+      "rolling_volatility": [
+        "3c16732f8d0e2f77"
+      ]
+    },
+    {
+      "id": "B_cancel_positive",
+      "frequency": "daily",
+      "factor": "406f800000000000",
+      "cash": "3f947ae147ae147b",
+      "periodic": "3f1499bf05ebd23c",
+      "width": 2,
+      "returns": [
+        [
+          "3f1499bf05ebd23b",
+          1
+        ],
+        [
+          "3f1499bf05ebd23e",
+          1
+        ]
+      ],
+      "excess": [
+        [
+          "bbd0000000000000",
+          1
+        ],
+        [
+          "3be0000000000000",
+          1
+        ]
+      ],
+      "sharpe": "400deeea11683f49",
+      "volatility": "3c20d663a9caa399",
+      "period_volatility": "3be0f876ccdf6cd9",
+      "rolling_sharpe": [
+        "400deeea11683f49"
+      ],
+      "rolling_volatility": [
+        "3c20d663a9caa399"
+      ]
+    },
+    {
+      "id": "B_cancel_negative",
+      "frequency": "daily",
+      "factor": "406f800000000000",
+      "cash": "3f947ae147ae147b",
+      "periodic": "3f1499bf05ebd23c",
+      "width": 2,
+      "returns": [
+        [
+          "3f1499bf05ebd23a",
+          1
+        ],
+        [
+          "3f1499bf05ebd23d",
+          1
+        ]
+      ],
+      "excess": [
+        [
+          "bbe0000000000000",
+          1
+        ],
+        [
+          "3bd0000000000000",
+          1
+        ]
+      ],
+      "sharpe": "c00deeea11683f49",
+      "volatility": "3c20d663a9caa399",
+      "period_volatility": "3be0f876ccdf6cd9",
+      "rolling_sharpe": [
+        "c00deeea11683f49"
+      ],
+      "rolling_volatility": [
+        "3c20d663a9caa399"
+      ]
+    },
+    {
+      "id": "B_cross",
+      "frequency": "daily",
+      "factor": "406f800000000000",
+      "cash": "3f947ae147ae147b",
+      "periodic": "3f1499bf05ebd23c",
+      "width": 2,
+      "returns": [
+        [
+          "3f1499bf05ebd23c",
+          2
+        ],
+        [
+          "3f1499bf05ebd23d",
+          2
+        ],
+        [
+          "3f1499bf05ebd23c",
+          1
+        ],
+        [
+          "3f1499bf05ebd23b",
+          2
+        ],
+        [
+          "3f1499bf05ebd23d",
+          1
+        ],
+        [
+          "3f1499bf05ebd23b",
+          1
+        ],
+        [
+          "3f1499bf05ebd23c",
+          2
+        ]
+      ],
+      "excess": [
+        [
+          "0000000000000000",
+          2
+        ],
+        [
+          "3bd0000000000000",
+          2
+        ],
+        [
+          "0000000000000000",
+          1
+        ],
+        [
+          "bbd0000000000000",
+          2
+        ],
+        [
+          "3bd0000000000000",
+          1
+        ],
+        [
+          "bbd0000000000000",
+          1
+        ],
+        [
+          "0000000000000000",
+          2
+        ]
+      ],
+      "sharpe": "0000000000000000",
+      "volatility": "3c0897b9ff3871d8",
+      "period_volatility": "3bc8c97ef43f7248",
+      "rolling_sharpe": [
+        "nan",
+        "4026732f8d0e2f77",
+        "inf",
+        "4026732f8d0e2f77",
+        "c026732f8d0e2f77",
+        "-inf",
+        "0000000000000000",
+        "0000000000000000",
+        "c026732f8d0e2f77",
+        "nan"
+      ],
+      "rolling_volatility": [
+        "0000000000000000",
+        "3c06732f8d0e2f77",
+        "0000000000000000",
+        "3c06732f8d0e2f77",
+        "3c06732f8d0e2f77",
+        "0000000000000000",
+        "3c16732f8d0e2f77",
+        "3c16732f8d0e2f77",
+        "3c06732f8d0e2f77",
+        "0000000000000000"
+      ]
+    },
+    {
+      "id": "S1",
+      "frequency": "semi_annual",
+      "factor": "4000000000000000",
+      "cash": "8000000000000001",
+      "periodic": "8000000000000001",
+      "width": 2,
+      "returns": [
+        [
+          "8000000000000001",
+          2
+        ]
+      ],
+      "excess": [
+        [
+          "0000000000000000",
+          2
+        ]
+      ],
+      "sharpe": "nan",
+      "volatility": "0000000000000000",
+      "period_volatility": "0000000000000000",
+      "rolling_sharpe": [
+        "nan"
+      ],
+      "rolling_volatility": [
+        "0000000000000000"
+      ]
+    },
+    {
+      "id": "S1_prev",
+      "frequency": "semi_annual",
+      "factor": "4000000000000000",
+      "cash": "8000000000000002",
+      "periodic": "8000000000000001",
+      "width": 2,
+      "returns": [
+        [
+          "0000000000000000",
+          2
+        ]
+      ],
+      "excess": [
+        [
+          "0000000000000001",
+          2
+        ]
+      ],
+      "sharpe": "inf",
+      "volatility": "0000000000000000",
+      "period_volatility": "0000000000000000",
+      "rolling_sharpe": [
+        "inf"
+      ],
+      "rolling_volatility": [
+        "0000000000000000"
+      ]
+    },
+    {
+      "id": "S1_next",
+      "frequency": "semi_annual",
+      "factor": "4000000000000000",
+      "cash": "0000000000000000",
+      "periodic": "0000000000000000",
+      "width": 2,
+      "returns": [
+        [
+          "0000000000000000",
+          2
+        ]
+      ],
+      "excess": [
+        [
+          "0000000000000000",
+          2
+        ]
+      ],
+      "sharpe": "nan",
+      "volatility": "0000000000000000",
+      "period_volatility": "0000000000000000",
+      "rolling_sharpe": [
+        "nan"
+      ],
+      "rolling_volatility": [
+        "0000000000000000"
+      ]
+    },
+    {
+      "id": "S1_opposite",
+      "frequency": "semi_annual",
+      "factor": "4000000000000000",
+      "cash": "0000000000000001",
+      "periodic": "error",
+      "width": 2,
+      "returns": [
+        [
+          "0000000000000000",
+          2
+        ]
+      ],
+      "excess": [],
+      "sharpe": "error",
+      "volatility": "0000000000000000",
+      "period_volatility": "0000000000000000",
+      "rolling_sharpe": [
+        "error"
+      ],
+      "rolling_volatility": [
+        "0000000000000000"
+      ]
+    },
+    {
+      "id": "S1_annual",
+      "frequency": "annual",
+      "factor": "3ff0000000000000",
+      "cash": "8000000000000001",
+      "periodic": "8000000000000001",
+      "width": 2,
+      "returns": [
+        [
+          "0000000000000000",
+          2
+        ]
+      ],
+      "excess": [
+        [
+          "0000000000000001",
+          2
+        ]
+      ],
+      "sharpe": "inf",
+      "volatility": "0000000000000000",
+      "period_volatility": "0000000000000000",
+      "rolling_sharpe": [
+        "inf"
+      ],
+      "rolling_volatility": [
+        "0000000000000000"
+      ]
+    },
+    {
+      "id": "S1_vary",
+      "frequency": "semi_annual",
+      "factor": "4000000000000000",
+      "cash": "8000000000000001",
+      "periodic": "8000000000000001",
+      "width": 2,
+      "returns": [
+        [
+          "8000000000000002",
+          2
+        ],
+        [
+          "0000000000000000",
+          2
+        ]
+      ],
+      "excess": [
+        [
+          "8000000000000001",
+          2
+        ],
+        [
+          "0000000000000001",
+          2
+        ]
+      ],
+      "sharpe": "0000000000000000",
+      "volatility": "0000000000000002",
+      "period_volatility": "0000000000000001",
+      "rolling_sharpe": [
+        "-inf",
+        "0000000000000000",
+        "inf"
+      ],
+      "rolling_volatility": [
+        "0000000000000000",
+        "0000000000000002",
+        "0000000000000000"
+      ]
+    },
+    {
+      "id": "S2",
+      "frequency": "semi_annual",
+      "factor": "4000000000000000",
+      "cash": "0000000000000001",
+      "periodic": "error",
+      "width": 2,
+      "returns": [
+        [
+          "0000000000000000",
+          2
+        ]
+      ],
+      "excess": [],
+      "sharpe": "error",
+      "volatility": "0000000000000000",
+      "period_volatility": "0000000000000000",
+      "rolling_sharpe": [
+        "error"
+      ],
+      "rolling_volatility": [
+        "0000000000000000"
+      ]
+    },
+    {
+      "id": "S2_prev",
+      "frequency": "semi_annual",
+      "factor": "4000000000000000",
+      "cash": "0000000000000000",
+      "periodic": "0000000000000000",
+      "width": 2,
+      "returns": [
+        [
+          "0000000000000000",
+          2
+        ]
+      ],
+      "excess": [
+        [
+          "0000000000000000",
+          2
+        ]
+      ],
+      "sharpe": "nan",
+      "volatility": "0000000000000000",
+      "period_volatility": "0000000000000000",
+      "rolling_sharpe": [
+        "nan"
+      ],
+      "rolling_volatility": [
+        "0000000000000000"
+      ]
+    },
+    {
+      "id": "S2_next",
+      "frequency": "semi_annual",
+      "factor": "4000000000000000",
+      "cash": "0000000000000002",
+      "periodic": "0000000000000001",
+      "width": 2,
+      "returns": [
+        [
+          "0000000000000000",
+          2
+        ]
+      ],
+      "excess": [
+        [
+          "8000000000000001",
+          2
+        ]
+      ],
+      "sharpe": "-inf",
+      "volatility": "0000000000000000",
+      "period_volatility": "0000000000000000",
+      "rolling_sharpe": [
+        "-inf"
+      ],
+      "rolling_volatility": [
+        "0000000000000000"
+      ]
+    },
+    {
+      "id": "S2_opposite",
+      "frequency": "semi_annual",
+      "factor": "4000000000000000",
+      "cash": "8000000000000001",
+      "periodic": "8000000000000001",
+      "width": 2,
+      "returns": [
+        [
+          "0000000000000000",
+          2
+        ]
+      ],
+      "excess": [
+        [
+          "0000000000000001",
+          2
+        ]
+      ],
+      "sharpe": "inf",
+      "volatility": "0000000000000000",
+      "period_volatility": "0000000000000000",
+      "rolling_sharpe": [
+        "inf"
+      ],
+      "rolling_volatility": [
+        "0000000000000000"
+      ]
+    },
+    {
+      "id": "S2_annual",
+      "frequency": "annual",
+      "factor": "3ff0000000000000",
+      "cash": "0000000000000001",
+      "periodic": "0000000000000001",
+      "width": 2,
+      "returns": [
+        [
+          "0000000000000000",
+          2
+        ]
+      ],
+      "excess": [
+        [
+          "8000000000000001",
+          2
+        ]
+      ],
+      "sharpe": "-inf",
+      "volatility": "0000000000000000",
+      "period_volatility": "0000000000000000",
+      "rolling_sharpe": [
+        "-inf"
+      ],
+      "rolling_volatility": [
+        "0000000000000000"
+      ]
+    },
+    {
+      "id": "S2_vary",
+      "frequency": "semi_annual",
+      "factor": "4000000000000000",
+      "cash": "0000000000000001",
+      "periodic": "error",
+      "width": 2,
+      "returns": [
+        [
+          "8000000000000001",
+          2
+        ],
+        [
+          "0000000000000001",
+          2
+        ]
+      ],
+      "excess": [],
+      "sharpe": "error",
+      "volatility": "0000000000000002",
+      "period_volatility": "0000000000000001",
+      "rolling_sharpe": [
+        "error"
+      ],
+      "rolling_volatility": [
+        "0000000000000000",
+        "0000000000000002",
+        "0000000000000000"
+      ]
+    },
+    {
+      "id": "S3",
+      "frequency": "semi_annual",
+      "factor": "4000000000000000",
+      "cash": "0000000000000003",
+      "periodic": "0000000000000001",
+      "width": 2,
+      "returns": [
+        [
+          "0000000000000001",
+          2
+        ]
+      ],
+      "excess": [
+        [
+          "0000000000000000",
+          2
+        ]
+      ],
+      "sharpe": "nan",
+      "volatility": "0000000000000000",
+      "period_volatility": "0000000000000000",
+      "rolling_sharpe": [
+        "nan"
+      ],
+      "rolling_volatility": [
+        "0000000000000000"
+      ]
+    },
+    {
+      "id": "S3_prev",
+      "frequency": "semi_annual",
+      "factor": "4000000000000000",
+      "cash": "0000000000000002",
+      "periodic": "0000000000000001",
+      "width": 2,
+      "returns": [
+        [
+          "0000000000000000",
+          2
+        ]
+      ],
+      "excess": [
+        [
+          "8000000000000001",
+          2
+        ]
+      ],
+      "sharpe": "-inf",
+      "volatility": "0000000000000000",
+      "period_volatility": "0000000000000000",
+      "rolling_sharpe": [
+        "-inf"
+      ],
+      "rolling_volatility": [
+        "0000000000000000"
+      ]
+    },
+    {
+      "id": "S3_next",
+      "frequency": "semi_annual",
+      "factor": "4000000000000000",
+      "cash": "0000000000000004",
+      "periodic": "0000000000000002",
+      "width": 2,
+      "returns": [
+        [
+          "0000000000000000",
+          2
+        ]
+      ],
+      "excess": [
+        [
+          "8000000000000002",
+          2
+        ]
+      ],
+      "sharpe": "-inf",
+      "volatility": "0000000000000000",
+      "period_volatility": "0000000000000000",
+      "rolling_sharpe": [
+        "-inf"
+      ],
+      "rolling_volatility": [
+        "0000000000000000"
+      ]
+    },
+    {
+      "id": "S3_opposite",
+      "frequency": "semi_annual",
+      "factor": "4000000000000000",
+      "cash": "8000000000000003",
+      "periodic": "8000000000000002",
+      "width": 2,
+      "returns": [
+        [
+          "0000000000000000",
+          2
+        ]
+      ],
+      "excess": [
+        [
+          "0000000000000002",
+          2
+        ]
+      ],
+      "sharpe": "inf",
+      "volatility": "0000000000000000",
+      "period_volatility": "0000000000000000",
+      "rolling_sharpe": [
+        "inf"
+      ],
+      "rolling_volatility": [
+        "0000000000000000"
+      ]
+    },
+    {
+      "id": "S3_annual",
+      "frequency": "annual",
+      "factor": "3ff0000000000000",
+      "cash": "0000000000000003",
+      "periodic": "0000000000000003",
+      "width": 2,
+      "returns": [
+        [
+          "0000000000000000",
+          2
+        ]
+      ],
+      "excess": [
+        [
+          "8000000000000003",
+          2
+        ]
+      ],
+      "sharpe": "-inf",
+      "volatility": "0000000000000000",
+      "period_volatility": "0000000000000000",
+      "rolling_sharpe": [
+        "-inf"
+      ],
+      "rolling_volatility": [
+        "0000000000000000"
+      ]
+    },
+    {
+      "id": "S3_vary",
+      "frequency": "semi_annual",
+      "factor": "4000000000000000",
+      "cash": "0000000000000003",
+      "periodic": "0000000000000001",
+      "width": 2,
+      "returns": [
+        [
+          "0000000000000000",
+          2
+        ],
+        [
+          "0000000000000002",
+          2
+        ]
+      ],
+      "excess": [
+        [
+          "8000000000000001",
+          2
+        ],
+        [
+          "0000000000000001",
+          2
+        ]
+      ],
+      "sharpe": "0000000000000000",
+      "volatility": "0000000000000002",
+      "period_volatility": "0000000000000001",
+      "rolling_sharpe": [
+        "-inf",
+        "0000000000000000",
+        "inf"
+      ],
+      "rolling_volatility": [
+        "0000000000000000",
+        "0000000000000002",
+        "0000000000000000"
+      ]
+    },
+    {
+      "id": "S4",
+      "frequency": "semi_annual",
+      "factor": "4000000000000000",
+      "cash": "8000000000000005",
+      "periodic": "8000000000000003",
+      "width": 2,
+      "returns": [
+        [
+          "8000000000000003",
+          2
+        ]
+      ],
+      "excess": [
+        [
+          "0000000000000000",
+          2
+        ]
+      ],
+      "sharpe": "nan",
+      "volatility": "0000000000000000",
+      "period_volatility": "0000000000000000",
+      "rolling_sharpe": [
+        "nan"
+      ],
+      "rolling_volatility": [
+        "0000000000000000"
+      ]
+    },
+    {
+      "id": "S4_prev",
+      "frequency": "semi_annual",
+      "factor": "4000000000000000",
+      "cash": "8000000000000006",
+      "periodic": "8000000000000003",
+      "width": 2,
+      "returns": [
+        [
+          "0000000000000000",
+          2
+        ]
+      ],
+      "excess": [
+        [
+          "0000000000000003",
+          2
+        ]
+      ],
+      "sharpe": "inf",
+      "volatility": "0000000000000000",
+      "period_volatility": "0000000000000000",
+      "rolling_sharpe": [
+        "inf"
+      ],
+      "rolling_volatility": [
+        "0000000000000000"
+      ]
+    },
+    {
+      "id": "S4_next",
+      "frequency": "semi_annual",
+      "factor": "4000000000000000",
+      "cash": "8000000000000004",
+      "periodic": "8000000000000002",
+      "width": 2,
+      "returns": [
+        [
+          "0000000000000000",
+          2
+        ]
+      ],
+      "excess": [
+        [
+          "0000000000000002",
+          2
+        ]
+      ],
+      "sharpe": "inf",
+      "volatility": "0000000000000000",
+      "period_volatility": "0000000000000000",
+      "rolling_sharpe": [
+        "inf"
+      ],
+      "rolling_volatility": [
+        "0000000000000000"
+      ]
+    },
+    {
+      "id": "S4_opposite",
+      "frequency": "semi_annual",
+      "factor": "4000000000000000",
+      "cash": "0000000000000005",
+      "periodic": "0000000000000002",
+      "width": 2,
+      "returns": [
+        [
+          "0000000000000000",
+          2
+        ]
+      ],
+      "excess": [
+        [
+          "8000000000000002",
+          2
+        ]
+      ],
+      "sharpe": "-inf",
+      "volatility": "0000000000000000",
+      "period_volatility": "0000000000000000",
+      "rolling_sharpe": [
+        "-inf"
+      ],
+      "rolling_volatility": [
+        "0000000000000000"
+      ]
+    },
+    {
+      "id": "S4_annual",
+      "frequency": "annual",
+      "factor": "3ff0000000000000",
+      "cash": "8000000000000005",
+      "periodic": "8000000000000005",
+      "width": 2,
+      "returns": [
+        [
+          "0000000000000000",
+          2
+        ]
+      ],
+      "excess": [
+        [
+          "0000000000000005",
+          2
+        ]
+      ],
+      "sharpe": "inf",
+      "volatility": "0000000000000000",
+      "period_volatility": "0000000000000000",
+      "rolling_sharpe": [
+        "inf"
+      ],
+      "rolling_volatility": [
+        "0000000000000000"
+      ]
+    },
+    {
+      "id": "S4_vary",
+      "frequency": "semi_annual",
+      "factor": "4000000000000000",
+      "cash": "8000000000000005",
+      "periodic": "8000000000000003",
+      "width": 2,
+      "returns": [
+        [
+          "8000000000000004",
+          2
+        ],
+        [
+          "8000000000000002",
+          2
+        ]
+      ],
+      "excess": [
+        [
+          "8000000000000001",
+          2
+        ],
+        [
+          "0000000000000001",
+          2
+        ]
+      ],
+      "sharpe": "0000000000000000",
+      "volatility": "0000000000000002",
+      "period_volatility": "0000000000000001",
+      "rolling_sharpe": [
+        "-inf",
+        "0000000000000000",
+        "inf"
+      ],
+      "rolling_volatility": [
+        "0000000000000000",
+        "0000000000000002",
+        "0000000000000000"
+      ]
+    },
+    {
+      "id": "S5",
+      "frequency": "daily",
+      "factor": "406f800000000000",
+      "cash": "800000000000007e",
+      "periodic": "8000000000000001",
+      "width": 2,
+      "returns": [
+        [
+          "8000000000000001",
+          2
+        ]
+      ],
+      "excess": [
+        [
+          "0000000000000000",
+          2
+        ]
+      ],
+      "sharpe": "nan",
+      "volatility": "0000000000000000",
+      "period_volatility": "0000000000000000",
+      "rolling_sharpe": [
+        "nan"
+      ],
+      "rolling_volatility": [
+        "0000000000000000"
+      ]
+    },
+    {
+      "id": "S5_prev",
+      "frequency": "daily",
+      "factor": "406f800000000000",
+      "cash": "800000000000007f",
+      "periodic": "8000000000000001",
+      "width": 2,
+      "returns": [
+        [
+          "0000000000000000",
+          2
+        ]
+      ],
+      "excess": [
+        [
+          "0000000000000001",
+          2
+        ]
+      ],
+      "sharpe": "inf",
+      "volatility": "0000000000000000",
+      "period_volatility": "0000000000000000",
+      "rolling_sharpe": [
+        "inf"
+      ],
+      "rolling_volatility": [
+        "0000000000000000"
+      ]
+    },
+    {
+      "id": "S5_next",
+      "frequency": "daily",
+      "factor": "406f800000000000",
+      "cash": "800000000000007d",
+      "periodic": "error",
+      "width": 2,
+      "returns": [
+        [
+          "0000000000000000",
+          2
+        ]
+      ],
+      "excess": [],
+      "sharpe": "error",
+      "volatility": "0000000000000000",
+      "period_volatility": "0000000000000000",
+      "rolling_sharpe": [
+        "error"
+      ],
+      "rolling_volatility": [
+        "0000000000000000"
+      ]
+    },
+    {
+      "id": "S5_opposite",
+      "frequency": "daily",
+      "factor": "406f800000000000",
+      "cash": "000000000000007e",
+      "periodic": "error",
+      "width": 2,
+      "returns": [
+        [
+          "0000000000000000",
+          2
+        ]
+      ],
+      "excess": [],
+      "sharpe": "error",
+      "volatility": "0000000000000000",
+      "period_volatility": "0000000000000000",
+      "rolling_sharpe": [
+        "error"
+      ],
+      "rolling_volatility": [
+        "0000000000000000"
+      ]
+    },
+    {
+      "id": "S5_annual",
+      "frequency": "annual",
+      "factor": "3ff0000000000000",
+      "cash": "800000000000007e",
+      "periodic": "800000000000007e",
+      "width": 2,
+      "returns": [
+        [
+          "0000000000000000",
+          2
+        ]
+      ],
+      "excess": [
+        [
+          "000000000000007e",
+          2
+        ]
+      ],
+      "sharpe": "inf",
+      "volatility": "0000000000000000",
+      "period_volatility": "0000000000000000",
+      "rolling_sharpe": [
+        "inf"
+      ],
+      "rolling_volatility": [
+        "0000000000000000"
+      ]
+    },
+    {
+      "id": "S5_vary",
+      "frequency": "daily",
+      "factor": "406f800000000000",
+      "cash": "800000000000007e",
+      "periodic": "8000000000000001",
+      "width": 2,
+      "returns": [
+        [
+          "8000000000000002",
+          2
+        ],
+        [
+          "0000000000000000",
+          2
+        ]
+      ],
+      "excess": [
+        [
+          "8000000000000001",
+          2
+        ],
+        [
+          "0000000000000001",
+          2
+        ]
+      ],
+      "sharpe": "0000000000000000",
+      "volatility": "0000000000000012",
+      "period_volatility": "0000000000000001",
+      "rolling_sharpe": [
+        "-inf",
+        "0000000000000000",
+        "inf"
+      ],
+      "rolling_volatility": [
+        "0000000000000000",
+        "0000000000000016",
+        "0000000000000000"
+      ]
+    },
+    {
+      "id": "S6",
+      "frequency": "daily",
+      "factor": "406f800000000000",
+      "cash": "000000000000017a",
+      "periodic": "0000000000000001",
+      "width": 2,
+      "returns": [
+        [
+          "0000000000000001",
+          2
+        ]
+      ],
+      "excess": [
+        [
+          "0000000000000000",
+          2
+        ]
+      ],
+      "sharpe": "nan",
+      "volatility": "0000000000000000",
+      "period_volatility": "0000000000000000",
+      "rolling_sharpe": [
+        "nan"
+      ],
+      "rolling_volatility": [
+        "0000000000000000"
+      ]
+    },
+    {
+      "id": "S6_prev",
+      "frequency": "daily",
+      "factor": "406f800000000000",
+      "cash": "0000000000000179",
+      "periodic": "0000000000000001",
+      "width": 2,
+      "returns": [
+        [
+          "0000000000000000",
+          2
+        ]
+      ],
+      "excess": [
+        [
+          "8000000000000001",
+          2
+        ]
+      ],
+      "sharpe": "-inf",
+      "volatility": "0000000000000000",
+      "period_volatility": "0000000000000000",
+      "rolling_sharpe": [
+        "-inf"
+      ],
+      "rolling_volatility": [
+        "0000000000000000"
+      ]
+    },
+    {
+      "id": "S6_next",
+      "frequency": "daily",
+      "factor": "406f800000000000",
+      "cash": "000000000000017b",
+      "periodic": "0000000000000002",
+      "width": 2,
+      "returns": [
+        [
+          "0000000000000000",
+          2
+        ]
+      ],
+      "excess": [
+        [
+          "8000000000000002",
+          2
+        ]
+      ],
+      "sharpe": "-inf",
+      "volatility": "0000000000000000",
+      "period_volatility": "0000000000000000",
+      "rolling_sharpe": [
+        "-inf"
+      ],
+      "rolling_volatility": [
+        "0000000000000000"
+      ]
+    },
+    {
+      "id": "S6_opposite",
+      "frequency": "daily",
+      "factor": "406f800000000000",
+      "cash": "800000000000017a",
+      "periodic": "8000000000000002",
+      "width": 2,
+      "returns": [
+        [
+          "0000000000000000",
+          2
+        ]
+      ],
+      "excess": [
+        [
+          "0000000000000002",
+          2
+        ]
+      ],
+      "sharpe": "inf",
+      "volatility": "0000000000000000",
+      "period_volatility": "0000000000000000",
+      "rolling_sharpe": [
+        "inf"
+      ],
+      "rolling_volatility": [
+        "0000000000000000"
+      ]
+    },
+    {
+      "id": "S6_annual",
+      "frequency": "annual",
+      "factor": "3ff0000000000000",
+      "cash": "000000000000017a",
+      "periodic": "000000000000017a",
+      "width": 2,
+      "returns": [
+        [
+          "0000000000000000",
+          2
+        ]
+      ],
+      "excess": [
+        [
+          "800000000000017a",
+          2
+        ]
+      ],
+      "sharpe": "-inf",
+      "volatility": "0000000000000000",
+      "period_volatility": "0000000000000000",
+      "rolling_sharpe": [
+        "-inf"
+      ],
+      "rolling_volatility": [
+        "0000000000000000"
+      ]
+    },
+    {
+      "id": "S6_vary",
+      "frequency": "daily",
+      "factor": "406f800000000000",
+      "cash": "000000000000017a",
+      "periodic": "0000000000000001",
+      "width": 2,
+      "returns": [
+        [
+          "0000000000000000",
+          2
+        ],
+        [
+          "0000000000000002",
+          2
+        ]
+      ],
+      "excess": [
+        [
+          "8000000000000001",
+          2
+        ],
+        [
+          "0000000000000001",
+          2
+        ]
+      ],
+      "sharpe": "0000000000000000",
+      "volatility": "0000000000000012",
+      "period_volatility": "0000000000000001",
+      "rolling_sharpe": [
+        "-inf",
+        "0000000000000000",
+        "inf"
+      ],
+      "rolling_volatility": [
+        "0000000000000000",
+        "0000000000000016",
+        "0000000000000000"
+      ]
+    },
+    {
+      "id": "S7",
+      "frequency": "daily",
+      "factor": "406f800000000000",
+      "cash": "8000000000000276",
+      "periodic": "8000000000000003",
+      "width": 2,
+      "returns": [
+        [
+          "8000000000000003",
+          2
+        ]
+      ],
+      "excess": [
+        [
+          "0000000000000000",
+          2
+        ]
+      ],
+      "sharpe": "nan",
+      "volatility": "0000000000000000",
+      "period_volatility": "0000000000000000",
+      "rolling_sharpe": [
+        "nan"
+      ],
+      "rolling_volatility": [
+        "0000000000000000"
+      ]
+    },
+    {
+      "id": "S7_prev",
+      "frequency": "daily",
+      "factor": "406f800000000000",
+      "cash": "8000000000000277",
+      "periodic": "8000000000000003",
+      "width": 2,
+      "returns": [
+        [
+          "0000000000000000",
+          2
+        ]
+      ],
+      "excess": [
+        [
+          "0000000000000003",
+          2
+        ]
+      ],
+      "sharpe": "inf",
+      "volatility": "0000000000000000",
+      "period_volatility": "0000000000000000",
+      "rolling_sharpe": [
+        "inf"
+      ],
+      "rolling_volatility": [
+        "0000000000000000"
+      ]
+    },
+    {
+      "id": "S7_next",
+      "frequency": "daily",
+      "factor": "406f800000000000",
+      "cash": "8000000000000275",
+      "periodic": "8000000000000002",
+      "width": 2,
+      "returns": [
+        [
+          "0000000000000000",
+          2
+        ]
+      ],
+      "excess": [
+        [
+          "0000000000000002",
+          2
+        ]
+      ],
+      "sharpe": "inf",
+      "volatility": "0000000000000000",
+      "period_volatility": "0000000000000000",
+      "rolling_sharpe": [
+        "inf"
+      ],
+      "rolling_volatility": [
+        "0000000000000000"
+      ]
+    },
+    {
+      "id": "S7_opposite",
+      "frequency": "daily",
+      "factor": "406f800000000000",
+      "cash": "0000000000000276",
+      "periodic": "0000000000000002",
+      "width": 2,
+      "returns": [
+        [
+          "0000000000000000",
+          2
+        ]
+      ],
+      "excess": [
+        [
+          "8000000000000002",
+          2
+        ]
+      ],
+      "sharpe": "-inf",
+      "volatility": "0000000000000000",
+      "period_volatility": "0000000000000000",
+      "rolling_sharpe": [
+        "-inf"
+      ],
+      "rolling_volatility": [
+        "0000000000000000"
+      ]
+    },
+    {
+      "id": "S7_annual",
+      "frequency": "annual",
+      "factor": "3ff0000000000000",
+      "cash": "8000000000000276",
+      "periodic": "8000000000000276",
+      "width": 2,
+      "returns": [
+        [
+          "0000000000000000",
+          2
+        ]
+      ],
+      "excess": [
+        [
+          "0000000000000276",
+          2
+        ]
+      ],
+      "sharpe": "inf",
+      "volatility": "0000000000000000",
+      "period_volatility": "0000000000000000",
+      "rolling_sharpe": [
+        "inf"
+      ],
+      "rolling_volatility": [
+        "0000000000000000"
+      ]
+    },
+    {
+      "id": "S7_vary",
+      "frequency": "daily",
+      "factor": "406f800000000000",
+      "cash": "8000000000000276",
+      "periodic": "8000000000000003",
+      "width": 2,
+      "returns": [
+        [
+          "8000000000000004",
+          2
+        ],
+        [
+          "8000000000000002",
+          2
+        ]
+      ],
+      "excess": [
+        [
+          "8000000000000001",
+          2
+        ],
+        [
+          "0000000000000001",
+          2
+        ]
+      ],
+      "sharpe": "0000000000000000",
+      "volatility": "0000000000000012",
+      "period_volatility": "0000000000000001",
+      "rolling_sharpe": [
+        "-inf",
+        "0000000000000000",
+        "inf"
+      ],
+      "rolling_volatility": [
+        "0000000000000000",
+        "0000000000000016",
+        "0000000000000000"
+      ]
+    },
+    {
+      "id": "tiny_w8193",
+      "frequency": "daily",
+      "factor": "406f800000000000",
+      "cash": "0000000000000000",
+      "periodic": "0000000000000000",
+      "width": 8193,
+      "returns": [
+        [
+          "3980000000000000",
+          1
+        ],
+        [
+          "3cd0800000000000",
+          4096
+        ],
+        [
+          "3cd1000000000001",
+          4096
+        ]
+      ],
+      "excess": [
+        [
+          "3980000000000000",
+          1
+        ],
+        [
+          "3cd0800000000000",
+          4096
+        ],
+        [
+          "3cd1000000000001",
+          4096
+        ]
+      ],
+      "sharpe": "408ab62a8becfb9c",
+      "volatility": "3cb3c01097c20f21",
+      "period_volatility": "3c73e808c9d0ab96",
+      "rolling_sharpe": [
+        "408ab62a8becfb9c"
+      ],
+      "rolling_volatility": [
+        "3cb3c01097c20f21"
+      ]
+    },
+    {
+      "id": "tiny_w8193_reverse",
+      "frequency": "daily",
+      "factor": "406f800000000000",
+      "cash": "0000000000000000",
+      "periodic": "0000000000000000",
+      "width": 8193,
+      "returns": [
+        [
+          "3cd1000000000001",
+          4096
+        ],
+        [
+          "3cd0800000000000",
+          4096
+        ],
+        [
+          "3980000000000000",
+          1
+        ]
+      ],
+      "excess": [
+        [
+          "3cd1000000000001",
+          4096
+        ],
+        [
+          "3cd0800000000000",
+          4096
+        ],
+        [
+          "3980000000000000",
+          1
+        ]
+      ],
+      "sharpe": "408ab62a8becfb9c",
+      "volatility": "3cb3c01097c20f21",
+      "period_volatility": "3c73e808c9d0ab96",
+      "rolling_sharpe": [
+        "408ab62a8becfb9c"
+      ],
+      "rolling_volatility": [
+        "3cb3c01097c20f21"
+      ]
+    },
+    {
+      "id": "tiny_w8193_negative",
+      "frequency": "daily",
+      "factor": "406f800000000000",
+      "cash": "0000000000000000",
+      "periodic": "0000000000000000",
+      "width": 8193,
+      "returns": [
+        [
+          "b980000000000000",
+          1
+        ],
+        [
+          "bcd0800000000000",
+          4096
+        ],
+        [
+          "bcd1000000000001",
+          4096
+        ]
+      ],
+      "excess": [
+        [
+          "b980000000000000",
+          1
+        ],
+        [
+          "bcd0800000000000",
+          4096
+        ],
+        [
+          "bcd1000000000001",
+          4096
+        ]
+      ],
+      "sharpe": "c08ab62a8becfb9c",
+      "volatility": "3cb3c01097c20f21",
+      "period_volatility": "3c73e808c9d0ab96",
+      "rolling_sharpe": [
+        "c08ab62a8becfb9c"
+      ],
+      "rolling_volatility": [
+        "3cb3c01097c20f21"
+      ]
+    },
+    {
+      "id": "tiny_w8193_slide",
+      "frequency": "daily",
+      "factor": "406f800000000000",
+      "cash": "0000000000000000",
+      "periodic": "0000000000000000",
+      "width": 8193,
+      "returns": [
+        [
+          "3fd0000000000000",
+          1
+        ],
+        [
+          "3980000000000000",
+          1
+        ],
+        [
+          "3cd0800000000000",
+          4096
+        ],
+        [
+          "3cd1000000000001",
+          4096
+        ],
+        [
+          "3cd0800000000000",
+          1
+        ],
+        [
+          "3cd1000000000001",
+          1
+        ]
+      ],
+      "excess": [
+        [
+          "3fd0000000000000",
+          1
+        ],
+        [
+          "3980000000000000",
+          1
+        ],
+        [
+          "3cd0800000000000",
+          4096
+        ],
+        [
+          "3cd1000000000001",
+          4096
+        ],
+        [
+          "3cd0800000000000",
+          1
+        ],
+        [
+          "3cd1000000000001",
+          1
+        ]
+      ],
+      "sharpe": "3fc671c87bc19474",
+      "volatility": "3fa671c87bbea433",
+      "period_volatility": "3f669f347e8638a5",
+      "rolling_sharpe": [
+        "3fc672d5c26da9b2",
+        "408ab62a8becfb9c",
+        "40909e19ca9bfb5c",
+        "40909e1dc2644def"
+      ],
+      "rolling_volatility": [
+        "3fa672d5c26ab994",
+        "3cb3c01097c20f21",
+        "3cafc03e78c4ae3a",
+        "3cafc03e78c4ae3a"
+      ]
+    },
+    {
+      "id": "tiny_w8193_prefix",
+      "frequency": "daily",
+      "factor": "406f800000000000",
+      "cash": "0000000000000000",
+      "periodic": "0000000000000000",
+      "width": 8193,
+      "returns": [
+        [
+          "bfe0000000000000",
+          1
+        ],
+        [
+          "0000000000000000",
+          1
+        ],
+        [
+          "bfe8000000000000",
+          1
+        ],
+        [
+          "3980000000000000",
+          1
+        ],
+        [
+          "3cd0800000000000",
+          4096
+        ],
+        [
+          "3cd1000000000001",
+          4096
+        ]
+      ],
+      "excess": [
+        [
+          "bfe0000000000000",
+          1
+        ],
+        [
+          "0000000000000000",
+          1
+        ],
+        [
+          "bfe8000000000000",
+          1
+        ],
+        [
+          "3980000000000000",
+          1
+        ],
+        [
+          "3cd0800000000000",
+          4096
+        ],
+        [
+          "3cd1000000000001",
+          4096
+        ]
+      ],
+      "sharpe": "bfcf206a979634ca",
+      "volatility": "3fc43ae321bc98a0",
+      "period_volatility": "3f8463d3e388e90a",
+      "rolling_sharpe": [
+        "bfcf21e012ef76eb",
+        "bfc672d5c269bf07",
+        "bfc672d5c269beff",
+        "408ab62a8becfb9c"
+      ],
+      "rolling_volatility": [
+        "3fc43bd5d01bd396",
+        "3fc0d62051d00b47",
+        "3fc0d62051d00b47",
+        "3cb3c01097c20f21"
+      ]
+    },
+    {
+      "id": "tiny_w8193_flat",
+      "frequency": "daily",
+      "factor": "406f800000000000",
+      "cash": "0000000000000000",
+      "periodic": "0000000000000000",
+      "width": 8193,
+      "returns": [
+        [
+          "3980000000000000",
+          1
+        ],
+        [
+          "3cd0800000000000",
+          8193
+        ],
+        [
+          "3cd1000000000001",
+          1
+        ]
+      ],
+      "excess": [
+        [
+          "3980000000000000",
+          1
+        ],
+        [
+          "3cd0800000000000",
+          8193
+        ],
+        [
+          "3cd1000000000001",
+          1
+        ]
+      ],
+      "sharpe": "409670e644e021d9",
+      "volatility": "3ca728713e71d324",
+      "period_volatility": "3c67574ee92b35ee",
+      "rolling_sharpe": [
+        "409672d5c26ab9ac",
+        "inf",
+        "40e7272b409703d6"
+      ],
+      "rolling_volatility": [
+        "3ca7266c707e0f78",
+        "0000000000000000",
+        "3c5672d5c26ab9d9"
+      ]
+    },
+    {
+      "id": "tiny_w8193_evicted",
+      "frequency": "daily",
+      "factor": "406f800000000000",
+      "cash": "0000000000000000",
+      "periodic": "0000000000000000",
+      "width": 8193,
+      "returns": [
+        [
+          "3cd0800000000000",
+          4096
+        ],
+        [
+          "3cd1000000000001",
+          4096
+        ],
+        [
+          "3cd0800000000000",
+          1
+        ]
+      ],
+      "excess": [
+        [
+          "3cd0800000000000",
+          4096
+        ],
+        [
+          "3cd1000000000001",
+          4096
+        ],
+        [
+          "3cd0800000000000",
+          1
+        ]
+      ],
+      "sharpe": "40909e19ca9bfb5c",
+      "volatility": "3cafc03e78c4ae3a",
+      "period_volatility": "3c70003ffd801a1f",
+      "rolling_sharpe": [
+        "40909e19ca9bfb5c"
+      ],
+      "rolling_volatility": [
+        "3cafc03e78c4ae3a"
+      ]
+    },
+    {
+      "id": "tiny_w32769",
+      "frequency": "daily",
+      "factor": "406f800000000000",
+      "cash": "0000000000000000",
+      "periodic": "0000000000000000",
+      "width": 32769,
+      "returns": [
+        [
+          "3980000000000000",
+          1
+        ],
+        [
+          "3cd0800000000000",
+          16384
+        ],
+        [
+          "3cd1000000000001",
+          16384
+        ]
+      ],
+      "excess": [
+        [
+          "3980000000000000",
+          1
+        ],
+        [
+          "3cd0800000000000",
+          16384
+        ],
+        [
+          "3cd1000000000001",
+          16384
+        ]
+      ],
+      "sharpe": "408f2b765eb107f1",
+      "volatility": "3cb0ed4bea73e28d",
+      "period_volatility": "3c710f8d694c01b2",
+      "rolling_sharpe": [
+        "408f2b765eb107f1"
+      ],
+      "rolling_volatility": [
+        "3cb0ed4bea73e28d"
+      ]
+    },
+    {
+      "id": "tiny_w32769_reverse",
+      "frequency": "daily",
+      "factor": "406f800000000000",
+      "cash": "0000000000000000",
+      "periodic": "0000000000000000",
+      "width": 32769,
+      "returns": [
+        [
+          "3cd1000000000001",
+          16384
+        ],
+        [
+          "3cd0800000000000",
+          16384
+        ],
+        [
+          "3980000000000000",
+          1
+        ]
+      ],
+      "excess": [
+        [
+          "3cd1000000000001",
+          16384
+        ],
+        [
+          "3cd0800000000000",
+          16384
+        ],
+        [
+          "3980000000000000",
+          1
+        ]
+      ],
+      "sharpe": "408f2b765eb107f1",
+      "volatility": "3cb0ed4bea73e28d",
+      "period_volatility": "3c710f8d694c01b2",
+      "rolling_sharpe": [
+        "408f2b765eb107f1"
+      ],
+      "rolling_volatility": [
+        "3cb0ed4bea73e28d"
+      ]
+    },
+    {
+      "id": "tiny_w32769_negative",
+      "frequency": "daily",
+      "factor": "406f800000000000",
+      "cash": "0000000000000000",
+      "periodic": "0000000000000000",
+      "width": 32769,
+      "returns": [
+        [
+          "b980000000000000",
+          1
+        ],
+        [
+          "bcd0800000000000",
+          16384
+        ],
+        [
+          "bcd1000000000001",
+          16384
+        ]
+      ],
+      "excess": [
+        [
+          "b980000000000000",
+          1
+        ],
+        [
+          "bcd0800000000000",
+          16384
+        ],
+        [
+          "bcd1000000000001",
+          16384
+        ]
+      ],
+      "sharpe": "c08f2b765eb107f1",
+      "volatility": "3cb0ed4bea73e28d",
+      "period_volatility": "3c710f8d694c01b2",
+      "rolling_sharpe": [
+        "c08f2b765eb107f1"
+      ],
+      "rolling_volatility": [
+        "3cb0ed4bea73e28d"
+      ]
+    },
+    {
+      "id": "tiny_w32769_slide",
+      "frequency": "daily",
+      "factor": "406f800000000000",
+      "cash": "0000000000000000",
+      "periodic": "0000000000000000",
+      "width": 32769,
+      "returns": [
+        [
+          "3fd0000000000000",
+          1
+        ],
+        [
+          "3980000000000000",
+          1
+        ],
+        [
+          "3cd0800000000000",
+          16384
+        ],
+        [
+          "3cd1000000000001",
+          16384
+        ],
+        [
+          "3cd0800000000000",
+          1
+        ],
+        [
+          "3cd1000000000001",
+          1
+        ]
+      ],
+      "excess": [
+        [
+          "3fd0000000000000",
+          1
+        ],
+        [
+          "3980000000000000",
+          1
+        ],
+        [
+          "3cd0800000000000",
+          16384
+        ],
+        [
+          "3cd1000000000001",
+          16384
+        ],
+        [
+          "3cd0800000000000",
+          1
+        ],
+        [
+          "3cd1000000000001",
+          1
+        ]
+      ],
+      "sharpe": "3fb672d5c2767a0e",
+      "volatility": "3f9672d5c26ab994",
+      "period_volatility": "3f56a043e624a26e",
+      "rolling_sharpe": [
+        "3fb673191a0c0f37",
+        "408f2b765eb107f1",
+        "40909e4d1f351170",
+        "40909e4e1d301375"
+      ],
+      "rolling_volatility": [
+        "3f9673191a004ee0",
+        "3cb0ed4bea73e28d",
+        "3cafbfdf3e2c95ca",
+        "3cafbfdf3e2c95ca"
+      ]
+    },
+    {
+      "id": "tiny_w32769_prefix",
+      "frequency": "daily",
+      "factor": "406f800000000000",
+      "cash": "0000000000000000",
+      "periodic": "0000000000000000",
+      "width": 32769,
+      "returns": [
+        [
+          "bfe0000000000000",
+          1
+        ],
+        [
+          "0000000000000000",
+          1
+        ],
+        [
+          "bfe8000000000000",
+          1
+        ],
+        [
+          "3980000000000000",
+          1
+        ],
+        [
+          "3cd0800000000000",
+          16384
+        ],
+        [
+          "3cd1000000000001",
+          16384
+        ]
+      ],
+      "excess": [
+        [
+          "bfe0000000000000",
+          1
+        ],
+        [
+          "0000000000000000",
+          1
+        ],
+        [
+          "bfe8000000000000",
+          1
+        ],
+        [
+          "3980000000000000",
+          1
+        ],
+        [
+          "3cd0800000000000",
+          16384
+        ],
+        [
+          "3cd1000000000001",
+          16384
+        ]
+      ],
+      "sharpe": "bfbf2189dabd8d1c",
+      "volatility": "3fb43c0dda04d302",
+      "period_volatility": "3f746500f859aed1",
+      "rolling_sharpe": [
+        "bfbf21e73ec0acc0",
+        "bfb6731919fc6440",
+        "bfb6731919fc6438",
+        "408f2b765eb107f1"
+      ],
+      "rolling_volatility": [
+        "3fb43c4a8ce9dce9",
+        "3fb0d652d3803b40",
+        "3fb0d652d3803b40",
+        "3cb0ed4bea73e28d"
+      ]
+    },
+    {
+      "id": "tiny_w32769_flat",
+      "frequency": "daily",
+      "factor": "406f800000000000",
+      "cash": "0000000000000000",
+      "periodic": "0000000000000000",
+      "width": 32769,
+      "returns": [
+        [
+          "3980000000000000",
+          1
+        ],
+        [
+          "3cd0800000000000",
+          32769
+        ],
+        [
+          "3cd1000000000001",
+          1
+        ]
+      ],
+      "excess": [
+        [
+          "3980000000000000",
+          1
+        ],
+        [
+          "3cd0800000000000",
+          32769
+        ],
+        [
+          "3cd1000000000001",
+          1
+        ]
+      ],
+      "sharpe": "40a670a2f04c2cc7",
+      "volatility": "3c97293d6d280b4a",
+      "period_volatility": "3c57581cb5181f10",
+      "rolling_sharpe": [
+        "40a673191a004ef9",
+        "inf",
+        "40f726e19765a882"
+      ],
+      "rolling_volatility": [
+        "3c9726b1e2d0516f",
+        "0000000000000000",
+        "3c4673191a004f25"
+      ]
+    },
+    {
+      "id": "tiny_w32769_evicted",
+      "frequency": "daily",
+      "factor": "406f800000000000",
+      "cash": "0000000000000000",
+      "periodic": "0000000000000000",
+      "width": 32769,
+      "returns": [
+        [
+          "3cd0800000000000",
+          16384
+        ],
+        [
+          "3cd1000000000001",
+          16384
+        ],
+        [
+          "3cd0800000000000",
+          1
+        ]
+      ],
+      "excess": [
+        [
+          "3cd0800000000000",
+          16384
+        ],
+        [
+          "3cd1000000000001",
+          16384
+        ],
+        [
+          "3cd0800000000000",
+          1
+        ]
+      ],
+      "sharpe": "40909e4d1f351170",
+      "volatility": "3cafbfdf3e2c95ca",
+      "period_volatility": "3c70000fffd80088",
+      "rolling_sharpe": [
+        "40909e4d1f351170"
+      ],
+      "rolling_volatility": [
+        "3cafbfdf3e2c95ca"
+      ]
+    },
+    {
+      "id": "half_subnormal",
+      "frequency": "annual",
+      "factor": "3ff0000000000000",
+      "cash": "0000000000000000",
+      "periodic": "0000000000000000",
+      "width": 4,
+      "returns": [
+        [
+          "0000000000000000",
+          3
+        ],
+        [
+          "0000000000000001",
+          1
+        ]
+      ],
+      "excess": [
+        [
+          "0000000000000000",
+          3
+        ],
+        [
+          "0000000000000001",
+          1
+        ]
+      ],
+      "sharpe": "3fe0000000000000",
+      "volatility": "error",
+      "period_volatility": "error",
+      "rolling_sharpe": [
+        "3fe0000000000000"
+      ],
+      "rolling_volatility": [
+        "error"
+      ]
+    },
+    {
+      "id": "first_subnormal",
+      "frequency": "annual",
+      "factor": "3ff0000000000000",
+      "cash": "0000000000000000",
+      "periodic": "0000000000000000",
+      "width": 2,
+      "returns": [
+        [
+          "0000000000000000",
+          1
+        ],
+        [
+          "0000000000000001",
+          1
+        ]
+      ],
+      "excess": [
+        [
+          "0000000000000000",
+          1
+        ],
+        [
+          "0000000000000001",
+          1
+        ]
+      ],
+      "sharpe": "3fe6a09e667f3bcd",
+      "volatility": "0000000000000001",
+      "period_volatility": "0000000000000001",
+      "rolling_sharpe": [
+        "3fe6a09e667f3bcd"
+      ],
+      "rolling_volatility": [
+        "0000000000000001"
+      ]
+    },
+    {
+      "id": "rescued_subnormal",
+      "frequency": "daily",
+      "factor": "406f800000000000",
+      "cash": "0000000000000000",
+      "periodic": "0000000000000000",
+      "width": 4,
+      "returns": [
+        [
+          "0000000000000000",
+          3
+        ],
+        [
+          "0000000000000001",
+          1
+        ]
+      ],
+      "excess": [
+        [
+          "0000000000000000",
+          3
+        ],
+        [
+          "0000000000000001",
+          1
+        ]
+      ],
+      "sharpe": "401fbfbf7ebc755f",
+      "volatility": "0000000000000008",
+      "period_volatility": "error",
+      "rolling_sharpe": [
+        "401fbfbf7ebc755f"
+      ],
+      "rolling_volatility": [
+        "0000000000000008"
+      ]
+    },
+    {
+      "id": "negative_subnormal",
+      "frequency": "annual",
+      "factor": "3ff0000000000000",
+      "cash": "0000000000000000",
+      "periodic": "0000000000000000",
+      "width": 2,
+      "returns": [
+        [
+          "0000000000000000",
+          1
+        ],
+        [
+          "8000000000000001",
+          1
+        ]
+      ],
+      "excess": [
+        [
+          "0000000000000000",
+          1
+        ],
+        [
+          "8000000000000001",
+          1
+        ]
+      ],
+      "sharpe": "bfe6a09e667f3bcd",
+      "volatility": "0000000000000001",
+      "period_volatility": "0000000000000001",
+      "rolling_sharpe": [
+        "bfe6a09e667f3bcd"
+      ],
+      "rolling_volatility": [
+        "0000000000000001"
+      ]
+    },
+    {
+      "id": "delayed_underflow",
+      "frequency": "annual",
+      "factor": "3ff0000000000000",
+      "cash": "0000000000000000",
+      "periodic": "0000000000000000",
+      "width": 4,
+      "returns": [
+        [
+          "3fe0000000000000",
+          1
+        ],
+        [
+          "0000000000000000",
+          3
+        ],
+        [
+          "0000000000000001",
+          1
+        ]
+      ],
+      "excess": [
+        [
+          "3fe0000000000000",
+          1
+        ],
+        [
+          "0000000000000000",
+          3
+        ],
+        [
+          "0000000000000001",
+          1
+        ]
+      ],
+      "sharpe": "3fdc9f25c5bfedd9",
+      "volatility": "3fcc9f25c5bfedd9",
+      "period_volatility": "3fcc9f25c5bfedd9",
+      "rolling_sharpe": [
+        "3fe0000000000000",
+        "3fe0000000000000"
+      ],
+      "rolling_volatility": [
+        "error"
+      ]
+    },
+    {
+      "id": "negative_zero",
+      "frequency": "daily",
+      "factor": "406f800000000000",
+      "cash": "8000000000000000",
+      "periodic": "8000000000000000",
+      "width": 2,
+      "returns": [
+        [
+          "8000000000000000",
+          1
+        ],
+        [
+          "0000000000000000",
+          1
+        ]
+      ],
+      "excess": [
+        [
+          "0000000000000000",
+          2
+        ]
+      ],
+      "sharpe": "nan",
+      "volatility": "0000000000000000",
+      "period_volatility": "0000000000000000",
+      "rolling_sharpe": [
+        "nan"
+      ],
+      "rolling_volatility": [
+        "0000000000000000"
+      ]
+    },
+    {
+      "id": "positive_zero",
+      "frequency": "daily",
+      "factor": "406f800000000000",
+      "cash": "0000000000000000",
+      "periodic": "0000000000000000",
+      "width": 2,
+      "returns": [
+        [
+          "8000000000000000",
+          1
+        ],
+        [
+          "0000000000000000",
+          1
+        ]
+      ],
+      "excess": [
+        [
+          "8000000000000000",
+          1
+        ],
+        [
+          "0000000000000000",
+          1
+        ]
+      ],
+      "sharpe": "nan",
+      "volatility": "0000000000000000",
+      "period_volatility": "0000000000000000",
+      "rolling_sharpe": [
+        "nan"
+      ],
+      "rolling_volatility": [
+        "0000000000000000"
+      ]
+    },
+    {
+      "id": "unavailable",
+      "frequency": "daily",
+      "factor": "406f800000000000",
+      "cash": "3f947ae147ae147b",
+      "periodic": "3f1499bf05ebd23c",
+      "width": 1,
+      "returns": [
+        [
+          "3f847ae147ae147b",
+          1
+        ],
+        [
+          "3f947ae147ae147b",
+          1
+        ],
+        [
+          "bf9eb851eb851eb8",
+          1
+        ]
+      ],
+      "excess": [
+        [
+          "3f8451adc9a23cd7",
+          1
+        ],
+        [
+          "3f94664788a828a9",
+          1
+        ],
+        [
+          "bf9eccebaa8b0a8a",
+          1
+        ]
+      ],
+      "sharpe": "bfa8242bdaf05a2c",
+      "volatility": "3fdae147ae147ae1",
+      "period_volatility": "3f9b17ada62cc3ba",
+      "rolling_sharpe": [
+        "nan",
+        "nan",
+        "nan"
+      ],
+      "rolling_volatility": [
+        "nan",
+        "nan",
+        "nan"
+      ]
+    },
+    {
+      "id": "terminal",
+      "frequency": "daily",
+      "factor": "406f800000000000",
+      "cash": "bfc999999999999a",
+      "periodic": "bf4d00be3cf71023",
+      "width": 3,
+      "returns": [
+        [
+          "3f8eb851eb851eb8",
+          1
+        ],
+        [
+          "3f847ae147ae147b",
+          1
+        ],
+        [
+          "bf747ae147ae147b",
+          1
+        ],
+        [
+          "bff0000000000000",
+          1
+        ]
+      ],
+      "excess": [
+        [
+          "3f90442ee7aa47dd",
+          1
+        ],
+        [
+          "3f864aed2b7d857d",
+          1
+        ],
+        [
+          "bf70dac9800f3277",
+          1
+        ],
+        [
+          "bfeff8bfd070c23c",
+          1
+        ]
+      ],
+      "sharpe": "c01ecabc2e148b0a",
+      "volatility": "401ff71962d831c5",
+      "period_volatility": "3fe01be4f430d61a",
+      "rolling_sharpe": [
+        "40270916a89922a3",
+        "c02224a1d2bd145c"
+      ],
+      "rolling_volatility": [
+        "3fc5262982b710c2",
+        "402260af0fe06c7e"
+      ]
+    },
+    {
+      "id": "daily_positive",
+      "frequency": "daily",
+      "factor": "406f800000000000",
+      "cash": "3f947ae147ae147b",
+      "periodic": "3f1499bf05ebd23c",
+      "width": 3,
+      "returns": [
+        [
+          "3f9374bc6a7ef9db",
+          1
+        ],
+        [
+          "3f7cac083126e979",
+          1
+        ],
+        [
+          "bf947ae147ae147b",
+          1
+        ],
+        [
+          "3f747ae147ae147b",
+          1
+        ],
+        [
+          "3fa1eb851eb851ec",
+          1
+        ],
+        [
+          "bf8cac083126e979",
+          1
+        ]
+      ],
+      "excess": [
+        [
+          "3f936022ab790e09",
+          1
+        ],
+        [
+          "3f7c59a1350f3a30",
+          1
+        ],
+        [
+          "bf948f7b06b4004d",
+          1
+        ],
+        [
+          "3f74287a4b966532",
+          1
+        ],
+        [
+          "3fa1e1383f355c03",
+          1
+        ],
+        [
+          "bf8cd53baf32c11d",
+          1
+        ]
+      ],
+      "sharpe": "401056a1312984ff",
+      "volatility": "3fd4bf920c45c569",
+      "period_volatility": "3f94e98f52831e0c",
+      "rolling_sharpe": [
+        "3ff86e88b6cb240c",
+        "c0072c814be2b5d8",
+        "400e61d79a17b3ab",
+        "401612d681e391b9"
+      ],
+      "rolling_volatility": [
+        "3fd44b40a1e45200",
+        "3fce91b90efeb35f",
+        "3fdbfa4367ead872",
+        "3fd91973faf782f5"
+      ]
+    },
+    {
+      "id": "daily_negative",
+      "frequency": "daily",
+      "factor": "406f800000000000",
+      "cash": "bf947ae147ae147b",
+      "periodic": "bf1503dddc154178",
+      "width": 3,
+      "returns": [
+        [
+          "3f9374bc6a7ef9db",
+          1
+        ],
+        [
+          "3f7cac083126e979",
+          1
+        ],
+        [
+          "bf947ae147ae147b",
+          1
+        ],
+        [
+          "3f747ae147ae147b",
+          1
+        ],
+        [
+          "3fa1eb851eb851ec",
+          1
+        ],
+        [
+          "bf8cac083126e979",
+          1
+        ]
+      ],
+      "excess": [
+        [
+          "3f9389c0485b0f1c",
+          1
+        ],
+        [
+          "3f7d0017a8973e7f",
+          1
+        ],
+        [
+          "bf9465dd69d1ff3a",
+          1
+        ],
+        [
+          "3f74cef0bf1e6981",
+          1
+        ],
+        [
+          "3fa1f6070da65c8d",
+          1
+        ],
+        [
+          "bf8c8200756ebef6",
+          1
+        ]
+      ],
+      "sharpe": "4010d4fdb764f302",
+      "volatility": "3fd4bf920c45c569",
+      "period_volatility": "3f94e98f52831e0c",
+      "rolling_sharpe": [
+        "3ffa734bda906d17",
+        "c005d5715980044f",
+        "400f1d43423b902a",
+        "40167b4b433e8cb4"
+      ],
+      "rolling_volatility": [
+        "3fd44b40a1e45200",
+        "3fce91b90efeb35f",
+        "3fdbfa4367ead872",
+        "3fd91973faf782f5"
+      ]
+    },
+    {
+      "id": "weekly_positive",
+      "frequency": "weekly",
+      "factor": "404a000000000000",
+      "cash": "3f947ae147ae147b",
+      "periodic": "3f38f64fdf35e9cc",
+      "width": 3,
+      "returns": [
+        [
+          "3f9374bc6a7ef9db",
+          1
+        ],
+        [
+          "3f7cac083126e979",
+          1
+        ],
+        [
+          "bf947ae147ae147b",
+          1
+        ],
+        [
+          "3f747ae147ae147b",
+          1
+        ],
+        [
+          "3fa1eb851eb851ec",
+          1
+        ],
+        [
+          "bf8cac083126e979",
+          1
+        ]
+      ],
+      "excess": [
+        [
+          "3f9310e32b022234",
+          1
+        ],
+        [
+          "3f7b1ca333338adc",
+          1
+        ],
+        [
+          "bf94deba872aec22",
+          1
+        ],
+        [
+          "3f72eb7c49bab5de",
+          1
+        ],
+        [
+          "3fa1b9987ef9e618",
+          1
+        ],
+        [
+          "bf8d73bab02098c7",
+          1
+        ]
+      ],
+      "sharpe": "3ffbfab93ffa503d",
+      "volatility": "3fc2d9a236283588",
+      "period_volatility": "3f94e98f52831e0c",
+      "rolling_sharpe": [
+        "3fe2b44b8ea69f1b",
+        "bff75f4832e9876d",
+        "3ffa56064f4126c2",
+        "40035925886324c0"
+      ],
+      "rolling_volatility": [
+        "3fc26ff506db0ed4",
+        "3fbbc5c66bfc1fbe",
+        "3fc96b035964f720",
+        "3fc6cd9c6a77a8c9"
+      ]
+    },
+    {
+      "id": "weekly_negative",
+      "frequency": "weekly",
+      "factor": "404a000000000000",
+      "cash": "bf947ae147ae147b",
+      "periodic": "bf3974e91c497d98",
+      "width": 3,
+      "returns": [
+        [
+          "3f9374bc6a7ef9db",
+          1
+        ],
+        [
+          "3f7cac083126e979",
+          1
+        ],
+        [
+          "bf947ae147ae147b",
+          1
+        ],
+        [
+          "3f747ae147ae147b",
+          1
+        ],
+        [
+          "3fa1eb851eb851ec",
+          1
+        ],
+        [
+          "bf8cac083126e979",
+          1
+        ]
+      ],
+      "excess": [
+        [
+          "3f93da900ef01fd1",
+          1
+        ],
+        [
+          "3f7e4356c2eb8152",
+          1
+        ],
+        [
+          "bf94150da33cee85",
+          1
+        ],
+        [
+          "3f76122fd972ac54",
+          1
+        ],
+        [
+          "3fa21e6ef0f0e4e7",
+          1
+        ],
+        [
+          "bf8be060e8449d8c",
+          1
+        ]
+      ],
+      "sharpe": "400029b42840b8ba",
+      "volatility": "3fc2d9a236283588",
+      "period_volatility": "3f94e98f52831e0c",
+      "rolling_sharpe": [
+        "3feb977cbc2f9208",
+        "bff178da6bc2cbde",
+        "3ffd8f325362e082",
+        "4005250b466256a7"
+      ],
+      "rolling_volatility": [
+        "3fc26ff506db0ed4",
+        "3fbbc5c66bfc1fbe",
+        "3fc96b035964f720",
+        "3fc6cd9c6a77a8c9"
+      ]
+    },
+    {
+      "id": "monthly_positive",
+      "frequency": "monthly",
+      "factor": "4028000000000000",
+      "cash": "3f947ae147ae147b",
+      "periodic": "3f5b0f3beb6b6f1d",
+      "width": 3,
+      "returns": [
+        [
+          "3f9374bc6a7ef9db",
+          1
+        ],
+        [
+          "3f7cac083126e979",
+          1
+        ],
+        [
+          "bf947ae147ae147b",
+          1
+        ],
+        [
+          "3f747ae147ae147b",
+          1
+        ],
+        [
+          "3fa1eb851eb851ec",
+          1
+        ],
+        [
+          "bf8cac083126e979",
+          1
+        ]
+      ],
+      "excess": [
+        [
+          "3f91c3c8abc842e9",
+          1
+        ],
+        [
+          "3f75e839364c0db2",
+          1
+        ],
+        [
+          "bf962bd50664cb6d",
+          1
+        ],
+        [
+          "3f6b6e2499a67168",
+          1
+        ],
+        [
+          "3fa1130b3f5cf673",
+          1
+        ],
+        [
+          "bf9006f7d74a2bae",
+          1
+        ]
+      ],
+      "sharpe": "3fe3fc05814a77ae",
+      "volatility": "3fb21c519f0d5924",
+      "period_volatility": "3f94e98f52831e0c",
+      "rolling_sharpe": [
+        "3faeefd30f0c1a51",
+        "bfefd16d72ccf306",
+        "3fe430133f783f8a",
+        "3fef7a0cea4376a5"
+      ],
+      "rolling_volatility": [
+        "3fb1b6c9c3195ede",
+        "3faaaed9d7df2ec1",
+        "3fb86bbc673eeda8",
+        "3fb5e898611f1297"
+      ]
+    },
+    {
+      "id": "monthly_negative",
+      "frequency": "monthly",
+      "factor": "4028000000000000",
+      "cash": "bf947ae147ae147b",
+      "periodic": "bf5b8f6ad014174a",
+      "width": 3,
+      "returns": [
+        [
+          "3f9374bc6a7ef9db",
+          1
+        ],
+        [
+          "3f7cac083126e979",
+          1
+        ],
+        [
+          "bf947ae147ae147b",
+          1
+        ],
+        [
+          "3f747ae147ae147b",
+          1
+        ],
+        [
+          "3fa1eb851eb851ec",
+          1
+        ],
+        [
+          "bf8cac083126e979",
+          1
+        ]
+      ],
+      "excess": [
+        [
+          "3f952db317803b50",
+          1
+        ],
+        [
+          "3f81c7f17295f7a6",
+          1
+        ],
+        [
+          "bf92c1ea9aacd306",
+          1
+        ],
+        [
+          "3f7b5ebbfbb31a4e",
+          1
+        ],
+        [
+          "3fa2c8007538f2a6",
+          1
+        ],
+        [
+          "bf893a1ad7246690",
+          1
+        ]
+      ],
+      "sharpe": "3ff30a37dbbd0c1c",
+      "volatility": "3fb21c519f0d5924",
+      "period_volatility": "3f94e98f52831e0c",
+      "rolling_sharpe": [
+        "3fe46f1ed347207a",
+        "bfcd045ae77d3001",
+        "3ff0cdbfa9f9a8e3",
+        "3ff737b50b103f8c"
+      ],
+      "rolling_volatility": [
+        "3fb1b6c9c3195ede",
+        "3faaaed9d7df2ec1",
+        "3fb86bbc673eeda8",
+        "3fb5e898611f1297"
+      ]
+    },
+    {
+      "id": "quarterly_positive",
+      "frequency": "quarterly",
+      "factor": "4010000000000000",
+      "cash": "3f947ae147ae147b",
+      "periodic": "3f745402ccc981a9",
+      "width": 3,
+      "returns": [
+        [
+          "3f9374bc6a7ef9db",
+          1
+        ],
+        [
+          "3f7cac083126e979",
+          1
+        ],
+        [
+          "bf947ae147ae147b",
+          1
+        ],
+        [
+          "3f747ae147ae147b",
+          1
+        ],
+        [
+          "3fa1eb851eb851ec",
+          1
+        ],
+        [
+          "bf8cac083126e979",
+          1
+        ]
+      ],
+      "excess": [
+        [
+          "3f8cbf776e9932e2",
+          1
+        ],
+        [
+          "3f60b00ac8bacfa0",
+          1
+        ],
+        [
+          "bf998fe1fae074e5",
+          1
+        ],
+        [
+          "3f036f3d72496900",
+          1
+        ],
+        [
+          "3f9ec2098a3e436e",
+          1
+        ],
+        [
+          "bf936b04cbc5d527",
+          1
+        ]
+      ],
+      "sharpe": "3fa2928f0dde9531",
+      "volatility": "3fa4e98f52831e0c",
+      "period_volatility": "3f94e98f52831e0c",
+      "rolling_sharpe": [
+        "bfd2fc8bec53aca5",
+        "bff03a7c8c074a06",
+        "3fbfad45e482ad0c",
+        "3fd3308ad6fd8322"
+      ],
+      "rolling_volatility": [
+        "3fa47452822dcab8",
+        "3f9ecf96574fdfec",
+        "3fac32e2039ec103",
+        "3fa94c3f78986a16"
+      ]
+    },
+    {
+      "id": "quarterly_negative",
+      "frequency": "quarterly",
+      "factor": "4010000000000000",
+      "cash": "bf947ae147ae147b",
+      "periodic": "bf74a2aab0851bb8",
+      "width": 3,
+      "returns": [
+        [
+          "3f9374bc6a7ef9db",
+          1
+        ],
+        [
+          "3f7cac083126e979",
+          1
+        ],
+        [
+          "bf947ae147ae147b",
+          1
+        ],
+        [
+          "3f747ae147ae147b",
+          1
+        ],
+        [
+          "3fa1eb851eb851ec",
+          1
+        ],
+        [
+          "bf8cac083126e979",
+          1
+        ]
+      ],
+      "excess": [
+        [
+          "3f989d6716a040c9",
+          1
+        ],
+        [
+          "3f88a75970d60298",
+          1
+        ],
+        [
+          "bf8ea46d37199b1a",
+          1
+        ],
+        [
+          "3f848ec5fc19981a",
+          1
+        ],
+        [
+          "3fa47fda74c8f563",
+          1
+        ],
+        [
+          "bf825ab2d8e45b9d",
+          1
+        ]
+      ],
+      "sharpe": "3ff04040033311ce",
+      "volatility": "3fa4e98f52831e0c",
+      "period_volatility": "3f94e98f52831e0c",
+      "rolling_sharpe": [
+        "3fe68cb42c2243d1",
+        "3fd42cda54c9bca8",
+        "3feb33cefe1233e6",
+        "3ff1c05d1fec1699"
+      ],
+      "rolling_volatility": [
+        "3fa47452822dcab8",
+        "3f9ecf96574fdfec",
+        "3fac32e2039ec103",
+        "3fa94c3f78986a16"
+      ]
+    },
+    {
+      "id": "semi_annual_positive",
+      "frequency": "semi_annual",
+      "factor": "4000000000000000",
+      "cash": "3f947ae147ae147b",
+      "periodic": "3f8460ecacd830ec",
+      "width": 3,
+      "returns": [
+        [
+          "3f9374bc6a7ef9db",
+          1
+        ],
+        [
+          "3f7cac083126e979",
+          1
+        ],
+        [
+          "bf947ae147ae147b",
+          1
+        ],
+        [
+          "3f747ae147ae147b",
+          1
+        ],
+        [
+          "3fa1eb851eb851ec",
+          1
+        ],
+        [
+          "bf8cac083126e979",
+          1
+        ]
+      ],
+      "excess": [
+        [
+          "3f82888c2825c2ca",
+          1
+        ],
+        [
+          "bf682ba25112f0be",
+          1
+        ],
+        [
+          "bf9eab579e1a2cf1",
+          1
+        ],
+        [
+          "bf7446f812024d5d",
+          1
+        ],
+        [
+          "3f99a693e7048b62",
+          1
+        ],
+        [
+          "bf98867a6eff8d32",
+          1
+        ]
+      ],
+      "sharpe": "bfd47680ae1b5504",
+      "volatility": "3f9d9313b30bf504",
+      "period_volatility": "3f94e98f52831e0c",
+      "rolling_sharpe": [
+        "bfe2032f80a782e3",
+        "bff2fa0dc13d6bc7",
+        "bfc5960de96c5cd5",
+        "bfb2d05955e63e9b"
+      ],
+      "rolling_volatility": [
+        "3f9ced472bcbbbeb",
+        "3f95c95dcf61f913",
+        "3fa3f085621d7f66",
+        "3fa1e36619c4c6a4"
+      ]
+    },
+    {
+      "id": "semi_annual_negative",
+      "frequency": "semi_annual",
+      "factor": "4000000000000000",
+      "cash": "bf947ae147ae147b",
+      "periodic": "bf84955c2044ab9a",
+      "width": 3,
+      "returns": [
+        [
+          "3f9374bc6a7ef9db",
+          1
+        ],
+        [
+          "3f7cac083126e979",
+          1
+        ],
+        [
+          "bf947ae147ae147b",
+          1
+        ],
+        [
+          "3f747ae147ae147b",
+          1
+        ],
+        [
+          "3fa1eb851eb851ec",
+          1
+        ],
+        [
+          "bf8cac083126e979",
+          1
+        ]
+      ],
+      "excess": [
+        [
+          "3f9dbf6a7aa14fa8",
+          1
+        ],
+        [
+          "3f9175b01c6c102b",
+          1
+        ],
+        [
+          "bf8460666f177d5c",
+          1
+        ],
+        [
+          "3f8ed2ccc41bb5d8",
+          1
+        ],
+        [
+          "3fa710dc26c97cd2",
+          1
+        ],
+        [
+          "bf702d5821c47bbe",
+          1
+        ]
+      ],
+      "sharpe": "3ff10b85113e5fdd",
+      "volatility": "3f9d9313b30bf504",
+      "period_volatility": "3f94e98f52831e0c",
+      "rolling_sharpe": [
+        "3feb4d240ae7d9de",
+        "3fe6361464b098e2",
+        "3feb78f3ed68cd41",
+        "3ff124a83bdea63b"
+      ],
+      "rolling_volatility": [
+        "3f9ced472bcbbbeb",
+        "3f95c95dcf61f913",
+        "3fa3f085621d7f66",
+        "3fa1e36619c4c6a4"
+      ]
+    },
+    {
+      "id": "annual_positive",
+      "frequency": "annual",
+      "factor": "3ff0000000000000",
+      "cash": "3f947ae147ae147b",
+      "periodic": "3f947ae147ae147b",
+      "width": 3,
+      "returns": [
+        [
+          "3f9374bc6a7ef9db",
+          1
+        ],
+        [
+          "3f7cac083126e979",
+          1
+        ],
+        [
+          "bf947ae147ae147b",
+          1
+        ],
+        [
+          "3f747ae147ae147b",
+          1
+        ],
+        [
+          "3fa1eb851eb851ec",
+          1
+        ],
+        [
+          "bf8cac083126e979",
+          1
+        ]
+      ],
+      "excess": [
+        [
+          "bf50624dd2f1aa00",
+          1
+        ],
+        [
+          "bf8a9fbe76c8b43a",
+          1
+        ],
+        [
+          "bfa47ae147ae147b",
+          1
+        ],
+        [
+          "bf8eb851eb851eb8",
+          1
+        ],
+        [
+          "3f8eb851eb851eba",
+          1
+        ],
+        [
+          "bfa16872b020c49c",
+          1
+        ]
+      ],
+      "sharpe": "bfe6fb449526ecae",
+      "volatility": "3f94e98f52831e0c",
+      "period_volatility": "3f94e98f52831e0c",
+      "rolling_sharpe": [
+        "bfecd60887670d6d",
+        "bff81b40bfc9e626",
+        "bfdefcd69be3e7c9",
+        "bfdd5c204707da0c"
+      ],
+      "rolling_volatility": [
+        "3f947452822dcab8",
+        "3f8ecf96574fdfec",
+        "3f9c32e2039ec103",
+        "3f994c3f78986a16"
+      ]
+    },
+    {
+      "id": "annual_negative",
+      "frequency": "annual",
+      "factor": "3ff0000000000000",
+      "cash": "bf947ae147ae147b",
+      "periodic": "bf947ae147ae147b",
+      "width": 3,
+      "returns": [
+        [
+          "3f9374bc6a7ef9db",
+          1
+        ],
+        [
+          "3f7cac083126e979",
+          1
+        ],
+        [
+          "bf947ae147ae147b",
+          1
+        ],
+        [
+          "3f747ae147ae147b",
+          1
+        ],
+        [
+          "3fa1eb851eb851ec",
+          1
+        ],
+        [
+          "bf8cac083126e979",
+          1
+        ]
+      ],
+      "excess": [
+        [
+          "3fa3f7ced916872b",
+          1
+        ],
+        [
+          "3f9ba5e353f7ced9",
+          1
+        ],
+        [
+          "0000000000000000",
+          1
+        ],
+        [
+          "3f9999999999999a",
+          1
+        ],
+        [
+          "3fac28f5c28f5c2a",
+          1
+        ],
+        [
+          "3f789374bc6a7efa",
+          1
+        ]
+      ],
+      "sharpe": "3ff3d9010c73123a",
+      "volatility": "3f94e98f52831e0c",
+      "period_volatility": "3f94e98f52831e0c",
+      "rolling_sharpe": [
+        "3ff19f3e19db6bc3",
+        "3ff26f31839a64b4",
+        "3feefcd69be3e7ca",
+        "3ff290d82cea9cb5"
+      ],
+      "rolling_volatility": [
+        "3f947452822dcab8",
+        "3f8ecf96574fdfec",
+        "3f9c32e2039ec103",
+        "3f994c3f78986a16"
+      ]
+    },
+    {
+      "id": "fractional",
+      "frequency": "direct",
+      "factor": "4076d40000000000",
+      "cash": "3f947ae147ae147b",
+      "periodic": "3f0c6d0805aa9640",
+      "width": 3,
+      "returns": [
+        [
+          "3f847ae147ae147b",
+          1
+        ],
+        [
+          "3f9eb851eb851eb8",
+          1
+        ],
+        [
+          "bf7cac083126e979",
+          1
+        ]
+      ],
+      "excess": [
+        [
+          "3f845e743fa869e5",
+          1
+        ],
+        [
+          "3f9eaa1b6782496d",
+          1
+        ],
+        [
+          "bf7ce4e241323ea6",
+          1
+        ]
+      ],
+      "sharpe": "4026972794a9b17e",
+      "volatility": "3fd6a71ec65521d4",
+      "period_volatility": "3f92f6f98dec229c",
+      "rolling_sharpe": [
+        "4026972794a9b17e"
+      ],
+      "rolling_volatility": [
+        "3fd6a71ec65521d4"
+      ]
+    },
+    {
+      "id": "fractional_negative",
+      "frequency": "direct",
+      "factor": "3ff8000000000000",
+      "cash": "bfc999999999999a",
+      "periodic": "bfc1b164c4fd313b",
+      "width": 3,
+      "returns": [
+        [
+          "3f847ae147ae147b",
+          1
+        ],
+        [
+          "3f9eb851eb851eb8",
+          1
+        ],
+        [
+          "bf7cac083126e979",
+          1
+        ]
+      ],
+      "excess": [
+        [
+          "3fc2f912d9781283",
+          1
+        ],
+        [
+          "3fc5886f026dd512",
+          1
+        ],
+        [
+          "3fc0cc048373f9ef",
+          1
+        ]
+      ],
+      "sharpe": "4023bc950c2ddeff",
+      "volatility": "3f973a1b02f30224",
+      "period_volatility": "3f92f6f98dec229c",
+      "rolling_sharpe": [
+        "4023bc950c2ddeff"
+      ],
+      "rolling_volatility": [
+        "3f973a1b02f30224"
+      ]
+    },
+    {
+      "id": "square_tie",
+      "frequency": "direct",
+      "factor": "3fe0000000000000",
+      "cash": "3cb0000000000000",
+      "periodic": "3cc0000000000000",
+      "width": 3,
+      "returns": [
+        [
+          "3f847ae147ae147b",
+          1
+        ],
+        [
+          "3f9eb851eb851eb8",
+          1
+        ],
+        [
+          "bf7cac083126e979",
+          1
+        ]
+      ],
+      "excess": [
+        [
+          "3f847ae147ae137b",
+          1
+        ],
+        [
+          "3f9eb851eb851e38",
+          1
+        ],
+        [
+          "bf7cac083126eb79",
+          1
+        ]
+      ],
+      "sharpe": "3fdae0fbfabba559",
+      "volatility": "3f8ad1f8a30d8893",
+      "period_volatility": "3f92f6f98dec229c",
+      "rolling_sharpe": [
+        "3fdae0fbfabba559"
+      ],
+      "rolling_volatility": [
+        "3f8ad1f8a30d8893"
+      ]
+    },
+    {
+      "id": "square_tie_prev",
+      "frequency": "direct",
+      "factor": "3fe0000000000000",
+      "cash": "3cafffffffffffff",
+      "periodic": "3cc0000000000000",
+      "width": 3,
+      "returns": [
+        [
+          "3f847ae147ae147b",
+          1
+        ],
+        [
+          "3f9eb851eb851eb8",
+          1
+        ],
+        [
+          "bf7cac083126e979",
+          1
+        ]
+      ],
+      "excess": [
+        [
+          "3f847ae147ae137b",
+          1
+        ],
+        [
+          "3f9eb851eb851e38",
+          1
+        ],
+        [
+          "bf7cac083126eb79",
+          1
+        ]
+      ],
+      "sharpe": "3fdae0fbfabba559",
+      "volatility": "3f8ad1f8a30d8893",
+      "period_volatility": "3f92f6f98dec229c",
+      "rolling_sharpe": [
+        "3fdae0fbfabba559"
+      ],
+      "rolling_volatility": [
+        "3f8ad1f8a30d8893"
+      ]
+    },
+    {
+      "id": "square_tie_next",
+      "frequency": "direct",
+      "factor": "3fe0000000000000",
+      "cash": "3cb0000000000001",
+      "periodic": "3cc0000000000002",
+      "width": 3,
+      "returns": [
+        [
+          "3f847ae147ae147b",
+          1
+        ],
+        [
+          "3f9eb851eb851eb8",
+          1
+        ],
+        [
+          "bf7cac083126e979",
+          1
+        ]
+      ],
+      "excess": [
+        [
+          "3f847ae147ae137b",
+          1
+        ],
+        [
+          "3f9eb851eb851e38",
+          1
+        ],
+        [
+          "bf7cac083126eb79",
+          1
+        ]
+      ],
+      "sharpe": "3fdae0fbfabba559",
+      "volatility": "3f8ad1f8a30d8893",
+      "period_volatility": "3f92f6f98dec229c",
+      "rolling_sharpe": [
+        "3fdae0fbfabba559"
+      ],
+      "rolling_volatility": [
+        "3f8ad1f8a30d8893"
+      ]
+    },
+    {
+      "id": "growth_zero",
+      "frequency": "direct",
+      "factor": "3fe0000000000000",
+      "cash": "bfefffffffffffff",
+      "periodic": "error",
+      "width": 3,
+      "returns": [
+        [
+          "3f847ae147ae147b",
+          1
+        ],
+        [
+          "3f9eb851eb851eb8",
+          1
+        ],
+        [
+          "bf7cac083126e979",
+          1
+        ]
+      ],
+      "excess": [],
+      "sharpe": "error",
+      "volatility": "3f8ad1f8a30d8893",
+      "period_volatility": "3f92f6f98dec229c",
+      "rolling_sharpe": [
+        "error"
+      ],
+      "rolling_volatility": [
+        "3f8ad1f8a30d8893"
+      ]
+    },
+    {
+      "id": "growth_overflow",
+      "frequency": "direct",
+      "factor": "3fe0000000000000",
+      "cash": "7fefffffffffffff",
+      "periodic": "error",
+      "width": 3,
+      "returns": [
+        [
+          "3f847ae147ae147b",
+          1
+        ],
+        [
+          "3f9eb851eb851eb8",
+          1
+        ],
+        [
+          "bf7cac083126e979",
+          1
+        ]
+      ],
+      "excess": [],
+      "sharpe": "error",
+      "volatility": "3f8ad1f8a30d8893",
+      "period_volatility": "3f92f6f98dec229c",
+      "rolling_sharpe": [
+        "error"
+      ],
+      "rolling_volatility": [
+        "3f8ad1f8a30d8893"
+      ]
+    },
+    {
+      "id": "tiny_factor",
+      "frequency": "direct",
+      "factor": "0000000000000001",
+      "cash": "0000000000000000",
+      "periodic": "0000000000000000",
+      "width": 3,
+      "returns": [
+        [
+          "3f847ae147ae147b",
+          1
+        ],
+        [
+          "3f9eb851eb851eb8",
+          1
+        ],
+        [
+          "bf7cac083126e979",
+          1
+        ]
+      ],
+      "excess": [
+        [
+          "3f847ae147ae147b",
+          1
+        ],
+        [
+          "3f9eb851eb851eb8",
+          1
+        ],
+        [
+          "bf7cac083126e979",
+          1
+        ]
+      ],
+      "sharpe": "1e530197353ad511",
+      "volatility": "1e02f6f98dec229c",
+      "period_volatility": "3f92f6f98dec229c",
+      "rolling_sharpe": [
+        "1e530197353ad511"
+      ],
+      "rolling_volatility": [
+        "1e02f6f98dec229c"
+      ]
+    },
+    {
+      "id": "huge_factor",
+      "frequency": "direct",
+      "factor": "7fefffffffffffff",
+      "cash": "0000000000000000",
+      "periodic": "0000000000000000",
+      "width": 3,
+      "returns": [
+        [
+          "3f847ae147ae147b",
+          1
+        ],
+        [
+          "3f9eb851eb851eb8",
+          1
+        ],
+        [
+          "bf7cac083126e979",
+          1
+        ]
+      ],
+      "excess": [
+        [
+          "3f847ae147ae147b",
+          1
+        ],
+        [
+          "3f9eb851eb851eb8",
+          1
+        ],
+        [
+          "bf7cac083126e979",
+          1
+        ]
+      ],
+      "sharpe": "5fe30197353ad510",
+      "volatility": "5f92f6f98dec229c",
+      "period_volatility": "3f92f6f98dec229c",
+      "rolling_sharpe": [
+        "5fe30197353ad510"
+      ],
+      "rolling_volatility": [
+        "5f92f6f98dec229c"
+      ]
+    },
+    {
+      "id": "max_cash",
+      "frequency": "daily",
+      "factor": "406f800000000000",
+      "cash": "7fefffffffffffff",
+      "periodic": "402f7093508aa0e6",
+      "width": 3,
+      "returns": [
+        [
+          "3f847ae147ae147b",
+          1
+        ],
+        [
+          "3f9eb851eb851eb8",
+          1
+        ],
+        [
+          "bf7cac083126e979",
+          1
+        ]
+      ],
+      "excess": [
+        [
+          "c02f6b749838b561",
+          1
+        ],
+        [
+          "c02f61372794de57",
+          1
+        ],
+        [
+          "c02f7428d190c5c3",
+          1
+        ]
+      ],
+      "sharpe": "c0ca4c5fe1b40a1c",
+      "volatility": "3fd2d0e560418937",
+      "period_volatility": "3f92f6f98dec229c",
+      "rolling_sharpe": [
+        "c0ca4c5fe1b40a1c"
+      ],
+      "rolling_volatility": [
+        "3fd2d0e560418937"
+      ]
+    },
+    {
+      "id": "negative_limit",
+      "frequency": "daily",
+      "factor": "406f800000000000",
+      "cash": "bfefffffffffffff",
+      "periodic": "bfc15d13b9fc5adc",
+      "width": 3,
+      "returns": [
+        [
+          "3f847ae147ae147b",
+          1
+        ],
+        [
+          "3f9eb851eb851eb8",
+          1
+        ],
+        [
+          "bf7cac083126e979",
+          1
+        ]
+      ],
+      "excess": [
+        [
+          "3fc2a4c1ce773c24",
+          1
+        ],
+        [
+          "3fc5341df76cfeb3",
+          1
+        ],
+        [
+          "3fc077b378732390",
+          1
+        ]
+      ],
+      "sharpe": "405f6cf6bd130a65",
+      "volatility": "3fd2d0e560418937",
+      "period_volatility": "3f92f6f98dec229c",
+      "rolling_sharpe": [
+        "405f6cf6bd130a65"
+      ],
+      "rolling_volatility": [
+        "3fd2d0e560418937"
+      ]
+    },
+    {
+      "id": "small_lower",
+      "frequency": "annual",
+      "factor": "3ff0000000000000",
+      "cash": "0000000000000000",
+      "periodic": "0000000000000000",
+      "width": 4,
+      "returns": [
+        [
+          "0000000000000000",
+          3
+        ],
+        [
+          "3d819799812dea10",
+          1
+        ]
+      ],
+      "excess": [
+        [
+          "0000000000000000",
+          3
+        ],
+        [
+          "3d819799812dea10",
+          1
+        ]
+      ],
+      "sharpe": "3fe0000000000000",
+      "volatility": "3d719799812dea10",
+      "period_volatility": "3d719799812dea10",
+      "rolling_sharpe": [
+        "3fe0000000000000"
+      ],
+      "rolling_volatility": [
+        "3d719799812dea10"
+      ]
+    },
+    {
+      "id": "small_upper",
+      "frequency": "annual",
+      "factor": "3ff0000000000000",
+      "cash": "0000000000000000",
+      "periodic": "0000000000000000",
+      "width": 4,
+      "returns": [
+        [
+          "0000000000000000",
+          3
+        ],
+        [
+          "3d819799812dea12",
+          1
+        ]
+      ],
+      "excess": [
+        [
+          "0000000000000000",
+          3
+        ],
+        [
+          "3d819799812dea12",
+          1
+        ]
+      ],
+      "sharpe": "3fe0000000000000",
+      "volatility": "3d719799812dea12",
+      "period_volatility": "3d719799812dea12",
+      "rolling_sharpe": [
+        "3fe0000000000000"
+      ],
+      "rolling_volatility": [
+        "3d719799812dea12"
+      ]
+    },
+    {
+      "id": "medium_lower",
+      "frequency": "annual",
+      "factor": "3ff0000000000000",
+      "cash": "0000000000000000",
+      "periodic": "0000000000000000",
+      "width": 4,
+      "returns": [
+        [
+          "0000000000000000",
+          3
+        ],
+        [
+          "3f947ae147ae147a",
+          1
+        ]
+      ],
+      "excess": [
+        [
+          "0000000000000000",
+          3
+        ],
+        [
+          "3f947ae147ae147a",
+          1
+        ]
+      ],
+      "sharpe": "3fe0000000000000",
+      "volatility": "3f847ae147ae147a",
+      "period_volatility": "3f847ae147ae147a",
+      "rolling_sharpe": [
+        "3fe0000000000000"
+      ],
+      "rolling_volatility": [
+        "3f847ae147ae147a"
+      ]
+    },
+    {
+      "id": "medium_upper",
+      "frequency": "annual",
+      "factor": "3ff0000000000000",
+      "cash": "0000000000000000",
+      "periodic": "0000000000000000",
+      "width": 4,
+      "returns": [
+        [
+          "0000000000000000",
+          3
+        ],
+        [
+          "3f947ae147ae147c",
+          1
+        ]
+      ],
+      "excess": [
+        [
+          "0000000000000000",
+          3
+        ],
+        [
+          "3f947ae147ae147c",
+          1
+        ]
+      ],
+      "sharpe": "3fe0000000000000",
+      "volatility": "3f847ae147ae147c",
+      "period_volatility": "3f847ae147ae147c",
+      "rolling_sharpe": [
+        "3fe0000000000000"
+      ],
+      "rolling_volatility": [
+        "3f847ae147ae147c"
+      ]
+    },
+    {
+      "id": "large_lower",
+      "frequency": "annual",
+      "factor": "3ff0000000000000",
+      "cash": "0000000000000000",
+      "periodic": "0000000000000000",
+      "width": 4,
+      "returns": [
+        [
+          "0000000000000000",
+          3
+        ],
+        [
+          "4351c37937e07fff",
+          1
+        ]
+      ],
+      "excess": [
+        [
+          "0000000000000000",
+          3
+        ],
+        [
+          "4351c37937e07fff",
+          1
+        ]
+      ],
+      "sharpe": "3fe0000000000000",
+      "volatility": "4341c37937e07fff",
+      "period_volatility": "4341c37937e07fff",
+      "rolling_sharpe": [
+        "3fe0000000000000"
+      ],
+      "rolling_volatility": [
+        "4341c37937e07fff"
+      ]
+    },
+    {
+      "id": "large_upper",
+      "frequency": "annual",
+      "factor": "3ff0000000000000",
+      "cash": "0000000000000000",
+      "periodic": "0000000000000000",
+      "width": 4,
+      "returns": [
+        [
+          "0000000000000000",
+          3
+        ],
+        [
+          "4351c37937e08001",
+          1
+        ]
+      ],
+      "excess": [
+        [
+          "0000000000000000",
+          3
+        ],
+        [
+          "4351c37937e08001",
+          1
+        ]
+      ],
+      "sharpe": "3fe0000000000000",
+      "volatility": "4341c37937e08001",
+      "period_volatility": "4341c37937e08001",
+      "rolling_sharpe": [
+        "3fe0000000000000"
+      ],
+      "rolling_volatility": [
+        "4341c37937e08001"
+      ]
+    },
+    {
+      "id": "normal_boundary_lower",
+      "frequency": "annual",
+      "factor": "3ff0000000000000",
+      "cash": "0000000000000000",
+      "periodic": "0000000000000000",
+      "width": 4,
+      "returns": [
+        [
+          "0000000000000000",
+          3
+        ],
+        [
+          "001ffffffffffffe",
+          1
+        ]
+      ],
+      "excess": [
+        [
+          "0000000000000000",
+          3
+        ],
+        [
+          "001ffffffffffffe",
+          1
+        ]
+      ],
+      "sharpe": "3fe0000000000000",
+      "volatility": "000fffffffffffff",
+      "period_volatility": "000fffffffffffff",
+      "rolling_sharpe": [
+        "3fe0000000000000"
+      ],
+      "rolling_volatility": [
+        "000fffffffffffff"
+      ]
+    },
+    {
+      "id": "normal_boundary_upper",
+      "frequency": "annual",
+      "factor": "3ff0000000000000",
+      "cash": "0000000000000000",
+      "periodic": "0000000000000000",
+      "width": 4,
+      "returns": [
+        [
+          "0000000000000000",
+          3
+        ],
+        [
+          "0020000000000001",
+          1
+        ]
+      ],
+      "excess": [
+        [
+          "0000000000000000",
+          3
+        ],
+        [
+          "0020000000000001",
+          1
+        ]
+      ],
+      "sharpe": "3fe0000000000000",
+      "volatility": "0010000000000001",
+      "period_volatility": "0010000000000001",
+      "rolling_sharpe": [
+        "3fe0000000000000"
+      ],
+      "rolling_volatility": [
+        "0010000000000001"
+      ]
+    },
+    {
+      "id": "rescued_ratio_-1",
+      "frequency": "daily",
+      "factor": "406f800000000000",
+      "cash": "0000000000000000",
+      "periodic": "0000000000000000",
+      "width": 3,
+      "returns": [
+        [
+          "3fd8000000000000",
+          1
+        ],
+        [
+          "8000000000000001",
+          1
+        ],
+        [
+          "bfd8000000000000",
+          1
+        ]
+      ],
+      "excess": [
+        [
+          "3fd8000000000000",
+          1
+        ],
+        [
+          "8000000000000001",
+          1
+        ],
+        [
+          "bfd8000000000000",
+          1
+        ]
+      ],
+      "sharpe": "800000000000000e",
+      "volatility": "4017cfcf9f0d5807",
+      "period_volatility": "3fd8000000000000",
+      "rolling_sharpe": [
+        "800000000000000e"
+      ],
+      "rolling_volatility": [
+        "4017cfcf9f0d5807"
+      ]
+    },
+    {
+      "id": "tiny_ratio_-1",
+      "frequency": "annual",
+      "factor": "3ff0000000000000",
+      "cash": "0000000000000000",
+      "periodic": "0000000000000000",
+      "width": 3,
+      "returns": [
+        [
+          "3fec000000000000",
+          1
+        ],
+        [
+          "8000000000000001",
+          1
+        ],
+        [
+          "bfec000000000000",
+          1
+        ]
+      ],
+      "excess": [
+        [
+          "3fec000000000000",
+          1
+        ],
+        [
+          "8000000000000001",
+          1
+        ],
+        [
+          "bfec000000000000",
+          1
+        ]
+      ],
+      "sharpe": "error",
+      "volatility": "3fec000000000000",
+      "period_volatility": "3fec000000000000",
+      "rolling_sharpe": [
+        "error"
+      ],
+      "rolling_volatility": [
+        "3fec000000000000"
+      ]
+    },
+    {
+      "id": "rescued_ratio_1",
+      "frequency": "daily",
+      "factor": "406f800000000000",
+      "cash": "0000000000000000",
+      "periodic": "0000000000000000",
+      "width": 3,
+      "returns": [
+        [
+          "3fd8000000000000",
+          1
+        ],
+        [
+          "0000000000000001",
+          1
+        ],
+        [
+          "bfd8000000000000",
+          1
+        ]
+      ],
+      "excess": [
+        [
+          "3fd8000000000000",
+          1
+        ],
+        [
+          "0000000000000001",
+          1
+        ],
+        [
+          "bfd8000000000000",
+          1
+        ]
+      ],
+      "sharpe": "000000000000000e",
+      "volatility": "4017cfcf9f0d5807",
+      "period_volatility": "3fd8000000000000",
+      "rolling_sharpe": [
+        "000000000000000e"
+      ],
+      "rolling_volatility": [
+        "4017cfcf9f0d5807"
+      ]
+    },
+    {
+      "id": "tiny_ratio_1",
+      "frequency": "annual",
+      "factor": "3ff0000000000000",
+      "cash": "0000000000000000",
+      "periodic": "0000000000000000",
+      "width": 3,
+      "returns": [
+        [
+          "3fec000000000000",
+          1
+        ],
+        [
+          "0000000000000001",
+          1
+        ],
+        [
+          "bfec000000000000",
+          1
+        ]
+      ],
+      "excess": [
+        [
+          "3fec000000000000",
+          1
+        ],
+        [
+          "0000000000000001",
+          1
+        ],
+        [
+          "bfec000000000000",
+          1
+        ]
+      ],
+      "sharpe": "error",
+      "volatility": "3fec000000000000",
+      "period_volatility": "3fec000000000000",
+      "rolling_sharpe": [
+        "error"
+      ],
+      "rolling_volatility": [
+        "3fec000000000000"
+      ]
+    },
+    {
+      "id": "maximum_volatility",
+      "frequency": "annual",
+      "factor": "3ff0000000000000",
+      "cash": "0000000000000000",
+      "periodic": "0000000000000000",
+      "width": 2,
+      "returns": [
+        [
+          "0000000000000000",
+          1
+        ],
+        [
+          "7fefffffffffffff",
+          1
+        ]
+      ],
+      "excess": [
+        [
+          "0000000000000000",
+          1
+        ],
+        [
+          "7fefffffffffffff",
+          1
+        ]
+      ],
+      "sharpe": "3fe6a09e667f3bcd",
+      "volatility": "7fe6a09e667f3bcc",
+      "period_volatility": "7fe6a09e667f3bcc",
+      "rolling_sharpe": [
+        "3fe6a09e667f3bcd"
+      ],
+      "rolling_volatility": [
+        "7fe6a09e667f3bcc"
+      ]
+    },
+    {
+      "id": "exact_max_volatility",
+      "frequency": "semi_annual",
+      "factor": "4000000000000000",
+      "cash": "0000000000000000",
+      "periodic": "0000000000000000",
+      "width": 2,
+      "returns": [
+        [
+          "0000000000000000",
+          1
+        ],
+        [
+          "7fefffffffffffff",
+          1
+        ]
+      ],
+      "excess": [
+        [
+          "0000000000000000",
+          1
+        ],
+        [
+          "7fefffffffffffff",
+          1
+        ]
+      ],
+      "sharpe": "3ff0000000000000",
+      "volatility": "7fefffffffffffff",
+      "period_volatility": "7fe6a09e667f3bcc",
+      "rolling_sharpe": [
+        "3ff0000000000000"
+      ],
+      "rolling_volatility": [
+        "7fefffffffffffff"
+      ]
+    },
+    {
+      "id": "overflow_volatility",
+      "frequency": "quarterly",
+      "factor": "4010000000000000",
+      "cash": "0000000000000000",
+      "periodic": "0000000000000000",
+      "width": 2,
+      "returns": [
+        [
+          "0000000000000000",
+          1
+        ],
+        [
+          "7fefffffffffffff",
+          1
+        ]
+      ],
+      "excess": [
+        [
+          "0000000000000000",
+          1
+        ],
+        [
+          "7fefffffffffffff",
+          1
+        ]
+      ],
+      "sharpe": "3ff6a09e667f3bcd",
+      "volatility": "error",
+      "period_volatility": "7fe6a09e667f3bcc",
+      "rolling_sharpe": [
+        "3ff6a09e667f3bcd"
+      ],
+      "rolling_volatility": [
+        "error"
+      ]
+    },
+    {
+      "id": "overflow_cash_ratio",
+      "frequency": "annual",
+      "factor": "3ff0000000000000",
+      "cash": "7fefffffffffffff",
+      "periodic": "7fefffffffffffff",
+      "width": 2,
+      "returns": [
+        [
+          "0000000000000000",
+          1
+        ],
+        [
+          "0000000000000001",
+          1
+        ]
+      ],
+      "excess": [
+        [
+          "ffefffffffffffff",
+          2
+        ]
+      ],
+      "sharpe": "error",
+      "volatility": "0000000000000001",
+      "period_volatility": "0000000000000001",
+      "rolling_sharpe": [
+        "error"
+      ],
+      "rolling_volatility": [
+        "0000000000000001"
+      ]
+    },
+    {
+      "id": "maximum_reward",
+      "frequency": "annual",
+      "factor": "3ff0000000000000",
+      "cash": "0000000000000000",
+      "periodic": "0000000000000000",
+      "width": 4,
+      "returns": [
+        [
+          "7fefffffffffffff",
+          3
+        ],
+        [
+          "0000000000000000",
+          1
+        ],
+        [
+          "3fe0000000000000",
+          1
+        ],
+        [
+          "3fd0000000000000",
+          1
+        ],
+        [
+          "0000000000000000",
+          1
+        ]
+      ],
+      "excess": [
+        [
+          "7fefffffffffffff",
+          3
+        ],
+        [
+          "0000000000000000",
+          1
+        ],
+        [
+          "3fe0000000000000",
+          1
+        ],
+        [
+          "3fd0000000000000",
+          1
+        ],
+        [
+          "0000000000000000",
+          1
+        ]
+      ],
+      "sharpe": "3fe9a8365810363f",
+      "volatility": "7fe11acee5602429",
+      "period_volatility": "7fe11acee5602429",
+      "rolling_sharpe": [
+        "3ff8000000000000",
+        "3febb67ae8584caa",
+        "3fe0000000000000",
+        "3fe91132de9a584c"
+      ],
+      "rolling_volatility": [
+        "7fdfffffffffffff",
+        "7fe279a74590331c",
+        "7fdfffffffffffff",
+        "3fcea33e2c83c140"
+      ]
+    },
+    {
+      "id": "early_and_scheduled",
+      "frequency": "daily",
+      "factor": "406f800000000000",
+      "cash": "3f947ae147ae147b",
+      "periodic": "3f1499bf05ebd23c",
+      "width": 63,
+      "returns": [
+        [
+          "3fec000000000000",
+          1
+        ],
+        [
+          "3c9cd2b297d889bc",
+          250
+        ],
+        [
+          "3c7cd2b297d889bc",
+          777
+        ],
+        [
+          "3c9cd2b297d889bc",
+          64
+        ]
+      ],
+      "excess": [
+        [
+          "3febff5b3207d0a1",
+          1
+        ],
+        [
+          "bf1499bf05ebb569",
+          250
+        ],
+        [
+          "bf1499bf05ebcb07",
+          777
+        ],
+        [
+          "bf1499bf05ebb569",
+          64
+        ]
+      ],
+      "sharpe": "3fdbbab74309df7d",
+      "volatility": "3fdae6caa8d7f780",
+      "period_volatility": "3f9b1d3bc8676ad1",
+      "rolling_sharpe": [
+        "3fffd1a61232ada8",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "c2de04bb925b81e8",
+        "c2d56649326dd3c3",
+        "c2d19e1f69f4655b",
+        "c2cec5af5507aed9",
+        "c2cbc27f5c0f9bf0",
+        "c2c98ff94c783d83",
+        "c2c7e065b35b0e52",
+        "c2c6895e4c9a6024",
+        "c2c5718bea6e80f7",
+        "c2c488bdfb03d731",
+        "c2c3c4121eda8ce3",
+        "c2c31bea385470b6",
+        "c2c28ac463e9c37b",
+        "c2c20c89bbf85927",
+        "c2c19e1f69f468e1",
+        "c2c13d1e969943a2",
+        "c2c0e7a41ab7bf4c",
+        "c2c09c2f396ea35f",
+        "c2c0598a2b227a61",
+        "c2c01eb93d576ccd",
+        "c2bfd5dcef241a85",
+        "c2bf7b00d7f26400",
+        "c2bf2bc699773c09",
+        "c2bee74751304b76",
+        "c2beacc4c229ed1f",
+        "c2be7ba31a887045",
+        "c2be5364242457da",
+        "c2be33a39110ba54",
+        "c2be1c142adf3a40",
+        "c2be0c7dbb788b33",
+        "c2be04bb925b90e8",
+        "c2be04bb925b9168",
+        "c2be0c7dbb788cb3",
+        "c2be1c142adf3cc2",
+        "c2be33a39110bdda",
+        "c2be536424245c66",
+        "c2be7ba31a8875db",
+        "c2beacc4c229f3c3",
+        "c2bee7475130532f",
+        "c2bf2bc6997744dd",
+        "c2bf7b00d7f26df7",
+        "c2bfd5dcef2425a8",
+        "c2c01eb93d5772fa",
+        "c2c0598a2b228130",
+        "c2c09c2f396eaad8",
+        "c2c0e7a41ab7c776",
+        "c2c13d1e96994c89",
+        "c2c19e1f69f47290",
+        "c2c20c89bbf863ac",
+        "c2c28ac463e9cee8",
+        "c2c31bea38547d20",
+        "c2c3c4121eda9a62",
+        "c2c488bdfb03e5e6",
+        "c2c5718bea6e910a",
+        "c2c6895e4c9a71c9",
+        "c2c7e065b35b21cf",
+        "c2c98ff94c78533a",
+        "c2cbc27f5c0fb472",
+        "c2cec5af5507cb0a",
+        "c2d19e1f69f47615",
+        "c2d56649326de8cb",
+        "c2de04bb925ba068",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "-inf",
+        "c2de04bb925ba068",
+        "c2d56649326de8cb",
+        "c2d19e1f69f47615",
+        "c2cec5af5507cb0a",
+        "c2cbc27f5c0fb472",
+        "c2c98ff94c78533a",
+        "c2c7e065b35b21cf",
+        "c2c6895e4c9a71c9",
+        "c2c5718bea6e910a",
+        "c2c488bdfb03e5e6",
+        "c2c3c4121eda9a62",
+        "c2c31bea38547d20",
+        "c2c28ac463e9cee8",
+        "c2c20c89bbf863ac",
+        "c2c19e1f69f47290",
+        "c2c13d1e96994c89",
+        "c2c0e7a41ab7c776",
+        "c2c09c2f396eaad8",
+        "c2c0598a2b228130",
+        "c2c01eb93d5772fa",
+        "c2bfd5dcef2425a8",
+        "c2bf7b00d7f26df7",
+        "c2bf2bc6997744dd",
+        "c2bee7475130532f",
+        "c2beacc4c229f3c3",
+        "c2be7ba31a8875db",
+        "c2be536424245c66",
+        "c2be33a39110bdda",
+        "c2be1c142adf3cc2",
+        "c2be0c7dbb788cb3",
+        "c2be04bb925b9168",
+        "c2be04bb925b90e8",
+        "c2be0c7dbb788b33",
+        "c2be1c142adf3a40",
+        "c2be33a39110ba54",
+        "c2be5364242457da",
+        "c2be7ba31a887045",
+        "c2beacc4c229ed1f",
+        "c2bee74751304b76",
+        "c2bf2bc699773c09",
+        "c2bf7b00d7f26400",
+        "c2bfd5dcef241a85",
+        "c2c01eb93d576ccd",
+        "c2c0598a2b227a61",
+        "c2c09c2f396ea35f",
+        "c2c0e7a41ab7bf4c",
+        "c2c13d1e969943a2",
+        "c2c19e1f69f468e1",
+        "c2c20c89bbf85927",
+        "c2c28ac463e9c37b",
+        "c2c31bea385470b6",
+        "c2c3c4121eda8ce3",
+        "c2c488bdfb03d731",
+        "c2c5718bea6e80f7",
+        "c2c6895e4c9a6024",
+        "c2c7e065b35b0e52",
+        "c2c98ff94c783d83",
+        "c2cbc27f5c0f9bf0",
+        "c2cec5af5507aed9",
+        "c2d19e1f69f4655b",
+        "c2d56649326dd3c3",
+        "c2de04bb925b81e8",
+        "-inf",
+        "-inf"
+      ],
+      "rolling_volatility": [
+        "3ffbffffffffffff",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "3ca59e05f1e2674d",
+        "3cae52eb3b8c21a4",
+        "3cb26aabc4b08bc0",
+        "3cb51679bd4073e8",
+        "3cb7604f8bf5f416",
+        "3cb962b9b71828c4",
+        "3cbb2d94529d9dca",
+        "3cbccb4173cf03e6",
+        "3cbe42feb35e4d4d",
+        "3cbf9a15b2a6c17c",
+        "3cc06a432523728b",
+        "3cc0fab63c84b92e",
+        "3cc17fa06bfe4c3d",
+        "3cc1fa0196046c26",
+        "3cc26aabc4b08bc0",
+        "3cc2d24d701dad3c",
+        "3cc33178ecd484c1",
+        "3cc388a9e99d40dd",
+        "3cc3d849919f74e8",
+        "3cc420b1b56e7c36",
+        "3cc4622f3df63657",
+        "3cc49d0417bb9a62",
+        "3cc4d168b74951d3",
+        "3cc4ff8d4e645b7d",
+        "3cc5279ac33ecca3",
+        "3cc549b37659fcaf",
+        "3cc565f3e0892095",
+        "3cc57c7310234db6",
+        "3cc58d430aabd0c5",
+        "3cc5987116db42ed",
+        "3cc59e05f1e2674d",
+        "3cc59e05f1e2674d",
+        "3cc5987116db42ed",
+        "3cc58d430aabd0c5",
+        "3cc57c7310234db6",
+        "3cc565f3e0892095",
+        "3cc549b37659fcaf",
+        "3cc5279ac33ecca3",
+        "3cc4ff8d4e645b7d",
+        "3cc4d168b74951d3",
+        "3cc49d0417bb9a62",
+        "3cc4622f3df63657",
+        "3cc420b1b56e7c36",
+        "3cc3d849919f74e8",
+        "3cc388a9e99d40dd",
+        "3cc33178ecd484c1",
+        "3cc2d24d701dad3c",
+        "3cc26aabc4b08bc0",
+        "3cc1fa0196046c26",
+        "3cc17fa06bfe4c3d",
+        "3cc0fab63c84b92e",
+        "3cc06a432523728b",
+        "3cbf9a15b2a6c17c",
+        "3cbe42feb35e4d4d",
+        "3cbccb4173cf03e6",
+        "3cbb2d94529d9dca",
+        "3cb962b9b71828c4",
+        "3cb7604f8bf5f416",
+        "3cb51679bd4073e8",
+        "3cb26aabc4b08bc0",
+        "3cae52eb3b8c21a4",
+        "3ca59e05f1e2674d",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "3ca59e05f1e2674d",
+        "3cae52eb3b8c21a4",
+        "3cb26aabc4b08bc0",
+        "3cb51679bd4073e8",
+        "3cb7604f8bf5f416",
+        "3cb962b9b71828c4",
+        "3cbb2d94529d9dca",
+        "3cbccb4173cf03e6",
+        "3cbe42feb35e4d4d",
+        "3cbf9a15b2a6c17c",
+        "3cc06a432523728b",
+        "3cc0fab63c84b92e",
+        "3cc17fa06bfe4c3d",
+        "3cc1fa0196046c26",
+        "3cc26aabc4b08bc0",
+        "3cc2d24d701dad3c",
+        "3cc33178ecd484c1",
+        "3cc388a9e99d40dd",
+        "3cc3d849919f74e8",
+        "3cc420b1b56e7c36",
+        "3cc4622f3df63657",
+        "3cc49d0417bb9a62",
+        "3cc4d168b74951d3",
+        "3cc4ff8d4e645b7d",
+        "3cc5279ac33ecca3",
+        "3cc549b37659fcaf",
+        "3cc565f3e0892095",
+        "3cc57c7310234db6",
+        "3cc58d430aabd0c5",
+        "3cc5987116db42ed",
+        "3cc59e05f1e2674d",
+        "3cc59e05f1e2674d",
+        "3cc5987116db42ed",
+        "3cc58d430aabd0c5",
+        "3cc57c7310234db6",
+        "3cc565f3e0892095",
+        "3cc549b37659fcaf",
+        "3cc5279ac33ecca3",
+        "3cc4ff8d4e645b7d",
+        "3cc4d168b74951d3",
+        "3cc49d0417bb9a62",
+        "3cc4622f3df63657",
+        "3cc420b1b56e7c36",
+        "3cc3d849919f74e8",
+        "3cc388a9e99d40dd",
+        "3cc33178ecd484c1",
+        "3cc2d24d701dad3c",
+        "3cc26aabc4b08bc0",
+        "3cc1fa0196046c26",
+        "3cc17fa06bfe4c3d",
+        "3cc0fab63c84b92e",
+        "3cc06a432523728b",
+        "3cbf9a15b2a6c17c",
+        "3cbe42feb35e4d4d",
+        "3cbccb4173cf03e6",
+        "3cbb2d94529d9dca",
+        "3cb962b9b71828c4",
+        "3cb7604f8bf5f416",
+        "3cb51679bd4073e8",
+        "3cb26aabc4b08bc0",
+        "3cae52eb3b8c21a4",
+        "3ca59e05f1e2674d",
+        "0000000000000000",
+        "0000000000000000"
+      ]
+    },
+    {
+      "id": "full_period",
+      "frequency": "daily",
+      "factor": "406f800000000000",
+      "cash": "3f947ae147ae147b",
+      "periodic": "3f1499bf05ebd23c",
+      "width": 252,
+      "returns": [
+        [
+          "3f747ae147ae147b",
+          63
+        ],
+        [
+          "bf50624dd2f1a9fc",
+          189
+        ],
+        [
+          "3f60624dd2f1a9fc",
+          1
+        ],
+        [
+          "bf50624dd2f1a9fc",
+          1
+        ],
+        [
+          "3f70624dd2f1a9fc",
+          1
+        ]
+      ],
+      "excess": [
+        [
+          "3f74287a4b966532",
+          63
+        ],
+        [
+          "bf51abe9c3506720",
+          189
+        ],
+        [
+          "3f5f7affb58496d4",
+          1
+        ],
+        [
+          "bf51abe9c3506720",
+          1
+        ],
+        [
+          "3f700fe6d6d9fab3",
+          1
+        ]
+      ],
+      "sharpe": "4005400c48378c27",
+      "volatility": "3fa522df2e19a6c0",
+      "period_volatility": "3f654da56a470305",
+      "rolling_sharpe": [
+        "40048ee5f5de4e6c",
+        "4004158dff9a9fab",
+        "400305243aa5cabb",
+        "4002dec6ee126714"
+      ],
+      "rolling_volatility": [
+        "3fa52895895cc97a",
+        "3fa50bcaa3e295c8",
+        "3fa4ee7123dfc7a7",
+        "3fa4e16ddf238cb5"
+      ]
+    }
+  ]
+}

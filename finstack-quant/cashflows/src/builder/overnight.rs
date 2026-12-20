@@ -19,6 +19,7 @@ use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::fixings::FIXING_PREFIX;
 use finstack_quant_core::market_data::scalars::ScalarTimeSeries;
 use finstack_quant_core::market_data::term_structures::ForwardCurve;
+use finstack_quant_core::math::elementary;
 use finstack_quant_core::{Error, FxHashMap, InputError, Result};
 use std::sync::Arc;
 
@@ -974,12 +975,12 @@ impl<'a> OvernightCurveCache<'a> {
         if p1 >= 1e-290 && p2 >= 1e-290 {
             let q = p1 / p2;
             if (0.5..=2.0).contains(&q) {
-                let ell = ((p1 - p2) / p2).ln_1p();
+                let ell = elementary::log1p((p1 - p2) / p2);
                 if ell.is_finite() {
                     if ell == 0.0 {
                         return Ok(0.0);
                     }
-                    let expm1 = ell.exp_m1();
+                    let expm1 = elementary::expm1(ell);
                     if expm1.is_finite() && !(ell < 0.0 && expm1 <= -1.0) {
                         let rate = expm1 / alpha;
                         if rate.is_finite()

@@ -373,22 +373,25 @@ fn credit_hierarchical_config_rejects_unknown_factor_id() {
 
     let mut tags = BTreeMap::new();
     tags.insert("rating".to_owned(), "IG".to_owned());
+    let betas = IssuerBetas {
+        pc: 0.9,
+        levels: vec![0.85],
+    };
     let row = IssuerBetaRow {
         issuer_id: IssuerId::new("ISSUER-A"),
         tags: IssuerTags(tags),
         mode: IssuerBetaMode::IssuerBeta,
-        betas: IssuerBetas {
-            pc: 0.9,
-            levels: vec![0.85],
-        },
+        loadings: betas.supplied_loadings(),
+        betas,
         adder_at_anchor: 0.0,
         adder_vol_annualized: 0.01,
-        adder_vol_source: AdderVolSource::Default,
+        adder_vol_source: AdderVolSource::CallerSupplied,
         fit_quality: None,
-        level_fit_quality: vec![],
+        level_fit_quality: vec![None],
         spread_duration: 1.0,
     };
     let credit_config = CreditHierarchicalConfig {
+        proxies: Default::default(),
         horizon_years: 1.0,
         dependency_filter: DependencyFilter::default(),
         hierarchy: CreditHierarchySpec {
@@ -498,19 +501,21 @@ fn validate_matching_factor_ids_rejects_duplicate_issuer_rows() {
     };
     use std::collections::BTreeMap;
 
+    let betas = IssuerBetas {
+        pc: 1.0,
+        levels: vec![1.0],
+    };
     let row = |adder_vol: f64| IssuerBetaRow {
         issuer_id: IssuerId::new("ACME"),
         tags: IssuerTags(BTreeMap::from([("rating".to_string(), "IG".to_string())])),
         mode: IssuerBetaMode::BucketOnly,
-        betas: IssuerBetas {
-            pc: 1.0,
-            levels: vec![1.0],
-        },
+        loadings: betas.supplied_loadings(),
+        betas: betas.clone(),
         adder_at_anchor: 0.0,
         adder_vol_annualized: adder_vol,
-        adder_vol_source: AdderVolSource::Default,
+        adder_vol_source: AdderVolSource::CallerSupplied,
         fit_quality: None,
-        level_fit_quality: vec![],
+        level_fit_quality: vec![None],
         spread_duration: 1.0,
     };
     let generic = FactorId::new("credit::generic");
@@ -535,6 +540,7 @@ fn validate_matching_factor_ids_rejects_duplicate_issuer_rows() {
         factors,
         covariance,
         matching: MatchingConfig::CreditHierarchical(CreditHierarchicalConfig {
+            proxies: Default::default(),
             horizon_years: 1.0,
             dependency_filter: Default::default(),
             hierarchy: CreditHierarchySpec {
@@ -565,23 +571,26 @@ fn validate_matching_factor_ids_rejects_duplicates_across_cascade_members() {
     };
     use std::collections::BTreeMap;
 
+    let betas = IssuerBetas {
+        pc: 1.0,
+        levels: vec![1.0],
+    };
     let row = || IssuerBetaRow {
         issuer_id: IssuerId::new("ACME"),
         tags: IssuerTags(BTreeMap::from([("rating".to_string(), "IG".to_string())])),
         mode: IssuerBetaMode::BucketOnly,
-        betas: IssuerBetas {
-            pc: 1.0,
-            levels: vec![1.0],
-        },
+        loadings: betas.supplied_loadings(),
+        betas: betas.clone(),
         adder_at_anchor: 0.0,
         adder_vol_annualized: 10.0,
-        adder_vol_source: AdderVolSource::Default,
+        adder_vol_source: AdderVolSource::CallerSupplied,
         fit_quality: None,
-        level_fit_quality: vec![],
+        level_fit_quality: vec![None],
         spread_duration: 1.0,
     };
     let member = |r: IssuerBetaRow| {
         MatchingConfig::CreditHierarchical(CreditHierarchicalConfig {
+            proxies: Default::default(),
             horizon_years: 1.0,
             dependency_filter: Default::default(),
             hierarchy: CreditHierarchySpec {

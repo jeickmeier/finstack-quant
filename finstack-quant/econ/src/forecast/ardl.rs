@@ -5,6 +5,7 @@ use crate::{
     Covariance, LinearFit, LinearSpec, check_finite, check_names, check_workspace, linear,
     series::var::{ROOT_LIMIT, ar_radius},
 };
+use finstack_quant_core::math::elementary;
 use finstack_quant_core::{Error, Result, math::summation::neumaier_sum};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -339,8 +340,10 @@ pub(crate) fn select(
                 "ARDL BIC requires positive innovation variance".into(),
             ));
         }
-        let bic = n * (1.0 + std::f64::consts::TAU.ln() + equation.rss.ln() - n.ln())
-            + (equation.rank + 1) as f64 * n.ln();
+        let bic = n
+            * (1.0 + elementary::log(std::f64::consts::TAU) + elementary::log(equation.rss)
+                - elementary::log(n))
+            + (equation.rank + 1) as f64 * elementary::log(n);
         let spectral_radius = ar_radius(&equation.coefficients[1..1 + order.p])?;
         let stable = spectral_radius < ROOT_LIMIT;
         scores.push(ArdlScore {

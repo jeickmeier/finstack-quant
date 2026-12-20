@@ -1,6 +1,7 @@
 //! Realized-variance estimators from close and OHLC price series.
 
 use super::{MAX_EXACT_COUNT, variance};
+use crate::math::scaled::ScaledFloat;
 use crate::math::{log_ratio::checked_log_cross_ratio, summation::neumaier_sum};
 
 /// Methods for calculating realized variance from price series.
@@ -91,14 +92,20 @@ fn log_ratio(x: f64, y: f64) -> f64 {
     checked_log_cross_ratio(x, 1.0, y, 1.0)
 }
 
-fn annualize(per_observation: f64, factor: f64) -> crate::Result<Option<f64>> {
-    let result = per_observation * factor;
-    if !result.is_finite() || result < 0.0 || (result == 0.0 && per_observation != 0.0) {
+// Finite positive binary64 prices bound every nonzero log return away
+// from subnormal units. Keep the completed sum in its native units until
+// both the annualization and the contractual divisor have been applied.
+fn annualize(sum: f64, count: usize, factor: f64) -> crate::Result<Option<f64>> {
+    if !sum.is_finite() || sum < 0.0 {
         return Err(crate::Error::Internal(
-            "annualized variance outside finite representable range".into(),
+            "invalid realized variance sum".into(),
         ));
     }
-    Ok(Some(result))
+    ScaledFloat::new(sum)
+        .mul_scaled(ScaledFloat::new(factor))
+        .div_scaled(ScaledFloat::new(count as f64))
+        .checked_value()
+        .map(Some)
 }
 
 /// Calculate annualized close-to-close realized variance from a close price series.
@@ -147,9 +154,11 @@ pub fn realized_variance(
     if intervals == 0 {
         return Ok(None);
     }
-    let mean_square =
-        neumaier_sum(prices.windows(2).map(|w| log_ratio(w[1], w[0]).powi(2)))? / intervals as f64;
-    annualize(mean_square, annualization_factor)
+    let sum = neumaier_sum(prices.windows(2).map(|w| {
+        let r = log_ratio(w[1], w[0]);
+        r * r
+    }))?;
+    annualize(sum, intervals, annualization_factor)
 }
 
 /// Calculate realized variance from OHLC data using advanced estimators.
@@ -250,13 +259,11 @@ pub fn realized_variance_ohlc(
     }
     if method == RealizedVarMethod::CloseToClose {
         let previous = previous_close.into_iter().chain(close.iter().copied());
-        let sum = neumaier_sum(
-            close
-                .iter()
-                .zip(previous)
-                .map(|(&c, p)| log_ratio(c, p).powi(2)),
-        )?;
-        return annualize(sum / n as f64, annualization_factor);
+        let sum = neumaier_sum(close.iter().zip(previous).map(|(&c, p)| {
+            let r = log_ratio(c, p);
+            r * r
+        }))?;
+        return annualize(sum, n, annualization_factor);
     }
 
     // For each bar, a and b are the upper and lower wick log lengths, d is the body.
@@ -269,16 +276,19 @@ pub fn realized_variance_ohlc(
         let d = log_ratio(upper, lower);
         let s = a + b;
         match method {
-            RealizedVarMethod::Parkinson => (s + d).powi(2) / (4.0 * std::f64::consts::LN_2),
+            RealizedVarMethod::Parkinson => {
+                let total = s + d;
+                total * total / (4.0 * std::f64::consts::LN_2)
+            }
             RealizedVarMethod::GarmanKlass => {
                 0.5 * s * s + s * d + (1.5 - 2.0 * std::f64::consts::LN_2) * d * d
             }
             _ => a * a + b * b + d * s,
         }
     });
-    let range = neumaier_sum(ranges)? / n as f64;
+    let range_sum = neumaier_sum(ranges)?;
     if method != RealizedVarMethod::YangZhang {
-        return annualize(range, annualization_factor);
+        return annualize(range_sum, n, annualization_factor);
     }
 
     let previous = previous_close.into_iter().chain(close.iter().copied());
@@ -298,5 +308,6 @@ pub fn realized_variance_ohlc(
             "Yang-Zhang requires two observed intervals".into(),
         ));
     };
-    annualize(vo + k * vc + (1.0 - k) * range, annualization_factor)
+    let range = range_sum / n as f64;
+    annualize(vo + k * vc + (1.0 - k) * range, 1, annualization_factor)
 }

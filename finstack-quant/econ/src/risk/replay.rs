@@ -2,6 +2,7 @@
 
 use super::backtest::{Observation, RiskBacktest, RiskSpec, check_forecast, score};
 use crate::{GarchSpec, check_workspace, garch};
+use finstack_quant_core::math::elementary;
 use finstack_quant_core::{
     Error, Result,
     math::{
@@ -139,7 +140,7 @@ fn tail(alpha: f64, nu: Option<f64>) -> Result<(f64, f64)> {
         let scale = ((df - 2.) / df).sqrt();
         Ok((
             scale * t,
-            -scale * (df + t * t) / (df - 1.) * (log_density.exp() / alpha),
+            -scale * (df + t * t) / (df - 1.) * (elementary::exp(log_density) / alpha),
         ))
     } else {
         let z = standard_normal_inv_cdf(alpha)?;

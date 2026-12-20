@@ -131,6 +131,14 @@ pub struct CreditHierarchySpec {
     pub levels: Vec<HierarchyDimension>,
 }
 
+pub(crate) fn valid_segment(s: &str) -> bool {
+    !s.trim().is_empty()
+        && !s.contains('.')
+        && !s.contains("::")
+        && !s.starts_with(':')
+        && !s.ends_with(':')
+}
+
 impl CreditHierarchySpec {
     /// Write the dotted bucket path for an issuer at hierarchy level `k` into
     /// `out`, reusing that buffer across calls.
@@ -157,7 +165,12 @@ impl CreditHierarchySpec {
             return false;
         }
         for (i, dim) in self.levels.iter().take(k + 1).enumerate() {
-            let Some(value) = tags.0.get(dimension_key(dim)) else {
+            let key = dimension_key(dim);
+            let Some(value) = tags
+                .0
+                .get(key)
+                .filter(|v| valid_segment(key) && valid_segment(v))
+            else {
                 out.clear();
                 return false;
             };
@@ -204,7 +217,11 @@ impl CreditHierarchySpec {
         let mut path_buf = String::new();
         for (k, dim) in self.levels.iter().enumerate() {
             let key = dimension_key(dim);
-            let Some(value) = tags.0.get(key) else {
+            let Some(value) = tags
+                .0
+                .get(key)
+                .filter(|v| valid_segment(key) && valid_segment(v))
+            else {
                 return Err(key.to_owned());
             };
             if k > 0 {
@@ -229,19 +246,8 @@ pub struct IssuerTags(pub BTreeMap<String, String>);
 /// `pc` is the loading on the generic (PC) factor.
 /// `levels[i]` is the loading on the bucket factor at hierarchy level `i`.
 ///
-/// For `BucketOnly` issuers every component is `1.0` by convention.
-///
-/// # The `0.0` level-beta sentinel
-///
-/// `levels[i] == 0.0` marks a level that was **folded** during calibration
-/// (the issuer's bucket was below the size threshold). The matcher and
-/// `enumerate_factor_ids` skip such levels. A *fitted* beta of exactly `0.0`
-/// is indistinguishable from the sentinel, and that is deliberate: every
-/// consumer scales by the beta (exposure `= β·CS01`, stress shift `= β·shock`,
-/// attribution `= β·ΔL`), so skipping the level and emitting a zero-beta
-/// entry produce identical numbers. The degenerate-regressor guard in
-/// calibration additionally maps near-zero-information fits to the unit-beta
-/// fallback rather than to `0.0`.
+/// Consult the ordered loading decisions for provenance. A fitted zero
+/// and a skipped hierarchy level both have zero systematic exposure.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct IssuerBetas {
@@ -251,20 +257,97 @@ pub struct IssuerBetas {
     pub levels: Vec<f64>,
 }
 
-impl IssuerBetas {
-    /// Unit loadings (`pc = 1.0`, every level `1.0`): the `BucketOnly`
-    /// convention for issuers without a calibrated beta row.
-    ///
-    /// # Arguments
-    ///
-    /// * `num_levels` - Hierarchy depth; one unit loading per level.
-    #[must_use]
-    pub(crate) fn unit(num_levels: usize) -> Self {
+/// How a published loading was selected.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum BetaSource {
+    /// Aligned centered regression, before optional shrinkage.
+    Fitted,
+    /// Explicit BucketOnly election.
+    Elected,
+    /// Inactive level skipped during the peel.
+    Folded,
+    /// Explicitly authorized replacement for an unidentified regression.
+    UnitProxy,
+    /// Externally authored model with no calibration claim.
+    Supplied,
+}
+
+/// One loading selection in generic-then-hierarchy order.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LoadingDecision {
+    /// Origin of the applied coefficient.
+    pub source: BetaSource,
+    /// Available fit pairs, zero for decisions without a regression sample.
+    pub aligned_count: usize,
+    /// Centered OLS slope before shrinkage, present only for a fit.
+    pub raw_slope: Option<f64>,
+    /// Final dimensionless factor coefficient.
+    pub applied: f64,
+    /// Identification failure for an authorized unit proxy.
+    pub reason: Option<String>,
+}
+
+impl LoadingDecision {
+    pub(crate) fn fixed(source: BetaSource, applied: f64) -> Self {
         Self {
-            pc: 1.0,
-            levels: vec![1.0; num_levels],
+            source,
+            aligned_count: 0,
+            raw_slope: None,
+            applied,
+            reason: None,
         }
     }
+}
+
+impl IssuerBetas {
+    /// Record externally authored loadings in generic-then-level order.
+    #[must_use]
+    pub fn supplied_loadings(&self) -> Vec<LoadingDecision> {
+        std::iter::once(self.pc)
+            .chain(self.levels.iter().copied())
+            .map(|v| LoadingDecision::fixed(BetaSource::Supplied, v))
+            .collect()
+    }
+}
+
+/// Explicit authorization to include a previously uncalibrated issuer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct IssuerProxy {
+    /// Complete hierarchy assignment for the proxy.
+    pub tags: IssuerTags,
+    /// Finite applied loadings on the declared factor basis.
+    pub betas: IssuerBetas,
+    /// Nonblank provenance of the authorization.
+    pub source: String,
+    /// Sourced positive spread duration in years, required for DTS snapshots.
+    pub spread_duration: Option<f64>,
+}
+
+impl IssuerProxy {
+    pub(crate) fn valid_for(&self, hierarchy: &CreditHierarchySpec) -> bool {
+        !self.source.trim().is_empty()
+            && self
+                .spread_duration
+                .is_none_or(|d| d.is_finite() && d > 0.0)
+            && self.betas.levels.len() == hierarchy.levels.len()
+            && self.betas.pc.is_finite()
+            && self.betas.levels.iter().all(|x| x.is_finite())
+            && hierarchy.bucket_paths(&self.tags).is_ok()
+    }
+}
+
+/// Reason the issuer cannot supply an independent residual volatility estimate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum ResidualUnavailable {
+    /// The issuer's own active singleton factor mechanically removed its residual.
+    Singleton,
+    /// The aligned residual series contains fewer than two usable changes.
+    InsufficientHistory,
 }
 
 /// Source provenance of an issuer's idiosyncratic vol estimate.
@@ -278,11 +361,22 @@ pub enum AdderVolSource {
     BucketPeerProxy {
         /// Dotted bucket path used as proxy (e.g. `"IG.EU.FIN"`).
         peer_bucket: String,
+        /// Number of issuers with measured, non-overridden history in the bucket.
+        #[schemars(range(min = 2))]
+        eligible_count: usize,
+        /// Why the issuer did not qualify for a history estimate.
+        reason: ResidualUnavailable,
+    },
+    /// Caller-authorized global proxy after exhausting eligible buckets.
+    GlobalPeerProxy {
+        /// Number of issuers with measured, non-overridden history in the pool.
+        #[schemars(range(min = 2))]
+        eligible_count: usize,
+        /// Why the issuer did not qualify for a history estimate.
+        reason: ResidualUnavailable,
     },
     /// Supplied directly by the caller at calibration time.
     CallerSupplied,
-    /// Hard-coded fallback default.
-    Default,
 }
 
 /// Regression quality statistics for a single issuer.
@@ -293,10 +387,10 @@ pub enum AdderVolSource {
 pub struct FitQuality {
     /// In-sample coefficient of determination (R²).
     pub r_squared: f64,
-    /// Residual standard deviation of the through-origin peel residual
+    /// Root mean square of the applied through-origin peel residual
     /// `y − β x` in basis points of spread move.
     pub residual_std: f64,
-    /// Number of monthly observations used in the regression.
+    /// Number of aligned observations used in the regression.
     pub n_obs: usize,
 }
 
@@ -321,9 +415,11 @@ pub struct IssuerBetaRow {
     /// Peel and stored factor histories use the **full-bucket** mean, so
     /// the level identity `S_i = β g + Σ β_k L_k + adder` has no drift term.
     pub betas: IssuerBetas,
+    /// Applied loading decisions, generic first and then one per hierarchy level.
+    pub loadings: Vec<LoadingDecision>,
     /// Value of the issuer's idiosyncratic adder at `as_of` (carry component).
     pub adder_at_anchor: f64,
-    /// Annualized idiosyncratic adder volatility (for vol forecasting).
+    /// Annualized idiosyncratic spread volatility in bp per square root year.
     pub adder_vol_annualized: f64,
     /// Provenance of `adder_vol_annualized`.
     pub adder_vol_source: AdderVolSource,
@@ -343,4 +439,123 @@ pub struct IssuerBetaRow {
     /// Equal-weighted artifacts still store the supplied duration (or `1.0`
     /// when none was given); it is not used at peel time.
     pub spread_duration: f64,
+}
+
+impl IssuerBetaRow {
+    /// Return issuer residual spread variance in bp² over the selected horizon.
+    ///
+    /// # Arguments
+    ///
+    /// * `years` - Finite, nonnegative year fraction on the same basis as
+    ///   systematic covariance. Zero gives zero residual variance.
+    ///
+    /// # Errors
+    ///
+    /// Rejects negative or nonfinite inputs and a nonzero result outside
+    /// the finite binary64 range.
+    pub fn residual_variance(&self, years: f64) -> finstack_quant_core::Result<f64> {
+        use finstack_quant_core::{
+            math::scaled::ScaledFloat, validation::validate_f64_non_negative,
+        };
+        validate_f64_non_negative(self.adder_vol_annualized, "annual issuer volatility")?;
+        validate_f64_non_negative(years, "credit horizon_years")?;
+        let vol = ScaledFloat::new(self.adder_vol_annualized);
+        vol.mul_scaled(vol)
+            .mul_scaled(ScaledFloat::new(years))
+            .checked_value()
+    }
+
+    /// Check the information carried by matching rows even when no
+    /// calibration recipe is available to replay.
+    pub(crate) fn matching_loadings_valid(&self) -> bool {
+        let depth = self.betas.levels.len();
+        self.loadings.len() == depth + 1
+            && (self.level_fit_quality.is_empty() || self.level_fit_quality.len() == depth)
+            && std::iter::once(&self.betas.pc)
+                .chain(&self.betas.levels)
+                .zip(&self.loadings)
+                .enumerate()
+                .all(|(i, (&beta, decision))| {
+                    if !beta.is_finite() || beta.to_bits() != decision.applied.to_bits() {
+                        return false;
+                    }
+                    let quality = if i == 0 {
+                        self.fit_quality.as_ref()
+                    } else {
+                        self.level_fit_quality.get(i - 1).and_then(Option::as_ref)
+                    };
+                    if decision.source != BetaSource::Fitted && quality.is_some() {
+                        return false;
+                    }
+                    match decision.source {
+                        BetaSource::Supplied => {
+                            decision == &LoadingDecision::fixed(BetaSource::Supplied, beta)
+                        }
+                        BetaSource::Folded => {
+                            i > 0 && decision == &LoadingDecision::fixed(BetaSource::Folded, 0.0)
+                        }
+                        BetaSource::Elected => {
+                            self.mode == IssuerBetaMode::BucketOnly
+                                && decision == &LoadingDecision::fixed(BetaSource::Elected, 1.0)
+                        }
+                        BetaSource::Fitted => {
+                            self.mode == IssuerBetaMode::IssuerBeta
+                                && decision.reason.is_none()
+                                && decision.raw_slope.is_some_and(f64::is_finite)
+                                && decision.aligned_count >= 3
+                                && quality.is_some_and(|q| {
+                                    q.n_obs == decision.aligned_count
+                                        && q.r_squared.is_finite()
+                                        && q.r_squared <= 1.0
+                                        && q.residual_std.is_finite()
+                                        && q.residual_std >= 0.0
+                                })
+                        }
+                        BetaSource::UnitProxy => {
+                            self.mode == IssuerBetaMode::IssuerBeta
+                                && beta.to_bits() == 1.0_f64.to_bits()
+                                && decision.raw_slope.is_none()
+                                && decision
+                                    .reason
+                                    .as_ref()
+                                    .is_some_and(|s| !s.trim().is_empty())
+                        }
+                    }
+                })
+    }
+
+    pub(crate) fn validate_loadings(
+        &self,
+        settings: Option<&crate::credit::calibration::CreditCalibrationConfig>,
+        folded: &[bool],
+    ) -> finstack_quant_core::Result<()> {
+        let invalid = || {
+            finstack_quant_core::Error::Validation(format!(
+                "inconsistent loading decisions for {}",
+                self.issuer_id
+            ))
+        };
+        if !self.matching_loadings_valid() || folded.len() != self.betas.levels.len() {
+            return Err(invalid());
+        }
+        for (i, decision) in self.loadings.iter().enumerate() {
+            let skipped = i > 0 && folded[i - 1];
+            let Some(config) = settings else {
+                if decision.source != BetaSource::Supplied || (skipped && decision.applied != 0.0) {
+                    return Err(invalid());
+                }
+                continue;
+            };
+            if skipped != (decision.source == BetaSource::Folded)
+                || decision.source == BetaSource::Supplied
+                || (decision.source == BetaSource::UnitProxy && !config.allow_unit_beta_proxy)
+                || decision.raw_slope.is_some_and(|raw| {
+                    config.beta_shrinkage.apply(raw).to_bits() != decision.applied.to_bits()
+                })
+            {
+                return Err(invalid());
+            }
+        }
+        Ok(())
+    }
 }

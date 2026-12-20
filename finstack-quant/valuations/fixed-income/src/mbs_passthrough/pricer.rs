@@ -11,6 +11,7 @@ use finstack_quant_core::dates::{Date, DateExt, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::market_data::traits::Discounting;
+use finstack_quant_core::math::elementary;
 use finstack_quant_core::money::Money;
 
 /// Generated MBS cashflow for a single period.
@@ -226,7 +227,8 @@ pub fn pool_month_step(
         // The principal part of a level payment is B r / ((1+r)^n - 1).
         // Evaluate the denominator accurately near zero and avoid subtracting
         // two nearly equal cash amounts on high-coupon, long-dated loans.
-        let growth = (f64::from(remaining_months) * monthly_rate.ln_1p()).exp_m1();
+        let growth =
+            elementary::expm1(f64::from(remaining_months) * elementary::log1p(monthly_rate));
         balance * (monthly_rate / growth)
     } else {
         balance / remaining_months as f64
@@ -454,7 +456,7 @@ fn discount_schedule(
         let years = day_count.year_fraction(as_of, cf.get_date(), DayCountContext::default())?;
         let base_df = curve.df_between_dates(as_of, cf.get_date())?;
         let df = if spread.abs() > f64::EPSILON {
-            base_df * (-spread * years).exp()
+            base_df * elementary::exp(-spread * years)
         } else {
             base_df
         };

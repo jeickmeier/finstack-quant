@@ -123,7 +123,7 @@ pub fn flat_discount_factor(rate: f64, years: f64) -> crate::Result<f64> {
             "discount exponent is not finite for rate={rate}, years={years}"
         )));
     }
-    let factor = exponent.exp();
+    let factor = crate::math::elementary::exp(exponent);
     if !factor.is_finite() {
         return Err(crate::Error::Validation(format!(
             "discount factor overflowed for rate={rate}, years={years}"

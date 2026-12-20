@@ -3512,6 +3512,17 @@
           "additionalProperties": false,
           "description": "Generic scalar time series (CPI, historical fixings, ...).",
           "properties": {
+            "authority": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SeriesAuthority"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Optional publisher, revision and level basis."
+            },
             "currency": {
               "anyOf": [
                 {
@@ -5732,6 +5743,30 @@
           "type": "string"
         }
       ]
+    },
+    "SeriesAuthority": {
+      "additionalProperties": false,
+      "description": "Publication identity shared by the observations in an official series.",
+      "properties": {
+        "basis": {
+          "description": "Level basis, including any corporate action or quote adjustments.",
+          "type": "string"
+        },
+        "source": {
+          "description": "Publisher or benchmark administrator.",
+          "type": "string"
+        },
+        "version": {
+          "description": "Approved publication revision.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source",
+        "version",
+        "basis"
+      ],
+      "type": "object"
     },
     "SeriesExtrapolation": {
       "description": "Right-tail extrapolation policy for [`ScalarTimeSeries`].\n\nApplies only to dates strictly after the latest observation; queries on an\nempty series or strictly before the earliest observation always fail.",

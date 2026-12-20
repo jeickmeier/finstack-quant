@@ -22,6 +22,7 @@ mod wasm_models_correlation;
 mod wasm_models_credit;
 mod wasm_models_liquidity;
 mod wasm_models_volatility;
+mod wasm_numerical;
 mod wasm_portfolio;
 mod wasm_scenarios;
 mod wasm_statements;

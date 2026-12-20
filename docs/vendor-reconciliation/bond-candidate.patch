@@ -1,0 +1,930 @@
+diff --git a/finstack-quant/valuations/fixed-income/src/bond/metrics/price_yield_spread/embedded_option_value.rs b/finstack-quant/valuations/fixed-income/src/bond/metrics/price_yield_spread/embedded_option_value.rs
+--- a/finstack-quant/valuations/fixed-income/src/bond/metrics/price_yield_spread/embedded_option_value.rs
++++ b/finstack-quant/valuations/fixed-income/src/bond/metrics/price_yield_spread/embedded_option_value.rs
+@@ -52,6 +52,9 @@
+
+ use crate::bond::Bond;
+ use crate::bond::metrics::reprice_selected;
++use crate::bond::pricing::tree::{OasPricer, TreePricer, bond_tree_config};
++use finstack_quant_core::dates::Date;
++use finstack_quant_core::market_data::context::MarketContext;
+ use finstack_quant_valuations_core::metrics::{MetricCalculator, MetricContext, MetricId};
+ use finstack_quant_valuations_core::pricer::ModelKey;
+
+@@ -67,6 +70,31 @@
+     Ok(super::oas::oas_decimal_from_quote_overrides(bond, context)?.unwrap_or(0.0))
+ }
+
++/// Prepare the original rates-only tree before disabling exercise, since
++/// the live rights determine both the grid and the cashflow placement.
++pub(super) fn matched_tree<'a>(
++    context: &MetricContext,
++    bond: &Bond,
++    model: ModelKey,
++    market: &'a MarketContext,
++    origin: Date,
++) -> finstack_quant_core::Result<Option<(OasPricer<'a>, f64)>> {
++    if model != ModelKey::Tree
++        || !super::oas::can_prepare(&context.clone_pricer_dispatch(), model, bond)
++    {
++        return Ok(None);
++    }
++    bond.validate_model_contract(model, market)?;
++    let quotes = &bond.instrument_pricing_overrides.market_quotes;
++    quotes.validate()?;
++    let oas = quotes.quoted_oas.ok_or_else(|| {
++        finstack_quant_core::Error::Internal("matched tree requires a pinned OAS".into())
++    })?;
++    let prepared =
++        TreePricer::with_config(bond_tree_config(bond, market)?).prepare(bond, market, origin)?;
++    Ok(Some((prepared, oas * 10_000.0)))
++}
++
+ /// Remove only the exercise rights, preserving the spread and model inputs.
+ pub(super) fn straight_bond(mut bond: Bond) -> Bond {
+     bond.call_put = None;
+@@ -82,6 +110,12 @@
+     bond: Bond,
+     model: ModelKey,
+ ) -> finstack_quant_core::Result<f64> {
++    if let Some((tree, oas_bp)) =
++        matched_tree(context, &bond, model, &context.curves, context.as_of)?
++    {
++        let live = tree.price(oas_bp)?.amount;
++        return Ok(live - tree.straight_price(oas_bp)?);
++    }
+     let price_with_options =
+         reprice_selected(context, &bond, model, &context.curves, context.as_of)?;
+     let price_straight = reprice_selected(
+diff --git a/finstack-quant/valuations/fixed-income/src/bond/metrics/price_yield_spread/oas.rs b/finstack-quant/valuations/fixed-income/src/bond/metrics/price_yield_spread/oas.rs
+--- a/finstack-quant/valuations/fixed-income/src/bond/metrics/price_yield_spread/oas.rs
++++ b/finstack-quant/valuations/fixed-income/src/bond/metrics/price_yield_spread/oas.rs
+@@ -14,6 +14,25 @@
+ #[cfg(test)]
+ thread_local! {
+     static OAS_SOLVES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
++}
++
++/// Respect custom registry dispatch and scenario validation on every reprice.
++pub(super) fn can_prepare(
++    dispatch: &finstack_quant_valuations_core::pricer::PricingDispatch,
++    model: finstack_quant_valuations_core::pricer::ModelKey,
++    bond: &Bond,
++) -> bool {
++    use finstack_quant_valuations_core::pricer::{InstrumentType, PricingDispatch};
++
++    bond.scenario_pricing_overrides
++        .scenario_spread_shock_bp
++        .is_none()
++        && match dispatch {
++            PricingDispatch::InstrumentDefault => true,
++            PricingDispatch::Registered { registry, .. } => {
++                registry.has_canonical_kernel(InstrumentType::Bond, model)
++            }
++        }
+ }
+
+ /// Resolve the bond's OAS from any supported price-driving quote.
+@@ -63,20 +82,7 @@
+     // The fixed-income family's tree models calibrate once and reprice the
+     // prepared lattice per root trial. A custom registry stays authoritative
+     // and is repriced through its own dispatch.
+-    let standard_dispatch = match &pricing_dispatch {
+-        finstack_quant_valuations_core::pricer::PricingDispatch::InstrumentDefault => true,
+-        finstack_quant_valuations_core::pricer::PricingDispatch::Registered {
+-            registry, ..
+-        } => registry.has_canonical_kernel(
+-            finstack_quant_valuations_core::pricer::InstrumentType::Bond,
+-            model,
+-        ),
+-    };
+-    let (prepared_tree, prepared_hazard) = if standard_dispatch
+-        && trial_template
+-            .scenario_pricing_overrides
+-            .scenario_spread_shock_bp
+-            .is_none()
++    let (prepared_tree, prepared_hazard) = if can_prepare(&pricing_dispatch, model, &trial_template)
+     {
+         use crate::bond::pricing::hazard::PreparedHazardBond;
+         use crate::bond::pricing::tree::{TreePricer, bond_tree_config};
+diff --git a/finstack-quant/valuations/fixed-income/src/bond/metrics/price_yield_spread/ytm.rs b/finstack-quant/valuations/fixed-income/src/bond/metrics/price_yield_spread/ytm.rs
+--- a/finstack-quant/valuations/fixed-income/src/bond/metrics/price_yield_spread/ytm.rs
++++ b/finstack-quant/valuations/fixed-income/src/bond/metrics/price_yield_spread/ytm.rs
+@@ -1,6 +1,6 @@
+ //! Yield-to-maturity calculators (Street and Moosmüller compounding).
+ //!
+-use super::embedded_option_value::{resolve_oas_decimal, straight_bond};
++use super::embedded_option_value::{matched_tree, resolve_oas_decimal, straight_bond};
+ use super::quote_date_dirty_target;
+ use crate::bond::Bond;
+ use crate::bond::metrics::{active_model, oas_pinned, reprice_selected};
+@@ -100,9 +100,21 @@
+             // Resolve the model and spread before removing the exercise rights.
+             let model = active_model(context, bond);
+             let oas = resolve_oas_decimal(bond, context)?;
+-            let straight = straight_bond(oas_pinned(bond.clone(), oas));
+-            let market = quote_ctx.oas_market(&straight, &context.curves, context.as_of)?;
+-            reprice_selected(context, &straight, model, &market, quote_ctx.quote_date)?
++            let pinned = oas_pinned(bond.clone(), oas);
++            let market = quote_ctx.oas_market(&pinned, &context.curves, context.as_of)?;
++            if let Some((tree, oas_bp)) =
++                matched_tree(context, &pinned, model, &market, quote_ctx.quote_date)?
++            {
++                tree.straight_price(oas_bp)?
++            } else {
++                reprice_selected(
++                    context,
++                    &straight_bond(pinned),
++                    model,
++                    &market,
++                    quote_ctx.quote_date,
++                )?
++            }
+         } else {
+             quote_date_dirty_target(schedule_bond, context, &quote_ctx)?
+         };
+diff --git a/finstack-quant/valuations/fixed-income/src/bond/pricing/tree/mod.rs b/finstack-quant/valuations/fixed-income/src/bond/pricing/tree/mod.rs
+--- a/finstack-quant/valuations/fixed-income/src/bond/pricing/tree/mod.rs
++++ b/finstack-quant/valuations/fixed-income/src/bond/pricing/tree/mod.rs
+@@ -36,5 +36,5 @@
+ use config::TreePricerConfig;
+ pub(crate) use config::bond_tree_settings;
+ pub(crate) use config::{TreeModelChoice, bond_tree_config};
+-pub(crate) use tree_pricer::TreePriceOutcome;
+ pub(crate) use tree_pricer::TreePricer;
++pub(crate) use tree_pricer::{OasPricer, TreePriceOutcome};
+diff --git a/finstack-quant/valuations/fixed-income/src/bond/pricing/tree/tree_pricer.rs b/finstack-quant/valuations/fixed-income/src/bond/pricing/tree/tree_pricer.rs
+--- a/finstack-quant/valuations/fixed-income/src/bond/pricing/tree/tree_pricer.rs
++++ b/finstack-quant/valuations/fixed-income/src/bond/pricing/tree/tree_pricer.rs
+@@ -278,89 +278,6 @@
+         }
+     }
+
+-    fn effective_steps_for_model(
+-        &self,
+-        bond: &Bond,
+-        as_of: Date,
+-        day_count: finstack_quant_core::dates::DayCount,
+-        model: &TreeModelChoice,
+-    ) -> usize {
+-        if !matches!(
+-            model,
+-            TreeModelChoice::BlackDermanToy { .. } | TreeModelChoice::BlackKarasinski { .. }
+-        ) {
+-            return self.config.tree_steps;
+-        }
+-
+-        let Some(call_put) = bond.call_put.as_ref() else {
+-            return self.config.tree_steps;
+-        };
+-        if !call_put.has_options() {
+-            return self.config.tree_steps;
+-        }
+-
+-        // Window endpoints drive the step-count alignment. Interior coupon
+-        // dates are also exercise dates (see `BondValuator::
+-        // exercise_candidates`) but fall on the regular coupon grid, which
+-        // uniform steps already approximate well.
+-        let exercise_times: Vec<f64> = call_put
+-            .calls
+-            .iter()
+-            .flat_map(|call| [call.start, call.end])
+-            .chain(call_put.puts.iter().flat_map(|put| [put.start, put.end]))
+-            .filter(|date| *date > as_of && *date < bond.maturity)
+-            .filter_map(|date| {
+-                day_count
+-                    .year_fraction(
+-                        as_of,
+-                        date,
+-                        finstack_quant_core::dates::DayCountContext::default(),
+-                    )
+-                    .ok()
+-            })
+-            .collect();
+-        if exercise_times.is_empty() {
+-            return self.config.tree_steps;
+-        }
+-
+-        let Ok(time_to_maturity) = day_count.year_fraction(
+-            as_of,
+-            bond.maturity,
+-            finstack_quant_core::dates::DayCountContext::default(),
+-        ) else {
+-            return self.config.tree_steps;
+-        };
+-        if time_to_maturity <= 0.0 {
+-            return self.config.tree_steps;
+-        }
+-
+-        // Search up to 4x the configured steps, capped at 1,000 but never
+-        // below the configured count.
+-        let max_steps = self
+-            .config
+-            .tree_steps
+-            .saturating_mul(4)
+-            .min(1000)
+-            .max(self.config.tree_steps);
+-        (self.config.tree_steps..=max_steps)
+-            .min_by(|a, b| {
+-                let score = |steps: usize| {
+-                    exercise_times
+-                        .iter()
+-                        .map(|time| {
+-                            let raw = time / time_to_maturity * steps as f64;
+-                            (raw - raw.round()).abs()
+-                        })
+-                        .fold(0.0_f64, f64::max)
+-                };
+-                score(*a)
+-                    .partial_cmp(&score(*b))
+-                    .unwrap_or(std::cmp::Ordering::Equal)
+-                    .then_with(|| a.cmp(b))
+-            })
+-            .unwrap_or(self.config.tree_steps)
+-    }
+-
+     /// Create a tree pricer with custom configuration.
+     ///
+     /// # Arguments
+@@ -525,6 +442,55 @@
+                 &schedule,
+             )?;
+             return Ok(pricer(PreparedTree::RatesCredit(tree, valuator)));
++        }
++        let lognormal = matches!(
++            self.config.tree_model,
++            TreeModelChoice::BlackDermanToy { .. } | TreeModelChoice::BlackKarasinski { .. }
++        );
++        if lognormal {
++            let schedule = tree_bond.full_cashflow_schedule(market_context, as_of)?;
++            let n = self.config.tree_steps;
++            let (horizon, prepared) =
++                BondValuator::uniform_schedule(&tree_bond, &schedule, as_of, n)?;
++            if discount_curve.day_count() != DayCount::Act365F
++                || discount_curve.base_date() > as_of
++                || discount_curve.source_base_date() > as_of
++            {
++                return Err(Error::Validation(
++                    "uniform rate tree requires an ACT/365F source available at the model origin"
++                        .into(),
++                ));
++            }
++            let maturity = DayCount::Act365F.year_fraction(as_of, horizon, Default::default())?;
++            let times = (0..=n).map(|i| maturity * (i as f64 / n as f64)).collect();
++            let valuator = BondValuator::new_with_prepared_schedule(
++                tree_bond.into_owned(),
++                market_context,
++                as_of,
++                times,
++                DayCount::Act365F,
++                &schedule,
++                prepared,
++            )?;
++            if self.uses_deterministic_short_rate() {
++                return Ok(pricer(PreparedTree::Deterministic(valuator)));
++            }
++            let (name, config) = match self.config.tree_model {
++                TreeModelChoice::BlackDermanToy { sigma } => {
++                    ("BDT", ShortRateTreeConfig::bdt(n, sigma))
++                }
++                TreeModelChoice::BlackKarasinski { sigma, kappa } => (
++                    "Black-Karasinski",
++                    ShortRateTreeConfig::black_karasinski(n, sigma, kappa),
++                ),
++                _ => return Err(Error::Internal("expected a uniform lognormal tree".into())),
++            };
++            let mut tree =
++                ShortRateTree::new(config.with_compounding(self.config.tree_compounding));
++            let curve = discount_curve.condition(as_of)?;
++            tree.calibrate(&curve, maturity)?;
++            validate_calibration_quality(name, tree.calibration_result())?;
++            return Ok(pricer(PreparedTree::ShortRate { tree, valuator }));
+         }
+         if self.uses_deterministic_short_rate() {
+             let schedule = tree_bond.full_cashflow_schedule(market_context, as_of)?;
+@@ -582,49 +548,8 @@
+                 )?;
+                 PreparedTree::HullWhite(tree, valuator)
+             }
+-            model @ TreeModelChoice::BlackDermanToy { sigma } => {
+-                let tree_steps = self.effective_steps_for_model(
+-                    &tree_bond,
+-                    as_of,
+-                    discount_curve.day_count(),
+-                    &model,
+-                );
+-                let tree_config = ShortRateTreeConfig::bdt(tree_steps, sigma)
+-                    .with_compounding(self.config.tree_compounding);
+-                let mut tree = ShortRateTree::new(tree_config);
+-                tree.calibrate(calibration_curve.as_ref(), time_to_maturity)?;
+-                validate_calibration_quality("BDT", tree.calibration_result())?;
+-                let valuator = BondValuator::new(
+-                    tree_bond.into_owned(),
+-                    market_context,
+-                    as_of,
+-                    time_to_maturity,
+-                    tree_steps,
+-                )?;
+-                PreparedTree::ShortRate { tree, valuator }
+-            }
+-            model @ TreeModelChoice::BlackKarasinski { sigma, kappa } => {
+-                // Same uniform grid and exercise-date step alignment as BDT;
+-                // only the lattice differs.
+-                let tree_steps = self.effective_steps_for_model(
+-                    &tree_bond,
+-                    as_of,
+-                    discount_curve.day_count(),
+-                    &model,
+-                );
+-                let tree_config = ShortRateTreeConfig::black_karasinski(tree_steps, sigma, kappa)
+-                    .with_compounding(self.config.tree_compounding);
+-                let mut tree = ShortRateTree::new(tree_config);
+-                tree.calibrate(calibration_curve.as_ref(), time_to_maturity)?;
+-                validate_calibration_quality("Black-Karasinski", tree.calibration_result())?;
+-                let valuator = BondValuator::new(
+-                    tree_bond.into_owned(),
+-                    market_context,
+-                    as_of,
+-                    time_to_maturity,
+-                    tree_steps,
+-                )?;
+-                PreparedTree::ShortRate { tree, valuator }
++            TreeModelChoice::BlackDermanToy { .. } | TreeModelChoice::BlackKarasinski { .. } => {
++                return Err(Error::Internal("uniform model routed twice".into()));
+             }
+             TreeModelChoice::HoLee { sigma } => {
+                 let tree_config = ShortRateTreeConfig {
+@@ -682,6 +607,25 @@
+ }
+
+ impl OasPricer<'_> {
++    /// Roll the same prepared rates-only claim with future exercise disabled.
++    /// Consuming the pricer keeps disabled barriers out of the live OAS solve.
++    pub(crate) fn straight_price(mut self, oas_bp: f64) -> Result<f64> {
++        let valuator = match &mut self.model {
++            PreparedTree::Zero => return Ok(0.0),
++            PreparedTree::Deterministic(valuator)
++            | PreparedTree::HullWhite(_, valuator)
++            | PreparedTree::ShortRate { valuator, .. } => valuator,
++            PreparedTree::RatesCredit(..) | PreparedTree::RatesCreditLsmc(..) => {
++                return Err(Error::Validation(
++                    "matched short-rate rollback requires a rates-only model".into(),
++                ));
++            }
++        };
++        valuator.call_vec.fill(None);
++        valuator.put_vec.fill(None);
++        Ok(self.price(oas_bp)?.amount)
++    }
++
+     /// Value the bond at a quoted OAS.
+     ///
+     /// # Arguments
+diff --git a/finstack-quant/valuations/fixed-income/src/bond/pricing/tree/bond_valuator/build.rs b/finstack-quant/valuations/fixed-income/src/bond/pricing/tree/bond_valuator/build.rs
+--- a/finstack-quant/valuations/fixed-income/src/bond/pricing/tree/bond_valuator/build.rs
++++ b/finstack-quant/valuations/fixed-income/src/bond/pricing/tree/bond_valuator/build.rs
+@@ -56,6 +56,7 @@
+         let discount_curve = market_context.get_discount(&bond.discount_curve_id)?;
+
+         let PreparedTreeScheduleData {
++            uniform,
+             flows,
+             event_dates,
+             exercise_dates,
+@@ -162,6 +163,12 @@
+         };
+         for (date, amount) in &flows {
+             if *date >= as_of {
++                if let Some(grid) = uniform {
++                    let step = grid.node(*date)?;
++                    cashflow_vec[step] += amount.amount();
++                    cashflow_components[step].push((amount.amount(), 0.0));
++                    continue;
++                }
+                 let time_frac =
+                     grid_day_count.year_fraction(as_of, *date, DayCountContext::default())?;
+                 let raw_clamped = Self::fractional_step(&time_steps, time_frac);
+@@ -201,6 +208,12 @@
+                 && flow.get_kind() == CFKind::Notional
+                 && flow.get_amount().amount() > 0.0
+         }) {
++            if let Some(grid) = uniform {
++                let step = grid.node(flow.get_date())?;
++                redemption_vec[step] += flow.get_amount().amount();
++                redemption_components[step].push((flow.get_amount().amount(), 0.0));
++                continue;
++            }
+             let event_time =
+                 grid_day_count.year_fraction(as_of, flow.get_date(), DayCountContext::default())?;
+             let raw_clamped = Self::fractional_step(&time_steps, event_time);
+@@ -296,7 +309,11 @@
+                         exercise_date,
+                         DayCountContext::default(),
+                     )?;
+-                    let step = Self::nearest_step(&time_steps, exercise_time);
++                    let step = if let Some(grid) = uniform {
++                        grid.node(exercise_date)?
++                    } else {
++                        Self::nearest_step(&time_steps, exercise_time)
++                    };
+                     let outstanding = exercise_outstanding(exercise_date);
+                     let floor_price = outstanding * (call.price_pct_of_par / 100.0);
+                     let accrued_on_call = accrual_index.accrued_at(exercise_date)?.amount();
+@@ -319,14 +336,18 @@
+                         .entry(exercise_date)
+                         .and_modify(|existing| *existing = existing.min(dirty_call_price))
+                         .or_insert(dirty_call_price);
+-                    let call_price = Self::value_at_step_time(
+-                        dirty_call_price,
+-                        exercise_date,
+-                        step,
+-                        &step_discount_factors,
+-                        discount_curve.as_ref(),
+-                        as_of,
+-                    )?;
++                    let call_price = if uniform.is_some() {
++                        dirty_call_price
++                    } else {
++                        Self::value_at_step_time(
++                            dirty_call_price,
++                            exercise_date,
++                            step,
++                            &step_discount_factors,
++                            discount_curve.as_ref(),
++                            as_of,
++                        )?
++                    };
+                     // Several dates can map to one step of a uniform (BDT /
+                     // Ho-Lee) grid; the node keeps the cheapest call among
+                     // them. Measured against pricing each step at its nearest
+@@ -348,7 +369,11 @@
+                         exercise_date,
+                         DayCountContext::default(),
+                     )?;
+-                    let step = Self::nearest_step(&time_steps, exercise_time);
++                    let step = if let Some(grid) = uniform {
++                        grid.node(exercise_date)?
++                    } else {
++                        Self::nearest_step(&time_steps, exercise_time)
++                    };
+                     // Use outstanding principal at exercise step, not original notional
+                     let outstanding = exercise_outstanding(exercise_date);
+                     let clean_put_price = outstanding * (put.price_pct_of_par / 100.0);
+@@ -358,14 +383,18 @@
+                         .entry(exercise_date)
+                         .and_modify(|existing| *existing = existing.max(dirty_put_price))
+                         .or_insert(dirty_put_price);
+-                    let put_price = Self::value_at_step_time(
+-                        dirty_put_price,
+-                        exercise_date,
+-                        step,
+-                        &step_discount_factors,
+-                        discount_curve.as_ref(),
+-                        as_of,
+-                    )?;
++                    let put_price = if uniform.is_some() {
++                        dirty_put_price
++                    } else {
++                        Self::value_at_step_time(
++                            dirty_put_price,
++                            exercise_date,
++                            step,
++                            &step_discount_factors,
++                            discount_curve.as_ref(),
++                            as_of,
++                        )?
++                    };
+                     put_vec[step] =
+                         Some(put_vec[step].map_or(put_price, |existing| existing.max(put_price)));
+                 }
+diff --git a/finstack-quant/valuations/fixed-income/src/bond/pricing/tree/bond_valuator/grid.rs b/finstack-quant/valuations/fixed-income/src/bond/pricing/tree/bond_valuator/grid.rs
+--- a/finstack-quant/valuations/fixed-income/src/bond/pricing/tree/bond_valuator/grid.rs
++++ b/finstack-quant/valuations/fixed-income/src/bond/pricing/tree/bond_valuator/grid.rs
+@@ -7,13 +7,82 @@
+ use finstack_quant_core::dates::{Date, DateExt, DayCount, DayCountContext};
+ use time::Duration;
+
++#[derive(Clone, Copy)]
++pub(super) struct UniformGrid {
++    origin: Date,
++    horizon: Date,
++    steps: usize,
++}
++
++impl UniformGrid {
++    pub(super) fn node(self, date: Date) -> Result<usize> {
++        let days = (self.horizon - self.origin).whole_days();
++        let elapsed = (date - self.origin).whole_days();
++        if self.steps == 0 || days <= 0 || !(0..=days).contains(&elapsed) {
++            return Err(finstack_quant_core::Error::Validation(format!(
++                "invalid uniform tree horizon, size or date {date}"
++            )));
++        }
++        let location = self.steps.checked_mul(elapsed as usize).ok_or_else(|| {
++            finstack_quant_core::Error::Validation("uniform tree node index overflow".into())
++        })?;
++        if location % days as usize != 0 {
++            return Err(finstack_quant_core::Error::Validation(format!(
++                "off-grid bond event {date} at day {elapsed} of {days} with {} uniform steps",
++                self.steps
++            )));
++        }
++        Ok(location / days as usize)
++    }
++}
++
+ pub(crate) struct PreparedTreeScheduleData {
++    pub(super) uniform: Option<UniformGrid>,
+     pub(crate) flows: Vec<(Date, finstack_quant_core::money::Money)>,
+     pub(crate) event_dates: Vec<Date>,
+     pub(crate) exercise_dates: Vec<Date>,
+ }
+
+ impl BondValuator {
++    /// Validate the exact day geometry before fitting a lognormal rate tree.
++    pub(crate) fn uniform_schedule(
++        bond: &Bond,
++        schedule: &CashFlowSchedule,
++        origin: Date,
++        steps: usize,
++    ) -> Result<(Date, PreparedTreeScheduleData)> {
++        let (_, mut data) =
++            Self::mandatory_grid_times_and_data(bond, schedule, origin, DayCount::Act365F)?;
++        let horizon = data
++            .flows
++            .iter()
++            .map(|(date, _)| *date)
++            .max()
++            .unwrap_or(bond.maturity)
++            .max(bond.maturity);
++        let grid = UniformGrid {
++            origin,
++            horizon,
++            steps,
++        };
++        grid.node(horizon)?;
++        for (date, _) in &data.flows {
++            grid.node(*date)?;
++        }
++        for date in &data.exercise_dates {
++            grid.node(*date)?;
++        }
++        for flow in schedule.get_flows() {
++            if let Some(date) = flow.get_balance_date()
++                && date >= origin
++            {
++                grid.node(date)?;
++            }
++        }
++        data.uniform = Some(grid);
++        Ok((horizon, data))
++    }
++
+     /// Nearest grid step to a time (year fraction), clamped to the grid.
+     pub(super) fn nearest_step(time_steps: &[f64], t: f64) -> usize {
+         let n = time_steps.len() - 1;
+@@ -117,6 +186,7 @@
+         Ok((
+             times,
+             PreparedTreeScheduleData {
++                uniform: None,
+                 flows,
+                 event_dates,
+                 exercise_dates,
+@@ -461,3 +531,39 @@
+         Ok(cash_value_at_event_time * event_df / step_df)
+     }
+ }
++
++#[cfg(test)]
++mod admission {
++    use super::*;
++    use time::macros::date;
++
++    #[test]
++    fn bhccn_dates_must_land_on_nodes() {
++        let coupon = date!(2026 - 10 - 15);
++        for (origin, steps, node) in [
++            (date!(2026 - 05 - 01), 2176, 167),
++            (date!(2026 - 05 - 05), 2172, 163),
++        ] {
++            let grid = UniformGrid {
++                origin,
++                horizon: date!(2032 - 04 - 15),
++                steps,
++            };
++            assert_eq!(grid.node(coupon).unwrap(), node);
++            assert_eq!(grid.node(origin).unwrap(), 0);
++            assert_eq!(grid.node(grid.horizon).unwrap(), steps);
++            assert!(UniformGrid { steps: 200, ..grid }.node(coupon).is_err());
++            assert!(
++                UniformGrid {
++                    steps: usize::MAX,
++                    ..grid
++                }
++                .node(coupon)
++                .is_err()
++            );
++            assert!(UniformGrid { steps: 0, ..grid }.node(coupon).is_err());
++            assert!(grid.node(date!(2026 - 04 - 30)).is_err());
++            assert!(grid.node(date!(2032 - 04 - 16)).is_err());
++        }
++    }
++}
+diff --git a/finstack-quant/valuations/fixed-income/src/bond/pricing/tree/bond_valuator/rollback.rs b/finstack-quant/valuations/fixed-income/src/bond/pricing/tree/bond_valuator/rollback.rs
+--- a/finstack-quant/valuations/fixed-income/src/bond/pricing/tree/bond_valuator/rollback.rs
++++ b/finstack-quant/valuations/fixed-income/src/bond/pricing/tree/bond_valuator/rollback.rs
+@@ -455,6 +455,10 @@
+ }
+
+ impl TreeValuator for BondValuator {
++    fn pointwise_exercise(&self) -> bool {
++        true
++    }
++
+     fn value_at_maturity(&self, state: &NodeState) -> Result<f64> {
+         Ok(self.claim_at_maturity(state)?.value())
+     }
+diff --git a/finstack-quant/models/src/trees/tree_framework.rs b/finstack-quant/models/src/trees/tree_framework.rs
+--- a/finstack-quant/models/src/trees/tree_framework.rs
++++ b/finstack-quant/models/src/trees/tree_framework.rs
+@@ -20,6 +20,12 @@
+
+ /// Trait for instrument-specific valuation logic on a tree
+ pub trait TreeValuator: Send + Sync {
++    /// Whether short-rate rollback must resolve exercise at each node
++    /// without interpolating the decision across neighboring states.
++    fn pointwise_exercise(&self) -> bool {
++        false
++    }
++
+     /// Calculate the instrument's value at a terminal node (maturity).
+     ///
+     /// # Arguments
+@@ -168,6 +174,7 @@
+     claims: &[NodeClaim],
+     values: &mut [f64],
+     scratch: &mut LevelResolveScratch,
++    pointwise: bool,
+ ) -> Result<()> {
+     if claims.len() != values.len() {
+         return Err(finstack_quant_core::Error::Validation(
+@@ -194,9 +201,9 @@
+         any_cap |= has_cap;
+         all_cap &= has_cap;
+     }
+-    if !any_floor && !any_cap {
++    if pointwise || (!any_floor && !any_cap) {
+         for (value, claim) in values.iter_mut().zip(claims) {
+-            *value = checked_node(claim.hold + claim.cashflow)?;
++            *value = checked_node(claim.value())?;
+         }
+         return Ok(());
+     }
+@@ -265,7 +272,7 @@
+ ///
+ /// Rejects mismatched lengths and nonfinite claims, exercise thresholds or values.
+ pub fn resolve_level(claims: &[NodeClaim], values: &mut [f64]) -> Result<()> {
+-    resolve_level_with_scratch(claims, values, &mut LevelResolveScratch::default())
++    resolve_level_with_scratch(claims, values, &mut LevelResolveScratch::default(), false)
+ }
+
+ /// State handed to a [`TreeValuator`] at one lattice node.
+diff --git a/finstack-quant/models/src/trees/short_rate_tree/pricing.rs b/finstack-quant/models/src/trees/short_rate_tree/pricing.rs
+--- a/finstack-quant/models/src/trees/short_rate_tree/pricing.rs
++++ b/finstack-quant/models/src/trees/short_rate_tree/pricing.rs
+@@ -209,7 +209,12 @@
+                 claims.push(valuator.claim_at_node(&state, continuation, dt)?);
+             }
+             scratch.resize(num_nodes, 0.0);
+-            resolve_level_with_scratch(&claims, &mut scratch[..num_nodes], &mut resolve_scratch)?;
++            resolve_level_with_scratch(
++                &claims,
++                &mut scratch[..num_nodes],
++                &mut resolve_scratch,
++                valuator.pointwise_exercise(),
++            )?;
+             if let Some(rec) = capture.as_mut().filter(|_| retain) {
+                 self.capture_level(rec, step, &claims, &scratch, &discounts);
+                 for parent in 0..num_nodes {
+@@ -267,7 +272,12 @@
+                 claims.push(valuator.claim_at_node(&state, continuation, dt)?);
+             }
+             values.pop();
+-            resolve_level_with_scratch(&claims, &mut values, &mut resolve_scratch)?;
++            resolve_level_with_scratch(
++                &claims,
++                &mut values,
++                &mut resolve_scratch,
++                valuator.pointwise_exercise(),
++            )?;
+             if let Some(rec) = capture.as_mut().filter(|_| retain) {
+                 self.capture_level(rec, step, &claims, &values, &discounts);
+                 for parent in 0..=step {
+diff --git a/finstack-quant/valuations/tests/golden/pricing_common.rs b/finstack-quant/valuations/tests/golden/pricing_common.rs
+--- a/finstack-quant/valuations/tests/golden/pricing_common.rs
++++ b/finstack-quant/valuations/tests/golden/pricing_common.rs
+@@ -815,3 +815,113 @@
+         assert_close(registry_result.measures["dv01"], combined, 1e-8);
+     }
+ }
++#[cfg(test)]
++mod bond_candidate {
++    use super::*;
++    use finstack_quant_valuations::instruments::PricingOptions;
++    use serde_json::{Value, json};
++
++    // Inputs and high-precision controls are precomputed outside the test.
++    #[test]
++    fn strict_exercise_control() {
++        let case: Value =
++            serde_json::from_str(include_str!("../fixtures/strict-exercise.json")).unwrap();
++        let market: MarketContext = serde_json::from_value(case["market"].clone()).unwrap();
++        let parsed =
++            parse_boxed_instrument_from_json(&case["instrument"].to_string(), None, None).unwrap();
++        let result = price_instrument(
++            &parsed,
++            &market,
++            "2025-01-07",
++            "tree",
++            &[
++                "embedded_option_value".to_string(),
++                "option_free_ytm".to_string(),
++            ],
++            PricingOptions::default(),
++        )
++        .expect("365 daily steps");
++        for (key, actual) in [
++            ("npv", result.value.amount()),
++            (
++                "embedded_option_value",
++                result.measures["embedded_option_value"],
++            ),
++            ("option_free_ytm", result.measures["option_free_ytm"]),
++        ] {
++            let target = case["expected"][key].as_f64().expect("independent target");
++            let tolerance = case["tolerances"][key]["abs"].as_f64().expect("tolerance");
++            assert!(
++                (actual - target).abs() <= tolerance,
++                "{key}: {actual} vs {target}"
++            );
++        }
++    }
++
++    #[test]
++    #[ignore = "daily and twice-daily BDT settlement solves exceed the 60s default budget"]
++    fn bhccn_admission_and_valuation() {
++        let case: Value = serde_json::from_str(include_str!(
++            "data/pricing/bloomberg/bond/bhccn_10_2032_callable_bloomberg.json"
++        ))
++        .unwrap();
++        let market =
++            resolve_market(&serde_json::from_value(case["market"].clone()).unwrap()).unwrap();
++        for (date, steps, lag, err) in [
++            ("2026-05-01", 200, 2, Some("off-grid bond event")),
++            ("2026-05-05", 200, 0, Some("off-grid bond event")),
++            ("2026-05-01", 2176, 2, Some("available at the model origin")),
++            ("2026-05-01", 4352, 2, Some("available at the model origin")),
++            ("2026-05-05", 2172, 0, None),
++            ("2026-05-05", 4344, 0, None),
++        ] {
++            for quote in [
++                json!({"quoted_oas":0.04771}),
++                json!({"quoted_clean_price_pct":103.3975}),
++            ] {
++                let mut input = case["instrument"].clone();
++                let spec = &mut input["instrument"]["spec"];
++                spec["settlement_days"] = json!(lag);
++                spec["instrument_pricing_overrides"]["model_config"]["tree_steps"] = json!(steps);
++                spec["instrument_pricing_overrides"]["market_quotes"] = quote.clone();
++                let parsed =
++                    parse_boxed_instrument_from_json(&input.to_string(), None, None).unwrap();
++                let mut keys = vec!["embedded_option_value".to_string()];
++                if date == "2026-05-05" {
++                    keys.extend(["option_free_ytm".to_string(), "oas".to_string()]);
++                }
++                let actual = price_instrument(
++                    &parsed,
++                    &market,
++                    date,
++                    "tree",
++                    &keys,
++                    PricingOptions::default(),
++                );
++                // On the clean-quote path the settlement OAS solve comes
++                // first. A day-aligned May 1 grid has the wrong count for
++                // May 5. The fixed-spread path instead reaches the source check.
++                let err = if matches!(steps, 2176 | 4352)
++                    && quote.get("quoted_clean_price_pct").is_some()
++                {
++                    Some("off-grid bond event")
++                } else {
++                    err
++                };
++                if let Some(expected) = err {
++                    let message = actual.err().expect("invalid grid or market").to_string();
++                    println!("{date}, {steps}, {quote}: {message}");
++                    assert!(message.contains(expected), "{message}");
++                } else {
++                    let result = actual.expect("qualified grid and source");
++                    println!(
++                        "{date}, {steps}, {quote}: {:?} {:?}",
++                        result.value, result.measures
++                    );
++                    assert!(result.measures["embedded_option_value"] < 0.0);
++                    assert!(result.measures["option_free_ytm"].is_finite());
++                }
++            }
++        }
++    }
++}
+diff --git a/finstack-quant/valuations/tests/fixtures/strict-exercise.json b/finstack-quant/valuations/tests/fixtures/strict-exercise.json
+new file mode 100644
+--- /dev/null
++++ b/finstack-quant/valuations/tests/fixtures/strict-exercise.json
+@@ -0,0 +1,85 @@
++{
++  "source": "Independent 32- and 56-digit Decimal Arrow-Debreu induction for the dated BDT tree with simple per-node compounding and zero OAS. See docs/vendor-reconciliation/bond.md.",
++  "valuation_date": "2025-01-07",
++  "model": "tree",
++  "market": {
++    "schema_version": 1,
++    "curves": [
++      {
++        "id": "USD-OIS",
++        "base": "2025-01-07",
++        "day_count": "act_365f",
++        "interp_style": "log_linear",
++        "extrapolation": "extend",
++        "knot_points": [[0.0, 1.0], [1.0, 0.951229424500714]],
++        "rate_calibration": null,
++        "type": "discount"
++      }
++    ],
++    "credit_indices": [],
++    "dividends": [],
++    "fx": null,
++    "fx_delta_vol_surfaces": [],
++    "hierarchy": null,
++    "inflation_indices": [],
++    "prices": {},
++    "series": [],
++    "surfaces": [],
++    "vol_cubes": []
++  },
++  "instrument": {
++    "schema": "finstack_quant.instrument/1",
++    "instrument": {
++      "type": "bond",
++      "spec": {
++        "id": "USD-BDT-DAILY",
++        "notional": { "amount": "1000000", "currency": "USD" },
++        "issue_date": "2025-01-07",
++        "maturity": "2026-01-07",
++        "cashflow_spec": {
++          "fixed": {
++            "rate": "0.10",
++            "frequency": { "count": 6, "unit": "months" },
++            "day_count": "30_360",
++            "business_day_convention": "unadjusted",
++            "calendar_id": "weekends_only"
++          }
++        },
++        "quote_compounding": { "periodic": 2 },
++        "discount_curve_id": "USD-OIS",
++        "instrument_pricing_overrides": {
++          "market_quotes": { "quoted_oas": 0.0 },
++          "model_config": {
++            "tree_steps": 365,
++            "tree_model": "black_derman_toy",
++            "bdt_sigma": 0.15,
++            "oas_quote_compounding": { "periodic": 2 }
++          }
++        },
++        "call_put": {
++          "calls": [
++            {
++              "start": "2025-07-07",
++              "end": "2025-07-07",
++              "price_pct_of_par": 102.5
++            }
++          ],
++          "puts": []
++        },
++        "attributes": { "meta": {}, "tags": [] },
++        "settlement_days": 0,
++        "ex_coupon_days": 0
++      }
++    }
++  },
++  "expected": {
++    "npv": 1046991.2209166099,
++    "embedded_option_value": -575.1917474260267,
++    "option_free_ytm": 0.05062019881076124
++  },
++  "tolerances": {
++    "npv": { "abs": 0.00001 },
++    "embedded_option_value": { "abs": 0.00001 },
++    "option_free_ytm": { "abs": 1e-10 }
++  }
++}

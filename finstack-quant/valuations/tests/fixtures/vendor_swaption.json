@@ -1,0 +1,49 @@
+{
+  "source": "Independent USD-SOFR bootstrap and QuantLib 1.44.1 BachelierCalculator at the three 2026-12-16 printed normal quotes. USD per 0.01 normal volatility for vega, USD per unit forward and squared unit forward for delta and gamma. See docs/vendor-reconciliation/swaption.md.",
+  "forward": 0.044101234761095204,
+  "annuity": 4.254085541829459,
+  "tolerances": {
+    "forward": 2e-12,
+    "annuity": 2e-10,
+    "npv": 0.0001,
+    "vega": 0.0001,
+    "delta": 0.01,
+    "gamma": 1.0
+  },
+  "payer": {
+    "npv": 78642.71536757644,
+    "vega": 144483.74032970972,
+    "delta": 12134239.379648913,
+    "gamma": 1389667599.5932453
+  },
+  "atm_payer": {
+    "npv": 174346.73740129996,
+    "vega": 169713.45870800267,
+    "delta": 21270435.574638724,
+    "gamma": 1652034057.3153186
+  },
+  "atm_receiver": {
+    "npv": 174346.53486023718,
+    "vega": 169713.45870800267,
+    "delta": -21270419.84365587,
+    "gamma": 1652034057.3153186
+  },
+  "scenarios": [
+    {
+      "shift": 1.0397e-05,
+      "npv": 78792.95926787463
+    },
+    {
+      "shift": -1.0397e-05,
+      "npv": 78492.51982139892
+    },
+    {
+      "shift": 0.0001,
+      "npv": 80089.77031818533
+    },
+    {
+      "shift": -0.0001,
+      "npv": 77200.1339216183
+    }
+  ]
+}

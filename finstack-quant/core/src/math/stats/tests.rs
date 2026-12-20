@@ -969,6 +969,137 @@ fn scaled_sum_dot_and_norms_preserve_cancellation_and_extremes() {
 }
 
 #[test]
+fn centering_extrema_preserve_coordinates_and_first_anchor_estimators() {
+    // Endpoints 4 apart, mean midway and sample SD 2. The centered
+    // coordinates are exact quarters on the 2^3 grid. The first entry
+    // deliberately differs from the origin in every row.
+    for (values, origin, reference, coordinate, ratio) in [
+        ([8., 4., 6.], 4., 5., 0.25, 0.5),
+        ([-8., -4., -6.], -4., -5., -0.25, -0.5),
+        ([6., 8., 4.], 4., 7., 0., -0.5),
+        ([-6., -8., -4.], -4., -7., 0., 0.5),
+    ] {
+        let fit = CenterScale::fit(&values).unwrap();
+        assert_eq!(fit.origin(), origin);
+        assert_eq!(fit.exponent(), 3);
+        assert_eq!(fit.centered_scaled(values[0]).unwrap(), coordinate);
+        assert_eq!(variance(&values).unwrap(), Some(4.0));
+        assert_eq!(
+            excess_risk_ratio(&values, reference, true, 1.).unwrap(),
+            ScaledRatioOutcome::Finite(ratio)
+        );
+    }
+    // First-to-last difference overflows here. The midpoint zero and
+    // half-sized sample SD are both representable on the fallback grid.
+    let extremes = [f64::MAX, 0., f64::MIN];
+    let fit = CenterScale::fit(&extremes).unwrap();
+    assert_eq!(fit.origin(), 0.);
+    assert_eq!(fit.exponent(), 1024);
+    assert_eq!(fit.mean(), 0.);
+    assert_eq!(
+        scaled_std_dev(&extremes, true, 0.5).unwrap(),
+        Some(8.988_465_674_311_579e307)
+    );
+    assert_eq!(correlation(&extremes, &[-1., 0., 1.]).unwrap(), Some(-1.));
+}
+
+#[test]
+fn exact_excess_keeps_the_grid_through_final_scaling() {
+    // Each total is the exact sum of the original observations less
+    // three times the reference. With a unit hurdle the total is 2^-52,
+    // even though the physical mean rounds to the hurdle.
+    let values = [0., 2., 1.000_000_000_000_000_2];
+    assert_eq!(
+        scaled_mean_excess(&values, 1., 3.).unwrap(),
+        Some(2.220_446_049_250_313e-16)
+    );
+    // Sample SD differs from one by less than 2^-104. The return ratio
+    // and downside ratio with one shortfall of 1 round to these values.
+    let ScaledRatioOutcome::Finite(sharpe) = excess_risk_ratio(&values, 1., true, 1.).unwrap()
+    else {
+        panic!("expected finite ratio")
+    };
+    assert!((sharpe - 7.401_486_830_834_377e-17).abs() <= 3e-32);
+    let ScaledRatioOutcome::Finite(sortino) = downside_risk_ratio(&values, 1., 1.).unwrap() else {
+        panic!("expected finite ratio")
+    };
+    assert!((sortino - 1.281_975_124_255_709_2e-16).abs() <= 6e-32);
+
+    // The first two full-width terms cancel. Scaling by three restores
+    // the one-unit residual that the physical mean would round to zero.
+    let wide = [f64::MAX, f64::MIN, f64::from_bits(1)];
+    assert_eq!(mean(&wide).unwrap(), Some(0.0));
+    assert_eq!(
+        scaled_mean_excess(&wide, 0., 3.).unwrap(),
+        Some(f64::from_bits(1))
+    );
+    assert!(scaled_mean_excess(&wide, 0., 1.).is_err());
+    assert_eq!(
+        scaled_mean_excess(&[f64::MAX], f64::MIN, 0.25).unwrap(),
+        Some(8.988_465_674_311_579e307)
+    );
+    assert_eq!(
+        downside_deviation_scaled(&[f64::MIN], f64::MAX, 0.25).unwrap(),
+        Some(8.988_465_674_311_579e307)
+    );
+}
+
+#[test]
+fn risk_ratio_checks_nonfinite_values_before_short_sample_dispatch() {
+    use crate::{Error, InputError, NonFiniteKind};
+    for sample in [&[][..], &[0.], &[0., 1.]] {
+        assert!(matches!(
+            scaled_mean_excess(sample, f64::INFINITY, 0.),
+            Err(Error::Input(InputError::NonFiniteValue {
+                kind: NonFiniteKind::PosInfinity
+            }))
+        ));
+    }
+    assert!(matches!(
+        scaled_mean_excess(&[0., f64::NAN], f64::INFINITY, 0.),
+        Err(Error::Input(InputError::NonFiniteValue {
+            kind: NonFiniteKind::NaN
+        }))
+    ));
+    assert!(matches!(
+        excess_risk_ratio(&[f64::NAN], 0., true, 1.),
+        Err(Error::Input(InputError::NonFiniteValue {
+            kind: NonFiniteKind::NaN
+        }))
+    ));
+    assert!(matches!(
+        excess_risk_ratio(&[1., f64::NEG_INFINITY, f64::NAN], 0., true, 1.),
+        Err(Error::Input(InputError::NonFiniteValue {
+            kind: NonFiniteKind::NegInfinity
+        }))
+    ));
+    assert!(matches!(
+        excess_risk_ratio(&[f64::NEG_INFINITY], f64::INFINITY, true, -1.),
+        Err(Error::Input(InputError::NonFiniteValue {
+            kind: NonFiniteKind::PosInfinity
+        }))
+    ));
+    assert!(matches!(
+        excess_risk_ratio(&[f64::NAN], 0., true, -1.),
+        Err(Error::Validation(_))
+    ));
+    for values in [&[][..], &[0.0]] {
+        assert_eq!(
+            excess_risk_ratio(values, 0., true, 1.).unwrap(),
+            ScaledRatioOutcome::Insufficient
+        );
+    }
+    assert_eq!(
+        excess_risk_ratio(&[-0., 0.], 0., true, 1.).unwrap(),
+        ScaledRatioOutcome::ZeroDispersion { numerator_sign: 0 }
+    );
+    assert_eq!(
+        excess_risk_ratio(&[-1.], 0., false, 1.).unwrap(),
+        ScaledRatioOutcome::ZeroDispersion { numerator_sign: -1 }
+    );
+}
+
+#[test]
 fn center_scale_handles_large_offsets_extremes_subnormals_and_constants() {
     use super::CenterScale;
 
@@ -1101,23 +1232,29 @@ fn scaled_median_mad_and_quantile_bounds_cover_ties_and_extremes() {
     assert!(!zero_mad.is_constant());
     assert_eq!(zero_mad.median(), 0.0);
     assert_eq!(zero_mad.mad().unwrap(), 0.0);
-    assert_eq!(zero_mad.standardized_deviation(0.0).unwrap(), None);
-    assert_eq!(zero_mad.standardized_deviation(1.0).unwrap(), None);
-    assert!(zero_mad.exceeds_scaled_threshold(1.0, 3.0).unwrap());
-    assert!(!zero_mad.exceeds_scaled_threshold(0.0, 3.0).unwrap());
+    assert_eq!(zero_mad.standardized_deviation(0.0, 1.0).unwrap(), None);
+    assert_eq!(zero_mad.standardized_deviation(1.0, 1.0).unwrap(), None);
+    assert!(zero_mad.exceeds_scaled_threshold(1.0, 3.0, 1.0).unwrap());
+    assert!(!zero_mad.exceeds_scaled_threshold(0.0, 3.0, 1.0).unwrap());
 
     let constant = scaled_median_mad(&[4.0, 4.0, 4.0]).unwrap().unwrap();
     assert!(constant.is_constant());
-    assert_eq!(constant.standardized_deviation(4.0).unwrap(), Some(0.0));
-    assert!(!constant.exceeds_scaled_threshold(4.0, 0.0).unwrap());
+    assert_eq!(
+        constant.standardized_deviation(4.0, 1.0).unwrap(),
+        Some(0.0)
+    );
+    assert!(!constant.exceeds_scaled_threshold(4.0, 0.0, 1.0).unwrap());
 
     let extreme = scaled_median_mad(&[-1.0e308, 0.0, 1.0e308])
         .unwrap()
         .unwrap();
     assert_eq!(extreme.median(), 0.0);
     assert_eq!(extreme.mad().unwrap(), 1.0e308);
-    assert_eq!(extreme.standardized_deviation(1.0e308).unwrap(), Some(1.0));
-    assert!(!extreme.exceeds_scaled_threshold(1.0e308, 1.0).unwrap());
+    assert_eq!(
+        extreme.standardized_deviation(1.0e308, 1.0).unwrap(),
+        Some(1.0)
+    );
+    assert!(!extreme.exceeds_scaled_threshold(1.0e308, 1.0, 1.0).unwrap());
 
     let bounds1 = quantile_bounds_sorted(&[0.0, 4.0, 8.0], 0.25, 0.75)
         .unwrap()
@@ -1314,12 +1451,39 @@ fn log_ratios_growth_and_excess_risk_match_reference_values() {
 
     // Slice 20: scaled volatility & Sharpe / Sortino ratios
     let u = f64::from_bits(1);
-    let sub_vol = scaled_std_dev(&[0.0, u], true, 252.0_f64.sqrt())
+    let sub_vol = scaled_std_dev(&[0.0, u], true, 15.874507866387544)
         .unwrap()
         .unwrap();
     assert_eq!(sub_vol, f64::from_bits(11));
 
-    let next_01 = 0.01_f64.next_up();
+    // Fixed binary64 sample inputs and a 90-digit decimal worksheet.
+    // Mean alone rounds to zero for [0, ±u], yet its risk ratio survives.
+    for (history, multiplier, expected, tolerance) in [
+        (
+            &[0.01, -0.01, 1e-20][..],
+            15.874507866387544,
+            5.291502622129181e-18,
+            2e-32,
+        ),
+        (
+            &[-0.01, 0.01, -1e-20],
+            15.874507866387544,
+            -5.291502622129181e-18,
+            2e-32,
+        ),
+        (&[0.0, u], 15.874507866387544, 11.224972160321824, 4e-14),
+        (&[0.0, -u], 15.874507866387544, -11.224972160321824, 4e-14),
+        (&[0.0, u], 1.0, std::f64::consts::FRAC_1_SQRT_2, 3e-16),
+        (&[0.0, -u], 1.0, -std::f64::consts::FRAC_1_SQRT_2, 3e-16),
+    ] {
+        let ScaledRatioOutcome::Finite(actual) =
+            excess_risk_ratio(history, 0.0, true, multiplier).unwrap()
+        else {
+            panic!("expected a finite quotient")
+        };
+        assert!((actual - expected).abs() <= tolerance, "{actual:e}");
+    }
+    let next_01 = 0.010000000000000002;
     let ratio = match excess_risk_ratio(&[0.01, next_01], 0.01, true, 1.0).unwrap() {
         ScaledRatioOutcome::Finite(v) => v,
         other => panic!("unexpected outcome: {other:?}"),
@@ -1336,7 +1500,7 @@ fn log_ratios_growth_and_excess_risk_match_reference_values() {
     let dd = downside_deviation_scaled(&[-0.02, 0.02, 0.0], 0.0, 1.0)
         .unwrap()
         .unwrap();
-    assert!((dd - (0.0004_f64 / 3.0).sqrt()).abs() < 1e-16);
+    assert!((dd - 0.011547005383792516).abs() < 1e-16);
     assert!(matches!(
         downside_risk_ratio(&[0.02, 0.03], 0.0, 1.0).unwrap(),
         ScaledRatioOutcome::ZeroDispersion { numerator_sign: 1 }

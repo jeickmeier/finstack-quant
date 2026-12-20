@@ -1,0 +1,11 @@
+{
+    "history_panel":{"dates":["2023-12-15","2024-01-15","2024-02-15","2024-03-15"],"spreads":{
+        "A":[0.0100,0.0101,0.0097,0.0100],
+        "B":[0.0100,0.0100,0.0098,0.0100],
+        "C":[0.0100,0.0100,0.0098,0.0100]
+    }},
+    "issuer_tags":{"tags":{"A":{"rating":"IG"},"B":{"rating":"IG"},"C":{"rating":"IG"}}},
+    "generic_factor":{"spec":{"name":"CDX","series_id":"cdx"},"values":[0.0050,0.0049,0.0049,0.0050]},
+    "as_of":"2024-03-15","as_of_spreads":{"A":0.0100,"B":0.0100,"C":0.0100},
+    "spread_durations":{"A":1e18,"B":1.0,"C":1.0},"idiosyncratic_overrides":{}
+}

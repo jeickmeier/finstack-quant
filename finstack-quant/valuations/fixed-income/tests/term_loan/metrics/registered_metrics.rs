@@ -157,6 +157,71 @@ fn test_oid_eir_rate_is_requestable_and_equals_the_amortization_side_output() {
 }
 
 #[test]
+fn oid_eir_rows_use_the_act360_clock_and_net_funding() -> finstack_quant_core::Result<()> {
+    use finstack_quant_cashflows::builder::{CashFlowMeta, CashFlowSchedule, Notional};
+    use finstack_quant_core::cashflow::{CFKind, CashFlowParams};
+    use finstack_quant_valuations_core::metrics::returns::YieldBasis;
+    use finstack_quant_valuations_fixed_income::loan_quotes::oid_eir_schedule_from_flows;
+
+    let start = date!(2025 - 01 - 01);
+    let first = date!(2025 - 06 - 30);
+    let maturity = date!(2025 - 12 - 27);
+    let usd = Currency::USD;
+    let schedule = CashFlowSchedule::from_flows(
+        vec![
+            CashFlowParams::new(first, None, Money::new(1.0, usd)?, CFKind::Fixed, 0.5, None)
+                .build()?,
+            CashFlowParams::new(
+                maturity,
+                None,
+                Money::new(1.0, usd)?,
+                CFKind::Fixed,
+                0.5,
+                None,
+            )
+            .build()?,
+            CashFlowParams::new(
+                maturity,
+                None,
+                Money::new(108.2, usd)?,
+                CFKind::Notional,
+                0.0,
+                None,
+            )
+            .with_principal(Money::new(-108.2, usd)?, maturity)
+            .build()?,
+        ],
+        Notional::par(108.2, usd)?,
+        DayCount::Act360,
+        CashFlowMeta::default(),
+    )?;
+    // Exact two-period ledger in dollars. Net lender funding 100, interest
+    // 5 and 5.20, coupons 1 and 1, principal 108.20. A half-year yield of
+    // 5% gives 10.25% effective on the 360-day clock.
+    let eir = oid_eir_schedule_from_flows(
+        &schedule,
+        &[(start, 8.2)],
+        Some((start, -108.2)),
+        YieldBasis::Act360,
+        usd,
+        true,
+    )?;
+    assert!((eir.effective_rate - 0.1025).abs() < 1e-10);
+    assert_eq!(eir.periods.len(), 2);
+    for (row, (date, amortization, balance)) in eir
+        .periods
+        .iter()
+        .zip([(first, 4.0, 104.0), (maturity, 4.2, 0.0)])
+    {
+        assert_eq!(row.date, date);
+        assert_eq!(row.closing_balance.currency(), usd);
+        assert!((row.oid_amortization.amount() - amortization).abs() < 1e-8);
+        assert!((row.closing_balance.amount() - balance).abs() < 1e-8);
+    }
+    Ok(())
+}
+
+#[test]
 fn test_embedded_option_value_zero_for_non_callable() {
     let loan = term_loan(None, false);
     let eov = metric(

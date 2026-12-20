@@ -220,12 +220,14 @@ pub struct PanelTransformSpec {
 #[serde(tag = "family", rename_all = "snake_case", deny_unknown_fields)]
 pub enum PanelOperation {
     /// Time-series operation evaluated within each entity.
+    #[schemars(transform = crate::schema::timeseries_params)]
     Timeseries {
         /// Output column name. Must not be the reserved name `values`.
         name: String,
         /// Operation to evaluate.
         op: TimeSeriesOp,
-        /// Optional operation parameters.
+        /// Numeric parameters for the selected operation. Omit unused keys.
+        #[schemars(with = "std::collections::BTreeMap<String, f64>")]
         #[serde(
             default,
             deserialize_with = "deserialize_non_null_optional_value",
@@ -239,12 +241,14 @@ pub enum PanelOperation {
         input: Option<String>,
     },
     /// Cross-sectional operation evaluated within each time partition.
+    #[schemars(transform = crate::schema::cross_sectional_params)]
     CrossSectional {
         /// Output column name. Must not be the reserved name `values`.
         name: String,
         /// Operation to evaluate.
         op: CrossSectionalOp,
-        /// Optional operation parameters.
+        /// Numeric parameters for the selected operation. Omit unused keys.
+        #[schemars(with = "std::collections::BTreeMap<String, f64>")]
         #[serde(
             default,
             deserialize_with = "deserialize_non_null_optional_value",

@@ -26,10 +26,11 @@
 //! All keyed maps are [`std::collections::BTreeMap`] so the output is byte-stable for byte-stable
 //! input. The function performs no I/O and reads no global state.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::credit::hierarchy::{
-    CreditFactorModel, HierarchyDimension, IssuerBetaRow, IssuerBetas, IssuerTags,
+    CreditFactorModel, CreditHierarchySpec, HierarchyDimension, IssuerBetas, IssuerProxy,
+    IssuerTags, dimension_key, valid_segment,
 };
 use crate::credit::units::{decimal_to_bp, validate_decimal_spread};
 use finstack_quant_core::dates::Date;
@@ -52,11 +53,31 @@ pub struct LevelValuesAtDate {
     pub values: BTreeMap<String, f64>,
 }
 
+/// Frozen issuer metadata needed to identify each level's contributors.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SnapshotIssuer {
+    /// Model or explicitly authorized taxonomy.
+    pub tags: IssuerTags,
+    /// Applied generic and per-level loadings.
+    pub betas: IssuerBetas,
+    /// Structural exclusions in model order, independent of estimated zeros.
+    pub folded: Vec<bool>,
+    /// Authorization source for an issuer outside the calibrated universe.
+    pub proxy_source: Option<String>,
+    /// Sourced spread duration in years for DTS weighting.
+    pub spread_duration: Option<f64>,
+}
+
 /// Snapshot of all hierarchy-level factor values at a single date,
 /// produced from observed issuer spreads.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LevelsAtDate {
+    /// Content identity of the frozen credit model.
+    pub basis: String,
+    /// Resolved assignments of observed issuers, including admitted proxies.
+    pub issuers: BTreeMap<IssuerId, SnapshotIssuer>,
     /// Date the spreads were observed.
     #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub date: Date,
@@ -73,6 +94,12 @@ pub struct LevelsAtDate {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LevelValuesDelta {
+    /// Buckets present only at the end of the period.
+    pub entered_buckets: Vec<String>,
+    /// Buckets present only at the start of the period.
+    pub exited_buckets: Vec<String>,
+    /// Continuing buckets with a change in contributing issuers.
+    pub changed_membership: Vec<String>,
     /// Zero-based level index, mirroring [`LevelValuesAtDate::level_index`].
     pub level_index: usize,
     /// Dimension for this level.
@@ -84,11 +111,15 @@ pub struct LevelValuesDelta {
 
 /// Difference between two [`LevelsAtDate`] snapshots.
 ///
-/// Only issuers and buckets present in **both** snapshots are included so that
-/// the linear reconciliation invariant on `ΔS_i` holds for every entry.
+/// Issuer and bucket deltas are restricted to continuing names so that
+/// the linear reconciliation invariant on `ΔS_i` holds for every common entry.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PeriodDecomposition {
+    /// Issuers appearing only at the end of the period.
+    pub entered_issuers: Vec<IssuerId>,
+    /// Issuers appearing only at the start of the period.
+    pub exited_issuers: Vec<IssuerId>,
     /// Earlier snapshot date.
     #[schemars(with = "finstack_quant_core::wire::DateWire")]
     pub from: Date,
@@ -127,6 +158,18 @@ fn level_out_of_range(level_index: usize, n_levels: usize) -> finstack_quant_cor
     finstack_quant_core::Error::Validation(format!(
         "level_index {level_index} out of range (n_levels={n_levels})"
     ))
+}
+
+type Membership<'a> = Vec<BTreeMap<String, Vec<&'a IssuerId>>>;
+
+fn only_in<K: Ord + Clone, V>(a: &BTreeMap<K, V>, b: &BTreeMap<K, V>) -> Vec<K> {
+    a.keys().filter(|k| !b.contains_key(*k)).cloned().collect()
+}
+
+fn consistent_changes<K: Ord, V>(common: &BTreeMap<K, V>, entered: &[K], exited: &[K]) -> bool {
+    [entered, exited].iter().all(|ids| {
+        ids.windows(2).all(|w| w[0] < w[1]) && ids.iter().all(|id| !common.contains_key(id))
+    }) && entered.iter().all(|id| exited.binary_search(id).is_err())
 }
 
 impl LevelsAtDate {
@@ -177,7 +220,7 @@ impl LevelsAtDate {
         to_json_text(self, "LevelsAtDate")
     }
 
-    /// Reject any non-finite generic, bucket, or adder value.
+    /// Check basis, issuer metadata, bucket membership and finite values.
     ///
     /// `serde_json` encodes `NaN`/`±inf` as `null`, so [`Self::from_json`]
     /// and [`Self::to_json`] call this on every round trip.
@@ -187,8 +230,58 @@ impl LevelsAtDate {
     /// Returns [`finstack_quant_core::Error::Validation`] naming the first
     /// non-finite field.
     pub fn validate(&self) -> finstack_quant_core::Result<()> {
+        self.validated_membership().map(|_| ())
+    }
+
+    fn validated_membership(&self) -> finstack_quant_core::Result<Membership<'_>> {
         validate_f64_finite(self.generic, "generic")?;
-        for level in &self.by_level {
+        require_with(
+            !self.basis.trim().is_empty() && self.issuers.keys().eq(self.adder.keys()),
+            || "snapshot requires a model basis and exact issuer coverage".into(),
+        )?;
+        let hierarchy = CreditHierarchySpec {
+            levels: self.by_level.iter().map(|l| l.dimension.clone()).collect(),
+        };
+        let n = self.by_level.len();
+        let mut members: Membership<'_> = vec![BTreeMap::new(); n];
+        for (issuer, row) in &self.issuers {
+            require_with(
+                !issuer.as_str().trim().is_empty()
+                    && row.folded.len() == n
+                    && row.betas.levels.len() == n
+                    && row.betas.pc.is_finite()
+                    && row
+                        .betas
+                        .levels
+                        .iter()
+                        .zip(&row.folded)
+                        .all(|(&v, &fold)| v.is_finite() && (!fold || v == 0.0))
+                    && row
+                        .proxy_source
+                        .as_ref()
+                        .is_none_or(|s| !s.trim().is_empty())
+                    && row.spread_duration.is_none_or(|d| d.is_finite() && d > 0.0),
+                || format!("invalid snapshot metadata for {issuer}"),
+            )?;
+            let paths = hierarchy.bucket_paths(&row.tags).map_err(|key| {
+                finstack_quant_core::Error::Validation(format!("invalid {key} for {issuer}"))
+            })?;
+            for (level, path) in paths.into_iter().enumerate() {
+                if !row.folded[level] {
+                    members[level].entry(path).or_default().push(issuer);
+                }
+            }
+        }
+        let mut dimensions = BTreeSet::new();
+        for (i, level) in self.by_level.iter().enumerate() {
+            let key = dimension_key(&level.dimension);
+            require_with(
+                level.level_index == i
+                    && valid_segment(key)
+                    && dimensions.insert(key)
+                    && members[i].keys().eq(level.values.keys()),
+                || format!("inconsistent snapshot membership at level {i}"),
+            )?;
             for (bucket, value) in &level.values {
                 require_with(value.is_finite(), || {
                     format!(
@@ -206,7 +299,7 @@ impl LevelsAtDate {
                 )
             })?;
         }
-        Ok(())
+        Ok(members)
     }
 }
 
@@ -258,7 +351,7 @@ impl PeriodDecomposition {
         to_json_text(self, "PeriodDecomposition")
     }
 
-    /// Reject any non-finite generic, bucket, or adder delta.
+    /// Validate dates, issuer and bucket changes, and all deltas.
     ///
     /// See [`LevelsAtDate::validate`] for the rationale.
     ///
@@ -268,7 +361,44 @@ impl PeriodDecomposition {
     /// non-finite field.
     pub fn validate(&self) -> finstack_quant_core::Result<()> {
         validate_f64_finite(self.d_generic, "d_generic")?;
-        for level in &self.by_level {
+        require_with(
+            self.from <= self.to
+                && consistent_changes(&self.d_adder, &self.entered_issuers, &self.exited_issuers)
+                && self
+                    .d_adder
+                    .keys()
+                    .chain(&self.entered_issuers)
+                    .chain(&self.exited_issuers)
+                    .all(|id| !id.as_str().trim().is_empty()),
+            || "invalid period dates or issuer changes".into(),
+        )?;
+        let mut dimensions = BTreeSet::new();
+        for (i, level) in self.by_level.iter().enumerate() {
+            let key = dimension_key(&level.dimension);
+            require_with(
+                level.level_index == i
+                    && valid_segment(key)
+                    && dimensions.insert(key)
+                    && consistent_changes(
+                        &level.deltas,
+                        &level.entered_buckets,
+                        &level.exited_buckets,
+                    )
+                    && level.changed_membership.windows(2).all(|w| w[0] < w[1])
+                    && level
+                        .changed_membership
+                        .iter()
+                        .all(|k| level.deltas.contains_key(k))
+                    && level
+                        .deltas
+                        .keys()
+                        .chain(&level.entered_buckets)
+                        .chain(&level.exited_buckets)
+                        .all(|path| {
+                            path.split('.').count() == i + 1 && path.split('.').all(valid_segment)
+                        }),
+                || format!("invalid period bucket changes at level {i}"),
+            )?;
             for (bucket, value) in &level.deltas {
                 require_with(value.is_finite(), || {
                     format!(
@@ -296,14 +426,22 @@ impl PeriodDecomposition {
 #[non_exhaustive]
 pub enum DecompositionError {
     /// An issuer appeared in `observed_spreads` but had no
-    /// [`IssuerBetaRow`] in the model and no entry in `runtime_tags`.
+    /// [`super::hierarchy::IssuerBetaRow`] in the model and no entry in `proxies`.
     #[error(
         "issuer {issuer_id} is not in CreditFactorModel.issuer_betas and no \
-         runtime_tags entry was supplied"
+         authorized proxy was supplied"
     )]
     UnknownIssuer {
         /// The issuer that could not be resolved.
         issuer_id: IssuerId,
+    },
+    /// An explicit proxy was malformed or contradicted the model.
+    #[error("invalid credit proxy for issuer {issuer_id}: {reason}")]
+    InvalidProxy {
+        /// Identity for which the proxy would be applied.
+        issuer_id: IssuerId,
+        /// Invalid authorization, taxonomy, duration, loading or factor axis.
+        reason: String,
     },
     /// An issuer (model-resident or runtime-supplied) was missing the tag for
     /// a hierarchy dimension.
@@ -364,7 +502,7 @@ pub enum DecompositionError {
 
 impl DecompositionError {
     /// Classify this error for host-language exception mapping: an issuer
-    /// with no model row or runtime tags is a not-found error, an internally
+    /// with no model row or authorized proxy is a not-found error, an internally
     /// inconsistent model a computation error, and every other variant
     /// rejects the input (validation).
     #[must_use]
@@ -374,21 +512,13 @@ impl DecompositionError {
             Self::UnknownIssuer { .. } => ErrorKind::NotFound,
             Self::ModelInconsistent { .. } => ErrorKind::Computation,
             Self::MissingTag { .. }
+            | Self::InvalidProxy { .. }
             | Self::SnapshotShapeMismatch { .. }
             | Self::DateMismatchInPeriod { .. }
             | Self::InvalidDecimalSpread { .. }
             | Self::InvalidDtsWeight { .. } => ErrorKind::Validation,
         }
     }
-}
-
-/// Indexes every issuer beta row by `issuer_id` for O(log n) lookup.
-fn index_issuer_betas(model: &CreditFactorModel) -> BTreeMap<&IssuerId, &IssuerBetaRow> {
-    let mut idx = BTreeMap::new();
-    for row in &model.issuer_betas {
-        idx.insert(&row.issuer_id, row);
-    }
-    idx
 }
 
 // decompose_levels
@@ -398,36 +528,23 @@ fn index_issuer_betas(model: &CreditFactorModel) -> BTreeMap<&IssuerId, &IssuerB
 ///
 /// # Algorithm
 ///
-/// 1. Validate the model: every `IssuerBetas.levels` must have length equal to
-///    `hierarchy.levels.len()`.
+/// 1. Check model validity and get its canonical snapshot identity. Reuse
+///    these checks until a mutable borrow invalidates the model state.
 /// 2. **PC peel.** For each issuer `i` with observed spread `S_i`, compute
 ///    `r_1_i = S_i - β_i^PC · observed_generic`.
 /// 3. **Level peel.** For each level `k` in `0..L`:
 ///    - Group issuers by their bucket path at level `k`
 ///      (e.g. `"IG.EU"` for level 1).
 ///    - Compute `L_k(g)` as the **weighted** mean of residuals in `g`
-///      (equal or DTS per [`CreditFactorModel::bucket_weighting`]).
+///      (equal or DTS per [`super::hierarchy::CreditModelData::bucket_weighting`]).
 ///    - Update `r_(k+2)_i = r_(k+1)_i - β_i^level_k · L_k(g_i^k)`.
 ///   4. The remaining residual `r_(L+1)_i` is the per-issuer adder.
 ///
 /// # Universe-difference handling (design §5.4)
 ///
-/// - An issuer in `observed_spreads` but absent from `model.issuer_betas` is
-///   accepted iff `runtime_tags` contains its tag map. Such an issuer is
-///   treated as `BucketOnly` (`β = 1`). For issuers that *do* have a model
-///   row, the row's tags are authoritative and any `runtime_tags` entry for
-///   them is ignored.
-/// - An issuer in `model.issuer_betas` but absent from `observed_spreads` is
-///   silently skipped.
-/// - A hierarchy bucket present in `model.anchor_state` but with no current
-///   issuers is omitted from the output (rather than emitting `0.0`),
-///   so that callers can distinguish "no data" from "data, value 0".
-///
-/// Note: `decompose_levels` only processes `observed_spreads`; an issuer in
-/// `observed_spreads` is always in some bucket of size ≥ 1 (its own residual).
-/// The §5.4 "β=0 fallback for empty bucket" applies at attribution time,
-/// not here.
-///
+/// Known issuers retain their model rows. Unknown issuers require explicit
+/// authorization for all active levels. Buckets with no contributors are
+/// absent from the output.
 /// # Arguments
 ///
 /// * `model` - Calibrated credit-factor model that defines hierarchy buckets,
@@ -439,15 +556,20 @@ fn index_issuer_betas(model: &CreditFactorModel) -> BTreeMap<&IssuerId, &IssuerB
 /// * `observed_generic` - Current generic principal-component factor value in
 ///   the same **decimal** units as `observed_spreads`.
 /// * `as_of` - Observation date attached to the resulting factor snapshot.
-/// * `runtime_tags` - Optional tags for issuers absent from `model`; supplied
-///   issuers use unit betas and model-resident issuer tags remain authoritative.
+/// * `proxies` - Optional authorized loadings and tags for new issuers on
+///   declared model axes. DTS weights require positive duration in years.
+///   Entries for known issuers are ignored. A proxy in the model's
+///   matching configuration also authorizes snapshots. If both sources
+///   name the same new issuer, they must agree.
 ///
 /// # Errors
 ///
 /// - [`DecompositionError::ModelInconsistent`] when an issuer's `betas.levels`
 ///   length disagrees with `hierarchy.levels.len()`.
 /// - [`DecompositionError::UnknownIssuer`] when an issuer is in
-///   `observed_spreads` but neither in the model nor in `runtime_tags`.
+///   `observed_spreads` but neither in the model nor in `proxies`.
+/// - [`DecompositionError::InvalidProxy`] for malformed or conflicting
+///   authorizations and undeclared proxy axes.
 /// - [`DecompositionError::MissingTag`] when an issuer's tags do not cover
 ///   every hierarchy dimension.
 /// - [`DecompositionError::InvalidDecimalSpread`] when a spread or the generic
@@ -460,10 +582,13 @@ pub fn decompose_levels(
     observed_spreads: &BTreeMap<IssuerId, f64>,
     observed_generic: f64,
     as_of: Date,
-    runtime_tags: Option<&BTreeMap<IssuerId, IssuerTags>>,
+    proxies: Option<&BTreeMap<IssuerId, IssuerProxy>>,
 ) -> Result<LevelsAtDate, DecompositionError> {
+    let inconsistent = |error: finstack_quant_core::Error| DecompositionError::ModelInconsistent {
+        reason: error.to_string(),
+    };
+    let basis = model.snapshot_basis().map_err(inconsistent)?;
     let num_levels = model.hierarchy.levels.len();
-    let beta_idx = index_issuer_betas(model);
 
     // Reject non-decimal inputs up front, then convert to bp so the peel
     // and every output (generic, bucket levels, adders) stay in bp.
@@ -486,98 +611,109 @@ pub fn decompose_levels(
     }
     let observed_spreads = &observed_spreads_bp;
 
-    // Step 0 — defensive shape check on model.issuer_betas. Cheap: O(N).
-    for row in &model.issuer_betas {
-        if row.betas.levels.len() != num_levels {
-            return Err(DecompositionError::ModelInconsistent {
-                reason: format!(
-                    "issuer {:?}: betas.levels.len() = {}, expected {num_levels}",
-                    row.issuer_id.as_str(),
-                    row.betas.levels.len()
-                ),
-            });
-        }
-    }
     let mut folded_owned: BTreeMap<IssuerId, Vec<bool>> = BTreeMap::new();
     for record in &model.diagnostics.fold_ups {
-        if record.level_index >= num_levels {
-            return Err(DecompositionError::ModelInconsistent {
-                reason: format!(
-                    "fold-up record for issuer {:?} has level_index {}, expected < {num_levels}",
-                    record.issuer_id.as_str(),
-                    record.level_index
-                ),
-            });
-        }
         folded_owned
             .entry(record.issuer_id.clone())
             .or_insert_with(|| vec![false; num_levels])[record.level_index] = true;
     }
-
-    // Pre-resolve, for every issuer in the input spread map, the
-    // (betas, tags) pair we need. Either the model row supplies both, or
-    // runtime_tags supplies tags and we synthesize unit betas.
-    //
-    // We materialize the unit-beta vector once and share it via reference
-    // to avoid an allocation per runtime issuer.
-    let unit = IssuerBetas::unit(num_levels);
-
-    struct Resolved<'a> {
-        betas: &'a IssuerBetas,
-        tags: &'a IssuerTags,
+    let axis: BTreeSet<_> = model.config.covariance.factor_ids().iter().collect();
+    if !axis.contains(&crate::FactorId::new(
+        crate::matching::CREDIT_GENERIC_FACTOR_ID,
+    )) {
+        return Err(DecompositionError::ModelInconsistent {
+            reason: "undeclared generic credit factor".into(),
+        });
     }
-
-    let mut resolved: BTreeMap<&IssuerId, Resolved<'_>> = BTreeMap::new();
-    for issuer in observed_spreads.keys() {
-        if let Some(row) = beta_idx.get(issuer) {
-            resolved.insert(
-                issuer,
-                Resolved {
-                    betas: &row.betas,
-                    tags: &row.tags,
-                },
-            );
-        } else if let Some(tags) = runtime_tags.and_then(|m| m.get(issuer)) {
-            resolved.insert(issuer, Resolved { betas: &unit, tags });
-        } else {
-            return Err(DecompositionError::UnknownIssuer {
-                issuer_id: issuer.clone(),
-            });
-        }
-    }
-
-    // Pre-compute every issuer's bucket path at every level. A missing tag at
-    // any level is a hard error here; we surface the canonical dimension key.
-    //
-    // bucket_paths[issuer][k] = "IG.EU.FIN" or analogous.
-    let mut bucket_paths: BTreeMap<IssuerId, Vec<String>> = BTreeMap::new();
-    for (issuer, r) in &resolved {
-        let paths = model.hierarchy.bucket_paths(r.tags).map_err(|dimension| {
-            DecompositionError::MissingTag {
-                issuer_id: (*issuer).clone(),
-                dimension,
-            }
-        })?;
-        bucket_paths.insert((*issuer).clone(), paths);
-    }
-
-    let betas_ref: BTreeMap<&IssuerId, &IssuerBetas> = resolved
-        .iter()
-        .map(|(issuer, resolved)| (*issuer, resolved.betas))
-        .collect();
+    let matching = model.config.matching.credit_configs();
+    let mut issuers = BTreeMap::new();
+    let mut bucket_paths = BTreeMap::new();
     let mut durations = BTreeMap::new();
     for issuer in observed_spreads.keys() {
-        if let Some(row) = beta_idx.get(issuer) {
-            durations.insert((*issuer).clone(), row.spread_duration);
+        // Validation guarantees a unique sorted issuer table.
+        let resolved = if let Ok(index) = model
+            .issuer_betas
+            .binary_search_by(|row| row.issuer_id.cmp(issuer))
+        {
+            let row = &model.issuer_betas[index];
+            SnapshotIssuer {
+                tags: row.tags.clone(),
+                betas: row.betas.clone(),
+                folded: folded_owned
+                    .get(issuer)
+                    .cloned()
+                    .unwrap_or_else(|| vec![false; num_levels]),
+                proxy_source: None,
+                spread_duration: (model.bucket_weighting
+                    == super::calibration::BucketWeighting::Dts)
+                    .then_some(row.spread_duration),
+            }
+        } else {
+            let requested = proxies.and_then(|m| m.get(issuer));
+            let configured = matching
+                .iter()
+                .find_map(|config| config.proxies.get(issuer));
+            let proxy =
+                configured
+                    .or(requested)
+                    .ok_or_else(|| DecompositionError::UnknownIssuer {
+                        issuer_id: issuer.clone(),
+                    })?;
+            if requested.is_some_and(|other| other != proxy) {
+                return Err(DecompositionError::InvalidProxy {
+                    issuer_id: issuer.clone(),
+                    reason: "authorization disagrees with model matching configuration".into(),
+                });
+            }
+            if issuer.as_str().trim().is_empty() || !proxy.valid_for(&model.hierarchy) {
+                return Err(DecompositionError::InvalidProxy{issuer_id:issuer.clone(),reason:"expected a named source, canonical tags, finite loadings and positive duration when supplied".into()});
+            }
+            let folded: Vec<bool> = proxy.betas.levels.iter().map(|&beta| beta == 0.0).collect();
+            if folded.iter().any(|&f| f) {
+                folded_owned.insert(issuer.clone(), folded.clone());
+            }
+            SnapshotIssuer {
+                tags: proxy.tags.clone(),
+                betas: proxy.betas.clone(),
+                folded,
+                proxy_source: Some(proxy.source.clone()),
+                spread_duration: proxy.spread_duration,
+            }
+        };
+        let paths = model
+            .hierarchy
+            .bucket_paths(&resolved.tags)
+            .map_err(|dimension| DecompositionError::MissingTag {
+                issuer_id: issuer.clone(),
+                dimension,
+            })?;
+        for (k, path) in paths.iter().enumerate() {
+            if !resolved.folded[k]
+                && crate::matching::bucket_factor_id_from_path(&model.hierarchy, k, path)
+                    .is_none_or(|id| !axis.contains(&id))
+            {
+                let reason =
+                    format!("undeclared credit axis for {issuer} at level {k}, bucket {path}");
+                return Err(if resolved.proxy_source.is_some() {
+                    DecompositionError::InvalidProxy {
+                        issuer_id: issuer.clone(),
+                        reason,
+                    }
+                } else {
+                    DecompositionError::ModelInconsistent { reason }
+                });
+            }
         }
+        if let Some(d) = resolved.spread_duration {
+            durations.insert(issuer.clone(), d);
+        }
+        bucket_paths.insert(issuer.clone(), paths);
+        issuers.insert(issuer.clone(), resolved);
     }
-    let weighted_issuers: Vec<&IssuerId> = match model.bucket_weighting {
-        super::calibration::BucketWeighting::Equal => observed_spreads.keys().collect(),
-        super::calibration::BucketWeighting::Dts => durations.keys().collect(),
-    };
+    let betas_ref = issuers.iter().map(|(id, row)| (id, &row.betas)).collect();
     let weights = super::peel::issuer_bucket_weights(
         model.bucket_weighting,
-        weighted_issuers.into_iter(),
+        observed_spreads.keys(),
         &durations,
         observed_spreads,
     )
@@ -595,7 +731,8 @@ pub fn decompose_levels(
         folded: &folded_owned,
         num_levels,
         weights: &weights,
-    });
+    })
+    .map_err(inconsistent)?;
     let by_level: Vec<LevelValuesAtDate> = peel
         .by_level
         .into_iter()
@@ -607,34 +744,25 @@ pub fn decompose_levels(
         })
         .collect();
 
-    Ok(LevelsAtDate {
+    let snapshot = LevelsAtDate {
+        basis,
+        issuers,
         date: as_of,
         generic: observed_generic,
         by_level,
         adder: peel.adder,
-    })
+    };
+    snapshot.validate().map_err(inconsistent)?;
+    Ok(snapshot)
 }
 
 // decompose_period
 
 /// Difference two [`LevelsAtDate`] snapshots component-wise.
 ///
-/// Output buckets and issuers are restricted to those present in **both**
-/// snapshots — a one-sided entry would not satisfy the reconciliation
-/// invariant on `ΔS_i` and is therefore omitted rather than emitted with an
-/// implicit `0.0`.
-///
-/// # Reconciliation contract: same model, same tags
-///
-/// The per-issuer identity `ΔS_i = β_i^PC·Δgeneric + Σ_k β_i^k·ΔL_k + Δadder_i`
-/// holds only when both snapshots were produced by the **same model vintage**
-/// and the issuer's bucket paths are unchanged between them. If an issuer's
-/// tags migrate between snapshots (e.g. a rating change moves it from
-/// `IG.…` to `HY.…`), its deltas mix levels of different buckets and the
-/// identity does not hold for that issuer. Snapshots do not carry per-issuer
-/// bucket membership, so this function cannot detect migration itself;
-/// callers attributing across a re-tagging event must split the period at
-/// the migration date.
+/// Difference only continuing issuers and buckets. Report entries, exits
+/// and changes in contributing membership separately. Both snapshots must
+/// share one frozen model basis and unchanged metadata for continuing names.
 ///
 /// # Arguments
 ///
@@ -655,6 +783,21 @@ pub fn decompose_period(
         return Err(DecompositionError::DateMismatchInPeriod {
             from: from.date,
             to: to.date,
+        });
+    }
+    let mismatch = |error: finstack_quant_core::Error| DecompositionError::SnapshotShapeMismatch {
+        reason: error.to_string(),
+    };
+    let first = from.validated_membership().map_err(mismatch)?;
+    let last = to.validated_membership().map_err(mismatch)?;
+    if from.basis != to.basis
+        || from
+            .issuers
+            .iter()
+            .any(|(id, row)| to.issuers.get(id).is_some_and(|other| row != other))
+    {
+        return Err(DecompositionError::SnapshotShapeMismatch {
+            reason: "frozen credit model or continuing issuer metadata changed".into(),
         });
     }
     if from.by_level.len() != to.by_level.len() {
@@ -687,7 +830,16 @@ pub fn decompose_period(
                 deltas.insert(bucket.clone(), v_to - v_from);
             }
         }
+        let i = a.level_index;
+        let changed_membership = deltas
+            .keys()
+            .filter(|k| first[i][*k] != last[i][*k])
+            .cloned()
+            .collect();
         by_level.push(LevelValuesDelta {
+            entered_buckets: only_in(&b.values, &a.values),
+            exited_buckets: only_in(&a.values, &b.values),
+            changed_membership,
             level_index: a.level_index,
             dimension: a.dimension.clone(),
             deltas,
@@ -701,13 +853,17 @@ pub fn decompose_period(
         }
     }
 
-    Ok(PeriodDecomposition {
+    let period = PeriodDecomposition {
+        entered_issuers: only_in(&to.adder, &from.adder),
+        exited_issuers: only_in(&from.adder, &to.adder),
         from: from.date,
         to: to.date,
         d_generic,
         by_level,
         d_adder,
-    })
+    };
+    period.validate().map_err(mismatch)?;
+    Ok(period)
 }
 
 #[cfg(test)]
@@ -717,6 +873,20 @@ mod tests {
 
     fn levels(day: u8, generic: f64) -> LevelsAtDate {
         LevelsAtDate {
+            basis: "frozen-model".into(),
+            issuers: BTreeMap::from([(
+                IssuerId::new("A"),
+                SnapshotIssuer {
+                    tags: IssuerTags(BTreeMap::from([("rating".into(), "IG".into())])),
+                    betas: IssuerBetas {
+                        pc: 1.0,
+                        levels: vec![1.0],
+                    },
+                    folded: vec![false],
+                    proxy_source: None,
+                    spread_duration: None,
+                },
+            )]),
             date: finstack_quant_core::dates::create_date(2024, Month::March, day).unwrap(),
             generic,
             by_level: vec![LevelValuesAtDate {
@@ -726,6 +896,21 @@ mod tests {
             }],
             adder: BTreeMap::from([(IssuerId::new("A"), 1.5)]),
         }
+    }
+
+    #[test]
+    fn period_checks_frozen_assignments_and_derived_range() {
+        let from = levels(28, 100.);
+        let mut to = levels(29, 101.);
+        to.issuers.get_mut(&IssuerId::new("A")).unwrap().betas.pc = 0.5;
+        assert!(matches!(
+            decompose_period(&from, &to),
+            Err(DecompositionError::SnapshotShapeMismatch { .. })
+        ));
+        let mut malformed = levels(29, 101.);
+        malformed.by_level[0].values.insert("HY".into(), 0.);
+        assert!(malformed.validate().is_err());
+        assert!(decompose_period(&levels(28, -1e308), &levels(29, 1e308)).is_err());
     }
 
     #[test]
@@ -745,5 +930,34 @@ mod tests {
         assert_ne!(null_generic, json);
         assert!(PeriodDecomposition::from_json(&null_generic).is_err());
         assert!(LevelsAtDate::from_json("{").is_err());
+    }
+
+    #[test]
+    fn proxy_zero_bucket_beta_marks_level_folded() {
+        let model = CreditFactorModel::from_json(include_str!(
+            "../../tests/data/canonical/credit_factor_model.json"
+        ))
+        .unwrap();
+        let proxy_id = IssuerId::new("PROXY-ZERO-L0");
+        let proxy = IssuerProxy {
+            source: "desk-auth".into(),
+            tags: IssuerTags(BTreeMap::from([
+                ("rating".into(), "NR".into()),
+                ("region".into(), "EU".into()),
+            ])),
+            betas: IssuerBetas {
+                pc: 1.0,
+                levels: vec![0.0, 0.0],
+            },
+            spread_duration: Some(4.0),
+        };
+        let spreads = BTreeMap::from([
+            (IssuerId::new("ISSUER-A"), 0.012),
+            (proxy_id.clone(), 0.015),
+        ]);
+        let proxies = BTreeMap::from([(proxy_id.clone(), proxy)]);
+        let snapshot = decompose_levels(&model, &spreads, 0.01, model.as_of, Some(&proxies))
+            .expect("zero-beta proxy levels should fold without requiring undeclared axes");
+        assert_eq!(snapshot.issuers[&proxy_id].folded, vec![true, true]);
     }
 }

@@ -3,6 +3,7 @@ use finstack_quant_analytics::{
     CagrDayCount, Performance, max_drawdown, sharpe, sortino, volatility,
 };
 use finstack_quant_core::dates::{Date, DayCountContext, PeriodKind};
+use finstack_quant_test_utils::assert::{matches_risk_abs, matches_risk_rel};
 use serde_json::json;
 use time::{Duration, Month};
 
@@ -23,28 +24,60 @@ fn panel(returns: Vec<f64>, frequency: PeriodKind) -> Performance {
     .unwrap()
 }
 
+#[test]
+fn daily_sharpe_keeps_small_excess_and_january_close() {
+    use time::macros::date;
+    // 90-digit decimal sample dispersion and arithmetic excess on exact
+    // binary64 observations, daily geometric cash zero and 252 periods.
+    let perf = Performance::new(&crate::support::returns_panel(
+        date!(2024 - 12 - 31),
+        vec![
+            date!(2025 - 01 - 02),
+            date!(2025 - 01 - 03),
+            date!(2025 - 01 - 06),
+        ],
+        vec![vec![0.01, -0.01, 1e-20]],
+        vec!["A".into()],
+        Some("A"),
+        PeriodKind::Daily,
+    ))
+    .expect("daily performance");
+    let scalar = perf.sharpe(0.0).unwrap();
+    let rolling = perf.rolling_sharpe(0, 3, 0.0).unwrap();
+    assert_eq!(rolling.dates, [date!(2025 - 01 - 06)]);
+    assert_eq!(rolling.values.len(), 1);
+    for actual in [scalar[0], rolling.values[0]] {
+        assert!(
+            matches_risk_abs(actual, 5.291502622129181e-18, 2, 10_u128.pow(32), true),
+            "{actual:e}"
+        );
+    }
+}
+
 fn close(actual: f64, expected: f64) {
     assert!((actual - expected).abs() < 1e-12, "{actual} != {expected}");
 }
 
 fn assert_rolling_risk_matches(actual: f64, expected: f64) {
-    if expected.is_nan() {
+    assert!(
+        matches_risk_rel(actual, expected, 1, 100_000_000, false),
+        "rolling={actual}, reference={expected}"
+    );
+}
+
+fn assert_sortino_matches(actual: f64, expected: f64) {
+    // Preserve Sortino's historical absolute tolerance near zero.
+    if expected.abs() < 1e-8 {
+        close(actual, expected);
+    } else if expected.is_nan() {
         assert!(actual.is_nan(), "rolling={actual}, reference={expected}");
-    } else if expected == 0.0 || !expected.is_finite() {
+    } else if !expected.is_finite() {
         assert_eq!(actual, expected);
     } else {
         assert!(
             (actual / expected - 1.0).abs() < 1e-8,
             "rolling={actual}, reference={expected}"
         );
-    }
-}
-
-fn assert_rolling_ratio_matches(actual: f64, expected: f64) {
-    if expected.abs() < 1e-8 {
-        close(actual, expected);
-    } else {
-        assert_rolling_risk_matches(actual, expected);
     }
 }
 
@@ -88,9 +121,9 @@ fn rolling_risk_recovers_after_outliers_leave_constant_windows() {
         for (i, target) in expected.enumerate() {
             let slice = &returns[i..i + window];
             assert_rolling_risk_matches(vol.values[i], target[0]);
-            assert_rolling_ratio_matches(ratio.values[i], target[1]);
+            assert_rolling_risk_matches(ratio.values[i], target[1]);
             assert_rolling_risk_matches(volatility(slice, 252.0).unwrap(), target[0]);
-            assert_rolling_ratio_matches(sharpe(slice, 0.0, 252.0).unwrap(), target[1]);
+            assert_rolling_risk_matches(sharpe(slice, 0.0, 252.0).unwrap(), target[1]);
         }
     }
 }
@@ -116,6 +149,23 @@ fn rolling_risk_preserves_small_nonzero_variance_after_outliers_leave() {
 }
 
 #[test]
+fn sortino_preserves_exact_reward_cancellation_after_a_refit() {
+    // rolling_sortino.csv, W21, MAR 0. The binary64 values for twenty
+    // 0.001 observations and one -0.02 sum to exactly zero. The loss gives
+    // positive downside risk, so this is a measured zero, not 0/0.
+    let mut returns = vec![-0.03, -0.01];
+    returns.extend(std::iter::repeat_n(0.001, 1119));
+    returns.push(-0.02);
+    let direct = sortino(&returns[1101..], 0., 252.).unwrap();
+    let rolling = panel(returns, PeriodKind::Daily)
+        .rolling_sortino(0, 21, 0.)
+        .unwrap();
+    assert_eq!(rolling.values.len(), 1102);
+    assert_eq!(direct.to_bits(), 0);
+    assert_eq!(rolling.values[1101].to_bits(), 0);
+}
+
+#[test]
 fn rolling_risk_sortino_recovers_after_large_losses_leave() {
     let cases = include_str!("../data/rolling_sortino.csv");
     assert_eq!(cases.lines().count(), 40);
@@ -138,11 +188,8 @@ fn rolling_risk_sortino_recovers_after_large_losses_leave() {
             .chain(std::iter::repeat_n(targets[2], 1099))
             .chain(targets[3..].iter().copied());
         for (i, target) in expected.enumerate() {
-            assert_rolling_ratio_matches(rolling.values[i], target);
-            assert_rolling_ratio_matches(
-                sortino(&returns[i..i + window], mar, 252.).unwrap(),
-                target,
-            );
+            assert_sortino_matches(rolling.values[i], target);
+            assert_sortino_matches(sortino(&returns[i..i + window], mar, 252.).unwrap(), target);
         }
     }
 }
@@ -306,12 +353,15 @@ fn invalid_scalar_inputs_do_not_report_zero_risk() {
         assert!(max_drawdown(&[-0.2, invalid]).is_err());
         assert!(sortino(&[invalid, 0.01], 0.0, 252.0).is_err());
         assert!(sortino(&[0.0, 0.0], invalid, 252.0).is_err());
-        assert!(sharpe(&[0.0, 0.0], invalid, 252.0).is_err());
-        assert!(
+        for error in [
+            sharpe(&[0.0, 0.0], invalid, 252.0).unwrap_err(),
             panel(vec![0.0, 0.0], PeriodKind::Daily)
                 .sharpe(invalid)
-                .is_err()
-        );
+                .unwrap_err(),
+        ] {
+            assert!(matches!(error, finstack_quant_core::Error::Validation(msg)
+                if msg.contains("annual-effective cash")));
+        }
     }
 }
 
@@ -492,6 +542,23 @@ fn constant_response_fit_statistics_remain_undefined() {
 
 #[test]
 fn cagr_annualizes_log_growth_before_reconstructing_terminal_wealth() {
+    // Scalar CAGR cannot report -1 for positive remaining wealth.
+    let partial = panel(
+        vec![-0.9999999990686774, -0.9999999990686774],
+        PeriodKind::Daily,
+    );
+    assert!(
+        partial
+            .cagr(CagrDayCount::default(), DayCountContext::default())
+            .is_err()
+    );
+    let terminal = panel(vec![0.1, -1.0], PeriodKind::Daily);
+    assert_eq!(
+        terminal
+            .cagr(CagrDayCount::default(), DayCountContext::default())
+            .unwrap(),
+        [-1.0]
+    );
     let grid: Vec<Date> = (2001..=2020)
         .map(|year| Date::from_calendar_date(year, Month::January, 1).unwrap())
         .collect();

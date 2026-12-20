@@ -2,6 +2,7 @@
 
 use super::regression::*;
 use finstack_quant_core::Result;
+use finstack_quant_core::math::elementary::{exp, expm1, log, log1p};
 use finstack_quant_core::math::stats::exact::{
     exact_pair, rational, rational_to_f64 as rational_output,
 };
@@ -35,7 +36,7 @@ pub(super) fn growth_log(
     if mean_log > 0.0 && mean_log > 40.0 / annualization {
         GrowthLog {
             slope: mean_log,
-            offset: (-(-annual_log).exp()).ln_1p(),
+            offset: log1p(-exp(-annual_log)),
             sign: 1.0,
         }
     } else if annual_log.abs() < 1e-8 {
@@ -49,18 +50,18 @@ pub(super) fn growth_log(
         let correction = if annual_log == 0.0 {
             0.0
         } else {
-            (annual_log.exp_m1() / annual_log).ln()
+            log(expm1(annual_log) / annual_log)
         };
         GrowthLog {
             slope: 0.0,
-            offset: sum_log.abs().ln() + annualization.ln() - count.ln() + correction,
+            offset: log(sum_log.abs()) + log(annualization) - log(count) + correction,
             sign: sum_log.signum(),
         }
     } else {
-        let growth = annual_log.exp_m1();
+        let growth = expm1(annual_log);
         GrowthLog {
             slope: 0.0,
-            offset: growth.abs().ln(),
+            offset: log(growth.abs()),
             sign: if growth == 0.0 { 0.0 } else { growth.signum() },
         }
     }
@@ -91,12 +92,12 @@ pub(super) fn capture_logs(
     let p_log = if p_terminal {
         0.0
     } else {
-        neumaier_sum(selected.iter().map(|(p, _)| p.ln_1p()))?
+        neumaier_sum(selected.iter().map(|(p, _)| log1p(*p)))?
     };
     let b_log = if b_terminal {
         0.0
     } else {
-        neumaier_sum(selected.iter().map(|(_, b)| b.ln_1p()))?
+        neumaier_sum(selected.iter().map(|(_, b)| log1p(*b)))?
     };
     Ok(Some((
         growth_log(p_log, n, p_terminal, ann_factor),
@@ -117,7 +118,7 @@ pub(super) fn log_quotient(
     }
     let exponent = (numerator.slope - denominator.slope)
         .mul_add(ann_factor, numerator.offset - denominator.offset);
-    let result = exponent.exp().copysign(numerator.sign * denominator.sign);
+    let result = exp(exponent).copysign(numerator.sign * denominator.sign);
     if result == 0.0 {
         return Err(calculation("nonzero capture underflowed"));
     }
@@ -174,9 +175,7 @@ pub(crate) fn capture_ratio(returns: &[f64], benchmark: &[f64], ann_factor: f64)
     }
     let slope = neumaier_sum([up_p.slope, -up_b.slope, -down_p.slope, down_b.slope])?;
     let offset = neumaier_sum([up_p.offset, -up_b.offset, -down_p.offset, down_b.offset])?;
-    let result = slope
-        .mul_add(ann_factor, offset)
-        .exp()
+    let result = exp(slope.mul_add(ann_factor, offset))
         .copysign(up_p.sign * up_b.sign * down_p.sign * down_b.sign);
     if result == 0.0 {
         return Err(calculation("nonzero combined capture underflowed"));
@@ -267,13 +266,13 @@ pub(crate) fn m_squared_from_returns(
         return Ok(cash);
     }
     let exponent = neumaier_sum([
-        excess.abs().ln(),
-        ann_factor.ln(),
-        b.scale.ln(),
-        -p.scale.ln(),
-        0.5 * (b.sum_squares.ln() - p.sum_squares.ln()),
+        log(excess.abs()),
+        log(ann_factor),
+        log(b.scale),
+        -log(p.scale),
+        0.5 * (log(b.sum_squares) - log(p.sum_squares)),
     ])?;
-    let adjustment = exponent.exp().copysign(excess);
+    let adjustment = exp(exponent).copysign(excess);
     if adjustment == 0.0 {
         return Err(calculation("nonzero M-squared risk allocation underflowed"));
     }

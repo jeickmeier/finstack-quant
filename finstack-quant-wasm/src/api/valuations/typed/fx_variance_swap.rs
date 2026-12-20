@@ -18,7 +18,11 @@ instrument_class!(
     /// // The canonical `fx_variance_swap` envelope published with the instrument schema.
     /// const [envelope] = valuations.schema.get("fx_variance_swap.schema.json").examples as JsonInput[];
     /// const swap = valuations.instruments.FxVarianceSwap.fromJson(envelope);
-    /// console.log(swap.id);
+    /// const open = swap.toBuilder().publication({
+    ///   as_of: "2024-01-02", phase: "before_close", source: "official", version: "final", basis: "raw",
+    /// }).payment({ status: "unpaid" }).build();
+    /// console.log(open.settlementDate);
+    /// open.free();
     /// swap.free();
     /// ```
     JsFxVarianceSwap,
@@ -51,7 +55,7 @@ getters!(JsFxVarianceSwap, "FxVarianceSwap", |i| {
     /// @returns Quote currency (domestic)
     quote_currency as quoteCurrency: "string" => text(i.quote_currency),
     /// Read the contract's spot id.
-    /// @returns Optional spot identifier used to look up historical series.
+    /// @returns Live scalar identifier when there is no FX matrix. Defaults to the base-quote pair, e.g. EURUSD.
     spot_id as spotId: "string | null" => json(i.spot_id),
     /// Read the contract's notional.
     /// @returns Amount in quote currency per 1.0 of annualized decimal variance.
@@ -65,9 +69,15 @@ getters!(JsFxVarianceSwap, "FxVarianceSwap", |i| {
     /// Read the contract's maturity.
     /// @returns Contractual end of the observation period.
     maturity as maturity: "string" => date(i.maturity),
-    /// Read the contract's settlement date.
-    /// @returns Optional cash-settlement date. Defaults to the adjusted final observation date.
-    settlement_date as settlementDate: "string | null" => opt_date(i.settlement_date),
+    /// Read the contractual payment date.
+    /// @returns ISO cash-settlement date on or after the final adjusted observation.
+    settlement_date as settlementDate: "string" => date(i.settlement_date),
+    /// Read the fixing authority and event cutoff.
+    /// @returns Source, version, price basis, observation date and publication phase.
+    publication as publication: "generated.valuations.FxVarianceSwap['publication']" => json(i.publication),
+    /// Read the status of the variance settlement.
+    /// @returns Unpaid, discharged with evidence date, or residual cash and due date.
+    payment as payment: "generated.valuations.FxVarianceSwap['payment']" => json(i.payment),
     /// Read the contract's observation frequency.
     /// @returns Observation frequency
     observation_frequency as observationFrequency: "generated.valuations.FxVarianceSwap['observation_frequency']" => json(i.observation_frequency),
@@ -86,20 +96,23 @@ getters!(JsFxVarianceSwap, "FxVarianceSwap", |i| {
     /// Read the contract's realized var method.
     /// @returns Method for calculating realized variance (defaults to CloseToClose)
     realized_var_method as realizedVarMethod: "generated.valuations.FxVarianceSwap['realized_var_method']" => json(i.realized_var_method),
+    /// Read the FX quote value-date convention.
+    /// @returns Joint business days from the fixing to the value date for official and live quotes, zero for cash.
+    fixing_value_lag_days as fixingValueLagDays: "number" => json(i.fixing_value_lag_days),
     /// Read the contract's trading days per year.
     /// @returns Trading days per year used to annualise daily realized variance. A contract term of the variance-swap confirmation: daily observations are annualised by trading_days_per_year / observation_frequency.count(). Must be finite and positive. Defaults to finstack_quant_valuations_core::constants::TRADING_DAYS_PER_YEAR (252).
     trading_days_per_year as tradingDaysPerYear: "number" => json(i.trading_days_per_year),
     /// Read the contract's open series id.
-    /// @returns Series ID for open prices (required for Parkinson, GarmanKlass, RogersSatchell, YangZhang). Defaults to spot_id (or currency-pair string) when absent.
+    /// @returns Series ID for open prices (required for Parkinson, GarmanKlass, RogersSatchell, YangZhang).
     open_series_id as openSeriesId: "string | null" => json(i.open_series_id),
     /// Read the contract's high series id.
-    /// @returns Series ID for high prices (required for Parkinson, GarmanKlass, RogersSatchell, YangZhang). Defaults to spot_id (or currency-pair string) when absent.
+    /// @returns Series ID for high prices (required for Parkinson, GarmanKlass, RogersSatchell, YangZhang).
     high_series_id as highSeriesId: "string | null" => json(i.high_series_id),
     /// Read the contract's low series id.
-    /// @returns Series ID for low prices (required for Parkinson, GarmanKlass, RogersSatchell, YangZhang). Defaults to spot_id (or currency-pair string) when absent.
+    /// @returns Series ID for low prices (required for Parkinson, GarmanKlass, RogersSatchell, YangZhang).
     low_series_id as lowSeriesId: "string | null" => json(i.low_series_id),
     /// Read the contract's close series id.
-    /// @returns Series ID for close prices. Defaults to spot_id (or currency-pair string) when absent.
+    /// @returns Exact closing series ID, defaulting to the spot identifier or base-quote pair. Each eligible close needs matching authority.
     close_series_id as closeSeriesId: "string | null" => json(i.close_series_id),
     /// Read the contract's previous close date.
     /// @returns Contractual closing fixing immediately before the first Yang–Zhang target bar. Resolved exactly in the same close series as the target bars.
@@ -168,7 +181,7 @@ setters!(JsFxVarianceSwapBuilder, "FxVarianceSwapBuilder", {
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     quote_currency as quoteCurrency: "string" => js_currency,
     /// Set the contract's spot id.
-    /// @param value - Optional spot identifier used to look up historical series.
+    /// @param value - Live scalar identifier when there is no FX matrix. Defaults to the base-quote pair, e.g. EURUSD.
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     spot_id as spotId: "string | null" => optional_id via spot_id_opt,
@@ -187,11 +200,21 @@ setters!(JsFxVarianceSwapBuilder, "FxVarianceSwapBuilder", {
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     maturity as maturity: "string" => js_date,
-    /// Set the contract's settlement date.
-    /// @param value - Optional cash-settlement date. Defaults to the adjusted final observation date.
+    /// Set the contractual payment date.
+    /// @param value - ISO cash-settlement date on or after the final adjusted observation.
     /// @returns The active builder.
-    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
-    settlement_date as settlementDate: "string | null" => opt_date via settlement_date_opt,
+    /// @throws FinstackError for a malformed date or an inactive builder.
+    settlement_date as settlementDate: "string" => js_date,
+    /// Select the official observations available at valuation.
+    /// @param value - ISO as_of date, phase (before_close, unpublished or released), source, version and price basis matching the fixing series. The cutoff must match the valuation date on scheduled observation days.
+    /// @returns The active builder.
+    /// @throws FinstackError for malformed publication terms or an inactive builder.
+    publication as publication: "generated.valuations.FxVarianceSwap['publication']" => js_wire,
+    /// Specify settlement evidence separately from the contract date.
+    /// @param value - Payment status unpaid, discharged with date, or residual with signed money amount and due date.
+    /// @returns The active builder.
+    /// @throws FinstackError for malformed payment terms or an inactive builder.
+    payment as payment: "generated.valuations.FxVarianceSwap['payment']" => js_wire,
     /// Set the contract's observation frequency.
     /// @param value - Observation frequency
     /// @returns The active builder.
@@ -222,28 +245,33 @@ setters!(JsFxVarianceSwapBuilder, "FxVarianceSwapBuilder", {
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     realized_var_method as realizedVarMethod: "generated.valuations.FxVarianceSwap['realized_var_method']" => js_wire,
+    /// Set the FX quote value-date convention.
+    /// @param value - Nonnegative joint business days from the fixing to the value date for official and live quotes. Defaults to zero for cash.
+    /// @returns The active builder.
+    /// @throws FinstackError for a negative, nonintegral or out-of-range lag or an inactive builder.
+    fixing_value_lag_days as fixingValueLagDays: "number" => js_uint,
     /// Set the contract's trading days per year.
     /// @param value - Trading days per year used to annualise daily realized variance. A contract term of the variance-swap confirmation: daily observations are annualised by trading_days_per_year / observation_frequency.count(). Must be finite and positive. Defaults to finstack_quant_valuations_core::constants::TRADING_DAYS_PER_YEAR (252).
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     trading_days_per_year as tradingDaysPerYear: "number" => js_f64,
     /// Set the contract's open series id.
-    /// @param value - Series ID for open prices (required for Parkinson, GarmanKlass, RogersSatchell, YangZhang). Defaults to spot_id (or currency-pair string) when absent.
+    /// @param value - Series ID for open prices (required for Parkinson, GarmanKlass, RogersSatchell, YangZhang).
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     open_series_id as openSeriesId: "string | null" => optional_id via open_series_id_opt,
     /// Set the contract's high series id.
-    /// @param value - Series ID for high prices (required for Parkinson, GarmanKlass, RogersSatchell, YangZhang). Defaults to spot_id (or currency-pair string) when absent.
+    /// @param value - Series ID for high prices (required for Parkinson, GarmanKlass, RogersSatchell, YangZhang).
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     high_series_id as highSeriesId: "string | null" => optional_id via high_series_id_opt,
     /// Set the contract's low series id.
-    /// @param value - Series ID for low prices (required for Parkinson, GarmanKlass, RogersSatchell, YangZhang). Defaults to spot_id (or currency-pair string) when absent.
+    /// @param value - Series ID for low prices (required for Parkinson, GarmanKlass, RogersSatchell, YangZhang).
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     low_series_id as lowSeriesId: "string | null" => optional_id via low_series_id_opt,
     /// Set the contract's close series id.
-    /// @param value - Series ID for close prices. Defaults to spot_id (or currency-pair string) when absent.
+    /// @param value - Exact closing series ID, defaulting to the spot identifier or base-quote pair. Each eligible close needs matching authority.
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     close_series_id as closeSeriesId: "string | null" => optional_id via close_series_id_opt,

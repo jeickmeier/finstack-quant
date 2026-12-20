@@ -197,6 +197,8 @@ export type {
   SeasonalMode,
   SeasonalParams,
   SeedWire,
+  SeriesAuthority,
+  SettlementSource,
   SettlementType,
   ShortRateTreeModel,
   SignConventionCheck,

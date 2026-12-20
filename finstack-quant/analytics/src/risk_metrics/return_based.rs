@@ -1,6 +1,7 @@
 //! Validated return means, sample risk and explicitly selected reward ratios.
 
 use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
+use finstack_quant_core::math::elementary::{exp, log};
 use finstack_quant_core::math::stats::{self, ScaledRatioOutcome};
 use finstack_quant_core::math::summation::{NeumaierAccumulator, neumaier_sum};
 use finstack_quant_core::validation::validate_f64_positive;
@@ -111,6 +112,98 @@ fn map_ratio_outcome(outcome: ScaledRatioOutcome) -> f64 {
     }
 }
 
+// Scalar projections do not carry a per-slide certificate. Use the full
+// ordinary dispersion allowance when screening for exact final rounding.
+const SCALAR_SD_EPS: f64 = 66.0;
+
+// Upper bound on the distance to the independently rounded target.
+// The real-value error is already outward. Add one relative epsilon on
+// the larger endpoint to cover nearest rounding, even over a binade.
+#[inline]
+fn rounded_radius(value: f64, real_error: f64) -> f64 {
+    if !real_error.is_finite() || real_error < 0.0 {
+        return f64::INFINITY;
+    }
+    let upper = (value.abs() + real_error).next_up();
+    (real_error + (upper * f64::EPSILON).next_up()).next_up()
+}
+
+// Convert the two nonnegative error contributions from epsilon units.
+// Allow for the rounding in the short positive coefficient expressions
+// as well as the outward operations here.
+#[inline]
+fn projection_radius(value: f64, relative: f64, additive: f64) -> f64 {
+    if !(relative >= 0.0 && additive >= 0.0) {
+        return f64::INFINITY;
+    }
+    let units = (value.abs() * relative).next_up() + additive;
+    let radius = units.next_up() * (1.0 + 8.0 * f64::EPSILON);
+    rounded_radius(value, (radius.next_up() * f64::EPSILON).next_up())
+}
+
+// Require the entire possible rounded target interval to have a single
+// sign and normal range. Use its lowest magnitude for relative error and
+// retain the padded transitions and stricter absolute cap above 1e16.
+#[inline]
+fn certified_risk(value: f64, error: f64) -> bool {
+    let low = (value.abs() - error).next_down();
+    let high = (value.abs() + error).next_up();
+    if !(error >= 0.0 && low.is_normal() && low > 0.0 && high.is_finite()) {
+        return false;
+    }
+    let budget = if low > 0.01 + 1e-12 {
+        1e-12_f64.next_down()
+    } else {
+        (low * 4e-15_f64.next_down()).next_down()
+    };
+    error < budget
+}
+
+// The caller has already established positive risk and sample size >= 2.
+// Bound the final sample scaling and annualization in EPSILON units.
+#[inline]
+pub(super) fn project_volatility(
+    values: &[f64],
+    annualization: f64,
+    projected: f64,
+    sd_eps: f64,
+) -> Result<f64> {
+    let error = projection_radius(projected, sd_eps + 4.0, 0.0);
+    if sd_eps >= 0.0
+        && projected > 1e-12 + 3e-14
+        && projected > 2.0 * f64::MIN_POSITIVE * annualization.sqrt().max(1.0)
+        && certified_risk(projected, error)
+    {
+        return Ok(projected);
+    }
+    exact_volatility(values, annualization)
+}
+
+pub(super) fn exact_volatility(values: &[f64], annualization: f64) -> Result<f64> {
+    stats::exact::sample_volatility(values, annualization)
+}
+
+#[inline]
+pub(super) fn project_sharpe(
+    values: &[f64],
+    cash: f64,
+    annualization: f64,
+    projected: f64,
+    sd_eps: f64,
+) -> Result<f64> {
+    // Cash subtraction contributes an additive error after dividing by
+    // SD. The remaining arithmetic contributes relative error.
+    let error = projection_radius(projected, sd_eps + 6.0, 2.0 * annualization.sqrt());
+    if sd_eps >= 0.0 && certified_risk(projected, error) {
+        return Ok(projected);
+    }
+    exact_sharpe(values, cash, annualization)
+}
+
+pub(super) fn exact_sharpe(values: &[f64], cash: f64, annualization: f64) -> Result<f64> {
+    stats::exact::sample_excess_ratio(values, cash, annualization).map(map_ratio_outcome)
+}
+
 /// Stable mean and centered sample SD of arbitrary finite arithmetic observations.
 pub(crate) fn mean_sample_sd(values: &[f64]) -> Result<(f64, f64)> {
     let mean = stats::mean(values)?.unwrap_or(f64::NAN);
@@ -135,7 +228,7 @@ pub(crate) fn mean_return(returns: &[f64], annualize: bool, ann_factor: f64) -> 
 /// Returns `Ok(None)` when `returns.len() < 2` or when the exact scaled path is needed.
 fn fast_history_mean_dx_sd(returns: &[f64]) -> Result<Option<(f64, f64, f64, f64)>> {
     let len = returns.len();
-    if len < 2 {
+    if len < 2 || !super::rolling::certified_width(len) {
         validate_history(returns)?;
         return Ok(None);
     }
@@ -214,44 +307,53 @@ fn fast_history_mean_dx_sd(returns: &[f64]) -> Result<Option<(f64, f64, f64, f64
     let n = len as f64;
     let mean_dx = sum_dx / n;
 
-    let mut sq0 = 0.0_f64;
-    let mut sq1 = 0.0_f64;
-    let mut sq2 = 0.0_f64;
-    let mut sq3 = 0.0_f64;
-    let mut sr0 = 0.0_f64;
-    let mut sr1 = 0.0_f64;
-    let mut sr2 = 0.0_f64;
-    let mut sr3 = 0.0_f64;
-    let (chunks2, chunks2_rem) = returns.as_chunks::<8>();
-    for c in chunks2 {
-        let d0 = (c[0] - origin) - mean_dx;
-        let d1 = (c[1] - origin) - mean_dx;
-        let d2 = (c[2] - origin) - mean_dx;
-        let d3 = (c[3] - origin) - mean_dx;
-        let d4 = (c[4] - origin) - mean_dx;
-        let d5 = (c[5] - origin) - mean_dx;
-        let d6 = (c[6] - origin) - mean_dx;
-        let d7 = (c[7] - origin) - mean_dx;
-        sq0 = d0.mul_add(d0, sq0);
-        sq1 = d1.mul_add(d1, sq1);
-        sq2 = d2.mul_add(d2, sq2);
-        sq3 = d3.mul_add(d3, sq3);
-        sq0 = d4.mul_add(d4, sq0);
-        sq1 = d5.mul_add(d5, sq1);
-        sq2 = d6.mul_add(d6, sq2);
-        sq3 = d7.mul_add(d7, sq3);
-        sr0 += d0 + d4;
-        sr1 += d1 + d5;
-        sr2 += d2 + d6;
-        sr3 += d3 + d7;
+    // Each lane has at most 69 FMAs including the tail. The worst-case
+    // relative contribution to SD is below 18 EPSILON, independent of
+    // history length. Compensate both totals across these bounded blocks.
+    let mut squares = NeumaierAccumulator::new();
+    let mut residuals = NeumaierAccumulator::new();
+    for block in returns.chunks(256) {
+        let mut sq0 = 0.0_f64;
+        let mut sq1 = 0.0_f64;
+        let mut sq2 = 0.0_f64;
+        let mut sq3 = 0.0_f64;
+        let mut sr0 = 0.0_f64;
+        let mut sr1 = 0.0_f64;
+        let mut sr2 = 0.0_f64;
+        let mut sr3 = 0.0_f64;
+        let (chunks2, chunks2_rem) = block.as_chunks::<8>();
+        for c in chunks2 {
+            let d0 = (c[0] - origin) - mean_dx;
+            let d1 = (c[1] - origin) - mean_dx;
+            let d2 = (c[2] - origin) - mean_dx;
+            let d3 = (c[3] - origin) - mean_dx;
+            let d4 = (c[4] - origin) - mean_dx;
+            let d5 = (c[5] - origin) - mean_dx;
+            let d6 = (c[6] - origin) - mean_dx;
+            let d7 = (c[7] - origin) - mean_dx;
+            sq0 = d0.mul_add(d0, sq0);
+            sq1 = d1.mul_add(d1, sq1);
+            sq2 = d2.mul_add(d2, sq2);
+            sq3 = d3.mul_add(d3, sq3);
+            sq0 = d4.mul_add(d4, sq0);
+            sq1 = d5.mul_add(d5, sq1);
+            sq2 = d6.mul_add(d6, sq2);
+            sq3 = d7.mul_add(d7, sq3);
+            sr0 += d0 + d4;
+            sr1 += d1 + d5;
+            sr2 += d2 + d6;
+            sr3 += d3 + d7;
+        }
+        for &r in chunks2_rem {
+            let d = (r - origin) - mean_dx;
+            sq0 = d.mul_add(d, sq0);
+            sr0 += d;
+        }
+        squares.add((sq0 + sq1) + (sq2 + sq3))?;
+        residuals.add((sr0 + sr1) + (sr2 + sr3))?;
     }
-    for &r in chunks2_rem {
-        let d = (r - origin) - mean_dx;
-        sq0 = d.mul_add(d, sq0);
-        sr0 += d;
-    }
-    let sum_sq = (sq0 + sq1) + (sq2 + sq3);
-    let sum_r = (sr0 + sr1) + (sr2 + sr3);
+    let sum_sq = squares.get_total()?;
+    let sum_r = residuals.get_total()?;
     let ss = sum_sq - (sum_r * sum_r) / n;
     let sd = (ss / ((len - 1) as f64)).sqrt();
     if !ss.is_finite()
@@ -259,6 +361,10 @@ fn fast_history_mean_dx_sd(returns: &[f64]) -> Result<Option<(f64, f64, f64, f64
         || !sd.is_normal()
         || sd <= 1e-100
         || sd >= 1e100
+        // An isolated first observation can make rounding r-origin
+        // dominate the spread. Bound the displacement norm even at
+        // n = 2, leaving room for the block sums and corrections.
+        || mean_dx.abs() > 32.0 * sd
     {
         return Ok(None);
     }
@@ -288,11 +394,14 @@ pub fn volatility(returns: &[f64], periods_per_year: f64) -> Result<f64> {
         }
         let val = sd * periods_per_year.sqrt();
         if val.is_finite() && val > 0.0 {
-            return Ok(val);
+            return project_volatility(returns, periods_per_year, val, SCALAR_SD_EPS);
         }
     }
-    validate_history(returns)?;
-    Ok(stats::scaled_std_dev(returns, true, periods_per_year.sqrt())?.unwrap_or(f64::NAN))
+    // fast_history_mean_dx_sd already validated every observation.
+    if returns.len() < 2 {
+        return Ok(f64::NAN);
+    }
+    exact_volatility(returns, periods_per_year)
 }
 
 fn quotient_checked(n: f64, d: f64, metric: &str) -> Result<f64> {
@@ -306,7 +415,7 @@ fn quotient_checked(n: f64, d: f64, metric: &str) -> Result<f64> {
     if direct.is_finite() && direct != 0.0 {
         return Ok(direct);
     }
-    let value = (n.abs().ln() - d.ln()).exp().copysign(n);
+    let value = exp(log(n.abs()) - log(d)).copysign(n);
     if value == 0.0 {
         return Err(Error::Internal(format!("{metric} underflowed")));
     }
@@ -332,23 +441,78 @@ fn quotient_checked(n: f64, d: f64, metric: &str) -> Result<f64> {
 /// unrepresentable finite calculations return a calculation error.
 pub fn sharpe(returns: &[f64], risk_free_rate: f64, periods_per_year: f64) -> Result<f64> {
     let cash = periodic_risk_free_rate(risk_free_rate, periods_per_year)?;
+    let multiplier = periods_per_year.sqrt();
     if let Some((origin, mean_dx, mean_abs_dx, sd)) = fast_history_mean_dx_sd(returns)? {
         let base = origin - cash;
-        let excess_mean = base + mean_dx;
-        let scale = base.abs() + mean_abs_dx;
-        if sd > 0.0
-            && (mean_dx == 0.0 || mean_dx.abs() > 1e-3 * mean_abs_dx)
-            && (scale == 0.0 || excess_mean.abs() > 1e-3 * scale)
-        {
-            let ratio = (excess_mean / sd) * periods_per_year.sqrt();
-            if ratio.is_finite() && (ratio != 0.0 || excess_mean == 0.0) {
+        let magnitude = base.abs() + mean_abs_dx;
+        if let Some(ratio) = fast_sharpe(base + mean_dx, magnitude, sd, multiplier) {
+            // The scalar mean uses first-observation offsets, unlike the
+            // rolling mean of excesses. Charge subtraction and the three
+            // pairwise reductions against the actual offset magnitude.
+            let reward_error = 6.0 * multiplier * (magnitude / sd);
+            let error = projection_radius(ratio, SCALAR_SD_EPS + 6.0, reward_error);
+            if certified_risk(ratio, error) {
                 return Ok(ratio);
             }
+            return exact_sharpe(returns, cash, periods_per_year);
         }
     }
-    validate_history(returns)?;
-    let outcome = stats::excess_risk_ratio(returns, cash, true, periods_per_year.sqrt())?;
-    Ok(map_ratio_outcome(outcome))
+    // fast_history_mean_dx_sd already validated every observation.
+    checked_sharpe(returns, cash, periods_per_year)
+}
+
+// Both the anchored scalar mean and compensated rolling mean can lose the
+// sign of the reward through cancellation. Limit the condition number of
+// the additions to 1,000 (~1e-12 relative error including the block sums).
+#[inline]
+pub(super) fn reliable_reward(excess: f64, magnitude: f64) -> bool {
+    magnitude >= 0.0 && excess.abs() > 1e-3 * magnitude
+}
+
+// Any unreliable intermediate delegates the whole ratio to scaled Core.
+#[inline]
+pub(super) fn fast_sharpe(excess: f64, magnitude: f64, sd: f64, multiplier: f64) -> Option<f64> {
+    // An infinite or NaN magnitude fails the strict reliability comparison
+    // for finite excess. Check both stages of the quotient, including
+    // subnormal results.
+    let normal = f64::MIN_POSITIVE..=f64::MAX;
+    let raw = excess / sd;
+    let ratio = raw * multiplier;
+    ((2.0 * f64::MIN_POSITIVE..=f64::MAX / 2.0).contains(&sd)
+        & normal.contains(&excess.abs())
+        & reliable_reward(excess, magnitude)
+        & normal.contains(&raw.abs())
+        & normal.contains(&ratio.abs()))
+    .then_some(ratio)
+}
+
+#[inline(never)]
+pub(super) fn checked_sharpe(returns: &[f64], cash: f64, annualization: f64) -> Result<f64> {
+    let (outcome, bound) =
+        match stats::excess_risk_ratio_with_error(returns, cash, true, annualization.sqrt()) {
+            Ok(outcome) => outcome,
+            Err(Error::Internal(_)) => return exact_sharpe(returns, cash, annualization),
+            Err(error) => return Err(error),
+        };
+    match (outcome, bound) {
+        (ScaledRatioOutcome::Insufficient, _) if returns.len() < 2 => Ok(f64::NAN),
+        (ScaledRatioOutcome::ZeroDispersion { numerator_sign }, _)
+            if returns
+                .iter()
+                .all(|x| x.partial_cmp(&returns[0]) == Some(std::cmp::Ordering::Equal)) =>
+        {
+            Ok(zero_denom_ratio(f64::from(numerator_sign)))
+        }
+        // The multiplier is positive. Only exact grid cancellation can
+        // certify zero, even when a scaled intermediate vanished.
+        (ScaledRatioOutcome::Finite(0.0), Some(0.0)) => Ok(0.0),
+        (ScaledRatioOutcome::Finite(ratio), Some(error))
+            if certified_risk(ratio, rounded_radius(ratio, error)) =>
+        {
+            Ok(ratio)
+        }
+        _ => exact_sharpe(returns, cash, annualization),
+    }
 }
 
 /// Maximum loss from a running unit-wealth peak, including exact terminal zero.
@@ -581,7 +745,193 @@ pub(crate) fn zero_denom_ratio(numerator: f64) -> f64 {
 mod tests {
     use super::*;
     use finstack_quant_core::dates::TenorUnit;
+    use finstack_quant_test_utils::assert::{contains_eps, matches_risk};
     use time::Month;
+
+    #[test]
+    fn checked_projection_needs_a_strict_interior_certificate() {
+        // Adjacent binary64 radii around each downward-rounded absolute
+        // budget. The middle radius is exactly on the strict guard.
+        let (ratio, inside, equal, outside) =
+            (1.0, 9.999999999999996e-13, 9.999999999999998e-13, 1e-12);
+        assert!(certified_risk(ratio, inside));
+        assert!(!certified_risk(ratio, equal));
+        assert!(!certified_risk(ratio, outside));
+        // Below 0.01 the relative 4e-15 bound stays continuous without jumping
+        // to 3e-14 (which would admit 1.5–3% relative error near 1e-12).
+        assert!(certified_risk(-0.002, 7.9e-18));
+        assert!(!certified_risk(-0.002, 8.1e-18));
+        assert!(!certified_risk(-0.002, 2.9999999999999986e-14));
+        // A nominal result in the wider band cannot claim that band
+        // when its lower endpoint intersects the narrower guard.
+        assert!(!certified_risk(0.0100000000011, 2e-13));
+        assert!(!certified_risk(1.04e-12, 2e-14));
+        assert!(certified_risk(-1e-15, 3.9e-30));
+        assert!(!certified_risk(-1e-15, 4e-30));
+        assert!(!certified_risk(f64::MIN_POSITIVE, f64::from_bits(1)));
+        assert!(!certified_risk(f64::MAX, 0.0));
+        assert!(!certified_risk(0.1, 0.1));
+        for invalid in [f64::NAN, f64::NEG_INFINITY, f64::INFINITY, -1e-22] {
+            assert!(!certified_risk(1.0, invalid));
+            assert!(!certified_risk(1.0, rounded_radius(1.0, invalid)));
+        }
+        for value in [0.0, -0.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            assert!(!certified_risk(value, 0.0));
+        }
+        // The stricter absolute limit persists even if the upper
+        // endpoint crosses 1e16, or both endpoints are beyond it.
+        for value in [9_999_999_999_999_998.0, 1e16, 10_000_000_000_000_002.0] {
+            assert!(!certified_risk(value, 2.0));
+        }
+        assert!(!certified_risk(1.0, projection_radius(1.0, 1e16, 0.0)));
+        assert!(projection_radius(f64::MIN_POSITIVE, 0.01, 0.0) > 0.0);
+        assert!(!certified_risk(1.0, projection_radius(f64::MAX, 66.0, 0.0)));
+    }
+
+    #[test]
+    fn anchored_dispersion_encloses_independent_block_and_ulp_references() {
+        // Exact binary64 fractions, bracketed by offline integer square
+        // roots.
+        for (width, first, rest, lower, upper, target, ratio) in [
+            (
+                255,
+                0.1,
+                -0.2,
+                "18786728732554485747661/1000000000000000000000000",
+                "18786728732554485747662/1000000000000000000000000",
+                0.018786728732554485,
+                -10.583190519339027,
+            ),
+            (
+                256,
+                0.1,
+                -0.2,
+                "10808639105689191/576460752303423488",
+                "10808639105689191/576460752303423488",
+                0.018750000000000003,
+                -10.604166666666666,
+            ),
+            (
+                257,
+                0.1,
+                -0.2,
+                "18713485846554161386906/1000000000000000000000000",
+                "18713485846554161386907/1000000000000000000000000",
+                0.018713485846554162,
+                -10.625101408432418,
+            ),
+            (
+                257,
+                -0.2,
+                0.1,
+                "18713485846554161386906/1000000000000000000000000",
+                "18713485846554161386907/1000000000000000000000000",
+                0.018713485846554162,
+                5.281361561138619,
+            ),
+            (
+                1024,
+                1.0,
+                0.002071,
+                "287633451042701549/9223372036854775808",
+                "287633451042701549/9223372036854775808",
+                0.03118528125,
+                0.09765953414521474,
+            ),
+            (
+                4,
+                1.0000000000000002,
+                1.0,
+                "1/9007199254740992",
+                "1/9007199254740992",
+                1.1102230246251565e-16,
+                9007199254740992.0,
+            ),
+        ] {
+            let mut history = vec![rest; width];
+            history[0] = first;
+            let (_, _, _, sd) = fast_history_mean_dx_sd(&history).unwrap().unwrap();
+            assert!(contains_eps(sd, SCALAR_SD_EPS, true, lower, upper));
+            assert!(matches_risk(volatility(&history, 1.0).unwrap(), target));
+            assert!(matches_risk(sharpe(&history, 0.0, 1.0).unwrap(), ratio));
+        }
+
+        // Every physical square rounds to zero. The sample is varying
+        // and its positive sample risk and ratio are both representable.
+        let collapsed = [0.0, 0.0, 0.0, 1e-200];
+        assert!(fast_history_mean_dx_sd(&collapsed).unwrap().is_none());
+        assert_eq!(volatility(&collapsed, 1.0).unwrap(), 5e-201);
+        assert_eq!(sharpe(&collapsed, 0.0, 1.0).unwrap(), 0.5);
+    }
+
+    #[test]
+    fn range_boundaries_use_the_original_annualization() {
+        // With u = 2^-1074 the volatility equals u/2 at unit frequency.
+        // For the second sample, the ratio lies just below u/2 at 9/16.
+        // In each case the next binary64 frequency rounds the answer to u.
+        let u = f64::from_bits(1);
+        let small = [0.0, 0.0, 0.0, u];
+        assert!(matches!(volatility(&small, 1.0), Err(Error::Internal(_))));
+        assert_eq!(volatility(&small, 1.0000000000000002).unwrap().to_bits(), 1);
+        for value in [u, -u] {
+            let cancellation = [value, -0.5, 0.5];
+            assert!(matches!(
+                sharpe(&cancellation, 0.0, 0.5625),
+                Err(Error::Internal(_))
+            ));
+            assert_eq!(
+                sharpe(&cancellation, 0.0, 0.5625000000000001)
+                    .unwrap()
+                    .to_bits(),
+                value.to_bits()
+            );
+        }
+    }
+
+    #[test]
+    fn rolling_tiny_rewards_preserve_sign_and_magnitude() {
+        use crate::risk_metrics::rolling::rolling_sharpe_prevalidated;
+        use time::macros::date;
+        let dates = [
+            date!(2024 - 01 - 01),
+            date!(2024 - 01 - 02),
+            date!(2024 - 01 - 03),
+        ];
+        for (reward, expected) in [
+            (1e-20, 5.291502622129181e-18),
+            (-1e-20, -5.291502622129181e-18),
+        ] {
+            // Independent Decimal reference for the daily three-value witness.
+            let history = [0.01, -0.01, reward];
+            let ratio = rolling_sharpe_prevalidated(&history, &dates, 3, 252.0, 0.0).unwrap();
+            assert!((ratio.values[0] - expected).abs() < 2e-32);
+            assert!((sharpe(&history, 0.0, 252.0).unwrap() - expected).abs() < 2e-32);
+        }
+    }
+
+    #[test]
+    fn long_and_outlier_anchored_samples_use_bounded_sums() {
+        // Fixed references from independent 160-digit Decimal arithmetic
+        // on exact binary64 observations using two-value sample variances.
+        let long = [0.0, 0.1].repeat(125_000);
+        assert!((volatility(&long, 252.0).unwrap() - 0.7937269807749262).abs() < 3e-14);
+        assert!((sharpe(&long, 0.0, 252.0).unwrap() - 15.87447611734006).abs() < 1e-12);
+        let mut isolated = vec![0.002071; 2048];
+        isolated[0] = 1.0;
+        assert!((volatility(&isolated, 178167.0).unwrap() - 9.30782696436806).abs() < 3e-14);
+        assert!((sharpe(&isolated, 0.0, 178167.0).unwrap() - 48.96946369058011).abs() < 1e-12);
+    }
+
+    #[test]
+    fn checked_near_zero_cash_difference_retains_the_reward() {
+        // Annual cash 2^256 gives a periodic rate rounding to 1. The
+        // independent Decimal reference keeps the binary64 value of 2.03.
+        let mut values = vec![1.0; 2048];
+        values[0] = 0.0;
+        values[2047] = 2.03;
+        let ratio = sharpe(&values, 1.157920892373162e77, 256.0).unwrap();
+        assert!((ratio - 0.007386552570740766).abs() < 3e-14, "{ratio:?}");
+    }
 
     #[test]
     fn request_errors_are_not_hidden_by_insufficient_samples() {

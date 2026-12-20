@@ -115,7 +115,7 @@ fn decoupled_and_cancelled_genuine_underflow_still_fail_closed() {
 
 #[test]
 fn lower_exponent_terms_survive_large_cancellation() {
-    use finstack_quant_core::math::linalg::{ScaledFloat, scaled_float_sum};
+    use finstack_quant_core::math::scaled::{ScaledFloat, scaled_float_sum};
     let value = scaled_float_sum([1e308, -1e308, 1e-320].into_iter().map(ScaledFloat::new))
         .unwrap()
         .to_f64()

@@ -51,7 +51,10 @@
 //! points the rows allow. The two loops share one budget of reweighted
 //! solves.
 
-use finstack_quant_core::Result;
+use finstack_quant_core::{
+    Error, Result,
+    math::scaled::{ScaledFloat, huber_weight},
+};
 
 use super::qp::{Program, Row, constrain};
 use super::scale::residual_scale;
@@ -155,16 +158,24 @@ fn unconstrained(system: &System<'_>, loss: &Loss, control: &SolveControl) -> Re
     };
 
     // Each block's scale with the threshold it gives.
-    let with_thresholds = |scales: &[f64]| -> Vec<(f64, f64)> {
+    let with_thresholds = |scales: &[f64]| -> Result<Vec<(f64, f64)>> {
         scales
             .iter()
-            .map(|scale| (*scale, floor.max(multiple * scale)))
+            .map(|scale| {
+                let cutoff = multiple * scale;
+                if !cutoff.is_finite() {
+                    return Err(Error::Internal(
+                        "Huber threshold cannot be reported in binary64".into(),
+                    ));
+                }
+                Ok((*scale, floor.max(cutoff)))
+            })
             .collect()
     };
     let block_scales = |coefficients: &[f64]| -> Vec<f64> {
         system
             .residuals(coefficients)
-            .iter()
+            .iter_mut()
             .zip(system.blocks())
             .map(|(residuals, block)| residual_scale(residuals, block.weights))
             .collect()
@@ -173,13 +184,13 @@ fn unconstrained(system: &System<'_>, loss: &Loss, control: &SolveControl) -> Re
     let mut current = start.coefficients;
     let mut scales = block_scales(&current);
     for iteration in 1..=control.max_iterations {
-        let robust = robustness(system, &current, &with_thresholds(&scales));
+        let robust = robustness(system, &current, &with_thresholds(&scales)?)?;
         let solution = match system.solve(Some(&robust))? {
             Solve::Solved(solution) => solution,
             Solve::Unidentified { pivot } => {
                 return Ok(unidentified(
                     iteration,
-                    Some(with_thresholds(&scales)),
+                    Some(with_thresholds(&scales)?),
                     pivot,
                 ));
             }
@@ -188,7 +199,7 @@ fn unconstrained(system: &System<'_>, loss: &Loss, control: &SolveControl) -> Re
         if iteration <= *burn_in {
             scales = block_scales(&solution.coefficients);
         } else if change(&current, &solution.coefficients) <= control.tolerance {
-            let mut solve = converged(solution, iteration, Some(with_thresholds(&scales)));
+            let mut solve = converged(solution, iteration, Some(with_thresholds(&scales)?));
             solve.min_pivot = Some(min_pivot);
             return Ok(solve);
         }
@@ -198,7 +209,7 @@ fn unconstrained(system: &System<'_>, loss: &Loss, control: &SolveControl) -> Re
         outcome: Outcome::NotConverged {},
         solution: None,
         iterations: control.max_iterations,
-        scales: Some(with_thresholds(&scales)),
+        scales: Some(with_thresholds(&scales)?),
         min_pivot: Some(min_pivot),
         rows: None,
     })
@@ -238,7 +249,7 @@ fn constrained(
                 return Ok(Fit::Ended(Box::new(fit)));
             }
             fit.iterations += 1;
-            let robust = robustness(system, &held.coefficients, &scales);
+            let robust = robustness(system, &held.coefficients, &scales)?;
             solution = match system.solve(Some(&robust))? {
                 Solve::Solved(solution) => solution,
                 Solve::Unidentified { pivot } => {
@@ -286,25 +297,21 @@ fn constrained(
 /// block: one inside the block's threshold, and the threshold over the
 /// residual's size outside it. `scales` gives each block's scale and
 /// threshold.
-fn robustness(system: &System<'_>, coefficients: &[f64], scales: &[(f64, f64)]) -> Vec<Vec<f64>> {
-    system
-        .residuals(coefficients)
-        .iter()
-        .zip(scales)
-        .map(|(residuals, (_, threshold))| {
-            residuals
-                .iter()
-                .map(|residual| {
-                    let size = residual.abs();
-                    if size <= *threshold {
-                        1.0
-                    } else {
-                        threshold / size
-                    }
-                })
-                .collect()
-        })
-        .collect()
+fn robustness(
+    system: &System<'_>,
+    coefficients: &[f64],
+    scales: &[(f64, f64)],
+) -> Result<Vec<Vec<f64>>> {
+    // Residuals are needed only once. Keep the original block and row
+    // order, replacing each residual with its IRLS weight in place.
+    let mut weights = system.residuals(coefficients);
+    for (block, (_, threshold)) in weights.iter_mut().zip(scales) {
+        let threshold = ScaledFloat::new(*threshold);
+        for value in block {
+            *value = huber_weight(*value, threshold)?;
+        }
+    }
+    Ok(weights)
 }
 
 /// Largest absolute coefficient change, relative to the largest absolute
@@ -401,6 +408,29 @@ mod tests {
     /// The scale and threshold of the single block of a [`location`] fit.
     fn scale_and_threshold(fit: &ProblemSolve) -> (f64, f64) {
         fit.scales.as_ref().expect("huber")[0]
+    }
+
+    #[test]
+    fn unreportable_frozen_threshold_fails() {
+        // The lower median of absolute centered residuals is 2. A cutoff
+        // of MAX times the consistent scale cannot be stored in this fit.
+        let response = [-2., 0., 2.];
+        let control = control(10);
+        let system = System::new(
+            dense(&[1.; 3], &response, &[1.; 3]),
+            &[0.],
+            control.min_pivot,
+        )
+        .unwrap()
+        .unwrap();
+        let loss = Loss::Huber {
+            multiple: f64::MAX,
+            floor: 0.1,
+            burn_in: 0,
+        };
+        assert!(
+            matches!(solve_problem(&system, &loss,&control,&[]),Err(Error::Internal(msg)) if msg.contains("threshold"))
+        );
     }
 
     #[test]

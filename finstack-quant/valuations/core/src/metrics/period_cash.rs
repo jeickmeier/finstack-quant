@@ -21,6 +21,23 @@ pub struct PeriodCash {
     pub income: finstack_quant_core::money::Money,
 }
 
+/// Convert a signed economic payment once at its payment-date FX rate.
+pub(crate) fn convert_payment(
+    amount: finstack_quant_core::money::Money,
+    market: &MarketContext,
+    due: Date,
+    base_currency: Currency,
+) -> Result<finstack_quant_core::money::Money> {
+    Ok(market
+        .convert_money(
+            amount,
+            base_currency,
+            due,
+            finstack_quant_core::money::fx::FxConversionPolicy::CashflowDate,
+        )?
+        .amount)
+}
+
 /// Collect period economic cash while separating income from principal receipts.
 ///
 /// Uses the full `cashflow_schedule()` so that each flow's [`CFKind`] is
@@ -282,14 +299,7 @@ fn collect_cashflows_from_flows(
             {
                 continue;
             }
-            let payment = curves
-                .convert_money(
-                    cf.get_amount(),
-                    base_currency,
-                    cf.get_date(),
-                    finstack_quant_core::money::fx::FxConversionPolicy::CashflowDate,
-                )?
-                .amount;
+            let payment = convert_payment(cf.get_amount(), curves, cf.get_date(), base_currency)?;
             cash.total = cash.total.checked_add(payment)?;
             if is_period_income(cf.get_kind()) {
                 cash.income = cash.income.checked_add(payment)?;

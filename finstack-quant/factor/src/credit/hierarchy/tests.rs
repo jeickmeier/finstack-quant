@@ -23,8 +23,9 @@ fn empty_factor_model_config() -> FactorModelConfig {
 }
 
 fn minimal_model() -> CreditFactorModel {
-    CreditFactorModel {
+    CreditFactorModel::try_from(crate::credit::hierarchy::CreditModelData {
         schema: CreditFactorModelSchema::CURRENT,
+        source: crate::credit::hierarchy::CreditModelSource::Supplied,
         as_of: create_date(2024, Month::March, 29).unwrap(),
         calibration_window: DateRange {
             start: create_date(2022, Month::March, 29).unwrap(),
@@ -65,21 +66,24 @@ fn minimal_model() -> CreditFactorModel {
             tag_taxonomy: BTreeMap::new(),
             covariance: None,
         },
-    }
+    })
+    .expect("valid supplied credit model")
 }
 
 fn issuer_row(id: &str, mode: IssuerBetaMode) -> IssuerBetaRow {
+    let betas = IssuerBetas {
+        pc: 1.0,
+        levels: vec![1.0, 1.0, 1.0],
+    };
     IssuerBetaRow {
         issuer_id: IssuerId::new(id),
-        tags: IssuerTags(BTreeMap::new()),
+        tags: tags_rrs("IG", "EU", "FIN"),
         mode,
-        betas: IssuerBetas {
-            pc: 1.0,
-            levels: vec![1.0, 1.0, 1.0],
-        },
+        loadings: betas.supplied_loadings(),
+        betas,
         adder_at_anchor: 0.0,
         adder_vol_annualized: 0.01,
-        adder_vol_source: AdderVolSource::Default,
+        adder_vol_source: AdderVolSource::CallerSupplied,
         fit_quality: None,
         level_fit_quality: vec![],
         spread_duration: 1.0,
@@ -99,8 +103,9 @@ fn from_json_validates_and_to_json_round_trips() {
     // Well-formed JSON that fails `validate()` is rejected too.
     let mut invalid = model;
     invalid.hierarchy.levels = vec![HierarchyDimension::Rating, HierarchyDimension::Rating];
+    assert!(invalid.to_json().is_err());
     let error =
-        CreditFactorModel::from_json(&serde_json::to_string(&invalid).unwrap()).unwrap_err();
+        CreditFactorModel::from_json(&serde_json::to_string(&*invalid).unwrap()).unwrap_err();
     assert!(error.to_string().contains("duplicate hierarchy dimension"));
 }
 
@@ -210,10 +215,24 @@ fn credit_factor_model_rejects_duplicate_issuers() {
     model
         .issuer_betas
         .push(issuer_row("ISSUER-A", IssuerBetaMode::BucketOnly));
+    model.vol_state.idiosyncratic.insert(
+        IssuerId::new("ISSUER-A"),
+        VolModel::Sample { variance: 0.0001 },
+    );
+    model.validate().unwrap();
     model
         .issuer_betas
         .push(issuer_row("ISSUER-A", IssuerBetaMode::BucketOnly));
-    assert!(model.validate().is_err());
+    let error = model.validate().unwrap_err();
+    assert!(error.to_string().contains("duplicate issuer_id"));
+}
+
+#[test]
+fn a_generic_factor_series_cannot_also_identify_a_bucket() {
+    let mut model = minimal_model();
+    model.generic_factor.series_id = "credit::level0::Rating::IG".into();
+    let error = model.validate().unwrap_err();
+    assert!(error.to_string().contains("ambiguous generic"));
 }
 
 #[test]
@@ -247,7 +266,8 @@ fn credit_factor_ids_are_stable_for_same_hierarchy() {
             },
             description: None,
         };
-        let covariance = FactorCovarianceMatrix::new(vec![factor_id], vec![0.0001]).unwrap();
+        let covariance =
+            FactorCovarianceMatrix::new(vec![factor_id.clone()], vec![0.0001]).unwrap();
         let config = FactorModelConfig {
             factors: vec![factor_def],
             covariance,
@@ -259,6 +279,12 @@ fn credit_factor_ids_are_stable_for_same_hierarchy() {
         };
         let mut model = minimal_model();
         model.config = config;
+        model.static_correlation = FactorCorrelationMatrix::identity(vec![factor_id.clone()]);
+        model
+            .vol_state
+            .factors
+            .insert(factor_id, VolModel::Sample { variance: 0.0001 });
+        model.validate().unwrap();
         model
     };
 
@@ -342,17 +368,19 @@ fn issuer_tags_serialize_in_btree_order() {
 // Additional: FactorHistories length mismatch is rejected by validate
 #[test]
 fn validate_rejects_mismatched_factor_history_lengths() {
-    let mut model = minimal_model();
-    let mut values = BTreeMap::new();
-    values.insert(FactorId::new("credit::generic"), vec![1.0, 2.0, 3.0]);
-    model.factor_histories = Some(FactorHistories {
-        dates: vec![
-            create_date(2024, Month::January, 1).unwrap(),
-            create_date(2024, Month::February, 1).unwrap(),
-        ],
-        values,
-    });
-    assert!(model.validate().is_err());
+    let mut model = CreditFactorModel::from_json(CALIBRATED).unwrap();
+    let history = model.factor_histories.as_mut().unwrap();
+    history
+        .values
+        .get_mut(&FactorId::new("credit::generic"))
+        .unwrap()
+        .pop();
+    let error = model.validate().unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("factor_histories[credit::generic]")
+    );
 }
 
 // Additional: Dynamic policy round-trips
@@ -390,13 +418,8 @@ fn factor_correlation_matrix_rejects_duplicate_factor_ids() {
 // Fix 2 test: validate() rejects a corrupt static_correlation
 #[test]
 fn validate_rejects_corrupt_static_correlation() {
-    let mut model = minimal_model();
-    // Bypass new() by assigning directly to the public field.
-    // This matrix has a non-unit diagonal — structurally invalid.
-    model.static_correlation = FactorCorrelationMatrix {
-        factor_ids: vec![FactorId::new("f1")],
-        data: vec![vec![Some(0.5)]], // diagonal != 1.0
-    };
+    let mut model = CreditFactorModel::from_json(CALIBRATED).unwrap();
+    model.static_correlation.data[0][0] = Some(0.5);
     assert!(model.validate().is_err());
 }
 
@@ -602,13 +625,218 @@ fn validate_rejects_bucket_only_row_with_non_unit_betas() {
         "error must name the issuer: {err}"
     );
 
-    // Folded levels (0.0) and unit betas are the legitimate shapes.
+    // A zero bucket beta requires explicit evidence that the level folded.
     let mut ok_row = issuer_row("ACME", IssuerBetaMode::BucketOnly);
     ok_row.betas.levels = vec![1.0, 0.0, 1.0];
+    ok_row.loadings = ok_row.betas.supplied_loadings();
     model.vol_state.idiosyncratic.insert(
         ok_row.issuer_id.clone(),
         VolModel::Sample { variance: 0.0001 },
     );
     model.issuer_betas = vec![ok_row];
-    assert!(model.validate().is_ok(), "unit/folded betas must validate");
+    assert!(model.validate().is_err());
+    model.issuer_betas = vec![issuer_row("ACME", IssuerBetaMode::BucketOnly)];
+    model.validate().unwrap();
+}
+
+const CALIBRATED: &str = include_str!("../../../tests/data/canonical/credit_factor_model.json");
+
+#[test]
+fn fresh_calibration_and_restoration_verify_once_per_unchanged_model() {
+    use crate::credit::calibration::CreditCalibrator;
+    use crate::credit::decomposition::decompose_levels;
+
+    let data: CreditModelData = serde_json::from_str(CALIBRATED).unwrap();
+    let CreditModelSource::CalibratedV1 { config, inputs, .. } = data.source else {
+        unreachable!("calibrated fixture");
+    };
+    let model = CreditCalibrator::new(*config).calibrate(*inputs).unwrap();
+    let spreads = BTreeMap::from([(IssuerId::new("ISSUER-A"), 0.012)]);
+    for _ in 0..2 {
+        model.validate().unwrap();
+        let snapshot = decompose_levels(&model, &spreads, 0.01, model.as_of, None).unwrap();
+        assert_eq!(
+            snapshot.basis,
+            include_str!("../../../tests/data/canonical/credit_factor_model.sha256").trim()
+        );
+    }
+
+    let restored = CreditFactorModel::from_json(CALIBRATED).unwrap();
+    for _ in 0..2 {
+        restored.validate().unwrap();
+        decompose_levels(&restored, &spreads, 0.01, restored.as_of, None).unwrap();
+    }
+}
+
+#[test]
+fn nested_edits_invalidate_only_the_changed_clone_including_failed_checks() {
+    let original = CreditFactorModel::from_json(CALIBRATED).unwrap();
+    let basis = original.snapshot_basis().unwrap();
+    let mut changed = original.clone();
+    assert_eq!(changed.snapshot_basis().unwrap(), basis);
+
+    let mut history = changed.factor_histories.take().unwrap();
+    let reduced_basis = changed.snapshot_basis().unwrap();
+    assert_ne!(reduced_basis, basis);
+    assert_eq!(changed.snapshot_basis().unwrap(), reduced_basis);
+    let values = history.values.values_mut().next().unwrap();
+    let initial = values[0];
+    values[0] = 777.0;
+    changed.factor_histories = Some(history);
+    assert!(changed.snapshot_basis().is_err());
+    assert!(changed.validate().is_err());
+    changed
+        .factor_histories
+        .as_mut()
+        .unwrap()
+        .values
+        .values_mut()
+        .next()
+        .unwrap()[0] = initial;
+    assert_eq!(changed.snapshot_basis().unwrap(), basis);
+    assert_eq!(original.snapshot_basis().unwrap(), basis);
+}
+
+#[test]
+fn concurrent_readers_share_one_replay_and_one_basis_after_an_edit() {
+    let mut model = CreditFactorModel::from_json(CALIBRATED).unwrap();
+    model.factor_histories = None;
+    let start = std::sync::Barrier::new(4);
+    std::thread::scope(|threads| {
+        let handles: Vec<_> = (0..4)
+            .map(|_| {
+                threads.spawn(|| {
+                    start.wait();
+                    model.snapshot_basis().unwrap()
+                })
+            })
+            .collect();
+        let bases: Vec<_> = handles.into_iter().map(|h| h.join().unwrap()).collect();
+        assert!(bases.windows(2).all(|w| w[0] == w[1]));
+    });
+}
+
+#[test]
+fn to_json_and_serialize_reject_mutated_invalid_model() {
+    let mut model = CreditFactorModel::from_json(CALIBRATED).unwrap();
+    let history = model.factor_histories.as_mut().unwrap();
+    history.values.values_mut().next().unwrap()[0] = 777.0;
+    assert!(model.to_json().is_err());
+    assert!(serde_json::to_string(&model).is_err());
+}
+
+#[test]
+fn calibrated_identity_must_resolve_to_the_recorded_panel_and_method() {
+    let original: serde_json::Value = serde_json::from_str(CALIBRATED).unwrap();
+    let mut missing = original.clone();
+    missing.as_object_mut().unwrap().remove("source");
+    assert!(CreditFactorModel::from_json(&missing.to_string()).is_err());
+    let mut version = original.clone();
+    version["source"] = serde_json::json!({"calibrated_v2": {}});
+    assert!(CreditFactorModel::from_json(&version.to_string()).is_err());
+    for key in ["config", "inputs", "input_id", "calendar_id"] {
+        let mut absent = original.clone();
+        absent["source"]["calibrated_v1"]
+            .as_object_mut()
+            .unwrap()
+            .remove(key);
+        assert!(CreditFactorModel::from_json(&absent.to_string()).is_err());
+        let mut null = original.clone();
+        null["source"]["calibrated_v1"][key] = serde_json::Value::Null;
+        assert!(CreditFactorModel::from_json(&null.to_string()).is_err());
+    }
+    for key in ["input_id", "calendar_id"] {
+        let mut changed = original.clone();
+        changed["source"]["calibrated_v1"][key] = "unresolved".into();
+        assert!(CreditFactorModel::from_json(&changed.to_string()).is_err());
+    }
+    let mut model = CreditFactorModel::from_json(CALIBRATED).unwrap();
+    let CreditModelSource::CalibratedV1 { inputs, .. } = &mut model.source else {
+        unreachable!("calibrated reference")
+    };
+    inputs.generic_factor.values[0] = 0.077;
+    assert!(model.validate().is_err());
+}
+
+#[test]
+fn replay_rejects_post_load_mutation_even_when_the_matching_view_agrees() {
+    use crate::credit::forecast::FactorCovarianceForecast;
+    let original = CreditFactorModel::from_json(CALIBRATED).unwrap();
+    let issuer = original.issuer_betas[0].issuer_id.clone();
+    let mutations: &[fn(&mut CreditFactorModel)] = &[
+        |m| m.calibration_window.start = m.as_of,
+        |m| m.anchor_state.pc = 777.0,
+        |m| m.anchor_state.by_level.clear(),
+        |m| m.issuer_betas.swap(0, 1),
+        |m| m.issuer_betas[0].loadings[0].aligned_count = 1,
+        |m| m.issuer_betas[0].adder_vol_source = AdderVolSource::FromHistory,
+        |m| {
+            m.issuer_betas[0].adder_at_anchor = 777.0;
+            let MatchingConfig::CreditHierarchical(view) = &mut m.config.matching else {
+                unreachable!("credit matching")
+            };
+            view.issuer_betas[0].adder_at_anchor = 777.0;
+        },
+        |m| {
+            let history = m.factor_histories.as_mut().unwrap();
+            history.values.values_mut().next().unwrap()[0] = 777.0;
+        },
+        |m| m.diagnostics.covariance.as_mut().unwrap().observation_count = 999,
+        |m| m.diagnostics.covariance.as_mut().unwrap().repair_applied = true,
+        |m| {
+            m.diagnostics.fold_ups.push(FoldUpRecord {
+                issuer_id: IssuerId::new("ISSUER-A"),
+                level_index: 0,
+                original_bucket: "HY".into(),
+                folded_to: "<root>".into(),
+                reason: "small bucket".into(),
+            })
+        },
+    ];
+    for mutate in mutations {
+        let mut model = original.clone();
+        mutate(&mut model);
+        assert!(model.to_json().is_err());
+        let serialized = serde_json::to_string(&*model).unwrap();
+        assert!(CreditFactorModel::from_json(&serialized).is_err());
+        let forecast = FactorCovarianceForecast::new(&model);
+        assert!(forecast.covariance_at(1.0).is_err());
+        assert!(forecast.idiosyncratic_vol(&issuer, 1.0).is_err());
+    }
+}
+
+#[test]
+fn restoring_a_calibrated_model_distinguishes_optional_histories_and_required_evidence() {
+    let original: serde_json::Value = serde_json::from_str(CALIBRATED).unwrap();
+    for (path, field) in [
+        ("/issuer_betas/0", "loadings"),
+        ("/issuer_betas/0/loadings/0", "source"),
+        ("/issuer_betas/0/loadings/0", "aligned_count"),
+        ("/issuer_betas/0/loadings/0", "applied"),
+        ("/issuer_betas/0", "adder_vol_source"),
+        ("/diagnostics", "fold_ups"),
+        ("/diagnostics", "covariance"),
+        ("/diagnostics/covariance", "observation_count"),
+        ("/diagnostics/covariance", "vol_model"),
+        ("/diagnostics/covariance", "strategy"),
+    ] {
+        let mut modified = original.clone();
+        let object = modified.pointer_mut(path).unwrap().as_object_mut().unwrap();
+        assert!(object.remove(field).is_some());
+        assert!(
+            CreditFactorModel::from_json(&modified.to_string()).is_err(),
+            "missing {path}/{field}"
+        );
+        modified.pointer_mut(path).unwrap()[field] = serde_json::Value::Null;
+        assert!(
+            CreditFactorModel::from_json(&modified.to_string()).is_err(),
+            "null {path}/{field}"
+        );
+    }
+    // The decimal panel still reconstructs every factor, even when the
+    // optional copy of the resulting factor series is absent.
+    let mut omitted = original;
+    omitted.as_object_mut().unwrap().remove("factor_histories");
+    let model = CreditFactorModel::from_json(&omitted.to_string()).unwrap();
+    assert!(model.factor_histories.is_none());
 }

@@ -5,23 +5,20 @@ inputs and the expected outputs. This module asserts the Python results; the
 WASM facade test ``tests/facade/portfolio_parity.test.mjs`` asserts the same
 file, so both hosts are pinned to the same numbers.
 
-Regenerate the fixture (inputs and expected outputs) from the Python host with
-``UPDATE_HOST_PARITY=1 uv run --no-sync pytest finstack-quant-py/tests/test_portfolio_host_parity.py``.
+These historical pins detect serialization and dispatch drift. Independent
+allocation, credit and linked-return cases live in the corresponding owner suites.
 """
 
 from __future__ import annotations
 
 from datetime import date
 import json
-import math
-import os
 from pathlib import Path
-import re
 from typing import Any
 
 import pytest
 
-from finstack_quant.core.market_data import DiscountCurve, FxMatrix, MarketContext
+from finstack_quant.core.market_data import FxMatrix, MarketContext
 from finstack_quant.core.money import Money
 from finstack_quant.models.factor import FactorModelConfig, SensitivityMatrix
 from finstack_quant.models.factor.credit import CreditFactorModel
@@ -50,182 +47,6 @@ from finstack_quant.valuations.instruments import Bond
 FIXTURE = Path(__file__).parents[2] / "finstack-quant/portfolio/tests/fixtures/host_parity.json"
 AS_OF_T0 = "2025-01-15"
 AS_OF_T1 = "2025-01-16"
-_DECIMAL = re.compile(r"-?\d+(\.\d+)?")
-
-
-def _position(index: int) -> dict[str, Any]:
-    instrument_id = f"DEP-{index}"
-    return {
-        "position_id": f"POS-{index}",
-        "entity_id": "FUND",
-        "instrument_id": instrument_id,
-        "instrument_spec": {
-            "type": "deposit",
-            "spec": {
-                "id": instrument_id,
-                "notional": {"amount": str(1_000_000 * (index + 1)), "currency": "USD"},
-                "start_date": AS_OF_T0,
-                "maturity": "2025-07-15",
-                "day_count": "act_360",
-                "fixed_rate": "0.04",
-                "discount_curve_id": "USD-OIS",
-                "attributes": {},
-            },
-        },
-        "quantity": 1.0,
-        "unit": "units",
-    }
-
-
-def _market_json(as_of: str, rate: float) -> dict[str, Any]:
-    knots = [(year, math.exp(-rate * year)) for year in (0.0, 0.5, 1.0, 2.0)]
-    market = MarketContext().insert(
-        DiscountCurve(
-            "USD-OIS",
-            date.fromisoformat(as_of),
-            knots,
-            interp="monotone_convex",
-            extrapolation="extend",
-            day_count="act_365f",
-        )
-    )
-    return json.loads(market.to_json())
-
-
-def _inputs() -> dict[str, Any]:
-    return {
-        "as_of_t0": AS_OF_T0,
-        "as_of_t1": AS_OF_T1,
-        "portfolio_spec": {
-            "id": "HOST-PARITY",
-            "as_of": AS_OF_T0,
-            "base_currency": "USD",
-            "entities": {"FUND": {"id": "FUND"}},
-            "positions": [_position(0), _position(1)],
-        },
-        "market_t0": _market_json(AS_OF_T0, 0.04),
-        "market_t1": _market_json(AS_OF_T1, 0.041),
-        "attribution_method": "parallel",
-        "reconciliation_tolerance": 1.0e-6,
-        "factor_model_config": {
-            "factors": [
-                {
-                    "id": "usd_rates",
-                    "factor_type": "rates",
-                    "market_mapping": {"curve_parallel": {"curve_ids": ["USD-OIS"], "units": "rate_bp"}},
-                    "description": "Parallel USD rates shift",
-                }
-            ],
-            "covariance": {"factor_ids": ["usd_rates"], "n": 1, "data": [0.0001]},
-            "matching": {
-                "mapping_table": [{"dependency_filter": {}, "attribute_filter": {}, "factor_id": "usd_rates"}]
-            },
-            "risk_measure": "variance",
-        },
-        "stresses": [["usd_rates", 1.0]],
-        "changes": [{"kind": "remove", "position_id": "POS-1"}],
-        "scenarios": [
-            {
-                "id": scenario_id,
-                "operations": [
-                    {
-                        "kind": "curve_parallel_bp",
-                        "curve_kind": "discount",
-                        "curve_id": "USD-OIS",
-                        "discount_curve_id": None,
-                        "bp": bp,
-                    }
-                ],
-            }
-            for scenario_id, bp in (("up_10bp", 10.0), ("down_15bp", -15.0))
-        ],
-        "allocation_spec": {
-            "scheme": "inverse_volatility",
-            "total_capital": "1000000",
-            "capital_decimal_places": 2,
-            "strategies": [
-                {"id": "S1", "returns": [0.01, -0.02, 0.015, 0.005]},
-                {"id": "S2", "returns": [0.002, -0.001, 0.003, 0.001]},
-            ],
-            "sample": {
-                "dates": ["2025-01-01", "2025-01-02", "2025-01-03", "2025-01-04", "2025-01-05"],
-                "return_basis": "daily_simple_total_return",
-                "currency": "USD",
-            },
-        },
-        "credit_model": {
-            "schema": "finstack_quant.credit_factor_model/1",
-            "as_of": "2024-03-29",
-            "calibration_window": {"start": "2022-03-29", "end": "2024-03-29"},
-            "policy": "globally_off",
-            "generic_factor": {"name": "CDX IG", "series_id": "cdx.ig.5y"},
-            "hierarchy": {"levels": ["rating", "region"]},
-            "panel_frequency": "monthly",
-            "use_returns_or_levels": "returns",
-            "bucket_weighting": "equal",
-            "config": {
-                "factors": [],
-                "covariance": {"n": 0, "factor_ids": [], "data": []},
-                "matching": {"mapping_table": []},
-            },
-            "issuer_betas": [],
-            "anchor_state": {"pc": 0.0, "by_level": []},
-            "static_correlation": {"factor_ids": [], "data": []},
-            "vol_state": {"factors": {}, "idiosyncratic": {}},
-            "factor_histories": None,
-            "diagnostics": {
-                "mode_counts": {},
-                "bucket_sizes_per_level": [],
-                "fold_ups": [],
-                "r_squared_histogram": None,
-                "tag_taxonomy": {},
-            },
-        },
-        "brinson_periods": [
-            [
-                {
-                    "sector": sector,
-                    "portfolio_weight": wp,
-                    "benchmark_weight": wb,
-                    "portfolio_return": rp,
-                    "benchmark_return": rb,
-                }
-                for sector, wp, wb, rp, rb in rows
-            ]
-            for rows in (
-                (("Tech", 0.7, 0.5, 0.10, 0.06), ("Energy", 0.3, 0.4, 0.04, 0.05), ("Cash", 0.0, 0.1, 0.0, 0.01)),
-                (("Tech", 0.6, 0.5, 0.02, 0.03), ("Energy", 0.4, 0.4, -0.01, 0.00), ("Cash", 0.0, 0.1, 0.0, 0.01)),
-                (("Tech", 0.4, 0.5, -0.03, -0.02), ("Energy", 0.5, 0.4, 0.05, 0.01), ("Cash", 0.1, 0.1, 0.01, 0.01)),
-            )
-        ],
-        "credit_decomposition": {
-            "total_risk": 1.0,
-            "measure": "variance",
-            "factor_contributions": [
-                {"factor_id": "credit::generic", "absolute_risk": 0.10, "relative_risk": 0.10, "marginal_risk": 0.0},
-                {
-                    "factor_id": "credit::level0::rating::IG",
-                    "absolute_risk": 0.20,
-                    "relative_risk": 0.20,
-                    "marginal_risk": 0.0,
-                },
-                {
-                    "factor_id": "credit::level1::rating.region::IG.EU",
-                    "absolute_risk": 0.30,
-                    "relative_risk": 0.30,
-                    "marginal_risk": 0.0,
-                },
-            ],
-            "residual_risk": 0.40,
-            "position_factor_contributions": [
-                {"position_id": "POS1", "factor_id": "credit::generic", "risk_contribution": 0.10},
-                {"position_id": "POS1", "factor_id": "credit::level0::rating::IG", "risk_contribution": 0.20},
-            ],
-            "position_residual_contributions": [],
-        },
-        "twrr_returns": [0.05, 0.03, -0.02],
-        "twrr_horizons": [2.0, 0.5],
-    }
 
 
 def _compute(inputs: dict[str, Any]) -> dict[str, Any]:
@@ -298,12 +119,9 @@ def _built_portfolio(inputs: dict[str, Any]) -> Portfolio:
 
 def _assert_close(actual: Any, expected: Any, path: str = "$") -> None:
     """Structural equality with a tolerance for native-vs-wasm32 float drift."""
-    if isinstance(expected, str) and _DECIMAL.fullmatch(expected) and isinstance(actual, str):
-        # Money amounts are decimal strings; compare them as numbers.
-        assert float(actual) == pytest.approx(float(expected), rel=1e-9, abs=1e-9), path
-    elif isinstance(expected, bool) or expected is None or isinstance(expected, str):
+    if isinstance(expected, (str, bool, int)) or expected is None or expected == 0.0:
         assert actual == expected, path
-    elif isinstance(expected, (int, float)):
+    elif isinstance(expected, float):
         assert isinstance(actual, (int, float)), path
         assert actual == pytest.approx(expected, rel=1e-9, abs=1e-9), path
     elif isinstance(expected, list):
@@ -319,10 +137,6 @@ def _assert_close(actual: Any, expected: Any, path: str = "$") -> None:
 
 
 def test_python_matches_the_shared_host_parity_fixture() -> None:
-    if os.environ.get("UPDATE_HOST_PARITY"):
-        inputs = _inputs()
-        FIXTURE.parent.mkdir(parents=True, exist_ok=True)
-        FIXTURE.write_text(json.dumps({"inputs": inputs, "expected": _compute(inputs)}, indent=2) + "\n")
     fixture = json.loads(FIXTURE.read_text())
     _assert_close(_compute(fixture["inputs"]), fixture["expected"])
 

@@ -6,22 +6,27 @@
 //! cancellation directly from the original inputs using exact binary-rational
 //! arithmetic without clamping negative variances or silently dropping small risk.
 
-use super::svd::{ScaledFloat, scaled_float_sum};
-use crate::math::stats::{exact, ldexp};
+use crate::math::scaled::{ScaledFloat, scaled_float_sum};
+use crate::math::stats::exact;
+use crate::math::stats::exact::rational_to_scaled_float;
 use crate::{Error, InputError, NonFiniteKind, Result};
-use num_bigint::BigInt;
 use num_rational::BigRational;
-use num_traits::{One, Signed, Zero};
+use num_traits::{Signed, Zero};
 
-const MAX_EXACT_QUADRATIC_DIM: usize = 512;
+/// Conservative workspace charge in bytes per quadratic-form coordinate,
+/// excluding the input covariance matrix. With score exponents bounded by
+/// ±4096, each exact dyadic product spans fewer than 20,000 bits. This
+/// reserves space for simultaneous score, component, marginal, share and
+/// reduction buffers, including limb capacity and division scratch space.
+pub const QUADRATIC_BYTES_PER_AXIS: usize = 64 * 1024;
 const CANCELLATION_RATIO: f64 = 1e-6;
 
 /// Symmetric quadratic form `v = wᵀ Σ w` paired with marginal gradient `q = Σ w`
 /// and Euler variance components `c_i = w_i * q_i`.
 ///
-/// Intermediate quantities retain full significand precision and unrestricted
-/// binary exponents so risk measures such as `volatility = sqrt(v)`, VaR, ES, and
-/// scale-free shares remain exact even when `v` itself overflows or underflows `f64`.
+/// Intermediate quantities retain binary64 significands and separate binary
+/// exponents, so volatility, VaR, ES, and scale-free shares can remain
+/// representable even when `v` itself overflows or underflows `f64`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SymmetricQuadraticForm {
     q: Vec<ScaledFloat>,
@@ -39,195 +44,102 @@ fn validate_finite_value(value: f64) -> Result<()> {
     Ok(())
 }
 
-fn validate_inputs(
-    covariance: &[f64],
-    weights: &[f64],
-    exclude_idx: Option<usize>,
-) -> Result<usize> {
-    let n = weights.len();
-    let expected = n
-        .checked_mul(n)
-        .ok_or_else(|| Error::Validation("quadratic form dimension overflows usize".into()))?;
-    if covariance.len() != expected {
+/// Check a square matrix and worst-case exact workspace before allocating any scratch.
+pub(super) fn validate_quadratic_shape(entries: usize, n: usize) -> Result<()> {
+    if super::square_len(n) != Some(entries) {
         return Err(InputError::DimensionMismatch.into());
     }
-    if let Some(idx) = exclude_idx
-        && idx >= n
-    {
-        return Err(Error::Validation(format!(
-            "excluded index {idx} out of bounds for dimension {n}"
-        )));
+    let bytes = n
+        .checked_mul(QUADRATIC_BYTES_PER_AXIS)
+        .and_then(|scratch| scratch.checked_add(entries.checked_mul(size_of::<f64>())?));
+    if bytes.is_none_or(|b| b > crate::math::MAX_WORKSPACE_BYTES) {
+        return Err(Error::Validation(
+            "quadratic form exceeds numerical workspace".into(),
+        ));
     }
-    for &w in weights {
-        validate_finite_value(w)?;
+    Ok(())
+}
+
+fn validate_scores(covariance: &[f64], scores: &[ScaledFloat]) -> Result<()> {
+    validate_quadratic_shape(covariance.len(), scores.len())?;
+    for &score in scores {
+        score.validate_exact()?;
     }
     for &entry in covariance {
         validate_finite_value(entry)?;
     }
-    Ok(n)
-}
-
-fn rational_to_scaled_float(value: &BigRational) -> Result<ScaledFloat> {
-    if value.is_zero() {
-        return Ok(ScaledFloat::new(0.0));
-    }
-    let exp = (value.numer().bits() as i128 - value.denom().bits() as i128) as i32;
-    let shifted = if exp < 0 {
-        value * BigRational::from_integer(BigInt::one() << ((-exp) as usize))
-    } else {
-        value / BigRational::from_integer(BigInt::one() << (exp as usize))
-    };
-    let sig = exact::rational_to_f64(&shifted)?;
-    Ok(ScaledFloat::normalize(sig, exp))
+    Ok(())
 }
 
 fn scaled_to_f64_checked(value: ScaledFloat, label: &str) -> Result<f64> {
-    if value.is_zero() {
-        return Ok(0.0);
-    }
-    let out = ldexp(value.significand(), value.exponent());
-    if !out.is_finite() || out == 0.0 {
-        return Err(Error::Internal(format!(
+    value.checked_value().map_err(|_| {
+        Error::Internal(format!(
             "{label}: requested finite value is outside the nonzero binary64 range"
-        )));
-    }
-    Ok(out)
+        ))
+    })
 }
 
-fn scaled_sqrt(value: ScaledFloat) -> Result<ScaledFloat> {
-    if value.is_zero() {
-        return Ok(ScaledFloat::new(0.0));
-    }
-    if value.significand() < 0.0 {
-        return Err(Error::Validation(
-            "quadratic form variance must be non-negative".into(),
-        ));
-    }
-    let exp = value.exponent();
-    let half = exp.div_euclid(2);
-    let sig = if exp.rem_euclid(2) == 0 {
-        value.significand().sqrt()
-    } else {
-        (value.significand() * 2.0).sqrt()
-    };
-    Ok(ScaledFloat::normalize(sig, half))
-}
-
-fn scaled_dot_terms(
-    row: &[f64],
-    weights: &[f64],
-    exclude_idx: Option<usize>,
-) -> Result<ScaledFloat> {
-    let mut terms = Vec::with_capacity(weights.len());
-    let mut abs_terms = Vec::with_capacity(weights.len());
-    for (j, (&a, &b)) in row.iter().zip(weights).enumerate() {
-        if exclude_idx == Some(j) || a == 0.0 || b == 0.0 {
-            continue;
-        }
-        let term = ScaledFloat::new(a).mul_scaled(ScaledFloat::new(b));
-        abs_terms.push(term.abs());
-        terms.push(term);
-    }
+fn scaled_dot_terms(row: &[f64], weights: &[ScaledFloat]) -> Result<ScaledFloat> {
+    let terms: Vec<_> = row
+        .iter()
+        .zip(weights)
+        .filter(|&(&a, &b)| a != 0.0 && !b.is_zero())
+        .map(|(&a, &b)| ScaledFloat::new(a).mul_scaled(b))
+        .collect();
     if terms.is_empty() {
         return Ok(ScaledFloat::new(0.0));
     }
-    let sum = scaled_float_sum(terms)?;
-    let abs_sum = scaled_float_sum(abs_terms)?;
-    let abs_val = sum.abs();
-    let cancelled = abs_val.is_zero()
-        || (!abs_sum.is_zero() && abs_val.div_scaled(abs_sum).to_f64()? < CANCELLATION_RATIO);
-    if cancelled {
-        let masked_weights: Vec<f64> = weights
-            .iter()
-            .enumerate()
-            .map(|(j, &w)| if exclude_idx == Some(j) { 0.0 } else { w })
-            .collect();
-        let exact_sum = exact::exact_dot(row, &masked_weights)?;
-        return rational_to_scaled_float(&exact_sum);
+    let (sum, abs_sum) = sum_scaled_with_abs(&terms)?;
+    if sum.is_zero() || sum.abs().div_scaled(abs_sum).to_f64()? < CANCELLATION_RATIO {
+        return rational_to_scaled_float(&exact::exact_scaled_dot(row, weights));
     }
     Ok(sum)
 }
 
 fn sum_scaled_with_abs(values: &[ScaledFloat]) -> Result<(ScaledFloat, ScaledFloat)> {
-    let mut abs_values = Vec::with_capacity(values.len());
-    for &v in values {
-        if !v.is_zero() {
-            abs_values.push(v.abs());
-        }
-    }
-    if abs_values.is_empty() {
-        return Ok((ScaledFloat::new(0.0), ScaledFloat::new(0.0)));
-    }
     let total = scaled_float_sum(values.iter().copied())?;
-    let abs_total = scaled_float_sum(abs_values)?;
+    let abs_total = scaled_float_sum(values.iter().copied().map(ScaledFloat::abs))?;
     Ok((total, abs_total))
 }
 
+struct ExactQuadraticForm {
+    q: Vec<BigRational>,
+    components: Vec<BigRational>,
+    variance: BigRational,
+}
+
+const MAX_EXACT_QUADRATIC_DIM: usize = 512;
+
 fn exact_refine_quadratic(
     covariance: &[f64],
-    weights: &[f64],
-    exclude_idx: Option<usize>,
-) -> Result<(Vec<ScaledFloat>, Vec<ScaledFloat>, ScaledFloat)> {
+    weights: &[ScaledFloat],
+) -> Result<ExactQuadraticForm> {
     let n = weights.len();
-    let masked_weights: Vec<f64> = weights
-        .iter()
-        .enumerate()
-        .map(|(j, &w)| if exclude_idx == Some(j) { 0.0 } else { w })
-        .collect();
-
-    let mut q_exact = Vec::with_capacity(n);
-    let mut v_exact = BigRational::zero();
-    for (i, row) in covariance.chunks_exact(n).enumerate() {
-        let qi = exact::exact_dot(row, &masked_weights)?;
-        if masked_weights[i] != 0.0 && !qi.is_zero() {
-            v_exact += exact::rational(masked_weights[i])? * &qi;
-        }
-        q_exact.push(qi);
-    }
-
-    if v_exact.is_negative() {
-        let approx = v_exact.to_f64_or_inf();
+    if n > MAX_EXACT_QUADRATIC_DIM {
         return Err(Error::Validation(format!(
-            "Portfolio variance must be non-negative, got {approx}"
+            "exact quadratic refinement dimension {n} exceeds limit {MAX_EXACT_QUADRATIC_DIM}"
         )));
     }
-
-    let q: Vec<ScaledFloat> = q_exact
-        .iter()
-        .map(rational_to_scaled_float)
-        .collect::<Result<_>>()?;
-    if v_exact.is_zero() {
-        return Ok((q, vec![ScaledFloat::new(0.0); n], ScaledFloat::new(0.0)));
-    }
-
+    let mut q = Vec::with_capacity(n);
     let mut components = Vec::with_capacity(n);
-    for (i, qi) in q_exact.iter().enumerate() {
-        if masked_weights[i] == 0.0 || qi.is_zero() {
-            components.push(ScaledFloat::new(0.0));
-        } else {
-            let ci = exact::rational(masked_weights[i])? * qi;
-            components.push(rational_to_scaled_float(&ci)?);
-        }
+    let mut variance = BigRational::zero();
+    for (row, &weight) in covariance.chunks_exact(n).zip(weights) {
+        let qi = exact::exact_scaled_dot(row, weights);
+        let ci = weight.to_rational()? * &qi;
+        variance += &ci;
+        q.push(qi);
+        components.push(ci);
     }
-    let variance = rational_to_scaled_float(&v_exact)?;
-    Ok((q, components, variance))
-}
-
-trait RationalDisplayFallback {
-    fn to_f64_or_inf(&self) -> f64;
-}
-
-impl RationalDisplayFallback for BigRational {
-    fn to_f64_or_inf(&self) -> f64 {
-        use num_traits::ToPrimitive;
-        self.to_f64().unwrap_or_else(|| {
-            if self.is_negative() {
-                -f64::INFINITY
-            } else {
-                f64::INFINITY
-            }
-        })
+    if variance.is_negative() {
+        return Err(Error::Validation(
+            "Portfolio variance must be non-negative".into(),
+        ));
     }
+    Ok(ExactQuadraticForm {
+        q,
+        components,
+        variance,
+    })
 }
 
 fn build_quadratic_form(
@@ -235,67 +147,132 @@ fn build_quadratic_form(
     weights: &[f64],
     exclude_idx: Option<usize>,
 ) -> Result<SymmetricQuadraticForm> {
-    let n = validate_inputs(covariance, weights, exclude_idx)?;
-    if n == 0
-        || weights
-            .iter()
-            .enumerate()
-            .all(|(i, &w)| exclude_idx == Some(i) || w == 0.0)
+    let n = weights.len();
+    validate_quadratic_shape(covariance.len(), n)?;
+    if let Some(idx) = exclude_idx
+        && idx >= n
     {
+        return Err(Error::Validation(format!(
+            "excluded index {idx} out of bounds for dimension {n}"
+        )));
+    }
+    let mut scores = Vec::with_capacity(n);
+    for (idx, &weight) in weights.iter().enumerate() {
+        validate_finite_value(weight)?;
+        scores.push(ScaledFloat::new(if exclude_idx == Some(idx) {
+            0.0
+        } else {
+            weight
+        }));
+    }
+    symmetric_quadratic_form_scaled(covariance, &scores)
+}
+
+/// Evaluate a symmetric quadratic form without rounding scaled model scores
+/// to binary64 weights. All products use the supplied, unnormalized scores.
+/// Relative risk shares are invariant to a common scaling. Divide the
+/// returned scaled volatility by the positive sum of scores to obtain
+/// volatility at unit total weight.
+///
+/// # Arguments
+///
+/// * `covariance` - Finite symmetric row-major covariance matrix in squared
+///   return units, with both axes in the score order.
+/// * `scores` - One signed, normalized binary significand and exponent per
+///   axis. Nonzero scores require an exponent between −4096 and 4096.
+///
+/// # Errors
+///
+/// Rejects inconsistent dimensions, nonfinite values, invalid scores,
+/// excessive numerical workspace and negative quadratic forms.
+pub(super) fn symmetric_quadratic_form_scaled(
+    covariance: &[f64],
+    scores: &[ScaledFloat],
+) -> Result<SymmetricQuadraticForm> {
+    validate_scores(covariance, scores)?;
+    let n = scores.len();
+    if scores.iter().all(|s| s.is_zero()) {
         return Ok(SymmetricQuadraticForm {
             q: vec![ScaledFloat::new(0.0); n],
             components: vec![ScaledFloat::new(0.0); n],
             variance: ScaledFloat::new(0.0),
         });
     }
-
     let mut q = Vec::with_capacity(n);
     let mut components = Vec::with_capacity(n);
-    for (i, row) in covariance.chunks_exact(n).enumerate() {
-        let qi = scaled_dot_terms(row, weights, exclude_idx)?;
-        let wi = if exclude_idx == Some(i) {
-            0.0
-        } else {
-            weights[i]
-        };
-        let ci = if wi == 0.0 || qi.is_zero() {
-            ScaledFloat::new(0.0)
-        } else {
-            ScaledFloat::new(wi).mul_scaled(qi)
-        };
+    for (row, &score) in covariance.chunks_exact(n).zip(scores) {
+        let qi = scaled_dot_terms(row, scores)?;
         q.push(qi);
-        components.push(ci);
+        components.push(score.mul_scaled(qi));
     }
-
     let (variance, abs_total) = sum_scaled_with_abs(&components)?;
     let needs_exact = variance.is_zero()
         || variance.significand() < 0.0
-        || (!abs_total.is_zero()
-            && variance.abs().div_scaled(abs_total).to_f64()? < CANCELLATION_RATIO);
+        || variance.abs().div_scaled(abs_total).to_f64()? < CANCELLATION_RATIO;
 
     if needs_exact {
-        if n <= MAX_EXACT_QUADRATIC_DIM {
-            let (q_exact, c_exact, v_exact) =
-                exact_refine_quadratic(covariance, weights, exclude_idx)?;
-            return Ok(SymmetricQuadraticForm {
-                q: q_exact,
-                components: c_exact,
-                variance: v_exact,
-            });
-        }
-        if variance.significand() < 0.0 {
-            let approx = variance.at_exponent(0);
-            return Err(Error::Validation(format!(
-                "Portfolio variance must be non-negative, got {approx}"
-            )));
-        }
+        let refined = exact_refine_quadratic(covariance, scores)?;
+        let scaled = |values: &[BigRational]| {
+            values
+                .iter()
+                .map(rational_to_scaled_float)
+                .collect::<Result<Vec<_>>>()
+        };
+        return Ok(SymmetricQuadraticForm {
+            q: scaled(&refined.q)?,
+            components: if refined.variance.is_zero() {
+                vec![ScaledFloat::new(0.0); n]
+            } else {
+                scaled(&refined.components)?
+            },
+            variance: rational_to_scaled_float(&refined.variance)?,
+        });
     }
-
     Ok(SymmetricQuadraticForm {
         q,
         components,
         variance,
     })
+}
+
+/// Certify the exact relative Euler contributions of binary model scores.
+///
+/// Returns `None` for zero total variance. Otherwise returns the signed
+/// rational shares `sᵢ(Σs)ᵢ / (sᵀΣs)` in input order and the unnormalized
+/// exact variance `sᵀΣs`. This preserves differences from decimal
+/// targets smaller than one binary64 rounding step. Divide variance
+/// by the squared score sum before taking the square root when reporting
+/// volatility for a fully invested portfolio.
+///
+/// # Arguments
+///
+/// * `covariance` - Finite symmetric row-major covariance matrix in squared
+///   return units, with both axes in the score order.
+/// * `scores` - Unnormalized signed binary scores with normalized
+///   significands and exponents in the inclusive range −4096 to 4096.
+///
+/// # Errors
+///
+/// Rejects inconsistent dimensions, nonfinite values, invalid scores,
+/// excessive numerical workspace and negative quadratic forms.
+pub fn exact_risk_shares(
+    covariance: &[f64],
+    scores: &[ScaledFloat],
+) -> Result<Option<(Vec<BigRational>, BigRational)>> {
+    validate_scores(covariance, scores)?;
+    if scores.is_empty() {
+        return Ok(None);
+    }
+    let ExactQuadraticForm {
+        components,
+        variance,
+        ..
+    } = exact_refine_quadratic(covariance, scores)?;
+    if variance.is_zero() {
+        return Ok(None);
+    }
+    let shares = components.into_iter().map(|c| c / &variance).collect();
+    Ok(Some((shares, variance)))
 }
 
 /// Evaluate `q = Σ w`, Euler variance components `c_i = w_i * q_i`, and
@@ -322,7 +299,7 @@ pub fn symmetric_quadratic_form(
 }
 
 /// Evaluate the leave-one-out symmetric quadratic form obtained by setting
-/// `weights[exclude_idx] = 0.0` without renormalizing remaining weights or copying inputs.
+/// `weights[exclude_idx] = 0.0` without renormalizing remaining weights.
 ///
 /// # Arguments
 ///
@@ -382,7 +359,7 @@ impl SymmetricQuadraticForm {
     ///
     /// Returns [`Error::Validation`] if the stored variance is negative.
     pub fn volatility_scaled(&self) -> Result<ScaledFloat> {
-        scaled_sqrt(self.variance)
+        self.variance.sqrt()
     }
 
     /// Materialize volatility `σ = sqrt(wᵀ Σ w)` directly without squaring overflow/underflow.
@@ -706,8 +683,8 @@ pub fn combine_risk_with_residual(
         if combined_var.is_zero() || m == 0.0 {
             return Ok((0.0, None, 0.0));
         }
-        let sys_sigma = scaled_sqrt(sys_var)?;
-        let comb_sigma = scaled_sqrt(combined_var)?;
+        let sys_sigma = sys_var.sqrt()?;
+        let comb_sigma = combined_var.sqrt()?;
         let combined_total = scaled_to_f64_checked(comb_sigma.mul_scaled(m_sf), "combined risk")?;
         let residual_scale = scaled_to_f64_checked(m_sf.div_scaled(comb_sigma), "residual scale")?;
         let factor_rescale = if sys_sigma.is_zero() {

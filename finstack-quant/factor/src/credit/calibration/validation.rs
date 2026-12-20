@@ -1,6 +1,7 @@
 use finstack_quant_core::types::IssuerId;
 use finstack_quant_core::validation::{
-    validate_f64_non_negative, validate_f64_open_unit_interval, validate_f64_unit_interval,
+    validate_f64_non_negative, validate_f64_open_unit_interval, validate_f64_positive,
+    validate_f64_unit_interval,
 };
 use finstack_quant_core::{Error, Result};
 
@@ -8,7 +9,7 @@ use super::config::{
     BetaShrinkage, BucketWeighting, CovarianceStrategy, CreditCalibrationConfig, VolModelChoice,
 };
 use super::inputs::CreditCalibrationInputs;
-use crate::credit::hierarchy::dimension_key;
+use crate::credit::hierarchy::{dimension_key, valid_segment};
 use crate::credit::peel::dts_spread_duration;
 use crate::credit::units::validate_decimal_spread;
 
@@ -17,6 +18,16 @@ pub(super) fn validation_err(msg: impl Into<String>) -> Error {
 }
 
 pub(super) fn validate_calibration_config(config: &CreditCalibrationConfig) -> Result<()> {
+    if config.min_residual_peers.is_some_and(|n| n < 2) {
+        return Err(validation_err(
+            "CreditCalibrator: min_residual_peers must be at least 2",
+        ));
+    }
+    if config.allow_global_residual_proxy && config.min_residual_peers.is_none() {
+        return Err(validation_err(
+            "CreditCalibrator: allow_global_residual_proxy requires min_residual_peers",
+        ));
+    }
     if let BetaShrinkage::TowardOne { alpha } = config.beta_shrinkage {
         validate_f64_unit_interval(alpha, "CreditCalibrator: beta_shrinkage alpha")?;
     }
@@ -43,15 +54,17 @@ pub(super) fn validate_calibration_config(config: &CreditCalibrationConfig) -> R
         "CreditCalibrator: correlation_repair.max_distance",
     )?;
 
-    // Custom dimension keys join into dotted dimension paths inside factor
-    // IDs; a '.' inside the key would mis-segment those paths the same way a
-    // dotted tag value would.
+    let mut seen_dimensions = std::collections::BTreeSet::new();
     for dim in &config.hierarchy.levels {
         let key = dimension_key(dim);
-        if key.contains('.') {
+        if !valid_segment(key) {
             return Err(validation_err(format!(
-                "CreditCalibrator: hierarchy dimension key {key:?} contains '.', \
-                 which is reserved as the path separator"
+                "CreditCalibrator: hierarchy dimension key {key:?} is empty or contains a reserved path separator"
+            )));
+        }
+        if !seen_dimensions.insert(key) {
+            return Err(validation_err(format!(
+                "CreditCalibrator: duplicate hierarchy dimension key {key:?}"
             )));
         }
     }
@@ -163,7 +176,7 @@ pub(super) fn validate_calibration_inputs(
 
     for (idx, value) in inputs.generic_factor.values.iter().copied().enumerate() {
         validate_decimal_spread(
-            format!("CreditCalibrator: generic_factor.values[{idx}]"),
+            format_args!("CreditCalibrator: generic_factor.values[{idx}]"),
             value,
         )?;
     }
@@ -180,7 +193,7 @@ pub(super) fn validate_calibration_inputs(
                 )));
             };
             validate_decimal_spread(
-                format!(
+                format_args!(
                     "CreditCalibrator: spread series for issuer {:?} at index {idx}",
                     issuer.as_str()
                 ),
@@ -191,7 +204,7 @@ pub(super) fn validate_calibration_inputs(
 
     for (issuer, spread) in &inputs.as_of_spreads {
         validate_decimal_spread(
-            format!(
+            format_args!(
                 "CreditCalibrator: as_of_spreads for issuer {:?}",
                 issuer.as_str()
             ),
@@ -200,6 +213,18 @@ pub(super) fn validate_calibration_inputs(
     }
 
     for (issuer, vol) in &inputs.idiosyncratic_overrides {
+        if !inputs.history_panel.spreads.contains_key(issuer) {
+            return Err(validation_err(format!(
+                "CreditCalibrator: override for issuer {:?} outside the calibrated universe",
+                issuer.as_str()
+            )));
+        }
+        if !crate::credit::units::decimal_to_bp(*vol).is_finite() {
+            return Err(validation_err(format!(
+                "CreditCalibrator: override for issuer {:?} outside representable bp range",
+                issuer.as_str()
+            )));
+        }
         validate_f64_non_negative(
             *vol,
             &format!(
@@ -210,7 +235,16 @@ pub(super) fn validate_calibration_inputs(
     }
 
     match config.bucket_weighting {
-        BucketWeighting::Equal => {}
+        // Equal weights do not consume durations, but supplied values
+        // persist in both the issuer rows and the replay inputs.
+        BucketWeighting::Equal => {
+            for (issuer, duration) in &inputs.spread_durations {
+                validate_f64_positive(
+                    *duration,
+                    &format!("CreditCalibrator: spread_duration for issuer {issuer}"),
+                )?;
+            }
+        }
         BucketWeighting::Dts => {
             for issuer in inputs.history_panel.spreads.keys() {
                 dts_spread_duration(issuer, &inputs.spread_durations).map_err(|err| match err {

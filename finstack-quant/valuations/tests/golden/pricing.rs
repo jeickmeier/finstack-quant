@@ -263,9 +263,7 @@ fn bloomberg_sofr_cap_payment_discount_factors() {
     }
 }
 
-#[test]
-#[ignore = "slow: covered by mise run rust-test --slow"]
-fn golden_pricing_fixtures_from_existing_json_files() {
+fn run_pricing_goldens(in_shard: impl Fn(&Path) -> bool) {
     let mut paths =
         collect_fixture_paths_under("pricing").expect("pricing fixture discovery should succeed");
     if let Ok(filter) = std::env::var("GOLDEN_FIXTURE_FILTER") {
@@ -278,7 +276,11 @@ fn golden_pricing_fixtures_from_existing_json_files() {
 
     let allowlist = known_non_executable().expect("metric-specific unresolved allowlist is valid");
     let mut failures = Vec::new();
-    for path in paths {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/data/pricing");
+    for path in paths
+        .into_iter()
+        .filter(|path| in_shard(path.strip_prefix(&root).expect("fixture is under pricing")))
+    {
         let unresolved = unresolved_metrics_for_path(&allowlist, &path);
         let outcome = classify_fixture_run(&path, unresolved, run_golden_at_path(&path));
         for expected in outcome.expected_unresolved {
@@ -293,6 +295,24 @@ fn golden_pricing_fixtures_from_existing_json_files() {
         failures.len(),
         failures.join("\n\n")
     );
+}
+
+#[test]
+#[ignore = "slow: covered by mise run rust-test --slow"]
+fn golden_pricing_fixtures_bloomberg() {
+    run_pricing_goldens(|path| path.starts_with("bloomberg"));
+}
+
+#[test]
+#[ignore = "slow: covered by mise run rust-test --slow"]
+fn golden_pricing_fixtures_quantlib() {
+    run_pricing_goldens(|path| path.starts_with("quantlib"));
+}
+
+#[test]
+#[ignore = "slow: covered by mise run rust-test --slow"]
+fn golden_pricing_fixtures_regression() {
+    run_pricing_goldens(|path| !path.starts_with("bloomberg") && !path.starts_with("quantlib"));
 }
 
 #[cfg(test)]

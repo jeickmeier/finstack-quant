@@ -108,20 +108,16 @@ pub enum PanelSpace {
     Levels,
 }
 
-/// Volatility model selector for the per-factor variance forecast.
+/// Estimator for issuer residuals and standalone factor variances.
 ///
-/// `Sample` is the plain (unbiased) sample variance. `Ewma` is the RiskMetrics
-/// finite-window exponentially weighted variance estimator (Longerstaey &
-/// Spencer, 1996, §5.2): both are fully supported by the calibrator.
+/// Sample variance divides the sum of squared, demeaned changes by n−1.
+/// Zero-mean EWMA divides the sum of squared changes weighted by λ^age by
+/// the sum of those same finite-window weights. The newest observation
+/// has age zero. Both estimators require at least two aligned bp changes.
+/// Under [`PanelSpace::Levels`] these are differences of peeled levels.
 ///
-/// The two differ in centering: `Sample` demeans the series before squaring
-/// (the usual `Var(x) = E[(x − x̄)²]`), while `Ewma` does not — it recurses
-/// directly on squared observations (`σ²_t = λσ²_{t−1} + (1−λ)r²_{t−1}`),
-/// matching the RiskMetrics convention of treating financial return series as
-/// zero-mean. Both estimators always operate on factor and adder *moves*:
-/// under [`PanelSpace::Levels`] the calibrator first-differences the peeled
-/// level series before estimating variance, so the zero-mean convention is
-/// sound in either panel space.
+/// The final covariance supplies published marginals and forecasts. They
+/// may differ from standalone estimates after ridge or shrinkage.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 #[non_exhaustive]
@@ -131,10 +127,7 @@ pub enum VolModelChoice {
     Sample,
     /// RiskMetrics exponentially weighted moving-average variance.
     ///
-    /// Uncentered (zero-mean) squared moves, no demeaning step — see the
-    /// enum-level docs above. Implemented by `ewma_variance`. `lambda` must
-    /// be in the open interval `(0, 1)`; validated by
-    /// `validate_calibration_config`.
+    /// Normalized weighted squares around zero with finite decay in (0, 1).
     ///
     /// # References
     ///
@@ -169,19 +162,10 @@ pub enum CovarianceStrategy {
     /// observations: `Σ = periods_per_year · (δ*·μ·I + (1 − δ*)·S)` with
     /// the analytic optimal intensity `δ*`, and `ρ` derived from `Σ`.
     ///
-    /// Only dates where **every** factor is observed enter the estimate;
-    /// calibration fails with a validation error when fewer than 2 such dates
-    /// exist (use [`CovarianceStrategy::Ridge`] or
-    /// [`CovarianceStrategy::FullSampleRepaired`] for very sparse panels).
-    ///
-    /// The resulting `config.covariance` is authoritative for point-in-time
-    /// risk but diverges from the vol-forecast rebuild `D·ρ·D` on both the
-    /// diagonal and off-diagonal, because `vol_state` variances come from a
-    /// different estimator (the configured
-    /// [`VolModelChoice`]) over a different observation set (per-factor
-    /// all-available rows, not the complete-case rows used here). See
-    /// [`CreditFactorModel::static_correlation`][crate::credit::hierarchy::CreditFactorModel::static_correlation]
-    /// for the full explanation.
+    /// Uses the same complete panel of at least two aligned bp changes as
+    /// the other strategies. The final covariance determines marginals,
+    /// correlations on positive-variance axes and systematic forecasts.
+    /// The configured [`VolModelChoice`] still governs issuer residuals.
     ///
     /// Reference: Ledoit, O., & Wolf, M. (2004). "A well-conditioned estimator
     /// for large-dimensional covariance matrices." *Journal of Multivariate
@@ -277,11 +261,21 @@ impl BucketSizeThresholds {
 /// Every field has a serde default (see [`Default`]), so a partial JSON
 /// object such as `{"hierarchy": {...}}` deserializes with the remaining
 /// fields at their defaults. Unknown fields are still rejected.
-#[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct CreditCalibrationConfig {
     /// Issuer-beta classification policy.
     pub policy: IssuerBetaPolicy,
+    /// Authorize a recorded unit loading only for an unavailable issuer beta fit.
+    /// Defaults to false. An arithmetic failure never permits a proxy.
+    pub allow_unit_beta_proxy: bool,
+    /// Minimum qualified own-history peers for residual volatility, at least two.
+    /// Omission disables peer estimates. Bucket search proceeds deepest first.
+    #[schemars(range(min = 2))]
+    pub min_residual_peers: Option<usize>,
+    /// Permit the historical global pool after all bucket choices fail.
+    /// Requires an explicit minimum and applies the same peer count rule.
+    pub allow_global_residual_proxy: bool,
     /// Hierarchy specification (broadest → narrowest).
     pub hierarchy: CreditHierarchySpec,
     /// Per-level minimum-bucket-size thresholds.
@@ -313,6 +307,9 @@ impl Default for CreditCalibrationConfig {
     fn default() -> Self {
         Self {
             policy: IssuerBetaPolicy::GloballyOff,
+            allow_unit_beta_proxy: false,
+            min_residual_peers: None,
+            allow_global_residual_proxy: false,
             hierarchy: CreditHierarchySpec { levels: vec![] },
             min_bucket_size_per_level: BucketSizeThresholds { per_level: vec![] },
             vol_model: VolModelChoice::Sample,

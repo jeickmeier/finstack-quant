@@ -14,6 +14,8 @@
 
 #[path = "support/fixtures.rs"]
 mod fixtures;
+#[path = "support/partition_sweep.rs"]
+mod partition_sweep;
 
 use std::hint::black_box;
 
@@ -312,6 +314,9 @@ fn scaling_exp_decay_window(c: &mut Criterion) {
 
 criterion_group!(
     benches,
+    partition_sweep::exact_precision_rejection,
+    partition_sweep::scaling_partition_sweep,
+    partition_sweep::scaling_mixed_partitions,
     scaling_returns,
     scaling_rolling_mean_rows,
     scaling_rolling_mean_window,

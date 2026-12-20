@@ -120,7 +120,9 @@ class LinkedReturn(_FactoryOnly):
         Returns
         -------
         bool
-            ``True`` when the final sub-period return was ``-1.0``.
+            ``True`` when the final sub-period return was exactly ``-1.0``.
+            Positive remaining wealth can also yield a displayed cumulative
+            or annualised return of ``-1.0``, with this flag still ``False``.
 
         Notes
         -----
@@ -297,7 +299,11 @@ def twrr_modified_dietz(period: TwrrPeriod) -> float:
     ------
     ValueError
         If the period is malformed or has unknown keys, a cashflow weight lies
-        outside ``[0, 1]``, or the Dietz denominator is non-positive.
+        outside ``[0, 1]``, the Dietz denominator is non-positive, the return
+        is below ``-1``, or an exact loss has nonzero closing value.
+    RuntimeError
+        If a partial loss rounds to ``-1`` or a nonzero return cannot be
+        represented as a finite nonzero scalar.
 
     Examples
     --------
@@ -345,8 +351,10 @@ def twrr_linked(
     ValueError
         If ``returns`` is empty or malformed, ``valuation_dates`` has the wrong
         length or is not strictly increasing, any sub-period return is invalid or
-        non-final ``-1.0``, or compounded/annualised growth overflows or
-        underflows to ``-1.0`` without a terminal loss.
+        non-final ``-1.0``.
+    RuntimeError
+        If compounded or annualised growth overflows, or a nonzero
+        annualised return underflows to zero.
     TypeError
         If ``valuation_dates`` is not a sequence of date-like objects or ISO strings.
 

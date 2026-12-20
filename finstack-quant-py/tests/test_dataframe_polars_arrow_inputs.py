@@ -518,36 +518,37 @@ def test_portfolio_polars_arrow_and_series_paths() -> None:
     rb_ctrl = {"tolerance": 1e-10, "max_sweeps": 1000}
 
     def _cov_prov(values: object) -> dict[str, object]:
-        return {"strategy_ids": ["A", "B"], "values": values, "horizon": "annual", "source": "sample"}
+        return {
+            "strategy_ids": ["A", "B"],
+            "column_ids": ["A", "B"],
+            "values": values,
+            "horizon": "annual",
+            "source": "sample",
+            "cutoff": "2025-01-03",
+            "currency": "USD",
+            "return_basis": "simple_total_return",
+        }
 
-    base_alloc = allocate_weights(
-        WeightAllocationSpec(
-            "risk_budget",
-            "1000",
-            [s1, s2],
-            capital_decimal_places=2,
-            covariance=_cov_prov(cov_list),
-            risk_budget_controls=rb_ctrl,
-        )
-    ).to_json()
     for cov in (
+        cov_list,
         pd.DataFrame(cov_list),
         pl.DataFrame({"a": [0.04, 0.01], "b": [0.01, 0.09]}),
         pa.table({"a": [0.04, 0.01], "b": [0.01, 0.09]}),
     ):
-        assert (
-            allocate_weights(
-                WeightAllocationSpec(
-                    "risk_budget",
-                    "1000",
-                    [s1, s2],
-                    capital_decimal_places=2,
-                    covariance=_cov_prov(cov),
-                    risk_budget_controls=rb_ctrl,
-                )
-            ).to_json()
-            == base_alloc
+        result = allocate_weights(
+            WeightAllocationSpec(
+                "risk_budget",
+                "1000",
+                [s1, s2],
+                capital_decimal_places=2,
+                covariance=_cov_prov(cov),
+                risk_budget_controls=rb_ctrl,
+            )
         )
+        # Two equal risk shares require weights in inverse ratio to SDs 0.2 and 0.3.
+        assert [row["weight"] for row in result.allocations] == pytest.approx([0.6, 0.4], abs=1e-14, rel=0)
+        assert [row["capital"] for row in result.allocations] == ["600", "400"]
+        assert result.source.covariance == _cov_prov(cov_list)
 
     # excess_returns with typed DurationCellTable & Polars/Arrow positions
     ref = [{"duration": 1.0, "total_return": 0.02}]
@@ -755,8 +756,9 @@ def test_models_polars_and_arrow_inputs() -> None:
     spreads_pl = pl.DataFrame({
         "dt": [dt.date(2024, 1, 1), dt.date(2024, 2, 1), dt.date(2024, 3, 1)],
         "A": [0.010, 0.0101, 0.0103],
+        "B": [0.012, 0.0122, 0.0121],
     })
-    tags_pl = pl.DataFrame({"issuer": ["A"], "rating": ["IG"]})
+    tags_pl = pl.DataFrame({"issuer": ["A", "B"], "rating": ["IG", "IG"]})
     cfg = {
         "hierarchy": {"levels": ["rating"]},
         "min_bucket_size_per_level": {"per_level": [1]},
@@ -764,6 +766,15 @@ def test_models_polars_and_arrow_inputs() -> None:
         "bucket_weighting": "equal",
     }
     generic_series = [0.010, 0.0101, 0.0103]
+    with pytest.raises(ValueError, match=r"issuer.*A"):
+        CreditCalibrator.from_dataframe(
+            spreads_pl.select("dt", "A"),
+            tags_pl.head(1),
+            generic_series,
+            {"name": "G", "series_id": "G"},
+            config=cfg,
+            date_col="dt",
+        )
     model_pl = CreditCalibrator.from_dataframe(
         spreads_pl,
         tags_pl,
@@ -772,14 +783,14 @@ def test_models_polars_and_arrow_inputs() -> None:
         config=cfg,
         date_col="dt",
     )
-    assert model_pl.n_issuers == 1
+    assert model_pl.n_issuers == 2
     spreads_pd = spreads_pl.to_pandas().set_index("dt")
     tags_pd = tags_pl.to_pandas()
     for tags in (tags_pd, tags_pd.set_index("issuer")):
         model_pd = CreditCalibrator.from_dataframe(
             spreads_pd, tags, generic_series, {"name": "G", "series_id": "G"}, config=cfg
         )
-        assert model_pd.n_issuers == model_pl.n_issuers
+        assert model_pd.n_issuers == 2
 
     model_pa = CreditCalibrator.from_dataframe(
         spreads_pl.to_arrow(),
@@ -788,7 +799,7 @@ def test_models_polars_and_arrow_inputs() -> None:
         {"name": "G", "series_id": "G"},
         config=cfg,
     )
-    assert model_pa.n_issuers == 1
+    assert model_pa.n_issuers == 2
     assert (
         CreditCalibrator.from_dataframe(
             spreads_pl.to_arrow().to_reader(),
@@ -797,7 +808,7 @@ def test_models_polars_and_arrow_inputs() -> None:
             {"name": "G", "series_id": "G"},
             config=cfg,
         ).n_issuers
-        == 1
+        == 2
     )
 
     lvl = decompose_levels(model_pl, pl.DataFrame({"issuer": ["A"], "spread": [0.0125]}), 0.0120, "2024-03-01")

@@ -66,7 +66,7 @@ pub(crate) fn center_scaled(values: &[f64]) -> Result<(Vec<f64>, f64, f64)> {
         return Err(Error::Validation("cannot center an empty slice".into()));
     }
     let cs = CenterScale::fit(values)?;
-    let unit = 2.0_f64.powi(cs.exp());
+    let unit = libm::scalbn(1.0, cs.exponent());
     let shifted = values
         .iter()
         .map(|&v| cs.centered_scaled(v))
@@ -128,7 +128,7 @@ impl Standardized {
     /// Natural logarithm of the population scale factor for likelihood Jacobians.
     pub(crate) fn log_scale(&self) -> f64 {
         let sd_z = self.core.population_std_scaled().unwrap_or(1.0);
-        f64::from(self.core.exp()) * std::f64::consts::LN_2 + libm::log(sd_z)
+        f64::from(self.core.exponent()) * std::f64::consts::LN_2 + libm::log(sd_z)
     }
 }
 

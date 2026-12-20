@@ -17,6 +17,7 @@
         "base_currency": "EUR",
         "day_count": "act_365f",
         "domestic_discount_curve_id": "USD-OIS",
+        "fixing_value_lag_days": 0,
         "foreign_discount_curve_id": "EUR-OIS",
         "id": "EURUSD-VARIANCE-SWAP-1Y-SKEW-QUANTLIB",
         "maturity": "2027-04-30",
@@ -30,10 +31,20 @@
           "count": 1,
           "unit": "days"
         },
+        "payment": {
+          "status": "unpaid"
+        },
+        "publication": {
+          "as_of": "2026-04-30",
+          "basis": "raw",
+          "phase": "before_close",
+          "source": "official",
+          "version": "final"
+        },
         "quote_calendar_id": "weekends_only",
         "quote_currency": "USD",
         "realized_var_method": "close_to_close",
-        "settlement_date": null,
+        "settlement_date": "2027-04-30",
         "side": "receive",
         "spot_id": null,
         "start_date": "2026-04-30",

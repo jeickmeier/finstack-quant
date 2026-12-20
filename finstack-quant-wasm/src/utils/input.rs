@@ -435,6 +435,14 @@ pub fn js_string_seq(value: &JsValue, label: &str) -> Result<Vec<String>, JsValu
 /// string nor a plain object/array, or when it contains a value JSON cannot
 /// represent exactly.
 pub fn json_text(value: &JsValue, label: &str) -> Result<String, JsValue> {
+    json_text_with_field(value, label, None)
+}
+
+fn json_text_with_field(
+    value: &JsValue,
+    label: &str,
+    float_field: Option<&str>,
+) -> Result<String, JsValue> {
     if let Some(text) = value.as_string() {
         return Ok(text);
     }
@@ -445,7 +453,8 @@ pub fn json_text(value: &JsValue, label: &str) -> Result<String, JsValue> {
         ));
     }
     let mut out = String::new();
-    write_json(value, &mut out, label, 0).map_err(|problem| invalid_type(label, &problem))?;
+    write_json(value, &mut out, label, 0, float_field, false)
+        .map_err(|problem| invalid_type(label, &problem))?;
     Ok(out)
 }
 
@@ -466,7 +475,8 @@ pub fn json_text(value: &JsValue, label: &str) -> Result<String, JsValue> {
 /// nested in it) is `undefined`, non-finite, or not JSON-representable.
 pub fn js_json_value(value: &JsValue, label: &str) -> Result<serde_json::Value, JsValue> {
     let mut out = String::new();
-    write_json(value, &mut out, label, 0).map_err(|problem| invalid_type(label, &problem))?;
+    write_json(value, &mut out, label, 0, None, false)
+        .map_err(|problem| invalid_type(label, &problem))?;
     serde_json::from_str(&out).map_err(|error| {
         super::to_js_err(finstack_quant_core::Error::Validation(format!(
             "{label}: {error}"
@@ -488,7 +498,23 @@ pub fn js_json_value(value: &JsValue, label: &str) -> Result<serde_json::Value, 
 /// Throws a `TypeError` (`kind: "invalid_type"`) as [`json_text`] does, and a
 /// validation error naming `label` when the JSON does not match `T`.
 pub fn from_js_json<T: DeserializeOwned>(value: &JsValue, label: &str) -> Result<T, JsValue> {
-    let text = json_text(value, label)?;
+    from_js_json_with_field(value, label, None)
+}
+
+/// Deserialize through the same strict walker, retaining signed zero under a floating-point field.
+///
+/// # Arguments
+///
+/// * `value` - JavaScript input in the forms accepted by [`from_js_json`].
+/// * `label` - Argument name for validation messages.
+/// * `float_field` - Top-level numeric array key whose elements are floats. Other fields
+///   retain the ordinary integral representation, including index fields.
+pub(crate) fn from_js_json_with_field<T: DeserializeOwned>(
+    value: &JsValue,
+    label: &str,
+    float_field: Option<&str>,
+) -> Result<T, JsValue> {
+    let text = json_text_with_field(value, label, float_field)?;
     serde_json::from_str(&text).map_err(|error| {
         super::to_js_err(finstack_quant_core::Error::Validation(format!(
             "{label}: {error}"
@@ -941,7 +967,14 @@ fn write_number(number: f64, path: &str, out: &mut String) -> Result<(), String>
     Ok(())
 }
 
-fn write_json(value: &JsValue, out: &mut String, path: &str, depth: usize) -> Result<(), String> {
+fn write_json(
+    value: &JsValue,
+    out: &mut String,
+    path: &str,
+    depth: usize,
+    target_key: Option<&str>,
+    preserve_neg_zero: bool,
+) -> Result<(), String> {
     if depth > MAX_DEPTH {
         return Err(format!("{path} nests deeper than {MAX_DEPTH} levels"));
     }
@@ -950,14 +983,20 @@ fn write_json(value: &JsValue, out: &mut String, path: &str, depth: usize) -> Re
     } else if let Some(flag) = value.as_bool() {
         out.push_str(if flag { "true" } else { "false" });
     } else if let Some(number) = value.as_f64() {
-        write_number(number, path, out)?;
+        if preserve_neg_zero && number == 0.0 && number.is_sign_negative() {
+            out.push_str("-0.0");
+        } else {
+            write_number(number, path, out)?;
+        }
     } else if let Some(text) = value.as_string() {
         out.push_str(&serde_json::to_string(&text).map_err(|e| e.to_string())?);
     } else if value.is_bigint() {
         return Err(format!(
             "{path} is a BigInt; pass a number, or a decimal string for a 64-bit seed"
         ));
-    } else if Array::is_array(value) || js_sys::ArrayBuffer::is_view(value) {
+    } else if Array::is_array(value)
+        || (js_sys::ArrayBuffer::is_view(value) && value.dyn_ref::<js_sys::DataView>().is_none())
+    {
         let items = Array::from(value);
         out.push('[');
         for (index, item) in items.iter().enumerate() {
@@ -970,7 +1009,7 @@ fn write_json(value: &JsValue, out: &mut String, path: &str, depth: usize) -> Re
                     "{item_path} is undefined (array holes are not JSON)"
                 ));
             }
-            write_json(&item, out, &item_path, depth + 1)?;
+            write_json(&item, out, &item_path, depth + 1, None, preserve_neg_zero)?;
         }
         out.push(']');
     } else if is_plain_object(value) {
@@ -990,7 +1029,16 @@ fn write_json(value: &JsValue, out: &mut String, path: &str, depth: usize) -> Re
             first = false;
             out.push_str(&serde_json::to_string(&name).map_err(|e| e.to_string())?);
             out.push(':');
-            write_json(&item, out, &format!("{path}.{name}"), depth + 1)?;
+            let child_preserve =
+                preserve_neg_zero || (depth == 0 && target_key.is_some_and(|key| key == name));
+            write_json(
+                &item,
+                out,
+                &format!("{path}.{name}"),
+                depth + 1,
+                None,
+                child_preserve,
+            )?;
         }
         out.push('}');
     } else {

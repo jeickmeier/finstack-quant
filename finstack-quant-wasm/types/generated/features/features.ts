@@ -45,10 +45,10 @@ export type PanelOperation =
        */
       op: TimeSeriesOp;
       /**
-       * Optional operation parameters.
+       * Numeric parameters for the selected operation. Omit unused keys.
        */
       params?: {
-        [k: string]: unknown;
+        [k: string]: number;
       };
     }
   | {
@@ -68,10 +68,10 @@ export type PanelOperation =
        */
       op: CrossSectionalOp;
       /**
-       * Optional operation parameters.
+       * Numeric parameters for the selected operation. Omit unused keys.
        */
       params?: {
-        [k: string]: unknown;
+        [k: string]: number;
       };
     };
 /**

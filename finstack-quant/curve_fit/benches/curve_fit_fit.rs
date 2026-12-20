@@ -366,7 +366,9 @@ fn bench_cohorts(c: &mut Criterion) {
 /// of `8 * cohorts + 3` coefficients against `cohorts` systems of eleven.
 fn bench_joint(c: &mut Criterion) {
     let mut group = c.benchmark_group("fit_joint_cohorts");
-    group.sample_size(20);
+    if std::env::var_os("FQ_BENCH_SAMPLE_SIZE").is_none() {
+        group.sample_size(20);
+    }
     for cohorts in [5_usize, 20, 40] {
         let data = cohort_rows(cohorts, 500);
         let cases = [
@@ -389,7 +391,9 @@ fn bench_joint(c: &mut Criterion) {
 /// The joint fits of [`bench_joint`] held to an order across their cohorts.
 fn bench_constrained(c: &mut Criterion) {
     let mut group = c.benchmark_group("fit_constrained_cohorts");
-    group.sample_size(10);
+    if std::env::var_os("FQ_BENCH_SAMPLE_SIZE").is_none() {
+        group.sample_size(10);
+    }
     for cohorts in [5_usize, 20] {
         let data = cohort_rows(cohorts, 500);
         for (name, huber) in [("ordered_squared", false), ("ordered_huber", true)] {
@@ -588,8 +592,24 @@ fn report_constrained() {
     }
 }
 
+// Hold the knots, rows, clipping and stopping criteria fixed. Both independent
+// scale controls come from the same five-step reference as report_iterations.
+fn bench_conditioning(c: &mut Criterion) {
+    let mut group = c.benchmark_group("fit_huber_conditioning");
+    let spec = pooled_with(8, loss(true), 1e-8, REPORT_BUDGET);
+    for (name, outlier_every) in [("clean", 0), ("outliers", 4)] {
+        let data = pooled_rows(40, outlier_every);
+        iterations(40, 8, outlier_every, 1e-8);
+        group.bench_function(name, |b| {
+            b.iter(|| fit(black_box(&spec), black_box(&data)).expect("pooled Huber fit"))
+        });
+    }
+    group.finish();
+}
+
 criterion_group!(
     benches,
+    bench_conditioning,
     bench_coefficients,
     bench_rows,
     bench_cohorts,

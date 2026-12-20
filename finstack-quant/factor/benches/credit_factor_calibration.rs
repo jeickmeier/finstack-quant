@@ -11,17 +11,24 @@
 
 #![allow(clippy::unwrap_used)]
 
+#[path = "support/credit_controls.rs"]
+mod credit_controls;
+use credit_controls::Control;
+
 use criterion::{BatchSize, BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::dates::DateExt;
+use finstack_quant_core::types::IssuerId;
 use finstack_quant_factor::credit::calibration::{
-    BetaShrinkage, BucketSizeThresholds, CovarianceStrategy, CreditCalibrationConfig,
-    CreditCalibrationInputs, CreditCalibrator, PanelSpace, VolModelChoice,
+    BetaShrinkage, BucketSizeThresholds, BucketWeighting, CovarianceStrategy,
+    CreditCalibrationConfig, CreditCalibrationInputs, CreditCalibrator, PanelSpace, VolModelChoice,
 };
 use finstack_quant_factor::credit::hierarchy::{
-    CreditHierarchySpec, HierarchyDimension, IssuerBetaPolicy,
+    AdderVolSource, BetaSource, CreditHierarchySpec, HierarchyDimension, IssuerBetaPolicy,
+    ResidualUnavailable,
 };
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use time::Month;
 
 /// Generate a regular sequence of monthly ISO date strings ending at `2024-03-15`.
@@ -125,6 +132,7 @@ fn build_config(n_levels: usize) -> CreditCalibrationConfig {
         panel_frequency: finstack_quant_factor::credit::calibration::PanelFrequency::Monthly,
         bucket_weighting: finstack_quant_factor::credit::calibration::BucketWeighting::Equal,
         correlation_repair: Default::default(),
+        ..CreditCalibrationConfig::default()
     }
 }
 
@@ -132,16 +140,21 @@ fn build_config(n_levels: usize) -> CreditCalibrationConfig {
 
 fn bench_credit_factor_calibration(c: &mut Criterion) {
     let mut group = c.benchmark_group("credit_factor_calibration");
-    group.sample_size(10);
+    if std::env::var_os("FQ_BENCH_SAMPLE_SIZE").is_none() {
+        group.sample_size(10);
+    }
 
     let n_issuers = 50;
     let n_months = 36;
     let n_levels = 2;
     let inputs = build_inputs(n_issuers, n_months, n_levels);
     let config = build_config(n_levels);
-    let calibrator = CreditCalibrator::new(config);
+    let calibrator = CreditCalibrator::new(config.clone());
+    let (_, control) = Control::preflight("legacy", &config, &inputs, || {
+        calibrator.calibrate(inputs.clone()).unwrap()
+    });
     // Fixed bp references from the decimal panel. IG members have equal weights.
-    let control = calibrator.calibrate(inputs.clone()).expect("calibration");
+
     assert_eq!(control.issuer_betas.len(), 50);
     assert_eq!(control.issuer_betas[0].betas.pc, 1.);
     assert!((control.anchor_state.pc - 99.56015212001417).abs() < 1e-10);
@@ -161,5 +174,180 @@ fn bench_credit_factor_calibration(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, bench_credit_factor_calibration);
+fn bench_credit_extremes(c: &mut Criterion) {
+    let mut group = c.benchmark_group("credit_factor_calibration");
+    if std::env::var_os("FQ_BENCH_SAMPLE_SIZE").is_none() {
+        group.sample_size(10);
+    }
+    // The dominant DTS weight rounds away the two peer weights in a
+    // naive sum. The three generic changes are [−1,0,1] bp, orthogonal
+    // to the peers' [1,−2,1] residuals. A has exactly twice that residual.
+    let dominant: CreditCalibrationInputs =
+        serde_json::from_str(include_str!("../tests/data/dominant_credit.json")).unwrap();
+    let config = CreditCalibrationConfig {
+        policy: IssuerBetaPolicy::Dynamic {
+            min_history: 3,
+            overrides: BTreeMap::new(),
+        },
+        bucket_weighting: BucketWeighting::Dts,
+        ..build_config(1)
+    };
+    let fit = CreditCalibrator::new(config.clone());
+    let (_, control) = Control::preflight("dominant", &config, &dominant, || {
+        fit.calibrate(dominant.clone()).unwrap()
+    });
+    assert_eq!(
+        control.issuer_betas[0].loadings[1].source,
+        BetaSource::Fitted
+    );
+    assert!((control.issuer_betas[0].betas.levels[0] - 2.).abs() < 1e-10);
+    assert!((control.issuer_betas[0].adder_at_anchor + 50.).abs() < 1e-9);
+    group.bench_function("dominant_dts", |b| {
+        b.iter_batched(
+            || dominant.clone(),
+            |inputs| fit.calibrate(inputs).unwrap(),
+            BatchSize::SmallInput,
+        )
+    });
+
+    // Of 17 IG issuers, one is isolated by region and 14 are overridden.
+    // Only the two remaining histories are eligible to supply the proxy.
+    let mut sparse = build_inputs(50, 36, 2);
+    sparse
+        .issuer_tags
+        .tags
+        .get_mut(&IssuerId::new("ISSUER-0000"))
+        .unwrap()
+        .0
+        .insert("region".into(), "US".into());
+    for idx in [9, 12, 15, 18, 21, 24, 27, 30, 33, 36, 39, 42, 45, 48] {
+        sparse
+            .idiosyncratic_overrides
+            .insert(IssuerId::new(format!("ISSUER-{idx:04}")), 0.001);
+    }
+    let config = CreditCalibrationConfig {
+        min_residual_peers: Some(2),
+        min_bucket_size_per_level: BucketSizeThresholds {
+            per_level: vec![1, 1],
+        },
+        ..build_config(2)
+    };
+    let peers = CreditCalibrator::new(config.clone());
+    let (_, model) = Control::preflight("sparse", &config, &sparse, || {
+        peers.calibrate(sparse.clone()).unwrap()
+    });
+    assert_eq!(
+        model.issuer_betas[0].adder_vol_source,
+        AdderVolSource::BucketPeerProxy {
+            peer_bucket: "IG".into(),
+            eligible_count: 2,
+            reason: ResidualUnavailable::Singleton
+        }
+    );
+    assert!((model.anchor_state.by_level[0].values["IG"] - 16.10719317302212).abs() < 1e-10);
+    group.bench_function("sparse_peers", |b| {
+        b.iter_batched(
+            || sparse.clone(),
+            |inputs| peers.calibrate(inputs).unwrap(),
+            BatchSize::SmallInput,
+        )
+    });
+
+    // Two bad observations test issuer-first error precedence.
+    let regular = build_inputs(50, 36, 2);
+    let smaller = build_inputs(25, 36, 2);
+    let ordinary = CreditCalibrator::new(build_config(2));
+    let mut broken = regular.clone();
+    broken
+        .history_panel
+        .spreads
+        .get_mut(&IssuerId::new("ISSUER-0047"))
+        .unwrap()[22] = None;
+    broken
+        .history_panel
+        .spreads
+        .get_mut(&IssuerId::new("ISSUER-0049"))
+        .unwrap()[1] = None;
+    let reject = |inputs| ordinary.calibrate(inputs).unwrap_err();
+    let invalid = |err: &finstack_quant_core::Error| {
+        assert!(
+            matches!(err,finstack_quant_core::Error::Validation(message) if message.contains("ISSUER-0047") && message.contains("missing an observation at index 22")),
+            "{err}"
+        );
+    };
+    let error = reject(broken.clone());
+    invalid(&error);
+    group.bench_function("missing_dates", |b| {
+        b.iter_batched(|| broken.clone(), reject, BatchSize::SmallInput)
+    });
+    Control::preflight("legacy25", ordinary.config(), &smaller, || {
+        ordinary.calibrate(smaller.clone()).unwrap()
+    });
+
+    // Four ordered requests per iteration. Keep the exact transitions and
+    // materialize each result, including the expected validation error.
+    let regular_case = (&ordinary, &regular, Some("legacy"));
+    let held_case = (&ordinary, &smaller, Some("legacy25"));
+    let dominant_case = (&fit, &dominant, Some("dominant"));
+    let sparse_case = (&peers, &sparse, Some("sparse"));
+    let invalid_case = (&ordinary, &broken, None);
+    for (id, cases) in [
+        (
+            "stream_primary",
+            [regular_case, dominant_case, invalid_case, regular_case],
+        ),
+        (
+            "stream_holdout",
+            [invalid_case, sparse_case, held_case, dominant_case],
+        ),
+    ] {
+        let prepare = || cases.map(|(calibrator, inputs, _)| (calibrator, inputs.clone()));
+        let request = |batch: [(&CreditCalibrator, CreditCalibrationInputs); 4]| {
+            batch.map(|(calibrator, inputs)| calibrator.calibrate(inputs))
+        };
+        for (result, (calibrator, inputs, fixture)) in request(prepare()).into_iter().zip(cases) {
+            if let Some(fixture) = fixture {
+                Control::load(fixture).check(&result.unwrap(), calibrator.config(), inputs);
+            } else {
+                invalid(&result.unwrap_err());
+            }
+        }
+        group.bench_function(id, |b| {
+            b.iter_batched(prepare, request, BatchSize::SmallInput)
+        });
+    }
+    // [−100,0,1e−116] bp. At the short-decay limit the latest move
+    // contributes 1.2e−231 bp² annualized. At the long limit the old
+    // move contributes 40,000 bp².
+    let mut small = dominant;
+    small.generic_factor.values = vec![0.01, 0., 0., 1e-120];
+    for (id, lambda, target, tol) in [
+        ("ewma_recent", 1e-240, 1.2e-231, 1e-244),
+        ("ewma_equal", 0.9999999999999999, 40000., 1e-9),
+    ] {
+        let config = CreditCalibrationConfig {
+            vol_model: VolModelChoice::Ewma { lambda },
+            ..build_config(0)
+        };
+        let cal = CreditCalibrator::new(config.clone());
+        let (_, model) = Control::preflight(id, &config, &small, || {
+            cal.calibrate(small.clone()).unwrap()
+        });
+        assert!((model.config.covariance.as_slice()[0] - target).abs() < tol);
+        group.bench_function(id, |b| {
+            b.iter_batched(
+                || small.clone(),
+                |inputs| cal.calibrate(inputs).unwrap(),
+                BatchSize::SmallInput,
+            )
+        });
+    }
+    group.finish();
+}
+criterion_group!(
+    benches,
+    bench_credit_factor_calibration,
+    bench_credit_extremes
+);
+
 criterion_main!(benches);

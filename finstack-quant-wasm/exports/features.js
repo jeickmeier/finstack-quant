@@ -17,6 +17,19 @@ import * as wasm from '../pkg/finstack_quant_wasm.js';
  *   "diff"
  * );
  * if (changes.length !== 3 || changes[0] !== null || changes[1] !== 2 || changes[2] !== 3) throw new Error("unexpected differences");
+ * const keys = ["d", "d", "d", "d"];
+ * const grouped = features.transformCrossSectional([3, 1, 2, 5], keys, "rank", undefined, ["a", "b", "a", "b"]);
+ * if (grouped[0] !== 1 || grouped[2] !== 0) throw new Error("unexpected group ranks");
+ * const panel = features.transformPanel({
+ *   values: [1, 3], time_key: ["d", "d"],
+ *   operations: [
+ *     { family: "cross_sectional", name: "r", op: "rank" },
+ *     { family: "cross_sectional", name: "w", op: "long_short_weights", input: "r" }
+ *   ]
+ * });
+ * if (features.panelTransformResultGetColumn(panel, "w")[0] !== -0.5) throw new Error("unexpected weights");
+ * const scores = features.neutralize([3, 5, 7], ["d", "d", "d"], [[1, 2, 3]], { output: "zscore" });
+ * if (scores.some(value => value !== 0)) throw new Error("expected an exact fit");
  * ```
  */
 export const features = {

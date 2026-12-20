@@ -11,9 +11,9 @@ use finstack_quant_factor::credit::calibration::{
     GenericFactorSeries, HistoryPanel, IssuerTagPanel, PanelFrequency, PanelSpace, VolModelChoice,
 };
 use finstack_quant_factor::credit::hierarchy::{
-    AdderVolSource, CreditFactorModel, CreditHierarchySpec, FactorCorrelationMatrix,
+    AdderVolSource, BetaSource, CreditFactorModel, CreditHierarchySpec, FactorCorrelationMatrix,
     GenericFactorSpec, HierarchyDimension, IssuerBetaMode, IssuerBetaOverride, IssuerBetaPolicy,
-    IssuerTags, VolModel,
+    IssuerTags, ResidualUnavailable, VolModel,
 };
 use time::Month;
 
@@ -21,7 +21,7 @@ fn d(year: i32, month: Month, day: u8) -> Date {
     create_date(year, month, day).expect("valid date")
 }
 
-/// 24-month grid of monthly dates ending at as_of.
+/// Regular grid of monthly dates ending at as_of.
 fn monthly_dates(n: usize, end: Date) -> Vec<Date> {
     let mut out = Vec::with_capacity(n);
     let mut current = end;
@@ -53,92 +53,73 @@ fn tags_for_sector(rating: &str, region: &str, sector: &str) -> IssuerTags {
     IssuerTags(t)
 }
 
-/// Convert a basis-point fixture number to the decimal spread the calibrator
-/// requires (`100.0` → `0.01`).
-fn bp(value: f64) -> f64 {
-    value / 10_000.0
-}
-
-/// Synthesize a deterministic 24-month panel with 6 issuers in 2 ratings × 3 regions.
-fn fixture_panel() -> CalibrationFixture {
-    let n = 24;
-    let as_of = d(2024, Month::March, 31);
-    let dates = monthly_dates(n, as_of);
-
-    // Generic factor: simple deterministic increments.
-    let generic_values: Vec<f64> = (0..n)
-        .map(|i| 0.0100 + 0.00005 * (i as f64).sin())
-        .collect();
-
-    // 6 issuers — 3 IG (across regions) + 3 HY (across regions).
-    let issuer_specs = [
-        ("ISSUER-A", "IG", "EU"),
-        ("ISSUER-B", "IG", "NA"),
-        ("ISSUER-C", "IG", "APAC"),
-        ("ISSUER-D", "HY", "EU"),
-        ("ISSUER-E", "HY", "NA"),
-        ("ISSUER-F", "HY", "APAC"),
-    ];
-
-    let mut spreads: BTreeMap<IssuerId, Vec<Option<f64>>> = BTreeMap::new();
-    let mut tags: BTreeMap<IssuerId, IssuerTags> = BTreeMap::new();
-    let mut as_of_spreads: BTreeMap<IssuerId, f64> = BTreeMap::new();
-
-    for (idx, (id, rating, region)) in issuer_specs.iter().enumerate() {
-        let issuer_id = IssuerId::new(*id);
-        let base = 0.0100 + (idx as f64) * 0.0025;
-        let beta_pc = 0.7 + 0.05 * (idx as f64);
-        let series: Vec<Option<f64>> = (0..n)
-            .map(|i| {
-                let val = base
-                    + beta_pc * (generic_values[i] - 0.0100)
-                    + 0.00001 * ((idx as f64) + (i as f64) * 0.5).cos();
-                Some(val)
-            })
-            .collect();
-        as_of_spreads.insert(issuer_id.clone(), series[n - 1].unwrap());
-        spreads.insert(issuer_id.clone(), series);
-        tags.insert(issuer_id, tags_for(rating, region));
+pub(super) fn panel(
+    generic: &[f64],
+    rows: &[(&str, IssuerTags, &[f64])],
+) -> CreditCalibrationInputs {
+    let mut spreads = BTreeMap::new();
+    let mut tags = BTreeMap::new();
+    for (id, row_tags, series) in rows {
+        tags.insert(IssuerId::new(*id), row_tags.clone());
+        spreads.insert(
+            IssuerId::new(*id),
+            series.iter().copied().map(Some).collect(),
+        );
     }
-
-    CalibrationFixture {
-        history: HistoryPanel { dates, spreads },
-        tags: IssuerTagPanel { tags },
-        generic: GenericFactorSeries {
-            spec: GenericFactorSpec {
-                name: "CDX IG 5Y".to_owned(),
-                series_id: "cdx.ig.5y".to_owned(),
-            },
-            values: generic_values,
+    CreditCalibrationInputs::from_panel(
+        HistoryPanel {
+            dates: monthly_dates(generic.len(), d(2024, Month::March, 31)),
+            spreads,
         },
-        as_of,
-        as_of_spreads,
-    }
+        IssuerTagPanel { tags },
+        GenericFactorSeries {
+            spec: GenericFactorSpec {
+                name: "CDX IG 5Y".into(),
+                series_id: "cdx.ig.5y".into(),
+            },
+            values: generic.to_vec(),
+        },
+        BTreeMap::new(),
+    )
+    .unwrap()
 }
 
-struct CalibrationFixture {
-    history: HistoryPanel,
-    tags: IssuerTagPanel,
-    generic: GenericFactorSeries,
-    as_of: Date,
-    as_of_spreads: BTreeMap<IssuerId, f64>,
+// Every leaf has two names and every rating has two distinct children.
+fn fixture_panel() -> CreditCalibrationInputs {
+    let series: [Vec<f64>; 7] =
+        serde_json::from_str(include_str!("../data/monthly_credit.json")).unwrap();
+    panel(
+        &series[0],
+        &[
+            ("ISSUER-A", tags_for("IG", "EU"), &series[1]),
+            ("ISSUER-B", tags_for("IG", "EU"), &series[2]),
+            ("ISSUER-C", tags_for("IG", "NA"), &series[3]),
+            ("ISSUER-D", tags_for("HY", "NA"), &series[4]),
+            ("ISSUER-E", tags_for("HY", "NA"), &series[5]),
+            ("ISSUER-F", tags_for("HY", "APAC"), &series[6]),
+            (
+                "ISSUER-G",
+                tags_for("IG", "NA"),
+                &[
+                    0.012, 0.0123, 0.0122, 0.0124, 0.0121, 0.0122, 0.0122, 0.0125, 0.0122, 0.0120,
+                    0.0121, 0.0122, 0.0125, 0.0124, 0.0122, 0.0121, 0.0120, 0.0121, 0.0122, 0.0124,
+                    0.0126, 0.0124, 0.0125, 0.0123,
+                ],
+            ),
+            (
+                "ISSUER-H",
+                tags_for("HY", "APAC"),
+                &[
+                    0.021, 0.0211, 0.0213, 0.0212, 0.0210, 0.0208, 0.0207, 0.0208, 0.0206, 0.0207,
+                    0.0209, 0.0210, 0.0213, 0.0211, 0.0212, 0.0215, 0.0217, 0.0212, 0.0216, 0.0215,
+                    0.0213, 0.0211, 0.0212, 0.0214,
+                ],
+            ),
+        ],
+    )
 }
 
-impl CalibrationFixture {
-    fn into_inputs(self) -> CreditCalibrationInputs {
-        CreditCalibrationInputs {
-            history_panel: self.history,
-            issuer_tags: self.tags,
-            generic_factor: self.generic,
-            as_of: self.as_of,
-            as_of_spreads: self.as_of_spreads,
-            idiosyncratic_overrides: BTreeMap::new(),
-            spread_durations: BTreeMap::new(),
-        }
-    }
-}
-
-fn config_with(
+pub(super) fn config_with(
     policy: IssuerBetaPolicy,
     levels: Vec<HierarchyDimension>,
 ) -> CreditCalibrationConfig {
@@ -157,51 +138,46 @@ fn config_with(
         panel_frequency: PanelFrequency::Monthly,
         bucket_weighting: BucketWeighting::Equal,
         correlation_repair: CorrelationRepairConfig::default(),
+        ..CreditCalibrationConfig::default()
     }
 }
 
-// PR-4 Test 1: bit-identical determinism
-
 #[test]
 fn calibration_is_bit_identical_for_same_inputs() {
-    let policy = IssuerBetaPolicy::Dynamic {
-        min_history: 12,
-        overrides: BTreeMap::new(),
-    };
-    let cfg = config_with(
-        policy,
-        vec![HierarchyDimension::Rating, HierarchyDimension::Region],
-    );
-    // Lower bucket-size thresholds so the test fixture (1 issuer per leaf
-    // bucket) doesn't hit fold-up by accident.
-    let cfg_a = CreditCalibrationConfig {
-        min_bucket_size_per_level: BucketSizeThresholds {
-            per_level: vec![1, 1],
-        },
-        ..cfg
-    };
-    let cfg_b = cfg_a.clone();
-
-    let inputs_a = fixture_panel().into_inputs();
-    let inputs_b = fixture_panel().into_inputs();
-
-    let model_a = CreditCalibrator::new(cfg_a)
-        .calibrate(inputs_a)
-        .expect("calibration A succeeds");
-    let model_b = CreditCalibrator::new(cfg_b)
-        .calibrate(inputs_b)
-        .expect("calibration B succeeds");
-
-    let json_a = serde_json::to_string(&model_a).expect("serialize A");
-    let json_b = serde_json::to_string(&model_b).expect("serialize B");
-    assert_eq!(json_a, json_b, "calibration must be bit-identical");
-
-    // Validation must still pass.
-    model_a.validate().expect("validate model A");
+    for covariance_strategy in [
+        CovarianceStrategy::Diagonal,
+        CovarianceStrategy::Ridge { alpha: 0.05 },
+        CovarianceStrategy::FullSampleRepaired,
+        CovarianceStrategy::LedoitWolf,
+    ] {
+        let cfg = CreditCalibrationConfig {
+            covariance_strategy,
+            min_bucket_size_per_level: BucketSizeThresholds {
+                per_level: vec![1, 1],
+            },
+            ..config_with(
+                IssuerBetaPolicy::Dynamic {
+                    min_history: 12,
+                    overrides: BTreeMap::new(),
+                },
+                vec![HierarchyDimension::Rating, HierarchyDimension::Region],
+            )
+        };
+        let calibrator = CreditCalibrator::new(cfg);
+        let a = calibrator.calibrate(fixture_panel()).unwrap();
+        let b = calibrator.calibrate(fixture_panel()).unwrap();
+        a.validate().unwrap();
+        b.validate().unwrap();
+        assert_eq!(
+            a.to_json().unwrap(),
+            b.to_json().unwrap(),
+            "{covariance_strategy:?}"
+        );
+    }
 }
 
 #[test]
-fn globally_off_singletons_have_unit_betas_histories_and_default_adder_vols() {
+fn globally_off_uses_elected_unit_loadings_and_measured_residuals() {
     let cfg = CreditCalibrationConfig {
         min_bucket_size_per_level: BucketSizeThresholds {
             per_level: vec![1, 1],
@@ -211,12 +187,12 @@ fn globally_off_singletons_have_unit_betas_histories_and_default_adder_vols() {
             vec![HierarchyDimension::Rating, HierarchyDimension::Region],
         )
     };
-    let inputs = fixture_panel().into_inputs();
+    let inputs = fixture_panel();
     let model = CreditCalibrator::new(cfg)
         .calibrate(inputs)
         .expect("calibration succeeds");
 
-    assert_eq!(model.issuer_betas.len(), 6);
+    assert_eq!(model.issuer_betas.len(), 8);
     for row in &model.issuer_betas {
         assert!(
             matches!(row.mode, IssuerBetaMode::BucketOnly),
@@ -235,23 +211,13 @@ fn globally_off_singletons_have_unit_betas_histories_and_default_adder_vols() {
         }
         assert!(row.fit_quality.is_none());
 
-        // Each rating × region bucket has one member, so the last peel
-        // leaves neither a usable residual history nor any peers.
-        assert!(
-            matches!(row.adder_vol_source, AdderVolSource::Default),
-            "identically-zero singleton residuals must fall through to the \
-             Default source (no usable history, no peers anywhere); \
-             got {:?} for {:?}",
-            row.adder_vol_source,
-            row.issuer_id.as_str()
-        );
-        assert!(
-            row.adder_vol_annualized.abs() < 1e-9,
-            "with no from-history vols anywhere the Default fallback is 0.0; \
-             got {} for {:?}",
-            row.adder_vol_annualized,
-            row.issuer_id.as_str()
-        );
+        assert_eq!(row.adder_vol_source, AdderVolSource::FromHistory);
+        assert_eq!(row.loadings.len(), 3);
+        for loading in &row.loadings {
+            assert_eq!(loading.source, BetaSource::Elected);
+            assert_eq!(loading.raw_slope, None);
+            assert_eq!(loading.applied, 1.0);
+        }
     }
 
     model.validate().expect("validate succeeds");
@@ -262,7 +228,6 @@ fn globally_off_singletons_have_unit_betas_histories_and_default_adder_vols() {
     );
     assert!(!model.vol_state.factors.is_empty());
 
-    // M-4: verify tag_taxonomy for a two-level Rating × Region hierarchy.
     let taxonomy = &model.diagnostics.tag_taxonomy;
     assert!(
         taxonomy.contains_key("rating"),
@@ -284,8 +249,6 @@ fn globally_off_singletons_have_unit_betas_histories_and_default_adder_vols() {
     );
 }
 
-// PR-4 Test 3: Dynamic policy classifies short history as BucketOnly
-
 #[test]
 fn dynamic_policy_classifies_short_history_as_bucket_only() {
     // Set min_history above the fixture's 24 months so every issuer fails the
@@ -303,7 +266,7 @@ fn dynamic_policy_classifies_short_history_as_bucket_only() {
             vec![HierarchyDimension::Rating, HierarchyDimension::Region],
         )
     };
-    let inputs = fixture_panel().into_inputs();
+    let inputs = fixture_panel();
     let model = CreditCalibrator::new(cfg)
         .calibrate(inputs)
         .expect("calibration succeeds");
@@ -320,8 +283,6 @@ fn dynamic_policy_classifies_short_history_as_bucket_only() {
         }
     }
 }
-
-// PR-4 Test 4: ForceIssuerBeta override wins over short-history rule
 
 #[test]
 fn override_force_issuer_beta_wins() {
@@ -343,7 +304,7 @@ fn override_force_issuer_beta_wins() {
             vec![HierarchyDimension::Rating, HierarchyDimension::Region],
         )
     };
-    let inputs = fixture_panel().into_inputs();
+    let inputs = fixture_panel();
     let model = CreditCalibrator::new(cfg)
         .calibrate(inputs)
         .expect("calibration succeeds");
@@ -367,12 +328,10 @@ fn override_force_issuer_beta_wins() {
     }
 }
 
-// PR-4 Test 5: Sparse bucket folds to parent
-
 #[test]
 fn sparse_bucket_folds_to_parent() {
     // Threshold = 5 at level 0 means each rating bucket needs ≥ 5 IssuerBeta
-    // issuers. The fixture has 3 IG + 3 HY → both buckets fold up.
+    // issuers. The fixture has 4 IG + 4 HY → both buckets fold up.
     let policy = IssuerBetaPolicy::Dynamic {
         min_history: 12,
         overrides: BTreeMap::new(),
@@ -386,7 +345,7 @@ fn sparse_bucket_folds_to_parent() {
             vec![HierarchyDimension::Rating, HierarchyDimension::Region],
         )
     };
-    let inputs = fixture_panel().into_inputs();
+    let inputs = fixture_panel();
     let model = CreditCalibrator::new(cfg)
         .calibrate(inputs)
         .expect("calibration succeeds");
@@ -394,6 +353,7 @@ fn sparse_bucket_folds_to_parent() {
     // Folded issuers must have β = 0 at level 0.
     for row in &model.issuer_betas {
         if matches!(row.mode, IssuerBetaMode::IssuerBeta) {
+            assert_eq!(row.loadings[1].source, BetaSource::Folded);
             assert!(
                 (row.betas.levels[0]).abs() < 1e-12,
                 "issuer {:?} level0 beta should be 0 after fold-up; got {}",
@@ -416,8 +376,6 @@ fn sparse_bucket_folds_to_parent() {
     assert!(any_level0, "fold-up at level 0 must be recorded");
 }
 
-// PR-4 Test 6: Single-level hierarchy → expected factor IDs
-
 #[test]
 fn single_level_hierarchy_builds_expected_factor_ids() {
     let policy = IssuerBetaPolicy::Dynamic {
@@ -428,7 +386,7 @@ fn single_level_hierarchy_builds_expected_factor_ids() {
         min_bucket_size_per_level: BucketSizeThresholds { per_level: vec![1] },
         ..config_with(policy, vec![HierarchyDimension::Rating])
     };
-    let inputs = fixture_panel().into_inputs();
+    let inputs = fixture_panel();
     let model = CreditCalibrator::new(cfg)
         .calibrate(inputs)
         .expect("calibration succeeds");
@@ -447,7 +405,6 @@ fn single_level_hierarchy_builds_expected_factor_ids() {
     ];
     assert_eq!(factor_ids, expected);
 
-    // M-4: verify tag_taxonomy contains the expected dimension and observed values.
     let taxonomy = &model.diagnostics.tag_taxonomy;
     assert!(
         taxonomy.contains_key("rating"),
@@ -471,65 +428,12 @@ fn single_level_hierarchy_builds_expected_factor_ids() {
 /// aligned grid (no missing issuer observations).
 #[test]
 fn calibration_rejects_missing_observation_and_names_the_issuer() {
-    let n = 12usize; // 12-month panel
-    let as_of = d(2024, Month::December, 31);
-    let dates = monthly_dates(n, as_of);
-
-    let generic_values: Vec<f64> = (0..n).map(|i| 0.01 * (i as f64).sin()).collect();
-
-    // Two issuers: IG (sole member of its bucket) and HY (sole member of its bucket).
-    // IG is missing on date index 5.
-    let mut spreads: BTreeMap<IssuerId, Vec<Option<f64>>> = BTreeMap::new();
-    let mut issuer_tags_map: BTreeMap<IssuerId, IssuerTags> = BTreeMap::new();
-    let mut as_of_spreads: BTreeMap<IssuerId, f64> = BTreeMap::new();
-
-    let ig_id = IssuerId::new("ISSUER-IG");
-    let hy_id = IssuerId::new("ISSUER-HY");
-
-    // IG series: present on all dates except index 5.
-    let ig_series: Vec<Option<f64>> = (0..n)
-        .map(|i| {
-            if i == 5 {
-                None
-            } else {
-                Some(bp(100.0) + 0.8 * generic_values[i] + 0.05 * (i as f64).cos())
-            }
-        })
-        .collect();
-    as_of_spreads.insert(ig_id.clone(), ig_series[n - 1].unwrap());
-    spreads.insert(ig_id.clone(), ig_series);
-    let mut ig_tags_map = BTreeMap::new();
-    ig_tags_map.insert("rating".to_owned(), "IG".to_owned());
-    issuer_tags_map.insert(ig_id, IssuerTags(ig_tags_map));
-
-    // HY series: fully observed.
-    let hy_series: Vec<Option<f64>> = (0..n)
-        .map(|i| Some(bp(200.0) + 1.2 * generic_values[i] + 0.03 * (i as f64).sin()))
-        .collect();
-    as_of_spreads.insert(hy_id.clone(), hy_series[n - 1].unwrap());
-    spreads.insert(hy_id.clone(), hy_series);
-    let mut hy_tags_map = BTreeMap::new();
-    hy_tags_map.insert("rating".to_owned(), "HY".to_owned());
-    issuer_tags_map.insert(hy_id, IssuerTags(hy_tags_map));
-
-    let inputs = CreditCalibrationInputs {
-        history_panel: HistoryPanel { dates, spreads },
-        issuer_tags: IssuerTagPanel {
-            tags: issuer_tags_map,
-        },
-        generic_factor: GenericFactorSeries {
-            spec: GenericFactorSpec {
-                name: "CDX".to_owned(),
-                series_id: "cdx".to_owned(),
-            },
-            values: generic_values,
-        },
-        as_of,
-        as_of_spreads,
-        idiosyncratic_overrides: BTreeMap::new(),
-        spread_durations: BTreeMap::new(),
-    };
-
+    let mut inputs = fixture_panel();
+    inputs
+        .history_panel
+        .spreads
+        .get_mut(&IssuerId::new("ISSUER-A"))
+        .unwrap()[5] = None;
     let cfg = CreditCalibrationConfig {
         min_bucket_size_per_level: BucketSizeThresholds { per_level: vec![1] },
         ..config_with(
@@ -543,28 +447,8 @@ fn calibration_rejects_missing_observation_and_names_the_issuer() {
         .expect_err("a None hole must be rejected");
     let msg = err.to_string();
     assert!(
-        msg.contains("missing an observation at index 5") && msg.contains("ISSUER-IG"),
+        msg.contains("missing an observation at index 5") && msg.contains("ISSUER-A"),
         "rejection must name the hole, got {msg}"
-    );
-}
-
-// Additional: unsupported PR-5a/b features error cleanly
-
-/// PR-5b: Ridge covariance is now supported (replaces the old rejection test).
-#[test]
-fn ridge_covariance_accepted() {
-    let cfg = CreditCalibrationConfig {
-        covariance_strategy: CovarianceStrategy::Ridge { alpha: 0.1 },
-        min_bucket_size_per_level: BucketSizeThresholds { per_level: vec![1] },
-        ..config_with(
-            IssuerBetaPolicy::GloballyOff,
-            vec![HierarchyDimension::Rating],
-        )
-    };
-    let inputs = fixture_panel().into_inputs();
-    assert!(
-        CreditCalibrator::new(cfg).calibrate(inputs).is_ok(),
-        "Ridge covariance strategy must succeed in PR-5b"
     );
 }
 
@@ -580,7 +464,7 @@ fn ewma_vol_model_calibrates_and_persists_estimator() {
         )
     };
     let model = CreditCalibrator::new(cfg)
-        .calibrate(fixture_panel().into_inputs())
+        .calibrate(fixture_panel())
         .expect("EWMA calibration succeeds");
 
     assert!(!model.vol_state.factors.is_empty());
@@ -591,183 +475,82 @@ fn ewma_vol_model_calibrates_and_persists_estimator() {
         assert!(variance.is_finite() && *variance >= 0.0);
     }
 
-    // JSON round-trip preserves the EWMA vol state. Compared field-wise
-    // (rather than via the derived `PartialEq` on the whole `vol_state`)
-    // because serde_json's default f64 parser does not guarantee a
-    // bit-exact round trip; that guarantee is only available behind the
-    // opt-in `float_roundtrip` feature, which this crate deliberately does
-    // not enable (see .claude/rules/rust/testing-standards.md on documented
-    // float tolerances). `variance` is a computed quantity and is compared
-    // with a tight relative tolerance.
-    let json = serde_json::to_string(&model).expect("serialize");
-    let back: CreditFactorModel = serde_json::from_str(&json).expect("deserialize");
-    assert_eq!(
-        model.vol_state.factors.len(),
-        back.vol_state.factors.len(),
-        "round-trip must preserve the same number of factor vol entries"
-    );
-    for (fid, orig_vol_model) in &model.vol_state.factors {
-        let back_vol_model = back
-            .vol_state
-            .factors
-            .get(fid)
-            .unwrap_or_else(|| panic!("round-tripped vol_state missing factor {fid}"));
-        let VolModel::Ewma {
-            variance: orig_variance,
-        } = orig_vol_model
-        else {
-            panic!("factor {fid} must persist the EWMA estimator, got {orig_vol_model:?}");
-        };
-        let VolModel::Ewma {
-            variance: back_variance,
-        } = back_vol_model
-        else {
-            panic!(
-                "round-tripped factor {fid} must persist the EWMA estimator, got {back_vol_model:?}"
-            );
-        };
-        let rel_diff = (orig_variance - back_variance).abs() / orig_variance.abs().max(1e-300);
-        assert!(
-            rel_diff < 1e-9,
-            "round-tripped EWMA variance drifted beyond tolerance: {orig_variance} vs {back_variance}"
-        );
-    }
-
-    // Verify idiosyncratic vol_state round-trip. Cascade-assigned idiosyncratic
-    // vols must also be stamped Ewma when configured; this block mirrors the
-    // factors verification above.
-    assert_eq!(
-        model.vol_state.idiosyncratic.len(),
-        back.vol_state.idiosyncratic.len(),
-        "round-trip must preserve the same number of idiosyncratic vol entries"
-    );
-    for (issuer_id, orig_vol_model) in &model.vol_state.idiosyncratic {
-        let back_vol_model = back
-            .vol_state
+    let back = CreditFactorModel::from_json(&model.to_json().unwrap()).unwrap();
+    assert_eq!(back.vol_state, model.vol_state);
+    assert_eq!(back.vol_state.idiosyncratic.len(), 8);
+    assert!(
+        back.vol_state
             .idiosyncratic
-            .get(issuer_id)
-            .unwrap_or_else(|| {
-                panic!("round-tripped vol_state missing idiosyncratic for issuer {issuer_id}")
-            });
-        let VolModel::Ewma {
-            variance: orig_variance,
-        } = orig_vol_model
-        else {
-            panic!("issuer {issuer_id} must persist the EWMA estimator, got {orig_vol_model:?}");
-        };
-        let VolModel::Ewma {
-            variance: back_variance,
-        } = back_vol_model
-        else {
-            panic!(
-                "round-tripped idiosyncratic {issuer_id} must persist the EWMA estimator, got {back_vol_model:?}"
-            );
-        };
-        let rel_diff = (orig_variance - back_variance).abs() / orig_variance.abs().max(1e-300);
-        assert!(
-            rel_diff < 1e-9,
-            "round-tripped EWMA variance drifted beyond tolerance: {orig_variance} vs {back_variance}"
-        );
-    }
+            .values()
+            .all(|vol| matches!(vol, VolModel::Ewma { .. }))
+    );
 }
 
 /// Ledoit-Wolf uses factor returns directly. Switching the volatility
-/// estimator must change the stored variances without changing covariance.
+/// estimator changes the standalone diagnostics without changing covariance.
 #[test]
 fn ledoit_wolf_covariance_is_independent_of_vol_model() {
-    let base = || CreditCalibrationConfig {
-        covariance_strategy: CovarianceStrategy::LedoitWolf,
-        min_bucket_size_per_level: BucketSizeThresholds { per_level: vec![1] },
-        ..config_with(
-            IssuerBetaPolicy::GloballyOff,
-            vec![HierarchyDimension::Rating],
-        )
-    };
-
-    let sample_model = CreditCalibrator::new(CreditCalibrationConfig {
-        vol_model: VolModelChoice::Sample,
-        ..base()
-    })
-    .calibrate(fixture_panel().into_inputs())
-    .expect("Sample + LedoitWolf calibration succeeds");
-    let ewma_model = CreditCalibrator::new(CreditCalibrationConfig {
-        vol_model: VolModelChoice::Ewma { lambda: 0.94 },
-        ..base()
-    })
-    .calibrate(fixture_panel().into_inputs())
-    .expect("Ewma + LedoitWolf calibration succeeds");
-
-    let sample_cov = &sample_model.config.covariance;
-    let ewma_cov = &ewma_model.config.covariance;
-    let ids = sample_cov.factor_ids();
-    assert_eq!(
-        ids,
-        ewma_cov.factor_ids(),
-        "both calibrations must produce the same factor set"
+    // Generic [1,-1,2,-2] and IG [1,-1,-2,2] have the same squared
+    // changes. Annualized marginal estimates are 40 (n-1) and 40.8
+    // (normalized weights 1:2:4:8). The centered Ledoit-Wolf example
+    // has shrinkage 17/18 and annual covariance [[30,-1],[-1,30]].
+    let inputs = panel(
+        &[0.0050, 0.0051, 0.0050, 0.0052, 0.0050],
+        &[
+            (
+                "A",
+                tags_for("IG", "EU"),
+                &[0.0100, 0.0102, 0.0100, 0.0100, 0.0100],
+            ),
+            (
+                "B",
+                tags_for("IG", "NA"),
+                &[0.0120, 0.0122, 0.0120, 0.0120, 0.0120],
+            ),
+        ],
     );
-    assert!(ids.len() >= 2, "expected generic + bucket factors");
-
-    for i in ids {
-        assert!(
-            sample_cov.variance(i) > 0.0,
-            "Ledoit-Wolf diagonal must be positive for {i}"
-        );
-        for j in ids {
-            let covariance = sample_cov.covariance(i, j);
-            assert_eq!(
-                covariance,
-                ewma_cov.covariance(i, j),
-                "Ledoit-Wolf covariance for ({i},{j}) changed with volatility estimator"
-            );
-            // The bound applies to both estimators since the entries agree exactly.
-            let bound = (sample_cov.variance(i) * sample_cov.variance(j)).sqrt();
-            assert!(
-                covariance.abs() <= bound + 1e-12,
-                "Ledoit-Wolf covariance {covariance} for ({i},{j}) exceeds the Cauchy-Schwarz bound {bound}"
-            );
+    for (vol_model, standalone) in [
+        (VolModelChoice::Sample, 40.),
+        (VolModelChoice::Ewma { lambda: 0.5 }, 40.8),
+    ] {
+        let config = CreditCalibrationConfig {
+            vol_model,
+            covariance_strategy: CovarianceStrategy::LedoitWolf,
+            min_bucket_size_per_level: BucketSizeThresholds { per_level: vec![2] },
+            ..config_with(
+                IssuerBetaPolicy::GloballyOff,
+                vec![HierarchyDimension::Rating],
+            )
+        };
+        let model = CreditCalibrator::new(config)
+            .calibrate(inputs.clone())
+            .unwrap();
+        let diagnostics = model.diagnostics.covariance.as_ref().unwrap();
+        assert_eq!(diagnostics.vol_model, vol_model);
+        assert!((diagnostics.shrinkage_intensity.unwrap() - 0.9444444444444444).abs() < 1e-12);
+        assert!(!diagnostics.repair_applied);
+        assert_eq!(model.vol_state.factors.len(), 2);
+        for (id, estimate) in &model.vol_state.factors {
+            assert!((diagnostics.standalone_factor_variances[id] - standalone).abs() < 1e-10);
+            let ((VolModelChoice::Sample, VolModel::Sample { variance })
+            | (VolModelChoice::Ewma { .. }, VolModel::Ewma { variance })) = (vol_model, estimate)
+            else {
+                panic!("wrong estimator for {id}")
+            };
+            assert!((variance - 30.).abs() < 1e-10);
         }
+        assert_eq!(model.config.covariance.as_slice().len(), 4);
+        for (v, expected) in model
+            .config
+            .covariance
+            .as_slice()
+            .iter()
+            .zip([30., -1., -1., 30.])
+        {
+            assert!((v - expected).abs() < 1e-10);
+        }
+        assert!((model.static_correlation.data[0][1].unwrap() + 0.03333333333333333).abs() < 1e-12);
     }
-
-    assert_eq!(ewma_model.vol_state.factors.len(), ids.len());
-    let sample_cov_diag = sample_model
-        .diagnostics
-        .covariance
-        .as_ref()
-        .expect("sample cov diagnostics");
-    let ewma_cov_diag = ewma_model
-        .diagnostics
-        .covariance
-        .as_ref()
-        .expect("ewma cov diagnostics");
-    let mut standalone_vols_differ = false;
-    for fid in ids {
-        let cov_var = sample_cov.variance(fid);
-        let Some(VolModel::Sample {
-            variance: sample_var,
-        }) = sample_model.vol_state.factors.get(fid)
-        else {
-            panic!("factor {fid} must persist the sample estimator")
-        };
-        let Some(VolModel::Ewma { variance: ewma_var }) = ewma_model.vol_state.factors.get(fid)
-        else {
-            panic!("factor {fid} must persist the EWMA estimator")
-        };
-        assert!(
-            (*sample_var - cov_var).abs() < 1e-12,
-            "sample vol_state.factors[{fid}] = {sample_var} must mirror Ledoit-Wolf variance {cov_var}"
-        );
-        assert!(
-            (*ewma_var - cov_var).abs() < 1e-12,
-            "ewma vol_state.factors[{fid}] = {ewma_var} must mirror Ledoit-Wolf variance {cov_var}"
-        );
-        let s_diag = sample_cov_diag.standalone_factor_variances[fid];
-        let e_diag = ewma_cov_diag.standalone_factor_variances[fid];
-        standalone_vols_differ |= (s_diag - e_diag).abs() > 1e-12;
-    }
-    assert!(
-        standalone_vols_differ,
-        "diagnostics.covariance.standalone_factor_variances must distinguish Sample and Ewma"
-    );
 }
 
 /// Out-of-range lambda is rejected before any estimation runs.
@@ -781,12 +564,11 @@ fn ewma_lambda_out_of_range_rejected_by_calibrate() {
         )
     };
     let err = CreditCalibrator::new(cfg)
-        .calibrate(fixture_panel().into_inputs())
+        .calibrate(fixture_panel())
         .expect_err("lambda = 1.0 must be rejected");
     assert!(err.to_string().contains("ewma lambda"));
 }
 
-/// PR-5b I3: Ridge must reject negative alpha.
 #[test]
 fn ridge_covariance_rejects_negative_alpha() {
     let cfg = CreditCalibrationConfig {
@@ -797,7 +579,7 @@ fn ridge_covariance_rejects_negative_alpha() {
             vec![HierarchyDimension::Rating],
         )
     };
-    let inputs = fixture_panel().into_inputs();
+    let inputs = fixture_panel();
     assert!(
         CreditCalibrator::new(cfg).calibrate(inputs).is_err(),
         "Ridge covariance with negative alpha must return an error"
@@ -810,7 +592,7 @@ fn calibration_rejects_non_finite_generic_values() {
         IssuerBetaPolicy::GloballyOff,
         vec![HierarchyDimension::Rating],
     );
-    let mut inputs = fixture_panel().into_inputs();
+    let mut inputs = fixture_panel();
     inputs.generic_factor.values[0] = f64::NAN;
 
     assert!(
@@ -825,7 +607,7 @@ fn calibration_rejects_non_finite_spread_values() {
         IssuerBetaPolicy::GloballyOff,
         vec![HierarchyDimension::Rating],
     );
-    let mut inputs = fixture_panel().into_inputs();
+    let mut inputs = fixture_panel();
     let series = inputs
         .history_panel
         .spreads
@@ -851,13 +633,11 @@ fn calibration_rejects_invalid_numeric_config_values() {
 
     assert!(
         CreditCalibrator::new(cfg)
-            .calibrate(fixture_panel().into_inputs())
+            .calibrate(fixture_panel())
             .is_err(),
         "ewma lambda must be in (0, 1)"
     );
 }
-
-// PR-5a Test 1: caller override wins over IssuerBeta history
 
 /// An idiosyncratic override supplied for an `IssuerBeta` issuer must win over
 /// the vol computed from that issuer's residual history, and the source must
@@ -883,11 +663,11 @@ fn idiosyncratic_override_wins_over_history() {
     let override_vol = 0.9999_f64;
     let mut overrides = BTreeMap::new();
     // Caller inputs are decimal spread volatility; model rows retain bp units.
-    overrides.insert(IssuerId::new("ISSUER-A"), override_vol / 10_000.0);
+    overrides.insert(IssuerId::new("ISSUER-A"), 0.00009999);
 
     let inputs = CreditCalibrationInputs {
         idiosyncratic_overrides: overrides,
-        ..fixture.into_inputs()
+        ..fixture
     };
 
     let model = CreditCalibrator::new(cfg)
@@ -916,836 +696,479 @@ fn idiosyncratic_override_wins_over_history() {
     );
 }
 
-// PR-5a Test 2: caller override wins over BucketOnly peer proxy
-
-/// An idiosyncratic override supplied for a `BucketOnly` issuer must win over
-/// the peer-proxy fallback, and the source must record `CallerSupplied`.
-#[test]
-fn idiosyncratic_override_wins_over_bucket_only_peer_proxy() {
-    // GloballyOff → all issuers are BucketOnly.
-    let cfg = CreditCalibrationConfig {
-        min_bucket_size_per_level: BucketSizeThresholds {
-            per_level: vec![1, 1],
-        },
-        ..config_with(
-            IssuerBetaPolicy::GloballyOff,
-            vec![HierarchyDimension::Rating, HierarchyDimension::Region],
-        )
-    };
-
-    let fixture = fixture_panel();
-    let override_vol = 0.7777_f64;
-    let mut overrides = BTreeMap::new();
-    // Caller inputs are decimal spread volatility; model rows retain bp units.
-    overrides.insert(IssuerId::new("ISSUER-D"), override_vol / 10_000.0);
-
-    let inputs = CreditCalibrationInputs {
-        idiosyncratic_overrides: overrides,
-        ..fixture.into_inputs()
-    };
-
-    let model = CreditCalibrator::new(cfg)
-        .calibrate(inputs)
-        .expect("calibration succeeds");
-
-    let row_d = model
-        .issuer_betas
-        .iter()
-        .find(|r| r.issuer_id.as_str() == "ISSUER-D")
-        .expect("ISSUER-D row present");
-
-    assert!(
-        matches!(row_d.mode, IssuerBetaMode::BucketOnly),
-        "ISSUER-D must be BucketOnly"
-    );
-    assert!(
-        (row_d.adder_vol_annualized - override_vol).abs() < 1e-12,
-        "adder_vol_annualized must equal override; got {}",
-        row_d.adder_vol_annualized
-    );
-    assert!(
-        matches!(row_d.adder_vol_source, AdderVolSource::CallerSupplied),
-        "adder_vol_source must be CallerSupplied; got {:?}",
-        row_d.adder_vol_source
-    );
-}
-
-// PR-5a Test 3: BucketOnly uses peer proxy at deepest level
-
-/// Fixture: 1 BucketOnly issuer X tagged `{rating: IG, region: EU, sector: TECH}`
-/// plus 2 IssuerBeta peers tagged `{rating: IG, region: EU, sector: BANK}`.
-/// X is alone in `IG.EU.TECH` so its residual is degenerate and the cascade
-/// walks up to `IG.EU`, the deepest bucket that has FromHistory peers.
-#[test]
-fn bucket_only_uses_peer_proxy_at_deepest_level() {
-    let n = 24usize;
-    let as_of = d(2024, Month::March, 31);
-    let dates = monthly_dates(n, as_of);
-
-    let generic_values: Vec<f64> = (0..n).map(|i| 0.01 * (i as f64).sin()).collect();
-
-    let mut spreads: BTreeMap<IssuerId, Vec<Option<f64>>> = BTreeMap::new();
-    let mut issuer_tags_map: BTreeMap<IssuerId, IssuerTags> = BTreeMap::new();
-    let mut as_of_spreads: BTreeMap<IssuerId, f64> = BTreeMap::new();
-
-    // 2 IssuerBeta peers in IG.EU.BANK.
-    for (idx, id) in ["PEER-1", "PEER-2"].iter().enumerate() {
-        let issuer_id = IssuerId::new(*id);
-        let series: Vec<Option<f64>> = (0..n)
-            .map(|i| {
-                Some(
-                    bp(100.0)
-                        + (idx as f64) * bp(20.0)
-                        + 0.8 * generic_values[i]
-                        + 0.1 * ((idx as f64) + (i as f64) * 0.3).sin(),
-                )
-            })
-            .collect();
-        as_of_spreads.insert(issuer_id.clone(), series[n - 1].unwrap());
-        spreads.insert(issuer_id.clone(), series);
-        issuer_tags_map.insert(issuer_id, tags_for_sector("IG", "EU", "BANK"));
-    }
-
-    // BucketOnly issuer X in IG.EU.TECH — singleton at the deepest level, so
-    // the residual is identically zero and the peer-proxy cascade engages.
-    let x_id = IssuerId::new("ISSUER-X");
-    let x_series: Vec<Option<f64>> = (0..n)
-        .map(|i| Some(bp(150.0) + 0.9 * generic_values[i] + 0.05 * ((i as f64) * 0.7).cos()))
-        .collect();
-    as_of_spreads.insert(x_id.clone(), x_series[n - 1].unwrap());
-    spreads.insert(x_id.clone(), x_series);
-    issuer_tags_map.insert(x_id.clone(), tags_for_sector("IG", "EU", "TECH"));
-
-    // Policy: peers are IssuerBeta, X is BucketOnly via ForceIssuerBeta +
-    // ForceBucketOnly overrides.
-    let mut overrides = BTreeMap::new();
-    overrides.insert(IssuerId::new("PEER-1"), IssuerBetaOverride::ForceIssuerBeta);
-    overrides.insert(IssuerId::new("PEER-2"), IssuerBetaOverride::ForceIssuerBeta);
-    overrides.insert(x_id, IssuerBetaOverride::ForceBucketOnly);
-
-    let policy = IssuerBetaPolicy::Dynamic {
-        min_history: 12,
-        overrides,
-    };
-    let cfg = CreditCalibrationConfig {
+fn peer_policy() -> CreditCalibrationConfig {
+    CreditCalibrationConfig {
+        min_residual_peers: Some(2),
         min_bucket_size_per_level: BucketSizeThresholds {
             per_level: vec![1, 1, 1],
         },
         ..config_with(
-            policy,
+            IssuerBetaPolicy::GloballyOff,
             vec![
                 HierarchyDimension::Rating,
                 HierarchyDimension::Region,
                 HierarchyDimension::Sector,
             ],
         )
-    };
-
-    let inputs = CreditCalibrationInputs {
-        history_panel: HistoryPanel { dates, spreads },
-        issuer_tags: IssuerTagPanel {
-            tags: issuer_tags_map,
-        },
-        generic_factor: GenericFactorSeries {
-            spec: GenericFactorSpec {
-                name: "CDX".to_owned(),
-                series_id: "cdx".to_owned(),
-            },
-            values: generic_values,
-        },
-        as_of,
-        as_of_spreads,
-        idiosyncratic_overrides: BTreeMap::new(),
-        spread_durations: BTreeMap::new(),
-    };
-
-    let model = CreditCalibrator::new(cfg)
-        .calibrate(inputs)
-        .expect("calibration succeeds");
-
-    // Get peer vols from the model.
-    let peer1_vol = model
-        .issuer_betas
-        .iter()
-        .find(|r| r.issuer_id.as_str() == "PEER-1")
-        .map(|r| r.adder_vol_annualized)
-        .expect("PEER-1 row");
-    let peer2_vol = model
-        .issuer_betas
-        .iter()
-        .find(|r| r.issuer_id.as_str() == "PEER-2")
-        .map(|r| r.adder_vol_annualized)
-        .expect("PEER-2 row");
-
-    let expected_mean = (peer1_vol + peer2_vol) / 2.0;
-
-    let row_x = model
-        .issuer_betas
-        .iter()
-        .find(|r| r.issuer_id.as_str() == "ISSUER-X")
-        .expect("ISSUER-X row present");
-
-    assert!(
-        matches!(row_x.mode, IssuerBetaMode::BucketOnly),
-        "ISSUER-X must be BucketOnly"
-    );
-    assert!(
-        (row_x.adder_vol_annualized - expected_mean).abs() < 1e-9,
-        "adder_vol must equal mean of IG.EU peers ({expected_mean}); got {}",
-        row_x.adder_vol_annualized
-    );
-    // peer_bucket must be "IG.EU" (the deepest level path where peers exist).
-    assert!(
-        matches!(
-            &row_x.adder_vol_source,
-            AdderVolSource::BucketPeerProxy { peer_bucket }
-            if peer_bucket == "IG.EU"
-        ),
-        "adder_vol_source must be BucketPeerProxy {{ peer_bucket: \"IG.EU\" }}; got {:?}",
-        row_x.adder_vol_source
-    );
-}
-
-// PR-5a Test 4: peer proxy falls back to parent bucket level
-
-/// Fixture: BucketOnly issuer X tagged `{rating: IG, region: APAC}` but there
-/// are no IG.APAC IssuerBeta peers. There ARE IG.EU IssuerBeta peers.
-/// X must proxy from IG level (level-0, the coarsest), not IG.APAC.
-/// `peer_bucket = "IG"`.
-#[test]
-fn bucket_peer_proxy_falls_back_to_parent() {
-    let n = 24usize;
-    let as_of = d(2024, Month::March, 31);
-    let dates = monthly_dates(n, as_of);
-
-    let generic_values: Vec<f64> = (0..n).map(|i| 0.01 * (i as f64).sin()).collect();
-
-    let mut spreads: BTreeMap<IssuerId, Vec<Option<f64>>> = BTreeMap::new();
-    let mut issuer_tags_map: BTreeMap<IssuerId, IssuerTags> = BTreeMap::new();
-    let mut as_of_spreads: BTreeMap<IssuerId, f64> = BTreeMap::new();
-
-    // 2 IssuerBeta peers in IG.EU bucket (different region from X).
-    for (idx, id) in ["PEER-EU-1", "PEER-EU-2"].iter().enumerate() {
-        let issuer_id = IssuerId::new(*id);
-        let series: Vec<Option<f64>> = (0..n)
-            .map(|i| {
-                Some(
-                    bp(100.0)
-                        + (idx as f64) * bp(20.0)
-                        + 0.8 * generic_values[i]
-                        + 0.1 * ((idx as f64) + (i as f64) * 0.3).sin(),
-                )
-            })
-            .collect();
-        as_of_spreads.insert(issuer_id.clone(), series[n - 1].unwrap());
-        spreads.insert(issuer_id.clone(), series);
-        issuer_tags_map.insert(issuer_id, tags_for("IG", "EU"));
     }
-
-    // BucketOnly issuer X in IG.APAC — no IG.APAC IssuerBeta peers.
-    let x_id = IssuerId::new("ISSUER-X");
-    // Full panel: X is alone in IG.APAC, so the residual is degenerate and
-    // the peer-proxy cascade walks up to IG.
-    let x_series: Vec<Option<f64>> = (0..n)
-        .map(|i| Some(bp(150.0) + 0.9 * generic_values[i] + 0.05 * ((i as f64) * 0.7).cos()))
-        .collect();
-    as_of_spreads.insert(x_id.clone(), x_series[n - 1].unwrap());
-    spreads.insert(x_id.clone(), x_series);
-    issuer_tags_map.insert(x_id.clone(), tags_for("IG", "APAC"));
-
-    let mut overrides = BTreeMap::new();
-    overrides.insert(
-        IssuerId::new("PEER-EU-1"),
-        IssuerBetaOverride::ForceIssuerBeta,
-    );
-    overrides.insert(
-        IssuerId::new("PEER-EU-2"),
-        IssuerBetaOverride::ForceIssuerBeta,
-    );
-    overrides.insert(x_id, IssuerBetaOverride::ForceBucketOnly);
-
-    let policy = IssuerBetaPolicy::Dynamic {
-        min_history: 12,
-        overrides,
-    };
-    let cfg = CreditCalibrationConfig {
-        min_bucket_size_per_level: BucketSizeThresholds {
-            per_level: vec![1, 1],
-        },
-        ..config_with(
-            policy,
-            vec![HierarchyDimension::Rating, HierarchyDimension::Region],
-        )
-    };
-
-    let inputs = CreditCalibrationInputs {
-        history_panel: HistoryPanel { dates, spreads },
-        issuer_tags: IssuerTagPanel {
-            tags: issuer_tags_map,
-        },
-        generic_factor: GenericFactorSeries {
-            spec: GenericFactorSpec {
-                name: "CDX".to_owned(),
-                series_id: "cdx".to_owned(),
-            },
-            values: generic_values,
-        },
-        as_of,
-        as_of_spreads,
-        idiosyncratic_overrides: BTreeMap::new(),
-        spread_durations: BTreeMap::new(),
-    };
-
-    let model = CreditCalibrator::new(cfg)
-        .calibrate(inputs)
-        .expect("calibration succeeds");
-
-    let peer1_vol = model
-        .issuer_betas
-        .iter()
-        .find(|r| r.issuer_id.as_str() == "PEER-EU-1")
-        .map(|r| r.adder_vol_annualized)
-        .expect("PEER-EU-1 row");
-    let peer2_vol = model
-        .issuer_betas
-        .iter()
-        .find(|r| r.issuer_id.as_str() == "PEER-EU-2")
-        .map(|r| r.adder_vol_annualized)
-        .expect("PEER-EU-2 row");
-
-    let expected_mean = (peer1_vol + peer2_vol) / 2.0;
-
-    let row_x = model
-        .issuer_betas
-        .iter()
-        .find(|r| r.issuer_id.as_str() == "ISSUER-X")
-        .expect("ISSUER-X row present");
-
-    assert!(
-        (row_x.adder_vol_annualized - expected_mean).abs() < 1e-9,
-        "adder_vol must equal mean of IG-level peers ({expected_mean}); got {}",
-        row_x.adder_vol_annualized
-    );
-    // Level-1 bucket IG.APAC has no peers → fell back to level-0 bucket "IG".
-    assert!(
-        matches!(
-            &row_x.adder_vol_source,
-            AdderVolSource::BucketPeerProxy { peer_bucket }
-            if peer_bucket == "IG"
-        ),
-        "adder_vol_source must be BucketPeerProxy {{ peer_bucket: \"IG\" }}; got {:?}",
-        row_x.adder_vol_source
-    );
 }
 
-// PR-5a Test 5: peer proxy cascade falls back to global mean
-
-/// Fixture: BucketOnly issuer X tagged `{rating: HY, region: APAC}` but there
-/// are NO HY.APAC or HY IssuerBeta peers anywhere. There are IG IssuerBeta
-/// peers in a completely different rating bucket. X's vol must equal the global
-/// mean of all IssuerBeta vols. Source = `Default`.
-#[test]
-fn peer_proxy_cascade_falls_back_to_global() {
-    let n = 24usize;
-    let as_of = d(2024, Month::March, 31);
-    let dates = monthly_dates(n, as_of);
-
-    let generic_values: Vec<f64> = (0..n).map(|i| 0.01 * (i as f64).sin()).collect();
-
-    let mut spreads: BTreeMap<IssuerId, Vec<Option<f64>>> = BTreeMap::new();
-    let mut issuer_tags_map: BTreeMap<IssuerId, IssuerTags> = BTreeMap::new();
-    let mut as_of_spreads: BTreeMap<IssuerId, f64> = BTreeMap::new();
-
-    // 2 IssuerBeta peers in IG.EU bucket (different rating bucket from X).
-    for (idx, id) in ["IG-PEER-1", "IG-PEER-2"].iter().enumerate() {
-        let issuer_id = IssuerId::new(*id);
-        let series: Vec<Option<f64>> = (0..n)
-            .map(|i| {
-                Some(
-                    bp(100.0)
-                        + (idx as f64) * bp(20.0)
-                        + 0.8 * generic_values[i]
-                        + 0.1 * ((idx as f64) + (i as f64) * 0.3).sin(),
-                )
-            })
-            .collect();
-        as_of_spreads.insert(issuer_id.clone(), series[n - 1].unwrap());
-        spreads.insert(issuer_id.clone(), series);
-        issuer_tags_map.insert(issuer_id, tags_for("IG", "EU"));
-    }
-
-    // BucketOnly issuer X in HY.APAC — no HY IssuerBeta peers at any level.
-    let x_id = IssuerId::new("ISSUER-X");
-    // Full panel: X is alone in HY.APAC with no HY IssuerBeta peers, so the
-    // cascade lands on the global Default mean.
-    let x_series: Vec<Option<f64>> = (0..n)
-        .map(|i| Some(bp(250.0) + 1.2 * generic_values[i] + 0.08 * ((i as f64) * 0.4).cos()))
-        .collect();
-    as_of_spreads.insert(x_id.clone(), x_series[n - 1].unwrap());
-    spreads.insert(x_id.clone(), x_series);
-    issuer_tags_map.insert(x_id.clone(), tags_for("HY", "APAC"));
-
-    let mut overrides = BTreeMap::new();
-    overrides.insert(
-        IssuerId::new("IG-PEER-1"),
-        IssuerBetaOverride::ForceIssuerBeta,
+// A and B move by [−d,0,d] bp with d=10/√12 and 30/√12 respectively.
+// C and D have offsetting moves, so every bucket factor is constant.
+// C and D carry overrides and must never enter the historical pool.
+fn peer_panel(target: IssuerTags) -> CreditCalibrationInputs {
+    let tech = tags_for_sector("IG", "EU", "TECH");
+    let mut inputs = panel(
+        &[0.005; 4],
+        &[
+            (
+                "A",
+                tech.clone(),
+                &[0.0100, 0.009711324865405187, 0.009711324865405187, 0.0100],
+            ),
+            (
+                "B",
+                tech.clone(),
+                &[0.0100, 0.009133974596215562, 0.009133974596215562, 0.0100],
+            ),
+            (
+                "C",
+                tech.clone(),
+                &[0.0100, 0.010288675134594813, 0.010288675134594813, 0.0100],
+            ),
+            (
+                "D",
+                tech,
+                &[0.0100, 0.010866025403784438, 0.010866025403784438, 0.0100],
+            ),
+            ("X", target, &[0.014; 4]),
+            ("Y", tags_for_sector("IG", "EU", "AUTO"), &[0.015; 4]),
+        ],
     );
-    overrides.insert(
-        IssuerId::new("IG-PEER-2"),
-        IssuerBetaOverride::ForceIssuerBeta,
-    );
-    overrides.insert(x_id, IssuerBetaOverride::ForceBucketOnly);
-
-    let policy = IssuerBetaPolicy::Dynamic {
-        min_history: 12,
-        overrides,
-    };
-    let cfg = CreditCalibrationConfig {
-        min_bucket_size_per_level: BucketSizeThresholds {
-            per_level: vec![1, 1],
-        },
-        ..config_with(
-            policy,
-            vec![HierarchyDimension::Rating, HierarchyDimension::Region],
-        )
-    };
-
-    let inputs = CreditCalibrationInputs {
-        history_panel: HistoryPanel { dates, spreads },
-        issuer_tags: IssuerTagPanel {
-            tags: issuer_tags_map,
-        },
-        generic_factor: GenericFactorSeries {
-            spec: GenericFactorSpec {
-                name: "CDX".to_owned(),
-                series_id: "cdx".to_owned(),
-            },
-            values: generic_values,
-        },
-        as_of,
-        as_of_spreads,
-        idiosyncratic_overrides: BTreeMap::new(),
-        spread_durations: BTreeMap::new(),
-    };
-
-    let model = CreditCalibrator::new(cfg)
-        .calibrate(inputs)
-        .expect("calibration succeeds");
-
-    // Compute the global mean of IssuerBeta from-history vols.
-    let ig_peer_vols: Vec<f64> = ["IG-PEER-1", "IG-PEER-2"]
-        .iter()
-        .map(|id| {
-            model
-                .issuer_betas
-                .iter()
-                .find(|r| r.issuer_id.as_str() == *id)
-                .map(|r| r.adder_vol_annualized)
-                .unwrap_or(0.0)
-        })
-        .collect();
-    let global_mean = ig_peer_vols.iter().sum::<f64>() / (ig_peer_vols.len() as f64);
-
-    let row_x = model
-        .issuer_betas
-        .iter()
-        .find(|r| r.issuer_id.as_str() == "ISSUER-X")
-        .expect("ISSUER-X row present");
-
-    assert!(
-        (row_x.adder_vol_annualized - global_mean).abs() < 1e-9,
-        "adder_vol must equal global mean ({global_mean}); got {}",
-        row_x.adder_vol_annualized
-    );
-    assert!(
-        matches!(row_x.adder_vol_source, AdderVolSource::Default),
-        "adder_vol_source must be Default (global fallback); got {:?}",
-        row_x.adder_vol_source
-    );
+    inputs.idiosyncratic_overrides =
+        BTreeMap::from([(IssuerId::new("C"), 0.0), (IssuerId::new("D"), 0.008)]);
+    inputs
 }
 
-/// The `Default` 0.0 fallback now only applies when no issuer anywhere has
-/// enough residual history for a `FromHistory` estimate (fewer than 2 usable
-/// observations in the working panel).
 #[test]
-fn adder_vol_defaults_to_zero_when_history_too_short_or_singleton_residual() {
-    let as_of = d(2024, Month::March, 31);
-    let issuer = IssuerId::new("ISSUER-A");
-    let mut tags: BTreeMap<IssuerId, IssuerTags> = BTreeMap::new();
-    tags.insert(issuer.clone(), tags_for("IG", "EU"));
-
-    let cfg = CreditCalibrationConfig {
-        min_bucket_size_per_level: BucketSizeThresholds {
-            per_level: vec![1, 1],
-        },
-        ..config_with(
-            IssuerBetaPolicy::GloballyOff,
-            vec![HierarchyDimension::Rating, HierarchyDimension::Region],
-        )
-    };
-
-    // 2 dates (only 1 change) must be rejected at panel admission.
-    let short_inputs = CreditCalibrationInputs {
-        history_panel: HistoryPanel {
-            dates: monthly_dates(2, as_of),
-            spreads: BTreeMap::from([(issuer.clone(), vec![Some(bp(120.0)), Some(bp(121.0))])]),
-        },
-        issuer_tags: IssuerTagPanel { tags: tags.clone() },
-        generic_factor: GenericFactorSeries {
-            spec: GenericFactorSpec {
-                name: "CDX".to_owned(),
-                series_id: "cdx".to_owned(),
-            },
-            values: vec![bp(100.0), bp(100.5)],
-        },
-        as_of,
-        as_of_spreads: BTreeMap::from([(issuer.clone(), bp(121.0))]),
-        idiosyncratic_overrides: BTreeMap::new(),
-        spread_durations: BTreeMap::new(),
-    };
-    assert!(
-        CreditCalibrator::new(cfg.clone())
-            .calibrate(short_inputs)
-            .is_err(),
-        "fewer than 3 dates (2 changes) must be rejected"
-    );
-
-    // 3 dates on a singleton bucket leaves identically zero issuer residual,
-    // which is unavailable and falls back to AdderVolSource::Default = 0.0.
-    let inputs = CreditCalibrationInputs {
-        history_panel: HistoryPanel {
-            dates: monthly_dates(3, as_of),
-            spreads: BTreeMap::from([(
-                issuer.clone(),
-                vec![Some(bp(120.0)), Some(bp(121.0)), Some(bp(122.0))],
-            )]),
-        },
-        issuer_tags: IssuerTagPanel { tags },
-        generic_factor: GenericFactorSeries {
-            spec: GenericFactorSpec {
-                name: "CDX".to_owned(),
-                series_id: "cdx".to_owned(),
-            },
-            values: vec![bp(100.0), bp(100.5), bp(101.0)],
-        },
-        as_of,
-        as_of_spreads: BTreeMap::from([(issuer, bp(122.0))]),
-        idiosyncratic_overrides: BTreeMap::new(),
-        spread_durations: BTreeMap::new(),
-    };
-
-    let model = CreditCalibrator::new(cfg)
-        .calibrate(inputs)
-        .expect("calibration succeeds");
-
-    let row = &model.issuer_betas[0];
-    assert!(
-        row.adder_vol_annualized.abs() < 1e-12,
-        "singleton residual is unavailable; default vol must be 0.0"
-    );
-    assert!(
-        matches!(row.adder_vol_source, AdderVolSource::Default),
-        "adder_vol_source must be Default; got {:?}",
-        row.adder_vol_source
-    );
-}
-
-// PR-5b Test 1: Ridge covariance adds alpha to diagonal
-
-/// Verify that `CovarianceStrategy::Ridge { alpha }` produces Σ where:
-/// - off-diagonal entries equal D·ρ·D (sample covariance off-diagonals)
-/// - diagonal entries equal D·ρ·D diagonal + alpha
-#[test]
-fn ridge_covariance_adds_alpha_to_diagonal() {
-    let alpha = 0.25_f64;
-    let cfg_ridge = CreditCalibrationConfig {
-        covariance_strategy: CovarianceStrategy::Ridge { alpha },
-        min_bucket_size_per_level: BucketSizeThresholds {
-            per_level: vec![1, 1],
-        },
-        ..config_with(
-            IssuerBetaPolicy::Dynamic {
-                min_history: 12,
-                overrides: BTreeMap::new(),
-            },
-            vec![HierarchyDimension::Rating, HierarchyDimension::Region],
-        )
-    };
-    // Baseline with alpha=0 to get the unridged D·ρ·D covariance.
-    let cfg_zero = CreditCalibrationConfig {
-        covariance_strategy: CovarianceStrategy::Ridge { alpha: 0.0 },
-        ..cfg_ridge.clone()
-    };
-
-    let model_ridge = CreditCalibrator::new(cfg_ridge)
-        .calibrate(fixture_panel().into_inputs())
-        .expect("ridge calibration succeeds");
-    let model_zero = CreditCalibrator::new(cfg_zero)
-        .calibrate(fixture_panel().into_inputs())
-        .expect("zero-alpha ridge calibration succeeds");
-
-    let cov_ridge = &model_ridge.config.covariance;
-    let cov_zero = &model_zero.config.covariance;
-
-    let n = cov_ridge.factor_ids().len();
-    assert!(n > 0, "at least one factor must exist");
-
-    let data_ridge = cov_ridge.as_slice();
-    let data_zero = cov_zero.as_slice();
-
-    for i in 0..n {
-        for j in 0..n {
-            let val_ridge = data_ridge[i * n + j];
-            let val_zero = data_zero[i * n + j];
-            if i == j {
-                let diff = val_ridge - val_zero;
-                assert!(
-                    (diff - alpha).abs() < 1e-12,
-                    "diagonal [{i}]: ridge - zero should equal alpha={alpha}; got diff={diff}"
-                );
-            } else {
-                // Off-diagonal must be unchanged.
-                assert_eq!(
-                    val_ridge.to_bits(),
-                    val_zero.to_bits(),
-                    "ridge changed off-diagonal [{i}][{j}]"
-                );
-            }
+fn singleton_uses_deepest_qualified_pool_excluding_overrides_and_assigned_proxies() {
+    for (target, expected_bucket) in [
+        (tags_for_sector("IG", "EU", "FIN"), "IG.EU"),
+        (tags_for_sector("IG", "NA", "FIN"), "IG"),
+    ] {
+        let model = CreditCalibrator::new(peer_policy())
+            .calibrate(peer_panel(target))
+            .unwrap();
+        for (row, expected) in model.issuer_betas.iter().zip([10., 30., 0., 80., 20., 20.]) {
+            assert!((row.adder_vol_annualized - expected).abs() < 1e-10);
+        }
+        assert_eq!(model.issuer_betas.len(), 6);
+        assert_eq!(
+            model.issuer_betas[0].adder_vol_source,
+            AdderVolSource::FromHistory
+        );
+        assert_eq!(
+            model.issuer_betas[2].adder_vol_source,
+            AdderVolSource::CallerSupplied
+        );
+        for (row, bucket) in model.issuer_betas[4..]
+            .iter()
+            .zip([expected_bucket, "IG.EU"])
+        {
+            assert_eq!(
+                row.adder_vol_source,
+                AdderVolSource::BucketPeerProxy {
+                    peer_bucket: bucket.into(),
+                    eligible_count: 2,
+                    reason: ResidualUnavailable::Singleton,
+                }
+            );
+            let VolModel::Sample { variance } = &model.vol_state.idiosyncratic[&row.issuer_id]
+            else {
+                panic!("expected sample variance")
+            };
+            assert!((*variance - 400.0).abs() < 1e-9);
+            let forecast = FactorCovarianceForecast::new(&model)
+                .idiosyncratic_vol(&row.issuer_id, 0.25)
+                .unwrap();
+            assert!((forecast - 10.).abs() < 1e-10);
         }
     }
+}
 
-    // Authoritative static_correlation must equal FactorCorrelationMatrix::from_covariance(&config.covariance)
-    // (post-ridge shrunk correlations), while diagnostics.covariance.pre_ridge_correlation retains ρ_0.
-    let expected_post_ridge =
-        FactorCorrelationMatrix::from_covariance(&model_ridge.config.covariance)
-            .expect("post-ridge correlation");
-    assert_eq!(model_ridge.static_correlation, expected_post_ridge);
-
-    let corr = &model_ridge.static_correlation;
-    assert_eq!(
-        corr.factor_ids.len(),
-        n,
-        "static_correlation must have same factor count"
-    );
-    let has_nonzero_offdiag = corr.data.iter().enumerate().any(|(i, row)| {
-        row.iter()
-            .enumerate()
-            .any(|(j, v)| i != j && v.is_some_and(|x| x.abs() > 1e-6))
-    });
+#[test]
+fn global_pool_and_zero_override_require_explicit_authority() {
+    let mut inputs = peer_panel(tags_for_sector("HY", "EU", "FIN"));
+    let err = CreditCalibrator::new(peer_policy())
+        .calibrate(inputs.clone())
+        .unwrap_err();
     assert!(
-        has_nonzero_offdiag,
-        "Ridge static_correlation should preserve shrunk Pearson correlation, not identity"
+        err.to_string().contains('X') && err.to_string().to_lowercase().contains("singleton"),
+        "{err}"
     );
-
-    let cov_diag = model_ridge
-        .diagnostics
-        .covariance
-        .as_ref()
-        .expect("ridge diagnostics.covariance populated");
-    let zero_pre_ridge = model_zero
-        .diagnostics
-        .covariance
-        .as_ref()
-        .expect("zero-ridge diagnostics.covariance populated");
+    let model = CreditCalibrator::new(CreditCalibrationConfig {
+        allow_global_residual_proxy: true,
+        ..peer_policy()
+    })
+    .calibrate(inputs.clone())
+    .unwrap();
     assert_eq!(
-        cov_diag.pre_ridge_correlation.as_ref(),
-        zero_pre_ridge.pre_ridge_correlation.as_ref(),
-        "pre_ridge_correlation diagnostic must match unregularized sample Pearson correlation"
-    );
-    let pre = cov_diag
-        .pre_ridge_correlation
-        .as_ref()
-        .expect("pre_ridge_correlation present");
-    for (row_a, row_b) in pre.data.iter().zip(&model_zero.static_correlation.data) {
-        for (a, b) in row_a.iter().zip(row_b) {
-            assert!((a.unwrap() - b.unwrap()).abs() < 1e-12);
+        model.issuer_betas[4].adder_vol_source,
+        AdderVolSource::GlobalPeerProxy {
+            eligible_count: 2,
+            reason: ResidualUnavailable::Singleton
         }
-    }
+    );
+    assert!((model.issuer_betas[4].adder_vol_annualized - 20.).abs() < 1e-10);
+    inputs
+        .idiosyncratic_overrides
+        .insert(IssuerId::new("X"), 0.);
+    let model = CreditCalibrator::new(peer_policy())
+        .calibrate(inputs)
+        .unwrap();
+    assert_eq!(
+        model.issuer_betas[4].adder_vol_source,
+        AdderVolSource::CallerSupplied
+    );
+    assert_eq!(model.issuer_betas[4].adder_vol_annualized, 0.);
+}
 
-    // Post-ridge published vol_state.factors mirrors config.covariance diagonal.
-    for fid in model_ridge.config.covariance.factor_ids() {
-        let Some(VolModel::Sample { variance }) = model_ridge.vol_state.factors.get(fid) else {
-            panic!("missing vol_state entry for {fid}");
+#[test]
+fn peer_policy_cannot_resolve_singleton_from_one_peer_or_without_election() {
+    let mut inputs = peer_panel(tags_for_sector("IG", "EU", "FIN"));
+    for (min_residual_peers, allow_global_residual_proxy) in [
+        (None, false),
+        (None, true),
+        (Some(1), false),
+        (Some(3), true),
+    ] {
+        let cfg = CreditCalibrationConfig {
+            min_residual_peers,
+            allow_global_residual_proxy,
+            ..peer_policy()
         };
-        assert!((*variance - model_ridge.config.covariance.variance(fid)).abs() < 1e-12);
+        assert!(
+            CreditCalibrator::new(cfg)
+                .calibrate(inputs.clone())
+                .is_err()
+        );
+    }
+    inputs
+        .idiosyncratic_overrides
+        .insert(IssuerId::new("A"), 0.002);
+    let err = CreditCalibrator::new(CreditCalibrationConfig {
+        allow_global_residual_proxy: true,
+        ..peer_policy()
+    })
+    .calibrate(inputs)
+    .unwrap_err();
+    assert!(
+        err.to_string().to_lowercase().contains("singleton"),
+        "{err}"
+    );
+}
+
+fn fit_generic() -> CreditCalibrationConfig {
+    config_with(
+        IssuerBetaPolicy::Dynamic {
+            min_history: 3,
+            overrides: BTreeMap::from([(IssuerId::new("A"), IssuerBetaOverride::ForceIssuerBeta)]),
+        },
+        vec![],
+    )
+}
+
+#[test]
+fn leave_one_out_dts_uses_remaining_signal_and_inclusive_application() {
+    // Generic changes [-1,0,1] are orthogonal to the two peers' residuals
+    // [1,-2,1]. A has twice that residual and a 1e18 duration, so subtraction
+    // from the inclusive total cannot recover the two peer weights.
+    let inputs: CreditCalibrationInputs =
+        serde_json::from_str(include_str!("../data/dominant_credit.json")).unwrap();
+    let cfg = CreditCalibrationConfig {
+        bucket_weighting: BucketWeighting::Dts,
+        policy: IssuerBetaPolicy::Dynamic {
+            min_history: 3,
+            overrides: BTreeMap::new(),
+        },
+        min_bucket_size_per_level: BucketSizeThresholds { per_level: vec![2] },
+        hierarchy: CreditHierarchySpec {
+            levels: vec![HierarchyDimension::Rating],
+        },
+        ..fit_generic()
+    };
+    let model = CreditCalibrator::new(cfg).calibrate(inputs).unwrap();
+    let a = &model.issuer_betas[0];
+    assert_eq!(a.loadings[1].source, BetaSource::Fitted);
+    assert!((a.loadings[1].raw_slope.unwrap() - 2.).abs() < 1e-10);
+    assert!((a.adder_at_anchor + 50.).abs() < 1e-9);
+    // The inclusive factor is [2,-4,2]. Subtracting twice that
+    // factor gives [-2,4,-2] and annualized sample volatility 12 bp.
+    assert!((a.adder_vol_annualized - 12.).abs() < 1e-9);
+    let quality = a.level_fit_quality[0].as_ref().unwrap();
+    assert!((quality.residual_std - 2.8284271247461903).abs() < 1e-10);
+    assert!(quality.r_squared.abs() < 1e-10);
+}
+
+#[test]
+fn missing_leave_one_out_peers_and_structural_risk_require_separate_elections() {
+    let mut inputs = panel(
+        &[0.005, 0.0049, 0.0049, 0.005],
+        &[("A", tags_for("IG", "EU"), &[0.0100, 0.0108, 0.0118, 0.0130])],
+    );
+    let mut cfg = CreditCalibrationConfig {
+        hierarchy: CreditHierarchySpec {
+            levels: vec![HierarchyDimension::Rating],
+        },
+        min_bucket_size_per_level: BucketSizeThresholds { per_level: vec![1] },
+        ..fit_generic()
+    };
+    let error = CreditCalibrator::new(cfg.clone())
+        .calibrate(inputs.clone())
+        .unwrap_err();
+    assert!(error.to_string().contains("leave-one-out"), "{error}");
+    cfg.allow_unit_beta_proxy = true;
+    let error = CreditCalibrator::new(cfg.clone())
+        .calibrate(inputs.clone())
+        .unwrap_err();
+    assert!(
+        error.to_string().to_lowercase().contains("singleton"),
+        "{error}"
+    );
+    inputs
+        .idiosyncratic_overrides
+        .insert(IssuerId::new("A"), 0.001);
+    let model = CreditCalibrator::new(cfg).calibrate(inputs).unwrap();
+    let a = &model.issuer_betas[0];
+    assert_eq!(a.loadings[1].source, BetaSource::UnitProxy);
+    assert_eq!(
+        a.loadings[1].reason.as_deref(),
+        Some("no leave-one-out peers")
+    );
+    assert_eq!(a.adder_vol_source, AdderVolSource::CallerSupplied);
+    assert!((a.adder_vol_annualized - 10.).abs() < 1e-12);
+}
+
+#[derive(serde::Deserialize)]
+struct HostCases {
+    tiny_config: CreditCalibrationConfig,
+    tiny_inputs: CreditCalibrationInputs,
+    tiny_variance: f64,
+    tiny_quarter_volatility: f64,
+    fit_config: CreditCalibrationConfig,
+    fit_inputs: CreditCalibrationInputs,
+    short_inputs: CreditCalibrationInputs,
+}
+
+fn host_cases() -> HostCases {
+    serde_json::from_str(include_str!("../data/credit_host_cases.json")).unwrap()
+}
+
+#[test]
+fn subnormal_monthly_variance_survives_model_restoration_and_forecast() {
+    // [0, 2^-537] bp has annualized variance 6u. Quarterly volatility
+    // requires the root before rounding the 1.5u quarterly variance.
+    let cases = host_cases();
+    let model = CreditCalibrator::new(cases.tiny_config)
+        .calibrate(cases.tiny_inputs)
+        .unwrap();
+    let restored = CreditFactorModel::from_json(&model.to_json().unwrap()).unwrap();
+    let a = IssuerId::new("A");
+    assert_eq!(cases.tiny_variance.to_bits(), 6);
+    for m in [&model, &restored] {
+        assert_eq!(m.config.covariance.as_slice(), &[cases.tiny_variance]);
+        let VolModel::Sample { variance } = m.vol_state.idiosyncratic[&a] else {
+            panic!("sample")
+        };
+        assert_eq!(variance, cases.tiny_variance);
+        assert_eq!(
+            m.issuer_betas[0].adder_vol_source,
+            AdderVolSource::FromHistory
+        );
+        let quarter = FactorCovarianceForecast::new(m)
+            .idiosyncratic_vol(&a, 0.25)
+            .unwrap();
+        assert!((quarter - cases.tiny_quarter_volatility).abs() < 2.73e-176);
     }
 }
 
-// PR-5b Test 2: FullSampleRepaired covariance is PSD
-
-/// Fixture where n_factors > n_obs makes naive sample covariance non-PSD.
-/// Verify that `CovarianceStrategy::FullSampleRepaired` produces a covariance
-/// matrix with all non-negative eigenvalues.
 #[test]
-fn full_sample_repaired_covariance_is_psd() {
-    use finstack_quant_core::math::linalg::symmetric_eigen;
+fn fit_preserves_signed_application_quality_and_raw_slope_under_shrinkage() {
+    // For changes x=[−1,0,1], y=[8,10,12] the fitted slope is 2.
+    // Applying βx alone leaves three 10 bp residuals. RSS=300, TSS=8.
 
-    // Build a very sparse panel: 3 dates → 2 return observations, but 6
-    // factors from a 2-level hierarchy. n_factors=7 (generic+6 buckets) > n_obs=2
-    // causes the sample correlation to be rank-deficient and non-PSD.
-    let n = 3usize; // 3 dates → 2 returns
-    let as_of = d(2024, Month::March, 31);
-    let dates = monthly_dates(n, as_of);
-    let generic_values: Vec<f64> = vec![0.0, 0.01, -0.004];
+    let cases = host_cases();
+    let calibrator = CreditCalibrator::new(cases.fit_config.clone());
+    assert!(calibrator.calibrate(cases.short_inputs).is_err());
+    let model = calibrator.calibrate(cases.fit_inputs.clone()).unwrap();
+    let row = &model.issuer_betas[0];
+    let decision = &row.loadings[0];
+    assert_eq!(decision.source, BetaSource::Fitted);
+    assert_eq!(decision.aligned_count, 3);
+    assert!((decision.raw_slope.unwrap() - 2.).abs() < 1e-12);
+    assert!((decision.applied - 2.).abs() < 1e-12);
+    let quality = row.fit_quality.as_ref().unwrap();
+    assert!((quality.residual_std - 10.).abs() < 1e-12);
+    assert!((quality.r_squared + 36.5).abs() < 1e-10);
+    let bins = model.diagnostics.r_squared_histogram.as_ref().unwrap();
+    assert_eq!(bins["(-inf,0.0)"], 1);
+    assert_eq!(bins["[0.0,0.2)"], 0);
+    let shrunk = CreditCalibrator::new(CreditCalibrationConfig {
+        beta_shrinkage: BetaShrinkage::TowardOne { alpha: 0.5 },
+        ..cases.fit_config
+    })
+    .calibrate(cases.fit_inputs)
+    .unwrap();
+    let decision = &shrunk.issuer_betas[0].loadings[0];
+    assert!((decision.raw_slope.unwrap() - 2.).abs() < 1e-12);
+    assert!((decision.applied - 1.5).abs() < 1e-12);
+    let mut forged = model;
+    forged.issuer_betas[0].loadings[0].aligned_count = 2;
+    assert!(forged.validate().is_err());
+    assert!(
+        FactorCovarianceForecast::new(&forged)
+            .covariance_at(1.)
+            .is_err()
+    );
+    assert!(forged.to_json().is_err());
+    assert!(CreditFactorModel::from_json(&serde_json::to_string(&*forged).unwrap()).is_err());
+}
 
-    let issuer_specs = [
-        ("ISSUER-A", "IG", "EU"),
-        ("ISSUER-B", "IG", "NA"),
-        ("ISSUER-C", "IG", "APAC"),
-        ("ISSUER-D", "HY", "EU"),
-        ("ISSUER-E", "HY", "NA"),
-        ("ISSUER-F", "HY", "APAC"),
-    ];
-
-    let mut spreads: BTreeMap<IssuerId, Vec<Option<f64>>> = BTreeMap::new();
-    let mut tags: BTreeMap<IssuerId, IssuerTags> = BTreeMap::new();
-    let mut as_of_spreads: BTreeMap<IssuerId, f64> = BTreeMap::new();
-
-    for (idx, (id, rating, region)) in issuer_specs.iter().enumerate() {
-        let issuer_id = IssuerId::new(*id);
-        // Deterministic series with slight variation to avoid exact collinearity
-        let series: Vec<Option<f64>> = (0..n)
-            .map(|i| {
-                Some(
-                    bp(100.0)
-                        + (idx as f64) * bp(10.0)
-                        + generic_values[i]
-                        + 0.01 * ((idx * n + i) as f64).sin(),
-                )
-            })
-            .collect();
-        as_of_spreads.insert(issuer_id.clone(), series[n - 1].unwrap());
-        spreads.insert(issuer_id.clone(), series);
-        tags.insert(issuer_id, tags_for(rating, region));
+#[test]
+fn unavailable_fits_need_a_separate_election_from_issuer_mode() {
+    let omitted: CreditCalibrationConfig = serde_json::from_str("{}").unwrap();
+    assert!(!omitted.allow_unit_beta_proxy && !omitted.allow_global_residual_proxy);
+    assert_eq!(omitted.min_residual_peers, None);
+    for (generic, spreads, count) in [
+        (&[0.005, 0.0049, 0.005][..], &[0.01, 0.0102, 0.0103][..], 2),
+        (&[0.005; 4][..], &[0.01, 0.0102, 0.0103, 0.0100][..], 3),
+    ] {
+        let inputs = panel(generic, &[("A", tags_for("IG", "EU"), spreads)]);
+        assert!(
+            CreditCalibrator::new(fit_generic())
+                .calibrate(inputs.clone())
+                .is_err()
+        );
+        let model = CreditCalibrator::new(CreditCalibrationConfig {
+            allow_unit_beta_proxy: true,
+            ..fit_generic()
+        })
+        .calibrate(inputs)
+        .unwrap();
+        let decision = &model.issuer_betas[0].loadings[0];
+        assert_eq!(decision.source, BetaSource::UnitProxy);
+        assert_eq!(decision.aligned_count, count);
+        assert!(decision.reason.is_some());
+        assert_eq!(decision.applied, 1.);
+        assert_eq!(decision.raw_slope, None);
+        assert_eq!(model.issuer_betas[0].fit_quality, None);
     }
+}
 
-    let inputs = CreditCalibrationInputs {
-        history_panel: HistoryPanel { dates, spreads },
-        issuer_tags: IssuerTagPanel { tags },
-        generic_factor: GenericFactorSeries {
-            spec: GenericFactorSpec {
-                name: "CDX".to_owned(),
-                series_id: "cdx".to_owned(),
-            },
-            values: generic_values,
-        },
-        as_of,
-        as_of_spreads,
-        idiosyncratic_overrides: BTreeMap::new(),
-        spread_durations: BTreeMap::new(),
-    };
+#[test]
+fn measured_zero_and_sub_picobasis_point_volatilities_are_qualified_in_both_modes() {
+    // Orthogonal changes x=[1,−2,1] and y=[−d,0,d] give a fitted slope
+    // of zero. For elected unit loading use a constant generic instead.
+    for (cfg, generic) in [
+        (fit_generic(), [0.005, 0.0051, 0.0049, 0.005]),
+        (
+            config_with(IssuerBetaPolicy::GloballyOff, vec![]),
+            [0.005; 4],
+        ),
+    ] {
+        for (spreads, expected) in [
+            ([1e-17; 4], 0.),
+            ([2e-17, 1e-17, 1e-17, 2e-17], 3.4641016151377545e-13),
+        ] {
+            let model = CreditCalibrator::new(cfg.clone())
+                .calibrate(panel(&generic, &[("A", tags_for("IG", "EU"), &spreads)]))
+                .unwrap();
+            let row = &model.issuer_betas[0];
+            assert_eq!(row.adder_vol_source, AdderVolSource::FromHistory);
+            assert!((row.adder_vol_annualized - expected).abs() < 1e-25);
+        }
+    }
+}
 
-    let cfg = CreditCalibrationConfig {
+#[test]
+fn perfectly_opposed_sibling_buckets_keep_exact_marginals() {
+    // IG has no move. Its equally sized children have opposite changes
+    // [−5,0,5] and [5,0,−5]. Both annual variances and the magnitude
+    // of the covariance are 300 bp². Squaring rounded √300 would give
+    // 300.00000000000006, outside the Cauchy–Schwarz bound.
+    let eu = [0.01, 0.0095, 0.0095, 0.01];
+    let na = [0.01, 0.0105, 0.0105, 0.01];
+    let inputs = panel(
+        &[0.005; 4],
+        &[
+            ("A", tags_for("IG", "EU"), &eu),
+            ("B", tags_for("IG", "EU"), &eu),
+            ("C", tags_for("IG", "NA"), &na),
+            ("D", tags_for("IG", "NA"), &na),
+        ],
+    );
+    let config = CreditCalibrationConfig {
         covariance_strategy: CovarianceStrategy::FullSampleRepaired,
         min_bucket_size_per_level: BucketSizeThresholds {
-            per_level: vec![1, 1],
+            per_level: vec![2, 2],
         },
         ..config_with(
             IssuerBetaPolicy::GloballyOff,
             vec![HierarchyDimension::Rating, HierarchyDimension::Region],
         )
     };
-
-    // Capture before inputs is consumed by calibrate().
-    let n_dates = inputs.history_panel.dates.len();
-
-    let model = CreditCalibrator::new(cfg)
-        .calibrate(inputs)
-        .expect("FullSampleRepaired calibration must succeed");
-
-    // Structural sanity: n_factors > n_obs guarantees the unrepaired sample
-    // correlation is rank-deficient, exercising the repair branch.
-    let n_factors = model.config.factors.len();
-    let n_obs = n_dates - 1; // returns = dates - 1
-    assert!(
-        n_factors > n_obs,
-        "fixture must have n_factors ({n_factors}) > n_obs ({n_obs}) to exercise repair"
-    );
-
-    model.validate().expect("model must validate");
-
-    // Extract the covariance data and verify all eigenvalues ≥ 0.
+    let model = CreditCalibrator::new(config).calibrate(inputs).unwrap();
     let cov = &model.config.covariance;
-    let n_f = cov.factor_ids().len();
-    assert!(n_f > 0, "at least one factor must be present");
-
-    let (eigenvalues, _) =
-        symmetric_eigen(cov.as_slice(), n_f).expect("symmetric_eigen must succeed on covariance");
-
-    let min_eig = eigenvalues.iter().copied().fold(f64::INFINITY, f64::min);
-    assert!(
-        min_eig >= -1e-10,
-        "FullSampleRepaired covariance must have all eigenvalues ≥ 0; min = {min_eig}"
-    );
+    let eu = finstack_quant_factor::FactorId::new("credit::level1::Rating.Region::IG.EU");
+    let na = finstack_quant_factor::FactorId::new("credit::level1::Rating.Region::IG.NA");
+    assert_eq!(cov.variance(&eu), 300.);
+    assert_eq!(cov.variance(&na), 300.);
+    assert!((cov.covariance(&eu, &na) + 300.).abs() < 1e-12);
+    assert!(cov.covariance(&eu, &na) >= -300.);
+    model.validate().unwrap();
 }
-
-// PR-5b Test 3: Ridge covariance preserves determinism
 
 #[test]
-fn ridge_covariance_preserves_determinism() {
+fn ridge_marginals_correlation_and_forecast_use_final_covariance() {
+    // Monthly generic [−1,0,1], rating residual [0,−2,2]. Annual
+    // sample covariance [[12,12],[12,48]]. Add 4 bp² to the diagonal.
+    let inputs = panel(
+        &[0.005, 0.0049, 0.0049, 0.005],
+        &[
+            ("A", tags_for("IG", "EU"), &[0.01, 0.0099, 0.0097, 0.01]),
+            ("B", tags_for("IG", "NA"), &[0.012, 0.0119, 0.0117, 0.012]),
+        ],
+    );
     let cfg = CreditCalibrationConfig {
-        covariance_strategy: CovarianceStrategy::Ridge { alpha: 0.05 },
-        min_bucket_size_per_level: BucketSizeThresholds {
-            per_level: vec![1, 1],
-        },
+        covariance_strategy: CovarianceStrategy::Ridge { alpha: 4. },
+        min_bucket_size_per_level: BucketSizeThresholds { per_level: vec![2] },
         ..config_with(
-            IssuerBetaPolicy::Dynamic {
-                min_history: 12,
-                overrides: BTreeMap::new(),
-            },
-            vec![HierarchyDimension::Rating, HierarchyDimension::Region],
+            IssuerBetaPolicy::GloballyOff,
+            vec![HierarchyDimension::Rating],
         )
     };
-
-    let model_a = CreditCalibrator::new(cfg.clone())
-        .calibrate(fixture_panel().into_inputs())
-        .expect("calibration A");
-    let model_b = CreditCalibrator::new(cfg)
-        .calibrate(fixture_panel().into_inputs())
-        .expect("calibration B");
-
-    let json_a = serde_json::to_string(&model_a).expect("serialize A");
-    let json_b = serde_json::to_string(&model_b).expect("serialize B");
-    assert_eq!(
-        json_a, json_b,
-        "Ridge calibration must be bit-identical for same inputs"
-    );
+    let model = CreditCalibrator::new(cfg).calibrate(inputs).unwrap();
+    let restored = CreditFactorModel::from_json(&model.to_json().unwrap()).unwrap();
+    for m in [&model, &restored] {
+        let cov = &m.config.covariance;
+        assert_eq!(cov.factor_ids().len(), 2);
+        for (id, expected) in cov.factor_ids().iter().zip([16., 52.]) {
+            let VolModel::Sample { variance } = m.vol_state.factors[id] else {
+                panic!("sample")
+            };
+            assert!((variance - expected).abs() < 1e-10);
+        }
+        let diag = m.diagnostics.covariance.as_ref().unwrap();
+        assert!(
+            (diag.pre_ridge_correlation.as_ref().unwrap().data[0][1].unwrap() - 0.5).abs() < 1e-12
+        );
+        assert!((m.static_correlation.data[0][1].unwrap() - 0.41602514716892186).abs() < 1e-12);
+        let half_year = FactorCovarianceForecast::new(m).covariance_at(0.5).unwrap();
+        for (v, expected) in half_year.as_slice().iter().zip([8., 6., 6., 26.]) {
+            assert!((v - expected).abs() < 1e-10);
+        }
+    }
 }
-
-// PR-5b Test 4: FullSampleRepaired preserves determinism
-
-#[test]
-fn full_sample_repaired_preserves_determinism() {
-    let cfg = CreditCalibrationConfig {
-        covariance_strategy: CovarianceStrategy::FullSampleRepaired,
-        min_bucket_size_per_level: BucketSizeThresholds {
-            per_level: vec![1, 1],
-        },
-        ..config_with(
-            IssuerBetaPolicy::Dynamic {
-                min_history: 12,
-                overrides: BTreeMap::new(),
-            },
-            vec![HierarchyDimension::Rating, HierarchyDimension::Region],
-        )
-    };
-
-    let model_a = CreditCalibrator::new(cfg.clone())
-        .calibrate(fixture_panel().into_inputs())
-        .expect("calibration A");
-    let model_b = CreditCalibrator::new(cfg)
-        .calibrate(fixture_panel().into_inputs())
-        .expect("calibration B");
-
-    let json_a = serde_json::to_string(&model_a).expect("serialize A");
-    let json_b = serde_json::to_string(&model_b).expect("serialize B");
-    assert_eq!(
-        json_a, json_b,
-        "FullSampleRepaired calibration must be bit-identical for same inputs"
-    );
-}
-
-// Serde round-trip tests (PR-9 Fix 1)
 
 /// `CreditCalibrationConfig` must round-trip through JSON without loss.
 ///
@@ -1759,8 +1182,7 @@ fn calibration_config_round_trips_through_json() {
     let json = serde_json::to_string(&default_cfg).expect("serialize default config");
     let back: CreditCalibrationConfig =
         serde_json::from_str(&json).expect("deserialize default config");
-    // Compare field-by-field via Debug since CreditCalibrationConfig doesn't impl PartialEq.
-    assert_eq!(format!("{:?}", default_cfg), format!("{:?}", back));
+    assert_eq!(default_cfg, back);
 
     // 2. Config with struct-variant enums (Ridge, TowardOne, Ewma).
     let complex_cfg = CreditCalibrationConfig {
@@ -1778,11 +1200,12 @@ fn calibration_config_round_trips_through_json() {
         panel_frequency: PanelFrequency::Monthly,
         bucket_weighting: BucketWeighting::Equal,
         correlation_repair: CorrelationRepairConfig::default(),
+        ..CreditCalibrationConfig::default()
     };
     let json2 = serde_json::to_string(&complex_cfg).expect("serialize complex config");
     let back2: CreditCalibrationConfig =
         serde_json::from_str(&json2).expect("deserialize complex config");
-    assert_eq!(format!("{:?}", complex_cfg), format!("{:?}", back2));
+    assert_eq!(complex_cfg, back2);
 
     // Spot-check that struct variants serialize in schema-compatible form.
     let v: serde_json::Value = serde_json::from_str(&json2).expect("parse complex config as Value");
@@ -1829,6 +1252,7 @@ fn calibration_config_serialization_matches_schema() {
         panel_frequency: PanelFrequency::Monthly,
         bucket_weighting: BucketWeighting::Equal,
         correlation_repair: CorrelationRepairConfig::default(),
+        ..CreditCalibrationConfig::default()
     };
 
     let instance: serde_json::Value =
@@ -1860,7 +1284,7 @@ fn calibration_config_serialization_matches_schema() {
 /// `adder_at_anchor = 0.0` and shifted every bucket peer's anchor mean.
 #[test]
 fn calibration_rejects_asof_spreads_missing_a_history_issuer() {
-    let mut inputs = fixture_panel().into_inputs();
+    let mut inputs = fixture_panel();
     inputs.as_of_spreads.remove(&IssuerId::new("ISSUER-B"));
 
     let cfg = config_with(
@@ -1881,7 +1305,7 @@ fn calibration_rejects_asof_spreads_missing_a_history_issuer() {
 /// betas while receiving no artifact row.
 #[test]
 fn calibration_rejects_asof_only_issuer() {
-    let mut inputs = fixture_panel().into_inputs();
+    let mut inputs = fixture_panel();
     inputs
         .as_of_spreads
         .insert(IssuerId::new("ISSUER-GHOST"), 175.0);
@@ -1904,7 +1328,7 @@ fn calibration_rejects_asof_only_issuer() {
 
 #[test]
 fn calibration_rejects_dotted_tag_values() {
-    let mut inputs = fixture_panel().into_inputs();
+    let mut inputs = fixture_panel();
     // "Cons.Disc" would mis-segment bucket paths in synth_tags_from_path,
     // the fold-up parent computation, and the matcher's factor IDs.
     inputs.issuer_tags.tags.insert(
@@ -1933,7 +1357,7 @@ fn calibration_rejects_dotted_tag_values() {
 
 #[test]
 fn calibration_rejects_unsorted_or_duplicated_dates() {
-    let mut inputs = fixture_panel().into_inputs();
+    let mut inputs = fixture_panel();
     let n = inputs.history_panel.dates.len();
     inputs.history_panel.dates.swap(0, 1);
 
@@ -1946,13 +1370,82 @@ fn calibration_rejects_unsorted_or_duplicated_dates() {
         .expect_err("unsorted dates must be rejected");
     assert!(err.to_string().contains("strictly increasing"));
 
-    let mut inputs = fixture_panel().into_inputs();
+    let mut inputs = fixture_panel();
     inputs.history_panel.dates[1] = inputs.history_panel.dates[0];
     assert_eq!(inputs.history_panel.dates.len(), n);
     let err = CreditCalibrator::new(cfg)
         .calibrate(inputs)
         .expect_err("duplicated dates must be rejected");
     assert!(err.to_string().contains("strictly increasing"));
+}
+
+#[test]
+fn frequencies_and_panel_space_annualize_the_same_three_moves_once() {
+    // Changes [-1,0,1] bp have unbiased sample variance 1 bp².
+    for (frequency, dates, expected) in [
+        (
+            PanelFrequency::Daily,
+            vec![
+                d(2024, Month::March, 25),
+                d(2024, Month::March, 26),
+                d(2024, Month::March, 27),
+                d(2024, Month::March, 28),
+            ],
+            252.,
+        ),
+        (
+            PanelFrequency::Monthly,
+            vec![
+                d(2023, Month::December, 31),
+                d(2024, Month::January, 31),
+                d(2024, Month::February, 29),
+                d(2024, Month::March, 31),
+            ],
+            12.,
+        ),
+        (
+            PanelFrequency::Quarterly,
+            vec![
+                d(2023, Month::June, 30),
+                d(2023, Month::September, 30),
+                d(2023, Month::December, 31),
+                d(2024, Month::March, 31),
+            ],
+            4.,
+        ),
+    ] {
+        let mut inputs = panel(
+            &[0.005, 0.0049, 0.0049, 0.005],
+            &[("A", tags_for("IG", "EU"), &[0.01, 0.0099, 0.0099, 0.01])],
+        );
+        inputs.as_of = dates[3];
+        inputs.history_panel.dates = dates;
+        for space in [PanelSpace::Returns, PanelSpace::Levels] {
+            let config = CreditCalibrationConfig {
+                panel_frequency: frequency,
+                use_returns_or_levels: space,
+                ..config_with(IssuerBetaPolicy::GloballyOff, vec![])
+            };
+            let model = CreditCalibrator::new(config)
+                .calibrate(inputs.clone())
+                .unwrap();
+            assert_eq!(
+                model
+                    .diagnostics
+                    .covariance
+                    .as_ref()
+                    .unwrap()
+                    .observation_count,
+                3
+            );
+            assert!((model.config.covariance.as_slice()[0] - expected).abs() < 1e-10);
+            assert_eq!(
+                model.issuer_betas[0].adder_vol_source,
+                AdderVolSource::FromHistory
+            );
+            assert!(model.issuer_betas[0].adder_vol_annualized < 1e-10);
+        }
+    }
 }
 
 #[test]
@@ -1965,20 +1458,14 @@ fn constant_monthly_changes_give_zero_sample_vs_48_ewma_and_reject_pearson_strat
         history_panel: HistoryPanel {
             dates: dates.clone(),
             spreads: BTreeMap::from([
-                (
-                    a.clone(),
-                    vec![Some(bp(100.0)), Some(bp(102.0)), Some(bp(104.0))],
-                ),
-                (
-                    b.clone(),
-                    vec![Some(bp(120.0)), Some(bp(122.0)), Some(bp(124.0))],
-                ),
+                (a.clone(), vec![Some(0.0100), Some(0.0102), Some(0.0104)]),
+                (b.clone(), vec![Some(0.0120), Some(0.0122), Some(0.0124)]),
             ]),
         },
         issuer_tags: IssuerTagPanel {
             tags: BTreeMap::from([
                 (a.clone(), tags_for("IG", "EU")),
-                (b.clone(), tags_for("HY", "EU")),
+                (b.clone(), tags_for("IG", "EU")),
             ]),
         },
         generic_factor: GenericFactorSeries {
@@ -1986,10 +1473,10 @@ fn constant_monthly_changes_give_zero_sample_vs_48_ewma_and_reject_pearson_strat
                 name: "CDX".to_owned(),
                 series_id: "cdx".to_owned(),
             },
-            values: vec![bp(80.0), bp(82.0), bp(84.0)],
+            values: vec![0.0080, 0.0082, 0.0084],
         },
         as_of,
-        as_of_spreads: BTreeMap::from([(a.clone(), bp(104.0)), (b.clone(), bp(124.0))]),
+        as_of_spreads: BTreeMap::from([(a.clone(), 0.0104), (b.clone(), 0.0124)]),
         idiosyncratic_overrides: BTreeMap::new(),
         spread_durations: BTreeMap::new(),
     };
@@ -2042,57 +1529,22 @@ fn constant_monthly_changes_give_zero_sample_vs_48_ewma_and_reject_pearson_strat
 
 #[test]
 fn correlation_repair_diagnostics_and_max_distance_cap_and_restore_forecast() {
-    // 4 dates -> 3 observations for 7 factors triggers nearest-correlation PSD repair.
-    let n = 4usize;
-    let as_of = d(2024, Month::March, 31);
-    let dates = monthly_dates(n, as_of);
-    let generic_values: Vec<f64> = vec![0.0, 0.01, -0.004, 0.006];
-    let issuer_specs = [
-        ("ISSUER-A", "IG", "EU"),
-        ("ISSUER-B", "IG", "NA"),
-        ("ISSUER-C", "IG", "APAC"),
-        ("ISSUER-D", "HY", "EU"),
-        ("ISSUER-E", "HY", "NA"),
-        ("ISSUER-F", "HY", "APAC"),
-    ];
-    let mut spreads = BTreeMap::new();
-    let mut tags = BTreeMap::new();
-    let mut as_of_spreads = BTreeMap::new();
-    for (idx, (id, rating, region)) in issuer_specs.iter().enumerate() {
-        let issuer_id = IssuerId::new(*id);
-        let series: Vec<Option<f64>> = (0..n)
-            .map(|i| {
-                Some(
-                    bp(100.0)
-                        + (idx as f64) * bp(10.0)
-                        + generic_values[i]
-                        + 0.01 * ((idx * n + i) as f64).sin(),
-                )
-            })
-            .collect();
-        as_of_spreads.insert(issuer_id.clone(), series[n - 1].unwrap());
-        spreads.insert(issuer_id.clone(), series);
-        tags.insert(issuer_id, tags_for(rating, region));
-    }
-    let make_inputs = || CreditCalibrationInputs {
-        history_panel: HistoryPanel {
-            dates: dates.clone(),
-            spreads: spreads.clone(),
-        },
-        issuer_tags: IssuerTagPanel { tags: tags.clone() },
-        generic_factor: GenericFactorSeries {
-            spec: GenericFactorSpec {
-                name: "CDX".to_owned(),
-                series_id: "cdx".to_owned(),
-            },
-            values: generic_values.clone(),
-        },
-        as_of,
-        as_of_spreads: as_of_spreads.clone(),
-        idiosyncratic_overrides: BTreeMap::new(),
-        spread_durations: BTreeMap::new(),
+    // Seven factors from three monthly observations give a rank-deficient panel.
+    let make_inputs = || {
+        panel(
+            &[0.0100, 0.0101, 0.0100, 0.0103],
+            &[
+                ("A", tags_for("IG", "EU"), &[0.011, 0.0112, 0.0113, 0.0110]),
+                ("B", tags_for("IG", "EU"), &[0.012, 0.0121, 0.0122, 0.0120]),
+                ("C", tags_for("IG", "NA"), &[0.013, 0.0135, 0.0132, 0.0131]),
+                ("D", tags_for("IG", "NA"), &[0.013, 0.0132, 0.0133, 0.0132]),
+                ("E", tags_for("HY", "EU"), &[0.019, 0.0197, 0.0196, 0.0194]),
+                ("F", tags_for("HY", "EU"), &[0.020, 0.0209, 0.0201, 0.0204]),
+                ("G", tags_for("HY", "NA"), &[0.022, 0.0227, 0.0228, 0.0229]),
+                ("H", tags_for("HY", "NA"), &[0.021, 0.0216, 0.0217, 0.0214]),
+            ],
+        )
     };
-
     let cfg = CreditCalibrationConfig {
         covariance_strategy: CovarianceStrategy::FullSampleRepaired,
         min_bucket_size_per_level: BucketSizeThresholds {
@@ -2112,7 +1564,9 @@ fn correlation_repair_diagnostics_and_max_distance_cap_and_restore_forecast() {
         .as_ref()
         .expect("cov diagnostics");
     assert_eq!(diag.strategy, "full_sample_repaired");
-    assert_eq!(diag.observation_count, n - 1);
+    assert_eq!(diag.observation_count, 3);
+    assert_eq!(repaired.config.covariance.factor_ids().len(), 7);
+    repaired.validate().unwrap();
     assert_eq!(
         diag.max_repair_distance,
         Some(cfg.correlation_repair.max_distance)
@@ -2148,7 +1602,7 @@ fn correlation_repair_diagnostics_and_max_distance_cap_and_restore_forecast() {
             vec![HierarchyDimension::Rating, HierarchyDimension::Region],
         )
     })
-    .calibrate(fixture_panel().into_inputs())
+    .calibrate(fixture_panel())
     .expect("ridge succeeds");
     let json = ridge_model.to_json().unwrap();
     let restored = CreditFactorModel::from_json(&json).unwrap();
@@ -2163,7 +1617,8 @@ fn correlation_repair_diagnostics_and_max_distance_cap_and_restore_forecast() {
     let mut tampered = restored.clone();
     tampered.static_correlation =
         FactorCorrelationMatrix::identity(tampered.static_correlation.factor_ids.clone());
-    let tampered_json = serde_json::to_string(&tampered).unwrap();
+    assert!(tampered.to_json().is_err());
+    let tampered_json = serde_json::to_string(&*tampered).unwrap();
     assert!(
         CreditFactorModel::from_json(&tampered_json).is_err(),
         "restoring mismatched static_correlation must fail validation"
@@ -2174,7 +1629,8 @@ fn correlation_repair_diagnostics_and_max_distance_cap_and_restore_forecast() {
     {
         *variance += 10.0;
     }
-    let tampered_vol_json = serde_json::to_string(&tampered_vol).unwrap();
+    assert!(tampered_vol.to_json().is_err());
+    let tampered_vol_json = serde_json::to_string(&*tampered_vol).unwrap();
     assert!(
         CreditFactorModel::from_json(&tampered_vol_json).is_err(),
         "restoring mismatched vol_state.factors must fail validation"
@@ -2186,9 +1642,128 @@ fn correlation_repair_diagnostics_and_max_distance_cap_and_restore_forecast() {
         cov_diag.repair_distance = Some(0.5);
         cov_diag.max_repair_distance = Some(0.25);
     }
-    let tampered_repair_json = serde_json::to_string(&tampered_repair).unwrap();
+    assert!(tampered_repair.to_json().is_err());
+    let tampered_repair_json = serde_json::to_string(&*tampered_repair).unwrap();
     assert!(
         CreditFactorModel::from_json(&tampered_repair_json).is_err(),
         "restoring repair_distance exceeding max_repair_distance must fail validation"
+    );
+}
+
+#[test]
+fn adjacent_decimal_levels_round_to_bp_before_differencing() {
+    use finstack_quant_factor::FactorId;
+
+    // The next binary64 numbers above .01 and .02 round to the next
+    // binary64 numbers above 100 and 200 bp after conversion. Their bp
+    // spacings are 2^-46 and 2^-45, respectively. The IG component leaves
+    // one 2^-46 move after the generic peel.
+    let inputs = panel(
+        &[0.01, 0.010000000000000002, 0.01],
+        &[
+            (
+                "A",
+                tags_for("IG", "EU"),
+                &[0.02, 0.020000000000000004, 0.02],
+            ),
+            (
+                "B",
+                tags_for("IG", "NA"),
+                &[0.02, 0.020000000000000004, 0.02],
+            ),
+        ],
+    );
+    let cfg = CreditCalibrationConfig {
+        min_bucket_size_per_level: BucketSizeThresholds { per_level: vec![2] },
+        ..config_with(
+            IssuerBetaPolicy::GloballyOff,
+            vec![HierarchyDimension::Rating],
+        )
+    };
+    let model = CreditCalibrator::new(cfg).calibrate(inputs).unwrap();
+    let history = model.factor_histories.as_ref().unwrap();
+    for id in ["credit::generic", "credit::level0::Rating::IG"] {
+        assert_eq!(
+            history.values[&FactorId::new(id)],
+            [1.4210854715202004e-14, -1.4210854715202004e-14]
+        );
+    }
+}
+
+#[test]
+fn dts_uses_separate_move_level_anchor_and_snapshot_weights() {
+    use finstack_quant_factor::FactorId;
+    use finstack_quant_factor::credit::decomposition::decompose_levels;
+    let mut inputs = panel(
+        &[0.002, 0.002, 0.002],
+        &[
+            ("A", tags_for("IG", "EU"), &[0.01, 0.02, 0.02]),
+            ("B", tags_for("IG", "NA"), &[0.03, 0.03, 0.01]),
+        ],
+    );
+    inputs.spread_durations = BTreeMap::from([(IssuerId::new("A"), 1.), (IssuerId::new("B"), 1.)]);
+    inputs.as_of_spreads = BTreeMap::from([(IssuerId::new("A"), 0.01), (IssuerId::new("B"), 0.01)]);
+    // Hand-calculated from 100/300, 200/300, 200/100 bp levels.
+    // The changes use prior weights and the levels their own weights
+    // after a 20 bp generic peel. The anchor has two 100 bp quotes.
+    for (space, expected) in [
+        (PanelSpace::Returns, &[25., -120.][..]),
+        (PanelSpace::Levels, &[230., 240., 146.66666666666666][..]),
+    ] {
+        let cfg = CreditCalibrationConfig {
+            min_bucket_size_per_level: BucketSizeThresholds { per_level: vec![2] },
+            bucket_weighting: BucketWeighting::Dts,
+            use_returns_or_levels: space,
+            ..config_with(
+                IssuerBetaPolicy::GloballyOff,
+                vec![HierarchyDimension::Rating],
+            )
+        };
+        let model = CreditCalibrator::new(cfg)
+            .calibrate(inputs.clone())
+            .unwrap();
+        let history = model.factor_histories.as_ref().unwrap();
+        let series = &history.values[&FactorId::new("credit::level0::Rating::IG")];
+        assert_eq!(series.len(), expected.len());
+        for (v, target) in series.iter().zip(expected) {
+            assert!((v - target).abs() < 1e-12);
+        }
+        assert_eq!(model.anchor_state.by_level[0].values["IG"], 80.);
+        // The new 200/400 bp quotes give 940/3 bp after the generic peel.
+        let current = BTreeMap::from([(IssuerId::new("A"), 0.02), (IssuerId::new("B"), 0.04)]);
+        let snapshot = decompose_levels(&model, &current, 0.002, model.as_of, None).unwrap();
+        assert!((snapshot.by_level[0].values["IG"] - 313.3333333333333).abs() < 1e-12);
+    }
+}
+
+#[test]
+fn invalid_credit_observations_report_generic_then_first_issuer_in_date_order() {
+    let mut inputs = panel(
+        &[0.01, 0.02, 0.01],
+        &[
+            ("A", tags_for("IG", "EU"), &[0.02, 0.03, 0.04]),
+            ("B", tags_for("IG", "NA"), &[0.05, 0.07, 0.06]),
+        ],
+    );
+    inputs.history_panel.spreads.insert(
+        IssuerId::new("B"),
+        vec![Some(f64::INFINITY), Some(0.07), Some(0.06)],
+    );
+    inputs
+        .history_panel
+        .spreads
+        .insert(IssuerId::new("A"), vec![Some(0.02), Some(2.0), None]);
+    let calibrator = CreditCalibrator::new(config_with(IssuerBetaPolicy::GloballyOff, vec![]));
+    let mut invalid_generic = inputs.clone();
+    invalid_generic.generic_factor.values[2] = f64::NAN;
+    let error = calibrator.calibrate(invalid_generic).unwrap_err();
+    assert!(
+        matches!(error, finstack_quant_core::Error::Validation(ref message)
+        if message.contains("generic_factor.values[2]"))
+    );
+    let error = calibrator.calibrate(inputs).unwrap_err();
+    assert!(
+        matches!(error, finstack_quant_core::Error::Validation(ref message)
+        if message.contains("issuer \"A\" at index 1"))
     );
 }

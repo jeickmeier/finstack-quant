@@ -90,6 +90,309 @@
       "oneOf": [
         {
           "additionalProperties": false,
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "op": {
+                    "enum": [
+                      "drawdown"
+                    ]
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "params": {
+                    "additionalProperties": false,
+                    "properties": {},
+                    "required": []
+                  }
+                },
+                "required": []
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "op": {
+                    "enum": [
+                      "returns",
+                      "log_returns",
+                      "diff",
+                      "lag"
+                    ]
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "params": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "periods": {
+                        "maximum": 4294967295,
+                        "minimum": 1,
+                        "type": "integer"
+                      }
+                    },
+                    "required": []
+                  }
+                },
+                "required": []
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "op": {
+                    "enum": [
+                      "ewma_mean",
+                      "ewma_vol",
+                      "ewma_zscore"
+                    ]
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "params": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "span": {
+                        "minimum": 1
+                      }
+                    },
+                    "required": [
+                      "span"
+                    ]
+                  }
+                },
+                "required": [
+                  "params"
+                ]
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "op": {
+                    "enum": [
+                      "exponential_decay_weights"
+                    ]
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "params": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "half_life": {
+                        "exclusiveMinimum": 0
+                      },
+                      "window": {
+                        "maximum": 4294967295,
+                        "minimum": 1,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "half_life"
+                    ]
+                  }
+                },
+                "required": [
+                  "params"
+                ]
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "op": {
+                    "enum": [
+                      "rolling_mean",
+                      "rolling_sum",
+                      "rolling_std",
+                      "rolling_min",
+                      "rolling_max",
+                      "rolling_zscore",
+                      "rolling_rank",
+                      "rolling_skew",
+                      "rolling_kurtosis",
+                      "rolling_slope"
+                    ]
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "params": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "min_periods": {
+                        "maximum": 4294967295,
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      "window": {
+                        "maximum": 4294967295,
+                        "minimum": 1,
+                        "type": "integer"
+                      }
+                    },
+                    "required": []
+                  }
+                },
+                "required": []
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "op": {
+                    "enum": [
+                      "rolling_winsorize"
+                    ]
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "params": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "lower": {
+                        "maximum": 1,
+                        "minimum": 0
+                      },
+                      "min_periods": {
+                        "maximum": 4294967295,
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      "upper": {
+                        "maximum": 1,
+                        "minimum": 0
+                      },
+                      "window": {
+                        "maximum": 4294967295,
+                        "minimum": 1,
+                        "type": "integer"
+                      }
+                    },
+                    "required": []
+                  }
+                },
+                "required": []
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "op": {
+                    "enum": [
+                      "rolling_quantile"
+                    ]
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "params": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "min_periods": {
+                        "maximum": 4294967295,
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      "quantile": {
+                        "maximum": 1,
+                        "minimum": 0
+                      },
+                      "window": {
+                        "maximum": 4294967295,
+                        "minimum": 1,
+                        "type": "integer"
+                      }
+                    },
+                    "required": []
+                  }
+                },
+                "required": []
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "op": {
+                    "enum": [
+                      "rolling_sharpe"
+                    ]
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "params": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "min_periods": {
+                        "maximum": 4294967295,
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      "risk_free": {},
+                      "window": {
+                        "maximum": 4294967295,
+                        "minimum": 1,
+                        "type": "integer"
+                      }
+                    },
+                    "required": []
+                  }
+                },
+                "required": []
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "op": {
+                    "enum": [
+                      "hampel_filter"
+                    ]
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "params": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "min_periods": {
+                        "maximum": 4294967295,
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      "threshold": {
+                        "minimum": 0
+                      },
+                      "window": {
+                        "maximum": 4294967295,
+                        "minimum": 1,
+                        "type": "integer"
+                      }
+                    },
+                    "required": []
+                  }
+                },
+                "required": []
+              }
+            }
+          ],
           "description": "Time-series operation evaluated within each entity.",
           "properties": {
             "family": {
@@ -112,7 +415,12 @@
               "description": "Operation to evaluate."
             },
             "params": {
-              "description": "Optional operation parameters."
+              "additionalProperties": {
+                "format": "double",
+                "type": "number"
+              },
+              "description": "Numeric parameters for the selected operation. Omit unused keys.",
+              "type": "object"
             }
           },
           "required": [
@@ -124,6 +432,193 @@
         },
         {
           "additionalProperties": false,
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "op": {
+                    "enum": [
+                      "zscore",
+                      "rank",
+                      "percentile_rank",
+                      "demean",
+                      "robust_zscore",
+                      "minmax_scale",
+                      "normal_score_transform",
+                      "long_short_weights",
+                      "is_finite",
+                      "nan_mask"
+                    ]
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "params": {
+                    "additionalProperties": false,
+                    "properties": {},
+                    "required": []
+                  }
+                },
+                "required": []
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "op": {
+                    "enum": [
+                      "quantile_bucket"
+                    ]
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "params": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "buckets": {
+                        "maximum": 4294967295,
+                        "minimum": 1,
+                        "type": "integer"
+                      }
+                    },
+                    "required": []
+                  }
+                },
+                "required": []
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "op": {
+                    "enum": [
+                      "winsorize"
+                    ]
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "params": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "lower": {
+                        "maximum": 1,
+                        "minimum": 0
+                      },
+                      "upper": {
+                        "maximum": 1,
+                        "minimum": 0
+                      }
+                    },
+                    "required": []
+                  }
+                },
+                "required": []
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "op": {
+                    "enum": [
+                      "clip"
+                    ]
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "params": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "lower": {},
+                      "upper": {}
+                    },
+                    "required": []
+                  }
+                },
+                "required": []
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "op": {
+                    "enum": [
+                      "cap_weights"
+                    ]
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "params": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "max_abs": {
+                        "exclusiveMinimum": 0,
+                        "maximum": 1
+                      }
+                    },
+                    "required": []
+                  }
+                },
+                "required": []
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "op": {
+                    "enum": [
+                      "clip_by_sigma"
+                    ]
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "params": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "sigma": {
+                        "minimum": 0
+                      }
+                    },
+                    "required": []
+                  }
+                },
+                "required": []
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "op": {
+                    "enum": [
+                      "fill_missing"
+                    ]
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "params": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "value": {}
+                    },
+                    "required": []
+                  }
+                },
+                "required": []
+              }
+            }
+          ],
           "description": "Cross-sectional operation evaluated within each time partition.",
           "properties": {
             "family": {
@@ -146,7 +641,12 @@
               "description": "Operation to evaluate."
             },
             "params": {
-              "description": "Optional operation parameters."
+              "additionalProperties": {
+                "format": "double",
+                "type": "number"
+              },
+              "description": "Numeric parameters for the selected operation. Omit unused keys.",
+              "type": "object"
             }
           },
           "required": [

@@ -37,6 +37,7 @@
 //! - IFRS 9 B5.5.44 -- Discount rate (effective interest rate) `docs/REFERENCES.md#ifrs-9-impairment`
 //! - IFRS 9 B5.5.42 -- Probability-weighted scenarios `docs/REFERENCES.md#ifrs-9-impairment`
 
+use finstack_quant_core::math::Compounding;
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use finstack_quant_core::wire::{DecimalWire, serde_label};
 use finstack_quant_core::{Error, Result};
@@ -569,7 +570,7 @@ pub fn compute_ecl_from_curve(
         }
         let uncond_mpd = pd_end - pd_start;
         let ead = exposure.ead_at(t_mid)?;
-        let df = 1.0 / (1.0 + exposure.eir).powf(t_mid);
+        let df = Compounding::ANNUAL.df_from_rate(exposure.eir, t_mid)?;
 
         let bucket_ecl = uncond_mpd * lgd * ead * df;
         ecl.add(bucket_ecl)?;

@@ -50,6 +50,122 @@
         }
       ]
     },
+    "VariancePayment": {
+      "description": "Evidence of the outstanding claim, separate from the observation cutoff.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "The full contractual cash amount remains payable.",
+          "properties": {
+            "status": {
+              "const": "unpaid",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Payment or other discharge has been confirmed.",
+          "properties": {
+            "date": {
+              "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+              "description": "Effective date of the discharge."
+            },
+            "status": {
+              "const": "discharged",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "date"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Confirmed remaining claim subject to explicit payment terms.",
+          "properties": {
+            "amount": {
+              "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
+              "description": "Outstanding signed amount in the contractual settlement currency."
+            },
+            "due": {
+              "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+              "description": "Agreed date of payment for the residual amount."
+            },
+            "status": {
+              "const": "residual",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "amount",
+            "due"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "VariancePhase": {
+      "description": "Event state at the information cutoff on a scheduled observation date.",
+      "oneOf": [
+        {
+          "const": "before_close",
+          "description": "The observation event has yet to occur.",
+          "type": "string"
+        },
+        {
+          "const": "unpublished",
+          "description": "The observation event occurred but the result is unavailable.",
+          "type": "string"
+        },
+        {
+          "const": "released",
+          "description": "The benchmark administrator has released the observation.",
+          "type": "string"
+        }
+      ]
+    },
+    "VariancePublication": {
+      "additionalProperties": false,
+      "description": "Contractual fixing identity with the event state at the valuation cutoff.",
+      "properties": {
+        "as_of": {
+          "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+          "description": "Date for which the intraday release state is known."
+        },
+        "basis": {
+          "description": "Required level basis including adjustments.",
+          "type": "string"
+        },
+        "phase": {
+          "$ref": "#/$defs/VariancePhase",
+          "description": "Publication phase applicable only to observations dated `as_of`."
+        },
+        "source": {
+          "description": "Required administrator of the fixing series.",
+          "type": "string"
+        },
+        "version": {
+          "description": "Required revision of the publication.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "as_of",
+        "phase",
+        "source",
+        "version",
+        "basis"
+      ],
+      "type": "object"
+    },
     "VarianceSwap": {
       "additionalProperties": false,
       "description": "Variance swap instrument.\n\nA variance swap is a forward contract on realized variance with payoff:\n```text\nPayoff = Notional_variance × (σ²_realized - K²_variance)\n```\n\n# Notional Conventions\n\nVariance swaps use **variance notional** (in variance units), not vega notional.\nThe notional scales variance expressed in decimal-squared units.\n\n## Variance Notional vs Vega Notional\n\nTraders often quote positions in **vega notional** (sensitivity to 1% vol change).\nThe conversion between notional types is:\n\n```text\nNotional_variance = Notional_vega / (2 × σ_strike × 0.01)\n```\n\nwhere `σ_strike` is the strike volatility (square root of strike variance).\n\n### Example\n\nFor a variance swap with strike vol of 20% (strike variance = 0.04):\n- Vega notional of $100,000 → Variance notional = $100,000 / (2 × 0.20 × 0.01) = $25,000,000\n- If realized variance is 0.05 (22.4% vol) vs strike 0.04:\n  - Payoff = $25,000,000 × (0.05 - 0.04) = $250,000\n\n# Realized Variance Calculation\n\nUses **log returns** (not simple returns) per market standard:\n```text\nσ²_realized = (252/N) × Σ [ln(S_i / S_{i-1})]²\n```\n\nwhere 252 is the standard trading days per year for equity markets.\n\n# References\n\n- Demeterfi, K. et al. (1999). \"More Than You Ever Wanted to Know About Volatility Swaps.\" `docs/REFERENCES.md#demeterfi-1999-volatility-swaps`\n- Carr, P. & Madan, D. (1998). \"Towards a Theory of Volatility Trading.\"",
@@ -148,6 +264,10 @@
             "null"
           ]
         },
+        "payment": {
+          "$ref": "#/$defs/VariancePayment",
+          "description": "Evidence of payment or the remaining claim."
+        },
         "previous_close_date": {
           "anyOf": [
             {
@@ -159,6 +279,10 @@
           ],
           "description": "Contractual closing fixing immediately before the first Yang–Zhang target bar.\nResolved exactly in the same close series as the target bars."
         },
+        "publication": {
+          "$ref": "#/$defs/VariancePublication",
+          "description": "Official observation authority and dated publication phase. Live pricing\nand simulated closes require raw levels. Adjusted histories support\nrealized statistics and settlement when their basis matches exactly."
+        },
         "realized_var_method": {
           "$ref": "#/$defs/RealizedVarMethod",
           "default": "close_to_close",
@@ -169,16 +293,8 @@
           "description": "Scenario-only pricing adjustments."
         },
         "settlement_date": {
-          "anyOf": [
-            {
-              "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Optional cash-settlement date. Defaults to the adjusted final observation date."
+          "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+          "description": "Contractual payment date on or after the last adjusted observation."
         },
         "side": {
           "$ref": "#/$defs/PayReceive",
@@ -221,6 +337,9 @@
         "strike_variance",
         "start_date",
         "maturity",
+        "settlement_date",
+        "publication",
+        "payment",
         "observation_frequency",
         "observation_calendar_id",
         "side",
@@ -277,8 +396,18 @@
             "unit": "days"
           },
           "open_series_id": null,
+          "payment": {
+            "status": "unpaid"
+          },
+          "publication": {
+            "as_of": "2023-12-28",
+            "basis": "raw",
+            "phase": "released",
+            "source": "official",
+            "version": "final"
+          },
           "realized_var_method": "close_to_close",
-          "settlement_date": null,
+          "settlement_date": "2025-01-02",
           "side": "receive",
           "spot_id": "SPX",
           "start_date": "2024-01-01",

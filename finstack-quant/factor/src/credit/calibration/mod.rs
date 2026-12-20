@@ -1,6 +1,6 @@
 //! Deterministic calibrator that produces a
 //! [`CreditFactorModel`][crate::credit::hierarchy::CreditFactorModel] artifact from
-//! sparse issuer-spread history.
+//! complete, aligned issuer-spread histories.
 //!
 //! # Algorithm overview
 //!
@@ -13,10 +13,13 @@
 //!    per-issuer [`IssuerBetaOverride`][crate::credit::hierarchy::IssuerBetaOverride].
 //! 2. Optionally convert the spread panel to a return panel (default).
 //! 3. Inventory hierarchy buckets and fold up under-populated buckets.
-//! 4. Regress each issuer's residual on the generic factor (PC peel).
+//! 4. Apply the generic factor loading. Record the fit, elected unit beta or
+//!    explicitly authorized proxy and the reason for its use.
 //! 5. Peel hierarchy levels one at a time: cross-sectional bucket means become
 //!    bucket factor returns, and `IssuerBeta` issuers fit a per-level β.
-//! 6. After the last level, the remaining residual is the issuer adder.
+//! 6. Estimate remaining issuer risk from an override or qualified residual
+//!    changes. Singleton self-peels cannot establish zero risk. When eligible,
+//!    use an authorized bucket or global peer mean with its source and count.
 //! 7. Anchor every factor's level value at `as_of` using the same peeling logic
 //!    on a single observation in level space.
 //! 8. Estimate per-factor variance via the configured vol model (sample or RiskMetrics EWMA).
@@ -28,10 +31,9 @@
 //! 10. Assemble [`crate::FactorModelConfig`] with `MatchingConfig::CreditHierarchical`.
 //! 11. Build [`CreditCalibrationDiagnostics`][crate::credit::hierarchy::CreditCalibrationDiagnostics]
 //!     from the bookkeeping above.
-//! 12. Return the assembled
-//!     [`CreditFactorModel`][crate::credit::hierarchy::CreditFactorModel] after a final
-//!     [`CreditFactorModel::validate`][crate::credit::hierarchy::CreditFactorModel::validate]
-//!     check.
+//! 12. Check the assembled artifact's structure. On restoration,
+//!     [validation][crate::credit::hierarchy::CreditFactorModel::validate]
+//!     replays the calibration from its original inputs and effective choices.
 //!
 //! # Determinism
 //!

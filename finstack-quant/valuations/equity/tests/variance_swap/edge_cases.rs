@@ -14,9 +14,10 @@ use finstack_quant_valuations_core::metrics::MetricId;
 #[test]
 fn test_valuation_with_extreme_high_volatility() {
     // Arrange
-    let swap = sample_swap(PayReceive::Receive);
-    let ctx = add_unitless(base_context(), format!("{}_IMPL_VOL", UNDERLYING_ID), 2.0); // 200% vol
+    let mut swap = sample_swap(PayReceive::Receive);
+    let ctx = with_flat_surface(add_series(base_context(), &[(swap.start_date, 5000.)]), 2.0); // 200% vol
     let as_of = date(2024, 12, 1);
+    swap.publication.as_of = as_of;
 
     // Act
     let pv = swap.value(&ctx, as_of);
@@ -31,9 +32,13 @@ fn test_valuation_with_extreme_high_volatility() {
 #[test]
 fn test_valuation_with_near_zero_volatility() {
     // Arrange
-    let swap = sample_swap(PayReceive::Receive);
-    let ctx = add_unitless(base_context(), format!("{}_IMPL_VOL", UNDERLYING_ID), 0.01); // 1% vol
+    let mut swap = sample_swap(PayReceive::Receive);
+    let ctx = with_flat_surface(
+        add_series(base_context(), &[(swap.start_date, 5000.)]),
+        0.01,
+    ); // 1% vol
     let as_of = date(2024, 12, 1);
+    swap.publication.as_of = as_of;
 
     // Act
     let pv = swap.value(&ctx, as_of);
@@ -49,7 +54,7 @@ fn test_valuation_with_near_zero_volatility() {
 fn test_valuation_with_extreme_price_moves() {
     // Arrange
     let swap = sample_swap(PayReceive::Receive);
-    let prices = price_series(&swap, JUMPS);
+    let prices = price_series(DAILY_DATES, JUMPS);
     let ctx = add_series(base_context(), &prices);
     let as_of = date(2025, 2, 1);
 
@@ -65,9 +70,10 @@ fn test_valuation_with_extreme_price_moves() {
 #[test]
 fn test_valuation_with_negative_rates() {
     // Arrange
-    let swap = with_implied_volatility(sample_swap(PayReceive::Receive), 0.20);
+    let mut swap = with_implied_volatility(sample_swap(PayReceive::Receive), 0.20);
     // Use earlier base date to allow pre-start valuation
     let curve_base = date(2024, 12, 1);
+    swap.publication.as_of = curve_base;
     let disc_curve =
         finstack_quant_core::market_data::term_structures::DiscountCurve::builder(DISC_ID)
             .base_date(curve_base)
@@ -113,7 +119,10 @@ fn test_valuation_with_very_large_notional() {
     // Arrange
     let mut swap = sample_swap(PayReceive::Receive);
     swap.notional = Money::new(1e12, Currency::USD).expect("valid money fixture"); // $1 trillion
-    let ctx = add_unitless(base_context(), format!("{}_IMPL_VOL", UNDERLYING_ID), 0.22);
+    let ctx = with_flat_surface(
+        add_series(base_context(), &[(swap.start_date, 5000.)]),
+        0.22,
+    );
     let as_of = swap.start_date;
 
     // Act
@@ -129,7 +138,10 @@ fn test_valuation_with_very_small_notional() {
     // Arrange
     let mut swap = sample_swap(PayReceive::Receive);
     swap.notional = Money::new(1.0, Currency::USD).expect("valid money fixture"); // $1
-    let ctx = add_unitless(base_context(), format!("{}_IMPL_VOL", UNDERLYING_ID), 0.22);
+    let ctx = with_flat_surface(
+        add_series(base_context(), &[(swap.start_date, 5000.)]),
+        0.22,
+    );
     let as_of = swap.start_date;
 
     // Act
@@ -147,7 +159,7 @@ fn test_valuation_with_very_high_strike_variance() {
     // Arrange
     let mut swap = sample_swap(PayReceive::Receive);
     swap.strike_variance = 4.0; // 200% vol strike
-    let ctx = add_unitless(base_context(), format!("{}_IMPL_VOL", UNDERLYING_ID), 0.5); // 50% vol
+    let ctx = with_flat_surface(add_series(base_context(), &[(swap.start_date, 5000.)]), 0.5); // 50% vol
     let as_of = swap.start_date;
 
     // Act
@@ -165,7 +177,10 @@ fn test_valuation_with_very_low_strike_variance() {
     // Arrange
     let mut swap = sample_swap(PayReceive::Receive);
     swap.strike_variance = 0.0001; // ~1% vol strike
-    let ctx = add_unitless(base_context(), format!("{}_IMPL_VOL", UNDERLYING_ID), 0.20);
+    let ctx = with_flat_surface(
+        add_series(base_context(), &[(swap.start_date, 5000.)]),
+        0.20,
+    );
     let as_of = swap.start_date;
 
     // Act
@@ -188,8 +203,12 @@ fn test_valuation_with_very_short_tenor() {
     let mut swap = sample_swap(PayReceive::Receive);
     swap.start_date = start;
     swap.maturity = end;
+    swap.settlement_date = end;
     swap.observation_frequency = Tenor::daily();
-    let ctx = add_unitless(base_context(), format!("{}_IMPL_VOL", UNDERLYING_ID), 0.22);
+    let ctx = with_flat_surface(
+        add_series(base_context(), &[(swap.start_date, 5000.)]),
+        0.22,
+    );
 
     // Act
     let pv = swap.value(&ctx, start);
@@ -207,11 +226,15 @@ fn test_valuation_with_very_long_tenor() {
     let mut swap = sample_swap(PayReceive::Receive);
     swap.start_date = start;
     swap.maturity = end;
+    swap.settlement_date = end;
     swap.observation_frequency = Tenor::monthly();
     swap.instrument_pricing_overrides
         .market_quotes
         .implied_volatility = Some(0.22);
-    let ctx = add_unitless(base_context(), format!("{}_IMPL_VOL", UNDERLYING_ID), 0.22);
+    let ctx = with_flat_surface(
+        add_series(base_context(), &[(swap.start_date, 5000.)]),
+        0.22,
+    );
 
     // Act
     let pv = swap.value(&ctx, start);
@@ -225,7 +248,10 @@ fn test_valuation_with_very_long_tenor() {
 fn test_valuation_on_exact_start_date() {
     // Arrange
     let swap = sample_swap(PayReceive::Receive);
-    let ctx = add_unitless(base_context(), format!("{}_IMPL_VOL", UNDERLYING_ID), 0.22);
+    let ctx = with_flat_surface(
+        add_series(base_context(), &[(swap.start_date, 5000.)]),
+        0.22,
+    );
 
     // Act
     let pv = swap.value(&ctx, swap.start_date);
@@ -239,9 +265,11 @@ fn test_valuation_on_exact_start_date() {
 fn test_valuation_one_day_before_maturity() {
     // Arrange
     let swap = sample_swap(PayReceive::Receive);
-    let prices = price_series(&swap, CLOSE_UP_3);
+    let prices = price_series(DAILY_DATES, CLOSE_UP_3);
     let ctx = add_series(base_context(), &prices);
     let as_of = swap.maturity - time::Duration::days(1);
+    let mut swap = swap;
+    swap.publication.as_of = as_of;
 
     // Act
     let pv = swap.value(&ctx, as_of);
@@ -260,7 +288,10 @@ fn test_valuation_with_single_observation() {
     // Set maturity very close to start for minimal observations
     swap.maturity = swap.start_date + time::Duration::days(1);
     swap.observation_frequency = Tenor::daily();
-    let ctx = add_unitless(base_context(), format!("{}_IMPL_VOL", UNDERLYING_ID), 0.22);
+    let ctx = with_flat_surface(
+        add_series(base_context(), &[(swap.start_date, 5000.)]),
+        0.22,
+    );
 
     // Act
     let pv = swap.value(&ctx, swap.start_date);
@@ -282,6 +313,7 @@ fn test_valuation_with_missing_discount_curve_fails_gracefully() {
             .expect("valid scalar"),
     );
     let as_of = swap.start_date;
+    let ctx = add_series(ctx, &[(as_of, 5000.)]);
 
     // Act
     let result = swap.value(&ctx, as_of);
@@ -293,9 +325,10 @@ fn test_valuation_with_missing_discount_curve_fails_gracefully() {
 #[test]
 fn test_metrics_with_missing_implied_vol_returns_error() {
     // Arrange
-    let swap = sample_swap(PayReceive::Receive);
+    let mut swap = sample_swap(PayReceive::Receive);
     let ctx = base_context_without_vol();
     let as_of = date(2024, 12, 1);
+    swap.publication.as_of = as_of;
 
     // Act
     let result = swap.price_with_metrics(
@@ -316,7 +349,10 @@ fn test_valuation_preserves_currency() {
     // Arrange
     let mut swap = sample_swap(PayReceive::Receive);
     swap.notional = Money::new(DEFAULT_NOTIONAL, Currency::EUR).expect("valid money fixture");
-    let ctx = add_unitless(base_context(), format!("{}_IMPL_VOL", UNDERLYING_ID), 0.22);
+    let ctx = with_flat_surface(
+        add_series(base_context(), &[(swap.start_date, 5000.)]),
+        0.22,
+    );
     let as_of = swap.start_date;
 
     // Act
@@ -350,7 +386,10 @@ fn test_payoff_preserves_currency_across_calculations() {
 fn test_valuation_is_stable_under_repeated_calculations() {
     // Arrange
     let swap = sample_swap(PayReceive::Receive);
-    let ctx = add_unitless(base_context(), format!("{}_IMPL_VOL", UNDERLYING_ID), 0.22);
+    let ctx = with_flat_surface(
+        add_series(base_context(), &[(swap.start_date, 5000.)]),
+        0.22,
+    );
     let as_of = swap.start_date;
 
     // Act - compute multiple times
@@ -367,7 +406,10 @@ fn test_valuation_is_stable_under_repeated_calculations() {
 fn test_metrics_are_stable_under_repeated_calculations() {
     // Arrange
     let swap = sample_swap(PayReceive::Receive);
-    let ctx = add_unitless(base_context(), format!("{}_IMPL_VOL", UNDERLYING_ID), 0.22);
+    let ctx = with_flat_surface(
+        add_series(base_context(), &[(swap.start_date, 5000.)]),
+        0.22,
+    );
     let as_of = swap.start_date;
 
     // Act
@@ -421,10 +463,11 @@ fn test_payoff_is_linear_in_variance_difference() {
 #[test]
 fn test_valuation_fails_when_as_of_before_discount_curve_base() {
     // Arrange
-    let swap = sample_swap(PayReceive::Receive);
+    let mut swap = sample_swap(PayReceive::Receive);
     let ctx = base_context();
     // Try to value before the discount curve base date (2024-12-01)
     let as_of = date(2024, 11, 30);
+    swap.publication.as_of = as_of;
 
     // Act
     let result = swap.value(&ctx, as_of);
@@ -439,9 +482,10 @@ fn test_valuation_fails_when_as_of_before_discount_curve_base() {
 #[test]
 fn test_price_with_metrics_fails_when_as_of_before_discount_curve_base() {
     // Arrange
-    let swap = sample_swap(PayReceive::Receive);
+    let mut swap = sample_swap(PayReceive::Receive);
     let ctx = base_context();
     let as_of = date(2024, 11, 30);
+    swap.publication.as_of = as_of;
 
     // Act
     let result = swap.price_with_metrics(
@@ -462,9 +506,10 @@ fn test_price_with_metrics_fails_when_as_of_before_discount_curve_base() {
 #[test]
 fn test_valuation_succeeds_when_as_of_equals_discount_curve_base() {
     // Arrange
-    let swap = sample_swap(PayReceive::Receive);
+    let mut swap = sample_swap(PayReceive::Receive);
     let ctx = base_context();
-    let as_of = swap.start_date; // Equals discount curve base date
+    let as_of = date(2024, 12, 1); // Equals discount curve base date
+    swap.publication.as_of = as_of;
 
     // Act
     let result = swap.value(&ctx, as_of);
@@ -477,40 +522,74 @@ fn test_valuation_succeeds_when_as_of_equals_discount_curve_base() {
 // CashflowProvider Tests
 
 #[test]
-fn test_cashflow_schedule_is_empty_placeholder() {
+fn contingent_cash_is_unavailable_even_with_a_forecast() {
     use finstack_quant_cashflows::CashflowProvider;
-
-    // Arrange
     let swap = sample_swap(PayReceive::Receive);
-    let ctx = base_context();
-    let as_of = swap.start_date;
-
-    // Act
-    let schedule = swap.cashflow_schedule(&ctx, as_of).unwrap();
-    let flows = swap.dated_cashflows(&ctx, as_of).unwrap();
-
-    // Assert
-    assert!(schedule.get_flows().is_empty());
-    assert_eq!(
-        schedule.get_meta().representation,
-        finstack_quant_cashflows::builder::CashflowRepresentation::Placeholder
-    );
-    assert!(flows.is_empty());
+    let ctx = add_series(base_context(), &[(swap.start_date, 5000.)]);
+    assert!(swap.value(&ctx, swap.start_date).is_ok());
+    assert!(swap.cashflow_schedule(&ctx, swap.start_date).is_err());
+    assert!(swap.dated_cashflows(&ctx, swap.start_date).is_err());
 }
 
 #[test]
-fn test_cashflow_schedule_preserves_currency() {
+fn fixed_cash_preserves_currency_side_and_observation_authority() {
     use finstack_quant_cashflows::CashflowProvider;
-
-    // Arrange
-    let mut swap = sample_swap(PayReceive::Receive);
-    swap.notional = Money::new(DEFAULT_NOTIONAL, Currency::EUR).expect("valid money fixture");
-    let ctx = base_context();
-    let as_of = swap.start_date;
-
-    // Act
-    let schedule = swap.cashflow_schedule(&ctx, as_of).unwrap();
-
-    // Assert
+    let mut swap = sample_swap(PayReceive::Pay);
+    swap.notional = Money::new(DEFAULT_NOTIONAL, Currency::EUR).unwrap();
+    swap.publication.as_of = swap.maturity;
+    swap.settlement_date = date(2025, 4, 3);
+    let ctx = add_series(MarketContext::new(), &price_series(DAILY_DATES, CLOSE_UP_3));
+    let schedule = swap.cashflow_schedule(&ctx, swap.maturity).unwrap();
     assert_eq!(schedule.get_notional().initial.currency(), Currency::EUR);
+    assert_eq!(schedule.get_flows().len(), 1);
+    let flow = &schedule.get_flows()[0];
+    assert_eq!(
+        flow.get_kind(),
+        finstack_quant_core::cashflow::CFKind::DerivativeSettlement
+    );
+    let provenance = flow.get_settlement_source().unwrap();
+    assert_eq!(provenance.id, swap.id.as_str());
+    assert_eq!(provenance.cutoff, swap.maturity);
+    assert_eq!(provenance.authority, swap.publication.authority());
+    let flows = swap.dated_cashflows(&ctx, swap.maturity).unwrap();
+    assert_eq!(flows.len(), 1);
+    assert_eq!(flows[0].0, date(2025, 4, 3));
+    assert_eq!(flows[0].1.currency(), Currency::EUR);
+    // 61 log returns on the +3 close fixture, payer side.
+    assert!((flows[0].1.amount() - 39912.48312041929).abs() < LOOSE_EPSILON);
+}
+
+#[test]
+fn residual_cash_and_discharge_need_evidence_in_the_settlement_currency() {
+    use finstack_quant_cashflows::CashflowProvider;
+    use finstack_quant_cashflows::builder::CashflowRepresentation;
+    let mut swap = sample_swap(PayReceive::Receive);
+    swap.notional = Money::from((1_000_000_i64, Currency::EUR));
+    swap.publication.as_of = swap.maturity;
+    let terms = date(2025, 4, 3);
+    let market = add_series(MarketContext::new(), &price_series(DAILY_DATES, CLOSE_UP_3));
+    swap.payment = VariancePayment::Residual {
+        amount: Money::from((-1500_i64, Currency::EUR)),
+        due: terms,
+    };
+    let amount = swap.value(&market, terms).unwrap();
+    assert_eq!(amount, Money::from((-1500_i64, Currency::EUR)));
+    assert!(swap.value(&market, date(2025, 4, 4)).is_err());
+    assert!(swap.value(&MarketContext::new(), terms).is_err());
+    assert_eq!(
+        swap.dated_cashflows(&market, terms).unwrap(),
+        [(terms, Money::from((-1500_i64, Currency::EUR)))]
+    );
+    swap.payment = VariancePayment::Discharged { date: terms };
+    let cleared = swap.cashflow_schedule(&market, terms).unwrap();
+    assert!(cleared.get_flows().is_empty());
+    assert_eq!(
+        cleared.get_meta().representation,
+        CashflowRepresentation::NoResidual
+    );
+    assert_eq!(cleared.get_notional().initial.currency(), Currency::EUR);
+    assert_eq!(
+        swap.value(&market, terms).unwrap(),
+        Money::zero(Currency::EUR)
+    );
 }

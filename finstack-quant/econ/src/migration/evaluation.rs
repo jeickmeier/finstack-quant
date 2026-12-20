@@ -2,6 +2,7 @@
 
 use super::{check_history, check_scale, probability_mass};
 use crate::check_workspace;
+use finstack_quant_core::math::elementary;
 use finstack_quant_core::{Error, Result, math::summation::NeumaierAccumulator};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -127,10 +128,10 @@ pub fn evaluate_migration(spec: &EvaluateMigrationSpec) -> Result<EvaluateMigrat
         let mut loss = 0.;
         for (j, &p) in row.probabilities.iter().enumerate() {
             expected[row.start][j] += p;
-            loss += (p - f64::from(j == end)).powi(2);
+            loss += elementary::powi(p - f64::from(j == end), 2);
         }
         if row.probabilities[end] > 0. {
-            log_loss -= row.probabilities[end].ln();
+            log_loss -= elementary::log(row.probabilities[end]);
         } else {
             impossible += 1;
         }
@@ -146,7 +147,7 @@ pub fn evaluate_migration(spec: &EvaluateMigrationSpec) -> Result<EvaluateMigrat
     let brier_se = if let Some(m) = brier.filter(|_| g >= 2) {
         let mut meat = 0.;
         for &(sum, count) in clusters.values() {
-            meat += (sum.get_total()? - count as f64 * m).powi(2);
+            meat += elementary::powi(sum.get_total()? - count as f64 * m, 2);
         }
         let se = (g as f64 / (g - 1) as f64 * meat).sqrt() / n as f64;
         (se > 64. * f64::EPSILON * m).then_some(se)

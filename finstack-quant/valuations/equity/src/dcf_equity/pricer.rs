@@ -97,9 +97,10 @@ pub(super) fn discount_cashflow(amount: f64, wacc: f64, years: f64) -> Result<f6
             "DCF discount rate must be a finite annual effective rate above -100%".into(),
         ));
     }
-    let denominator = (1.0 + wacc).powf(years);
-    let present_value = amount / denominator;
-    if !(denominator.is_finite() && denominator > 0.0 && present_value.is_finite()) {
+    let discount_factor =
+        finstack_quant_core::math::Compounding::ANNUAL.df_from_rate(wacc, years)?;
+    let present_value = amount * discount_factor;
+    if !present_value.is_finite() {
         return Err(Error::Validation(
             "DCF discount factor or present value cannot be represented".into(),
         ));

@@ -14,7 +14,10 @@ use wasm_bindgen::prelude::*;
 /// Calibrated credit factor hierarchy artifact.
 ///
 /// Produced by `CreditCalibrator` or loaded from JSON via
-/// `CreditFactorModel.fromJson`. Immutable once constructed.
+/// `CreditFactorModel.fromJson`. Calibrated artifacts carry the original decimal
+/// inputs and effective configuration under `source.calibrated_v1`. Restoration
+/// replays them and rejects inconsistent loadings, covariance or diagnostics.
+/// Externally authored models use `source: "supplied"` and cannot claim calibrated covariance diagnostics.
 ///
 /// @example
 /// ```typescript
@@ -56,9 +59,9 @@ wasm_getters!(JsCreditFactorModel, CreditFactorModel |s| {
     config returns "FactorModelConfig" -> Result<JsValue, JsValue> = to_js_value(&s.inner.config);
     /// Calibrated factor covariance as a `FactorCovarianceMatrix` object (`factor_ids`, row-major `data`).
     covariance returns "FactorCovarianceMatrix" -> Result<JsValue, JsValue> = to_js_value(&s.inner.config.covariance);
-    /// Calibration diagnostics (fit quality, fold-ups, dropped factors) as a plain object.
-    diagnostics returns "Record<string, unknown>" -> Result<JsValue, JsValue> = to_js_value(&s.inner.diagnostics);
-    /// Static factor correlation matrix the covariance forecasts are built on, as a plain object.
+    /// Fold records and covariance diagnostics, including the estimator and any repair or shrinkage.
+    diagnostics returns "generated.models.CreditCalibrationDiagnostics" -> Result<JsValue, JsValue> = to_js_value(&s.inner.diagnostics);
+    /// Correlations from the final annual covariance after any ridge or shrinkage. Zero-variance axes have null entries.
     static_correlation as staticCorrelation returns "generated.models.FactorCorrelationMatrix" -> Result<JsValue, JsValue> = to_js_value(&s.inner.static_correlation);
     /// Number of hierarchy levels.
     n_levels as nLevels -> usize = s.inner.hierarchy.levels.len();
@@ -102,7 +105,7 @@ impl JsCreditFactorModel {
 /// await init();
 /// const [inputs] = models.factor.schema.get("https://finstack_quant.dev/schemas/factor_model/1/credit_calibration_inputs.schema.json").examples as JsonInput[];
 /// const calibrator = new models.factor.credit.CreditCalibrator();
-/// const model = calibrator.calibrate(inputs);
+/// const model = calibrator.calibrate(JSON.stringify(inputs));
 /// console.log(model.nIssuers, model.factorIds());
 /// model.free();
 /// calibrator.free();
@@ -116,12 +119,20 @@ pub struct JsCreditCalibrator {
 impl JsCreditCalibrator {
     /// Construct a calibrator from a JSON-serialized `CreditCalibrationConfig`.
     ///
+    /// An unavailable dynamic fit needs `allow_unit_beta_proxy: true`. Residual
+    /// peer estimates require `min_residual_peers` of at least two historical
+    /// issuers. Global pooling also requires `allow_global_residual_proxy: true`.
+    /// Omitted settings authorize neither proxy.
+    ///
     /// # Errors
     /// Throws if `config` is not a valid `CreditCalibrationConfig`.
     /// @param config - Optional credit-factor calibration configuration JSON or plain object; omitted or `null` uses the Rust `CreditCalibrationConfig::default()`.
     #[wasm_bindgen(constructor)]
     pub fn new(
-        #[wasm_bindgen(unchecked_optional_param_type = "JsonInput | null")] config: Option<JsValue>,
+        #[wasm_bindgen(
+            unchecked_optional_param_type = "generated.models.CreditCalibrationConfig | string | null"
+        )]
+        config: Option<JsValue>,
     ) -> Result<JsCreditCalibrator, JsValue> {
         let config: finstack_quant_factor::credit::calibration::CreditCalibrationConfig =
             opt_from_js_json(config.as_ref(), "config")?.unwrap_or_default();
@@ -133,6 +144,8 @@ impl JsCreditCalibrator {
     /// Run the full calibration pipeline and return a `CreditFactorModel`.
     ///
     /// `inputs` must be a JSON-serialized or plain `CreditCalibrationInputs`.
+    /// Spreads are decimal. An explicit `idiosyncratic_overrides` entry
+    /// is decimal spread volatility per square-root year, including zero.
     ///
     /// # Errors
     /// Throws if inputs are structurally invalid or calibration fails.
@@ -140,7 +153,8 @@ impl JsCreditCalibrator {
     /// @returns A calibrated `CreditFactorModel` handle.
     pub fn calibrate(
         &self,
-        #[wasm_bindgen(unchecked_param_type = "JsonInput")] inputs: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "generated.models.CreditCalibrationInputs | string")]
+        inputs: JsValue,
     ) -> Result<JsCreditFactorModel, JsValue> {
         let inputs: finstack_quant_factor::credit::calibration::CreditCalibrationInputs =
             from_js_json(&inputs, "inputs")?;
@@ -326,19 +340,19 @@ impl JsPeriodDecomposition {
 /// * `observed_generic` - Generic (PC) factor value at `as_of`, same decimal
 ///   convention as the spreads.
 /// * `as_of` - ISO-8601 valuation date for the snapshot.
-/// * `runtime_tags` - Optional JSON or plain `{issuer_id: {dim_key: tag}}` for
-///   issuers not present in the model artifact.
+/// * `proxies` - Optional issuer-ID map of explicit tags, betas and sources
+///   for names absent from the model. Calibrated rows take precedence.
 ///
 /// # Errors
 ///
-/// Throws a `not_found` error if an issuer has no model row and no
-/// `runtime_tags` entry, and a `validation` error if `as_of` cannot be parsed
-/// or a spread is outside the decimal band.
+/// Throws `not_found` for an issuer with neither a model row nor a proxy.
+/// Invalid dates, decimal spreads, proxies or DTS weights throw `validation`.
+/// An inconsistent model throws `computation`.
 /// @param model - Calibrated credit factor hierarchy used for the peel.
 /// @param observedSpreads - JSON or plain `{issuer_id: spread}` map in decimal (`0.012` = 120 bp). Values that look like bp (e.g. `100.0`) are rejected.
 /// @param observedGeneric - Generic (PC) factor value at `as_of`, same decimal convention as the spreads.
 /// @param asOf - ISO-8601 valuation date for the snapshot.
-/// @param runtimeTags - Optional JSON or plain `{issuer_id: {dim_key: tag}}` for issuers not present in the model artifact.
+/// @param proxies - Optional JSON or plain issuer-ID map of `{tags, betas: {pc, levels}, source, spread_duration}`. New names need a source, declared factor axes and finite loadings. DTS weighting requires positive duration in years. Omit for calibrated names and proxies already in the matching configuration. Conflicting authorizations fail.
 /// @returns Per-level factor values and residual adders at the requested date, in bp.
 #[wasm_bindgen(js_name = decomposeLevels)]
 pub fn decompose_levels(
@@ -348,29 +362,28 @@ pub fn decompose_levels(
     #[wasm_bindgen(js_name = "observedGeneric", unchecked_param_type = "number")] observed_generic: JsValue,
     #[wasm_bindgen(js_name = "asOf", unchecked_param_type = "string")] as_of: JsValue,
     #[wasm_bindgen(
-        js_name = "runtimeTags",
-        unchecked_optional_param_type = "JsonInput | null"
+        unchecked_optional_param_type = "Record<string, generated.models.IssuerProxy> | string | null"
     )]
-    runtime_tags: Option<JsValue>,
+    proxies: Option<JsValue>,
 ) -> Result<JsLevelsAtDate, JsValue> {
     let observed_generic = js_f64(&observed_generic, "observedGeneric")?;
     let observed_spreads: std::collections::BTreeMap<finstack_quant_core::types::IssuerId, f64> =
         from_js_json(&observed_spreads, "observedSpreads")?;
     let date = js_date(&as_of, "asOf")?;
 
-    let runtime_tags: Option<
+    let proxies: Option<
         std::collections::BTreeMap<
             finstack_quant_core::types::IssuerId,
-            finstack_quant_factor::credit::hierarchy::IssuerTags,
+            finstack_quant_factor::credit::hierarchy::IssuerProxy,
         >,
-    > = opt_from_js_json(runtime_tags.as_ref(), "runtimeTags")?;
+    > = opt_from_js_json(proxies.as_ref(), "proxies")?;
 
     let inner = finstack_quant_factor::credit::decomposition::decompose_levels(
         &model.inner,
         &observed_spreads,
         observed_generic,
         date,
-        runtime_tags.as_ref(),
+        proxies.as_ref(),
     )
     .map_err(to_js_err)?;
 
@@ -381,12 +394,12 @@ pub fn decompose_levels(
 
 /// Difference two `LevelsAtDate` snapshots component-wise.
 ///
-/// Output buckets and issuers are restricted to those present in **both**
-/// snapshots so the linear reconciliation invariant on `ΔS_i` holds.
+/// Deltas cover common issuers and buckets on a single model basis. The JSON
+/// output also reports entries, exits and changes in bucket membership.
 ///
 /// # Errors
 /// Throws if `from_levels.date > to_levels.date` or the snapshots disagree
-/// on hierarchy depth.
+/// on the model basis, hierarchy or continuing issuer definitions.
 /// @param fromLevels - Credit-factor levels at the start of the attribution period.
 /// @param toLevels - Credit-factor levels at the end of the attribution period.
 /// @returns Component-wise change between two hierarchy-level snapshots.

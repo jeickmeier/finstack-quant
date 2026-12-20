@@ -3,7 +3,7 @@
 use super::common::*;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::money::Money;
-use finstack_quant_valuations_core::instruments::PayReceive;
+use finstack_quant_valuations_core::instruments::{Instrument, PayReceive};
 
 #[test]
 fn test_payoff_at_the_money_is_zero() {
@@ -63,7 +63,8 @@ fn test_payoff_pay_side_has_opposite_sign_to_receive() {
     // Assert
     assert!(receive_payoff.amount() > 0.0);
     assert!(pay_payoff.amount() < 0.0);
-    assert!((receive_payoff.amount() + pay_payoff.amount()).abs() < EPSILON);
+    assert!((receive_payoff.amount() - 20000.).abs() < EPSILON);
+    assert!((pay_payoff.amount() + 20000.).abs() < EPSILON);
 }
 
 #[test]
@@ -144,15 +145,8 @@ fn test_payoff_calculation_matches_theoretical_formula() {
 }
 
 #[test]
-fn test_payoff_with_zero_notional_is_zero() {
-    // Arrange
+fn zero_variance_notional_fails_contract_validation() {
     let mut swap = sample_swap(PayReceive::Receive);
-    swap.notional = Money::new(0.0, Currency::USD).expect("valid money fixture");
-    let realized_var = 0.10;
-
-    // Act
-    let payoff = swap.payoff(realized_var).expect("valid variance payoff");
-
-    // Assert
-    assert_eq!(payoff.amount(), 0.0);
+    swap.notional = Money::zero(Currency::USD);
+    assert!(swap.validate_invariants().is_err());
 }

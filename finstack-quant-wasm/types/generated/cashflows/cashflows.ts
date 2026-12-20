@@ -27,6 +27,8 @@ export type {
   RecoveryModelSpec,
   RollRule,
   ScheduleParams,
+  SeriesAuthority,
+  SettlementSource,
   StepUpCouponSpec,
   StubKind,
 } from '../_common.js';

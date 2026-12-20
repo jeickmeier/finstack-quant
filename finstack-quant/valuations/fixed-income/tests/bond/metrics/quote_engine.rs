@@ -518,3 +518,85 @@ fn test_quote_engine_i_spread_rejects_matured_schedule() {
         "unexpected error: {msg}"
     );
 }
+
+// Independent worksheet for the Rust, Python and WASM public quote engines.
+// The contract has one remaining principal of 2^50 USD, no coupons and
+// settles 15 Jan 2025, exactly two 30/360 years before redemption. Offline
+// Decimal (160 digits) gave Street 2*((face/dirty)^(1/4)-1) and Moosmüller
+// (face/dirty-1)/2. All listed dirty prices survive per-100 conversion.
+// At par both yields vanish. Restate each annual SOFR swap as 2*(sqrt(1+r)-1)
+// before linear interpolation at two years, halfway between the pillars.
+// The absolute decimal-rate limits allow a few final rounding steps and
+// still distinguish lost half-dollar premiums and signed 1e-17 swap rates.
+// For independent spread inputs, 100/(1+(restated_par+spread)/2)^4 gave
+// identical Decimal targets at 160 and 250 digits. Allow 8e-14 per 100
+// for compounding the rounded base four times and converting to percent.
+#[test]
+fn public_bond_quote_controls() {
+    use finstack_quant_core::market_data::context::MarketContextState;
+    use finstack_quant_valuations_core::instruments::PricingOptions;
+    use serde_json::Value;
+
+    let data: Value = serde_json::from_str(include_str!("bond_quote_controls.json")).unwrap();
+    let bond: Bond = serde_json::from_value(data["bond"]["instrument"]["spec"].clone()).unwrap();
+    let as_of =
+        finstack_quant_core::dates::parse_iso_date(data["as_of"].as_str().unwrap()).unwrap();
+    let market = |input: &Value| {
+        let state: MarketContextState = serde_json::from_value(input.clone()).unwrap();
+        MarketContext::try_from(state).unwrap()
+    };
+    let quote = |market: &MarketContext, input| {
+        compute_quotes(&bond, market, as_of, input, PricingOptions::default())
+    };
+    let base = market(&data["market"]);
+    let yields = data["yield_cases"].as_array().unwrap();
+    assert_eq!(yields.len(), 5);
+    for row in yields {
+        let quotes = quote(
+            &base,
+            BondQuoteInput::DirtyPriceCurrency(row["dirty"].as_f64().unwrap()),
+        )
+        .unwrap();
+        let limit = row["limit"].as_f64().unwrap();
+        assert!(
+            (quotes.ytm.unwrap() - row["street"].as_f64().unwrap()).abs() < limit,
+            "{row}: {quotes:?}"
+        );
+        assert!(
+            (quotes.moosmuller_ytm.unwrap() - row["moosmuller"].as_f64().unwrap()).abs() < limit,
+            "{row}: {quotes:?}"
+        );
+    }
+
+    let par = BondQuoteInput::CleanPricePct(100.);
+    let spreads = data["spread_cases"].as_array().unwrap();
+    assert_eq!(spreads.len(), 3);
+    for row in spreads {
+        let mut input = data["market"].clone();
+        let curve = &mut input["curves"][0];
+        curve["knot_points"] = row["knots"].clone();
+        curve["rate_calibration"]["quotes"][0]["swap"]["rate"] = row["one_year"].clone();
+        curve["rate_calibration"]["quotes"][1]["swap"]["rate"] = row["three_year"].clone();
+        let state = market(&input);
+        let quotes = quote(&state, par).unwrap();
+        assert_eq!(quotes.ytm.unwrap().to_bits(), 0);
+        assert!(
+            (quotes.i_spread.unwrap() - row["expected"].as_f64().unwrap()).abs()
+                < row["limit"].as_f64().unwrap(),
+            "{row}: {quotes:?}"
+        );
+        let spread = BondQuoteInput::ISpread(row["input_spread"].as_f64().unwrap());
+        let price = quote(&state, spread).unwrap().clean_price_pct;
+        assert!(
+            (price - row["clean_pct"].as_f64().unwrap()).abs() < 8e-14,
+            "{row}: {price}"
+        );
+    }
+
+    let mut invalid = data["market"].clone();
+    invalid["curves"][0]["rate_calibration"]["quotes"][0]["swap"]["rate"] = Value::from(-1.1);
+    assert!(
+        matches!(quote(&market(&invalid), par), Err(finstack_quant_core::Error::Validation(message))
+        if message.contains("i_spread") && message.contains("at least -1"))
+    );
+}

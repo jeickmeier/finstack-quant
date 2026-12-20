@@ -334,7 +334,8 @@ impl WorkoutLgd {
             .sum::<f64>()
             .min(ead); // Recovery capped at EAD
 
-        let df = (1.0 + self.discount_rate).powf(-self.workout_years);
+        let df = finstack_quant_core::math::Compounding::ANNUAL
+            .df_from_rate(self.discount_rate, self.workout_years)?;
         let total_costs = self.costs.total_rate() * ead;
         // Discount both recoveries and workout costs to the default date
         // (Basel workout-LGD;

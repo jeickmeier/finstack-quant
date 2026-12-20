@@ -1106,7 +1106,7 @@
   "examples": [
     {
       "allowance": {
-        "amount": "33.594515054243911578168990697",
+        "amount": "33.594515054243912910436620247",
         "currency": "USD"
       },
       "exposure": {
@@ -1169,7 +1169,7 @@
           "id": "liquidation",
           "result": {
             "allowance": {
-              "amount": "65.315050180813032376647697688",
+              "amount": "65.315050180813036817539796188",
               "currency": "USD"
             },
             "discount_factor": 0.86712374548,
@@ -1185,7 +1185,7 @@
               "reporting_date": "2025-01-01"
             },
             "present_value_recovery": {
-              "amount": "34.684949819186967623352302312",
+              "amount": "34.684949819186963182460203812",
               "currency": "USD"
             },
             "recovery": {
@@ -1197,7 +1197,7 @@
               "source_id": "liquidation-appraisal"
             },
             "signed_shortfall": {
-              "amount": "65.315050180813032376647697688",
+              "amount": "65.315050180813036817539796188",
               "currency": "USD"
             },
             "time_to_recovery_years": 1.49589041096
@@ -1205,7 +1205,7 @@
           "status": "measured",
           "weight": "0.3",
           "weighted_allowance": {
-            "amount": "19.594515054243909712994309306",
+            "amount": "19.594515054243911045261938856",
             "currency": "USD"
           }
         }

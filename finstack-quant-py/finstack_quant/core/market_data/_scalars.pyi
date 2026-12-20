@@ -7,6 +7,7 @@ from decimal import Decimal
 from typing import Any, Literal, Optional, Sequence, Union
 import pandas as pd
 import polars as pl
+from finstack_quant._wire.core import SeriesAuthority
 from finstack_quant.core.currency import Currency
 from finstack_quant.core.market_data import DateLike
 from finstack_quant.core.table import ArrowTable
@@ -34,6 +35,8 @@ class ScalarTimeSeries:
         interpolation: str,
         extrapolation: Literal["flat", "error"],
         currency: Optional[Union[Currency, str]] = None,
+        *,
+        authority: SeriesAuthority | None = None,
     ) -> None:
         """
         Construct a scalar time series from strictly ascending dated observations.
@@ -53,13 +56,16 @@ class ScalarTimeSeries:
             ``"flat"`` (hold last value) or ``"error"`` (raise ``KeyError``).
         currency : Currency or str, optional
             Currency tag for monetary series; ``None`` for unitless values.
+        authority : SeriesAuthority or None, optional
+            Nonblank source, version and price basis for official observations.
+            Omission retains an unqualified series unsuitable for variance settlement.
 
         Raises
         ------
         ValueError
             If ``id`` is blank/untrimmed, dates are unsorted or duplicated, a
             value is non-finite, or ``interpolation``/``extrapolation`` is not
-            a recognised label.
+            a recognised label, or the supplied authority is malformed.
         TypeError
             If a value is not a float, int or ``Decimal``.
 
@@ -261,6 +267,23 @@ class ScalarTimeSeries:
         Notes
         -----
         This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def authority(self) -> SeriesAuthority | None:
+        """Read the declared provenance of the fixing series.
+
+        Returns
+        -------
+        SeriesAuthority or None
+            Caller-supplied source, version and price basis, or ``None`` for
+            unqualified data. Identity is matched exactly without external verification.
+
+        Raises
+        ------
+        ValueError
+            If the declared authority cannot be serialized.
         """
         ...
 

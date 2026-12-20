@@ -6,6 +6,7 @@ use crate::{
     GarchFit, GarchSpec, VolatilityDistribution, VolatilitySpec, check_names, check_workspace,
     garch, optimize::minimize, volatility::simplex_optimum,
 };
+use finstack_quant_core::math::elementary;
 use finstack_quant_core::{
     Error, Result,
     math::{
@@ -186,7 +187,7 @@ fn loss(matrix: &DMatrix<f64>, z: &DVector<f64>) -> Result<f64> {
     // Use the same log implementation on native and WASM. The likelihood
     // gradient is a small difference of these sums.
     let log_root = (0..z.len())
-        .map(|i| libm::log(chol.l_dirty()[(i, i)]))
+        .map(|i| elementary::log(chol.l_dirty()[(i, i)]))
         .sum::<f64>();
     let value = log_root + 0.5 * z.dot(&chol.solve(z));
     value.is_finite().then_some(value).ok_or_else(invalid)
@@ -237,8 +238,8 @@ impl Equation {
             ));
         }
         let equation = |x: &[f64]| {
-            let a = libm::exp(x[0]);
-            let b = x.get(1).map_or(0., |&v| libm::exp(v));
+            let a = elementary::exp(x[0]);
+            let b = x.get(1).map_or(0., |&v| elementary::exp(v));
             let alpha = a / (1. + a + b);
             let beta = b / (1. + a + b);
             (alpha + beta < 1.).then(|| Self {
@@ -357,7 +358,7 @@ fn score(covariance: &DMatrix<f64>, error: &DVector<f64>) -> Result<DccLoss> {
         if !h.is_finite() || h <= 0.0 {
             return Err(invalid());
         }
-        let term = libm::log(h) + (e * e) / h;
+        let term = elementary::log(h) + (e * e) / h;
         if !term.is_finite() {
             return Err(invalid());
         }
@@ -365,7 +366,8 @@ fn score(covariance: &DMatrix<f64>, error: &DVector<f64>) -> Result<DccLoss> {
     }
     Ok(DccLoss {
         qlike: sum.get_total()? / error.len() as f64,
-        negative_log_score: deviance + 0.5 * error.len() as f64 * libm::log(std::f64::consts::TAU),
+        negative_log_score: deviance
+            + 0.5 * error.len() as f64 * elementary::log(std::f64::consts::TAU),
     })
 }
 
@@ -399,7 +401,7 @@ fn evaluate(
         let shock = error.component_div(&state.h.map(f64::sqrt));
         let covariance = state.covariance()?;
         let covariance_change = previous.as_ref().map(|prior| {
-            let norm = |m: &DMatrix<f64>| m.iter().fold(0_f64, |acc, &v| acc.hypot(v));
+            let norm = |m: &DMatrix<f64>| m.iter().fold(0_f64, |acc, &v| elementary::hypot(acc, v));
             norm(&(&covariance - prior)) / norm(prior)
         });
         if covariance_change.is_some_and(|value| !value.is_finite()) {

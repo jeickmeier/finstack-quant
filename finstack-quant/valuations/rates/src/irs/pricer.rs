@@ -27,6 +27,7 @@ use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::dates::{Date, DayCount, DayCountContext};
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::traits::Discounting;
+use finstack_quant_core::math::elementary;
 use finstack_quant_core::math::summation::NeumaierAccumulator;
 use finstack_quant_core::math::units::ONE_BASIS_POINT;
 use finstack_quant_core::money::Money;
@@ -438,11 +439,11 @@ impl IrsRateView {
                                 (0.0, Some(0.0))
                             } else if (0.5..=2.0).contains(&q) {
                                 let r = ((p1 - p2) / p2) / index_alpha;
-                                let ell = ((p1 - p2) / p2).ln_1p();
+                                let ell = elementary::log1p((p1 - p2) / p2);
                                 (r, (ell.is_finite() && ell.abs() < 10.0).then_some(ell))
                             } else {
                                 let r = fwd.rate_between(t1, t2, index_alpha)?;
-                                let ell = q.ln();
+                                let ell = elementary::log(q);
                                 (r, (ell.is_finite() && ell.abs() < 10.0).then_some(ell))
                             }
                         } else {
@@ -570,7 +571,7 @@ impl IrsRateView {
                                     let r_base = all_in_rate - spread_decimal;
                                     let arg = r_base * index_alpha;
                                     if arg > -1.0 && arg.is_finite() {
-                                        let ell = arg.ln_1p();
+                                        let ell = elementary::log1p(arg);
                                         (ell.is_finite() && ell.abs() < 10.0).then_some(ell)
                                     } else {
                                         None
@@ -1061,8 +1062,8 @@ pub(crate) fn try_analytical_rate_dv01(
             let base_df = view.unique_disc_dfs[k];
             if t > 0.0 {
                 let x = delta_r * t;
-                dfs_up[k] = base_df * (-x).exp();
-                dfs_dn[k] = base_df * x.exp();
+                dfs_up[k] = base_df * elementary::exp(-x);
+                dfs_dn[k] = base_df * elementary::exp(x);
             } else {
                 dfs_up[k] = base_df;
                 dfs_dn[k] = base_df;
@@ -1081,8 +1082,8 @@ pub(crate) fn try_analytical_rate_dv01(
                 (amt, amt)
             } else if let (Some((t1, t2)), Some(ell_base)) = (period.index_t, period.base_ell) {
                 let d_ell = delta_r * (t2 - t1);
-                let r_up = (ell_base + d_ell).exp_m1() / period.index_alpha;
-                let r_dn = (ell_base - d_ell).exp_m1() / period.index_alpha;
+                let r_up = elementary::expm1(ell_base + d_ell) / period.index_alpha;
+                let r_dn = elementary::expm1(ell_base - d_ell) / period.index_alpha;
                 (
                     round_model_amount(
                         view.notional_amount * (r_up + view.spread_decimal) * period.yf,
@@ -1152,7 +1153,7 @@ pub(crate) fn try_analytical_rate_dv01(
             }
             let w = irs_triangular_weight(t, prev, target_time, next);
             if w > 0.0 {
-                acc.add(-(pv * (delta_r * w * t).sinh()))?;
+                acc.add(-(pv * finstack_quant_core::math::elementary::sinh(delta_r * w * t)))?;
             }
         }
         let dv01 = acc.get_total()? / bump_bp;
@@ -1210,8 +1211,8 @@ pub(crate) fn try_analytical_rate_dv01(
                 continue;
             }
             let d_ell = delta_r * (w2 * t2 - w1 * t1);
-            let r_up = (ell_base + d_ell).exp_m1() / period.index_alpha;
-            let r_dn = (ell_base - d_ell).exp_m1() / period.index_alpha;
+            let r_up = elementary::expm1(ell_base + d_ell) / period.index_alpha;
+            let r_dn = elementary::expm1(ell_base - d_ell) / period.index_alpha;
             let amt_up = round_model_amount(
                 view.notional_amount * (r_up + view.spread_decimal) * period.yf,
             )?;

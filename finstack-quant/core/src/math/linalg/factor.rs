@@ -1,6 +1,7 @@
 //! Correlation factor representation and correlation Cholesky factorization.
 
 use crate::math::interp::exact_f64_eq;
+use crate::math::stats::exact::product_magnitude;
 use crate::math::stats::{MAX_EXACT_COUNT, frexp_exp, ldexp, pow2_normal};
 use crate::math::summation::neumaier_sum;
 
@@ -363,6 +364,55 @@ pub(super) fn is_exactly_lower_triangular(factor: &[f64], n: usize) -> bool {
     })
 }
 
+/// Compute a covariance from two variances and a correlation. When nearest
+/// rounding would exceed the exact Cauchy–Schwarz bound, round inward.
+///
+/// # Arguments
+///
+/// * `rho` - Finite correlation in [-1, 1]. A zero variance forces zero covariance.
+/// * `var_i` - First finite nonnegative marginal variance.
+/// * `var_j` - Second finite nonnegative marginal variance in compatible units.
+///
+/// # Errors
+///
+/// Rejects invalid inputs and nonzero covariance that cannot be represented.
+pub fn covariance_from_correlation(rho: f64, var_i: f64, var_j: f64) -> crate::Result<f64> {
+    use crate::math::scaled::ScaledFloat;
+    if !(-1.0..=1.0).contains(&rho)
+        || !var_i.is_finite()
+        || !var_j.is_finite()
+        || var_i < 0.0
+        || var_j < 0.0
+    {
+        return Err(crate::Error::Validation(
+            "expected a correlation in [-1,1] and finite nonnegative variances".into(),
+        ));
+    }
+    if rho == 0.0 || var_i == 0.0 || var_j == 0.0 {
+        return Ok(0.0);
+    }
+    if exact_f64_eq(var_i, var_j) {
+        return ScaledFloat::new(var_i)
+            .mul_scaled(ScaledFloat::new(rho))
+            .checked_value();
+    }
+    let scale = ScaledFloat::new(var_i)
+        .mul_scaled(ScaledFloat::new(var_j))
+        .sqrt()?;
+    let mut magnitude = scale
+        .mul_scaled(ScaledFloat::new(rho.abs()))
+        .checked_value()?;
+    // Only rounding at the unit boundary (product, root, rescaling) or
+    // into subnormal units can cross the exact bound.
+    if rho.abs() >= 1.0 - 4.0 * f64::EPSILON || magnitude.is_subnormal() {
+        let bound = product_magnitude(var_i, var_j);
+        while product_magnitude(magnitude, magnitude) > bound {
+            magnitude = magnitude.next_down();
+        }
+    }
+    Ok(magnitude.copysign(rho))
+}
+
 /// Convert a single covariance entry `(cov, var_i, var_j)` into its Pearson correlation
 /// without forming the raw variance product `var_i * var_j`.
 ///
@@ -400,26 +450,37 @@ pub fn covariance_pair_correlation(cov: f64, var_i: f64, var_j: f64) -> crate::R
     if cov == 0.0 {
         return Ok(Some(0.0));
     }
-    let sd_i = var_i.sqrt();
-    let sd_j = var_j.sqrt();
-    let scale = sd_i * sd_j;
-    let mut rho = if exact_f64_eq(var_i, var_j) {
+    let equal = exact_f64_eq(var_i, var_j);
+    let mut rho = if equal {
         cov / var_i
-    } else if scale.is_normal() {
-        cov / scale
     } else {
-        (cov / sd_i.min(sd_j)) / sd_i.max(sd_j)
+        let sd_i = var_i.sqrt();
+        let sd_j = var_j.sqrt();
+        let scale = sd_i * sd_j;
+        if scale.is_normal() {
+            cov / scale
+        } else {
+            (cov / sd_i.min(sd_j)) / sd_i.max(sd_j)
+        }
     };
+    // The rounded root product and division can hide an invalid covariance
+    // even when the quotient is exactly ±1 or just inside the unit interval.
+    let exceeds_bound = if equal {
+        cov.abs() > var_i
+    } else {
+        rho.abs() >= 1.0 - 4.0 * f64::EPSILON
+            && product_magnitude(cov, cov) > product_magnitude(var_i, var_j)
+    };
+    if exceeds_bound {
+        return Err(crate::Error::Validation(format!(
+            "Covariance violates Cauchy-Schwarz: {cov} for variances {var_i} and {var_j}"
+        )));
+    }
     if !(-1.0..=1.0).contains(&rho) {
         use crate::math::stats::exact::{rational, rational_sqrt};
         let covariance = rational(cov)?;
         let squared = &covariance * &covariance;
         let variance_product = rational(var_i)? * rational(var_j)?;
-        if squared > variance_product {
-            return Err(crate::Error::Validation(format!(
-                "Covariance violates Cauchy-Schwarz: correlation {rho} outside [-1, 1]"
-            )));
-        }
         rho = rational_sqrt(&(squared / variance_product))?.copysign(cov);
     }
     if rho == 0.0 {

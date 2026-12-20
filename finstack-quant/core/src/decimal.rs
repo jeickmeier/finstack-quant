@@ -299,10 +299,11 @@ pub(crate) fn decimal_from_parts(negative: bool, coefficient: u128, power: i64) 
 ///
 /// # Arguments
 ///
-/// * `value` - Exact Decimal to view as binary64.
+/// * `value` - Exact signed amount or ratio in caller units. This conversion
+///   preserves signed zero and does not apply money or currency rounding.
 #[inline]
 #[must_use]
-pub(crate) fn decimal_to_f64_nearest(value: Decimal) -> f64 {
+pub fn decimal_to_f64_nearest(value: Decimal) -> f64 {
     if value.is_zero() {
         return if value.is_sign_negative() { -0.0 } else { 0.0 };
     }

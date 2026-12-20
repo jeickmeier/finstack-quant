@@ -117,24 +117,24 @@ pub(crate) const MAX_PORTABLE_INT_PARAM: u64 = u32::MAX as u64;
 pub(crate) fn usize_param(params: Option<&Value>, key: &str, default: usize) -> Result<usize> {
     match params.and_then(|value| value.get(key)) {
         Some(value) => {
-            let raw = value.as_u64().ok_or_else(|| {
+            // JSON Schema integers include 1.0. JavaScript also serializes it
+            // as 1. Every admitted count is exactly representable in binary64.
+            let raw = value.as_f64().filter(|v| v.fract() == 0.0).ok_or_else(|| {
                 Error::Validation(format!(
                     "panel transform parameter '{key}' must be an integer"
                 ))
             })?;
-            if raw == 0 {
+            if raw <= 0.0 {
                 return Err(Error::Validation(format!(
                     "panel transform parameter '{key}' must be positive"
                 )));
             }
-            if raw > MAX_PORTABLE_INT_PARAM {
+            if raw > MAX_PORTABLE_INT_PARAM as f64 {
                 return Err(Error::Validation(format!(
                     "panel transform parameter '{key}' exceeds portable integer limit {MAX_PORTABLE_INT_PARAM}"
                 )));
             }
-            usize::try_from(raw).map_err(|_| {
-                Error::Validation(format!("panel transform parameter '{key}' is too large"))
-            })
+            Ok(raw as usize)
         }
         None => Ok(default),
     }
@@ -207,6 +207,15 @@ pub(crate) fn validate_output(values: &[Option<f64>]) -> Result<()> {
         )));
     }
     Ok(())
+}
+
+pub(crate) fn map_numeric_error(idx: usize, err: Error) -> Error {
+    match err {
+        Error::Internal(msg) => {
+            Error::Validation(format!("non-finite feature result at row {idx}: {msg}"))
+        }
+        other => other,
+    }
 }
 
 #[cfg(test)]

@@ -1,27 +1,14 @@
 //! Exact binary64 rational R-7 quantiles, quantile ratios and tail means.
 
-use super::exact::{dyadic_mean, rational as binary_rational, rational_to_f64};
+use super::exact::{dyadic_mean, rational as binary_rational, rational_to_f64, signed_dyadic};
 use super::numerics::pow2_normal;
 use super::{MAX_EXACT_COUNT, normalize_zero, validate_finite_slice};
 use crate::math::interp::exact_f64_eq;
+use crate::math::scaled::ScaledFloat;
+use crate::math::summation::{two_prod, two_sum};
 use num_bigint::BigInt;
 use num_rational::BigRational;
-use num_traits::{Float, One, Signed, Zero};
-
-#[inline]
-fn two_sum(a: f64, b: f64) -> (f64, f64) {
-    let s = a + b;
-    let bb = s - a;
-    let err = (a - (s - bb)) + (b - bb);
-    (s, err)
-}
-
-#[inline]
-fn two_prod(a: f64, b: f64) -> (f64, f64) {
-    let p = a * b;
-    let err = a.mul_add(b, -p);
-    (p, err)
-}
+use num_traits::{One, Signed, Zero};
 
 /// Exact dyadic split `count * p = whole + frac_num / 2^frac_shift`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,9 +42,9 @@ fn split_mass_dyadic(count: usize, p: f64) -> (usize, u128, u32) {
     if count == 0 || p == 0.0 {
         return (0, 0, 0);
     }
-    let (sig, exp, _) = Float::integer_decode(p);
-    let prod = (count as u128) * u128::from(sig);
-    let shift = u32::from(exp.unsigned_abs());
+    let (sig, exp) = signed_dyadic(p);
+    let prod = (count as u128) * u128::from(sig.unsigned_abs());
+    let shift = exp.unsigned_abs();
     if shift >= 128 {
         let tz = prod.trailing_zeros();
         return (0, prod >> tz, shift - tz);
@@ -594,44 +581,76 @@ pub fn quantile_bounds_sorted(
     )))
 }
 
-/// Shifted, power-of-two scaled median and median absolute deviation (MAD).
+/// Median and median absolute deviation (MAD) retaining both central observations.
 ///
-/// Preserves the exact R-7 sample median in original units while evaluating
-/// deviations and threshold comparisons in power-of-two scaled coordinates so
-/// extreme magnitudes do not overflow or underflow. Distinguishes genuinely
-/// constant samples (`is_constant == true`) from varying zero-MAD samples
-/// (`mad == 0.0 && !is_constant`).
+/// The displayed midpoint can round to an endpoint. Scoring and filtering
+/// therefore use the original endpoints, even for a half-subnormal midpoint.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ScaledMedianMad {
-    median: f64,
+    middle: [f64; 2],
+    mad_points: [f64; 2],
+    spread: ScaledFloat,
     is_constant: bool,
-    exp: i32,
-    mad_scaled: f64,
+}
+
+// For a sample point both differences have the same sign. Averaging
+// distances avoids ever subtracting a rounded midpoint. Keep a separate
+// exponent if the differences overflow or the average is subnormal.
+fn midpoint_distance(x: f64, [lo, hi]: [f64; 2]) -> ScaledFloat {
+    let a = x - lo;
+    let b = x - hi;
+    if a.is_finite() && b.is_finite() {
+        let d = a.midpoint(b);
+        if d.is_normal() || (a == 0.0 && b == 0.0) {
+            return ScaledFloat::new(d);
+        }
+        return ScaledFloat::normalize(a + b, -1);
+    }
+    let half = x * 0.5;
+    ScaledFloat::normalize((half - lo * 0.5).midpoint(half - hi * 0.5), 1)
+}
+
+// Merge the two monotone sequences of distances only up to the central
+// pair. When two distances tie after subtraction, compare their exact sum.
+fn middle_deviations(sorted: &[f64], [lo, hi]: [f64; 2]) -> [f64; 2] {
+    let k = sorted.len() / 2;
+    let mut left = sorted[..k].iter().rev().copied().peekable();
+    let mut right = sorted[k..].iter().copied().peekable();
+    let mut points = [lo; 2];
+    for _ in 0..=k {
+        let take_left = match (left.peek(), right.peek()) {
+            (Some(&x), Some(&y)) => {
+                let a = lo - x;
+                let b = y - hi;
+                if a < b {
+                    true
+                } else if a > b {
+                    false
+                } else if a == 0.0 {
+                    true
+                } else {
+                    !super::exact::dyadic_sum(&[lo, hi, -x, -y]).is_positive()
+                }
+            }
+            (Some(_), None) => true,
+            _ => false,
+        };
+        if let Some(next) = if take_left { left.next() } else { right.next() } {
+            points = [points[1], next];
+        }
+    }
+    if sorted.len() % 2 == 1 {
+        [points[1]; 2]
+    } else {
+        points
+    }
 }
 
 impl ScaledMedianMad {
-    fn scaled_abs_dev(&self, value: f64) -> f64 {
-        let diff = value - self.median;
-        if diff.is_finite() {
-            super::ldexp(diff.abs(), -self.exp)
-        } else {
-            (super::ldexp(value, -self.exp) - super::ldexp(self.median, -self.exp)).abs()
-        }
-    }
-
-    fn scaled_signed_dev(&self, value: f64) -> f64 {
-        let diff = value - self.median;
-        if diff.is_finite() {
-            super::ldexp(diff, -self.exp)
-        } else {
-            super::ldexp(value, -self.exp) - super::ldexp(self.median, -self.exp)
-        }
-    }
-
-    /// Exact R-7 sample median in original input units.
+    /// Type-7 median rounded to the original binary64 units.
     #[must_use]
-    pub const fn median(&self) -> f64 {
-        self.median
+    pub fn median(&self) -> f64 {
+        normalize_zero(self.middle[0].midpoint(self.middle[1]))
     }
 
     /// Whether every observation in the fitted sample was identical.
@@ -640,173 +659,184 @@ impl ScaledMedianMad {
         self.is_constant
     }
 
-    /// Median absolute deviation `median(|x_i - median|)` in input units.
+    /// Median absolute deviation in input units.
     ///
     /// # Errors
     ///
-    /// * Returns [`crate::Error::Internal`] if rescaling a nonzero MAD overflows
-    ///   or underflows out of finite positive binary64 range.
+    /// Returns a range error if a positive MAD cannot be represented.
     pub fn mad(&self) -> crate::Result<f64> {
-        if self.mad_scaled == 0.0 {
-            return Ok(0.0);
-        }
-        let val = super::ldexp(self.mad_scaled, self.exp);
-        if !val.is_finite() || val == 0.0 {
-            return Err(crate::Error::Internal(
-                "MAD overflowed or underflowed finite binary64 range".into(),
-            ));
-        }
-        Ok(val)
+        self.spread.checked_value()
     }
 
-    /// Compute `(value - median) / mad` in scaled coordinates.
+    // In doubled units both the center and the individual differences
+    // are dyadic, even for the midpoint of adjacent binary64 values.
+    fn exact_deviations(&self, value: f64) -> (BigRational, BigRational) {
+        let [a, b] = self.middle;
+        let dev = |x| super::exact::dyadic_sum(&[x, x, -a, -b]);
+        let [x, y] = self.mad_points;
+        (dev(value), (dev(x).abs() + dev(y).abs()) / BigInt::from(2))
+    }
+
+    /// Compute the signed deviation divided by MAD with a final scale factor.
     ///
-    /// Returns `Ok(Some(0.0))` for constant samples, `Ok(None)` when the
-    /// sample varies yet has zero MAD (`[0, 0, 1]`), and `Ok(Some(ratio))`
-    /// otherwise. Multiply by `0.6744897501960817` (`Phi^{-1}(0.75)`) for the
-    /// standard-normal-consistent robust z-score.
+    /// Constant samples produce zero. A varying sample with zero MAD
+    /// makes the score unavailable. Range checks apply to the final score.
     ///
     /// # Arguments
     ///
-    /// * `value` - Finite observation to standardize against this median and MAD.
-    ///
-    /// # Errors
-    ///
-    /// * Returns [`crate::Error::Input`] with [`crate::InputError::NonFiniteValue`]
-    ///   when `value` is `NaN` or infinite.
-    /// * Returns [`crate::Error::Internal`] if the ratio overflows binary64 range.
-    pub fn standardized_deviation(&self, value: f64) -> crate::Result<Option<f64>> {
+    /// * `value` - Finite observation in the fitted sample's units.
+    /// * `multiplier` - Finite nonnegative score multiplier, such as the
+    ///   normal consistency factor for a robust z-score.
+    pub fn standardized_deviation(
+        &self,
+        value: f64,
+        multiplier: f64,
+    ) -> crate::Result<Option<f64>> {
+        // Preserve the scalar API's first-invalid-input precedence.
         if !value.is_finite() {
-            return Err(crate::InputError::NonFiniteValue {
-                kind: crate::NonFiniteKind::classify(value),
-            }
-            .into());
+            validate_finite_slice(&[value])?;
         }
-        if self.is_constant {
-            return Ok(Some(0.0));
-        }
-        if self.mad_scaled <= 0.0 {
-            return Ok(None);
-        }
-        let ratio = self.scaled_signed_dev(value) / self.mad_scaled;
-        if !ratio.is_finite() {
-            return Err(crate::Error::Internal(
-                "MAD standardized deviation overflowed finite binary64 range".into(),
-            ));
-        }
-        Ok(Some(normalize_zero(ratio)))
+        self.scorer(multiplier)?(value)
     }
 
-    /// Return `true` when `|value - median| > multiplier * mad` strictly in
-    /// scaled coordinates.
+    /// Prepare a reusable score function for a fixed MAD multiplier.
     ///
-    /// Equality returns `false`. When the sample is varying with zero MAD, any
-    /// `value != median` satisfies `|value - median| > 0` and returns `true`;
-    /// constant samples always return `false`.
+    /// The returned function accepts a finite observation and uses the same
+    /// range and missing-result rules as [Self::standardized_deviation].
     ///
     /// # Arguments
     ///
-    /// * `value` - Finite candidate value tested against the robust band.
-    /// * `multiplier` - Finite nonnegative threshold factor on scaled MAD (for
-    ///   Hampel filtering, `threshold * 1.482602218505602`).
-    ///
-    /// # Errors
-    ///
-    /// * Returns [`crate::Error::Input`] with [`crate::InputError::NonFiniteValue`]
-    ///   when `value` is `NaN` or infinite.
-    /// * Returns [`crate::Error::Validation`] when `multiplier` is non-finite or
-    ///   negative.
-    pub fn exceeds_scaled_threshold(&self, value: f64, multiplier: f64) -> crate::Result<bool> {
-        if !value.is_finite() {
-            return Err(crate::InputError::NonFiniteValue {
-                kind: crate::NonFiniteKind::classify(value),
-            }
-            .into());
+    /// * `multiplier` - Finite nonnegative factor applied after dividing the
+    ///   centered observation by the median absolute deviation.
+    pub fn scorer(
+        &self,
+        multiplier: f64,
+    ) -> crate::Result<impl Fn(f64) -> crate::Result<Option<f64>> + '_> {
+        validate_finite_slice(&[multiplier])?;
+        if multiplier < 0.0 {
+            return Err(crate::Error::Validation(
+                "negative MAD score multiplier".into(),
+            ));
         }
-        if !multiplier.is_finite() || multiplier < 0.0 {
-            return Err(crate::Error::Validation(format!(
-                "MAD threshold multiplier must be finite and nonnegative, got {multiplier}"
-            )));
+        let factor = ScaledFloat::new(multiplier);
+        let spread = self.spread.at_exponent(0);
+        Ok(move |value| {
+            validate_finite_slice(&[value])?;
+            if self.is_constant {
+                return Ok(Some(0.0));
+            }
+            if self.spread.is_zero() {
+                return Ok(None);
+            }
+            let [lo, hi] = self.middle;
+            if value > lo && value < hi {
+                let (d, mad) = self.exact_deviations(value);
+                return rational_to_f64(&(d * binary_rational(multiplier)? / mad)).map(Some);
+            }
+            // With normal intermediates the separated powers of two are exact
+            // and commute with rounding. Keep division before multiplication.
+            if spread.is_normal() && self.spread.exponent() >= -1021 {
+                let delta = (value - lo).midpoint(value - hi);
+                let ratio = delta / spread;
+                let result = ratio * multiplier;
+                if delta.is_normal()
+                    && ratio.abs() > f64::MIN_POSITIVE
+                    && result.abs() > f64::MIN_POSITIVE
+                    && result.is_finite()
+                {
+                    return Ok(Some(result));
+                }
+            }
+            let score = midpoint_distance(value, self.middle)
+                .div_scaled(self.spread)
+                .mul_scaled(factor);
+            Ok(Some(normalize_zero(score.checked_value()?)))
+        })
+    }
+
+    /// Test a strict absolute-deviation band without rounding its width first.
+    ///
+    /// # Arguments
+    ///
+    /// * `value` - Finite observation in the fitted sample's units.
+    /// * `threshold` - Finite nonnegative width in robust scale units.
+    /// * `consistency` - Finite positive factor converting MAD to the chosen scale.
+    pub fn exceeds_scaled_threshold(
+        &self,
+        value: f64,
+        threshold: f64,
+        consistency: f64,
+    ) -> crate::Result<bool> {
+        validate_finite_slice(&[value, threshold, consistency])?;
+        if threshold < 0.0 || consistency <= 0.0 {
+            return Err(crate::Error::Validation(
+                "invalid MAD band parameters".into(),
+            ));
         }
         if self.is_constant {
             return Ok(false);
         }
-        let dev_scaled = self.scaled_abs_dev(value);
-        if self.mad_scaled == 0.0 {
-            return Ok(dev_scaled > 0.0);
+        let dev = midpoint_distance(value, self.middle).abs();
+        let width = self
+            .spread
+            .mul_scaled(ScaledFloat::new(threshold))
+            .mul_scaled(ScaledFloat::new(consistency));
+        if width.is_zero() && (value <= self.middle[0] || value >= self.middle[1]) {
+            return Ok(!dev.is_zero());
         }
-        let limit = multiplier * self.mad_scaled;
-        if limit.is_infinite() {
-            return Ok(false);
+        let d = dev.at_exponent(width.exponent());
+        let w = width.significand();
+        if (value <= self.middle[0] || value >= self.middle[1])
+            && (d - w).abs() > 8.0 * f64::EPSILON
+        {
+            return Ok(d > w);
         }
-        Ok(dev_scaled > limit)
+        let (dev, mad) = self.exact_deviations(value);
+        Ok(dev.abs() > mad * binary_rational(threshold)? * binary_rational(consistency)?)
     }
 }
 
-/// Fit shifted, power-of-two scaled median and MAD for finite observations.
-///
-/// Returns `Ok(None)` when `values` is empty.
+/// Fit a Type-7 median and MAD for a finite sample, returning None for no rows.
 ///
 /// # Arguments
 ///
-/// * `values` - Finite sample observations; the input slice is not mutated.
+/// * `values` - Unordered observations in a common unit. The input is not mutated.
 ///
 /// # Errors
 ///
-/// * Returns [`crate::Error::Input`] with [`crate::InputError::NonFiniteValue`]
-///   when any observation in `values` is `NaN` or infinite.
-/// * Returns [`crate::Error::Validation`] if `values.len()` exceeds `2^53`.
-/// * Returns [`crate::Error::Internal`] if median or MAD computation overflows
-///   or underflows out of representable range.
+/// Returns an input error for nonfinite observations or an invalid sample size.
 pub fn scaled_median_mad(values: &[f64]) -> crate::Result<Option<ScaledMedianMad>> {
     validate_finite_slice(values)?;
-    if values.is_empty() {
-        return Ok(None);
+    Ok(fit_median_mad(&mut values.to_vec()))
+}
+
+/// Fit a Type-7 median and MAD using the caller's sortable workspace.
+///
+/// # Arguments
+///
+/// * `values` - Finite observations in one unit. Sorted in ascending total
+///   order after validation. An empty slice returns `None`.
+pub fn scaled_median_mad_in_place(values: &mut [f64]) -> crate::Result<Option<ScaledMedianMad>> {
+    validate_finite_slice(values)?;
+    Ok(fit_median_mad(values))
+}
+
+fn fit_median_mad(sorted: &mut [f64]) -> Option<ScaledMedianMad> {
+    if sorted.is_empty() {
+        return None;
     }
-    let mut sorted = values.to_vec();
-    sorted.sort_by(f64::total_cmp);
+    sorted.sort_unstable_by(f64::total_cmp);
     let n = sorted.len();
-    let median = quantile_sorted_unchecked(&sorted, 0.5)?;
-    let is_constant = exact_f64_eq(sorted[0], sorted[n - 1]);
-    if is_constant {
-        return Ok(Some(ScaledMedianMad {
-            median,
-            is_constant: true,
-            exp: 0,
-            mad_scaled: 0.0,
-        }));
-    }
-    let hi_diff = sorted[n - 1] - median;
-    let lo_diff = median - sorted[0];
-    let (exp, mut deviations) = if hi_diff.is_finite() && lo_diff.is_finite() {
-        let max_dev = hi_diff.abs().max(lo_diff.abs());
-        let exp = if max_dev == 0.0 {
-            0
-        } else {
-            super::frexp_exp(max_dev)
-        };
-        let devs: Vec<f64> = sorted
-            .iter()
-            .map(|&x| super::ldexp((x - median).abs(), -exp))
-            .collect();
-        (exp, devs)
-    } else {
-        let exp = 1024_i32;
-        let med_s = super::ldexp(median, -exp);
-        let devs: Vec<f64> = sorted
-            .iter()
-            .map(|&x| (super::ldexp(x, -exp) - med_s).abs())
-            .collect();
-        (exp, devs)
-    };
-    deviations.sort_by(f64::total_cmp);
-    let mad_scaled = quantile_sorted_unchecked(&deviations, 0.5)?;
-    Ok(Some(ScaledMedianMad {
-        median,
-        is_constant: false,
-        exp,
-        mad_scaled,
-    }))
+    let middle = [sorted[(n - 1) / 2], sorted[n / 2]];
+    let mad_points = middle_deviations(sorted, middle);
+    let [x, y] = mad_points.map(|v| midpoint_distance(v, middle).abs());
+    let spread = x.add_scaled(y).mul_scaled(ScaledFloat::new(0.5));
+    Some(ScaledMedianMad {
+        middle,
+        mad_points,
+        spread,
+        is_constant: exact_f64_eq(sorted[0], sorted[n - 1]),
+    })
 }
 
 /// Sample median (R-7 0.5-quantile) over finite observations.

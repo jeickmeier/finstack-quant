@@ -54,6 +54,80 @@ Both benchmark targets share deterministic inputs from
 Keep new fixtures deterministic. A seeded generator is a hard requirement here, not a
 style preference: benchmark inputs feed the same code paths the correctness tests pin.
 
+## Independent rolling controls
+
+The [rolling harness](support/rolling.rs) compares every generated seed-17 input
+to its frozen word in [part 1](support/seed17_1.hex) or [part 2](support/seed17_2.hex).
+Each part contains 20,000 values. The four `support/daily_w63_*.csv` files contain all 39,938 daily
+Sharpe and annualized sample volatility pairs for seed 17, W63. Read them
+in numeric order. The first three files contain 10,000 pairs each. Shorter
+histories use the same prefix. The exact binary64 input words, rendered as
+16 lowercase hex digits plus LF each, have SHA-256
+`97e906c70234961b5ada1dbf626576971acb7480bd649ac770a1d14d25c38dc7`.
+The concatenated CSV digest is
+`9b36877e4844c3658d1c48460b8f5e8ee9d8768e3f20ed97213dfb4d8451106c`.
+
+Offline Python Decimal calculations at 90 significant digits used the
+exact binary64 inputs, arithmetic mean, sample SD with divisor W−1 and
+the geometric daily equivalent of the binary64 annual cash rate 0.02.
+Each window was evaluated independently with a second pass over deviations.
+Sharpe uses mean excess over sample SD. Both outputs use √252 annualization.
+The CSV stores the nearest binary64 values. Daily labels start at 2020-03-04.
+Existing checks at the 21 selected dates retain their tighter cancellation
+bounds. Full-series controls use an absolute 1e−12 bound for ordinary values,
+3e−14 below 0.01 and a relative 4e−15 for tiny cancellation witnesses and
+large outlier volatility. Exact zero checks include the sign. Every preflight
+also checks the three-return tiny daily witness through
+both the scalar and the rolling API against a fixed value of
+5.291502622129181e−18 with an absolute error at most 2e−32.
+
+The `scaling_rolling_risk` cases use [periodic_risk.csv](support/periodic_risk.csv)
+with the same offline method, zero cash and the explicit eight-return pattern
+in the benchmark. Each of the eight widths has eight rows giving the width, Sharpe and
+volatility for each possible starting offset. The controls repeat over
+2,500, 40,000 and 250,000 observations. Other 126-row outlier cycles use
+the same method with the ordinary and contaminated reference pairs
+embedded in the harness. Each periodic control declares its period, phase and
+final partial period. Complete controls require an exact row count.
+
+The [transition worksheet](support/eviction.csv) records daily inputs, annual
+cash, opening date, complete dated outputs and both metric columns in 68
+requests. The pipe-delimited arrays are in chronological order. Each row uses
+consecutive days, one active ticker and 252 observations per year. The W4
+and W63 paired cases start on 2023-12-31, with the return 1.1 on 2024-01-01.
+The isolated windows keep their original labels. Prefix cases end their
+last outlier on the same date. Other cases cover one-ULP spreads, a squared
+scale ratio below the binary64 range, cancellation, signs and constant risk.
+NaN requires an undefined result, infinity requires its original sign, and
+subnormal targets require exact bits. For the new translated samples above
+1e16, the spacing already exceeds 1e−12 so the relative bound is 4e−15.
+
+The [reset worksheet](support/reset_risk.csv) contains eight complete records
+with 12,291 outputs each. Input symbols `0`, `1` and `2` denote zero,
+0.00006103515625 and 1.1. Each output letter indexes a stored pair of
+references, starting at A. Every position has its own letter. The original
+shock positions are zero-based return indices 1,022, 4,094, 7,167, 10,238,
+10,239, 10,241 and 10,242. They exercise evictions around the reset schedule
+and repeated transitions after long ordinary runs. The separate overlong
+case checks empty values and dates for both metrics.
+
+For the new controls an offline Decimal worksheet with 800 significant
+digits used the original binary64 observations and cash rate. It converted
+annual cash by geometric compounding, calculated each window's centered
+sample variance and mean excess independently, then rounded the annualized
+outputs to binary64. Identical multisets in the reset worksheet share a pair.
+No statistical result is computed by the fixture loader.
+
+All rolling throughput uses completed windows per second. Scalar throughput
+uses input returns per second. The empty cases report latency per call only.
+The historical seed-17 Sharpe benchmark used input returns per second.
+
+Run the rolling controls through the same public calls as the timed cases.
+
+```sh
+mise run rust-bench-crate -- finstack-quant-analytics analytics_scaling --filter 'scaling_rolling_(risk|sharpe|volatility|transition|reset|empty)' --test
+```
+
 ## Run
 
 ```bash

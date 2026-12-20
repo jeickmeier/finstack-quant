@@ -89,6 +89,7 @@ export const portfolio = {
   // throw a validation Error.
   PortfolioBuilder: wasm.PortfolioBuilder,
   allocateWeights: wasm.allocateWeights,
+  validateWeightAllocationResult: wasm.validateWeightAllocationResult,
   creditAllocation: wasm.creditAllocation,
   buildCreditVolReport: wasm.buildCreditVolReport,
   // Raw export is prefixed: `primitiveExposures` is also the composite

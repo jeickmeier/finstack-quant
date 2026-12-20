@@ -17,6 +17,7 @@ use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::dataframe_utils::integer;
 use crate::bindings::date_utils::{date_to_py, opt_date_to_py, py_to_date};
 use crate::bindings::extract::extract_f64;
+use crate::bindings::json_bridge::{opt_serde_to_py, py_to_serde};
 use crate::bindings::macros::{
     py_getters, py_py_getters, serde_repr, tabular_methods, wire_methods,
 };
@@ -96,13 +97,14 @@ impl PyScalarTimeSeries {
 impl PyScalarTimeSeries {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._scalars", "ScalarTimeSeries.__init__")]
     #[new]
-    #[pyo3(signature = (id, observations, interpolation, extrapolation, currency=None))]
+    #[pyo3(signature = (id, observations, interpolation, extrapolation, currency=None, *, authority=None))]
     fn new(
         id: &str,
         observations: Vec<(Bound<'_, PyAny>, Bound<'_, PyAny>)>,
         interpolation: &str,
         extrapolation: &str,
         currency: Option<&Bound<'_, PyAny>>,
+        authority: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<Self> {
         let observations = parse_observations(&observations)?;
         let interpolation = SeriesInterpolation::from_str(interpolation).map_err(core_to_py)?;
@@ -110,6 +112,12 @@ impl PyScalarTimeSeries {
         let currency = currency.map(extract_currency).transpose()?;
         let inner = ScalarTimeSeries::new(id, observations, currency, interpolation, extrapolation)
             .map_err(core_to_py)?;
+        let inner = match authority {
+            Some(value) => inner
+                .with_authority(py_to_serde(value.py(), value, "authority")?)
+                .map_err(core_to_py)?,
+            None => inner,
+        };
         Ok(Self { inner })
     }
 
@@ -149,6 +157,7 @@ py_getters!(PyScalarTimeSeries("ScalarTimeSeries", module = "finstack_quant.core
 });
 
 py_py_getters!(PyScalarTimeSeries("ScalarTimeSeries", module = "finstack_quant.core.market_data._scalars") |s, py, 'py| {
+    authority -> PyResult<Option<Bound<'py, PyAny>>> = opt_serde_to_py(py, s.inner.authority());
     observations -> PyResult<Vec<(Bound<'py, PyAny>, f64)>> = s
         .inner
         .observations()

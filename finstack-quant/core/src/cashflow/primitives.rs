@@ -824,30 +824,82 @@ impl CashFlowAccrual {
     }
 }
 
+/// Official observations supporting a fixed derivative settlement.
+#[derive(
+    Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+#[serde(deny_unknown_fields)]
+pub struct SettlementSource {
+    /// Contract identifier for the observed payoff.
+    pub id: String,
+    /// Publication authority and level adjustments for the observed values.
+    pub authority: crate::market_data::scalars::SeriesAuthority,
+    /// Information cutoff for the observation set.
+    #[schemars(with = "crate::wire::DateWire")]
+    pub cutoff: Date,
+}
+
+// Mutually exclusive event details share the same space in the hot row.
+// The wire stays flat and can only enter through the checked constructor.
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+#[serde(untagged)]
+enum CashFlowEffect {
+    Principal {
+        principal_delta: Money,
+        principal_date: Date,
+    },
+    Settlement {
+        settlement_source: Box<SettlementSource>,
+    },
+    Ordinary {},
+}
+
 /// A single dated cash-flow (payment or reset).
 ///
 /// Represents a monetary flow at a specific date with metadata
 /// for proper classification and risk calculation.
 ///
-/// Deserialization validates the row (record CORE-CONVENTIONS-015 #10), so no
-/// wire format can create an invalid cashflow.
+/// Deserialization validates the row (record CORE-CONVENTIONS-015 #10).
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
-#[serde(deny_unknown_fields, try_from = "CashFlowWire")]
-#[schemars(!try_from, deny_unknown_fields)]
+#[serde(try_from = "CashFlowWire")]
+#[schemars(with = "CashFlowWire")]
 pub struct CashFlow {
+    pub(super) date: Date,
+    pub(super) reset_date: Option<Date>,
+    pub(super) amount: Money,
+    pub(super) kind: CFKind,
+    pub(super) accrual_factor: f64,
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "serialize_optional_rate"
+    )]
+    pub(super) rate: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) accrual: Option<CashFlowAccrual>,
+    #[serde(flatten)]
+    effect: CashFlowEffect,
+}
+
+/// Wire fields of [`CashFlow`]. Deserialization validates each row.
+#[derive(serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct CashFlowWire {
+    /// Optional fixing provenance for derivative settlements.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    settlement_source: Option<Box<SettlementSource>>,
     /// Payment date (or payment date for principal/fee, or reset date for `CFKind::Floating`).
     #[schemars(with = "crate::wire::DateWire")]
-    pub(super) date: Date,
+    date: Date,
     /// Optional index reset date (for floating coupons).
     #[serde(default)]
     #[schemars(with = "Option<crate::wire::DateWire>")]
-    pub(super) reset_date: Option<Date>,
+    reset_date: Option<Date>,
     /// Monetary amount including its currency.
-    pub(super) amount: Money,
+    amount: Money,
     /// Category/kind of cash-flow.
-    pub(super) kind: CFKind,
+    kind: CFKind,
     /// Accrual factor used for coupon amount and sensitivity.
-    pub(super) accrual_factor: f64,
+    accrual_factor: f64,
     /// Effective rate used to calculate this cashflow (None if not rate-based or unknown).
     ///
     /// For interest/fees: the annual rate used in the calculation
@@ -857,47 +909,23 @@ pub struct CashFlow {
     /// For instruments with intra-period events (e.g., revolving credit with draws/repays),
     /// this may represent a time-weighted average rate across sub-periods.
     /// Serialization rejects non-finite rates instead of encoding them as absent.
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        serialize_with = "serialize_optional_rate"
-    )]
-    pub(super) rate: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    rate: Option<f64>,
     /// Optional contractual accrual metadata owned by this flow.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(super) accrual: Option<CashFlowAccrual>,
+    accrual: Option<CashFlowAccrual>,
     /// Explicit change in outstanding principal, in the cashflow currency.
     /// Positive increases outstanding. Required on every principal-like row
     /// (zero included) and absent on every other kind; nothing is inferred
     /// from the amount or kind (record CORE-CONVENTIONS-015 #4, #5).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(super) principal_delta: Option<Money>,
+    principal_delta: Option<Money>,
     /// Economic date of the principal movement, independent of cash payment.
     /// Required with `principal_delta` on every principal-like row and absent
     /// otherwise; there is no payment-date fallback. PIK and write-down rows
     /// are dated at it (record CORE-CONVENTIONS-015 #6).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<crate::wire::DateWire>")]
-    pub(super) principal_date: Option<Date>,
-}
-
-/// Wire fields of [`CashFlow`]; deserialization validates them.
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct CashFlowWire {
-    date: Date,
-    #[serde(default)]
-    reset_date: Option<Date>,
-    amount: Money,
-    kind: CFKind,
-    accrual_factor: f64,
-    #[serde(default)]
-    rate: Option<f64>,
-    #[serde(default)]
-    accrual: Option<CashFlowAccrual>,
-    #[serde(default)]
-    principal_delta: Option<Money>,
-    #[serde(default)]
     principal_date: Option<Date>,
 }
 
@@ -905,7 +933,7 @@ impl TryFrom<CashFlowWire> for CashFlow {
     type Error = crate::Error;
 
     fn try_from(wire: CashFlowWire) -> crate::Result<Self> {
-        let flow = Self {
+        CashFlowParams {
             date: wire.date,
             reset_date: wire.reset_date,
             amount: wire.amount,
@@ -915,9 +943,9 @@ impl TryFrom<CashFlowWire> for CashFlow {
             accrual: wire.accrual,
             principal_delta: wire.principal_delta,
             principal_date: wire.principal_date,
-        };
-        flow.validate()?;
-        Ok(flow)
+            settlement_source: wire.settlement_source,
+        }
+        .build()
     }
 }
 
@@ -929,6 +957,8 @@ impl TryFrom<CashFlowWire> for CashFlow {
 /// existing row for an edit-and-rebuild update.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CashFlowParams {
+    /// Optional fixing provenance for a derivative settlement.
+    pub settlement_source: Option<Box<SettlementSource>>,
     /// Settlement/payment date, or the event date of a noncash balance row.
     pub date: Date,
     /// Single index observation date of a floating coupon.
@@ -981,6 +1011,7 @@ impl CashFlowParams {
             accrual: None,
             principal_delta: None,
             principal_date: None,
+            settlement_source: None,
         }
     }
 
@@ -1030,13 +1061,23 @@ impl From<&CashFlow> for CashFlowParams {
             accrual_factor: flow.accrual_factor,
             rate: flow.rate,
             accrual: flow.accrual.clone(),
-            principal_delta: flow.principal_delta,
-            principal_date: flow.principal_date,
+            principal_delta: flow.get_principal_delta(),
+            principal_date: flow.get_balance_date(),
+            settlement_source: flow.get_settlement_source().cloned().map(Box::new),
         }
     }
 }
 
 impl CashFlow {
+    /// Return the fixing provenance of a derivative settlement if supplied.
+    #[must_use]
+    pub fn get_settlement_source(&self) -> Option<&SettlementSource> {
+        match &self.effect {
+            CashFlowEffect::Settlement { settlement_source } => Some(settlement_source),
+            _ => None,
+        }
+    }
+
     /// The one canonical constructor: publish complete inputs only once they
     /// validate (record CORE-CONVENTIONS-015 #10).
     ///
@@ -1058,8 +1099,25 @@ impl CashFlow {
             accrual_factor: params.accrual_factor,
             rate: params.rate,
             accrual: params.accrual,
-            principal_delta: params.principal_delta,
-            principal_date: params.principal_date,
+            effect: match (
+                params.principal_delta,
+                params.principal_date,
+                params.settlement_source,
+            ) {
+                (Some(principal_delta), Some(principal_date), None) => CashFlowEffect::Principal {
+                    principal_delta,
+                    principal_date,
+                },
+                (None, None, Some(settlement_source)) => {
+                    CashFlowEffect::Settlement { settlement_source }
+                }
+                (None, None, None) => CashFlowEffect::Ordinary {},
+                _ => {
+                    return Err(crate::Error::Validation(
+                        "principal_delta and principal_date must be supplied together without settlement provenance".into(),
+                    ));
+                }
+            },
         };
         flow.validate()?;
         Ok(flow)
@@ -1128,7 +1186,12 @@ impl CashFlow {
     /// Return the explicit principal change of a principal row.
     #[must_use]
     pub fn get_principal_delta(&self) -> Option<Money> {
-        self.principal_delta
+        match self.effect {
+            CashFlowEffect::Principal {
+                principal_delta, ..
+            } => Some(principal_delta),
+            _ => None,
+        }
     }
 
     /// Return the explicit balance-effective date of a principal row.
@@ -1137,7 +1200,10 @@ impl CashFlow {
     /// fallback (record CORE-CONVENTIONS-015 #6).
     #[must_use]
     pub fn get_balance_date(&self) -> Option<Date> {
-        self.principal_date
+        match self.effect {
+            CashFlowEffect::Principal { principal_date, .. } => Some(principal_date),
+            _ => None,
+        }
     }
 
     /// Return a copy with new contractual accrual metadata; on error the
@@ -1198,6 +1264,17 @@ impl CashFlow {
     /// - Accrual metadata (if present) must have start before end, a coupon
     ///   period with start before end, and a finite projected index rate
     pub fn validate(&self) -> crate::Result<()> {
+        if let Some(source) = self.get_settlement_source() {
+            if self.kind != CFKind::DerivativeSettlement
+                || source.id.is_empty()
+                || source.id.trim() != source.id
+            {
+                return Err(crate::Error::Validation(
+                    "settlement provenance requires a derivative settlement and a trimmed nonempty contract identifier".into()
+                ));
+            }
+            source.authority.validate()?;
+        }
         if !self.accrual_factor.is_finite() {
             let kind = NonFiniteKind::classify(self.accrual_factor);
             return Err(InputError::NonFiniteValue { kind }.into());
@@ -1224,7 +1301,7 @@ impl CashFlow {
             ));
         }
 
-        if let Some(delta) = self.principal_delta
+        if let Some(delta) = self.get_principal_delta()
             && delta.currency() != self.amount.currency()
         {
             return Err(crate::Error::CurrencyMismatch {
@@ -1243,14 +1320,14 @@ impl CashFlow {
         // explicit signed delta (zero included) and its balance date; other
         // kinds carry neither (record CORE-CONVENTIONS-015 #4).
         if self.kind.is_principal_like() {
-            if self.principal_delta.is_none() || self.principal_date.is_none() {
+            if self.get_principal_delta().is_none() {
                 return Err(crate::Error::Validation(format!(
                     "CashFlow: {} row on {} requires an explicit principal_delta and \
                      principal_date; neither is inferred from its cash",
                     self.kind, self.date
                 )));
             }
-        } else if self.principal_delta.is_some() || self.principal_date.is_some() {
+        } else if self.get_principal_delta().is_some() {
             return Err(crate::Error::Validation(format!(
                 "CashFlow: {} row on {} is not a principal kind and cannot carry \
                  principal_delta or principal_date",
@@ -1267,7 +1344,7 @@ impl CashFlow {
                     self.kind, self.date
                 )));
             }
-            if self.principal_date != Some(self.date) {
+            if self.get_balance_date() != Some(self.date) {
                 return Err(crate::Error::Validation(format!(
                     "CashFlow: {} row on {} is a noncash balance event; its date must \
                      equal its principal_date",

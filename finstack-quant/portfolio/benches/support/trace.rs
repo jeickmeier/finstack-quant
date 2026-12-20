@@ -1,7 +1,10 @@
 //! Portfolio workloads for the valuation trace. Validate the requested
 //! coordinates with independent reference tables before starting each timer.
 use super::{
-    bench_common::{TRACE_NAV_USD, create_institutional_portfolio, create_market_context},
+    bench_common::{
+        TRACE_DV01_USD, TRACE_ENTITY_DV01_USD, TRACE_NAV_USD, create_institutional_portfolio,
+        create_market_context,
+    },
     validity,
 };
 use criterion::Criterion;
@@ -44,7 +47,7 @@ fn check_menu(label: &str, priced: &PortfolioValuation, menu: &[MetricId]) {
     // errors, including the independent Gaussian quadrature below.
     let reference = match label.split_once('/').expect("named trace").0 {
         "full" | "separated" => Some(TRACE_NAV_USD),
-        "no_tranches" => Some(214_527_646.919_243),
+        "no_tranches" => Some(214_527_278.321_865_33),
         // 730 days at 4% ACT/360 with linear two-year discount factors.
         "DEPOSIT_164" => Some(102_321_761.111_111_12),
         // USNY-adjusted cash flows as in the key-rate worksheet below.
@@ -65,7 +68,7 @@ fn check_menu(label: &str, priced: &PortfolioValuation, menu: &[MetricId]) {
         // Garman–Kohlhagen call K=1.15, 10% vol, 2y USD/EUR D=.915/.9325.
         "FXOPTION_2" => Some(92_537.798_717_022_46),
         "CDSOPTION_2" => Some(279_783.789_971_789_1),
-        "VARSWAP_2" => Some(624.647556162844),
+        "VARSWAP_2" => Some(256.050_178_451_004),
         "single_tranche" => Some(4_041_230.202_321_41),
         "tranches" => Some(8_082_460.404_642_82),
         // ACT/365F semiannual coupons, three-month lagged linear CPI.
@@ -106,15 +109,26 @@ fn check_menu(label: &str, priced: &PortfolioValuation, menu: &[MetricId]) {
             );
         }
         if matches!(mark.instrument_id.as_str(), "VARSWAP_0" | "VARSWAP_1") {
-            // Independent Black-76 strip quadrature on the 11 quoted strikes,
-            // 64 trapezoids in each wing. USNY final observation Jan 4 2027,
-            // ACT/365F 733 days, D=.9146301369863014, 25% vol, q=2%.
+            // VALUATIONS-EQUITY-AND-COMPOSITION-15 uses the daily squared
+            // log-return forecast instead of the terminal annualized strip.
+            // Offline erfc Black-76 trapezoids on 11 strikes and 64 panels
+            // per wing, ACT/365F, 25% vol, q=2%, linear discount factors.
+            // USNY Jan 2 2025 to Jan 4 2027 gives 501 daily returns.
+            // W(1)=.00533323824464481, W(733)=.13237127499407420.
+            // Squared interval drifts sum to .000000746198254601.
+            // At 252 samples/year this gives .0638997471114099,
+            // strike .0625, USD 100k notional, D(733)=.9146301369863014.
             // Allow one micro-dollar for the normal CDF and summation.
             assert!(
-                (mark.value.amount() - 312.323778081422).abs() < 1e-6,
+                (mark.value.amount() - 128.025_089_225_502).abs() < 1e-6,
                 "{:?}",
                 mark.value
             );
+            if let Some(dv01) = mark.measures.get(&MetricId::Dv01) {
+                // The same independent strips at continuous zero shifts
+                // of ±1 bp give USD 128.165803855355 and 127.884424523081.
+                assert!((dv01 - 0.140_689_666_136_765_37).abs() < 1e-6, "{dv01}");
+            }
         }
         for id in menu {
             let expected = *id != MetricId::Dv01 || !mark.instrument_id.starts_with("FXSPOT_");
@@ -502,17 +516,12 @@ pub(super) fn bench_trace(c: &mut Criterion) {
                 assert_eq!(totals.by_position.len(), 250);
                 let dv01 = totals.get_metric("dv01").expect("single USD DV01 total");
                 assert!(
-                    (dv01.total + 79_699.606_576_079_9).abs() < 0.01,
+                    (dv01.total - TRACE_DV01_USD).abs() < 0.01,
                     "full book dv01 {}",
                     dv01.total
                 );
-                for (entity, target) in [
-                    ("FUND_1", -3_665.335_004_833_7),
-                    ("FUND_2", -35_387.941_675_407_1),
-                    ("FUND_3", -19_848.353_254_902_3),
-                    ("FUND_4", 1_530.868_574_305_8),
-                    ("FUND_5", -22_328.845_215_242_6),
-                ] {
+                assert_eq!(dv01.by_entity.len(), TRACE_ENTITY_DV01_USD.len());
+                for &(entity, target) in TRACE_ENTITY_DV01_USD {
                     assert!(
                         (dv01.by_entity[entity] - target).abs() < 0.01,
                         "{entity} dv01 {} vs {target}",

@@ -190,7 +190,7 @@
   "properties": {
     "as_of": {
       "$ref": "#/$defs/DateWire",
-      "description": "Calibration anchor date (must appear in `history_panel.dates`)."
+      "description": "Calibration anchor date (must equal the final panel date)."
     },
     "as_of_spreads": {
       "additionalProperties": {
@@ -213,7 +213,7 @@
         "format": "double",
         "type": "number"
       },
-      "description": "Optional annualized idiosyncratic volatility overrides, in decimal\nspread per square-root year (`0.001` means 10 bp per square-root year).\n\nCaller-supplied values take precedence over history, peer-proxy, and\nglobal-default adder-vol estimates. Values must be finite and\nnon-negative; calibration converts them to the model's bp units.",
+      "description": "Optional annualized idiosyncratic volatility overrides, in decimal\nspread per square-root year (`0.001` means 10 bp per square-root year).\n\nAny finite nonnegative override, including zero, takes precedence.\nOverridden issuers cannot contribute to bucket or global peer estimates.\nKeys must identify panel issuers. The final volatility and variance\nmust be representable in bp and bp² respectively.",
       "type": "object"
     },
     "issuer_tags": {

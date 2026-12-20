@@ -8,13 +8,25 @@ use std::collections::BTreeMap;
 
 #[test]
 fn parse_bucket_factor_id_inverts_format() {
-    let id = format_bucket_factor_id(2, "Rating.Region.Sector", "IG.EU.FIN");
+    let id = FactorId::new("credit::level2::Rating.Region.Sector::IG.EU.FIN");
     assert_eq!(parse_bucket_factor_id(&id), Some((2, "IG.EU.FIN")));
+    assert_eq!(
+        three_level_spec().parse_bucket_factor_id(&id),
+        Some((2, "IG.EU.FIN"))
+    );
+    let wrong_path = FactorId::new("credit::level2::Sector.Region.Rating::IG.EU.FIN");
+    assert_eq!(three_level_spec().parse_bucket_factor_id(&wrong_path), None);
     for bad in [
         CREDIT_GENERIC_FACTOR_ID,
         "credit::levelX::Rating::IG",
         "credit::level0::Rating",
         "rates::level0::Rating::IG",
+        "credit::level00::Rating::IG",
+        "credit::level1::Rating::IG.EU",
+        "credit::level1::Rating.Region::IG",
+        "credit::level1::Rating.Region::IG. ",
+        "credit::level0::Rating::IG::A",
+        "credit::level0::Rating:::IG",
     ] {
         assert_eq!(parse_bucket_factor_id(&FactorId::new(bad)), None, "{bad}");
     }
@@ -36,18 +48,37 @@ fn issuer_row(
     levels: Vec<f64>,
     tags: BTreeMap<String, String>,
 ) -> IssuerBetaRow {
+    let betas = IssuerBetas { pc, levels };
     IssuerBetaRow {
         issuer_id: IssuerId::new(id),
         tags: IssuerTags(tags),
         mode: IssuerBetaMode::IssuerBeta,
-        betas: IssuerBetas { pc, levels },
+        loadings: betas.supplied_loadings(),
+        betas,
         adder_at_anchor: 0.0,
         adder_vol_annualized: 0.01,
-        adder_vol_source: AdderVolSource::Default,
+        adder_vol_source: AdderVolSource::CallerSupplied,
         fit_quality: None,
         level_fit_quality: vec![],
         spread_duration: 1.0,
     }
+}
+
+#[test]
+fn horizon_restores_issuer_variance_only_once() {
+    let mut row = issuer_row("A", 1.0, vec![], BTreeMap::new());
+    // Decimal powers fixed independently. Each annual square is outside
+    // binary64, but its horizon-scaled result is ordinary and positive.
+    row.adder_vol_annualized = 1e180;
+    let wide = row.residual_variance(1e-200).unwrap();
+    assert!((wide - 1e160).abs() < 4e144);
+    assert!(row.residual_variance(1.0).is_err());
+    assert_eq!(row.residual_variance(0.0).unwrap(), 0.0);
+    row.adder_vol_annualized = 1e-180;
+    let tiny = row.residual_variance(1e200).unwrap();
+    assert!((tiny - 1e-160).abs() < 4e-176);
+    assert!(row.residual_variance(1.0).is_err());
+    assert!(row.residual_variance(-1.0).is_err());
 }
 
 fn three_level_tags() -> BTreeMap<String, String> {
@@ -69,77 +100,39 @@ fn matcher_with_one_issuer() -> CreditHierarchicalMatcher {
         },
         hierarchy: three_level_spec(),
         issuer_betas: vec![row],
+        proxies: Default::default(),
         require_issuer_id: false,
     })
 }
 
-/// Runtime tags for unknown issuers must be read from the namespaced
-/// `credit::<dimension>` meta keys, not bare keys: bare `"rating"` /
-/// `"region"` / `"sector"` are generic instrument metadata (also consumed
-/// by `AttributeFilter`) and silently reinterpreting them as
-/// credit-hierarchy tags mis-buckets unrelated instruments.
 #[test]
-fn runtime_tags_use_namespaced_meta_keys() {
+fn runtime_tags_cannot_authorize_a_proxy_or_override_an_exact_row() {
     let matcher = matcher_with_one_issuer();
     let dep = MarketDependency::CreditCurve {
-        id: CurveId::new("NEWCO-HAZARD"),
+        id: CurveId::new("HAZARD"),
     };
-
-    // Namespaced keys: full hierarchy is emitted with unit betas.
     let attrs = Attributes::default()
-        .with_meta(ISSUER_ID_META_KEY, "NEWCO")
         .with_meta("credit::rating", "HY")
         .with_meta("credit::region", "NA")
         .with_meta("credit::sector", "TECH");
-    let entries = matcher
-        .match_factor(&dep, &attrs)
-        .expect("must succeed")
-        .expect("must match");
-    assert_eq!(entries.len(), 4, "PC + 3 levels from namespaced tags");
+    assert_eq!(
+        matcher.match_factor(&dep, &attrs),
+        Err(FactorMatchError::UnmatchedCreditIssuer { issuer_id: None })
+    );
+    let attrs = attrs.with_meta(ISSUER_ID_META_KEY, "NEWCO");
+    assert_eq!(
+        matcher.match_factor(&dep, &attrs),
+        Err(FactorMatchError::UnmatchedCreditIssuer {
+            issuer_id: Some("NEWCO".into())
+        })
+    );
+    let known = attrs.with_meta(ISSUER_ID_META_KEY, "ISSUER-A");
+    let entries = matcher.match_factor(&dep, &known).unwrap().unwrap();
     assert_eq!(
         entries[1].factor_id,
-        FactorId::new("credit::level0::Rating::HY")
+        FactorId::new("credit::level0::Rating::IG")
     );
-
-    // Bare keys are ignored: PC-only proxy fallback.
-    let bare = Attributes::default()
-        .with_meta(ISSUER_ID_META_KEY, "NEWCO")
-        .with_meta("rating", "HY")
-        .with_meta("region", "NA")
-        .with_meta("sector", "TECH");
-    let entries = matcher
-        .match_factor(&dep, &bare)
-        .expect("must succeed")
-        .expect("must match");
-    assert_eq!(
-        entries.len(),
-        1,
-        "bare meta keys must not be read as credit tags"
-    );
-}
-
-/// A runtime tag value containing '.' would mis-segment dotted bucket
-/// paths and factor IDs (`HY.EU` vs `HY`, `EU`); calibration rejects such
-/// values for calibrated issuers, and the matcher must reject them for
-/// runtime issuers instead of silently corrupting factor identity.
-#[test]
-fn runtime_tags_with_dotted_values_are_rejected() {
-    let matcher = matcher_with_one_issuer();
-    let dep = MarketDependency::CreditCurve {
-        id: CurveId::new("NEWCO-HAZARD"),
-    };
-    let attrs = Attributes::default()
-        .with_meta(ISSUER_ID_META_KEY, "NEWCO")
-        .with_meta("credit::rating", "A.BBB")
-        .with_meta("credit::region", "NA")
-        .with_meta("credit::sector", "TECH");
-    let err = matcher
-        .match_factor(&dep, &attrs)
-        .expect_err("dotted runtime tag value must be rejected");
-    assert!(
-        err.to_string().contains("A.BBB"),
-        "error must show the offending value: {err}"
-    );
+    assert_eq!(entries[1].beta, 0.85);
 }
 
 /// With `require_issuer_id` set (the calibrated-artifact default), a
@@ -158,6 +151,7 @@ fn require_issuer_id_rejects_missing_issuer_meta() {
         },
         hierarchy: three_level_spec(),
         issuer_betas: vec![row],
+        proxies: Default::default(),
         require_issuer_id: true,
     });
     let dep = MarketDependency::CreditCurve {
@@ -227,6 +221,7 @@ fn credit_hierarchical_matcher_errors_on_missing_required_tag() {
         dependency_filter: DependencyFilter::default(),
         hierarchy: three_level_spec(),
         issuer_betas: vec![row],
+        proxies: Default::default(),
         require_issuer_id: false,
     });
 
@@ -248,7 +243,7 @@ fn credit_hierarchical_matcher_errors_on_missing_required_tag() {
 
 // unsorted issuer_betas must not break lookup
 #[test]
-fn matcher_resorts_unsorted_issuer_betas_before_binary_search() {
+fn matcher_indexes_unsorted_issuer_betas() {
     // Rows deliberately supplied in reverse order; binary search over the
     // raw vector would miss "ISSUER-A" and silently fall back to β = 1.0.
     let row_a = issuer_row("ISSUER-A", 0.9, vec![0.85, 0.8, 0.75], three_level_tags());
@@ -258,6 +253,7 @@ fn matcher_resorts_unsorted_issuer_betas_before_binary_search() {
         dependency_filter: DependencyFilter::default(),
         hierarchy: three_level_spec(),
         issuer_betas: vec![row_z, row_a],
+        proxies: Default::default(),
         require_issuer_id: false,
     });
 
@@ -286,6 +282,7 @@ fn matcher_errors_on_beta_shape_mismatch() {
         dependency_filter: DependencyFilter::default(),
         hierarchy: three_level_spec(),
         issuer_betas: vec![row],
+        proxies: Default::default(),
         require_issuer_id: false,
     });
 
@@ -310,48 +307,6 @@ fn matcher_errors_on_beta_shape_mismatch() {
     }
 }
 
-// unknown issuer with partial tags is an error;
-// with no tags at all it stays the PC-only proxy fallback
-#[test]
-fn unknown_issuer_with_partial_tags_errors_instead_of_truncating() {
-    let matcher = CreditHierarchicalMatcher::new(CreditHierarchicalConfig {
-        horizon_years: 1.0,
-        dependency_filter: DependencyFilter::default(),
-        hierarchy: three_level_spec(),
-        issuer_betas: vec![],
-        require_issuer_id: false,
-    });
-    let dep = MarketDependency::CreditCurve {
-        id: CurveId::new("UNKNOWN-HAZARD"),
-    };
-
-    // Partial tags (rating only) → error naming the first missing dim.
-    let attrs_partial = Attributes::default()
-        .with_meta(ISSUER_ID_META_KEY, "UNKNOWN")
-        .with_meta("credit::rating", "IG");
-    let err = matcher
-        .match_factor(&dep, &attrs_partial)
-        .expect_err("partial tags must error, not silently truncate");
-    match err {
-        FactorMatchError::MissingRequiredTag { dimension } => {
-            assert_eq!(dimension, "region");
-        }
-        other => panic!("unexpected error variant: {other:?}"),
-    }
-
-    // No hierarchy tags at all → documented PC-only fallback.
-    let attrs_none = Attributes::default().with_meta(ISSUER_ID_META_KEY, "UNKNOWN");
-    let entries = matcher
-        .match_factor(&dep, &attrs_none)
-        .expect("must succeed")
-        .expect("must match");
-    assert_eq!(entries.len(), 1, "PC-only proxy");
-    assert_eq!(
-        entries[0].factor_id,
-        FactorId::new(CREDIT_GENERIC_FACTOR_ID)
-    );
-}
-
 // Folded-level sentinel: β = 0.0 levels emit no entry and are not
 // enumerated
 #[test]
@@ -363,6 +318,7 @@ fn zero_beta_levels_are_skipped_in_matching_and_enumeration() {
         dependency_filter: DependencyFilter::default(),
         hierarchy: three_level_spec(),
         issuer_betas: vec![row],
+        proxies: Default::default(),
         require_issuer_id: false,
     };
 
@@ -392,41 +348,52 @@ fn zero_beta_levels_are_skipped_in_matching_and_enumeration() {
 }
 
 #[test]
-fn credit_hierarchical_matcher_treats_unknown_issuer_as_bucket_only_when_tags_exist() {
-    // Configure with NO known issuers; all matches must come from instrument tags.
-    let matcher = CreditHierarchicalMatcher::new(CreditHierarchicalConfig {
+fn explicit_proxy_emits_signed_authorized_loadings_only() {
+    let mut config = CreditHierarchicalConfig {
         horizon_years: 1.0,
         dependency_filter: DependencyFilter::default(),
         hierarchy: three_level_spec(),
         issuer_betas: vec![],
-        require_issuer_id: false,
-    });
-
-    let dep = MarketDependency::CreditCurve {
-        id: CurveId::new("UNKNOWN-HAZARD"),
+        proxies: BTreeMap::from([(
+            IssuerId::new("NEW"),
+            IssuerProxy {
+                tags: IssuerTags(three_level_tags()),
+                betas: IssuerBetas {
+                    pc: 0.5,
+                    levels: vec![0.0, -0.4, 1.25],
+                },
+                source: "desk".into(),
+                spread_duration: None,
+            },
+        )]),
+        require_issuer_id: true,
     };
-    let attrs = Attributes::default()
-        .with_meta(ISSUER_ID_META_KEY, "UNKNOWN-ISSUER")
-        .with_meta("credit::rating", "IG")
-        .with_meta("credit::region", "EU")
-        .with_meta("credit::sector", "FIN");
-
-    let entries = matcher
+    let dep = MarketDependency::CreditCurve {
+        id: CurveId::new("NEW-HAZARD"),
+    };
+    let attrs = Attributes::default().with_meta(ISSUER_ID_META_KEY, "NEW");
+    let entries = CreditHierarchicalMatcher::new(config.clone())
         .match_factor(&dep, &attrs)
-        .expect("must succeed")
-        .expect("must match (bucket-only)");
-
-    assert_eq!(entries.len(), 4);
-    for entry in &entries {
-        assert!(
-            (entry.beta - 1.0).abs() < 1e-12,
-            "BucketOnly betas must all be 1.0"
-        );
-    }
-    assert_eq!(entries[0].factor_id, FactorId::new("credit::generic"));
+        .unwrap()
+        .unwrap();
+    assert_eq!(entries.len(), 3);
+    assert_eq!(entries[0].beta, 0.5);
+    assert_eq!(entries[1].beta, -0.4);
     assert_eq!(
-        entries[3].factor_id,
-        FactorId::new("credit::level2::Rating.Region.Sector::IG.EU.FIN")
+        entries[1].factor_id,
+        FactorId::new("credit::level1::Rating.Region::IG.EU")
+    );
+    assert_eq!(entries[2].beta, 1.25);
+    assert!(
+        config
+            .enumerate_factor_ids()
+            .contains(&entries[2].factor_id)
+    );
+    config.proxies.values_mut().next().unwrap().source.clear();
+    assert!(
+        CreditHierarchicalMatcher::new(config)
+            .match_factor(&dep, &attrs)
+            .is_err()
     );
 }
 
@@ -459,6 +426,7 @@ fn custom_hierarchy_dimension_uses_caller_supplied_key() {
         dependency_filter: DependencyFilter::default(),
         hierarchy: spec,
         issuer_betas: vec![row],
+        proxies: Default::default(),
         require_issuer_id: false,
     });
 
@@ -488,6 +456,7 @@ fn enumerate_factor_ids_returns_pc_and_all_buckets() {
         },
         hierarchy: three_level_spec(),
         issuer_betas: vec![row],
+        proxies: Default::default(),
         require_issuer_id: false,
     };
     let ids = config.enumerate_factor_ids();
@@ -499,9 +468,9 @@ fn enumerate_factor_ids_returns_pc_and_all_buckets() {
     )));
 }
 
-// Issuer betas are looked up via binary search; sort order matters.
+// The prepared index supports exact lookup across the issuer list.
 #[test]
-fn binary_search_finds_issuer_in_sorted_vec() {
+fn matcher_finds_issuer_in_sorted_vec() {
     let mut rows = Vec::new();
     for tag in ["AAA", "BBB", "CCC", "DDD"] {
         rows.push(issuer_row(
@@ -516,6 +485,7 @@ fn binary_search_finds_issuer_in_sorted_vec() {
         dependency_filter: DependencyFilter::default(),
         hierarchy: three_level_spec(),
         issuer_betas: rows,
+        proxies: Default::default(),
         require_issuer_id: false,
     });
     let dep = MarketDependency::CreditCurve {
@@ -543,10 +513,49 @@ fn credit_hierarchical_config_serde_roundtrip() {
             vec![0.85, 0.8, 0.75],
             three_level_tags(),
         )],
+        proxies: Default::default(),
         require_issuer_id: false,
     };
     let json = serde_json::to_string(&config).unwrap();
     let back: CreditHierarchicalConfig = serde_json::from_str(&json).unwrap();
     let json2 = serde_json::to_string(&back).unwrap();
     assert_eq!(json, json2);
+}
+
+#[test]
+fn matcher_rejects_issuer_id_colliding_between_betas_and_proxies() {
+    use crate::credit::hierarchy::IssuerProxy;
+    let id = IssuerId::new("ISSUER-A");
+    let proxy = IssuerProxy {
+        source: "desk".into(),
+        tags: IssuerTags(three_level_tags()),
+        betas: IssuerBetas {
+            pc: 1.0,
+            levels: vec![1.0, 1.0, 1.0],
+        },
+        spread_duration: Some(3.0),
+    };
+    let matcher = CreditHierarchicalMatcher::new(CreditHierarchicalConfig {
+        horizon_years: 1.0,
+        dependency_filter: DependencyFilter::default(),
+        hierarchy: three_level_spec(),
+        issuer_betas: vec![issuer_row(
+            "ISSUER-A",
+            0.9,
+            vec![0.85, 0.8, 0.75],
+            three_level_tags(),
+        )],
+        proxies: BTreeMap::from([(id, proxy)]),
+        require_issuer_id: true,
+    });
+    let dep = MarketDependency::CreditCurve {
+        id: CurveId::new("HAZARD"),
+    };
+    let attrs = Attributes::default().with_meta(ISSUER_ID_META_KEY, "ISSUER-A");
+    assert_eq!(
+        matcher.match_factor(&dep, &attrs),
+        Err(FactorMatchError::InvalidCreditRow {
+            issuer_id: "ISSUER-A".into(),
+        })
+    );
 }

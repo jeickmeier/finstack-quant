@@ -31,6 +31,7 @@
 //! wings are too narrow to capture the tail a diagnostic is emitted.
 
 use crate::types::OptionType;
+use finstack_quant_core::{dates::Date, market_data::surfaces::VolSurface};
 
 /// Minimum implied volatility considered a usable surface value.
 ///
@@ -63,6 +64,79 @@ const WING_EXTENSION_FACTOR: f64 = 3.0;
 
 /// Number of trapezoidal sub-intervals used inside each synthetic wing.
 const WING_SUBDIVISIONS: usize = 64;
+
+/// Exact Black option evaluation count for one expiry of the fixed Carr–Madan strip.
+///
+/// # Arguments
+///
+/// * `strike_count` - Number of quoted strikes, including the anchor priced as both put
+///   and call. Both synthetic wings include their boundary nodes separately.
+///
+/// # Errors
+///
+/// Rejects an undersized grid or an unrepresentable work count.
+pub fn carr_madan_option_evaluations(strike_count: usize) -> finstack_quant_core::Result<usize> {
+    strike_count
+        .checked_add(1 + 2 * (WING_SUBDIVISIONS + 1))
+        .filter(|_| strike_count >= 3)
+        .ok_or_else(|| {
+            finstack_quant_core::Error::Validation(
+                "invalid strike count for Carr-Madan replication".into(),
+            )
+        })
+}
+
+/// Resolve the time coordinate used to sample a dated Black strike grid.
+///
+/// # Arguments
+///
+/// * `surface` - Black strike grid with its source clock. A time-only grid uses
+///   the contract's model clock.
+/// * `as_of` - Valuation origin, which must match any dated quote clock.
+/// * `end` - Future contractual endpoint of the replicated strip.
+/// * `model_time` - Positive finite year fraction from valuation to the endpoint
+///   used in option pricing. Preserve quote total variance when converting volatility.
+/// * `held_origin` - Opening date of a frozen theta snapshot. Only a grid dated
+///   at that opening may be held constant in time-to-expiry coordinates on a roll.
+///   Ordinary pricing passes `None` and requires current-origin quotes.
+///
+/// # Errors
+///
+/// Rejects inconsistent origins or non-positive expiry times.
+pub fn replication_quote_time(
+    surface: &VolSurface,
+    as_of: Date,
+    end: Date,
+    model_time: f64,
+    held_origin: Option<Date>,
+) -> finstack_quant_core::Result<f64> {
+    let invalid = || {
+        finstack_quant_core::Error::Validation(format!(
+            "invalid variance replication clock for '{}' over {as_of} to {end}",
+            surface.id()
+        ))
+    };
+    if !model_time.is_finite() || model_time <= 0.0 || end <= as_of {
+        return Err(invalid());
+    }
+    let Some(clock) = surface.expiry_clock() else {
+        return Ok(model_time);
+    };
+    let time = if clock.get_reference_date() == as_of {
+        clock.expiry_time(end)?
+    } else if held_origin == Some(clock.get_reference_date()) && clock.get_reference_date() < as_of
+    {
+        clock
+            .get_day_count()
+            .year_fraction(as_of, end, clock.get_context().to_ctx()?)?
+    } else {
+        return Err(invalid());
+    };
+    if !time.is_finite() || time <= 0.0 {
+        return Err(invalid());
+    }
+    Ok(time)
+}
 
 /// Carr-Madan discrete variance replication integral.
 ///
@@ -379,6 +453,13 @@ mod tests {
     use super::*;
     use crate::closed_form::bs_price;
 
+    #[test]
+    fn work_counts_include_the_double_anchor_and_both_wings() {
+        assert_eq!(carr_madan_option_evaluations(5).unwrap(), 136);
+        assert!(carr_madan_option_evaluations(2).is_err());
+        assert!(carr_madan_option_evaluations(usize::MAX).is_err());
+    }
+
     fn flat_option(
         strike: f64,
         volatility: f64,
@@ -401,26 +482,34 @@ mod tests {
         (10..=400).map(|k| k as f64).collect()
     }
 
-    #[test]
-    fn replication_propagates_failed_wing_premium() {
-        let err = carr_madan_forward_variance(
-            &[80., 100., 120.],
-            100.,
-            0.,
+    fn overflowing_wing() -> finstack_quant_core::Result<f64> {
+        // Equal rates hold the forward fixed. The last quoted discounted
+        // strike 3.4e286 × exp(50) fits, but the first interior upper wing
+        // point 3.50625e286 × exp(50) exceeds the finite double range.
+        carr_madan_forward_variance(
+            &[8e285, 1e286, 3.4e286],
+            1e286,
+            -50.,
             1.,
             |_, _| Ok(0.2),
-            |k, vol, side| {
-                if k < 80.0 {
-                    Err(finstack_quant_core::Error::Validation(
-                        "unresolved wing".into(),
-                    ))
-                } else {
-                    flat_option(k, vol, side)
-                }
+            |strike, volatility, option_type| {
+                bs_price(&crate::types::OptionMarketParams {
+                    spot: 1e286,
+                    strike,
+                    rate: -50.,
+                    dividend_yield: -50.,
+                    volatility,
+                    time_to_expiry: 1.,
+                    option_type,
+                })
             },
         )
-        .expect_err("a failed option price must fail the integral");
-        assert!(err.to_string().contains("unresolved wing"));
+    }
+
+    #[test]
+    fn replication_propagates_failed_wing_premium() {
+        let err = overflowing_wing().expect_err("out-of-range discounted option strike");
+        assert!(err.to_string().contains("discounted strike"), "{err}");
     }
 
     #[test]

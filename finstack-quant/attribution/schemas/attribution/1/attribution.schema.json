@@ -109,13 +109,25 @@
             "bucket_peer_proxy": {
               "additionalProperties": false,
               "properties": {
+                "eligible_count": {
+                  "description": "Number of issuers with measured, non-overridden history in the bucket.",
+                  "format": "uint",
+                  "minimum": 2,
+                  "type": "integer"
+                },
                 "peer_bucket": {
                   "description": "Dotted bucket path used as proxy (e.g. `\"IG.EU.FIN\"`).",
                   "type": "string"
+                },
+                "reason": {
+                  "$ref": "#/$defs/ResidualUnavailable",
+                  "description": "Why the issuer did not qualify for a history estimate."
                 }
               },
               "required": [
-                "peer_bucket"
+                "peer_bucket",
+                "eligible_count",
+                "reason"
               ],
               "type": "object"
             }
@@ -126,13 +138,38 @@
           "type": "object"
         },
         {
-          "const": "caller_supplied",
-          "description": "Supplied directly by the caller at calibration time.",
-          "type": "string"
+          "additionalProperties": false,
+          "description": "Caller-authorized global proxy after exhausting eligible buckets.",
+          "properties": {
+            "global_peer_proxy": {
+              "additionalProperties": false,
+              "properties": {
+                "eligible_count": {
+                  "description": "Number of issuers with measured, non-overridden history in the pool.",
+                  "format": "uint",
+                  "minimum": 2,
+                  "type": "integer"
+                },
+                "reason": {
+                  "$ref": "#/$defs/ResidualUnavailable",
+                  "description": "Why the issuer did not qualify for a history estimate."
+                }
+              },
+              "required": [
+                "eligible_count",
+                "reason"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "global_peer_proxy"
+          ],
+          "type": "object"
         },
         {
-          "const": "default",
-          "description": "Hard-coded fallback default.",
+          "const": "caller_supplied",
+          "description": "Supplied directly by the caller at calibration time.",
           "type": "string"
         }
       ]
@@ -3308,6 +3345,72 @@
       ],
       "type": "object"
     },
+    "BetaShrinkage": {
+      "description": "OLS β shrinkage rule.",
+      "oneOf": [
+        {
+          "const": "none",
+          "description": "No shrinkage; use the OLS estimate directly.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Convex shrinkage toward 1.0: `β ← (1 - α) · β_fit + α · 1.0`.",
+          "properties": {
+            "toward_one": {
+              "additionalProperties": false,
+              "properties": {
+                "alpha": {
+                  "description": "Shrinkage weight in `[0, 1]`.",
+                  "format": "double",
+                  "maximum": 1.0,
+                  "minimum": 0.0,
+                  "type": "number"
+                }
+              },
+              "required": [
+                "alpha"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "toward_one"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "BetaSource": {
+      "description": "How a published loading was selected.",
+      "oneOf": [
+        {
+          "const": "fitted",
+          "description": "Aligned centered regression, before optional shrinkage.",
+          "type": "string"
+        },
+        {
+          "const": "elected",
+          "description": "Explicit BucketOnly election.",
+          "type": "string"
+        },
+        {
+          "const": "folded",
+          "description": "Inactive level skipped during the peel.",
+          "type": "string"
+        },
+        {
+          "const": "unit_proxy",
+          "description": "Explicitly authorized replacement for an unidentified regression.",
+          "type": "string"
+        },
+        {
+          "const": "supplied",
+          "description": "Externally authored model with no calibration claim.",
+          "type": "string"
+        }
+      ]
+    },
     "BinOp": {
       "description": "Binary operators for expressions.",
       "oneOf": [
@@ -3962,6 +4065,25 @@
           "type": "string"
         }
       ]
+    },
+    "BucketSizeThresholds": {
+      "additionalProperties": false,
+      "description": "Per-level minimum-bucket-size thresholds used to gate fold-up of sparse\nhierarchy buckets.",
+      "properties": {
+        "per_level": {
+          "description": "Threshold per hierarchy level. Levels beyond `per_level.len()` use the\ndefault of 5.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "per_level"
+      ],
+      "type": "object"
     },
     "BucketWeighting": {
       "description": "How bucket factor means are weighted across issuers in the bucket.\n\nDTS (duration-times-spread) is the desk-standard credit-factor weight\n(Ben Dor / Barclays): it avoids overweighting tight or short-duration\nnames. Position risk exposure remains `β × CS01`; DTS does not replace\nCS01. [`BucketWeighting::Equal`] is the opt-out for tests and simple\nequally-weighted books.\n\nThe historical peel weights each date by **contemporaneous** DTS\n(`SD × begin-of-period spread` in Returns space, `SD × same-date spread`\nin Levels space), so no as-of information enters historical factor\nconstruction. The anchor peel and decomposition use the as-of / current\ncross-section DTS. Spread durations are a single per-issuer value across\nthe window; duration drift within the window is a documented\nsimplification.",
@@ -4837,7 +4959,7 @@
     },
     "CashFlow": {
       "additionalProperties": false,
-      "description": "A single dated cash-flow (payment or reset).\n\nRepresents a monetary flow at a specific date with metadata\nfor proper classification and risk calculation.\n\nDeserialization validates the row (record CORE-CONVENTIONS-015 #10), so no\nwire format can create an invalid cashflow.",
+      "description": "A single dated cash-flow (payment or reset).\n\nRepresents a monetary flow at a specific date with metadata\nfor proper classification and risk calculation.\n\nDeserialization validates the row (record CORE-CONVENTIONS-015 #10).",
       "properties": {
         "accrual": {
           "anyOf": [
@@ -4908,6 +5030,17 @@
           ],
           "default": null,
           "description": "Optional index reset date (for floating coupons)."
+        },
+        "settlement_source": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SettlementSource"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional fixing provenance for derivative settlements."
         }
       },
       "required": [
@@ -8798,6 +8931,33 @@
         }
       ]
     },
+    "CorrelationRepairConfig": {
+      "additionalProperties": false,
+      "description": "Controls for nearest-correlation PSD projection under\n[`CovarianceStrategy::FullSampleRepaired`] and [`CovarianceStrategy::Ridge`].",
+      "properties": {
+        "max_distance": {
+          "default": 0.25,
+          "description": "Maximum allowed Frobenius distance `||rho_repaired - rho_raw||_F`.",
+          "format": "double",
+          "minimum": 0.0,
+          "type": "number"
+        },
+        "max_iter": {
+          "default": 200,
+          "description": "Maximum Higham alternating-projection iterations (must be `>= 1`).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tol": {
+          "default": 1e-10,
+          "description": "Frobenius convergence tolerance in `(0, 1)`.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "type": "object"
+    },
     "CorrelationStructure": {
       "description": "Correlation structure specification.\n\nCaptures the various correlation parameters needed for\nstochastic structured credit modeling.",
       "oneOf": [
@@ -9023,6 +9183,51 @@
       ],
       "type": "object"
     },
+    "CovarianceStrategy": {
+      "description": "Strategy for assembling the factor covariance matrix.",
+      "oneOf": [
+        {
+          "const": "diagonal",
+          "description": "Diagonal Σ = diag(σ²) under identity correlation.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Sample correlation (PSD-repaired if needed) plus diagonal ridge:\nΣ = D·ρ·D + α·I. Requires `alpha >= 0`. See design spec §4.1.",
+          "properties": {
+            "ridge": {
+              "additionalProperties": false,
+              "properties": {
+                "alpha": {
+                  "description": "Ridge regularisation in annualized **bp²**; must be `>= 0`.",
+                  "format": "double",
+                  "minimum": 0.0,
+                  "type": "number"
+                }
+              },
+              "required": [
+                "alpha"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "ridge"
+          ],
+          "type": "object"
+        },
+        {
+          "const": "full_sample_repaired",
+          "description": "Full sample covariance with PSD repair via nearest-correlation projection:\nΣ = D·ρ_repaired·D. See design spec §4.1.",
+          "type": "string"
+        },
+        {
+          "const": "ledoit_wolf",
+          "description": "Ledoit-Wolf (2004) identity-target shrinkage over complete-case\nobservations: `Σ = periods_per_year · (δ*·μ·I + (1 − δ*)·S)` with\nthe analytic optimal intensity `δ*`, and `ρ` derived from `Σ`.\n\nUses the same complete panel of at least two aligned bp changes as\nthe other strategies. The final covariance determines marginals,\ncorrelations on positive-variance axes and systematic forecasts.\nThe configured [`VolModelChoice`] still governs issuer residuals.\n\nReference: Ledoit, O., & Wolf, M. (2004). \"A well-conditioned estimator\nfor large-dimensional covariance matrices.\" *Journal of Multivariate\nAnalysis*, 88(2), 365–411.",
+          "type": "string"
+        }
+      ]
+    },
     "CoveragePlacement": {
       "description": "Where the template places a coverage test tier.",
       "oneOf": [
@@ -9244,6 +9449,91 @@
       ],
       "type": "object"
     },
+    "CreditCalibrationConfig": {
+      "additionalProperties": false,
+      "description": "Configuration for the calibrator.\n\nEvery field has a serde default (see [`Default`]), so a partial JSON\nobject such as `{\"hierarchy\": {...}}` deserializes with the remaining\nfields at their defaults. Unknown fields are still rejected.",
+      "properties": {
+        "allow_global_residual_proxy": {
+          "default": false,
+          "description": "Permit the historical global pool after all bucket choices fail.\nRequires an explicit minimum and applies the same peer count rule.",
+          "type": "boolean"
+        },
+        "allow_unit_beta_proxy": {
+          "default": false,
+          "description": "Authorize a recorded unit loading only for an unavailable issuer beta fit.\nDefaults to false. An arithmetic failure never permits a proxy.",
+          "type": "boolean"
+        },
+        "beta_shrinkage": {
+          "$ref": "#/$defs/BetaShrinkage",
+          "default": "none",
+          "description": "Optional shrinkage applied to OLS β estimates."
+        },
+        "bucket_weighting": {
+          "$ref": "#/$defs/BucketWeighting",
+          "default": "dts",
+          "description": "Bucket-mean weighting. Default [`BucketWeighting::Dts`].\n\n[`BucketWeighting::Dts`] requires [`super::inputs::CreditCalibrationInputs::spread_durations`]."
+        },
+        "correlation_repair": {
+          "$ref": "#/$defs/CorrelationRepairConfig",
+          "default": {
+            "max_distance": 0.25,
+            "max_iter": 200,
+            "tol": 1e-10
+          },
+          "description": "Nearest-correlation PSD projection limits and maximum distance cap."
+        },
+        "covariance_strategy": {
+          "$ref": "#/$defs/CovarianceStrategy",
+          "default": "full_sample_repaired",
+          "description": "Covariance assembly strategy."
+        },
+        "hierarchy": {
+          "$ref": "#/$defs/CreditHierarchySpec",
+          "default": {
+            "levels": []
+          },
+          "description": "Hierarchy specification (broadest → narrowest)."
+        },
+        "min_bucket_size_per_level": {
+          "$ref": "#/$defs/BucketSizeThresholds",
+          "default": {
+            "per_level": []
+          },
+          "description": "Per-level minimum-bucket-size thresholds."
+        },
+        "min_residual_peers": {
+          "default": null,
+          "description": "Minimum qualified own-history peers for residual volatility, at least two.\nOmission disables peer estimates. Bucket search proceeds deepest first.",
+          "format": "uint",
+          "minimum": 2,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "panel_frequency": {
+          "$ref": "#/$defs/PanelFrequency",
+          "default": "monthly",
+          "description": "Regular observation frequency of the history panel.\n\nDerives the annualization used for variance and Ledoit-Wolf\n(`252` / `12` / `4`). The panel dates must form a complete regular\ngrid of this frequency from `dates[0]`."
+        },
+        "policy": {
+          "$ref": "#/$defs/IssuerBetaPolicy",
+          "default": "globally_off",
+          "description": "Issuer-beta classification policy."
+        },
+        "use_returns_or_levels": {
+          "$ref": "#/$defs/PanelSpace",
+          "default": "returns",
+          "description": "Whether to differentiate the panel before peeling."
+        },
+        "vol_model": {
+          "$ref": "#/$defs/VolModelChoice",
+          "default": "sample",
+          "description": "Vol-model choice for the per-factor variance forecast (sample or EWMA)."
+        }
+      },
+      "type": "object"
+    },
     "CreditCalibrationDiagnostics": {
       "description": "Structured diagnostics attached to every calibrated artifact.\n\nConsumers can programmatically check coverage (e.g. \"≥ 95 % of buckets\nhad ≥ 5 issuers\") without parsing free-form log messages.\n\nThis struct omits `#[serde(deny_unknown_fields)]` to allow additive\ndiagnostic fields in future calibration versions.",
       "properties": {
@@ -9292,7 +9582,7 @@
             "minimum": 0,
             "type": "integer"
           },
-          "description": "Optional histogram of per-issuer R² values (bucketed as string ranges).",
+          "description": "Generic-factor application R² by range, with `(-inf,0.0)` for any negative results.",
           "type": [
             "object",
             "null"
@@ -9315,6 +9605,62 @@
         "bucket_sizes_per_level",
         "fold_ups",
         "tag_taxonomy"
+      ],
+      "type": "object"
+    },
+    "CreditCalibrationInputs": {
+      "additionalProperties": false,
+      "description": "All inputs the calibrator needs for a single calibration run.",
+      "properties": {
+        "as_of": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Calibration anchor date (must equal the final panel date)."
+        },
+        "as_of_spreads": {
+          "additionalProperties": {
+            "format": "double",
+            "type": "number"
+          },
+          "description": "Issuer spreads at `as_of` in decimal units (level space).",
+          "type": "object"
+        },
+        "generic_factor": {
+          "$ref": "#/$defs/GenericFactorSeries",
+          "description": "Generic factor series + spec."
+        },
+        "history_panel": {
+          "$ref": "#/$defs/HistoryPanel",
+          "description": "Complete regular issuer-spread history in decimal units."
+        },
+        "idiosyncratic_overrides": {
+          "additionalProperties": {
+            "format": "double",
+            "type": "number"
+          },
+          "description": "Optional annualized idiosyncratic volatility overrides, in decimal\nspread per square-root year (`0.001` means 10 bp per square-root year).\n\nAny finite nonnegative override, including zero, takes precedence.\nOverridden issuers cannot contribute to bucket or global peer estimates.\nKeys must identify panel issuers. The final volatility and variance\nmust be representable in bp and bp² respectively.",
+          "type": "object"
+        },
+        "issuer_tags": {
+          "$ref": "#/$defs/IssuerTagPanel",
+          "description": "Per-issuer hierarchy tags (point-in-time)."
+        },
+        "spread_durations": {
+          "additionalProperties": {
+            "format": "double",
+            "type": "number"
+          },
+          "default": {},
+          "description": "Option-adjusted spread duration in **years** (`> 0`) per issuer.\n\nRequired when\n[`CreditCalibrationConfig::bucket_weighting`][super::config::CreditCalibrationConfig::bucket_weighting]\nis [`BucketWeighting::Dts`][super::config::BucketWeighting::Dts].\nThe historical peel weights each date by contemporaneous DTS\n(`SD × panel spread_bp` at that date); the anchor uses as-of DTS.\nPersisted on each\n[`IssuerBetaRow`][crate::credit::hierarchy::IssuerBetaRow] so\ndecompose can rebuild DTS from the current spread. The duration is a\nsingle value across the calibration window (no per-date duration\nseries).",
+          "type": "object"
+        }
+      },
+      "required": [
+        "history_panel",
+        "issuer_tags",
+        "generic_factor",
+        "as_of",
+        "as_of_spreads",
+        "idiosyncratic_overrides"
       ],
       "type": "object"
     },
@@ -9453,7 +9799,7 @@
     },
     "CreditFactorModel": {
       "additionalProperties": false,
-      "description": "Fully self-contained credit factor model artifact.\n\nProduced by offline monthly calibration and loaded at startup by attribution,\nrisk, and vol-forecast consumers. JSON serialization is deterministic:\n`serde_json::to_string` followed by `serde_json::from_str` must produce a\nbyte-identical round-trip.\n\n# Schema version\n\n[`schema`][Self::schema] is deserialized as an exact v1 marker.\n\n# Determinism\n\nTwo `CreditFactorModel` values constructed from identical inputs serialize\nto byte-identical JSON. This relies on:\n- [`issuer_betas`][Self::issuer_betas] sorted by `issuer_id`.\n- All maps using `BTreeMap`.\n- [`crate::FactorModelConfig`] respecting its own factor ordering.",
+      "description": "Checked credit model with reusable validation and snapshot identity.\n\nCalibration and deserialization establish validity. Field access borrows\nthe underlying [`CreditModelData`]. Any mutable borrow, including a nested\nfield edit, invalidates both results before the caller can make changes.\nConstruct supplied models with [`CreditFactorModel::try_from`].",
       "properties": {
         "anchor_state": {
           "$ref": "#/$defs/LevelsAtAnchor",
@@ -9488,7 +9834,7 @@
               "type": "null"
             }
           ],
-          "description": "Embedded factor histories (recommended for self-contained artifacts).\n\n`None` indicates an externally-referenced history store."
+          "description": "Embedded factor histories (recommended for self-contained artifacts).\n\nA calibrated source can replay its panel if this derived copy is omitted."
         },
         "generic_factor": {
           "$ref": "#/$defs/GenericFactorSpec",
@@ -9517,6 +9863,10 @@
           "$ref": "#/$defs/CreditFactorModelSchema",
           "description": "Exact namespaced v1 schema marker."
         },
+        "source": {
+          "$ref": "#/$defs/CreditModelSource",
+          "description": "Explicit source and calibration replay evidence."
+        },
         "static_correlation": {
           "$ref": "#/$defs/FactorCorrelationMatrix",
           "description": "Correlation estimate derived from the authoritative covariance matrix.\n\nBoth `static_correlation` and `vol_state.factors` reflect the final\n`config.covariance` (including after ridge or Ledoit-Wolf shrinkage).\nZero-variance axes map to `None`. Diagnostic `pre_ridge_correlation`\nand `standalone_factor_variances` are preserved separately in\n`diagnostics.covariance`."
@@ -9532,6 +9882,7 @@
       },
       "required": [
         "schema",
+        "source",
         "as_of",
         "calibration_window",
         "policy",
@@ -9556,7 +9907,7 @@
     },
     "CreditHierarchicalConfig": {
       "additionalProperties": false,
-      "description": "Declarative configuration for a calibrated credit-hierarchy matcher.\n\nThe matcher emits PC + per-level credit factors with calibrated betas\nlooked up from `issuer_betas`. `issuer_betas` must be sorted by\n`issuer_id` (binary search is used). `hierarchy` defines the level\nordering and dimension keys used to build factor IDs.",
+      "description": "Declarative configuration for a calibrated credit-hierarchy matcher.\n\nThe matcher emits PC + per-level credit factors with calibrated betas\nlooked up from `issuer_betas`. `issuer_betas` must be unique by\n`issuer_id`. `hierarchy` defines the level\nordering and dimension keys used to build factor IDs.",
       "properties": {
         "dependency_filter": {
           "$ref": "#/$defs/DependencyFilter",
@@ -9579,8 +9930,15 @@
           },
           "type": "array"
         },
+        "proxies": {
+          "additionalProperties": {
+            "$ref": "#/$defs/IssuerProxy"
+          },
+          "description": "Explicitly authorized loadings for issuers outside the calibrated universe.",
+          "type": "object"
+        },
         "require_issuer_id": {
-          "description": "Require the [`ISSUER_ID_META_KEY`] meta key on every credit dependency.\n\nWhen `true`, a credit dependency whose attributes omit the issuer id\nis rejected with [`FactorMatchError::MissingRequiredTag`] instead of\nbeing silently downgraded to the PC-only proxy — an absent key is\nusually a data-plumbing failure, and the proxy fallback drops both\nhierarchy exposure and idiosyncratic risk. Calibrated artifacts set\nthis to `true`; hand-built configs default to `false` (`serde`\ndefault) so index-proxy workflows without issuer identities keep\nworking.",
+          "description": "When true, absence of the issuer ID is a missing-tag error.\nOtherwise a missing identity is unmatched.",
           "type": "boolean"
         }
       },
@@ -9686,6 +10044,54 @@
         "base_correlation_curve_id"
       ],
       "type": "object"
+    },
+    "CreditModelSource": {
+      "description": "Origin of the published issuer rows and covariance.\n\nA supplied model declares its coefficients directly. Only a replayable\ncalibration may claim fitted loadings or calibrated covariance diagnostics.",
+      "oneOf": [
+        {
+          "const": "supplied",
+          "description": "Directly specified loadings and risk estimates without a fit.",
+          "type": "string"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Version one of the aligned credit calibration method.",
+          "properties": {
+            "calibrated_v1": {
+              "additionalProperties": false,
+              "properties": {
+                "calendar_id": {
+                  "description": "Canonical digest of the actual observed dates and sampling frequency.",
+                  "type": "string"
+                },
+                "config": {
+                  "$ref": "#/$defs/CreditCalibrationConfig",
+                  "description": "Effective estimator choices, weighting and proxy authorizations."
+                },
+                "input_id": {
+                  "description": "Canonical digest of input observations, overrides and effective settings.",
+                  "type": "string"
+                },
+                "inputs": {
+                  "$ref": "#/$defs/CreditCalibrationInputs",
+                  "description": "Original decimal spread observations and dated cross-section."
+                }
+              },
+              "required": [
+                "config",
+                "inputs",
+                "input_id",
+                "calendar_id"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "calibrated_v1"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "CreditParams": {
       "additionalProperties": false,
@@ -14584,7 +14990,7 @@
       "description": "Regression quality statistics for a single issuer.\n\nOnly present for `IssuerBeta` mode; `None` for `BucketOnly`.",
       "properties": {
         "n_obs": {
-          "description": "Number of monthly observations used in the regression.",
+          "description": "Number of aligned observations used in the regression.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -14595,7 +15001,7 @@
           "type": "number"
         },
         "residual_std": {
-          "description": "Residual standard deviation of the through-origin peel residual\n`y − β x` in basis points of spread move.",
+          "description": "Root mean square of the applied through-origin peel residual\n`y − β x` in basis points of spread move.",
           "format": "double",
           "type": "number"
         }
@@ -15159,7 +15565,7 @@
       "description": "Record of a single fold-up event during calibration.\n\nFold-up means **omit the sparse child factor** and set `β_k = 0` at that\nlevel. The issuer already sits in the parent bucket, so its residual\ncontinues to contribute to the parent mean. This is not a re-tagging of\nthe issuer into a different leaf.\n\n# Where the folded risk lands\n\nNo factor is re-assigned: the variation the sparse bucket's factor would\nhave carried stays in each member's residual and flows into the\nper-issuer **adder** (idiosyncratic) vol. Members of the same folded\nbucket therefore share a common component that Σ represents as\n*uncorrelated* idiosyncratic risk — holding several names from one folded\nbucket overstates diversification for that component. Lower the level's\n[`BucketSizeThresholds`][crate::credit::calibration::BucketSizeThresholds]\nentry if that correlation materially matters for a thin bucket.",
       "properties": {
         "folded_to": {
-          "description": "Deepest surviving ancestor bucket path (e.g. `\"IG.EU\"`), recorded for\ndiagnostics only. The member's risk is **not** re-assigned to this\nbucket's factor — the parent level was already peeled at `k − 1`; the\nsparse bucket's own variation moves into the issuer adder instead.",
+          "description": "Immediate parent bucket path (e.g. `\"IG.EU\"`), recorded for\ndiagnostics only. The member's risk is **not** re-assigned to this\nbucket's factor — the parent level was already peeled at `k − 1` (if\nactive); the sparse bucket's own variation moves into the issuer adder\ninstead.",
           "type": "string"
         },
         "issuer_id": {
@@ -17352,13 +17758,20 @@
           "$ref": "#/$defs/Id",
           "description": "Domestic currency discount curve ID"
         },
+        "fixing_value_lag_days": {
+          "default": 0,
+          "description": "Joint business days from fixing to FX value date for both benchmark and live quotes.\nZero denotes a same-day cash quote.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
         "foreign_discount_curve_id": {
           "$ref": "#/$defs/Id",
           "description": "Foreign currency discount curve ID"
         },
         "high_series_id": {
           "default": null,
-          "description": "Series ID for high prices (required for Parkinson, GarmanKlass, RogersSatchell, YangZhang).\nDefaults to `spot_id` (or currency-pair string) when absent.",
+          "description": "Series ID for high prices (required for Parkinson, GarmanKlass, RogersSatchell, YangZhang).",
           "type": [
             "string",
             "null"
@@ -17374,7 +17787,7 @@
         },
         "low_series_id": {
           "default": null,
-          "description": "Series ID for low prices (required for Parkinson, GarmanKlass, RogersSatchell, YangZhang).\nDefaults to `spot_id` (or currency-pair string) when absent.",
+          "description": "Series ID for low prices (required for Parkinson, GarmanKlass, RogersSatchell, YangZhang).",
           "type": [
             "string",
             "null"
@@ -17408,11 +17821,15 @@
         },
         "open_series_id": {
           "default": null,
-          "description": "Series ID for open prices (required for Parkinson, GarmanKlass, RogersSatchell, YangZhang).\nDefaults to `spot_id` (or currency-pair string) when absent.",
+          "description": "Series ID for open prices (required for Parkinson, GarmanKlass, RogersSatchell, YangZhang).",
           "type": [
             "string",
             "null"
           ]
+        },
+        "payment": {
+          "$ref": "#/$defs/VariancePayment",
+          "description": "Evidence for the outstanding signed claim or its discharge."
         },
         "previous_close_date": {
           "anyOf": [
@@ -17424,6 +17841,10 @@
             }
           ],
           "description": "Contractual closing fixing immediately before the first Yang–Zhang target bar.\nResolved exactly in the same close series as the target bars."
+        },
+        "publication": {
+          "$ref": "#/$defs/VariancePublication",
+          "description": "Official benchmark authority, adjustment basis and event phase at the cutoff."
         },
         "quote_calendar_id": {
           "$ref": "#/$defs/Id",
@@ -17443,16 +17864,8 @@
           "description": "Scenario-only pricing adjustments."
         },
         "settlement_date": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/DateWire"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Optional cash-settlement date. Defaults to the adjusted final observation date."
+          "$ref": "#/$defs/DateWire",
+          "description": "Contractual quote-currency payment date, at or after the final adjusted fixing."
         },
         "side": {
           "$ref": "#/$defs/PayReceive",
@@ -17467,7 +17880,7 @@
               "type": "null"
             }
           ],
-          "description": "Optional spot identifier used to look up historical series."
+          "description": "Closing series key unless overridden by `close_series_id`. The live\nquote comes from the ordered FX matrix or, without a matrix, the\nseparate market scalar under this key. The pair name is the default."
         },
         "start_date": {
           "$ref": "#/$defs/DateWire",
@@ -17497,6 +17910,9 @@
         "strike_variance",
         "start_date",
         "maturity",
+        "settlement_date",
+        "publication",
+        "payment",
         "observation_frequency",
         "base_calendar_id",
         "quote_calendar_id",
@@ -17505,6 +17921,29 @@
         "foreign_discount_curve_id",
         "vol_surface_id",
         "attributes"
+      ],
+      "type": "object"
+    },
+    "GenericFactorSeries": {
+      "additionalProperties": false,
+      "description": "Generic (PC) factor reference and aligned values.",
+      "properties": {
+        "spec": {
+          "$ref": "#/$defs/GenericFactorSpec",
+          "description": "Reference (name + series_id) embedded into the artifact."
+        },
+        "values": {
+          "description": "Generic factor values aligned with [`HistoryPanel::dates`].\n\nDecimal units (`0.01` = 100 bp), same convention as issuer spreads.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "spec",
+        "values"
       ],
       "type": "object"
     },
@@ -17738,6 +18177,38 @@
       "required": [
         "name",
         "node"
+      ],
+      "type": "object"
+    },
+    "HistoryPanel": {
+      "additionalProperties": false,
+      "description": "Issuer-spread history aligned to a complete regular date grid.\n\n`dates` is the sorted observation grid. `spreads[issuer]` has length\n`dates.len()`. Every entry must be `Some(decimal_spread)` — gaps and\n`None` are rejected at calibration. Callers pass **decimal** spreads\n(`0.01` = 100 bp).\n\nEvery spread must lie in the open decimal band `(-0.5, 2.0)` — i.e.\nbelow 20,000 bp. Deeply distressed quotes at or above 200% running-spread\nequivalents are rejected as looking like basis points; such names must be\nexcluded from the calibration universe.",
+      "properties": {
+        "dates": {
+          "description": "Observation dates (sorted ascending).",
+          "items": {
+            "$ref": "#/$defs/DateWire"
+          },
+          "type": "array"
+        },
+        "spreads": {
+          "additionalProperties": {
+            "items": {
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "type": "array"
+          },
+          "description": "Per-issuer decimal spread series aligned with [`dates`][Self::dates].\n\nEach vector must be fully observed (`Some` at every date). Values are\ndecimal (`0.01` = 100 bp), converted to bp at calibrate entry.",
+          "type": "object"
+        }
+      },
+      "required": [
+        "dates",
+        "spreads"
       ],
       "type": "object"
     },
@@ -20437,7 +20908,7 @@
           "type": "number"
         },
         "adder_vol_annualized": {
-          "description": "Annualized idiosyncratic adder volatility (for vol forecasting).",
+          "description": "Annualized idiosyncratic spread volatility in bp per square root year.",
           "format": "double",
           "type": "number"
         },
@@ -20478,6 +20949,13 @@
           },
           "type": "array"
         },
+        "loadings": {
+          "description": "Applied loading decisions, generic first and then one per hierarchy level.",
+          "items": {
+            "$ref": "#/$defs/LoadingDecision"
+          },
+          "type": "array"
+        },
         "mode": {
           "$ref": "#/$defs/IssuerBetaMode",
           "description": "Resolved regression mode for this issuer."
@@ -20497,6 +20975,7 @@
         "tags",
         "mode",
         "betas",
+        "loadings",
         "adder_at_anchor",
         "adder_vol_annualized",
         "adder_vol_source",
@@ -20507,7 +20986,7 @@
     },
     "IssuerBetas": {
       "additionalProperties": false,
-      "description": "Factor beta loadings for a single issuer.\n\n`pc` is the loading on the generic (PC) factor.\n`levels[i]` is the loading on the bucket factor at hierarchy level `i`.\n\nFor `BucketOnly` issuers every component is `1.0` by convention.\n\n# The `0.0` level-beta sentinel\n\n`levels[i] == 0.0` marks a level that was **folded** during calibration\n(the issuer's bucket was below the size threshold). The matcher and\n`enumerate_factor_ids` skip such levels. A *fitted* beta of exactly `0.0`\nis indistinguishable from the sentinel, and that is deliberate: every\nconsumer scales by the beta (exposure `= β·CS01`, stress shift `= β·shock`,\nattribution `= β·ΔL`), so skipping the level and emitting a zero-beta\nentry produce identical numbers. The degenerate-regressor guard in\ncalibration additionally maps near-zero-information fits to the unit-beta\nfallback rather than to `0.0`.",
+      "description": "Factor beta loadings for a single issuer.\n\n`pc` is the loading on the generic (PC) factor.\n`levels[i]` is the loading on the bucket factor at hierarchy level `i`.\n\nConsult the ordered loading decisions for provenance. A fitted zero\nand a skipped hierarchy level both have zero systematic exposure.",
       "properties": {
         "levels": {
           "description": "Betas on each hierarchy-level factor, in spec order.",
@@ -20526,6 +21005,55 @@
       "required": [
         "pc",
         "levels"
+      ],
+      "type": "object"
+    },
+    "IssuerProxy": {
+      "additionalProperties": false,
+      "description": "Explicit authorization to include a previously uncalibrated issuer.",
+      "properties": {
+        "betas": {
+          "$ref": "#/$defs/IssuerBetas",
+          "description": "Finite applied loadings on the declared factor basis."
+        },
+        "source": {
+          "description": "Nonblank provenance of the authorization.",
+          "type": "string"
+        },
+        "spread_duration": {
+          "description": "Sourced positive spread duration in years, required for DTS snapshots.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "tags": {
+          "$ref": "#/$defs/IssuerTags",
+          "description": "Complete hierarchy assignment for the proxy."
+        }
+      },
+      "required": [
+        "tags",
+        "betas",
+        "source"
+      ],
+      "type": "object"
+    },
+    "IssuerTagPanel": {
+      "additionalProperties": false,
+      "description": "Point-in-time issuer tags at the calibration `as_of`.",
+      "properties": {
+        "tags": {
+          "additionalProperties": {
+            "$ref": "#/$defs/IssuerTags"
+          },
+          "description": "Tag map keyed by issuer.",
+          "type": "object"
+        }
+      },
+      "required": [
+        "tags"
       ],
       "type": "object"
     },
@@ -20968,6 +21496,48 @@
         "last_trading_date",
         "settlement_date",
         "position"
+      ],
+      "type": "object"
+    },
+    "LoadingDecision": {
+      "additionalProperties": false,
+      "description": "One loading selection in generic-then-hierarchy order.",
+      "properties": {
+        "aligned_count": {
+          "description": "Available fit pairs, zero for decisions without a regression sample.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "applied": {
+          "description": "Final dimensionless factor coefficient.",
+          "format": "double",
+          "type": "number"
+        },
+        "raw_slope": {
+          "description": "Centered OLS slope before shrinkage, present only for a fit.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "reason": {
+          "description": "Identification failure for an authorized unit proxy.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source": {
+          "$ref": "#/$defs/BetaSource",
+          "description": "Origin of the applied coefficient."
+        }
+      },
+      "required": [
+        "source",
+        "aligned_count",
+        "applied"
       ],
       "type": "object"
     },
@@ -22621,7 +23191,7 @@
           ]
         },
         "hw1f_mean_reversion": {
-          "description": "Hull-White 1F mean-reversion speed override (κ), in annualised units.\n\nCompanion to [`Self::hw1f_sigma`]. The two values must be supplied\ntogether unless the market context contains a complete pre-fitted\nscalar pair or volatility schedule. Typical values: 0.01–0.10.",
+          "description": "Hull-White 1F mean-reversion speed override (κ), in annualised units.\n\nCompanion to [`Self::hw1f_sigma`] or, on supported paths,\n[`Self::hw1f_sigma_schedule`]. Omit both model inputs to use a\ncomplete pre-fitted market model. Typical values range from 0.01 to 0.10.",
           "format": "double",
           "type": [
             "number",
@@ -22629,7 +23199,7 @@
           ]
         },
         "hw1f_sigma": {
-          "description": "Hull-White 1F short-rate absolute volatility override (σ), in annual decimal units.\n\nThis is the **short-rate** σ used directly in the HW1F stochastic differential\nequation `dr = [θ(t) − κr] dt + σ dW`. It is **not** an option implied\nvolatility (Black/Normal) and must not be confused with `implied_volatility`.\n\nTypical values: 0.005–0.015 (50–150 bp/year annualised short-rate vol).\nA value of 0.20 (a typical lognormal swaption vol) would be approximately\n13–40× too large and would produce a wildly mis-priced HW tree.\n\nThis override is valid only with [`Self::hw1f_mean_reversion`]. Pricing\nrequires a complete, positive, finite parameter pair (or a complete\npre-fitted pair/schedule in the market context), except for the\nexplicit zero the bond lattices accept (below); partial inputs are\nrejected and no volatility surface is queried.\n\nThis is the only short-rate volatility input of both bond lattices:\nthe rates-only Hull-White tree (callable bond without\n`credit_curve_id`) and the **rates-credit** callable path. Neither\nreads `implied_volatility`, which is an option quote; the rates-credit\npath rejects it outright. On both bond lattices an explicit `0.0`\nselects deterministic rates (the rates-only tree still requires a\npositive `hw1f_mean_reversion`); it is the only rates-only setting\nthat prices floating coupons. The rates-credit mean reversion is\nadditionally capped by\n[`KAPPA_MAX`](finstack_quant_models::trees::two_factor_rates_credit::KAPPA_MAX);\nHull-White trees on other paths keep their own wider range.",
+          "description": "Hull-White 1F short-rate absolute volatility override (σ), in annual decimal units.\n\nThis is the **short-rate** σ used directly in the HW1F stochastic differential\nequation `dr = [θ(t) − κr] dt + σ dW`. It is **not** an option implied\nvolatility (Black/Normal) and must not be confused with `implied_volatility`.\n\nTypical values: 0.005–0.015 (50–150 bp/year annualised short-rate vol).\nA value of 0.20 (a typical lognormal swaption vol) would be approximately\n13–40× too large and would produce a wildly mis-priced HW tree.\n\nSupply this override with [`Self::hw1f_mean_reversion`]. Pricing\nrequires a complete finite pair or a complete pre-fitted market\nmodel. Explicit cap and floor inputs admit zero volatility and\nzero mean reversion. A scalar cap or floor override conflicts with\na fitted volatility schedule for the same discount curve, projection\ncurve and index. Other models require positive parameters\nexcept for the deterministic bond cases below.\n\nThis is the only short-rate volatility input of both bond lattices:\nthe rates-only Hull-White tree (callable bond without\n`credit_curve_id`) and the **rates-credit** callable path. Neither\nreads `implied_volatility`, which is an option quote; the rates-credit\npath rejects it outright. On both bond lattices an explicit `0.0`\nselects deterministic rates (the rates-only tree still requires a\npositive `hw1f_mean_reversion`); it is the only rates-only setting\nthat prices floating coupons. The rates-credit mean reversion is\nadditionally capped by\n[`KAPPA_MAX`](finstack_quant_models::trees::two_factor_rates_credit::KAPPA_MAX);\nHull-White trees on other paths keep their own wider range.",
           "format": "double",
           "type": [
             "number",
@@ -22645,7 +23215,7 @@
               "type": "null"
             }
           ],
-          "description": "Optional piecewise-constant Hull-White short-rate volatility schedule.\n\nWhen supplied, this replaces the scalar [`Self::hw1f_sigma`] override.\nThe schedule is left-continuous, starts at time zero, and carries\nabsolute annual short-rate volatilities."
+          "description": "Optional piecewise-constant Hull-White short-rate volatility schedule.\n\nThe schedule is right-continuous and starts at time zero. Each knot\nsets the absolute annual short-rate volatility until the next knot.\nFor caps and floors, supply it with [`Self::hw1f_mean_reversion`]\nand omit [`Self::hw1f_sigma`]. Times are ACT/365F years from valuation."
         },
         "hw1f_training_groups": {
           "description": "Additional independent base streams for fitting a callable HW1F issuer policy. Defaults to the pricing group count.",
@@ -27773,6 +28343,21 @@
         }
       ]
     },
+    "ResidualUnavailable": {
+      "description": "Reason the issuer cannot supply an independent residual volatility estimate.",
+      "oneOf": [
+        {
+          "const": "singleton",
+          "description": "The issuer's own active singleton factor mechanically removed its residual.",
+          "type": "string"
+        },
+        {
+          "const": "insufficient_history",
+          "description": "The aligned residual series contains fewer than two usable changes.",
+          "type": "string"
+        }
+      ]
+    },
     "ResolvedCompositeLeg": {
       "additionalProperties": false,
       "description": "Immutable resolved quantity for one top-level composite leg.",
@@ -28379,6 +28964,17 @@
       "additionalProperties": false,
       "description": "Date-indexed time series with flexible interpolation.\n\nProvides lightweight storage for historical or forecast data with step or\nlinear interpolation. Unlike full term structures, this is optimized for\nsparse, irregularly-spaced observations.\n\n# Storage\n\nUses columnar format with parallel arrays:\n- Dates stored as i32 (days since Unix epoch) for compact size\n- Values stored as f64\n- Binary search for O(log n) lookup\n\n# Interpolation\n\n- **Step**: Last observation carried forward (LOCF)\n- **Linear**: Linear interpolation between observations\n\n# Use Cases\n\n- **Economic indicators**: GDP, unemployment rate, PMI\n- **Credit metrics**: Historical credit spreads, CDS levels\n- **Commodity fundamentals**: Inventory levels, production data\n- **Any sparse time series**: Where full curve infrastructure is overkill\n\n# Examples\n\n```rust\nuse finstack_quant_core::market_data::scalars::{\n    ScalarTimeSeries, SeriesExtrapolation, SeriesInterpolation,\n};\nuse finstack_quant_core::dates::Date;\nuse time::Month;\n\nlet series = ScalarTimeSeries::new(\n    \"US-UNEMPLOYMENT\",\n    vec![\n        (Date::from_calendar_date(2024, Month::January, 31).expect(\"Valid date\"), 3.7),\n        (Date::from_calendar_date(2024, Month::February, 29).expect(\"Valid date\"), 3.9),\n    ],\n    None,\n    SeriesInterpolation::Linear,\n    SeriesExtrapolation::Error,\n)\n.expect(\"Series creation should succeed\");\n\nlet mid = Date::from_calendar_date(2024, Month::February, 14).expect(\"Valid date\");\nlet interpolated = series.get_value(mid).expect(\"Value lookup should succeed\");\nassert!(interpolated > 3.7 && interpolated < 3.9);\n```",
       "properties": {
+        "authority": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SeriesAuthority"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Optional publisher, revision and level basis."
+        },
         "currency": {
           "anyOf": [
             {
@@ -28561,6 +29157,30 @@
         }
       ]
     },
+    "SeriesAuthority": {
+      "additionalProperties": false,
+      "description": "Publication identity shared by the observations in an official series.",
+      "properties": {
+        "basis": {
+          "description": "Level basis, including any corporate action or quote adjustments.",
+          "type": "string"
+        },
+        "source": {
+          "description": "Publisher or benchmark administrator.",
+          "type": "string"
+        },
+        "version": {
+          "description": "Approved publication revision.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source",
+        "version",
+        "basis"
+      ],
+      "type": "object"
+    },
     "SeriesExtrapolation": {
       "description": "Right-tail extrapolation policy for [`ScalarTimeSeries`].\n\nApplies only to dates strictly after the latest observation; queries on an\nempty series or strictly before the earliest observation always fail.",
       "oneOf": [
@@ -28590,6 +29210,30 @@
           "type": "string"
         }
       ]
+    },
+    "SettlementSource": {
+      "additionalProperties": false,
+      "description": "Official observations supporting a fixed derivative settlement.",
+      "properties": {
+        "authority": {
+          "$ref": "#/$defs/SeriesAuthority",
+          "description": "Publication authority and level adjustments for the observed values."
+        },
+        "cutoff": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Information cutoff for the observation set."
+        },
+        "id": {
+          "description": "Contract identifier for the observed payoff.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "authority",
+        "cutoff"
+      ],
+      "type": "object"
     },
     "SettlementType": {
       "description": "Settlement type for options",
@@ -31616,6 +32260,122 @@
         }
       ]
     },
+    "VariancePayment": {
+      "description": "Evidence of the outstanding claim, separate from the observation cutoff.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "The full contractual cash amount remains payable.",
+          "properties": {
+            "status": {
+              "const": "unpaid",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Payment or other discharge has been confirmed.",
+          "properties": {
+            "date": {
+              "$ref": "#/$defs/DateWire",
+              "description": "Effective date of the discharge."
+            },
+            "status": {
+              "const": "discharged",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "date"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Confirmed remaining claim subject to explicit payment terms.",
+          "properties": {
+            "amount": {
+              "$ref": "#/$defs/Money",
+              "description": "Outstanding signed amount in the contractual settlement currency."
+            },
+            "due": {
+              "$ref": "#/$defs/DateWire",
+              "description": "Agreed date of payment for the residual amount."
+            },
+            "status": {
+              "const": "residual",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "amount",
+            "due"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "VariancePhase": {
+      "description": "Event state at the information cutoff on a scheduled observation date.",
+      "oneOf": [
+        {
+          "const": "before_close",
+          "description": "The observation event has yet to occur.",
+          "type": "string"
+        },
+        {
+          "const": "unpublished",
+          "description": "The observation event occurred but the result is unavailable.",
+          "type": "string"
+        },
+        {
+          "const": "released",
+          "description": "The benchmark administrator has released the observation.",
+          "type": "string"
+        }
+      ]
+    },
+    "VariancePublication": {
+      "additionalProperties": false,
+      "description": "Contractual fixing identity with the event state at the valuation cutoff.",
+      "properties": {
+        "as_of": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Date for which the intraday release state is known."
+        },
+        "basis": {
+          "description": "Required level basis including adjustments.",
+          "type": "string"
+        },
+        "phase": {
+          "$ref": "#/$defs/VariancePhase",
+          "description": "Publication phase applicable only to observations dated `as_of`."
+        },
+        "source": {
+          "description": "Required administrator of the fixing series.",
+          "type": "string"
+        },
+        "version": {
+          "description": "Required revision of the publication.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "as_of",
+        "phase",
+        "source",
+        "version",
+        "basis"
+      ],
+      "type": "object"
+    },
     "VarianceSwap": {
       "additionalProperties": false,
       "description": "Variance swap instrument.\n\nA variance swap is a forward contract on realized variance with payoff:\n```text\nPayoff = Notional_variance × (σ²_realized - K²_variance)\n```\n\n# Notional Conventions\n\nVariance swaps use **variance notional** (in variance units), not vega notional.\nThe notional scales variance expressed in decimal-squared units.\n\n## Variance Notional vs Vega Notional\n\nTraders often quote positions in **vega notional** (sensitivity to 1% vol change).\nThe conversion between notional types is:\n\n```text\nNotional_variance = Notional_vega / (2 × σ_strike × 0.01)\n```\n\nwhere `σ_strike` is the strike volatility (square root of strike variance).\n\n### Example\n\nFor a variance swap with strike vol of 20% (strike variance = 0.04):\n- Vega notional of $100,000 → Variance notional = $100,000 / (2 × 0.20 × 0.01) = $25,000,000\n- If realized variance is 0.05 (22.4% vol) vs strike 0.04:\n  - Payoff = $25,000,000 × (0.05 - 0.04) = $250,000\n\n# Realized Variance Calculation\n\nUses **log returns** (not simple returns) per market standard:\n```text\nσ²_realized = (252/N) × Σ [ln(S_i / S_{i-1})]²\n```\n\nwhere 252 is the standard trading days per year for equity markets.\n\n# References\n\n- Demeterfi, K. et al. (1999). \"More Than You Ever Wanted to Know About Volatility Swaps.\" `docs/REFERENCES.md#demeterfi-1999-volatility-swaps`\n- Carr, P. & Madan, D. (1998). \"Towards a Theory of Volatility Trading.\"",
@@ -31714,6 +32474,10 @@
             "null"
           ]
         },
+        "payment": {
+          "$ref": "#/$defs/VariancePayment",
+          "description": "Evidence of payment or the remaining claim."
+        },
         "previous_close_date": {
           "anyOf": [
             {
@@ -31725,6 +32489,10 @@
           ],
           "description": "Contractual closing fixing immediately before the first Yang–Zhang target bar.\nResolved exactly in the same close series as the target bars."
         },
+        "publication": {
+          "$ref": "#/$defs/VariancePublication",
+          "description": "Official observation authority and dated publication phase. Live pricing\nand simulated closes require raw levels. Adjusted histories support\nrealized statistics and settlement when their basis matches exactly."
+        },
         "realized_var_method": {
           "$ref": "#/$defs/RealizedVarMethod",
           "default": "close_to_close",
@@ -31735,16 +32503,8 @@
           "description": "Scenario-only pricing adjustments."
         },
         "settlement_date": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/DateWire"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Optional cash-settlement date. Defaults to the adjusted final observation date."
+          "$ref": "#/$defs/DateWire",
+          "description": "Contractual payment date on or after the last adjusted observation."
         },
         "side": {
           "$ref": "#/$defs/PayReceive",
@@ -31787,6 +32547,9 @@
         "strike_variance",
         "start_date",
         "maturity",
+        "settlement_date",
+        "publication",
+        "payment",
         "observation_frequency",
         "observation_calendar_id",
         "side",
@@ -31970,7 +32733,7 @@
       ]
     },
     "VolModelChoice": {
-      "description": "Volatility model selector for the per-factor variance forecast.\n\n`Sample` is the plain (unbiased) sample variance. `Ewma` is the RiskMetrics\nfinite-window exponentially weighted variance estimator (Longerstaey &\nSpencer, 1996, §5.2): both are fully supported by the calibrator.\n\nThe two differ in centering: `Sample` demeans the series before squaring\n(the usual `Var(x) = E[(x − x̄)²]`), while `Ewma` does not — it recurses\ndirectly on squared observations (`σ²_t = λσ²_{t−1} + (1−λ)r²_{t−1}`),\nmatching the RiskMetrics convention of treating financial return series as\nzero-mean. Both estimators always operate on factor and adder *moves*:\nunder [`PanelSpace::Levels`] the calibrator first-differences the peeled\nlevel series before estimating variance, so the zero-mean convention is\nsound in either panel space.",
+      "description": "Estimator for issuer residuals and standalone factor variances.\n\nSample variance divides the sum of squared, demeaned changes by n−1.\nZero-mean EWMA divides the sum of squared changes weighted by λ^age by\nthe sum of those same finite-window weights. The newest observation\nhas age zero. Both estimators require at least two aligned bp changes.\nUnder [`PanelSpace::Levels`] these are differences of peeled levels.\n\nThe final covariance supplies published marginals and forecasts. They\nmay differ from standalone estimates after ridge or shrinkage.",
       "oneOf": [
         {
           "const": "sample",
@@ -31979,7 +32742,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "RiskMetrics exponentially weighted moving-average variance.\n\nUncentered (zero-mean) squared moves, no demeaning step — see the\nenum-level docs above. Implemented by `ewma_variance`. `lambda` must\nbe in the open interval `(0, 1)`; validated by\n`validate_calibration_config`.\n\n# References\n\n- Longerstaey, J., & Spencer, M. (1996). *RiskMetrics — Technical\n  Document* (4th ed.). J.P. Morgan/Reuters. §5.2. `docs/REFERENCES.md#jpmorgan1996RiskMetrics`",
+          "description": "RiskMetrics exponentially weighted moving-average variance.\n\nNormalized weighted squares around zero with finite decay in (0, 1).\n\n# References\n\n- Longerstaey, J., & Spencer, M. (1996). *RiskMetrics — Technical\n  Document* (4th ed.). J.P. Morgan/Reuters. §5.2. `docs/REFERENCES.md#jpmorgan1996RiskMetrics`",
           "properties": {
             "ewma": {
               "additionalProperties": false,

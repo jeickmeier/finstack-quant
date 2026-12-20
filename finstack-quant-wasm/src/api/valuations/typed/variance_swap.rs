@@ -16,7 +16,11 @@ instrument_class!(
     /// import init, { valuations } from "finstack-quant-wasm";
     /// await init();
     /// const future = valuations.instruments.VarianceSwap.example();
-    /// console.log(future.id);
+    /// const open = future.toBuilder().publication({
+    ///   as_of: "2024-01-02", phase: "before_close", source: "official", version: "final", basis: "raw",
+    /// }).payment({ status: "unpaid" }).build();
+    /// console.log(open.settlementDate);
+    /// open.free();
     /// future.free();
     /// ```
     JsVarianceSwap,
@@ -66,9 +70,15 @@ getters!(JsVarianceSwap, "VarianceSwap", |i| {
     /// Read the contract's maturity.
     /// @returns Contractual end of the observation period.
     maturity as maturity: "string" => date(i.maturity),
-    /// Read the contract's settlement date.
-    /// @returns Optional cash-settlement date. Defaults to the adjusted final observation date.
-    settlement_date as settlementDate: "string | null" => opt_date(i.settlement_date),
+    /// Read the contractual payment date.
+    /// @returns ISO cash-settlement date on or after the final adjusted observation.
+    settlement_date as settlementDate: "string" => date(i.settlement_date),
+    /// Read the fixing authority and event cutoff.
+    /// @returns Source, version, price basis, observation date and publication phase.
+    publication as publication: "generated.valuations.VarianceSwap['publication']" => json(i.publication),
+    /// Read the status of the variance settlement.
+    /// @returns Unpaid, discharged with evidence date, or residual cash and due date.
+    payment as payment: "generated.valuations.VarianceSwap['payment']" => json(i.payment),
     /// Read the contract's observation frequency.
     /// @returns Observation frequency
     observation_frequency as observationFrequency: "generated.valuations.VarianceSwap['observation_frequency']" => json(i.observation_frequency),
@@ -97,7 +107,7 @@ getters!(JsVarianceSwap, "VarianceSwap", |i| {
     /// @returns Series ID for low prices (required for Parkinson, GarmanKlass, RogersSatchell, YangZhang).
     low_series_id as lowSeriesId: "string | null" => opt_text(i.low_series_id),
     /// Read the contract's close series id.
-    /// @returns Series ID for close prices. Defaults to spot_id when absent.
+    /// @returns Exact closing series ID, defaulting to the spot identifier. Each eligible close needs matching authority.
     close_series_id as closeSeriesId: "string | null" => opt_text(i.close_series_id),
     /// Read the contract's previous close date.
     /// @returns Contractual closing fixing immediately before the first Yang–Zhang target bar. Resolved exactly in the same close series as the target bars.
@@ -184,11 +194,21 @@ setters!(JsVarianceSwapBuilder, "VarianceSwapBuilder", {
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     maturity as maturity: "string" => js_date,
-    /// Set the contract's settlement date.
-    /// @param value - Optional cash-settlement date. Defaults to the adjusted final observation date.
+    /// Set the contractual payment date.
+    /// @param value - ISO cash-settlement date on or after the final adjusted observation.
     /// @returns The active builder.
-    /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
-    settlement_date as settlementDate: "string | null" => opt_date via settlement_date_opt,
+    /// @throws FinstackError for a malformed date or an inactive builder.
+    settlement_date as settlementDate: "string" => js_date,
+    /// Select the official observations available at valuation.
+    /// @param value - ISO as_of date, phase (before_close, unpublished or released), source, version and price basis matching the fixing series. The cutoff must match the valuation date on scheduled observation days.
+    /// @returns The active builder.
+    /// @throws FinstackError for malformed publication terms or an inactive builder.
+    publication as publication: "generated.valuations.VarianceSwap['publication']" => js_wire,
+    /// Specify settlement evidence separately from the contract date.
+    /// @param value - Payment status unpaid, discharged with date, or residual with signed money amount and due date.
+    /// @returns The active builder.
+    /// @throws FinstackError for malformed payment terms or an inactive builder.
+    payment as payment: "generated.valuations.VarianceSwap['payment']" => js_wire,
     /// Set the contract's observation frequency.
     /// @param value - Observation frequency
     /// @returns The active builder.
@@ -235,7 +255,7 @@ setters!(JsVarianceSwapBuilder, "VarianceSwapBuilder", {
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     low_series_id as lowSeriesId: "string | null" => optional_id via low_series_id_opt,
     /// Set the contract's close series id.
-    /// @param value - Series ID for close prices. Defaults to spot_id when absent.
+    /// @param value - Exact closing series ID, defaulting to the spot identifier. Each eligible close needs matching authority.
     /// @returns The active builder.
     /// @throws FinstackError when the value cannot be converted or the builder has already been consumed.
     close_series_id as closeSeriesId: "string | null" => optional_id via close_series_id_opt,

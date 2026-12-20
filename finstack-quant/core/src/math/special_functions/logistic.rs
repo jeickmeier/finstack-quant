@@ -1,5 +1,6 @@
 //! Overflow-safe logistic, tail-pair, softplus, and log-logistic functions.
 
+use crate::math::elementary;
 use crate::{Error, Result};
 
 /// Unchecked softplus `ln(1 + exp(x))` returning `+inf` for `+inf` and `0.0` for `-inf`.
@@ -12,7 +13,7 @@ pub(crate) fn softplus_unchecked(x: f64) -> f64 {
             0.0
         }
     } else {
-        x.max(0.0) + (-x.abs()).exp().ln_1p()
+        x.max(0.0) + elementary::log1p(elementary::exp(-x.abs()))
     }
 }
 
@@ -55,7 +56,7 @@ pub fn logistic_tails(x: f64) -> Result<(f64, f64)> {
             "logistic evaluation requires a non-NaN input".into(),
         ));
     }
-    let t = (-x.abs()).exp();
+    let t = elementary::exp(-x.abs());
     let small = t / (1.0 + t);
     let large = 1.0 - small;
     Ok(if x < 0.0 {

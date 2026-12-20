@@ -5283,13 +5283,18 @@ finstack_quant.credit_factor_model/1
   [credit_factor_model.schema.json](finstack-quant/models/schemas/factor_model/1/credit_factor_model.schema.json),
   with the published URI under `https://finstack_quant.dev/schemas/factor_model/1/`.
   Moving Rust ownership must not change that stable identifier.
-- Ordinary Rust deserialization does not call `CreditFactorModel::validate()`
-  or establish complete semantic validity. Consumers MUST validate the current
-  state, or use a validating loader, before financial use and after relevant
-  mutation. Python/WASM JSON loaders and calibration entry points MUST retain
-  this boundary. `from_json` performs semantic validation; `from_slice_strict`
-  additionally applies resource limits and structured contract diagnostics.
-  Semantic validation alone does not establish resource-limited loading.
+- [FACTOR-019](docs/decisions/financial/factor/credit-artifacts.md) requires
+  validation of current financial state before use and after relevant mutation.
+  Consumers MUST validate the model or use a validating loader. Python and WASM
+  loaders and calibration entry points MUST retain this boundary.
+- Require an explicit `source`. Supplied coefficients and residuals carry no
+  calibration claim. A calibrated model records the method version, effective
+  settings, dated decimal observations, and content identities for the inputs
+  and observation calendar. The authoritative issuer rows determine the
+  matching view. Reject contradictory loadings, folds, calibration dates,
+  anchor, factor axes, histories, residuals and covariance. Preserve
+  [reference provenance](docs/decisions/project/0048-reference-provenance-and-version-pinning.md)
+  independently of the serialization contract.
 - Authorized development root changes replace v1 in
   place and MUST update every in-workspace consumer and generated artifact in
   the same slice. No compatibility branch or alternate marker is retained.
@@ -5305,23 +5310,34 @@ finstack_quant.credit_factor_model/1
   root-key addition MUST be made at the canonical Rust serde type, followed by
   deterministic v1 schema regeneration and complete in-workspace propagation.
 
-**Evidence:** the [factor hierarchy](finstack-quant/factor/src/credit/hierarchy.rs)
-currently uses `CreditFactorModelSchema::CURRENT` in the typed `schema` field;
-plain deserialization rejects unsupported marker values. The same source's
-`from_slice_strict` and `from_json` loaders also call semantic validation.
-Its unit tests and the [schema-contract tests](finstack-quant/factor/tests/factor/schema_contract.rs)
-exercise closed roots and intentionally open diagnostics.
+**Current implementation**
 
-ADR 0047 supersedes the former `SCHEMA_VERSION`, `schema_version`, and
-validation-only marker-rejection descriptions. Remaining work includes
-current-state validation at consumer boundaries and after mutation, coverage
-of computational `fold_ups` fields, and guidance reconciliation. The inspected
-validator does not check `diagnostics.fold_ups`; decomposition checks an
-out-of-range level later. Located validation calls and tests do not prove
-complete enforcement. The Serde open-object guidance, Python macro wording
-and root-field test wording now follow ADR 0047; the remaining enforcement
-work is recorded in
-[FOLLOW_UPS.md](docs/decisions/FOLLOW_UPS.md#reconciliation-items).
+The [model's custom Deserialize implementation](finstack-quant/factor/src/credit/hierarchy/model.rs)
+checks the marker and invokes semantic validation, including for nested
+attribution payloads. This is stronger than the ordinary structural decoding
+described in [ADR 0047](docs/decisions/architecture/0047-credit-factor-wire-and-validation-contract.md).
+`CreditFactorModel::from_json` uses that checked path. ADR 0047 records the
+removal of the credit `from_slice_strict` loader. Semantic validation alone
+provides no resource-limited loading guarantee.
+
+The [calibrator](finstack-quant/factor/src/credit/calibration/calibrator.rs)
+checks newly assembled state. Restoring a calibrated artifact replays the
+recorded panel and checks the resulting estimates and diagnostics.
+Manual construction from `CreditModelData` uses the same checked
+`CreditFactorModel::try_from` boundary. Only the owning model carries the
+verification result and lazily computed canonical snapshot identity.
+Neither appears on the wire. Shared reads reuse both results, including
+across threads. Every mutable borrow invalidates both before exposing any
+field. The next use rechecks the edited state. A clone owns its own state
+and invalidates independently.
+[Snapshot decomposition](finstack-quant/factor/src/credit/decomposition.rs),
+[attribution](finstack-quant/attribution/src/api.rs) and
+[forecasting](finstack-quant/factor/src/credit/forecast.rs) check the current
+model before use. [Hierarchy tests](finstack-quant/factor/src/credit/hierarchy/tests.rs)
+exercise operative folds and post-load mutation. Separate
+[schema](finstack-quant/factor/tests/factor/schema_contract.rs) and
+[canonical serialization](finstack-quant/factor/tests/factor/canonical_contract.rs)
+checks cover the closed root, open diagnostics and deterministic bytes.
 
 ---
 

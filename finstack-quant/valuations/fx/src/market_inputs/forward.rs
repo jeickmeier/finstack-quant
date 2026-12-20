@@ -105,7 +105,15 @@ pub(crate) fn cip_forward_from_dfs(
             "{context} numerator discount factor ({df_numerator}) cannot produce a finite FX forward"
         )));
     }
-    let forward = spot * df_numerator / df_denominator;
+    // For near-equal factors the subtraction is exact (Sterbenz). Apply
+    // the small carry to spot with one rounding so the intermediate spot
+    // product cannot introduce a spurious parallel rate sensitivity.
+    let forward = if (df_numerator - df_denominator).abs() <= 0.5 * df_denominator {
+        let carry = finstack_quant_core::math::proportional_change(df_denominator, df_numerator)?;
+        spot.mul_add(carry, spot)
+    } else {
+        spot * df_numerator / df_denominator
+    };
     if !forward.is_finite() || forward <= 0.0 {
         return Err(finstack_quant_core::Error::Validation(format!(
             "{context} FX forward must be positive and finite, got {forward}"
@@ -194,6 +202,8 @@ pub(crate) struct FxForwardRateRequest<'a> {
 /// Resolved covered-interest-parity inputs shared by forward rate and PV.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct FxForwardInputs {
+    /// Validated covered-interest-parity rate for the settlement date.
+    forward: f64,
     /// Quote-per-base spot at the valuation date.
     pub(crate) spot: f64,
     /// Derivative of cash FX with respect to the active spot quote.
@@ -209,7 +219,7 @@ pub(crate) struct FxForwardInputs {
 impl FxForwardInputs {
     /// Compute the covered-interest-parity forward rate.
     pub(crate) fn forward_rate(self) -> f64 {
-        self.spot * self.df_foreign / self.df_domestic
+        self.forward
     }
 }
 
@@ -250,8 +260,9 @@ pub(crate) fn collect_fx_forward_inputs(
         foreign.as_ref(),
         request.as_of,
     )?;
-    let _ = cip_forward_from_dfs(spot, df_foreign, df_domestic, request.context)?;
+    let forward = cip_forward_from_dfs(spot, df_foreign, df_domestic, request.context)?;
     Ok(FxForwardInputs {
+        forward,
         spot,
         spot_conversion,
         spot_base_df,

@@ -1,80 +1,69 @@
 //! Integration tests for [`finstack_quant_factor::credit::decomposition`].
-//!
-//! Covers the six PR-3 acceptance tests plus structural error handling.
 
-use std::collections::BTreeMap;
-
+use super::credit_calibration::{config_with, panel};
 use finstack_quant_core::dates::create_date;
 use finstack_quant_core::types::IssuerId;
 use finstack_quant_factor::MatchingConfig;
+use finstack_quant_factor::credit::calibration::{
+    BucketSizeThresholds, BucketWeighting, CreditCalibrationConfig, CreditCalibrator,
+};
 use finstack_quant_factor::credit::decomposition::{
     DecompositionError, decompose_levels, decompose_period,
 };
 use finstack_quant_factor::credit::hierarchy::{
-    AdderVolSource, CreditCalibrationDiagnostics, CreditFactorModel, CreditHierarchySpec,
-    DateRange, FactorCorrelationMatrix, FoldUpRecord, GenericFactorSpec, HierarchyDimension,
-    IssuerBetaMode, IssuerBetaPolicy, IssuerBetaRow, IssuerBetas, IssuerTags, LevelsAtAnchor,
-    VolState,
+    BetaSource, CreditFactorModel, HierarchyDimension, IssuerBetaPolicy, IssuerBetas, IssuerProxy,
+    IssuerTags,
 };
-use finstack_quant_factor::{FactorCovarianceMatrix, FactorModelConfig};
+use std::collections::BTreeMap;
 use time::Month;
-
-// Test helpers
 
 const TOL: f64 = 1e-10;
 
-fn empty_factor_model_config() -> FactorModelConfig {
-    FactorModelConfig {
-        factors: vec![],
-        covariance: FactorCovarianceMatrix::new(vec![], vec![]).unwrap(),
-        matching: MatchingConfig::MappingTable(vec![]),
-
-        risk_measure: Default::default(),
-        bump_config: None,
-        unmatched_policy: None,
-    }
+fn calibrated(
+    levels: Vec<HierarchyDimension>,
+    thresholds: Vec<usize>,
+    bucket_weighting: BucketWeighting,
+) -> CreditFactorModel {
+    let mut inputs = panel(
+        &[0.005, 0.0051, 0.005],
+        &[
+            ("A", tags_3d("IG", "EU", "FIN"), &[0.0100, 0.0103, 0.0100]),
+            ("B", tags_3d("IG", "EU", "FIN"), &[0.0120, 0.0121, 0.0120]),
+            ("C", tags_3d("IG", "NA", "TECH"), &[0.0160, 0.0162, 0.0160]),
+            ("D", tags_3d("HY", "NA", "FIN"), &[0.0180, 0.0181, 0.0180]),
+        ],
+    );
+    inputs.idiosyncratic_overrides = spread_map(&[("C", 0.001), ("D", 0.002)]);
+    inputs.spread_durations = spread_map(&[("A", 5.), ("B", 5.), ("C", 5.), ("D", 5.)]);
+    let cfg = CreditCalibrationConfig {
+        bucket_weighting,
+        min_bucket_size_per_level: BucketSizeThresholds {
+            per_level: thresholds,
+        },
+        ..config_with(IssuerBetaPolicy::GloballyOff, levels)
+    };
+    CreditCalibrator::new(cfg).calibrate(inputs).unwrap()
 }
 
-fn base_model(levels: Vec<HierarchyDimension>) -> CreditFactorModel {
-    CreditFactorModel {
-        schema: finstack_quant_factor::credit::hierarchy::CreditFactorModelSchema::CURRENT,
-        as_of: create_date(2024, Month::March, 29).unwrap(),
-        calibration_window: DateRange {
-            start: create_date(2022, Month::March, 29).unwrap(),
-            end: create_date(2024, Month::March, 29).unwrap(),
-        },
-        policy: IssuerBetaPolicy::GloballyOff,
-        generic_factor: GenericFactorSpec {
-            name: "CDX IG 5Y".to_owned(),
-            series_id: "cdx.ig.5y".to_owned(),
-        },
-        hierarchy: CreditHierarchySpec { levels },
-        panel_frequency: finstack_quant_factor::credit::calibration::PanelFrequency::Monthly,
-        use_returns_or_levels: finstack_quant_factor::credit::calibration::PanelSpace::Returns,
-        bucket_weighting: finstack_quant_factor::credit::calibration::BucketWeighting::Equal,
-        config: empty_factor_model_config(),
-        issuer_betas: vec![],
-        anchor_state: LevelsAtAnchor {
-            pc: 0.0,
-            by_level: vec![],
-        },
-        static_correlation: FactorCorrelationMatrix::identity(vec![]),
-        vol_state: VolState {
-            factors: BTreeMap::new(),
-            idiosyncratic: BTreeMap::new(),
-        },
-        factor_histories: None,
-        diagnostics: CreditCalibrationDiagnostics {
-            mode_counts: BTreeMap::new(),
-            bucket_sizes_per_level: vec![],
-            fold_ups: vec![],
-            r_squared_histogram: None,
-            tag_taxonomy: BTreeMap::new(),
-            covariance: None,
-        },
-    }
+fn rating_model() -> CreditFactorModel {
+    calibrated(
+        vec![HierarchyDimension::Rating],
+        vec![1],
+        BucketWeighting::Equal,
+    )
 }
 
+fn sample_model() -> CreditFactorModel {
+    calibrated(
+        vec![
+            HierarchyDimension::Rating,
+            HierarchyDimension::Region,
+            HierarchyDimension::Sector,
+        ],
+        vec![1, 1, 1],
+        BucketWeighting::Equal,
+    )
+}
 fn tags_3d(rating: &str, region: &str, sector: &str) -> IssuerTags {
     let mut t = BTreeMap::new();
     t.insert("rating".to_owned(), rating.to_owned());
@@ -83,59 +72,45 @@ fn tags_3d(rating: &str, region: &str, sector: &str) -> IssuerTags {
     IssuerTags(t)
 }
 
-fn issuer_row(id: &str, tags: IssuerTags, betas: IssuerBetas) -> IssuerBetaRow {
-    IssuerBetaRow {
-        issuer_id: IssuerId::new(id),
-        tags,
-        mode: IssuerBetaMode::IssuerBeta,
-        betas,
-        adder_at_anchor: 0.0,
-        adder_vol_annualized: 0.01,
-        adder_vol_source: AdderVolSource::Default,
-        fit_quality: None,
-        level_fit_quality: vec![],
-        spread_duration: 1.0,
-    }
+fn proxy(id: &str, tags: IssuerTags, betas: IssuerBetas) -> (IssuerId, IssuerProxy) {
+    (
+        IssuerId::new(id),
+        IssuerProxy {
+            tags,
+            betas,
+            source: "credit committee".into(),
+            spread_duration: None,
+        },
+    )
 }
-
 fn betas(pc: f64, levels: Vec<f64>) -> IssuerBetas {
     IssuerBetas { pc, levels }
 }
 
-/// 4-issuer sample model for reconciliation invariants.
-///
-/// Levels: rating → region → sector. Two rating buckets (IG, HY), two regions
-/// (EU, NA), two sectors (FIN, TECH). Distinct beta vectors so mistakes
-/// in the level-peel arithmetic show up.
-fn sample_model() -> CreditFactorModel {
-    let mut m = base_model(vec![
-        HierarchyDimension::Rating,
-        HierarchyDimension::Region,
-        HierarchyDimension::Sector,
-    ]);
-    m.issuer_betas = vec![
-        issuer_row(
+// Explicit proxy loadings stress the non-unit peel on all three declared axes.
+fn proxies() -> BTreeMap<IssuerId, IssuerProxy> {
+    BTreeMap::from([
+        proxy(
             "ISSUER-A",
             tags_3d("IG", "EU", "FIN"),
             betas(1.10, vec![0.95, 1.05, 1.00]),
         ),
-        issuer_row(
+        proxy(
             "ISSUER-B",
             tags_3d("IG", "EU", "FIN"),
             betas(0.90, vec![1.05, 0.95, 1.00]),
         ),
-        issuer_row(
+        proxy(
             "ISSUER-C",
             tags_3d("IG", "NA", "TECH"),
             betas(1.00, vec![1.00, 1.10, 0.90]),
         ),
-        issuer_row(
+        proxy(
             "ISSUER-D",
             tags_3d("HY", "NA", "FIN"),
             betas(1.20, vec![1.20, 0.80, 1.10]),
         ),
-    ];
-    m
+    ])
 }
 
 fn spread_map(entries: &[(&str, f64)]) -> BTreeMap<IssuerId, f64> {
@@ -161,8 +136,6 @@ fn check_adders(actual: &BTreeMap<IssuerId, f64>, expected: &[(&str, f64)]) {
     }
 }
 
-// Test 1 (and zero-th sanity check): decompose_levels reconciles each issuer
-
 #[test]
 fn decompose_levels_reconciles_each_issuer() {
     let model = sample_model();
@@ -175,7 +148,7 @@ fn decompose_levels_reconciles_each_issuer() {
     let generic = 0.80_f64;
     let as_of = create_date(2024, Month::April, 30).unwrap();
 
-    let snap = decompose_levels(&model, &spreads, generic, as_of, None).unwrap();
+    let snap = decompose_levels(&model, &spreads, generic, as_of, Some(&proxies())).unwrap();
     assert_eq!(snap.date, as_of);
     assert!((snap.generic - (8000.0)).abs() < TOL);
     assert_eq!(snap.by_level.len(), 3);
@@ -203,8 +176,6 @@ fn decompose_levels_reconciles_each_issuer() {
     );
 }
 
-// Test 2: PR-3 named test — period reconciliation
-
 #[test]
 fn decompose_period_reconciles_each_issuer() {
     let model = sample_model();
@@ -226,8 +197,8 @@ fn decompose_period_reconciles_each_issuer() {
     let d1 = create_date(2024, Month::April, 30).unwrap();
     let d2 = create_date(2024, Month::May, 31).unwrap();
 
-    let snap1 = decompose_levels(&model, &s1, g1, d1, None).unwrap();
-    let snap2 = decompose_levels(&model, &s2, g2, d2, None).unwrap();
+    let snap1 = decompose_levels(&model, &s1, g1, d1, Some(&proxies())).unwrap();
+    let snap2 = decompose_levels(&model, &s2, g2, d2, Some(&proxies())).unwrap();
     let period = decompose_period(&snap1, &snap2).unwrap();
 
     assert!((snap1.generic - (8000.0)).abs() < TOL);
@@ -313,166 +284,189 @@ fn decompose_period_reconciles_each_issuer() {
     );
 }
 
-// Test 3: PR-3 named test — runtime issuer with tags is BucketOnly
-
 #[test]
-fn new_issuer_with_tags_is_bucket_only() {
-    // Model has only A, B, C; we observe a brand-new D-prime that's not in
-    // the calibrated artifact but is supplied via runtime_tags.
-    let mut model = base_model(vec![HierarchyDimension::Rating, HierarchyDimension::Region]);
-    model.issuer_betas = vec![
-        issuer_row(
-            "ISSUER-A",
-            tags_3d("IG", "EU", "FIN"),
-            betas(1.0, vec![1.0, 1.0]),
-        ),
-        issuer_row(
-            "ISSUER-B",
-            tags_3d("IG", "EU", "FIN"),
-            betas(1.0, vec![1.0, 1.0]),
-        ),
-    ];
-
-    let mut runtime_tags = BTreeMap::new();
-    runtime_tags.insert(
-        IssuerId::new("ISSUER-NEW"),
-        tags_3d("IG", "EU", "FIN"), // sector is irrelevant — only first two levels.
-    );
-
-    let spreads = spread_map(&[("ISSUER-A", 1.10), ("ISSUER-B", 1.20), ("ISSUER-NEW", 1.30)]);
-    let snap = decompose_levels(
+fn issuer_replacement_reports_membership_and_continuing_residual_change() {
+    let model = rating_model();
+    let early = decompose_levels(
         &model,
-        &spreads,
-        0.50,
-        create_date(2024, Month::April, 30).unwrap(),
-        Some(&runtime_tags),
+        &spread_map(&[("A", 0.010), ("B", 0.012)]),
+        0.005,
+        model.as_of,
+        None,
     )
     .unwrap();
-
-    assert_eq!(snap.by_level.len(), 2);
-    check_buckets(&snap.by_level[0].values, &[("IG", 7000.)]);
-    check_buckets(&snap.by_level[1].values, &[("IG.EU", 0.)]);
-    check_adders(
-        &snap.adder,
-        &[
-            ("ISSUER-A", -1000.),
-            ("ISSUER-B", 0.),
-            ("ISSUER-NEW", 1000.),
-        ],
-    );
-}
-
-// Test 4: PR-3 named test — missing tag returns error
-
-#[test]
-fn missing_required_tag_returns_error() {
-    let mut model = base_model(vec![
-        HierarchyDimension::Rating,
-        HierarchyDimension::Region,
-        HierarchyDimension::Sector,
-    ]);
-    // ISSUER-A in the model is missing 'sector'.
-    let mut bad_tags = BTreeMap::new();
-    bad_tags.insert("rating".to_owned(), "IG".to_owned());
-    bad_tags.insert("region".to_owned(), "EU".to_owned());
-    model.issuer_betas = vec![issuer_row(
-        "ISSUER-A",
-        IssuerTags(bad_tags),
-        betas(1.0, vec![1.0, 1.0, 1.0]),
-    )];
-
-    let spreads = spread_map(&[("ISSUER-A", 1.0)]);
-    let err = decompose_levels(
+    let late = decompose_levels(
         &model,
-        &spreads,
-        0.5,
+        &spread_map(&[("A", 0.010), ("C", 0.016)]),
+        0.005,
         create_date(2024, Month::April, 30).unwrap(),
         None,
     )
-    .unwrap_err();
+    .unwrap();
+    check_buckets(&early.by_level[0].values, &[("IG", 60.)]);
+    check_buckets(&late.by_level[0].values, &[("IG", 80.)]);
+    let delta = decompose_period(&early, &late).unwrap();
+    check_buckets(&delta.by_level[0].deltas, &[("IG", 20.)]);
+    check_adders(&delta.d_adder, &[("A", -20.)]);
+    assert_eq!(delta.entered_issuers, [IssuerId::new("C")]);
+    assert_eq!(delta.exited_issuers, [IssuerId::new("B")]);
+    assert_eq!(delta.by_level[0].changed_membership, ["IG"]);
+    assert!(delta.by_level[0].entered_buckets.is_empty());
+    let hy = decompose_levels(
+        &model,
+        &spread_map(&[("D", 0.018)]),
+        0.005,
+        create_date(2024, Month::May, 31).unwrap(),
+        None,
+    )
+    .unwrap();
+    let rotation = decompose_period(&late, &hy).unwrap();
+    assert_eq!(rotation.by_level[0].entered_buckets, ["HY"]);
+    assert_eq!(rotation.by_level[0].exited_buckets, ["IG"]);
+    assert!(rotation.by_level[0].deltas.is_empty());
+    assert!(rotation.d_adder.is_empty());
+}
 
-    match err {
-        DecompositionError::MissingTag {
-            issuer_id,
-            dimension,
-        } => {
-            assert_eq!(issuer_id.as_str(), "ISSUER-A");
-            assert_eq!(dimension, "sector");
-        }
-        other => panic!("expected MissingTag, got {other:?}"),
+#[test]
+fn new_names_need_explicit_authority_and_known_names_keep_calibrated_tags() {
+    let model = rating_model();
+    let spreads = spread_map(&[("A", 0.01), ("NEW", 0.012)]);
+    let snapshot = |auth: Option<&BTreeMap<IssuerId, IssuerProxy>>| {
+        decompose_levels(&model, &spreads, 0.005, model.as_of, auth)
+    };
+    assert!(matches!(
+        snapshot(None),
+        Err(DecompositionError::UnknownIssuer { .. })
+    ));
+    let mut authorized = BTreeMap::from([
+        proxy("NEW", tags_3d("IG", "EU", "FIN"), betas(1., vec![1.])),
+        proxy("A", tags_3d("HY", "NA", "TECH"), betas(0., vec![0.])),
+    ]);
+    let snap = snapshot(Some(&authorized)).unwrap();
+    check_buckets(&snap.by_level[0].values, &[("IG", 60.)]);
+    check_adders(&snap.adder, &[("A", -10.), ("NEW", 10.)]);
+    for bad in ["IG.EU", "IG::EU", "UNDECLARED", ""] {
+        authorized.get_mut(&IssuerId::new("NEW")).unwrap().tags = tags_3d(bad, "EU", "FIN");
+        assert!(matches!(
+            snapshot(Some(&authorized)),
+            Err(DecompositionError::InvalidProxy { .. })
+        ));
+    }
+    let mut invalid = BTreeMap::from([proxy(
+        "NEW",
+        tags_3d("IG", "EU", "FIN"),
+        betas(1., vec![1.]),
+    )]);
+    invalid
+        .get_mut(&IssuerId::new("NEW"))
+        .unwrap()
+        .source
+        .clear();
+    assert!(snapshot(Some(&invalid)).is_err());
+}
+
+#[test]
+fn configured_proxy_is_used_and_conflicting_requests_are_rejected() {
+    let mut model = rating_model();
+    let MatchingConfig::CreditHierarchical(matching) = &mut model.config.matching else {
+        panic!("hierarchical calibration")
+    };
+    matching.proxies = BTreeMap::from([proxy(
+        "NEW",
+        tags_3d("IG", "EU", "FIN"),
+        betas(1., vec![1.]),
+    )]);
+    model.validate().unwrap();
+    let spreads = spread_map(&[("A", 0.010), ("NEW", 0.012)]);
+    let configured = decompose_levels(&model, &spreads, 0.005, model.as_of, None).unwrap();
+    check_buckets(&configured.by_level[0].values, &[("IG", 60.)]);
+    check_adders(&configured.adder, &[("A", -10.), ("NEW", 10.)]);
+    assert_eq!(
+        configured.issuers[&IssuerId::new("NEW")]
+            .proxy_source
+            .as_deref(),
+        Some("credit committee")
+    );
+    let conflict = BTreeMap::from([proxy(
+        "NEW",
+        tags_3d("HY", "NA", "TECH"),
+        betas(1., vec![1.]),
+    )]);
+    assert!(matches!(
+        decompose_levels(&model, &spreads, 0.005, model.as_of, Some(&conflict)),
+        Err(DecompositionError::InvalidProxy { .. })
+    ));
+}
+
+#[test]
+fn dts_requires_positive_duration_and_spread_for_every_contributor() {
+    let model = calibrated(
+        vec![HierarchyDimension::Rating],
+        vec![1],
+        BucketWeighting::Dts,
+    );
+    // Equal durations. Spreads 100 and 300 bp give weights 1:3 and,
+    // after removing the 50 bp generic, a 200 bp bucket at this date.
+    let (name, mut new) = proxy("NEW", tags_3d("IG", "EU", "FIN"), betas(1., vec![1.]));
+    new.spread_duration = Some(5.);
+    let authorized = BTreeMap::from([(name, new)]);
+    let snapshot = decompose_levels(
+        &model,
+        &spread_map(&[("A", 0.01), ("NEW", 0.03)]),
+        0.005,
+        model.as_of,
+        Some(&authorized),
+    )
+    .unwrap();
+    check_buckets(&snapshot.by_level[0].values, &[("IG", 200.)]);
+    check_adders(&snapshot.adder, &[("A", -150.), ("NEW", 50.)]);
+    for duration in [None, Some(0.), Some(-1.), Some(f64::NAN)] {
+        let (name, mut new) = proxy("NEW", tags_3d("IG", "EU", "FIN"), betas(1., vec![1.]));
+        new.spread_duration = duration;
+        let auth = BTreeMap::from([(name, new)]);
+        assert!(
+            decompose_levels(
+                &model,
+                &spread_map(&[("A", 0.01), ("NEW", 0.012)]),
+                0.005,
+                model.as_of,
+                Some(&auth)
+            )
+            .is_err()
+        );
+    }
+    for spread in [0., -0.01, f64::NAN, f64::INFINITY] {
+        assert!(
+            decompose_levels(
+                &model,
+                &spread_map(&[("A", spread), ("B", 0.012)]),
+                0.005,
+                model.as_of,
+                None
+            )
+            .is_err()
+        );
     }
 }
 
-// Test 5: PR-3 named test — empty bucket at as_of degrades gracefully
-
-#[test]
-fn empty_bucket_at_as_of_degrades_to_zero_level() {
-    // Model has issuers spanning 'IG' and 'HY' rating buckets, but observed
-    // spreads at as_of include only IG issuers. The HY bucket should simply
-    // be absent from the resulting LevelsAtDate (as documented).
-    let mut model = base_model(vec![HierarchyDimension::Rating]);
-    model.issuer_betas = vec![
-        issuer_row(
-            "ISSUER-A",
-            tags_3d("IG", "EU", "FIN"),
-            betas(1.0, vec![1.0]),
-        ),
-        issuer_row(
-            "ISSUER-B",
-            tags_3d("HY", "EU", "FIN"),
-            betas(1.0, vec![1.0]),
-        ),
-    ];
-
-    let spreads = spread_map(&[("ISSUER-A", 1.0)]);
-    let snap = decompose_levels(
-        &model,
-        &spreads,
-        0.5,
-        create_date(2024, Month::April, 30).unwrap(),
-        None,
-    )
-    .unwrap();
-
-    assert_eq!(snap.by_level.len(), 1);
-    assert!(snap.by_level[0].values.contains_key("IG"));
-    assert!(
-        !snap.by_level[0].values.contains_key("HY"),
-        "expected HY bucket omitted (no current issuers); got {:?}",
-        snap.by_level[0].values
-    );
-}
-
-// Test 6: PR-3 named test — empty hierarchy
-
 #[test]
 fn empty_hierarchy_decomposes_to_generic_and_adder() {
-    let mut model = base_model(vec![]);
-    model.issuer_betas = vec![
-        issuer_row("ISSUER-A", IssuerTags(BTreeMap::new()), betas(1.10, vec![])),
-        issuer_row("ISSUER-B", IssuerTags(BTreeMap::new()), betas(0.90, vec![])),
-    ];
-
-    let spreads = spread_map(&[("ISSUER-A", 1.50), ("ISSUER-B", 1.10)]);
-    let generic = 0.80_f64;
+    let model = calibrated(vec![], vec![], BucketWeighting::Equal);
+    let auth = BTreeMap::from([
+        proxy("ISSUER-A", IssuerTags(BTreeMap::new()), betas(1.10, vec![])),
+        proxy("ISSUER-B", IssuerTags(BTreeMap::new()), betas(0.90, vec![])),
+    ]);
     let snap = decompose_levels(
         &model,
-        &spreads,
-        generic,
-        create_date(2024, Month::April, 30).unwrap(),
-        None,
+        &spread_map(&[("ISSUER-A", 1.50), ("ISSUER-B", 1.10)]),
+        0.80,
+        model.as_of,
+        Some(&auth),
     )
     .unwrap();
-
     assert!(snap.by_level.is_empty());
-    let a = snap.adder[&IssuerId::new("ISSUER-A")];
-    let b = snap.adder[&IssuerId::new("ISSUER-B")];
-    // adder = S - β_PC · generic
-    assert!((a - 6200.0).abs() < TOL);
-    assert!((b - 3800.0).abs() < TOL);
+    check_adders(&snap.adder, &[("ISSUER-A", 6200.), ("ISSUER-B", 3800.)]);
 }
-
-// Test 7: round-trip — decompose_levels twice, then decompose_period
 
 #[test]
 fn decompose_levels_then_decompose_period_round_trip() {
@@ -494,8 +488,8 @@ fn decompose_levels_then_decompose_period_round_trip() {
     let d1 = create_date(2024, Month::April, 30).unwrap();
     let d2 = create_date(2024, Month::May, 31).unwrap();
 
-    let snap1 = decompose_levels(&model, &s1, g1, d1, None).unwrap();
-    let snap2 = decompose_levels(&model, &s2, g2, d2, None).unwrap();
+    let snap1 = decompose_levels(&model, &s1, g1, d1, Some(&proxies())).unwrap();
+    let snap2 = decompose_levels(&model, &s2, g2, d2, Some(&proxies())).unwrap();
     let period = decompose_period(&snap1, &snap2).unwrap();
 
     assert!((snap1.generic - (7500.0)).abs() < TOL);
@@ -593,190 +587,73 @@ fn decompose_levels_then_decompose_period_round_trip() {
     );
 }
 
-// Defensive structural tests — model inconsistency, snapshot shape mismatch
-
 #[test]
-fn decompose_levels_rejects_inconsistent_betas_length() {
-    let mut model = base_model(vec![HierarchyDimension::Rating, HierarchyDimension::Region]);
-    // Wrong length: only one level beta when hierarchy has two.
-    model.issuer_betas = vec![issuer_row(
-        "ISSUER-A",
-        tags_3d("IG", "EU", "FIN"),
-        betas(1.0, vec![1.0]),
-    )];
-    let spreads = spread_map(&[("ISSUER-A", 1.0)]);
-    let err = decompose_levels(
-        &model,
-        &spreads,
-        0.5,
-        create_date(2024, Month::April, 30).unwrap(),
-        None,
-    )
-    .unwrap_err();
-    assert!(matches!(err, DecompositionError::ModelInconsistent { .. }));
+fn malformed_calibration_fails_before_peeling() {
+    let model = sample_model();
+    let spreads = spread_map(&[("A", 0.010)]);
+    let mut bad_tags = model.clone();
+    bad_tags.issuer_betas[0].tags.0.remove("sector");
+    let mut bad_betas = model.clone();
+    bad_betas.issuer_betas[0].betas.levels.pop();
+    for invalid in [bad_tags, bad_betas] {
+        assert!(invalid.validate().is_err());
+        assert!(decompose_levels(&invalid, &spreads, 0.005, model.as_of, None).is_err());
+    }
+    assert!(
+        decompose_levels(
+            &model,
+            &spread_map(&[("A", f64::NAN)]),
+            0.005,
+            model.as_of,
+            None
+        )
+        .is_err()
+    );
+    assert!(decompose_levels(&model, &spreads, f64::INFINITY, model.as_of, None).is_err());
 }
 
 #[test]
-fn decompose_levels_rejects_unknown_issuer_without_runtime_tags() {
-    let model = base_model(vec![HierarchyDimension::Rating]);
-    // ISSUER-X is in spreads but not in the model.
-    let spreads = spread_map(&[("ISSUER-X", 1.0)]);
-    let err = decompose_levels(
-        &model,
-        &spreads,
-        0.5,
-        create_date(2024, Month::April, 30).unwrap(),
-        None,
-    )
-    .unwrap_err();
-    match err {
-        DecompositionError::UnknownIssuer { issuer_id } => {
-            assert_eq!(issuer_id.as_str(), "ISSUER-X");
-        }
-        other => panic!("expected UnknownIssuer, got {other:?}"),
+fn dates_and_basis_must_match_across_snapshots() {
+    let model = rating_model();
+    let spreads = spread_map(&[("A", 0.01), ("B", 0.012)]);
+    let early = decompose_levels(&model, &spreads, 0.005, model.as_of, None).unwrap();
+    let late_date = create_date(2024, Month::April, 30).unwrap();
+    let late = decompose_levels(&model, &spreads, 0.005, late_date, None).unwrap();
+    assert!(decompose_period(&late, &early).is_err());
+    for other in [
+        sample_model(),
+        calibrated(
+            vec![HierarchyDimension::Rating],
+            vec![1],
+            BucketWeighting::Dts,
+        ),
+    ] {
+        let different = decompose_levels(&other, &spreads, 0.005, late_date, None).unwrap();
+        assert!(decompose_period(&early, &different).is_err());
     }
 }
 
 #[test]
-fn decompose_period_rejects_swapped_dates() {
-    let model = sample_model();
-    let s = spread_map(&[
-        ("ISSUER-A", 1.0),
-        ("ISSUER-B", 1.0),
-        ("ISSUER-C", 1.0),
-        ("ISSUER-D", 1.0),
-    ]);
-    let early = decompose_levels(
-        &model,
-        &s,
-        0.5,
-        create_date(2024, Month::April, 30).unwrap(),
-        None,
-    )
-    .unwrap();
-    let late = decompose_levels(
-        &model,
-        &s,
-        0.5,
-        create_date(2024, Month::May, 31).unwrap(),
-        None,
-    )
-    .unwrap();
-    let err = decompose_period(&late, &early).unwrap_err();
-    assert!(matches!(
-        err,
-        DecompositionError::DateMismatchInPeriod { .. }
-    ));
-}
-
-#[test]
-fn decompose_period_rejects_shape_mismatch() {
-    let model_a = base_model(vec![HierarchyDimension::Rating]);
-    let mut model_a = model_a;
-    model_a.issuer_betas = vec![issuer_row(
-        "ISSUER-A",
-        tags_3d("IG", "EU", "FIN"),
-        betas(1.0, vec![1.0]),
-    )];
-
-    let mut model_b = base_model(vec![HierarchyDimension::Rating, HierarchyDimension::Region]);
-    model_b.issuer_betas = vec![issuer_row(
-        "ISSUER-A",
-        tags_3d("IG", "EU", "FIN"),
-        betas(1.0, vec![1.0, 1.0]),
-    )];
-
-    let s = spread_map(&[("ISSUER-A", 1.0)]);
-    let snap_a = decompose_levels(
-        &model_a,
-        &s,
-        0.5,
-        create_date(2024, Month::April, 30).unwrap(),
-        None,
-    )
-    .unwrap();
-    let snap_b = decompose_levels(
-        &model_b,
-        &s,
-        0.5,
-        create_date(2024, Month::May, 31).unwrap(),
-        None,
-    )
-    .unwrap();
-    let err = decompose_period(&snap_a, &snap_b).unwrap_err();
-    assert!(matches!(
-        err,
-        DecompositionError::SnapshotShapeMismatch { .. }
-    ));
-}
-
-#[test]
-fn decompose_levels_excludes_folded_issuers_from_bucket_means() {
-    let mut model = base_model(vec![HierarchyDimension::Rating]);
-    model.issuer_betas = vec![
-        issuer_row(
-            "ISSUER-FOLDED",
-            tags_3d("IG", "EU", "FIN"),
-            betas(1.0, vec![0.0]),
-        ),
-        issuer_row(
-            "ISSUER-ACTIVE",
-            tags_3d("IG", "EU", "FIN"),
-            betas(1.0, vec![1.0]),
-        ),
-    ];
-    model.diagnostics.fold_ups = vec![FoldUpRecord {
-        issuer_id: IssuerId::new("ISSUER-FOLDED"),
-        level_index: 0,
-        original_bucket: "IG".to_owned(),
-        folded_to: "<root>".to_owned(),
-        reason: "test fold-up".to_owned(),
-    }];
-
-    let spreads = spread_map(&[("ISSUER-FOLDED", 0.0100), ("ISSUER-ACTIVE", 0.0010)]);
+fn folded_parent_keeps_an_active_child_on_its_own_axis() {
+    let model = calibrated(
+        vec![HierarchyDimension::Rating, HierarchyDimension::Region],
+        vec![5, 2],
+        BucketWeighting::Equal,
+    );
+    assert_eq!(model.issuer_betas[0].loadings[1].source, BetaSource::Folded);
+    assert_eq!(
+        model.issuer_betas[0].loadings[2].source,
+        BetaSource::Elected
+    );
     let snap = decompose_levels(
         &model,
-        &spreads,
-        0.0,
-        create_date(2024, Month::April, 30).unwrap(),
+        &spread_map(&[("A", 0.010), ("B", 0.012), ("C", 0.016)]),
+        0.005,
+        model.as_of,
         None,
     )
     .unwrap();
-
-    assert_eq!(snap.by_level[0].values.get("IG").copied(), Some(10.0));
-    assert_eq!(
-        snap.adder.get(&IssuerId::new("ISSUER-FOLDED")).copied(),
-        Some(100.0)
-    );
-    assert_eq!(
-        snap.adder.get(&IssuerId::new("ISSUER-ACTIVE")).copied(),
-        Some(0.0)
-    );
-}
-
-// non-finite inputs are rejected before they poison bucket means
-
-#[test]
-fn decompose_levels_rejects_non_finite_inputs() {
-    let model = sample_model();
-    let as_of = model.as_of;
-
-    // NaN spread for one issuer must be a typed error, not a poisoned cascade.
-    let mut spreads = spread_map(&[("ISSUER-A", 0.0120), ("ISSUER-B", 0.0095)]);
-    spreads.insert(IssuerId::new("ISSUER-A"), f64::NAN);
-    let err = decompose_levels(&model, &spreads, 0.0100, as_of, None)
-        .expect_err("NaN spread must be rejected");
-    assert!(
-        err.to_string().contains("ISSUER-A"),
-        "error must name the offending issuer: {err}"
-    );
-
-    // Non-finite generic is rejected too.
-    let spreads = spread_map(&[("ISSUER-A", 0.0120)]);
-    let err = decompose_levels(&model, &spreads, f64::INFINITY, as_of, None)
-        .expect_err("non-finite generic must be rejected");
-    assert!(
-        err.to_string().contains("observed_generic"),
-        "error must name the generic input: {err}"
-    );
+    assert!(snap.by_level[0].values.is_empty());
+    check_buckets(&snap.by_level[1].values, &[("IG.EU", 60.)]);
+    check_adders(&snap.adder, &[("A", -10.), ("B", 10.), ("C", 110.)]);
 }

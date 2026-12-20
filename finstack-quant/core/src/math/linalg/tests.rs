@@ -1631,7 +1631,25 @@ mod unit_tests {
 }
 
 mod ledoit_wolf_tests {
-    use super::ledoit_wolf_shrinkage;
+    use super::{ledoit_wolf_shrinkage, ledoit_wolf_shrinkage_with_multiplier};
+
+    /// For one variable with two symmetric observations ±2^600, the
+    /// population variance 2^1200 is outside binary64. Converting units
+    /// by 2^-600 gives exactly 2^600 without changing the zero intensity.
+    #[test]
+    fn ledoit_wolf_converts_units_before_restoring_covariance() {
+        let large = f64::from_bits(0x6570_0000_0000_0000);
+        let data = [large, -large];
+        let multiplier = f64::from_bits(0x1a70_0000_0000_0000);
+        let result = ledoit_wolf_shrinkage_with_multiplier(&data, 2, 1, multiplier)
+            .expect("finite converted variance");
+        assert_eq!(result.covariance, [large]);
+        assert_eq!(result.shrinkage, 0.0);
+        assert!(ledoit_wolf_shrinkage(&data, 2, 1).is_err());
+        for invalid in [0.0, -1.0, f64::INFINITY, f64::NAN] {
+            assert!(ledoit_wolf_shrinkage_with_multiplier(&[1.0, -1.0], 2, 1, invalid).is_err());
+        }
+    }
 
     /// Hand-worked golden example (arithmetic reproduced in the rustdoc).
     ///
@@ -2016,6 +2034,31 @@ mod ledoit_wolf_tests {
         assert!((cov_unbiased[0] - 10.0 / 3.0).abs() < 1e-10);
     }
 
+    /// The upper binary64 neighbor of √2 squares to more than 2.
+    /// Dividing it by the rounded √2 would nevertheless return exactly 1.
+    #[test]
+    fn covariance_pair_rejects_excess_hidden_by_unit_quotient() {
+        use super::{covariance_from_correlation, covariance_pair_correlation};
+        let upper = f64::from_bits(0x3ff6_a09e_667f_3bcd);
+        let lower = f64::from_bits(0x3ff6_a09e_667f_3bcc);
+        for invalid in [upper, -upper] {
+            assert!(covariance_pair_correlation(invalid, 1.0, 2.0).is_err());
+        }
+        assert_eq!(covariance_from_correlation(-1.0, 1.0, 2.0).unwrap(), -lower);
+        assert!(covariance_pair_correlation(-lower, 1.0, 2.0).is_ok());
+        assert_eq!(
+            covariance_from_correlation(-1.0, 300.0, 300.0).unwrap(),
+            -300.0
+        );
+        assert!(covariance_pair_correlation(-300.00000000000006, 300.0, 300.0).is_err());
+        assert!(covariance_from_correlation(1.0000000000000002, 300.0, 300.0).is_err());
+        // At the subnormal floor √3 units rounds to two, but only one fits.
+        let u = f64::from_bits(1);
+        let three = f64::from_bits(3);
+        assert_eq!(covariance_from_correlation(1.0, u, three).unwrap(), u);
+        assert!(covariance_pair_correlation(f64::from_bits(2), u, three).is_err());
+    }
+
     #[test]
     fn covariance_to_correlation_handles_scales_and_zero_axes() {
         use crate::math::linalg::covariance_to_correlation;
@@ -2053,6 +2096,152 @@ mod ledoit_wolf_tests {
 
         let constant = [3.0, 3.0, 3.0, 3.0];
         assert!(pearson_correlation_matrix(&[&a, &constant]).is_err());
+    }
+}
+
+mod quadratic_form_tests {
+    use crate::math::linalg::exact_risk_shares;
+    use crate::math::linalg::quad::{symmetric_quadratic_form_scaled, validate_quadratic_shape};
+    use crate::math::scaled::ScaledFloat;
+    use num_rational::BigRational;
+
+    #[test]
+    fn quadratic_form_workspace_validates_before_allocation() {
+        // Largest whole square and first excessive square at 512 MB
+        // for binary64 matrix storage plus 64 KiB of scratch per axis.
+        assert!(validate_quadratic_shape(23_921_881, 4_891).is_ok());
+        assert!(validate_quadratic_shape(23_931_664, 4_892).is_err());
+        assert!(validate_quadratic_shape(0, usize::MAX).is_err());
+        assert!(validate_quadratic_shape(5, 2).is_err());
+    }
+
+    #[test]
+    fn scaled_quadratic_form_preserves_effective_scores_and_exact_signed_shares() {
+        // Unit variance and a 2:1 exposure give 4:1 contributions. The
+        // common scale is 2^1500, so no physical score fits in binary64.
+        let scores = [
+            ScaledFloat::normalize(0.5, 1502),
+            ScaledFloat::normalize(0.5, 1501),
+        ];
+        let identity = [1.0, 0.0, 0.0, 1.0];
+        let form = symmetric_quadratic_form_scaled(&identity, &scores).expect("scaled scores");
+        assert_eq!(form.relative_share(0).unwrap(), Some(0.8));
+        assert_eq!(form.relative_share(1).unwrap(), Some(0.2));
+        assert_eq!(
+            form.variance_scaled(),
+            ScaledFloat {
+                significand: 0.625,
+                exponent: 3003
+            }
+        );
+        assert!(form.variance_f64().is_err());
+        let expected: Vec<BigRational> = vec!["4/5".parse().unwrap(), "1/5".parse().unwrap()];
+        let (shares, _) = exact_risk_shares(&identity, &scores).unwrap().unwrap();
+        assert_eq!(shares, expected);
+        let ordinary = [ScaledFloat::new(2.0), ScaledFloat::new(1.0)];
+        let (shares, variance) = exact_risk_shares(&identity, &ordinary).unwrap().unwrap();
+        assert_eq!(shares, expected);
+        assert_eq!(variance, BigRational::from_integer(5.into()));
+        // sqrt(5) times 2^1500 in normalized binary representation.
+        assert_eq!(
+            form.volatility_scaled().unwrap(),
+            ScaledFloat {
+                significand: 0.559_016_994_374_947_5,
+                exponent: 1502
+            }
+        );
+
+        // Ordered hedge: q = (-1/2, 5/2) before applying the common scale,
+        // total variance 2. Individual contributions can be negative.
+        let hedge = [1.0, -1.5, -1.5, 4.0];
+        let tiny = [
+            ScaledFloat::normalize(0.5, -1499),
+            ScaledFloat::normalize(0.5, -1499),
+        ];
+        let expected: Vec<BigRational> = vec!["-1/4".parse().unwrap(), "5/4".parse().unwrap()];
+        let (shares, _) = exact_risk_shares(&hedge, &tiny).unwrap().unwrap();
+        assert_eq!(shares, expected);
+        let form = symmetric_quadratic_form_scaled(&hedge, &tiny).expect("tiny scores");
+        assert_eq!(
+            form.volatility_scaled().unwrap(),
+            ScaledFloat {
+                significand: std::f64::consts::FRAC_1_SQRT_2,
+                exponent: -1499
+            }
+        );
+        assert_eq!(form.relative_share(0).unwrap(), Some(-0.25));
+        assert_eq!(form.relative_share(1).unwrap(), Some(1.25));
+        assert_eq!(
+            form.variance_scaled(),
+            ScaledFloat {
+                significand: 0.5,
+                exponent: -2998
+            }
+        );
+    }
+
+    #[test]
+    fn exact_quadratic_form_preserves_a_representable_root_beyond_variance_range() {
+        use crate::math::stats::exact::rational_sqrt;
+
+        // A unit diagonal and one score give volatility |score|. Its
+        // square is outside binary64 for either 2^600 or 2^-600.
+        for (exponent, expected) in [
+            (601, f64::from_bits(0x6570_0000_0000_0000)),
+            (-599, f64::from_bits(0x1a70_0000_0000_0000)),
+        ] {
+            let scores = [ScaledFloat::normalize(0.5, exponent)];
+            let (shares, variance) = exact_risk_shares(&[1.0], &scores).unwrap().unwrap();
+            assert_eq!(shares, [BigRational::from_integer(1.into())]);
+            assert_eq!(rational_sqrt(&variance).unwrap(), expected);
+        }
+    }
+
+    #[test]
+    fn scaled_quadratic_form_retains_low_terms_and_rejects_unsafe_shifts() {
+        // For an all-ones matrix the first two scores cancel, leaving
+        // variance 2^-4000 and the entire net risk on the third coordinate.
+        let hedge = [
+            ScaledFloat::normalize(0.5, 2001),
+            ScaledFloat::normalize(-0.5, 2001),
+            ScaledFloat::normalize(0.5, -1999),
+        ];
+        let form = symmetric_quadratic_form_scaled(&[1.0; 9], &hedge).expect("low terms");
+        assert_eq!(
+            form.volatility_scaled().unwrap(),
+            ScaledFloat {
+                significand: 0.5,
+                exponent: -1999
+            }
+        );
+        assert_eq!(form.relative_share(2).unwrap(), Some(1.0));
+        assert_eq!(exact_risk_shares(&[1.0; 4], &hedge[..2]).unwrap(), None);
+        assert_eq!(exact_risk_shares(&[], &[]).unwrap(), None);
+        assert!(exact_risk_shares(&[1.0; 4], &hedge).is_err());
+        assert!(exact_risk_shares(&[-1.0], &hedge[..1]).is_err());
+        assert!(exact_risk_shares(&[f64::NAN], &hedge[..1]).is_err());
+        for invalid in [
+            ScaledFloat {
+                significand: 0.5,
+                exponent: i32::MIN,
+            },
+            ScaledFloat {
+                significand: 0.5,
+                exponent: 4097,
+            },
+            ScaledFloat {
+                significand: f64::INFINITY,
+                exponent: 0,
+            },
+            ScaledFloat {
+                significand: 1.0,
+                exponent: 0,
+            },
+        ] {
+            assert!(invalid.to_rational().is_err());
+            assert!(symmetric_quadratic_form_scaled(&[1.0], &[invalid]).is_err());
+            assert!(exact_risk_shares(&[1.0], &[invalid]).is_err());
+        }
     }
 
     #[test]

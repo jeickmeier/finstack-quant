@@ -205,6 +205,7 @@ class _RustNames:
     wire_tags: dict[str, set[str]] = field(default_factory=lambda: defaultdict(set))
     traits: dict[str, set[str]] = field(default_factory=lambda: defaultdict(set))
     implementations: dict[str, set[str]] = field(default_factory=lambda: defaultdict(set))
+    deref_targets: set[tuple[str, str]] = field(default_factory=set)
     aliases: set[tuple[str, str]] = field(default_factory=set)
     reexports: set[tuple[str, str]] = field(default_factory=set)
 
@@ -333,7 +334,12 @@ def _scan_crate(crate: str) -> _RustNames:
                 trait = impl["trait"]
                 body = code[impl.end() : end - 1]
                 if trait:
-                    index.implementations[name].add(trait.rsplit("::", 1)[-1])
+                    trait_name = trait.rsplit("::", 1)[-1]
+                    index.implementations[name].add(trait_name)
+                    if trait_name == "Deref":
+                        target = re.search(r"\btype\s+Target\s*=\s*(?:\w+::)*(\w+)\s*;", body)
+                        if target:
+                            index.deref_targets.add((name, target[1]))
                     pattern = _METHOD
                 else:
                     pattern = _FUNCTION
@@ -382,6 +388,7 @@ def _rust_index(crates: tuple[str, ...]) -> _RustNames:
         index.functions.update(children.functions)
         index.types.update(children.types)
         index.aliases.update(children.aliases)
+        index.deref_targets.update(children.deref_targets)
         index.reexports.update(children.reexports)
         for table in ("members", "fields", "flattened", "variants", "wire_tags", "traits", "implementations"):
             for name, values in getattr(children, table).items():
@@ -398,6 +405,11 @@ def _rust_index(crates: tuple[str, ...]) -> _RustNames:
     alias_tables = (index.members, index.fields, index.flattened, index.variants, index.wire_tags)
     while True:
         count = sum(len(values) for table in alias_tables for values in table.values())
+        # Rust auto-dereferences field access. Only public fields of a
+        # concrete Target qualify, never its constructors or associated items.
+        for owner, target in index.deref_targets:
+            index.fields[owner].update(index.fields.get(target, ()))
+            index.members[owner].update(index.fields[owner])
         for target, alias in index.aliases:
             for table in alias_tables:
                 table[alias].update(table.get(target, ()))

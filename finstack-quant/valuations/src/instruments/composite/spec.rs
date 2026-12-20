@@ -6,7 +6,7 @@ use super::reporting::CompositeRebalanceResult;
 use super::spec_support::{
     CompositeLegSpec, CompositeMarketObservation, CompositeState, MAX_COMPOSITE_DEPTH,
     MAX_COMPOSITE_LEGS, MIN_ABS_INPUT, RebalanceRule, WeightingMethod, convert_amount, leg_index,
-    normalized_scores, sample_std_dev, unit_pnl_series, validate_history,
+    normalized_scores, unit_pnl_series, validate_history,
 };
 use crate::instruments::json_loader::InstrumentJson;
 use crate::instruments::{Instrument, PricingOptions};
@@ -16,6 +16,7 @@ use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::expr::{CompiledExpr, Expr, SimpleContext};
 use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::math::stats::exact::sample_volatility;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::types::Attributes;
 use finstack_quant_core::types::InstrumentId;
@@ -29,12 +30,44 @@ thread_local! {
     pub(super) static DEFINITION_HASHES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// Sample standard deviation (n-1) of unit P&L annualized by `sqrt(annualization_factor)`.
+/// Annualize unit P&L sample variance before rounding its square root.
 ///
 /// Shared by volatility weighting and the user-defined `leg.{id}.volatility` column
 /// so both record one definition.
 fn annualized_volatility(pnl: &[f64], annualization_factor: f64) -> Result<f64> {
-    Ok(sample_std_dev(pnl)? * annualization_factor.sqrt())
+    if pnl.len() < 2 || pnl.iter().any(|value| !value.is_finite()) {
+        return Err(Error::Validation(
+            "unit-P&L volatility requires at least two finite observations".to_string(),
+        ));
+    }
+    sample_volatility(pnl, annualization_factor)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unit_pnl_annualization_preserves_sample_scale_and_validation() -> Result<()> {
+        // Two observations separated by u have sample variance u²/2. With
+        // u the smallest subnormal, eight periods give exactly 2u annually.
+        let pnl = [0.0, f64::from_bits(1)];
+        assert_eq!(annualized_volatility(&pnl, 8.0)?.to_bits(), 2);
+        // At half a period the exact root is u/2, a tie with zero.
+        assert!(matches!(
+            annualized_volatility(&pnl, 0.5),
+            Err(Error::Internal(message))
+                if message == "sample projection outside the finite nonzero binary64 range"
+        ));
+        for invalid in [&[][..], &[1.0], &[1.0, f64::NAN], &[f64::INFINITY, 0.0]] {
+            assert!(matches!(
+                annualized_volatility(invalid, 252.0),
+                Err(Error::Validation(message))
+                    if message == "unit-P&L volatility requires at least two finite observations"
+            ));
+        }
+        Ok(())
+    }
 }
 
 /// Market, date and pricing options used when weighting prices the legs.

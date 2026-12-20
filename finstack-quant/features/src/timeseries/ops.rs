@@ -3,8 +3,8 @@
 use super::advanced;
 use super::advanced::{drawdown, exponential_decay_weights};
 use crate::types::{
-    f64_param, finite, impl_op_enum, reject_unknown_params, required_f64_param, usize_param,
-    validate_lengths, validate_output, window_params,
+    f64_param, finite, impl_op_enum, map_numeric_error, reject_unknown_params, required_f64_param,
+    usize_param, validate_lengths, validate_output, window_params,
 };
 use finstack_quant_core::math::{
     proportional_change, stable_signed_log_ratio,
@@ -211,7 +211,7 @@ enum PreparedOp {
     Drawdown,
     Decay {
         window: usize,
-        decay: f64,
+        log_decay: f64,
     },
     EwmaMean(f64),
     EwmaVol(f64),
@@ -277,7 +277,7 @@ impl PreparedOp {
                 }
                 Ok(Self::Decay {
                     window,
-                    decay: (-std::f64::consts::LN_2 / half_life).exp(),
+                    log_decay: -std::f64::consts::LN_2 / half_life,
                 })
             }
             TimeSeriesOp::EwmaMean => Ok(Self::EwmaMean(ewma_alpha(params)?)),
@@ -310,8 +310,8 @@ fn transform_entity(
             min_periods,
         } => rolling(values, indices, window, min_periods, output, op),
         PreparedOp::Drawdown => drawdown(values, indices, output),
-        PreparedOp::Decay { window, decay } => {
-            exponential_decay_weights(values, indices, window, decay, output);
+        PreparedOp::Decay { window, log_decay } => {
+            exponential_decay_weights(values, indices, window, log_decay, output);
             Ok(())
         }
         PreparedOp::EwmaMean(alpha) => ewma_scan(values, indices, alpha, output, |_, state, _| {
@@ -427,15 +427,6 @@ enum RollingOp {
     Hampel(f64),
 }
 
-fn map_numeric_error(idx: usize, err: Error) -> Error {
-    match err {
-        Error::Internal(msg) => {
-            Error::Validation(format!("non-finite feature result at row {idx}: {msg}"))
-        }
-        other => other,
-    }
-}
-
 fn rolling(
     values: &[Option<f64>],
     indices: &[usize],
@@ -452,11 +443,14 @@ fn rolling(
         RollingOp::Kurtosis => min_periods.max(4),
         _ => min_periods,
     };
+    let mut finite_values = Vec::new();
     for (idx, window_indices) in crate::index::trailing_windows(indices, window) {
-        let mut finite_values = window_indices
-            .iter()
-            .filter_map(|window_idx| finite(values[*window_idx]))
-            .collect::<Vec<_>>();
+        finite_values.clear();
+        finite_values.extend(
+            window_indices
+                .iter()
+                .filter_map(|window_idx| finite(values[*window_idx])),
+        );
         if finite_values.len() < required {
             output[idx] = None;
             continue;
@@ -472,8 +466,8 @@ fn rolling(
             RollingOp::Std => {
                 stats::std_dev(&finite_values).map_err(|e| map_numeric_error(idx, e))?
             }
-            RollingOp::Min => finite_values.into_iter().reduce(f64::min),
-            RollingOp::Max => finite_values.into_iter().reduce(f64::max),
+            RollingOp::Min => finite_values.iter().copied().reduce(f64::min),
+            RollingOp::Max => finite_values.iter().copied().reduce(f64::max),
             RollingOp::Zscore => match finite(values[idx]) {
                 Some(val) => {
                     let cs = stats::CenterScale::fit(&finite_values)
@@ -516,7 +510,7 @@ fn rolling(
                 }
             }
             RollingOp::Hampel(threshold) => {
-                advanced::hampel_value(finite(values[idx]), &finite_values, threshold)
+                advanced::hampel_value(finite(values[idx]), &mut finite_values, threshold)
                     .map_err(|e| map_numeric_error(idx, e))?
             }
         };

@@ -44,7 +44,7 @@ pub(super) fn anchor_levels(
     betas: &BTreeMap<IssuerId, IssuerBetas>,
     folded: &BTreeMap<IssuerId, Vec<bool>>,
     weights: &BTreeMap<IssuerId, f64>,
-) -> AnchorOutcome {
+) -> Result<AnchorOutcome> {
     let num_levels = hierarchy.levels.len();
     let betas_ref: BTreeMap<&IssuerId, &IssuerBetas> = betas.iter().collect();
     let peel =
@@ -56,7 +56,7 @@ pub(super) fn anchor_levels(
             folded,
             num_levels,
             weights,
-        });
+        })?;
     let by_level: Vec<LevelAnchor> = peel
         .by_level
         .into_iter()
@@ -68,13 +68,13 @@ pub(super) fn anchor_levels(
         })
         .collect();
 
-    AnchorOutcome {
+    Ok(AnchorOutcome {
         levels: LevelsAtAnchor {
             pc: generic_at_asof,
             by_level,
         },
         adder: peel.adder,
-    }
+    })
 }
 
 /// Canonical factor ID order: PC first, then bucket factors sorted lexicographically.
@@ -139,7 +139,7 @@ fn sample_or_repaired_covariance(
     label: &str,
 ) -> Result<SampleCovarianceOutcome> {
     let n = aligned.factor_ids.len();
-    let mut stds = Vec::with_capacity(n);
+    let mut variances = Vec::with_capacity(n);
     let mut positive_indices = Vec::new();
     for (idx, fid) in aligned.factor_ids.iter().enumerate() {
         let var = *factor_variances.get(fid).ok_or_else(|| {
@@ -148,11 +148,9 @@ fn sample_or_repaired_covariance(
                 fid.as_str()
             ))
         })?;
+        variances.push(var);
         if var > 0.0 {
-            stds.push(var.sqrt());
             positive_indices.push(idx);
-        } else {
-            stds.push(0.0);
         }
     }
 
@@ -186,7 +184,7 @@ fn sample_or_repaired_covariance(
                 full_corr[i][j] = Some(entry);
             }
         }
-        d_rho_d(&stds, &rho_full, n)
+        d_rho_d(&variances, &rho_full, n)?
     };
 
     let mut data = cov_data;
@@ -328,6 +326,7 @@ pub(super) fn assemble_factor_model_config(
 
     let matching = MatchingConfig::CreditHierarchical(CreditHierarchicalConfig {
         horizon_years: 1.0,
+        proxies: BTreeMap::new(),
         dependency_filter: Default::default(),
         hierarchy: hierarchy.clone(),
         issuer_betas: issuer_betas.to_vec(),
@@ -405,7 +404,7 @@ pub(super) fn build_vol_state(
     covariance: &FactorCovarianceMatrix,
     issuer_betas: &[IssuerBetaRow],
     vol_model: VolModelChoice,
-) -> VolState {
+) -> Result<VolState> {
     let make_model = |variance: f64| match vol_model {
         VolModelChoice::Sample => VolModel::Sample { variance },
         VolModelChoice::Ewma { .. } => VolModel::Ewma { variance },
@@ -416,19 +415,17 @@ pub(super) fn build_vol_state(
         .enumerate()
         .map(|(i, fid)| (fid.clone(), make_model(covariance.variance_at(i))))
         .collect();
-    let idiosyncratic = issuer_betas
-        .iter()
-        .map(|row| {
-            (
-                row.issuer_id.clone(),
-                make_model(row.adder_vol_annualized.powi(2)),
-            )
-        })
-        .collect();
-    VolState {
+    let mut idiosyncratic = BTreeMap::new();
+    for row in issuer_betas {
+        idiosyncratic.insert(
+            row.issuer_id.clone(),
+            make_model(row.residual_variance(1.0)?),
+        );
+    }
+    Ok(VolState {
         factors,
         idiosyncratic,
-    }
+    })
 }
 
 pub(super) fn build_diagnostics(
@@ -450,9 +447,8 @@ pub(super) fn build_diagnostics(
         *mode_counts.entry(key.to_owned()).or_insert(0) += 1;
     }
 
-    // R² histogram: 5 bins [0.0, 0.2, 0.4, 0.6, 0.8, 1.0]. Values < 0 fall into
-    // the lowest bin; values > 1 (rare in OLS but possible if mean-shifted) fall
-    // into the highest. Bin keys are stable strings for deterministic JSON.
+    // Keep the five nonnegative bins. A through-origin application can have
+    // negative R², which receives a separate bin whenever observed.
     let r_squared_histogram = if fit_quality.is_empty() {
         None
     } else {
@@ -467,8 +463,10 @@ pub(super) fn build_diagnostics(
             hist.insert(label.to_owned(), 0);
         }
         for fq in fit_quality.values() {
-            let r2 = fq.r_squared.clamp(0.0, 1.0);
-            let key = if r2 < 0.2 {
+            let r2 = fq.r_squared;
+            let key = if r2 < 0.0 {
+                "(-inf,0.0)"
+            } else if r2 < 0.2 {
                 "[0.0,0.2)"
             } else if r2 < 0.4 {
                 "[0.2,0.4)"

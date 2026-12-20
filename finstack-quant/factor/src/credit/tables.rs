@@ -3,15 +3,16 @@
 use super::decomposition::{LevelsAtDate, PeriodDecomposition};
 use super::hierarchy::{CreditFactorModel, HierarchyDimension, dimension_key};
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
-use finstack_quant_core::wire::serde_label;
+use finstack_quant_core::wire::{serde_label, serde_tag};
 use finstack_quant_core::{Error, Result};
 use std::collections::BTreeMap;
 
 impl CreditFactorModel {
     /// Export issuer beta rows with their calibration labels and fit statistics.
     ///
-    /// Rows follow stored issuer order. Tags and level betas use compact JSON
-    /// text. Numeric columns retain missing fit statistics and use null for
+    /// Rows follow stored issuer order. Tags, level betas and loading decisions
+    /// use compact JSON. Residual volatility sources use the variant name.
+    /// Numeric columns retain missing fit statistics and use null for
     /// non-finite values.
     ///
     /// # Errors
@@ -25,6 +26,7 @@ impl CreditFactorModel {
         let mut modes = Vec::with_capacity(count);
         let mut beta_pc = Vec::with_capacity(count);
         let mut beta_levels = Vec::with_capacity(count);
+        let mut loadings = Vec::with_capacity(count);
         let mut adder_at_anchor = Vec::with_capacity(count);
         let mut adder_vol_annualized = Vec::with_capacity(count);
         let mut adder_vol_source = Vec::with_capacity(count);
@@ -38,9 +40,10 @@ impl CreditFactorModel {
             modes.push(Some(serde_label(&row.mode)?));
             beta_pc.push(finite_cell(row.betas.pc));
             beta_levels.push(Some(json_text(&row.betas.levels)?));
+            loadings.push(Some(json_text(&row.loadings)?));
             adder_at_anchor.push(finite_cell(row.adder_at_anchor));
             adder_vol_annualized.push(finite_cell(row.adder_vol_annualized));
-            adder_vol_source.push(Some(serde_label(&row.adder_vol_source)?));
+            adder_vol_source.push(Some(serde_tag(&row.adder_vol_source)?));
             r_squared.push(
                 row.fit_quality
                     .as_ref()
@@ -57,6 +60,7 @@ impl CreditFactorModel {
                 TableColumn::new("mode", TableColumnData::NullableString(modes)),
                 TableColumn::new("beta_pc", TableColumnData::NullableFloat64(beta_pc)),
                 TableColumn::new("beta_levels", TableColumnData::NullableString(beta_levels)),
+                TableColumn::new("loadings", TableColumnData::NullableString(loadings)),
                 TableColumn::new(
                     "adder_at_anchor",
                     TableColumnData::NullableFloat64(adder_at_anchor),
@@ -234,6 +238,8 @@ mod tests {
     fn credit_bucket_table_preserves_order_and_null_cells() {
         let date = Date::from_calendar_date(2024, Month::June, 30).expect("test date");
         let snapshot = LevelsAtDate {
+            basis: "test".into(),
+            issuers: BTreeMap::new(),
             date,
             generic: 0.0,
             by_level: vec![LevelValuesAtDate {
@@ -276,6 +282,8 @@ mod tests {
         let from = Date::from_calendar_date(2024, Month::June, 30).expect("test date");
         let to = Date::from_calendar_date(2024, Month::July, 1).expect("test date");
         let deltas = PeriodDecomposition {
+            entered_issuers: vec![],
+            exited_issuers: vec![],
             from,
             to,
             d_generic: 0.0,

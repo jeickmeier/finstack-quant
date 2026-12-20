@@ -40,7 +40,7 @@ impl TwoPartCenter {
         let offset = if cs.is_constant() {
             0.0
         } else {
-            ldexp(cs.mean_scaled(), cs.exp())
+            ldexp(cs.mean_scaled(), cs.exponent())
         };
         if !cs.origin().is_finite() || !offset.is_finite() {
             return Err(Error::Internal(
@@ -223,7 +223,10 @@ pub fn full_spectrum_variance_shares(singular_values: &[f64]) -> Result<Vec<f64>
     }
     let mut shares: Vec<f64> = singular_values
         .iter()
-        .map(|&s| (s / largest).powi(2))
+        .map(|&s| {
+            let ratio = s / largest;
+            ratio * ratio
+        })
         .collect();
     let total = neumaier_sum(shares.iter().copied())?;
     if !total.is_finite() || total <= 0.0 {

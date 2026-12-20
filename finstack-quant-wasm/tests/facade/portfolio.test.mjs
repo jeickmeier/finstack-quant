@@ -10,6 +10,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { createWireCodec } from '../../codec/codec.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PKG_DIR = join(__dirname, '..', '..', 'pkg');
@@ -95,6 +96,7 @@ const EXPORTED_KEYS = [
   'schema',
   'twrrLinked',
   'twrrModifiedDietz',
+  'validateWeightAllocationResult',
   'valuePortfolio',
   'valuePortfolioWithMetrics',
 ];
@@ -175,6 +177,142 @@ test('creditAllocation rejects stale facilities and malformed requests', () => {
   assert.throws(() => portfolio.creditAllocation(JSON.stringify(spec)), TypeError);
 });
 
+const allocationCases = JSON.parse(
+  readFileSync(
+    new URL(
+      '../../../finstack-quant/portfolio/tests/fixtures/allocation_cases.json',
+      import.meta.url
+    ),
+    'utf8'
+  )
+);
+
+for (const [name, expected] of Object.entries(allocationCases)) {
+  test(`allocateWeights preserves the admitted source and matches ${name}`, () => {
+    for (const input of [expected.request, JSON.stringify(expected.request)]) {
+      const actual = portfolio.allocateWeights(input);
+      assert.deepEqual(actual.source, expected.request);
+      const restored = portfolio.validateWeightAllocationResult(
+        typeof input === 'string' ? JSON.stringify(actual) : actual
+      );
+      assert.deepEqual(restored, actual);
+      assert.deepEqual(
+        portfolio.schema.validate('weight_allocation_result.schema.json', actual),
+        []
+      );
+      assert.deepEqual(
+        actual.allocations.map((row) => row.capital),
+        expected.capital
+      );
+      for (const [index, weight] of expected.weights.entries()) {
+        assert.ok(Math.abs(actual.allocations[index].weight - weight) <= expected.weight_tolerance);
+      }
+      if (expected.volatility) {
+        assert.deepEqual(
+          actual.allocations.map((row) => row.volatility),
+          expected.volatility
+        );
+      }
+      if ('sweeps' in expected) {
+        assert.equal(actual.diagnostics.risk_budget.sweeps, expected.sweeps);
+      }
+      if (expected.residuals) {
+        assert.deepEqual(
+          actual.allocations.map((row) => row.risk_contribution),
+          [0.5, 0.5]
+        );
+        assert.deepEqual(
+          actual.allocations.map((row) => row.risk_contribution_residual),
+          expected.residuals
+        );
+        assert.equal(
+          actual.diagnostics.risk_budget.max_relative_error,
+          expected.max_relative_error
+        );
+      }
+    }
+  });
+}
+
+test('allocateWeights rejects stale samples, incomplete axes, oversized rows and unresolved precision', () => {
+  const inverse = allocationCases.inverse_subnormal.request;
+  const risk = allocationCases.risk_initial.request;
+  const missingSource = portfolio.allocateWeights(risk);
+  delete missingSource.source;
+  assert.ok(
+    portfolio.schema.validate('weight_allocation_result.schema.json', missingSource).length
+  );
+  const invalid = (error) => error.kind === 'validation';
+  for (const field of ['sampling', 'cutoff', 'flows', 'fees']) {
+    const sample = { ...inverse.sample };
+    delete sample[field];
+    assert.throws(() => portfolio.allocateWeights({ ...inverse, sample }), invalid);
+  }
+  assert.throws(
+    () =>
+      portfolio.allocateWeights({
+        ...inverse,
+        sample: { ...inverse.sample, cutoff: '2025-01-02' },
+      }),
+    invalid
+  );
+  for (const field of ['column_ids', 'return_basis', 'cutoff', 'currency']) {
+    const covariance = { ...risk.covariance };
+    delete covariance[field];
+    assert.throws(() => portfolio.allocateWeights({ ...risk, covariance }), invalid);
+  }
+  for (const bad of [{ column_ids: ['b', 'a'] }, { values: [[1, 0], [0]] }]) {
+    assert.throws(
+      () => portfolio.allocateWeights({ ...risk, covariance: { ...risk.covariance, ...bad } }),
+      invalid
+    );
+  }
+  assert.throws(
+    () =>
+      portfolio.allocateWeights({
+        ...risk,
+        covariance: { ...risk.covariance, values: [Array(4096).fill(0)] },
+      }),
+    (error) => error.kind === 'validation' && /covariance axis/.test(error.message)
+  );
+  assert.throws(
+    () =>
+      portfolio.allocateWeights({
+        ...risk,
+        risk_budget_controls: { tolerance: 1e-30, max_sweeps: 10 },
+      }),
+    (error) => error.kind === 'computation' && /did not converge/.test(error.message)
+  );
+  assert.throws(
+    () =>
+      portfolio.allocateWeights({
+        ...allocationCases.equal_large.request,
+        strategies: [{ id: 'a' }, { id: 'b' }, { id: 'c' }],
+      }),
+    (error) => error.kind === 'computation'
+  );
+});
+
+test('allocation replay rejects contradictions that pass structural validation', () => {
+  const fixed = portfolio.allocateWeights(allocationCases.fixed_ordinary.request);
+  fixed.allocations[0].weight = 0.99;
+  fixed.allocations[1].weight = 0.01;
+  const risk = portfolio.allocateWeights(allocationCases.risk_initial.request);
+  risk.diagnostics.risk_budget.max_relative_error = 0;
+  const inverse = portfolio.allocateWeights(allocationCases.inverse_subnormal.request);
+  inverse.source.strategies[0].returns[1] = 1e-323;
+  for (const tampered of [fixed, risk, inverse]) {
+    assert.deepEqual(
+      portfolio.schema.validate('weight_allocation_result.schema.json', tampered),
+      []
+    );
+    assert.throws(
+      () => portfolio.validateWeightAllocationResult(tampered),
+      (error) => error.kind === 'validation'
+    );
+  }
+});
+
 test('allocateWeights solves CCD risk budgeting, exact 7e28 apportionment, and distinguishes validation vs computation errors', () => {
   const rb = portfolio.allocateWeights({
     scheme: 'risk_budget',
@@ -186,6 +324,10 @@ test('allocateWeights solves CCD risk budgeting, exact 7e28 apportionment, and d
     ],
     covariance: {
       strategy_ids: ['a', 'b'],
+      column_ids: ['a', 'b'],
+      cutoff: '2025-01-03',
+      currency: 'USD',
+      return_basis: 'simple_total_return',
       values: [
         [1.0, -1.5],
         [-1.5, 4.0],
@@ -195,8 +337,8 @@ test('allocateWeights solves CCD risk budgeting, exact 7e28 apportionment, and d
     },
     risk_budget_controls: { tolerance: 1e-10, max_sweeps: 1000 },
   });
-  assert.ok(Math.abs(rb.allocations[0].weight - 2 / 3) <= 1e-12);
-  assert.ok(Math.abs(rb.allocations[1].weight - 1 / 3) <= 1e-12);
+  assert.ok(Math.abs(rb.allocations[0].weight - 0.6666666666666666) <= 1e-12);
+  assert.ok(Math.abs(rb.allocations[1].weight - 0.3333333333333333) <= 1e-12);
   assert.equal(rb.allocations[0].capital, '666.67');
   assert.equal(rb.allocations[1].capital, '333.33');
   assert.equal(rb.diagnostics.risk_budget.sweeps, 0);
@@ -228,6 +370,10 @@ test('allocateWeights solves CCD risk budgeting, exact 7e28 apportionment, and d
         ],
         covariance: {
           strategy_ids: ['a', 'b'],
+          column_ids: ['a', 'b'],
+          cutoff: '2025-01-03',
+          currency: 'USD',
+          return_basis: 'simple_total_return',
           values: [
             [1.0, 1.0],
             [1.0, 1.0],
@@ -266,6 +412,10 @@ test('allocateWeights solves CCD risk budgeting, exact 7e28 apportionment, and d
         ],
         covariance: {
           strategy_ids: ['a', 'b'],
+          column_ids: ['a', 'b'],
+          cutoff: '2025-01-03',
+          currency: 'USD',
+          return_basis: 'simple_total_return',
           values: [
             [1.0, -0.999999],
             [-0.999999, 1.0],
@@ -1232,9 +1382,14 @@ test('portfolio.brinsonFachler and carinoLink return structured attributions', (
 test('portfolio.twrrModifiedDietz treats omitted cashflows as none and rejects unknown keys', () => {
   const bare = { beginning_market_value: 100.0, ending_market_value: 110.0 };
   assert.ok(Math.abs(portfolio.twrrModifiedDietz(JSON.stringify(bare)) - 0.1) < 1e-15);
+  assert.equal(portfolio.twrrModifiedDietz(JSON.stringify({ ...bare, cashflows: [] })), 0.1);
+  assert.throws(
+    () => portfolio.twrrModifiedDietz({ beginning_market_value: 1, ending_market_value: 1e-20 }),
+    /partial loss/
+  );
   assert.equal(
-    portfolio.twrrModifiedDietz(JSON.stringify({ ...bare, cashflows: [] })),
-    portfolio.twrrModifiedDietz(JSON.stringify(bare))
+    portfolio.twrrModifiedDietz({ beginning_market_value: 1, ending_market_value: 0 }),
+    -1
   );
   assert.throws(
     () => portfolio.twrrModifiedDietz(JSON.stringify({ ...bare, bogus: 1 })),
@@ -1250,7 +1405,7 @@ test('portfolio.twrrLinked returns a structured linked return', () => {
   assert.equal(linked.start, '2021-01-01');
   assert.equal(linked.end, '2023-01-01');
   assert.ok(Math.abs(linked.cumulative - 0.0815) < 1e-12);
-  assert.ok(Math.abs(linked.annualised - (1.0815 ** 0.5 - 1)) < 1e-12);
+  assert.ok(Math.abs(linked.annualised - 0.039951921965626254) < 1e-12);
   assert.equal(linked.is_annualised, true);
   assert.equal(linked.terminal_loss, false);
   assert.equal(linked.num_periods, 2);
@@ -1259,7 +1414,35 @@ test('portfolio.twrrLinked returns a structured linked return', () => {
   assert.equal(short.annualised, null);
 });
 
+test('linked returns preserve status through the bundled wire codec', () => {
+  const fixture = new URL(
+    '../../../finstack-quant/portfolio/tests/data/linked_return_status.json',
+    import.meta.url
+  );
+  const codec = createWireCodec(facade.schema.get('linked_return.schema.json', 'bundled'));
+  for (const { returns, dates, expected } of JSON.parse(readFileSync(fixture, 'utf8'))) {
+    const linked = portfolio.twrrLinked(returns, dates);
+    for (const actual of [linked, codec.parse(codec.stringify(linked))]) {
+      for (const [key, value] of Object.entries(expected)) {
+        if (key === 'annualised' && ![null, -1, 1e-17].includes(value)) {
+          assert.ok(Math.abs(actual[key] - value) <= 4e-16);
+        } else {
+          assert.equal(actual[key], value, key);
+        }
+      }
+    }
+  }
+});
+
 test('portfolio.twrrLinked rejects an invalid date grid', () => {
+  assert.throws(() => portfolio.twrrLinked([-1, 0.1], ['2021-01-01', '2021-07-01', '2022-01-01']));
+  assert.throws(() =>
+    portfolio.twrrLinked([1e308, 1e308], ['2021-01-01', '2021-07-01', '2022-01-01'])
+  );
+  assert.throws(
+    () => portfolio.twrrLinked([Number.MIN_VALUE], ['2021-01-01', '2024-01-01']),
+    /underflow/
+  );
   assert.throws(
     () => portfolio.twrrLinked([0.05, 0.03], ['2024-01-01', '2025-01-01']),
     (error) => error.name === 'FinstackError' && error.kind === 'validation'

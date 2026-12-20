@@ -185,8 +185,7 @@ pub fn compute_impaired_ecl(
         recovery.date,
         DayCountContext::default(),
     )?;
-    let discount_factor = Compounding::Periodic(std::num::NonZeroU32::MIN)
-        .df_from_rate(eir, time_to_recovery_years)?;
+    let discount_factor = Compounding::ANNUAL.df_from_rate(eir, time_to_recovery_years)?;
     let factor_decimal = Decimal::from_f64_retain(discount_factor)
         .filter(|factor| *factor > Decimal::ZERO)
         .ok_or_else(|| invalid("Impaired recovery discount factor is not representable"))?;

@@ -11,6 +11,7 @@ use crate::{
     scaled_levels,
     series::adf::{tau_critical_values, tau_probability, tau_statistic},
 };
+use finstack_quant_core::math::elementary;
 use finstack_quant_core::{Error, Result, math::stats::LeastSquares};
 use nalgebra::{DMatrix, Dyn, linalg::SVD};
 use schemars::JsonSchema;
@@ -381,10 +382,11 @@ pub fn johansen(x: &[f64], spec: &JohansenSpec) -> Result<JohansenTest> {
     }
     let weights = axes * lagged.v_t.ok_or_else(decomposition_error)?;
     let (min_exp, max_exp) = scales.iter().fold((i32::MAX, i32::MIN), |(lo, hi), &s| {
-        let exp = s.log2().round() as i32;
+        let (_, exp) = libm::frexp(s);
         (lo.min(exp), hi.max(exp))
     });
-    let ref_scale = 2.0_f64.powi(min_exp + (max_exp - min_exp) / 2);
+    // scaled_levels uses exact powers of two, including subnormals.
+    let ref_scale = libm::scalbn(0.5, min_exp + (max_exp - min_exp) / 2);
     let mut vectors = Vec::with_capacity(k);
     for row in weights.row_iter() {
         let mut vector: Vec<_> = row
@@ -420,11 +422,11 @@ pub fn johansen(x: &[f64], spec: &JohansenSpec) -> Result<JohansenTest> {
                     max_eigen_critical_1pct,
                 ],
             ) = critical_values(spec.regression, k - rank);
-            let max_eigen = -(n as f64) * (-eigenvalues[rank]).ln_1p();
+            let max_eigen = -(n as f64) * elementary::log1p(-eigenvalues[rank]);
             let trace = -(n as f64)
                 * eigenvalues[rank..]
                     .iter()
-                    .map(|&v| (-v).ln_1p())
+                    .map(|&v| elementary::log1p(-v))
                     .sum::<f64>();
             JohansenRank {
                 rank,

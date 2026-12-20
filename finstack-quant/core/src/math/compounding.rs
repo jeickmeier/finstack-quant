@@ -40,6 +40,8 @@
 //! - Brigo, D., & Mercurio, F. (2006). *Interest Rate Models - Theory and Practice*
 //!   (2nd ed.). Springer. Chapter 1 (Definitions and Notation). `docs/REFERENCES.md#brigo-mercurio-2006-interest-rate-models`
 
+use super::elementary::{exp, expm1, log, log1p};
+use super::log_ratio::scale_mul_exp;
 use serde::{Deserialize, Serialize};
 use std::num::NonZeroU32;
 
@@ -112,6 +114,9 @@ const fn nonzero_u32(n: u32) -> NonZeroU32 {
 }
 
 impl Compounding {
+    /// Annual compounding (n=1) for effective annual rates.
+    pub const ANNUAL: Self = Compounding::Periodic(NonZeroU32::MIN);
+
     /// Semi-annual compounding (n=2).
     ///
     /// Standard for US Treasury bonds and most US corporate bonds.
@@ -178,14 +183,14 @@ impl Compounding {
                 if t == 0.0 || rate == 0.0 {
                     return Ok(1.0);
                 }
-                (-rate * t).exp()
+                exp(-rate * t)
             }
             Compounding::Periodic(_) => {
                 let c = self.instantaneous_rate(rate)?;
                 if t == 0.0 || rate == 0.0 {
                     return Ok(1.0);
                 }
-                (-c * t).exp()
+                exp(-c * t)
             }
             Compounding::Simple => {
                 let denominator = rate.mul_add(t, 1.0);
@@ -260,9 +265,9 @@ impl Compounding {
             }
             Compounding::Continuous | Compounding::Periodic(_) => {
                 let ln_df = if (df - 1.0).abs() < 0.5 {
-                    (df - 1.0).ln_1p()
+                    log1p(df - 1.0)
                 } else {
-                    df.ln()
+                    log(df)
                 };
                 if !ln_df.is_finite() {
                     return Err(crate::Error::Validation(format!(
@@ -285,7 +290,7 @@ impl Compounding {
                                 "rate_from_df intermediate scaling c/n underflowed for {self}, df={df}, t={t}"
                             )));
                         }
-                        let r = n * x.exp_m1();
+                        let r = n * expm1(x);
                         if r / n <= -1.0 {
                             return Err(crate::Error::Validation(format!(
                                 "rate_from_df inverse rounded onto invalid periodic boundary -n for {self}, df={df}, t={t}"
@@ -333,7 +338,7 @@ impl Compounding {
                         "periodic rate/n underflowed non-zero rate ({rate}) for n={n}"
                     )));
                 }
-                let c = n * x.ln_1p();
+                let c = n * log1p(x);
                 if !c.is_finite() || c == 0.0 {
                     return Err(crate::Error::Validation(format!(
                         "instantaneous continuous rate overflowed or underflowed for rate={rate}, n={n}"
@@ -365,7 +370,7 @@ impl Compounding {
                         "periodic c/n underflowed non-zero continuous rate ({c}) for n={n}"
                     )));
                 }
-                let r = n * x.exp_m1();
+                let r = n * expm1(x);
                 if !r.is_finite() || r == 0.0 || r / n <= -1.0 {
                     return Err(crate::Error::Validation(format!(
                         "periodic inverse rate overflowed or underflowed for c={c}, n={n}"
@@ -437,21 +442,21 @@ impl Compounding {
                 let n = f64::from(n.get());
                 let c_n = continuous_rate / n;
                 if c_n >= -500.0 {
-                    let ratio = (spread / n) * (-c_n).exp();
+                    let ratio = (spread / n) * exp(-c_n);
                     if !ratio.is_finite() || ratio <= -1.0 {
                         return Err(crate::Error::Validation(format!(
                             "continuous_spread_shift shifted periodic base is non-positive or non-finite for c={continuous_rate}, spread={spread}, n={n}"
                         )));
                     }
-                    n * ratio.ln_1p()
+                    n * log1p(ratio)
                 } else {
-                    let base = c_n.exp() + spread / n;
+                    let base = exp(c_n) + spread / n;
                     if !base.is_finite() || base <= 0.0 {
                         return Err(crate::Error::Validation(format!(
                             "continuous_spread_shift shifted periodic base is non-positive for c={continuous_rate}, spread={spread}, n={n}"
                         )));
                     }
-                    n * base.ln() - continuous_rate
+                    n * log(base) - continuous_rate
                 }
             }
         };
@@ -523,7 +528,7 @@ impl Compounding {
                             "convert_rate intermediate product rate*t underflowed for rate={rate}, t={t}"
                         )));
                     } else {
-                        let c = rt.ln_1p() / t;
+                        let c = log1p(rt) / t;
                         if !c.is_finite() || c == 0.0 {
                             return Err(crate::Error::Validation(format!(
                                 "convert_rate continuous equivalent overflowed or underflowed for rate={rate}, t={t}"
@@ -553,7 +558,7 @@ impl Compounding {
                         "convert_rate intermediate product c*t underflowed for rate={rate}, t={t}"
                     )));
                 }
-                let r = ct.exp_m1() / t;
+                let r = expm1(ct) / t;
                 if r.mul_add(t, 1.0) <= 0.0 {
                     return Err(crate::Error::Validation(format!(
                         "convert_rate target simple denominator collapsed to non-positive for rate={rate}, t={t}"
@@ -675,23 +680,20 @@ pub fn z_spread_discount_factor(
     }
 
     let df = match compounding {
-        Compounding::Continuous => {
-            let shift = (-z * t).exp();
-            let direct = df_base * shift;
-            if direct.is_normal() && shift.is_normal() && df_base.is_normal() {
-                direct
-            } else {
-                (df_base.ln() - z * t).exp()
-            }
-        }
+        Compounding::Continuous => scale_mul_exp(df_base, -z * t).map_err(|_| {
+            crate::Error::Validation(format!(
+                "z_spread_discount_factor: spread {z:.6e} gives no finite positive discount factor \
+                     in {compounding:?}"
+            ))
+        })?,
         Compounding::Periodic(m) => {
             let m_f = f64::from(m.get());
-            let ln_df_base = df_base.ln();
+            let ln_df_base = log(df_base);
             let u = -ln_df_base / (m_f * t);
             let ln_df = if u >= -500.0 {
                 // Covers all df_base <= 1.0 (including tiny tenors where u >> 709)
                 // and moderate negative-rate curves without exp(u) overflow.
-                let ratio = (z / m_f) * (-u).exp();
+                let ratio = (z / m_f) * exp(-u);
                 if !ratio.is_finite() || ratio <= -1.0 {
                     return Err(crate::Error::Validation(format!(
                         "z_spread_discount_factor: non-positive periodic compounding factor \
@@ -700,10 +702,10 @@ pub fn z_spread_discount_factor(
                         1.0 + ratio
                     )));
                 }
-                ln_df_base - (m_f * t) * ratio.ln_1p()
+                ln_df_base - (m_f * t) * log1p(ratio)
             } else {
                 // Extreme df_base > 1.0 at tiny tenors: u < -500 so exp(u) < 1e-217.
-                let base = u.exp() + z / m_f;
+                let base = exp(u) + z / m_f;
                 if !base.is_finite() || base <= 0.0 {
                     return Err(crate::Error::Validation(format!(
                         "z_spread_discount_factor: non-positive periodic compounding base ({base}) \
@@ -711,9 +713,9 @@ pub fn z_spread_discount_factor(
                          spread is too negative for this cashflow"
                     )));
                 }
-                -(m_f * t) * base.ln()
+                -(m_f * t) * log(base)
             };
-            ln_df.exp()
+            exp(ln_df)
         }
         Compounding::Simple => {
             let inv_df_base = 1.0 / df_base;

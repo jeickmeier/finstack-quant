@@ -13,7 +13,7 @@ from finstack_quant.features import PanelTransformSpec as _host_PanelTransformSp
 from finstack_quant.features import TimeSeriesOp as _host_TimeSeriesOp
 from typing import TypeAlias
 
-from typing import Any, Literal, NotRequired, TypedDict
+from typing import Literal, NotRequired, TypedDict
 
 CrossSectionalOp: TypeAlias = (
     _host_CrossSectionalOp
@@ -65,9 +65,9 @@ class PanelOperationCrossSectional(TypedDict):
     """
     Operation to evaluate.
     """
-    params: NotRequired[Any]
+    params: NotRequired[dict[str, float]]
     """
-    Optional operation parameters.
+    Numeric parameters for the selected operation. Omit unused keys.
     """
 
 class PanelTransformColumn(TypedDict):
@@ -143,9 +143,9 @@ class PanelOperationTimeseries(TypedDict):
     """
     Operation to evaluate.
     """
-    params: NotRequired[Any]
+    params: NotRequired[dict[str, float]]
     """
-    Optional operation parameters.
+    Numeric parameters for the selected operation. Omit unused keys.
     """
 
 PanelOperation: TypeAlias = PanelOperationTimeseries | PanelOperationCrossSectional

@@ -5,6 +5,7 @@ use crate::error::{Error, Result};
 use crate::fi_attribution::FiReportingBasis;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
+use finstack_quant_core::math::elementary;
 use num_rational::BigRational;
 use num_traits::{One, Signed, ToPrimitive, Zero};
 
@@ -180,7 +181,7 @@ fn carino_exact_secant(label: &str, a: &BigRational, b: &BigRational) -> Result<
         let log_ratio = if relative == 0.0 {
             1.0
         } else {
-            -libm::log1p(-relative) / relative
+            -elementary::log1p(-relative) / relative
         };
         return Ok(exact_f64(log_ratio, label, "Carino log1p coefficient")? / high);
     }
@@ -190,8 +191,8 @@ fn carino_exact_secant(label: &str, a: &BigRational, b: &BigRational) -> Result<
     checked_size(&ratio, label)?;
     let exponent = ratio.numer().bits().saturating_sub(ratio.denom().bits()) as usize;
     let mantissa = BigRational::new(ratio.numer().clone(), ratio.denom() << exponent);
-    let ln_ratio =
-        libm::log(project_f64(&mantissa, label)?) + (exponent as f64) * std::f64::consts::LN_2;
+    let ln_ratio = elementary::log(project_f64(&mantissa, label)?)
+        + (exponent as f64) * std::f64::consts::LN_2;
     Ok(exact_f64(ln_ratio, label, "Carino log coefficient")? / gap)
 }
 

@@ -1,6 +1,7 @@
 //! Rebased geometric drawdown paths and strictly recovered dated episodes.
 
 use finstack_quant_core::dates::Date;
+use finstack_quant_core::math::elementary::{expm1, log1p, powi};
 use finstack_quant_core::math::summation::NeumaierAccumulator;
 use finstack_quant_core::{Error, Result};
 
@@ -72,7 +73,7 @@ fn to_drawdown_series_log(returns: &[f64]) -> Result<Vec<f64>> {
             path.push(-1.0);
             continue;
         }
-        relative_log_wealth.add(value.ln_1p())?;
+        relative_log_wealth.add(log1p(value))?;
         let wealth = relative_log_wealth.get_total()?;
         if !wealth.is_finite() {
             return Err(Error::Internal(
@@ -83,7 +84,7 @@ fn to_drawdown_series_log(returns: &[f64]) -> Result<Vec<f64>> {
             relative_log_wealth = NeumaierAccumulator::new();
             0.0
         } else {
-            wealth.exp_m1()
+            expm1(wealth)
         };
         if !loss.is_finite() || !(-1.0..=0.0).contains(&loss) {
             return Err(Error::Internal("drawdown loss is not representable".into()));
@@ -446,7 +447,7 @@ pub(crate) fn ulcer_index(drawdown: &[f64]) -> Result<f64> {
     }
     let mut sum = NeumaierAccumulator::new();
     for &d in drawdown {
-        sum.add((d / scale).powi(2))?;
+        sum.add(powi(d / scale, 2))?;
     }
     nonzero_path_statistic(scale * (sum.get_total()? / drawdown.len() as f64).sqrt())
 }

@@ -4,8 +4,27 @@
       "additionalProperties": false,
       "description": "Ordered covariance matrix and provenance required by `risk_budget`.",
       "properties": {
+        "column_ids": {
+          "description": "Ordered column identifiers, required to match the row axis exactly.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "currency": {
+          "description": "Currency or cross-currency treatment of the covariance inputs.",
+          "type": "string"
+        },
+        "cutoff": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Last date of information admitted to the covariance estimate."
+        },
         "horizon": {
           "description": "Covariance horizon/frequency label (for example `\"annual\"` or `\"daily_252\"`).",
+          "type": "string"
+        },
+        "return_basis": {
+          "description": "Total-return convention underlying the covariance estimate.",
           "type": "string"
         },
         "source": {
@@ -33,6 +52,10 @@
       },
       "required": [
         "strategy_ids",
+        "column_ids",
+        "return_basis",
+        "currency",
+        "cutoff",
         "values",
         "horizon",
         "source"
@@ -47,6 +70,10 @@
           "description": "Reporting or return currency label (for example `\"USD\"`).",
           "type": "string"
         },
+        "cutoff": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Information cutoff, on or after the final valuation date."
+        },
         "dates": {
           "description": "Strictly increasing actual valuation dates aligned across every sleeve\n(`len >= 3`, defining `len - 1 >= 2` return intervals).",
           "items": {
@@ -54,13 +81,29 @@
           },
           "type": "array"
         },
+        "fees": {
+          "description": "Fee treatment applied to the supplied returns.",
+          "type": "string"
+        },
+        "flows": {
+          "description": "External flow treatment applied to the supplied returns.",
+          "type": "string"
+        },
         "return_basis": {
           "description": "Return convention and data source label (for example `\"daily_simple_total_return\"`).",
+          "type": "string"
+        },
+        "sampling": {
+          "description": "Observation rule on the actual grid, for example \"daily\".",
           "type": "string"
         }
       },
       "required": [
         "dates",
+        "sampling",
+        "cutoff",
+        "fees",
+        "flows",
         "return_basis",
         "currency"
       ],
@@ -177,6 +220,7 @@
       "capital_decimal_places": 2,
       "sample": {
         "currency": "USD",
+        "cutoff": "2025-01-05",
         "dates": [
           "2025-01-01",
           "2025-01-02",
@@ -184,7 +228,10 @@
           "2025-01-04",
           "2025-01-05"
         ],
-        "return_basis": "daily_simple_total_return"
+        "fees": "net",
+        "flows": "external flows removed",
+        "return_basis": "daily_simple_total_return",
+        "sampling": "daily"
       },
       "scheme": "inverse_volatility",
       "strategies": [

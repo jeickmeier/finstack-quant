@@ -53,6 +53,8 @@
 //! - Lando, D. (1998). "On Cox Processes and Credit Risky Securities." `docs/REFERENCES.md#lando-1998`
 
 use super::traits::StochasticDefault;
+use finstack_quant_core::math::elementary;
+use finstack_quant_core::math::probability::hazard_to_pd;
 
 /// Intensity process (Cox model) default model.
 ///
@@ -119,9 +121,9 @@ impl StochasticDefault for IntensityProcessDefault {
         let integrated = if log_shock == 0.0 {
             self.base_hazard / 12.0
         } else {
-            (self.base_hazard.ln() - 12.0_f64.ln() + log_shock).exp()
+            elementary::exp(elementary::log(self.base_hazard) - elementary::log(12.0) + log_shock)
         };
-        Ok(-(-integrated).exp_m1())
+        hazard_to_pd(integrated)
     }
 
     fn correlation(&self) -> f64 {
@@ -132,7 +134,7 @@ impl StochasticDefault for IntensityProcessDefault {
         // Same continuous-compounding conversion as `conditional_mdr`
         // (MDR = 1 − exp(−λ/12)); the shock is compensated to unit mean, so
         // the expected hazard equals the supplied base hazard.
-        Ok(-(-self.base_hazard / 12.0).exp_m1())
+        hazard_to_pd(self.base_hazard / 12.0)
     }
 }
 
@@ -224,6 +226,16 @@ mod tests {
         // Positive factor decreases intensity -> lower MDR
         assert!(mdr_neg > mdr_zero, "Negative factor should increase MDR");
         assert!(mdr_pos < mdr_zero, "Positive factor should decrease MDR");
+    }
+
+    #[test]
+    fn monthly_hazard_preserves_rare_defaults_and_rejects_invalid_shocks() {
+        // At annual intensity 1.2e-19, the monthly probability differs
+        // from 1e-20 by less than a binary64 rounding unit.
+        let model = IntensityProcessDefault::new(1.2e-19, 0.5, 1.0).unwrap();
+        assert!((model.expected_mdr(0).unwrap() - 1e-20).abs() < 2e-36);
+        assert!((model.conditional_mdr(0, &[-0.25]).unwrap() - 1e-20).abs() < 2e-36);
+        assert!(model.conditional_mdr(0, &[f64::NAN]).is_err());
     }
 
     #[test]

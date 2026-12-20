@@ -24,6 +24,7 @@
 //! // Deserialize from JSON, then validate internal consistency.
 //! let json = r#"{
 //!   "schema": "finstack_quant.credit_factor_model/1",
+//!   "source": "supplied",
 //!   "as_of": "2024-03-29",
 //!   "calibration_window": { "start": "2022-03-29", "end": "2024-03-29" },
 //!   "policy": "globally_off",
@@ -72,10 +73,13 @@ mod tests;
 pub use correlation::FactorCorrelationMatrix;
 pub use model::{
     CovarianceCalibrationDiagnostics, CreditCalibrationDiagnostics, CreditFactorModel,
-    CreditFactorModelSchema, DateRange, FactorHistories, FoldUpRecord, GenericFactorSpec,
-    LevelAnchor, LevelsAtAnchor, VolModel, VolState,
+    CreditFactorModelSchema, CreditModelData, CreditModelSource, DateRange, FactorHistories,
+    FoldUpRecord, GenericFactorSpec, LevelAnchor, LevelsAtAnchor, VolModel, VolState,
 };
 pub use spec::{
-    AdderVolSource, CreditHierarchySpec, FitQuality, HierarchyDimension, IssuerBetaMode,
-    IssuerBetaOverride, IssuerBetaPolicy, IssuerBetaRow, IssuerBetas, IssuerTags, dimension_key,
+    AdderVolSource, BetaSource, CreditHierarchySpec, FitQuality, HierarchyDimension,
+    IssuerBetaMode, IssuerBetaOverride, IssuerBetaPolicy, IssuerBetaRow, IssuerBetas, IssuerProxy,
+    IssuerTags, LoadingDecision, ResidualUnavailable, dimension_key,
 };
+
+pub(crate) use spec::valid_segment;

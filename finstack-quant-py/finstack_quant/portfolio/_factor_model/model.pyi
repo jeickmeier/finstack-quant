@@ -166,6 +166,10 @@ class FactorModel(_FactoryOnly):
         -------
         FactorAssignmentReport
             Per-position factor mappings plus unmatched dependencies.
+            Credit matching uses the exact ``credit::issuer_id`` row first.
+            An unknown name needs an explicit ``credit_hierarchical.proxies``
+            entry for systematic exposure. A proxy supplies no issuer
+            residual volatility or issuer attribution.
 
         Raises
         ------

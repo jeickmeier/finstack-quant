@@ -88,20 +88,20 @@ use errors::square_len;
 pub use errors::{CholeskyError, CorrelationError};
 pub use factor::{
     CorrelationFactor, PivotedCholesky, cholesky_correlation, cholesky_pivoted,
-    covariance_pair_correlation, covariance_to_correlation, pearson_correlation_matrix,
-    validate_covariance_matrix,
+    covariance_from_correlation, covariance_pair_correlation, covariance_to_correlation,
+    pearson_correlation_matrix, validate_covariance_matrix,
 };
 pub use nearest_correlation::{NearestCorrelationOpts, nearest_correlation};
 pub use quad::{
-    SymmetricQuadraticForm, combine_risk_with_residual, combine_scaled_variances,
-    implied_scaled_variance, symmetric_quadratic_form, symmetric_quadratic_form_excluding,
+    QUADRATIC_BYTES_PER_AXIS, SymmetricQuadraticForm, combine_risk_with_residual,
+    combine_scaled_variances, exact_risk_shares, implied_scaled_variance, symmetric_quadratic_form,
+    symmetric_quadratic_form_excluding,
 };
 pub use shrinkage::{
-    LedoitWolfResult, ledoit_wolf_shrinkage, sample_and_ledoit_wolf_covariance,
-    sample_covariance_matrix,
+    LedoitWolfResult, ledoit_wolf_shrinkage, ledoit_wolf_shrinkage_with_multiplier,
+    sample_and_ledoit_wolf_covariance, sample_covariance_matrix,
 };
 pub use svd::{
-    BoundedSvd, ColumnScaledDesign, RankCutoff, ScaledFloat, SvdConditioning, SvdOptions,
-    common_exponent_values, condition_svd, condition_weighted_matrix, scaled_float_dot,
-    scaled_float_sum, whitened_derivative_solve,
+    BoundedSvd, ColumnScaledDesign, RankCutoff, SvdConditioning, SvdOptions, condition_svd,
+    condition_weighted_matrix, whitened_derivative_solve,
 };

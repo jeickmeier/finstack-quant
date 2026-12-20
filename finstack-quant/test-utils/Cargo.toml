@@ -9,6 +9,8 @@ repository.workspace = true
 description = "Internal test fixtures and helpers shared across Finstack Quant crates (not intended for public consumption)"
 
 [dependencies]
+num-bigint = { workspace = true }
+num-rational = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
@@ -30,6 +32,9 @@ bit-set = "0.8"
 bit-vec = "0.8"
 bitflags = { version = "2", features = ["std"] }
 once_cell = "1"
+
+[dev-dependencies]
+sha2 = { workspace = true }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

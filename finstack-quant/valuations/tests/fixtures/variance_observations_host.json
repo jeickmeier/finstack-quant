@@ -1,0 +1,135 @@
+{
+  "source": "FX variance decision, EUR/USD close example. The equity contract uses the same three levels, daily intervals and scaling. Two uncentered log-return squares at A=126, USD 1 million receive, decimal strike 0.01, payment exactly one ACT/365F year after release at a contractual factor of 0.99. Signed DV01 is the centered 1 bp zero-rate shock to the one-year payment. Tolerances allow binary64 input and logarithm rounding, and propagation through the USD notional.",
+  "terms": {
+    "id": "OBSERVED",
+    "start_date": "2025-01-06",
+    "maturity": "2025-01-08",
+    "settlement_date": "2026-01-08",
+    "strike_variance": 0.01,
+    "notional": { "amount": "1000000", "currency": "USD" },
+    "side": "receive",
+    "trading_days_per_year": 126,
+    "observation_frequency": { "count": 1, "unit": "days" },
+    "realized_var_method": "close_to_close",
+    "close_series_id": "CLOSE",
+    "publication": {
+      "as_of": "2025-01-08",
+      "phase": "released",
+      "source": "official",
+      "version": "final",
+      "basis": "raw"
+    },
+    "payment": { "status": "unpaid" }
+  },
+  "market": {
+    "schema_version": 1,
+    "curves": [
+      {
+        "type": "discount",
+        "id": "USD-OIS",
+        "base": "2025-01-08",
+        "day_count": "act_365f",
+        "knot_points": [[0, 1], [1, 0.99]],
+        "interp_style": "log_linear",
+        "extrapolation": "extend",
+        "rate_calibration": null,
+        "fx_policy": null
+      }
+    ],
+    "fx": null,
+    "surfaces": [],
+    "prices": {},
+    "series": [
+      {
+        "id": "CLOSE",
+        "authority": { "source": "official", "version": "final", "basis": "raw" },
+        "interpolation": "step",
+        "extrapolation": "error",
+        "observations": [["2025-01-06", 1.1], ["2025-01-07", 1.11], ["2025-01-08", 1.12]]
+      }
+    ],
+    "inflation_indices": [],
+    "dividends": [],
+    "credit_indices": [],
+    "fx_delta_vol_surfaces": [],
+    "vol_cubes": [],
+    "hierarchy": null
+  },
+  "live": {
+    "source": "At the January 7 release, spot 1.115 versus close 1.11, zero rates and dividends. For this discrete quoted strip the ATM Black straddle alone matters to 25 decimal places, with strike cell width 0.065 and anchor at forward. Independent 52-digit decimal evaluation of erf(0.10 / sqrt(8*365)) gives integrated strip variation 0.00024346224519901619. Project the remaining squared log return over one day. A held-spot roll uses 1.115 instead of the preloaded 1.12. If the contract starts on January 7, the single pending interval has zero opening move before close or log(1.115/1.11) after release. Absolute USD 1e-6 allows binary64 Black-price cancellation amplified by the notional.",
+    "terms": {
+      "spot_id": "LIVE",
+      "vol_surface_id": "VOL",
+      "publication": {
+        "as_of": "2025-01-07",
+        "phase": "released",
+        "source": "official",
+        "version": "final",
+        "basis": "raw"
+      }
+    },
+    "market": {
+      "curves": [
+        {
+          "type": "discount", "id": "USD-OIS", "base": "2025-01-07", "day_count": "act_365f",
+          "knot_points": [[0, 1], [2, 1]], "interp_style": "log_linear", "extrapolation": "extend",
+          "rate_calibration": null, "fx_policy": null
+        },
+        {
+          "type": "discount", "id": "EUR-OIS", "base": "2025-01-07", "day_count": "act_365f",
+          "knot_points": [[0, 1], [2, 1]], "interp_style": "log_linear", "extrapolation": "extend",
+          "rate_calibration": null, "fx_policy": null
+        }
+      ],
+      "prices": { "LIVE": { "unitless": 1.115 }, "SPX-DIVYIELD": { "unitless": 0 } },
+      "surfaces": [
+        {
+          "id": "VOL",
+          "expiry_clock": { "reference_date": "2025-01-07", "day_count": "act_365f", "context": {} },
+          "expiries": [0.001, 1.0],
+          "secondary_values": [0.5, 1.05, 1.115, 1.18, 2.5],
+          "secondary_axis": "strike",
+          "quote_type": "black_lognormal",
+          "interpolation_mode": "vol",
+          "vols_row_major": [0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1, 0.1]
+        }
+      ]
+    },
+    "opening_variance": { "before_close": 0.030678110021818416, "released": 0.03308538079383384 },
+    "realized": 0.010319339890133546,
+    "variance": 0.021702360341983693,
+    "variance_vega": 500000.0,
+    "pv": 11702.360341983693,
+    "theta": -15270.119517578379
+  },
+  "invalid_terms": {
+    "null_settlement_date": { "settlement_date": null },
+    "early_settlement": { "settlement_date": "2025-01-07" },
+    "null_publication": { "publication": null },
+    "missing_version": {
+      "publication": { "as_of": "2025-01-08", "phase": "released", "source": "official", "basis": "raw" }
+    },
+    "invalid_phase": {
+      "publication": { "as_of": "2025-01-08", "phase": "assumed", "source": "official", "basis": "raw", "version": "final" }
+    },
+    "empty_basis": {
+      "publication": { "as_of": "2025-01-08", "phase": "released", "source": "official", "basis": "", "version": "final" }
+    },
+    "null_payment": { "payment": null },
+    "early_discharge": { "payment": { "status": "discharged", "date": "2025-01-08" } },
+    "payment_without_evidence": { "payment": { "status": "discharged" } },
+    "contradictory_payment": { "payment": { "status": "residual", "due": "2026-01-09", "amount": { "currency": "USD", "amount": "0" } } },
+    "wrong_currency": { "payment": { "status": "residual", "due": "2026-01-09", "amount": { "currency": "EUR", "amount": "50" } } }
+  },
+  "expected": {
+    "dv01": -0.022493150935650703,
+    "variance": 0.010227203544425829,
+    "cash": 227.2035444258293,
+    "pv": 224.9315089815710,
+    "source": {
+      "id": "OBSERVED",
+      "authority": { "source": "official", "version": "final", "basis": "raw" },
+      "cutoff": "2025-01-08"
+    }
+  }
+}

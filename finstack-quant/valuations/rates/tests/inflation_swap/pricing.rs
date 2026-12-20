@@ -19,6 +19,76 @@ use rust_decimal::Decimal;
 use time::Month;
 
 #[test]
+fn adjacent_cpi_levels_retain_signed_pv_and_stub_par_rate() -> finstack_quant_core::Result<()> {
+    use finstack_quant_core::market_data::context::MarketContext;
+    use finstack_quant_core::market_data::scalars::{InflationIndex, InflationObservation};
+    use finstack_quant_core::market_data::term_structures::DiscountCurve;
+    use time::macros::date;
+
+    let start = date!(2025 - 01 - 01);
+    let as_of = date!(2025 - 01 - 31);
+    let maturity = date!(2025 - 04 - 01);
+    let known = InflationIndex::new(
+        "US-CPI-U",
+        vec![InflationObservation {
+            reference_month: start,
+            value: 100.0,
+            available_on: as_of,
+        }],
+        Currency::USD,
+        as_of,
+    )?;
+    let market = MarketContext::new()
+        .insert(DiscountCurve::flat(
+            "USD-OIS",
+            as_of,
+            0.0,
+            DayCount::Act365F,
+        )?)?
+        .insert_inflation_index(known);
+    // The April fixing uses January's published CPI. Base levels are the
+    // immediate binary64 neighbors of 100. Independent 120-digit decimal
+    // worksheet with a 90/365 term, no fixed coupon and unit discount.
+    for (base, expected_pv, expected_rate) in [
+        (
+            100.000_000_000_000_01,
+            -0.142_108_547_152_02,
+            -5.763_291_078_943_033e-16,
+        ),
+        (
+            99.999_999_999_999_99,
+            0.142_108_547_152_020_06,
+            5.763_291_078_943_036e-16,
+        ),
+    ] {
+        let swap = InflationSwap::builder()
+            .id("ZCINF-ADJACENT".into())
+            .notional(Money::from((1_000_000_000_000_000_i64, Currency::USD)))
+            .start_date(start)
+            .maturity(maturity)
+            .fixed_rate(Decimal::ZERO)
+            .base_cpi(base)
+            .inflation_index_id("US-CPI-U".into())
+            .discount_curve_id("USD-OIS".into())
+            .day_count(DayCount::Act365F)
+            .side(PayReceive::Pay)
+            .lag(InflationLag::months(3))
+            .interpolation(SeriesInterpolation::Step)
+            .attributes(Attributes::new())
+            .build()
+            .expect("valid inflation swap");
+        swap.validate()?;
+        assert!((swap.par_rate(&market, as_of)? - expected_rate).abs() < 3e-31);
+        assert!((swap.npv_raw(&market, as_of)? - expected_pv).abs() < 6e-17);
+        assert!((swap.pv_inflation_leg(&market, as_of)?.amount() - expected_pv).abs() < 1.2e-16);
+        let value = swap.value(&market, as_of)?;
+        assert_eq!(value.currency(), Currency::USD);
+        assert!((value.amount() - expected_pv).abs() < 1.2e-16);
+    }
+    Ok(())
+}
+
+#[test]
 fn test_par_rate_gives_zero_pv() {
     // At-market swap (fixed rate = par rate) should have PV ≈ 0
     let as_of = Date::from_calendar_date(2025, Month::January, 1).unwrap();

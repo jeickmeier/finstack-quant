@@ -97,5 +97,5 @@ mod tests;
 mod xirr;
 
 pub use discounting::{flat_discount_factor, npv, npv_amounts};
-pub use primitives::{CFKind, CashFlow, CashFlowAccrual, CashFlowParams};
+pub use primitives::{CFKind, CashFlow, CashFlowAccrual, CashFlowParams, SettlementSource};
 pub use xirr::{irr, xirr};

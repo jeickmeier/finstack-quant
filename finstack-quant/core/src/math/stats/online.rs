@@ -882,7 +882,7 @@ impl OnlineCovariance {
 
 /// Centered exponentially weighted mean and biased standard deviation state.
 ///
-/// Updates mean and variance in standard-deviation form using `libm::hypot` so
+/// Updates mean and variance in standard-deviation form using `crate::math::elementary::hypot` so
 /// large observations do not overflow when squared and native/WASM targets
 /// agree bit-for-bit.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -962,7 +962,7 @@ impl EwmaMoments {
         let cross = retained.sqrt() * added.sqrt();
         // Product cross <= 0.5 ensures cross * value - cross * mean avoids
         // intermediate overflow even on opposite +/-f64::MAX values.
-        let std_dev = libm::hypot(
+        let std_dev = crate::math::elementary::hypot(
             retained.sqrt() * self.std_dev,
             cross * value - cross * self.mean,
         );

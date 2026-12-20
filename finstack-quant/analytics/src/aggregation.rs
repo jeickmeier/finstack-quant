@@ -1,6 +1,7 @@
 //! Endpoint-assigned calendar/fiscal returns and descriptive occupied-bucket statistics.
 
 use finstack_quant_core::dates::{Date, FiscalConfig, PeriodId, PeriodKind};
+use finstack_quant_core::math::elementary::{exp, log};
 use finstack_quant_core::math::summation::NeumaierAccumulator;
 use finstack_quant_core::wire::NonFiniteFields;
 use serde::{Deserialize, Serialize};
@@ -539,7 +540,7 @@ pub(crate) fn group_period_bucket_values_prevalidated(
 }
 
 fn checked_positive_exp(log_value: f64, label: &str) -> finstack_quant_core::Result<f64> {
-    let value = log_value.exp();
+    let value = exp(log_value);
     if !value.is_finite() || value == 0.0 {
         Err(finstack_quant_core::Error::Internal(format!(
             "{label} is not representable"
@@ -771,7 +772,7 @@ fn period_stats_scaled(returns: &[f64]) -> finstack_quant_core::Result<PeriodSta
                 direct
             } else {
                 checked_positive_exp(
-                    gain_scale.ln() - loss_scale.ln() + scaled_gains.ln() - scaled_losses.ln(),
+                    log(gain_scale) - log(loss_scale) + log(scaled_gains) - log(scaled_losses),
                     "profit factor",
                 )?
             }

@@ -47,7 +47,6 @@ use finstack_quant_core::cashflow::CFKind;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, Period};
 use finstack_quant_core::market_data::context::MarketContext;
-use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::math::summation::NeumaierAccumulator;
 use finstack_quant_core::money::Money;
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
@@ -142,7 +141,9 @@ pub struct CurrencyLadder {
 }
 
 impl InstrumentCashflowEnvelope {
-    /// Export the 25 cashflow fields in row and field declaration order.
+    /// Export the numeric, date and label fields in row and field declaration order.
+    /// Metadata `settlement_sources` maps zero-based row indexes to fixing provenance
+    /// for settled derivatives when supplied.
     ///
     /// Calendar dates are typed date columns. Inapplicable fields remain null,
     /// and all amounts and PVs retain their stated row or envelope currency.
@@ -165,6 +166,22 @@ impl InstrumentCashflowEnvelope {
                     TableColumnData::$variant(rows.iter().map($project).collect()),
                 )
             };
+        }
+        let mut metadata = indexmap::IndexMap::new();
+        if rows.iter().any(|row| row.settlement_source.is_some()) {
+            let sources: serde_json::Map<_, _> = rows
+                .iter()
+                .enumerate()
+                .filter_map(|(index, row)| {
+                    row.settlement_source
+                        .as_ref()
+                        .map(|source| (index.to_string(), serde_json::json!(source)))
+                })
+                .collect();
+            metadata.insert(
+                "settlement_sources".to_owned(),
+                serde_json::Value::Object(sources),
+            );
         }
         TableEnvelope::new(
             vec![
@@ -200,7 +217,7 @@ impl InstrumentCashflowEnvelope {
                 column!(fx_rate, NullableFloat64),
                 column!(pv, Float64),
             ],
-            Default::default(),
+            metadata,
         )
     }
 
@@ -331,6 +348,9 @@ pub struct CashflowRow {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<finstack_quant_core::wire::DateWire>")]
     pub principal_date: Option<Date>,
+    /// Contract and fixing authority behind a settled derivative payoff, if supplied.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settlement_source: Option<Box<finstack_quant_core::cashflow::SettlementSource>>,
     /// Year fraction from `as_of` to `date` under the discount curve's day count.
     pub year_fraction: f64,
     /// Projected / contractual rate when present (floats, real-coupon rates, etc.).
@@ -759,24 +779,41 @@ fn envelope_for_priced(
                     "{instrument_id}: missing native discount curve assignment for {ccy}"
                 ))
             })?;
-        let row_discount = market.get_discount(row_discount_curve_id.as_str())?;
-        let year_fraction = row_discount.day_count().signed_year_fraction(
-            as_of_date,
-            flow.get_date(),
-            row_discount.day_count_context(),
-        )?;
-        let discount_factor = if flow.get_date() <= as_of_date {
-            1.0
+        // An admitted settlement due at the valuation cutoff has no tenor.
+        // Its entitlement and signed cash are already resolved by the source.
+        let (year_fraction, discount_factor, native_pv, survival_probability) = if flow.get_date()
+            == as_of_date
+            && flow.get_kind() == CFKind::DerivativeSettlement
+            && credit.is_none()
+        {
+            let payable = instrument.includes_cashflows_on(as_of_date)?;
+            (0.0, 1.0, payable.then(|| flow.get_amount()), None)
         } else {
-            row_discount.df_between_dates(as_of_date, flow.get_date())?
-        };
-        let (native_pv, survival_probability) = if let Some(attribution) = &credit {
-            let (value, survival) = attribution.cash[row_index];
-            (value, value.map(|_| survival))
-        } else {
+            let row_discount = market.get_discounting(row_discount_curve_id.as_str())?;
+            let year_fraction = row_discount.day_count().signed_year_fraction(
+                as_of_date,
+                flow.get_date(),
+                row_discount.day_count_context(),
+            )?;
+            let discount_factor = if flow.get_date() <= as_of_date {
+                1.0
+            } else {
+                row_discount.df_between_dates(as_of_date, flow.get_date())?
+            };
+            let (native_pv, survival_probability) = if let Some(attribution) = &credit {
+                let (value, survival) = attribution.cash[row_index];
+                (value, value.map(|_| survival))
+            } else {
+                (
+                    instrument.discounted_cashflow(flow, row_discount.as_ref(), as_of_date)?,
+                    None,
+                )
+            };
             (
-                instrument.discounted_cashflow(flow, row_discount.as_ref(), as_of_date)?,
-                None,
+                year_fraction,
+                discount_factor,
+                native_pv,
+                survival_probability,
             )
         };
         let native_money = native_pv.unwrap_or_else(|| Money::zero(ccy));
@@ -834,6 +871,7 @@ fn envelope_for_priced(
                 .and_then(|accrual| accrual.get_projected_index_rate()),
             principal_delta: flow.get_principal_delta().map(|delta| delta.amount()),
             principal_date: flow.get_balance_date(),
+            settlement_source: flow.get_settlement_source().cloned().map(Box::new),
             year_fraction,
             rate: flow.get_rate(),
             reset_date: flow.get_reset_date(),

@@ -6,8 +6,8 @@ use finstack_quant_core::{
     Error, Result,
     math::{
         linalg::{
-            cholesky_pivoted, cholesky_solve_many, solve_lower_triangular,
-            validate_covariance_matrix,
+            cholesky_pivoted, cholesky_solve_many, covariance_from_correlation,
+            solve_lower_triangular, validate_covariance_matrix,
         },
         summation::{NeumaierAccumulator, neumaier_sum},
     },
@@ -296,14 +296,15 @@ impl Moments {
         // In a rank-deficient projection, separate dot products can put
         // |cov(i,j)| a few ulps past the Cauchy bound. Only reconcile
         // roundoff in computed moments. Input matrices are checked unchanged.
-        let sd = covariance.diagonal().map(f64::sqrt);
+        let invalid = |error| Error::Internal(format!("Invalid Kalman covariance: {error}"));
         for i in 0..mean.len() {
             for j in 0..i {
-                let limit = if covariance[(i, i)] == covariance[(j, j)] {
-                    covariance[(i, i)]
-                } else {
-                    sd[i] * sd[j]
-                };
+                // A product of separately rounded standard deviations can
+                // itself be outside the exact bound. Round the boundary
+                // inward using the same marginals as downstream validation.
+                let limit =
+                    covariance_from_correlation(1.0, covariance[(i, i)], covariance[(j, j)])
+                        .map_err(invalid)?;
                 let entry = &mut covariance[(i, j)];
                 if limit > 0.
                     && entry.abs() > limit
@@ -314,8 +315,7 @@ impl Moments {
             }
         }
         covariance.fill_upper_triangle_with_lower_triangle();
-        validate_covariance_matrix(covariance.as_slice(), mean.len())
-            .map_err(|error| Error::Internal(format!("Invalid Kalman covariance: {error}")))?;
+        validate_covariance_matrix(covariance.as_slice(), mean.len()).map_err(invalid)?;
         Ok(Self { mean, covariance })
     }
 

@@ -667,9 +667,25 @@ export interface AggregatedMetric {
  */
 export interface AllocationCovarianceProvenance {
   /**
+   * Ordered column identifiers, required to match the row axis exactly.
+   */
+  column_ids: string[];
+  /**
+   * Currency or cross-currency treatment of the covariance inputs.
+   */
+  currency: string;
+  /**
+   * Last date of information admitted to the covariance estimate.
+   */
+  cutoff: _common.DateWire;
+  /**
    * Covariance horizon/frequency label (for example `"annual"` or `"daily_252"`).
    */
   horizon: string;
+  /**
+   * Total-return convention underlying the covariance estimate.
+   */
+  return_basis: string;
   /**
    * Covariance estimation provenance label (for example `"sample"` or `"shrinkage"`).
    */
@@ -795,14 +811,30 @@ export interface AllocationSampleProvenance {
    */
   currency: string;
   /**
+   * Information cutoff, on or after the final valuation date.
+   */
+  cutoff: _common.DateWire;
+  /**
    * Strictly increasing actual valuation dates aligned across every sleeve
    * (`len >= 3`, defining `len - 1 >= 2` return intervals).
    */
   dates: _common.DateWire[];
   /**
+   * Fee treatment applied to the supplied returns.
+   */
+  fees: string;
+  /**
+   * External flow treatment applied to the supplied returns.
+   */
+  flows: string;
+  /**
    * Return convention and data source label (for example `"daily_simple_total_return"`).
    */
   return_basis: string;
+  /**
+   * Observation rule on the actual grid, for example "daily".
+   */
+  sampling: string;
 }
 /**
  * One asset's contribution to the specific (selection) effect.
@@ -2804,6 +2836,7 @@ export interface LinkedReturn {
   start: _common.DateWire;
   /**
    * Whether the final sub-period terminated with an exact `-100%` loss.
+   * A displayed return of `-1.0` can also arise by rounding positive wealth.
    */
   terminal_loss: boolean;
 }
@@ -4506,7 +4539,7 @@ export interface StrategyAllocation {
    */
   risk_contribution?: number | null;
   /**
-   * Absolute risk-contribution residual `rc_i - b_i` under `risk_budget`.
+   * Signed risk-contribution residual `rc_i - b_i` under `risk_budget`.
    */
   risk_contribution_residual?: number | null;
   /**
@@ -4615,6 +4648,10 @@ export interface WeightAllocationResult {
    * Allocation scheme applied.
    */
   scheme: AllocationScheme;
+  /**
+   * Admitted specification, including histories or ordered covariance, for checked replay.
+   */
+  source: WeightAllocationSpec;
 }
 /**
  * JSON specification for strategy-level allocation.

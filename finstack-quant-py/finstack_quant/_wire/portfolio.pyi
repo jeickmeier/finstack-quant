@@ -247,9 +247,25 @@ class AllocationCovarianceProvenance(TypedDict):
     Ordered covariance matrix and provenance required by `risk_budget`.
     """
 
+    column_ids: list[str]
+    """
+    Ordered column identifiers, required to match the row axis exactly.
+    """
+    currency: str
+    """
+    Currency or cross-currency treatment of the covariance inputs.
+    """
+    cutoff: DateWire
+    """
+    Last date of information admitted to the covariance estimate.
+    """
     horizon: str
     """
     Covariance horizon/frequency label (for example `"annual"` or `"daily_252"`).
+    """
+    return_basis: str
+    """
+    Total-return convention underlying the covariance estimate.
     """
     source: str
     """
@@ -273,14 +289,30 @@ class AllocationSampleProvenance(TypedDict):
     """
     Reporting or return currency label (for example `"USD"`).
     """
+    cutoff: DateWire
+    """
+    Information cutoff, on or after the final valuation date.
+    """
     dates: list[DateWire]
     """
     Strictly increasing actual valuation dates aligned across every sleeve
     (`len >= 3`, defining `len - 1 >= 2` return intervals).
     """
+    fees: str
+    """
+    Fee treatment applied to the supplied returns.
+    """
+    flows: str
+    """
+    External flow treatment applied to the supplied returns.
+    """
     return_basis: str
     """
     Return convention and data source label (for example `"daily_simple_total_return"`).
+    """
+    sampling: str
+    """
+    Observation rule on the actual grid, for example "daily".
     """
 
 class AllocationSampleSummary(TypedDict):
@@ -1578,6 +1610,7 @@ class LinkedReturnDict(TypedDict):
     terminal_loss: bool
     """
     Whether the final sub-period terminated with an exact `-100%` loss.
+    A displayed return of `-1.0` can also arise by rounding positive wealth.
     """
 
 class MarketFactorKeyBaseCorrelation(TypedDict):
@@ -3031,7 +3064,7 @@ class StrategyAllocation(TypedDict):
     """
     risk_contribution_residual: NotRequired[float | None]
     """
-    Absolute risk-contribution residual `rc_i - b_i` under `risk_budget`.
+    Signed risk-contribution residual `rc_i - b_i` under `risk_budget`.
     """
     target_risk_budget: NotRequired[DecimalWire | None]
     """
@@ -4062,6 +4095,10 @@ class WeightAllocationResultDict(TypedDict):
     scheme: AllocationScheme
     """
     Allocation scheme applied.
+    """
+    source: WeightAllocationSpec
+    """
+    Admitted specification, including histories or ordered covariance, for checked replay.
     """
 
 class BrinsonAttributionSource(TypedDict):

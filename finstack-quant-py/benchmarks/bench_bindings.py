@@ -26,7 +26,6 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 from functools import lru_cache
-from itertools import accumulate
 import json
 import math
 import os
@@ -114,7 +113,8 @@ from finstack_quant.statements_analytics import (
 from finstack_quant.valuations import ValuationResult
 from finstack_quant.valuations.instruments import list_standard_metrics, price_instrument, validate_instrument_json
 
-from . import _ccm
+from . import _ccm, rolling_cases
+from .rolling_measure import check_series, prepare_panel
 
 
 def _ccm_bench(benchmark, operation, validate, *, parameters, boundary):
@@ -130,20 +130,14 @@ def _ccm_bench(benchmark, operation, validate, *, parameters, boundary):
 
 # Shared data
 
-RETURNS_10K: list[float] = [0.0004 + (i % 17) * 1e-5 for i in range(10_000)]
-RETURNS_10K_ALT: list[float] = [0.0003 + (i % 13) * 1.2e-5 for i in range(10_000)]
-PRICES_10K: list[float] = list(accumulate(RETURNS_10K, lambda p, r: p * (1.0 + r), initial=100.0))
-PRICES_10K_ALT: list[float] = list(accumulate(RETURNS_10K_ALT, lambda p, r: p * (1.0 + r), initial=100.0))
-
+_ROLLING_CASES = rolling_cases.numerical_cases()
+_PRICE_BUILD = prepare_panel(Performance, _ROLLING_CASES["price_10000"])
+_PERFORMANCE_10K = _PRICE_BUILD()
+if [len(xs) for xs in _PERFORMANCE_10K.get_returns()] != [9999, 9999]:
+    raise ValueError("expected 9999 actual returns after price conversion")
 DATES_252 = [date(2024, 1, 1) + timedelta(days=i) for i in range(252)]
 DATES_10K = [date(2000, 1, 1) + timedelta(days=i) for i in range(10_000)]
 
-_PERFORMANCE_10K = Performance(
-    pd.DataFrame(
-        {"ASSET": PRICES_10K[:10_000], "BENCH": PRICES_10K_ALT[:10_000]},
-        index=DATES_10K,
-    )
-)
 
 DATA_10K: list[float] = [float(i) * 0.01 for i in range(10_000)]
 
@@ -702,19 +696,30 @@ class TestAnalyticsBenchmarks:
         n = 252
         dates = [date(2024, 1, 1) + timedelta(days=i) for i in range(n)]
         frame = pd.DataFrame({"BENCH": [100.0 + i * 0.1 for i in range(n)]}, index=dates)
-        benchmark(Performance, frame)
+        benchmark(Performance, frame, frequency="daily")
 
     def test_sharpe(self, benchmark) -> None:
-        benchmark(_PERFORMANCE_10K.sharpe)
+        benchmark(_PERFORMANCE_10K.sharpe, 0.02)
 
     def test_to_drawdown_series(self, benchmark) -> None:
         benchmark(_PERFORMANCE_10K.get_drawdown_series)
 
-    def test_rolling_sharpe(self, benchmark) -> None:
-        benchmark(_PERFORMANCE_10K.rolling_sharpe, 0, 63)
+    def test_price_construction_10k(self, benchmark) -> None:
+        panel = benchmark(_PRICE_BUILD)
+        assert [len(xs) for xs in panel.get_returns()] == [9999, 9999]
+
+    @pytest.mark.parametrize("metric", ["sharpe", "volatility"])
+    @pytest.mark.parametrize("name", ["price_10000", "w60_252", "seed17_2500", "seed17_10000", "seed17_40000"])
+    def test_rolling_daily(self, benchmark, metric, name) -> None:
+        case = _ROLLING_CASES[name]
+        panel = prepare_panel(Performance, case)()
+        operation = panel.rolling_sharpe if metric == "sharpe" else panel.rolling_volatility
+        args = (case["ticker"], case["width"], case["cash"]) if metric == "sharpe" else (case["ticker"], case["width"])
+        check_series(operation(*args), case, metric)
+        check_series(benchmark(operation, *args), case, metric)
 
     def test_volatility(self, benchmark) -> None:
-        benchmark(_PERFORMANCE_10K.volatility)
+        benchmark(_PERFORMANCE_10K.volatility, True)
 
     def test_simple_returns(self, benchmark) -> None:
         benchmark(_PERFORMANCE_10K.get_returns)
@@ -723,10 +728,10 @@ class TestAnalyticsBenchmarks:
         benchmark(_PERFORMANCE_10K.cumulative_returns)
 
     def test_value_at_risk(self, benchmark) -> None:
-        benchmark(_PERFORMANCE_10K.value_at_risk)
+        benchmark(_PERFORMANCE_10K.value_at_risk, 0.95)
 
     def test_expected_shortfall(self, benchmark) -> None:
-        benchmark(_PERFORMANCE_10K.expected_shortfall)
+        benchmark(_PERFORMANCE_10K.expected_shortfall, 0.95)
 
     def test_skewness_kurtosis(self, benchmark) -> None:
         def _skew_kurt():
@@ -737,7 +742,7 @@ class TestAnalyticsBenchmarks:
         benchmark(_skew_kurt)
 
     def test_sortino(self, benchmark) -> None:
-        benchmark(_PERFORMANCE_10K.sortino)
+        benchmark(_PERFORMANCE_10K.sortino, 0.0)
 
     def test_beta(self, benchmark) -> None:
         benchmark(_PERFORMANCE_10K.beta)

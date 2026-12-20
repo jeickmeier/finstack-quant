@@ -118,11 +118,13 @@ pub struct ModelConfig {
     /// A value of 0.20 (a typical lognormal swaption vol) would be approximately
     /// 13–40× too large and would produce a wildly mis-priced HW tree.
     ///
-    /// This override is valid only with [`Self::hw1f_mean_reversion`]. Pricing
-    /// requires a complete, positive, finite parameter pair (or a complete
-    /// pre-fitted pair/schedule in the market context), except for the
-    /// explicit zero the bond lattices accept (below); partial inputs are
-    /// rejected and no volatility surface is queried.
+    /// Supply this override with [`Self::hw1f_mean_reversion`]. Pricing
+    /// requires a complete finite pair or a complete pre-fitted market
+    /// model. Explicit cap and floor inputs admit zero volatility and
+    /// zero mean reversion. A scalar cap or floor override conflicts with
+    /// a fitted volatility schedule for the same discount curve, projection
+    /// curve and index. Other models require positive parameters
+    /// except for the deterministic bond cases below.
     ///
     /// This is the only short-rate volatility input of both bond lattices:
     /// the rates-only Hull-White tree (callable bond without
@@ -139,16 +141,17 @@ pub struct ModelConfig {
     pub hw1f_sigma: Option<f64>,
     /// Optional piecewise-constant Hull-White short-rate volatility schedule.
     ///
-    /// When supplied, this replaces the scalar [`Self::hw1f_sigma`] override.
-    /// The schedule is left-continuous, starts at time zero, and carries
-    /// absolute annual short-rate volatilities.
+    /// The schedule is right-continuous and starts at time zero. Each knot
+    /// sets the absolute annual short-rate volatility until the next knot.
+    /// For caps and floors, supply it with [`Self::hw1f_mean_reversion`]
+    /// and omit [`Self::hw1f_sigma`]. Times are ACT/365F years from valuation.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hw1f_sigma_schedule: Option<finstack_quant_core::math::piecewise::PiecewiseConstantCurve>,
     /// Hull-White 1F mean-reversion speed override (κ), in annualised units.
     ///
-    /// Companion to [`Self::hw1f_sigma`]. The two values must be supplied
-    /// together unless the market context contains a complete pre-fitted
-    /// scalar pair or volatility schedule. Typical values: 0.01–0.10.
+    /// Companion to [`Self::hw1f_sigma`] or, on supported paths,
+    /// [`Self::hw1f_sigma_schedule`]. Omit both model inputs to use a
+    /// complete pre-fitted market model. Typical values range from 0.01 to 0.10.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hw1f_mean_reversion: Option<f64>,
     /// Black-Derman-Toy lognormal short-rate volatility (σ), as an annual

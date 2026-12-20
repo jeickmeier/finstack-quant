@@ -54,14 +54,16 @@ fn issuer_row(
     levels: Vec<f64>,
     adder: f64,
 ) -> IssuerBetaRow {
+    let betas = IssuerBetas { pc, levels };
     IssuerBetaRow {
         issuer_id: IssuerId::new(id),
         tags: make_tags(rating, region),
         mode: IssuerBetaMode::IssuerBeta,
-        betas: IssuerBetas { pc, levels },
+        loadings: betas.supplied_loadings(),
+        betas,
         adder_at_anchor: adder,
         adder_vol_annualized: 0.005,
-        adder_vol_source: AdderVolSource::Default,
+        adder_vol_source: AdderVolSource::CallerSupplied,
         fit_quality: None,
         level_fit_quality: vec![],
         spread_duration: 1.0,
@@ -92,8 +94,9 @@ fn make_model() -> CreditFactorModel {
         values: region_values,
     });
 
-    CreditFactorModel {
+    CreditFactorModel::try_from(finstack_quant_factor::credit::hierarchy::CreditModelData {
         schema: finstack_quant_factor::credit::hierarchy::CreditFactorModelSchema::CURRENT,
+        source: finstack_quant_factor::credit::hierarchy::CreditModelSource::Supplied,
         as_of: create_date(2024, Month::December, 31).unwrap(),
         calibration_window: DateRange {
             start: create_date(2022, Month::December, 31).unwrap(),
@@ -126,7 +129,10 @@ fn make_model() -> CreditFactorModel {
         static_correlation: FactorCorrelationMatrix::identity(vec![]),
         vol_state: VolState {
             factors: BTreeMap::new(),
-            idiosyncratic: BTreeMap::new(),
+            idiosyncratic: std::collections::BTreeMap::from([(
+                IssuerId::new("ISSUER-A"),
+                finstack_quant_factor::credit::hierarchy::VolModel::Sample { variance: 0.000025 },
+            )]),
         },
         factor_histories: None,
         diagnostics: CreditCalibrationDiagnostics {
@@ -137,7 +143,8 @@ fn make_model() -> CreditFactorModel {
             tag_taxonomy: BTreeMap::new(),
             covariance: None,
         },
-    }
+    })
+    .expect("valid supplied credit model")
 }
 
 fn build_bond_with_issuer() -> Bond {

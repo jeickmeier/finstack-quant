@@ -172,16 +172,22 @@ pub(super) fn transform_panel(
     py: Python<'_>,
     spec: &Bound<'_, PyAny>,
 ) -> PyResult<PyPanelTransformResult> {
-    let spec = extract_panel_spec(spec)?;
-    py.detach(move || finstack_quant_features::transform_panel(&spec))
+    // A frozen pyclass pins its immutable Rust value for this entire call.
+    // Only the Rust reference crosses detach. A mutable dict needs its own
+    // snapshot before any Python reader can change the source columns.
+    let snapshot;
+    let spec = if let Ok(typed) = spec.cast::<PyPanelTransformSpec>() {
+        &typed.get().inner
+    } else {
+        snapshot = extract_panel_mapping(spec)?;
+        &snapshot
+    };
+    py.detach(move || finstack_quant_features::transform_panel(spec))
         .map(|inner| PyPanelTransformResult { inner })
         .map_err(core_to_py)
 }
 
-fn extract_panel_spec(spec: &Bound<'_, PyAny>) -> PyResult<PanelTransformSpec> {
-    if let Ok(typed) = spec.extract::<PyRef<'_, PyPanelTransformSpec>>() {
-        return Ok(typed.inner.clone());
-    }
+fn extract_panel_mapping(spec: &Bound<'_, PyAny>) -> PyResult<PanelTransformSpec> {
     // Extract value and key columns directly into Rust vectors (preserving
     // non-finite floats instead of converting them to JSON null via
     // `serde_json::Value::from`), while still routing the dict structure and

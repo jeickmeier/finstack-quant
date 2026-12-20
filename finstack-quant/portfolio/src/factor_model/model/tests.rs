@@ -901,17 +901,19 @@ fn credit_hierarchy_sensitivities_scale_cs01_by_calibrated_betas() {
     let market = credit_market(as_of, curve_id.clone());
     let mut tags = BTreeMap::new();
     tags.insert("rating".to_string(), "B".to_string());
+    let betas = IssuerBetas {
+        pc: 5.0,
+        levels: vec![7.0],
+    };
     let issuer_row = IssuerBetaRow {
         issuer_id: finstack_quant_core::types::IssuerId::new("ISSUER-B"),
         tags: IssuerTags(tags),
         mode: IssuerBetaMode::IssuerBeta,
-        betas: IssuerBetas {
-            pc: 5.0,
-            levels: vec![7.0],
-        },
+        loadings: betas.supplied_loadings(),
+        betas,
         adder_at_anchor: 0.0,
         adder_vol_annualized: 0.0,
-        adder_vol_source: AdderVolSource::Default,
+        adder_vol_source: AdderVolSource::CallerSupplied,
         fit_quality: None,
         level_fit_quality: vec![],
         spread_duration: 1.0,
@@ -945,6 +947,7 @@ fn credit_hierarchy_sensitivities_scale_cs01_by_calibrated_betas() {
         factors,
         covariance,
         matching: MatchingConfig::CreditHierarchical(CreditHierarchicalConfig {
+            proxies: Default::default(),
             horizon_years: 1.0,
             dependency_filter: Default::default(),
             hierarchy: CreditHierarchySpec {
@@ -993,7 +996,7 @@ fn credit_hierarchy_sensitivities_scale_cs01_by_calibrated_betas() {
 }
 
 #[test]
-fn strict_policy_rejects_dropped_credit_factor_ids() {
+fn strict_policy_rejects_runtime_tags_without_authorized_loadings() {
     use finstack_quant_core::types::Attributes;
     use finstack_quant_factor::credit::hierarchy::{
         AdderVolSource, CreditHierarchySpec, HierarchyDimension, IssuerBetaMode, IssuerBetaRow,
@@ -1008,17 +1011,19 @@ fn strict_policy_rejects_dropped_credit_factor_ids() {
     let mut tags = BTreeMap::new();
     tags.insert("rating".to_string(), "B".to_string());
     // Calibrated universe knows only ISSUER-B / rating B.
+    let betas = IssuerBetas {
+        pc: 1.0,
+        levels: vec![1.0],
+    };
     let issuer_row = IssuerBetaRow {
         issuer_id: finstack_quant_core::types::IssuerId::new("ISSUER-B"),
         tags: IssuerTags(tags),
         mode: IssuerBetaMode::BucketOnly,
-        betas: IssuerBetas {
-            pc: 1.0,
-            levels: vec![1.0],
-        },
+        loadings: betas.supplied_loadings(),
+        betas,
         adder_at_anchor: 0.0,
         adder_vol_annualized: 0.0,
-        adder_vol_source: AdderVolSource::Default,
+        adder_vol_source: AdderVolSource::CallerSupplied,
         fit_quality: None,
         level_fit_quality: vec![],
         spread_duration: 1.0,
@@ -1066,6 +1071,7 @@ fn strict_policy_rejects_dropped_credit_factor_ids() {
             // rule so the only unmatched surface is the credit drop.
             matching: MatchingConfig::Cascade(vec![
                 MatchingConfig::CreditHierarchical(CreditHierarchicalConfig {
+                    proxies: Default::default(),
                     horizon_years: 1.0,
                     dependency_filter: Default::default(),
                     hierarchy: CreditHierarchySpec {
@@ -1088,8 +1094,7 @@ fn strict_policy_rejects_dropped_credit_factor_ids() {
         .unwrap()
     };
 
-    // Runtime issuer NEWCO (not calibrated) tagged rating HY: the matcher
-    // emits credit::level0::Rating::HY, which is not declared in factors.
+    // Runtime tags cannot authorize an uncalibrated issuer exposure.
     let mut bond = canonical_credit_bond(curve_id);
     bond.attributes = Attributes::new()
         .with_meta(ISSUER_ID_META_KEY, "NEWCO")
@@ -1112,15 +1117,20 @@ fn strict_policy_rejects_dropped_credit_factor_ids() {
 
     let err = build(UnmatchedPolicy::Strict)
         .compute_sensitivities(&portfolio, &market, as_of)
-        .expect_err("Strict must reject a matched-but-undeclared credit factor id");
+        .expect_err("Strict must reject unauthorised credit exposure");
     assert!(
-        err.to_string().contains("credit::level0::Rating::HY"),
-        "error must name the dropped factor id: {err}"
+        err.to_string().contains("NEWCO"),
+        "error must name the unmatched issuer: {err}"
     );
 
-    // Warn explicitly permits unmatched risk and surfaces a tracing warning.
-    build(UnmatchedPolicy::Warn)
-        .compute_sensitivities(&portfolio, &market, as_of)
+    // A wildcard cannot turn an unauthorized issuer into a second rates match.
+    let warn = build(UnmatchedPolicy::Warn);
+    let coverage = warn.assign_factors(&portfolio, &market).unwrap();
+    assert_eq!(coverage.unmatched.len(), 1);
+    assert_eq!(coverage.unmatched[0].position_id.as_str(), "pos-newco");
+    assert_eq!(coverage.assignments[0].mappings.len(), 1);
+    assert_eq!(coverage.assignments[0].mappings[0].1.as_str(), "rates::usd");
+    warn.compute_sensitivities(&portfolio, &market, as_of)
         .expect("warn policy must continue");
 }
 
@@ -1138,17 +1148,19 @@ fn credit_factor_stress_scales_curve_shift_by_calibrated_beta() {
     let market = credit_market(as_of, curve_id.clone());
     let mut tags = BTreeMap::new();
     tags.insert("rating".to_string(), "B".to_string());
+    let betas = IssuerBetas {
+        pc: 5.0,
+        levels: vec![7.0],
+    };
     let issuer_row = IssuerBetaRow {
         issuer_id: finstack_quant_core::types::IssuerId::new("ISSUER-B"),
         tags: IssuerTags(tags),
         mode: IssuerBetaMode::IssuerBeta,
-        betas: IssuerBetas {
-            pc: 5.0,
-            levels: vec![7.0],
-        },
+        loadings: betas.supplied_loadings(),
+        betas,
         adder_at_anchor: 0.0,
         adder_vol_annualized: 0.0,
-        adder_vol_source: AdderVolSource::Default,
+        adder_vol_source: AdderVolSource::CallerSupplied,
         fit_quality: None,
         level_fit_quality: vec![],
         spread_duration: 1.0,
@@ -1182,6 +1194,7 @@ fn credit_factor_stress_scales_curve_shift_by_calibrated_beta() {
         factors,
         covariance,
         matching: MatchingConfig::CreditHierarchical(CreditHierarchicalConfig {
+            proxies: Default::default(),
             horizon_years: 1.0,
             dependency_filter: Default::default(),
             hierarchy: CreditHierarchySpec {
@@ -1292,17 +1305,19 @@ fn credit_hierarchy_config(unmatched_policy: UnmatchedPolicy) -> FactorModelConf
 
     let mut tags = BTreeMap::new();
     tags.insert("rating".to_string(), "B".to_string());
+    let betas = IssuerBetas {
+        pc: 1.0,
+        levels: vec![1.0],
+    };
     let issuer_row = IssuerBetaRow {
         issuer_id: finstack_quant_core::types::IssuerId::new("ISSUER-B"),
         tags: IssuerTags(tags),
         mode: IssuerBetaMode::IssuerBeta,
-        betas: IssuerBetas {
-            pc: 1.0,
-            levels: vec![1.0],
-        },
+        loadings: betas.supplied_loadings(),
+        betas,
         adder_at_anchor: 0.0,
         adder_vol_annualized: 3.0,
-        adder_vol_source: AdderVolSource::Default,
+        adder_vol_source: AdderVolSource::CallerSupplied,
         fit_quality: None,
         level_fit_quality: vec![],
         spread_duration: 1.0,
@@ -1336,6 +1351,7 @@ fn credit_hierarchy_config(unmatched_policy: UnmatchedPolicy) -> FactorModelConf
         factors,
         covariance,
         matching: MatchingConfig::CreditHierarchical(CreditHierarchicalConfig {
+            proxies: Default::default(),
             horizon_years: 1.0,
             dependency_filter: Default::default(),
             hierarchy: CreditHierarchySpec {
@@ -1847,10 +1863,7 @@ fn issuer_bond_portfolio(as_of: Date, curve_id: &CurveId, issuer_id: &str) -> Po
         .unwrap()
 }
 
-/// S15 (F4-4). An issuer added after calibration loads on the systematic
-/// credit factors but has no calibrated idiosyncratic vol, so its specific
-/// risk is missing from the residual. Under Warn the decomposition lists the
-/// position and issuer as unmodelled; under Strict the run fails naming them.
+/// Specific risk needs a calibrated issuer, irrespective of proxy authority.
 #[test]
 fn uncalibrated_issuer_specific_risk_is_reported_or_rejected() {
     use finstack_quant_factor::risk::UnmodelledReason;
@@ -1859,7 +1872,37 @@ fn uncalibrated_issuer_specific_risk_is_reported_or_rejected() {
     let market = credit_market(as_of, curve_id.clone());
     let portfolio = issuer_bond_portfolio(as_of, &curve_id, "ISSUER-NEW");
 
-    let decomposition = credit_hierarchy_model()
+    let unknown = credit_hierarchy_model();
+    let unsupported = unknown.assign_factors(&portfolio, &market).unwrap();
+    assert!(unsupported.assignments[0].mappings.is_empty());
+    assert!(!unsupported.unmatched.is_empty());
+
+    let mut config = credit_hierarchy_config(UnmatchedPolicy::Warn);
+    let MatchingConfig::CreditHierarchical(credit) = &mut config.matching else {
+        unreachable!("credit hierarchy fixture")
+    };
+    use finstack_quant_factor::credit::hierarchy::{IssuerBetas, IssuerProxy, IssuerTags};
+    credit.proxies.insert(
+        finstack_quant_core::types::IssuerId::new("ISSUER-NEW"),
+        IssuerProxy {
+            source: "Desk rating map".to_string(),
+            tags: IssuerTags(std::collections::BTreeMap::from([(
+                "rating".to_string(),
+                "B".to_string(),
+            )])),
+            betas: IssuerBetas {
+                pc: 0.5,
+                levels: vec![0.75],
+            },
+            spread_duration: Some(3.5),
+        },
+    );
+    let authorized = FactorModel::from_config(config).unwrap();
+    let supported = authorized.assign_factors(&portfolio, &market).unwrap();
+    assert_eq!(supported.assignments[0].mappings.len(), 2);
+    assert_eq!(supported.assignments[0].mappings[0].2, 0.5);
+    assert_eq!(supported.assignments[0].mappings[1].2, 0.75);
+    let decomposition = authorized
         .analyze(&portfolio, &market, as_of)
         .expect("Warn run");
     assert!(

@@ -11,19 +11,15 @@ use super::assemble::{
 use super::config::CreditCalibrationConfig;
 use super::inputs::CreditCalibrationInputs;
 use super::inventory::{apply_fold_up, build_bucket_inventory};
-use super::panel::{
-    build_working_panel, classify_mode, convert_inputs_to_bp, issuer_bucket_weight_series,
-};
+use super::panel::{build_working_panel, classify_mode, issuer_bucket_weight_series};
 use super::peel_fit::run_peel;
-use super::statistics::{
-    AlignedFactorChanges, adder_vols_from_history, assign_adder_vol, build_peer_proxy_index,
-    factor_variances,
-};
+use super::statistics::{AlignedFactorChanges, factor_variances, residual_volatilities};
 use super::validation::{validate_calibration_config, validate_calibration_inputs};
 use crate::credit::hierarchy::{
-    CreditFactorModel, CreditFactorModelSchema, DateRange, IssuerBetaMode, IssuerBetaRow,
-    IssuerBetas,
+    CreditFactorModel, CreditFactorModelSchema, CreditModelData, DateRange, IssuerBetaMode,
+    IssuerBetaRow,
 };
+use crate::credit::units::decimal_to_bp;
 
 /// Deterministic calibrator that produces a [`CreditFactorModel`].
 ///
@@ -72,8 +68,22 @@ impl CreditCalibrator {
     pub fn calibrate(&self, inputs: CreditCalibrationInputs) -> Result<CreditFactorModel> {
         validate_calibration_config(&self.config)?;
         validate_calibration_inputs(&inputs, &self.config)?;
-        let mut inputs = inputs;
-        convert_inputs_to_bp(&mut inputs);
+        // Keep the authoritative decimal source intact. Only derived working
+        // rows and anchor inputs are expressed in basis points.
+        let source = crate::credit::hierarchy::CreditModelSource::calibrated(&self.config, inputs)?;
+        let crate::credit::hierarchy::CreditModelSource::CalibratedV1 { inputs, .. } = &source
+        else {
+            return Err(finstack_quant_core::Error::Internal(
+                "missing calibration source".into(),
+            ));
+        };
+        let to_bp = |spreads: &BTreeMap<IssuerId, f64>| {
+            spreads
+                .iter()
+                .map(|(id, value)| (id.clone(), decimal_to_bp(*value)))
+                .collect::<BTreeMap<_, _>>()
+        };
+        let as_of_spreads = to_bp(&inputs.as_of_spreads);
 
         // As-of cross-section weights, used only for the anchor peel (step 7).
         // The historical peel uses per-date weights built below so DTS
@@ -83,7 +93,7 @@ impl CreditCalibrator {
             self.config.bucket_weighting,
             inputs.history_panel.spreads.keys(),
             &inputs.spread_durations,
-            &inputs.as_of_spreads,
+            &as_of_spreads,
         )?;
 
         let dates = &inputs.history_panel.dates;
@@ -104,10 +114,9 @@ impl CreditCalibrator {
         // -- 2. Returns or levels. ------------------------------------------
         let panel = build_working_panel(
             &self.config.use_returns_or_levels,
-            dates,
             &inputs.history_panel.spreads,
             &inputs.generic_factor.values,
-        );
+        )?;
 
         // Per-date peel weights aligned to the working panel: equal `1.0`
         // everywhere, or contemporaneous DTS (`SD × begin-of-period spread`
@@ -128,9 +137,9 @@ impl CreditCalibrator {
         let (folded, fold_ups) = apply_fold_up(&inventory, &self.config.min_bucket_size_per_level);
 
         // -- 4 + 5. PC peel + per-level peel. -------------------------------
-        let peel_outcome = run_peel(
+        let mut peel_outcome = run_peel(
             &self.config,
-            &panel,
+            panel,
             &modes,
             &inventory.bucket_paths,
             &folded,
@@ -170,33 +179,25 @@ impl CreditCalibrator {
         };
 
         // -- 6. Adder series → idiosyncratic vol. ---------------------------
-        // Compute from-history vols for every issuer with enough residual
-        // observations, regardless of mode: under `GloballyOff` (the default
-        // policy) all issuers are `BucketOnly`, and restricting this step to
-        // `IssuerBeta` issuers would leave every idiosyncratic vol at the
-        // hard-coded 0.0 fallback — silently zeroing issuer-specific risk.
-        let from_history_vols = adder_vols_from_history(
+        let mut residual_vols = residual_volatilities(
             &stat_adder_series,
-            self.config.vol_model,
-            self.config.panel_frequency.annualization_factor(),
-        );
-        let peer_proxy_index = build_peer_proxy_index(
-            &from_history_vols,
+            &peel_outcome.structural_singletons,
             &inventory.bucket_paths,
-            self.config.hierarchy.levels.len(),
-        );
+            &to_bp(&inputs.idiosyncratic_overrides),
+            &self.config,
+        )?;
 
         // -- 7. Anchor levels at as_of. -------------------------------------
-        let generic_at_asof = inputs.generic_factor.values[asof_idx];
+        let generic_at_asof = decimal_to_bp(inputs.generic_factor.values[asof_idx]);
         let anchor = anchor_levels(
             &self.config.hierarchy,
-            &inputs.as_of_spreads,
+            &as_of_spreads,
             &inventory.bucket_paths,
             generic_at_asof,
             &peel_outcome.betas,
             &folded,
             &anchor_weights,
-        );
+        )?;
 
         // -- 8. Aligned factor moves and marginal variance forecasts. --------
         let factor_id_order = build_factor_id_order(&peel_outcome.factor_returns);
@@ -209,51 +210,60 @@ impl CreditCalibrator {
         )?;
 
         // -- Build issuer beta rows. ----------------------------------------
-        let mut issuer_betas: Vec<IssuerBetaRow> = Vec::new();
+        let mut issuer_betas = Vec::with_capacity(inputs.history_panel.spreads.len());
         for issuer_id in inputs.history_panel.spreads.keys() {
-            // Every issuer in `spreads` was classified in step 1 above, so this
-            // lookup is by-construction `Some(_)`. Fall back to BucketOnly to
-            // avoid `.expect()` (clippy::expect_used is `#[deny]` in this crate).
-            let mode = modes
-                .get(issuer_id)
-                .copied()
-                .unwrap_or(IssuerBetaMode::BucketOnly);
-            let tags = inputs
-                .issuer_tags
-                .tags
-                .get(issuer_id)
-                .cloned()
-                .unwrap_or_default();
+            let missing = |field: &str| {
+                finstack_quant_core::Error::Validation(format!(
+                    "CreditCalibrator: missing {field} for issuer {:?}",
+                    issuer_id.as_str()
+                ))
+            };
+            let mode = *modes.get(issuer_id).ok_or_else(|| missing("mode"))?;
+            let tags = match inputs.issuer_tags.tags.get(issuer_id) {
+                Some(tags) => tags.clone(),
+                None if self.config.hierarchy.levels.is_empty() => Default::default(),
+                None => return Err(missing("tags")),
+            };
             let betas = peel_outcome
                 .betas
+                .remove(issuer_id)
+                .ok_or_else(|| missing("betas"))?;
+            let loadings = peel_outcome
+                .loadings
+                .remove(issuer_id)
+                .ok_or_else(|| missing("loading decisions"))?;
+            let adder_at_anchor = *anchor
+                .adder
                 .get(issuer_id)
-                .cloned()
-                .unwrap_or_else(|| IssuerBetas::unit(self.config.hierarchy.levels.len()));
-            let adder_at_anchor = anchor.adder.get(issuer_id).copied().unwrap_or(0.0);
-            let (adder_vol, adder_vol_source) = assign_adder_vol(
-                issuer_id,
-                &from_history_vols,
-                &peer_proxy_index,
-                &inventory.bucket_paths,
-                &inputs.idiosyncratic_overrides,
-                self.config.hierarchy.levels.len(),
-            )?;
+                .ok_or_else(|| missing("anchor adder"))?;
+            let (adder_vol, adder_vol_source) = residual_vols
+                .remove(issuer_id)
+                .ok_or_else(|| missing("residual volatility"))?;
             let fit_quality = peel_outcome.fit_quality.get(issuer_id).cloned();
-            let level_fit_quality = peel_outcome
-                .level_fit_quality
-                .get(issuer_id)
-                .cloned()
-                .unwrap_or_default();
-            let spread_duration = inputs
-                .spread_durations
-                .get(issuer_id)
-                .copied()
-                .unwrap_or(1.0);
+            let level_fit_quality = match mode {
+                IssuerBetaMode::BucketOnly => Vec::new(),
+                IssuerBetaMode::IssuerBeta => peel_outcome
+                    .level_fit_quality
+                    .remove(issuer_id)
+                    .ok_or_else(|| missing("level diagnostics"))?,
+            };
+            let spread_duration = match self.config.bucket_weighting {
+                super::config::BucketWeighting::Dts => *inputs
+                    .spread_durations
+                    .get(issuer_id)
+                    .ok_or_else(|| missing("DTS duration"))?,
+                super::config::BucketWeighting::Equal => inputs
+                    .spread_durations
+                    .get(issuer_id)
+                    .copied()
+                    .unwrap_or(1.0),
+            };
             issuer_betas.push(IssuerBetaRow {
                 issuer_id: issuer_id.clone(),
                 tags,
                 mode,
                 betas,
+                loadings,
                 adder_at_anchor,
                 adder_vol_annualized: adder_vol,
                 adder_vol_source,
@@ -302,14 +312,15 @@ impl CreditCalibrator {
             &self.config.use_returns_or_levels,
             &peel_outcome.factor_returns,
         )?);
-        let vol_state = build_vol_state(&config.covariance, &issuer_betas, self.config.vol_model);
+        let vol_state = build_vol_state(&config.covariance, &issuer_betas, self.config.vol_model)?;
 
-        let model = CreditFactorModel {
+        CreditFactorModel::from_calibration(CreditModelData {
             schema: CreditFactorModelSchema::CURRENT,
             as_of: inputs.as_of,
             calibration_window,
             policy: self.config.policy.clone(),
             generic_factor: inputs.generic_factor.spec.clone(),
+            source,
             hierarchy: self.config.hierarchy.clone(),
             panel_frequency: self.config.panel_frequency,
             use_returns_or_levels: self.config.use_returns_or_levels,
@@ -321,9 +332,6 @@ impl CreditCalibrator {
             vol_state,
             factor_histories,
             diagnostics,
-        };
-
-        model.validate()?;
-        Ok(model)
+        })
     }
 }

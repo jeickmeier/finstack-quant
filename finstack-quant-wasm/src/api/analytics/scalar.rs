@@ -6,7 +6,7 @@ use wasm_bindgen::prelude::*;
 
 /// Arithmetic cash-excess mean divided by sample risk, scaled by square-root frequency.
 /// @param returns - Ordered finite simple investment returns at least -1; a terminal -1 is allowed only at the end.
-/// @param riskFreeRate - Required annual-effective decimal cash rate greater than -1; geometrically converted to an observation-period rate.
+/// @param riskFreeRate - Required annual-effective decimal cash rate greater than -1; when periodic cash is required, Core rounds the geometric conversion once to nearest-even binary64.
 /// @param periodsPerYear - Required finite positive observation frequency; dates are not inferred.
 /// @returns Annualized Sharpe ratio; NaN for fewer than two observations or zero over zero, and signed infinity for genuine zero risk with nonzero excess.
 /// @throws Error - Rejects invalid return/cash/frequency domains and unrepresentable numerical results.

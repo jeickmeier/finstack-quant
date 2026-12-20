@@ -1,6 +1,7 @@
 //! Checked, row-wise scalar function evaluation for the core expression DAG.
 
 use super::{CompiledExpr, Function, eval::Operand};
+use crate::math::elementary::{exp, log, log10, pow};
 
 #[inline]
 fn eval_err(node: u64, row: usize, message: String) -> crate::Error {
@@ -39,9 +40,9 @@ impl CompiledExpr {
                 Function::Sign => f64::from(x > 0.0) - f64::from(x < 0.0),
                 Function::Floor => x.floor(),
                 Function::Ceil => x.ceil(),
-                Function::Ln => x.ln(),
-                Function::Exp => x.exp(),
-                Function::Log10 => x.log10(),
+                Function::Ln => log(x),
+                Function::Exp => exp(x),
+                Function::Log10 => log10(x),
                 Function::Sqrt => x.sqrt(),
                 _ => {
                     return Err(eval_err(
@@ -146,9 +147,9 @@ impl CompiledExpr {
                     Ok(true)
                 }
             }
-            Function::Ln => Self::eval_checked_unary(node, func, data, has_nan, out, f64::ln),
-            Function::Exp => Self::eval_checked_unary(node, func, data, has_nan, out, f64::exp),
-            Function::Log10 => Self::eval_checked_unary(node, func, data, has_nan, out, f64::log10),
+            Function::Ln => Self::eval_checked_unary(node, func, data, has_nan, out, log),
+            Function::Exp => Self::eval_checked_unary(node, func, data, has_nan, out, exp),
+            Function::Log10 => Self::eval_checked_unary(node, func, data, has_nan, out, log10),
             _ => Err(eval_err(
                 node,
                 0,
@@ -200,7 +201,7 @@ impl CompiledExpr {
     ) -> crate::Result<bool> {
         match (base, exp) {
             (Operand::Scalar(b), Operand::Scalar(e)) => {
-                let value = b.powf(e);
+                let value = pow(b, e);
                 if !value.is_finite() {
                     return Err(nonfinite_fn_err(node, Function::Pow, 0));
                 }
@@ -208,10 +209,10 @@ impl CompiledExpr {
                 Ok(false)
             }
             (Operand::Slice { data: b, has_nan }, Operand::Scalar(e)) => {
-                Self::eval_checked_unary(node, Function::Pow, b, has_nan, out, |x| x.powf(e))
+                Self::eval_checked_unary(node, Function::Pow, b, has_nan, out, |x| pow(x, e))
             }
             (Operand::Scalar(b), Operand::Slice { data: e, has_nan }) => {
-                Self::eval_checked_unary(node, Function::Pow, e, has_nan, out, |x| b.powf(x))
+                Self::eval_checked_unary(node, Function::Pow, e, has_nan, out, |x| pow(b, x))
             }
             (
                 Operand::Slice {
@@ -226,7 +227,7 @@ impl CompiledExpr {
                 let has_nan = b_nan || e_nan;
                 if !has_nan {
                     for (row, ((o, &bv), &ev)) in out.iter_mut().zip(b).zip(e).enumerate() {
-                        let value = bv.powf(ev);
+                        let value = pow(bv, ev);
                         if !value.is_finite() {
                             return Err(nonfinite_fn_err(node, Function::Pow, row));
                         }
@@ -239,7 +240,7 @@ impl CompiledExpr {
                             *o = f64::NAN;
                             continue;
                         }
-                        let value = bv.powf(ev);
+                        let value = pow(bv, ev);
                         if !value.is_finite() {
                             return Err(nonfinite_fn_err(node, Function::Pow, row));
                         }

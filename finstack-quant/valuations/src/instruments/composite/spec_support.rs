@@ -12,7 +12,6 @@ use finstack_quant_core::dates::{
 };
 use finstack_quant_core::expr::Expr;
 use finstack_quant_core::market_data::context::{MarketContext, MarketContextState};
-use finstack_quant_core::math::stats::std_dev;
 use finstack_quant_core::math::summation::neumaier_sum;
 use finstack_quant_core::money::{Money, fx::FxQuery};
 use finstack_quant_core::types::InstrumentId;
@@ -622,21 +621,4 @@ pub(crate) fn cashflows_between(
         })
         .collect::<Result<Vec<_>>>()?;
     neumaier_sum(amounts)
-}
-
-/// Sample (n-1) standard deviation of unit P&L observations.
-///
-/// Rejects fewer than two observations and any non-finite value instead of
-/// returning the zero or NaN that an unchecked routine would produce for them.
-pub(super) fn sample_std_dev(values: &[f64]) -> Result<f64> {
-    if values.len() < 2 || values.iter().any(|value| !value.is_finite()) {
-        return Err(Error::Validation(
-            "unit-P&L volatility requires at least two finite observations".to_string(),
-        ));
-    }
-    std_dev(values)?.ok_or_else(|| {
-        Error::Validation(
-            "unit-P&L volatility requires at least two finite observations".to_string(),
-        )
-    })
 }

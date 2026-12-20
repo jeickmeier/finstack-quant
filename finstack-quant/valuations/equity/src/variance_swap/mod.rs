@@ -39,10 +39,10 @@
 //! Before expiration, variance swap value has two components:
 //!
 //! ```text
-//! PV = N_var × [σ²_partial_realized + σ²_forward_implied - σ²_strike] × DF(T)
+//! PV = signed N × [(A/n) × (completed + projected squares) − K²] × DF(payment)
 //! ```
 //!
-//! where σ²_partial_realized is variance from historical observations.
+//! where A is the annualization and n counts all contractual close intervals.
 //!
 //! # Relationship to Volatility Swaps
 //!

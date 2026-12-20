@@ -10,6 +10,10 @@
 #[path = "support/fixtures.rs"]
 mod fixtures;
 
+#[path = "support/panel_controls.rs"]
+mod panel_controls;
+use panel_controls::{bench_host_panels, check_panel, check_weights, checked, native_targets};
+
 use std::hint::black_box;
 
 use criterion::{Criterion, criterion_group, criterion_main};
@@ -213,6 +217,36 @@ fn bench_timeseries_advanced(c: &mut Criterion) {
     });
 }
 
+// Independent binary64 targets for every name and day. See benches/README.md.
+fn number(hex: &str) -> f64 {
+    f64::from_bits(u64::from_str_radix(hex, 16).expect("binary64 control"))
+}
+
+fn check_cell(row: usize, actual: Option<f64>, target: Option<f64>, abs: f64) {
+    match (actual, target) {
+        (Some(x), Some(y)) if y != 0.0 => {
+            assert!(
+                x != 0.0 && x.is_sign_negative() == y.is_sign_negative(),
+                "lost sign at {row}"
+            );
+            assert!(
+                (x - y).abs() <= abs.max(8e-15 * y.abs()),
+                "row {row}: {x} vs {y}"
+            );
+        }
+        _ => assert_eq!(actual, target, "row {row}"),
+    }
+}
+
+fn check_column(actual: &[Option<f64>], targets: &str, abs: f64) {
+    let mut cells = targets.split_ascii_whitespace();
+    for (row, &x) in actual.iter().enumerate() {
+        let cell = cells.next().expect("complete reference");
+        check_cell(row, x, (cell != "-").then(|| number(cell)), abs);
+    }
+    assert!(cells.next().is_none());
+}
+
 fn bench_cross_sectional(c: &mut Criterion) {
     let panel = hot_panel();
     let winsor = json!({ "lower": 0.01, "upper": 0.99 });
@@ -220,15 +254,37 @@ fn bench_cross_sectional(c: &mut Criterion) {
     c.bench_function("cross_section::zscore 100x252", |b| {
         b.iter(|| black_box(cs(&panel, CrossSectionalOp::Zscore, None)));
     });
-    c.bench_function("cross_section::rank 100x252", |b| {
-        b.iter(|| black_box(cs(&panel, CrossSectionalOp::Rank, None)));
-    });
+    let targets = native_targets(252);
+    checked(
+        c,
+        "cross_section::rank 100x252",
+        || cs(&panel, CrossSectionalOp::Rank, None),
+        |values| assert_eq!(values, &targets.rank),
+    );
+    checked(
+        c,
+        "cross_section::weights_from_rank 100x252",
+        || {
+            transform_cross_sectional(
+                &targets.rank,
+                &panel.time_key,
+                CrossSectionalOp::LongShortWeights,
+                None,
+                None,
+            )
+            .unwrap()
+        },
+        |values| check_weights(values, &targets.weights),
+    );
     c.bench_function("cross_section::winsorize 100x252", |b| {
         b.iter(|| black_box(cs(&panel, CrossSectionalOp::Winsorize, Some(&winsor))));
     });
-    c.bench_function("cross_section::robust_zscore 100x252", |b| {
-        b.iter(|| black_box(cs(&panel, CrossSectionalOp::RobustZscore, None)));
-    });
+    checked(
+        c,
+        "cross_section::robust_zscore 100x252",
+        || cs(&panel, CrossSectionalOp::RobustZscore, None),
+        |values| check_column(values, include_str!("support/controls/robust.txt"), 0.0),
+    );
     c.bench_function("cross_section::long_short_weights 100x252", |b| {
         b.iter(|| black_box(cs(&panel, CrossSectionalOp::LongShortWeights, None)));
     });
@@ -326,37 +382,42 @@ fn bench_multi(c: &mut Criterion) {
             )
         });
     });
-    c.bench_function("panel::rank_to_weights 100x252", |b| {
-        let rank_weights_spec = PanelTransformSpec {
-            values: panel.values.clone(),
-            entity: None,
-            order: None,
-            time_key: Some(panel.time_key.clone()),
-            operations: vec![
-                PanelOperation::CrossSectional {
-                    name: "rank".to_string(),
-                    op: CrossSectionalOp::Rank,
-                    params: None,
-                    input: None,
-                },
-                PanelOperation::CrossSectional {
-                    name: "weights".to_string(),
-                    op: CrossSectionalOp::LongShortWeights,
-                    params: None,
-                    input: Some("rank".to_string()),
-                },
-            ],
-        };
-        b.iter(|| black_box(transform_panel(&rank_weights_spec).expect("rtw")));
-    });
-    c.bench_function("risk_scaled_weights 100x252", |b| {
-        b.iter(|| {
-            black_box(
-                risk_scaled_weights(&panel.values, &panel.time_key, &panel.volatility)
-                    .expect("rsw"),
-            )
-        });
-    });
+    let rank_weights_spec = PanelTransformSpec {
+        values: panel.values.clone(),
+        entity: None,
+        order: None,
+        time_key: Some(panel.time_key.clone()),
+        operations: vec![
+            PanelOperation::CrossSectional {
+                name: "rank".to_string(),
+                op: CrossSectionalOp::Rank,
+                params: None,
+                input: None,
+            },
+            PanelOperation::CrossSectional {
+                name: "weights".to_string(),
+                op: CrossSectionalOp::LongShortWeights,
+                params: None,
+                input: Some("rank".to_string()),
+            },
+        ],
+    };
+    let targets = native_targets(252);
+    checked(
+        c,
+        "panel::rank_to_weights 100x252",
+        || transform_panel(&rank_weights_spec).expect("rtw"),
+        |output| check_panel(output, &targets),
+    );
+    checked(
+        c,
+        "risk_scaled_weights 100x252",
+        || {
+            risk_scaled_weights(&panel.values, &panel.time_key, &panel.volatility)
+                .expect("risk weights")
+        },
+        |values| check_column(values, include_str!("support/controls/risk.txt"), 4e-17),
+    );
     c.bench_function("cross_sectional winsorize 100x252", |b| {
         b.iter(|| {
             black_box(
@@ -425,13 +486,81 @@ fn bench_panel_pipeline(c: &mut Criterion) {
     });
 }
 
+// Each case contains the fixed target used by all three host suites.
+// Decode the references before timing any arithmetic.
+fn bench_signal_numerics(c: &mut Criterion) {
+    let data: Value =
+        serde_json::from_str(include_str!("../tests/data/signal_numerics.json")).unwrap();
+    for case in data["cases"].as_array().unwrap() {
+        let op = case["op"].as_str().unwrap();
+        let x: Vec<Option<f64>> = serde_json::from_value(case["x"].clone()).unwrap();
+        let y: Option<Vec<Option<f64>>> = serde_json::from_value(case["y"].clone()).unwrap();
+        let vol: Option<Vec<Option<f64>>> = serde_json::from_value(case["vol"].clone()).unwrap();
+        let keys = case
+            .get("keys")
+            .map(|v| serde_json::from_value(v.clone()).unwrap())
+            .unwrap_or_else(|| vec![String::from("d"); x.len()]);
+        let order = ["1", "2", "3", "4"].map(str::to_owned);
+        let params = case.get("params");
+        let run = || match op {
+            "risk_scaled_weights" => risk_scaled_weights(&x, &keys, vol.as_ref().unwrap()),
+            "hampel_filter" => transform_timeseries(
+                &x,
+                &keys,
+                &order[..x.len()],
+                TimeSeriesOp::HampelFilter,
+                params,
+            ),
+            "robust_zscore" => {
+                transform_cross_sectional(&x, &keys, CrossSectionalOp::RobustZscore, params, None)
+            }
+            "cap_weights" => {
+                transform_cross_sectional(&x, &keys, CrossSectionalOp::CapWeights, params, None)
+            }
+            _ => unreachable!(),
+        };
+        let id = format!("{op}/{}", case["id"].as_str().unwrap());
+        if case.get("error").is_some() {
+            assert_eq!(case["error"], "validation");
+            checked(c, &id, run, |raw| {
+                assert_eq!(
+                    raw.as_ref().unwrap_err().kind(),
+                    finstack_quant_core::ErrorKind::Validation
+                );
+            });
+        } else {
+            let y = y.expect("accepted case must have targets");
+            checked(
+                c,
+                &id,
+                || run().unwrap(),
+                |result| {
+                    assert_eq!(result.len(), y.len());
+                    for (&actual, &expected) in result.iter().zip(&y) {
+                        if let (Some(a), Some(e)) = (actual, expected)
+                            && e != 0.0
+                            && op == "robust_zscore"
+                        {
+                            assert!((a - e).abs() <= 2e-15 * e.abs());
+                        } else {
+                            assert_eq!(actual, expected);
+                        }
+                    }
+                },
+            );
+        }
+    }
+}
+
 criterion_group!(
     benches,
+    bench_signal_numerics,
     bench_timeseries_linear,
     bench_timeseries_rolling,
     bench_timeseries_advanced,
     bench_cross_sectional,
     bench_multi,
     bench_panel_pipeline,
+    bench_host_panels,
 );
 criterion_main!(benches);

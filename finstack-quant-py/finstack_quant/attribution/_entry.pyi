@@ -110,6 +110,9 @@ class AttributionInputs:
             to ``"serial"`` when omitted.
         credit_factor_model : CreditFactorModelInput | None
             Calibrated credit hierarchy, as the typed model or its wire dictionary.
+            Credit detail requires an exact issuer row. For a name covered
+            only by a matching proxy, the result retains the credit P&L
+            and records the omitted detail in its notes.
             Omit it to skip credit factor detail.
         credit_factor_detail_options : CreditFactorDetailOptions | None
             For a supported credit exposure, choose per-issuer adder and

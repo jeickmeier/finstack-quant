@@ -24,6 +24,7 @@
 //! Bounded incomplete-beta evaluation and checked Beta quantile inversion.
 
 use super::{ln_gamma, standard_normal_inv_cdf};
+use crate::math::elementary;
 use crate::{Error, Result};
 use std::f64::consts::LN_2;
 
@@ -100,10 +101,22 @@ pub fn beta_quantile(p: f64, alpha: f64, beta: f64) -> Result<f64> {
 
     // Verify the actual returned x against the smaller supplied tail per CORE-NUMERICS-12.
     let (a_ver, b_ver, log_coord, log_comp, log_target) = if lower_side {
-        (alpha, beta, x.ln(), (-x).ln_1p(), p.ln())
+        (
+            alpha,
+            beta,
+            elementary::log(x),
+            elementary::log1p(-x),
+            elementary::log(p),
+        )
     } else {
         let one_minus_x = 1.0 - x;
-        (beta, alpha, one_minus_x.ln(), x.ln(), (-p).ln_1p())
+        (
+            beta,
+            alpha,
+            elementary::log(one_minus_x),
+            elementary::log(x),
+            elementary::log1p(-p),
+        )
     };
     let log_front = a_ver.mul_add(log_coord, b_ver * log_comp) - log_beta;
     let log_tail = log_regularized_beta(a_ver, b_ver, log_coord, log_comp, log_front)?;
@@ -153,18 +166,20 @@ pub(crate) fn ln_beta(a: f64, b: f64) -> Result<f64> {
             }
             -(u * ratio) * sum
         } else {
-            v * ratio.ln_1p() - u
+            v * elementary::log1p(ratio) - u
         };
-        let delta_gamma =
-            u * v.ln() + v_ln1p_minus_u + (u - 0.5) * ratio.ln_1p() + stirling_correction(v + u)
-                - stirling_correction(v);
+        let delta_gamma = u * elementary::log(v)
+            + v_ln1p_minus_u
+            + (u - 0.5) * elementary::log1p(ratio)
+            + stirling_correction(v + u)
+            - stirling_correction(v);
         ln_gamma(u)? - delta_gamma
     } else {
         let ratio = u / v;
-        let ln_1p_ratio = ratio.ln_1p();
+        let ln_1p_ratio = elementary::log1p(ratio);
         let ln_v_over_sum = -ln_1p_ratio;
-        let ln_u_over_sum = ratio.ln() - ln_1p_ratio;
-        let ln_sum = v.ln() + ln_1p_ratio;
+        let ln_u_over_sum = elementary::log(ratio) - ln_1p_ratio;
+        let ln_sum = elementary::log(v) + ln_1p_ratio;
         HALF_LOG_2PI + (u - 0.5) * ln_u_over_sum + (v - 0.5) * ln_v_over_sum - 0.5 * ln_sum
             + stirling_correction(u)
             + stirling_correction(v)
@@ -182,9 +197,13 @@ pub(crate) fn ln_beta_half(a: f64) -> Result<f64> {
         // Stirling expansion of ln Gamma(a + 1/2) - ln Gamma(a). The next
         // term after a^-3 is smaller than 1e-22 in this region.
         let inverse = a.recip();
-        HALF_LOG_PI - 0.5 * a.ln() + inverse * (0.125 - inverse * inverse / 192.0)
+        HALF_LOG_PI - 0.5 * elementary::log(a) + inverse * (0.125 - inverse * inverse / 192.0)
+    } else if a >= 10.0 {
+        // Subtracting two large log-gammas loses the small half-step.
+        // Reuse the stable Stirling difference from general beta inversion.
+        ln_beta(a, 0.5)?
     } else if a < 0.125 {
-        ln_gamma(1.0 + a)? - a.ln() + HALF_LOG_PI - ln_gamma(a + 0.5)?
+        ln_gamma(1.0 + a)? - elementary::log(a) + HALF_LOG_PI - ln_gamma(a + 0.5)?
     } else {
         ln_gamma(a)? + HALF_LOG_PI - ln_gamma(a + 0.5)?
     };
@@ -213,18 +232,31 @@ pub(super) fn log_regularized_beta_bounded(
     max_updates: u32,
 ) -> Result<f64> {
     // Compare equivalent odds to preserve the threshold near either endpoint.
-    let reflected = log_x - log_complement >= (a + 1.0).ln() - (b + 1.0).ln();
+    // For a half shape against a large shape, keep the small coordinate
+    // in the continued fraction over the central Student-t region. Reflecting
+    // at (a+1)/(b+1) would first round a number close to one, then subtract
+    // nearly equal terms in the initial Lentz denominator. At odds 2.5/(b+1)
+    // the opposite tail is still above 1% in the large-shape limit.
+    let threshold = |shape: f64, other: f64| {
+        if shape.to_bits() == 0.5_f64.to_bits() && other >= 10.0 {
+            2.5
+        } else {
+            shape + 1.0
+        }
+    };
+    let reflected = log_x - log_complement
+        >= elementary::log(threshold(a, b)) - elementary::log(threshold(b, a));
     let (a, b, log_coordinate, log_remaining) = if reflected {
         (b, a, log_complement, log_x)
     } else {
         (a, b, log_x, log_complement)
     };
-    let x = log_coordinate.exp();
+    let x = elementary::exp(log_coordinate);
     if x > 0.5 {
         // The continued fraction forms coefficients near unity. Even when
         // its recurrence terminates, rounding the complement in x can
         // distort those coefficients and the resulting tail.
-        let complement = log_remaining.exp();
+        let complement = elementary::exp(log_remaining);
         let complement_error = ((1.0 - x) - complement).abs();
         if complement_error > 1e-9 * complement
             || f64::EPSILON > 1e-9 * (complement + (a + 1.0).recip())
@@ -234,7 +266,8 @@ pub(super) fn log_regularized_beta_bounded(
             ));
         }
     }
-    let log_mass = log_front + beta_fraction(a, b, x, max_updates)?.ln() - a.ln();
+    let log_mass =
+        log_front + elementary::log(beta_fraction(a, b, x, max_updates)?) - elementary::log(a);
     if !log_mass.is_finite() || log_mass > 0.0 {
         return Err(beta_error("invalid incomplete beta mass"));
     }
@@ -242,9 +275,9 @@ pub(super) fn log_regularized_beta_bounded(
         return Ok(log_mass);
     }
     let complement = if log_mass > -LN_2 {
-        (-log_mass.exp_m1()).ln()
+        elementary::log(-elementary::expm1(log_mass))
     } else {
-        (-log_mass.exp()).ln_1p()
+        elementary::log1p(-elementary::exp(log_mass))
     };
     if !complement.is_finite() {
         return Err(beta_error(
@@ -296,7 +329,7 @@ fn lentz_step(coefficient: f64, c: &mut f64, d: &mut f64) -> f64 {
 // Algorithms AS 64 and AS 109, adapted from statrs 0.18 (MIT) and
 // special 0.8.1 (MIT, Copyright 2014–2019 The special Developers).
 pub(crate) fn inverse_beta(a: f64, b: f64, target: f64, log_beta: f64) -> Result<f64> {
-    let log_target = target.ln();
+    let log_target = elementary::log(target);
     let normal = -standard_normal_inv_cdf(target)?;
 
     let initial = if a > 1.0 && b > 1.0 {
@@ -306,24 +339,25 @@ pub(crate) fn inverse_beta(a: f64, b: f64, target: f64, log_beta: f64) -> Result
         let t = (2.0 * b - 1.0).recip();
         let h = 2.0 / (s + t);
         let w = normal * (h + r).sqrt() / h - (t - s) * (r + 5.0 / 6.0 - 2.0 / (3.0 * h));
-        let log_odds = (b / a).ln() + 2.0 * w;
+        let log_odds = elementary::log(b / a) + 2.0 * w;
         if log_odds > 30.0 {
-            ((log_target + a.ln() + log_beta) / a).exp()
+            elementary::exp((log_target + elementary::log(a) + log_beta) / a)
         } else if log_odds < -30.0 {
-            -((-target).ln_1p() + b.ln() + log_beta).exp_m1()
+            -elementary::expm1(elementary::log1p(-target) + elementary::log(b) + log_beta)
         } else {
-            (1.0 + log_odds.exp()).recip()
+            (1.0 + elementary::exp(log_odds)).recip()
         }
     } else {
         // AS 64 approximation when at least one shape <= 1.
         let scale = b.recip() / 9.0;
-        let estimate = 2.0 * b * (1.0 - scale + normal * scale.sqrt()).powi(3);
+        let cube_root = 1.0 - scale + normal * scale.sqrt();
+        let estimate = 2.0 * b * cube_root * cube_root * cube_root;
         if estimate <= 0.0 {
-            -(((-target).ln_1p() + b.ln() + log_beta) / b).exp_m1()
+            -elementary::expm1((elementary::log1p(-target) + elementary::log(b) + log_beta) / b)
         } else {
             let ratio = (2.0 * a + (b - 1.0)) / (0.5 * estimate);
             if ratio <= 1.0 {
-                ((log_target + a.ln() + log_beta) / a).exp()
+                elementary::exp((log_target + elementary::log(a) + log_beta) / a)
             } else {
                 1.0 - 2.0 / (ratio + 1.0)
             }
@@ -343,8 +377,8 @@ pub(crate) fn inverse_beta(a: f64, b: f64, target: f64, log_beta: f64) -> Result
     let mut work = 1024_u16;
     loop {
         consume_work(&mut work)?;
-        let log_x = coordinate.ln();
-        let log_complement = (-coordinate).ln_1p();
+        let log_x = elementary::log(coordinate);
+        let log_complement = elementary::log1p(-coordinate);
         let log_front = a.mul_add(log_x, b * log_complement) - log_beta;
         let log_mass = log_regularized_beta(a, b, log_x, log_complement, log_front)?;
         let delta = log_mass - log_target;
@@ -355,8 +389,10 @@ pub(crate) fn inverse_beta(a: f64, b: f64, target: f64, log_beta: f64) -> Result
             return Ok(coordinate);
         }
         let sign = if delta < 0.0 { -1.0 } else { 1.0 };
-        let log_difference = log_mass.max(log_target) + (-(-delta.abs()).exp_m1()).ln();
-        let correction = sign * (log_difference - log_front + log_x + log_complement).exp();
+        let log_difference =
+            log_mass.max(log_target) + elementary::log(-elementary::expm1(-delta.abs()));
+        let correction =
+            sign * elementary::exp(log_difference - log_front + log_x + log_complement);
         if !correction.is_finite() {
             return Err(beta_error("invalid inverse beta Newton correction"));
         }

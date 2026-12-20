@@ -1,38 +1,26 @@
-"""Variance swap golden builder backed by the QuantLib C++ library.
+"""Offline QuantLib controls for continuous replication and scheduled variance.
 
-QuantLib's Python package has no variance swap; ``cpp/variance_reference.cpp``
-prices one with the C++ ``ReplicatingVarianceSwapEngine``, the Demeterfi-
-Derman-Kamal-Zou strip of out-of-the-money options. Finstack replicates the
-same fair variance with a trapezoidal Carr-Madan integral over the vol
-surface's strike nodes (``carr_madan_forward_variance``).
-
-Both read the surface only at their strike nodes, so the fixture's smile is a
-function of log-moneyness sampled on a grid, and the reference runs the strip
-on a grid sixteen times finer than the fixture's surface (strike step
-0.0625 against 1.0), where it has converged. The smile is bounded (14% to
-30%) and the grid spans 10 to 600 on a forward of 104, 7 to 10 standard
-deviations, so neither library's treatment of the wings beyond the grid
-(QuantLib truncates, Finstack extends the edge vol flat) contributes. The
-dividend yield is zero: QuantLib's strip takes the forward as spot over the
-discount factor.
-
-The tolerance follows the rule of ``pde.py``: twice the change in Finstack's
-own fair variance when its strike step halves, recorded in ``REFINEMENT``
-from the two Finstack values alone.
+The C++ engine replicates a continuous log contract. The SPX payoff also
+requires a dated close schedule and a second moment for each return. See
+docs/vendor-reconciliation/variance.md for the two independent calculations.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
+import csv
+from itertools import pairwise
 import math
+import sys
 from typing import Any
 
+from numpy.polynomial.legendre import leggauss
 import QuantLib as ql  # type: ignore[import-not-found]  # noqa: N813
 
 from . import cpp_reference
-from .common import SCHEMA, VALUATION_DATE, flat_discount_curve, market_snapshot, metadata
+from .common import SCHEMA, VALUATION_DATE, flat_discount_curve, market_snapshot, metadata, ql_date
 
-CAPTURED_ON = "2026-12-05"
+CAPTURED_ON = "2026-12-20"
 FX_CAPTURED_ON = "2026-12-18"
 MATURITY = "2027-04-30"
 SPOT = 100.0
@@ -42,8 +30,8 @@ HIGH_STRIKE = 600.0
 FIXTURE_STEP = 1.0
 REFERENCE_STEP = 0.0625
 
-# (fair variance with strike step 1.0, fair variance with strike step 0.5), from Finstack.
-REFINEMENT: tuple[float, float] = (0.0507319083556158, 0.05072033378495271)
+# The original absolute limit applies independently to both SPX comparisons.
+SPX_VARIANCE_TOLERANCE = 0.000023149141326173073
 
 FX_SPOT = 1.10
 FX_DOMESTIC_RATE = 0.04
@@ -86,22 +74,79 @@ def surface(step: float) -> dict[str, Any]:
     }
 
 
+def _spot_start_terms() -> dict[str, Any]:
+    """Match the QuantLib spot-start strip with no past fixings and payment at maturity."""
+    return {
+        "publication": {
+            "as_of": VALUATION_DATE,
+            "phase": "before_close",
+            "source": "official",
+            "version": "final",
+            "basis": "raw",
+        },
+        "payment": {"status": "unpaid"},
+        "settlement_date": MATURITY,
+    }
+
+
+def _spx_intervals(order: int = 128) -> list[tuple[str, str, float, float, float, float]]:
+    """Integrate the authored smile independently of the engine's trapezoidal strike grid."""
+    start = ql_date(VALUATION_DATE)
+    end = ql_date(MATURITY)
+    calendar = ql.UnitedStates(ql.UnitedStates.FederalReserve)
+    closes = [start + i for i in range(end - start + 1) if calendar.isBusinessDay(start + i)]
+    nodes, weights = leggauss(order)
+
+    def cumulative(t: float) -> float:
+        # Log strike relative to this date's forward. The smile itself is
+        # anchored to the original one-year forward for every maturity.
+        forward = SPOT * math.exp(RATE * t)
+
+        def weighted_option(x: float) -> float:
+            strike = forward * math.exp(x)
+            side = ql.Option.Put if x < 0.0 else ql.Option.Call
+            premium = ql.blackFormula(side, strike, forward, smile(strike) * math.sqrt(t))
+            return 2.0 * premium / strike
+
+        bounds = (math.log(LOW_STRIKE / forward), 0.0, math.log(HIGH_STRIKE / forward))
+        return math.fsum(
+            float(weight) * half * weighted_option(mid + float(node) * half)
+            for left, right in pairwise(bounds)
+            for half, mid in [((right - left) / 2.0, (right + left) / 2.0)]
+            for node, weight in zip(nodes, weights, strict=True)
+        )
+
+    rows = []
+    previous = 0.0
+    for left, right in pairwise(closes):
+        total = cumulative((right - start) / 365.0)
+        variation = total - previous
+        carry = RATE * (right - left) / 365.0
+        moment = variation + (carry - 0.5 * variation) ** 2
+        rows.append((left.ISO(), right.ISO(), total, variation, carry, moment))
+        previous = total
+    return rows
+
+
 def build_variance_swap() -> dict[str, Any]:
     """Build a one-year spot-starting variance swap on a skewed smile."""
     pairs = "\n".join(f"{k!r} {smile(k)!r}" for k in strikes(REFERENCE_STEP))
     reference = cpp_reference.run("variance_reference", [VALUATION_DATE, MATURITY, SPOT, RATE, 0.0], pairs)
-    production, doubled = REFINEMENT
+    intervals = _spx_intervals()
+    # Publish only the digits supported by the independent refinement study.
+    discrete = round(math.fsum(row[-1] for row in intervals) * 252 / len(intervals), 14)
     meta = metadata(
         name="spx_variance_swap_1y_skew_quantlib",
         domain="equity.variance_swap",
         description="One-year spot-starting variance swap replicated from a bounded skewed smile.",
         product="variance_swap",
         source_detail=(
-            f"QuantLib C++ {reference['quantlib_version']} ReplicatingVarianceSwapEngine on strikes "
-            f"{LOW_STRIKE}..{HIGH_STRIKE} step {REFERENCE_STEP}, flat {RATE:.0%} continuous Act/365F rate, no "
-            f"dividends, forward {reference['forward']!r}. Finstack refinement: {production!r} at strike step "
-            f"{FIXTURE_STEP}, {doubled!r} at step {FIXTURE_STEP / 2}. Built by "
-            "scripts/golden/quantlib/cpp/variance_reference.cpp."
+            f"QuantLib {ql.__version__} Federal Reserve calendar, {len(intervals)} close intervals, "
+            "252 annualization. ACT/365F, 4% continuous, zero dividends. QuantLib Black forward "
+            "premiums integrated with 128 Gauss-Legendre nodes on each side of the forward in "
+            "log strike over strikes 10 to 600. See docs/vendor-reconciliation/variance.md. "
+            f"Separate continuous strip control from QuantLib C++ {reference['quantlib_version']} "
+            f"ReplicatingVarianceSwapEngine at step {REFERENCE_STEP}: {reference['fair_variance']!r}."
         ),
     )
     meta["captured_on"] = meta["last_reviewed_on"] = CAPTURED_ON
@@ -142,18 +187,18 @@ def build_variance_swap() -> dict[str, Any]:
                     "open_series_id": None,
                     "high_series_id": None,
                     "low_series_id": None,
-                    "settlement_date": None,
+                    **_spot_start_terms(),
                     "attributes": {"tags": ["golden", "quantlib"], "meta": {}},
                 },
             },
         },
-        "expected": {"variance_expected": reference["fair_variance"]},
+        "expected": {"variance_expected": discrete},
         "tolerances": {
             "variance_expected": {
-                "abs": 2.0 * abs(production - doubled),
+                "abs": SPX_VARIANCE_TOLERANCE,
                 "tolerance_reason": (
-                    "Twice the change in Finstack's own fair variance when its strike step halves; the "
-                    "trapezoidal rule's error at the fixture step is about 4/3 of that change."
+                    "Original absolute strike quadrature allowance retained for the unit strike grid. "
+                    "The reference includes the discrete return convention and actual observation dates."
                 ),
             }
         },
@@ -276,8 +321,9 @@ def build_fx_variance_swap() -> dict[str, Any]:
                     "strike_variance": FX_STRIKE_VARIANCE,
                     "start_date": VALUATION_DATE,
                     "maturity": MATURITY,
-                    "settlement_date": None,
+                    **_spot_start_terms(),
                     "observation_frequency": {"count": 1, "unit": "days"},
+                    "fixing_value_lag_days": 0,
                     "base_calendar_id": "weekends_only",
                     "quote_calendar_id": "weekends_only",
                     "observation_business_day_convention": "following",
@@ -317,3 +363,15 @@ VARIANCE_BUILDERS: dict[str, tuple[str, Callable[[], dict[str, Any]]]] = {
         build_fx_variance_swap,
     ),
 }
+
+if __name__ == "__main__":
+    writer = csv.writer(sys.stdout, lineterminator="\n")
+    writer.writerow((
+        "start",
+        "end",
+        "cumulative_variation",
+        "interval_variation",
+        "log_carry",
+        "expected_squared_return",
+    ))
+    writer.writerows(_spx_intervals())

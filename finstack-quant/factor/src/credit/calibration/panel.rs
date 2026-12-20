@@ -1,11 +1,9 @@
 use std::collections::BTreeMap;
 
-use finstack_quant_core::dates::Date;
 use finstack_quant_core::types::IssuerId;
 use finstack_quant_core::{Error, Result};
 
 use super::config::{BucketWeighting, PanelSpace};
-use super::inputs::CreditCalibrationInputs;
 use crate::credit::hierarchy::{IssuerBetaMode, IssuerBetaOverride, IssuerBetaPolicy};
 use crate::credit::peel::{dts_spread_duration, dts_weight};
 use crate::credit::units::decimal_to_bp;
@@ -57,8 +55,8 @@ pub(super) struct WorkingPanel {
     /// Generic factor series in the chosen space, length = dates.len() - 1 (Returns)
     /// or dates.len() (Levels).
     pub(super) generic: Vec<f64>,
-    /// Per-issuer aligned values (`None` for missing observations / missing pair).
-    pub(super) issuers: BTreeMap<IssuerId, Vec<Option<f64>>>,
+    /// Aligned basis-point values after complete-panel validation.
+    pub(super) issuers: BTreeMap<IssuerId, Vec<f64>>,
 }
 
 /// First-difference a sparse series: `d[t] = s[t+1] - s[t]` where both
@@ -71,31 +69,6 @@ pub(super) fn diff_sparse(series: &[Option<f64>]) -> Vec<Option<f64>> {
             _ => None,
         })
         .collect()
-}
-
-/// Convert every caller-supplied decimal spread and generic level to bp.
-///
-/// # Arguments
-///
-/// * `inputs` - Validated calibration inputs whose spread panel, generic
-///   series, `as_of_spreads`, and annualized idiosyncratic-vol overrides are
-///   still in decimal spread units. Mutated in place so every subsequent
-///   peel/vol step sees basis points (volatility per square-root year).
-pub(super) fn convert_inputs_to_bp(inputs: &mut CreditCalibrationInputs) {
-    for series in inputs.history_panel.spreads.values_mut() {
-        for spread in series.iter_mut().flatten() {
-            *spread = decimal_to_bp(*spread);
-        }
-    }
-    for value in &mut inputs.generic_factor.values {
-        *value = decimal_to_bp(*value);
-    }
-    for spread in inputs.as_of_spreads.values_mut() {
-        *spread = decimal_to_bp(*spread);
-    }
-    for volatility in inputs.idiosyncratic_overrides.values_mut() {
-        *volatility = decimal_to_bp(*volatility);
-    }
 }
 
 /// Per-issuer, per-date bucket weights for the historical peel, aligned to
@@ -116,8 +89,7 @@ pub(super) fn convert_inputs_to_bp(inputs: &mut CreditCalibrationInputs) {
 /// * `space` - Working-panel space; controls the output length
 ///   (`dates.len()` for Levels, `dates.len() − 1` for Returns) and which
 ///   date's spread weights each observation.
-/// * `spreads_bp` - Complete history panel in **bp** (post
-///   [`convert_inputs_to_bp`]); completeness is enforced by input validation.
+/// * `spreads` - Complete history panel in decimal units; completeness is enforced by input validation.
 /// * `spread_durations` - Duration in years, required and `> 0` when `Dts`.
 ///
 /// # Errors
@@ -128,11 +100,11 @@ pub(super) fn convert_inputs_to_bp(inputs: &mut CreditCalibrationInputs) {
 pub(super) fn issuer_bucket_weight_series(
     weighting: BucketWeighting,
     space: &PanelSpace,
-    spreads_bp: &BTreeMap<IssuerId, Vec<Option<f64>>>,
+    spreads: &BTreeMap<IssuerId, Vec<Option<f64>>>,
     spread_durations: &BTreeMap<IssuerId, f64>,
 ) -> Result<BTreeMap<IssuerId, Vec<f64>>> {
     let mut out = BTreeMap::new();
-    for (issuer, series) in spreads_bp {
+    for (issuer, series) in spreads {
         let len = match space {
             PanelSpace::Levels => series.len(),
             PanelSpace::Returns => series.len().saturating_sub(1),
@@ -142,7 +114,7 @@ pub(super) fn issuer_bucket_weight_series(
             BucketWeighting::Dts => {
                 let sd = dts_spread_duration(issuer, spread_durations)?;
                 let mut weights = Vec::with_capacity(len);
-                let context_prefix = " at panel index ";
+
                 for t in 0..len {
                     let spread = series.get(t).copied().flatten().ok_or_else(|| {
                         Error::Validation(format!(
@@ -154,8 +126,8 @@ pub(super) fn issuer_bucket_weight_series(
                     weights.push(dts_weight(
                         issuer,
                         sd,
-                        spread,
-                        &format!("{context_prefix}{t}"),
+                        decimal_to_bp(spread),
+                        format_args!(" at panel index {t}"),
                     )?);
                 }
                 weights
@@ -166,31 +138,31 @@ pub(super) fn issuer_bucket_weight_series(
     Ok(out)
 }
 
+/// Convert decimal observations before differencing so adjacent basis-point
+/// roundings and beginning-of-period weights agree with the retained source.
 pub(super) fn build_working_panel(
     space: &PanelSpace,
-    dates: &[Date],
     spreads: &BTreeMap<IssuerId, Vec<Option<f64>>>,
     generic: &[f64],
-) -> WorkingPanel {
-    match space {
-        PanelSpace::Levels => WorkingPanel {
-            generic: generic.to_vec(),
-            issuers: spreads.clone(),
-        },
-        PanelSpace::Returns => {
-            let n = dates.len();
-            let mut g = Vec::with_capacity(n.saturating_sub(1));
-            for t in 1..n {
-                g.push(generic[t] - generic[t - 1]);
+) -> Result<WorkingPanel> {
+    let series = |mut levels: Vec<f64>| {
+        if matches!(space, PanelSpace::Returns) {
+            for t in 1..levels.len() {
+                levels[t - 1] = levels[t] - levels[t - 1];
             }
-            let mut issuers: BTreeMap<IssuerId, Vec<Option<f64>>> = BTreeMap::new();
-            for (issuer, series) in spreads {
-                issuers.insert(issuer.clone(), diff_sparse(series));
-            }
-            WorkingPanel {
-                generic: g,
-                issuers,
-            }
+            levels.pop();
         }
+        levels
+    };
+    let generic = series(generic.iter().copied().map(decimal_to_bp).collect());
+    let mut issuers = BTreeMap::new();
+    for (issuer, observations) in spreads {
+        let levels = observations
+            .iter()
+            .map(|x| x.map(decimal_to_bp))
+            .collect::<Option<Vec<_>>>()
+            .ok_or_else(|| Error::Validation(format!("missing credit history for {issuer}")))?;
+        issuers.insert(issuer.clone(), series(levels));
     }
+    Ok(WorkingPanel { generic, issuers })
 }

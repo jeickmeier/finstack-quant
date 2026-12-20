@@ -2,6 +2,7 @@ use crate::{
     HacKernel, check_work, check_workspace, regression::inference::quadratic,
     series::correlogram::long_run,
 };
+use finstack_quant_core::math::elementary;
 use finstack_quant_core::{
     Error, Result,
     math::{special_functions::chi_squared_survival, stats::mean},
@@ -182,9 +183,10 @@ fn deviance(count: usize, expected: f64) -> f64 {
     let relative = (expected - x) / x;
     let gain = if relative.abs() < 1e-5 {
         // z - log(1+z), evaluated without losing the leading quadratic term.
-        x * relative.powi(2) * (0.5 - relative / 3.0 + relative.powi(2) / 4.0)
+        x * elementary::powi(relative, 2)
+            * (0.5 - relative / 3.0 + elementary::powi(relative, 2) / 4.0)
     } else {
-        x * (x / expected).ln() + (expected - x)
+        x * elementary::log(x / expected) + (expected - x)
     };
     2.0 * gain
 }

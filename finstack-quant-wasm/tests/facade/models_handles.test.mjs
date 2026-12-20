@@ -11,7 +11,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import init, { core, models } from '../../index.js';
+import init, { attribution, core, models, portfolio } from '../../index.js';
 
 await init({
   module_or_path: readFileSync(new URL('../../pkg/finstack_quant_wasm_bg.wasm', import.meta.url)),
@@ -496,25 +496,250 @@ test('correlation handles expose their accessors and reject bad input', () => {
   assert.throws(() => correlation.simulatePortfolioLoss(exposures, 'nope'), kind('validation'));
 });
 
+const creditCases = JSON.parse(repoFile('finstack-quant/factor/tests/data/credit_host_cases.json'));
+
 test('annual credit variance of 252 bp squared becomes 10 over ten business days', () => {
-  const state = JSON.parse(
-    repoFile('finstack-quant/factor/tests/data/canonical/credit_factor_model.json')
-  );
-  const issuer = state.issuer_betas[0].issuer_id;
-  state.issuer_betas[0].adder_vol_annualized = 15.874507866387544;
-  state.config.matching.credit_hierarchical.issuer_betas[0].adder_vol_annualized = 15.874507866387544;
-  // The calibrator stores the square of the represented annual volatility.
-  state.vol_state.idiosyncratic[issuer].sample.variance = 252.00000000000003;
-  const model = factorCredit.CreditFactorModel.fromJson(JSON.stringify(state));
+  const cal = new factorCredit.CreditCalibrator(creditCases.config);
+  const model = cal.calibrate({
+    ...creditCases.inputs,
+    idiosyncratic_overrides: { 'ISSUER-A': 0.0015874507866387544 },
+  });
   const forecast = new factorCredit.FactorCovarianceForecast(model);
   assert.ok(
-    Math.abs(forecast.idiosyncraticVol(issuer, 0.03968253968253968) - 3.1622776601683795) < 1e-12
+    Math.abs(forecast.idiosyncraticVol('ISSUER-A', 0.03968253968253968) - 3.1622776601683795) <
+      1e-12
   );
-  state.vol_state.idiosyncratic[issuer].sample.variance = 999999;
+  const state = JSON.parse(model.toJson());
+  state.vol_state.idiosyncratic['ISSUER-A'].sample.variance = 999999;
   assert.throws(
     () => factorCredit.CreditFactorModel.fromJson(JSON.stringify(state)),
     kind('validation')
   );
+  forecast.free();
+  model.free();
+  cal.free();
+});
+
+test('credit fitting reports application quality and needs explicit unit proxy authority', () => {
+  const cal = new factorCredit.CreditCalibrator(creditCases.fit_config);
+  assert.equal(cal.config.allow_unit_beta_proxy, false);
+  assert.throws(() => cal.calibrate(creditCases.short_inputs), kind('validation'));
+  const model = cal.calibrate(creditCases.fit_inputs);
+  const state = JSON.parse(model.toJson());
+  const row = state.issuer_betas[0];
+  assert.deepEqual(row.loadings, [
+    { source: 'fitted', aligned_count: 3, raw_slope: 2, applied: 2, reason: null },
+  ]);
+  assert.equal(row.fit_quality.residual_std, 10);
+  assert.ok(Math.abs(row.fit_quality.r_squared - -36.5) < 1e-13);
+  assert.equal(row.adder_vol_annualized, 0);
+  assert.equal(row.adder_vol_source, 'from_history');
+  assert.deepEqual(
+    state.source.calibrated_v1.inputs.history_panel,
+    creditCases.fit_inputs.history_panel
+  );
+  state.source.calibrated_v1.calendar_id = 'invalid';
+  assert.throws(() => factorCredit.CreditFactorModel.fromJson(state), kind('validation'));
+  const authorized = new factorCredit.CreditCalibrator({
+    ...creditCases.fit_config,
+    allow_unit_beta_proxy: true,
+  });
+  const proxy = authorized.calibrate(creditCases.short_inputs);
+  const decision = JSON.parse(proxy.toJson()).issuer_betas[0].loadings[0];
+  assert.equal(decision.source, 'unit_proxy');
+  assert.equal(decision.applied, 1);
+  assert.equal(decision.aligned_count, 2);
+  assert.ok(decision.reason);
+  proxy.free();
+  authorized.free();
+  model.free();
+  cal.free();
+});
+
+test('credit calibration preserves subnormal annual variances across a JSON round trip', () => {
+  const cal = new factorCredit.CreditCalibrator(creditCases.tiny_config);
+  const model = cal.calibrate(creditCases.tiny_inputs);
+  const restored = factorCredit.CreditFactorModel.fromJson(model.toJson());
+  const state = JSON.parse(restored.toJson());
+  assert.equal(restored.covariance.data[0], creditCases.tiny_variance);
+  assert.equal(state.vol_state.idiosyncratic.A.sample.variance, creditCases.tiny_variance);
+  assert.equal(state.issuer_betas[0].adder_vol_source, 'from_history');
+  const forecast = new factorCredit.FactorCovarianceForecast(restored);
+  assert.ok(
+    Math.abs(forecast.idiosyncraticVol('A', 0.25) - creditCases.tiny_quarter_volatility) < 2.73e-176
+  );
+  forecast.free();
+  restored.free();
+  model.free();
+  cal.free();
+});
+
+test('restoring a calibrated credit artifact rejects omitted and null evidence', () => {
+  const original = repoFile('finstack-quant/factor/tests/data/canonical/credit_factor_model.json');
+  for (const field of [
+    'source',
+    'inputs',
+    'config',
+    'input_id',
+    'calendar_id',
+    'loadings',
+    'adder_vol_source',
+  ]) {
+    const model = JSON.parse(original);
+    let target = model.source.calibrated_v1;
+    if (field === 'source') target = model;
+    if (field === 'loadings' || field === 'adder_vol_source') target = model.issuer_betas[0];
+    target[field] = null;
+    assert.throws(() => factorCredit.CreditFactorModel.fromJson(model), kind('validation'));
+    delete target[field];
+    assert.throws(() => factorCredit.CreditFactorModel.fromJson(model), kind('validation'));
+  }
+});
+
+test('global credit peers exclude overrides and require a separate election', () => {
+  const local = new factorCredit.CreditCalibrator(creditCases.peer_config);
+  assert.throws(() => local.calibrate(creditCases.peer_inputs), kind('validation'));
+  const pooled = new factorCredit.CreditCalibrator({
+    ...creditCases.peer_config,
+    allow_global_residual_proxy: true,
+  });
+  assert.throws(
+    () =>
+      pooled.calibrate({
+        ...creditCases.peer_inputs,
+        idiosyncratic_overrides: { 'ISSUER-A': 0 },
+      }),
+    kind('validation')
+  );
+  const model = pooled.calibrate(creditCases.peer_inputs);
+  const row = JSON.parse(model.toJson()).issuer_betas[2];
+  assert.equal(row.issuer_id, 'ISSUER-C');
+  assert.deepEqual(row.adder_vol_source, {
+    global_peer_proxy: { eligible_count: 2, reason: 'singleton' },
+  });
+  assert.ok(Math.abs(row.adder_vol_annualized - creditCases.global_peer_volatility) < 1e-12);
+  model.free();
+  pooled.free();
+  local.free();
+});
+
+test('credit decomposition requires sourced proxies and reports changes in membership', () => {
+  const cal = new factorCredit.CreditCalibrator(creditCases.config);
+  const model = cal.calibrate(creditCases.inputs);
+  const first = factorCredit.decomposeLevels(
+    model,
+    { 'ISSUER-A': 0.011, 'ISSUER-B': 0.012 },
+    0.01,
+    '2024-04-01'
+  );
+  const observations = { 'ISSUER-A': 0.011, 'ISSUER-C': 0.016 };
+  assert.throws(
+    () => factorCredit.decomposeLevels(model, observations, 0.01, '2024-05-01'),
+    kind('not_found')
+  );
+  assert.throws(
+    () =>
+      factorCredit.decomposeLevels(model, observations, 0.01, '2024-05-01', {
+        'ISSUER-C': { rating: 'IG' },
+      }),
+    kind('validation')
+  );
+  const invalid = { 'ISSUER-C': { ...creditCases.proxies['ISSUER-C'], source: '' } };
+  assert.throws(
+    () => factorCredit.decomposeLevels(model, observations, 0.01, '2024-05-01', invalid),
+    kind('validation')
+  );
+  const second = factorCredit.decomposeLevels(
+    model,
+    observations,
+    0.01,
+    '2024-05-01',
+    creditCases.proxies
+  );
+  const restored = factorCredit.LevelsAtDate.fromJson(second.toJson());
+  const period = factorCredit.decomposePeriod(first, restored);
+  const delta = JSON.parse(period.toJson());
+  assert.deepEqual(period.levelDeltas(0), { IG: 20 });
+  assert.deepEqual(period.dAdder(), { 'ISSUER-A': -20 });
+  assert.deepEqual(delta.entered_issuers, ['ISSUER-C']);
+  assert.deepEqual(delta.exited_issuers, ['ISSUER-B']);
+  assert.deepEqual(delta.by_level[0].changed_membership, ['IG']);
+  period.free();
+  restored.free();
+  second.free();
+  first.free();
+  model.free();
+  cal.free();
+});
+
+test('proxy assignment leaves issuer attribution unavailable without an exact row', () => {
+  const fixture = JSON.parse(
+    repoFile('finstack-quant/attribution/tests/fixtures/production_convertible_credit.json')
+  );
+  const instrument = fixture.instrument;
+  const spec = instrument.instrument;
+  spec.spec.attributes = { meta: { 'credit::issuer_id': 'ISSUER-C', rating: 'IG' } };
+  const book = portfolio.Portfolio.fromSpec({
+    id: 'CREDIT',
+    base_currency: 'USD',
+    as_of: fixture.as_of_t0,
+    entities: { FUND: { id: 'FUND' } },
+    positions: [
+      {
+        position_id: 'POS-C',
+        entity_id: 'FUND',
+        instrument_id: 'CONV-CREDIT-ATTR',
+        instrument_spec: spec,
+        quantity: 1,
+        unit: 'units',
+      },
+    ],
+  });
+  const market = core.MarketContext.fromJson(fixture.market_t0);
+  const cal = new factorCredit.CreditCalibrator(creditCases.config);
+  const model = cal.calibrate(creditCases.inputs);
+  const baseline = portfolio.FactorModel.fromConfig(model.config);
+  const uncovered = baseline.assignFactors(book, market);
+  const creditCurve = { credit_curve: { id: 'USD-CREDIT' } };
+  assert.deepEqual(uncovered.assignments[0].mappings, []);
+  assert.ok(
+    uncovered.unmatched.some((entry) => entry.dependency.credit_curve?.id === 'USD-CREDIT')
+  );
+  const request = JSON.parse(model.toJson());
+  request.config.matching.credit_hierarchical.proxies = creditCases.proxies;
+  const authorized = factorCredit.CreditFactorModel.fromJson(request);
+  const withProxy = portfolio.FactorModel.fromConfig(authorized.config);
+  const covered = withProxy.assignFactors(book, market);
+  assert.deepEqual(covered.assignments[0].mappings, [
+    [creditCurve, 'credit::generic', 1],
+    [creditCurve, 'credit::level0::Rating::IG', 1],
+  ]);
+  assert.ok(!covered.unmatched.some((entry) => entry.dependency.credit_curve?.id === 'USD-CREDIT'));
+  const snap = factorCredit.decomposeLevels(authorized, { 'ISSUER-C': 0.016 }, 0.01, '2024-05-01');
+  assert.deepEqual(snap.levelValues(0), { IG: 60 });
+  const result = attribution.attributePnl(instrument, {
+    market_t0: fixture.market_t0,
+    market_t1: fixture.market_t1,
+    as_of_t0: fixture.as_of_t0,
+    as_of_t1: fixture.as_of_t1,
+    method: 'metrics_based',
+    credit_factor_model: request,
+    full_cross_attribution: false,
+  });
+  // Independent CRR convertible reference in attribution_production_audit.test.mjs.
+  assert.ok(Math.abs(Number(result.credit_curves_pnl.amount) - -63.4956180042) < 0.01);
+  assert.equal(result.credit_factor_detail, undefined);
+  assert.ok(
+    result.meta.notes.some((note) => note.includes('ISSUER-C') && note.includes('issuer_betas'))
+  );
+  snap.free();
+  withProxy.free();
+  authorized.free();
+  baseline.free();
+  model.free();
+  cal.free();
+  market.free();
+  book.free();
 });
 
 test('parametric risk keeps tiny but representable portfolio volatility', () => {
@@ -528,9 +753,11 @@ test('parametric risk keeps tiny but representable portfolio volatility', () => 
 });
 
 test('factor handles and helpers follow the Rust accessors', () => {
-  const model = factorCredit.CreditFactorModel.fromJson(
-    repoFile('finstack-quant/factor/tests/data/canonical/credit_factor_model.json')
-  );
+  const cal = new factorCredit.CreditCalibrator(creditCases.config);
+  const calibrated = cal.calibrate(creditCases.inputs);
+  const model = factorCredit.CreditFactorModel.fromJson(calibrated.toJson());
+  calibrated.free();
+  cal.free();
   assert.equal(model.factorIds().length, model.nFactors);
   assert.equal(model.issuerIds().length, model.nIssuers);
   assert.equal(model.levelNames().length, model.nLevels);
@@ -545,18 +772,18 @@ test('factor handles and helpers follow the Rust accessors', () => {
   const covariance = forecast.covarianceAt(1);
   assert.deepEqual(covariance.factor_ids, model.factorIds());
   const issuer = model.issuerIds()[0];
-  // Generic factor variance at each horizon from the annual input mark.
-  for (const [years, expected] of [
-    [0, 0],
-    [0.03968253968253968, 0.05837790731439129],
-    [0.25, 0.36778081608066515],
-    [2, 2.942246528645321],
+  // Annual generic variance is 12.5 bp² after ridge, issuer volatility is 10 bp.
+  for (const [years, variance, volatility] of [
+    [0, 0, 0],
+    [0.03968253968253968, 0.496031746031746, 1.9920476822239894],
+    [0.25, 3.125, 5],
+    [2, 25, 14.142135623730951],
   ]) {
     const config = forecast.factorModelAt(years, 'variance');
     assert.equal(config.matching.credit_hierarchical.horizon_years, years);
-    assert.deepEqual(config.covariance.data, forecast.covarianceAt(years).data);
-    assert.ok(Math.abs(config.covariance.data[0] - expected) < 1e-14);
-    assert.equal(forecast.idiosyncraticVol(issuer, years), 0);
+    assert.ok(Math.abs(config.covariance.data[0] - variance) < 1e-14);
+    assert.ok(Math.abs(forecast.covarianceAt(years).data[0] - variance) < 1e-14);
+    assert.ok(Math.abs(forecast.idiosyncraticVol(issuer, years) - volatility) < 1e-14);
   }
   for (const invalid of [
     true,
@@ -580,9 +807,9 @@ test('factor handles and helpers follow the Rust accessors', () => {
   assert.deepEqual(atVolatility, forecast.factorModelAt(1, '"volatility"'));
   assert.throws(() => forecast.factorModelAt(1, 'nope'), kind('validation'));
   const firstFactor = model.factorIds()[0];
-  assert.equal(
-    models.factor.factorVariance(covariance, firstFactor),
-    models.factor.factorCovariance(covariance, firstFactor, firstFactor)
+  assert.ok(Math.abs(models.factor.factorVariance(covariance, firstFactor) - 12.5) < 1e-14);
+  assert.ok(
+    Math.abs(models.factor.factorCovariance(covariance, firstFactor, firstFactor) - 12.5) < 1e-14
   );
   const mixed = { factor_ids: ['index', 'rate'], n: 2, data: [10000, 0.005, 0.005, 1e-8] };
   assert.equal(models.factor.factorCorrelation(mixed, 'index', 'rate'), 0.5);

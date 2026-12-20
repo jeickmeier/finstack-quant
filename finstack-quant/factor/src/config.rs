@@ -326,7 +326,25 @@ fn validate_credit_rows(model: &FactorModelConfig) -> finstack_quant_core::Resul
     use std::collections::BTreeSet;
     let mut seen = BTreeSet::new();
     let mut horizon = None;
-    for config in model.matching.credit_configs() {
+    let configs = model.matching.credit_configs();
+    if !configs.is_empty() {
+        for id in model
+            .covariance
+            .factor_ids()
+            .iter()
+            .filter(|id| id.as_str().starts_with("credit::level"))
+        {
+            if !configs
+                .iter()
+                .any(|credit| credit.hierarchy.parse_bucket_factor_id(id).is_some())
+            {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "credit bucket factor {id} disagrees with declared hierarchy"
+                )));
+            }
+        }
+    }
+    for config in configs {
         validate_f64_non_negative(config.horizon_years, "credit horizon_years")?;
         if horizon
             .replace(config.horizon_years)
@@ -336,14 +354,39 @@ fn validate_credit_rows(model: &FactorModelConfig) -> finstack_quant_core::Resul
                 "credit matching configurations must share one horizon_years".into(),
             ));
         }
-        for row in &config.issuer_betas {
-            validate_f64_non_negative(row.adder_vol_annualized, "annual issuer volatility")?;
-            if !(row.adder_vol_annualized.powi(2) * config.horizon_years).is_finite() {
+        use crate::credit::hierarchy::{dimension_key, valid_segment};
+        let mut dimensions = BTreeSet::new();
+        for dimension in &config.hierarchy.levels {
+            let key = dimension_key(dimension);
+            if !valid_segment(key) || !dimensions.insert(key) {
                 return Err(finstack_quant_core::Error::Validation(format!(
-                    "nonfinite residual variance for issuer {}",
+                    "invalid or duplicate credit hierarchy dimension {key:?}"
+                )));
+            }
+        }
+        for (id, proxy) in &config.proxies {
+            if id.as_str().trim().is_empty()
+                || !proxy.valid_for(&config.hierarchy)
+                || !seen.insert(id.as_str())
+            {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "invalid or duplicate credit proxy {id}"
+                )));
+            }
+        }
+        for row in &config.issuer_betas {
+            if row.issuer_id.as_str().trim().is_empty()
+                || row.betas.levels.len() != config.hierarchy.levels.len()
+                || !row.matching_loadings_valid()
+                || config.hierarchy.bucket_paths(&row.tags).is_err()
+            {
+                return Err(finstack_quant_core::Error::Validation(format!(
+                    "invalid credit tags or loading dimensions for issuer {}",
                     row.issuer_id
                 )));
             }
+
+            row.residual_variance(config.horizon_years)?;
             if !seen.insert(row.issuer_id.as_str()) {
                 return Err(finstack_quant_core::Error::Validation(format!(
                     "FactorModelConfig: duplicate issuer_id {:?} in credit \

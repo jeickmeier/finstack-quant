@@ -1,0 +1,315 @@
+{
+  "equal_ordinary": {
+    "reference": "Two equal sleeves split a budget of 100 in half.",
+    "request": {
+      "scheme": "equal",
+      "total_capital": "100",
+      "capital_decimal_places": 2,
+      "strategies": [{"id": "a"}, {"id": "b"}]
+    },
+    "weights": [0.5, 0.5],
+    "weight_tolerance": 0.0,
+    "capital": ["50", "50"]
+  },
+  "fixed_ordinary": {
+    "reference": "Two exact 50% instructions on 100 give 50 each.",
+    "request": {
+      "scheme": "fixed",
+      "total_capital": "100",
+      "capital_decimal_places": 2,
+      "strategies": [
+        {"id": "a", "fixed_weight": "0.5"},
+        {"id": "b", "fixed_weight": "0.5"}
+      ]
+    },
+    "weights": [0.5, 0.5],
+    "weight_tolerance": 0.0,
+    "capital": ["50", "50"]
+  },
+  "equal_large": {
+    "reference": "A single sleeve receives the full integer budget. Its 7e40 minor units require a wide intermediate at scale 12.",
+    "request": {
+      "scheme": "equal",
+      "total_capital": "70000000000000000000000000000",
+      "capital_decimal_places": 12,
+      "strategies": [{"id": "a"}]
+    },
+    "weights": [1.0],
+    "weight_tolerance": 0.0,
+    "capital": ["70000000000000000000000000000"]
+  },
+  "fixed_sub_ulp": {
+    "reference": "PORTFOLIO-ATTRIBUTION-003. The second exact decimal remainder is larger even though both weights display as 0.5.",
+    "request": {
+      "scheme": "fixed",
+      "total_capital": "1",
+      "capital_decimal_places": 0,
+      "strategies": [
+        {"id": "a", "fixed_weight": "0.4999999999999999999999999999"},
+        {"id": "b", "fixed_weight": "0.5000000000000000000000000001"}
+      ]
+    },
+    "weights": [0.5, 0.5],
+    "weight_tolerance": 0.0,
+    "capital": ["0", "1"]
+  },
+  "inverse_subnormal": {
+    "reference": "The second return sequence is twice the first. Sample SDs have ratio 1:2 even though both round to the smallest subnormal. Allow one binary64 rounding step on the larger weight.",
+    "request": {
+      "scheme": "inverse_volatility",
+      "total_capital": "3",
+      "capital_decimal_places": 0,
+      "strategies": [
+        {"id": "a", "returns": [0, 5e-324]},
+        {"id": "b", "returns": [0, 1e-323]}
+      ],
+      "sample": {
+        "dates": ["2025-01-01", "2025-01-02", "2025-01-03"],
+        "currency": "USD",
+        "return_basis": "simple_total_return",
+        "sampling": "daily",
+        "cutoff": "2025-01-03",
+        "fees": "net",
+        "flows": "external flows removed"
+      }
+    },
+    "weights": [0.6666666666666666, 0.3333333333333333],
+    "weight_tolerance": 1.12e-16,
+    "capital": ["2", "1"],
+    "volatility": [5e-324, 5e-324]
+  },
+  "risk_initial": {
+    "reference": "With unit covariance and equal binary scores the achieved shares are exactly equal. Decimal targets differ by one unit at scale 28. The largest relative miss rounds to 2e-28.",
+    "request": {
+      "scheme": "risk_budget",
+      "total_capital": "100",
+      "capital_decimal_places": 2,
+      "strategies": [
+        {"id": "a", "risk_budget": "0.4999999999999999999999999999"},
+        {"id": "b", "risk_budget": "0.5000000000000000000000000001"}
+      ],
+      "covariance": {
+        "strategy_ids": ["a", "b"],
+        "column_ids": ["a", "b"],
+        "values": [[1, 0], [0, 1]],
+        "currency": "USD",
+        "return_basis": "simple_total_return",
+        "cutoff": "2025-01-03",
+        "horizon": "annual",
+        "source": "sample"
+      },
+      "risk_budget_controls": {"tolerance": 1e-25, "max_sweeps": 10}
+    },
+    "weights": [0.5, 0.5],
+    "weight_tolerance": 0.0,
+    "capital": ["50", "50"],
+    "residuals": [1e-28, -1e-28],
+    "max_relative_error": 2e-28,
+    "sweeps": 0
+  },
+  "risk_slow": {
+    "reference": "PORTFOLIO-ATTRIBUTION-002. The positive root of 0.95 t² - 0.81 t - 0.05 = 0 fixes the weight ratio. Weight tolerance is bounded by the 1e-10 relative risk-share acceptance threshold.",
+    "request": {
+      "scheme": "risk_budget",
+      "total_capital": "100",
+      "capital_decimal_places": 2,
+      "strategies": [
+        {"id": "a", "risk_budget": "0.05"},
+        {"id": "b", "risk_budget": "0.95"}
+      ],
+      "covariance": {
+        "strategy_ids": ["a", "b"],
+        "column_ids": ["a", "b"],
+        "values": [[1, -0.9], [-0.9, 1]],
+        "currency": "USD",
+        "return_basis": "simple_total_return",
+        "cutoff": "2025-01-03",
+        "horizon": "annual",
+        "source": "sample"
+      },
+      "risk_budget_controls": {"tolerance": 1e-10, "max_sweeps": 1000}
+    },
+    "weights": [0.4765605093777194, 0.5234394906222807],
+    "weight_tolerance": 1e-10,
+    "capital": ["47.66", "52.34"],
+    "sweeps": 67
+  },
+  "dense_active": {
+    "reference": "Eight equal positive budgets on a unit-diagonal equicovariance matrix. Each row sum is 2.75, all scores coincide, so every share is exactly one eighth on the initial evaluation. Portfolio variance is 11/32.",
+    "request": {
+      "scheme": "risk_budget",
+      "total_capital": "100",
+      "capital_decimal_places": 2,
+      "strategies": [
+        {
+          "id": "a",
+          "risk_budget": "0.125"
+        },
+        {
+          "id": "b",
+          "risk_budget": "0.125"
+        },
+        {
+          "id": "c",
+          "risk_budget": "0.125"
+        },
+        {
+          "id": "d",
+          "risk_budget": "0.125"
+        },
+        {
+          "id": "e",
+          "risk_budget": "0.125"
+        },
+        {
+          "id": "f",
+          "risk_budget": "0.125"
+        },
+        {
+          "id": "g",
+          "risk_budget": "0.125"
+        },
+        {
+          "id": "h",
+          "risk_budget": "0.125"
+        }
+      ],
+      "covariance": {
+        "strategy_ids": [
+          "a",
+          "b",
+          "c",
+          "d",
+          "e",
+          "f",
+          "g",
+          "h"
+        ],
+        "column_ids": [
+          "a",
+          "b",
+          "c",
+          "d",
+          "e",
+          "f",
+          "g",
+          "h"
+        ],
+        "values": [
+          [
+            1,
+            0.25,
+            0.25,
+            0.25,
+            0.25,
+            0.25,
+            0.25,
+            0.25
+          ],
+          [
+            0.25,
+            1,
+            0.25,
+            0.25,
+            0.25,
+            0.25,
+            0.25,
+            0.25
+          ],
+          [
+            0.25,
+            0.25,
+            1,
+            0.25,
+            0.25,
+            0.25,
+            0.25,
+            0.25
+          ],
+          [
+            0.25,
+            0.25,
+            0.25,
+            1,
+            0.25,
+            0.25,
+            0.25,
+            0.25
+          ],
+          [
+            0.25,
+            0.25,
+            0.25,
+            0.25,
+            1,
+            0.25,
+            0.25,
+            0.25
+          ],
+          [
+            0.25,
+            0.25,
+            0.25,
+            0.25,
+            0.25,
+            1,
+            0.25,
+            0.25
+          ],
+          [
+            0.25,
+            0.25,
+            0.25,
+            0.25,
+            0.25,
+            0.25,
+            1,
+            0.25
+          ],
+          [
+            0.25,
+            0.25,
+            0.25,
+            0.25,
+            0.25,
+            0.25,
+            0.25,
+            1
+          ]
+        ],
+        "currency": "USD",
+        "return_basis": "simple_total_return",
+        "cutoff": "2025-01-03",
+        "horizon": "annual",
+        "source": "sample"
+      },
+      "risk_budget_controls": {
+        "tolerance": 1e-10,
+        "max_sweeps": 1000
+      }
+    },
+    "weights": [
+      0.125,
+      0.125,
+      0.125,
+      0.125,
+      0.125,
+      0.125,
+      0.125,
+      0.125
+    ],
+    "weight_tolerance": 0.0,
+    "capital": [
+      "12.5",
+      "12.5",
+      "12.5",
+      "12.5",
+      "12.5",
+      "12.5",
+      "12.5",
+      "12.5"
+    ],
+    "sweeps": 0,
+    "max_relative_error": 0.0
+  }
+}

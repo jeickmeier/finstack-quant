@@ -519,7 +519,7 @@
       "sha256": "5c457d3cf1399f620a049b1784ab73e2d7f28333fe1d7a371df0188f275f6bcb"
     },
     {
-      "path": "finstack-quant/valuations/core/src/instruments/pricing/variance_observations.rs",
+      "path": "finstack-quant/valuations/core/src/instruments/pricing/variance_observations/schedule.rs",
       "classification": "algorithm",
       "records": [
         "VALUATIONS-FRAMEWORK-07"

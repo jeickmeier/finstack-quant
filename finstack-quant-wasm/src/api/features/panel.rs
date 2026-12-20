@@ -17,7 +17,10 @@ use wasm_bindgen::prelude::*;
 ///
 /// Typed twin of `transformPanelJson` (Rust `transform_panel`). Operations run
 /// sequentially; each reads the previous column unless `input` selects
-/// `"values"` or an earlier operation name.
+/// `"values"` or an earlier operation name. Omit `params` for defaults.
+/// A supplied object accepts only numeric values for that operation.
+/// Explicit nulls fail. Counts range from 1 to 4294967295. Rust checks
+/// `min_periods <= window` and ordered bounds after resolving defaults.
 /// @param spec - `PanelTransformSpec` object or JSON: `values` (`null` marks a missing row), `operations`, and the `entity` / `order` / `time_key` columns the operations need.
 /// @returns `PanelTransformResult` with one `{name, values}` column per operation, in operation order, row-aligned to `spec.values`.
 ///

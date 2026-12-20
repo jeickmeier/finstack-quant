@@ -42,18 +42,6 @@
           "max_abs_diff": 24.26
         }
       ]
-    },
-    {
-      "path": "pricing/quantlib/variance_swap/spx_variance_swap_1y_skew_quantlib.json",
-      "description": "QuantLib continuous log-contract fair variance vs ADR 15 contractual discrete return schedule",
-      "metrics": [
-        {
-          "metric": "variance_expected",
-          "reason": "QuantLib ReplicatingVarianceSwapEngine prices the continuous log-contract fair variance (2/T), whereas ADR 15 (15-variance-swap.md) prices the contractual discrete close-to-close squared log-return schedule (252/N * sum(Q_i + (c_i - Q_i/2)^2)) over the 251 USNY return intervals in 2026-04-30..2027-04-30.",
-          "evidence": "QuantLib continuous fair variance 0.0507165476287 vs Finstack 251-interval USNY expectation 0.0509352125577 (252/251 scaling +2.0206e-4, discrete carry convexity +1.18e-6, daily strip interpolation +1.54e-5; abs_diff 2.186649e-4).",
-          "max_abs_diff": 0.00022
-        }
-      ]
     }
   ]
 }

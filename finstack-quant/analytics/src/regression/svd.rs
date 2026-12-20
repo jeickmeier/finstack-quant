@@ -1,6 +1,8 @@
-use finstack_quant_core::math::linalg::{
-    BoundedSvd, RankCutoff, ScaledFloat as Scaled, SvdOptions, common_exponent_values,
-    scaled_float_dot as scaled_dot, scaled_float_sum as scaled_sum,
+use finstack_quant_core::math::elementary::powi;
+use finstack_quant_core::math::linalg::{BoundedSvd, RankCutoff, SvdOptions};
+use finstack_quant_core::math::scaled::{
+    ScaledFloat as Scaled, common_exponent_values, scaled_float_dot as scaled_dot,
+    scaled_float_sum as scaled_sum,
 };
 use finstack_quant_core::math::stats::CenterScale;
 use finstack_quant_core::math::summation::{neumaier_sum, scaled_norm};
@@ -20,8 +22,8 @@ fn norm(values: &[f64]) -> finstack_quant_core::Result<f64> {
     scaled_norm(values)
 }
 
-fn common_values(groups: &[&[Scaled]]) -> Vec<Vec<f64>> {
-    common_exponent_values(groups).1
+fn common_values(groups: &[&[Scaled]]) -> finstack_quant_core::Result<Vec<Vec<f64>>> {
+    Ok(common_exponent_values(groups)?.1)
 }
 
 struct ConstraintStep<'a> {
@@ -76,7 +78,7 @@ impl NormalizedSvd {
             } else {
                 maximum
             };
-            let column_norm = neumaier_sum(column.iter().map(|v| (v / scale).powi(2)))?.sqrt();
+            let column_norm = neumaier_sum(column.iter().map(|v| powi(v / scale, 2)))?.sqrt();
             // Retain both factors for subnormal norms too: rounding the
             // combined norm first can substantially change the unit column.
             scales.push((scale, column_norm));
@@ -207,7 +209,7 @@ impl NormalizedSvd {
                     .div_scaled(Scaled::new(self.scales[i].0))
                     .div_scaled(Scaled::new(self.scales[i].1));
                 let coefficient = requested.to_f64()?;
-                underflowed |= coefficient.abs() <= 0.0 && requested.significand.abs() > 0.0;
+                underflowed |= coefficient.abs() <= 0.0 && requested.significand().abs() > 0.0;
                 Ok(coefficient)
             })
             .collect::<finstack_quant_core::Result<_>>()?;
@@ -227,7 +229,7 @@ impl NormalizedSvd {
                 .zip(fitted)
                 .map(|(&r, y)| scaled_sum([r, y.neg_scaled()]))
                 .collect::<finstack_quant_core::Result<_>>()?;
-            if residual.iter().all(|v| v.significand.abs() <= 0.0) {
+            if residual.iter().all(|v| v.significand().abs() <= 0.0) {
                 break;
             }
             let mut coordinates = self.refined_coordinates(&residual)?;
@@ -272,7 +274,7 @@ impl NormalizedSvd {
             .zip(fitted)
             .map(|(&r, &y)| scaled_sum([Scaled::new(r), y.neg_scaled()]))
             .collect::<finstack_quant_core::Result<_>>()?;
-        if residual.iter().all(|v| v.significand.abs() <= 0.0) {
+        if residual.iter().all(|v| v.significand().abs() <= 0.0) {
             return Ok(());
         }
         let p = self.original_design.ncols();
@@ -306,7 +308,7 @@ impl NormalizedSvd {
                 })
                 .collect::<finstack_quant_core::Result<_>>()?;
             let b_norm_sq = scaled_sum(b.iter().map(|&v| v.mul_scaled(v)))?;
-            if b_norm_sq.significand.abs() <= 0.0 {
+            if b_norm_sq.significand().abs() <= 0.0 {
                 return Err(calculation("nonzero holdings projection is unresolved"));
             }
             let b_dot_grad = scaled_sum(b.iter().zip(&grad).map(|(&bj, &gj)| bj.mul_scaled(gj)))?;
@@ -326,14 +328,14 @@ impl NormalizedSvd {
             grad.into_iter().zip(fit_scale).collect()
         };
         for (j, (k_j, scale_j)) in stationarity.into_iter().enumerate() {
-            if scale_j.significand.abs() <= 0.0 {
-                if k_j.significand.abs() > 0.0
+            if scale_j.significand().abs() <= 0.0 {
+                if k_j.significand().abs() > 0.0
                     && !self.exact_column_stationary(j, returns, coefficients, active_weights)?
                 {
                     return Err(calculation("requested finite coefficient underflowed"));
                 }
             } else {
-                let pair = common_values(&[&[k_j.abs()], &[scale_j]]);
+                let pair = common_values(&[&[k_j.abs()], &[scale_j]])?;
                 if pair[0][0] > ACCEPTANCE_TOLERANCE * pair[1][0] {
                     return Err(calculation("requested finite coefficient underflowed"));
                 }
@@ -427,7 +429,7 @@ impl NormalizedSvd {
     }
 
     fn check_ols(&self, target: &[Scaled], fitted: &[Scaled]) -> finstack_quant_core::Result<()> {
-        let values = common_values(&[target, fitted]);
+        let values = common_values(&[target, fitted])?;
         let residual: Vec<Scaled> = values[0]
             .iter()
             .zip(&values[1])
@@ -487,7 +489,7 @@ impl ShiftedDesign {
                 shifts.push(ShiftedColumn {
                     col: j,
                     origin: cs.origin(),
-                    exp: cs.exp(),
+                    exp: cs.exponent(),
                     mean_scaled: cs.mean_scaled(),
                 });
             }
@@ -622,7 +624,7 @@ fn equality(
         .zip(fitted)
         .map(|(&w, &y)| Scaled::new(w).mul_scaled(y))
         .collect();
-    let common = common_values(&[&realized, &predicted]);
+    let common = common_values(&[&realized, &predicted])?;
     let mismatch = neumaier_sum(common[0].iter().zip(&common[1]).map(|(&r, &y)| r - y))?;
     let gross = neumaier_sum(
         common[0]
@@ -704,7 +706,7 @@ pub fn constrained_least_squares(
     let (satisfied, delta) = equality(weights, &target, &y0)?;
     let holdings: Vec<Scaled> = weights.iter().copied().map(Scaled::new).collect();
     let direction = model.resolved_projection_coordinates(&holdings)?;
-    let normalized = common_values(&[&direction]);
+    let normalized = common_values(&[&direction])?;
     let direction_norm = norm(&normalized[0])?;
     let mut corrected = coordinates.clone();
     let mut active_constraint: Option<(Vec<f64>, Scaled)> = None;
@@ -713,7 +715,11 @@ pub fn constrained_least_squares(
         // vector without turning a merely small projection into infeasibility.
         let mut orthogonal = true;
         for column in model.original_design.column_iter() {
-            if scaled_dot(column.as_slice(), &holdings)?.significand.abs() > 0.0 {
+            if scaled_dot(column.as_slice(), &holdings)?
+                .significand()
+                .abs()
+                > 0.0
+            {
                 orthogonal = false;
                 break;
             }
@@ -729,8 +735,8 @@ pub fn constrained_least_squares(
         }
         let largest_exponent = direction
             .iter()
-            .filter(|v| v.significand.abs() > 0.0)
-            .map(|v| v.exponent)
+            .filter(|v| v.significand().abs() > 0.0)
+            .map(|v| v.exponent())
             .max()
             .unwrap_or(0);
         let h_norm = Scaled::normalize(direction_norm, largest_exponent);
@@ -774,7 +780,7 @@ pub fn constrained_least_squares(
             "final coefficients fail weighted-gross equality",
         ));
     }
-    let common = common_values(&[&target, &fitted, &y0]);
+    let common = common_values(&[&target, &fitted, &y0])?;
     let change: Vec<f64> = common[1]
         .iter()
         .zip(&common[2])

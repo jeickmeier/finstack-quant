@@ -180,6 +180,10 @@ _ALLOCATION_SPEC = {
     "sample": {
         "dates": ["2025-01-01", "2025-01-02", "2025-01-03", "2025-01-04", "2025-01-05"],
         "return_basis": "daily_simple_total_return",
+        "sampling": "daily",
+        "cutoff": "2025-01-05",
+        "fees": "net",
+        "flows": "external flows removed",
         "currency": "USD",
     },
 }
@@ -447,14 +451,13 @@ def test_twrr_linked_returns_typed_result() -> None:
     returns = [0.05, 0.03]
     dates = ["2021-01-01", "2022-01-01", "2023-01-01"]
     result = pf.twrr_linked(returns, dates)
-    expected = json.loads(result.to_json())
 
     _assert_contract(result, pf.LinkedReturn)
     assert result.start.isoformat() == "2021-01-01"
     assert result.end.isoformat() == "2023-01-01"
-    assert result.cumulative == pytest.approx(expected["cumulative"])
-    assert result.annualised == pytest.approx(expected["annualised"])
-    assert result.is_annualised is expected["is_annualised"] is True
+    assert result.cumulative == pytest.approx(0.0815)
+    assert result.annualised == pytest.approx(0.039951921965626254)
+    assert result.is_annualised is True
     assert result.terminal_loss is False
     assert result.num_periods == 2
     assert _frame_columns(result) == [
@@ -548,12 +551,11 @@ def test_replay_portfolio_typed_snapshot_tuples_match_the_json_wire() -> None:
 
 def test_allocate_weights_returns_typed_result() -> None:
     result = pf.allocate_weights(_ALLOCATION_SPEC)
-    expected = json.loads(result.to_json())
-
     _assert_contract(result, pf.WeightAllocationResult)
-    assert result.scheme == expected["scheme"]
+    assert result.scheme == "inverse_volatility"
+    assert result.source.sample == _ALLOCATION_SPEC["sample"]
     assert [row["id"] for row in result.allocations] == ["S1", "S2"]
-    assert result.diagnostics["weights_sum"] == pytest.approx(expected["diagnostics"]["weights_sum"])
+    assert result.diagnostics["weights_sum"] == pytest.approx(1.0, abs=1e-15)
     assert _frame_columns(result) == ["id", "weight", "capital", "volatility", "risk_contribution"]
 
 

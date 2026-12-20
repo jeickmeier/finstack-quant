@@ -279,7 +279,7 @@ if [ "$(uname -s)" = Darwin ]; then export TOKIO_WORKER_THREADS="${TOKIO_WORKER_
 ignored=""; [ "${usage_slow:-false}" = "true" ] && ignored="--run-ignored only --no-tests pass --profile slow"
 if [ "${usage_coverage:-false}" = "true" ]; then
   cargo llvm-cov clean --workspace
-  run_tests() { NEXTEST_PROFILE=coverage cargo llvm-cov nextest --no-report --remap-path-prefix "$@"; }
+  run_tests() { NEXTEST_PROFILE=coverage cargo llvm-cov nextest --cargo-profile coverage --no-report --remap-path-prefix "$@"; }
 else
   run_tests() { cargo nextest run "$@"; }
 fi
@@ -287,12 +287,12 @@ run_tests --workspace --exclude finstack-quant-py --tests $ignored --no-fail-fas
 if [ "${usage_coverage:-false}" = "true" ]; then
   mkdir -p coverage/rust
   exclude='(tests?/|test-support/|target/|\.cargo/|finstack-quant-py/)'
-  cargo llvm-cov report --remap-path-prefix --ignore-filename-regex "$exclude" --lcov --output-path coverage/rust/lcov.info
+  cargo llvm-cov report --profile coverage --remap-path-prefix --ignore-filename-regex "$exclude" --lcov --output-path coverage/rust/lcov.info
   echo "Coverage: coverage/rust/lcov.info"
   # Each report re-reads every instrumented binary (~4.5 min in CI), and CI
   # uploads only the lcov file, so the HTML report is local-only.
   if [ -z "${CI:-}" ]; then
-    cargo llvm-cov report --remap-path-prefix --ignore-filename-regex "$exclude" --html --output-dir target/llvm-cov
+    cargo llvm-cov report --profile coverage --remap-path-prefix --ignore-filename-regex "$exclude" --html --output-dir target/llvm-cov
     echo "Coverage: target/llvm-cov/html/index.html"
   fi
 fi
@@ -302,12 +302,14 @@ fi
 description = "Run lib + integration tests for one crate"
 usage = '''
 arg "<package>" help="Cargo package (e.g. finstack-quant-core)"
+flag "--release" help="Use the Cargo release profile"
 flag "--slow" help="Run only the ignored (slow) tests"
 '''
 run = '''
 if [ "$(uname -s)" = Darwin ]; then export TOKIO_WORKER_THREADS="${TOKIO_WORKER_THREADS:-1}"; fi
 ignored=""; [ "${usage_slow:-false}" = "true" ] && ignored="--run-ignored only --profile slow"
-cargo nextest run -p "${usage_package?}" --tests $ignored --no-fail-fast
+profile=""; [ "${usage_release:-false}" = "true" ] && profile="--cargo-profile release"
+cargo nextest run $profile -p "${usage_package?}" --tests $ignored --no-fail-fast
 '''
 
 [tasks.rust-test-integration]
@@ -315,12 +317,14 @@ description = "Run one integration test binary in a crate"
 usage = '''
 arg "<package>" help="Cargo package (e.g. finstack-quant-valuations)"
 arg "<test>" help="Integration test binary (e.g. valuations)"
+flag "--release" help="Use the Cargo release profile"
 flag "--slow" help="Run only the ignored (slow) tests"
 '''
 run = '''
 if [ "$(uname -s)" = Darwin ]; then export TOKIO_WORKER_THREADS="${TOKIO_WORKER_THREADS:-1}"; fi
 ignored=""; [ "${usage_slow:-false}" = "true" ] && ignored="--run-ignored only --profile slow"
-cargo nextest run -p "${usage_package?}" --test "${usage_test?}" $ignored --no-fail-fast
+profile=""; [ "${usage_release:-false}" = "true" ] && profile="--cargo-profile release"
+cargo nextest run $profile -p "${usage_package?}" --test "${usage_test?}" $ignored --no-fail-fast
 '''
 
 [tasks.rust-test-filter]
@@ -330,6 +334,7 @@ arg "<package>" help="Cargo package (e.g. finstack-quant-core)"
 arg "<filter>" help="Test name substring or exact name"
 flag "--integration <test>" help="Only this integration test binary"
 flag "--lib" help="Only library unit tests"
+flag "--release" help="Use the Cargo release profile"
 flag "--slow" help="Run only the ignored (slow) tests"
 '''
 run = '''
@@ -345,7 +350,8 @@ elif [ "${usage_lib:-false}" = "true" ]; then
 else
   set -- --tests
 fi
-cargo nextest run -p "${usage_package?}" "$@" $ignored --no-fail-fast -- "${usage_filter?}"
+profile=""; [ "${usage_release:-false}" = "true" ] && profile="--cargo-profile release"
+cargo nextest run $profile -p "${usage_package?}" "$@" $ignored --no-fail-fast -- "${usage_filter?}"
 '''
 
 [tasks.rust-lint]
@@ -356,6 +362,7 @@ description = "fmt check + clippy over the whole workspace (use rust-lint-crate 
 run = '''
 status=0
 cargo fmt --all -- --check || status=1
+uv run --no-sync python scripts/checks/check_deterministic_math.py || status=1
 cargo clippy --workspace --lib --bins --tests --examples --all-features --keep-going -- -D warnings || status=1
 exit "$status"
 '''

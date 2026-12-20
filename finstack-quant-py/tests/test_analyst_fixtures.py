@@ -119,14 +119,13 @@ def test_cashflow_ladder_is_complete_and_reconciles_native_currency(fixtures: Si
 
 
 def test_dated_flow_history_drives_native_performance(fixtures: SimpleNamespace) -> None:
-    """Price dated holdings, settle payments and trades, then remove external flows."""
-    history = fixtures.history.performance_history()
+    """Check native dated holdings, settlement events and trade quantities."""
     events = fixtures.history.history_events()
     start_date, end_date = fixtures.history.HISTORY_DATES[0], fixtures.history.HISTORY_DATES[-1]
     initial_market = fixtures.history.history_market(start_date)
     initial_book = fixtures.history.history_spec(start_date)
     initial_json = initial_book.to_json()
-    initial_nav = value_portfolio(initial_book, initial_market, metrics=[]).total_value
+    assert value_portfolio(initial_book, initial_market, metrics=[]).total_value > 0
     initial_cashflows = json.loads(aggregate_full_cashflows(initial_book, initial_market).to_json())["events"]
     payment_dates = {
         date.fromisoformat(event["date"])
@@ -138,9 +137,7 @@ def test_dated_flow_history_drives_native_performance(fixtures: SimpleNamespace)
         | set(fixtures.history.HISTORY_DATES[1:])
         | {date.fromisoformat(event["date"]) for event in events}
     )
-    cash, segment_start, factor = 0.0, initial_nav, 1.0
-    period_begin, period_flows, returns, dietz_returns = initial_nav, [], [], []
-    investor_flows = [{"date": start_date.isoformat(), "amount": -initial_nav}]
+    trade_units = {"2025-04-30": 1.5, "2025-09-15": 1.25}
     settled_positions = set()
     for when in timeline:
         market = fixtures.history.history_market(when)
@@ -150,66 +147,60 @@ def test_dated_flow_history_drives_native_performance(fixtures: SimpleNamespace)
             payments = json.loads(aggregate_full_cashflows(held, market).to_json())
             for payment in payments["events"]:
                 if payment["date"] == when.isoformat():
-                    amount = float(payment["amount"]["amount"])
-                    if payment["amount"]["currency"] == "EUR":
-                        amount *= fixtures.history.history_quotes(when)["eur_usd"]
-                    cash += amount
+                    assert payment["amount"]["currency"] in {"USD", "EUR"}
+                    assert math.isfinite(float(payment["amount"]["amount"]))
                     settled_positions.add(payment["position_id"])
         book = fixtures.history.history_spec(when)
         valuation = value_portfolio(book, market, metrics=[])
-        wire = json.loads(valuation.to_json())
-        for event in (event for event in events if event["date"] == when.isoformat()):
-            if event["type"] == "trade":
-                position = next(
-                    position for position in book.positions if position.instrument_id == event["instrument_id"]
-                )
-                unit_value = float(wire["position_values"][event["instrument_id"]]["value_base"]["amount"])
-                unit_value /= position.quantity
-                trade_cost = event["quantity_change"] * unit_value
-                before_trade = valuation.total_value - trade_cost + cash
-                cash -= trade_cost
-                assert valuation.total_value + cash == pytest.approx(before_trade, abs=1e-8)
-            else:
-                before_flow = valuation.total_value + cash
-                factor *= before_flow / segment_start
-                cash += event["amount"]
-                segment_start = valuation.total_value + cash
-                assert segment_start - before_flow == pytest.approx(event["amount"], abs=1e-8)
-                period_flows.append(event)
-                investor_flows.append({"date": event["date"], "amount": -event["amount"]})
-        nav = valuation.total_value + cash
-        if when in fixtures.history.HISTORY_DATES[1:]:
-            returns.append(factor * nav / segment_start - 1.0)
-            period = history[len(returns) - 1]
-            start, end = date.fromisoformat(period["start"]), date.fromisoformat(period["end"])
-            dietz_returns.append(
-                twrr_modified_dietz({
-                    "beginning_market_value": period_begin,
-                    "ending_market_value": nav,
-                    "cashflows": [
-                        {
-                            "amount": flow["amount"],
-                            "fraction_of_period_remaining": (end - date.fromisoformat(flow["date"])).days
-                            / (end - start).days,
-                        }
-                        for flow in period_flows
-                    ],
-                })
-            )
-            period_begin, segment_start, factor, period_flows = nav, nav, 1.0, []
-    investor_flows.append({"date": end_date.isoformat(), "amount": nav})
-    linked = json.loads(twrr_linked(returns, fixtures.history.HISTORY_DATES).to_json())
-    assert len(returns) == len(dietz_returns) == 3
-    assert linked["cumulative"] == pytest.approx(math.prod(1 + value for value in returns) - 1)
-    assert all(math.isfinite(value) for value in returns + dietz_returns)
+        assert valuation.total_value > 0
+        if when.isoformat() in trade_units:
+            option = next(position for position in book.positions if position.instrument_id == "SPX-CALL")
+            assert option.quantity == trade_units[when.isoformat()]
+            assert "SPX-CALL" in json.loads(valuation.to_json())["position_values"]
     assert {"USD-CORP", "EUR-GOVT", "USD-CASH", "EUR-CASH", "ACME-CDS", "USD-PAYER-IRS"} <= settled_positions
-    assert cash > 0
     assert fixtures.history.history_spec(start_date).to_json() == initial_json
-    # The May withdrawal followed by the August contribution adds two sign
-    # changes. XIRR deliberately rejects this nonconventional flow history;
-    # the flow-adjusted TWRR calculations above remain well-defined.
+
+
+def test_history_flows_feed_dietz_linking_and_money_weighted_validation(fixtures: SimpleNamespace) -> None:
+    """Independent USD marks on the curriculum dates keep the flow ledger out of the test."""
+    grid = fixtures.history.HISTORY_DATES
+    events = [event for event in fixtures.history.history_events() if event["type"] == "external_flow"]
+    assert [(event["date"], event["amount"]) for event in events] == [
+        ("2025-02-28", 250_000.0),
+        ("2025-05-30", -100_000.0),
+        ("2025-08-29", 150_000.0),
+    ]
+    # A separate 90-digit decimal worksheet uses weights 46/90, 47/92 and
+    # 47/91. These explicit marks are controlled inputs, not market valuations.
+    periods = [
+        (1_000_000.0, 1_275_000.0, 0.5111111111111111, 0.022167487684729065),
+        (1_275_000.0, 1_180_000.0, 0.5108695652173914, 0.004085257548845471),
+        (1_180_000.0, 1_350_000.0, 0.5164835164835165, 0.015904920038451457),
+    ]
+    returns = []
+    for event, (start, end, weight, expected) in zip(events, periods, strict=True):
+        result = twrr_modified_dietz({
+            "beginning_market_value": start,
+            "ending_market_value": end,
+            "cashflows": [{"amount": event["amount"], "fraction_of_period_remaining": weight}],
+        })
+        assert result == pytest.approx(expected, abs=2e-17, rel=0)
+        returns.append(result)
+    linked = twrr_linked(returns, grid)
+    assert linked.cumulative == pytest.approx(0.042667213330069786, abs=4e-17, rel=0)
+    assert linked.annualised is None
+    assert linked.terminal_loss is False
+    benchmark = [period["benchmark_return"] for period in fixtures.history.performance_history()]
+    assert twrr_linked(benchmark, grid).cumulative == pytest.approx(0.01803152, abs=2e-17, rel=0)
+    # Investor cash signs and multiple changes are explicit in this ledger.
     with pytest.raises(ValueError, match="exactly one sign change"):
-        mwr_xirr(investor_flows)
+        mwr_xirr([
+            ("2025-01-15", -1_000_000.0),
+            ("2025-02-28", -250_000.0),
+            ("2025-05-30", 100_000.0),
+            ("2025-08-29", -150_000.0),
+            ("2025-10-15", 1_350_000.0),
+        ])
 
 
 def test_risk_panel_alignment_and_reproducibility(fixtures: SimpleNamespace) -> None:

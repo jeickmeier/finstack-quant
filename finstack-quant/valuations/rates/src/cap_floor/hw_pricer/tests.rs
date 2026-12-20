@@ -398,12 +398,12 @@ fn compounded_moment_match_uses_date_specific_loadings_and_ou_covariance() {
     // 2026-12-16. The first three weights span a USNY weekend.
     // Compare annual normal volatility directly in decimal rate units.
     assert_eq!(loadings.len(), 62);
-    for (loading, expected) in loadings.iter().zip([
+    for ((_, loading), expected) in loadings.iter().zip([
         0.01108212881465387,
         0.033241832664303216,
         0.01108212881465387,
     ]) {
-        assert!((loading.coupon_state_loading - expected).abs() < 1e-9);
+        assert!((loading - expected).abs() < 1e-9);
     }
     assert!(
         (normal_vol - 0.008442686252680562).abs() < 1e-14,
@@ -460,8 +460,8 @@ fn compounded_full_coupon_loading_and_ou_variance_have_independent_cross_checks(
         weekend, day, day, day, day, weekend,
     ];
     assert_eq!(loadings.len(), expected.len());
-    for (loading, weight) in loadings.iter().zip(expected) {
-        assert!((loading.coupon_state_loading - weight).abs() < 1e-10);
+    for ((_, loading), weight) in loadings.iter().zip(expected) {
+        assert!((loading - weight).abs() < 1e-10);
     }
     assert!(
         (normal_vol - 0.009745871765216081).abs() < 1e-14,
@@ -845,6 +845,28 @@ fn persisted_sigma_schedule_resolves_from_the_fitted_model() {
 
     assert_eq!(model.get_times()[0], 0.0);
     assert_eq!(model.get_values(), &[0.01, 0.02]);
+
+    use finstack_quant_valuations_core::instruments::PricingOptions;
+    use finstack_quant_valuations_core::metrics::MetricId;
+    let options = PricingOptions::default().with_model(ModelKey::HullWhite1F);
+    let result = caplet
+        .price_with_metrics(&market, as_of, &[MetricId::HwSigmaVega], options.clone())
+        .expect("the parallel sigma bump preserves the fitted schedule");
+    assert!(result.measures["hw_sigma_vega"].is_finite());
+
+    let mut ambiguous = caplet;
+    let config = &mut ambiguous.instrument_pricing_overrides.model_config;
+    config.hw1f_mean_reversion = Some(0.05);
+    config.hw1f_sigma = Some(0.01);
+    let error = ambiguous
+        .price_with_metrics(&market, as_of, &[MetricId::HwSigmaVega], options)
+        .expect_err("a matching initial sigma cannot replace the rest of a fitted schedule");
+    assert!(
+        error
+            .to_string()
+            .contains("conflicts with the fitted volatility schedule"),
+        "{error}"
+    );
 }
 #[test]
 fn selected_hw_greeks_route_to_the_model_without_a_black_surface() {
@@ -895,5 +917,138 @@ fn selected_hw_greeks_route_to_the_model_without_a_black_surface() {
                 .expect("selected model")
                 .expect("Hull-White Greek");
         assert!((result.measures[id] - direct).abs() < tolerance, "{id}");
+    }
+}
+
+#[test]
+fn overnight_hw_single_fixing_prices_and_unpublished_expiry() {
+    let mut coupon = CapFloor::new(crate::cap_floor::CapFloorParams {
+        id: "SOFR-HW-ONE-FIXING".into(),
+        rate_option_type: RateOptionType::Caplet,
+        notional: Money::from((1_000_000_i64, Currency::USD)),
+        strike: 0.0,
+        start_date: date(2025, 2, 4),
+        maturity: date(2025, 2, 5),
+        frequency: None,
+        day_count: DayCount::Act360,
+        discount_curve_id: "USD-OIS".into(),
+        index_id: None,
+        forward_curve_id: "USD-SOFR-OIS".into(),
+        vol_surface_id: "UNUSED".into(),
+    })
+    .expect("caplet");
+    coupon.overnight_coupon = Some(OvernightCouponConvention {
+        compounding: FloatingLegCompounding::CompoundedInArrears { lookback_days: 0 },
+        payment_lag_days: 2,
+        fixing_calendar_id: Some("usny".into()),
+        payment_calendar_id: Some("usny".into()),
+        spread_compounding: OvernightSpreadCompounding::Exclude,
+    });
+    coupon
+        .instrument_pricing_overrides
+        .model_config
+        .hw1f_mean_reversion = Some(0.05);
+    coupon.instrument_pricing_overrides.model_config.hw1f_sigma = Some(0.01);
+    let as_of = date(2025, 2, 3);
+    let market = MarketContext::new()
+        .insert(flat_discount_with_tenor("USD-OIS", as_of, 0.0, 5.0))
+        .expect("discount")
+        .insert(flat_forward_with_tenor("USD-SOFR-OIS", as_of, 0.0, 5.0))
+        .expect("forward");
+
+    // Offline Decimal at 65 and 92 digits. For one ATM observation and zero
+    // carry, integrate the Gaussian positive part with payoff coefficient
+    // N B(0,1/365) and OU density at 1/365. The knot splits the integral
+    // of the squared diffusion kernel strictly inside that first day.
+    for kind in [RateOptionType::Caplet, RateOptionType::Floorlet] {
+        coupon.rate_option_type = kind;
+        let scalar = CapFloorHullWhitePricer
+            .price_internal(&coupon, &market, as_of)
+            .expect("scalar")
+            .value
+            .amount();
+        assert!((scalar - 0.5720200844419964).abs() < 1e-13);
+        let mut limiting = coupon.clone();
+        limiting
+            .instrument_pricing_overrides
+            .model_config
+            .hw1f_mean_reversion = Some(0.0);
+        let brownian = CapFloorHullWhitePricer
+            .price_internal(&limiting, &market, as_of)
+            .expect("zero reversion")
+            .value
+            .amount();
+        assert!((brownian - 0.5720984473830214).abs() < 1e-13);
+        limiting
+            .instrument_pricing_overrides
+            .model_config
+            .hw1f_sigma = Some(0.0);
+        assert_eq!(
+            CapFloorHullWhitePricer
+                .price_internal(&limiting, &market, as_of)
+                .expect("deterministic")
+                .value
+                .amount(),
+            0.0
+        );
+        for invalid in [Some(-0.01), Some(f64::NAN), None] {
+            limiting
+                .instrument_pricing_overrides
+                .model_config
+                .hw1f_sigma = invalid;
+            assert!(
+                CapFloorHullWhitePricer
+                    .price_internal(&limiting, &market, as_of)
+                    .is_err()
+            );
+        }
+
+        let mut scheduled = coupon.clone();
+        let config = &mut scheduled.instrument_pricing_overrides.model_config;
+        config.hw1f_sigma = None;
+        config.hw1f_sigma_schedule = Some(
+            finstack_quant_core::math::piecewise::PiecewiseConstantCurve::new(
+                vec![0.0, 0.001],
+                vec![0.01, 0.02],
+            )
+            .expect("step volatility"),
+        );
+        let stepped = CapFloorHullWhitePricer
+            .price_internal(&scheduled, &market, as_of)
+            .expect("stepped")
+            .value
+            .amount();
+        assert!((stepped - 0.974970478670959).abs() < 1e-13);
+        let error = CapFloorHullWhitePricer
+            .price_internal(&coupon, &market, date(2025, 2, 4))
+            .expect_err("unpublished expiry cannot become a known intrinsic payoff");
+        assert!(error.to_string().contains("live model horizon"), "{error}");
+    }
+}
+
+#[test]
+fn cap_hw_requires_one_eligible_parameter_source() {
+    let (as_of, mut cap, mut market) = example_cap_market();
+    market
+        .insert_cap_floor_hw1f_mut(CapFloorHullWhiteModel {
+            key: cap.hw1f_key(),
+            base_date: date(2024, 1, 2),
+            kappa: 0.05,
+            volatility: CapFloorHullWhiteVolatility::Scalar(0.01),
+        })
+        .expect("fitted model");
+    let error = CapFloorHullWhitePricer
+        .price_internal(&cap, &market, as_of)
+        .expect_err("a future calibration cannot price today's cap");
+    assert!(error.to_string().contains("follows valuation"), "{error}");
+    for kappa in [Some(-0.01), Some(f64::NAN), None] {
+        let config = &mut cap.instrument_pricing_overrides.model_config;
+        config.hw1f_mean_reversion = kappa;
+        config.hw1f_sigma = Some(0.01);
+        assert!(
+            CapFloorHullWhitePricer
+                .price_internal(&cap, &market, as_of)
+                .is_err()
+        );
     }
 }

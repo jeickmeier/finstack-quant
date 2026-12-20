@@ -4,7 +4,9 @@
 //! neutralization / residualization, and signal-to-weight helpers that operate
 //! on more than one aligned column.
 
-use crate::cross_sectional::ResolvedCrossSectionalOp;
+use crate::cross_sectional::{
+    ResolvedCrossSectionalOp, assign_weights, centered_scaled_deviations,
+};
 use crate::index::{entity_runs, partition_by, sorted_indices, trailing_windows};
 use crate::types::{
     bool_param, finite, impl_op_enum, opt_str_param, reject_unknown_params, validate_lengths,
@@ -12,6 +14,10 @@ use crate::types::{
 };
 use finstack_quant_core::math::stats::{
     DesignOptions, DesignRankPolicy, PreparedDesign, ProjectedResiduals, correlation, covariance,
+};
+use finstack_quant_core::math::{
+    scaled::ScaledFloat,
+    stats::{CenterScale, exact},
 };
 use finstack_quant_core::{Error, ErrorKind, Result};
 use serde::{Deserialize, Serialize};
@@ -281,7 +287,9 @@ pub fn rolling_regression_residual(
 ///
 /// Finite rows with `vol > 0` become `raw = signal / vol`, then
 /// `centered = raw - mean(raw)`, then `weight = centered / sum(|centered|)`.
-/// If that gross is zero, finite rows emit `0.0`. Negative volatility fails. Missing
+/// Exactly proportional signals emit `0.0` for every eligible row. Quotients
+/// are scaled before centering. Ambiguous differences are resolved from
+/// the original signal and volatility pairs. Negative volatility fails. Missing
 /// signal or volatility stays missing.
 ///
 /// # Arguments
@@ -296,7 +304,7 @@ pub fn rolling_regression_residual(
 /// # Errors
 ///
 /// Returns a validation error when input lengths differ, volatility is negative,
-/// or scaling produces a non-finite result.
+/// exact centering exceeds its work limit, or a nonzero result is out of range.
 pub fn risk_scaled_weights(
     values: &[Option<f64>],
     time_key: &[String],
@@ -316,30 +324,85 @@ pub fn risk_scaled_weights(
         return Err(Error::Validation("volatility must not be negative".into()));
     }
     let partitions = partition_by(time_key.iter().map(String::as_str));
-    let mut scaled = vec![None; values.len()];
-    for indices in partitions.values() {
-        let mut eligible = Vec::new();
-        let mut max_sig = 0.0_f64;
-        let mut min_vol = f64::INFINITY;
-        for &idx in indices {
+    let mut output = vec![None; values.len()];
+    let mut pairs = Vec::new();
+    let mut ratios = Vec::new();
+    let mut sample = Vec::new();
+    let mut centered = Vec::new();
+    // Each partition already owns the row indices in input order. Compact
+    // them in place as we gather quotients, then reuse the eligible count
+    // for scratch sizing, including the exact path.
+    for mut rows in partitions.into_values() {
+        ratios.clear();
+        ratios.reserve(rows.len());
+        sample.clear();
+        let mut exponent = i32::MIN;
+        rows.retain(|&idx| {
             if let (Some(sig), Some(vol)) = (finite(values[idx]), finite(volatility[idx]))
                 && vol > 0.0
             {
-                max_sig = max_sig.max(sig.abs());
-                min_vol = min_vol.min(vol);
-                eligible.push((idx, sig, vol));
-            }
-        }
-        for (idx, sig, vol) in eligible {
-            scaled[idx] = Some(if max_sig == 0.0 {
-                0.0
+                // Division commutes with power-of-two scaling for normal
+                // quotients. Preserve the significand outside that range.
+                let quotient = sig / vol;
+                let ratio =
+                    if (quotient.is_finite() && quotient.abs() > f64::MIN_POSITIVE) || sig == 0.0 {
+                        ScaledFloat::new(quotient)
+                    } else {
+                        ScaledFloat::new(sig).div_scaled(ScaledFloat::new(vol))
+                    };
+                if !ratio.is_zero() {
+                    exponent = exponent.max(ratio.exponent());
+                }
+                ratios.push(ratio);
+                true
             } else {
-                (sig / max_sig) * (min_vol / vol)
-            });
+                false
+            }
+        });
+        if rows.is_empty() {
+            continue;
+        }
+        if exponent == i32::MIN {
+            exponent = 0;
+        }
+        // Judge cancellation in the common quotient scale before fitting
+        // rescales the spread and can hide lost division bits.
+        let mut lost_precision = false;
+        sample.reserve(rows.len());
+        for ratio in &ratios {
+            let x = ratio.at_exponent(exponent);
+            lost_precision |= !ratio.is_zero() && x.abs() < f64::MIN_POSITIVE;
+            sample.push(x);
+        }
+        let fit = if lost_precision {
+            None
+        } else {
+            Some(CenterScale::fit(&sample)?)
+        };
+        if let Some(fit) = fit
+            && fit
+                .population_std_scaled()
+                .is_some_and(|sd| sd > 64.0 * f64::EPSILON)
+        {
+            centered_scaled_deviations(&sample, &fit, &mut centered)?;
+            assign_weights(&rows, &centered, &mut output)?;
+        } else {
+            pairs.clear();
+            pairs.reserve(rows.len());
+            for &row in &rows {
+                pairs.push(
+                    values[row].zip(volatility[row]).ok_or_else(|| {
+                        Error::Internal("missing eligible risk weight input".into())
+                    })?,
+                );
+            }
+            let exact = exact::centered_ratios(&pairs)
+                .map_err(|err| crate::types::map_numeric_error(rows[0], err))?;
+            assign_weights(&rows, &exact, &mut output)?;
         }
     }
-    validate_output(&scaled)?;
-    ResolvedCrossSectionalOp::LongShortWeights.apply_partitions(&scaled, &partitions)
+    validate_output(&output)?;
+    Ok(output)
 }
 
 fn validate_exposures(primary_len: usize, exposures: &[Vec<Option<f64>>]) -> Result<()> {
