@@ -39,6 +39,13 @@
   last knot to show its extrapolation.
 - **Bootstrap failures** name the quote that could not be fitted by its ID
   (`quote ACME-CDS-5Y`) instead of printing its internal structure.
+- **Metric documentation:** `asw_par` is the asset-swap spread at a price of
+  par and does not read the quote (`asw_market` is the spread at the market
+  price). `dv01` bumps every quote and refits fitted curves, while `pv01`
+  shifts their zero rates, so the two differ. The Schwartz-Smith Monte Carlo
+  commodity option takes its volatility from the model parameters and its
+  forward from the price curve, so the volatility surface and spot do not move
+  its price.
 
 ### Notebooks replace the documentation site's lessons
 
