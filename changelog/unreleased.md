@@ -34,6 +34,12 @@
   and explanations that contradicted the printed results are rewritten.
 - **Plot labels** write amounts of 1,000 and more in full (`-107,071`), not in
   scientific notation.
+- **Foundations notebooks rewritten.** Each of the 18 opens with a desk
+  question, teaches in short sections with a chart or table and a reading
+  sentence, and runs from the installed package alone. Market inputs a page
+  does not teach sit in a collapsed `setup` cell that shows its quotes; a style
+  rule keeps every copy of a setup cell identical. `price_curves` and
+  `volatility_index_curves` are merged into `market_data/price_and_vix_curves`.
 
 ### Rate conversions, curve tables and overnight fixing detail
 

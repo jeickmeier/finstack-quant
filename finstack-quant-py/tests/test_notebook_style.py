@@ -1,7 +1,7 @@
 r"""Enforce how example notebook cells are written.
 
 The notebooks are teaching material and each is published as a page, so a code
-cell is held to four rules, a markdown cell to two and the notebook folders to
+cell is held to five rules, a markdown cell to two and the notebook folders to
 one:
 
 * **Idioms.** A cell does not use a long form the library has a short form
@@ -16,6 +16,11 @@ one:
   held to it.
 * **No checks.** A cell shows its result. It does not assert it: checks belong in
   the test suite.
+* **Setup.** A code cell tagged ``setup`` builds what the notebook uses but does not
+  teach. Its code is collapsed (``jupyter.source_hidden``), it sits under a
+  ``## Setup`` heading, starts with a comment saying what it builds and ends by
+  showing its inputs. A setup cell has the same source in every notebook that
+  uses its id, so its copies cannot drift.
 * **Maths.** Inline maths is written ``$...$``. JupyterLab shows the
   ``\(...\)`` form as plain text.
 * **Inputs.** A notebook's inputs are on the page. A file in a ``data`` folder
@@ -55,6 +60,9 @@ MATHS: Final = "maths"
 NO_CHECK: Final = "no-check"
 INPUT_FILE: Final = "input-file"
 MARKDOWN_NAME: Final = "markdown-name"
+SETUP: Final = "setup"
+SETUP_COPY: Final = "setup-copy"
+SETUP_TAG: Final = "setup"
 
 # What to do about a site of each rule; an idiom's advice is in `IDIOMS`.
 ADVICE: Final = {
@@ -64,6 +72,8 @@ ADVICE: Final = {
     MATHS: "Write inline maths as `$...$` and display maths as `$$...$$`.",
     INPUT_FILE: "Type the inputs into the cell that reads them and delete the file.",
     MARKDOWN_NAME: "Name a call the library or the notebook's code has; maths notation goes in `PROSE_NAMES`.",
+    SETUP: "Collapse the setup cell, put it under `## Setup`, open it with a comment and end by showing its inputs.",
+    SETUP_COPY: "Copy the setup cell's source from the other notebooks that use its id.",
 }
 
 # The one notebook that loads `_shared` in any cell: it reads the
@@ -228,6 +238,31 @@ def unknown_calls(markdown: str, known: Set[str]) -> int:
     return sum(match[1].rsplit(".", 1)[-1] not in known for match in CALL_IN_PROSE.finditer(markdown))
 
 
+def is_setup(cell: Mapping[str, Any]) -> bool:
+    """A code cell tagged ``setup``."""
+    return cell["cell_type"] == "code" and SETUP_TAG in cell["metadata"].get("tags", [])
+
+
+def setup_faults(cells: list[Mapping[str, Any]], index: int) -> int:
+    """Count the parts of the setup convention that the setup cell at ``index`` misses."""
+    cell = cells[index]
+    source = "".join(cell["source"])
+    body = ast.parse(source).body
+    headings = [
+        line
+        for earlier in cells[:index]
+        if earlier["cell_type"] == "markdown"
+        for line in "".join(earlier["source"]).splitlines()
+        if line.startswith("## ")
+    ]
+    return sum([
+        not cell["metadata"].get("jupyter", {}).get("source_hidden", False),
+        not headings or headings[-1].strip() != "## Setup",
+        not source.lstrip().startswith("#"),
+        not body or not isinstance(body[-1], ast.Expr),
+    ])
+
+
 def scan_notebook(notebook: Mapping[str, Any], name: str) -> Counter[Site]:
     """Return the sites of one notebook, keyed by cell and rule."""
     cells = [
@@ -248,6 +283,12 @@ def scan_notebook(notebook: Mapping[str, Any], name: str) -> Counter[Site]:
             if count:
                 sites[name, cell["id"], rule] = count
 
+    for index, cell in enumerate(notebook["cells"]):
+        if is_setup(cell):
+            count = setup_faults(notebook["cells"], index)
+            if count:
+                sites[name, cell["id"], SETUP] = count
+
     known = library_names() | PROSE_NAMES | code_names(trees)
     for cell in notebook["cells"]:
         if cell["cell_type"] == "markdown":
@@ -261,10 +302,36 @@ def scan_notebook(notebook: Mapping[str, Any], name: str) -> Counter[Site]:
 
 
 def scan_notebooks(root: Path = NOTEBOOKS_DIR) -> Counter[Site]:
-    """Return every site in the notebook tree."""
+    """Return every site in the notebook tree, including setup cells that differ from their copies."""
+    notebooks = {
+        path.relative_to(root).as_posix(): json.loads(path.read_text(encoding="utf-8"))
+        for path in _notebook_paths(root)
+    }
     sites: Counter[Site] = Counter()
-    for path in _notebook_paths(root):
-        sites.update(scan_notebook(json.loads(path.read_text(encoding="utf-8")), path.relative_to(root).as_posix()))
+    for name, notebook in notebooks.items():
+        sites.update(scan_notebook(notebook, name))
+    sites.update(setup_copies(notebooks))
+    return sites
+
+
+def setup_copies(notebooks: Mapping[str, Mapping[str, Any]]) -> Counter[Site]:
+    """One site for each setup cell whose source differs from the most common source of its id.
+
+    A tie goes to the copy in the first notebook by path.
+    """
+    copies: dict[str, list[tuple[str, str]]] = {}
+    for name, notebook in sorted(notebooks.items()):
+        for cell in notebook["cells"]:
+            if is_setup(cell):
+                copies.setdefault(cell["id"], []).append((name, "".join(cell["source"])))
+    sites: Counter[Site] = Counter()
+    for cell_id, found in copies.items():
+        sources = [source for _, source in found]
+        counts = Counter(sources)
+        canonical = max(counts, key=lambda source: (counts[source], -sources.index(source)))
+        for name, source in found:
+            if source != canonical:
+                sites[name, cell_id, SETUP_COPY] = 1
     return sites
 
 
@@ -437,6 +504,53 @@ def test_a_check_is_a_site(source: str) -> None:
     assert scan_notebook(_notebook(source), "planted.ipynb") == {("planted.ipynb", "planted", NO_CHECK): 1}
 
 
+def _setup_notebook(source: str, *, hidden: bool = True, heading: str = "## Setup") -> dict[str, Any]:
+    metadata: dict[str, Any] = {"tags": [SETUP_TAG]}
+    if hidden:
+        metadata["jupyter"] = {"source_hidden": True}
+    return {
+        "cells": [
+            {"cell_type": "markdown", "id": "heading", "metadata": {}, "source": heading},
+            {"cell_type": "code", "id": "setup-curve", "metadata": metadata, "source": source},
+        ]
+    }
+
+
+GOOD_SETUP: Final = "# Setup: one curve.\ncurve = build()\nshow(curve)"
+
+
+def test_a_setup_cell_that_follows_the_convention_is_not_a_site() -> None:
+    """Collapsed, under its heading, opened by a comment and showing its inputs."""
+    assert not scan_notebook(_setup_notebook(GOOD_SETUP), "planted.ipynb")
+
+
+@pytest.mark.parametrize(
+    ("notebook", "faults"),
+    [
+        (_setup_notebook(GOOD_SETUP, hidden=False), 1),
+        (_setup_notebook(GOOD_SETUP, heading="## Inputs"), 1),
+        (_setup_notebook("curve = build()\nshow(curve)"), 1),
+        (_setup_notebook("# Setup: one curve.\ncurve = build()"), 1),
+        (_setup_notebook("curve = build()", hidden=False, heading="## Inputs"), 4),
+    ],
+)
+def test_each_missing_part_of_the_setup_convention_counts(notebook: dict[str, Any], faults: int) -> None:
+    """The site counts the parts of the convention the cell misses."""
+    assert scan_notebook(notebook, "planted.ipynb") == {("planted.ipynb", "setup-curve", SETUP): faults}
+
+
+def test_a_setup_cell_that_differs_from_its_copies_is_a_site() -> None:
+    """The copy that differs from the most common source is the site."""
+    other = GOOD_SETUP.replace("one curve", "a curve")
+    notebooks = {
+        "a.ipynb": _setup_notebook(GOOD_SETUP),
+        "b.ipynb": _setup_notebook(GOOD_SETUP),
+        "c.ipynb": _setup_notebook(other),
+    }
+
+    assert setup_copies(notebooks) == {("c.ipynb", "setup-curve", SETUP_COPY): 1}
+
+
 def test_a_data_file_beside_a_notebook_is_a_site(tmp_path: Path) -> None:
     """A file in a `data` folder is a site wherever the folder sits; other files are not."""
     for folder in ("02_pricing/data", "02_pricing/instruments/data", "02_pricing/exports"):
@@ -506,7 +620,9 @@ def test_the_list_fails_for_a_new_site_and_for_a_stale_entry() -> None:
     assert not problems({site: 2}, {site: 2})
 
 
-@pytest.mark.parametrize("rule", [*IDIOMS, LAYOUT, SHARED_READ, NO_CHECK, MATHS, INPUT_FILE, MARKDOWN_NAME])
+@pytest.mark.parametrize(
+    "rule", [*IDIOMS, LAYOUT, SHARED_READ, NO_CHECK, MATHS, INPUT_FILE, MARKDOWN_NAME, SETUP, SETUP_COPY]
+)
 def test_every_rule_says_what_to_do_instead(rule: str) -> None:
     """A new site of any rule fails with advice, not with a lookup error."""
     (line,) = problems({("planted.ipynb", "planted", rule): 1}, {})

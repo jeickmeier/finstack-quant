@@ -178,20 +178,20 @@ entry or lower its `count`.
 
 | Path | Topics |
 |------|--------|
-| `core_types_and_money.ipynb` | `Currency`, `Money`, `Rate`, `Bps`, `CreditRating` |
-| `dates_calendars_schedules.ipynb` | `DayCount`, `Tenor`, `PeriodId`, `HolidayCalendar`, `ScheduleBuilder` |
-| `market_data_and_curves.ipynb` | `DiscountCurve`, `ForwardCurve`, `HazardCurve`, `FxMatrix`, `MarketContext` |
-| `math_toolkit.ipynb` | Linear algebra, statistics, special functions, compensated summation |
-| `registry_defaults_and_overrides.ipynb` | `FinstackConfig` extension sections the engine reads (risk-metric bump sizes and bucket grids, rating scales), patching, JSON round-tripping |
-| `market_bootstrap_tour.ipynb` | Building a `MarketContext` from raw quotes: calibration envelopes, `calibrate`, diagnostics |
+| `core_types_and_money.ipynb` | `Money`, `Currency`, `Rate`, `Bps`, FX conversion, rounding, `CreditRating` |
+| `dates_calendars_schedules.ipynb` | Day counts, `Tenor`, `adjust`, `Schedule`, fiscal periods |
+| `market_data_and_curves.ipynb` | Discount, forward, hazard and price curves in one `MarketContext`, and a bond priced on it |
+| `market_bootstrap_tour.ipynb` | Fitting USD-OIS to quotes, residuals, moving and removing a quote, interpolation, SR3 futures |
+| `math_toolkit.ipynb` | Correlated draws, statistics, the normal distribution, compensated summation |
+| `registry_defaults_and_overrides.ipynb` | `FinstackConfig` sections for risk bump sizes and buckets, and rating scales |
 
 Deep dives:
 
 - `dates/` (3): day-count conventions, holiday calendars and business-day
-  adjustment, schedule building.
-- `market_data/` (10): discount, forward, hazard, inflation, price and
-  volatility-index curves; FX matrix; volatility surfaces; SABR smiles and
-  calibration; dynamic term structure (`models.rates.dtsm`).
+  adjustment, schedules and stubs.
+- `market_data/` (9): discount, forward, hazard, inflation, commodity and VIX
+  curves; FX matrix; volatility surfaces; SABR smiles; dynamic term structure
+  (`models.rates.dtsm`).
 
 ## Level 2 — Instrument pricing (`02_pricing/`)
 

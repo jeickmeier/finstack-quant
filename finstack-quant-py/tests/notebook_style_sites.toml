@@ -3,11 +3,6 @@
 # The test fails for a site that is not listed and for an entry that no longer matches,
 # so this list only shrinks: fix the cell, then delete its entry or lower its count.
 site = [
-  { notebook = "01_foundations/market_bootstrap_tour.ipynb", cell = "3ad27075", rule = "shared-read", count = 1, reason = "reads `_shared`; its inputs move onto the page when this notebook is reworked" },
-  { notebook = "01_foundations/market_bootstrap_tour.ipynb", cell = "f01d4d91", rule = "shared-read", count = 1, reason = "reads `_shared`; its inputs move onto the page when this notebook is reworked" },
-  { notebook = "01_foundations/market_data/forward_curves.ipynb", cell = "077f51d2", rule = "shared-read", count = 1, reason = "reads `_shared`; its inputs move onto the page when this notebook is reworked" },
-  { notebook = "01_foundations/market_data/hazard_curves.ipynb", cell = "8f895bfd", rule = "shared-read", count = 1, reason = "reads `_shared`; its inputs move onto the page when this notebook is reworked" },
-  { notebook = "01_foundations/market_data_and_curves.ipynb", cell = "c389b1b4", rule = "knot-exp", count = 3, reason = "the cell states its projection forwards per segment (5.00% to 1y, 4.65% to 3y, 4.40% to 5y) and each knot's exponent adds those segments; the zero-rate form would put 14.3%/3 and 4.62% on the page in their place" },
   { notebook = "02_pricing/instruments/bond_risk.ipynb", cell = "bond-risk-contract", rule = "shared-read", count = 1, reason = "reads `_shared`; its inputs move onto the page when this notebook is reworked" },
   { notebook = "02_pricing/instruments/bonds_and_fixed_income.ipynb", cell = "07b1dede", rule = "shared-read", count = 1, reason = "reads `_shared`; its inputs move onto the page when this notebook is reworked" },
   { notebook = "02_pricing/instruments/bonds_and_fixed_income.ipynb", cell = "bond-contract", rule = "shared-read", count = 1, reason = "reads `_shared`; its inputs move onto the page when this notebook is reworked" },
