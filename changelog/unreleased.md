@@ -52,6 +52,11 @@
   beside the exercise. Uniform-grid trees (Ho-Lee, BDT, Black-Karasinski) no
   longer pay that coupon twice, which had put their callable prices above the
   holder's maximum; their step search aligns to the settlement dates.
+- **Convertible soft calls** are weighted at each tree node by the probability
+  that the share price closed at or above the trigger on the required number
+  of days in the observation window ending there. The number of required days
+  now moves the price; the previous trigger uplift was smaller than a tree
+  step, so 10, 20 or 30 days of 30 priced the same.
 
 ### Notebooks replace the documentation site's lessons
 

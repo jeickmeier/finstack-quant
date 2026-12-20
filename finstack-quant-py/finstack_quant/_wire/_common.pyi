@@ -29888,10 +29888,10 @@ class ConvertibleBondDict(TypedDict):
     **Modeling scope**: a single trigger gates the ENTIRE callable life —
     every window in [`Self::call_put`] is subject to it. A soft-call period
     followed by an unconditional hard-call period is not representable
-    (omit the trigger to model an unconditional call). In the tree the
-    trigger is evaluated on the instantaneous node spot with a
-    Broadie-Glasserman-Kou-style barrier adjustment approximating the
-    k-of-n-days observation window; the realized path is not tracked.
+    (omit the trigger to model an unconditional call). In the tree each
+    call is weighted by the probability that the trigger was met over the
+    observation window ending at the node, given the node's spot; the
+    realized path is not tracked.
     """
     spot_id: Id
     """

@@ -253,7 +253,7 @@ The native/default `Tree` route calls a defaultable-equity CRR lattice in [credi
 4. At maturity choose optional conversion versus cash principal/put, or force mandatory conversion; always retain scheduled coupon. Only the diagnostic cash/equity split is smoothed across one terminal log-spot cell; total payoff remains the maximum.
 5. Backward step: `continuation = DF×S_step×E[next_total]+recovery`. Apply allowed voluntary conversion, then issuer call with the holder's allowed conversion response, then holder put; finally add coupon/principal due at that node. Mandatory conversion takes precedence and extinguishes call/put alternatives.
 6. Conversion windows map dates to grid steps. Price-trigger conversion uses current node spot; IPO/change-of-control conversion remains inactive without a realized settlement state. Mandatory-variable payoff is `face×S/lower` below lower strike, face between bounds, and `face×S/upper` above upper strike. Scale conversion by outstanding/face.
-7. Dividend protection accretes conversion ratio as `exp(max(q,0)t)` while leaving stock drift at `r−q+lambda`. Soft-call days-above conditions are approximated by a trigger uplift `1+β_BGK × required_days/observation_days × sigma × sqrt(1/252)`; no observation history is counted.
+7. Dividend protection accretes conversion ratio as `exp(max(q,0)t)` while leaving stock drift at `r−q+lambda`. A soft call is weighted at each node by the probability that the share price closed at or above the trigger on at least `required_days_above` of the `observation_days` trading days ending there, given the node's spot: a driftless daily lognormal walk read backward from the node, computed once per pricing by backward induction over days and the count of closes above. The node's own path history is not tracked, so the weighting is a Markov approximation of the path condition.
 
 ### Contract adjustments and controls
 
@@ -265,7 +265,7 @@ A one-factor equity lattice has deterministic rate, hazard and volatility term i
 
 ### Evidence
 
-[Pricing tests](../../../../finstack-quant/valuations/fixed-income/src/convertible/pricing/tests.rs) inspect exercise ordering, martingale/default behavior and numerical regressions; [type tests](../../../../finstack-quant/valuations/fixed-income/src/convertible/types.rs) inspect dilution ordering and collapsed price rejection. [TF](../../../REFERENCES.md#tsiveriotis-fernandes-1998), [Ayache–Forsyth–Vetzal](../../../REFERENCES.md#ayache-forsyth-vetzal-2003) and [BGK](../../../REFERENCES.md#broadie-glasserman-kou-1997) are comparison references, not proof of equivalence.
+[Pricing tests](../../../../finstack-quant/valuations/fixed-income/src/convertible/pricing/tests.rs) inspect exercise ordering, martingale/default behavior and numerical regressions; [type tests](../../../../finstack-quant/valuations/fixed-income/src/convertible/types.rs) inspect dilution ordering and collapsed price rejection. [TF](../../../REFERENCES.md#tsiveriotis-fernandes-1998) and [Ayache–Forsyth–Vetzal](../../../REFERENCES.md#ayache-forsyth-vetzal-2003) are comparison references, not proof of equivalence.
 
 ## Independent arithmetic and qualification
 

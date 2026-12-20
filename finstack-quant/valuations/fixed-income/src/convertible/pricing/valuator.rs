@@ -7,8 +7,9 @@ use finstack_quant_core::market_data::traits::Discounting;
 use finstack_quant_core::{Error, Result};
 
 use super::engine::{ConvertibleModel, PricingInputs};
+use super::soft_call::SoftCallProbability;
 use crate::convertible::ConvertibleBond;
-use crate::{ConversionEvent, ConversionPolicy, PriceTrigger};
+use crate::{ConversionEvent, ConversionPolicy};
 use finstack_quant_core::math::time_grid::map_date_to_step;
 
 /// Contractual debt events and exercise decisions for the defaultable-equity tree.
@@ -38,17 +39,14 @@ pub(super) struct ConvertibleBondValuator {
     /// Steps (or spot condition) at which conversion is permitted, resolved
     /// once from the policy so node decisions do no date arithmetic.
     conversion_window: ConversionWindow,
-    /// Conversion price per share (for soft-call trigger evaluation).
-    conversion_price: f64,
-    /// Optional soft-call trigger condition.
-    soft_call_trigger: Option<PriceTrigger>,
+    /// Probability that the soft-call trigger is met at a node; `None` when
+    /// the bond has no soft-call trigger (calls are then unconditional).
+    soft_call: Option<SoftCallProbability>,
     /// Per-step risk-free discount factors: `rf_step_dfs[i] = curve.df(t_{i+1}) / curve.df(t_i)`.
     /// Uses the full discount curve term structure instead of a flat rate.
     pub(super) rf_step_dfs: Vec<f64>,
     /// Conditional survival factors; all continuation claims require survival.
     pub(super) survival_factors: Vec<f64>,
-    /// Equity volatility (stored for soft-call trigger adjustment).
-    volatility: f64,
     /// Whether the bond carries dividend protection (`AdjustPrice` or
     /// `AdjustRatio`). When set, the conversion ratio accretes at the
     /// dividend yield: `ratio(t) = ratio_0 * exp(q * t)`; see
@@ -421,11 +419,12 @@ impl ConvertibleBondValuator {
                 steps,
             )?,
             conversion_policy: bond.conversion.policy.clone(),
-            conversion_price,
-            soft_call_trigger: bond.soft_call_trigger.clone(),
+            soft_call: bond
+                .soft_call_trigger
+                .as_ref()
+                .map(|trigger| SoftCallProbability::new(trigger, conversion_price, volatility)),
             rf_step_dfs,
             survival_factors,
-            volatility,
             dividend_protected: bond.conversion.dividend_adjustment.is_protected(),
         })
     }
@@ -584,67 +583,22 @@ impl ConvertibleBondValuator {
         self.put_map.get(&step).copied()
     }
 
-    /// Check if the soft-call trigger is satisfied, with adjustment for the
-    /// multi-day observation window.
+    /// Probability that the issuer may call at a node with spot `node_spot`.
     ///
-    /// The standard 20-of-30 observation window is approximated by raising the
-    /// effective trigger level. Since the tree models a single spot per node
-    /// (not the path over the observation window), we adjust the barrier upward
-    /// to account for the probability of *sustaining* the level.
+    /// Without a soft-call trigger every call is allowed (`1.0`). With one, it
+    /// is the probability that the share price closed at or above the trigger
+    /// on at least `required_days_above` of the `observation_days` trading days
+    /// ending at the node, given the node's spot; see
+    /// [`SoftCallProbability`]. A single trigger gates the whole callable life:
+    /// a soft-call period followed by an unconditional hard-call period is not
+    /// representable.
     ///
-    /// ## Adjustment methodology
+    /// # Arguments
     ///
-    /// The Broadie-Glasserman-Kou (1997) correction for discrete barrier
-    /// monitoring shifts the barrier by `exp(beta * sigma * sqrt(dt))` where
-    /// `beta = zeta(1/2) / sqrt(2*pi) ≈ 0.5826` and `dt` is the monitoring
-    /// interval. That correction applies to a single discrete observation.
-    ///
-    /// For the "k-of-n days above" requirement, no closed-form correction
-    /// exists. We use a heuristic that scales the BGK-style adjustment by the
-    /// required fraction `k/n`, reflecting that higher required fractions make
-    /// the trigger harder to satisfy. The `0.5826` constant is rounded to the
-    /// exact BGK beta. This is intentionally conservative (slightly over-adjusts).
-    ///
-    /// ## Modeling scope
-    ///
-    /// A single `soft_call_trigger` gates the ENTIRE callable life of the bond:
-    /// every step of every call window is subject to the trigger. Real deals
-    /// often have a soft-call period followed by an unconditional hard-call
-    /// period; that structure is not representable — an unconditional hard call
-    /// can only be modeled by omitting `soft_call_trigger` altogether. The
-    /// trigger is evaluated on the instantaneous node spot (with the BGK-style
-    /// barrier adjustment below), not on the realized path over the
-    /// observation window.
-    ///
-    /// ## Reference
-    ///
-    /// Broadie, M., Glasserman, P., & Kou, S. (1997). "A Continuity Correction
-    /// for Discrete Barrier Options." *Mathematical Finance*, 7(4), 325-349. `docs/REFERENCES.md#broadie-glasserman-kou-1997`
-    pub(super) fn soft_call_triggered(&self, node_spot: f64) -> bool {
-        match self.soft_call_trigger {
-            Some(ref trigger) => {
-                let nominal_trigger = trigger.level(self.conversion_price);
-
-                let required_fraction =
-                    trigger.required_days_above as f64 / trigger.observation_days.max(1) as f64;
-
-                // BGK β = −ζ(1/2) / √(2π), taken from the canonical
-                // definition in the MC crate so the analytical and MC stacks
-                // cannot drift apart. The single-observation BGK shift uses the
-                // **per-observation monitoring interval** dt (daily monitoring =
-                // 1 business day = 1/252y), NOT the full observation-window length
-                // — using the window inflated the shift by ≈√(observation_days).
-                // Scaled by `required_fraction` (k/n) for the sustained
-                // "k-of-n days above" requirement (heuristic extension).
-                const BGK_BETA: f64 =
-                    finstack_quant_models::monte_carlo::payoff::barrier::GOBET_MIRI_BETA;
-                const MONITORING_DT: f64 = 1.0 / 252.0;
-                let adj = BGK_BETA * required_fraction * self.volatility * MONITORING_DT.sqrt();
-                let effective_trigger = nominal_trigger * (1.0 + adj);
-
-                node_spot >= effective_trigger
-            }
-            None => true,
-        }
+    /// * `node_spot` - Share price at the node, in currency per share.
+    pub(super) fn soft_call_probability(&self, node_spot: f64) -> f64 {
+        self.soft_call
+            .as_ref()
+            .map_or(1.0, |probability| probability.at_spot(node_spot))
     }
 }

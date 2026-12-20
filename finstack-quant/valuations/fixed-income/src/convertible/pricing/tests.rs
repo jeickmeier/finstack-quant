@@ -1966,3 +1966,55 @@ fn h22_and_h1_bond_floor_maturity_and_serde_validation() {
     invalid["recovery_rate"] = serde_json::json!(1.5);
     assert!(serde_json::from_value::<ConvertibleBond>(invalid).is_err());
 }
+
+#[test]
+fn soft_call_needing_more_days_above_the_trigger_is_worth_more_to_the_holder() {
+    use crate::PriceTrigger;
+    use crate::bond::{CallPut, CallPutSchedule};
+
+    let issue = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
+    let maturity = Date::from_calendar_date(2030, Month::January, 1).expect("valid date");
+    // Spot 100 is at the conversion price, well below the 130% trigger, so
+    // the value depends on how often the trigger lets the issuer call.
+    let market = create_test_market_context()
+        .insert_price("AAPL", MarketScalar::unitless(100.0).expect("valid scalar"));
+    let price_with = |trigger: Option<PriceTrigger>| {
+        let mut bond = create_test_bond();
+        // Callable at par for the whole life.
+        bond.call_put = Some(CallPutSchedule {
+            calls: vec![CallPut {
+                start: issue,
+                end: maturity,
+                price_pct_of_par: 100.0,
+                make_whole: None,
+            }],
+            puts: Vec::new(),
+        });
+        bond.soft_call_trigger = trigger;
+        price_convertible_bond(&bond, &market, issue)
+            .expect("should price")
+            .amount()
+    };
+    let rule = |required_days_above| {
+        Some(PriceTrigger {
+            threshold_pct: 130.0,
+            observation_days: 30,
+            required_days_above,
+        })
+    };
+
+    let hard_call = price_with(None);
+    let prices = [rule(10), rule(20), rule(30)].map(price_with);
+    let no_call = {
+        let mut bond = create_test_bond();
+        bond.call_put = None;
+        price_convertible_bond(&bond, &market, issue)
+            .expect("should price")
+            .amount()
+    };
+
+    // A harder trigger leaves the issuer fewer chances to call.
+    assert!(hard_call < prices[0], "{hard_call} vs {prices:?}");
+    assert!(prices[0] < prices[1] && prices[1] < prices[2], "{prices:?}");
+    assert!(prices[2] <= no_call + 1e-9, "{prices:?} vs {no_call}");
+}

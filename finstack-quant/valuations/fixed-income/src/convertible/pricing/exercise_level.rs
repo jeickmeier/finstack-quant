@@ -25,6 +25,9 @@ pub(super) struct NodeExercise {
     /// Value if the issuer calls here, given the holder's best response,
     /// when the call can be exercised.
     pub(super) called: Option<f64>,
+    /// Probability that the call may be exercised here: `1.0` for an
+    /// unconditional call, the soft-call trigger probability otherwise.
+    pub(super) call_probability: f64,
     /// Put price, when the holder may put here.
     pub(super) put: Option<f64>,
 }
@@ -32,7 +35,8 @@ pub(super) struct NodeExercise {
 /// Values of one level after conversion, call and put, kink-corrected.
 ///
 /// Away from a crossing a node keeps `max(hold, conversion)` capped at
-/// `called` and floored at `put`, bit for bit. A decision applies over each
+/// `called` and floored at `put`, bit for bit. A call with probability `p`
+/// below one moves the node only `p` of the way to the capped value. A decision applies over each
 /// run of adjacent nodes that carry it; a run boundary is a jump in the
 /// contract terms (a conversion window or soft-call trigger), not a kink,
 /// and is left alone.
@@ -43,7 +47,14 @@ pub(super) struct NodeExercise {
 pub(super) fn corrected_values(nodes: &[NodeExercise]) -> Vec<f64> {
     let mut values: Vec<f64> = nodes.iter().map(|node| node.hold).collect();
     over_runs(&mut values, nodes, |node| node.conversion, smoothed_max);
+    let held = values.clone();
     over_runs(&mut values, nodes, |node| node.called, smoothed_min);
+    // The call binds only on the paths where the trigger allows it.
+    for ((value, held), node) in values.iter_mut().zip(held).zip(nodes) {
+        if node.call_probability < 1.0 {
+            *value = held + node.call_probability * (*value - held);
+        }
+    }
     over_runs(&mut values, nodes, |node| node.put, smoothed_max);
     values
 }
@@ -115,6 +126,7 @@ mod tests {
             hold,
             conversion,
             called,
+            call_probability: 1.0,
             put,
         }
     }

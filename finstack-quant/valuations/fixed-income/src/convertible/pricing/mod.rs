@@ -20,6 +20,7 @@
 mod credit_tree;
 pub(crate) mod engine;
 mod exercise_level;
+mod soft_call;
 pub(crate) mod spot_ladder;
 mod tree_pricer;
 mod valuator;

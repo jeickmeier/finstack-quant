@@ -247,6 +247,7 @@ impl<'a> CreditTreeEngine<'a> {
                 hold: cash_level,
                 conversion: Some(conversion_val),
                 called: None,
+                call_probability: 1.0,
                 put: None,
             }));
         }
@@ -374,8 +375,11 @@ impl<'a> CreditTreeEngine<'a> {
                 // (cash = 0) even at steps where conversion is not allowed,
                 // corrupting both the value and the cash component that feeds
                 // the next credit-risky discounting step.
-                // Uses adjusted soft-call trigger with observation window correction.
-                let call_allowed = self.valuator.soft_call_triggered(node_spot);
+                // A soft call is allowed only if the trigger was met over the
+                // window ending here; the node knows only its spot, so the
+                // call is weighted by the probability of that condition.
+                let call_probability = self.valuator.soft_call_probability(node_spot);
+                let call_allowed = call_probability > 0.0;
                 level.push(Some(NodeExercise {
                     hold: continuation_total,
                     conversion: can_convert.then_some(conversion_val),
@@ -386,6 +390,7 @@ impl<'a> CreditTreeEngine<'a> {
                             call_price
                         }
                     }),
+                    call_probability,
                     put: put_price_here,
                 }));
 
@@ -400,18 +405,22 @@ impl<'a> CreditTreeEngine<'a> {
                         call_price
                     };
 
-                    // Issuer calls iff it strictly lowers the bond value.
+                    // Issuer calls iff it strictly lowers the bond value, on
+                    // the paths where the trigger allows it. A cash redemption
+                    // at the call price is wholly cash (credit-risky); a forced
+                    // conversion is wholly equity.
                     if final_total > value_if_called {
-                        if holder_converts {
-                            final_total = conversion_val;
-                            final_cash = 0.0;
-                            action = "call_convert";
-                        } else {
-                            // Cash redemption at the call price: the whole
-                            // payoff is a cash (credit-risky) component.
-                            final_total = call_price;
-                            final_cash = call_price;
-                            action = "call";
+                        let cash_if_called = if holder_converts { 0.0 } else { call_price };
+                        final_total += call_probability * (value_if_called - final_total);
+                        final_cash += call_probability * (cash_if_called - final_cash);
+                        // The capture reports the issuer's decision when the
+                        // trigger is more likely met than not.
+                        if call_probability >= 0.5 {
+                            action = if holder_converts {
+                                "call_convert"
+                            } else {
+                                "call"
+                            };
                         }
                     }
                 }
