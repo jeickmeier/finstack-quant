@@ -16,7 +16,7 @@ history or override can produce a different set of results.
 - [Priced cashflows](../../examples/notebooks/02_pricing/payment_diagnostics.ipynb).
   Use `instrument_cashflows` and select one settlement currency in
   `cashflow_profile`, `cashflow_ladder` or `cashflow_buckets`. For reporting
-  currency PV, use the [leg reconciliation example](../../examples/notebooks/02_pricing/rates_diagnostics.ipynb).
+  currency PV, use the [FX swap example](../../examples/notebooks/02_pricing/fx_commodity/fx_instruments.ipynb).
   Event rows include noncash changes. Only settlement rows represent cash.
 - [Net schedules](../../examples/notebooks/09_reporting/portfolio_and_risk.ipynb).
   Use `aggregate_full_cashflows` on one position and pass the result to
@@ -34,7 +34,7 @@ history or override can produce a different set of results.
 - [Credit spread risk](../../examples/notebooks/02_pricing/credit_spread_risk.ipynb).
   Use `cs01` for the signed parallel change and `bucketed_cs01` for tenor
   sensitivity. A single spread contribution is not a tenor curve.
-- [Bond OAS](../../examples/notebooks/02_pricing/bond_oas_tree.ipynb).
+- [Bond OAS](../../examples/notebooks/02_pricing/fixed_income/callable_bonds_and_oas.ipynb).
   Solve for the spread, reprice on the same tree with that spread fixed
   and reconcile the root to the dirty settlement value. Inspect the
   call decision with `pricing_tree` and `exercise_values`.
@@ -70,7 +70,7 @@ keys need different inputs from the reference cases.
 
 | Pairs | What to request | Example and interpretation |
 |---:|---|---|
-| 14 | `breakeven` | [Choose the risk factor](../../examples/notebooks/02_pricing/breakeven_targets.ipynb). Use `price` for equity, commodity futures and equity total return futures, `fx` for spot, FX futures and NDFs, and `vol_index` for a volatility future. Use `wacc`, `discount_rate`, `nav` and `basket_mark` for DCF, property, funds and baskets. Use `ytm` for TBA, bond futures and a bond composite. |
+| 14 | `breakeven` | [Choose the risk factor](../../examples/notebooks/02_pricing/breakeven.ipynb). Use `price` for equity, commodity futures and equity total return futures, `fx` for spot, FX futures and NDFs, and `vol_index` for a volatility future. Use `wacc`, `discount_rate`, `nav` and `basket_mark` for DCF, property, funds and baskets. Use `ytm` for TBA, bond futures and a bond composite. |
 | 15 | `carry_total`, `coupon_income`, `pull_to_par`, `roll_down`, `funding_cost` | [Delivery contracts](../../examples/notebooks/02_pricing/financing_and_delivery.ipynb) assign the pre-delivery mark change to roll-down. CTD financing already enters the futures mark. [Composite carry](../../examples/notebooks/02_pricing/composite_risk.ipynb) combines signed leg amounts in reporting currency over a matching horizon. |
 | 10 | TBA theta and horizon, plus `theta_carry` and `theta_roll_down` for TBA, cap/floor, CDS option and composite | [Compare theta bridges](../../examples/notebooks/02_pricing/derivative_diagnostics.ipynb). A cap premium crossing the horizon contributes signed cash. The daily analytical CDS option roll ages the exercise clock. Keep delivery rolls before settlement. |
 | 2 | Composite and CDS option `theta_period_days` | Request the horizon alone. The [spread trade](../../examples/notebooks/02_pricing/composite_risk.ipynb) has one common calendar horizon. Daily CDS option theta shortens the ACT/365F diffusion clock by one day while holding the dated cash flows fixed. In a joint request the horizon belongs to theta. |

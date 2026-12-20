@@ -202,31 +202,29 @@ Deep dives:
 | `pricing_across_asset_classes.ipynb` | A deposit, a swap, a CDS, an equity option, an FX option and a commodity forward through one pricing call |
 | `pnl_attribution.ipynb` | Decomposing daily MTM changes by risk factor |
 | [Instrument metrics](02_pricing/instrument_metrics.ipynb) | Compare clean and dirty prices, carry, Greeks, two-factor repricing grids and calendar futures strips |
-| [Breakeven targets](02_pricing/breakeven_targets.ipynb) | Find the move that offsets carry in a price, FX rate, volatility index, WACC, property discount rate, NAV or basket |
 | [Composite risk](02_pricing/composite_risk.ipynb) | Change a bond hedge and compare net carry, theta, breakeven and the tail of the combined P&L distribution |
+| [Breakeven](02_pricing/breakeven.ipynb) | Find the spread, rate, FX, NAV or discount-rate move that offsets a position's carry |
 | [Financing and delivery](02_pricing/financing_and_delivery.ipynb) | Explain a TBA or bond future’s pre-delivery mark and reprice a facility against collateral hazard curves |
 | [Option time decay and model risk](02_pricing/derivative_diagnostics.ipynb) | Reconcile cap and CDS option theta, then examine vanna and volga on a range accrual |
 | [Spot and rate shock ladders](02_pricing/risk_ladders.ipynb) | Reprice an equity option and a bond across shocks and inspect P&L, delta and gamma |
 | [Credit spread risk](02_pricing/credit_spread_risk.ipynb) | Compare parallel CS01 and tenor buckets for cash bonds, credit-index TRS, structured deals and notes |
-| [Callable bond OAS](02_pricing/bond_oas_tree.ipynb) | Solve the option-adjusted spread, recover the clean quote and inspect exercise on the pricing tree |
 | [Payment schedules](02_pricing/payment_diagnostics.ipynb) | Inspect principal, fees, resets, accrued interest and gross versus net payments |
 | [Option trees and exercise](02_pricing/option_diagnostics.ipynb) | Trace American exercise, node values, conditional probabilities, callable bonds, FX smiles and discounted outcomes |
 | [Model dynamics](02_pricing/model_dynamics.ipynb) | Follow joint Heston states, mean reversion, observation counts and early exercise along pricing paths |
 | [Bonds, loans and convertibles](02_pricing/fixed_income_diagnostics.ipynb) | Inspect price versus yield or spread, relative value, callable exits, carry breakevens and the conversion floor |
-| [Rates, inflation and FX](02_pricing/rates_diagnostics.ipynb) | Reconcile payment PVs by leg and currency, inspect indexation, swaption smiles and SABR parameters |
 | [Credit derivatives](02_pricing/credit_derivative_diagnostics.ipynb) | Compare premium and protection legs, par spreads, tranche losses and option smiles |
 | [Mortgages and facilities](02_pricing/securitized_diagnostics.ipynb) | Explore prepayments, seasoning, defaults and recoveries, excess spread, drawdowns and revolver utilization |
 | [Funds, property and baskets](02_pricing/private_market_diagnostics.ipynb) | Inspect LP returns, multiples, settlements, NOI, financing coverage and constituent risk |
 
-Deep dives — `instruments/` (22): complex cashflows, bonds and fixed income,
-bond risk with curve buckets and spread measures, rates derivatives (deposits /
-FRA / IRS), FX spot and forwards, equity options, credit derivatives (CDS),
-credit events and restructuring, credit index, tranches and index options,
-structured-products and correlation foundations, structured credit, loan-pool
-tranching, inflation-linked bonds, loans and credit facilities, repo and
-secured financing, convertible bonds, Fourier pricing, exotic rates,
-total-return and variance swaps, futures delivery and listed options, variance
-replication and VIX, commodity curves and spread options.
+Deep dives:
+
+- `fixed_income/` (7): bonds and yield, bond risk, credit and PIK bonds,
+  complex cashflows, callable bonds and OAS, inflation-linked bonds, repo and
+  financing.
+- `rates/` (4): swaps, caps and swaptions, exotic rates, bond futures.
+- `fx_commodity/` (3): FX instruments, commodity curves, commodity options.
+- `instruments/` (13): credit, structured, equity and volatility notebooks,
+  reworked in the next pass.
 
 ## Level 3 — Performance and risk analytics (`03_analytics/`)
 
@@ -238,7 +236,6 @@ replication and VIX, commodity curves and spread options.
 | `factor_sensitivity.ipynb` | Factor sensitivities and risk decomposition for portfolio positions |
 | `feature_transforms.ipynb` | Cross-sectional ranking, time-series transforms, grouped normalization |
 | `curve_fitting.ipynb` | `curve_fit`: a spline and a sector effect per cohort, Huber loss, cohort outcomes, publishing and serving a fitted curve |
-| `breakeven_analysis.ipynb` | Spread and carry breakevens from `cs01`, `dv01`, and carry metrics |
 | `return_contribution.ipynb` | Single-period return contribution, group/factor decomposition, Brinson-Fachler, weighting modes |
 | `portfolio_returns_and_attribution.ipynb` | TWRR/MWRR, multi-period Brinson-Fachler, Carino linking |
 

@@ -58,28 +58,43 @@ notebooks = [
   "02_pricing/risk_ladders",
   "02_pricing/pnl_attribution",
   "02_pricing/composite_risk",
-  "02_pricing/breakeven_targets",
+  "02_pricing/breakeven",
 ]
 
 [[level.group]]
-title = "Bonds and rates"
+title = "Fixed income"
 notebooks = [
-  "02_pricing/instruments/bonds_and_fixed_income",
-  "02_pricing/instruments/bond_risk",
-  "02_pricing/instruments/complex_cashflows",
-  "02_pricing/instruments/inflation_linked",
-  "02_pricing/instruments/rates_derivatives",
-  "02_pricing/instruments/exotic_rates",
-  "02_pricing/instruments/repo_and_financing",
+  "02_pricing/fixed_income/bonds_and_yield",
+  "02_pricing/fixed_income/bond_risk",
+  "02_pricing/fixed_income/credit_and_pik_bonds",
+  "02_pricing/fixed_income/complex_cashflows",
+  "02_pricing/fixed_income/callable_bonds_and_oas",
+  "02_pricing/fixed_income/inflation_linked",
+  "02_pricing/fixed_income/repo_and_financing",
+]
+
+[[level.group]]
+title = "Rates"
+notebooks = [
+  "02_pricing/rates/swaps",
+  "02_pricing/rates/caps_and_swaptions",
+  "02_pricing/rates/exotic_rates",
+  "02_pricing/rates/bond_futures",
+]
+
+[[level.group]]
+title = "FX and commodities"
+notebooks = [
+  "02_pricing/fx_commodity/fx_instruments",
+  "02_pricing/fx_commodity/commodity_curves",
+  "02_pricing/fx_commodity/commodity_options",
 ]
 
 [[level.group]]
 title = "Bond and rates diagnostics"
 notebooks = [
-  "02_pricing/bond_oas_tree",
   "02_pricing/fixed_income_diagnostics",
   "02_pricing/payment_diagnostics",
-  "02_pricing/rates_diagnostics",
   "02_pricing/financing_and_delivery",
 ]
 
@@ -134,13 +149,6 @@ notebooks = [
 ]
 
 [[level.group]]
-title = "FX and commodities"
-notebooks = [
-  "02_pricing/instruments/fx_instruments",
-  "02_pricing/instruments/commodities",
-]
-
-[[level.group]]
 title = "Private markets"
 notebooks = [
   "02_pricing/private_market_diagnostics",
@@ -166,7 +174,6 @@ notebooks = [
   "03_analytics/feature_transforms",
   "03_analytics/curve_fitting",
   "03_analytics/curves_and_features",
-  "03_analytics/breakeven_analysis",
   "03_analytics/diagnostic_plots",
 ]
 

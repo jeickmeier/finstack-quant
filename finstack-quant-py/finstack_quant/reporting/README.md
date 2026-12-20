@@ -124,17 +124,29 @@ arguments and an independent example.
 | [Start here · calibration, risk and regression](../../examples/notebooks/03_analytics/diagnostic_plots.ipynb) | `calibration_residuals`, `cashflow_ladder`, `correlation_heatmap`, `correlogram`, `cumulative_returns`, `drawdown`, `expiry_payoff`, `influence`, `key_rate_dv01`, `residuals`, `return_distribution`, `rolling_coefficient`, `var_backtest`, `volatility_smile`, `volatility_surface`, `yield_curve` |
 | [Market curves, calibration and panel signals](../../examples/notebooks/03_analytics/curves_and_features.ipynb) | `calibration_jacobian`, `calibration_residuals`, `cohort_support`, `discount_factors`, `fitted_curves`, `forward_curve`, `inflation_curve`, `price_curve`, `signal_heatmap`, `signal_history` |
 | [Instrument metrics](../../examples/notebooks/02_pricing/instrument_metrics.ipynb) | `carry_bridge`, `futures_curve`, `metric_buckets`, `metric_comparison`, `metric_grid`, `metric_history`, `price_profile` |
-| [Breakeven targets](../../examples/notebooks/02_pricing/breakeven_targets.ipynb) | `metric_comparison` |
+| [Breakeven](../../examples/notebooks/02_pricing/breakeven.ipynb) | `breakeven_ladder` |
+| [Bonds and yield](../../examples/notebooks/02_pricing/fixed_income/bonds_and_yield.ipynb) | `breakeven_ladder`, `price_spread`, `price_yield`, `spread_duration` |
+| [Bond risk](../../examples/notebooks/02_pricing/fixed_income/bond_risk.ipynb) | `key_rate_dv01`, `pnl_ladder`, `price_spread` |
+| [Credit and PIK bonds](../../examples/notebooks/02_pricing/fixed_income/credit_and_pik_bonds.ipynb) | `bucketed_cs01`, `price_profile` |
+| [Complex cashflows](../../examples/notebooks/02_pricing/fixed_income/complex_cashflows.ipynb) | `accrued_interest`, `cashflow_buckets`, `coupon_rates`, `outstanding_balance`, `projected_fixings` |
+| [Callable bonds and OAS](../../examples/notebooks/02_pricing/fixed_income/callable_bonds_and_oas.ipynb) | `exercise_values`, `pricing_tree`, `workout_ladder` |
+| [Inflation-linked bonds](../../examples/notebooks/02_pricing/fixed_income/inflation_linked.ipynb) | `cashflow_pv_bridge`, `inflation_curve`, `inflation_index_ratio`, `leg_pv`, `price_profile` |
+| [Repo and financing](../../examples/notebooks/02_pricing/fixed_income/repo_and_financing.ipynb) | `price_profile` |
+| [Swaps](../../examples/notebooks/02_pricing/rates/swaps.ipynb) | `forward_curve`, `key_rate_dv01`, `leg_pv` |
+| [Caps and swaptions](../../examples/notebooks/02_pricing/rates/caps_and_swaptions.ipynb) | `metric_comparison`, `sabr_grid`, `swaption_smile`, `theta_bridge` |
+| [Exotic rates](../../examples/notebooks/02_pricing/rates/exotic_rates.ipynb) | `price_profile` |
+| [Bond futures](../../examples/notebooks/02_pricing/rates/bond_futures.ipynb) | `carry_bridge`, `price_profile` |
+| [FX instruments](../../examples/notebooks/02_pricing/fx_commodity/fx_instruments.ipynb) | `cashflow_pv_bridge`, `fx_delta_smile`, `fx_forward_curve` |
+| [Commodity curves](../../examples/notebooks/02_pricing/fx_commodity/commodity_curves.ipynb) | `price_curve` |
+| [Commodity options](../../examples/notebooks/02_pricing/fx_commodity/commodity_options.ipynb) | `price_profile` |
 | [Composite risk](../../examples/notebooks/02_pricing/composite_risk.ipynb) | `carry_bridge`, `metric_comparison`, `pnl_distribution`, `theta_bridge` |
 | [Financing and delivery](../../examples/notebooks/02_pricing/financing_and_delivery.ipynb) | `carry_bridge`, `metric_buckets`, `metric_comparison` |
 | [Spot and rate shock ladders](../../examples/notebooks/02_pricing/risk_ladders.ipynb) | `delta_ladder`, `gamma_ladder`, `pnl_ladder` |
 | [Credit spread risk](../../examples/notebooks/02_pricing/credit_spread_risk.ipynb) | `cs01`, `bucketed_cs01` |
-| [Callable bond OAS](../../examples/notebooks/02_pricing/bond_oas_tree.ipynb) | `pricing_tree`, `exercise_values` |
 | [Payment schedules](../../examples/notebooks/02_pricing/payment_diagnostics.ipynb) | `accrued_interest`, `cashflow_buckets`, `coupon_rates`, `outstanding_balance`, `projected_fixings` |
 | [Option trees and exercise](../../examples/notebooks/02_pricing/option_diagnostics.ipynb) | `exercise_values`, `fx_delta_smile`, `payoff_distribution`, `pricing_tree`, `terminal_distribution` |
 | [Model dynamics](../../examples/notebooks/02_pricing/model_dynamics.ipynb) | `path_events`, `path_payoffs`, `simulated_paths`, `state_distribution`, `state_phase` |
 | [Bonds, loans and convertibles](../../examples/notebooks/02_pricing/fixed_income_diagnostics.ipynb) | `breakeven_ladder`, `convertible_ladder`, `price_spread`, `price_yield`, `spread_duration`, `workout_ladder` |
-| [Rates, inflation and FX](../../examples/notebooks/02_pricing/rates_diagnostics.ipynb) | `cashflow_pv_bridge`, `inflation_index_ratio`, `leg_pv`, `sabr_grid`, `swaption_smile` |
 | [Credit derivatives](../../examples/notebooks/02_pricing/credit_derivative_diagnostics.ipynb) | `cds_legs`, `cds_option_smile`, `cds_spread_curve`, `tranche_losses` |
 | [Mortgages and facilities](../../examples/notebooks/02_pricing/securitized_diagnostics.ipynb) | `default_curve`, `excess_spread`, `facility_cashflows`, `pool_credit_flows`, `prepayment_sensitivity`, `prepayment_speed`, `revolver_utilization` |
 | [Funds, property and baskets](../../examples/notebooks/02_pricing/private_market_diagnostics.ipynb) | `basket_weights`, `carry_bridge`, `cashflow_profile`, `fund_cashflows`, `fund_multiples`, `metric_buckets`, `metric_comparison`, `metric_history`, `property_cashflows`, `property_coverage`, `theta_bridge` |

@@ -68,6 +68,15 @@
   load and fit errors. The FX, schedule, SABR and maths notebooks gain forward
   points and pips, calendar reporting periods, an SVI fit, and a hedge solved
   with `cholesky_solve`.
+- **Pricing level, first pass.** The seven overview notebooks follow the
+  Foundations shape; `breakeven_targets` and `03_analytics/breakeven_analysis`
+  merge into `02_pricing/breakeven`. Fixed income, rates, and FX and
+  commodities move into `02_pricing/fixed_income/` (7 notebooks),
+  `02_pricing/rates/` (4) and `02_pricing/fx_commodity/` (3), replacing nine
+  `instruments/` notebooks, `bond_oas_tree` and `rates_diagnostics`. Four
+  more setup cells (`setup-acme-credit`, `setup-usd-sofr`, `setup-eur-fx`,
+  `setup-spx-options`) and `setup-commodity-curves` supply market inputs the
+  pages do not teach.
 
 ### Rate conversions, curve tables and overnight fixing detail
 
@@ -160,7 +169,7 @@ Facilities with credit-sensitive collateral expose parallel and bucketed
 hazard risk. Financed property carry and theta follow the asset and
 debt settlement dates and exclude the hypothetical acquisition outlay.
 
-[Linear breakevens](../finstack-quant-py/examples/notebooks/02_pricing/breakeven_targets.ipynb)
+[Linear breakevens](../finstack-quant-py/examples/notebooks/02_pricing/breakeven.ipynb)
 also accept price, FX, volatility index, WACC, property discount rate,
 fund NAV and basket mark targets. Priced results retain the target unit.
 See the [instrument coverage table](../finstack-quant-py/finstack_quant/reporting/INSTRUMENTS.md)
@@ -186,7 +195,7 @@ Use the native check results and findings, the plain-text renderer, or
 Use `risk_ladder` in Rust and Python or `riskLadder` in WASM to reprice
 one position across percentage or basis-point shocks. The returned table
 feeds independent delta, gamma and P&L panels. The
-[callable bond example](../finstack-quant-py/examples/notebooks/02_pricing/bond_oas_tree.ipynb)
+[callable bond example](../finstack-quant-py/examples/notebooks/02_pricing/fixed_income/callable_bonds_and_oas.ipynb)
 shows the pricing tree at the solved OAS.
 
 The new `plots.cs01` panel shows signed parallel credit risk. Credit-index
