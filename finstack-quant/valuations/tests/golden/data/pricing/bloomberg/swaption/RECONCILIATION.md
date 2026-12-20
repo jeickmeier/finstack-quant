@@ -165,7 +165,7 @@ directly. Neither golden runner computes a price, rebuilds a Greek or
 changes the result for these trades.
 
 ```sh
-GOLDEN_FIXTURE_FILTER=bloomberg/swaption mise run rust-test-filter -- finstack-quant-valuations golden_pricing_fixtures_bloomberg --integration valuations --slow
+mise run rust-test-filter -- finstack-quant-valuations golden_pricing_fixtures_swaption_bloomberg --integration valuations --slow
 uv run --no-sync pytest -q scripts/tests/test_bloomberg_swaption.py finstack-quant-py/tests/golden/test_pricing.py -k swaption
 ```
 

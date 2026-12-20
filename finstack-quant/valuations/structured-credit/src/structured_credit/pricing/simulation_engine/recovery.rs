@@ -14,7 +14,7 @@ use std::collections::VecDeque;
 /// Recoveries from defaulted assets are typically received 6-12 months after
 /// the default event. This queue holds pending recoveries until they can be
 /// released based on the configured recovery lag.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct RecoveryQueue {
     /// Queue of pending claims: (default date, recovery amount, defaulted par).
     pending: VecDeque<(Date, Money, Money)>,

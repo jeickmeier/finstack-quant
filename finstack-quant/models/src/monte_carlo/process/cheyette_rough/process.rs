@@ -227,6 +227,10 @@ impl StochasticProcess for CheyetteRoughVolProcess {
         true
     }
 
+    fn hurst_exponent(&self) -> Option<f64> {
+        Some(self.params.hurst.get_value())
+    }
+
     fn dedicated_scheme(&self) -> Option<&'static str> {
         Some("cheyette_rough_euler")
     }

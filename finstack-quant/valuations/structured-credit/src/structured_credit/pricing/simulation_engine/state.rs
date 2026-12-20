@@ -52,6 +52,11 @@ pub(super) struct SimulationState<'a> {
     pub(super) excess_spread_history: Vec<f64>,
     /// Per-period deal accounting for [`SimulationDiagnostics::periods`].
     pub(super) period_diagnostics: Vec<PeriodDiagnostics>,
+    /// Whether per-period diagnostics, opening accruals, and `detailed_flows`
+    /// are assembled. False on uncaptured Monte Carlo paths.
+    pub(super) collect_diagnostics: bool,
+    /// Tracks whether at least one payment period has completed.
+    pub(super) has_simulated_period: bool,
     /// Payments to tranches outside the waterfall not yet attached to a period
     /// record (see [`PeriodDiagnostics::non_waterfall_payments`]).
     pub(super) pending_non_waterfall_payments: Vec<NonWaterfallPayment>,
@@ -231,10 +236,11 @@ pub(crate) struct StateTemplate {
     loss_alloc_order: Vec<usize>,
     closing_seasoning_months: u32,
     currency: Currency,
-    total_pool_balance: Money,
     original_pool_balance: Money,
     pub(crate) performing_pool_balance: Money,
     pool_balance_cleanup_threshold: f64,
+    initial_recovery_queue: RecoveryQueue,
+    initial_realized_loss: f64,
 }
 
 impl StateTemplate {
@@ -326,6 +332,28 @@ impl StateTemplate {
 
         let closing_seasoning_months = pool.seasoning_months(closing_date, closing_date);
 
+        let mut initial_recovery_queue = RecoveryQueue::new();
+        let mut pending_recovery_total = 0.0;
+        for asset in &pool.assets {
+            if let (true, Some(date), Some(amount)) =
+                (asset.defaulted, asset.default_date, asset.recovery_amount)
+            {
+                initial_recovery_queue.add_recovery(date, amount, asset.balance);
+            }
+            if asset.defaulted
+                && let Some(amount) = asset.recovery_amount
+            {
+                pending_recovery_total += amount.amount();
+            }
+        }
+        let initial_realized_loss = (pool
+            .cumulative_defaults
+            .amount()
+            .max(total_pool_balance.amount() - performing_pool_balance.amount())
+            - pool.cumulative_recoveries.amount()
+            - pending_recovery_total)
+            .max(0.0);
+
         Ok(Self {
             results,
             tranche_balances,
@@ -335,10 +363,11 @@ impl StateTemplate {
             loss_alloc_order,
             closing_seasoning_months,
             currency,
-            total_pool_balance,
             original_pool_balance,
             performing_pool_balance,
             pool_balance_cleanup_threshold,
+            initial_recovery_queue,
+            initial_realized_loss,
         })
     }
 }
@@ -357,26 +386,8 @@ impl<'a> SimulationState<'a> {
         state_date: Date,
         recovery_lag_months: u32,
     ) -> Self {
-        let mut recovery_queue = RecoveryQueue::new();
-        for asset in &pool.assets {
-            if let (true, Some(date), Some(amount)) =
-                (asset.defaulted, asset.default_date, asset.recovery_amount)
-            {
-                recovery_queue.add_recovery(date, amount, asset.balance);
-            }
-        }
-        let initial_realized_loss =
-            (pool.cumulative_defaults.amount().max(
-                template.total_pool_balance.amount() - template.performing_pool_balance.amount(),
-            ) - pool.cumulative_recoveries.amount()
-                - pool
-                    .assets
-                    .iter()
-                    .filter(|asset| asset.defaulted)
-                    .filter_map(|asset| asset.recovery_amount)
-                    .map(|amount| amount.amount())
-                    .sum::<f64>())
-            .max(0.0);
+        let recovery_queue = template.initial_recovery_queue.clone();
+        let initial_realized_loss = template.initial_realized_loss;
         Self {
             observations: None,
             pool_state: template.pool_state.clone(),
@@ -397,6 +408,8 @@ impl<'a> SimulationState<'a> {
             hedge_schedules: Vec::new(),
             excess_spread_history: Vec::new(),
             period_diagnostics: Vec::new(),
+            collect_diagnostics: true,
+            has_simulated_period: false,
             pending_non_waterfall_payments: Vec::new(),
             early_amortization_triggered: false,
             card_flow_base: None,
@@ -504,6 +517,9 @@ impl<'a> SimulationState<'a> {
             }
             res.final_balance = final_balance;
 
+            if !self.collect_diagnostics {
+                continue;
+            }
             let initial_par = self
                 .tranches
                 .tranches

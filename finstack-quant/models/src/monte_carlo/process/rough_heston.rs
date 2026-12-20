@@ -246,6 +246,10 @@ impl StochasticProcess for RoughHestonProcess {
         Some("rough_heston_hybrid")
     }
 
+    fn hurst_exponent(&self) -> Option<f64> {
+        Some(self.params.hurst.get_value())
+    }
+
     fn populate_path_state(&self, x: &[f64], state: &mut PathState) {
         state.set_key(StateKey::Spot, x[0]);
         state.set_key(StateKey::Variance, x[1]);

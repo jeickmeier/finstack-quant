@@ -223,7 +223,6 @@ pub fn robust(x: &[f64], y: &[f64], spec: &RobustSpec) -> Result<RobustFit> {
     }
     let mut fit = estimate(x, y, spec)?;
     if let Some(options) = &spec.bootstrap {
-        let mut work = IrlsWorkspace::default();
         fit.uncertainty = Some(bootstrap(
             x,
             y,
@@ -231,8 +230,8 @@ pub fn robust(x: &[f64], y: &[f64], spec: &RobustSpec) -> Result<RobustFit> {
             options,
             fit.names.len(),
             workspace_per_row(fit.names.len()),
-            |sample_x, sample_y| {
-                let (fit, _, _) = solve_irls(sample_x, sample_y, spec, &mut work)?;
+            |sample_x, sample_y, work| {
+                let (fit, _, _) = solve_irls(sample_x, sample_y, spec, work)?;
                 Ok(fit.coefficients().to_vec())
             },
         )?);

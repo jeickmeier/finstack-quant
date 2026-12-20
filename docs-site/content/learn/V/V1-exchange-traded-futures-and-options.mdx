@@ -77,10 +77,8 @@ Lessons V1 to V3 each add their own market inputs to the base market of lesson 2
 {/* notebook-block notebook="02_pricing/instruments/futures_and_listed_options.ipynb" cell="v1-market" role="build" */}
 ```python exec id=v1-market role=build
 from datetime import date
-import math
 
 from _shared.analyst_book import build_market, instruments as base_instruments
-import numpy as np
 import pandas as pd
 
 from finstack_quant.core.market_data import DiscountCurve
@@ -88,6 +86,7 @@ from finstack_quant.core.money import Money
 from finstack_quant.valuations.instruments import (
     Bond,
     BondFuture,
+    EquityFuture,
     ListedFutureTerms,
     price_instrument,
 )
@@ -200,13 +199,19 @@ print({
 <ExecutedOutput lesson="V1" block="v1-workflow-1" />
 {/* notebook-block notebook="02_pricing/instruments/futures_and_listed_options.ipynb" cell="v1-workflow-2" role="build" */}
 ```python exec id=v1-workflow-2 role=build
+# Independent clean forward prices use QuantLib US Government Bond payment dates,
+# 4.2% repo to September 22, accrued interest for 38/184 of a coupon and the
+# conversion factors in the basket. These are quotes per 100 of face.
 rows = []
-for rate in [0.04, 0.055]:
+for rate, price_a, price_b in [
+    (0.04, 108.26053350919, 108.79504275334),
+    (0.055, 98.02632508787, 96.80997555480),
+]:
     scenario_market = market.copy()
     scenario_market.insert(DiscountCurve.flat("USD-TREASURY", AS_OF, rate, "act_365f"))
 
-    for iid, bond in deliverables.items():
-        future = base_future.to_builder().ctd_bond_id(iid).ctd_bond(bond).build()
+    for iid, quote in [("UST-DELIVERABLE-A", price_a), ("UST-DELIVERABLE-B", price_b)]:
+        future = base_future.to_builder().ctd_bond_id(iid).ctd_bond(deliverables[iid]).build()
         value = price_instrument(
             future,
             scenario_market,
@@ -217,7 +222,6 @@ for rate in [0.04, 0.055]:
         rows.append({"treasury_rate": rate, "deliverable": iid, **value.metrics})
 
 delivery = pd.DataFrame(rows)
-cheapest = delivery.loc[delivery.groupby("treasury_rate")["futures_price"].idxmin()]
 tables.show(delivery)
 ```
 {/* /notebook-block */}
@@ -225,7 +229,12 @@ tables.show(delivery)
 <ExecutedOutput lesson="V1" block="v1-workflow-2" />
 {/* notebook-block notebook="02_pricing/instruments/futures_and_listed_options.ipynb" cell="v1-workflow-3" role="build" */}
 ```python exec id=v1-workflow-3 role=build
-tables.show(cheapest[["treasury_rate", "deliverable", "futures_price", "dv01"]])
+tables.show(
+    delivery[["treasury_rate", "deliverable", "futures_price"]].sort_values([
+        "treasury_rate",
+        "futures_price",
+    ])
+)
 ```
 {/* /notebook-block */}
 
@@ -270,40 +279,57 @@ european = price_instrument(option, market, AS_OF).value.amount
 american_terms = FutureOptionTerms(**{**call_terms, "exercise_style": "american"})
 american_option = option.to_builder().terms(american_terms).build()
 american = price_instrument(american_option, market, AS_OF).value.amount
-
-print(
-    pd.Series({
-        "European_USD": european,
-        "American_USD": american,
-        "exercise_premium_USD": american - european,
-    })
-)
+# ATM Black-76, 247 ACT/365F days, USD discount factor 0.96624241516426,
+# 20% volatility and USD 100 per point for the two contracts.
+print(pd.Series({"European_USD": european, "American_USD": american}))
 ```
 {/* /notebook-block */}
 
 <ExecutedOutput lesson="V1" block="v1-workflow-4" />
 {/* notebook-block notebook="02_pricing/instruments/futures_and_listed_options.ipynb" cell="v1-workflow-5" role="build" */}
 ```python exec id=v1-workflow-5 role=build
-settlements = np.array([5300.0, 5320.0, 5290.0, 5310.0])
-contracts, multiplier = 2, 50.0
-variation_margin = contracts * multiplier * np.diff(settlements)
-tables.show(
-    pd.DataFrame({
-        "from": settlements[:-1],
-        "to": settlements[1:],
-        "variation_margin_usd": variation_margin,
-    })
+terms = ListedFutureTerms(2, 50, "USD", 5300, "2025-09-19", "2025-09-22", "long")
+equity_future = (
+    EquityFuture
+    .builder()
+    .id("V1-SPX-FUTURE")
+    .terms(terms)
+    .underlying_ticker("SPX")
+    .underlying_currency("USD")
+    .discount_curve_id("USD-OIS")
+    .spot_id("SPX-SPOT")
+    .div_yield_id("SPX-DIV")
+    .build()
 )
+
+# The three daily moves are +20, -30 and +20 points. At USD 100 per
+# point the full entry-to-last mark is USD 1,000.
+cash_ledger = []
+for entry, close, cash in [
+    (5300, 5320, 2000),
+    (5320, 5290, -3000),
+    (5290, 5310, 2000),
+    (5300, 5310, 1000),
+]:
+    marked = ListedFutureTerms(2, 50, "USD", entry, "2025-09-19", "2025-09-22", "long").with_marks(
+        close, None
+    )
+    position = equity_future.to_builder().terms(marked).build()
+    cash_mark = price_instrument(position, market, AS_OF).value.amount
+    cash_ledger.append({"from": entry, "to": close, "mark_usd": cash_mark})
+tables.show(pd.DataFrame(cash_ledger, index=["day 1", "day 2", "day 3", "entry to last"]))
 ```
 {/* /notebook-block */}
 
 <ExecutedOutput lesson="V1" block="v1-workflow-5" />
 {/* notebook-block notebook="02_pricing/instruments/futures_and_listed_options.ipynb" cell="v1-workflow-6" role="build" */}
 ```python exec id=v1-workflow-6 role=build
-contracts = 1_000_000 / 100_000
-quote_move = 1 / 64
-tick_pnl = contracts * 100_000 / 100 * quote_move
-print(pd.Series({"contracts": contracts, "quote_move": quote_move, "pnl_usd": tick_pnl}))
+# The first quote tick above 108 is 108.015625. At USD 15.625 per
+# contract the ten-contract position earns USD 156.25.
+tick_terms = base_future.terms.with_marks(108.015625, None)
+ticked = base_future.to_builder().terms(tick_terms).build()
+tick_mark = price_instrument(ticked, market, AS_OF, model="bond_future_clean_price_proxy")
+print({"contracts": tick_terms.contracts, "pnl_usd": tick_mark.value.amount})
 ```
 {/* /notebook-block */}
 
@@ -338,7 +364,12 @@ ir_future = (
     .build()
 )
 convexity_rows = []
-for normal_vol in [0.0, 0.005, 0.01]:
+# Zero-reversion reference with ACT/360 times of 154 and 245 days.
+for normal_vol, adjustment in [
+    (0.0, 0.0),
+    (0.005, 0.00000363908179012346),
+    (0.01, 0.00001455632716049383),
+]:
     m = market.copy()
     # The futures convexity adjustment reads absolute (normal) rate vols, so the surface is
     # quoted as normal. A Black lognormal surface is rejected here.
@@ -349,7 +380,6 @@ for normal_vol in [0.0, 0.005, 0.01]:
         ir_future, m, AS_OF, metrics=["futures_price", "implied_forward", "convexity_adjustment"]
     )
     convexity_rows.append({"normal_rate_vol": normal_vol, **future_result.metrics})
-
 tables.show(pd.DataFrame(convexity_rows))
 print({"next_IMM": next_imm(AS_OF)})
 ```
@@ -358,21 +388,8 @@ print({"next_IMM": next_imm(AS_OF)})
 <ExecutedOutput lesson="V1" block="v1-rates-convexity" />
 {/* notebook-block notebook="02_pricing/instruments/futures_and_listed_options.ipynb" cell="v1-equity-fx-carry" role="build" */}
 ```python exec id=v1-equity-fx-carry role=build
-from finstack_quant.valuations.instruments import EquityFuture, FxFuture
+from finstack_quant.valuations.instruments import FxFuture
 
-terms = ListedFutureTerms(2, 50, "USD", 5300, "2025-09-19", "2025-09-22", "long")
-equity_future = (
-    EquityFuture
-    .builder()
-    .id("V1-SPX-FUTURE")
-    .terms(terms)
-    .underlying_ticker("SPX")
-    .underlying_currency("USD")
-    .discount_curve_id("USD-OIS")
-    .spot_id("SPX-SPOT")
-    .div_yield_id("SPX-DIV")
-    .build()
-)
 fx_terms = ListedFutureTerms(4, 125_000, "USD", 1.08, "2025-09-19", "2025-09-22", "long")
 fx_future = (
     FxFuture
@@ -385,16 +402,17 @@ fx_future = (
     .build()
 )
 carry_results = {}
-for name, future, entry, contracts, multiplier in [
-    ("equity", equity_future, 5300.0, 2, 50),
-    ("FX", fx_future, 1.08, 4, 125_000),
+# Independent cost-of-carry quotes to September 22. USD and EUR discount
+# factors are 0.96584727200152 and 0.97944068767702 from the input curves.
+# SPX is 5200 with a 1.5% yield. EUR/USD spot is 1.08.
+for name, future, quote, mark in [
+    ("equity", equity_future, 5328.84338542885, 2_884.33854289),
+    ("FX", fx_future, 1.09520001076269, 7_600.00538135),
 ]:
     result = price_instrument(future, market, AS_OF, metrics=["futures_price"])
-    expected = (result.metrics["futures_price"] - entry) * contracts * multiplier
     carry_results[name] = {
         "fair_future": result.metrics["futures_price"],
         "mark_usd": result.value.amount,
-        "mark_by_hand_usd": expected,
     }
 tables.show(pd.DataFrame(carry_results).T)
 ```
@@ -408,33 +426,23 @@ tables.show(pd.DataFrame(carry_results).T)
 ```python exec id=v1-black76-carry role=build
 from finstack_quant.models import bs_price
 
-T = (date(2025, 9, 19) - AS_OF).days / 365
-df = market.get_discount("USD-OIS").df(T)
-r = -math.log(df) / T
-forward, strike, sigma = 5300.0, 5300.0, 0.20
-# Choose a synthetic spot whose zero-dividend forward is the option's F.
-matched_spot = forward * df
-matched_value = (
-    2
-    * 50
-    * bs_price(
-        dict(
-            spot=matched_spot,
-            strike=strike,
-            rate=r,
-            dividend_yield=0.0,
-            volatility=sigma,
-            time_to_expiry=T,
-            option_type="call",
-        )
+# The 247-day USD zero rate and the synthetic no-dividend spot giving
+# a September 19 forward of 5300, from the same deposit and OIS quotes.
+T = 0.6767123287671233
+r = 0.0507461256679031
+matched_value = bs_price(
+    dict(
+        spot=5121.08480037057,
+        strike=5300.0,
+        rate=r,
+        dividend_yield=0.0,
+        volatility=0.20,
+        time_to_expiry=T,
+        option_type="call",
     )
 )
-print({
-    "native_future_option": european,
-    "matched_spot_option": matched_value,
-    "forward": forward,
-    "synthetic_spot": matched_spot,
-})
+# The Black-76 reference above is 335.74880338 per unit.
+print({"future_option_position_usd": european, "matched_spot_option_per_unit": matched_value})
 ```
 {/* /notebook-block */}
 
@@ -455,36 +463,23 @@ corporate = base_book["USD-CORP"]
 bond_risk = price_instrument(corporate, market, AS_OF, metrics=["dv01", "bucketed_dv01"])
 one_future = base_future.to_builder().terms(base_future.terms.with_contracts(1.0)).build()
 future_risk = price_instrument(
-    one_future, market, AS_OF, model="bond_future_clean_price_proxy", metrics=["dv01"]
+    one_future,
+    market,
+    AS_OF,
+    model="bond_future_clean_price_proxy",
+    metrics=["dv01", "bucketed_dv01"],
 )
-contracts_to_short = bond_risk.metrics["dv01"] / future_risk.metrics["dv01"]
-residual = bond_risk.metrics["dv01"] - round(contracts_to_short) * future_risk.metrics["dv01"]
+print({"corporate_dv01": bond_risk.metrics["dv01"], "one_future_dv01": future_risk.metrics["dv01"]})
 
-print({
-    "exact_contracts_to_short": contracts_to_short,
-    "rounded_contracts": round(contracts_to_short),
-    "residual_dv01": residual,
-})
-print({k: v for k, v in bond_risk.metrics.items() if k.startswith("bucketed_dv01::")})
-book_ten_year = 0.0
 for iid, payload in base_book.items():
     buckets = price_instrument(payload, market, AS_OF, metrics=["bucketed_dv01"]).metrics
-    book_ten_year += buckets.get("bucketed_dv01::USD-OIS::10y", 0.0)
-future_buckets = price_instrument(
-    one_future, market, AS_OF, model="bond_future_clean_price_proxy", metrics=["bucketed_dv01"]
-).metrics
-future_ten_year = future_buckets["bucketed_dv01::USD-TREASURY::10y"]
+    if "bucketed_dv01::USD-OIS::10y" in buckets:
+        exposure = buckets["bucketed_dv01::USD-OIS::10y"]
+        print(iid, exposure)
 
-ten_year_contracts = book_ten_year / future_ten_year
-
-print({
-    "base_book_USD_10y_dv01": book_ten_year,
-    "future_10y_dv01": future_ten_year,
-    "10y_contracts_to_short": ten_year_contracts,
-})
-print(
-    "This cross-curve hedge leaves OIS–Treasury, key-rate, CTD-switch, repo, delivery and credit basis risk; a zero target needs no hedge."
-)
+future_ten_year = future_risk.metrics["bucketed_dv01::USD-TREASURY::10y"]
+print({"future_10y_dv01": future_ten_year})
+print("The hedge leaves OIS–Treasury, key-rate, CTD-switch, repo, delivery and credit basis risk.")
 ```
 {/* /notebook-block */}
 
@@ -527,14 +522,10 @@ american_mc = lsmc.price_american_unbiased(
     },
     pricing_start=8192,
 ).estimate
-mc_position = american_mc.mean.amount * 2 * 50
-mc_stderr = american_mc.stderr * 2 * 50
 print({
-    "native_American": american,
-    "native_European": european,
-    "held_out_LSMC": mc_position,
-    "MC_standard_error": mc_stderr,
-    "native_early_exercise_premium": american - european,
+    "immediate_payment_LSMC_per_unit": american_mc.mean.amount,
+    "MC_standard_error_per_unit": american_mc.stderr,
+    "fixed_payment_listed_position": american,
 })
 ```
 {/* /notebook-block */}
@@ -549,21 +540,13 @@ The quote difference is displayed separately from the new contract's zero mark. 
 
 {/* notebook-block notebook="02_pricing/instruments/futures_and_listed_options.ipynb" cell="v1-exercise-roll" role="exercise" */}
 ```python exec id=v1-exercise-roll role=exercise
-near, far = 5300.0, 5325.0
-contracts, multiplier = 2, 50.0
-quoted_roll = contracts * multiplier * (far - near)
-
-# Closing the near future realizes its existing VM; opening the far future at its fair quote has zero initial model mark.
+# Open two December contracts at the quoted 5,325 entry level.
 rolled_terms = ListedFutureTerms(
-    contracts, multiplier, "USD", far, "2025-12-19", "2025-12-22", "long"
-).with_marks(far, None)
+    2, 50, "USD", 5325.0, "2025-12-19", "2025-12-22", "long"
+).with_marks(5325.0, None)
 rolled = equity_future.to_builder().terms(rolled_terms).build()
 initial_mark = price_instrument(rolled, market, AS_OF).value.amount
-
-print({"far_minus_near_quote_dollars": quoted_roll, "new_contract_initial_mark": initial_mark})
-print(
-    "The quoted roll is a carry/basis comparison, not an upfront premium paid for a fair futures contract. Realized P&L and collateral financing must be tracked separately."
-)
+print({"new_contract_initial_mark": initial_mark})
 ```
 {/* /notebook-block */}
 

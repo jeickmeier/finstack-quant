@@ -5,13 +5,15 @@ from __future__ import annotations
 import argparse
 from concurrent.futures import ProcessPoolExecutor, as_completed
 import json
+import os
 from pathlib import Path
+import posixpath
+import re
 import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import time
-from typing import NoReturn
 import warnings
 
 import common
@@ -33,6 +35,7 @@ from common import (
     runtime_identity,
     write_json,
 )
+from mdx_utils import reject_json_constant
 from nbconvert import HTMLExporter, MarkdownExporter
 import nbformat
 import publication_source
@@ -58,10 +61,48 @@ def published_notebooks() -> set[str]:
     return {name for lesson in curriculum(SITE) for name in lesson_notebook_names(lesson)}
 
 
+def _normalized_base_path() -> str:
+    stripped = os.environ.get("NEXT_PUBLIC_BASE_PATH", "").strip().strip("/")
+    return f"/{stripped}" if stripped else ""
+
+
+_LAB_ANCHOR_RE = re.compile(r'<a\b([^>]*?)href="([^"]+)"([^>]*)>(.*?)</a>', re.IGNORECASE | re.DOTALL)
+_EXTERNAL_LAB_PREFIXES = ("http://", "https://", "mailto:", "#", "data:")
+
+
+def _rewrite_lab_html_links(html: str, relative: str, published: set[str], base_path: str) -> str:
+    """Prefix root-relative site links and normalize relative `.ipynb` links in exported lab HTML."""
+    prefix = f"/{base_path.strip('/')}" if base_path.strip("/") else ""
+    nb_dir = posixpath.dirname(relative.replace("\\", "/"))
+
+    def replace(match: re.Match[str]) -> str:
+        before, href, after, inner = match.groups()
+        if href.startswith(_EXTERNAL_LAB_PREFIXES):
+            return match.group(0)
+        has_target = "target=" in before.lower() or "target=" in after.lower()
+        target_attr = "" if has_target else ' target="_top"'
+        if ".ipynb" in href:
+            path_part, sep, frag = href.partition("#")
+            if path_part.endswith(".ipynb"):
+                resolved = posixpath.normpath(posixpath.join(nb_dir, path_part) if nb_dir else path_part)
+                if resolved in published:
+                    slug = resolved.removesuffix(".ipynb")
+                    anchor = f"#{frag}" if sep else ""
+                    return f'<a{before}href="{prefix}/labs/{slug}/{anchor}"{target_attr}{after}>{inner}</a>'
+                return f"{inner} (<code>{href}</code>)"
+        if href.startswith("/"):
+            new_href = f"{prefix}{href}" if prefix and href != prefix and not href.startswith(prefix + "/") else href
+            return f'<a{before}href="{new_href}"{target_attr}{after}>{inner}</a>'
+        return match.group(0)
+
+    return _LAB_ANCHOR_RE.sub(replace, html)
+
+
 def lab_provenance() -> dict:
     """Bind every result to the runner, builder and strict execution policy."""
     return {
         "execution_policy": LAB_EXECUTION_POLICY,
+        "base_path": _normalized_base_path(),
         "runner_sha256": digest(NOTEBOOKS / "run_all_notebooks.py"),
         "builder_sha256": digest(Path(__file__).resolve()),
         "publication_filter_sha256": digest(Path(publication_source.__file__).resolve()),
@@ -94,6 +135,17 @@ def current_lab_artifacts(relative: str) -> dict[str, str]:
             raise ValueError(f"{relative}: generated lab artifacts must not contain symlinks")
         paths.extend(path for path in resources if path.is_file())
     return {str(path.relative_to(SITE)): digest(path) for path in sorted(paths)}
+
+
+def _assert_no_lab_artifact_symlinks() -> None:
+    """Reject symlinks inside generated lab artifact roots without hashing files."""
+    for root in (SITE / "public" / "lab-assets", SITE / "content" / "labs"):
+        if root.is_symlink():
+            raise ValueError(f"Generated lab root must not be a symlink: {root}")
+        if root.is_dir():
+            symlinks = [str(path.relative_to(SITE)) for path in root.rglob("*") if path.is_symlink()]
+            if symlinks:
+                raise ValueError(f"Generated lab artifacts must not contain symlinks: {sorted(symlinks)}")
 
 
 def current_lab_artifact_tree() -> dict[str, str]:
@@ -175,54 +227,20 @@ def _lab_artifact_errors(entry: dict, name: str, publication_execution: dict) ->
     return errors
 
 
-def _executed_lab_errors(entry: dict, name: str, should_publish: bool) -> list[str]:
-    """Validate canonical and assertion-free execution copies for one lab."""
-    errors = []
-    raw_canonical = entry.get("canonical_execution")
-    canonical_execution = raw_canonical if isinstance(raw_canonical, dict) else {}
-    raw_publication = entry.get("publication_execution")
-    publication_execution = raw_publication if isinstance(raw_publication, dict) else {}
-    canonical_copy = BUILD / "canonical-notebooks" / name
-    executed = BUILD / "notebooks" / name
-    canonical_ok = (
-        canonical_copy.is_file()
-        and canonical_execution.get("status") == "passed"
-        and canonical_execution.get("sha256") == digest(canonical_copy)
-    )
-    publication_ok = (
-        executed.is_file()
-        and publication_execution.get("status") == "passed"
-        and publication_execution.get("sha256") == digest(executed)
-        and _is_exact_int(publication_execution.get("assertions"), 0)
-        and _is_exact_int(publication_execution.get("assertions_executed"), 0)
-    )
-    if not canonical_ok:
-        errors.append(f"Missing or stale canonical executed notebook copy: {name}")
-    if not publication_ok:
-        errors.append(f"Missing or stale executed notebook copy: {name}")
-    if entry.get("published") is not should_publish:
-        errors.append(f"Stale lab publication status: {name}")
-    if not canonical_ok or not publication_ok:
-        return [*errors, *_lab_artifact_errors(entry, name, publication_execution)] if should_publish else errors
-
+def _canonical_content_errors(canonical_copy: Path, name: str, canonical_execution: dict) -> list[str]:
+    """Validate canonical executed notebook source match and assertion coverage."""
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("error")
-            published = nbformat.read(executed, as_version=4)
             canonical = nbformat.read(contained(NOTEBOOKS, name), as_version=4)
             canonical_executed = _read_executed_notebook(canonical_copy, name)
     except (OSError, ValueError) as error:
-        errors.append(f"Invalid executed notebook copy: {name}: {error}")
-        return [*errors, *_lab_artifact_errors(entry, name, publication_execution)]
-
-    if notebook_learner_assertion_count(published, name):
-        errors.append(f"Learner-facing executed notebook contains assertions or explicit raise AssertionError: {name}")
+        return [f"Invalid executed notebook copy: {name}: {error}"]
+    errors: list[str] = []
     try:
         _validate_assertion_coverage(canonical_executed, name)
-        _validate_assertion_coverage(published, name)
     except ValueError as error:
         errors.append(f"Invalid executed notebook copy: {name}: {error}")
-
     canonical_sources = [(cell.cell_type, cell.source) for cell in canonical.cells]
     executed_sources = [(cell.cell_type, cell.source) for cell in canonical_executed.cells]
     canonical_assertions = notebook_assertion_count(canonical, name)
@@ -232,15 +250,76 @@ def _executed_lab_errors(entry: dict, name: str, should_publish: bool) -> list[s
         or canonical_sources != executed_sources
     ):
         errors.append(f"Stale canonical execution evidence: {name}")
+    return errors
+
+
+def _published_lab_errors(
+    entry: dict,
+    name: str,
+    canonical_copy: Path,
+    canonical_execution: dict,
+    canonical_ok: bool,
+) -> list[str]:
+    """Validate assertion-free publication copy, equivalence, and public artifacts."""
+    raw_publication = entry.get("publication_execution")
+    publication_execution = raw_publication if isinstance(raw_publication, dict) else {}
+    executed = BUILD / "notebooks" / name
+    publication_ok = (
+        executed.is_file()
+        and publication_execution.get("status") == "passed"
+        and publication_execution.get("sha256") == digest(executed)
+        and _is_exact_int(publication_execution.get("assertions"), 0)
+        and _is_exact_int(publication_execution.get("assertions_executed"), 0)
+    )
+    errors: list[str] = []
+    if not publication_ok:
+        errors.append(f"Missing or stale executed notebook copy: {name}")
+    if not canonical_ok or not publication_ok:
+        return [*errors, *_lab_artifact_errors(entry, name, publication_execution)]
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            published = nbformat.read(executed, as_version=4)
+            canonical_executed = _read_executed_notebook(canonical_copy, name)
+    except (OSError, ValueError) as error:
+        errors.append(f"Invalid executed notebook copy: {name}: {error}")
+        return [*errors, *_lab_artifact_errors(entry, name, publication_execution)]
+    errors.extend(_canonical_content_errors(canonical_copy, name, canonical_execution))
+    if notebook_learner_assertion_count(published, name):
+        errors.append(f"Learner-facing executed notebook contains assertions or explicit raise AssertionError: {name}")
+    try:
+        _validate_assertion_coverage(published, name)
+    except ValueError as error:
+        errors.append(f"Invalid executed notebook copy: {name}: {error}")
     try:
         validate_execution_equivalence(canonical_executed, published, name)
     except ValueError as error:
         errors.append(str(error))
-    if should_publish:
-        return [*errors, *_lab_artifact_errors(entry, name, publication_execution)]
-    if entry.get("artifacts_sha256") != {} or "html" in entry:
-        errors.append(f"Execution-only notebook records learner-facing artifacts: {name}")
-    return errors
+    return [*errors, *_lab_artifact_errors(entry, name, publication_execution)]
+
+
+def _executed_lab_errors(entry: dict, name: str, should_publish: bool) -> list[str]:
+    """Validate canonical (and, when published, assertion-free) execution copies for one lab."""
+    errors: list[str] = []
+    raw_canonical = entry.get("canonical_execution")
+    canonical_execution = raw_canonical if isinstance(raw_canonical, dict) else {}
+    canonical_copy = BUILD / "canonical-notebooks" / name
+    canonical_ok = (
+        canonical_copy.is_file()
+        and canonical_execution.get("status") == "passed"
+        and canonical_execution.get("sha256") == digest(canonical_copy)
+    )
+    if not canonical_ok:
+        errors.append(f"Missing or stale canonical executed notebook copy: {name}")
+    if entry.get("published") is not should_publish:
+        errors.append(f"Stale lab publication status: {name}")
+    if not should_publish:
+        if canonical_ok:
+            errors.extend(_canonical_content_errors(canonical_copy, name, canonical_execution))
+        if entry.get("artifacts_sha256") != {} or "html" in entry:
+            errors.append(f"Execution-only notebook records learner-facing artifacts: {name}")
+        return errors
+    return [*errors, *_published_lab_errors(entry, name, canonical_copy, canonical_execution, canonical_ok)]
 
 
 def _lab_entry_errors(
@@ -322,9 +401,7 @@ def lab_report_errors(report: dict, require_complete: bool = True) -> list[str]:
     return errors
 
 
-def _reject_json_constant(token: str) -> NoReturn:
-    """Reject non-standard JSON tokens such as NaN and Infinity."""
-    raise ValueError(f"Non-standard JSON constant: {token}")
+_reject_json_constant = reject_json_constant
 
 
 def _valid_lab_report_lists(entries: object, failed: object) -> bool:
@@ -625,7 +702,7 @@ def _install_lab_artifacts(
 
 
 def export_notebook(
-    path: Path,
+    path: Path | None,
     relative: str,
     provenance: dict,
     canonical_execution: dict,
@@ -635,7 +712,30 @@ def export_notebook(
     dependencies_sha256: dict[str, str] | None = None,
     runtime: dict[str, object] | None = None,
 ) -> dict:
-    """Record a strict assertion-free execution and optionally publish its rich outputs."""
+    """Record a strict canonical execution and, when published, its assertion-free outputs."""
+    if not publish:
+        canonical_count = canonical_execution.get("code_cells")
+        if canonical_count is None:
+            source_nb = nbformat.read(contained(NOTEBOOKS, relative), as_version=4)
+            canonical_count = sum(c.cell_type == "code" for c in source_nb.cells)
+        remove_lab_artifacts(relative)
+        return {
+            "notebook": relative,
+            "code_cells": canonical_count,
+            "source_sha256": digest(NOTEBOOKS / relative),
+            "canonical_execution": {k: v for k, v in canonical_execution.items() if k != "code_cells"},
+            "publication_execution": None,
+            "fixtures_sha256": fixture_digest() if fixtures_sha256 is None else fixtures_sha256,
+            "dependencies_sha256": (
+                notebook_dependencies(relative, NOTEBOOKS) if dependencies_sha256 is None else dependencies_sha256
+            ),
+            "runtime": runtime_identity() if runtime is None else runtime,
+            "published": False,
+            **provenance,
+            "artifacts_sha256": {},
+        }
+    if path is None:
+        raise ValueError(f"{relative}: published notebook export requires an executed publication copy")
     notebook = _read_executed_notebook(path, relative)
     if notebook_learner_assertion_count(notebook, relative):
         raise ValueError(
@@ -666,12 +766,9 @@ def export_notebook(
             notebook_dependencies(relative, NOTEBOOKS) if dependencies_sha256 is None else dependencies_sha256
         ),
         "runtime": runtime_identity() if runtime is None else runtime,
-        "published": publish,
+        "published": True,
         **provenance,
     }
-    if not publish:
-        remove_lab_artifacts(relative)
-        return {**evidence, "artifacts_sha256": {}}
 
     slug = str(Path(relative).with_suffix(""))
     asset = SITE / "public" / "lab-assets" / slug
@@ -686,6 +783,8 @@ def export_notebook(
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         html, _ = HTMLExporter(template_name="lab").from_notebook_node(notebook)
+        published = published_notebooks() if (SITE / "curriculum.toml").is_file() else set()
+        html = _rewrite_lab_html_links(html, relative, published, _normalized_base_path())
         markdown, resources = MarkdownExporter().from_notebook_node(
             notebook, resources={"unique_key": asset.name, "output_files_dir": asset.name + "_files"}
         )
@@ -696,7 +795,8 @@ def export_notebook(
         + json.dumps("Executed Python lab with complete source and rich results.")
         + "\n---\n\n"
         + f'<LabHtml src="/lab-assets/{slug}.html" />\n\n'
-        + f"[Download executed notebook](/lab-assets/{slug}.ipynb) · [Download Markdown](/lab-assets/{slug}.md)\n"
+        + f"[Download executed notebook](/lab-assets/{slug}.ipynb) · "
+        + f"[Download Markdown](/lab-assets/{slug}.md)\n"
     )
     _install_lab_artifacts(path, relative, html, markdown, resources, lab_page)
     return {
@@ -715,6 +815,8 @@ def execute_notebook_copy(
 ) -> subprocess.CompletedProcess[str]:
     """Run one copied notebook through the original strict notebook runner."""
     worker_env = execution_environment(BUILD) if env is None else env.copy()
+    # Jupyter kernels render plt.show() inline; Agg raises NonGuiException warnings under strict mode.
+    worker_env["MPLBACKEND"] = "module://matplotlib_inline.backend_inline"
     return subprocess.run(
         [
             sys.executable,
@@ -779,12 +881,13 @@ def build_notebook_copy(
     provenance: dict,
     *,
     publish: bool = True,
+    restore_after: bool = True,
     fixtures_sha256: str | None = None,
     dependencies_sha256: dict[str, str] | None = None,
     runtime: dict[str, object] | None = None,
     env: dict[str, str] | None = None,
 ) -> tuple[dict | None, subprocess.CompletedProcess[str] | None]:
-    """Execute canonical and learner sources, returning evidence or the failed run."""
+    """Execute canonical (and, when published, learner) sources; return evidence or failure."""
     visible = notebook_closure([relative], NOTEBOOKS)
     remove_notebook_sources(copies)
     restore_notebook_sources(copies, visible)
@@ -794,6 +897,20 @@ def build_notebook_copy(
             return None, result
         canonical_path = contained(canonical_root, relative)
         canonical_execution = prepare_publication_notebook(copies / relative, relative, canonical_path)
+        if not publish:
+            return (
+                export_notebook(
+                    None,
+                    relative,
+                    provenance,
+                    canonical_execution,
+                    publish=False,
+                    fixtures_sha256=fixtures_sha256,
+                    dependencies_sha256=dependencies_sha256,
+                    runtime=runtime,
+                ),
+                None,
+            )
         strip_notebook_dependencies(copies, visible, relative)
         result = execute_notebook_copy(copies, relative, timeout, env=env)
         if result.returncode or result.stderr.strip():
@@ -810,7 +927,7 @@ def build_notebook_copy(
                 relative,
                 provenance,
                 canonical_execution,
-                publish=publish,
+                publish=True,
                 fixtures_sha256=fixtures_sha256,
                 dependencies_sha256=dependencies_sha256,
                 runtime=runtime,
@@ -818,7 +935,8 @@ def build_notebook_copy(
             None,
         )
     finally:
-        restore_notebook_sources(copies, visible)
+        if restore_after:
+            restore_notebook_sources(copies, visible)
 
 
 def _build_lab_worker(
@@ -853,6 +971,7 @@ def _build_lab_worker(
             timeout,
             provenance,
             publish=publish,
+            restore_after=False,
             fixtures_sha256=fixtures_sha256,
             dependencies_sha256=dependencies_sha256,
             runtime=runtime,
@@ -860,7 +979,10 @@ def _build_lab_worker(
         )
         if failure is not None or entry is None:
             return relative, None, failure
-        copy_file_atomic(publication_root / relative, BUILD / "notebooks" / relative)
+        if publish:
+            copy_file_atomic(publication_root / relative, BUILD / "notebooks" / relative)
+        else:
+            (BUILD / "notebooks" / relative).unlink(missing_ok=True)
         copy_file_atomic(canonical_root / relative, BUILD / "canonical-notebooks" / relative)
         entry["execution_and_export_seconds"] = time.monotonic() - started
         return relative, entry, None
@@ -1011,7 +1133,7 @@ def main() -> int:
     if args.check_sources:
         print(f"Notebook source preflight passed: {len(selected)} notebooks", flush=True)
         return 0
-    current_lab_artifact_tree()
+    _assert_no_lab_artifact_symlinks()
     snapshot = {
         "selected_sources": {name: before[name] for name in selected},
         "fixtures": fixture_digest(),
@@ -1024,6 +1146,23 @@ def main() -> int:
     existing_report = _load_existing_lab_report(evidence_path)
     existing = preserved_lab_entries(evidence_path, selected, before)
     cached_entries, to_build = _partition_cached_labs(existing_report, selected, snapshot, force=args.force)
+    # Schedule heaviest notebooks first to minimize parallel pool tail time.
+    prior_times = {
+        entry["notebook"]: float(entry["execution_and_export_seconds"])
+        for entry in (existing_report or {}).get("labs", [])
+        if isinstance(entry, dict)
+        and isinstance(entry.get("notebook"), str)
+        and isinstance(entry.get("execution_and_export_seconds"), (int, float))
+        and not isinstance(entry.get("execution_and_export_seconds"), bool)
+    }
+
+    def _estimated_weight(relative: str) -> float:
+        if relative in prior_times:
+            return prior_times[relative]
+        path = NOTEBOOKS / relative
+        return float(path.stat().st_size) if path.is_file() else 0.0
+
+    to_build.sort(key=_estimated_weight, reverse=True)
     evidence = {entry["notebook"]: entry for entry in existing if entry["notebook"] not in selected}
     evidence.update(cached_entries)
     for relative in selected:
@@ -1031,21 +1170,19 @@ def main() -> int:
             print(f"Lab cached: {relative}", flush=True)
     failures: list[str] = []
     completed_all = False
-    try:
-        if to_build:
-            env = execution_environment(BUILD)
-            _run_lab_batch(to_build, jobs, args.timeout, snapshot, env, evidence, failures)
-        completed_all = True
-    finally:
-        _finish_lab_build(
-            snapshot,
-            selected,
-            evidence,
-            failures,
-            completed_all,
-            full_build,
-            ran_any=bool(to_build),
-        )
+    if to_build:
+        env = execution_environment(BUILD)
+        _run_lab_batch(to_build, jobs, args.timeout, snapshot, env, evidence, failures)
+    completed_all = True
+    _finish_lab_build(
+        snapshot,
+        selected,
+        evidence,
+        failures,
+        completed_all,
+        full_build,
+        ran_any=bool(to_build),
+    )
     return int(bool(failures))
 
 

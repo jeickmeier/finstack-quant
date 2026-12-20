@@ -59,6 +59,6 @@ mod sobol;
 #[cfg(test)]
 mod tests;
 
-pub use pcg::{Pcg64Rng, box_muller};
+pub use pcg::{Pcg64IndexSampler, Pcg64Rng, box_muller};
 pub use poisson::poisson_inverse_cdf;
 pub use sobol::{MAX_SOBOL_DIMENSION, SOBOL_PERIOD, SobolRng};

@@ -672,6 +672,19 @@ pub(crate) fn simulate_prepared<S: PoolFlowSource + ?Sized>(
     source: &mut S,
     observations: Option<&mut WaterfallObservations>,
 ) -> Result<SimulationRun> {
+    simulate_prepared_with_mode(instrument, context, prepared, source, observations, true)
+}
+
+/// Execute the prepared period loop, optionally skipping per-period diagnostics,
+/// opening accrual records, and `detailed_flows` construction on uncaptured MC paths.
+pub(crate) fn simulate_prepared_with_mode<S: PoolFlowSource + ?Sized>(
+    instrument: &StructuredCredit,
+    context: &MarketContext,
+    prepared: &PreparedDealSimulation,
+    source: &mut S,
+    observations: Option<&mut WaterfallObservations>,
+    collect_diagnostics: bool,
+) -> Result<SimulationRun> {
     let pool = &instrument.pool;
     let tranches = &instrument.tranches;
     let as_of = prepared.valuation_date;
@@ -688,6 +701,7 @@ pub(crate) fn simulate_prepared<S: PoolFlowSource + ?Sized>(
         instrument.credit_model.recovery_spec.recovery_lag,
     );
     state.observations = observations;
+    state.collect_diagnostics = collect_diagnostics;
     state.incentive_fee = instrument.fees.as_ref().and_then(|fees| fees.incentive_fee);
     state.loss_recognition = instrument.effective_loss_recognition();
     state.reserve_covers_principal_at_final = instrument
@@ -869,6 +883,9 @@ pub(crate) fn simulate_prepared<S: PoolFlowSource + ?Sized>(
 /// Put the redemption and terminal payments on the deal's last period, or on a
 /// settlement record of their own when no payment period ran.
 fn attach_non_waterfall_payments(state: &mut SimulationState<'_>) -> Result<()> {
+    if !state.collect_diagnostics {
+        return Ok(());
+    }
     let payments = std::mem::take(&mut state.pending_non_waterfall_payments);
     if payments.is_empty() {
         return Ok(());

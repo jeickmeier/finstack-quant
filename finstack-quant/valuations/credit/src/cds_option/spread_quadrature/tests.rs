@@ -947,3 +947,41 @@ fn index_forward_includes_front_end_protection_until_knockout() {
         assert!((ctx.clean_forward_pv_per_n() - 0.006540191227803453).abs() < 1e-12);
     }
 }
+
+#[test]
+fn dated_log_hazard_fast_path_returns_some_and_rejects_increasing_df() {
+    let as_of = date!(2025 - 01 - 01);
+    let pos_market = flat_market(as_of, 0.03, 0.02);
+    let mut payer_ref = None;
+    for side in [OptionType::Call, OptionType::Put] {
+        let mut contract = option(as_of, side, 100, 0.30);
+        contract.spread_model = Some(CdsOptionSpreadModel::Dated);
+        contract.knockout = true;
+        let ctx = context_for(&contract, &pos_market, as_of);
+        let fast = super::engine::try_dated_price_in_log_hazard(&ctx)
+            .expect("log-hazard evaluation")
+            .expect("dated non-increasing DF option must use log-hazard fast path");
+        let standard = ctx.price_per_n().expect("standard dated price");
+        assert!(
+            (fast - standard).abs() < 1e-9,
+            "{side:?}: fast={fast} != standard={standard}"
+        );
+        if matches!(side, OptionType::Call) {
+            payer_ref = Some(fast);
+        }
+    }
+    assert!(payer_ref.expect("payer") > 0.0);
+
+    // Negative rate produces increasing discount factors; fast path must decline.
+    let neg_market = flat_market(as_of, -0.02, 0.02);
+    let mut neg_contract = option(as_of, OptionType::Call, 100, 0.30);
+    neg_contract.spread_model = Some(CdsOptionSpreadModel::Dated);
+    neg_contract.knockout = true;
+    let neg_ctx = context_for(&neg_contract, &neg_market, as_of);
+    assert!(
+        super::engine::try_dated_price_in_log_hazard(&neg_ctx)
+            .expect("log-hazard check")
+            .is_none(),
+        "increasing discount factor curve must decline log-hazard fast path"
+    );
+}

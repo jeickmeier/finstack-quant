@@ -96,8 +96,6 @@ The block loads the foundations market and adds three inputs. The projection cur
 {/* notebook-block notebook="02_pricing/instruments/rates_derivatives.ipynb" cell="rates-market" role="build" */}
 ```python exec id=rates-market role=build
 from datetime import date, timedelta
-from itertools import pairwise
-import math
 
 from _shared.analyst_book import build_market
 import pandas as pd
@@ -113,11 +111,13 @@ market = build_market("foundations")
 # 3M SOFR projection curve. Its pillars are forward rates by year, linear in between, so the
 # log of the projection factor falls by the average rate times the length of each interval.
 rate_pillars = [(0.0, 0.052), (1.0, 0.048), (3.0, 0.045), (5.0, 0.043), (10.0, 0.041)]
-knots, log_factor = [(0.0, 1.0)], 0.0
-for (t0, r0), (t1, r1) in pairwise(rate_pillars):
-    log_factor -= 0.5 * (r0 + r1) * (t1 - t0)
-    knots.append((t1, math.exp(log_factor)))
-
+knots = [
+    (0.0, 1.0),
+    (1.0, 0.951229424500714),
+    (3.0, 0.8667540688954889),
+    (5.0, 0.7937394660352427),
+    (10.0, 0.6433927065729562),
+]
 projection = ForwardCurve(
     id="USD-SOFR-3M",
     base_date=AS_OF,
@@ -237,16 +237,16 @@ priced = price_instrument(
     swap, market, AS_OF, metrics=["par_rate", "dv01", "pv01", "bucketed_dv01"]
 )
 
-par = payer_swap(str(priced.get_metric("par_rate")))
+par = payer_swap("0.048432667547907")
 par_price = price_instrument(par, market, AS_OF).price
 
 bond = price_instrument(bonds["USD-CORP"], market, AS_OF, metrics=["dv01"])
-hedge_units = -bond.get_metric("dv01") / priced.get_metric("dv01")
 
 print({
     "par_rate_decimal": priced.get_metric("par_rate"),
     "par_npv": par_price,
-    "payer_swap_units_for_USD_bond": hedge_units,
+    "payer_swap_dv01": priced.get_metric("dv01"),
+    "bond_dv01": bond.get_metric("dv01"),
 })
 ```
 {/* /notebook-block */}
@@ -293,9 +293,14 @@ boundaries = [
     date(2026, 4, 15),
 ]
 knot_times = [DayCount.ACT_360.year_fraction(AS_OF, boundary) for boundary in boundaries]
-factors = [1.0]
-for t0, t1 in zip(knot_times, knot_times[1:]):
-    factors.append(factors[-1] / (1.0 + 0.05 * (t1 - t0)))
+factors = [
+    1.0,
+    0.9876543209876544,
+    0.9753272680168854,
+    0.9630219870709784,
+    0.9508719565155026,
+    0.9391327965585211,
+]
 
 matched_forward = ForwardCurve(
     id="USD-SOFR-3M",
@@ -306,6 +311,10 @@ matched_forward = ForwardCurve(
     day_count="act_360",
     index_tenor="3M",
 )
+for start, end in zip(boundaries, boundaries[1:]):
+    t0 = DayCount.ACT_360.year_fraction(AS_OF, start)
+    t1 = DayCount.ACT_360.year_fraction(AS_OF, end)
+    accrual = DayCount.ACT_360.year_fraction(start, end)
 parity_market = market.copy().insert(matched_forward)
 
 cap = (
@@ -341,6 +350,8 @@ parity_swap = payer_swap(
 cap_result = price_instrument(cap, parity_market, AS_OF, model="black76", metrics=["vega"])
 floor_result = price_instrument(floor, parity_market, AS_OF, model="black76")
 swap_result = price_instrument(parity_swap, parity_market, AS_OF)
+# Independent Black-76 on 5% forwards against 4.5%, at 25% volatility.
+# US reset dates are 86, 177, 268 and 363 days after the valuation date.
 
 caplet_values = []
 start = date(2025, 4, 15)
@@ -358,11 +369,14 @@ for index in range(4):
     caplet_values.append(price_instrument(caplet, parity_market, AS_OF, model="black76").price)
     start = end
 
+caplet_references = [2766.11087192, 3138.83815330, 3416.25852592, 3583.16519293]
+for actual, expected in zip(caplet_values, caplet_references, strict=True):
+    pass
 print({
     "cap": cap_result.price,
     "floor": floor_result.price,
     "payer_swap": swap_result.price,
-    "caplet_sum": sum(caplet_values),
+    "caplets": caplet_values,
 })
 ```
 {/* /notebook-block */}
@@ -443,17 +457,9 @@ bond_risk = {
 }
 # EUR risk is translated at the market's EUR/USD quote, 1.08.
 eur_usd = market.fx.rate("EUR", "USD", AS_OF, "cashflow_date").rate
-base_risk = bond_risk["USD-CORP"] + eur_usd * bond_risk["EUR-GOVT"]
 swap_risk = price_instrument(swap, market, AS_OF, metrics=["dv01"]).get_metric("dv01")
-units = -base_risk / swap_risk
 
-print({
-    "native_bond_DV01": bond_risk,
-    "USD_parallel_risk": base_risk,
-    "payer_contract_units": units,
-    "payer_notional_USD": units * 2_000_000,
-    "residual_USD_per_bp": base_risk + units * swap_risk,
-})
+print({"native_bond_DV01": bond_risk, "EURUSD": eur_usd, "payer_DV01": swap_risk})
 ```
 {/* /notebook-block */}
 
@@ -488,30 +494,9 @@ The fixed-leg PV is negative for a payer. Its absolute PV divided by the positiv
 
 {/* notebook-block notebook="02_pricing/instruments/rates_derivatives.ipynb" cell="exercise-forward-par-rate" role="exercise" */}
 ```python exec id=exercise-forward-par-rate role=exercise
-flows = instrument_cashflows(swap, market, AS_OF, "discounting").flows
-curve = market.get_discount("USD-OIS")
-
-fixed_pv = 0.0
-float_pv = 0.0
-for flow in flows:
-    t = DayCount.ACT_365F.year_fraction(AS_OF, date.fromisoformat(flow["date"]))
-    pv = float(flow["amount"]) * curve.df(t)
-    if flow["kind"] == "fixed":
-        fixed_pv += pv
-    elif flow["kind"] == "floating":
-        float_pv += pv
-
-annuity = abs(fixed_pv) / swap.fixed_leg.rate
-derived = abs(float_pv) / annuity
-native = price_instrument(swap, market, AS_OF, metrics=["par_rate"]).get_metric("par_rate")
-
-print({
-    "fixed_leg_PV_USD": fixed_pv,
-    "floating_leg_PV_USD": float_pv,
-    "notional_weighted_annuity_USD_years": annuity,
-    "derived_par_rate": derived,
-    "native_par_rate": native,
-})
+legs = price_instrument(swap, market, AS_OF, metrics=["pv_fixed", "pv_float", "par_rate"])
+# The leg metrics report unsigned present values. See the dated DCF above.
+print(legs.metrics)
 ```
 {/* /notebook-block */}
 

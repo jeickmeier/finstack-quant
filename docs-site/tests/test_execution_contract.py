@@ -1428,10 +1428,10 @@ def test_execution_only_notebook_keeps_strict_copies_without_public_artifacts(
 ) -> None:
     """An unmapped notebook remains execution-gated but disappears from the learner site."""
     build_labs, provenance = _lab_evidence_environment(tmp_path, monkeypatch)
-    original_entry, paths = _write_current_lab_entry(build_labs, "repository_only.ipynb", provenance)
+    original_entry, _paths = _write_current_lab_entry(build_labs, "repository_only.ipynb", provenance)
     monkeypatch.setattr(build_labs, "published_notebooks", set)
     entry = build_labs.export_notebook(
-        paths["executed"],
+        None,
         "repository_only.ipynb",
         provenance,
         original_entry["canonical_execution"],
@@ -1441,10 +1441,10 @@ def test_execution_only_notebook_keeps_strict_copies_without_public_artifacts(
     report = {**provenance, "labs": [entry], "failed": []}
 
     assert build_labs.lab_report_errors(report) == []
+    assert entry["publication_execution"] is None
     required, resource_dir = build_labs.lab_artifact_paths("repository_only.ipynb")
     assert all(not path.exists() for path in required)
     assert not resource_dir.exists()
-    assert (build_labs.BUILD / "notebooks/repository_only.ipynb").is_file()
     assert (build_labs.BUILD / "canonical-notebooks/repository_only.ipynb").is_file()
 
 

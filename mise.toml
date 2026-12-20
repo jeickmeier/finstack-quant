@@ -1234,14 +1234,34 @@ run = 'cd "$MISE_ORIGINAL_CWD" && node "$MISE_PROJECT_ROOT/finstack-quant-wasm/s
 
 [tasks.docs-site-install]
 # Everything `docs-site-dev` needs, from a fresh clone. Lessons render without
-# executed output until `docs-site-build` produces it.
-description = "Install the docs site: dependencies and curriculum manifest"
+# executed output until `docs-site-build` produces it; full Rust/WASM API
+# signatures are added by `docs-site-api`.
+description = "Install the docs site: dependencies, curriculum manifest, references, and API index"
 run = [
   { task = "python-sync" },
   "npm --prefix docs-site ci --ignore-scripts",
   "uv run --no-sync python docs-site/gen/check_curriculum.py --skip-evidence",
   "uv run --no-sync python docs-site/gen/build_references.py",
+  "uv run --no-sync python docs-site/gen/build_api_docs.py",
 ]
+
+[tasks.docs-site-api]
+description = "Build complete Rust (rustdoc JSON), Python (.pyi), and WASM (.d.ts) API docs for docs-site"
+run = '''
+set -eu
+if [ ! -f docs-site/node_modules/.package-lock.json ] || [ docs-site/package-lock.json -nt docs-site/node_modules/.package-lock.json ]; then
+  npm --prefix docs-site ci --ignore-scripts
+fi
+unset CARGO_ENCODED_RUSTDOCFLAGS RUSTUP_TOOLCHAIN
+RUSTDOCFLAGS="-Z unstable-options --output-format json --document-private-items --document-hidden-items" \
+  CARGO_TARGET_DIR=target/rustdoc-json cargo +nightly doc --workspace --no-deps --lib \
+  --exclude finstack-quant-py --exclude finstack-quant-wasm \
+  --exclude finstack-quant-wasm-macros --exclude finstack-quant-valuations-macros
+if [ ! -f finstack-quant-wasm/pkg/finstack_quant_wasm.d.ts ]; then
+  mise run wasm-build
+fi
+uv run --no-sync python docs-site/gen/build_api_docs.py --require-complete
+'''
 
 [tasks.docs-site-dev]
 description = "Serve the docs site at http://localhost:3000"
@@ -1258,7 +1278,7 @@ npm --prefix docs-site run dev
 # and notebooks. Local builds default to the fast dev profile and reuse verified
 # incremental outputs; pass `--release` (or set `CI` / `FQ_DOCS_SITE_RELEASE=1`)
 # for an optimized release publication build and `--force` to ignore cached runs.
-description = "Publication gate: execute every lesson and notebook, check evidence and links, export the static site"
+description = "Publication gate: build API docs, execute every lesson and notebook, check evidence and links, export the static site"
 usage = '''
 flag "--release" help="Build the Python extension with --release (fat LTO) for publication"
 flag "--force" help="Re-execute every lesson and notebook instead of reusing verified cached outputs"
@@ -1273,6 +1293,14 @@ if [ "${usage_release:-false}" = "true" ] || [ -n "${CI:-}" ] || [ "${FQ_DOCS_SI
   mise run python-build -- --release
 else
   mise run python-build
+fi
+unset CARGO_ENCODED_RUSTDOCFLAGS RUSTUP_TOOLCHAIN
+RUSTDOCFLAGS="-Z unstable-options --output-format json --document-private-items --document-hidden-items" \
+  CARGO_TARGET_DIR=target/rustdoc-json cargo +nightly doc --workspace --no-deps --lib \
+  --exclude finstack-quant-py --exclude finstack-quant-wasm \
+  --exclude finstack-quant-wasm-macros --exclude finstack-quant-valuations-macros
+if [ ! -f finstack-quant-wasm/pkg/finstack_quant_wasm.d.ts ]; then
+  mise run wasm-build
 fi
 set --
 if [ "${usage_force:-false}" = "true" ]; then

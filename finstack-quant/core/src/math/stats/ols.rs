@@ -743,6 +743,78 @@ impl PreparedDesign {
         }
         Ok(map.data.into())
     }
+
+    /// Return sensitivity weights for one coefficient `col` in original predictor units.
+    ///
+    /// Identical to slicing column `col` from [`Self::coefficient_weights`],
+    /// while skipping the `O(n * k)` projection for all other columns when
+    /// `col` is a slope (or non-intercept term).
+    ///
+    /// # Arguments
+    ///
+    /// * `col` - Zero-based coefficient column index (`0..self.n_terms()`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Validation`] if `col >= self.n_terms()`, or
+    /// [`Error::Internal`] if sensitivities cannot be represented in original
+    /// predictor units.
+    pub fn coefficient_weight_column(&self, col: usize) -> Result<Vec<f64>> {
+        let terms = self.n_terms();
+        if col >= terms {
+            return Err(Error::Validation(format!(
+                "coefficient column {col} out of bounds for {terms} terms"
+            )));
+        }
+        let explicit_intercept = matches!(
+            self.options.rank_policy,
+            DesignRankPolicy::ExplicitInterceptMaxDim
+        ) && self.options.intercept;
+        let orth_intercept = self.options.intercept && !explicit_intercept;
+        if col == 0 && self.options.intercept {
+            let full = self.coefficient_weights()?;
+            return Ok(full[..self.n_obs].to_vec());
+        }
+        let n = self.n_obs;
+        let start_col = usize::from(orth_intercept);
+        let factor_col = col - start_col;
+        let mut column = vec![0.0_f64; n];
+        if !self.factors.singular.is_empty() {
+            let r = self.factors.singular.len();
+            let mut weights_r = vec![0.0_f64; r];
+            for (j, &sigma) in self.factors.singular.iter().enumerate() {
+                weights_r[j] = self.factors.v_t[(j, factor_col)] / sigma;
+            }
+            for i in 0..n {
+                let mut sum = 0.0_f64;
+                for (j, &wj) in weights_r.iter().enumerate() {
+                    sum += self.factors.u[(i, j)] * wj;
+                }
+                column[i] = sum;
+            }
+            if let Some(weights) = &self.weights.relative {
+                for (v, w) in column.iter_mut().zip(weights) {
+                    *v *= w.sqrt();
+                }
+            }
+        }
+        if orth_intercept {
+            let sum = neumaier_sum(column.iter().copied())?;
+            for (i, v) in column.iter_mut().enumerate() {
+                *v -= self.weights.share(i) * sum;
+            }
+        }
+        let slope_idx = col - usize::from(self.options.intercept);
+        let scale = &self.scales[slope_idx];
+        for v in &mut column {
+            let restored = ldexp(*v / scale.divisor, -scale.exponent);
+            if !restored.is_finite() || (restored == 0.0 && *v != 0.0) {
+                return Err(representation_error());
+            }
+            *v = restored;
+        }
+        Ok(column)
+    }
 }
 
 /// A checked full-rank least-squares fit retaining the thin factors needed
@@ -1045,6 +1117,74 @@ impl LeastSquares {
             }
         }
         Ok(map.data.into())
+    }
+
+    /// Return sensitivity weights for one coefficient `col` in original predictor units.
+    ///
+    /// Identical to slicing column `col` from [`Self::coefficient_weights`],
+    /// while skipping the `O(n * k)` projection for all other columns when
+    /// `col` is a slope (or non-intercept term).
+    ///
+    /// # Arguments
+    ///
+    /// * `col` - Zero-based coefficient column index (`0..self.coefficients.len()`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Validation`] if `col >= self.coefficients.len()`, or
+    /// [`Error::Internal`] if sensitivities cannot be represented in original
+    /// predictor units.
+    pub fn coefficient_weight_column(&self, col: usize) -> Result<Vec<f64>> {
+        let terms = self.coefficients.len();
+        if col >= terms {
+            return Err(Error::Validation(format!(
+                "coefficient column {col} out of bounds for {terms} terms"
+            )));
+        }
+        let orth_intercept = self.intercept && !self.explicit_intercept;
+        if col == 0 && self.intercept {
+            let full = self.coefficient_weights()?;
+            return Ok(full[..self.residuals.len()].to_vec());
+        }
+        let n = self.residuals.len();
+        let start_col = usize::from(orth_intercept);
+        let factor_col = col - start_col;
+        let mut column = vec![0.0_f64; n];
+        if !self.factors.singular.is_empty() {
+            let r = self.factors.singular.len();
+            let mut weights_r = vec![0.0_f64; r];
+            for (j, &sigma) in self.factors.singular.iter().enumerate() {
+                weights_r[j] = self.factors.v_t[(j, factor_col)] / sigma;
+            }
+            for i in 0..n {
+                let mut sum = 0.0_f64;
+                for (j, &wj) in weights_r.iter().enumerate() {
+                    sum += self.factors.u[(i, j)] * wj;
+                }
+                column[i] = sum;
+            }
+            if let Some(weights) = &self.weights.relative {
+                for (v, w) in column.iter_mut().zip(weights) {
+                    *v *= w.sqrt();
+                }
+            }
+        }
+        if orth_intercept {
+            let sum = neumaier_sum(column.iter().copied())?;
+            for (i, v) in column.iter_mut().enumerate() {
+                *v -= self.weights.share(i) * sum;
+            }
+        }
+        let slope_idx = col - usize::from(self.intercept);
+        let scale = &self.scales[slope_idx];
+        for v in &mut column {
+            let restored = ldexp(*v / scale.divisor, -scale.exponent);
+            if !restored.is_finite() || (restored == 0.0 && *v != 0.0) {
+                return Err(representation_error());
+            }
+            *v = restored;
+        }
+        Ok(column)
     }
 
     /// Diagonal of the weighted projection in observation order, including
@@ -1531,5 +1671,65 @@ mod tests {
                 .collect::<Vec<_>>(),
             &[1.0, 2.0],
         );
+    }
+
+    #[test]
+    fn coefficient_weight_column_matches_full_matrix_across_designs() {
+        let x = [1.0, 0.5, 2.0, -1.0, 3.0, 1.5, 4.0, 0.0, 5.0, 2.5];
+        let y = [1.2, 2.9, 3.1, 4.8, 7.0];
+        let w = [1.0, 2.0, 0.5, 1.5, 3.0];
+        let n = 5;
+        let k = 2;
+
+        let configs = [
+            (false, DesignRankPolicy::CoreOls, None),
+            (true, DesignRankPolicy::CoreOls, None),
+            (true, DesignRankPolicy::ExplicitInterceptMaxDim, None),
+            (false, DesignRankPolicy::CoreOls, Some(&w[..])),
+            (true, DesignRankPolicy::CoreOls, Some(&w[..])),
+            (
+                true,
+                DesignRankPolicy::ExplicitInterceptMaxDim,
+                Some(&w[..]),
+            ),
+        ];
+        for (intercept, rank_policy, weights) in configs {
+            let options = DesignOptions {
+                intercept,
+                rank_policy,
+                allow_saturated: false,
+            };
+            let design = PreparedDesign::new(&x, n, k, weights, options).unwrap();
+            let full_design = design.coefficient_weights().unwrap();
+            let terms = design.n_terms();
+            for col in 0..terms {
+                let got = design.coefficient_weight_column(col).unwrap();
+                let expected = &full_design[col * n..(col + 1) * n];
+                assert_eq!(got.len(), n);
+                for (a, b) in got.iter().zip(expected) {
+                    assert!((a - b).abs() < 1e-13, "design col {col}: {a} != {b}");
+                }
+            }
+            assert!(matches!(
+                design.coefficient_weight_column(terms),
+                Err(crate::Error::Validation(_))
+            ));
+
+            if matches!(rank_policy, DesignRankPolicy::CoreOls) {
+                let fit = LeastSquares::fit(&x, k, &y, intercept, weights).unwrap();
+                let full_fit = fit.coefficient_weights().unwrap();
+                for col in 0..terms {
+                    let got = fit.coefficient_weight_column(col).unwrap();
+                    let expected = &full_fit[col * n..(col + 1) * n];
+                    for (a, b) in got.iter().zip(expected) {
+                        assert!((a - b).abs() < 1e-13, "fit col {col}: {a} != {b}");
+                    }
+                }
+                assert!(matches!(
+                    fit.coefficient_weight_column(terms),
+                    Err(crate::Error::Validation(_))
+                ));
+            }
+        }
     }
 }

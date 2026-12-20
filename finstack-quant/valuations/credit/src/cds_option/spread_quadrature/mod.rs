@@ -11,3 +11,4 @@ mod tests;
 
 pub(crate) use engine::{Exercise, forward_par_at_expiry_bp, npv, theta};
 pub use engine::{ForwardCdsContext, calibrate_lognormal_mean, price_with_calibrated_mean};
+pub(crate) use forward::prepare;

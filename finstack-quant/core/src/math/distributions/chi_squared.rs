@@ -58,13 +58,45 @@ pub fn chi_squared_quantile(p: f64, df: f64) -> Result<f64> {
     let smallest = f64::from_bits(1);
     let log_min = smallest.ln();
     let log_max = (df + 64.0 * df.sqrt() + 128.0).ln();
-    let f_min = residual(log_min)?;
-    let quantile = if f_min >= 0.0 {
+    // Wilson-Hilferty cube-root normal approximation locates the quantile
+    // within a narrow bracket around `log_guess`, avoiding ~750-wide bisection.
+    let log_guess = match crate::math::special_functions::standard_normal_inv_cdf(p) {
+        Ok(z) if z.is_finite() => {
+            let a = 2.0 / (9.0 * df);
+            let wh = (1.0 - a + z * a.sqrt()).max(1e-3);
+            (df * wh * wh * wh).clamp(smallest, log_max.exp()).ln()
+        }
+        _ => df.clamp(smallest, log_max.exp()).ln(),
+    };
+    let mut lo = (log_guess - 0.5).max(log_min);
+    let mut hi = (log_guess + 0.5).min(log_max);
+    let mut f_lo = residual(lo)?;
+    let mut f_hi = residual(hi)?;
+    let mut span = 1.0;
+    while f_lo > 0.0 && lo > log_min {
+        hi = lo;
+        f_hi = f_lo;
+        lo = (lo - span).max(log_min);
+        f_lo = residual(lo)?;
+        span *= 2.0;
+    }
+    span = 1.0;
+    while f_hi < 0.0 && hi < log_max {
+        lo = hi;
+        f_lo = f_hi;
+        hi = (hi + span).min(log_max);
+        f_hi = residual(hi)?;
+        span *= 2.0;
+    }
+    let quantile = if f_lo == 0.0 {
+        lo.exp()
+    } else if f_lo > 0.0 {
         smallest
+    } else if f_hi == 0.0 {
+        hi.exp()
     } else {
-        let f_max = residual(log_max)?;
         BrentSolver::new(1e-13, 256)?
-            .solve_with_evaluated_bracket(residual, log_min, f_min, log_max, f_max)?
+            .solve_with_evaluated_bracket(residual, lo, f_lo, hi, f_hi)?
             .exp()
     };
     if quantile <= 0.0 || !quantile.is_finite() || residual(quantile.ln())?.abs() > 1e-8 {

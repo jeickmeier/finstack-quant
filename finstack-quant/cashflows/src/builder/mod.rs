@@ -67,8 +67,8 @@ pub use floating_replay::{
     FloatingCouponReplayState, FloatingCouponSettlement, FloatingRateObservation,
 };
 pub use index_conventions::{
-    RATE_INDEX_CONVENTIONS_JSON, rate_publication_date, term_index_interval, term_reset_date,
-    validate_projection_tenor,
+    RATE_INDEX_CONVENTIONS_JSON, RatePublication, rate_publication_date, term_index_interval,
+    term_reset_date, validate_projection_tenor,
 };
 pub use orchestrator::CashFlowBuilder;
 pub use overnight::{

@@ -5,13 +5,14 @@ use super::npl::LiquidationSpec;
 use super::pool::{AssetPool, PoolAsset};
 use finstack_quant_core::dates::{Date, DayCount};
 use finstack_quant_core::math::units::BASIS_POINTS_PER_UNIT;
+use std::sync::Arc;
 
 /// Structure of Arrays (SoA) layout for pool assets to improve cache locality
 /// and enable vectorization during pricing.
 #[derive(Debug, Clone)]
 pub(crate) struct PoolState {
     /// Asset identifiers
-    pub(crate) ids: Vec<String>,
+    pub(crate) ids: Arc<Vec<String>>,
     /// Current outstanding balances
     pub(crate) balances: Vec<f64>,
     /// Interest rates (decimal)
@@ -21,21 +22,21 @@ pub(crate) struct PoolState {
     /// Maturity dates
     pub(crate) maturities: Vec<Date>,
     /// Day count conventions
-    pub(crate) day_counts: Vec<DayCount>,
+    pub(crate) day_counts: Arc<Vec<DayCount>>,
     /// Default status
     pub(crate) defaulted: Vec<bool>,
     /// SMM overrides
-    pub(crate) smm_overrides: Vec<Option<f64>>,
+    pub(crate) smm_overrides: Arc<Vec<Option<f64>>>,
     /// MDR overrides
-    pub(crate) mdr_overrides: Vec<Option<f64>>,
+    pub(crate) mdr_overrides: Arc<Vec<Option<f64>>>,
     /// Explicit per-asset recovery fractions.
-    pub(crate) recovery_rates: Vec<Option<f64>>,
+    pub(crate) recovery_rates: Arc<Vec<Option<f64>>>,
     /// Integer indices for curve lookups (optimization)
     pub(crate) curve_indices: Vec<Option<usize>>,
     /// Unique curve identifiers (referenced by curve_indices)
-    pub(crate) unique_curves: Vec<String>,
+    pub(crate) unique_curves: Arc<Vec<String>>,
     /// Whether each asset amortizes through level payments (mortgages, auto, etc.)
-    pub(crate) is_amortizing: Vec<bool>,
+    pub(crate) is_amortizing: Arc<Vec<bool>>,
     /// Frozen contractual level payment per amortizing asset.
     ///
     /// `None` until the first period the asset is amortized; then populated
@@ -48,13 +49,13 @@ pub(crate) struct PoolState {
     pub(crate) level_payments: Vec<Option<f64>>,
     /// Acquisition date per asset (the anchor for non-performing-loan
     /// timelines); `None` means the deal closing date.
-    pub(crate) acquisition_dates: Vec<Option<Date>>,
+    pub(crate) acquisition_dates: Arc<Vec<Option<Date>>>,
     /// Seasoning anchor per asset (origination, else acquisition): the base
     /// for seasoning-dependent curves and the amortization schedule; `None`
     /// means the deal closing date.
-    pub(crate) origination_dates: Vec<Option<Date>>,
+    pub(crate) origination_dates: Arc<Vec<Option<Date>>>,
     /// Amortization schedule length in months from origination per asset.
-    pub(crate) amortization_term_months: Vec<Option<u32>>,
+    pub(crate) amortization_term_months: Arc<Vec<Option<u32>>>,
     /// Interest-only months from origination per asset.
     pub(crate) io_months: Vec<Option<u32>>,
     /// Minimum all-in coupon per asset (a floor on the resolved floating
@@ -103,24 +104,23 @@ impl PoolState {
     /// * `rate_floor` - Minimum all-in annual coupon (decimal) applied when
     ///   the row's floating rate is resolved, if any.
     pub(crate) fn push_asset(&mut self, asset: &PoolAsset, rate_floor: Option<f64>) {
-        self.ids.push(asset.id.to_string());
+        Arc::make_mut(&mut self.ids).push(asset.id.to_string());
         self.balances.push(asset.balance.amount());
         self.rates.push(asset.rate);
         self.spread_bp.push(asset.spread_bp);
         self.maturities.push(asset.maturity);
-        self.day_counts.push(asset.day_count);
+        Arc::make_mut(&mut self.day_counts).push(asset.day_count);
         self.defaulted.push(asset.defaulted);
-        self.smm_overrides.push(asset.smm_override);
-        self.mdr_overrides.push(asset.mdr_override);
-        self.recovery_rates.push(asset.recovery_rate);
+        Arc::make_mut(&mut self.smm_overrides).push(asset.smm_override);
+        Arc::make_mut(&mut self.mdr_overrides).push(asset.mdr_override);
+        Arc::make_mut(&mut self.recovery_rates).push(asset.recovery_rate);
         self.level_payments
             .push(asset.contractual_payment.map(|m| m.amount()));
-        self.acquisition_dates.push(asset.acquisition_date);
-        self.origination_dates.push(asset.seasoning_anchor());
-        self.amortization_term_months
-            .push(asset.amortization_term_months);
+        Arc::make_mut(&mut self.acquisition_dates).push(asset.acquisition_date);
+        Arc::make_mut(&mut self.origination_dates).push(asset.seasoning_anchor());
+        Arc::make_mut(&mut self.amortization_term_months).push(asset.amortization_term_months);
         self.io_months.push(asset.io_months);
-        self.is_amortizing.push(asset.asset_type.is_amortizing());
+        Arc::make_mut(&mut self.is_amortizing).push(asset.asset_type.is_amortizing());
         self.delinquent.push(Vec::new());
         self.balloon.push(asset.balloon);
         self.prepayment_penalty
@@ -145,8 +145,9 @@ impl PoolState {
                 .iter()
                 .position(|curve| curve == id)
                 .unwrap_or_else(|| {
-                    self.unique_curves.push(id.clone());
-                    self.unique_curves.len() - 1
+                    let curves = Arc::make_mut(&mut self.unique_curves);
+                    curves.push(id.clone());
+                    curves.len() - 1
                 })
         });
         self.curve_indices.push(curve_index);
@@ -235,23 +236,23 @@ impl PoolState {
         }
 
         Self {
-            ids,
+            ids: Arc::new(ids),
             balances,
             rates,
             spread_bp,
             maturities,
-            day_counts,
+            day_counts: Arc::new(day_counts),
             defaulted,
-            smm_overrides,
-            mdr_overrides,
-            recovery_rates,
+            smm_overrides: Arc::new(smm_overrides),
+            mdr_overrides: Arc::new(mdr_overrides),
+            recovery_rates: Arc::new(recovery_rates),
             curve_indices,
-            unique_curves,
-            is_amortizing,
+            unique_curves: Arc::new(unique_curves),
+            is_amortizing: Arc::new(is_amortizing),
             level_payments,
-            acquisition_dates,
-            origination_dates,
-            amortization_term_months,
+            acquisition_dates: Arc::new(acquisition_dates),
+            origination_dates: Arc::new(origination_dates),
+            amortization_term_months: Arc::new(amortization_term_months),
             io_months,
             rate_floors: vec![None; n],
             index_floors: pool

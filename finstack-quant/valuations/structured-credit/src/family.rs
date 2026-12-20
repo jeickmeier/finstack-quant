@@ -206,6 +206,27 @@ impl Pricer for StructuredCreditStochasticPricer {
                 .with_details(ValuationDetails::StructuredCreditStochastic(stochastic)),
         )
     }
+
+    fn price_raw_dyn(
+        &self,
+        instrument: &dyn Instrument,
+        market: &MarketContext,
+        as_of: finstack_quant_core::dates::Date,
+    ) -> std::result::Result<f64, PricingError> {
+        let structured_credit =
+            expect_inst::<StructuredCredit>(instrument, InstrumentType::StructuredCredit)?;
+        let to_pricing_error = |e: finstack_quant_core::Error| {
+            PricingError::from_core(
+                e,
+                PricingErrorContext::from_instrument(structured_credit)
+                    .model(ModelKey::StructuredCreditStochastic),
+            )
+        };
+        let stochastic = structured_credit
+            .price_stochastic_base(market, as_of)
+            .map_err(to_pricing_error)?;
+        Ok(stochastic.npv.amount())
+    }
 }
 
 fn stochastic_summary_measures(result: &StochasticPricingResult) -> IndexMap<MetricId, f64> {

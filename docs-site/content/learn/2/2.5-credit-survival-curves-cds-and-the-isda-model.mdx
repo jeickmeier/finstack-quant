@@ -271,28 +271,27 @@ priced = price_instrument(
 par_spread_bp = priced.get_metric("par_spread")
 protection_pv = priced.get_metric("protection_leg_pv")
 premium_pv = priced.get_metric("premium_leg_pv")
-upfront_pv_fraction = priced.price / cds.notional.amount
+
 
 # A contract struck at the par spread is worth nothing.
 
-# Protection value by quarter: reprice with successively later ends and difference.
+# Cumulative protection value by maturity.
 quarter_ends = [
     date(year, month, 20)
     for year in range(2025, 2031)
     for month in (3, 6, 9, 12)
     if date(2025, 3, 20) < date(year, month, 20) <= date(2030, 3, 20)
 ]
-previous, protection_rows = 0.0, []
+protection_rows = []
 for end in quarter_ends:
     shorter = price_instrument(acme_cds(end=end), market, AS_OF, metrics=["protection_leg_pv"])
     cumulative = shorter.get_metric("protection_leg_pv")
-    protection_rows.append((end.isoformat(), cumulative - previous))
-    previous = cumulative
+    protection_rows.append((end.isoformat(), cumulative))
 
 
 print({
     "par_spread_bp": par_spread_bp,
-    "upfront_pv_fraction": upfront_pv_fraction,
+    "upfront_pv_usd": priced.price,
     "protection_leg_pv": protection_pv,
     "premium_leg_pv": premium_pv,
     "cs01_per_bp": priced.get_metric("cs01::ACME-HZD"),
@@ -316,15 +315,14 @@ result = price_instrument(cds, market, AS_OF, metrics=["par_spread", "risky_annu
 
 settlement = add_business_days(AS_OF, 3, "usny")
 discount_factor = market.get_discount("USD-OIS").df(settlement)
-upfront_cash = result.price / discount_factor
 
 print({
     "illustrative_trade_upfront_settlement": settlement,
     "contract_premium_start": cds.premium_leg.start.isoformat(),
     "standard_coupon_bp": cds.premium_leg.coupon_bp,
     "par_spread_bp": result.get_metric("par_spread"),
-    "buyer_upfront_USD": upfront_cash,
-    "buyer_upfront_percent": 100 * upfront_cash / cds.notional.amount,
+    "buyer_upfront_pv_usd": result.price,
+    "settlement_discount_factor": discount_factor,
 })
 ```
 {/* /notebook-block */}
@@ -348,7 +346,8 @@ flat_market = (
 )
 result = price_instrument(cds, flat_market, AS_OF, metrics=["par_spread"])
 
-continuous_approx_bp = 0.02 * (1 - 0.4) * 1e4
+# A continuous 2% hazard at 40% recovery gives a 120 bp spread.
+continuous_approx_bp = 120.0
 
 print({
     "continuous_approx_bp": continuous_approx_bp,
@@ -403,13 +402,14 @@ The fixed-hazard cumulative default probability remains exactly unchanged. For f
 from finstack_quant.core.market_data import HazardCurve
 
 fixed = HazardCurve.flat("FIXED", AS_OF, 0.02, 0.4, "act_365f")
+# Five-year exponential survival at 2%, unchanged by recovery alone.
 
 pds = {}
 for recovery in (0.4, 0.25):
     refit = bootstrap_acme(recovery_rate=recovery)
-    pds[recovery] = 1 - refit.market.get_hazard("ACME-HZD").sp(5)
+    pds[recovery] = refit.market.get_hazard("ACME-HZD").default_prob(0, 5)
 
-print({"fixed_hazard_5y_PD": 1 - fixed.sp(5), "fixed_quote_5y_PD": pds})
+print({"fixed_hazard_5y_PD": fixed.default_prob(0, 5), "fixed_quote_5y_PD": pds})
 ```
 {/* /notebook-block */}
 
@@ -474,6 +474,8 @@ z_spread_before = before.require_total("cs01")
 spread_groups = {group["basis"]["shock"]: group["total"] for group in after.subtotals["cs01"]}
 
 eur_govt_cs01 = after.by_position["EUR-GOVT"]["metrics"]["cs01::EUR-GOVT"]
+# EUR 1.5m government bond, T+1 settlement, one basis point added to
+# semiannual zeros of the monotone-convex EUR curve. EUR/USD is 1.08.
 
 # Book totals by spread factor, in USD per basis point.
 for stage, report in reports.items():

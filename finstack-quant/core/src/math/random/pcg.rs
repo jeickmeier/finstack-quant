@@ -145,6 +145,55 @@ impl Pcg64Rng {
             }
         }
     }
+
+    /// Construct a reusable rejection sampler for uniform indices in `0..len`,
+    /// hoisting the threshold calculation out of tight loops.
+    ///
+    /// Bit-identical to repeated calls to [`Self::index`] with the same `len`.
+    ///
+    /// # Arguments
+    ///
+    /// * `len` - Number of equally likely outcomes; must be at least 1.
+    ///
+    /// # Panics
+    ///
+    /// Panics when `len` is zero.
+    #[inline]
+    #[must_use]
+    pub fn index_sampler(len: usize) -> Pcg64IndexSampler {
+        assert!(len > 0, "cannot draw an index from an empty range");
+        let len_u64 = len as u64;
+        let excess = (u64::MAX % len_u64 + 1) % len_u64;
+        Pcg64IndexSampler {
+            len: len_u64,
+            limit: u64::MAX - excess,
+        }
+    }
+}
+
+/// Precomputed unbiased index sampler for [`Pcg64Rng`], avoiding per-draw
+/// remainder work when drawing repeatedly from a fixed range `0..len`.
+#[derive(Clone, Copy, Debug)]
+pub struct Pcg64IndexSampler {
+    len: u64,
+    limit: u64,
+}
+
+impl Pcg64IndexSampler {
+    /// Draw an index uniformly from the configured range using `rng`.
+    ///
+    /// # Arguments
+    ///
+    /// * `rng` - Mutable [`Pcg64Rng`] stream providing 64-bit words.
+    #[inline]
+    pub fn sample(self, rng: &mut Pcg64Rng) -> usize {
+        loop {
+            let word = rng.inner.next_u64();
+            if word <= self.limit {
+                return (word % self.len) as usize;
+            }
+        }
+    }
 }
 
 /// Transform a pair of independent half-open uniform draws into standard normal coordinates.

@@ -59,7 +59,8 @@
 
 use super::grid2d::Grid2D;
 use super::operator2d::{
-    Factor2D, GridRatios2D, Operators2D, SolvedRows, add_cross_correction, apply_cross_derivative,
+    EdgeHalo2D, Factor2D, GridRatios2D, HaloView, Operators2D, SolvedRows,
+    add_cross_correction_halo, apply_cross_derivative_halo,
 };
 use super::problem2d::PdeProblem2D;
 use finstack_quant_core::{Error, Result};
@@ -87,6 +88,8 @@ pub struct AdiWorkBuffers {
     ay_u: Vec<f64>,
     /// `F_0(t_n, u^n)`: cross-derivative term at `u^n` (interior).
     cross: Vec<f64>,
+    /// Four 1D boundary edges avoiding full-grid copies during cross-derivative evaluation.
+    halo: EdgeHalo2D,
 }
 
 impl AdiWorkBuffers {
@@ -101,6 +104,8 @@ impl AdiWorkBuffers {
         let nx_int = grid.nx_interior();
         let ny_int = SolvedRows::of(problem, grid).count;
         let interior = nx_int * ny_int;
+        let mut halo = EdgeHalo2D::default();
+        halo.resize(grid.nx(), grid.ny());
         Self {
             y0: vec![0.0; interior],
             y1: vec![0.0; interior],
@@ -108,6 +113,7 @@ impl AdiWorkBuffers {
             ax_u: vec![0.0; interior],
             ay_u: vec![0.0; interior],
             cross: vec![0.0; interior],
+            halo,
         }
     }
 
@@ -344,7 +350,7 @@ impl McsStepper {
         &self,
         problem: &P,
         grid: &Grid2D,
-        (u_full, u_int): (&mut [f64], &mut [f64]),
+        (_u_full, u_int): (&mut [f64], &mut [f64]),
         (t_from, t_to): (f64, f64),
         damping: bool,
         ctx: &mut StepContext2D<'_>,
@@ -373,12 +379,21 @@ impl McsStepper {
             ax_u,
             ay_u,
             cross,
+            halo,
         } = ctx.buffers;
+        halo.resize(grid.nx(), grid.ny());
+        fill_edge_halo(problem, grid, ratios, halo, u_int, t_from);
 
         // Resolve `(ops_impl, factor)` and evaluate the explicit `t_from` terms.
+        let view = HaloView {
+            u_int,
+            halo,
+            grid,
+            rows,
+        };
         let (ops_impl, factor): (&Operators2D, &Factor2D) = match ctx.cache {
             StepCache2D::Homogeneous(hom) => {
-                apply_cross_derivative(cross, &hom.ops.cross_deriv, u_full, grid, rows);
+                apply_cross_derivative_halo(cross, &hom.ops.cross_deriv, &view);
                 if !damping {
                     hom.ops.set_boundary_rhs(problem, grid, t_from);
                     hom.ops.apply_x(u_int, ax_u);
@@ -391,7 +406,7 @@ impl McsStepper {
                 if inhom.prev_time_bits != Some(t_from.to_bits()) {
                     inhom.ops_from.assemble_into(problem, grid, ratios, t_from);
                 }
-                apply_cross_derivative(cross, &inhom.ops_from.cross_deriv, u_full, grid, rows);
+                apply_cross_derivative_halo(cross, &inhom.ops_from.cross_deriv, &view);
                 if !damping {
                     inhom.ops_from.apply_x(u_int, ax_u);
                     inhom.ops_from.apply_y(u_int, ay_u);
@@ -409,7 +424,6 @@ impl McsStepper {
             }
             factor.solve_x(ops_impl, alpha, y0, None, y1);
             factor.solve_y(ops_impl, alpha, y1, None, u_int);
-            fill_boundaries_with_ratios(problem, grid, ratios, u_full, u_int, t_to);
         } else {
             // Predictor: Y_0 = u^n + dt * (A_x u^n + A_y u^n + A_xy u^n)
             for idx in 0..interior {
@@ -420,20 +434,18 @@ impl McsStepper {
             factor.solve_x(ops_impl, alpha, y0, Some(ax_u), y1);
 
             factor.solve_y(ops_impl, alpha, y1, Some(ay_u), y2);
-            fill_boundaries_with_ratios(problem, grid, ratios, u_full, y2, t_to);
+            fill_edge_halo(problem, grid, ratios, halo, y2, t_to);
 
             // Fused MCS corrector directly into y0:
             // Ytld_0 = Y_0 + 0.5*dt*(F_0(Y_2) - F_0(u^n))
             //        + (0.5 - theta)*dt*((F_1(Y_2) - F_1(u^n)) + (F_2(Y_2) - F_2(u^n)))
-            add_cross_correction(
-                y0,
-                cross,
-                &ops_impl.cross_deriv,
-                u_full,
+            let y2_view = HaloView {
+                u_int: y2,
+                halo,
                 grid,
                 rows,
-                0.5 * dt,
-            );
+            };
+            add_cross_correction_halo(y0, cross, &ops_impl.cross_deriv, &y2_view, 0.5 * dt);
             let half_minus_theta = 0.5 - theta;
             if half_minus_theta != 0.0 {
                 let weight = half_minus_theta * dt;
@@ -444,7 +456,6 @@ impl McsStepper {
             // Second pair of directional implicit sweeps writing final result directly into u_int
             factor.solve_x(ops_impl, alpha, y0, Some(ax_u), y1);
             factor.solve_y(ops_impl, alpha, y1, Some(ay_u), u_int);
-            fill_boundaries_with_ratios(problem, grid, ratios, u_full, u_int, t_to);
         }
 
         if let StepCache2D::Inhomogeneous(inhom) = ctx.cache {
@@ -453,6 +464,61 @@ impl McsStepper {
         }
 
         Ok(())
+    }
+}
+
+/// Populate the 1D boundary edge halo directly from `u_int` without copying
+/// the full 2D grid. Corners are reconstructed from the freshly updated y-edges.
+pub(super) fn fill_edge_halo<P: PdeProblem2D + ?Sized>(
+    problem: &P,
+    grid: &Grid2D,
+    ratios: &GridRatios2D,
+    halo: &mut EdgeHalo2D,
+    u_int: &[f64],
+    t: f64,
+) {
+    let nx = grid.nx();
+    let ny = grid.ny();
+    let rows = SolvedRows::of(problem, grid);
+    let x_pts = grid.x().points();
+    let y_pts = grid.y().points();
+    halo.resize(nx, ny);
+
+    for (i, &x) in x_pts.iter().enumerate().take(nx - 1).skip(1) {
+        let row_int = &u_int[(i - 1) * rows.count..i * rows.count];
+        if rows.first == 1 {
+            halo.y_lo[i] = ratios
+                .y
+                .boundary_value(problem.boundary_y_lower(x, t), true, |k| row_int[k]);
+        } else {
+            halo.y_lo[i] = row_int[0];
+        }
+        halo.y_hi[i] = ratios
+            .y
+            .boundary_value(problem.boundary_y_upper(x, t), false, |k| {
+                row_int[rows.count - 1 - k]
+            });
+    }
+
+    for j in 0..ny {
+        let y = y_pts[j];
+        let val_at = |i: usize| -> f64 {
+            if j == 0 && rows.first == 1 {
+                halo.y_lo[i]
+            } else if j == ny - 1 {
+                halo.y_hi[i]
+            } else {
+                u_int[(i - 1) * rows.count + (j - rows.first)]
+            }
+        };
+        halo.x_lo[j] = ratios
+            .x
+            .boundary_value(problem.boundary_x_lower(y, t), true, |k| val_at(1 + k));
+        halo.x_hi[j] = ratios
+            .x
+            .boundary_value(problem.boundary_x_upper(y, t), false, |k| {
+                val_at(nx - 2 - k)
+            });
     }
 }
 

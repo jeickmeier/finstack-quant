@@ -230,6 +230,7 @@ pub(super) fn calculate_pool_flows_with_rates(
     let mut total_prepay = Money::from((0_i64, currency));
     let mut total_default = Money::from((0_i64, currency));
     let mut total_recovery = Money::from((0_i64, currency));
+    let mut last_accrual: Option<(finstack_quant_core::dates::DayCount, Date, f64)> = None;
     let mut workout_claims: Vec<(Date, Money, Money)> = Vec::new();
     let mut special_servicing_fees = 0.0_f64;
     // Non-recoverable servicer advances to take off the top of this period's
@@ -254,7 +255,7 @@ pub(super) fn calculate_pool_flows_with_rates(
 
     // Pre-resolve all curves
     let mut resolved_curves = Vec::with_capacity(state.pool_state.unique_curves.len());
-    for idx_str in &state.pool_state.unique_curves {
+    for idx_str in state.pool_state.unique_curves.iter() {
         resolved_curves.push(request.context.get_forward(idx_str)?);
     }
 
@@ -349,10 +350,14 @@ pub(super) fn calculate_pool_flows_with_rates(
             state.pool_state.liquidation[i] = None;
             let liquidated = balance * (1.0 - spec.reperformance_prob.clamp(0.0, 1.0));
             let proceeds = liquidated * spec.net_proceeds_fraction();
-            total_default =
-                total_default.checked_add(Money::from_model_value(liquidated, currency)?)?;
-            total_recovery =
-                total_recovery.checked_add(Money::from_model_value(proceeds, currency)?)?;
+            if liquidated != 0.0 {
+                total_default =
+                    total_default.checked_add(Money::from_model_value(liquidated, currency)?)?;
+            }
+            if proceeds != 0.0 {
+                total_recovery =
+                    total_recovery.checked_add(Money::from_model_value(proceeds, currency)?)?;
+            }
             if liquidated > 0.0 {
                 // Dated so the deal's recovery lag lands the release today.
                 let claim_date = request.pay_date.add_months(
@@ -462,11 +467,23 @@ pub(super) fn calculate_pool_flows_with_rates(
         // Mid-period maturities accrue interest only through maturity.
         let interest_end = state.pool_state.maturities[i].min(request.accrual_end);
 
-        let accrual_factor = state.pool_state.day_counts[i].year_fraction(
-            request.prev_date,
-            interest_end,
-            DayCountContext::default(),
-        )?;
+        let day_count = state.pool_state.day_counts[i];
+        let accrual_factor = match last_accrual {
+            Some((cached_day_count, cached_end, cached_af))
+                if cached_day_count == day_count && cached_end == interest_end =>
+            {
+                cached_af
+            }
+            _ => {
+                let af = day_count.year_fraction(
+                    request.prev_date,
+                    interest_end,
+                    DayCountContext::default(),
+                )?;
+                last_accrual = Some((day_count, interest_end, af));
+                af
+            }
+        };
 
         // Defaults in a period are modeled as a rate `period_mdr` (a fraction
         // of the balance), with no explicit intra-period default date. Under
@@ -521,7 +538,9 @@ pub(super) fn calculate_pool_flows_with_rates(
             interest_base * rate * accrual_factor * default_accrual_haircut * appraisal_haircut,
             currency,
         )?;
-        total_interest = total_interest.checked_add(interest)?;
+        if !interest.amount_decimal().is_zero() {
+            total_interest = total_interest.checked_add(interest)?;
+        }
 
         // ── Default FIRST, on the beginning-of-period balance ────────────
         //
@@ -584,10 +603,14 @@ pub(super) fn calculate_pool_flows_with_rates(
             reimburse_from_collections,
             &mut non_recoverable_advances,
         );
-        total_default =
-            total_default.checked_add(Money::from_model_value(default_amt, currency)?)?;
-        total_recovery =
-            total_recovery.checked_add(Money::from_model_value(recovery_amt, currency)?)?;
+        if default_amt != 0.0 {
+            total_default =
+                total_default.checked_add(Money::from_model_value(default_amt, currency)?)?;
+        }
+        if recovery_amt != 0.0 {
+            total_recovery =
+                total_recovery.checked_add(Money::from_model_value(recovery_amt, currency)?)?;
+        }
 
         // Mark asset as fully defaulted if default consumed (nearly) all the
         // BOP balance. Relative tolerance 1 - 1e-10 catches floating-point
@@ -630,10 +653,14 @@ pub(super) fn calculate_pool_flows_with_rates(
                     reimburse_from_collections,
                     &mut non_recoverable_advances,
                 );
-                total_default = total_default
-                    .checked_add(Money::from_model_value(matured_delinquent, currency)?)?;
-                total_recovery = total_recovery
-                    .checked_add(Money::from_model_value(matured_recovery, currency)?)?;
+                if matured_delinquent != 0.0 {
+                    total_default = total_default
+                        .checked_add(Money::from_model_value(matured_delinquent, currency)?)?;
+                }
+                if matured_recovery != 0.0 {
+                    total_recovery = total_recovery
+                        .checked_add(Money::from_model_value(matured_recovery, currency)?)?;
+                }
             }
             // Balloon: the loss share defaults into a workout, the extension
             // share is extended at the extension coupon and pays at the
@@ -671,8 +698,10 @@ pub(super) fn calculate_pool_flows_with_rates(
                         let claim_date = request.pay_date.add_months(shift)?;
                         total_default = total_default
                             .checked_add(Money::from_model_value(workout, currency)?)?;
-                        total_recovery = total_recovery
-                            .checked_add(Money::from_model_value(recovery, currency)?)?;
+                        if recovery != 0.0 {
+                            total_recovery = total_recovery
+                                .checked_add(Money::from_model_value(recovery, currency)?)?;
+                        }
                         workout_claims.push((
                             claim_date,
                             Money::from_model_value(recovery, currency)?,
@@ -709,7 +738,9 @@ pub(super) fn calculate_pool_flows_with_rates(
             };
             let balloon =
                 Money::from_model_value(performing_at_maturity - extended - workout, currency)?;
-            total_scheduled = total_scheduled.checked_add(balloon)?;
+            if !balloon.amount_decimal().is_zero() {
+                total_scheduled = total_scheduled.checked_add(balloon)?;
+            }
             state.pool_state.balances[i] = extended;
             continue;
         }
@@ -881,11 +912,17 @@ pub(super) fn calculate_pool_flows_with_rates(
 
         // Admit each projected balance once. Their differences conserve par over
         // the life of the asset, including its final balloon payment.
-        let open = Money::from_model_value(balance_after_default, currency)?;
-        let after_scheduled =
-            Money::from_model_value(balance_after_default - scheduled_principal, currency)?;
-        total_scheduled = total_scheduled
-            .checked_add(open.checked_sum_exact([after_scheduled.checked_neg()])?)?;
+        // Skip float→ASCII→Decimal round-trips when both scheduled principal and prepay are zero.
+        let (open_cached, after_scheduled_cached) = if scheduled_principal != 0.0 {
+            let open = Money::from_model_value(balance_after_default, currency)?;
+            let after_scheduled =
+                Money::from_model_value(balance_after_default - scheduled_principal, currency)?;
+            total_scheduled = total_scheduled
+                .checked_add(open.checked_sum_exact([after_scheduled.checked_neg()])?)?;
+            (Some(open), Some(after_scheduled))
+        } else {
+            (None, None)
+        };
 
         // Scheduled principal arrears a curing balance repays this period.
         let mut cured_arrears_principal = 0.0_f64;
@@ -997,9 +1034,21 @@ pub(super) fn calculate_pool_flows_with_rates(
             (card_base.unwrap_or(balance_after_sched) * period_smm).min(balance_after_sched)
         };
         let balance_after_prepay = balance_after_default - scheduled_principal - prepay_amt;
-        let after_prepay = Money::from_model_value(balance_after_prepay, currency)?;
-        total_prepay = total_prepay
-            .checked_add(after_scheduled.checked_sum_exact([after_prepay.checked_neg()])?)?;
+        if prepay_amt != 0.0 {
+            let after_scheduled = match after_scheduled_cached {
+                Some(m) => m,
+                None => match open_cached {
+                    Some(m) if scheduled_principal == 0.0 => m,
+                    _ => Money::from_model_value(
+                        balance_after_default - scheduled_principal,
+                        currency,
+                    )?,
+                },
+            };
+            let after_prepay = Money::from_model_value(balance_after_prepay, currency)?;
+            total_prepay = total_prepay
+                .checked_add(after_scheduled.checked_sum_exact([after_prepay.checked_neg()])?)?;
+        }
         // Prepayment penalties reach the trust as interest.
         if let Some(penalty) = &state.pool_state.prepayment_penalty[i] {
             let curve = match penalty.discount_curve_id() {
@@ -1060,7 +1109,11 @@ pub(super) fn calculate_pool_flows_with_rates(
         default: total_default,
         recovery: total_recovery,
         workout_claims,
-        special_servicing_fees: Money::from_model_value(special_servicing_fees, currency)?,
+        special_servicing_fees: if special_servicing_fees == 0.0 {
+            Money::zero(currency)
+        } else {
+            Money::from_model_value(special_servicing_fees, currency)?
+        },
         ..PoolFlows::zero(currency)
     })
 }

@@ -196,7 +196,24 @@ pub(super) fn has_linked_single_curve_ois_recipes(
 ///
 /// Both solves use the source market's observed fixings. A quote shock must
 /// not synthesize historical or valuation-date fixings from market quotes.
+#[cfg(test)]
 pub(crate) fn bump_market_via_rate_quote_shock(
+    market: &MarketContext,
+    discount_curve_id: &CurveId,
+    forward_curve_id: &CurveId,
+    bump: &QuoteBump,
+) -> finstack_quant_core::Result<MarketContext> {
+    bump_market_via_rate_quote_shock_with_cache(
+        None,
+        market,
+        discount_curve_id,
+        forward_curve_id,
+        bump,
+    )
+}
+
+fn bump_market_via_rate_quote_shock_with_cache(
+    cache: Option<&RateRecalibrationCache>,
     market: &MarketContext,
     discount_curve_id: &CurveId,
     forward_curve_id: &CurveId,
@@ -222,16 +239,32 @@ pub(crate) fn bump_market_via_rate_quote_shock(
     let discount_cal = required_discount_rate_calibration(discount.as_ref())?;
     let forward_cal = required_forward_rate_calibration(forward.as_ref())?;
 
+    let bump_discount = || -> finstack_quant_core::Result<DiscountCurve> {
+        if let Some(cache) = cache {
+            Ok(
+                super::discount::bump_discount_curve_from_rate_calibration_cached(
+                    cache,
+                    &discount,
+                    discount_cal,
+                    market,
+                    bump,
+                )?
+                .as_ref()
+                .clone(),
+            )
+        } else {
+            bump_discount_curve_from_rate_calibration(&discount, discount_cal, market, bump)
+        }
+    };
+
     if linked_single_curve {
-        let bumped =
-            bump_discount_curve_from_rate_calibration(&discount, discount_cal, market, bump)?;
-        return market.clone().insert(bumped);
+        return market.clone().insert(bump_discount()?);
     }
     let bumped_discount = if matches!(bump, QuoteBump::RateQuoteBp { curve_id, .. } if curve_id == forward_curve_id)
     {
         discount.as_ref().clone()
     } else {
-        bump_discount_curve_from_rate_calibration(&discount, discount_cal, market, bump)?
+        bump_discount()?
     };
     let target_market = market.clone().insert(bumped_discount)?;
     let bumped_forward = bump_forward_curve_from_rate_calibration(
@@ -296,7 +329,13 @@ pub(crate) fn bump_market_via_rate_quote_shock_cached(
         bump: bump.into(),
     };
     cache.market.get_or_compute(key, || {
-        bump_market_via_rate_quote_shock(market, discount_curve_id, forward_curve_id, bump)
+        bump_market_via_rate_quote_shock_with_cache(
+            Some(cache),
+            market,
+            discount_curve_id,
+            forward_curve_id,
+            bump,
+        )
     })
 }
 
@@ -305,33 +344,16 @@ pub(crate) fn bump_market_via_rate_quote_shock_cached(
 /// This path is used when discounting and compounded-overnight projection are
 /// two views of the same curve and no separate [`ForwardCurve`] is stored.
 /// Pricing derives overnight forwards directly from discount-factor ratios.
+#[cfg(test)]
 pub(crate) fn bump_single_ois_market_via_rate_quote_shock(
     market: &MarketContext,
     curve_id: &CurveId,
     bump: &QuoteBump,
 ) -> finstack_quant_core::Result<MarketContext> {
-    bump.validate()?;
-    if let QuoteBump::RateQuoteBp {
-        curve_id: target, ..
-    } = bump
-        && target != curve_id
-    {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "rate quote bump targets {target}, but this replay owns {curve_id}"
-        )));
-    }
-    let discount = market.get_discount(curve_id.as_str())?;
-    let discount_cal = required_discount_rate_calibration(discount.as_ref())?;
-
-    if !matches!(&discount_cal.role, RateCalibrationCurveRole::LinkedOvernight { discount_curve_id, .. } if discount_curve_id == curve_id)
-    {
-        return Err(finstack_quant_core::Error::Validation(format!(
-            "Single OIS replay requires an explicit overnight projection bound to discount source {curve_id}"
-        )));
-    }
-
-    let bumped = bump_discount_curve_from_rate_calibration(&discount, discount_cal, market, bump)?;
-    market.clone().insert(bumped)
+    let cache = RateRecalibrationCache::default();
+    let bumped =
+        bump_single_ois_market_via_rate_quote_shock_cached(&cache, market, curve_id, bump)?;
+    Ok(Arc::unwrap_or_clone(bumped))
 }
 
 pub(crate) fn bump_single_ois_market_via_rate_quote_shock_cached(
@@ -349,7 +371,22 @@ pub(crate) fn bump_single_ois_market_via_rate_quote_shock_cached(
         bump: bump.into(),
     };
     cache.market.get_or_compute(key, || {
-        bump_single_ois_market_via_rate_quote_shock(market, curve_id, bump)
+        let discount = market.get_discount(curve_id.as_str())?;
+        let discount_cal = required_discount_rate_calibration(discount.as_ref())?;
+        if !matches!(&discount_cal.role, RateCalibrationCurveRole::LinkedOvernight { discount_curve_id, .. } if discount_curve_id == curve_id)
+        {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "Single OIS replay requires an explicit overnight projection bound to discount source {curve_id}"
+            )));
+        }
+        let bumped = super::discount::bump_discount_curve_from_rate_calibration_cached(
+            cache,
+            &discount,
+            discount_cal,
+            market,
+            bump,
+        )?;
+        market.clone().insert((*bumped).clone())
     })
 }
 

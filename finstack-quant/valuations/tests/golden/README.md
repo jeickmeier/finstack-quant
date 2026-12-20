@@ -38,13 +38,16 @@ mise run python-build && uv run --no-sync pytest finstack-quant-py/tests/golden
 
 # One fixture or one subtree
 GOLDEN_FIXTURE_FILTER=usd_sofr_5y \
-  mise run rust-test-filter -- finstack-quant-valuations golden --slow
+  mise run rust-test-filter -- finstack-quant-valuations golden_pricing_fixtures_bloomberg --integration valuations --slow
 ```
 
 `GOLDEN_FIXTURE_FILTER` is a plain substring match against each fixture's path.
+Select a single shard when filtering; the test fails if the filter matches no
+fixture in that shard.
 
-The `golden_pricing_fixtures_*` tests split the fixture walk by source so
-nextest can schedule and time each group independently. They run only in
+The `golden_pricing_fixtures_*` tests split the fixture walk by source, with
+Bloomberg swaptions in a separate shard from the other Bloomberg fixtures.
+Nextest schedules and times each group independently. They run only in
 the slow suite, as does the
 structured-credit DV01 repricing check in [`pricing_common.rs`](pricing_common.rs);
 the schema and discovery tests in [`walk.rs`](walk.rs) and the SABR entry point

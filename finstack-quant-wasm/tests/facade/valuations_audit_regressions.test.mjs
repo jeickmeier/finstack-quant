@@ -575,6 +575,8 @@ test('Bermudan exercise on the day after ex-dividend uses the ex-dividend spot',
     );
   assert.ok(Math.abs(Number(price().value.amount) - 6.846724486800689) < 1e-9);
   spec.instrument_pricing_overrides.model_config.tree_node_budget = 67160;
+  assert.throws(price, /distinct contractual dates collapse/);
+  spec.instrument_pricing_overrides.model_config.tree_node_budget = 20502;
   assert.throws(price, /node evaluations/);
 });
 

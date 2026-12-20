@@ -203,7 +203,9 @@ pub(in super::super) fn simulate_period(
         period_start,
         claim_caps: &claim_caps,
     };
-    super::cash::record_opening_accruals(state, &inputs)?;
+    if state.collect_diagnostics {
+        super::cash::record_opening_accruals(state, &inputs)?;
+    }
 
     state.prev_date = Some(pay_date);
 
@@ -458,7 +460,19 @@ pub(in super::super) fn simulate_period(
     // Equity's cash to date for the incentive-fee hurdle: capital at closing
     // against every recorded equity distribution (waterfall payments and
     // reserve interest routed straight to equity).
-    let equity_history = state.equity_history()?;
+    let needs_equity_history = period_waterfall.tiers.iter().any(|tier| {
+        tier.recipients.iter().any(|recipient| {
+            matches!(
+                recipient.calculation,
+                crate::structured_credit::PaymentCalculation::IncentiveFee { .. }
+            )
+        })
+    });
+    let equity_history = if needs_equity_history {
+        Some(state.equity_history()?)
+    } else {
+        None
+    };
     let unresolved_npl = state.unresolved_npl();
 
     let waterfall_context = crate::structured_credit::pricing::waterfall::WaterfallContext {
@@ -482,7 +496,7 @@ pub(in super::super) fn simulate_period(
         defaulted_collateral_value,
         recovery_proceeds: released_recoveries,
         floating_rate_shift: state.floating_rate_shift,
-        equity_history: Some(&equity_history),
+        equity_history: equity_history.as_ref(),
     };
 
     let waterfall_result = crate::structured_credit::pricing::waterfall::execute_waterfall(
@@ -507,8 +521,13 @@ pub(in super::super) fn simulate_period(
     }
 
     // ── Step 5: Record flows and update balances ─────────────────────
-    let note_interest_due =
-        super::record::record_tranche_flows(state, &inputs, &waterfall_result, afc_carryover)?;
+    let note_interest_due = super::record::record_tranche_flows(
+        state,
+        &inputs,
+        &waterfall_result,
+        &distributions,
+        afc_carryover,
+    )?;
 
     // Asset state is authoritative, including par bought away from par.
     state.pool_outstanding =
@@ -563,32 +582,33 @@ pub(in super::super) fn simulate_period(
         side_net_capture,
     )?;
 
-    // Per-period deal accounting: end-of-period balances, the cash that moved
-    // and the coverage tests exactly as the executor evaluated them (single
-    // source: the waterfall's own results).
-    let coverage_tests =
-        build_coverage_test_diagnostics(&period_waterfall, &waterfall_result.coverage_tests)?;
-    let record = super::super::diagnostics::PeriodDiagnostics {
-        interest_collections: pool_flows.interest,
-        principal_collections: pool_flows
-            .scheduled_principal
-            .checked_add(pool_flows.prepayment)?,
-        defaults: pool_flows.default,
-        recoveries: released_recoveries,
-        reinvested_par: reinvested_cash,
-        fees_paid: Money::from_model_value(fees_paid, state.currency)?,
-        excess_spread: state.excess_spread_history.last().copied().unwrap_or(0.0),
-        coverage_tests,
-        waterfall: waterfall_result,
-        // Reserve interest routed to a tranche this period.
-        non_waterfall_payments: std::mem::take(&mut state.pending_non_waterfall_payments),
-        ..super::super::diagnostics::PeriodDiagnostics::from_state(state, pay_date)?
-    };
-    state.period_diagnostics.push(record);
+    state.has_simulated_period = true;
+    if state.collect_diagnostics {
+        let coverage_tests =
+            build_coverage_test_diagnostics(&period_waterfall, &waterfall_result.coverage_tests)?;
+        let record = super::super::diagnostics::PeriodDiagnostics {
+            interest_collections: pool_flows.interest,
+            principal_collections: pool_flows
+                .scheduled_principal
+                .checked_add(pool_flows.prepayment)?,
+            defaults: pool_flows.default,
+            recoveries: released_recoveries,
+            reinvested_par: reinvested_cash,
+            fees_paid: Money::from_model_value(fees_paid, state.currency)?,
+            excess_spread: state.excess_spread_history.last().copied().unwrap_or(0.0),
+            coverage_tests,
+            waterfall: waterfall_result,
+            non_waterfall_payments: std::mem::take(&mut state.pending_non_waterfall_payments),
+            ..super::super::diagnostics::PeriodDiagnostics::from_state(state, pay_date)?
+        };
+        state.period_diagnostics.push(record);
 
-    state
-        .reserve_balance_path
-        .push((pay_date, state.reserve_balance));
+        state
+            .reserve_balance_path
+            .push((pay_date, state.reserve_balance));
+    } else {
+        state.pending_non_waterfall_payments.clear();
+    }
 
     Ok(())
 }

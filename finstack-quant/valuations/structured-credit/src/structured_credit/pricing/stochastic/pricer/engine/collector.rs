@@ -41,11 +41,22 @@ pub(super) struct PathTrancheMetrics {
 }
 
 impl PathTrancheMetrics {
+    #[cfg(test)]
     pub(super) fn from_cashflows(
         cashflows: &crate::structured_credit::TrancheCashflows,
         as_of: Date,
         discount_curve: &finstack_quant_core::market_data::term_structures::DiscountCurve,
+        selected: Option<&mut super::capture::SelectedScenario<'_>>,
+    ) -> Result<Self> {
+        Self::from_cashflows_and_draws(cashflows, as_of, discount_curve, selected, None)
+    }
+
+    pub(super) fn from_cashflows_and_draws(
+        cashflows: &crate::structured_credit::TrancheCashflows,
+        as_of: Date,
+        discount_curve: &finstack_quant_core::market_data::term_structures::DiscountCurve,
         mut selected: Option<&mut super::capture::SelectedScenario<'_>>,
+        tranche_draws: Option<&[(String, Date, Money)]>,
     ) -> Result<Self> {
         let mut pv = 0.0;
         let mut positive_pv = 0.0;
@@ -67,22 +78,34 @@ impl PathTrancheMetrics {
                 weighted_duration += flow_pv * t;
             }
         }
-        for flow in &cashflows.detailed_flows {
-            if flow.get_kind() == finstack_quant_core::cashflow::CFKind::Notional
-                && flow.get_amount().amount() < 0.0
-                && flow.get_date() > as_of
-            {
-                let df = discount_curve.df_between_dates(as_of, flow.get_date())?;
-                if let Some(scenario) = &mut selected {
-                    scenario.record_payment(
-                        &cashflows.tranche_id,
-                        None,
-                        flow.get_date(),
-                        flow.get_amount(),
-                        df,
-                    );
+        if let Some(draws) = tranche_draws {
+            for (draw_tranche_id, date, amount) in draws {
+                if draw_tranche_id == &cashflows.tranche_id
+                    && amount.amount_decimal() > rust_decimal::Decimal::ZERO
+                    && *date > as_of
+                {
+                    let df = discount_curve.df_between_dates(as_of, *date)?;
+                    pv -= amount.amount() * df;
                 }
-                pv += flow.get_amount().amount() * df;
+            }
+        } else {
+            for flow in &cashflows.detailed_flows {
+                if flow.get_kind() == finstack_quant_core::cashflow::CFKind::Notional
+                    && flow.get_amount().amount() < 0.0
+                    && flow.get_date() > as_of
+                {
+                    let df = discount_curve.df_between_dates(as_of, flow.get_date())?;
+                    if let Some(scenario) = &mut selected {
+                        scenario.record_payment(
+                            &cashflows.tranche_id,
+                            None,
+                            flow.get_date(),
+                            flow.get_amount(),
+                            df,
+                        );
+                    }
+                    pv += flow.get_amount().amount() * df;
+                }
             }
         }
 
@@ -363,6 +386,96 @@ impl ScenarioCollector {
             .tranche_stats
             .into_iter()
             .map(|stats| stats.finalize(self.currency, self.num_paths))
+            .collect::<Result<Vec<_>>>()?;
+
+        Ok(result)
+    }
+
+    /// Exact O(1) finalization when every path produces the identical output.
+    pub(super) fn finalize_constant(
+        instrument: &StructuredCredit,
+        output: PathScenarioOutput,
+        total_paths: usize,
+        track_option_cost: bool,
+        pricing_mode: StructuredCreditPricingMode,
+    ) -> Result<StochasticPricingResult> {
+        let currency = instrument.pool.get_currency();
+        let pv = output.deal_pv;
+        let loss = output.deal_loss;
+        if !pv.is_finite() || !loss.is_finite() {
+            return Err(finstack_quant_core::Error::Validation(
+                "Deterministic stochastic path produced non-finite PV or loss".into(),
+            ));
+        }
+        let mut result = StochasticPricingResult::new(
+            Money::new(pv, currency)?,
+            Money::new(loss, currency)?,
+            total_paths,
+            pricing_mode,
+        )
+        .with_unexpected_loss(Money::new(0.0, currency)?)
+        .with_expected_shortfall(Money::new(loss, currency)?, ES_CONFIDENCE);
+
+        let notional: f64 = instrument
+            .tranches
+            .tranches
+            .iter()
+            .map(|t| t.current_balance.amount())
+            .sum();
+        if notional > f64::EPSILON {
+            result.dirty_price = pv / notional * 100.0;
+            result.clean_price = result.dirty_price;
+        }
+        result.pv_std_error = 0.0;
+        result.pv_confidence_interval = (pv, pv);
+        result.unfunded_draw_path_fraction = if output.unfunded_draws { 1.0 } else { 0.0 };
+        result.expected_collateral_draws = Money::new(output.collateral_draws, currency)?;
+        if track_option_cost {
+            result.draw_option_cost = Money::new(output.draw_option_cost, currency)?;
+        }
+
+        let mut by_idx = vec![PathTrancheMetrics::default(); instrument.tranches.tranches.len()];
+        for (idx, metrics) in output.tranches {
+            if let Some(slot) = by_idx.get_mut(idx) {
+                *slot = metrics;
+            }
+        }
+        result.tranche_results = instrument
+            .tranches
+            .tranches
+            .iter()
+            .zip(by_idx)
+            .map(|(tranche, metrics)| {
+                let current_balance = tranche.current_balance.amount();
+                let price_pct = if current_balance > f64::EPSILON {
+                    metrics.pv / current_balance * 100.0
+                } else {
+                    0.0
+                };
+                let (wal, paths_with_principal) = match metrics.wal {
+                    Some(w) => (w, total_paths),
+                    None => (0.0, 0),
+                };
+                Ok(TranchePricingResult::new(
+                    tranche.id.to_string(),
+                    tranche.seniority,
+                    Money::new(metrics.pv, currency)?,
+                )
+                .with_price_pct(price_pct)
+                .with_subordination(
+                    tranche.effective_attach_pct(),
+                    tranche.effective_detach_pct(),
+                )
+                .with_risk_metrics(
+                    Money::new(metrics.loss, currency)?,
+                    Money::new(0.0, currency)?,
+                    Money::new(metrics.loss, currency)?,
+                )
+                .with_wal(wal)
+                .with_paths_with_principal(paths_with_principal)
+                .with_credit_duration(metrics.duration)
+                .with_draw_option_cost(Money::new(metrics.option_cost, currency)?))
+            })
             .collect::<Result<Vec<_>>>()?;
 
         Ok(result)
