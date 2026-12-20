@@ -315,26 +315,35 @@ impl JsHazardCurve {
             .map_err(to_js_err)
     }
 
-    /// Probability of default in `[t1, t2]`: `sp(t1) - sp(t2)`.
+    /// Probability, seen from the base date, of default in `[start, end]`: `sp(start) - sp(end)`.
     ///
     /// # Arguments
     ///
-    /// * `t1` - Start year fraction from `baseDate`.
-    /// * `t2` - End year fraction; must not precede `t1`.
+    /// * `start` - Interval start: years from `baseDate` (`number`) or an
+    ///   ISO-8601 date (`"YYYY-MM-DD"`, converted with the curve day count).
+    /// * `end` - Interval end in the same form as `start`; must not precede it.
     ///
     /// @returns Default probability in `[0, 1]`.
-    /// @throws If `t2 < t1`.
-    /// @param t1 - Start year fraction from `baseDate`.
-    /// @param t2 - End year fraction; must not precede `t1`.
+    /// @throws `TypeError` if the arguments are not numbers or strings, or mix
+    /// the two; `FinstackError` (kind `validation`) for a reversed interval, a
+    /// date before `baseDate` or a malformed date.
+    /// @param start - Interval start: years from `baseDate` (`number`) or an ISO-8601 date (`"YYYY-MM-DD"`, converted with the curve day count).
+    /// @param end - Interval end in the same form as `start`; must not precede it.
     #[wasm_bindgen(js_name = defaultProb)]
     pub fn default_prob(
         &self,
-        #[wasm_bindgen(unchecked_param_type = "number")] t1: JsValue,
-        #[wasm_bindgen(unchecked_param_type = "number")] t2: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "number | string")] start: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "number | string")] end: JsValue,
     ) -> Result<f64, JsValue> {
-        let t1 = js_f64(&t1, "t1")?;
-        let t2 = js_f64(&t2, "t2")?;
-        self.inner.default_prob(t1, t2).map_err(to_js_err)
+        match (js_time_point(&start, "start")?, js_time_point(&end, "end")?) {
+            (TimePoint::Years(t1), TimePoint::Years(t2)) => {
+                self.inner.default_prob(t1, t2).map_err(to_js_err)
+            }
+            (TimePoint::Date(d1), TimePoint::Date(d2)) => {
+                self.inner.default_prob_on_dates(d1, d2).map_err(to_js_err)
+            }
+            _ => Err(mixed_interval_error()),
+        }
     }
 
     /// Default probability conditional on survival to the start date.
@@ -345,26 +354,35 @@ impl JsHazardCurve {
     ///
     /// # Arguments
     ///
-    /// * `start` - ISO-8601 conditioning date (`"YYYY-MM-DD"`), converted with
-    ///   the curve day count; dates before `baseDate` are clamped to time zero.
-    /// * `end` - ISO-8601 end date on or after `start`. Equal dates return zero;
-    ///   the final hazard rate extends beyond the last knot.
+    /// * `start` - Conditioning point: years from `baseDate` (`number`) or an
+    ///   ISO-8601 date (`"YYYY-MM-DD"`) on or after `baseDate`, converted with
+    ///   the curve day count.
+    /// * `end` - End point in the same form as `start`, not before it. Equal
+    ///   points return zero; the final hazard rate extends beyond the last knot.
     ///
     /// @returns Conditional default probability as a decimal fraction in `[0, 1]`.
-    /// @throws `TypeError` for non-string inputs; `FinstackError` (kind
-    /// `validation`) for malformed or reversed dates, or a year fraction that
-    /// cannot be computed.
-    /// @param start - ISO-8601 conditioning date (`"YYYY-MM-DD"`), converted with the curve day count; dates before `baseDate` are clamped to time zero.
-    /// @param end - ISO-8601 end date on or after `start`. Equal dates return zero; the final hazard rate extends beyond the last knot.
+    /// @throws `TypeError` if the arguments are not numbers or strings, or mix
+    /// the two; `FinstackError` (kind `validation`) for malformed or reversed
+    /// points, a date before `baseDate`, or a year fraction that cannot be computed.
+    /// @param start - Conditioning point: years from `baseDate` (`number`) or an ISO-8601 date (`"YYYY-MM-DD"`) on or after `baseDate`, converted with the curve day count.
+    /// @param end - End point in the same form as `start`, not before it. Equal points return zero; the final hazard rate extends beyond the last knot.
     #[wasm_bindgen(js_name = conditionalDefaultProb)]
     pub fn conditional_default_prob(
         &self,
-        #[wasm_bindgen(unchecked_param_type = "string")] start: JsValue,
-        #[wasm_bindgen(unchecked_param_type = "string")] end: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "number | string")] start: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "number | string")] end: JsValue,
     ) -> Result<f64, JsValue> {
-        self.inner
-            .conditional_default_prob(js_date(&start, "start")?, js_date(&end, "end")?)
-            .map_err(to_js_err)
+        match (js_time_point(&start, "start")?, js_time_point(&end, "end")?) {
+            (TimePoint::Years(t1), TimePoint::Years(t2)) => self
+                .inner
+                .conditional_default_prob(t1, t2)
+                .map_err(to_js_err),
+            (TimePoint::Date(d1), TimePoint::Date(d2)) => self
+                .inner
+                .conditional_default_prob_on_dates(d1, d2)
+                .map_err(to_js_err),
+            _ => Err(mixed_interval_error()),
+        }
     }
 
     /// Copy of this curve with a different recovery rate (survival unchanged).
@@ -472,6 +490,11 @@ impl JsHazardCurve {
 }
 
 json_round_trip!(JsHazardCurve, HazardCurve, arc);
+
+/// The error for an interval given as one year fraction and one date.
+fn mixed_interval_error() -> JsValue {
+    js_sys::TypeError::new("give start and end both as year fractions or both as dates").into()
+}
 
 #[cfg(test)]
 mod tests {

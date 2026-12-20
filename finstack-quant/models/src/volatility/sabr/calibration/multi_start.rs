@@ -87,20 +87,22 @@ impl RejectedSabrStarts {
         }
     }
 
-    fn no_acceptable_error(&self, path: &str) -> Error {
+    fn no_acceptable_error(&self, path: &str, tolerance: f64) -> Error {
         let best = self.best_rejected.as_ref().map_or_else(
-            || "best_rejected_residual=none".to_string(),
+            || "no start produced a finite fit".to_string(),
             |(score, reason, iterations)| {
                 format!(
-                    "best_rejected_residual={score:.6e}, best_rejected_reason={reason:?}, \
-                     best_rejected_iterations={iterations}"
+                    "the closest start ends with residual {score:.3e} after {iterations} \
+                     iterations ({reason:?})"
                 )
             },
         );
         Error::Calibration {
             message: format!(
-                "no acceptable deterministic {path} start; rejected_starts={}, \
-                 solver_failures={}; {best}",
+                "no deterministic {path} start fits every quote within the relative \
+                 tolerance {tolerance:.1e}; {best}. If that fit is close enough, raise the \
+                 calibrator's tolerance; otherwise check the quotes \
+                 (rejected_starts={}, solver_failures={})",
                 self.rejected_starts, self.solver_failures
             ),
             category: "sabr_multi_start".to_string(),
@@ -181,7 +183,7 @@ pub(super) fn select_sabr_start(
     }
 
     let Some((_score, solution, winning_start, physical)) = best else {
-        return Err(rejected.no_acceptable_error(path));
+        return Err(rejected.no_acceptable_error(path, residual_tolerance));
     };
 
     Ok(SabrMultiStartResult {

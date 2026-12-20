@@ -543,6 +543,11 @@ class CheckCoverage(TypedDict):
     """
     Number of probe locations actually evaluated.
     """
+    gaps: list[str]
+    """
+    Locations this family could not evaluate, each with the reason. At
+    most `required - evaluated` entries; empty when every probe ran.
+    """
     required: int
     """
     Number of locations required to complete the selected checks.
@@ -3958,7 +3963,6 @@ class ArbitrageReportDict(TypedDict):
     Aggregated arbitrage report for a volatility surface.
     """
 
-    calendar_coverage_gaps: list[str]
     counts_by_type: dict[str, int]
     coverage: list[CheckCoverage]
     status: ArbitrageStatus

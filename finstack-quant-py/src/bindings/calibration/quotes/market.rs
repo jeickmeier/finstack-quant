@@ -2,7 +2,7 @@
 
 use super::rates_vol::{PyCdsQuote, PyRateQuote, PyVolQuote, extract_pillar};
 use crate::bindings::core::currency::extract_currency;
-use crate::bindings::core::market_data::scalars::extract_market_scalar;
+use crate::bindings::core::market_data::scalars::{PyInflationIndex, extract_market_scalar};
 use crate::bindings::core::money::decimal_to_py;
 use crate::bindings::date_utils::{date_to_py, py_to_date};
 use crate::bindings::extract::{self, extract_basis_points};
@@ -348,6 +348,11 @@ pub(crate) fn extract_market_datum(
     }
     if let Ok(datum) = obj.cast::<PyPriceDatum>() {
         return Ok(MarketDatum::Price(datum.borrow().inner.clone()));
+    }
+    if let Ok(index) = obj.cast::<PyInflationIndex>() {
+        return Ok(MarketDatum::InflationFixings(
+            (*index.borrow().inner).clone(),
+        ));
     }
     py_to_serde(py, obj, "market datum (expected {\"kind\": ..., ...})")
 }

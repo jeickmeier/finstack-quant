@@ -359,33 +359,43 @@ class HazardCurve:
         """
         ...
 
-    def default_prob(self, t1: float, t2: float) -> float:
+    def default_prob(self, start: float | DateLike, end: float | DateLike) -> float:
         """
-        Probability of default in ``[t1, t2]``: ``sp(t1) - sp(t2)``.
+        Probability, seen from the base date, of default in ``[start, end]``: ``sp(start) - sp(end)``.
 
         Parameters
         ----------
-        t1 : float
-            Start year fraction.
-        t2 : float
-            End year fraction; must not precede ``t1``.
+        start : float or datetime.date or str
+            Interval start, as years from ``base_date`` or as a date (converted
+            with the curve day count).
+        end : float or datetime.date or str
+            Interval end in the same form as ``start``; must not precede it.
 
         Returns
         -------
         float
-            Default probability.
+            Default probability as a decimal fraction in [0, 1].
 
         Raises
         ------
         TypeError
-            Boolean values, including NumPy booleans, are invalid for real numeric inputs.
+            If the arguments mix a year fraction and a date, or either is
+            neither a real number nor a date; booleans are rejected.
         ValueError
-            If ``t2 < t1``.
+            If ``end`` precedes ``start``, a date precedes ``base_date``, or a
+            date is malformed.
+
+        Examples
+        --------
+        >>> from finstack_quant.core.market_data import HazardCurve
+        >>> curve = HazardCurve.flat("FLAT", "2025-01-01", 0.02, 0.4, "act_365f")
+        >>> round(curve.default_prob(1.0, 2.0), 6), round(curve.default_prob("2026-01-01", "2027-01-01"), 6)
+        (0.019409, 0.019409)
         """
         ...
 
-    def conditional_default_prob(self, start: DateLike, end: DateLike) -> float:
-        """Default probability conditional on survival to the start date.
+    def conditional_default_prob(self, start: float | DateLike, end: float | DateLike) -> float:
+        """Default probability conditional on survival to the start.
 
         Integrates the piecewise-constant annual hazard directly, preserving
         small probabilities even when unconditional survival has underflowed.
@@ -394,12 +404,12 @@ class HazardCurve:
 
         Parameters
         ----------
-        start : datetime.date or str
-            Conditioning date, converted with the curve day count. Dates before
-            ``base_date`` are clamped to time zero.
-        end : datetime.date or str
-            End date on or after ``start``. Equal dates give zero; the final
-            hazard rate extends beyond the last knot.
+        start : float or datetime.date or str
+            Conditioning point, as years from ``base_date`` or as a date on or
+            after ``base_date`` (converted with the curve day count).
+        end : float or datetime.date or str
+            End point in the same form as ``start``, not before it. Equal
+            points give zero; the final hazard rate extends beyond the last knot.
 
         Returns
         -------
@@ -409,10 +419,11 @@ class HazardCurve:
         Raises
         ------
         ValueError
-            If a date is malformed, ``end`` precedes ``start``, or the curve
-            day count cannot compute either date's year fraction.
+            If a date is malformed, ``end`` precedes ``start``, a date precedes
+            ``base_date``, or the curve day count cannot compute a year fraction.
         TypeError
-            If either argument is not a supported date or ISO date string.
+            If the arguments mix a year fraction and a date, or either is
+            neither a real number nor a supported date.
         """
         ...
 

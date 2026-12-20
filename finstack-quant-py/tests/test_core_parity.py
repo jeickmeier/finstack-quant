@@ -1334,8 +1334,24 @@ def test_hazard_conditional_default_prob_survives_low_unconditional_survival(rat
         curve.conditional_default_prob(end, start)
     with pytest.raises(ValueError, match="Invalid date 'not-a-date'"):
         curve.conditional_default_prob("not-a-date", end)
-    with pytest.raises(TypeError):
-        curve.conditional_default_prob(1.0, end)  # type: ignore[arg-type]
+    with pytest.raises(TypeError, match="both as year fractions or both as dates"):
+        curve.conditional_default_prob(1.0, end)
+
+
+def test_hazard_default_probabilities_take_years_or_dates() -> None:
+    # Flat 2%: one year conditional on survival is 1 - exp(-0.02); the second
+    # year seen from the base date is exp(-0.02) * (1 - exp(-0.02)).
+    curve = HazardCurve.flat("FLAT", "2025-01-01", 0.02, 0.4, "act_365f")
+    one_year, two_years = date(2026, 1, 1), date(2027, 1, 1)
+
+    assert curve.conditional_default_prob(1.0, 2.0) == pytest.approx(0.019801326693244747, rel=1e-13, abs=0.0)
+    assert curve.conditional_default_prob(one_year, two_years) == pytest.approx(
+        0.019801326693244747, rel=1e-13, abs=0.0
+    )
+    assert curve.default_prob(1.0, 2.0) == pytest.approx(0.01940923415443214, rel=1e-13, abs=0.0)
+    assert curve.default_prob(one_year, two_years) == pytest.approx(0.01940923415443214, rel=1e-13, abs=0.0)
+    with pytest.raises(TypeError, match="both as year fractions or both as dates"):
+        curve.default_prob(1.0, two_years)
 
 
 def test_insert_price_preserves_large_int_and_money_handles() -> None:

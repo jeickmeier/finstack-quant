@@ -193,14 +193,19 @@ impl Grid {
                     .filter(|v| v.violation_type == kind)
                     .cloned()
                     .collect();
-                coverage.push(CheckCoverage::new(family, count, count, &selected));
+                coverage.push(CheckCoverage::new(
+                    family,
+                    count,
+                    count,
+                    &selected,
+                    Vec::new(),
+                ));
             }
         }
         Ok(ArbitrageReport::from_violations(
             "sabr-smile".into(),
             violations,
             coverage,
-            Vec::new(),
         ))
     }
 

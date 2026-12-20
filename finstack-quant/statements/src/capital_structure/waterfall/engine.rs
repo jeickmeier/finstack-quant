@@ -868,9 +868,8 @@ pub(crate) fn execute_waterfall(
                             ReserveTargetSpec::MonthsOfDebtService { months } => {
                                 let factor = f64::from(*months) / period_months;
                                 paid_ds.checked_mul_f64(factor)?.round(
-                                    u32::from(cash_currency.decimals()),
                                     finstack_quant_core::config::RoundingMode::MidpointAwayFromZero,
-                                )?
+                                )
                             }
                         };
 
@@ -942,9 +941,8 @@ pub(crate) fn execute_waterfall(
                                 let to_trap = excess
                                     .checked_mul_f64(effective_trap_fraction)?
                                     .round(
-                                    u32::from(cash_currency.decimals()),
                                     finstack_quant_core::config::RoundingMode::MidpointAwayFromZero,
-                                )?;
+                                );
                                 let to_trap = if to_trap.amount_decimal() > excess.amount_decimal()
                                 {
                                     excess
@@ -1016,10 +1014,7 @@ pub(crate) fn execute_waterfall(
                                     ps.rule.source, context.period_id
                                 ))
                             })?
-                            .round(
-                                u32::from(cash_currency.decimals()),
-                                finstack_quant_core::config::RoundingMode::MidpointAwayFromZero,
-                            )?;
+                            .round(finstack_quant_core::config::RoundingMode::MidpointAwayFromZero);
                         let mut excess = spendable_excess(remaining_cash, min_cash)?;
                         if let Some(window_days) = ps.rule.reinvestment_window_days {
                             let (_, period_end) = context
@@ -1215,10 +1210,9 @@ pub(crate) fn execute_waterfall(
                 if untargeted_trap_fraction > 0.0
                     && excess.amount_decimal() > rust_decimal::Decimal::ZERO
                 {
-                    let trapped = excess.checked_mul_f64(untargeted_trap_fraction)?.round(
-                        u32::from(cash_currency.decimals()),
-                        finstack_quant_core::config::RoundingMode::MidpointAwayFromZero,
-                    )?;
+                    let trapped = excess
+                        .checked_mul_f64(untargeted_trap_fraction)?
+                        .round(finstack_quant_core::config::RoundingMode::MidpointAwayFromZero);
                     let trapped = if trapped.amount_decimal() > excess.amount_decimal() {
                         excess
                     } else {

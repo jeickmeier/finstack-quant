@@ -54,11 +54,23 @@ def _rpi_envelope(rate: float, method: str | dict[str, object], lag: str = "none
         InflationExpectedRelease("2026-01-01", "2026-02-15", "2025-01-15")
     ])
     discount = DiscountCurve.flat("GBP-SONIA", "2025-01-15", 0.0, "act_365f")
-    return CalibrationEnvelope(
-        plan,
-        [quote, {"kind": "inflation_fixings", **json.loads(index.to_json())}],
-        [{"kind": "discount_curve", **json.loads(discount.to_json())}],
+    return CalibrationEnvelope(plan, [quote, index], [{"kind": "discount_curve", **json.loads(discount.to_json())}])
+
+
+def test_an_inflation_index_is_a_typed_market_datum() -> None:
+    """A typed InflationIndex enters an envelope as the same datum as its tagged dict."""
+    typed = _rpi_envelope(0.02, "bootstrap")
+    index = InflationIndex("UK-RPI", [], "GBP", "2025-01-15").with_expected_releases([
+        InflationExpectedRelease("2026-01-01", "2026-02-15", "2025-01-15")
+    ])
+    tagged = CalibrationEnvelope(
+        typed.plan,
+        [typed.market_data[0], {"kind": "inflation_fixings", **json.loads(index.to_json())}],
+        typed.prior_market,
     )
+
+    assert typed.market_data[1]["kind"] == "inflation_fixings"
+    assert typed.to_json() == tagged.to_json()
 
 
 @pytest.mark.parametrize(

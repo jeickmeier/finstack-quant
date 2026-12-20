@@ -896,10 +896,7 @@ impl HazardCurve {
             HazardIntegral::Finite(v) => v,
             HazardIntegral::Overflow => return Ok(0.0),
         };
-        let cond_pd = match self.integrate_local(t1, t2)? {
-            HazardIntegral::Finite(v) => hazard_to_pd(v)?,
-            HazardIntegral::Overflow => 1.0,
-        };
+        let cond_pd = self.conditional_default_prob(t1, t2)?;
         if exact_f64_eq(cond_pd, 0.0) {
             return Ok(0.0);
         }
@@ -911,10 +908,62 @@ impl HazardCurve {
         Ok(pd.clamp(0.0, 1.0))
     }
 
+    /// Unconditional default probability between two dates, `S(start) - S(end)`.
+    ///
+    /// The date form of [`Self::default_prob`]: the probability, seen from the
+    /// base date, that default happens after `start` and by `end`.
+    ///
+    /// # Arguments
+    ///
+    /// * `start` - Interval start on or after [`base_date`](Self::base_date).
+    /// * `end` - Interval end on or after `start`. Equal dates return `0.0`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `start < base_date()`, `end < start`, day-count
+    /// mapping fails, or local integration underflows a positive contribution.
+    #[must_use = "computed default probability should not be discarded"]
+    pub fn default_prob_on_dates(&self, start: Date, end: Date) -> crate::Result<f64> {
+        let survival = self.sp_on_date(start)?;
+        let conditional = self.conditional_default_prob_on_dates(start, end)?;
+        Ok((survival * conditional).clamp(0.0, 1.0))
+    }
+
+    /// Default probability on `[t1, t2]` conditional on survival to `t1`.
+    ///
+    /// Evaluates `1 - exp(-∫_{t1}^{t2} λ(u) du)` over the local intensity
+    /// intervals, so a small probability stays accurate after a long history.
+    ///
+    /// # Arguments
+    ///
+    /// * `t1` - Finite non-negative conditioning year fraction (`t1 >= 0.0`).
+    /// * `t2` - Finite end year fraction (`t2 >= t1`). Equal times return `0.0`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `t1` or `t2` is non-finite, `t1 < 0.0`, `t2 < t1`,
+    /// or local integration underflows a positive contribution.
+    #[must_use = "computed conditional default probability should not be discarded"]
+    pub fn conditional_default_prob(&self, t1: f64, t2: f64) -> crate::Result<f64> {
+        if !t1.is_finite() || !t2.is_finite() || t1 < 0.0 || t2 < t1 {
+            return Err(crate::Error::Validation(format!(
+                "conditional_default_prob requires finite 0 <= t1 <= t2 (got t1={t1}, t2={t2})"
+            )));
+        }
+        if exact_f64_eq(t1, t2) {
+            return Ok(0.0);
+        }
+        match self.integrate_local(t1, t2)? {
+            HazardIntegral::Finite(v) => hazard_to_pd(v),
+            HazardIntegral::Overflow => Ok(1.0),
+        }
+    }
+
     /// Default probability between two dates, conditional on survival to `start`.
     ///
-    /// Evaluates `1 - exp(-∫_{start}^{end} λ(u) du)` directly over the local
-    /// intensity intervals (using the retained source clock when conditioned).
+    /// The date form of [`Self::conditional_default_prob`]. Evaluates
+    /// `1 - exp(-∫_{start}^{end} λ(u) du)` directly over the local intensity
+    /// intervals (using the retained source clock when conditioned).
     ///
     /// # Arguments
     ///
@@ -926,7 +975,7 @@ impl HazardCurve {
     /// Returns an error if `start < base_date()`, `end < start`, day-count
     /// mapping fails, or local integration underflows a positive contribution.
     #[must_use = "computed conditional default probability should not be discarded"]
-    pub fn conditional_default_prob(&self, start: Date, end: Date) -> crate::Result<f64> {
+    pub fn conditional_default_prob_on_dates(&self, start: Date, end: Date) -> crate::Result<f64> {
         let (_, _, integral) = self.integrated_between_dates_classified(start, end)?;
         match integral {
             HazardIntegral::Finite(v) => hazard_to_pd(v),

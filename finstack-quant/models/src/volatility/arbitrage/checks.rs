@@ -247,13 +247,14 @@ pub(super) fn calendar_violations(
 }
 
 /// Count sampled Dupire densities and time slopes independently.
-pub(super) fn local_vol_probes(
-    surface: &VolSurface,
-    forwards: &[f64],
-) -> [(usize, Vec<ArbitrageViolation>); 2] {
+/// One local-volatility probe family: evaluated count, breaches and the
+/// locations it could not evaluate.
+pub(super) type ProbeFamily = (usize, Vec<ArbitrageViolation>, Vec<String>);
+
+pub(super) fn local_vol_probes(surface: &VolSurface, forwards: &[f64]) -> [ProbeFamily; 2] {
     let expiries = surface.expiries();
     let strikes = surface.secondary_values();
-    let mut results = [(0, Vec::new()), (0, Vec::new())];
+    let mut results = [(0, Vec::new(), Vec::new()), (0, Vec::new(), Vec::new())];
     for (ei, &t) in expiries.iter().enumerate() {
         for (si, &strike) in strikes.iter().enumerate() {
             let density = node_density(surface, forwards[ei], ei, si);
@@ -265,24 +266,38 @@ pub(super) fn local_vol_probes(
                 strike,
                 ImpliedWingPolicy::Strict,
             );
-            for ((count, findings), (value, label, zero_allowed)) in results.iter_mut().zip([
-                (density, "Nonpositive Dupire density", false),
-                (slope, "Negative total variance slope", true),
-            ]) {
-                if let Some(v) = value.filter(|v| v.is_finite()) {
-                    *count += 1;
-                    if v < 0.0 || (!zero_allowed && v == 0.0) {
-                        findings.push(ArbitrageViolation {
-                            violation_type: ArbitrageType::LocalVolDensity,
-                            location: ViolationLocation {
-                                strike,
-                                expiry: t,
-                                adjacent_expiry: None,
-                            },
-                            magnitude: v.abs(),
-                            description: format!("{label} at T={t:.4}, K={strike:.2}: {v:.2e}"),
-                        });
-                    }
+            for ((count, findings, gaps), (value, label, zero_allowed, missing)) in
+                results.iter_mut().zip([
+                    (
+                        density,
+                        "Nonpositive Dupire density",
+                        false,
+                        "the strike has no quoted neighbour on both sides",
+                    ),
+                    (
+                        slope,
+                        "Negative total variance slope",
+                        true,
+                        "no neighbouring expiry is quoted at this forward moneyness",
+                    ),
+                ])
+            {
+                let Some(v) = value.filter(|v| v.is_finite()) else {
+                    gaps.push(format!("T={t:.4}, K={strike:.2}: {missing}"));
+                    continue;
+                };
+                *count += 1;
+                if v < 0.0 || (!zero_allowed && v == 0.0) {
+                    findings.push(ArbitrageViolation {
+                        violation_type: ArbitrageType::LocalVolDensity,
+                        location: ViolationLocation {
+                            strike,
+                            expiry: t,
+                            adjacent_expiry: None,
+                        },
+                        magnitude: v.abs(),
+                        description: format!("{label} at T={t:.4}, K={strike:.2}: {v:.2e}"),
+                    });
                 }
             }
         }
@@ -361,7 +376,7 @@ mod tests {
         assert!(
             probes
                 .iter()
-                .all(|(count, violations)| *count > 0 && violations.is_empty()),
+                .all(|(count, violations, _)| *count > 0 && violations.is_empty()),
             "positive fixed-moneyness slopes must pass: {probes:?}"
         );
     }
@@ -418,7 +433,7 @@ mod tests {
         let run = |surface: &VolSurface, forwards: &[f64]| {
             local_vol_probes(surface, forwards)
                 .iter()
-                .map(|(_, findings)| findings.len())
+                .map(|(_, findings, _)| findings.len())
                 .sum::<usize>()
         };
         let actual = [

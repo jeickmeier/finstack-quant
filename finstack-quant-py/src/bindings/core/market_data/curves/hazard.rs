@@ -170,13 +170,17 @@ impl PyHazardCurve {
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.hazard", "HazardCurve.default_prob")]
-    #[pyo3(text_signature = "($self, t1, t2)")]
-    fn default_prob(
-        &self,
-        #[pyo3(from_py_with = real)] t1: f64,
-        #[pyo3(from_py_with = real)] t2: f64,
-    ) -> PyResult<f64> {
-        self.inner.default_prob(t1, t2).map_err(core_to_py)
+    #[pyo3(text_signature = "($self, start, end)")]
+    fn default_prob(&self, start: &Bound<'_, PyAny>, end: &Bound<'_, PyAny>) -> PyResult<f64> {
+        match (extract_time_point(start)?, extract_time_point(end)?) {
+            (TimePoint::Years(t1), TimePoint::Years(t2)) => {
+                self.inner.default_prob(t1, t2).map_err(core_to_py)
+            }
+            (TimePoint::Date(d1), TimePoint::Date(d2)) => {
+                self.inner.default_prob_on_dates(d1, d2).map_err(core_to_py)
+            }
+            _ => Err(mixed_interval_error()),
+        }
     }
 
     #[doc = crate::bindings::pydoc::pydoc!(
@@ -189,9 +193,17 @@ impl PyHazardCurve {
         start: &Bound<'_, PyAny>,
         end: &Bound<'_, PyAny>,
     ) -> PyResult<f64> {
-        self.inner
-            .conditional_default_prob(py_to_date(start)?, py_to_date(end)?)
-            .map_err(core_to_py)
+        match (extract_time_point(start)?, extract_time_point(end)?) {
+            (TimePoint::Years(t1), TimePoint::Years(t2)) => self
+                .inner
+                .conditional_default_prob(t1, t2)
+                .map_err(core_to_py),
+            (TimePoint::Date(d1), TimePoint::Date(d2)) => self
+                .inner
+                .conditional_default_prob_on_dates(d1, d2)
+                .map_err(core_to_py),
+            _ => Err(mixed_interval_error()),
+        }
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.hazard", "HazardCurve.with_recovery_rate")]
@@ -246,3 +258,10 @@ wire_methods!(
     module = "finstack_quant.core.market_data._curves.hazard",
     arc
 );
+
+/// The error for an interval given as one year fraction and one date.
+fn mixed_interval_error() -> PyErr {
+    pyo3::exceptions::PyTypeError::new_err(
+        "give start and end both as year fractions or both as dates",
+    )
+}

@@ -105,6 +105,13 @@
           "minimum": 0,
           "type": "integer"
         },
+        "gaps": {
+          "description": "Locations this family could not evaluate, each with the reason. At\nmost `required - evaluated` entries; empty when every probe ran.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "required": {
           "description": "Number of locations required to complete the selected checks.",
           "format": "uint",
@@ -121,7 +128,8 @@
         "evaluated",
         "required",
         "breaches",
-        "status"
+        "status",
+        "gaps"
       ],
       "type": "object"
     },
@@ -161,13 +169,13 @@
   "description": "Aggregated arbitrage report for a volatility surface.",
   "examples": [
     {
-      "calendar_coverage_gaps": [],
       "counts_by_type": {},
       "coverage": [
         {
           "breaches": 0,
           "check": "volatility_bounds",
           "evaluated": 4,
+          "gaps": [],
           "required": 4,
           "status": "passed"
         }
@@ -178,12 +186,6 @@
     }
   ],
   "properties": {
-    "calendar_coverage_gaps": {
-      "items": {
-        "type": "string"
-      },
-      "type": "array"
-    },
     "counts_by_type": {
       "additionalProperties": {
         "format": "uint",
@@ -216,7 +218,6 @@
     "violations",
     "status",
     "coverage",
-    "calendar_coverage_gaps",
     "counts_by_type"
   ],
   "title": "ArbitrageReport",

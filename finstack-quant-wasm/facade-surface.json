@@ -1041,6 +1041,7 @@
       "free",
       "ratio",
       "round",
+      "roundToScale",
       "toJson",
       "toString"
     ],

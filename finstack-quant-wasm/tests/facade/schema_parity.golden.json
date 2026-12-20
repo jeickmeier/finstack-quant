@@ -8375,7 +8375,7 @@
             "$id": "https://finstack_quant.dev/schemas/models/1/arbitrage_report.schema.json",
             "type_name": "ArbitrageReport",
             "kind": "output",
-            "bytes": 6897
+            "bytes": 7036
           },
           {
             "domain": "models",

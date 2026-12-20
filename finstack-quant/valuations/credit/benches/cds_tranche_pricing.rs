@@ -281,7 +281,7 @@ fn capture_case(
                 let weight = index.get_issuer_weight(id).expect("known pool member");
                 let recovery = index.get_issuer_recovery(id).expect("known pool member");
                 let pd = curve
-                    .conditional_default_prob(as_of, tranche.maturity)
+                    .conditional_default_prob_on_dates(as_of, tranche.maturity)
                     .expect("issuer default probability");
                 json!({
                     "id": id,

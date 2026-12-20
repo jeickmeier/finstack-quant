@@ -734,11 +734,11 @@ fn fa3_t1_money_checked_arithmetic_rounding_formatting_and_config() -> Res {
     assert!(Money::new_with_config(0.001, USD, &cfg)?.amount_decimal() == Decimal::new(1, 2));
     assert!(Money::new_with_config(0.001, EUR, &cfg)?.amount_decimal() == Decimal::new(1, 3));
     let (p, n) = (ms("2.5", USD), ms("-2.5", USD));
-    assert!(p.round(0, Bankers)?.amount_decimal() == Decimal::from(2));
-    assert!(p.round(0, MidpointAwayFromZero)?.amount_decimal() == Decimal::from(3));
-    assert!(p.round(0, TowardZero)?.amount_decimal() == Decimal::from(2));
-    assert!(n.round(0, Floor)?.amount_decimal() == Decimal::from(-3));
-    assert!(n.round(0, Ceil)?.amount_decimal() == Decimal::from(-2));
+    assert!(p.round_to_scale(0, Bankers)?.amount_decimal() == Decimal::from(2));
+    assert!(p.round_to_scale(0, MidpointAwayFromZero)?.amount_decimal() == Decimal::from(3));
+    assert!(p.round_to_scale(0, TowardZero)?.amount_decimal() == Decimal::from(2));
+    assert!(n.round_to_scale(0, Floor)?.amount_decimal() == Decimal::from(-3));
+    assert!(n.round_to_scale(0, Ceil)?.amount_decimal() == Decimal::from(-2));
     let opts = FormatOpts::new(Some(2), Some(true), Some(","), Some(Bankers))?;
     let bare = FormatOpts::new(Some(2), Some(false), Some(","), Some(Bankers))?;
     assert!(Money::new(1_234_567.895, USD)?.format_with(opts) == "USD 1,234,567.90");

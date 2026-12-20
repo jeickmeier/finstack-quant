@@ -115,19 +115,6 @@ class ArbitrageReport(_FactoryOnly):
         ...
 
     @property
-    def calendar_coverage_gaps(self) -> list[str]:
-        """Identify adjacent expiry pairs with insufficient shared forward-moneyness support.
-
-        Returns
-        -------
-        list[str]
-            One explanation per pair with fewer than two shared moneyness probes. Empty when coverage was complete or not requested.
-
-        This property does not raise.
-        """
-        ...
-
-    @property
     def violations(self) -> list[_ArbitrageViolation]:
         """
         Violation rows as serde dicts, in native evaluation order.
@@ -151,7 +138,9 @@ class ArbitrageReport(_FactoryOnly):
         Returns
         -------
         list[CheckCoverage]
-            Evaluated and required counts and the resulting status per selected family.
+            Evaluated and required counts, the resulting status and the
+            locations that could not be evaluated (``gaps``, each with its
+            reason) per selected family.
 
         Notes
         -----
@@ -361,7 +350,7 @@ def check_surface(surface: VolSurface, config: ArbitrageCheckConfig) -> Arbitrag
     -------
     ArbitrageReport
         Typed report carrying the surface id in ``vol_surface_id``, with
-        ``status``, ``total_violations``, ``coverage``, ``calendar_coverage_gaps``, ``counts_by_type``,
+        ``status``, ``total_violations``, ``coverage`` (with each check's ``gaps``), ``counts_by_type``,
         ``violations`` and ``to_pandas()`` / ``to_arrow()``.
 
     Raises

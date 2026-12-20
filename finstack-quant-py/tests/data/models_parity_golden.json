@@ -1720,13 +1720,13 @@
     true
   ],
   "volatility.arbitrage": {
-    "calendar_coverage_gaps": [],
     "counts_by_type": {},
     "coverage": [
       {
         "breaches": 0,
         "check": "butterfly_density",
         "evaluated": 6,
+        "gaps": [],
         "required": 6,
         "status": "passed"
       },
@@ -1734,6 +1734,7 @@
         "breaches": 0,
         "check": "calendar_spread",
         "evaluated": 5,
+        "gaps": [],
         "required": 5,
         "status": "passed"
       },
@@ -1741,6 +1742,7 @@
         "breaches": 0,
         "check": "dupire_density",
         "evaluated": 10,
+        "gaps": [],
         "required": 10,
         "status": "passed"
       },
@@ -1748,6 +1750,7 @@
         "breaches": 0,
         "check": "dupire_time_slope",
         "evaluated": 10,
+        "gaps": [],
         "required": 10,
         "status": "passed"
       }

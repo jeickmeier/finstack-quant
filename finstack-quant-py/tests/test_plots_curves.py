@@ -45,6 +45,24 @@ def test_projection_derivative_samples_both_sides_of_jump(ax: Axes) -> None:
     assert isinstance(ax.yaxis.get_major_formatter(), PercentFormatter)
 
 
+def test_forward_curve_draws_extrapolation_to_the_requested_maturity(ax: Axes) -> None:
+    curve = ForwardCurve(
+        "F",
+        "2025-01-01",
+        [(0.0, 1.0), (0.5, 0.985), (2.0, 0.92)],
+        day_count="act_360",
+        interp="log_linear",
+        extrapolation="extend",
+    )
+    plots.forward_curve(curve, until=4.0, ax=ax)
+    times = np.asarray(ax.lines[0].get_xdata(), dtype=float)
+    assert times[0] == 0
+    assert times[-1] == 4
+    assert np.asarray(ax.lines[0].get_ydata()).tolist() == [curve.instantaneous_forward(float(t)) for t in times]
+    with pytest.raises(ValueError, match="until must be after the first knot"):
+        plots.forward_curve(curve, until=0.0, ax=ax)
+
+
 def test_cpi_growth_and_index_points_use_different_units(ax: Axes) -> None:
     cpi = InflationCurve(
         "CPI",

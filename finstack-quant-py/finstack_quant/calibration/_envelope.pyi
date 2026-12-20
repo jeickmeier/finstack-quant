@@ -16,6 +16,7 @@ from finstack_quant.calibration._quotes.rates_vol import (
 )
 
 from finstack_quant._wire.calibration import StepParams as StepParamsWire
+from finstack_quant.core.market_data import InflationIndex
 from finstack_quant.calibration._step_params import StepParams
 
 class CalibrationStep:
@@ -431,6 +432,7 @@ class CalibrationEnvelope:
             | CdsTrancheQuote
             | FxSpotDatum
             | PriceDatum
+            | InflationIndex
             | dict[str, Any]
         ],
         prior_market: list[dict[str, Any]] | None = None,
@@ -441,8 +443,9 @@ class CalibrationEnvelope:
         ----------
         plan : CalibrationPlan
             Plain plan whose quote IDs resolve in ``market_data``.
-        market_data : list[RateQuote | CdsQuote | VolQuote | InflationQuote | XccyQuote | CdsTrancheQuote | FxSpotDatum | PriceDatum | dict[str, Any]]
-            Flat market data: typed quotes and datums or ``{"kind": ...}`` dicts.
+        market_data : list[RateQuote | CdsQuote | VolQuote | InflationQuote | XccyQuote | CdsTrancheQuote | FxSpotDatum | PriceDatum | InflationIndex | dict[str, Any]]
+            Flat market data: typed quotes and datums, ``InflationIndex``
+            fixings, or ``{"kind": ...}`` dicts.
             Dividend schedules use ``{"kind": "dividend_schedule", "id": ...,
             "underlying": ..., "share_basis": ..., "events": [...], "currency": ...}``
             with a security and share basis. Each event supplies a unique event ID,

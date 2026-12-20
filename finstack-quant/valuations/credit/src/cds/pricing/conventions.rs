@@ -288,7 +288,7 @@ pub(super) fn sp_cond_to_with_asof(
         return Ok(1.0);
     }
     if sp_asof > credit::SURVIVAL_PROBABILITY_FLOOR {
-        Ok(1.0 - surv.conditional_default_prob(as_of, date)?)
+        Ok(1.0 - surv.conditional_default_prob_on_dates(as_of, date)?)
     } else {
         Ok(0.0) // Already defaulted (or effectively defaulted) by as_of
     }

@@ -17,6 +17,27 @@
   osv-scanner 2.8. Ruff's newly stable `PLR0917` is ignored alongside
   `PLR0913`.
 
+### Library fixes found by the notebook review
+
+- **`Money.round(mode)`** rounds to the currency's minor units (two decimals
+  for USD, none for JPY). Rounding to another scale is
+  `round_to_scale(scale, mode)` (WASM `roundToScale`). Rust callers of
+  `Money::round(scale, mode)` move to `Money::round_to_scale`.
+- **`HazardCurve.default_prob` and `conditional_default_prob`** both take
+  years or dates in Python and WASM. Rust adds
+  `conditional_default_prob(t1, t2)` in years and renames the date form to
+  `conditional_default_prob_on_dates`, beside the new
+  `default_prob_on_dates`.
+- **Volatility surface checks** list, on each coverage row, the points that
+  could not be evaluated and why (`gaps`). `ArbitrageReport` no longer has
+  `calendar_coverage_gaps`; calendar gaps sit on the `calendar_spread` row.
+- **SABR calibration errors** state the relative tolerance, the closest fit
+  and that the calibrator's tolerance can be raised.
+- **`InflationIndex`** is accepted directly in a Python `CalibrationEnvelope`'s
+  market data, in place of a dictionary tagged `inflation_fixings`.
+- **`plots.forward_curve(..., until=...)`** draws a projection curve past its
+  last knot to show its extrapolation.
+
 ### Notebooks replace the documentation site's lessons
 
 - **Every example notebook is a page** on the documentation site, with its

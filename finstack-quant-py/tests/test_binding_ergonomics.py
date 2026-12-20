@@ -49,8 +49,8 @@ class TestVersion:
 
 def test_signatures_show_the_receiver_only_on_unbound_methods() -> None:
     amount = Money(1, "USD")
-    assert str(inspect.signature(Money.round)) == "(self, /, scale, mode)"
-    assert str(inspect.signature(amount.round)) == "(scale, mode)"
+    assert str(inspect.signature(Money.round_to_scale)) == "(self, /, scale, mode)"
+    assert str(inspect.signature(amount.round_to_scale)) == "(scale, mode)"
     assert str(inspect.signature(Money.zero)) == "(currency)"
 
     builder = ModelBuilder("signatures").periods("2025Q1..Q1").value("revenue", [("2025Q1", 100.0)])

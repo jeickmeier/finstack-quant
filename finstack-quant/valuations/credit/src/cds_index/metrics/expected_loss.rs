@@ -46,7 +46,8 @@ impl MetricCalculator for ExpectedLossCalculator {
                 let hazard = context
                     .curves
                     .get_hazard(constituent.credit.credit_curve_id.as_str())?;
-                let default_prob = hazard.conditional_default_prob(as_of, index.premium_leg.end)?;
+                let default_prob =
+                    hazard.conditional_default_prob_on_dates(as_of, index.premium_leg.end)?;
                 let lgd = 1.0 - constituent.credit.recovery_rate;
                 weighted_el += (constituent.weight / sum_w) * default_prob * lgd;
             }
@@ -58,7 +59,8 @@ impl MetricCalculator for ExpectedLossCalculator {
         let hazard = context
             .curves
             .get_hazard(index.protection_leg.credit_curve_id.as_str())?;
-        let default_prob = hazard.conditional_default_prob(as_of, index.premium_leg.end)?;
+        let default_prob =
+            hazard.conditional_default_prob_on_dates(as_of, index.premium_leg.end)?;
         let lgd = 1.0 - index.protection_leg.recovery_rate;
 
         Ok(notional * default_prob * lgd)

@@ -808,7 +808,9 @@ test('calendar acceptance uses forward moneyness and the configured tolerance', 
     total_variance_abs_tol: 0.09,
   });
   assert.equal(pointOnly.status, 'incomplete');
-  assert.equal(pointOnly.calendar_coverage_gaps.length, 1);
+  const calendar = pointOnly.coverage.find((entry) => entry.check === 'calendar_spread');
+  assert.equal(calendar.gaps.length, 1);
+  assert.match(calendar.gaps[0], /Point-only/);
   const drift = overlapChecks([100, 150]);
   assert.equal(models.volatility.checkSurface(surface, drift).status, 'failed');
   assert.equal(

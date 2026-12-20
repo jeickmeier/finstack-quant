@@ -296,20 +296,24 @@ fn configured_ingest_requires_an_override_and_an_explicit_mode() {
 #[test]
 fn explicit_round_requires_scale_and_mode() {
     let tiny = Money::from_decimal(rust_decimal::Decimal::new(1, 28), Currency::USD);
-    let zero = tiny.round(2, RoundingMode::Bankers).expect("scale 2");
+    let zero = tiny
+        .round_to_scale(2, RoundingMode::Bankers)
+        .expect("scale 2");
     assert!(zero.amount_decimal().is_zero());
     let negative = Money::from_decimal(rust_decimal::Decimal::new(-1, 3), Currency::USD);
-    let rounded = negative.round(2, RoundingMode::Bankers).expect("scale 2");
+    let rounded = negative
+        .round_to_scale(2, RoundingMode::Bankers)
+        .expect("scale 2");
     assert!(rounded.amount_decimal().is_sign_positive());
     assert_eq!(
         rounded,
         Money::from_decimal(rust_decimal::Decimal::ZERO, Currency::USD)
     );
     assert!(matches!(
-        tiny.round(29, RoundingMode::Bankers),
+        tiny.round_to_scale(29, RoundingMode::Bankers),
         Err(Error::Validation(_))
     ));
-    assert!(tiny.round(28, RoundingMode::Floor).is_ok());
+    assert!(tiny.round_to_scale(28, RoundingMode::Floor).is_ok());
 }
 
 #[test]
@@ -748,4 +752,23 @@ fn trailing_zeros_do_not_change_exact_large_sums_or_differences() {
     }
     assert!(big.checked_add(usd("1.01")).is_err());
     assert!(big.checked_sub(usd("1.01")).is_err());
+}
+
+#[test]
+fn round_uses_the_currency_minor_units() {
+    let dollars = Money::from_decimal_str("2.345", Currency::USD).expect("exact");
+    let yen = Money::from_decimal_str("1234.5", Currency::JPY).expect("exact");
+
+    assert_eq!(
+        dollars.round(RoundingMode::Bankers),
+        Money::from_decimal_str("2.34", Currency::USD).expect("exact")
+    );
+    assert_eq!(
+        dollars.round(RoundingMode::MidpointAwayFromZero),
+        Money::from_decimal_str("2.35", Currency::USD).expect("exact")
+    );
+    assert_eq!(
+        yen.round(RoundingMode::MidpointAwayFromZero),
+        Money::from_decimal_str("1235", Currency::JPY).expect("exact")
+    );
 }

@@ -105,8 +105,7 @@ pub(super) fn calculate_ecf_sweep(
     };
     let sweep_fraction = base_fraction.max(covenant_sweep_floor).clamp(0.0, 1.0);
     // The request is the swept fraction rounded to the currency's minor unit.
-    Ok(ecf.checked_mul_f64(sweep_fraction)?.round(
-        u32::from(currency.decimals()),
-        finstack_quant_core::config::RoundingMode::MidpointAwayFromZero,
-    )?)
+    Ok(ecf
+        .checked_mul_f64(sweep_fraction)?
+        .round(finstack_quant_core::config::RoundingMode::MidpointAwayFromZero))
 }

@@ -115,11 +115,16 @@ pub fn check_surface(
     };
     let mut all_violations = Vec::new();
     let mut coverage = Vec::new();
-    let mut record =
-        |family: &str, evaluated: usize, required: usize, findings: Vec<ArbitrageViolation>| {
-            coverage.push(CheckCoverage::new(family, evaluated, required, &findings));
-            all_violations.extend(findings);
-        };
+    let mut record = |family: &str,
+                      evaluated: usize,
+                      required: usize,
+                      findings: Vec<ArbitrageViolation>,
+                      gaps: Vec<String>| {
+        coverage.push(CheckCoverage::new(
+            family, evaluated, required, &findings, gaps,
+        ));
+        all_violations.extend(findings);
+    };
 
     if config.check_butterfly {
         let mut evaluated = 0;
@@ -129,27 +134,29 @@ pub fn check_surface(
             evaluated,
             rows * columns.saturating_sub(2).max(1),
             findings,
+            Vec::new(),
         );
     }
 
-    let mut calendar = CalendarCoverage::default();
     if let Some(tolerance) = config.total_variance_abs_tol {
+        let mut calendar = CalendarCoverage::default();
         let findings = calendar_violations(surface, forwards, tolerance, &mut calendar)?;
         record(
             "calendar_spread",
             calendar.evaluated,
             calendar.required.max(2),
             findings,
+            calendar.gaps,
         );
     }
 
     if config.check_local_vol_density {
         let probes = local_vol_probes(surface, forwards);
-        for (family, (evaluated, findings)) in ["dupire_density", "dupire_time_slope"]
+        for (family, (evaluated, findings, gaps)) in ["dupire_density", "dupire_time_slope"]
             .into_iter()
             .zip(probes)
         {
-            record(family, evaluated, rows * columns, findings);
+            record(family, evaluated, rows * columns, findings, gaps);
         }
     }
 
@@ -162,6 +169,7 @@ pub fn check_surface(
             rows * probes,
             rows * probes.max(5),
             call_price_violations(surface, forwards, tolerance)?,
+            Vec::new(),
         );
     }
     if let Some(cap) = config.max_volatility {
@@ -170,6 +178,7 @@ pub fn check_surface(
             rows * columns,
             rows * columns,
             bounds_violations(surface, cap)?,
+            Vec::new(),
         );
     }
 
@@ -177,6 +186,5 @@ pub fn check_surface(
         surface.id().to_string(),
         all_violations,
         coverage,
-        calendar.gaps,
     ))
 }

@@ -123,7 +123,7 @@ impl MetricCalculator for ExpectedLossCalculator {
             return Ok(0.0);
         }
 
-        let default_prob = hazard.conditional_default_prob(as_of, cds.premium_leg.end)?;
+        let default_prob = hazard.conditional_default_prob_on_dates(as_of, cds.premium_leg.end)?;
 
         // Loss given default
         let lgd = 1.0 - cds.protection_leg.recovery_rate;

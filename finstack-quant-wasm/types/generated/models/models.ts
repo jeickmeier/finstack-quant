@@ -830,7 +830,6 @@ export interface ArbitrageCheckConfig {
  * Aggregated arbitrage report for a volatility surface.
  */
 export interface ArbitrageReport {
-  calendar_coverage_gaps: string[];
   counts_by_type: {
     [k: string]: number;
   };
@@ -855,6 +854,11 @@ export interface CheckCoverage {
    * Number of probe locations actually evaluated.
    */
   evaluated: number;
+  /**
+   * Locations this family could not evaluate, each with the reason. At
+   * most `required - evaluated` entries; empty when every probe ran.
+   */
+  gaps: string[];
   /**
    * Number of locations required to complete the selected checks.
    */

@@ -172,13 +172,13 @@ fn money_protocol_operations_preserve_currency_and_decimal_precision() {
     assert_eq!(negative.abs(), positive);
     assert_eq!(
         positive
-            .round(2, RoundingMode::Bankers)
+            .round_to_scale(2, RoundingMode::Bankers)
             .unwrap()
             .amount_decimal()
             .to_string(),
         "2.36"
     );
-    assert!(positive.round(29, RoundingMode::Bankers).is_err());
+    assert!(positive.round_to_scale(29, RoundingMode::Bankers).is_err());
     assert_eq!(positive.ratio(negative).unwrap(), -1.0);
     assert!(
         positive

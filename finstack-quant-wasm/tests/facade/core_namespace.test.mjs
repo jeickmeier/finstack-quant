@@ -547,7 +547,30 @@ test('core.Money formatWith rejects invalid options and still frees the handle',
   }
 });
 
-test('core.Money round requires an explicit scale and mode (record 012 #8)', () => {
+test('core.Money round uses the currency minor units', () => {
+  const dollars = decimalMoney('2.345', 'USD');
+  const yen = decimalMoney('1234.5', 'JPY');
+  try {
+    const bankers = dollars.round('bankers');
+    const away = dollars.round('midpoint_away_from_zero');
+    const wholeYen = yen.round('midpoint_away_from_zero');
+    try {
+      assert.equal(bankers.formatWith(2, false), '2.34');
+      assert.equal(away.formatWith(2, false), '2.35');
+      assert.equal(wholeYen.formatWith(0, false), '1235');
+    } finally {
+      bankers.free();
+      away.free();
+      wholeYen.free();
+    }
+    assert.throws(() => dollars.round('away_from_zero'));
+  } finally {
+    dollars.free();
+    yen.free();
+  }
+});
+
+test('core.Money roundToScale requires an explicit scale and mode (record 012 #8)', () => {
   const table = {
     bankers: ['2', '-2'],
     midpoint_away_from_zero: ['3', '-3'],
@@ -560,8 +583,8 @@ test('core.Money round requires an explicit scale and mode (record 012 #8)', () 
   const tiny = decimalMoney('0.001', 'USD');
   try {
     for (const [mode, [up, down]] of Object.entries(table)) {
-      const a = half.round(0, mode);
-      const b = minusHalf.round(0, mode);
+      const a = half.roundToScale(0, mode);
+      const b = minusHalf.roundToScale(0, mode);
       try {
         assert.equal(a.formatWith(0, false), up, mode);
         assert.equal(b.formatWith(0, false), down, mode);
@@ -570,18 +593,18 @@ test('core.Money round requires an explicit scale and mode (record 012 #8)', () 
         b.free();
       }
     }
-    const zero = tiny.round(2, 'bankers');
+    const zero = tiny.roundToScale(2, 'bankers');
     try {
       assert.equal(zero.formatWith(2, false), '0.00');
     } finally {
       zero.free();
     }
     for (const scale of [-1, 1.5, '2']) {
-      assert.throws(() => half.round(scale, 'bankers'), TypeError, `scale=${scale}`);
+      assert.throws(() => half.roundToScale(scale, 'bankers'), TypeError, `scale=${scale}`);
     }
-    assert.throws(() => half.round(29, 'bankers'), /0\.\.=28/);
-    assert.throws(() => half.round(2, 'away_from_zero'));
-    assert.throws(() => half.round(2));
+    assert.throws(() => half.roundToScale(29, 'bankers'), /0\.\.=28/);
+    assert.throws(() => half.roundToScale(2, 'away_from_zero'));
+    assert.throws(() => half.roundToScale(2));
   } finally {
     half.free();
     minusHalf.free();

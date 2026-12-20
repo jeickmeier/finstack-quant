@@ -95,7 +95,7 @@ fn dates_before_base_date_and_invalid_numeric_queries_are_rejected() {
     let pre = base - Duration::days(1);
     assert!(curve.sp_on_date(pre).is_err());
     assert!(curve.hazard_rate_on_date(pre).is_err());
-    assert!(curve.conditional_default_prob(pre, base).is_err());
+    assert!(curve.conditional_default_prob_on_dates(pre, base).is_err());
     assert!(curve.integrated_hazard_between_dates(pre, base).is_err());
     assert!(curve.survival_at_dates(&[pre, base]).is_err());
 
@@ -512,7 +512,9 @@ fn sub_nanosecond_segment_and_subnormal_unconditional_pd_are_preserved() {
         .expect("curve");
     let start = base + Duration::days(45625);
     let end = start + Duration::days(365);
-    let cond = tiny.conditional_default_prob(start, end).expect("tiny PD");
+    let cond = tiny
+        .conditional_default_prob_on_dates(start, end)
+        .expect("tiny PD");
     assert!(cond > 0.0 && (cond / 1e-18 - 1.0).abs() < 1e-14);
 
     let uncond = tiny.default_prob(125.0, 126.0).expect("subnormal PD");
@@ -556,4 +558,31 @@ fn from_survival_probs_validates_strict_order_and_reproduces_pillars() {
     assert_eq!(hc.len(), 2);
     assert!((hc.hazard_rate(1.0).expect("r1") - 0.02).abs() < 1e-14);
     assert!((hc.hazard_rate(3.0).expect("r2") - 0.05).abs() < 1e-14);
+}
+
+#[test]
+fn default_probabilities_agree_in_years_and_dates() {
+    // A flat 2% intensity: one year conditional on survival is 1 - exp(-0.02),
+    // and the second year seen from today is exp(-0.02) * (1 - exp(-0.02)).
+    let base = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
+    let curve = HazardCurve::flat("FLAT", base, 0.02, 0.4, DayCount::Act365F).expect("flat");
+    let one_year = base + Duration::days(365);
+    let two_years = one_year + Duration::days(365);
+
+    let conditional = curve.conditional_default_prob(1.0, 2.0).expect("years");
+    let conditional_dates = curve
+        .conditional_default_prob_on_dates(one_year, two_years)
+        .expect("dates");
+    let unconditional_dates = curve
+        .default_prob_on_dates(one_year, two_years)
+        .expect("dates");
+
+    assert!((conditional - 0.019_801_326_693_244_7).abs() < 1e-15);
+    assert!((conditional_dates - 0.019_801_326_693_244_7).abs() < 1e-15);
+    assert!((unconditional_dates - 0.019_409_234_154_432_14).abs() < 1e-15);
+    assert!(
+        (curve.default_prob(1.0, 2.0).expect("years") - 0.019_409_234_154_432_14).abs() < 1e-15
+    );
+    assert!(curve.conditional_default_prob(2.0, 1.0).is_err());
+    assert!(curve.default_prob_on_dates(two_years, one_year).is_err());
 }

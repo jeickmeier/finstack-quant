@@ -202,7 +202,7 @@ test('SABR calibration rejects a poor final quote fit', () => {
         0.5,
         'black_lognormal'
       ),
-    /no acceptable/
+    /no deterministic SABR start fits every quote/
   );
   calibrator.free();
 });

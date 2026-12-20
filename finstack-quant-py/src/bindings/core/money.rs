@@ -363,11 +363,19 @@ impl PyMoney {
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.money", "Money.round")]
+    #[pyo3(text_signature = "($self, mode)")]
+    fn round(&self, mode: &Bound<'_, PyAny>) -> PyResult<Self> {
+        Ok(Self::from_inner(
+            self.inner.round(extract_rounding_mode(mode)?),
+        ))
+    }
+
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.money", "Money.round_to_scale")]
     #[pyo3(text_signature = "($self, scale, mode)")]
-    fn round(&self, scale: &Bound<'_, PyAny>, mode: &Bound<'_, PyAny>) -> PyResult<Self> {
+    fn round_to_scale(&self, scale: &Bound<'_, PyAny>, mode: &Bound<'_, PyAny>) -> PyResult<Self> {
         let scale = crate::bindings::extract::extract_scale(scale, "rounding scale")?;
         self.inner
-            .round(scale, extract_rounding_mode(mode)?)
+            .round_to_scale(scale, extract_rounding_mode(mode)?)
             .map(Self::from_inner)
             .map_err(core_to_py)
     }

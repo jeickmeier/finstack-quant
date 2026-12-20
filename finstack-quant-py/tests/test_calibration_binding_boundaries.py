@@ -515,7 +515,9 @@ def test_surface_calendar_uses_forward_moneyness() -> None:
     assert check_surface(surface, _overlap_checks([100.0, 100.0])).status == "passed"
     point_only = check_surface(surface, _overlap_checks([100.0, 200.0]) | {"total_variance_abs_tol": 0.09})
     assert point_only.status == "incomplete"
-    assert len(point_only.calendar_coverage_gaps) == 1
+    [calendar] = [entry for entry in point_only.coverage if entry["check"] == "calendar_spread"]
+    assert len(calendar["gaps"]) == 1
+    assert "Point-only" in calendar["gaps"][0]
     drift = _overlap_checks([100.0, 150.0])
     report = check_surface(surface, drift)
     assert report.status == "failed"

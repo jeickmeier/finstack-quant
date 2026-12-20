@@ -214,8 +214,8 @@ fn price() -> Result<MoneyEstimate> {
     // to cents so platform-specific low bits cannot change those strings.
     if let Some((lo, hi)) = price.ci_95 {
         price.ci_95 = Some((
-            lo.round(2, RoundingMode::Bankers)?,
-            hi.round(2, RoundingMode::Bankers)?,
+            lo.round_to_scale(2, RoundingMode::Bankers)?,
+            hi.round_to_scale(2, RoundingMode::Bankers)?,
         ));
     }
     Ok(price)

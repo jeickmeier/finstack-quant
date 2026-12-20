@@ -123,14 +123,28 @@ class TestMoney:
         assert abs(Money(-2.5, "USD")) == Money(2.5, "USD")
         assert -Money(2.5, "USD") == Money(-2.5, "USD")
         assert float(Money(2.5, "USD")) == 2.5
-        assert Money.from_decimal(Decimal("2.345"), "USD").round(2, "bankers") == Money.from_decimal(
+        assert Money.from_decimal(Decimal("2.345"), "USD").round_to_scale(2, "bankers") == Money.from_decimal(
             Decimal("2.34"), "USD"
         )
-        assert Money.from_decimal(Decimal("2.355"), "USD").round(2, RoundingMode.BANKERS) == Money.from_decimal(
-            Decimal("2.36"), "USD"
-        )
+        assert Money.from_decimal(Decimal("2.355"), "USD").round_to_scale(
+            2, RoundingMode.BANKERS
+        ) == Money.from_decimal(Decimal("2.36"), "USD")
 
-    def test_round_requires_explicit_scale_and_mode(self) -> None:
+    def test_round_uses_the_currency_minor_units(self) -> None:
+        # The scale is the currency's ISO 4217 minor-unit exponent; the mode stays explicit.
+        assert Money.from_decimal(Decimal("2.345"), "USD").round("bankers") == Money.from_decimal(
+            Decimal("2.34"), "USD"
+        )
+        assert Money.from_decimal(Decimal("2.345"), "USD").round(RoundingMode.MIDPOINT_AWAY_FROM_ZERO) == (
+            Money.from_decimal(Decimal("2.35"), "USD")
+        )
+        assert Money.from_decimal(Decimal("1234.5"), "JPY").round("midpoint_away_from_zero") == Money.from_decimal(
+            Decimal("1235"), "JPY"
+        )
+        with pytest.raises(ValueError, match="away_from_zero"):
+            Money(1.0, "USD").round("away_from_zero")
+
+    def test_round_to_scale_requires_explicit_scale_and_mode(self) -> None:
         # Record 012 #8: no default scale or mode, no Python round() protocol.
         half = Money.from_decimal(Decimal("2.5"), "USD")
         minus_half = Money.from_decimal(Decimal("-2.5"), "USD")
@@ -142,23 +156,25 @@ class TestMoney:
             "ceil": ("3", "-2"),
         }
         for mode, (up, down) in table.items():
-            assert half.round(0, mode).amount_decimal == Decimal(up)
-            assert minus_half.round(0, mode).amount_decimal == Decimal(down)
-        assert Money.from_decimal(Decimal("1.1"), "USD").round(0, "midpoint_away_from_zero").amount_decimal == 1
-        tiny = Money.from_decimal(Decimal("1e-28"), "USD").round(2, "bankers")
+            assert half.round_to_scale(0, mode).amount_decimal == Decimal(up)
+            assert minus_half.round_to_scale(0, mode).amount_decimal == Decimal(down)
+        assert (
+            Money.from_decimal(Decimal("1.1"), "USD").round_to_scale(0, "midpoint_away_from_zero").amount_decimal == 1
+        )
+        tiny = Money.from_decimal(Decimal("1e-28"), "USD").round_to_scale(2, "bankers")
         assert tiny.amount_decimal == 0
-        assert str(Money.from_decimal(Decimal("-0.001"), "USD").round(2, "bankers").amount_decimal) == "0"
+        assert str(Money.from_decimal(Decimal("-0.001"), "USD").round_to_scale(2, "bankers").amount_decimal) == "0"
         with pytest.raises(TypeError):
             round(half)  # type: ignore[call-overload]
         with pytest.raises(TypeError):
-            half.round(2)  # type: ignore[call-arg]
+            half.round_to_scale(2)  # type: ignore[call-arg]
         with pytest.raises(TypeError):
-            half.round(True, "bankers")
+            half.round_to_scale(True, "bankers")
         for bad in (-1, 29):
             with pytest.raises(ValueError, match=r"0\.\.=28"):
-                half.round(bad, "bankers")
+                half.round_to_scale(bad, "bankers")
         with pytest.raises(ValueError, match="away_from_zero"):
-            half.round(2, "away_from_zero")
+            half.round_to_scale(2, "away_from_zero")
 
     def test_decimal_and_config(self) -> None:
         assert Money.from_decimal(Decimal("1.25"), "EUR").amount_decimal == Decimal("1.25")

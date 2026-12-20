@@ -62,7 +62,12 @@ pub(crate) fn surface_violations(
             )
         })
         .collect::<Vec<_>>();
-    findings.extend(report.calendar_coverage_gaps);
+    findings.extend(
+        report
+            .coverage
+            .iter()
+            .flat_map(|entry| entry.gaps.iter().cloned()),
+    );
     if config.check_arbitrage && !proportional_carry && surface.expiries().len() > 1 {
         findings.push("Calendar validation incomplete: fixed forward-moneyness is inapplicable to absolute cash dividends".into());
     }

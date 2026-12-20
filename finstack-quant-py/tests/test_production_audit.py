@@ -383,7 +383,7 @@ def test_normal_sabr_beta_zero_uses_arithmetic_moneyness() -> None:
 def test_sabr_fit_rejects_large_quote_error() -> None:
     from finstack_quant.models.volatility import SabrCalibrator
 
-    with pytest.raises(RuntimeError, match="no acceptable"):
+    with pytest.raises(RuntimeError, match="no deterministic SABR start fits every quote"):
         SabrCalibrator().calibrate(
             100.0, [90.0, 95.0, 100.0, 105.0, 110.0], [0.22, 0.20, 0.19, 0.195, 0.21], 1.0, 0.5, "black_lognormal"
         )

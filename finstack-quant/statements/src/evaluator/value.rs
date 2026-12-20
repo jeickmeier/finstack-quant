@@ -503,7 +503,7 @@ pub(crate) fn round(value: Value, digits: Option<i32>, at: At<'_>) -> Result<Val
                         )
                     })?;
                 at.core(
-                    money.round(scale, RoundingMode::MidpointAwayFromZero),
+                    money.round_to_scale(scale, RoundingMode::MidpointAwayFromZero),
                     "round()",
                 )
                 .map(Value::Money)

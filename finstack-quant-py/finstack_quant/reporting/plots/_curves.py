@@ -25,7 +25,7 @@ if TYPE_CHECKING:
     from finstack_quant.curve_fit import Diagnostics, PublishedCurve
 
 
-def forward_curve(curve: ForwardCurve, *, ax: Axes | None = None) -> Axes:
+def forward_curve(curve: ForwardCurve, *, until: float | None = None, ax: Axes | None = None) -> Axes:
     """Inspect instantaneous projection forwards, including jumps between pillars.
 
     Parameters
@@ -33,20 +33,24 @@ def forward_curve(curve: ForwardCurve, *, ax: Axes | None = None) -> Axes:
     curve : ForwardCurve
         Projection factors for one floating-rate index. Rust evaluates its
         instantaneous derivative on the curve's own year-fraction clock.
+    until : float or None
+        Last maturity to draw, in years. None stops at the last knot. A later
+        maturity shows what the curve's extrapolation projects beyond its data.
     ax : Axes or None
         Existing axes to overlay or None for a new figure.
 
     Returns:
     -------
     Axes
-        Continuous annual rates as percentages over the stored knot range.
+        Continuous annual rates as percentages from the first knot to ``until``.
         These are instantaneous forwards. Contractual period fixings also
         require the index accrual fraction.
 
     Raises:
     ------
     ValueError
-        If the curve cannot evaluate a factor or derivative.
+        If ``until`` is not after the first knot, or the curve cannot evaluate
+        a factor or derivative.
     ModuleNotFoundError
         If Matplotlib is unavailable.
 
@@ -62,10 +66,14 @@ def forward_curve(curve: ForwardCurve, *, ax: Axes | None = None) -> Axes:
     import numpy as np
 
     knots = curve.knots
+    end = knots[-1] if until is None else until
+    if end <= knots[0]:
+        raise ValueError(f"until must be after the first knot at {knots[0]} years, got {end}")
+    knots = [t for t in knots if t <= end]
     # Sample both sides of a knot so a derivative jump draws vertically.
     times = np.unique(
         np.concatenate([
-            np.linspace(knots[0], knots[-1], 251),
+            np.linspace(knots[0], end, 251),
             knots,
             np.nextafter(knots[1:-1], -np.inf),
             np.nextafter(knots[1:-1], np.inf),

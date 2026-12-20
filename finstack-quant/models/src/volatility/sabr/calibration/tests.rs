@@ -449,9 +449,10 @@ fn free_alpha_path_reports_rejected_stalled_starts() {
         .expect_err("one iteration cannot accept this bounded SABR smile");
     let message = error.to_string();
 
-    assert!(message.contains("no acceptable deterministic SABR start"));
+    assert!(message.contains("no deterministic SABR start fits every quote"));
+    assert!(message.contains("relative tolerance 1.0e-12"));
+    assert!(message.contains("raise the calibrator's tolerance"));
     assert!(message.contains("rejected_starts="));
-    assert!(message.contains("best_rejected_residual="));
 }
 
 #[test]
@@ -472,7 +473,7 @@ fn atm_pinned_path_reports_rejected_stalled_starts() {
         .expect_err("one iteration cannot accept this bounded ATM-pinned smile");
     let message = error.to_string();
 
-    assert!(message.contains("no acceptable deterministic ATM-pinned SABR start"));
+    assert!(message.contains("no deterministic ATM-pinned SABR start fits every quote"));
+    assert!(message.contains("raise the calibrator's tolerance"));
     assert!(message.contains("rejected_starts="));
-    assert!(message.contains("best_rejected_residual="));
 }

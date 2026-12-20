@@ -170,15 +170,12 @@ fn calendar_coverage_counts_each_expiry_pair_and_preserves_gap_diagnostics() {
     let calendar = &report.coverage[0];
     assert_eq!((calendar.evaluated, calendar.required), (6, 9));
     assert_eq!(calendar.status, ArbitrageStatus::Incomplete);
-    assert!(report.calendar_coverage_gaps[0].contains("Point-only"));
-    assert!(report.calendar_coverage_gaps[1].contains("No common"));
+    assert!(calendar.gaps[0].contains("Point-only"));
+    assert!(calendar.gaps[1].contains("No common"));
 
     let wire = serde_json::to_value(&report).expect("report wire");
     let restored: ArbitrageReport = serde_json::from_value(wire).expect("restore report");
-    assert_eq!(
-        restored.calendar_coverage_gaps,
-        report.calendar_coverage_gaps
-    );
+    assert_eq!(restored.coverage[0].gaps, calendar.gaps);
 }
 
 #[test]

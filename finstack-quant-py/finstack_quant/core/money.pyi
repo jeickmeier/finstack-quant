@@ -518,12 +518,51 @@ class Money:
         float
         """
         ...
-    def round(self, scale: int, mode: Union[RoundingMode, str]) -> Money:
+    def round(self, mode: Union[RoundingMode, str]) -> Money:
+        """
+        Financially round the exact amount to its currency's minor units.
+
+        Delegates to Rust ``Money::round``. The scale is the currency's ISO 4217
+        minor-unit exponent: two for USD and EUR, zero for JPY. Use
+        :meth:`round_to_scale` for another scale. The mode has no default, and
+        Python's ``round(money)`` is not supported.
+
+        Parameters
+        ----------
+        mode : RoundingMode | str
+            Rounding rule at the currency's minor unit, as a ``RoundingMode``
+            or its exact lowercase name (``"bankers"``,
+            ``"midpoint_away_from_zero"``, ``"toward_zero"``, ``"floor"``,
+            ``"ceil"``).
+
+        Returns
+        -------
+        Money
+            The rounded amount in the same currency.
+
+        Raises
+        ------
+        ValueError
+            If *mode* is an unrecognised name.
+        TypeError
+            If *mode* is neither a ``RoundingMode`` nor a ``str``.
+
+        Examples
+        --------
+        >>> from decimal import Decimal
+        >>> from finstack_quant.core.money import Money
+        >>> str(Money.from_decimal(Decimal("2.345"), "USD").round("bankers").amount_decimal)
+        '2.34'
+        >>> str(Money.from_decimal(Decimal("1234.5"), "JPY").round("midpoint_away_from_zero").amount_decimal)
+        '1235'
+        """
+        ...
+    def round_to_scale(self, scale: int, mode: Union[RoundingMode, str]) -> Money:
         """
         Financially round the exact amount to an explicit scale and mode.
 
-        Delegates to Rust ``Money::round``. There is no default scale or mode,
-        and Python's ``round(money)`` is not supported. An explicit round may
+        Delegates to Rust ``Money::round_to_scale``. Neither argument has a
+        default; :meth:`round` uses the currency's minor units. An explicit round may
         produce zero (``1e-28`` at scale 2 is ``0``); a rounded zero carries
         no sign.
 
@@ -556,7 +595,10 @@ class Money:
         >>> from decimal import Decimal
         >>> from finstack_quant.core.money import Money
         >>> m = Money.from_decimal(Decimal("2.5"), "USD")
-        >>> (str(m.round(0, "bankers").amount_decimal), str(m.round(0, "midpoint_away_from_zero").amount_decimal))
+        >>> (
+        ...     str(m.round_to_scale(0, "bankers").amount_decimal),
+        ...     str(m.round_to_scale(0, "midpoint_away_from_zero").amount_decimal),
+        ... )
         ('2', '3')
         """
         ...

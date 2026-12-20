@@ -93,7 +93,7 @@ fn t4_30y_bond_swap_schedule_npv_xirr_keyrate_ladder_and_canonical_digest() {
         assert_eq!(d.to_string(), date);
         let rounded = Money::new(amount, Currency::USD)
             .expect("money")
-            .round(2, RoundingMode::Bankers)
+            .round_to_scale(2, RoundingMode::Bankers)
             .expect("round");
         assert_eq!(rounded.amount(), amount);
         flows.push((d, rounded));
@@ -369,7 +369,7 @@ fn t4_multicurrency_fx_portfolio_aggregation_shock_and_reporting() {
     let opts =
         FormatOpts::new(Some(2), Some(true), Some(","), Some(RoundingMode::Bankers)).expect("opts");
     let formatted = eur_total
-        .round(2, RoundingMode::Bankers)
+        .round_to_scale(2, RoundingMode::Bankers)
         .expect("rnd")
         .format_with(opts);
     assert!(formatted.starts_with("EUR ") && formatted.contains(','));

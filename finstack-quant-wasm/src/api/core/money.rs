@@ -337,9 +337,50 @@ impl JsMoney {
             .map_err(to_js_err)
     }
 
-    /// Financially round to an explicit scale and mode (Rust `Money::round`).
+    /// Financially round to the currency's minor units (Rust `Money::round`).
     ///
-    /// Neither argument has a default. An explicit round may produce zero
+    /// The scale is the ISO 4217 minor-unit exponent of the currency: two for
+    /// USD and EUR, zero for JPY. Use `roundToScale` for another scale. The
+    /// mode has no default.
+    ///
+    /// # Arguments
+    ///
+    /// * `mode` - Canonical lowercase rounding mode: `"bankers"`,
+    ///   `"midpoint_away_from_zero"`, `"toward_zero"`, `"floor"` or `"ceil"`.
+    ///
+    /// @param mode - Canonical lowercase rounding mode: `"bankers"`, `"midpoint_away_from_zero"`, `"toward_zero"`, `"floor"` or `"ceil"`.
+    /// @returns The rounded amount in the same currency.
+    /// @throws `TypeError` if `mode` is not a string; `FinstackError` (kind `validation`) if `mode` is not a recognised mode name.
+    ///
+    /// @example
+    /// ```javascript
+    /// const usd = new core.Currency("USD");
+    /// const m = core.Money.fromDecimalStr("2.345", usd);
+    /// const r = m.round("bankers");
+    /// try {
+    ///   r.toString(); // "USD 2.34"
+    /// } finally {
+    ///   r.free();
+    ///   m.free();
+    ///   usd.free();
+    /// }
+    /// ```
+    #[wasm_bindgen(js_name = round)]
+    pub fn round(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "string")] mode: JsValue,
+    ) -> Result<JsMoney, JsValue> {
+        let mode = js_string(&mode, "mode")?
+            .parse::<RoundingMode>()
+            .map_err(to_js_err)?;
+        Ok(JsMoney {
+            inner: self.inner.round(mode),
+        })
+    }
+
+    /// Financially round to an explicit scale and mode (Rust `Money::round_to_scale`).
+    ///
+    /// Neither argument has a default; `round` uses the currency's minor units. An explicit round may produce zero
     /// (`1e-28` at scale 2 is `0`); a rounded zero carries no sign.
     ///
     /// # Arguments
@@ -357,7 +398,7 @@ impl JsMoney {
     /// ```javascript
     /// const usd = new core.Currency("USD");
     /// const m = core.Money.fromDecimalStr("2.5", usd);
-    /// const r = m.round(0, "midpoint_away_from_zero");
+    /// const r = m.roundToScale(0, "midpoint_away_from_zero");
     /// try {
     ///   r.toString(); // "USD 3.00"
     /// } finally {
@@ -366,8 +407,8 @@ impl JsMoney {
     ///   usd.free();
     /// }
     /// ```
-    #[wasm_bindgen(js_name = round)]
-    pub fn round(
+    #[wasm_bindgen(js_name = roundToScale)]
+    pub fn round_to_scale(
         &self,
         #[wasm_bindgen(unchecked_param_type = "number")] scale: JsValue,
         #[wasm_bindgen(unchecked_param_type = "string")] mode: JsValue,
@@ -377,7 +418,7 @@ impl JsMoney {
             .parse::<RoundingMode>()
             .map_err(to_js_err)?;
         self.inner
-            .round(scale, mode)
+            .round_to_scale(scale, mode)
             .map(|inner| JsMoney { inner })
             .map_err(to_js_err)
     }

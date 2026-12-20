@@ -774,7 +774,7 @@ fn fa3_t2_money_overflow_underflow_mismatch_and_config_errors() -> Res {
             })
         ));
     }
-    is_val(m.round(29, RoundingMode::Bankers));
+    is_val(m.round_to_scale(29, RoundingMode::Bankers));
     is_val(FormatOpts::new(Some(29), None, None, None));
     is_val(FormatOpts::new(None, None, Some(", "), None));
 

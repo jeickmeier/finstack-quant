@@ -218,14 +218,7 @@
     "price_abs_tol",
     "total_variance_abs_tol"
   ],
-  "ArbitrageReport": [
-    "calendar_coverage_gaps",
-    "counts_by_type",
-    "coverage",
-    "status",
-    "violations",
-    "vol_surface_id"
-  ],
+  "ArbitrageReport": ["counts_by_type", "coverage", "status", "violations", "vol_surface_id"],
   "ArbitrageStatus": [],
   "ArbitrageType": [],
   "ArbitrageViolation": ["description", "location", "magnitude", "violation_type"],
@@ -1540,7 +1533,7 @@
     "materiality_threshold",
     "min_severity"
   ],
-  "CheckCoverage": ["breaches", "check", "evaluated", "required", "status"],
+  "CheckCoverage": ["breaches", "check", "evaluated", "gaps", "required", "status"],
   "CheckFinding": [
     "check_id",
     "comparison",

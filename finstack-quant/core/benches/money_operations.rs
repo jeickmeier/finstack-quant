@@ -274,13 +274,13 @@ fn bench_money_round(c: &mut Criterion) {
     ] {
         group.bench_function(name, |b| {
             let money = Money::from_decimal_str(literal, ccy).expect("round fixture");
-            let checked = money.round(scale, mode).expect("round");
+            let checked = money.round_to_scale(scale, mode).expect("round");
             assert_eq!(checked.currency(), ccy);
             assert_eq!(checked.amount_decimal(), expected);
             b.iter(|| {
                 black_box(
                     black_box(money)
-                        .round(black_box(scale), black_box(mode))
+                        .round_to_scale(black_box(scale), black_box(mode))
                         .expect("round"),
                 )
             });

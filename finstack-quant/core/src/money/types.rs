@@ -927,12 +927,43 @@ impl Money {
         }
     }
 
+    /// Financially round the exact amount to its currency's minor units with
+    /// an explicit mode, preserving its currency.
+    ///
+    /// The scale is the ISO 4217 minor-unit exponent of the currency
+    /// ([`Currency::decimals`]): two for USD and EUR, zero for JPY. Use
+    /// [`Self::round_to_scale`] for another scale. The mode has no default.
+    ///
+    /// # Arguments
+    ///
+    /// * `mode` - Rounding rule applied at the currency's minor unit.
+    ///
+    /// # Examples
+    /// ```rust
+    /// use finstack_quant_core::config::RoundingMode;
+    /// use finstack_quant_core::currency::Currency;
+    /// use finstack_quant_core::money::Money;
+    ///
+    /// let m = Money::from_decimal_str("2.345", Currency::USD).expect("exact");
+    /// assert_eq!(m.round(RoundingMode::Bankers).amount_decimal().to_string(), "2.34");
+    /// let yen = Money::from_decimal_str("1234.5", Currency::JPY).expect("exact");
+    /// assert_eq!(yen.round(RoundingMode::MidpointAwayFromZero).amount_decimal().to_string(), "1235");
+    /// ```
+    #[must_use]
+    pub fn round(self, mode: RoundingMode) -> Self {
+        Self::from_decimal(
+            round_decimal(self.amount, u32::from(self.currency.decimals()), mode),
+            self.currency,
+        )
+    }
+
     /// Financially round the exact amount to an explicit scale and mode
     /// (record 012 #8), preserving its currency.
     ///
-    /// There is no default scale or mode. An explicit round may intentionally
-    /// produce zero (`1e-28` at scale 2 is `0`), which is normalized like any
-    /// other zero.
+    /// Neither argument has a default; [`Self::round`] rounds to the
+    /// currency's minor units. An explicit round may intentionally produce
+    /// zero (`1e-28` at scale 2 is `0`), which is normalized like any other
+    /// zero.
     ///
     /// # Arguments
     ///
@@ -950,11 +981,11 @@ impl Money {
     /// use finstack_quant_core::money::Money;
     ///
     /// let m = Money::from_decimal_str("2.5", Currency::USD).expect("exact");
-    /// assert_eq!(m.round(0, RoundingMode::Bankers).expect("scale 0").amount_decimal().to_string(), "2");
-    /// assert_eq!(m.round(0, RoundingMode::MidpointAwayFromZero).expect("scale 0").amount_decimal().to_string(), "3");
-    /// assert!(m.round(29, RoundingMode::Bankers).is_err());
+    /// assert_eq!(m.round_to_scale(0, RoundingMode::Bankers).expect("scale 0").amount_decimal().to_string(), "2");
+    /// assert_eq!(m.round_to_scale(0, RoundingMode::MidpointAwayFromZero).expect("scale 0").amount_decimal().to_string(), "3");
+    /// assert!(m.round_to_scale(29, RoundingMode::Bankers).is_err());
     /// ```
-    pub fn round(self, scale: u32, mode: RoundingMode) -> Result<Self, Error> {
+    pub fn round_to_scale(self, scale: u32, mode: RoundingMode) -> Result<Self, Error> {
         validate_rounding_scale(scale)?;
         Ok(Self::from_decimal(
             round_decimal(self.amount, scale, mode),
