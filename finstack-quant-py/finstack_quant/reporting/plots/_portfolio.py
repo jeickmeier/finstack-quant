@@ -17,7 +17,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
-from ._style import _ADVERSE, _INK, _MUTED, _axes, _format_path, _heatmap, _legend
+from ._style import _ADVERSE, _INK, _MUTED, _amount, _axes, _format_path, _heatmap, _legend
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -400,14 +400,14 @@ def risk_contributions(decomposition: PositionRiskDecomposition, *, unit: str = 
         [i - offset for i in range(len(rows))],
         [row.component_var for row in rows],
         height=0.36 if es else 0.66,
-        label=f"VaR · portfolio {decomposition.portfolio_var:,.4g}",
+        label=f"VaR · portfolio {_amount(decomposition.portfolio_var)}",
     )
     if es:
         ax.barh(
             [i + offset for i, name in enumerate(labels) if name in es],
             [es[name] for name in labels if name in es],
             height=0.36,
-            label=f"ES · portfolio {decomposition.portfolio_es:,.4g}",
+            label=f"ES · portfolio {_amount(decomposition.portfolio_es)}",
         )
     ax.set_yticks(range(len(rows)), labels)
     ax.yaxis.set_inverted(True)
@@ -462,7 +462,7 @@ def stress_heatmap(stress: StressAttribution, *, unit: str = "P&L", ax: Axes | N
     limit = max(abs(v) for row in values for v in row)
     ax = _axes(
         ax,
-        title=f"Tail scenarios · {unit} · portfolio threshold {stress.var_threshold:,.4g}",
+        title=f"Tail scenarios · {unit} · portfolio threshold {_amount(stress.var_threshold)}",
         xlabel="Position",
         ylabel="Scenario (weight)",
     )

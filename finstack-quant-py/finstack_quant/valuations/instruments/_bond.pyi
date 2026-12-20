@@ -499,7 +499,7 @@ class Bond(_FactoryOnly):
     @staticmethod
     def example() -> Bond:
         """
-        Canonical example: 5-year USD 5% semi-annual fixed-rate bond discounted on ``USD-OIS`` (mirrors Rust ``Bond::example``).
+        Canonical example: 10-year US Treasury-style bond, 4.25% coupon, January 2024 to January 2034, discounted on ``USD-TREASURY`` (mirrors Rust ``Bond::example``).
 
         Returns
         -------

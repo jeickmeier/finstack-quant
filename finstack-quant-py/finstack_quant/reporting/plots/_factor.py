@@ -16,7 +16,7 @@ from __future__ import annotations
 from math import isfinite, isnan
 from typing import TYPE_CHECKING
 
-from ._style import _ADVERSE, _COBALT, _INK, _MUTED, _axes, _heatmap, _legend
+from ._style import _ADVERSE, _COBALT, _INK, _MUTED, _amount, _axes, _heatmap, _legend
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -140,7 +140,7 @@ def factor_contributions(result: RiskDecomposition, *, unit: str = "Risk", ax: A
     title = {"var": "VaR", "expected_shortfall": "Expected shortfall"}.get(kind, kind.title())
     if (confidence := result.measure.confidence) is not None:
         title += f" · {confidence:.2%}"
-    label = f"Portfolio {result.total_risk:,.4g}"
+    label = f"Portfolio {_amount(result.total_risk)}"
     if result.unmodelled_risk:
         label += " · unmodelled risk"
     ax = _axes(ax, title=f"Factor contributions · {title}", xlabel=unit, ylabel="Factor", grid="x")

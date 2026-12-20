@@ -121,6 +121,12 @@ def _format_path(ax: Axes, *, percent: bool = True) -> Axes:
     return ax
 
 
+def _amount(value: float, *, sign: bool = False) -> str:
+    """Write an amount for a label: whole units from 1,000 up, four significant digits below."""
+    plus = "+" if sign else ""
+    return f"{value:{plus},.0f}" if abs(value) >= 1_000 else f"{value:{plus},.4g}"
+
+
 def _period_ticks(ax: Axes, labels: list[str]) -> None:
     """Thin long fiscal calendars without discarding observations."""
     step = max(1, (len(labels) + 9) // 10)

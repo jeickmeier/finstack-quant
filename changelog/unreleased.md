@@ -28,6 +28,12 @@
 - **The notebooks show results and check nothing.** Assertions, parity cells
   and acceptance gates are gone, and a style rule keeps them out. Checks on the
   library belong to the test suites.
+- **Corrected examples.** The rate twists in `rate_scenarios` move every knot
+  of the curve, `covenant_monitoring` tests leverage on four quarters of EBITDA,
+  `pm_decisions` and `liquidity_risk` size risk on the positions' own amounts,
+  and explanations that contradicted the printed results are rewritten.
+- **Plot labels** write amounts of 1,000 and more in full (`-107,071`), not in
+  scientific notation.
 
 ### Rate conversions, curve tables and overnight fixing detail
 

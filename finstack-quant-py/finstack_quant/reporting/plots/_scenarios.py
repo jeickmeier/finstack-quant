@@ -16,7 +16,7 @@ from math import isfinite
 from typing import TYPE_CHECKING
 
 from ._pricing import _WF_FIELD, _attribution_note
-from ._style import _INK, _MUTED, _axes, _font, _legend, _percent, _period_ticks, _sign_colors, _waterfall
+from ._style import _INK, _MUTED, _amount, _axes, _font, _legend, _percent, _period_ticks, _sign_colors, _waterfall
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -193,7 +193,7 @@ def scenario_comparison(
     if len(items) <= 10:
         ax.bar_label(
             bars,
-            labels=[f"{v:+,.4g}" if v else "0" for v in values],
+            labels=[_amount(v, sign=True) if v else "0" for v in values],
             padding=4,
             color=_INK,
             fontfamily=_font(mono=True),
