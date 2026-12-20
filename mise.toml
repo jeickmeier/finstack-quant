@@ -74,9 +74,9 @@ flag "--from <stage>" help="Resume at a PR stage when earlier results and build 
 # One stage per job of .github/workflows/checks.yml, which runs the same tasks
 # split across runners (scripts/tests/test_gate_parity.py keeps the two equal);
 # python-examples is the second step of the Test Python job.
-# full-checks.yml is `--full`. The only local/CI difference is CI's per-test
-# time cap (NEXTEST_PROFILE=ci). The slow suites (`--slow`) run under nextest's
-# `slow` profile, a 10-minute per-test cap instead of the 60 s one.
+# full-checks.yml is `--full`. Local and CI runs use the same nextest profiles:
+# `default` (60 s per-test cap), `coverage` (10 min) and, for the ignored slow
+# suites (`--slow`), `slow` (15 min).
 #
 # The Lint stage checks formatting. Use all-fmt to apply fixes and gen-write
 # after touching a generator or a wire type.
@@ -279,7 +279,7 @@ if [ "$(uname -s)" = Darwin ]; then export TOKIO_WORKER_THREADS="${TOKIO_WORKER_
 ignored=""; [ "${usage_slow:-false}" = "true" ] && ignored="--run-ignored only --no-tests pass --profile slow"
 if [ "${usage_coverage:-false}" = "true" ]; then
   cargo llvm-cov clean --workspace
-  run_tests() { NEXTEST_PROFILE=coverage cargo llvm-cov nextest --cargo-profile coverage --no-report --remap-path-prefix "$@"; }
+  run_tests() { NEXTEST_PROFILE=coverage cargo llvm-cov nextest --no-report --remap-path-prefix "$@"; }
 else
   run_tests() { cargo nextest run "$@"; }
 fi
@@ -287,12 +287,12 @@ run_tests --workspace --exclude finstack-quant-py --tests $ignored --no-fail-fas
 if [ "${usage_coverage:-false}" = "true" ]; then
   mkdir -p coverage/rust
   exclude='(tests?/|test-support/|target/|\.cargo/|finstack-quant-py/)'
-  cargo llvm-cov report --profile coverage --remap-path-prefix --ignore-filename-regex "$exclude" --lcov --output-path coverage/rust/lcov.info
+  cargo llvm-cov report --remap-path-prefix --ignore-filename-regex "$exclude" --lcov --output-path coverage/rust/lcov.info
   echo "Coverage: coverage/rust/lcov.info"
   # Each report re-reads every instrumented binary (~4.5 min in CI), and CI
   # uploads only the lcov file, so the HTML report is local-only.
   if [ -z "${CI:-}" ]; then
-    cargo llvm-cov report --profile coverage --remap-path-prefix --ignore-filename-regex "$exclude" --html --output-dir target/llvm-cov
+    cargo llvm-cov report --remap-path-prefix --ignore-filename-regex "$exclude" --html --output-dir target/llvm-cov
     echo "Coverage: target/llvm-cov/html/index.html"
   fi
 fi
