@@ -332,8 +332,8 @@ fn surface_quote_risk_reflects_the_actual_strike_grid() {
         with_flat_surface(constant_rate_market(as_of), 0.20),
         &[(as_of, 5000.)],
     );
-    // Offline Black prices from erfc at 19%, 20%, 21% on the seven
-    // quoted strikes, 64 trapezoids per flat wing and log-anchor correction.
+    // Offline Black prices from erfc at 19%, 20%, 21% on the forward-split
+    // refined strike mesh over the seven quotes, 64 trapezoids per flat wing.
     let result = swap
         .price_with_metrics(
             &market,
@@ -342,8 +342,8 @@ fn surface_quote_risk_reflects_the_actual_strike_grid() {
             Default::default(),
         )
         .unwrap();
-    assert!((result.value.amount() - 4638.192491161891).abs() < LOOSE_EPSILON);
-    assert!((result.measures[MetricId::Vega.as_str()] - 3999.051973436676).abs() < LOOSE_EPSILON);
+    assert!((result.value.amount() - 101.44926206786636).abs() < LOOSE_EPSILON);
+    assert!((result.measures[MetricId::Vega.as_str()] - 3931.096563521891).abs() < LOOSE_EPSILON);
     assert!(
         (result.measures[MetricId::VarianceVega.as_str()] - 980198.6733067553).abs()
             < LOOSE_EPSILON

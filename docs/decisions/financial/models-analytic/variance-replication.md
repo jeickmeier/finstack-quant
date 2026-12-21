@@ -1,4 +1,4 @@
-# MODELS-ANALYTIC-21: Discrete variance replication, log-contract anchor and wing extension
+# MODELS-ANALYTIC-21: Discrete variance replication, forward split and wing extension
 
 **Decision status:** Accepted (complete package adopted 2026-11-10).
 
@@ -221,6 +221,43 @@ and independent complete-path qualification remain open.
     product repricing. See the
     [variance replication references](../../../REFERENCES.md#checked-variance-replication-and-explicit-black-wings).
 
+## Amendment 2026-12-21: forward-centred refinement replaces the single midpoint
+
+Decisions 5, 6 and 9 are implemented: the strip splits at the exact
+forward, uses OTM puts below and calls above with one ATM value at F, and
+has no log-contract anchor term. Decisions 10 and 11 (one midpoint per
+panel, then a caller-supplied coarse/fine tolerance that errors) are
+replaced:
+
+- **Refine around the forward in total-standard-deviation units.** Add the
+  nodes `F·exp(j·s/8)` for `1 ≤ |j| ≤ 64`, where `s = σ_F·√T` and
+  `σ_F` is the volatility sampled at F. (Stepping from the largest quoted
+  volatility instead lets a steep wing quote coarsen the ATM resolution.) Nodes inside the quoted range sample the volatility source; nodes in
+  the synthetic wings take the edge volatility. Trapezoids run over the
+  sorted union with the quoted strikes, F and the wing nodes.
+- **Why.** One midpoint cannot resolve a short expiry on a coarse grid. A
+  five-strike SPX grid has 400-point panels while a one-day option is about
+  50 points wide, so any quadrature tied to the quoted panels carries an
+  error of the order of the variance itself and changes as the forward moves
+  between strikes. On the daily strip of a variance swap that error made the
+  cumulative variation negative or decreasing between consecutive days,
+  so spots well inside the quoted range could not be priced. A mesh check
+  of decision 11 would have rejected those cases instead of pricing them.
+- **Continuity.** Every refinement node moves continuously with F and T and
+  leaves the mesh only by merging with an outer endpoint, so the replicated
+  variance is continuous in the forward and the expiry on any grid that
+  straddles the forward.
+- **Accuracy.** Trapezoids at an eighth of a standard deviation with a kink
+  at F carry a scale-invariant upward bias of about `(1/8)²/6 ≈ 0.26%` of the ATM
+  variance. Past ±8 standard deviations an OTM premium is below
+  `φ(8) ≈ 5e-15` of `F·s`, and the quoted and wing nodes cover the rest.
+- **Work.** At most `n + 2 + 2·64 + 2·64` option evaluations per expiry for
+  `n` quoted strikes (`carr_madan_option_evaluations`).
+
+Decisions 13 and 14 (explicit wing policy, analytic Black wings) remain
+open: the synthetic flat-volatility wings to `k_min/3` and `3·k_max` keep 64
+uniform panels each.
+
 ## Independent arithmetic checks
 
 | Fixture | Result |
@@ -241,15 +278,15 @@ Annualized forward variance from≥3 strictly increasing positive strikes stradd
 
 ### Choice and rationale
 
-Carr–Madan/Demeterfi-labelled OTM replication uses trapezoids, an exact log-contract anchor and finite flat-vol wing extension. No automatic switch to ATM variance occurs on failure.
+Carr–Madan/Demeterfi-labelled OTM replication split at the forward uses trapezoids on a forward-centred refinement of the quoted grid and finite flat-vol wing extension. No automatic switch to ATM variance occurs on failure.
 
 ### Algorithm
 
-Choose K0=largest strike≤F. Use puts below K0,calls above,mean(call,put) at K0. Sum ΔK Q(K)/K² with half neighboring widths, including half-width endpoints, using Neumaier accumulation. Query vols at nodes; require>1e−6. Extend lower tail to Kmin/3 using boundary put vol and upper to3Kmax using boundary call vol, each64 trapezoid subdivisions. Return (2 exp(rT)/T)integral−(2/T) × (F/K0−1−ln(F/K0)) if finite positive. Warn if either wing log-moneyness<.35.
+Build the node set: quoted strikes and F (vols queried, each >1e−6), 64 uniform panels on each flat-vol wing from Kmin/3 and up to 3Kmax (edge vols), and F·exp(±j·σ_F√T/8) for j=1..64 inside the wings (vols queried inside the quoted range, edge vols outside). Use puts below F, calls above and mean(put, call) at F. Sum the cash-strike trapezoids (b−a)/2·(Q(a)/a²+Q(b)/b²) over the sorted union with Neumaier accumulation. Return (2 exp(rT)/T)·integral if finite positive. Warn if either wing log-moneyness<.35.
 
 ### Selection and controls
 
-Fixed wing factor3 and64 subdivisions; user controls input grid and callbacks but not those constants. Invalid grid/vol, nonpositive/invalid variance yields None. Forward/K0 must exceed1e−9. Invalid tail endpoint arithmetic returns zero tail contribution rather than a distinct error.
+Fixed wing factor 3, 64 wing subdivisions and the refinement (8 nodes per total standard deviation, 64 per side); user controls input grid and callbacks but not those constants. Invalid grid/vol, nonpositive/invalid variance yields None. Forward must exceed 1e−9. A failed wing or refinement premium propagates as an error.
 
 ### Conventions
 
@@ -257,7 +294,7 @@ Callbacks must use compatible forward, discount, option type and annual volatili
 
 ### Limitations, failure and fallback
 
-Finite flat-vol wings omit farther tails and assume no wing slope; narrow-grid warning does not reject. Callback option prices are not individually checked for sign/upper bounds; only final aggregate is tested. The mean-at-K0/discrete anchor is an approximation to continuum replication and needs grid convergence.
+Finite flat-vol wings omit farther tails and assume no wing slope; narrow-grid warning does not reject. Callback option prices are not individually checked for sign/upper bounds; only final aggregate is tested. The refined trapezoid is the continuum integral over the interpolated smile up to a bias of about 0.26% of variance; it does not add information the quoted strikes lack.
 
 ### Alternatives and tradeoffs
 
@@ -265,7 +302,7 @@ ATM σ², adaptive continuum integration or extrapolated smile tails are alterna
 
 ### Implementation and validation evidence
 
-[variance_replication.rs](../../../../finstack-quant/models/src/volatility/variance_replication.rs). Exact-anchor test is a direct formula identity; dense-grid flat-vol and wing-bias tests reuse production BS prices and test numerical integration consistency, not real-market replication. Reference: [Demeterfi](../../../REFERENCES.md#demeterfi-1999-volatility-swaps).
+[variance_replication.rs](../../../../finstack-quant/models/src/volatility/variance_replication.rs). Coarse five-strike tests check flat-vol accuracy, continuity across a quoted strike and positive increasing short-expiry variance; dense-grid flat-vol and wing-bias tests reuse production BS prices and test numerical integration consistency, not real-market replication. Reference: [Demeterfi](../../../REFERENCES.md#demeterfi-1999-volatility-swaps).
 
 The equity and FX pricers are the two production callers. Both currently
 sample clamped implied sigma and price discounted spot options in callbacks.

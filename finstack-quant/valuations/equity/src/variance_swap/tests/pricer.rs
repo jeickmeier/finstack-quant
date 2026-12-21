@@ -111,17 +111,19 @@ fn strip_preserves_quote_clock_total_variation_on_forward_boundaries() {
         )
     };
     let valid = market.clone().insert_surface(dated(as_of));
-    // Independent erfc Black premiums on both trapezoid grids, with 20%
-    // ACT/360 variation and 3% ACT/365F carry. Both expiries are positive.
+    // Independent erfc Black premiums on the forward-split refined strike
+    // mesh, with 20% ACT/360 variation and 3% ACT/365F carry: one day of
+    // quote-clock variance annualized at 252, 0.04 x 252/360 plus carry.
+    // Both expiries are positive.
     let expected = swap
         .seasoned_expected_variance(&valid, as_of)
         .expect("mapped strip");
     assert!(
-        (expected - 0.087_812_661_002_417_65).abs() < 1e-12,
+        (expected - 0.028_072_094_985_187_895).abs() < 1e-12,
         "{expected}"
     );
     let pv = swap.value(&valid, as_of).expect("dated PV");
-    assert!((pv.amount() - 47_804.802_032_870_8).abs() < 1e-6, "{pv:?}");
+    assert!((pv.amount() + 11_925.944_424_451_65).abs() < 1e-6, "{pv:?}");
     let stale = market.insert_surface(dated(date!(2024 - 12 - 31)));
     let err = swap
         .value(&stale, as_of)
@@ -142,7 +144,7 @@ fn strip_preserves_quote_clock_total_variation_on_forward_boundaries() {
         .expect("held market");
     let rolled_pv = rolled.value(&conditioned, as_of).expect("held quote");
     assert!(
-        (rolled_pv.amount() - 47_804.802_032_870_8).abs() < 1e-6,
+        (rolled_pv.amount() + 11_925.944_424_451_65).abs() < 1e-6,
         "{rolled_pv:?}"
     );
     assert!(swap.value(&conditioned, as_of).is_err());

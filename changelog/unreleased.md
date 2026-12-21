@@ -19,6 +19,19 @@
 
 ### Library fixes found by the notebook review
 
+- **Variance-swap replication** (equity and FX) splits the option strip at
+  the exact forward and integrates over a forward-centred refinement of the
+  quoted strikes (an eighth of an ATM standard deviation over ±8 standard
+  deviations) instead of the quoted strikes alone with a `K₀` anchor. A
+  coarse surface now prices every expiry whose forward lies inside its
+  strikes, and fair variance is continuous in spot and expiry. Before, a
+  five-strike SPX grid rejected spots such as 4700, 5100 and 5500 (negative
+  or decreasing replicated variance at daily expiries) and overstated
+  short-expiry variance by multiples (a one-day 20% strip on seven strikes
+  annualized to 0.088 instead of 0.028). Values on coarse grids move; on a
+  0.25-spaced grid they moved by about 1e-7 in variance.
+  `carr_madan_option_evaluations` bounds the larger strip
+  (`strike_count + 258`).
 - **`Money.round(mode)`** rounds to the currency's minor units (two decimals
   for USD, none for JPY). Rounding to another scale is
   `round_to_scale(scale, mode)` (WASM `roundToScale`). Rust callers of

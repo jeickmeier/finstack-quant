@@ -276,11 +276,11 @@ fn zero_shock_roll_and_horizon_match_theta_across_fixed_instruments() {
             MarketScalar::price(Money::new(100.0, Currency::USD).expect("spot")),
         )
         .insert_price("SPX-DIVYIELD", MarketScalar::unitless(0.01).expect("div"));
-    // Independent erfc Black prices on the nine strikes and 64 trapezoids
-    // per wing. ACT/365F, 251 USNY returns, 21 held close-to-close
-    // returns at zero. Initial and terminal values 98522.56464929864
-    // and 83106.69115546411, respectively.
-    let equity_carry = -15415.87349383453;
+    // Independent erfc Black prices on the forward-split refinement of the
+    // nine strikes and 64 trapezoids per wing. ACT/365F, 251 USNY returns,
+    // 21 held close-to-close returns at zero. Initial and terminal values
+    // 363.01826961253005 and -2823.914782692123, respectively.
+    let equity_carry = -3186.933052304653;
     let theta = valuation_theta(&vs, &vs_market, as_of, "1M");
     assert!((theta - equity_carry).abs() < 1e-5, "equity theta {theta}");
     assert_roll_carry(
@@ -311,8 +311,8 @@ fn zero_shock_roll_and_horizon_match_theta_across_fixed_instruments() {
         ))
         .insert_price("EURUSD", MarketScalar::unitless(1.10).expect("fx spot"));
     // Same quadrature, 247 joint-calendar returns at 12% Black.
-    // Initial and terminal values -15143.075122561491 and 21218.21802903944.
-    let fx_carry = 36361.29315160093;
+    // Initial and terminal values -24214.778851433282 and -25465.407933335373.
+    let fx_carry = -1250.6290819020905;
     let theta = valuation_theta(&fx_vs, &fx_vs_market, as_of, "1M");
     assert!((theta - fx_carry).abs() < 1e-5, "fx theta {theta}");
     assert_roll_carry(
@@ -997,15 +997,16 @@ fn variance_roll_freezes_official_information_and_settles_once() {
                 .unwrap()
                 .is_none()
         );
-        // Independent erfc Black premiums, seven strikes, 64 trapezoids per
-        // wing at 20%, zero carry. A=252, USD 1m, strike .04. The frozen
-        // live level 101 fills the Jan 3 and Jan 6 scenario closes. Neither
+        // Independent erfc Black premiums on the forward-split refinement of
+        // the seven strikes, 64 trapezoids per wing at 20%, zero carry.
+        // A=252, USD 1m, strike .04. The frozen live level 101 fills the
+        // Jan 3 and Jan 6 scenario closes. Neither
         // stored future row belongs to the opening information set.
         for (period, close, terminal, cash, pnl) in [
-            ("1D", next, 170143.57661191194, 0., -23482.613938850758),
-            ("4D", last, -27524.85540497389, 0., -221151.0459557366),
-            ("5D", due, -27524.85540497389, 0., -221151.0459557366),
-            ("6D", after, 0., -27524.85540497389, -221151.0459557366),
+            ("1D", next, 14008.034149081604, 0., -13707.07178880022),
+            ("4D", last, -27524.85540497389, 0., -55239.961342855706),
+            ("5D", due, -27524.85540497389, 0., -55239.961342855706),
+            ("6D", after, 0., -27524.85540497389, -55239.961342855706),
         ] {
             let theta = valuation_theta(instrument.as_ref(), &market, start, period);
             assert!((theta - pnl).abs() < 1e-5, "{id} {period} theta {theta}");
@@ -1023,7 +1024,7 @@ fn variance_roll_freezes_official_information_and_settles_once() {
                 None,
             )
             .unwrap();
-            assert!((result.initial_value.amount() - 193626.1905507627).abs() < 1e-5);
+            assert!((result.initial_value.amount() - 27715.105937881825).abs() < 1e-5);
             assert!(
                 (result.terminal_value.amount() - terminal).abs() < 1e-5,
                 "{id} {period} terminal {:?}",

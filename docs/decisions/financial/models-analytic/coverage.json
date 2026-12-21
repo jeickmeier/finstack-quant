@@ -105,7 +105,7 @@
     },
     {
       "id": "MODELS-ANALYTIC-21",
-      "title": "Discrete variance replication, log-contract anchor and wing extension",
+      "title": "Discrete variance replication, forward split and wing extension",
       "path": "variance-replication.md"
     },
     {

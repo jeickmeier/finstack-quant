@@ -210,6 +210,147 @@ fn spot_started_flat_surface_replicates_sigma_squared_with_dividends() {
     );
 }
 
+/// Daily spot-started swap on a five-strike SPX-style grid (400-point
+/// panels) with a flat 5% curve and 1.5% dividend, weekends_only.
+fn coarse_grid_daily_swap_and_market(
+    spot: f64,
+    vols: [[f64; 5]; 4],
+) -> (VarianceSwap, MarketContext) {
+    use finstack_quant_core::dates::{DayCount, Tenor};
+    use finstack_quant_core::money::Money;
+    use finstack_quant_core::types::{Attributes, CurveId, InstrumentId, PriceId};
+    use finstack_quant_valuations_core::instruments::PayReceive;
+
+    let as_of = date!(2025 - 01 - 15);
+    let maturity = date!(2026 - 01 - 15);
+    let swap = VarianceSwap::builder()
+        .id(InstrumentId::new("VARSPX-COARSE"))
+        .underlying_ticker("SPX".to_string())
+        .spot_id(PriceId::new("SPX"))
+        .vol_surface_id(CurveId::new("SPX-VOL"))
+        .div_yield_id_opt(Some(PriceId::new("SPX-DIVYIELD")))
+        .notional(Money::from((
+            1_000_000_i64,
+            finstack_quant_core::currency::Currency::USD,
+        )))
+        .strike_variance(0.04)
+        .start_date(as_of)
+        .maturity(maturity)
+        .settlement_date(maturity)
+        .publication(VariancePublication::released(as_of))
+        .payment(VariancePayment::Unpaid)
+        .observation_frequency(Tenor::daily())
+        .observation_calendar_id("weekends_only".into())
+        .realized_var_method(finstack_quant_core::math::stats::RealizedVarMethod::CloseToClose)
+        .side(PayReceive::Receive)
+        .discount_curve_id(CurveId::new("USD-OIS"))
+        .day_count(DayCount::Act365F)
+        .attributes(Attributes::new())
+        .build()
+        .expect("coarse-grid swap");
+    let mut builder = VolSurface::builder("SPX-VOL")
+        .expiries(&[0.25, 0.5, 1.0, 2.0])
+        .secondary_values(&[4400.0, 4800.0, 5200.0, 5600.0, 6000.0])
+        .secondary_axis(VolSurfaceAxis::Strike)
+        .quote_type(VolQuoteType::BlackLognormal)
+        .interpolation_mode(VolInterpolationMode::Vol);
+    for row in vols {
+        builder = builder.row(&row);
+    }
+    let curve = DiscountCurve::builder("USD-OIS")
+        .base_date(as_of)
+        .day_count(DayCount::Act365F)
+        .knots([(0.0, 1.0), (2.0, (-0.1_f64).exp())])
+        .interp(finstack_quant_core::math::interp::InterpStyle::LogLinear)
+        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
+        .build()
+        .expect("curve");
+    let market = MarketContext::new()
+        .insert(curve)
+        .expect("insert market curve")
+        .insert_surface(builder.build().expect("surface"))
+        .insert_price("SPX", MarketScalar::unitless(spot).expect("valid scalar"))
+        .insert_price(
+            "SPX-DIVYIELD",
+            MarketScalar::unitless(0.015).expect("valid scalar"),
+        );
+    (swap, add_series(market, &[(as_of, spot)]))
+}
+
+/// Regression: a five-strike surface failed to replicate some daily
+/// expiries whose forward sat inside the quoted range. The K₀-split strip
+/// went negative a day out at spot 4700 and its cumulative variation fell
+/// between consecutive days at 5100 and 5500.
+///
+/// Flat 20%: independent erfc Black strips on the forward-split refined mesh
+/// (`fixtures.py`, `coarse_daily`), 261 weekday returns annualized at 252,
+/// so the fair variance sits near 0.04 x 252/261 plus squared carry.
+#[test]
+fn coarse_five_strike_surface_prices_daily_strips_inside_its_range() {
+    for (spot, expected) in [
+        (4700.0, 0.03869025097880429),
+        (5100.0, 0.03869276428419958),
+        (5500.0, 0.03869248595679685),
+    ] {
+        let (swap, market) = coarse_grid_daily_swap_and_market(spot, [[0.20; 5]; 4]);
+        let fair = swap
+            .remaining_forward_variance(&market, date!(2025 - 01 - 15))
+            .expect("coarse grid strip")
+            .expect("pending intervals");
+        assert!((fair - expected).abs() < 1e-12, "spot={spot} fair={fair}");
+    }
+}
+
+/// The skewed grid samples the interpolated smile (linear in volatility
+/// between quotes) at off-grid strikes. One skew row repeated at every
+/// expiry isolates the strike interpolation; independent erfc Black strips
+/// on the same forward-split refined mesh (`fixtures.py`,
+/// `coarse_skew_daily`) give the pinned fair variances.
+#[test]
+fn coarse_skewed_surface_prices_interpolated_smile() {
+    const ROW: [f64; 5] = [0.248, 0.225, 0.206, 0.192, 0.183];
+    for (spot, expected) in [
+        (4700.0, 0.0485295210485418),
+        (5100.0, 0.04475142263453731),
+        (5500.0, 0.04131558573678096),
+    ] {
+        let (swap, market) = coarse_grid_daily_swap_and_market(spot, [ROW; 4]);
+        let fair = swap
+            .remaining_forward_variance(&market, date!(2025 - 01 - 15))
+            .expect("skewed coarse strip")
+            .expect("pending intervals");
+        assert!((fair - expected).abs() < 1e-12, "spot={spot} fair={fair}");
+    }
+}
+
+/// The same grid with the SPX skew prices every spot whose daily forwards
+/// stay inside the quoted strikes, and its fair variance is continuous in
+/// spot: a one-point move changes it by the smooth spot slope, which is
+/// below 1e-5 per point for this smile (the reporter's 61-strike grid moved
+/// about 1e-3 per 100 points), so 5e-5 bounds a one-point step with margin.
+#[test]
+fn coarse_skewed_surface_is_continuous_in_spot() {
+    const SKEW: [[f64; 5]; 4] = [
+        [0.270, 0.232, 0.200, 0.178, 0.168],
+        [0.258, 0.228, 0.203, 0.186, 0.176],
+        [0.248, 0.225, 0.206, 0.192, 0.183],
+        [0.240, 0.222, 0.208, 0.196, 0.188],
+    ];
+    let fair = |spot: f64| {
+        let (swap, market) = coarse_grid_daily_swap_and_market(spot, SKEW);
+        swap.remaining_forward_variance(&market, date!(2025 - 01 - 15))
+            .unwrap_or_else(|error| panic!("spot={spot}: {error}"))
+            .expect("pending intervals")
+    };
+    for spot in (44..=57).map(|i| f64::from(i) * 100.0) {
+        let (here, next) = (fair(spot), fair(spot + 1.0));
+        assert!(
+            (next - here).abs() < 5e-5,
+            "spot={spot} fair={here} next={next}"
+        );
+    }
+}
+
 /// A FORWARD-STARTING variance swap (`as_of < start_date`) accrues
 /// variance only over `[start_date, final_observation_date]`. The fair
 /// strike must therefore be the forward variance
@@ -646,9 +787,9 @@ fn quarterly_decision_case_uses_actual_strip_quotes_and_later_payment() {
             .insert_surface(surface),
         &[(date!(2025 - 01 - 02), 98.), (today, 100.)],
     );
-    // Equity decision 15. Independent erfc Black prices on [5,350] at
-    // 0.25 spacing with 64 flat-vol trapezoids per wing and log correction
-    // give integrated variances .012000920264503404 and .020000882463167956.
+    // Equity decision 15. Independent erfc Black prices on the forward-split
+    // refinement of [5,350] at 0.25 spacing with 64 flat-vol trapezoids per
+    // wing give integrated variances .01200083118309455 and .020000822034170994.
     // The finite-strip result differs slightly from the ideal integral.
     let realized = swap
         .partial_realized_variance(&market, today)
@@ -661,10 +802,7 @@ fn quarterly_decision_case_uses_actual_strip_quotes_and_later_payment() {
     let expected = swap.seasoned_expected_variance(&market, today).unwrap();
     let pv = swap.value(&market, today).unwrap();
     assert!((realized - 0.0016325975318294188).abs() < 1e-14);
-    assert!((pending - 0.047295259884622375).abs() < 1e-12, "{pending}");
-    assert!(
-        (expected - 0.032074372433691385).abs() < 1e-12,
-        "{expected}"
-    );
-    assert!((pv.amount() - 1.9499100876699031).abs() < 1e-9, "{pv:?}");
+    assert!((pending - 0.047295148393639394).abs() < 1e-12, "{pending}");
+    assert!((expected - 0.0320742981063694).abs() < 1e-12, "{expected}");
+    assert!((pv.amount() - 1.9498402199872373).abs() < 1e-9, "{pv:?}");
 }

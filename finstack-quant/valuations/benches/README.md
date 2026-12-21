@@ -153,16 +153,18 @@ and May 1 reduce the joint grid from 125 to 122 dates. Do not compare these
 cases to a historical executable that failed fixture construction.
 
 The fixed USD references use independent normal-CDF (`erfc`) option premiums
-on the quoted strike grid and 64 trapezoids per wing, with the two-sided
-anchor and exact log correction. Discount factors interpolate log-linearly
+on the quoted strike grid split at the forward and refined around it (an
+eighth of an ATM standard deviation over ±8 standard deviations), with 64
+trapezoids per wing. Discount factors interpolate log-linearly
 on ACT/365F. Each projected second moment includes integrated variance and
 squared log drift, including any move from the last official fixing to spot.
 The flat equity override instead uses deterministic 28% volatility directly.
 Fixed cash uses the published squared log returns. The one-year signed DV01
 controls use central ±1 bp zero-rate shocks to the payment discount factor.
 
-The two SPX forward boundaries require 272 option calls and the six-month
-case requires 17,000. Both families test exactly one million calls and
+The two SPX forward boundaries require at most 526 option calls and the
+six-month case at most 32,875 (each expiry prices at most its quoted strikes
+plus 258). Both families test exactly one million calls and
 reject 101 expiries of 9,901 calls before pricing. One-sided grids enter the
 first integral and fail before the first option price. The Models
 `variance_replication` tests also cover a Black premium failure inside the

@@ -160,10 +160,11 @@ fn equity_and_fx_variance_swaps_match_on_identical_zero_dividend_and_foreign_rat
         .remaining_forward_variance(&market, as_of)
         .expect("fx fwd")
         .expect("pending intervals");
-    // Offline Black erfc quadrature on the quoted grid with flat wings,
-    // K0=105. 88 and 180 calendar days left. Live 105 versus close 102.
+    // Offline Black erfc quadrature on the forward-split refinement of the
+    // quoted grid with flat wings. 88 and 180 calendar days left. Live 105
+    // versus close 102.
     for pending in [eq_fwd, fx_fwd] {
-        assert!((pending - 0.042548449100361534).abs() < 1e-12);
+        assert!((pending - 0.0418734512195876).abs() < 1e-12);
     }
 
     let eq_res = eq_swap
@@ -194,17 +195,17 @@ fn equity_and_fx_variance_swaps_match_on_identical_zero_dividend_and_foreign_rat
         .expect("fx priced");
     // Both quotes move under the combined FX parallel shock, leaving
     // carry unchanged. The equity shock also moves the two forwards.
-    assert!((eq_res.measures[MetricId::Dv01.as_str()] - 3.0370571766088688).abs() < 1e-6);
-    assert!((fx_res.measures[MetricId::Dv01.as_str()] - 0.5372615494051247).abs() < 1e-6);
+    assert!((eq_res.measures[MetricId::Dv01.as_str()] - 3.072684880284214).abs() < 1e-6);
+    assert!((fx_res.measures[MetricId::Dv01.as_str()] - 0.559019795587172).abs() < 1e-6);
     for result in [eq_res, fx_res] {
         assert!(
-            (result.measures[MetricId::ExpectedVariance.as_str()] - 0.028888491464016227).abs()
+            (result.measures[MetricId::ExpectedVariance.as_str()] - 0.0284384928768336).abs()
                 < 1e-12
         );
-        assert!((result.value.amount() + 10894.470302954844).abs() < 1e-6);
+        assert!((result.value.amount() + 11335.679183689299).abs() < 1e-6);
         // Black strip shifts of one absolute vol point on all strikes and
         // two remaining quarterly intervals of three, discounted at 4%.
-        assert!((result.measures[MetricId::Vega.as_str()] - 2529.7738999763187).abs() < 1e-6);
+        assert!((result.measures[MetricId::Vega.as_str()] - 2533.556307733892).abs() < 1e-6);
         assert!(
             (result.measures[MetricId::VarianceVega.as_str()] - 653644.8384527887).abs() < 1e-6
         );

@@ -195,14 +195,14 @@ fn series_record() -> Value {
     let base = swap
         .value_raw(&market, fixture::as_of())
         .expect("variance base price");
-    // Independent Black values from erfc on 80/100/120, K0=100, 64
-    // trapezoids on each flat-volatility wing, with log anchor correction.
+    // Independent Black values from erfc on the forward-split refinement of
+    // 80/100/120 and 64 trapezoids on each flat-volatility wing.
     // 22 observed weekends_only log returns annualized at 252 and 22 pending
     // intervals including the move from 103.06523226201072 to live 100.
     // Spot, rate (5%), yield (2%) and volatility (20%) are held fixed.
     // A separately published Dec 17 correction to 114 changes two returns.
     // 1e-8 USD covers tail quadrature and normal-CDF roundoff.
-    const BASE_USD: f64 = 18.59795304305756;
+    const BASE_USD: f64 = -15.15070012434301;
     assert!((base - BASE_USD).abs() < 1e-8, "base {base}");
     let mut revised = swap.clone();
     revised.publication.version = "revised".into();
@@ -224,7 +224,7 @@ fn series_record() -> Value {
     assert!(swap.value(&shock, fixture::as_of()).is_err());
     let shock_pv = revised.value(&shock, fixture::as_of()).unwrap();
     assert!(
-        (shock_pv.amount() - 170.3539863232395).abs() < 1e-8,
+        (shock_pv.amount() - 136.6053331558389).abs() < 1e-8,
         "{shock_pv:?}"
     );
     let mut endpoints = Vec::new();

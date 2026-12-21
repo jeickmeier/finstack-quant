@@ -56,7 +56,7 @@
     "hierarchy": null
   },
   "live": {
-    "source": "At the January 7 release, spot 1.115 versus close 1.11, zero rates and dividends. For this discrete quoted strip the ATM Black straddle alone matters to 25 decimal places, with strike cell width 0.065 and anchor at forward. Independent 52-digit decimal evaluation of erf(0.10 / sqrt(8*365)) gives integrated strip variation 0.00024346224519901619. Project the remaining squared log return over one day. A held-spot roll uses 1.115 instead of the preloaded 1.12. If the contract starts on January 7, the single pending interval has zero opening move before close or log(1.115/1.11) after release. Absolute USD 1e-6 allows binary64 Black-price cancellation amplified by the notional.",
+    "source": "At the January 7 release, spot 1.115 versus close 1.11, zero rates and dividends. Independent erfc Black premiums on the forward-split strip, refined at an eighth of a one-day standard deviation around the forward (.plans/notebook-analyst-remediation/varswap-references/fixtures.py, host_live), give integrated strip variation 2.7468609265231137e-05, within 0.26% of 0.01/365. Project the remaining squared log return over one day. A held-spot roll uses 1.115 instead of the preloaded 1.12. If the contract starts on January 7, the single pending interval has zero opening move before close or log(1.115/1.11) after release. Absolute USD 1e-6 allows binary64 Black-price cancellation amplified by the notional.",
     "terms": {
       "spot_id": "LIVE",
       "vol_surface_id": "VOL",
@@ -95,12 +95,12 @@
         }
       ]
     },
-    "opening_variance": { "before_close": 0.030678110021818416, "released": 0.03308538079383384 },
+    "opening_variance": { "before_close": 0.003461068534940715, "released": 0.0059906550100520106 },
     "realized": 0.010319339890133546,
-    "variance": 0.021702360341983693,
+    "variance": 0.00815499745009272,
     "variance_vega": 500000.0,
-    "pv": 11702.360341983693,
-    "theta": -15270.119517578379
+    "pv": -1845.0025499072794,
+    "theta": -1722.756625687492
   },
   "invalid_terms": {
     "null_settlement_date": { "settlement_date": null },
