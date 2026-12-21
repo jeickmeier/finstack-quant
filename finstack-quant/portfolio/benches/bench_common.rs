@@ -445,31 +445,16 @@ pub fn build_market_context(as_of: Date, rate_shift: f64) -> MarketContext {
     )
     .unwrap();
 
-    // Currency aliases use the same thirty-year knot set, including the
-    // last key-rate pillar required by default attribution risk.
-    let usd_alias = usd_disc.to_builder_with_id("USD").build().expect("USD");
-    let eur_alias = eur_disc.to_builder_with_id("EUR").build().expect("EUR");
-    let gbp_alias = gbp_disc.to_builder_with_id("GBP").build().expect("GBP");
-    let jpy_alias = jpy_disc.to_builder_with_id("JPY").build().expect("JPY");
-
     MarketContext::new()
         .insert(usd_disc)
-        .expect("insert market curve")
-        .insert(usd_alias)
         .expect("insert market curve")
         .insert(usd_fwd)
         .expect("insert market curve")
         .insert(eur_disc)
         .expect("insert market curve")
-        .insert(eur_alias)
-        .expect("insert market curve")
         .insert(gbp_disc)
         .expect("insert market curve")
-        .insert(gbp_alias)
-        .expect("insert market curve")
         .insert(jpy_disc)
-        .expect("insert market curve")
-        .insert(jpy_alias)
         .expect("insert market curve")
         .insert(hazard)
         .expect("insert market curve")
@@ -709,7 +694,7 @@ fn institutional_portfolio(
     // 4. Equities
     for i in 0..positions_per_common {
         let equity_id = format!("EQUITY_{}", i);
-        let equity = Equity::new(equity_id.clone(), "AAPL", Currency::USD, "USD")
+        let equity = Equity::new(equity_id.clone(), "AAPL", Currency::USD, "USD-OIS")
             .with_spot_id("AAPL")
             .with_div_yield_id("AAPL-DIVYIELD");
         let entity_id = format!("FUND_{}", (i % 5) + 1);

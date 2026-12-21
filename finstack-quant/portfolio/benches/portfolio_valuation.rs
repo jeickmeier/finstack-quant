@@ -390,7 +390,7 @@ fn bench_affected_positions(c: &mut Criterion) {
             "overlapping_100pct",
             vec![
                 MarketFactorKey::spot("EQ_1500"),
-                MarketFactorKey::curve("USD".into(), RatesCurveKind::Discount),
+                MarketFactorKey::curve("USD-OIS".into(), RatesCurveKind::Discount),
                 MarketFactorKey::spot("DIV_1"),
             ],
             (0..3_000).collect(),
@@ -401,7 +401,7 @@ fn bench_affected_positions(c: &mut Criterion) {
             let positions: Vec<_> = (0..3_000)
                 .map(|i| {
                     let id = format!("EQ_{i}");
-                    let equity = Equity::new(id.clone(), id.clone(), Currency::USD, "USD")
+                    let equity = Equity::new(id.clone(), id.clone(), Currency::USD, "USD-OIS")
                         .with_spot_id(id.clone())
                         .with_div_yield_id(format!("DIV_{}", i % 8));
                     Position::new(

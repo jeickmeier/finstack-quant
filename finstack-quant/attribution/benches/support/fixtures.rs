@@ -232,7 +232,7 @@ pub fn eur_fx_markets(shift_bp: f64) -> BondMarkets {
 
 pub fn sample_equity() -> Arc<dyn Instrument> {
     Arc::new(
-        Equity::new("AAPL", "AAPL", Currency::USD, "USD")
+        Equity::new("AAPL", "AAPL", Currency::USD, "USD-OIS")
             .with_spot_id("AAPL-SPOT")
             .with_quantity(100.0),
     )
