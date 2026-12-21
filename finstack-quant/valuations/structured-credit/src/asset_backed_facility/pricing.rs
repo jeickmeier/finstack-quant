@@ -349,11 +349,10 @@ impl AssetBackedFacility {
     /// interest, principal and fee receipts net of later draws (outflows),
     /// summed per date.
     ///
-    /// The XIRR contract (record CORE-CONVENTIONS-017) accepts only a stream
-    /// with exactly one sign change, the one stream with a unique rate. A draw
-    /// that exceeds the same date's receipts turns that date negative, so a
-    /// facility with scheduled draws or re-advances usually has several sign
-    /// changes and no lender IRR; price it with its PV and spread metrics.
+    /// A draw that exceeds the same date's receipts turns that date
+    /// negative, so a facility with scheduled draws or re-advances usually
+    /// has several sign changes. Core XIRR then returns the stream's unique
+    /// root, or the root closest to zero when there are several.
     ///
     /// # Arguments
     ///
@@ -363,7 +362,7 @@ impl AssetBackedFacility {
     /// # Errors
     ///
     /// Returns the projection errors, or the XIRR error when the stream has
-    /// more than one sign change or no rate solves.
+    /// one sign only or no rate solves.
     #[tracing::instrument(
         name = "asset_backed_facility.facility_irr",
         level = "debug",

@@ -974,12 +974,12 @@ class Performance:
         Returns
         -------
         LabeledSeries
-            Signed additive-model decimal quantile; fewer than four returns or zero variance gives NaN. An estimable globally unordered fit raises instead of substituting an estimate.
+            Signed additive-model decimal quantile per series. A series is NaN when it has fewer than four returns or zero variance, or when its fitted CF polynomial at the requested horizon is not globally nondecreasing; the other series are unaffected and no Gaussian estimate is substituted.
 
         Raises
         ------
         AnalyticsError
-            If confidence or horizon is invalid, or the fitted CF polynomial is not globally ordered.
+            If confidence or horizon is invalid.
         RuntimeError
             If a requested estimate cannot be represented; no Gaussian fallback is used.
         """
@@ -1045,12 +1045,12 @@ class Performance:
         Returns
         -------
         LabeledSeries
-            Observation-period cash-excess mean divided by negative one-period CF return quantile, without annualization. An unavailable fit or nonpositive loss denominator gives NaN.
+            Observation-period cash-excess mean divided by negative one-period CF return quantile, without annualization, per series. A series is NaN when its CF fit is unavailable (fewer than four returns, zero variance, or a CF polynomial that is not globally nondecreasing) or its loss denominator is nonpositive; the other series are unaffected.
 
         Raises
         ------
         AnalyticsError
-            If confidence, cash or required frequency is invalid, or the CF fit fails its global ordering check.
+            If confidence, cash or required frequency is invalid.
         RuntimeError
             If numerical calculation fails; no estimator substitution occurs.
         """

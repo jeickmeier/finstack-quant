@@ -233,12 +233,13 @@ pub(crate) fn parametric_var(
     horizon_quantile(&moment, &rational(z)?, horizon)
 }
 
-fn cf_polynomial(
+/// Exact CF polynomial at `z`, or `None` when the curve is not globally nondecreasing.
+fn ordered_cf_polynomial(
     z: f64,
     skew: &BigRational,
     kurt: &BigRational,
     horizon: f64,
-) -> Result<BigRational> {
+) -> Result<Option<BigRational>> {
     // Use the exact supplied binary coefficients and exact whole-period h.
     // Keeping the sqrt(h) operand rational also preserves consequential
     // scaling residues; no coefficient is rounded away before the gate.
@@ -255,9 +256,7 @@ fn cf_polynomial(
     let zero = BigRational::zero();
     let identity = skew.is_zero() && kurt.is_zero();
     if !identity && (a <= zero || discriminant < zero) {
-        return Err(Error::Validation(
-            "Cornish–Fisher quantile curve is not globally nondecreasing".into(),
-        ));
+        return Ok(None);
     }
     let z = rational(z)?;
     // Exact Horner evaluation retains isolated flat points, including z³/3
@@ -265,7 +264,9 @@ fn cf_polynomial(
     let cubic = a / BigRational::from_integer(3.into());
     let quadratic = &skew * BigRational::from_integer(12.into());
     let constant = -skew * BigRational::from_integer(12.into());
-    Ok((((cubic * &z + quadratic) * &z + d) * z + constant) / BigRational::from_integer(72.into()))
+    Ok(Some(
+        (((cubic * &z + quadratic) * &z + d) * z + constant) / BigRational::from_integer(72.into()),
+    ))
 }
 
 /// Classical plug-in CF quantile with an analytic global ordering gate.
@@ -276,23 +277,25 @@ fn cf_polynomial(
 /// * `horizon_periods` - Whole periods in 1..=2^53-1; omitted means one.
 ///
 /// # Returns
-/// Undefined below four observations or for constant history. Invalid CF curves
-/// and numerical failures error explicitly without estimator substitution. Valid
-/// finite outputs use additive return units and may be below -1.
-pub(crate) fn cornish_fisher_var(
+/// `None` when the fitted CF polynomial at the requested horizon is not
+/// globally nondecreasing (no estimator is substituted); NaN below four
+/// observations or for constant history. Valid finite outputs use additive
+/// return units and may be below -1. Invalid requests and numerical failures
+/// error explicitly.
+pub(crate) fn cornish_fisher_quantile(
     returns: &[f64],
     confidence: f64,
     horizon_periods: Option<u64>,
-) -> Result<f64> {
+) -> Result<Option<f64>> {
     validate_tail_confidence(confidence, "confidence")?;
     let horizon = validate_horizon(horizon_periods)?;
     validate_history(returns)?;
     if returns.len() < 4 {
-        return Ok(f64::NAN);
+        return Ok(Some(f64::NAN));
     }
     let moment = moments(returns, 4)?;
     if moment.sd == 0.0 {
-        return Ok(f64::NAN);
+        return Ok(Some(f64::NAN));
     }
     let (Some(skew), Some(kurt)) = (&moment.skew, &moment.kurt) else {
         return Err(calculation(
@@ -301,7 +304,10 @@ pub(crate) fn cornish_fisher_var(
     };
     let z =
         finstack_quant_core::math::special_functions::standard_normal_inv_cdf(1.0 - confidence)?;
-    horizon_quantile(&moment, &cf_polynomial(z, skew, kurt, horizon)?, horizon)
+    match ordered_cf_polynomial(z, skew, kurt, horizon)? {
+        Some(polynomial) => horizon_quantile(&moment, &polynomial, horizon).map(Some),
+        None => Ok(None),
+    }
 }
 
 #[cfg(test)]
@@ -309,7 +315,9 @@ mod tests {
     use super::*;
 
     fn cf_value(z: f64, skew: f64, kurt: f64) -> Result<f64> {
-        rational_output(&cf_polynomial(z, &rational(skew)?, &rational(kurt)?, 1.0)?)
+        let polynomial = ordered_cf_polynomial(z, &rational(skew)?, &rational(kurt)?, 1.0)?
+            .ok_or_else(|| Error::Validation("unordered CF curve".into()))?;
+        rational_output(&polynomial)
     }
 
     #[test]
@@ -331,11 +339,11 @@ mod tests {
     fn requests_are_validated_before_availability() {
         for confidence in [f64::NAN, 0.5, 0.1, 1.0] {
             assert!(parametric_var(&[], confidence, None).is_err());
-            assert!(cornish_fisher_var(&[], confidence, None).is_err());
+            assert!(cornish_fisher_quantile(&[], confidence, None).is_err());
         }
         for horizon in [0, 1_u64 << 53, u64::MAX] {
             assert!(parametric_var(&[], 0.95, Some(horizon)).is_err());
-            assert!(cornish_fisher_var(&[], 0.95, Some(horizon)).is_err());
+            assert!(cornish_fisher_quantile(&[], 0.95, Some(horizon)).is_err());
         }
     }
 
@@ -344,9 +352,9 @@ mod tests {
         assert!(skewness(&[1.0, 2.0]).expect("short").is_nan());
         assert!(kurtosis(&[1.0; 4]).expect("constant").is_nan());
         assert!(
-            cornish_fisher_var(&[1.0; 4], 0.95, None)
+            cornish_fisher_quantile(&[1.0; 4], 0.95, None)
                 .expect("constant")
-                .is_nan()
+                .is_some_and(f64::is_nan)
         );
         for exponent in [-600, 0, 600] {
             let scale = 2_f64.powi(exponent);
@@ -375,7 +383,11 @@ mod tests {
         assert_eq!(cf_value(-2.0, 0.0, 0.0).expect("Gaussian identity"), -2.0);
         let mut sample = vec![-0.01; 80];
         sample.extend(vec![0.05; 20]);
-        assert!(cornish_fisher_var(&sample, 0.95, None).is_err());
+        assert!(
+            cornish_fisher_quantile(&sample, 0.95, None)
+                .expect("valid request")
+                .is_none()
+        );
     }
 
     #[test]
@@ -421,7 +433,9 @@ mod tests {
         // R qnorm(.05), sample SD 0.09428090415820634, zero skew
         // and 4.5 unbiased excess kurtosis in the CF expansion.
         let expected = -0.14651632151044916;
-        let actual = cornish_fisher_var(&sample, 0.95, None).expect("valid global CF curve");
+        let actual = cornish_fisher_quantile(&sample, 0.95, None)
+            .expect("valid request")
+            .expect("valid global CF curve");
         assert!((actual - expected).abs() < 1e-14);
     }
 

@@ -162,10 +162,13 @@ def test_zero_dated_cashflows_do_not_change_xirr() -> None:
     assert mwr_xirr([("2025-01-01", 0.0), *flows]) == pytest.approx(mwr_xirr(flows), abs=1e-12)
 
 
+# Whole 365-day years: -1 + b/g + c/g^2 with g = 1 + r. (-100, 100, -100) gives
+# -g^2 + g - 1 < 0 everywhere; (-1, 1e4, -1e8) gives -(g - 5000)^2, which touches
+# zero without changing sign, so neither has a sign-changing root.
 @pytest.mark.parametrize("amounts", [(-100.0, 100.0, -100.0), (-1.0, 10000.0, -100000000.0)])
 def test_rootless_xirr_is_rejected_with_earlier_zero(amounts: tuple[float, float, float]) -> None:
     flows = [("2030-01-01", amounts[0]), ("2031-01-01", amounts[1]), ("2032-01-01", amounts[2])]
-    with pytest.raises(ValueError, match="exactly one sign change"):
+    with pytest.raises(ValueError, match="no root"):
         mwr_xirr([("2025-01-01", 0.0), *flows])
 
 

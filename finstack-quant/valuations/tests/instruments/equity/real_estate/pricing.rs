@@ -338,6 +338,58 @@ fn test_real_estate_unlevered_metrics_include_acquisition_cost_line_items() {
     assert!((coc - 0.090_909_090_909_090_91).abs() < 1e-12, "coc={coc}");
 }
 
+/// A capex dated between NOI receipts gives the unlevered stream three sign
+/// changes (`-, +, -, +, +, +, +`). It has one root, and the IRR returns it
+/// instead of rejecting the stream.
+///
+/// Net flows: -4,000,000 on 2025-01-15; +185,000 on 2026-01-01; -52,000 on
+/// 2026-06-01; +199,000 on 2027-01-01; +204,000 on 2028-01-01 (235,000 NOI
+/// less 31,000 capex); +255,000 on 2029-01-01; and 265,000 NOI plus a sale of
+/// 265,000 / 0.055 on 2030-01-01. A 60-digit Python Decimal scan of the
+/// ACT/365F NPV over log1p(r) in [-20, 20], bisecting every sign change,
+/// finds the single root 0.086727090866216074.
+#[test]
+fn test_real_estate_unlevered_irr_with_capex_between_noi_dates() {
+    use finstack_quant_valuations::metrics::MetricId;
+
+    let asset = RealEstateAsset::builder()
+        .id(InstrumentId::new("RE-IRR-CAPEX"))
+        .currency(Currency::USD)
+        .valuation_method(RealEstateValuationMethod::Dcf)
+        .noi_schedule(vec![
+            (date(2026, 1, 1), 185_000.0),
+            (date(2027, 1, 1), 199_000.0),
+            (date(2028, 1, 1), 235_000.0),
+            (date(2029, 1, 1), 255_000.0),
+            (date(2030, 1, 1), 265_000.0),
+        ])
+        .capex_schedule_opt(Some(vec![
+            (date(2026, 6, 1), 52_000.0),
+            (date(2028, 1, 1), 31_000.0),
+        ]))
+        .purchase_price_opt(Some(
+            Money::new(4_000_000.0, Currency::USD).expect("valid money fixture"),
+        ))
+        .discount_rate_opt(Some(0.08))
+        .terminal_cap_rate_opt(Some(0.055))
+        .day_count(DayCount::Act365F)
+        .attributes(Attributes::new())
+        .build()
+        .expect("should build");
+
+    let irr_id = MetricId::custom("real_estate::unlevered_irr");
+    let result = asset
+        .price_with_metrics(
+            &MarketContext::new(),
+            date(2025, 1, 15),
+            std::slice::from_ref(&irr_id),
+            finstack_quant_valuations::instruments::PricingOptions::default(),
+        )
+        .expect("multi-sign-change stream has an IRR");
+    let irr = *result.measures.get(&irr_id).expect("IRR present");
+    assert!((irr - 0.086_727_090_866_216_07).abs() < 1e-10, "irr={irr}");
+}
+
 #[test]
 fn test_real_estate_terminal_only_sale_price_is_allowed() {
     let as_of = date(2025, 1, 1);

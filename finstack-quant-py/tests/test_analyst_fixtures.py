@@ -192,15 +192,17 @@ def test_history_flows_feed_dietz_linking_and_money_weighted_validation(fixtures
     assert linked.terminal_loss is False
     benchmark = [period["benchmark_return"] for period in fixtures.history.performance_history()]
     assert twrr_linked(benchmark, grid).cumulative == pytest.approx(0.01803152, abs=2e-17, rel=0)
-    # Investor cash signs and multiple changes are explicit in this ledger.
-    with pytest.raises(ValueError, match="exactly one sign change"):
-        mwr_xirr([
-            ("2025-01-15", -1_000_000.0),
-            ("2025-02-28", -250_000.0),
-            ("2025-05-30", 100_000.0),
-            ("2025-08-29", -150_000.0),
-            ("2025-10-15", 1_350_000.0),
-        ])
+    # Investor cash signs and multiple changes are explicit in this ledger. Its
+    # ACT/365F NPV has one root, 0.056841831604014801 (60-digit Python Decimal
+    # scan of log1p(r) over [-20, 20], bisecting every sign change).
+    rate = mwr_xirr([
+        ("2025-01-15", -1_000_000.0),
+        ("2025-02-28", -250_000.0),
+        ("2025-05-30", 100_000.0),
+        ("2025-08-29", -150_000.0),
+        ("2025-10-15", 1_350_000.0),
+    ])
+    assert rate == pytest.approx(0.056841831604014801, abs=1e-10, rel=0)
 
 
 def test_risk_panel_alignment_and_reproducibility(fixtures: SimpleNamespace) -> None:

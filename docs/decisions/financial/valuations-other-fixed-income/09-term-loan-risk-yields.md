@@ -30,7 +30,8 @@
    receipt enters only when it transfers and can be ordered
    after the purchase. The first surviving net at settlement must
    remain negative after canonical date netting. Require at
-   least one later effective date and exactly one sign reversal.
+   least one later effective date; several sign reversals return the
+   root closest to zero ([CORE-CONVENTIONS-017 amendment of 2026-12-20](../core-conventions/017-irr.md#amendment-2026-12-20-several-sign-changes)).
    Use the accepted canonical ACT/365F XIRR and the explicitly
    declared ACT/365F or equal-growth ACT/360 reporting basis
    `q_B = expm1((B/365) log1p(r_365))` for `B ∈ {365, 360}`.

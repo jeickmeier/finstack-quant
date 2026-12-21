@@ -255,31 +255,32 @@ fn test_ytw_matches_ytm_for_noncallable_ddtl_with_future_draws() {
 }
 
 /// Coupons received before a later DDTL draw create multiple sign changes.
-/// Both yield metrics must propagate the shared IRR engine's rejection of
-/// this nonconventional cashflow pattern rather than select an arbitrary root.
+/// The yields still solve: the price leg is the settlement-date model PV on a
+/// flat 5% continuous ACT/360 curve, so every flow is discounted from
+/// settlement by `exp(-0.05 * days / 360)` and the ACT/360 effective yield
+/// `q = exp(0.05) - 1 = 0.051271096376024040` is a root of the yield
+/// equation, whatever the sign pattern.
 #[test]
-fn test_ddtl_yields_reject_draws_after_coupon_receipts() {
+fn test_ddtl_yields_solve_draws_after_coupon_receipts() {
     let as_of = date!(2025 - 01 - 01);
     let loan = noncallable_ddtl_with_future_draws(date!(2025 - 09 - 15));
     let market = MarketContext::new()
         .insert(flat_discount_curve(0.05, as_of, "USD-OIS"))
         .expect("insert market curve");
 
-    loan.value(&market, as_of)
-        .expect("nonconventional funding cashflows still have a model PV");
     for metric in [MetricId::Ytm, MetricId::Ytw] {
-        let error = loan
+        let result = loan
             .price_with_metrics(
                 &market,
                 as_of,
                 std::slice::from_ref(&metric),
                 finstack_quant_valuations_core::instruments::PricingOptions::default(),
             )
-            .expect_err("yield requires a conventional cashflow sign pattern");
-        let message = error.to_string();
+            .expect("multi-sign-change yield solves");
+        let value = *result.measures.get(metric.as_str()).expect("yield present");
         assert!(
-            message.contains("IRR requires exactly one sign change after netting; found 3"),
-            "{metric:?}: {message}"
+            (value - 0.051_271_096_376_024_04).abs() < 1e-9,
+            "{metric:?}: {value}"
         );
     }
 }

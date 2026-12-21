@@ -109,8 +109,10 @@ particular, identity requires genuine `S_h = K_h = 0`, not merely derivative
 coefficients rounded to zero.
 
 Keep the accepted exact nonnegative-boundary rule, including isolated flat
-points. An adequately determined invalid curve is an explicit domain error;
-unresolved numerical signs/boundary arithmetic are calculation errors. Do
+points. An adequately determined invalid curve has no CF quantile: the
+single-series estimator reports it explicitly and a panel marks that series
+unavailable (see Availability below); unresolved numerical signs/boundary
+arithmetic are calculation errors. Do
 not accept uncertain cases using an epsilon, clamp a negative discriminant,
 sample a grid, rearrange the curve or switch estimators. There is no new
 public tolerance or admissibility control.
@@ -124,17 +126,26 @@ the standardized polynomial is `z^3/3`: evaluation near `z = 0` must preserve
 its resolved nonzero value rather than lose it in cancellation of linear
 terms. Retain the accepted finite, valid **final CF quantile** requirement
 when modified Sharpe consumes it; no ratio may bypass an unrepresentable
-required CF denominator.
+required CF denominator. A series whose CF curve is invalid has no modified
+Sharpe ratio either: on a panel it is unavailable for that series.
 
 ### Availability, errors and existing result surfaces
 
 Retain all accepted minima and genuine-zero/constant outcomes. Validate source
 state and actually used request inputs first. Preserve ordinary per-ticker
 undefined estimates for insufficient/constant samples without suppressing
-other valid estimates. Invalid curves, unrepresentable requested outputs or
-unresolved numerical failures error the affected metric call through existing
+other valid estimates. Unrepresentable requested outputs or unresolved
+numerical failures error the affected metric call through existing
 Rust/Python/WASM mappings; they do not become undefined history, an infinity,
-Gaussian fallback or repaired CF output. Modeled out-of-wealth-support finite
+Gaussian fallback or repaired CF output.
+
+**Amended 2026-12-20 (owner decision):** on a `Performance` panel, a series
+whose fitted CF curve at the requested horizon is not globally nondecreasing
+returns native `NaN` for CF VaR and for modified Sharpe, and the other series
+keep their estimates; one invalid series no longer fails the whole panel call.
+The single-series estimator keeps the explicit invalid-curve outcome, which the
+panel maps to `NaN`. The curve is still never clipped, rearranged or replaced
+by a Gaussian estimate, and invalid requests still error the whole call. Modeled out-of-wealth-support finite
 results remain valid under the explicit support choice above.
 
 Make affected public shape/quantile methods propagate `Result` errors while
@@ -221,9 +232,11 @@ Require the CF quantile curve to be nondecreasing over the entire probability
 range `(0, 1)`, with a finite computed estimate at the requested confidence.
 Check the full curve analytically rather than sampling a grid or testing one
 confidence. Isolated flat points are allowed when quantile order never
-reverses. Invalid curves and nonfinite computed estimates raise explicit
-errors; do not clip coefficients, rearrange the curve or substitute another
-estimator automatically.
+reverses. Nonfinite computed estimates raise explicit errors, and an invalid
+curve is reported explicitly by the single-series estimator; on a panel that
+series is `NaN` (amended 2026-12-20, see Availability above). Do not clip
+coefficients, rearrange the curve or substitute another estimator
+automatically.
 
 For the cubic documented below, `S` is the skew coefficient and `K` is the
 excess-kurtosis coefficient. Differentiating its standardized quantile map

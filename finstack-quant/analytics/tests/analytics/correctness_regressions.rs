@@ -1023,3 +1023,62 @@ fn failed_date_window_reset_preserves_the_active_sample() {
     assert_eq!(perf.get_active_dates(), prior_dates);
     assert_eq!(perf.get_returns(), prior_returns);
 }
+
+#[test]
+fn cornish_fisher_var_marks_only_the_unordered_series_missing() {
+    let dates = (1..=10).map(|day| d(2024, Month::January, day)).collect();
+    let mut valid = vec![0.0; 10];
+    valid[0] = -0.2;
+    valid[1] = 0.2;
+    // Alternating +/-1% has zero skew and population excess kurtosis -2, so
+    // the unbiased excess kurtosis is (11 * -2 + 6) * 9 / (8 * 7) = -18/7.
+    // The CF cubic coefficient 9K - 12S^2 is then negative: the curve is not
+    // globally nondecreasing and this series has no CF quantile.
+    let unordered = [0.01, -0.01].repeat(5);
+    let perf = Performance::new(&crate::support::returns_panel(
+        d(2023, Month::December, 31),
+        dates,
+        vec![valid, unordered],
+        vec!["VALID".into(), "UNORDERED".into()],
+        None,
+        PeriodKind::Daily,
+    ))
+    .unwrap();
+    let var = perf.cornish_fisher_var(0.95, None).expect("panel CF VaR");
+    // Same R-derived value as the single-series polynomial test in tail_risk:
+    // qnorm(.05), sample SD 0.09428090415820634, zero skew, excess kurtosis 4.5.
+    assert!((var[0] - -0.14651632151044916).abs() < 1e-14);
+    assert!(var[1].is_nan());
+    assert!(matches!(
+        perf.cornish_fisher_var(0.95, Some(0)),
+        Err(finstack_quant_core::Error::Validation(_))
+    ));
+}
+
+#[test]
+fn modified_sharpe_marks_only_the_unordered_series_missing() {
+    let dates = (1..=10).map(|day| d(2024, Month::January, day)).collect();
+    let mut valid = vec![0.0; 10];
+    valid[0] = -0.2;
+    valid[1] = 0.2;
+    // Alternating +/-1%: unbiased excess kurtosis -18/7, so 9K - 12S^2 < 0 and
+    // the CF curve is unordered (see the CF VaR test above).
+    let unordered = [0.01, -0.01].repeat(5);
+    let perf = Performance::new(&crate::support::returns_panel(
+        d(2023, Month::December, 31),
+        dates,
+        vec![valid, unordered],
+        vec!["VALID".into(), "UNORDERED".into()],
+        None,
+        PeriodKind::Daily,
+    ))
+    .unwrap();
+    let ratios = perf
+        .modified_sharpe(0.0, 0.95)
+        .expect("panel modified Sharpe");
+    // VALID sums to exactly zero, so its mean excess over zero cash is 0, and
+    // its CF quantile is the negative -0.14651632151044916 (R-derived above):
+    // the ratio is exactly 0.
+    assert_eq!(ratios[0], 0.0);
+    assert!(ratios[1].is_nan());
+}

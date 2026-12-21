@@ -468,13 +468,14 @@ impl Performance {
     ///
     /// # Returns
     ///
-    /// Signed decimal model estimates in ticker order; unavailable moment
-    /// histories are NaN. No automatic Gaussian substitution is performed.
+    /// Signed decimal model estimates in ticker order. A series is NaN when its
+    /// history has fewer than four returns or zero variance, or when its fitted
+    /// CF polynomial at the requested horizon is not globally nondecreasing; the
+    /// other series are unaffected. No automatic Gaussian substitution is performed.
     ///
     /// # Errors
     ///
-    /// Rejects invalid requests, a globally nonordered CF polynomial and
-    /// unrepresentable requested estimates.
+    /// Rejects invalid requests and unrepresentable requested estimates.
     pub fn cornish_fisher_var(
         &self,
         confidence: f64,
@@ -482,7 +483,12 @@ impl Performance {
     ) -> Result<Vec<f64>> {
         validate_tail_confidence(confidence, "confidence")?;
         self.try_map_tickers(|i| {
-            risk_metrics::cornish_fisher_var(self.active_returns(i), confidence, horizon_periods)
+            Ok(risk_metrics::cornish_fisher_quantile(
+                self.active_returns(i),
+                confidence,
+                horizon_periods,
+            )?
+            .unwrap_or(f64::NAN))
         })
     }
 
@@ -654,12 +660,15 @@ impl Performance {
     ///
     /// # Returns
     ///
-    /// Modified Sharpe ratios in ticker order with owner-defined availability.
+    /// Modified Sharpe ratios in ticker order. A series is NaN when its CF
+    /// quantile is unavailable (fewer than four returns, zero variance, or a
+    /// fitted CF polynomial that is not globally nondecreasing) or is not a
+    /// loss; the other series are unaffected.
     ///
     /// # Errors
     ///
-    /// Rejects invalid requests, missing frequency, invalid CF ordering and
-    /// numerical failures without substituting another tail model.
+    /// Rejects invalid requests, missing frequency and numerical failures
+    /// without substituting another tail model.
     pub fn modified_sharpe(&self, risk_free_rate: f64, confidence: f64) -> Result<Vec<f64>> {
         validate_cash(risk_free_rate)?;
         validate_tail_confidence(confidence, "confidence")?;

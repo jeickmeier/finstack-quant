@@ -44,7 +44,9 @@ fn paid_in_to_date(pe: &PrivateMarketsFund, as_of: Date) -> f64 {
 ///
 /// Propagates the XIRR solver's errors: fewer than two dated flows (an IRR
 /// is undefined for a fund with no cashflow history), no sign change in the
-/// flow stream, day-count failures, or no valid root.
+/// flow stream, day-count failures, or no valid root. A stream with several
+/// sign changes (calls after distributions) returns its unique root, or the
+/// root closest to zero when there are several.
 struct LpIrrCalculator;
 
 impl MetricCalculator for LpIrrCalculator {

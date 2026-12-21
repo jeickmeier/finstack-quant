@@ -53,7 +53,7 @@
    by `I`. Count later contributions as outflows. Use canonical
    ACT/365F XIRR on the dated entry `−I` and eligible signed cash.
    Require the first surviving date to be the entry with negative
-   net cash and apply the one-sign-change gate. Report native NAV
+   net cash and apply core XIRR's root selection ([CORE-CONVENTIONS-017 amendment of 2026-12-20](../core-conventions/017-irr.md#amendment-2026-12-20-several-sign-changes)). Report native NAV
    independently. NAV per 100 requires positive matched face.
    Publish the dated cash-on-cash series and remove its payback
    description.
@@ -109,7 +109,8 @@
 - Equity investment 100 followed by cash +120, −60 and +90 gives
   cash-on-cash 1.20, −0.60 and 0.90 and signed-net MOIC 1.50.
   Discount factors 0.95, 0.90 and 0.85 give native NAV 136.50.
-  XIRR is unavailable under the canonical sign-change gate.
+  XIRR was unavailable under the former one-sign-change gate; under the
+  [CORE-CONVENTIONS-017 amendment of 2026-12-20](../core-conventions/017-irr.md#amendment-2026-12-20-several-sign-changes) it is the root closest to zero when one exists.
 - Gross charge-offs 50 and qualified recoveries 15 on original
   par 1,000 give 5% gross and 3.5% net. Current par 400 would
   give 12.5% gross. Eligible carrying value 430 and tested debt 350

@@ -211,14 +211,17 @@ fn drawdown_scalars_match_panel_width() {
 }
 
 #[wasm_bindgen_test]
-fn globally_invalid_cornish_fisher_is_an_explicit_error() {
-    // This bounded near-uniform sample has negative excess kurtosis, so
-    // its classical cubic polynomial cannot be ordered over all real z.
-    assert!(
+fn globally_invalid_cornish_fisher_series_are_missing() {
+    // Both bounded near-uniform series have negative unbiased excess kurtosis
+    // (about -1.37 and -1.21 over 12 returns), so the CF cubic coefficient
+    // 9K - 12S^2 is negative and neither curve is ordered over all real z.
+    let values = typed_vec(
         build_perf()
             .cornish_fisher_var(JsValue::from(0.95), None)
-            .is_err()
+            .unwrap(),
     );
+    assert_eq!(values.len(), 2);
+    assert!(values.iter().all(|value| value.is_nan()));
 }
 
 // ---- Vector outputs ----

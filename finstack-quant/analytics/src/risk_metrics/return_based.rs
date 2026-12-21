@@ -716,7 +716,10 @@ pub(crate) fn modified_sharpe(
     validate_history(returns)?;
     validate_cash(risk_free_rate)?;
     let cash = periodic_risk_free_rate(risk_free_rate, ann_factor)?;
-    let cf = super::tail_risk::cornish_fisher_var(returns, confidence, None)?;
+    // An unordered CF curve has no quantile, so the ratio is unavailable.
+    let Some(cf) = super::tail_risk::cornish_fisher_quantile(returns, confidence, None)? else {
+        return Ok(f64::NAN);
+    };
     if returns.len() < 4 || cf.is_nan() || cf >= 0.0 {
         return Ok(f64::NAN);
     }

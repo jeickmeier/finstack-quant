@@ -390,21 +390,23 @@ def mwr_xirr(
         ``pandas.Series``, or a DataFrame or Arrow table with ``date`` and
         ``amount`` columns (or a date-indexed pandas DataFrame with an
         ``amount`` column). Dates are sorted and equal-date flows netted;
-        remaining nonzero flows must change sign exactly once.
+        remaining nonzero flows need both signs and may change sign any number
+        of times (for example a withdrawal followed by a subscription).
 
     Returns
     -------
     float
-        Unique internal rate of return as a finite decimal annualized rate
-        greater than -1, using Act/365F year fractions.
+        Internal rate of return as a finite decimal annualized rate greater
+        than -1, using Act/365F year fractions: the unique root, or the root
+        closest to zero (smallest absolute rate) when the flows have several.
 
     Raises
     ------
     ValueError
         If the flows are malformed, have fewer than two nonzero net dates,
-        do not have exactly one net sign change, or no sufficiently accurate
-        finite return greater than -1 can be found. Nonconventional cashflows
-        are rejected even if a solver could find one of their possible roots.
+        have net flows of one sign only, no rate solves them (the net present
+        value never changes sign for returns above -1), or no sufficiently
+        accurate finite return greater than -1 can be found.
     TypeError
         If an item in a sequence of cashflow pairs is not a tuple or its
         amount is not numeric.

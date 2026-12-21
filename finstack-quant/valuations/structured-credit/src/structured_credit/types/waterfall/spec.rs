@@ -201,7 +201,7 @@ pub struct EquityHistory {
 impl EquityHistory {
     /// Annual IRR of the equity investment against its distributions to date
     /// plus `candidate` paid on `payment_date`, or `None` when no IRR exists
-    /// (no capital invested, or no sign change yet).
+    /// (no capital invested, or no rate solves the stream yet).
     ///
     /// # Arguments
     ///

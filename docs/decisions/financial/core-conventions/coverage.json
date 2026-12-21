@@ -85,7 +85,7 @@
     },
     {
       "id": "CORE-CONVENTIONS-017",
-      "title": "Unique-return IRR/XIRR with log-growth Brent solving",
+      "title": "IRR/XIRR root selection with log-growth Brent solving",
       "path": "017-irr.md"
     },
     {
@@ -155,8 +155,8 @@
       "records": [
         "CORE-CONVENTIONS-017"
       ],
-      "reason": "Periodic/daily-time preparation, compensated equal-time netting, sign-change eligibility, scaled log-growth objective and bounded Brent root acceptance.",
-      "sha256": "ab5259a06a2432802758ab5f99ca4e18ad9bc87b189db251470fdd2931f1f299"
+      "reason": "Periodic/daily-time preparation, compensated equal-time netting, sign-change eligibility, several-sign-change root scan with closest-to-zero selection, scaled log-growth objective and bounded Brent root acceptance.",
+      "sha256": "1d8da805f0a191789624f4b9eb5cb6e555f8966de9d72b0fa203b8f626528dba"
     },
     {
       "path": "finstack-quant/core/src/currency.rs",

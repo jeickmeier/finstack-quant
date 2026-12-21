@@ -4,8 +4,8 @@
 //! invokes most public methods with valid parameters.
 
 use finstack_quant_analytics::Performance;
+use finstack_quant_core::ErrorKind;
 use finstack_quant_core::dates::{Date, DayCountContext, FiscalConfig, PeriodKind};
-use finstack_quant_core::{Error, ErrorKind};
 use finstack_quant_test_utils::assert::matches_risk;
 use time::Month;
 
@@ -166,13 +166,16 @@ fn performance_facade_exercises_broad_api_surface() {
     check(information_ratio[0], -0.6456606916690291);
     assert!(information_ratio[1].is_nan()); // The benchmark has zero active reward and risk.
 
-    for error in [
-        perf.cornish_fisher_var(0.95, None).unwrap_err(),
-        perf.modified_sharpe(0.02, 0.95).unwrap_err(),
-    ] {
-        assert!(matches!(error, Error::Validation(reason)
-            if reason.contains("quantile curve is not globally nondecreasing")));
-    }
+    // Both reference excess kurtoses are negative (-1.0437 and -1.0123 in
+    // performance_metrics.json), so each CF cubic coefficient 9K - 12S^2 is
+    // negative: every series has an unordered CF curve and no CF quantile, so
+    // CF VaR and the modified Sharpe built on it are missing for each series.
+    let cf_var = perf.cornish_fisher_var(0.95, None).expect("panel CF VaR");
+    assert!(cf_var.iter().all(|value| value.is_nan()));
+    let modified = perf
+        .modified_sharpe(0.02, 0.95)
+        .expect("panel modified Sharpe");
+    assert!(modified.iter().all(|value| value.is_nan()));
 
     let durations = perf.max_drawdown_duration().unwrap();
     assert_eq!(durations, [Some(74), Some(43)]);

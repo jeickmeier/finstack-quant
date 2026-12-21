@@ -233,7 +233,9 @@ fn dated_cashflows() {
         irr(&[-1e18, 1.0000000000000002e18]).expect("large close amounts"),
         2.56e-16,
     );
-    assert!(matches!(irr(&[-1.0, 2.0, -1.0]), Err(Error::Validation(_))));
+    // -1 + 2/g - 1/g^2 = -(g - 1)^2 / g^2: the only root is the double root
+    // r = 0, where the scan starts and the residual is exactly zero.
+    assert_eq!(irr(&[-1.0, 2.0, -1.0]).expect("double root at zero"), 0.0);
     let curve = ForwardCurve::builder("USD-SOFR")
         .base_date(start)
         .day_count(DayCount::Act365F)

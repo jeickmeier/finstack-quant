@@ -824,8 +824,8 @@ perf_f64_methods!(
         /// Observation-period arithmetic cash excess divided by the negated total-return Cornish-Fisher quantile; no annualization.
         /// @param riskFreeRate - Required annual-effective decimal cash rate greater than -1; when periodic cash is required, Core rounds the geometric conversion once to nearest-even binary64.
         /// @param confidence - Required finite tail confidence strictly between 0.5 and 1.
-        /// @returns Per-ticker numeric values as Float64Array in supplied ticker order; NaN denotes unavailable estimates.
-        /// @throws Error - Rejects missing/invalid cash or confidence, absent explicit frequency, a globally unordered Cornish-Fisher polynomial, or unrepresentable requested results. Unavailable CF samples or nonpositive CF loss denominators remain NaN.
+        /// @returns Per-ticker numeric values as Float64Array in supplied ticker order. A ticker is NaN when its Cornish-Fisher quantile is unavailable (fewer than four returns, zero variance, or a polynomial that is not globally nondecreasing) or its CF loss denominator is nonpositive; other tickers are unaffected.
+        /// @throws Error - Rejects missing/invalid cash or confidence, absent explicit frequency, or unrepresentable requested results.
         modified_sharpe as modifiedSharpe (risk_free_rate: "riskFreeRate" => js_f64 : "number", confidence: "confidence" => js_f64 : "number"),
         /// Cash-adjusted actual-date CAGR divided by mean magnitude of the selected largest episode depths.
         /// @param riskFreeRate - Required annual-effective decimal cash rate greater than -1; when periodic cash is required, Core rounds the geometric conversion once to nearest-even binary64.
@@ -841,11 +841,11 @@ perf_f64_methods!(
         /// @returns Per-ticker numeric values as Float64Array in supplied ticker order; NaN denotes unavailable estimates.
         /// @throws Error - Rejects missing/invalid confidence, horizons outside integral 1..=9007199254740991, or unrepresentable requested model estimates. Estimator-specific insufficient histories remain NaN; no fallback or output floor is applied.
         parametric_var as parametricVar (confidence: "confidence", horizon_periods: "horizonPeriods"),
-        /// Classical Type 2 plug-in Cornish-Fisher signed quantile with global ordering validation and explicit rejection of invalid polynomials.
+        /// Classical Type 2 plug-in Cornish-Fisher signed quantile with a per-series global ordering check.
         /// @param confidence - Required finite tail confidence strictly between 0.5 and 1.
         /// @param horizonPeriods - Optional whole observation-period horizon in 1..=9007199254740991; omitted is one. No rounding or fractional horizons.
-        /// @returns Per-ticker numeric values as Float64Array in supplied ticker order; NaN denotes unavailable estimates.
-        /// @throws Error - Rejects missing/invalid confidence, horizons outside integral 1..=9007199254740991, a globally unordered Cornish-Fisher polynomial, or unrepresentable requested model estimates. Estimator-specific insufficient histories remain NaN; no fallback or output floor is applied.
+        /// @returns Per-ticker numeric values as Float64Array in supplied ticker order. A ticker is NaN when it has fewer than four returns or zero variance, or when its fitted Cornish-Fisher polynomial at the requested horizon is not globally nondecreasing; other tickers are unaffected.
+        /// @throws Error - Rejects missing/invalid confidence, horizons outside integral 1..=9007199254740991, or unrepresentable requested model estimates. No Gaussian fallback or output floor is applied.
         cornish_fisher_var as cornishFisherVar (confidence: "confidence", horizon_periods: "horizonPeriods"),
     }
 );

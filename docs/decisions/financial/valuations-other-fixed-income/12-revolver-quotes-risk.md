@@ -99,8 +99,8 @@
    `ytm` uses the same qualified maturity path and prepends
    the negative dirty purchase at actual settlement. Net eligible
    same-date cash, require negative investment at settlement,
-   later effective cash and exactly one sign reversal, then use
-   canonical ACT/365F XIRR. Report the explicit annual-effective
+   later effective cash, then use canonical ACT/365F XIRR (several
+   sign reversals return the root closest to zero, [CORE-CONVENTIONS-017 amendment of 2026-12-20](../core-conventions/017-irr.md#amendment-2026-12-20-several-sign-changes)). Report the explicit annual-effective
    ACT/365F or equal-growth ACT/360 basis, checking the actual
    returned yield against the admitted stream. This package
    selects scheduled maturity yield for the revolver.

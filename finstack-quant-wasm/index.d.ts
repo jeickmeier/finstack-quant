@@ -12954,24 +12954,25 @@ export interface PortfolioNamespace {
   /**
    * Compute money-weighted return via XIRR from dated cashflow JSON.
    *
-   * Binds Rust `mwr_xirr`. Returns the unique annualized decimal
-   * return under Act/365F, finite and greater than -1. Nonconventional streams
-   * are rejected rather than selecting one of their potentially multiple roots.
+   * Binds Rust `mwr_xirr`. Returns the annualized decimal return under
+   * Act/365F, finite and greater than -1: the unique root, or the root closest
+   * to zero (smallest absolute rate) when the flows have several.
    *
    * # Arguments
    *
    * * `cashflows_json` - JSON array of `{ date, amount }` flows from the
    *   investor's cash account (contributions negative, distributions and
    *   terminal value positive). Dates are sorted and equal-date amounts netted;
-   *   remaining nonzero flows must change sign exactly once.
+   *   remaining nonzero flows need both signs and may change sign any number of
+   *   times.
    *
    * # Errors
    *
    * Throws a JavaScript exception if `cashflowsJson` is malformed, contains an
-   * invalid date or insufficient net cash flows, the nonzero net flows do not
-   * change sign exactly once, or no sufficiently accurate finite return greater
-   * than -1 can be found.
-   * @param cashflowsJson - JSON array of `{ date, amount }` flows from the investor's cash account (contributions negative, distributions and terminal value positive). Dates are sorted and equal-date amounts netted; remaining nonzero flows must change sign exactly once.
+   * invalid date or insufficient net cash flows, the nonzero net flows have one
+   * sign only, no rate solves them, or no sufficiently accurate finite return
+   * greater than -1 can be found.
+   * @param cashflowsJson - JSON array of `{ date, amount }` flows from the investor's cash account (contributions negative, distributions and terminal value positive). Dates are sorted and equal-date amounts netted; remaining nonzero flows need both signs and may change sign any number of times.
    * @returns Annualized money-weighted return as a decimal.
    */
   readonly mwrXirr: typeof wasm.mwrXirr;

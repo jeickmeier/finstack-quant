@@ -40,10 +40,10 @@ fn build_unlevered_cashflow_map(
 /// - unlevered net cash flows `NOI - CapEx`
 /// - terminal sale proceeds from exit cap rate (positive)
 ///
-/// Flows are netted by date only. Core XIRR requires exactly one sign change
-/// and has no multiple-root policy, so a CapEx dated where no NOI falls (a
-/// negative flow between NOI receipts) makes the metric error rather than
-/// return one of several possible rates.
+/// Flows are netted by date only. A CapEx dated where no NOI falls (a
+/// negative flow between NOI receipts) adds sign changes; core XIRR then
+/// returns the stream's unique root, or the root closest to zero when there
+/// are several, and errors only when no rate solves.
 #[derive(Debug, Default)]
 pub(super) struct UnleveredIrr;
 

@@ -220,22 +220,23 @@ fn irr_handles_99_percent_loss() {
 // Edge Cases - Multiple Roots (Non-Conventional Cashflows)
 
 #[test]
-fn irr_multiple_sign_changes_is_rejected_as_potentially_ambiguous() {
-    // Non-conventional cashflow pattern with multiple sign changes
-    // These can have multiple mathematical IRR solutions
-    // Pattern: -100, +320, -320, +100 (mining project style)
-    let amounts = [-100.0, 320.0, -320.0, 100.0];
-    let error = irr(&amounts).expect_err("nonconventional cashflows need an explicit policy");
-    assert!(error.to_string().contains("exactly one sign change"));
+fn irr_multiple_sign_changes_return_the_root_closest_to_zero() {
+    // Mining-project pattern -100, +320, -320, +100. In g = 1 + r the NPV
+    // times g^3 is -(g - 1)(g^2 - 2.2g + 1): roots g = 1 and
+    // 1.1 -/+ sqrt(0.21), i.e. r = 0 and about -35.8% and +55.8%. Zero is
+    // the closest to zero.
+    let rate = irr(&[-100.0, 320.0, -320.0, 100.0]).expect("closest root");
+    assert!(rate.abs() < 1e-12, "rate={rate}");
 }
 
 #[test]
-fn irr_two_sign_changes_pattern_is_rejected_as_potentially_ambiguous() {
-    // Simpler two-sign-change pattern: invest, profit, reinvest
-    // -100, +200, -50
-    let amounts = [-100.0, 200.0, -50.0];
-    let error = irr(&amounts).expect_err("nonconventional cashflows need an explicit policy");
-    assert!(error.to_string().contains("exactly one sign change"));
+fn irr_two_sign_changes_pattern_returns_the_root_closest_to_zero() {
+    // Invest, profit, reinvest: -100, +210, -100. -g^2 + 2.1g - 1 = 0 gives
+    // g = 1.05 -/+ sqrt(0.1025): r = 0.05 - sqrt(0.1025) (about -27.0%) and
+    // r = 0.05 + sqrt(0.1025) (about +37.0%); the negative root is closer.
+    // 0.05 - sqrt(0.1025) = -0.270156211871642... (Python Decimal, 60 digits).
+    let rate = irr(&[-100.0, 210.0, -100.0]).expect("closest root");
+    assert!((rate + 0.270_156_211_871_642).abs() < 1e-10, "rate={rate}");
 }
 
 // Edge Cases - Extreme Returns
@@ -353,15 +354,18 @@ fn xirr_rejects_all_same_sign() {
 }
 
 #[test]
-fn xirr_rejects_unsorted_multi_sign_change_flows_after_sorting() {
+fn xirr_rejects_unsorted_multi_sign_change_flows_without_a_root() {
     let flows = [
         (d(2026, 1, 1), 250.0),
         (d(2025, 1, 1), -100.0),
         (d(2027, 1, 1), -175.0),
     ];
 
-    let error = xirr(&flows).expect_err("time-ordered net flows have two sign changes");
-    assert!(error.to_string().contains("exactly one sign change"));
+    // Sorted, on whole 365-day years: -100 + 250/g - 175/g^2 with
+    // g = 1 + r. -g^2 + 2.5g - 1.75 has discriminant 6.25 - 7 < 0, so no
+    // rate solves.
+    let error = xirr(&flows).expect_err("time-ordered net flows have no root");
+    assert!(error.to_string().contains("no root"), "{error}");
 }
 
 #[test]

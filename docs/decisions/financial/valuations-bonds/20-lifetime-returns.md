@@ -79,8 +79,10 @@
    the single original investment `(issue_funding_date,−V0)` and
    submit the complete signed dated cash after the accepted checked
    Money conversion. Reuse CORE-CONVENTIONS-017's canonical date
-   netting, fixed actual integer days divided by 365, one-sign-change
-   eligibility and returned-rate residual check. Preserve past dates,
+   netting, fixed actual integer days divided by 365, sign-change
+   eligibility and root selection (unique root, or the root closest to
+   zero for several sign changes, per the [CORE-CONVENTIONS-017 amendment of 2026-12-20](../core-conventions/017-irr.md#amendment-2026-12-20-several-sign-changes))
+   and returned-rate residual check. Preserve past dates,
    leap days, same-date components and the selected native currency.
    The issue-based profile requires the surviving first date to be
    the original issue funding date with negative net cash there.
@@ -221,9 +223,9 @@ and [WASM return-floor tests](../../../../finstack-quant-wasm/tests/facade/retur
   Under the no-new-put policy it does not enter the issuer minimum.
 - On a qualified path with `100` originally funded, day-365
   cash `230` and day-730 cash `−132`, the XIRR equation has valid
-  mathematical roots at `10%` and `20%`. CORE-CONVENTIONS-017
-  rejects the two sign changes. If required, that candidate
-  prevents a numeric worst XIRR even when other paths solve.
+  mathematical roots at `10%` and `20%`. Since the
+  [CORE-CONVENTIONS-017 amendment of 2026-12-20](../core-conventions/017-irr.md#amendment-2026-12-20-several-sign-changes) XIRR returns
+  `10%`, the root closest to zero.
   Its lifetime net MOIC is `0.98×`.
 - With `100` initial par, qualified co-dated senior amortization
   `20` leaves par `80`. A `101` clean-per-100 issuer call with

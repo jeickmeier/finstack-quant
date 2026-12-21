@@ -118,7 +118,8 @@
    eligible same-day cash. Use accepted canonical date netting
    before testing eligibility. Require a strictly negative net
    investment at settlement after entitled immediate receipts
-   and exactly one sign reversal over distinct effective dates.
+   and at least one later effective date; several sign reversals
+   return the root closest to zero ([CORE-CONVENTIONS-017 amendment of 2026-12-20](../core-conventions/017-irr.md#amendment-2026-12-20-several-sign-changes)).
    Propagate core solver failures. The maturity yield follows the
    named maturity scenario. Early exercise and workout selection
    stay with the separate loan records. Retain ACT/365F or use the explicitly selected
@@ -210,8 +211,8 @@
    principal, substitute the current projection market, merge
    revised estimates into an original snapshot or infer a
    complete history from a seasoned facility. Repeat draws are
-   admissible only if the complete dated cash stream meets the
-   one-sign-change contract. No stochastic-average carry,
+   admissible when the complete dated cash stream has a root under
+   the [CORE-CONVENTIONS-017 amendment of 2026-12-20](../core-conventions/017-irr.md#amendment-2026-12-20-several-sign-changes). No stochastic-average carry,
    modified credit-adjusted EIR, ECL, impairment, derecognition
    or subsequent accounting re-estimation is selected here.
    The output is a scoped contractual-path effective-interest
@@ -295,7 +296,7 @@ Term-loan and revolver metrics choose their own input schedules and call these h
 
 ### Limitations, failure and fallback
 
-Fallible solver objectives propagate pricing errors. Core XIRR now requires exactly one sign reversal. The discount-margin helper still claims monotonicity without establishing that property for its signed input strip. Fee inclusion is broad: commitment, usage, facility, LC and fronting fees are treated as interest for the roll-forward when enabled. The carrying-value series is an arithmetic output, not evidence that every fee belongs in EIR under an accounting standard. Full origination cashflows are required; a seasoned balance alone is insufficient to reconstruct historical OID.
+Fallible solver objectives propagate pricing errors. Core XIRR accepts several sign reversals and returns the root closest to zero ([CORE-CONVENTIONS-017 amendment of 2026-12-20](../core-conventions/017-irr.md#amendment-2026-12-20-several-sign-changes)). The discount-margin helper still claims monotonicity without establishing that property for its signed input strip. Fee inclusion is broad: commitment, usage, facility, LC and fronting fees are treated as interest for the roll-forward when enabled. The carrying-value series is an arithmetic output, not evidence that every fee belongs in EIR under an accounting standard. Full origination cashflows are required; a seasoned balance alone is insufficient to reconstruct historical OID.
 
 ### Alternatives and tradeoffs
 

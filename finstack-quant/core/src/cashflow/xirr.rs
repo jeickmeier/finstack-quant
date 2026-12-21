@@ -17,14 +17,31 @@
 //! The rate is a decimal effective growth rate, not percent, basis points or a
 //! continuously compounded rate.
 //!
-//! # Unique-Return Contract
+//! # Root Contract
 //!
 //! After removing zero amounts and, for XIRR, netting each date once, the
-//! stream must have at least two nonzero amounts at distinct times and
-//! exactly one sign change, in either investment or borrowing direction. That
-//! stream has exactly one root `r > -1`. Streams with more sign changes are
-//! rejected even when a particular one has a unique root; there is no guess,
-//! root selection or multiple-root policy.
+//! stream must have at least two nonzero amounts at distinct times and both
+//! signs. The rate domain is `r` in `(-1, f64::MAX]`: every finite rate above
+//! -1, with no arbitrary loss floor or return cap.
+//!
+//! - **One sign change** (investment or borrowing direction): the root on the
+//!   domain is unique and is returned.
+//! - **Several sign changes** (common in private securities, e.g. `-, +, +,
+//!   -, +` on different days): every root is located by a scan, the unique
+//!   root is returned when there is one, and when there are several the root
+//!   closest to a zero rate (smallest `|r|`; the negative one on an exact tie)
+//!   is returned. This is the owner's convention of 2026-12-20, superseding the
+//!   one-sign-change rule of record CORE-CONVENTIONS-017.
+//! - **No root**: one-sign streams and streams whose net present value never
+//!   changes sign on the domain are errors, never a zero or NaN result.
+//!
+//! The scan works on the grid `y = T·log1p(r)`, `T` the last time, starting
+//! at `y = 0` with steps `1e-3·max(1, |y|)` (fine near zero, geometric in the
+//! tails) and refines each sign-changing cell with Brent. Two roots closer
+//! than one grid step, and a root where the net present value touches zero
+//! without changing sign (an even-multiplicity root such as periodic
+//! `[-1, 2.2, -1.21]`), are not seen; a stream whose only roots are of that
+//! kind is reported as having no root.
 //!
 //! # Numerical Contract
 //!
@@ -61,6 +78,10 @@ const RESIDUAL_TOLERANCE: f64 = 1e-8;
 /// Maximum Brent iterations.
 const MAX_ITERATIONS: usize = 100;
 
+/// Relative grid step of the several-sign-change root scan, in units of
+/// `max(1, |T·log1p(r)|)` with `T` the stream's last time.
+const SCAN_STEP: f64 = 1e-3;
+
 /// Days in the fixed XIRR year (ACT/365F).
 const XIRR_DAYS_PER_YEAR: f64 = 365.0;
 
@@ -74,19 +95,22 @@ const XIRR_DAYS_PER_YEAR: f64 = 365.0;
 ///
 /// * `cashflows` - Finite signed cash amounts on a regularly spaced period
 ///   grid owned by the caller; positive receipts, negative payments. After
-///   dropping zeros there must be at least two amounts with exactly one sign
-///   change.
+///   dropping zeros there must be at least two amounts of both signs; any
+///   number of sign changes is accepted.
 ///
 /// # Returns
 ///
-/// The per-period effective rate `r > -1` with `Σ cashflows[i]/(1+r)^i = 0`.
+/// The per-period effective rate `r > -1` with `Σ cashflows[i]/(1+r)^i = 0`:
+/// the unique root, or the root closest to zero when there are several (see
+/// the module's root contract).
 ///
 /// # Errors
 ///
 /// Returns an error if an amount is non-finite, fewer than two nonzero amounts
-/// remain, the sign does not change exactly once, a period offset is not
-/// exactly representable as `f64`, or the solver cannot produce a finite rate
-/// above -1 that passes the residual gate.
+/// remain, all amounts have one sign, the net present value has no sign
+/// change on the rate domain, a period offset is not exactly representable as
+/// `f64`, or the solver cannot produce a finite rate above -1 that passes the
+/// residual gate.
 ///
 /// # Examples
 ///
@@ -128,18 +152,20 @@ pub fn irr(cashflows: &[f64]) -> crate::Result<f64> {
 /// * `flows` - `(date, amount)` pairs of finite signed cash amounts in one
 ///   owner-selected currency; positive receipts, negative payments. The input
 ///   may be unsorted and repeat dates. After netting there must be at least
-///   two nonzero dates with exactly one sign change.
+///   two nonzero dates of both signs; any number of sign changes is accepted.
 ///
 /// # Returns
 ///
-/// The effective annual rate on a 365-day basis, `r > -1`.
+/// The effective annual rate on a 365-day basis, `r > -1`: the unique root,
+/// or the root closest to zero when there are several (see the module's root
+/// contract).
 ///
 /// # Errors
 ///
 /// Returns an error if an amount or a date's net is non-finite, fewer than two
-/// nonzero net dates remain, the net stream does not change sign exactly once,
-/// or the solver cannot produce a finite rate above -1 that passes the
-/// residual gate.
+/// nonzero net dates remain, all net amounts have one sign, the net present
+/// value has no sign change on the rate domain, or the solver cannot produce
+/// a finite rate above -1 that passes the residual gate.
 ///
 /// # Examples
 ///
@@ -284,10 +310,10 @@ fn solve_terms(terms: &mut [(f64, f64, f64)]) -> crate::Result<f64> {
             prev_sign = sign;
         }
     }
-    if sign_changes != 1 {
-        return Err(crate::Error::Validation(format!(
-            "IRR requires exactly one sign change after netting; found {sign_changes}"
-        )));
+    if sign_changes == 0 {
+        return Err(crate::Error::Validation(
+            "IRR requires both positive and negative net cashflows; all have one sign".into(),
+        ));
     }
     // Common scaling cancels in the residual. Take log ratios directly so
     // neighboring large cash amounts cannot become identical rounded logs.
@@ -301,6 +327,11 @@ fn solve_terms(terms: &mut [(f64, f64, f64)]) -> crate::Result<f64> {
     let max_rate = f64::MAX;
     let lower = log1p(min_rate);
     let upper = log1p(max_rate);
+
+    if sign_changes > 1 {
+        let candidate = closest_scanned_root(terms, lower, upper)?;
+        return accept(terms, candidate, (lower, min_rate), (upper, max_rate));
+    }
 
     // Closed-form exact candidate for 2-flow streams (still gated by `accept`).
     if terms.len() == 2 {
@@ -354,6 +385,57 @@ fn solve_terms(terms: &mut [(f64, f64, f64)]) -> crate::Result<f64> {
     let candidate = BrentSolver::new(LOG_RATE_TOLERANCE, MAX_ITERATIONS)?
         .solve_with_evaluated_bracket(rho, lower, at_lower, upper, at_upper)?;
     accept(terms, candidate, (lower, min_rate), (upper, max_rate))
+}
+
+/// Log-growth coordinate of the root closest to a zero rate, for a stream
+/// with several sign changes.
+///
+/// Scans outward from `x = 0` in both directions on the grid
+/// `y = T·x`, `T` the last time, with steps `SCAN_STEP·max(1, |y|)`: fine
+/// near zero and geometric in the tails. Each cell whose end residuals
+/// change sign (or whose far end is an exact zero) is refined with Brent.
+/// The first root on each side is the nearest on that side; the result is
+/// the one with the smaller `|r|`, the negative one on an exact tie.
+fn closest_scanned_root(terms: &[(f64, f64, f64)], lower: f64, upper: f64) -> crate::Result<f64> {
+    let rho = |log_growth: f64| scaled_residual(terms, log_growth);
+    let at_zero = rho(0.0)?;
+    if at_zero == 0.0 {
+        return Ok(0.0);
+    }
+    let span = terms[terms.len() - 1].0;
+    let first_root = |bound: f64, cutoff: f64| -> crate::Result<Option<f64>> {
+        let direction = bound.signum();
+        let (mut x, mut fx) = (0.0_f64, at_zero);
+        while (x * direction) < (bound * direction) && (x * direction) < cutoff {
+            let step = SCAN_STEP * (1.0 / span).max(x.abs());
+            let next = if direction > 0.0 {
+                (x + step).min(bound)
+            } else {
+                (x - step).max(bound)
+            };
+            let f_next = rho(next)?;
+            if f_next == 0.0 || f_next.signum() != fx.signum() {
+                let root = BrentSolver::new(LOG_RATE_TOLERANCE, MAX_ITERATIONS)?
+                    .solve_with_evaluated_bracket(rho, x, fx, next, f_next)?;
+                return Ok(Some(root));
+            }
+            (x, fx) = (next, f_next);
+        }
+        Ok(None)
+    };
+    let below = first_root(lower, f64::INFINITY)?;
+    // A positive root beyond `log1p(|r_below|)` is farther from zero.
+    let cutoff = below.map_or(f64::INFINITY, |x| log1p(-expm1(x)));
+    let above = first_root(upper, cutoff)?;
+    match (below, above) {
+        (Some(neg), Some(pos)) => Ok(if -expm1(neg) <= expm1(pos) { neg } else { pos }),
+        (Some(root), None) | (None, Some(root)) => Ok(root),
+        (None, None) => Err(crate::Error::Validation(
+            "IRR has no root: the net present value does not change sign for any rate \
+             in (-1, f64::MAX]"
+                .into(),
+        )),
+    }
 }
 
 /// The single acceptance gate for every success path (record 017 #9/#10).
@@ -547,14 +629,45 @@ mod tests {
     }
 
     #[test]
-    fn more_than_one_sign_change_is_rejected() {
-        // Roots -0.52, -0.43, 0.48, 0.63 and 4.25: no root selection.
+    fn several_sign_changes_with_one_root_return_it() {
+        // -g^3 + 1.08g^2 - g + 1.08 = -(g - 1.08)(g^2 + 1) in g = 1 + r:
+        // the only real root is 8%. Likewise [-1, 1, -1, 1] has only r = 0.
+        let unique = irr(&[-1.0, 1.08, -1.0, 1.08]).expect("unique root");
+        assert!((unique - 0.08).abs() < 1e-10, "rate={unique}");
+        let zero = irr(&[-1.0, 1.0, -1.0, 1.0]).expect("zero root");
+        assert!(zero.abs() < 1e-12, "rate={zero}");
+        // Whole 365-day years (2025..2028 cross no leap day): same root.
+        let dated = xirr(&[
+            (date(2025, Month::January, 1), -1.0),
+            (date(2026, Month::January, 1), 1.08),
+            (date(2027, Month::January, 1), -1.0),
+            (date(2028, Month::January, 1), 1.08),
+        ])
+        .expect("unique dated root");
+        assert!((dated - 0.08).abs() < 1e-10, "rate={dated}");
+    }
+
+    #[test]
+    fn several_roots_return_the_one_closest_to_zero() {
+        // -g^2 + 2.3g - 1.32 = -(g - 1.1)(g - 1.2): roots 10% and 20%, in
+        // either cash direction.
+        for amounts in [[-1.0, 2.3, -1.32], [1.0, -2.3, 1.32]] {
+            let rate = irr(&amounts).expect("closest root");
+            assert!((rate - 0.1).abs() < 1e-10, "rate={rate}");
+        }
+        // Roots -52%, -43%, 48%, 63% and 425% (1 + r = 0.48, 0.57, 1.48,
+        // 1.63, 5.25 multiply out to these coefficients): |-43%| is the
+        // smallest, although 48% is nearer in log growth.
         let amounts = [-1.0, 9.41, -27.7915, 34.629291, -18.42559164, 3.46517136];
-        let error = irr(&amounts).expect_err("several sign changes");
-        assert!(error.to_string().contains("exactly one sign change"));
-        // A repeated root also stays outside the supported contract.
-        assert!(irr(&[-1.0, 2.2, -1.21]).is_err());
-        assert!(irr(&[-100.0, 100.0, -100.0]).is_err());
+        let rate = irr(&amounts).expect("closest of five roots");
+        assert!((rate + 0.43).abs() < 1e-10, "rate={rate}");
+    }
+
+    #[test]
+    fn several_sign_changes_without_a_root_are_errors() {
+        // -g^2 + g - 1 < 0 for every g: no rate solves.
+        let error = irr(&[-100.0, 100.0, -100.0]).expect_err("no root");
+        assert!(error.to_string().contains("no root"), "{error}");
     }
 
     #[test]

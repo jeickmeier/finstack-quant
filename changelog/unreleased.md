@@ -65,6 +65,14 @@
 - **Equity TRS delta** on the start date without an initial level reprices
   the unstruck contract (zero), matching its PV. Private fund `dpi_lp` and
   `gp_carry_total` return 0.0, not -0.0, before any distribution.
+- **IRR and XIRR accept cash flows that change sign several times**, as in
+  private securities with calls and distributions on different days. With
+  one solution the rate is returned as before; with several, the one closest
+  to zero; only a stream no rate can price errors ("no root"). Real-estate,
+  facility, fund, loan-yield and `mwr_xirr` returns follow.
+- **Cornish-Fisher VaR and modified Sharpe on a panel** return NaN for a
+  series whose Cornish-Fisher curve is invalid, instead of failing every
+  series.
 - **Plots.** `plots.tranche_scenarios` and `plots.factor_sensitivities` label
   cells in plain numbers; the sensitivity heatmap is titled per factor unit.
 - **Bond trees settle a call or put that falls on a holiday on the next

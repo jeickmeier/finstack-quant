@@ -375,22 +375,22 @@ pub fn twrr_linked(
 /// boundary.
 ///
 /// The returned annualized rate uses the core XIRR helper's `Act/365F` basis.
-/// Net dated flows must change sign exactly once. Nonconventional streams
-/// with additional sign changes are rejected because their return can be
-/// ambiguous; this function does not select among multiple roots.
+/// Net dated flows need both signs. A stream with several sign changes (a
+/// withdrawal followed by a subscription) returns its unique root, or the
+/// root closest to zero when there are several.
 ///
 /// # Arguments
 ///
 /// * `cashflows` - Dated investor-perspective cashflows: contributions are
 ///   negative and withdrawals or terminal value are positive. Dates may be
-///   unsorted; equal dates are netted and zeros removed before requiring
-///   exactly one sign change.
+///   unsorted; equal dates are netted and zeros removed before solving.
 ///
 /// # Errors
 ///
 /// Propagates XIRR validation and numerical-solver errors, including an
-/// insufficient or invalid cashflow series, more than one net sign change,
-/// and failure to find an accurate finite return greater than -1.
+/// insufficient or invalid cashflow series, net flows of one sign only, no
+/// rate solving the stream, and failure to find an accurate finite return
+/// greater than -1.
 pub fn mwr_xirr(cashflows: &[DatedCashflow]) -> finstack_quant_core::Result<f64> {
     let flows: Vec<_> = cashflows
         .iter()
