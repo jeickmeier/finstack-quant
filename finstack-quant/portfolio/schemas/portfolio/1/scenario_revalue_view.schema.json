@@ -2087,7 +2087,7 @@
       ]
     },
     "ShockMagnitude": {
-      "description": "Size and shape of one applied shock.\n\nSizes are the shock as requested on the (hierarchy-expanded) operation, in\nthat operation's own quote space, with the resolved location where the\nengine produced one. Delivery adjustments that change how the request\nreaches the market object — interpolation splits across neighbouring\nknots, solve-to-par recalibration, first-order hazard shifts, clamping —\nare reported in [`ApplicationReport::warnings`], not here.",
+      "description": "Size and shape of one applied shock.\n\nSizes are the shock as requested on the (hierarchy-expanded) operation, in\nthat operation's own quote space, with the resolved location where the\nengine produced one. Delivery adjustments that change how the request\nreaches the market object — solve-to-par recalibration, first-order hazard\nshifts, clamping — are reported in [`ApplicationReport::warnings`], not\nhere.",
       "oneOf": [
         {
           "additionalProperties": false,
@@ -2116,7 +2116,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Triangular key-rate bump centred on one curve knot, emitted once per\nresolved knot of a discount or inflation curve node shock.",
+          "description": "Triangular key-rate bump centred on one curve knot, emitted once per\nmoved knot of a discount, forward or inflation curve node shock.",
           "properties": {
             "kind": {
               "const": "key_rate",
@@ -2132,7 +2132,7 @@
               "description": "Unit of `value`."
             },
             "value": {
-              "description": "Bump size delivered at that knot, in `unit`. For an off-knot tenor\nmatched by interpolation this is the knot's calibrated share of\nthe requested shock.",
+              "description": "Bump size delivered at that knot, in `unit`. Under\n`TenorMatchMode::Interpolate` this is the value at the knot's time\nof the shock curve through the requested nodes.",
               "format": "double",
               "type": "number"
             }
@@ -2147,7 +2147,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Node shocks delivered by rebuilding the curve in one step (forward,\npar-CDS, commodity and volatility-index node shocks). Lists the nodes\nas requested; the rebuilt curve is not echoed.",
+          "description": "Node shocks delivered by rebuilding the curve in one step (par-CDS,\ncommodity and volatility-index node shocks). Lists the nodes\nas requested; the rebuilt curve is not echoed.",
           "properties": {
             "kind": {
               "const": "nodes",
@@ -2543,7 +2543,7 @@
           "type": "object"
         },
         {
-          "description": "A shock targeting a curve node by tenor had to extrapolate beyond the\ncurve's pillar range.",
+          "description": "A node shock names a tenor outside the curve's pillar range. Pillars\nbeyond the nearest requested tenor take its size flat; the change\ndelivered at the requested tenor itself depends on the curve's\nextrapolation.",
           "properties": {
             "curve_id": {
               "description": "Curve identifier.",
@@ -2555,29 +2555,6 @@
             },
             "kind": {
               "const": "tenor_extrapolated",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "curve_id",
-            "detail"
-          ],
-          "type": "object"
-        },
-        {
-          "description": "An interpolated node bump split its shock across two pillars of a\npar-CDS curve that is rebuilt by solve-to-par recalibration. On that\npath the 1/Σw² delivery correction is only first-order — the weighted\ntargets are snapped to the nearest calibration quotes before\nre-solving, so the realized shock at the requested tenor may differ\nfrom the requested size. Direct-shift curves (discount, inflation,\nforward, commodity) calibrate onto the native interpolant and do not\nemit this warning. Use `TenorMatchMode::Exact` at pillar tenors for\npillar-accurate par-CDS bucket risk.",
-          "properties": {
-            "curve_id": {
-              "description": "Curve identifier.",
-              "type": "string"
-            },
-            "detail": {
-              "description": "Free-text describing the tenor and adjacent pillars.",
-              "type": "string"
-            },
-            "kind": {
-              "const": "interpolated_node_bump_first_order",
               "type": "string"
             }
           },

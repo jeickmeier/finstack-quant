@@ -8,7 +8,6 @@
 use crate::engine::ScenarioEffect;
 use crate::engine::{ExecutionContext, HazardApplyEnv};
 use crate::error::{Error, Result};
-use crate::interpolation::calculate_interpolation_weights;
 use crate::spec::{CurveKind, OperationSpec, TenorMatchMode};
 use crate::warning::Warning;
 use finstack_quant_calibration::recalibration::hazard_tenor_pillar_time;
@@ -17,9 +16,7 @@ use finstack_quant_core::market_data::bumps::{
     BumpMode, BumpSpec, BumpType, BumpUnits, Bumpable, MarketBump, MarketDataTarget,
 };
 use finstack_quant_core::market_data::context::{CurveStorage, MarketContext};
-use finstack_quant_core::market_data::term_structures::{
-    ForwardCurve, HazardCurve, InflationCurve, PriceCurve,
-};
+use finstack_quant_core::market_data::term_structures::{HazardCurve, PriceCurve};
 use finstack_quant_core::types::CurveId;
 use finstack_quant_valuations::recalibration::{
     HazardRecalibrationAction, HazardRecalibrationRequest, QuoteBump,
@@ -92,35 +89,27 @@ fn node_market_bump_effects(
     effects
 }
 
-/// Result of resolving bump targets, including any warnings.
+/// Per-pillar node bumps resolved from a node request, plus warnings.
 struct BumpTargetResult {
-    /// Resolved `(time, bump_value)` pairs for direct or quote-space delivery.
+    /// `(pillar time, bump)` pairs, for quote-space delivery.
     targets: Vec<(f64, f64)>,
-    /// Resolved (knot_index, bump_value) pairs for direct curve modification.
+    /// `(knot index, bump)` pairs, for direct curve modification.
     indexed_targets: Vec<(usize, f64)>,
-    /// Warnings generated during resolution (e.g., extrapolation).
+    /// Warnings generated during resolution (requested tenors outside the
+    /// pillar span).
     warnings: Vec<Warning>,
-    /// Off-pillar interpolate requests that need native-interpolant calibration.
-    interpolate_hits: Vec<InterpolateHit>,
 }
 
-/// One off-pillar interpolate request: target time, requested add, neighbor pillars.
-struct InterpolateHit {
-    t: f64,
-    requested: f64,
-}
-
-/// Whether the bumped curve is rebuilt by solve-to-par recalibration
-/// (ParCDS only) rather than a direct knot shift. Direct-shift curves
-/// calibrate interpolated splits onto the live interpolant. Solve-to-par
-/// splits emit a [`Warning::InterpolatedNodeBumpFirstOrder`].
+/// Which native knots a node shock may move.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum BumpDelivery {
-    /// Curve knots are shifted directly; interpolated splits are calibrated
-    /// onto the curve's native interpolant.
-    Direct,
-    /// Shifted targets are snapped to calibration quotes and re-solved to par.
-    SolveToPar,
+enum PillarSet {
+    /// Every native knot, including a knot at `t = 0` (rate factors, whose
+    /// zero rate near the origin follows the first pillar's shift, and
+    /// commodity / volatility-index spot levels).
+    All,
+    /// Only knots at `t > 0`: a CPI curve's base level and a hazard curve's
+    /// calibration quotes have no origin pillar to move.
+    Positive,
 }
 
 /// How a node tenor label maps to a time on the curve's knot axis.
@@ -171,24 +160,30 @@ impl NodeClock<'_> {
     }
 }
 
+/// Resolve node shocks to per-pillar bumps.
+///
+/// `Exact` maps each node to the pillar at its tenor. `Interpolate` reads the
+/// nodes as a shock curve in time — linear between adjacent requested
+/// tenors, flat before the first and after the last — and moves every
+/// eligible pillar by the shock curve's value at that pillar's time
+/// (ADR SCENARIOS-006, amended 2026-12-20).
 fn resolve_bump_targets(
     curve_id: &str,
     nodes: &[(String, f64)],
     knots: &[f64],
     match_mode: TenorMatchMode,
     clock: NodeClock<'_>,
-    delivery: BumpDelivery,
+    pillars: PillarSet,
 ) -> Result<BumpTargetResult> {
-    // Interpolate nodes are split jointly onto pillars by `min_norm_pillar_bumps`
-    // after every node is read; Exact nodes map one-to-one.
     let mut targets = Vec::new();
     let mut indexed_targets = Vec::new();
     let mut warnings = Vec::new();
-    let mut interpolate_hits = Vec::new();
-    let mut rows: Vec<NodeRow> = Vec::new();
+    // Interpolate: (time, size, tenor) points of the shock curve.
+    let mut shock_curve: Vec<(f64, f64, &str)> = Vec::new();
 
-    let min_knot = knots.first().copied().unwrap_or(0.0);
-    let max_knot = knots.last().copied().unwrap_or(0.0);
+    let eligible: Vec<usize> = (0..knots.len())
+        .filter(|&i| pillars == PillarSet::All || knots[i] > 0.0)
+        .collect();
 
     for (tenor_str, bp) in nodes {
         // `Tenor::parse` rejects a zero count, but node shocks need a way to
@@ -199,8 +194,6 @@ fn resolve_bump_targets(
             let tenor = Tenor::parse(tenor_str).map_err(|e| Error::InvalidTenor(e.to_string()))?;
             clock.years(&tenor)?
         };
-
-        let add = *bp;
 
         match match_mode {
             TenorMatchMode::Exact => {
@@ -220,355 +213,92 @@ fn resolve_bump_targets(
                     });
                 };
 
-                targets.push((knots[idx], add));
-                indexed_targets.push((idx, add));
+                targets.push((knots[idx], *bp));
+                indexed_targets.push((idx, *bp));
             }
             TenorMatchMode::Interpolate => {
                 let has_exact_ctx = knots.iter().any(|&t| (t - tenor_years_ctx).abs() < 1e-6);
                 let has_exact_simple = knots.iter().any(|&t| (t - tenor_years_simple).abs() < 1e-6);
-
-                let use_years = if !has_exact_ctx && has_exact_simple {
+                let t = if !has_exact_ctx && has_exact_simple {
                     tenor_years_simple
                 } else {
                     tenor_years_ctx
                 };
-
-                let result = calculate_interpolation_weights(use_years, knots);
-
-                if result.is_extrapolation {
-                    let distance = result.extrapolation_distance.unwrap_or(0.0);
-                    warnings.push(Warning::TenorExtrapolated {
-                        curve_id: curve_id.to_string(),
-                        detail: format!(
-                            "Tenor '{tenor_str}' ({use_years:.2}Y) on curve '{curve_id}' extrapolates outside curve range \
-                             [{min_knot:.2}Y, {max_knot:.2}Y] by {distance:.2}Y. Using flat extrapolation to nearest pillar."
-                        ),
-                    });
-                }
-
-                let weights: Vec<(usize, f64)> = result
-                    .weights
-                    .into_iter()
-                    .filter(|(_, w)| *w != 0.0)
-                    .collect();
-                if weights.len() > 1 && delivery == BumpDelivery::SolveToPar {
-                    let pillars: Vec<String> = weights
-                        .iter()
-                        .map(|(idx, _)| format!("{:.2}Y", knots[*idx]))
-                        .collect();
-                    warnings.push(Warning::InterpolatedNodeBumpFirstOrder {
-                        curve_id: curve_id.to_string(),
-                        detail: format!(
-                            "Tenor '{tenor_str}' on curve '{curve_id}' falls between pillars \
-                             [{}] and the curve is rebuilt by par-CDS solve-to-par \
-                             recalibration: the interpolated-split delivery correction is only \
-                             first-order and the split targets are snapped to the nearest \
-                             calibration quotes, so the realized shock at '{tenor_str}' may \
-                             differ from the requested size. Use TenorMatchMode::Exact at \
-                             pillar tenors for pillar-accurate bucket risk.",
-                            pillars.join(", ")
-                        ),
-                    });
-                }
-                if delivery == BumpDelivery::Direct {
-                    interpolate_hits.push(InterpolateHit {
-                        t: use_years,
-                        requested: add,
-                    });
-                }
-                // Requests at the same tenor are additive.
-                if let Some(row) = rows
-                    .iter_mut()
-                    .find(|row| (row.t - use_years).abs() < 1e-12)
+                if let Some(&(_, size, first)) = shock_curve
+                    .iter()
+                    .find(|(seen, _, _)| (seen - t).abs() < 1e-12)
                 {
-                    row.requested += add;
-                } else {
-                    rows.push(NodeRow {
-                        t: use_years,
-                        weights,
-                        requested: add,
-                    });
+                    if (size - *bp).abs() > 0.0 {
+                        return Err(Error::Validation(format!(
+                            "Node shocks on '{curve_id}' at tenors '{first}' ({size}) and \
+                             '{tenor_str}' ({bp}) resolve to the same time {t:.6}Y with \
+                             different sizes"
+                        )));
+                    }
+                    continue;
                 }
+                shock_curve.push((t, *bp, tenor_str));
             }
         }
     }
-    if !rows.is_empty() {
-        let deltas = min_norm_pillar_bumps(curve_id, &rows, knots)?;
-        // Solve-to-par sends only nonzero quote bumps. Direct curves keep every
-        // weighted pillar as a free parameter of the native-interpolant
-        // calibration, even where the linear min-norm guess is zero.
-        let mut weighted = vec![false; knots.len()];
-        for row in &rows {
-            for &(idx, _) in &row.weights {
-                weighted[idx] = true;
+
+    if shock_curve.is_empty() {
+        return Ok(BumpTargetResult {
+            targets,
+            indexed_targets,
+            warnings,
+        });
+    }
+    shock_curve.sort_by(|a, b| a.0.total_cmp(&b.0));
+
+    if let (Some(&lo), Some(&hi)) = (eligible.first(), eligible.last()) {
+        let (min_knot, max_knot) = (knots[lo], knots[hi]);
+        for &(t, _, tenor) in &shock_curve {
+            if t < min_knot - 1e-10 || t > max_knot + 1e-10 {
+                warnings.push(Warning::TenorExtrapolated {
+                    curve_id: curve_id.to_string(),
+                    detail: format!(
+                        "Tenor '{tenor}' ({t:.2}Y) on curve '{curve_id}' lies outside the \
+                         pillar range [{min_knot:.2}Y, {max_knot:.2}Y]. Pillars beyond the \
+                         nearest requested tenor take its size flat; the change delivered at \
+                         '{tenor}' itself depends on the curve's extrapolation."
+                    ),
+                });
             }
         }
-        for (idx, bp) in deltas.into_iter().enumerate() {
-            let keep = match delivery {
-                BumpDelivery::SolveToPar => bp != 0.0,
-                BumpDelivery::Direct => weighted[idx],
-            };
-            if keep {
-                targets.push((knots[idx], bp));
-                indexed_targets.push((idx, bp));
-            }
+    }
+
+    for idx in eligible {
+        let bp = shock_curve_value(&shock_curve, knots[idx]);
+        if bp != 0.0 {
+            targets.push((knots[idx], bp));
+            indexed_targets.push((idx, bp));
         }
     }
     Ok(BumpTargetResult {
         targets,
         indexed_targets,
         warnings,
-        interpolate_hits,
     })
 }
 
-/// One interpolated node request: its pillar weights and requested bump.
-struct NodeRow {
-    t: f64,
-    weights: Vec<(usize, f64)>,
-    requested: f64,
-}
-
-/// Largest bump the joint node split may put on a pillar, as a multiple of
-/// the largest shock in the request.
-///
-/// Legitimate splits stay within it: a single off-pillar node needs at most
-/// `(1 + √2)/2 ≈ 1.21×` (the `w·r/Σw²` split at weight `1 − 1/√2`), and a
-/// twist through a shared pillar (`+r` and `−r` at the midpoints either side
-/// of it) puts exactly `2r` on the outer pillars. Two different shocks
-/// resolving onto nearly the same pillars (a tenor a few days short of a
-/// pillar together with another node on that pillar or flat-extrapolated onto
-/// it) can only be met exactly by moving a neighbouring pillar by the inverse
-/// of a tiny interpolation weight, so they are rejected like exact conflicts.
-const MAX_PILLAR_AMPLIFICATION: f64 = 2.0;
-
-/// Minimum-norm pillar bumps `x` with `W x = r` for all interpolated nodes at
-/// once, `x = Wᵀ(WWᵀ)⁺ r`. Solving jointly sends each pillar once and keeps
-/// every node's interpolated delivery exact; summing per-node splits would
-/// over-deliver on shared pillars. A single node reduces to the `w·r/Σw²`
-/// split. Requests no pillar bump can deliver together (e.g. two different
-/// shocks flat-extrapolated onto the same end pillar), or can deliver only by
-/// moving a pillar more than [`MAX_PILLAR_AMPLIFICATION`] times the largest
-/// requested shock, are rejected.
-fn min_norm_pillar_bumps(curve_id: &str, rows: &[NodeRow], knots: &[f64]) -> Result<Vec<f64>> {
-    let w = nalgebra::DMatrix::from_fn(rows.len(), knots.len(), |i, j| {
-        rows[i]
-            .weights
-            .iter()
-            .find(|(idx, _)| *idx == j)
-            .map_or(0.0, |(_, w)| *w)
-    });
-    let r = nalgebra::DVector::from_iterator(rows.len(), rows.iter().map(|row| row.requested));
-    let x = w
-        .clone()
-        .svd(true, true)
-        .solve(&r, 1e-12)
-        .map_err(|e| Error::Internal(format!("pillar bump solve on '{curve_id}': {e}")))?;
-    let tenors = || {
-        rows.iter()
-            .map(|row| format!("{:.2}Y", row.t))
-            .collect::<Vec<_>>()
-            .join(", ")
-    };
-    let residual = &w * &x - &r;
-    let scale = r.amax().max(1.0);
-    if residual.amax() > 1e-9 * scale {
-        return Err(Error::Validation(format!(
-            "Interpolated node shocks on '{curve_id}' at tenors [{}] cannot be delivered \
-             together: they resolve onto the same pillars with conflicting sizes",
-            tenors()
-        )));
+/// Value at `t` of the shock curve through `points` (sorted by time,
+/// distinct, non-empty): linear in time between adjacent points, flat before
+/// the first and after the last. At a point's own time it is that point's
+/// size exactly.
+fn shock_curve_value(points: &[(f64, f64, &str)], t: f64) -> f64 {
+    let after = points.partition_point(|&(time, _, _)| time <= t);
+    match (after.checked_sub(1).map(|i| points[i]), points.get(after)) {
+        (Some((t0, s0, _)), Some(&(t1, s1, _))) => s0 + (s1 - s0) * (t - t0) / (t1 - t0),
+        (Some((_, s0, _)), None) => s0,
+        (None, Some(&(_, s1, _))) => s1,
+        (None, None) => 0.0,
     }
-    // Bound against the largest requested shock anywhere in the request: a
-    // pillar coupled to zero-size nodes may carry a small share of the joint
-    // solve, while a blow-up moves a pillar by many times every request.
-    let largest_request = r.amax();
-    for (pillar, &needed) in x.iter().enumerate() {
-        if needed.abs() - MAX_PILLAR_AMPLIFICATION * largest_request > 1e-9 * scale {
-            return Err(Error::Validation(format!(
-                "Interpolated node shocks on '{curve_id}' at tenors [{}] cannot be delivered \
-                 together: they resolve onto nearly the same pillars with conflicting sizes, \
-                 so the {:.4}Y pillar would have to move {needed:.2} for requested shocks of \
-                 at most {largest_request:.2} (limit {MAX_PILLAR_AMPLIFICATION}x). Request \
-                 tenors on distinct pillars or give nearby tenors the same size",
-                tenors(),
-                knots[pillar]
-            )));
-        }
-    }
-    // Exact zeros stay dropped; round solver noise on untouched pillars to zero.
-    Ok(x.iter()
-        .map(|&v| if v.abs() <= 1e-12 * scale { 0.0 } else { v })
-        .collect())
-}
-
-const INTERPOLANT_CALIBRATE_TOL: f64 = 1e-12;
-
-fn indexed_to_dense(indexed: &[(usize, f64)], n: usize) -> Vec<f64> {
-    let mut deltas = vec![0.0; n];
-    for &(idx, bp) in indexed {
-        if idx < n {
-            deltas[idx] += bp;
-        }
-    }
-    deltas
-}
-
-fn write_dense_targets(result: &mut BumpTargetResult, deltas: &[f64], knots: &[f64]) {
-    result.indexed_targets.clear();
-    result.targets.clear();
-    for (idx, &bp) in deltas.iter().enumerate() {
-        if bp.abs() > 0.0 {
-            result.indexed_targets.push((idx, bp));
-            result.targets.push((knots[idx], bp));
-        }
-    }
-}
-
-/// Calibrate Direct interpolate splits so the live interpolant hits each request.
-fn calibrate_native_interpolant<Eval, Target>(
-    result: &mut BumpTargetResult,
-    knots: &[f64],
-    curve_id: &str,
-    quantity_at: Eval,
-    target_at: Target,
-) -> Result<()>
-where
-    Eval: Fn(&[f64], f64) -> Result<f64>,
-    Target: Fn(f64, f64) -> Result<f64>,
-{
-    if result.interpolate_hits.is_empty() {
-        return Ok(());
-    }
-
-    // Solve all requests together: correcting one shared pillar must not
-    // invalidate a previously accepted tenor. Duplicate requests are additive.
-    let mut targets: Vec<(f64, f64)> = Vec::new();
-    for hit in &result.interpolate_hits {
-        if let Some((_, bump)) = targets.iter_mut().find(|(t, _)| (*t - hit.t).abs() < 1e-12) {
-            *bump += hit.requested;
-        } else {
-            targets.push((hit.t, hit.requested));
-        }
-    }
-    let targets = targets
-        .into_iter()
-        .map(|(t, bump)| Ok((t, target_at(t, bump)?)))
-        .collect::<Result<Vec<_>>>()?;
-    let initial = indexed_to_dense(&result.indexed_targets, knots.len());
-    let mut active: Vec<usize> = result.indexed_targets.iter().map(|(i, _)| *i).collect();
-    active.sort_unstable();
-    active.dedup();
-    let expand = |params: &[f64]| {
-        let mut deltas = vec![0.0; knots.len()];
-        for (&index, &value) in active.iter().zip(params) {
-            deltas[index] = value;
-        }
-        deltas
-    };
-    let mut callback_err: Option<Error> = None;
-    let residuals = |params: &[f64], out: &mut [f64]| -> finstack_quant_core::Result<()> {
-        let deltas = expand(params);
-        for ((t, target), residual) in targets.iter().zip(out) {
-            match quantity_at(&deltas, *t) {
-                Ok(val) => *residual = val - target,
-                Err(err) => {
-                    let msg = err.to_string();
-                    callback_err = Some(err);
-                    return Err(finstack_quant_core::Error::Validation(msg));
-                }
-            }
-        }
-        Ok(())
-    };
-    let initial: Vec<f64> = active.iter().map(|&i| initial[i]).collect();
-    let solver = finstack_quant_core::math::solver_multi::LevenbergMarquardtSolver::new(
-        INTERPOLANT_CALIBRATE_TOL * 0.1,
-        1e-12,
-        100,
-    )?;
-    let solution = match solver.solve_least_squares(residuals, &initial, targets.len()) {
-        Ok(solution) => solution,
-        Err(err) => return Err(callback_err.unwrap_or_else(|| err.into())),
-    };
-    if matches!(
-        solution.stats.termination_reason,
-        finstack_quant_core::math::solver_multi::LmTerminationReason::MaxIterations
-            | finstack_quant_core::math::solver_multi::LmTerminationReason::DampingLimit
-    ) {
-        return Err(Error::Validation(format!(
-            "Native interpolant calibration on '{curve_id}' did not converge: {:?} (norm {:.6e})",
-            solution.stats.termination_reason, solution.stats.final_residual_norm
-        )));
-    }
-    let deltas = expand(&solution.params);
-    // Solver termination alone is not acceptance: check every requested point
-    // against the final rebuilt native interpolant, including exact pillars.
-    for (t, target) in targets {
-        let realized = quantity_at(&deltas, t)?;
-        if !realized.is_finite() || (realized - target).abs() > INTERPOLANT_CALIBRATE_TOL {
-            return Err(Error::Validation(format!(
-                "Native interpolant delivery on '{curve_id}' at t={t:.6} did not converge \
-                 (target {target:.12}, realized {realized:.12})"
-            )));
-        }
-    }
-
-    write_dense_targets(result, &deltas, knots);
-    Ok(())
-}
-
-/// Apply dense per-knot key-rate bumps (bp) to a copy of `base`.
-fn preview_key_rate_bumps<C: Bumpable + Clone>(
-    base: &C,
-    knots: &[f64],
-    deltas_bp: &[f64],
-) -> Result<C> {
-    let mut preview = base.clone();
-    for (index, bump_bp) in deltas_bp.iter().copied().enumerate() {
-        if bump_bp.abs() <= f64::EPSILON {
-            continue;
-        }
-        let Some(spec) = key_rate_spec(knots, index, bump_bp) else {
-            continue;
-        };
-        preview = preview.apply_bump(spec)?;
-    }
-    Ok(preview)
-}
-
-fn implied_inflation_rate(curve: &InflationCurve, t: f64) -> Result<f64> {
-    if t <= 0.0 {
-        return Ok(0.0);
-    }
-    Ok(curve.inflation_rate(0.0, t)?)
-}
-
-/// Continuously compounded zero rate `-ln(P_x(t)) / t` of a projection factor
-/// curve, the coordinate shocked by forward-curve key-rate bumps.
-fn projection_zero_rate(curve: &ForwardCurve, t: f64) -> Result<f64> {
-    Ok(finstack_quant_core::math::Compounding::Continuous.rate_from_df(curve.df(t)?, t)?)
 }
 
 /// Rebuild every native level on the original grid.
 fn rebuild_price_levels(base: &PriceCurve, levels: Vec<f64>) -> Result<PriceCurve> {
     Ok(base.rebuild_with_knots(base.knots().iter().copied().zip(levels))?)
-}
-
-/// Price-curve value at `t` after combining each knot level with its dense delta.
-fn preview_price_level(
-    base: &PriceCurve,
-    deltas: &[f64],
-    t: f64,
-    bump: impl Fn(f64, f64) -> Result<f64>,
-) -> Result<f64> {
-    let levels = base
-        .prices()
-        .iter()
-        .zip(deltas)
-        .map(|(&level, &delta)| bump(level, delta))
-        .collect::<Result<_>>()?;
-    Ok(rebuild_price_levels(base, levels)?.price(t)?)
 }
 
 fn checked_commodity_level(price: f64, pct: f64) -> Result<f64> {
@@ -842,7 +572,7 @@ pub(crate) fn curve_node_effects(
                 .map_err(|_| missing_market_err(curve_id.as_str()))?;
 
             let knots: Vec<f64> = base_curve.knots().to_vec();
-            let mut result = resolve_bump_targets(
+            let result = resolve_bump_targets(
                 curve_id.as_str(),
                 nodes,
                 &knots,
@@ -851,21 +581,7 @@ pub(crate) fn curve_node_effects(
                     as_of: base_curve.base_date(),
                     day_count: base_curve.day_count(),
                 },
-                BumpDelivery::Direct,
-            )?;
-            calibrate_native_interpolant(
-                &mut result,
-                &knots,
-                curve_id.as_str(),
-                |d, t| {
-                    Ok(preview_key_rate_bumps(base_curve.as_ref(), &knots, d)?
-                        .zero_rate(t, finstack_quant_core::math::Compounding::Continuous)?)
-                },
-                |t, bp| {
-                    Ok(base_curve
-                        .zero_rate(t, finstack_quant_core::math::Compounding::Continuous)?
-                        + bp * 1e-4)
-                },
+                PillarSet::All,
             )?;
             Ok(node_market_bump_effects(
                 MarketDataTarget::DiscountCurve,
@@ -881,7 +597,7 @@ pub(crate) fn curve_node_effects(
                 .map_err(|_| missing_market_err(curve_id.as_str()))?;
 
             let knots: Vec<f64> = base_curve.knots().to_vec();
-            let mut result = resolve_bump_targets(
+            let result = resolve_bump_targets(
                 curve_id.as_str(),
                 nodes,
                 &knots,
@@ -890,19 +606,7 @@ pub(crate) fn curve_node_effects(
                     as_of: base_curve.base_date(),
                     day_count: base_curve.day_count(),
                 },
-                BumpDelivery::Direct,
-            )?;
-            calibrate_native_interpolant(
-                &mut result,
-                &knots,
-                curve_id.as_str(),
-                |d, t| {
-                    projection_zero_rate(
-                        &preview_key_rate_bumps(base_curve.as_ref(), &knots, d)?,
-                        t,
-                    )
-                },
-                |t, bp| Ok(projection_zero_rate(&base_curve, t)? + bp * 1e-4),
+                PillarSet::All,
             )?;
             Ok(node_market_bump_effects(
                 MarketDataTarget::ForwardCurve,
@@ -928,7 +632,7 @@ pub(crate) fn curve_node_effects(
                     as_of: base_curve.base_date(),
                     day_count: base_curve.day_count(),
                 },
-                BumpDelivery::SolveToPar,
+                PillarSet::Positive,
             )?;
             let bump_req = QuoteBump::TenorsBp(result.targets);
             par_cds_effects(
@@ -950,49 +654,14 @@ pub(crate) fn curve_node_effects(
                 as_of: base_curve.base_date(),
                 day_count: base_curve.day_count(),
             };
-            // The base CPI at t = 0 is fixed, so an interpolated node below the
-            // first positive pillar has no pillar pair to deliver it.
-            if match_mode == TenorMatchMode::Interpolate
-                && let Some(&first) = knots.get(1)
-            {
-                for (tenor, _) in nodes {
-                    let t = if tenor == "0Y" {
-                        0.0
-                    } else {
-                        let parsed =
-                            Tenor::parse(tenor).map_err(|e| Error::InvalidTenor(e.to_string()))?;
-                        clock.years(&parsed)?.0
-                    };
-                    if t < first - 1e-12 {
-                        return Err(Error::Validation(format!(
-                            "Inflation node '{tenor}' ({t:.4}Y) on curve '{curve_id}' lies below \
-                             the first positive pillar ({first:.4}Y): the base CPI at t = 0 is \
-                             fixed, so the shock cannot be delivered. Use a tenor at or beyond \
-                             the first pillar."
-                        )));
-                    }
-                }
-            }
-
-            let mut result = resolve_bump_targets(
+            let result = resolve_bump_targets(
                 curve_id.as_str(),
                 nodes,
                 &knots,
                 match_mode,
                 clock,
-                BumpDelivery::Direct,
-            )?;
-            calibrate_native_interpolant(
-                &mut result,
-                &knots,
-                curve_id.as_str(),
-                |d, t| {
-                    implied_inflation_rate(
-                        &preview_key_rate_bumps(base_curve.as_ref(), &knots, d)?,
-                        t,
-                    )
-                },
-                |t, bp| Ok(implied_inflation_rate(&base_curve, t)? + bp * 1e-4),
+                // The base CPI at t = 0 is fixed.
+                PillarSet::Positive,
             )?;
             Ok(node_market_bump_effects(
                 MarketDataTarget::InflationCurve,
@@ -1038,7 +707,7 @@ pub(crate) fn commodity_curve_node_pct_effects(
         .map_err(|_| missing_market_err(curve_id.as_str()))?;
 
     let knots: Vec<f64> = base_curve.knots().to_vec();
-    let mut result = resolve_bump_targets(
+    let result = resolve_bump_targets(
         curve_id.as_str(),
         nodes,
         &knots,
@@ -1047,14 +716,7 @@ pub(crate) fn commodity_curve_node_pct_effects(
             as_of: base_curve.base_date(),
             day_count: base_curve.day_count(),
         },
-        BumpDelivery::Direct,
-    )?;
-    calibrate_native_interpolant(
-        &mut result,
-        &knots,
-        curve_id.as_str(),
-        |d, t| preview_price_level(&base_curve, d, t, checked_commodity_level),
-        |t, pct| checked_commodity_level(base_curve.price(t)?, pct),
+        PillarSet::All,
     )?;
 
     let mut prices: Vec<f64> = base_curve.prices().to_vec();
@@ -1101,7 +763,7 @@ pub(crate) fn vol_index_node_effects(
         .map_err(|_| missing_market_err(curve_id.as_str()))?;
 
     let knots: Vec<f64> = base_curve.knots().to_vec();
-    let mut result = resolve_bump_targets(
+    let result = resolve_bump_targets(
         curve_id.as_str(),
         nodes,
         &knots,
@@ -1110,15 +772,7 @@ pub(crate) fn vol_index_node_effects(
             as_of: base_curve.base_date(),
             day_count: base_curve.day_count(),
         },
-        BumpDelivery::Direct,
-    )?;
-
-    calibrate_native_interpolant(
-        &mut result,
-        &knots,
-        curve_id.as_str(),
-        |deltas, t| preview_price_level(&base_curve, deltas, t, |level, pts| Ok(level + pts)),
-        |t, points| Ok(base_curve.price(t)? + points),
+        PillarSet::All,
     )?;
 
     let mut levels: Vec<f64> = base_curve.prices().to_vec();
@@ -1137,7 +791,7 @@ pub(crate) fn vol_index_node_effects(
 mod tests;
 
 #[cfg(test)]
-mod direct_joint_node_tests {
+mod shock_curve_node_tests {
     use super::*;
     use finstack_quant_calibration::recalibration::CachedRecalibrationProvider;
     use finstack_quant_core::market_data::term_structures::DiscountCurve;
@@ -1218,32 +872,37 @@ mod direct_joint_node_tests {
         }
     }
 
-    // 30/360, log-linear discount interpolation. Two equal midpoint
-    // requests imply the minimum-norm pillar vector (20/3,40/3,20/3).
+    // 30/360 log-linear pillars (1, 0.98), (3, 0.95), (5, 0.90). Base
+    // continuous zeros: z(2) = -(ln .98 + ½(ln .95 - ln .98))/2 =
+    // 0.017874000426267512 and z(4) = -(ln .95 + ½(ln .90 - ln .95))/4 =
+    // 0.01958172625567211. Two equal nodes are a flat shock curve, so every
+    // pillar and both requested tenors move +10bp.
     #[test]
-    fn direct_nodes_sharing_a_pillar_both_deliver() {
+    fn equal_nodes_are_a_flat_shock_curve() {
         check_nodes(
             &[("2Y", 10.), ("4Y", 10.)],
-            &[
-                (1., 6.666666666666667),
-                (3., 13.333333333333334),
-                (5., 6.666666666666667),
-            ],
-            &[(2., 0.01887400042626751), (4., 0.020581726255672107)],
+            &[(0., 10.), (1., 10.), (3., 10.), (5., 10.)],
+            &[(2., 0.018874000426267512), (4., 0.02058172625567211)],
         );
     }
 
+    // Shock curve 10 up to 2Y, falling linearly to 5 at 30M, 5 beyond:
+    // pillars 0 and 1 take 10, pillars 3 and 5 take 5. Between pillars the
+    // zero-rate shift is the chord of the pillar shifts (10 at 1Y, 5 at 3Y),
+    // not the shock curve's kink: +7.5bp at 2Y and 10 − 5·1.5/2 = +6.25bp
+    // at 2.5Y. Base z(2.5) = -(ln .98 + ¾(ln .95 - ln .98))/2.5 =
+    // 0.01740825904801712.
     #[test]
-    fn direct_nodes_keep_zero_guess_pillars_free_for_calibration() {
+    fn off_pillar_tenors_follow_the_pillar_chord() {
         check_nodes(
             &[("2Y", 10.), ("30M", 5.)],
-            &[(1., 20.)],
-            &[(2., 0.01887400042626751), (2.5, 0.017908259048017124)],
+            &[(0., 10.), (1., 10.), (3., 5.), (5., 5.)],
+            &[(2., 0.018624000426267512), (2.5, 0.01803325904801712)],
         );
     }
 
     #[test]
     fn direct_zero_node_request_is_a_no_op() {
-        check_nodes(&[("2Y", 0.)], &[], &[(2., 0.01787400042626751)]);
+        check_nodes(&[("2Y", 0.)], &[], &[(2., 0.017874000426267512)]);
     }
 }

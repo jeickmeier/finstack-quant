@@ -146,9 +146,13 @@ pub enum OperationSpec {
     /// Node-specific additive rate shifts in basis points.
     ///
     /// One basis point is 0.0001 in decimal rate space, in the rate named for
-    /// [`OperationSpec::CurveParallelBp`]. An interpolated inflation node must
-    /// lie at or beyond the curve's first positive pillar (the base CPI at
-    /// t = 0 is fixed).
+    /// [`OperationSpec::CurveParallelBp`]. With
+    /// [`TenorMatchMode::Interpolate`] the nodes define a shock curve in time
+    /// (linear between adjacent requested tenors, flat beyond the first and
+    /// last) and every native pillar moves by its value at the pillar's time,
+    /// so steepeners, flatteners and twists apply as written; see
+    /// [`TenorMatchMode`]. An inflation curve's base CPI at t = 0 and a
+    /// par-CDS curve's origin are never moved.
     /// Commodity curves use [`OperationSpec::CommodityCurveNodePct`].
     ///
     /// # Example
@@ -178,8 +182,12 @@ pub enum OperationSpec {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         discount_curve_id: Option<CurveId>,
         /// Vector of `(tenor, shift)` pairs where shift is in rate basis points.
+        /// Two tenors resolving to the same curve time must carry the same
+        /// shift (it is then applied once); different shifts are an error.
         nodes: Vec<(String, f64)>,
-        /// How to handle tenors not in the curve.
+        /// How requested tenors map to curve pillars: one pillar per node
+        /// (`Exact`), or a shock curve evaluated at every pillar
+        /// (`Interpolate`, the default).
         #[serde(default)]
         match_mode: TenorMatchMode,
     },

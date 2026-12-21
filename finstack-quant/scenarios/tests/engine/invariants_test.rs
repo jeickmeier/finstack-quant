@@ -325,16 +325,21 @@ fn test_forward_curve_rates_finite_after_node_shock() {
 
     engine.apply(&scenario, &mut ctx).unwrap();
 
+    // A single interpolated node is a flat shock curve: every pillar's
+    // continuous zero rises 50bp (0.055, 0.056, 0.057, 0.058, 0.060 at
+    // 0.25/0.5/1/2/5Y), so each simple forward is
+    // (exp(z₂t₂ − z₁t₁) − 1)/accrual, e.g. (exp(0.055·0.25) − 1)/0.25 =
+    // 0.05537986404677575 for the first quarter.
     let curve = market.get_forward("USD_LIBOR_3M").unwrap();
     assert_period_forwards_finite_non_negative(
         &curve,
         "node shock",
         [
-            0.05031380616253751,
-            0.052339469439236626,
-            0.06400275119129187,
-            0.05022035074002814,
-            0.06137337964132314,
+            0.05537986404677575,
+            0.05740806098577966,
+            0.05884918895026159,
+            0.06077524074015894,
+            0.06733860769876714,
         ],
     );
 }

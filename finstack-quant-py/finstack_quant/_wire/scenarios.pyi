@@ -1080,23 +1080,26 @@ TenorMatchMode: TypeAlias = _host_TenorMatchMode | Literal["exact", "interpolate
 """
 Strategy for aligning requested tenor bumps with curve pillars.
 
-[`TenorMatchMode::Exact`] requires the requested tenor to coincide with an
-existing pillar. [`TenorMatchMode::Interpolate`] distributes the bump
-across the two adjacent knots, then **calibrates those pillar deltas so
-the curve's native interpolant hits the requested shock at the requested
-tenor** (discount and forward continuous zero rates `−ln P(t)/t`,
-inflation implied annual-compounded CPI growth, and commodity price
-forwards). The initial guess is the minimum-norm
-`1/Σw²` split; a few scale/Newton iterations adjust it when the live
-interpolant is not linear-on-rate. On-pillar requests reduce to a single
-full-size pillar bump. Interpolated nodes are split jointly; requests that
-resolve onto the same pillars with different sizes are rejected, and so
-are requests that resolve onto nearly the same pillars (for example `10Y`
-a few days short of a calibrated 10Y pillar together with a `30Y` node
-flat-extrapolated onto it) whose split would move a pillar by more than
-twice the largest shock in the request. Delivery is
-first-order only for par-CDS solve-to-par recalibration, which still emits
-[`Warning::InterpolatedNodeBumpFirstOrder`](crate::warning::Warning::InterpolatedNodeBumpFirstOrder).
+[`TenorMatchMode::Exact`] requires each requested tenor to coincide with an
+existing pillar and moves only that pillar by the node's size.
+
+[`TenorMatchMode::Interpolate`] reads the nodes as a **shock curve in
+time**: linear in time between adjacent requested tenors, flat before the
+first and after the last. Every native pillar of the target curve moves by
+the shock curve's value at that pillar's time, in the coordinate each kind
+shocks (continuous zero rate for discount and forward curves, annual CPI
+growth for inflation, par spread quotes for par-CDS, relative price for
+commodity, absolute points for volatility index). A pillar exactly at a
+requested tenor moves by that node's size; a pillar between two requested
+tenors `t₁ < t < t₂` moves by `s₁ + (s₂ − s₁)(t − t₁)/(t₂ − t₁)`. A single
+node is therefore a parallel shift, and any steepener, flattener or twist
+applies as written. Between pillars the curve follows its own
+interpolation of the moved pillars, so a requested tenor that is not a
+pillar is not guaranteed to move by exactly its size where the shock
+curve has a kink between two pillars. A requested tenor outside the
+pillar range emits [`Warning::TenorExtrapolated`](crate::warning::Warning::TenorExtrapolated).
+An inflation curve's base CPI and a par-CDS curve's origin have no pillar
+to move.
 """
 
 TimeRollMode: TypeAlias = _host_TimeRollMode | Literal["business_days", "calendar_days", "approximate"]
@@ -1136,9 +1139,13 @@ class OperationSpecCurveNodeBp(TypedDict):
     Node-specific additive rate shifts in basis points.
 
     One basis point is 0.0001 in decimal rate space, in the rate named for
-    [`OperationSpec::CurveParallelBp`]. An interpolated inflation node must
-    lie at or beyond the curve's first positive pillar (the base CPI at
-    t = 0 is fixed).
+    [`OperationSpec::CurveParallelBp`]. With
+    [`TenorMatchMode::Interpolate`] the nodes define a shock curve in time
+    (linear between adjacent requested tenors, flat beyond the first and
+    last) and every native pillar moves by its value at the pillar's time,
+    so steepeners, flatteners and twists apply as written; see
+    [`TenorMatchMode`]. An inflation curve's base CPI at t = 0 and a
+    par-CDS curve's origin are never moved.
     Commodity curves use [`OperationSpec::CommodityCurveNodePct`].
     """
 
@@ -1160,11 +1167,15 @@ class OperationSpecCurveNodeBp(TypedDict):
     kind: Literal["curve_node_bp"]
     match_mode: NotRequired[TenorMatchMode]
     """
-    How to handle tenors not in the curve.
+    How requested tenors map to curve pillars: one pillar per node
+    (`Exact`), or a shock curve evaluated at every pillar
+    (`Interpolate`, the default).
     """
     nodes: list[tuple[str, float] | list[str | float]]
     """
     Vector of `(tenor, shift)` pairs where shift is in rate basis points.
+    Two tenors resolving to the same curve time must carry the same
+    shift (it is then applied once); different shifts are an error.
     """
 
 class OperationSpecCommodityCurveNodePct(TypedDict):

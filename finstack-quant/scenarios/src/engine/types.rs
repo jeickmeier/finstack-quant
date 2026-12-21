@@ -222,9 +222,9 @@ pub struct ShockNode {
 /// Sizes are the shock as requested on the (hierarchy-expanded) operation, in
 /// that operation's own quote space, with the resolved location where the
 /// engine produced one. Delivery adjustments that change how the request
-/// reaches the market object — interpolation splits across neighbouring
-/// knots, solve-to-par recalibration, first-order hazard shifts, clamping —
-/// are reported in [`ApplicationReport::warnings`], not here.
+/// reaches the market object — solve-to-par recalibration, first-order hazard
+/// shifts, clamping — are reported in [`ApplicationReport::warnings`], not
+/// here.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ShockMagnitude {
@@ -238,20 +238,20 @@ pub enum ShockMagnitude {
         unit: ShockUnit,
     },
     /// Triangular key-rate bump centred on one curve knot, emitted once per
-    /// resolved knot of a discount or inflation curve node shock.
+    /// moved knot of a discount, forward or inflation curve node shock.
     KeyRate {
         /// Knot time the bump is centred on, in years on the curve's own time
         /// axis.
         time_years: f64,
-        /// Bump size delivered at that knot, in `unit`. For an off-knot tenor
-        /// matched by interpolation this is the knot's calibrated share of
-        /// the requested shock.
+        /// Bump size delivered at that knot, in `unit`. Under
+        /// `TenorMatchMode::Interpolate` this is the value at the knot's time
+        /// of the shock curve through the requested nodes.
         value: f64,
         /// Unit of `value`.
         unit: ShockUnit,
     },
-    /// Node shocks delivered by rebuilding the curve in one step (forward,
-    /// par-CDS, commodity and volatility-index node shocks). Lists the nodes
+    /// Node shocks delivered by rebuilding the curve in one step (par-CDS,
+    /// commodity and volatility-index node shocks). Lists the nodes
     /// as requested; the rebuilt curve is not echoed.
     Nodes {
         /// Requested `(tenor, size)` nodes in operation order.

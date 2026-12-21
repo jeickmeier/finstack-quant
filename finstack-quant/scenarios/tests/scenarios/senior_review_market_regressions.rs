@@ -329,8 +329,12 @@ fn descendant_shocks_refresh_warmed_nested_composite_values() {
     );
 }
 
+/// 30/360 vol-index pillars 0, 1, 3, 5Y under 2Y +1 and 4Y +2 points: the
+/// shock curve is flat +1 up to 2Y, +1.5 at 3Y (midway to 4Y) and flat +2
+/// beyond 4Y, so the pillar levels become 21, 21, 21.5 and 22 under every
+/// native interpolant.
 #[test]
-fn vol_index_interpolated_shocks_deliver_all_overlapping_tenors_on_native_interpolants() {
+fn vol_index_interpolated_shocks_move_every_pillar_by_the_shock_curve() {
     let as_of = date!(2025 - 01 - 01);
     for interp in [
         InterpStyle::Linear,
@@ -370,15 +374,7 @@ fn vol_index_interpolated_shocks_deliver_all_overlapping_tenors_on_native_interp
             .get_vol_index_curve("VIX")
             .expect("vol index remains");
         assert_eq!(shocked.interp_style(), interp);
-        assert!(
-            (shocked.price(2.0).unwrap() - 21.0).abs() < 1e-8,
-            "{interp:?}: 2Y {}",
-            shocked.price(2.0).unwrap()
-        );
-        assert!(
-            (shocked.price(4.0).unwrap() - 22.0).abs() < 1e-8,
-            "{interp:?}: 4Y {}",
-            shocked.price(4.0).unwrap()
-        );
+        assert_eq!(shocked.knots(), &[0.0, 1.0, 3.0, 5.0]);
+        assert_eq!(shocked.prices(), &[21.0, 21.0, 21.5, 22.0], "{interp:?}");
     }
 }

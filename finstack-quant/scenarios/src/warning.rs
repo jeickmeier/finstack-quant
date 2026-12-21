@@ -103,28 +103,14 @@ pub enum Warning {
         detail: String,
     },
 
-    /// A shock targeting a curve node by tenor had to extrapolate beyond the
-    /// curve's pillar range.
+    /// A node shock names a tenor outside the curve's pillar range. Pillars
+    /// beyond the nearest requested tenor take its size flat; the change
+    /// delivered at the requested tenor itself depends on the curve's
+    /// extrapolation.
     TenorExtrapolated {
         /// Curve identifier.
         curve_id: String,
         /// Free-text describing the tenor and the gap.
-        detail: String,
-    },
-
-    /// An interpolated node bump split its shock across two pillars of a
-    /// par-CDS curve that is rebuilt by solve-to-par recalibration. On that
-    /// path the 1/Σw² delivery correction is only first-order — the weighted
-    /// targets are snapped to the nearest calibration quotes before
-    /// re-solving, so the realized shock at the requested tenor may differ
-    /// from the requested size. Direct-shift curves (discount, inflation,
-    /// forward, commodity) calibrate onto the native interpolant and do not
-    /// emit this warning. Use `TenorMatchMode::Exact` at pillar tenors for
-    /// pillar-accurate par-CDS bucket risk.
-    InterpolatedNodeBumpFirstOrder {
-        /// Curve identifier.
-        curve_id: String,
-        /// Free-text describing the tenor and adjacent pillars.
         detail: String,
     },
 
@@ -183,8 +169,7 @@ impl fmt::Display for Warning {
         match self {
             Warning::DiscountCurveHeuristic { reason, .. } => f.write_str(reason),
             Warning::FxTriangulationInconsistent { detail }
-            | Warning::TenorExtrapolated { detail, .. }
-            | Warning::InterpolatedNodeBumpFirstOrder { detail, .. } => f.write_str(detail),
+            | Warning::TenorExtrapolated { detail, .. } => f.write_str(detail),
             Warning::UnresolvedTarget {
                 target_kind,
                 target,

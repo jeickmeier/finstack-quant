@@ -143,7 +143,7 @@ class TenorMatchMode(_FactoryOnly):
     EXACT: TenorMatchMode
     """Require an exact pillar match."""
     INTERPOLATE: TenorMatchMode
-    """Interpolate shocks across neighboring curve pillars."""
+    """Move every curve pillar by a shock curve through the requested nodes."""
 
     @classmethod
     def from_name(cls, name: str) -> TenorMatchMode:

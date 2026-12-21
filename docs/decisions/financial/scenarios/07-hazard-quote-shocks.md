@@ -98,7 +98,7 @@ For **SolveToPar**, resolve discounting in this order: explicit ID (must exist);
 
 Create `HazardRecalibrationRequest` from the current hazard, retained source-market snapshot, current target-market snapshot, selected discount ID and `SpreadBump`. `doc_clause`, CDS convention and deal quote overrides are unset, so the provider/recipe supplies them. The engine refreshes the retained source after rebuilding that hazard. Calibration algorithm, quote conversion, solver tolerances and cache identity belong to the provider, not this adapter.
 
-Node shocks first use [tenor resolution](06-node-delivery-solve.md). The normalized split can be snapped to calibration quote maturities. Off-pillar solve-to-par delivery is explicitly only first-order and emits `InterpolatedNodeBumpFirstOrder`; an exact native pillar is the intended pillar-accurate route, subject to recipe quote mapping.
+Node shocks first use [tenor resolution](06-node-delivery-solve.md). Under `Interpolate` every positive hazard pillar takes the value of the [linear shock curve](06-node-delivery-solve.md#amendment-2026-12-20-linear-shock-curve) at its time, sent as an exact quote-pillar target; an exact native pillar remains the pillar-only route, subject to recipe quote mapping.
 
 ## Limits and alternatives
 

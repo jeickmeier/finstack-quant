@@ -58,10 +58,16 @@
 - **Agency MBS seasoning** counts calendar months from the issue month, so
   the PSA ramp reads one month per accrual month (it skipped and repeated
   months before). MBS, TBA, dollar-roll and CMO values move accordingly.
-- **Scenario node shocks** that a curve's pillars can only deliver by moving
-  a pillar more than twice the largest requested shock are rejected, on
-  calibrated and hand-built curves alike, instead of applying shocks of
-  thousands of basis points.
+- **Interpolated scenario node shocks** (`curve_node_bp` and the commodity
+  and volatility-index node shocks with `match_mode: interpolate`) are a
+  shock curve: linear in time between the requested tenors, flat beyond the
+  first and last, and every pillar of the curve moves by its value at the
+  pillar's time. Steepeners, flatteners, twists and the historical templates
+  apply as written on calibrated and hand-built curves alike, instead of
+  being split by an inverse solve that could move a pillar by thousands of
+  basis points or reject the request. A single node is a parallel shift.
+  Two tenors that resolve to the same time with different sizes are an
+  error. The `interpolated_node_bump_first_order` warning is removed.
 - **Equity TRS delta** on the start date without an initial level reprices
   the unstruck contract (zero), matching its PV. Private fund `dpi_lp` and
   `gp_carry_total` return 0.0, not -0.0, before any distribution.

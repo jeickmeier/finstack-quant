@@ -1509,7 +1509,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Node-specific additive rate shifts in basis points.\n\nOne basis point is 0.0001 in decimal rate space, in the rate named for\n[`OperationSpec::CurveParallelBp`]. An interpolated inflation node must\nlie at or beyond the curve's first positive pillar (the base CPI at\nt = 0 is fixed).\nCommodity curves use [`OperationSpec::CommodityCurveNodePct`].\n\n# Example\n```rust\nuse finstack_quant_scenarios::{OperationSpec, CurveKind, TenorMatchMode};\n\nlet op = OperationSpec::CurveNodeBp {\n    curve_kind: CurveKind::Discount,\n    curve_id: \"USD_SOFR\".into(),\n    discount_curve_id: None,\n    nodes: vec![\n        (\"2Y\".into(), 25.0),\n        (\"10Y\".into(), -10.0),\n    ],\n    match_mode: TenorMatchMode::Interpolate,\n};\n```",
+          "description": "Node-specific additive rate shifts in basis points.\n\nOne basis point is 0.0001 in decimal rate space, in the rate named for\n[`OperationSpec::CurveParallelBp`]. With\n[`TenorMatchMode::Interpolate`] the nodes define a shock curve in time\n(linear between adjacent requested tenors, flat beyond the first and\nlast) and every native pillar moves by its value at the pillar's time,\nso steepeners, flatteners and twists apply as written; see\n[`TenorMatchMode`]. An inflation curve's base CPI at t = 0 and a\npar-CDS curve's origin are never moved.\nCommodity curves use [`OperationSpec::CommodityCurveNodePct`].\n\n# Example\n```rust\nuse finstack_quant_scenarios::{OperationSpec, CurveKind, TenorMatchMode};\n\nlet op = OperationSpec::CurveNodeBp {\n    curve_kind: CurveKind::Discount,\n    curve_id: \"USD_SOFR\".into(),\n    discount_curve_id: None,\n    nodes: vec![\n        (\"2Y\".into(), 25.0),\n        (\"10Y\".into(), -10.0),\n    ],\n    match_mode: TenorMatchMode::Interpolate,\n};\n```",
           "properties": {
             "curve_id": {
               "$ref": "#/$defs/Id",
@@ -1537,10 +1537,10 @@
             "match_mode": {
               "$ref": "#/$defs/TenorMatchMode",
               "default": "interpolate",
-              "description": "How to handle tenors not in the curve."
+              "description": "How requested tenors map to curve pillars: one pillar per node\n(`Exact`), or a shock curve evaluated at every pillar\n(`Interpolate`, the default)."
             },
             "nodes": {
-              "description": "Vector of `(tenor, shift)` pairs where shift is in rate basis points.",
+              "description": "Vector of `(tenor, shift)` pairs where shift is in rate basis points.\nTwo tenors resolving to the same curve time must carry the same\nshift (it is then applied once); different shifts are an error.",
               "items": {
                 "maxItems": 2,
                 "minItems": 2,
@@ -2360,7 +2360,7 @@
       ]
     },
     "TenorMatchMode": {
-      "description": "Strategy for aligning requested tenor bumps with curve pillars.\n\n[`TenorMatchMode::Exact`] requires the requested tenor to coincide with an\nexisting pillar. [`TenorMatchMode::Interpolate`] distributes the bump\nacross the two adjacent knots, then **calibrates those pillar deltas so\nthe curve's native interpolant hits the requested shock at the requested\ntenor** (discount and forward continuous zero rates `−ln P(t)/t`,\ninflation implied annual-compounded CPI growth, and commodity price\nforwards). The initial guess is the minimum-norm\n`1/Σw²` split; a few scale/Newton iterations adjust it when the live\ninterpolant is not linear-on-rate. On-pillar requests reduce to a single\nfull-size pillar bump. Interpolated nodes are split jointly; requests that\nresolve onto the same pillars with different sizes are rejected, and so\nare requests that resolve onto nearly the same pillars (for example `10Y`\na few days short of a calibrated 10Y pillar together with a `30Y` node\nflat-extrapolated onto it) whose split would move a pillar by more than\ntwice the largest shock in the request. Delivery is\nfirst-order only for par-CDS solve-to-par recalibration, which still emits\n[`Warning::InterpolatedNodeBumpFirstOrder`](crate::warning::Warning::InterpolatedNodeBumpFirstOrder).\n\n# Examples\n```rust\nuse finstack_quant_scenarios::TenorMatchMode;\n\nlet mode = TenorMatchMode::Interpolate;\nassert_eq!(format!(\"{:?}\", mode), \"Interpolate\");\n```",
+      "description": "Strategy for aligning requested tenor bumps with curve pillars.\n\n[`TenorMatchMode::Exact`] requires each requested tenor to coincide with an\nexisting pillar and moves only that pillar by the node's size.\n\n[`TenorMatchMode::Interpolate`] reads the nodes as a **shock curve in\ntime**: linear in time between adjacent requested tenors, flat before the\nfirst and after the last. Every native pillar of the target curve moves by\nthe shock curve's value at that pillar's time, in the coordinate each kind\nshocks (continuous zero rate for discount and forward curves, annual CPI\ngrowth for inflation, par spread quotes for par-CDS, relative price for\ncommodity, absolute points for volatility index). A pillar exactly at a\nrequested tenor moves by that node's size; a pillar between two requested\ntenors `t₁ < t < t₂` moves by `s₁ + (s₂ − s₁)(t − t₁)/(t₂ − t₁)`. A single\nnode is therefore a parallel shift, and any steepener, flattener or twist\napplies as written. Between pillars the curve follows its own\ninterpolation of the moved pillars, so a requested tenor that is not a\npillar is not guaranteed to move by exactly its size where the shock\ncurve has a kink between two pillars. A requested tenor outside the\npillar range emits [`Warning::TenorExtrapolated`](crate::warning::Warning::TenorExtrapolated).\nAn inflation curve's base CPI and a par-CDS curve's origin have no pillar\nto move.\n\n# Examples\n```rust\nuse finstack_quant_scenarios::TenorMatchMode;\n\nlet mode = TenorMatchMode::Interpolate;\nassert_eq!(format!(\"{:?}\", mode), \"Interpolate\");\n```",
       "oneOf": [
         {
           "const": "exact",
@@ -2369,7 +2369,7 @@
         },
         {
           "const": "interpolate",
-          "description": "Use key-rate bump at interpolated time.",
+          "description": "Move every pillar by a shock curve through the requested nodes.",
           "type": "string"
         }
       ]

@@ -201,8 +201,11 @@ class OperationSpec(_FactoryOnly):
             List of tenor and additive rate-basis-point pairs.
         match_mode : TenorMatchMode | str, optional
             Tenor alignment strategy (``"exact"`` or ``"interpolate"``).
-            Defaults to ``"interpolate"`` (key-rate bump at the requested
-            tenor); ``"exact"`` requires a matching pillar.
+            Defaults to ``"interpolate"``: the nodes form a shock curve,
+            linear in time between requested tenors and flat beyond the
+            first and last, and every curve pillar moves by its value at
+            the pillar's time (one node is a parallel shift). ``"exact"``
+            requires a matching pillar and moves only that pillar.
         discount_curve_id : str, optional
             Discount curve used when re-bootstrapping shocked ParCDS quotes;
             accepted only for ``"par_cds"`` (scenario validation rejects it
@@ -273,8 +276,11 @@ class OperationSpec(_FactoryOnly):
             List of ``(tenor, pct)`` pairs.
         match_mode : TenorMatchMode | str, optional
             Tenor alignment strategy (``"exact"`` or ``"interpolate"``).
-            Defaults to ``"interpolate"`` (key-rate bump at the requested
-            tenor); ``"exact"`` requires a matching pillar.
+            Defaults to ``"interpolate"``: the nodes form a shock curve,
+            linear in time between requested tenors and flat beyond the
+            first and last, and every curve pillar moves by its value at
+            the pillar's time (one node is a parallel shift). ``"exact"``
+            requires a matching pillar and moves only that pillar.
 
         Returns
         -------
@@ -341,8 +347,11 @@ class OperationSpec(_FactoryOnly):
             List of ``(tenor, points)`` pairs.
         match_mode : TenorMatchMode | str, optional
             Tenor alignment strategy (``"exact"`` or ``"interpolate"``).
-            Defaults to ``"interpolate"`` (key-rate bump at the requested
-            tenor); ``"exact"`` requires a matching pillar.
+            Defaults to ``"interpolate"``: the nodes form a shock curve,
+            linear in time between requested tenors and flat beyond the
+            first and last, and every curve pillar moves by its value at
+            the pillar's time (one node is a parallel shift). ``"exact"``
+            requires a matching pillar and moves only that pillar.
 
         Returns
         -------

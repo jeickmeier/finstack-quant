@@ -896,9 +896,9 @@ export type CurveKind = "discount" | "forward" | "par_cds" | "inflation" | "comm
  * Sizes are the shock as requested on the (hierarchy-expanded) operation, in
  * that operation's own quote space, with the resolved location where the
  * engine produced one. Delivery adjustments that change how the request
- * reaches the market object — interpolation splits across neighbouring
- * knots, solve-to-par recalibration, first-order hazard shifts, clamping —
- * are reported in [`ApplicationReport::warnings`], not here.
+ * reaches the market object — solve-to-par recalibration, first-order hazard
+ * shifts, clamping — are reported in [`ApplicationReport::warnings`], not
+ * here.
  */
 export type ShockMagnitude =
   | {
@@ -924,9 +924,9 @@ export type ShockMagnitude =
        */
       unit: ShockUnit;
       /**
-       * Bump size delivered at that knot, in `unit`. For an off-knot tenor
-       * matched by interpolation this is the knot's calibrated share of
-       * the requested shock.
+       * Bump size delivered at that knot, in `unit`. Under
+       * `TenorMatchMode::Interpolate` this is the value at the knot's time
+       * of the shock curve through the requested nodes.
        */
       value: number;
     }
@@ -1125,18 +1125,6 @@ export type Warning =
        */
       detail: string;
       kind: "tenor_extrapolated";
-      [k: string]: unknown;
-    }
-  | {
-      /**
-       * Curve identifier.
-       */
-      curve_id: string;
-      /**
-       * Free-text describing the tenor and adjacent pillars.
-       */
-      detail: string;
-      kind: "interpolated_node_bump_first_order";
       [k: string]: unknown;
     }
   | {

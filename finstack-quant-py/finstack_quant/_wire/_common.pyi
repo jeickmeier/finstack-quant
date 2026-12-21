@@ -11109,8 +11109,10 @@ class WarningCorrelationClamped(TypedDict):
 
 class WarningTenorExtrapolated(TypedDict):
     """
-    A shock targeting a curve node by tenor had to extrapolate beyond the
-    curve's pillar range.
+    A node shock names a tenor outside the curve's pillar range. Pillars
+    beyond the nearest requested tenor take its size flat; the change
+    delivered at the requested tenor itself depends on the curve's
+    extrapolation.
     """
 
     curve_id: str
@@ -11122,29 +11124,6 @@ class WarningTenorExtrapolated(TypedDict):
     Free-text describing the tenor and the gap.
     """
     kind: Literal["tenor_extrapolated"]
-
-class WarningInterpolatedNodeBumpFirstOrder(TypedDict):
-    """
-    An interpolated node bump split its shock across two pillars of a
-    par-CDS curve that is rebuilt by solve-to-par recalibration. On that
-    path the 1/Σw² delivery correction is only first-order — the weighted
-    targets are snapped to the nearest calibration quotes before
-    re-solving, so the realized shock at the requested tenor may differ
-    from the requested size. Direct-shift curves (discount, inflation,
-    forward, commodity) calibrate onto the native interpolant and do not
-    emit this warning. Use `TenorMatchMode::Exact` at pillar tenors for
-    pillar-accurate par-CDS bucket risk.
-    """
-
-    curve_id: str
-    """
-    Curve identifier.
-    """
-    detail: str
-    """
-    Free-text describing the tenor and adjacent pillars.
-    """
-    kind: Literal["interpolated_node_bump_first_order"]
 
 class WarningVolSurfaceCalendarArbitrage(TypedDict):
     """
@@ -11220,7 +11199,6 @@ Warning: TypeAlias = (
     | WarningCorrelationShockNoMatch
     | WarningCorrelationClamped
     | WarningTenorExtrapolated
-    | WarningInterpolatedNodeBumpFirstOrder
     | WarningVolSurfaceCalendarArbitrage
     | WarningVolSurfaceBucketEmptySelection
     | WarningTimeRollInstrumentFailed
@@ -16970,7 +16948,7 @@ class ShockMagnitudeUniform(TypedDict):
 class ShockMagnitudeKeyRate(TypedDict):
     """
     Triangular key-rate bump centred on one curve knot, emitted once per
-    resolved knot of a discount or inflation curve node shock.
+    moved knot of a discount, forward or inflation curve node shock.
     """
 
     kind: Literal["key_rate"]
@@ -16985,15 +16963,15 @@ class ShockMagnitudeKeyRate(TypedDict):
     """
     value: float
     """
-    Bump size delivered at that knot, in `unit`. For an off-knot tenor
-    matched by interpolation this is the knot's calibrated share of
-    the requested shock.
+    Bump size delivered at that knot, in `unit`. Under
+    `TenorMatchMode::Interpolate` this is the value at the knot's time
+    of the shock curve through the requested nodes.
     """
 
 class ShockMagnitudeNodes(TypedDict):
     """
-    Node shocks delivered by rebuilding the curve in one step (forward,
-    par-CDS, commodity and volatility-index node shocks). Lists the nodes
+    Node shocks delivered by rebuilding the curve in one step (par-CDS,
+    commodity and volatility-index node shocks). Lists the nodes
     as requested; the rebuilt curve is not echoed.
     """
 
@@ -17066,9 +17044,9 @@ Size and shape of one applied shock.
 Sizes are the shock as requested on the (hierarchy-expanded) operation, in
 that operation's own quote space, with the resolved location where the
 engine produced one. Delivery adjustments that change how the request
-reaches the market object — interpolation splits across neighbouring
-knots, solve-to-par recalibration, first-order hazard shifts, clamping —
-are reported in [`ApplicationReport::warnings`], not here.
+reaches the market object — solve-to-par recalibration, first-order hazard
+shifts, clamping — are reported in [`ApplicationReport::warnings`], not
+here.
 """
 
 class ShortRateQuotes(TypedDict):

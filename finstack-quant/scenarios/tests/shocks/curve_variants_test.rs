@@ -705,11 +705,15 @@ fn test_all_curve_types_in_one_scenario() {
     assert!((market.get_inflation_curve("US_CPI").unwrap().cpi_levels()[1] - 309.).abs() < 1e-10);
 }
 
-/// m2: an interpolated inflation node below the first positive pillar would
-/// have to move the base CPI at t = 0, which is fixed. The error says so and
-/// names the node, instead of a core "exact positive source pillar" message.
+/// m2: an interpolated inflation node below the first positive pillar is a
+/// flat shock curve point: every positive pillar's annual CPI growth moves
+/// +10bp, the base CPI at t = 0 stays fixed, and the 6M tenor warns because
+/// it lies outside the movable pillar range [1Y, 5Y]. 1Y growth 306/300 − 1
+/// = 2% becomes 2.1%: CPI 300·1.021 = 306.3. 5Y growth (330/300)^(1/5) − 1
+/// becomes 0.1% higher: CPI 300·((1.1)^(1/5) + 0.001)^5 =
+/// 331.6220251946163.
 #[test]
-fn inflation_node_below_first_pillar_has_a_clear_error() {
+fn inflation_node_below_first_pillar_moves_every_positive_pillar() {
     let base_date = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let curve = InflationCurve::builder("US_CPI")
         .base_date(base_date)
@@ -727,7 +731,7 @@ fn inflation_node_below_first_pillar_has_a_clear_error() {
         calendar: None,
         as_of: base_date,
     };
-    let error = ScenarioEngine::default()
+    let report = ScenarioEngine::default()
         .apply(
             &ScenarioSpec {
                 id: "cpi_6m".into(),
@@ -742,19 +746,29 @@ fn inflation_node_below_first_pillar_has_a_clear_error() {
             },
             &mut ctx,
         )
-        .expect_err("a node below the first pillar cannot be delivered");
-    let message = error.to_string();
+        .expect("a node below the first pillar applies");
+    let warnings: Vec<String> = report.warnings.iter().map(ToString::to_string).collect();
     assert!(
-        message.contains("6M") && message.contains("below the first positive pillar"),
-        "{message}"
+        warnings.len() == 1 && warnings[0].contains("'6M'"),
+        "{warnings:?}"
     );
+    let levels = market
+        .get_inflation_curve("US_CPI")
+        .unwrap()
+        .cpi_levels()
+        .to_vec();
+    assert_eq!(levels[0], 300.0);
+    assert!((levels[1] - 306.3).abs() < 1e-10, "{levels:?}");
+    assert!((levels[2] - 331.6220251946163).abs() < 1e-10, "{levels:?}");
 }
 
 /// m3: node tenors are measured from the curve's own base date. The curve is
 /// based 2025-01-01 with its 6M knot at 181/365; the scenario runs on
-/// 2025-03-01, where as_of + 6M would be 184/365. A +10bp "6M" Interpolate
-/// node must land entirely on the curve's 6M knot: its continuous zero moves
-/// by exactly 10bp and the 1Y zero does not move.
+/// 2025-03-01, where as_of + 6M would be 184/365. The shock curve 3M 0 /
+/// 6M +10 / 1Y 0 peaks at the curve's 6M knot only when 6M is measured from
+/// the curve base: that knot's continuous zero moves by exactly 10bp,
+/// df = 0.98·exp(−0.001·181/365) = 0.9795141478719223, and the 1Y and 2Y
+/// pillars (shock 0) do not move.
 #[test]
 fn node_tenors_are_measured_from_the_curve_base_date() {
     let curve_base = Date::from_calendar_date(2025, Month::January, 1).unwrap();
@@ -784,7 +798,7 @@ fn node_tenors_are_measured_from_the_curve_base_date() {
                     curve_kind: CurveKind::Discount,
                     curve_id: "USD-OIS".into(),
                     discount_curve_id: None,
-                    nodes: vec![("6M".into(), 10.0)],
+                    nodes: vec![("3M".into(), 0.0), ("6M".into(), 10.0), ("1Y".into(), 0.0)],
                     match_mode: TenorMatchMode::Interpolate,
                 }],
                 ..Default::default()

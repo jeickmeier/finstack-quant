@@ -35,7 +35,8 @@
    resolves to an exact date using its explicit origin and applicable
    roll rules, then maps to the source clock. A difference between dates
    is admissible when the source supports it. Record 006 owns node matching
-   and any inverse delivery to evaluated off-pillar targets.
+   and evaluated delivery, a linear shock curve over the native pillars
+   since its [2026-12-20 amendment](06-node-delivery-solve.md#amendment-2026-12-20-linear-shock-curve).
    [Node delivery record 006](06-node-delivery-solve.md).
 
 4. **Shock CPI annual growth at original source pillars.** Keep source
@@ -84,7 +85,7 @@ Observed choice: rate scenarios operate on model curve quantities. Discount shif
 
 For finite `bp`, `CurveParallelBp` first verifies the requested typed curve exists, then emits `BumpSpec::parallel_bp(bp)` to core. The discount result is `D'(t)=D(t)*exp(-bp*1e-4*t)`, anchored to the curve's current origin through its transform implementation. Forward shifts add `bp*1e-4`. Inflation uses the core inflation bump kernel; its projection rebuild and day-count semantics are recorded in [inflation projection](../core-market/inflation-projection.md). An optional `discount_curve_id` is validated as text by the spec but has no role in these direct rate operations.
 
-For node requests, resolve requested tenors and use [native node delivery](06-node-delivery-solve.md). Discount and inflation produce triangular key-rate effects with left/right neighboring pillars. The first/last triangular buckets extend flat outside their outer side, as defined by core. The discount target quantity is continuous zero rate; the inflation target is `inflation_rate(0,t)`, with an explicit zero return for `t<=0`.
+For node requests, resolve requested tenors and use [node delivery](06-node-delivery-solve.md) (evaluated requests: the [linear shock curve](06-node-delivery-solve.md#amendment-2026-12-20-linear-shock-curve) at every pillar). Discount and inflation produce triangular key-rate effects with left/right neighboring pillars. The first/last triangular buckets extend flat outside their outer side, as defined by core. The discount target quantity is continuous zero rate; the inflation target is `inflation_rate(0,t)`, with an explicit zero return for `t<=0`.
 
 Forward nodes take visible knots and projected rates, add per-knot decimal shifts, then `rebuild_with_knots`. Interpolation style and metadata are retained, but rebuilding replaces the prior source/continuous-adjustment representation with the visible-knot interpolant. Thus a forward-node operation can change off-pillar behavior from previous continuous shocks even when selected pillar values are preserved. This follows the rebuild boundary; the numerical size for compounded real scenarios has not been reproduced here. Discount nodes instead apply composed transforms through `Bumpable`.
 
@@ -103,7 +104,7 @@ Owning source: [adapters/curves.rs](../../../../finstack-quant/scenarios/src/ada
 [CORE-MARKET-03](../core-market/rate-shocks.md#accepted-decision-explicit-zero-rate-shocks-and-dated-conditioning)
 and [CORE-MARKET-10](../core-market/inflation-projection.md#accepted-decision-explicit-cpi-levels-and-anchored-annual-parameter-shocks)
 own the factor and CPI calculations. [Record 006](06-node-delivery-solve.md)
-owns node matching and inverse delivery. [Calibration targets](../calibration-targets/README.md)
+owns node matching and evaluated (shock-curve) delivery. [Calibration targets](../calibration-targets/README.md)
 own quoted-inflation recalibration.
 
 ## Follow-up tracking

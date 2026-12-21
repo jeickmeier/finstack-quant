@@ -45,7 +45,9 @@
    quote basis or dependencies. For discount nodes require an
    explicit tenor origin and date convention and use checked
    evaluated delivery within the original pillar span. Keep the
-   GFC zero move at 5Y as a validated target. Elect par-CDS
+   GFC zero move at 5Y as a validated target. (Evaluated delivery is the
+   [linear shock curve](06-node-delivery-solve.md#amendment-2026-12-20-linear-shock-curve) since 2026-12-20: template rate nodes
+   shape the curve and every pillar moves by its value.) Elect par-CDS
    quote replay explicitly and bind the qualified original fit
    and actual staged discount source. FX requires exact ordered
    pair identity and a qualified frozen quote policy.

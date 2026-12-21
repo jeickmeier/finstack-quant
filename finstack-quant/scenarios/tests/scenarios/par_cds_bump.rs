@@ -1413,11 +1413,12 @@ fn several_failing_par_cds_ops_report_the_first_op_in_order() {
     }
 }
 
-/// Two interpolated nodes that share a pillar are delivered by one joint
-/// minimum-norm pillar solve, each pillar sent once: the result equals an
-/// exact-pillar shock with the hand-solved pillar bumps.
+/// Interpolated nodes define a shock curve over the quote pillars: 2Y and 4Y
+/// both +10 are flat +10, so every quote moves 10bp (60/90/120 to
+/// 70/100/130), each pillar sent once, and the rebuilt curve is the one a
+/// +10bp parallel shock gives.
 #[test]
-fn par_cds_interpolated_nodes_sharing_a_pillar_solve_jointly() {
+fn par_cds_interpolated_nodes_move_every_quote_by_the_shock_curve() {
     let base_date = Date::from_calendar_date(2025, Month::January, 1).unwrap();
     let discount = DiscountCurve::builder("USD-OIS")
         .base_date(base_date)
@@ -1463,17 +1464,31 @@ fn par_cds_interpolated_nodes_sharing_a_pillar_solve_jointly() {
         ),
     );
 
-    // Offline minimum-norm solution of W x = (10,10) for the
-    // ACT/360 day weights (1/2,1/2,0) and (0,365/731,366/731).
-    let controls = [
-        (date!(2026 - 01 - 01), 66.6697163313282, 0.0110386027),
-        (date!(2028 - 01 - 01), 103.33028366867181, 0.0204637325),
-        (date!(2030 - 01 - 01), 126.67881546703495, 0.0278486392),
-    ];
-    check_credit(&interpolated.get_hazard("USD-CDS").unwrap(), &controls);
+    let shocked = interpolated.get_hazard("USD-CDS").unwrap();
+    assert_eq!(recipe_spreads(&shocked), vec![70.0, 100.0, 130.0]);
+    let mut parallel = market.clone();
+    apply_par_cds(
+        &mut parallel,
+        base_date,
+        &regression_scenario(
+            "parallel",
+            vec![OperationSpec::CurveParallelBp {
+                curve_kind: CurveKind::ParCDS,
+                curve_id: "USD-CDS".into(),
+                discount_curve_id: Some("USD-OIS".into()),
+                bp: 10.0,
+            }],
+        ),
+    );
+    let parallel = parallel.get_hazard("USD-CDS").unwrap();
+    for &t in &knots {
+        let got = shocked.hazard_rate(t).unwrap();
+        let want = parallel.hazard_rate(t).unwrap();
+        assert!((got - want).abs() < 1e-12, "t={t}: {got} vs {want}");
+    }
 
     // An all-zero interpolated request sends no quote bump and leaves the curve as is.
-    let mut zero = market.clone();
+    let mut zero = market;
     apply_par_cds(
         &mut zero,
         base_date,
@@ -1491,33 +1506,16 @@ fn par_cds_interpolated_nodes_sharing_a_pillar_solve_jointly() {
         let base = hazard.hazard_rate(t).unwrap();
         assert!((got - base).abs() < 1e-10, "t={t}: {got} vs {base}");
     }
-
-    let mut exact = market;
-    apply_par_cds(
-        &mut exact,
-        base_date,
-        &regression_scenario(
-            "exact",
-            vec![node_op(
-                vec![
-                    ("1Y".into(), 6.6697163313282),
-                    ("3Y".into(), 13.33028366867181),
-                    ("5Y".into(), 6.67881546703495),
-                ],
-                TenorMatchMode::Exact,
-            )],
-        ),
-    );
-
-    check_credit(&exact.get_hazard("USD-CDS").unwrap(), &controls);
 }
 
 /// M8: tenor-quoted CDS pillars mature on IMM roll dates, not at `as_of + tenor`.
 /// On 2025-02-14 the 5Y quote matures 20-Dec-2029: 1770 days, t = 4.9167 on the
 /// curve's Act/360 (the anniversary would be t = 5.0722, between the 5Y and 7Y
-/// knots). A +10bp `"5Y"` node shock must move only the 5Y quote: the result
-/// equals a fresh calibration from 1Y 60bp / 5Y 130bp / 7Y 150bp, with no
-/// interpolation or extrapolation warning.
+/// knots). Nodes 1Y 0 / 5Y +10 / 7Y 0 must move only the 5Y quote: the
+/// result equals a fresh calibration from 1Y 60bp / 5Y 130bp / 7Y 150bp,
+/// with no extrapolation warning. Under `Interpolate` the node at the
+/// anniversary time would put the 5Y pillar between the 1Y and 5Y nodes
+/// and move it by less than 10bp.
 fn imm_5y_node_shock_matches_requote(match_mode: TenorMatchMode) {
     let base_date = Date::from_calendar_date(2025, Month::February, 14).unwrap();
     let discount = DiscountCurve::builder("USD-OIS")
@@ -1553,14 +1551,14 @@ fn imm_5y_node_shock_matches_requote(match_mode: TenorMatchMode) {
                 curve_kind: CurveKind::ParCDS,
                 curve_id: "USD-CDS".into(),
                 discount_curve_id: Some("USD-OIS".into()),
-                nodes: vec![("5Y".into(), 10.0)],
+                nodes: vec![("1Y".into(), 0.0), ("5Y".into(), 10.0), ("7Y".into(), 0.0)],
                 match_mode,
             }],
         ),
     );
     assert!(
         report.warnings.is_empty(),
-        "{match_mode:?}: an on-pillar node must not warn, got {:?}",
+        "{match_mode:?}: on-pillar nodes must not warn, got {:?}",
         report.warnings
     );
     let got = market.get_hazard("USD-CDS").unwrap();

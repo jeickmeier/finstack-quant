@@ -174,9 +174,7 @@ fn test_tenor_interpolate_mode() {
     // Store original DF at 3Y for comparison
     let original_df_3y = market.get_discount("USD-OIS").unwrap().df(3.0).unwrap();
 
-    // Shock at 3Y using interpolation
-    // Triangular region: prev=1.5Y, target=3Y, next=4.5Y
-    // Knots at 2Y and 4Y are inside this region and will be affected
+    // Shock at 3Y using interpolation: a single node moves every pillar.
     let scenario = ScenarioSpec {
         id: "tenor_interpolate".into(),
         name: Some("Tenor Interpolate".into()),
@@ -204,26 +202,26 @@ fn test_tenor_interpolate_mode() {
 
     let report = engine.apply(&scenario, &mut ctx).unwrap();
     assert_eq!(report.user_operations, 1);
-    assert_eq!(report.operations_applied, 2);
+    // A single node is a flat shock curve: one key-rate bump per knot
+    // (0, 1, 2, 4, 5 and 10Y).
+    assert_eq!(report.operations_applied, 6);
 
     // Verify shock was applied (interpolated at 3Y)
     // The curve ID remains "USD-OIS".
     let bumped_curve = market.get_discount("USD-OIS").unwrap();
     let df_3y = bumped_curve.df(3.0).unwrap();
     // Independent Hagan-West integrated forward at the 3Y midpoint
-    // between 2Y and 4Y, then a continuous 50 bp shift.
+    // between 2Y and 4Y, then a continuous 50 bp shift:
+    // 0.9400001929266609 · exp(-0.005 · 3).
     assert!((original_df_3y - 0.9400001929266609).abs() < 1e-12);
     assert!((df_3y - 0.9260054132812361).abs() < 1e-10, "{df_3y}");
 }
 
-/// Off-pillar interpolated bumps must deliver the full requested shift at the
-/// requested tenor, not the `Σw²`-attenuated value (50% at a midpoint).
-///
-/// Uses a forward curve, whose node path applies triangular key-rate shocks
-/// to the continuously compounded projection zero rate, so the delivered move
-/// is measured in that coordinate.
+/// A single off-pillar interpolated node is a flat shock curve, so every
+/// pillar's continuously compounded projection zero rate moves by it and so
+/// does every point between pillars, including the requested 30M tenor.
 #[test]
-fn test_tenor_interpolate_delivers_full_bump_at_requested_tenor() {
+fn single_interpolated_forward_node_is_a_parallel_shift() {
     use finstack_quant_core::market_data::term_structures::ForwardCurve;
 
     let base_date = Date::from_calendar_date(2025, Month::January, 1).unwrap();
@@ -287,14 +285,13 @@ fn test_tenor_interpolate_delivers_full_bump_at_requested_tenor() {
     engine.apply(&scenario, &mut ctx).unwrap();
 
     let bumped = market.get_forward("USD-FWD-3M").unwrap();
-    // The least-norm triangular zero shifts are 50.40755362745 bp
-    // at 2Y and 49.58569134005 bp at 3Y. At 1.25Y the first hat
-    // has weight 0.25. Compare native discount factors directly.
+    // Every zero rate rises 50bp: df(t) · exp(-0.005 t) on the base factors
+    // checked above.
     for (t, target, tol) in [
-        (2.495890410958904, 0.885352097322453, 1e-10),
-        (2.5, 0.8851491159036922, 1e-11),
-        (1., 0.9607894391523232, 1e-12),
-        (1.25, 0.9487829356892558, 1e-11),
+        (2.495890410958904, 0.885352097322453, 1e-12),
+        (2.5, 0.8851483685026271, 1e-12),
+        (1., 0.9559974818330998, 1e-12),
+        (1.25, 0.9443579503652867, 1e-12),
     ] {
         let seen = bumped.df(t).unwrap();
         assert!((seen - target).abs() < tol, "{t}: {seen} vs {target}");
@@ -365,9 +362,8 @@ fn tenor_not_found_error_names_curve() {
     );
 }
 
-/// W1 regression: extrapolation warning must include both range bounds, the
-/// curve id, and use the "outside curve range" wording (not the old
-/// max-only phrasing).
+/// W1 regression: the warning for a node tenor outside the pillar range must
+/// name the tenor and the curve and include both range bounds.
 #[test]
 fn extrapolation_warning_includes_both_bounds_and_curve_id() {
     let base_date = Date::from_calendar_date(2025, Month::January, 1).unwrap();
@@ -400,7 +396,7 @@ fn extrapolation_warning_includes_both_bounds_and_curve_id() {
             curve_kind: CurveKind::Discount,
             curve_id: "USD-OIS".into(),
             discount_curve_id: None,
-            // 15Y is beyond the 10Y max knot; flat extrapolation to 10Y knot.
+            // 15Y is beyond the 10Y max knot; the shock is flat beyond it.
             nodes: vec![("15Y".into(), 10.0)],
             match_mode: TenorMatchMode::Interpolate,
         }],
@@ -422,25 +418,52 @@ fn extrapolation_warning_includes_both_bounds_and_curve_id() {
         .warnings
         .iter()
         .map(ToString::to_string)
-        .find(|w| w.contains("extrapolates"))
-        .expect("above-range extrapolation must produce a warning");
-    assert!(
-        warning.contains("outside curve range"),
-        "wording: {warning}"
-    );
+        .find(|w| w.contains("outside the pillar range"))
+        .expect("above-range tenor must produce a warning");
+    assert!(warning.contains("'15Y'"), "tenor missing: {warning}");
     assert!(warning.contains("0.00Y"), "min bound missing: {warning}");
     assert!(warning.contains("10.00Y"), "max bound missing: {warning}");
     assert!(warning.contains("USD-OIS"), "curve id missing: {warning}");
 }
 
+/// Forward pillars (flat 4% continuous zeros at 0, 1, 3, 5Y) move by the
+/// shock curve through the requested nodes. ACT/365F from 2025-01-01: 2Y is
+/// 730 days (2.0), 3Y is 1095 days (3.0, on the pillar), 4Y is 1461 days
+/// (the 2028 leap day). Without a 3Y node the 3Y pillar lies between 2Y
+/// (100) and 4Y (200): 100 + 100·365/731 = 149.93160054719562 bp; with it,
+/// it takes the node's 150. 1Y is before the first node (flat 100) and 5Y
+/// after the last (flat 200). Between pillars the zero shift is the chord
+/// of the pillar shifts: at 2Y (100 + 149.9316…)/2 or (100 + 150)/2 bp.
 #[test]
-fn interpolate_delivers_overlapping_tenors_and_exact_pillars_together() {
+fn forward_pillars_follow_the_shock_curve() {
     use finstack_quant_core::dates::DayCount;
     use finstack_quant_core::market_data::term_structures::ForwardCurve;
     let base = Date::from_calendar_date(2025, Month::January, 1).unwrap();
-    for nodes in [
-        vec![("2Y", 100.0), ("4Y", 200.0)],
-        vec![("2Y", 100.0), ("3Y", 150.0), ("4Y", 200.0)],
+    for (nodes, controls) in [
+        (
+            vec![("2Y", 100.0), ("4Y", 200.0)],
+            [
+                // exp(-(0.04 + 0.01) · 1)
+                (1., 0.951229424500714),
+                // exp(-(0.04 + 0.0149931600547) · 3)
+                (3., 0.8479111029060444),
+                // exp(-(0.04 + 0.02) · 5)
+                (5., 0.7408182206817179),
+                // exp(-(0.04 + 0.0124965800274) · 2)
+                (2., 0.9003306807777955),
+            ],
+        ),
+        (
+            vec![("2Y", 100.0), ("3Y", 150.0), ("4Y", 200.0)],
+            [
+                (1., 0.951229424500714),
+                // exp(-(0.04 + 0.015) · 3)
+                (3., 0.8478937040879159),
+                (5., 0.7408182206817179),
+                // exp(-(0.04 + 0.0125) · 2)
+                (2., 0.9003245225862656),
+            ],
+        ),
     ] {
         let curve = ForwardCurve::from_zero_rates(
             "FWD",
@@ -456,7 +479,7 @@ fn interpolate_delivers_overlapping_tenors_and_exact_pillars_together() {
             .insert(curve)
             .expect("insert market curve");
         let spec = regression_scenario(
-            "overlapping",
+            "shock_curve",
             vec![OperationSpec::CurveNodeBp {
                 curve_kind: CurveKind::Forward,
                 curve_id: "FWD".into(),
@@ -477,18 +500,12 @@ fn interpolate_delivers_overlapping_tenors_and_exact_pillars_together() {
         };
         ScenarioEngine::default().apply(&spec, &mut ctx).unwrap();
         let shocked = market.get_forward("FWD").unwrap();
-        // ACT/365F through 2029 includes the 2028 leap day. The 3Y
-        // target, when supplied, lands on the third anniversary.
-        let mut controls = vec![
-            (2., 0.9048374180359595),
-            (4.002739726027397, 0.7864985630045922),
-        ];
-        if nodes.len() == 3 {
-            controls.push((3., 0.8478937040879159));
-        }
         for (t, target) in controls {
             let actual = shocked.df(t).unwrap();
-            assert!((actual - target).abs() < 1e-11, "{t}: {actual} vs {target}");
+            assert!(
+                (actual - target).abs() < 1e-12,
+                "{nodes:?} {t}: {actual} vs {target}"
+            );
         }
     }
 }

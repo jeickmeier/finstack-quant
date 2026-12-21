@@ -248,11 +248,11 @@ fn vol_index_parallel_allows_zero_and_rejects_negative_levels() {
     assert!(vol_index_parallel_effects(&curve_id, -15.1, &ctx).is_err());
 }
 
-/// Off-pillar interpolated node bump on a log-linear discount curve
-/// delivers the requested zero shift at the request tenor under the
-/// native interpolant, with no first-order warning.
+/// A single interpolated node is a flat shock curve: every native pillar of
+/// the log-linear discount curve (0, 1, 5 and 10Y) moves by the node's size,
+/// so the off-pillar 3Y zero rate moves by it too.
 #[test]
-fn interpolated_node_bump_on_discount_curve_hits_native_interpolant() {
+fn single_interpolated_discount_node_is_a_parallel_shift() {
     let as_of = date!(2025 - 01 - 01);
     let curve = DiscountCurve::builder("USD-OIS")
         .base_date(as_of)
@@ -294,16 +294,8 @@ fn interpolated_node_bump_on_discount_curve_hits_native_interpolant() {
     )
     .expect("interpolated discount node bump should apply");
 
-    assert!(
-        !effects.iter().any(|e| matches!(
-            e,
-            ScenarioEffect::Warning(Warning::InterpolatedNodeBumpFirstOrder { .. })
-        )),
-        "direct-shift interpolated discount bump must not warn first-order, got {effects:?}"
-    );
-
-    assert_eq!(effects.len(), 2);
-    for (effect, time) in effects.iter().zip([1., 5.]) {
+    assert_eq!(effects.len(), 4, "{effects:?}");
+    for (effect, time) in effects.iter().zip([0., 1., 5., 10.]) {
         let ScenarioEffect::MarketBump(bump) = effect else {
             panic!("expected discount bump");
         };
@@ -311,7 +303,7 @@ fn interpolated_node_bump_on_discount_curve_hits_native_interpolant() {
         assert!(
             matches!(spec.bump_type,BumpType::TriangularKeyRate{target_bucket,..} if target_bucket==time)
         );
-        assert!((spec.value - 25.).abs() < 1e-9);
+        assert_eq!(spec.value, 25.);
     }
     crate::ScenarioEngine::default()
         .apply(
@@ -330,7 +322,8 @@ fn interpolated_node_bump_on_discount_curve_hits_native_interpolant() {
         )
         .expect("apply");
     let actual = ctx.market.get_discount("USD-OIS").unwrap().df(3.).unwrap();
-    // Log-linear midpoint of 0.98 and 0.90 with +25bp continuous zero.
+    // Log-linear midpoint of 0.98 and 0.90, sqrt(0.98 * 0.90), times
+    // exp(-0.0025 * 3) for the +25bp continuous zero shift at 3Y.
     assert!((actual - 0.9321312840635171).abs() < 1e-10);
 }
 
@@ -390,95 +383,6 @@ fn interpolated_node_bump_on_par_cds_requires_lossless_recipe() {
     .expect_err("display par spreads must not substitute for a replay recipe");
 
     assert!(error.to_string().contains("no lossless calibration recipe"));
-}
-
-/// The first-order warning must not fire when no approximation is in
-/// play: exact pillar matches (Σw² = 1) and direct-shift curve kinds
-/// (forward) deliver the shock exactly.
-#[test]
-fn exact_and_direct_shift_node_bumps_do_not_warn_first_order() {
-    use finstack_quant_core::market_data::term_structures::{DiscountCurve, ForwardCurve};
-
-    let as_of = date!(2025 - 01 - 01);
-    let discount = DiscountCurve::builder("USD-OIS")
-        .base_date(as_of)
-        .knots(vec![(0.0, 1.0), (1.0, 0.98), (5.0, 0.90), (10.0, 0.80)])
-        .day_count(finstack_quant_core::dates::DayCount::Act365F)
-        .interp(finstack_quant_core::math::interp::InterpStyle::MonotoneConvex)
-        .extrapolation(finstack_quant_core::math::interp::ExtrapolationPolicy::Extend)
-        .build()
-        .expect("discount curve should build");
-    let forward = ForwardCurve::builder("USD-SOFR")
-        .base_date(as_of)
-        .day_count(DayCount::Act365F)
-        .knots([
-            (0.0, 1.0),
-            (1.0, 0.9792189645694596),
-            (5.0, 0.8958341352965282),
-        ])
-        .interp(InterpStyle::LogLinear)
-        .extrapolation(ExtrapolationPolicy::Extend)
-        .build()
-        .expect("forward curve should build");
-    let mut market = MarketContext::new()
-        .insert(discount)
-        .expect("insert market curve")
-        .insert(forward)
-        .expect("insert market curve");
-    let mut model = FinancialModelSpec::new(
-        "test",
-        finstack_quant_core::dates::PeriodPlan::new(
-            finstack_quant_core::dates::PeriodCalendar::Gregorian,
-            vec![],
-        )
-        .expect("valid period plan"),
-    );
-    let ctx = ExecutionContext {
-        market: &mut market,
-        model: Some(&mut model),
-        instruments: None,
-        calendar: None,
-        as_of,
-    };
-
-    let provider = CachedRecalibrationProvider::default();
-    let env = solve_env(&provider);
-    // Exact pillar hit on a direct-shift discount curve: no approximation.
-    let effects = curve_node_effects(
-        CurveKind::Discount,
-        &CurveId::from("USD-OIS"),
-        None,
-        &[("5Y".into(), 25.0)],
-        TenorMatchMode::Exact,
-        &CurveApplyCtx::new(&ctx, &env),
-    )
-    .expect("exact discount node bump should apply");
-    assert!(
-        !effects.iter().any(|e| matches!(
-            e,
-            ScenarioEffect::Warning(Warning::InterpolatedNodeBumpFirstOrder { .. })
-        )),
-        "exact pillar bump must not warn first-order"
-    );
-
-    // Off-pillar interpolated bump on a direct-shift (forward) curve: the
-    // 1/Σw² correction is exact there, so no warning either.
-    let effects = curve_node_effects(
-        CurveKind::Forward,
-        &CurveId::from("USD-SOFR"),
-        None,
-        &[("3Y".into(), 25.0)],
-        TenorMatchMode::Interpolate,
-        &CurveApplyCtx::new(&ctx, &env),
-    )
-    .expect("interpolated forward node bump should apply");
-    assert!(
-        !effects.iter().any(|e| matches!(
-            e,
-            ScenarioEffect::Warning(Warning::InterpolatedNodeBumpFirstOrder { .. })
-        )),
-        "direct-shift interpolated bump must not warn first-order"
-    );
 }
 
 fn wti_price_curve(as_of: finstack_quant_core::dates::Date) -> PriceCurve {
@@ -584,7 +488,7 @@ fn commodity_exact_node_percent_moves_only_that_pillar() {
 }
 
 #[test]
-fn commodity_interpolated_node_hits_native_price_percent() {
+fn commodity_single_interpolated_node_moves_every_level() {
     let as_of = date!(2025 - 01 - 01);
     let curve = wti_price_curve(as_of);
     assert_eq!(curve.price(3.0).unwrap(), 73.5);
@@ -620,12 +524,15 @@ fn commodity_interpolated_node_hits_native_price_percent() {
             _ => None,
         })
         .expect("price curve update");
-    let expected = 80.85; // 3Y is the midpoint of 72 and 75.
-    assert!(
-        (bumped.price(3.0).unwrap() - expected).abs() < 1e-10,
-        "price(3Y) should move +10%: got {} expected {expected}",
-        bumped.price(3.0).unwrap()
-    );
+    // A single node is a flat shock curve: every level, spot included,
+    // rises 10%. 3Y is the midpoint of 72 and 75 (73.5), so 80.85.
+    for (t, expected) in [(0.0, 77.0), (1.0, 79.2), (3.0, 80.85), (5.0, 82.5)] {
+        assert!(
+            (bumped.price(t).unwrap() - expected).abs() < 1e-10,
+            "price({t}) should be {expected}, got {}",
+            bumped.price(t).unwrap()
+        );
+    }
 }
 
 #[test]
@@ -636,7 +543,8 @@ fn commodity_relative_shock_handles_exact_zero_and_underflow() {
     assert!(checked_commodity_level(f64::MAX, 100.0).is_err());
 }
 
-/// Solve-to-par quote-space pillar bumps for 30/360 pillars 1Y/3Y/5Y.
+/// Solve-to-par quote-space pillar bumps for 30/360 pillars 1Y/3Y/5Y, with
+/// the number of `TenorExtrapolated` warnings.
 fn par_cds_pillar_bumps(nodes: &[(&str, f64)]) -> (Vec<(f64, f64)>, usize) {
     let nodes: Vec<(String, f64)> = nodes.iter().map(|(t, bp)| ((*t).into(), *bp)).collect();
     let result = resolve_bump_targets(
@@ -648,15 +556,15 @@ fn par_cds_pillar_bumps(nodes: &[(&str, f64)]) -> (Vec<(f64, f64)>, usize) {
             as_of: date!(2025 - 01 - 01),
             day_count: DayCount::Thirty360,
         },
-        BumpDelivery::SolveToPar,
+        PillarSet::Positive,
     )
     .expect("targets resolve");
-    let first_order = result
+    let extrapolated = result
         .warnings
         .iter()
-        .filter(|w| matches!(w, Warning::InterpolatedNodeBumpFirstOrder { .. }))
+        .filter(|w| matches!(w, Warning::TenorExtrapolated { .. }))
         .count();
-    (result.targets, first_order)
+    (result.targets, extrapolated)
 }
 
 fn assert_pillar_bumps(seen: &[(f64, f64)], expected: &[(f64, f64)]) {
@@ -673,63 +581,43 @@ fn assert_pillar_bumps(seen: &[(f64, f64)], expected: &[(f64, f64)]) {
     }
 }
 
-/// Two off-pillar nodes sharing the 3Y pillar: minimise a²+b²+c² subject
-/// to (a+b)/2 = 10 and (b+c)/2 = 10 → a = c = 20/3, b = 40/3. Each pillar
-/// is sent once (the hazard replay rejects duplicate quote targets).
+/// Par-CDS quote pillars take the shock curve's value at their time. Under
+/// 30/360 from 2025-01-01 the tenors fall on whole years.
 #[test]
-fn par_cds_interpolated_nodes_share_pillars_by_joint_min_norm_solve() {
-    let (seen, first_order) = par_cds_pillar_bumps(&[("2Y", 10.0), ("4Y", 10.0)]);
-    assert_pillar_bumps(
-        &seen,
-        &[
-            (1.0, 6.666666666666667),
-            (3.0, 13.333333333333334),
-            (5.0, 6.666666666666667),
-        ],
-    );
-    assert_eq!(
-        first_order, 2,
-        "one first-order warning per off-pillar node"
-    );
-}
+fn par_cds_pillars_follow_the_shock_curve() {
+    // 2Y and 4Y both +10: flat 10 everywhere, so all three pillars move 10.
+    let (seen, extrapolated) = par_cds_pillar_bumps(&[("2Y", 10.0), ("4Y", 10.0)]);
+    assert_pillar_bumps(&seen, &[(1.0, 10.0), (3.0, 10.0), (5.0, 10.0)]);
+    assert_eq!(extrapolated, 0);
 
-/// On-pillar nodes bump only their own pillars; the zero 1Y bump is dropped.
-#[test]
-fn par_cds_on_pillar_interpolated_nodes_send_only_their_pillars() {
-    let (seen, first_order) = par_cds_pillar_bumps(&[("3Y", 10.0), ("5Y", 10.0)]);
-    assert_pillar_bumps(&seen, &[(3.0, 10.0), (5.0, 10.0)]);
-    assert_eq!(first_order, 0, "on-pillar nodes are not interpolated");
-}
-
-/// A single off-pillar node keeps the 1/Σw² split: 2Y at weights ½/½
-/// puts the full 10 bp on both 1Y and 3Y.
-#[test]
-fn par_cds_single_interpolated_node_keeps_min_norm_split() {
-    let (seen, first_order) = par_cds_pillar_bumps(&[("2Y", 10.0)]);
-    assert_pillar_bumps(&seen, &[(1.0, 10.0), (3.0, 10.0)]);
-    assert_eq!(first_order, 1);
-
-    // Weights ¾/¼ at 1.5Y: x = w·r/Σw² = (0.75, 0.25)·10/0.625.
+    // A single node is a parallel shift.
     let (seen, _) = par_cds_pillar_bumps(&[("18M", 10.0)]);
-    assert_pillar_bumps(&seen, &[(1.0, 12.0), (3.0, 4.0)]);
-}
+    assert_pillar_bumps(&seen, &[(1.0, 10.0), (3.0, 10.0), (5.0, 10.0)]);
 
-/// A twist through the shared 3Y pillar leaves it untouched:
-/// (a+b)/2 = 10, (b+c)/2 = -10 → a = 20, b = 0 (dropped), c = -20.
-#[test]
-fn par_cds_interpolated_twist_drops_the_shared_pillar() {
+    // On-pillar nodes 3Y +10, 5Y +20: 1Y is before the first node (flat 10).
+    let (seen, _) = par_cds_pillar_bumps(&[("3Y", 10.0), ("5Y", 20.0)]);
+    assert_pillar_bumps(&seen, &[(1.0, 10.0), (3.0, 10.0), (5.0, 20.0)]);
+
+    // Twist 2Y +10, 4Y -10: 1Y flat +10, 3Y is the midpoint (0, not sent),
+    // 5Y flat -10.
     let (seen, _) = par_cds_pillar_bumps(&[("2Y", 10.0), ("4Y", -10.0)]);
-    assert_pillar_bumps(&seen, &[(1.0, 20.0), (5.0, -20.0)]);
+    assert_pillar_bumps(&seen, &[(1.0, 10.0), (5.0, -10.0)]);
+
+    // Both nodes beyond the last pillar: every pillar takes the first one's
+    // size flat (6Y +10), and each out-of-range tenor warns.
+    let (seen, extrapolated) = par_cds_pillar_bumps(&[("6Y", 10.0), ("7Y", 20.0)]);
+    assert_pillar_bumps(&seen, &[(1.0, 10.0), (3.0, 10.0), (5.0, 10.0)]);
+    assert_eq!(extrapolated, 2);
 }
 
-/// Flat-extrapolated nodes beyond 5Y all land on the 5Y pillar: equal
-/// sizes are delivered once, conflicting sizes cannot be and are rejected.
+/// Two tenors that resolve to the same time (2Y and 24M) are one node when
+/// their sizes agree and a validation error when they differ.
 #[test]
-fn par_cds_extrapolated_nodes_on_one_pillar_must_agree() {
-    let (seen, _) = par_cds_pillar_bumps(&[("6Y", 10.0), ("7Y", 10.0)]);
-    assert_pillar_bumps(&seen, &[(5.0, 10.0)]);
+fn same_time_nodes_must_agree() {
+    let (seen, _) = par_cds_pillar_bumps(&[("2Y", 10.0), ("24M", 10.0)]);
+    assert_pillar_bumps(&seen, &[(1.0, 10.0), (3.0, 10.0), (5.0, 10.0)]);
 
-    let nodes = vec![("6Y".to_string(), 10.0), ("7Y".to_string(), 20.0)];
+    let nodes = vec![("2Y".to_string(), 10.0), ("24M".to_string(), 20.0)];
     let err = resolve_bump_targets(
         "USD-CDS",
         &nodes,
@@ -739,22 +627,26 @@ fn par_cds_extrapolated_nodes_on_one_pillar_must_agree() {
             as_of: date!(2025 - 01 - 01),
             day_count: DayCount::Thirty360,
         },
-        BumpDelivery::SolveToPar,
+        PillarSet::Positive,
     )
     .err()
-    .expect("conflicting shocks on one pillar must be rejected");
+    .expect("different sizes at one time must be rejected");
     assert!(
-        err.to_string().contains("cannot be delivered together"),
+        err.to_string().contains("resolve to the same time"),
         "{err}"
     );
 }
 
 /// USD-OIS-shaped discount curve (ACT/365F from 2025-01-15) with pillars at
-/// 34, 92, 372, 736, 1826 and 3656 days: only 1826 days (5Y) is a tenor
+/// 0, 34, 92, 372, 736, 1826 and 3656 days: only 1826 days (5Y) is a tenor
 /// anniversary, the others sit a few days off the 1M/3M/1Y/2Y/10Y grid the
 /// way calibrated deposit/swap pillars do.
+///
+/// Tenor anniversaries from 2025-01-15 (ACT/365F, unadjusted): 1M = 31 days,
+/// 3M = 90, 1Y = 365, 2Y = 730, 5Y = 1826 (leap day 2028), 10Y = 3652 (2028,
+/// 2032), 30Y = 10957 (seven leap days 2028-2052).
 fn off_grid_market() -> MarketContext {
-    let knots: Vec<(f64, f64)> = [0.0, 34.0, 92.0, 372.0, 736.0, 1826.0, 3656.0]
+    let knots: Vec<(f64, f64)> = OFF_GRID_DAYS
         .into_iter()
         .zip([1.0, 0.996, 0.99, 0.96, 0.925, 0.83, 0.68])
         .map(|(days, df)| (days / 365.0, df))
@@ -769,6 +661,8 @@ fn off_grid_market() -> MarketContext {
         .expect("discount curve should build");
     MarketContext::new().insert(curve).expect("insert curve")
 }
+
+const OFF_GRID_DAYS: [f64; 7] = [0.0, 34.0, 92.0, 372.0, 736.0, 1826.0, 3656.0];
 
 fn discount_node_effects(
     market: &mut MarketContext,
@@ -802,107 +696,52 @@ fn discount_node_effects(
     )
 }
 
-/// Requests that resolve onto (nearly) the same pillars with different sizes
-/// are rejected, whether the pillars sit on the tenor grid or a few days off
-/// it. Off the grid the linear system is exactly solvable only by moving a
-/// neighbouring pillar by thousands of bp (e.g. 10Y = 3652/365 has weight
-/// 4/1830 on the 5Y pillar, so 10Y +50 with 30Y +75 flat on the 3656-day
-/// pillar needs (50·1830 − 75·1826)/4 = −11,362.5 bp there).
-#[test]
-fn off_grid_pillars_reject_near_conflicting_node_shocks() {
-    let cases: [&[(&str, f64)]; 5] = [
-        &[("10Y", 50.0), ("30Y", 75.0)],
-        // covid_2020 and gfc_2008 template rate nodes.
-        &[("2Y", -30.0), ("10Y", 10.0), ("30Y", 20.0)],
-        &[("2Y", -50.0), ("5Y", 0.0), ("10Y", 50.0), ("30Y", 75.0)],
-        // An all-positive steepener: 2Y (730 days) sits 6 days short of the
-        // 736-day pillar and 3Y pins that pillar, so delivering 2Y exactly
-        // needs the 372-day pillar to fall by over 100 bp. A larger 10Y node
-        // elsewhere on the curve must not mask it.
-        &[("2Y", 20.0), ("3Y", 25.0), ("5Y", 30.0), ("10Y", 35.0)],
-        &[
-            ("1M", 5.0),
-            ("3M", 10.0),
-            ("1Y", 15.0),
-            ("2Y", 20.0),
-            ("3Y", 25.0),
-            ("5Y", 30.0),
-            ("10Y", 35.0),
-        ],
-    ];
-    for nodes in cases {
-        let err = discount_node_effects(&mut off_grid_market(), nodes)
-            .err()
-            .unwrap_or_else(|| panic!("{nodes:?} must be rejected"));
-        assert!(
-            err.to_string().contains("cannot be delivered together"),
-            "{nodes:?}: {err}"
-        );
+/// Check one shock curve on the off-grid curve: the adapter emits one
+/// key-rate bump per pillar with a nonzero shock (`pillar_bp`, one entry
+/// per pillar of [`OFF_GRID_DAYS`]) followed by one `TenorExtrapolated`
+/// warning per tenor in `warned`; after the engine applies the request,
+/// each pillar's continuous zero rate has moved by its shock, and so has a
+/// point 10 days in, which sits between the 0 and 34-day pillars.
+fn check_off_grid_shock_curve(nodes: &[(&str, f64)], pillar_bp: [f64; 7], warned: &[&str]) {
+    let effects =
+        discount_node_effects(&mut off_grid_market(), nodes).expect("shock curve applies");
+    let bumps: Vec<(f64, f64)> = effects
+        .iter()
+        .filter_map(|effect| match effect {
+            ScenarioEffect::MarketBump(bump) => {
+                let (_, spec) = bump.target_and_spec().expect("curve bump");
+                match spec.bump_type {
+                    BumpType::TriangularKeyRate { target_bucket, .. } => {
+                        Some((target_bucket, spec.value))
+                    }
+                    BumpType::Parallel => panic!("unexpected parallel bump {spec:?}"),
+                }
+            }
+            _ => None,
+        })
+        .collect();
+    let expected: Vec<(f64, f64)> = OFF_GRID_DAYS
+        .iter()
+        .zip(pillar_bp)
+        .filter(|(_, bp)| *bp != 0.0)
+        .map(|(days, bp)| (days / 365.0, bp))
+        .collect();
+    assert_pillar_bumps(&bumps, &expected);
+    let warnings: Vec<String> = effects
+        .iter()
+        .filter_map(|effect| match effect {
+            ScenarioEffect::Warning(Warning::TenorExtrapolated { detail, .. }) => {
+                Some(detail.clone())
+            }
+            ScenarioEffect::Warning(other) => panic!("unexpected warning {other:?}"),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(warnings.len(), warned.len(), "{warnings:?}");
+    for (detail, tenor) in warnings.iter().zip(warned) {
+        assert!(detail.contains(&format!("'{tenor}'")), "{detail}");
     }
 
-    // The same 10Y/30Y request on pillars exactly at the tenor anniversaries
-    // is an exact conflict on the 10Y pillar and is rejected the same way.
-    let on_grid = DiscountCurve::builder("USD-OIS")
-        .base_date(date!(2025 - 01 - 15))
-        .day_count(DayCount::Act365F)
-        .interp(InterpStyle::LogLinear)
-        .extrapolation(ExtrapolationPolicy::Extend)
-        .knots(vec![
-            (0.0, 1.0),
-            (365.0 / 365.0, 0.96),
-            (730.0 / 365.0, 0.925),
-            (1826.0 / 365.0, 0.83),
-            (3652.0 / 365.0, 0.68),
-        ])
-        .build()
-        .expect("discount curve should build");
-    let mut market = MarketContext::new().insert(on_grid).expect("insert curve");
-    let err = discount_node_effects(&mut market, &[("10Y", 50.0), ("30Y", 75.0)])
-        .expect_err("on-grid conflict must be rejected");
-    assert!(
-        err.to_string().contains("cannot be delivered together"),
-        "{err}"
-    );
-}
-
-/// Well-separated requests on the off-grid curve still deliver: each
-/// requested tenor's continuous zero rate moves by exactly its size, and a
-/// node at the one anniversary pillar (5Y = 1826 days) is a single full-size
-/// key-rate bump on that pillar.
-#[test]
-fn off_grid_steepener_with_zero_front_nodes_is_delivered() {
-    // Every pillar named, the short end unchanged: the joint solve may put a
-    // small share on the t = 0 knot coupled to zero-size nodes, which is not a
-    // blow-up and must not be rejected.
-    let nodes = [
-        ("1M", 0.0),
-        ("3M", 0.0),
-        ("1Y", 7.0),
-        ("2Y", 20.0),
-        ("5Y", 60.0),
-        ("10Y", 80.0),
-    ];
-    discount_node_effects(&mut off_grid_market(), &nodes).expect("steepener applies");
-}
-
-#[test]
-fn off_grid_pillars_deliver_separated_node_shocks_exactly() {
-    let effects = discount_node_effects(&mut off_grid_market(), &[("5Y", 25.0)])
-        .expect("on-pillar node applies");
-    assert_eq!(effects.len(), 1, "{effects:?}");
-    let ScenarioEffect::MarketBump(bump) = &effects[0] else {
-        panic!("expected discount bump, got {effects:?}");
-    };
-    let (_, spec) = bump.target_and_spec().expect("curve bump");
-    assert!(
-        matches!(spec.bump_type, BumpType::TriangularKeyRate { target_bucket, .. }
-            if target_bucket == 1826.0 / 365.0),
-        "{spec:?}"
-    );
-    // Native-interpolant delivery tolerance is 1e-12 in decimal rate = 1e-8 bp.
-    assert!((spec.value - 25.0).abs() < 1e-8, "{spec:?}");
-
-    let nodes = [("2Y", -50.0), ("5Y", 0.0), ("10Y", 50.0)];
     let mut market = off_grid_market();
     let before = market.get_discount("USD-OIS").expect("curve");
     let mut model = FinancialModelSpec::new(
@@ -923,7 +762,7 @@ fn off_grid_pillars_deliver_separated_node_shocks_exactly() {
     crate::ScenarioEngine::default()
         .apply(
             &crate::ScenarioSpec {
-                id: "off-grid-steepener".into(),
+                id: "off-grid-shock-curve".into(),
                 operations: vec![OperationSpec::CurveNodeBp {
                     curve_kind: CurveKind::Discount,
                     curve_id: "USD-OIS".into(),
@@ -935,16 +774,145 @@ fn off_grid_pillars_deliver_separated_node_shocks_exactly() {
             },
             &mut ctx,
         )
-        .expect("separated nodes apply");
+        .expect("shock curve applies through the engine");
     let after = ctx.market.get_discount("USD-OIS").expect("curve");
-    // Tenor anniversaries from 2025-01-15 under ACT/365F: 730, 1826, 3652 days.
-    for ((tenor, bp), days) in nodes.iter().zip([730.0, 1826.0, 3652.0]) {
+    let cc = finstack_quant_core::math::Compounding::Continuous;
+    // The 0 and 34-day pillars carry the same shock in every case below.
+    let points = OFF_GRID_DAYS
+        .iter()
+        .zip(pillar_bp)
+        .skip(1)
+        .chain([(&10.0, pillar_bp[1])]);
+    for (&days, bp) in points {
         let t = days / 365.0;
-        let cc = finstack_quant_core::math::Compounding::Continuous;
         let moved = after.zero_rate(t, cc).unwrap() - before.zero_rate(t, cc).unwrap();
         assert!(
             (moved - bp * 1e-4).abs() < 1e-12,
-            "{tenor}: zero moved {moved}, requested {bp} bp"
+            "{nodes:?} at {days} days: zero moved {moved}, shock curve {bp} bp"
         );
     }
+}
+
+/// Bull steepener 2Y -50, 10Y -10 (730 and 3652 days; slope 40 bp over 2922
+/// days). Pillars up to 372 days are before 2Y (flat -50); 736 days is
+/// -50 + 40·6/2922 = -49.917864476386036; 1826 days is -50 + 40·1096/2922 =
+/// -34.996577686516085; 3656 days is past 10Y (flat -10).
+#[test]
+fn off_grid_bull_steepener_follows_the_shock_curve() {
+    check_off_grid_shock_curve(
+        &[("2Y", -50.0), ("10Y", -10.0)],
+        [
+            -50.0,
+            -50.0,
+            -50.0,
+            -50.0,
+            -49.917864476386036,
+            -34.99657768651608,
+            -10.0,
+        ],
+        &[],
+    );
+}
+
+/// Bear steepener 2Y +10, 10Y +50: the same 40 bp over 2922 days, so 736
+/// days is 10 + 240/2922 = 10.082135523613963 and 1826 days is
+/// 10 + 43840/2922 = 25.003422313483915.
+#[test]
+fn off_grid_bear_steepener_follows_the_shock_curve() {
+    check_off_grid_shock_curve(
+        &[("2Y", 10.0), ("10Y", 50.0)],
+        [
+            10.0,
+            10.0,
+            10.0,
+            10.0,
+            10.082135523613964,
+            25.003422313483917,
+            50.0,
+        ],
+        &[],
+    );
+}
+
+/// Twist 2Y -25, 5Y 0, 10Y +25: 736 days is -25 + 25·6/1096 =
+/// -24.863138686131386; the 1826-day pillar sits exactly at 5Y and takes
+/// its size, 0, so no bump is sent for it; 3656 days is flat +25.
+#[test]
+fn off_grid_twist_follows_the_shock_curve() {
+    check_off_grid_shock_curve(
+        &[("2Y", -25.0), ("5Y", 0.0), ("10Y", 25.0)],
+        [-25.0, -25.0, -25.0, -25.0, -24.863138686131386, 0.0, 25.0],
+        &[],
+    );
+}
+
+/// Steepener 1M 0 / 3M 0 / 1Y 7 / 2Y 20 / 5Y 60 / 10Y 80 (31, 90, 365, 730,
+/// 1826, 3652 days). 0 days is before 1M (flat 0); 34 days lies between the
+/// two zero nodes; 92 days is 7·2/275 = 0.05090909090909091; 372 days is
+/// 7 + 13·7/365 = 7.249315068493151; 736 days is 20 + 40·6/1096 =
+/// 20.218978102189780; 1826 days is exactly 5Y (60); 3656 days is flat 80.
+#[test]
+fn off_grid_steepener_with_zero_front_nodes_follows_the_shock_curve() {
+    check_off_grid_shock_curve(
+        &[
+            ("1M", 0.0),
+            ("3M", 0.0),
+            ("1Y", 7.0),
+            ("2Y", 20.0),
+            ("5Y", 60.0),
+            ("10Y", 80.0),
+        ],
+        [
+            0.0,
+            0.0,
+            0.05090909090909091,
+            7.249315068493151,
+            20.21897810218978,
+            60.0,
+            80.0,
+        ],
+        &[],
+    );
+}
+
+/// covid_2020 template rate nodes 2Y -30, 10Y +10, 30Y +20. 736 days is
+/// -30 + 40·6/2922 = -29.917864476386036; 1826 days is -30 + 40·1096/2922 =
+/// -14.996577686516085; 3656 days lies between 10Y (3652) and 30Y (10957):
+/// 10 + 10·4/7305 = 10.005475701574264. 30Y is past the last pillar and
+/// warns.
+#[test]
+fn off_grid_covid_2020_rate_nodes_follow_the_shock_curve() {
+    check_off_grid_shock_curve(
+        &[("2Y", -30.0), ("10Y", 10.0), ("30Y", 20.0)],
+        [
+            -30.0,
+            -30.0,
+            -30.0,
+            -30.0,
+            -29.917864476386036,
+            -14.996577686516085,
+            10.005475701574264,
+        ],
+        &["30Y"],
+    );
+}
+
+/// gfc_2008 template rate nodes 2Y -50, 5Y 0, 10Y +50, 30Y +75. 736 days is
+/// -50 + 50·6/1096 = -49.72627737226277; 1826 days is exactly 5Y (0, not
+/// sent); 3656 days is 50 + 25·4/7305 = 50.01368925393566. 30Y warns.
+#[test]
+fn off_grid_gfc_2008_rate_nodes_follow_the_shock_curve() {
+    check_off_grid_shock_curve(
+        &[("2Y", -50.0), ("5Y", 0.0), ("10Y", 50.0), ("30Y", 75.0)],
+        [
+            -50.0,
+            -50.0,
+            -50.0,
+            -50.0,
+            -49.72627737226277,
+            0.0,
+            50.01368925393566,
+        ],
+        &["30Y"],
+    );
 }

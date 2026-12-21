@@ -30,7 +30,7 @@
     },
     {
       "id": "SCENARIOS-006",
-      "title": "Tenor matching and simultaneous native-interpolant shock delivery",
+      "title": "Tenor matching and linear shock-curve node delivery",
       "path": "06-node-delivery-solve.md"
     },
     {

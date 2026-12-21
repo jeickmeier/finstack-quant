@@ -364,13 +364,12 @@ fn application_report_records_the_size_of_each_market_shock() {
         }
     );
 
-    // The off-knot 3Y node is delivered as key-rate bumps on the curve's own
-    // knots: one entry per bump, each naming its knot.
+    // The node shock is delivered as key-rate bumps on the curve's own
+    // knots: one entry per bump, each naming its knot. A single 3Y node is a
+    // flat shock curve, so every knot (0, 1, 5 and 10Y) carries its 10bp.
     let key_rates = &shocks[3..];
-    // ACT/365F 3Y is the midpoint of the 1Y and 5Y pillars. The
-    // minimum-norm split delivers 10bp on each triangular rate hat.
-    assert_eq!(key_rates.len(), 2);
-    for (shock, target_time) in key_rates.iter().zip([1.0, 5.0]) {
+    assert_eq!(key_rates.len(), 4);
+    for (shock, target_time) in key_rates.iter().zip([0.0, 1.0, 5.0, 10.0]) {
         assert_eq!(shock.applies_to, market(&curve_target));
         let ShockMagnitude::KeyRate {
             time_years,
@@ -382,7 +381,7 @@ fn application_report_records_the_size_of_each_market_shock() {
         };
         assert_eq!(unit, ShockUnit::Bp);
         assert_eq!(time_years, target_time);
-        assert!((value - 10.0).abs() < 1e-9, "{value}");
+        assert_eq!(value, 10.0);
     }
 
     // Every manifest target has at least one sized entry, and vice versa.

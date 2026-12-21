@@ -109,8 +109,6 @@ mod engine;
 mod error;
 /// Horizon total return analysis.
 mod horizon;
-/// Utility helpers for scenario operations.
-mod interpolation;
 /// JSON Schema generation helpers for scenario contracts.
 pub mod schema;
 mod spec;
