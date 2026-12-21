@@ -115,7 +115,7 @@
     },
     "exit_multiple_metric_node": {
       "default": null,
-      "description": "Statement flow node whose complete trailing calendar year supplies the\n[`TerminalValueSpec::ExitMultiple`] metric (default: `None`).\n\nWhen `Some`, sum contiguous actual and forecast periods over the year ending\nat the last forecast boundary. Values must be finite and monetary. Missing\nhistory or a partial boundary requires an explicit annual metric. When `None`, the\nspec's explicit `terminal_metric` is used. Ignored for Gordon\nGrowth and H-Model terminals.",
+      "description": "Statement flow node whose complete trailing calendar year supplies the\n[`TerminalValueSpec::ExitMultiple`] metric (default: `None`).\n\nWhen `Some`, sum contiguous actual and forecast periods over the year ending\nat the last forecast boundary. Values must be finite and monetary. Missing\nhistory or a partial boundary requires an explicit annual metric. When `None`, the\nspec's explicit `terminal_metric` is used. For Gordon Growth and\nH-Model terminals the node does not price the terminal value; it only\nsets [`CorporateValuationResult::implied_exit_multiple`].",
       "type": [
         "string",
         "null"

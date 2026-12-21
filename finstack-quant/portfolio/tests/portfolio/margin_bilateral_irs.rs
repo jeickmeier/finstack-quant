@@ -61,7 +61,7 @@ fn bilateral_irs_portfolio_margin_reports_simm_and_positive_zero_vm() {
         )
         .expect("insert market curve");
 
-    let usd = CsaSpec::usd_regulatory().expect("USD regulatory CSA");
+    let usd = CsaSpec::usd_regulatory("USD-OIS").expect("USD regulatory CSA");
     let csa_b = CsaSpec::regulatory(Currency::USD, "CSA-B", "USD-OIS", None)
         .expect("second USD regulatory CSA");
     let portfolio = Portfolio::builder("MARGIN-BOOK")

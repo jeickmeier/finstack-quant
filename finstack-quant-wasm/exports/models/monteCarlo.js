@@ -23,6 +23,7 @@ export const monteCarlo = {
   monteCarloResult: wasm.monteCarloResult,
   priceHeston: wasm.priceHeston,
   simulatePaths: wasm.simulatePaths,
+  strongError: wasm.strongError,
   finiteDiffDelta: wasm.finiteDiffDelta,
   finiteDiffGamma: wasm.finiteDiffGamma,
   relativeStderr: wasm.relativeStderr,

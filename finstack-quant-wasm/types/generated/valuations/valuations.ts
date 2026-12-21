@@ -2328,11 +2328,23 @@ export interface ConvertibleSpotRow {
    */
   delta?: number | null;
   /**
+   * Gain or loss, in currency, of a short of the market-spot delta in shares
+   * over the same move: `-delta(market_spot) * (spot - market_spot)`. `null`
+   * when the market-spot delta is.
+   */
+  hedge_pnl?: number | null;
+  /**
    * [`delta`](Self::delta) as a share of the effective conversion ratio, the decimal
    * the regime bands read. `null` on a mandatory-variable bond, whose share count
    * moves with the stock, if the ratio is not positive, or if the delta is `null`.
    */
   hedge_ratio?: number | null;
+  /**
+   * [`pnl`](Self::pnl) plus [`hedge_pnl`](Self::hedge_pnl): the delta-hedged
+   * position's gain or loss over the move, what gamma earns. `null` when the
+   * market-spot delta is.
+   */
+  hedged_pnl?: number | null;
   /**
    * Whether [`spot`](Self::spot) is the share price the market holds.
    */
@@ -2341,6 +2353,13 @@ export interface ConvertibleSpotRow {
    * Conversion value over notional, the `parity` metric (`1.0` is par, not one dollar).
    */
   parity: number;
+  /**
+   * Change in [`price`](Self::price) from the price at the market share price,
+   * in currency: the convertible's gain or loss if the stock moves from
+   * [`market_spot`](ConvertibleSpotLadder::market_spot) to this row's spot with
+   * everything else held. Zero on the market row.
+   */
+  pnl: number;
   /**
    * Tree value of the whole position in [`currency`](ConvertibleSpotLadder::currency),
    * the PV of the bond priced on this share price.

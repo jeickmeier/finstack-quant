@@ -119,7 +119,7 @@ def test_waterfall_displays_diversion_once_and_separate_engine_total(run: Simula
     flow = run.diagnostics.periods[0]["waterfall"]
     assert flow["had_diversions"]
     ax = plots.payment_waterfall(run.diagnostics, ax=Figure().subplots())
-    assert ax.get_ylabel() == "Cash (USD)"
+    assert ax.get_ylabel() == "Cash (USD m)"
     assert [t.get_text() for t in ax.get_xticklabels()] == [
         "Available",
         *(name for name, _ in flow["tier_allocations"]),

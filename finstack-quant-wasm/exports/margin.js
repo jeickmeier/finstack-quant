@@ -46,7 +46,7 @@ const csaSpecRegulatory = (currency, id, collateralCurve, config) =>
  * ```typescript
  * import init, { margin } from "finstack-quant-wasm";
  * await init();
- * const csa = margin.csaSpecUsdRegulatory();
+ * const csa = margin.csaSpecUsdRegulatory('USD-OIS');
  * const vm = new margin.VmCalculator(csa).calculate( 1_000_000, 0, "USD", "2026-01-02");
  * // Zero threshold and collateral leave the full USD exposure to collect.
  * if (!margin.vmResultRequiresCall(vm) || vm.collect_amount.amount !== "1000000" ||

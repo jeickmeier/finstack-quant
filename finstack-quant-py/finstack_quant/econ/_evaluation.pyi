@@ -9,6 +9,7 @@ import numpy as np
 import numpy.typing as npt
 import pandas as pd
 import polars as pl
+from finstack_quant.core.table import ArrowTable
 
 from finstack_quant._wire.econ import (
     ArdlFit,
@@ -21,6 +22,7 @@ from finstack_quant._wire.econ import (
     CombinationSpec,
     ConditionalVarFit,
     ConditionalVarSpec,
+    DriverSpliceSpec,
     EventEvaluation,
     EventEvaluationSpec,
     ExplanationSpec,
@@ -377,6 +379,55 @@ def conditional_var(spec: ConditionalVarSpec) -> ConditionalVarFit:
     """
     ...
 
+def splice_drivers(spec: DriverSpliceSpec) -> list[tuple[int, list[float]]]:
+    """Append one macro path's mean driver rows to the released driver rows.
+
+    The result is the ``drivers`` input of :func:`predict_ardl` for that scenario:
+    the released rows unchanged, then one row per quarter from ``path["first"]``
+    through ``end`` holding the path's means, reordered from ``path["names"]`` to
+    ``names``.
+
+    Parameters
+    ----------
+    spec : DriverSpliceSpec
+        ``names``: output driver labels, for example a frozen ARDL fit's
+        ``fit["spec"]["names"]``; each must appear in the path. ``drivers``:
+        released ``(period, values)`` rows in ``names`` order, strictly increasing
+        and strictly before ``path["first"]`` (default empty). ``path``: one
+        base or scenario path from :func:`conditional_var`. ``end``: inclusive
+        last fiscal quarter ordinal, inside the path.
+
+    Returns
+    -------
+    list[tuple[int, list[float]]]
+        ``(period, values)`` rows in ``names`` order: the released rows, then the
+        path's means from ``path["first"]`` through ``end``. JSON round trips give
+        the pairs as two-element lists.
+
+    Raises
+    ------
+    TypeError
+        ``spec`` is not a dictionary or contains an unserializable value.
+    ValueError
+        A name is blank, repeated or missing from the path; a released row has the
+        wrong width or a nonfinite value; released periods do not increase or
+        reach ``path["first"]``; the path mean is not whole quarters; or ``end``
+        lies outside the path.
+
+    Examples
+    --------
+    >>> from finstack_quant import econ
+    >>> history = [(t, [((3 * t + 1) % 7) * 0.01]) for t in range(1, 13)]
+    >>> fit = econ.conditional_var({"names": ["orders"], "history": history, "current": 12, "end": 13, "scenarios": []})
+    >>> base = fit["paths"][0]
+    >>> base["first"]  # the decision quarter, still pending
+    12
+    >>> rows = econ.splice_drivers({"names": ["orders"], "drivers": history[:11], "path": base, "end": 13})
+    >>> [period for period, _ in rows[-3:]]
+    [11, 12, 13]
+    """
+    ...
+
 def combine_forecasts(spec: CombinationSpec) -> CombinationResult:
     """Estimate forecast combination weights and aggregate point or empirical mixture forecasts.
 
@@ -710,5 +761,57 @@ def evaluate_events(spec: EventEvaluationSpec) -> EventEvaluation:
     1
     >>> import numpy as np
     >>> np.testing.assert_allclose(result["overall"]["brier"], 0.04, atol=1e-10, rtol=0)
+    """
+    ...
+
+def nowcast_table(fit: NowcastFit) -> ArrowTable:
+    """Tabulate a nowcast: one row per quarterly target estimate.
+
+    Parameters
+    ----------
+    fit : NowcastFit
+        Result of :func:`nowcast`.
+
+    Returns
+    -------
+    ArrowTable
+        Columns ``period`` (fiscal quarter ordinal), ``target``, ``value``
+        (latest outcome or estimate, series units), ``observed`` (whether
+        ``value`` is a released outcome), ``months_observed`` (most visible
+        months of the quarter among the target's equations; null for an
+        observed outcome), ``std_error`` (square root of the joint covariance
+        diagonal; null without one) and ``reason``.
+
+    Raises
+    ------
+    ValueError
+        If ``fit`` does not match the ``NowcastFit`` schema.
+
+    Examples
+    --------
+    >>> from finstack_quant import econ
+    >>> fit = {
+    ...     "means": [0.01],
+    ...     "covariance": [0.25],
+    ...     "rows": [
+    ...         {
+    ...             "period": 8,
+    ...             "target": "output",
+    ...             "value": 0.01,
+    ...             "observed_id": None,
+    ...             "equations": [],
+    ...             "update": None,
+    ...             "update_reason": None,
+    ...             "reason": None,
+    ...         }
+    ...     ],
+    ...     "errors": 0,
+    ...     "attempts": [],
+    ...     "error_periods": [],
+    ...     "excluded_error_periods": [],
+    ...     "reason": None,
+    ... }
+    >>> econ.nowcast_table(fit).to_pandas()["std_error"].tolist()
+    [0.5]
     """
     ...

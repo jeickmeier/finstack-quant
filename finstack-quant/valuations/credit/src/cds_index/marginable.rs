@@ -46,4 +46,14 @@ impl Marginable for CdsIndex {
     fn mtm_for_vm(&self, market: &MarketContext, as_of: Date) -> Result<Money> {
         self.value(market, as_of)
     }
+    /// Regulatory notional for schedule IM: the trade notional in its own
+    /// currency.
+    fn regulatory_notional(&self) -> Result<Option<Money>> {
+        // Regulatory notional of an index trade is its outstanding notional:
+        // the original notional times the index factor after defaults.
+        Ok(Some(Money::new(
+            self.notional.amount() * self.index_factor,
+            self.notional.currency(),
+        )?))
+    }
 }

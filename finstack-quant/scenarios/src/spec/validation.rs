@@ -307,6 +307,31 @@ impl OperationSpec {
             | OperationSpec::PrepayDefaultCorrelationPts { delta_pts } => {
                 check_corr_delta(*delta_pts, "delta_pts")?;
             }
+            OperationSpec::StructuredCreditAssumptions {
+                prepayment_spec,
+                default_spec,
+                recovery_spec,
+            } => {
+                if prepayment_spec.is_none() && default_spec.is_none() && recovery_spec.is_none() {
+                    return Err(crate::error::Error::Validation(
+                        "structured_credit_assumptions needs at least one of prepayment_spec, \
+                         default_spec or recovery_spec"
+                            .into(),
+                    ));
+                }
+                let invalid = |error: finstack_quant_core::Error| {
+                    crate::error::Error::Validation(error.to_string())
+                };
+                if let Some(spec) = prepayment_spec {
+                    spec.validate().map_err(invalid)?;
+                }
+                if let Some(spec) = default_spec {
+                    spec.validate().map_err(invalid)?;
+                }
+                if let Some(spec) = recovery_spec {
+                    spec.validate().map_err(invalid)?;
+                }
+            }
             OperationSpec::HierarchyCurveParallelBp {
                 target,
                 bp,

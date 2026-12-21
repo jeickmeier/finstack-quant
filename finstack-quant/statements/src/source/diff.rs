@@ -87,6 +87,93 @@ impl MappingDiff {
             && self.gone_columns.is_empty()
             && self.gone_sections.is_empty()
     }
+
+    /// Export one row per change, in the order new columns, gone columns,
+    /// new rows, gone rows, gone sections.
+    ///
+    /// Columns: `change` (`"new column"`, `"column gone"`, `"new row"`,
+    /// `"row gone"` or `"section gone"`), `label` (the header, row label or
+    /// section id), `section` (null for a column entry that covers every
+    /// section) and `was` (what a gone row was: its item, its kind or
+    /// `"ignored: <reason>"`; null otherwise).
+    ///
+    /// # Errors
+    ///
+    /// Returns a table validation error if the export schema is invalid.
+    pub fn to_table(&self) -> Result<finstack_quant_core::table::TableEnvelope> {
+        use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+        let mut change = Vec::new();
+        let mut label = Vec::new();
+        let mut section = Vec::new();
+        let mut was: Vec<Option<String>> = Vec::new();
+        let mut push = |kind: &str, text: String, place: Option<String>, before: Option<String>| {
+            change.push(kind.to_string());
+            label.push(text);
+            section.push(place);
+            was.push(before);
+        };
+        for column in &self.new_columns {
+            push(
+                "new column",
+                column.header.clone(),
+                Some(column.section.clone()),
+                None,
+            );
+        }
+        for column in &self.gone_columns {
+            let text = column
+                .header
+                .clone()
+                .or_else(|| column.column.map(|position| format!("column {position}")))
+                .unwrap_or_default();
+            push("column gone", text, column.section.clone(), None);
+        }
+        for row in &self.new_rows {
+            push(
+                "new row",
+                row.source.clone(),
+                Some(row.section.clone()),
+                None,
+            );
+        }
+        for row in &self.gone_rows {
+            let before = row
+                .to
+                .clone()
+                .or_else(|| {
+                    row.kind.map(|kind| {
+                        serde_json::to_value(kind)
+                            .ok()
+                            .and_then(|value| value.as_str().map(str::to_string))
+                            .unwrap_or_default()
+                    })
+                })
+                .or_else(|| {
+                    row.ignore
+                        .as_ref()
+                        .map(|reason| format!("ignored: {reason}"))
+                });
+            push(
+                "row gone",
+                row.source.clone(),
+                Some(row.section.clone()),
+                before,
+            );
+        }
+        for gone in &self.gone_sections {
+            push("section gone", gone.clone(), Some(gone.clone()), None);
+        }
+        TableEnvelope::new(
+            vec![
+                TableColumn::new("change", TableColumnData::String(change)),
+                TableColumn::new("label", TableColumnData::String(label)),
+                TableColumn::new("section", TableColumnData::NullableString(section)),
+                TableColumn::new("was", TableColumnData::NullableString(was)),
+            ],
+            Default::default(),
+        )
+        .map_err(Into::into)
+    }
 }
 
 impl SourceMapping {

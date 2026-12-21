@@ -266,3 +266,26 @@ fn rbergomi_small_eta_converges_to_black_scholes_atm_call() {
     );
     assert!((pv / 7.965567455405804 - 1.0).abs() < 0.03, "PV={pv}");
 }
+
+#[test]
+fn path_summary_strong_error_is_rms_of_terminal_differences() {
+    use finstack_quant_models::monte_carlo::simulate::PathSummary;
+    let summary = |values: Vec<f64>| PathSummary {
+        num_paths: 2,
+        num_simulated_paths: 2,
+        dim: 1,
+        times: vec![0.0, 1.0],
+        factor_names: vec!["spot".to_string()],
+        values,
+    };
+    let approximate = summary(vec![100.0, 103.0, 100.0, 96.0]);
+    let exact = summary(vec![100.0, 104.0, 100.0, 99.0]);
+    // Terminal differences -1 and -3: sqrt((1 + 9) / 2) = sqrt(5).
+    let error = approximate.strong_error(&exact, 0).expect("matching runs");
+    assert!((error - 2.236_067_977_499_79).abs() <= 1e-14, "{error}");
+    assert_eq!(exact.strong_error(&exact, 0).expect("same run"), 0.0);
+    assert!(approximate.strong_error(&exact, 1).is_err());
+    let mut other_grid = summary(vec![100.0, 104.0, 100.0, 99.0]);
+    other_grid.times = vec![0.0, 2.0];
+    assert!(approximate.strong_error(&other_grid, 0).is_err());
+}

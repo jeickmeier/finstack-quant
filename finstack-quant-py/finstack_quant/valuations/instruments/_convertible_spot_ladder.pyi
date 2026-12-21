@@ -21,7 +21,7 @@ class ConvertibleSpotRow(_FactoryOnly):
     >>> row = ConvertibleSpotRow.from_json(
     ...     '{"spot": 100.0, "is_market_spot": true, "price": 1158348.78, "delta": 7368.0,'
     ...     ' "hedge_ratio": 0.7368, "regime": "balanced", "conversion_value": 1000000.0, "parity": 1.0,'
-    ...     ' "conversion_premium": 0.158, "bond_floor": 818730.75}'
+    ...     ' "conversion_premium": 0.158, "bond_floor": 818730.75, "pnl": 0.0, "hedge_pnl": 0.0, "hedged_pnl": 0.0}'
     ... )
     >>> row.spot, row.is_market_spot, row.price, row.delta
     (100.0, True, 1158348.78, 7368.0)
@@ -29,6 +29,8 @@ class ConvertibleSpotRow(_FactoryOnly):
     (0.7368, 'balanced', 1000000.0, 1.0)
     >>> row.conversion_premium, row.bond_floor
     (0.158, 818730.75)
+    >>> row.pnl, row.hedge_pnl, row.hedged_pnl
+    (0.0, 0.0, 0.0)
     """
 
     @staticmethod
@@ -275,6 +277,66 @@ class ConvertibleSpotRow(_FactoryOnly):
         """
         ...
 
+    @property
+    def pnl(self) -> float:
+        """
+        Change in :attr:`price` from the price at the market share price.
+
+        The convertible's gain or loss if the stock moves from
+        :attr:`ConvertibleSpotLadder.market_spot` to this row's :attr:`spot` with
+        everything else held.
+
+        Returns
+        -------
+        float
+            The change in the ladder's currency; zero on the market row.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def hedge_pnl(self) -> float | None:
+        """
+        Gain or loss of a short of the market-spot delta in shares over the same move.
+
+        ``-delta(market_spot) * (spot - market_spot)``, the share hedge a desk
+        sets at today's stock price.
+
+        Returns
+        -------
+        float | None
+            The hedge's gain or loss in the ladder's currency, or ``None`` when
+            the market-spot delta is undefined.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def hedged_pnl(self) -> float | None:
+        """
+        :attr:`pnl` plus :attr:`hedge_pnl`: the delta-hedged position's gain or loss.
+
+        Positive on both sides of the market spot for a convex convertible:
+        what gamma earns over the move.
+
+        Returns
+        -------
+        float | None
+            The hedged gain or loss in the ladder's currency, or ``None`` when
+            the market-spot delta is undefined.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
 class ConvertibleSpotLadder(_FactoryOnly):
     """
     A convertible at a ladder of share prices.
@@ -367,13 +429,68 @@ class ConvertibleSpotLadder(_FactoryOnly):
         """
         ...
 
+    def change_from(self, base: ConvertibleSpotLadder) -> ArrowTable:
+        """
+        Row-by-row change from ``base`` to this ladder.
+
+        Answers what a market change (wider credit, higher volatility, new
+        rates) does to the convertible at each share price: both ladders value
+        the same bond on the same share prices, ``base`` before the change and
+        ``self`` after it.
+
+        Parameters
+        ----------
+        base : ConvertibleSpotLadder
+            Ladder of the same bond before the change, on the same share prices
+            and in the same currency.
+
+        Returns
+        -------
+        ArrowTable
+            Columns ``spot``, ``price_change``, ``delta_change`` (null where
+            either delta is), ``bond_floor_change`` and
+            ``conversion_value_change``, each this ladder's value less
+            ``base``'s, money in the ladder's currency.
+
+        Raises
+        ------
+        ValueError
+            If the ladders are of different bonds, in different currencies or on
+            different share prices.
+
+        Examples
+        --------
+        >>> import datetime, json
+        >>> from finstack_quant.core.market_data import DiscountCurve, HazardCurve, MarketContext
+        >>> from finstack_quant.valuations.instruments import ConvertibleBond, convertible_spot_ladder
+        >>> spec = json.loads(ConvertibleBond.example().to_json())
+        >>> spec["instrument"]["spec"]["conversion"]["ratio"] = 10_000.0
+        >>> bond = ConvertibleBond.from_json(json.dumps(spec))
+        >>> as_of = datetime.date(2025, 1, 15)
+        >>> market = (
+        ...     MarketContext()
+        ...     .insert(DiscountCurve.flat("USD-IG", as_of, 0.04, "act_365f"))
+        ...     .insert(HazardCurve("USD-CREDIT-BBB", as_of, [(1.0, 0.025)], recovery_rate=0.0, day_count="act_365f"))
+        ...     .insert_price("TECH", 100.0, "USD")
+        ...     .insert_price("TECH-VOL", 0.30)
+        ... )
+        >>> before = convertible_spot_ladder(bond, market, as_of, [50.0, 150.0])
+        >>> after = convertible_spot_ladder(bond, market.copy().insert_price("TECH-VOL", 0.40), as_of, [50.0, 150.0])
+        >>> change = after.change_from(before).to_pandas()
+        >>> list(change.columns)
+        ['spot', 'price_change', 'delta_change', 'bond_floor_change', 'conversion_value_change']
+        >>> bool((change["price_change"] > 0).all()), list(change["conversion_value_change"])
+        (True, [0.0, 0.0])
+        """
+        ...
+
     def to_arrow(self) -> ArrowTable:
         """
         The rows as an :class:`~finstack_quant.core.table.ArrowTable`, in ascending share price.
 
         Columns: ``spot``, ``is_market_spot``, ``price``, ``delta``, ``hedge_ratio``,
-        ``regime``, ``conversion_value``, ``parity``, ``conversion_premium`` and
-        ``bond_floor``.
+        ``regime``, ``conversion_value``, ``parity``, ``conversion_premium``,
+        ``bond_floor``, ``pnl``, ``hedge_pnl`` and ``hedged_pnl``.
 
         Returns
         -------
@@ -392,8 +509,8 @@ class ConvertibleSpotLadder(_FactoryOnly):
         The rows as a pandas ``DataFrame``, in ascending share price.
 
         Columns: ``spot``, ``is_market_spot``, ``price``, ``delta``, ``hedge_ratio``,
-        ``regime``, ``conversion_value``, ``parity``, ``conversion_premium`` and
-        ``bond_floor``. A null number is ``NaN``.
+        ``regime``, ``conversion_value``, ``parity``, ``conversion_premium``,
+        ``bond_floor``, ``pnl``, ``hedge_pnl`` and ``hedged_pnl``. A null number is ``NaN``.
 
         Returns
         -------

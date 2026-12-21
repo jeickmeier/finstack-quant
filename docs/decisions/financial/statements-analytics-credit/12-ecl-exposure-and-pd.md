@@ -21,7 +21,7 @@ ECL inputs use explicit decimal probabilities and an interpolated drawn-exposure
 
 ## Audited scope and input domain
 
-`Exposure` carries nonnegative finite drawn EAD and undrawn amounts, CCF and LGD in [0,1], finite nonnegative annual EIR and remaining maturity in [0,100] years. All monetary scalars share a caller-managed base currency. Optional EAD schedule times must be finite, nonnegative and strictly increasing, with nonnegative finite balances; a present schedule cannot be empty. Staging counters/default flags and rating labels are distinct from these measurement inputs.
+`Exposure` carries nonnegative finite drawn EAD and undrawn amounts, CCF and LGD in [0,1], finite nonnegative annual EIR and remaining maturity in [0,100] years. All monetary scalars share the exposure's required `currency` (amended 2026-12-21; no default), which `EclResult` and `WeightedEclResult` echo. Optional EAD schedule times must be finite, nonnegative and strictly increasing, with nonnegative finite balances; a present schedule cannot be empty. Staging counters/default flags and rating labels are distinct from these measurement inputs.
 
 ## Audited algorithm
 
@@ -37,7 +37,7 @@ Default CCF is 0.75 even though the type supports arbitrary [0,1] values; the am
 
 ## Audited conventions
 
-Times are years from reporting date for measurement curves and from initial recognition for an origination snapshot. PDs, LGD and CCF are fractions; EIR is an annual effective decimal rate as used by `(1+eir)^−t`. Exposure has no currency identifier or automatic FX conversion. Segments are labels only in this scope, not an aggregation algorithm.
+Times are years from reporting date for measurement curves and from initial recognition for an origination snapshot. PDs, LGD and CCF are fractions; EIR is an annual effective decimal rate as used by `(1+eir)^−t`. Exposure carries a required currency identifier (amended 2026-12-21) and no automatic FX conversion. Segments are labels only in this scope, not an aggregation algorithm.
 
 ## Audited limitations, failure and fallback
 

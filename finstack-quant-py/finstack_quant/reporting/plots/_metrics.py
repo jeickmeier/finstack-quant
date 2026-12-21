@@ -20,7 +20,7 @@ from __future__ import annotations
 from math import isfinite, nan
 from typing import TYPE_CHECKING
 
-from ._style import _MUTED, _axes, _date_ticks, _heatmap, _legend, _sign_colors, _waterfall
+from ._style import _MUTED, _axes, _date_ticks, _heatmap, _legend, _money_axis, _sign_colors, _waterfall
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -61,12 +61,15 @@ def _unit_label(kind: str, currency: str, unit: str | None) -> str:
     }.get(kind, kind.replace("_", " "))
 
 
-def _format_measure(ax: Axes, kind: str, *, horizontal: bool = False) -> None:
-    if kind in {"decimal", "percent"}:
+def _format_measure(ax: Axes, kind: str, unit: str | None, *, horizontal: bool = False) -> None:
+    """Percent ticks for a declared fraction the caller did not relabel; thousands separators otherwise."""
+    if kind in {"decimal", "percent"} and not unit:
         from matplotlib.ticker import PercentFormatter
 
         axis = ax.xaxis if horizontal else ax.yaxis
         axis.set_major_formatter(PercentFormatter(xmax=1 if kind == "decimal" else 100))
+    else:
+        _money_axis(ax, 1.0, axis="x" if horizontal else "y")
 
 
 def _same_trade(results: Sequence[ValuationResult], *, same_date: bool) -> None:
@@ -98,7 +101,9 @@ def metric_history(
         Legend entry. Defaults to the instrument ID and selected measure.
     unit : str or None
         Axis wording in the native units. Required for an undeclared unit.
-        Setting a label never converts or scales the data.
+        Setting a label never converts or scales the data, and a declared
+        fraction under a supplied label (such as "variance") keeps its
+        decimal ticks instead of percentages.
     ax : Axes or None
         Existing axes for overlays. Omit to start a new figure.
 
@@ -149,7 +154,7 @@ def metric_history(
         label=label or f"{name} · {metric or 'PV'}",
     )
     _date_ticks(ax)
-    _format_measure(ax, kind)
+    _format_measure(ax, kind, unit)
     _legend(ax)
     return ax
 
@@ -291,7 +296,7 @@ def metric_buckets(result: ValuationResult, metric: str, *, unit: str | None = N
     ax.barh(range(len(rows)), values, color=_sign_colors(values))
     ax.set_yticks(range(len(rows)), [" / ".join(keys) for keys, _ in rows])
     ax.axvline(0, color=_MUTED, linewidth=0.8)
-    _format_measure(ax, kind, horizontal=True)
+    _format_measure(ax, kind, unit, horizontal=True)
     return ax
 
 

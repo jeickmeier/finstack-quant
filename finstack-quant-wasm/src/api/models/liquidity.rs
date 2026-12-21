@@ -105,6 +105,30 @@ pub fn lvar_bangia(
     )
 }
 
+/// Charge a stressed spread to a VaR stated as a return of the position's value.
+/// @param varReturn - Finite nonpositive VaR of the position's own returns as a decimal fraction of its value.
+/// @param positionValue - Signed market value in currency.
+/// @param stressedSpread - Nonnegative stressed full relative spread as a decimal fraction.
+/// @returns Currency VaR (`varReturn * |positionValue|`), spread cost, adjusted VaR and unrounded ratio.
+/// @throws If any input is invalid or a requested amount or ratio is unrepresentable.
+#[wasm_bindgen(js_name=lvarBangiaFromReturnVar,unchecked_return_type="LvarBangiaScalar")]
+pub fn lvar_bangia_from_return_var(
+    #[wasm_bindgen(js_name = "varReturn", unchecked_param_type = "number")] var_return: JsValue,
+    #[wasm_bindgen(js_name = "positionValue", unchecked_param_type = "number")]
+    position_value: JsValue,
+    #[wasm_bindgen(js_name = "stressedSpread", unchecked_param_type = "number")]
+    stressed_spread: JsValue,
+) -> Result<JsValue, JsValue> {
+    to_js_value(
+        &liquidity::lvar_bangia_from_return_var(
+            js_f64(&var_return, "varReturn")?,
+            js_f64(&position_value, "positionValue")?,
+            js_f64(&stressed_spread, "stressedSpread")?,
+        )
+        .map_err(to_js_err)?,
+    )
+}
+
 /// Estimate an unsigned-volume proxy for Kyle's permanent price impact.
 /// @param returns - Daily simple decimal returns of at least −1 in chronological order.
 /// @param shareVolumes - Aligned positive quantities traded, in shares or contracts.

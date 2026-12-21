@@ -51,7 +51,41 @@ fn calculate_simm(
     Ok(PyImResult::from_inner(result))
 }
 
-/// Register the standalone SIMM function.
+#[doc = pydoc!("finstack_quant.valuations._margin", "calculate_schedule_im")]
+#[pyfunction]
+#[pyo3(signature = (instruments, market, as_of, *, currency=None))]
+fn calculate_schedule_im(
+    instruments: &Bound<'_, PyAny>,
+    market: PyRef<'_, PyMarketContext>,
+    as_of: &Bound<'_, PyAny>,
+    currency: Option<&Bound<'_, PyAny>>,
+) -> PyResult<PyImResult> {
+    let instruments = instruments
+        .try_iter()?
+        .map(|item| extract_instrument(&item?))
+        .collect::<PyResult<Vec<_>>>()?;
+    let market = &market.inner;
+    let date = py_to_date(as_of)?;
+    let currency = currency.map(extract_currency).transpose()?;
+    let result = as_of
+        .py()
+        .detach(|| {
+            let parsed = instruments
+                .into_iter()
+                .map(|item| item.into_parsed(None, None))
+                .collect::<finstack_quant_core::Result<Vec<_>>>()?;
+            let refs = parsed
+                .iter()
+                .map(|item| item.as_instrument())
+                .collect::<Vec<_>>();
+            finstack_quant_valuations::margin::calculate_schedule_im(&refs, market, date, currency)
+        })
+        .map_err(core_to_py)?;
+    Ok(PyImResult::from_inner(result))
+}
+
+/// Register the standalone SIMM and schedule-IM functions.
 pub fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add_function(wrap_pyfunction!(calculate_simm, module)?)
+    module.add_function(wrap_pyfunction!(calculate_simm, module)?)?;
+    module.add_function(wrap_pyfunction!(calculate_schedule_im, module)?)
 }

@@ -28,6 +28,7 @@ const expected = [
   'liquidityProfileSpread',
   'liquidityTier',
   'lvarBangia',
+  'lvarBangiaFromReturnVar',
   'rollEffectiveSpread',
   'tradeParams',
 ];
@@ -94,6 +95,19 @@ test('models.liquidity preserves estimator and risk results', () => {
   assert.ok(Math.abs(liquidity.amihudIlliquidity([0.01, -0.02], [100, 200]) - 0.0001) < 1e-15);
 
   const lvar = structured(liquidity.lvarBangia(-100_000, 1_000_000, 0.002), 'lvarBangia result');
+  // A 1% return VaR on USD 2m is USD -20,000; half a 0.6% spread on USD 2m is USD 6,000.
+  const fromReturn = structured(
+    liquidity.lvarBangiaFromReturnVar(-0.01, 2_000_000, 0.006),
+    'lvarBangiaFromReturnVar result'
+  );
+  assert.deepEqual(
+    [fromReturn.var, fromReturn.spread_cost, fromReturn.lvar],
+    [-20_000, 6_000, -26_000]
+  );
+  assert.throws(
+    () => liquidity.lvarBangiaFromReturnVar(0.01, 1, 0),
+    (error) => error.kind === 'validation'
+  );
   assert.deepEqual(Object.keys(lvar).sort(), ['lvar', 'lvar_ratio', 'spread_cost', 'var']);
   assert.ok(lvar.lvar <= lvar.var);
 

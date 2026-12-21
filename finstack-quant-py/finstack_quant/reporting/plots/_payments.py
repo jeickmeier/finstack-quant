@@ -20,7 +20,7 @@ from itertools import pairwise
 from math import nan
 from typing import TYPE_CHECKING
 
-from ._style import _INK, _MUTED, _axes, _format_path, _legend, _period_ticks
+from ._style import _INK, _MUTED, _axes, _format_path, _legend, _money_axis, _money_axis_drawn, _period_ticks, _scale
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -157,7 +157,8 @@ def cashflow_buckets(
     if not net:
         raise ValueError("No matching cashflows in the supplied periods.")
     title = "Native present value" if pv else "Receipts and payments"
-    ax = _axes(ax, title=title, xlabel="Period", ylabel=f"{'PV' if pv else 'Cash'} ({code})")
+    ylabel = f"{'PV' if pv else 'Cash'} ({code})"
+    ax = _axes(ax, title=title, xlabel="Period", ylabel=ylabel)
     ax.axhline(0, color=_MUTED, linewidth=0.8)
     if pv:
         ax.bar(list(net), list(net.values()))
@@ -187,6 +188,7 @@ def cashflow_buckets(
     _period_ticks(ax, labels)
     ax.set_xlim(-0.6, len(labels) - 0.4)
     ax.margins(y=0.25 if len(groups) > 2 else 0.18)
+    _money_axis_drawn(ax, ylabel)
     return ax
 
 
@@ -411,7 +413,10 @@ def accrued_interest(
     if len(dates) == 0 or any(day >= following for day, following in pairwise(dates)):
         raise ValueError("Provide strictly increasing settlement dates.")
     amounts = [index.accrued_at(day).amount for day in dates]
-    ax = _axes(ax, title="Accrued interest", xlabel="Settlement date", ylabel=f"Interest ({index.get_currency()})")
+    factor, suffix = _scale(amounts)
+    ylabel = f"Interest ({index.get_currency()}{suffix})"
+    ax = _axes(ax, title="Accrued interest", xlabel="Settlement date", ylabel=ylabel)
+    _money_axis(ax, factor)
     ax.plot([*dates], amounts, marker="o" if len(dates) < 20 else None, markersize=4, label=label)
     if min(amounts) < 0 and max(amounts) >= 0:
         ax.axhline(0, color=_MUTED, linewidth=0.8)

@@ -142,6 +142,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
         "apply_scenario_and_revalue",
         "attribute_scenario_pnl",
         "scenario_pnl",
+        "historical_risk_source",
         "attribute_portfolio_pnl",
         "allocate_weights",
         "credit_allocation",

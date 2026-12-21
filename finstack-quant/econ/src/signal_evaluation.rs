@@ -122,6 +122,75 @@ pub struct EvaluateSignalsFit {
     pub horizons: Vec<SignalHorizon>,
 }
 
+impl EvaluateSignalsFit {
+    /// Export one row per holding period and entry delay, in requested
+    /// horizon order and ascending delay.
+    ///
+    /// Columns: `horizon` and `delay` (periods), `dates` (decision dates with
+    /// a high-minus-low spread), `ic` and `rank_ic` (date-mean correlations),
+    /// `bottom` and `top` (date-mean excess return of the lowest and highest
+    /// signal quantile), `spread` (date-mean high-minus-low return) and
+    /// `spread_p_value` (its two-sided HAC p-value). Returns are decimals per
+    /// holding period; absent estimates are null.
+    ///
+    /// # Errors
+    ///
+    /// Returns a table validation error if the export schema is invalid.
+    pub fn to_table(&self) -> Result<finstack_quant_core::table::TableEnvelope> {
+        use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+        let rows: Vec<_> = self
+            .horizons
+            .iter()
+            .flat_map(|horizon| {
+                horizon
+                    .study
+                    .delays
+                    .iter()
+                    .map(move |delay| (horizon.horizon, delay))
+            })
+            .collect();
+        let int =
+            |name: &str, values: Vec<i64>| TableColumn::new(name, TableColumnData::Int64(values));
+        let float = |name: &str, values: Vec<Option<f64>>| {
+            TableColumn::new(name, TableColumnData::NullableFloat64(values))
+        };
+        let quantile = |delay: &crate::signals::SignalDelay, top: bool| {
+            let pick = if top {
+                delay.quantiles.last()
+            } else {
+                delay.quantiles.first()
+            };
+            pick.and_then(|mean| mean.mean)
+        };
+        TableEnvelope::new(
+            vec![
+                int("horizon", rows.iter().map(|(h, _)| *h as i64).collect()),
+                int("delay", rows.iter().map(|(_, d)| d.delay as i64).collect()),
+                int(
+                    "dates",
+                    rows.iter().map(|(_, d)| d.spread.n_dates as i64).collect(),
+                ),
+                float("ic", rows.iter().map(|(_, d)| d.ic.mean).collect()),
+                float(
+                    "rank_ic",
+                    rows.iter().map(|(_, d)| d.rank_ic.mean).collect(),
+                ),
+                float(
+                    "bottom",
+                    rows.iter().map(|(_, d)| quantile(d, false)).collect(),
+                ),
+                float("top", rows.iter().map(|(_, d)| quantile(d, true)).collect()),
+                float("spread", rows.iter().map(|(_, d)| d.spread.mean).collect()),
+                float(
+                    "spread_p_value",
+                    rows.iter().map(|(_, d)| d.spread.p_value).collect(),
+                ),
+            ],
+            Default::default(),
+        )
+    }
+}
+
 fn validate(spec: &EvaluateSignalsSpec) -> Result<BTreeMap<&str, &SignalExit>> {
     if spec.benchmark.trim().is_empty()
         || spec.cash.trim().is_empty()

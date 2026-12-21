@@ -5259,6 +5259,15 @@
           "$ref": "#/$defs/Money",
           "description": "Notional amount"
         },
+        "num_constituents": {
+          "description": "Number of names in the original index pool, for an index option only.\nEach name is `1 / num_constituents` of the original notional.\n`jump_to_default` needs it to default one name; pricing does not read\nit. Omit for a single name.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "option_type": {
           "$ref": "#/$defs/OptionType",
           "description": "Option type (Call = right to buy protection, Put = right to sell protection)"
@@ -20220,7 +20229,7 @@
     },
     "OtcMarginSpec": {
       "additionalProperties": false,
-      "description": "OTC derivative margin specification (ISDA CSA compliant).\n\nThis is the standard margin specification for bilateral and cleared\nOTC derivatives. It combines CSA terms with clearing-specific parameters.\n\n# Usage\n\nAttach this to any OTC derivative instrument that requires margining:\n- Interest Rate Swaps (IRS)\n- Credit Default Swaps (CDS)\n- CDS Indices\n- Total Return Swaps (TRS)\n\n# Example\n\n```\nuse finstack_quant_margin::types::{OtcMarginSpec, CsaSpec, SimmCreditClassification, SimmCreditSector};\n\n# fn main() -> finstack_quant_core::Result<()> {\n// Bilateral (uncleared) derivative\nlet bilateral_spec = OtcMarginSpec::bilateral_simm(CsaSpec::usd_regulatory()?);\nlet credit_spec = bilateral_spec.with_simm_credit_classification(\n    SimmCreditClassification::Qualifying {\n        sector: SimmCreditSector::Financial,\n    },\n);\n\n// Cleared derivative\nlet cleared_spec = OtcMarginSpec::cleared(\n    \"LCH\",\n    finstack_quant_core::currency::Currency::USD,\n    \"USD-OIS\",\n)?;\n# Ok(())\n# }\n```",
+      "description": "OTC derivative margin specification (ISDA CSA compliant).\n\nThis is the standard margin specification for bilateral and cleared\nOTC derivatives. It combines CSA terms with clearing-specific parameters.\n\n# Usage\n\nAttach this to any OTC derivative instrument that requires margining:\n- Interest Rate Swaps (IRS)\n- Credit Default Swaps (CDS)\n- CDS Indices\n- Total Return Swaps (TRS)\n\n# Example\n\n```\nuse finstack_quant_margin::types::{OtcMarginSpec, CsaSpec, SimmCreditClassification, SimmCreditSector};\n\n# fn main() -> finstack_quant_core::Result<()> {\n// Bilateral (uncleared) derivative\nlet bilateral_spec = OtcMarginSpec::bilateral_simm(CsaSpec::usd_regulatory(\"USD-OIS\")?);\nlet credit_spec = bilateral_spec.with_simm_credit_classification(\n    SimmCreditClassification::Qualifying {\n        sector: SimmCreditSector::Financial,\n    },\n);\n\n// Cleared derivative\nlet cleared_spec = OtcMarginSpec::cleared(\n    \"LCH\",\n    finstack_quant_core::currency::Currency::USD,\n    \"USD-OIS\",\n)?;\n# Ok(())\n# }\n```",
       "properties": {
         "clearing_status": {
           "$ref": "#/$defs/ClearingStatus",
@@ -28590,6 +28599,19 @@
           "properties": {
             "kind": {
               "const": "correlation_shock_no_match",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Structured-credit assumption change found no structured-credit deal or\nnote in the instrument inventory.",
+          "properties": {
+            "kind": {
+              "const": "structured_credit_assumptions_no_match",
               "type": "string"
             }
           },

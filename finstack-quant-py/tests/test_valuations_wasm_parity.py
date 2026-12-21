@@ -207,12 +207,13 @@ def _g_spread_case() -> dict[str, Any]:
 
 
 def _default_risk_case() -> dict[str, Any]:
-    """Recovery01 and jump to default by metric id on a bond, term loan and revolver on a hazard curve."""
+    """Recovery01 and jump to default by metric id on a bond, term loan, revolver and CDS option on a hazard curve."""
     as_of = datetime.date(2024, 1, 15)
     examples = {
         "Bond": ins.Bond.example(),
         "TermLoan": ins.TermLoan.example(),
         "RevolvingCredit": ins.RevolvingCredit.example(),
+        "CdsOption": ins.CdsOption.example(),
     }
     specs = {name: json.loads(example.to_json()) for name, example in examples.items()}
     specs["RevolvingCredit"]["instrument"]["spec"]["rate"] = {"fixed": {"rate": 0.05}}
@@ -230,6 +231,8 @@ def _default_risk_case() -> dict[str, Any]:
         if step["kind"] == "hazard":
             step.update({"id": "HY-CREDIT", "curve_id": "HY-CREDIT"})
     market = calibrate(envelope).market
+    vol_id = specs["CdsOption"]["instrument"]["spec"]["vol_surface_id"]
+    market = market.insert(VolSurface.flat(vol_id, 0.30, secondary_axis="strike", quote_type="black_lognormal"))
     for spec in specs.values():
         spec["instrument"]["spec"]["credit_curve_id"] = "HY-CREDIT"
         # The replay discounts on the curve the quotes were bootstrapped on.

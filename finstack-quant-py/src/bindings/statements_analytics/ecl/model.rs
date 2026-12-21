@@ -28,7 +28,7 @@ impl PyExposure {
     #[new]
     #[pyo3(
         signature = (**fields),
-        text_signature = "(*, id, ead, lgd, eir, remaining_maturity_years, days_past_due=0, undrawn=0.0, ccf=0.75, current_rating=None, origination_rating=None, qualitative_flags=..., previous_stage=None, consecutive_performing_periods=0, ead_schedule=None, segments=[])"
+        text_signature = "(*, id, currency, ead, lgd, eir, remaining_maturity_years, days_past_due=0, undrawn=0.0, ccf=0.75, current_rating=None, origination_rating=None, qualitative_flags=..., previous_stage=None, consecutive_performing_periods=0, ead_schedule=None, segments=[])"
     )]
     fn new(py: Python<'_>, fields: Option<&Bound<'_, PyDict>>) -> PyResult<Self> {
         Ok(Self {
@@ -39,6 +39,7 @@ impl PyExposure {
 
 py_getters!(PyExposure("Exposure", module = "finstack_quant.statements_analytics._ecl.model") |s| {
     id -> &str = &s.inner.id;
+    currency -> String = s.inner.currency.to_string();
     ead -> f64 = s.inner.ead;
     undrawn -> f64 = s.inner.undrawn;
     ccf -> f64 = s.inner.ccf;
@@ -124,6 +125,7 @@ pub struct PyEclResult {
 
 py_getters!(PyEclResult("EclResult", module = "finstack_quant.statements_analytics._ecl.model") |s| {
     exposure_id -> &str = &s.inner.exposure_id;
+    currency -> String = s.inner.currency.to_string();
     stage -> PyStage = PyStage::from_inner(s.inner.stage);
     ecl -> f64 = s.inner.ecl;
     horizon -> f64 = s.inner.horizon;
@@ -285,6 +287,7 @@ pub struct PyWeightedEclResult {
 
 py_getters!(PyWeightedEclResult("WeightedEclResult", module = "finstack_quant.statements_analytics._ecl.model") |s| {
     exposure_id -> &str = &s.inner.exposure_id;
+    currency -> String = s.inner.currency.to_string();
     stage -> PyStage = PyStage::from_inner(s.inner.stage);
     ecl -> Option<f64> = s.inner.ecl;
     scenario_breakdown -> Vec<PyEclScenarioOutcome> = s

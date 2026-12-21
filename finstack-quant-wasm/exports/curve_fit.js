@@ -30,6 +30,10 @@ import * as wasm from '../pkg/finstack_quant_wasm.js';
  * under the constraints that does not finish is the outcome `solve_failed`
  * of its cohorts.
  *
+ * `diagnosticsCohortRows`, `diagnosticsConstraintRows` and
+ * `diagnosticsConstraintGridRows` lay those diagnostics out as `TableEnvelope`
+ * rows: one per cohort, one per comparison, one per grid row.
+ *
  * `FittedModel.publish` gives a `PublishedCurve` handle: every cohort's curve
  * tabulated at nodes, with the spec that produced it and what each of the
  * spec's comparisons came to. It is the form that is
@@ -69,6 +73,9 @@ import * as wasm from '../pkg/finstack_quant_wasm.js';
 export const curve_fit = {
   FittedModel: wasm.FittedModel,
   PublishedCurve: wasm.PublishedCurve,
+  diagnosticsCohortRows: wasm.diagnosticsCohortRows,
+  diagnosticsConstraintGridRows: wasm.diagnosticsConstraintGridRows,
+  diagnosticsConstraintRows: wasm.diagnosticsConstraintRows,
   fit: wasm.curveFit,
   modelSpecNew: wasm.modelSpecNew,
 };

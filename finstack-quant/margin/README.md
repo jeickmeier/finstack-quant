@@ -56,7 +56,7 @@ public constructors such as `CsaSpec::regulatory`,
 ```rust
 use finstack_quant_margin::types::{CsaSpec, OtcMarginSpec};
 
-let csa = CsaSpec::usd_regulatory()?;
+let csa = CsaSpec::usd_regulatory("USD-OIS")?;
 let spec = OtcMarginSpec::bilateral_simm(csa);
 
 assert!(spec.csa.requires_im());
@@ -64,7 +64,7 @@ assert_eq!(spec.csa.vm_params.frequency.to_string(), "daily");
 # Ok::<(), finstack_quant_core::Error>(())
 ```
 
-`OtcMarginSpec::usd_bilateral()` is the one-call equivalent that resolves the CSA
+`OtcMarginSpec::usd_bilateral("USD-OIS")` is the one-call equivalent that resolves the CSA
 from the embedded registry.
 
 ### SIMM from sensitivities
@@ -108,7 +108,7 @@ use finstack_quant_core::money::Money;
 use finstack_quant_margin::types::CsaSpec;
 use finstack_quant_margin::calculators::VmCalculator;
 
-let calc = VmCalculator::new(CsaSpec::usd_regulatory()?);
+let calc = VmCalculator::new(CsaSpec::usd_regulatory("USD-OIS")?);
 
 let exposure = Money::new(5_000_000.0, Currency::USD)?;
 let posted = Money::new(3_000_000.0, Currency::USD)?;

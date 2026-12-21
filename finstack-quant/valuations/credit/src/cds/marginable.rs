@@ -211,6 +211,11 @@ impl Marginable for CreditDefaultSwap {
     fn mtm_for_vm(&self, market: &MarketContext, as_of: Date) -> Result<Money> {
         Instrument::value(self, market, as_of)
     }
+    /// Regulatory notional for schedule IM: the trade notional in its own
+    /// currency.
+    fn regulatory_notional(&self) -> Result<Option<Money>> {
+        Ok(Some(self.notional))
+    }
 }
 
 #[cfg(test)]
@@ -248,7 +253,7 @@ mod tests {
 
         let mut cds = CreditDefaultSwap::example().expect("example");
         cds.margin_spec = Some(
-            OtcMarginSpec::usd_bilateral()
+            OtcMarginSpec::usd_bilateral("USD-OIS")
                 .expect("margin spec")
                 .with_simm_credit_classification(SimmCreditClassification::Qualifying {
                     sector: SimmCreditSector::HighYieldFinancial,
@@ -323,7 +328,7 @@ mod tests {
     fn explicit_qualifying_classification_routes_credit_delta_to_sector_bucket() {
         use finstack_quant_margin::types::{SimmCreditClassification, SimmCreditSector};
 
-        let spec = OtcMarginSpec::usd_bilateral()
+        let spec = OtcMarginSpec::usd_bilateral("USD-OIS")
             .expect("margin spec")
             .with_simm_credit_classification(SimmCreditClassification::Qualifying {
                 sector: SimmCreditSector::HighYieldFinancial,
@@ -348,7 +353,7 @@ mod tests {
     fn explicit_non_qualifying_classification_routes_credit_delta_to_cnq() {
         use finstack_quant_margin::types::SimmCreditClassification;
 
-        let spec = OtcMarginSpec::usd_bilateral()
+        let spec = OtcMarginSpec::usd_bilateral("USD-OIS")
             .expect("margin spec")
             .with_simm_credit_classification(SimmCreditClassification::NonQualifying);
         let mut sensitivities = SimmSensitivities::new(Currency::USD);
@@ -388,7 +393,7 @@ mod tests {
 
         let mut cds = CreditDefaultSwap::example().expect("example");
         cds.margin_spec = Some(
-            OtcMarginSpec::usd_bilateral()
+            OtcMarginSpec::usd_bilateral("USD-OIS")
                 .expect("margin spec")
                 .with_simm_credit_classification(SimmCreditClassification::Qualifying {
                     sector: SimmCreditSector::Residual,
@@ -422,7 +427,7 @@ mod tests {
         let as_of = time::macros::date!(2024 - 03 - 20);
         let mut cds = CreditDefaultSwap::example().expect("example");
         cds.margin_spec = Some(
-            OtcMarginSpec::usd_bilateral()
+            OtcMarginSpec::usd_bilateral("USD-OIS")
                 .expect("margin spec")
                 .with_simm_credit_classification(SimmCreditClassification::Qualifying {
                     sector: SimmCreditSector::Residual,

@@ -252,6 +252,40 @@ pub struct MonteCarloBreachResult {
     pub n_paths: usize,
 }
 
+impl MonteCarloBreachResult {
+    /// Export the per-period breach probabilities, one row per forecast period
+    /// in timeline order.
+    ///
+    /// Columns: `period` (period id, index role) and `breach_probability`
+    /// (decimal share of paths breaching in that period). The any-period
+    /// probability stays on [`overall_probability`](Self::overall_probability):
+    /// per-period shares do not add up to it.
+    ///
+    /// # Errors
+    ///
+    /// Returns a table validation error if the export schema is invalid.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
+        TableEnvelope::new(
+            vec![
+                TableColumn::new(
+                    "period",
+                    TableColumnData::String(
+                        self.by_period.keys().map(ToString::to_string).collect(),
+                    ),
+                )
+                .with_role(TableColumnRole::Index),
+                TableColumn::new(
+                    "breach_probability",
+                    TableColumnData::Float64(self.by_period.values().copied().collect()),
+                )
+                .with_role(TableColumnRole::Measure),
+            ],
+            Default::default(),
+        )
+        .map_err(Into::into)
+    }
+}
+
 /// The market and observation context a Monte Carlo run evaluates in.
 ///
 /// It is the same context an ordinary market-aware evaluation takes

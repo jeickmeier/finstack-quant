@@ -6,6 +6,7 @@ import datetime
 from collections.abc import Callable
 from typing import Literal
 from finstack_quant._factory_only import _FactoryOnly
+from finstack_quant.core.table import ArrowTable
 from finstack_quant.scenarios._operation_spec.spec import OperationSpec
 
 class ScenarioSpec:
@@ -190,6 +191,52 @@ class ScenarioSpec:
         >>> import json
         >>> [json.loads(op.to_json())["curve_id"] for op in bound.operations]
         ['USD-OIS']
+        """
+        ...
+
+    def to_operations_table(self) -> ArrowTable:
+        """Export the scenario's operations as a table, in application order.
+
+        One row per operation, except a node operation (``curve_node_bp`` and
+        the other ``*_node_*`` kinds), which gives one row per requested node.
+
+        Returns
+        -------
+        ArrowTable
+            Columns ``step`` (one-based position in ``operations``), ``kind``
+            (the operation's wire kind), ``target`` (curve, surface, statement
+            node or volatility-index id; price ids joined by ``", "``;
+            ``key=value`` attribute filters or instrument types; ``BASE/QUOTE``
+            for FX; the hierarchy path joined by ``/``; the curve of a rate
+            binding; the roll period; null for a structured-credit correlation
+            or assumption change), ``curve_kind``, ``discount_curve_id`` (the
+            curve a par-CDS refit solves on), ``tenor`` (node tenor of a node
+            operation), ``value`` and ``unit`` (``bp``, ``percent`` or
+            ``absolute`` as in :meth:`ApplicationReport.to_shocks_table`:
+            volatility-index points, decimal correlation or a statement value;
+            both null for a rate binding, a time roll or a structured-credit
+            assumption change).
+
+        Raises
+        ------
+        ValueError
+            If an operation cannot be serialized or the rows cannot be built
+            into an Arrow table.
+
+        Examples
+        --------
+        >>> from finstack_quant.scenarios import CurveKind, OperationSpec, ScenarioSpec, TenorMatchMode
+        >>> spec = ScenarioSpec(
+        ...     "twist",
+        ...     [
+        ...         OperationSpec.curve_parallel_bp(CurveKind.DISCOUNT, "USD-OIS", 25.0),
+        ...         OperationSpec.curve_node_bp(
+        ...             CurveKind.DISCOUNT, "USD-OIS", [("2Y", -10.0), ("10Y", 15.0)], TenorMatchMode.INTERPOLATE
+        ...         ),
+        ...     ],
+        ... )
+        >>> [(row["step"], row["kind"], row["tenor"], row["value"]) for row in spec.to_operations_table().to_records()]
+        [(1, 'curve_parallel_bp', None, 25.0), (2, 'curve_node_bp', '2Y', -10.0), (2, 'curve_node_bp', '10Y', 15.0)]
         """
         ...
 

@@ -16,6 +16,21 @@ pub fn evaluate_signals(
     to_js_value(&econ::evaluate_signals(&specification(&spec)?).map_err(to_js_err)?)
 }
 
+/// Tabulate a signal evaluation: one row per holding period and entry delay.
+///
+/// Free-function twin of Python `econ.signals_table` (Rust
+/// `EvaluateSignalsFit::to_table`).
+/// @param fit - `EvaluateSignalsFit` returned by `evaluateSignals`.
+/// @returns `TableEnvelope` with columns `horizon`, `delay`, `dates`, `ic`, `rank_ic`, `bottom`, `top`, `spread` (decimal returns per holding period) and `spread_p_value`; absent estimates are `null`.
+/// @throws Error - Throws if `fit` does not match the `EvaluateSignalsFit` schema.
+#[wasm_bindgen(js_name = signalsTable, unchecked_return_type = "TableEnvelope")]
+pub fn signals_table(
+    #[wasm_bindgen(unchecked_param_type = "generated.econ.EvaluateSignalsFit")] fit: JsValue,
+) -> Result<JsValue, JsValue> {
+    let fit: econ::EvaluateSignalsFit = crate::utils::input::from_js_json(&fit, "fit")?;
+    crate::utils::to_js_table_numeric(&fit.to_table().map_err(to_js_err)?)
+}
+
 /// Measure abnormal returns around issuer announcements.
 /// @param spec - Ordered trading sessions, aligned decimal market and issuer returns, announcement dates and estimation and event windows in sessions.
 /// @returns Daily and cumulative abnormal returns, their mean and overlap diagnostics. The mean test, standard error and bounds are null with a reason in unavailable when issuer and date clusters or the original return precision cannot resolve the variance.

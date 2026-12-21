@@ -64,6 +64,7 @@ const EXPORTED_KEYS = [
   'girrQuoteDelta',
   'gridAttribution',
   'gridCarinoLink',
+  'historicalRiskSource',
   'instrumentExposureProfile',
   'mwrXirr',
   'netInCurrencyByDate',
@@ -93,6 +94,7 @@ const EXPORTED_KEYS = [
   'rebalanceFromSpec',
   'replayPortfolio',
   'scenarioPnl',
+  'scenarioPnlTotalReturn',
   'schema',
   'twrrLinked',
   'twrrModifiedDietz',
@@ -1380,20 +1382,43 @@ test('portfolio.brinsonFachler and carinoLink return structured attributions', (
 });
 
 test('portfolio.twrrModifiedDietz treats omitted cashflows as none and rejects unknown keys', () => {
-  const bare = { beginning_market_value: 100.0, ending_market_value: 110.0 };
+  const span = { start: '2024-01-01', end: '2024-01-11' };
+  const bare = { ...span, beginning_market_value: 100.0, ending_market_value: 110.0 };
   assert.ok(Math.abs(portfolio.twrrModifiedDietz(JSON.stringify(bare)) - 0.1) < 1e-15);
   assert.equal(portfolio.twrrModifiedDietz(JSON.stringify({ ...bare, cashflows: [] })), 0.1);
   assert.throws(
-    () => portfolio.twrrModifiedDietz({ beginning_market_value: 1, ending_market_value: 1e-20 }),
+    () =>
+      portfolio.twrrModifiedDietz({
+        ...span,
+        beginning_market_value: 1,
+        ending_market_value: 1e-20,
+      }),
     /partial loss/
   );
   assert.equal(
-    portfolio.twrrModifiedDietz({ beginning_market_value: 1, ending_market_value: 0 }),
+    portfolio.twrrModifiedDietz({ ...span, beginning_market_value: 1, ending_market_value: 0 }),
     -1
   );
   assert.throws(
     () => portfolio.twrrModifiedDietz(JSON.stringify({ ...bare, bogus: 1 })),
     (error) => error.kind === 'validation' && /unknown field `bogus`/.test(error.message)
+  );
+});
+
+test('portfolio.twrrModifiedDietz weights a dated flow by calendar days', () => {
+  // USD 900 on 1 July 2024 keeps 184 of 366 days: 200 / (100 + 900 * 184/366) = 366/1011.
+  const period = {
+    start: '2024-01-01',
+    end: '2025-01-01',
+    beginning_market_value: 100,
+    ending_market_value: 1200,
+    cashflows: [{ date: '2024-07-01', amount: 900 }],
+  };
+  assert.equal(portfolio.twrrModifiedDietz(period), 0.3620178041543027);
+  assert.throws(
+    () =>
+      portfolio.twrrModifiedDietz({ ...period, cashflows: [{ date: '2024-01-01', amount: 900 }] }),
+    (error) => error.kind === 'validation' && /outside the period/.test(error.message)
   );
 });
 

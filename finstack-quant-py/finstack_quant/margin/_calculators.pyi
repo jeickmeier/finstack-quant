@@ -36,7 +36,7 @@ class VmResult(_FactoryOnly):
     Examples
     --------
     >>> from finstack_quant.core.money import Money
-    >>> r = VmCalculator(CsaSpec.usd_regulatory()).calculate(1e6, 0.0, "USD", "2024-06-15")
+    >>> r = VmCalculator(CsaSpec.usd_regulatory("USD-OIS")).calculate(1e6, 0.0, "USD", "2024-06-15")
     >>> isinstance(r.net_margin, Money)
     True
     """
@@ -63,7 +63,7 @@ class VmResult(_FactoryOnly):
 
         Examples
         --------
-        >>> original = VmCalculator(CsaSpec.usd_regulatory()).calculate(1e6, 0.0, "USD", "2024-06-15")
+        >>> original = VmCalculator(CsaSpec.usd_regulatory("USD-OIS")).calculate(1e6, 0.0, "USD", "2024-06-15")
         >>> VmResult.from_json(original.to_json()).to_json() == original.to_json()
         True
         """
@@ -85,7 +85,9 @@ class VmResult(_FactoryOnly):
 
         Examples
         --------
-        >>> isinstance(VmCalculator(CsaSpec.usd_regulatory()).calculate(1e6, 0.0, "USD", "2024-06-15").to_json(), str)
+        >>> isinstance(
+        ...     VmCalculator(CsaSpec.usd_regulatory("USD-OIS")).calculate(1e6, 0.0, "USD", "2024-06-15").to_json(), str
+        ... )
         True
         """
         ...
@@ -111,7 +113,7 @@ class VmResult(_FactoryOnly):
 
         Examples
         --------
-        >>> r = VmCalculator(CsaSpec.usd_regulatory()).calculate(1e6, 0.0, "USD", "2024-06-17")
+        >>> r = VmCalculator(CsaSpec.usd_regulatory("USD-OIS")).calculate(1e6, 0.0, "USD", "2024-06-17")
         >>> r.date
         datetime.date(2024, 6, 17)
         """
@@ -134,7 +136,7 @@ class VmResult(_FactoryOnly):
 
         Examples
         --------
-        >>> r = VmCalculator(CsaSpec.usd_regulatory()).calculate(1e6, 0.0, "USD", "2024-06-17")
+        >>> r = VmCalculator(CsaSpec.usd_regulatory("USD-OIS")).calculate(1e6, 0.0, "USD", "2024-06-17")
         >>> r.settlement_date
         datetime.date(2024, 6, 18)
         """
@@ -156,7 +158,7 @@ class VmResult(_FactoryOnly):
 
         Examples
         --------
-        >>> r = VmCalculator(CsaSpec.usd_regulatory()).calculate(1e6, 0.0, "USD", "2024-06-15")
+        >>> r = VmCalculator(CsaSpec.usd_regulatory("USD-OIS")).calculate(1e6, 0.0, "USD", "2024-06-15")
         >>> r.gross_exposure.amount == 1e6
         True
         """
@@ -179,7 +181,7 @@ class VmResult(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.core.money import Money
-        >>> r = VmCalculator(CsaSpec.usd_regulatory()).calculate(1e6, 0.0, "USD", "2024-06-15")
+        >>> r = VmCalculator(CsaSpec.usd_regulatory("USD-OIS")).calculate(1e6, 0.0, "USD", "2024-06-15")
         >>> isinstance(r.net_exposure, Money)
         True
         """
@@ -201,7 +203,7 @@ class VmResult(_FactoryOnly):
 
         Examples
         --------
-        >>> r = VmCalculator(CsaSpec.usd_regulatory()).calculate(1e6, 0.0, "USD", "2024-06-15")
+        >>> r = VmCalculator(CsaSpec.usd_regulatory("USD-OIS")).calculate(1e6, 0.0, "USD", "2024-06-15")
         >>> r.post_amount.amount == 0.0
         True
         """
@@ -223,7 +225,7 @@ class VmResult(_FactoryOnly):
 
         Examples
         --------
-        >>> r = VmCalculator(CsaSpec.usd_regulatory()).calculate(1e6, 0.0, "USD", "2024-06-15")
+        >>> r = VmCalculator(CsaSpec.usd_regulatory("USD-OIS")).calculate(1e6, 0.0, "USD", "2024-06-15")
         >>> r.collect_amount.amount == 1e6
         True
         """
@@ -246,7 +248,7 @@ class VmResult(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.core.money import Money
-        >>> r = VmCalculator(CsaSpec.usd_regulatory()).calculate(1e6, 0.0, "USD", "2024-06-15")
+        >>> r = VmCalculator(CsaSpec.usd_regulatory("USD-OIS")).calculate(1e6, 0.0, "USD", "2024-06-15")
         >>> isinstance(r.net_margin, Money)
         True
         """
@@ -268,7 +270,7 @@ class VmResult(_FactoryOnly):
 
         Examples
         --------
-        >>> r = VmCalculator(CsaSpec.usd_regulatory()).calculate(1e6, 0.0, "USD", "2024-06-15")
+        >>> r = VmCalculator(CsaSpec.usd_regulatory("USD-OIS")).calculate(1e6, 0.0, "USD", "2024-06-15")
         >>> isinstance(r.requires_call, bool)
         True
         """
@@ -291,7 +293,7 @@ class VmResult(_FactoryOnly):
 
         Examples
         --------
-        >>> r = VmCalculator(CsaSpec.usd_regulatory()).calculate(1e6, 0.0, "USD", "2024-06-15")
+        >>> r = VmCalculator(CsaSpec.usd_regulatory("USD-OIS")).calculate(1e6, 0.0, "USD", "2024-06-15")
         >>> r.threshold.amount == 0.0
         True
         """
@@ -314,7 +316,7 @@ class VmResult(_FactoryOnly):
 
         Examples
         --------
-        >>> r = VmCalculator(CsaSpec.usd_regulatory()).calculate(1e6, 0.0, "USD", "2024-06-15")
+        >>> r = VmCalculator(CsaSpec.usd_regulatory("USD-OIS")).calculate(1e6, 0.0, "USD", "2024-06-15")
         >>> r.independent_amount.amount == 0.0
         True
         """
@@ -337,7 +339,7 @@ class VmResult(_FactoryOnly):
 
         Examples
         --------
-        >>> r = VmCalculator(CsaSpec.usd_regulatory()).calculate(1e6, 0.0, "USD", "2024-06-15")
+        >>> r = VmCalculator(CsaSpec.usd_regulatory("USD-OIS")).calculate(1e6, 0.0, "USD", "2024-06-15")
         >>> r.collateral_balance.amount
         0.0
         """
@@ -360,7 +362,7 @@ class VmResult(_FactoryOnly):
 
         Examples
         --------
-        >>> r = VmCalculator(CsaSpec.usd_regulatory()).calculate(1e6, 0.0, "USD", "2024-06-15")
+        >>> r = VmCalculator(CsaSpec.usd_regulatory("USD-OIS")).calculate(1e6, 0.0, "USD", "2024-06-15")
         >>> import numpy as np
         >>> np.testing.assert_allclose(
         ...     [r.net_exposure.amount, r.collateral_balance.amount, r.unrounded_call.amount],
@@ -388,7 +390,7 @@ class VmResult(_FactoryOnly):
 
         Examples
         --------
-        >>> r = VmCalculator(CsaSpec.usd_regulatory()).calculate(1e6, 0.0, "USD", "2024-06-15")
+        >>> r = VmCalculator(CsaSpec.usd_regulatory("USD-OIS")).calculate(1e6, 0.0, "USD", "2024-06-15")
         >>> r.mta.amount == 500_000.0
         True
         """
@@ -412,7 +414,7 @@ class VmResult(_FactoryOnly):
 
         Examples
         --------
-        >>> r = VmCalculator(CsaSpec.usd_regulatory()).calculate(1e6, 0.0, "USD", "2024-06-15")
+        >>> r = VmCalculator(CsaSpec.usd_regulatory("USD-OIS")).calculate(1e6, 0.0, "USD", "2024-06-15")
         >>> r.rounding_increment.amount == 10_000.0
         True
         """
@@ -518,7 +520,7 @@ class VmCalculator:
 
     Examples
     --------
-    >>> calc = VmCalculator(CsaSpec.usd_regulatory())
+    >>> calc = VmCalculator(CsaSpec.usd_regulatory("USD-OIS"))
     >>> out = calc.calculate(1e6, 0.0, "USD", "2024-06-15")
     >>> isinstance(out, VmResult)
     True
@@ -556,7 +558,7 @@ class VmCalculator:
 
         Examples
         --------
-        >>> VmCalculator(CsaSpec.usd_regulatory()).csa.base_currency
+        >>> VmCalculator(CsaSpec.usd_regulatory("USD-OIS")).csa.base_currency
         'USD'
         """
         ...
@@ -604,7 +606,7 @@ class VmCalculator:
 
         Examples
         --------
-        >>> vm = VmCalculator(CsaSpec.usd_regulatory()).calculate(1e6, 0.0, "USD", "2024-06-17")
+        >>> vm = VmCalculator(CsaSpec.usd_regulatory("USD-OIS")).calculate(1e6, 0.0, "USD", "2024-06-17")
         >>> (
         ...     vm.date.isoformat(),
         ...     vm.post_amount.amount,
@@ -653,7 +655,7 @@ class VmCalculator:
 
         Examples
         --------
-        >>> calc = VmCalculator(CsaSpec.usd_regulatory())
+        >>> calc = VmCalculator(CsaSpec.usd_regulatory("USD-OIS"))
         >>> calls = calc.generate_margin_calls([("2024-06-17", 1e6), ("2024-06-18", 4e5)], 0.0)
         >>> calls.to_dict()["call_type"]
         ['variation_margin_collect', 'variation_margin_post']
@@ -688,7 +690,7 @@ class VmCalculator:
 
         Examples
         --------
-        >>> calc = VmCalculator(CsaSpec.usd_regulatory())
+        >>> calc = VmCalculator(CsaSpec.usd_regulatory("USD-OIS"))
         >>> calc.margin_call_dates("2024-06-14", "2024-06-17")
         [datetime.date(2024, 6, 14), datetime.date(2024, 6, 17)]
         """

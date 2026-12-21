@@ -44,6 +44,7 @@ from finstack_quant.core.dates import StubKind as _host_StubKind
 from finstack_quant.core.dates import Tenor as _host_Tenor
 from finstack_quant.core.dates import TenorUnit as _host_TenorUnit
 from finstack_quant.core.dates import VolatilityClock as _host_VolatilityClock
+from finstack_quant.core.market_data import CreditIndexState as _host_CreditIndexState
 from finstack_quant.core.market_data import FxConversionPolicy as _host_FxConversionPolicy
 from finstack_quant.core.market_data import FxDeltaVolSurface as _host_FxDeltaVolSurface
 from finstack_quant.core.market_data import InflationExpectedRelease as _host_InflationExpectedRelease
@@ -11072,6 +11073,14 @@ class WarningCorrelationShockNoMatch(TypedDict):
 
     kind: Literal["correlation_shock_no_match"]
 
+class WarningStructuredCreditAssumptionsNoMatch(TypedDict):
+    """
+    Structured-credit assumption change found no structured-credit deal or
+    note in the instrument inventory.
+    """
+
+    kind: Literal["structured_credit_assumptions_no_match"]
+
 class WarningCorrelationClamped(TypedDict):
     """
     Correlation bump clamped one or more correlation parameters.
@@ -11176,6 +11185,7 @@ Warning: TypeAlias = (
     | WarningFxTriangulationInconsistent
     | WarningInstrumentShockNotApplied
     | WarningCorrelationShockNoMatch
+    | WarningStructuredCreditAssumptionsNoMatch
     | WarningCorrelationClamped
     | WarningTenorExtrapolated
     | WarningVolSurfaceCalendarArbitrage
@@ -13128,7 +13138,7 @@ class CreditHierarchySpec(TypedDict):
     Ordered hierarchy levels, broadest first.
     """
 
-class CreditIndexState(TypedDict):
+class CreditIndexStateDict(TypedDict):
     """
     Serializable state for credit index data.
 
@@ -23375,6 +23385,13 @@ class CdsOptionDict(TypedDict):
     """
     Notional amount
     """
+    num_constituents: NotRequired[int | None]
+    """
+    Number of names in the original index pool, for an index option only.
+    Each name is `1 / num_constituents` of the original notional.
+    `jump_to_default` needs it to default one name; pricing does not read
+    it. Omit for a single name.
+    """
     option_type: OptionType
     """
     Option type (Call = right to buy protection, Put = right to sell protection)
@@ -31103,6 +31120,8 @@ CoverageRules: TypeAlias = _host_CoverageRules | CoverageRulesDict
 CreditDefaultSwap: TypeAlias = _host_CreditDefaultSwap | CreditDefaultSwapDict
 
 CreditFactorModel: TypeAlias = _host_CreditFactorModel | CreditFactorModelDict
+
+CreditIndexState: TypeAlias = _host_CreditIndexState | CreditIndexStateDict
 
 CsaSpec: TypeAlias = _host_CsaSpec | CsaSpecDict
 

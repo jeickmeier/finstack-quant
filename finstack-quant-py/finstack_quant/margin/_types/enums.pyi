@@ -29,7 +29,7 @@ class ImCollateralResult(_FactoryOnly):
     ...     "mta": Money(100, "USD"),
     ...     "segregated": True,
     ... }
-    >>> csa = CsaSpec.usd_regulatory().to_builder().im_params(terms).build()
+    >>> csa = CsaSpec.usd_regulatory("USD-OIS").to_builder().im_params(terms).build()
     >>> result = csa.apply_im_terms(2000.0, 950.0)
     >>> result.required_collateral.amount, result.transfer.amount, result.segregated
     (1000.0, 0.0, True)
@@ -58,7 +58,7 @@ class ImCollateralResult(_FactoryOnly):
         --------
         >>> from finstack_quant.margin import ImCollateralResult
         >>> from finstack_quant.margin import CsaSpec
-        >>> result = CsaSpec.usd_regulatory().apply_im_terms(2000.0, 950.0)
+        >>> result = CsaSpec.usd_regulatory("USD-OIS").apply_im_terms(2000.0, 950.0)
         >>> str(ImCollateralResult.from_json(result.to_json()).gross_initial_margin.currency)
         'USD'
         """
@@ -168,6 +168,86 @@ class ImCollateralResult(_FactoryOnly):
         This accessor does not raise; it returns the stored value.
         """
         ...
+
+    def to_arrow(self) -> ArrowTable:
+        """
+        Export the IM account as a single-row :class:`~finstack_quant.core.table.ArrowTable`.
+
+        Columns: ``gross_initial_margin``, ``required_collateral``,
+        ``current_collateral``, ``transfer``, ``segregated``, ``currency``.
+        The four amounts are floats in ``currency``; ``transfer`` is positive
+        when we post more and negative when excess is returned.
+
+        Returns
+        -------
+        ArrowTable
+            One row describing the IM account.
+
+        Raises
+        ------
+        ValueError
+            If the result cannot be serialized into an Arrow table.
+        """
+        ...
+
+    def to_pandas(self) -> pd.DataFrame:
+        """
+        Export the IM account as a single-row pandas ``DataFrame``.
+
+        Returns
+        -------
+        pd.DataFrame
+            One row with the columns of :meth:`to_arrow`.
+
+        Raises
+        ------
+        ImportError
+            If ``pandas`` is not installed.
+
+        Examples
+        --------
+        >>> from finstack_quant.margin import CsaSpec
+        >>> row = CsaSpec.usd_regulatory("USD-OIS").apply_im_terms(60_000_000.0, 0.0).to_pandas().iloc[0]
+        >>> (float(row.required_collateral), float(row.transfer), row.currency)
+        (10000000.0, 10000000.0, 'USD')
+        """
+        ...
+
+    def to_polars(self) -> pl.DataFrame:
+        """
+        Export the IM account as a single-row Polars ``DataFrame``.
+
+        Returns
+        -------
+        pl.DataFrame
+            One row with the columns of :meth:`to_arrow`.
+
+        Raises
+        ------
+        ImportError
+            If ``polars`` is not installed.
+        """
+        ...
+
+    def to_pyarrow(self) -> Any:
+        """
+        Export the IM account as a single-row ``pyarrow.Table``.
+
+        Returns
+        -------
+        pyarrow.Table
+            One row with the columns of :meth:`to_arrow`.
+
+        Raises
+        ------
+        ImportError
+            If ``pyarrow`` is not installed.
+        """
+        ...
+
+    def __arrow_c_stream__(self, requested_schema: object | None = None) -> object: ...
+    def __arrow_c_schema__(self) -> object: ...
+    def _repr_html_(self) -> str | None: ...
 
 class ImMethodology(_FactoryOnly):
     """

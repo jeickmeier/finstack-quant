@@ -45,6 +45,48 @@ pub struct CreditExposure {
     pub factor_loadings: Vec<f64>,
 }
 
+impl CreditExposure {
+    /// One name loading on a single common factor with a given asset correlation.
+    ///
+    /// In the one-factor model a name's credit quality is
+    /// `sqrt(ρ) Z + sqrt(1 - ρ) ε`, so any two names built with the same `ρ`
+    /// have asset correlation `ρ`. The single factor loading is `sqrt(ρ)`.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - Unique, nonempty identifier without surrounding whitespace; the
+    ///   simulator keys the name's default and recovery streams on it.
+    /// * `notional` - Non-negative exposure at default, in the portfolio's loss
+    ///   currency.
+    /// * `default_probability` - Unconditional default probability over the
+    ///   simulation horizon, a decimal in `[0, 1]`.
+    /// * `lgd` - Loss given default, a decimal fraction in `[0, 1]`.
+    /// * `asset_correlation` - Pairwise asset correlation `ρ` with every other
+    ///   name on the same factor, a decimal in `[0, 1]`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error when `asset_correlation` is not finite or lies
+    /// outside `[0, 1]`. The other inputs are checked by the simulator, as for a
+    /// struct built field by field.
+    pub fn one_factor(
+        id: impl Into<String>,
+        notional: f64,
+        default_probability: f64,
+        lgd: f64,
+        asset_correlation: f64,
+    ) -> Result<Self> {
+        validate_f64_unit_interval(asset_correlation, "asset_correlation")?;
+        Ok(Self {
+            id: id.into(),
+            notional,
+            default_probability,
+            lgd,
+            factor_loadings: vec![asset_correlation.sqrt()],
+        })
+    }
+}
+
 #[derive(serde::Serialize, serde::Deserialize)]
 #[serde(remote = "CreditExposure", deny_unknown_fields)]
 struct CreditExposureWire {

@@ -589,6 +589,101 @@ pub(crate) fn macro_paths(
     Ok((paths, warnings))
 }
 
+/// Released driver rows followed by one macro path's projected means.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DriverSpliceSpec {
+    /// Driver labels in the output column order, such as a frozen ARDL fit's `spec.names`.
+    /// Every label must appear in `path.names`.
+    pub names: Vec<String>,
+    /// Released driver rows paired as `(period, values)` in `names` order, strictly
+    /// increasing and strictly before `path.first`. May be empty.
+    #[serde(default)]
+    pub drivers: Vec<(i32, Vec<f64>)>,
+    /// Base or scenario path from [`conditional_var`]; its means fill the quarters
+    /// from `path.first` through `end`.
+    pub path: MacroPath,
+    /// Inclusive last fiscal quarter ordinal, from `path.first` through the path's last quarter.
+    pub end: i32,
+}
+
+/// Append one macro path's mean driver rows to the released rows.
+///
+/// The result is the `drivers` input of [`crate::predict_ardl`] for that scenario:
+/// the released rows unchanged, then one row per quarter from `path.first` through
+/// `end` holding the path's means for `names`, reordered from `path.names`.
+///
+/// # Arguments
+///
+/// * `spec` - Output driver labels, released `(period, values)` rows before the
+///   path, the macro path and the inclusive last quarter `end`.
+///
+/// # Errors
+///
+/// Rejects invalid or unknown labels, released rows of the wrong width, nonfinite
+/// values, released periods that repeat, decrease or reach `path.first`, a path
+/// mean that is not whole quarters, and an `end` outside the path.
+pub fn splice_drivers(spec: &DriverSpliceSpec) -> Result<Vec<(i32, Vec<f64>)>> {
+    check_names(&spec.names, false)?;
+    check_names(&spec.path.names, false)?;
+    let width = spec.path.names.len();
+    let cols: Vec<usize> = spec
+        .names
+        .iter()
+        .map(|name| {
+            spec.path
+                .names
+                .iter()
+                .position(|col| col == name)
+                .ok_or_else(|| {
+                    Error::Validation(format!("Macro path has no driver named {name:?}"))
+                })
+        })
+        .collect::<Result<_>>()?;
+    if spec.path.mean.is_empty()
+        || !spec.path.mean.len().is_multiple_of(width)
+        || spec.path.mean.iter().any(|v| !v.is_finite())
+    {
+        return Err(Error::Validation(
+            "Macro path mean must hold finite whole quarters of its drivers".into(),
+        ));
+    }
+    let quarters = spec.path.mean.len() / width;
+    let last = i64::from(spec.path.first) + quarters as i64 - 1;
+    if spec.end < spec.path.first || i64::from(spec.end) > last {
+        return Err(Error::Validation(format!(
+            "end {} must lie within the macro path quarters {}..={last}",
+            spec.end, spec.path.first
+        )));
+    }
+    check_workspace(
+        spec.drivers
+            .len()
+            .saturating_add(quarters)
+            .saturating_mul(cols.len().saturating_add(2)),
+    )?;
+    let mut previous = None;
+    for (period, row) in &spec.drivers {
+        if row.len() != cols.len() || row.iter().any(|v| !v.is_finite()) {
+            return Err(Error::Validation(
+                "Released driver rows must match names and be finite".into(),
+            ));
+        }
+        if previous.is_some_and(|p| p >= *period) || *period >= spec.path.first {
+            return Err(Error::Validation(
+                "Released driver periods must increase strictly and end before path.first".into(),
+            ));
+        }
+        previous = Some(*period);
+    }
+    let mut rows = spec.drivers.clone();
+    for (offset, period) in (spec.path.first..=spec.end).enumerate() {
+        let quarter = &spec.path.mean[offset * width..(offset + 1) * width];
+        rows.push((period, cols.iter().map(|&c| quarter[c]).collect()));
+    }
+    Ok(rows)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -888,5 +983,61 @@ mod tests {
         assert!(macro_paths(&released, &names, None, 60, i32::MAX, 1, &[]).is_err());
         released.remove(&4);
         assert!(macro_paths(&released, &names, None, 60, 62, 1, &[]).is_err());
+    }
+
+    fn splice_path() -> MacroPath {
+        MacroPath {
+            name: "base".into(),
+            names: vec!["rate".into(), "output".into()],
+            first: 10,
+            mean: vec![0.045, 0.007, 0.044, 0.004, 0.043, 0.005],
+            covariance: vec![0.0; 36],
+            lags: 1,
+            spectral_radius: 0.5,
+            coefficients: Vec::new(),
+            innovation_covariance: Vec::new(),
+            innovations: Vec::new(),
+            n_obs: 0,
+            restrictions: Vec::new(),
+            fixed_parameters: true,
+        }
+    }
+
+    fn splice_spec(end: i32) -> DriverSpliceSpec {
+        DriverSpliceSpec {
+            names: vec!["output".into(), "rate".into()],
+            drivers: vec![(8, vec![0.010, 0.047]), (9, vec![0.009, 0.046])],
+            path: splice_path(),
+            end,
+        }
+    }
+
+    #[test]
+    fn splice_appends_path_means_in_requested_column_order() {
+        let rows = splice_drivers(&splice_spec(11)).unwrap();
+        assert_eq!(
+            rows,
+            vec![
+                (8, vec![0.010, 0.047]),
+                (9, vec![0.009, 0.046]),
+                (10, vec![0.007, 0.045]),
+                (11, vec![0.004, 0.044]),
+            ]
+        );
+    }
+
+    #[test]
+    fn splice_rejects_end_outside_path_unknown_names_and_late_released_rows() {
+        assert!(splice_drivers(&splice_spec(9)).is_err());
+        assert!(splice_drivers(&splice_spec(13)).is_err());
+        let mut unknown = splice_spec(11);
+        unknown.names = vec!["output".into(), "cost".into()];
+        assert!(splice_drivers(&unknown).is_err());
+        let mut late = splice_spec(11);
+        late.drivers.push((10, vec![0.0, 0.0]));
+        assert!(splice_drivers(&late).is_err());
+        let mut narrow = splice_spec(11);
+        narrow.drivers[0].1.pop();
+        assert!(splice_drivers(&narrow).is_err());
     }
 }

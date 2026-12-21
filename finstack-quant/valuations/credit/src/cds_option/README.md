@@ -230,6 +230,7 @@ let option = CdsOption::builder()
 | `Dv01` | Central currency change per bp of rates with credit quotes held fixed. | Currency change for a +1 bp benchmark shift at fixed equivalent par spreads. |
 | `ParSpread` | Clean surviving forward in bp, `10,000 P/A`. | Forward in bp including expected front-end and confirmed unpaid losses. |
 | `ImpliedVol` | Annual decimal volatility implied by the holder premium. | Same inversion using the CDX state and diffusion clock. |
+| `JumpToDefault` | Single name: `−PV` for a knockout option or a receiver; `(1 − R) N` discounted from exercise settlement, less PV, for a non-knockout payer. Index: reprice with one name defaulted (factor `−1/N`, confirmed loss `+(1 − R)/N`, `N = num_constituents`, required) less PV. | Same index state change under the CDX state. |
 
 The table gives the default bumps. A replayable credit calibration is
 required for CS01 in both modes and for delta and gamma in dated mode.

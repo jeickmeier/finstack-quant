@@ -4,7 +4,7 @@ use finstack_quant_core::contract::{ContractError, LoadLimits};
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::PeriodId;
 use finstack_quant_core::money::Money;
-use finstack_quant_statements::builder::ModelBuilder;
+use finstack_quant_statements::builder::{ModelBuilder, ObservationUnits};
 use finstack_quant_statements::evaluator::Evaluator;
 use finstack_quant_statements::types::NodeValueType;
 use finstack_quant_statements::types::{FinancialModelSpec, ForecastFadeShape, ForecastSpec};
@@ -118,6 +118,7 @@ fn observation_import_is_plan_validated_sparse_and_atomic() {
                 row("revenue", vec![scalar(300.0), scalar(100.0), None]),
                 row("cash", vec![usd(0), usd(50), None]),
             ],
+            &ObservationUnits::default(),
         )
         .unwrap();
     let model = builder.build().unwrap();
@@ -141,7 +142,11 @@ fn observation_import_is_plan_validated_sparse_and_atomic() {
     // A row with no observation has no units; the model needs them declared.
     let mut unresolved = base();
     unresolved
-        .import_observations(&["2025Q1"], &[row("empty", vec![None])])
+        .import_observations(
+            &["2025Q1"],
+            &[row("empty", vec![None])],
+            &ObservationUnits::default(),
+        )
         .unwrap();
     let error = unresolved
         .build()
@@ -161,7 +166,7 @@ fn observation_import_is_plan_validated_sparse_and_atomic() {
         |columns: &[&str], rows: Vec<(NodeId, Vec<Option<AmountOrScalar>>)>, expected: &str| {
             let mut builder = base();
             let error = builder
-                .import_observations(columns, &rows)
+                .import_observations(columns, &rows, &ObservationUnits::default())
                 .map(|_| ())
                 .expect_err(expected);
             assert!(error.to_string().contains(expected), "{error}");
@@ -213,7 +218,7 @@ fn observation_import_is_plan_validated_sparse_and_atomic() {
 
     let mut no_plan = ModelBuilder::new("no-plan");
     let error = no_plan
-        .import_observations(&["2025Q1"], &good())
+        .import_observations(&["2025Q1"], &good(), &ObservationUnits::default())
         .map(|_| ())
         .expect_err("an import never infers the timeline");
     assert!(
@@ -1158,4 +1163,67 @@ fn the_capital_table_reports_exact_amounts() {
             assert_eq!(values[row], expected_amount, "{instrument} {component}");
         }
     }
+}
+
+#[test]
+fn import_observations_applies_currency_and_scale_to_every_cell() {
+    use finstack_quant_statements::types::{AmountOrScalar, NodeId};
+    let quarter = |q| PeriodId::quarter(2025, q).unwrap();
+    let units = ObservationUnits {
+        currency: Some(Currency::USD),
+        scale: 1_000.0,
+    };
+    let mut builder = ModelBuilder::new("units");
+    builder.periods("2025Q1..Q2", None).unwrap();
+    builder
+        .import_observations(
+            &["2025Q1", "2025Q2"],
+            &[(
+                NodeId::new("revenue"),
+                vec![Some(AmountOrScalar::scalar(1.5)), None],
+            )],
+            &units,
+        )
+        .unwrap();
+    let model = builder.build().unwrap();
+    let value = model.nodes["revenue"].values.clone().unwrap()[&quarter(1)];
+    assert_eq!(
+        value,
+        AmountOrScalar::amount(1_500.0, Currency::USD).unwrap()
+    );
+    assert_eq!(model.meta["currency"], "USD");
+
+    let mut euro = ModelBuilder::new("units");
+    euro.periods("2025Q1..Q2", None)
+        .unwrap()
+        .currency(Currency::EUR);
+    let error = euro
+        .import_observations(
+            &["2025Q1"],
+            &[(
+                NodeId::new("revenue"),
+                vec![Some(AmountOrScalar::scalar(1.0))],
+            )],
+            &units,
+        )
+        .map(|_| ())
+        .expect_err("a model in another currency rejects the import");
+    assert!(error.to_string().contains("model's currency"), "{error}");
+    let error = ModelBuilder::new("units")
+        .periods("2025Q1..Q2", None)
+        .unwrap()
+        .import_observations(
+            &["2025Q1"],
+            &[(
+                NodeId::new("revenue"),
+                vec![Some(AmountOrScalar::scalar(1.0))],
+            )],
+            &ObservationUnits {
+                currency: None,
+                scale: 0.0,
+            },
+        )
+        .map(|_| ())
+        .expect_err("a zero scale is rejected");
+    assert!(error.to_string().contains("scale"), "{error}");
 }

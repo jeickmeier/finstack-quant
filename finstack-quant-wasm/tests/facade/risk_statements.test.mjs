@@ -145,7 +145,14 @@ test('IFRS 9 and CECL apply the annual effective rate at mid-year', () => {
   // Statements Analytics analysis_ecl.rs, 120-digit Decimal one-year BBB
   // control with a 5% effective annual discount rate and mid-year loss.
   const sa = facade.statements_analytics;
-  const loan = { id: 'one-year', ead: 1000000, lgd: 0.45, eir: 0.05, remaining_maturity_years: 1 };
+  const loan = {
+    id: 'one-year',
+    currency: 'USD',
+    ead: 1000000,
+    lgd: 0.45,
+    eir: 0.05,
+    remaining_maturity_years: 1,
+  };
   const schedule = [
     [0, 0],
     [1, 0.02],

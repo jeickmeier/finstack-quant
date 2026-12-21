@@ -1,0 +1,313 @@
+{
+  "$defs": {
+    "MacroPath": {
+      "additionalProperties": false,
+      "description": "Joint quarterly moments at fixed fitted parameters for a base or scenario path.",
+      "properties": {
+        "coefficients": {
+          "description": "Equation rows, each with an intercept then driver slopes from lag one onward.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "covariance": {
+          "description": "Joint row-major covariance on the two stacked mean axes, in products of driver units.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "first": {
+          "description": "First fiscal quarter ordinal. Includes all pending quarters through the decision quarter.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "fixed_parameters": {
+          "description": "True because forecast uncertainty excludes parameter estimation error.",
+          "type": "boolean"
+        },
+        "innovation_covariance": {
+          "description": "Row-major covariance of one quarterly innovation, using the ML divisor.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "innovations": {
+          "description": "Fitted innovations, oldest quarter first then driver, through the last common release.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "lags": {
+          "description": "Lag order selected by common-window Schwarz BIC.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "mean": {
+          "description": "Driver means in original units, by ascending quarter and then driver,\nthrough the last requested forecast quarter. Later restrictions affect\nthe joint moments but only their diagnostics extend past this axis.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "n_obs": {
+          "description": "Number of fitted innovation rows after losing the initial lags.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "name": {
+          "description": "Scenario key, with \"base\" identifying the unrestricted moments.",
+          "type": "string"
+        },
+        "names": {
+          "description": "Driver labels in the same order within each quarter.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "restrictions": {
+          "description": "Jointly applied restrictions in input order. Empty for the base case.",
+          "items": {
+            "$ref": "#/$defs/RestrictionResult"
+          },
+          "type": "array"
+        },
+        "spectral_radius": {
+          "description": "Largest absolute companion root, strictly less than one.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "name",
+        "names",
+        "first",
+        "mean",
+        "covariance",
+        "lags",
+        "spectral_radius",
+        "coefficients",
+        "innovation_covariance",
+        "innovations",
+        "n_obs",
+        "restrictions",
+        "fixed_parameters"
+      ],
+      "type": "object"
+    },
+    "Restriction": {
+      "additionalProperties": false,
+      "description": "Hard or noisy guidance for one driver and fiscal quarter.",
+      "properties": {
+        "driver": {
+          "description": "Exact driver label in the quarterly system.",
+          "type": "string"
+        },
+        "horizon": {
+          "description": "Number of fiscal quarters from the decision quarter, zero for the current quarter.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "relative": {
+          "description": "If true, add the value to the unrestricted mean at this coordinate.",
+          "type": "boolean"
+        },
+        "unit": {
+          "description": "Same unit as the underlying series, such as decimal annual rate.",
+          "type": "string"
+        },
+        "value": {
+          "description": "Absolute level or additive change in driver units. For a decimal rate, 200 bp is 0.02.",
+          "format": "double",
+          "type": "number"
+        },
+        "variance": {
+          "description": "Independent guidance noise variance in squared driver units. Zero fixes the coordinate.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "driver",
+        "horizon",
+        "unit",
+        "value",
+        "relative",
+        "variance"
+      ],
+      "type": "object"
+    },
+    "RestrictionResult": {
+      "additionalProperties": false,
+      "description": "Realized restriction, including the absolute target and the remaining discrepancy.",
+      "properties": {
+        "base": {
+          "description": "Original unrestricted driver mean.",
+          "format": "double",
+          "type": "number"
+        },
+        "conditioned": {
+          "description": "Conditional driver mean after applying all restrictions jointly.",
+          "format": "double",
+          "type": "number"
+        },
+        "period": {
+          "description": "Restricted fiscal quarter ordinal.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "residual": {
+          "description": "Conditional mean minus the absolute target in driver units.",
+          "format": "double",
+          "type": "number"
+        },
+        "restriction": {
+          "$ref": "#/$defs/Restriction",
+          "description": "Input assumption with its unit, horizon, interpretation and uncertainty."
+        },
+        "target": {
+          "description": "Absolute restricted value after resolving any additive change.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "restriction",
+        "period",
+        "base",
+        "target",
+        "conditioned",
+        "residual"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/econ/1/driver_splice_spec.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Released driver rows, one macro path and the last quarter to splice through.",
+  "examples": [
+    {
+      "drivers": [
+        [
+          10,
+          [
+            0.03
+          ]
+        ],
+        [
+          11,
+          [
+            0.06
+          ]
+        ]
+      ],
+      "end": 13,
+      "names": [
+        "orders"
+      ],
+      "path": {
+        "coefficients": [
+          0.0422093023256,
+          -0.424418604651
+        ],
+        "covariance": [
+          0.0,
+          0.0,
+          0.0,
+          0.000349630021142
+        ],
+        "first": 12,
+        "fixed_parameters": true,
+        "innovation_covariance": [
+          0.000349630021142
+        ],
+        "innovations": [
+          -0.0252325581395,
+          -0.0122093023256,
+          0.030523255814,
+          0.00325581395349,
+          0.0162790697674,
+          -0.010988372093,
+          0.00203488372093,
+          -0.0252325581395,
+          -0.0122093023256,
+          0.030523255814,
+          0.00325581395349
+        ],
+        "lags": 1,
+        "mean": [
+          0.02,
+          0.0337209302326
+        ],
+        "n_obs": 11,
+        "name": "base",
+        "names": [
+          "orders"
+        ],
+        "restrictions": [],
+        "spectral_radius": 0.424418604651
+      }
+    }
+  ],
+  "properties": {
+    "drivers": {
+      "default": [],
+      "description": "Released driver rows paired as `(period, values)` in `names` order, strictly\nincreasing and strictly before `path.first`. May be empty.",
+      "items": {
+        "maxItems": 2,
+        "minItems": 2,
+        "prefixItems": [
+          {
+            "format": "int32",
+            "type": "integer"
+          },
+          {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "array"
+          }
+        ],
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "end": {
+      "description": "Inclusive last fiscal quarter ordinal, from `path.first` through the path's last quarter.",
+      "format": "int32",
+      "type": "integer"
+    },
+    "names": {
+      "description": "Driver labels in the output column order, such as a frozen ARDL fit's `spec.names`.\nEvery label must appear in `path.names`.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "path": {
+      "$ref": "#/$defs/MacroPath",
+      "description": "Base or scenario path from [`conditional_var`]; its means fill the quarters\nfrom `path.first` through `end`."
+    }
+  },
+  "required": [
+    "names",
+    "path",
+    "end"
+  ],
+  "title": "DriverSpliceSpec",
+  "type": "object"
+}

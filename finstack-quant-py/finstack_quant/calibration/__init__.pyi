@@ -70,6 +70,7 @@ from finstack_quant.calibration._execute import (
     dry_run as dry_run,
     calibrate as calibrate,
     calibrate_bermudan_lmm_base_vol as calibrate_bermudan_lmm_base_vol,
+    quote_coordinates as quote_coordinates,
 )
 
 __all__ = [
@@ -111,6 +112,7 @@ __all__ = [
     "calibrate_bermudan_lmm_base_vol",
     "dry_run",
     "hull_white",
+    "quote_coordinates",
     "schema",
     "validate_calibration",
 ]

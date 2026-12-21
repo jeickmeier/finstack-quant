@@ -1,5 +1,23 @@
 # MODELS-AND-VALUATIONS-CREDIT-16: CDS option risk and volatility inversion
 
+> **Amended 2026-12-21 (owner: "add a JTD for all credit risky instruments").**
+> `jump_to_default` is registered for `CdsOption`: value after an immediate
+> default of one reference name less current value, in currency, from the
+> holder's side. A single-name knockout option terminates and a receiver has
+> nothing to exercise into: both jump by `−PV`. A non-knockout payer is paid
+> the front-end protection its price already values on the default branch,
+> `(1 − R) N` at exercise settlement (legal expiry when unset) discounted on
+> the option's discount curve, so its jump is that amount less `PV`.
+> An index option survives: one name of the original pool defaults now, the
+> factor falls by `1/N` and confirmed loss rises by `(1 − R)/N`, with `R` the
+> option's `recovery_rate` and `N` the new optional field `num_constituents`;
+> the option is repriced in that state with the base exercise cash and
+> volatility, as Recovery01 holds them. An index option without
+> `num_constituents` is an error. Unlike the CDS and CDS-index metrics (a
+> contractual settlement amount, no mark subtracted), this one is the economic
+> jump: an option's default payment is part of its own value. Code:
+> `finstack-quant/valuations/credit/src/cds_option/metrics/jump_to_default.rs`.
+>
 > **Amended 2026-12-11 (owner).** `recovery01` has one definition: hold the
 > credit spread quotes constant, shock the recovery rate and recalibrate the
 > hazard rates used for pricing. The frozen-intensity election in this record

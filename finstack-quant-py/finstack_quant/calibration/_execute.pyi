@@ -8,6 +8,7 @@ from finstack_quant.core import FinstackError
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant._wire.calibration import CalibrationEnvelope as CalibrationEnvelopeInput
 from finstack_quant._wire.valuations import InstrumentEnvelope
+from finstack_quant._wire.portfolio import CalibrationQuoteCoordinate
 from finstack_quant.calibration._envelope import CalibrationEnvelope
 from finstack_quant.calibration._report import CalibrationValidationReport
 from finstack_quant.calibration._result import CalibrationResultEnvelope
@@ -184,3 +185,59 @@ def calibrate_bermudan_lmm_base_vol(
     ValueError: ...
 
     """
+
+def quote_coordinates(market: MarketContext, curve_id: str) -> list[CalibrationQuoteCoordinate]:
+    """The quote coordinates a calibrated curve recorded, in quote order.
+
+    Each coordinate names an authored quote and the contractual date it matured
+    on after holiday rules, exactly as the calibration executed it. These are the
+    ``quote`` records ``GirrQuoteTarget`` takes and the values of a
+    ``CsrQuoteSource``'s ``vertices``. A discount or forward curve reports its
+    executed rate-quote bindings; a hazard curve its par-spread replay quotes.
+
+    Parameters
+    ----------
+    market : MarketContext
+        Market holding the calibrated curve.
+    curve_id : str
+        Identifier of a discount, forward or hazard curve built by calibration.
+        When curves of several kinds share the identifier and record quotes,
+        they must record the same coordinates.
+
+    Returns
+    -------
+    list[CalibrationQuoteCoordinate]
+        ``{"quote_id": str, "pillar_date": str}`` records with ISO dates.
+
+    Raises
+    ------
+    ValueError
+        If no discount, forward or hazard curve of that identifier records its
+        quotes (a hand-built curve, or a rate curve built from a transcribed
+        quote list), or if curves of different kinds under the identifier
+        record different coordinates.
+
+    Examples
+    --------
+    >>> from finstack_quant.calibration import (
+    ...     CalibrationEnvelope,
+    ...     CalibrationPlan,
+    ...     CalibrationStep,
+    ...     DiscountCurveParams,
+    ...     RateQuote,
+    ...     calibrate,
+    ...     quote_coordinates,
+    ... )
+    >>> quotes = [
+    ...     RateQuote.deposit("DEP-3M", "USD-SOFR-OIS", "3M", 0.052),
+    ...     RateQuote.deposit("DEP-6M", "USD-SOFR-OIS", "6M", 0.051),
+    ... ]
+    >>> step = CalibrationStep(
+    ...     "USD-OIS", DiscountCurveParams(curve_id="USD-OIS", currency="USD", base_date="2025-01-15"), quote_set="ois"
+    ... )
+    >>> plan = CalibrationPlan([step], quote_sets={"ois": [q.id for q in quotes]})
+    >>> market = calibrate(CalibrationEnvelope(plan, quotes)).market
+    >>> quote_coordinates(market, "USD-OIS")
+    [{'quote_id': 'DEP-3M', 'pillar_date': '2025-04-17'}, {'quote_id': 'DEP-6M', 'pillar_date': '2025-07-17'}]
+    """
+    ...

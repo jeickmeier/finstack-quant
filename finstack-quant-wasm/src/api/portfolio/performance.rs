@@ -5,7 +5,7 @@ use crate::utils::{parse_iso_dates, to_js_err, to_js_value};
 use wasm_bindgen::prelude::*;
 
 /// Compute a Modified-Dietz TWRR sub-period return from period JSON.
-/// @param periodJson - `TwrrPeriod` JSON: `beginning_market_value`, `ending_market_value` and optional `cashflows: [{ amount, fraction_of_period_remaining }]` (omitted means no flows); a positive `amount` is a contribution into the portfolio and the fraction, in `[0, 1]`, is the share of the period remaining after the flow. Unknown keys are rejected.
+/// @param periodJson - `TwrrPeriod` JSON: ISO `start` and `end` dates, `beginning_market_value`, `ending_market_value` and optional `cashflows: [{ date, amount }]` (omitted means no flows); a positive `amount` is a contribution into the portfolio, and each flow, dated within `(start, end]`, is weighted by the calendar days from its date to `end` over the days of the period. Unknown keys are rejected.
 ///
 /// # Errors
 ///

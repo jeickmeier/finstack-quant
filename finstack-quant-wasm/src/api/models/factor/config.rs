@@ -26,6 +26,69 @@ pub fn factor_covariance_matrix(
     to_js_value(&matrix)
 }
 
+/// Assemble and validate a factor-model configuration from its parts.
+/// @param factors - `FactorDefinition` objects in covariance order.
+/// @param covariance - `FactorCovarianceMatrix` whose factor ids equal the factors' ids in order.
+/// @param matching - Matcher in its wire form, e.g. `{ mapping_table: [{ factor_id, attribute_filter: {}, dependency_filter: {} }] }`.
+/// @param riskMeasure - Reported risk measure (`"variance"`, `"volatility"`, VaR or ES object); omitted uses variance.
+/// @param bumpConfig - Per-asset-class bump sizes; omitted bumps one unit of each factor.
+/// @param unmatchedPolicy - `"strict"` or `"warn"` for a dependency no factor matches; omitted is `"strict"`.
+/// @returns The validated `FactorModelConfig` as a plain object.
+/// @throws FinstackError (kind `validation`) when an input does not decode or the configuration is inconsistent.
+///
+/// # Arguments
+///
+/// * `factors` - Factor definitions in covariance order.
+/// * `covariance` - Factor covariance matrix.
+/// * `matching` - Matcher configuration.
+/// * `risk_measure` - Optional risk measure (variance when omitted).
+/// * `bump_config` - Optional bump sizes.
+/// * `unmatched_policy` - Optional unmatched-dependency policy.
+///
+/// # Errors
+///
+/// Throws when an input does not decode or the assembled configuration fails validation.
+#[wasm_bindgen(js_name = factorModelConfig, unchecked_return_type = "FactorModelConfig")]
+pub fn factor_model_config(
+    #[wasm_bindgen(unchecked_param_type = "FactorDefinition[]")] factors: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "FactorCovarianceMatrix")] covariance: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "generated.models.MatchingConfig")] matching: JsValue,
+    #[wasm_bindgen(
+        js_name = "riskMeasure",
+        unchecked_optional_param_type = "generated.models.RiskMeasure | null"
+    )]
+    risk_measure: Option<JsValue>,
+    #[wasm_bindgen(
+        js_name = "bumpConfig",
+        unchecked_optional_param_type = "BumpSizeConfig | null"
+    )]
+    bump_config: Option<JsValue>,
+    #[wasm_bindgen(
+        js_name = "unmatchedPolicy",
+        unchecked_optional_param_type = "generated.models.UnmatchedPolicy | null"
+    )]
+    unmatched_policy: Option<JsValue>,
+) -> Result<JsValue, JsValue> {
+    let present = |value: Option<JsValue>| value.filter(|v| !v.is_undefined() && !v.is_null());
+    let config = FactorModelConfig::new(
+        from_js_json(&factors, "factors")?,
+        from_js_json(&covariance, "covariance")?,
+        from_js_json(&matching, "matching")?,
+        present(risk_measure)
+            .map(|value| from_js_json(&value, "riskMeasure"))
+            .transpose()?
+            .unwrap_or_default(),
+        present(bump_config)
+            .map(|value| from_js_json(&value, "bumpConfig"))
+            .transpose()?,
+        present(unmatched_policy)
+            .map(|value| from_js_json(&value, "unmatchedPolicy"))
+            .transpose()?,
+    )
+    .map_err(to_js_err)?;
+    to_js_value(&config)
+}
+
 /// Variance of one factor in a factor covariance matrix.
 /// @param matrix - `FactorCovarianceMatrix` object or JSON (`factor_ids`, dimension `n`, row-major `data`).
 /// @param factorId - Factor whose diagonal variance is requested; an unknown identifier returns 0.

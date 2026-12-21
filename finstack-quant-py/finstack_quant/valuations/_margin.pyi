@@ -73,3 +73,70 @@ def calculate_simm(
     True
     """
     ...
+
+def calculate_schedule_im(
+    instruments: Sequence[_InstrumentInput],
+    market: MarketContext,
+    as_of: date | str,
+    *,
+    currency: Currency | str | None = None,
+) -> ImResult:
+    """Compute BCBS-IOSCO regulatory-schedule initial margin for a set of trades selected for netting.
+
+    Each trade is priced for its mark and classified from its own terms: its
+    regulatory notional, its schedule asset class (interest-rate swaps and
+    fixed-income index total return swaps are ``interest_rate``, single-name
+    and index CDS ``credit``, equity total return swaps ``equity``) and its
+    residual maturity to contractual expiry on Act/365F. Gross IM is the sum
+    of notional times the schedule rate (for 2 to 5 years left, 2% for rates
+    and 5% for credit), scaled by ``0.4 + 0.6 * NGR``, where NGR is the net
+    mark over the sum of the positive marks. The schedule is the embedded
+    ``"bcbs_iosco"`` entry at its own margin period of risk. Expired trades
+    contribute nothing.
+
+    Parameters
+    ----------
+    instruments : Sequence[_InstrumentInput]
+        Typed instruments or canonical instrument envelopes from the same
+        netting set. Each trade contributes at its own notional and direction.
+    market : MarketContext
+        Market snapshot the trades are priced on.
+    as_of : date | str
+        Valuation date for the marks, maturities and result, as a Python
+        date or ISO-8601 date text.
+    currency : Currency | str | None
+        Calculation currency as a Currency or ISO code; None uses USD. Every
+        mark and notional must already be in this currency.
+
+    Returns
+    -------
+    ImResult
+        Schedule initial margin with its asset-class breakdown, methodology,
+        margin period of risk and date. Thresholds and posted collateral are
+        handled by the CSA.
+
+    Raises
+    ------
+    TypeError
+        If an input has the wrong Python type.
+    ValueError
+        If the set is empty or has no live trade, a trade does not support
+        margin or has no schedule classification, regulatory notional or
+        expiry, a mark or notional is in another currency, or a date or
+        contract is invalid.
+    KeyError
+        If a market datum a trade prices from is missing.
+    RuntimeError
+        If a trade cannot be priced.
+
+    Examples
+    --------
+    >>> from finstack_quant.core.market_data import MarketContext
+    >>> from finstack_quant.valuations import calculate_schedule_im
+    >>> try:
+    ...     calculate_schedule_im([], MarketContext(), "2025-01-15")
+    ... except ValueError as error:
+    ...     print("at least one instrument" in str(error))
+    True
+    """
+    ...

@@ -599,6 +599,27 @@ impl ValuationResult {
         self.measures.get(key).copied()
     }
 
+    /// Named Monte Carlo estimates the pricer reported beside the value.
+    ///
+    /// A stochastically drawn revolving facility reports `"pv"` (the facility
+    /// value) and `"draw_option_cost"` (the value to the lender of draws at the
+    /// contractual margin against the path's fair spread), both from the same
+    /// paths, each with its standard error, confidence interval and path
+    /// counts in the commitment currency. Every other result returns an empty
+    /// map; a single-estimate Monte Carlo pricer publishes its estimate as the
+    /// `mc_*` measures instead.
+    pub fn estimates(
+        &self,
+    ) -> IndexMap<&'static str, &finstack_quant_models::monte_carlo::results::MoneyEstimate> {
+        match &self.details {
+            Some(ValuationDetails::RevolvingCredit(details)) => IndexMap::from([
+                ("pv", &details.pv),
+                ("draw_option_cost", &details.draw_option_cost),
+            ]),
+            _ => IndexMap::new(),
+        }
+    }
+
     /// Return structured components and values for a composite base metric.
     ///
     /// Scalar entries stored directly under `base` are excluded. Matching

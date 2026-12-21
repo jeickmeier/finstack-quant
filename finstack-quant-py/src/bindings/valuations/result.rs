@@ -96,6 +96,21 @@ impl PyValuationResult {
         Ok(dict)
     }
 
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations._result", "ValuationResult.estimates")]
+    #[getter]
+    fn estimates<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
+        let dict = PyDict::new(py);
+        for (name, estimate) in self.inner.estimates() {
+            dict.set_item(
+                name,
+                crate::bindings::models::monte_carlo::results::PyMoneyEstimate::from_inner(
+                    estimate.clone(),
+                ),
+            )?;
+        }
+        Ok(dict)
+    }
+
     #[doc = pydoc!("finstack_quant.valuations._result", "ValuationResult.concat")]
     #[staticmethod]
     fn concat(results: Vec<PyRef<'_, Self>>) -> PyResult<PyArrowTable> {

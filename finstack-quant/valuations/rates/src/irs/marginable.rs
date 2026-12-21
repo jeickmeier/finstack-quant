@@ -113,4 +113,9 @@ impl Marginable for InterestRateSwap {
     fn mtm_for_vm(&self, market: &MarketContext, as_of: Date) -> Result<Money> {
         Instrument::value(self, market, as_of)
     }
+    /// Regulatory notional for schedule IM: the trade notional in its own
+    /// currency.
+    fn regulatory_notional(&self) -> Result<Option<Money>> {
+        Ok(Some(self.notional))
+    }
 }

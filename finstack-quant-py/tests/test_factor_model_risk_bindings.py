@@ -161,6 +161,10 @@ def test_free_sensitivities_match_factor_model_and_reject_credit_hierarchy_facto
     assert free.delta(0, 0) != 0.0
     profiles = compute_pnl_profiles(portfolio, [rates], market, "2025-01-15", n_points=3)
     assert profiles[0].shifts == [-1.0, 0.0, 1.0]
+    wide = compute_pnl_profiles(portfolio, [rates], market, "2025-01-15", n_points=3, bump_config={"rates_bp": 25.0})
+    # The profile reports its bump, and its table reads the market move in bp.
+    assert (wide[0].bump_size, wide[0].bump_units) == (25.0, "rate_bp")
+    assert wide[0].to_pandas().index.tolist() == [-25.0, 0.0, 25.0]
     for call in (compute_factor_sensitivities, compute_pnl_profiles):
         with pytest.raises(ValueError, match="credit::generic"):
             call(portfolio, [_CREDIT_HIERARCHY_FACTOR], market, "2025-01-15")

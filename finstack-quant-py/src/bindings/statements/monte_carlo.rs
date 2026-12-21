@@ -112,6 +112,23 @@ serde_repr!(
     field_order
 );
 
+impl PyMonteCarloBreachResult {
+    pub(crate) fn to_arrow_table(&self) -> PyResult<crate::bindings::core::table::PyArrowTable> {
+        let table = self
+            .inner
+            .to_table()
+            .map_err(crate::errors::statements_to_py)?;
+        crate::bindings::core::table::PyArrowTable::from_envelope(&table)
+    }
+}
+
+crate::bindings::macros::tabular_methods!(
+    PyMonteCarloBreachResult,
+    "MonteCarloBreachResult",
+    module = "finstack_quant.statements._monte_carlo",
+    index = "period"
+);
+
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._monte_carlo", "MonteCarloResults")]
 #[pyclass(
     name = "MonteCarloResults",

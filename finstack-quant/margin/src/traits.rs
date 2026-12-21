@@ -20,9 +20,10 @@ use finstack_quant_core::money::Money;
 ///
 /// - [`Self::mtm_for_vm`] returns the current mark-to-market in instrument or
 ///   reporting currency units, not basis points.
-/// - [`Self::im_exposure_base`] returns an explicit regulatory notional,
-///   CCP scan-risk proxy, or other methodology-specific exposure base for
-///   percentage-of-exposure IM calculators. It must not fall back to current
+/// - [`Self::regulatory_notional`] returns the effective notional schedule IM
+///   scales; [`Self::im_exposure_base`] returns an explicit CCP scan-risk
+///   proxy, collateral value or other methodology-specific exposure base for
+///   the CCP-proxy and haircut IM calculators. It must not fall back to current
 ///   MtM unless that is explicitly the regulatory exposure input for the
 ///   instrument.
 /// - [`Self::simm_sensitivities`] must return sensitivities in the units
@@ -85,6 +86,27 @@ pub trait Marginable: Send + Sync {
     /// accidentally receive non-SIMM percentage IM without supplying a proper
     /// exposure base or an external IM source.
     fn im_exposure_base(&self, _market: &MarketContext, _as_of: Date) -> Result<Option<Money>> {
+        Ok(None)
+    }
+
+    /// Get the regulatory notional the BCBS-IOSCO schedule IM scales.
+    ///
+    /// The trade's effective notional in its own currency, independent of the
+    /// market: for a bullet swap, CDS or total return swap its contract
+    /// notional, for a CDS index its outstanding notional. Unlike
+    /// [`Self::im_exposure_base`] it is not a CCP scan-risk or collateral
+    /// base, so CCP-proxy and haircut IM never read it.
+    ///
+    /// # Default behavior
+    ///
+    /// Returns `Ok(None)`, so schedule IM fails closed for a trade that does
+    /// not state its regulatory notional.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the notional cannot be formed (for example a
+    /// non-finite outstanding amount).
+    fn regulatory_notional(&self) -> Result<Option<Money>> {
         Ok(None)
     }
 }

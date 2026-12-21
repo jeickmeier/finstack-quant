@@ -4,6 +4,7 @@ use crate::metrics::PortfolioMetrics;
 use crate::valuation::PortfolioValuation;
 use finstack_quant_core::Result;
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableColumnRole, TableEnvelope};
+use finstack_quant_core::wire::serde_label;
 use finstack_quant_valuations::metrics::{MetricAggregation, MetricId, MetricUnit};
 
 /// Export position values to a table envelope.
@@ -170,7 +171,8 @@ pub fn metrics_to_table(metrics: &PortfolioMetrics) -> Result<TableEnvelope> {
     let mut position_ids: Vec<String> = Vec::with_capacity(row_count);
     let mut currencies = Vec::with_capacity(row_count);
     let mut units = Vec::with_capacity(row_count);
-    let mut bases = Vec::with_capacity(row_count);
+    let mut aggregations = Vec::with_capacity(row_count);
+    let mut shocks = Vec::with_capacity(row_count);
     let mut values: Vec<f64> = Vec::with_capacity(row_count);
 
     for (position_id, position_metrics) in &metrics.by_position {
@@ -194,12 +196,8 @@ pub fn metrics_to_table(metrics: &PortfolioMetrics) -> Result<TableEnvelope> {
                     .then(|| position_metrics.currency.to_string()),
             );
             units.push(unit.to_string());
-            bases.push(
-                basis
-                    .map(serde_json::to_string)
-                    .transpose()
-                    .map_err(|e| finstack_quant_core::Error::Validation(e.to_string()))?,
-            );
+            aggregations.push(basis.map(|b| serde_label(&b.aggregation)).transpose()?);
+            shocks.push(basis.map(|b| serde_label(&b.shock)).transpose()?);
             values.push(*value);
         }
     }
@@ -216,7 +214,9 @@ pub fn metrics_to_table(metrics: &PortfolioMetrics) -> Result<TableEnvelope> {
                 .with_role(TableColumnRole::Measure),
             TableColumn::new("unit", TableColumnData::String(units))
                 .with_role(TableColumnRole::Attribute),
-            TableColumn::new("basis", TableColumnData::NullableString(bases))
+            TableColumn::new("aggregation", TableColumnData::NullableString(aggregations))
+                .with_role(TableColumnRole::Attribute),
+            TableColumn::new("shock", TableColumnData::NullableString(shocks))
                 .with_role(TableColumnRole::Attribute),
         ],
         TableEnvelope::metadata_with_layout("long", "portfolio_metrics"),
@@ -227,7 +227,8 @@ pub fn metrics_to_table(metrics: &PortfolioMetrics) -> Result<TableEnvelope> {
 ///
 /// One row per compatible basis and horizon, including labelled incomplete
 /// groups. Only rows with `complete` set have an unambiguous key-only total.
-/// Basis and missing holding identifiers are encoded as JSON. Currency is
+/// The metric basis is split into its `aggregation` and `shock` labels;
+/// missing holding identifiers are encoded as JSON. Currency is
 /// present only for monetary groups. Counts identify degraded positions,
 /// structurally inapplicable requests and non-finite observations.
 ///
@@ -250,7 +251,8 @@ pub fn aggregated_metrics_to_table(metrics: &PortfolioMetrics) -> Result<TableEn
         })
     };
     let n = metrics.aggregated.len() + metrics.subtotals.values().map(Vec::len).sum::<usize>();
-    let mut bases = Vec::with_capacity(n);
+    let mut aggregations = Vec::with_capacity(n);
+    let mut shocks = Vec::with_capacity(n);
     let mut currencies = Vec::with_capacity(n);
     let mut horizons = Vec::with_capacity(n);
     let mut missing = Vec::with_capacity(n);
@@ -262,10 +264,8 @@ pub fn aggregated_metrics_to_table(metrics: &PortfolioMetrics) -> Result<TableEn
     let mut skipped: Vec<u32> = Vec::with_capacity(n);
 
     for (metric_id, agg_metric) in metrics.groups() {
-        bases.push(
-            serde_json::to_string(&agg_metric.basis)
-                .map_err(|e| finstack_quant_core::Error::Validation(e.to_string()))?,
-        );
+        aggregations.push(serde_label(&agg_metric.basis.aggregation)?);
+        shocks.push(serde_label(&agg_metric.basis.shock)?);
         currencies.push(agg_metric.currency.map(|currency| currency.to_string()));
         horizons.push(agg_metric.theta_period_days);
         missing.push(
@@ -308,7 +308,9 @@ pub fn aggregated_metrics_to_table(metrics: &PortfolioMetrics) -> Result<TableEn
             .with_role(TableColumnRole::Attribute),
             TableColumn::new("values_skipped", TableColumnData::UInt32(skipped))
                 .with_role(TableColumnRole::Attribute),
-            TableColumn::new("basis", TableColumnData::String(bases))
+            TableColumn::new("aggregation", TableColumnData::String(aggregations))
+                .with_role(TableColumnRole::Attribute),
+            TableColumn::new("shock", TableColumnData::String(shocks))
                 .with_role(TableColumnRole::Attribute),
             TableColumn::new("currency", TableColumnData::NullableString(currencies))
                 .with_role(TableColumnRole::Attribute),

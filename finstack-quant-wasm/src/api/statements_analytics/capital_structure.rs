@@ -106,6 +106,23 @@ pub fn recovery_waterfall(
     )
 }
 
+/// One row per recovery valuation case (mirrors Rust `RecoveryWaterfallReport::cases_table`).
+///
+/// Twin of Python `RecoveryWaterfallReport.cases_table`.
+/// @param report - `RecoveryWaterfallReport` plain object or JSON string returned by `recoveryWaterfall`.
+/// @returns `TableEnvelope` with columns `case`, `enterprise_value`, `admin_costs`, `eligible_cash`, `distributable_value`, `total_claims`, `total_recovered`, `total_recovery_fraction` (null without claims), `residual_equity_value` (amounts in the report currency) and `fulcrum` (fulcrum tranche ids joined by `", "`).
+/// @throws Error with kind `validation` if `report` does not match the `RecoveryWaterfallReport` schema.
+#[wasm_bindgen(js_name = recoveryWaterfallCasesTable, unchecked_return_type = "TableEnvelope")]
+pub fn recovery_waterfall_cases_table(
+    #[wasm_bindgen(
+        unchecked_param_type = "generated.statements_analytics.RecoveryWaterfallReport | string"
+    )]
+    report: JsValue,
+) -> Result<JsValue, JsValue> {
+    let report: RecoveryWaterfallReport = from_js_json(&report, "report")?;
+    crate::utils::to_js_table_numeric(&report.cases_table())
+}
+
 /// Long-format recovery waterfall table across all cases and tranches (mirrors Rust `RecoveryWaterfallReport::to_table`).
 ///
 /// Twin of Python `RecoveryWaterfallReport.to_arrow` / `to_pandas`.

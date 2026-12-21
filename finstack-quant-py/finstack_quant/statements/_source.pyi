@@ -6,6 +6,8 @@ from typing import Any
 import pandas as pd
 import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
+from finstack_quant._wire.statements import SourceMappingDict
+from finstack_quant.core.table import ArrowTable
 
 class SourceTable(_FactoryOnly):
     """A borrower's statements as reported: one section per table.
@@ -281,6 +283,79 @@ class SourceTable(_FactoryOnly):
         ...
 
     def __repr__(self) -> str: ...
+    def to_arrow(self) -> ArrowTable:
+        """
+        The layout, one row per section, as an :class:`~finstack_quant.core.table.ArrowTable`.
+
+        Returns
+        -------
+        ArrowTable
+            Columns ``section`` (id), ``columns`` (headers joined by ``", "``) and ``rows`` (row count).
+
+        Raises
+        ------
+        ValueError
+            If the table cannot be built.
+        """
+        ...
+
+    def to_pandas(self) -> pd.DataFrame:
+        """
+        The layout, one row per section, as a ``pandas.DataFrame``.
+
+        Returns
+        -------
+        pd.DataFrame
+            Columns ``section`` (id), ``columns`` (headers joined by ``", "``) and ``rows`` (row count).
+
+        Raises
+        ------
+        ImportError
+            If ``pandas`` is not installed.
+
+        Examples
+        --------
+        >>> from finstack_quant.statements import SourceTable
+        >>> table = SourceTable.from_rows("income", ["FY24", "FY23"], [("Revenue", [10.0, 9.0])])
+        >>> table.to_pandas().to_dict("records")
+        [{'section': 'income', 'columns': 'FY24, FY23', 'rows': 1}]
+        """
+        ...
+
+    def to_polars(self) -> pl.DataFrame:
+        """
+        The layout, one row per section, as a ``polars.DataFrame``.
+
+        Returns
+        -------
+        pl.DataFrame
+            The same columns as :meth:`to_pandas`.
+
+        Raises
+        ------
+        ImportError
+            If ``polars`` is not installed.
+        """
+        ...
+
+    def to_pyarrow(self) -> Any:
+        """
+        The layout, one row per section, as a ``pyarrow.Table``.
+
+        Returns
+        -------
+        pyarrow.Table
+            The same columns as :meth:`to_pandas`.
+
+        Raises
+        ------
+        ImportError
+            If ``pyarrow`` is not installed.
+        """
+        ...
+
+    def __arrow_c_stream__(self, requested_schema: Any | None = None) -> Any: ...
+    def __arrow_c_schema__(self) -> Any: ...
     def __reduce__(self) -> tuple[object, tuple[str]]:
         """Return the reconstruction callable and its arguments for pickle.
 
@@ -291,7 +366,7 @@ class SourceTable(_FactoryOnly):
         """
         ...
 
-class SourceMapping(_FactoryOnly):
+class SourceMapping:
     """How one borrower's reported layout maps onto a taxonomy.
 
     The saved, reviewable record of a borrower's layout: the period of each
@@ -412,6 +487,40 @@ class SourceMapping(_FactoryOnly):
     ('corporate', 1000.0, [{'header': 'FY2024', 'period': '2024'}])
 
     """
+
+    def __init__(self, mapping: SourceMappingDict) -> None:
+        """Build and validate a mapping from its document.
+
+        Parameters
+        ----------
+        mapping : SourceMappingDict
+            The mapping document described above, as a dict: ``taxonomy``,
+            optional ``scale``, ``currency``, ``available_on``,
+            ``number_format``, ``dash``, ``tie_out_tolerance``, ``sections``,
+            and the ``columns`` and ``rows`` entries.
+
+        Raises
+        ------
+        ValueError
+            If the document has an unknown key, a malformed entry, or breaks
+            a rule above (a row with more than one of ``to``, ``kind`` and
+            ``ignore``, a column entry with neither a period nor an ignore
+            reason, a total mapped to the same item as one of its rows).
+
+        Examples
+        --------
+        >>> from finstack_quant.statements import SourceMapping
+        >>> mapping = SourceMapping({
+        ...     "taxonomy": "corporate",
+        ...     "scale": 1000,
+        ...     "currency": "USD",
+        ...     "columns": [{"header": "FY2024", "period": "2024"}],
+        ...     "rows": [{"source": "Total net sales", "section": "income", "to": "revenue"}],
+        ... })
+        >>> mapping.currency, mapping.rows[0]["to"]
+        ('USD', 'revenue')
+        """
+        ...
 
     @property
     def taxonomy(self) -> str:
@@ -822,6 +931,82 @@ class MappingDiff(_FactoryOnly):
 
     def __eq__(self, other: object) -> bool: ...
     def __repr__(self) -> str: ...
+    def to_arrow(self) -> ArrowTable:
+        """
+        One row per change as an :class:`~finstack_quant.core.table.ArrowTable`.
+
+        Returns
+        -------
+        ArrowTable
+            Columns ``change`` (``"new column"``, ``"column gone"``, ``"new row"``, ``"row gone"`` or ``"section gone"``), ``label`` (header, row label or section id), ``section`` (null for a column entry covering every section) and ``was`` (a gone row's item, kind or ``"ignored: <reason>"``; null otherwise), new columns first, then gone columns, new rows, gone rows and gone sections.
+
+        Raises
+        ------
+        ValueError
+            If the table cannot be built.
+        """
+        ...
+
+    def to_pandas(self) -> pd.DataFrame:
+        """
+        One row per change as a ``pandas.DataFrame``.
+
+        Returns
+        -------
+        pd.DataFrame
+            Columns ``change`` (``"new column"``, ``"column gone"``, ``"new row"``, ``"row gone"`` or ``"section gone"``), ``label`` (header, row label or section id), ``section`` (null for a column entry covering every section) and ``was`` (a gone row's item, kind or ``"ignored: <reason>"``; null otherwise), new columns first, then gone columns, new rows, gone rows and gone sections.
+
+        Raises
+        ------
+        ImportError
+            If ``pandas`` is not installed.
+
+        Examples
+        --------
+        >>> from finstack_quant.statements import MappingDiff
+        >>> diff = MappingDiff.from_json(
+        ...     '{"new_rows":[{"source":"Leases","section":"balance","occurrence":1,"row":4}],'
+        ...     '"gone_rows":[],"new_columns":[],"gone_columns":[],"gone_sections":[]}'
+        ... )
+        >>> diff.to_pandas()[["change", "label", "section"]].to_dict("records")
+        [{'change': 'new row', 'label': 'Leases', 'section': 'balance'}]
+        """
+        ...
+
+    def to_polars(self) -> pl.DataFrame:
+        """
+        One row per change as a ``polars.DataFrame``.
+
+        Returns
+        -------
+        pl.DataFrame
+            The same columns as :meth:`to_pandas`.
+
+        Raises
+        ------
+        ImportError
+            If ``polars`` is not installed.
+        """
+        ...
+
+    def to_pyarrow(self) -> Any:
+        """
+        One row per change as a ``pyarrow.Table``.
+
+        Returns
+        -------
+        pyarrow.Table
+            The same columns as :meth:`to_pandas`.
+
+        Raises
+        ------
+        ImportError
+            If ``pyarrow`` is not installed.
+        """
+        ...
+
+    def __arrow_c_stream__(self, requested_schema: Any | None = None) -> Any: ...
+    def __arrow_c_schema__(self) -> Any: ...
     def __reduce__(self) -> tuple[object, tuple[str]]:
         """Return the reconstruction callable and its arguments for pickle.
 

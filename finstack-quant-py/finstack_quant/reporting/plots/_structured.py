@@ -19,7 +19,7 @@ from __future__ import annotations
 from math import nan
 from typing import TYPE_CHECKING, Literal
 
-from ._style import _MUTED, _SECONDARY, _axes, _format_path, _heatmap, _waterfall
+from ._style import _MUTED, _SECONDARY, _axes, _format_path, _heatmap, _money_axis, _scale, _waterfall
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -317,8 +317,76 @@ def payment_waterfall(diagnostics: SimulationDiagnostics, *, period: int = 0, ax
         labels.append("Retained principal")
         amounts.append(float(transfer["amount"]))
     title = f"Payment waterfall · {flow['payment_date']}"
-    ax = _axes(ax, title=title, xlabel="Payment tier", ylabel=f"Cash ({currency})")
+    factor, suffix = _scale([*amounts, float(remaining["amount"])])
+    ax = _axes(ax, title=title, xlabel="Payment tier", ylabel=f"Cash ({currency}{suffix})")
+    _money_axis(ax, factor)
     return _waterfall(ax, labels, amounts, ("Remaining", float(remaining["amount"])), opening=True)
+
+
+def pool_balances(diagnostics: SimulationDiagnostics, *, ax: Axes | None = None) -> Axes:
+    """Follow the collateral balance and every funded deal account through the simulation.
+
+    Parameters
+    ----------
+    diagnostics : SimulationDiagnostics
+        Deal simulation with the engine's end-of-period balances. The reserve,
+        spread and funding accounts appear only when they hold cash at some
+        point.
+    ax : Axes or None
+        Destination axes. Omit to create a figure.
+
+    Returns:
+    -------
+    Axes
+        Balances held from each payment date to the next, in the deal currency.
+        Amounts from one million read in millions or billions, as the axis
+        label states.
+
+    Raises:
+    ------
+    ValueError
+        If there are no periods or the engine cannot export the period table.
+    ImportError
+        If Matplotlib is unavailable.
+
+    Examples:
+    --------
+    >>> from matplotlib.figure import Figure
+    >>> from finstack_quant.core.market_data import DiscountCurve, MarketContext
+    >>> from finstack_quant.reporting import plots
+    >>> from finstack_quant.valuations.instruments import StructuredCredit
+    >>> deal = StructuredCredit.example()
+    >>> market = MarketContext().insert(DiscountCurve.flat(deal.discount_curve_id, deal.closing_date, 0.04, "act_365f"))
+    >>> run = deal.run_simulation(market, deal.closing_date)
+    >>> plots.pool_balances(run.diagnostics, ax=Figure().subplots()).lines[0].get_label()
+    'Collateral'
+    """
+    import numpy as np
+
+    table = diagnostics.to_arrow().to_dict()
+    dates = np.asarray(table["date"], dtype="datetime64[D]")
+    if not dates.size:
+        raise ValueError("No payment periods in this simulation.")
+    names = {
+        "pool_balance": "Collateral",
+        "reserve_balance": "Reserve",
+        "spread_account": "Spread account",
+        "funding_account": "Funding account",
+    }
+    series = {
+        label: table[column]
+        for column, label in names.items()
+        if column == "pool_balance" or any(value for value in table[column])
+    }
+    currency = diagnostics.periods[0]["defaults"]["currency"]
+    factor, suffix = _scale(v for values in series.values() for v in values)
+    ax = _axes(
+        ax, title="Collateral and account balances", xlabel="Payment date", ylabel=f"Balance ({currency}{suffix})"
+    )
+    _money_axis(ax, factor)
+    for label, values in series.items():
+        ax.step(dates, values, where="post", label=label)
+    return _format_path(ax, percent=False)
 
 
 def tranche_cashflows(flows: TrancheCashflows, *, ax: Axes | None = None) -> Axes:
@@ -369,7 +437,9 @@ def tranche_cashflows(flows: TrancheCashflows, *, ax: Axes | None = None) -> Axe
     interest, principal = table["interest"], table["principal"]
     bottoms = [i if (i >= 0) == (p >= 0) else 0.0 for i, p in zip(interest, principal, strict=True)]
     title = f"Tranche payments · {flows.tranche_id}"
-    ax = _axes(ax, title=title, xlabel="Payment date", ylabel=f"Cash ({flows.final_balance.currency})")
+    factor, suffix = _scale([*interest, *principal])
+    ax = _axes(ax, title=title, xlabel="Payment date", ylabel=f"Cash ({flows.final_balance.currency}{suffix})")
+    _money_axis(ax, factor)
     ax.bar(dates, interest, width=widths, label="Interest")
     ax.bar(dates, principal, width=widths, bottom=bottoms, label="Principal")
     return _format_path(ax, percent=False)

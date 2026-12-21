@@ -526,6 +526,33 @@
    "mutates_instruments": true
   },
   {
+   "py": "structured_credit_assumptions",
+   "args": [],
+   "kwargs": {
+    "default_spec": {
+     "curve": "constant",
+     "cdr": 0.05
+    },
+    "recovery_spec": {
+     "rate": 0.25,
+     "recovery_lag": 6
+    }
+   },
+   "expected": {
+    "kind": "structured_credit_assumptions",
+    "default_spec": {
+     "curve": "constant",
+     "cdr": 0.05
+    },
+    "recovery_spec": {
+     "rate": 0.25,
+     "recovery_lag": 6
+    }
+   },
+   "requires_instruments": true,
+   "mutates_instruments": true
+  },
+  {
    "py": "hierarchy_curve_parallel_bp",
    "args": [
     "discount",

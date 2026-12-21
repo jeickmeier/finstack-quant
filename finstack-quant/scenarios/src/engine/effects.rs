@@ -142,6 +142,7 @@ fn generate_effects(
         | OperationSpec::InstrumentSpreadBpByAttr { .. }
         | OperationSpec::AssetCorrelationPts { .. }
         | OperationSpec::PrepayDefaultCorrelationPts { .. }
+        | OperationSpec::StructuredCreditAssumptions { .. }
         | OperationSpec::TimeRollForward { .. }
         | OperationSpec::HierarchyCurveParallelBp { .. }
         | OperationSpec::HierarchyCommodityCurveParallelPct { .. }
@@ -197,6 +198,7 @@ fn market_target_for_id(op: &OperationSpec, id: &CurveId) -> Option<ScenarioMark
         | OperationSpec::InstrumentSpreadBpByAttr { .. }
         | OperationSpec::AssetCorrelationPts { .. }
         | OperationSpec::PrepayDefaultCorrelationPts { .. }
+        | OperationSpec::StructuredCreditAssumptions { .. }
         | OperationSpec::HierarchyCurveParallelBp { .. }
         | OperationSpec::HierarchyCommodityCurveParallelPct { .. }
         | OperationSpec::HierarchyVolSurfaceParallelPct { .. }
@@ -291,6 +293,7 @@ fn requested_shock(op: &OperationSpec) -> Option<ShockMagnitude> {
         OperationSpec::StmtForecastPercent { .. }
         | OperationSpec::StmtForecastAssign { .. }
         | OperationSpec::RateBinding { .. }
+        | OperationSpec::StructuredCreditAssumptions { .. }
         | OperationSpec::HierarchyCurveParallelBp { .. }
         | OperationSpec::HierarchyCommodityCurveParallelPct { .. }
         | OperationSpec::HierarchyVolSurfaceParallelPct { .. }

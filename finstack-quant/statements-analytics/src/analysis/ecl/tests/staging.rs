@@ -4,6 +4,7 @@ use crate::analysis::{PdTermStructure, QualitativeFlags, RawPdCurve, classify_st
 fn base_exposure() -> Exposure {
     Exposure {
         id: "EXP-001".to_string(),
+        currency: finstack_quant_core::currency::Currency::USD,
         segments: vec!["corporate".to_string()],
         ead: 1_000_000.0,
         eir: 0.05,

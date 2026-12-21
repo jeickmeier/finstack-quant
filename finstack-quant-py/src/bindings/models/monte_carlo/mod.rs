@@ -15,7 +15,7 @@
 mod engine;
 mod greeks;
 mod pricers;
-mod results;
+pub(crate) mod results;
 
 use crate::bindings::pydoc::pydoc;
 use pyo3::prelude::*;

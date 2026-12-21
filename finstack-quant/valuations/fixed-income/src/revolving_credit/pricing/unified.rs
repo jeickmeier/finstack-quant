@@ -190,13 +190,15 @@ impl Pricer for RevolvingCreditPricer {
                     .and_then(|()| Self::require_default_model_for_contingent_exposure(facility))
                     .and_then(|()| Self::price_monte_carlo(facility, market, as_of))
                     .map_err(|e| PricingError::from_core(e, ctx))?;
-                Ok(
-                    ValuationResult::stamped(facility.id.as_str(), as_of, details.pv.mean)
-                        .with_metric_seed(Arc::new(DrawCost(
-                            details.draw_option_cost.mean.amount(),
-                        )))
-                        .with_details(ValuationDetails::RevolvingCredit(details)),
-                )
+                let mut result =
+                    ValuationResult::stamped(facility.id.as_str(), as_of, details.pv.mean);
+                finstack_quant_valuations_core::instruments::pricing::monte_carlo::attach_mc_diagnostics(
+                    &mut result,
+                    &details.pv,
+                );
+                Ok(result
+                    .with_metric_seed(Arc::new(DrawCost(details.draw_option_cost.mean.amount())))
+                    .with_details(ValuationDetails::RevolvingCredit(details)))
             }
             _ => Err(PricingError::model_failure_with_context(
                 format!("Unsupported model for RevolvingCredit: {}", self.model),

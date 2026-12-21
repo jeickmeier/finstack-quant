@@ -15,7 +15,7 @@ mod validation;
 
 pub use evaluation::{
     ardl, combine_forecasts, conditional_var, evaluate_events, evaluate_forecasts,
-    explain_forecast, nowcast, predict_ardl, sample, simulate_ardl,
+    explain_forecast, nowcast, predict_ardl, sample, simulate_ardl, splice_drivers,
 };
 pub use macro_models::{
     arima, balance, bellman, correlogram, decompose, equilibrium, inverse_transform, kalman,

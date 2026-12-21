@@ -13,7 +13,8 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
 from itertools import accumulate
-from typing import TYPE_CHECKING, Literal
+from math import isfinite
+from typing import TYPE_CHECKING, Literal, override
 
 from finstack_quant.reporting._theme import (
     _ADVERSE,
@@ -121,10 +122,97 @@ def _format_path(ax: Axes, *, percent: bool = True) -> Axes:
     return ax
 
 
-def _amount(value: float, *, sign: bool = False) -> str:
-    """Write an amount for a label: whole units from 1,000 up, four significant digits below."""
+def _amount(value: float, *, sign: bool = False, factor: float = 1.0) -> str:
+    """Write an amount for a label: two decimals in millions or billions, else whole units from 1,000 up."""
     plus = "+" if sign else ""
-    return f"{value:{plus},.0f}" if abs(value) >= 1_000 else f"{value:{plus},.4g}"
+    value /= factor
+    if factor > 1:
+        return f"{value:{plus}z,.2f}"
+    return f"{value:{plus}z,.0f}" if abs(value) >= 1_000 else f"{value:{plus}z,.4g}"
+
+
+_SUFFIXES = {1.0: "", 1e6: " m", 1e9: " bn"}
+
+
+def _scale(values: Iterable[float | None]) -> tuple[float, str]:
+    """Choose the display factor and label suffix for monetary amounts from their largest magnitude.
+
+    Amounts below one million keep whole units; larger ones read in millions
+    or billions. Only tick and label text change, never the plotted data.
+
+    Examples:
+    --------
+    >>> from finstack_quant.reporting.plots._style import _scale
+    >>> _scale([2_500.0, -900.0]), _scale([210_360_000.0]), _scale([4.2e9])
+    ((1.0, ''), (1000000.0, ' m'), (1000000000.0, ' bn'))
+    """
+    peak = max((abs(v) for v in values if v is not None and isfinite(v)), default=0.0)
+    if peak >= 1e9:
+        return 1e9, " bn"
+    if peak >= 1e6:
+        return 1e6, " m"
+    return 1.0, ""
+
+
+def _unit(values: Iterable[float], currency: object, unit: str | None) -> tuple[float, str]:
+    """Return the display factor and label unit: a caller's unit unscaled, else the currency with its scale."""
+    if unit:
+        return 1.0, unit
+    factor, suffix = _scale(values)
+    return factor, f"{currency}{suffix}"
+
+
+def _money_axis_drawn(ax: Axes, label: str) -> None:
+    """Scale a drawn vertical amount axis from its data extent, for stacks that exceed any single amount."""
+    factor, suffix = _scale(ax.dataLim.intervaly)
+    if suffix and ax.get_ylabel() == label:
+        ax.yaxis.label.set_text(f"{label[:-1]}{suffix})" if label.endswith(")") else f"{label}{suffix}")
+    _money_axis(ax, factor)
+
+
+def _money_axis(ax: Axes, factor: float, *, axis: Literal["x", "y"] = "y") -> float:
+    """Write amount ticks divided by the display factor with thousands separators, never offsets or exponents.
+
+    Call after _axes with the factor whose suffix the label carries. The axis
+    keeps the scale of an earlier Finstack amount chart, as an overlay or a
+    shared axis does, and rewrites this panel's own label to that scale. A
+    caller's label without the suffix keeps whole units. Returns the factor
+    in effect, for bar and cell labels.
+    """
+    from matplotlib.ticker import Formatter
+
+    target = ax.xaxis if axis == "x" else ax.yaxis
+    label = target.label.get_text()
+    earlier = getattr(target.get_major_formatter(), "finstack_factor", None)
+    if earlier is not None:
+        # This panel's label carries this call's suffix; restate it at the scale the axis keeps.
+        if earlier != factor and _SUFFIXES[factor] and _SUFFIXES[factor] in label:
+            target.label.set_text(label.replace(_SUFFIXES[factor], _SUFFIXES[earlier], 1))
+        elif earlier != factor and not _SUFFIXES[factor] and _SUFFIXES[earlier] not in label:
+            suffix = _SUFFIXES[earlier]
+            target.label.set_text(f"{label[:-1]}{suffix})" if label.endswith(")") else f"{label}{suffix}")
+        factor = earlier
+    elif _SUFFIXES[factor] not in label:
+        factor = 1.0
+
+    class _Amounts(Formatter):
+        decimals = 0
+        finstack_factor = factor
+
+        def set_locs(self, locs: list[float]) -> None:
+            super().set_locs(locs)
+            scaled = [loc / factor for loc in locs]
+            # Use the fewest decimals that write every tick exactly, so 0.5 steps never print as 0, 0, 1, 1.
+            self.decimals = next(
+                (d for d in range(7) if all(abs(round(v, d) - v) <= 1e-9 * max(1.0, abs(v)) for v in scaled)), 6
+            )
+
+        @override
+        def __call__(self, x: float, pos: int | None = None) -> str:
+            return f"{x / factor:z,.{self.decimals}f}"
+
+    target.set_major_formatter(_Amounts())
+    return factor
 
 
 def _period_ticks(ax: Axes, labels: list[str]) -> None:
@@ -176,8 +264,9 @@ def _heatmap(
     *,
     limit: float | None,
     fmt: str = ".2f",
+    factor: float = 1.0,
 ) -> Axes:
-    """Use a symmetric scale for signed data and a sequential scale for levels."""
+    """Use a symmetric scale for signed data and a sequential scale for levels; cell text shows value / factor."""
     import numpy as np
 
     data = np.asarray(values, dtype=float)
@@ -220,7 +309,7 @@ def _heatmap(
                 ax.text(
                     j,
                     i,
-                    format(value, fmt),
+                    format(value / factor, fmt),
                     ha="center",
                     va="center",
                     fontsize=9 if nx <= 6 else 8,

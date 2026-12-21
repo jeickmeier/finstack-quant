@@ -100,6 +100,9 @@ getters!(JsCdsOption, "CdsOption", |i| {
         /// Settled cumulative index loss since option inception.
         /// @returns Decimal fraction of original index notional.
         realized_loss as realizedLoss: "number" => json(i.realized_loss),
+        /// Number of names in the original index pool.
+        /// @returns The count, or `null` for a single name or when unset.
+        num_constituents as numConstituents: "NonNullable<generated.valuations.CdsOption['num_constituents']> | null" => json(i.num_constituents),
         /// Running coupon of the underlying CDS in basis points.
         /// @returns The coupon, or `null` when the strike spread is the coupon.
         coupon_bp as couponBp: "number | null" => opt_dec(i.coupon_bp),
@@ -252,6 +255,11 @@ setters!(JsCdsOptionBuilder, "CdsOptionBuilder", {
         /// @returns The builder, for chaining.
         /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if the builder was already consumed by `build()`.
         realized_loss as realizedLoss: "number" => js_f64,
+        /// Set the number of names in the original index pool.
+        /// @param value - Pool size, e.g. `125` for CDX.NA.IG; each name is `1 / value` of the original notional. Needed only for `jump_to_default` on an index option; pricing does not read it. Omit for a single name.
+        /// @returns The builder, for chaining.
+        /// @throws Error - Throws with kind `invalid_type` if `value` has the wrong JavaScript type, and kind `validation` if it cannot be converted or the builder was already consumed by `build()`.
+        num_constituents as numConstituents: "number" => js_uint,
         /// Set the running coupon of the underlying CDS.
         /// @param value - Coupon in basis points (`100` for CDX.NA.IG, `500` for CDX.NA.HY); when never set the strike spread is the coupon.
         /// @returns The builder, for chaining.

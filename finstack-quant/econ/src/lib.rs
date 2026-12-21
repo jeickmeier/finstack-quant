@@ -123,8 +123,8 @@ pub use forecast::nowcast::{
     Release, nowcast,
 };
 pub use forecast::scenarios::{
-    ConditionalVarFit, ConditionalVarSpec, InitialMoments, MacroPath, Restriction,
-    RestrictionResult, Scenario, conditional_var,
+    ConditionalVarFit, ConditionalVarSpec, DriverSpliceSpec, InitialMoments, MacroPath,
+    Restriction, RestrictionResult, Scenario, conditional_var, splice_drivers,
 };
 pub use forecast::simulation::{
     ArdlSimulation, ArdlSimulationSpec, ArdlSimulationStep, PredictiveDistribution,

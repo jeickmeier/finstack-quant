@@ -341,13 +341,43 @@ class PortfolioMetrics(_FactoryOnly):
         Returns
         -------
         ArrowTable
-            One row per bucket in aggregation order with columns ``components``
-            (JSON-serialized list of ordered identifiers), ``total`` (in portfolio
-            base currency and the metric's risk units) and ``by_entity``
-            (JSON-serialized entity totals). Each row also carries its basis,
-            optional currency, theta period, JSON-encoded missing holdings and a
-            boolean ``complete`` flag for eligibility as a key-only total.
-            Empty results retain the same columns.
+            One row per bucket in aggregation order. The decoded key
+            components become text columns ``component_1`` ... ``component_k``
+            (``k`` the most any row has, at least one; null where a row has
+            fewer): for ``bucketed_dv01::USD-OIS::10y`` the curve ``USD-OIS``
+            and the tenor ``10y``. Then ``total`` (in portfolio base currency
+            and the metric's risk units), ``by_entity`` (JSON-serialized entity
+            totals), the basis as ``aggregation`` (e.g. ``native_money``) and
+            ``shock`` (e.g. ``direct_rate``, ``rate_quote``), optional
+            ``currency``, ``theta_period_days``, JSON-encoded
+            ``missing_positions`` and a boolean ``complete`` flag for
+            eligibility as a key-only total. Empty results keep one
+            ``component_1`` column and the others.
+
+        Examples
+        --------
+        >>> import json
+        >>> from finstack_quant.portfolio import PortfolioMetrics
+        >>> basis = {"aggregation": "native_money", "shock": "direct_rate"}
+        >>> metrics = PortfolioMetrics.from_json(
+        ...     json.dumps({
+        ...         "aggregated": {
+        ...             "bucketed_dv01::USD-OIS::10y": {
+        ...                 "metric_id": "bucketed_dv01::USD-OIS::10y",
+        ...                 "basis": basis,
+        ...                 "currency": "USD",
+        ...                 "total": -1.0,
+        ...                 "by_entity": {},
+        ...             }
+        ...         },
+        ...         "by_position": {},
+        ...     })
+        ... )
+        >>> [
+        ...     (r["component_1"], r["component_2"], r["shock"], r["total"])
+        ...     for r in metrics.bucketed_table("bucketed_dv01").to_records()
+        ... ]
+        [('USD-OIS', '10y', 'direct_rate', -1.0)]
 
         Raises
         ------
@@ -364,8 +394,10 @@ class PortfolioMetrics(_FactoryOnly):
         Returns
         -------
         ArrowTable
-            Metric key, total, basis, optional currency and theta horizon,
-            completeness counts, missing position IDs encoded as JSON, and
+            Metric key, total, completeness counts, the basis as
+            ``aggregation`` (e.g. ``native_money``) and ``shock`` (e.g.
+            ``direct_rate``, ``rate_quote``, ``z_spread``), optional currency
+            and theta horizon, missing position IDs encoded as JSON, and
             ``complete`` indicating eligibility for key-only lookup.
 
         Raises
@@ -426,6 +458,48 @@ class PortfolioMetrics(_FactoryOnly):
     def __arrow_c_stream__(self, requested_schema: object | None = None) -> object: ...
     def __arrow_c_schema__(self) -> object: ...
     def _repr_html_(self) -> str | None: ...
+    def position_metrics_table(self, metrics: list[str]) -> ArrowTable:
+        """Present the requested metrics per position, one row per position and one column per metric.
+
+        Parameters
+        ----------
+        metrics : list[str]
+            Canonical metric keys to show as columns, in column order, such as
+            ``"dv01"``, ``"cs01"`` or ``"bucketed_dv01::USD-OIS::10y"``.
+
+        Returns
+        -------
+        ArrowTable
+            Columns ``position_id``, ``currency`` (the position's native
+            currency) and one float column per requested key, named by it:
+            the position's value of that metric (size-linear measures
+            position-sized in the native currency, ratios and levels per
+            unit), null where the position has none (inapplicable, failed or
+            not computed). Rows follow position order.
+
+        Raises
+        ------
+        ValueError
+            If a key is not a canonical metric key or repeats.
+
+        Examples
+        --------
+        >>> import json
+        >>> from finstack_quant.portfolio import PortfolioMetrics
+        >>> metrics = PortfolioMetrics.from_json(
+        ...     json.dumps({
+        ...         "aggregated": {},
+        ...         "by_position": {
+        ...             "BOND": {"currency": "USD", "metrics": {"dv01": -8.0, "cs01": -3.0}},
+        ...             "SWAP": {"currency": "EUR", "metrics": {"dv01": 5.0}},
+        ...         },
+        ...     })
+        ... )
+        >>> metrics.position_metrics_table(["dv01", "cs01"]).to_records()
+        [{'position_id': 'BOND', 'currency': 'USD', 'dv01': -8.0, 'cs01': -3.0}, {'position_id': 'SWAP', 'currency': 'EUR', 'dv01': 5.0, 'cs01': None}]
+        """
+        ...
+
     def to_position_table(self) -> ArrowTable:
         """
         Export the raw per-position metric values in long format as an
@@ -436,8 +510,9 @@ class PortfolioMetrics(_FactoryOnly):
         Built from the canonical Rust ``metrics_to_table`` envelope so the
         table cannot drift from the Rust table export.
 
-        Each row records the metric and holding IDs, value, unit, optional
-        monetary currency and JSON-encoded basis when declared.
+        Each row records the metric and holding IDs, optional monetary
+        currency, value, unit and, when declared, the basis as
+        ``aggregation`` and ``shock`` labels (null otherwise).
 
         Returns
         -------

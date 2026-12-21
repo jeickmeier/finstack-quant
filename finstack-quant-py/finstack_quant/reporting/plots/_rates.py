@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Literal
 
-from ._style import _INK, _MUTED, _axes, _closing_dates, _heatmap, _legend, _percent, _waterfall
+from ._style import _INK, _MUTED, _axes, _closing_dates, _heatmap, _legend, _money_axis, _percent, _scale, _waterfall
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -68,7 +68,7 @@ def leg_pv(cashflows: InstrumentCashflowEnvelope, *, kind: str | None = None, ax
     ...     _ = market.insert(DiscountCurve.flat(curve, day, rate, "act_365f"))
     >>> flows = instrument_cashflows(FxSwap.example(), market, day, "discounting")
     >>> plots.leg_pv(flows, ax=Figure().subplots()).get_ylabel()
-    'Payment PV (USD)'
+    'Payment PV (USD m)'
     """
     import numpy as np
 
@@ -78,12 +78,14 @@ def leg_pv(cashflows: InstrumentCashflowEnvelope, *, kind: str | None = None, ax
             groups.setdefault((row["currency"], row["kind"]), []).append((row["date"], row["pv"]))
     if not groups:
         raise ValueError("No priced payments match the selected cashflow kind.")
+    factor, suffix = _scale(v for rows in groups.values() for _, v in rows)
     ax = _axes(
         ax,
         title=f"Leg PVs · {cashflows.instrument_id}",
         xlabel="Payment date",
-        ylabel=f"Payment PV ({cashflows.currency})",
+        ylabel=f"Payment PV ({cashflows.currency}{suffix})",
     )
+    _money_axis(ax, factor)
     ax.axhline(0, color=_MUTED, linewidth=0.8)
     for (currency, flow_kind), rows in groups.items():
         dates = np.asarray([d for d, _ in rows], dtype="datetime64[D]")
@@ -143,12 +145,14 @@ def cashflow_pv_bridge(cashflows: InstrumentCashflowEnvelope, *, ax: Axes | None
     rows.sort(key=lambda r: r[0])
     labels = [f"{d}\n{code} {kind.replace('_', ' ')}" for d, code, kind, _ in rows]
     amounts = [v for _, _, _, v in rows]
+    factor, suffix = _scale([*amounts, cashflows.total_pv])
     ax = _axes(
         ax,
         title=f"PV reconciliation · {cashflows.instrument_id}",
         xlabel="",
-        ylabel=f"Present value ({cashflows.currency})",
+        ylabel=f"Present value ({cashflows.currency}{suffix})",
     )
+    _money_axis(ax, factor)
     _waterfall(ax, labels, amounts, ("Total PV", cashflows.total_pv))
     if len(labels) > 6:
         selected = list(range(0, len(labels), (len(labels) + 5) // 6))

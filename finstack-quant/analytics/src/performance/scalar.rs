@@ -14,7 +14,7 @@ use crate::drawdown::{
 use crate::returns::{comp_total, validate_cash};
 use crate::risk_metrics::{self, CagrDayCount};
 
-const SUMMARY_METRICS: [&str; 22] = [
+const SUMMARY_METRICS: [&str; 23] = [
     "cagr",
     "mean_return",
     "volatility",
@@ -37,6 +37,7 @@ const SUMMARY_METRICS: [&str; 22] = [
     "recovery_factor",
     "tail_ratio",
     "r_squared",
+    "total_return",
 ];
 
 fn summary_units() -> serde_json::Value {
@@ -678,7 +679,10 @@ impl Performance {
         })
     }
 
-    /// Fixed 22-metric report with owner-specific samples and explicit context.
+    /// Fixed 23-metric report with owner-specific samples and explicit context.
+    ///
+    /// The last metric, `total_return`, is each ticker's compounded simple
+    /// return `Π(1 + r_t) − 1` over its own active span, as a decimal.
     ///
     /// # Arguments
     ///
@@ -716,7 +720,7 @@ impl Performance {
         let ann = self.ann()?;
         let benchmark = self.benchmark()?;
         let n = self.ticker_names.len();
-        let mut metrics: [Vec<f64>; 22] = std::array::from_fn(|_| Vec::with_capacity(n));
+        let mut metrics: [Vec<f64>; 23] = std::array::from_fn(|_| Vec::with_capacity(n));
         for i in 0..n {
             let rets = self.active_returns(i);
             let dd = self.active_drawdown_values(i);
@@ -740,17 +744,18 @@ impl Performance {
             let gtp_i = risk_metrics::gain_to_pain(rets)?;
             let ulcer_i = ulcer_index(dd)?;
             let pain_i = pain_index(dd)?;
-            let rec_i = reward_ratio(comp_total(rets)?, max_dd.abs())?;
+            let total_i = comp_total(rets)?;
+            let rec_i = reward_ratio(total_i, max_dd.abs())?;
             let row_vals = [
                 cagr_i, mean_i, vol_i, sharpe_i, sortino_i, calmar_i, max_dd, var_i, es_i, te_i,
                 ir_i, skew_i, kurt_i, geom_i, downside_i, omega_i, gtp_i, ulcer_i, pain_i, rec_i,
-                tail_i, r2_i,
+                tail_i, r2_i, total_i,
             ];
             for (col, val) in metrics.iter_mut().zip(row_vals) {
                 col.push(val);
             }
         }
-        let mut columns = Vec::with_capacity(23);
+        let mut columns = Vec::with_capacity(24);
         columns.push(
             TableColumn::new("ticker", TableColumnData::String(self.ticker_names.clone()))
                 .with_role(TableColumnRole::Dimension),
@@ -830,7 +835,7 @@ pub fn validate_summary(table: &TableEnvelope) -> Result<()> {
     use serde_json::Value;
     let bad = || Error::Validation("malformed canonical analytics summary".into());
     table.validate()?;
-    if table.columns.len() != 23 || table.row_count == 0 {
+    if table.columns.len() != 24 || table.row_count == 0 {
         return Err(bad());
     }
     let ticker_column = &table.columns[0];
@@ -847,7 +852,7 @@ pub fn validate_summary(table: &TableEnvelope) -> Result<()> {
     {
         return Err(bad());
     }
-    let mut metric_values = Vec::with_capacity(22);
+    let mut metric_values = Vec::with_capacity(23);
     for (column, name) in table.columns[1..].iter().zip(SUMMARY_METRICS) {
         if column.name != name || column.role != Some(TableColumnRole::Measure) {
             return Err(bad());
@@ -983,7 +988,7 @@ pub fn validate_summary(table: &TableEnvelope) -> Result<()> {
             if value.is_nan() {
                 continue;
             }
-            if matches!(m, 0 | 7 | 8 | 13) && value < -1.0
+            if matches!(m, 0 | 7 | 8 | 13 | 22) && value < -1.0
                 || m == 6 && !(-1.0..=0.0).contains(&value)
                 || matches!(m, 2 | 9 | 14 | 17 | 18 | 21) && value < 0.0
                 || matches!(m, 17 | 18 | 21) && value > 1.0
@@ -1096,7 +1101,7 @@ mod tests {
     }
 
     #[test]
-    fn summary_all_22_metrics_match_standalone_scalar_calls_with_open_episodes() {
+    fn summary_all_23_metrics_match_standalone_scalar_calls_with_open_episodes() {
         use finstack_quant_core::dates::{Date, PeriodKind};
         use time::Month;
         let dates: Vec<Date> = (1..=8)
@@ -1119,7 +1124,7 @@ mod tests {
         let omega = 0.005;
         let conf = 0.90;
         let table = perf.summary(rf, mar, omega, conf).unwrap();
-        let expected: [Vec<f64>; 22] = [
+        let expected: [Vec<f64>; 23] = [
             perf.cagr(CagrDayCount::default(), DayCountContext::default())
                 .unwrap(),
             perf.mean_return(true).unwrap(),
@@ -1143,6 +1148,11 @@ mod tests {
             perf.recovery_factor().unwrap(),
             perf.tail_ratio(conf).unwrap(),
             perf.r_squared().unwrap(),
+            perf.cumulative_returns()
+                .unwrap()
+                .iter()
+                .map(|path| *path.last().unwrap())
+                .collect(),
         ];
         for (idx, exp_col) in expected.iter().enumerate() {
             let TableColumnData::Float64(actual) = &table.columns[idx + 1].data else {

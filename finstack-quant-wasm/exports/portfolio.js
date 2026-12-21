@@ -80,6 +80,8 @@ export const portfolio = {
   applyScenarioAndRevalue: wasm.applyScenarioAndRevalue,
   attributeScenarioPnl: wasm.attributeScenarioPnl,
   scenarioPnl: wasm.scenarioPnl,
+  historicalRiskSource: wasm.historicalRiskSource,
+  scenarioPnlTotalReturn: wasm.scenarioPnlTotalReturn,
   optimizePortfolio: wasm.optimizePortfolio,
   rebalanceFromSpec: wasm.rebalanceFromSpec,
   replayPortfolio: wasm.replayPortfolio,

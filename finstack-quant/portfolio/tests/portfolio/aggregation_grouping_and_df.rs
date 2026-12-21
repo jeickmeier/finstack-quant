@@ -72,7 +72,8 @@ fn dataframe_exports_have_expected_columns() {
             && m_cols.contains(&"position_id")
             && m_cols.contains(&"value")
             && m_cols.contains(&"unit")
-            && m_cols.contains(&"basis")
+            && m_cols.contains(&"aggregation")
+            && m_cols.contains(&"shock")
     );
     let ma_cols: Vec<&str> = table_ma
         .columns
@@ -83,7 +84,8 @@ fn dataframe_exports_have_expected_columns() {
         "metric_id",
         "total",
         "currency",
-        "basis",
+        "aggregation",
+        "shock",
         "theta_period_days",
         "complete",
         "missing_positions",
@@ -103,7 +105,6 @@ fn dataframe_exports_have_expected_columns() {
     assert_eq!(values("complete"), serde_json::json!([true]));
     assert_eq!(values("currency"), serde_json::json!(["USD"]));
     assert_eq!(values("missing_positions"), serde_json::json!(["[]"]));
-    let basis: finstack_quant_valuations::metrics::MetricBasis =
-        serde_json::from_str(values("basis")[0].as_str().unwrap()).unwrap();
-    assert_eq!(basis, metrics.aggregated["dv01"].basis);
+    assert_eq!(values("aggregation"), serde_json::json!(["native_money"]));
+    assert_eq!(values("shock"), serde_json::json!(["direct_rate"]));
 }

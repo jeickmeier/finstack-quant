@@ -360,6 +360,7 @@ class TestCalibrationNamespace:
             "calibrate_bermudan_lmm_base_vol",
             "dry_run",
             "hull_white",
+            "quote_coordinates",
             "schema",
             "validate_calibration",
             "BaseCorrelationParams",

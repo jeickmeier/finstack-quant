@@ -9,6 +9,7 @@ import pandas as pd
 import polars as pl
 
 from finstack_quant._factory_only import _FactoryOnly
+from finstack_quant.core.table import ArrowTable
 from finstack_quant.curve_fit._publish import PublishedCurve
 from finstack_quant.curve_fit._spec import ModelSpec
 
@@ -214,6 +215,125 @@ class Diagnostics(_FactoryOnly):
         Notes
         -----
         This accessor does not raise.
+        """
+        ...
+
+    def get_cohort_rows(self) -> ArrowTable:
+        """
+        Return one row per declared cohort, in declared order.
+
+        Returns
+        -------
+        ArrowTable
+            Columns ``cohort`` and ``status`` (text: ``"converged"``,
+            ``"not_converged"``, ``"unidentified"``, ``"no_data"`` or
+            ``"solve_failed"``); ``check`` (the failed identifiability check
+            of an unidentified cohort, ``"distinct_x"``, ``"knots"`` or
+            ``"pivot"``, else null); ``failure`` (``"stopped"`` or
+            ``"row_outside_tolerance"`` for a solve that failed, else null);
+            ``observations`` (integer); ``weight_sum`` and
+            ``effective_sample_size`` (floats); ``knots`` (the cohort's knots
+            as comma-separated text, ascending, empty for a cohort with no
+            rows); ``iterations`` (integer); and the nullable
+            ``degrees_of_freedom``, ``binding_rows``, ``scale``,
+            ``threshold``, ``min_pivot``, ``min_curve_value`` and
+            ``tabulation_error`` of :attr:`cohorts`.
+
+        Raises
+        ------
+        ValueError
+            If the table cannot be assembled, which diagnostics from a fit
+            or from :meth:`from_json` do not cause.
+
+        Examples
+        --------
+        >>> import json
+        >>> from finstack_quant.curve_fit import Diagnostics
+        >>> cohort = {
+        ...     "cohort": "BB",
+        ...     "outcome": {"status": "unidentified", "check": "distinct_x"},
+        ...     "observations": 3,
+        ...     "weight_sum": 3.0,
+        ...     "effective_sample_size": 3.0,
+        ...     "knots": [1.0, 3.0, 6.0],
+        ...     "iterations": 0,
+        ...     "degrees_of_freedom": None,
+        ...     "binding_rows": None,
+        ...     "scale": None,
+        ...     "threshold": None,
+        ...     "min_pivot": None,
+        ...     "min_curve_value": None,
+        ...     "tabulation_error": None,
+        ... }
+        >>> diagnostics = Diagnostics.from_json(
+        ...     json.dumps({"cohorts": [cohort], "shared_degrees_of_freedom": None, "constraints": []})
+        ... )
+        >>> diagnostics.get_cohort_rows().to_pandas()[["cohort", "status", "check", "knots"]].values.tolist()
+        [['BB', 'unidentified', 'distinct_x', '1, 3, 6']]
+        """
+        ...
+
+    def get_constraint_rows(self) -> ArrowTable:
+        """
+        Return one row per comparison of the spec's constraints.
+
+        The rows follow :attr:`constraints`: declared order, with every
+        ladder replaced by the comparisons it stands for.
+
+        Returns
+        -------
+        ArrowTable
+            Columns ``name`` (text); ``high`` and ``low`` (the cohort each
+            side reads, null for a constant side); ``relation`` (``"ge"`` or
+            ``"eq"``); ``gap`` (float, on the fitting scale); ``status``
+            (``"enforced"`` or ``"skipped"``); ``reason`` (``"cohort_not_fitted"``,
+            ``"unseen_level"`` or ``"empty_grid"`` for a skipped comparison,
+            else null); ``grid_points`` and ``binding_points`` (integers: the
+            comparison's grid rows and how many of them bind); and
+            ``max_violation`` (float on the fitting scale, null when
+            skipped). An empty table when the spec has no constraint.
+
+        Raises
+        ------
+        ValueError
+            If the table cannot be assembled, which diagnostics from a fit
+            or from :meth:`from_json` do not cause.
+
+        Examples
+        --------
+        >>> from finstack_quant.curve_fit import Diagnostics
+        >>> empty = Diagnostics.from_json('{"cohorts": [], "shared_degrees_of_freedom": null, "constraints": []}')
+        >>> empty.get_constraint_rows().num_rows
+        0
+        """
+        ...
+
+    def get_constraint_grid_rows(self) -> ArrowTable:
+        """
+        Return every grid row of every comparison of the spec's constraints.
+
+        Returns
+        -------
+        ArrowTable
+            Columns ``name`` (text); ``high`` and ``low`` (the cohort each
+            side reads, null for a constant side); ``high_x`` and ``low_x``
+            (floats: where each side is read, in the units of the spline's
+            ``x``); ``slack`` (``high - low - gap`` on the fitting scale);
+            ``binding`` (boolean) and ``multiplier`` (float), in comparison
+            order and then grid order. A skipped comparison has no rows.
+
+        Raises
+        ------
+        ValueError
+            If the table cannot be assembled, which diagnostics from a fit
+            or from :meth:`from_json` do not cause.
+
+        Examples
+        --------
+        >>> from finstack_quant.curve_fit import Diagnostics
+        >>> empty = Diagnostics.from_json('{"cohorts": [], "shared_degrees_of_freedom": null, "constraints": []}')
+        >>> empty.get_constraint_grid_rows().column_names()
+        ['name', 'high', 'low', 'high_x', 'low_x', 'slack', 'binding', 'multiplier']
         """
         ...
 

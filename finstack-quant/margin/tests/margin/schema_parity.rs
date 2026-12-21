@@ -80,7 +80,7 @@ fn validate_fixture(schema: &Value, fixture: &Value) -> Result<(), Vec<String>> 
 fn csa_fixture() -> Value {
     json!({
         "schema": "finstack_quant.margin/1",
-        "csa_spec": CsaSpec::usd_regulatory().expect("embedded margin registry should load"),
+        "csa_spec": CsaSpec::usd_regulatory("USD-OIS").expect("embedded margin registry should load"),
     })
 }
 
@@ -273,7 +273,7 @@ fn described_margin_enums_use_one_of_const_style() {
 #[test]
 fn synthetic_margin_schema_validates_representative_union_variants() {
     let schema = margin_schema();
-    let csa = CsaSpec::usd_regulatory().expect("embedded margin registry should load");
+    let csa = CsaSpec::usd_regulatory("USD-OIS").expect("embedded margin registry should load");
     let csa_json = serde_json::to_value(&csa).expect("representative CSA serializes");
     serde_json::from_value::<CsaSpec>(csa_json)
         .expect("representative CSA must satisfy serde constraints");
@@ -381,7 +381,7 @@ fn constrained_public_margin_values_fail_serialization_with_field_names() {
 #[test]
 fn margin_schema_rejects_invalid_versions_shapes_and_nested_values() {
     let schema = margin_schema();
-    let csa = CsaSpec::usd_regulatory().expect("embedded margin registry should load");
+    let csa = CsaSpec::usd_regulatory("USD-OIS").expect("embedded margin registry should load");
     let invalid_fixtures = [
         json!({
             "schema": "finstack_quant.margin/2",
@@ -625,7 +625,7 @@ fn csa_spec_artifact_is_the_envelope_csa_branch_standing_alone() {
     );
     assert_wire_matches_registered_schema(
         "CsaSpec",
-        &CsaSpec::usd_regulatory().expect("embedded margin registry should load"),
+        &CsaSpec::usd_regulatory("USD-OIS").expect("embedded margin registry should load"),
     );
     let mut unknown_field = schema["examples"][0].clone();
     unknown_field["unexpected"] = json!(true);

@@ -18,7 +18,7 @@ class CsaSpec(_FactoryOnly):
     Credit Support Annex specification (ISDA standard).
 
     Build from a registry preset (``usd_regulatory``, ``eur_regulatory``,
-    ``regulatory(currency, id, collateral_curve)``) then adjust
+    ``regulatory(currency, id, collateral_curve_id)``) then adjust
     bilateral terms with :meth:`to_builder`. Every commercial
     term is readable through typed getters; monetary terms are exact
     :class:`~finstack_quant.core.money.Money` values in ``base_currency``.
@@ -34,7 +34,7 @@ class CsaSpec(_FactoryOnly):
 
     Examples
     --------
-    >>> CsaSpec.usd_regulatory().base_currency
+    >>> CsaSpec.usd_regulatory("USD-OIS").base_currency
     'USD'
     """
 
@@ -84,9 +84,16 @@ class CsaSpec(_FactoryOnly):
         ...
 
     @staticmethod
-    def usd_regulatory() -> CsaSpec:
+    def usd_regulatory(collateral_curve_id: str) -> CsaSpec:
         """
-        Standard regulatory CSA for USD derivatives.
+        Standard regulatory CSA for USD derivatives, id ``"USD-REGULATORY-CSA"``.
+
+        Parameters
+        ----------
+        collateral_curve_id : str
+            Exact id of the discount curve that values USD collateral (the
+            CSA's OIS/RFR curve, e.g. ``"USD-OIS"``). No curve id is inferred
+            from the currency code.
 
         Returns
         -------
@@ -96,20 +103,28 @@ class CsaSpec(_FactoryOnly):
         Raises
         ------
         ValueError
-            If the embedded margin registry cannot be loaded.
+            If the embedded margin registry cannot be loaded or
+            ``collateral_curve_id`` is empty.
 
         Examples
         --------
-        >>> csa = CsaSpec.usd_regulatory()
+        >>> csa = CsaSpec.usd_regulatory("USD-OIS")
         >>> (csa.id, csa.base_currency)
         ('USD-REGULATORY-CSA', 'USD')
         """
         ...
 
     @staticmethod
-    def eur_regulatory() -> CsaSpec:
+    def eur_regulatory(collateral_curve_id: str) -> CsaSpec:
         """
-        Standard regulatory CSA for EUR derivatives.
+        Standard regulatory CSA for EUR derivatives, id ``"EUR-REGULATORY-CSA"``.
+
+        Parameters
+        ----------
+        collateral_curve_id : str
+            Exact id of the discount curve that values EUR collateral (the
+            CSA's OIS/RFR curve, e.g. ``"EUR-ESTR"``). No curve id is inferred
+            from the currency code.
 
         Returns
         -------
@@ -119,11 +134,12 @@ class CsaSpec(_FactoryOnly):
         Raises
         ------
         ValueError
-            If the embedded margin registry cannot be loaded.
+            If the embedded margin registry cannot be loaded or
+            ``collateral_curve_id`` is empty.
 
         Examples
         --------
-        >>> CsaSpec.eur_regulatory().base_currency
+        >>> CsaSpec.eur_regulatory("EUR-ESTR").base_currency
         'EUR'
         """
         ...
@@ -132,7 +148,7 @@ class CsaSpec(_FactoryOnly):
     def regulatory(
         currency: Currency | str,
         id: str,
-        collateral_curve: str,
+        collateral_curve_id: str,
         config: FinstackConfig | None = None,
     ) -> CsaSpec:
         """
@@ -150,7 +166,7 @@ class CsaSpec(_FactoryOnly):
             Base currency or ISO-4217 code for thresholds, MTA and collateral values.
         id : str
             CSA identifier used in margin lookups; must be non-empty.
-        collateral_curve : str
+        collateral_curve_id : str
             Discount-curve id for collateral valuation, typically the
             currency's OIS/RFR curve (e.g. ``"GBP-SONIA"``).
         config : FinstackConfig | None, optional
@@ -167,7 +183,7 @@ class CsaSpec(_FactoryOnly):
         ------
         ValueError
             If ``currency`` is unknown, ``id`` is empty or whitespace-only,
-            ``collateral_curve`` is empty, or the registry/overlay cannot be
+            ``collateral_curve_id`` is empty, or the registry/overlay cannot be
             loaded or fails validation.
 
         Examples
@@ -230,7 +246,7 @@ class CsaSpec(_FactoryOnly):
 
         Examples
         --------
-        >>> csa = CsaSpec.from_json(CsaSpec.usd_regulatory().to_json())
+        >>> csa = CsaSpec.from_json(CsaSpec.usd_regulatory("USD-OIS").to_json())
         >>> csa.base_currency
         'USD'
         """
@@ -256,7 +272,7 @@ class CsaSpec(_FactoryOnly):
 
         Examples
         --------
-        >>> isinstance(CsaSpec.usd_regulatory().to_json(), str)
+        >>> isinstance(CsaSpec.usd_regulatory("USD-OIS").to_json(), str)
         True
         """
         ...
@@ -277,7 +293,7 @@ class CsaSpec(_FactoryOnly):
 
         Examples
         --------
-        >>> isinstance(CsaSpec.usd_regulatory().id, str)
+        >>> isinstance(CsaSpec.usd_regulatory("USD-OIS").id, str)
         True
         """
         ...
@@ -298,7 +314,7 @@ class CsaSpec(_FactoryOnly):
 
         Examples
         --------
-        >>> CsaSpec.usd_regulatory().base_currency
+        >>> CsaSpec.usd_regulatory("USD-OIS").base_currency
         'USD'
         """
         ...
@@ -335,7 +351,7 @@ class CsaSpec(_FactoryOnly):
 
         Examples
         --------
-        >>> CsaSpec.usd_regulatory().collateral_curve_id
+        >>> CsaSpec.usd_regulatory("USD-OIS").collateral_curve_id
         'USD-OIS'
         """
         ...
@@ -356,7 +372,7 @@ class CsaSpec(_FactoryOnly):
 
         Examples
         --------
-        >>> CsaSpec.usd_regulatory().vm_threshold.amount
+        >>> CsaSpec.usd_regulatory("USD-OIS").vm_threshold.amount
         0.0
         """
         ...
@@ -377,7 +393,7 @@ class CsaSpec(_FactoryOnly):
 
         Examples
         --------
-        >>> CsaSpec.usd_regulatory().vm_mta.amount == 500_000.0
+        >>> CsaSpec.usd_regulatory("USD-OIS").vm_mta.amount == 500_000.0
         True
         """
         ...
@@ -398,7 +414,7 @@ class CsaSpec(_FactoryOnly):
 
         Examples
         --------
-        >>> CsaSpec.usd_regulatory().vm_rounding.amount == 10_000.0
+        >>> CsaSpec.usd_regulatory("USD-OIS").vm_rounding.amount == 10_000.0
         True
         """
         ...
@@ -419,7 +435,7 @@ class CsaSpec(_FactoryOnly):
 
         Examples
         --------
-        >>> CsaSpec.usd_regulatory().vm_independent_amount.amount
+        >>> CsaSpec.usd_regulatory("USD-OIS").vm_independent_amount.amount
         0.0
         """
         ...
@@ -440,7 +456,7 @@ class CsaSpec(_FactoryOnly):
 
         Examples
         --------
-        >>> CsaSpec.usd_regulatory().vm_frequency
+        >>> CsaSpec.usd_regulatory("USD-OIS").vm_frequency
         MarginTenor.DAILY
         """
         ...
@@ -461,7 +477,7 @@ class CsaSpec(_FactoryOnly):
 
         Examples
         --------
-        >>> CsaSpec.usd_regulatory().vm_settlement_lag
+        >>> CsaSpec.usd_regulatory("USD-OIS").vm_settlement_lag
         1
         """
         ...
@@ -482,7 +498,7 @@ class CsaSpec(_FactoryOnly):
 
         Examples
         --------
-        >>> CsaSpec.usd_regulatory().im_methodology
+        >>> CsaSpec.usd_regulatory("USD-OIS").im_methodology
         ImMethodology.SIMM
         """
         ...
@@ -503,7 +519,7 @@ class CsaSpec(_FactoryOnly):
 
         Examples
         --------
-        >>> CsaSpec.usd_regulatory().im_mpor_days
+        >>> CsaSpec.usd_regulatory("USD-OIS").im_mpor_days
         10
         """
         ...
@@ -524,7 +540,7 @@ class CsaSpec(_FactoryOnly):
 
         Examples
         --------
-        >>> CsaSpec.usd_regulatory().im_threshold is not None
+        >>> CsaSpec.usd_regulatory("USD-OIS").im_threshold is not None
         True
         """
         ...
@@ -545,7 +561,7 @@ class CsaSpec(_FactoryOnly):
 
         Examples
         --------
-        >>> CsaSpec.usd_regulatory().im_mta is not None
+        >>> CsaSpec.usd_regulatory("USD-OIS").im_mta is not None
         True
         """
         ...
@@ -566,7 +582,7 @@ class CsaSpec(_FactoryOnly):
 
         Examples
         --------
-        >>> CsaSpec.usd_regulatory().im_segregated
+        >>> CsaSpec.usd_regulatory("USD-OIS").im_segregated
         True
         """
         ...
@@ -587,7 +603,7 @@ class CsaSpec(_FactoryOnly):
 
         Examples
         --------
-        >>> CsaSpec.usd_regulatory().eligible_collateral.eligible_count > 0
+        >>> CsaSpec.usd_regulatory("USD-OIS").eligible_collateral.eligible_count > 0
         True
         """
         ...
@@ -608,7 +624,7 @@ class CsaSpec(_FactoryOnly):
 
         Examples
         --------
-        >>> isinstance(CsaSpec.usd_regulatory().requires_im, bool)
+        >>> isinstance(CsaSpec.usd_regulatory("USD-OIS").requires_im, bool)
         True
         """
         ...
@@ -633,7 +649,7 @@ class CsaSpec(_FactoryOnly):
         Examples
         --------
         >>> from finstack_quant.margin import CsaSpec
-        >>> CsaSpec.usd_regulatory().validate() is None
+        >>> CsaSpec.usd_regulatory("USD-OIS").validate() is None
         True
         """
         ...
@@ -661,7 +677,7 @@ class CsaSpec(_FactoryOnly):
 
         Examples
         --------
-        >>> float(CsaSpec.usd_regulatory().to_arrow().to_dict()["vm_threshold"][0])
+        >>> float(CsaSpec.usd_regulatory("USD-OIS").to_arrow().to_dict()["vm_threshold"][0])
         0.0
         """
         ...
@@ -682,7 +698,7 @@ class CsaSpec(_FactoryOnly):
 
         Examples
         --------
-        >>> float(CsaSpec.usd_regulatory().to_pandas().iloc[0]["vm_threshold"])
+        >>> float(CsaSpec.usd_regulatory("USD-OIS").to_pandas().iloc[0]["vm_threshold"])
         0.0
         """
         ...
@@ -731,7 +747,7 @@ class CsaSpecBuilder(_FactoryOnly):
     --------
     >>> from finstack_quant.core.money import Money
     >>> from finstack_quant.margin import CsaSpec
-    >>> base = CsaSpec.usd_regulatory()
+    >>> base = CsaSpec.usd_regulatory("USD-OIS")
     >>> agreement = base.to_builder().vm_threshold(Money(250_000, "USD"), Money(50_000, "USD")).build()
     >>> agreement.base_currency
     'USD'
@@ -816,7 +832,7 @@ class CsaSpecBuilder(_FactoryOnly):
         --------
         >>> from finstack_quant.core.money import Money
         >>> from finstack_quant.margin import CsaSpec
-        >>> csa = CsaSpec.usd_regulatory().to_builder().vm_rounding(Money(0, "USD")).build()
+        >>> csa = CsaSpec.usd_regulatory("USD-OIS").to_builder().vm_rounding(Money(0, "USD")).build()
         >>> csa.vm_rounding.amount
         0.0
         """
@@ -1456,7 +1472,7 @@ class OtcMarginSpec(_FactoryOnly):
     --------
     >>> import json
     >>> from finstack_quant.margin import CsaSpec, OtcMarginSpec
-    >>> spec = OtcMarginSpec.bilateral_simm(CsaSpec.usd_regulatory())
+    >>> spec = OtcMarginSpec.bilateral_simm(CsaSpec.usd_regulatory("USD-OIS"))
     >>> json.loads(spec.to_json())["csa"]["base_currency"]
     'USD'
     """
@@ -1487,7 +1503,7 @@ class OtcMarginSpec(_FactoryOnly):
         >>> import json
         >>> from finstack_quant.margin import OtcMarginSpec
         >>> from finstack_quant.margin import CsaSpec
-        >>> spec = OtcMarginSpec.bilateral_simm(CsaSpec.usd_regulatory())
+        >>> spec = OtcMarginSpec.bilateral_simm(CsaSpec.usd_regulatory("USD-OIS"))
         >>> json.loads(OtcMarginSpec.from_json(spec.to_json()).to_json())["csa"]["base_currency"]
         'USD'
         """
@@ -1546,7 +1562,9 @@ class OtcMarginSpec(_FactoryOnly):
         --------
         >>> import json
         >>> from finstack_quant.margin import CsaSpec, OtcMarginSpec
-        >>> json.loads(OtcMarginSpec.bilateral_simm(CsaSpec.usd_regulatory()).to_json())["csa"]["base_currency"]
+        >>> json.loads(OtcMarginSpec.bilateral_simm(CsaSpec.usd_regulatory("USD-OIS")).to_json())["csa"][
+        ...     "base_currency"
+        ... ]
         'USD'
         """
         ...
@@ -1574,7 +1592,9 @@ class OtcMarginSpec(_FactoryOnly):
         --------
         >>> import json
         >>> from finstack_quant.margin import CsaSpec, OtcMarginSpec
-        >>> json.loads(OtcMarginSpec.bilateral_schedule(CsaSpec.usd_regulatory()).to_json())["csa"]["base_currency"]
+        >>> json.loads(OtcMarginSpec.bilateral_schedule(CsaSpec.usd_regulatory("USD-OIS")).to_json())["csa"][
+        ...     "base_currency"
+        ... ]
         'USD'
         """
         ...

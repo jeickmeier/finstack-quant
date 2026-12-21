@@ -10,10 +10,12 @@
 //! - DV01 (swap-curve quote sensitivity; canonical IR sensitivity)
 //! - ParSpread (delivered forward in bp, including front-end loss in CDX market mode)
 //! - Implied Volatility
+//! - Recovery01, jump to default
 
 pub(crate) mod delta;
 mod dv01;
 pub(crate) mod gamma;
+mod jump_to_default;
 mod recovery01;
 pub(crate) mod register;
 

@@ -33,7 +33,7 @@ fn usd(amount: f64) -> Money {
 
 #[test]
 fn vm_cashflows_follow_desk_direction_on_both_sides() {
-    let csa = CsaSpec::usd_regulatory().expect("registry");
+    let csa = CsaSpec::usd_regulatory("USD-OIS").expect("registry");
     let calc = VmCalculator::new(csa);
     let date = finstack_quant_core::dates::Date::from_calendar_date(2025, time::Month::January, 10)
         .expect("date");
@@ -57,7 +57,7 @@ fn vm_cashflows_follow_desk_direction_on_both_sides() {
 
 #[test]
 fn negative_exposure_excess_is_returned_with_rounding_down() {
-    let mut csa = CsaSpec::usd_regulatory().expect("registry");
+    let mut csa = CsaSpec::usd_regulatory("USD-OIS").expect("registry");
     csa.vm_params.mta = usd(0.0);
     csa.vm_params.rounding = usd(10_000.0);
     let date = finstack_quant_core::dates::Date::from_calendar_date(2025, time::Month::January, 10)
@@ -71,7 +71,7 @@ fn negative_exposure_excess_is_returned_with_rounding_down() {
 
 #[test]
 fn csa_rejects_cross_currency_independent_amount_at_calculation() {
-    let mut csa = CsaSpec::usd_regulatory().expect("registry");
+    let mut csa = CsaSpec::usd_regulatory("USD-OIS").expect("registry");
     csa.vm_params.independent_amount = Money::new(1_000_000.0, Currency::EUR).expect("money");
     assert!(csa.validate().is_err());
     let date = finstack_quant_core::dates::Date::from_calendar_date(2025, time::Month::January, 10)
@@ -419,7 +419,7 @@ fn drc_charge(positions: &[DrcPosition]) -> finstack_quant_core::Result<f64> {
 fn vm_margin_calls_land_on_csa_business_days() {
     use time::macros::date;
     // USD regulatory CSA: `usny` calendar, one-business-day settlement lag.
-    let calc = VmCalculator::new(CsaSpec::usd_regulatory().expect("registry"));
+    let calc = VmCalculator::new(CsaSpec::usd_regulatory("USD-OIS").expect("registry"));
     let calls = calc
         .generate_margin_calls(
             &[
@@ -454,7 +454,7 @@ fn vm_margin_calls_land_on_csa_business_days() {
 
 #[test]
 fn vm_net_margin_without_transfer_is_positive_zero() {
-    let calc = VmCalculator::new(CsaSpec::usd_regulatory().expect("registry"));
+    let calc = VmCalculator::new(CsaSpec::usd_regulatory("USD-OIS").expect("registry"));
     let date = finstack_quant_core::dates::Date::from_calendar_date(2025, time::Month::January, 10)
         .expect("date");
     // Under the 500,000 regulatory MTA: no post, no collect.

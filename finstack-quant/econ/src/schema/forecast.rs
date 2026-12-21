@@ -5,9 +5,9 @@ use std::sync::OnceLock;
 use crate::{
     Aggregation, ArdlFit, ArdlOrder, ArdlPrediction, ArdlPredictionSpec, ArdlSimulation,
     ArdlSimulationSpec, ArdlSpec, BridgeRule, Combination, CombinationHistory, CombinationMethod,
-    CombinationResult, CombinationSpec, ConditionalVarFit, ConditionalVarSpec, FiscalPeriod,
-    MonthlyRelease, NowcastFit, NowcastSpec, Release, Restriction, Scenario, SimulationSpec, ardl,
-    combine_forecasts, conditional_var, nowcast, predict_ardl, simulate_ardl,
+    CombinationResult, CombinationSpec, ConditionalVarFit, ConditionalVarSpec, DriverSpliceSpec,
+    FiscalPeriod, MonthlyRelease, NowcastFit, NowcastSpec, Release, Restriction, Scenario,
+    SimulationSpec, ardl, combine_forecasts, conditional_var, nowcast, predict_ardl, simulate_ardl,
 };
 use finstack_quant_core::Result;
 
@@ -130,6 +130,19 @@ pub(super) fn conditional_var_spec() -> ConditionalVarSpec {
 
 pub(super) fn conditional_var_fit() -> Result<ConditionalVarFit> {
     conditional_var(&conditional_var_spec())
+}
+
+pub(super) fn driver_splice_spec() -> Result<DriverSpliceSpec> {
+    let fit = conditional_var_fit()?;
+    let path = fit.paths.into_iter().next().ok_or_else(|| {
+        finstack_quant_core::Error::Internal("example VAR has no base path".into())
+    })?;
+    Ok(DriverSpliceSpec {
+        names: vec!["orders".into()],
+        drivers: vec![(10, vec![0.03]), (11, vec![0.06])],
+        end: path.first + 1,
+        path,
+    })
 }
 
 pub(super) fn combination_spec() -> CombinationSpec {

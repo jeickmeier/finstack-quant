@@ -12,11 +12,14 @@ import polars as pl
 from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.core.config import FinstackConfig
 from finstack_quant.cashflows.aggregation import PeriodAggregation
+from finstack_quant.core.cashflow import CFKind
 from finstack_quant.core.dates import Period, Tenor
+from finstack_quant.core.money import Money
 from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.valuations import ValuationResult
 from finstack_quant.valuations.instruments._instrument_input import _InstrumentInput
+from finstack_quant.valuations.instruments._market_history import MarketScenario
 from finstack_quant._wire.valuations import (
     BreakevenConfig,
     BumpConfig,
@@ -989,8 +992,10 @@ class MarketHistory:
         Reference date of the base market the shifts are relative to.
     window_days : int
         Length of the historical lookback window in calendar days.
-    scenarios : list[dict[str, Any]]
-        Chronological scenarios, each ``{"date": "YYYY-MM-DD", "shifts":
+    scenarios : Sequence[MarketScenario | dict[str, Any]]
+        Chronological scenarios: typed :class:`MarketScenario` values built
+        from :class:`RiskFactorShift` and :class:`RiskFactorType`, or their
+        wire form, each ``{"date": "YYYY-MM-DD", "shifts":
         [{"factor": {...}, "shift": float}, ...]}``. ``factor`` is a
         tagged risk factor: ``{"type": "discount_rate" | "forward_rate" |
         "credit_spread", "curve_id": str, "tenor_years": float}``,
@@ -1015,38 +1020,14 @@ class MarketHistory:
     Examples
     --------
     >>> from finstack_quant.valuations.instruments import MarketHistory
+    >>> from finstack_quant.valuations.instruments import MarketScenario, RiskFactorShift, RiskFactorType
+    >>> five_year = RiskFactorType.discount_rate("USD-OIS", 5.0, [3.0, 5.0, 7.0])
     >>> history = MarketHistory(
     ...     "2024-01-01",
     ...     2,
     ...     [
-    ...         {
-    ...             "date": "2023-12-29",
-    ...             "shifts": [
-    ...                 {
-    ...                     "factor": {
-    ...                         "type": "discount_rate",
-    ...                         "curve_id": "USD-OIS",
-    ...                         "tenor_years": 5.0,
-    ...                         "grid_years": [3.0, 5.0, 7.0],
-    ...                     },
-    ...                     "shift": 0.0010,
-    ...                 }
-    ...             ],
-    ...         },
-    ...         {
-    ...             "date": "2023-12-28",
-    ...             "shifts": [
-    ...                 {
-    ...                     "factor": {
-    ...                         "type": "discount_rate",
-    ...                         "curve_id": "USD-OIS",
-    ...                         "tenor_years": 5.0,
-    ...                         "grid_years": [3.0, 5.0, 7.0],
-    ...                     },
-    ...                     "shift": -0.0005,
-    ...                 }
-    ...             ],
-    ...         },
+    ...         MarketScenario("2023-12-29", [RiskFactorShift(five_year, 0.0010)]),
+    ...         MarketScenario("2023-12-28", [RiskFactorShift(five_year, -0.0005)]),
     ...     ],
     ... )
     >>> (len(history), history.window_days, history.to_pandas()["shift"].tolist())
@@ -1057,10 +1038,10 @@ class MarketHistory:
         self,
         base_date: datetime.date | datetime.datetime | pd.Timestamp | str,
         window_days: int,
-        scenarios: list[dict[str, Any]],
+        scenarios: Sequence[MarketScenario | dict[str, Any]],
     ) -> None:
         """
-        Build a market history from scenario documents.
+        Build a market history from typed scenarios or scenario documents.
 
         Parameters
         ----------
@@ -1068,8 +1049,9 @@ class MarketHistory:
             Reference date of the base market the shifts are relative to.
         window_days : int
             Length of the historical lookback window in calendar days.
-        scenarios : list[dict[str, Any]]
-            Chronological scenarios, each ``{"date": "YYYY-MM-DD", "shifts":
+        scenarios : Sequence[MarketScenario | dict[str, Any]]
+            Chronological scenarios: :class:`MarketScenario` values, or their
+            wire form, each ``{"date": "YYYY-MM-DD", "shifts":
             [{"factor": {...}, "shift": float}, ...]}``. ``factor`` is a
             tagged risk factor: ``{"type": "discount_rate" | "forward_rate" |
             "credit_spread", "curve_id": str, "tenor_years": float}``,
@@ -1605,6 +1587,71 @@ class InstrumentCashflowEnvelope(_FactoryOnly):
         ------
         ValueError
             If the periods are invalid or a total is outside the money range.
+        """
+        ...
+    def cash_amount(
+        self,
+        kinds: Sequence[CFKind | str],
+        start: datetime.date | str,
+        end: datetime.date | str,
+    ) -> Money:
+        """
+        Total cash of the selected kinds paid after ``start`` and up to and including ``end``.
+
+        Answers questions such as "what fees does the borrower pay in the next
+        year": the window ``(start, end]`` holds a period's cash, which is paid
+        at the period end. Amounts are the rows' signed ``amount`` from the
+        holder's perspective, undiscounted, before FX and scenario price
+        shocks; model recovery is not cash and never counts.
+
+        Parameters
+        ----------
+        kinds : Sequence[CFKind | str]
+            Cashflow kinds to add, at least one, as :class:`CFKind` values or
+            wire labels such as ``"commitment_fee"`` or ``"facility_fee"``.
+        start : datetime.date or str
+            Exclusive start of the payment window; a flow paid on this date is
+            not counted.
+        end : datetime.date or str
+            Inclusive end of the payment window, after ``start``.
+
+        Returns
+        -------
+        Money
+            The total in the selected flows' currency, or zero in the
+            envelope's currency when no flow is selected.
+
+        Raises
+        ------
+        ValueError
+            If ``kinds`` is empty or holds an unknown label, ``end`` is not
+            after ``start``, or the selected flows are in more than one
+            currency.
+        TypeError
+            If a kind is neither a :class:`CFKind` nor a string.
+        RuntimeError
+            If the total is not finite.
+
+        Examples
+        --------
+        >>> from finstack_quant.valuations.instruments import InstrumentCashflowEnvelope
+        >>> row = (
+        ...     '{"date": "%s", "amount": %s, "currency": "USD", "kind": "%s", "accrual_factor": 0.0,'
+        ...     ' "year_fraction": 1.0, "rate": null, "discount_factor": 1.0, "discount_curve_id": "USD-OIS",'
+        ...     ' "native_pv": null, "pv": 0.0}'
+        ... )
+        >>> flows = ", ".join([
+        ...     row % ("2025-04-15", 10.0, "commitment_fee"),
+        ...     row % ("2026-01-15", 5.0, "facility_fee"),
+        ...     row % ("2026-04-15", 3.0, "facility_fee"),
+        ... ])
+        >>> envelope = InstrumentCashflowEnvelope.from_json(
+        ...     '{"instrument_id": "RC", "currency": "USD", "model": "discounting", "as_of": "2025-01-15",'
+        ...     ' "discount_curve_id": "USD-OIS", "flows": [' + flows + '], "total_pv": 0.0,'
+        ...     ' "reconciles_with_base_value": true}'
+        ... )
+        >>> envelope.cash_amount(["commitment_fee", "facility_fee"], "2025-01-15", "2026-01-15").amount
+        15.0
         """
         ...
     def calendar_year_ladder_by_currency(self) -> list[dict[str, Any]]:

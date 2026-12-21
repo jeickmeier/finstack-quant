@@ -7,7 +7,7 @@ from typing import Any, Literal, Optional, Sequence, Union
 import pandas as pd
 import polars as pl
 from finstack_quant.core.dates import DayCount
-from finstack_quant.core.market_data import DateLike, TimeOrDate
+from finstack_quant.core.market_data import DateLike, DiscountCurve, TimeOrDate
 from finstack_quant.core.table import ArrowTable
 
 class PriceCurve:
@@ -166,6 +166,59 @@ class PriceCurve:
         ...
 
     @staticmethod
+    def flat(
+        id: str,
+        base_date: DateLike,
+        level: float,
+        kind: Literal["price", "vol_index"],
+        day_count: Union[DayCount, str],
+    ) -> PriceCurve:
+        """
+        Construct a flat price curve: one level for every delivery date.
+
+        Two knots at ``t = 0`` and ``t = 1`` hold ``level`` with linear
+        interpolation and flat tails, so ``price`` returns ``level`` at every
+        nonnegative time or date.
+
+        Parameters
+        ----------
+        id : str
+            Market identifier of the price or volatility-index curve.
+        base_date : datetime.date or str
+            Date at the origin of the curve's time axis.
+        level : float
+            The one forward price or index level in the curve's native quote
+            unit; finite, and nonnegative for ``kind="vol_index"``.
+        kind : {"price", "vol_index"}
+            Quote family: ``"price"`` for commodity or equity forwards,
+            ``"vol_index"`` for volatility indices.
+        day_count : DayCount | str
+            Explicit supported curve clock label or object.
+
+        Returns
+        -------
+        PriceCurve
+            Curve with ``price(t) == level`` for every ``t >= 0``.
+
+        Raises
+        ------
+        ValueError
+            If ``level`` is not finite, is negative on a volatility-index
+            curve, ``kind`` is unknown, or ``day_count`` is invalid or
+            requires a calendar.
+        TypeError
+            If ``level`` is a boolean or another non-real value.
+
+        Examples
+        --------
+        >>> from finstack_quant.core.market_data import PriceCurve
+        >>> curve = PriceCurve.flat("WTI-FORWARD", "2025-01-15", 75.0, "price", "act_365f")
+        >>> curve.price(0.0), curve.price("2026-07-01")
+        (75.0, 75.0)
+        """
+        ...
+
+    @staticmethod
     def from_dates(
         id: str,
         base_date: DateLike,
@@ -251,6 +304,56 @@ class PriceCurve:
         ValueError
             If the time or price is non-finite, extrapolation is forbidden, a time or date
             precedes the source base, or the evaluated volatility-index level is negative.
+        """
+        ...
+
+    def net_convenience_yield(self, discount: DiscountCurve, t: float) -> float:
+        """
+        Net convenience yield the curve implies against a discount curve at time ``t``.
+
+        Cost of carry prices a forward as ``F(t) = F(0) * exp((r - y) * t)``,
+        with ``r`` the continuously compounded zero rate of ``discount`` and
+        ``y`` the convenience yield net of storage cost, so
+        ``y = -ln(DF(t) * F(t) / F(0)) / t``. ``F(0)`` is the curve's level at
+        its base date. A backwardated curve has a net convenience yield above
+        the rate.
+
+        Parameters
+        ----------
+        discount : DiscountCurve
+            Discount curve of the curve's currency, on the same base date and
+            day count, so one ``t`` is one date on both curves.
+        t : float
+            Positive time in years from the base date.
+
+        Returns
+        -------
+        float
+            The net convenience yield as a decimal per year (``0.05`` is 5%).
+
+        Raises
+        ------
+        ValueError
+            If ``t`` is not positive and finite, the curves differ in base date
+            or day count, or a level or discount factor is not positive.
+        TypeError
+            If ``t`` is a boolean or another non-real value.
+
+        Examples
+        --------
+        >>> from finstack_quant.core.market_data import DiscountCurve, PriceCurve
+        >>> ois = DiscountCurve.flat("USD-OIS", "2025-01-15", 0.04, "act_365f")
+        >>> curve = PriceCurve(
+        ...     "WTI",
+        ...     "2025-01-15",
+        ...     [(0.0, 75.0), (1.0, 72.0)],
+        ...     kind="price",
+        ...     interp="linear",
+        ...     extrapolation="flat",
+        ...     day_count="act_365f",
+        ... )
+        >>> round(curve.net_convenience_yield(ois, 1.0), 10)  # 0.04 + ln(75 / 72)
+        0.0808219945
         """
         ...
 

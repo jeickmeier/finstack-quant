@@ -69,7 +69,7 @@ def test_fx_reconciliation_uses_signed_translated_pvs(market: MarketContext) -> 
         assert ax.patches[-1].get_height() == pytest.approx(price_instrument(instrument, market, _DAY).price)
         assert ax.patches[-1].get_y() == 0
         assert "EUR notional" in ax.get_xticklabels()[0].get_text()
-        assert ax.get_ylabel() == "Present value (USD)"
+        assert ax.get_ylabel() == "Present value (USD m)"
     FigureCanvasAgg(figure).draw()
 
 

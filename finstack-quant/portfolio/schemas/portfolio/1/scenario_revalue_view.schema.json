@@ -2492,6 +2492,19 @@
           "type": "object"
         },
         {
+          "description": "Structured-credit assumption change found no structured-credit deal or\nnote in the instrument inventory.",
+          "properties": {
+            "kind": {
+              "const": "structured_credit_assumptions_no_match",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
           "description": "Correlation bump clamped one or more correlation parameters.",
           "properties": {
             "detail": {

@@ -16,7 +16,20 @@ from math import isfinite
 from typing import TYPE_CHECKING
 
 from ._pricing import _WF_FIELD, _WF_TAIL, _attribution_note
-from ._style import _INK, _MUTED, _amount, _axes, _font, _legend, _percent, _period_ticks, _sign_colors, _waterfall
+from ._style import (
+    _INK,
+    _MUTED,
+    _amount,
+    _axes,
+    _font,
+    _legend,
+    _money_axis,
+    _percent,
+    _period_ticks,
+    _scale,
+    _sign_colors,
+    _waterfall,
+)
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -45,7 +58,8 @@ def tornado(
     unit : str or None
         Horizontal axis label, for example "Change in EBITDA (USD)".
         Defaults to the change in EV with its currency for DCF reports
-        and "Change from baseline" for statements. Values are never rescaled.
+        and "Change from baseline" for statements. A supplied label keeps
+        the ticks in its units.
     ax : Axes or None
         Destination axes. Omit to create a figure.
 
@@ -54,6 +68,8 @@ def tornado(
     Axes
         Paired horizontal bars with one row per driver, preserving
         same-direction impacts and gaps where a level cannot be priced.
+        Ticks carry thousands separators. Without unit, DCF changes from one
+        million read in millions or billions, as the axis label states.
 
     Raises:
     ------
@@ -82,13 +98,15 @@ def tornado(
             if any(change.currency != currency for change in (low, high) if change is not None):
                 raise ValueError("DCF changes must use the baseline currency.")
             rows.append((pair.parameter_id, None if low is None else low.amount, None if high is None else high.amount))
-        label = f"Change in EV ({currency})"
+        factor, suffix = (1.0, "") if unit else _scale(v for row in rows for v in row[1:] if v is not None)
+        label = f"Change in EV ({currency}{suffix})"
     else:
         rows = [(row.parameter_id, row.downside, row.upside) for row in report]
-        label = "Change from baseline"
+        factor, label = 1.0, "Change from baseline"
     if not rows:
         raise ValueError("No driver sensitivities to plot.")
     ax = _axes(ax, title="Driver sensitivity", xlabel=unit or label, ylabel="", grid="x")
+    factor = _money_axis(ax, factor, axis="x")
     ax.axvline(0, color=_MUTED, linewidth=0.85)
     for side, offset, name in ((1, -0.19, "Low input"), (2, 0.19, "High input")):
         positions, values = [], []
@@ -125,6 +143,7 @@ def scenario_comparison(
     scenarios: Mapping[str, float | ScenarioPnl] | Sequence[ScenarioPnlBatchItem],
     *,
     unit: str | None = None,
+    ylabel: str = "Scenario",
     ax: Axes | None = None,
 ) -> Axes:
     """Compare a scalar metric or full portfolio P&L across named scenarios.
@@ -138,9 +157,14 @@ def scenario_comparison(
         Each affected batch row lists the warning kinds from the application
         report. A zero with an unmatched target can reflect an unapplied shock.
     unit : str or None
-        Horizontal axis label in supplied units. Defaults to "Value" for
-        scalar inputs or the P&L base currency for portfolio totals.
-        No FX conversion or normalization is applied.
+        Horizontal axis label in supplied units, which keeps the ticks
+        unscaled. Defaults to "Value" for scalar inputs or the P&L base
+        currency for portfolio totals. No FX conversion or normalization
+        is applied.
+    ylabel : str
+        Vertical axis label naming what the rows are. Defaults to
+        "Scenario"; use "Position" when the mapping is keyed by position, or
+        "" for none.
     ax : Axes or None
         Destination axes. Omit to create a figure.
 
@@ -148,6 +172,9 @@ def scenario_comparison(
     -------
     Axes
         Signed horizontal bars in the input order with a zero reference line.
+        Ticks and bar labels carry thousands separators. Without unit, P&L
+        totals from one million read in millions or billions, as the axis
+        label states; the bars stay in currency units.
 
     Raises:
     ------
@@ -190,13 +217,15 @@ def scenario_comparison(
     values = [item.total if isinstance(item, ScenarioPnl) else item for _, item in items]
     if not all(isfinite(value) for value in values):
         raise ValueError("Scenario values must be finite.")
-    label = f"P&L ({currency})" if currency is not None else "Value"
-    ax = _axes(ax, title="Scenario comparison", xlabel=unit or label, ylabel="Scenario", grid="x")
+    factor, suffix = _scale(values) if currency is not None and unit is None else (1.0, "")
+    label = f"P&L ({currency}{suffix})" if currency is not None else "Value"
+    ax = _axes(ax, title="Scenario comparison", xlabel=unit or label, ylabel=ylabel, grid="x")
+    factor = _money_axis(ax, factor, axis="x")
     bars = ax.barh(range(len(items)), values, height=0.62, color=_sign_colors(values, losses=True))
     if len(items) <= 10:
         ax.bar_label(
             bars,
-            labels=[_amount(v, sign=True) if v else "0" for v in values],
+            labels=[_amount(v, sign=True, factor=factor) if v else "0" for v in values],
             padding=4,
             color=_INK,
             fontfamily=_font(mono=True),

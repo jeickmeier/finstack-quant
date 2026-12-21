@@ -111,7 +111,7 @@ impl VmResult {
 /// use finstack_quant_core::dates::Date;
 ///
 /// # fn main() -> finstack_quant_core::Result<()> {
-/// let csa = CsaSpec::usd_regulatory()?;
+/// let csa = CsaSpec::usd_regulatory("USD-OIS")?;
 /// let calc = VmCalculator::new(csa);
 ///
 /// let exposure = Money::from((5_000_000_i64, Currency::USD));
@@ -373,7 +373,7 @@ mod tests {
 
     #[test]
     fn vm_calculator_no_threshold() {
-        let csa = CsaSpec::usd_regulatory().expect("registry should load");
+        let csa = CsaSpec::usd_regulatory("USD-OIS").expect("registry should load");
         let calc = VmCalculator::new(csa);
 
         let exposure = Money::from((5_000_000_i64, Currency::USD));
@@ -389,7 +389,7 @@ mod tests {
 
     #[test]
     fn vm_calculator_bilateral_negative_exposure_delivery() {
-        let csa = CsaSpec::usd_regulatory().expect("registry should load");
+        let csa = CsaSpec::usd_regulatory("USD-OIS").expect("registry should load");
         let calc = VmCalculator::new(csa);
 
         let exposure = Money::from((-2_000_000_i64, Currency::USD));
@@ -420,7 +420,7 @@ mod tests {
 
     #[test]
     fn vm_calculator_return_excess() {
-        let csa = CsaSpec::usd_regulatory().expect("registry should load");
+        let csa = CsaSpec::usd_regulatory("USD-OIS").expect("registry should load");
         let calc = VmCalculator::new(csa);
 
         // Exposure dropped, have excess collateral
@@ -437,7 +437,7 @@ mod tests {
 
     #[test]
     fn vm_delivery_at_exact_rounding_boundary_does_not_gain_an_increment() {
-        let mut csa = CsaSpec::usd_regulatory().expect("registry should load");
+        let mut csa = CsaSpec::usd_regulatory("USD-OIS").expect("registry should load");
         csa.vm_params.mta = Money::zero(Currency::USD);
         let calc = VmCalculator::new(csa);
         let usd = |s| Money::from_decimal_str(s, Currency::USD).expect("exact USD amount");
@@ -457,7 +457,7 @@ mod tests {
 
     #[test]
     fn vm_calculator_below_mta() {
-        let csa = CsaSpec::usd_regulatory().expect("registry should load"); // MTA = 500K
+        let csa = CsaSpec::usd_regulatory("USD-OIS").expect("registry should load"); // MTA = 500K
         let calc = VmCalculator::new(csa);
 
         let exposure = Money::from((300_000_i64, Currency::USD));
@@ -472,7 +472,7 @@ mod tests {
 
     #[test]
     fn vm_calculator_matches_vm_params() {
-        let csa = CsaSpec::usd_regulatory().expect("registry should load");
+        let csa = CsaSpec::usd_regulatory("USD-OIS").expect("registry should load");
         let calc = VmCalculator::new(csa.clone());
         let as_of = test_date(2025, 1, 15);
 
@@ -514,7 +514,7 @@ mod tests {
 
     #[test]
     fn vm_result_reports_each_step_for_delivery_return_and_mta() {
-        let mut csa = CsaSpec::usd_regulatory().expect("registry should load");
+        let mut csa = CsaSpec::usd_regulatory("USD-OIS").expect("registry should load");
         csa.vm_params.threshold = Money::from((1_000_000_i64, Currency::USD));
         csa.vm_params.independent_amount = Money::from((250_000_i64, Currency::USD));
         csa.vm_params.mta = Money::from((500_000_i64, Currency::USD));
@@ -570,7 +570,7 @@ mod tests {
 
     #[test]
     fn generate_margin_call_series() {
-        let csa = CsaSpec::usd_regulatory().expect("registry should load");
+        let csa = CsaSpec::usd_regulatory("USD-OIS").expect("registry should load");
         let calc = VmCalculator::new(csa);
 
         let exposures = vec![
@@ -611,7 +611,7 @@ mod tests {
 
     #[test]
     fn generate_margin_calls_tracks_negative_exposure_as_signed_collateral() {
-        let csa = CsaSpec::usd_regulatory().expect("registry should load");
+        let csa = CsaSpec::usd_regulatory("USD-OIS").expect("registry should load");
         let calc = VmCalculator::new(csa);
 
         let exposures = vec![
@@ -644,7 +644,7 @@ mod tests {
 
     #[test]
     fn on_demand_margin_call_dates_do_not_loop_when_start_equals_end() {
-        let mut csa = CsaSpec::usd_regulatory().expect("registry should load");
+        let mut csa = CsaSpec::usd_regulatory("USD-OIS").expect("registry should load");
         csa.vm_params.frequency = MarginTenor::OnDemand;
         let calc = VmCalculator::new(csa);
 
@@ -656,7 +656,7 @@ mod tests {
 
     #[test]
     fn settlement_lag_uses_business_days() {
-        let csa = CsaSpec::usd_regulatory().expect("registry should load"); // settlement_lag = 1
+        let csa = CsaSpec::usd_regulatory("USD-OIS").expect("registry should load"); // settlement_lag = 1
         let calc = VmCalculator::new(csa);
         let friday = test_date(2025, 1, 10);
         let exposure = Money::from((1_000_000_i64, Currency::USD));
@@ -669,7 +669,7 @@ mod tests {
 
     #[test]
     fn daily_margin_call_dates_skip_weekends() {
-        let csa = CsaSpec::usd_regulatory().expect("registry should load");
+        let csa = CsaSpec::usd_regulatory("USD-OIS").expect("registry should load");
         let calc = VmCalculator::new(csa);
         let dates = calc
             .margin_call_dates(test_date(2025, 1, 10), test_date(2025, 1, 14))
@@ -686,7 +686,7 @@ mod tests {
 
     #[test]
     fn weekly_calls_preserve_calendar_cadence_across_holidays() {
-        let mut csa = CsaSpec::usd_regulatory().expect("registry should load");
+        let mut csa = CsaSpec::usd_regulatory("USD-OIS").expect("registry should load");
         csa.vm_params.frequency = MarginTenor::Weekly;
         let calc = VmCalculator::new(csa);
         let dates = calc
@@ -704,7 +704,7 @@ mod tests {
 
     #[test]
     fn monthly_calls_preserve_end_of_month_anchor() {
-        let mut csa = CsaSpec::usd_regulatory().expect("registry should load");
+        let mut csa = CsaSpec::usd_regulatory("USD-OIS").expect("registry should load");
         csa.vm_params.frequency = MarginTenor::Monthly;
         let calc = VmCalculator::new(csa);
         let dates = calc
@@ -722,7 +722,7 @@ mod tests {
 
     #[test]
     fn invalid_contractual_calendar_is_an_error() {
-        let mut csa = CsaSpec::usd_regulatory().expect("registry should load");
+        let mut csa = CsaSpec::usd_regulatory("USD-OIS").expect("registry should load");
         csa.calendar_id = "missing-calendar".to_string();
         let calc = VmCalculator::new(csa);
         assert!(

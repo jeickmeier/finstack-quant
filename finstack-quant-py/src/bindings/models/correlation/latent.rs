@@ -216,6 +216,14 @@ impl PyLatentTwoFactor {
             .map_err(correlation_to_py)
     }
 
+    #[doc = pydoc!("finstack_quant.models.correlation._latent", "LatentTwoFactor.credit_loadings")]
+    #[pyo3(text_signature = "($self, asset_correlation)")]
+    fn credit_loadings(&self, asset_correlation: f64) -> PyResult<[f64; 2]> {
+        self.inner
+            .credit_loadings(asset_correlation)
+            .map_err(correlation_to_py)
+    }
+
     fn __repr__(&self) -> String {
         format!(
             "LatentTwoFactor(prepay={:.4}, credit={:.4}, corr={:.4})",

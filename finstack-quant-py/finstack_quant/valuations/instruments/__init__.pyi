@@ -415,6 +415,11 @@ from finstack_quant.valuations.instruments._metadata import (
     tranche_metric_field_units as tranche_metric_field_units,
     tranche_solve_field_units as tranche_solve_field_units,
 )
+from finstack_quant.valuations.instruments._market_history import (
+    MarketScenario as MarketScenario,
+    RiskFactorShift as RiskFactorShift,
+    RiskFactorType as RiskFactorType,
+)
 from finstack_quant.valuations.instruments._pricing import (
     InstrumentCashflowEnvelope as InstrumentCashflowEnvelope,
     MarketHistory as MarketHistory,
@@ -487,6 +492,8 @@ __all__ = [
     "EquityFutureOptionBuilder",
     "FxFutureOption",
     "FxFutureOptionBuilder",
+    "RiskFactorShift",
+    "RiskFactorType",
     "VolatilityIndexFutureOption",
     "VolatilityIndexFutureOptionBuilder",
     "FutureOptionTerms",
@@ -652,6 +659,7 @@ __all__ = [
     "InterestRateSwap",
     "InterestRateSwapBuilder",
     "MarketHistory",
+    "MarketScenario",
     "MertonMcCalibrationSpec",
     "MertonMcConfig",
     "MertonMcResult",

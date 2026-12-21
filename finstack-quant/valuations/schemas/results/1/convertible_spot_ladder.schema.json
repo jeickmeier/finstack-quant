@@ -50,8 +50,24 @@
             "null"
           ]
         },
+        "hedge_pnl": {
+          "description": "Gain or loss, in currency, of a short of the market-spot delta in shares\nover the same move: `-delta(market_spot) * (spot - market_spot)`. `null`\nwhen the market-spot delta is.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "hedge_ratio": {
           "description": "[`delta`](Self::delta) as a share of the effective conversion ratio, the decimal\nthe regime bands read. `null` on a mandatory-variable bond, whose share count\nmoves with the stock, if the ratio is not positive, or if the delta is `null`.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "hedged_pnl": {
+          "description": "[`pnl`](Self::pnl) plus [`hedge_pnl`](Self::hedge_pnl): the delta-hedged\nposition's gain or loss over the move, what gamma earns. `null` when the\nmarket-spot delta is.",
           "format": "double",
           "type": [
             "number",
@@ -64,6 +80,11 @@
         },
         "parity": {
           "description": "Conversion value over notional, the `parity` metric (`1.0` is par, not one dollar).",
+          "format": "double",
+          "type": "number"
+        },
+        "pnl": {
+          "description": "Change in [`price`](Self::price) from the price at the market share price,\nin currency: the convertible's gain or loss if the stock moves from\n[`market_spot`](ConvertibleSpotLadder::market_spot) to this row's spot with\neverything else held. Zero on the market row.",
           "format": "double",
           "type": "number"
         },
@@ -95,7 +116,8 @@
         "price",
         "conversion_value",
         "parity",
-        "bond_floor"
+        "bond_floor",
+        "pnl"
       ],
       "type": "object"
     }
@@ -116,9 +138,12 @@
           "conversion_premium": 0.74931228,
           "conversion_value": 500000.0,
           "delta": 3347.45,
+          "hedge_pnl": 368400.0,
           "hedge_ratio": 0.334745,
+          "hedged_pnl": 84707.36,
           "is_market_spot": false,
           "parity": 0.5,
+          "pnl": -283692.64,
           "price": 874656.14,
           "regime": "busted",
           "spot": 50.0
@@ -128,9 +153,12 @@
           "conversion_premium": 0.15834878,
           "conversion_value": 1000000.0,
           "delta": 7368.0,
+          "hedge_pnl": 0.0,
           "hedge_ratio": 0.7368,
+          "hedged_pnl": 0.0,
           "is_market_spot": true,
           "parity": 1.0,
+          "pnl": 0.0,
           "price": 1158348.78,
           "regime": "balanced",
           "spot": 100.0
@@ -140,9 +168,12 @@
           "conversion_premium": 0.04786242,
           "conversion_value": 1500000.0,
           "delta": 8921.0,
+          "hedge_pnl": -368400.0,
           "hedge_ratio": 0.8921,
+          "hedged_pnl": 45044.85,
           "is_market_spot": false,
           "parity": 1.5,
+          "pnl": 413444.85,
           "price": 1571793.63,
           "regime": "equity_sensitive",
           "spot": 150.0

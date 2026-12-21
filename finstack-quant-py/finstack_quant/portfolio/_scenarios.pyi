@@ -14,6 +14,7 @@ from finstack_quant.portfolio._valuation import PortfolioValuation
 
 from finstack_quant.core.money import Money
 from finstack_quant.portfolio._attribution import PortfolioAttribution
+from finstack_quant.models.factor.risk import PositionRiskSource
 from finstack_quant._wire.portfolio import PortfolioValuationOptions
 
 class ScenarioAttributionView(_FactoryOnly):
@@ -223,10 +224,14 @@ class ScenarioPnl(_FactoryOnly):
     --------
     >>> import json
     >>> from finstack_quant.portfolio import ScenarioPnl
-    >>> doc = {"total": {"amount": "0", "currency": "USD"}, "by_position": {}}
+    >>> doc = {
+    ...     "total": {"amount": "-25", "currency": "USD"},
+    ...     "by_position": {},
+    ...     "base_value": {"amount": "1000", "currency": "USD"},
+    ... }
     >>> pnl = ScenarioPnl.from_json(json.dumps(doc))
-    >>> (pnl.total, pnl.currency, pnl.by_position)
-    (0.0, 'USD', {})
+    >>> (pnl.total, pnl.currency, pnl.base_value, pnl.total_return())
+    (-25.0, 'USD', 1000.0, -0.025)
     """
 
     @property
@@ -258,6 +263,53 @@ class ScenarioPnl(_FactoryOnly):
         Notes
         -----
         This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def base_value(self) -> float:
+        """
+        Unstressed portfolio value in the base currency.
+
+        Returns
+        -------
+        float
+            The portfolio's total value on the base market, quoted in
+            :attr:`currency`: the denominator of :meth:`total_return`.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    def total_return(self) -> float:
+        """
+        Scenario P&L as a decimal share of the unstressed portfolio value.
+
+        Returns
+        -------
+        float
+            ``total / base_value``; ``-0.0172`` is a loss of 1.72% of the
+            book's value.
+
+        Raises
+        ------
+        PortfolioError
+            A ``ValueError`` subclass raised when the unstressed portfolio
+            value is zero, where no return is defined.
+
+        Examples
+        --------
+        >>> import json
+        >>> from finstack_quant.portfolio import ScenarioPnl
+        >>> doc = {
+        ...     "total": {"amount": "50", "currency": "USD"},
+        ...     "by_position": {},
+        ...     "base_value": {"amount": "2000", "currency": "USD"},
+        ... }
+        >>> ScenarioPnl.from_json(json.dumps(doc)).total_return()
+        0.025
         """
         ...
 
@@ -410,7 +462,11 @@ class ScenarioPnl(_FactoryOnly):
         --------
         >>> import json as _json
         >>> from finstack_quant.portfolio import ScenarioPnl
-        >>> doc = {"total": {"amount": "0", "currency": "USD"}, "by_position": {}}
+        >>> doc = {
+        ...     "total": {"amount": "0", "currency": "USD"},
+        ...     "by_position": {},
+        ...     "base_value": {"amount": "0", "currency": "USD"},
+        ... }
         >>> ScenarioPnl.from_json(_json.dumps(doc)).total
         0.0
         """
@@ -439,7 +495,11 @@ class ScenarioPnlBatchItem(_FactoryOnly):
     >>> from finstack_quant.portfolio import ScenarioPnlBatchItem
     >>> doc = {
     ...     "scenario_id": "up_10bp",
-    ...     "pnl": {"total": {"amount": "0", "currency": "USD"}, "by_position": {}},
+    ...     "pnl": {
+    ...         "total": {"amount": "0", "currency": "USD"},
+    ...         "by_position": {},
+    ...         "base_value": {"amount": "0", "currency": "USD"},
+    ...     },
     ...     "report": {
     ...         "operations_applied": 0,
     ...         "user_operations": 0,
@@ -619,7 +679,8 @@ class ScenarioPnlBatchItem(_FactoryOnly):
         >>> from finstack_quant.portfolio import ScenarioPnlBatchItem
         >>> doc = (
         ...     '{"scenario_id": "up", "pnl": {"total": {"amount": "0",'
-        ...     ' "currency": "USD"}, "by_position": {}}, "report":'
+        ...     ' "currency": "USD"}, "by_position": {}, "base_value": {"amount": "0",'
+        ...     ' "currency": "USD"}}, "report":'
         ...     ' {"operations_applied": 0, "user_operations": 0,'
         ...     ' "expanded_operations": 0, "changes": {"market_targets": [],'
         ...     ' "changed_instrument_indices": [], "as_of_changed": false,'
@@ -800,6 +861,71 @@ def apply_scenario_and_revalue(
     >>> result = apply_scenario_and_revalue(Portfolio.from_json(spec), scenario, MarketContext())
     >>> (result.valuation.total_value, result.report.operations_applied)
     (0.0, 0)
+    """
+    ...
+
+def historical_risk_source(batch: list[ScenarioPnlBatchItem], position_ids: list[str]) -> PositionRiskSource:
+    """
+    Historical position-risk source from a batch of scenario P&L.
+
+    Arranges :func:`scenario_pnl` results the way
+    :meth:`~finstack_quant.models.factor.risk.PositionRiskSource.historical`
+    takes them: one row per position in ``position_ids`` order, one column per
+    scenario in batch order, each the position's base-currency P&L (losses
+    negative). Use it to read historical VaR, ES and component VaR from
+    repriced days with ``position_risk_report``.
+
+    Parameters
+    ----------
+    batch : list[ScenarioPnlBatchItem]
+        Ordered results of :func:`scenario_pnl`, one per historical scenario
+        (for example one per day).
+    position_ids : list[str]
+        Positions to include, in the order the risk request names them; each
+        must appear in every scenario's ``by_position``.
+
+    Returns
+    -------
+    PositionRiskSource
+        A ``historical`` source over the batch's P&L.
+
+    Raises
+    ------
+    PortfolioError
+        A ``ValueError`` subclass raised when ``batch`` is empty, a position
+        has no P&L in some scenario (a position is never zero-filled), or a
+        P&L is not finite.
+
+    Examples
+    --------
+    >>> from finstack_quant.core.market_data import DiscountCurve, MarketContext
+    >>> from finstack_quant.portfolio import Portfolio, Position, historical_risk_source, scenario_pnl
+    >>> from finstack_quant.scenarios import OperationSpec, ScenarioSpec
+    >>> from finstack_quant.valuations.instruments import Equity
+    >>> market = (
+    ...     MarketContext()
+    ...     .insert(DiscountCurve.flat("USD-OIS", "2025-01-15", 0.04, "act_365f"))
+    ...     .insert_price("ACME-SPOT", 100.0, "USD")
+    ... )
+    >>> stock = (
+    ...     Equity
+    ...     .builder()
+    ...     .id("ACME")
+    ...     .ticker("ACME")
+    ...     .currency("USD")
+    ...     .quantity(1.0)
+    ...     .spot_id("ACME-SPOT")
+    ...     .discount_curve_id("USD-OIS")
+    ...     .build()
+    ... )
+    >>> book = Portfolio.builder("book", "USD", "2025-01-15").position(Position("acme", stock, 10)).build()
+    >>> days = [
+    ...     ScenarioSpec(f"day-{n}", [OperationSpec.equity_price_pct(["ACME-SPOT"], move)])
+    ...     for n, move in enumerate([-2.0, 1.0])
+    ... ]
+    >>> source = historical_risk_source(scenario_pnl(book, days, market), ["acme"])
+    >>> source.kind
+    'historical'
     """
     ...
 

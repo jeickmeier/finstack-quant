@@ -88,6 +88,7 @@ from finstack_quant._wire._common import (
     AttributionMeta as AttributionMeta,
     AttributionMethod as AttributionMethod,
     BaseVolatility as BaseVolatility,
+    BumpUnits as BumpUnits,
     CFKind as CFKind,
     CarryDetail as CarryDetail,
     CashflowRepresentation as CashflowRepresentation,
@@ -847,7 +848,7 @@ class DegradedPosition(TypedDict):
 
 class DietzFlow(TypedDict):
     """
-    A single external cashflow within a TWRR sub-period.
+    A single dated external cashflow within a TWRR sub-period.
     """
 
     amount: float
@@ -856,11 +857,9 @@ class DietzFlow(TypedDict):
     into the portfolio; negative = withdrawal. Opposite of
     [`DatedCashflow::amount`].
     """
-    fraction_of_period_remaining: float
+    date: DateWire
     """
-    Day-weighted fraction of the period from the flow to period end,
-    `w = (T − t_flow) / T ∈ [0, 1]`. Flow at period start has `w = 1`;
-    flow at period end has `w = 0`.
+    Date the flow enters or leaves the portfolio, within the period.
     """
 
 class DurationCellTableDict(TypedDict):
@@ -1164,6 +1163,18 @@ class FactorPnlProfileDict(TypedDict):
     base_currency: Currency
     """
     Reporting currency of all per-position P&L amounts.
+    """
+    bump_size: float
+    """
+    Size of one shift unit in `bump_units`: the factor's bump from the
+    `BumpSizeConfig` (for example `25.0` for a 25 bp rates bump). The
+    market move at a grid point is `shift * bump_size` in `bump_units`.
+    """
+    bump_units: BumpUnits
+    """
+    Units of `bump_size` and of every market move: `rate_bp` for rates
+    and credit, `percent` for equity, commodity and FX spot, and the
+    factor type's own units otherwise.
     """
     factor_id: Id
     """
@@ -2910,6 +2921,12 @@ class ScenarioPnlDict(TypedDict):
     position that only exists in the base valuation, in base-valuation order.
     """
 
+    base_value: Money
+    """
+    Unstressed portfolio value in the base currency
+    (`base.total_base_currency`), the denominator of
+    [`ScenarioPnl::total_return`].
+    """
     by_position: dict[str, Money]
     """
     Per-position scenario P&L in the portfolio base currency.
@@ -3158,7 +3175,7 @@ class TwrrPeriod(TypedDict):
     """
     cashflows: NotRequired[list[DietzFlow]]
     """
-    External cashflows during the period.
+    External cashflows during the period, each dated within `(start, end]`.
 
     Sign convention: **positive** = contribution into the portfolio
     (capital added by the client); **negative** = withdrawal. This
@@ -3167,9 +3184,17 @@ class TwrrPeriod(TypedDict):
     [`mwr_xirr`]. See the module-level Dietz vs XIRR table. Empty (the
     wire default when omitted) for a period with no external flows.
     """
+    end: DateWire
+    """
+    Closing valuation date of the period, strictly after `start`.
+    """
     ending_market_value: float
     """
     PV at period end.
+    """
+    start: DateWire
+    """
+    Opening valuation date of the period.
     """
 
 class UnmatchedEntryDict(TypedDict):
@@ -5194,6 +5219,7 @@ __all__ = [
     "BrinsonAttributionSource",
     "BrinsonPeriodConfig",
     "BrinsonPeriodResult",
+    "BumpUnits",
     "CFKind",
     "CalibrationQuoteCoordinate",
     "CandidatePosition",

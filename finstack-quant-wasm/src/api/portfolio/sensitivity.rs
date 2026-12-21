@@ -88,7 +88,7 @@ pub fn compute_factor_sensitivities(
 /// @param asOf - ISO-8601 valuation date for pricing and spot FX.
 /// @param bumpConfigJson - Optional `BumpSizeConfig` (object or JSON text). The default step is 1 in factor units. `equity_pct` also sizes commodity shocks (`5` moves `80` to `84`), while one volatility point adds `0.01` to decimal volatility.
 /// @param nPoints - Odd number of grid points in `3..=1001`; omit for 5 (shifts `[-2, -1, 0, 1, 2]`).
-/// @returns The `FactorPnlProfile` array.
+/// @returns The `FactorPnlProfile` array, one per factor: `shifts` in bump multiples, `bump_size` and `bump_units` (`rate_bp` for rates and credit, `percent` for equity, commodity and FX spot), so the market move at a grid point is `shift * bump_size` in those units.
 ///
 /// # Errors
 ///

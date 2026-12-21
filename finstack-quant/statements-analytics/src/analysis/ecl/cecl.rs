@@ -559,6 +559,7 @@ mod tests {
     fn make_exposure() -> Exposure {
         Exposure {
             id: "CECL-001".to_string(),
+            currency: finstack_quant_core::currency::Currency::USD,
             segments: vec!["corporate".to_string()],
             ead: 1_000_000.0,
             eir: 0.05,
@@ -852,6 +853,7 @@ mod tests {
         // One-year constant exposure of 1e18, PD 1e-18, LGD 1, zero discount -> ECL 1.0.
         let exposure = Exposure {
             id: "TINY-PD".into(),
+            currency: finstack_quant_core::currency::Currency::USD,
             segments: vec![],
             ead: 1e18,
             eir: 0.0,

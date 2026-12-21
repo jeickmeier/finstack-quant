@@ -6,7 +6,7 @@ Examples:
 >>> from finstack_quant.reporting import plots
 >>> from finstack_quant.valuations.instruments import PrivateMarketsFund
 >>> plots.fund_cashflows(PrivateMarketsFund.example(), ax=Figure().subplots()).get_ylabel()
-'Gross cash (USD)'
+'Gross cash (USD m)'
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from datetime import date
 from typing import TYPE_CHECKING, cast
 
 from ._metrics import _measure, _same_trade
-from ._style import _COBALT, _INK, _MUTED, _SECONDARY, _axes, _format_path, _legend, _sign_colors
+from ._style import _COBALT, _INK, _MUTED, _SECONDARY, _axes, _format_path, _legend, _money_axis, _scale, _sign_colors
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -75,7 +75,10 @@ def fund_cashflows(fund: PrivateMarketsFund, *, ax: Axes | None = None) -> Axes:
         amount = float(cast(dict[str, str], event["amount"])["amount"])
         day = date.fromisoformat(str(event["date"]))
         series.setdefault(kind, []).append((day, -amount if kind == "contribution" else amount))
-    ax = _axes(ax, title=f"Fund events · {fund.id}", xlabel="Event date", ylabel=f"Gross cash ({fund.currency})")
+    factor, suffix = _scale(v for points in series.values() for _, v in points)
+    ylabel = f"Gross cash ({fund.currency}{suffix})"
+    ax = _axes(ax, title=f"Fund events · {fund.id}", xlabel="Event date", ylabel=ylabel)
+    _money_axis(ax, factor)
     _events(ax, series.get("contribution", []), "Capital calls", _MUTED, "v")
     _events(ax, series.get("proceeds", []), "Deal proceeds", _SECONDARY, "s")
     _events(ax, series.get("distribution", []), "Distributions", _COBALT, "^")
@@ -183,7 +186,10 @@ def property_cashflows(asset: RealEstateAsset, *, ax: Axes | None = None) -> Axe
     capex = asset.capex_schedule or []
     if not noi and not capex:
         raise ValueError("Provide a property with scheduled NOI or CapEx.")
-    ax = _axes(ax, title=f"Property operations · {asset.id}", xlabel="Cashflow date", ylabel=f"Cash ({asset.currency})")
+    factor, suffix = _scale(v for _, v in [*noi, *capex])
+    ylabel = f"Cash ({asset.currency}{suffix})"
+    ax = _axes(ax, title=f"Property operations · {asset.id}", xlabel="Cashflow date", ylabel=ylabel)
+    _money_axis(ax, factor)
     _events(ax, noi, "NOI", _SECONDARY, "o")
     _events(ax, [(d, -v) for d, v in capex], "CapEx", _MUTED, "v")
     ax.axhline(0, color=_MUTED, linewidth=0.8)

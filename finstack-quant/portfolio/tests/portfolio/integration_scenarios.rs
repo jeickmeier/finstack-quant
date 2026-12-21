@@ -582,3 +582,75 @@ fn scenario_pnl_serializes_for_binding_surfaces() {
     assert_eq!(reparsed.by_position.len(), view.pnl.by_position.len());
     assert_eq!(reparsed.total.amount(), view.pnl.total.amount());
 }
+
+/// A batch of scenario P&L becomes a position-major historical risk source,
+/// and each result carries the unstressed value its return is measured on.
+#[test]
+fn scenario_pnl_batch_feeds_a_historical_risk_source() {
+    use finstack_quant_factor::risk::PositionRiskSource;
+    use finstack_quant_portfolio::scenarios::historical_risk_source;
+    use finstack_quant_portfolio::types::PositionId;
+
+    let as_of = base_date();
+    let dep = Deposit::builder()
+        .id("D".into())
+        .notional(Money::new(1_000_000.0, Currency::USD).expect("valid money fixture"))
+        .start_date(as_of)
+        .maturity(as_of + Duration::days(30))
+        .day_count(finstack_quant_core::dates::DayCount::Act360)
+        .discount_curve_id("USD".into())
+        .fixed_rate_opt(Some(
+            rust_decimal::Decimal::try_from(0.045).expect("valid literal"),
+        ))
+        .build()
+        .unwrap();
+    let pos = Position::new("P", "E", "D", Arc::new(dep), 1.0, PositionUnit::Units).unwrap();
+    let portfolio = Portfolio::builder("PF")
+        .base_currency(Currency::USD)
+        .as_of(as_of)
+        .entity(Entity::new("E"))
+        .position(pos)
+        .build()
+        .unwrap();
+    let shift = |id: &str, bp: f64| ScenarioSpec {
+        id: id.to_string(),
+        name: None,
+        description: None,
+        operations: vec![OperationSpec::CurveParallelBp {
+            curve_kind: CurveKind::Discount,
+            curve_id: "USD".into(),
+            discount_curve_id: None,
+            bp,
+        }],
+        priority: 0,
+        resolution_mode: Default::default(),
+    };
+    let batch = scenario_pnl(
+        &portfolio,
+        &[shift("up", 10.0), shift("flat", 0.0)],
+        &market_with_usd(),
+        &FinstackConfig::default(),
+    )
+    .unwrap();
+
+    // Hand value: the deposit repays 1M x (1 + 4.5% x 30/360) = 1,003,750 on a
+    // flat DF = 1 curve.
+    assert!((batch[0].pnl.base_value.amount() - 1_003_750.0).abs() < 1e-6);
+    let up = batch[0].pnl.total.amount();
+    assert!(up < 0.0);
+    assert_eq!(
+        batch[0].pnl.total_return().unwrap(),
+        up / batch[0].pnl.base_value.amount()
+    );
+
+    let source = historical_risk_source(&batch, &[PositionId::new("P")]).unwrap();
+    let PositionRiskSource::Historical { pnls } = source else {
+        panic!("a scenario batch gives a historical source");
+    };
+    assert_eq!(pnls, vec![vec![up, batch[1].pnl.by_position["P"].amount()]]);
+
+    let missing = historical_risk_source(&batch, &[PositionId::new("NOT-HELD")])
+        .expect_err("a position outside the batch is an error, not zero");
+    assert!(missing.to_string().contains("NOT-HELD"), "{missing}");
+    assert!(historical_risk_source(&[], &[PositionId::new("P")]).is_err());
+}

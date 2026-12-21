@@ -33,9 +33,12 @@ impl MetricId {
     /// Jump-to-default amount.
     ///
     /// Immediate P&L impact of an instantaneous default event under the
-    /// instrument's loss and settlement convention. On a hazard-priced bond or
-    /// loan it is the value on default less current value for the whole notional,
-    /// from the holder's perspective; it is an error on one not hazard-priced.
+    /// instrument's loss and settlement convention. On a hazard-priced bond,
+    /// loan or convertible it is the value on default less current value for the
+    /// whole notional, from the holder's perspective; it is an error on one not
+    /// hazard-priced. On a CDS option it is the value after one reference name
+    /// defaults less current value. Structured credit and the fixed-income index
+    /// TRS do not register it: their exposure is to a pool, not one entity.
     ///
     /// Units: currency.
     pub const JumpToDefault: Self = Self(Cow::Borrowed("jump_to_default"));

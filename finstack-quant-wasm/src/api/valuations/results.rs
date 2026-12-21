@@ -46,6 +46,22 @@ pub fn valuation_result_metric_units(
     to_js_value(&units)
 }
 
+/// Named Monte Carlo estimates the pricer reported beside the value.
+///
+/// Twin of Python `ValuationResult.estimates` (Rust `ValuationResult::estimates`).
+/// A stochastically drawn revolving facility reports `pv` and `draw_option_cost`
+/// from the same paths; every other result returns an empty object, and a
+/// single-estimate Monte Carlo pricer publishes its estimate as the `mc_*` measures.
+/// @param result - `ValuationResult` object returned by `priceInstrument` (or its canonical JSON).
+/// @returns Estimate name to `MoneyEstimate` (mean, standard error, 95% interval and path counts in the commitment currency), in the pricer's order.
+/// @throws Error - Throws with kind `validation` if `result` does not match the `ValuationResult` schema.
+#[wasm_bindgen(js_name = valuationResultEstimates, unchecked_return_type = "Record<string, generated.models.MoneyEstimate>")]
+pub fn valuation_result_estimates(
+    #[wasm_bindgen(unchecked_param_type = "ValuationResult | string")] result: JsValue,
+) -> Result<JsValue, JsValue> {
+    to_js_value(&parse(&result)?.estimates())
+}
+
 pub(super) fn valuation_result_json(result: ValuationResult) -> Result<String, JsValue> {
     serde_json::to_string(&result).map_err(to_js_err)
 }

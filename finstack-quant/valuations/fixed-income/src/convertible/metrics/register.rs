@@ -76,6 +76,7 @@ pub(crate) fn register_convertible_metrics(
             (ConversionPremium, ConversionPremiumCalculator),
             (ConversionValue, ConversionValueCalculator),
             (BondFloor, BondFloorCalculator),
+            (JumpToDefault, super::default_risk::ConvertibleJumpToDefaultCalculator),
         ]
     }
     Ok(())

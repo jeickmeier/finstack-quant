@@ -243,6 +243,105 @@ impl PriceCurve {
         }
     }
 
+    /// Construct a flat price curve: one level for every delivery date.
+    ///
+    /// Two knots at `t = 0` and `t = 1` hold `level`, linearly interpolated
+    /// with [`ExtrapolationPolicy::Flat`] tails, so `price(t) = level` at every
+    /// nonnegative time.
+    ///
+    /// # Arguments
+    ///
+    /// * `id` - Market identifier of the price or volatility-index curve
+    ///   (for example `"WTI-FORWARD"`).
+    /// * `base_date` - Date at the origin of the curve's time axis.
+    /// * `level` - The one forward price or index level, in the curve's native
+    ///   quote unit; finite, and nonnegative for [`PriceCurveKind::VolIndex`].
+    /// * `kind` - Quote family: [`PriceCurveKind::Price`] for commodity or
+    ///   equity forwards, [`PriceCurveKind::VolIndex`] for volatility indices.
+    /// * `day_count` - Explicit supported curve clock; it does not change the
+    ///   level but is stored for the curve's time axis.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when `level` is not finite, is negative on a
+    /// volatility-index curve, or `day_count` is not supported as a standalone
+    /// curve clock.
+    pub fn flat(
+        id: impl Into<CurveId>,
+        base_date: Date,
+        level: f64,
+        kind: PriceCurveKind,
+        day_count: DayCount,
+    ) -> crate::Result<Self> {
+        Self::builder(id)
+            .kind(kind)
+            .base_date(base_date)
+            .day_count(day_count)
+            .knots([(0.0, level), (1.0, level)])
+            .interp(InterpStyle::Linear)
+            .extrapolation(ExtrapolationPolicy::Flat)
+            .build()
+    }
+
+    /// Net convenience yield the curve implies against a discount curve at time `t`.
+    ///
+    /// Cost of carry prices a forward as `F(t) = F(0) * exp((r - y) * t)`, with
+    /// `r` the continuously compounded zero rate of `discount` to `t` and `y`
+    /// the convenience yield net of storage cost, so
+    ///
+    /// ```text
+    /// y = -ln(DF(t) * F(t) / F(0)) / t
+    /// ```
+    ///
+    /// as a decimal per year (`0.05` is 5%). `F(0)` is the curve's level at its
+    /// base date, the spot it carries forward. A curve in backwardation has a
+    /// net convenience yield above the rate.
+    ///
+    /// # Arguments
+    ///
+    /// * `discount` - Discount curve of the curve's currency; it must share the
+    ///   price curve's base date and day count, so one `t` is one date on both.
+    /// * `t` - Positive finite time in years from the base date.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error when `t` is not positive and finite, the two
+    /// curves have different base dates or day counts, or a level or discount
+    /// factor is not positive.
+    pub fn net_convenience_yield(
+        &self,
+        discount: &super::DiscountCurve,
+        t: f64,
+    ) -> crate::Result<f64> {
+        if !t.is_finite() || t <= 0.0 {
+            return Err(crate::Error::Validation(format!(
+                "net convenience yield of PriceCurve '{}' needs a positive finite time, got {t}",
+                self.id
+            )));
+        }
+        if discount.base_date() != self.base || discount.day_count() != self.day_count {
+            return Err(crate::Error::Validation(format!(
+                "net convenience yield of PriceCurve '{}' needs a discount curve on its base date \
+                 {} and day count {}; '{}' has {} and {}",
+                self.id,
+                self.base,
+                self.day_count,
+                discount.id(),
+                discount.base_date(),
+                discount.day_count()
+            )));
+        }
+        let (spot, forward, df) = (self.price(0.0)?, self.price(t)?, discount.df(t)?);
+        if spot <= 0.0 || forward <= 0.0 || df <= 0.0 {
+            return Err(crate::Error::Validation(format!(
+                "net convenience yield of PriceCurve '{}' needs positive levels and discount \
+                 factor, got F(0) {spot}, F({t}) {forward}, DF {df}",
+                self.id
+            )));
+        }
+        Ok(-(df * forward / spot).ln() / t)
+    }
+
     /// Construct a price curve from dated forward prices or index levels.
     ///
     /// # Arguments

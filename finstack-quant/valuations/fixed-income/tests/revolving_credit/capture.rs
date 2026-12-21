@@ -19,6 +19,15 @@ pub(crate) fn captured(
     let result = facility
         .price_with_metrics(market, as_of, &[], options)
         .unwrap_or_else(|e| panic!("stochastic pricing failed at {as_of}: {e}"));
+    // The named estimates are the details' two estimates, and the facility
+    // value's standard error is also published as the `mc_stderr` measure.
+    let estimates = result.estimates();
+    assert_eq!(
+        estimates.keys().copied().collect::<Vec<_>>(),
+        ["pv", "draw_option_cost"]
+    );
+    assert_eq!(estimates["pv"].mean, result.value);
+    assert_eq!(result.get_metric("mc_stderr"), estimates["pv"].stderr);
     let Some(ValuationDetails::RevolvingCredit(details)) = result.details else {
         panic!("missing revolver details")
     };

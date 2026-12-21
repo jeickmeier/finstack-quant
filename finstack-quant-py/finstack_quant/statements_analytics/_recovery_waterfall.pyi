@@ -84,6 +84,35 @@ class RecoveryWaterfallReport(_FactoryOnly):
         """
         ...
 
+    def cases_table(self) -> ArrowTable:
+        """
+        One row per valuation case with its value bridge and totals.
+
+        Returns
+        -------
+        ArrowTable
+            Columns ``case``, ``enterprise_value``, ``admin_costs``,
+            ``eligible_cash``, ``distributable_value``, ``total_claims``,
+            ``total_recovered``, ``total_recovery_fraction`` (null without
+            claims), ``residual_equity_value`` (amounts in :attr:`currency`)
+            and ``fulcrum`` (fulcrum tranche ids joined by ``", "``).
+
+        Raises
+        ------
+        ValueError
+            If the Arrow table cannot be built.
+
+        Examples
+        --------
+        >>> from finstack_quant.statements_analytics import RecoveryWaterfallReport
+        >>> report = RecoveryWaterfallReport.from_json(
+        ...     '{"as_of":"2025Q4","currency":"USD","ltm_ebitda":null,"claims":[],"cases":[]}'
+        ... )
+        >>> report.cases_table().num_rows
+        0
+        """
+        ...
+
     def __repr__(self) -> str:
         """
         Return ``repr(self)``.

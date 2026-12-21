@@ -22,11 +22,30 @@ pub struct FactorPnlProfile {
     pub position_ids: Vec<String>,
     /// Scenario shift coordinates in bump-size units.
     pub shifts: Vec<f64>,
+    /// Size of one shift unit in `bump_units`: the factor's bump from the
+    /// `BumpSizeConfig` (for example `25.0` for a 25 bp rates bump). The
+    /// market move at a grid point is `shift * bump_size` in `bump_units`.
+    pub bump_size: f64,
+    /// Units of `bump_size` and of every market move: `rate_bp` for rates
+    /// and credit, `percent` for equity, commodity and FX spot, and the
+    /// factor type's own units otherwise.
+    pub bump_units: BumpUnits,
     /// Per-shift P&L vectors indexed as `[shift_idx][position_idx]`.
     pub position_pnls: Vec<Vec<f64>>,
 }
 
 impl FactorPnlProfile {
+    /// Market move at each grid point, `shift * bump_size`, in
+    /// [`Self::bump_units`] (for example `[-50.0, -25.0, 0.0, 25.0, 50.0]` bp
+    /// for five points of a 25 bp rates bump), in [`Self::shifts`] order.
+    #[must_use]
+    pub fn moves(&self) -> Vec<f64> {
+        self.shifts
+            .iter()
+            .map(|shift| shift * self.bump_size)
+            .collect()
+    }
+
     /// Validate finite coordinates and P&L values, unique position IDs, and matching axes.
     ///
     /// # Errors
@@ -37,12 +56,14 @@ impl FactorPnlProfile {
         if ids.len() != self.position_ids.len()
             || self.shifts.len() != self.position_pnls.len()
             || self.shifts.iter().any(|value| !value.is_finite())
+            || !self.bump_size.is_finite()
+            || self.bump_size == 0.0
             || self.position_pnls.iter().any(|row| {
                 row.len() != self.position_ids.len() || row.iter().any(|value| !value.is_finite())
             })
         {
             return Err(Error::Validation(
-                "factor P&L profile requires unique position IDs, finite values, and matching axes"
+                "factor P&L profile requires unique position IDs, finite values, a finite nonzero bump size, and matching axes"
                     .to_string(),
             ));
         }
@@ -61,6 +82,8 @@ impl<'de> serde::Deserialize<'de> for FactorPnlProfile {
             factor_id: FactorId,
             position_ids: Vec<String>,
             shifts: Vec<f64>,
+            bump_size: f64,
+            bump_units: BumpUnits,
             position_pnls: Vec<Vec<f64>>,
         }
         let wire = <Wire as serde::Deserialize>::deserialize(deserializer)?;
@@ -69,6 +92,8 @@ impl<'de> serde::Deserialize<'de> for FactorPnlProfile {
             factor_id: wire.factor_id,
             position_ids: wire.position_ids,
             shifts: wire.shifts,
+            bump_size: wire.bump_size,
+            bump_units: wire.bump_units,
             position_pnls: wire.position_pnls,
         };
         profile.validate().map_err(serde::de::Error::custom)?;
@@ -325,6 +350,8 @@ impl FullRepricingEngine {
                 factor_id: factor.id.clone(),
                 position_ids: positions.iter().map(|(id, _, _)| id.clone()).collect(),
                 shifts: self.scenario_grid.shifts().to_vec(),
+                bump_size,
+                bump_units,
                 position_pnls,
             };
             profile.validate()?;

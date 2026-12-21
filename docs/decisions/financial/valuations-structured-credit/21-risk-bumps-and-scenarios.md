@@ -1,5 +1,19 @@
 # VALUATIONS-STRUCTURED-CREDIT-21: Risk bumps, breakeven default and scenario grids
 
+> **Amended 2026-12-21 (owner: "add a JTD for all credit risky instruments").**
+> `jump_to_default` is deliberately not registered for structured-credit
+> tranches or the asset-backed facility. Their credit exposure is to a pool:
+> defaults enter through the deal's CDR, recovery and loss-timing assumptions
+> (or, for instrument collateral, each asset's own hazard curve), not through
+> one reference entity whose immediate default the deal could apply. A
+> single-name jump needs a named obligor target and a deal rerun with that
+> obligor written down, which is a scenario on the collateral, not an
+> instrument metric. Use the collateral stresses of this record (CDR and
+> recovery grids, breakeven default) for pool default risk. A direct request (`price_instrument`) fails
+> with "not applicable to instrument type"; a portfolio valuation lists the
+> position under its inapplicable metrics. The metric registry snapshot
+> (`valuations/tests/data/registry_snapshot.json`) pins the absence.
+
 - **Decision status:** Accepted 2026-11-15 — complete yield, curve, spread and collateral risk, breakeven default and scenario grid package.
 - **Implementation status:** Observed in the owning paths below. Reconciliation to the accepted contract is pending.
 - **Validation status:** Independent curve stencil, fixed-spread, recovery, breakeven and scenario-scope calculations checked. Production repricing, convergence, monotone model qualification and host qualification remain pending.

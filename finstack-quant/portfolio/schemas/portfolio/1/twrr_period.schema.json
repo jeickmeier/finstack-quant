@@ -1,23 +1,27 @@
 {
   "$defs": {
+    "DateWire": {
+      "description": "ISO 8601 calendar date encoded as a `YYYY-MM-DD` JSON string.",
+      "format": "date",
+      "type": "string"
+    },
     "DietzFlow": {
       "additionalProperties": false,
-      "description": "A single external cashflow within a TWRR sub-period.",
+      "description": "A single dated external cashflow within a TWRR sub-period.",
       "properties": {
         "amount": {
           "description": "Signed flow amount from the portfolio's books: positive = contribution\ninto the portfolio; negative = withdrawal. Opposite of\n[`DatedCashflow::amount`].",
           "format": "double",
           "type": "number"
         },
-        "fraction_of_period_remaining": {
-          "description": "Day-weighted fraction of the period from the flow to period end,\n`w = (T − t_flow) / T ∈ [0, 1]`. Flow at period start has `w = 1`;\nflow at period end has `w = 0`.",
-          "format": "double",
-          "type": "number"
+        "date": {
+          "$ref": "#/$defs/DateWire",
+          "description": "Date the flow enters or leaves the portfolio, within the period."
         }
       },
       "required": [
-        "amount",
-        "fraction_of_period_remaining"
+        "date",
+        "amount"
       ],
       "type": "object"
     }
@@ -32,10 +36,12 @@
       "cashflows": [
         {
           "amount": 50000.0,
-          "fraction_of_period_remaining": 0.5
+          "date": "2024-02-15"
         }
       ],
-      "ending_market_value": 1062000.0
+      "end": "2024-03-31",
+      "ending_market_value": 1062000.0,
+      "start": "2024-01-01"
     }
   ],
   "properties": {
@@ -46,19 +52,29 @@
     },
     "cashflows": {
       "default": [],
-      "description": "External cashflows during the period.\n\nSign convention: **positive** = contribution into the portfolio\n(capital added by the client); **negative** = withdrawal. This\nmatches `ReplaySummary.total_pnl` conventions already in use in\n`portfolio::replay` and is the **opposite** of [`DatedCashflow`] /\n[`mwr_xirr`]. See the module-level Dietz vs XIRR table. Empty (the\nwire default when omitted) for a period with no external flows.",
+      "description": "External cashflows during the period, each dated within `(start, end]`.\n\nSign convention: **positive** = contribution into the portfolio\n(capital added by the client); **negative** = withdrawal. This\nmatches `ReplaySummary.total_pnl` conventions already in use in\n`portfolio::replay` and is the **opposite** of [`DatedCashflow`] /\n[`mwr_xirr`]. See the module-level Dietz vs XIRR table. Empty (the\nwire default when omitted) for a period with no external flows.",
       "items": {
         "$ref": "#/$defs/DietzFlow"
       },
       "type": "array"
     },
+    "end": {
+      "$ref": "#/$defs/DateWire",
+      "description": "Closing valuation date of the period, strictly after `start`."
+    },
     "ending_market_value": {
       "description": "PV at period end.",
       "format": "double",
       "type": "number"
+    },
+    "start": {
+      "$ref": "#/$defs/DateWire",
+      "description": "Opening valuation date of the period."
     }
   },
   "required": [
+    "start",
+    "end",
     "beginning_market_value",
     "ending_market_value"
   ],

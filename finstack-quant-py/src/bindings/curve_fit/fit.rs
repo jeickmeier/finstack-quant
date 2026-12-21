@@ -2,6 +2,7 @@
 
 use super::publish::PyPublishedCurve;
 use super::spec::PyModelSpec;
+use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::dataframe_utils::table_envelope_from_columns;
 use crate::bindings::date_utils::py_to_date;
 use crate::bindings::macros::{serde_getters, serde_repr, wire_methods};
@@ -31,6 +32,27 @@ wire_methods!(
     "Diagnostics",
     module = "finstack_quant.curve_fit._fit"
 );
+
+#[pymethods]
+impl PyDiagnostics {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.curve_fit._fit", "Diagnostics.get_cohort_rows")]
+    #[pyo3(text_signature = "($self)")]
+    fn get_cohort_rows(&self) -> PyResult<PyArrowTable> {
+        PyArrowTable::from_envelope(&self.inner.get_cohort_rows().map_err(core_to_py)?)
+    }
+
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.curve_fit._fit", "Diagnostics.get_constraint_rows")]
+    #[pyo3(text_signature = "($self)")]
+    fn get_constraint_rows(&self) -> PyResult<PyArrowTable> {
+        PyArrowTable::from_envelope(&self.inner.get_constraint_rows().map_err(core_to_py)?)
+    }
+
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.curve_fit._fit", "Diagnostics.get_constraint_grid_rows")]
+    #[pyo3(text_signature = "($self)")]
+    fn get_constraint_grid_rows(&self) -> PyResult<PyArrowTable> {
+        PyArrowTable::from_envelope(&self.inner.get_constraint_grid_rows().map_err(core_to_py)?)
+    }
+}
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.curve_fit._fit", "FittedModel")]
 #[pyclass(name = "FittedModel", module = "finstack_quant.curve_fit", frozen)]

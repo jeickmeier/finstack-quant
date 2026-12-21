@@ -3,8 +3,32 @@
 use super::validation::validate_node_id;
 use crate::error::{Error, Result};
 use crate::types::{AmountOrScalar, FinancialModelSpec, NodeId, NodeSpec, NodeType};
+use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Period, PeriodId, PeriodPlan, build_periods};
 use indexmap::{IndexMap, IndexSet};
+
+/// Units applied to every cell of an observation import.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ObservationUnits {
+    /// Currency of every cell. `Some` turns each scalar cell into money in
+    /// it and sets it as the model currency (a model already in another
+    /// currency, or a money cell in another currency, rejects the import);
+    /// `None` keeps cells as given.
+    pub currency: Option<Currency>,
+    /// Positive finite factor applied to every cell, for a table reported in
+    /// thousands (`1000.0`) or millions (`1e6`).
+    pub scale: f64,
+}
+
+impl Default for ObservationUnits {
+    /// Cells as given: no currency, scale one.
+    fn default() -> Self {
+        Self {
+            currency: None,
+            scale: 1.0,
+        }
+    }
+}
 
 /// Builder for financial models.
 ///
@@ -183,6 +207,9 @@ impl ModelBuilder {
     ///   holds one entry per column, in column order. A node's observations
     ///   must be finite and share one unit: all scalar, or `Money` in one
     ///   currency.
+    /// * `units` - Currency and scale applied to every cell; see
+    ///   [`ObservationUnits`]. `ObservationUnits::default()` keeps cells as
+    ///   given.
     ///
     /// # Errors
     ///
@@ -190,12 +217,28 @@ impl ModelBuilder {
     /// or a label is invalid, repeated or outside the timeline. Returns a
     /// build error for an invalid or repeated node id, an id the builder
     /// already defines, a row whose length differs from the column count, a
-    /// non-finite observation, or mixed units within a row.
+    /// non-finite observation, mixed units within a row, a scale that is not
+    /// positive and finite, or a currency that differs from the model's or
+    /// from a money cell's.
     pub fn import_observations(
         &mut self,
         columns: &[&str],
         rows: &[(NodeId, Vec<Option<AmountOrScalar>>)],
+        units: &ObservationUnits,
     ) -> Result<&mut Self> {
+        if !units.scale.is_finite() || units.scale <= 0.0 {
+            return Err(Error::build(format!(
+                "Import scale must be positive and finite (got {})",
+                units.scale
+            )));
+        }
+        if let (Some(currency), Some(model)) = (units.currency, self.meta.get("currency"))
+            && model.as_str() != Some(currency.to_string().as_str())
+        {
+            return Err(Error::build(format!(
+                "The import is in {currency} and the model's currency is {model}"
+            )));
+        }
         let Some(plan) = &self.periods else {
             return Err(Error::period(
                 "Set the model timeline before importing observations",
@@ -249,11 +292,34 @@ impl ModelBuilder {
                          missing cell empty"
                     )));
                 }
-                values.insert(*period_id, *value);
+                let scaled = value.value() * units.scale;
+                let value = match (value, units.currency) {
+                    (AmountOrScalar::Scalar(_), Some(currency)) => {
+                        AmountOrScalar::amount(scaled, currency)?
+                    }
+                    (AmountOrScalar::Amount(money), Some(currency))
+                        if money.currency() != currency =>
+                    {
+                        return Err(Error::build(format!(
+                            "Import cell ('{node_id}', {period_id}) is in {} and the import \
+                             is in {currency}",
+                            money.currency()
+                        )));
+                    }
+                    (AmountOrScalar::Amount(money), _) => {
+                        AmountOrScalar::amount(scaled, money.currency())?
+                    }
+                    (AmountOrScalar::Scalar(_), None) => AmountOrScalar::scalar(scaled),
+                };
+                values.insert(*period_id, value);
             }
             imported.insert(node_id.clone(), observation_node(node_id.clone(), values)?);
         }
         self.nodes.extend(imported);
+        if let Some(currency) = units.currency {
+            self.meta
+                .insert("currency".to_string(), currency.to_string().into());
+        }
         Ok(self)
     }
 

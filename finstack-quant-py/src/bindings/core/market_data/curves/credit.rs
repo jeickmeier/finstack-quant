@@ -213,3 +213,62 @@ fn extract_issuer_values(
         .map(|(id, value)| Ok((id, real(&value)?)))
         .collect()
 }
+
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.credit", "CreditIndexState")]
+#[pyclass(
+    name = "CreditIndexState",
+    module = "finstack_quant.core.market_data",
+    frozen
+)]
+#[derive(Clone)]
+pub struct PyCreditIndexState {
+    /// Rust credit-index description that names its curves by identifier.
+    pub(crate) inner: finstack_quant_core::market_data::context::CreditIndexState,
+}
+
+#[pymethods]
+impl PyCreditIndexState {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.core.market_data._curves.credit", "CreditIndexState.__init__")]
+    #[new]
+    #[pyo3(
+        text_signature = "(id, num_constituents, recovery_rate, index_credit_curve_id, base_correlation_curve_id)"
+    )]
+    fn new(
+        id: String,
+        #[pyo3(from_py_with = integer)] num_constituents: u16,
+        #[pyo3(from_py_with = real)] recovery_rate: f64,
+        index_credit_curve_id: String,
+        base_correlation_curve_id: String,
+    ) -> Self {
+        Self {
+            inner: finstack_quant_core::market_data::context::CreditIndexState {
+                id,
+                num_constituents,
+                recovery_rate,
+                index_credit_curve_id,
+                base_correlation_curve_id,
+                correlation_bindings: Vec::new(),
+                issuer_credit_curve_ids: None,
+                issuer_recovery_rates: None,
+                issuer_weights: None,
+            },
+        }
+    }
+}
+
+serde_repr!(PyCreditIndexState, "CreditIndexState");
+
+py_getters!(PyCreditIndexState("CreditIndexState", module = "finstack_quant.core.market_data._curves.credit") |s| {
+    id -> String = s.inner.id.clone();
+    num_constituents -> u16 = s.inner.num_constituents;
+    recovery_rate -> f64 = s.inner.recovery_rate;
+    index_credit_curve_id -> String = s.inner.index_credit_curve_id.clone();
+    base_correlation_curve_id -> String = s.inner.base_correlation_curve_id.clone();
+});
+
+wire_methods!(
+    PyCreditIndexState,
+    finstack_quant_core::market_data::context::CreditIndexState,
+    "CreditIndexState",
+    module = "finstack_quant.core.market_data._curves.credit"
+);

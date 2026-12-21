@@ -96,18 +96,33 @@ def _functions(body: list[ast.stmt], owner: tuple[str, ...] = ()):  # noqa: ANN2
             yield ".".join((*owner, node.name)), node
 
 
-def _in_a_sequence(node: ast.expr) -> bool:
-    """Whether the ``Literal`` sits inside ``list[...]`` or ``Sequence[...]``, so the argument is a list of labels."""
+def _holds_a_literal(node: ast.expr) -> bool:
     return any(
-        isinstance(part, ast.Subscript)
-        and isinstance(part.value, ast.Name)
-        and part.value.id in {"list", "Sequence", "tuple", "Iterable"}
+        isinstance(part, ast.Subscript) and isinstance(part.value, ast.Name) and part.value.id == "Literal"
         for part in ast.walk(node)
     )
 
 
-def _literal_parameters() -> list[tuple[str, str, str, list[str], bool]]:
-    """Every public parameter with a string ``Literal``: (stub, owner, parameter, labels, takes a list)."""
+def _container(node: ast.expr) -> str:
+    """How the argument carries its labels: ``"list"``, ``"map"`` or a bare ``"label"``.
+
+    ``"list"`` when the ``Literal`` sits inside ``list[...]`` or ``Sequence[...]``, ``"map"`` when it is the
+    value type of ``Mapping[...]`` or ``dict[...]``.
+
+    A data-carrying variant written as a dict beside the ``Literal`` (``Literal[...] | dict[str, float]``) is
+    not a map of labels.
+    """
+    for part in ast.walk(node):
+        if isinstance(part, ast.Subscript) and isinstance(part.value, ast.Name):
+            if part.value.id in {"list", "Sequence", "tuple", "Iterable"}:
+                return "list"
+            if part.value.id in {"Mapping", "dict"} and _holds_a_literal(part.slice):
+                return "map"
+    return "label"
+
+
+def _literal_parameters() -> list[tuple[str, str, str, list[str], str]]:
+    """Every public parameter with a string ``Literal``: (stub, owner, parameter, labels, container)."""
     found = []
     for path in iter_stub_files():
         if "Literal" not in read_stub_text(path):
@@ -123,7 +138,7 @@ def _literal_parameters() -> list[tuple[str, str, str, list[str], bool]]:
                     continue
                 labels = _labels(arg.annotation, aliases)
                 if labels:
-                    found.append((stub, owner, arg.arg, labels, _in_a_sequence(arg.annotation)))
+                    found.append((stub, owner, arg.arg, labels, _container(arg.annotation)))
     return found
 
 
@@ -268,19 +283,23 @@ def test_the_stubs_declare_literal_vocabularies() -> None:
 
 
 @pytest.mark.parametrize(
-    ("stub", "owner", "parameter", "labels", "sequence"),
+    ("stub", "owner", "parameter", "labels", "container"),
     PARAMETERS,
     ids=[f"{stub}::{owner}({parameter})" for stub, owner, parameter, _, _ in PARAMETERS],
 )
 def test_a_literal_vocabulary_is_the_runtimes(
-    stub: str, owner: str, parameter: str, labels: list[str], sequence: bool
+    stub: str, owner: str, parameter: str, labels: list[str], container: str
 ) -> None:
     """The listed labels pass, an unknown one is refused by name, and no offered label is missing from the list."""
     call = _caller(stub, owner, parameter)
     assert call is not None, f"Supply a runtime call for {owner}({parameter}) in CALLS"
 
     def wrap(label: str) -> object:
-        return [label] if sequence else label
+        if container == "list":
+            return [label]
+        if container == "map":
+            return {"KEY": label}
+        return label
 
     refusal = _answer(call, wrap(PROBE))
     assert refusal is not None, "an unknown label was accepted"

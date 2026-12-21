@@ -239,6 +239,13 @@ export type CreditScoringModel =
     }
   | {
       model: "zmijewski";
+    }
+  | {
+      model: "ohlson_o";
+      /**
+       * Positive finite divisor of total assets in the size predictor.
+       */
+      price_level_index: number;
     };
 /**
  * Explicit low and high directions for an enterprise exit multiple.
@@ -1679,6 +1686,13 @@ export interface CorporateValuationResult {
    */
   equity_value_per_share?: number | null;
   /**
+   * Terminal value over the trailing-year metric of
+   * [`DcfOptions::exit_multiple_metric_node`] ending at the last forecast
+   * boundary: the exit multiple the terminal value implies, whatever the
+   * terminal method. `None` when no metric node was elected.
+   */
+  implied_exit_multiple?: number | null;
+  /**
    * Interest-bearing debt less cash in model currency.
    */
   net_debt: _common.Money;
@@ -1956,8 +1970,9 @@ export interface DcfOptions {
    * When `Some`, sum contiguous actual and forecast periods over the year ending
    * at the last forecast boundary. Values must be finite and monetary. Missing
    * history or a partial boundary requires an explicit annual metric. When `None`, the
-   * spec's explicit `terminal_metric` is used. Ignored for Gordon
-   * Growth and H-Model terminals.
+   * spec's explicit `terminal_metric` is used. For Gordon Growth and
+   * H-Model terminals the node does not price the terminal value; it only
+   * sets [`CorporateValuationResult::implied_exit_multiple`].
    */
   exit_multiple_metric_node?: string | null;
   /**
@@ -2808,6 +2823,10 @@ export interface EclResult {
    */
   buckets: EclBucket[];
   /**
+   * Currency of the exposure and of every amount in this result.
+   */
+  currency: _common.Currency;
+  /**
    * Total ECL for this exposure under this scenario.
    */
   ecl: number;
@@ -2976,6 +2995,12 @@ export interface Exposure {
    * classification. Used for curing logic. Default `0` (no cure history).
    */
   consecutive_performing_periods?: number;
+  /**
+   * ISO currency of every amount of the exposure (`ead`, `undrawn`, the
+   * `ead_schedule`), echoed on its ECL results. No default: a caller
+   * converting from another currency does so before building the exposure.
+   */
+  currency: _common.Currency;
   /**
    * Current rating label (must match the `PdTermStructure` scale).
    * `None` if the exposure is unrated.
@@ -5777,6 +5802,10 @@ export interface WaccInputs {
  * Probability-weighted ECL across macro scenarios with the per-scenario audit trail.
  */
 export interface WeightedEclResult {
+  /**
+   * Currency of the exposure and of every amount in this result.
+   */
+  currency: _common.Currency;
   /**
    * Aggregate allowance, absent when any positive-probability scenario is missing.
    */

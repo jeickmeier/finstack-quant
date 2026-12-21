@@ -10,6 +10,7 @@ export type {
   AttributionMeta,
   AttributionMethod,
   BaseVolatility,
+  BumpUnits,
   CFKind,
   CarryDetail,
   CashflowRepresentation,
@@ -1803,7 +1804,7 @@ export interface DegradedPosition {
   [k: string]: unknown;
 }
 /**
- * A single external cashflow within a TWRR sub-period.
+ * A single dated external cashflow within a TWRR sub-period.
  */
 export interface DietzFlow {
   /**
@@ -1813,11 +1814,9 @@ export interface DietzFlow {
    */
   amount: number;
   /**
-   * Day-weighted fraction of the period from the flow to period end,
-   * `w = (T − t_flow) / T ∈ [0, 1]`. Flow at period start has `w = 1`;
-   * flow at period end has `w = 0`.
+   * Date the flow enters or leaves the portfolio, within the period.
    */
-  fraction_of_period_remaining: number;
+  date: _common.DateWire;
 }
 /**
  * A full duration-cell base-return curve built from a reference universe.
@@ -2166,6 +2165,18 @@ export interface FactorPnlProfile {
    * Reporting currency of all per-position P&L amounts.
    */
   base_currency: _common.Currency;
+  /**
+   * Size of one shift unit in `bump_units`: the factor's bump from the
+   * `BumpSizeConfig` (for example `25.0` for a 25 bp rates bump). The
+   * market move at a grid point is `shift * bump_size` in `bump_units`.
+   */
+  bump_size: number;
+  /**
+   * Units of `bump_size` and of every market move: `rate_bp` for rates
+   * and credit, `percent` for equity, commodity and FX spot, and the
+   * factor type's own units otherwise.
+   */
+  bump_units: _common.BumpUnits;
   /**
    * Identifier of the shocked factor.
    */
@@ -4442,6 +4453,12 @@ export interface ScenarioAttributionView {
  */
 export interface ScenarioPnl {
   /**
+   * Unstressed portfolio value in the base currency
+   * (`base.total_base_currency`), the denominator of
+   * [`ScenarioPnl::total_return`].
+   */
+  base_value: _common.Money;
+  /**
    * Per-position scenario P&L in the portfolio base currency.
    */
   by_position: {
@@ -4621,7 +4638,7 @@ export interface TwrrPeriod {
    */
   beginning_market_value: number;
   /**
-   * External cashflows during the period.
+   * External cashflows during the period, each dated within `(start, end]`.
    *
    * Sign convention: **positive** = contribution into the portfolio
    * (capital added by the client); **negative** = withdrawal. This
@@ -4632,9 +4649,17 @@ export interface TwrrPeriod {
    */
   cashflows?: DietzFlow[];
   /**
+   * Closing valuation date of the period, strictly after `start`.
+   */
+  end: _common.DateWire;
+  /**
    * PV at period end.
    */
   ending_market_value: number;
+  /**
+   * Opening valuation date of the period.
+   */
+  start: _common.DateWire;
 }
 /**
  * Strategy allocation result.

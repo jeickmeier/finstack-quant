@@ -16,7 +16,7 @@ from __future__ import annotations
 from math import isfinite, isnan
 from typing import TYPE_CHECKING
 
-from ._style import _ADVERSE, _COBALT, _INK, _MUTED, _amount, _axes, _heatmap, _legend
+from ._style import _ADVERSE, _COBALT, _INK, _MUTED, _amount, _axes, _heatmap, _legend, _money_axis, _scale
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -196,21 +196,28 @@ def factor_sensitivities(matrix: SensitivityMatrix, *, ax: Axes | None = None) -
     return _heatmap(ax, rows, matrix.factor_ids, matrix.position_ids, limit=limit, fmt=",.2f")
 
 
+def _bump_unit_label(units: str) -> str:
+    """Axis label for a FactorPnlProfile.bump_units label: "bp", "%", "fraction" or "factor"."""
+    return "%" if units == "percent" else units.removeprefix("rate_")
+
+
 def factor_pnl(profile: FactorPnlProfile, *, ax: Axes | None = None) -> Axes:
     """Compare repriced position P&L across a single factor's shock grid.
 
     Parameters
     ----------
     profile : FactorPnlProfile
-        One element of compute_pnl_profiles. Columns identify positions and
-        rows identify shift multiples of the configured bump size.
+        One element of compute_pnl_profiles. Lines identify positions; the
+        x-axis is the market move ``shift * bump_size`` that the profile
+        reports, labelled with its ``bump_units`` (``bp`` for rates and credit,
+        ``%`` for equity, commodity and FX spot).
     ax : Axes or None
         Existing panel to populate. Omit for a new figure.
 
     Returns:
     -------
     Axes
-        Signed base-currency changes by position at the reported coordinates.
+        Signed base-currency changes by position at each market move.
         Each legend entry names its factor and position to support overlays.
 
     Raises:
@@ -226,19 +233,28 @@ def factor_pnl(profile: FactorPnlProfile, *, ax: Axes | None = None) -> Axes:
     >>> from finstack_quant.portfolio import FactorPnlProfile
     >>> from finstack_quant.reporting import plots
     >>> profile = FactorPnlProfile.from_json(
-    ...     '{"base_currency":"USD","factor_id":"F","position_ids":["A"],"shifts":[-1,0,1],"position_pnls":[[-1],[0],[1]]}'
+    ...     '{"base_currency":"USD","factor_id":"F","position_ids":["A"],"shifts":[-1,0,1],'
+    ...     '"bump_size":25.0,"bump_units":"rate_bp","position_pnls":[[-1],[0],[1]]}'
     ... )
-    >>> plots.factor_pnl(profile, ax=Figure().subplots()).get_ylabel()
-    'P&L (USD)'
+    >>> ax = plots.factor_pnl(profile, ax=Figure().subplots())
+    >>> ax.get_ylabel(), ax.get_xlabel()
+    ('P&L (USD)', 'F move (bp)')
     """
-    names, shifts, rows = profile.position_ids, profile.shifts, profile.position_pnls
-    if not names or not shifts or len(rows) != len(shifts) or any(len(row) != len(names) for row in rows):
+    names, rows = profile.position_ids, profile.position_pnls
+    if not names or not rows or any(len(row) != len(names) for row in rows):
         raise ValueError("Expected a nonempty shift-by-position P&L grid.")
+    table = profile.to_pandas()
+    unit = _bump_unit_label(profile.bump_units)
+    factor, suffix = _scale(v for row in rows for v in row)
     ax = _axes(
-        ax, title="Factor shock profile", xlabel="Shift (bump multiples)", ylabel=f"P&L ({profile.base_currency})"
+        ax,
+        title="Factor shock profile",
+        xlabel=f"{profile.factor_id} move ({unit})",
+        ylabel=f"P&L ({profile.base_currency}{suffix})",
     )
+    _money_axis(ax, factor)
     ax.axhline(0, color=_MUTED, linewidth=0.8)
-    for name, values in zip(names, zip(*rows, strict=True), strict=True):
-        ax.plot(shifts, values, ".-", label=f"{profile.factor_id} · {name}")
+    for name in names:
+        ax.plot(table.index.to_numpy(), table[name].to_numpy(), ".-", label=f"{profile.factor_id} · {name}")
     _legend(ax)
     return ax

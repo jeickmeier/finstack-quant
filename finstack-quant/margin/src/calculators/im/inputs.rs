@@ -41,4 +41,8 @@ impl Marginable for TradeInputs {
     fn im_exposure_base(&self, _: &MarketContext, _: Date) -> Result<Option<Money>> {
         Ok(self.exposure)
     }
+
+    fn regulatory_notional(&self) -> Result<Option<Money>> {
+        Ok(self.exposure)
+    }
 }

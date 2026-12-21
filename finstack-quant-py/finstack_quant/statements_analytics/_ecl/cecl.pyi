@@ -268,7 +268,7 @@ class CeclResult(_FactoryOnly):
     Examples
     --------
     >>> from finstack_quant.statements_analytics import CeclConfig, Exposure, compute_cecl
-    >>> exp = Exposure(id="loan", ead=100.0, lgd=0.4, eir=0.0, remaining_maturity_years=2.0)
+    >>> exp = Exposure(id="loan", currency="USD", ead=100.0, lgd=0.4, eir=0.0, remaining_maturity_years=2.0)
     >>> result = compute_cecl(exp, [], CeclConfig(methodology="warm", warm_annual_loss_rate=0.01))
     >>> result.methodology
     'warm'
@@ -425,7 +425,7 @@ def compute_cecl(
     Examples
     --------
     >>> from finstack_quant.statements_analytics import EclScenario, Exposure, compute_cecl
-    >>> exp = Exposure(id="loan", ead=100.0, lgd=0.4, eir=0.0, remaining_maturity_years=2.0)
+    >>> exp = Exposure(id="loan", currency="USD", ead=100.0, lgd=0.4, eir=0.0, remaining_maturity_years=2.0)
     >>> base = EclScenario(id="base", weight="1", pd_schedule=[(0.0, 0.0), (2.0, 0.2)])
     >>> abs(compute_cecl(exp, [base]).ecl - 8.0) < 1e-12
     True

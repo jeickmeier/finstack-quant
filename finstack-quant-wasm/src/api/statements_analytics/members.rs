@@ -683,7 +683,11 @@ pub fn evaluate_credit_context(
 /// `working_capital`, `retained_earnings` and `ebit`; the original Z-score
 /// and Z-prime add `revenue`; every Altman model but the original Z-score
 /// adds `total_equity` as book equity. Zmijewski adds `net_income`,
-/// `current_assets` and `current_liabilities`.
+/// `current_assets` and `current_liabilities`. Ohlson (`{"model": "ohlson_o",
+/// "price_level_index": ...}`) adds `working_capital`, `current_assets`,
+/// `current_liabilities`, `funds_from_operations` and `net_income` for the
+/// prior twelve months too; its size predictor is
+/// `ln(total_assets / price_level_index)`.
 /// @param results - Evaluated statements and reporting periods.
 /// @param period - Exact full-year period label with matched stocks and flows.
 /// @param model - Scoring model, including dated market equity where required.

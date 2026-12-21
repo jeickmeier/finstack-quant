@@ -634,3 +634,194 @@ class CreditIndexData:
         ...
 
     def __repr__(self) -> str: ...
+
+class CreditIndexState:
+    """
+    A credit index described by the identifiers of the curves it uses.
+
+    :class:`CreditIndexData` holds the curves themselves; this description names
+    them, so it can travel in a calibration envelope's ``market_data`` before the
+    curves exist. The calibration engine joins it to the index hazard curve and
+    base-correlation curve of the same identifiers once those are in its market,
+    and the fitted market then holds the index under ``id``.
+
+    Examples
+    --------
+    >>> from finstack_quant.core.market_data import CreditIndexState
+    >>> index = CreditIndexState("CDX-IG", 125, 0.40, "CDX-HAZ", "CDX-BASE-CORR")
+    >>> (index.id, index.num_constituents, index.base_correlation_curve_id)
+    ('CDX-IG', 125, 'CDX-BASE-CORR')
+
+    """
+
+    def __init__(
+        self,
+        id: str,
+        num_constituents: int,
+        recovery_rate: float,
+        index_credit_curve_id: str,
+        base_correlation_curve_id: str,
+    ) -> None:
+        """
+        Describe a homogeneous credit index by its curve identifiers.
+
+        Every constituent uses the index hazard curve and the index recovery,
+        with weight ``1 / num_constituents``.
+
+        Parameters
+        ----------
+        id : str
+            Identifier the index is stored under in a market, for example
+            ``"CDX-INDEX-DATA"``; tranche instruments name it.
+        num_constituents : int
+            Number of names in the index (``125`` for CDX IG), at least one.
+        recovery_rate : float
+            Index recovery assumption as a decimal fraction in ``[0, 1]``.
+        index_credit_curve_id : str
+            Identifier of the index hazard curve.
+        base_correlation_curve_id : str
+            Identifier of the base-correlation curve.
+
+        Raises
+        ------
+        TypeError
+            If ``num_constituents`` is not an integer or ``recovery_rate`` is not
+            a real number.
+        ValueError
+            If ``num_constituents`` is outside ``0..=65535``. Range checks on the
+            recovery and the curve references run when a calibration envelope or
+            market restores the index.
+
+        Examples
+        --------
+        >>> from finstack_quant.core.market_data import CreditIndexState
+        >>> CreditIndexState("CDX-IG", 125, 0.40, "CDX-HAZ", "CDX-BASE-CORR").recovery_rate
+        0.4
+        """
+        ...
+
+    @property
+    def id(self) -> str:
+        """
+        Identifier the index is stored under in a market.
+
+        This property does not raise.
+
+        Returns
+        -------
+        str
+            Identifier the index is stored under in a market.
+        """
+        ...
+
+    @property
+    def num_constituents(self) -> int:
+        """
+        Number of names in the index.
+
+        This property does not raise.
+
+        Returns
+        -------
+        int
+            Number of names in the index.
+        """
+        ...
+
+    @property
+    def recovery_rate(self) -> float:
+        """
+        Index recovery assumption as a decimal fraction.
+
+        This property does not raise.
+
+        Returns
+        -------
+        float
+            Index recovery assumption as a decimal fraction.
+        """
+        ...
+
+    @property
+    def index_credit_curve_id(self) -> str:
+        """
+        Identifier of the index hazard curve.
+
+        This property does not raise.
+
+        Returns
+        -------
+        str
+            Identifier of the index hazard curve.
+        """
+        ...
+
+    @property
+    def base_correlation_curve_id(self) -> str:
+        """
+        Identifier of the base-correlation curve.
+
+        This property does not raise.
+
+        Returns
+        -------
+        str
+            Identifier of the base-correlation curve.
+        """
+        ...
+
+    def to_json(self) -> str:
+        """
+        Serialize to compact JSON.
+
+        Returns
+        -------
+        str
+            Compact JSON encoding of this value.
+
+        Raises
+        ------
+        ValueError
+            If the value cannot be serialized to JSON.
+        """
+        ...
+
+    @staticmethod
+    def from_json(json: str) -> CreditIndexState:
+        """
+        Rebuild from JSON produced by :meth:`to_json`.
+
+        Parameters
+        ----------
+        json : str
+            JSON produced by :meth:`to_json`.
+
+        Returns
+        -------
+        CreditIndexState
+            The decoded value.
+
+        Raises
+        ------
+        ValueError
+            If ``json`` is malformed or carries unknown fields.
+
+        Examples
+        --------
+        >>> from finstack_quant.core.market_data import CreditIndexState
+        >>> index = CreditIndexState("CDX-IG", 125, 0.40, "CDX-HAZ", "CDX-BASE-CORR")
+        >>> CreditIndexState.from_json(index.to_json()).index_credit_curve_id
+        'CDX-HAZ'
+        """
+        ...
+
+    def __reduce__(self) -> tuple[object, tuple[str]]:
+        """Return the reconstruction callable and its arguments for pickle.
+
+        Returns
+        -------
+        tuple[object, tuple[str]]
+            The ``from_json`` callable and its single canonical JSON string argument.
+        """
+        ...
+    def __repr__(self) -> str: ...

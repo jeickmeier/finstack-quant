@@ -10,7 +10,9 @@ use crate::calculators::{ImResult, VmResult};
 use crate::metrics::{ExcessCollateral, Haircut01, MarginFundingCost, MarginUtilization};
 use crate::regulatory::frtb::FrtbSbaResult;
 use crate::regulatory::sa_ccr::{EadResult, SaCcrTrade};
-use crate::types::{ConcentrationBreach, CsaSpec, EligibleCollateralSchedule, MarginCall};
+use crate::types::{
+    ConcentrationBreach, CsaSpec, EligibleCollateralSchedule, ImCollateralResult, MarginCall,
+};
 use crate::xva::mva::ImProfile;
 use crate::xva::types::{ExposureBasis, ExposureDiagnostics, ExposureProfile, XvaResult};
 
@@ -581,6 +583,35 @@ impl ExcessCollateral {
                 exact_bools("has_excess", [self.has_excess()]),
                 exact_bools("has_shortfall", [self.has_shortfall()]),
                 exact_text("currency", [self.collateral_value.currency().to_string()]),
+            ],
+            Default::default(),
+        )
+    }
+}
+
+impl ImCollateralResult {
+    /// Export one IM collateral account as one row.
+    ///
+    /// Columns `gross_initial_margin`, `required_collateral`,
+    /// `current_collateral` and `transfer` (positive posts, negative returns
+    /// excess) are amounts in `currency`; `segregated` says whether the
+    /// account is held in separate custody.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error if the table columns cannot be constructed.
+    pub fn to_table(&self) -> Result<TableEnvelope> {
+        TableEnvelope::new(
+            vec![
+                exact_numbers("gross_initial_margin", [self.gross_initial_margin.amount()]),
+                exact_numbers("required_collateral", [self.required_collateral.amount()]),
+                exact_numbers("current_collateral", [self.current_collateral.amount()]),
+                exact_numbers("transfer", [self.transfer.amount()]),
+                exact_bools("segregated", [self.segregated]),
+                exact_text(
+                    "currency",
+                    [self.gross_initial_margin.currency().to_string()],
+                ),
             ],
             Default::default(),
         )

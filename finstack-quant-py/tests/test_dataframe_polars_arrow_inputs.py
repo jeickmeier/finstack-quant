@@ -689,7 +689,7 @@ def test_margin_polars_and_arrow_inputs() -> None:
     assert FrtbSensitivities.from_dataframe(frtb.to_pyarrow(), "USD").to_json() == frtb.to_json()
 
     # VmCalculator.generate_margin_calls & MarginFundingSpread.dated with 2-col frames
-    calc = VmCalculator(CsaSpec.usd_regulatory())
+    calc = VmCalculator(CsaSpec.usd_regulatory("USD-OIS"))
     calls_pl = pl.DataFrame({"date": ["2024-06-17", "2024-06-18"], "exposure": [1e6, 4e5]})
     expected_calls = calc.generate_margin_calls(calls_pl, 0.0).to_dict()
     assert expected_calls["call_type"] == [

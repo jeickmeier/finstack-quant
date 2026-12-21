@@ -225,15 +225,17 @@ def test_factor_heatmap_and_tail_decomposition_keep_order_and_signs() -> None:
     assert all(bar.get_width() < 0 for bar in factors.patches)
 
 
-def test_full_repricing_profile_uses_shifts_by_position() -> None:
+def test_full_repricing_profile_plots_market_moves_by_position() -> None:
     profile = portfolio.FactorPnlProfile.from_json(
         '{"base_currency":"CAD","factor_id":"F","position_ids":["A","B"],"shifts":[-2,0,2],'
-        '"position_pnls":[[-1,2],[0,0],[1,-2]]}'
+        '"bump_size":5.0,"bump_units":"percent","position_pnls":[[-1,2],[0,0],[1,-2]]}'
     )
     ax = plots.factor_pnl(profile, ax=Figure().subplots())
     assert "CAD" in ax.get_ylabel()
+    assert ax.get_xlabel() == "F move (%)"
     assert ax.get_legend_handles_labels()[1] == ["F · A", "F · B"]
-    np.testing.assert_array_equal(ax.lines[-1].get_xdata(), [-2, 0, 2])
+    # Two shifts of a 5% bump on each side: the axis reads the move, -10% to +10%.
+    np.testing.assert_array_equal(ax.lines[-1].get_xdata(), [-10, 0, 10])
     np.testing.assert_array_equal(ax.lines[-1].get_ydata(), [2, 0, -2])
 
 

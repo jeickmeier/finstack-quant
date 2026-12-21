@@ -105,6 +105,19 @@ pub struct ConvertibleSpotRow {
     /// `bond_floor` metric in currency. It does not depend on the share price, so every
     /// row holds the same number.
     pub bond_floor: f64,
+    /// Change in [`price`](Self::price) from the price at the market share price,
+    /// in currency: the convertible's gain or loss if the stock moves from
+    /// [`market_spot`](ConvertibleSpotLadder::market_spot) to this row's spot with
+    /// everything else held. Zero on the market row.
+    pub pnl: f64,
+    /// Gain or loss, in currency, of a short of the market-spot delta in shares
+    /// over the same move: `-delta(market_spot) * (spot - market_spot)`. `null`
+    /// when the market-spot delta is.
+    pub hedge_pnl: Option<f64>,
+    /// [`pnl`](Self::pnl) plus [`hedge_pnl`](Self::hedge_pnl): the delta-hedged
+    /// position's gain or loss over the move, what gamma earns. `null` when the
+    /// market-spot delta is.
+    pub hedged_pnl: Option<f64>,
 }
 
 /// A convertible at a ladder of share prices. Returned by [`convertible_spot_ladder`].
@@ -132,6 +145,7 @@ impl ConvertibleSpotLadder {
     /// `busted`, `balanced` or `equity_sensitive`), `conversion_value` and
     /// `parity` (float), `conversion_premium` (nullable float) and
     /// `bond_floor` (float); money columns are in [`currency`](Self::currency).
+    /// `pnl` (float), `hedge_pnl` and `hedged_pnl` (nullable float).
     /// The columns remain when there are no rows.
     #[must_use]
     pub fn to_table(&self) -> TableEnvelope {
@@ -165,18 +179,91 @@ impl ConvertibleSpotLadder {
                 TableColumn::new("parity", float(|r| r.parity)),
                 TableColumn::new("conversion_premium", nullable(|r| r.conversion_premium)),
                 TableColumn::new("bond_floor", float(|r| r.bond_floor)),
+                TableColumn::new("pnl", float(|r| r.pnl)),
+                TableColumn::new("hedge_pnl", nullable(|r| r.hedge_pnl)),
+                TableColumn::new("hedged_pnl", nullable(|r| r.hedged_pnl)),
             ],
             metadata: Default::default(),
         }
+    }
+
+    /// Row-by-row change from `base` to this ladder, as a [`TableEnvelope`].
+    ///
+    /// Answers what a market change (wider credit, higher volatility, a new
+    /// rate curve) does to the convertible at each share price: both ladders
+    /// value the same bond on the same share prices, `base` before the change
+    /// and `self` after it.
+    ///
+    /// Columns: `spot` (float), `price_change` (float), `delta_change`
+    /// (nullable float, `null` where either delta is), `bond_floor_change`
+    /// (float) and `conversion_value_change` (float), each this ladder's value
+    /// less `base`'s, money columns in [`currency`](Self::currency).
+    ///
+    /// # Arguments
+    ///
+    /// * `base` - Ladder of the same bond before the change, on the same share
+    ///   prices (same rows in the same order) and in the same currency.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error when the two ladders are of different bonds,
+    /// in different currencies or on different share prices.
+    pub fn change_from(&self, base: &Self) -> Result<TableEnvelope> {
+        if self.instrument_id != base.instrument_id || self.currency != base.currency {
+            return Err(Error::Validation(format!(
+                "convertible ladder change needs ladders of one bond in one currency, got \
+                 '{}' in {} against '{}' in {}",
+                self.instrument_id, self.currency, base.instrument_id, base.currency
+            )));
+        }
+        let same_spots = self.rows.len() == base.rows.len()
+            && self
+                .rows
+                .iter()
+                .zip(&base.rows)
+                .all(|(row, before)| row.spot.to_bits() == before.spot.to_bits());
+        if !same_spots {
+            return Err(Error::Validation(
+                "convertible ladder change needs ladders on the same share prices".into(),
+            ));
+        }
+        let pairs: Vec<_> = self.rows.iter().zip(&base.rows).collect();
+        let change = |f: fn(&ConvertibleSpotRow) -> f64| {
+            TableColumnData::Float64(pairs.iter().map(|(a, b)| f(a) - f(b)).collect())
+        };
+        Ok(TableEnvelope {
+            row_count: pairs.len(),
+            columns: vec![
+                TableColumn::new(
+                    "spot",
+                    TableColumnData::Float64(pairs.iter().map(|(a, _)| a.spot).collect()),
+                ),
+                TableColumn::new("price_change", change(|r| r.price)),
+                TableColumn::new(
+                    "delta_change",
+                    TableColumnData::NullableFloat64(
+                        pairs
+                            .iter()
+                            .map(|(a, b)| a.delta.zip(b.delta).map(|(a, b)| a - b))
+                            .collect(),
+                    ),
+                ),
+                TableColumn::new("bond_floor_change", change(|r| r.bond_floor)),
+                TableColumn::new("conversion_value_change", change(|r| r.conversion_value)),
+            ],
+            metadata: Default::default(),
+        })
     }
 }
 
 /// Value a convertible at a ladder of share prices.
 ///
 /// Answers how price, delta, parity, conversion premium and regime move with the
-/// stock, with the bond floor to read them against. Prices on the lattice `model`
-/// selects, at `model_config.tree_steps` steps. Each row runs the lattice three
-/// times, so the cost is linear in the rows.
+/// stock, with the bond floor to read them against, and what a delta hedge set at
+/// the market share price earns on each move (`pnl`, `hedge_pnl`, `hedged_pnl`).
+/// Prices on the lattice `model` selects, at `model_config.tree_steps` steps. Each
+/// row runs the lattice three times, so the cost is linear in the rows; when the
+/// market share price is not among `spots` it is valued once more for the hedge.
 ///
 /// # Arguments
 ///
@@ -239,26 +326,45 @@ pub fn convertible_spot_ladder(
             .filter(|ratio| *ratio > 0.0),
     };
 
-    let rows = spots
+    let value_at = |spot: f64| -> Result<(MarketContext, f64, Option<f64>)> {
+        let moved = inputs.market_at_spot(market, spot)?;
+        let price = price_convertible_bond_with_model(bond, &moved, as_of, model)?.amount();
+        let delta = spot_bump_prices(
+            bond,
+            &moved,
+            &inputs,
+            spot,
+            bumps.spot_bump_decimal,
+            as_of,
+            model,
+        )?
+        .map(|bump| bump.delta())
+        .filter(|delta| delta.is_finite());
+        Ok((moved, price, delta))
+    };
+    let values = spots
         .into_iter()
-        .map(|spot| {
-            let moved = inputs.market_at_spot(market, spot)?;
-            let price = price_convertible_bond_with_model(bond, &moved, as_of, model)?.amount();
-            let delta = spot_bump_prices(
-                bond,
-                &moved,
-                &inputs,
-                spot,
-                bumps.spot_bump_decimal,
-                as_of,
-                model,
-            )?
-            .map(|bump| bump.delta())
-            .filter(|delta| delta.is_finite());
+        .map(|spot| value_at(spot).map(|value| (spot, value)))
+        .collect::<Result<Vec<_>>>()?;
+    let (base_price, base_delta) = match values
+        .iter()
+        .find(|(spot, _)| spot.to_bits() == market_spot.to_bits())
+    {
+        Some((_, (_, price, delta))) => (*price, *delta),
+        None => {
+            let (_, price, delta) = value_at(market_spot)?;
+            (price, delta)
+        }
+    };
+
+    let rows = values
+        .into_iter()
+        .map(|(spot, (moved, price, delta))| {
             let hedge_ratio = delta
                 .zip(fixed_ratio)
                 .map(|(delta, ratio)| delta / ratio)
                 .filter(|hedge_ratio| hedge_ratio.is_finite());
+            let hedge_pnl = base_delta.map(|delta| delta * (market_spot - spot));
             let conversion_value = compute_conversion_value(bond, spot)?;
             let conversion_premium = if conversion_value > 0.0 {
                 Some(bond.conversion_premium(&moved, price)?).filter(|value| value.is_finite())
@@ -276,6 +382,9 @@ pub fn convertible_spot_ladder(
                 parity: bond.parity(&moved)?,
                 conversion_premium,
                 bond_floor,
+                pnl: price - base_price,
+                hedge_pnl,
+                hedged_pnl: hedge_pnl.map(|hedge| price - base_price + hedge),
             })
         })
         .collect::<Result<Vec<_>>>()?;
@@ -561,6 +670,80 @@ mod tests {
     #[test]
     fn share_price_with_no_representable_value_is_an_error() {
         assert!(convertible_spot_ladder(&bond(), &market(), AS_OF, Some(&[1e300]), None).is_err());
+    }
+
+    /// The hedge columns read against the market row: no move, no P&L, and a
+    /// convex convertible hedged with its market delta gains on both moves.
+    #[test]
+    fn hedge_pnl_is_measured_from_the_market_spot() {
+        let (bond, market) = (bond(), market());
+        let ladder =
+            convertible_spot_ladder(&bond, &market, AS_OF, Some(&[90.0, 100.0, 110.0]), None)
+                .expect("ladder");
+        let base = &ladder.rows[1];
+        assert!(base.is_market_spot);
+        assert_eq!(
+            (base.pnl, base.hedge_pnl, base.hedged_pnl),
+            (0.0, Some(0.0), Some(0.0))
+        );
+        let delta = base.delta.expect("market delta");
+        for row in [&ladder.rows[0], &ladder.rows[2]] {
+            assert_eq!(row.pnl, row.price - base.price);
+            assert_eq!(row.hedge_pnl, Some(-delta * (row.spot - 100.0)));
+            assert_eq!(row.hedged_pnl, Some(row.pnl - delta * (row.spot - 100.0)));
+            assert!(row.hedged_pnl.expect("hedged") > 0.0, "{row:?}");
+        }
+        // Without the market spot among the rows the hedge is still set there.
+        let off = convertible_spot_ladder(&bond, &market, AS_OF, Some(&[90.0, 110.0]), None)
+            .expect("ladder");
+        assert_eq!(off.rows[0], ladder.rows[0]);
+        assert_eq!(off.rows[1], ladder.rows[2]);
+    }
+
+    /// A volatility rise moves the price and not the floor or conversion value
+    /// of a bond without credit; the change table is the row-by-row difference.
+    #[test]
+    fn change_from_subtracts_the_base_ladder_row_by_row() {
+        let bond = bond();
+        let spots = [50.0, 100.0, 150.0];
+        let before =
+            convertible_spot_ladder(&bond, &market(), AS_OF, Some(&spots), None).expect("before");
+        let higher_vol = market().insert_price(
+            "STOCK-VOL",
+            MarketScalar::unitless(0.40).expect("valid scalar"),
+        );
+        let after =
+            convertible_spot_ladder(&bond, &higher_vol, AS_OF, Some(&spots), None).expect("after");
+        let table = after.change_from(&before).expect("change");
+        assert_eq!(table.row_count, 3);
+        let column = |name: &str| match &table
+            .columns
+            .iter()
+            .find(|c| c.name == name)
+            .expect(name)
+            .data
+        {
+            TableColumnData::Float64(values) => values.clone(),
+            other => panic!("{name}: {other:?}"),
+        };
+        assert_eq!(column("spot"), spots);
+        let expected: Vec<f64> = after
+            .rows
+            .iter()
+            .zip(&before.rows)
+            .map(|(a, b)| a.price - b.price)
+            .collect();
+        assert_eq!(column("price_change"), expected);
+        assert!(column("price_change").iter().all(|change| *change > 0.0));
+        assert_eq!(column("bond_floor_change"), [0.0; 3]);
+        assert_eq!(column("conversion_value_change"), [0.0; 3]);
+
+        let other_spots = convertible_spot_ladder(&bond, &market(), AS_OF, Some(&[100.0]), None)
+            .expect("one row");
+        assert!(matches!(
+            after.change_from(&other_spots),
+            Err(Error::Validation(_))
+        ));
     }
 
     #[test]

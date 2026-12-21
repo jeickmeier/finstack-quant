@@ -650,3 +650,239 @@ fn correlation_shocks_update_inventory_and_report_clamping() {
         assert!((correlations.prepay_default_correlation() - expected_prepay).abs() < 1e-12);
     }
 }
+
+#[test]
+fn structured_credit_assumptions_replace_deal_and_note_assumptions() {
+    use finstack_quant_cashflows::builder::{DefaultModelSpec, RecoveryModelSpec};
+    use finstack_quant_valuations::instruments::{
+        Instrument,
+        fixed_income::structured_credit::{StructuredCredit, StructuredCreditTranche},
+    };
+    let deal = StructuredCredit::example().expect("example");
+    let original_prepayment = deal.credit_model.prepayment_spec.clone();
+    let note = StructuredCreditTranche::example().expect("example note");
+    let note_id = note.id().to_owned();
+    // What a caller would otherwise build by hand: the deal with the stressed
+    // specs, and the note re-issued on that deal.
+    let mut stressed_deal = deal.clone();
+    stressed_deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.05);
+    stressed_deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.25, 6);
+    let mut stressed_note_deal = note.deal().clone();
+    stressed_note_deal.credit_model.default_spec = DefaultModelSpec::constant_cdr(0.05);
+    stressed_note_deal.credit_model.recovery_spec = RecoveryModelSpec::with_lag(0.25, 6);
+    let stressed_note = note
+        .with_deal(stressed_note_deal)
+        .expect("note on stressed deal");
+    let mut inventory: Vec<Box<dyn Instrument>> = vec![Box::new(deal), Box::new(note)];
+    let mut market = MarketContext::new();
+    let mut ctx = ExecutionContext {
+        market: &mut market,
+        model: None,
+        instruments: Some(&mut inventory),
+        calendar: None,
+        as_of: date!(2025 - 01 - 01),
+    };
+    let stressed_default = DefaultModelSpec::constant_cdr(0.05);
+    let stressed_recovery = RecoveryModelSpec::with_lag(0.25, 6);
+    let report = ScenarioEngine::default()
+        .apply(
+            &single_op_spec(
+                "collateral-stress",
+                OperationSpec::StructuredCreditAssumptions {
+                    prepayment_spec: None,
+                    default_spec: Some(stressed_default.clone()),
+                    recovery_spec: Some(stressed_recovery.clone()),
+                },
+            ),
+            &mut ctx,
+        )
+        .expect("apply");
+    // Instrument shocks count each changed instrument as one application.
+    assert_eq!(report.operations_applied, 2);
+    assert_eq!(report.changes.changed_instrument_indices, vec![0, 1]);
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    let deal = inventory[0]
+        .as_any()
+        .downcast_ref::<StructuredCredit>()
+        .expect("deal");
+    assert_eq!(deal.credit_model.default_spec, stressed_default);
+    assert_eq!(deal.credit_model.recovery_spec, stressed_recovery);
+    assert_eq!(deal.credit_model.prepayment_spec, original_prepayment);
+    let note = inventory[1]
+        .as_any()
+        .downcast_ref::<StructuredCreditTranche>()
+        .expect("note");
+    assert_eq!(note.id(), note_id);
+    assert_eq!(note.deal().credit_model.default_spec, stressed_default);
+    assert_eq!(note.deal().credit_model.recovery_spec, stressed_recovery);
+    assert_eq!(
+        serde_json::to_value(deal).expect("deal json"),
+        serde_json::to_value(&stressed_deal).expect("expected deal json")
+    );
+    assert_eq!(
+        serde_json::to_value(note).expect("note json"),
+        serde_json::to_value(&stressed_note).expect("expected note json")
+    );
+}
+
+#[test]
+fn structured_credit_assumptions_need_a_spec_and_warn_without_a_deal() {
+    use finstack_quant_cashflows::builder::RecoveryModelSpec;
+    let empty = single_op_spec(
+        "nothing",
+        OperationSpec::StructuredCreditAssumptions {
+            prepayment_spec: None,
+            default_spec: None,
+            recovery_spec: None,
+        },
+    );
+    let error = empty
+        .validate()
+        .expect_err("an operation without a spec is invalid");
+    assert!(error.to_string().contains("at least one of"), "{error}");
+
+    let mut market = MarketContext::new();
+    let mut inventory = Vec::new();
+    let mut ctx = ExecutionContext {
+        market: &mut market,
+        model: None,
+        instruments: Some(&mut inventory),
+        calendar: None,
+        as_of: date!(2025 - 01 - 01),
+    };
+    let report = ScenarioEngine::default()
+        .apply(
+            &single_op_spec(
+                "no-deal",
+                OperationSpec::StructuredCreditAssumptions {
+                    prepayment_spec: None,
+                    default_spec: None,
+                    recovery_spec: Some(RecoveryModelSpec::with_lag(0.25, 6)),
+                },
+            ),
+            &mut ctx,
+        )
+        .expect("apply");
+    assert!(
+        report
+            .warnings
+            .iter()
+            .any(|w| matches!(w, Warning::StructuredCreditAssumptionsNoMatch))
+    );
+}
+
+#[test]
+fn shocks_table_lists_each_delivered_size() {
+    use finstack_quant_core::table::TableColumnData;
+    let report = ApplicationReport {
+        applied_shocks: vec![
+            AppliedShock {
+                applies_to: AppliedShockTarget::Market {
+                    target: ScenarioMarketTarget::Curve {
+                        curve_kind: crate::spec::CurveKind::Discount,
+                        curve_id: "USD-OIS".into(),
+                    },
+                },
+                shock: ShockMagnitude::KeyRate {
+                    time_years: 2.0,
+                    value: 10.0,
+                    unit: ShockUnit::Bp,
+                },
+                level_change: None,
+            },
+            AppliedShock {
+                applies_to: AppliedShockTarget::Market {
+                    target: ScenarioMarketTarget::Curve {
+                        curve_kind: crate::spec::CurveKind::ParCDS,
+                        curve_id: "ACME-HZD".into(),
+                    },
+                },
+                shock: ShockMagnitude::Nodes {
+                    nodes: vec![
+                        ShockNode {
+                            tenor: "1Y".into(),
+                            value: 5.0,
+                        },
+                        ShockNode {
+                            tenor: "5Y".into(),
+                            value: 20.0,
+                        },
+                    ],
+                    unit: ShockUnit::Bp,
+                },
+                level_change: None,
+            },
+            AppliedShock {
+                applies_to: AppliedShockTarget::Instruments {
+                    indices: vec![0, 2],
+                },
+                shock: ShockMagnitude::Uniform {
+                    value: -5.0,
+                    unit: ShockUnit::Percent,
+                },
+                level_change: None,
+            },
+        ],
+        operations_applied: 3,
+        user_operations: 3,
+        expanded_operations: 3,
+        changes: Default::default(),
+        warnings: Vec::new(),
+        meta: None,
+        time_roll: None,
+    };
+    let table = report.to_shocks_table().expect("table");
+    let column = |name: &str| table.column(name).expect(name).data.clone();
+    assert_eq!(
+        column("shock_index"),
+        TableColumnData::UInt32(vec![0, 1, 1, 2, 2])
+    );
+    assert_eq!(
+        column("shape"),
+        TableColumnData::String(
+            ["key_rate", "nodes", "nodes", "uniform", "uniform"]
+                .map(str::to_owned)
+                .to_vec()
+        )
+    );
+    assert_eq!(
+        column("target_id"),
+        TableColumnData::NullableString(vec![
+            Some("USD-OIS".into()),
+            Some("ACME-HZD".into()),
+            Some("ACME-HZD".into()),
+            None,
+            None
+        ])
+    );
+    assert_eq!(
+        column("tenor"),
+        TableColumnData::NullableString(vec![
+            None,
+            Some("1Y".into()),
+            Some("5Y".into()),
+            None,
+            None
+        ])
+    );
+    assert_eq!(
+        column("time_years"),
+        TableColumnData::NullableFloat64(vec![Some(2.0), None, None, None, None])
+    );
+    assert_eq!(
+        column("instrument_index"),
+        TableColumnData::NullableUInt32(vec![None, None, None, Some(0), Some(2)])
+    );
+    assert_eq!(
+        column("value"),
+        TableColumnData::Float64(vec![10.0, 5.0, 20.0, -5.0, -5.0])
+    );
+    assert_eq!(
+        column("unit"),
+        TableColumnData::String(
+            ["bp", "bp", "bp", "percent", "percent"]
+                .map(str::to_owned)
+                .to_vec()
+        )
+    );
+}

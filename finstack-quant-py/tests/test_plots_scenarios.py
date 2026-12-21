@@ -93,7 +93,7 @@ def test_dcf_grid_masks_unavailable_combinations_without_sorting_axes(plan: _Pla
         plots.dcf_grid(grid, terminal="unknown", ax=ax)
 
 
-def test_dcf_grid_labels_cells_as_plain_amounts() -> None:
+def test_dcf_grid_labels_cells_in_millions_from_one_million() -> None:
     grid = sa.DcfSensitivityGridResult.from_json(
         '{"baseline_enterprise_value":{"amount":"210300000","currency":"USD"},'
         '"axes":{"wacc_values":[0.1],"terminal_values":[0.02,0.03]},'
@@ -103,7 +103,8 @@ def test_dcf_grid_labels_cells_as_plain_amounts() -> None:
         '"change":{"amount":"-210298765.4","currency":"USD"}}]]}'
     )
     ax = plots.dcf_grid(grid, terminal="growth", ax=Figure().subplots())
-    assert [t.get_text() for t in ax.texts] == ["210,300,000", "1,235"]
+    assert ax.get_title() == "Enterprise value (USD m)"
+    assert [t.get_text() for t in ax.texts] == ["210.3", "0.0"]
 
 
 def test_tornado_preserves_low_high_direction_unavailable_endpoints_and_rank(plan: _Plan) -> None:
@@ -200,7 +201,13 @@ def test_horizon_and_batch_keep_return_and_pnl_scales_separate() -> None:
 
 def test_comparison_refuses_mixed_currencies_and_nonfinite_scenarios() -> None:
     markets = {
-        currency: ScenarioPnl.from_json(json.dumps({"total": {"amount": "1", "currency": currency}, "by_position": {}}))
+        currency: ScenarioPnl.from_json(
+            json.dumps({
+                "total": {"amount": "1", "currency": currency},
+                "by_position": {},
+                "base_value": {"amount": "100", "currency": currency},
+            })
+        )
         for currency in ("USD", "EUR")
     }
     ax = Figure().subplots()

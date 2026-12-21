@@ -745,6 +745,24 @@ class CreditScoringModelZmijewski(TypedDict):
 
     model: Literal["zmijewski"]
 
+class CreditScoringModelOhlsonO(TypedDict):
+    """
+    Ohlson's O-score, a nine-predictor logistic model with an implied PD.
+
+    Its size predictor is `ln(total_assets / price_level_index)`, with
+    total assets in statement currency units. Ohlson (1980) deflated
+    assets by the GNP price-level index (1968 = 100); the published
+    coefficients, zones and probability assume that scale, so a different
+    index or unit shifts the score by a constant and the probability is
+    then not calibrated.
+    """
+
+    model: Literal["ohlson_o"]
+    price_level_index: float
+    """
+    Positive finite divisor of total assets in the size predictor.
+    """
+
 CreditScoringModel: TypeAlias = (
     _host_CreditScoringModel
     | CreditScoringModelAltmanZ
@@ -752,6 +770,7 @@ CreditScoringModel: TypeAlias = (
     | CreditScoringModelAltmanZDoublePrime
     | CreditScoringModelAltmanEm
     | CreditScoringModelZmijewski
+    | CreditScoringModelOhlsonO
 )
 """
 Elected statistical credit model and any matching market-equity observation.
@@ -846,8 +865,9 @@ class DcfOptionsDict(TypedDict):
     When `Some`, sum contiguous actual and forecast periods over the year ending
     at the last forecast boundary. Values must be finite and monetary. Missing
     history or a partial boundary requires an explicit annual metric. When `None`, the
-    spec's explicit `terminal_metric` is used. Ignored for Gordon
-    Growth and H-Model terminals.
+    spec's explicit `terminal_metric` is used. For Gordon Growth and
+    H-Model terminals the node does not price the terminal value; it only
+    sets [`CorporateValuationResult::implied_exit_multiple`].
     """
     mid_year_convention: NotRequired[bool]
     """
@@ -3987,6 +4007,13 @@ class CorporateValuationResultDict(TypedDict):
     """
     Equity value per diluted share (if shares_outstanding was provided)
     """
+    implied_exit_multiple: NotRequired[float | None]
+    """
+    Terminal value over the trailing-year metric of
+    [`DcfOptions::exit_multiple_metric_node`] ending at the last forecast
+    boundary: the exit multiple the terminal value implies, whatever the
+    terminal method. `None` when no metric node was elected.
+    """
     net_debt: Money
     """
     Interest-bearing debt less cash in model currency.
@@ -4426,6 +4453,10 @@ class EclResultDict(TypedDict):
     """
     Per-bucket breakdown.
     """
+    currency: Currency
+    """
+    Currency of the exposure and of every amount in this result.
+    """
     ecl: float
     """
     Total ECL for this exposure under this scenario.
@@ -4568,6 +4599,12 @@ class ExposureDict(TypedDict):
     """
     Number of consecutive performing periods since last Stage 2/3
     classification. Used for curing logic. Default `0` (no cure history).
+    """
+    currency: Currency
+    """
+    ISO currency of every amount of the exposure (`ead`, `undrawn`, the
+    `ead_schedule`), echoed on its ECL results. No default: a caller
+    converting from another currency does so before building the exposure.
     """
     current_rating: NotRequired[str | None]
     """
@@ -5841,6 +5878,10 @@ class WeightedEclResultDict(TypedDict):
     Probability-weighted ECL across macro scenarios with the per-scenario audit trail.
     """
 
+    currency: Currency
+    """
+    Currency of the exposure and of every amount in this result.
+    """
     ecl: NotRequired[float | None]
     """
     Aggregate allowance, absent when any positive-probability scenario is missing.

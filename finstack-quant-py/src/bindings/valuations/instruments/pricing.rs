@@ -108,13 +108,21 @@ impl PyMarketHistory {
     #[new]
     #[pyo3(text_signature = "(base_date, window_days, scenarios)")]
     fn new(
-        py: Python<'_>,
         base_date: &Bound<'_, PyAny>,
         window_days: u32,
         scenarios: &Bound<'_, PyAny>,
     ) -> PyResult<Self> {
         let base_date = crate::bindings::date_utils::py_to_date(base_date)?;
-        let scenarios: Vec<MarketScenario> = py_to_serde(py, scenarios, "scenarios")?;
+        let scenarios = scenarios
+            .try_iter()?
+            .map(|item| {
+                crate::bindings::json_bridge::extract_typed_or_serde(
+                    &item?,
+                    "scenarios",
+                    |scenario: &super::market_history::PyMarketScenario| scenario.inner.clone(),
+                )
+            })
+            .collect::<PyResult<Vec<MarketScenario>>>()?;
         Ok(Self {
             inner: MarketHistory::new(base_date, window_days, scenarios),
         })
@@ -532,6 +540,28 @@ impl PyInstrumentCashflowEnvelope {
         self.inner
             .native_pv_by_period(&periods)
             .map(crate::bindings::cashflows::aggregation::PyPeriodAggregation::from_inner)
+            .map_err(core_to_py)
+    }
+
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._pricing", "InstrumentCashflowEnvelope.cash_amount")]
+    #[pyo3(text_signature = "($self, kinds, start, end)")]
+    fn cash_amount(
+        &self,
+        kinds: Vec<Bound<'_, PyAny>>,
+        start: &Bound<'_, PyAny>,
+        end: &Bound<'_, PyAny>,
+    ) -> PyResult<crate::bindings::core::money::PyMoney> {
+        let kinds = kinds
+            .iter()
+            .map(crate::bindings::core::cashflow::extract_cf_kind)
+            .collect::<PyResult<Vec<_>>>()?;
+        self.inner
+            .cash_amount(
+                &kinds,
+                crate::bindings::date_utils::py_to_date(start)?,
+                crate::bindings::date_utils::py_to_date(end)?,
+            )
+            .map(crate::bindings::core::money::PyMoney::from_inner)
             .map_err(core_to_py)
     }
 

@@ -202,6 +202,67 @@ impl StatementResult {
         )
         .map_err(Into::into)
     }
+
+    /// Export chosen nodes on the last day of each chosen period, the shape a
+    /// dated covenant test or forecast reads.
+    ///
+    /// Schema: `(as_of, <node1>, <node2>, ...)`. `as_of` is the period's last
+    /// day (its exclusive end less one day), so a quarterly plan gives
+    /// quarter-end test dates. Node columns follow `nodes` order and hold the
+    /// float view of each value cell, null where a cell has no value.
+    ///
+    /// # Arguments
+    ///
+    /// * `nodes` - Node identifiers to export, each present in the result.
+    /// * `periods` - Periods of the result's plan to export, in the order
+    ///   given; `None` exports every period of the plan.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the result has no period plan, a node is not in the
+    /// result, a period is not in the plan, or the table cannot be built.
+    pub fn to_table_dated(
+        &self,
+        nodes: &[&str],
+        periods: Option<&[PeriodId]>,
+    ) -> Result<TableEnvelope> {
+        let plan = self.periods.as_ref().ok_or_else(|| {
+            crate::error::Error::invalid_input("A dated table needs the result's period plan")
+        })?;
+        let selected: Vec<PeriodId> = match periods {
+            Some(periods) => periods.to_vec(),
+            None => plan.iter().map(|period| period.id).collect(),
+        };
+        let mut dates = Vec::with_capacity(selected.len());
+        for id in &selected {
+            let period = plan.iter().find(|period| period.id == *id).ok_or_else(|| {
+                crate::error::Error::invalid_input(format!(
+                    "Period {id} is not in the result's period plan"
+                ))
+            })?;
+            dates.push(period.end.previous_day().ok_or_else(|| {
+                crate::error::Error::invalid_input(format!("Period {id} has no last day"))
+            })?);
+        }
+        let mut columns = vec![
+            TableColumn::new("as_of", TableColumnData::Date(dates))
+                .with_role(TableColumnRole::Index),
+        ];
+        for node in nodes {
+            let cells = self.cells.get(*node).ok_or_else(|| {
+                crate::error::Error::invalid_input(format!("Node '{node}' is not in the result"))
+            })?;
+            let values = selected
+                .iter()
+                .map(|period| cells.get(period).and_then(ResultCell::numeric))
+                .collect();
+            columns.push(
+                TableColumn::new(*node, TableColumnData::NullableFloat64(values))
+                    .with_role(TableColumnRole::Measure),
+            );
+        }
+        TableEnvelope::new(columns, Default::default()).map_err(Into::into)
+    }
 }
 
 #[cfg(test)]
@@ -367,6 +428,31 @@ mod tests {
             checked += 1;
         }
         assert!(checked > 0, "the fixture has monetary cells");
+    }
+
+    #[test]
+    fn dated_table_puts_each_period_on_its_last_day() {
+        let results = capex_result();
+        let table = results
+            .to_table_dated(&["capex"], Some(&[month(5), month(3)]))
+            .expect("dated table");
+        let TableColumnData::Date(dates) = &table.columns[0].data else {
+            panic!("as_of is a date column");
+        };
+        assert_eq!(
+            dates.iter().map(ToString::to_string).collect::<Vec<_>>(),
+            ["2025-05-31", "2025-03-31"]
+        );
+        let TableColumnData::NullableFloat64(values) = &table.columns[1].data else {
+            panic!("capex is a nullable float column");
+        };
+        assert_eq!(values, &[None, Some(125.01)]);
+        assert!(results.to_table_dated(&["missing"], None).is_err());
+        assert!(
+            results
+                .to_table_dated(&["capex"], Some(&[month(7)]))
+                .is_err()
+        );
     }
 
     #[test]

@@ -1574,6 +1574,61 @@ class PathSummary(_FactoryOnly):
         """
         ...
 
+    def strong_error(self, reference: PathSummary, factor: int | str | None = None) -> float:
+        """Strong (pathwise) error at the horizon against a reference simulation.
+
+        The root mean square over stored paths of the difference between this
+        run's and the reference run's final value of one factor,
+        ``sqrt(mean((X(T) - X_ref(T)) ** 2))``. It measures a discretization
+        scheme's error path by path, so both runs must share their random
+        numbers: the same seed, path count and time grid, usually with the
+        reference on the exact scheme.
+
+        Parameters
+        ----------
+        reference : PathSummary
+            Simulation of the same paths on the same time grid with the same
+            factors, in the same stored-path order.
+        factor : int | str | None
+            Zero-based factor index or exact factor name. Omit to use the first factor.
+
+        Returns
+        -------
+        float
+            Root-mean-square terminal difference, in the factor's units.
+
+        Raises
+        ------
+        ValueError
+            If either summary's dimensions are inconsistent, or the two differ in
+            stored-path count, time grid or factor names.
+        IndexError
+            If a factor index lies outside the state dimension.
+        KeyError
+            If no factor matches a supplied name.
+        TypeError
+            If the factor is neither an integer nor a string.
+
+        Examples
+        --------
+        >>> from finstack_quant.models.monte_carlo import simulate_paths
+        >>> def gbm(scheme: str) -> dict:
+        ...     return {
+        ...         "process": {"type": "gbm", "r": 0.05, "q": 0.0, "sigma": 0.20},
+        ...         "scheme": scheme,
+        ...         "initial_state": [100.0],
+        ...         "time_grid": {"type": "uniform", "expiry": 1.0, "num_steps": 16},
+        ...         "num_paths": 256,
+        ...         "seed": "7",
+        ...     }
+        >>> exact = simulate_paths(gbm("default"))
+        >>> simulate_paths(gbm("euler")).strong_error(exact) > simulate_paths(gbm("milstein")).strong_error(exact)
+        True
+        >>> exact.strong_error(exact)
+        0.0
+        """
+        ...
+
     def to_arrow(self) -> ArrowTable:
         """
         Export the paths as a long :class:`~finstack_quant.core.table.ArrowTable`.

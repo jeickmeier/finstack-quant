@@ -523,7 +523,8 @@ mod tests {
     fn simm_margin_spec_without_credit_classification_is_rejected() {
         let mut index = CdsIndex::example().expect("example");
         index.margin_spec = Some(
-            finstack_quant_margin::types::OtcMarginSpec::usd_bilateral().expect("margin spec"),
+            finstack_quant_margin::types::OtcMarginSpec::usd_bilateral("USD-OIS")
+                .expect("margin spec"),
         );
 
         let error = index.validate().expect_err("classification is mandatory");
@@ -534,7 +535,7 @@ mod tests {
     fn classified_simm_margin_spec_is_valid() {
         let mut index = CdsIndex::example().expect("example");
         index.margin_spec = Some(
-            finstack_quant_margin::types::OtcMarginSpec::usd_bilateral()
+            finstack_quant_margin::types::OtcMarginSpec::usd_bilateral("USD-OIS")
                 .expect("margin spec")
                 .with_simm_credit_classification(
                     finstack_quant_margin::types::SimmCreditClassification::Qualifying {

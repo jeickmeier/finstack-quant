@@ -65,7 +65,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/corporate_analysis.schema.json",
-      "bytes": 87916,
+      "bytes": 88340,
       "kind": "output",
       "path": "schemas/statements_analytics/1/corporate_analysis.schema.json",
       "summary": "Unified analysis result combining statement, equity, and credit perspectives.",
@@ -74,7 +74,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/corporate_analysis_options.schema.json",
-      "bytes": 72997,
+      "bytes": 73099,
       "kind": "input",
       "path": "schemas/statements_analytics/1/corporate_analysis_options.schema.json",
       "summary": "Optional dated DCF, borrowing-scoped credit requests, and financial checks for one statement run.",
@@ -83,7 +83,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/corporate_dcf_request.schema.json",
-      "bytes": 37077,
+      "bytes": 37179,
       "kind": "input",
       "path": "schemas/statements_analytics/1/corporate_dcf_request.schema.json",
       "summary": "Named cash-flow and terminal assumptions on an explicit statement valuation cut.",
@@ -155,7 +155,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/credit_scoring_model.schema.json",
-      "bytes": 24010,
+      "bytes": 24922,
       "kind": "input",
       "path": "schemas/statements_analytics/1/credit_scoring_model.schema.json",
       "summary": "Elected statistical credit model and any matching market-equity observation.",
@@ -182,7 +182,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/dcf_options.schema.json",
-      "bytes": 5632,
+      "bytes": 5734,
       "kind": "input",
       "path": "schemas/statements_analytics/1/dcf_options.schema.json",
       "summary": "Optional configuration for DCF valuation beyond the core WACC/terminal parameters.",
@@ -263,7 +263,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/ecl_scenario_outcome.schema.json",
-      "bytes": 17048,
+      "bytes": 36794,
       "kind": "output",
       "path": "schemas/statements_analytics/1/ecl_scenario_outcome.schema.json",
       "summary": "A scenario weight and its measured or unavailable allowance.",
@@ -281,7 +281,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/exposure.schema.json",
-      "bytes": 9756,
+      "bytes": 29623,
       "kind": "component",
       "path": "schemas/statements_analytics/1/exposure.schema.json",
       "summary": "A single credit exposure for ECL computation.",
@@ -713,7 +713,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/weighted_ecl_result.schema.json",
-      "bytes": 22762,
+      "bytes": 42729,
       "kind": "output",
       "path": "schemas/statements_analytics/1/weighted_ecl_result.schema.json",
       "summary": "Probability-weighted ECL across macro scenarios with the per-scenario audit trail.",

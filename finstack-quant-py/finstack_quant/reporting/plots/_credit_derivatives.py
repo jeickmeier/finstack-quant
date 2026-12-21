@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from ._style import _INK, _MUTED, _axes, _date_ticks, _font, _legend, _percent
+from ._style import _INK, _MUTED, _amount, _axes, _date_ticks, _font, _legend, _money_axis, _percent, _scale
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -96,7 +96,10 @@ def cds_legs(results: Sequence[ValuationResult], *, ax: Axes | None = None) -> A
         raise ValueError("Provide a single valuation per instrument ID.")
     premiums = [result["premium_leg_pv"] for result in results]
     protection = [result["protection_leg_pv"] for result in results]
-    ax = _axes(ax, title=f"CDS legs · {results[0].as_of}", xlabel="Instrument", ylabel=f"PV ({results[0].currency})")
+    factor, suffix = _scale([*premiums, *protection])
+    ylabel = f"PV ({results[0].currency}{suffix})"
+    ax = _axes(ax, title=f"CDS legs · {results[0].as_of}", xlabel="Instrument", ylabel=ylabel)
+    _money_axis(ax, factor)
     positions = range(len(ids))
     ax.axhline(0, color=_MUTED, linewidth=0.8)
     ax.bar([x - 0.19 for x in positions], premiums, width=0.36, label="Premium")
@@ -226,18 +229,21 @@ def tranche_losses(pairs: Sequence[tuple[CdsTranche, ValuationResult]], *, ax: A
     if len({(a, d) for a, d, _ in points}) != len(points):
         raise ValueError("Provide one loss per tranche band.")
     trade, result = pairs[0]
+    factor, suffix = _scale(loss for _, _, loss in points)
     ax = _axes(
         ax,
         title=f"{trade.index_name} S{trade.series} · expected loss to {trade.maturity}",
         xlabel="Attachment and detachment",
-        ylabel=f"Expected loss ({result.currency})",
+        ylabel=f"Expected loss ({result.currency}{suffix})",
     )
+    factor = _money_axis(ax, factor)
     labels = [f"{a:g}-{d:g}%" for a, d, _ in points]
     bars = ax.bar(labels, [loss for _, _, loss in points])
     if len(labels) > 5:
         ax.tick_params(axis="x", labelrotation=30)
     else:
-        ax.bar_label(bars, fmt="{:,.2f}", padding=3, fontsize=8, color=_INK, fontfamily=_font(mono=True))
+        labels = [_amount(loss, factor=factor) for _, _, loss in points]
+        ax.bar_label(bars, labels=labels, padding=3, fontsize=8, color=_INK, fontfamily=_font(mono=True))
         ax.margins(y=0.12)
     return ax
 

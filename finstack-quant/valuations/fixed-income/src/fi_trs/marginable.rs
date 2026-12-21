@@ -57,4 +57,9 @@ impl Marginable for FiIndexTotalReturnSwap {
     fn mtm_for_vm(&self, market: &MarketContext, as_of: Date) -> Result<Money> {
         self.value(market, as_of)
     }
+    /// Regulatory notional for schedule IM: the trade notional in its own
+    /// currency.
+    fn regulatory_notional(&self) -> Result<Option<Money>> {
+        Ok(Some(self.notional))
+    }
 }

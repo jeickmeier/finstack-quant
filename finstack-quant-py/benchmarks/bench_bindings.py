@@ -1122,10 +1122,10 @@ class TestMarginBenchmarks:
     """VM/IM margin calculations."""
 
     def test_csa_spec_construction(self, benchmark) -> None:
-        benchmark(CsaSpec.usd_regulatory)
+        benchmark(CsaSpec.usd_regulatory, "USD-OIS")
 
     def test_vm_calculate(self, benchmark) -> None:
-        csa = CsaSpec.usd_regulatory()
+        csa = CsaSpec.usd_regulatory("USD-OIS")
         calc = VmCalculator(csa)
         benchmark(calc.calculate, 1_000_000.0, 0.0, "USD", "2024-06-15")
 

@@ -89,6 +89,23 @@ test('scenarioPnl matches Python and keeps input order', () => {
   );
 });
 
+test('historicalRiskSource arranges a scenario batch position-major', () => {
+  const batch = portfolio.scenarioPnl(book, inputs.scenarios, marketT0);
+  const ids = Object.keys(batch[0].pnl.by_position);
+  const source = portfolio.historicalRiskSource(batch, ids);
+  assertClose(
+    source.pnls,
+    ids.map((id) => batch.map((item) => Number(item.pnl.by_position[id].amount)))
+  );
+  assert.throws(
+    () => portfolio.historicalRiskSource(batch, ['NOT-HELD']),
+    (error) => error.kind === 'validation' && /NOT-HELD/.test(error.message)
+  );
+  const pnl = batch[0].pnl;
+  const expectedReturn = Number(pnl.total.amount) / Number(pnl.base_value.amount);
+  assert.ok(Math.abs(portfolio.scenarioPnlTotalReturn(pnl) - expectedReturn) < 1e-12);
+});
+
 test('scenarioPnl preserves Rust base-valuation error precedence', () => {
   const emptyMarket = new core.MarketContext();
   try {

@@ -338,7 +338,7 @@ impl JsPerformance {
         ))
     }
 
-    /// Fixed 22-metric report using owner calculations, historical VaR/ES and explicit policy inputs.
+    /// Fixed 23-metric report using owner calculations, historical VaR/ES and explicit policy inputs.
     /// @param riskFreeRate - Required annual-effective decimal cash rate greater than -1; when periodic cash is required, Core rounds the geometric conversion once to nearest-even binary64.
     /// @param mar - Required finite per-observation minimum acceptable return, in the same units and periodicity as the returns.
     /// @param omegaThreshold - Required finite per-observation Omega hurdle, independent of MAR and cash.

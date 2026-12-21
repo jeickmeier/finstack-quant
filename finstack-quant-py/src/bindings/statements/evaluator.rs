@@ -43,6 +43,29 @@ wire_methods!(
 
 #[pymethods]
 impl PyStatementResult {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._evaluator", "StatementResult.to_arrow_dated")]
+    #[pyo3(signature = (nodes, periods=None), text_signature = "($self, nodes, periods=None)")]
+    fn to_arrow_dated(
+        &self,
+        nodes: Vec<String>,
+        periods: Option<Vec<String>>,
+    ) -> PyResult<PyArrowTable> {
+        let periods = periods
+            .map(|labels| {
+                labels
+                    .iter()
+                    .map(|label| parse_period_id(label))
+                    .collect::<PyResult<Vec<_>>>()
+            })
+            .transpose()?;
+        let nodes: Vec<&str> = nodes.iter().map(String::as_str).collect();
+        let table = self
+            .inner
+            .to_table_dated(&nodes, periods.as_deref())
+            .map_err(statements_to_py)?;
+        PyArrowTable::from_envelope(&table)
+    }
+
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.statements._evaluator", "StatementResult.get")]
     #[pyo3(text_signature = "($self, node_id, period)")]
     fn get(&self, node_id: &str, period: &str) -> PyResult<Option<f64>> {

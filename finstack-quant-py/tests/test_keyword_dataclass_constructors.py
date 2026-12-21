@@ -503,6 +503,7 @@ CASES: dict[str, Any] = {
     "StagingConfig.relative": lambda: StagingConfig(pd_delta_relative=3.0),
     "Exposure.min": lambda: Exposure(
         id="loan",
+        currency="USD",
         ead=1_000_000.0,
         lgd=0.45,
         eir=0.06,
@@ -510,6 +511,7 @@ CASES: dict[str, Any] = {
     ),
     "Exposure.full": lambda: Exposure(
         id="rev",
+        currency="USD",
         ead=500_000.0,
         lgd=0.4,
         eir=0.05,
@@ -620,6 +622,7 @@ def test_positional_fields_are_rejected(build: Any) -> None:
         lambda: PropertyTemplateNodes(noi="noi"),
         lambda: Exposure(
             id="loan",
+            currency="USD",
             ead=1.0,
             lgd=0.45,
             eir=0.06,

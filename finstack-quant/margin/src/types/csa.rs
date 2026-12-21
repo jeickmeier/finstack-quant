@@ -123,7 +123,8 @@ impl CsaSpec {
         params.apply_collateral_terms(gross_initial_margin, current_collateral)
     }
 
-    /// Create a standard regulatory CSA for USD derivatives.
+    /// Create a standard regulatory CSA for USD derivatives, id
+    /// `"USD-REGULATORY-CSA"`.
     ///
     /// This represents post-2016 regulatory compliant terms with:
     /// - Zero VM threshold
@@ -131,22 +132,47 @@ impl CsaSpec {
     /// - SIMM for IM
     /// - Cash and government bonds as eligible collateral
     ///
+    /// # Arguments
+    ///
+    /// * `collateral_curve_id` - Exact identifier of the discount curve used to
+    ///   value USD collateral (the CSA's OIS/RFR curve, e.g. `"USD-OIS"`). No
+    ///   curve id is inferred from the currency code.
+    ///
     /// # Errors
     ///
     /// Returns an error if the embedded margin registry cannot be loaded or
-    /// the resulting spec fails [`CsaSpec::validate`].
-    pub fn usd_regulatory() -> Result<Self> {
-        Self::regulatory(Currency::USD, "USD-REGULATORY-CSA", "USD-OIS", None)
+    /// the resulting spec fails [`CsaSpec::validate`] (for example, an empty
+    /// `collateral_curve_id`).
+    pub fn usd_regulatory(collateral_curve_id: &str) -> Result<Self> {
+        Self::regulatory(
+            Currency::USD,
+            "USD-REGULATORY-CSA",
+            collateral_curve_id,
+            None,
+        )
     }
 
-    /// Create a standard regulatory CSA for EUR derivatives.
+    /// Create a standard regulatory CSA for EUR derivatives, id
+    /// `"EUR-REGULATORY-CSA"`.
+    ///
+    /// # Arguments
+    ///
+    /// * `collateral_curve_id` - Exact identifier of the discount curve used to
+    ///   value EUR collateral (the CSA's OIS/RFR curve, e.g. `"EUR-ESTR"`). No
+    ///   curve id is inferred from the currency code.
     ///
     /// # Errors
     ///
     /// Returns an error if the embedded margin registry cannot be loaded or
-    /// the resulting spec fails [`CsaSpec::validate`].
-    pub fn eur_regulatory() -> Result<Self> {
-        Self::regulatory(Currency::EUR, "EUR-REGULATORY-CSA", "EUR-ESTR", None)
+    /// the resulting spec fails [`CsaSpec::validate`] (for example, an empty
+    /// `collateral_curve_id`).
+    pub fn eur_regulatory(collateral_curve_id: &str) -> Result<Self> {
+        Self::regulatory(
+            Currency::EUR,
+            "EUR-REGULATORY-CSA",
+            collateral_curve_id,
+            None,
+        )
     }
 
     /// Create a standard regulatory CSA for any currency: zero VM threshold,
@@ -161,7 +187,7 @@ impl CsaSpec {
     ///
     /// * `currency` - Base currency for thresholds, MTA and collateral values.
     /// * `id` - CSA identifier used in margin lookups; must be non-empty.
-    /// * `collateral_curve` - Discount curve id for collateral valuation
+    /// * `collateral_curve_id` - Discount curve id for collateral valuation
     ///   (typically the currency's OIS/RFR curve, e.g. `"GBP-SONIA"`).
     /// * `config` - Optional configuration whose `"margin.registry.v1"` extension
     ///   overlays the embedded margin registry.
@@ -174,7 +200,7 @@ impl CsaSpec {
     pub fn regulatory(
         currency: Currency,
         id: &str,
-        collateral_curve: &str,
+        collateral_curve_id: &str,
         config: Option<&FinstackConfig>,
     ) -> Result<Self> {
         let configured;
@@ -204,7 +230,7 @@ impl CsaSpec {
             vm_params,
             im_params: Some(im_params),
             eligible_collateral,
-            collateral_curve_id: CurveId::new(collateral_curve),
+            collateral_curve_id: CurveId::new(collateral_curve_id),
         };
         spec.validate()?;
         Ok(spec)
@@ -438,10 +464,22 @@ mod tests {
 
     #[test]
     fn usd_regulatory_csa() {
-        let csa = CsaSpec::usd_regulatory().expect("registry should load");
+        let csa = CsaSpec::usd_regulatory("USD-SOFR-OIS").expect("registry should load");
         assert_eq!(csa.base_currency, Currency::USD);
+        assert_eq!(csa.collateral_curve_id.as_str(), "USD-SOFR-OIS");
         assert_eq!(csa.vm_params.threshold, Money::from((0_i64, Currency::USD)));
         assert!(csa.requires_im());
+    }
+
+    #[test]
+    fn regulatory_presets_reject_an_empty_collateral_curve() {
+        for result in [CsaSpec::usd_regulatory(""), CsaSpec::eur_regulatory("  ")] {
+            let error = result.expect_err("a preset without a collateral curve must fail");
+            assert!(
+                matches!(error, finstack_quant_core::Error::Validation(_)),
+                "{error}"
+            );
+        }
     }
 
     #[test]
@@ -459,14 +497,14 @@ mod tests {
 
     #[test]
     fn eur_regulatory_csa() {
-        let csa = CsaSpec::eur_regulatory().expect("registry should load");
+        let csa = CsaSpec::eur_regulatory("EUR-ESTR").expect("registry should load");
         assert_eq!(csa.base_currency, Currency::EUR);
         assert_eq!(csa.collateral_curve_id.as_str(), "EUR-ESTR");
     }
 
     #[test]
     fn builder_overrides_vm_and_im_terms_in_base_currency() {
-        let original = CsaSpec::usd_regulatory().expect("registry should load");
+        let original = CsaSpec::usd_regulatory("USD-OIS").expect("registry should load");
         let vm = VmParameters {
             threshold: Money::from((300_000_i64, Currency::USD)),
             mta: Money::from((50_000_i64, Currency::USD)),
@@ -507,7 +545,7 @@ mod tests {
 
     #[test]
     fn vm_rounding_replaces_the_elected_vm_rounding_in_either_order() {
-        let original = CsaSpec::usd_regulatory().expect("registry should load");
+        let original = CsaSpec::usd_regulatory("USD-OIS").expect("registry should load");
         let zero = Money::from((0_i64, Currency::USD));
         let rounding = Money::from((500_i64, Currency::USD));
         let before = original
@@ -562,7 +600,7 @@ mod tests {
 
     #[test]
     fn im_builder_preserves_selected_segregation_terms() {
-        let original = CsaSpec::usd_regulatory().expect("registry should load");
+        let original = CsaSpec::usd_regulatory("USD-OIS").expect("registry should load");
         for (methodology, expected) in [
             (ImMethodology::Simm, true),
             (ImMethodology::Schedule, true),

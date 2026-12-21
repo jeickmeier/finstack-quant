@@ -17,15 +17,13 @@ def test_twrr_modified_dietz_binding_matches_single_contribution_example() -> No
     """The Python binding exposes Modified-Dietz TWRR from a ``TwrrPeriod`` dict."""
     from finstack_quant.portfolio import twrr_modified_dietz
 
+    # A contribution on day 4 of a 10-day period keeps 6/10 of the period.
     period = {
+        "start": "2024-01-01",
+        "end": "2024-01-11",
         "beginning_market_value": 10_000_000.0,
         "ending_market_value": 10_500_000.0,
-        "cashflows": [
-            {
-                "amount": 1_000_000.0,
-                "fraction_of_period_remaining": 0.60,
-            }
-        ],
+        "cashflows": [{"date": "2024-01-05", "amount": 1_000_000.0}],
     }
 
     assert twrr_modified_dietz(period) == pytest.approx(
@@ -99,8 +97,37 @@ def test_dietz_scalar_rejects_rounded_partial_loss() -> None:
     from finstack_quant.portfolio import twrr_modified_dietz
 
     with pytest.raises(RuntimeError, match="partial loss"):
-        twrr_modified_dietz({"beginning_market_value": 1.0, "ending_market_value": 1e-20})
-    assert twrr_modified_dietz({"beginning_market_value": 1.0, "ending_market_value": 0.0}) == -1.0
+        twrr_modified_dietz({
+            "start": "2024-01-01",
+            "end": "2024-01-11",
+            "beginning_market_value": 1.0,
+            "ending_market_value": 1e-20,
+        })
+    assert (
+        twrr_modified_dietz({
+            "start": "2024-01-01",
+            "end": "2024-01-11",
+            "beginning_market_value": 1.0,
+            "ending_market_value": 0.0,
+        })
+        == -1.0
+    )
+
+
+def test_twrr_modified_dietz_weights_dated_flows_by_calendar_days() -> None:
+    """USD 900 on 1 July 2024 keeps 184 of 366 days: r = 200 / (100 + 900 * 184/366) = 366/1011."""
+    from finstack_quant.portfolio import twrr_modified_dietz
+
+    period = {
+        "start": "2024-01-01",
+        "end": "2025-01-01",
+        "beginning_market_value": 100.0,
+        "ending_market_value": 1200.0,
+        "cashflows": [{"date": "2024-07-01", "amount": 900.0}],
+    }
+    assert twrr_modified_dietz(period) == 0.3620178041543027
+    with pytest.raises(ValueError, match="outside the period"):
+        twrr_modified_dietz({**period, "cashflows": [{"date": "2025-01-02", "amount": 900.0}]})
 
 
 def test_twrr_linked_rejects_invalid_date_grid() -> None:

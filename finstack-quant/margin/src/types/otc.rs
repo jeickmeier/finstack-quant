@@ -99,7 +99,7 @@ impl<'de> serde::Deserialize<'de> for SimmCreditClassification {
 ///
 /// # fn main() -> finstack_quant_core::Result<()> {
 /// // Bilateral (uncleared) derivative
-/// let bilateral_spec = OtcMarginSpec::bilateral_simm(CsaSpec::usd_regulatory()?);
+/// let bilateral_spec = OtcMarginSpec::bilateral_simm(CsaSpec::usd_regulatory("USD-OIS")?);
 /// let credit_spec = bilateral_spec.with_simm_credit_classification(
 ///     SimmCreditClassification::Qualifying {
 ///         sector: SimmCreditSector::Financial,
@@ -234,13 +234,23 @@ impl OtcMarginSpec {
         })
     }
 
-    /// Create a USD bilateral spec with standard regulatory terms.
+    /// Create a USD bilateral SIMM spec on the standard regulatory CSA
+    /// ([`CsaSpec::usd_regulatory`]).
+    ///
+    /// # Arguments
+    ///
+    /// * `collateral_curve_id` - Exact identifier of the discount curve used to
+    ///   value USD collateral (e.g. `"USD-OIS"`). No curve id is inferred from
+    ///   the currency code.
     ///
     /// # Errors
     ///
-    /// Returns an error if the embedded margin registry cannot be loaded.
-    pub fn usd_bilateral() -> Result<Self> {
-        Ok(Self::bilateral_simm(CsaSpec::usd_regulatory()?))
+    /// Returns an error if the embedded margin registry cannot be loaded or
+    /// `collateral_curve_id` is empty.
+    pub fn usd_bilateral(collateral_curve_id: &str) -> Result<Self> {
+        Ok(Self::bilateral_simm(CsaSpec::usd_regulatory(
+            collateral_curve_id,
+        )?))
     }
 
     /// Attach an explicit SIMM credit risk-class and sector assignment.
@@ -334,7 +344,7 @@ mod tests {
 
     #[test]
     fn bilateral_simm_spec() {
-        let spec = OtcMarginSpec::usd_bilateral().expect("registry should load");
+        let spec = OtcMarginSpec::usd_bilateral("USD-OIS").expect("registry should load");
         assert!(spec.is_bilateral());
         assert!(!spec.is_cleared());
         assert_eq!(spec.get_im_methodology(), Some(ImMethodology::Simm));
@@ -382,7 +392,7 @@ mod tests {
 
     #[test]
     fn simm_credit_classification_has_explicit_tagged_wire_shape() {
-        let spec = OtcMarginSpec::usd_bilateral()
+        let spec = OtcMarginSpec::usd_bilateral("USD-OIS")
             .expect("registry should load")
             .with_simm_credit_classification(SimmCreditClassification::Qualifying {
                 sector: SimmCreditSector::Financial,

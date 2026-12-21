@@ -97,7 +97,7 @@ def _threshold_csa() -> CsaSpec:
     same number cannot detect a swap between them, so this fixture separates
     them: net = max(gross - threshold, 0) + IA.
     """
-    spec = json.loads(CsaSpec.usd_regulatory().to_json())
+    spec = json.loads(CsaSpec.usd_regulatory("USD-OIS").to_json())
     spec["id"] = "USD-THRESHOLD-CSA"
     spec["vm_params"]["threshold"]["amount"] = "300000"
     spec["vm_params"]["independent_amount"]["amount"] = "100000"
@@ -106,7 +106,7 @@ def _threshold_csa() -> CsaSpec:
 
 
 def test_csa_arrow_preserves_optional_im_columns() -> None:
-    csa = json.loads(CsaSpec.usd_regulatory().to_json())
+    csa = json.loads(CsaSpec.usd_regulatory("USD-OIS").to_json())
     csa.pop("im_params")
     table = CsaSpec.from_json(json.dumps(csa)).to_arrow().to_pyarrow()
 

@@ -33,6 +33,7 @@ if TYPE_CHECKING:
     import pandas as pd
 
     from finstack_quant.models.capture import PathDataset
+    from finstack_quant.models.credit import SimulatedPaths
     from finstack_quant.models.monte_carlo import LsmcResult, MoneyEstimate, PathSummary
 
 
@@ -48,7 +49,10 @@ def _capture_points(paths: PathDataset, *, simulation: bool = False) -> tuple[li
 
 
 def _trajectories(
-    paths: PathSummary | PathDataset, count: int, *, grid: Literal["observed", "simulation"] = "observed"
+    paths: PathSummary | PathDataset | SimulatedPaths,
+    count: int,
+    *,
+    grid: Literal["observed", "simulation"] = "observed",
 ) -> tuple[list[str], list[tuple[str, npt.NDArray[np.float64], npt.NDArray[np.float64]]], str]:
     """Select physical paths, keeping each model clock with its own state matrix."""
     from itertools import islice
@@ -56,6 +60,7 @@ def _trajectories(
     import numpy as np
 
     from finstack_quant.models.capture import PathDataset
+    from finstack_quant.models.credit import SimulatedPaths
 
     if type(count) is not int:
         raise TypeError("count must be an integer.")
@@ -74,12 +79,17 @@ def _trajectories(
     if grid != "observed":
         raise ValueError("A separate simulation grid requires a PathDataset.")
     times = np.asarray(paths.times)
+    if isinstance(paths, SimulatedPaths):
+        # Merton asset paths carry one state: a (paths, times) matrix.
+        values = np.asarray(paths.to_numpy(), dtype=np.float64)[:count]
+        rows = [(str(i), times, row.reshape(-1, 1)) for i, row in enumerate(values)]
+        return ["Asset value"], rows, f"{len(rows)} of {paths.num_paths:,}"
     rows = [(str(i), times, np.asarray(values, dtype=np.float64)) for i, values in enumerate(paths.to_numpy()[:count])]
     return paths.factor_names, rows, f"{len(rows)} of {paths.num_simulated_paths:,}"
 
 
 def simulated_paths(
-    paths: PathSummary | PathDataset,
+    paths: PathSummary | PathDataset | SimulatedPaths,
     *,
     factor: str | None = None,
     count: int = 20,
@@ -90,9 +100,10 @@ def simulated_paths(
 
     Parameters
     ----------
-    paths : PathSummary or PathDataset
-        Output of simulate_paths or a pricing capture with states enabled.
-        Each captured trajectory stops at its own last observation.
+    paths : PathSummary, PathDataset or SimulatedPaths
+        Output of simulate_paths, a pricing capture with states enabled or
+        MertonModel.simulate_paths. Each captured trajectory stops at its own
+        last observation. Merton paths have the single state "Asset value".
     factor : str or None
         Exact name from factor_names or the capture's factor descriptors.
         Omit for the first state variable.
@@ -137,6 +148,10 @@ def simulated_paths(
     ... })
     >>> len(plots.simulated_paths(paths, count=4, ax=Figure().subplots()).lines)
     4
+    >>> from finstack_quant.models.credit import MertonModel
+    >>> assets = MertonModel(100.0, 0.25, 80.0, 0.05).simulate_paths(4, 10, 1.0, seed=42, antithetic=False)
+    >>> plots.simulated_paths(assets, ax=Figure().subplots()).get_ylabel()
+    'Asset value'
     """
     names, rows, sample = _trajectories(paths, count, grid=grid)
     index = 0 if factor is None else names.index(factor)

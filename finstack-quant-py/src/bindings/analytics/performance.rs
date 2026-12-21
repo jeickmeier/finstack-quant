@@ -136,7 +136,7 @@ impl PyPerformance {
         omega_threshold: f64,
         confidence: f64,
     ) -> PyResult<TableEnvelope> {
-        // The 22-metric table is assembled in Rust (`Performance::summary`),
+        // The 23-metric table is assembled in Rust (`Performance::summary`),
         // so summary(), to_pandas(), to_polars(), to_arrow(), and WASM read the same
         // rows; release the GIL for the O(22 * n * m) walk.
         py.detach(|| {

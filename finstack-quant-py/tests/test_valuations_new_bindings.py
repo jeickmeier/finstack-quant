@@ -79,6 +79,25 @@ def test_instrument_cashflows_deposit_reconciles_with_price() -> None:
     assert list(df["pv"]) == pytest.approx([0, 20_538.349273193646, 979_312.0183244651], abs=1e-6)
 
 
+def test_cash_amount_adds_chosen_kinds_in_the_payment_window() -> None:
+    # ACT/360 interest on USD 1m at 5% for the 151 days from 15 January to 15 June:
+    # 1,000,000 * 0.05 * 151 / 360 = 20,972.2222...
+    inst_json, market = _build_deposit_market()
+    flows = instrument_cashflows(inst_json, market, "2025-01-15", "discounting")
+    interest = flows.cash_amount(["fixed"], "2025-01-15", "2025-06-15")
+    assert str(interest.currency) == "USD"
+    assert interest.amount == pytest.approx(1_000_000.0 * 0.05 * 151 / 360, abs=1e-9)
+    # The 15 January draw is on the window's exclusive start, so only the repayment counts.
+    assert flows.cash_amount(["notional", "fixed"], "2025-01-15", "2025-06-15").amount == pytest.approx(
+        1_020_972.2222222222, abs=1e-6
+    )
+    assert flows.cash_amount(["commitment_fee"], "2025-01-15", "2025-06-15").amount == 0.0
+    with pytest.raises(ValueError, match="after its start"):
+        flows.cash_amount(["fixed"], "2025-06-15", "2025-06-15")
+    with pytest.raises(ValueError, match="unknown cashflow kind 'not_a_kind'"):
+        flows.cash_amount(["not_a_kind"], "2025-01-15", "2025-06-15")
+
+
 def test_explained_price_carries_trace_and_provenance() -> None:
     inst_json, market = _build_deposit_market()
 

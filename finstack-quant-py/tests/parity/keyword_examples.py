@@ -140,7 +140,7 @@ def _instruments(calls: _Calls) -> None:
         "call_schedule": {"calls": []},
         "custom_cashflows": cf.bond(),
         "sabr_params": SabrParameters.equity_default(),
-        "margin_spec": OtcMarginSpec.bilateral_simm(CsaSpec.usd_regulatory()),
+        "margin_spec": OtcMarginSpec.bilateral_simm(CsaSpec.usd_regulatory("USD-OIS")),
         "doc_clause": "cr14",
         "calendar_id": "nyse",
         "base_calendar_id": "nyse",
@@ -158,6 +158,7 @@ def _instruments(calls: _Calls) -> None:
         "ctd_bond": ins.Bond.example(),
         "liquidation_price_pct": 95.0,
         "strike_index_factor": 1.0,
+        "num_constituents": 125,
         "settlement_days": 2,
         "coupon_bp": 100,
         "business_day_convention": "following",
@@ -438,7 +439,7 @@ def _margin(calls: _Calls) -> None:
     calls(frtb.add_fx_curvature, "EUR", "USD", -200.0, -350.0)
     from finstack_quant import margin
 
-    csa = margin.CsaSpec.usd_regulatory()
+    csa = margin.CsaSpec.usd_regulatory("USD-OIS")
     calls(csa.to_builder().calendar_id, "nyse")
     calls(csa.to_builder().eligible_collateral, csa.eligible_collateral)
     calls(
@@ -645,6 +646,7 @@ def _statement_analytics(calls: _Calls) -> None:
     calls(
         sa.Exposure,
         id="loan",
+        currency="USD",
         ead=100.0,
         lgd=0.45,
         eir=0.06,
@@ -888,7 +890,7 @@ def _valuations(calls: _Calls) -> None:
     from tests.test_valuations_composite_sc_market import _fixed_spec
 
     from finstack_quant.core.market_data import DiscountCurve, ForwardCurve, MarketContext
-    from finstack_quant.valuations import ValuationResult, calculate_simm
+    from finstack_quant.valuations import ValuationResult, calculate_schedule_im, calculate_simm
     from finstack_quant.valuations.instruments import InterestRateSwap
     from finstack_quant.valuations.market import ConventionRegistry
 
@@ -911,6 +913,7 @@ def _valuations(calls: _Calls) -> None:
         market = MarketContext().insert(DiscountCurve.flat("USD-OIS", date, 0.04, "act_365f"))
         market.insert(ForwardCurve.flat("USD-SOFR-3M", date, 0.045, "act_360"))
         calls(calculate_simm, [InterestRateSwap.example()], market, date)
+        calls(calculate_schedule_im, [InterestRateSwap.example()], market, date, currency="USD")
 
 
 _FIXTURES = {

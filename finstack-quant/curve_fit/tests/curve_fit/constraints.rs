@@ -1336,3 +1336,101 @@ fn a_constrained_fit_publishes_and_reloads() {
     assert_eq!(curve.spec, *held.get_spec());
     assert_eq!(curve.spec.constraints.len(), 1);
 }
+
+#[test]
+fn the_diagnostic_table_views_agree_with_the_struct() {
+    use finstack_quant_core::table::TableColumnData;
+
+    // BB never saw EUR, so its comparison is skipped; BBB over A is enforced.
+    let rows: Vec<Row> = rows()
+        .into_iter()
+        .filter(|row| !(row.0 == "BB" && row.4 == "EUR"))
+        .collect();
+    let euros = json!([
+        compare(
+            "bb_over_bbb_eur",
+            row("BB", level("EUR")),
+            row("BBB", level("EUR")),
+            union(0.5)
+        ),
+        compare(
+            "bbb_over_a_eur",
+            row("BBB", level("EUR")),
+            row("A", level("EUR")),
+            union(0.5)
+        ),
+    ]);
+    let diagnostics = fitted(rated("joint", squared(), euros), &rows)
+        .get_diagnostics()
+        .clone();
+
+    let text = |table: &TableEnvelope, name: &str| -> Vec<Option<String>> {
+        match &table.column(name).expect(name).data {
+            TableColumnData::String(values) => values.iter().cloned().map(Some).collect(),
+            TableColumnData::NullableString(values) => values.clone(),
+            other => panic!("{name} is {other:?}"),
+        }
+    };
+    let some = |values: &[&str]| -> Vec<Option<String>> {
+        values
+            .iter()
+            .map(|value| Some((*value).to_owned()))
+            .collect()
+    };
+
+    let cohorts = diagnostics.get_cohort_rows().expect("cohort rows");
+    assert_eq!(cohorts.row_count, diagnostics.cohorts.len());
+    assert_eq!(text(&cohorts, "cohort"), some(&RATINGS));
+    assert_eq!(text(&cohorts, "status"), some(&["converged"; 3]));
+    assert_eq!(text(&cohorts, "check"), vec![None; 3]);
+    let Some(TableColumnData::Int64(observations)) =
+        cohorts.column("observations").map(|column| &column.data)
+    else {
+        panic!("observations");
+    };
+    let expected: Vec<i64> = diagnostics
+        .cohorts
+        .iter()
+        .map(|c| c.observations as i64)
+        .collect();
+    assert_eq!(observations, &expected);
+    // Fixed knots 1, 3, 6, 10 for every cohort.
+    assert_eq!(text(&cohorts, "knots"), some(&["1, 3, 6, 10"; 3]));
+
+    let comparisons = diagnostics.get_constraint_rows().expect("constraint rows");
+    assert_eq!(
+        text(&comparisons, "name"),
+        some(&["bb_over_bbb_eur", "bbb_over_a_eur"])
+    );
+    assert_eq!(text(&comparisons, "high"), some(&["BB", "BBB"]));
+    assert_eq!(text(&comparisons, "low"), some(&["BBB", "A"]));
+    assert_eq!(text(&comparisons, "status"), some(&["skipped", "enforced"]));
+    assert_eq!(
+        text(&comparisons, "reason"),
+        vec![Some("unseen_level".to_owned()), None]
+    );
+    let Some(TableColumnData::Int64(points)) =
+        comparisons.column("grid_points").map(|column| &column.data)
+    else {
+        panic!("grid_points");
+    };
+    assert_eq!(points, &[0, diagnostics.constraints[1].rows.len() as i64]);
+
+    let number = |table: &TableEnvelope, name: &str| -> Vec<f64> {
+        match &table.column(name).expect(name).data {
+            TableColumnData::Float64(values) => values.clone(),
+            other => panic!("{name} is {other:?}"),
+        }
+    };
+    let grid = diagnostics.get_constraint_grid_rows().expect("grid rows");
+    let enforced_rows = &diagnostics.constraints[1].rows;
+    assert_eq!(grid.row_count, enforced_rows.len());
+    assert_eq!(
+        number(&grid, "slack"),
+        enforced_rows.iter().map(|r| r.slack).collect::<Vec<_>>()
+    );
+    assert_eq!(
+        number(&grid, "high_x"),
+        enforced_rows.iter().map(|r| r.high_x).collect::<Vec<_>>()
+    );
+}

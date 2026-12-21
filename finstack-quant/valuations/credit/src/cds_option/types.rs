@@ -236,6 +236,13 @@ pub struct CdsOption {
     #[serde(with = "finstack_quant_core::wire::optional_decimal")]
     #[schemars(with = "Option<finstack_quant_core::wire::DecimalWire>")]
     pub coupon_bp: Option<Decimal>,
+    /// Number of names in the original index pool, for an index option only.
+    /// Each name is `1 / num_constituents` of the original notional.
+    /// `jump_to_default` needs it to default one name; pricing does not read
+    /// it. Omit for a single name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[builder(default)]
+    pub num_constituents: Option<u32>,
 }
 
 finstack_quant_valuations_core::validate_on_deserialize!(CdsOption);
@@ -367,10 +374,20 @@ impl CdsOption {
             }
         }
 
+        if self.num_constituents == Some(0) {
+            return Err(Validation(
+                "num_constituents must be positive when set".to_string(),
+            ));
+        }
         if !self.underlying_is_index {
             if self.strike_index_factor.is_some() {
                 return Err(Validation(
                     "strike_index_factor is only meaningful for index options".to_string(),
+                ));
+            }
+            if self.num_constituents.is_some() {
+                return Err(Validation(
+                    "num_constituents is only meaningful for index options".to_string(),
                 ));
             }
             return Ok(());

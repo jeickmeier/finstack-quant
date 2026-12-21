@@ -62,6 +62,8 @@ py_getters!(PyCdsOption("CdsOption", module = "finstack_quant.valuations.instrum
     strike_index_factor -> Option<f64> = s.inner.strike_index_factor;
 
     realized_loss -> f64 = s.inner.realized_loss;
+
+    num_constituents -> Option<u32> = s.inner.num_constituents;
 });
 
 py_builder_setters!(PyCdsOptionBuilder("CdsOptionBuilder", module = "finstack_quant.valuations.instruments._credit.cds_option") |slf| {
@@ -106,6 +108,7 @@ py_builder_setters!(PyCdsOptionBuilder("CdsOptionBuilder", module = "finstack_qu
     index_factor(value: f64) => |b| b.index_factor(value);
     strike_index_factor(value: f64) => |b| b.strike_index_factor(value);
     realized_loss(value: f64) => |b| b.realized_loss(value);
+    num_constituents(value: u32) => |b| b.num_constituents(value);
     coupon_bp(value: &Bound<'_, PyAny>) {
         let coupon = crate::bindings::extract::decimal_bps_from_any(value)?;
     } => |b| b.coupon_bp(coupon);

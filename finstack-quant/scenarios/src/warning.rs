@@ -84,6 +84,10 @@ pub enum Warning {
     /// correlation structure.
     CorrelationShockNoMatch,
 
+    /// Structured-credit assumption change found no structured-credit deal or
+    /// note in the instrument inventory.
+    StructuredCreditAssumptionsNoMatch,
+
     /// Correlation bump clamped one or more correlation parameters.
     CorrelationClamped {
         /// Instrument identifier.
@@ -198,6 +202,9 @@ impl fmt::Display for Warning {
             ),
             Warning::CorrelationShockNoMatch => f.write_str(
                 "Correlation shock: no StructuredCredit instruments with correlation structure found",
+            ),
+            Warning::StructuredCreditAssumptionsNoMatch => f.write_str(
+                "Structured-credit assumption change: no structured-credit deal or note found",
             ),
             Warning::CorrelationClamped {
                 instrument_id,

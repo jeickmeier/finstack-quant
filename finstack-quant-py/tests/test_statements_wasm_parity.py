@@ -284,6 +284,7 @@ def analytics_cases() -> dict[str, Any]:
 
     exposure = sa.Exposure(
         id="E1",
+        currency="USD",
         ead=1000.0,
         lgd=0.4,
         eir=0.05,

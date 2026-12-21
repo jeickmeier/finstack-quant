@@ -1814,6 +1814,10 @@
     "ScenarioPnl": {
       "description": "Scenario-attributable profit and loss, in the portfolio base currency.\n\nProduced by [`scenario_pnl`] as the difference between the stressed and the\nunstressed [`PortfolioValuation`](crate::valuation::PortfolioValuation).\nEvery amount is a [`Money`] in the portfolio's base currency — the\ncomputation never leaves `Money`, so the Decimal rounding contract of\n[`crate::valuation::value_portfolio`] carries through to the P&L unchanged.\n\n# Reconciliation\n\n`by_position` sums to `total` in the base currency: both sides are derived\nfrom the same per-position `value_base` amounts, so a desk-style\n\"does the drill-down foot to the headline\" check passes.\n\n# Ordering\n\n`by_position` is deterministically ordered: positions present in the\nstressed valuation come first, in stressed-valuation order, followed by any\nposition that only exists in the base valuation, in base-valuation order.",
       "properties": {
+        "base_value": {
+          "$ref": "#/$defs/Money",
+          "description": "Unstressed portfolio value in the base currency\n(`base.total_base_currency`), the denominator of\n[`ScenarioPnl::total_return`]."
+        },
         "by_position": {
           "additionalProperties": {
             "$ref": "#/$defs/Money"
@@ -1828,7 +1832,8 @@
       },
       "required": [
         "total",
-        "by_position"
+        "by_position",
+        "base_value"
       ],
       "type": "object"
     },
@@ -2238,6 +2243,19 @@
           "type": "object"
         },
         {
+          "description": "Structured-credit assumption change found no structured-credit deal or\nnote in the instrument inventory.",
+          "properties": {
+            "kind": {
+              "const": "structured_credit_assumptions_no_match",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
           "description": "Correlation bump clamped one or more correlation parameters.",
           "properties": {
             "detail": {
@@ -2381,6 +2399,10 @@
   "examples": [
     {
       "pnl": {
+        "base_value": {
+          "amount": "1000000",
+          "currency": "USD"
+        },
         "by_position": {
           "POS_001": {
             "amount": "-425.25",

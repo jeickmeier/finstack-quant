@@ -2352,6 +2352,20 @@ export interface CalibrationNamespace {
    */
   readonly calibrateBermudanLmmBaseVol: typeof wasm.calibrateBermudanLmmBaseVol;
   /**
+   * The quote coordinates a calibrated curve recorded, in quote order.
+   *
+   * Each coordinate names an authored quote and the contractual date it matured
+   * on after holiday rules, as the calibration executed it: the `quote` records
+   * GIRR quote targets take and the `vertices` values of a CSR quote source. A
+   * discount or forward curve reports its executed rate-quote bindings; a hazard
+   * curve its par-spread replay quotes.
+   * @param market - Market holding the calibrated curve.
+   * @param curveId - Identifier of a discount, forward or hazard curve built by calibration. Curves of several kinds sharing the identifier must record the same coordinates.
+   * @returns `{ quote_id, pillar_date }` records with ISO dates, in quote order.
+   * @throws FinstackError when no discount, forward or hazard curve of that identifier records its quotes, or curves of different kinds under the identifier record different coordinates.
+   */
+  readonly quoteCoordinates: typeof wasm.quoteCoordinates;
+  /**
    * Canonical content hash of a calibration envelope.
    *
    * Free-function twin of Python `CalibrationEnvelope.content_hash` (Rust
@@ -3628,6 +3642,10 @@ export interface CovenantsNamespace {
  * under the constraints that does not finish is the outcome `solve_failed`
  * of its cohorts.
  *
+ * `diagnosticsCohortRows`, `diagnosticsConstraintRows` and
+ * `diagnosticsConstraintGridRows` lay those diagnostics out as `TableEnvelope`
+ * rows: one per cohort, one per comparison, one per grid row.
+ *
  * `FittedModel.publish` gives a `PublishedCurve` handle: every cohort's curve
  * tabulated at nodes, with the spec that produced it and what each of the
  * spec's comparisons came to. It is the form that is
@@ -3667,6 +3685,51 @@ export interface CovenantsNamespace {
 export interface CurveFitNamespace {
   readonly FittedModel: typeof wasm.FittedModel;
   readonly PublishedCurve: typeof wasm.PublishedCurve;
+  /**
+   * One row per declared cohort of a fit's diagnostics, in declared order.
+   *
+   * @param diagnostics - The `Diagnostics` object `FittedModel.getDiagnostics()` returns, or its JSON text.
+   * @returns A `TableEnvelope` with `cohort` and `status` (`converged`, `not_converged`, `unidentified`, `no_data` or `solve_failed`); `check` (`distinct_x`, `knots` or `pivot` for an unidentified cohort, else null); `failure` (`stopped` or `row_outside_tolerance` for a failed constrained solve, else null); `observations`; `weight_sum`; `effective_sample_size`; `knots` (the cohort's knots as comma-separated text, ascending); `iterations`; and the nullable `degrees_of_freedom`, `binding_rows`, `scale`, `threshold`, `min_pivot`, `min_curve_value` and `tabulation_error`. (Python: `Diagnostics.get_cohort_rows`, returning an `ArrowTable`.)
+   * @throws A `FinstackError` of kind `validation` when `diagnostics` does not match the `Diagnostics` schema, and a `TypeError` (kind `invalid_type`) when it is neither an object nor JSON text.
+   * @example
+   * ```typescript
+   * import init, { curve_fit } from "finstack-quant-wasm";
+   * await init();
+   * const table = curve_fit.diagnosticsCohortRows({ cohorts: [], shared_degrees_of_freedom: null, constraints: [] });
+   * console.log(table.row_count); // 0
+   * ```
+   */
+  readonly diagnosticsCohortRows: typeof wasm.diagnosticsCohortRows;
+  /**
+   * Every grid row of every comparison in a fit's diagnostics.
+   *
+   * @param diagnostics - The `Diagnostics` object `FittedModel.getDiagnostics()` returns, or its JSON text.
+   * @returns A `TableEnvelope` in comparison order and then grid order with `name`; `high` and `low` (the cohort each side reads, null for a constant side); `high_x` and `low_x` (where each side is read, in the units of the spline's `x`); `slack` (`high - low - gap` on the fitting scale); `binding`; and `multiplier`. A skipped comparison has no rows. (Python: `Diagnostics.get_constraint_grid_rows`, returning an `ArrowTable`.)
+   * @throws A `FinstackError` of kind `validation` when `diagnostics` does not match the `Diagnostics` schema, and a `TypeError` (kind `invalid_type`) when it is neither an object nor JSON text.
+   * @example
+   * ```typescript
+   * import init, { curve_fit } from "finstack-quant-wasm";
+   * await init();
+   * const table = curve_fit.diagnosticsConstraintGridRows({ cohorts: [], shared_degrees_of_freedom: null, constraints: [] });
+   * console.log(table.row_count); // 0
+   * ```
+   */
+  readonly diagnosticsConstraintGridRows: typeof wasm.diagnosticsConstraintGridRows;
+  /**
+   * One row per comparison of the spec's constraints in a fit's diagnostics.
+   *
+   * @param diagnostics - The `Diagnostics` object `FittedModel.getDiagnostics()` returns, or its JSON text.
+   * @returns A `TableEnvelope` in the order of `diagnostics.constraints` with `name`; `high` and `low` (the cohort each side reads, null for a constant side); `relation` (`ge` or `eq`); `gap` on the fitting scale; `status` (`enforced` or `skipped`); `reason` (`cohort_not_fitted`, `unseen_level` or `empty_grid` when skipped, else null); `grid_points` and `binding_points` (grid rows and how many bind); and `max_violation` on the fitting scale, null when skipped. (Python: `Diagnostics.get_constraint_rows`, returning an `ArrowTable`.)
+   * @throws A `FinstackError` of kind `validation` when `diagnostics` does not match the `Diagnostics` schema, and a `TypeError` (kind `invalid_type`) when it is neither an object nor JSON text.
+   * @example
+   * ```typescript
+   * import init, { curve_fit } from "finstack-quant-wasm";
+   * await init();
+   * const table = curve_fit.diagnosticsConstraintRows({ cohorts: [], shared_degrees_of_freedom: null, constraints: [] });
+   * console.log(table.row_count); // 0
+   * ```
+   */
+  readonly diagnosticsConstraintRows: typeof wasm.diagnosticsConstraintRows;
   /**
    * Fit a model spec to a table, one cohort at a time.
    *
@@ -3932,6 +3995,16 @@ export interface EconNamespace {
    */
   readonly evaluateSignals: typeof wasm.evaluateSignals;
   /**
+   * Tabulate a signal evaluation: one row per holding period and entry delay.
+   *
+   * Free-function twin of Python `econ.signals_table` (Rust
+   * `EvaluateSignalsFit::to_table`).
+   * @param fit - `EvaluateSignalsFit` returned by `evaluateSignals`.
+   * @returns `TableEnvelope` with columns `horizon`, `delay`, `dates`, `ic`, `rank_ic`, `bottom`, `top`, `spread` (decimal returns per holding period) and `spread_p_value`; absent estimates are `null`.
+   * @throws Error - Throws if `fit` does not match the `EvaluateSignalsFit` schema.
+   */
+  readonly signalsTable: typeof wasm.signalsTable;
+  /**
    * Measure abnormal returns around issuer announcements.
    * @param spec - Ordered trading sessions, aligned decimal market and issuer returns, announcement dates and estimation and event windows in sessions.
    * @returns Daily and cumulative abnormal returns, their mean and overlap diagnostics. The mean test, standard error and bounds are null with a reason in unavailable when issuer and date clusters or the original return precision cannot resolve the variance.
@@ -4155,6 +4228,15 @@ export interface EconNamespace {
    */
   readonly nowcast: typeof wasm.nowcast;
   /**
+   * Tabulate a nowcast: one row per quarterly target estimate.
+   *
+   * Free-function twin of Python `econ.nowcast_table` (Rust `NowcastFit::to_table`).
+   * @param fit - `NowcastFit` returned by `nowcast`.
+   * @returns `TableEnvelope` with columns `period`, `target`, `value`, `observed`, `months_observed` (most visible months among the target's equations), `std_error` (square root of the covariance diagonal) and `reason`; absent values are `null`.
+   * @throws Error - Throws if `fit` does not match the `NowcastFit` schema.
+   */
+  readonly nowcastTable: typeof wasm.nowcastTable;
+  /**
    * Fit a quarterly VAR by BIC and condition baseline paths on optional driver scenarios.
    * @param spec - Driver names, consecutive released `(period, values)` history, optional Gaussian prior moments, decision ordinal `current`, terminal ordinal `end`, `max_lags` (default 1) and named scenario restrictions.
    * @returns Baseline `"base"` macro path followed by successfully conditioned scenario paths and warnings for scenarios that could not be conditioned.
@@ -4175,6 +4257,29 @@ export interface EconNamespace {
    * @throws Error - Throws for invalid fits, incomplete history or path coverage, invalid covariances, missing four-quarter blocks, bad simulation options or numerical failure.
    */
   readonly simulateArdl: typeof wasm.simulateArdl;
+  /**
+   * Append one macro path's mean driver rows to the released driver rows.
+   *
+   * The result is the `drivers` input of `predictArdl` for that scenario: the
+   * released rows unchanged, then one row per quarter from `path.first` through
+   * `end` holding the path's means, reordered from `path.names` to `names`.
+   * @param spec - `DriverSpliceSpec`: output driver `names` (for example a frozen ARDL fit's `spec.names`), released `drivers` rows as `[period, values]` strictly before `path.first`, one `path` from `conditionalVar` and the inclusive last quarter ordinal `end` inside the path.
+   * @returns Driver rows as `[period, values]` pairs in `names` order: the released rows, then the path's means through `end`.
+   * @throws Error - Throws for unknown or repeated names, released rows of the wrong width, nonfinite values, released periods that do not increase or reach `path.first`, and an `end` outside the path.
+   * @example
+   * ```ts
+   * import { econ } from "finstack-quant-wasm";
+   * const fit = econ.conditionalVar({
+   *   names: ["orders"],
+   *   history: Array.from({ length: 12 }, (_, i) => [i + 1, [((3 * (i + 1) + 1) % 7) * 0.01]]),
+   *   current: 12, end: 13, scenarios: [],
+   * });
+   * // fit.paths[0].first is 12, the pending decision quarter.
+   * const rows = econ.spliceDrivers({ names: ["orders"], drivers: [[11, [0.06]]], path: fit.paths[0], end: 13 });
+   * console.log(rows.map(([period]) => period)); // [11, 12, 13]
+   * ```
+   */
+  readonly spliceDrivers: typeof wasm.spliceDrivers;
   /**
    * Explain a weighted forecast error or change between two borrower decisions.
    * @param spec - Target, fiscal period ordinal, decision day and named contributions with nonnegative weights summing to one. Supply actual releases, a later update or both. Express forecasts, realized-driver reruns and intermediate revised, news and assumption levels in the same target units. Use signed days since 1970-01-01, with each decision before the first release.
@@ -5167,6 +5272,27 @@ export interface ModelsCorrelationNamespace {
    */
   readonly creditExposure: typeof wasm.creditExposure;
   /**
+   * One obligor loading on a single common factor with a given asset correlation.
+   *
+   * The single factor loading is `sqrt(assetCorrelation)`, so two names built
+   * with the same correlation have that asset correlation.
+   * @param id - Unique, nonempty obligor identifier without surrounding whitespace.
+   * @param notional - Non-negative exposure at default in the portfolio loss currency.
+   * @param defaultProbability - Default probability over the horizon, a decimal from 0 through 1.
+   * @param lgd - Loss given default, a decimal fraction from 0 through 1.
+   * @param assetCorrelation - Pairwise asset correlation through the factor, a decimal from 0 through 1.
+   * @returns The exposure as a plain object with one factor loading.
+   * @throws TypeError when a numeric argument is not a number. Throws FinstackError when the correlation is outside [0, 1] or a numeric field is nonfinite.
+   * @example
+   * ```typescript
+   * import init, { models } from "finstack-quant-wasm";
+   * await init();
+   * const name = models.correlation.creditExposureOneFactor("ACME", 1_000_000, 0.02, 0.6, 0.25);
+   * console.log(name.factor_loadings); // [0.5]
+   * ```
+   */
+  readonly creditExposureOneFactor: typeof wasm.creditExposureOneFactor;
+  /**
    * Check the numeric controls for a portfolio loss simulation.
    * @param input - Settings as an object or JSON text with a path count, decimal-string seed, fractional confidence, copula and optional zero-based recovery factor index.
    * @returns The parsed settings. The simulator checks the budget, confidence range and recovery compatibility.
@@ -6134,6 +6260,31 @@ export interface ModelsFactorNamespace {
    */
   readonly factorCovarianceMatrix: typeof wasm.factorCovarianceMatrix;
   /**
+   * Assemble and validate a factor-model configuration from its parts.
+   * @param factors - `FactorDefinition` objects in covariance order.
+   * @param covariance - `FactorCovarianceMatrix` whose factor ids equal the factors' ids in order.
+   * @param matching - Matcher in its wire form, e.g. `{ mapping_table: [{ factor_id, attribute_filter: {}, dependency_filter: {} }] }`.
+   * @param riskMeasure - Reported risk measure (`"variance"`, `"volatility"`, VaR or ES object); omitted uses variance.
+   * @param bumpConfig - Per-asset-class bump sizes; omitted bumps one unit of each factor.
+   * @param unmatchedPolicy - `"strict"` or `"warn"` for a dependency no factor matches; omitted is `"strict"`.
+   * @returns The validated `FactorModelConfig` as a plain object.
+   * @throws FinstackError (kind `validation`) when an input does not decode or the configuration is inconsistent.
+   *
+   * # Arguments
+   *
+   * * `factors` - Factor definitions in covariance order.
+   * * `covariance` - Factor covariance matrix.
+   * * `matching` - Matcher configuration.
+   * * `risk_measure` - Optional risk measure (variance when omitted).
+   * * `bump_config` - Optional bump sizes.
+   * * `unmatched_policy` - Optional unmatched-dependency policy.
+   *
+   * # Errors
+   *
+   * Throws when an input does not decode or the assembled configuration fails validation.
+   */
+  readonly factorModelConfig: typeof wasm.factorModelConfig;
+  /**
    * Covariance between two factors in a factor covariance matrix.
    * @param matrix - `FactorCovarianceMatrix` object or JSON (`factor_ids`, dimension `n`, row-major `data`).
    * @param lhs - First factor identifier; an unknown identifier returns 0.
@@ -6312,6 +6463,15 @@ export interface ModelsLiquidityNamespace {
    */
   readonly lvarBangia: (varValue: number, positionValue: number, stressedSpread: number) => generated.models.LvarBangiaScalar;
   /**
+   * Charge a stressed spread to a VaR stated as a return of the position's value.
+   * @param varReturn - Finite nonpositive VaR of the position's own returns as a decimal fraction of its value.
+   * @param positionValue - Signed market value in currency.
+   * @param stressedSpread - Nonnegative stressed full relative spread as a decimal fraction.
+   * @returns Currency VaR (`varReturn * |positionValue|`), spread cost, adjusted VaR and unrounded ratio.
+   * @throws If any input is invalid or a requested amount or ratio is unrepresentable.
+   */
+  readonly lvarBangiaFromReturnVar: typeof wasm.lvarBangiaFromReturnVar;
+  /**
    * Estimate an unsigned-volume proxy for Kyle's permanent price impact.
    * @param returns - Daily simple decimal returns of at least −1 in chronological order.
    * @param shareVolumes - Aligned positive quantities traded, in shares or contracts.
@@ -6454,6 +6614,25 @@ export interface ModelsMonteCarloNamespace {
    * would exceed 64 million stored values, or a simulated state is non-finite.
    */
   readonly simulatePaths: typeof wasm.simulatePaths;
+  /**
+   * Strong (pathwise) error at the horizon of one simulation against a reference.
+   *
+   * Twin of the Rust and Python `PathSummary.strong_error`: the root mean square
+   * over stored paths of the difference between the two runs' final values of
+   * one factor. Both runs must share their random numbers (same seed, path
+   * count and time grid), usually with the reference on the exact scheme.
+   * @param paths - `PathSummary` object or JSON returned by `simulatePaths`.
+   * @param reference - `PathSummary` of the same paths on the same time grid with the same factors.
+   * @param factor - Zero-based factor index within the state vector.
+   * @returns Root-mean-square terminal difference, in the factor's units.
+   *
+   * # Errors
+   *
+   * Throws a `validation` error if either summary is malformed, the two differ
+   * in stored-path count, time grid or factor names, or `factor` is outside the
+   * state dimension; a `TypeError` if `factor` is not a non-negative integer.
+   */
+  readonly strongError: typeof wasm.strongError;
   /**
    * Estimate the endpoint secant of a unit European payoff on one exact GBM step.
    *
@@ -7622,7 +7801,7 @@ export interface MarginSchemaNamespace {
  * ```typescript
  * import init, { margin } from "finstack-quant-wasm";
  * await init();
- * const csa = margin.csaSpecUsdRegulatory();
+ * const csa = margin.csaSpecUsdRegulatory('USD-OIS');
  * const vm = new margin.VmCalculator(csa).calculate( 1_000_000, 0, "USD", "2026-01-02");
  * // Zero threshold and collateral leave the full USD exposure to collect.
  * if (!margin.vmResultRequiresCall(vm) || vm.collect_amount.amount !== "1000000" ||
@@ -7882,11 +8061,17 @@ export interface MarginNamespace {
   readonly csaSpecApplyImTerms: typeof wasm.csaSpecApplyImTerms;
   /**
    * Standard EUR regulatory CSA specification (BCBS-IOSCO terms, SIMM initial margin).
+   * @param collateralCurveId - Exact id of the discount curve that values EUR collateral, e.g. `"EUR-ESTR"`; no curve is inferred from the currency.
    * @returns The canonical `CsaSpec` as a plain object.
+   * @throws FinstackError if the embedded margin registry cannot be loaded or `collateralCurveId` is empty.
+   *
+   * # Arguments
+   *
+   * * `collateral_curve_id` - Exact id of the discount curve that values EUR collateral.
    *
    * # Errors
    *
-   * Throws if the embedded margin registry cannot be loaded.
+   * Throws if the embedded margin registry cannot be loaded or `collateral_curve_id` is empty.
    */
   readonly csaSpecEurRegulatory: typeof wasm.csaSpecEurRegulatory;
   /**
@@ -7908,11 +8093,17 @@ export interface MarginNamespace {
   readonly csaSpecRequiresIm: typeof wasm.csaSpecRequiresIm;
   /**
    * Standard USD regulatory CSA specification (BCBS-IOSCO terms, SIMM initial margin).
+   * @param collateralCurveId - Exact id of the discount curve that values USD collateral, e.g. `"USD-OIS"`; no curve is inferred from the currency.
    * @returns The canonical `CsaSpec` as a plain object.
+   * @throws FinstackError if the embedded margin registry cannot be loaded or `collateralCurveId` is empty.
+   *
+   * # Arguments
+   *
+   * * `collateral_curve_id` - Exact id of the discount curve that values USD collateral.
    *
    * # Errors
    *
-   * Throws if the embedded margin registry cannot be loaded.
+   * Throws if the embedded margin registry cannot be loaded or `collateral_curve_id` is empty.
    */
   readonly csaSpecUsdRegulatory: typeof wasm.csaSpecUsdRegulatory;
   /**
@@ -8861,6 +9052,20 @@ export interface ValuationsInstrumentsNamespace {
    */
   readonly calendarYearLadderByCurrency: typeof wasm.calendarYearLadderByCurrency;
   /**
+   * Total cash of the selected kinds paid after `start` and up to and including `end`.
+   *
+   * Free-function twin of Python `InstrumentCashflowEnvelope.cash_amount` (Rust
+   * `InstrumentCashflowEnvelope::cash_amount`). Amounts are the rows' signed, undiscounted
+   * `amount` from the holder's perspective, before FX and scenario price shocks; model recovery never counts.
+   * @param envelope - `InstrumentCashflowEnvelope` returned by `instrumentCashflows`, as an object or JSON.
+   * @param kinds - Cashflow kind labels to add, at least one, e.g. `["commitment_fee", "facility_fee"]`.
+   * @param start - ISO-8601 exclusive start of the payment window.
+   * @param end - ISO-8601 inclusive end of the payment window, after `start`.
+   * @returns `Money` total in the selected flows' currency, or zero in the envelope's currency when no flow is selected.
+   * @throws Error - Throws a `validation` error if the envelope is malformed, `kinds` is empty or holds an unknown label, `end` is not after `start`, or the selected flows mix currencies.
+   */
+  readonly cashAmount: typeof wasm.cashAmount;
+  /**
    * Units of the tranche break-even CDR, discount margin and OAS results.
    *
    * Those solvers document their units in prose and do not state them on the wire.
@@ -9619,7 +9824,7 @@ export interface ValuationsInstrumentsNamespace {
    * @param asOf - ISO-8601 valuation date and origin of the tree's ACT/365F clock.
    * @param spots - Share prices in the bond's currency, each finite and positive, sorted ascending with duplicates dropped; omit for 0.25, 0.5, 0.75, 1, 1.25, 1.5, 2 and 3 times the market's share price.
    * @param model - Credit lattice every price, delta and the bond floor use: `"tree"` (also the default when omitted) or `"tsiveriotis_fernandes"`; the two differ only when the bond has a credit curve.
-   * @returns `ConvertibleSpotLadder` plain object: `instrument_id`, `as_of`, `currency`, `market_spot` and `rows` in ascending share price, each with `spot`, `is_market_spot`, `price`, `conversion_value` and `bond_floor` in `currency`, `parity` over notional, and `delta` per unit of share price, `hedge_ratio` as a decimal share of the conversion ratio, `regime` (`busted` below 0.40, `balanced` to 0.80, `equity_sensitive` above) and `conversion_premium` as a decimal, each `null` where undefined: a mandatory-variable bond has no hedge ratio or regime.
+   * @returns `ConvertibleSpotLadder` plain object: `instrument_id`, `as_of`, `currency`, `market_spot` and `rows` in ascending share price, each with `spot`, `is_market_spot`, `price`, `conversion_value` and `bond_floor` in `currency`, `parity` over notional, and `delta` per unit of share price, `hedge_ratio` as a decimal share of the conversion ratio, `regime` (`busted` below 0.40, `balanced` to 0.80, `equity_sensitive` above) and `conversion_premium` as a decimal, each `null` where undefined: a mandatory-variable bond has no hedge ratio or regime; `pnl` is the price change from the market share price, `hedge_pnl` the gain on a short of the market-spot delta in shares and `hedged_pnl` their sum, `null` when the market-spot delta is.
    * @throws Error - Throws with kind `validation` if `spots` is empty or holds a value that is not finite and positive, `model` is not a convertible lattice, or the bond or market JSON is invalid, and kind `not_found` if market data the bond needs is missing.
    */
   readonly convertibleSpotLadder: typeof wasm.convertibleSpotLadder;
@@ -9628,10 +9833,21 @@ export interface ValuationsInstrumentsNamespace {
    *
    * Python reaches the same table through `ConvertibleSpotLadder.to_dataframe`.
    * @param ladder - `ConvertibleSpotLadder` plain object or JSON string, as `convertibleSpotLadder` returns it.
-   * @returns `TableEnvelope` in ascending share price with columns `spot` (float), `is_market_spot` (boolean), `price` (float), `delta` and `hedge_ratio` (nullable float), `regime` (nullable string: `busted`, `balanced` or `equity_sensitive`), `conversion_value` and `parity` (float), `conversion_premium` (nullable float) and `bond_floor` (float); money columns are in the ladder's `currency`, which the table does not state. The columns remain when there are no rows.
+   * @returns `TableEnvelope` in ascending share price with columns `spot` (float), `is_market_spot` (boolean), `price` (float), `delta` and `hedge_ratio` (nullable float), `regime` (nullable string: `busted`, `balanced` or `equity_sensitive`), `conversion_value` and `parity` (float), `conversion_premium` (nullable float), `bond_floor` and `pnl` (float), `hedge_pnl` and `hedged_pnl` (nullable float); money columns are in the ladder's `currency`, which the table does not state. The columns remain when there are no rows.
    * @throws Error - Throws with kind `validation` if `ladder` does not match the `ConvertibleSpotLadder` schema.
    */
   readonly convertibleSpotLadderTable: typeof wasm.convertibleSpotLadderTable;
+  /**
+   * Row-by-row change from a base convertible spot ladder to another (mirrors Rust `ConvertibleSpotLadder::change_from`).
+   *
+   * Answers what a market change does to the convertible at each share price: both ladders value the same bond on the same share prices, `base` before the change and `ladder` after it.
+   * Python reaches the same table through `ConvertibleSpotLadder.change_from`.
+   * @param ladder - `ConvertibleSpotLadder` after the change, as `convertibleSpotLadder` returns it, or its JSON.
+   * @param base - `ConvertibleSpotLadder` of the same bond before the change, on the same share prices and currency.
+   * @returns `TableEnvelope` with columns `spot`, `price_change`, `delta_change` (nullable), `bond_floor_change` and `conversion_value_change`, each `ladder`'s value less `base`'s, money in the ladders' currency.
+   * @throws Error - Throws with kind `validation` if either ladder does not match the schema, or the ladders are of different bonds, in different currencies or on different share prices.
+   */
+  readonly convertibleSpotLadderChangeFrom: typeof wasm.convertibleSpotLadderChangeFrom;
   /**
    * Every price, yield and spread quote of a bond, solved from any one of them (mirrors Rust `compute_quotes`).
    *
@@ -9915,6 +10131,31 @@ export interface ValuationsNamespace {
   readonly market: ValuationsMarketNamespace;
   readonly schema: ValuationsSchemaNamespace;
   /**
+   * Calculate BCBS-IOSCO regulatory-schedule initial margin for a selected set of trades.
+   *
+   * Each trade is priced for its mark and classified by its regulatory notional,
+   * schedule asset class and residual maturity; gross IM (notional times the
+   * schedule rate) is scaled by `0.4 + 0.6 * NGR`. Expired trades contribute nothing.
+   * @param instruments - Canonical instrument envelopes from one netting set. Each trades at its own contractual amount and direction.
+   * @param market - MarketContext the trades are priced on.
+   * @param asOf - ISO-8601 valuation date for the marks, maturities and result.
+   * @param currency - Calculation currency, omitted for USD. Every mark and notional must already be in it.
+   * @returns Schedule initial margin with its asset-class breakdown, methodology, MPOR and valuation date.
+   * @throws TypeError for a mistyped input, or FinstackError for an invalid instrument, empty set, a set with no live trade, a trade without a schedule classification, regulatory notional or expiry, a currency mismatch, missing market data or failed repricing.
+   *
+   * # Arguments
+   *
+   * * `instruments` - Canonical instrument envelopes of one netting set.
+   * * `market` - Market the trades are priced on.
+   * * `as_of` - Valuation date.
+   * * `currency` - Optional calculation currency (USD when omitted).
+   *
+   * # Errors
+   *
+   * Throws for invalid inputs, unclassifiable trades, currency mismatches or pricing failures.
+   */
+  readonly calculateScheduleIm: typeof wasm.calculateScheduleIm;
+  /**
    * Calculate model SIMM for a single selected set of trades.
    * @param instruments - Canonical instrument envelopes from one netting set. Each trades at its own contractual amount and direction.
    * @param market - MarketContext supplying the trades' SIMM risk factors.
@@ -10002,6 +10243,18 @@ export interface ValuationsNamespace {
    * @throws Error - Throws with kind `validation` if `result` does not match the `ValuationResult` schema.
    */
   readonly valuationResultMetricUnits: typeof wasm.valuationResultMetricUnits;
+  /**
+   * Named Monte Carlo estimates the pricer reported beside the value.
+   *
+   * Twin of Python `ValuationResult.estimates` (Rust `ValuationResult::estimates`).
+   * A stochastically drawn revolving facility reports `pv` and `draw_option_cost`
+   * from the same paths; every other result returns an empty object, and a
+   * single-estimate Monte Carlo pricer publishes its estimate as the `mc_*` measures.
+   * @param result - `ValuationResult` object returned by `priceInstrument` (or its canonical JSON).
+   * @returns Estimate name to `MoneyEstimate` (mean, standard error, 95% interval and path counts in the commitment currency), in the pricer's order.
+   * @throws Error - Throws with kind `validation` if `result` does not match the `ValuationResult` schema.
+   */
+  readonly valuationResultEstimates: typeof wasm.valuationResultEstimates;
 }
 
 /**
@@ -10312,6 +10565,22 @@ export interface StatementsNamespace {
    * construction fails.
    */
   readonly statementResultToTableLong: typeof wasm.statementResultToTableLong;
+  /**
+   * Export chosen nodes of a statement result on the last day of each chosen period.
+   *
+   * Free-function twin of Python `StatementResult.to_arrow_dated` (Rust
+   * `StatementResult::to_table_dated`): the shape a dated covenant test reads.
+   * @param resultJson - The `StatementResult` returned by `Evaluator.evaluate` / `evaluateWithMarket` (object or JSON).
+   * @param nodes - Node identifiers to export, each present in the result, in column order.
+   * @param periods - Period labels of the result's plan in the order wanted; omitted exports every period.
+   * @returns `TableEnvelope` with an `as_of` date column (each period's last day, so quarters give quarter-end dates) and one nullable number column per node; a cell without a value is `null`.
+   *
+   * # Errors
+   *
+   * Throws with kind `validation` if the result is malformed, has no period
+   * plan, a node is not in the result or a period is not in the plan.
+   */
+  readonly statementResultToTableDated: typeof wasm.statementResultToTableDated;
   /**
    * Export a statement result as a wide-format table.
    *
@@ -10787,6 +11056,32 @@ export interface StatementsNamespace {
    * ```
    */
   readonly sourceMappingDiff: typeof wasm.sourceMappingDiff;
+  /**
+   * Export a source table's layout: one row per section.
+   *
+   * Free-function twin of Python `SourceTable.to_arrow` / `to_pandas` (Rust
+   * `SourceTable::to_table`).
+   * @param source - `SourceTable` plain object or JSON, e.g. from `sourceTableFromMarkdown`.
+   * @returns `TableEnvelope` with columns `section` (id), `columns` (headers joined by `", "`) and `rows` (row count).
+   *
+   * # Errors
+   *
+   * Throws with kind `validation` if `source` does not match the `SourceTable` schema.
+   */
+  readonly sourceTableTable: typeof wasm.sourceTableTable;
+  /**
+   * Export a mapping diff as one row per change.
+   *
+   * Free-function twin of Python `MappingDiff.to_arrow` / `to_pandas` (Rust
+   * `MappingDiff::to_table`).
+   * @param diff - `MappingDiff` plain object or JSON returned by `sourceMappingDiff`.
+   * @returns `TableEnvelope` with columns `change` (`"new column"`, `"column gone"`, `"new row"`, `"row gone"` or `"section gone"`), `label`, `section` (null for a column entry covering every section) and `was` (a gone row's item, kind or `"ignored: <reason>"`).
+   *
+   * # Errors
+   *
+   * Throws with kind `validation` if `diff` does not match the `MappingDiff` schema.
+   */
+  readonly mappingDiffTable: typeof wasm.mappingDiffTable;
   /**
    * Period-to-value map of one node: the float view of its value cells.
    *
@@ -11470,7 +11765,11 @@ export interface StatementsAnalyticsNamespace {
    * `working_capital`, `retained_earnings` and `ebit`; the original Z-score
    * and Z-prime add `revenue`; every Altman model but the original Z-score
    * adds `total_equity` as book equity. Zmijewski adds `net_income`,
-   * `current_assets` and `current_liabilities`.
+   * `current_assets` and `current_liabilities`. Ohlson (`{"model": "ohlson_o",
+   * "price_level_index": ...}`) adds `working_capital`, `current_assets`,
+   * `current_liabilities`, `funds_from_operations` and `net_income` for the
+   * prior twelve months too; its size predictor is
+   * `ln(total_assets / price_level_index)`.
    * @param results - Evaluated statements and reporting periods.
    * @param period - Exact full-year period label with matched stocks and flows.
    * @param model - Scoring model, including dated market equity where required.
@@ -11571,6 +11870,15 @@ export interface StatementsAnalyticsNamespace {
    * @throws Error with kind `validation` if inputs are malformed, `cases` is empty, `admin_cost_fraction` is outside `[0, 1]`, or EBITDA-multiple cases lack positive LTM EBITDA.
    */
   readonly recoveryWaterfall: typeof wasm.recoveryWaterfall;
+  /**
+   * One row per recovery valuation case (mirrors Rust `RecoveryWaterfallReport::cases_table`).
+   *
+   * Twin of Python `RecoveryWaterfallReport.cases_table`.
+   * @param report - `RecoveryWaterfallReport` plain object or JSON string returned by `recoveryWaterfall`.
+   * @returns `TableEnvelope` with columns `case`, `enterprise_value`, `admin_costs`, `eligible_cash`, `distributable_value`, `total_claims`, `total_recovered`, `total_recovery_fraction` (null without claims), `residual_equity_value` (amounts in the report currency) and `fulcrum` (fulcrum tranche ids joined by `", "`).
+   * @throws Error with kind `validation` if `report` does not match the `RecoveryWaterfallReport` schema.
+   */
+  readonly recoveryWaterfallCasesTable: typeof wasm.recoveryWaterfallCasesTable;
   /**
    * Long-format recovery waterfall table across all cases and tranches (mirrors Rust `RecoveryWaterfallReport::to_table`).
    *
@@ -12924,7 +13232,7 @@ export interface PortfolioNamespace {
   readonly factorBrinsonAttribution: typeof wasm.factorBrinsonAttribution;
   /**
    * Compute a Modified-Dietz TWRR sub-period return from period JSON.
-   * @param periodJson - `TwrrPeriod` JSON: `beginning_market_value`, `ending_market_value` and optional `cashflows: [{ amount, fraction_of_period_remaining }]` (omitted means no flows); a positive `amount` is a contribution into the portfolio and the fraction, in `[0, 1]`, is the share of the period remaining after the flow. Unknown keys are rejected.
+   * @param periodJson - `TwrrPeriod` JSON: ISO `start` and `end` dates, `beginning_market_value`, `ending_market_value` and optional `cashflows: [{ date, amount }]` (omitted means no flows); a positive `amount` is a contribution into the portfolio, and each flow, dated within `(start, end]`, is weighted by the calendar days from its date to `end` over the days of the period. Unknown keys are rejected.
    *
    * # Errors
    *
@@ -13219,6 +13527,43 @@ export interface PortfolioNamespace {
    */
   readonly scenarioPnl: typeof wasm.scenarioPnl;
   /**
+   * Arrange a batch of scenario P&L as a historical position-risk source.
+   *
+   * One row per position in `positionIds` order, one column per scenario in
+   * batch order, each the position's base-currency P&L (losses negative): the
+   * `PositionRiskSource` a `PositionRiskRequest` takes for historical VaR, ES
+   * and component VaR.
+   * @param batch - Ordered `ScenarioPnlBatchItem` array returned by `scenarioPnl`, one per historical scenario, or its JSON.
+   * @param positionIds - Positions to include, in the order the risk request names them; each must appear in every scenario's `by_position`.
+   * @returns The `historical` `PositionRiskSource` as a plain object.
+   * @throws FinstackError (kind `validation`) when the batch is empty, a position has no P&L in some scenario, or a P&L is not finite.
+   *
+   * # Arguments
+   *
+   * * `batch` - Ordered scenario P&L results, one per historical scenario.
+   * * `position_ids` - Positions to include, in risk-request order.
+   *
+   * # Errors
+   *
+   * Throws when the batch is malformed or empty or a position is missing from a scenario.
+   */
+  readonly historicalRiskSource: typeof wasm.historicalRiskSource;
+  /**
+   * Scenario P&L as a decimal share of the unstressed portfolio value.
+   * @param pnl - `ScenarioPnl` object (the `pnl` of a `scenarioPnl` item), or its JSON.
+   * @returns `total / base_value`; `-0.0172` is a loss of 1.72% of the book's value.
+   * @throws FinstackError (kind `validation`) for a malformed object or a zero base value.
+   *
+   * # Arguments
+   *
+   * * `pnl` - Scenario P&L carrying `total` and `base_value`.
+   *
+   * # Errors
+   *
+   * Throws for a malformed object or a zero unstressed portfolio value.
+   */
+  readonly scenarioPnlTotalReturn: typeof wasm.scenarioPnlTotalReturn;
+  /**
    * Optimize portfolio weights using the LP-based optimizer.
    *
    * Accepts a `PortfolioOptimizationSpec` JSON (portfolio + objective +
@@ -13323,7 +13668,7 @@ export interface PortfolioNamespace {
    * @param asOf - ISO-8601 valuation date for pricing and spot FX.
    * @param bumpConfigJson - Optional `BumpSizeConfig` (object or JSON text). The default step is 1 in factor units. `equity_pct` also sizes commodity shocks (`5` moves `80` to `84`), while one volatility point adds `0.01` to decimal volatility.
    * @param nPoints - Odd number of grid points in `3..=1001`; omit for 5 (shifts `[-2, -1, 0, 1, 2]`).
-   * @returns The `FactorPnlProfile` array.
+   * @returns The `FactorPnlProfile` array, one per factor: `shifts` in bump multiples, `bump_size` and `bump_units` (`rate_bp` for rates and credit, `percent` for equity, commodity and FX spot), so the market move at a grid point is `shift * bump_size` in those units.
    *
    * # Errors
    *

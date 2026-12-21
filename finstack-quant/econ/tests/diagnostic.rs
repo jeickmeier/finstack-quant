@@ -98,6 +98,7 @@ fn pair() -> (Vec<f64>, SpreadStudySpec) {
         periods: (100..164).collect(),
         train_end: 131,
         report: report_spec(),
+        weights: None,
     };
     (data, spec)
 }
@@ -169,4 +170,21 @@ fn rejects_unaligned_samples_and_unsupported_contracts() {
     spec.report.regression = AdfRegression::Constant;
     spec.report.interval.level = 0.93;
     assert!(reversion_report(&LEVELS, &spec.report).is_err());
+}
+
+#[test]
+fn fixed_weights_replace_the_estimated_hedge() {
+    let (data, mut spec) = pair();
+    let estimated = spread_study(&data, &spec).unwrap();
+    spec.weights = Some(vec![1., -2.]);
+    let fixed = spread_study(&data, &spec).unwrap();
+    // y = 2t + LEVELS[t % 32] and x = t + (7t mod 3), so y - 2x is
+    // LEVELS[t % 32] - 2 (7t mod 3): 10, 12 - 2, 13 - 4 for t = 0, 1, 2.
+    assert_eq!(fixed.weights, vec![1., -2.]);
+    assert_eq!(fixed.training_spread[..3], [10., 10., 9.]);
+    assert_eq!(fixed.engle_granger, estimated.engle_granger);
+    for bad in [vec![1.], vec![0., -2.], vec![1., f64::NAN]] {
+        spec.weights = Some(bad);
+        assert!(spread_study(&data, &spec).is_err());
+    }
 }

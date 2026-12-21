@@ -340,3 +340,10 @@ def test_constant_response_fit_preserves_nan_in_json(n: int) -> None:
     restored = MultiFactorResult.from_json(fit.to_json())
     assert math.isnan(restored.r_squared)
     assert math.isnan(restored.adjusted_r_squared)
+
+
+def test_summary_reports_compounded_total_return() -> None:
+    """+10% then -20% compounds to 1.1 * 0.8 - 1 = -0.12 over the span."""
+    summary = panel([0.10, -0.20]).to_pandas(risk_free_rate=0.0, mar=0.0, omega_threshold=0.0, confidence=0.95)
+    assert summary.loc["A", "total_return"] == pytest.approx(-0.12, abs=1e-15)
+    assert list(summary.columns)[-1] == "total_return"

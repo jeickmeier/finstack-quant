@@ -156,9 +156,56 @@ pub fn lvar_bangia(
     })
 }
 
+/// [`lvar_bangia`] from a VaR stated as a return of the position's value.
+///
+/// The currency VaR is `var_return × |position_value|`: the VaR of the
+/// holding's own returns (losses negative) applied to its market value, then
+/// charged the one-way stressed spread on the same value.
+///
+/// # Arguments
+///
+/// * `var_return` - Finite nonpositive VaR of the position's own returns as a
+///   decimal fraction of its value (`-0.0069` is a 0.69% loss), for example a
+///   `Performance::parametric_var` entry.
+/// * `position_value` - Finite signed position value in currency.
+/// * `stressed_spread` - Nonnegative stressed full relative spread as a decimal fraction.
+///
+/// # Errors
+///
+/// Rejects a positive or non-finite `var_return` and the inputs
+/// [`lvar_bangia`] rejects.
+pub fn lvar_bangia_from_return_var(
+    var_return: f64,
+    position_value: f64,
+    stressed_spread: f64,
+) -> Result<LvarBangiaScalar> {
+    if !var_return.is_finite() || var_return > 0.0 {
+        return Err(invalid_input("var_return must be finite and non-positive"));
+    }
+    if !position_value.is_finite() {
+        return Err(invalid_input("position_value must be finite"));
+    }
+    let var = rational(var_return)? * rational(position_value.abs())?;
+    lvar_bangia(rational_to_f64(&var)?, position_value, stressed_spread)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn return_var_is_charged_on_the_position_value() {
+        // A 1% return VaR on USD 2m is USD -20,000 whatever the holding's
+        // sign; a 0.6% full spread costs half of it on USD 2m, USD 6,000.
+        for value in [2_000_000.0, -2_000_000.0] {
+            let result = lvar_bangia_from_return_var(-0.01, value, 0.006).expect("lvar");
+            assert_eq!(result.var, -20_000.0);
+            assert_eq!(result.spread_cost, 6_000.0);
+            assert_eq!(result.lvar, -26_000.0);
+        }
+        assert!(lvar_bangia_from_return_var(0.01, 1.0, 0.0).is_err());
+        assert!(lvar_bangia_from_return_var(f64::NAN, 1.0, 0.0).is_err());
+    }
 
     #[test]
     fn zero_var_has_an_explicit_null_ratio_on_the_wire() {

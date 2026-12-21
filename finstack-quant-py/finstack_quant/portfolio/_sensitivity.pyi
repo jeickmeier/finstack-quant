@@ -6,7 +6,7 @@ from finstack_quant._factory_only import _FactoryOnly
 from finstack_quant.models.factor import FactorDefinition, SensitivityMatrix
 
 import datetime
-from typing import Any
+from typing import Any, Literal
 import pandas as pd
 import polars as pl
 from finstack_quant.core.market_data import MarketContext
@@ -29,10 +29,15 @@ class FactorPnlProfile(_FactoryOnly):
     --------
     >>> from finstack_quant.portfolio import FactorPnlProfile
     >>> profile = FactorPnlProfile.from_json(
-    ...     '{"base_currency":"USD","factor_id":"USD_10Y","position_ids":["P1"],"shifts":[-1.0,0.0,1.0],"position_pnls":[[-1.0],[0.0],[1.0]]}'
+    ...     '{"base_currency":"USD","factor_id":"USD_10Y","position_ids":["P1"],"shifts":[-1.0,0.0,1.0],'
+    ...     '"bump_size":25.0,"bump_units":"rate_bp","position_pnls":[[-1.0],[0.0],[1.0]]}'
     ... )
     >>> profile.to_pandas()["P1"].tolist()
     [-1.0, 0.0, 1.0]
+    >>> profile.to_pandas().index.tolist()
+    [-25.0, 0.0, 25.0]
+    >>> profile.bump_size, profile.bump_units
+    (25.0, 'rate_bp')
     """
 
     @property
@@ -146,6 +151,48 @@ class FactorPnlProfile(_FactoryOnly):
         ...
 
     @property
+    def bump_size(self) -> float:
+        """
+        Size of one shift unit, in :attr:`bump_units`.
+
+        It is the factor's bump from the ``bump_config`` the profile was
+        computed with (for example ``25.0`` for ``{"rates_bp": 25.0}``). The
+        market move at a grid point is ``shift * bump_size``, the ``move``
+        column of :meth:`to_pandas`.
+
+        Returns
+        -------
+        float
+            Finite, nonzero bump size in :attr:`bump_units`.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    @property
+    def bump_units(self) -> Literal["rate_bp", "percent", "fraction", "factor"]:
+        """
+        Units of :attr:`bump_size` and of every market move.
+
+        Returns
+        -------
+        str
+            ``"rate_bp"`` for rates and credit factors (basis points),
+            ``"percent"`` for equity, commodity and FX spot factors (a
+            relative move in percent), and the factor type's own units
+            otherwise.
+
+        Raises
+        ------
+        ValueError
+            If the units have no text label, which a profile built by
+            :func:`compute_pnl_profiles` or :meth:`from_json` does not cause.
+        """
+        ...
+
+    @property
     def position_pnls(self) -> list[list[float]]:
         """
         Per-shift P&L vectors indexed as ``[shift_idx][position_idx]``.
@@ -163,13 +210,15 @@ class FactorPnlProfile(_FactoryOnly):
 
     def to_arrow(self) -> ArrowTable:
         """
-        Export as an :class:`~finstack_quant.core.table.ArrowTable` with ``shift``
-        and position columns.
+        Export as an :class:`~finstack_quant.core.table.ArrowTable` with ``shift``,
+        ``move`` and position columns.
 
         Returns
         -------
         ArrowTable
-            Columns ``shift`` and one column per entry of ``position_ids``.
+            Columns ``shift`` (bump multiples), ``move`` (the market move
+            ``shift * bump_size`` in :attr:`bump_units`) and one column per
+            entry of ``position_ids``.
 
         Raises
         ------
@@ -180,12 +229,15 @@ class FactorPnlProfile(_FactoryOnly):
 
     def to_pandas(self) -> pd.DataFrame:
         """
-        Export as a pandas ``DataFrame`` indexed by ``shift`` with positions as columns.
+        Export as a pandas ``DataFrame`` indexed by the market move with positions as columns.
 
         Returns
         -------
         pd.DataFrame
-            Indexed by ``shift`` value; one column per entry of ``position_ids``.
+            Indexed by ``move``, the market move ``shift * bump_size`` in
+            :attr:`bump_units` (for example ``-100.0`` to ``100.0`` bp for nine
+            points of a 25 bp rates bump); a ``shift`` column with the bump
+            multiples, then one column per entry of ``position_ids``.
 
         Raises
         ------
@@ -196,12 +248,13 @@ class FactorPnlProfile(_FactoryOnly):
 
     def to_polars(self) -> pl.DataFrame:
         """
-        Export as a Polars ``DataFrame`` with ``shift`` and position columns.
+        Export as a Polars ``DataFrame`` with ``shift``, ``move`` and position columns.
 
         Returns
         -------
         pl.DataFrame
-            DataFrame with ``shift`` and one column per entry of ``position_ids``.
+            DataFrame with ``shift``, ``move`` (``shift * bump_size`` in
+            :attr:`bump_units`) and one column per entry of ``position_ids``.
 
         Raises
         ------
@@ -212,12 +265,13 @@ class FactorPnlProfile(_FactoryOnly):
 
     def to_pyarrow(self) -> Any:
         """
-        Export as a ``pyarrow.Table`` with ``shift`` and position columns.
+        Export as a ``pyarrow.Table`` with ``shift``, ``move`` and position columns.
 
         Returns
         -------
         pyarrow.Table
-            Table with ``shift`` and one column per entry of ``position_ids``.
+            Table with ``shift``, ``move`` (``shift * bump_size`` in
+            :attr:`bump_units`) and one column per entry of ``position_ids``.
 
         Raises
         ------

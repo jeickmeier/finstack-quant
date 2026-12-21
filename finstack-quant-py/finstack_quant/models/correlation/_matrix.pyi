@@ -57,6 +57,54 @@ class CreditExposure:
             The simulator checks economic ranges and dimensions.
         """
         ...
+    @staticmethod
+    def one_factor(
+        id: str,
+        notional: float,
+        default_probability: float,
+        lgd: float,
+        asset_correlation: float,
+    ) -> CreditExposure:
+        """
+        One name loading on a single common factor with a given asset correlation.
+
+        In the one-factor model a name's credit quality is
+        ``sqrt(rho) Z + sqrt(1 - rho) e``; the single factor loading is
+        ``sqrt(rho)``, so two names built with the same ``rho`` have that asset
+        correlation.
+
+        Parameters
+        ----------
+        id : str
+            Unique nonempty identifier with no surrounding whitespace.
+        notional : float
+            Nonnegative exposure-at-default amount in the portfolio loss currency.
+        default_probability : float
+            Marginal default probability over the simulation horizon in ``[0, 1]``.
+        lgd : float
+            Constant loss-given-default fraction in ``[0, 1]``.
+        asset_correlation : float
+            Pairwise asset correlation through the common factor, a decimal in
+            ``[0, 1]``.
+
+        Returns
+        -------
+        CreditExposure
+            The exposure with ``factor_loadings == [sqrt(asset_correlation)]``.
+
+        Raises
+        ------
+        ValueError
+            If ``asset_correlation`` is not finite or lies outside ``[0, 1]``, or
+            another numeric input is nonfinite.
+
+        Examples
+        --------
+        >>> from finstack_quant.models.correlation import CreditExposure
+        >>> CreditExposure.one_factor("ACME", 1_000_000.0, 0.02, 0.6, 0.25).factor_loadings
+        [0.5]
+        """
+        ...
     @property
     def id(self) -> str:
         """

@@ -10,7 +10,8 @@
 
 use super::capture::result_value;
 use crate::utils::input::{
-    from_js_json, js_opt_bool, js_opt_currency, js_opt_u64, js_opt_uint, js_u64, opt_from_js_json,
+    from_js_json, js_opt_bool, js_opt_currency, js_opt_u64, js_opt_uint, js_u64, js_uint,
+    opt_from_js_json,
 };
 
 use crate::utils::{to_js_err, to_js_value};
@@ -116,6 +117,38 @@ pub fn simulate_paths(
     let summary =
         finstack_quant_models::monte_carlo::simulate::simulate_paths(&spec).map_err(to_js_err)?;
     to_js_value(&summary)
+}
+
+/// Strong (pathwise) error at the horizon of one simulation against a reference.
+///
+/// Twin of the Rust and Python `PathSummary.strong_error`: the root mean square
+/// over stored paths of the difference between the two runs' final values of
+/// one factor. Both runs must share their random numbers (same seed, path
+/// count and time grid), usually with the reference on the exact scheme.
+/// @param paths - `PathSummary` object or JSON returned by `simulatePaths`.
+/// @param reference - `PathSummary` of the same paths on the same time grid with the same factors.
+/// @param factor - Zero-based factor index within the state vector.
+/// @returns Root-mean-square terminal difference, in the factor's units.
+///
+/// # Errors
+///
+/// Throws a `validation` error if either summary is malformed, the two differ
+/// in stored-path count, time grid or factor names, or `factor` is outside the
+/// state dimension; a `TypeError` if `factor` is not a non-negative integer.
+#[wasm_bindgen(js_name = strongError)]
+pub fn strong_error(
+    #[wasm_bindgen(unchecked_param_type = "generated.models.PathSummary | string")] paths: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "generated.models.PathSummary | string")]
+    reference: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "number")] factor: JsValue,
+) -> Result<f64, JsValue> {
+    let paths: finstack_quant_models::monte_carlo::simulate::PathSummary =
+        from_js_json(&paths, "paths")?;
+    let reference: finstack_quant_models::monte_carlo::simulate::PathSummary =
+        from_js_json(&reference, "reference")?;
+    paths
+        .strong_error(&reference, js_uint(&factor, "factor")?)
+        .map_err(to_js_err)
 }
 
 /// Relative standard error of a Monte Carlo money estimate, `stderr / |mean|`.

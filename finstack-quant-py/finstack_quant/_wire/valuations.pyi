@@ -23,6 +23,7 @@ from finstack_quant.valuations.instruments import EquityMetrics as _host_EquityM
 from finstack_quant.valuations.instruments import FacilityProjection as _host_FacilityProjection
 from finstack_quant.valuations.instruments import InstrumentCashflowEnvelope as _host_InstrumentCashflowEnvelope
 from finstack_quant.valuations.instruments import MarketHistory as _host_MarketHistory
+from finstack_quant.valuations.instruments import MarketScenario as _host_MarketScenario
 from finstack_quant.valuations.instruments import MertonMcResult as _host_MertonMcResult
 from finstack_quant.valuations.instruments import OasResult as _host_OasResult
 from finstack_quant.valuations.instruments import PathStatistics as _host_PathStatistics
@@ -30,6 +31,8 @@ from finstack_quant.valuations.instruments import PoolConcentrationEntry as _hos
 from finstack_quant.valuations.instruments import PoolReport as _host_PoolReport
 from finstack_quant.valuations.instruments import PoolStats as _host_PoolStats
 from finstack_quant.valuations.instruments import PriceExtras as _host_PriceExtras
+from finstack_quant.valuations.instruments import RiskFactorShift as _host_RiskFactorShift
+from finstack_quant.valuations.instruments import RiskFactorType as _host_RiskFactorType
 from finstack_quant.valuations.instruments import ScenarioTable as _host_ScenarioTable
 from finstack_quant.valuations.instruments import SimulationDiagnostics as _host_SimulationDiagnostics
 from finstack_quant.valuations.instruments import SimulationRun as _host_SimulationRun
@@ -1239,11 +1242,23 @@ class ConvertibleSpotRowDict(TypedDict):
     Change in [`price`](Self::price) per unit of share price, by central difference
     with the bond's spot bump, the `delta` metric's definition. `null` if not finite.
     """
+    hedge_pnl: NotRequired[float | None]
+    """
+    Gain or loss, in currency, of a short of the market-spot delta in shares
+    over the same move: `-delta(market_spot) * (spot - market_spot)`. `null`
+    when the market-spot delta is.
+    """
     hedge_ratio: NotRequired[float | None]
     """
     [`delta`](Self::delta) as a share of the effective conversion ratio, the decimal
     the regime bands read. `null` on a mandatory-variable bond, whose share count
     moves with the stock, if the ratio is not positive, or if the delta is `null`.
+    """
+    hedged_pnl: NotRequired[float | None]
+    """
+    [`pnl`](Self::pnl) plus [`hedge_pnl`](Self::hedge_pnl): the delta-hedged
+    position's gain or loss over the move, what gamma earns. `null` when the
+    market-spot delta is.
     """
     is_market_spot: bool
     """
@@ -1252,6 +1267,13 @@ class ConvertibleSpotRowDict(TypedDict):
     parity: float
     """
     Conversion value over notional, the `parity` metric (`1.0` is par, not one dollar).
+    """
+    pnl: float
+    """
+    Change in [`price`](Self::price) from the price at the market share price,
+    in currency: the convertible's gain or loss if the stock moves from
+    [`market_spot`](ConvertibleSpotLadder::market_spot) to this row's spot with
+    everything else held. Zero on the market row.
     """
     price: float
     """
@@ -2664,7 +2686,8 @@ class RiskFactorTypeImpliedVol(TypedDict):
     """
 
 RiskFactorType: TypeAlias = (
-    RiskFactorTypeDiscountRate
+    _host_RiskFactorType
+    | RiskFactorTypeDiscountRate
     | RiskFactorTypeForwardRate
     | RiskFactorTypeCreditSpread
     | RiskFactorTypeEquitySpot
@@ -4274,7 +4297,7 @@ class RateIndexConventionsDict(TypedDict):
     Index tenor (None for overnight indices).
     """
 
-class RiskFactorShift(TypedDict):
+class RiskFactorShiftDict(TypedDict):
     """
     Historical shift for a single risk factor on a single date.
 
@@ -4567,7 +4590,7 @@ class FacilityProjectionDict(TypedDict):
     Cash paid to the residual class.
     """
 
-class MarketScenario(TypedDict):
+class MarketScenarioDict(TypedDict):
     """
     Collection of all risk factor shifts for a single historical date.
 
@@ -4864,6 +4887,8 @@ IrFutureConventions: TypeAlias = _host_IrFutureConventions | IrFutureConventions
 
 MarketHistory: TypeAlias = _host_MarketHistory | MarketHistoryDict
 
+MarketScenario: TypeAlias = _host_MarketScenario | MarketScenarioDict
+
 MertonMcResult: TypeAlias = _host_MertonMcResult | MertonMcResultDict
 
 OasResult: TypeAlias = _host_OasResult | OasResultDict
@@ -4879,6 +4904,8 @@ PoolStats: TypeAlias = _host_PoolStats | PoolStatsDict
 PriceExtras: TypeAlias = _host_PriceExtras | PriceExtrasDict
 
 RateIndexConventions: TypeAlias = _host_RateIndexConventions | RateIndexConventionsDict
+
+RiskFactorShift: TypeAlias = _host_RiskFactorShift | RiskFactorShiftDict
 
 ScenarioTable: TypeAlias = _host_ScenarioTable | ScenarioTableDict
 

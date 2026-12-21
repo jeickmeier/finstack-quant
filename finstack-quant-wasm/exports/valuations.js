@@ -18,10 +18,12 @@ export const valuations = {
   instruments,
   market,
   schema,
+  calculateScheduleIm: wasm.calculateScheduleIm,
   calculateSimm: wasm.calculateSimm,
   calculateVar: wasm.calculateVar,
   valuationResultToJson: wasm.valuationResultToJson,
   valuationResultMetricSeries: wasm.valuationResultMetricSeries,
   valuationResultGetMetric: wasm.valuationResultGetMetric,
   valuationResultMetricUnits: wasm.valuationResultMetricUnits,
+  valuationResultEstimates: wasm.valuationResultEstimates,
 };

@@ -4,10 +4,12 @@ use crate::instruments::Instrument;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::Date;
 use finstack_quant_core::market_data::context::MarketContext;
+use finstack_quant_core::money::Money;
 use finstack_quant_core::{Error, Result};
 use finstack_quant_margin::SimmVersion;
 use finstack_quant_margin::calculators::ImResult;
 use finstack_quant_margin::calculators::im::SimmCalculator;
+use finstack_quant_margin::calculators::im::schedule::{ScheduleAssetClass, ScheduleImCalculator};
 use finstack_quant_margin::types::{ClearingStatus, NettingSetId, OtcMarginSpec};
 
 /// Compute approximate SIMM for an explicitly selected netting set of instruments.
@@ -63,6 +65,129 @@ pub fn calculate_simm(
         calculator = calculator.with_mpor(days);
     }
     calculator.calculate_netting_set(marginable, market, as_of, currency)
+}
+
+/// Regulatory-schedule terms of one instrument: its regulatory notional, the
+/// schedule asset class and its residual maturity.
+///
+/// The notional is the instrument's stated regulatory notional
+/// ([`Marginable::regulatory_notional`](finstack_quant_margin::Marginable::regulatory_notional))
+/// in its own currency, at its contractual size. The residual maturity runs
+/// from `as_of` to the instrument's contractual expiry on Act/365F
+/// (whole days over 365). Interest-rate swaps and fixed-income index total
+/// return swaps are `InterestRate`, single-name and index CDS `Credit`, and
+/// equity total return swaps `Equity`.
+///
+/// # Arguments
+///
+/// * `instrument` - Contract to classify; it must support margin and carry a
+///   regulatory notional and a contractual expiry.
+/// * `as_of` - Date the residual maturity is measured from.
+///
+/// # Returns
+///
+/// `(notional, asset_class, years_to_expiry)`, or `None` once the instrument
+/// has expired on or before `as_of`.
+///
+/// # Errors
+///
+/// Rejects an instrument that does not support margin, has no regulatory
+/// notional or contractual expiry, or has no approved schedule asset class.
+pub fn schedule_im_terms(
+    instrument: &dyn Instrument,
+    as_of: Date,
+) -> Result<Option<(Money, ScheduleAssetClass, f64)>> {
+    use crate::pricer::InstrumentType;
+    let id = instrument.id();
+    let marginable = instrument.as_marginable().ok_or_else(|| {
+        Error::Validation(format!(
+            "Instrument '{id}' does not support schedule margin"
+        ))
+    })?;
+    let notional = marginable.regulatory_notional()?.ok_or_else(|| {
+        Error::Validation(format!(
+            "Schedule instrument '{id}' requires regulatory notional"
+        ))
+    })?;
+    let expiry = instrument.expiry().ok_or_else(|| {
+        Error::Validation(format!(
+            "Schedule instrument '{id}' requires contractual expiry"
+        ))
+    })?;
+    if expiry <= as_of {
+        return Ok(None);
+    }
+    let years = (expiry - as_of).whole_days() as f64 / 365.0;
+    let class = match instrument.key() {
+        InstrumentType::Irs | InstrumentType::FiIndexTotalReturnSwap => {
+            ScheduleAssetClass::InterestRate
+        }
+        InstrumentType::Cds | InstrumentType::CdsIndex => ScheduleAssetClass::Credit,
+        InstrumentType::EquityTotalReturnSwap => ScheduleAssetClass::Equity,
+        other => {
+            return Err(Error::Validation(format!(
+                "No approved schedule classification for {other:?}"
+            )));
+        }
+    };
+    Ok(Some((notional, class, years)))
+}
+
+/// Compute BCBS-IOSCO regulatory-schedule initial margin for an explicitly
+/// selected netting set of instruments.
+///
+/// Each trade is priced on `market` for its mark and classified by
+/// [`schedule_im_terms`]; gross schedule IM is the sum of notional times the
+/// schedule rate for its asset class and residual maturity, scaled by
+/// `0.4 + 0.6 × NGR` (net-to-gross ratio of the marks) as in
+/// [`ScheduleImCalculator::calculate_netting_set_with_ngr`]. The schedule is
+/// the embedded `"bcbs_iosco"` registry entry, at its own MPOR. Expired trades
+/// contribute nothing.
+///
+/// # Arguments
+/// * `instruments` - Contracts in one netting set, each at its own
+///   contractual notional and direction, without position scaling.
+/// * `market` - Market snapshot the trades are priced on.
+/// * `as_of` - Valuation date for the marks, maturities and result.
+/// * `currency` - Calculation currency; `None` resolves to USD. Every mark
+///   and notional must be in it (no FX conversion is applied).
+///
+/// # Errors
+/// Rejects an empty set, a set with no live trade, a trade that cannot be
+/// classified (see [`schedule_im_terms`]) or whose mark or notional is in
+/// another currency. Pricing errors propagate.
+pub fn calculate_schedule_im(
+    instruments: &[&dyn Instrument],
+    market: &MarketContext,
+    as_of: Date,
+    currency: Option<Currency>,
+) -> Result<ImResult> {
+    if instruments.is_empty() {
+        return Err(Error::Validation(
+            "Schedule IM requires at least one instrument".into(),
+        ));
+    }
+    let currency = currency.unwrap_or(Currency::USD);
+    let mut inputs = Vec::with_capacity(instruments.len());
+    for instrument in instruments {
+        let mark = instrument.value(market, as_of)?;
+        let Some((notional, class, years)) = schedule_im_terms(*instrument, as_of)? else {
+            continue;
+        };
+        if mark.currency() != currency || notional.currency() != currency {
+            return Err(Error::Validation(format!(
+                "Schedule IM for '{}' is in {} but the calculation currency is {currency}",
+                instrument.id(),
+                notional.currency()
+            )));
+        }
+        inputs.push((mark, notional, class, years));
+    }
+    ScheduleImCalculator::from_registry_id("bcbs_iosco")?
+        .calculate_netting_set_with_ngr(&inputs, as_of)?
+        .ok_or_else(|| {
+            Error::Validation("Schedule IM requires at least one live trade with notional".into())
+        })
 }
 
 /// ISDA SIMM interest-rate vertices as `(label, years)`.
@@ -191,7 +316,7 @@ mod tests {
 
     #[test]
     fn netting_set_id_tracks_clearing_status() {
-        let bilateral = OtcMarginSpec::usd_bilateral().expect("bilateral spec");
+        let bilateral = OtcMarginSpec::usd_bilateral("USD-OIS").expect("bilateral spec");
         assert_eq!(
             netting_set_id_from_spec(&bilateral),
             NettingSetId::bilateral(&bilateral.csa.id, &bilateral.csa.id)

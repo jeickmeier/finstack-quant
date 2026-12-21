@@ -936,6 +936,26 @@
         "model"
       ],
       "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "Ohlson's O-score, a nine-predictor logistic model with an implied PD.\n\nIts size predictor is `ln(total_assets / price_level_index)`, with\ntotal assets in statement currency units. Ohlson (1980) deflated\nassets by the GNP price-level index (1968 = 100); the published\ncoefficients, zones and probability assume that scale, so a different\nindex or unit shifts the score by a constant and the probability is\nthen not calibrated.",
+      "properties": {
+        "model": {
+          "const": "ohlson_o",
+          "type": "string"
+        },
+        "price_level_index": {
+          "description": "Positive finite divisor of total assets in the size predictor.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "model",
+        "price_level_index"
+      ],
+      "type": "object"
     }
   ],
   "title": "CreditScoringModel"

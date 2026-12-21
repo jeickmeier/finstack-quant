@@ -76,3 +76,37 @@ test(
     assert.ok(limited.reason);
   }
 );
+
+test('econ: spliceDrivers appends one macro path in the fit driver order', () => {
+  const path = {
+    name: 'base',
+    names: ['rate', 'output'],
+    first: 10,
+    mean: [0.045, 0.007, 0.044, 0.004, 0.043, 0.005],
+    covariance: new Array(36).fill(0),
+    lags: 1,
+    spectral_radius: 0.5,
+    coefficients: [],
+    innovation_covariance: [],
+    innovations: [],
+    n_obs: 0,
+    restrictions: [],
+    fixed_parameters: true,
+  };
+  const rows = econ.spliceDrivers({
+    names: ['output', 'rate'],
+    drivers: [
+      [8, [0.01, 0.047]],
+      [9, [0.009, 0.046]],
+    ],
+    path,
+    end: 11,
+  });
+  assert.deepEqual(rows, [
+    [8, [0.01, 0.047]],
+    [9, [0.009, 0.046]],
+    [10, [0.007, 0.045]],
+    [11, [0.004, 0.044]],
+  ]);
+  assert.throws(() => econ.spliceDrivers({ names: ['output'], path, end: 13 }), /end 13/);
+});

@@ -38,6 +38,14 @@
             "null"
           ]
         },
+        "implied_exit_multiple": {
+          "description": "Terminal value over the trailing-year metric of\n[`DcfOptions::exit_multiple_metric_node`] ending at the last forecast\nboundary: the exit multiple the terminal value implies, whatever the\nterminal method. `None` when no metric node was elected.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "net_debt": {
           "$ref": "#/$defs/Money",
           "description": "Interest-bearing debt less cash in model currency."

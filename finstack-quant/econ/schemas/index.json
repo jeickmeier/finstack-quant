@@ -361,6 +361,15 @@
       "type_name": "DistributionSpec"
     },
     {
+      "$id": "https://finstack_quant.dev/schemas/econ/1/driver_splice_spec.schema.json",
+      "bytes": 9187,
+      "kind": "input",
+      "path": "schemas/econ/1/driver_splice_spec.schema.json",
+      "summary": "Released driver rows, one macro path and the last quarter to splice through.",
+      "title": "DriverSpliceSpec",
+      "type_name": "DriverSpliceSpec"
+    },
+    {
       "$id": "https://finstack_quant.dev/schemas/econ/1/dynamic_factor_fit.schema.json",
       "bytes": 6216,
       "kind": "output",
@@ -1505,7 +1514,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/spread_study.schema.json",
-      "bytes": 39636,
+      "bytes": 40186,
       "kind": "output",
       "path": "schemas/econ/1/spread_study.schema.json",
       "summary": "Training hedge, frozen weights and out-of-sample spread diagnostics.",
@@ -1514,7 +1523,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/econ/1/spread_study_spec.schema.json",
-      "bytes": 5620,
+      "bytes": 6126,
       "kind": "input",
       "path": "schemas/econ/1/spread_study_spec.schema.json",
       "summary": "Dated training boundary, leg names and holdout diagnostic settings.",

@@ -486,6 +486,56 @@ fn resolved_value(
     )?))
 }
 
+/// Principal the holder recovers on, in bond currency, if the issuer
+/// defaulted immediately at `as_of`, before recovery is applied.
+///
+/// It is the claim the defaultable-equity lattice pays `recovery_rate` of on
+/// default, after the events dated `as_of`:
+/// - a recorded exercise awaiting delivery: its `recovery_basis`; zero once
+///   delivered;
+/// - a contract past maturity: its pending principal redemptions; zero after
+///   a mandatory conversion date, whose remaining coupons carry no recovery;
+/// - otherwise the outstanding principal, including capitalized PIK and net of
+///   prior amortization.
+pub(crate) fn recoverable_principal(
+    bond: &ConvertibleBond,
+    market: &MarketContext,
+    as_of: Date,
+) -> Result<f64> {
+    if let Some(claim) = &bond.resolved_settlement {
+        return Ok(if as_of >= claim.delivery_date {
+            0.0
+        } else {
+            claim.recovery_basis.amount()
+        });
+    }
+    let mandatory_date = match bond.conversion.policy {
+        ConversionPolicy::MandatoryOn(date) => Some(date),
+        ConversionPolicy::MandatoryVariable {
+            conversion_date, ..
+        } => Some(conversion_date),
+        _ => None,
+    };
+    if mandatory_date.is_some_and(|date| date < as_of) {
+        return Ok(0.0);
+    }
+    let schedule = build_convertible_schedule(bond, market)?;
+    if as_of > bond.maturity {
+        return Ok(schedule
+            .get_flows()
+            .iter()
+            .filter(|cf| cf.get_date() > as_of && cf.get_kind().is_principal_like())
+            .map(|cf| cf.get_amount().amount())
+            .sum());
+    }
+    Ok(finstack_quant_cashflows::builder::outstanding_on(
+        &schedule.outstanding_by_date()?,
+        as_of,
+        bond.notional.amount(),
+    )
+    .max(0.0))
+}
+
 /// Internal pricing function that reuses pre-computed `PricingInputs`.
 ///
 /// Avoids redundant `prepare_for_pricing` when the caller already has the inputs

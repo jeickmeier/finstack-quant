@@ -19,6 +19,7 @@ def _exposure(**kwargs: object) -> Exposure:
 
     defaults: dict[str, object] = {
         "id": "loan",
+        "currency": "USD",
         "ead": 1_000_000.0,
         "lgd": 0.45,
         "eir": 0.06,

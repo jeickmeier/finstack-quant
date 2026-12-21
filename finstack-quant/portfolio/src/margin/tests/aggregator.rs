@@ -90,7 +90,7 @@ fn production_csa_threshold_is_applied_once_with_separate_custody() {
         (1000, 13000, true, 1000, 14000),
         (1000, 16000, false, -2000, 0),
     ] {
-        let mut spec = OtcMarginSpec::usd_bilateral().unwrap();
+        let mut spec = OtcMarginSpec::usd_bilateral("USD-OIS").unwrap();
         spec.csa.id = "shared-csa".into();
         let params = spec.csa.im_params.as_mut().unwrap();
         params.threshold = Money::from((10000_i64, Currency::USD));
@@ -147,7 +147,7 @@ fn portfolio_margin_applies_one_csa_threshold_across_netting_sets_at_the_csa_mpo
         (1000, 13000, true, 1000, 14000),
         (1000, 16000, false, -2000, 0),
     ] {
-        let mut spec = OtcMarginSpec::usd_bilateral().unwrap();
+        let mut spec = OtcMarginSpec::usd_bilateral("USD-OIS").unwrap();
         spec.csa.id = "shared-csa".into();
         let params = spec.csa.im_params.as_mut().unwrap();
         params.mpor_days = 40;
@@ -190,7 +190,7 @@ fn portfolio_margin_charges_schedule_im_on_the_stated_regulatory_notional() {
     // years is 1% and NGR is 1, so IM is 10,000. The stated SIMM delta is
     // enormous and must not enter a schedule netting set.
     let as_of = date!(2024 - 01 - 01);
-    let mut spec = OtcMarginSpec::bilateral_schedule(CsaSpec::usd_regulatory().unwrap());
+    let mut spec = OtcMarginSpec::bilateral_schedule(CsaSpec::usd_regulatory("USD-OIS").unwrap());
     spec.csa.im_params.as_mut().unwrap().methodology = ImMethodology::Schedule;
     let mut trade = stated_trade(
         "schedule",
@@ -226,7 +226,7 @@ fn portfolio_margin_charges_schedule_im_on_the_stated_regulatory_notional() {
 
 #[test]
 fn production_schedule_dispatches_and_csa_methodology_conflicts_fail() {
-    let mut spec = OtcMarginSpec::bilateral_schedule(CsaSpec::usd_regulatory().unwrap());
+    let mut spec = OtcMarginSpec::bilateral_schedule(CsaSpec::usd_regulatory("USD-OIS").unwrap());
     let portfolio = book([swap_position(
         "schedule",
         spec.clone(),
@@ -236,14 +236,25 @@ fn production_schedule_dispatches_and_csa_methodology_conflicts_fail() {
     let result = portfolio_margin(&portfolio, &market(), AS_OF, &FxHashMap::default()).unwrap();
     let net = &result.by_netting_set[&NettingSetId::bilateral(&spec.csa.id, &spec.csa.id)];
     assert_eq!(net.im_methodology, ImMethodology::Schedule);
-    // The production swap does not supply a schedule-approved notional.
-    assert_eq!(net.initial_margin.amount(), 0.0);
-    assert_eq!(result.degraded_positions.len(), 1);
+    // The production swap states its USD 10m contract notional as its
+    // regulatory notional and is classified as interest rate, 5.04 years to its
+    // 2 Jan 2029 end: the BCBS-IOSCO rate above five years is 4%. The payer
+    // receives 4.5% SOFR against 4% fixed, so its mark is positive (USD
+    // 276,204.29 in the independent worksheet of
+    // `b6_cleared_swap_requires_a_ccp_exposure_base_and_still_marks_vm`), NGR
+    // is 1 and the charge is 4% of USD 10m.
     assert!(
-        result.degraded_positions[0]
-            .1
-            .contains("requires regulatory notional")
+        result.degraded_positions.is_empty(),
+        "{:?}",
+        result.degraded_positions
     );
+    let swap = InterestRateSwap::example().unwrap();
+    let (notional, class, _) = finstack_quant_valuations::margin::schedule_im_terms(&swap, AS_OF)
+        .unwrap()
+        .expect("live swap");
+    assert_eq!(notional, Money::from((10_000_000_i64, Currency::USD)));
+    assert_eq!(class, ScheduleAssetClass::InterestRate);
+    assert_eq!(net.initial_margin.amount(), 400_000.0);
     // With declared regulatory exposure, the BCBS-IOSCO one-year IRS
     // rate is 1% on USD 1m, NGR 1.
     let schedule = ScheduleImCalculator::from_registry_id("bcbs_iosco").unwrap();
@@ -271,7 +282,7 @@ fn production_schedule_dispatches_and_csa_methodology_conflicts_fail() {
 
 #[test]
 fn conflicting_csa_terms_are_rejected_in_either_order() {
-    let mut first = OtcMarginSpec::usd_bilateral().expect("CSA");
+    let mut first = OtcMarginSpec::usd_bilateral("USD-OIS").expect("CSA");
     first.csa.vm_params.settlement_lag = 1;
     let mut second = first.clone();
     second.csa.vm_params.settlement_lag = 2;
@@ -291,7 +302,7 @@ fn conflicting_csa_terms_are_rejected_in_either_order() {
 #[test]
 fn different_credit_classifications_share_one_agreement() {
     use finstack_quant_margin::types::{SimmCreditClassification, SimmCreditSector};
-    let first = OtcMarginSpec::usd_bilateral()
+    let first = OtcMarginSpec::usd_bilateral("USD-OIS")
         .expect("CSA")
         .with_simm_credit_classification(SimmCreditClassification::Qualifying {
             sector: SimmCreditSector::Financial,
@@ -355,7 +366,7 @@ fn test_b2_repeated_runs_do_not_accumulate_simm_sensitivities() {
     let market = market();
     // The 40-day CSA doubles the independent 10-day USD charge.
     for (mpor, expected) in [(10, 274_886.475_343), (40, 549_772.950_686)] {
-        let mut spec = OtcMarginSpec::usd_bilateral().unwrap();
+        let mut spec = OtcMarginSpec::usd_bilateral("USD-OIS").unwrap();
         spec.csa.im_params.as_mut().unwrap().mpor_days = mpor;
         let portfolio = book([swap_position("swap", spec, 1.0, PositionUnit::Units)]);
         for _ in 0..2 {
@@ -376,7 +387,7 @@ fn test_b2_repeated_runs_do_not_accumulate_simm_sensitivities() {
 fn minor18_calculate_degrades_notional_currency_mismatch_for_vm() {
     let portfolio = book([swap_position(
         "pos-1",
-        OtcMarginSpec::usd_bilateral().unwrap(),
+        OtcMarginSpec::usd_bilateral("USD-OIS").unwrap(),
         1.0,
         PositionUnit::Notional(Some(Currency::EUR)),
     )]);
@@ -394,7 +405,7 @@ fn m13_calculate_applies_csa_vm_threshold_and_mta() {
     // The independent swap PV is USD 276,204.292821. With a $1m threshold
     // and $100k MTA, 3.9 lots are inside the MTA, five lots require a
     // $381,021.46 collection before rounding to the next $10k.
-    let mut csa = CsaSpec::usd_regulatory().unwrap();
+    let mut csa = CsaSpec::usd_regulatory("USD-OIS").unwrap();
     csa.vm_params = VmParameters::with_threshold(
         Money::from((1_000_000_i64, Currency::USD)),
         Money::from((100_000_i64, Currency::USD)),

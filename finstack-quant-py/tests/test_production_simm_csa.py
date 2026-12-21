@@ -68,7 +68,7 @@ def test_csa_im_collateral_terms_preserve_gross_and_apply_signed_mta() -> None:
         "mta": Money(1500, "USD"),
         "segregated": True,
     }
-    csa = CsaSpec.usd_regulatory().to_builder().im_params(im_params).build()
+    csa = CsaSpec.usd_regulatory("USD-OIS").to_builder().im_params(im_params).build()
     result = csa.apply_im_terms(24_000.0, 13_000.0)
     assert result.gross_initial_margin == Money(24_000, "USD")
     assert result.required_collateral == Money(14_000, "USD")
@@ -101,7 +101,7 @@ def test_csa_builder_preserves_im_segregation(methodology: str, mpor_days: int, 
         "mta": Money(0, "USD"),
         "segregated": segregated,
     }
-    original = CsaSpec.usd_regulatory()
+    original = CsaSpec.usd_regulatory("USD-OIS")
     assert original.to_builder().im_params(terms).build().im_segregated is segregated
     assert (
         original.to_builder().im_params(terms | {"segregated": not segregated}).build().im_segregated is not segregated
@@ -112,7 +112,7 @@ def test_instrument_roundtrip_preserves_csa_owned_no_im_election() -> None:
     """The public instrument wire carries one agreement without duplicate elections."""
     from finstack_quant.valuations.instruments import InterestRateSwap
 
-    csa = json.loads(CsaSpec.usd_regulatory().to_json())
+    csa = json.loads(CsaSpec.usd_regulatory("USD-OIS").to_json())
     csa["im_params"] = None
     csa["vm_params"]["frequency"] = "weekly"
     csa["vm_params"]["settlement_lag"] = 3

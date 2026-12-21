@@ -125,6 +125,23 @@ impl PyCreditExposure {
         inner.validate_finite().map_err(core_to_py)?;
         Ok(Self { inner })
     }
+
+    #[doc = pydoc!("finstack_quant.models.correlation._matrix", "CreditExposure.one_factor")]
+    #[staticmethod]
+    #[pyo3(text_signature = "(id, notional, default_probability, lgd, asset_correlation)")]
+    fn one_factor(
+        id: String,
+        notional: f64,
+        default_probability: f64,
+        lgd: f64,
+        asset_correlation: f64,
+    ) -> PyResult<Self> {
+        let inner =
+            CreditExposure::one_factor(id, notional, default_probability, lgd, asset_correlation)
+                .map_err(core_to_py)?;
+        inner.validate_finite().map_err(core_to_py)?;
+        Ok(Self { inner })
+    }
 }
 
 crate::bindings::macros::serde_repr!(PyCreditExposure, "CreditExposure");

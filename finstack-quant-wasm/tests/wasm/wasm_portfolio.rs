@@ -516,12 +516,14 @@ fn portfolio_handle_exposes_spec_metadata_and_roundtrips() {
 #[wasm_bindgen_test]
 fn twrr_modified_dietz_matches_single_contribution_example() {
     let period = serde_json::json!({
+        "start": "2024-01-01",
+        "end": "2024-01-11",
         "beginning_market_value": 10_000_000.0,
         "ending_market_value": 10_500_000.0,
         "cashflows": [
             {
-                "amount": 1_000_000.0,
-                "fraction_of_period_remaining": 0.60
+                "date": "2024-01-05",
+                "amount": 1_000_000.0
             }
         ]
     });

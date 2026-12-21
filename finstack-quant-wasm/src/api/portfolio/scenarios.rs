@@ -4,7 +4,7 @@ use super::JsPortfolio;
 use crate::utils::input::json_text;
 
 use crate::api::core::market_context::JsMarketContext;
-use crate::utils::input::from_js_json;
+use crate::utils::input::{from_js_json, js_string_seq};
 use crate::utils::{to_js_err, to_js_value};
 use wasm_bindgen::prelude::*;
 
@@ -140,4 +140,61 @@ pub fn scenario_pnl(
     )
     .map_err(to_js_err)?;
     to_js_value(&items)
+}
+
+/// Arrange a batch of scenario P&L as a historical position-risk source.
+///
+/// One row per position in `positionIds` order, one column per scenario in
+/// batch order, each the position's base-currency P&L (losses negative): the
+/// `PositionRiskSource` a `PositionRiskRequest` takes for historical VaR, ES
+/// and component VaR.
+/// @param batch - Ordered `ScenarioPnlBatchItem` array returned by `scenarioPnl`, one per historical scenario, or its JSON.
+/// @param positionIds - Positions to include, in the order the risk request names them; each must appear in every scenario's `by_position`.
+/// @returns The `historical` `PositionRiskSource` as a plain object.
+/// @throws FinstackError (kind `validation`) when the batch is empty, a position has no P&L in some scenario, or a P&L is not finite.
+///
+/// # Arguments
+///
+/// * `batch` - Ordered scenario P&L results, one per historical scenario.
+/// * `position_ids` - Positions to include, in risk-request order.
+///
+/// # Errors
+///
+/// Throws when the batch is malformed or empty or a position is missing from a scenario.
+#[wasm_bindgen(js_name = historicalRiskSource, unchecked_return_type = "generated.models.PositionRiskSource")]
+pub fn historical_risk_source(
+    #[wasm_bindgen(unchecked_param_type = "ScenarioPnlBatchItem[] | string")] batch: JsValue,
+    #[wasm_bindgen(js_name = "positionIds", unchecked_param_type = "string[]")]
+    position_ids: JsValue,
+) -> Result<JsValue, JsValue> {
+    let batch: Vec<finstack_quant_portfolio::scenarios::ScenarioPnlBatchItem> =
+        from_js_json(&batch, "batch")?;
+    let position_ids: Vec<finstack_quant_portfolio::types::PositionId> =
+        js_string_seq(&position_ids, "positionIds")?
+            .into_iter()
+            .map(finstack_quant_portfolio::types::PositionId::new)
+            .collect();
+    let source = finstack_quant_portfolio::scenarios::historical_risk_source(&batch, &position_ids)
+        .map_err(to_js_err)?;
+    to_js_value(&source)
+}
+
+/// Scenario P&L as a decimal share of the unstressed portfolio value.
+/// @param pnl - `ScenarioPnl` object (the `pnl` of a `scenarioPnl` item), or its JSON.
+/// @returns `total / base_value`; `-0.0172` is a loss of 1.72% of the book's value.
+/// @throws FinstackError (kind `validation`) for a malformed object or a zero base value.
+///
+/// # Arguments
+///
+/// * `pnl` - Scenario P&L carrying `total` and `base_value`.
+///
+/// # Errors
+///
+/// Throws for a malformed object or a zero unstressed portfolio value.
+#[wasm_bindgen(js_name = scenarioPnlTotalReturn)]
+pub fn scenario_pnl_total_return(
+    #[wasm_bindgen(unchecked_param_type = "generated.portfolio.ScenarioPnl | string")] pnl: JsValue,
+) -> Result<f64, JsValue> {
+    let pnl: finstack_quant_portfolio::scenarios::ScenarioPnl = from_js_json(&pnl, "pnl")?;
+    pnl.total_return().map_err(to_js_err)
 }

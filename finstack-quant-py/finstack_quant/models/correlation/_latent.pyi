@@ -589,6 +589,38 @@ class LatentTwoFactor:
         """
         ...
 
+    def credit_loadings(self, asset_correlation: float) -> list[float]:
+        """Loadings of a name on the two independent shocks, given its asset correlation.
+
+        The credit factor is ``L10 z1 + L11 z2``; a name with asset correlation
+        ``rho`` loads ``sqrt(rho)`` on it, so its loadings on ``(z1, z2)`` are
+        ``[sqrt(rho) * L10, sqrt(rho) * L11]``. Pass them as
+        ``CreditExposure.factor_loadings`` for a two-factor copula.
+
+        Parameters
+        ----------
+        asset_correlation : float
+            Pairwise asset correlation through the credit factor, a decimal in
+            ``[0, 1]``.
+
+        Returns
+        -------
+        list[float]
+            The two loadings, on the first and on the second shock.
+
+        Raises
+        ------
+        ValueError
+            If ``asset_correlation`` is not finite or lies outside ``[0, 1]``.
+
+        Examples
+        --------
+        >>> from finstack_quant.models.correlation import LatentTwoFactor
+        >>> [round(x, 6) for x in LatentTwoFactor.clo_standard().credit_loadings(0.25)]
+        [-0.1, 0.489898]
+        """
+        ...
+
     def __reduce__(self) -> tuple[type[LatentTwoFactor], tuple[float, float, float]]:
         """Return the pickle reconstruction tuple for this model.
 

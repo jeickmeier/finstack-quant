@@ -11,10 +11,12 @@
 //! - Accrued interest
 //! - Clean price
 //! - Greeks: Delta, Gamma, Vega, Rho, Theta
+//! - Jump to default
 
 mod accrued_interest;
 mod conversion01;
 mod cs01;
+mod default_risk;
 mod dividend_risk;
 mod greeks;
 mod implied_vol;

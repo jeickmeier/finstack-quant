@@ -63,25 +63,45 @@ pub(super) fn parse_csa(csa: &JsValue, label: &str) -> Result<fm::types::CsaSpec
 }
 
 /// Standard USD regulatory CSA specification (BCBS-IOSCO terms, SIMM initial margin).
+/// @param collateralCurveId - Exact id of the discount curve that values USD collateral, e.g. `"USD-OIS"`; no curve is inferred from the currency.
 /// @returns The canonical `CsaSpec` as a plain object.
+/// @throws FinstackError if the embedded margin registry cannot be loaded or `collateralCurveId` is empty.
+///
+/// # Arguments
+///
+/// * `collateral_curve_id` - Exact id of the discount curve that values USD collateral.
 ///
 /// # Errors
 ///
-/// Throws if the embedded margin registry cannot be loaded.
+/// Throws if the embedded margin registry cannot be loaded or `collateral_curve_id` is empty.
 #[wasm_bindgen(js_name = csaSpecUsdRegulatory, unchecked_return_type = "CsaSpec")]
-pub fn csa_spec_usd_regulatory() -> Result<JsValue, JsValue> {
-    to_js_value(&fm::types::CsaSpec::usd_regulatory().map_err(to_js_err)?)
+pub fn csa_spec_usd_regulatory(
+    #[wasm_bindgen(js_name = "collateralCurveId", unchecked_param_type = "string")]
+    collateral_curve_id: JsValue,
+) -> Result<JsValue, JsValue> {
+    let collateral_curve_id = js_string(&collateral_curve_id, "collateralCurveId")?;
+    to_js_value(&fm::types::CsaSpec::usd_regulatory(&collateral_curve_id).map_err(to_js_err)?)
 }
 
 /// Standard EUR regulatory CSA specification (BCBS-IOSCO terms, SIMM initial margin).
+/// @param collateralCurveId - Exact id of the discount curve that values EUR collateral, e.g. `"EUR-ESTR"`; no curve is inferred from the currency.
 /// @returns The canonical `CsaSpec` as a plain object.
+/// @throws FinstackError if the embedded margin registry cannot be loaded or `collateralCurveId` is empty.
+///
+/// # Arguments
+///
+/// * `collateral_curve_id` - Exact id of the discount curve that values EUR collateral.
 ///
 /// # Errors
 ///
-/// Throws if the embedded margin registry cannot be loaded.
+/// Throws if the embedded margin registry cannot be loaded or `collateral_curve_id` is empty.
 #[wasm_bindgen(js_name = csaSpecEurRegulatory, unchecked_return_type = "CsaSpec")]
-pub fn csa_spec_eur_regulatory() -> Result<JsValue, JsValue> {
-    to_js_value(&fm::types::CsaSpec::eur_regulatory().map_err(to_js_err)?)
+pub fn csa_spec_eur_regulatory(
+    #[wasm_bindgen(js_name = "collateralCurveId", unchecked_param_type = "string")]
+    collateral_curve_id: JsValue,
+) -> Result<JsValue, JsValue> {
+    let collateral_curve_id = js_string(&collateral_curve_id, "collateralCurveId")?;
+    to_js_value(&fm::types::CsaSpec::eur_regulatory(&collateral_curve_id).map_err(to_js_err)?)
 }
 
 /// Builder for explicit variation-margin, collateral eligibility and settlement terms.
@@ -89,7 +109,7 @@ pub fn csa_spec_eur_regulatory() -> Result<JsValue, JsValue> {
 /// @example
 /// ```typescript
 /// import { margin } from "finstack-quant-wasm";
-/// const original = margin.csaSpecUsdRegulatory();
+/// const original = margin.csaSpecUsdRegulatory('USD-OIS');
 /// const agreement = margin.csaSpecToBuilder(original).calendarId("usny").build();
 /// console.log(agreement.base_currency);
 /// ```

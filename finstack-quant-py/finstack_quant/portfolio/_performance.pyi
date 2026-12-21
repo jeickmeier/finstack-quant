@@ -282,11 +282,12 @@ def twrr_modified_dietz(period: TwrrPeriod) -> float:
     Parameters
     ----------
     period : TwrrPeriod
-        ``TwrrPeriod`` as a dict: ``beginning_market_value``,
-        ``ending_market_value`` and optional ``cashflows: [{amount,
-        fraction_of_period_remaining}]`` (omitted means no flows). A positive
-        ``amount`` is a contribution into the portfolio; the fraction, in
-        ``[0, 1]``, is the share of the period remaining after the flow.
+        ``TwrrPeriod`` as a dict: ``start`` and ``end`` dates,
+        ``beginning_market_value``, ``ending_market_value`` and optional
+        ``cashflows: [{date, amount}]`` (omitted means no flows). A positive
+        ``amount`` is a contribution into the portfolio. Each flow, dated
+        within ``(start, end]`` (the opening value already includes start-date activity), is weighted by the calendar days from its
+        date to ``end`` over the days of the period.
         Unknown keys are rejected. The same input the WASM
         ``twrrModifiedDietz`` takes.
 
@@ -298,8 +299,8 @@ def twrr_modified_dietz(period: TwrrPeriod) -> float:
     Raises
     ------
     ValueError
-        If the period is malformed or has unknown keys, a cashflow weight lies
-        outside ``[0, 1]``, the Dietz denominator is non-positive, the return
+        If the period is malformed or has unknown keys, ``end`` is not after
+        ``start``, a cashflow is dated outside the period, the Dietz denominator is non-positive, the return
         is below ``-1``, or an exact loss has nonzero closing value.
     RuntimeError
         If a partial loss rounds to ``-1`` or a nonzero return cannot be
@@ -308,12 +309,19 @@ def twrr_modified_dietz(period: TwrrPeriod) -> float:
     Examples
     --------
     >>> from finstack_quant.portfolio import twrr_modified_dietz
-    >>> twrr_modified_dietz({"beginning_market_value": 100.0, "ending_market_value": 110.0})
-    0.1
     >>> twrr_modified_dietz({
+    ...     "start": "2024-01-01",
+    ...     "end": "2024-01-11",
     ...     "beginning_market_value": 100.0,
     ...     "ending_market_value": 110.0,
-    ...     "cashflows": [{"amount": 5.0, "fraction_of_period_remaining": 0.5}],
+    ... })
+    0.1
+    >>> twrr_modified_dietz({
+    ...     "start": "2024-01-01",
+    ...     "end": "2024-01-11",
+    ...     "beginning_market_value": 100.0,
+    ...     "ending_market_value": 110.0,
+    ...     "cashflows": [{"date": "2024-01-06", "amount": 5.0}],
     ... }) == 5.0 / 102.5
     True
     """

@@ -1088,6 +1088,10 @@ export type Warning =
       [k: string]: unknown;
     }
   | {
+      kind: "structured_credit_assumptions_no_match";
+      [k: string]: unknown;
+    }
+  | {
       /**
        * Detail string describing what was clamped.
        */

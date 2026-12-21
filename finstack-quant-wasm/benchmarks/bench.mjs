@@ -1300,10 +1300,10 @@ async function main() {
     returnPerf.maxDrawdown();
   });
 
-  const csaCanonical = w.csaSpecUsdRegulatory();
+  const csaCanonical = w.csaSpecUsdRegulatory('USD-OIS');
 
   bench('margin', 'csaSpecUsdRegulatory', 2000, () => {
-    w.csaSpecUsdRegulatory();
+    w.csaSpecUsdRegulatory('USD-OIS');
   });
 
   bench('margin', 'csaSpecValidate', 2000, () => {
@@ -1441,7 +1441,7 @@ async function main() {
   pricePerf.free();
 
   bench('margin', 'csaSpecEurRegulatory', 2000, () => {
-    w.csaSpecEurRegulatory();
+    w.csaSpecEurRegulatory('EUR-ESTR');
   });
 
   benchTry('margin', 'VmCalculator.calculate', 3000, () => {

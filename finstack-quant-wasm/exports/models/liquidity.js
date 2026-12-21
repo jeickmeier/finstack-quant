@@ -38,6 +38,7 @@ export const liquidity = {
   daysToLiquidate: wasm.daysToLiquidate,
   liquidityTier: wasm.liquidityTier,
   lvarBangia,
+  lvarBangiaFromReturnVar: wasm.lvarBangiaFromReturnVar,
   kyleVolumeProxy: wasm.kyleVolumeProxy,
   liquidityProfileSpread: wasm.liquidityProfileSpread,
   liquidityProfileRelativeSpread: wasm.liquidityProfileRelativeSpread,

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from finstack_quant.core.table import ArrowTable
 from finstack_quant._wire.econ import (
     EvaluateSignalsFit,
     EvaluateSignalsSpec,
@@ -118,5 +119,37 @@ def predictive(spec: PredictiveSpec) -> PredictiveFit:
     >>> result = econ.predictive(spec)
     >>> bool(result)
     True
+    """
+    ...
+
+def signals_table(fit: EvaluateSignalsFit) -> ArrowTable:
+    """Tabulate a signal evaluation: one row per holding period and entry delay.
+
+    Parameters
+    ----------
+    fit : EvaluateSignalsFit
+        Result of :func:`evaluate_signals`.
+
+    Returns
+    -------
+    ArrowTable
+        Columns ``horizon`` and ``delay`` (periods), ``dates`` (decision dates
+        with a high-minus-low spread), ``ic`` and ``rank_ic`` (date-mean
+        correlations), ``bottom`` and ``top`` (date-mean excess return of the
+        lowest and highest signal quantile), ``spread`` (date-mean
+        high-minus-low return) and ``spread_p_value``. Returns are decimals per
+        holding period; absent estimates are null.
+
+    Raises
+    ------
+    ValueError
+        If ``fit`` does not match the ``EvaluateSignalsFit`` schema.
+
+    Examples
+    --------
+    >>> from finstack_quant import econ
+    >>> table = econ.signals_table({"benchmark": "SPX", "cash": "BILL", "as_of": 0, "exclusions": [], "horizons": []})
+    >>> table.num_rows
+    0
     """
     ...

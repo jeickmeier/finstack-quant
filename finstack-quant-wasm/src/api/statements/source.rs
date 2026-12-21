@@ -153,3 +153,41 @@ pub fn source_mapping_diff(
     let source: SourceTable = from_js_json(&source, "source")?;
     to_js_value(&mapping.diff(&source).map_err(to_js_err)?)
 }
+
+/// Export a source table's layout: one row per section.
+///
+/// Free-function twin of Python `SourceTable.to_arrow` / `to_pandas` (Rust
+/// `SourceTable::to_table`).
+/// @param source - `SourceTable` plain object or JSON, e.g. from `sourceTableFromMarkdown`.
+/// @returns `TableEnvelope` with columns `section` (id), `columns` (headers joined by `", "`) and `rows` (row count).
+///
+/// # Errors
+///
+/// Throws with kind `validation` if `source` does not match the `SourceTable` schema.
+#[wasm_bindgen(js_name = sourceTableTable, unchecked_return_type = "TableEnvelope")]
+pub fn source_table_table(
+    #[wasm_bindgen(unchecked_param_type = "generated.statements.SourceTable | string")]
+    source: JsValue,
+) -> Result<JsValue, JsValue> {
+    let source: SourceTable = from_js_json(&source, "source")?;
+    crate::utils::to_js_table_numeric(&source.to_table().map_err(to_js_err)?)
+}
+
+/// Export a mapping diff as one row per change.
+///
+/// Free-function twin of Python `MappingDiff.to_arrow` / `to_pandas` (Rust
+/// `MappingDiff::to_table`).
+/// @param diff - `MappingDiff` plain object or JSON returned by `sourceMappingDiff`.
+/// @returns `TableEnvelope` with columns `change` (`"new column"`, `"column gone"`, `"new row"`, `"row gone"` or `"section gone"`), `label`, `section` (null for a column entry covering every section) and `was` (a gone row's item, kind or `"ignored: <reason>"`).
+///
+/// # Errors
+///
+/// Throws with kind `validation` if `diff` does not match the `MappingDiff` schema.
+#[wasm_bindgen(js_name = mappingDiffTable, unchecked_return_type = "TableEnvelope")]
+pub fn mapping_diff_table(
+    #[wasm_bindgen(unchecked_param_type = "generated.statements.MappingDiff | string")]
+    diff: JsValue,
+) -> Result<JsValue, JsValue> {
+    let diff: finstack_quant_statements::source::MappingDiff = from_js_json(&diff, "diff")?;
+    crate::utils::to_js_table_numeric(&diff.to_table().map_err(to_js_err)?)
+}

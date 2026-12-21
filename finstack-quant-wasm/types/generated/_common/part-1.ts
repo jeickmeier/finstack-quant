@@ -1684,6 +1684,13 @@ export interface CdsOption {
    */
   notional: Money;
   /**
+   * Number of names in the original index pool, for an index option only.
+   * Each name is `1 / num_constituents` of the original notional.
+   * `jump_to_default` needs it to default one name; pricing does not read
+   * it. Omit for a single name.
+   */
+  num_constituents?: number | null;
+  /**
    * Option type (Call = right to buy protection, Put = right to sell protection)
    */
   option_type: OptionType;

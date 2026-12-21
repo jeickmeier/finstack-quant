@@ -29,7 +29,7 @@ from finstack_quant.margin import (
 
 
 def _csa() -> CsaSpec:
-    spec = json.loads(CsaSpec.usd_regulatory().to_json())
+    spec = json.loads(CsaSpec.usd_regulatory("USD-OIS").to_json())
     spec["id"] = "USD-AUDIT-CSA"
     spec["vm_params"]["threshold"]["amount"] = "300000"
     spec["vm_params"]["independent_amount"]["amount"] = "100000"

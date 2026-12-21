@@ -198,6 +198,7 @@ def _templates() -> tuple[object, ...]:
 def _credit_loss_and_comps() -> tuple[object, ...]:
     exposure = sa.Exposure(
         id="loan",
+        currency="USD",
         ead=1_000_000.0,
         lgd=0.45,
         eir=0.06,

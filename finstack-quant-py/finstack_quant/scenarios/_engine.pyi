@@ -333,6 +333,49 @@ class ApplicationReport(_FactoryOnly):
         """
         ...
 
+    def to_shocks_table(self) -> ArrowTable:
+        """
+        Export the shocks the scenario applied, one row per delivered size, in application order.
+
+        A node shock rebuilt in one step (par-CDS, commodity, volatility-index
+        nodes) gives one row per requested node and an instrument shock one row
+        per changed inventory index; every other shock gives one row. A curve
+        node shock under ``TenorMatchMode.INTERPOLATE`` gives one ``key_rate``
+        row per moved curve knot, so the rows show what each pillar received.
+
+        Returns
+        -------
+        ArrowTable
+            Columns ``shock_index`` (position in ``applied_shocks``),
+            ``scope`` (``market`` or ``instruments``), ``target_kind``,
+            ``target_id`` and ``curve_kind`` (null where not applicable),
+            ``instrument_index`` (inventory index of an instrument shock),
+            ``shape`` (``uniform``, ``key_rate``, ``nodes``, ``vol_bucket``,
+            ``detachment_bucket``), ``time_years`` (knot time of a key-rate
+            row on the curve's time axis), ``tenor`` (requested node tenor of
+            a ``nodes`` row), ``value`` and ``unit`` (``bp``, ``percent``,
+            ``absolute``), and ``level_before`` / ``level_after`` (stored level
+            around a scalar price shock). Empty, with the same columns, when
+            nothing was applied.
+
+        Raises
+        ------
+        ValueError
+            If a label cannot be encoded or the rows cannot be built into an
+            Arrow table.
+
+        Examples
+        --------
+        >>> from finstack_quant.core.market_data import DiscountCurve, MarketContext
+        >>> from finstack_quant.scenarios import CurveKind, OperationSpec, ScenarioSpec, apply_scenario
+        >>> market = MarketContext().insert(DiscountCurve.flat("USD-OIS", "2025-01-15", 0.04, "act_365f"))
+        >>> spec = ScenarioSpec("up", [OperationSpec.curve_parallel_bp(CurveKind.DISCOUNT, "USD-OIS", 25.0)])
+        >>> [row] = apply_scenario(spec, market, "2025-01-15").report.to_shocks_table().to_records()
+        >>> (row["target_id"], row["shape"], row["value"], row["unit"])
+        ('USD-OIS', 'uniform', 25.0, 'bp')
+        """
+        ...
+
     def to_carry_table(self) -> ArrowTable:
         """
         Export per-instrument carry from the time roll as an :class:`~finstack_quant.core.table.ArrowTable`, one row per instrument.

@@ -21,8 +21,8 @@ use crate::errors::core_to_py;
     frozen
 )]
 #[derive(Clone)]
-pub(super) struct PyPositionRiskSource {
-    inner: PositionRiskSource,
+pub(crate) struct PyPositionRiskSource {
+    pub(crate) inner: PositionRiskSource,
 }
 
 crate::bindings::macros::serde_repr!(PyPositionRiskSource, "PositionRiskSource");

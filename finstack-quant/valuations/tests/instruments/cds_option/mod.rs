@@ -17,6 +17,7 @@ mod test_types;
 
 mod test_greeks;
 mod test_implied_vol;
+mod test_jump_to_default;
 mod test_knockout_convention;
 mod test_public_properties;
 mod test_recovery01_par_invariance;

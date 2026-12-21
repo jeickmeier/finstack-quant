@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Any
+from collections.abc import Sequence
+from typing import Any, Literal
 
 import numpy as np
 import numpy.typing as npt
@@ -10,6 +11,7 @@ import pandas as pd
 import polars as pl
 
 from finstack_quant._factory_only import _FactoryOnly
+from finstack_quant._wire._common import BumpSizeConfig, MatchingConfig
 from finstack_quant.core.table import ArrowTable
 from finstack_quant.models.factor._definitions import FactorDefinition
 from finstack_quant.models.factor.risk._functions import RiskMeasure
@@ -352,7 +354,7 @@ class FactorCovarianceMatrix:
     def __eq__(self, other: object) -> bool: ...
     def __repr__(self) -> str: ...
 
-class FactorModelConfig(_FactoryOnly):
+class FactorModelConfig:
     """
     Portfolio factor-model configuration assembled at a forecast horizon.
 
@@ -369,6 +371,74 @@ class FactorModelConfig(_FactoryOnly):
     >>> config.n_factors
     0
     """
+
+    def __init__(
+        self,
+        factors: Sequence[FactorDefinition],
+        covariance: FactorCovarianceMatrix,
+        matching: MatchingConfig,
+        *,
+        risk_measure: RiskMeasure | str | None = None,
+        bump_config: BumpSizeConfig | None = None,
+        unmatched_policy: Literal["strict", "warn"] | None = None,
+    ) -> None:
+        """Assemble and validate a factor-model configuration from its parts.
+
+        Parameters
+        ----------
+        factors : Sequence[FactorDefinition]
+            Factor definitions in covariance order; each names the market
+            objects its factor moves.
+        covariance : FactorCovarianceMatrix
+            Factor covariance over the forecast horizon, its ``factor_ids``
+            equal to the factors' ids in the same order.
+        matching : MatchingConfig
+            How positions are matched to factors, in its wire form: for
+            example ``{"mapping_table": [{"factor_id": "usd_ois",
+            "attribute_filter": {}, "dependency_filter": {}}]}`` (first
+            matching rule wins), or a ``cascade``, ``hierarchical`` or
+            ``credit_hierarchical`` matcher.
+        risk_measure : RiskMeasure | str | None, optional
+            Risk measure reported by the model (``"variance"``,
+            ``"volatility"``, VaR or ES); ``None`` uses the Rust default,
+            variance.
+        bump_config : BumpSizeConfig | None, optional
+            Per-asset-class bump sizes for sensitivities (``rates_bp``,
+            ``credit_bp``, ``equity_pct`` ...); ``None`` uses one unit of
+            each factor.
+        unmatched_policy : {"strict", "warn"} | None, optional
+            What happens to a position dependency no factor matches;
+            ``None`` uses ``"strict"`` (an error).
+
+        Raises
+        ------
+        TypeError
+            If ``factors`` or ``covariance`` is not its typed class.
+        ValueError
+            If ``matching``, ``bump_config`` or ``unmatched_policy`` does not
+            decode, the covariance ids differ from the factor ids, matching
+            rules name undeclared factors, or a market mapping names no market
+            object.
+
+        Examples
+        --------
+        >>> from finstack_quant.models.factor import (
+        ...     FactorCovarianceMatrix,
+        ...     FactorDefinition,
+        ...     FactorModelConfig,
+        ...     MarketMapping,
+        ... )
+        >>> rates = FactorDefinition("usd_ois", "rates", MarketMapping.curve_parallel(["USD-OIS"], "rate_bp"))
+        >>> config = FactorModelConfig(
+        ...     [rates],
+        ...     FactorCovarianceMatrix(["usd_ois"], [[10_000.0]]),
+        ...     {"mapping_table": [{"factor_id": "usd_ois", "attribute_filter": {}, "dependency_filter": {}}]},
+        ...     risk_measure="volatility",
+        ... )
+        >>> (config.factor_ids, config.risk_measure.to_json())
+        (['usd_ois'], '"volatility"')
+        """
+        ...
 
     @staticmethod
     def from_json(json: str) -> FactorModelConfig:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from finstack_quant.models.capture import PricingCapture
+from finstack_quant.models.monte_carlo import MoneyEstimate
 
 from collections.abc import Sequence
 import datetime
@@ -656,6 +657,48 @@ class ValuationResult(_FactoryOnly):
         ------
         ValueError
             If the diagnostic cannot be converted to a Python object.
+        """
+        ...
+
+    @property
+    def estimates(self) -> dict[str, MoneyEstimate]:
+        """
+        Named Monte Carlo estimates the pricer reported beside the value.
+
+        A stochastically drawn revolving facility reports ``"pv"`` (the
+        facility value) and ``"draw_option_cost"`` (the value to the lender of
+        draws at the contractual margin against each path's fair spread), both
+        from the same paths, each with its mean, standard error, 95% interval
+        and path counts in the commitment currency. Every other result returns
+        an empty dict; a single-estimate Monte Carlo pricer publishes its
+        estimate as the ``mc_*`` metrics (``mc_stderr``, ``mc_ci_95_low``, ...)
+        instead.
+
+        Returns
+        -------
+        dict[str, MoneyEstimate]
+            Estimate name to typed estimate, in the pricer's order; empty when
+            the pricer reported none.
+
+        Notes
+        -----
+        This accessor does not raise.
+
+        Examples
+        --------
+        >>> import datetime
+        >>> from finstack_quant.core.dates import StubKind
+        >>> from finstack_quant.core.market_data import DiscountCurve, MarketContext
+        >>> from finstack_quant.core.money import Money
+        >>> from finstack_quant.core.types import Rate
+        >>> from finstack_quant.valuations.instruments import Bond, price_instrument
+        >>> as_of = datetime.date(2024, 1, 15)
+        >>> bond = Bond.fixed(
+        ...     "B", Money(1000.0, "USD"), Rate(0.05), as_of, datetime.date(2026, 1, 15), StubKind.NONE, "USD-OIS"
+        ... )
+        >>> market = MarketContext().insert(DiscountCurve.flat("USD-OIS", as_of, 0.04, "act_365f"))
+        >>> price_instrument(bond, market, as_of).estimates  # deterministic pricing reports none
+        {}
         """
         ...
 

@@ -5,7 +5,7 @@ Examples:
 >>> from matplotlib.figure import Figure
 >>> from finstack_quant.margin import CsaSpec, VmCalculator
 >>> from finstack_quant.reporting import plots
->>> calls = VmCalculator(CsaSpec.usd_regulatory()).generate_margin_calls([("2025-01-02", 1e6)], 0.0)
+>>> calls = VmCalculator(CsaSpec.usd_regulatory("USD-OIS")).generate_margin_calls([("2025-01-02", 1e6)], 0.0)
 >>> _ = plots.vm_calls(calls, ax=Figure().subplots())
 """
 
@@ -13,13 +13,25 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from ._style import _COBALT, _INK, _MUTED, _SECONDARY, _axes, _font, _legend
+from ._style import (
+    _COBALT,
+    _INK,
+    _MUTED,
+    _SECONDARY,
+    _axes,
+    _font,
+    _legend,
+    _money_axis,
+    _scale,
+    _sign_colors,
+    _tenor_years,
+)
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
 
     from finstack_quant.core.table import ArrowTable
-    from finstack_quant.margin import EadResult, FrtbSbaResult, ImResult
+    from finstack_quant.margin import EadResult, FrtbSbaResult, FrtbSensitivities, ImResult
     from finstack_quant.portfolio import PortfolioMarginResult
 
 
@@ -54,7 +66,7 @@ def vm_calls(calls: ArrowTable, *, ax: Axes | None = None) -> Axes:
     >>> from matplotlib.figure import Figure
     >>> from finstack_quant.margin import CsaSpec, VmCalculator
     >>> from finstack_quant.reporting import plots
-    >>> vm = VmCalculator(CsaSpec.usd_regulatory())
+    >>> vm = VmCalculator(CsaSpec.usd_regulatory("USD-OIS"))
     >>> calls = vm.generate_margin_calls([("2024-06-17", 1e6), ("2024-06-18", 4e5)], 0.0)
     >>> ax = plots.vm_calls(calls, ax=Figure().subplots())
     >>> [float(bar.get_height()) for bar in ax.patches]
@@ -346,3 +358,94 @@ def saccr_addons(result: EadResult, *, unit: str, ax: Axes | None = None) -> Axe
     1
     """
     return _ranked(result.add_on_by_asset_class, f"SA-CCR add-ons · EAD {result.ead:,.2f}", unit, ax)
+
+
+# Conventions stated by FrtbSensitivities for each delta and vega amount.
+_FRTB_MOVES = {
+    "girr": "per 1 pp rate move",
+    "csr_non_sec": "per 1 pp spread move",
+    "csr_sec_ctp": "per 1 pp spread move",
+    "csr_sec_non_ctp": "per 1 pp spread move",
+    "equity": "per 1% price move",
+    "commodity": "per 1% price move",
+    "fx": "per 1% FX move",
+}
+
+
+def frtb_sensitivities(
+    sensitivities: FrtbSensitivities, risk_class: str, *, kind: str = "delta", ax: Axes | None = None
+) -> Axes:
+    """Draw one risk class's FRTB sensitivities by risk factor and vertex before any capital weighting.
+
+    Parameters
+    ----------
+    sensitivities : FrtbSensitivities
+        Sensitivity set built with the add_* methods, from_dataframe or a
+        quote workflow such as girr_quote_delta. Amounts keep the container's
+        conventions: GIRR and CSR deltas per one percentage point (100 bp)
+        move, equity, commodity and FX deltas per relative 1% move, vega
+        volatility-scaled.
+    risk_class : str
+        Label from the container's export: "girr", "csr_non_sec",
+        "csr_sec_ctp", "csr_sec_non_ctp", "equity", "commodity" or "fx".
+    kind : str
+        Exported sensitivity kind, "delta" (default), "vega", "repo_delta",
+        "inflation_delta" or "xccy_basis_delta".
+    ax : Axes or None
+        Existing panel to draw on. Omit to create a new figure.
+
+    Returns:
+    -------
+    Axes
+        Signed bars in base currency, one per risk factor and tenor, with
+        tenors in maturity order within each curve, issuer or underlier.
+        Amounts from one million read in millions or billions, as the axis
+        label states.
+
+    Raises:
+    ------
+    ValueError
+        No sensitivity of that risk class and kind is present.
+    ImportError
+        Matplotlib is unavailable.
+
+    Examples:
+    --------
+    >>> from matplotlib.figure import Figure
+    >>> from finstack_quant.margin import FrtbSensitivities
+    >>> from finstack_quant.reporting import plots
+    >>> book = FrtbSensitivities("USD")
+    >>> book.add_girr_delta("USD", "USD-OIS", "10Y", -50_000.0)
+    >>> book.add_girr_delta("USD", "USD-OIS", "2Y", 20_000.0)
+    >>> ax = plots.frtb_sensitivities(book, "girr", ax=Figure().subplots())
+    >>> [t.get_text() for t in ax.get_xticklabels()], ax.get_ylabel()
+    (['2Y', '10Y'], 'Delta (USD)')
+    """
+    frame = sensitivities.to_pandas()
+    rows = frame[(frame["risk_class"] == risk_class) & (frame["kind"] == kind)]
+    if rows.empty:
+        present = sorted({f"{r} {k}" for r, k in zip(frame["risk_class"], frame["kind"], strict=True)})
+        raise ValueError(f"No {risk_class} {kind} sensitivities. Present: {present}")
+    names = [c if isinstance(c, str) else str(i) for c, i in zip(rows["curve_id"], rows["issuer"], strict=True)]
+    tenors = [t if isinstance(t, str) else None for t in rows["tenor"]]
+    several = len(set(names)) > 1
+    # Order tenors by maturity within each name; export order sorts them as text (10Y before 2Y).
+    order = sorted(
+        range(len(names)),
+        key=lambda i: (names[i], _tenor_years((tenors[i] or "").split("/")[0]) or 0.0, tenors[i] or ""),
+    )
+    labels = [
+        " · ".join(p for p in (names[i] if several or tenors[i] is None else None, tenors[i]) if p) for i in order
+    ]
+    values = [float(rows["amount"].iloc[i]) for i in order]
+    currency = sensitivities.base_currency
+    factor, suffix = _scale(values)
+    move = f" {_FRTB_MOVES[risk_class]}" if kind == "delta" and risk_class in _FRTB_MOVES else ""
+    title = f"FRTB {risk_class.replace('_', ' ').upper()} {kind.replace('_', ' ')} · {currency}{move}"
+    ax = _axes(ax, title=title, xlabel="", ylabel=f"{kind.replace('_', ' ').capitalize()} ({currency}{suffix})")
+    _money_axis(ax, factor)
+    ax.bar(range(len(values)), values, color=_sign_colors(values))
+    ax.axhline(0, color=_MUTED, linewidth=0.8)
+    rotate = len(labels) > 8 or any(len(label) > 8 for label in labels)
+    ax.set_xticks(range(len(labels)), labels, rotation=35 if rotate else 0, ha="right" if rotate else "center")
+    return ax

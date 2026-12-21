@@ -206,3 +206,71 @@ pub fn fit(
         .map(|inner| JsFittedModel { inner })
         .map_err(to_js_err)
 }
+
+/// Load fit diagnostics from a native object or its JSON text.
+fn load_diagnostics(value: &JsValue) -> Result<finstack_quant_curve_fit::Diagnostics, JsValue> {
+    from_js_json(value, "diagnostics")
+}
+
+/// One row per declared cohort of a fit's diagnostics, in declared order.
+///
+/// @param diagnostics - The `Diagnostics` object `FittedModel.getDiagnostics()` returns, or its JSON text.
+/// @returns A `TableEnvelope` with `cohort` and `status` (`converged`, `not_converged`, `unidentified`, `no_data` or `solve_failed`); `check` (`distinct_x`, `knots` or `pivot` for an unidentified cohort, else null); `failure` (`stopped` or `row_outside_tolerance` for a failed constrained solve, else null); `observations`; `weight_sum`; `effective_sample_size`; `knots` (the cohort's knots as comma-separated text, ascending); `iterations`; and the nullable `degrees_of_freedom`, `binding_rows`, `scale`, `threshold`, `min_pivot`, `min_curve_value` and `tabulation_error`. (Python: `Diagnostics.get_cohort_rows`, returning an `ArrowTable`.)
+/// @throws A `FinstackError` of kind `validation` when `diagnostics` does not match the `Diagnostics` schema, and a `TypeError` (kind `invalid_type`) when it is neither an object nor JSON text.
+/// @example
+/// ```typescript
+/// import init, { curve_fit } from "finstack-quant-wasm";
+/// await init();
+/// const table = curve_fit.diagnosticsCohortRows({ cohorts: [], shared_degrees_of_freedom: null, constraints: [] });
+/// console.log(table.row_count); // 0
+/// ```
+#[wasm_bindgen(js_name = diagnosticsCohortRows, unchecked_return_type = "TableEnvelope")]
+pub fn diagnostics_cohort_rows(
+    #[wasm_bindgen(unchecked_param_type = "generated.curve_fit.Diagnostics | string")]
+    diagnostics: JsValue,
+) -> Result<JsValue, JsValue> {
+    let diagnostics = load_diagnostics(&diagnostics)?;
+    to_js_value(&diagnostics.get_cohort_rows().map_err(to_js_err)?)
+}
+
+/// One row per comparison of the spec's constraints in a fit's diagnostics.
+///
+/// @param diagnostics - The `Diagnostics` object `FittedModel.getDiagnostics()` returns, or its JSON text.
+/// @returns A `TableEnvelope` in the order of `diagnostics.constraints` with `name`; `high` and `low` (the cohort each side reads, null for a constant side); `relation` (`ge` or `eq`); `gap` on the fitting scale; `status` (`enforced` or `skipped`); `reason` (`cohort_not_fitted`, `unseen_level` or `empty_grid` when skipped, else null); `grid_points` and `binding_points` (grid rows and how many bind); and `max_violation` on the fitting scale, null when skipped. (Python: `Diagnostics.get_constraint_rows`, returning an `ArrowTable`.)
+/// @throws A `FinstackError` of kind `validation` when `diagnostics` does not match the `Diagnostics` schema, and a `TypeError` (kind `invalid_type`) when it is neither an object nor JSON text.
+/// @example
+/// ```typescript
+/// import init, { curve_fit } from "finstack-quant-wasm";
+/// await init();
+/// const table = curve_fit.diagnosticsConstraintRows({ cohorts: [], shared_degrees_of_freedom: null, constraints: [] });
+/// console.log(table.row_count); // 0
+/// ```
+#[wasm_bindgen(js_name = diagnosticsConstraintRows, unchecked_return_type = "TableEnvelope")]
+pub fn diagnostics_constraint_rows(
+    #[wasm_bindgen(unchecked_param_type = "generated.curve_fit.Diagnostics | string")]
+    diagnostics: JsValue,
+) -> Result<JsValue, JsValue> {
+    let diagnostics = load_diagnostics(&diagnostics)?;
+    to_js_value(&diagnostics.get_constraint_rows().map_err(to_js_err)?)
+}
+
+/// Every grid row of every comparison in a fit's diagnostics.
+///
+/// @param diagnostics - The `Diagnostics` object `FittedModel.getDiagnostics()` returns, or its JSON text.
+/// @returns A `TableEnvelope` in comparison order and then grid order with `name`; `high` and `low` (the cohort each side reads, null for a constant side); `high_x` and `low_x` (where each side is read, in the units of the spline's `x`); `slack` (`high - low - gap` on the fitting scale); `binding`; and `multiplier`. A skipped comparison has no rows. (Python: `Diagnostics.get_constraint_grid_rows`, returning an `ArrowTable`.)
+/// @throws A `FinstackError` of kind `validation` when `diagnostics` does not match the `Diagnostics` schema, and a `TypeError` (kind `invalid_type`) when it is neither an object nor JSON text.
+/// @example
+/// ```typescript
+/// import init, { curve_fit } from "finstack-quant-wasm";
+/// await init();
+/// const table = curve_fit.diagnosticsConstraintGridRows({ cohorts: [], shared_degrees_of_freedom: null, constraints: [] });
+/// console.log(table.row_count); // 0
+/// ```
+#[wasm_bindgen(js_name = diagnosticsConstraintGridRows, unchecked_return_type = "TableEnvelope")]
+pub fn diagnostics_constraint_grid_rows(
+    #[wasm_bindgen(unchecked_param_type = "generated.curve_fit.Diagnostics | string")]
+    diagnostics: JsValue,
+) -> Result<JsValue, JsValue> {
+    let diagnostics = load_diagnostics(&diagnostics)?;
+    to_js_value(&diagnostics.get_constraint_grid_rows().map_err(to_js_err)?)
+}

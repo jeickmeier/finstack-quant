@@ -66,3 +66,42 @@ def test_factor_refit_attempts_and_attribution() -> None:
     assert limited["covariance"] is None
     assert limited["reason"]
     assert any(a["status"] == "insufficient_history" for a in limited["attempts"])
+
+
+def _macro_path() -> dict:
+    return {
+        "name": "base",
+        "names": ["rate", "output"],
+        "first": 10,
+        "mean": [0.045, 0.007, 0.044, 0.004, 0.043, 0.005],
+        "covariance": [0.0] * 36,
+        "lags": 1,
+        "spectral_radius": 0.5,
+        "coefficients": [],
+        "innovation_covariance": [],
+        "innovations": [],
+        "n_obs": 0,
+        "restrictions": [],
+        "fixed_parameters": True,
+    }
+
+
+def test_splice_drivers_appends_path_means_in_fit_order() -> None:
+    rows = econ.splice_drivers(
+        spec={
+            "names": ["output", "rate"],
+            "drivers": [(8, [0.010, 0.047]), (9, [0.009, 0.046])],
+            "path": _macro_path(),
+            "end": 11,
+        }
+    )
+    assert [(period, list(values)) for period, values in rows] == [
+        (8, [0.010, 0.047]),
+        (9, [0.009, 0.046]),
+        (10, [0.007, 0.045]),
+        (11, [0.004, 0.044]),
+    ]
+    with pytest.raises(ValueError, match="end 13"):
+        econ.splice_drivers({"names": ["output"], "path": _macro_path(), "end": 13})
+    with pytest.raises(ValueError, match="no driver named"):
+        econ.splice_drivers({"names": ["cost"], "path": _macro_path(), "end": 10})

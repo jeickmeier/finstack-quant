@@ -20,6 +20,7 @@
 //! # fn main() -> Result<(), Box<dyn std::error::Error>> {
 //! let exposure = Exposure {
 //!     id: "loan-1".to_string(),
+//!     currency: finstack_quant_core::currency::Currency::USD,
 //!     segments: vec!["corporate".to_string()],
 //!     ead: 1_000_000.0,
 //!     eir: 0.06,

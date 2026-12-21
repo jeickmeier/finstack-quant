@@ -61,6 +61,12 @@ crate::bindings::macros::py_getters!(PyConvertibleSpotRow("ConvertibleSpotRow", 
     conversion_premium -> Option<f64> = s.inner.conversion_premium;
 
     bond_floor -> f64 = s.inner.bond_floor;
+
+    pnl -> f64 = s.inner.pnl;
+
+    hedge_pnl -> Option<f64> = s.inner.hedge_pnl;
+
+    hedged_pnl -> Option<f64> = s.inner.hedged_pnl;
 });
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._convertible_spot_ladder", "ConvertibleSpotLadder")]
@@ -88,6 +94,13 @@ impl PyConvertibleSpotLadder {
     #[getter]
     fn as_of<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         date_to_py(py, self.inner.as_of)
+    }
+
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._convertible_spot_ladder", "ConvertibleSpotLadder.change_from")]
+    #[pyo3(text_signature = "($self, base)")]
+    fn change_from(&self, base: PyRef<'_, PyConvertibleSpotLadder>) -> PyResult<PyArrowTable> {
+        let table = self.inner.change_from(&base.inner).map_err(core_to_py)?;
+        PyArrowTable::from_envelope(&table)
     }
 
     fn __repr__(&self) -> String {

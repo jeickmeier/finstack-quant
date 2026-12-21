@@ -7600,7 +7600,10 @@
           "conversion_value": 500000.0,
           "parity": 0.5,
           "conversion_premium": 0.7803589854088901,
-          "bond_floor": 840222.2618254982
+          "bond_floor": 840222.2618254982,
+          "pnl": -292124.2863368755,
+          "hedge_pnl": 383804.6749385947,
+          "hedged_pnl": 91680.38860171917
         },
         {
           "spot": 100.0,
@@ -7612,7 +7615,10 @@
           "conversion_value": 1000000.0,
           "parity": 1.0,
           "conversion_premium": 0.18230377904132045,
-          "bond_floor": 840222.2618254982
+          "bond_floor": 840222.2618254982,
+          "pnl": 0.0,
+          "hedge_pnl": 0.0,
+          "hedged_pnl": 0.0
         },
         {
           "spot": 300.0,
@@ -7624,7 +7630,10 @@
           "conversion_value": 3000000.0,
           "parity": 3.0,
           "conversion_premium": 0.02429147988359892,
-          "bond_floor": 840222.2618254982
+          "bond_floor": 840222.2618254982,
+          "pnl": 1890570.6606094763,
+          "hedge_pnl": -1535218.6997543788,
+          "hedged_pnl": 355351.9608550975
         }
       ]
     },
@@ -7644,7 +7653,10 @@
           "conversion_value": 250000.0,
           "parity": 0.25,
           "conversion_premium": 2.372652450457908,
-          "bond_floor": 840222.2618254982
+          "bond_floor": 840222.2618254982,
+          "pnl": -339140.6664268436,
+          "hedge_pnl": 575707.012407892,
+          "hedged_pnl": 236566.34598104842
         },
         {
           "spot": 50.0,
@@ -7656,7 +7668,10 @@
           "conversion_value": 500000.0,
           "parity": 0.5,
           "conversion_premium": 0.7803589854088901,
-          "bond_floor": 840222.2618254982
+          "bond_floor": 840222.2618254982,
+          "pnl": -292124.2863368755,
+          "hedge_pnl": 383804.6749385947,
+          "hedged_pnl": 91680.38860171917
         },
         {
           "spot": 75.0,
@@ -7668,7 +7683,10 @@
           "conversion_value": 750000.0,
           "parity": 0.75,
           "conversion_premium": 0.3457575214865809,
-          "bond_floor": 840222.2618254982
+          "bond_floor": 840222.2618254982,
+          "pnl": -172985.6379263848,
+          "hedge_pnl": 191902.33746929734,
+          "hedged_pnl": 18916.699542912538
         },
         {
           "spot": 100.0,
@@ -7680,7 +7698,10 @@
           "conversion_value": 1000000.0,
           "parity": 1.0,
           "conversion_premium": 0.18230377904132045,
-          "bond_floor": 840222.2618254982
+          "bond_floor": 840222.2618254982,
+          "pnl": 0.0,
+          "hedge_pnl": 0.0,
+          "hedged_pnl": 0.0
         },
         {
           "spot": 125.0,
@@ -7692,7 +7713,10 @@
           "conversion_value": 1250000.0,
           "parity": 1.25,
           "conversion_premium": 0.11014248609911159,
-          "bond_floor": 840222.2618254982
+          "bond_floor": 840222.2618254982,
+          "pnl": 205374.32858256903,
+          "hedge_pnl": -191902.33746929734,
+          "hedged_pnl": 13471.99111327168
         },
         {
           "spot": 150.0,
@@ -7704,7 +7728,10 @@
           "conversion_value": 1500000.0,
           "parity": 1.5,
           "conversion_premium": 0.07438817985867918,
-          "bond_floor": 840222.2618254982
+          "bond_floor": 840222.2618254982,
+          "pnl": 429278.49074669834,
+          "hedge_pnl": -383804.6749385947,
+          "hedged_pnl": 45473.81580810365
         },
         {
           "spot": 200.0,
@@ -7716,7 +7743,10 @@
           "conversion_value": 2000000.0,
           "parity": 2.0,
           "conversion_premium": 0.04326375233522972,
-          "bond_floor": 840222.2618254982
+          "bond_floor": 840222.2618254982,
+          "pnl": 904223.725629139,
+          "hedge_pnl": -767609.3498771894,
+          "hedged_pnl": 136614.3757519496
         },
         {
           "spot": 300.0,
@@ -7728,7 +7758,10 @@
           "conversion_value": 3000000.0,
           "parity": 3.0,
           "conversion_premium": 0.02429147988359892,
-          "bond_floor": 840222.2618254982
+          "bond_floor": 840222.2618254982,
+          "pnl": 1890570.6606094763,
+          "hedge_pnl": -1535218.6997543788,
+          "hedged_pnl": 355351.9608550975
         }
       ]
     }
@@ -7861,7 +7894,7 @@
     "i_spread": 2.049392534031469e-5
   },
   "default_risk": {
-    "market": "{\"schema_version\":1,\"curves\":[{\"type\":\"hazard\",\"id\":\"HY-CREDIT\",\"base\":\"2024-01-15\",\"day_count\":\"act_360\",\"recovery_rate\":0.4,\"knot_points\":[[0.9444444444444444,0.013243372350766945],[2.9722222222222223,0.02077557869209877],[5.002777777777778,0.02727226377079914],[7.030555555555556,0.03184841657331158],[10.075,0.031119897512724305]],\"issuer\":\"Issuer-A\",\"seniority\":\"senior\",\"currency\":\"USD\",\"hazard_calibration\":{\"hazard_params\":{\"base_date\":\"2024-01-15\",\"currency\":\"USD\",\"curve_id\":\"HY-CREDIT\",\"discount_curve_id\":\"USD-OIS\",\"entity\":\"Issuer-A\",\"method\":\"bootstrap\",\"notional\":1.0,\"recovery_rate\":0.4,\"seniority\":\"senior\"},\"calibration_inputs\":[{\"quote\":{\"convention\":{\"currency\":\"USD\",\"doc_clause\":\"isda_na\"},\"entity\":\"Issuer-A\",\"id\":\"ISSUER-A-CDS-1Y\",\"pillar\":{\"tenor\":{\"count\":1,\"unit\":\"years\"}},\"recovery_rate\":0.4,\"spread_bp\":80.0,\"type\":\"cds_par_spread\"},\"pillar_date\":\"2024-12-20\",\"pillar_time\":0.9444444444444444},{\"quote\":{\"convention\":{\"currency\":\"USD\",\"doc_clause\":\"isda_na\"},\"entity\":\"Issuer-A\",\"id\":\"ISSUER-A-CDS-3Y\",\"pillar\":{\"tenor\":{\"count\":3,\"unit\":\"years\"}},\"recovery_rate\":0.4,\"spread_bp\":110.0,\"type\":\"cds_par_spread\"},\"pillar_date\":\"2026-12-20\",\"pillar_time\":2.9722222222222223},{\"quote\":{\"convention\":{\"currency\":\"USD\",\"doc_clause\":\"isda_na\"},\"entity\":\"Issuer-A\",\"id\":\"ISSUER-A-CDS-5Y\",\"pillar\":{\"tenor\":{\"count\":5,\"unit\":\"years\"}},\"recovery_rate\":0.4,\"spread_bp\":130.0,\"type\":\"cds_par_spread\"},\"pillar_date\":\"2028-12-20\",\"pillar_time\":5.002777777777778},{\"quote\":{\"convention\":{\"currency\":\"USD\",\"doc_clause\":\"isda_na\"},\"entity\":\"Issuer-A\",\"id\":\"ISSUER-A-CDS-7Y\",\"pillar\":{\"tenor\":{\"count\":7,\"unit\":\"years\"}},\"recovery_rate\":0.4,\"spread_bp\":145.0,\"type\":\"cds_par_spread\"},\"pillar_date\":\"2030-12-20\",\"pillar_time\":7.030555555555556},{\"quote\":{\"convention\":{\"currency\":\"USD\",\"doc_clause\":\"isda_na\"},\"entity\":\"Issuer-A\",\"id\":\"ISSUER-A-CDS-10Y\",\"pillar\":{\"tenor\":{\"count\":10,\"unit\":\"years\"}},\"recovery_rate\":0.4,\"spread_bp\":155.0,\"type\":\"cds_par_spread\"},\"pillar_date\":\"2033-12-20\",\"pillar_time\":10.075}],\"spread_risk_inputs\":[{\"quote\":{\"convention\":{\"currency\":\"USD\",\"doc_clause\":\"isda_na\"},\"entity\":\"Issuer-A\",\"id\":\"ISSUER-A-CDS-1Y\",\"pillar\":{\"tenor\":{\"count\":1,\"unit\":\"years\"}},\"recovery_rate\":0.4,\"spread_bp\":80.0,\"type\":\"cds_par_spread\"},\"pillar_date\":\"2024-12-20\",\"pillar_time\":0.9444444444444444},{\"quote\":{\"convention\":{\"currency\":\"USD\",\"doc_clause\":\"isda_na\"},\"entity\":\"Issuer-A\",\"id\":\"ISSUER-A-CDS-3Y\",\"pillar\":{\"tenor\":{\"count\":3,\"unit\":\"years\"}},\"recovery_rate\":0.4,\"spread_bp\":110.0,\"type\":\"cds_par_spread\"},\"pillar_date\":\"2026-12-20\",\"pillar_time\":2.9722222222222223},{\"quote\":{\"convention\":{\"currency\":\"USD\",\"doc_clause\":\"isda_na\"},\"entity\":\"Issuer-A\",\"id\":\"ISSUER-A-CDS-5Y\",\"pillar\":{\"tenor\":{\"count\":5,\"unit\":\"years\"}},\"recovery_rate\":0.4,\"spread_bp\":130.0,\"type\":\"cds_par_spread\"},\"pillar_date\":\"2028-12-20\",\"pillar_time\":5.002777777777778},{\"quote\":{\"convention\":{\"currency\":\"USD\",\"doc_clause\":\"isda_na\"},\"entity\":\"Issuer-A\",\"id\":\"ISSUER-A-CDS-7Y\",\"pillar\":{\"tenor\":{\"count\":7,\"unit\":\"years\"}},\"recovery_rate\":0.4,\"spread_bp\":145.0,\"type\":\"cds_par_spread\"},\"pillar_date\":\"2030-12-20\",\"pillar_time\":7.030555555555556},{\"quote\":{\"convention\":{\"currency\":\"USD\",\"doc_clause\":\"isda_na\"},\"entity\":\"Issuer-A\",\"id\":\"ISSUER-A-CDS-10Y\",\"pillar\":{\"tenor\":{\"count\":10,\"unit\":\"years\"}},\"recovery_rate\":0.4,\"spread_bp\":155.0,\"type\":\"cds_par_spread\"},\"pillar_date\":\"2033-12-20\",\"pillar_time\":10.075}],\"calibration_config\":{\"compute_diagnostics\":false,\"discount_curve\":{\"bootstrap_seed_global_solve\":true,\"df_hard_max\":1000000.0,\"df_hard_min\":1e-12,\"jacobian_step_size\":1e-6,\"min_scan_grid_points\":20,\"scan_grid_points\":48,\"scan_grid_step\":0.0001,\"validation_tolerance\":1e-8,\"weighting_scheme\":\"sqrt_time\"},\"fail_on_bad_fit\":true,\"forward_curve\":{\"validation_tolerance\":1e-8,\"weighting_scheme\":\"sqrt_time\"},\"hazard_curve\":{\"hazard_hard_max\":10.0,\"hazard_hard_min\":0.0,\"validation_tolerance\":1e-8,\"weighting_scheme\":\"sqrt_time\"},\"inflation_curve\":{\"cpi_hard_max\":10000.0,\"cpi_hard_min\":1.0,\"validation_tolerance\":1e-8,\"weighting_scheme\":\"sqrt_time\"},\"rate_bounds\":{\"max_rate\":0.5,\"min_rate\":-0.02},\"rate_bounds_policy\":\"auto_currency\",\"solver\":{\"max_iterations\":100,\"tolerance\":1e-12},\"use_parallel\":false,\"validation\":{\"allow_negative_rates\":false,\"check_arbitrage\":true,\"check_forward_positivity\":true,\"check_monotonicity\":true,\"max_cpi_growth\":0.5,\"max_forward_rate\":0.5,\"max_fwd_inflation\":0.5,\"max_hazard_rate\":null,\"max_volatility\":5.0,\"min_cpi_growth\":-0.1,\"min_forward_rate\":-0.01,\"min_fwd_inflation\":-0.2,\"minimum_lgd_for_hazard_guess\":1e-6,\"recovery_rate_abs_tolerance\":1e-12,\"tolerance\":1e-10},\"validation_mode\":\"error\",\"vol_surface\":{\"validation_tolerance\":0.001}}},\"fx_policy\":null},{\"type\":\"discount\",\"id\":\"USD-OIS\",\"base\":\"2024-01-15\",\"day_count\":\"act_365f\",\"knot_points\":[[0.0,1.0],[0.09863013698630137,0.9947766620801063],[0.2547945205479452,0.986738960910069],[1.021917808219178,0.9497816793014225],[2.021917808219178,0.9067031053229492],[5.016438356164383,0.8002486991276995],[10.01917808219178,0.6684082598389162]],\"interp_style\":\"log_linear\",\"extrapolation\":\"extend\",\"rate_calibration\":{\"execution\":{\"bindings\":[{\"quote_id\":\"USD-SOFR-DEP-1M\",\"pillar_date\":\"2024-02-20\",\"pillar_time\":0.09863013698630137},{\"quote_id\":\"USD-SOFR-DEP-3M\",\"pillar_date\":\"2024-04-17\",\"pillar_time\":0.2547945205479452},{\"quote_id\":\"USD-OIS-SWAP-1Y\",\"pillar_date\":\"2025-01-22\",\"pillar_time\":1.021917808219178},{\"quote_id\":\"USD-OIS-SWAP-2Y\",\"pillar_date\":\"2026-01-22\",\"pillar_time\":2.021917808219178},{\"quote_id\":\"USD-OIS-SWAP-5Y\",\"pillar_date\":\"2029-01-19\",\"pillar_time\":5.016438356164383},{\"quote_id\":\"USD-OIS-SWAP-10Y\",\"pillar_date\":\"2034-01-19\",\"pillar_time\":10.01917808219178}],\"step_params\":{\"base_date\":\"2024-01-15\",\"conventions\":{\"curve_day_count\":null,\"ois_compounding\":null},\"currency\":\"USD\",\"curve_id\":\"USD-OIS\",\"extrapolation\":\"extend\",\"interpolation\":\"log_linear\",\"kind\":\"discount\",\"method\":\"bootstrap\",\"overnight_projection\":{\"index_id\":\"USD-SOFR-OIS\",\"projection_curve_id\":\"USD-OIS\"},\"pricing_forward_id\":null},\"calibration_config\":{\"compute_diagnostics\":false,\"discount_curve\":{\"bootstrap_seed_global_solve\":true,\"df_hard_max\":1000000.0,\"df_hard_min\":1e-12,\"jacobian_step_size\":1e-6,\"min_scan_grid_points\":20,\"scan_grid_points\":48,\"scan_grid_step\":0.0001,\"validation_tolerance\":1e-8,\"weighting_scheme\":\"sqrt_time\"},\"fail_on_bad_fit\":true,\"forward_curve\":{\"validation_tolerance\":1e-8,\"weighting_scheme\":\"sqrt_time\"},\"hazard_curve\":{\"hazard_hard_max\":10.0,\"hazard_hard_min\":0.0,\"validation_tolerance\":1e-8,\"weighting_scheme\":\"sqrt_time\"},\"inflation_curve\":{\"cpi_hard_max\":10000.0,\"cpi_hard_min\":1.0,\"validation_tolerance\":1e-8,\"weighting_scheme\":\"sqrt_time\"},\"rate_bounds\":{\"max_rate\":0.5,\"min_rate\":-0.02},\"rate_bounds_policy\":\"auto_currency\",\"solver\":{\"max_iterations\":100,\"tolerance\":1e-12},\"use_parallel\":false,\"validation\":{\"allow_negative_rates\":false,\"check_arbitrage\":true,\"check_forward_positivity\":true,\"check_monotonicity\":true,\"max_cpi_growth\":0.5,\"max_forward_rate\":0.5,\"max_fwd_inflation\":0.5,\"max_hazard_rate\":null,\"max_volatility\":5.0,\"min_cpi_growth\":-0.1,\"min_forward_rate\":-0.01,\"min_fwd_inflation\":-0.2,\"minimum_lgd_for_hazard_guess\":1e-6,\"recovery_rate_abs_tolerance\":1e-12,\"tolerance\":1e-10},\"validation_mode\":\"error\",\"vol_surface\":{\"validation_tolerance\":0.001}},\"accepted\":true},\"currency\":\"USD\",\"method\":\"bootstrap\",\"curve_day_count\":\"act_365f\",\"ois_compounding\":null,\"role\":{\"linked_overnight\":{\"discount_curve_id\":\"USD-OIS\",\"projection_curve_id\":\"USD-OIS\",\"index_id\":\"USD-SOFR-OIS\"}},\"quotes\":[{\"deposit\":{\"index_id\":\"USD-SOFR-OIS\",\"pillar\":{\"tenor\":{\"count\":1,\"unit\":\"months\"}},\"rate\":0.0525}},{\"deposit\":{\"index_id\":\"USD-SOFR-OIS\",\"pillar\":{\"tenor\":{\"count\":3,\"unit\":\"months\"}},\"rate\":0.052}},{\"swap\":{\"index_id\":\"USD-SOFR-OIS\",\"pillar\":{\"tenor\":{\"count\":1,\"unit\":\"years\"}},\"rate\":0.051,\"spread_decimal\":null}},{\"swap\":{\"index_id\":\"USD-SOFR-OIS\",\"pillar\":{\"tenor\":{\"count\":2,\"unit\":\"years\"}},\"rate\":0.049,\"spread_decimal\":null}},{\"swap\":{\"index_id\":\"USD-SOFR-OIS\",\"pillar\":{\"tenor\":{\"count\":5,\"unit\":\"years\"}},\"rate\":0.045,\"spread_decimal\":null}},{\"swap\":{\"index_id\":\"USD-SOFR-OIS\",\"pillar\":{\"tenor\":{\"count\":10,\"unit\":\"years\"}},\"rate\":0.041,\"spread_decimal\":null}}]},\"fx_policy\":null},{\"type\":\"discount\",\"id\":\"USD-TREASURY\",\"base\":\"2024-01-15\",\"day_count\":\"act_365f\",\"knot_points\":[[0.0,1.0],[1.0,0.9607894391523232]],\"interp_style\":\"log_linear\",\"extrapolation\":\"extend\",\"rate_calibration\":null,\"fx_policy\":null}],\"overnight_projections\":{\"USD-OIS\":{\"index_id\":\"USD-SOFR-OIS\",\"projection_curve_id\":\"USD-OIS\"}},\"fx\":null,\"surfaces\":[],\"prices\":{},\"series\":[],\"inflation_indices\":[],\"dividends\":[],\"credit_indices\":[],\"fx_delta_vol_surfaces\":[],\"vol_cubes\":[],\"hierarchy\":null}",
+    "market": "{\"schema_version\":1,\"curves\":[{\"type\":\"hazard\",\"id\":\"HY-CREDIT\",\"base\":\"2024-01-15\",\"day_count\":\"act_360\",\"recovery_rate\":0.4,\"knot_points\":[[0.9444444444444444,0.013243372350766934],[2.9722222222222223,0.020775578692098777],[5.002777777777778,0.027272263770799127],[7.030555555555556,0.03184841657331162],[10.075,0.031119897512724305]],\"issuer\":\"Issuer-A\",\"seniority\":\"senior\",\"currency\":\"USD\",\"hazard_calibration\":{\"hazard_params\":{\"base_date\":\"2024-01-15\",\"currency\":\"USD\",\"curve_id\":\"HY-CREDIT\",\"discount_curve_id\":\"USD-OIS\",\"entity\":\"Issuer-A\",\"method\":\"bootstrap\",\"notional\":1.0,\"recovery_rate\":0.4,\"seniority\":\"senior\"},\"calibration_inputs\":[{\"quote\":{\"convention\":{\"currency\":\"USD\",\"doc_clause\":\"isda_na\"},\"entity\":\"Issuer-A\",\"id\":\"ISSUER-A-CDS-1Y\",\"pillar\":{\"tenor\":{\"count\":1,\"unit\":\"years\"}},\"recovery_rate\":0.4,\"spread_bp\":80.0,\"type\":\"cds_par_spread\"},\"pillar_date\":\"2024-12-20\",\"pillar_time\":0.9444444444444444},{\"quote\":{\"convention\":{\"currency\":\"USD\",\"doc_clause\":\"isda_na\"},\"entity\":\"Issuer-A\",\"id\":\"ISSUER-A-CDS-3Y\",\"pillar\":{\"tenor\":{\"count\":3,\"unit\":\"years\"}},\"recovery_rate\":0.4,\"spread_bp\":110.0,\"type\":\"cds_par_spread\"},\"pillar_date\":\"2026-12-20\",\"pillar_time\":2.9722222222222223},{\"quote\":{\"convention\":{\"currency\":\"USD\",\"doc_clause\":\"isda_na\"},\"entity\":\"Issuer-A\",\"id\":\"ISSUER-A-CDS-5Y\",\"pillar\":{\"tenor\":{\"count\":5,\"unit\":\"years\"}},\"recovery_rate\":0.4,\"spread_bp\":130.0,\"type\":\"cds_par_spread\"},\"pillar_date\":\"2028-12-20\",\"pillar_time\":5.002777777777778},{\"quote\":{\"convention\":{\"currency\":\"USD\",\"doc_clause\":\"isda_na\"},\"entity\":\"Issuer-A\",\"id\":\"ISSUER-A-CDS-7Y\",\"pillar\":{\"tenor\":{\"count\":7,\"unit\":\"years\"}},\"recovery_rate\":0.4,\"spread_bp\":145.0,\"type\":\"cds_par_spread\"},\"pillar_date\":\"2030-12-20\",\"pillar_time\":7.030555555555556},{\"quote\":{\"convention\":{\"currency\":\"USD\",\"doc_clause\":\"isda_na\"},\"entity\":\"Issuer-A\",\"id\":\"ISSUER-A-CDS-10Y\",\"pillar\":{\"tenor\":{\"count\":10,\"unit\":\"years\"}},\"recovery_rate\":0.4,\"spread_bp\":155.0,\"type\":\"cds_par_spread\"},\"pillar_date\":\"2033-12-20\",\"pillar_time\":10.075}],\"spread_risk_inputs\":[{\"quote\":{\"convention\":{\"currency\":\"USD\",\"doc_clause\":\"isda_na\"},\"entity\":\"Issuer-A\",\"id\":\"ISSUER-A-CDS-1Y\",\"pillar\":{\"tenor\":{\"count\":1,\"unit\":\"years\"}},\"recovery_rate\":0.4,\"spread_bp\":80.0,\"type\":\"cds_par_spread\"},\"pillar_date\":\"2024-12-20\",\"pillar_time\":0.9444444444444444},{\"quote\":{\"convention\":{\"currency\":\"USD\",\"doc_clause\":\"isda_na\"},\"entity\":\"Issuer-A\",\"id\":\"ISSUER-A-CDS-3Y\",\"pillar\":{\"tenor\":{\"count\":3,\"unit\":\"years\"}},\"recovery_rate\":0.4,\"spread_bp\":110.0,\"type\":\"cds_par_spread\"},\"pillar_date\":\"2026-12-20\",\"pillar_time\":2.9722222222222223},{\"quote\":{\"convention\":{\"currency\":\"USD\",\"doc_clause\":\"isda_na\"},\"entity\":\"Issuer-A\",\"id\":\"ISSUER-A-CDS-5Y\",\"pillar\":{\"tenor\":{\"count\":5,\"unit\":\"years\"}},\"recovery_rate\":0.4,\"spread_bp\":130.0,\"type\":\"cds_par_spread\"},\"pillar_date\":\"2028-12-20\",\"pillar_time\":5.002777777777778},{\"quote\":{\"convention\":{\"currency\":\"USD\",\"doc_clause\":\"isda_na\"},\"entity\":\"Issuer-A\",\"id\":\"ISSUER-A-CDS-7Y\",\"pillar\":{\"tenor\":{\"count\":7,\"unit\":\"years\"}},\"recovery_rate\":0.4,\"spread_bp\":145.0,\"type\":\"cds_par_spread\"},\"pillar_date\":\"2030-12-20\",\"pillar_time\":7.030555555555556},{\"quote\":{\"convention\":{\"currency\":\"USD\",\"doc_clause\":\"isda_na\"},\"entity\":\"Issuer-A\",\"id\":\"ISSUER-A-CDS-10Y\",\"pillar\":{\"tenor\":{\"count\":10,\"unit\":\"years\"}},\"recovery_rate\":0.4,\"spread_bp\":155.0,\"type\":\"cds_par_spread\"},\"pillar_date\":\"2033-12-20\",\"pillar_time\":10.075}],\"calibration_config\":{\"compute_diagnostics\":false,\"discount_curve\":{\"bootstrap_seed_global_solve\":true,\"df_hard_max\":1000000.0,\"df_hard_min\":1e-12,\"jacobian_step_size\":1e-6,\"min_scan_grid_points\":20,\"scan_grid_points\":48,\"scan_grid_step\":0.0001,\"validation_tolerance\":1e-8,\"weighting_scheme\":\"sqrt_time\"},\"fail_on_bad_fit\":true,\"forward_curve\":{\"validation_tolerance\":1e-8,\"weighting_scheme\":\"sqrt_time\"},\"hazard_curve\":{\"hazard_hard_max\":10.0,\"hazard_hard_min\":0.0,\"validation_tolerance\":1e-8,\"weighting_scheme\":\"sqrt_time\"},\"inflation_curve\":{\"cpi_hard_max\":10000.0,\"cpi_hard_min\":1.0,\"validation_tolerance\":1e-8,\"weighting_scheme\":\"sqrt_time\"},\"rate_bounds\":{\"max_rate\":0.5,\"min_rate\":-0.02},\"rate_bounds_policy\":\"auto_currency\",\"solver\":{\"max_iterations\":100,\"tolerance\":1e-12},\"use_parallel\":false,\"validation\":{\"allow_negative_rates\":false,\"check_arbitrage\":true,\"check_forward_positivity\":true,\"check_monotonicity\":true,\"max_cpi_growth\":0.5,\"max_forward_rate\":0.5,\"max_fwd_inflation\":0.5,\"max_hazard_rate\":null,\"max_volatility\":5.0,\"min_cpi_growth\":-0.1,\"min_forward_rate\":-0.01,\"min_fwd_inflation\":-0.2,\"minimum_lgd_for_hazard_guess\":1e-6,\"recovery_rate_abs_tolerance\":1e-12,\"tolerance\":1e-10},\"validation_mode\":\"error\",\"vol_surface\":{\"validation_tolerance\":0.001}}},\"fx_policy\":null},{\"type\":\"discount\",\"id\":\"USD-OIS\",\"base\":\"2024-01-15\",\"day_count\":\"act_365f\",\"knot_points\":[[0.0,1.0],[0.09863013698630137,0.9947766620801063],[0.2547945205479452,0.986738960910069],[1.021917808219178,0.9497816793014181],[2.021917808219178,0.9067031053229487],[5.016438356164383,0.8002486991276946],[10.01917808219178,0.6684082598389168]],\"interp_style\":\"log_linear\",\"extrapolation\":\"extend\",\"rate_calibration\":{\"execution\":{\"bindings\":[{\"quote_id\":\"USD-SOFR-DEP-1M\",\"pillar_date\":\"2024-02-20\",\"pillar_time\":0.09863013698630137},{\"quote_id\":\"USD-SOFR-DEP-3M\",\"pillar_date\":\"2024-04-17\",\"pillar_time\":0.2547945205479452},{\"quote_id\":\"USD-OIS-SWAP-1Y\",\"pillar_date\":\"2025-01-22\",\"pillar_time\":1.021917808219178},{\"quote_id\":\"USD-OIS-SWAP-2Y\",\"pillar_date\":\"2026-01-22\",\"pillar_time\":2.021917808219178},{\"quote_id\":\"USD-OIS-SWAP-5Y\",\"pillar_date\":\"2029-01-19\",\"pillar_time\":5.016438356164383},{\"quote_id\":\"USD-OIS-SWAP-10Y\",\"pillar_date\":\"2034-01-19\",\"pillar_time\":10.01917808219178}],\"step_params\":{\"base_date\":\"2024-01-15\",\"conventions\":{\"curve_day_count\":null,\"ois_compounding\":null},\"currency\":\"USD\",\"curve_id\":\"USD-OIS\",\"extrapolation\":\"extend\",\"interpolation\":\"log_linear\",\"kind\":\"discount\",\"method\":\"bootstrap\",\"overnight_projection\":{\"index_id\":\"USD-SOFR-OIS\",\"projection_curve_id\":\"USD-OIS\"},\"pricing_forward_id\":null},\"calibration_config\":{\"compute_diagnostics\":false,\"discount_curve\":{\"bootstrap_seed_global_solve\":true,\"df_hard_max\":1000000.0,\"df_hard_min\":1e-12,\"jacobian_step_size\":1e-6,\"min_scan_grid_points\":20,\"scan_grid_points\":48,\"scan_grid_step\":0.0001,\"validation_tolerance\":1e-8,\"weighting_scheme\":\"sqrt_time\"},\"fail_on_bad_fit\":true,\"forward_curve\":{\"validation_tolerance\":1e-8,\"weighting_scheme\":\"sqrt_time\"},\"hazard_curve\":{\"hazard_hard_max\":10.0,\"hazard_hard_min\":0.0,\"validation_tolerance\":1e-8,\"weighting_scheme\":\"sqrt_time\"},\"inflation_curve\":{\"cpi_hard_max\":10000.0,\"cpi_hard_min\":1.0,\"validation_tolerance\":1e-8,\"weighting_scheme\":\"sqrt_time\"},\"rate_bounds\":{\"max_rate\":0.5,\"min_rate\":-0.02},\"rate_bounds_policy\":\"auto_currency\",\"solver\":{\"max_iterations\":100,\"tolerance\":1e-12},\"use_parallel\":false,\"validation\":{\"allow_negative_rates\":false,\"check_arbitrage\":true,\"check_forward_positivity\":true,\"check_monotonicity\":true,\"max_cpi_growth\":0.5,\"max_forward_rate\":0.5,\"max_fwd_inflation\":0.5,\"max_hazard_rate\":null,\"max_volatility\":5.0,\"min_cpi_growth\":-0.1,\"min_forward_rate\":-0.01,\"min_fwd_inflation\":-0.2,\"minimum_lgd_for_hazard_guess\":1e-6,\"recovery_rate_abs_tolerance\":1e-12,\"tolerance\":1e-10},\"validation_mode\":\"error\",\"vol_surface\":{\"validation_tolerance\":0.001}},\"accepted\":true},\"currency\":\"USD\",\"method\":\"bootstrap\",\"curve_day_count\":\"act_365f\",\"ois_compounding\":null,\"role\":{\"linked_overnight\":{\"discount_curve_id\":\"USD-OIS\",\"projection_curve_id\":\"USD-OIS\",\"index_id\":\"USD-SOFR-OIS\"}},\"quotes\":[{\"deposit\":{\"index_id\":\"USD-SOFR-OIS\",\"pillar\":{\"tenor\":{\"count\":1,\"unit\":\"months\"}},\"rate\":0.0525}},{\"deposit\":{\"index_id\":\"USD-SOFR-OIS\",\"pillar\":{\"tenor\":{\"count\":3,\"unit\":\"months\"}},\"rate\":0.052}},{\"swap\":{\"index_id\":\"USD-SOFR-OIS\",\"pillar\":{\"tenor\":{\"count\":1,\"unit\":\"years\"}},\"rate\":0.051,\"spread_decimal\":null}},{\"swap\":{\"index_id\":\"USD-SOFR-OIS\",\"pillar\":{\"tenor\":{\"count\":2,\"unit\":\"years\"}},\"rate\":0.049,\"spread_decimal\":null}},{\"swap\":{\"index_id\":\"USD-SOFR-OIS\",\"pillar\":{\"tenor\":{\"count\":5,\"unit\":\"years\"}},\"rate\":0.045,\"spread_decimal\":null}},{\"swap\":{\"index_id\":\"USD-SOFR-OIS\",\"pillar\":{\"tenor\":{\"count\":10,\"unit\":\"years\"}},\"rate\":0.041,\"spread_decimal\":null}}]},\"fx_policy\":null},{\"type\":\"discount\",\"id\":\"USD-TREASURY\",\"base\":\"2024-01-15\",\"day_count\":\"act_365f\",\"knot_points\":[[0.0,1.0],[1.0,0.9607894391523232]],\"interp_style\":\"log_linear\",\"extrapolation\":\"extend\",\"rate_calibration\":null,\"fx_policy\":null}],\"overnight_projections\":{\"USD-OIS\":{\"index_id\":\"USD-SOFR-OIS\",\"projection_curve_id\":\"USD-OIS\"}},\"fx\":null,\"surfaces\":[{\"id\":\"CDSOPT-VOL\",\"expiries\":[1.0],\"secondary_values\":[1.0],\"secondary_axis\":\"strike\",\"quote_type\":\"black_lognormal\",\"interpolation_mode\":\"vol\",\"flat\":true,\"vols_row_major\":[0.3]}],\"prices\":{},\"series\":[],\"inflation_indices\":[],\"dividends\":[],\"credit_indices\":[],\"fx_delta_vol_surfaces\":[],\"vol_cubes\":[],\"hierarchy\":null}",
     "as_of": "2024-01-15",
     "cases": {
       "Bond": {
@@ -7878,6 +7911,11 @@
         "json": "{\"schema\": \"finstack_quant.instrument/1\", \"instrument\": {\"type\": \"revolving_credit\", \"spec\": {\"id\": \"RCF-USD-3Y\", \"commitment\": {\"amount\": \"50000000\", \"currency\": \"USD\"}, \"commitment_steps\": [], \"margin_steps\": [], \"lc\": null, \"scheduled_fees\": [], \"oid_eir\": null, \"drawn\": {\"amount\": \"10000000\", \"currency\": \"USD\"}, \"issue_date\": \"2024-01-01\", \"maturity\": \"2027-01-01\", \"rate\": {\"fixed\": {\"rate\": 0.05}}, \"day_count\": \"act_360\", \"yield_basis\": \"act_360\", \"frequency\": {\"count\": 3, \"unit\": \"months\"}, \"quote_compounding\": {\"periodic\": 4}, \"fees\": {\"upfront_fee\": null, \"commitment_fee_tiers\": [{\"threshold\": \"0\", \"bp\": \"25\"}], \"usage_fee_tiers\": [{\"threshold\": \"0\", \"bp\": \"10\"}], \"facility_fee_bp\": 5.0, \"steps\": []}, \"draw_repay_spec\": {\"deterministic\": [{\"date\": \"2024-03-01\", \"amount\": {\"amount\": \"5000000\", \"currency\": \"USD\"}, \"is_draw\": true}, {\"date\": \"2025-06-01\", \"amount\": {\"amount\": \"3000000\", \"currency\": \"USD\"}, \"is_draw\": false}]}, \"discount_curve_id\": \"USD-OIS\", \"credit_curve_id\": \"HY-CREDIT\", \"recovery_rate\": 0.0, \"leq\": 0.0, \"stub\": \"short_front\", \"business_day_convention\": \"modified_following\", \"calendar_id\": \"usny\", \"payment_lag_days\": 0, \"settlement_days\": 0, \"attributes\": {}}}}",
         "recovery01": -4528.847423771396,
         "jump_to_default": -9844400.771584805
+      },
+      "CdsOption": {
+        "json": "{\"schema\": \"finstack_quant.instrument/1\", \"instrument\": {\"type\": \"cds_option\", \"spec\": {\"id\": \"CDSOPT-CALL-CORP-5Y\", \"strike\": {\"spread\": \"0.01\"}, \"option_type\": \"call\", \"expiry\": \"2025-06-20\", \"underlying_maturity\": \"2030-06-20\", \"notional\": {\"amount\": \"10000000\", \"currency\": \"USD\"}, \"settlement\": \"cash\", \"protection_start_convention\": \"spot\", \"knockout\": false, \"recovery_rate\": 0.4, \"discount_curve_id\": \"USD-OIS\", \"credit_curve_id\": \"HY-CREDIT\", \"vol_surface_id\": \"CDSOPT-VOL\", \"underlying_convention\": \"isda_na\", \"attributes\": {}, \"underlying_is_index\": false, \"index_factor\": 1.0, \"realized_loss\": 0.0, \"coupon_bp\": null}}}",
+        "recovery01": -273.687270766706,
+        "jump_to_default": 5227972.928272499
       }
     },
     "not_hazard_priced": "{\"schema\":\"finstack_quant.instrument/1\",\"instrument\":{\"type\":\"bond\",\"spec\":{\"id\":\"US912828XG33\",\"notional\":{\"amount\":\"1000000\",\"currency\":\"USD\"},\"issue_date\":\"2024-01-15\",\"maturity\":\"2034-01-15\",\"cashflow_spec\":{\"fixed\":{\"coupon_type\":\"cash\",\"rate\":\"0.0425\",\"frequency\":{\"count\":6,\"unit\":\"months\"},\"day_count\":\"act_act_isma\",\"business_day_convention\":\"following\",\"calendar_id\":\"usny\",\"stub\":\"short_front\",\"end_of_month\":false,\"payment_lag_days\":0}},\"quote_compounding\":{\"periodic\":2},\"discount_curve_id\":\"USD-TREASURY\",\"credit_curve_id\":null,\"call_put\":null,\"attributes\":{},\"settlement_days\":1,\"settlement_calendar_id\":\"ficc_gsd\",\"ex_coupon_days\":0,\"ex_coupon_calendar_id\":\"usny\"}}}"

@@ -27,24 +27,10 @@ impl PyPathSummary {
     pub(super) fn from_inner(inner: PathSummary) -> Self {
         Self { inner }
     }
-}
 
-#[pymethods]
-impl PyPathSummary {
-    #[doc = pydoc!("finstack_quant.models.monte_carlo._results", "PathSummary.to_numpy")]
-    fn to_numpy<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyArray3<f64>>> {
-        let shape = self.inner.validate().map_err(crate::errors::core_to_py)?;
-        PyArray1::from_vec(py, self.inner.values.clone()).reshape(shape)
-    }
-
-    #[doc = pydoc!("finstack_quant.models.monte_carlo._results", "PathSummary.terminal_values")]
-    #[pyo3(signature = (factor=None))]
-    fn terminal_values<'py>(
-        &self,
-        py: Python<'py>,
-        factor: Option<&Bound<'_, PyAny>>,
-    ) -> PyResult<Bound<'py, PyArray1<f64>>> {
-        let index = match factor {
+    /// Resolve an optional factor name or index to a column (first factor when omitted).
+    fn factor_index(&self, factor: Option<&Bound<'_, PyAny>>) -> PyResult<usize> {
+        Ok(match factor {
             None => 0,
             Some(factor) => match factor.extract::<String>() {
                 Ok(name) => self
@@ -66,13 +52,49 @@ impl PyPathSummary {
                         .ok_or_else(|| crate::errors::index_error("factor index out of bounds"))?
                 }
             },
-        };
+        })
+    }
+}
+
+#[pymethods]
+impl PyPathSummary {
+    #[doc = pydoc!("finstack_quant.models.monte_carlo._results", "PathSummary.to_numpy")]
+    fn to_numpy<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyArray3<f64>>> {
+        let shape = self.inner.validate().map_err(crate::errors::core_to_py)?;
+        PyArray1::from_vec(py, self.inner.values.clone()).reshape(shape)
+    }
+
+    #[doc = pydoc!("finstack_quant.models.monte_carlo._results", "PathSummary.terminal_values")]
+    #[pyo3(signature = (factor=None))]
+    fn terminal_values<'py>(
+        &self,
+        py: Python<'py>,
+        factor: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<Bound<'py, PyArray1<f64>>> {
+        let index = self.factor_index(factor)?;
         let values = self
             .inner
             .terminal_values(index)
             .map_err(crate::errors::core_to_py)?
             .ok_or_else(|| crate::errors::index_error("factor index out of bounds"))?;
         Ok(PyArray1::from_vec(py, values))
+    }
+
+    #[doc = pydoc!("finstack_quant.models.monte_carlo._results", "PathSummary.strong_error")]
+    #[pyo3(signature = (reference, factor=None))]
+    #[pyo3(text_signature = "($self, reference, factor=None)")]
+    fn strong_error(
+        &self,
+        reference: PyRef<'_, PyPathSummary>,
+        factor: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<f64> {
+        let index = self.factor_index(factor)?;
+        if index >= self.inner.dim {
+            return Err(crate::errors::index_error("factor index out of bounds"));
+        }
+        self.inner
+            .strong_error(&reference.inner, index)
+            .map_err(crate::errors::core_to_py)
     }
 
     fn __repr__(&self) -> String {
@@ -183,7 +205,7 @@ pub struct PyMoneyEstimate {
 }
 
 impl PyMoneyEstimate {
-    pub(super) fn from_inner(inner: MoneyEstimate) -> Self {
+    pub(crate) fn from_inner(inner: MoneyEstimate) -> Self {
         Self { inner }
     }
 }

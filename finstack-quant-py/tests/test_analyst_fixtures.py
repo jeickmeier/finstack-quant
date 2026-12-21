@@ -178,11 +178,13 @@ def test_history_flows_feed_dietz_linking_and_money_weighted_validation(fixtures
         (1_180_000.0, 1_350_000.0, 0.5164835164835165, 0.015904920038451457),
     ]
     returns = []
-    for event, (start, end, weight, expected) in zip(events, periods, strict=True):
+    for index, (event, (start, end, _weight, expected)) in enumerate(zip(events, periods, strict=True)):
         result = twrr_modified_dietz({
+            "start": grid[index],
+            "end": grid[index + 1],
             "beginning_market_value": start,
             "ending_market_value": end,
-            "cashflows": [{"amount": event["amount"], "fraction_of_period_remaining": weight}],
+            "cashflows": [{"date": event["date"], "amount": event["amount"]}],
         })
         assert result == pytest.approx(expected, abs=2e-17, rel=0)
         returns.append(result)

@@ -10,7 +10,8 @@
 //! * [`TwrrPeriod`] + [`twrr_modified_dietz`] — per-period return using
 //!   the Modified-Dietz approximation
 //!   `r = (EMV − BMV − Σ CF_i) / (BMV + Σ w_i · CF_i)`
-//!   where `w_i = (T − t_i) / T` is the day-weighted cashflow fraction.
+//!   where `w_i = (end − date_i) / (end − start)` is the calendar-day weight
+//!   of a dated cashflow.
 //!   This is the CFA / GIPS-standard sub-period return (GIPS 2020
 //!   Standard 2.A.6) when a true time-weighted return is not available
 //!   due to mid-period flows.
@@ -28,9 +29,9 @@
 //!
 //! All monetary quantities are `f64` in this module to match the rest
 //! of the `portfolio` crate's signatures (see workspace INVARIANTS.md
-//! — Decimal migration is tracked as a separate work item). Times are
-//! year-fractions produced by the caller's day-count convention; this
-//! module is day-count agnostic.
+//! — Decimal migration is tracked as a separate work item).
+//! Modified-Dietz flow weights are calendar-day fractions of the period;
+//! linking annualises on ACT/365F.
 //!
 //! ## Dietz vs XIRR cashflow signs
 //!
@@ -62,27 +63,34 @@ use finstack_quant_core::math::{growth, stats::exact};
 use finstack_quant_core::validation::validate_sorted_strict;
 use serde::{Deserialize, Serialize};
 
-/// A single sub-period of a portfolio, with the information needed to
+/// A single dated sub-period of a portfolio, with the information needed to
 /// compute a Modified-Dietz return.
 ///
-/// * `beginning_market_value` — portfolio PV at the period's start.
-/// * `ending_market_value` — portfolio PV at the period's end.
-/// * `cashflows` — external flows during the period. Each flow's
-///   `fraction_of_period_remaining` is the time from the flow to the
-///   period end divided by the total period length, i.e., the Dietz
-///   weight `w_i = (T − t_i) / T ∈ [0, 1]`. A flow *at the start* of
-///   the period has `w_i = 1`; a flow *at the end* has `w_i = 0`.
+/// * `start` / `end` — the period's opening and closing valuation dates.
+/// * `beginning_market_value` — portfolio PV at `start`.
+/// * `ending_market_value` — portfolio PV at `end`.
+/// * `cashflows` — dated external flows during the period. Each flow's Dietz
+///   weight is the share of the period left after it, in calendar days:
+///   `w_i = (end − date_i) / (end − start) ∈ [0, 1)`. Flows lie in
+///   `(start, end]`: the opening mark already includes start-date activity,
+///   and a flow on `end` has `w_i = 0`.
 ///
 /// On the wire `cashflows` may be omitted, meaning a period with no external
 /// flows; unknown keys are rejected.
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TwrrPeriod {
+    /// Opening valuation date of the period.
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
+    pub start: Date,
+    /// Closing valuation date of the period, strictly after `start`.
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
+    pub end: Date,
     /// PV at period start.
     pub beginning_market_value: f64,
     /// PV at period end.
     pub ending_market_value: f64,
-    /// External cashflows during the period.
+    /// External cashflows during the period, each dated within `(start, end]`.
     ///
     /// Sign convention: **positive** = contribution into the portfolio
     /// (capital added by the client); **negative** = withdrawal. This
@@ -94,18 +102,17 @@ pub struct TwrrPeriod {
     pub cashflows: Vec<DietzFlow>,
 }
 
-/// A single external cashflow within a TWRR sub-period.
+/// A single dated external cashflow within a TWRR sub-period.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DietzFlow {
+    /// Date the flow enters or leaves the portfolio, within the period.
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
+    pub date: Date,
     /// Signed flow amount from the portfolio's books: positive = contribution
     /// into the portfolio; negative = withdrawal. Opposite of
     /// [`DatedCashflow::amount`].
     pub amount: f64,
-    /// Day-weighted fraction of the period from the flow to period end,
-    /// `w = (T − t_flow) / T ∈ [0, 1]`. Flow at period start has `w = 1`;
-    /// flow at period end has `w = 0`.
-    pub fraction_of_period_remaining: f64,
 }
 
 /// Modified-Dietz per-period return.
@@ -116,15 +123,16 @@ pub struct DietzFlow {
 ///
 /// # Arguments
 ///
-/// * `period` - Beginning and ending market values plus signed external flows
-///   whose fractions specify the remaining portion of the measurement period.
+/// * `period` - Dated period with its beginning and ending market values and
+///   signed, dated external flows; each flow is weighted by the calendar days
+///   from its date to `end` over the days from `start` to `end`.
 ///
 /// # Errors
 ///
 /// Returns [`finstack_quant_core::Error::Input`] for nonfinite market values
 /// or flow amounts and [`finstack_quant_core::Error::Validation`] when:
-/// - a cashflow's `fraction_of_period_remaining` is non-finite or outside
-///   `[0, 1]` (weights are never silently clamped);
+/// - `end` is not strictly after `start`, or a cashflow is dated outside
+///   `(start, end]`;
 /// - the Dietz denominator (BMV adjusted for weighted cashflows) is
 ///   non-positive — a typical sign of an error-case portfolio (zero NAV
 ///   after redemptions, or mis-specified flows) where the return is not
@@ -140,17 +148,27 @@ pub fn twrr_modified_dietz(period: &TwrrPeriod) -> finstack_quant_core::Result<f
 
     // This scalar feeds a linker where -1 means an exact loss. Preserve the
     // original binary fractions through both flow netting and the final ratio.
+    if period.end <= period.start {
+        return Err(Error::Validation(format!(
+            "Modified-Dietz period end ({}) must be after its start ({})",
+            period.end, period.start
+        )));
+    }
+    let period_days = exact::rational((period.end - period.start).whole_days() as f64)?;
     let mut denominator = exact::rational(period.beginning_market_value)?;
     let mut numerator = exact::rational(period.ending_market_value)? - &denominator;
     for (index, flow) in period.cashflows.iter().enumerate() {
-        if !(0.0..=1.0).contains(&flow.fraction_of_period_remaining) {
+        if flow.date <= period.start || flow.date > period.end {
             return Err(Error::Validation(format!(
-                "Modified-Dietz cashflow {index} requires a finite weight in [0, 1]"
+                "Modified-Dietz cashflow {index} on {} lies outside the period ({}, {}]",
+                flow.date, period.start, period.end
             )));
         }
+        // Calendar-day weight (end − date) / (end − start), exact.
+        let weight = exact::rational((period.end - flow.date).whole_days() as f64)? / &period_days;
         let amount = exact::rational(flow.amount)?;
         numerator -= &amount;
-        denominator += amount * exact::rational(flow.fraction_of_period_remaining)?;
+        denominator += amount * weight;
     }
     if denominator <= num_rational::BigRational::zero() {
         return Err(Error::Validation(
@@ -407,8 +425,8 @@ mod tests {
     ///
     /// * BMV = 10 000 000
     /// * EMV = 10 500 000
-    /// * Single contribution of 1 000 000 at 40% of the way through
-    ///   the period (so w = 0.60).
+    /// * Single contribution of 1 000 000 on day 4 of a 10-day period
+    ///   (so w = 6/10 = 0.60).
     /// * Modified-Dietz:
     ///   `(10_500_000 − 10_000_000 − 1_000_000) / (10_000_000 + 0.60 · 1_000_000)`
     ///   `= −500_000 / 10_600_000`
@@ -416,11 +434,13 @@ mod tests {
     #[test]
     fn modified_dietz_matches_single_contribution_example() {
         let period = TwrrPeriod {
+            start: date!(2024 - 01 - 01),
+            end: date!(2024 - 01 - 11),
             beginning_market_value: 10_000_000.0,
             ending_market_value: 10_500_000.0,
             cashflows: vec![DietzFlow {
+                date: date!(2024 - 01 - 05),
                 amount: 1_000_000.0,
-                fraction_of_period_remaining: 0.60,
             }],
         };
         let r = twrr_modified_dietz(&period).expect("finite return");
@@ -435,6 +455,8 @@ mod tests {
     #[test]
     fn modified_dietz_no_flows_equals_simple_return() {
         let period = TwrrPeriod {
+            start: date!(2024 - 01 - 01),
+            end: date!(2024 - 01 - 11),
             beginning_market_value: 100.0,
             ending_market_value: 110.0,
             cashflows: vec![],
@@ -448,14 +470,14 @@ mod tests {
     #[test]
     fn twrr_period_wire_defaults_cashflows_and_rejects_unknown_keys() {
         let period: TwrrPeriod =
-            serde_json::from_str(r#"{"beginning_market_value":100.0,"ending_market_value":110.0}"#)
+            serde_json::from_str(r#"{"start":"2024-01-01","end":"2024-01-11","beginning_market_value":100.0,"ending_market_value":110.0}"#)
                 .expect("cashflows defaults to empty");
         assert!(period.cashflows.is_empty());
         assert!((twrr_modified_dietz(&period).unwrap() - 0.10).abs() < 1e-15);
         for bad in [
-            r#"{"beginning_market_value":100.0,"ending_market_value":110.0,"bogus":1}"#,
-            r#"{"beginning_market_value":100.0,"ending_market_value":110.0,
-                "cashflows":[{"amount":1.0,"fraction_of_period_remaining":0.5,"bogus":1}]}"#,
+            r#"{"start":"2024-01-01","end":"2024-01-11","beginning_market_value":100.0,"ending_market_value":110.0,"bogus":1}"#,
+            r#"{"start":"2024-01-01","end":"2024-01-11","beginning_market_value":100.0,"ending_market_value":110.0,
+                "cashflows":[{"date":"2024-01-05","amount":1.0,"bogus":1}]}"#,
         ] {
             let err = serde_json::from_str::<TwrrPeriod>(bad).unwrap_err();
             assert!(err.to_string().contains("unknown field `bogus`"), "{err}");
@@ -463,20 +485,51 @@ mod tests {
     }
 
     #[test]
-    fn minor6_modified_dietz_rejects_out_of_range_flow_weights() {
-        let period = TwrrPeriod {
+    fn minor6_modified_dietz_rejects_flows_outside_the_period() {
+        for outside in [date!(2024 - 01 - 01), date!(2024 - 01 - 12)] {
+            let period = TwrrPeriod {
+                start: date!(2024 - 01 - 01),
+                end: date!(2024 - 01 - 11),
+                beginning_market_value: 100.0,
+                ending_market_value: 110.0,
+                cashflows: vec![DietzFlow {
+                    date: outside,
+                    amount: 10.0,
+                }],
+            };
+            assert!(
+                twrr_modified_dietz(&period).is_err(),
+                "minor 6: a flow dated outside the period must not be clamped"
+            );
+        }
+        let empty = TwrrPeriod {
+            start: date!(2024 - 01 - 11),
+            end: date!(2024 - 01 - 11),
             beginning_market_value: 100.0,
             ending_market_value: 110.0,
+            cashflows: vec![],
+        };
+        assert!(twrr_modified_dietz(&empty).is_err());
+    }
+
+    /// Flow weights are calendar days to the end over the period's days:
+    /// the worked example of a USD 900 contribution on 1 July 2024 into a
+    /// USD 100 fund that ends 2024 at USD 1,200 has weight 184/366, so
+    /// `r = (1200 − 100 − 900) / (100 + 900 · 184/366) = 200 / (100 + 452.459…)`
+    /// `= 0.362017804154303…` (exact fraction 36600/101100 = 366/1011).
+    #[test]
+    fn modified_dietz_weights_flows_by_calendar_days() {
+        let period = TwrrPeriod {
+            start: date!(2024 - 01 - 01),
+            end: date!(2025 - 01 - 01),
+            beginning_market_value: 100.0,
+            ending_market_value: 1200.0,
             cashflows: vec![DietzFlow {
-                amount: 10.0,
-                fraction_of_period_remaining: 1.01,
+                date: date!(2024 - 07 - 01),
+                amount: 900.0,
             }],
         };
-
-        assert!(
-            twrr_modified_dietz(&period).is_err(),
-            "minor 6: Dietz flow weights outside [0, 1] must not be clamped"
-        );
+        assert_eq!(twrr_modified_dietz(&period).unwrap(), 0.3620178041543027);
     }
 
     /// Geometric linking of two sub-period returns.
@@ -685,6 +738,8 @@ mod tests {
     #[test]
     fn scalar_returns_do_not_encode_positive_wealth_as_wipeout() {
         let mut period = TwrrPeriod {
+            start: date!(2024 - 01 - 01),
+            end: date!(2024 - 01 - 11),
             beginning_market_value: 1.0,
             ending_market_value: 1e-20,
             cashflows: vec![],
@@ -696,8 +751,8 @@ mod tests {
         period.ending_market_value = 0.0;
         assert_eq!(twrr_modified_dietz(&period).unwrap(), -1.0);
         period.cashflows.push(DietzFlow {
+            date: date!(2024 - 01 - 11),
             amount: 1.0,
-            fraction_of_period_remaining: 0.0,
         });
         assert!(twrr_modified_dietz(&period).is_err());
         period.ending_market_value = 1.0;
@@ -713,6 +768,8 @@ mod tests {
     #[test]
     fn modified_dietz_errors_on_zero_denominator() {
         let period = TwrrPeriod {
+            start: date!(2024 - 01 - 01),
+            end: date!(2024 - 01 - 11),
             beginning_market_value: 0.0,
             ending_market_value: 0.0,
             cashflows: vec![],

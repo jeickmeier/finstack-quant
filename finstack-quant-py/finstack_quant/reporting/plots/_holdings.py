@@ -20,7 +20,19 @@ from __future__ import annotations
 from math import nan
 from typing import TYPE_CHECKING, Literal, cast
 
-from ._style import _INK, _MUTED, _axes, _date_ticks, _legend, _percent, _sign_colors, _tenor_years, _waterfall
+from ._style import (
+    _INK,
+    _MUTED,
+    _axes,
+    _date_ticks,
+    _legend,
+    _money_axis,
+    _percent,
+    _scale,
+    _sign_colors,
+    _tenor_years,
+    _waterfall,
+)
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -64,7 +76,8 @@ def holdings(
     -------
     Axes
         Signed base values. The plot flags marks with withheld risk and
-        states the row count when truncated.
+        states the row count when truncated. Amounts from one million read
+        in millions or billions, as the axis label states.
 
     Raises:
     ------
@@ -104,7 +117,9 @@ def holdings(
     title = f"Market value by {by}"
     if len(labels) != len(marks):
         title += f" · {len(labels)} of {len(marks)}"
-    ax = _axes(ax, title=title, xlabel=f"Value ({valuation.base_currency})", ylabel=by.title(), grid="x")
+    factor, suffix = _scale(values)
+    ax = _axes(ax, title=title, xlabel=f"Value ({valuation.base_currency}{suffix})", ylabel=by.title(), grid="x")
+    _money_axis(ax, factor, axis="x")
     ax.barh(range(len(labels)), values, color=_sign_colors(values))
     if by == "position":
         labels = [f"{label} (risk withheld)" if label in degraded else label for label in labels]
@@ -224,7 +239,8 @@ def portfolio_cashflows(cashflows: PortfolioCashflows, currency: str, *, ax: Axe
     -------
     Axes
         Signed cash amounts by calendar date with the number of reported
-        issues in the series label for a partial ladder.
+        issues in the series label for a partial ladder. Amounts from one
+        million read in millions or billions, as the axis label states.
 
     Raises:
     ------
@@ -253,7 +269,7 @@ def portfolio_cashflows(cashflows: PortfolioCashflows, currency: str, *, ax: Axe
     ... )
     >>> ladder = aggregate_full_cashflows(book, market)
     >>> plots.portfolio_cashflows(ladder, "USD", ax=Figure().subplots()).get_ylabel()
-    'Net cashflow (USD)'
+    'Net cashflow (USD m)'
     """
     import numpy as np
 
@@ -265,7 +281,9 @@ def portfolio_cashflows(cashflows: PortfolioCashflows, currency: str, *, ax: Axe
     label = f"Net {currency}"
     if issues := cashflows.issues:
         label += f" · partial ({len(issues)} issues)"
-    ax = _axes(ax, title="Portfolio cashflows", xlabel="Settlement date", ylabel=f"Net cashflow ({currency})")
+    factor, suffix = _scale(amounts)
+    ax = _axes(ax, title="Portfolio cashflows", xlabel="Settlement date", ylabel=f"Net cashflow ({currency}{suffix})")
+    _money_axis(ax, factor)
     ax.axhline(0, color=_MUTED, linewidth=0.8)
     (line,) = ax.plot(dates, amounts, "o", markersize=4, label=label)
     ax.vlines(dates, 0, amounts, color=line.get_color())
@@ -297,6 +315,8 @@ def portfolio_replay(
     -------
     Axes
         Calendar path with gaps at skipped snapshots and unavailable changes.
+        Amounts from one million read in millions or billions, as the axis
+        label states.
 
     Raises:
     ------
@@ -329,7 +349,9 @@ def portfolio_replay(
     points.extend((str(day), nan) for day, _ in replay.skipped_dates)
     dates, values = zip(*sorted(points), strict=True)
     unit = replay.summary.start_value.currency
-    ax = _axes(ax, title="Portfolio replay", xlabel="Snapshot date", ylabel=f"{labels[series]} ({unit})")
+    factor, suffix = _scale(values)
+    ax = _axes(ax, title="Portfolio replay", xlabel="Snapshot date", ylabel=f"{labels[series]} ({unit}{suffix})")
+    _money_axis(ax, factor)
     ax.plot(np.asarray(dates, dtype="datetime64[D]"), values, marker=".", label=labels[series])
     _date_ticks(ax)
     return ax

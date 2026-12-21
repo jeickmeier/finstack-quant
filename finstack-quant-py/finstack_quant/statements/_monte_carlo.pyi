@@ -315,6 +315,85 @@ class MonteCarloBreachResult(_FactoryOnly):
         """
         ...
 
+    def to_arrow(self) -> ArrowTable:
+        """
+        Per-period breach probabilities as an :class:`~finstack_quant.core.table.ArrowTable`.
+
+        Returns
+        -------
+        ArrowTable
+            One row per forecast period in timeline order: ``period`` (period
+            id) and ``breach_probability`` (decimal share of paths breaching in
+            that period).
+
+        Raises
+        ------
+        ValueError
+            If the table cannot be built.
+        """
+        ...
+
+    def to_pandas(self) -> pd.DataFrame:
+        """
+        Per-period breach probabilities as a ``period``-indexed ``pandas.DataFrame``.
+
+        The any-period probability is :attr:`overall_probability`; the
+        per-period shares do not add up to it, because a path can breach in
+        several periods.
+
+        Returns
+        -------
+        pd.DataFrame
+            Index ``period``; column ``breach_probability`` (decimal).
+
+        Raises
+        ------
+        ImportError
+            If ``pandas`` is not installed.
+
+        Examples
+        --------
+        >>> from finstack_quant.statements import MonteCarloBreachResult
+        >>> payload = '{"metric":"ebitda","overall_probability":0.3,"by_period":{"2025":0.1,"2026":0.25},"breached_paths":30,"undefined_base_paths":0,"n_paths":100}'
+        >>> MonteCarloBreachResult.from_json(payload).to_pandas()["breach_probability"].to_dict()
+        {'2025': 0.1, '2026': 0.25}
+        """
+        ...
+
+    def to_polars(self) -> pl.DataFrame:
+        """
+        Per-period breach probabilities as a ``polars.DataFrame``.
+
+        Returns
+        -------
+        pl.DataFrame
+            Columns ``period`` and ``breach_probability``.
+
+        Raises
+        ------
+        ImportError
+            If ``polars`` is not installed.
+        """
+        ...
+
+    def to_pyarrow(self) -> Any:
+        """
+        Per-period breach probabilities as a ``pyarrow.Table``.
+
+        Returns
+        -------
+        pyarrow.Table
+            Columns ``period`` and ``breach_probability``.
+
+        Raises
+        ------
+        ImportError
+            If ``pyarrow`` is not installed.
+        """
+        ...
+
+    def __arrow_c_stream__(self, requested_schema: Any | None = None) -> Any: ...
+    def __arrow_c_schema__(self) -> Any: ...
     @property
     def metric(self) -> str:
         """

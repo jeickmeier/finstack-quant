@@ -19,7 +19,19 @@ from __future__ import annotations
 from math import nan
 from typing import TYPE_CHECKING, Literal
 
-from ._style import _ADVERSE, _INK, _MUTED, _SECONDARY, _axes, _format_path, _integer_ticks, _legend, _percent
+from ._style import (
+    _ADVERSE,
+    _INK,
+    _MUTED,
+    _SECONDARY,
+    _axes,
+    _format_path,
+    _integer_ticks,
+    _legend,
+    _money_axis,
+    _percent,
+    _scale,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -287,11 +299,14 @@ def pool_credit_flows(diagnostics: SimulationDiagnostics, *, ax: Axes | None = N
     if len(currencies) != 1:
         raise ValueError("Provide payment periods in one currency.")
     dates = np.asarray([p["payment_date"] for p in periods], dtype="datetime64[D]")
-    ax = _axes(
-        ax, title="Collateral defaults and recoveries", xlabel="Payment date", ylabel=f"Amount ({currencies.pop()})"
-    )
-    ax.plot(dates, [float(p["defaults"]["amount"]) for p in periods], ".-", color=_ADVERSE, label="Defaults")
-    ax.plot(dates, [float(p["recoveries"]["amount"]) for p in periods], ".--", color=_SECONDARY, label="Recoveries")
+    defaults = [float(p["defaults"]["amount"]) for p in periods]
+    recoveries = [float(p["recoveries"]["amount"]) for p in periods]
+    factor, suffix = _scale([*defaults, *recoveries])
+    ylabel = f"Amount ({currencies.pop()}{suffix})"
+    ax = _axes(ax, title="Collateral defaults and recoveries", xlabel="Payment date", ylabel=ylabel)
+    _money_axis(ax, factor)
+    ax.plot(dates, defaults, ".-", color=_ADVERSE, label="Defaults")
+    ax.plot(dates, recoveries, ".--", color=_SECONDARY, label="Recoveries")
     return _format_path(ax, percent=False)
 
 
@@ -391,7 +406,9 @@ def facility_cashflows(projection: FacilityProjection, *, ax: Axes | None = None
         raise ValueError("No facility payment dates.")
     width = 0.7 * min(np.diff(dates).astype(float), default=20.0)
     currency = projection.facility.final_balance.currency
-    ax = _axes(ax, title="Facility cashflows", xlabel="Payment date", ylabel=f"Lender cash ({currency})")
+    factor, suffix = _scale([*table["principal"], *table["draw"], *table["lender_total"]])
+    ax = _axes(ax, title="Facility cashflows", xlabel="Payment date", ylabel=f"Lender cash ({currency}{suffix})")
+    _money_axis(ax, factor)
     ax.axhline(0, color=_MUTED, linewidth=0.8)
     ax.bar(dates, table["principal"], width=width, color=_SECONDARY, label="Principal")
     ax.bar(dates, [-v for v in table["draw"]], width=width, color=_MUTED, label="Advances")

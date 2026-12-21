@@ -71,6 +71,20 @@ pub fn nowcast(
     to_js_value(&econ::nowcast(&specification(&spec)?).map_err(to_js_err)?)
 }
 
+/// Tabulate a nowcast: one row per quarterly target estimate.
+///
+/// Free-function twin of Python `econ.nowcast_table` (Rust `NowcastFit::to_table`).
+/// @param fit - `NowcastFit` returned by `nowcast`.
+/// @returns `TableEnvelope` with columns `period`, `target`, `value`, `observed`, `months_observed` (most visible months among the target's equations), `std_error` (square root of the covariance diagonal) and `reason`; absent values are `null`.
+/// @throws Error - Throws if `fit` does not match the `NowcastFit` schema.
+#[wasm_bindgen(js_name = nowcastTable, unchecked_return_type = "TableEnvelope")]
+pub fn nowcast_table(
+    #[wasm_bindgen(unchecked_param_type = "generated.econ.NowcastFit")] fit: JsValue,
+) -> Result<JsValue, JsValue> {
+    let fit: econ::NowcastFit = super::input::object(&fit, "fit")?;
+    crate::utils::to_js_table_numeric(&fit.to_table().map_err(to_js_err)?)
+}
+
 /// Fit a quarterly VAR by BIC and condition baseline paths on optional driver scenarios.
 /// @param spec - Driver names, consecutive released `(period, values)` history, optional Gaussian prior moments, decision ordinal `current`, terminal ordinal `end`, `max_lags` (default 1) and named scenario restrictions.
 /// @returns Baseline `"base"` macro path followed by successfully conditioned scenario paths and warnings for scenarios that could not be conditioned.
@@ -80,6 +94,33 @@ pub fn conditional_var(
     #[wasm_bindgen(unchecked_param_type = "generated.econ.ConditionalVarSpec")] spec: JsValue,
 ) -> Result<JsValue, JsValue> {
     to_js_value(&econ::conditional_var(&specification(&spec)?).map_err(to_js_err)?)
+}
+
+/// Append one macro path's mean driver rows to the released driver rows.
+///
+/// The result is the `drivers` input of `predictArdl` for that scenario: the
+/// released rows unchanged, then one row per quarter from `path.first` through
+/// `end` holding the path's means, reordered from `path.names` to `names`.
+/// @param spec - `DriverSpliceSpec`: output driver `names` (for example a frozen ARDL fit's `spec.names`), released `drivers` rows as `[period, values]` strictly before `path.first`, one `path` from `conditionalVar` and the inclusive last quarter ordinal `end` inside the path.
+/// @returns Driver rows as `[period, values]` pairs in `names` order: the released rows, then the path's means through `end`.
+/// @throws Error - Throws for unknown or repeated names, released rows of the wrong width, nonfinite values, released periods that do not increase or reach `path.first`, and an `end` outside the path.
+/// @example
+/// ```ts
+/// import { econ } from "finstack-quant-wasm";
+/// const fit = econ.conditionalVar({
+///   names: ["orders"],
+///   history: Array.from({ length: 12 }, (_, i) => [i + 1, [((3 * (i + 1) + 1) % 7) * 0.01]]),
+///   current: 12, end: 13, scenarios: [],
+/// });
+/// // fit.paths[0].first is 12, the pending decision quarter.
+/// const rows = econ.spliceDrivers({ names: ["orders"], drivers: [[11, [0.06]]], path: fit.paths[0], end: 13 });
+/// console.log(rows.map(([period]) => period)); // [11, 12, 13]
+/// ```
+#[wasm_bindgen(js_name = spliceDrivers, unchecked_return_type = "Array<[number, number[]]>")]
+pub fn splice_drivers(
+    #[wasm_bindgen(unchecked_param_type = "generated.econ.DriverSpliceSpec")] spec: JsValue,
+) -> Result<JsValue, JsValue> {
+    to_js_value(&econ::splice_drivers(&specification(&spec)?).map_err(to_js_err)?)
 }
 
 /// Estimate forecast combination weights and aggregate point or empirical mixture forecasts.

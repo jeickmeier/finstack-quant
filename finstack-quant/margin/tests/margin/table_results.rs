@@ -66,7 +66,7 @@ fn date_of(year: i32, month: time::Month, day: u8) -> Date {
 
 #[test]
 fn margin_call_table_exports_engine_calls_in_order() {
-    let calc = VmCalculator::new(CsaSpec::usd_regulatory().expect("registry"));
+    let calc = VmCalculator::new(CsaSpec::usd_regulatory("USD-OIS").expect("registry"));
     let calls = calc
         .generate_margin_calls(
             &[
@@ -132,7 +132,7 @@ fn margin_call_table_exports_engine_calls_in_order() {
 
 #[test]
 fn vm_result_table_reports_engine_call_as_one_typed_row() {
-    let calc = VmCalculator::new(CsaSpec::usd_regulatory().expect("registry"));
+    let calc = VmCalculator::new(CsaSpec::usd_regulatory("USD-OIS").expect("registry"));
     let result = calc
         .calculate(usd(1_000_000.0), usd(0.0), date!(2024 - 06 - 19))
         .expect("vm");
@@ -414,7 +414,7 @@ fn sa_ccr_trade_and_ead_tables_export_regulatory_vocabulary() {
 
 #[test]
 fn csa_table_exports_vm_terms_and_nulls_missing_im() {
-    let csa = CsaSpec::usd_regulatory().expect("registry");
+    let csa = CsaSpec::usd_regulatory("USD-OIS").expect("registry");
     let im = csa.im_params.clone().expect("regulatory CSA has IM");
     let table = csa.to_table().expect("table");
     assert_eq!(table.row_count, 1);
@@ -865,4 +865,37 @@ fn im_profile_table_derives_act365_times_from_dates() {
     let mut ragged = profile;
     ragged.im_values.pop();
     assert!(ragged.to_table().is_err());
+}
+
+#[test]
+fn im_collateral_table_exports_one_account_row() {
+    let csa = CsaSpec::usd_regulatory("USD-OIS").expect("registry");
+    let usd = |amount: f64| Money::new(amount, Currency::USD).expect("money");
+    // The regulatory CSA allows a USD 50m IM threshold: USD 60m of gross IM
+    // against USD 2m already posted leaves 10m required and an 8m transfer.
+    let result = csa
+        .apply_im_terms(usd(60_000_000.0), usd(2_000_000.0))
+        .expect("IM terms");
+    let table = result.to_table().expect("table");
+    assert_eq!(table.row_count, 1);
+    assert_eq!(
+        names(&table),
+        [
+            "gross_initial_margin",
+            "required_collateral",
+            "current_collateral",
+            "transfer",
+            "segregated",
+            "currency",
+        ]
+    );
+    assert_eq!(*data(&table, "gross_initial_margin"), f64s(&[60_000_000.0]));
+    assert_eq!(*data(&table, "required_collateral"), f64s(&[10_000_000.0]));
+    assert_eq!(*data(&table, "current_collateral"), f64s(&[2_000_000.0]));
+    assert_eq!(*data(&table, "transfer"), f64s(&[8_000_000.0]));
+    assert_eq!(
+        *data(&table, "segregated"),
+        TableColumnData::Boolean(vec![result.segregated])
+    );
+    assert_eq!(*data(&table, "currency"), strs(&["USD"]));
 }

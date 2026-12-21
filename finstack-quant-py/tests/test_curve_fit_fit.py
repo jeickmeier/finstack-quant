@@ -506,6 +506,31 @@ def test_a_comparison_that_cannot_be_made_is_skipped_with_its_reason() -> None:
     }
 
 
+def test_diagnostic_table_views_read_the_cohorts_and_comparisons_as_rows() -> None:
+    spec, frame = by_rating()
+    declared = json.loads(spec.to_json())
+    declared["constraints"] = [floor_at("a_floor", 0.0, "A"), floor_at("bbb_floor", 0.0, "BBB")]
+    diagnostics = fit(ModelSpec(declared), frame).get_diagnostics()
+
+    cohorts = diagnostics.get_cohort_rows().to_pandas()
+    assert cohorts["cohort"].tolist() == ["A", "BBB"]
+    assert cohorts["status"].tolist() == ["converged", "no_data"]
+    assert cohorts["observations"].tolist() == [len(frame), 0]
+    assert cohorts["knots"].tolist()[1] == ""
+    assert cohorts["weight_sum"].tolist() == [diagnostics.cohorts[0]["weight_sum"], 0.0]
+
+    comparisons = diagnostics.get_constraint_rows().to_pandas()
+    assert comparisons["name"].tolist() == ["a_floor", "bbb_floor"]
+    assert comparisons["status"].tolist() == ["enforced", "skipped"]
+    assert comparisons["reason"].tolist()[1] == "cohort_not_fitted"
+    made = diagnostics.constraints[0]
+    assert comparisons["grid_points"].tolist() == [len(made["rows"]), 0]
+
+    grid = diagnostics.get_constraint_grid_rows().to_pandas()
+    assert grid["slack"].tolist() == [row["slack"] for row in made["rows"]]
+    assert set(grid["name"]) == {"a_floor"}
+
+
 def test_constraints_no_fit_satisfies_are_an_error_naming_the_constraint_and_the_point() -> None:
     frame = pd.DataFrame(columns())
     spec = spec_dict()

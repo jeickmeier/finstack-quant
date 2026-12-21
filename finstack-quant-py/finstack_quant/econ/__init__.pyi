@@ -61,9 +61,11 @@ from finstack_quant.econ._evaluation import (
     evaluate_forecasts as evaluate_forecasts,
     explain_forecast as explain_forecast,
     nowcast as nowcast,
+    nowcast_table as nowcast_table,
     predict_ardl as predict_ardl,
     sample as sample,
     simulate_ardl as simulate_ardl,
+    splice_drivers as splice_drivers,
 )
 from finstack_quant.econ._models import (
     arima as arima,
@@ -125,6 +127,7 @@ from finstack_quant.econ._validation import (
 )
 from finstack_quant.econ._markets import (
     evaluate_signals as evaluate_signals,
+    signals_table as signals_table,
     event_study as event_study,
     predictive as predictive,
 )
@@ -225,6 +228,7 @@ __all__ = [
     "nardl",
     "news",
     "nowcast",
+    "nowcast_table",
     "ou_fit",
     "panel_dependence",
     "panel_projection",
@@ -257,8 +261,10 @@ __all__ = [
     "select_lags",
     "sharpe_test",
     "signal_study",
+    "signals_table",
     "simulate_ardl",
     "spa_test",
+    "splice_drivers",
     "spread_study",
     "survival",
     "threshold",

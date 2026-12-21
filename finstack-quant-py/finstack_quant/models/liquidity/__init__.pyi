@@ -34,6 +34,7 @@ __all__ = [
     "kyle_volume_proxy",
     "liquidity_tier",
     "lvar_bangia",
+    "lvar_bangia_from_return_var",
     "roll_effective_spread",
 ]
 
@@ -1674,6 +1675,49 @@ def lvar_bangia(var: float, position_value: float, stressed_spread: float) -> Lv
     >>> assert abs(result.lvar + 10100.0) < 1e-12
     >>> lvar_bangia(0.0, 100.0, 0.02).lvar_ratio is None
     True
+    """
+    ...
+
+def lvar_bangia_from_return_var(var_return: float, position_value: float, stressed_spread: float) -> LvarBangiaScalar:
+    """Charge a stressed spread to a VaR stated as a return of the position's value.
+
+    The currency VaR is ``var_return * abs(position_value)``, the VaR of the
+    holding's own returns applied to its market value, then
+    :func:`lvar_bangia` adds half the stressed spread times the same value.
+
+    Parameters
+    ----------
+    var_return : float
+        Finite nonpositive VaR of the position's own returns as a decimal
+        fraction of its value (``-0.0069`` is a 0.69% loss), for example one
+        entry of ``Performance.parametric_var(0.99)``.
+    position_value : float
+        Signed finite position value in currency.
+    stressed_spread : float
+        Nonnegative finite stressed full relative spread as a decimal fraction.
+
+    Returns
+    -------
+    LvarBangiaScalar
+        Currency ``var``, ``spread_cost``, adjusted ``lvar`` and ``lvar_ratio``,
+        as from :func:`lvar_bangia`.
+
+    Raises
+    ------
+    TypeError
+        If an input is Boolean or nonnumeric.
+    ValueError
+        If ``var_return`` is positive or non-finite, or another input violates
+        the :func:`lvar_bangia` contract.
+    RuntimeError
+        If an amount or ratio overflows or a nonzero amount underflows to zero.
+
+    Examples
+    --------
+    >>> from finstack_quant.models.liquidity import lvar_bangia_from_return_var
+    >>> result = lvar_bangia_from_return_var(-0.01, 2_000_000, 0.006)
+    >>> (result.var, result.spread_cost, result.lvar)
+    (-20000.0, 6000.0, -26000.0)
     """
     ...
 

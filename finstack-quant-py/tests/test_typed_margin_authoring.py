@@ -44,7 +44,7 @@ def test_margin_enums_pickle_through_variant_factory(
 
 
 def test_csa_explicit_terms_and_independent_edit() -> None:
-    regulatory = CsaSpec.usd_regulatory()
+    regulatory = CsaSpec.usd_regulatory("USD-OIS")
     updated = regulatory.to_builder().vm_threshold(Money(250_000, "USD"), Money(50_000, "USD")).im_params(None).build()
     assert updated.vm_threshold == Money(250_000, "USD")
     assert not updated.requires_im
@@ -60,7 +60,7 @@ def test_csa_explicit_terms_and_independent_edit() -> None:
 def test_threshold_edit_preserves_custom_vm_terms() -> None:
     original = (
         CsaSpec
-        .usd_regulatory()
+        .usd_regulatory("USD-OIS")
         .to_builder()
         .vm_params({
             "threshold": Money(1000, "USD"),
@@ -79,7 +79,7 @@ def test_threshold_edit_preserves_custom_vm_terms() -> None:
 
 
 def test_typed_otc_spec_attaches_to_existing_rates_trade() -> None:
-    csa = CsaSpec.usd_regulatory()
+    csa = CsaSpec.usd_regulatory("USD-OIS")
     spec = OtcMarginSpec.bilateral_simm(csa).with_simm_credit_classification(SimmCreditClassification.non_qualifying())
     # Exercise the same margin metadata route as an authored IRS.
     trade = InterestRateSwap.example()
@@ -115,7 +115,7 @@ def test_native_drc_position_validates_before_aggregation() -> None:
 
 
 def test_vm_rounding_is_a_typed_builder_term() -> None:
-    regulatory = CsaSpec.usd_regulatory()
+    regulatory = CsaSpec.usd_regulatory("USD-OIS")
     exact = regulatory.to_builder().vm_rounding(Money(0, "USD")).vm_threshold(Money(0, "USD"), Money(0, "USD")).build()
     assert exact.vm_rounding == Money(0, "USD")
     assert exact.vm_settlement_lag == regulatory.vm_settlement_lag

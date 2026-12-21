@@ -6,6 +6,7 @@ use crate::bindings::core::table::{PyArrowTable, PyLabeledSeries};
 use crate::bindings::macros::{
     py_getters, py_py_getters, serde_repr, tabular_methods, wire_methods,
 };
+use crate::bindings::models::factor::risk::PyPositionRiskSource;
 use crate::bindings::portfolio::container::PyPortfolio;
 use crate::bindings::portfolio::valuation::PyPortfolioValuation;
 use crate::bindings::scenarios::engine::PyApplicationReport;
@@ -160,6 +161,24 @@ fn scenario_pnl(
         .collect())
 }
 
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._scenarios", "historical_risk_source")]
+#[pyfunction]
+#[pyo3(signature = (batch, position_ids))]
+fn historical_risk_source(
+    batch: Vec<PyRef<'_, PyScenarioPnlBatchItem>>,
+    position_ids: Vec<String>,
+) -> PyResult<PyPositionRiskSource> {
+    let batch: Vec<finstack_quant_portfolio::scenarios::ScenarioPnlBatchItem> =
+        batch.iter().map(|item| item.inner.clone()).collect();
+    let position_ids: Vec<finstack_quant_portfolio::types::PositionId> = position_ids
+        .into_iter()
+        .map(finstack_quant_portfolio::types::PositionId::new)
+        .collect();
+    finstack_quant_portfolio::scenarios::historical_risk_source(&batch, &position_ids)
+        .map(|inner| PyPositionRiskSource { inner })
+        .map_err(portfolio_to_py)
+}
+
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._scenarios", "ScenarioPnl")]
 #[pyclass(name = "ScenarioPnl", module = "finstack_quant.portfolio", frozen)]
 #[derive(Clone)]
@@ -176,6 +195,7 @@ wire_methods!(
 py_getters!(PyScenarioPnl("ScenarioPnl", module = "finstack_quant.portfolio._scenarios") |s| {
     total -> f64 = s.inner.total.amount();
     currency -> String = s.inner.total.currency().to_string();
+    base_value -> f64 = s.inner.base_value.amount();
 });
 py_py_getters!(PyScenarioPnl("ScenarioPnl", module = "finstack_quant.portfolio._scenarios") |s, py, 'py| {
     by_position -> PyResult<Bound<'py, PyDict>> = {
@@ -190,6 +210,11 @@ serde_repr!(PyScenarioPnl, "ScenarioPnl");
 
 #[pymethods]
 impl PyScenarioPnl {
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._scenarios", "ScenarioPnl.total_return")]
+    fn total_return(&self) -> PyResult<f64> {
+        self.inner.total_return().map_err(portfolio_to_py)
+    }
+
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.portfolio._scenarios", "ScenarioPnl.to_series")]
     fn to_series(&self) -> PyResult<PyLabeledSeries> {
         let labels: Vec<String> = self
@@ -271,5 +296,6 @@ pub fn register(_py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyScenarioPnlBatchItem>()?;
     m.add_function(pyo3::wrap_pyfunction!(apply_scenario_and_revalue, m)?)?;
     m.add_function(pyo3::wrap_pyfunction!(scenario_pnl, m)?)?;
+    m.add_function(pyo3::wrap_pyfunction!(historical_risk_source, m)?)?;
     Ok(())
 }

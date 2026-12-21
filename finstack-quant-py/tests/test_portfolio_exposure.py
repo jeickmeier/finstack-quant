@@ -19,7 +19,7 @@ from finstack_quant.valuations.instruments import Equity
 
 
 def test_cash_vm_pickle_preserves_signed_opening_balance() -> None:
-    vm = ExposureCashVm(terms=CsaSpec.usd_regulatory(), opening_settled=Money(-250.25, "USD"))
+    vm = ExposureCashVm(terms=CsaSpec.usd_regulatory("USD-OIS"), opening_settled=Money(-250.25, "USD"))
     restored = pickle.loads(pickle.dumps(vm))  # noqa: S301
     assert isinstance(restored, ExposureCashVm)
     assert restored.to_json() == vm.to_json()

@@ -292,7 +292,7 @@ test('computeBilateralXva rejects unknown exposure-profile fields', () => {
 });
 
 test('VM validation and desk direction retain settlement metadata', () => {
-  const csa = margin.csaSpecUsdRegulatory();
+  const csa = margin.csaSpecUsdRegulatory('USD-OIS');
   const collect = new margin.VmCalculator(csa).calculate(1e6, 0, 'USD', '2025-01-10');
   // Canonical Rust `VmResult` serde: Money amounts are exact decimal strings.
   assert.deepEqual(Object.keys(collect).sort(), [

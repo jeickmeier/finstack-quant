@@ -325,7 +325,7 @@ def _margined_swap_envelope() -> dict[str, Any]:
     The CSA makes no IM election: SIMM refuses a non-USD base, and this book's
     base is EUR.
     """
-    csa = json.loads(CsaSpec.usd_regulatory().to_json())
+    csa = json.loads(CsaSpec.usd_regulatory("USD-OIS").to_json())
     csa["im_params"] = None
     payload = json.loads(InterestRateSwap.example().to_json())
     payload["instrument"]["spec"]["margin_spec"] = {"csa": csa, "clearing_status": "bilateral"}

@@ -277,4 +277,142 @@ impl ScenarioSpec {
         spec.validate()?;
         Ok(spec)
     }
+
+    /// Project the operations as a table, in application order, read from
+    /// each operation's wire form.
+    ///
+    /// One row per operation, except a node operation (one with `nodes`),
+    /// which gives one row per requested node. Columns:
+    /// - `step` - one-based position of the operation in [`Self::operations`];
+    /// - `kind` - the operation's wire `kind` tag (for example
+    ///   `"curve_parallel_bp"`);
+    /// - `target` - what it moves: the curve, surface, statement node or
+    ///   volatility-index id; the price ids joined by `", "`; the
+    ///   `key=value` attribute filters or instrument types; `BASE/QUOTE`
+    ///   for an FX move; the hierarchy path joined by `/`; the curve of a rate
+    ///   binding; the roll period; null when the operation names no target (a
+    ///   structured-credit correlation or assumption change);
+    /// - `curve_kind` - the curve family where the operation names one;
+    /// - `discount_curve_id` - the discount curve a par-CDS refit solves on;
+    /// - `tenor` - the requested node tenor of a node operation;
+    /// - `value` - the size in `unit`, null for an operation without one size
+    ///   (a rate binding, a time roll, a structured-credit assumption change);
+    /// - `unit` - the [`crate::ShockUnit`] label of the applied-shocks table:
+    ///   `"bp"`, `"percent"` or `"absolute"` (volatility-index points, decimal
+    ///   correlation or a statement value, in the target's own units).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if an operation cannot be serialized or the projected
+    /// columns fail table-envelope validation.
+    pub fn to_operations_table(
+        &self,
+    ) -> finstack_quant_core::Result<finstack_quant_core::table::TableEnvelope> {
+        use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+        use serde_json::Value;
+
+        let text = |value: Option<&Value>| value.and_then(Value::as_str).map(str::to_owned);
+        let joined = |value: Option<&Value>, separator: &str| {
+            value.and_then(Value::as_array).map(|items| {
+                items
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .collect::<Vec<_>>()
+                    .join(separator)
+            })
+        };
+        let mut step = Vec::new();
+        let mut kind = Vec::new();
+        let mut target = Vec::new();
+        let mut curve_kind = Vec::new();
+        let mut discount_curve_id = Vec::new();
+        let mut tenor = Vec::new();
+        let mut value = Vec::new();
+        let mut unit = Vec::new();
+        for (index, operation) in self.operations.iter().enumerate() {
+            let wire = serde_json::to_value(operation)
+                .map_err(|error| finstack_quant_core::Error::Validation(error.to_string()))?;
+            let field = |name: &str| wire.get(name);
+            let op_target = text(field("curve_id"))
+                .or_else(|| text(field("vol_surface_id")))
+                .or_else(|| text(field("surface_id")))
+                .or_else(|| text(field("node_id")))
+                .or_else(|| joined(field("ids"), ", "))
+                .or_else(|| joined(field("instrument_types"), ", "))
+                .or_else(|| {
+                    field("attrs").and_then(Value::as_object).map(|attrs| {
+                        attrs
+                            .iter()
+                            .map(|(key, value)| format!("{key}={}", value.as_str().unwrap_or("")))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    })
+                })
+                .or_else(|| match (text(field("base")), text(field("quote"))) {
+                    (Some(base), Some(quote)) => Some(format!("{base}/{quote}")),
+                    _ => None,
+                })
+                .or_else(|| joined(field("target").and_then(|t| t.get("path")), "/"))
+                .or_else(|| text(field("binding").and_then(|b| b.get("curve_id"))))
+                .or_else(|| text(field("period")));
+            let (size, size_unit) = [
+                ("bp", "bp"),
+                ("pct", "percent"),
+                ("points", "absolute"),
+                ("delta_pts", "absolute"),
+                ("value", "absolute"),
+            ]
+            .iter()
+            .find_map(|(key, label)| field(key).and_then(Value::as_f64).map(|v| (v, *label)))
+            .map_or((None, None), |(v, label)| (Some(v), Some(label)));
+            let node_unit = match wire.get("kind").and_then(Value::as_str) {
+                Some("commodity_curve_node_pct") => "percent",
+                Some("vol_index_node_pts") => "absolute",
+                _ => "bp",
+            };
+            let rows: Vec<(Option<String>, Option<f64>, Option<&str>)> =
+                match field("nodes").and_then(Value::as_array) {
+                    Some(nodes) => nodes
+                        .iter()
+                        .map(|node| {
+                            (
+                                node.get(0).and_then(Value::as_str).map(str::to_owned),
+                                node.get(1).and_then(Value::as_f64),
+                                Some(node_unit),
+                            )
+                        })
+                        .collect(),
+                    None => vec![(None, size, size_unit)],
+                };
+            let step_number = u32::try_from(index + 1).map_err(|_| {
+                finstack_quant_core::Error::Validation("operation count exceeds u32::MAX".into())
+            })?;
+            for (node_tenor, row_value, row_unit) in rows {
+                step.push(step_number);
+                kind.push(text(field("kind")).unwrap_or_default());
+                target.push(op_target.clone());
+                curve_kind.push(text(field("curve_kind")));
+                discount_curve_id.push(text(field("discount_curve_id")));
+                tenor.push(node_tenor);
+                value.push(row_value);
+                unit.push(row_unit.map(str::to_owned));
+            }
+        }
+        TableEnvelope::new(
+            vec![
+                TableColumn::new("step", TableColumnData::UInt32(step)),
+                TableColumn::new("kind", TableColumnData::String(kind)),
+                TableColumn::new("target", TableColumnData::NullableString(target)),
+                TableColumn::new("curve_kind", TableColumnData::NullableString(curve_kind)),
+                TableColumn::new(
+                    "discount_curve_id",
+                    TableColumnData::NullableString(discount_curve_id),
+                ),
+                TableColumn::new("tenor", TableColumnData::NullableString(tenor)),
+                TableColumn::new("value", TableColumnData::NullableFloat64(value)),
+                TableColumn::new("unit", TableColumnData::NullableString(unit)),
+            ],
+            Default::default(),
+        )
+    }
 }

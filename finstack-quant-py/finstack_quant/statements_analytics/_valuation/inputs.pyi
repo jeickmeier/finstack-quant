@@ -660,7 +660,12 @@ class DcfOptions:
         valuation_discounts : ValuationDiscounts or None
             Separately elected discounts applied after the enterprise-to-equity bridge.
         exit_multiple_metric_node : str or None
-            Named additive terminal earnings node. None uses the explicit metric supplied with the multiple.
+            Named additive terminal earnings node, summed over the trailing year
+            ending at the last forecast boundary. It supplies an exit-multiple
+            terminal value's metric and, for every terminal method, sets the
+            result's ``implied_exit_multiple`` (so the node then needs a
+            complete trailing year). None uses the explicit metric supplied
+            with the multiple and reports no implied multiple.
 
         Raises
         ------

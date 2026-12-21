@@ -797,10 +797,59 @@ impl LinkedReturn {
 }
 
 impl PortfolioMetrics {
+    /// Export the requested metrics per position, one row per position and one
+    /// column per metric.
+    ///
+    /// Rows follow position order. Columns are `position_id`, `currency` (the
+    /// position's native currency) and then one nullable number column per
+    /// entry of `metric_ids`, named by its canonical key, holding the
+    /// position's value of that metric (size-linear measures position-sized in
+    /// the native currency, ratios and levels per unit). A position without
+    /// that metric (inapplicable, failed or not requested) has a null.
+    ///
+    /// # Arguments
+    ///
+    /// * `metric_ids` - Metric keys to show as columns, in column order, such as
+    ///   `dv01`, `cs01` or `bucketed_dv01::USD-OIS::10y`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if a metric key repeats or the resulting columns fail
+    /// table validation.
+    pub fn position_metrics_table(&self, metric_ids: &[MetricId]) -> Result<TableEnvelope> {
+        let positions = &self.by_position;
+        let mut columns = vec![
+            text_column("position_id", positions.keys().map(ToString::to_string)),
+            text_column(
+                "currency",
+                positions
+                    .values()
+                    .map(|metrics| metrics.currency.to_string()),
+            ),
+        ];
+        for metric_id in metric_ids {
+            columns.push(TableColumn::new(
+                metric_id.as_str(),
+                ColumnData::NullableFloat64(
+                    positions
+                        .values()
+                        .map(|metrics| metrics.metrics.get(metric_id).copied())
+                        .collect(),
+                ),
+            ));
+        }
+        TableEnvelope::new(columns, IndexMap::new())
+    }
+
     /// Export bucket totals with their reporting currency, basis, horizon and missing holdings.
     ///
-    /// The `components` and `by_entity` text columns contain a JSON array of
-    /// bucket labels and a JSON object of entity totals, respectively.
+    /// The decoded key components after `base` become the text columns
+    /// `component_1` ... `component_k`, `k` being the most components any row
+    /// has (at least one), with nulls where a row has fewer: for
+    /// `bucketed_dv01::USD-OIS::10y`, `component_1` is the curve `USD-OIS` and
+    /// `component_2` the tenor `10y`. The metric basis is split into its
+    /// `aggregation` and `shock` labels. The `by_entity` text column contains
+    /// a JSON object of entity totals.
     ///
     /// # Arguments
     ///
@@ -813,49 +862,65 @@ impl PortfolioMetrics {
     /// columns fail table validation.
     pub fn bucketed_table(&self, base: &MetricId) -> Result<TableEnvelope> {
         let rows = self.metric_series(base);
-        let components = rows
+        let width = rows
             .iter()
-            .map(|row| serde_json::to_string(&row.components))
-            .collect::<std::result::Result<Vec<_>, _>>()
-            .map_err(|error| Error::Validation(error.to_string()))?;
+            .map(|row| row.components.len())
+            .max()
+            .unwrap_or(0)
+            .max(1);
+        let component_columns = (0..width).map(|index| {
+            TableColumn::new(
+                format!("component_{}", index + 1),
+                ColumnData::NullableString(
+                    rows.iter()
+                        .map(|row| row.components.get(index).cloned())
+                        .collect(),
+                ),
+            )
+        });
         let by_entity = rows
             .iter()
             .map(|row| serde_json::to_string(&row.by_entity))
             .collect::<std::result::Result<Vec<_>, _>>()
             .map_err(|error| Error::Validation(error.to_string()))?;
-        let bases = rows
+        let aggregations = rows
             .iter()
-            .map(|row| serde_json::to_string(&row.basis))
-            .collect::<std::result::Result<Vec<_>, _>>()
-            .map_err(|error| Error::Validation(error.to_string()))?;
+            .map(|row| serde_label(&row.basis.aggregation))
+            .collect::<Result<Vec<_>>>()?;
+        let shocks = rows
+            .iter()
+            .map(|row| serde_label(&row.basis.shock))
+            .collect::<Result<Vec<_>>>()?;
         let missing = rows
             .iter()
             .map(|row| serde_json::to_string(&row.missing_positions))
             .collect::<std::result::Result<Vec<_>, _>>()
             .map_err(|error| Error::Validation(error.to_string()))?;
         TableEnvelope::new(
-            vec![
-                text_column("components", components),
-                TableColumn::nullable_finite_f64("total", rows.iter().map(|row| row.total)),
-                text_column("by_entity", by_entity),
-                text_column("basis", bases),
-                TableColumn::new(
-                    "currency",
-                    ColumnData::NullableString(
-                        rows.iter()
-                            .map(|row| row.currency.map(|c| c.to_string()))
-                            .collect(),
+            component_columns
+                .chain([
+                    TableColumn::nullable_finite_f64("total", rows.iter().map(|row| row.total)),
+                    text_column("by_entity", by_entity),
+                    text_column("aggregation", aggregations),
+                    text_column("shock", shocks),
+                    TableColumn::new(
+                        "currency",
+                        ColumnData::NullableString(
+                            rows.iter()
+                                .map(|row| row.currency.map(|c| c.to_string()))
+                                .collect(),
+                        ),
                     ),
-                ),
-                TableColumn::new(
-                    "theta_period_days",
-                    ColumnData::NullableFloat64(
-                        rows.iter().map(|row| row.theta_period_days).collect(),
+                    TableColumn::new(
+                        "theta_period_days",
+                        ColumnData::NullableFloat64(
+                            rows.iter().map(|row| row.theta_period_days).collect(),
+                        ),
                     ),
-                ),
-                text_column("missing_positions", missing),
-                boolean_column("complete", rows.iter().map(|row| row.complete)),
-            ],
+                    text_column("missing_positions", missing),
+                    boolean_column("complete", rows.iter().map(|row| row.complete)),
+                ])
+                .collect(),
             IndexMap::new(),
         )
     }
@@ -1237,19 +1302,22 @@ impl PortfolioCashflows {
 }
 
 impl FactorPnlProfile {
-    /// Export the factor P&L profile as a wide table with `shift` followed by
-    /// one `Float64` column per position in [`Self::position_ids`] order.
+    /// Export the factor P&L profile as a wide table with `shift` (grid
+    /// multiples of the bump), `move` (the market move `shift * bump_size` in
+    /// [`Self::bump_units`]) and one `Float64` column per position in
+    /// [`Self::position_ids`] order.
     ///
     /// # Errors
     ///
     /// Returns an error if profile validation fails or column names collide.
     pub fn to_table(&self) -> Result<TableEnvelope> {
         self.validate()?;
-        let mut columns = Vec::with_capacity(1 + self.position_ids.len());
+        let mut columns = Vec::with_capacity(2 + self.position_ids.len());
         columns.push(TableColumn::new(
             "shift",
             ColumnData::Float64(self.shifts.clone()),
         ));
+        columns.push(TableColumn::new("move", ColumnData::Float64(self.moves())));
         for (pi, position_id) in self.position_ids.iter().enumerate() {
             let column = self.position_pnls.iter().map(|row| row[pi]).collect();
             columns.push(TableColumn::new(

@@ -941,6 +941,31 @@ class OperationSpecPrepayDefaultCorrelationPts(TypedDict):
     """
     kind: Literal["prepay_default_correlation_pts"]
 
+class OperationSpecStructuredCreditAssumptions(TypedDict):
+    """
+    Replace the collateral prepayment, default and recovery assumptions of
+    every structured-credit deal and structured-credit note in the
+    instrument inventory.
+
+    Each supplied spec replaces the deal's own; an omitted one is left as
+    it is. At least one spec is required. A note is repriced on its deal
+    with the new assumptions; its identifier and tranche are kept.
+    """
+
+    default_spec: NotRequired[DefaultModelSpec | None]
+    """
+    Replacement default model (annual CDR or SDA curve).
+    """
+    kind: Literal["structured_credit_assumptions"]
+    prepayment_spec: NotRequired[PrepaymentModelSpec | None]
+    """
+    Replacement prepayment model (annual CPR or PSA curve).
+    """
+    recovery_spec: NotRequired[RecoveryModelSpec | None]
+    """
+    Replacement recovery rate and recovery lag.
+    """
+
 class RateBindingSpecDict(TypedDict):
     """
     Configuration for rate binding between curves and statement nodes.
@@ -1462,6 +1487,7 @@ OperationSpec: TypeAlias = (
     | OperationSpecInstrumentSpreadBpByType
     | OperationSpecAssetCorrelationPts
     | OperationSpecPrepayDefaultCorrelationPts
+    | OperationSpecStructuredCreditAssumptions
     | OperationSpecHierarchyCurveParallelBp
     | OperationSpecHierarchyCommodityCurveParallelPct
     | OperationSpecHierarchyVolSurfaceParallelPct

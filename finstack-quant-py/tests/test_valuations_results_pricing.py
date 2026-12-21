@@ -955,6 +955,7 @@ def test_cds_option_builder_sets_every_field_and_validates() -> None:
         .underlying_is_index(True)
         .index_factor(0.98)
         .strike_index_factor(1.0)
+        .num_constituents(value=100)
         .coupon_bp(decimal.Decimal("500"))
         .underlying_convention("isda_na")
         .protection_start_convention("forward")
@@ -963,6 +964,8 @@ def test_cds_option_builder_sets_every_field_and_validates() -> None:
     assert option.strike == {"clean_price_pct": "107"}
     assert option.coupon_bp == decimal.Decimal("500")
     assert (option.underlying_is_index, option.index_factor, option.strike_index_factor) == (True, 0.98, 1.0)
+    assert option.num_constituents == 100
+    assert CdsOption.example().num_constituents is None
     assert option.protection_start_convention == "forward"
     assert CdsOption.from_json(option.to_json()).to_json() == option.to_json()
     assert option.spread_model == "cdx_market"

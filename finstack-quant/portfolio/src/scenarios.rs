@@ -336,6 +336,85 @@ pub struct ScenarioPnl {
 
     /// Per-position scenario P&L in the portfolio base currency.
     pub by_position: IndexMap<PositionId, Money>,
+
+    /// Unstressed portfolio value in the base currency
+    /// (`base.total_base_currency`), the denominator of
+    /// [`ScenarioPnl::total_return`].
+    pub base_value: Money,
+}
+
+impl ScenarioPnl {
+    /// Scenario P&L as a decimal share of the unstressed portfolio value
+    /// (`total / base_value`; `-0.0172` is a 1.72% loss).
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error when the unstressed portfolio value is zero,
+    /// where no return is defined.
+    pub fn total_return(&self) -> Result<f64> {
+        let base = self.base_value.amount();
+        if base == 0.0 {
+            return Err(Error::invalid_input(
+                "scenario total return is undefined for a zero base portfolio value",
+            ));
+        }
+        Ok(self.total.amount() / base)
+    }
+}
+
+/// Historical position-risk source from a batch of scenario P&L.
+///
+/// Arranges [`scenario_pnl`] results position-major, as
+/// [`PositionRiskSource::historical`](finstack_quant_factor::risk::PositionRiskSource::historical)
+/// takes them: one row per position in `position_ids` order, one column per
+/// scenario in batch order, each the position's base-currency P&L (losses
+/// negative).
+///
+/// # Arguments
+///
+/// * `batch` - Ordered results of [`scenario_pnl`], one per historical scenario
+///   (for example one per day).
+/// * `position_ids` - Positions to include, in the order the risk request names
+///   them; every one must appear in every scenario's `by_position`.
+///
+/// # Errors
+///
+/// Returns an error when `batch` is empty, a position is missing from a
+/// scenario's P&L (a position is never zero-filled), or the matrix fails
+/// [`PositionRiskSource::historical`](finstack_quant_factor::risk::PositionRiskSource::historical)
+/// validation.
+pub fn historical_risk_source(
+    batch: &[ScenarioPnlBatchItem],
+    position_ids: &[PositionId],
+) -> Result<finstack_quant_factor::risk::PositionRiskSource> {
+    if batch.is_empty() {
+        return Err(Error::invalid_input(
+            "historical risk source needs at least one scenario P&L",
+        ));
+    }
+    let pnls = position_ids
+        .iter()
+        .map(|position_id| {
+            batch
+                .iter()
+                .map(|item| {
+                    item.pnl
+                        .by_position
+                        .get(position_id)
+                        .map(Money::amount)
+                        .ok_or_else(|| {
+                            Error::invalid_input(format!(
+                                "position '{position_id}' has no P&L in scenario '{}'",
+                                item.scenario_id
+                            ))
+                        })
+                })
+                .collect::<Result<Vec<f64>>>()
+        })
+        .collect::<Result<Vec<_>>>()?;
+    Ok(finstack_quant_factor::risk::PositionRiskSource::historical(
+        pnls,
+    )?)
 }
 
 /// One scenario's P&L with its provenance: each ordered entry of
@@ -389,7 +468,11 @@ fn diff_valuations(
         .total_base_currency
         .checked_sub(base.total_base_currency)?;
 
-    Ok(ScenarioPnl { total, by_position })
+    Ok(ScenarioPnl {
+        total,
+        by_position,
+        base_value: base.total_base_currency,
+    })
 }
 
 /// Attribution of a stressed portfolio under a market-then-contract sequence.

@@ -477,6 +477,22 @@ test('namespace results match their published result types', () => {
     ]);
     declarations.push(['curve_rows', 'fq.TableEnvelope', publishedCurve.getCurveRows()]);
     declarations.push(['effect_rows', 'fq.TableEnvelope', publishedCurve.getEffectRows()]);
+    const cohortRows = curve_fit.diagnosticsCohortRows(diagnostics);
+    assert.deepEqual(cohortRows.columns.find((column) => column.name === 'status').data.values, [
+      'converged',
+      'no_data',
+    ]);
+    declarations.push(['cohort_rows', 'fq.TableEnvelope', cohortRows]);
+    declarations.push([
+      'constraint_rows',
+      'fq.TableEnvelope',
+      curve_fit.diagnosticsConstraintRows(JSON.stringify(diagnostics)),
+    ]);
+    declarations.push([
+      'constraint_grid_rows',
+      'fq.TableEnvelope',
+      curve_fit.diagnosticsConstraintGridRows(diagnostics),
+    ]);
   } finally {
     publishedCurve.free();
     fittedCurve.free();

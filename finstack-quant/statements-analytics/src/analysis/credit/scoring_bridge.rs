@@ -4,8 +4,9 @@ use crate::analysis::units::finite_ratio;
 use finstack_quant_core::dates::{Date, PeriodId, ltm_window};
 use finstack_quant_core::money::Money;
 use finstack_quant_models::credit::scoring::{
-    AltmanZDoublePrimeInput, AltmanZPrimeInput, AltmanZScoreInput, ScoringResult, ZmijewskiInput,
-    altman_em_score, altman_z_double_prime, altman_z_prime, altman_z_score, zmijewski_score,
+    AltmanZDoublePrimeInput, AltmanZPrimeInput, AltmanZScoreInput, OhlsonOScoreInput,
+    ScoringResult, ZmijewskiInput, altman_em_score, altman_z_double_prime, altman_z_prime,
+    altman_z_score, ohlson_o_score, zmijewski_score,
 };
 use finstack_quant_statements::evaluator::StatementResult;
 use finstack_quant_statements::{Error, Result};
@@ -30,6 +31,18 @@ pub enum CreditScoringModel {
     AltmanEm,
     /// Zmijewski's accounting-ratio probit score.
     Zmijewski,
+    /// Ohlson's O-score, a nine-predictor logistic model with an implied PD.
+    ///
+    /// Its size predictor is `ln(total_assets / price_level_index)`, with
+    /// total assets in statement currency units. Ohlson (1980) deflated
+    /// assets by the GNP price-level index (1968 = 100); the published
+    /// coefficients, zones and probability assume that scale, so a different
+    /// index or unit shifts the score by a constant and the probability is
+    /// then not calibrated.
+    OhlsonO {
+        /// Positive finite divisor of total assets in the size predictor.
+        price_level_index: f64,
+    },
 }
 
 /// Calculate one canonical score using closing balance-sheet stocks at `period`
@@ -46,7 +59,10 @@ pub enum CreditScoringModel {
 /// `working_capital`, `retained_earnings` and `ebit`; the original Z-score
 /// and Z-prime add `revenue`; every Altman model but the original Z-score
 /// adds `total_equity` as book equity. Zmijewski adds `net_income`,
-/// `current_assets` and `current_liabilities`.
+/// `current_assets` and `current_liabilities`. Ohlson adds `working_capital`,
+/// `current_assets`, `current_liabilities`, `funds_from_operations` (LTM) and
+/// `net_income` for both the LTM ending at `period` and the twelve months
+/// before it, which therefore must also be a complete window of the plan.
 ///
 /// # Arguments
 /// * `results` - Evaluated monetary observations and their authoritative period plan.
@@ -103,9 +119,9 @@ pub fn score_statement(
         }
         Ok(money.amount())
     };
-    let flow_ltm_amount = |node: &str| -> Result<f64> {
+    let flow_sum = |node: &str, slots: &[PeriodId]| -> Result<f64> {
         let mut total = Money::zero(currency);
-        for slot in &window.slots {
+        for slot in slots {
             let money = results.get_money(node, slot).ok_or_else(|| {
                 Error::invalid_input(format!(
                     "Credit score requires monetary flow item '{node}' on {slot} for LTM ending {}",
@@ -119,6 +135,7 @@ pub fn score_statement(
         }
         Ok(total.amount())
     };
+    let flow_ltm_amount = |node: &str| flow_sum(node, &window.slots);
     let ratio = |num: f64, denom: f64| -> Result<f64> {
         if !denom.is_finite() || denom <= 0.0 {
             return Err(Error::invalid_input(
@@ -200,6 +217,51 @@ pub fn score_statement(
                 altman_z_double_prime(&input)
             }
         }
+        CreditScoringModel::OhlsonO { price_level_index } => {
+            if !price_level_index.is_finite() || *price_level_index <= 0.0 {
+                return Err(Error::invalid_input(
+                    "Ohlson price-level index must be positive and finite",
+                ));
+            }
+            let prior_period = window.slots[0]
+                .shift(-1, plan.get_calendar())
+                .map_err(|error| {
+                    Error::invalid_input(format!("Ohlson prior-year window: {error}"))
+                })?;
+            let prior = ltm_window(prior_period, plan).map_err(|error| {
+                Error::invalid_input(format!(
+                    "Ohlson needs the twelve months before {period}: {error}"
+                ))
+            })?;
+            if !prior.is_complete() {
+                return Err(Error::invalid_input(format!(
+                    "Ohlson needs a complete prior-year window ending {prior_period}"
+                )));
+            }
+            let net_income = flow_ltm_amount("net_income")?;
+            let prior_net_income = flow_sum("net_income", &prior.slots)?;
+            let flag = |condition: bool| if condition { 1.0 } else { 0.0 };
+            ohlson_o_score(&OhlsonOScoreInput {
+                log_total_assets_adjusted: ratio(assets, *price_level_index)?.ln(),
+                total_liabilities_to_total_assets: ratio(liabilities, assets)?,
+                working_capital_to_total_assets: ratio(stock_amount("working_capital")?, assets)?,
+                current_liabilities_to_current_assets: ratio(
+                    stock_amount("current_liabilities")?,
+                    stock_amount("current_assets")?,
+                )?,
+                liabilities_exceed_assets: flag(liabilities > assets),
+                net_income_to_total_assets: ratio(net_income, assets)?,
+                funds_from_operations_to_total_liabilities: ratio(
+                    flow_ltm_amount("funds_from_operations")?,
+                    liabilities,
+                )?,
+                negative_net_income_two_years: flag(net_income < 0.0 && prior_net_income < 0.0),
+                net_income_change: ratio(
+                    net_income - prior_net_income,
+                    net_income.abs() + prior_net_income.abs(),
+                )?,
+            })
+        }
         CreditScoringModel::Zmijewski => zmijewski_score(&ZmijewskiInput {
             net_income_to_total_assets: ratio(flow_ltm_amount("net_income")?, assets)?,
             total_liabilities_to_total_assets: ratio(liabilities, assets)?,
@@ -243,6 +305,48 @@ mod tests {
     use super::*;
     use finstack_quant_core::currency::Currency;
     use finstack_quant_statements::{builder::ModelBuilder, evaluator::Evaluator};
+
+    /// Expected values from Ohlson's (1980) published coefficients applied
+    /// outside the test to SIZE = ln(1,000,000 / 100), TL/TA 0.6, WC/TA 0.1,
+    /// CL/CA 2/3, NI/TA 0.05, FFO/TL 80,000 / 600,000, CHIN
+    /// (50,000 − 30,000) / 80,000 = 0.25 and both indicators zero:
+    /// O = −2.03589186472764, PD = 1 / (1 + e^{−O}) = 0.11548571055142277.
+    #[test]
+    fn ohlson_reads_two_years_of_statements() {
+        let (prior, period) = (
+            PeriodId::annual(2024).unwrap(),
+            PeriodId::annual(2025).unwrap(),
+        );
+        let mut builder = ModelBuilder::new("ohlson-scoring");
+        builder.periods("2024..2025", None).unwrap();
+        let usd = |amount: i64| Money::from((amount, Currency::USD));
+        for (node, amount) in [
+            ("total_assets", 1_000_000_i64),
+            ("total_liabilities", 600_000),
+            ("working_capital", 100_000),
+            ("current_assets", 300_000),
+            ("current_liabilities", 200_000),
+            ("funds_from_operations", 80_000),
+        ] {
+            builder.value_money(node, &[(period, usd(amount))]);
+        }
+        builder.value_money("net_income", &[(prior, usd(30_000)), (period, usd(50_000))]);
+        let results = Evaluator::new()
+            .evaluate(&builder.build().unwrap())
+            .unwrap();
+        let model = CreditScoringModel::OhlsonO {
+            price_level_index: 100.0,
+        };
+        let scored = score_statement(&results, &period, &model).unwrap();
+        assert!((scored.score - -2.03589186472764).abs() < 1e-12);
+        assert!((scored.implied_pd.unwrap() - 0.11548571055142277).abs() < 1e-12);
+        // The first year has no prior year to compare with.
+        assert!(score_statement(&results, &prior, &model).is_err());
+        let bad_index = CreditScoringModel::OhlsonO {
+            price_level_index: 0.0,
+        };
+        assert!(score_statement(&results, &period, &bad_index).is_err());
+    }
 
     #[test]
     fn zmijewski_only_reads_its_required_full_year_items() {

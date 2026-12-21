@@ -266,6 +266,26 @@ impl JsLatentTwoFactor {
             .map(|inner| Self { inner })
             .map_err(to_js_err)
     }
+
+    /// Loadings of a name on the two independent shocks, given its asset correlation.
+    ///
+    /// Returns `[sqrt(rho) * L10, sqrt(rho) * L11]`: the credit factor's Cholesky
+    /// row scaled by the square root of the asset correlation.
+    /// @param assetCorrelation - Pairwise asset correlation through the credit factor, a decimal from 0 through 1.
+    /// @returns The two factor loadings, on the first and second independent shock.
+    /// @throws TypeError when the argument is not a number. Throws FinstackError when it is nonfinite or outside [0, 1].
+    #[wasm_bindgen(js_name = creditLoadings)]
+    pub fn credit_loadings(
+        &self,
+        #[wasm_bindgen(js_name = assetCorrelation, unchecked_param_type = "number")]
+        asset_correlation: JsValue,
+    ) -> Result<Box<[f64]>, JsValue> {
+        let loadings = self
+            .inner
+            .credit_loadings(js_f64(&asset_correlation, "assetCorrelation")?)
+            .map_err(to_js_err)?;
+        Ok(Box::new(loadings))
+    }
 }
 
 wasm_getters!(JsLatentTwoFactor, LatentTwoFactor |s| {

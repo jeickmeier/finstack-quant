@@ -5,7 +5,7 @@ Examples:
 >>> from matplotlib.figure import Figure
 >>> from finstack_quant import statements_analytics as sa
 >>> from finstack_quant.reporting import plots
->>> loan = sa.Exposure(id="A", ead=1000, lgd=0.45, eir=0.06, remaining_maturity_years=2)
+>>> loan = sa.Exposure(id="A", currency="USD", ead=1000, lgd=0.45, eir=0.06, remaining_maturity_years=2)
 >>> loss = sa.compute_ecl(loan, [(2, 0.06)], "stage2")
 >>> plots.ecl_profile(loss, ax=Figure().subplots()).get_xlabel()
 'Years from measurement'
@@ -15,11 +15,12 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from ._style import _ADVERSE, _COBALT, _INK, _MUTED, _SECONDARY, _axes, _legend, _waterfall
+from ._style import _ADVERSE, _COBALT, _INK, _MUTED, _SECONDARY, _axes, _legend, _money_axis, _scale, _waterfall
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
 
+    from finstack_quant.models.credit.recovery_waterfall import RecoveryWaterfallResult
     from finstack_quant.statements_analytics import (
         LboResult,
         RecoveryWaterfallReport,
@@ -61,7 +62,7 @@ def ecl_profile(result: WeightedEclResult, *, scenario: str | None = None, ax: A
     >>> from matplotlib.figure import Figure
     >>> from finstack_quant import statements_analytics as sa
     >>> from finstack_quant.reporting import plots
-    >>> loan = sa.Exposure(id="A", ead=1000, lgd=0.45, eir=0.06, remaining_maturity_years=2)
+    >>> loan = sa.Exposure(id="A", currency="USD", ead=1000, lgd=0.45, eir=0.06, remaining_maturity_years=2)
     >>> loss = sa.compute_ecl(loan, [(2, 0.06)], "stage2")
     >>> ax = plots.ecl_profile(loss, ax=Figure().subplots())
     >>> len(ax.patches[0].get_data().values)
@@ -76,7 +77,10 @@ def ecl_profile(result: WeightedEclResult, *, scenario: str | None = None, ax: A
     loss = selected.result
     if loss is None or not (buckets := loss.buckets):
         raise ValueError(f"No loss buckets for {scenario!r} ({selected.reason or selected.status})")
-    ax = _axes(ax, title="Expected credit loss", xlabel="Years from measurement", ylabel="Bucket ECL (base currency)")
+    factor, suffix = _scale(b.ecl for b in buckets)
+    ylabel = f"Bucket ECL (base currency{suffix})"
+    ax = _axes(ax, title="Expected credit loss", xlabel="Years from measurement", ylabel=ylabel)
+    _money_axis(ax, factor)
     ax.stairs(
         [b.ecl for b in buckets],
         [buckets[0].t_start, *(b.t_end for b in buckets)],
@@ -116,7 +120,7 @@ def ecl_scenarios(result: WeightedEclResult, *, ax: Axes | None = None) -> Axes:
     >>> from matplotlib.figure import Figure
     >>> from finstack_quant import statements_analytics as sa
     >>> from finstack_quant.reporting import plots
-    >>> loan = sa.Exposure(id="A", ead=1000, lgd=0.45, eir=0.06, remaining_maturity_years=1)
+    >>> loan = sa.Exposure(id="A", currency="USD", ead=1000, lgd=0.45, eir=0.06, remaining_maturity_years=1)
     >>> cases = [
     ...     sa.EclScenario(id="Base", weight="0.8", pd_schedule=[(0, 0), (1, 0.02)]),
     ...     sa.EclScenario(id="Stress", weight="0.2", pd_schedule=[(0, 0), (1, 0.08)]),
@@ -129,12 +133,16 @@ def ecl_scenarios(result: WeightedEclResult, *, ax: Axes | None = None) -> Axes:
     if not cases:
         raise ValueError("No ECL scenario outcomes")
     total = "unavailable" if result.ecl is None else f"{result.ecl:,.2f}"
+    factor, suffix = _scale(
+        v for case in cases if (loss := case.result) is not None for v in (loss.ecl, case.weighted_allowance)
+    )
     ax = _axes(
         ax,
         title=f"{result.exposure_id} · Weighted ECL {total}",
         xlabel="Scenario and probability",
-        ylabel="Loss (base currency)",
+        ylabel=f"Loss (base currency{suffix})",
     )
+    _money_axis(ax, factor)
     labels = []
     for case in cases:
         label = f"{case.id}\n{case.weight:.1%}"
@@ -153,30 +161,45 @@ def ecl_scenarios(result: WeightedEclResult, *, ax: Axes | None = None) -> Axes:
     return ax
 
 
-def recovery_waterfall(report: RecoveryWaterfallReport, case: str, *, ax: Axes | None = None) -> Axes:
+def recovery_waterfall(
+    report: RecoveryWaterfallReport | RecoveryWaterfallResult,
+    case: str | None = None,
+    *,
+    currency: str | None = None,
+    ax: Axes | None = None,
+) -> Axes:
     """Compare recovered amounts and shortfalls by tranche in payment priority order.
 
     Parameters
     ----------
-    report : RecoveryWaterfallReport
-        Absolute-priority waterfall from ``statements_analytics.recovery_waterfall``.
-        Each claim uses the report's currency. All engine-identified fulcrum
-        tranches retain their labels, including equal-ranking claims.
-    case : str
-        Exact valuation case name from the recovery specification.
+    report : RecoveryWaterfallReport or RecoveryWaterfallResult
+        Absolute-priority waterfall from ``statements_analytics.recovery_waterfall``
+        in the report's currency, or the estate allocation from
+        ``models.credit.recovery_waterfall.allocate_recovery``. All
+        engine-identified fulcrum tranches retain their labels, including
+        equal-ranking claims.
+    case : str or None
+        Exact valuation case name from the recovery specification. Required
+        for a report; omit for an estate allocation, which has one case.
+    currency : str or None
+        Currency code for an estate allocation's label, such as "USD". The
+        allocation carries no currency. A report uses its own currency.
     ax : matplotlib.axes.Axes or None
         Destination axes. Omit to create a new figure.
 
     Returns:
     -------
     matplotlib.axes.Axes
-        Stacked claim amounts in whole currency units. The most senior row
+        Stacked recovered and shortfall amounts per claim. The most senior row
         appears first. Claims without a recovery percentage display "n/a".
+        Amounts from one million read in millions or billions, as the axis
+        label states.
 
     Raises:
     ------
     ValueError
-        If the selected case has no matching claims or the native table cannot be built.
+        If the selected case has no matching claims, a report has no case,
+        an allocation has a case, or the native table cannot be built.
     ModuleNotFoundError
         If Matplotlib is unavailable.
 
@@ -200,20 +223,36 @@ def recovery_waterfall(report: RecoveryWaterfallReport, case: str, *, ax: Axes |
     >>> plots.recovery_waterfall(report, "Stress", ax=Figure().subplots()).get_xlabel()
     'Claim (USD)'
     """
-    rows = report.to_pandas()
-    rows = rows[rows["case"] == case]
-    if rows.empty:
+    from finstack_quant.models.credit.recovery_waterfall import RecoveryWaterfallResult
+
+    if isinstance(report, RecoveryWaterfallResult):
+        if case is not None:
+            raise ValueError("An estate allocation has a single case; omit case.")
+        allocations = report.allocations
+        labels = [f"{a.id} · {a.recovery_rate:.1%}" for a in allocations]
+        recovered = [a.total_recovery for a in allocations]
+        shortfall = [a.deficiency for a in allocations]
+        title, code = f"Recovery waterfall · estate {report.total_distributed:,.0f}", currency
+    else:
+        if case is None:
+            raise ValueError("Choose a recovery case from the report.")
+        rows = report.to_pandas()
+        rows = rows[rows["case"] == case]
+        labels = []
+        for row, missing in zip(rows.itertuples(), rows["recovery_fraction"].isna(), strict=True):
+            rate = "n/a" if missing else f"{row.recovery_fraction:.1%}"
+            labels.append(f"{row.id} · {rate}" + (" · fulcrum" if row.is_fulcrum else ""))
+        recovered, shortfall = rows["recovered"].tolist(), rows["shortfall"].tolist()
+        title, code = f"Recovery waterfall · {case}", report.currency
+    if not labels:
         raise ValueError(f"No tranche claims for recovery case {case!r}")
-    labels = []
-    for row, missing in zip(rows.itertuples(), rows["recovery_fraction"].isna(), strict=True):
-        rate = "n/a" if missing else f"{row.recovery_fraction:.1%}"
-        labels.append(f"{row.id} · {rate}" + (" · fulcrum" if row.is_fulcrum else ""))
-    ax = _axes(
-        ax, title=f"Recovery waterfall · {case}", xlabel=f"Claim ({report.currency})", ylabel="Tranche", grid="x"
-    )
+    factor, suffix = _scale(r + s for r, s in zip(recovered, shortfall, strict=True))
+    unit = f"{code}{suffix}" if code else suffix.strip()
+    ax = _axes(ax, title=title, xlabel=f"Claim ({unit})" if unit else "Claim", ylabel="Tranche", grid="x")
+    _money_axis(ax, factor, axis="x")
     positions = range(len(labels))
-    ax.barh(positions, rows["recovered"], color=_COBALT, label="Recovered")
-    ax.barh(positions, rows["shortfall"], left=rows["recovered"], color=_ADVERSE, label="Shortfall")
+    ax.barh(positions, recovered, color=_COBALT, label="Recovered")
+    ax.barh(positions, shortfall, left=recovered, color=_ADVERSE, label="Shortfall")
     ax.set_yticks(positions, labels)
     ax.yaxis.set_inverted(True)
     ax.margins(x=0.05, y=0.25)
@@ -282,12 +321,14 @@ def lbo_exit_bridge(result: LboResult, *, ax: Axes | None = None) -> Axes:
     residual, proceeds = bridge.common_equity_residual, bridge.sponsor_proceeds
     if any(item.currency != enterprise.currency for item in (debt, claims, residual, proceeds)):
         raise ValueError("All exit bridge amounts must share a currency")
+    factor, suffix = _scale([enterprise.amount, debt.amount, claims.amount, residual.amount])
     ax = _axes(
         ax,
         title=f"LBO exit · Sponsor proceeds {proceeds.amount:,.2f} {enterprise.currency}",
         xlabel="",
-        ylabel=f"Value ({enterprise.currency})",
+        ylabel=f"Value ({enterprise.currency}{suffix})",
     )
+    _money_axis(ax, factor)
     return _waterfall(
         ax,
         ["Exit EV", "Net debt", "Other claims"],

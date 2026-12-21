@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING
 
 from finstack_quant.reporting._theme import _ADVERSE_TEXT
 
-from ._style import _INK, _MUTED, _axes, _legend, _percent, _waterfall
+from ._style import _INK, _MUTED, _axes, _legend, _money_axis, _percent, _scale, _waterfall
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -200,7 +200,7 @@ def cashflow_ladder(
     >>> curve = DiscountCurve.flat(bond.discount_curve_id, bond.issue_date, 0.04, "act_365f")
     >>> flows = instrument_cashflows(bond, MarketContext().insert(curve), bond.issue_date, "discounting")
     >>> plots.cashflow_ladder(flows, ax=Figure().subplots()).get_ylabel()
-    'Amount (USD)'
+    'Amount (USD m)'
     """
     ladders = {item["currency"]: item["rows"] for item in cashflows.calendar_year_ladder_by_currency()}
     if currency is None and len(ladders) == 1:
@@ -211,9 +211,14 @@ def cashflow_ladder(
     other = [row["non_principal"] for row in rows]
     principal = [row["principal"] for row in rows]
     bottom = [v if (v >= 0) == (p >= 0) else 0.0 for v, p in zip(other, principal, strict=True)]
+    factor, suffix = _scale([*other, *principal])
     ax = _axes(
-        ax, title=f"Cashflows · {cashflows.instrument_id}", xlabel="Calendar year", ylabel=f"Amount ({currency})"
+        ax,
+        title=f"Cashflows · {cashflows.instrument_id}",
+        xlabel="Calendar year",
+        ylabel=f"Amount ({currency}{suffix})",
     )
+    _money_axis(ax, factor)
     ax.set_xticks(years[:: max(1, (len(years) + 7) // 8)])
     ax.axhline(0, color=_MUTED, linewidth=0.8)
     ax.bar(years, other, label="Non-principal")
@@ -238,8 +243,11 @@ def pnl_waterfall(attribution: PnlAttribution | PortfolioAttribution, *, ax: Axe
     Returns:
     -------
     matplotlib.axes.Axes
-        Waterfall in instrument or portfolio base currency. A note flags any
-        invalid result or out-of-tolerance instrument residual.
+        Waterfall in instrument or portfolio base currency. Factors that
+        round to zero at the currency's minor unit are omitted. Amounts from
+        one million read in millions or billions, as the axis label states.
+        A note flags any invalid result or out-of-tolerance instrument
+        residual.
 
     Raises:
     ------
@@ -278,10 +286,16 @@ def pnl_waterfall(attribution: PnlAttribution | PortfolioAttribution, *, ax: Axe
     amounts = {row["field"]: row["amount"] for row in attribution.pct_of_total_by_bucket()}
     if any(amount["currency"] != currency for amount in amounts.values()):
         raise ValueError("Currency mismatch between factor contributions and total P&L.")
+    from finstack_quant.core.currency import Currency
+
+    # A bucket smaller than the currency's minor unit, such as a 1e-24 residual, has no bar to draw.
+    decimals = Currency(currency).decimals
     steps = [(label, float(amounts[field]["amount"])) for label, field in (*_WF_FIELD.values(), *_WF_TAIL)]
-    labels = [label for label, value in steps if value]
-    values = [value for _, value in steps if value]
-    ax = _axes(ax, title="P&L attribution", xlabel="Factor", ylabel=f"P&L ({currency})")
+    labels = [label for label, value in steps if round(value, decimals)]
+    values = [value for _, value in steps if round(value, decimals)]
+    factor, suffix = _scale([*values, total])
+    ax = _axes(ax, title="P&L attribution", xlabel="Factor", ylabel=f"P&L ({currency}{suffix})")
+    _money_axis(ax, factor)
     _attribution_note(ax, attribution)
     return _waterfall(ax, labels, values, ("Total P&L", total), losses=True)
 

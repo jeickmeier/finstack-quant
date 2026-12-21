@@ -289,6 +289,20 @@ fn schwartz_smith_risk_retains_custom_registry_and_rejects_black_vega() {
         .unwrap();
     assert!(result.measures["delta"].is_finite());
     assert!(result.measures["gamma"].is_finite());
+    // The position estimate's diagnostics are published as `mc_*` measures:
+    // the standard error equals the one in the Monte Carlo details, the 95%
+    // bounds bracket the value and the path counts are the registered 512.
+    let Some(finstack_quant_valuations_core::results::ValuationDetails::MonteCarlo(details)) =
+        &result.details
+    else {
+        panic!("Monte Carlo details expected");
+    };
+    let stderr = result.measures["mc_stderr"];
+    assert!(stderr > 0.0);
+    assert_eq!(Some(stderr), details.standard_error);
+    let pv = result.value.amount();
+    assert!(result.measures["mc_ci_95_low"] < pv && pv < result.measures["mc_ci_95_high"]);
+    assert_eq!(result.measures["mc_num_paths"], 512.0);
     for metric in [MetricId::Vega, MetricId::Vanna, MetricId::Volga] {
         let error = option
             .price_with_metrics(&market, as_of, &[metric], options.clone())

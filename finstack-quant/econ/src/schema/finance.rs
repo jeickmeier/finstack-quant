@@ -161,6 +161,7 @@ pub(super) fn spread_spec() -> SpreadStudySpec {
         periods: (0..64).collect(),
         train_end: 31,
         report: reversion_spec(),
+        weights: None,
     }
 }
 

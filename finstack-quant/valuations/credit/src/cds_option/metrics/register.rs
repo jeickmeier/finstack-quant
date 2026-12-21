@@ -97,6 +97,7 @@ pub(crate) fn register_cds_option_metrics(
             (BucketedDv01, super::dv01::CdsOptionDv01Calculator(true)),
             // Recovery01 (custom metric - recovery rate sensitivity)
             (Recovery01, super::recovery01::Recovery01Calculator),
+            (JumpToDefault, super::jump_to_default::JumpToDefaultCalculator),
         ]
     }
     Ok(())

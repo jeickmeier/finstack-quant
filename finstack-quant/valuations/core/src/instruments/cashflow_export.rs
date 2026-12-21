@@ -221,6 +221,64 @@ impl InstrumentCashflowEnvelope {
         )
     }
 
+    /// Total cash of the selected kinds paid after `start` and up to and
+    /// including `end`, undiscounted, in the flows' currency.
+    ///
+    /// Answers questions such as "what fees does the borrower pay in the next
+    /// year": the window `(start, end]` holds a period's cash, which is paid at
+    /// the period end. Amounts are the rows' signed `amount`, from the holder's
+    /// perspective, before discounting, FX and scenario price shocks; model
+    /// recovery is not cash and never counts.
+    ///
+    /// # Arguments
+    ///
+    /// * `kinds` - Cashflow kinds to add, at least one (for example
+    ///   `CFKind::CommitmentFee` and `CFKind::FacilityFee`).
+    /// * `start` - Exclusive start of the payment window; a flow paid on this
+    ///   date is not counted.
+    /// * `end` - Inclusive end of the payment window, after `start`.
+    ///
+    /// # Returns
+    ///
+    /// The total as [`Money`] in the selected flows' currency, or zero in the
+    /// envelope's [`currency`](Self::currency) when no flow is selected.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error when `kinds` is empty, `end` is not after
+    /// `start` or the selected flows are in more than one currency, and an
+    /// internal error when the total is not finite.
+    pub fn cash_amount(&self, kinds: &[CFKind], start: Date, end: Date) -> Result<Money> {
+        if kinds.is_empty() {
+            return Err(Error::Validation(
+                "cash_amount needs at least one cashflow kind".into(),
+            ));
+        }
+        if end <= start {
+            return Err(Error::Validation(format!(
+                "cash_amount window end {end} must be after its start {start}"
+            )));
+        }
+        let mut currency = None;
+        let mut total = NeumaierAccumulator::new();
+        for row in self
+            .flows
+            .iter()
+            .filter(|row| kinds.contains(&row.kind) && row.date > start && row.date <= end)
+        {
+            if *currency.get_or_insert(row.currency) != row.currency {
+                return Err(Error::Validation(format!(
+                    "cash_amount of instrument '{}' mixes {} and {} flows; select one currency's kinds",
+                    self.instrument_id,
+                    currency.unwrap_or(row.currency),
+                    row.currency
+                )));
+            }
+            total.add(row.amount)?;
+        }
+        Money::from_model_value(total.get_total()?, currency.unwrap_or(self.currency))
+    }
+
     /// Bucket priced native cash and recovery contributions by period and currency.
     /// Each total is in the paying currency, before FX and scenario price shocks.
     /// Reporting PV applies the owner's FX rate and then the envelope's scenario multiplier.
@@ -1047,6 +1105,100 @@ mod tests {
             "reconciles_with_base_value": true,
         }))
         .expect("valid envelope")
+    }
+
+    /// Fees of the selected kinds paid in `(start, end]`, by hand: 10 + 5 on
+    /// the fee dates inside the window; the 2025-01-15 fee is on `start` and the
+    /// 2026-04-15 one after `end`, and the interest flow is another kind.
+    #[test]
+    fn cash_amount_adds_selected_kinds_in_the_payment_window() {
+        use finstack_quant_core::cashflow::CFKind;
+        use time::macros::date;
+        let fees = envelope(
+            0.0,
+            vec![
+                flow(
+                    "2025-01-15",
+                    "USD",
+                    "commitment_fee",
+                    7.0,
+                    1.0,
+                    Some("7"),
+                    7.0,
+                ),
+                flow(
+                    "2025-04-15",
+                    "USD",
+                    "commitment_fee",
+                    10.0,
+                    1.0,
+                    Some("10"),
+                    10.0,
+                ),
+                flow(
+                    "2025-07-15",
+                    "USD",
+                    "floating",
+                    100.0,
+                    1.0,
+                    Some("100"),
+                    100.0,
+                ),
+                flow(
+                    "2026-01-15",
+                    "USD",
+                    "facility_fee",
+                    5.0,
+                    1.0,
+                    Some("5"),
+                    5.0,
+                ),
+                flow(
+                    "2026-04-15",
+                    "USD",
+                    "facility_fee",
+                    3.0,
+                    1.0,
+                    Some("3"),
+                    3.0,
+                ),
+            ],
+        );
+        let kinds = [CFKind::CommitmentFee, CFKind::FacilityFee];
+        let total = fees
+            .cash_amount(&kinds, date!(2025 - 01 - 15), date!(2026 - 01 - 15))
+            .expect("total");
+        assert_eq!(total.amount(), 15.0);
+        assert_eq!(total.currency(), Currency::USD);
+        let none = fees
+            .cash_amount(
+                &[CFKind::UsageFee],
+                date!(2025 - 01 - 15),
+                date!(2026 - 01 - 15),
+            )
+            .expect("empty");
+        assert_eq!(none.amount(), 0.0);
+        assert!(
+            fees.cash_amount(&[], date!(2025 - 01 - 15), date!(2026 - 01 - 15))
+                .is_err()
+        );
+        assert!(
+            fees.cash_amount(&kinds, date!(2026 - 01 - 15), date!(2026 - 01 - 15))
+                .is_err()
+        );
+
+        let mixed = envelope(
+            0.0,
+            vec![
+                flow("2025-04-15", "USD", "fee", 1.0, 1.0, Some("1"), 1.0),
+                flow("2025-05-15", "EUR", "fee", 1.0, 1.0, Some("1"), 2.0),
+            ],
+        );
+        assert!(
+            mixed
+                .cash_amount(&[CFKind::Fee], date!(2025 - 01 - 15), date!(2026 - 01 - 15))
+                .is_err()
+        );
     }
 
     #[test]

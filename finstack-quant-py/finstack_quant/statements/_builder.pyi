@@ -870,8 +870,10 @@ class ModelBuilder:
         self,
         df: pd.DataFrame | pl.DataFrame | Any,
         node_id_column: str | None = None,
+        currency: Currency | str | None = None,
+        scale: float = 1.0,
     ) -> ModelBuilder:
-        """Import scalar value nodes from a wide pandas, Polars, or Arrow table.
+        """Import value nodes from a wide pandas, Polars, or Arrow table.
 
         The model timeline must already be set; an import never infers it.
         Columns map to periods by label in any order. The import is atomic.
@@ -881,14 +883,22 @@ class ModelBuilder:
         df : pd.DataFrame | pl.DataFrame | Any
             One row per new value node and one column per period label (for
             example ``"2025Q1"``). Labels must be unique and belong to the model
-            timeline, including all-null columns. A numeric cell is a scalar
-            observation in the node's own units; a ``None`` / ``null`` / NaN
+            timeline, including all-null columns. A numeric cell is an
+            observation (a scalar, or money with ``currency``); a ``None`` / ``null`` / NaN
             cell is a missing observation and is left out; ``0`` is kept as a
             known zero.
         node_id_column : str | None, optional
             Column containing node identifiers; ``None`` takes identifiers from
             the pandas frame index (or ``"node_id"`` / ``"id"`` / first column
             on Polars/Arrow inputs).
+        currency : Currency | str | None, optional
+            ISO currency of every imported cell. Given, each observation is
+            money in it, so monetary consumers (credit context, capital
+            structure, scores) accept the nodes; ``None`` imports unitless
+            scalars.
+        scale : float, default 1.0
+            Positive finite factor applied to every cell, for a table reported
+            in thousands (``1_000``) or millions (``1_000_000``).
 
         Returns
         -------
@@ -898,7 +908,7 @@ class ModelBuilder:
         Raises
         ------
         ValueError
-            If the timeline is not set, a period label is invalid, repeated or outside the timeline, a node identifier is invalid, repeated or already defined, a cell is not numeric or is infinite, or the builder was consumed. Rejected input leaves the builder unchanged.
+            If the timeline is not set, a period label is invalid, repeated or outside the timeline, a node identifier is invalid, repeated or already defined, a cell is not numeric or is infinite, ``currency`` is not a currency code, ``scale`` is not positive and finite, or the builder was consumed. Rejected input leaves the builder unchanged.
         KeyError
             If node_id_column names an absent frame column.
         """

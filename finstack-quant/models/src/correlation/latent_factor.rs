@@ -629,6 +629,32 @@ impl LatentTwoFactor {
     pub fn cholesky_l11(&self) -> f64 {
         self.cholesky_l11
     }
+
+    /// Loadings of a name on the two independent shocks, given its asset correlation.
+    ///
+    /// The name's credit quality is `sqrt(ρ) C + sqrt(1 - ρ) ε`, where the
+    /// credit factor `C = L10 z1 + L11 z2` is built from the two independent
+    /// shocks. The loadings on `(z1, z2)` are therefore
+    /// `[sqrt(ρ) L10, sqrt(ρ) L11]`, and two names with the same `ρ` have asset
+    /// correlation `ρ` because `L10² + L11² = 1`.
+    ///
+    /// # Arguments
+    ///
+    /// * `asset_correlation` - Pairwise asset correlation `ρ` through the credit
+    ///   factor, a decimal in `[0, 1]`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error when `asset_correlation` is not finite or lies
+    /// outside `[0, 1]`.
+    pub fn credit_loadings(&self, asset_correlation: f64) -> Result<[f64; 2]> {
+        finstack_quant_core::validation::validate_f64_unit_interval(
+            asset_correlation,
+            "asset_correlation",
+        )?;
+        let scale = asset_correlation.sqrt();
+        Ok([scale * self.cholesky_l10, scale * self.cholesky_l11])
+    }
 }
 
 /// Multi-factor model with custom correlation structure.

@@ -9,6 +9,7 @@
 //! - [`PdTermStructure`] -- concrete PD curve source (a [`RawPdCurve`])
 //! - [`RawPdCurve`] -- user-supplied PD term structure with linear interpolation
 
+use finstack_quant_core::currency::Currency;
 use finstack_quant_core::math::interp::{ExtrapolationPolicy, Interpolator, LinearStrategy};
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use finstack_quant_core::{Error, InputError, Result};
@@ -170,13 +171,18 @@ pub const MAX_REMAINING_MATURITY_YEARS: f64 = 100.0;
 /// A single credit exposure for ECL computation.
 ///
 /// Represents one instrument or facility at a reporting date. All monetary
-/// amounts are in the exposure's base currency (currency conversion is the
+/// amounts are in the exposure's stated `currency` (currency conversion is the
 /// caller's responsibility).
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Exposure {
     /// Unique identifier for the exposure (instrument ID, facility ID, etc.).
     pub id: String,
+
+    /// ISO currency of every amount of the exposure (`ead`, `undrawn`, the
+    /// `ead_schedule`), echoed on its ECL results. No default: a caller
+    /// converting from another currency does so before building the exposure.
+    pub currency: Currency,
 
     /// Caller tagging metadata (product type, geography, rating bucket,
     /// etc.), passed through unchanged. No staging or ECL calculation reads
@@ -265,6 +271,10 @@ impl Exposure {
         let float = |name, value| TableColumn::new(name, TableColumnData::Float64(vec![value]));
         let columns = vec![
             TableColumn::new("id", TableColumnData::String(vec![self.id.clone()])),
+            TableColumn::new(
+                "currency",
+                TableColumnData::String(vec![self.currency.to_string()]),
+            ),
             float("ead", self.ead),
             float("undrawn", self.undrawn),
             float("ccf", self.ccf),
@@ -698,6 +708,7 @@ mod tests {
     fn exposure_counters_default_to_performing_when_omitted() {
         let exposure: Exposure = serde_json::from_value(serde_json::json!({
             "id": "loan",
+            "currency": "USD",
             "segments": [],
             "ead": 100.0,
             "eir": 0.05,
@@ -779,7 +790,7 @@ mod tests {
     #[test]
     fn test_exposure_deserialization_strict_and_defaults() {
         let json = r#"{
-            "id": "E1", "segments": [], "ead": 100.0, "eir": 0.05,
+            "id": "E1", "currency": "USD", "segments": [], "ead": 100.0, "eir": 0.05,
             "remaining_maturity_years": 2.0, "lgd": 0.4, "days_past_due": 0,
             "current_rating": null, "origination_rating": null,
             "qualitative_flags": {
@@ -795,6 +806,10 @@ mod tests {
         assert_eq!(exposure.undrawn, 0.0);
         assert!((exposure.ccf - DEFAULT_REVOLVER_CCF).abs() < 1e-12);
 
+        // The currency has no default.
+        let no_currency = json.replacen("\"currency\": \"USD\", ", "", 1);
+        assert!(serde_json::from_str::<Exposure>(&no_currency).is_err());
+
         // Unknown fields are rejected.
         let unknown = json.replacen("\"id\": \"E1\",", "\"id\": \"E1\", \"bogus\": 1,", 1);
         let result: std::result::Result<Exposure, _> = serde_json::from_str(&unknown);
@@ -805,6 +820,7 @@ mod tests {
     fn test_exposure_validate_maturity_bound_and_ead_schedule() {
         let mut exposure: Exposure = Exposure {
             id: "E1".to_string(),
+            currency: finstack_quant_core::currency::Currency::USD,
             segments: vec![],
             ead: 100.0,
             eir: 0.05,
@@ -860,6 +876,7 @@ mod tests {
     fn test_ead_revolver_adds_undrawn_times_ccf() {
         let exposure = Exposure {
             id: "R1".to_string(),
+            currency: finstack_quant_core::currency::Currency::USD,
             segments: vec![],
             ead: 1_000_000.0,
             undrawn: 400_000.0,
@@ -883,6 +900,7 @@ mod tests {
     fn test_ead_schedule_flat_extrapolation_matches_expected_curve() {
         let exposure = Exposure {
             id: "EAD-SCHED".to_string(),
+            currency: finstack_quant_core::currency::Currency::USD,
             segments: vec![],
             ead: 1.0,
             undrawn: 0.0,

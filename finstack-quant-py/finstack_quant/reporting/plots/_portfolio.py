@@ -14,10 +14,11 @@ Examples:
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from typing import TYPE_CHECKING
+from collections.abc import Mapping, Sequence
+from math import isfinite
+from typing import TYPE_CHECKING, Literal
 
-from ._style import _ADVERSE, _INK, _MUTED, _amount, _axes, _format_path, _heatmap, _legend
+from ._style import _ADVERSE, _INK, _MUTED, _amount, _axes, _format_path, _heatmap, _legend, _money_axis, _scale
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -25,7 +26,9 @@ if TYPE_CHECKING:
     import numpy.typing as npt
 
     from finstack_quant.analytics import CorrelationResult, Performance
+    from finstack_quant.models.correlation import PortfolioLossResult
     from finstack_quant.models.factor.risk import PositionRiskDecomposition, StressAttribution
+    from finstack_quant.models.liquidity import ImpactEstimate
     from finstack_quant.valuations import VarResult
 
 
@@ -278,9 +281,14 @@ def pnl_distribution(result: VarResult, *, currency: str, bins: int = 30, ax: Ax
     values = result.pnl_distribution
     if not values or not currency.strip() or result.var is None or result.expected_shortfall is None:
         raise ValueError("Supply a nonempty scenario distribution and currency label.")
+    factor, suffix = _scale(values)
     ax = _axes(
-        ax, title=f"Scenario risk at {result.confidence_level:.2%}", xlabel=f"P&L ({currency})", ylabel="Scenarios"
+        ax,
+        title=f"Scenario risk at {result.confidence_level:.2%}",
+        xlabel=f"P&L ({currency}{suffix})",
+        ylabel="Scenarios",
     )
+    _money_axis(ax, factor, axis="x")
     return _tail_histogram(ax, values, bins, result.var, result.expected_shortfall, percent=False)
 
 
@@ -300,6 +308,180 @@ def _tail_histogram(ax: Axes, values: Sequence[float], bins: int, var: float, es
     if percent:
         ax.xaxis.set_major_formatter(PercentFormatter(xmax=1))
     ax.yaxis.set_major_locator(MaxNLocator(integer=True))
+    _legend(ax)
+    return ax
+
+
+def portfolio_loss(
+    result: PortfolioLossResult,
+    *,
+    kind: Literal["histogram", "exceedance"] = "histogram",
+    notional: float | None = None,
+    currency: str | None = None,
+    attachments: Sequence[float] = (),
+    bins: int | Sequence[float] = 30,
+    label: str | None = None,
+    ax: Axes | None = None,
+) -> Axes:
+    """Show a simulated credit portfolio's loss distribution with the engine's VaR and expected shortfall.
+
+    Parameters
+    ----------
+    result : PortfolioLossResult
+        Output of simulate_portfolio_loss. Losses are nonnegative amounts per
+        simulated path; VaR and ES come from the result at its confidence.
+    kind : str
+        "histogram" (default) counts paths in loss bins.
+        "exceedance" draws the share of paths that lose more than each level,
+        the tail view for comparing copulas or correlations on one panel.
+    notional : float or None
+        Positive pool notional in the loss currency. When supplied, ticks read
+        as a percentage of it; the plotted losses stay in currency units.
+        Omit to read losses as amounts.
+    currency : str or None
+        Currency code for the amount axis label, such as "USD". The result
+        carries no currency. Ignored when notional is supplied.
+    attachments : sequence of float
+        Tranche attachment or detachment points as decimal fractions of
+        notional, such as [0.03, 0.15]. Drawn as dotted reference lines.
+        Requires notional.
+    bins : int or sequence of float
+        Histogram bins: a positive count of equal-width bins over this
+        result's range (default 30), or bin edges in loss currency units.
+        Give the same edges to overlays so their counts compare.
+    label : str or None
+        Legend name for this distribution, used to tell overlays apart.
+    ax : Axes or None
+        Existing axes. Omit for a new figure. Overlay results from the same
+        pool on one axes to compare them.
+
+    Returns:
+    -------
+    Axes
+        Path counts or exceedance shares on a log scale, so the tail stays
+        visible, with vertical VaR and ES markers labelled at the result's
+        confidence. Amount ticks carry thousands separators and read in
+        millions or billions from one million, as the axis label states.
+
+    Raises:
+    ------
+    ValueError
+        If the result has no losses, kind is unknown, notional is not
+        positive, or attachments are given without a notional or outside [0, 1].
+    ModuleNotFoundError
+        If Matplotlib is unavailable.
+
+    Examples:
+    --------
+    >>> from matplotlib.figure import Figure
+    >>> from finstack_quant.models.correlation import PortfolioLossResult
+    >>> from finstack_quant.reporting import plots
+    >>> result = PortfolioLossResult.from_losses([0.0, 0.0, 60.0, 60.0, 120.0], 0.8)
+    >>> ax = plots.portfolio_loss(result, notional=200.0, attachments=[0.3], ax=Figure().subplots())
+    >>> ax.get_xlabel(), ax.get_yscale()
+    ('Pool loss (% of notional)', 'log')
+    >>> ax = plots.portfolio_loss(result, kind="exceedance", currency="USD", ax=Figure().subplots())
+    >>> ax.get_xlabel()
+    'Loss (USD)'
+    """
+    from matplotlib.ticker import PercentFormatter
+
+    losses = result.losses
+    if not losses:
+        raise ValueError("The result contains no simulated losses.")
+    if kind not in ("histogram", "exceedance"):
+        raise ValueError("Choose histogram or exceedance.")
+    if notional is not None and not notional > 0:
+        raise ValueError("notional must be positive.")
+    if attachments and (notional is None or any(not 0 <= point <= 1 for point in attachments)):
+        raise ValueError("attachments need a notional and must be decimal fractions in [0, 1].")
+    if notional is not None:
+        xlabel, factor = "Pool loss (% of notional)", 1.0
+    else:
+        factor, suffix = _scale(losses)
+        unit = f"{currency}{suffix}" if currency else suffix.strip()
+        xlabel = f"Loss ({unit})" if unit else "Loss"
+    ylabel = "Paths" if kind == "histogram" else "Share of paths losing more"
+    ax = _axes(ax, title="Portfolio loss", xlabel=xlabel, ylabel=ylabel, grid="y")
+    if notional is not None:
+        ax.xaxis.set_major_formatter(PercentFormatter(xmax=notional))
+    else:
+        _money_axis(ax, factor, axis="x")
+    if kind == "histogram":
+        ax.hist(losses, bins=bins, histtype="stepfilled", alpha=0.45, label=label)
+        color = ax.patches[-1].get_facecolor()[:3]
+    else:
+        color = ax.ecdf(losses, complementary=True, label=label).get_color()
+    ax.set_yscale("log")
+    prefix = f"{label} · " if label else ""
+    ax.axvline(
+        result.var, color=color, linestyle="--", linewidth=1.2, label=f"{prefix}VaR {result.confidence * 100:g}%"
+    )
+    ax.axvline(result.expected_shortfall, color=color, linestyle="-.", linewidth=1.2, label=f"{prefix}ES")
+    if notional is not None:
+        for point in attachments:
+            ax.axvline(point * notional, color=_MUTED, linestyle=":", linewidth=1)
+    _legend(ax)
+    return ax
+
+
+def execution_cost(
+    estimates: Mapping[float, ImpactEstimate], *, currency: str | None = None, ax: Axes | None = None
+) -> Axes:
+    """Trade off expected market-impact cost against timing risk across liquidation horizons.
+
+    Parameters
+    ----------
+    estimates : mapping of float to ImpactEstimate
+        Liquidation horizon in trading days mapped to the model's estimate for
+        that horizon, for example AlmgrenChrissModel.estimate_cost of the same
+        order at each horizon. Each line plots the engine's amounts as given.
+    currency : str or None
+        Currency code of the traded instrument for the axis label, such as
+        "USD". The estimates carry no currency.
+    ax : Axes or None
+        Existing axes. Omit for a new figure.
+
+    Returns:
+    -------
+    Axes
+        Expected total cost, its permanent part and the one-sigma execution
+        risk against the horizon. Amounts from one million read in millions or
+        billions, as the axis label states.
+
+    Raises:
+    ------
+    ValueError
+        If there are no estimates or a horizon is not finite and positive.
+    ModuleNotFoundError
+        If Matplotlib is unavailable.
+
+    Examples:
+    --------
+    >>> from matplotlib.figure import Figure
+    >>> from finstack_quant.models.liquidity import AlmgrenChrissModel, TradeParams
+    >>> from finstack_quant.reporting import plots
+    >>> model = AlmgrenChrissModel(1e-7, 1e-4, 0.5)
+    >>> plans = {days: model.estimate_cost(TradeParams(10_000.0, days, 0.02, 100.0)) for days in (1, 5)}
+    >>> ax = plots.execution_cost(plans, currency="USD", ax=Figure().subplots())
+    >>> [line.get_label() for line in ax.lines], ax.get_ylabel()
+    (['Expected cost', 'Permanent impact', 'Execution risk (1 sd)'], 'Cost (USD)')
+    """
+    if not estimates or any(not (isfinite(days) and days > 0) for days in estimates):
+        raise ValueError("Map finite positive horizons in days to impact estimates.")
+    days = sorted(estimates)
+    rows = [estimates[d] for d in days]
+    series = {
+        "Expected cost": [r.total_cost for r in rows],
+        "Permanent impact": [r.permanent_impact for r in rows],
+        "Execution risk (1 sd)": [r.execution_risk for r in rows],
+    }
+    factor, suffix = _scale(v for values in series.values() for v in values)
+    unit = f"{currency}{suffix}" if currency else suffix.strip()
+    ax = _axes(ax, title="Execution cost and risk", xlabel="Days to trade", ylabel=f"Cost ({unit})" if unit else "Cost")
+    _money_axis(ax, factor)
+    for (name, values), style in zip(series.items(), ("o-", "o:", "s--"), strict=True):
+        ax.plot(days, values, style, label=name)
     _legend(ax)
     return ax
 

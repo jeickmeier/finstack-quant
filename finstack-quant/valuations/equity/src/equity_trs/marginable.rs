@@ -96,6 +96,11 @@ impl Marginable for EquityTotalReturnSwap {
         use finstack_quant_valuations_core::instruments::Instrument;
         self.value(market, as_of)
     }
+    /// Regulatory notional for schedule IM: the trade notional in its own
+    /// currency.
+    fn regulatory_notional(&self) -> Result<Option<Money>> {
+        Ok(Some(self.notional))
+    }
 }
 
 #[cfg(test)]

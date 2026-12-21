@@ -15,6 +15,18 @@ pub(super) fn evaluate_signals<'py>(
     estimate(py, spec, "EvaluateSignalsSpec", econ::evaluate_signals)
 }
 
+#[doc = pydoc!("finstack_quant.econ._markets", "signals_table")]
+#[pyfunction]
+pub(super) fn signals_table(
+    py: Python<'_>,
+    fit: &Bound<'_, PyAny>,
+) -> PyResult<crate::bindings::core::table::PyArrowTable> {
+    let fit: econ::EvaluateSignalsFit =
+        crate::bindings::json_bridge::py_to_serde(py, fit, "EvaluateSignalsFit")?;
+    let table = fit.to_table().map_err(crate::errors::core_to_py)?;
+    crate::bindings::core::table::PyArrowTable::from_envelope(&table)
+}
+
 #[doc = pydoc!("finstack_quant.econ._markets", "event_study")]
 #[pyfunction]
 pub(super) fn event_study<'py>(

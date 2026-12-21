@@ -269,6 +269,76 @@ pub struct NowcastFit {
 }
 
 impl NowcastFit {
+    /// Export one row per quarterly target estimate, in the order of
+    /// [`means`](Self::means).
+    ///
+    /// Columns: `period` (fiscal quarter ordinal), `target`, `value` (latest
+    /// outcome or estimate, series units), `observed` (whether `value` is a
+    /// released outcome), `months_observed` (most visible months of the
+    /// quarter among the target's equations; null for an observed outcome),
+    /// `std_error` (square root of the joint covariance diagonal; null without
+    /// a covariance) and `reason` (why no estimate, null otherwise).
+    ///
+    /// # Errors
+    ///
+    /// Returns a table validation error if the export schema is invalid.
+    pub fn to_table(&self) -> Result<finstack_quant_core::table::TableEnvelope> {
+        use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+        let n = self.rows.len();
+        let std_error: Vec<Option<f64>> = (0..n)
+            .map(|i| {
+                self.covariance
+                    .as_ref()
+                    .and_then(|cov| cov.get(i * n + i))
+                    .map(|variance| variance.max(0.0).sqrt())
+            })
+            .collect();
+        TableEnvelope::new(
+            vec![
+                TableColumn::new(
+                    "period",
+                    TableColumnData::Int64(self.rows.iter().map(|r| i64::from(r.period)).collect()),
+                ),
+                TableColumn::new(
+                    "target",
+                    TableColumnData::String(self.rows.iter().map(|r| r.target.clone()).collect()),
+                ),
+                TableColumn::new(
+                    "value",
+                    TableColumnData::NullableFloat64(self.rows.iter().map(|r| r.value).collect()),
+                ),
+                TableColumn::new(
+                    "observed",
+                    TableColumnData::Boolean(
+                        self.rows.iter().map(|r| r.observed_id.is_some()).collect(),
+                    ),
+                ),
+                TableColumn::new(
+                    "months_observed",
+                    TableColumnData::NullableInt64(
+                        self.rows
+                            .iter()
+                            .map(|r| {
+                                r.equations
+                                    .iter()
+                                    .map(|eq| eq.mask.iter().filter(|seen| **seen).count() as i64)
+                                    .max()
+                            })
+                            .collect(),
+                    ),
+                ),
+                TableColumn::new("std_error", TableColumnData::NullableFloat64(std_error)),
+                TableColumn::new(
+                    "reason",
+                    TableColumnData::NullableString(
+                        self.rows.iter().map(|r| r.reason.clone()).collect(),
+                    ),
+                ),
+            ],
+            Default::default(),
+        )
+    }
+
     pub(super) fn new(rows: Vec<BridgeEstimate>, factor: Option<crate::DynamicFactorFit>) -> Self {
         Self {
             means: rows.iter().map(|row| row.value).collect(),

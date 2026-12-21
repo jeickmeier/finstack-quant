@@ -474,7 +474,10 @@ impl CommoditySpotOption {
         as_of: Date,
     ) -> Result<(
         Money,
-        Option<finstack_quant_valuations_core::results::MonteCarloValuationDetails>,
+        Option<(
+            finstack_quant_valuations_core::results::MonteCarloValuationDetails,
+            finstack_quant_models::monte_carlo::results::MoneyEstimate,
+        )>,
     )> {
         use finstack_quant_core::math::time_grid::TimeGrid;
         use finstack_quant_models::monte_carlo::discretization::schwartz_smith::ExactSchwartzSmith;
@@ -579,14 +582,36 @@ impl CommoditySpotOption {
             })?
             .estimate;
 
+        // The engine prices one unit; the position estimate scales the mean,
+        // its confidence bounds (reordered for a short) and the dispersion
+        // statistics by the position size.
         let scale = self.quantity * self.multiplier;
+        let currency = self.underlying.currency;
+        let pv = Money::from_model_value(estimate.mean.amount() * scale, currency)?;
+        let ci_95 = match estimate.ci_95 {
+            Some((lo, hi)) => {
+                let (a, b) = (lo.amount() * scale, hi.amount() * scale);
+                Some((
+                    Money::from_model_value(a.min(b), currency)?,
+                    Money::from_model_value(a.max(b), currency)?,
+                ))
+            }
+            None => None,
+        };
+        let position = finstack_quant_models::monte_carlo::results::MoneyEstimate {
+            mean: pv,
+            stderr: estimate.stderr.map(|se| se * scale.abs()),
+            ci_95,
+            std_dev: estimate.std_dev.map(|sd| sd * scale.abs()),
+            ..estimate.clone()
+        };
         Ok((
-            Money::from_model_value(estimate.mean.amount() * scale, self.underlying.currency)?,
-            Some(
+            pv,
+            Some((
                 finstack_quant_valuations_core::results::MonteCarloValuationDetails {
                     model_key:
                         finstack_quant_valuations_core::pricer::ModelKey::MonteCarloSchwartzSmith,
-                    standard_error: estimate.stderr.map(|se| se * scale.abs()),
+                    standard_error: position.stderr,
                     training_paths: 0,
                     training_simulated_paths: 0,
                     make_whole_training_paths: 0,
@@ -597,7 +622,8 @@ impl CommoditySpotOption {
                     time_grid: time_grid_values,
                     sampling: estimate.sampling,
                 },
-            ),
+                position,
+            )),
         ))
     }
 }

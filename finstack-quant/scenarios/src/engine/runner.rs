@@ -215,7 +215,8 @@ pub(super) fn par_cds_hazard_rolls(
 /// Error message for instrument-scoped operations applied without an inventory.
 pub(super) const MISSING_INSTRUMENTS: &str = "scenario contains instrument-scoped operations \
     (instrument_price_pct_by_*, instrument_spread_bp_by_*, asset_correlation_pts, \
-    prepay_default_correlation_pts) but no instruments were supplied; supply the \
+    prepay_default_correlation_pts, structured_credit_assumptions) but no instruments were \
+    supplied; supply the \
     instrument inventory or remove those operations";
 
 /// Apply a scenario to owned contexts and return the updated state and report.

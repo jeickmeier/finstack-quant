@@ -95,6 +95,15 @@ impl PyScenarioSpec {
             .map(Self::from_inner)
             .map_err(scenarios_to_py)
     }
+
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._spec", "ScenarioSpec.to_operations_table")]
+    fn to_operations_table(&self) -> PyResult<crate::bindings::core::table::PyArrowTable> {
+        let table = self
+            .inner
+            .to_operations_table()
+            .map_err(crate::errors::core_to_py)?;
+        crate::bindings::core::table::PyArrowTable::from_envelope(&table)
+    }
 }
 
 py_getters!(PyScenarioSpec("ScenarioSpec", module = "finstack_quant.scenarios._spec") |s| {

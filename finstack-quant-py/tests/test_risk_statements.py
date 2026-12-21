@@ -108,7 +108,7 @@ def test_growth_rate_across_two_years() -> None:
 def test_ifrs9_and_cecl_midpoint_discount() -> None:
     # Statements Analytics analysis_ecl.rs, 120-digit Decimal one-year BBB
     # control with a 5% effective annual discount rate and mid-year loss.
-    loan = sa.Exposure(id="one-year", ead=1_000_000.0, lgd=0.45, eir=0.05, remaining_maturity_years=1.0)
+    loan = sa.Exposure(id="one-year", currency="USD", ead=1_000_000.0, lgd=0.45, eir=0.05, remaining_maturity_years=1.0)
     schedule = [(0.0, 0.0), (1.0, 0.02), (2.0, 0.04), (5.0, 0.10)]
     config = sa.EclConfig(bucket_width_years=1.0)
     ifrs = sa.compute_ecl(loan, schedule, "stage1", config)
@@ -126,7 +126,9 @@ def test_ifrs9_and_cecl_midpoint_discount() -> None:
         result = sa.compute_cecl(loan, [base], cecl)
         assert result.horizon == 1.0
         assert abs(result.ecl - expected) < 1e-10
-    invalid = sa.Exposure(id="one-year", ead=1_000_000.0, lgd=0.45, eir=-0.01, remaining_maturity_years=1.0)
+    invalid = sa.Exposure(
+        id="one-year", currency="USD", ead=1_000_000.0, lgd=0.45, eir=-0.01, remaining_maturity_years=1.0
+    )
     with pytest.raises(ValueError, match="Exposure 'one-year': EIR must be finite and non-negative"):
         sa.compute_ecl(invalid, schedule, "stage1", config)
     with pytest.raises(ValueError, match="Exposure 'one-year': EIR must be finite and non-negative"):

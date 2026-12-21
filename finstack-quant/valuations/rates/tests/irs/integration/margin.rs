@@ -352,7 +352,7 @@ fn test_netting_set_from_cleared_spec() {
 
     // Add cleared margin spec
     swap.margin_spec = Some(OtcMarginSpec {
-        csa: CsaSpec::usd_regulatory().expect("registry should load"),
+        csa: CsaSpec::usd_regulatory("USD-OIS").expect("registry should load"),
         clearing_status: ClearingStatus::Cleared {
             ccp: "LCH".to_string(),
         },

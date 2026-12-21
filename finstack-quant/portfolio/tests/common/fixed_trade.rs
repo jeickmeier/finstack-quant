@@ -1,10 +1,12 @@
 //! A caller-implemented trade that only hands fixed inputs to portfolio code.
 //!
 //! `Instrument` and `Marginable` are public traits, and no shipped instrument
-//! supplies an approved CCP or schedule exposure base
-//! (`Marginable::im_exposure_base`). A desk that holds such a statement
-//! presents it through its own implementation, and that is the only way the
-//! cleared and schedule branches of `portfolio_margin` are reached end to end.
+//! supplies an approved CCP exposure base (`Marginable::im_exposure_base`). A
+//! desk that holds such a statement presents it through its own
+//! implementation, and that is the only way the cleared branch of
+//! `portfolio_margin` is reached end to end. The stated base doubles as the
+//! trade's regulatory notional (`Marginable::regulatory_notional`) for the
+//! schedule branch.
 //! In addition, `netting_set_id_from_spec` (`valuations/core/src/margin.rs`)
 //! forces `NettingSetId::bilateral(&spec.csa.id, &spec.csa.id)`, so a custom
 //! `Marginable` is also necessary to test two distinct netting sets under one
@@ -141,6 +143,10 @@ impl Marginable for FixedTrade {
         _market: &MarketContext,
         _as_of: Date,
     ) -> finstack_quant_core::Result<Option<Money>> {
+        Ok(self.exposure_base)
+    }
+
+    fn regulatory_notional(&self) -> finstack_quant_core::Result<Option<Money>> {
         Ok(self.exposure_base)
     }
 }

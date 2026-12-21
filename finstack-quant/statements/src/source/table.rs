@@ -76,6 +76,41 @@ pub(crate) fn cell_is_blank(cell: &Option<SourceCell>) -> bool {
 }
 
 impl SourceTable {
+    /// Export the layout: one row per section with its column headers and
+    /// row count.
+    ///
+    /// Columns: `section` (id), `columns` (headers joined by `", "`) and
+    /// `rows` (number of rows).
+    ///
+    /// # Errors
+    ///
+    /// Returns a table validation error if the export schema is invalid.
+    pub fn to_table(&self) -> Result<finstack_quant_core::table::TableEnvelope> {
+        use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
+        TableEnvelope::new(
+            vec![
+                TableColumn::new(
+                    "section",
+                    TableColumnData::String(self.sections.iter().map(|s| s.id.clone()).collect()),
+                ),
+                TableColumn::new(
+                    "columns",
+                    TableColumnData::String(
+                        self.sections.iter().map(|s| s.headers.join(", ")).collect(),
+                    ),
+                ),
+                TableColumn::new(
+                    "rows",
+                    TableColumnData::Int64(
+                        self.sections.iter().map(|s| s.rows.len() as i64).collect(),
+                    ),
+                ),
+            ],
+            Default::default(),
+        )
+        .map_err(Into::into)
+    }
+
     /// Build a one-section table from rows a host has already split.
     ///
     /// Structural only: no label is interpreted and no header is read as a

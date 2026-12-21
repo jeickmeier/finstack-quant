@@ -109,7 +109,7 @@ to_builder_method!(
 /// @param asOf - ISO-8601 valuation date and origin of the tree's ACT/365F clock.
 /// @param spots - Share prices in the bond's currency, each finite and positive, sorted ascending with duplicates dropped; omit for 0.25, 0.5, 0.75, 1, 1.25, 1.5, 2 and 3 times the market's share price.
 /// @param model - Credit lattice every price, delta and the bond floor use: `"tree"` (also the default when omitted) or `"tsiveriotis_fernandes"`; the two differ only when the bond has a credit curve.
-/// @returns `ConvertibleSpotLadder` plain object: `instrument_id`, `as_of`, `currency`, `market_spot` and `rows` in ascending share price, each with `spot`, `is_market_spot`, `price`, `conversion_value` and `bond_floor` in `currency`, `parity` over notional, and `delta` per unit of share price, `hedge_ratio` as a decimal share of the conversion ratio, `regime` (`busted` below 0.40, `balanced` to 0.80, `equity_sensitive` above) and `conversion_premium` as a decimal, each `null` where undefined: a mandatory-variable bond has no hedge ratio or regime.
+/// @returns `ConvertibleSpotLadder` plain object: `instrument_id`, `as_of`, `currency`, `market_spot` and `rows` in ascending share price, each with `spot`, `is_market_spot`, `price`, `conversion_value` and `bond_floor` in `currency`, `parity` over notional, and `delta` per unit of share price, `hedge_ratio` as a decimal share of the conversion ratio, `regime` (`busted` below 0.40, `balanced` to 0.80, `equity_sensitive` above) and `conversion_premium` as a decimal, each `null` where undefined: a mandatory-variable bond has no hedge ratio or regime; `pnl` is the price change from the market share price, `hedge_pnl` the gain on a short of the market-spot delta in shares and `hedged_pnl` their sum, `null` when the market-spot delta is.
 /// @throws Error - Throws with kind `validation` if `spots` is empty or holds a value that is not finite and positive, `model` is not a convertible lattice, or the bond or market JSON is invalid, and kind `not_found` if market data the bond needs is missing.
 #[wasm_bindgen(js_name = convertibleSpotLadder, unchecked_return_type = "generated.valuations.ConvertibleSpotLadder")]
 pub fn convertible_spot_ladder(
@@ -145,7 +145,7 @@ pub fn convertible_spot_ladder(
 ///
 /// Python reaches the same table through `ConvertibleSpotLadder.to_dataframe`.
 /// @param ladder - `ConvertibleSpotLadder` plain object or JSON string, as `convertibleSpotLadder` returns it.
-/// @returns `TableEnvelope` in ascending share price with columns `spot` (float), `is_market_spot` (boolean), `price` (float), `delta` and `hedge_ratio` (nullable float), `regime` (nullable string: `busted`, `balanced` or `equity_sensitive`), `conversion_value` and `parity` (float), `conversion_premium` (nullable float) and `bond_floor` (float); money columns are in the ladder's `currency`, which the table does not state. The columns remain when there are no rows.
+/// @returns `TableEnvelope` in ascending share price with columns `spot` (float), `is_market_spot` (boolean), `price` (float), `delta` and `hedge_ratio` (nullable float), `regime` (nullable string: `busted`, `balanced` or `equity_sensitive`), `conversion_value` and `parity` (float), `conversion_premium` (nullable float), `bond_floor` and `pnl` (float), `hedge_pnl` and `hedged_pnl` (nullable float); money columns are in the ladder's `currency`, which the table does not state. The columns remain when there are no rows.
 /// @throws Error - Throws with kind `validation` if `ladder` does not match the `ConvertibleSpotLadder` schema.
 #[wasm_bindgen(js_name = convertibleSpotLadderTable, unchecked_return_type = "TableEnvelope")]
 pub fn convertible_spot_ladder_table(
@@ -155,6 +155,28 @@ pub fn convertible_spot_ladder_table(
     let ladder: finstack_quant_valuations::instruments::fixed_income::convertible::ConvertibleSpotLadder =
         from_js_json(&ladder, "ladder")?;
     crate::utils::to_js_table_numeric(&ladder.to_table())
+}
+
+/// Row-by-row change from a base convertible spot ladder to another (mirrors Rust `ConvertibleSpotLadder::change_from`).
+///
+/// Answers what a market change does to the convertible at each share price: both ladders value the same bond on the same share prices, `base` before the change and `ladder` after it.
+/// Python reaches the same table through `ConvertibleSpotLadder.change_from`.
+/// @param ladder - `ConvertibleSpotLadder` after the change, as `convertibleSpotLadder` returns it, or its JSON.
+/// @param base - `ConvertibleSpotLadder` of the same bond before the change, on the same share prices and currency.
+/// @returns `TableEnvelope` with columns `spot`, `price_change`, `delta_change` (nullable), `bond_floor_change` and `conversion_value_change`, each `ladder`'s value less `base`'s, money in the ladders' currency.
+/// @throws Error - Throws with kind `validation` if either ladder does not match the schema, or the ladders are of different bonds, in different currencies or on different share prices.
+#[wasm_bindgen(js_name = convertibleSpotLadderChangeFrom, unchecked_return_type = "TableEnvelope")]
+pub fn convertible_spot_ladder_change_from(
+    #[wasm_bindgen(unchecked_param_type = "generated.valuations.ConvertibleSpotLadder | string")]
+    ladder: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "generated.valuations.ConvertibleSpotLadder | string")]
+    base: JsValue,
+) -> Result<JsValue, JsValue> {
+    let ladder: finstack_quant_valuations::instruments::fixed_income::convertible::ConvertibleSpotLadder =
+        from_js_json(&ladder, "ladder")?;
+    let base: finstack_quant_valuations::instruments::fixed_income::convertible::ConvertibleSpotLadder =
+        from_js_json(&base, "base")?;
+    crate::utils::to_js_table_numeric(&ladder.change_from(&base).map_err(to_js_err)?)
 }
 
 factories!(JsConvertibleBond, "ConvertibleBond", finstack_quant_valuations::instruments::fixed_income::convertible::ConvertibleBond, {

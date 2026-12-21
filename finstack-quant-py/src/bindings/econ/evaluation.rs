@@ -64,6 +64,17 @@ pub(super) fn nowcast<'py>(
     serde_to_py(py, &fit)
 }
 
+#[doc = pydoc!("finstack_quant.econ._evaluation", "nowcast_table")]
+#[pyfunction]
+pub(super) fn nowcast_table(
+    py: Python<'_>,
+    fit: &Bound<'_, PyAny>,
+) -> PyResult<crate::bindings::core::table::PyArrowTable> {
+    let fit: econ::NowcastFit = py_to_serde(py, fit, "NowcastFit")?;
+    let table = fit.to_table().map_err(core_to_py)?;
+    crate::bindings::core::table::PyArrowTable::from_envelope(&table)
+}
+
 #[doc = pydoc!("finstack_quant.econ._evaluation", "conditional_var")]
 #[pyfunction]
 pub(super) fn conditional_var<'py>(
@@ -75,6 +86,17 @@ pub(super) fn conditional_var<'py>(
         .detach(|| econ::conditional_var(&spec))
         .map_err(core_to_py)?;
     serde_to_py(py, &fit)
+}
+
+#[doc = pydoc!("finstack_quant.econ._evaluation", "splice_drivers")]
+#[pyfunction]
+pub(super) fn splice_drivers<'py>(
+    py: Python<'py>,
+    spec: &Bound<'py, PyDict>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let spec: econ::DriverSpliceSpec = py_to_serde(py, spec, "DriverSpliceSpec")?;
+    let rows = econ::splice_drivers(&spec).map_err(core_to_py)?;
+    serde_to_py(py, &rows)
 }
 
 #[doc = pydoc!("finstack_quant.econ._evaluation", "combine_forecasts")]

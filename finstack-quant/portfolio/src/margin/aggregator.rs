@@ -598,39 +598,12 @@ impl MarginRun<'_> {
         &self,
         position: &Position,
     ) -> Result<Option<(Money, Money, ScheduleAssetClass, f64)>> {
-        use finstack_quant_valuations::pricer::InstrumentType;
-        let id = &position.position_id;
-        let instrument = &position.instrument;
-        let marginable = instrument
-            .as_marginable()
-            .ok_or_else(|| Error::invalid_input("Schedule position is not marginable"))?;
-        let exposure = marginable
-            .im_exposure_base(self.market, self.as_of)?
-            .ok_or_else(|| {
-                Error::invalid_input(format!(
-                    "Schedule position '{id}' requires regulatory notional"
-                ))
-            })?;
-        let expiry = instrument.expiry().ok_or_else(|| {
-            Error::invalid_input(format!(
-                "Schedule position '{id}' requires contractual expiry"
-            ))
-        })?;
-        if expiry <= self.as_of {
+        let Some((exposure, class, years)) = finstack_quant_valuations::margin::schedule_im_terms(
+            position.instrument.as_ref(),
+            self.as_of,
+        )?
+        else {
             return Ok(None);
-        }
-        let years = (expiry - self.as_of).whole_days() as f64 / 365.0;
-        let class = match instrument.key() {
-            InstrumentType::Irs | InstrumentType::FiIndexTotalReturnSwap => {
-                ScheduleAssetClass::InterestRate
-            }
-            InstrumentType::Cds | InstrumentType::CdsIndex => ScheduleAssetClass::Credit,
-            InstrumentType::EquityTotalReturnSwap => ScheduleAssetClass::Equity,
-            other => {
-                return Err(Error::invalid_input(format!(
-                    "No approved schedule classification for {other:?}"
-                )));
-            }
         };
         let notional = exposure.checked_mul_f64(position.scale_factor().abs())?;
         let notional =

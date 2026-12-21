@@ -349,6 +349,53 @@ impl PathSummary {
         Ok(Some(terminal))
     }
 
+    /// Strong (pathwise) error at the horizon against a reference simulation.
+    ///
+    /// The root mean square over stored paths of the difference between this
+    /// run's and the reference run's final state of one factor:
+    /// `sqrt(mean_p (X_p(T) - X_ref_p(T))^2)`. It measures a discretization
+    /// scheme's error path by path, so both runs must use the same random
+    /// numbers (same seed, path count and grid), typically with the reference
+    /// on the exact scheme.
+    ///
+    /// # Arguments
+    ///
+    /// * `reference` - Simulation of the same paths on the same time grid with
+    ///   the same factors, in the same stored-path order.
+    /// * `factor` - Zero-based column index within the state vector.
+    ///
+    /// # Errors
+    ///
+    /// Returns a validation error when either summary fails
+    /// [`Self::validate`], the two differ in stored-path count, time grid or
+    /// factor names, or `factor` is outside the state dimension.
+    pub fn strong_error(&self, reference: &PathSummary, factor: usize) -> Result<f64> {
+        reference.validate()?;
+        if self.num_simulated_paths != reference.num_simulated_paths
+            || self.times != reference.times
+            || self.factor_names != reference.factor_names
+        {
+            return Err(finstack_quant_core::Error::Validation(
+                "strong error needs two simulations with the same stored paths, time grid and factors"
+                    .into(),
+            ));
+        }
+        let (Some(values), Some(reference)) = (
+            self.terminal_values(factor)?,
+            reference.terminal_values(factor)?,
+        ) else {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "factor index {factor} is outside the state dimension {}",
+                self.dim
+            )));
+        };
+        let mut squares = finstack_quant_core::math::summation::ScaledSumOfSquares::new();
+        for (value, reference) in values.iter().zip(&reference) {
+            squares.add(value - reference)?;
+        }
+        squares.rms()
+    }
+
     /// Export simulated state trajectories as a long-format table (`path`, `time`, and one column per factor).
     ///
     /// # Errors

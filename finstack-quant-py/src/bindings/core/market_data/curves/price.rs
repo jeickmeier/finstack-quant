@@ -74,6 +74,27 @@ impl PyPriceCurve {
         .map_err(core_to_py)
     }
 
+    #[doc = pydoc!("finstack_quant.core.market_data._curves.price", "PriceCurve.flat")]
+    #[staticmethod]
+    #[pyo3(text_signature = "(id, base_date, level, kind, day_count)")]
+    fn flat(
+        id: &str,
+        base_date: &Bound<'_, PyAny>,
+        #[pyo3(from_py_with = real)] level: f64,
+        kind: &str,
+        day_count: &Bound<'_, PyAny>,
+    ) -> PyResult<Self> {
+        PriceCurve::flat(
+            id,
+            py_to_date(base_date)?,
+            level,
+            kind.parse().map_err(core_to_py)?,
+            crate::bindings::core::dates::daycount::extract_day_count(day_count)?,
+        )
+        .map(|curve| Self::from_inner(Arc::new(curve)))
+        .map_err(core_to_py)
+    }
+
     #[doc = pydoc!("finstack_quant.core.market_data._curves.price", "PriceCurve.__init__")]
     #[new]
     #[pyo3(
@@ -100,6 +121,18 @@ impl PyPriceCurve {
             .extrapolation(source.extrapolation)
             .build()
             .map(|curve| Self::from_inner(Arc::new(curve)))
+            .map_err(core_to_py)
+    }
+
+    #[doc = pydoc!("finstack_quant.core.market_data._curves.price", "PriceCurve.net_convenience_yield")]
+    #[pyo3(text_signature = "($self, discount, t)")]
+    fn net_convenience_yield(
+        &self,
+        discount: PyRef<'_, super::discount::PyDiscountCurve>,
+        #[pyo3(from_py_with = real)] t: f64,
+    ) -> PyResult<f64> {
+        self.inner
+            .net_convenience_yield(&discount.inner, t)
             .map_err(core_to_py)
     }
 

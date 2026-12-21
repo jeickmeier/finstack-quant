@@ -84,6 +84,7 @@ def test_restored_summary_retains_nan_sentinels_and_validates_provenance() -> No
         "recovery_factor",
         "tail_ratio",
         "r_squared",
+        "total_return",
     ]
     table = {
         "row_count": 1,

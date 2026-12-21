@@ -320,7 +320,12 @@ class TestPerformanceInputs:
     def test_twrr_modified_dietz_takes_one_rust_owned_period(self) -> None:
         # Rust owns the omitted-cashflows meaning (no flows) and rejects
         # unknown keys; the same JSON is accepted by WASM twrrModifiedDietz.
-        bare = {"beginning_market_value": 100.0, "ending_market_value": 110.0}
+        bare = {
+            "start": "2024-01-01",
+            "end": "2024-01-11",
+            "beginning_market_value": 100.0,
+            "ending_market_value": 110.0,
+        }
         assert twrr_modified_dietz(bare) == pytest.approx(0.1)
         assert twrr_modified_dietz({**bare, "cashflows": []}) == twrr_modified_dietz(bare)
         with pytest.raises(ValueError, match=r"unknown field `bogus`"):

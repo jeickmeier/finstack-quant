@@ -41,7 +41,7 @@
 //! use finstack_quant_margin::types::{CsaSpec, OtcMarginSpec};
 //!
 //! # fn main() -> finstack_quant_core::Result<()> {
-//! let csa = CsaSpec::usd_regulatory()?;
+//! let csa = CsaSpec::usd_regulatory("USD-OIS")?;
 //! let spec = OtcMarginSpec::bilateral_simm(csa);
 //!
 //! assert!(spec.csa.requires_im());
@@ -53,8 +53,8 @@
 //!
 //! - Registry JSON is embedded at build time. Overlays use the Finstack config
 //!   extension key `margin.registry.v1`.
-//! - Factory methods such as `CsaSpec::usd_regulatory()` and
-//!   `OtcMarginSpec::usd_bilateral()` resolve defaults from the embedded
+//! - Factory methods such as `CsaSpec::usd_regulatory("USD-OIS")` and
+//!   `OtcMarginSpec::usd_bilateral("USD-OIS")` resolve defaults from the embedded
 //!   registry.
 //! - XVA consumes caller-supplied exposure profiles; generating them requires
 //!   the pricing stack, which sits above this crate.

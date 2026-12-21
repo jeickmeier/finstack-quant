@@ -272,6 +272,44 @@ pub struct FactorModelConfig {
 }
 
 impl FactorModelConfig {
+    /// Assemble a configuration from its parts and validate it.
+    ///
+    /// # Arguments
+    ///
+    /// * `factors` - Factor definitions in covariance order.
+    /// * `covariance` - Factor covariance over the forecast horizon; its factor
+    ///   ids must equal the factors' ids in the same order.
+    /// * `matching` - Matcher assigning position dependencies to factors.
+    /// * `risk_measure` - Reported risk measure (variance, volatility, VaR or ES).
+    /// * `bump_config` - Per-asset-class bump sizes for sensitivities; `None`
+    ///   bumps one unit of each factor.
+    /// * `unmatched_policy` - Handling of a dependency no factor matches; `None`
+    ///   is [`UnmatchedPolicy::Strict`].
+    ///
+    /// # Errors
+    ///
+    /// Returns the [`FactorModelConfig::validate`] error of the assembled
+    /// configuration.
+    pub fn new(
+        factors: Vec<FactorDefinition>,
+        covariance: FactorCovarianceMatrix,
+        matching: MatchingConfig,
+        risk_measure: RiskMeasure,
+        bump_config: Option<BumpSizeConfig>,
+        unmatched_policy: Option<UnmatchedPolicy>,
+    ) -> finstack_quant_core::Result<Self> {
+        let config = Self {
+            factors,
+            covariance,
+            matching,
+            risk_measure,
+            bump_config,
+            unmatched_policy,
+        };
+        config.validate()?;
+        Ok(config)
+    }
+
     /// Validate factor ordering, matching rules, and the selected risk measure.
     ///
     /// # Errors

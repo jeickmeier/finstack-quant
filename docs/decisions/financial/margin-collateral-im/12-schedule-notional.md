@@ -31,7 +31,8 @@ Finite monetary notional (sign is discarded), one of six built-in classes or `cu
 2. Lookup `(asset_class,bucket)` or use fallback default_rate0.15. Validate the selected rate is finite and within[0,1].
 3. Compute IM=`abs(notional)*rate` in the notional currency and return one class-labelled component, as-of date and MPOR metadata.
 4. Embedded short/medium/long rates are IR 1%/2%/4%, credit 2%/5%/10%, equity/commodity/other 15% throughout and FX 6% throughout.
-5. Trait calculation requires `Marginable::im_exposure_base`; absence errors. It uses the calculator's default class/maturity and does not substitute current MTM for notional or automatically infer an instrument class.
+5. Trait calculation requires `Marginable::regulatory_notional` (amended 2026-12-21; it was the shared `im_exposure_base`, which stays the CCP-proxy and haircut base); absence errors. It uses the calculator's default class/maturity and does not substitute current MTM for notional or automatically infer an instrument class.
+6. Instrument route (amended 2026-12-21): interest-rate swaps, CDS, CDS indices, equity TRS and fixed-income index TRS state their contractual notional as `regulatory_notional` (a CDS index its outstanding notional, original notional times the index factor; none of these products amortizes). They still state no CCP scan-risk base, so cleared trades keep failing closed on the CCP proxy. `valuations::margin::schedule_im_terms` classifies an instrument (IRS and fixed-income index TRS interest rate, CDS and CDS index credit, equity TRS equity; any other product errors) and measures residual years to contractual expiry as calendar days/365, and `valuations::margin::calculate_schedule_im` prices a selected set of trades and applies this schedule with record 013's NGR factor. The portfolio aggregator uses the same classification, so a production swap under a Schedule CSA is charged instead of degraded.
 
 ## Selection, controls and limitations
 

@@ -231,6 +231,62 @@ pub struct RecoveryWaterfallReport {
 }
 
 impl RecoveryWaterfallReport {
+    /// Export one row per valuation case with its value bridge and totals.
+    ///
+    /// Columns: `case`, `enterprise_value`, `admin_costs`, `eligible_cash`,
+    /// `distributable_value`, `total_claims`, `total_recovered`,
+    /// `total_recovery_fraction` (null without claims),
+    /// `residual_equity_value` (amounts in [`currency`](Self::currency)) and
+    /// `fulcrum` (fulcrum tranche ids joined by `", "`, empty when none).
+    #[must_use]
+    pub fn cases_table(&self) -> TableEnvelope {
+        let amount = |name: &str, pick: fn(&RecoveryCaseResult) -> Money| {
+            TableColumn::new(
+                name,
+                TableColumnData::Float64(
+                    self.cases.iter().map(|case| pick(case).amount()).collect(),
+                ),
+            )
+        };
+        TableEnvelope {
+            row_count: self.cases.len(),
+            columns: vec![
+                TableColumn::new(
+                    "case",
+                    TableColumnData::String(
+                        self.cases.iter().map(|c| c.case_name.clone()).collect(),
+                    ),
+                ),
+                amount("enterprise_value", |c| c.enterprise_value),
+                amount("admin_costs", |c| c.admin_costs),
+                amount("eligible_cash", |c| c.eligible_cash),
+                amount("distributable_value", |c| c.distributable_value),
+                amount("total_claims", |c| c.total_claims),
+                amount("total_recovered", |c| c.total_recovered),
+                TableColumn::new(
+                    "total_recovery_fraction",
+                    TableColumnData::NullableFloat64(
+                        self.cases
+                            .iter()
+                            .map(|c| c.total_recovery_fraction)
+                            .collect(),
+                    ),
+                ),
+                amount("residual_equity_value", |c| c.residual_equity_value),
+                TableColumn::new(
+                    "fulcrum",
+                    TableColumnData::String(
+                        self.cases
+                            .iter()
+                            .map(|c| c.fulcrum_tranche_ids.join(", "))
+                            .collect(),
+                    ),
+                ),
+            ],
+            metadata: Default::default(),
+        }
+    }
+
     /// Export long-form recovery rows across all cases and tranches as a
     /// [`TableEnvelope`].
     ///

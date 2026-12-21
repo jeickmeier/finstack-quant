@@ -1241,7 +1241,7 @@ CASES = [
         "dict_otc_margin_spec",
         _swap_with_margin,
         json.loads,
-        lambda: OtcMarginSpec.bilateral_simm(CsaSpec.usd_regulatory()).to_json(),
+        lambda: OtcMarginSpec.bilateral_simm(CsaSpec.usd_regulatory("USD-OIS")).to_json(),
         rejects_text=ValueError,
     ),
     Case(

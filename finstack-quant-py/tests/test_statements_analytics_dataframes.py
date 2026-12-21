@@ -452,6 +452,7 @@ def test_corkscrew_report_validations_dataframe_keeps_schema_when_empty() -> Non
 def test_exposure_to_dataframe_is_one_row() -> None:
     exposure = Exposure(
         id="loan-1",
+        currency="USD",
         ead=1_000_000.0,
         lgd=0.4,
         eir=0.05,
@@ -464,6 +465,7 @@ def test_exposure_to_dataframe_is_one_row() -> None:
     assert len(df) == 1
     assert list(df.columns) == [
         "id",
+        "currency",
         "ead",
         "undrawn",
         "ccf",
@@ -486,6 +488,7 @@ def test_exposure_to_dataframe_is_one_row() -> None:
 def test_exposure_to_dataframe_defaults_days_past_due_to_zero() -> None:
     df = Exposure(
         id="loan-2",
+        currency="USD",
         ead=500_000.0,
         lgd=0.45,
         eir=0.06,

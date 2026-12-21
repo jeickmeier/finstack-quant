@@ -208,3 +208,71 @@ fn deep_otm_zero_recovery_convertible_matches_hazard_bond() {
         );
     }
 }
+
+/// A default pays `R` of the outstanding face at once and sends the shares to
+/// zero, so `jump_to_default = R × face − PV`. Same European zero-coupon case
+/// as `convertible_frp_matches_european_closed_form` at spot 100: its
+/// independent closed-form value at `R = 0.4` is 1,068.955140350768, so the
+/// jump is 400 − 1,068.955140350768 = −668.955140350768, within the same
+/// USD 0.15 lattice tolerance.
+#[test]
+fn convertible_jump_to_default_is_recovery_of_face_less_value() {
+    use finstack_quant_valuations_core::instruments::{Instrument, PricingOptions};
+    use finstack_quant_valuations_core::metrics::MetricId;
+    use finstack_quant_valuations_fixed_income::ConversionPolicy;
+
+    let mut bond = credit_bond(0.4);
+    bond.cashflow_spec = finstack_quant_valuations_fixed_income::bond::CashflowSpec::default();
+    bond.conversion.policy = ConversionPolicy::Window {
+        start: bond.maturity,
+        end: bond.maturity,
+    };
+    bond.instrument_pricing_overrides.model_config.tree_steps = Some(2000);
+    let result = bond
+        .price_with_metrics(
+            &hazard_market(100.0),
+            dates::base_date(),
+            &[MetricId::JumpToDefault],
+            PricingOptions::default(),
+        )
+        .expect("jump to default");
+    let jump = result.measures["jump_to_default"];
+    assert!((jump + 668.955_140_350_768).abs() < 0.15, "{jump}");
+    assert!(
+        (jump + result.value.amount() - 400.0).abs() < 1e-9,
+        "the jump is measured from the reported value: {jump}, {}",
+        result.value.amount()
+    );
+}
+
+/// Tsiveriotis-Fernandes has no default event and a convertible with no
+/// hazard curve has no default risk: both are errors, never a zero.
+#[test]
+fn convertible_jump_to_default_needs_the_default_event() {
+    use finstack_quant_valuations_core::instruments::{Instrument, PricingOptions};
+    use finstack_quant_valuations_core::metrics::MetricId;
+    use finstack_quant_valuations_core::pricer::ModelKey;
+
+    let market = hazard_market(100.0);
+    let request = |bond: &ConvertibleBond, model: ModelKey| {
+        bond.price_with_metrics(
+            &market,
+            dates::base_date(),
+            &[MetricId::JumpToDefault],
+            PricingOptions::default().with_model(model),
+        )
+    };
+    let blended = with_tree_steps(&credit_bond(0.4), 50);
+    let error = request(&blended, ModelKey::TsiveriotisFernandes)
+        .expect_err("no default event")
+        .to_string();
+    assert!(error.contains("requires default pricing"), "{error}");
+
+    let mut riskless = with_tree_steps(&create_standard_convertible(), 50);
+    riskless.credit_curve_id = None;
+    riskless.recovery_rate = None;
+    let error = request(&riskless, ModelKey::Tree)
+        .expect_err("no hazard curve")
+        .to_string();
+    assert!(error.contains("requires default pricing"), "{error}");
+}

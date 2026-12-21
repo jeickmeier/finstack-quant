@@ -55,6 +55,18 @@ def python_args(name: str, args: list[Any]) -> list[Any]:
     return [convert(arg) for arg in args]
 
 
+def python_kwargs(kwargs: dict[str, Any]) -> dict[str, Any]:
+    """Host conversion of shared keyword arguments: structured-credit specs become their typed classes."""
+    from finstack_quant.cashflows.builder import DefaultModelSpec, PrepaymentModelSpec, RecoveryModelSpec
+
+    typed = {
+        "default_spec": DefaultModelSpec,
+        "prepayment_spec": PrepaymentModelSpec,
+        "recovery_spec": RecoveryModelSpec,
+    }
+    return {name: typed[name].from_json(json.dumps(value)) for name, value in kwargs.items()}
+
+
 def wire(value: Any) -> Any:
     """Canonical wire object(s) of an operation or a list of operations."""
     if isinstance(value, list):
@@ -65,7 +77,7 @@ def wire(value: Any) -> Any:
 @pytest.mark.parametrize("case", GOLDEN["constructors"], ids=lambda case: case["py"])
 def test_operation_constructors_match_the_shared_golden(case: dict[str, Any]) -> None:
     factory = parallel_bp_many if case["py"] == "parallel_bp_many" else getattr(OperationSpec, case["py"])
-    built = factory(*python_args(case["py"], case["args"]))
+    built = factory(*python_args(case["py"], case["args"]), **python_kwargs(case.get("kwargs", {})))
     assert wire(built) == case["expected"]
     if not isinstance(built, list):
         assert built.requires_instruments() is case["requires_instruments"]

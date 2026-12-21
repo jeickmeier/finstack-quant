@@ -248,3 +248,29 @@ pub(super) fn execute_error_to_js(err: ExecuteError) -> JsValue {
         JsValue::UNDEFINED
     }
 }
+
+/// The quote coordinates a calibrated curve recorded, in quote order.
+///
+/// Each coordinate names an authored quote and the contractual date it matured
+/// on after holiday rules, as the calibration executed it: the `quote` records
+/// GIRR quote targets take and the `vertices` values of a CSR quote source. A
+/// discount or forward curve reports its executed rate-quote bindings; a hazard
+/// curve its par-spread replay quotes.
+/// @param market - Market holding the calibrated curve.
+/// @param curveId - Identifier of a discount, forward or hazard curve built by calibration. Curves of several kinds sharing the identifier must record the same coordinates.
+/// @returns `{ quote_id, pillar_date }` records with ISO dates, in quote order.
+/// @throws FinstackError when no discount, forward or hazard curve of that identifier records its quotes, or curves of different kinds under the identifier record different coordinates.
+#[wasm_bindgen(
+    js_name = quoteCoordinates,
+    unchecked_return_type = "generated.portfolio.CalibrationQuoteCoordinate[]"
+)]
+pub fn quote_coordinates(
+    market: &crate::api::core::market_context::JsMarketContext,
+    #[wasm_bindgen(js_name = "curveId", unchecked_param_type = "string")] curve_id: JsValue,
+) -> Result<JsValue, JsValue> {
+    let curve_id = js_string(&curve_id, "curveId")?;
+    let coordinates =
+        finstack_quant_calibration::recalibration::quote_coordinates(market.inner(), &curve_id)
+            .map_err(crate::utils::to_js_err)?;
+    to_js_value(&coordinates)
+}

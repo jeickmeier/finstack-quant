@@ -17,7 +17,7 @@ from finstack_quant.valuations.instruments import Bond
 
 
 def test_ecl_profiles_keep_bucket_edges_and_scenario_weights_separate() -> None:
-    loan = sa.Exposure(id="Term", ead=1000, lgd=0.45, eir=0.06, remaining_maturity_years=1.2)
+    loan = sa.Exposure(id="Term", currency="USD", ead=1000, lgd=0.45, eir=0.06, remaining_maturity_years=1.2)
     scenarios = [
         sa.EclScenario(id="Base", weight="0.75", pd_schedule=[(0, 0), (1.2, 0.05)]),
         sa.EclScenario(id="Stress", weight="0.25", pd_schedule=[(0, 0), (1.2, 0.12)]),
@@ -39,7 +39,7 @@ def test_ecl_profiles_keep_bucket_edges_and_scenario_weights_separate() -> None:
 
 
 def test_ecl_missing_and_zero_weight_cases_have_no_fabricated_measures() -> None:
-    loan = sa.Exposure(id="Term", ead=1000, lgd=0.45, eir=0.06, remaining_maturity_years=1)
+    loan = sa.Exposure(id="Term", currency="USD", ead=1000, lgd=0.45, eir=0.06, remaining_maturity_years=1)
     result = sa.compute_ecl_weighted(
         loan,
         [sa.EclScenario(id="Missing", weight="1"), sa.EclScenario(id="Unused", weight="0")],

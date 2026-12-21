@@ -579,16 +579,15 @@ impl ImCalculator for ScheduleImCalculator {
     fn calculate(
         &self,
         instrument: &dyn Marginable,
-        context: &MarketContext,
+        _context: &MarketContext,
         as_of: Date,
     ) -> Result<ImResult> {
-        let notional = super::require_im_exposure_base(
-            "Schedule",
-            instrument,
-            context,
-            as_of,
-            "a regulatory notional",
-        )?;
+        let notional = instrument.regulatory_notional()?.ok_or_else(|| {
+            finstack_quant_core::Error::Validation(format!(
+                "Schedule IM for instrument '{}' requires a regulatory notional; refusing to use current MtM as a notional proxy",
+                instrument.id()
+            ))
+        })?;
 
         self.calculate_for_notional(
             notional,
@@ -693,7 +692,7 @@ mod tests {
     }
 
     #[test]
-    fn trait_path_fails_closed_without_explicit_exposure_base() {
+    fn trait_path_fails_closed_without_a_regulatory_notional() {
         let calc = ScheduleImCalculator::from_registry_id(BCBS_IOSCO_SCHEDULE_ID)
             .expect("bcbs_standard calculator should load from embedded registry");
         let instrument = crate::calculators::im::inputs::TradeInputs {
@@ -710,8 +709,8 @@ mod tests {
             .expect_err("schedule IM must not use zero MtM as a notional proxy");
 
         assert!(
-            err.to_string().contains("exposure base"),
-            "expected missing exposure-base error, got {err}"
+            err.to_string().contains("requires a regulatory notional"),
+            "expected missing regulatory-notional error, got {err}"
         );
     }
 

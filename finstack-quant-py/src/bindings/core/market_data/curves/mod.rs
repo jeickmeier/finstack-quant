@@ -12,7 +12,7 @@ pub mod price;
 pub mod vol_cube;
 pub mod vol_surface;
 
-pub use credit::{PyBaseCorrelationCurve, PyCreditIndexData};
+pub use credit::{PyBaseCorrelationCurve, PyCreditIndexData, PyCreditIndexState};
 pub use cube_expiry_slice::PyVolCubeExpirySlice;
 pub use discount::PyDiscountCurve;
 pub use forward::PyForwardCurve;
@@ -28,6 +28,7 @@ use pyo3::prelude::*;
 pub(super) const EXPORTS: &[&str] = &[
     "BaseCorrelationCurve",
     "CreditIndexData",
+    "CreditIndexState",
     "DiscountCurve",
     "ForwardCurve",
     "FxDeltaVolSurface",
@@ -47,6 +48,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyHazardCurve>()?;
     m.add_class::<PyBaseCorrelationCurve>()?;
     m.add_class::<PyCreditIndexData>()?;
+    m.add_class::<PyCreditIndexState>()?;
     m.add_class::<PyInflationCurve>()?;
     m.add_class::<PyPriceCurve>()?;
     m.add_class::<PyVolSurface>()?;

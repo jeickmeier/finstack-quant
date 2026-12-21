@@ -471,6 +471,9 @@ pub(super) fn convertible_spot_ladder() -> Result<Vec<Value>> {
         parity: spot / 100.0,
         conversion_premium: Some(price / (spot * 10_000.0) - 1.0),
         bond_floor: 818_730.75,
+        pnl: price - 1_158_348.78,
+        hedge_pnl: Some(7_368.0 * (100.0 - spot)),
+        hedged_pnl: Some(price - 1_158_348.78 - 7_368.0 * (spot - 100.0)),
     };
     example(&ConvertibleSpotLadder {
         instrument_id: "CB-EXAMPLE".to_string(),

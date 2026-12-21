@@ -202,14 +202,20 @@ impl PyModelBuilder {
     }
 
     #[doc = pydoc!("finstack_quant.statements._builder", "ModelBuilder.from_dataframe")]
-    #[pyo3(signature = (df, node_id_column=None))]
+    #[pyo3(signature = (df, node_id_column=None, currency=None, scale=1.0))]
     fn from_dataframe<'py>(
         mut slf: PyRefMut<'py, Self>,
         df: &Bound<'py, PyAny>,
         node_id_column: Option<&str>,
+        currency: Option<&Bound<'py, PyAny>>,
+        scale: f64,
     ) -> PyResult<PyRefMut<'py, Self>> {
         use crate::bindings::dataframe_utils::{
             extract_keyed_table_rows, extract_real_f64, is_missing_cell,
+        };
+        let units = finstack_quant_statements::builder::ObservationUnits {
+            currency: currency.map(extract_currency).transpose()?,
+            scale,
         };
         let keyed =
             extract_keyed_table_rows(df, node_id_column, &["node_id"], false, "from_dataframe")?;
@@ -234,7 +240,7 @@ impl PyModelBuilder {
 
         let labels: Vec<&str> = keyed.columns.iter().map(String::as_str).collect();
         slf.builder_mut()?
-            .import_observations(&labels, &rows)
+            .import_observations(&labels, &rows, &units)
             .map_err(statements_to_py)?;
         Ok(slf)
     }

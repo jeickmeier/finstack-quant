@@ -568,3 +568,72 @@ fn dated_price_curve_uses_calendar_clock() {
         .is_err()
     );
 }
+
+/// A flat curve returns its one level at every time and date, before, between and
+/// after its two knots, and a volatility-index curve refuses a negative level.
+#[test]
+fn flat_curve_holds_one_level_everywhere() {
+    let base = Date::from_calendar_date(2025, time::Month::January, 15).unwrap();
+    let curve = PriceCurve::flat(
+        "WTI-FORWARD",
+        base,
+        75.0,
+        PriceCurveKind::Price,
+        DayCount::Act365F,
+    )
+    .unwrap();
+    assert_eq!(curve.kind(), PriceCurveKind::Price);
+    assert_eq!(curve.base_date(), base);
+    for t in [0.0, 0.5, 1.0, 30.0] {
+        assert_eq!(curve.price(t).unwrap(), 75.0);
+    }
+    let later = Date::from_calendar_date(2030, time::Month::June, 30).unwrap();
+    assert_eq!(curve.price_on_date(later).unwrap(), 75.0);
+    assert!(
+        PriceCurve::flat(
+            "VIX",
+            base,
+            -1.0,
+            PriceCurveKind::VolIndex,
+            DayCount::Act365F
+        )
+        .is_err()
+    );
+    assert!(
+        PriceCurve::flat(
+            "WTI",
+            base,
+            f64::NAN,
+            PriceCurveKind::Price,
+            DayCount::Act365F
+        )
+        .is_err()
+    );
+}
+
+/// Cost of carry on a flat 4% continuous discount curve: a flat forward curve
+/// earns no carry, so its net convenience yield is the rate, 0.04; a forward
+/// falling from 75 to 72 over one year adds ln(75/72) = 0.0408219945, for
+/// 0.0808219945. Curves on different clocks or a non-positive time are refused.
+#[test]
+fn net_convenience_yield_is_the_rate_less_the_forward_drift() {
+    use finstack_quant_core::market_data::term_structures::DiscountCurve;
+    let base = Date::from_calendar_date(2025, time::Month::January, 15).unwrap();
+    let ois = DiscountCurve::flat("USD-OIS", base, 0.04, DayCount::Act365F).unwrap();
+    let flat = PriceCurve::flat("F", base, 75.0, PriceCurveKind::Price, DayCount::Act365F).unwrap();
+    assert!((flat.net_convenience_yield(&ois, 2.0).unwrap() - 0.04).abs() < 1e-15);
+    let backwardated = PriceCurve::builder("WTI")
+        .kind(PriceCurveKind::Price)
+        .base_date(base)
+        .day_count(DayCount::Act365F)
+        .knots([(0.0, 75.0), (1.0, 72.0)])
+        .interp(InterpStyle::Linear)
+        .extrapolation(ExtrapolationPolicy::Flat)
+        .build()
+        .unwrap();
+    let y = backwardated.net_convenience_yield(&ois, 1.0).unwrap();
+    assert!((y - 0.080_821_994_520_255_1).abs() < 1e-12, "{y}");
+    assert!(backwardated.net_convenience_yield(&ois, 0.0).is_err());
+    let act360 = DiscountCurve::flat("USD-OIS", base, 0.04, DayCount::Act360).unwrap();
+    assert!(backwardated.net_convenience_yield(&act360, 1.0).is_err());
+}

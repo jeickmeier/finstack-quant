@@ -137,7 +137,7 @@ def test_performance_to_arrow_matches_summary_columns_and_rejects_missing_contex
     at = perf.to_arrow(0.0, 0.0, 0.0, 0.95)
     assert isinstance(at, ArrowTable)
     assert at.num_rows == 2
-    assert at.num_columns == 23
+    assert at.num_columns == 24
     df = perf.to_pandas(0.0, 0.0, 0.0, 0.95)
     assert at.column_names() == ["ticker", *df.columns]
     assert perf.to_polars(0.0, 0.0, 0.0, 0.95).columns == ["ticker", *df.columns]

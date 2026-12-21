@@ -1,6 +1,6 @@
 //! Schedule conversion, Monte Carlo summaries, tables, hashing, and DSL parsing.
 
-use crate::utils::input::{from_js_json, js_string, json_text};
+use crate::utils::input::{from_js_json, js_opt_string_seq, js_string, js_string_seq, json_text};
 use crate::utils::to_js_err;
 use wasm_bindgen::prelude::*;
 
@@ -247,6 +247,50 @@ pub fn statement_result_to_table_wide(
     let result: finstack_quant_statements::evaluator::StatementResult =
         serde_json::from_str(&json_text(&result_json, "resultJson")?).map_err(to_js_err)?;
     crate::utils::to_js_table_numeric(&result.to_table_wide().map_err(to_js_err)?)
+}
+
+/// Export chosen nodes of a statement result on the last day of each chosen period.
+///
+/// Free-function twin of Python `StatementResult.to_arrow_dated` (Rust
+/// `StatementResult::to_table_dated`): the shape a dated covenant test reads.
+/// @param resultJson - The `StatementResult` returned by `Evaluator.evaluate` / `evaluateWithMarket` (object or JSON).
+/// @param nodes - Node identifiers to export, each present in the result, in column order.
+/// @param periods - Period labels of the result's plan in the order wanted; omitted exports every period.
+/// @returns `TableEnvelope` with an `as_of` date column (each period's last day, so quarters give quarter-end dates) and one nullable number column per node; a cell without a value is `null`.
+///
+/// # Errors
+///
+/// Throws with kind `validation` if the result is malformed, has no period
+/// plan, a node is not in the result or a period is not in the plan.
+#[wasm_bindgen(js_name = statementResultToTableDated, unchecked_return_type = "TableEnvelope")]
+pub fn statement_result_to_table_dated(
+    #[wasm_bindgen(
+        js_name = "resultJson",
+        unchecked_param_type = "StatementResult | string"
+    )]
+    result_json: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "string[]")] nodes: JsValue,
+    #[wasm_bindgen(unchecked_optional_param_type = "string[] | null")] periods: Option<JsValue>,
+) -> Result<JsValue, JsValue> {
+    let nodes = js_string_seq(&nodes, "nodes")?;
+    let periods = js_opt_string_seq(periods.as_ref(), "periods")?;
+    let result: finstack_quant_statements::evaluator::StatementResult =
+        serde_json::from_str(&json_text(&result_json, "resultJson")?).map_err(to_js_err)?;
+    let periods = periods
+        .map(|labels| {
+            labels
+                .iter()
+                .map(|label| label.parse::<finstack_quant_core::dates::PeriodId>())
+                .collect::<finstack_quant_core::Result<Vec<_>>>()
+        })
+        .transpose()
+        .map_err(to_js_err)?;
+    let nodes: Vec<&str> = nodes.iter().map(String::as_str).collect();
+    crate::utils::to_js_table_numeric(
+        &result
+            .to_table_dated(&nodes, periods.as_deref())
+            .map_err(to_js_err)?,
+    )
 }
 
 /// Canonical content hash of a financial model.

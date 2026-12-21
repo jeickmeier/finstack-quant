@@ -96,6 +96,15 @@
           "$ref": "https://finstack_quant.dev/schemas/common/1/money.schema.json",
           "description": "Notional amount"
         },
+        "num_constituents": {
+          "description": "Number of names in the original index pool, for an index option only.\nEach name is `1 / num_constituents` of the original notional.\n`jump_to_default` needs it to default one name; pricing does not read\nit. Omit for a single name.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "option_type": {
           "$ref": "#/$defs/OptionType",
           "description": "Option type (Call = right to buy protection, Put = right to sell protection)"

@@ -16,7 +16,17 @@ from finstack_quant.calibration._quotes.rates_vol import (
 )
 
 from finstack_quant._wire.calibration import StepParams as StepParamsWire
-from finstack_quant.core.market_data import InflationIndex
+from finstack_quant.core.market_data import (
+    BaseCorrelationCurve,
+    CreditIndexState,
+    DiscountCurve,
+    ForwardCurve,
+    HazardCurve,
+    InflationCurve,
+    InflationIndex,
+    PriceCurve,
+    VolSurface,
+)
 from finstack_quant.calibration._step_params import StepParams
 
 class CalibrationStep:
@@ -433,9 +443,20 @@ class CalibrationEnvelope:
             | FxSpotDatum
             | PriceDatum
             | InflationIndex
+            | CreditIndexState
             | dict[str, Any]
         ],
-        prior_market: list[dict[str, Any]] | None = None,
+        prior_market: list[
+            DiscountCurve
+            | ForwardCurve
+            | HazardCurve
+            | InflationCurve
+            | BaseCorrelationCurve
+            | PriceCurve
+            | VolSurface
+            | dict[str, Any]
+        ]
+        | None = None,
     ) -> None:
         """Build a calibration envelope.
 
@@ -443,22 +464,27 @@ class CalibrationEnvelope:
         ----------
         plan : CalibrationPlan
             Plain plan whose quote IDs resolve in ``market_data``.
-        market_data : list[RateQuote | CdsQuote | VolQuote | InflationQuote | XccyQuote | CdsTrancheQuote | FxSpotDatum | PriceDatum | InflationIndex | dict[str, Any]]
+        market_data : list[RateQuote | CdsQuote | VolQuote | InflationQuote | XccyQuote | CdsTrancheQuote | FxSpotDatum | PriceDatum | InflationIndex | CreditIndexState | dict[str, Any]]
             Flat market data: typed quotes and datums, ``InflationIndex``
-            fixings, or ``{"kind": ...}`` dicts.
+            fixings, ``CreditIndexState`` index descriptions, or
+            ``{"kind": ...}`` dicts.
             Dividend schedules use ``{"kind": "dividend_schedule", "id": ...,
             "underlying": ..., "share_basis": ..., "events": [...], "currency": ...}``
             with a security and share basis. Each event supplies a unique event ID,
             ISO ex-date and pay date, and gross cash per share in that currency. The former nested
             ``schedule`` field is rejected. Duplicate kind-and-ID inputs are
             rejected during validation.
-        prior_market : list[dict] | None, default None
-            Pre-built calibrated objects as ``{"kind": ..., ...}`` dicts.
+        prior_market : list[DiscountCurve | ForwardCurve | HazardCurve | InflationCurve | BaseCorrelationCurve | PriceCurve | VolSurface | dict] | None, default None
+            Pre-built curves and surfaces loaded before any step runs, for
+            example ``market.get_hazard("CDX-HAZ")``, or ``{"kind": ..., ...}``
+            dicts. A price curve of kind ``"vol_index"`` is carried as a
+            volatility-index curve.
 
         Raises
         ------
         ValueError
-            If a market-data or prior-market entry has an invalid shape.
+            If a market-data or prior-market entry has an invalid shape, or a
+            price curve's kind does not match its prior-market tag.
 
         """
 

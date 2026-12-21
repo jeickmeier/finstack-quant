@@ -5,6 +5,16 @@ Empty panels receive Finstack's cobalt theme. Drawing on an existing series
 keeps the panel's color cycle. No global Matplotlib settings are changed.
 Install the ``plots`` or ``notebooks`` extra to draw charts.
 
+Amount axes carry thousands separators and never an offset or exponent.
+Charts of cash flows, balances, values, P&L and losses read amounts from one
+million in millions ("USD m") and from one billion in billions ("USD bn"),
+with the scale in the axis label; repricing and metric charts keep whole
+units. Only tick and label text change: the plotted data stay in currency
+units, so overlays such as ``ax.axvline(value.amount)`` use the original
+amounts. An overlay or shared axis keeps the first chart's scale, and a
+label the caller set before plotting keeps whole units. A ``unit=``
+argument names values entered in another unit and keeps them unscaled.
+
 Examples:
 --------
 >>> from matplotlib.figure import Figure
@@ -53,10 +63,12 @@ from ._fixed_income import (
 )
 from ._fundamentals import (
     borrowing_coverage,
+    capital_structure_cashflows,
     check_summary,
     credit_ratios,
     credit_scores,
     maturity_wall,
+    normalization_walk,
     statement_trend,
     statement_variance,
 )
@@ -78,7 +90,15 @@ from ._instruments import (
     outstanding_balance,
 )
 from ._ladders import delta_ladder, gamma_ladder, pnl_ladder
-from ._margin import frtb_charges, frtb_scenarios, im_breakdown, margin_by_netting_set, saccr_addons, vm_calls
+from ._margin import (
+    frtb_charges,
+    frtb_scenarios,
+    frtb_sensitivities,
+    im_breakdown,
+    margin_by_netting_set,
+    saccr_addons,
+    vm_calls,
+)
 from ._markets import (
     bucketed_cs01,
     calibration_residuals,
@@ -97,7 +117,9 @@ from ._portfolio import (
     correlation_heatmap,
     cumulative_returns,
     drawdown,
+    execution_cost,
     pnl_distribution,
+    portfolio_loss,
     return_distribution,
     risk_contributions,
     stress_heatmap,
@@ -129,6 +151,7 @@ from ._structured import (
     coverage_cushion,
     credit_enhancement,
     payment_waterfall,
+    pool_balances,
     pool_concentration,
     pool_factor,
     tranche_cashflows,
@@ -147,6 +170,7 @@ __all__ = [
     "calibration_jacobian",
     "calibration_residuals",
     "campisi_attribution",
+    "capital_structure_cashflows",
     "capture_ratios",
     "carry_bridge",
     "cashflow_buckets",
@@ -186,6 +210,7 @@ __all__ = [
     "equity_bridge",
     "event_study",
     "excess_spread",
+    "execution_cost",
     "exercise_boundary",
     "exercise_values",
     "expiry_payoff",
@@ -203,6 +228,7 @@ __all__ = [
     "forward_curve",
     "frtb_charges",
     "frtb_scenarios",
+    "frtb_sensitivities",
     "fund_cashflows",
     "fund_multiples",
     "futures_curve",
@@ -232,6 +258,7 @@ __all__ = [
     "metric_grid",
     "metric_history",
     "monthly_returns",
+    "normalization_walk",
     "option_profile",
     "output_decomposition",
     "outstanding_balance",
@@ -247,10 +274,12 @@ __all__ = [
     "pnl_distribution",
     "pnl_ladder",
     "pnl_waterfall",
+    "pool_balances",
     "pool_concentration",
     "pool_credit_flows",
     "pool_factor",
     "portfolio_cashflows",
+    "portfolio_loss",
     "portfolio_replay",
     "portfolio_sensitivity",
     "portfolio_weights",

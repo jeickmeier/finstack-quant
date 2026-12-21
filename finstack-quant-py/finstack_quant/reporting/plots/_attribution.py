@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Literal
 
 from finstack_quant.reporting._theme import _ADVERSE_TEXT
 
-from ._style import _MUTED, _axes, _sign_colors
+from ._style import _MUTED, _axes, _money_axis, _scale, _sign_colors
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -105,7 +105,9 @@ def pnl_detail(
     if not rows:
         raise ValueError(f"No {component} detail for this attribution.")
     title = f"{component.replace('_', ' ').title()} · {attribution.instrument_id}"
-    ax = _axes(ax, title=title, xlabel=f"P&L ({attribution.currency})", ylabel="", grid="x")
+    factor, suffix = _scale(amount for _, amount in rows)
+    ax = _axes(ax, title=title, xlabel=f"P&L ({attribution.currency}{suffix})", ylabel="", grid="x")
+    _money_axis(ax, factor, axis="x")
     if attribution.result_invalid:
         ax.text(0.5, 0.98, "Invalid result", transform=ax.transAxes, ha="center", va="top", color=_ADVERSE_TEXT)
     return _contributions(ax, rows)

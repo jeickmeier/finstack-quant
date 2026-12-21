@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from finstack_quant._factory_only import _FactoryOnly
+from finstack_quant.cashflows.builder import DefaultModelSpec, PrepaymentModelSpec, RecoveryModelSpec
 from finstack_quant.core.currency import Currency
 from finstack_quant.scenarios._operation_spec.hierarchy import HierarchyTarget
 from finstack_quant.scenarios._operation_spec.kinds import CurveKind, TenorMatchMode, TimeRollMode
@@ -739,6 +740,59 @@ class OperationSpec(_FactoryOnly):
         >>> from finstack_quant.scenarios import OperationSpec
         >>> OperationSpec.asset_correlation_pts(0.05).kind
         'asset_correlation_pts'
+        """
+        ...
+
+    @classmethod
+    def structured_credit_assumptions(
+        cls,
+        *,
+        prepayment_spec: PrepaymentModelSpec | None = None,
+        default_spec: DefaultModelSpec | None = None,
+        recovery_spec: RecoveryModelSpec | None = None,
+    ) -> OperationSpec:
+        """
+        Replace the collateral prepayment, default and recovery assumptions of
+        every structured-credit deal and note in the instrument inventory.
+
+        Each supplied spec replaces the deal's own; an omitted one is left as
+        it is. A note is repriced on its deal with the new assumptions and
+        keeps its id and tranche. Requires instruments in the execution
+        context (``scenario_pnl`` and ``apply_scenario_and_revalue`` supply the
+        book's).
+
+        Parameters
+        ----------
+        prepayment_spec : PrepaymentModelSpec | None, optional
+            Replacement prepayment model (annual CPR or PSA curve); ``None``
+            keeps each deal's own.
+        default_spec : DefaultModelSpec | None, optional
+            Replacement default model (annual CDR or SDA curve); ``None`` keeps
+            each deal's own.
+        recovery_spec : RecoveryModelSpec | None, optional
+            Replacement recovery rate and recovery lag in months; ``None``
+            keeps each deal's own.
+
+        Returns
+        -------
+        OperationSpec
+            The ``structured_credit_assumptions`` operation.
+
+        Notes
+        -----
+        This factory constructs an operation and does not raise; it is
+        validated when a ``ScenarioSpec`` is built from it (or by
+        ``validate()``), which rejects an operation with no spec.
+
+        Examples
+        --------
+        >>> from finstack_quant.cashflows.builder import DefaultModelSpec, RecoveryModelSpec
+        >>> from finstack_quant.scenarios import OperationSpec
+        >>> op = OperationSpec.structured_credit_assumptions(
+        ...     default_spec=DefaultModelSpec.constant_cdr(0.05), recovery_spec=RecoveryModelSpec(0.25, 6)
+        ... )
+        >>> (op.kind, op.mutates_instruments())
+        ('structured_credit_assumptions', True)
         """
         ...
 

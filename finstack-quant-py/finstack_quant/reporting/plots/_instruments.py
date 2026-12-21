@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING
 
 from ._metrics import _format_measure, _measure
 from ._payments import _currency, _settlements
-from ._style import _MUTED, _axes, _date_ticks, _legend, _percent
+from ._style import _MUTED, _axes, _date_ticks, _legend, _money_axis, _percent, _scale
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -48,7 +48,8 @@ def metric_comparison(
     unit : str or None
         Optional native unit label, for example "USD / bp". An undeclared
         metric is marked as such on a single bar. To compare such measures
-        across instruments, supply their common unit explicitly. No scaling occurs.
+        across instruments, supply their common unit explicitly. No scaling
+        occurs; a declared fraction under a supplied unit keeps decimal ticks.
     ax : Axes or None
         Destination axes. Omit to create a new figure.
 
@@ -98,7 +99,7 @@ def metric_comparison(
     ax.bar(names, values)
     if len(names) > 4 or any(len(name) > 12 for name in names):
         ax.set_xticks(range(len(names)), names, rotation=35, ha="right", rotation_mode="anchor")
-    _format_measure(ax, kind)
+    _format_measure(ax, kind, unit)
     return ax
 
 
@@ -246,7 +247,9 @@ def cashflow_profile(
             by_kind.setdefault(key, []).append((day, amount.amount))
     if not by_kind:
         raise ValueError(f"No matching cash settlements for {kind!r} in {currency}.")
-    ax = _axes(ax, title="Contractual cashflows", xlabel="Payment date", ylabel=f"Cash ({currency})")
+    factor, suffix = _scale(amount for points in by_kind.values() for _, amount in points)
+    ax = _axes(ax, title="Contractual cashflows", xlabel="Payment date", ylabel=f"Cash ({currency}{suffix})")
+    _money_axis(ax, factor)
     for key, points in by_kind.items():
         dates, amounts = zip(*points, strict=True)
         (line,) = ax.plot(dates, amounts, "o", markersize=4, label=key.replace("_", " ").title())
@@ -274,7 +277,8 @@ def outstanding_balance(schedule: CashFlowSchedule | InstrumentCashflowEnvelope,
     Returns:
     -------
     Axes
-        Steps at each balance change, in whole native currency units.
+        Steps at each balance change in native currency. Balances from one
+        million read in millions or billions, as the axis label states.
 
     Raises:
     ------
@@ -309,7 +313,9 @@ def outstanding_balance(schedule: CashFlowSchedule | InstrumentCashflowEnvelope,
         raise ValueError("The schedule has no principal balance dates.")
     days, amounts, currencies = zip(*balances, strict=True)
     code = _currency(set(currencies), None)
-    ax = _axes(ax, title="Outstanding principal", xlabel="Balance date", ylabel=f"Principal ({code})")
+    factor, suffix = _scale(amounts)
+    ax = _axes(ax, title="Outstanding principal", xlabel="Balance date", ylabel=f"Principal ({code}{suffix})")
+    _money_axis(ax, factor)
     ax.step(days, amounts, where="post", marker="o", markersize=4)
     _date_ticks(ax)
     return ax
@@ -378,7 +384,10 @@ def debt_service(result: SculptedDebtResult, *, coverage: bool = False, ax: Axes
         ax.plot(dates, data["actual_dscr"], "o-", label="Actual")
         ax.plot(dates, data["target_dscr"], "x--", label="Target")
     else:
-        ax = _axes(ax, title="Debt service", xlabel="Period end", ylabel=f"Amount ({result.sized_principal.currency})")
+        factor, suffix = _scale(v for key in ("cfads", "total_debt_service") for v in data[key] if v is not None)
+        currency = result.sized_principal.currency
+        ax = _axes(ax, title="Debt service", xlabel="Period end", ylabel=f"Amount ({currency}{suffix})")
+        _money_axis(ax, factor)
         ax.plot(dates, data["cfads"], "o-", label="CFADS")
         ax.plot(dates, data["total_debt_service"], "o-", label="Scheduled debt service")
         ax.margins(y=0.20)

@@ -519,3 +519,24 @@ fn test_diagonal_factor_contribution_multi_factor_uses_cholesky_diagonal() {
     let expected = 0.48;
     assert!((factor - expected).abs() < 1e-10);
 }
+
+#[test]
+fn clo_credit_loadings_scale_the_cholesky_row_by_root_correlation() {
+    // CLO-standard factor correlation -0.20: L10 = -0.2, L11 = sqrt(0.96).
+    // At asset correlation 0.25 the scale is 0.5, so the loadings are
+    // -0.1 and sqrt(0.96) / 2 = 0.48989794855663561963945681494118 (exact decimal expansion).
+    let clo = LatentTwoFactor::clo_standard().expect("valid model inputs");
+    let loadings = clo.credit_loadings(0.25).expect("valid correlation");
+    assert!((loadings[0] - (-0.1)).abs() <= 1e-15, "{loadings:?}");
+    assert!(
+        (loadings[1] - 0.489_897_948_556_635_6).abs() <= 1e-15,
+        "{loadings:?}"
+    );
+    assert_eq!(
+        clo.credit_loadings(0.0).expect("zero correlation"),
+        [0.0, 0.0]
+    );
+    for invalid in [-0.01, 1.01, f64::NAN] {
+        assert!(clo.credit_loadings(invalid).is_err(), "{invalid} accepted");
+    }
+}

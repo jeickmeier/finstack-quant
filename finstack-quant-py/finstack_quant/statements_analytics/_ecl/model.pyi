@@ -33,8 +33,11 @@ class Exposure:
     ----------
     id : str
         Unique identifier for the exposure.
+    currency : str
+        ISO currency of every amount of the exposure (``ead``, ``undrawn``,
+        ``ead_schedule``); echoed on its ECL results. Required, no default.
     ead : float
-        Drawn outstanding balance at the reporting date, in base currency.
+        Drawn outstanding balance at the reporting date, in ``currency``.
     lgd : float
         Loss given default as a decimal fraction in ``[0, 1]``. For Stage 3,
         this is the undiscounted loss fraction; allowance is current EAD less
@@ -86,6 +89,7 @@ class Exposure:
     >>> from finstack_quant.statements_analytics import Exposure
     >>> Exposure(
     ...     id="loan",
+    ...     currency="USD",
     ...     ead=1_000_000.0,
     ...     lgd=0.45,
     ...     eir=0.06,
@@ -97,6 +101,7 @@ class Exposure:
         self,
         *,
         id: str,
+        currency: str,
         ead: float,
         lgd: float,
         eir: float,
@@ -125,9 +130,21 @@ class Exposure:
             Unique identifier for the exposure.
         """
     @property
+    def currency(self) -> str:
+        """
+        ISO currency of every amount of the exposure.
+
+        This property does not raise.
+
+        Returns
+        -------
+        str
+            Three-letter currency code, such as ``"USD"``.
+        """
+    @property
     def ead(self) -> float:
         """
-        Drawn outstanding balance in base currency.
+        Drawn outstanding balance in ``currency``.
 
         This property does not raise.
 
@@ -586,6 +603,18 @@ class EclResult(_FactoryOnly):
         -------
         str
             Exposure identifier.
+        """
+    @property
+    def currency(self) -> str:
+        """
+        Currency of the exposure, in which every amount of this result is stated.
+
+        This property does not raise.
+
+        Returns
+        -------
+        str
+            Three-letter currency code taken from ``Exposure.currency``.
         """
     @property
     def stage(self) -> Stage:
@@ -1083,6 +1112,7 @@ class WeightedEclResult(_FactoryOnly):
     >>> from finstack_quant.statements_analytics import Exposure, compute_ecl
     >>> exp = Exposure(
     ...     id="loan",
+    ...     currency="USD",
     ...     ead=1_000_000.0,
     ...     lgd=0.45,
     ...     eir=0.06,
@@ -1105,6 +1135,18 @@ class WeightedEclResult(_FactoryOnly):
         -------
         str
             Exposure identifier.
+        """
+    @property
+    def currency(self) -> str:
+        """
+        Currency of the exposure, in which every amount of this result is stated.
+
+        This property does not raise.
+
+        Returns
+        -------
+        str
+            Three-letter currency code taken from ``Exposure.currency``.
         """
     @property
     def stage(self) -> Stage:
@@ -1484,6 +1526,7 @@ def compute_ecl(
     >>> from finstack_quant.statements_analytics import Exposure, classify_stage, compute_ecl
     >>> exp = Exposure(
     ...     id="loan",
+    ...     currency="USD",
     ...     ead=1_000_000.0,
     ...     lgd=0.45,
     ...     eir=0.06,
@@ -1545,6 +1588,7 @@ def compute_ecl_weighted(
     >>> from finstack_quant.statements_analytics import EclScenario, Exposure, compute_ecl_weighted
     >>> exp = Exposure(
     ...     id="loan",
+    ...     currency="USD",
     ...     ead=1_000_000.0,
     ...     lgd=0.45,
     ...     eir=0.06,

@@ -581,6 +581,10 @@
               "amount": "-991.6102526933",
               "currency": "USD"
             }
+          },
+          "base_value": {
+            "amount": "3000227.8208109117",
+            "currency": "USD"
           }
         },
         "report": {
@@ -648,6 +652,10 @@
               "amount": "1488.3376776956",
               "currency": "USD"
             }
+          },
+          "base_value": {
+            "amount": "3000227.8208109117",
+            "currency": "USD"
           }
         },
         "report": {

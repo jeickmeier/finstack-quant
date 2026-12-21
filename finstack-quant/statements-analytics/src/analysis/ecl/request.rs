@@ -342,6 +342,7 @@ mod tests {
     fn exact_named_ecl_scenarios_preserve_joint_loss_and_missing_evidence() {
         let exposure = Exposure {
             id: "secured".into(),
+            currency: finstack_quant_core::currency::Currency::USD,
             segments: vec![],
             ead: 100.0,
             eir: 0.0,
@@ -411,6 +412,7 @@ mod tests {
     fn classify_stage_reaches_qualitative_and_rating_triggers() {
         let mut exposure = Exposure {
             id: "loan".to_string(),
+            currency: finstack_quant_core::currency::Currency::USD,
             segments: vec![],
             ead: 100.0,
             eir: 0.05,
@@ -461,6 +463,7 @@ mod tests {
     fn compute_ecl_weighted_prices_undrawn_commitment() {
         let base = Exposure {
             id: "revolver".to_string(),
+            currency: finstack_quant_core::currency::Currency::USD,
             segments: vec![],
             ead: 100.0,
             eir: 0.0,
@@ -512,6 +515,7 @@ mod tests {
     fn host_fixture() -> Exposure {
         Exposure {
             id: "host".into(),
+            currency: finstack_quant_core::currency::Currency::USD,
             segments: vec![],
             ead: 100.0,
             eir: 0.0,

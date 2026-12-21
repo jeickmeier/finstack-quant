@@ -29,15 +29,20 @@ from ._style import (
     _closing_dates,
     _font,
     _legend,
+    _money_axis,
+    _money_axis_drawn,
     _percent,
     _period_ticks,
+    _scale,
+    _unit,
+    _waterfall,
 )
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
 
     from finstack_quant.models.credit.scoring import ScoringResult
-    from finstack_quant.statements import CheckReport, StatementResult
+    from finstack_quant.statements import CapitalStructureCashflows, CheckReport, NormalizationResult, StatementResult
     from finstack_quant.statements_analytics import (
         CapitalStructureSummary,
         CreditAssessment,
@@ -107,7 +112,12 @@ def check_summary(report: CheckReport, *, ax: Axes | None = None) -> Axes:
 
 
 def statement_trend(
-    result: StatementResult, nodes: Sequence[str], *, percent: bool = False, ax: Axes | None = None
+    result: StatementResult,
+    nodes: Sequence[str],
+    *,
+    percent: bool = False,
+    unit: str | None = None,
+    ax: Axes | None = None,
 ) -> Axes:
     """Compare statement lines across the model's fiscal periods.
 
@@ -122,6 +132,11 @@ def statement_trend(
     percent : bool
         False draws grouped bars. True draws lines for decimal margins, growth
         rates or other scalar fractions, with 0.15 shown as 15%.
+    unit : str or None
+        Vertical axis label naming the values' unit, such as "USD millions"
+        for a model entered in millions or "Multiple (x)". A supplied label
+        keeps the ticks unscaled. Defaults to the nodes' currency, "Rate"
+        for percentages or "Value".
     ax : Axes or None
         Destination panel. Omit to create a figure.
 
@@ -129,6 +144,8 @@ def statement_trend(
     -------
     Axes
         Selected series with original fiscal labels and their common unit.
+        Ticks carry thousands separators. Without unit, monetary nodes from
+        one million read in millions or billions, as the axis label states.
 
     Raises:
     ------
@@ -171,9 +188,9 @@ def statement_trend(
     currency = units.pop()
     if currency and percent:
         raise ValueError("Only scalar fractions can be shown as percentages.")
-    ax = _axes(
-        ax, title="Statement trends", xlabel="Fiscal period", ylabel=currency or ("Rate" if percent else "Value")
-    )
+    factor, suffix = _scale(v for values in series.values() for v in values) if currency and not unit else (1.0, "")
+    default = f"{currency}{suffix}" if currency else "Rate" if percent else "Value"
+    ax = _axes(ax, title="Statement trends", xlabel="Fiscal period", ylabel=unit or default)
     width = 0.8 / len(nodes)
     for i, (name, values) in enumerate(series.items()):
         if percent:
@@ -184,6 +201,7 @@ def statement_trend(
     if percent:
         _percent(ax)
     else:
+        _money_axis(ax, factor)
         ax.axhline(0, color=_MUTED, linewidth=0.8)
     if timeline[0].is_actual and not timeline[-1].is_actual:
         boundary = next(i for i, p in enumerate(timeline) if not p.is_actual)
@@ -252,7 +270,154 @@ def statement_variance(variance: VarianceReport, metric: str, *, percent: bool =
             ax.text(i, 0, "N/A", ha="center", va="bottom", fontsize=8, color=_INK)
     if percent:
         _percent(ax)
+    else:
+        _money_axis(ax, 1.0)
     _period_ticks(ax, labels)
+    return ax
+
+
+def normalization_walk(result: NormalizationResult, *, unit: str | None = None, ax: Axes | None = None) -> Axes:
+    """Bridge one period's reported value to the adjusted value through each applied add-back.
+
+    Parameters
+    ----------
+    result : NormalizationResult
+        One period from statements.normalize. Each step is the engine's
+        capped amount, so a capped add-back shows what was allowed, not what
+        was asked. The final bar is the engine's adjusted value.
+    unit : str or None
+        Unit of the values as the label should show it, such as "USD m" for
+        a model entered in millions. Keeps the values unscaled. Defaults to
+        the result's currency, with amounts from one million in millions or
+        billions, or "Value" for a scalar target.
+    ax : Axes or None
+        Destination panel. Omit to create a figure.
+
+    Returns:
+    -------
+    Axes
+        Waterfall from the reported value through the add-backs in
+        configuration order to the adjusted value, titled with the period.
+
+    Raises:
+    ------
+    ValueError
+        If the period has no adjusted value; the message gives the engine's reason.
+    ModuleNotFoundError
+        If Matplotlib is unavailable.
+
+    Examples:
+    --------
+    >>> from matplotlib.figure import Figure
+    >>> from finstack_quant.statements import NormalizationResult
+    >>> from finstack_quant.reporting import plots
+    >>> result = NormalizationResult.from_json(
+    ...     '{"value_type":{"type":"scalar"},"period":"2025Q1","base_value":10.0,"final_value":12.0,'
+    ...     '"adjustments":[{"adjustment_id":"a","name":"Restructuring","raw_amount":3.0,'
+    ...     '"capped_amount":2.0,"is_capped":true,"adjusted_value":12.0}]}'
+    ... )
+    >>> ax = plots.normalization_walk(result, unit="USD m", ax=Figure().subplots())
+    >>> [t.get_text() for t in ax.get_xticklabels()], ax.get_ylabel()
+    (['Reported', 'Restructuring', 'Adjusted'], 'Value (USD m)')
+    """
+    base, final = result.base_value, result.final_value
+    if base is None or final is None:
+        raise ValueError(f"No adjusted value for {result.period}: {result.unavailable}")
+    labels = ["Reported", *(a.name for a in result.adjustments)]
+    values = [base, *(a.capped_amount for a in result.adjustments)]
+    if result.currency:
+        factor, shown = _unit([*values, final], result.currency, unit)
+    else:
+        factor, shown = 1.0, unit or ""
+    ylabel = f"Value ({shown})" if shown else "Value"
+    ax = _axes(ax, title=f"Normalization · {result.period}", xlabel="", ylabel=ylabel)
+    _money_axis(ax, factor)
+    return _waterfall(ax, labels, values, ("Adjusted", final), opening=True)
+
+
+def capital_structure_cashflows(
+    cashflows: CapitalStructureCashflows, *, unit: str | None = None, ax: Axes | None = None
+) -> Axes:
+    """Stack each period's cash interest, principal and equity distribution, with principal left unpaid.
+
+    Parameters
+    ----------
+    cashflows : CapitalStructureCashflows
+        Evaluated capital-structure cashflows, StatementResult.cs_cashflows.
+        Bars read the consolidated totals in the reporting currency: cash
+        interest, principal paid and the waterfall's equity distribution.
+        Principal due and unpaid (arrears) sits hatched on top.
+    unit : str or None
+        Unit of the amounts as the label should show it, such as "USD m" for
+        a model entered in millions. Keeps the values unscaled. Defaults to
+        the reporting currency, with amounts from one million in millions or
+        billions.
+    ax : Axes or None
+        Destination panel. Omit to create a figure. Panels for two cases
+        compare on shared axes.
+
+    Returns:
+    -------
+    Axes
+        Stacked bars by reporting period in the result's period order.
+
+    Raises:
+    ------
+    ValueError
+        If the cashflows have no periods or no reporting currency.
+    ModuleNotFoundError
+        If Matplotlib is unavailable.
+
+    Examples:
+    --------
+    >>> from datetime import date
+    >>> from matplotlib.figure import Figure
+    >>> from finstack_quant.core.money import Money
+    >>> from finstack_quant.reporting import plots
+    >>> from finstack_quant.statements import Evaluator, ModelBuilder, WaterfallSpec
+    >>> from finstack_quant.valuations.instruments import Bond
+    >>> bond = Bond.fixed("A", Money(100.0, "USD"), 0.06, date(2025, 1, 1), date(2025, 12, 31), "short_front", "OIS")
+    >>> builder = ModelBuilder("issuer").periods("2025Q1..Q4", None)
+    >>> _ = builder.value("cash", [(q, 30.0) for q in ("2025Q1", "2025Q2", "2025Q3", "2025Q4")])
+    >>> spec = WaterfallSpec(
+    ...     priority_of_payments=["fees", "interest", "amortization", "equity"], available_cash_node="cash"
+    ... )
+    >>> _ = builder.add_debt("A", bond).waterfall(spec)
+    >>> flows = Evaluator().evaluate(builder.build()).cs_cashflows
+    >>> ax = plots.capital_structure_cashflows(flows, ax=Figure().subplots())
+    >>> [t.get_text() for t in ax.get_xticklabels()], ax.get_ylabel()
+    (['2025Q1', '2025Q2', '2025Q3', '2025Q4'], 'Amount (USD)')
+    """
+    periods, currency = cashflows.periods, cashflows.reporting_currency
+    if not periods or currency is None:
+        raise ValueError("Expected periods consolidated in one reporting currency.")
+    equity = cashflows.equity_distribution
+    paid = {
+        "Interest": [cashflows.get_component("interest_expense_cash", "total", p) for p in periods],
+        "Principal": [cashflows.get_component("principal_payment", "total", p) for p in periods],
+        "Equity": [equity[p].amount if p in equity else 0.0 for p in periods],
+    }
+    unpaid = [cashflows.get_component("principal_arrears", "total", p) for p in periods]
+    ylabel = f"Amount ({unit or currency})"
+    ax = _axes(ax, title="Capital structure cashflows", xlabel="Period", ylabel=ylabel)
+    x = range(len(periods))
+    # Only the stack offsets are graphical; every segment is an engine amount.
+    bottom = [0.0] * len(periods)
+    for label, values in paid.items():
+        ax.bar(x, values, bottom=bottom, width=0.7, label=label)
+        bottom = [b + v for b, v in zip(bottom, values, strict=True)]
+    if any(unpaid):
+        # Periods with nothing unpaid draw no outline.
+        unpaid = [value or nan for value in unpaid]
+        ax.bar(
+            x, unpaid, bottom=bottom, width=0.7, fill=False, hatch="//", edgecolor=_ADVERSE, label="Principal unpaid"
+        )
+    if unit:
+        _money_axis(ax, 1.0)
+    else:
+        _money_axis_drawn(ax, ylabel)
+    _period_ticks(ax, list(periods))
+    _legend(ax)
     return ax
 
 
@@ -412,7 +577,9 @@ def maturity_wall(summary: CapitalStructureSummary, *, scheduled: bool = False, 
     Returns:
     -------
     Axes
-        Annual bars in the summary currency, preserving gaps between calendar years.
+        Annual bars in the summary currency, preserving gaps between calendar
+        years. Amounts from one million read in millions or billions, as the
+        axis label states.
 
     Raises:
     ------
@@ -445,7 +612,9 @@ def maturity_wall(summary: CapitalStructureSummary, *, scheduled: bool = False, 
     if not buckets or any(str(b.amount.currency) != summary.currency for b in buckets):
         raise ValueError("Expected nonempty maturity buckets in the summary currency.")
     title = "Scheduled principal" if scheduled else "Debt by final maturity"
-    ax = _axes(ax, title=f"{title} · {summary.as_of}", xlabel="Year", ylabel=f"Principal ({summary.currency})")
+    factor, suffix = _scale(b.amount.amount for b in buckets)
+    ax = _axes(ax, title=f"{title} · {summary.as_of}", xlabel="Year", ylabel=f"Principal ({summary.currency}{suffix})")
+    _money_axis(ax, factor)
     years = [b.year for b in buckets]
     ax.bar(years, [b.amount.amount for b in buckets], width=0.7)
     ax.set_xticks(years[:: max(1, (len(years) + 9) // 10)])

@@ -83,7 +83,7 @@ def test_uncomputed_xva_legs_are_omitted_and_missing_buckets_never_draw_zero() -
 
 
 def test_vm_dates_and_posting_direction_follow_actual_call_schedule() -> None:
-    vm = margin.VmCalculator(margin.CsaSpec.usd_regulatory())
+    vm = margin.VmCalculator(margin.CsaSpec.usd_regulatory("USD-OIS"))
     calls = vm.generate_margin_calls([("2024-06-17", 1e6), ("2024-06-18", 4e5)], 0.0)
     ax = plots.vm_calls(calls, ax=Figure().subplots())
     assert [tick.get_text() for tick in ax.get_xticklabels()] == calls.to_dict()["settlement_date"]

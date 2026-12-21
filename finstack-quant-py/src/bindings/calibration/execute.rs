@@ -99,3 +99,17 @@ pub(super) fn calibrate_bermudan_lmm_base_vol(
     })
     .map_err(crate::errors::core_to_py)
 }
+
+#[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._execute", "quote_coordinates")]
+#[pyfunction]
+#[pyo3(text_signature = "(market, curve_id)")]
+pub(super) fn quote_coordinates<'py>(
+    py: Python<'py>,
+    market: PyRef<'_, PyMarketContext>,
+    curve_id: &str,
+) -> PyResult<Bound<'py, PyAny>> {
+    let coordinates =
+        finstack_quant_calibration::recalibration::quote_coordinates(&market.inner, curve_id)
+            .map_err(crate::errors::core_to_py)?;
+    crate::bindings::json_bridge::serde_to_py(py, &coordinates)
+}

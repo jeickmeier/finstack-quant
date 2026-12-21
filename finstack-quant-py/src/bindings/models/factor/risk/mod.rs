@@ -15,9 +15,9 @@ use contributions::{
 };
 use functions::{decompose_factors, position_component_var};
 use pyo3::prelude::*;
+pub(crate) use report::PyPositionRiskSource;
 use report::{
-    PyPositionRiskBudget, PyPositionRiskReport, PyPositionRiskRequest, PyPositionRiskSource,
-    position_risk_report,
+    PyPositionRiskBudget, PyPositionRiskReport, PyPositionRiskRequest, position_risk_report,
 };
 use stress::{
     PyStressAttribution, PyStressPositionEntry, PyTailScenarioBreakdown, build_stress_attribution,

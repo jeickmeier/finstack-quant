@@ -133,6 +133,7 @@ def test_staging_json_rejects_invalid_enabled_relative_threshold() -> None:
 def test_relative_staging_rejects_positive_pd_from_zero_origination() -> None:
     exposure = Exposure(
         id="zero-origin",
+        currency="USD",
         ead=1_000.0,
         lgd=0.45,
         eir=0.06,
@@ -145,6 +146,7 @@ def test_relative_staging_rejects_positive_pd_from_zero_origination() -> None:
 def test_relative_staging_keeps_both_zero_pds_in_stage_one() -> None:
     exposure = Exposure(
         id="both-zero",
+        currency="USD",
         ead=1_000.0,
         lgd=0.45,
         eir=0.06,
@@ -156,6 +158,7 @@ def test_relative_staging_keeps_both_zero_pds_in_stage_one() -> None:
 def test_disabled_relative_staging_uses_absolute_trigger_from_zero_origination() -> None:
     exposure = Exposure(
         id="absolute-only",
+        currency="USD",
         ead=1_000.0,
         lgd=0.45,
         eir=0.06,

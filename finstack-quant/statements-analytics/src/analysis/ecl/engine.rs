@@ -37,6 +37,7 @@
 //! - IFRS 9 B5.5.44 -- Discount rate (effective interest rate) `docs/REFERENCES.md#ifrs-9-impairment`
 //! - IFRS 9 B5.5.42 -- Probability-weighted scenarios `docs/REFERENCES.md#ifrs-9-impairment`
 
+use finstack_quant_core::currency::Currency;
 use finstack_quant_core::math::Compounding;
 use finstack_quant_core::table::{TableColumn, TableColumnData, TableEnvelope};
 use finstack_quant_core::wire::{DecimalWire, serde_label};
@@ -251,6 +252,8 @@ pub struct EclBucket {
 pub struct EclResult {
     /// Exposure identifier.
     pub exposure_id: String,
+    /// Currency of the exposure and of every amount in this result.
+    pub currency: Currency,
     /// Assigned IFRS 9 stage.
     pub stage: Stage,
     /// Total ECL for this exposure under this scenario.
@@ -321,6 +324,8 @@ pub enum EclScenarioMeasurement {
 pub struct WeightedEclResult {
     /// Exposure identifier.
     pub exposure_id: String,
+    /// Currency of the exposure and of every amount in this result.
+    pub currency: Currency,
     /// Assigned impairment stage.
     pub stage: Stage,
     /// Aggregate allowance, absent when any positive-probability scenario is missing.
@@ -468,6 +473,7 @@ fn effective_lgd(config: &EclConfig, base_lgd: f64) -> Result<f64> {
 /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
 /// let exposure = Exposure {
 ///     id: "loan-1".to_string(),
+///     currency: finstack_quant_core::currency::Currency::USD,
 ///     segments: vec![],
 ///     ead: 100_000.0,
 ///     eir: 0.05,
@@ -589,6 +595,7 @@ pub fn compute_ecl_from_curve(
     let ecl = ecl.get_total()?;
     Ok(EclResult {
         exposure_id: exposure.id.clone(),
+        currency: exposure.currency,
         stage,
         ecl,
         horizon,
@@ -698,6 +705,7 @@ pub(super) fn measure_weighted(
 
     Ok(WeightedEclResult {
         exposure_id: exposure.id.clone(),
+        currency: exposure.currency,
         stage,
         ecl: if complete {
             Some(total.get_total()?)

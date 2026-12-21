@@ -1611,7 +1611,7 @@ class Performance:
 
     def summary(self, risk_free_rate: float, mar: float, omega_threshold: float, confidence: float) -> dict[str, Any]:
         """
-        Compute the fixed 22-metric summary table as a canonical ``TableEnvelope`` mapping.
+        Compute the fixed 23-metric summary table as a canonical ``TableEnvelope`` mapping.
 
         Parameters
         ----------
@@ -1627,7 +1627,7 @@ class Performance:
         Returns
         -------
         dict[str, Any]
-            Column-oriented ``TableEnvelope`` dictionary with ``row_count``, ``columns`` (``ticker`` followed by the 22 fixed metrics using canonical ``"nan"``, ``"inf"``, and ``"-inf"`` wire sentinels for non-finite values), and ``metadata`` carrying the explicit inputs, unit conventions, and own/paired sample provenance. Accepted directly by :func:`validate_summary`.
+            Column-oriented ``TableEnvelope`` dictionary with ``row_count``, ``columns`` (``ticker`` followed by the 23 fixed metrics, the last ``total_return``, using canonical ``"nan"``, ``"inf"``, and ``"-inf"`` wire sentinels for non-finite values), and ``metadata`` carrying the explicit inputs, unit conventions, and own/paired sample provenance. Accepted directly by :func:`validate_summary`.
 
         Raises
         ------
@@ -1657,7 +1657,7 @@ class Performance:
 
     def to_arrow(self, risk_free_rate: float, mar: float, omega_threshold: float, confidence: float) -> ArrowTable:
         """
-        Export the fixed 22-metric summary table via Arrow (zero-copy for Polars and PyArrow).
+        Export the fixed 23-metric summary table via Arrow (zero-copy for Polars and PyArrow).
 
         Returns an :class:`~finstack_quant.core.table.ArrowTable` implementing
         ``__arrow_c_stream__`` with 23 columns (``ticker`` followed by the 22
@@ -1701,13 +1701,13 @@ class Performance:
         ... )
         >>> table = perf.to_arrow(0.0, 0.0, 0.0, 0.95)
         >>> (table.num_rows, table.num_columns)
-        (2, 23)
+        (2, 24)
         """
         ...
 
     def to_pandas(self, risk_free_rate: float, mar: float, omega_threshold: float, confidence: float) -> pd.DataFrame:
         """
-        Export the fixed 22-metric summary as a ticker-indexed ``pandas.DataFrame``.
+        Export the fixed 23-metric summary as a ticker-indexed ``pandas.DataFrame``.
 
         Parameters
         ----------
@@ -1723,7 +1723,7 @@ class Performance:
         Returns
         -------
         pd.DataFrame
-            Ticker-indexed fixed metric columns; annualized arithmetic risk/means, native-period geometric mean and historical VaR/ES. Undefined values and signed infinities retain their meanings.
+            Ticker-indexed fixed metric columns, ending with ``total_return`` (compounded return over the ticker's span); annualized arithmetic risk/means, native-period geometric mean and historical VaR/ES. Undefined values and signed infinities retain their meanings.
 
         Raises
         ------
@@ -1738,7 +1738,7 @@ class Performance:
 
     def to_polars(self, risk_free_rate: float, mar: float, omega_threshold: float, confidence: float) -> pl.DataFrame:
         """
-        Export the fixed 22-metric summary as a ``polars.DataFrame`` with explicit ``ticker`` column.
+        Export the fixed 23-metric summary as a ``polars.DataFrame`` with explicit ``ticker`` column.
 
         Parameters
         ----------
@@ -1769,7 +1769,7 @@ class Performance:
 
     def to_pyarrow(self, risk_free_rate: float, mar: float, omega_threshold: float, confidence: float) -> Any:
         """
-        Export the fixed 22-metric summary as a ``pyarrow.Table``.
+        Export the fixed 23-metric summary as a ``pyarrow.Table``.
 
         Parameters
         ----------
@@ -2085,7 +2085,7 @@ def validate_summary(table: TableEnvelope) -> None:
     Parameters
     ----------
     table : TableEnvelope
-        TableEnvelope mapping containing the fixed 22 metric
+        TableEnvelope mapping containing the fixed 23 metric
         columns, ordered ticker rows, explicit cash/frequency/MAR/Omega/tail
         inputs and own/paired sample metadata. Result values use canonical
         wire sentinel strings "nan", "inf" and "-inf"; explicit null numeric

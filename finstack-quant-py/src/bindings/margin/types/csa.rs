@@ -185,31 +185,33 @@ impl PyCsaSpec {
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._types.csa", "CsaSpec.usd_regulatory")]
     #[staticmethod]
-    fn usd_regulatory() -> PyResult<Self> {
-        let inner = fm::types::CsaSpec::usd_regulatory().map_err(core_to_py)?;
+    #[pyo3(signature = (collateral_curve_id))]
+    fn usd_regulatory(collateral_curve_id: &str) -> PyResult<Self> {
+        let inner = fm::types::CsaSpec::usd_regulatory(collateral_curve_id).map_err(core_to_py)?;
         Ok(Self { inner })
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._types.csa", "CsaSpec.eur_regulatory")]
     #[staticmethod]
-    fn eur_regulatory() -> PyResult<Self> {
-        let inner = fm::types::CsaSpec::eur_regulatory().map_err(core_to_py)?;
+    #[pyo3(signature = (collateral_curve_id))]
+    fn eur_regulatory(collateral_curve_id: &str) -> PyResult<Self> {
+        let inner = fm::types::CsaSpec::eur_regulatory(collateral_curve_id).map_err(core_to_py)?;
         Ok(Self { inner })
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._types.csa", "CsaSpec.regulatory")]
     #[staticmethod]
-    #[pyo3(signature = (currency, id, collateral_curve, config=None))]
+    #[pyo3(signature = (currency, id, collateral_curve_id, config=None))]
     fn regulatory(
         currency: &Bound<'_, PyAny>,
         id: &str,
-        collateral_curve: &str,
+        collateral_curve_id: &str,
         config: Option<PyRef<'_, PyFinstackConfig>>,
     ) -> PyResult<Self> {
         let inner = fm::types::CsaSpec::regulatory(
             extract_currency(currency)?,
             id,
-            collateral_curve,
+            collateral_curve_id,
             config.as_deref().map(|cfg| &cfg.inner),
         )
         .map_err(core_to_py)?;

@@ -218,6 +218,17 @@
       "description": "Last training period inclusive. Holdout begins one period later.",
       "format": "int32",
       "type": "integer"
+    },
+    "weights": {
+      "description": "Fixed hedge vector in column order, one finite weight per security with a\nnonzero first entry, such as `[1.0, -1.37]` for the first leg less 1.37\ntimes the second. Omit to estimate the hedge on the training window. The\ntraining tests are always those of the estimated hedge, so a fixed vector\ncan be read against them.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
     }
   },
   "required": [

@@ -28,11 +28,13 @@
 //! bump this is on the order of `2e-8 / 1e-4 ≈ 2e-4` of the PV unit.
 
 mod cache;
+mod coordinates;
 pub(crate) mod hazard;
 mod provider;
 pub(crate) mod rates;
 mod replay_fit;
 
+pub use coordinates::quote_coordinates;
 pub use hazard::{bump_hazard_spreads, hazard_pillar_par_spreads, hazard_tenor_pillar_time};
 pub use provider::{CachedRecalibrationProvider, pricing_options};
 pub use rates::discount::{CalibrationQuoteCoordinate, bump_discount_rate_quote};

@@ -5,7 +5,9 @@
 //! [`finstack_quant_models::correlation`]. The JS facade nests these exports
 //! under `models.correlation`.
 
-use crate::utils::input::{from_js_json, js_f64, js_f64_seq, js_opt_f64, js_opt_uint, js_uint};
+use crate::utils::input::{
+    from_js_json, js_f64, js_f64_seq, js_opt_f64, js_opt_uint, js_string, js_uint,
+};
 use crate::utils::to_js_err;
 use finstack_quant_core::math::linalg;
 use finstack_quant_core::math::probability::{self, CorrelatedBernoulli};
@@ -22,6 +24,46 @@ pub fn credit_exposure(
     input: JsValue,
 ) -> Result<JsValue, JsValue> {
     crate::utils::to_js_value(&from_js_json::<CreditExposure>(&input, "input")?)
+}
+
+/// One obligor loading on a single common factor with a given asset correlation.
+///
+/// The single factor loading is `sqrt(assetCorrelation)`, so two names built
+/// with the same correlation have that asset correlation.
+/// @param id - Unique, nonempty obligor identifier without surrounding whitespace.
+/// @param notional - Non-negative exposure at default in the portfolio loss currency.
+/// @param defaultProbability - Default probability over the horizon, a decimal from 0 through 1.
+/// @param lgd - Loss given default, a decimal fraction from 0 through 1.
+/// @param assetCorrelation - Pairwise asset correlation through the factor, a decimal from 0 through 1.
+/// @returns The exposure as a plain object with one factor loading.
+/// @throws TypeError when a numeric argument is not a number. Throws FinstackError when the correlation is outside [0, 1] or a numeric field is nonfinite.
+/// @example
+/// ```typescript
+/// import init, { models } from "finstack-quant-wasm";
+/// await init();
+/// const name = models.correlation.creditExposureOneFactor("ACME", 1_000_000, 0.02, 0.6, 0.25);
+/// console.log(name.factor_loadings); // [0.5]
+/// ```
+#[wasm_bindgen(js_name = creditExposureOneFactor, unchecked_return_type = "generated.models.CreditExposure")]
+pub fn credit_exposure_one_factor(
+    #[wasm_bindgen(unchecked_param_type = "string")] id: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "number")] notional: JsValue,
+    #[wasm_bindgen(js_name = defaultProbability, unchecked_param_type = "number")]
+    default_probability: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "number")] lgd: JsValue,
+    #[wasm_bindgen(js_name = assetCorrelation, unchecked_param_type = "number")]
+    asset_correlation: JsValue,
+) -> Result<JsValue, JsValue> {
+    let exposure = CreditExposure::one_factor(
+        js_string(&id, "id")?,
+        js_f64(&notional, "notional")?,
+        js_f64(&default_probability, "defaultProbability")?,
+        js_f64(&lgd, "lgd")?,
+        js_f64(&asset_correlation, "assetCorrelation")?,
+    )
+    .map_err(to_js_err)?;
+    exposure.validate_finite().map_err(to_js_err)?;
+    crate::utils::to_js_value(&exposure)
 }
 
 /// Check the numeric controls for a portfolio loss simulation.

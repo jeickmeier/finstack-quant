@@ -344,3 +344,23 @@ def test_checked_copula_parameters_and_limits() -> None:
         model.tail_dependence(1.1)
     with pytest.raises(ValueError, match="factors"):
         CopulaSpec.student_t(5.0).build().conditional_default_prob(0.1, [0.0], 0.2)
+
+
+def test_one_factor_exposure_and_two_factor_loadings_from_asset_correlation() -> None:
+    """Build loadings from an asset correlation.
+
+    Asset correlation 0.25 is a one-factor loading of exactly 0.5; the CLO
+    two-factor row [-0.2, sqrt(0.96)] scales to [-0.1, sqrt(0.96) / 2].
+    """
+    from finstack_quant.models.correlation import CreditExposure, LatentTwoFactor
+
+    exposure = CreditExposure.one_factor(
+        id="ACME", notional=1_000_000.0, default_probability=0.02, lgd=0.6, asset_correlation=0.25
+    )
+    assert exposure.factor_loadings == [0.5]
+    loadings = LatentTwoFactor.clo_standard().credit_loadings(asset_correlation=0.25)
+    assert loadings == pytest.approx([-0.1, 0.4898979485566356], abs=1e-15)
+    with pytest.raises(ValueError, match="asset_correlation"):
+        CreditExposure.one_factor("ACME", 1.0, 0.02, 0.6, 1.5)
+    with pytest.raises(ValueError, match="asset_correlation"):
+        LatentTwoFactor.clo_standard().credit_loadings(-0.1)

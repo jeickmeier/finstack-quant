@@ -257,10 +257,10 @@ def compute() -> dict[str, Any]:
         "cleared": _wire(NettingSetId.cleared("LCH")),
     }
 
-    usd = CsaSpec.usd_regulatory()
+    usd = CsaSpec.usd_regulatory("USD-OIS")
     out["csa"] = {
         "usd": _wire(usd),
-        "eur": _wire(CsaSpec.eur_regulatory()),
+        "eur": _wire(CsaSpec.eur_regulatory("EUR-ESTR")),
         "regulatory_gbp": _wire(CsaSpec.regulatory("GBP", "GBP-CSA", "GBP-SONIA")),
         "builder_vm_params": _wire(
             usd
@@ -564,4 +564,4 @@ def test_validate_twins_reject_what_wasm_rejects() -> None:
     with pytest.raises(ValueError, match="at least one correlation scenario"):
         FrtbSbaEngine([], None)
     SaCcrNettingSetConfig.unmargined(NettingSetId.cleared("LCH"), 0.0, "2025-01-15").validate()
-    CsaSpec.usd_regulatory().validate()
+    CsaSpec.usd_regulatory("USD-OIS").validate()

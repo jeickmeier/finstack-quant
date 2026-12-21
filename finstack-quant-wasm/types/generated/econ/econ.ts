@@ -2886,6 +2886,30 @@ export interface DistributionSpec {
   seed: number;
 }
 /**
+ * Released driver rows, one macro path and the last quarter to splice through.
+ */
+export interface DriverSpliceSpec {
+  /**
+   * Released driver rows paired as `(period, values)` in `names` order, strictly
+   * increasing and strictly before `path.first`. May be empty.
+   */
+  drivers?: [number, number[]][];
+  /**
+   * Inclusive last fiscal quarter ordinal, from `path.first` through the path's last quarter.
+   */
+  end: number;
+  /**
+   * Driver labels in the output column order, such as a frozen ARDL fit's `spec.names`.
+   * Every label must appear in `path.names`.
+   */
+  names: string[];
+  /**
+   * Base or scenario path from [`conditional_var`]; its means fill the quarters
+   * from `path.first` through `end`.
+   */
+  path: MacroPath;
+}
+/**
  * Fitted loadings, factor dynamics and states using the selected vintage.
  */
 export interface DynamicFactorFit {
@@ -9782,6 +9806,14 @@ export interface SpreadStudySpec {
    * Last training period inclusive. Holdout begins one period later.
    */
   train_end: number;
+  /**
+   * Fixed hedge vector in column order, one finite weight per security with a
+   * nonzero first entry, such as `[1.0, -1.37]` for the first leg less 1.37
+   * times the second. Omit to estimate the hedge on the training window. The
+   * training tests are always those of the estimated hedge, so a fixed vector
+   * can be read against them.
+   */
+  weights?: number[] | null;
 }
 /**
  * Risk counts, survival and cause-specific cumulative probabilities by period.

@@ -66,7 +66,7 @@ pub fn vm_result_requires_call(
 /// ```javascript
 /// import init, { margin } from "finstack-quant-wasm";
 /// await init();
-/// const calc = new margin.VmCalculator(margin.csaSpecUsdRegulatory());
+/// const calc = new margin.VmCalculator(margin.csaSpecUsdRegulatory('USD-OIS'));
 /// const vm = calc.calculate(1_000_000, 0, "USD", "2024-06-17");
 /// // The USD regulatory agreement collects the full unsecured exposure.
 /// if (!margin.vmResultRequiresCall(vm) || vm.collect_amount.amount !== "1000000" ||

@@ -146,6 +146,7 @@ fn credit(levels: &[[f64; 2]]) -> Result<()> {
                     replications: 999,
                 },
             },
+            weights: None,
         },
     )?;
     assert_eq!(study.holdout_spread.len(), 48);

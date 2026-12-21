@@ -78,24 +78,28 @@ def test_portfolio_metrics_series_preserves_aggregated_metric_payloads() -> None
 
     buckets = metrics.bucketed_table("bucketed_dv01")
     assert buckets.column_names() == [
-        "components",
+        "component_1",
+        "component_2",
         "total",
         "by_entity",
-        "basis",
+        "aggregation",
+        "shock",
         "currency",
         "theta_period_days",
         "missing_positions",
         "complete",
     ]
     (row,) = buckets.to_records()
-    for key in ("components", "by_entity", "basis", "missing_positions"):
+    for key in ("by_entity", "missing_positions"):
         row[key] = json.loads(row[key])
-    assert row == series[0]
+    assert [row.pop("component_1"), row.pop("component_2")] == series[0]["components"]
+    assert {"aggregation": row.pop("aggregation"), "shock": row.pop("shock")} == series[0]["basis"]
+    assert row == {key: value for key, value in series[0].items() if key not in ("components", "basis")}
     assert list(json.loads(buckets.to_dict()["by_entity"][0])) == ["FUND_Z", "FUND_A"]
 
     empty = metrics.bucketed_table("dv01")
     assert empty.num_rows == 0
-    assert empty.column_names() == buckets.column_names()
+    assert empty.column_names() == ["component_1", *buckets.column_names()[2:]]
     with pytest.raises(ValueError, match="noncanonical"):
         metrics.bucketed_table("custom_xray")
 

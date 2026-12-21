@@ -828,6 +828,21 @@ export type OperationSpec =
     }
   | {
       /**
+       * Replacement default model (annual CDR or SDA curve).
+       */
+      default_spec?: _common.DefaultModelSpec | null;
+      kind: "structured_credit_assumptions";
+      /**
+       * Replacement prepayment model (annual CPR or PSA curve).
+       */
+      prepayment_spec?: _common.PrepaymentModelSpec | null;
+      /**
+       * Replacement recovery rate and recovery lag.
+       */
+      recovery_spec?: _common.RecoveryModelSpec | null;
+    }
+  | {
+      /**
        * Additive rate shift in basis points.
        */
       bp: number;

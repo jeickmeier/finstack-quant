@@ -491,6 +491,18 @@ fn lvar_bangia(
         .map_err(core_to_py)
 }
 
+#[doc = pydoc!("finstack_quant.models.liquidity", "lvar_bangia_from_return_var")]
+#[pyfunction]
+fn lvar_bangia_from_return_var(
+    #[pyo3(from_py_with = real)] var_return: f64,
+    #[pyo3(from_py_with = real)] position_value: f64,
+    #[pyo3(from_py_with = real)] stressed_spread: f64,
+) -> PyResult<PyLvarBangiaScalar> {
+    liquidity::lvar_bangia_from_return_var(var_return, position_value, stressed_spread)
+        .map(PyLvarBangiaScalar::from_inner)
+        .map_err(core_to_py)
+}
+
 #[doc = pydoc!("finstack_quant.models.liquidity", "kyle_volume_proxy")]
 #[pyfunction]
 fn kyle_volume_proxy(
@@ -524,6 +536,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(days_to_liquidate, &m)?)?;
     m.add_function(wrap_pyfunction!(liquidity_tier, &m)?)?;
     m.add_function(wrap_pyfunction!(lvar_bangia, &m)?)?;
+    m.add_function(wrap_pyfunction!(lvar_bangia_from_return_var, &m)?)?;
     m.add_function(wrap_pyfunction!(kyle_volume_proxy, &m)?)?;
     let all = pyo3::types::PyList::new(
         py,
@@ -540,6 +553,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "kyle_volume_proxy",
             "liquidity_tier",
             "lvar_bangia",
+            "lvar_bangia_from_return_var",
             "roll_effective_spread",
         ],
     )?;

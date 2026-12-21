@@ -264,6 +264,7 @@ py_getters!(PyCorporateValuationResult("CorporateValuationResult", module = "fin
     pv_explicit -> Option<PyMoney> = s.inner.pv_explicit.map(PyMoney::from_inner);
     terminal_value -> Option<PyMoney> = s.inner.terminal_value.map(PyMoney::from_inner);
     terminal_discount_years -> Option<f64> = s.inner.terminal_discount_years;
+    implied_exit_multiple -> Option<f64> = s.inner.implied_exit_multiple;
     equity_bridge -> Option<PyEquityBridge> = s
         .inner
         .equity_bridge

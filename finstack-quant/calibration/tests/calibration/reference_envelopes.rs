@@ -660,3 +660,48 @@ fn example_12_full_credit_desk_market_chains_steps() {
         "5y SP should reflect a 100 bp par spread at 40% recovery, got {sp_5y}"
     );
 }
+
+#[test]
+fn example_03_curves_report_the_quote_coordinates_they_executed() {
+    use finstack_quant_calibration::recalibration::{
+        CalibrationQuoteCoordinate, quote_coordinates,
+    };
+    use finstack_quant_core::dates::Date;
+    use time::Month;
+
+    let market = execute(&load_envelope("03_single_name_hazard.json"));
+    let coordinate = |id: &str, year, month, day| CalibrationQuoteCoordinate {
+        quote_id: id.to_string(),
+        pillar_date: Date::from_calendar_date(year, month, day).expect("valid date"),
+    };
+    // Trade Friday 8 May 2026, spot two business days later on Tuesday 12 May.
+    // Deposits mature 1M and 3M after spot (12 June, 12 August, both business
+    // days). SOFR OIS swaps pay two business days after their end date, and the
+    // pillar is that final payment: ends 12 May 2027 (Wed), 12 May 2028 (Fri),
+    // 12 May 2031 (Mon) and 12 May 2036 (Mon) pay on 14 May, 16 May (Tue),
+    // 14 May and 14 May.
+    assert_eq!(
+        quote_coordinates(&market, "USD-OIS").expect("calibrated discount curve"),
+        vec![
+            coordinate("USD-SOFR-DEP-1M", 2026, Month::June, 12),
+            coordinate("USD-SOFR-DEP-3M", 2026, Month::August, 12),
+            coordinate("USD-OIS-SWAP-1Y", 2027, Month::May, 14),
+            coordinate("USD-OIS-SWAP-2Y", 2028, Month::May, 16),
+            coordinate("USD-OIS-SWAP-5Y", 2031, Month::May, 14),
+            coordinate("USD-OIS-SWAP-10Y", 2036, Month::May, 14),
+        ]
+    );
+    // Standard CDS traded between 20 March and 19 September mature on the
+    // 20 June roll date of the tenor's year (ISDA semi-annual roll, unadjusted).
+    assert_eq!(
+        quote_coordinates(&market, "ISSUER-A-CDS").expect("calibrated hazard curve"),
+        vec![
+            coordinate("ISSUER-A-CDS-1Y", 2027, Month::June, 20),
+            coordinate("ISSUER-A-CDS-3Y", 2029, Month::June, 20),
+            coordinate("ISSUER-A-CDS-5Y", 2031, Month::June, 20),
+            coordinate("ISSUER-A-CDS-7Y", 2033, Month::June, 20),
+            coordinate("ISSUER-A-CDS-10Y", 2036, Month::June, 20),
+        ]
+    );
+    assert!(quote_coordinates(&market, "NO-SUCH-CURVE").is_err());
+}

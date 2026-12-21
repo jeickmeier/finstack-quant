@@ -258,13 +258,14 @@ def test_evaluate_dcf_exports_the_working_behind_enterprise_value() -> None:
     frame = result.to_pandas()
     assert result.to_polars().height == 1
     assert result.to_arrow().num_rows == 1
-    assert list(frame.columns[-6:]) == [
+    assert list(frame.columns[-7:]) == [
         "wacc",
         "pv_explicit",
         "terminal_value",
         "total_debt",
         "cash",
         "terminal_discount_years",
+        "implied_exit_multiple",
     ]
     assert frame["pv_explicit"].iloc[0] == pytest.approx(181.883429882, abs=1e-8)
     restored = type(result).from_json(result.to_json())

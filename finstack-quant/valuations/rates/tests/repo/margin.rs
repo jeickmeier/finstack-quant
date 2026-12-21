@@ -13,7 +13,7 @@ fn test_date() -> Date {
 #[test]
 fn test_vm_calculator_with_repo_exposure() {
     // Create a CSA spec for testing VM calculations
-    let csa = CsaSpec::usd_regulatory().expect("registry should load");
+    let csa = CsaSpec::usd_regulatory("USD-OIS").expect("registry should load");
     let vm_calc = VmCalculator::new(csa);
 
     // Simulate repo exposure (positive = we are owed money)

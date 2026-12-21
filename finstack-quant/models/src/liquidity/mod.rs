@@ -33,7 +33,7 @@ pub use types::{
 
 pub use estimators::{amihud_illiquidity, roll_effective_spread};
 
-pub use lvar::{LvarBangiaScalar, lvar_bangia};
+pub use lvar::{LvarBangiaScalar, lvar_bangia, lvar_bangia_from_return_var};
 
 pub use almgren_chriss::AlmgrenChrissModel;
 pub use impact::{ExecutionTrajectory, ImpactEstimate, TradeParams};

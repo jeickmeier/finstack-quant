@@ -36,7 +36,7 @@ Gross IM is nonnegative Money already calculated at the desired positive MPOR; c
 
 ## Selection, controls and limitations
 
-Default regulatory constructors use SIMM, same numeric50m threshold in any currency and supplied collateral curve string. `with_vm_threshold` preserves frequency/lag but omitted rounding/IA reset to 10,000/0, not previous custom values; `with_im` uses embedded methodology defaults for omitted segregation. Setters check currencies/MPOR but full validation occurs later. Portfolio dispatch/netting and CSA threshold allocation are covered by the portfolio owner.
+Default regulatory constructors use SIMM, same numeric50m threshold in any currency and the caller's explicit collateral curve id: `CsaSpec::regulatory`, the presets `CsaSpec::usd_regulatory(collateral_curve_id)` and `CsaSpec::eur_regulatory(collateral_curve_id)`, and `OtcMarginSpec::usd_bilateral(collateral_curve_id)` all take it; no preset carries a literal curve id (amended 2026-12-21, owner decision: every collateral curve is explicit, for consistency with the cleared constructor). `with_vm_threshold` preserves frequency/lag but omitted rounding/IA reset to 10,000/0, not previous custom values; `with_im` uses embedded methodology defaults for omitted segregation. Setters check currencies/MPOR but full validation occurs later. Portfolio dispatch/netting and CSA threshold allocation are covered by the portfolio owner.
 
 ## Alternatives and tradeoffs
 

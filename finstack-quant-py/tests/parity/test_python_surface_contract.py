@@ -29,7 +29,7 @@ def test_instrument_input_alias_matches_native_dispatch() -> None:
     assert len(dispatches) == 1
     registered_modules = re.findall(r"(?m)^    (\w+) \{", dispatches[0])
     declared_modules = re.findall(r"(?m)^pub\(crate\) mod (\w+);", (instruments / "mod.rs").read_text())
-    support_modules = {"listed", "macros", "pricing"}
+    support_modules = {"listed", "macros", "market_history", "pricing"}
     assert sorted(declared_modules) == sorted([*registered_modules, *support_modules])
     native_names = re.findall(r"\bPy(\w+)(?: => Py\w+)?[,;]", dispatches[0])
     tree = parse_stub(PACKAGE_DIR / "valuations/instruments/_instrument_input.pyi")

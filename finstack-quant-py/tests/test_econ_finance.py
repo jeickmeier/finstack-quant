@@ -315,6 +315,25 @@ def test_reversion_components_match_report_and_frozen_weights() -> None:
         17.382579059998463,
     ])
     _check_wire("spread_study", study)
+    fixed = econ.spread_study(
+        data,
+        {"names": ["y", "x"], "periods": list(range(64)), "train_end": 31, "report": options, "weights": [1.0, -2.0]},
+    )
+    # Fixed hedge y - 2x on the first holdout rows (74, 34) and (78, 33): 6 and 12.
+    assert fixed["weights"] == [1.0, -2.0]
+    assert fixed["holdout_spread"][:2] == [6.0, 12.0]
+    assert fixed["engle_granger"] == pair
+    with pytest.raises(ValueError, match="Fixed hedge weights"):
+        econ.spread_study(
+            data,
+            {
+                "names": ["y", "x"],
+                "periods": list(range(64)),
+                "train_end": 31,
+                "report": options,
+                "weights": [0.0, -2.0],
+            },
+        )
     basket = econ.johansen(data, {"names": ["y", "x"], "lags": 2, "regression": "constant"})
     assert len(basket["vectors"]) == 2
     _check_wire("johansen_test", basket)

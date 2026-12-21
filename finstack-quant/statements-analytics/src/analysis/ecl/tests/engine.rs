@@ -53,6 +53,7 @@ fn stage_and_measure(
 fn make_exposure() -> Exposure {
     Exposure {
         id: "EXP-001".to_string(),
+        currency: finstack_quant_core::currency::Currency::USD,
         segments: vec!["corporate".to_string()],
         ead: 1_000_000.0,
         eir: 0.05,
@@ -506,6 +507,7 @@ fn test_ecl_hand_computed() {
     );
     let exposure = Exposure {
         id: "HAND".to_string(),
+        currency: finstack_quant_core::currency::Currency::USD,
         segments: vec![],
         ead: 100_000.0,
         eir: 0.0, // No discounting for simplicity

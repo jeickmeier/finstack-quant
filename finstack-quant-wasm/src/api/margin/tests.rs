@@ -9,7 +9,8 @@ use wasm_bindgen_test::*;
 
 #[wasm_bindgen_test]
 fn calculate_vm_usd_regulatory() {
-    let calculator = JsVmCalculator::new(csa_spec_usd_regulatory().unwrap()).unwrap();
+    let calculator =
+        JsVmCalculator::new(csa_spec_usd_regulatory(JsValue::from("USD-OIS")).unwrap()).unwrap();
     let result = calculator
         .calculate(
             JsValue::from(1_000_000.0),
@@ -34,7 +35,8 @@ fn calculate_vm_usd_regulatory() {
 
 #[wasm_bindgen_test]
 fn calculate_vm_eur_regulatory() {
-    let calculator = JsVmCalculator::new(csa_spec_eur_regulatory().unwrap()).unwrap();
+    let calculator =
+        JsVmCalculator::new(csa_spec_eur_regulatory(JsValue::from("EUR-ESTR")).unwrap()).unwrap();
     let result = calculator
         .calculate(
             JsValue::from(500_000.0),
@@ -57,7 +59,8 @@ fn calculate_vm_eur_regulatory() {
 
 #[wasm_bindgen_test]
 fn calculate_vm_zero_exposure() {
-    let calculator = JsVmCalculator::new(csa_spec_usd_regulatory().unwrap()).unwrap();
+    let calculator =
+        JsVmCalculator::new(csa_spec_usd_regulatory(JsValue::from("USD-OIS")).unwrap()).unwrap();
     let result = calculator
         .calculate(
             JsValue::from(0.0),
@@ -74,7 +77,7 @@ fn calculate_vm_zero_exposure() {
 
 #[wasm_bindgen_test]
 fn vm_calculator_csa_round_trips_usd_regulatory() {
-    let original = csa_spec_usd_regulatory().unwrap();
+    let original = csa_spec_usd_regulatory(JsValue::from("USD-OIS")).unwrap();
     let parsed_once: finstack_quant_margin::types::CsaSpec =
         serde_wasm_bindgen::from_value(original.clone()).unwrap();
     let json = js_sys::JSON::stringify(&original)

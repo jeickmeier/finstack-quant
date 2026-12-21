@@ -72,7 +72,7 @@ fn drc_wire_rejects_retired_or_unsupported_classification() {
 
 #[test]
 fn otc_uses_csa_elections_and_preserves_no_im() {
-    let mut csa = CsaSpec::usd_regulatory().expect("embedded registry");
+    let mut csa = CsaSpec::usd_regulatory("USD-OIS").expect("embedded registry");
     csa.im_params = None;
     csa.vm_params.frequency = MarginTenor::Weekly;
     csa.vm_params.settlement_lag = 3;

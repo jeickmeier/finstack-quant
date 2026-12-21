@@ -5539,6 +5539,14 @@ class SpreadStudySpec(TypedDict):
     """
     Last training period inclusive. Holdout begins one period later.
     """
+    weights: NotRequired[list[float] | None]
+    """
+    Fixed hedge vector in column order, one finite weight per security with a
+    nonzero first entry, such as `[1.0, -1.37]` for the first leg less 1.37
+    times the second. Omit to estimate the hedge on the training window. The
+    training tests are always those of the estimated hedge, so a fixed vector
+    can be read against them.
+    """
 
 StationarityEvidence: TypeAlias = Literal[
     "level_stationary",
@@ -9772,6 +9780,31 @@ class DecompositionSpec(TypedDict):
     Defaults to additive changes.
     """
 
+class DriverSpliceSpec(TypedDict):
+    """
+    Released driver rows, one macro path and the last quarter to splice through.
+    """
+
+    drivers: NotRequired[list[tuple[int, list[float]] | list[int | list[float]]]]
+    """
+    Released driver rows paired as `(period, values)` in `names` order, strictly
+    increasing and strictly before `path.first`. May be empty.
+    """
+    end: int
+    """
+    Inclusive last fiscal quarter ordinal, from `path.first` through the path's last quarter.
+    """
+    names: list[str]
+    """
+    Driver labels in the output column order, such as a frozen ARDL fit's `spec.names`.
+    Every label must appear in `path.names`.
+    """
+    path: MacroPath
+    """
+    Base or scenario path from [`conditional_var`]; its means fill the quarters
+    from `path.first` through `end`.
+    """
+
 class EncompassingFit(TypedDict):
     """
     Directional regression estimates and evidence for each matched sample. Unverified depths suppress inference.
@@ -10468,6 +10501,7 @@ __all__ = [
     "DistributionFamily",
     "DistributionFit",
     "DistributionSpec",
+    "DriverSpliceSpec",
     "DynamicFactorFit",
     "DynamicFactorSpec",
     "DynamicPanelFit",

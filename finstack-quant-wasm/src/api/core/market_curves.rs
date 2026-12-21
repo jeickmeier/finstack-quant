@@ -346,6 +346,40 @@ impl JsPriceCurve {
 
 #[wasm_bindgen(js_class = PriceCurve)]
 impl JsPriceCurve {
+    /// Construct a flat price curve: one level for every delivery date.
+    ///
+    /// Two knots at `t = 0` and `t = 1` hold `level` with linear interpolation
+    /// and flat tails, so `price` returns `level` at every nonnegative time or date.
+    /// @param id - Market identifier of the price or volatility-index curve, e.g. `"WTI-FORWARD"`.
+    /// @param baseDate - ISO-8601 date at the origin of the curve's time axis.
+    /// @param level - The one forward price or index level in the curve's native quote unit; finite, and nonnegative for `"vol_index"`.
+    /// @param kind - Quote family: `"price"` for commodity or equity forwards, `"vol_index"` for volatility indices.
+    /// @param dayCount - Explicit curve clock label, e.g. `"act_365f"`.
+    /// @returns A `PriceCurve` whose `price` is `level` everywhere.
+    /// @throws `TypeError` if an argument has the wrong type; `FinstackError` (kind `validation`) for a malformed date, unknown kind or day count, a non-finite level or a negative volatility-index level.
+    #[wasm_bindgen(js_name = flat)]
+    pub fn flat(
+        #[wasm_bindgen(unchecked_param_type = "string")] id: JsValue,
+        #[wasm_bindgen(js_name = "baseDate", unchecked_param_type = "string")] base_date: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "number")] level: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "\"price\" | \"vol_index\"")] kind: JsValue,
+        #[wasm_bindgen(js_name = "dayCount", unchecked_param_type = "string")] day_count: JsValue,
+    ) -> Result<JsPriceCurve, JsValue> {
+        RustPriceCurve::flat(
+            js_string(&id, "id")?,
+            js_date(&base_date, "baseDate")?,
+            js_f64(&level, "level")?,
+            js_string(&kind, "kind")?
+                .parse::<PriceCurveKind>()
+                .map_err(to_js_err)?,
+            js_string(&day_count, "dayCount")?
+                .parse::<DayCount>()
+                .map_err(to_js_err)?,
+        )
+        .map(|curve| Self::from_inner(Arc::new(curve)))
+        .map_err(to_js_err)
+    }
+
     /// Construct a curve from dated price or index levels using its source clock.
     /// @param options - Curve ID, ISO baseDate, ordered ISO date and native level pairs, kind, dayCount, interp and extrapolation. Supply calendarId for Bus/252.
     /// @returns Curve with pillar times measured from the base date.
@@ -383,6 +417,24 @@ impl JsPriceCurve {
         )
         .map(|curve| Self::from_inner(Arc::new(curve)))
         .map_err(to_js_err)
+    }
+
+    /// Net convenience yield the curve implies against a discount curve at time `t`.
+    ///
+    /// Cost of carry: `y = -ln(DF(t) * F(t) / F(0)) / t`, a decimal per year, with `F(0)` the level at the base date.
+    /// @param discount - Borrowed `DiscountCurve` of the curve's currency, on the same base date and day count; it is not consumed.
+    /// @param t - Positive time in years from the base date.
+    /// @returns The net convenience yield (convenience less storage cost) as a decimal per year.
+    /// @throws `TypeError` if `t` is not a number; `FinstackError` (kind `validation`) if `t` is not positive and finite, the curves differ in base date or day count, or a level or discount factor is not positive.
+    #[wasm_bindgen(js_name = netConvenienceYield)]
+    pub fn net_convenience_yield(
+        &self,
+        discount: &crate::api::core::market_discount::JsDiscountCurve,
+        #[wasm_bindgen(unchecked_param_type = "number")] t: JsValue,
+    ) -> Result<f64, JsValue> {
+        self.inner
+            .net_convenience_yield(&discount.inner, js_f64(&t, "t")?)
+            .map_err(to_js_err)
     }
 
     /// Return a copy of the curve with a uniform relative shift to its levels.

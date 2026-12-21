@@ -20,7 +20,7 @@ from __future__ import annotations
 from math import nan
 from typing import TYPE_CHECKING, Literal
 
-from ._style import _INK, _SECONDARY, _axes, _heatmap, _legend, _period_ticks, _waterfall
+from ._style import _INK, _SECONDARY, _axes, _heatmap, _legend, _money_axis, _period_ticks, _unit, _waterfall
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -32,7 +32,7 @@ if TYPE_CHECKING:
     )
 
 
-def equity_bridge(valuation: CorporateValuationResult, *, ax: Axes | None = None) -> Axes:
+def equity_bridge(valuation: CorporateValuationResult, *, unit: str | None = None, ax: Axes | None = None) -> Axes:
     """Bridge enterprise value to the model's common equity value.
 
     Parameters
@@ -41,13 +41,18 @@ def equity_bridge(valuation: CorporateValuationResult, *, ax: Axes | None = None
         DCF result in one currency. Net debt, other claims and discounts are
         deductions, so net cash raises the displayed equity value. Zero claims
         and discounts are omitted. The final bar uses the reported equity value.
+    unit : str or None
+        Unit of the amounts as the label should show it, such as "USD m"
+        for a model entered in millions. Replaces the currency and keeps the
+        values unscaled. Omit to scale amounts from one million automatically.
     ax : Axes or None
         Destination axes. Omit to create a figure.
 
     Returns:
     -------
     Axes
-        Waterfall of monetary amounts in the DCF reporting currency.
+        Waterfall of monetary amounts in the DCF reporting currency. Large
+        amounts read in millions or billions, as the axis label states.
 
     Raises:
     ------
@@ -78,11 +83,13 @@ def equity_bridge(valuation: CorporateValuationResult, *, ax: Axes | None = None
         if step.amount:
             labels.append(label)
             values.append(-step.amount)
-    ax = _axes(ax, title="Enterprise to equity value", xlabel="", ylabel=f"Value ({ev.currency})")
+    factor, shown = _unit([*values, equity.amount], ev.currency, unit)
+    ax = _axes(ax, title="Enterprise to equity value", xlabel="", ylabel=f"Value ({shown})")
+    _money_axis(ax, factor)
     return _waterfall(ax, labels, values, ("Equity value", equity.amount), opening=True)
 
 
-def dcf_cashflows(valuation: CorporateValuationResult, *, ax: Axes | None = None) -> Axes:
+def dcf_cashflows(valuation: CorporateValuationResult, *, unit: str | None = None, ax: Axes | None = None) -> Axes:
     """Compare each explicit unlevered cash flow with its discounted value.
 
     Parameters
@@ -90,6 +97,10 @@ def dcf_cashflows(valuation: CorporateValuationResult, *, ax: Axes | None = None
     valuation : CorporateValuationResult
         Corporate DCF with dated forecast periods. The engine supplies both
         amounts, including any timing convention. Terminal value is excluded.
+    unit : str or None
+        Unit of the amounts as the label should show it, such as "USD m"
+        for a model entered in millions. Replaces the currency and keeps the
+        values unscaled. Omit to scale amounts from one million automatically.
     ax : Axes or None
         Destination axes. Omit to create a figure.
 
@@ -97,7 +108,8 @@ def dcf_cashflows(valuation: CorporateValuationResult, *, ax: Axes | None = None
     -------
     Axes
         Projected cash flows as bars and present values as diamonds, both in
-        the valuation currency, ordered by forecast period.
+        the valuation currency, ordered by forecast period. Large amounts
+        read in millions or billions, as the axis label states.
 
     Raises:
     ------
@@ -124,12 +136,10 @@ def dcf_cashflows(valuation: CorporateValuationResult, *, ax: Axes | None = None
     rows = valuation.periods
     if not rows:
         raise ValueError("The DCF contains no explicit forecast periods.")
-    ax = _axes(
-        ax,
-        title="Unlevered free cash flow",
-        xlabel="Forecast period",
-        ylabel=f"Amount ({valuation.enterprise_value.currency})",
-    )
+    amounts = [r[key] for r in rows for key in ("free_cash_flow", "present_value")]
+    factor, shown = _unit(amounts, valuation.enterprise_value.currency, unit)
+    ax = _axes(ax, title="Unlevered free cash flow", xlabel="Forecast period", ylabel=f"Amount ({shown})")
+    _money_axis(ax, factor)
     x = range(len(rows))
     ax.bar(x, [r["free_cash_flow"] for r in rows], label="Undiscounted", alpha=0.75)
     ax.scatter(x, [r["present_value"] for r in rows], label="Present value", marker="D", zorder=3, color=_INK)
@@ -140,7 +150,11 @@ def dcf_cashflows(valuation: CorporateValuationResult, *, ax: Axes | None = None
 
 
 def dcf_grid(
-    grid: DcfSensitivityGridResult, *, terminal: Literal["growth", "multiple"], ax: Axes | None = None
+    grid: DcfSensitivityGridResult,
+    *,
+    terminal: Literal["growth", "multiple"],
+    unit: str | None = None,
+    ax: Axes | None = None,
 ) -> Axes:
     """Map enterprise value across WACC and terminal assumptions.
 
@@ -153,6 +167,10 @@ def dcf_grid(
         Select "growth" for stable growth rates supplied as decimals or
         "multiple" for exit multiples in turns. The result carries the
         levels without the terminal assumption type.
+    unit : str or None
+        Unit of the amounts as the label should show it, such as "USD m"
+        for a model entered in millions. Replaces the currency and keeps the
+        values unscaled. Omit to scale amounts from one million automatically.
     ax : Axes or None
         Destination axes. Omit to create a figure.
 
@@ -160,7 +178,8 @@ def dcf_grid(
     -------
     Axes
         Heatmap in reporting currency with annual WACC in percent. Small
-        matrices display values in the cells. Use grid.cells for the reason
+        matrices display values in the cells, in millions or billions when
+        large, as the title states. Use grid.cells for the reason
         a given cell could not be priced.
 
     Raises:
@@ -200,13 +219,14 @@ def dcf_grid(
     if len(rows) != len(cells) or any(len(row) != len(columns) for row in cells):
         raise ValueError("DCF grid cells must align with both axes.")
     values = [[v.amount if v is not None else nan for v in row] for row in cells]
+    factor, shown = _unit([v.amount for v in priced], currency, unit)
     ax = _axes(
         ax,
-        title=f"Enterprise value ({currency})",
+        title=f"Enterprise value ({shown})",
         xlabel="Stable growth" if terminal == "growth" else "Exit multiple",
         ylabel="WACC",
     )
-    return _heatmap(ax, values, columns, rows, limit=None, fmt=",.0f")
+    return _heatmap(ax, values, columns, rows, limit=None, fmt=",.1f" if factor > 1 else ",.0f", factor=factor)
 
 
 def dcf_distribution(
@@ -214,6 +234,7 @@ def dcf_distribution(
     *,
     metric: Literal["enterprise_value", "equity_value"] = "enterprise_value",
     bins: int = 30,
+    unit: str | None = None,
     ax: Axes | None = None,
 ) -> Axes:
     """Inspect the distribution of company values across repriced forecast paths.
@@ -227,6 +248,10 @@ def dcf_distribution(
         "enterprise_value" by default, or "equity_value" after the bridge.
     bins : int
         Number of equal-width histogram bins. Defaults to 30 and must be positive.
+    unit : str or None
+        Unit of the amounts as the label should show it, such as "USD m"
+        for a model entered in millions. Replaces the currency and keeps the
+        values unscaled. Omit to scale amounts from one million automatically.
     ax : Axes or None
         Destination axes. Omit to create a figure.
 
@@ -235,6 +260,8 @@ def dcf_distribution(
     Axes
         Path counts with a vertical marker for each supplied valuation
         quantile. No markers are added if the result contains no quantiles.
+        Large values read in millions or billions, as the axis label states;
+        the data stay in currency units, so overlays use the original amounts.
 
     Raises:
     ------
@@ -273,8 +300,11 @@ def dcf_distribution(
     if any(row[metric]["currency"] != currency for rows in (paths, quantiles) for row in rows):
         raise ValueError("All DCF paths and quantiles must share one currency.")
     name = "Enterprise value" if metric == "enterprise_value" else "Equity value"
-    ax = _axes(ax, title="Simulated DCF values", xlabel=f"{name} ({currency})", ylabel="Paths")
-    ax.hist([float(row[metric]["amount"]) for row in paths], bins=bins, rwidth=0.96, color=_SECONDARY, alpha=0.45)
+    amounts = [float(row[metric]["amount"]) for row in paths]
+    factor, shown = _unit(amounts, currency, unit)
+    ax = _axes(ax, title="Simulated DCF values", xlabel=f"{name} ({shown})", ylabel="Paths")
+    _money_axis(ax, factor, axis="x")
+    ax.hist(amounts, bins=bins, rwidth=0.96, color=_SECONDARY, alpha=0.45)
     for row in quantiles:
         probability = row["probability"]
         value = float(row[metric]["amount"])

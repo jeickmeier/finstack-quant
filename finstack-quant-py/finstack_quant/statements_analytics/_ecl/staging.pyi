@@ -706,6 +706,7 @@ def classify_stage(
     >>> from finstack_quant.statements_analytics import Exposure, classify_stage
     >>> exp = Exposure(
     ...     id="loan",
+    ...     currency="USD",
     ...     ead=1_000_000.0,
     ...     lgd=0.45,
     ...     eir=0.06,

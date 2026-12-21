@@ -25,6 +25,7 @@ from ._style import (
     _font,
     _heatmap,
     _legend,
+    _money_axis,
     _percent,
     _sign_colors,
     _tenor_years,
@@ -40,7 +41,14 @@ if TYPE_CHECKING:
     from finstack_quant.valuations import ValuationResult
 
 
-def yield_curve(curve: DiscountCurve, *, forwards: bool = True, ax: Axes | None = None) -> Axes:
+def yield_curve(
+    curve: DiscountCurve,
+    *,
+    forwards: bool = True,
+    smooth: bool = False,
+    label: str | None = None,
+    ax: Axes | None = None,
+) -> Axes:
     """Compare continuously compounded zero yields with forwards between adjacent pillars.
 
     Parameters
@@ -51,6 +59,14 @@ def yield_curve(curve: DiscountCurve, *, forwards: bool = True, ax: Axes | None 
     forwards : bool, optional
         Show the average continuous forward over each knot interval by default.
         Set to False to show only the pillar zero yields.
+    smooth : bool, optional
+        False (default) draws each forward as a step over its knot interval.
+        True draws the curve's forwards over 200 equal steps from the first
+        to the last knot, read from DiscountCurve.rate_table, so the shape
+        the interpolation gives between pillars is visible.
+    label : str or None, optional
+        Legend name for this curve, such as its interpolation method.
+        Defaults to the curve ID and base date.
     ax : Axes or None, optional
         Existing axes to overlay or None to create a figure.
 
@@ -77,16 +93,26 @@ def yield_curve(curve: DiscountCurve, *, forwards: bool = True, ax: Axes | None 
     >>> ax = plots.yield_curve(curve, ax=Figure().subplots())
     >>> list(ax.lines[0].get_xdata()) == [1.0, 5.0]
     True
+    >>> smooth = plots.yield_curve(curve, smooth=True, label="log_linear", ax=Figure().subplots())
+    >>> len(smooth.lines[1].get_xdata()), smooth.lines[1].get_label()
+    (200, 'Fwd · log_linear')
     """
     knots = curve.knots
     maturities = [t for t in knots if t > 0]
     zeros = [curve.zero_rate(t, "continuous") for t in maturities]
-    rates = [curve.forward(a, b) for a, b in pairwise(knots)] if forwards else []
+    rates = [curve.forward(a, b) for a, b in pairwise(knots)] if forwards and not smooth else []
     ax = _axes(ax, title="Yield curve", xlabel="Maturity (years)", ylabel="Continuous rate")
-    label = f"{curve.id} · {curve.base_date}"
+    label = label or f"{curve.id} · {curve.base_date}"
     (line,) = ax.plot(maturities, zeros, marker="o", label=f"Zero · {label}")
     if rates:
         ax.step(knots, [*rates, rates[-1]], where="post", color=line.get_color(), ls="--", label=f"Fwd · {label}")
+    elif forwards and maturities:
+        import numpy as np
+
+        # Sampling points only: each forward is the engine's rate over the step ending at that maturity.
+        grid = np.linspace(knots[0], maturities[-1], 201)[1:]
+        table = curve.rate_table(grid.tolist(), "continuous").to_dict()
+        ax.plot(table["t"], table["forward_rate"], color=line.get_color(), ls="--", label=f"Fwd · {label}")
     ax.margins(y=0.18)
     _percent(ax)
     _legend(ax)
@@ -454,6 +480,7 @@ def cs01(result: ValuationResult | Sequence[ValuationResult], *, ax: Axes | None
         sources = [" / ".join(keys) for keys, _ in mark.metric_series("cs01") if keys != [mark.instrument_id]]
         labels.append("\n".join([mark.instrument_id, *sources]))
     ax = _axes(ax, title=f"Parallel CS01 · {marks[0].as_of}", xlabel=f"CS01 ({currency} / bp)", ylabel="", grid="x")
+    _money_axis(ax, 1.0, axis="x")
     ax.axvline(0, color=_MUTED, linewidth=0.8)
     bars = ax.barh(range(len(marks)), values, color=_sign_colors(values), height=0.55)
     ax.set_yticks(range(len(marks)), labels)
@@ -537,6 +564,7 @@ def _tenor_risk(result: ValuationResult, metric: str, curve_id: str | None, ax: 
     if len(curves) == 1 and result.instrument_id not in curves:
         title += f" · {next(iter(curves))}"
     ax = _axes(ax, title=title, xlabel="Tenor", ylabel=f"{unit} ({result.currency} / bp)")
+    _money_axis(ax, 1.0)
     width = 0.8 / len(curves)
     for index, (name, buckets) in enumerate(curves.items()):
         offset = (index - (len(curves) - 1) / 2) * width

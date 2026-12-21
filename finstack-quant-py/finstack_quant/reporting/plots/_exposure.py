@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Literal
 
-from ._style import _INK, _MUTED, _SECONDARY, _axes, _legend, _sign_colors, _waterfall
+from ._style import _INK, _MUTED, _SECONDARY, _axes, _legend, _money_axis, _scale, _sign_colors, _waterfall
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -60,8 +60,12 @@ def exposure_profile(profile: ExposureProfile, *, ax: Axes | None = None) -> Axe
     """
     profile.validate()
     basis = profile.basis["kind"].replace("_", " ")
-    ax = _axes(ax, title=f"Expected exposure · {basis}", xlabel="Model time (years)", ylabel=profile.currency)
     times = profile.times
+    factor, suffix = _scale([*profile.epe, *profile.ene, *profile.mtm_values])
+    ax = _axes(
+        ax, title=f"Expected exposure · {basis}", xlabel="Model time (years)", ylabel=f"{profile.currency}{suffix}"
+    )
+    _money_axis(ax, factor)
     ax.plot(times, profile.epe, marker="o", label="EPE")
     ax.plot(times, profile.ene, marker="s", label="ENE magnitude")
     ax.plot(times, profile.mtm_values, ls="--", marker=".", color=_MUTED, label="Expected MTM")
@@ -110,6 +114,7 @@ def effective_exposure(result: XvaResult, *, unit: str, ax: Axes | None = None) 
     if not epe or not effective:
         raise ValueError("Both positive and effective exposure profiles are required")
     ax = _axes(ax, title="Effective exposure", xlabel="Model time (years)", ylabel=unit)
+    _money_axis(ax, 1.0)
     ax.plot([t for t, _ in epe], [v for _, v in epe], label="EPE", marker="o")
     ax.step([t for t, _ in effective], [v for _, v in effective], where="pre", label="Running maximum")
     ax.axhline(result.effective_epe, linestyle="--", color=_INK, label="Effective EPE")
@@ -158,8 +163,10 @@ def im_profile(profile: ImProfile, *, ax: Axes | None = None) -> Axes:
     [100.0, 0.0]
     """
     profile.validate()
-    ax = _axes(ax, title="Expected posted initial margin", xlabel="Time (years)", ylabel=profile.currency)
     times, values = profile.times, profile.im_values
+    factor, suffix = _scale(values)
+    ax = _axes(ax, title="Expected posted initial margin", xlabel="Time (years)", ylabel=f"{profile.currency}{suffix}")
+    _money_axis(ax, factor)
     ax.plot(times, values, color=_SECONDARY, marker="o")
     ax.fill_between(times, values, color=_SECONDARY, alpha=0.13)
     return ax
@@ -208,6 +215,7 @@ def xva_breakdown(result: XvaResult, *, unit: str, ax: Axes | None = None) -> Ax
     if result.mva is not None:
         legs["MVA"] = result.mva
     ax = _axes(ax, title="Valuation adjustments", xlabel="", ylabel=f"Cost ({unit})")
+    _money_axis(ax, 1.0)
     return _waterfall(ax, list(legs), list(legs.values()), ("Total XVA", result.total_xva))
 
 
@@ -277,6 +285,7 @@ def xva_buckets(
         xlabel = "Bucket end (model years)"
     direction = "Benefit" if leg == "dva" else "Cost"
     ax = _axes(ax, title=f"{leg.upper()} contributions", xlabel=xlabel, ylabel=f"{direction} ({unit})")
+    _money_axis(ax, 1.0)
     ax.bar(range(len(values)), values, color=_sign_colors(values))
     step = max(1, (len(labels) + 8) // 9)
     ax.set_xticks(range(0, len(labels), step), labels[::step], rotation=35, ha="right")

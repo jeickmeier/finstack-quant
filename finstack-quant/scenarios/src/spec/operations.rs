@@ -550,6 +550,38 @@ pub enum OperationSpec {
         delta_pts: f64,
     },
 
+    /// Replace the collateral prepayment, default and recovery assumptions of
+    /// every structured-credit deal and structured-credit note in the
+    /// instrument inventory.
+    ///
+    /// Each supplied spec replaces the deal's own; an omitted one is left as
+    /// it is. At least one spec is required. A note is repriced on its deal
+    /// with the new assumptions; its identifier and tranche are kept.
+    ///
+    /// # Example
+    /// ```rust
+    /// use finstack_quant_cashflows::builder::{DefaultModelSpec, RecoveryModelSpec};
+    /// use finstack_quant_scenarios::OperationSpec;
+    ///
+    /// let op = OperationSpec::StructuredCreditAssumptions {
+    ///     prepayment_spec: None,
+    ///     default_spec: Some(DefaultModelSpec::constant_cdr(0.05)),
+    ///     recovery_spec: Some(RecoveryModelSpec::with_lag(0.25, 6)),
+    /// };
+    /// assert_eq!(op.kind(), "structured_credit_assumptions");
+    /// ```
+    StructuredCreditAssumptions {
+        /// Replacement prepayment model (annual CPR or PSA curve).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        prepayment_spec: Option<finstack_quant_cashflows::builder::PrepaymentModelSpec>,
+        /// Replacement default model (annual CDR or SDA curve).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        default_spec: Option<finstack_quant_cashflows::builder::DefaultModelSpec>,
+        /// Replacement recovery rate and recovery lag.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        recovery_spec: Option<finstack_quant_cashflows::builder::RecoveryModelSpec>,
+    },
+
     // Hierarchy-targeted operations (expanded to direct ops at execution time)
     /// Hierarchy-targeted parallel curve shift.
     ///
@@ -737,6 +769,7 @@ impl OperationSpec {
             Self::InstrumentSpreadBpByType { .. } => "instrument_spread_bp_by_type",
             Self::AssetCorrelationPts { .. } => "asset_correlation_pts",
             Self::PrepayDefaultCorrelationPts { .. } => "prepay_default_correlation_pts",
+            Self::StructuredCreditAssumptions { .. } => "structured_credit_assumptions",
             Self::HierarchyCurveParallelBp { .. } => "hierarchy_curve_parallel_bp",
             Self::HierarchyCommodityCurveParallelPct { .. } => {
                 "hierarchy_commodity_curve_parallel_pct"
@@ -774,7 +807,8 @@ impl OperationSpec {
     ///
     /// # Returns
     ///
-    /// `true` for price, spread, and structured-credit correlation shocks.
+    /// `true` for price, spread, structured-credit correlation and
+    /// structured-credit assumption shocks.
     pub fn mutates_instruments(&self) -> bool {
         matches!(
             self,
@@ -784,6 +818,7 @@ impl OperationSpec {
                 | Self::InstrumentSpreadBpByType { .. }
                 | Self::AssetCorrelationPts { .. }
                 | Self::PrepayDefaultCorrelationPts { .. }
+                | Self::StructuredCreditAssumptions { .. }
         )
     }
 }
@@ -845,6 +880,7 @@ impl OperationSpec {
             | Self::InstrumentSpreadBpByType { .. }
             | Self::AssetCorrelationPts { .. }
             | Self::PrepayDefaultCorrelationPts { .. }
+            | Self::StructuredCreditAssumptions { .. }
             | Self::HierarchyCommodityCurveParallelPct { .. }
             | Self::HierarchyVolSurfaceParallelPct { .. }
             | Self::HierarchyEquityPricePct { .. }

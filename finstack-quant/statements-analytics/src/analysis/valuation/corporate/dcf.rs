@@ -258,6 +258,13 @@ pub(super) fn evaluate_dcf_from_results_impl(
         })
         .collect::<Result<Vec<_>>>()?;
 
+    let implied_exit_multiple = match options.exit_multiple_metric_node.as_deref() {
+        Some(node) => {
+            let metric = exit_metric(model, results, node)?;
+            Some(crate::analysis::units::finite_ratio(tv, metric.amount())?)
+        }
+        None => None,
+    };
     let equity_val = equity_value.amount();
     let equity_value_per_share = dcf.equity_value_per_share(equity_val);
     let diluted_shares = dcf.diluted_shares(equity_val);
@@ -291,6 +298,7 @@ pub(super) fn evaluate_dcf_from_results_impl(
         pv_explicit: Some(Money::new(pv_explicit, currency)?),
         terminal_value: Some(Money::new(tv, currency)?),
         terminal_discount_years: Some(terminal_discount_years),
+        implied_exit_multiple,
         equity_bridge: Some(dcf.equity_bridge.clone()),
         dcf_instrument: Some(dcf),
     })
@@ -388,18 +396,22 @@ pub(super) fn resolve_exit_multiple_metric(
     let TerminalValueSpec::ExitMultiple { multiple, .. } = terminal_value else {
         return Ok(terminal_value);
     };
-    let last_forecast = model.periods.iter().rfind(|period| !period.is_actual);
-    let Some(last_forecast) = last_forecast else {
+    let metric = exit_metric(model, results, node)?;
+    Ok(TerminalValueSpec::ExitMultiple {
+        terminal_metric: Some(metric.amount()),
+        multiple,
+    })
+}
+
+/// Trailing-year sum of `node` ending at the model's last forecast boundary.
+fn exit_metric(model: &FinancialModelSpec, results: &StatementResult, node: &str) -> Result<Money> {
+    let Some(last_forecast) = model.periods.iter().rfind(|period| !period.is_actual) else {
         return Err(finstack_quant_statements::Error::Eval(
             "Exit-multiple metric node requires a forecast period".into(),
         ));
     };
     let currency = extract_currency_from_model(model)?;
-    let metric = trailing_year_metric(model, results, node, last_forecast.end, currency)?;
-    Ok(TerminalValueSpec::ExitMultiple {
-        terminal_metric: Some(metric.amount()),
-        multiple,
-    })
+    trailing_year_metric(model, results, node, last_forecast.end, currency)
 }
 
 pub(crate) fn trailing_year_metric(

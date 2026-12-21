@@ -846,6 +846,64 @@ fn exit_multiple_metric_node_uses_last_forecast_period() {
 }
 
 #[test]
+fn exit_multiple_metric_node_reports_the_implied_multiple() {
+    let model = exit_multiple_model();
+    let options = DcfOptions {
+        exit_multiple_metric_node: Some("ebitda".into()),
+        ..Default::default()
+    };
+    let inputs = |terminal_value| DcfInputs {
+        wacc: 0.10,
+        terminal_value,
+        ufcf_node: "ufcf".to_string(),
+        net_debt_override: Some(0.0),
+    };
+    // An exit-multiple terminal implies its own multiple: 1,200 / 150 = 8.
+    let exit = evaluate_dcf(
+        &model,
+        &request(
+            &model,
+            inputs(TerminalValueSpec::ExitMultiple {
+                terminal_metric: None,
+                multiple: 8.0,
+            }),
+            options.clone(),
+        ),
+        None,
+    )
+    .expect("DCF evaluation");
+    assert!((exit.implied_exit_multiple.expect("elected node") - 8.0).abs() < 1e-12);
+    // A Gordon terminal reports terminal value over the same EBITDA of 150.
+    let gordon = evaluate_dcf(
+        &model,
+        &request(
+            &model,
+            inputs(TerminalValueSpec::GordonGrowth {
+                stable_growth_rate: 0.02,
+            }),
+            options,
+        ),
+        None,
+    )
+    .expect("DCF evaluation");
+    let tv = gordon.terminal_value.expect("terminal value").amount();
+    assert_eq!(gordon.implied_exit_multiple, Some(tv / 150.0));
+    let plain = evaluate_dcf(
+        &model,
+        &request(
+            &model,
+            inputs(TerminalValueSpec::GordonGrowth {
+                stable_growth_rate: 0.02,
+            }),
+            DcfOptions::default(),
+        ),
+        None,
+    )
+    .expect("DCF evaluation");
+    assert_eq!(plain.implied_exit_multiple, None);
+}
+
+#[test]
 fn exit_multiple_metric_requires_complete_trailing_year() {
     use finstack_quant_core::dates::{FiscalConfig, build_fiscal_periods, build_periods};
     for plan in [

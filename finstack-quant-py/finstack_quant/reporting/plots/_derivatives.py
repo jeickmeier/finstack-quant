@@ -145,7 +145,8 @@ def price_profile(
         Exact metric key on each revaluation. Omit for present value.
     unit : str or None
         Optional native axis unit including the sensitivity bump if relevant.
-        Required for undeclared metrics. Does not convert or scale values.
+        Required for undeclared metrics. Does not convert or scale values; a
+        declared fraction under a supplied unit keeps decimal ticks.
     label : str or None
         Series name. Omit for the instrument ID.
     ax : Axes or None
@@ -192,7 +193,7 @@ def price_profile(
     values, units, kind = _measure(marks, metric, unit)
     ax = _axes(ax, title=f"Repricing · {marks[0].as_of}", xlabel=xlabel, ylabel=f"{metric or 'PV'} ({units})")
     ax.plot(levels, values, marker="o", markersize=3, label=label or marks[0].instrument_id)
-    _format_measure(ax, kind)
+    _format_measure(ax, kind, unit)
     _legend(ax)
     return ax
 

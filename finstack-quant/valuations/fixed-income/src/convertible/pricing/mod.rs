@@ -29,7 +29,7 @@ pub(crate) use engine::{
     ConvertibleModel, build_convertible_schedule, calculate_accrued_interest,
     calculate_convertible_greeks, calculate_convertible_greeks_with_model, calculate_parity,
     compute_conversion_value, price_bond_floor, price_convertible_bond,
-    price_convertible_bond_with_model, settlement_dirty_price,
+    price_convertible_bond_with_model, recoverable_principal, settlement_dirty_price,
 };
 #[cfg(test)]
 pub(crate) use engine::{DEFAULT_CONVERTIBLE_TREE_STEPS, settlement_date};

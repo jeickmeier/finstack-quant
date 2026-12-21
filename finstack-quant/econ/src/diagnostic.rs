@@ -234,6 +234,13 @@ pub struct SpreadStudySpec {
     /// Holdout diagnostics with a constant. Lagged changes also set the
     /// training Engle–Granger lags or Johansen order minus one.
     pub report: ReversionSpec,
+    /// Fixed hedge vector in column order, one finite weight per security with a
+    /// nonzero first entry, such as `[1.0, -1.37]` for the first leg less 1.37
+    /// times the second. Omit to estimate the hedge on the training window. The
+    /// training tests are always those of the estimated hedge, so a fixed vector
+    /// can be read against them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weights: Option<Vec<f64>>,
 }
 
 /// Estimated training relationship and disjoint frozen-weight evaluation.
@@ -265,7 +272,9 @@ pub struct SpreadStudy {
 /// Estimate an ordered hedge on training data and test it on later observations.
 ///
 /// For a pair the spread is the first leg minus its estimated hedge ratio
-/// times the second. For a basket use the leading Johansen vector. Inspect
+/// times the second. For a basket use the leading Johansen vector. A fixed
+/// `spec.weights` vector replaces the estimated one for every spread level,
+/// moment and holdout test, for example to stress the hedge ratio. Inspect
 /// the training tests before interpreting either candidate as cointegrated.
 /// The holdout report is conditional on those weights. Only the frozen
 /// training moments enter the dated Z-scores.
@@ -276,13 +285,14 @@ pub struct SpreadStudy {
 ///   such as credit spreads in basis points. Each row must contain one value
 ///   per security, observed at the corresponding period in `spec`.
 /// * `spec` - Column labels, consecutive period ordinals, inclusive training
-///   cutoff and constant-mean holdout settings. Both windows must be long
-///   enough for their respective estimators.
+///   cutoff, constant-mean holdout settings and an optional fixed hedge vector.
+///   Both windows must be long enough for their respective estimators.
 ///
 /// # Errors
 ///
 /// Rejects misalignment, gaps, invalid training cutoffs, unsupported models,
-/// singular hedge fits, zero training dispersion or failed component tests.
+/// singular hedge fits, fixed weights of the wrong length, nonfinite or with a
+/// zero first weight, zero training dispersion or failed component tests.
 pub fn spread_study(data: &[f64], spec: &SpreadStudySpec) -> Result<SpreadStudy> {
     let k = spec.names.len();
     let n = spec.periods.len();
@@ -345,6 +355,18 @@ pub fn spread_study(data: &[f64], spec: &SpreadStudySpec) -> Result<SpreadStudy>
             ));
         }
         (test.vectors[0].clone(), None, Some(test))
+    };
+    let weights = match &spec.weights {
+        None => weights,
+        Some(fixed) => {
+            if fixed.len() != k || fixed.iter().any(|w| !w.is_finite()) || fixed[0] == 0.0 {
+                return Err(Error::Validation(
+                    "Fixed hedge weights need one finite weight per security and a nonzero first weight"
+                        .into(),
+                ));
+            }
+            fixed.clone()
+        }
     };
     // Hedge terms can nearly cancel. Restore the multiplication errors
     // alongside each product before summing the legs.

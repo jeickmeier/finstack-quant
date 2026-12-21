@@ -34,14 +34,63 @@ fn extract_prior_market(
         return Ok(Vec::new());
     };
     obj.try_iter()?
-        .map(|item| {
-            py_to_serde(
-                py,
-                &item?,
-                "prior market object (expected {\"kind\": ..., ...})",
-            )
-        })
+        .map(|item| extract_prior_market_object(py, &item?))
         .collect()
+}
+
+/// Convert one prior-market entry (a curve or surface handle, or a dict) into a `PriorMarketObject`.
+fn extract_prior_market_object(
+    py: Python<'_>,
+    obj: &Bound<'_, PyAny>,
+) -> PyResult<PriorMarketObject> {
+    use crate::bindings::core::market_data::curves::{
+        PyBaseCorrelationCurve, PyDiscountCurve, PyForwardCurve, PyHazardCurve, PyInflationCurve,
+        PyPriceCurve, PyVolSurface,
+    };
+    use finstack_quant_core::market_data::term_structures::PriceCurveKind;
+
+    if let Ok(curve) = obj.cast::<PyDiscountCurve>() {
+        return Ok(PriorMarketObject::DiscountCurve(
+            (*curve.borrow().inner).clone(),
+        ));
+    }
+    if let Ok(curve) = obj.cast::<PyForwardCurve>() {
+        return Ok(PriorMarketObject::ForwardCurve(
+            (*curve.borrow().inner).clone(),
+        ));
+    }
+    if let Ok(curve) = obj.cast::<PyHazardCurve>() {
+        return Ok(PriorMarketObject::HazardCurve(
+            (*curve.borrow().inner).clone(),
+        ));
+    }
+    if let Ok(curve) = obj.cast::<PyInflationCurve>() {
+        return Ok(PriorMarketObject::InflationCurve(
+            (*curve.borrow().inner).clone(),
+        ));
+    }
+    if let Ok(curve) = obj.cast::<PyBaseCorrelationCurve>() {
+        return Ok(PriorMarketObject::BaseCorrelationCurve(
+            (*curve.borrow().inner).clone(),
+        ));
+    }
+    if let Ok(curve) = obj.cast::<PyPriceCurve>() {
+        let curve = (*curve.borrow().inner).clone();
+        return Ok(match curve.kind() {
+            PriceCurveKind::VolIndex => PriorMarketObject::VolatilityIndexCurve(curve),
+            PriceCurveKind::Price => PriorMarketObject::PriceCurve(curve),
+        });
+    }
+    if let Ok(surface) = obj.cast::<PyVolSurface>() {
+        return Ok(PriorMarketObject::VolSurface(
+            (*surface.borrow().inner).clone(),
+        ));
+    }
+    py_to_serde(
+        py,
+        obj,
+        "prior market object (a curve or surface, or {\"kind\": ..., ...})",
+    )
 }
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.calibration._envelope", "CalibrationStep")]

@@ -574,6 +574,21 @@ class CdsOption(_FactoryOnly):
         """
         ...
     @property
+    def num_constituents(self) -> int | None:
+        """
+        Number of names in the original index pool.
+
+        Returns
+        -------
+        int | None
+            The pool size, or ``None`` for a single name or when unset.
+
+        Notes
+        -----
+        This accessor does not raise; it returns the stored value.
+        """
+        ...
+    @property
     def coupon_bp(self) -> decimal.Decimal | None:
         """
         Running coupon of the underlying CDS in basis points.
@@ -1059,6 +1074,30 @@ class CdsOptionBuilder(_FactoryOnly):
         ----------
         value : float
             Decimal fraction of original index notional in ``[0, 1]``; default ``0.0``.
+
+        Returns
+        -------
+        CdsOptionBuilder
+            ``self``, for chaining.
+
+        Raises
+        ------
+        ValueError
+            If the builder was already consumed by :meth:`CdsOptionBuilder.build`.
+        """
+        ...
+    def num_constituents(self, value: int) -> CdsOptionBuilder:
+        """
+        Set the number of names in the original index pool.
+
+        Each name is ``1 / value`` of the original notional. Only
+        ``jump_to_default`` on an index option reads it; pricing does not.
+        Omit it for a single name.
+
+        Parameters
+        ----------
+        value : int
+            Pool size, for example ``125`` for CDX.NA.IG; positive.
 
         Returns
         -------

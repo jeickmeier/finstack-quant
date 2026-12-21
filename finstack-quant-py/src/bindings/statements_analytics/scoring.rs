@@ -68,6 +68,15 @@ impl PyCreditScoringModel {
     }
 
     #[staticmethod]
+    #[doc = pydoc!("finstack_quant.statements_analytics._scoring", "CreditScoringModel.ohlson_o")]
+    #[pyo3(signature = (price_level_index), text_signature = "(price_level_index)")]
+    fn ohlson_o(price_level_index: f64) -> Self {
+        Self {
+            inner: CreditScoringModel::OhlsonO { price_level_index },
+        }
+    }
+
+    #[staticmethod]
     #[doc = pydoc!("finstack_quant.statements_analytics._scoring", "CreditScoringModel.zmijewski")]
     fn zmijewski() -> Self {
         Self {

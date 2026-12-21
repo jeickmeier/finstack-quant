@@ -30,6 +30,11 @@ py_getters!(PyFactorPnlProfile("FactorPnlProfile", module = "finstack_quant.port
     factor_id -> String = s.inner.factor_id.to_string();
     position_ids -> Vec<String> = s.inner.position_ids.clone();
     shifts -> Vec<f64> = s.inner.shifts.clone();
+    bump_size -> f64 = s.inner.bump_size;
+    bump_units -> PyResult<String> = serde_json::to_value(s.inner.bump_units)
+        .ok()
+        .and_then(|value| value.as_str().map(str::to_owned))
+        .ok_or_else(|| pyo3::exceptions::PyValueError::new_err("bump units have no text label"));
     position_pnls -> Vec<Vec<f64>> = s.inner.position_pnls.clone();
 });
 serde_repr!(PyFactorPnlProfile, "FactorPnlProfile");
@@ -50,7 +55,7 @@ tabular_methods!(
     PyFactorPnlProfile,
     "FactorPnlProfile",
     module = "finstack_quant.portfolio._sensitivity",
-    index = "shift"
+    index = "move"
 );
 
 /// Deserialize factor definitions from a list of dicts or

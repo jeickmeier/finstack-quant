@@ -89,6 +89,7 @@ const risk = {
 export const factor = {
   factorVariance: wasm.factorVariance,
   factorCovarianceMatrix: wasm.factorCovarianceMatrix,
+  factorModelConfig: wasm.factorModelConfig,
   factorCovariance: wasm.factorCovariance,
   factorCorrelation: wasm.factorCorrelation,
   factorCovarianceRows: wasm.factorCovarianceRows,

@@ -4,6 +4,7 @@ use super::definitions::PyFactorDefinition;
 use super::risk::functions::PyRiskMeasure;
 use crate::bindings::core::table::PyArrowTable;
 use crate::bindings::dataframe_utils::{LabeledSquareMatrix, extract_labeled_square_dataframe};
+use crate::bindings::json_bridge::{opt_py_to_serde, py_to_serde};
 use crate::bindings::macros::{
     py_getters, py_py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
 };
@@ -150,6 +151,30 @@ impl PyFactorModelConfig {
 
 #[pymethods]
 impl PyFactorModelConfig {
+    #[doc = pydoc!("finstack_quant.models.factor._config", "FactorModelConfig.__init__")]
+    #[new]
+    #[pyo3(signature = (factors, covariance, matching, *, risk_measure=None, bump_config=None, unmatched_policy=None))]
+    fn new(
+        py: Python<'_>,
+        factors: Vec<PyRef<'_, PyFactorDefinition>>,
+        covariance: PyRef<'_, PyFactorCovarianceMatrix>,
+        matching: &Bound<'_, PyAny>,
+        risk_measure: Option<&Bound<'_, PyAny>>,
+        bump_config: Option<&Bound<'_, PyAny>>,
+        unmatched_policy: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<Self> {
+        let inner = FactorModelConfig::new(
+            factors.iter().map(|factor| factor.inner.clone()).collect(),
+            covariance.inner.clone(),
+            py_to_serde(py, matching, "matching")?,
+            super::risk::functions::extract_risk_measure(risk_measure)?,
+            opt_py_to_serde(py, bump_config, "bump_config")?,
+            opt_py_to_serde(py, unmatched_policy, "unmatched_policy")?,
+        )
+        .map_err(core_to_py)?;
+        Ok(Self { inner })
+    }
+
     #[doc = pydoc!("finstack_quant.models.factor._config", "FactorModelConfig.validate")]
     fn validate(&self) -> PyResult<()> {
         self.inner.validate().map_err(core_to_py)

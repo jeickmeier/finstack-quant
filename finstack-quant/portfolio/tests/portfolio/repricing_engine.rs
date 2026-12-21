@@ -149,11 +149,12 @@ impl Instrument for CountedDeposit {
 
 #[test]
 fn profile_deserialization_rejects_bad_axes_unknown_fields_and_duplicate_ids() {
-    let valid = serde_json::json!({"base_currency":"USD","factor_id":"rates","position_ids":["p"],"shifts":[0.0],"position_pnls":[[0.0]]});
+    let valid = serde_json::json!({"base_currency":"USD","factor_id":"rates","position_ids":["p"],"shifts":[0.0],"bump_size":1.0,"bump_units":"rate_bp","position_pnls":[[0.0]]});
     assert!(serde_json::from_value::<FactorPnlProfile>(valid.clone()).is_ok());
     for (field, value) in [
         ("position_pnls", serde_json::json!([[]])),
         ("shifts", serde_json::json!([])),
+        ("bump_size", serde_json::json!(0.0)),
         ("stale", serde_json::json!(true)),
     ] {
         let mut malformed = valid.clone();
@@ -169,6 +170,8 @@ fn profile_validation_rejects_duplicate_ids_and_non_finite_values() {
         factor_id: FactorId::new("rates"),
         position_ids: vec!["p".to_string(), "p".to_string()],
         shifts: vec![0.0],
+        bump_size: 1.0,
+        bump_units: BumpUnits::RateBp,
         position_pnls: vec![vec![0.0, 0.0]],
     };
     assert!(profile.validate().is_err());
@@ -177,6 +180,9 @@ fn profile_validation_rejects_duplicate_ids_and_non_finite_values() {
     profile.shifts[0] = f64::INFINITY;
     assert!(profile.validate().is_err());
     profile.shifts[0] = 0.0;
+    profile.bump_size = f64::NAN;
+    assert!(profile.validate().is_err());
+    profile.bump_size = 1.0;
     profile.position_pnls[0][1] = f64::NAN;
     assert!(profile.validate().is_err());
 }

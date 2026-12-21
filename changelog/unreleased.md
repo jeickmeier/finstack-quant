@@ -3492,3 +3492,198 @@ STATEMENTS-CONTRACTS-013. **Breaking.**
 - **Configuration errors.** Unknown or duplicate node ids in any of the three
   checks, overlapping sign groups, and a result cell outside the model's
   periods.
+
+### Notebook workarounds replaced by library calls
+
+- **fixed income:** `ConvertibleBond` registers `jump_to_default` on the `tree` model: the
+  instrument's `recovery_rate` times the outstanding principal (or a pending settlement's
+  recovery basis) less current value, with the shares at zero after default. It is an
+  error under `tsiveriotis_fernandes` or without a credit curve.
+- **credit:** `CdsOption` registers `jump_to_default`: for a single name, `-PV` on a
+  knockout option or a receiver and the discounted front-end protection `(1-R) N` less PV
+  on a non-knockout payer; for an index option the change in value when one name
+  of the pool defaults (factor down `1/N`, confirmed loss up `(1-R)/N`). New optional field
+  `CdsOption.num_constituents` (Python builder `num_constituents`, WASM
+  `numConstituents`), required for the index case.
+- **structured credit, FI index TRS:** `jump_to_default` stays unregistered and is
+  documented as inapplicable (pool exposure, no single reference entity).
+- **core:** `PriceCurve::flat` (Python `PriceCurve.flat`, WASM `core.PriceCurve.flat`)
+  builds a price or volatility-index curve at one level for every date.
+- **core:** `PriceCurve::net_convenience_yield` (Python `net_convenience_yield`, WASM
+  `netConvenienceYield`) gives the cost-of-carry net convenience yield,
+  `-ln(DF(t) F(t) / F(0)) / t`, against a discount curve on the same clock.
+- **exotics:** the Schwartz-Smith Monte Carlo commodity option pricer publishes its
+  position estimate as the `mc_*` measures (`mc_stderr`, `mc_ci_95_low`,
+  `mc_ci_95_high`, path counts) like every other Monte Carlo pricer.
+- **valuations:** `ValuationResult::estimates` (Python `ValuationResult.estimates`,
+  WASM `valuations.valuationResultEstimates`) returns the named `MoneyEstimate`s a
+  pricer reports; a stochastic revolver reports `pv` and `draw_option_cost`. The
+  stochastic revolver also publishes its value's `mc_*` measures.
+- **valuations:** `InstrumentCashflowEnvelope::cash_amount` (Python `cash_amount`,
+  WASM `valuations.instruments.cashAmount`) totals the undiscounted cash of chosen
+  kinds paid in `(start, end]`, such as a revolver's fees over a year.
+- **fixed income:** convertible spot ladder rows carry `pnl`, `hedge_pnl` and
+  `hedged_pnl` (wire fields): the price change from the market share price, the
+  gain on a short of the market-spot delta and their sum.
+  `ConvertibleSpotLadder::change_from` (Python `change_from`, WASM
+  `valuations.instruments.convertibleSpotLadderChangeFrom`) tabulates the row-by-row
+  change in price, delta, bond floor and conversion value between two ladders.
+- **models:** `CreditExposure::one_factor` (Python `CreditExposure.one_factor`, WASM
+  `models.correlation.creditExposureOneFactor`) builds a name on one common factor
+  from its asset correlation (loading `sqrt(rho)`); `LatentTwoFactor::credit_loadings`
+  (Python `credit_loadings`, WASM `creditLoadings`) gives a name's two loadings
+  `sqrt(rho) * [L10, L11]` on the CLO/RMBS two-factor model's shocks.
+- **models:** `PathSummary::strong_error` (Python `PathSummary.strong_error`, WASM
+  `models.monteCarlo.strongError`) is the root-mean-square terminal difference of one
+  factor between a simulation and a reference on the same random numbers, the
+  pathwise error of a discretization scheme.
+- **calibration:** `recalibration::quote_coordinates` (Python
+  `calibration.quote_coordinates`, WASM `calibration.quoteCoordinates`) returns the
+  `{quote_id, pillar_date}` coordinates a calibrated discount, forward or hazard
+  curve recorded: the `quote` of a `GirrQuoteTarget` and the `vertices` values of a
+  `CsrQuoteSource`, with one record shape for rate and credit curves.
+- **calibration (Python):** `CalibrationEnvelope(prior_market=...)` takes curve and
+  surface handles (`DiscountCurve`, `ForwardCurve`, `HazardCurve`, `InflationCurve`,
+  `BaseCorrelationCurve`, `PriceCurve`, `VolSurface`) as well as `{"kind": ...}`
+  dicts, and `market_data` takes a typed `CreditIndexState` (new class in
+  `core.market_data`, the Rust `CreditIndexState`: a credit index described by its
+  curve identifiers; WASM uses the generated `CreditIndexState` type).
+- **curve_fit:** `Diagnostics::get_cohort_rows`, `get_constraint_rows` and
+  `get_constraint_grid_rows` (Python `Diagnostics.get_cohort_rows` / ... returning
+  an `ArrowTable`; WASM `curve_fit.diagnosticsCohortRows`,
+  `diagnosticsConstraintRows`, `diagnosticsConstraintGridRows`) lay a fit's
+  diagnostics out as rows: one per cohort (outcome status, check, failure, knots),
+  one per comparison (sides, status, reason, grid and binding points,
+  max_violation) and one per constraint grid row (slack, binding, multiplier).
+- **portfolio:** `FactorPnlProfile` carries `bump_size` and `bump_units` (wire
+  fields, required), and its table adds a `move` column, `shift * bump_size` in
+  those units; Python `FactorPnlProfile.to_pandas` is indexed by `move`, and
+  `plots.factor_pnl` draws P&L against the market move (`F move (bp)`) instead of
+  bump multiples.
+- **econ:** `splice_drivers` (Python `econ.splice_drivers`, WASM `econ.spliceDrivers`)
+  appends one `conditional_var` path's mean driver rows to the released rows, in a
+  fit's driver order, giving `predict_ardl` its `drivers` for a scenario.
+- **econ:** `SpreadStudySpec.weights` fixes the hedge vector of `spread_study`
+  (for example to stress the hedge ratio); omitted, the hedge is estimated on the
+  training window as before.
+- **reporting (Python plots):** monetary axes carry thousands separators and never an
+  offset or exponent; amounts from one million read in millions ("USD m") and from one
+  billion in billions ("USD bn"), with the scale in the axis label (ticks only; plotted
+  data stay in currency units). Bar and cell labels follow the same scale.
+- **reporting (Python plots):** `statement_trend`, `equity_bridge`, `dcf_cashflows`,
+  `dcf_grid` and `dcf_distribution` take `unit=` to name values entered in another
+  unit (for example "USD m") without scaling; `scenario_comparison` takes `ylabel=`
+  (for example "Position").
+- **reporting (Python plots):** `pnl_waterfall` omits factors that round to zero at the
+  currency's minor unit, so a 1e-24 residual no longer draws a "-0.00" bar.
+- **reporting (Python plots):** `simulated_paths` draws Merton `SimulatedPaths` (state
+  "Asset value"); `recovery_waterfall` draws an `allocate_recovery` estate allocation
+  (`case` omitted, `currency=` for the label).
+- **reporting (Python plots):** new `portfolio_loss` (a `PortfolioLossResult` as a path
+  histogram or exceedance curve on a log scale with the engine's VaR and ES, optionally
+  as a percentage of pool notional with tranche attachment lines), `frtb_sensitivities`
+  (one risk class of an `FrtbSensitivities` set by risk factor and vertex, tenors in
+  maturity order), `normalization_walk` (a `NormalizationResult` from reported to
+  adjusted value) and `capital_structure_cashflows` (cash interest, principal, equity
+  distribution and unpaid principal by period).
+- **reporting (Python plots):** `yield_curve(smooth=True, label=...)` draws a discount
+  curve's forwards on a 200-step grid from `DiscountCurve.rate_table`, so interpolation
+  shapes between pillars show without a Python forward loop; new `execution_cost`
+  (Almgren-Chriss `ImpactEstimate`s by liquidation horizon: expected cost, permanent
+  impact, execution risk) and `pool_balances` (a `SimulationDiagnostics` collateral
+  balance with the reserve, spread and funding accounts that hold cash).
+- **Margin presets take their collateral curve (breaking):**
+  `CsaSpec::usd_regulatory(collateral_curve_id)`,
+  `CsaSpec::eur_regulatory(collateral_curve_id)` and
+  `OtcMarginSpec::usd_bilateral(collateral_curve_id)` no longer carry the
+  literal `"USD-OIS"` / `"EUR-ESTR"`; Python `CsaSpec.usd_regulatory("USD-OIS")`,
+  WASM `margin.csaSpecUsdRegulatory("USD-OIS")`. `CsaSpec::regulatory`'s
+  curve argument is renamed `collateral_curve_id` to match.
+- **Historical risk from scenario P&L:** `portfolio::scenarios::historical_risk_source(batch, position_ids)`
+  arranges `scenario_pnl` results as the position-major `PositionRiskSource::Historical`
+  (Python `finstack_quant.portfolio.historical_risk_source`, WASM `portfolio.historicalRiskSource`);
+  a position missing from a scenario is an error, never zero.
+- **`ScenarioPnl` carries the unstressed value (wire change):** new `base_value` field and
+  `ScenarioPnl::total_return()` (`total / base_value`; Python `pnl.total_return()`, WASM
+  `portfolio.scenarioPnlTotalReturn`).
+- **Scenario tables:** `ScenarioSpec::to_operations_table()` lists a spec's operations (one row per
+  operation, one per node of a node shock: kind, target, curve kind, discount curve, tenor, value,
+  unit), and `ApplicationReport::to_shocks_table()` lists the applied shocks (one row per delivered
+  size: target, shape, knot time or node tenor, value, unit, levels). Python `to_operations_table()` /
+  `to_shocks_table()`.
+- **Structured-credit assumption scenarios (wire addition):** `OperationSpec::StructuredCreditAssumptions`
+  (`kind: "structured_credit_assumptions"`) replaces the prepayment, default and/or recovery spec of every
+  structured-credit deal and note in the instrument inventory; Python
+  `OperationSpec.structured_credit_assumptions(prepayment_spec=, default_spec=, recovery_spec=)`.
+  New warning `StructuredCreditAssumptionsNoMatch`.
+- **Instrument-level schedule IM:** `valuations::margin::calculate_schedule_im(instruments, market, as_of, currency)`
+  prices and classifies each trade (`schedule_im_terms`: regulatory notional, schedule asset class,
+  residual maturity) and applies the BCBS-IOSCO schedule with the NGR factor; the portfolio margin
+  aggregator now uses the same classification. Python `valuations.calculate_schedule_im`, WASM
+  `valuations.calculateScheduleIm`.
+- **`ImCollateralResult` tables:** `ImCollateralResult::to_table()`; Python `to_arrow`/`to_pandas`/
+  `to_polars`/`to_pyarrow`.
+- **Portfolio metric tables are typed (breaking):** the metric basis column of
+  `aggregated_metrics_to_table`, `metrics_to_table` and `PortfolioMetrics::bucketed_table` is split into
+  `aggregation` and `shock` label columns instead of JSON text, and the bucket key components of
+  `bucketed_table` become `component_1` ... `component_k` text columns instead of a JSON array.
+- **Per-position metrics table:** `PortfolioMetrics::position_metrics_table(metric_ids)` gives one row per
+  position and one column per requested metric (Python `position_metrics_table([...])`).
+- **Typed factor-model configuration:** `FactorModelConfig::new(factors, covariance, matching,
+  risk_measure, bump_config, unmatched_policy)` assembles and validates a configuration; Python
+  `FactorModelConfig(factors, covariance, matching, *, risk_measure=, bump_config=, unmatched_policy=)`,
+  WASM `models.factor.factorModelConfig`.
+- **Schedule IM charges production trades (fix):** new `Marginable::regulatory_notional` (default
+  `None`), the notional schedule IM scales; interest-rate swaps, CDS, CDS indices (outstanding
+  notional), equity TRS and fixed-income index TRS state their contract notional through it, and the
+  schedule calculator and portfolio schedule branch read it instead of `im_exposure_base` (which stays
+  the CCP-proxy and haircut base). Before, no instrument stated one, so every position under a Schedule
+  CSA was degraded with "requires regulatory notional" and charged zero.
+- **Typed historical-VaR scenarios (Python):** `RiskFactorType` (factories `discount_rate`,
+  `forward_rate`, `credit_spread`, `equity_spot`, `fx_spot`, `implied_vol`), `RiskFactorShift(factor,
+  shift)` and `MarketScenario(date, shifts, *, unshifted_hazard_policies=)` in
+  `valuations.instruments`; `MarketHistory(base_date, window_days, scenarios)` takes them (or their wire
+  form). WASM uses the generated types.
+- **Liquidity VaR from a return VaR:** `models::liquidity::lvar_bangia_from_return_var(var_return,
+  position_value, stressed_spread)` states the VaR as `var_return × |position_value|` before the Bangia
+  spread charge (Python `lvar_bangia_from_return_var`, WASM `models.liquidity.lvarBangiaFromReturnVar`).
+
+- **portfolio (wire break):** `TwrrPeriod` is dated: `start`, `end` and flows
+  `{date, amount}` in `(start, end]` replace `fraction_of_period_remaining`;
+  `twrr_modified_dietz` (Python and WASM `twrrModifiedDietz`) weights each flow by the
+  calendar days from its date to `end` over the period's days.
+- **analytics:** the fixed performance summary (`Performance::summary`, Python
+  `to_pandas` / `summary`, WASM `summary`) ends with a 23rd metric, `total_return`, the
+  compounded return over each ticker's span.
+- **statements (Python):** `ModelBuilder.from_dataframe(..., currency=, scale=)` imports
+  cells as money in a currency, scaled from thousands or millions, so credit context,
+  capital structure and scores accept nodes loaded from a frame.
+- **statements:** `MonteCarloBreachResult::to_table` (Python `to_pandas`, `to_arrow`,
+  `to_polars`, `to_pyarrow`) gives the per-period breach probabilities as a
+  period-indexed table.
+- **statements (Python):** `SourceMapping(mapping)` builds and validates a mapping from
+  a dict; `from_json` is no longer needed.
+- **statements-analytics:** `CreditScoringModel::OhlsonO { price_level_index }` (Python
+  `CreditScoringModel.ohlson_o`, WASM `{"model": "ohlson_o", ...}`) scores Ohlson's
+  O-score from two years of statements; the size predictor is
+  `ln(total_assets / price_level_index)`.
+- **statements-analytics:** `CorporateValuationResult::implied_exit_multiple` (Python
+  property, WASM wire field) is the terminal value over the trailing-year metric of
+  `DcfOptions::exit_multiple_metric_node`, for any terminal method.
+- **statements:** `ModelBuilder::import_observations` takes `ObservationUnits { currency,
+  scale }`; the Python frame import passes its `currency` and `scale` through it, and a
+  currency sets the model currency (another model currency rejects the import).
+- **statements-analytics (wire break):** `Exposure` has a required `currency` (no
+  default), echoed as `currency` on `EclResult` and `WeightedEclResult` and as a column of
+  `Exposure.to_table`; Python `Exposure(currency=...)` and `.currency` getters.
+- **statements:** `StatementResult::to_table_dated` (Python `to_arrow_dated`, WASM
+  `statementResultToTableDated`) puts chosen nodes on each period's last day, the frame
+  `CovenantEngine.evaluate_series(..., date_col="as_of")` and `forecast_covenant` read.
+- **statements-analytics:** `RecoveryWaterfallReport::cases_table` (Python `cases_table`,
+  WASM `recoveryWaterfallCasesTable`) gives one row per valuation case.
+- **statements:** `SourceTable::to_table` (Python `to_pandas` / `to_arrow`, WASM
+  `sourceTableTable`) tabulates the layout by section; `MappingDiff::to_table` (Python
+  `to_pandas` / `to_arrow`, WASM `mappingDiffTable`) lists every change as a row.
+- **econ:** `EvaluateSignalsFit::to_table` (Python `econ.signals_table`, WASM
+  `signalsTable`) and `NowcastFit::to_table` (Python `econ.nowcast_table`, WASM
+  `nowcastTable`) tabulate signal evaluations by horizon and delay and nowcasts by target.

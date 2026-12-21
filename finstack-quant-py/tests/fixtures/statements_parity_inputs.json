@@ -536,6 +536,7 @@
   },
   "exposure": {
     "id": "E1",
+    "currency": "USD",
     "segments": [],
     "ead": 1000.0,
     "undrawn": 0.0,

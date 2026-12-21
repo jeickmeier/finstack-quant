@@ -145,7 +145,7 @@ not a document.
 ## `defaults.v1.json`
 
 **Source.** **Market convention, not a published schedule.** These are the
-defaults `CsaSpec::usd_regulatory()` and `OtcMarginSpec::usd_bilateral()`
+defaults `CsaSpec::usd_regulatory("USD-OIS")` and `OtcMarginSpec::usd_bilateral("USD-OIS")`
 resolve to when a caller supplies no explicit terms.
 
 Where the numbers come from:

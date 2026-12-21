@@ -37,6 +37,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(estimators::coefficient_table, &m)?)?;
     m.add_function(wrap_pyfunction!(evaluation::combine_forecasts, &m)?)?;
     m.add_function(wrap_pyfunction!(evaluation::conditional_var, &m)?)?;
+    m.add_function(wrap_pyfunction!(evaluation::splice_drivers, &m)?)?;
     m.add_function(wrap_pyfunction!(models::correlogram, &m)?)?;
     m.add_function(wrap_pyfunction!(research::cusum_test, &m)?)?;
     m.add_function(wrap_pyfunction!(models::decompose, &m)?)?;
@@ -67,6 +68,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(diagnostics::mean_reversion, &m)?)?;
     m.add_function(wrap_pyfunction!(diagnostics::metric_test, &m)?)?;
     m.add_function(wrap_pyfunction!(evaluation::nowcast, &m)?)?;
+    m.add_function(wrap_pyfunction!(evaluation::nowcast_table, &m)?)?;
     m.add_function(wrap_pyfunction!(spreads::ou_fit, &m)?)?;
     m.add_function(wrap_pyfunction!(estimators::panel_dependence, &m)?)?;
     m.add_function(wrap_pyfunction!(models::pca, &m)?)?;
@@ -104,6 +106,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(validation::predict_penalized, &m)?)?;
     m.add_function(wrap_pyfunction!(validation::recalibrate, &m)?)?;
     m.add_function(wrap_pyfunction!(markets::evaluate_signals, &m)?)?;
+    m.add_function(wrap_pyfunction!(markets::signals_table, &m)?)?;
     m.add_function(wrap_pyfunction!(markets::event_study, &m)?)?;
     m.add_function(wrap_pyfunction!(markets::predictive, &m)?)?;
     m.add_function(wrap_pyfunction!(fundamentals::breaks, &m)?)?;
@@ -168,6 +171,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "evaluate_forecasts",
             "evaluate_migration",
             "evaluate_signals",
+            "signals_table",
             "evaluate_survival",
             "event_study",
             "explain_forecast",
@@ -199,6 +203,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "nardl",
             "news",
             "nowcast",
+            "nowcast_table",
             "ou_fit",
             "panel_dependence",
             "panel_projection",
@@ -233,6 +238,7 @@ pub fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult<()> {
             "signal_study",
             "simulate_ardl",
             "spa_test",
+            "splice_drivers",
             "spread_study",
             "survival",
             "threshold",

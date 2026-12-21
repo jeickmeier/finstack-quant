@@ -41,6 +41,7 @@ export const statements_analytics = {
   capitalStructureSummary: wasm.capitalStructureSummary,
   capitalStructureSummaryTable: wasm.capitalStructureSummaryTable,
   recoveryWaterfall: wasm.recoveryWaterfall,
+  recoveryWaterfallCasesTable: wasm.recoveryWaterfallCasesTable,
   recoveryWaterfallTable: wasm.recoveryWaterfallTable,
   assessStatementCovenants: wasm.assessStatementCovenants,
   forecastStatementCovenants: wasm.forecastStatementCovenants,

@@ -349,6 +349,10 @@ pub(crate) fn extract_market_datum(
     if let Ok(datum) = obj.cast::<PyPriceDatum>() {
         return Ok(MarketDatum::Price(datum.borrow().inner.clone()));
     }
+    if let Ok(state) = obj.cast::<crate::bindings::core::market_data::curves::PyCreditIndexState>()
+    {
+        return Ok(MarketDatum::CreditIndex(state.borrow().inner.clone()));
+    }
     if let Ok(index) = obj.cast::<PyInflationIndex>() {
         return Ok(MarketDatum::InflationFixings(
             (*index.borrow().inner).clone(),

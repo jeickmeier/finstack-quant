@@ -959,6 +959,7 @@ test('scenario names preserve the original JSON order for numeric names', () => 
 // finstack-quant-py/tests/test_statements_analytics_ecl.py.
 const HOST_EXPOSURE = {
   id: 'host',
+  currency: 'USD',
   ead: 100.0,
   lgd: 0.4,
   eir: 0.0,

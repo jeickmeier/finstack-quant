@@ -188,9 +188,9 @@ test('collateral asset class haircuts match Python', () => {
 
 test('CsaSpec twins build, amend, apply and validate plain specifications', () => {
   const csa = golden.csa;
-  const usd = margin.csaSpecUsdRegulatory();
+  const usd = margin.csaSpecUsdRegulatory('USD-OIS');
   close(usd, csa.usd, 'usd');
-  close(margin.csaSpecEurRegulatory(), csa.eur, 'eur');
+  close(margin.csaSpecEurRegulatory('EUR-ESTR'), csa.eur, 'eur');
   close(margin.csaSpecRegulatory('GBP', 'GBP-CSA', 'GBP-SONIA'), csa.regulatory_gbp, 'gbp');
   const usdMoney = (amount) => ({ amount: String(amount), currency: 'USD' });
   close(
@@ -473,7 +473,7 @@ test('FundingConfig, profile and decay twins match Python', () => {
 });
 
 test('CSA and netting identifiers resolve contractual requirements in Rust', () => {
-  const usd = margin.csaSpecUsdRegulatory();
+  const usd = margin.csaSpecUsdRegulatory('USD-OIS');
   assert.equal(margin.csaSpecRequiresIm(usd), true);
   assert.equal(margin.csaSpecRequiresIm({ ...usd, im_params: null }), false);
 
@@ -709,7 +709,7 @@ test('HaircutImCalculator matches Python', () => {
 
 test('VmCalculator and the VmResult twins match Python', () => {
   const expected = golden.vm;
-  const calc = new margin.VmCalculator(margin.csaSpecUsdRegulatory());
+  const calc = new margin.VmCalculator(margin.csaSpecUsdRegulatory('USD-OIS'));
   assert.equal(calc.csa.id, expected.csa_id);
   const result = calc.calculate(1_000_000, 0, 'USD', '2024-06-17');
   close(result, expected.result, 'result');
@@ -887,7 +887,7 @@ test('GIRR requires explicit risk currency and DRC delegates complete Rust valid
 });
 
 test('instrument roundtrip preserves the CSA-owned no-IM election', () => {
-  const csa = margin.csaSpecUsdRegulatory();
+  const csa = margin.csaSpecUsdRegulatory('USD-OIS');
   csa.im_params = null;
   csa.vm_params.frequency = 'weekly';
   csa.vm_params.settlement_lag = 3;
@@ -925,11 +925,19 @@ test('standalone SIMM nets opposing contractual sensitivities before calculating
   assert.ok(Math.abs(Number(net.amount.amount)) < 1e-5);
   assert.throws(() => valuations.calculateSimm([], snapshot, asOf), /empty/);
   assert.throws(() => valuations.calculateSimm([payer], snapshot, asOf, null, 0), /MPOR/);
+  // USD 10m swaps 5.04 years out: 4% BCBS-IOSCO rate, USD 400,000 gross each;
+  // opposite marks give NGR 0, so 0.4 x 800,000.
+  const schedule = valuations.calculateScheduleIm([payer, receiver], snapshot, asOf);
+  assert.ok(Math.abs(Number(schedule.amount.amount) - 320_000) < 1e-6);
+  assert.throws(
+    () => valuations.calculateScheduleIm([], snapshot, asOf),
+    /at least one instrument/
+  );
 });
 
 test('typed margin authoring validates agreement terms and the default-risk position', () => {
   const usd = new core.Currency('USD');
-  const base = margin.csaSpecUsdRegulatory();
+  const base = margin.csaSpecUsdRegulatory('USD-OIS');
   const withThreshold = margin
     .csaSpecToBuilder(base)
     .vmThreshold(new core.Money(250_000, usd), new core.Money(50_000, usd))

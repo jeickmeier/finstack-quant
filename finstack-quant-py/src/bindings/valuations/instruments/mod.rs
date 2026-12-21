@@ -61,6 +61,7 @@ pub(crate) mod levered_real_estate_equity;
 pub(crate) mod listed;
 pub(crate) mod lookback_option;
 pub(crate) mod macros;
+pub(crate) mod market_history;
 mod merton_mc;
 mod metadata;
 pub(crate) mod ndf;
@@ -116,6 +117,7 @@ pub(super) fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult
     structured_credit::register(py, &m)?;
     asset_backed_facility::register(py, &m)?;
     pricing::register(py, &m)?;
+    market_history::register(&m)?;
     metadata::register(&m)?;
     let mut exports = vec!["validate_instrument_json", "instrument_envelope_from_spec"];
     exports.extend_from_slice(merton_mc::EXPORTS);
@@ -130,6 +132,7 @@ pub(super) fn register(py: Python<'_>, parent: &Bound<'_, PyModule>) -> PyResult
     exports.extend_from_slice(structured_credit::EXPORTS);
     exports.extend_from_slice(asset_backed_facility::EXPORTS);
     exports.extend_from_slice(pricing::EXPORTS);
+    exports.extend_from_slice(market_history::EXPORTS);
     exports.extend_from_slice(metadata::EXPORTS);
     register_typed_instruments(&m, &mut exports)?;
     exports.sort_unstable();

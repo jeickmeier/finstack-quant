@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import date
 from typing import Any, Literal
 import pandas as pd
@@ -733,6 +734,51 @@ class StatementResult(_FactoryOnly):
         Notes
         -----
         This accessor does not raise; it returns the stored value.
+        """
+        ...
+
+    def to_arrow_dated(self, nodes: Sequence[str], periods: Sequence[str] | None = None) -> ArrowTable:
+        """
+        Export chosen nodes on the last day of each chosen period.
+
+        The shape a dated covenant test reads: column ``as_of`` (the period's
+        last day, so quarterly periods give quarter-end test dates) and one
+        nullable ``float64`` column per node, in ``nodes`` order; a cell
+        without a value is null. Pass the table to
+        ``CovenantEngine.evaluate_series(..., date_col="as_of")`` or
+        ``forecast_covenant(..., date_col="as_of")``.
+
+        Parameters
+        ----------
+        nodes : Sequence[str]
+            Node identifiers, each present in the result.
+        periods : Sequence[str] | None, optional
+            Period labels of the result's plan, in the order wanted;
+            ``None`` exports every period of the plan.
+
+        Returns
+        -------
+        ArrowTable
+            One row per period with ``as_of`` and the node columns.
+
+        Raises
+        ------
+        ValueError
+            If the result has no period plan, a node is not in the result or a
+            period label is invalid or not in the plan.
+
+        Examples
+        --------
+        >>> from finstack_quant.statements import Evaluator, ModelBuilder
+        >>> model = (
+        ...     ModelBuilder("m")
+        ...     .periods("2025Q1..Q2", None)
+        ...     .value("ebitda", [("2025Q1", 10.0), ("2025Q2", 12.0)])
+        ...     .build()
+        ... )
+        >>> frame = Evaluator().evaluate(model).to_arrow_dated(["ebitda"]).to_pandas()
+        >>> [str(day) for day in frame["as_of"]], list(frame["ebitda"])
+        (['2025-03-31', '2025-06-30'], [10.0, 12.0])
         """
         ...
 

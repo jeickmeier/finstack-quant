@@ -893,6 +893,24 @@ class CorporateValuationResult(_FactoryOnly):
             Tenor in years, or ``None`` only for a result loaded from JSON written before the DCF working was recorded.
         """
     @property
+    def implied_exit_multiple(self) -> float | None:
+        """
+        Exit multiple the terminal value implies: ``terminal_value`` over the
+        trailing-year sum of the ``DcfOptions.exit_multiple_metric_node``
+        (for example EBITDA) ending at the last forecast boundary.
+
+        Reported for any terminal method, so a Gordon-growth valuation states
+        its terminal value as a multiple; an exit-multiple valuation reports
+        its own multiple.
+
+        This property does not raise.
+
+        Returns
+        -------
+        float | None
+            The implied multiple, or ``None`` when no metric node was elected.
+        """
+    @property
     def equity_bridge(self) -> EquityBridge | None:
         """
         EV-to-equity bridge whose net adjustment is ``net_debt``: gross debt
@@ -920,9 +938,10 @@ class CorporateValuationResult(_FactoryOnly):
         amounts in ``currency``), ``equity_value_per_share``,
         ``diluted_shares`` (null when absent), then the DCF working:
         ``wacc`` (decimal), ``pv_explicit``, ``terminal_value``,
-        ``total_debt``, ``cash`` (float amounts in ``currency``) and
-        ``terminal_discount_years``; these six are null for a result
-        loaded from JSON written before they were recorded.
+        ``total_debt``, ``cash`` (float amounts in ``currency``),
+        ``terminal_discount_years`` (these six are null for a result
+        loaded from JSON written before they were recorded) and
+        ``implied_exit_multiple`` (null without an exit-multiple metric node).
 
         Returns
         -------

@@ -27,6 +27,7 @@ from finstack_quant.valuations import instruments as instruments
 from finstack_quant.valuations import market as market
 from finstack_quant.valuations import schema as schema
 
+from finstack_quant.valuations._margin import calculate_schedule_im as calculate_schedule_im
 from finstack_quant.valuations._margin import calculate_simm as calculate_simm
 
 from finstack_quant.valuations._result import (
@@ -42,6 +43,7 @@ __all__ = [
     "schema",
     "ValuationResult",
     "VarResult",
+    "calculate_schedule_im",
     "calculate_simm",
     "calculate_var",
 ]

@@ -10,6 +10,7 @@ use finstack_quant_core::config::FinstackConfig;
 use finstack_quant_core::contract::ValidationReport;
 use finstack_quant_core::currency::Currency;
 use finstack_quant_core::dates::{Date, DayCount, StubKind};
+use finstack_quant_core::market_data::bumps::BumpUnits;
 use finstack_quant_core::market_data::context::MarketContext;
 use finstack_quant_core::market_data::term_structures::DiscountCurve;
 use finstack_quant_core::math::interp::{ExtrapolationPolicy, InterpStyle};
@@ -49,7 +50,7 @@ use finstack_quant_portfolio::grid_attribution::{
 };
 use finstack_quant_portfolio::margin::{NettingSetMargin, PortfolioMarginResult};
 use finstack_quant_portfolio::materialization::{MaterializationPhases, MaterializationReport};
-use finstack_quant_portfolio::metrics::{AggregatedMetric, PortfolioMetrics};
+use finstack_quant_portfolio::metrics::{AggregatedMetric, PortfolioMetrics, PositionMetrics};
 use finstack_quant_portfolio::optimization::{
     MetricExpr, Objective, PerPositionMetric, PortfolioOptimizationProblem, optimize,
 };
@@ -995,15 +996,23 @@ fn factor_pnl_profile_table_has_one_column_per_position() {
         ("pos-a".to_owned(), &bond_a as &dyn Instrument, 1.0),
         ("pos-b".to_owned(), &bond_b as &dyn Instrument, 3.0),
     ];
-    let profile = FullRepricingEngine::new(BumpSizeConfig::default(), 5)
+    let bump_config = BumpSizeConfig {
+        rates_bp: 25.0,
+        ..BumpSizeConfig::default()
+    };
+    let profile = FullRepricingEngine::new(bump_config, 5)
         .expect("engine")
         .compute_pnl_profiles(&positions, &[rates_factor()], &market, as_of, Currency::USD)
         .expect("profiles")
         .remove(0);
 
     let table = profile.to_table().expect("profile table");
-    assert_shape(&table, &["shift", "pos-a", "pos-b"], 5);
+    assert_shape(&table, &["shift", "move", "pos-a", "pos-b"], 5);
     assert_eq!(float(&table, "shift"), profile.shifts);
+    // A 25 bp rates bump on a five-point grid moves the curve -50..+50 bp.
+    assert_eq!(profile.bump_size, 25.0);
+    assert_eq!(profile.bump_units, BumpUnits::RateBp);
+    assert_eq!(float(&table, "move"), [-50.0, -25.0, 0.0, 25.0, 50.0]);
     let a = float(&table, "pos-a");
     let b = float(&table, "pos-b");
     assert_eq!(
@@ -1701,10 +1710,12 @@ fn bucketed_metric_table_decodes_components_and_entity_totals() {
     assert_shape(
         &table,
         &[
-            "components",
+            "component_1",
+            "component_2",
             "total",
             "by_entity",
-            "basis",
+            "aggregation",
+            "shock",
             "currency",
             "theta_period_days",
             "missing_positions",
@@ -1712,14 +1723,9 @@ fn bucketed_metric_table_decodes_components_and_entity_totals() {
         ],
         2,
     );
-    let components: Vec<serde_json::Value> = text(&table, "components")
-        .iter()
-        .map(|c| serde_json::from_str(c).expect("json"))
-        .collect();
-    assert_eq!(
-        components,
-        [json!(["USD-OIS", "2y"]), json!(["USD-OIS", "10y"])]
-    );
+    assert_eq!(text(&table, "component_1"), ["USD-OIS", "USD-OIS"]);
+    assert_eq!(text(&table, "component_2"), ["2y", "10y"]);
+    assert_eq!(text(&table, "shock"), ["direct_rate", "direct_rate"]);
     assert_eq!(opt_float(&table, "total"), [Some(-10.0), Some(-20.0)]);
     let by_entity: Vec<serde_json::Value> = text(&table, "by_entity")
         .iter()
@@ -1736,10 +1742,11 @@ fn bucketed_metric_table_decodes_components_and_entity_totals() {
     assert_shape(
         &none,
         &[
-            "components",
+            "component_1",
             "total",
             "by_entity",
-            "basis",
+            "aggregation",
+            "shock",
             "currency",
             "theta_period_days",
             "missing_positions",
@@ -1972,4 +1979,40 @@ fn materialization_table_reports_counters_and_phase_timings() {
         report.to_table().is_err(),
         "a duration beyond i64 must be rejected"
     );
+}
+
+#[test]
+fn position_metrics_table_has_one_column_per_requested_metric() {
+    let mut by_position = IndexMap::new();
+    for (position, currency, values) in [
+        ("BOND", Currency::USD, vec![("dv01", -8.0), ("cs01", -3.0)]),
+        ("SWAP", Currency::EUR, vec![("dv01", 5.0)]),
+    ] {
+        by_position.insert(
+            PositionId::new(position),
+            PositionMetrics {
+                currency,
+                metrics: values
+                    .into_iter()
+                    .map(|(key, value)| (MetricId::custom(key), value))
+                    .collect(),
+                metric_failure: None,
+                metric_bases: Default::default(),
+                metric_conventions: IndexMap::new(),
+                unrepresentable_metrics: Vec::new(),
+            },
+        );
+    }
+    let metrics = PortfolioMetrics {
+        by_position,
+        ..Default::default()
+    };
+    let table = metrics
+        .position_metrics_table(&[MetricId::custom("dv01"), MetricId::custom("cs01")])
+        .expect("table");
+    assert_shape(&table, &["position_id", "currency", "dv01", "cs01"], 2);
+    assert_eq!(text(&table, "position_id"), ["BOND", "SWAP"]);
+    assert_eq!(text(&table, "currency"), ["USD", "EUR"]);
+    assert_eq!(opt_float(&table, "dv01"), [Some(-8.0), Some(5.0)]);
+    assert_eq!(opt_float(&table, "cs01"), [Some(-3.0), None]);
 }

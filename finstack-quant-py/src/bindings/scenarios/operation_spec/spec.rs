@@ -13,6 +13,9 @@ use super::helpers::{
 };
 use super::hierarchy::PyHierarchyTarget;
 use super::rate_binding::PyRateBindingSpec;
+use crate::bindings::cashflows::builder::specs::{
+    PyDefaultModelSpec, PyPrepaymentModelSpec, PyRecoveryModelSpec,
+};
 use crate::bindings::core::currency::extract_currency;
 
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._operation_spec.spec", "OperationSpec")]
@@ -321,6 +324,22 @@ impl PyOperationSpec {
     #[pyo3(signature = (delta_pts))]
     fn asset_correlation_pts(_cls: &Bound<'_, PyType>, delta_pts: f64) -> Self {
         Self::from_inner(OperationSpec::AssetCorrelationPts { delta_pts })
+    }
+
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._operation_spec.spec", "OperationSpec.structured_credit_assumptions")]
+    #[classmethod]
+    #[pyo3(signature = (*, prepayment_spec=None, default_spec=None, recovery_spec=None))]
+    fn structured_credit_assumptions(
+        _cls: &Bound<'_, PyType>,
+        prepayment_spec: Option<PyRef<'_, PyPrepaymentModelSpec>>,
+        default_spec: Option<PyRef<'_, PyDefaultModelSpec>>,
+        recovery_spec: Option<PyRef<'_, PyRecoveryModelSpec>>,
+    ) -> Self {
+        Self::from_inner(OperationSpec::StructuredCreditAssumptions {
+            prepayment_spec: prepayment_spec.map(|spec| spec.inner.clone()),
+            default_spec: default_spec.map(|spec| spec.inner.clone()),
+            recovery_spec: recovery_spec.map(|spec| spec.inner.clone()),
+        })
     }
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._operation_spec.spec", "OperationSpec.prepay_default_correlation_pts")]

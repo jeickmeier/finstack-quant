@@ -1,7 +1,10 @@
 //! Python wrappers for a borrower's reported table and its mapping onto
 //! standard items (`finstack_quant_statements::source`).
 
-use crate::bindings::macros::{py_getters, serde_getters, serde_repr, wire_methods};
+use crate::bindings::core::table::PyArrowTable;
+use crate::bindings::macros::{
+    py_getters, serde_getters, serde_repr, tabular_methods, wire_methods,
+};
 use crate::bindings::pydoc::pydoc;
 use crate::errors::{statements_to_py, value_error};
 use finstack_quant_statements::source::{MappingDiff, SourceMapping, SourceTable};
@@ -145,10 +148,45 @@ serde_getters!(
         }
 );
 
+impl PySourceTable {
+    pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
+        let table = self.inner.to_table().map_err(statements_to_py)?;
+        PyArrowTable::from_envelope(&table)
+    }
+}
+
+tabular_methods!(
+    PySourceTable,
+    "SourceTable",
+    module = "finstack_quant.statements._source"
+);
+
+impl PyMappingDiff {
+    pub(crate) fn to_arrow_table(&self) -> PyResult<PyArrowTable> {
+        let table = self.inner.to_table().map_err(statements_to_py)?;
+        PyArrowTable::from_envelope(&table)
+    }
+}
+
+tabular_methods!(
+    PyMappingDiff,
+    "MappingDiff",
+    module = "finstack_quant.statements._source"
+);
+
 serde_repr!(PySourceMapping, "SourceMapping");
 
 #[pymethods]
 impl PySourceMapping {
+    #[new]
+    #[pyo3(signature = (mapping), text_signature = "(mapping)")]
+    fn new(py: Python<'_>, mapping: &Bound<'_, PyAny>) -> PyResult<Self> {
+        let inner: SourceMapping =
+            crate::bindings::json_bridge::py_to_serde(py, mapping, "source mapping")?;
+        inner.validate().map_err(statements_to_py)?;
+        Ok(Self { inner })
+    }
+
     #[doc = pydoc!("finstack_quant.statements._source", "SourceMapping.diff")]
     #[pyo3(text_signature = "($self, source)")]
     fn diff(&self, source: PyRef<'_, PySourceTable>) -> PyResult<PyMappingDiff> {

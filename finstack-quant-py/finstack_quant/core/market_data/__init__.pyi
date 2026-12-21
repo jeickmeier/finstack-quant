@@ -32,6 +32,7 @@ from finstack_quant.core.market_data._curves.hazard import HazardCurve as Hazard
 from finstack_quant.core.market_data._curves.credit import (
     BaseCorrelationCurve as BaseCorrelationCurve,
     CreditIndexData as CreditIndexData,
+    CreditIndexState as CreditIndexState,
 )
 from finstack_quant.core.market_data._curves.price import PriceCurve as PriceCurve
 from finstack_quant.core.market_data._curves.inflation import InflationCurve as InflationCurve
@@ -66,6 +67,7 @@ __all__ = [
     "ConvertedMoney",
     "Discounting",
     "CreditIndexData",
+    "CreditIndexState",
     "DiscountCurve",
     "ForwardCurve",
     "FxConversionPolicy",

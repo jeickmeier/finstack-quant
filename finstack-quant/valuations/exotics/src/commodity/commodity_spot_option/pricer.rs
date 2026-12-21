@@ -22,7 +22,9 @@ use finstack_quant_valuations_core::results::ValuationResult;
 ///
 /// This pricer is registered under `ModelKey::MonteCarloSchwartzSmith` and
 /// reports the estimator standard error, path counts, seed and time grid in
-/// `ValuationDetails::MonteCarlo`. Parameters come from registration, with
+/// `ValuationDetails::MonteCarlo`. The position estimate's standard error,
+/// 95% bounds and path counts are also published as the `mc_*` measures
+/// (`mc_stderr`, `mc_ci_95_low`, ...) every Monte Carlo pricer reports. Parameters come from registration, with
 /// the instrument path-count override taking precedence.
 pub struct CommoditySpotOptionMcPricer {
     mc_params: super::types::CommodityMcParams,
@@ -78,11 +80,17 @@ impl Pricer for CommoditySpotOptionMcPricer {
 
         let (pv, diagnostics) = option.price_mc(&mc_params, market, as_of)?;
 
-        let result = ValuationResult::stamped(option.id(), as_of, pv);
+        let mut result = ValuationResult::stamped(option.id(), as_of, pv);
         Ok(match diagnostics {
-            Some(details) => result.with_details(
-                finstack_quant_valuations_core::results::ValuationDetails::MonteCarlo(details),
-            ),
+            Some((details, estimate)) => {
+                finstack_quant_valuations_core::instruments::pricing::monte_carlo::attach_mc_diagnostics(
+                    &mut result,
+                    &estimate,
+                );
+                result.with_details(
+                    finstack_quant_valuations_core::results::ValuationDetails::MonteCarlo(details),
+                )
+            }
             None => result,
         })
     }

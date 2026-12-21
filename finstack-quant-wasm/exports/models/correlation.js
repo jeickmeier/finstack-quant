@@ -12,6 +12,7 @@ import * as wasm from '../../pkg/finstack_quant_wasm.js';
  */
 export const correlation = {
   creditExposure: wasm.creditExposure,
+  creditExposureOneFactor: wasm.creditExposureOneFactor,
   portfolioLossConfig: wasm.portfolioLossConfig,
   CopulaSpec: wasm.CopulaSpec,
   Copula: wasm.Copula,

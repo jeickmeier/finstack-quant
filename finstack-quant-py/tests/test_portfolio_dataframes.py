@@ -1306,14 +1306,16 @@ def test_portfolio_metrics_to_dataframe_is_aggregated_table() -> None:
         "positions_degraded",
         "positions_inapplicable",
         "values_skipped",
-        "basis",
+        "aggregation",
+        "shock",
         "currency",
         "theta_period_days",
         "missing_positions",
         "complete",
     ]
     assert df["complete"].all()
-    assert json.loads(df.iloc[1]["basis"])["shock"] == "direct_rate"
+    assert df.iloc[1]["shock"] == "direct_rate"
+    assert df.iloc[1]["aggregation"] == "native_money"
     assert len(df) == 2
     assert list(df["metric_id"]) == ["pv_base", "dv01"]
 
@@ -1323,7 +1325,7 @@ def test_portfolio_metrics_to_position_dataframe_is_long_format() -> None:
     df = _portfolio_metrics().to_position_table().to_pandas()
 
     assert isinstance(df, pd.DataFrame)
-    assert list(df.columns) == ["metric_id", "position_id", "currency", "value", "unit", "basis"]
+    assert list(df.columns) == ["metric_id", "position_id", "currency", "value", "unit", "aggregation", "shock"]
     assert len(df) == 3
     assert list(df["position_id"]) == ["P1", "P1", "P2"]
     assert df[df["position_id"] == "P2"].iloc[0]["currency"] == "EUR"

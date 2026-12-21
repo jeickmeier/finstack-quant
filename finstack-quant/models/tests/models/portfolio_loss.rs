@@ -654,3 +654,20 @@ fn tranche_statistics_reject_invalid_boundaries_and_pool_notional() {
         assert!(pool.tranche_loss_statistics(0.0, 3.0, notional).is_err());
     }
 }
+
+#[test]
+fn one_factor_exposure_loads_root_asset_correlation() {
+    // Asset correlation 0.25 is a single loading of exactly 0.5.
+    let built = CreditExposure::one_factor("NAME-1", 1_000_000.0, 0.02, 0.6, 0.25)
+        .expect("valid correlation");
+    assert_eq!(built, exposure("NAME-1", 1_000_000.0, 0.02, 0.6, vec![0.5]));
+    assert_eq!(
+        CreditExposure::one_factor("NAME-2", 1.0, 0.02, 0.6, 1.0)
+            .expect("unit correlation")
+            .factor_loadings,
+        vec![1.0]
+    );
+    for invalid in [-0.1, 1.1, f64::INFINITY] {
+        assert!(CreditExposure::one_factor("NAME-3", 1.0, 0.02, 0.6, invalid).is_err());
+    }
+}

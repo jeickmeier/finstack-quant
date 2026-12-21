@@ -1,4 +1,4 @@
-//! Instrument and structured-credit correlation shock application.
+//! Instrument, structured-credit correlation and structured-credit assumption shock application.
 
 use crate::adapters::instruments::{
     InstrumentFilter, InstrumentShockOutcome, ShockKind, apply_instrument_shock,
@@ -55,6 +55,18 @@ pub(super) fn apply_instrument_operation(
             *delta_pts,
             inventory(instruments)?,
         ),
+        OperationSpec::StructuredCreditAssumptions {
+            prepayment_spec,
+            default_spec,
+            recovery_spec,
+        } => apply_credit_assumptions(
+            CreditAssumptions {
+                prepayment_spec: prepayment_spec.as_ref(),
+                default_spec: default_spec.as_ref(),
+                recovery_spec: recovery_spec.as_ref(),
+            },
+            inventory(instruments)?,
+        )?,
         _ => return Ok(None),
     };
     Ok(Some(outcome))
@@ -137,4 +149,64 @@ fn apply_correlation_shock(
         changed_indices,
         warnings,
     }
+}
+
+/// Replacement collateral assumptions carried by
+/// [`OperationSpec::StructuredCreditAssumptions`].
+struct CreditAssumptions<'a> {
+    prepayment_spec: Option<&'a finstack_quant_cashflows::builder::PrepaymentModelSpec>,
+    default_spec: Option<&'a finstack_quant_cashflows::builder::DefaultModelSpec>,
+    recovery_spec: Option<&'a finstack_quant_cashflows::builder::RecoveryModelSpec>,
+}
+
+impl CreditAssumptions<'_> {
+    /// Copy `deal` with every supplied assumption replaced.
+    fn applied_to(&self, deal: &StructuredCredit) -> StructuredCredit {
+        let mut deal = deal.clone();
+        if let Some(spec) = self.prepayment_spec {
+            deal.credit_model.prepayment_spec = spec.clone();
+        }
+        if let Some(spec) = self.default_spec {
+            deal.credit_model.default_spec = spec.clone();
+        }
+        if let Some(spec) = self.recovery_spec {
+            deal.credit_model.recovery_spec = spec.clone();
+        }
+        deal
+    }
+}
+
+/// Replace the collateral assumptions of every structured-credit deal and note.
+///
+/// A note is rebuilt on its re-assumed deal, keeping its identifier and
+/// tranche. Instruments of other types are left untouched; a scenario that
+/// reaches none warns.
+fn apply_credit_assumptions(
+    assumptions: CreditAssumptions<'_>,
+    instruments: &mut [Box<dyn Instrument>],
+) -> Result<InstrumentShockOutcome> {
+    use finstack_quant_valuations::instruments::fixed_income::structured_credit::StructuredCreditTranche;
+    let mut changed_indices = Vec::new();
+    for (index, inst) in instruments.iter_mut().enumerate() {
+        if let Some(deal) = inst.as_any_mut().downcast_mut::<StructuredCredit>() {
+            *deal = assumptions.applied_to(deal);
+        } else if let Some(note) = inst.as_any_mut().downcast_mut::<StructuredCreditTranche>() {
+            *note = note
+                .with_deal(assumptions.applied_to(note.deal()))
+                .map_err(|error| crate::error::Error::Validation(error.to_string()))?;
+        } else {
+            continue;
+        }
+        changed_indices.push(index);
+    }
+    let warnings = if changed_indices.is_empty() {
+        vec![Warning::StructuredCreditAssumptionsNoMatch]
+    } else {
+        Vec::new()
+    };
+    Ok(InstrumentShockOutcome {
+        count: changed_indices.len(),
+        changed_indices,
+        warnings,
+    })
 }

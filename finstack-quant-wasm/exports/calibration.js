@@ -63,6 +63,7 @@ export const calibration = {
   validateCalibration: wasm.validateCalibration,
   dryRun: wasm.dryRun,
   calibrateBermudanLmmBaseVol: wasm.calibrateBermudanLmmBaseVol,
+  quoteCoordinates: wasm.quoteCoordinates,
   calibrationEnvelopeContentHash: wasm.calibrationEnvelopeContentHash,
   calibrationEnvelopeWithoutQuote: wasm.calibrationEnvelopeWithoutQuote,
   calibrationEnvelopeBumpQuotesBp: wasm.calibrationEnvelopeBumpQuotesBp,

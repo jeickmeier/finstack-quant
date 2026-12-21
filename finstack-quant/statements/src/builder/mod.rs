@@ -11,5 +11,5 @@ mod tests;
 mod validation;
 
 pub use mixed::MixedNodeBuilder;
-pub use model_builder::ModelBuilder;
+pub use model_builder::{ModelBuilder, ObservationUnits};
 pub(crate) use validation::validate_node_id;

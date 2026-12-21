@@ -104,6 +104,42 @@ class CreditScoringModel(_FactoryOnly):
         ...
 
     @staticmethod
+    def ohlson_o(price_level_index: float) -> CreditScoringModel:
+        """Elect Ohlson's O-score, a nine-predictor logistic model with an implied PD.
+
+        It reads ``total_assets``, ``total_liabilities``, ``working_capital``,
+        ``current_assets``, ``current_liabilities`` and
+        ``funds_from_operations``, and ``net_income`` for the year ending at
+        the scored period and for the year before, so the statement must hold
+        two complete years. Its size predictor is
+        ``ln(total_assets / price_level_index)`` with total assets in
+        statement currency units. Ohlson (1980) deflated assets by the GNP
+        price-level index (1968 = 100); the published coefficients, zones and
+        probability assume that scale, so another index or unit shifts the
+        score by a constant and the probability is then not calibrated.
+
+        This method does not raise; :func:`score_statement` rejects an index
+        that is not positive and finite.
+
+        Parameters
+        ----------
+        price_level_index : float
+            Positive finite divisor of total assets in the size predictor.
+
+        Returns
+        -------
+        CreditScoringModel
+            A model that reads its inputs from two years of statement observations.
+
+        Examples
+        --------
+        >>> from finstack_quant.statements_analytics import CreditScoringModel
+        >>> isinstance(CreditScoringModel.ohlson_o(100.0), CreditScoringModel)
+        True
+        """
+        ...
+
+    @staticmethod
     def zmijewski() -> CreditScoringModel:
         """Elect the Zmijewski accounting-ratio probit model.
 
@@ -187,7 +223,10 @@ def score_statement(
     add ``working_capital``, ``retained_earnings`` and ``ebit``; the original
     Z-score and Z-prime add ``revenue``; every Altman model but the original
     Z-score adds ``total_equity`` as book equity. Zmijewski adds
-    ``net_income``, ``current_assets`` and ``current_liabilities``.
+    ``net_income``, ``current_assets`` and ``current_liabilities``. Ohlson adds
+    ``working_capital``, ``current_assets``, ``current_liabilities``,
+    ``funds_from_operations`` and ``net_income`` for the twelve months before
+    the scored window as well.
 
     Parameters
     ----------

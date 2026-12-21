@@ -41,6 +41,15 @@ impl PyRecoveryWaterfallReport {
     }
 }
 
+#[pymethods]
+impl PyRecoveryWaterfallReport {
+    #[doc = pydoc!("finstack_quant.statements_analytics._recovery_waterfall", "RecoveryWaterfallReport.cases_table")]
+    #[pyo3(text_signature = "($self)")]
+    fn cases_table(&self) -> PyResult<PyArrowTable> {
+        PyArrowTable::from_envelope(&self.inner.cases_table())
+    }
+}
+
 tabular_methods!(
     PyRecoveryWaterfallReport,
     "RecoveryWaterfallReport",

@@ -542,6 +542,44 @@ pub fn native_pv_by_period(
     to_js_value(&envelope.native_pv_by_period(&periods).map_err(to_js_err)?)
 }
 
+/// Total cash of the selected kinds paid after `start` and up to and including `end`.
+///
+/// Free-function twin of Python `InstrumentCashflowEnvelope.cash_amount` (Rust
+/// `InstrumentCashflowEnvelope::cash_amount`). Amounts are the rows' signed, undiscounted
+/// `amount` from the holder's perspective, before FX and scenario price shocks; model recovery never counts.
+/// @param envelope - `InstrumentCashflowEnvelope` returned by `instrumentCashflows`, as an object or JSON.
+/// @param kinds - Cashflow kind labels to add, at least one, e.g. `["commitment_fee", "facility_fee"]`.
+/// @param start - ISO-8601 exclusive start of the payment window.
+/// @param end - ISO-8601 inclusive end of the payment window, after `start`.
+/// @returns `Money` total in the selected flows' currency, or zero in the envelope's currency when no flow is selected.
+/// @throws Error - Throws a `validation` error if the envelope is malformed, `kinds` is empty or holds an unknown label, `end` is not after `start`, or the selected flows mix currencies.
+#[wasm_bindgen(js_name = cashAmount, unchecked_return_type = "Money")]
+pub fn cash_amount(
+    #[wasm_bindgen(
+        unchecked_param_type = "generated.valuations.InstrumentCashflowEnvelope | string"
+    )]
+    envelope: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "readonly string[]")] kinds: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "string")] start: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "string")] end: JsValue,
+) -> Result<JsValue, JsValue> {
+    let envelope: finstack_quant_valuations::instruments::cashflow_export::InstrumentCashflowEnvelope =
+        crate::utils::input::from_js_json(&envelope, "envelope")?;
+    let kinds = crate::utils::input::js_string_seq(&kinds, "kinds")?
+        .iter()
+        .map(|kind| kind.parse::<finstack_quant_core::cashflow::CFKind>())
+        .collect::<finstack_quant_core::Result<Vec<_>>>()
+        .map_err(to_js_err)?;
+    let total = envelope
+        .cash_amount(
+            &kinds,
+            crate::utils::wire::js_date(&start, "start")?,
+            crate::utils::wire::js_date(&end, "end")?,
+        )
+        .map_err(to_js_err)?;
+    to_js_value(&total)
+}
+
 /// Calendar-year ladders of a cashflow envelope, one per row currency.
 ///
 /// Free-function twin of Python `InstrumentCashflowEnvelope.calendar_year_ladder_by_currency`

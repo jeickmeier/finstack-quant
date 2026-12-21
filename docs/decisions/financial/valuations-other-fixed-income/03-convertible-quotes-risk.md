@@ -1,5 +1,19 @@
 # VALUATIONS-OTHER-FIXED-INCOME-03: Convertible inverse quotes, sensitivities and spot regimes
 
+> **Amended 2026-12-21 (owner: "add a JTD for all credit risky instruments").**
+> `jump_to_default` is registered for `ConvertibleBond`, in currency, for the
+> whole notional, from the holder's side: `R × N_rec − PV`. `R` is the
+> instrument's `recovery_rate`, the one the defaultable-equity (`tree`) lattice
+> pays. `N_rec` is the outstanding principal after events dated `as_of`
+> (capitalized PIK included, prior amortization excluded); the `recovery_basis`
+> of a recorded exercise awaiting delivery (zero once delivered); the pending
+> redemption of a matured contract; zero after a mandatory conversion date.
+> The share price jumps to zero on default, as in the lattice, so the
+> conversion right adds nothing to the post-default value. The metric is an
+> error under `tsiveriotis_fernandes` (no default event: recovery is inside a
+> blended spread) and without a `credit_curve_id`, never a zero. Code:
+> `finstack-quant/valuations/fixed-income/src/convertible/metrics/default_risk.rs`.
+
 - **Decision status:** Accepted 2026-11-14 — full checked convertible quotes and risk package, including separate OAS and implied hazard-spread fits.
 - **Audit date/source:** 2026-11-05; `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - **Implementation status:** Reconciliation pending. The observed entry points and kernels are described below.

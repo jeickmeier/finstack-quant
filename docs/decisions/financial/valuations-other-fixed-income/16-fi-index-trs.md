@@ -1,5 +1,14 @@
 # VALUATIONS-OTHER-FIXED-INCOME-16: Fixed-income index TRS carry returns and duration risk proxy
 
+> **Amended 2026-12-21 (owner: "add a JTD for all credit risky instruments").**
+> `jump_to_default` is deliberately not registered for the fixed-income index
+> TRS. Its credit exposure is a spread-duration proxy on an index of many
+> issuers with no default model, so there is no reference entity whose
+> default the pricer could apply. A direct request (`price_instrument`) fails
+> with "not applicable to instrument type"; a portfolio valuation lists the
+> position under its inapplicable metrics. The metric registry snapshot
+> (`valuations/tests/data/registry_snapshot.json`) pins the absence.
+
 - **Decision status:** Accepted 2026-11-14 — complete fixed-income index TRS package.
 - **Audit date/source:** 2026-11-05; `7e82fd03ad98346727769e88dd5ac5d84b56e9fc`.
 - **Implementation status:** Observed in the entry points and kernels linked below. Reconciliation to the accepted contract is pending.

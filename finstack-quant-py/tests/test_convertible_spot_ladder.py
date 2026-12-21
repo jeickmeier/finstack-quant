@@ -120,3 +120,28 @@ def test_rows_follow_the_selected_model() -> None:
 
     with pytest.raises(ValueError, match="tsiveriotis_fernandes"):
         convertible_spot_ladder(bond, market, AS_OF, [100.0], model="hull_white_1f")
+
+
+def test_hedge_columns_are_set_at_the_market_share_price() -> None:
+    ladder = convertible_spot_ladder(_bond(), _market(100.0), AS_OF, [90.0, 100.0, 110.0])
+    below, market_row, above = ladder.rows
+    assert (market_row.pnl, market_row.hedge_pnl, market_row.hedged_pnl) == (0.0, 0.0, 0.0)
+    for row in (below, above):
+        assert row.pnl == row.price - market_row.price
+        assert row.hedge_pnl == -market_row.delta * (row.spot - 100.0)
+        assert row.hedged_pnl > 0.0  # a convex convertible gains on both moves once hedged
+    table = ladder.to_pandas()
+    assert list(table.columns[-3:]) == ["pnl", "hedge_pnl", "hedged_pnl"]
+
+
+def test_change_from_is_the_row_by_row_difference() -> None:
+    bond = _bond()
+    spots = [50.0, 150.0]
+    before = convertible_spot_ladder(bond, _market(100.0), AS_OF, spots)
+    after = convertible_spot_ladder(bond, _market(100.0).insert_price("TECH-VOL", 0.40), AS_OF, spots)
+    change = after.change_from(before).to_pandas()
+    assert list(change["spot"]) == spots
+    assert list(change["price_change"]) == [a.price - b.price for a, b in zip(after.rows, before.rows, strict=True)]
+    assert list(change["conversion_value_change"]) == [0.0, 0.0]
+    with pytest.raises(ValueError, match="same share prices"):
+        after.change_from(convertible_spot_ladder(bond, _market(100.0), AS_OF, [50.0]))

@@ -87,6 +87,12 @@ pub struct CorporateValuationResult {
     /// deserialized from JSON written before this field existed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub terminal_discount_years: Option<f64>,
+    /// Terminal value over the trailing-year metric of
+    /// [`DcfOptions::exit_multiple_metric_node`] ending at the last forecast
+    /// boundary: the exit multiple the terminal value implies, whatever the
+    /// terminal method. `None` when no metric node was elected.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub implied_exit_multiple: Option<f64>,
     /// Gross debt, cash, preferred equity, minority interest, non-operating
     /// assets and named adjustments, in model currency.
     /// An authored flat net debt amount is recorded as debt with zero cash.
@@ -143,6 +149,7 @@ impl CorporateValuationResult {
                 cell("total_debt", bridge.map(|bridge| bridge.total_debt)),
                 cell("cash", bridge.map(|bridge| bridge.cash)),
                 cell("terminal_discount_years", self.terminal_discount_years),
+                cell("implied_exit_multiple", self.implied_exit_multiple),
             ],
             Default::default(),
         )
@@ -263,8 +270,9 @@ pub struct DcfOptions {
     /// When `Some`, sum contiguous actual and forecast periods over the year ending
     /// at the last forecast boundary. Values must be finite and monetary. Missing
     /// history or a partial boundary requires an explicit annual metric. When `None`, the
-    /// spec's explicit `terminal_metric` is used. Ignored for Gordon
-    /// Growth and H-Model terminals.
+    /// spec's explicit `terminal_metric` is used. For Gordon Growth and
+    /// H-Model terminals the node does not price the terminal value; it only
+    /// sets [`CorporateValuationResult::implied_exit_multiple`].
     pub exit_multiple_metric_node: Option<String>,
 }
 

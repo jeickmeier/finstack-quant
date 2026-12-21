@@ -29,6 +29,19 @@ py_getters!(PyImCollateralResult("ImCollateralResult", module = "finstack_quant.
     segregated -> bool = s.inner.segregated;
 });
 
+impl PyImCollateralResult {
+    pub(crate) fn to_arrow_table(&self) -> PyResult<crate::bindings::core::table::PyArrowTable> {
+        let table = self.inner.to_table().map_err(core_to_py)?;
+        crate::bindings::core::table::PyArrowTable::from_envelope(&table)
+    }
+}
+
+crate::bindings::macros::tabular_methods!(
+    PyImCollateralResult,
+    "ImCollateralResult",
+    module = "finstack_quant.margin._types.enums"
+);
+
 #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._types.enums", "ImMethodology")]
 #[pyclass(
     name = "ImMethodology",

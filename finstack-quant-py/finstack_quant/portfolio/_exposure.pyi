@@ -41,7 +41,7 @@ class ExposureCashVm:
     >>> from finstack_quant.core.money import Money
     >>> from finstack_quant.margin import CsaSpec
     >>> from finstack_quant.portfolio import ExposureCashVm
-    >>> vm = ExposureCashVm(terms=CsaSpec.usd_regulatory(), opening_settled=Money(0, "USD"))
+    >>> vm = ExposureCashVm(terms=CsaSpec.usd_regulatory("USD-OIS"), opening_settled=Money(0, "USD"))
     """
 
     @staticmethod
@@ -70,7 +70,7 @@ class ExposureCashVm:
         >>> from finstack_quant.portfolio import ExposureCashVm
         >>> from finstack_quant.core.money import Money
         >>> from finstack_quant.margin import CsaSpec
-        >>> vm = ExposureCashVm(terms=CsaSpec.usd_regulatory(), opening_settled=Money(-200, "USD"))
+        >>> vm = ExposureCashVm(terms=CsaSpec.usd_regulatory("USD-OIS"), opening_settled=Money(-200, "USD"))
         >>> ExposureCashVm.from_json(vm.to_json()).to_json() == vm.to_json()
         True
         """

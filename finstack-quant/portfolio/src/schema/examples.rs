@@ -467,9 +467,11 @@ pub(super) fn factor_brinson_result() -> Result<Vec<Value>> {
 
 pub(super) fn twrr_period() -> Result<Vec<Value>> {
     example_from_json::<crate::performance::TwrrPeriod>(json!({
+        "start": "2024-01-01",
+        "end": "2024-03-31",
         "beginning_market_value": 1_000_000.0,
         "ending_market_value": 1_062_000.0,
-        "cashflows": [{"amount": 50_000.0, "fraction_of_period_remaining": 0.5}]
+        "cashflows": [{"date": "2024-02-15", "amount": 50_000.0}]
     }))
 }
 
@@ -743,7 +745,7 @@ pub(super) fn market_factor_key() -> Result<Vec<Value>> {
 }
 
 fn scenario_pnl() -> Value {
-    json!({"total": usd("-425.25"), "by_position": {"POS_001": usd("-425.25")}})
+    json!({"total": usd("-425.25"), "by_position": {"POS_001": usd("-425.25")}, "base_value": usd("1000000")})
 }
 
 pub(super) fn scenario_pnl_batch_item() -> Result<Vec<Value>> {
@@ -842,6 +844,8 @@ pub(super) fn factor_pnl_profile() -> Result<Vec<Value>> {
         "factor_id": "USD-RATES",
         "position_ids": ["POS_001", "POS_002"],
         "shifts": [-1.0, 0.0, 1.0],
+        "bump_size": 1.0,
+        "bump_units": "rate_bp",
         "position_pnls": [[4_612.0, 7_431.0], [0.0, 0.0], [-4_588.0, -7_369.0]]
     }))
 }

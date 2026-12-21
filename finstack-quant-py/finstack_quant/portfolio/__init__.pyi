@@ -73,6 +73,7 @@ from finstack_quant.portfolio._scenarios import (
     ScenarioRevalueView as ScenarioRevalueView,
     apply_scenario_and_revalue as apply_scenario_and_revalue,
     attribute_scenario_pnl as attribute_scenario_pnl,
+    historical_risk_source as historical_risk_source,
     scenario_pnl as scenario_pnl,
 )
 from finstack_quant.portfolio._allocation import (
@@ -305,6 +306,7 @@ __all__ = [
     "rebalance_from_spec",
     "replay_portfolio",
     "scenario_pnl",
+    "historical_risk_source",
     "schema",
     "twrr_linked",
     "twrr_modified_dietz",
