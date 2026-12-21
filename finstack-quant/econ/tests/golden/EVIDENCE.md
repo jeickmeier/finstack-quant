@@ -51,7 +51,7 @@ The Rust test permits rounding of the standard error and variance up to
 a relative difference of 1e−11 in the implied standard error, and rejects
 a relative change of 1e−6. Prediction uses the covariance itself.
 
-The [policy notebook](../../../../finstack-quant-py/examples/notebooks/07_advanced_quant/policy_studies.ipynb)
+The [policy notebook](../../../../finstack-quant-py/examples/notebooks/08_econometrics/policy_effects.ipynb)
 covers three additional parts of the inventory. For S13.6 (D174) it
 reloads the panel IV result from JSON, verifies it against the registered
 schema and exports a CSV retaining fitted coefficient order. For S13.7
@@ -135,7 +135,7 @@ for the two large panel designs.
 
 The [Rust example](../../examples/vintage_forecast.rs),
 [WASM example](../../../../finstack-quant-wasm/examples/vintage-forecast.mjs) and
-[Python notebook](../../../../finstack-quant-py/examples/notebooks/07_advanced_quant/vintage_forecast.ipynb)
+[Python notebook](../../../../finstack-quant-py/examples/notebooks/08_econometrics/vintage_forecast.ipynb)
 use a [shared monthly study](vintages.json) with three information sets
 and one subsequent observation for scoring. For S9.9 (D078) the first
 vintage aligns AR(1), BIC-selected VAR and Kalman forecasts on December

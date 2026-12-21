@@ -13,11 +13,11 @@ specification fields retain their Rust names.
 
 To choose an estimator or pass a real fit between the three languages,
 follow the [installation and replay guide](examples/README.md).
-The [Econ notebook guide](../../finstack-quant-py/examples/notebooks/07_advanced_quant/econ/README.md)
+The [Econ notebook guide](../../finstack-quant-py/examples/notebooks/08_econometrics/README.md)
 maps every public operation to a runnable Jupyter example. Start with
-[borrower credit](../../finstack-quant-py/examples/notebooks/07_advanced_quant/econ/borrower_credit.ipynb)
+[borrower credit](../../finstack-quant-py/examples/notebooks/08_econometrics/borrower_credit.ipynb)
 for loan exits and rating changes or
-[selection and rotation](../../finstack-quant-py/examples/notebooks/07_advanced_quant/econ/selection_and_rotation.ipynb)
+[selection and rotation](../../finstack-quant-py/examples/notebooks/08_econometrics/selection_and_rotation.ipynb)
 for investable returns.
 For an economic scenario and its effect on an issuer, start with
 [quarterly borrower forecasts](#quarterly-borrower-forecasts).
@@ -239,7 +239,7 @@ Real held-out observations are required to assess investment usefulness.
 
 ### Performance and spread studies
 
-The [Python notebook](../../finstack-quant-py/examples/notebooks/07_advanced_quant/finance_research.ipynb),
+The [Python notebook](../../finstack-quant-py/examples/notebooks/08_econometrics/selection_and_rotation.ipynb),
 [Rust example](../examples/finance_research.rs) and
 [TypeScript example](../../finstack-quant-wasm/examples/finance-research.ts)
 run the same four studies with [synthetic data](examples/finance_research.json).
@@ -413,7 +413,7 @@ full schedule starts in 2018 and requests 199 simulations. A shorter
 schedule can change the history available for combination weights.
 
 Follow the workflow in the
-[Python notebook](../../finstack-quant-py/examples/notebooks/07_advanced_quant/quarterly_borrower.ipynb).
+[Python notebook](../../finstack-quant-py/examples/notebooks/08_econometrics/quarterly_borrower.ipynb).
 For the [browser example](../../finstack-quant-wasm/tests/browser/quarterly-borrower.html),
 serve the workspace root over loopback after building the WASM package.
 The page runs the example in a worker. Append `?full` to its URL for the
@@ -589,7 +589,7 @@ Run `cargo run -p finstack-quant-econ --example policy_studies` at the
 workspace root. The [Rust example](examples/policy_studies.rs) compares
 within OLS (4) with IV (3), reports event effects of 6, 8 and 6 with a
 treated-cell mean of 6.8, and recovers sharp and fuzzy cutoff effects of
-5 and 4. Companion examples are the [Python notebook](../../finstack-quant-py/examples/notebooks/07_advanced_quant/policy_studies.ipynb)
+5 and 4. Companion examples are the [Python notebook](../../finstack-quant-py/examples/notebooks/08_econometrics/policy_effects.ipynb)
 and the [TypeScript study](../../finstack-quant-wasm/examples/econ-policy-studies.ts).
 The notebook plots event effects and cohort support. Each group in this example
 has one entity, so Econ withholds estimated intervals and reports the reason
@@ -619,7 +619,7 @@ The survey changes the estimate by its surprise multiplied by the Kalman
 gain. December output of 0.4030% arrives on January 9 and is kept out of
 the fits. One observation illustrates how to score forecasts from a common
 date. It provides little evidence about which model will forecast best.
-The [Python notebook](../../finstack-quant-py/examples/notebooks/07_advanced_quant/vintage_forecast.ipynb) plots
+The [Python notebook](../../finstack-quant-py/examples/notebooks/08_econometrics/vintage_forecast.ipynb) plots
 the changes and distinguishes uncertainty about the latent state from
 uncertainty about the next release.
 

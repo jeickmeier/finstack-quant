@@ -26,7 +26,7 @@ neither completeness nor statistical equivalence.
 | **Total** | **338** | **57** | **281** |
 
 The [22 operations](EVIDENCE.md#case-map) cite 49 distinct IDs. The
-[policy notebook](../../../../finstack-quant-py/examples/notebooks/07_advanced_quant/policy_studies.ipynb)
+[policy notebook](../../../../finstack-quant-py/examples/notebooks/08_econometrics/policy_effects.ipynb)
 adds D174 and D177 and also exercises D161. The [vintage study](EVIDENCE.md#forecast-vintages)
 adds D078 and D109. The [installation and replay guide](../../examples/README.md)
 adds D188, D189, D191 and D192. Together these reference 32 manual pages and

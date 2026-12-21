@@ -5,9 +5,6 @@
 site = [
   { notebook = "04_statement_modeling/source_to_standard.ipynb", cell = "source-mapping", rule = "json-round-trip", count = 1, reason = "a source mapping is the saved JSON record the lesson is about, completed from the suggestions and parsed: SourceMapping has no constructor" },
   { notebook = "06_scenarios/scenarios_and_stress_testing.ipynb", cell = "typed_op_demo", rule = "json-round-trip", count = 1, reason = "the cell shows the wire format on purpose: one scenario written as a raw document and parsed, beside the same scenario from the typed builders" },
-  { notebook = "07_advanced_quant/correlation_and_credit_models.ipynb", cell = "base-correlation-quote", rule = "shared-read", count = 1, reason = "reads `_shared`; its inputs move onto the page when this notebook is reworked" },
-  { notebook = "07_advanced_quant/margin_collateral_and_xva.ipynb", cell = "1ffaada7", rule = "shared-read", count = 2, reason = "reads `_shared`; its inputs move onto the page when this notebook is reworked" },
-  { notebook = "07_advanced_quant/margin_collateral_and_xva.ipynb", cell = "acme-quote-grid", rule = "shared-read", count = 2, reason = "reads `_shared`; its inputs move onto the page when this notebook is reworked" },
   { notebook = "08_capstone/end_to_end_credit_portfolio_workflow.ipynb", cell = "07ef3398", rule = "shared-read", count = 2, reason = "reads `_shared`; its inputs move onto the page when this notebook is reworked" },
   { notebook = "08_capstone/end_to_end_credit_portfolio_workflow.ipynb", cell = "c1cd8ca9", rule = "shared-read", count = 2, reason = "reads `_shared`; its inputs move onto the page when this notebook is reworked" },
   { notebook = "08_capstone/end_to_end_credit_portfolio_workflow.ipynb", cell = "c2a5c707", rule = "shared-read", count = 5, reason = "reads `_shared`; its inputs move onto the page when this notebook is reworked" },

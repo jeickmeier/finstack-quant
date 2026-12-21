@@ -204,10 +204,7 @@ Deep dives:
 | [Instrument metrics](02_pricing/instrument_metrics.ipynb) | Compare clean and dirty prices, carry, Greeks, two-factor repricing grids and calendar futures strips |
 | [Composite risk](02_pricing/composite_risk.ipynb) | Change a bond hedge and compare net carry, theta, breakeven and the tail of the combined P&L distribution |
 | [Breakeven](02_pricing/breakeven.ipynb) | Find the spread, rate, FX, NAV or discount-rate move that offsets a position's carry |
-| [Option time decay and model risk](02_pricing/derivative_diagnostics.ipynb) | Reconcile cap and CDS option theta, then examine vanna and volga on a range accrual |
 | [Spot and rate shock ladders](02_pricing/risk_ladders.ipynb) | Reprice an equity option and a bond across shocks and inspect P&L, delta and gamma |
-| [Option trees and exercise](02_pricing/option_diagnostics.ipynb) | Trace American exercise, node values, conditional probabilities, callable bonds, FX smiles and discounted outcomes |
-| [Model dynamics](02_pricing/model_dynamics.ipynb) | Follow joint Heston states, mean reversion, observation counts and early exercise along pricing paths |
 
 Deep dives:
 
@@ -288,32 +285,29 @@ markets, portfolios, reporting, or the capstone workflow.
 
 | Path | Topics |
 |------|--------|
-| `monte_carlo_simulation.ipynb` | Canonical Monte Carlo pricers and Black-Scholes benchmarks |
-| `correlation_and_credit_models.ipynb` | Copulas, recovery models, factor models, correlated Bernoulli |
-| `margin_collateral_and_xva.ipynb` | CSA specs, VM/IM, XVA, collateral analytics |
-| `regulatory_capital.ipynb` | FRTB SA, SA-CCR, initial-margin methodologies |
-| [Policy studies](07_advanced_quant/policy_studies.ipynb) | Pooled and panel IV, GMM, residual dependence, staggered adoption, cutoff effects and validation of saved estimates |
-| [Econometric diagnostics](07_advanced_quant/econometric_diagnostics.ipynb) | Growth shocks, survey releases, forecast errors, sector demand, principal components and volatility |
-| [Financial research](07_advanced_quant/finance_research.ipynb) | Simultaneous strategy tests, frozen credit hedges, signal decay and one-period VaR and ES backtesting |
-| [Forecast vintages](07_advanced_quant/vintage_forecast.ipynb) | Forecast revisions, survey news and a common holdout for ARIMA, VAR and Kalman models |
-| [Quarterly borrower forecasts](07_advanced_quant/quarterly_borrower.ipynb) | Replay dated filings and guidance, compare downside cash flows, and explain changes and misses for Juniper Packaging |
+| [Monte Carlo simulation](07_advanced_quant/monte_carlo_simulation.ipynb) | Prices as expectations, standard errors and convergence, antithetics, paths and payoffs, LSMC exercise |
+| [Correlation and credit models](07_advanced_quant/correlation_and_credit_models.ipynb) | Joint default, conditional PD under Gaussian and Student-t copulas, checking and repairing a correlation matrix |
+| [Margin and exposure](07_advanced_quant/margin_and_exposure.ipynb) | Exposure profiles, margin calls, portfolio margin, FRTB and SA-CCR side by side |
+| [Collateral and initial margin](07_advanced_quant/collateral_and_initial_margin.ipynb) | CSA terms, variation margin with threshold and MTA, haircuts, SIMM and schedule IM, funding cost |
+| [XVA](07_advanced_quant/xva.ipynb) | Simulated exposure, CVA, DVA, FVA and MVA, the effect of daily VM and of IM |
+| [Regulatory capital](07_advanced_quant/regulatory_capital.ipynb) | FRTB standardised charges and scenarios, SA-CCR EAD, initial-margin methodologies |
+| [FRTB from quotes](07_advanced_quant/frtb_from_quotes.ipynb) | GIRR and CSR delta from quote bumps on fitted curves, mapping a book to FRTB buckets |
 
 Deep dives:
 
-- The [Econ notebook guide](07_advanced_quant/econ/README.md) maps all public
-  operations to worked examples. Follow the borrower, investment or economic
-  research path, or search for a Python function by name.
-- [Pricing paths and exercise decisions](07_advanced_quant/monte_carlo/pricing_capture.ipynb)
-  charts spot, variance, discounted payoffs, early exercise, utilization, dated cashflows
-  and a three-step put lattice from live pricing runs.
-- The other four notebooks in `monte_carlo/` cover Black-Scholes benchmarks, stochastic
-  processes for equity and rates, discretization schemes (Euler, Milstein,
-  exact GBM), exotic payoffs (European, Asian, American via LSMC).
-- `correlation/` (4): portfolio default simulation, recovery modeling and tail
-  risk, CLO tranche modeling, structural credit models (Merton equity ↔
-  credit).
+- `monte_carlo/` (7): option Greeks by method, discretization schemes, stochastic
+  processes, path-dependent options, American options by LSMC, quanto options, and
+  pricing paths and exercise decisions captured from live runs.
+- `correlation/` (4): portfolio default simulation, recovery modeling, CLO tranche
+  modeling, structural credit models.
 
-## Level 8 — Capstone (`08_capstone/`)
+## Level 8 — Econometrics (`08_econometrics/`)
+
+The [econometrics guide](08_econometrics/README.md) maps every public `econ`
+operation to a worked example: borrower credit and financial statements, markets
+and allocation, and macroeconomics and policy.
+
+## Capstone (`08_capstone/`)
 
 | Path | Topics |
 |------|--------|
@@ -336,7 +330,7 @@ Use the [chart guide](../../finstack_quant/reporting/README.md) to find the func
 
 ## Further chart examples
 
-- [Derivatives and simulation](02_pricing/derivative_diagnostics.ipynb) and [CLO](02_pricing/structured/clo.ipynb)
+- [Monte Carlo simulation](07_advanced_quant/monte_carlo_simulation.ipynb) and [CLO](02_pricing/structured/clo.ipynb)
 - [Curve fitting](03_analytics/curve_fitting.ipynb) and [feature transforms](03_analytics/feature_transforms.ipynb)
 - [ECL](04_statement_modeling/models/ecl_ifrs9_and_cecl.ipynb) and [debt waterfall](04_statement_modeling/models/debt_waterfall.ipynb)
 - [Econometrics](07_advanced_quant/econometric_diagnostics.ipynb) and [margin, XVA and regulatory risk](07_advanced_quant/margin_and_exposure.ipynb)

@@ -98,6 +98,7 @@ notebooks = [
   "02_pricing/credit/credit_index_and_options",
   "02_pricing/credit/term_loans",
   "02_pricing/credit/revolvers",
+  "02_pricing/credit/index_tranches_and_base_correlation",
 ]
 
 [[level.group]]
@@ -121,14 +122,6 @@ notebooks = [
   "02_pricing/equity/equity_linked_notes",
   "02_pricing/equity/variance_and_vix",
   "02_pricing/equity/total_return_swaps",
-]
-
-[[level.group]]
-title = "Option diagnostics"
-notebooks = [
-  "02_pricing/option_diagnostics",
-  "02_pricing/derivative_diagnostics",
-  "02_pricing/model_dynamics",
 ]
 
 [[level.group]]
@@ -244,8 +237,10 @@ title = "Monte Carlo in depth"
 notebooks = [
   "07_advanced_quant/monte_carlo/stochastic_processes",
   "07_advanced_quant/monte_carlo/discretization_schemes",
-  "07_advanced_quant/monte_carlo/black_scholes_benchmarks",
-  "07_advanced_quant/monte_carlo/exotic_payoffs_and_pricers",
+  "07_advanced_quant/monte_carlo/option_greeks_by_method",
+  "07_advanced_quant/monte_carlo/path_dependent_options",
+  "07_advanced_quant/monte_carlo/american_options",
+  "07_advanced_quant/monte_carlo/quanto_options",
   "07_advanced_quant/monte_carlo/pricing_capture",
 ]
 
@@ -268,34 +263,30 @@ notebooks = [
 title = "Margin and capital"
 notebooks = [
   "07_advanced_quant/margin_and_exposure",
-  "07_advanced_quant/margin_collateral_and_xva",
+  "07_advanced_quant/collateral_and_initial_margin",
+  "07_advanced_quant/xva",
   "07_advanced_quant/regulatory_capital",
+  "07_advanced_quant/frtb_from_quotes",
 ]
 
 [[level.group]]
 title = "Econometrics"
 notebooks = [
-  "07_advanced_quant/econ/revenue_drivers",
-  "07_advanced_quant/econ/borrower_regression",
-  "07_advanced_quant/econ/issuer_fundamentals",
-  "07_advanced_quant/econ/borrower_credit",
-  "07_advanced_quant/econ/forecast_selection",
-  "07_advanced_quant/econ/credit_relative_value",
-  "07_advanced_quant/econ/changing_exposures",
-  "07_advanced_quant/econ/manager_selection",
-  "07_advanced_quant/econ/selection_and_rotation",
-  "07_advanced_quant/econ/macro_releases",
-  "07_advanced_quant/econ/sector_scenarios",
-]
-
-[[level.group]]
-title = "Econometric studies"
-notebooks = [
-  "07_advanced_quant/quarterly_borrower",
-  "07_advanced_quant/vintage_forecast",
-  "07_advanced_quant/policy_studies",
-  "07_advanced_quant/econometric_diagnostics",
-  "07_advanced_quant/finance_research",
+  "08_econometrics/revenue_drivers",
+  "08_econometrics/borrower_regression",
+  "08_econometrics/issuer_fundamentals",
+  "08_econometrics/borrower_credit",
+  "08_econometrics/quarterly_borrower",
+  "08_econometrics/forecast_selection",
+  "08_econometrics/credit_relative_value",
+  "08_econometrics/changing_exposures",
+  "08_econometrics/manager_selection",
+  "08_econometrics/selection_and_rotation",
+  "08_econometrics/vintage_forecast",
+  "08_econometrics/macro_releases",
+  "08_econometrics/instrumental_variables",
+  "08_econometrics/policy_effects",
+  "08_econometrics/sector_scenarios",
 ]
 
 [[level]]

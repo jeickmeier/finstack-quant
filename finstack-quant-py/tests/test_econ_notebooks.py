@@ -8,7 +8,7 @@ import re
 from finstack_quant import econ
 
 _ROOT = Path(__file__).resolve().parents[1] / "examples/notebooks"
-_GUIDE = _ROOT / "07_advanced_quant/econ/README.md"
+_GUIDE = _ROOT / "08_econometrics/README.md"
 
 
 def _calls(path: Path) -> set[str]:

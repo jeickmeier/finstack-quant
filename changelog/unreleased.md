@@ -186,6 +186,13 @@
   `portfolio_liquidity`, `portfolio_at_scale`, and in `06_scenarios`
   `historical_stress` and `horizon_total_return`. `capital_diagnostics` and
   `multi_asset_portfolio_at_scale` dissolve into them.
+- **Advanced methods and econometrics.** `07_advanced_quant` follows the
+  template, with new `option_greeks_by_method`, `path_dependent_options`,
+  `american_options`, `quanto_options`, `collateral_and_initial_margin`, `xva`,
+  `frtb_from_quotes` and `02_pricing/credit/index_tranches_and_base_correlation`.
+  The econometrics notebooks move to `08_econometrics/` with their guide;
+  `policy_studies` becomes `instrumental_variables` and `policy_effects`. The last
+  diagnostics notebooks and the shared-data samplers dissolve into them.
 - **`Compounding`** converts rates in Python and WASM: `df_from_rate`,
   `rate_from_df` and `convert_rate` (WASM `core.compoundingDfFromRate`,
   `compoundingRateFromDf`, `compoundingConvertRate`).

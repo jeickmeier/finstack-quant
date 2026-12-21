@@ -22,9 +22,9 @@ history or override can produce a different set of results.
   Use `aggregate_full_cashflows` on one position and pass the result to
   `portfolio_cashflows`. This shows dated amounts by currency without
   per-payment discount factors or PV.
-- [Exercise and continuation](../../examples/notebooks/02_pricing/option_diagnostics.ipynb).
+- [Exercise and continuation](../../examples/notebooks/02_pricing/equity/equity_options.ipynb).
   A contingent payoff may have no deterministic payment schedule. For models
-  supporting capture, request the tree or [simulated states and events](../../examples/notebooks/02_pricing/model_dynamics.ipynb)
+  supporting capture, request the tree or [simulated states and events](../../examples/notebooks/07_advanced_quant/monte_carlo/stochastic_processes.ipynb)
   during pricing. Retained paths only describe the sample that was captured.
 
 - [Spot and rate ladders](../../examples/notebooks/02_pricing/risk_ladders.ipynb).
@@ -72,11 +72,11 @@ keys need different inputs from the reference cases.
 |---:|---|---|
 | 14 | `breakeven` | [Choose the risk factor](../../examples/notebooks/02_pricing/breakeven.ipynb). Use `price` for equity, commodity futures and equity total return futures, `fx` for spot, FX futures and NDFs, and `vol_index` for a volatility future. Use `wacc`, `discount_rate`, `nav` and `basket_mark` for DCF, property, funds and baskets. Use `ytm` for TBA, bond futures and a bond composite. |
 | 15 | `carry_total`, `coupon_income`, `pull_to_par`, `roll_down`, `funding_cost` | [Delivery contracts](../../examples/notebooks/02_pricing/structured/agency_mbs.ipynb) assign the pre-delivery mark change to roll-down. CTD financing already enters the futures mark. [Composite carry](../../examples/notebooks/02_pricing/composite_risk.ipynb) combines signed leg amounts in reporting currency over a matching horizon. |
-| 10 | TBA theta and horizon, plus `theta_carry` and `theta_roll_down` for TBA, cap/floor, CDS option and composite | [Compare theta bridges](../../examples/notebooks/02_pricing/derivative_diagnostics.ipynb). A cap premium crossing the horizon contributes signed cash. The daily analytical CDS option roll ages the exercise clock. Keep delivery rolls before settlement. |
+| 10 | TBA theta and horizon, plus `theta_carry` and `theta_roll_down` for TBA, cap/floor, CDS option and composite | [Compare theta bridges](../../examples/notebooks/07_advanced_quant/monte_carlo_simulation.ipynb). A cap premium crossing the horizon contributes signed cash. The daily analytical CDS option roll ages the exercise clock. Keep delivery rolls before settlement. |
 | 2 | Composite and CDS option `theta_period_days` | Request the horizon alone. The [spread trade](../../examples/notebooks/02_pricing/composite_risk.ipynb) has one common calendar horizon. Daily CDS option theta shortens the ACT/365F diffusion clock by one day while holding the dated cash flows fixed. In a joint request the horizon belongs to theta. |
 | 2 | Composite `hvar` and `expected_shortfall` | [Reprice the holdings jointly](../../examples/notebooks/02_pricing/composite_risk.ipynb) for every historical shock. Taking the tail after combining scenario P&L preserves the hedge. |
 | 2 | Facility `hazard01` and `bucketed_hazard01` | [Inspect lender exposure](../../examples/notebooks/02_pricing/structured/abs_and_rmbs.ipynb) with collateral tied to issuer curves. Bump each distinct hazard curve and read the tenor labels. A pool with only fixed default assumptions lacks this exposure. |
-| 2 | Range accrual `vanna` and `volga` | [Sweep spot and volatility](../../examples/notebooks/02_pricing/derivative_diagnostics.ipynb) at fixed corridor bounds. Use the last observation as expiry and retain the separate payment date for discounting. |
+| 2 | Range accrual `vanna` and `volga` | [Sweep spot and volatility](../../examples/notebooks/07_advanced_quant/monte_carlo_simulation.ipynb) at fixed corridor bounds. Use the last observation as expiry and retain the separate payment date for discounting. |
 
 ### Choosing supplemental inputs
 

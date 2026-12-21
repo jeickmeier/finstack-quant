@@ -145,7 +145,7 @@ plt.show()
 Run [performance analytics](examples/notebooks/03_analytics/performance_analytics.ipynb)
 and [risk and factor analytics](examples/notebooks/03_analytics/risk_and_factor_analytics.ipynb)
 for performance, regression and risk examples.
-The [financial research notebook](examples/notebooks/07_advanced_quant/finance_research.ipynb)
+The [financial research notebook](examples/notebooks/08_econometrics/selection_and_rotation.ipynb)
 compares signal decay, holdout spreads and historical versus GARCH risk forecasts.
 
 ## Quick start

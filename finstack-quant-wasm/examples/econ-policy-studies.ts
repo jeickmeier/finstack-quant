@@ -1,6 +1,6 @@
 // Synthetic policy studies for the TypeScript/WASM API.
 // Run with Node 24+ via run-econ-policy-studies.mjs. Causal meaning needs the assumptions
-// stated in the Python notebook at ../../finstack-quant-py/examples/notebooks/07_advanced_quant/policy_studies.ipynb.
+// stated in the Python notebook at ../../finstack-quant-py/examples/notebooks/08_econometrics/policy_effects.ipynb.
 import init, { econ, type DidSpec, type IvSpec, type RdSpec } from '../index.js';
 
 await init();
