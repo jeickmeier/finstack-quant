@@ -94,7 +94,7 @@ Both modes require an existing hazard curve and a validated finite `QuoteBump` (
 
 For **FirstOrderShift**, a zero bump clones the base curve without needing recovery below one. Otherwise require `LGD=1-R>0`, convert each requested spread bp to hazard bp by division by LGD, and call direct hazard-rate bump methods. The resulting change in decimal intensity is `Δλ=bp*1e-4/(1-R)`. Core validates nonnegative/capped finite hazards; tenor shocks apply to their resolved hazard segment and repeated targets add. Direct reconstruction removes stored calibration/par-quote provenance that would be stale. A `HazardSpreadFirstOrder` warning accompanies nonzero shifts. No discount curve is selected in this branch, even if a supplied ID would be missing.
 
-For **SolveToPar**, resolve discounting in this order: explicit ID (must exist); unique discount ID sharing the hazard ID's initial three uppercase ASCII characters; otherwise the sole available discount curve. Heuristic choices warn; zero available curves, several prefix matches or ambiguous remaining choices error. A three-character text prefix is not verified currency metadata.
+For **SolveToPar**, the discount curve is the operation's `discount_curve_id`, which must exist in the market. Validation rejects a ParCDS operation (direct, node or hierarchy) without it, naming the field; no curve is inferred from a currency prefix of the hazard ID or from the set of discount curves in the market (amended 2026-12-21, owner decision: every discount curve is explicit). The `DiscountCurveHeuristic` warning is removed.
 
 Create `HazardRecalibrationRequest` from the current hazard, retained source-market snapshot, current target-market snapshot, selected discount ID and `SpreadBump`. `doc_clause`, CDS convention and deal quote overrides are unset, so the provider/recipe supplies them. The engine refreshes the retained source after rebuilding that hazard. Calibration algorithm, quote conversion, solver tolerances and cache identity belong to the provider, not this adapter.
 
@@ -104,8 +104,8 @@ Node shocks first use [tenor resolution](06-node-delivery-solve.md). Under `Inte
 
 Rate-before-credit order affects the target discount market while retaining the appropriate original hazard calibration source. Direct hazard shifts do not certify a corresponding CDS price change, and the approximation grows sensitive as recovery approaches one. A later switch to solve-to-par may fail because a first-order shift removed its recipe. The whole composed scenario must choose one hazard mode.
 
-The live scenario adapter still has discount inference, target-market
-substitution and approximate tenor splitting. The live roll can infer
+The live scenario adapter still has target-market substitution and
+approximate tenor splitting; discount inference was removed on 2026-12-21. The live roll can infer
 horizon requoting from a later credit action or an attached recipe.
 
 ## Evidence

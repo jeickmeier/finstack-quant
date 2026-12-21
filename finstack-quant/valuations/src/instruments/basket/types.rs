@@ -398,7 +398,7 @@ mod tests {
         BasketConstituent {
             id: id.to_string(),
             reference: ConstituentReference::Instrument(Box::new(InstrumentJson::Equity(
-                crate::instruments::equity::spot::Equity::new(id, id, Currency::USD)
+                crate::instruments::equity::spot::Equity::new(id, id, Currency::USD, "USD")
                     .with_quantity(1.0)
                     .with_quoted_spot(spot),
             ))),

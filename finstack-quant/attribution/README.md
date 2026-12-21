@@ -161,7 +161,7 @@ fn main() -> finstack_quant_core::Result<()> {
         let spot = MarketScalar::price(Money::from((price, Currency::USD)));
         MarketContextState::try_from(&MarketContext::new().insert_price("ABC-SPOT", spot))
     };
-    let equity = Equity::new("ABC", "ABC", Currency::USD)
+    let equity = Equity::new("ABC", "ABC", Currency::USD, "USD")
         .with_spot_id("ABC-SPOT")
         .with_quantity(10.0);
     let spec = AttributionSpec {

@@ -358,7 +358,7 @@ fn best_effort_withholds_a_failed_batch_without_repricing_the_base() {
 #[test]
 fn canonical_base_failure_aborts_both_policies_with_or_without_risk() {
     let instrument = RegisteredProbe::shared(
-        Equity::new("VO", "UNKNOWN", Currency::USD).with_spot_id("UNPUBLISHED-SPOT"),
+        Equity::new("VO", "UNKNOWN", Currency::USD, "USD").with_spot_id("UNPUBLISHED-SPOT"),
     );
     let position = Position::new(
         "P",
@@ -455,7 +455,7 @@ fn scenario_pnl_rejects_noncanonical_pv_fallback() {
         "E_SCENARIO_STRICT",
         "SCENARIO_STRICT",
         RegisteredProbe::shared(
-            Equity::new("SCENARIO_STRICT", "UNKNOWN", Currency::USD)
+            Equity::new("SCENARIO_STRICT", "UNKNOWN", Currency::USD, "USD")
                 .with_spot_id("UNPUBLISHED-SPOT"),
         ),
         1.0,

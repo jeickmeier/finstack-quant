@@ -1146,7 +1146,7 @@ fn mixed_family_subtree_projects_declared_family_and_errors_on_zero_compatible_t
             curve_kind: CurveKind::ParCDS,
             target: HierarchyTarget::new(vec!["Rates".into(), "USD".into()], None).unwrap(),
             bp: 0.0,
-            discount_curve_id: None,
+            discount_curve_id: Some("USD-OIS".into()),
         }],
         ..Default::default()
     };

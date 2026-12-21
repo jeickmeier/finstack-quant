@@ -29,7 +29,7 @@ use std::sync::Arc;
 /// use time::macros::date;
 ///
 /// let instrument: Arc<dyn Instrument> =
-///     Arc::new(Equity::new("ABC", "ABC", Currency::USD).with_spot_id("ABC-SPOT"));
+///     Arc::new(Equity::new("ABC", "ABC", Currency::USD, "USD").with_spot_id("ABC-SPOT"));
 /// let market = |price: i64| MarketContext::new().insert_price(
 ///     "ABC-SPOT", MarketScalar::price(Money::from((price, Currency::USD))),
 /// );

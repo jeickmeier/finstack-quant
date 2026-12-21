@@ -45,15 +45,16 @@ fn operation(value: &JsValue) -> Result<OperationSpec, JsValue> {
 /// @param curveKind - Canonical discount, forward, par_cds or inflation family label.
 /// @param curveIds - Ordered array of curve identifiers; empty input returns an empty array.
 /// @param bp - Additive rate basis points.
-/// @param discountCurveId - Optional ParCDS discount curve copied onto every operation; only
-/// valid with the par_cds family.
+/// @param discountCurveId - ParCDS discount curve copied onto every operation; required with
+/// the par_cds family and rejected for every other family.
 /// @returns An array of operations preserving identifier order.
 ///
 /// # Errors
 ///
 /// Throws TypeError for malformed identifiers or non-numeric bp, and a validation error for an
 /// unknown curve family, the commodity family (commodity curves take percentage shocks), a
-/// discount curve with a family other than par_cds, or a non-finite bp.
+/// discount curve with a family other than par_cds, a par_cds family without one, or a
+/// non-finite bp.
 #[wasm_bindgen(js_name = parallelBpMany, unchecked_return_type = "OperationSpec[]")]
 pub fn parallel_bp_many(
     #[wasm_bindgen(js_name = "curveKind", unchecked_param_type = "CurveKind")] curve_kind: JsValue,

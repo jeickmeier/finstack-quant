@@ -146,7 +146,9 @@
       "delta_convention": {
         "premium_currency": "USD"
       },
+      "domestic_discount_curve_id": "USD-OIS",
       "expiry": "2025-07-15",
+      "foreign_discount_curve_id": "EUR-OIS",
       "id": "EURUSD-CALL-6M",
       "notional": {
         "amount": "1000000",
@@ -174,9 +176,17 @@
       "$ref": "#/$defs/FxDeltaConvention",
       "description": "Premium-currency convention: the base or quote currency the premium is paid in."
     },
+    "domestic_discount_curve_id": {
+      "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+      "description": "Exact identifier of the quote-currency (domestic) discount curve."
+    },
     "expiry": {
       "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
       "description": "Date anchoring expiry and the option volatility clock."
+    },
+    "foreign_discount_curve_id": {
+      "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+      "description": "Exact identifier of the base-currency (foreign) discount curve."
     },
     "id": {
       "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
@@ -217,6 +227,8 @@
     "strike",
     "expiry",
     "notional",
+    "domestic_discount_curve_id",
+    "foreign_discount_curve_id",
     "vol_surface_id",
     "option_type",
     "delta_convention"

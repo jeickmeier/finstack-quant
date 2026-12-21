@@ -93,7 +93,7 @@ Cash equity is quantity times an explicitly resolved share price. Forward report
 
 ### Scope and input domain
 
-Finite signed quantities (omission means one share), nonnegative quoted/market share prices, explicit currency and optional dividend scalar/cash-dividend schedule. The forward horizon is a finite nonnegative number of years in the discount curve's time coordinate.
+Finite signed quantities (omission means one share), nonnegative quoted/market share prices, explicit currency, an explicit discount curve id (`Equity::new` takes it; the currency code is never used as a curve id, amended 2026-12-21) and optional dividend scalar/cash-dividend schedule. The forward horizon is a finite nonnegative number of years in the discount curve's time coordinate.
 
 ### Algorithm
 

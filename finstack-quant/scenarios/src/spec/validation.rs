@@ -374,6 +374,13 @@ fn check_discount_curve_id(
     discount_curve_id: Option<&finstack_quant_core::types::CurveId>,
 ) -> crate::error::Result<()> {
     let Some(discount_curve_id) = discount_curve_id else {
+        if kind == CurveKind::ParCDS {
+            return Err(crate::error::Error::Validation(
+                "par_cds curve bumps require discount_curve_id: set it to the discount curve \
+                 the hazard curve is re-bootstrapped against"
+                    .into(),
+            ));
+        }
         return Ok(());
     };
     if kind != CurveKind::ParCDS {

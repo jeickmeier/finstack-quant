@@ -1004,22 +1004,6 @@ export type PositiveF64Wire = number;
  */
 export type Warning =
   | {
-      /**
-       * The discount curve selected by the heuristic.
-       */
-      chosen_discount: string;
-      /**
-       * Curve identifier the heuristic was applied to.
-       */
-      for_curve: string;
-      kind: "discount_curve_heuristic";
-      /**
-       * Reason text describing the heuristic path.
-       */
-      reason: string;
-      [k: string]: unknown;
-    }
-  | {
       kind: "unresolved_target";
       /**
        * The unresolved identifier or filter, as written in the operation.

@@ -375,7 +375,7 @@ fn interpolated_node_bump_on_par_cds_requires_lossless_recipe() {
     let error = curve_node_effects(
         CurveKind::ParCDS,
         &CurveId::from("USD-CDS"),
-        None,
+        Some(&CurveId::from("USD-OIS")),
         &[("3Y".into(), 10.0)],
         TenorMatchMode::Interpolate,
         &CurveApplyCtx::new(&ctx, &env),

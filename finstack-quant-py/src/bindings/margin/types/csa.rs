@@ -442,9 +442,18 @@ impl PyOtcMarginSpec {
 
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.margin._types.csa", "OtcMarginSpec.cleared")]
     #[staticmethod]
-    fn cleared(ccp: &str, currency: &Bound<'_, PyAny>) -> PyResult<Self> {
-        let inner = fm::types::OtcMarginSpec::cleared(ccp, extract_currency(currency)?)
-            .map_err(core_to_py)?;
+    #[pyo3(signature = (ccp, currency, collateral_curve_id))]
+    fn cleared(
+        ccp: &str,
+        currency: &Bound<'_, PyAny>,
+        collateral_curve_id: &str,
+    ) -> PyResult<Self> {
+        let inner = fm::types::OtcMarginSpec::cleared(
+            ccp,
+            extract_currency(currency)?,
+            collateral_curve_id,
+        )
+        .map_err(core_to_py)?;
         Ok(Self { inner })
     }
 

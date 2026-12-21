@@ -421,7 +421,7 @@ fn test_par_cds_node_shock() {
         operations: vec![OperationSpec::CurveNodeBp {
             curve_kind: CurveKind::ParCDS,
             curve_id: "CORP_BBB".into(),
-            discount_curve_id: None,
+            discount_curve_id: Some("USD-OIS".into()),
             nodes: vec![("5Y".into(), 25.0)],
             match_mode: TenorMatchMode::Exact,
         }],

@@ -61,7 +61,15 @@ def test_direct_hazard_shock_and_retired_mode_rejection() -> None:
 
     par_cds = {
         "id": "par-cds",
-        "operations": [{"kind": "curve_parallel_bp", "curve_kind": "par_cds", "curve_id": hazard["id"], "bp": 10}],
+        "operations": [
+            {
+                "kind": "curve_parallel_bp",
+                "curve_kind": "par_cds",
+                "curve_id": hazard["id"],
+                "discount_curve_id": "USD-OIS",
+                "bp": 10,
+            }
+        ],
     }
     with pytest.raises(ValueError, match=r"(?i)calibration|recipe"):
         apply_scenario(ScenarioSpec.from_json(json.dumps(par_cds)), market, fixture["as_of"])

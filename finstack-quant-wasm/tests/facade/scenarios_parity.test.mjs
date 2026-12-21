@@ -178,6 +178,15 @@ test('scenario enum literals are the Python wire values', () => {
         }),
         undefined
       );
+    } else if (curveKind === enums.CurveKind.par_cds) {
+      assert.throws(
+        () => scenarios.operationSpecValidate(operation),
+        /par_cds curve bumps require discount_curve_id/
+      );
+      assert.equal(
+        scenarios.operationSpecValidate({ ...operation, discount_curve_id: 'USD-OIS' }),
+        undefined
+      );
     } else {
       assert.equal(scenarios.operationSpecValidate(operation), undefined);
     }

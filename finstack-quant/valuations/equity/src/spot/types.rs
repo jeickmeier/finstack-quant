@@ -126,7 +126,7 @@ impl Equity {
     ///
     /// Returns a 100-share position in AAPL with realistic market data IDs.
     pub fn example() -> finstack_quant_core::Result<Self> {
-        Ok(Self::new("EQUITY-AAPL", "AAPL", Currency::USD)
+        Ok(Self::new("EQUITY-AAPL", "AAPL", Currency::USD, "USD")
             .with_quantity(100.0)
             .with_spot_id("AAPL-SPOT")
             .with_div_yield_id("AAPL-DIV"))
@@ -137,10 +137,16 @@ impl Equity {
     /// # Arguments
     /// * `id` - Stable instrument identifier for pricing and portfolio positions.
     /// * `ticker` - Symbol identifying the share class or index.
-    /// * `currency` - Quote and pricing currency. Its code is also the default discount curve ID.
-    pub fn new(id: impl Into<InstrumentId>, ticker: impl Into<String>, currency: Currency) -> Self {
-        let discount_curve_id = CurveId::from(currency.to_string());
-
+    /// * `currency` - Quote and pricing currency of the spot price per share.
+    /// * `discount_curve_id` - Exact identifier of the discount curve used for
+    ///   forward prices and rate sensitivities in `currency`. No curve id is
+    ///   inferred from the currency code.
+    pub fn new(
+        id: impl Into<InstrumentId>,
+        ticker: impl Into<String>,
+        currency: Currency,
+        discount_curve_id: impl Into<CurveId>,
+    ) -> Self {
         Self {
             id: id.into(),
             ticker: ticker.into(),
@@ -150,7 +156,7 @@ impl Equity {
             spot_id: None,
             div_yield_id: None,
             discrete_dividends: Vec::new(),
-            discount_curve_id,
+            discount_curve_id: discount_curve_id.into(),
             instrument_pricing_overrides: Default::default(),
             metric_pricing_overrides: Default::default(),
             scenario_pricing_overrides: Default::default(),
@@ -463,7 +469,7 @@ mod tests {
 
     #[test]
     fn test_equity_creation() {
-        let equity = Equity::new("AAPL", "AAPL", Currency::USD)
+        let equity = Equity::new("AAPL", "AAPL", Currency::USD, "USD")
             .with_quantity(100.0)
             .with_quoted_spot(150.0);
 
@@ -489,7 +495,7 @@ mod tests {
 
     #[test]
     fn missing_explicit_price_id_does_not_use_global_fallback() {
-        let equity = Equity::new("AAPL", "AAPL", Currency::USD).with_spot_id("AAPL-PRIMARY");
+        let equity = Equity::new("AAPL", "AAPL", Currency::USD, "USD").with_spot_id("AAPL-PRIMARY");
         let market = MarketContext::new().insert_price(
             "EQUITY-SPOT",
             finstack_quant_core::market_data::scalars::MarketScalar::unitless(999.0)
@@ -505,13 +511,13 @@ mod tests {
 
     #[test]
     fn test_equity_default_shares() {
-        let equity = Equity::new("MSFT", "MSFT", Currency::USD);
+        let equity = Equity::new("MSFT", "MSFT", Currency::USD, "USD");
         assert_eq!(equity.effective_quantity(), 1.0);
     }
 
     #[test]
     fn test_equity_valuation() {
-        let equity = Equity::new("AAPL", "AAPL", Currency::USD)
+        let equity = Equity::new("AAPL", "AAPL", Currency::USD, "USD")
             .with_quantity(100.0)
             .with_quoted_spot(150.0);
 
@@ -526,7 +532,7 @@ mod tests {
 
     #[test]
     fn test_equity_no_cashflows() {
-        let equity = Equity::new("AAPL", "AAPL", Currency::USD);
+        let equity = Equity::new("AAPL", "AAPL", Currency::USD, "USD");
         let curves = MarketContext::new();
         let as_of = Date::from_calendar_date(2025, Month::January, 1).expect("valid date");
 
@@ -538,7 +544,7 @@ mod tests {
 
     #[test]
     fn test_equity_metrics() {
-        let equity = Equity::new("AAPL", "AAPL", Currency::USD)
+        let equity = Equity::new("AAPL", "AAPL", Currency::USD, "USD")
             .with_quantity(50.0)
             .with_quoted_spot(200.0);
 
@@ -575,7 +581,7 @@ mod lifecycle_tests {
     use time::Month;
 
     fn create_test_equity() -> Equity {
-        Equity::new("AAPL", "Apple Inc.", Currency::USD).with_quoted_spot(150.0)
+        Equity::new("AAPL", "Apple Inc.", Currency::USD, "USD").with_quoted_spot(150.0)
     }
 
     fn create_test_market_context() -> MarketContext {
@@ -621,7 +627,7 @@ mod lifecycle_tests {
 
     #[test]
     fn test_equity_pricing_with_different_currencies() {
-        let eur_equity = Equity::new("SAP", "SAP SE", Currency::EUR).with_quoted_spot(120.0);
+        let eur_equity = Equity::new("SAP", "SAP SE", Currency::EUR, "EUR").with_quoted_spot(120.0);
 
         let market = MarketContext::new(); // No discount curve for EUR
         let as_of =
@@ -645,7 +651,7 @@ mod lifecycle_tests {
             equity.value(&market, as_of).expect("quoted share").amount(),
             150.0
         );
-        let unquoted = Equity::new("AAPL", "Apple Inc.", Currency::USD);
+        let unquoted = Equity::new("AAPL", "Apple Inc.", Currency::USD, "USD");
         let error = unquoted
             .value(&market, as_of)
             .expect_err("missing quote and price key");
@@ -659,8 +665,8 @@ mod lifecycle_tests {
     fn forward_price_per_share_skips_historical_dividends() {
         let as_of = create_date(2025, Month::March, 1).expect("valid date");
         let market = create_test_market_context();
-        let mut equity = Equity::new("AAPL", "Apple Inc.", Currency::USD).with_quoted_spot(150.0);
-        equity.discount_curve_id = CurveId::new("USD-OIS");
+        let mut equity =
+            Equity::new("AAPL", "Apple Inc.", Currency::USD, "USD-OIS").with_quoted_spot(150.0);
         equity.discrete_dividends = vec![
             (create_date(2024, Month::December, 15).expect("valid"), 2.0),
             (create_date(2025, Month::June, 1).expect("valid"), 1.5),

@@ -707,7 +707,8 @@ mod tests {
         let dates = vec![as_of, date!(2025 - 04 - 02), date!(2025 - 07 - 02)];
         // ACT/365F at days 0, 90 and 181.
         let times = vec![0., 0.2465753424657534, 0.4958904109589041];
-        let equity = Equity::new("equity", "STOCK", Currency::USD).with_spot_id("STOCK-SPOT");
+        let equity =
+            Equity::new("equity", "STOCK", Currency::USD, "USD").with_spot_id("STOCK-SPOT");
         let position = Position::new(
             "short-stock",
             "entity",
@@ -800,7 +801,8 @@ mod tests {
             )
             .expect("dated EUR/USD fixing");
         }
-        let equity = Equity::new("eur-equity", "STOCK", Currency::EUR).with_spot_id("EURO-SPOT");
+        let equity =
+            Equity::new("eur-equity", "STOCK", Currency::EUR, "EUR").with_spot_id("EURO-SPOT");
         let market = MarketContext::new()
             .insert_price(
                 "EURO-SPOT",

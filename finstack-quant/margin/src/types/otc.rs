@@ -107,7 +107,11 @@ impl<'de> serde::Deserialize<'de> for SimmCreditClassification {
 /// );
 ///
 /// // Cleared derivative
-/// let cleared_spec = OtcMarginSpec::cleared("LCH", finstack_quant_core::currency::Currency::USD)?;
+/// let cleared_spec = OtcMarginSpec::cleared(
+///     "LCH",
+///     finstack_quant_core::currency::Currency::USD,
+///     "USD-OIS",
+/// )?;
 /// # Ok(())
 /// # }
 /// ```
@@ -180,11 +184,18 @@ impl OtcMarginSpec {
     ///
     /// * `ccp` - Clearing house identifier (e.g., "LCH", "CME", "ICE")
     /// * `currency` - Settlement currency
+    /// * `collateral_curve_id` - Exact identifier of the discount curve used to
+    ///   value collateral in `currency` (the CCP's price-alignment curve, e.g.
+    ///   `"USD-OIS"`). No curve id is inferred from the currency code.
     ///
     /// # Errors
     ///
     /// Returns an error if the embedded margin registry cannot be loaded.
-    pub fn cleared(ccp: impl Into<String>, currency: Currency) -> Result<Self> {
+    pub fn cleared(
+        ccp: impl Into<String>,
+        currency: Currency,
+        collateral_curve_id: impl Into<finstack_quant_core::types::CurveId>,
+    ) -> Result<Self> {
         let registry = embedded_registry()?;
         let eligible_collateral = registry
             .collateral_schedules
@@ -213,10 +224,7 @@ impl OtcMarginSpec {
                     .to_im_params(ImMethodology::ClearingHouse, currency)?,
             ),
             eligible_collateral,
-            collateral_curve_id: finstack_quant_core::types::CurveId::new(format!(
-                "{}-OIS",
-                currency
-            )),
+            collateral_curve_id: collateral_curve_id.into(),
         };
 
         Ok(Self {
@@ -341,7 +349,8 @@ mod tests {
 
     #[test]
     fn cleared_spec() {
-        let spec = OtcMarginSpec::cleared("LCH", Currency::USD).expect("registry should load");
+        let spec =
+            OtcMarginSpec::cleared("LCH", Currency::USD, "USD-OIS").expect("registry should load");
         assert!(spec.is_cleared());
         assert!(!spec.is_bilateral());
         assert_eq!(
@@ -354,7 +363,8 @@ mod tests {
 
     #[test]
     fn ice_clear_credit_spec() {
-        let spec = OtcMarginSpec::cleared("ICE", Currency::USD).expect("registry should load");
+        let spec =
+            OtcMarginSpec::cleared("ICE", Currency::USD, "USD-OIS").expect("registry should load");
         assert!(spec.is_cleared());
         assert_eq!(spec.ccp(), Some("ICE"));
         assert_eq!(spec.base_currency(), Currency::USD);
@@ -362,7 +372,8 @@ mod tests {
 
     #[test]
     fn csa_thresholds() {
-        let spec = OtcMarginSpec::cleared("CME", Currency::EUR).expect("registry should load");
+        let spec =
+            OtcMarginSpec::cleared("CME", Currency::EUR, "EUR-OIS").expect("registry should load");
         assert_eq!(
             spec.csa.vm_params.threshold,
             Money::from((0_i64, Currency::EUR))

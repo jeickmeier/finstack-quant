@@ -29,7 +29,7 @@ fn counting_portfolio(
     let metric_calls = Arc::new(AtomicUsize::new(0));
     let instrument_id = format!("{id}_INSTRUMENT");
     let instrument = ObservedEquity {
-        equity: Equity::new(instrument_id.clone(), "ABC", Currency::USD).with_spot_id("ABC"),
+        equity: Equity::new(instrument_id.clone(), "ABC", Currency::USD, "USD").with_spot_id("ABC"),
         base_value_calls: Arc::clone(&base_calls),
         pv_only_calls: Arc::clone(&metric_calls),
         metric_calls: Arc::clone(&metric_calls),

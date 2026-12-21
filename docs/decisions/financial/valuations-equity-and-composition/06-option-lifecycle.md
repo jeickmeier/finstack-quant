@@ -117,7 +117,7 @@ European, American and Bermudan cash/physically settled equity options. Strike i
 
 ### Selection, controls and conventions
 
-Default option day count ACT/365F, cash settlement, European exercise. Lifecycle resolution occurs before stochastic-model eligibility/calibration checks. Missing live calibration data is therefore unnecessary once the claim is fixed, except required settlement discount/live physical spot data.
+Default option day count ACT/365F, cash settlement, European exercise. The `EquityOption::european` convenience constructor takes `EquityOptionParams` with an explicit `discount_curve_id`; no discount curve is derived from the currency code (amended 2026-12-21, owner decision: every discount curve is explicit). Lifecycle resolution occurs before stochastic-model eligibility/calibration checks. Missing live calibration data is therefore unnecessary once the claim is fixed, except required settlement discount/live physical spot data.
 
 ### Limitations, failures and alternatives
 

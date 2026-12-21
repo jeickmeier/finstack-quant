@@ -93,7 +93,7 @@ pub(crate) fn build_multi_currency_market()
 use finstack_quant_valuations::instruments::{equity::spot::Equity, fixed_income::bond::Bond};
 
 pub(super) fn share(id: &str, spot: f64) -> Equity {
-    Equity::new(id, "AAPL", Currency::USD).with_quoted_spot(spot)
+    Equity::new(id, "AAPL", Currency::USD, "USD").with_quoted_spot(spot)
 }
 
 pub(super) fn note(id: &str, face: f64, coupon: f64, curve: &str) -> Bond {
@@ -1136,7 +1136,9 @@ fn notional_weight_rejects_missing_instrument_notional() -> Result<(), Box<dyn s
         "POS_PERCENT",
         "ENT_A",
         "PERCENT_INST",
-        Arc::new(Equity::new("PERCENT_INST", "AAPL", Currency::USD).with_spot_id("AAPL-SPOT")),
+        Arc::new(
+            Equity::new("PERCENT_INST", "AAPL", Currency::USD, "USD").with_spot_id("AAPL-SPOT"),
+        ),
         50.0,
         PositionUnit::Percentage,
     )?;

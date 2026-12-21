@@ -1190,7 +1190,7 @@ export interface CreditDefaultSwap {
    * Optional OTC margin specification for VM/IM.
    *
    * For cleared CDS (e.g., via ICE Clear Credit), use
-   * `OtcMarginSpec::cleared("ICE", Currency::USD)`. For bilateral
+   * `OtcMarginSpec::cleared("ICE", Currency::USD, "USD-OIS")`. For bilateral
    * CDS, use `OtcMarginSpec::bilateral_simm(...)`; an explicit
    * `SimmCreditClassification` is required so CS01 is routed to the correct CQ sector
    * bucket or the credit non-qualifying risk class.
@@ -1358,7 +1358,7 @@ export interface CdsIndex {
    * Optional OTC margin specification for VM/IM.
    *
    * CDS indices are typically cleared through ICE Clear Credit. Use
-   * `OtcMarginSpec::cleared("ICE", Currency::USD)` for standard cleared
+   * `OtcMarginSpec::cleared("ICE", Currency::USD, "USD-OIS")` for standard cleared
    * indices. Bilateral SIMM indices must attach an explicit
    * `SimmCreditClassification` rather than infer qualifying status from the
    * index name.

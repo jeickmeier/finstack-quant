@@ -679,7 +679,7 @@ fn test_zero_sensitivity_error_names_the_metric_and_value() {
     use finstack_quant_core::market_data::scalars::MarketScalar;
     use finstack_quant_valuations::instruments::equity::spot::Equity;
     let as_of = date!(2025 - 01 - 15);
-    let mut equity = Equity::new("FLAT", "EQ", Currency::USD).with_spot_id("EQ-SPOT");
+    let mut equity = Equity::new("FLAT", "EQ", Currency::USD, "USD").with_spot_id("EQ-SPOT");
     equity.metric_pricing_overrides =
         equity
             .metric_pricing_overrides

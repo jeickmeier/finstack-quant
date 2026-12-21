@@ -16,17 +16,6 @@ use finstack_quant_valuations::pricer::InstrumentType;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Warning {
-    /// A discount curve was resolved heuristically (currency-prefix or single-
-    /// curve fallback) instead of via an explicit `discount_curve_id`.
-    DiscountCurveHeuristic {
-        /// Curve identifier the heuristic was applied to.
-        for_curve: String,
-        /// The discount curve selected by the heuristic.
-        chosen_discount: String,
-        /// Reason text describing the heuristic path.
-        reason: String,
-    },
-
     /// A shock named a target that resolved to nothing, so it was not applied
     /// and is not counted in `operations_applied`: an equity id absent from
     /// the market, or an instrument filter that matched no instrument.
@@ -167,7 +156,6 @@ pub enum UnresolvedTargetKind {
 impl fmt::Display for Warning {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Warning::DiscountCurveHeuristic { reason, .. } => f.write_str(reason),
             Warning::FxTriangulationInconsistent { detail }
             | Warning::TenorExtrapolated { detail, .. } => f.write_str(detail),
             Warning::UnresolvedTarget {

@@ -254,7 +254,7 @@ mod tests {
     }
 
     fn equity_position(id: &str, currency: Currency, quantity: f64) -> Position {
-        let mut equity = Equity::new(id, id, currency);
+        let mut equity = Equity::new(id, id, currency, currency.to_string());
         equity.quoted_spot = Some(100.0);
         Position::new(
             id,
@@ -290,7 +290,7 @@ mod tests {
         use finstack_quant_core::market_data::scalars::MarketScalar;
         let market =
             fx_market().insert_price("SPX", MarketScalar::unitless(100.0).expect("scalar"));
-        let spx = Equity::new("SPX", "SPX", Currency::USD).with_spot_id("SPX");
+        let spx = Equity::new("SPX", "SPX", Currency::USD, "USD").with_spot_id("SPX");
         let book = portfolio(vec![
             Position::new(
                 "SPX",

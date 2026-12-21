@@ -230,6 +230,10 @@ pub struct FxOptionParams {
     pub expiry: Date,
     /// Notional in `base_currency`.
     pub notional: Money,
+    /// Exact identifier of the quote-currency (domestic) discount curve.
+    pub domestic_discount_curve_id: CurveId,
+    /// Exact identifier of the base-currency (foreign) discount curve.
+    pub foreign_discount_curve_id: CurveId,
     /// FX volatility surface identifier.
     pub vol_surface_id: CurveId,
     /// `call` or `put` on the base currency.
@@ -313,14 +317,14 @@ impl FxOption {
 
     /// Create a European FX option on a pair with standard conventions.
     ///
-    /// The model day count is ACT/365F and the discount curves are
-    /// `<QUOTE>-OIS` (domestic) and `<BASE>-OIS` (foreign).
+    /// The model day count is ACT/365F. Both discount curves are taken from
+    /// `params` exactly; none is inferred from a currency code.
     ///
     /// # Arguments
     ///
     /// * `params` - Identifier, currency pair, strike, expiry, notional,
-    ///   volatility surface, call/put and delta convention; see
-    ///   [`FxOptionParams`].
+    ///   domestic and foreign discount curves, volatility surface, call/put
+    ///   and delta convention; see [`FxOptionParams`].
     ///
     /// # Errors
     ///
@@ -335,6 +339,8 @@ impl FxOption {
             strike,
             expiry,
             notional,
+            domestic_discount_curve_id,
+            foreign_discount_curve_id,
             vol_surface_id,
             option_type,
             delta_convention,
@@ -351,8 +357,8 @@ impl FxOption {
             .expiry(expiry)
             .day_count(finstack_quant_core::dates::DayCount::Act365F)
             .notional(notional)
-            .domestic_discount_curve_id(CurveId::new(format!("{quote_currency}-OIS")))
-            .foreign_discount_curve_id(CurveId::new(format!("{base_currency}-OIS")))
+            .domestic_discount_curve_id(domestic_discount_curve_id)
+            .foreign_discount_curve_id(foreign_discount_curve_id)
             .vol_surface_id(vol_surface_id)
             .attributes(Attributes::new())
             .build()

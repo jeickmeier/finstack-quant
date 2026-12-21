@@ -7655,6 +7655,7 @@ export interface MarginNamespace {
    * Construct margin terms from the embedded cleared-derivative defaults.
    * @param ccp - Identified clearinghouse, such as LCH.
    * @param currency - ISO-4217 settlement and collateral currency.
+   * @param collateralCurveId - Exact identifier of the discount curve that values collateral in `currency` (the CCP's price-alignment curve, e.g. `USD-OIS`); no curve id is inferred from the currency code.
    * @returns Native cleared OTC margin specification.
    * @throws FinstackError if the currency or native margin registry is invalid.
    */
@@ -14051,15 +14052,16 @@ export interface ScenariosNamespace {
    * @param curveKind - Canonical discount, forward, par_cds or inflation family label.
    * @param curveIds - Ordered array of curve identifiers; empty input returns an empty array.
    * @param bp - Additive rate basis points.
-   * @param discountCurveId - Optional ParCDS discount curve copied onto every operation; only
-   * valid with the par_cds family.
+   * @param discountCurveId - ParCDS discount curve copied onto every operation; required with
+   * the par_cds family and rejected for every other family.
    * @returns An array of operations preserving identifier order.
    *
    * # Errors
    *
    * Throws TypeError for malformed identifiers or non-numeric bp, and a validation error for an
    * unknown curve family, the commodity family (commodity curves take percentage shocks), a
-   * discount curve with a family other than par_cds, or a non-finite bp.
+   * discount curve with a family other than par_cds, a par_cds family without one, or a
+   * non-finite bp.
    */
   readonly parallelBpMany: typeof wasm.parallelBpMany;
   /**

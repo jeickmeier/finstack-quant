@@ -134,9 +134,8 @@ pub enum OperationSpec {
         /// Curve identifier.
         curve_id: CurveId,
         /// Discount curve a par-CDS bump re-bootstraps the hazard curve against.
-        /// Accepted only when `curve_kind` is `ParCDS`; validation rejects it for
-        /// every other kind. If `None`, the adapter resolves the discount curve
-        /// from the market; set it when several curves could match.
+        /// Required when `curve_kind` is `ParCDS` and rejected for every other
+        /// kind; no discount curve is inferred from the market or a currency.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         discount_curve_id: Option<CurveId>,
         /// Additive rate shift in basis points.
@@ -176,9 +175,8 @@ pub enum OperationSpec {
         /// Curve identifier.
         curve_id: CurveId,
         /// Discount curve a par-CDS bump re-bootstraps the hazard curve against.
-        /// Accepted only when `curve_kind` is `ParCDS`; validation rejects it for
-        /// every other kind. If `None`, the adapter resolves the discount curve
-        /// from the market; set it when several curves could match.
+        /// Required when `curve_kind` is `ParCDS` and rejected for every other
+        /// kind; no discount curve is inferred from the market or a currency.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         discount_curve_id: Option<CurveId>,
         /// Vector of `(tenor, shift)` pairs where shift is in rate basis points.
@@ -569,9 +567,8 @@ pub enum OperationSpec {
         bp: f64,
         /// Discount curve for par-CDS hazard-curve recalibration.
         ///
-        /// Accepted only when `curve_kind` is `ParCDS`; propagated to each
-        /// expanded [`OperationSpec::CurveParallelBp`]. If `None`, the adapter
-        /// resolves the discount curve from the market.
+        /// Required when `curve_kind` is `ParCDS` and rejected for every other
+        /// kind; propagated to each expanded [`OperationSpec::CurveParallelBp`].
         #[serde(default, skip_serializing_if = "Option::is_none")]
         discount_curve_id: Option<CurveId>,
     },
@@ -865,8 +862,9 @@ impl OperationSpec {
 /// * `curve_kind` - Curve family every generated operation targets.
 /// * `curve_ids` - Curve identifiers, one operation each, in the given order.
 /// * `bp` - Additive rate shift in basis points (1 bp is 0.0001).
-/// * `discount_curve_id` - Optional discount curve used when re-bootstrapping
-///   ParCDS quotes; copied onto every generated operation.
+/// * `discount_curve_id` - Discount curve used when re-bootstrapping ParCDS
+///   quotes, required for `CurveKind::ParCDS` and rejected for every other
+///   kind; copied onto every generated operation.
 ///
 /// # Errors
 /// Rejects a commodity curve kind or another invalid operation input.

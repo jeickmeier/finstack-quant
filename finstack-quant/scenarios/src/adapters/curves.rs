@@ -320,99 +320,25 @@ fn checked_commodity_level(price: f64, pct: f64) -> Result<f64> {
     Ok(result)
 }
 
-/// Resolve the discount curve ID used by recalibration-based curve bumps.
+/// Resolve the discount curve a par-CDS bump re-bootstraps the hazard curve against.
 ///
-/// Walks the live `MarketContext` instead of materialising a serializable
-/// snapshot, so this is cheap to call repeatedly.
-///
-/// # Naming assumption
-///
-/// The currency heuristic matches on the **first three characters of the hint
-/// curve id, uppercase** (e.g. `USD_SOFR` → discount curves starting with
-/// `USD`). Curve ids that do not lead with an uppercase ISO currency code
-/// (e.g. `sofr-usd`, `OIS-USD`) bypass the heuristic and fall through to the
-/// single-curve fallback or an explicit-resolution error. Pass
-/// `discount_curve_id` explicitly when curve naming does not follow the
-/// `CCY...` convention.
+/// The id must be supplied on the operation; no curve is inferred from a
+/// currency prefix or from the set of discount curves in the market.
 pub(crate) fn resolve_discount_curve_id(
     market: &finstack_quant_core::market_data::context::MarketContext,
     explicit_discount_curve_id: Option<&CurveId>,
-    hint_curve_id: Option<&CurveId>,
-) -> Result<(CurveId, Option<Warning>)> {
-    if let Some(explicit) = explicit_discount_curve_id {
-        market
-            .get_discount(explicit.as_str())
-            .map_err(|_| missing_market_err(explicit.as_str()))?;
-        return Ok((explicit.clone(), None));
-    }
-
-    let discount_curves: Vec<(CurveId, _)> = market
-        .iter_discount_curves()
-        .map(|(id, curve)| (id.clone(), curve))
-        .collect();
-
-    if discount_curves.is_empty() {
-        return Err(Error::Validation(
-            "No discount curves are available for recalibration-based scenario bump".into(),
-        ));
-    }
-
-    if let Some(hint) = hint_curve_id {
-        let hint_str = hint.as_str();
-        let ccy_prefix = hint_str.get(..3).unwrap_or("");
-        if ccy_prefix.len() == 3 && ccy_prefix.chars().all(|c| c.is_ascii_uppercase()) {
-            let prefix_matches: Vec<&CurveId> = discount_curves
-                .iter()
-                .filter_map(|(id, _)| id.as_str().starts_with(ccy_prefix).then_some(id))
-                .collect();
-
-            if prefix_matches.len() > 1 {
-                return Err(Error::Validation(format!(
-                    "Ambiguous discount curve resolution for '{hint}': multiple '{ccy_prefix}' discount curves found",
-                )));
-            }
-
-            if let Some(discount_id) = prefix_matches.first() {
-                let chosen = (*discount_id).clone();
-                let reason = format!(
-                    "Using heuristic discount curve '{chosen}' for '{hint}'",
-                    chosen = chosen.as_str()
-                );
-                return Ok((
-                    chosen.clone(),
-                    Some(Warning::DiscountCurveHeuristic {
-                        for_curve: hint_str.to_string(),
-                        chosen_discount: chosen.as_str().to_string(),
-                        reason,
-                    }),
-                ));
-            }
-        }
-    }
-
-    if discount_curves.len() == 1 {
-        let chosen = discount_curves[0].0.clone();
-        let reason = format!(
-            "Using only available discount curve '{chosen}' as fallback",
-            chosen = chosen.as_str()
-        );
-        let for_curve = hint_curve_id
-            .map(|h| h.as_str().to_string())
-            .unwrap_or_default();
-        return Ok((
-            chosen.clone(),
-            Some(Warning::DiscountCurveHeuristic {
-                for_curve,
-                chosen_discount: chosen.as_str().to_string(),
-                reason,
-            }),
-        ));
-    }
-
-    let hint_str = hint_curve_id.map(|h| h.as_str()).unwrap_or("curve bump");
-    Err(Error::Validation(format!(
-        "Unable to resolve discount curve for '{hint_str}' without an explicit discount_curve_id",
-    )))
+    curve_id: &CurveId,
+) -> Result<CurveId> {
+    let Some(explicit) = explicit_discount_curve_id else {
+        return Err(Error::Validation(format!(
+            "par_cds bump of '{curve_id}' requires discount_curve_id: set it to the discount \
+             curve the hazard curve is re-bootstrapped against"
+        )));
+    };
+    market
+        .get_discount(explicit.as_str())
+        .map_err(|_| missing_market_err(explicit.as_str()))?;
+    Ok(explicit.clone())
 }
 
 fn par_cds_effects(
@@ -427,8 +353,7 @@ fn par_cds_effects(
         .get_hazard(curve_id.as_str())
         .map_err(|_| missing_market_err(curve_id.as_str()))?;
     let provider = env.provider;
-    let (discount_id, warning) =
-        resolve_discount_curve_id(market, discount_curve_id, Some(curve_id))?;
+    let discount_id = resolve_discount_curve_id(market, discount_curve_id, curve_id)?;
     let target_market = std::sync::Arc::new(market.clone());
     let source_market = env
         .source_markets
@@ -449,9 +374,6 @@ fn par_cds_effects(
         new_curve.as_ref().clone(),
     ))];
     effects.extend(extra_warnings.into_iter().map(ScenarioEffect::Warning));
-    if let Some(w) = warning {
-        effects.push(ScenarioEffect::Warning(w));
-    }
     Ok(effects)
 }
 

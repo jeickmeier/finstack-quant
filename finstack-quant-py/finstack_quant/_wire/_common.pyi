@@ -10954,26 +10954,6 @@ Volatility convention (Black lognormal or Bachelier normal) used to price
 a swaption. Wire values: `black`, `normal`.
 """
 
-class WarningDiscountCurveHeuristic(TypedDict):
-    """
-    A discount curve was resolved heuristically (currency-prefix or single-
-    curve fallback) instead of via an explicit `discount_curve_id`.
-    """
-
-    chosen_discount: str
-    """
-    The discount curve selected by the heuristic.
-    """
-    for_curve: str
-    """
-    Curve identifier the heuristic was applied to.
-    """
-    kind: Literal["discount_curve_heuristic"]
-    reason: str
-    """
-    Reason text describing the heuristic path.
-    """
-
 class WarningUnresolvedTarget(TypedDict):
     """
     A shock named a target that resolved to nothing, so it was not applied
@@ -11189,8 +11169,7 @@ class WarningTimeRollInstrumentFailed(TypedDict):
     """
 
 Warning: TypeAlias = (
-    WarningDiscountCurveHeuristic
-    | WarningUnresolvedTarget
+    WarningUnresolvedTarget
     | WarningRateBindingNoForecastValues
     | WarningRateBindingFailed
     | WarningStatementOpFailed
@@ -23249,7 +23228,7 @@ class CdsIndexDict(TypedDict):
     Optional OTC margin specification for VM/IM.
 
     CDS indices are typically cleared through ICE Clear Credit. Use
-    `OtcMarginSpec::cleared("ICE", Currency::USD)` for standard cleared
+    `OtcMarginSpec::cleared("ICE", Currency::USD, "USD-OIS")` for standard cleared
     indices. Bilateral SIMM indices must attach an explicit
     `SimmCreditClassification` rather than infer qualifying status from the
     index name.
@@ -25014,7 +24993,7 @@ class CreditDefaultSwapDict(TypedDict):
     Optional OTC margin specification for VM/IM.
 
     For cleared CDS (e.g., via ICE Clear Credit), use
-    `OtcMarginSpec::cleared("ICE", Currency::USD)`. For bilateral
+    `OtcMarginSpec::cleared("ICE", Currency::USD, "USD-OIS")`. For bilateral
     CDS, use `OtcMarginSpec::bilateral_simm(...)`; an explicit
     `SimmCreditClassification` is required so CS01 is routed to the correct CQ sector
     bucket or the credit non-qualifying risk class.

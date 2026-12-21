@@ -127,6 +127,27 @@
   `collapse_to_base_by_date_kind_table`) requires the currency-to-curve map.
   A currency code is no longer taken as a curve id: a currency that needs a
   discount factor and has no entry is an error naming it.
+- **Every discount and collateral curve is explicit (breaking).** No engine
+  path derives a curve id from a currency code or a naming pattern:
+  - Rust `Equity::new(id, ticker, currency, discount_curve_id)` takes the
+    discount curve; the currency code was the curve id before.
+  - `EquityOption::european` takes one `EquityOptionParams` (new wire type
+    `common/equity_option_params`) with a required `discount_curve_id`
+    instead of seven positional inputs and `{currency}-OIS`; Python
+    `EquityOption.european(params)` and WASM `EquityOption.european(params)`
+    take the same dict/object.
+  - `FxOptionParams` (`FxOption.european`) requires
+    `domestic_discount_curve_id` and `foreign_discount_curve_id`; the
+    `<QUOTE>-OIS` / `<BASE>-OIS` defaults are removed.
+  - `OtcMarginSpec::cleared(ccp, currency, collateral_curve_id)` (Python
+    `OtcMarginSpec.cleared`, WASM `otcMarginSpecCleared(ccp, currency,
+    collateralCurveId)`) takes the collateral curve; `<CCY>-OIS` is no longer
+    derived.
+  - A ParCDS scenario bump (`curve_parallel_bp`, `curve_node_bp`,
+    `hierarchy_curve_parallel_bp` with `curve_kind: par_cds`) requires
+    `discount_curve_id`; validation rejects it otherwise. The currency-prefix
+    and sole-discount-curve fallbacks and the `discount_curve_heuristic`
+    warning are removed.
 - **`ReconciliationReport.total_residual` is renamed `closure_error`**, in
   Rust, Python, WASM, the wire format and the `to_arrow` column. It is the
   total minus the sum of every bucket, not the attribution's residual bucket.

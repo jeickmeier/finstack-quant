@@ -2576,6 +2576,45 @@ export interface MetricFieldUnit {
   source: string;
 }
 /**
+ * Identifier, ticker, strike, expiry, quantity, currency, call/put and discount curve of a cash-settled European equity option.
+ */
+export interface EquityOptionParams {
+  /**
+   * Currency of the strike, premium and present value.
+   */
+  currency: _common.Currency;
+  /**
+   * Exact identifier of the discount curve in `currency`. No curve id is
+   * inferred from the currency code.
+   */
+  discount_curve_id: _common.Id;
+  /**
+   * Option expiry date.
+   */
+  expiry: _common.DateWire;
+  /**
+   * Trade identifier stored on the option and used in results and serialization.
+   */
+  id: _common.Id;
+  /**
+   * `call` (pays on the underlying finishing above the strike) or `put`.
+   */
+  option_type: _common.OptionType;
+  /**
+   * Number of underlying units; PV scales linearly with it.
+   */
+  quantity: number;
+  /**
+   * Option strike in `currency` per underlying unit.
+   */
+  strike: number;
+  /**
+   * Underlying equity ticker; the spot id is `{ticker}-SPOT` and the
+   * volatility surface id is `{ticker}-VOL`.
+   */
+  ticker: string;
+}
+/**
  * Projected cashflows of an asset-backed facility and its residual.
  */
 export interface FacilityProjection {
@@ -3174,9 +3213,17 @@ export interface FxOptionParams {
    */
   delta_convention: _common.FxDeltaConvention;
   /**
+   * Exact identifier of the quote-currency (domestic) discount curve.
+   */
+  domestic_discount_curve_id: _common.Id;
+  /**
    * Date anchoring expiry and the option volatility clock.
    */
   expiry: _common.DateWire;
+  /**
+   * Exact identifier of the base-currency (foreign) discount curve.
+   */
+  foreign_discount_curve_id: _common.Id;
   /**
    * Unique instrument identifier.
    */

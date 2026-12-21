@@ -204,7 +204,7 @@ pub struct CreditDefaultSwap {
     /// Optional OTC margin specification for VM/IM.
     ///
     /// For cleared CDS (e.g., via ICE Clear Credit), use
-    /// `OtcMarginSpec::cleared("ICE", Currency::USD)`. For bilateral
+    /// `OtcMarginSpec::cleared("ICE", Currency::USD, "USD-OIS")`. For bilateral
     /// CDS, use `OtcMarginSpec::bilateral_simm(...)`; an explicit
     /// `SimmCreditClassification` is required so CS01 is routed to the correct CQ sector
     /// bucket or the credit non-qualifying risk class.

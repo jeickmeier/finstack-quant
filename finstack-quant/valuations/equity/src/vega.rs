@@ -243,15 +243,16 @@ mod tests {
 
     fn call_context(surface: VolSurface) -> MetricContext {
         let as_of = date!(2025 - 01 - 01);
-        let option = EquityOption::european(
-            "VEGA",
-            "EQ",
-            100.0,
-            date!(2026 - 01 - 01),
-            1.0,
-            Currency::USD,
-            OptionType::Call,
-        )
+        let option = EquityOption::european(crate::equity_option::EquityOptionParams {
+            id: "VEGA".into(),
+            ticker: "EQ".into(),
+            strike: 100.0,
+            expiry: date!(2026 - 01 - 01),
+            quantity: 1.0,
+            currency: Currency::USD,
+            option_type: OptionType::Call,
+            discount_curve_id: "USD-OIS".into(),
+        })
         .expect("call");
         let market = MarketContext::new()
             .insert(DiscountCurve::flat("USD-OIS", as_of, 0.0, DayCount::Act365F).expect("curve"))

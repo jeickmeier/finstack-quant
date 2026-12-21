@@ -119,6 +119,7 @@ fn test_delta_based_engine_equity_spot_sensitivity() -> Result<()> {
         "spot-inst",
         "SPOT",
         Currency::USD,
+        "USD",
     )
     .with_spot_id("SPOT");
     let positions = vec![("spot-pos".to_string(), &instrument as &dyn Instrument, 1.0)];

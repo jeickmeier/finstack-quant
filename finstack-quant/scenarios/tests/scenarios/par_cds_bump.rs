@@ -193,7 +193,7 @@ fn test_par_cds_bump_integration() {
         operations: vec![OperationSpec::CurveNodeBp {
             curve_kind: CurveKind::ParCDS,
             curve_id: "USD-CDS".into(),
-            discount_curve_id: None,
+            discount_curve_id: Some("USD-OIS".into()),
             nodes: vec![("5Y".to_string(), 10.0)],
             match_mode: TenorMatchMode::Exact,
         }],
@@ -1377,7 +1377,7 @@ fn several_failing_par_cds_ops_report_the_first_op_in_order() {
             .map(|i| OperationSpec::CurveParallelBp {
                 curve_kind: CurveKind::ParCDS,
                 curve_id: format!("HZ-{i:03}").into(),
-                discount_curve_id: None,
+                discount_curve_id: Some("USD-OIS".into()),
                 bp: 10.0,
             })
             .collect(),

@@ -99,8 +99,7 @@ class ApplicationReport(_FactoryOnly):
         list[dict[str, Any]]
             Structured warnings in emission order. Each dict carries a
             ``kind`` discriminator (``"unresolved_target"``,
-            ``"discount_curve_heuristic"``,
-            ...) plus variant-specific fields. Empty when the scenario applied
+            ``"tenor_extrapolated"``, ...) plus variant-specific fields. Empty when the scenario applied
             cleanly.
 
         Notes

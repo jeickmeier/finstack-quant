@@ -879,7 +879,7 @@ CASES = [
     ),
     Case(
         "hierarchy_target",
-        lambda target: OperationSpec.hierarchy_curve_parallel_bp("par_cds", target, 50.0),
+        lambda target: OperationSpec.hierarchy_curve_parallel_bp("par_cds", target, 50.0, "USD-OIS"),
         HierarchyTarget.from_json,
         lambda: _hierarchy_target().to_json(),
         rejects_text=TypeError,

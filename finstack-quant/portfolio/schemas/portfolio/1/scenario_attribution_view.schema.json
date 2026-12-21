@@ -3322,34 +3322,6 @@
       "description": "A single warning emitted by an adapter, the engine, or a downstream helper.\n\nNew variants will be added over time; pattern matches on `Warning` should\nalways include a wildcard arm.",
       "oneOf": [
         {
-          "description": "A discount curve was resolved heuristically (currency-prefix or single-\ncurve fallback) instead of via an explicit `discount_curve_id`.",
-          "properties": {
-            "chosen_discount": {
-              "description": "The discount curve selected by the heuristic.",
-              "type": "string"
-            },
-            "for_curve": {
-              "description": "Curve identifier the heuristic was applied to.",
-              "type": "string"
-            },
-            "kind": {
-              "const": "discount_curve_heuristic",
-              "type": "string"
-            },
-            "reason": {
-              "description": "Reason text describing the heuristic path.",
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "for_curve",
-            "chosen_discount",
-            "reason"
-          ],
-          "type": "object"
-        },
-        {
           "description": "A shock named a target that resolved to nothing, so it was not applied\nand is not counted in `operations_applied`: an equity id absent from\nthe market, or an instrument filter that matched no instrument.\nUnknown curves, surfaces, statement nodes and rate-binding curves are\nerrors instead.",
           "properties": {
             "kind": {

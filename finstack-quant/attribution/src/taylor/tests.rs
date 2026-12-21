@@ -1131,7 +1131,7 @@ fn failed_factor_is_recorded_in_notes_and_flags_invalid() {
     // discount curve required for the declared rates factor is absent.
     use finstack_quant_core::market_data::scalars::MarketScalar;
     use finstack_quant_valuations::instruments::equity::spot::Equity;
-    let mut share = Equity::new("FAIL-001", "AAPL", Currency::USD).with_spot_id("AAPL");
+    let mut share = Equity::new("FAIL-001", "AAPL", Currency::USD, "USD").with_spot_id("AAPL");
     share.discount_curve_id = "USD-OIS".into();
     let instrument: Arc<dyn Instrument> = Arc::new(share);
     let market_t1 = MarketContext::new().insert_price(
@@ -1394,6 +1394,7 @@ fn taylor_buckets_spot_move_into_market_scalars_pnl() {
             "SPOT-001",
             "AAPL",
             Currency::USD,
+            "USD",
         )
         .with_spot_id("AAPL")
         .with_quantity(100.0),

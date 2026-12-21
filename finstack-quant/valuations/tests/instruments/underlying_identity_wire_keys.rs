@@ -224,7 +224,12 @@ fn equity_never_prices_off_a_derived_or_global_spot_id() {
             MarketScalar::unitless(3.0).expect("valid scalar"),
         );
     let as_of = time::macros::date!(2025 - 01 - 02);
-    let equity = Equity::new("AAPL", "AAPL", finstack_quant_core::currency::Currency::USD);
+    let equity = Equity::new(
+        "AAPL",
+        "AAPL",
+        finstack_quant_core::currency::Currency::USD,
+        "USD",
+    );
     let err = equity
         .price_per_share(&market, as_of)
         .expect_err("no spot_id and no quoted_spot must not resolve a price");

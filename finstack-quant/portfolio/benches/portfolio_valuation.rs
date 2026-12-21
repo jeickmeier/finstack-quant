@@ -401,7 +401,7 @@ fn bench_affected_positions(c: &mut Criterion) {
             let positions: Vec<_> = (0..3_000)
                 .map(|i| {
                     let id = format!("EQ_{i}");
-                    let equity = Equity::new(id.clone(), id.clone(), Currency::USD)
+                    let equity = Equity::new(id.clone(), id.clone(), Currency::USD, "USD")
                         .with_spot_id(id.clone())
                         .with_div_yield_id(format!("DIV_{}", i % 8));
                     Position::new(

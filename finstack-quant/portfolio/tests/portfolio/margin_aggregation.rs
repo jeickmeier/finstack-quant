@@ -221,7 +221,8 @@ fn b6_cleared_swap_requires_a_ccp_exposure_base_and_still_marks_vm() {
         .insert(ForwardCurve::flat("USD-SOFR-3M", as_of, 0.045, DayCount::Act360).expect("forward"))
         .expect("forward market");
     let mut swap = InterestRateSwap::example().expect("swap");
-    swap.margin_spec = Some(OtcMarginSpec::cleared("LCH", Currency::USD).expect("LCH terms"));
+    swap.margin_spec =
+        Some(OtcMarginSpec::cleared("LCH", Currency::USD, "USD-OIS").expect("LCH terms"));
     for (lots, vm) in [
         (1.0, 0.0),
         (-1.0, 0.0),

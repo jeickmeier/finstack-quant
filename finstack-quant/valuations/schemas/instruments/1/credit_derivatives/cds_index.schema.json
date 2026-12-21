@@ -91,7 +91,7 @@
               "type": "null"
             }
           ],
-          "description": "Optional OTC margin specification for VM/IM.\n\nCDS indices are typically cleared through ICE Clear Credit. Use\n`OtcMarginSpec::cleared(\"ICE\", Currency::USD)` for standard cleared\nindices. Bilateral SIMM indices must attach an explicit\n`SimmCreditClassification` rather than infer qualifying status from the\nindex name."
+          "description": "Optional OTC margin specification for VM/IM.\n\nCDS indices are typically cleared through ICE Clear Credit. Use\n`OtcMarginSpec::cleared(\"ICE\", Currency::USD, \"USD-OIS\")` for standard cleared\nindices. Bilateral SIMM indices must attach an explicit\n`SimmCreditClassification` rather than infer qualifying status from the\nindex name."
         },
         "metric_pricing_overrides": {
           "$ref": "https://finstack_quant.dev/schemas/common/1/metric_pricing_overrides.schema.json",
@@ -606,7 +606,7 @@
     },
     "OtcMarginSpec": {
       "additionalProperties": false,
-      "description": "OTC derivative margin specification (ISDA CSA compliant).\n\nThis is the standard margin specification for bilateral and cleared\nOTC derivatives. It combines CSA terms with clearing-specific parameters.\n\n# Usage\n\nAttach this to any OTC derivative instrument that requires margining:\n- Interest Rate Swaps (IRS)\n- Credit Default Swaps (CDS)\n- CDS Indices\n- Total Return Swaps (TRS)\n\n# Example\n\n```\nuse finstack_quant_margin::types::{OtcMarginSpec, CsaSpec, SimmCreditClassification, SimmCreditSector};\n\n# fn main() -> finstack_quant_core::Result<()> {\n// Bilateral (uncleared) derivative\nlet bilateral_spec = OtcMarginSpec::bilateral_simm(CsaSpec::usd_regulatory()?);\nlet credit_spec = bilateral_spec.with_simm_credit_classification(\n    SimmCreditClassification::Qualifying {\n        sector: SimmCreditSector::Financial,\n    },\n);\n\n// Cleared derivative\nlet cleared_spec = OtcMarginSpec::cleared(\"LCH\", finstack_quant_core::currency::Currency::USD)?;\n# Ok(())\n# }\n```",
+      "description": "OTC derivative margin specification (ISDA CSA compliant).\n\nThis is the standard margin specification for bilateral and cleared\nOTC derivatives. It combines CSA terms with clearing-specific parameters.\n\n# Usage\n\nAttach this to any OTC derivative instrument that requires margining:\n- Interest Rate Swaps (IRS)\n- Credit Default Swaps (CDS)\n- CDS Indices\n- Total Return Swaps (TRS)\n\n# Example\n\n```\nuse finstack_quant_margin::types::{OtcMarginSpec, CsaSpec, SimmCreditClassification, SimmCreditSector};\n\n# fn main() -> finstack_quant_core::Result<()> {\n// Bilateral (uncleared) derivative\nlet bilateral_spec = OtcMarginSpec::bilateral_simm(CsaSpec::usd_regulatory()?);\nlet credit_spec = bilateral_spec.with_simm_credit_classification(\n    SimmCreditClassification::Qualifying {\n        sector: SimmCreditSector::Financial,\n    },\n);\n\n// Cleared derivative\nlet cleared_spec = OtcMarginSpec::cleared(\n    \"LCH\",\n    finstack_quant_core::currency::Currency::USD,\n    \"USD-OIS\",\n)?;\n# Ok(())\n# }\n```",
       "properties": {
         "clearing_status": {
           "$ref": "#/$defs/ClearingStatus",

@@ -406,7 +406,7 @@ mod tests {
             CompositeLegSpec::new(
                 "A",
                 crate::instruments::json_loader::InstrumentJson::Equity(
-                    crate::instruments::equity::spot::Equity::new("A", "A", Currency::USD)
+                    crate::instruments::equity::spot::Equity::new("A", "A", Currency::USD, "USD")
                         .with_spot_id("A"),
                 ),
                 1.0,
@@ -414,7 +414,7 @@ mod tests {
             CompositeLegSpec::new(
                 "B",
                 crate::instruments::json_loader::InstrumentJson::Equity(
-                    crate::instruments::equity::spot::Equity::new("B", "B", Currency::USD)
+                    crate::instruments::equity::spot::Equity::new("B", "B", Currency::USD, "USD")
                         .with_spot_id("B"),
                 ),
                 -1.0,

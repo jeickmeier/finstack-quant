@@ -94,7 +94,7 @@ fn composite_with_legs(count: usize) -> CompositeInstrument {
             CompositeLegSpec::new(
                 id.clone(),
                 InstrumentJson::Equity(
-                    Equity::new(id.clone(), id, Currency::USD)
+                    Equity::new(id.clone(), id, Currency::USD, "USD")
                         .with_quantity(1.0)
                         .with_quoted_spot(price),
                 ),

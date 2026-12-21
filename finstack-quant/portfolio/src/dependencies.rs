@@ -848,7 +848,7 @@ pub(crate) mod tests {
                     "E",
                     "OTHER",
                     Arc::new(
-                        Equity::new("OTHER", "OTHER", Currency::USD)
+                        Equity::new("OTHER", "OTHER", Currency::USD, "USD")
                             .with_quantity(1.0)
                             .with_quoted_spot(100.0),
                     ),

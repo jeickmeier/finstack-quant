@@ -601,9 +601,8 @@ export type OperationSpec =
       curve_kind: _common.CurveKind;
       /**
        * Discount curve a par-CDS bump re-bootstraps the hazard curve against.
-       * Accepted only when `curve_kind` is `ParCDS`; validation rejects it for
-       * every other kind. If `None`, the adapter resolves the discount curve
-       * from the market; set it when several curves could match.
+       * Required when `curve_kind` is `ParCDS` and rejected for every other
+       * kind; no discount curve is inferred from the market or a currency.
        */
       discount_curve_id?: _common.Id | null;
       kind: "curve_parallel_bp";
@@ -619,9 +618,8 @@ export type OperationSpec =
       curve_kind: _common.CurveKind;
       /**
        * Discount curve a par-CDS bump re-bootstraps the hazard curve against.
-       * Accepted only when `curve_kind` is `ParCDS`; validation rejects it for
-       * every other kind. If `None`, the adapter resolves the discount curve
-       * from the market; set it when several curves could match.
+       * Required when `curve_kind` is `ParCDS` and rejected for every other
+       * kind; no discount curve is inferred from the market or a currency.
        */
       discount_curve_id?: _common.Id | null;
       kind: "curve_node_bp";
@@ -840,9 +838,8 @@ export type OperationSpec =
       /**
        * Discount curve for par-CDS hazard-curve recalibration.
        *
-       * Accepted only when `curve_kind` is `ParCDS`; propagated to each
-       * expanded [`OperationSpec::CurveParallelBp`]. If `None`, the adapter
-       * resolves the discount curve from the market.
+       * Required when `curve_kind` is `ParCDS` and rejected for every other
+       * kind; propagated to each expanded [`OperationSpec::CurveParallelBp`].
        */
       discount_curve_id?: _common.Id | null;
       kind: "hierarchy_curve_parallel_bp";

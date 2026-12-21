@@ -533,9 +533,7 @@ fn watched_share(
     ccy: Currency,
     curve: &str,
 ) -> (Arc<dyn Instrument>, DependencyProbe) {
-    let mut equity = Equity::new(id, id, ccy).with_quoted_spot(price);
-    equity.discount_curve_id = curve.into();
-    watched(equity)
+    watched(Equity::new(id, id, ccy, curve).with_quoted_spot(price))
 }
 
 fn build_dependency_probe_portfolio(position_count: usize) -> (Portfolio, Vec<DependencyProbe>) {
@@ -1262,7 +1260,7 @@ fn provider_mutation_reprices_internal_composite_fx_but_only_retranslates_cash()
         CompositeLegSpec::new(
             id,
             InstrumentJson::Equity(
-                Equity::new(id, id, currency)
+                Equity::new(id, id, currency, currency.to_string())
                     .with_quantity(1.0)
                     .with_quoted_spot(100.0),
             ),

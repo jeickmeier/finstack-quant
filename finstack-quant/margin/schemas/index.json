@@ -137,7 +137,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/margin/1/margin.schema.json",
-      "bytes": 29709,
+      "bytes": 29741,
       "kind": "input",
       "path": "schemas/margin/1/margin.schema.json",
       "summary": "One of three closed root shapes: an OTC margin spec, a CSA spec, or a margin call.",

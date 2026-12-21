@@ -340,7 +340,8 @@ mod tests {
     fn risk_ladder_rejects_inconsistent_marks() {
         let day = date!(2025 - 02 - 03);
         let price = |id: &str, currency, as_of| {
-            let instrument = Equity::new(id, "AAPL", currency).with_spot_id("AAPL-SPOT");
+            let instrument =
+                Equity::new(id, "AAPL", currency, currency.to_string()).with_spot_id("AAPL-SPOT");
             let market = MarketContext::new().insert_price(
                 "AAPL-SPOT",
                 MarketScalar::price(Money::from((200_i64, currency))),

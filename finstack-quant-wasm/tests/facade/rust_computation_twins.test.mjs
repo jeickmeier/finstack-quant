@@ -381,6 +381,8 @@ test('FxOption.european and impliedVol recover the surface vol', () => {
     strike: 1.12,
     expiry: '2025-06-15',
     notional: { amount: '1000000', currency: 'EUR' },
+    domestic_discount_curve_id: 'USD-OIS',
+    foreign_discount_curve_id: 'EUR-OIS',
     vol_surface_id: 'EURUSD-VOL',
     option_type: 'call',
     spot_basis: { type: 'cash' },

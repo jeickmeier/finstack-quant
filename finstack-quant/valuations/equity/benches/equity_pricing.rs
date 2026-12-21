@@ -240,7 +240,7 @@ fn create_equity_market_at(base: Date) -> MarketContext {
 }
 
 fn sample_equity() -> Equity {
-    Equity::new("SPX-EQ", "SPX", Currency::USD)
+    Equity::new("SPX-EQ", "SPX", Currency::USD, "USD")
         .with_quantity(100.0)
         .with_spot_id("SPX")
         .with_div_yield_id("SPX-DIVYIELD")

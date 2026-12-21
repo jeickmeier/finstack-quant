@@ -773,7 +773,16 @@ class TestEquityOption:
             option.implied_vol(market, "2024-06-21", premium)
 
     def test_european_defaults_match_rust(self) -> None:
-        option = EquityOption.european("AAPL-C", "AAPL", 200.0, "2025-06-20", 100.0, "EUR", "call")
+        option = EquityOption.european({
+            "id": "AAPL-C",
+            "ticker": "AAPL",
+            "strike": 200.0,
+            "expiry": "2025-06-20",
+            "quantity": 100.0,
+            "currency": "EUR",
+            "option_type": "call",
+            "discount_curve_id": "EUR-OIS",
+        })
         assert option.option_type == "call"
         assert option.exercise_style == "european"
         assert option.spot_id == "AAPL-SPOT"
@@ -800,7 +809,26 @@ class TestEquityOption:
         assert price.currency == "EUR"
         # QuantLib BlackCalculator on 205 spot, 3% EUR and 25% strike volatility.
         assert price.price == pytest.approx(3127.8809897146816, abs=1e-8)
-        put = EquityOption.european("AAPL-P", "AAPL", 180.0, "2025-06-20", 100.0, "USD", "put")
+        with pytest.raises(ValueError, match="discount_curve_id"):
+            EquityOption.european({
+                "id": "AAPL-C",
+                "ticker": "AAPL",
+                "strike": 200.0,
+                "expiry": "2025-06-20",
+                "quantity": 100.0,
+                "currency": "EUR",
+                "option_type": "call",
+            })
+        put = EquityOption.european({
+            "id": "AAPL-P",
+            "ticker": "AAPL",
+            "strike": 180.0,
+            "expiry": "2025-06-20",
+            "quantity": 100.0,
+            "currency": "USD",
+            "option_type": "put",
+            "discount_curve_id": "USD-OIS",
+        })
         assert put.option_type == "put"
         assert put.settlement == "cash"
 
@@ -892,6 +920,8 @@ class TestFxOption:
             "strike": 1.12,
             "expiry": "2025-06-15",
             "notional": Money(1_000_000.0, "EUR"),
+            "domestic_discount_curve_id": "USD-OIS",
+            "foreign_discount_curve_id": "EUR-OIS",
             "vol_surface_id": "EURUSD-VOL",
             "option_type": "call",
             "spot_basis": {"type": "cash"},
@@ -900,6 +930,21 @@ class TestFxOption:
         })
         assert opt.domestic_discount_curve_id == "USD-OIS"
         assert opt.foreign_discount_curve_id == "EUR-OIS"
+        with pytest.raises(ValueError, match="foreign_discount_curve_id"):
+            FxOption.european({
+                "id": "EURUSD-CALL",
+                "base_currency": "EUR",
+                "quote_currency": "USD",
+                "strike": 1.12,
+                "expiry": "2025-06-15",
+                "notional": Money(1_000_000.0, "EUR"),
+                "domestic_discount_curve_id": "USD-OIS",
+                "vol_surface_id": "EURUSD-VOL",
+                "option_type": "call",
+                "spot_basis": {"type": "cash"},
+                "delivery": {"type": "cash_at_expiry"},
+                "delta_convention": {"premium_currency": "USD"},
+            })
         market = _fx_market()
         # QuantLib 1.43 BlackCalculator, 151 ACT/365F days, EURUSD 1.10,
         # USD/EUR rates 4%/2%, EUR 1m notional and USD premium.

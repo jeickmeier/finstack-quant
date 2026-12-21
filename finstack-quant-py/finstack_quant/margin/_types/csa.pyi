@@ -1580,7 +1580,7 @@ class OtcMarginSpec(_FactoryOnly):
         ...
 
     @staticmethod
-    def cleared(ccp: str, currency: Currency | str) -> OtcMarginSpec:
+    def cleared(ccp: str, currency: Currency | str, collateral_curve_id: str) -> OtcMarginSpec:
         """Apply the native cleared-margin defaults for an identified CCP.
 
         Parameters
@@ -1589,6 +1589,10 @@ class OtcMarginSpec(_FactoryOnly):
             Clearinghouse identifier, such as LCH.
         currency : Currency | str
             Settlement and collateral reporting currency or ISO-4217 code.
+        collateral_curve_id : str
+            Exact identifier of the discount curve that values collateral in
+            ``currency`` (the CCP's price-alignment curve, e.g. ``"USD-OIS"``).
+            No curve id is inferred from the currency code.
 
         Returns
         -------
@@ -1604,7 +1608,7 @@ class OtcMarginSpec(_FactoryOnly):
         --------
         >>> import json
         >>> from finstack_quant.margin import OtcMarginSpec
-        >>> json.loads(OtcMarginSpec.cleared("LCH", "USD").to_json())["csa"]["base_currency"]
+        >>> json.loads(OtcMarginSpec.cleared("LCH", "USD", "USD-OIS").to_json())["csa"]["base_currency"]
         'USD'
         """
         ...

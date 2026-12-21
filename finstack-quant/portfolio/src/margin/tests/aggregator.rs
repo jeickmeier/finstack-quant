@@ -414,7 +414,7 @@ fn m13_calculate_applies_csa_vm_threshold_and_mta() {
 
 #[test]
 fn m10_cleared_netting_set_uses_clearing_house_im_calculator() {
-    let spec = OtcMarginSpec::cleared("LCH", Currency::USD).unwrap();
+    let spec = OtcMarginSpec::cleared("LCH", Currency::USD, "USD-OIS").unwrap();
     let portfolio = book([swap_position(
         "swap",
         spec.clone(),

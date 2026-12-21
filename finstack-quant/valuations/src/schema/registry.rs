@@ -40,6 +40,7 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
     use crate::instruments::credit_derivatives::cds::CdsTradeParams;
     use crate::instruments::credit_derivatives::cds_index::CdsIndexParams;
     use crate::instruments::credit_derivatives::cds_tranche::CdsTrancheParams;
+    use crate::instruments::equity::equity_option::EquityOptionParams;
     use crate::instruments::fixed_income::BondQuoteInput;
     use crate::instruments::fixed_income::asset_backed_facility::FacilityProjection;
     use crate::instruments::fixed_income::bond::BondSettlementConvention;
@@ -703,6 +704,15 @@ pub fn artifacts() -> Vec<SchemaArtifact> {
         )
         .with_packager(package_valuations_schema)
         .with_examples(examples::fx_option_params),
+        finstack_quant_core::schema_artifact!(
+            EquityOptionParams,
+            "common",
+            "equity_option_params",
+            Input,
+            "Identifier, ticker, strike, expiry, quantity, currency, call/put and discount curve of a cash-settled European equity option."
+        )
+        .with_packager(package_valuations_schema)
+        .with_examples(examples::equity_option_params),
         finstack_quant_core::schema_artifact!(
             CapFloorParams,
             "common",

@@ -12,6 +12,7 @@ from finstack_quant.core.market_data import MarketContext
 from finstack_quant.core.types import Attributes
 from finstack_quant.valuations.instruments._pricing import MetricPricingOverrides
 from finstack_quant._wire.valuations import (
+    EquityOptionParams,
     InstrumentPricingOverrides,
     ScenarioPricingOverrides,
 )
@@ -282,38 +283,30 @@ class EquityOption(_FactoryOnly):
         """
         ...
     @staticmethod
-    def european(
-        id: str,
-        ticker: str,
-        strike: float,
-        expiry: datetime.date | datetime.datetime | pd.Timestamp | str,
-        quantity: float,
-        currency: Currency | str,
-        option_type: Literal["call", "put"],
-    ) -> EquityOption:
+    def european(params: EquityOptionParams) -> EquityOption:
         """
         Build a cash-settled European call or put (mirrors Rust
-        ``EquityOption::european``). Market data IDs use
-        ``{currency}-OIS`` for discounting, ``{ticker}-SPOT`` for spot
-        and ``{ticker}-VOL`` for volatility. Continuous dividend yield
+        ``EquityOption::european``). The discount curve is
+        ``discount_curve_id`` exactly; spot uses ``{ticker}-SPOT`` and
+        volatility uses ``{ticker}-VOL``. Continuous dividend yield
         defaults to zero. Use :meth:`EquityOption.builder` to bind other IDs.
 
         Parameters
         ----------
-        id : str
-            Unique instrument identifier.
-        ticker : str
-            Underlying equity ticker.
-        strike : float
-            Strike price; must be finite and positive.
-        expiry : datetime.date | datetime.datetime | pd.Timestamp | str
-            Expiry date.
-        quantity : float
-            Number of underlying units; PV and Greeks scale linearly with it.
-        currency : Currency | str
-            Currency of the strike, premium and present value (e.g. ``"USD"``).
-        option_type : str
-            ``"call"`` or ``"put"``.
+        params : EquityOptionParams
+            ``EquityOptionParams`` as a dict. Every key is required:
+
+            - ``id`` (str): unique instrument identifier.
+            - ``ticker`` (str): underlying equity ticker.
+            - ``strike`` (float): strike price in ``currency``; finite and positive.
+            - ``expiry`` (datetime.date | str): ISO 8601 expiry date.
+            - ``quantity`` (float): number of underlying units; PV and Greeks
+              scale linearly with it.
+            - ``currency`` (Currency | str): currency of the strike, premium
+              and present value (e.g. ``"USD"``).
+            - ``option_type`` (str): ``"call"`` or ``"put"``.
+            - ``discount_curve_id`` (str): exact id of the discount curve in
+              ``currency``. No curve id is inferred from the currency code.
 
         Returns
         -------
@@ -323,16 +316,25 @@ class EquityOption(_FactoryOnly):
         Raises
         ------
         ValueError
-            If ``strike`` is not positive, ``quantity`` is zero, ``currency``
-            is not a recognized code, ``option_type`` is not ``"call"`` or
-            ``"put"``, or ``expiry`` cannot be interpreted.
+            If ``params`` has a missing, unknown or malformed key, ``strike``
+            is not positive, ``quantity`` is zero, ``currency`` is not a
+            recognized code or ``option_type`` is not ``"call"`` or ``"put"``.
 
         Examples
         --------
         >>> from finstack_quant.valuations.instruments import EquityOption
-        >>> opt = EquityOption.european("AAPL-C-200", "AAPL", 200.0, "2025-06-20", 100.0, "USD", "call")
-        >>> (opt.option_type, opt.settlement, opt.spot_id)
-        ('call', 'cash', 'AAPL-SPOT')
+        >>> opt = EquityOption.european({
+        ...     "id": "AAPL-C-200",
+        ...     "ticker": "AAPL",
+        ...     "strike": 200.0,
+        ...     "expiry": "2025-06-20",
+        ...     "quantity": 100.0,
+        ...     "currency": "USD",
+        ...     "option_type": "call",
+        ...     "discount_curve_id": "USD-OIS",
+        ... })
+        >>> (opt.option_type, opt.settlement, opt.discount_curve_id)
+        ('call', 'cash', 'USD-OIS')
         """
         ...
     def implied_vol(

@@ -173,8 +173,8 @@ def parallel_bp_many(
     bp : float
         Additive rate basis points.
     discount_curve_id : str | None, default None
-        Optional ParCDS discount curve copied onto each operation; only
-        valid with the ``"par_cds"`` family.
+        ParCDS discount curve copied onto each operation; required with the
+        ``"par_cds"`` family and rejected for every other family.
 
     Returns
     -------

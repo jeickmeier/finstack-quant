@@ -132,7 +132,7 @@ mod tests {
             ])
             .build()
             .expect("discount curve");
-        let equity = Equity::new("EQ-AAPL", "AAPL", Currency::USD).with_quoted_spot(100.0);
+        let equity = Equity::new("EQ-AAPL", "AAPL", Currency::USD, "USD").with_quoted_spot(100.0);
         let market = MarketContext::new().insert(disc).expect("insert discount");
         (equity, market, as_of)
     }

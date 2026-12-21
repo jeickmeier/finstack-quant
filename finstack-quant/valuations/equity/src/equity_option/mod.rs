@@ -88,4 +88,4 @@ pub(crate) mod metrics;
 pub(crate) mod pricing;
 mod types;
 
-pub use types::{EquityOption, EquityOptionBuilder, EquityOptionExercise};
+pub use types::{EquityOption, EquityOptionBuilder, EquityOptionExercise, EquityOptionParams};

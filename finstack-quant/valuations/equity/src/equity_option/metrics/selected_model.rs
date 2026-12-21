@@ -112,15 +112,16 @@ mod tests {
     use time::macros::date;
 
     fn fixture() -> (EquityOption, MarketContext) {
-        let option = EquityOption::european(
-            "MODEL-GREEKS",
-            "EQ",
-            100.0,
-            date!(2026 - 01 - 01),
-            1.0,
-            Currency::USD,
-            OptionType::Call,
-        )
+        let option = EquityOption::european(crate::equity_option::EquityOptionParams {
+            id: "MODEL-GREEKS".into(),
+            ticker: "EQ".into(),
+            strike: 100.0,
+            expiry: date!(2026 - 01 - 01),
+            quantity: 1.0,
+            currency: Currency::USD,
+            option_type: OptionType::Call,
+            discount_curve_id: "USD-OIS".into(),
+        })
         .expect("option");
         let curve = DiscountCurve::flat(
             "USD-OIS",

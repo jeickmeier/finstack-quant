@@ -386,17 +386,18 @@ use time::Month;
 let as_of = create_date(2024, Month::January, 1)?;
 let expiry = create_date(2024, Month::July, 1)?; // 6-month option
 
-let option = EquityOption::european(
-    "OPT-001",
-    "SPX",
-    4500.0,
-    expiry,
-    100.0,
-    Currency::USD,
-    OptionType::Call,
-)?;
+let option = EquityOption::european(finstack_quant_valuations::instruments::equity::equity_option::EquityOptionParams {
+        id: "OPT-001".into(),
+        ticker: "SPX".into(),
+        strike: 4500.0,
+        expiry: expiry,
+        quantity: 100.0,
+        currency: Currency::USD,
+        option_type: OptionType::Call,
+        discount_curve_id: "USD-OIS".into(),
+    })?;
 
-// `european` binds USD-OIS, SPX-SPOT, and SPX-VOL.
+// The option discounts on USD-OIS; `european` binds SPX-SPOT and SPX-VOL.
 let market = MarketContext::new()
     .insert(
         DiscountCurve::builder("USD-OIS")
@@ -457,15 +458,16 @@ use time::Month;
 
 # fn main() -> finstack_quant_core::Result<()> {
 let as_of = create_date(2024, Month::January, 1)?;
-let option = EquityOption::european(
-    "OPT-001",
-    "SPX",
-    4500.0,
-    create_date(2024, Month::July, 1)?,
-    100.0,
-    Currency::USD,
-    OptionType::Call,
-)?;
+let option = EquityOption::european(finstack_quant_valuations::instruments::equity::equity_option::EquityOptionParams {
+        id: "OPT-001".into(),
+        ticker: "SPX".into(),
+        strike: 4500.0,
+        expiry: create_date(2024, Month::July, 1)?,
+        quantity: 100.0,
+        currency: Currency::USD,
+        option_type: OptionType::Call,
+        discount_curve_id: "USD-OIS".into(),
+    })?;
 let market = MarketContext::new()
     .insert(
         DiscountCurve::builder("USD-OIS")

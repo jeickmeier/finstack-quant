@@ -174,7 +174,7 @@ pub struct CdsIndex {
     /// Optional OTC margin specification for VM/IM.
     ///
     /// CDS indices are typically cleared through ICE Clear Credit. Use
-    /// `OtcMarginSpec::cleared("ICE", Currency::USD)` for standard cleared
+    /// `OtcMarginSpec::cleared("ICE", Currency::USD, "USD-OIS")` for standard cleared
     /// indices. Bilateral SIMM indices must attach an explicit
     /// `SimmCreditClassification` rather than infer qualifying status from the
     /// index name.

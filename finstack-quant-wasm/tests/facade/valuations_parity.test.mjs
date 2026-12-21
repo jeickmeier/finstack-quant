@@ -477,15 +477,16 @@ test('equity option and convertible analytics match Python', () => {
     LOOSE,
     'iv'
   );
-  const european = instruments.EquityOption.european(
-    'SPX-CALL',
-    'SPX',
-    4500,
-    '2024-06-21',
-    100,
-    new core.Currency('USD'),
-    'call'
-  );
+  const european = instruments.EquityOption.european({
+    id: 'SPX-CALL',
+    ticker: 'SPX',
+    strike: 4500,
+    expiry: '2024-06-21',
+    quantity: 100,
+    currency: 'USD',
+    option_type: 'call',
+    discount_curve_id: 'USD-OIS',
+  });
   assert.equal(european.toJson(), equity.european);
 
   const convertible = instruments.ConvertibleBond.example();

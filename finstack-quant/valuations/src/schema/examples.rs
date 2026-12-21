@@ -666,10 +666,29 @@ pub(super) fn fx_option_params() -> Result<Vec<Value>> {
         strike: 1.12,
         expiry: date(2025, time::Month::July, 15)?,
         notional: Money::from((1_000_000_i64, Currency::EUR)),
+        domestic_discount_curve_id: CurveId::new("USD-OIS"),
+        foreign_discount_curve_id: CurveId::new("EUR-OIS"),
         vol_surface_id: CurveId::new("EURUSD-VOL"),
         option_type: finstack_quant_models::types::OptionType::Call,
         delta_convention: FxDeltaConvention::new(Currency::USD),
     })
+}
+
+/// A June 2025 SPX 4500 call on 100 units, discounted on USD-OIS.
+pub(super) fn equity_option_params() -> Result<Vec<Value>> {
+    use finstack_quant_core::types::{CurveId, InstrumentId};
+    example(
+        &crate::instruments::equity::equity_option::EquityOptionParams {
+            id: InstrumentId::new("SPX-CALL-4500"),
+            ticker: "SPX".to_string(),
+            strike: 4500.0,
+            expiry: date(2025, time::Month::June, 20)?,
+            quantity: 100.0,
+            currency: Currency::USD,
+            option_type: finstack_quant_models::types::OptionType::Call,
+            discount_curve_id: CurveId::new("USD-OIS"),
+        },
+    )
 }
 
 /// A 5Y USD 3% cap on 3M SOFR, quarterly ACT/360.

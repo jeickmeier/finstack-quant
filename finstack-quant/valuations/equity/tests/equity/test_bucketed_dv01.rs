@@ -25,7 +25,7 @@ fn assert_zero_buckets(result: &finstack_quant_valuations_core::results::Valuati
 #[test]
 fn test_equity_bucketed_dv01_computed() {
     let as_of = Date::from_calendar_date(2024, Month::January, 1).unwrap();
-    let equity = Equity::new("AAPL", "AAPL", Currency::USD)
+    let equity = Equity::new("AAPL", "AAPL", Currency::USD, "USD")
         .with_quantity(100.0)
         .with_quoted_spot(150.0);
 
@@ -56,7 +56,7 @@ fn test_equity_bucketed_dv01_computed() {
 #[test]
 fn test_equity_bucketed_dv01_with_market_price() {
     let as_of = Date::from_calendar_date(2024, Month::January, 1).unwrap();
-    let equity = Equity::new("MSFT", "MSFT", Currency::USD)
+    let equity = Equity::new("MSFT", "MSFT", Currency::USD, "USD")
         .with_quantity(200.0)
         .with_spot_id("MSFT");
 

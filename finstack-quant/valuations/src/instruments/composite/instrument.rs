@@ -320,14 +320,19 @@ impl CompositeInstrument {
     ///
     /// Returns an error if the generated example fails validation.
     pub fn example() -> Result<Self> {
-        let long =
-            crate::instruments::equity::spot::Equity::new("COMPOSITE-LONG", "LONG", Currency::USD)
-                .with_quantity(1.0)
-                .with_quoted_spot(100.0);
+        let long = crate::instruments::equity::spot::Equity::new(
+            "COMPOSITE-LONG",
+            "LONG",
+            Currency::USD,
+            "USD",
+        )
+        .with_quantity(1.0)
+        .with_quoted_spot(100.0);
         let short = crate::instruments::equity::spot::Equity::new(
             "COMPOSITE-SHORT",
             "SHORT",
             Currency::USD,
+            "USD",
         )
         .with_quantity(1.0)
         .with_quoted_spot(90.0);
@@ -1700,7 +1705,7 @@ mod tests {
         assert_current_definition(&composite, 110.0);
 
         let added_equity =
-            crate::instruments::equity::spot::Equity::new("THIRD", "THIRD", Currency::USD)
+            crate::instruments::equity::spot::Equity::new("THIRD", "THIRD", Currency::USD, "USD")
                 .with_quantity(1.0)
                 .with_quoted_spot(25.0);
         composite.spec.legs.push(CompositeLegSpec::new(

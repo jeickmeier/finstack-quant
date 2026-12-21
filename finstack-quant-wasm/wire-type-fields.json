@@ -3363,6 +3363,16 @@
     "vol_surface_id"
   ],
   "EquityOptionExercise": ["date", "exercised", "settlement_date", "spot"],
+  "EquityOptionParams": [
+    "currency",
+    "discount_curve_id",
+    "expiry",
+    "id",
+    "option_type",
+    "quantity",
+    "strike",
+    "ticker"
+  ],
   "EquityTotalReturnFuture": [
     "accrued_distributions_id",
     "accrued_funding_id",
@@ -4537,7 +4547,9 @@
     "base_currency",
     "delivery",
     "delta_convention",
+    "domestic_discount_curve_id",
     "expiry",
+    "foreign_discount_curve_id",
     "id",
     "notional",
     "option_type",
@@ -9286,12 +9298,10 @@
   "WaldSpec": ["restrictions", "targets"],
   "WaldTest": ["denominator_df", "df", "differences", "law", "p_value", "statistic"],
   "Warning": [
-    "chosen_discount",
     "curve_id",
     "detail",
     "earlier_expiry",
     "earlier_total_variance",
-    "for_curve",
     "inst_type",
     "instrument_id",
     "kind",

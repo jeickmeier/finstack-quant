@@ -27,13 +27,16 @@ use finstack_quant_valuations_core::instruments::{
 
 pub(super) fn call() -> EquityOption {
     EquityOption::european(
-        "CALL",
-        "EQ",
-        100.0,
-        date!(2026 - 01 - 01),
-        1.0,
-        Currency::USD,
-        OptionType::Call,
+        finstack_quant_valuations::instruments::equity::equity_option::EquityOptionParams {
+            id: "CALL".into(),
+            ticker: "EQ".into(),
+            strike: 100.0,
+            expiry: date!(2026 - 01 - 01),
+            quantity: 1.0,
+            currency: Currency::USD,
+            option_type: OptionType::Call,
+            discount_curve_id: "USD-OIS".into(),
+        },
     )
     .expect("European call")
 }
@@ -195,7 +198,7 @@ fn combined_greeks_reuse_only_identical_seeded_prices() {
 
 #[test]
 fn delta_preserves_sub_cent_spot_exposure() {
-    let equity = Equity::new("FRACTION", "EQ", Currency::USD)
+    let equity = Equity::new("FRACTION", "EQ", Currency::USD, "USD")
         .with_quantity(0.00003)
         .with_spot_id("EQ-SPOT");
     let mut ctx = context(equity, market(0.25));
@@ -216,7 +219,7 @@ fn cached_prices_follow_bump_instrument_and_dispatch_changes() {
     ));
     let gamma = GenericFdGamma.calculate(&mut ctx).expect("two-dollar step");
     assert!((gamma - 0.015827042153976123).abs() < 1e-9);
-    let equity = Equity::new("EQ", "EQ", Currency::USD)
+    let equity = Equity::new("EQ", "EQ", Currency::USD, "USD")
         .with_quantity(3.0)
         .with_spot_id("EQ-SPOT");
     ctx.set_instrument(Arc::new(equity));

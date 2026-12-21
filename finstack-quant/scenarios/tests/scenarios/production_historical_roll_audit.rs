@@ -177,7 +177,7 @@ fn production_par_cds_spread_shock_rejects_uncalibrated_hazard_curve() {
             operations: vec![OperationSpec::CurveParallelBp {
                 curve_kind: CurveKind::ParCDS,
                 curve_id: "ACME-HZD".into(),
-                discount_curve_id: None,
+                discount_curve_id: Some("USD-OIS".into()),
                 bp: 10.0,
             }],
             ..Default::default()

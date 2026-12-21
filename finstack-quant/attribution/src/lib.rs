@@ -88,7 +88,7 @@
 //!
 //! # fn main() -> Result<(), Box<dyn std::error::Error>> {
 //! let instrument: Arc<dyn Instrument> = Arc::new(
-//!     Equity::new("AAPL", "AAPL", Currency::USD)
+//!     Equity::new("AAPL", "AAPL", Currency::USD, "USD")
 //!         .with_spot_id("AAPL-SPOT")
 //!         .with_quantity(100.0),
 //! );

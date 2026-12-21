@@ -11,7 +11,7 @@ use std::sync::Arc;
 use time::macros::date;
 
 fn position() -> (Equity, MarketContext) {
-    let equity = Equity::new("TEST", "ACME", Currency::USD).with_spot_id("ACME-SPOT");
+    let equity = Equity::new("TEST", "ACME", Currency::USD, "USD").with_spot_id("ACME-SPOT");
     let market = MarketContext::new().insert_price(
         "ACME-SPOT",
         MarketScalar::price(Money::new(123.45, Currency::USD).expect("USD quote")),

@@ -38,6 +38,7 @@ fn composite_attribution_reconciles_to_frozen_primitive_pnl() -> Result<()> {
                         "A",
                         "A",
                         Currency::USD,
+                        "USD",
                     )
                     .with_spot_id("A"),
                 ),
@@ -50,6 +51,7 @@ fn composite_attribution_reconciles_to_frozen_primitive_pnl() -> Result<()> {
                         "B",
                         "B",
                         Currency::USD,
+                        "USD",
                     )
                     .with_spot_id("B"),
                 ),
@@ -138,6 +140,7 @@ fn composite_attribution_translates_foreign_primitives() -> Result<()> {
                         "E",
                         "E",
                         Currency::EUR,
+                        "EUR",
                     )
                     .with_spot_id("E"),
                 ),
@@ -151,6 +154,7 @@ fn composite_attribution_translates_foreign_primitives() -> Result<()> {
                         "U",
                         "U",
                         Currency::USD,
+                        "USD",
                     )
                     .with_spot_id("U"),
                 ),
@@ -350,7 +354,7 @@ fn metrics_based_attribution_forwards_caller_config() {
     let base_value_calls = Arc::new(AtomicUsize::new(0));
     let configured_calls = Arc::new(AtomicUsize::new(0));
     let instrument = Arc::new(ObservedEquity {
-        equity: Equity::new("CONFIG_REQUIRED", "ABC", Currency::USD).with_spot_id("ABC"),
+        equity: Equity::new("CONFIG_REQUIRED", "ABC", Currency::USD, "USD").with_spot_id("ABC"),
         configured_calls: Arc::clone(&configured_calls),
         pv_only_calls: Arc::clone(&pv_only_calls),
         metric_calls: Arc::clone(&metric_calls),
@@ -409,7 +413,7 @@ fn metrics_based_attribution_forwards_caller_config() {
 fn repricing_methods_attribute_the_spot_move_to_market_scalars() {
     let open = date!(2026 - 01 - 02);
     let close = date!(2026 - 01 - 03);
-    let equity = Equity::new("ABC", "ABC", Currency::USD).with_spot_id("ABC");
+    let equity = Equity::new("ABC", "ABC", Currency::USD, "USD").with_spot_id("ABC");
     let position = Position::new(
         "LOT",
         "FUND",
@@ -500,7 +504,7 @@ fn repricing_methods_prepare_endpoints_once() {
         let base_value_calls = Arc::new(AtomicUsize::new(0));
         let configured_calls = Arc::new(AtomicUsize::new(0));
         let instrument: Arc<dyn Instrument> = Arc::new(ObservedEquity {
-            equity: Equity::new("CONFIG_REQUIRED", "ABC", Currency::USD).with_spot_id("ABC"),
+            equity: Equity::new("CONFIG_REQUIRED", "ABC", Currency::USD, "USD").with_spot_id("ABC"),
             configured_calls: Arc::clone(&configured_calls),
             pv_only_calls: Arc::clone(&pv_only_calls),
             metric_calls,
@@ -563,7 +567,7 @@ fn method_owned_attribution_reports_position_errors_in_input_order() {
 
     for (position_id, instrument_id) in [("P_FIRST", "I_FIRST"), ("P_SECOND", "I_SECOND")] {
         let instrument =
-            Arc::new(Equity::new(instrument_id, "ABC", Currency::USD).with_spot_id("ABC"));
+            Arc::new(Equity::new(instrument_id, "ABC", Currency::USD, "USD").with_spot_id("ABC"));
         let position = crate::position::Position::new(
             position_id,
             "E",

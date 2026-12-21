@@ -1492,7 +1492,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Discount curve a par-CDS bump re-bootstraps the hazard curve against.\nAccepted only when `curve_kind` is `ParCDS`; validation rejects it for\nevery other kind. If `None`, the adapter resolves the discount curve\nfrom the market; set it when several curves could match."
+              "description": "Discount curve a par-CDS bump re-bootstraps the hazard curve against.\nRequired when `curve_kind` is `ParCDS` and rejected for every other\nkind; no discount curve is inferred from the market or a currency."
             },
             "kind": {
               "const": "curve_parallel_bp",
@@ -1528,7 +1528,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Discount curve a par-CDS bump re-bootstraps the hazard curve against.\nAccepted only when `curve_kind` is `ParCDS`; validation rejects it for\nevery other kind. If `None`, the adapter resolves the discount curve\nfrom the market; set it when several curves could match."
+              "description": "Discount curve a par-CDS bump re-bootstraps the hazard curve against.\nRequired when `curve_kind` is `ParCDS` and rejected for every other\nkind; no discount curve is inferred from the market or a currency."
             },
             "kind": {
               "const": "curve_node_bp",
@@ -2049,7 +2049,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Discount curve for par-CDS hazard-curve recalibration.\n\nAccepted only when `curve_kind` is `ParCDS`; propagated to each\nexpanded [`OperationSpec::CurveParallelBp`]. If `None`, the adapter\nresolves the discount curve from the market."
+              "description": "Discount curve for par-CDS hazard-curve recalibration.\n\nRequired when `curve_kind` is `ParCDS` and rejected for every other\nkind; propagated to each expanded [`OperationSpec::CurveParallelBp`]."
             },
             "kind": {
               "const": "hierarchy_curve_parallel_bp",

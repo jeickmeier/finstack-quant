@@ -1,11 +1,10 @@
 //! Typed `EquityOption` class and its fluent builder.
 
-use crate::api::core::currency::JsCurrency;
 use crate::api::core::dates::JsDayCount;
 use crate::api::core::market_context::load_market;
-use crate::utils::input::{from_js_json, js_bool, js_f64, js_string};
+use crate::utils::input::{from_js_json, js_bool, js_f64};
 use crate::utils::to_js_err;
-use crate::utils::wire::{js_date, js_wire};
+use crate::utils::wire::js_date;
 use finstack_quant_valuations::instruments::Instrument;
 use wasm_bindgen::prelude::*;
 
@@ -215,36 +214,23 @@ to_builder_method!(
 impl JsEquityOption {
     /// Create a cash-settled European option (mirrors Rust `EquityOption::european`).
     ///
-    /// Discount uses `{currency}-OIS`, spot uses `{ticker}-SPOT`, and
-    /// volatility uses `{ticker}-VOL`. Continuous dividend yield defaults to
-    /// zero. Use `EquityOption.builder()` to bind different market inputs.
-    /// @param id - Unique instrument identifier.
-    /// @param ticker - Underlying equity ticker symbol.
-    /// @param strike - Strike price in `currency` units per share; must be positive.
-    /// @param expiry - Expiry date as an ISO-8601 string.
-    /// @param quantity - Number of shares per contract times contracts held.
-    /// @param currency - Currency of the strike and the payoff.
-    /// @param optionType - Option type: `call` (right to buy the underlying) or `put` (right to sell it).
+    /// The discount curve is `discount_curve_id` exactly; spot uses
+    /// `{ticker}-SPOT` and volatility uses `{ticker}-VOL`. Continuous dividend
+    /// yield defaults to zero. Use `EquityOption.builder()` to bind different
+    /// market inputs.
+    /// @param params - `EquityOptionParams` (plain object or JSON text), every key required: `id`; `ticker` - underlying equity ticker; `strike` - strike in `currency` per share, positive; `expiry` - ISO-8601 date; `quantity` - underlying units, PV scales linearly; `currency` - ISO code of the strike, premium and PV; `option_type` - `"call"` or `"put"`; `discount_curve_id` - exact id of the discount curve in `currency` (no id is inferred from the currency code).
     /// @returns The validated option.
-    /// @throws Error - Throws with kind `validation` if `expiry` or `optionType` is malformed or the option fails validation, and kind `invalid_type` for a wrong argument type.
+    /// @throws Error - Throws with kind `validation` if `params` is malformed, has a missing or unknown key, or the option fails validation; kind `invalid_type` if `params` is not an object or JSON text.
     pub fn european(
-        #[wasm_bindgen(unchecked_param_type = "string")] id: JsValue,
-        #[wasm_bindgen(unchecked_param_type = "string")] ticker: JsValue,
-        #[wasm_bindgen(unchecked_param_type = "number")] strike: JsValue,
-        #[wasm_bindgen(unchecked_param_type = "string")] expiry: JsValue,
-        #[wasm_bindgen(unchecked_param_type = "number")] quantity: JsValue,
-        currency: &JsCurrency,
-        #[wasm_bindgen(js_name = "optionType", unchecked_param_type = "'call' | 'put'")]
-        option_type: JsValue,
+        #[wasm_bindgen(
+            unchecked_param_type = "generated.valuations.EquityOptionParams | JsonInput"
+        )]
+        params: JsValue,
     ) -> Result<JsEquityOption, JsValue> {
+        let params: finstack_quant_valuations::instruments::equity::equity_option::EquityOptionParams =
+            from_js_json(&params, "params")?;
         finstack_quant_valuations::instruments::equity::equity_option::EquityOption::european(
-            js_string(&id, "id")?,
-            js_string(&ticker, "ticker")?,
-            js_f64(&strike, "strike")?,
-            js_date(&expiry, "expiry")?,
-            js_f64(&quantity, "quantity")?,
-            currency.inner,
-            js_wire(&option_type, "optionType")?,
+            params,
         )
         .map(|inner| Self { inner })
         .map_err(to_js_err)

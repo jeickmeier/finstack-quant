@@ -94,15 +94,13 @@ fn taylor_equity_pnl_uses_market_spot_ids_and_aggregates_shared_spots() -> Resul
     use finstack_quant_valuations::instruments::equity::spot::Equity;
 
     let as_of = sample_as_of();
-    let mut a = Equity::new("position-a", "DISPLAY-A", Currency::USD)
+    let a = Equity::new("position-a", "DISPLAY-A", Currency::USD, "USD-OIS")
         .with_quantity(10.0)
         .with_spot_id("SPOT-A")
         .with_div_yield_id("DIV-A");
-    a.discount_curve_id = "USD-OIS".into();
-    let mut b = Equity::new("position-b", "DISPLAY-B", Currency::USD)
+    let b = Equity::new("position-b", "DISPLAY-B", Currency::USD, "USD-OIS")
         .with_quantity(-10.0)
         .with_spot_id("SPOT-B");
-    b.discount_curve_id = "USD-OIS".into();
     let mut second_a = a.clone();
     second_a.id = "another-position-a".into();
     second_a.quantity = Some(3.0);
@@ -171,15 +169,15 @@ fn taylor_equity_pnl_uses_market_spot_ids_and_aggregates_shared_spots() -> Resul
 #[test]
 fn taylor_quoted_equity_has_no_market_spot_sensitivity() -> Result<()> {
     let as_of = sample_as_of();
-    let mut equity = finstack_quant_valuations::instruments::equity::spot::Equity::new(
+    let equity = finstack_quant_valuations::instruments::equity::spot::Equity::new(
         "position",
         "DISPLAY",
         Currency::USD,
+        "USD-OIS",
     )
     .with_quantity(10.0)
     .with_spot_id("SPOT")
     .with_quoted_spot(120.0);
-    equity.discount_curve_id = "USD-OIS".into();
     let market = usd_ois_market(as_of)?
         .insert_price("SPOT", MarketScalar::unitless(100.0).expect("valid scalar"));
     let history = MarketHistory::new(
@@ -241,13 +239,16 @@ fn historical_vol_point_revaluation_matches_manual_surface() -> Result<()> {
     let as_of = sample_as_of();
     let option =
         finstack_quant_valuations::instruments::equity::equity_option::EquityOption::european(
-            "call",
-            "DISPLAY",
-            105.0,
-            date!(2025 - 01 - 01),
-            1.0,
-            Currency::USD,
-            finstack_quant_models::types::OptionType::Call,
+            finstack_quant_valuations::instruments::equity::equity_option::EquityOptionParams {
+                id: "call".into(),
+                ticker: "DISPLAY".into(),
+                strike: 105.0,
+                expiry: date!(2025 - 01 - 01),
+                quantity: 1.0,
+                currency: Currency::USD,
+                option_type: finstack_quant_models::types::OptionType::Call,
+                discount_curve_id: "USD-OIS".into(),
+            },
         )?;
     let base_surface = VolSurface::builder("DISPLAY-VOL")
         .expiry_clock(act365f_clock(as_of))

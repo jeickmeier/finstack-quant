@@ -76,7 +76,7 @@
 //! use time::Month;
 //!
 //! # fn main() -> finstack_quant_core::Result<()> {
-//! let equity = Equity::new("AAPL", "AAPL", Currency::USD)
+//! let equity = Equity::new("AAPL", "AAPL", Currency::USD, "USD")
 //!     .with_quantity(50.0)
 //!     .with_quoted_spot(200.0);
 //! let result = equity.price_with_metrics(

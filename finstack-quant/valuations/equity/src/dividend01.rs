@@ -92,15 +92,16 @@ mod tests {
     #[test]
     fn dividend01_of_a_european_call_uses_the_available_bump_width() {
         let as_of = date!(2025 - 01 - 01);
-        let mut call = EquityOption::european(
-            "DIV",
-            "EQ",
-            100.0,
-            date!(2026 - 01 - 01),
-            1.0,
-            Currency::USD,
-            OptionType::Call,
-        )
+        let mut call = EquityOption::european(crate::equity_option::EquityOptionParams {
+            id: "DIV".into(),
+            ticker: "EQ".into(),
+            strike: 100.0,
+            expiry: date!(2026 - 01 - 01),
+            quantity: 1.0,
+            currency: Currency::USD,
+            option_type: OptionType::Call,
+            discount_curve_id: "USD-OIS".into(),
+        })
         .expect("European option");
         call.div_yield_id = Some(PriceId::new("EQ-DIV"));
         let market = MarketContext::new()

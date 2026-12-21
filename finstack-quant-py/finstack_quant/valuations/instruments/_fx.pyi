@@ -1321,10 +1321,9 @@ class FxOption(_FactoryOnly):
     @staticmethod
     def european(params: FxOptionParams) -> FxOption:
         """
-        Build a European FX option with currency-derived OIS curves (mirrors Rust
-        ``FxOption::european``): discount curves are ``"<QUOTE>-OIS"``
-        (domestic) and ``"<BASE>-OIS"`` (foreign) and the model day count is
-        ACT/365F.
+        Build a European FX option with ACT/365F model day count (mirrors Rust
+        ``FxOption::european``). Both discount curves are taken from
+        ``params`` exactly; none is inferred from a currency code.
 
         Parameters
         ----------
@@ -1338,6 +1337,10 @@ class FxOption(_FactoryOnly):
             - ``expiry`` (datetime.date | str): ISO 8601 date when the exercise outcome is determined.
             - ``notional`` (Money | dict): notional in ``base_currency``, a
               ``Money`` or its wire dict ``{"amount": "1000000", "currency": "USD"}``.
+            - ``domestic_discount_curve_id`` (str): exact id of the quote-currency
+              (domestic) discount curve.
+            - ``foreign_discount_curve_id`` (str): exact id of the base-currency
+              (foreign) discount curve.
             - ``vol_surface_id`` (str): FX volatility surface identifier.
             - ``option_type`` (str): ``"call"`` or ``"put"`` on the base currency.
             - ``spot_basis`` (dict): cash spot or outright with a booked spot value date.
@@ -1368,6 +1371,8 @@ class FxOption(_FactoryOnly):
         ...     "strike": 1.12,
         ...     "expiry": "2025-06-15",
         ...     "notional": Money(1_000_000.0, "EUR"),
+        ...     "domestic_discount_curve_id": "USD-OIS",
+        ...     "foreign_discount_curve_id": "EUR-OIS",
         ...     "vol_surface_id": "EURUSD-VOL",
         ...     "option_type": "call",
         ...     "spot_basis": {"type": "cash"},

@@ -37,7 +37,7 @@ fn build_flat_curve(rate: f64, base_date: Date, curve_id: &str) -> DiscountCurve
 
 #[test]
 fn test_equity_new_defaults() {
-    let equity = Equity::new("AAPL", "AAPL", Currency::USD);
+    let equity = Equity::new("AAPL", "AAPL", Currency::USD, "USD");
 
     assert_eq!(equity.id.as_str(), "AAPL");
     assert_eq!(equity.ticker, "AAPL");
@@ -52,34 +52,34 @@ fn test_equity_new_defaults() {
 
 #[test]
 fn test_equity_new_with_different_currencies() {
-    let equity_eur = Equity::new("SAP", "SAP", Currency::EUR);
+    let equity_eur = Equity::new("SAP", "SAP", Currency::EUR, "EUR");
     assert_eq!(equity_eur.discount_curve_id.as_str(), "EUR");
 
-    let equity_gbp = Equity::new("BP", "BP", Currency::GBP);
+    let equity_gbp = Equity::new("BP", "BP", Currency::GBP, "GBP");
     assert_eq!(equity_gbp.discount_curve_id.as_str(), "GBP");
 
     // Other currencies preserve their own currency code
-    let equity_jpy = Equity::new("SONY", "SONY", Currency::JPY);
+    let equity_jpy = Equity::new("SONY", "SONY", Currency::JPY, "JPY");
     assert_eq!(equity_jpy.discount_curve_id.as_str(), "JPY");
 }
 
 #[test]
 fn test_equity_with_shares() {
-    let equity = Equity::new("AAPL", "AAPL", Currency::USD).with_quantity(100.0);
+    let equity = Equity::new("AAPL", "AAPL", Currency::USD, "USD").with_quantity(100.0);
 
     assert_eq!(equity.quantity, Some(100.0));
 }
 
 #[test]
 fn test_equity_with_price() {
-    let equity = Equity::new("AAPL", "AAPL", Currency::USD).with_quoted_spot(150.0);
+    let equity = Equity::new("AAPL", "AAPL", Currency::USD, "USD").with_quoted_spot(150.0);
 
     assert_eq!(equity.quoted_spot, Some(150.0));
 }
 
 #[test]
 fn test_equity_with_price_id() {
-    let equity = Equity::new("AAPL", "AAPL", Currency::USD).with_spot_id("CUSTOM_PRICE");
+    let equity = Equity::new("AAPL", "AAPL", Currency::USD, "USD").with_spot_id("CUSTOM_PRICE");
 
     assert_eq!(
         equity.spot_id,
@@ -89,7 +89,7 @@ fn test_equity_with_price_id() {
 
 #[test]
 fn test_equity_with_dividend_yield_id() {
-    let equity = Equity::new("AAPL", "AAPL", Currency::USD).with_div_yield_id("CUSTOM_DIV");
+    let equity = Equity::new("AAPL", "AAPL", Currency::USD, "USD").with_div_yield_id("CUSTOM_DIV");
 
     assert_eq!(
         equity.div_yield_id,
@@ -99,7 +99,7 @@ fn test_equity_with_dividend_yield_id() {
 
 #[test]
 fn test_equity_builder_chaining() {
-    let equity = Equity::new("AAPL", "AAPL", Currency::USD)
+    let equity = Equity::new("AAPL", "AAPL", Currency::USD, "USD")
         .with_quantity(100.0)
         .with_quoted_spot(150.0)
         .with_spot_id("CUSTOM_PRICE")
@@ -119,13 +119,13 @@ fn test_equity_builder_chaining() {
 
 #[test]
 fn test_equity_effective_shares_set() {
-    let equity = Equity::new("AAPL", "AAPL", Currency::USD).with_quantity(50.0);
+    let equity = Equity::new("AAPL", "AAPL", Currency::USD, "USD").with_quantity(50.0);
     assert_eq!(equity.effective_quantity(), 50.0);
 }
 
 #[test]
 fn test_equity_price_per_share_with_quote() {
-    let equity = Equity::new("AAPL", "AAPL", Currency::USD).with_quoted_spot(175.0);
+    let equity = Equity::new("AAPL", "AAPL", Currency::USD, "USD").with_quoted_spot(175.0);
 
     let market = MarketContext::new();
     let as_of = Date::from_calendar_date(2024, time::Month::January, 1).unwrap();
@@ -137,7 +137,7 @@ fn test_equity_price_per_share_with_quote() {
 
 #[test]
 fn test_equity_price_per_share_from_spot_id() {
-    let equity = Equity::new("AAPL", "AAPL", Currency::USD).with_spot_id("AAPL");
+    let equity = Equity::new("AAPL", "AAPL", Currency::USD, "USD").with_spot_id("AAPL");
 
     let market = MarketContext::new().insert_price(
         "AAPL",
@@ -151,7 +151,7 @@ fn test_equity_price_per_share_from_spot_id() {
 
 #[test]
 fn test_equity_price_per_share_unitless() {
-    let equity = Equity::new("AAPL", "AAPL", Currency::USD).with_spot_id("AAPL");
+    let equity = Equity::new("AAPL", "AAPL", Currency::USD, "USD").with_spot_id("AAPL");
 
     // Unitless scalar is treated as amount in equity currency
     let market = MarketContext::new()
@@ -165,7 +165,7 @@ fn test_equity_price_per_share_unitless() {
 
 #[test]
 fn test_equity_dividend_yield_default() {
-    let equity = Equity::new("AAPL", "AAPL", Currency::USD);
+    let equity = Equity::new("AAPL", "AAPL", Currency::USD, "USD");
     let market = MarketContext::new();
 
     let div_yield = equity.dividend_yield(&market).unwrap();
@@ -174,7 +174,7 @@ fn test_equity_dividend_yield_default() {
 
 #[test]
 fn test_equity_dividend_yield_ignores_ticker_suffix() {
-    let equity = Equity::new("AAPL", "AAPL", Currency::USD);
+    let equity = Equity::new("AAPL", "AAPL", Currency::USD, "USD");
 
     // No `div_yield_id` means a zero yield; `{ticker}-DIVYIELD` is not read.
     let market = MarketContext::new().insert_price(
@@ -188,7 +188,8 @@ fn test_equity_dividend_yield_ignores_ticker_suffix() {
 
 #[test]
 fn test_equity_dividend_yield_from_custom_id() {
-    let equity = Equity::new("AAPL", "AAPL", Currency::USD).with_div_yield_id("MY_DIV_YIELD");
+    let equity =
+        Equity::new("AAPL", "AAPL", Currency::USD, "USD").with_div_yield_id("MY_DIV_YIELD");
 
     let market = MarketContext::new().insert_price(
         "MY_DIV_YIELD",
@@ -201,7 +202,7 @@ fn test_equity_dividend_yield_from_custom_id() {
 
 #[test]
 fn test_equity_instrument_trait_key() {
-    let equity = Equity::new("AAPL", "AAPL", Currency::USD);
+    let equity = Equity::new("AAPL", "AAPL", Currency::USD, "USD");
     assert_eq!(
         equity.key(),
         finstack_quant_valuations_core::pricer::InstrumentType::Equity
@@ -210,7 +211,7 @@ fn test_equity_instrument_trait_key() {
 
 #[test]
 fn test_equity_discount_curve_id() {
-    let equity = Equity::new("AAPL", "AAPL", Currency::USD);
+    let equity = Equity::new("AAPL", "AAPL", Currency::USD, "USD");
     let disc_id = equity
         .market_dependencies()
         .expect("market_dependencies")
@@ -224,7 +225,7 @@ fn test_equity_discount_curve_id() {
 
 #[test]
 fn test_equity_clone() {
-    let equity1 = Equity::new("AAPL", "AAPL", Currency::USD)
+    let equity1 = Equity::new("AAPL", "AAPL", Currency::USD, "USD")
         .with_quantity(100.0)
         .with_quoted_spot(150.0);
 
@@ -258,7 +259,7 @@ fn test_equity_with_attributes() {
 #[test]
 fn test_equity_price_resolution_priority() {
     // Price quote should override market data
-    let equity = Equity::new("AAPL", "AAPL", Currency::USD).with_quoted_spot(100.0);
+    let equity = Equity::new("AAPL", "AAPL", Currency::USD, "USD").with_quoted_spot(100.0);
 
     let market = MarketContext::new().insert_price(
         "AAPL",
@@ -275,7 +276,7 @@ fn test_equity_price_resolution_priority() {
 #[test]
 fn test_equity_custom_price_id_priority() {
     // Custom price_id should override ticker-based lookup
-    let equity = Equity::new("AAPL", "AAPL", Currency::USD).with_spot_id("CUSTOM_PRICE");
+    let equity = Equity::new("AAPL", "AAPL", Currency::USD, "USD").with_spot_id("CUSTOM_PRICE");
 
     let market = MarketContext::new()
         .insert_price(
@@ -297,7 +298,7 @@ fn test_equity_custom_price_id_priority() {
 #[test]
 fn test_equity_fx_conversion() {
     // EUR equity priced in EUR
-    let equity = Equity::new("SAP", "SAP", Currency::EUR).with_spot_id("SAP");
+    let equity = Equity::new("SAP", "SAP", Currency::EUR, "EUR").with_spot_id("SAP");
 
     let base_date = Date::from_calendar_date(2024, time::Month::January, 1).unwrap();
     let eur_curve = build_flat_curve(0.03, base_date, "EUR-OIS");
@@ -317,7 +318,7 @@ fn test_equity_fx_conversion() {
 
 #[test]
 fn test_equity_price_missing() {
-    let equity = Equity::new("UNKNOWN", "UNKNOWN", Currency::USD);
+    let equity = Equity::new("UNKNOWN", "UNKNOWN", Currency::USD, "USD");
     let market = MarketContext::new();
     let as_of = Date::from_calendar_date(2024, time::Month::January, 1).unwrap();
 
@@ -328,26 +329,26 @@ fn test_equity_price_missing() {
 
 #[test]
 fn test_equity_zero_shares() {
-    let equity = Equity::new("AAPL", "AAPL", Currency::USD).with_quantity(0.0);
+    let equity = Equity::new("AAPL", "AAPL", Currency::USD, "USD").with_quantity(0.0);
     assert_eq!(equity.effective_quantity(), 0.0);
 }
 
 #[test]
 fn test_equity_negative_shares() {
     // Short position
-    let equity = Equity::new("AAPL", "AAPL", Currency::USD).with_quantity(-50.0);
+    let equity = Equity::new("AAPL", "AAPL", Currency::USD, "USD").with_quantity(-50.0);
     assert_eq!(equity.effective_quantity(), -50.0);
 }
 
 #[test]
 fn test_equity_fractional_shares() {
-    let equity = Equity::new("AAPL", "AAPL", Currency::USD).with_quantity(12.5);
+    let equity = Equity::new("AAPL", "AAPL", Currency::USD, "USD").with_quantity(12.5);
     assert_eq!(equity.effective_quantity(), 12.5);
 }
 
 #[test]
 fn test_equity_serde_roundtrip() {
-    let equity = Equity::new("AAPL", "AAPL", Currency::USD)
+    let equity = Equity::new("AAPL", "AAPL", Currency::USD, "USD")
         .with_quantity(100.0)
         .with_quoted_spot(150.0);
 

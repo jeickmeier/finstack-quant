@@ -768,9 +768,9 @@ def test_hierarchy_target_pyclass_roundtrip() -> None:
     assert target.tag_filter == tag_filter
     assert HierarchyTarget(target.path, target.tag_filter) == target
     assert HierarchyTarget.from_json(target.to_json()) == target
-    typed = OperationSpec.hierarchy_curve_parallel_bp("par_cds", target, 50.0)
+    typed = OperationSpec.hierarchy_curve_parallel_bp("par_cds", target, 50.0, "USD-OIS")
     from_json = OperationSpec.hierarchy_curve_parallel_bp(
-        CurveKind.PAR_CDS, HierarchyTarget.from_json(target.to_json()), 50.0
+        CurveKind.PAR_CDS, HierarchyTarget.from_json(target.to_json()), 50.0, "USD-OIS"
     )
     assert typed == from_json
     assert OperationSpec.hierarchy_equity_price_pct(HierarchyTarget(["Equity"]), -5.0).kind == (

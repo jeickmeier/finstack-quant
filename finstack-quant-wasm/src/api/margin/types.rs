@@ -560,14 +560,21 @@ pub fn otc_margin_spec_bilateral_schedule(
 /// Construct margin terms from the embedded cleared-derivative defaults.
 /// @param ccp - Identified clearinghouse, such as LCH.
 /// @param currency - ISO-4217 settlement and collateral currency.
+/// @param collateralCurveId - Exact identifier of the discount curve that values collateral in `currency` (the CCP's price-alignment curve, e.g. `USD-OIS`); no curve id is inferred from the currency code.
 /// @returns Native cleared OTC margin specification.
 /// @throws FinstackError if the currency or native margin registry is invalid.
 #[wasm_bindgen(js_name = otcMarginSpecCleared, unchecked_return_type = "generated.margin.OtcMarginSpec")]
 pub fn otc_margin_spec_cleared(
     #[wasm_bindgen(unchecked_param_type = "string")] ccp: JsValue,
     #[wasm_bindgen(unchecked_param_type = "string")] currency: JsValue,
+    #[wasm_bindgen(js_name = "collateralCurveId", unchecked_param_type = "string")]
+    collateral_curve_id: JsValue,
 ) -> Result<JsValue, JsValue> {
     let ccp = js_string(&ccp, "ccp")?;
     let currency = js_currency(&currency, "currency")?;
-    to_js_value(&fm::types::OtcMarginSpec::cleared(ccp, currency).map_err(to_js_err)?)
+    let collateral_curve_id = js_string(&collateral_curve_id, "collateralCurveId")?;
+    to_js_value(
+        &fm::types::OtcMarginSpec::cleared(ccp, currency, collateral_curve_id)
+            .map_err(to_js_err)?,
+    )
 }

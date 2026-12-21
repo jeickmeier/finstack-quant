@@ -120,6 +120,8 @@ FX_OPTION_DOCUMENTED: FxOptionParams = {
     "strike": 1.12,
     "expiry": "2025-06-15",
     "notional": Money(1_000_000.0, "EUR"),
+    "domestic_discount_curve_id": "USD-OIS",
+    "foreign_discount_curve_id": "EUR-OIS",
     "vol_surface_id": "EURUSD-VOL",
     "option_type": "call",
     "spot_basis": {"type": "cash"},

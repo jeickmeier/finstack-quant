@@ -1444,6 +1444,46 @@ class EquityMetricsDict(TypedDict):
     Identifier of the equity tranche.
     """
 
+class EquityOptionParams(TypedDict):
+    """
+    Identifier, ticker, strike, expiry, quantity, currency, call/put and discount curve of a cash-settled European equity option.
+    """
+
+    currency: Currency
+    """
+    Currency of the strike, premium and present value.
+    """
+    discount_curve_id: Id
+    """
+    Exact identifier of the discount curve in `currency`. No curve id is
+    inferred from the currency code.
+    """
+    expiry: DateWire
+    """
+    Option expiry date.
+    """
+    id: Id
+    """
+    Trade identifier stored on the option and used in results and serialization.
+    """
+    option_type: OptionType
+    """
+    `call` (pays on the underlying finishing above the strike) or `put`.
+    """
+    quantity: float
+    """
+    Number of underlying units; PV scales linearly with it.
+    """
+    strike: float
+    """
+    Option strike in `currency` per underlying unit.
+    """
+    ticker: str
+    """
+    Underlying equity ticker; the spot id is `{ticker}-SPOT` and the
+    volatility surface id is `{ticker}-VOL`.
+    """
+
 class FloatingBondParams(TypedDict):
     """
     Identifier, notional, index, spread, dates, frequency, day count and curve of a floating-rate note.
@@ -1610,9 +1650,17 @@ class FxOptionParams(TypedDict):
     """
     Premium-currency convention: the base or quote currency the premium is paid in.
     """
+    domestic_discount_curve_id: Id
+    """
+    Exact identifier of the quote-currency (domestic) discount curve.
+    """
     expiry: DateWire
     """
     Date anchoring expiry and the option volatility clock.
+    """
+    foreign_discount_curve_id: Id
+    """
+    Exact identifier of the base-currency (foreign) discount curve.
     """
     id: Id
     """
@@ -5071,6 +5119,7 @@ __all__ = [
     "EquityMetricsFieldUnits",
     "EquityOption",
     "EquityOptionExercise",
+    "EquityOptionParams",
     "EquityTotalReturnFuture",
     "EquityTotalReturnSwap",
     "EquityUnderlyingParams",

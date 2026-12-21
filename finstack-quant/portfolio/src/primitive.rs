@@ -347,7 +347,7 @@ mod tests {
         use finstack_quant_valuations::instruments::equity::spot::Equity;
         use finstack_quant_valuations::metrics::ShockBasis;
         let owner: Arc<dyn Instrument> =
-            Arc::new(Equity::new("SHARED", "EQ", Currency::USD).with_quoted_spot(100.0));
+            Arc::new(Equity::new("SHARED", "EQ", Currency::USD, "USD").with_quoted_spot(100.0));
         let path = |quantity: f64, shock| PricedPath {
             owner: Arc::clone(&owner),
             bases: Arc::new(
@@ -395,7 +395,7 @@ mod tests {
             .entity(Entity::new("ENTITY"));
         for i in 0..64 {
             let spot = if i == 63 { 101.0 } else { 100.0 };
-            let equity = Equity::new("SHARED", "EQ", Currency::USD).with_quoted_spot(spot);
+            let equity = Equity::new("SHARED", "EQ", Currency::USD, "USD").with_quoted_spot(spot);
             builder = builder.position(Position::new(
                 format!("P{i}"),
                 "ENTITY",

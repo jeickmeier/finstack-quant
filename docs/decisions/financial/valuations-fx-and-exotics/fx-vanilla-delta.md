@@ -91,7 +91,7 @@
 
 ### Choice, rationale and scope
 
-European vanilla FX calls/puts use the Black–Scholes/Garman–Kohlhagen kernel with domestic discounting and foreign carry, equivalent to Black on the covered-interest-parity forward. The implementation also exposes spot, forward and premium-adjusted deltas as separate measures. The contract requires distinct base/quote currencies, finite nonnegative strike and positive base-currency notional; premiums are returned in quote currency. The type has no American/Bermudan selector.
+European vanilla FX calls/puts use the Black–Scholes/Garman–Kohlhagen kernel with domestic discounting and foreign carry, equivalent to Black on the covered-interest-parity forward. The implementation also exposes spot, forward and premium-adjusted deltas as separate measures. The contract requires distinct base/quote currencies, finite nonnegative strike and positive base-currency notional; premiums are returned in quote currency. The type has no American/Bermudan selector. The `FxOption::european` convenience constructor takes both discount curve ids explicitly in `FxOptionParams` (`domestic_discount_curve_id`, `foreign_discount_curve_id`); no curve id is derived from a currency code (amended 2026-12-21, owner decision: every discount curve is explicit).
 
 The implementation establishes the choice; adoption, suitability and accuracy tolerances require agreement. Any tradeoff below is a proposed evaluation criterion, not evidence of prior approval.
 

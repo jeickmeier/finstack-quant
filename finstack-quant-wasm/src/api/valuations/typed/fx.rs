@@ -160,11 +160,12 @@ factories!(JsFxForward, "FxForward", instruments::fx::fx_forward::FxForward, {
 
 #[wasm_bindgen(js_class = FxOption)]
 impl JsFxOption {
-    /// Build a European FX option with currency-derived OIS curves.
+    /// Build a European FX option with explicit discount curves.
     ///
-    /// Mirrors Rust `FxOption::european`: discount curves are `<QUOTE>-OIS`
-    /// (domestic) and `<BASE>-OIS` (foreign) and the model day count is ACT/365F.
-    /// @param params - `FxOptionParams` (plain object or JSON text), every key required: `id`; `base_currency` - base (foreign) ISO code, the notional currency; `quote_currency` - quote (domestic) ISO code; `strike` - quote currency per unit of base currency; `expiry` - ISO-8601 date; `notional` - Money wire object `{ amount: "1000000", currency: "EUR" }` (decimal string amount) in `base_currency`; `vol_surface_id`; `option_type` - `"call"` or `"put"` on the base currency; `spot_basis` - cash spot or a booked outright value date; `delivery` - cash at expiry or a physical exchange on a fixed date with an explicit long or short position; `delta_convention` - `{ premium_currency }` with `premium_currency` the base or quote ISO code the premium is paid in.
+    /// Mirrors Rust `FxOption::european`: the model day count is ACT/365F and
+    /// both discount curves are taken from `params` exactly; none is inferred
+    /// from a currency code.
+    /// @param params - `FxOptionParams` (plain object or JSON text), every key required: `id`; `base_currency` - base (foreign) ISO code, the notional currency; `quote_currency` - quote (domestic) ISO code; `strike` - quote currency per unit of base currency; `expiry` - ISO-8601 date; `notional` - Money wire object `{ amount: "1000000", currency: "EUR" }` (decimal string amount) in `base_currency`; `domestic_discount_curve_id` - exact id of the quote-currency (domestic) discount curve; `foreign_discount_curve_id` - exact id of the base-currency (foreign) discount curve; `vol_surface_id`; `option_type` - `"call"` or `"put"` on the base currency; `spot_basis` - cash spot or a booked outright value date; `delivery` - cash at expiry or a physical exchange on a fixed date with an explicit long or short position; `delta_convention` - `{ premium_currency }` with `premium_currency` the base or quote ISO code the premium is paid in.
     /// @returns The validated option.
     /// @throws Error - Throws with kind `validation` if `params` is malformed, the currencies coincide, the premium currency is neither leg, the venue is blank, or the notional is not positive; kind `invalid_type` if `params` is not an object or JSON text.
     pub fn european(

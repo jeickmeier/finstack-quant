@@ -156,9 +156,9 @@ class OperationSpec(_FactoryOnly):
             Additive rate shift in basis points applied to every node.
         discount_curve_id : str, optional
             Discount curve used when re-bootstrapping shocked ParCDS
-            quotes; accepted only for ``"par_cds"`` (scenario validation
-            rejects it for any other family). ``None`` (the default)
-            resolves the discount curve from the market.
+            quotes; required for ``"par_cds"`` and rejected for any other
+            family by scenario validation. No discount curve is inferred
+            from the market or a currency code.
 
         Returns
         -------
@@ -208,8 +208,9 @@ class OperationSpec(_FactoryOnly):
             requires a matching pillar and moves only that pillar.
         discount_curve_id : str, optional
             Discount curve used when re-bootstrapping shocked ParCDS quotes;
-            accepted only for ``"par_cds"`` (scenario validation rejects it
-            for any other family).
+            required for ``"par_cds"`` and rejected for any other family by
+            scenario validation. No discount curve is inferred from the
+            market or a currency code.
 
         Returns
         -------
@@ -793,8 +794,9 @@ class OperationSpec(_FactoryOnly):
             in the targeted subtree.
         discount_curve_id : str, optional
             Discount curve used when re-bootstrapping shocked ParCDS quotes;
-            accepted only for ``"par_cds"`` (scenario validation rejects it
-            for any other family).
+            required for ``"par_cds"`` and rejected for any other family by
+            scenario validation. No discount curve is inferred from the
+            market or a currency code.
 
         Returns
         -------

@@ -100,7 +100,7 @@ fn several_invalid_scenarios_report_the_first_scenario_in_history_order() {
 }
 
 fn position(id: &str, spot_id: &str, currency: Currency) -> Equity {
-    Equity::new(id, id, currency).with_spot_id(spot_id)
+    Equity::new(id, id, currency, currency.to_string()).with_spot_id(spot_id)
 }
 
 #[test]

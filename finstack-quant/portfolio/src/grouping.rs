@@ -57,7 +57,7 @@ const MAX_BOOK_GROUPING_RECURSION_DEPTH: usize = crate::book::MAX_BOOK_DEPTH;
 /// # use std::sync::Arc;
 /// # fn main() -> Result<(),Box<dyn std::error::Error>> {
 /// let as_of = date!(2025-11-20);
-/// let equity = Equity::new("ABC","ABC",Currency::USD).with_spot_id("ABC");
+/// let equity = Equity::new("ABC","ABC",Currency::USD, "USD").with_spot_id("ABC");
 /// let lot = Position::new("lot","fund","ABC",Arc::new(equity),2.,PositionUnit::Units)?;
 /// let portfolio = Portfolio::builder("desk").as_of(as_of)
 ///     .base_currency(Currency::USD).entity(Entity::new("fund"))

@@ -32,24 +32,13 @@ py_typed_instrument!(
 impl PyEquityOption {
     #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.valuations.instruments._equity", "EquityOption.european")]
     #[staticmethod]
-    #[pyo3(text_signature = "(id, ticker, strike, expiry, quantity, currency, option_type)")]
-    fn european(
-        id: &str,
-        ticker: &str,
-        strike: f64,
-        expiry: &Bound<'_, PyAny>,
-        quantity: f64,
-        currency: &Bound<'_, PyAny>,
-        option_type: &str,
-    ) -> PyResult<Self> {
+    #[pyo3(text_signature = "(params)")]
+    fn european(params: &Bound<'_, PyAny>) -> PyResult<Self> {
+        let params = crate::bindings::json_bridge::py_to_serde::<
+            finstack_quant_valuations::instruments::equity::equity_option::EquityOptionParams,
+        >(params.py(), params, "EquityOptionParams")?;
         finstack_quant_valuations::instruments::equity::equity_option::EquityOption::european(
-            id,
-            ticker,
-            strike,
-            py_to_date(expiry)?,
-            quantity,
-            crate::bindings::core::currency::extract_currency(currency)?,
-            parse_label(option_type, "option_type")?,
+            params,
         )
         .map(|inner| Self { inner })
         .map_err(core_to_py)

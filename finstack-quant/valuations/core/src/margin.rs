@@ -197,7 +197,8 @@ mod tests {
             NettingSetId::bilateral(&bilateral.csa.id, &bilateral.csa.id)
         );
 
-        let cleared = OtcMarginSpec::cleared("LCH", Currency::USD).expect("cleared spec");
+        let cleared =
+            OtcMarginSpec::cleared("LCH", Currency::USD, "USD-OIS").expect("cleared spec");
         assert_eq!(
             netting_set_id_from_spec(&cleared),
             NettingSetId::cleared("LCH")

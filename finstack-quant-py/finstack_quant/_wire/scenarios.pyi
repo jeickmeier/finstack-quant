@@ -673,9 +673,8 @@ class OperationSpecCurveParallelBp(TypedDict):
     discount_curve_id: NotRequired[Id | None]
     """
     Discount curve a par-CDS bump re-bootstraps the hazard curve against.
-    Accepted only when `curve_kind` is `ParCDS`; validation rejects it for
-    every other kind. If `None`, the adapter resolves the discount curve
-    from the market; set it when several curves could match.
+    Required when `curve_kind` is `ParCDS` and rejected for every other
+    kind; no discount curve is inferred from the market or a currency.
     """
     kind: Literal["curve_parallel_bp"]
 
@@ -1160,9 +1159,8 @@ class OperationSpecCurveNodeBp(TypedDict):
     discount_curve_id: NotRequired[Id | None]
     """
     Discount curve a par-CDS bump re-bootstraps the hazard curve against.
-    Accepted only when `curve_kind` is `ParCDS`; validation rejects it for
-    every other kind. If `None`, the adapter resolves the discount curve
-    from the market; set it when several curves could match.
+    Required when `curve_kind` is `ParCDS` and rejected for every other
+    kind; no discount curve is inferred from the market or a currency.
     """
     kind: Literal["curve_node_bp"]
     match_mode: NotRequired[TenorMatchMode]
@@ -1362,9 +1360,8 @@ class OperationSpecHierarchyCurveParallelBp(TypedDict):
     """
     Discount curve for par-CDS hazard-curve recalibration.
 
-    Accepted only when `curve_kind` is `ParCDS`; propagated to each
-    expanded [`OperationSpec::CurveParallelBp`]. If `None`, the adapter
-    resolves the discount curve from the market.
+    Required when `curve_kind` is `ParCDS` and rejected for every other
+    kind; propagated to each expanded [`OperationSpec::CurveParallelBp`].
     """
     kind: Literal["hierarchy_curve_parallel_bp"]
     target: HierarchyTarget

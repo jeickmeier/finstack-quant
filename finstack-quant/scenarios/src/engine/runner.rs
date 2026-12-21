@@ -202,10 +202,10 @@ pub(super) fn par_cds_hazard_rolls(
         if hazard_rolls.iter().any(|(id, _)| id == curve_id) {
             continue;
         }
-        let (discount_id, _) = crate::adapters::curves::resolve_discount_curve_id(
+        let discount_id = crate::adapters::curves::resolve_discount_curve_id(
             market,
             discount_curve_id,
-            Some(curve_id),
+            curve_id,
         )?;
         hazard_rolls.push((curve_id.clone(), discount_id));
     }

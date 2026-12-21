@@ -39,7 +39,7 @@
 //!         OperationSpec::CurveParallelBp {
 //!             curve_kind: finstack_quant_scenarios::CurveKind::ParCDS,
 //!             curve_id: "AAPL-CDS".into(),
-//!             discount_curve_id: None,
+//!             discount_curve_id: Some("USD-OIS".into()),
 //!             bp: 25.0,
 //!         },
 //!     ],

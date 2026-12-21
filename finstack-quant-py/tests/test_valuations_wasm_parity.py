@@ -411,7 +411,16 @@ def build_cases() -> dict[str, Any]:
     equity_market = cef_cases._equity_market()
     option = ins.EquityOption.example()
     option_price = ins.price_instrument(option, equity_market, "2024-01-15").price
-    european = ins.EquityOption.european("SPX-CALL", "SPX", 4500.0, "2024-06-21", 100.0, USD, "call")
+    european = ins.EquityOption.european({
+        "id": "SPX-CALL",
+        "ticker": "SPX",
+        "strike": 4500.0,
+        "expiry": "2024-06-21",
+        "quantity": 100.0,
+        "currency": USD,
+        "option_type": "call",
+        "discount_curve_id": "USD-OIS",
+    })
     convertible = ins.ConvertibleBond.example()
     cases["equity"] = {
         "market": equity_market.to_json(),

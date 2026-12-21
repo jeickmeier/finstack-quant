@@ -1,0 +1,83 @@
+{
+  "$defs": {
+    "OptionType": {
+      "description": "Option payoff direction used by analytical and numerical model engines.",
+      "oneOf": [
+        {
+          "const": "call",
+          "description": "Call option.",
+          "type": "string"
+        },
+        {
+          "const": "put",
+          "description": "Put option.",
+          "type": "string"
+        }
+      ]
+    }
+  },
+  "$id": "https://finstack_quant.dev/schemas/common/1/equity_option_params.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Identifier, ticker, strike, expiry, quantity, currency, call/put and discount curve of a cash-settled European equity option.",
+  "examples": [
+    {
+      "currency": "USD",
+      "discount_curve_id": "USD-OIS",
+      "expiry": "2025-06-20",
+      "id": "SPX-CALL-4500",
+      "option_type": "call",
+      "quantity": 100.0,
+      "strike": 4500.0,
+      "ticker": "SPX"
+    }
+  ],
+  "properties": {
+    "currency": {
+      "$ref": "https://finstack_quant.dev/schemas/common/1/currency.schema.json",
+      "description": "Currency of the strike, premium and present value."
+    },
+    "discount_curve_id": {
+      "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+      "description": "Exact identifier of the discount curve in `currency`. No curve id is\ninferred from the currency code."
+    },
+    "expiry": {
+      "$ref": "https://finstack_quant.dev/schemas/common/1/date.schema.json",
+      "description": "Option expiry date."
+    },
+    "id": {
+      "$ref": "https://finstack_quant.dev/schemas/common/1/id.schema.json",
+      "description": "Trade identifier stored on the option and used in results and serialization."
+    },
+    "option_type": {
+      "$ref": "#/$defs/OptionType",
+      "description": "`call` (pays on the underlying finishing above the strike) or `put`."
+    },
+    "quantity": {
+      "description": "Number of underlying units; PV scales linearly with it.",
+      "format": "double",
+      "type": "number"
+    },
+    "strike": {
+      "description": "Option strike in `currency` per underlying unit.",
+      "format": "double",
+      "type": "number"
+    },
+    "ticker": {
+      "description": "Underlying equity ticker; the spot id is `{ticker}-SPOT` and the\nvolatility surface id is `{ticker}-VOL`.",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "ticker",
+    "strike",
+    "expiry",
+    "quantity",
+    "currency",
+    "option_type",
+    "discount_curve_id"
+  ],
+  "title": "EquityOptionParams",
+  "type": "object"
+}

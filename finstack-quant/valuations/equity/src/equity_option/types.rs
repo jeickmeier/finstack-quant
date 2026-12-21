@@ -254,6 +254,31 @@ pub struct EquityOption {
 
 finstack_quant_valuations_core::validate_on_deserialize!(EquityOption);
 
+/// Inputs of [`EquityOption::european`].
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct EquityOptionParams {
+    /// Trade identifier stored on the option and used in results and serialization.
+    pub id: InstrumentId,
+    /// Underlying equity ticker; the spot id is `{ticker}-SPOT` and the
+    /// volatility surface id is `{ticker}-VOL`.
+    pub ticker: String,
+    /// Option strike in `currency` per underlying unit.
+    pub strike: f64,
+    /// Option expiry date.
+    #[schemars(with = "finstack_quant_core::wire::DateWire")]
+    pub expiry: Date,
+    /// Number of underlying units; PV scales linearly with it.
+    pub quantity: f64,
+    /// Currency of the strike, premium and present value.
+    pub currency: Currency,
+    /// `call` (pays on the underlying finishing above the strike) or `put`.
+    pub option_type: OptionType,
+    /// Exact identifier of the discount curve in `currency`. No curve id is
+    /// inferred from the currency code.
+    pub discount_curve_id: CurveId,
+}
+
 impl EquityOption {
     /// Validate structural and lifecycle invariants.
     ///
@@ -371,9 +396,10 @@ impl EquityOption {
 
     /// Create a cash-settled European option with the generic default market-data ids.
     ///
-    /// Discount uses `{currency}-OIS`, spot uses `{ticker}-SPOT` and volatility
-    /// uses `{ticker}-VOL`. The default has zero continuous dividend yield.
-    /// Use [`Self::builder`] to designate other market inputs.
+    /// The discount curve is `params.discount_curve_id` exactly; spot uses
+    /// `{ticker}-SPOT` and volatility uses `{ticker}-VOL`. The default has
+    /// zero continuous dividend yield. Use [`Self::builder`] to designate
+    /// other market inputs.
     ///
     /// # Errors
     ///
@@ -381,28 +407,23 @@ impl EquityOption {
     ///
     /// # Arguments
     ///
-    /// * `id` - Trade identifier stored on the option and used in results and serialization.
-    /// * `ticker` - Underlying equity ticker used to derive the spot and volatility identifiers.
-    /// * `strike` - Option strike in `currency` per underlying unit.
-    /// * `expiry` - Option expiry date.
-    /// * `quantity` - Number of underlying units; PV scales linearly with it.
-    /// * `currency` - Currency of the strike, premium and present value.
-    /// * `option_type` - Whether the option pays on the underlying finishing above the
-    ///   strike (`OptionType::Call`) or below it (`OptionType::Put`).
-    pub fn european(
-        id: impl Into<InstrumentId>,
-        ticker: impl Into<String>,
-        strike: f64,
-        expiry: Date,
-        quantity: f64,
-        currency: Currency,
-        option_type: OptionType,
-    ) -> finstack_quant_core::Result<Self> {
-        let ticker = ticker.into();
+    /// * `params` - Identifier, ticker, strike, expiry, quantity, currency,
+    ///   call/put and discount curve; see [`EquityOptionParams`].
+    pub fn european(params: EquityOptionParams) -> finstack_quant_core::Result<Self> {
+        let EquityOptionParams {
+            id,
+            ticker,
+            strike,
+            expiry,
+            quantity,
+            currency,
+            option_type,
+            discount_curve_id,
+        } = params;
         let spot_id = format!("{ticker}-SPOT");
         let vol_id = format!("{ticker}-VOL");
         Self::builder()
-            .id(id.into())
+            .id(id)
             .underlying_ticker(ticker)
             .strike(strike)
             .option_type(option_type)
@@ -412,7 +433,7 @@ impl EquityOption {
             .currency(currency)
             .day_count(finstack_quant_core::dates::DayCount::Act365F)
             .settlement(SettlementType::Cash)
-            .discount_curve_id(CurveId::new(format!("{currency}-OIS")))
+            .discount_curve_id(discount_curve_id)
             .spot_id(PriceId::new(spot_id))
             .vol_surface_id(CurveId::new(vol_id))
             .attributes(Attributes::new())
