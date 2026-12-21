@@ -167,9 +167,9 @@ summary = "Model a company, test its covenants and value it."
 title = "Modeling"
 notebooks = [
   "04_statement_modeling/statement_modeling",
+  "04_statement_modeling/models/borrower_model",
   "04_statement_modeling/source_to_standard",
   "04_statement_modeling/statement_analytics",
-  "04_statement_modeling/capital_diagnostics",
 ]
 
 [[level.group]]
@@ -191,6 +191,7 @@ notebooks = [
   "04_statement_modeling/models/debt_waterfall",
   "04_statement_modeling/models/credit_scoring_and_pd",
   "04_statement_modeling/models/ecl_ifrs9_and_cecl",
+  "04_statement_modeling/models/migration_lgd_and_merton",
 ]
 
 [[level]]
@@ -201,14 +202,15 @@ summary = "Build a book, value it and manage its risk."
 title = "Portfolio workflows"
 notebooks = [
   "05_portfolio/portfolio_construction_and_valuation",
+  "05_portfolio/portfolio_risk_and_cashflows",
   "05_portfolio/portfolio_risk_decomposition",
   "05_portfolio/portfolio_optimization",
   "05_portfolio/liquidity_risk",
+  "05_portfolio/portfolio_liquidity",
   "05_portfolio/credit_factor_hierarchy",
   "05_portfolio/historical_replay",
-  "05_portfolio/horizon_total_return",
   "05_portfolio/json_workflows",
-  "05_portfolio/multi_asset_portfolio_at_scale",
+  "05_portfolio/portfolio_at_scale",
 ]
 
 [[level]]
@@ -223,6 +225,8 @@ notebooks = [
   "06_scenarios/credit_scenarios",
   "06_scenarios/composite_stress_tests",
   "06_scenarios/scenario_impact_analysis",
+  "06_scenarios/historical_stress",
+  "06_scenarios/horizon_total_return",
 ]
 
 [[level]]

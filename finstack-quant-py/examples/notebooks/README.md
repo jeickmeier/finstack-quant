@@ -105,7 +105,7 @@ they need from the library.
 | `_shared.analyst_history` | The dated history: `history_quotes`, `history_events`, `history_market`, `history_spec`, `performance_history`, `risk_panel` |
 | `_shared.analyst_liquidity` | `liquidity_panel()`, `position_factor_panel()` |
 | `_shared.borrower_model` | `borrower_model()`, `borrower_vintage(vintage)`, `borrower_data()`, built on the quarterly P&L of `_shared.synthetic` |
-| `_shared.instrument_fixtures` | Seventeen typed instrument factories and `INSTRUMENT_FACTORIES`, for `multi_asset_portfolio_at_scale` |
+| `_shared.instrument_fixtures` | Seventeen typed instrument factories and `INSTRUMENT_FACTORIES`; no notebook reads them |
 | `_shared.market` | `build_demo_market()`, the cross-asset market of the at-scale notebook |
 | `_shared.paths` | `REPOSITORY_ROOT`, for the foundations notebooks that read repository example files |
 
@@ -156,7 +156,7 @@ cannot apply:
 | Rule | What it asks |
 |------|--------------|
 | `layout` | A paragraph (lines with no blank line between them) holds at most 8 top-level statements. Put a blank line between the steps of a cell: inputs, build, compute, check, show. Imports are not counted. |
-| `shared-read` | A cell uses nothing from `_shared`, so it runs from the installed library alone. Not held to it: `multi_asset_portfolio_at_scale`, which loads the instrument factories. |
+| `shared-read` | A cell uses nothing from `_shared`, so it runs from the installed library alone. |
 | `no-check` | No `assert`, `np.testing`, `pd.testing` or `raise AssertionError`: show the result, and put a check on it in the test suite. |
 | `maths` | Inline maths is `$...$`. JupyterLab shows the backslash form as plain text. |
 | `input-file` | No file in a `data` folder beside the notebooks: type the input into the cell. |
@@ -243,29 +243,31 @@ Use [performance and benchmark](09_reporting/performance_and_benchmark.ipynb) fo
 
 | Path | Topics |
 |------|--------|
-| `statement_modeling.ipynb` | `ModelBuilder`, `Evaluator`, DSL formulas, DataFrame export |
-| `statement_analytics.ipynb` | Sensitivity, tornado, variance, goal-seek, dependency tracing |
-| `source_to_standard.ipynb` | A borrower's parsed report to standard line items: `SourceTable`, `Taxonomy.suggest`, `SourceMapping`, coverage, credit analysis with no node map, a buyout on the latest published accounts, next-year diff |
+| [Statement modeling](04_statement_modeling/statement_modeling.ipynb) | `ModelBuilder`, values, forecasts and formulas, precedence, `explain_formula` |
+| [Borrower model](04_statement_modeling/models/borrower_model.ipynb) | A borrower's quarterly statements, articulation, the balance corkscrew, statement checks, a vintage revision |
+| [Source to standard](04_statement_modeling/source_to_standard.ipynb) | A parsed report to standard line items: `SourceTable`, `Taxonomy.suggest`, `SourceMapping`, coverage, credit inputs, next-year diff |
+| [Statement analytics](04_statement_modeling/statement_analytics.ipynb) | Tornado, plan-versus-actual backtest, scenario fan, goal seek, formula checks |
 
-Deep dives — `models/` (11): three-statement linked model, DCF from statement
-UFCF, debt waterfall and cash sweep, LBO sources and uses, credit ratios,
-covenant monitoring, IFRS 9 / CECL ECL, credit scoring and PD calibration,
-normalization and adjusted EBITDA, real-estate and roll-forward templates,
-comparable-company analysis.
+Deep dives — `models/`: three-statement linked model, normalization and
+adjusted EBITDA, real-estate and roll-forward templates, DCF and terminal value,
+LBO sources and uses, comparable-company relative value, debt waterfall and
+shortfall, credit analysis, covenant monitoring, credit scoring and PD, IFRS 9 /
+CECL ECL, migration, LGD and Merton.
 
 ## Level 5 — Portfolio (`05_portfolio/`)
 
 | Path | Topics |
 |------|--------|
-| `portfolio_construction_and_valuation.ipynb` | Portfolio spec, valuation, aggregation, cashflow ladder |
-| `portfolio_optimization.ipynb` | JSON and typed optimization specs, objectives, constraints, trade universes |
-| `horizon_total_return.ipynb` | Carry plus scenario P&L composition, factor-decomposed total return |
-| `historical_replay.ipynb` | Replay a portfolio through dated market snapshots; P&L and attribution |
-| `liquidity_risk.ipynb` | Roll spread, Amihud illiquidity, days-to-liquidate, Bangia LVaR, Almgren-Chriss impact |
-| `portfolio_risk_decomposition.ipynb` | Euler VaR/ES decomposition, risk budgeting, capital allocation, factor engines |
-| `credit_factor_hierarchy.ipynb` | Credit factor levels, hierarchy assignments, period decomposition |
-| `multi_asset_portfolio_at_scale.ipynb` | One mixed book of seventeen instrument types at 40, 120 and 3,000 positions (25,000 opt-in): valuation, risk metrics, attribution, scenarios |
-| `json_workflows.ipynb` | The JSON route end to end: a calibration envelope, an instrument document, a portfolio spec, a scenario spec and an attribution envelope, each checked against its schema, loaded and run; what a wrong document raises |
+| [Construction and valuation](05_portfolio/portfolio_construction_and_valuation.ipynb) | A two-entity book, valuation with entity subtotals, FX direction, storing a book |
+| [Risk and cashflows](05_portfolio/portfolio_risk_and_cashflows.ipynb) | A desk book's risk by position and by key, DV01 ladders, the cashflow ladder by currency |
+| [Optimization](05_portfolio/portfolio_optimization.ipynb) | Linear-program weights: objectives, constraints, filters and trades |
+| [Risk decomposition](05_portfolio/portfolio_risk_decomposition.ipynb) | Euler VaR and ES contributions, risk budgets, weights, a factor what-if |
+| [Credit factor hierarchy](05_portfolio/credit_factor_hierarchy.ipynb) | Rating and region factors calibrated from a spread panel, one issuer's attribution |
+| [Liquidity risk](05_portfolio/liquidity_risk.ipynb) | Roll spread, Amihud, Kyle, days to liquidate, liquidity VaR, Almgren–Chriss cost |
+| [Portfolio liquidity](05_portfolio/portfolio_liquidity.ipynb) | Days to exit a desk book, bond LVaR on value, ranking positions for a liquidation |
+| [Portfolio at scale](05_portfolio/portfolio_at_scale.ipynb) | A mixed book typed as a table: value, risk by basis, a one-day attribution, 2,000 bonds |
+| [Historical replay](05_portfolio/historical_replay.ipynb) | Replay a book through dated markets: daily and cumulative P&L |
+| [JSON workflows](05_portfolio/json_workflows.ipynb) | The JSON route end to end: calibration, instrument, portfolio, scenario and attribution documents |
 
 ## Level 6 — Scenarios (`06_scenarios/`)
 
@@ -279,6 +281,8 @@ markets, portfolios, reporting, or the capstone workflow.
 | `credit_scenarios.ipynb` | Credit-spread widening by quote refit, survival curves and CDS repricing |
 | `composite_stress_tests.ipynb` | Compose rate, credit and FX shocks, the order rule, and the P&L of each part |
 | `scenario_impact_analysis.ipynb` | Attribute a combined stress's P&L to its factors and reconcile the waterfall |
+| `historical_stress.ipynb` | Replay the 2008, 2020 and 2022 templates on a mixed book: P&L by scenario, position and factor |
+| `horizon_total_return.ipynb` | A bond's total return over a holding horizon: carry, rates and spread views, breakeven widening |
 
 ## Level 7 — Advanced quantitative methods (`07_advanced_quant/`)
 
@@ -334,7 +338,7 @@ Use the [chart guide](../../finstack_quant/reporting/README.md) to find the func
 
 - [Derivatives and simulation](02_pricing/derivative_diagnostics.ipynb) and [CLO](02_pricing/structured/clo.ipynb)
 - [Curve fitting](03_analytics/curve_fitting.ipynb) and [feature transforms](03_analytics/feature_transforms.ipynb)
-- [Credit losses, recovery and capital](04_statement_modeling/capital_diagnostics.ipynb)
+- [ECL](04_statement_modeling/models/ecl_ifrs9_and_cecl.ipynb) and [debt waterfall](04_statement_modeling/models/debt_waterfall.ipynb)
 - [Econometrics](07_advanced_quant/econometric_diagnostics.ipynb) and [margin, XVA and regulatory risk](07_advanced_quant/margin_and_exposure.ipynb)
 
 ## Related

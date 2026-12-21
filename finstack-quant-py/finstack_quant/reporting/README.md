@@ -121,6 +121,29 @@ arguments and an independent example.
 
 | Notebook | Functions demonstrated |
 |---|---|
+| [Model a borrower's three statements and prove they tie](../../examples/notebooks/04_statement_modeling/models/borrower_model.ipynb) | `check_summary`, `statement_trend` |
+| [Judge whether a bond is rich or cheap against its peers](../../examples/notebooks/04_statement_modeling/models/comparable_company_analysis.ipynb) | `peer_multiples`, `relative_value` |
+| [Test a borrower's covenants on reported and forecast quarters](../../examples/notebooks/04_statement_modeling/models/covenant_monitoring.ipynb) | `covenant_headroom` |
+| [Read a borrower's credit ratios and test its covenants](../../examples/notebooks/04_statement_modeling/models/credit_analysis.ipynb) | `credit_ratios` |
+| [Value a borrower from its free cash flow](../../examples/notebooks/04_statement_modeling/models/dcf_valuation.ipynb) | `dcf_cashflows`, `dcf_distribution`, `dcf_grid`, `equity_bridge`, `tornado` |
+| [Pay a borrower's debt in order, and split its value in a default](../../examples/notebooks/04_statement_modeling/models/debt_waterfall.ipynb) | `recovery_waterfall` |
+| [Measure a loan-loss allowance under IFRS 9 and CECL](../../examples/notebooks/04_statement_modeling/models/ecl_ifrs9_and_cecl.ipynb) | `ecl_profile`, `ecl_scenarios` |
+| [Size a buyout's equity and read the sponsor's return](../../examples/notebooks/04_statement_modeling/models/lbo_analysis.ipynb) | `lbo_exit_bridge` |
+| [Build a property's cash flow from its leases](../../examples/notebooks/04_statement_modeling/models/real_estate_and_roll_forward_templates.ipynb) | `statement_trend` |
+| [Link the income statement, balance sheet and cash flow](../../examples/notebooks/04_statement_modeling/models/three_statement_model.ipynb) | `statement_trend` |
+| [Turn a borrower's annual report into standard line items](../../examples/notebooks/04_statement_modeling/source_to_standard.ipynb) | `credit_ratios` |
+| [Stress, test and check a forecast](../../examples/notebooks/04_statement_modeling/statement_analytics.ipynb) | `check_summary`, `forecast_fan`, `statement_variance`, `tornado` |
+| [Build a quarterly P&L you can audit line by line](../../examples/notebooks/04_statement_modeling/statement_modeling.ipynb) | `statement_trend` |
+| [Split credit spread moves into market, rating, region and issuer parts](../../examples/notebooks/05_portfolio/credit_factor_hierarchy.ipynb) | `pnl_detail`, `pnl_waterfall` |
+| [Replay a book through a week of market history](../../examples/notebooks/05_portfolio/historical_replay.ipynb) | `portfolio_replay` |
+| [Run a calibration, a price, a book and a stress from JSON documents](../../examples/notebooks/05_portfolio/json_workflows.ipynb) | `pnl_waterfall` |
+| [Value, risk and one-day P&L for a multi-asset book](../../examples/notebooks/05_portfolio/portfolio_at_scale.ipynb) | `pnl_waterfall`, `portfolio_sensitivity` |
+| [Build a book and roll it up to USD](../../examples/notebooks/05_portfolio/portfolio_construction_and_valuation.ipynb) | `holdings` |
+| [Reweight a bond book for yield under rating limits](../../examples/notebooks/05_portfolio/portfolio_optimization.ipynb) | `portfolio_weights` |
+| [Add up a book's risk and its cashflows](../../examples/notebooks/05_portfolio/portfolio_risk_and_cashflows.ipynb) | `portfolio_cashflows`, `portfolio_sensitivity` |
+| [Split a book's VaR by position and check its risk budget](../../examples/notebooks/05_portfolio/portfolio_risk_decomposition.ipynb) | `portfolio_weights`, `risk_budget`, `risk_contributions` |
+| [Replay historical crises on a book](../../examples/notebooks/06_scenarios/historical_stress.ipynb) | `pnl_waterfall`, `scenario_comparison` |
+| [Project a bond's total return over a holding period](../../examples/notebooks/06_scenarios/horizon_total_return.ipynb) | `horizon_returns` |
 | [Performance analytics](../../examples/notebooks/03_analytics/performance_analytics.ipynb) | `correlation_heatmap`, `cumulative_returns`, `drawdown`, `return_distribution`, `rolling_metric` |
 | [Risk and factor analytics](../../examples/notebooks/03_analytics/risk_and_factor_analytics.ipynb) | `correlogram`, `factor_betas`, `influence`, `residuals`, `rolling_coefficient`, `rolling_greeks`, `var_backtest` |
 | [Portfolio returns and attribution](../../examples/notebooks/03_analytics/portfolio_returns_and_attribution.ipynb) | `brinson_attribution`, `campisi_attribution` |
@@ -171,8 +194,6 @@ arguments and an independent example.
 | [Option trees and exercise](../../examples/notebooks/02_pricing/option_diagnostics.ipynb) | `exercise_values`, `fx_delta_smile`, `payoff_distribution`, `pricing_tree`, `terminal_distribution` |
 | [Model dynamics](../../examples/notebooks/02_pricing/model_dynamics.ipynb) | `path_events`, `path_payoffs`, `simulated_paths`, `state_distribution`, `state_phase` |
 | [Options, FX and Monte Carlo](../../examples/notebooks/02_pricing/derivative_diagnostics.ipynb) | `exercise_boundary`, `fx_forward_curve`, `mc_convergence`, `option_profile`, `price_profile`, `simulated_paths`, `terminal_distribution`, `theta_bridge`, `vega_heatmap` |
-| [Model checks](../../examples/notebooks/04_statement_modeling/statement_analytics.ipynb) | `check_summary` |
-| [Credit losses, recoveries and valuation](../../examples/notebooks/04_statement_modeling/capital_diagnostics.ipynb) | `ecl_profile`, `ecl_scenarios`, `lbo_exit_bridge`, `peer_multiples`, `recovery_waterfall`, `relative_value` |
 | [Econometrics and model diagnostics](../../examples/notebooks/07_advanced_quant/econometric_diagnostics.ipynb) | `coefficients`, `conditional_variance`, `event_study`, `forecast_errors`, `forecast_path`, `forecast_revision`, `impulse_response`, `kalman_state`, `output_decomposition`, `pca_loadings`, `pca_scree`, `quantile_calibration`, `regime_probability`, `variance_decomposition` |
 | [Signal research and risk replay](../../examples/notebooks/07_advanced_quant/finance_research.ipynb) | `information_coefficient`, `quantile_returns`, `signal_decay`, `spread_history`, `spread_zscore`, `var_backtest` |
 | [Margin, XVA and capital](../../examples/notebooks/07_advanced_quant/margin_and_exposure.ipynb) | `effective_exposure`, `exposure_profile`, `frtb_charges`, `frtb_scenarios`, `im_breakdown`, `im_profile`, `margin_by_netting_set`, `saccr_addons`, `vm_calls`, `xva_breakdown`, `xva_buckets` |

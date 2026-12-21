@@ -3,18 +3,7 @@
 # The test fails for a site that is not listed and for an entry that no longer matches,
 # so this list only shrinks: fix the cell, then delete its entry or lower its count.
 site = [
-  { notebook = "04_statement_modeling/models/dcf_valuation.ipynb", cell = "borrower-valuation-model", rule = "shared-read", count = 1, reason = "reads `_shared`; its inputs move onto the page when this notebook is reworked" },
-  { notebook = "04_statement_modeling/models/dcf_valuation.ipynb", cell = "borrower-vintage-bridge", rule = "shared-read", count = 1, reason = "reads `_shared`; its inputs move onto the page when this notebook is reworked" },
-  { notebook = "04_statement_modeling/models/ecl_ifrs9_and_cecl.ipynb", cell = "borrower-underwriting-scenarios", rule = "shared-read", count = 1, reason = "reads `_shared`; its inputs move onto the page when this notebook is reworked" },
-  { notebook = "04_statement_modeling/models/ecl_ifrs9_and_cecl.ipynb", cell = "priced-term-loan", rule = "shared-read", count = 3, reason = "reads `_shared`; its inputs move onto the page when this notebook is reworked" },
   { notebook = "04_statement_modeling/source_to_standard.ipynb", cell = "source-mapping", rule = "json-round-trip", count = 1, reason = "a source mapping is the saved JSON record the lesson is about, completed from the suggestions and parsed: SourceMapping has no constructor" },
-  { notebook = "05_portfolio/horizon_total_return.ipynb", cell = "market", rule = "shared-read", count = 1, reason = "reads `_shared`; its inputs move onto the page when this notebook is reworked" },
-  { notebook = "05_portfolio/liquidity_risk.ipynb", cell = "common-book-liquidity", rule = "shared-read", count = 3, reason = "reads `_shared`; its inputs move onto the page when this notebook is reworked" },
-  { notebook = "05_portfolio/portfolio_construction_and_valuation.ipynb", cell = "base-book", rule = "shared-read", count = 2, reason = "reads `_shared`; its inputs move onto the page when this notebook is reworked" },
-  { notebook = "05_portfolio/portfolio_construction_and_valuation.ipynb", cell = "base-book-reconciliation", rule = "shared-read", count = 1, reason = "reads `_shared`; its inputs move onto the page when this notebook is reworked" },
-  { notebook = "05_portfolio/portfolio_construction_and_valuation.ipynb", cell = "base-book-valuation", rule = "shared-read", count = 1, reason = "reads `_shared`; its inputs move onto the page when this notebook is reworked" },
-  { notebook = "05_portfolio/portfolio_risk_decomposition.ipynb", cell = "1a1ee345", rule = "json-round-trip", count = 2, reason = "a hand-written empty credit model and a three-factor decomposition, shown as the documents they are; neither class has a constructor" },
-  { notebook = "05_portfolio/portfolio_risk_decomposition.ipynb", cell = "4dc6afdc", rule = "json-round-trip", count = 1, reason = "the factor-model configuration is written out in the cell and parsed: FactorModelConfig has no constructor (library list)" },
   { notebook = "06_scenarios/scenarios_and_stress_testing.ipynb", cell = "typed_op_demo", rule = "json-round-trip", count = 1, reason = "the cell shows the wire format on purpose: one scenario written as a raw document and parsed, beside the same scenario from the typed builders" },
   { notebook = "07_advanced_quant/correlation_and_credit_models.ipynb", cell = "base-correlation-quote", rule = "shared-read", count = 1, reason = "reads `_shared`; its inputs move onto the page when this notebook is reworked" },
   { notebook = "07_advanced_quant/margin_collateral_and_xva.ipynb", cell = "1ffaada7", rule = "shared-read", count = 2, reason = "reads `_shared`; its inputs move onto the page when this notebook is reworked" },

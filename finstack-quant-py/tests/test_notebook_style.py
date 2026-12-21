@@ -12,8 +12,7 @@ one:
   most ``MAX_PARAGRAPH_STATEMENTS`` of the cell's top-level statements. A loop
   or a function with its body is one statement; imports are not counted.
 * **Shared reads.** A cell uses nothing from ``_shared``, so a notebook runs from
-  the installed library alone and shows what it uses. ``LOADS_ANYWHERE`` is not
-  held to it.
+  the installed library alone and shows what it uses.
 * **No checks.** A cell shows its result. It does not assert it: checks belong in
   the test suite.
 * **Setup.** A code cell tagged ``setup`` builds what the notebook uses but does not
@@ -78,7 +77,6 @@ ADVICE: Final = {
 
 # The one notebook that loads `_shared` in any cell: it reads the
 # instrument factories for its 3,000 positions.
-LOADS_ANYWHERE: Final = frozenset({"05_portfolio/multi_asset_portfolio_at_scale.ipynb"})
 
 # A call written in backticks in prose: `name(` or `Owner.name(`.
 CALL_IN_PROSE: Final = re.compile(r"`([A-Za-z_][\w.]*)\(")
@@ -277,8 +275,7 @@ def scan_notebook(notebook: Mapping[str, Any], name: str) -> Counter[Site]:
         found = idiom_counts(source)
         found[LAYOUT] = long_paragraphs(source)
         found[NO_CHECK] = checks(tree)
-        if name not in LOADS_ANYWHERE:
-            found[SHARED_READ] = shared_reads(tree, names)
+        found[SHARED_READ] = shared_reads(tree, names)
         for rule, count in found.items():
             if count:
                 sites[name, cell["id"], rule] = count
@@ -481,13 +478,6 @@ def test_a_shared_read_is_a_site(setup: str, source: str, reads: int) -> None:
     found = scan_notebook(_notebook(source, setup=setup), "planted.ipynb")
 
     assert found == {("planted.ipynb", "planted", SHARED_READ): reads}
-
-
-def test_the_listed_notebook_may_read_shared() -> None:
-    """One notebook loads its instrument factories from the helpers."""
-    notebook = _notebook("bond = fixed_bond(0)", setup="from _shared.instrument_fixtures import fixed_bond")
-
-    assert not scan_notebook(notebook, next(iter(LOADS_ANYWHERE)))
 
 
 @pytest.mark.parametrize(

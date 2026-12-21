@@ -154,6 +154,12 @@
   notebooks follow the template, with a new `holdings_to_returns`;
   `diagnostic_plots` and `curves_and_features` dissolve into the notebooks
   their charts explain.
+- **Statement modeling and portfolio.** The `04_statement_modeling` and
+  `05_portfolio` notebooks follow the template. New: `borrower_model`,
+  `migration_lgd_and_merton`, `portfolio_risk_and_cashflows`,
+  `portfolio_liquidity`, `portfolio_at_scale`, and in `06_scenarios`
+  `historical_stress` and `horizon_total_return`. `capital_diagnostics` and
+  `multi_asset_portfolio_at_scale` dissolve into them.
 - **`Compounding`** converts rates in Python and WASM: `df_from_rate`,
   `rate_from_df` and `convert_rate` (WASM `core.compoundingDfFromRate`,
   `compoundingRateFromDf`, `compoundingConvertRate`).
