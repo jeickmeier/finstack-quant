@@ -3952,3 +3952,7 @@ STATEMENTS-CONTRACTS-013. **Breaking.**
   decimal or a typed `FloatingRateSpec`, which the builders' `rate` also accept.
 - **valuations:** `ValuationResult::metric_series_table` and `to_series_rows` list each curve's
   buckets from the shortest tenor to the longest.
+- **statements analytics:** `credit_downside` reports `cash_headroom` (and `cash_shortfall`) as
+  `+0.0`, not `-0.0`, when cash and refinancing exactly cover a period's payments.
+- **reporting (Python):** `plots.scenario_comparison` labels the rows of a `scenario_pnl` batch by
+  each scenario's name, falling back to its ID, as `ScenarioPnlBatchItem.concat` tables do.

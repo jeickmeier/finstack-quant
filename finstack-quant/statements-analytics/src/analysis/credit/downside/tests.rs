@@ -264,6 +264,17 @@ fn first_events_are_independent_and_dates_must_align() {
 }
 
 #[test]
+fn exactly_covered_payments_leave_positive_zero_headroom() {
+    // Downside path: cash 35 plus refinancing 5 meets 10 due and 30 principal.
+    let result = credit_downside(&spec()).unwrap();
+    let period = &result.downside.periods[0];
+    assert_eq!(period.cash_shortfall, 0.0);
+    assert_eq!(period.cash_headroom, 0.0);
+    assert!(period.cash_headroom.is_sign_positive());
+    assert!(period.cash_shortfall.is_sign_positive());
+}
+
+#[test]
 fn exact_decimal_funding_and_material_deficits_survive_subtraction() {
     let mut input = spec();
     let row = &mut input.base.periods[0];

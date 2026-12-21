@@ -136,7 +136,7 @@ def _scenario_label(item: ScenarioPnlBatchItem) -> str:
     """Distinguish an unmatched shock from a clean zero P&L."""
     kinds = dict.fromkeys(warning["kind"] for warning in item.report.warnings)
     notes = [f"Warning · {kind.replace('_', ' ')}" for kind in kinds]
-    return "\n".join([item.scenario_id, *notes])
+    return "\n".join([item.scenario_name or item.scenario_id, *notes])
 
 
 def scenario_comparison(
@@ -153,8 +153,9 @@ def scenario_comparison(
     ----------
     scenarios : mapping, sequence of ScenarioPnlBatchItem, or ScenarioPnl
         Scenario labels mapped to finite metric levels in common units or to
-        ScenarioPnl objects. A batch from portfolio.scenario_pnl keeps the
-        scenario IDs and original order, including repeated identifiers.
+        ScenarioPnl objects. A batch from portfolio.scenario_pnl labels each
+        row by the scenario's name, or by its ID when it has no name, and
+        keeps the original order, including repeated labels.
         Each affected batch row lists the warning kinds from the application
         report. A zero with an unmatched target can reflect an unapplied shock.
         A single ScenarioPnl draws one bar per position from its

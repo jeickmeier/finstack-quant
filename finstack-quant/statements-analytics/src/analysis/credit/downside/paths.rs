@@ -436,8 +436,10 @@ fn evaluate_period(
     let refinancing = Money::new(row.refinancing, currency)?;
     let deficit = principal.checked_sum_exact([uses, available.checked_neg()])?;
     let refinancing_need = deficit.amount().clamp(0.0, row.principal_due);
-    let uncovered = deficit.checked_sub(refinancing)?.amount();
-    let cash_shortfall = uncovered.max(0.0);
+    // Subtract both ways rather than negating one side: an exact cover then
+    // reads as +0.0 in each, never -0.0.
+    let cash_shortfall = deficit.checked_sub(refinancing)?.amount().max(0.0);
+    let cash_headroom = refinancing.checked_sub(deficit)?.amount();
     let maturity_gap = cash_shortfall.min(principal.checked_sub(refinancing)?.amount());
     Ok(DownsidePeriodResult {
         observation: row.clone(),
@@ -448,7 +450,7 @@ fn evaluate_period(
         refinancing_need,
         maturity_gap,
         cash_shortfall,
-        cash_headroom: -uncovered,
+        cash_headroom,
     })
 }
 

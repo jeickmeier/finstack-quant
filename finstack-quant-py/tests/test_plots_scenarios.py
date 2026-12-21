@@ -179,8 +179,8 @@ def test_horizon_and_batch_keep_return_and_pnl_scales_separate() -> None:
     market = MarketContext().insert(DiscountCurve.flat(bond.discount_curve_id, day, 0.04, "act_365f"))
     book = Portfolio.builder("desk", "USD", day).position(Position("lot", bond, 1.0)).build()
     cases = [
-        ScenarioSpec("rates", [OperationSpec.curve_parallel_bp("discount", bond.discount_curve_id, shock)])
-        for shock in (25.0, -25.0)
+        ScenarioSpec("rates", [OperationSpec.curve_parallel_bp("discount", bond.discount_curve_id, shock)], name=name)
+        for shock, name in ((25.0, "Rates +25 bp"), (-25.0, None))
     ]
     batch = scenario_pnl(book, cases, market)
     horizon = compute_horizon_return(bond, market, day, cases[0])
@@ -192,7 +192,8 @@ def test_horizon_and_batch_keep_return_and_pnl_scales_separate() -> None:
     # Offline DCF at 4.25% and 3.75% against the 4% base, ACT/365F.
     assert [p.get_width() for p in first.patches] == pytest.approx([-19071.80054966535, 19478.979105960578], abs=1e-6)
     assert first.get_xlabel() == "P&L (USD)"
-    assert [t.get_text() for t in first.get_yticklabels()] == ["rates", "rates"]
+    # Rows read by scenario name, as ScenarioPnlBatchItem.concat does; the unnamed one falls back to its ID.
+    assert [t.get_text() for t in first.get_yticklabels()] == ["Rates +25 bp", "rates"]
     assert second.patches[-1].get_height() == pytest.approx(-0.018783226719983892, abs=1e-12)
     assert second.patches[0].get_height() == pytest.approx(-0.018783226719983892, abs=1e-12)
     assert "%" in second.yaxis.get_major_formatter()(0.05)
