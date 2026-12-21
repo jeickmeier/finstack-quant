@@ -49,6 +49,36 @@ pub fn scenario_spec_mutates_instruments(
     Ok(super::spec::scenario_spec(&spec, "spec")?.mutates_instruments())
 }
 
+/// Bind a scenario's market-data identifiers to another market's identifiers.
+///
+/// Free-function twin of Python `ScenarioSpec.retarget` (Rust
+/// `ScenarioSpec::retarget`). Built-in stress templates name placeholder
+/// targets (`USD-SOFR`, `USD-HY`, `SPX`, `SPX_VOL`, ...); every curve, discount
+/// curve, commodity curve, volatility index, base-correlation, volatility
+/// surface and equity identifier, and the curve of a rate binding, found in
+/// `bindings` is replaced. Identifiers without a binding are kept, and a key
+/// naming nothing in the scenario is ignored.
+/// @param spec - `ScenarioSpec` object or JSON; it is validated first.
+/// @param bindings - Object mapping an identifier used in the scenario to the identifier of the object in your market; several placeholders may map to one identifier.
+/// @returns The retargeted, validated scenario specification.
+/// @throws FinstackWasmError of kind `validation` when `spec` is invalid, `bindings` is not an object of strings, or the retargeted scenario fails validation (for example a blank target).
+///
+/// # Errors
+///
+/// Throws a `TypeError` when an argument is not an object or JSON string, and a
+/// `validation` error for an invalid scenario or binding map.
+#[wasm_bindgen(js_name = scenarioSpecRetarget, unchecked_return_type = "ScenarioSpec")]
+pub fn scenario_spec_retarget(
+    #[wasm_bindgen(unchecked_param_type = "ScenarioSpec | string")] spec: JsValue,
+    #[wasm_bindgen(unchecked_param_type = "Record<string, string>")] bindings: JsValue,
+) -> Result<JsValue, JsValue> {
+    let bindings: indexmap::IndexMap<String, String> = from_js_json(&bindings, "bindings")?;
+    let retargeted = super::spec::scenario_spec(&spec, "spec")?
+        .retarget(&bindings)
+        .map_err(to_js_err)?;
+    crate::utils::to_js_value(&retargeted)
+}
+
 /// Total horizon P&L divided by the initial capital base.
 /// @param result - Horizon report returned by `computeHorizonReturn`, bare `HorizonResult`, or JSON text for either. Derived report fields are ignored.
 /// @returns Total return as a decimal fraction (0.01 = 1%). Returns `NaN` if the initial value is zero or negative, or if its currency differs from the P&L currency.
@@ -85,8 +115,9 @@ pub fn horizon_result_annualized_return(
 ///
 /// Free-function twin of Python `HorizonResult.explain` (Rust
 /// `Display for HorizonResult`): total and annualized return, horizon length,
-/// initial and terminal values, and the carry / rates / credit / residual
-/// legs of the attribution.
+/// initial and terminal values, then the attribution tree of every bucket that
+/// is not zero at the currency's output precision (factors, FX translation,
+/// cross-factor and residual), whose lines add up to the total P&L.
 /// @param result - Object returned by `computeHorizonReturn`, bare `HorizonResult`, or JSON text for either. Derived report fields are ignored.
 /// @returns Multi-line human-readable text.
 ///

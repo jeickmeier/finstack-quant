@@ -47,7 +47,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/scenarios/1/template_metadata.schema.json",
-      "bytes": 4906,
+      "bytes": 5002,
       "kind": "output",
       "path": "schemas/scenarios/1/template_metadata.schema.json",
       "summary": "Descriptive metadata of a built-in scenario template.",

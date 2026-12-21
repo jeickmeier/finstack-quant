@@ -47,7 +47,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/corkscrew_config.schema.json",
-      "bytes": 3268,
+      "bytes": 3488,
       "kind": "input",
       "path": "schemas/statements_analytics/1/corkscrew_config.schema.json",
       "summary": "Configuration for corkscrew analysis.",
@@ -56,7 +56,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/corkscrew_report.schema.json",
-      "bytes": 1924,
+      "bytes": 1830,
       "kind": "output",
       "path": "schemas/statements_analytics/1/corkscrew_report.schema.json",
       "summary": "Report produced by `CorkscrewExtension::execute`.",
@@ -272,7 +272,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/explanation.schema.json",
-      "bytes": 30876,
+      "bytes": 31312,
       "kind": "component",
       "path": "schemas/statements_analytics/1/explanation.schema.json",
       "summary": "Detailed explanation of a node's calculation.",

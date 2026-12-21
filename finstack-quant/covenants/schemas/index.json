@@ -38,7 +38,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/covenants/1/covenant_template.schema.json",
-      "bytes": 5042,
+      "bytes": 5217,
       "kind": "input",
       "path": "schemas/covenants/1/covenant_template.schema.json",
       "summary": "One standard covenant package and its thresholds.",

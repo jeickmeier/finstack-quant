@@ -788,7 +788,11 @@ def forecast_covenant(
     Each row is a forecast test date. The metric is resolved from the
     spec's explicit ``metric_id`` exclusively when present; otherwise it uses
     the covenant type's conventional metric name,
-    then a custom covenant's ``metric``. Threshold schedules and springing
+    then a custom covenant's ``metric``. A net debt/EBITDA covenant also reads
+    its earnings denominator column, ``spec.denominator_metric_id`` (``ebitda``
+    unless set with :meth:`CovenantSpec.with_denominator_metric`), on every
+    date: net leverage can be negative, and only positive earnings make a
+    ratio below the threshold headroom. Threshold schedules and springing
     conditions are honoured (the activation metric must be a column).
 
     Parameters
@@ -814,7 +818,10 @@ def forecast_covenant(
     Raises
     ------
     KeyError
-        If ``date_col`` or the covenant's metric is absent on any date.
+        If ``date_col``, the covenant's metric or a net debt/EBITDA
+        covenant's earnings denominator is absent on any date. The message
+        names the date by its daily period id, ``<year>D<day of year>``
+        (``2025D090`` is 31 March 2025).
     TypeError
         If ``metrics`` is not a pandas/Polars DataFrame or Arrow table.
     ValueError

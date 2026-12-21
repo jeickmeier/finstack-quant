@@ -678,3 +678,52 @@ fn test_explain_nonexistent_node() {
 
     assert!(result.is_err());
 }
+
+/// A `lag(x, 1)` input is listed as `lag(x, 1)` with x's value one period
+/// back, not x's value in the explained period.
+///
+/// `cash = coalesce(lag(cash, 1), 10) + flow` with flow 1, 2:
+/// Q1 = 10 + 1 = 11 and Q2 = 11 + 2 = 13, so the Q2 lag input is 11.
+/// Q1 has no earlier period, so it lists no lag input.
+#[test]
+fn test_explain_lag_input_reads_the_lagged_period() {
+    let q1 = PeriodId::quarter(2025, 1).expect("valid period fixture");
+    let q2 = PeriodId::quarter(2025, 2).expect("valid period fixture");
+    let model = {
+        let mut builder = ModelBuilder::new("lag");
+        builder
+            .periods("2025Q1..Q2", None)
+            .expect("test should succeed");
+        builder.value(
+            "flow",
+            &[
+                (q1, AmountOrScalar::scalar(1.0)),
+                (q2, AmountOrScalar::scalar(2.0)),
+            ],
+        );
+        builder
+            .compute("cash", "coalesce(lag(cash, 1), 10.0) + flow")
+            .expect("test should succeed");
+        builder.build().expect("test should succeed")
+    };
+    let results = Evaluator::new()
+        .evaluate(&model)
+        .expect("test should succeed");
+
+    let steps = |period: &PeriodId| -> Vec<(String, f64)> {
+        explain_formula(&model, &results, "cash", period)
+            .expect("test should succeed")
+            .breakdown
+            .into_iter()
+            .map(|step| (step.component, step.value))
+            .collect()
+    };
+    assert_eq!(
+        steps(&q2),
+        vec![
+            ("lag(cash, 1)".to_string(), 11.0),
+            ("flow".to_string(), 2.0)
+        ]
+    );
+    assert_eq!(steps(&q1), vec![("flow".to_string(), 1.0)]);
+}

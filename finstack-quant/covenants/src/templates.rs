@@ -33,7 +33,10 @@ pub enum CovenantTemplate {
         interest_coverage: f64,
         /// Minimum fixed-charge-coverage threshold in turns.
         fixed_charge_coverage: f64,
-        /// Maximum annual capital expenditure in the reporting currency.
+        /// Maximum annual capital expenditure in the reporting currency. The
+        /// annual test compares it with the `capex` metric supplied at the
+        /// test date, which must hold the year's capex (fiscal year or
+        /// trailing twelve months), not one quarter's.
         max_capex: f64,
     },
     /// Covenant-lite leveraged loan: quarterly incurrence tests for maximum

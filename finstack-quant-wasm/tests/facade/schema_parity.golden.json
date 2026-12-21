@@ -3767,7 +3767,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/reconciliation_report.schema.json",
             "type_name": "ReconciliationReport",
             "kind": "output",
-            "bytes": 2622
+            "bytes": 2858
           },
           {
             "path": "schemas/portfolio/1/reference_return.schema.json",
@@ -3957,7 +3957,7 @@
             "$id": "https://finstack_quant.dev/schemas/scenarios/1/template_metadata.schema.json",
             "type_name": "TemplateMetadata",
             "kind": "output",
-            "bytes": 4906
+            "bytes": 5002
           }
         ]
       },
@@ -6519,7 +6519,7 @@
             "$id": "https://finstack_quant.dev/schemas/covenants/1/covenant_template.schema.json",
             "type_name": "CovenantTemplate",
             "kind": "input",
-            "bytes": 5042
+            "bytes": 5217
           },
           {
             "domain": "covenants",
@@ -9719,7 +9719,7 @@
             "$id": "https://finstack_quant.dev/schemas/portfolio/1/reconciliation_report.schema.json",
             "type_name": "ReconciliationReport",
             "kind": "output",
-            "bytes": 2622
+            "bytes": 2858
           },
           {
             "domain": "portfolio",
@@ -9879,7 +9879,7 @@
             "$id": "https://finstack_quant.dev/schemas/scenarios/1/template_metadata.schema.json",
             "type_name": "TemplateMetadata",
             "kind": "output",
-            "bytes": 4906
+            "bytes": 5002
           },
           {
             "domain": "statements",
@@ -10103,7 +10103,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/corkscrew_config.schema.json",
             "type_name": "CorkscrewConfig",
             "kind": "input",
-            "bytes": 3268
+            "bytes": 3488
           },
           {
             "domain": "statements_analytics",
@@ -10111,7 +10111,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/corkscrew_report.schema.json",
             "type_name": "CorkscrewReport",
             "kind": "output",
-            "bytes": 1924
+            "bytes": 1830
           },
           {
             "domain": "statements_analytics",
@@ -10303,7 +10303,7 @@
             "$id": "https://finstack_quant.dev/schemas/statements_analytics/1/explanation.schema.json",
             "type_name": "Explanation",
             "kind": "component",
-            "bytes": 30876
+            "bytes": 31312
           },
           {
             "domain": "statements_analytics",

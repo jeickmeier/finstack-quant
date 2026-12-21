@@ -483,7 +483,9 @@ mod tests {
                 val["max_error"].as_f64().unwrap() <= 1e-9,
                 "validation: {val}"
             );
-            assert_eq!(val["periods_validated"].as_u64(), Some(2));
+            // Three annual periods, each with a beginning-balance value
+            // (2025 opens at the opening balance), so all three are validated.
+            assert_eq!(val["periods_validated"].as_u64(), Some(3));
         }
     }
 

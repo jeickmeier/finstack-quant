@@ -407,7 +407,7 @@
     },
     {
       "$id": "https://finstack_quant.dev/schemas/portfolio/1/reconciliation_report.schema.json",
-      "bytes": 2622,
+      "bytes": 2858,
       "kind": "output",
       "path": "schemas/portfolio/1/reconciliation_report.schema.json",
       "summary": "Report from reconciling an attribution's effect buckets against its total.",

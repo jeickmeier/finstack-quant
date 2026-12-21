@@ -713,7 +713,9 @@ impl CreditAssessment {
 /// ratios that need them, `cash` (net leverage), `cash_interest` (cash
 /// interest coverage and EBITDA-less-CapEx coverage), `capex`,
 /// `free_cash_flow` and `total_liquidity`. A ratio whose item the results
-/// lack is `None`.
+/// lack is `None`. Flow items (`ebitda`, `interest_expense`, `cash_interest`,
+/// `capex`, `free_cash_flow`) hold each period's own figure, a quarter's in a
+/// quarterly model; the ratios sum them over the trailing year.
 ///
 /// The series spans every period of [`StatementResult::periods`] up to and
 /// including `period`, in timeline order. Ratios are unavailable for incompatible node types

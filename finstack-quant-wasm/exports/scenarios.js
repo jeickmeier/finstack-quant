@@ -28,6 +28,7 @@ export const scenarios = {
   rateBindingSpecValidate: wasm.rateBindingSpecValidate,
   scenarioSpecRequiresInstruments: wasm.scenarioSpecRequiresInstruments,
   scenarioSpecMutatesInstruments: wasm.scenarioSpecMutatesInstruments,
+  scenarioSpecRetarget: wasm.scenarioSpecRetarget,
   applicationReportEffectiveAsOf: wasm.applicationReportEffectiveAsOf,
   applicationReportWarningCount: wasm.applicationReportWarningCount,
   horizonResultAnnualizedReturn: wasm.horizonResultAnnualizedReturn,

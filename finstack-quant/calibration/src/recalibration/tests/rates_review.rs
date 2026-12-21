@@ -289,7 +289,8 @@ fn discount_replay_supports_negative_shifted_positive_curve()
 #[test]
 fn bucketed_swap_dv01_replays_one_exact_projection_quote()
 -> std::result::Result<(), Box<dyn std::error::Error>> {
-    use finstack_quant_valuations_core::metrics::{MetricId, format_key_rate_label};
+    use finstack_quant_valuations_core::metrics::MetricId;
+    use finstack_quant_valuations_core::metrics::sensitivities::dv01::rate_quote_bucket_labels;
 
     let input = joint_swap_fixture()?;
     let center = calibrate(&input.to_string())?;
@@ -312,10 +313,19 @@ fn bucketed_swap_dv01_replays_one_exact_projection_quote()
         &[MetricId::BucketedDv01, MetricId::Dv01],
         crate::recalibration::pricing_options(),
     )?;
-    let key = format!(
-        "bucketed_dv01::USD-SOFR-3M::{}",
-        format_key_rate_label(binding.pillar_time)
-    );
+    let bindings = &curve
+        .rate_calibration()
+        .unwrap()
+        .execution
+        .as_ref()
+        .unwrap()
+        .bindings;
+    let index = bindings
+        .iter()
+        .position(|candidate| candidate == binding)
+        .expect("executed quote index");
+    let labels = rate_quote_bucket_labels(&"USD-SOFR-3M".into(), bindings)?;
+    let key = format!("bucketed_dv01::USD-SOFR-3M::{}", labels[index]);
     // USD 1m, 30/360 semiannual. Discounted half-year coupons at
     // Nov/May 12, 2026-28 on the ACT/360 deposit + annual OIS worksheet.
     // Projection-only PV01 = USD 100 per annuity year. Parallel includes

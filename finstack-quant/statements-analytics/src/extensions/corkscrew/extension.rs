@@ -13,7 +13,9 @@ use serde::{Deserialize, Serialize};
 ///
 /// **Features:**
 /// - Validates period-to-period balance roll-forwards
-/// - Checks balance sheet articulation (Assets = Liabilities + Equity)
+/// - Checks balance sheet articulation (Assets = Liabilities + Equity) when
+///   the configured accounts cover both sides: at least one asset and at
+///   least one liability or equity account
 /// - Configurable tolerance for rounding differences
 /// - Detailed validation reports with errors and warnings
 pub struct CorkscrewExtension {
@@ -76,7 +78,10 @@ pub struct CorkscrewAccount {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub decreases: Vec<String>,
 
-    /// Optional: Node ID for beginning balance override
+    /// Optional node supplying each period's opening balance. When set,
+    /// every period is validated, the first included, and a period without
+    /// a value is an error. When unset, the opening balance is the previous
+    /// period's closing balance and the first period is not validated.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub beginning_balance_node: Option<String>,
 }
@@ -379,48 +384,57 @@ impl CorkscrewExtension {
         })?;
 
         let periods: Vec<_> = model.periods.iter().collect();
+        // A beginning-balance node states every period's opening balance,
+        // the first period's included, so every period is validated. Without
+        // one the opening balance is the previous period's closing balance,
+        // which the first period does not have.
+        let beginning = account
+            .beginning_balance_node
+            .as_ref()
+            .map(|beginning_node| {
+                results
+                    .numeric_series(beginning_node)
+                    .map(|values| (beginning_node, values))
+                    .ok_or_else(|| {
+                        finstack_quant_statements::Error::missing_data(format!(
+                            "Beginning-balance node '{beginning_node}' for account '{}' not found in results",
+                            account.node_id
+                        ))
+                    })
+            })
+            .transpose()?;
+        let first = if beginning.is_some() { 0 } else { 1 };
 
-        for i in 1..periods.len() {
-            let prev_period = &periods[i - 1].id;
+        for i in first..periods.len() {
             let curr_period = &periods[i].id;
 
             // A missing value means the balance node was not evaluated for
             // that period — a genuine modeling error, not a zero balance.
             // Treating it as zero would let an incomplete model pass
             // roll-forward validation.
-            let prev_balance = balance_values.get(prev_period).copied().ok_or_else(|| {
-                finstack_quant_statements::Error::missing_data(format!(
-                    "Balance account '{}' has no value for period '{prev_period}'",
-                    account.node_id
-                ))
-            })?;
-            let curr_balance = balance_values.get(curr_period).copied().ok_or_else(|| {
-                finstack_quant_statements::Error::missing_data(format!(
-                    "Balance account '{}' has no value for period '{curr_period}'",
-                    account.node_id
-                ))
-            })?;
+            let balance_at = |period| {
+                balance_values.get(period).copied().ok_or_else(|| {
+                    finstack_quant_statements::Error::missing_data(format!(
+                        "Balance account '{}' has no value for period '{period}'",
+                        account.node_id
+                    ))
+                })
+            };
+            let curr_balance = balance_at(curr_period)?;
 
             // A missing beginning-balance period value is a hard error,
             // consistent with the other missing-value checks above —
-            // silently falling back to `prev_balance` could mask a real
-            // roll-forward break.
-            let mut expected_balance = if let Some(beginning_node) = &account.beginning_balance_node
-            {
-                let beginning_values = results.numeric_series(beginning_node).ok_or_else(|| {
-                    finstack_quant_statements::Error::missing_data(format!(
-                        "Beginning-balance node '{beginning_node}' for account '{}' not found in results",
-                        account.node_id
-                    ))
-                })?;
-                let beginning = beginning_values.get(curr_period).ok_or_else(|| {
-                    finstack_quant_statements::Error::missing_data(format!(
-                        "Beginning-balance node '{beginning_node}' has no value for period '{curr_period}'"
-                    ))
-                })?;
-                *beginning
-            } else {
-                prev_balance
+            // silently falling back to the previous closing balance could
+            // mask a real roll-forward break.
+            let mut expected_balance = match &beginning {
+                Some((beginning_node, values)) => {
+                    values.get(curr_period).copied().ok_or_else(|| {
+                        finstack_quant_statements::Error::missing_data(format!(
+                            "Beginning-balance node '{beginning_node}' has no value for period '{curr_period}'"
+                        ))
+                    })?
+                }
+                None => balance_at(&periods[i - 1].id)?,
             };
 
             // A missing change/decrease node or value is a configuration
@@ -464,6 +478,11 @@ impl CorkscrewExtension {
     /// Assets = Liabilities + Equity. Reports the worst (maximum absolute)
     /// imbalance across periods. Uses an absolute tolerance matching the
     /// configured rounding threshold.
+    ///
+    /// Returns `None` (no articulation check) when the configured accounts
+    /// sit on one side of the balance sheet only, such as a single debt or
+    /// cash roll-forward: such a set cannot balance, so the check would only
+    /// report the accounts' own total.
     fn check_articulation(
         &self,
         model: &FinancialModelSpec,
@@ -471,7 +490,15 @@ impl CorkscrewExtension {
         config: &CorkscrewConfig,
         tolerance: f64,
     ) -> Result<Option<ArticulationResult>> {
-        if config.accounts.is_empty() || model.periods.is_empty() {
+        let has_assets = config
+            .accounts
+            .iter()
+            .any(|account| account.account_type == AccountType::Asset);
+        let has_claims = config
+            .accounts
+            .iter()
+            .any(|account| account.account_type != AccountType::Asset);
+        if !has_assets || !has_claims || model.periods.is_empty() {
             return Ok(None);
         }
 

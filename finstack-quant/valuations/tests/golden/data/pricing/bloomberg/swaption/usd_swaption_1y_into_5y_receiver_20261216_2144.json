@@ -690,30 +690,30 @@
     "bucketed_dv01::USD-SOFR::0.052054794520547946y": 0.19,
     "bucketed_dv01::USD-SOFR::0.06301369863013699y": -0.08,
     "bucketed_dv01::USD-SOFR::0.09315068493150686y": 0.01,
-    "bucketed_dv01::USD-SOFR::0.17534246575342466y": 0,
-    "bucketed_dv01::USD-SOFR::0.25205479452054796y": 0,
-    "bucketed_dv01::USD-SOFR::0.33972602739726027y": 0,
-    "bucketed_dv01::USD-SOFR::0.4191780821917808y": 0,
-    "bucketed_dv01::USD-SOFR::0.5041095890410959y": 0,
-    "bucketed_dv01::USD-SOFR::0.589041095890411y": 0,
-    "bucketed_dv01::USD-SOFR::0.6712328767123288y": 0,
-    "bucketed_dv01::USD-SOFR::0.7616438356164383y": 0.02,
-    "bucketed_dv01::USD-SOFR::0.8383561643835616y": -0.06,
-    "bucketed_dv01::USD-SOFR::0.9232876712328767y": 0.23,
-    "bucketed_dv01::USD-SOFR::1.010958904109589y": 482.34,
-    "bucketed_dv01::USD-SOFR::1.5178082191780822y": 0.38,
-    "bucketed_dv01::USD-SOFR::2.0136986301369864y": -6.42,
-    "bucketed_dv01::USD-SOFR::3.0136986301369864y": -9.08,
-    "bucketed_dv01::USD-SOFR::4.013698630136986y": -11.07,
-    "bucketed_dv01::USD-SOFR::5.019178082191781y": -17.38,
-    "bucketed_dv01::USD-SOFR::6.021917808219178y": -2612.82,
-    "bucketed_dv01::USD-SOFR::7.019178082191781y": 0.25,
-    "bucketed_dv01::USD-SOFR::8.016438356164384y": -0.08,
-    "bucketed_dv01::USD-SOFR::9.016438356164384y": 0.02,
-    "bucketed_dv01::USD-SOFR::10.024657534246575y": -0.01,
-    "bucketed_dv01::USD-SOFR::12.024657534246575y": 0,
-    "bucketed_dv01::USD-SOFR::15.021917808219179y": 0,
-    "bucketed_dv01::USD-SOFR::20.024657534246575y": 0
+    "bucketed_dv01::USD-SOFR::2m": 0,
+    "bucketed_dv01::USD-SOFR::3m": 0,
+    "bucketed_dv01::USD-SOFR::4m": 0,
+    "bucketed_dv01::USD-SOFR::5m": 0,
+    "bucketed_dv01::USD-SOFR::6m": 0,
+    "bucketed_dv01::USD-SOFR::7m": 0,
+    "bucketed_dv01::USD-SOFR::8m": 0,
+    "bucketed_dv01::USD-SOFR::9m": 0.02,
+    "bucketed_dv01::USD-SOFR::10m": -0.06,
+    "bucketed_dv01::USD-SOFR::11m": 0.23,
+    "bucketed_dv01::USD-SOFR::1y": 482.34,
+    "bucketed_dv01::USD-SOFR::18m": 0.38,
+    "bucketed_dv01::USD-SOFR::2y": -6.42,
+    "bucketed_dv01::USD-SOFR::3y": -9.08,
+    "bucketed_dv01::USD-SOFR::4y": -11.07,
+    "bucketed_dv01::USD-SOFR::5y": -17.38,
+    "bucketed_dv01::USD-SOFR::6y": -2612.82,
+    "bucketed_dv01::USD-SOFR::7y": 0.25,
+    "bucketed_dv01::USD-SOFR::8y": -0.08,
+    "bucketed_dv01::USD-SOFR::9y": 0.02,
+    "bucketed_dv01::USD-SOFR::10y": -0.01,
+    "bucketed_dv01::USD-SOFR::12y": 0,
+    "bucketed_dv01::USD-SOFR::15y": 0,
+    "bucketed_dv01::USD-SOFR::20y": 0
   },
   "tolerances": {
     "npv": {
@@ -748,99 +748,99 @@
       "abs": 0.005,
       "tolerance_reason": "SWPM 1M key rate in USD per bp increase. Half-cent display precision."
     },
-    "bucketed_dv01::USD-SOFR::0.17534246575342466y": {
+    "bucketed_dv01::USD-SOFR::2m": {
       "abs": 0.005,
       "tolerance_reason": "SWPM 2M key rate in USD per bp increase. Half-cent display precision."
     },
-    "bucketed_dv01::USD-SOFR::0.25205479452054796y": {
+    "bucketed_dv01::USD-SOFR::3m": {
       "abs": 0.005,
       "tolerance_reason": "SWPM 3M key rate in USD per bp increase. Half-cent display precision."
     },
-    "bucketed_dv01::USD-SOFR::0.33972602739726027y": {
+    "bucketed_dv01::USD-SOFR::4m": {
       "abs": 0.005,
       "tolerance_reason": "SWPM 4M key rate in USD per bp increase. Half-cent display precision."
     },
-    "bucketed_dv01::USD-SOFR::0.4191780821917808y": {
+    "bucketed_dv01::USD-SOFR::5m": {
       "abs": 0.005,
       "tolerance_reason": "SWPM 5M key rate in USD per bp increase. Half-cent display precision."
     },
-    "bucketed_dv01::USD-SOFR::0.5041095890410959y": {
+    "bucketed_dv01::USD-SOFR::6m": {
       "abs": 0.005,
       "tolerance_reason": "SWPM 6M key rate in USD per bp increase. Half-cent display precision."
     },
-    "bucketed_dv01::USD-SOFR::0.589041095890411y": {
+    "bucketed_dv01::USD-SOFR::7m": {
       "abs": 0.005,
       "tolerance_reason": "SWPM 7M key rate in USD per bp increase. Half-cent display precision."
     },
-    "bucketed_dv01::USD-SOFR::0.6712328767123288y": {
+    "bucketed_dv01::USD-SOFR::8m": {
       "abs": 0.005,
       "tolerance_reason": "SWPM 8M key rate in USD per bp increase. Half-cent display precision."
     },
-    "bucketed_dv01::USD-SOFR::0.7616438356164383y": {
+    "bucketed_dv01::USD-SOFR::9m": {
       "abs": 0.005,
       "tolerance_reason": "SWPM 9M key rate in USD per bp increase. Half-cent display precision."
     },
-    "bucketed_dv01::USD-SOFR::0.8383561643835616y": {
+    "bucketed_dv01::USD-SOFR::10m": {
       "abs": 0.005,
       "tolerance_reason": "SWPM 10M key rate in USD per bp increase. Half-cent display precision."
     },
-    "bucketed_dv01::USD-SOFR::0.9232876712328767y": {
+    "bucketed_dv01::USD-SOFR::11m": {
       "abs": 0.005,
       "tolerance_reason": "SWPM 11M key rate in USD per bp increase. Half-cent display precision."
     },
-    "bucketed_dv01::USD-SOFR::1.010958904109589y": {
+    "bucketed_dv01::USD-SOFR::1y": {
       "abs": 0.005,
       "tolerance_reason": "SWPM 12M key rate in USD per bp increase. Half-cent display precision."
     },
-    "bucketed_dv01::USD-SOFR::1.5178082191780822y": {
+    "bucketed_dv01::USD-SOFR::18m": {
       "abs": 0.005,
       "tolerance_reason": "SWPM 18M key rate in USD per bp increase. Half-cent display precision."
     },
-    "bucketed_dv01::USD-SOFR::2.0136986301369864y": {
+    "bucketed_dv01::USD-SOFR::2y": {
       "abs": 0.005,
       "tolerance_reason": "SWPM 2Y key rate in USD per bp increase. Half-cent display precision."
     },
-    "bucketed_dv01::USD-SOFR::3.0136986301369864y": {
+    "bucketed_dv01::USD-SOFR::3y": {
       "abs": 0.005,
       "tolerance_reason": "SWPM 3Y key rate in USD per bp increase. Half-cent display precision."
     },
-    "bucketed_dv01::USD-SOFR::4.013698630136986y": {
+    "bucketed_dv01::USD-SOFR::4y": {
       "abs": 0.005,
       "tolerance_reason": "SWPM 4Y key rate in USD per bp increase. Half-cent display precision."
     },
-    "bucketed_dv01::USD-SOFR::5.019178082191781y": {
+    "bucketed_dv01::USD-SOFR::5y": {
       "abs": 0.005,
       "tolerance_reason": "SWPM 5Y key rate in USD per bp increase. Half-cent display precision."
     },
-    "bucketed_dv01::USD-SOFR::6.021917808219178y": {
+    "bucketed_dv01::USD-SOFR::6y": {
       "abs": 0.005,
       "tolerance_reason": "SWPM 6Y key rate in USD per bp increase. Half-cent display precision."
     },
-    "bucketed_dv01::USD-SOFR::7.019178082191781y": {
+    "bucketed_dv01::USD-SOFR::7y": {
       "abs": 0.005,
       "tolerance_reason": "SWPM 7Y key rate in USD per bp increase. Half-cent display precision."
     },
-    "bucketed_dv01::USD-SOFR::8.016438356164384y": {
+    "bucketed_dv01::USD-SOFR::8y": {
       "abs": 0.005,
       "tolerance_reason": "SWPM 8Y key rate in USD per bp increase. Half-cent display precision."
     },
-    "bucketed_dv01::USD-SOFR::9.016438356164384y": {
+    "bucketed_dv01::USD-SOFR::9y": {
       "abs": 0.005,
       "tolerance_reason": "SWPM 9Y key rate in USD per bp increase. Half-cent display precision."
     },
-    "bucketed_dv01::USD-SOFR::10.024657534246575y": {
+    "bucketed_dv01::USD-SOFR::10y": {
       "abs": 0.005,
       "tolerance_reason": "SWPM 10Y key rate in USD per bp increase. Half-cent display precision."
     },
-    "bucketed_dv01::USD-SOFR::12.024657534246575y": {
+    "bucketed_dv01::USD-SOFR::12y": {
       "abs": 0.005,
       "tolerance_reason": "SWPM 12Y key rate in USD per bp increase. Half-cent display precision."
     },
-    "bucketed_dv01::USD-SOFR::15.021917808219179y": {
+    "bucketed_dv01::USD-SOFR::15y": {
       "abs": 0.005,
       "tolerance_reason": "SWPM 15Y key rate in USD per bp increase. Half-cent display precision."
     },
-    "bucketed_dv01::USD-SOFR::20.024657534246575y": {
+    "bucketed_dv01::USD-SOFR::20y": {
       "abs": 0.005,
       "tolerance_reason": "SWPM 20Y key rate in USD per bp increase. Half-cent display precision."
     }

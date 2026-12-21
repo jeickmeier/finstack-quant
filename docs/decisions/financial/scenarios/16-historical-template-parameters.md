@@ -93,7 +93,7 @@ Observed choice: provide reusable **stylized stress specifications** inspired by
 
 The compile-time load order is GFC 2008, COVID 2020, 2022 rate shock, SVB 2023 and LTCM 1998. Each versioned JSON document rejects unknown fields, requires nonblank template ID and nonempty components, requires exact component-ID equality/order with metadata, rejects duplicate component IDs and validates every component scenario.
 
-Registration concatenates component operations in that document/metadata order: rates, credit, equity, volatility, FX. It does **not** call `compose_scenarios`, sort component priorities, or inherit component resolution/hazard policies; composite policies are defaults (`MostSpecificWins`, `SolveToPar`) and composite metadata supplies ID/name/description/priority. All present builtins use those defaults, so no present policy conflict is asserted. The registry is initialized once with `OnceLock<Result<...>>`, caching both success and initialization failure. `build_from_template` and `build_template_component` return exact cloned specifications; unknown IDs error. There is no runtime template fitting or automatic identifier remapping.
+Registration concatenates component operations in that document/metadata order: rates, credit, equity, volatility, FX. It does **not** call `compose_scenarios`, sort component priorities, or inherit component resolution/hazard policies; composite policies are defaults (`MostSpecificWins`, `SolveToPar`) and composite metadata supplies ID/name/description/priority. All present builtins use those defaults, so no present policy conflict is asserted. The registry is initialized once with `OnceLock<Result<...>>`, caching both success and initialization failure. `build_from_template` and `build_template_component` return exact cloned specifications; unknown IDs error. There is no runtime template fitting; identifiers are remapped only when a caller asks, through `ScenarioSpec::retarget` (amendment below).
 
 ## Embedded parameter values and audit-era operation names
 
@@ -111,7 +111,7 @@ The five JSON files contain 5 components each and respectively 9, 8, 7, 7 and 9 
 
 ## Limitations, alternatives and evidence
 
-Curve IDs must be mapped by editing the returned spec to the intended market. ParCDS targets require lossless calibration recipes and resolvable discount curves. SVB's credit operation requires an instrument inventory; the full SVB composite is rejected by `HorizonAnalysis` because it mutates instruments. Missing equity quotes can warn/skip while missing credit/volatility data errors, so application completeness differs across factor types. Components bearing an asset-class label can contain cross-domain shocks, as the LTCM rates component does.
+Curve and entity IDs are placeholders; `ScenarioSpec::retarget` maps them to the intended market's IDs, leaving unbound placeholders unchanged (missing curves and FX pairs fail at application; missing equity targets warn). Every builtin ParCDS operation carries `discount_curve_id` `USD-SOFR`, the rates placeholder, so one binding sets both. ParCDS targets require lossless calibration recipes. SVB's credit operation requires an instrument inventory; the full SVB composite is rejected by `HorizonAnalysis` because it mutates instruments. Missing equity quotes can warn/skip while missing credit/volatility data errors, so application completeness differs across factor types. Components bearing an asset-class label can contain cross-domain shocks, as the LTCM rates component does.
 
 Owning source: [templates/json.rs](../../../../finstack-quant/scenarios/src/templates/json.rs), [registry.rs](../../../../finstack-quant/scenarios/src/templates/registry.rs), [metadata.rs](../../../../finstack-quant/scenarios/src/templates/metadata.rs). Inspected data: [GFC](../../../../finstack-quant/scenarios/data/templates/gfc_2008.json), [COVID](../../../../finstack-quant/scenarios/data/templates/covid_2020.json), [2022](../../../../finstack-quant/scenarios/data/templates/rate_shock_2022.json), [SVB](../../../../finstack-quant/scenarios/data/templates/svb_2023.json), [LTCM](../../../../finstack-quant/scenarios/data/templates/ltcm_1998.json). Inline tests inspect registry order, exact parameter assertions, metadata/component order and priority-order conflicts. [Template integration](../../../../finstack-quant/scenarios/tests/templates/mod.rs) locates assembled fixture tests. Those are configuration regressions, not historical-data validation.
 
@@ -121,3 +121,13 @@ Empirically sourced event-window shocks, covariance-consistent macro factor stre
 
 Implementation reconciliation and production qualification are tracked
 in the [scope follow-ups](../FOLLOW_UPS.md#scenarios).
+
+## Amendment 2026-12-20: retargeting and template discount curves
+
+Owner decision of 2026-12-20 (fix the engine defects found by the notebook review): templates could not be applied as
+shipped. `ScenarioSpec::retarget(bindings)` now maps placeholder curve, discount-curve, commodity, volatility-index,
+base-correlation, volatility-surface and equity identifiers to a market's identifiers and revalidates the result; a key
+that matches nothing is ignored; an unbound curve, hazard curve or FX pair keeps failing at application with a
+missing-data error, while an unbound equity or attribute target records an `unresolved_target` warning. Each
+builtin ParCDS operation carries an explicit `discount_curve_id` (SCENARIOS-007 §3 forbids inferring it). The retargeted
+spec keeps its scenario ID; edit lineage (§6–7) is not recorded.

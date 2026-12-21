@@ -359,6 +359,14 @@ mod tests {
         assert_eq!(format_bucket_label(1.25).into_owned(), "15m");
         assert_eq!(format_bucket_label(1.5), "18m");
         assert_eq!(format_bucket_label(2.0), "2y");
+        // Calibration pillars sit near, not on, whole years: 2.99 y is
+        // 35.88 months, which rounds to 36 months, a whole three years.
+        assert_eq!(format_bucket_label(2.99), "3y");
+        // 6.995 y = 83.94 months -> 84 months = 7 years.
+        assert_eq!(format_bucket_label(6.995), "7y");
+        // 0.93 y = 11.16 months -> 11 months; 10.08 y = 120.96 -> 121 months.
+        assert_eq!(format_bucket_label(0.93), "11m");
+        assert_eq!(format_bucket_label(10.08), "121m");
     }
 
     #[test]

@@ -49,7 +49,10 @@ export type CovenantTemplate =
       interest_coverage: number;
       kind: "lbo_standard";
       /**
-       * Maximum annual capital expenditure in the reporting currency.
+       * Maximum annual capital expenditure in the reporting currency. The
+       * annual test compares it with the `capex` metric supplied at the
+       * test date, which must hold the year's capex (fiscal year or
+       * trailing twelve months), not one quarter's.
        */
       max_capex: number;
     }

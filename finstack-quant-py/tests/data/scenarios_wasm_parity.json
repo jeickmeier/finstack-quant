@@ -1054,7 +1054,7 @@
     }
    ]
   },
-  "explain": "Horizon Total Return: 0.2390%\nAnnualized: 2.8505%\nHorizon: 31 days\nInitial Value: USD 999876.59\nTerminal Value: USD 1002266.27\nTotal P&L: USD 2389.67\n  Carry: USD 3419.93\n  Rates: USD -1030.25\n  Credit: USD 0.00\n  Residual: USD 0.00\n",
+  "explain": "Horizon Total Return: 0.2390%\nAnnualized: 2.8505%\nHorizon: 31 days\nInitial Value: USD 999876.59\nTerminal Value: USD 1002266.27\nTotal P&L: USD 2389.67\n  \u251c\u2500 Carry: USD 3419.93 (143.1%)\n  \u2502   \u251c\u2500 Coupon Income: USD 0.00\n  \u2502   \u251c\u2500 Roll-Down: USD 3419.93\n  \u251c\u2500 Rates Curves: USD -1030.25 (-43.1%)\n  \u2514\u2500 Residual: USD 0.00 (0.0%)\n",
   "factor_contribution": {
    "carry": 0.0034203488888837974,
    "rates_curves": -0.0010303819209355747,

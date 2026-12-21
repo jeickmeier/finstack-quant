@@ -206,7 +206,7 @@ def dcf_grid(
         xlabel="Stable growth" if terminal == "growth" else "Exit multiple",
         ylabel="WACC",
     )
-    return _heatmap(ax, values, columns, rows, limit=None, fmt=",.4g")
+    return _heatmap(ax, values, columns, rows, limit=None, fmt=",.0f")
 
 
 def dcf_distribution(

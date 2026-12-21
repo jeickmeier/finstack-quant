@@ -162,8 +162,12 @@ fn rates_leg() -> finstack_quant_scenarios::Result<()> {
 ```
 
 Template market-data identifiers (`USD-SOFR`, `USD-IG`, `SPX_VOL`, …) are modern
-placeholders, not historical instruments. Rewrite them for your own market data
-before applying.
+placeholders, not historical instruments. Bind them to your market's identifiers
+with `ScenarioSpec::retarget` (Python `ScenarioSpec.retarget`, WASM
+`scenarioSpecRetarget`) before applying. Every par-CDS shock names the
+`USD-SOFR` discount placeholder, so bind it to the discount curve its CDS
+reprice on. An identifier left unbound is applied as written and, when the market
+does not hold it, fails with a missing-market-data error.
 
 ## Quick start
 

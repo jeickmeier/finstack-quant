@@ -87,6 +87,14 @@ impl PyScenarioSpec {
     fn mutates_instruments(&self) -> bool {
         self.inner.mutates_instruments()
     }
+
+    #[doc = crate::bindings::pydoc::pydoc!("finstack_quant.scenarios._spec", "ScenarioSpec.retarget")]
+    fn retarget(&self, bindings: indexmap::IndexMap<String, String>) -> PyResult<Self> {
+        self.inner
+            .retarget(&bindings)
+            .map(Self::from_inner)
+            .map_err(scenarios_to_py)
+    }
 }
 
 py_getters!(PyScenarioSpec("ScenarioSpec", module = "finstack_quant.scenarios._spec") |s| {

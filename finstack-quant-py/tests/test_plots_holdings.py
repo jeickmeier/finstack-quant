@@ -83,7 +83,7 @@ def test_portfolio_sensitivity_refuses_partial_or_incompatible_buckets(value: po
     ax = Figure().subplots()
     payload["aggregated"][key]["basis"]["shock"] = "rate_quote"
     mixed = portfolio.PortfolioMetrics.from_json(json.dumps(payload))
-    with pytest.raises(ValueError, match="Mixed"):
+    with pytest.raises(ValueError, match="mixes risk bases"):
         plots.portfolio_sensitivity(mixed, "bucketed_dv01", ax=ax)
     group = payload["aggregated"].pop(key)
     payload["subtotals"] = {key: [{**group, "missing_positions": ["B"]}]}

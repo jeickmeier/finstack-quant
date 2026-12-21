@@ -99,8 +99,10 @@ class CorkscrewAccount:
         Statement node IDs subtracted from the opening balance (positive
         repayments, outflows, disposals). Default empty.
     beginning_balance_node : str or None
-        Optional node ID supplying the opening balance instead of an inferred
-        first-period balance.
+        Optional node ID supplying each period's opening balance. With it every
+        period is validated, the first included; without it the opening balance
+        is the previous period's closing balance and the first period is not
+        validated.
 
     Examples
     --------
@@ -133,8 +135,9 @@ class CorkscrewAccount:
         decreases : list[str]
             Statement node IDs subtracted from the opening balance. Default empty.
         beginning_balance_node : str or None, default None
-            Optional explicit opening-balance node; ``None`` uses the account's
-            prior-period balance.
+            Optional explicit opening-balance node, read in every period
+            including the first; ``None`` uses the account's prior-period
+            balance and leaves the first period unvalidated.
 
         Notes
         -----
@@ -703,6 +706,12 @@ class CorkscrewReport(_FactoryOnly):
 class CorkscrewExtension:
     """
     Corkscrew extension for balance-sheet roll-forward validation.
+
+    Balance-sheet articulation (assets = liabilities + equity over the
+    configured accounts) is checked only when the accounts cover both sides:
+    at least one asset and at least one liability or equity account. A
+    one-sided set, such as a single debt roll-forward, gets the roll-forward
+    check alone.
 
     Examples
     --------

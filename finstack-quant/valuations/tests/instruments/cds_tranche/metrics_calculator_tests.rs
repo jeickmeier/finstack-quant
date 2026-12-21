@@ -169,7 +169,7 @@ fn test_parallel_cs01_reconciles_with_bucketed_cs01() {
     assert!((bucket_total + 32_991.817_093_35).abs() < 0.01);
     assert_eq!(result.metric_series(&MetricId::BucketedCs01).len(), 4);
     for (label, expected) in [
-        ("12m", -91.700_188_69),
+        ("1y", -91.700_188_69),
         ("37m", -1_256.600_920_03),
         ("61m", -31_609.118_312_24),
         ("122m", -34.397_672_39),

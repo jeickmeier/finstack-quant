@@ -361,9 +361,11 @@ class HorizonResult(_FactoryOnly):
         Returns
         -------
         str
-            Multi-line text (total and annualized return, horizon, values,
-            and the carry / rates / credit / residual legs) rendered by the
-            Rust ``Display`` implementation.
+            Multi-line text rendered by the Rust ``Display`` implementation:
+            total and annualized return, horizon, values, then the
+            attribution tree of every bucket that is not zero at the
+            currency's output precision (factors, FX translation,
+            cross-factor and residual), whose lines add up to the total P&L.
 
         Notes
         -----

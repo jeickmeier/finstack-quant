@@ -34,13 +34,19 @@ class ReconciliationReport(_FactoryOnly):
     @property
     def total_residual(self) -> float:
         """
-        Unexplained amount after all buckets are summed.
+        Closure error: the total minus the sum of every bucket.
+
+        The sum includes the attribution's own ``residual`` bucket (the P&L no
+        factor explains), so this is not that residual: it checks that the
+        buckets, residual included, add back to ``total_pnl`` (or the active
+        return for Campisi), and is zero up to rounding for a consistent
+        attribution even when ``residual`` is large.
 
         Returns
         -------
         float
-            Residual in the portfolio base currency (P&L attribution) or in
-            return units (Campisi attribution).
+            Closure error in the portfolio base currency (P&L attribution) or
+            in return units (Campisi attribution).
 
         Notes
         -----

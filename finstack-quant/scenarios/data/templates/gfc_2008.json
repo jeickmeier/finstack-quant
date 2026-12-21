@@ -3,7 +3,7 @@
   "metadata": {
     "id": "gfc_2008",
     "name": "Global Financial Crisis 2008",
-    "description": "Lehman Brothers collapse and ensuing global credit crisis. Severe flight-to-quality in rates, massive credit spread widening, equity crash, and volatility spike. Market-data identifiers in this template (e.g. USD-SOFR, USD-IG, SPX_VOL) are modern placeholders, not historical instruments; to match your market data, build the template (or one of its components) and edit the market-data identifiers in the resulting spec's operations before applying it.",
+    "description": "Lehman Brothers collapse and ensuing global credit crisis. Severe flight-to-quality in rates, massive credit spread widening, equity crash, and volatility spike. Market-data identifiers in this template (e.g. USD-SOFR, USD-IG, SPX_VOL) are modern placeholders, not historical instruments; to match your market data, build the template (or one of its components) and bind each placeholder to your market's identifier with ScenarioSpec.retarget before applying it. Credit spread shocks reprice on the USD-SOFR discount placeholder, so bind it as well.",
     "event_date": "2008-09-15",
     "asset_classes": [
       "rates",
@@ -73,12 +73,14 @@
           "kind": "curve_parallel_bp",
           "curve_kind": "par_cds",
           "curve_id": "USD-IG",
+          "discount_curve_id": "USD-SOFR",
           "bp": 300.0
         },
         {
           "kind": "curve_parallel_bp",
           "curve_kind": "par_cds",
           "curve_id": "USD-HY",
+          "discount_curve_id": "USD-SOFR",
           "bp": 800.0
         }
       ],

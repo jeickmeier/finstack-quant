@@ -15,7 +15,7 @@ from collections.abc import Mapping, Sequence
 from math import isfinite
 from typing import TYPE_CHECKING
 
-from ._pricing import _WF_FIELD, _attribution_note
+from ._pricing import _WF_FIELD, _WF_TAIL, _attribution_note
 from ._style import _INK, _MUTED, _amount, _axes, _font, _legend, _percent, _period_ticks, _sign_colors, _waterfall
 
 if TYPE_CHECKING:
@@ -25,6 +25,9 @@ if TYPE_CHECKING:
     from finstack_quant.scenarios import HorizonResult
     from finstack_quant.statements import MonteCarloResults
     from finstack_quant.statements_analytics import BridgeChart, DcfShockReport, TornadoEntry
+
+# Horizon bucket returns within this distance of zero are round-off, not P&L.
+_ZERO_RETURN = 1e-12
 
 
 def tornado(
@@ -334,29 +337,33 @@ def variance_bridge(bridge: BridgeChart, *, unit: str = "Value", ax: Axes | None
 
 
 def horizon_returns(result: HorizonResult, *, ax: Axes | None = None) -> Axes:
-    """Inspect nonzero factor returns against the total holding-period return.
+    """Inspect every nonzero attribution bucket against the total holding-period return.
 
     Parameters
     ----------
     result : HorizonResult
-        Output of scenarios.compute_horizon_return. The engine supplies
-        decimal returns on opening value. Factor contributions can leave
-        an attribution residual. Inspect result.attribution for details.
+        Output of scenarios.compute_horizon_return. Each bar is one
+        attribution bucket's P&L as a decimal return on the opening value:
+        the factors, FX translation, cross-factor and the residual, so the
+        bars add up to the total. Inspect result.attribution for details.
     ax : Axes or None
         Destination axes. Omit to create a figure.
 
     Returns:
     -------
     Axes
-        Signed factor and total returns on a percentage scale, without
+        Signed bucket and total returns on a percentage scale, without
         annualization. The total bar uses the engine's independent result.
+        A bucket whose return is within 1e-12 of zero (round-off, under one
+        cent per 10 billion of opening value) is left out, so a carry-only
+        roll draws no empty rates or credit category.
         A note flags invalid attribution or an out-of-tolerance residual.
 
     Raises:
     ------
     ValueError
-        If attribution currencies differ or a factor or total return is
-        undefined, for example on a nonpositive opening value.
+        If attribution currencies differ or the total return is undefined,
+        for example on a nonpositive opening value.
     ModuleNotFoundError
         If Matplotlib is unavailable.
 
@@ -379,12 +386,11 @@ def horizon_returns(result: HorizonResult, *, ax: Axes | None = None) -> Axes:
     attribution.validate_currencies()
     if not isfinite(result.total_return):
         raise ValueError("Undefined holding-period return. Check initial value and currency.")
+    amounts = {row["field"]: float(row["amount"]["amount"]) for row in attribution.pct_of_total_by_bucket()}
     labels, values = [], []
-    for factor, (label, _) in _WF_FIELD.items():
-        contribution = result.factor_contribution(factor)
-        if not isfinite(contribution):
-            raise ValueError(f"Undefined return contribution for {factor}.")
-        if contribution:
+    for label, field in (*_WF_FIELD.values(), *_WF_TAIL):
+        contribution = amounts[field] / result.initial_value
+        if abs(contribution) > _ZERO_RETURN:
             labels.append(label)
             values.append(contribution)
     title = "Horizon returns" if result.horizon_days is None else f"Horizon returns · {result.horizon_days} days"

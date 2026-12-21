@@ -619,21 +619,9 @@ pub fn rate_quote_dv01_series(
                 "bucketed DV01 requires an accepted quote replay for {curve_id}"
             ))
         })?;
-    let mut labels = finstack_quant_core::FxHashSet::default();
+    let labels = rate_quote_bucket_labels(curve_id, &execution.bindings)?;
     let mut series = Vec::with_capacity(execution.bindings.len());
-    for binding in &execution.bindings {
-        if !binding.pillar_time.is_finite() || binding.pillar_time <= 0.0 {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "rate quote {} has invalid pillar time {} for {curve_id}",
-                binding.quote_id, binding.pillar_time
-            )));
-        }
-        let label = crate::metrics::format_key_rate_label(binding.pillar_time);
-        if !labels.insert(label.clone()) {
-            return Err(finstack_quant_core::Error::Validation(format!(
-                "bucketed DV01 has multiple quote targets at {curve_id}::{label}"
-            )));
-        }
+    for (binding, label) in execution.bindings.iter().zip(labels) {
         let shock = |bp| crate::recalibration::QuoteBump::RateQuoteBp {
             curve_id: curve_id.clone(),
             quote_id: binding.quote_id.clone(),
@@ -648,4 +636,120 @@ pub fn rate_quote_dv01_series(
         ));
     }
     Ok(series)
+}
+
+/// Label each rate quote's DV01 bucket by its pillar's tenor.
+///
+/// A pillar's year fraction is rounded to whole months by
+/// [`crate::metrics::format_bucket_label`], so a one-month deposit maturing
+/// 0.093 years out reads `1m` and a ten-year swap 10.016 years out reads
+/// `10y`, the same rule as the quote buckets of `bucketed_cs01`. A pillar
+/// under half a month, or one whose rounded label another quote of the curve
+/// shares, keeps its exact year fraction (`0.0192y`) so every label stays a
+/// distinct, parseable coordinate.
+///
+/// # Arguments
+///
+/// * `curve_id` - Curve owning the quotes, named in errors.
+/// * `bindings` - The curve's resolved quote bindings in replay order.
+///
+/// # Errors
+///
+/// Returns a validation error for a non-finite or non-positive pillar time,
+/// or when two quotes resolve to the same pillar time.
+pub fn rate_quote_bucket_labels(
+    curve_id: &CurveId,
+    bindings: &[finstack_quant_core::market_data::term_structures::RateQuoteBinding],
+) -> finstack_quant_core::Result<Vec<String>> {
+    use crate::metrics::{format_bucket_label, format_key_rate_label};
+    for binding in bindings {
+        if !binding.pillar_time.is_finite() || binding.pillar_time <= 0.0 {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "rate quote {} has invalid pillar time {} for {curve_id}",
+                binding.quote_id, binding.pillar_time
+            )));
+        }
+    }
+    let rounded: Vec<_> = bindings
+        .iter()
+        .map(|binding| format_bucket_label(binding.pillar_time))
+        .collect();
+    let mut labels = finstack_quant_core::FxHashSet::default();
+    let mut result = Vec::with_capacity(bindings.len());
+    for (binding, label) in bindings.iter().zip(&rounded) {
+        let shared = rounded.iter().filter(|other| *other == label).count() > 1;
+        let label = if shared || label == "0m" {
+            format_key_rate_label(binding.pillar_time)
+        } else {
+            label.clone().into_owned()
+        };
+        if !labels.insert(label.clone()) {
+            return Err(finstack_quant_core::Error::Validation(format!(
+                "bucketed DV01 has multiple quote targets at {curve_id}::{label}"
+            )));
+        }
+        result.push(label);
+    }
+    Ok(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::rate_quote_bucket_labels;
+    use finstack_quant_core::dates::Date;
+    use finstack_quant_core::market_data::term_structures::RateQuoteBinding;
+    use finstack_quant_core::types::CurveId;
+
+    fn binding(quote_id: &str, pillar_time: f64) -> RateQuoteBinding {
+        RateQuoteBinding {
+            quote_id: quote_id.to_string(),
+            // Labels depend on the pillar time only.
+            pillar_date: Date::from_calendar_date(2025, time::Month::January, 15)
+                .expect("valid date"),
+            pillar_time,
+        }
+    }
+
+    #[test]
+    fn rate_quote_buckets_read_as_tenors() {
+        // ACT/365F pillars of the USD-OIS fit from 15 January 2025: 34, 92,
+        // 372, 736, 1833 and 3656 days after the base date.
+        let bindings = [
+            binding("USD-OIS-1M", 34.0 / 365.0),
+            binding("USD-OIS-3M", 92.0 / 365.0),
+            binding("USD-OIS-1Y", 372.0 / 365.0),
+            binding("USD-OIS-2Y", 736.0 / 365.0),
+            binding("USD-OIS-5Y", 1833.0 / 365.0),
+            binding("USD-OIS-10Y", 3656.0 / 365.0),
+        ];
+        let labels = rate_quote_bucket_labels(&CurveId::new("USD-OIS"), &bindings).expect("labels");
+        assert_eq!(labels, ["1m", "3m", "1y", "2y", "5y", "10y"]);
+    }
+
+    #[test]
+    fn short_or_shared_pillars_keep_exact_coordinates() {
+        // 7 and 14 days both round to zero months; 30 and 31 days both to one.
+        let bindings = [
+            binding("1W", 0.0192),
+            binding("2W", 0.0384),
+            binding("A", 30.0 / 365.0),
+            binding("B", 31.0 / 365.0),
+            binding("3M", 0.25),
+        ];
+        let labels = rate_quote_bucket_labels(&CurveId::new("C"), &bindings).expect("labels");
+        assert_eq!(
+            labels,
+            [
+                "0.0192y".to_string(),
+                "0.0384y".to_string(),
+                format!("{}y", 30.0 / 365.0),
+                format!("{}y", 31.0 / 365.0),
+                "3m".to_string(),
+            ]
+        );
+        assert!(
+            rate_quote_bucket_labels(&CurveId::new("C"), &[binding("X", 1.5), binding("Y", 1.5)])
+                .is_err()
+        );
+    }
 }

@@ -262,7 +262,7 @@ fn test_convertible_bucketed_cs01_reconciles_to_parallel() {
     // Four ACT/360 par-quote pillars at 365, 1095, 1825 and 3650 days.
     let series = result.metric_series(&MetricId::BucketedCs01);
     assert_eq!(series.len(), 4);
-    for tenor in ["12m", "37m", "61m", "122m"] {
+    for tenor in ["1y", "37m", "61m", "122m"] {
         let key = format!("bucketed_cs01::USD-CREDIT::{tenor}");
         assert!(result.measures[key.as_str()].is_finite(), "{key}");
     }

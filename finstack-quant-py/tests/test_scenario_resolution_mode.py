@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from finstack_quant.scenarios import (
@@ -121,3 +123,16 @@ def test_node_shock_match_mode_defaults_to_interpolate() -> None:
     assert vol_default == OperationSpec.vol_index_node_pts("VIX", [("1M", 2.0)], match_mode="interpolate")
     assert 'defaults to ``"interpolate"``' in (OperationSpec.curve_node_bp.__doc__ or "").casefold()
     assert 'defaults to ``"interpolate"``' in (OperationSpec.vol_index_node_pts.__doc__ or "").casefold()
+
+
+def test_retarget_binds_template_placeholders_and_keeps_unbound_ones() -> None:
+    template = build_template_component("gfc_2008", "gfc_2008_credit")
+    bound = template.retarget({"USD-HY": "ACME-HZD", "USD-SOFR": "USD-OIS", "NOT-IN-TEMPLATE": "X"})
+    ops = [json.loads(op.to_json()) for op in bound.operations]
+    assert [(op["curve_id"], op["discount_curve_id"]) for op in ops] == [
+        ("USD-IG", "USD-OIS"),
+        ("ACME-HZD", "USD-OIS"),
+    ]
+    assert bound.id == template.id
+    with pytest.raises(ValueError, match="Operation 0"):
+        template.retarget({"USD-SOFR": " "})

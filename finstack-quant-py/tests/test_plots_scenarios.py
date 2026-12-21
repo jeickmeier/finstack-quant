@@ -93,6 +93,19 @@ def test_dcf_grid_masks_unavailable_combinations_without_sorting_axes(plan: _Pla
         plots.dcf_grid(grid, terminal="unknown", ax=ax)
 
 
+def test_dcf_grid_labels_cells_as_plain_amounts() -> None:
+    grid = sa.DcfSensitivityGridResult.from_json(
+        '{"baseline_enterprise_value":{"amount":"210300000","currency":"USD"},'
+        '"axes":{"wacc_values":[0.1],"terminal_values":[0.02,0.03]},'
+        '"cells":[[{"status":"priced","level":0.02,"enterprise_value":{"amount":"210300000","currency":"USD"},'
+        '"change":{"amount":"0","currency":"USD"}},'
+        '{"status":"priced","level":0.03,"enterprise_value":{"amount":"1234.6","currency":"USD"},'
+        '"change":{"amount":"-210298765.4","currency":"USD"}}]]}'
+    )
+    ax = plots.dcf_grid(grid, terminal="growth", ax=Figure().subplots())
+    assert [t.get_text() for t in ax.texts] == ["210,300,000", "1,235"]
+
+
 def test_tornado_preserves_low_high_direction_unavailable_endpoints_and_rank(plan: _Plan) -> None:
     report = sa.dcf_sensitivity_on_results(
         *plan,
@@ -200,9 +213,18 @@ def test_comparison_refuses_mixed_currencies_and_nonfinite_scenarios() -> None:
     assert not ax.has_data()
 
 
-def _horizon_report(rate_currency: str, residual: str, *, invalid: bool) -> HorizonResult:
+def _horizon_report(
+    rate_currency: str,
+    residual: str,
+    *,
+    invalid: bool,
+    total: str = "-1",
+    rates: str = "-1",
+    buckets: dict[str, str] | None = None,
+) -> HorizonResult:
     # Independent, deliberately inconsistent inputs for the report validator.
     zero = {"amount": "0", "currency": "USD"}
+    usd = {field: {"amount": amount, "currency": "USD"} for field, amount in (buckets or {}).items()}
     return HorizonResult.from_json(
         json.dumps({
             "initial_value": {"amount": "100", "currency": "USD"},
@@ -220,8 +242,8 @@ def _horizon_report(rate_currency: str, residual: str, *, invalid: bool) -> Hori
                 "warnings": [],
             },
             "attribution": {
-                "total_pnl": {"amount": "-1", "currency": "USD"},
-                "rates_curves_pnl": {"amount": "-1", "currency": rate_currency},
+                "total_pnl": {"amount": total, "currency": "USD"},
+                "rates_curves_pnl": {"amount": rates, "currency": rate_currency},
                 "carry": zero,
                 "credit_curves_pnl": zero,
                 "fx_pnl": zero,
@@ -232,6 +254,7 @@ def _horizon_report(rate_currency: str, residual: str, *, invalid: bool) -> Hori
                 "model_params_pnl": zero,
                 "cross_factor_pnl": zero,
                 "correlations_pnl": zero,
+                **usd,
                 "result_invalid": invalid,
                 "residual": {"amount": residual, "currency": "USD"},
                 "meta": {
@@ -272,6 +295,39 @@ def test_horizon_rejects_mixed_buckets_before_drawing_and_preserves_reconciliati
     assert ax.get_title() == "Rates desk"
     assert "Invalid result" in ax.texts[0].get_text()
     assert "Residual outside tolerance" in ax.texts[0].get_text()
+
+
+def test_horizon_bars_include_cross_factor_and_residual_and_add_up_to_the_total() -> None:
+    # Opening value 100 USD. Buckets: rates -3, credit -1.5, cross-factor -0.2,
+    # residual 0.1, carry 0.4; total -4.2, so the total return is -4.2%.
+    result = _horizon_report(
+        "USD",
+        "0.1",
+        invalid=False,
+        total="-4.2",
+        rates="-3",
+        buckets={"carry": "0.4", "credit_curves_pnl": "-1.5", "cross_factor_pnl": "-0.2"},
+    )
+    ax = plots.horizon_returns(result, ax=Figure().subplots())
+    labels = [tick.get_text() for tick in ax.get_xticklabels()]
+    heights = [p.get_height() for p in ax.patches]
+    assert labels == ["Carry", "Rates", "Credit", "Cross-Factor", "Residual", "Total"]
+    assert heights == pytest.approx([0.004, -0.03, -0.015, -0.002, 0.001, -0.042], abs=1e-15)
+    assert sum(heights[:-1]) == pytest.approx(heights[-1], abs=1e-15)
+
+
+def test_horizon_drops_round_off_buckets_but_keeps_a_cent() -> None:
+    # Opening value 100 USD, carry-only roll of +1: a 1e-14 USD credit amount is
+    # round-off (1e-16 return) and is not drawn; a 0.01 USD rates amount is real
+    # P&L (1e-4 return) and is drawn.
+    roundoff = _horizon_report(
+        "USD", "0", invalid=False, total="1", rates="0", buckets={"carry": "1", "credit_curves_pnl": "0.00000000000001"}
+    )
+    ax = plots.horizon_returns(roundoff, ax=Figure().subplots())
+    assert [tick.get_text() for tick in ax.get_xticklabels()] == ["Carry", "Total"]
+    cent = _horizon_report("USD", "0", invalid=False, total="1.01", rates="0.01", buckets={"carry": "1"})
+    ax = plots.horizon_returns(cent, ax=Figure().subplots())
+    assert [tick.get_text() for tick in ax.get_xticklabels()] == ["Carry", "Rates", "Total"]
 
 
 def test_batch_distinguishes_unapplied_shocks_from_clean_zero_pnl() -> None:

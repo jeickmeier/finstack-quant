@@ -1,3 +1,4 @@
+use super::extension::CorkscrewReport;
 use super::*;
 use crate::test_support::HandSetResult;
 use finstack_quant_core::dates::PeriodId;
@@ -187,10 +188,15 @@ fn explicit_beginning_balance_preserves_small_movements() {
         .set_series("cash", indexmap::IndexMap::from([(q1, 1e18), (q2, 1.0)]))
         .expect("finite fixture values");
     results
-        .set_series("inflows", indexmap::IndexMap::from([(q2, 1.0)]))
+        .set_series("inflows", indexmap::IndexMap::from([(q1, 0.0), (q2, 1.0)]))
         .expect("finite fixture values");
+    // The beginning node is read in every period, the first included:
+    // Q1 opens at 1e18 with no inflow, Q2 opens at 0 with a 1.0 inflow.
     results
-        .set_series("cash_beg", indexmap::IndexMap::from([(q2, 0.0)]))
+        .set_series(
+            "cash_beg",
+            indexmap::IndexMap::from([(q1, 1e18), (q2, 0.0)]),
+        )
         .expect("finite fixture values");
     let extension = CorkscrewExtension::new(CorkscrewConfig {
         accounts: vec![],
@@ -552,4 +558,108 @@ fn omitted_decreases_field_deserializes_as_empty() {
         serde_json::from_str(json).expect("legacy corkscrew JSON should parse");
     assert!(account.decreases.is_empty());
     assert_eq!(account.changes, vec!["inflows".to_string()]);
+}
+
+/// Facility roll-forward: draws 10, 15, 0, 5 and repayments 5 each quarter on
+/// a 100 opening balance, so the closing balances are 105, 115, 110, 110 and
+/// the opening balances 100, 105, 115, 110.
+fn facility_model() -> (FinancialModelSpec, StatementResult) {
+    let quarter = |q| PeriodId::quarter(2024, q).expect("valid period fixture");
+    let series = |values: [f64; 4]| -> Vec<(PeriodId, AmountOrScalar)> {
+        (1..=4)
+            .zip(values)
+            .map(|(q, value)| (quarter(q), AmountOrScalar::scalar(value)))
+            .collect()
+    };
+    let model = {
+        let mut model_builder = ModelBuilder::new("facility");
+        model_builder
+            .periods("2024Q1..2024Q4", None)
+            .expect("valid periods");
+        model_builder.value("draws", &series([10.0, 15.0, 0.0, 5.0]));
+        model_builder.value("repayments", &series([5.0, 5.0, 5.0, 5.0]));
+        model_builder.value("balance_beg", &series([100.0, 105.0, 115.0, 110.0]));
+        model_builder.value("balance_end", &series([105.0, 115.0, 110.0, 110.0]));
+        model_builder.build().expect("model should build")
+    };
+    let results = Evaluator::new()
+        .evaluate(&model)
+        .expect("evaluation should succeed");
+    (model, results)
+}
+
+fn facility_report(beginning_balance_node: Option<&str>) -> CorkscrewReport {
+    let (model, results) = facility_model();
+    CorkscrewExtension::new(CorkscrewConfig {
+        accounts: vec![CorkscrewAccount {
+            node_id: "balance_end".into(),
+            account_type: AccountType::Liability,
+            changes: vec!["draws".into()],
+            decreases: vec!["repayments".into()],
+            beginning_balance_node: beginning_balance_node.map(Into::into),
+        }],
+        tolerance: 0.01,
+        fail_on_error: false,
+    })
+    .execute(&model, &results)
+    .expect("extension should execute")
+}
+
+fn periods_validated(report: &CorkscrewReport) -> u64 {
+    report.data["validations"][0]["periods_validated"]
+        .as_u64()
+        .expect("periods_validated count")
+}
+
+/// With a beginning-balance node the first period has an opening balance, so
+/// all four quarters are validated; without one, only the three transitions.
+#[test]
+fn beginning_balance_node_validates_the_first_period() {
+    assert_eq!(periods_validated(&facility_report(Some("balance_beg"))), 4);
+    assert_eq!(periods_validated(&facility_report(None)), 3);
+}
+
+/// A first-period break is caught only through the beginning-balance node:
+/// Q1 opens at 90 instead of 100, so 90 + 10 − 5 = 95 against a 105 close.
+#[test]
+fn beginning_balance_node_catches_a_first_period_break() {
+    let (model, mut results) = facility_model();
+    let quarter = |q| PeriodId::quarter(2024, q).expect("valid period fixture");
+    results
+        .set_series(
+            "balance_beg",
+            indexmap::IndexMap::from([
+                (quarter(1), 90.0),
+                (quarter(2), 105.0),
+                (quarter(3), 115.0),
+                (quarter(4), 110.0),
+            ]),
+        )
+        .expect("finite fixture values");
+    let validation = CorkscrewExtension::new(CorkscrewConfig::default())
+        .validate_account(
+            &CorkscrewAccount {
+                node_id: "balance_end".into(),
+                account_type: AccountType::Liability,
+                changes: vec!["draws".into()],
+                decreases: vec!["repayments".into()],
+                beginning_balance_node: Some("balance_beg".into()),
+            },
+            &model,
+            &results,
+            0.01,
+        )
+        .expect("complete roll-forward");
+    assert!(!validation.is_valid);
+    assert_eq!(validation.max_error, 10.0);
+}
+
+/// A one-sided account set cannot form a balance sheet, so a clean single
+/// liability roll-forward reports no articulation warning.
+#[test]
+fn one_sided_accounts_skip_articulation() {
+    let report = facility_report(Some("balance_beg"));
+    assert_eq!(report.status, CorkscrewStatus::Success);
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    assert!(report.errors.is_empty(), "{:?}", report.errors);
 }

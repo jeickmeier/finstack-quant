@@ -1695,3 +1695,68 @@ fn par_cds_shocks_are_exact_in_quote_space() {
         );
     }
 }
+
+/// A built-in template's credit component applies once its placeholders are
+/// bound to the market's identifiers, on a market holding two discount curves
+/// and an `ACME-HZD` hazard curve (so no discount curve can be guessed). The
+/// template's par-CDS shocks carry the `USD-SOFR` discount placeholder, which
+/// binds to `USD-OIS`. Both of the 2022 template's credit shocks (+100bp on USD-IG, +200bp on USD-HY) are bound
+/// to one curve, so its 60/120bp recipe quotes move by +300bp to 360/420bp
+/// (par-CDS shocks are exact in quote space).
+#[test]
+fn retargeted_template_credit_component_applies_with_its_bound_discount_curve() {
+    let base_date = Date::from_calendar_date(2025, Month::January, 1).unwrap();
+    let usd = DiscountCurve::builder("USD-OIS")
+        .base_date(base_date)
+        .day_count(DayCount::Act365F)
+        .interp(InterpStyle::LogLinear)
+        .extrapolation(ExtrapolationPolicy::Extend)
+        .knots(vec![(0.0, 1.0), (1.0, 0.95), (5.0, 0.80), (10.0, 0.60)])
+        .build()
+        .unwrap();
+    let hazard = calibrate_test_hazard(
+        base_date,
+        &usd,
+        "ACME-HZD",
+        0.4,
+        &[("1Y", 60.0), ("5Y", 120.0)],
+    );
+    let eur = DiscountCurve::builder("EUR-OIS")
+        .base_date(base_date)
+        .day_count(DayCount::Act365F)
+        .interp(InterpStyle::LogLinear)
+        .extrapolation(ExtrapolationPolicy::Extend)
+        .knots(vec![(0.0, 1.0), (1.0, 0.97), (5.0, 0.88), (10.0, 0.75)])
+        .build()
+        .unwrap();
+    let market = MarketContext::new()
+        .insert(usd)
+        .expect("insert market curve")
+        .insert(eur)
+        .expect("insert market curve")
+        .insert(hazard)
+        .expect("insert market curve");
+    let template = finstack_quant_scenarios::build_template_component(
+        "rate_shock_2022",
+        "rate_shock_2022_credit",
+    )
+    .expect("template component");
+    let bindings = indexmap::IndexMap::from(
+        [
+            ("USD-IG", "ACME-HZD"),
+            ("USD-HY", "ACME-HZD"),
+            ("USD-SOFR", "USD-OIS"),
+        ]
+        .map(|(from, to)| (from.to_string(), to.to_string())),
+    );
+    let scenario = template.retarget(&bindings).expect("retarget");
+
+    let mut shocked = market;
+    apply_par_cds(&mut shocked, base_date, &scenario);
+
+    let curve = shocked.get_hazard("ACME-HZD").unwrap();
+    let quotes = recipe_spreads(&curve);
+    assert_eq!(quotes.len(), 2);
+    assert!((quotes[0] - 360.0).abs() < 1e-9, "1Y quote {}", quotes[0]);
+    assert!((quotes[1] - 420.0).abs() < 1e-9, "5Y quote {}", quotes[1]);
+}

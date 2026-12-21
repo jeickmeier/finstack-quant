@@ -79,6 +79,18 @@
 - **Cornish-Fisher VaR and modified Sharpe on a panel** return NaN for a
   series whose Cornish-Fisher curve is invalid, instead of failing every
   series.
+- **Statements.** `explain_formula` lists a `lag(x, n)` input at the lagged
+  period's value. A corkscrew given a beginning-balance node checks the first
+  period too, and a one-sided set of accounts no longer warns that the balance
+  sheet does not articulate.
+- **Risk keys.** Fitted-curve `bucketed_dv01` keys read as tenors (`5y`) rather
+  than year fractions, and bucket labels round to whole months first, so
+  `36m` reads `3y`.
+- **Scenario templates** carry their discount curve on credit shocks, and
+  `ScenarioSpec.retarget` (WASM `scenarioSpecRetarget`) maps a template's
+  placeholder identifiers to a market's. `HorizonResult.explain()` and
+  `plots.horizon_returns` show every bucket, cross-factor included, and add up
+  to the total.
 - **Plots.** `plots.tranche_scenarios` and `plots.factor_sensitivities` label
   cells in plain numbers; the sensitivity heatmap is titled per factor unit.
 - **Bond trees settle a call or put that falls on a holiday on the next

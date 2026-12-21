@@ -591,8 +591,11 @@ impl HorizonResult {
 
 impl std::fmt::Display for HorizonResult {
     /// Multi-line human-readable summary: total and annualized return,
-    /// horizon length, initial/terminal values, and the carry / rates /
-    /// credit / residual legs of the attribution.
+    /// horizon length, initial/terminal values, then the attribution tree of
+    /// [`PnlAttribution::explain`] (without zero buckets). The tree lists every
+    /// bucket that is not effectively zero under the attribution's rounding
+    /// policy, including cross-factor, FX translation and residual, so its
+    /// lines sum to the total P&L.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         writeln!(
             f,
@@ -607,10 +610,6 @@ impl std::fmt::Display for HorizonResult {
         }
         writeln!(f, "Initial Value: {}", self.initial_value)?;
         writeln!(f, "Terminal Value: {}", self.terminal_value)?;
-        writeln!(f, "Total P&L: {}", self.attribution.total_pnl)?;
-        writeln!(f, "  Carry: {}", self.attribution.carry)?;
-        writeln!(f, "  Rates: {}", self.attribution.rates_curves_pnl)?;
-        writeln!(f, "  Credit: {}", self.attribution.credit_curves_pnl)?;
-        writeln!(f, "  Residual: {}", self.attribution.residual)
+        writeln!(f, "{}", self.attribution.explain(false))
     }
 }

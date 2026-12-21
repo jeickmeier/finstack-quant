@@ -178,7 +178,12 @@ def portfolio_sensitivity(metrics: PortfolioMetrics, metric: str, *, ax: Axes | 
             or row.get("theta_period_days") != first.get("theta_period_days")
             for row in groups
         ):
-            raise ValueError("Mixed risk bases or units. Choose one fully qualified metric key.")
+            shocks = sorted({row["basis"]["shock"] for row in groups})
+            raise ValueError(
+                f"{metric!r} mixes risk bases or units ({', '.join(shocks)}): each basis is a separate "
+                "experiment, e.g. direct_rate shifts zero rates while rate_quote bumps calibration quotes and "
+                "refits. Plot one basis from metrics.bucketed_table(...)."
+            )
         years = [_tenor_years(row["components"][-1]) for row in groups]
         if all(y is not None for y in years):
             groups = [row for _, row in sorted(zip(years, groups, strict=True), key=lambda item: item[0])]

@@ -382,7 +382,10 @@ class CorkscrewAccountDict(TypedDict):
     """
     beginning_balance_node: NotRequired[str | None]
     """
-    Optional: Node ID for beginning balance override
+    Optional node supplying each period's opening balance. When set,
+    every period is validated, the first included, and a period without
+    a value is an error. When unset, the opening balance is the previous
+    period's closing balance and the first period is not validated.
     """
     changes: NotRequired[list[str]]
     """
@@ -1375,7 +1378,10 @@ class ExplanationStepDict(TypedDict):
 
     component: str
     """
-    Component identifier (e.g., "revenue")
+    Component identifier: a node id (e.g. `"revenue"`), a
+    `cs.<component>.<instrument_or_total>` reference, or `lag(<id>, n)` /
+    `shift(<id>, n)` for a reference the formula reads `n` periods back,
+    whose `value` is then the value `n` periods back.
     """
     operation: NotRequired[str | None]
     """
@@ -4489,7 +4495,10 @@ class ExplanationDict(TypedDict):
     pure sum/difference of references there is one step per term, in
     formula order, each with `operation` `"+"` or `"-"`, and the signed
     values sum to `final_value`. For any other formula each referenced
-    component is listed once with `operation` unset.
+    component is listed once with `operation` unset; a reference read
+    through `lag(x, n)` / `shift(x, n)` with a literal `n` is listed as
+    `lag(x, n)` with its value `n` periods back (omitted when that period
+    has no value), and a reference under a computed lag offset is omitted.
     """
     final_value: NonFiniteF64Wire
     """

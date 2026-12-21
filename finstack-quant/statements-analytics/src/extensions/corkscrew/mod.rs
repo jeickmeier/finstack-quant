@@ -3,6 +3,12 @@
 //! Roll-forward validation for balance sheet accounts: opening + changes =
 //! closing across periods.
 //!
+//! Balance-sheet articulation (Assets = Liabilities + Equity over the
+//! configured accounts) is checked only when the accounts cover both sides:
+//! at least one asset and at least one liability or equity account. A
+//! one-sided set, such as a single debt roll-forward, gets the roll-forward
+//! check alone.
+//!
 //! # Configuration Schema
 //!
 //! ```json

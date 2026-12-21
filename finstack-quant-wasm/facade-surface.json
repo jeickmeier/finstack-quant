@@ -4484,6 +4484,7 @@
       "rateBindingSpecValidate",
       "scenarioSpecMutatesInstruments",
       "scenarioSpecRequiresInstruments",
+      "scenarioSpecRetarget",
       "schema",
       "validateScenarioSpecJson"
     ]
@@ -4537,6 +4538,9 @@
     "kind": "function"
   },
   "scenarios.scenarioSpecMutatesInstruments": {
+    "kind": "function"
+  },
+  "scenarios.scenarioSpecRetarget": {
     "kind": "function"
   },
   "scenarios.applicationReportEffectiveAsOf": {

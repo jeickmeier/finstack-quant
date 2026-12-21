@@ -14,12 +14,14 @@ pub const STANDARD_BUCKET_LABELS: [&str; 11] = [
 ///
 /// For standard buckets (0.25, 0.5, 1, 2, 3, 5, 7, 10, 15, 20, 30 years),
 /// returns the canonical label ("3m", "6m", "1y", etc.).
-/// For non-standard buckets, dynamically formats as "{N}m" or "{N}y".
+/// Any other tenor is rounded to whole months and written as "{N}y" when
+/// that is a whole number of years, otherwise as "{N}m".
 ///
 /// # Arguments
 ///
 /// * `years` - Non-negative bucket tenor in years; canonical grid tenors use
-///   stable labels and other tenors are rendered as rounded months or years.
+///   stable labels and other tenors are rounded to whole months, written in
+///   years when the month count is a multiple of twelve.
 ///
 /// # Examples
 ///
@@ -30,6 +32,7 @@ pub const STANDARD_BUCKET_LABELS: [&str; 11] = [
 /// assert_eq!(format_bucket_label(1.0), "1y");
 /// assert_eq!(format_bucket_label(10.0), "10y");
 /// assert_eq!(format_bucket_label(0.75), "9m"); // non-standard
+/// assert_eq!(format_bucket_label(2.99), "3y"); // rounds to 36 months
 /// ```
 ///
 /// Returns `Cow<'static, str>` to avoid allocation for the 11 standard
@@ -42,10 +45,13 @@ pub fn format_bucket_label(years: f64) -> std::borrow::Cow<'static, str> {
         }
     }
 
-    let s = if years >= 1.0 && years.fract() == 0.0 {
-        format!("{:.0}y", years)
+    // One rule for every other tenor: round to whole months, and name a
+    // whole number of years in years, so 2.99 years reads `3y`, not `36m`.
+    let months = (years * 12.0).round();
+    let s = if months >= 12.0 && months % 12.0 == 0.0 {
+        format!("{:.0}y", months / 12.0)
     } else {
-        format!("{:.0}m", (years * 12.0).round())
+        format!("{months:.0}m")
     };
     std::borrow::Cow::Owned(s)
 }

@@ -739,6 +739,24 @@ test('built-in templates round-trip through build, component and validate', () =
   assert.throws(() => scenarios.buildFromTemplate('no-such-template'));
 });
 
+test('scenarioSpecRetarget binds template placeholders and keeps unbound ones', () => {
+  const template = scenarios.buildTemplateComponent('gfc_2008', 'gfc_2008_credit');
+  const bound = scenarios.scenarioSpecRetarget(template, {
+    'USD-HY': 'ACME-HZD',
+    'USD-SOFR': 'USD-OIS',
+    'NOT-IN-TEMPLATE': 'X',
+  });
+  assert.deepEqual(
+    bound.operations.map((op) => [op.curve_id, op.discount_curve_id]),
+    [
+      ['USD-IG', 'USD-OIS'],
+      ['ACME-HZD', 'USD-OIS'],
+    ]
+  );
+  assert.equal(bound.id, template.id);
+  assert.throws(() => scenarios.scenarioSpecRetarget(template, { 'USD-SOFR': ' ' }));
+});
+
 test('computeHorizonReturn includes the Rust summary, explanation, and bucket shares', () => {
   const result = scenarios.computeHorizonReturn(DEPOSIT, OIS_MARKET, AS_OF, HOLD_1M_UP_25);
   assert.deepEqual(Object.keys(result).sort(), [

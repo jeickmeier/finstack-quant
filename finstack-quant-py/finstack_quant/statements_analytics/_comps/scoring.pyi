@@ -21,6 +21,9 @@ class ScoringDimension:
     y : str
         Dependent metric: a canonical name (``"oas_bp"``), a custom key, or
         ``"multiple:<name>"`` for a valuation multiple (``"multiple:ev_ebitda"``).
+        A bare multiple name such as ``"ev_ebitda"`` is a custom key: it reads
+        the company's custom ``"ev_ebitda"`` value, not the multiple computed
+        from enterprise value and EBITDA.
     x : str | None
         Optional explanatory metric in the same notation. ``None`` (default)
         scores the dependent metric against its peer distribution.

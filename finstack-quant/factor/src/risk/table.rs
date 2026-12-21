@@ -290,7 +290,11 @@ impl PositionBudgetEntry {
     /// Export risk-budget entries in slice order as a [`TableEnvelope`].
     ///
     /// Columns are `position_id`, `actual_component_var`, `target_component_var`,
-    /// `utilization`, and `excess`.
+    /// `utilization`, and `excess`. `actual_component_var` keeps the
+    /// decomposition's sign (losses negative); `target_component_var` is the
+    /// nonnegative budget level; `utilization` and `excess` compare them on the
+    /// consuming side, so an equity sleeve at -2.18m against a 1.44m target
+    /// reads utilization 1.51 and excess 0.73m.
     ///
     /// # Arguments
     ///

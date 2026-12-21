@@ -153,7 +153,7 @@ fn check_credit_buckets(result: &ValuationResult) {
     // calendar day offsets expressed in ACT/360 years.
     check_metric(result, "bucketed_cs01", 4529.5874120408, 0.20);
     let expected = [
-        ("12m", -4.3234701209),
+        ("1y", -4.3234701209),
         ("37m", -17.6348847234),
         ("61m", 4546.2592683074),
         ("122m", 5.2864985776),

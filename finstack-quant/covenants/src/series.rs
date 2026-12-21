@@ -151,7 +151,9 @@ impl ModelTimeSeries for DatedMetricSeries {
 /// The forecast uses the explicit covenant `metric_id` when provided; missing
 /// data for that identifier is an error. Without an explicit identifier it uses
 /// the conventional metric name for the covenant type, or its custom metric
-/// name. A threshold schedule overrides the covenant's static threshold from
+/// name. A built-in leverage covenant with a `denominator_metric_id` (every
+/// net debt/EBITDA spec, `ebitda` by default) also reads that earnings metric
+/// on every date, and its absence is an error. A threshold schedule overrides the covenant's static threshold from
 /// its effective date onward. A covenant with an unmet springing
 /// condition is inactive for that period and receives no headroom or breach
 /// probability.

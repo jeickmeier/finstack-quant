@@ -29,7 +29,7 @@
           "description": "Account type (asset, liability, equity)"
         },
         "beginning_balance_node": {
-          "description": "Optional: Node ID for beginning balance override",
+          "description": "Optional node supplying each period's opening balance. When set,\nevery period is validated, the first included, and a period without\na value is an error. When unset, the opening balance is the previous\nperiod's closing balance and the first period is not validated.",
           "type": [
             "string",
             "null"

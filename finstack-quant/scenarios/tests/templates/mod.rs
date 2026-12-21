@@ -162,3 +162,113 @@ fn embedded_registry_output_matches_golden() {
         "built-in template output drifted from {path}"
     );
 }
+
+/// Every built-in par-CDS shock names its discount curve, so applying it never
+/// guesses one (SCENARIOS-007 §3 requires an explicit discount binding).
+#[test]
+fn builtin_par_cds_shocks_carry_a_discount_curve() {
+    let mut par_cds = 0;
+    for id in builtin_ids() {
+        let scenario = build_from_template(id).unwrap_or_else(|error| panic!("{id}: {error}"));
+        for op in &scenario.operations {
+            if let OperationSpec::CurveParallelBp {
+                curve_kind: finstack_quant_scenarios::CurveKind::ParCDS,
+                curve_id,
+                discount_curve_id,
+                ..
+            } = op
+            {
+                par_cds += 1;
+                assert_eq!(
+                    discount_curve_id.as_ref().map(|id| id.as_str()),
+                    Some("USD-SOFR"),
+                    "{id}: {curve_id}"
+                );
+            }
+        }
+    }
+    // 2 + 2 + 2 + 0 + 3 par-CDS shocks in GFC, COVID, 2022, SVB and LTCM.
+    assert_eq!(par_cds, 9);
+}
+
+/// `retarget` replaces every bound market identifier (curve, discount curve,
+/// volatility surface and equity IDs), keeps unbound ones and the scenario
+/// identity, and ignores bindings that name nothing in the scenario.
+#[test]
+fn retarget_binds_template_placeholders_to_market_identifiers() {
+    let template = build_from_template("gfc_2008").unwrap_or_else(|error| panic!("{error}"));
+    let bindings = indexmap::IndexMap::from(
+        [
+            ("USD-SOFR", "USD-OIS"),
+            ("USD-HY", "ACME-HZD"),
+            ("SPX", "SPX-SPOT"),
+            ("SPX_VOL", "SPX-VOL"),
+            ("NOT-IN-TEMPLATE", "ANYTHING"),
+        ]
+        .map(|(from, to)| (from.to_string(), to.to_string())),
+    );
+
+    let bound = template
+        .retarget(&bindings)
+        .unwrap_or_else(|error| panic!("{error}"));
+
+    assert_eq!(bound.id, template.id);
+    assert_eq!(bound.operations.len(), template.operations.len());
+    let mut targets = Vec::new();
+    for op in &bound.operations {
+        match op {
+            OperationSpec::CurveParallelBp {
+                curve_id,
+                discount_curve_id,
+                ..
+            }
+            | OperationSpec::CurveNodeBp {
+                curve_id,
+                discount_curve_id,
+                ..
+            } => {
+                targets.push(curve_id.as_str().to_string());
+                if let Some(discount) = discount_curve_id {
+                    targets.push(format!("discount:{}", discount.as_str()));
+                }
+            }
+            OperationSpec::EquityPricePct { ids, .. } => targets.extend(ids.iter().cloned()),
+            OperationSpec::VolSurfaceParallelPct { vol_surface_id, .. } => {
+                targets.push(vol_surface_id.as_str().to_string());
+            }
+            OperationSpec::MarketFxPct { .. } => {}
+            other => panic!("unexpected operation {}", other.kind()),
+        }
+    }
+    assert_eq!(
+        targets,
+        vec![
+            "USD-OIS",
+            "USD-OIS",
+            "USD-IG",
+            "discount:USD-OIS",
+            "ACME-HZD",
+            "discount:USD-OIS",
+            "SPX-SPOT",
+            "RTY",
+            "SPX-VOL",
+        ]
+    );
+}
+
+/// A binding to a blank identifier fails validation instead of producing an
+/// unusable scenario.
+#[test]
+fn retarget_rejects_a_blank_target() {
+    let template = build_from_template("gfc_2008").unwrap_or_else(|error| panic!("{error}"));
+    let bindings = indexmap::IndexMap::from([("USD-SOFR".to_string(), " ".to_string())]);
+
+    assert!(template.retarget(&bindings).is_err());
+    // In the credit component the blank lands only on the discount curve.
+    let credit = build_template_component("gfc_2008", "gfc_2008_credit")
+        .unwrap_or_else(|error| panic!("{error}"));
+    let Err(error) = credit.retarget(&bindings) else {
+        panic!("a blank discount curve must be rejected");
+    };
+    assert!(error.to_string().contains("Operation 0"), "{error}");
+}

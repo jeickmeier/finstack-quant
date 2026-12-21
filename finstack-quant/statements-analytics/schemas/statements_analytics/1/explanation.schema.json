@@ -214,7 +214,7 @@
       "description": "Step in a calculation breakdown.",
       "properties": {
         "component": {
-          "description": "Component identifier (e.g., \"revenue\")",
+          "description": "Component identifier: a node id (e.g. `\"revenue\"`), a\n`cs.<component>.<instrument_or_total>` reference, or `lag(<id>, n)` /\n`shift(<id>, n)` for a reference the formula reads `n` periods back,\nwhose `value` is then the value `n` periods back.",
           "type": "string"
         },
         "operation": {
@@ -909,7 +909,7 @@
   ],
   "properties": {
     "breakdown": {
-      "description": "Components of the formula with the values they resolved to in this\nperiod, including `cs.<component>.<instrument_or_total>`\ncapital-structure references.\n\nPopulated only when the formula produced the value (`source` is\n`formula`, or unknown). Empty when `source` is `value` or\n`forecast`: the formula was not evaluated, and `source` /\n`forecast` describe where the value came from. When the formula is a\npure sum/difference of references there is one step per term, in\nformula order, each with `operation` `\"+\"` or `\"-\"`, and the signed\nvalues sum to `final_value`. For any other formula each referenced\ncomponent is listed once with `operation` unset.",
+      "description": "Components of the formula with the values they resolved to in this\nperiod, including `cs.<component>.<instrument_or_total>`\ncapital-structure references.\n\nPopulated only when the formula produced the value (`source` is\n`formula`, or unknown). Empty when `source` is `value` or\n`forecast`: the formula was not evaluated, and `source` /\n`forecast` describe where the value came from. When the formula is a\npure sum/difference of references there is one step per term, in\nformula order, each with `operation` `\"+\"` or `\"-\"`, and the signed\nvalues sum to `final_value`. For any other formula each referenced\ncomponent is listed once with `operation` unset; a reference read\nthrough `lag(x, n)` / `shift(x, n)` with a literal `n` is listed as\n`lag(x, n)` with its value `n` periods back (omitted when that period\nhas no value), and a reference under a computed lag offset is omitted.",
       "items": {
         "$ref": "#/$defs/ExplanationStep"
       },

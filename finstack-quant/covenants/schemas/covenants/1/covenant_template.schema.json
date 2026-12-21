@@ -36,7 +36,7 @@
           "type": "string"
         },
         "max_capex": {
-          "description": "Maximum annual capital expenditure in the reporting currency.",
+          "description": "Maximum annual capital expenditure in the reporting currency. The\nannual test compares it with the `capex` metric supplied at the\ntest date, which must hold the year's capex (fiscal year or\ntrailing twelve months), not one quarter's.",
           "format": "double",
           "type": "number"
         }

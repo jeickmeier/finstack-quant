@@ -1,0 +1,2 @@
+scenario,PnL_USD,NAV_change,assumptions
+SPX spot -20%,-48641.161183637,-0.009759482778533269,"Immediate; volatility, rates, hazards and settled cash held fixed"

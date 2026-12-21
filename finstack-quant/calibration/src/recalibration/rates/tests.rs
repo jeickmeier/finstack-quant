@@ -202,7 +202,8 @@ fn exact_shared_ois_rate_reprices_one_quote_in_both_views() {
 fn registered_linked_ois_dv01_replays_each_source_quote_once() {
     use finstack_quant_core::money::Money;
     use finstack_quant_valuations_core::instruments::{Instrument, PayReceive};
-    use finstack_quant_valuations_core::metrics::{MetricId, format_key_rate_label};
+    use finstack_quant_valuations_core::metrics::MetricId;
+    use finstack_quant_valuations_core::metrics::sensitivities::dv01::rate_quote_bucket_labels;
     use finstack_quant_valuations_rates::irs::{ConventionSwapParams, InterestRateSwap};
 
     let (market, source, alias, _) = linked_single_curve_ois_market();
@@ -243,13 +244,11 @@ fn registered_linked_ois_dv01_replays_each_source_quote_once() {
         ("2Y", 94.87901607541505),
     ] {
         let id = format!("USD-DEP-{tenor}");
-        let row = original_execution(discount.rate_calibration().unwrap())
+        let bindings = &original_execution(discount.rate_calibration().unwrap())
             .unwrap()
-            .bindings
-            .iter()
-            .find(|row| row.quote_id == id)
-            .unwrap();
-        let label = format_key_rate_label(row.pillar_time);
+            .bindings;
+        let index = bindings.iter().position(|row| row.quote_id == id).unwrap();
+        let label = &rate_quote_bucket_labels(&source, bindings).unwrap()[index];
         let key = format!("bucketed_dv01::{source}::{label}");
         assert!(
             (result.measures[key.as_str()] - expected).abs() < 1e-6,

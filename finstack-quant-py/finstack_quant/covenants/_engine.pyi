@@ -601,7 +601,10 @@ class CovenantTemplate(_FactoryOnly):
         fixed_charge_coverage : float
             Minimum fixed-charge coverage ratio in turns.
         max_capex : float
-            Maximum annual capex as a reporting-currency amount.
+            Maximum annual capex as a reporting-currency amount. The annual
+            ``capex`` test compares it with the ``capex`` metric supplied at
+            the test date, which must therefore hold the year's capex (fiscal
+            year or trailing twelve months), not one quarter's.
 
         Returns
         -------

@@ -2,6 +2,7 @@
 
 use super::operations::OperationSpec;
 use finstack_quant_core::market_data::hierarchy::ResolutionMode;
+use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
 /// A complete scenario specification with metadata and ordered operations.
@@ -218,5 +219,62 @@ impl ScenarioSpec {
         self.operations
             .iter()
             .any(OperationSpec::mutates_instruments)
+    }
+
+    /// Bind this scenario's market-data identifiers to another market's identifiers.
+    ///
+    /// Built-in stress templates name placeholder targets (`USD-SOFR`,
+    /// `USD-HY`, `SPX`, `SPX_VOL`, ...). This returns a copy of the scenario
+    /// with every market-data identifier found in `bindings` replaced by its
+    /// mapped value: curve IDs, the `discount_curve_id` of rate and credit
+    /// shocks, commodity curve, volatility index, base-correlation and
+    /// volatility-surface IDs, equity IDs and the curve of a rate binding.
+    /// Identifiers absent from `bindings` are kept: an unbound curve, hazard
+    /// curve or FX pair fails with a missing-market-data error when the
+    /// scenario is applied, while an unbound equity or attribute target only
+    /// records an `unresolved_target` warning. Several placeholders may map to one market identifier; each
+    /// operation then shocks that target in turn. FX currency pairs,
+    /// statement node IDs, instrument attributes and types, and hierarchy
+    /// targets are not identifiers of market data objects and are unchanged.
+    /// Scenario ID, name, description, priority and resolution mode are kept.
+    ///
+    /// # Arguments
+    ///
+    /// * `bindings` - Map from an identifier used in this scenario (for
+    ///   example a template placeholder) to the identifier of the object in the
+    ///   caller's market. A key that names no identifier of this scenario is
+    ///   ignored, so one map can bind every component of a template.
+    ///
+    /// # Returns
+    ///
+    /// The retargeted scenario, validated.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`crate::Error::Validation`] when the retargeted scenario fails
+    /// [`ScenarioSpec::validate`], for example on a blank mapped identifier.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use finstack_quant_scenarios::{OperationSpec, build_template_component};
+    /// use indexmap::IndexMap;
+    ///
+    /// let rates = build_template_component("rate_shock_2022", "rate_shock_2022_rates")?;
+    /// let bindings = IndexMap::from([("USD-SOFR".to_string(), "USD-OIS".to_string())]);
+    /// let scenario = rates.retarget(&bindings)?;
+    /// assert!(scenario.operations.iter().all(|op| matches!(
+    ///     op,
+    ///     OperationSpec::CurveParallelBp { curve_id, .. } if curve_id.as_str() == "USD-OIS"
+    /// )));
+    /// # Ok::<(), finstack_quant_scenarios::Error>(())
+    /// ```
+    pub fn retarget(&self, bindings: &IndexMap<String, String>) -> crate::Result<Self> {
+        let mut spec = self.clone();
+        for operation in &mut spec.operations {
+            operation.retarget(bindings);
+        }
+        spec.validate()?;
+        Ok(spec)
     }
 }

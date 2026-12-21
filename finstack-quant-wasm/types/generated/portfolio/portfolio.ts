@@ -4214,9 +4214,13 @@ export interface ReconciliationReport {
    */
   tolerance: number;
   /**
-   * Total minus the sum of its effect buckets: `total_pnl - (factor buckets
-   * + fx_translation_pnl)` for P&L attribution, `active_return - (allocation
-   * + carry + treasury + spread + selection)` for Campisi attribution.
+   * Closure error, total minus the sum of its effect buckets:
+   * `total_pnl - (factor buckets + residual + fx_translation_pnl)` for P&L
+   * attribution, `active_return - (allocation + carry + treasury + spread +
+   * selection)` for Campisi attribution. The sum includes the attribution's
+   * own unexplained `residual` (or Campisi selection) bucket, so this is not
+   * that residual: a consistent attribution closes to zero here however
+   * large its residual bucket is.
    *
    * `NaN` when the buckets cannot be summed (an overflowing bucket total);
    * non-finite values travel as the string sentinels `"nan"`, `"inf"` and

@@ -13557,7 +13557,7 @@ export interface PortfolioNamespace {
    * Twin of Python `PortfolioAttribution.reconciliation_check` (Rust
    * `PortfolioAttribution::reconciliation_check`).
    * @param attribution - `PortfolioAttribution` object or JSON from `attributePortfolioPnl`.
-   * @param tolerance - Largest absolute residual, in base-currency units, still reported as reconciled.
+   * @param tolerance - Largest absolute closure error (total P&L minus every bucket, the `residual` bucket included), in base-currency units, still reported as reconciled.
    * @returns The `ReconciliationReport`: `total_residual`, `is_reconciled` and the `tolerance` applied.
    *
    * # Errors
@@ -14162,6 +14162,27 @@ export interface ScenariosNamespace {
    */
   readonly scenarioSpecMutatesInstruments: typeof wasm.scenarioSpecMutatesInstruments;
   /**
+   * Bind a scenario's market-data identifiers to another market's identifiers.
+   *
+   * Free-function twin of Python `ScenarioSpec.retarget` (Rust
+   * `ScenarioSpec::retarget`). Built-in stress templates name placeholder
+   * targets (`USD-SOFR`, `USD-HY`, `SPX`, `SPX_VOL`, ...); every curve, discount
+   * curve, commodity curve, volatility index, base-correlation, volatility
+   * surface and equity identifier, and the curve of a rate binding, found in
+   * `bindings` is replaced. Identifiers without a binding are kept, and a key
+   * naming nothing in the scenario is ignored.
+   * @param spec - `ScenarioSpec` object or JSON; it is validated first.
+   * @param bindings - Object mapping an identifier used in the scenario to the identifier of the object in your market; several placeholders may map to one identifier.
+   * @returns The retargeted, validated scenario specification.
+   * @throws FinstackWasmError of kind `validation` when `spec` is invalid, `bindings` is not an object of strings, or the retargeted scenario fails validation (for example a blank target).
+   *
+   * # Errors
+   *
+   * Throws a `TypeError` when an argument is not an object or JSON string, and a
+   * `validation` error for an invalid scenario or binding map.
+   */
+  readonly scenarioSpecRetarget: typeof wasm.scenarioSpecRetarget;
+  /**
    * The valuation date that holds after a scenario.
    *
    * Free-function twin of Python `ApplicationReport.effective_as_of` (Rust
@@ -14204,8 +14225,9 @@ export interface ScenariosNamespace {
    *
    * Free-function twin of Python `HorizonResult.explain` (Rust
    * `Display for HorizonResult`): total and annualized return, horizon length,
-   * initial and terminal values, and the carry / rates / credit / residual
-   * legs of the attribution.
+   * initial and terminal values, then the attribution tree of every bucket that
+   * is not zero at the currency's output precision (factors, FX translation,
+   * cross-factor and residual), whose lines add up to the total P&L.
    * @param result - Object returned by `computeHorizonReturn`, bare `HorizonResult`, or JSON text for either. Derived report fields are ignored.
    * @returns Multi-line human-readable text.
    *

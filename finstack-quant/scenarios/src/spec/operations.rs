@@ -791,6 +791,72 @@ impl OperationSpec {
     }
 }
 
+impl OperationSpec {
+    /// Replace every market-data identifier of this operation found in
+    /// `bindings`; see [`ScenarioSpec::retarget`] for the identifiers covered.
+    pub(crate) fn retarget(&mut self, bindings: &IndexMap<String, String>) {
+        let bind = |id: &mut CurveId| {
+            if let Some(target) = bindings.get(id.as_str()) {
+                *id = CurveId::new(target.as_str());
+            }
+        };
+        match self {
+            Self::CurveParallelBp {
+                curve_id,
+                discount_curve_id,
+                ..
+            }
+            | Self::CurveNodeBp {
+                curve_id,
+                discount_curve_id,
+                ..
+            } => {
+                bind(curve_id);
+                if let Some(discount) = discount_curve_id {
+                    bind(discount);
+                }
+            }
+            Self::HierarchyCurveParallelBp {
+                discount_curve_id, ..
+            } => {
+                if let Some(discount) = discount_curve_id {
+                    bind(discount);
+                }
+            }
+            Self::CommodityCurveParallelPct { curve_id, .. }
+            | Self::CommodityCurveNodePct { curve_id, .. }
+            | Self::VolIndexParallelPts { curve_id, .. }
+            | Self::VolIndexNodePts { curve_id, .. } => bind(curve_id),
+            Self::BaseCorrParallelPts { surface_id, .. }
+            | Self::BaseCorrBucketPts { surface_id, .. } => bind(surface_id),
+            Self::VolSurfaceParallelPct { vol_surface_id, .. }
+            | Self::VolSurfaceBucketPct { vol_surface_id, .. } => bind(vol_surface_id),
+            Self::EquityPricePct { ids, .. } => {
+                for id in ids {
+                    if let Some(target) = bindings.get(id.as_str()) {
+                        id.clone_from(target);
+                    }
+                }
+            }
+            Self::RateBinding { binding } => bind(&mut binding.curve_id),
+            Self::MarketFxPct { .. }
+            | Self::InstrumentPricePctByAttr { .. }
+            | Self::StmtForecastPercent { .. }
+            | Self::StmtForecastAssign { .. }
+            | Self::InstrumentSpreadBpByAttr { .. }
+            | Self::InstrumentPricePctByType { .. }
+            | Self::InstrumentSpreadBpByType { .. }
+            | Self::AssetCorrelationPts { .. }
+            | Self::PrepayDefaultCorrelationPts { .. }
+            | Self::HierarchyCommodityCurveParallelPct { .. }
+            | Self::HierarchyVolSurfaceParallelPct { .. }
+            | Self::HierarchyEquityPricePct { .. }
+            | Self::HierarchyBaseCorrParallelPts { .. }
+            | Self::TimeRollForward { .. } => {}
+        }
+    }
+}
+
 /// Expand one parallel basis-point shift into one
 /// [`OperationSpec::CurveParallelBp`] per curve identifier.
 ///

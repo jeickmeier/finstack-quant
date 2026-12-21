@@ -991,3 +991,40 @@ fn annualized_return_preserves_tiny_moves_and_near_wipeout_in_decimal() {
         "expected {expected}, got {near_ann}"
     );
 }
+
+/// The explanation lists every non-zero attribution bucket, including the
+/// cross-factor term, so its lines add up to the total P&L.
+#[test]
+fn display_reconciles_cross_factor_to_total() {
+    // Hand-built buckets: carry 2,000, rates -30,000, credit -15,014 and
+    // cross-factor -1,194 sum to the total of -44,208; residual 0.
+    let mut result = synthetic_result(
+        Currency::USD,
+        1_000_000.0,
+        Currency::USD,
+        -44_208.0,
+        955_792.0,
+        90,
+        date!(2025 - 04 - 15),
+    );
+    let usd = |amount: i64| Money::from((amount, Currency::USD));
+    result.attribution.carry = usd(2_000);
+    result.attribution.rates_curves_pnl = usd(-30_000);
+    result.attribution.credit_curves_pnl = usd(-15_014);
+    result.attribution.cross_factor_pnl = usd(-1_194);
+    result.attribution.residual = usd(0);
+
+    let text = result.to_string();
+
+    for line in [
+        "Total P&L: USD -44208.00",
+        "Carry: USD 2000.00",
+        "Rates Curves: USD -30000.00",
+        "Credit Curves: USD -15014.00",
+        "Cross-Factor: USD -1194.00",
+        "Residual: USD 0.00",
+    ] {
+        assert!(text.contains(line), "missing {line:?} in:\n{text}");
+    }
+    assert!(!text.contains("Vol:"), "zero buckets stay hidden:\n{text}");
+}

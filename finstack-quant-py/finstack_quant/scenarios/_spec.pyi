@@ -145,6 +145,54 @@ class ScenarioSpec:
         """
         ...
 
+    def retarget(self, bindings: dict[str, str]) -> ScenarioSpec:
+        """Bind this scenario's market-data identifiers to your market's identifiers.
+
+        Built-in stress templates name placeholder targets such as ``USD-SOFR``,
+        ``USD-HY``, ``SPX`` and ``SPX_VOL``. This returns a copy with every
+        market-data identifier found in ``bindings`` replaced: curve IDs, the
+        ``discount_curve_id`` of rate and credit shocks, commodity curve,
+        volatility index, base-correlation and volatility-surface IDs, equity
+        IDs and the curve of a rate binding. FX currency pairs, statement node
+        IDs, instrument attributes and types, and hierarchy targets are
+        unchanged, as are the scenario ID, name, description, priority and
+        resolution mode.
+
+        Parameters
+        ----------
+        bindings : dict[str, str]
+            Identifier used in this scenario mapped to the identifier of the
+            object in your market. Several placeholders may map to one market
+            identifier; each shock then applies to it in turn. A key that names
+            nothing in this scenario is ignored, so one dict can bind every
+            component of a template. Identifiers without a binding are kept: an
+            unbound curve, hazard curve or FX pair raises ``KeyError`` when the
+            scenario is applied to a market that does not hold it, while an
+            unbound equity or attribute target only records an
+            ``unresolved_target`` warning.
+
+        Returns
+        -------
+        ScenarioSpec
+            The retargeted, validated scenario.
+
+        Raises
+        ------
+        ValueError
+            If the retargeted scenario fails validation, for example when a
+            binding maps to a blank identifier.
+
+        Examples
+        --------
+        >>> from finstack_quant.scenarios import build_template_component
+        >>> rates = build_template_component("rate_shock_2022", "rate_shock_2022_rates")
+        >>> bound = rates.retarget({"USD-SOFR": "USD-OIS"})
+        >>> import json
+        >>> [json.loads(op.to_json())["curve_id"] for op in bound.operations]
+        ['USD-OIS']
+        """
+        ...
+
     def __eq__(self, other: object) -> bool:
         """Structural equality on every field (id, operations, priority, modes).
 

@@ -202,12 +202,17 @@ class PositionBudgetEntry(_FactoryOnly):
     @property
     def actual_component_var(self) -> float:
         """
-        Actual component VaR for this position.
+        Component VaR for this position, signed as the decomposition reports it.
+
+        Losses are negative: when the portfolio VaR is negative, a position
+        that consumes risk has a negative component VaR and a hedge a
+        positive one. Compare it with ``target_component_var`` through
+        ``utilization`` and ``excess``, which are both on the consuming side.
 
         Returns
         -------
         float
-            Actual component VaR for this position.
+            Component VaR in the decomposition's units and sign.
 
         Notes
         -----
@@ -218,12 +223,18 @@ class PositionBudgetEntry(_FactoryOnly):
     @property
     def target_component_var(self) -> float:
         """
-        Target component VaR for this position.
+        Budgeted component VaR: the target share times ``abs(portfolio_var)``.
+
+        Always nonnegative, a level of risk consumed rather than a signed
+        loss, so it is the magnitude of the budget beside a signed
+        ``actual_component_var``. ``utilization`` divides the consuming-side
+        component (``actual_component_var`` times the sign of the portfolio
+        VaR) by this level.
 
         Returns
         -------
         float
-            Target component VaR for this position.
+            Nonnegative target level in the decomposition's units.
 
         Notes
         -----

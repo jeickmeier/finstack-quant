@@ -106,6 +106,14 @@ impl fmt::Display for MetricExtractor {
 impl FromStr for MetricExtractor {
     type Err = String;
 
+    /// Parse `multiple:<name>` as a valuation multiple, a canonical
+    /// [`CompanyMetrics`] field name as a named metric, and any other name as
+    /// a custom metric key.
+    ///
+    /// A bare multiple identifier such as `"ev_ebitda"` is a custom metric
+    /// key: it reads the company's `custom["ev_ebitda"]` value and does not
+    /// compute the multiple. Write `"multiple:ev_ebitda"` to score the
+    /// multiple computed from the company's inputs.
     fn from_str(name: &str) -> std::result::Result<Self, Self::Err> {
         if let Some(multiple) = name.strip_prefix("multiple:") {
             multiple.parse().map(Self::Multiple)

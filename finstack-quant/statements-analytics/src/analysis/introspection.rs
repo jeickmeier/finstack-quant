@@ -619,12 +619,27 @@ impl<'a> FormulaExplainer<'a> {
             }
         }
 
-        // Otherwise list each referenced component once, without an operation.
-        let identifiers = finstack_quant_statements::dsl::extract_all_identifiers(formula)?;
-        Ok(identifiers
+        // Otherwise list each referenced component once, without an operation,
+        // at the period the formula reads it in: a reference under
+        // `lag(x, n)` / `shift(x, n)` is listed as `lag(x, n)` with its value
+        // `n` periods back.
+        let mut references = IndexSet::new();
+        collect_period_references(&ast, 0, "", &mut references);
+        let calendar = self.model.periods.get_calendar();
+        Ok(references
             .into_iter()
-            .filter_map(|component| {
-                let value = self.component_value(&component, period)?;
+            .filter_map(|(identifier, offset, func)| {
+                let read_period = if offset == 0 {
+                    *period
+                } else {
+                    period.shift(-offset, calendar).ok()?
+                };
+                let value = self.component_value(&identifier, &read_period)?;
+                let component = if offset == 0 {
+                    identifier
+                } else {
+                    format!("{func}({identifier}, {offset})")
+                };
                 Some(ExplanationStep {
                     component,
                     value,
@@ -632,6 +647,81 @@ impl<'a> FormulaExplainer<'a> {
                 })
             })
             .collect())
+    }
+}
+
+/// Collect every reference of `expr` with the number of periods back it is
+/// read, as `(identifier, offset, lag_function)`.
+///
+/// `lag(x, n)` and `shift(x, n)` with a non-negative integer literal `n` read
+/// their first argument `n` periods back (nested offsets add). The first
+/// argument of a lag with any other offset is read at a period only known at
+/// evaluation time, so its references are omitted; the offset expression
+/// itself is read in the current period. Every other function reads its
+/// arguments in the explained period.
+fn collect_period_references(
+    expr: &StmtExpr,
+    offset: i32,
+    lag_function: &str,
+    references: &mut IndexSet<(String, i32, String)>,
+) {
+    match expr {
+        StmtExpr::Literal(_) => {}
+        StmtExpr::NodeRef(name) => {
+            references.insert((name.as_str().to_string(), offset, lag_function.to_string()));
+        }
+        StmtExpr::CsRef { component, scope } => {
+            references.insert((
+                format!("cs.{component}.{scope}"),
+                offset,
+                lag_function.to_string(),
+            ));
+        }
+        StmtExpr::AsMoney { value, .. } => {
+            collect_period_references(value, offset, lag_function, references);
+        }
+        StmtExpr::UnaryOp { operand, .. } => {
+            collect_period_references(operand, offset, lag_function, references);
+        }
+        StmtExpr::BinOp { left, right, .. } => {
+            collect_period_references(left, offset, lag_function, references);
+            collect_period_references(right, offset, lag_function, references);
+        }
+        StmtExpr::IfThenElse {
+            condition,
+            then_expr,
+            else_expr,
+        } => {
+            for branch in [condition, then_expr, else_expr] {
+                collect_period_references(branch, offset, lag_function, references);
+            }
+        }
+        StmtExpr::Call { func, args } if func == "lag" || func == "shift" => {
+            let literal_offset = match args.get(1) {
+                Some(StmtExpr::Literal(n))
+                    if *n >= 0.0 && n.fract() == 0.0 && *n <= f64::from(i32::MAX) =>
+                {
+                    Some(*n as i32)
+                }
+                _ => None,
+            };
+            if let (Some(first), Some(n)) = (args.first(), literal_offset) {
+                let (total, name) = if n == 0 {
+                    (offset, lag_function)
+                } else {
+                    (offset.saturating_add(n), func.as_str())
+                };
+                collect_period_references(first, total, name, references);
+            }
+            for arg in args.iter().skip(1) {
+                collect_period_references(arg, offset, lag_function, references);
+            }
+        }
+        StmtExpr::Call { args, .. } => {
+            for arg in args {
+                collect_period_references(arg, offset, lag_function, references);
+            }
+        }
     }
 }
 
@@ -715,7 +805,10 @@ pub struct Explanation {
     /// pure sum/difference of references there is one step per term, in
     /// formula order, each with `operation` `"+"` or `"-"`, and the signed
     /// values sum to `final_value`. For any other formula each referenced
-    /// component is listed once with `operation` unset.
+    /// component is listed once with `operation` unset; a reference read
+    /// through `lag(x, n)` / `shift(x, n)` with a literal `n` is listed as
+    /// `lag(x, n)` with its value `n` periods back (omitted when that period
+    /// has no value), and a reference under a computed lag offset is omitted.
     pub breakdown: Vec<ExplanationStep>,
 }
 
@@ -823,7 +916,10 @@ impl Explanation {
 /// Step in a calculation breakdown.
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct ExplanationStep {
-    /// Component identifier (e.g., "revenue")
+    /// Component identifier: a node id (e.g. `"revenue"`), a
+    /// `cs.<component>.<instrument_or_total>` reference, or `lag(<id>, n)` /
+    /// `shift(<id>, n)` for a reference the formula reads `n` periods back,
+    /// whose `value` is then the value `n` periods back.
     pub component: String,
 
     /// Value of the component; non-finite values serialize as `"nan"`,

@@ -326,19 +326,23 @@ class ExplanationStep(_FactoryOnly):
     @property
     def component(self) -> str:
         """
-        Component node id or literal text.
+        Component node id, ``cs.<component>.<instrument_or_total>``
+        reference, or ``lag(<id>, n)`` / ``shift(<id>, n)`` for a reference the
+        formula reads ``n`` periods back.
 
         This property does not raise.
 
         Returns
         -------
         str
-            Component node id or literal text.
+            Component node id, capital-structure reference, or lagged
+            reference label.
         """
     @property
     def value(self) -> float:
         """
-        Component value at the explained period.
+        Component value at the explained period, or ``n`` periods back for a
+        ``lag(<id>, n)`` / ``shift(<id>, n)`` component.
 
         This property does not raise.
 
@@ -529,7 +533,11 @@ class Explanation(_FactoryOnly):
         sum/difference of references there is one step per term in formula
         order, each with ``operation`` ``"+"`` or ``"-"``, and the signed
         values sum to ``final_value``; for any other formula each referenced
-        component is listed once with ``operation`` ``None``.
+        component is listed once with ``operation`` ``None``. A reference read
+        through ``lag(x, n)`` or ``shift(x, n)`` with a literal ``n`` is listed
+        as ``lag(x, n)`` with ``x``'s value ``n`` periods back, and is omitted
+        when that period has no value; a reference under a lag with a computed
+        offset is omitted.
 
         This property does not raise.
 
